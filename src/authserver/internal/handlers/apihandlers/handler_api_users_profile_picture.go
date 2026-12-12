@@ -11,17 +11,20 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/errs"
 )
 
 // usersProfilePictureDatabase is what the administrator's user picture endpoints need: the user
-// row and the picture attached to it.
+// row, the picture attached to it, the administrators' lock, and a transaction.
 // It embeds what the administrative policy reads to judge whether the user is an administrator.
 type usersProfilePictureDatabase interface {
 	userTargetPolicyDatabase
+	AcquireManagePermissionRow(ctx context.Context, tx *sql.Tx) (int64, error)
 	CreateUserProfilePicture(ctx context.Context, tx *sql.Tx, profilePicture *record.UserProfilePicture) error
 	DeleteUserProfilePicture(ctx context.Context, tx *sql.Tx, userID int64) error
 	GetUserByID(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
 	GetUserProfilePictureByUserID(ctx context.Context, tx *sql.Tx, userID int64) (*record.UserProfilePicture, error)
+	RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error
 	UpdateUserProfilePicture(ctx context.Context, tx *sql.Tx, profilePicture *record.UserProfilePicture) error
 	UserHasProfilePicture(ctx context.Context, tx *sql.Tx, userID int64) (bool, error)
 }
@@ -71,33 +74,46 @@ func HandleUserProfilePicturePost(
 			return
 		}
 
-		// Only authserver:manage writes to an administrator (#402 decision 1).
+		// Only authserver:manage writes to an administrator (#402 decision 1). Re-checked inside
+		// the transaction under the administrators' lock (#1135 decisions 2-4).
 		if !userTargetCeilingAllows(w, r, database, auditLogger, user.ID) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
-		// Check if user already has a profile picture
-		existingPicture, err := database.GetUserProfilePictureByUserID(r.Context(), nil, userID)
-		if err != nil {
-			writeInternalServerError(w, r, err)
-			return
-		}
+		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
+			if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
+				return errs.Wrap(lockErr, "unable to take the administrators' lock")
+			}
+			if !holdsManage {
+				if ceilingErr := checkUserTargetCeilingTx(r.Context(), database, tx, user.ID); ceilingErr != nil {
+					return ceilingErr
+				}
+			}
 
-		if existingPicture != nil {
-			// Update existing picture
-			existingPicture.Picture = data
-			existingPicture.ContentType = result.ContentType
-			err = database.UpdateUserProfilePicture(r.Context(), nil, existingPicture)
-		} else {
-			// Create new picture
+			// Decide creation or replacement on the transaction under the administrators' lock.
+			existingPicture, readErr := database.GetUserProfilePictureByUserID(r.Context(), tx, user.ID)
+			if readErr != nil {
+				return readErr
+			}
+
+			if existingPicture != nil {
+				updated := *existingPicture
+				updated.Picture = data
+				updated.ContentType = result.ContentType
+				return database.UpdateUserProfilePicture(r.Context(), tx, &updated)
+			}
+
 			profilePicture := &record.UserProfilePicture{
-				UserID:      userID,
+				UserID:      user.ID,
 				Picture:     data,
 				ContentType: result.ContentType,
 			}
-			err = database.CreateUserProfilePicture(r.Context(), nil, profilePicture)
+			return database.CreateUserProfilePicture(r.Context(), tx, profilePicture)
+		})
+		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
 		}
-
 		if err != nil {
 			writeInternalServerError(w, r, err)
 			return
@@ -156,13 +172,27 @@ func HandleUserProfilePictureDelete(
 			return
 		}
 
-		// Only authserver:manage writes to an administrator (#402 decision 1).
+		// Only authserver:manage writes to an administrator (#402 decision 1). Re-checked inside
+		// the transaction under the administrators' lock (#1135 decisions 2-4).
 		if !userTargetCeilingAllows(w, r, database, auditLogger, user.ID) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
-		// Delete the profile picture
-		err = database.DeleteUserProfilePicture(r.Context(), nil, userID)
+		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
+			if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
+				return errs.Wrap(lockErr, "unable to take the administrators' lock")
+			}
+			if !holdsManage {
+				if ceilingErr := checkUserTargetCeilingTx(r.Context(), database, tx, user.ID); ceilingErr != nil {
+					return ceilingErr
+				}
+			}
+			return database.DeleteUserProfilePicture(r.Context(), tx, user.ID)
+		})
+		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
+		}
 		if err != nil {
 			writeInternalServerError(w, r, err)
 			return

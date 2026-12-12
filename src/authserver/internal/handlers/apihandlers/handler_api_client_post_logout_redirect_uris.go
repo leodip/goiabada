@@ -3,6 +3,7 @@ package apihandlers
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -87,40 +88,69 @@ func HandleClientPostLogoutRedirectURIsPut(
 			return
 		}
 
-		// Only authserver:manage writes to an administrator client (#402 decision 1).
+		// Only authserver:manage writes to an administrator client (#402 decision 1). Re-checked
+		// inside the transaction under the administrators' lock (#1135 decisions 2-5).
 		if !clientTargetCeilingAllows(w, r, database, auditLogger, client) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
 		trimmedKey := func(row record.PostLogoutRedirectURI) string { return strings.TrimSpace(row.URI) }
 		exactKey := func(row record.PostLogoutRedirectURI) string { return row.URI }
 		rowID := func(row record.PostLogoutRedirectURI) int64 { return row.ID }
 
-		// One transaction, as the redirect URI save's: a failure part way through commits nothing,
-		// and the stored list is read on it, compared with the loaded one and planned from on every
-		// attempt, so a deadlock victim rerun whole writes the same plan and nothing reaches the
-		// response from inside it (#264, #301, #428).
+		// One transaction, as the redirect URI save's: takes AcquireManagePermissionRow first on
+		// every attempt for every caller (serializing overlapping saves), reloads the client under
+		// that lock (returning 404 without audit if it disappeared), re-checks the client target
+		// ceiling for callers below authserver:manage ahead of reading the stored list, and
+		// recomputes its plan from the stored rows on every attempt so a deadlock victim can be
+		// rerun whole while nothing reaches the response from inside it (#264, #301, #428, #1135).
+		var savedClient *record.Client
 		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
-			if loadErr := database.ClientLoadPostLogoutRedirectURIs(r.Context(), tx, client); loadErr != nil {
+			savedClient = nil
+			if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
+				return errs.Wrap(lockErr, "unable to take the administrators' lock")
+			}
+			current, readErr := database.GetClientByID(r.Context(), tx, client.ID)
+			if readErr != nil {
+				return errs.Wrap(readErr, "database error reloading client for sign-out redirect URIs update")
+			}
+			if current == nil {
+				return errClientNotFound
+			}
+			if !holdsManage {
+				if ceilingErr := checkClientTargetCeilingTx(r.Context(), database, tx, current); ceilingErr != nil {
+					return ceilingErr
+				}
+			}
+			if loadErr := database.ClientLoadPostLogoutRedirectURIs(r.Context(), tx, current); loadErr != nil {
 				return errs.Wrap(loadErr, "database error loading client sign-out redirect URIs before update")
 			}
-			if !sameSet(client.PostLogoutRedirectURIs, trimmedKey, expected) || !allStoredExact(client.PostLogoutRedirectURIs, exactKey, carriedBackPass) {
+			if !sameSet(current.PostLogoutRedirectURIs, trimmedKey, expected) || !allStoredExact(current.PostLogoutRedirectURIs, exactKey, carriedBackPass) {
 				return errListChanged
 			}
 
-			insert, remove := replaceSet(client.PostLogoutRedirectURIs, exactKey, rowID, normalized)
+			insert, remove := replaceSet(current.PostLogoutRedirectURIs, exactKey, rowID, normalized)
 			for _, removed := range remove {
 				if deleteErr := database.DeletePostLogoutRedirectURI(r.Context(), tx, removed); deleteErr != nil {
 					return errs.Wrapf(deleteErr, "database error deleting sign-out redirect URI %d", removed)
 				}
 			}
 			for _, uri := range insert {
-				if createErr := database.CreatePostLogoutRedirectURI(r.Context(), tx, &record.PostLogoutRedirectURI{ClientID: client.ID, URI: uri}); createErr != nil {
+				if createErr := database.CreatePostLogoutRedirectURI(r.Context(), tx, &record.PostLogoutRedirectURI{ClientID: current.ID, URI: uri}); createErr != nil {
 					return errs.Wrap(createErr, "database error creating sign-out redirect URI")
 				}
 			}
+			savedClient = current
 			return nil
 		})
+		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
+		}
+		if errors.Is(err, errClientNotFound) {
+			writeJSONError(w, "Client not found", "NOT_FOUND", http.StatusNotFound)
+			return
+		}
 		if err != nil {
 			writeListSaveFailure(w, r, err, "client_id", client.ID)
 			return
@@ -128,23 +158,23 @@ func HandleClientPostLogoutRedirectURIsPut(
 
 		// Audit, once the save has committed.
 		auditLogger.Log(r.Context(), audit.EventUpdatedPostLogoutRedirectURIs, map[string]interface{}{
-			"client_id":      client.ID,
+			"client_id":      savedClient.ID,
 			"logged_in_user": callerSubject(r),
 		})
 
-		if err := database.ClientLoadRedirectURIs(r.Context(), nil, client); err != nil {
-			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client redirect URIs after sign-out redirect URIs update"), "client_id", client.ID)
+		if err := database.ClientLoadRedirectURIs(r.Context(), nil, savedClient); err != nil {
+			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client redirect URIs after sign-out redirect URIs update"), "client_id", savedClient.ID)
 			return
 		}
-		if err := database.ClientLoadPostLogoutRedirectURIs(r.Context(), nil, client); err != nil {
-			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client sign-out redirect URIs after update"), "client_id", client.ID)
+		if err := database.ClientLoadPostLogoutRedirectURIs(r.Context(), nil, savedClient); err != nil {
+			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client sign-out redirect URIs after update"), "client_id", savedClient.ID)
 			return
 		}
-		if err := database.ClientLoadWebOrigins(r.Context(), nil, client); err != nil {
-			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client web origins after sign-out redirect URIs update"), "client_id", client.ID)
+		if err := database.ClientLoadWebOrigins(r.Context(), nil, savedClient); err != nil {
+			writeInternalServerError(w, r, errs.Wrap(err, "database error loading client web origins after sign-out redirect URIs update"), "client_id", savedClient.ID)
 			return
 		}
 
-		writeJSON(w, r, http.StatusOK, api.UpdateClientResponse{Client: *apimapping.ToClientResponse(r.Context(), client)})
+		writeJSON(w, r, http.StatusOK, api.UpdateClientResponse{Client: *apimapping.ToClientResponse(r.Context(), savedClient)})
 	}
 }

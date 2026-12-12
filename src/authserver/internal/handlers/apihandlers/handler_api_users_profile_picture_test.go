@@ -284,21 +284,25 @@ func TestHandleUserProfilePicturePost_CreateNew(t *testing.T) {
 	req = setTokenContextWithClaims(req, map[string]interface{}{"scope": "authserver:manage", "sub": adminSub})
 	rr := httptest.NewRecorder()
 
-	database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(123)).Return(user, nil)
-	database.On("GetUserProfilePictureByUserID", mock.Anything, (*sql.Tx)(nil), int64(123)).Return(nil, nil)
-	database.On("CreateUserProfilePicture", mock.Anything, (*sql.Tx)(nil), mock.MatchedBy(func(pp *record.UserProfilePicture) bool {
+	tx := &sql.Tx{}
+	database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(123)).Return(user, nil).Once()
+	datamocks.ExpectRunInTransaction(database, tx)
+	expectAdministratorsLock(database, tx)
+	database.On("GetUserProfilePictureByUserID", mock.Anything, tx, int64(123)).Return(nil, nil).Once()
+	database.On("CreateUserProfilePicture", mock.Anything, tx, mock.MatchedBy(func(pp *record.UserProfilePicture) bool {
 		return pp.UserID == int64(123) && pp.ContentType == "image/png"
-	})).Return(nil)
+	})).Return(nil).Once()
 
 	auditLogger.On("Log", mock.Anything, audit.EventUpdatedUserProfilePicture, mock.MatchedBy(func(details map[string]interface{}) bool {
 		return details["user_id"] == user.ID && details["logged_in_user"] == adminSub
-	})).Return()
+	})).Return().Once()
 
 	handler.ServeHTTP(rr, req)
 
 	assert.Equal(t, http.StatusOK, rr.Code)
 
 	assert.JSONEq(t, `{"success":true,"pictureUrl":"`+testBaseURL+`/userinfo/picture/`+sub+`"}`, rr.Body.String())
+	assert.Equal(t, []string{"AcquireManagePermissionRow", "GetUserProfilePictureByUserID", "CreateUserProfilePicture"}, callsOn(database, tx))
 
 	database.AssertExpectations(t)
 	auditLogger.AssertExpectations(t)
@@ -327,21 +331,25 @@ func TestHandleUserProfilePicturePost_UpdateExisting(t *testing.T) {
 	req = setTokenContextWithClaims(req, map[string]interface{}{"scope": "authserver:manage", "sub": adminSub})
 	rr := httptest.NewRecorder()
 
-	database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(123)).Return(user, nil)
-	database.On("GetUserProfilePictureByUserID", mock.Anything, (*sql.Tx)(nil), int64(123)).Return(existingPicture, nil)
-	database.On("UpdateUserProfilePicture", mock.Anything, (*sql.Tx)(nil), mock.MatchedBy(func(pp *record.UserProfilePicture) bool {
+	tx := &sql.Tx{}
+	database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(123)).Return(user, nil).Once()
+	datamocks.ExpectRunInTransaction(database, tx)
+	expectAdministratorsLock(database, tx)
+	database.On("GetUserProfilePictureByUserID", mock.Anything, tx, int64(123)).Return(existingPicture, nil).Once()
+	database.On("UpdateUserProfilePicture", mock.Anything, tx, mock.MatchedBy(func(pp *record.UserProfilePicture) bool {
 		return pp.ID == existingPicture.ID && pp.ContentType == "image/png"
-	})).Return(nil)
+	})).Return(nil).Once()
 
 	auditLogger.On("Log", mock.Anything, audit.EventUpdatedUserProfilePicture, mock.MatchedBy(func(details map[string]interface{}) bool {
 		return details["user_id"] == user.ID && details["logged_in_user"] == adminSub
-	})).Return()
+	})).Return().Once()
 
 	handler.ServeHTTP(rr, req)
 
 	assert.Equal(t, http.StatusOK, rr.Code)
 
 	assert.JSONEq(t, `{"success":true,"pictureUrl":"`+testBaseURL+`/userinfo/picture/`+sub+`"}`, rr.Body.String())
+	assert.Equal(t, []string{"AcquireManagePermissionRow", "GetUserProfilePictureByUserID", "UpdateUserProfilePicture"}, callsOn(database, tx))
 
 	database.AssertExpectations(t)
 	auditLogger.AssertExpectations(t)
@@ -425,18 +433,22 @@ func TestHandleUserProfilePictureDelete_Success(t *testing.T) {
 	req = setTokenContextWithClaims(req, map[string]interface{}{"scope": "authserver:manage", "sub": adminSub})
 	rr := httptest.NewRecorder()
 
-	database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(123)).Return(user, nil)
-	database.On("DeleteUserProfilePicture", mock.Anything, (*sql.Tx)(nil), int64(123)).Return(nil)
+	tx := &sql.Tx{}
+	database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(123)).Return(user, nil).Once()
+	datamocks.ExpectRunInTransaction(database, tx)
+	expectAdministratorsLock(database, tx)
+	database.On("DeleteUserProfilePicture", mock.Anything, tx, int64(123)).Return(nil).Once()
 
 	auditLogger.On("Log", mock.Anything, audit.EventDeletedUserProfilePicture, mock.MatchedBy(func(details map[string]interface{}) bool {
 		return details["user_id"] == user.ID && details["logged_in_user"] == adminSub
-	})).Return()
+	})).Return().Once()
 
 	handler.ServeHTTP(rr, req)
 
 	assert.Equal(t, http.StatusOK, rr.Code)
 
 	assert.JSONEq(t, `{"success":true}`, rr.Body.String())
+	assert.Equal(t, []string{"AcquireManagePermissionRow", "DeleteUserProfilePicture"}, callsOn(database, tx))
 
 	database.AssertExpectations(t)
 	auditLogger.AssertExpectations(t)
@@ -455,14 +467,19 @@ func TestHandleUserProfilePictureDelete_DatabaseError(t *testing.T) {
 	req.SetPathValue("id", "123")
 	rr := httptest.NewRecorder()
 
-	database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(123)).Return(user, nil)
+	tx := &sql.Tx{}
+	database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(123)).Return(user, nil).Once()
 	// No token: the target ceiling reads what the user holds, and an ordinary user's write goes on.
 	expectHoldsNothing(database, 123)
-	database.On("DeleteUserProfilePicture", mock.Anything, (*sql.Tx)(nil), int64(123)).Return(assert.AnError)
+	stub := datamocks.ExpectRunInTransaction(database, tx)
+	expectAdministratorsLock(database, tx)
+	expectHoldsNothingOn(database, tx, 123)
+	database.On("DeleteUserProfilePicture", mock.Anything, tx, int64(123)).Return(assert.AnError).Once()
 
 	handler.ServeHTTP(rr, req)
 
 	assert.Equal(t, http.StatusInternalServerError, rr.Code)
+	require.ErrorIs(t, stub.BodyErr, assert.AnError)
 
 	var response map[string]interface{}
 	err := json.Unmarshal(rr.Body.Bytes(), &response)

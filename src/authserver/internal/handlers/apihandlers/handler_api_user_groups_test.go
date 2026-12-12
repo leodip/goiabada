@@ -237,9 +237,11 @@ func TestHandleUserGroupsPut_SavesTheExactPlanInOneTransaction(t *testing.T) {
 	database.AssertExpectations(t)
 }
 
-// A membership stored twice, which two overlapping saves that both add it leave behind, is deleted
-// in both copies when it is removed, and audited as one removal. An extra copy of a membership that
-// is kept is deleted as a repair and audited as nothing (#428).
+// A historical duplicate membership row (such as rows left by older deployments before the
+// administrators' lock, or seeded directly; concurrent Admin API saves serialize under
+// AcquireManagePermissionRow) is deleted in both copies when it is removed, and audited as one
+// removal. An extra copy of a membership that is kept is deleted as a repair and audited as nothing
+// (#428, #1135).
 func TestHandleUserGroupsPut_AStoredDuplicateIsRemovedWithItsOriginal(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)

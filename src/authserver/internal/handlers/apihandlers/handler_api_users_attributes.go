@@ -13,20 +13,23 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/inputvalidation"
 )
 
-// usersAttributesDatabase is what the user attribute endpoints need: the user and the attributes
-// hanging off it.
+// usersAttributesDatabase is what the user attribute endpoints need: the user, the attributes
+// hanging off it, the administrators' lock, and a transaction.
 // It embeds what the administrative policy reads to judge whether the user is an administrator.
 type usersAttributesDatabase interface {
 	userTargetPolicyDatabase
+	AcquireManagePermissionRow(ctx context.Context, tx *sql.Tx) (int64, error)
 	CreateUserAttribute(ctx context.Context, tx *sql.Tx, userAttribute *record.UserAttribute) error
 	DeleteUserAttribute(ctx context.Context, tx *sql.Tx, userAttributeID int64) error
 	GetUserAttributeByID(ctx context.Context, tx *sql.Tx, userAttributeID int64) (*record.UserAttribute, error)
 	GetUserAttributesByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]record.UserAttribute, error)
 	GetUserByID(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
+	RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error
 	UpdateUserAttribute(ctx context.Context, tx *sql.Tx, userAttribute *record.UserAttribute) error
 }
 
@@ -171,21 +174,41 @@ func HandleUserAttributeCreatePost(
 			return
 		}
 
-		// Only authserver:manage writes to an administrator (#402 decision 1).
+		// Only authserver:manage writes to an administrator (#402 decision 1). Re-checked inside
+		// the transaction under the administrators' lock (#1135 decisions 2-4).
 		if !userTargetCeilingAllows(w, r, database, auditLogger, user.ID) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
-		// Create user attribute
-		userAttribute := &record.UserAttribute{
-			Key:                  req.Key,
-			Value:                req.Value,
-			IncludeInAccessToken: req.IncludeInAccessToken,
-			IncludeInIDToken:     req.IncludeInIDToken,
-			UserID:               req.UserID,
+		var createdAttribute *record.UserAttribute
+		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
+			createdAttribute = nil
+			if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
+				return errs.Wrap(lockErr, "unable to take the administrators' lock")
+			}
+			if !holdsManage {
+				if ceilingErr := checkUserTargetCeilingTx(r.Context(), database, tx, user.ID); ceilingErr != nil {
+					return ceilingErr
+				}
+			}
+
+			userAttribute := &record.UserAttribute{
+				Key:                  req.Key,
+				Value:                req.Value,
+				IncludeInAccessToken: req.IncludeInAccessToken,
+				IncludeInIDToken:     req.IncludeInIDToken,
+				UserID:               user.ID,
+			}
+			if writeErr := database.CreateUserAttribute(r.Context(), tx, userAttribute); writeErr != nil {
+				return writeErr
+			}
+			createdAttribute = userAttribute
+			return nil
+		})
+		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
 		}
-
-		err = database.CreateUserAttribute(r.Context(), nil, userAttribute)
 		if err != nil {
 			writeInternalServerError(w, r, err)
 			return
@@ -201,13 +224,13 @@ func HandleUserAttributeCreatePost(
 		// Log audit event
 		auditLogger.Log(r.Context(), audit.EventAddedUserAttribute, map[string]interface{}{
 			"user_id":           user.ID,
-			"user_attribute_id": userAttribute.ID,
+			"user_attribute_id": createdAttribute.ID,
 			"logged_in_user":    loggedInUser,
 		})
 
 		// Create response
 		response := api.CreateUserAttributeResponse{
-			Attribute: *apimapping.ToUserAttributeResponse(userAttribute),
+			Attribute: *apimapping.ToUserAttributeResponse(createdAttribute),
 		}
 
 		// Set content type and encode response
@@ -280,19 +303,40 @@ func HandleUserAttributeUpdatePut(
 			return
 		}
 
-		// Update attribute fields
-		attribute.Key = req.Key
-		attribute.Value = req.Value
-		attribute.IncludeInAccessToken = req.IncludeInAccessToken
-		attribute.IncludeInIDToken = req.IncludeInIDToken
-
-		// Only authserver:manage writes to an administrator (#402 decision 1).
+		// Only authserver:manage writes to an administrator (#402 decision 1). Re-checked inside
+		// the transaction under the administrators' lock by the owning user's ID (#1135 decisions 2-4).
 		if !userTargetCeilingAllows(w, r, database, auditLogger, attribute.UserID) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
-		// Update attribute in database
-		err = database.UpdateUserAttribute(r.Context(), nil, attribute)
+		var savedAttribute *record.UserAttribute
+		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
+			savedAttribute = nil
+			if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
+				return errs.Wrap(lockErr, "unable to take the administrators' lock")
+			}
+			if !holdsManage {
+				if ceilingErr := checkUserTargetCeilingTx(r.Context(), database, tx, attribute.UserID); ceilingErr != nil {
+					return ceilingErr
+				}
+			}
+
+			updated := *attribute
+			updated.Key = req.Key
+			updated.Value = req.Value
+			updated.IncludeInAccessToken = req.IncludeInAccessToken
+			updated.IncludeInIDToken = req.IncludeInIDToken
+
+			if writeErr := database.UpdateUserAttribute(r.Context(), tx, &updated); writeErr != nil {
+				return writeErr
+			}
+			savedAttribute = &updated
+			return nil
+		})
+		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
+		}
 		if err != nil {
 			writeInternalServerError(w, r, err)
 			return
@@ -307,14 +351,14 @@ func HandleUserAttributeUpdatePut(
 
 		// Log audit event
 		auditLogger.Log(r.Context(), audit.EventUpdatedUserAttribute, map[string]interface{}{
-			"user_id":           attribute.UserID,
-			"user_attribute_id": attribute.ID,
+			"user_id":           savedAttribute.UserID,
+			"user_attribute_id": savedAttribute.ID,
 			"logged_in_user":    loggedInUser,
 		})
 
 		// Create response
 		response := api.GetUserAttributeResponse{
-			Attribute: *apimapping.ToUserAttributeResponse(attribute),
+			Attribute: *apimapping.ToUserAttributeResponse(savedAttribute),
 		}
 
 		// Set content type and encode response
@@ -354,13 +398,27 @@ func HandleUserAttributeDelete(
 			return
 		}
 
-		// Only authserver:manage writes to an administrator (#402 decision 1).
+		// Only authserver:manage writes to an administrator (#402 decision 1). Re-checked inside
+		// the transaction under the administrators' lock by the owning user's ID (#1135 decisions 2-4).
 		if !userTargetCeilingAllows(w, r, database, auditLogger, attribute.UserID) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
-		// Delete attribute from database
-		err = database.DeleteUserAttribute(r.Context(), nil, attributeID)
+		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
+			if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
+				return errs.Wrap(lockErr, "unable to take the administrators' lock")
+			}
+			if !holdsManage {
+				if ceilingErr := checkUserTargetCeilingTx(r.Context(), database, tx, attribute.UserID); ceilingErr != nil {
+					return ceilingErr
+				}
+			}
+			return database.DeleteUserAttribute(r.Context(), tx, attributeID)
+		})
+		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
+		}
 		if err != nil {
 			writeInternalServerError(w, r, err)
 			return

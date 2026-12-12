@@ -3,10 +3,13 @@
 // family record can lose its key to a concurrent containment, RunInTransactionRetryingConflict:
 // RevokeUserAuthStateTx, which advances a user's authentication generation and sweeps the
 // sessions, codes and refresh tokens it authorized, at every credential change;
-// TerminateUserSessionTx, which ends one session and the grants issued under it;
+// TerminateUserSessionTx (and TerminateUserSessionWithHooksTx for callers that lock and re-check
+// policy on the same transaction), which ends one session and the grants issued under it;
 // RevokeOnAuthCodeReuseTx, the answer to a redeemed code presented again;
 // RevokeClientGrantsTx, for a client that no longer has to authenticate; and
-// DisconnectClientTx, which a consent withdrawal runs, for one user and one client: it deletes
+// DisconnectClientTx (and DisconnectClientWithHooksTx for callers that lock and re-check policy
+// before recipient reads and writes), which a consent withdrawal or connected-client removal runs,
+// for one user and one client: it deletes
 // the user's consent to the client when the caller asks, marks the user's unused codes with it
 // revoked, and revokes the user's refresh grants with it, recording each grant's rotation family.
 // Implicit-flow access tokens belong to no grant, so it leaves them to their own expiry and

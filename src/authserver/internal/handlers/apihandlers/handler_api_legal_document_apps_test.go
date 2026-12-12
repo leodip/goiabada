@@ -241,7 +241,10 @@ func TestLegalDocumentApps_AnOutdatedListIsAConflict(t *testing.T) {
 	database.AssertNotCalled(t, "UpdateLegalDocumentAppliesToAllApps", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }
 
-// Two saves adding the same app meet the pair's unique key: the loser is the same 409.
+// Concurrent Admin API saves of a document's apps serialize under AcquireLegalDocumentRow and hit
+// errListChanged on overlap. This test injects data.ErrUniqueViolation to verify that any
+// unique-key failure on (legal_document_id, client_id) still rolls back and answers 409
+// CONCURRENT_UPDATE via writeListSaveFailure (#428, #1135).
 func TestLegalDocumentApps_AnAppAddedMeanwhileIsAConflict(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	datamocks.ExpectRunInTransaction(database, legalTx)

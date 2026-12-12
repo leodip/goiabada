@@ -89,13 +89,17 @@ var countClientsPerBrand = statement{
 // deletes it, so an assignment and a deletion of the brand it assigns are serialized: whichever
 // takes the row second reads what the first committed. An assignment that lands first is moved by
 // the deletion and counted; one that comes second finds the brand gone and answers
-// ErrBrandNotFound, instead of the engine error the foreign key would raise. The brand and the
-// client's brand are read after the lock is taken, as MakeBrandDefault reads its brand, so on
-// MySQL's REPEATABLE READ this is the first read of the caller's transaction.
+// ErrBrandNotFound, instead of the engine error the foreign key would raise. Callers that lock or
+// read the client first (as HandleClientBrandPut does to re-check the client target ceiling) must
+// take the settings row before locking the client and before any ordinary read, so
+// settings-before-clients order holds and MySQL's REPEATABLE READ snapshot is not fixed before
+// waiting on DeleteBrand (#1135 decision 12); SetClientBrand's own AcquireSettingsRow then
+// reacquires the lock already held on tx (or acquires it first when called directly).
 //
 // It answers whether it wrote. A client that already has that brand is not written, and neither is
 // a client that is not there, which is reported as no change: its caller reads the row back to
-// answer, as AcquireClientRow's callers do.
+// answer, as AcquireClientRow's callers do (HandleClientBrandPut locks the client with
+// GetClientByIDForUpdate beforehand and answers 404 when the row is gone).
 func (d *Database) SetClientBrand(ctx context.Context, tx *sql.Tx, clientID int64, brandID sql.NullInt64) (bool, error) {
 
 	if tx == nil {

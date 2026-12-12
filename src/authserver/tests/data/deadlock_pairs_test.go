@@ -126,18 +126,18 @@ func (d pausedBeforeSessionDelete) DeleteUserSession(ctx context.Context, tx *sq
 	return d.Database.DeleteUserSession(ctx, tx, userSessionID)
 }
 
-// pausedBeforeTokenUpdate parks the termination after it has taken the session row and the codes
+// pausedBeforeTokenSweep parks the termination after it has taken the session row and the codes
 // rows (DeleteUserSession and RevokeCodesBySessionIdentifier both precede the token sweep) and
-// before it takes the first token row. revocation.TerminateUserSessionTx reaches its token updates through
-// revocation.RevokeRefreshTokens, which calls UpdateRefreshToken on the db it was handed.
-type pausedBeforeTokenUpdate struct {
+// before GetRefreshTokensBySessionIdentifier takes any token row (which on MySQL is a FOR UPDATE
+// locking read).
+type pausedBeforeTokenSweep struct {
 	data.Database
 	b *barrier
 }
 
-func (d pausedBeforeTokenUpdate) UpdateRefreshToken(ctx context.Context, tx *sql.Tx, refreshToken *record.RefreshToken) error {
+func (d pausedBeforeTokenSweep) GetRefreshTokensBySessionIdentifier(ctx context.Context, tx *sql.Tx, sessionIdentifier string) ([]*record.RefreshToken, error) {
 	d.b.arriveBefore(tx)
-	return d.Database.UpdateRefreshToken(ctx, tx, refreshToken)
+	return d.Database.GetRefreshTokensBySessionIdentifier(ctx, tx, sessionIdentifier)
 }
 
 func skipIfSQLite(t *testing.T) {
@@ -352,7 +352,7 @@ func TestDeadlockRetry_DeleteClientAgainstTermination(t *testing.T) {
 	token := createTokenOfCode(t, client.ID, user.ID, code.ID, session.SessionIdentifier)
 
 	b := newBarrier(t, "the termination")
-	pDB := pausedBeforeTokenUpdate{Database: database, b: b}
+	pDB := pausedBeforeTokenSweep{Database: database, b: b}
 
 	terminationDone := make(chan error, 1)
 	go func() {

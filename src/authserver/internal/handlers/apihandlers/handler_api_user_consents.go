@@ -12,17 +12,19 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/revocation"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/errs"
 )
 
 // userConsentsDatabase is what the administrator's user consent endpoints need: one user's
 // consents and the clients they name.
 // It embeds what the administrative policy reads to judge whether the user is an administrator,
-// and revocation.Database for what a consent withdrawal revokes beside the row it deletes
-// (#622).
+// takes the administrators' lock inside the disconnect transaction, and embeds revocation.Database
+// for what a consent withdrawal revokes beside the row it deletes (#622, #1135 decision 6).
 type userConsentsDatabase interface {
 	userTargetPolicyDatabase
 	revocation.Database
 
+	AcquireManagePermissionRow(ctx context.Context, tx *sql.Tx) (int64, error)
 	DeleteUserConsent(ctx context.Context, tx *sql.Tx, userConsentID int64) (bool, error)
 	GetConsentsByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]record.UserConsent, error)
 	GetUserByID(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
@@ -108,10 +110,13 @@ func HandleUserConsentDelete(
 			return
 		}
 
-		// Only authserver:manage writes to an administrator (#402 decision 1).
+		// Only authserver:manage writes to an administrator (#402 decision 1). Re-checked inside
+		// the disconnect transaction under the administrators' lock before reading logout
+		// recipients or mutating anything (#1135 decisions 2, 3, 4 and 6).
 		if !userTargetCeilingAllows(w, r, database, auditLogger, consent.UserID) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
 		settings, ok := reqctx.SettingsFrom(r.Context())
 		if !ok {
@@ -119,16 +124,34 @@ func HandleUserConsentDelete(
 			return
 		}
 
-		// Withdrawing a consent disconnects its client: the same transaction deletes the consent,
-		// revokes the codes this user has not yet redeemed with that client and the refresh
-		// tokens this user holds with it (#622, #135 decision 1). The refresh arm consults a
-		// stored consent only when the client has Consent required on or the grant is an
-		// offline one, so deleting the row alone would leave a once-consented client's grant
-		// standing. It also collects the logout tokens that tell the client (#135 decision 3).
-		result, err := revocation.DisconnectClientTx(r.Context(), database, consent.UserID, consent.ClientID,
-			sessionLive(settings), func(tx *sql.Tx) (bool, error) {
-				return database.DeleteUserConsent(r.Context(), tx, consentID)
+		// Withdrawing a consent disconnects its client: the same transaction takes the
+		// administrators' lock first, re-checks the user's target ceiling for callers below
+		// authserver:manage, collects the logout tokens that tell the client (#135 decision 3),
+		// deletes the consent, and revokes the codes this user has not yet redeemed with that
+		// client and the refresh tokens this user holds with it (#622, #135 decision 1, #1135
+		// decision 6). The refresh arm consults a stored consent only when the client has Consent
+		// required on or the grant is an offline one, so deleting the row alone would leave a
+		// once-consented client's grant standing.
+		result, err := revocation.DisconnectClientWithHooksTx(r.Context(), database, consent.UserID, consent.ClientID,
+			sessionLive(settings), revocation.DisconnectHooks{
+				BeforeDisconnect: func(tx *sql.Tx) error {
+					if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
+						return errs.Wrap(lockErr, "unable to take the administrators' lock")
+					}
+					if !holdsManage {
+						if ceilingErr := checkUserTargetCeilingTx(r.Context(), database, tx, consent.UserID); ceilingErr != nil {
+							return ceilingErr
+						}
+					}
+					return nil
+				},
+				DeleteConsent: func(tx *sql.Tx) (bool, error) {
+					return database.DeleteUserConsent(r.Context(), tx, consentID)
+				},
 			})
+		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
+		}
 		if err != nil {
 			writeInternalServerError(w, r, err)
 			return

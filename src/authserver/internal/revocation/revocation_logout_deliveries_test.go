@@ -2,6 +2,8 @@ package revocation
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"testing"
 	"time"
 
@@ -98,6 +100,326 @@ func TestTerminateUserSessionTx_AnExpiredSessionTellsNobody(t *testing.T) {
 	assert.Empty(t, result.LogoutDeliveries)
 	db.AssertNotCalled(t, "AcquireUserSessionRow", mock.Anything, mock.Anything, mock.Anything)
 	db.AssertNotCalled(t, "GetCommittedUserSessionClients", mock.Anything, mock.Anything, mock.Anything)
+}
+
+// hookRefusalError is a caller-defined typed error returned from a transaction hook to verify
+// that refusal errors propagate intact without being swallowed or retried.
+type hookRefusalError struct {
+	reason string
+}
+
+func (e *hookRefusalError) Error() string { return e.reason }
+
+// TestTerminateUserSessionWithHooksTx_OrdersHooksAroundSessionLockAndDeliveries verifies the
+// exact transaction sequence for guarded session termination (#1135 decision 6): subject is read
+// outside the transaction when live, then on tx BeforeSessionLock runs first, AcquireUserSessionRow
+// runs second even without a subject, AfterSessionLock runs third even when the session row is
+// gone, and only then do recipient reads and destructive work run.
+func TestTerminateUserSessionWithHooksTx_OrdersHooksAroundSessionLockAndDeliveries(t *testing.T) {
+	t.Run("live session with subject", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		var order []string
+		token := &record.RefreshToken{ID: 1, RefreshTokenJTI: "rt-live", FirstRefreshTokenJTI: "fam-live"}
+
+		db.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), revokeUserID).
+			Run(func(mock.Arguments) { order = append(order, "read subject") }).
+			Return(&record.User{ID: revokeUserID, Subject: "subject-of-7"}, nil).Once()
+		datamocks.ExpectRunInTransaction(db, revokeTx)
+		db.On("AcquireUserSessionRow", mock.Anything, revokeTx, terminateSid).
+			Run(func(mock.Arguments) { order = append(order, "acquire session") }).
+			Return(true, nil).Once()
+		db.On("GetCommittedUserSessionClients", mock.Anything, revokeTx, terminateSessionID).
+			Run(func(mock.Arguments) { order = append(order, "read recipients") }).
+			Return([]record.UserSessionClient{
+				{ID: 1, UserSessionID: terminateSessionID, ClientID: 11,
+					Client: record.Client{ID: 11, ClientIdentifier: "web", BackchannelLogoutURI: "https://web.example/bc"}},
+			}, nil).Once()
+		db.On("DeleteUserSession", mock.Anything, revokeTx, terminateSessionID).
+			Run(func(mock.Arguments) { order = append(order, "delete session") }).
+			Return(nil).Once()
+		db.On("RevokeCodesBySessionIdentifier", mock.Anything, revokeTx, terminateSid).
+			Run(func(mock.Arguments) { order = append(order, "revoke codes") }).
+			Return(int64(2), nil).Once()
+		db.On("GetRefreshTokensBySessionIdentifier", mock.Anything, revokeTx, terminateSid).
+			Run(func(mock.Arguments) { order = append(order, "read tokens") }).
+			Return([]*record.RefreshToken{token}, nil).Once()
+		db.On("RecordRefreshTokenFamilyRevoked", mock.Anything, revokeTx, "fam-live", ReasonSessionTerminated).
+			Run(func(mock.Arguments) { order = append(order, "record family") }).
+			Return(true, nil).Once()
+		db.On("UpdateRefreshToken", mock.Anything, revokeTx, token).
+			Run(func(mock.Arguments) { order = append(order, "revoke token") }).
+			Return(nil).Once()
+
+		result, err := TerminateUserSessionWithHooksTx(context.Background(), db, terminatedSession(), true, TerminationHooks{
+			BeforeSessionLock: func(tx *sql.Tx) error {
+				assert.Same(t, revokeTx, tx)
+				order = append(order, "before lock")
+				return nil
+			},
+			AfterSessionLock: func(tx *sql.Tx) error {
+				assert.Same(t, revokeTx, tx)
+				order = append(order, "after lock")
+				return nil
+			},
+		})
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{
+			"read subject", "before lock", "acquire session", "after lock",
+			"read recipients", "delete session", "revoke codes", "read tokens", "record family", "revoke token",
+		}, order)
+		assert.Equal(t, TerminationResult{
+			RevokedCodeCount:        2,
+			RevokedRefreshTokenJTIs: []string{"rt-live"},
+			LogoutDeliveries: []backchannel.Delivery{
+				{ClientID: 11, ClientIdentifier: "web", URI: "https://web.example/bc",
+					UserID: revokeUserID, Subject: "subject-of-7", SessionIdentifier: terminateSid},
+			},
+		}, result)
+	})
+
+	t.Run("live session without subject still acquires session row before after hook", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		var order []string
+
+		db.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), revokeUserID).
+			Run(func(mock.Arguments) { order = append(order, "read subject") }).
+			Return(nil, nil).Once()
+		datamocks.ExpectRunInTransaction(db, revokeTx)
+		db.On("AcquireUserSessionRow", mock.Anything, revokeTx, terminateSid).
+			Run(func(mock.Arguments) { order = append(order, "acquire session") }).
+			Return(true, nil).Once()
+		db.On("DeleteUserSession", mock.Anything, revokeTx, terminateSessionID).
+			Run(func(mock.Arguments) { order = append(order, "delete session") }).
+			Return(nil).Once()
+		db.On("RevokeCodesBySessionIdentifier", mock.Anything, revokeTx, terminateSid).
+			Return(int64(0), nil).Once()
+		db.On("GetRefreshTokensBySessionIdentifier", mock.Anything, revokeTx, terminateSid).
+			Return([]*record.RefreshToken{}, nil).Once()
+
+		result, err := TerminateUserSessionWithHooksTx(context.Background(), db, terminatedSession(), true, TerminationHooks{
+			BeforeSessionLock: func(tx *sql.Tx) error {
+				assert.Same(t, revokeTx, tx)
+				order = append(order, "before lock")
+				return nil
+			},
+			AfterSessionLock: func(tx *sql.Tx) error {
+				assert.Same(t, revokeTx, tx)
+				order = append(order, "after lock")
+				return nil
+			},
+		})
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{"read subject", "before lock", "acquire session", "after lock", "delete session"}, order)
+		assert.Empty(t, result.LogoutDeliveries)
+		assertNotAttempted(t, db, "GetCommittedUserSessionClients")
+	})
+
+	t.Run("non-live session still acquires session row before after hook", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		var order []string
+
+		datamocks.ExpectRunInTransaction(db, revokeTx)
+		db.On("AcquireUserSessionRow", mock.Anything, revokeTx, terminateSid).
+			Run(func(mock.Arguments) { order = append(order, "acquire session") }).
+			Return(true, nil).Once()
+		db.On("DeleteUserSession", mock.Anything, revokeTx, terminateSessionID).
+			Run(func(mock.Arguments) { order = append(order, "delete session") }).
+			Return(nil).Once()
+		db.On("RevokeCodesBySessionIdentifier", mock.Anything, revokeTx, terminateSid).
+			Return(int64(0), nil).Once()
+		db.On("GetRefreshTokensBySessionIdentifier", mock.Anything, revokeTx, terminateSid).
+			Return([]*record.RefreshToken{}, nil).Once()
+
+		result, err := TerminateUserSessionWithHooksTx(context.Background(), db, terminatedSession(), false, TerminationHooks{
+			BeforeSessionLock: func(tx *sql.Tx) error {
+				assert.Same(t, revokeTx, tx)
+				order = append(order, "before lock")
+				return nil
+			},
+			AfterSessionLock: func(tx *sql.Tx) error {
+				assert.Same(t, revokeTx, tx)
+				order = append(order, "after lock")
+				return nil
+			},
+		})
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{"before lock", "acquire session", "after lock", "delete session"}, order)
+		assert.Empty(t, result.LogoutDeliveries)
+		assertNotAttempted(t, db, "GetUserByID", "GetCommittedUserSessionClients")
+	})
+
+	t.Run("session row already gone still runs after hook before sweep", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		var order []string
+
+		db.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), revokeUserID).
+			Return(&record.User{ID: revokeUserID, Subject: "subject-of-7"}, nil).Once()
+		datamocks.ExpectRunInTransaction(db, revokeTx)
+		db.On("AcquireUserSessionRow", mock.Anything, revokeTx, terminateSid).
+			Run(func(mock.Arguments) { order = append(order, "acquire session") }).
+			Return(false, nil).Once()
+		db.On("DeleteUserSession", mock.Anything, revokeTx, terminateSessionID).
+			Run(func(mock.Arguments) { order = append(order, "delete session") }).
+			Return(nil).Once()
+		db.On("RevokeCodesBySessionIdentifier", mock.Anything, revokeTx, terminateSid).
+			Return(int64(1), nil).Once()
+		db.On("GetRefreshTokensBySessionIdentifier", mock.Anything, revokeTx, terminateSid).
+			Return([]*record.RefreshToken{}, nil).Once()
+
+		result, err := TerminateUserSessionWithHooksTx(context.Background(), db, terminatedSession(), true, TerminationHooks{
+			BeforeSessionLock: func(tx *sql.Tx) error {
+				order = append(order, "before lock")
+				return nil
+			},
+			AfterSessionLock: func(tx *sql.Tx) error {
+				order = append(order, "after lock")
+				return nil
+			},
+		})
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{"before lock", "acquire session", "after lock", "delete session"}, order)
+		assert.Equal(t, int64(1), result.RevokedCodeCount)
+		assert.Empty(t, result.LogoutDeliveries)
+		assertNotAttempted(t, db, "GetCommittedUserSessionClients")
+	})
+
+	t.Run("nil after hook still runs before hook and acquires session row", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		var order []string
+
+		db.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), revokeUserID).
+			Return(nil, nil).Once()
+		datamocks.ExpectRunInTransaction(db, revokeTx)
+		db.On("AcquireUserSessionRow", mock.Anything, revokeTx, terminateSid).
+			Run(func(mock.Arguments) { order = append(order, "acquire session") }).
+			Return(true, nil).Once()
+		db.On("DeleteUserSession", mock.Anything, revokeTx, terminateSessionID).
+			Run(func(mock.Arguments) { order = append(order, "delete session") }).
+			Return(nil).Once()
+		db.On("RevokeCodesBySessionIdentifier", mock.Anything, revokeTx, terminateSid).
+			Return(int64(0), nil).Once()
+		db.On("GetRefreshTokensBySessionIdentifier", mock.Anything, revokeTx, terminateSid).
+			Return([]*record.RefreshToken{}, nil).Once()
+
+		_, err := TerminateUserSessionWithHooksTx(context.Background(), db, terminatedSession(), true, TerminationHooks{
+			BeforeSessionLock: func(tx *sql.Tx) error {
+				order = append(order, "before lock")
+				return nil
+			},
+		})
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{"before lock", "acquire session", "delete session"}, order)
+	})
+}
+
+// TestTerminateUserSessionWithHooksTx_HookErrorStopsBeforeRecipientsAndSweep verifies that an
+// error from either hook or from AcquireUserSessionRow rolls back with the zero result, propagates
+// caller error types intact without retrying, and reaches no recipient read or destructive sweep.
+func TestTerminateUserSessionWithHooksTx_HookErrorStopsBeforeRecipientsAndSweep(t *testing.T) {
+	t.Run("before session lock error", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		refused := &hookRefusalError{reason: "lock failed"}
+		db.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), revokeUserID).
+			Return(&record.User{ID: revokeUserID, Subject: "subject-of-7"}, nil).Once()
+		datamocks.ExpectRunInTransaction(db, revokeTx)
+		afterCalled := false
+
+		result, err := TerminateUserSessionWithHooksTx(context.Background(), db, terminatedSession(), true, TerminationHooks{
+			BeforeSessionLock: func(*sql.Tx) error { return refused },
+			AfterSessionLock:  func(*sql.Tx) error { afterCalled = true; return nil },
+		})
+
+		var got *hookRefusalError
+		require.ErrorAs(t, err, &got)
+		assert.Same(t, refused, got)
+		assert.Equal(t, TerminationResult{}, result)
+		assert.False(t, afterCalled)
+		assertNotAttempted(t, db, "AcquireUserSessionRow", "GetCommittedUserSessionClients",
+			"DeleteUserSession", "RevokeCodesBySessionIdentifier", "GetRefreshTokensBySessionIdentifier")
+	})
+
+	t.Run("acquire session row error skips after hook", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		boom := errors.New("lock timeout")
+		db.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), revokeUserID).
+			Return(&record.User{ID: revokeUserID, Subject: "subject-of-7"}, nil).Once()
+		datamocks.ExpectRunInTransaction(db, revokeTx)
+		db.On("AcquireUserSessionRow", mock.Anything, revokeTx, terminateSid).Return(false, boom).Once()
+		afterCalled := false
+
+		result, err := TerminateUserSessionWithHooksTx(context.Background(), db, terminatedSession(), true, TerminationHooks{
+			BeforeSessionLock: func(*sql.Tx) error { return nil },
+			AfterSessionLock:  func(*sql.Tx) error { afterCalled = true; return nil },
+		})
+
+		require.ErrorIs(t, err, boom)
+		assert.Equal(t, TerminationResult{}, result)
+		assert.False(t, afterCalled)
+		assertNotAttempted(t, db, "GetCommittedUserSessionClients",
+			"DeleteUserSession", "RevokeCodesBySessionIdentifier", "GetRefreshTokensBySessionIdentifier")
+	})
+
+	t.Run("after session lock refusal stops before recipient read and sweep", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		refused := &hookRefusalError{reason: "target became administrator"}
+		db.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), revokeUserID).
+			Return(&record.User{ID: revokeUserID, Subject: "subject-of-7"}, nil).Once()
+		datamocks.ExpectRunInTransaction(db, revokeTx)
+		db.On("AcquireUserSessionRow", mock.Anything, revokeTx, terminateSid).Return(true, nil).Once()
+
+		result, err := TerminateUserSessionWithHooksTx(context.Background(), db, terminatedSession(), true, TerminationHooks{
+			BeforeSessionLock: func(*sql.Tx) error { return nil },
+			AfterSessionLock:  func(*sql.Tx) error { return refused },
+		})
+
+		var got *hookRefusalError
+		require.ErrorAs(t, err, &got)
+		assert.Same(t, refused, got)
+		assert.Equal(t, TerminationResult{}, result)
+		assertNotAttempted(t, db, "GetCommittedUserSessionClients",
+			"DeleteUserSession", "RevokeCodesBySessionIdentifier", "GetRefreshTokensBySessionIdentifier")
+	})
+
+	t.Run("after session lock refusal stops before sweep when session row is gone", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		refused := &hookRefusalError{reason: "target became administrator"}
+		db.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), revokeUserID).
+			Return(&record.User{ID: revokeUserID, Subject: "subject-of-7"}, nil).Once()
+		datamocks.ExpectRunInTransaction(db, revokeTx)
+		db.On("AcquireUserSessionRow", mock.Anything, revokeTx, terminateSid).Return(false, nil).Once()
+
+		result, err := TerminateUserSessionWithHooksTx(context.Background(), db, terminatedSession(), true, TerminationHooks{
+			BeforeSessionLock: func(*sql.Tx) error { return nil },
+			AfterSessionLock:  func(*sql.Tx) error { return refused },
+		})
+
+		var got *hookRefusalError
+		require.ErrorAs(t, err, &got)
+		assert.Same(t, refused, got)
+		assert.Equal(t, TerminationResult{}, result)
+		assertNotAttempted(t, db, "GetCommittedUserSessionClients",
+			"DeleteUserSession", "RevokeCodesBySessionIdentifier", "GetRefreshTokensBySessionIdentifier")
+	})
+
+	t.Run("unusable session rejected before hooks or transaction", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		hookCalled := false
+		hooks := TerminationHooks{
+			BeforeSessionLock: func(*sql.Tx) error { hookCalled = true; return nil },
+			AfterSessionLock:  func(*sql.Tx) error { hookCalled = true; return nil },
+		}
+
+		result, err := TerminateUserSessionWithHooksTx(context.Background(), db, nil, true, hooks)
+		require.Error(t, err)
+		assert.Equal(t, TerminationResult{}, result)
+		assert.False(t, hookCalled)
+		assertNotAttempted(t, db, "GetUserByID", "RunInTransaction")
+	})
 }
 
 // The two sessions and the apps of the user-wide and session-specific fixtures below: session 1

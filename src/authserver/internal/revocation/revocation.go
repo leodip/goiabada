@@ -294,15 +294,13 @@ func RevokeUserAuthState(ctx context.Context, db Database, tx *sql.Tx, userID in
 	// the reasoning that follows about their relative order is untouched by it (#139).
 	//
 	// Deliberately queried BEFORE the preserved set below, though the benefit is
-	// engine-dependent. Where each statement takes a fresh read view (PostgreSQL and SQL
-	// Server default to READ COMMITTED), a child token committed by a refresh racing this
-	// sweep is absent here so it is never swept, and present in the sid-scoped query below so
-	// it gets promoted; the reverse order revokes the user's own newly issued token. Under
-	// MySQL/InnoDB's default REPEATABLE READ both reads can share one snapshot, so such a
-	// child is invisible to both queries and the order changes nothing. So this order is
-	// never worse, and on some engines better, but it does NOT close the race: a child
-	// committed outside this transaction's view keeps the old generation and is rejected on
-	// next use. Fail-closed, accepted as a residual in decision 16, tracked in #131.
+	// engine-dependent. Where each statement sees current committed rows (PostgreSQL and SQL
+	// Server default to READ COMMITTED, and MySQL's GetRefreshTokensBySessionIdentifier is a FOR
+	// UPDATE locking read), a child token committed by a refresh racing this sweep is absent here
+	// so it is never swept, and present in the sid-scoped query below so it gets promoted; the
+	// reverse order revokes the user's own newly issued token. This order does NOT by itself close
+	// the race (a child committed outside this transaction's view keeps the old generation and is
+	// rejected on next use; #131 serializes rotations on the user row).
 	tokens, err := db.GetRefreshTokensByUserID(ctx, tx, userID)
 	if err != nil {
 		return result, err
@@ -638,11 +636,12 @@ type TerminationResult struct {
 // the grants of that session are revoked, sweeps the tokens those grants issued, and deletes the
 // session row, in ONE transaction it owns and commits (#129 decision 5).
 //
-// The four writes, in the order this transaction issues them. #129 decision 5 put the code sweep
-// first; #139 moved the deletion ahead of it, and the reason is the whole of write 1 below.
+// The writes, in the order this transaction issues them. #129 decision 5 put the code sweep
+// first; #139 moved the deletion ahead of it, and the reason is the whole of step 1 below.
 //
 //  1. DeleteUserSession, FIRST because it is the statement that TAKES THE SESSION ROW, unless the
-//     row was taken already to read the apps to tell (see live below). An
+//     row was taken already by AcquireUserSessionRow (to read logout recipients when live, or
+//     unconditionally in TerminateUserSessionWithHooksTx). An
 //     authorization ceremony about to mint a code writes that same row before it inserts, so one
 //     of the two transactions waits for the other: either this one waits and the code sweep below
 //     then runs after the insert committed, so the new code is marked, or the ceremony waits and
@@ -653,12 +652,14 @@ type TerminationResult struct {
 //     (#139). The deletion is also what makes the effect immediate for session-bound tokens: they
 //     stop validating once the row is gone.
 //  2. RevokeCodesBySessionIdentifier marks every code issued through this session revoked. This
-//     is the write that SURVIVES, and the only one that is a boundary. A refresh token can only
-//     descend from a code and a rotated child inherits its parent's code_id, so marking the code
-//     rejects every present and future descendant of the grant: a child inserted after this
-//     commit is born already rejected, because the fact predates its existence.
+//     is the durable boundary for refresh grants: a refresh token can only descend from a code and
+//     a rotated child inherits its parent's code_id, so marking the code rejects every present and
+//     future descendant of the grant at the refresh grant — a child inserted after this commit is
+//     born already rejected, because the fact predates its existence.
 //  3. The sid-scoped refresh-token sweep. GetRefreshTokensBySessionIdentifier matches
-//     codes.session_identifier through a join, and that join is the ONLY thing that reaches an
+//     codes.session_identifier through a join (a FOR UPDATE locking read on MySQL so it sees
+//     tokens committed after an earlier ordinary read such as an administrative policy check fixed
+//     InnoDB's snapshot), and that join is the ONLY thing that reaches an
 //     offline grant's tokens, because an offline refresh token's own session_identifier is empty
 //     and the sid its grant came from lives on the codes row. Filtering these rows by
 //     rt.SessionIdentifier would therefore drop exactly the offline tokens decision 2 exists to
@@ -673,16 +674,18 @@ type TerminationResult struct {
 // codes.session_identifier and the refresh sweep joins refresh_tokens to codes, so neither reads
 // user_sessions, and codes carries no foreign key to it.
 //
-// Writes 1 and 4 are cleanup. Absence of a session row is never read as termination anywhere,
-// because the background worker reaps idle and expired sessions routinely while an offline grant
-// is designed to outlive that, which is why the durable fact has to be written down positively
-// (decision 4).
+// Deleting the session row (step 1) and revoking the individual refresh-token rows at the end of
+// step 3 are not the durable revocation boundary for offline grants: absence of a session row is
+// never read as termination anywhere, because the background worker reaps idle and expired
+// sessions routinely while an offline grant is designed to outlive that (decision 4). The durable
+// facts written down positively are the revoked codes in step 2 (for refresh grants) and the
+// family revocation records in step 3 (for grant access-token validation, #676 decision 1).
 //
 // It deliberately does NOT advance the user's authentication generation, and must not: that would
 // invalidate every other device the user has, which is the opposite of what ending one session
 // means and the whole reason #129 exists separately from #106.
 //
-// The three writes share one transaction so the durable fact and the deletion cannot land
+// All of these steps share one transaction so the durable facts and the deletion cannot land
 // separately. On any error the returned result is the zero value rather than a partially
 // populated one: the code sweep can succeed and the transaction still roll back, and a caller
 // auditing that count would record a revocation that never happened.
@@ -708,6 +711,36 @@ type TerminationResult struct {
 // failure is indeterminate, and the bounded consequence is a termination with no audit record of
 // it, which is fail-closed on the security side and a gap on the forensic side.
 func TerminateUserSessionTx(ctx context.Context, db Database, userSession *record.UserSession, live bool) (TerminationResult, error) {
+	return terminateUserSessionTx(ctx, db, userSession, live, false, TerminationHooks{})
+}
+
+// TerminationHooks are the optional transaction callbacks of TerminateUserSessionWithHooksTx.
+// Each runs on every transaction attempt, including deadlock and unique-key retries, on that
+// attempt's transaction. Returning an error rolls the attempt back and reports the zero result.
+type TerminationHooks struct {
+	// BeforeSessionLock runs first on the transaction, before AcquireUserSessionRow.
+	BeforeSessionLock func(tx *sql.Tx) error
+	// AfterSessionLock runs immediately after AcquireUserSessionRow — which
+	// TerminateUserSessionWithHooksTx always takes, even without a subject or when the row is
+	// already gone — and before reading logout recipients or deleting the session and sweeping
+	// its grants.
+	AfterSessionLock func(tx *sql.Tx) error
+}
+
+// TerminateUserSessionWithHooksTx is TerminateUserSessionTx with transaction hooks for callers
+// that must serialize against a shared lock and re-check policy inside the same retrying
+// transaction (#1135 decision 6). It reads the user's subject outside the transaction when live
+// is true, runs hooks.BeforeSessionLock first on each attempt, always acquires the session row
+// even when there is no subject so MySQL's REPEATABLE READ snapshot is not fixed before the
+// session wait, then runs hooks.AfterSessionLock before reading logout recipients or performing
+// any destructive work. Both entry points share one sweep implementation.
+func TerminateUserSessionWithHooksTx(ctx context.Context, db Database, userSession *record.UserSession, live bool,
+	hooks TerminationHooks) (TerminationResult, error) {
+	return terminateUserSessionTx(ctx, db, userSession, live, true, hooks)
+}
+
+func terminateUserSessionTx(ctx context.Context, db Database, userSession *record.UserSession, live bool,
+	alwaysAcquireSessionRow bool, hooks TerminationHooks) (TerminationResult, error) {
 	// Both sweeps key on the session identifier and the delete keys on the id, so this takes the
 	// loaded row rather than two loose values: from one row they cannot describe two different
 	// sessions, and every call site already holds it: the two endpoints load it for their own
@@ -737,23 +770,43 @@ func TerminateUserSessionTx(ctx context.Context, db Database, userSession *recor
 
 	// Opened through RunInTransactionRetryingConflict, so a deadlock reruns the writes together
 	// (#301), and so does a family record lost to a containment of the same family that overlaps
-	// this transaction, as RevokeClientGrantsTx states. The body is safe to rerun: it reads nothing
-	// from outside the closure but the session it was handed, the family records are written or
-	// found already written, and the counts it reports are the committing attempt's.
+	// this transaction, as RevokeClientGrantsTx states. The body is safe to rerun: it captures
+	// only the session it was handed, the immutable user subject read before the transaction, and
+	// any TerminationHooks (which re-run on each attempt's transaction), the family records are
+	// written or found already written, and the counts and deliveries it reports are the
+	// committing attempt's.
 	var result TerminationResult
 	err := data.RunInTransactionRetryingConflict(ctx, db, func(tx *sql.Tx) error {
-		// The apps to tell, under the session's row and before the deletion below takes their rows.
-		var deliveries []backchannel.Delivery
-		if subject != "" {
-			held, err := db.AcquireUserSessionRow(ctx, tx, userSession.SessionIdentifier)
+		result = TerminationResult{}
+
+		if hooks.BeforeSessionLock != nil {
+			if err := hooks.BeforeSessionLock(tx); err != nil {
+				return err
+			}
+		}
+
+		held := false
+		if alwaysAcquireSessionRow || subject != "" {
+			var err error
+			held, err = db.AcquireUserSessionRow(ctx, tx, userSession.SessionIdentifier)
 			if err != nil {
 				return err
 			}
-			if held {
-				deliveries, err = backchannel.SessionDeliveries(ctx, db, tx, userSession, subject)
-				if err != nil {
-					return err
-				}
+		}
+
+		if hooks.AfterSessionLock != nil {
+			if err := hooks.AfterSessionLock(tx); err != nil {
+				return err
+			}
+		}
+
+		// The apps to tell, under the session's row and before the deletion below takes their rows.
+		var deliveries []backchannel.Delivery
+		if subject != "" && held {
+			var err error
+			deliveries, err = backchannel.SessionDeliveries(ctx, db, tx, userSession, subject)
+			if err != nil {
+				return err
 			}
 		}
 
@@ -1151,19 +1204,53 @@ func RevokeOnAuthCodeReuseTx(ctx context.Context, db Database, code *record.Code
 // rolled-back revocation.
 func DisconnectClientTx(ctx context.Context, db Database, userID int64, clientID int64, live SessionLive,
 	deleteConsent func(tx *sql.Tx) (bool, error)) (DisconnectResult, error) {
+	return DisconnectClientWithHooksTx(ctx, db, userID, clientID, live, DisconnectHooks{
+		DeleteConsent: deleteConsent,
+	})
+}
+
+// DisconnectHooks are the optional transaction callbacks of DisconnectClientWithHooksTx.
+// Each runs on every transaction attempt, including deadlock and unique-key retries, on that
+// attempt's transaction. Returning an error rolls the attempt back and reports the zero result.
+type DisconnectHooks struct {
+	// BeforeDisconnect runs first on the transaction, before collecting logout recipients,
+	// deleting any stored consent, or sweeping codes and refresh tokens, even when DeleteConsent
+	// is nil.
+	BeforeDisconnect func(tx *sql.Tx) error
+	// DeleteConsent deletes the user's stored consent to the client after logout recipients are
+	// read and before codes and refresh tokens are swept, reporting whether it deleted a row.
+	// Nil skips consent deletion.
+	DeleteConsent func(tx *sql.Tx) (bool, error)
+}
+
+// DisconnectClientWithHooksTx is DisconnectClientTx with an additional BeforeDisconnect hook for
+// callers that must serialize against a shared lock and re-check policy inside the same retrying
+// transaction before reading logout recipients or mutating anything (#1135 decision 6). Both entry
+// points share this one sweep implementation.
+func DisconnectClientWithHooksTx(ctx context.Context, db Database, userID int64, clientID int64, live SessionLive,
+	hooks DisconnectHooks) (DisconnectResult, error) {
 
 	var result DisconnectResult
 	err := data.RunInTransactionRetryingConflict(ctx, db, func(tx *sql.Tx) error {
-		// The logout tokens, read before any write, so these reads wait for nothing while this
-		// transaction holds a row another transaction wants (see disconnectDeliveries).
+		result = DisconnectResult{}
+
+		if hooks.BeforeDisconnect != nil {
+			if err := hooks.BeforeDisconnect(tx); err != nil {
+				return err
+			}
+		}
+
+		// The logout tokens, read after any BeforeDisconnect lock and policy checks and before
+		// consent and grant writes, so these reads do not run while this transaction holds
+		// consent, code or refresh-token rows (see disconnectDeliveries).
 		deliveries, err := disconnectDeliveries(ctx, db, tx, userID, clientID, live)
 		if err != nil {
 			return err
 		}
 
 		consentDeleted := false
-		if deleteConsent != nil {
-			deleted, deleteErr := deleteConsent(tx)
+		if hooks.DeleteConsent != nil {
+			deleted, deleteErr := hooks.DeleteConsent(tx)
 			if deleteErr != nil {
 				return deleteErr
 			}
@@ -1243,13 +1330,15 @@ type DisconnectResult struct {
 // user-wide end (LogoutNotice), narrowed to one client. A client without a URI, a client or a
 // user already gone, is sent nothing. nil live judges no session valid.
 //
-// It runs before the disconnect's first write and takes no row: the sessions and their apps stay
-// as they are, so there is nothing to hold them for, and a read made before the transaction holds
-// any row can wait for another transaction but never complete a cycle with it. On SQL Server a
-// read of a session row that a termination holds, made after the sweep, would wait for the
-// termination while the termination waits for the refresh tokens the sweep holds. A sign-in that
-// adds the client to a session meanwhile is a grant the sweep may not reach either, the code
-// exchange already under way of decision 11.
+// It runs after any BeforeDisconnect lock and policy reads and before consent and grant writes,
+// and takes no session row: the sessions and their apps stay as they are, so there is nothing to
+// hold them for. Keeping these ordinary reads ahead of the consent, code and refresh-token writes
+// preserves session-before-token ordering: on SQL Server a read of a session row held by a
+// termination, made after the sweep, would wait for the termination while the termination waits
+// for the refresh tokens the sweep holds. (An administrative disconnect already holds the
+// administrators' row from BeforeDisconnect, which an administrative termination also takes
+// first.) A sign-in that adds the client to a session meanwhile is a grant the sweep may not reach
+// either, the code exchange already under way of decision 11.
 func disconnectDeliveries(ctx context.Context, db Database, tx *sql.Tx, userID int64, clientID int64,
 	live SessionLive) ([]backchannel.Delivery, error) {
 

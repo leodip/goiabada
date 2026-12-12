@@ -531,9 +531,10 @@ func TestHandleResourcePermissionsPut_AFailedWriteCommitsNothing(t *testing.T) {
 	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 }
 
-// A new permission the engine refuses on the unique index is another save adding the same
-// identifier at the same moment: 409 CONCURRENT_UPDATE, the whole save rolled back and nothing
-// audited, where the autocommitted writes answered it 500 with the earlier writes kept (#428).
+// Unlike locked list saves, resource permissions take no row lock, so two overlapping Admin API
+// saves adding the same identifier at the same moment can meet the unique index: 409
+// CONCURRENT_UPDATE, the whole save rolled back and nothing audited, where the autocommitted
+// writes answered it 500 with the earlier writes kept (#428, #1135).
 func TestHandleResourcePermissionsPut_AUniqueKeyRaceAnswersConflict(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)

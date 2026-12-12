@@ -1401,7 +1401,10 @@ func TestHandleRoleUpdatePut(t *testing.T) {
 		})
 	})
 
-	t.Run("competing visible client insert returns 409 CONCURRENT_UPDATE while identifier collision returns 400", func(t *testing.T) {
+	// Concurrent Admin API role updates serialize under AcquireManagePermissionRow (so the visible
+	// client subtest injects data.ErrUniqueViolation to exercise writeListSaveFailure), while
+	// CreateRole does not take that lock so UpdateRole can still race on role_identifier.
+	t.Run("injected visible client unique violation returns 409 CONCURRENT_UPDATE while identifier collision returns 400", func(t *testing.T) {
 		t.Run("visible client unique violation returns 409 CONCURRENT_UPDATE", func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
 			auditLogger := handlermocks.NewAuditLogger(t)

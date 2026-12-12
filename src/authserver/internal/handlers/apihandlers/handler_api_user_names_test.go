@@ -3,6 +3,7 @@ package apihandlers
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -119,11 +120,13 @@ func TestHandleUserProfilePut_StoresAndAnswersOneSpellingPerName(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
 			auditLogger := handlersmocks.NewAuditLogger(t)
+			tx := &sql.Tx{}
 
-			database.On("GetUserByID", mock.Anything, mock.Anything, profileTestUserID).
+			database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), profileTestUserID).
 				Return(&record.User{ID: profileTestUserID, Subject: "sub-42"}, nil).Once()
+			expectUserWriteTx(database, tx, &record.User{ID: profileTestUserID, Subject: "sub-42"})
 			var stored *record.User
-			database.On("SetUserProfile", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+			database.On("SetUserProfile", mock.Anything, tx, mock.Anything, false).
 				Run(func(args mock.Arguments) { stored = args.Get(2).(*record.User) }).
 				Return(nil).Once()
 			auditLogger.On("Log", mock.Anything, audit.EventUpdatedUserProfile, mock.Anything).Return().Once()
@@ -133,6 +136,7 @@ func TestHandleUserProfilePut_StoresAndAnswersOneSpellingPerName(t *testing.T) {
 				ServeHTTP(rr, adminNamesRequest(t, allThreeNames(tc.sent)))
 
 			requireNamesStored(t, rr, http.StatusOK, stored, tc.stored)
+			database.AssertExpectations(t)
 		})
 	}
 }

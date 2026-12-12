@@ -17,12 +17,20 @@ import (
 	"github.com/leodip/goiabada/core/i18n"
 )
 
+// brandSettingsRowID is the singleton settings row DeleteBrand and SetClientBrand lock (#812
+// decision 1, #1135 decision 12).
+const brandSettingsRowID int64 = 1
+
 // clientBrandDatabase is what the client's brand assignment reads and writes: the client and what
-// its answer loads, what the target ceiling reads, the brand it names, and the column's writer with
-// the transaction its lock is held in.
+// its answer loads, what the target ceiling reads, the administrators' and settings row locks, the
+// locking client read, the brand it names, and the column's writer with the transaction those locks
+// are held in.
 type clientBrandDatabase interface {
 	clientTargetPolicyDatabase
+	AcquireManagePermissionRow(ctx context.Context, tx *sql.Tx) (int64, error)
+	AcquireSettingsRow(ctx context.Context, tx *sql.Tx, settingsID int64) error
 	GetClientByID(ctx context.Context, tx *sql.Tx, clientID int64) (*record.Client, error)
+	GetClientByIDForUpdate(ctx context.Context, tx *sql.Tx, clientID int64) (*record.Client, error)
 	ClientLoadRedirectURIs(ctx context.Context, tx *sql.Tx, client *record.Client) error
 	ClientLoadPostLogoutRedirectURIs(ctx context.Context, tx *sql.Tx, client *record.Client) error
 	ClientLoadWebOrigins(ctx context.Context, tx *sql.Tx, client *record.Client) error
@@ -39,10 +47,16 @@ type clientBrandDatabase interface {
 // that names no brand, also one deleted meanwhile, is refused as a validation error.
 //
 // The route takes the scopes of the client's other settings, and the administrator-client ceiling
-// applies as on every client write, before anything is written. SetClientBrand takes the settings
-// row's lock and reads the brand under it, as a brand's deletion does, so it is the transaction's
-// first read (decision 1). An assignment that changed the brand is recorded as
-// updated_client_brand once it has committed; one that changed nothing records none.
+// applies as on every client write, before anything is written and again inside the transaction.
+// Every caller takes AcquireManagePermissionRow first, AcquireSettingsRow on row 1 second (the
+// same singleton DeleteBrand locks, preserving settings-before-clients order and leaving MySQL's
+// snapshot unfixed across the wait), and GetClientByIDForUpdate third before any ordinary read so
+// an unchanged assignment leaves clients.updated_at untouched (#1135 decisions 2, 3, 5 and 12).
+// If the locked read finds no client the save rolls back and answers 404 NOT_FOUND without audit;
+// callers below authserver:manage then re-check the client target ceiling ahead of SetClientBrand
+// (which may reacquire the already-held settings lock), while authserver:manage skips target-policy
+// reads. An assignment that changed the brand is recorded as updated_client_brand once it has
+// committed; one that changed nothing records none.
 func HandleClientBrandPut(
 	database clientBrandDatabase,
 	auditLogger AuditLogger,
@@ -85,22 +99,43 @@ func HandleClientBrandPut(
 			brandID = sql.NullInt64{Int64: *req.BrandID, Valid: true}
 		}
 
-		// Only authserver:manage writes to an administrator client (#402 decision 1).
+		// Only authserver:manage writes to an administrator client (#402 decision 1). Re-checked
+		// inside the transaction under the administrators' lock (#1135 decisions 2, 3 and 12).
 		if !clientTargetCeilingAllows(w, r, database, auditLogger, client) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
 		var changed bool
 		var brand *record.Brand
+		var lockedClient *record.Client
 		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
-			changed, brand = false, nil
+			changed, brand, lockedClient = false, nil, nil
+			if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
+				return errs.Wrap(lockErr, "unable to take the administrators' lock")
+			}
+			if lockErr := database.AcquireSettingsRow(r.Context(), tx, brandSettingsRowID); lockErr != nil {
+				return errs.Wrap(lockErr, "unable to acquire the settings row")
+			}
+			current, readErr := database.GetClientByIDForUpdate(r.Context(), tx, client.ID)
+			if readErr != nil {
+				return errs.Wrap(readErr, "database error getting client by ID for brand update")
+			}
+			if current == nil {
+				return errClientNotFound
+			}
+			if !holdsManage {
+				if ceilingErr := checkClientTargetCeilingTx(r.Context(), database, tx, current); ceilingErr != nil {
+					return ceilingErr
+				}
+			}
 			var setErr error
-			changed, setErr = database.SetClientBrand(r.Context(), tx, client.ID, brandID)
+			changed, setErr = database.SetClientBrand(r.Context(), tx, current.ID, brandID)
 			if setErr != nil {
 				return setErr
 			}
 			if changed && brandID.Valid {
-				// Read under the lock SetClientBrand took, so it is the brand just given.
+				// Read under the settings lock held by this transaction, so it is the brand just given.
 				brand, setErr = database.GetBrandByID(r.Context(), tx, brandID.Int64)
 				if setErr != nil {
 					return errs.Wrap(setErr, "database error getting the brand given to the client")
@@ -109,9 +144,16 @@ func HandleClientBrandPut(
 					return errs.WithStack(data.ErrBrandNotFound)
 				}
 			}
+			lockedClient = current
 			return nil
 		})
+		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
+		}
 		switch {
+		case errors.Is(err, errClientNotFound):
+			writeJSONError(w, "Client not found", "NOT_FOUND", http.StatusNotFound)
+			return
 		case errors.Is(err, data.ErrBrandNotFound):
 			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientBrandNotFound, nil))
 			return
@@ -124,8 +166,8 @@ func HandleClientBrandPut(
 		// failure answers 500 but does not undo it. Back on the default, the brand is left out.
 		if changed {
 			details := map[string]interface{}{
-				"client_id":         client.ID,
-				"client_identifier": client.ClientIdentifier,
+				"client_id":         lockedClient.ID,
+				"client_identifier": lockedClient.ClientIdentifier,
 				"logged_in_user":    callerSubject(r),
 			}
 			if brand != nil {

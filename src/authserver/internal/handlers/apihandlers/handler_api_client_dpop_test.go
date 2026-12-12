@@ -55,32 +55,52 @@ func TestClientDPoPPut_SetsTheRequirementBothWays(t *testing.T) {
 		t.Run(map[bool]string{true: "on", false: "off"}[on], func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
 			auditLogger := handlersmocks.NewAuditLogger(t)
-			records := recordLoggedEvents(auditLogger)
-			database.On("SetClientDPoPBoundAccessTokens", mock.Anything, (*sql.Tx)(nil), targetClientID, on).Return(nil).Once()
+			var order []string
+			note := func(edge string) { order = append(order, edge) }
+			stored := &record.Client{ID: targetClientID, ClientIdentifier: "dpop-client", DPoPBoundAccessTokens: !on}
+			locked := &record.Client{ID: targetClientID, ClientIdentifier: "dpop-client", DPoPBoundAccessTokens: !on}
+
+			stub := datamocks.ExpectRunInTransaction(database, clientUpdateTx, note)
+			database.On("AcquireManagePermissionRow", mock.Anything, clientUpdateTx).
+				Run(func(mock.Arguments) { note("lock-manage") }).Return(permManage, nil).Once()
+			database.On("AcquireClientRow", mock.Anything, clientUpdateTx, targetClientID).
+				Run(func(mock.Arguments) { note("acquire") }).Return(nil).Once()
+			database.On("GetClientByID", mock.Anything, clientUpdateTx, targetClientID).
+				Run(func(mock.Arguments) { note("read") }).Return(locked, nil).Once()
+			database.On("SetClientDPoPBoundAccessTokens", mock.Anything, clientUpdateTx, targetClientID, on).
+				Run(func(mock.Arguments) { note("write") }).Return(nil).Once()
+			var records []loggedEvent
+			auditLogger.On("Log", mock.Anything, mock.Anything, mock.Anything).
+				Run(func(args mock.Arguments) {
+					note("audit")
+					records = append(records, loggedEvent{event: args.String(1), details: args.Get(2).(map[string]interface{})})
+				}).Return().Once()
 
 			body := `{"dpopBoundAccessTokens":false}`
 			if on {
 				body = `{"dpopBoundAccessTokens":true}`
 			}
-			rr := serveClientDPoP(t, database, auditLogger,
-				&record.Client{ID: targetClientID, ClientIdentifier: "dpop-client", DPoPBoundAccessTokens: !on}, body,
+			rr := serveClientDPoP(t, database, auditLogger, stored, body,
 				answeredAs(&record.Client{ID: targetClientID, ClientIdentifier: "dpop-client", DPoPBoundAccessTokens: on}))
 
 			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+			require.NoError(t, stub.BodyErr)
+			assert.Equal(t, []string{"begin", "lock-manage", "acquire", "read", "write", "commit", "audit"}, order)
 			var answer map[string]map[string]any
 			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &answer))
 			assert.Equal(t, on, answer["client"]["dpopBoundAccessTokens"])
 			assert.InDelta(t, float64(targetClientID), answer["client"]["id"], 0)
 
-			require.Len(t, *records, 1, "a committed save leaves exactly one entry")
-			assert.Equal(t, audit.EventUpdatedClientDPoP, (*records)[0].event)
-			assert.Equal(t, "updated_client_dpop", (*records)[0].event)
+			require.Len(t, records, 1, "a committed save leaves exactly one entry")
+			assert.Equal(t, audit.EventUpdatedClientDPoP, records[0].event)
+			assert.Equal(t, "updated_client_dpop", records[0].event)
 			assert.Equal(t, map[string]interface{}{
 				"client_id":                targetClientID,
 				"client_identifier":        "dpop-client",
 				"dpop_bound_access_tokens": on,
 				"logged_in_user":           grantCaller,
-			}, (*records)[0].details)
+			}, records[0].details)
+			database.AssertExpectations(t)
 		})
 	}
 }
@@ -133,12 +153,17 @@ func TestClientDPoPPut_TheAdminConsolesClientIsNeverSwitchedOn(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 		records := recordLoggedEvents(auditLogger)
-		database.On("SetClientDPoPBoundAccessTokens", mock.Anything, (*sql.Tx)(nil), targetClientID, false).Return(nil).Once()
+		datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+		expectAdministratorsLock(database, clientUpdateTx)
+		database.On("AcquireClientRow", mock.Anything, clientUpdateTx, targetClientID).Return(nil).Once()
+		database.On("GetClientByID", mock.Anything, clientUpdateTx, targetClientID).Return(console(), nil).Once()
+		database.On("SetClientDPoPBoundAccessTokens", mock.Anything, clientUpdateTx, targetClientID, false).Return(nil).Once()
 
 		rr := serveClientDPoP(t, database, auditLogger, console(), `{"dpopBoundAccessTokens":false}`, answeredAs(console()))
 
 		assert.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 		require.Len(t, *records, 1)
+		database.AssertExpectations(t)
 	})
 }
 
@@ -175,12 +200,19 @@ func TestClientDPoPPut_TheRequestsOwnRefusals(t *testing.T) {
 func TestClientDPoPPut_AFailedWriteIsNotAudited(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
-	database.On("SetClientDPoPBoundAccessTokens", mock.Anything, (*sql.Tx)(nil), targetClientID, true).
+	stub := datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+	expectAdministratorsLock(database, clientUpdateTx)
+	database.On("AcquireClientRow", mock.Anything, clientUpdateTx, targetClientID).Return(nil).Once()
+	database.On("GetClientByID", mock.Anything, clientUpdateTx, targetClientID).
+		Return(&record.Client{ID: targetClientID, ClientIdentifier: "dpop-client"}, nil).Once()
+	database.On("SetClientDPoPBoundAccessTokens", mock.Anything, clientUpdateTx, targetClientID, true).
 		Return(errors.New("the write failed")).Once()
 
 	rr := serveClientDPoP(t, database, auditLogger,
 		&record.Client{ID: targetClientID, ClientIdentifier: "dpop-client"}, `{"dpopBoundAccessTokens":true}`, nil)
 
 	assert.Equal(t, http.StatusInternalServerError, rr.Code)
+	require.Error(t, stub.BodyErr)
 	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	database.AssertExpectations(t)
 }

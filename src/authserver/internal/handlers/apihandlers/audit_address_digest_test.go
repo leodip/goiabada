@@ -101,8 +101,8 @@ func TestHandleUserCreatePost_AuditsTheCreatedUsersIDAndAddressDigest(t *testing
 func TestHandleUserEmailVerificationCodePost_AuditsTheAddressDigest(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
-	expectCodeGenRead(database)
-	database.On("TryIssueEmailVerificationCode", mock.Anything, mock.Anything, codeGenUserID, codeGenAddress,
+	tx := expectCodeGenRead(database)
+	database.On("TryIssueEmailVerificationCode", mock.Anything, tx, codeGenUserID, codeGenAddress,
 		mock.Anything, mock.Anything).Return(true, nil).Once()
 	details := captureAuditDetails(auditLogger, audit.EventGeneratedEmailVerificationCode)
 
@@ -115,6 +115,7 @@ func TestHandleUserEmailVerificationCodePost_AuditsTheAddressDigest(t *testing.T
 		"email_digest":   lowercaseAddressDigest("read@example.com"),
 		"logged_in_user": adminSubject,
 	}, *details)
+	database.AssertExpectations(t)
 }
 
 func TestHandleAccountEmailVerificationSendPost_AuditsTheAddressDigest(t *testing.T) {

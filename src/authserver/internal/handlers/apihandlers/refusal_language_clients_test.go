@@ -80,6 +80,7 @@ func TestClientRefusals_AreInTheRequestsLanguage(t *testing.T) {
 	renameChecked := func(lookups func(database *datamocks.Database)) func(database *datamocks.Database) {
 		return func(database *datamocks.Database) {
 			datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+			expectAdministratorsLock(database, clientUpdateTx)
 			database.On("AcquireClientRow", mock.Anything, clientUpdateTx, int64(7)).Return(nil).Once()
 			database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).Return(stored(), nil).Once()
 			lookups(database)

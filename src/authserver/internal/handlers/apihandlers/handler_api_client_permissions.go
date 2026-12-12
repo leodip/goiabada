@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strconv"
@@ -176,10 +177,13 @@ func HandleClientPermissionsPut(
 			return
 		}
 
-		// The grant ceiling judged what the save changes; this judges whom it changes (#402 decision 1).
+		// The grant ceiling judged what the save changes; this judges whom it changes (#402
+		// decision 1). Re-checked inside the transaction under the administrators' lock ahead of
+		// the expected-set comparison (#1135 decisions 2-5).
 		if !clientTargetCeilingAllows(w, r, database, auditLogger, client) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
 		grantKey := func(cp record.ClientPermission) int64 { return cp.PermissionID }
 		grantID := func(cp record.ClientPermission) int64 { return cp.ID }
@@ -188,10 +192,13 @@ func HandleClientPermissionsPut(
 		// the autocommitted writes this replaced could leave a grant made or a revocation done under
 		// a 500 (#406). Takes the administrators' lock as its first statement so a concurrent write
 		// re-reading whether this client is an administrator sees any administrative grant this save
-		// commits (#1116 decision 15). Opened through RunInTransaction, so a deadlock victim is
-		// rerun whole (#301). The body is safe to rerun: the plan is recomputed from the rows read
-		// on the transaction on every attempt, and nothing is written to the response inside it
-		// (#428).
+		// commits (#1116 decision 15), reloads the client under that lock (returning 404 without
+		// audit if it disappeared), and for callers below authserver:manage re-checks the client
+		// target ceiling ahead of reading the stored permissions so a promotion refusal takes
+		// priority over a stale expected list (#1135 decisions 2-5). Opened through RunInTransaction,
+		// so a deadlock victim is rerun whole (#301). The body is safe to rerun: the plan is
+		// recomputed from the rows read on the transaction on every attempt, and nothing is written
+		// to the response inside it (#428).
 		//
 		// A permission deleted after the validation above read it fails the insert's foreign key,
 		// which undoes the whole save as one 500; the second lookup the add loop made went with the
@@ -202,7 +209,19 @@ func HandleClientPermissionsPut(
 			if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
 				return errs.Wrap(lockErr, "unable to take the administrators' lock")
 			}
-			stored, loadErr := database.GetClientPermissionsByClientID(r.Context(), tx, client.ID)
+			current, readErr := database.GetClientByID(r.Context(), tx, client.ID)
+			if readErr != nil {
+				return errs.Wrap(readErr, "database error reloading client under lock")
+			}
+			if current == nil {
+				return errClientNotFound
+			}
+			if !holdsManage {
+				if ceilingErr := checkClientTargetCeilingTx(r.Context(), database, tx, current); ceilingErr != nil {
+					return ceilingErr
+				}
+			}
+			stored, loadErr := database.GetClientPermissionsByClientID(r.Context(), tx, current.ID)
 			if loadErr != nil {
 				return errs.Wrap(loadErr, "database error loading client permissions before update")
 			}
@@ -218,7 +237,7 @@ func HandleClientPermissionsPut(
 			}
 			for _, permissionID := range insert {
 				if createErr := database.CreateClientPermission(r.Context(), tx, &record.ClientPermission{
-					ClientID:     client.ID,
+					ClientID:     current.ID,
 					PermissionID: permissionID,
 				}); createErr != nil {
 					return errs.Wrapf(createErr, "database error granting permission %d", permissionID)
@@ -230,6 +249,13 @@ func HandleClientPermissionsPut(
 			revoked = append([]int64{}, revokedKeys(stored, grantKey, wanted)...)
 			return nil
 		})
+		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
+		}
+		if errors.Is(err, errClientNotFound) {
+			writeJSONError(w, "Client not found", "NOT_FOUND", http.StatusNotFound)
+			return
+		}
 		if err != nil {
 			writeListSaveFailure(w, r, err, "client_id", client.ID)
 			return

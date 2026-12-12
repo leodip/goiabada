@@ -339,6 +339,7 @@ func TestHandleClientUpdates_ReturnURIProblemsInCallerLanguage(t *testing.T) {
 	stored := &record.Client{ID: 7, ClientIdentifier: "web-app", AuthorizationCodeEnabled: true}
 	database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(stored, nil).Once()
 	datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+	expectAdministratorsLock(database, clientUpdateTx)
 	database.On("AcquireClientRow", mock.Anything, clientUpdateTx, int64(7)).Return(nil).Once()
 	database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).Return(&record.Client{ID: 7, ClientIdentifier: "web-app", AuthorizationCodeEnabled: true}, nil).Once()
 	database.On("UpdateClient", mock.Anything, clientUpdateTx, mock.Anything).Return(nil).Once()

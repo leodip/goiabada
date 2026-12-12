@@ -20,8 +20,9 @@ import (
 	"github.com/leodip/goiabada/core/inputvalidation"
 )
 
-// groupsDatabase is what the group endpoints need: the group row and the member counts that
-// decide whether it can go, and what the administrative policy reads to judge a deletion.
+// groupsDatabase is what the group endpoints need: the group row, the member counts that
+// decide whether it can go, and what the administrative policy reads and locks for updates and
+// deletions.
 type groupsDatabase interface {
 	administrativeGroupPolicyDatabase
 	groupClientMembersPolicyDatabase
@@ -289,31 +290,54 @@ func HandleGroupUpdatePut(
 			return
 		}
 
-		// Only authserver:manage writes to an administrative group (#402 decision 1).
+		// Only authserver:manage writes to an administrative group (#402 decision 1). Re-checked
+		// inside the transaction under the administrators' lock (#1135 decisions 2-4).
 		if !groupTargetCeilingAllows(w, r, database, auditLogger, group.ID) {
 			return
 		}
+		holdsManage := callerHoldsManage(r)
 
-		// Update the group
-		group.GroupIdentifier = strings.TrimSpace(updateReq.GroupIdentifier)
-		group.Description = strings.TrimSpace(updateReq.Description)
-		group.IncludeInIDToken = updateReq.IncludeInIDToken
-		group.IncludeInAccessToken = updateReq.IncludeInAccessToken
+		trimmedIdentifier := strings.TrimSpace(updateReq.GroupIdentifier)
+		trimmedDescription := strings.TrimSpace(updateReq.Description)
+		var updatedGroup *record.Group
+		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
+			updatedGroup = nil
+			if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
+				return errs.Wrap(lockErr, "unable to take the administrators' lock")
+			}
+			if !holdsManage {
+				if ceilingErr := checkGroupTargetCeilingTx(r.Context(), database, tx, group.ID); ceilingErr != nil {
+					return ceilingErr
+				}
+			}
 
-		err = database.UpdateGroup(r.Context(), nil, group)
+			updated := *group
+			updated.GroupIdentifier = trimmedIdentifier
+			updated.Description = trimmedDescription
+			updated.IncludeInIDToken = updateReq.IncludeInIDToken
+			updated.IncludeInAccessToken = updateReq.IncludeInAccessToken
+			if writeErr := database.UpdateGroup(r.Context(), tx, &updated); writeErr != nil {
+				return errs.Wrap(writeErr, "database error updating group")
+			}
+			updatedGroup = &updated
+			return nil
+		})
+		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
+		}
 		if err != nil {
-			writeInternalServerError(w, r, errs.Wrap(err, "database error updating group"), "group_id", group.ID, "group_identifier", group.GroupIdentifier)
+			writeInternalServerError(w, r, err, "group_id", group.ID, "group_identifier", trimmedIdentifier)
 			return
 		}
 
 		// Audit log
 		auditLogger.Log(r.Context(), audit.EventUpdatedGroup, map[string]interface{}{
-			"group_id":         group.ID,
-			"group_identifier": group.GroupIdentifier,
+			"group_id":         updatedGroup.ID,
+			"group_identifier": updatedGroup.GroupIdentifier,
 			"logged_in_user":   callerSubject(r),
 		})
 
-		memberCounts, clientMemberCounts, err := countGroupMembers(r.Context(), database, []record.Group{*group})
+		memberCounts, clientMemberCounts, err := countGroupMembers(r.Context(), database, []record.Group{*updatedGroup})
 		if err != nil {
 			writeInternalServerError(w, r, err)
 			return
@@ -321,7 +345,7 @@ func HandleGroupUpdatePut(
 
 		// Return updated group
 		response := api.UpdateGroupResponse{
-			Group: *apimapping.ToGroupResponse(group, memberCounts[group.ID], clientMemberCounts[group.ID]),
+			Group: *apimapping.ToGroupResponse(updatedGroup, memberCounts[updatedGroup.ID], clientMemberCounts[updatedGroup.ID]),
 		}
 
 		writeJSON(w, r, http.StatusOK, response)

@@ -847,6 +847,9 @@ func smtpListener(t *testing.T) (string, int) {
 func TestReencryptStoredSecrets_BesideAServerWrite(t *testing.T) {
 	t.Parallel()
 	h := migratedIsolatedDB(t)
+	// HandleClientTokensPut takes the administrators' lock on every attempt for every caller, so
+	// the isolated database needs the authserver:manage permission row (which carries no secret).
+	managePermissionRowOn(t, h.DB)
 	ctx := context.Background()
 	smtpHost, smtpPort := smtpListener(t)
 	const replacementSecret = "a-replacement-client-secret-of-sixty-characters-or-more-0123456789"

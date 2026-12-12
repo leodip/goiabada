@@ -62,13 +62,23 @@ operations below hold this today.
 
 Preserve the row locks that make security decisions atomic:
 
-- A termination takes the session row first: it deletes it, or, for a session whose apps it tells,
-  takes it with `AcquireUserSessionRow` and reads the apps before the deletion cascades them away.
-  Issuance takes that row before inserting its code or signing implicit tokens in the same
-  transaction, so neither slips past a termination's sweep before its commit (#139), and a sign-in
-  adding an app to the session is either read by the termination or finds the session gone (#784).
-  The termination reads the apps with `GetCommittedUserSessionClients`, which takes `FOR SHARE` on
-  MySQL, so it sees the app that sign-in added (see "MySQL snapshots" above).
+- A self-service or handover termination (`revocation.TerminateUserSessionTx`) takes the session row
+  first: it deletes it, or, for a session whose apps it tells, takes it with `AcquireUserSessionRow`
+  and reads the apps before the deletion cascades them away. An administrative termination
+  (`HandleUserSessionDelete` through `revocation.TerminateUserSessionWithHooksTx`) reads the
+  user's subject outside as today, then takes `AcquireManagePermissionRow` first on every attempt
+  for every caller, takes the session row with `AcquireUserSessionRow` even when there is no
+  subject (so MySQL's snapshot is not fixed before the session wait), and for callers below
+  `authserver:manage` re-checks the owning user's target ceiling with no user-row lock before
+  reading logout recipients or deleting and sweeping (#1135 decision 6). Issuance takes that
+  session row before inserting its code or signing implicit tokens in the same transaction, so
+  neither slips past a termination's sweep before its commit (#139), and a sign-in adding an app
+  to the session is either read by the termination or finds the session gone (#784). The
+  termination reads the apps with `GetCommittedUserSessionClients`, which takes `FOR SHARE` on
+  MySQL, so it sees the app that sign-in added (see "MySQL snapshots" above). It enumerates the
+  session's refresh tokens with `GetRefreshTokensBySessionIdentifier`, which takes `FOR UPDATE` on
+  MySQL over `refresh_tokens` and `codes`, so an administrative termination whose policy check
+  fixed InnoDB's snapshot still sweeps an offline grant committed before the deletion (#1135).
   A credential change and a user's deletion that tell apps take each of the user's session rows
   this way, in id order, after the user's row: the deletion takes it with `GetUserByIDForUpdate`.
 - The response to a reused authorization code (`revocation.RevokeOnAuthCodeReuseTx`) takes no
@@ -94,52 +104,125 @@ Preserve the row locks that make security decisions atomic:
   (`HandleRoleUserAddPost`, `HandleRoleGroupAddPost`, `HandleRoleClientAddPost`) check existing
   assignment and insert under that lock so two overlapping adds serialize. Admin API writes that
   re-read their administrative ceilings or client-member scope guard inside their transaction for
-  callers below `authserver:manage` — saving a group's permissions, giving or taking roles, changing
-  or deleting a role, moving user or client group members (both routes), deleting a group, a user's
-  password, OTP removal, email, enabled switch and deletion, and a client's authentication, OAuth2
-  flows and deletion — take `AcquireManagePermissionRow` first, then take the user's row
-  (`GetUserByIDForUpdate`) or the client's row (`AcquireClientRow`) where the write touches that
-  row, before any ordinary read, and then re-read what their ceilings and client-member count guard
-  depend on (#1120 decision 9: a client join beating a users-only group permission save refuses the
-  permission save `403 INSUFFICIENT_SCOPE`; the reverse order allows an authorized join after an
-  ordinary grant and refuses a granular join `403 MANAGE_SCOPE_REQUIRED` after an administrative
-  grant). Under the same `AcquireManagePermissionRow` lock, role and group permission saves
-  (`HandleRolePermissionsPut`, `HandleGroupPermissionsPut`) and both directions of group role
-  assignment (`HandleGroupRolesPut`, `HandleRoleGroupAddPost`) also check `IsRoleInNewUserDefaults`
-  (covering direct rows in `new_user_default_roles` and roles held by groups in
-  `new_user_default_groups`) or `IsGroupInNewUserDefaults` for every caller including
-  `authserver:manage`, refusing to add an administrative permission or assign an administrative role
-  to a selected default (#1122 decisions 10 and 11). Saving new-user defaults
-  (`HandleSettingsNewUserDefaultsPut`) takes the same exclusive `AcquireManagePermissionRow` first,
-  compares both `expectedRoleIds` and `expectedGroupIds` against current storage before validating
-  requested targets, verifies non-administrative eligibility via `administrativeRoles` and
-  `administrativeGroups` under the lock for every caller including `authserver:manage`, and replaces
-  both join tables atomically (#1122 decisions 8, 9 and 11). Reading new-user defaults
-  (`HandleSettingsNewUserDefaultsGet`) runs in a transaction that takes
-  `AcquireManagePermissionRowForShare` first, so locking `READ COMMITTED` engines (SQL Server)
-  cannot interleave roles and groups across a concurrent save (`new_user_defaults_save_race_test.go`).
-  Account creation (`usercreation.Creator.CreateUser`
-  and `CreateUserInTransaction`) takes the shared administrators' lock,
+  callers below `authserver:manage` — saving a group's details, permissions, and attribute
+  creation, update and deletion, giving or taking roles, changing or deleting a role, moving user
+  or client group members (both routes), deleting a group, a user's password, OTP removal, email,
+  enabled switch, deletion, profile, address, phone, email verification code issuance, attribute
+  creation, update and deletion, profile picture upload and removal, session termination, consent
+  withdrawal and connected-client removal, and a client's
+  settings, token settings, brand, DPoP, back-channel logout, logo upload and removal, permissions,
+  redirect URIs, sign-out redirect URIs, web origins, introspection resources, authentication,
+  OAuth2 flows and deletion — take
+  `AcquireManagePermissionRow` first, then take the user's row (`GetUserByIDForUpdate`), the
+  settings row (`AcquireSettingsRow` ahead of `GetClientByIDForUpdate` for brand assignment), or
+  the client's row (`AcquireClientRow`, or `GetClientByIDForUpdate` for introspection resources)
+  where the write touches or locks that row, before any ordinary read, and
+  then re-read what their ceilings and client-member count guard depend on (#1120 decision 9: a
+  client join beating a users-only group permission save refuses the permission save
+  `403 INSUFFICIENT_SCOPE`; the reverse order allows an authorized join after an ordinary grant and
+  refuses a granular join `403 MANAGE_SCOPE_REQUIRED` after an administrative grant). For a user's
+  profile, address, phone and email verification code issuance, every caller (including
+  `authserver:manage`) takes `AcquireManagePermissionRow` then `GetUserByIDForUpdate` on every
+  attempt, skipping only the target-policy reads for `authserver:manage`; for a user's attributes
+  (create, update and delete), profile picture upload and removal, a group's details (identifier,
+  description and token switches) and a group's attributes (create, update and delete), every
+  caller (including `authserver:manage`) takes `AcquireManagePermissionRow` first with no extra
+  parent-row lock, checks user or group holdings by the owning target's ID on child-addressed
+  attribute updates and deletes, decides picture creation or replacement on the same transaction,
+  and skips target-policy reads for `authserver:manage` (#1135 decisions 2 and 3). For a client's
+  settings (`PUT /api/v1/admin/clients/{id}`) and token settings
+  (`PUT /api/v1/admin/clients/{id}/tokens`), every caller (including `authserver:manage`) takes
+  `AcquireManagePermissionRow` first and `AcquireClientRow` second on every attempt inside the
+  shared client writer (and rename transaction for settings), re-reads the client under those locks
+  (returning `404 NOT_FOUND` without audit if it disappeared), and re-checks the client's target
+  ceiling for callers below `authserver:manage` ahead of any identifier checks or writes while
+  `authserver:manage` skips target-policy reads (#1135 decisions 2, 3 and 5). For a client's DPoP
+  (`PUT /api/v1/admin/clients/{id}/dpop`) and back-channel logout
+  (`PUT /api/v1/admin/clients/{id}/backchannel-logout`) settings, every caller (including
+  `authserver:manage`) takes `AcquireManagePermissionRow` first and `AcquireClientRow` second on
+  every attempt, re-reads the client with `GetClientByID` (returning `404 NOT_FOUND` without audit
+  if it disappeared), and for callers below `authserver:manage` re-checks the client's target
+  ceiling ahead of the write — and for back-channel logout, ahead of the locked-row HTTP,
+  URI-ceiling and RFC 3986 checks — while `authserver:manage` skips target-policy reads (#1135
+  decisions 2, 3, 4 and 5). For a client's brand assignment
+  (`PUT /api/v1/admin/clients/{id}/brand`), every caller (including `authserver:manage`) takes
+  `AcquireManagePermissionRow` first, `AcquireSettingsRow` on settings row 1 second (the same
+  singleton `DeleteBrand` locks, preserving settings-before-clients order and leaving MySQL's
+  snapshot unfixed across the wait), and `GetClientByIDForUpdate` third before any ordinary read
+  (returning `404 NOT_FOUND` without audit if it disappeared and leaving `clients.updated_at`
+  untouched on an unchanged assignment), then callers below `authserver:manage` re-check the
+  client's target ceiling ahead of `SetClientBrand` (which reacquires the already-held settings
+  lock) while `authserver:manage` skips target-policy reads (#1135 decisions 2, 3, 5 and 12). For
+  a client's logo upload and removal (`POST`/`DELETE /api/v1/admin/clients/{id}/logo`), permissions
+  (`PUT /api/v1/admin/clients/{id}/permissions`), redirect URIs
+  (`PUT /api/v1/admin/clients/{id}/redirect-uris`), sign-out redirect URIs
+  (`PUT /api/v1/admin/clients/{id}/post-logout-redirect-uris`) and web origins
+  (`PUT /api/v1/admin/clients/{id}/web-origins`), every caller (including `authserver:manage`) takes
+  `AcquireManagePermissionRow` first on every attempt, reloads the client via `GetClientByID`
+  (returning `404 NOT_FOUND` without audit if it disappeared), and for callers below
+  `authserver:manage` re-checks the client's target ceiling ahead of deciding logo creation versus
+  replacement or reading the stored list (so a promotion refusal takes priority over a stale list
+  conflict), while `authserver:manage` skips target-policy reads (#1135 decisions 2, 3, 4 and 5).
+  For a client's introspection resources
+  (`PUT /api/v1/admin/clients/{id}/introspection-resources`), every caller (including
+  `authserver:manage`) takes `AcquireManagePermissionRow` first and `GetClientByIDForUpdate` second
+  before any ordinary read on every attempt (returning `404 NOT_FOUND` without audit if it
+  disappeared), callers below `authserver:manage` re-check the client's target ceiling ahead of
+  reading the stored list while `authserver:manage` skips target-policy reads, the locked client's
+  `IsPublic` is checked before any addition, and `AcquireClientRow` runs under that lock only when
+  inserting resources so `clients.updated_at` moves only on additions (#1135 decisions 2, 3, 4, 5
+  and 13). For
+  administrative session termination (`HandleUserSessionDelete` via
+  `revocation.TerminateUserSessionWithHooksTx`), every caller reads the user's subject outside as
+  today, then on every attempt takes `AcquireManagePermissionRow` first, `AcquireUserSessionRow`
+  second (even without a subject) and no user-row lock, re-checking the owning user's target
+  ceiling before recipient reads or destructive work for callers below `authserver:manage`; for
+  administrative consent withdrawal (`HandleUserConsentDelete`) and connected-client removal
+  (`HandleUserConnectedClientDelete`), both via `revocation.DisconnectClientWithHooksTx`, every
+  caller takes `AcquireManagePermissionRow` first on every attempt with no user-row lock and
+  callers below `authserver:manage` re-check the owning user's target ceiling before collecting
+  recipients, deleting any consent or sweeping grants, even when no consent exists, while
+  `authserver:manage` skips target-policy reads (#1135 decision 6). Under the same
+  `AcquireManagePermissionRow` lock, role and group permission saves (`HandleRolePermissionsPut`,
+  `HandleGroupPermissionsPut`) and both directions of group role assignment
+  (`HandleGroupRolesPut`, `HandleRoleGroupAddPost`) also check `IsRoleInNewUserDefaults` (covering
+  direct rows in `new_user_default_roles` and roles held by groups in `new_user_default_groups`) or
+  `IsGroupInNewUserDefaults` for every caller including `authserver:manage`, refusing to add an
+  administrative permission or assign an administrative role to a selected default (#1122 decisions
+  10 and 11). Saving new-user defaults (`HandleSettingsNewUserDefaultsPut`) takes the same exclusive
+  `AcquireManagePermissionRow` first, compares both `expectedRoleIds` and `expectedGroupIds`
+  against current storage before validating requested targets, verifies non-administrative
+  eligibility via `administrativeRoles` and `administrativeGroups` under the lock for every caller
+  including `authserver:manage`, and replaces both join tables atomically (#1122 decisions 8, 9 and
+  11). Reading new-user defaults (`HandleSettingsNewUserDefaultsGet`) runs in a transaction that
+  takes `AcquireManagePermissionRowForShare` first, so locking `READ COMMITTED` engines (SQL Server)
+  cannot interleave roles and groups across a concurrent save
+  (`new_user_defaults_save_race_test.go`). Account creation (`usercreation.Creator.CreateUser` and
+  `CreateUserInTransaction`) takes the shared administrators' lock,
   `AcquireManagePermissionRowForShare`, as the first statement of every transaction attempt — before
   activation's account-permission reads can fix a MySQL snapshot — and then inserts the user row,
   `authserver:manage-account`, and calls `ApplyNewUserDefaults` to insert direct `users_roles` and
   `users_groups` rows from the live `new_user_default_roles` and `new_user_default_groups` tables
-  joined to surviving `roles` and `groups` (#1122 decisions 4 and 5). `AcquireManagePermissionRowForShare`
-  uses `FOR SHARE` on MySQL and `FOR SHARE OF permissions` on PostgreSQL (not `FOR KEY SHARE`, which
-  permits non-key updates), `WITH (REPEATABLEREAD, ROWLOCK)` on SQL Server (selecting the
-  non-indexed `updated_at` column so the query touches the clustered index row that
-  `AcquireManagePermissionRow` locks exclusively rather than stopping at the covering
+  joined to surviving `roles` and `groups` (#1122 decisions 4 and 5).
+  `AcquireManagePermissionRowForShare` uses `FOR SHARE` on MySQL and `FOR SHARE OF permissions` on
+  PostgreSQL (not `FOR KEY SHARE`, which permits non-key updates), `WITH (REPEATABLEREAD, ROWLOCK)`
+  on SQL Server (selecting the non-indexed `updated_at` column so the query touches the clustered
+  index row that `AcquireManagePermissionRow` locks exclusively rather than stopping at the covering
   `idx_permission_identifier_resource` index, holding the shared lock to transaction end even under
-  RCSI), and a plain read on SQLite's single connection: concurrent
-  account creations overlap on multi-connection engines while serializing against exclusive
-  `AcquireManagePermissionRow` holders such as defaults saves and role or group deletions
-  (`manage_permission_lock_test.go`, `new_user_defaults_creation_race_test.go`,
-  `new_user_defaults_save_race_test.go`). Keeping `AcquireManagePermissionRow` ahead of
-  the user's or client's row holds one lock
-  order across these writes (matching the deletions and the disable above) and, on MySQL, leaves the
-  snapshot unfixed until both locks are held (`ceiling_race_test.go`, `role_race_test.go`).
-- A disconnect (`revocation.DisconnectClientTx`) reads the client and the user's sessions before it
-  sweeps, which on MySQL fixes the snapshot. So it reads the consent it deletes with
+  RCSI), and a plain read on SQLite's single connection: concurrent account creations overlap on
+  multi-connection engines while serializing against exclusive `AcquireManagePermissionRow` holders
+  such as defaults saves and role or group deletions (`manage_permission_lock_test.go`,
+  `new_user_defaults_creation_race_test.go`, `new_user_defaults_save_race_test.go`).
+  Keeping `AcquireManagePermissionRow` ahead of the user's, session's, settings or client's row
+  holds one lock order across these writes (matching the deletions and the disable above) and, on
+  MySQL, leaves the snapshot unfixed until the required locks are held (`ceiling_race_test.go`,
+  `role_race_test.go`, `client_brand_test.go`).
+- A disconnect (`revocation.DisconnectClientTx` for self-service;
+  `revocation.DisconnectClientWithHooksTx` for administrative consent withdrawal and
+  connected-client removal, which takes `AcquireManagePermissionRow` and re-checks the user target
+  ceiling for callers below `authserver:manage` before collecting recipients) reads the client and
+  the user's sessions before it sweeps, which on MySQL fixes the snapshot. So it reads the consent
+  it deletes with
   `GetConsentByUserIDAndClientIDForUpdate`, and `GetRefreshTokensByUserIDAndClientID` is a
   `FOR UPDATE` read on MySQL, of the tokens and the codes it joins through: a grant or a consent
   committed after the first read is ended too. It and the hinted sign-out flip tokens with
@@ -225,23 +308,35 @@ four visibility fields — `visibleToAllClients`, `clientIds`, `expectedVisibleT
 `expectedClientIds` — leaves the stored visibility untouched). Each requires the list as its caller
 loaded it (`expectedRedirectURIs` and its siblings; absent or `null` is a 400, `[]` means an empty
 list was loaded), reads the stored rows on the transaction, and answers 409 `CONCURRENT_UPDATE` with
-nothing written when they differ from it as a set; otherwise it applies `replaceSet`'s plan, which
-deletes every row whose key is not wanted and every extra copy of one that is, so a duplicate left
-by an earlier write is repaired by the next save. A unique-key race answers the same 409, through the one
-failure writer `writeListSaveFailure` (on a role update, `AcquireManagePermissionRow` and the target
-ceiling recheck run first, then `expectedRoleIdentifier` is compared case-sensitively against the
-locked row, then `expectedDescription` is compared without trimming against the locked row when
-replacing description — omitting both `description` and `expectedDescription` leaves the stored
-description untouched — then `expectedVisibleToAllClients` and `expectedClientIds` are checked together against
-the locked row and its visible-client rows when replacing visibility, and only after all
-supplied expectations pass does `GetRoleByRoleIdentifier` run on the transaction before any
-mutation; a stale `expectedRoleIdentifier`, `expectedDescription`, `expectedVisibleToAllClients` or `expectedClientIds`
-answers `409 CONCURRENT_UPDATE` before any name-in-use refusal, while a fresh collision or `UpdateRole`'s own unique-key race on `role_identifier` stays
-`400 handler.role.identifier_in_use`, separate from a `roles_visible_clients` collision). List saves that affect administrative authority or group client-member guards take
-`AcquireManagePermissionRow` first, so concurrent saves serialize and the second sees a stale
-expected set; unlocked list saves (redirect URIs, sign-out redirect URIs, web origins and resource
-permissions) merge item by item on overlap, as the data tier's `list_save_test.go` shows on MySQL,
-PostgreSQL and SQL Server. A row lock is for one row read, decided on and written
+nothing written when they differ from it as a set; otherwise, the set-based list saves apply
+`replaceSet`'s plan, which deletes every row whose key is not wanted and every extra copy of one
+that is, so a historical duplicate left by an earlier version or seeded directly is repaired by the
+next save, while resource permissions (`handler_api_permissions.go`) build their own
+create/update/delete plan from the stored rows by ID. A unique-key violation
+(`data.ErrUniqueViolation`) answers the same 409 through the one failure writer
+`writeListSaveFailure` — hit on an unlocked unique-key race such as resource permissions, and kept
+as a defensive conflict mapping for locked list saves (on a role update,
+`AcquireManagePermissionRow` and the target ceiling recheck run first, then `expectedRoleIdentifier`
+is compared case-sensitively against the locked row, then `expectedDescription` is compared without
+trimming against the locked row when replacing description — omitting both `description` and
+`expectedDescription` leaves the stored description untouched — then `expectedVisibleToAllClients`
+and `expectedClientIds` are checked together against the locked row and its visible-client rows when
+replacing visibility, and only after all supplied expectations pass does `GetRoleByRoleIdentifier`
+run on the transaction before any mutation; a stale `expectedRoleIdentifier`,
+`expectedDescription`, `expectedVisibleToAllClients` or `expectedClientIds` answers
+`409 CONCURRENT_UPDATE` before any name-in-use refusal, while a fresh collision or `UpdateRole`'s
+own unique-key race on `role_identifier` against `CreateRole` stays
+`400 handler.role.identifier_in_use`, separate from any `roles_visible_clients` unique-key failure).
+List saves guarded by the administrators' lock (user, group, client and role permissions, user and
+client groups, user, group and client roles, new-user default roles and groups, role visible
+clients, and a client's redirect URIs, sign-out redirect URIs, web origins and introspection
+resources) take `AcquireManagePermissionRow` first, so concurrent saves serialize: an otherwise
+permitted save whose expected set differs on reread after an earlier save commits returns
+`409 CONCURRENT_UPDATE` with nothing written (a first save that left the stored set unchanged or
+only repaired duplicates leaves the expected set current), as the data tier's `list_save_test.go`
+shows for redirect URIs on MySQL, PostgreSQL and SQL Server (#1135 decision 2); a legal document's
+apps serialize under `AcquireLegalDocumentRow`, while resource permissions remain unlocked and merge
+item by item on overlap. A row lock is for one row read, decided on and written
 back with a security consequence, which today means #245's public/confidential switch
 (`AcquireClientRow`), #710's change of a client's identifier (`AcquireClientRow`):
 `SetClientIdentifier`, the column's one writer after creation, reads the identifier with
@@ -282,12 +377,18 @@ read the settings row's `default_brand_id` under it: `MakeBrandDefault` then rea
 writes the pointer, and `DeleteBrand` refuses the brand the pointer names, so a deletion racing a
 change of default never leaves the pointer on a deleted brand, and the data tier's `brand_test.go`
 shows each order on every engine; `UpdateSettings`, which the section saves write through, leaves
-the pointer alone (`dont-update`), #812's client brand (`AcquireSettingsRow`): `SetClientBrand`
-reads the brand under it and writes `clients.brand_id`, and `DeleteBrand` puts the brand's clients
-back on the default under it before deleting, answering how many it moved, so an assignment racing
-a deletion is either moved and counted or refused as a brand that does not exist, which
-`client_brand_test.go` shows in each order on every engine; `UpdateClient` leaves the column alone
-(`dont-update`), #946's brand content update (`GetBrandByIDForUpdate`): `HandleBrandUpdatePut`
+the pointer alone (`dont-update`), #812's client brand (`AcquireSettingsRow`): `HandleClientBrandPut`
+takes `AcquireManagePermissionRow`, `AcquireSettingsRow` (settings row 1), and
+`GetClientByIDForUpdate` before any ordinary read — keeping settings ahead of clients, leaving
+MySQL's snapshot unfixed across the wait, returning `404 NOT_FOUND` if the client disappeared, and
+leaving `clients.updated_at` untouched on an unchanged assignment — and re-checks the client target
+ceiling for callers below `authserver:manage` before calling `SetClientBrand` (#1135 decision 12).
+`SetClientBrand` reacquires (or directly acquires) the settings lock, reads the brand under it and
+writes `clients.brand_id`, and `DeleteBrand` puts the brand's clients back on the default under it
+before deleting, answering how many it moved, so an assignment racing a deletion is either moved and
+counted or refused as a brand that does not exist, which `client_brand_test.go` shows in each order
+on every engine (including the Admin API handler racing a deletion and repeated handler assignments
+leaving `updated_at` unchanged); `UpdateClient` leaves the column alone (`dont-update`), #946's brand content update (`GetBrandByIDForUpdate`): `HandleBrandUpdatePut`
 takes the brand's row in its transaction and, for a token without `authserver:manage`, compares
 the normalized footer links, support contact and custom CSS against that locked row before
 `UpdateBrand`, rolling back with nothing saved when an administrator changed them meanwhile
@@ -296,10 +397,13 @@ the normalized footer links, support contact and custom CSS against that locked 
 save, publish, retire, restore, delete and a change of apps each read the document again under its
 row and decide on that, so a publish clears only the draft it froze, a save cannot rename a document
 published meanwhile or undo a retirement, and the data tier's `legal_document_lifecycle_test.go`
-shows each order on every engine. One list save also takes a row for that reason: a save adding to a client's
-introspection resources takes the client's row (`AcquireClientRow`) and refuses a client it then
-finds public, because making a client public takes that row first and clears the list in the same
-transaction (#676)
+shows each order on every engine. One list save also locks the client row for that reason: every
+save of a client's introspection resources takes `AcquireManagePermissionRow` first and locks and
+reads the client with `GetClientByIDForUpdate` before any ordinary read, re-checks the client
+target ceiling ahead of reading the list for callers below `authserver:manage`, refuses an addition
+when the locked row is public (because making a client public takes that row first and clears the
+list in the same transaction), and calls `AcquireClientRow` under that lock only when inserting
+resources so `clients.updated_at` moves only on additions (#676, #1135 decision 13).
 
 ## Stored secrets and the re-encryption sweep
 

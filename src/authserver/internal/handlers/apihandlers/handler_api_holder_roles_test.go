@@ -214,7 +214,10 @@ func TestHandleUserRolesPut_ValidationAndConcurrency(t *testing.T) {
 		assert.Equal(t, "CONCURRENT_UPDATE", errResp.ErrorCode)
 	})
 
-	t.Run("unique violation on insert returns 409 CONCURRENT_UPDATE", func(t *testing.T) {
+	// Concurrent Admin API saves serialize under AcquireManagePermissionRow, so an otherwise
+	// permitted save whose expected set differs on reread hits errListChanged; this case injects
+	// data.ErrUniqueViolation to verify writeListSaveFailure's mapping.
+	t.Run("injected unique violation on insert returns 409 CONCURRENT_UPDATE", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlermocks.NewAuditLogger(t)
 		database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(42)).Return(&record.User{ID: 42}, nil).Once()

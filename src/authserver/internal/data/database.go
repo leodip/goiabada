@@ -111,11 +111,13 @@ type Database interface {
 	// CreateClient do (#42 decision 12).
 	SetClientDPoPBoundAccessTokens(ctx context.Context, tx *sql.Tx, clientID int64, required bool) error
 	// SetClientBrand gives a client a brand of its own, or with an empty brandID puts it back on the
-	// default, and nothing else but updated_at. It takes the settings row's lock first, as the
-	// brand deletion that clears the column does, and answers ErrBrandNotFound, writing nothing, for
-	// a brand that is not there. It answers whether it wrote: false for a client that already has
-	// that brand, or is not there. UpdateClient never writes the column (#812 decision 1). A
-	// transaction is required, as for AcquireSettingsRow.
+	// default, and nothing else but updated_at. It takes (or reacquires) the settings row's lock
+	// first, as the brand deletion that clears the column does, and answers ErrBrandNotFound, writing
+	// nothing, for a brand that is not there; callers that lock or check the client ahead of it take
+	// the settings row before the client and before any ordinary read (#1135 decision 12). It answers
+	// whether it wrote: false for a client that already has that brand, or is not there. UpdateClient
+	// never writes the column (#812 decision 1). A transaction is required, as for
+	// AcquireSettingsRow.
 	SetClientBrand(ctx context.Context, tx *sql.Tx, clientID int64, brandID sql.NullInt64) (changed bool, err error)
 	// GetClientPageBrand answers the brand the pages of the client with this identifier are drawn
 	// in: its own brand, or the default brand when it has none. It answers nil when there is no
@@ -1254,6 +1256,10 @@ type Database interface {
 	// is an error, for the reason RevokeRefreshTokenFamily states.
 	GetRefreshTokensByFirstRefreshTokenJTI(ctx context.Context, tx *sql.Tx, firstRefreshTokenJTI string) ([]*record.RefreshToken, error)
 	GetRefreshTokensByCodeID(ctx context.Context, tx *sql.Tx, codeID int64) ([]*record.RefreshToken, error)
+	// GetRefreshTokensBySessionIdentifier returns every refresh token whose originating
+	// authorization code carries sessionIdentifier (both session-bound and offline tokens). On
+	// MySQL it is a FOR UPDATE locking read over refresh_tokens and codes so a termination sweep
+	// sees tokens committed after an earlier ordinary read fixed InnoDB's snapshot (#1135).
 	GetRefreshTokensBySessionIdentifier(ctx context.Context, tx *sql.Tx, sessionIdentifier string) ([]*record.RefreshToken, error)
 	// GetSessionBoundRefreshTokensBySessionIdentifierAndClientID returns the session-bound
 	// refresh tokens one client holds from one session, revoked ones included: the tokens of the

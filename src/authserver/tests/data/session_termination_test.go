@@ -3,13 +3,23 @@ package datatests
 import (
 	"context"
 	"database/sql"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
 	"testing"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/fake"
+	"github.com/leodip/goiabada/authserver/internal/handlers/apihandlers"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/revocation"
+	"github.com/leodip/goiabada/core/builtin"
+	"github.com/leodip/goiabada/core/oauth"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // TestTerminateUserSessionTx_SweepsAfterTheSessionRowIsDeleted is the data half of #139 decision 2.
@@ -143,4 +153,105 @@ func assertTokenRevokedOn(t *testing.T, db data.Database, tokenID int64, want bo
 	if token.Revoked != want {
 		t.Errorf("%s: Revoked = %v, want %v", what, token.Revoked, want)
 	}
+}
+
+// hookBeforeSessionDelete runs its hook once right before DeleteUserSession inside a transaction.
+type hookBeforeSessionDelete struct {
+	data.Database
+	beforeDelete func()
+}
+
+func (d *hookBeforeSessionDelete) DeleteUserSession(ctx context.Context, tx *sql.Tx, userSessionID int64) error {
+	if tx != nil && d.beforeDelete != nil {
+		hook := d.beforeDelete
+		d.beforeDelete = nil
+		hook()
+	}
+	return d.Database.DeleteUserSession(ctx, tx, userSessionID)
+}
+
+// TestHandleUserSessionDelete_SweepsOfflineFamilyCommittedAfterPolicyRead drives the Admin API
+// session termination handler for a narrower-scope caller (authserver:manage-users). The policy
+// check inside AfterSessionLock performs ordinary reads that fix InnoDB's REPEATABLE READ snapshot
+// on MySQL before DeleteUserSession runs. When another connection commits the first offline refresh
+// token of a claimed code on that session right before DeleteUserSession, the termination sweep
+// must still see that row as last committed, record its family revoked, revoke the row, report its
+// committed counts in the audit event, and leave family liveness false (#1135).
+func TestHandleUserSessionDelete_SweepsOfflineFamilyCommittedAfterPolicyRead(t *testing.T) {
+	skipOnSQLite(t)
+	ctx := context.Background()
+	_ = managePermissionRow(t)
+	other := secondDatabase(t)
+
+	client := createTestClient(t)
+	user := createTestUser(t)
+	session := createTestUserSession(t, user.ID)
+	offlineCode := createTestCodeInSession(t, client.ID, user.ID, session.SessionIdentifier)
+	offlineCode.Scope = "openid offline_access"
+	require.NoError(t, database.UpdateCode(ctx, nil, offlineCode))
+	claimed, err := database.MarkCodeAsUsed(ctx, nil, offlineCode.ID)
+	require.NoError(t, err)
+	require.True(t, claimed, "MarkCodeAsUsed must claim the test offline code")
+
+	var committedToken *record.RefreshToken
+	db := &hookBeforeSessionDelete{
+		Database: database,
+		beforeDelete: func() {
+			jti := fake.UUID()
+			token := &record.RefreshToken{
+				CodeID:               sql.NullInt64{Int64: offlineCode.ID, Valid: true},
+				RefreshTokenJTI:      jti,
+				FirstRefreshTokenJTI: jti,
+				SessionIdentifier:    "",
+				RefreshTokenType:     "Offline",
+				Scope:                "openid offline_access",
+				IssuedAt:             sql.NullTime{Time: time.Now().UTC().Truncate(time.Microsecond), Valid: true},
+				ExpiresAt:            sql.NullTime{Time: time.Now().UTC().Add(time.Hour).Truncate(time.Microsecond), Valid: true},
+				MaxLifetime:          sql.NullTime{Time: time.Now().UTC().Add(24 * time.Hour).Truncate(time.Microsecond), Valid: true},
+			}
+			require.NoError(t, other.CreateRefreshToken(ctx, nil, token), "second connection committing first offline refresh token")
+			committedToken = token
+		},
+	}
+
+	sessionIDStr := strconv.FormatInt(session.ID, 10)
+	req := httptest.NewRequestWithContext(ctx, http.MethodDelete, "/api/v1/admin/user-sessions/"+sessionIDStr, nil)
+	req.SetPathValue("id", sessionIDStr)
+	reqCtx := reqctx.WithSettings(req.Context(), &record.Settings{
+		ID:                              1,
+		Issuer:                          "https://issuer.example",
+		UserSessionIdleTimeoutInSeconds: 3600,
+		UserSessionMaxLifetimeInSeconds: 86400,
+	})
+	reqCtx = reqctx.WithValidatedToken(reqCtx, oauth.JWTToken{Claims: map[string]interface{}{
+		"sub":   "granular-admin",
+		"scope": builtin.AuthServerResourceIdentifier + ":" + builtin.ManageUsersPermissionIdentifier,
+	}})
+
+	audits := &recoveryAuditRecorder{}
+	rr := httptest.NewRecorder()
+	apihandlers.HandleUserSessionDelete(db, audits, noLogoutTokens{}).ServeHTTP(rr, req.WithContext(reqCtx))
+
+	require.NotNil(t, committedToken, "the hook must run inside the termination transaction")
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+
+	gone, err := database.GetUserSessionByID(ctx, nil, session.ID)
+	require.NoError(t, err)
+	assert.Nil(t, gone, "terminated session must be deleted")
+
+	assertCodeRevoked(t, offlineCode.ID, true, "claimed offline code of the terminated session")
+	assertTokenRevoked(t, committedToken.ID, true, "offline refresh token committed after policy read")
+
+	recorded, err := database.IsRefreshTokenFamilyRevoked(ctx, nil, committedToken.FirstRefreshTokenJTI)
+	require.NoError(t, err)
+	assert.True(t, recorded, "offline refresh token family must be recorded revoked")
+
+	liveness, err := database.GetRefreshTokenFamilyLiveness(ctx, nil, committedToken.FirstRefreshTokenJTI)
+	require.NoError(t, err)
+	assert.False(t, liveness.Live, "offline refresh token family must no longer be live")
+
+	require.Equal(t, []string{audit.EventDeletedUserSession, audit.EventTerminatedUserSession}, audits.events)
+	termDetails := audits.details[1]
+	assert.Equal(t, int64(1), termDetails["revoked_code_count"])
+	assert.Equal(t, []string{committedToken.RefreshTokenJTI}, termDetails["revoked_refresh_token_jtis"])
 }

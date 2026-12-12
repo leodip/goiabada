@@ -354,3 +354,168 @@ func TestLogDisconnectedClient_Payload(t *testing.T) {
 		"revoked_refresh_token_jtis": []string{"rt-1"},
 	}, recorder.details)
 }
+
+// TestDisconnectClientWithHooksTx_RunsBeforeDisconnectFirstEvenWithoutConsent verifies that
+// BeforeDisconnect runs as the first step on the transaction — ahead of recipient collection,
+// consent deletion and every sweep — both when DeleteConsent is provided and when it is nil,
+// while preserving no-change behavior (#1135 decision 6).
+func TestDisconnectClientWithHooksTx_RunsBeforeDisconnectFirstEvenWithoutConsent(t *testing.T) {
+	t.Run("with consent deletion", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		tokens := disconnectFixture()
+		var order []string
+		datamocks.ExpectRunInTransaction(db, revokeTx)
+		db.On("GetClientsByIDs", mock.Anything, revokeTx, []int64{disconnectClientID}).
+			Run(func(mock.Arguments) { order = append(order, "read client") }).
+			Return([]record.Client{{ID: disconnectClientID, ClientIdentifier: "no-logout-uri"}}, nil).Once()
+		db.On("RevokeUnusedCodesByUserIDAndClientID", mock.Anything, revokeTx, disconnectUserID, disconnectClientID).
+			Run(func(mock.Arguments) { order = append(order, "mark codes") }).
+			Return(int64(1), nil).Once()
+		db.On("GetRefreshTokensByUserIDAndClientID", mock.Anything, revokeTx, disconnectUserID, disconnectClientID).
+			Run(func(mock.Arguments) { order = append(order, "enumerate") }).
+			Return(tokens, nil).Once()
+		db.On("RecordRefreshTokenFamilyRevoked", mock.Anything, revokeTx, "fam-a", "client_disconnected").
+			Run(func(mock.Arguments) { order = append(order, "record") }).
+			Return(true, nil).Once()
+		db.On("RecordRefreshTokenFamilyRevoked", mock.Anything, revokeTx, "fam-b", "client_disconnected").
+			Run(func(mock.Arguments) { order = append(order, "record") }).
+			Return(true, nil).Once()
+		db.On("MarkRefreshTokenAsRevoked", mock.Anything, revokeTx, tokens[1].ID).
+			Run(func(mock.Arguments) { order = append(order, "sweep") }).
+			Return(true, nil).Once()
+		db.On("MarkRefreshTokenAsRevoked", mock.Anything, revokeTx, tokens[2].ID).
+			Run(func(mock.Arguments) { order = append(order, "sweep") }).
+			Return(true, nil).Once()
+
+		result, err := DisconnectClientWithHooksTx(context.Background(), db, disconnectUserID, disconnectClientID, nil, DisconnectHooks{
+			BeforeDisconnect: func(tx *sql.Tx) error {
+				assert.Same(t, revokeTx, tx)
+				order = append(order, "before disconnect")
+				return nil
+			},
+			DeleteConsent: func(tx *sql.Tx) (bool, error) {
+				assert.Same(t, revokeTx, tx)
+				order = append(order, "delete consent")
+				return true, nil
+			},
+		})
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{
+			"before disconnect", "read client", "delete consent",
+			"mark codes", "enumerate", "record", "record", "sweep", "sweep",
+		}, order)
+		assert.Equal(t, DisconnectResult{
+			ConsentDeleted:          true,
+			RevokedCodeCount:        1,
+			RevokedRefreshTokenJTIs: []string{"rt-live-a", "rt-live-b"},
+			RecordedFamilyCount:     2,
+		}, result)
+		assert.True(t, result.Changed())
+	})
+
+	t.Run("without consent deletion", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		var order []string
+		token := &record.RefreshToken{ID: 4, RefreshTokenJTI: "rt-ropc", FirstRefreshTokenJTI: "fam-ropc"}
+		datamocks.ExpectRunInTransaction(db, revokeTx)
+		db.On("GetClientsByIDs", mock.Anything, revokeTx, []int64{disconnectClientID}).
+			Run(func(mock.Arguments) { order = append(order, "read client") }).
+			Return([]record.Client{{ID: disconnectClientID, ClientIdentifier: "no-logout-uri"}}, nil).Once()
+		db.On("RevokeUnusedCodesByUserIDAndClientID", mock.Anything, revokeTx, disconnectUserID, disconnectClientID).
+			Run(func(mock.Arguments) { order = append(order, "mark codes") }).
+			Return(int64(0), nil).Once()
+		db.On("GetRefreshTokensByUserIDAndClientID", mock.Anything, revokeTx, disconnectUserID, disconnectClientID).
+			Return([]*record.RefreshToken{token}, nil).Once()
+		db.On("RecordRefreshTokenFamilyRevoked", mock.Anything, revokeTx, "fam-ropc", "client_disconnected").
+			Return(true, nil).Once()
+		db.On("MarkRefreshTokenAsRevoked", mock.Anything, revokeTx, token.ID).Return(true, nil).Once()
+
+		result, err := DisconnectClientWithHooksTx(context.Background(), db, disconnectUserID, disconnectClientID, nil, DisconnectHooks{
+			BeforeDisconnect: func(tx *sql.Tx) error {
+				assert.Same(t, revokeTx, tx)
+				order = append(order, "before disconnect")
+				return nil
+			},
+		})
+
+		require.NoError(t, err)
+		assert.Equal(t, []string{"before disconnect", "read client", "mark codes"}, order)
+		assert.Equal(t, DisconnectResult{
+			RevokedRefreshTokenJTIs: []string{"rt-ropc"},
+			RecordedFamilyCount:     1,
+		}, result)
+		assert.True(t, result.Changed())
+	})
+
+	t.Run("nothing changed preserves no-change result", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		datamocks.ExpectRunInTransaction(db, revokeTx)
+		expectClientWithoutLogoutURI(db)
+		db.On("RevokeUnusedCodesByUserIDAndClientID", mock.Anything, revokeTx, disconnectUserID, disconnectClientID).
+			Return(int64(0), nil).Once()
+		db.On("GetRefreshTokensByUserIDAndClientID", mock.Anything, revokeTx, disconnectUserID, disconnectClientID).
+			Return([]*record.RefreshToken{}, nil).Once()
+		beforeCalled := false
+
+		result, err := DisconnectClientWithHooksTx(context.Background(), db, disconnectUserID, disconnectClientID, nil, DisconnectHooks{
+			BeforeDisconnect: func(tx *sql.Tx) error {
+				assert.Same(t, revokeTx, tx)
+				beforeCalled = true
+				return nil
+			},
+			DeleteConsent: func(*sql.Tx) (bool, error) { return false, nil },
+		})
+
+		require.NoError(t, err)
+		assert.True(t, beforeCalled)
+		require.NotNil(t, result.RevokedRefreshTokenJTIs)
+		assert.Equal(t, DisconnectResult{RevokedRefreshTokenJTIs: []string{}}, result)
+		assert.False(t, result.Changed())
+	})
+}
+
+// TestDisconnectClientWithHooksTx_BeforeDisconnectErrorStopsBeforeRecipientsAndSweep verifies that
+// an error from BeforeDisconnect rolls back with the zero result, propagates caller error types
+// intact without retrying, and reaches no recipient reads, consent deletion or sweep.
+func TestDisconnectClientWithHooksTx_BeforeDisconnectErrorStopsBeforeRecipientsAndSweep(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		withConsentFn bool
+	}{
+		{"with consent callback", true},
+		{"without consent callback", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := datamocks.NewDatabase(t)
+			datamocks.ExpectRunInTransaction(db, revokeTx)
+			refused := &hookRefusalError{reason: "target became administrator"}
+			consentCalled := false
+			var deleteConsent func(*sql.Tx) (bool, error)
+			if tc.withConsentFn {
+				deleteConsent = func(*sql.Tx) (bool, error) {
+					consentCalled = true
+					return true, nil
+				}
+			}
+
+			result, err := DisconnectClientWithHooksTx(context.Background(), db, disconnectUserID, disconnectClientID, disconnectLive, DisconnectHooks{
+				BeforeDisconnect: func(tx *sql.Tx) error {
+					assert.Same(t, revokeTx, tx)
+					return refused
+				},
+				DeleteConsent: deleteConsent,
+			})
+
+			var got *hookRefusalError
+			require.ErrorAs(t, err, &got)
+			assert.Same(t, refused, got)
+			assert.Equal(t, DisconnectResult{}, result)
+			assert.False(t, result.Changed())
+			assert.False(t, consentCalled)
+			assertNotAttempted(t, db, "GetClientsByIDs", "GetUserByID", "GetUserSessionsByUserID",
+				"GetUserSessionClientsByUserSessionIDs", "RevokeUnusedCodesByUserIDAndClientID",
+				"GetRefreshTokensByUserIDAndClientID", "RecordRefreshTokenFamilyRevoked", "MarkRefreshTokenAsRevoked")
+		})
+	}
+}
