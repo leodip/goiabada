@@ -421,12 +421,9 @@ var userTargetWrites = []targetWrite{
 			HandleUserProfilePicturePost(database, auditLogger, testBaseURL, testMaxUploadBytes).ServeHTTP(rr, r)
 			return rr
 		},
-		expectReads: func(database *datamocks.Database, _ bool) { expectTargetUser(database, nil) },
-		writes:      []string{"CreateUserProfilePicture", "UpdateUserProfilePicture"},
-		expectFirstWrite: func(database *datamocks.Database) {
-			database.On("GetUserProfilePictureByUserID", mock.Anything, (*sql.Tx)(nil), targetUserID).Return(nil, nil).Once()
-			database.On("CreateUserProfilePicture", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(errFirstWriteFails).Once()
-		},
+		expectReads:      func(database *datamocks.Database, _ bool) { expectTargetUser(database, nil) },
+		writes:           []string{"RunInTransaction", "GetUserProfilePictureByUserID", "CreateUserProfilePicture", "UpdateUserProfilePicture"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},
 	{
 		name: "DELETE /users/{id}/profile-picture",
@@ -438,8 +435,8 @@ var userTargetWrites = []targetWrite{
 			return rr
 		},
 		expectReads:      func(database *datamocks.Database, _ bool) { expectTargetUser(database, nil) },
-		writes:           []string{"DeleteUserProfilePicture"},
-		expectFirstWrite: failingWrite("DeleteUserProfilePicture", mock.Anything, (*sql.Tx)(nil), targetUserID),
+		writes:           []string{"RunInTransaction", "DeleteUserProfilePicture"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},
 	{
 		name: "DELETE /users/{id}",
@@ -464,8 +461,8 @@ var userTargetWrites = []targetWrite{
 			return rr
 		},
 		expectReads:      func(database *datamocks.Database, _ bool) { expectTargetUser(database, nil) },
-		writes:           []string{"CreateUserAttribute"},
-		expectFirstWrite: failingWrite("CreateUserAttribute", mock.Anything, (*sql.Tx)(nil), mock.Anything),
+		writes:           []string{"RunInTransaction", "CreateUserAttribute"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},
 	{
 		name: "PUT /user-attributes/{id}",
@@ -480,8 +477,8 @@ var userTargetWrites = []targetWrite{
 			database.On("GetUserAttributeByID", mock.Anything, (*sql.Tx)(nil), targetAttributeID).
 				Return(&record.UserAttribute{ID: targetAttributeID, UserID: targetUserID, Key: "tier", Value: "gold"}, nil).Once()
 		},
-		writes:           []string{"UpdateUserAttribute"},
-		expectFirstWrite: failingWrite("UpdateUserAttribute", mock.Anything, (*sql.Tx)(nil), mock.Anything),
+		writes:           []string{"RunInTransaction", "UpdateUserAttribute"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},
 	{
 		name: "DELETE /user-attributes/{id}",
@@ -496,8 +493,8 @@ var userTargetWrites = []targetWrite{
 			database.On("GetUserAttributeByID", mock.Anything, (*sql.Tx)(nil), targetAttributeID).
 				Return(&record.UserAttribute{ID: targetAttributeID, UserID: targetUserID, Key: "tier"}, nil).Once()
 		},
-		writes:           []string{"DeleteUserAttribute"},
-		expectFirstWrite: failingWrite("DeleteUserAttribute", mock.Anything, (*sql.Tx)(nil), targetAttributeID),
+		writes:           []string{"RunInTransaction", "DeleteUserAttribute"},
+		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},
 	{
 		name: "DELETE /user-sessions/{id}",

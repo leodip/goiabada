@@ -16,6 +16,7 @@ import (
 	handlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/inputvalidation"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -1635,6 +1636,531 @@ func TestCeilingUnderLock_UserFieldAndVerificationCodeWrites(t *testing.T) {
 			assert.Equal(t, audit.EventAdministratorChangeRefused, (*records)[0].event)
 			assert.NotContains(t, callsOn(database, tx2), "TryIssueEmailVerificationCode")
 			assert.Equal(t, []string{"AcquireManagePermissionRow", "GetUserByIDForUpdate"}, callsOn(database, tx2)[:2])
+			database.AssertExpectations(t)
+		})
+	})
+}
+
+// User attribute creation, update and deletion and profile picture upload and removal take
+// AcquireManagePermissionRow as their transaction's first statement for every caller, including
+// authserver:manage, with no parent user-row lock (#1135 decisions 2-4). Narrower callers re-check
+// the owning user's target ceiling on tx (including updates and deletes addressed by attribute ID);
+// authserver:manage skips target-policy reads. Profile picture upload decides create vs replace on
+// tx, lock/read/policy failures fail closed with 500, and deadlock retries re-run with
+// attempt-local state.
+func TestCeilingUnderLock_UserAttributesAndProfilePictures(t *testing.T) {
+	servePictureUpload := func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string) *httptest.ResponseRecorder {
+		t.Helper()
+		r, err := createMultipartRequest(http.MethodPost, "/api/v1/admin/users/52/profile-picture", "picture", createTestPNG(100, 100))
+		require.NoError(t, err)
+		r.SetPathValue("id", "52")
+		if scope != "" {
+			r = setTokenContextWithClaims(r, map[string]interface{}{"scope": scope, "sub": grantCaller})
+		}
+		rr := httptest.NewRecorder()
+		HandleUserProfilePicturePost(database, auditLogger, testBaseURL, testMaxUploadBytes).ServeHTTP(rr, r)
+		return rr
+	}
+
+	type childWriteSpec struct {
+		name                 string
+		expectPreReads       func(database *datamocks.Database)
+		expectAdminUnderLock func(database *datamocks.Database)
+		wantRoleIDs          []int64
+		forbiddenCalls       []string
+		wantStatus           int
+		auditEvent           string
+		expectTxOps          func(database *datamocks.Database, tx *sql.Tx)
+		wantManageTxCalls    []string
+		wantGranularTail     []string
+		serve                func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string) *httptest.ResponseRecorder
+	}
+
+	specs := []childWriteSpec{
+		{
+			name:           "POST /user-attributes",
+			expectPreReads: func(database *datamocks.Database) { expectTargetUser(database, nil) },
+			forbiddenCalls: []string{"CreateUserAttribute"},
+			wantStatus:     http.StatusCreated,
+			auditEvent:     audit.EventAddedUserAttribute,
+			expectTxOps: func(database *datamocks.Database, tx *sql.Tx) {
+				database.On("CreateUserAttribute", mock.Anything, tx, mock.MatchedBy(func(attr *record.UserAttribute) bool {
+					return attr.UserID == targetUserID && attr.Key == "tier" && attr.Value == "gold"
+				})).Run(func(args mock.Arguments) {
+					args.Get(2).(*record.UserAttribute).ID = 701
+				}).Return(nil).Once()
+			},
+			wantManageTxCalls: []string{"AcquireManagePermissionRow", "CreateUserAttribute"},
+			wantGranularTail:  []string{"CreateUserAttribute"},
+			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string) *httptest.ResponseRecorder {
+				r := targetRequest(http.MethodPost, "/api/v1/admin/user-attributes",
+					`{"userId":52,"key":"tier","value":"gold"}`, scope, nil)
+				rr := httptest.NewRecorder()
+				HandleUserAttributeCreatePost(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
+				return rr
+			},
+		},
+		{
+			name: "PUT /user-attributes/{id}",
+			expectPreReads: func(database *datamocks.Database) {
+				database.On("GetUserAttributeByID", mock.Anything, (*sql.Tx)(nil), targetAttributeID).
+					Return(&record.UserAttribute{ID: targetAttributeID, UserID: targetUserID, Key: "tier", Value: "gold"}, nil).Once()
+			},
+			expectAdminUnderLock: func(database *datamocks.Database) {
+				database.On("GetUserPermissionsByUserID", mock.Anything, ceilingLockTx, targetUserID).Return([]record.UserPermission{}, nil).Once()
+				database.On("GetUserRolesByUserID", mock.Anything, ceilingLockTx, targetUserID).Return([]record.UserRole{}, nil).Once()
+				database.On("GetUserGroupsByUserID", mock.Anything, ceilingLockTx, targetUserID).
+					Return([]record.UserGroup{{UserID: targetUserID, GroupID: heldAdminGroupID}}, nil).Once()
+				database.On("GetGroupPermissionsByGroupIDs", mock.Anything, ceilingLockTx, []int64{heldAdminGroupID}).
+					Return([]record.GroupPermission{{GroupID: heldAdminGroupID, PermissionID: permManage}}, nil).Once()
+				database.On("GetGroupRolesByGroupIDs", mock.Anything, ceilingLockTx, []int64{heldAdminGroupID}).
+					Return([]record.GroupRole{}, nil).Once()
+				expectAuthServerPermissionsOn(database, ceilingLockTx)
+			},
+			forbiddenCalls: []string{"UpdateUserAttribute"},
+			wantStatus:     http.StatusOK,
+			auditEvent:     audit.EventUpdatedUserAttribute,
+			expectTxOps: func(database *datamocks.Database, tx *sql.Tx) {
+				database.On("UpdateUserAttribute", mock.Anything, tx, mock.MatchedBy(func(attr *record.UserAttribute) bool {
+					return attr.ID == targetAttributeID && attr.UserID == targetUserID && attr.Key == "tier" && attr.Value == "platinum"
+				})).Return(nil).Once()
+			},
+			wantManageTxCalls: []string{"AcquireManagePermissionRow", "UpdateUserAttribute"},
+			wantGranularTail:  []string{"UpdateUserAttribute"},
+			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string) *httptest.ResponseRecorder {
+				r := targetRequest(http.MethodPut, "/api/v1/admin/user-attributes/90",
+					`{"key":"tier","value":"platinum"}`, scope, map[string]string{"id": "90"})
+				rr := httptest.NewRecorder()
+				HandleUserAttributeUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
+				return rr
+			},
+		},
+		{
+			name: "DELETE /user-attributes/{id}",
+			expectPreReads: func(database *datamocks.Database) {
+				database.On("GetUserAttributeByID", mock.Anything, (*sql.Tx)(nil), targetAttributeID).
+					Return(&record.UserAttribute{ID: targetAttributeID, UserID: targetUserID, Key: "tier"}, nil).Once()
+			},
+			expectAdminUnderLock: func(database *datamocks.Database) {
+				database.On("GetUserPermissionsByUserID", mock.Anything, ceilingLockTx, targetUserID).Return([]record.UserPermission{}, nil).Once()
+				database.On("GetUserRolesByUserID", mock.Anything, ceilingLockTx, targetUserID).
+					Return([]record.UserRole{{UserID: targetUserID, RoleID: heldAdminRoleID}}, nil).Once()
+				database.On("GetUserGroupsByUserID", mock.Anything, ceilingLockTx, targetUserID).Return([]record.UserGroup{}, nil).Once()
+				database.On("GetRolePermissionsByRoleIDs", mock.Anything, ceilingLockTx, []int64{heldAdminRoleID}).
+					Return([]record.RolePermission{{RoleID: heldAdminRoleID, PermissionID: permAdminRead}}, nil).Once()
+				expectAuthServerPermissionsOn(database, ceilingLockTx)
+			},
+			wantRoleIDs:    []int64{heldAdminRoleID},
+			forbiddenCalls: []string{"DeleteUserAttribute"},
+			wantStatus:     http.StatusOK,
+			auditEvent:     audit.EventDeleteUserAttribute,
+			expectTxOps: func(database *datamocks.Database, tx *sql.Tx) {
+				database.On("DeleteUserAttribute", mock.Anything, tx, targetAttributeID).Return(nil).Once()
+			},
+			wantManageTxCalls: []string{"AcquireManagePermissionRow", "DeleteUserAttribute"},
+			wantGranularTail:  []string{"DeleteUserAttribute"},
+			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string) *httptest.ResponseRecorder {
+				r := targetRequest(http.MethodDelete, "/api/v1/admin/user-attributes/90",
+					"", scope, map[string]string{"id": "90"})
+				rr := httptest.NewRecorder()
+				HandleUserAttributeDelete(database, auditLogger).ServeHTTP(rr, r)
+				return rr
+			},
+		},
+		{
+			name:           "POST /users/{id}/profile-picture (create)",
+			expectPreReads: func(database *datamocks.Database) { expectTargetUser(database, nil) },
+			expectAdminUnderLock: func(database *datamocks.Database) {
+				database.On("GetUserPermissionsByUserID", mock.Anything, ceilingLockTx, targetUserID).Return([]record.UserPermission{}, nil).Once()
+				database.On("GetUserRolesByUserID", mock.Anything, ceilingLockTx, targetUserID).Return([]record.UserRole{}, nil).Once()
+				database.On("GetUserGroupsByUserID", mock.Anything, ceilingLockTx, targetUserID).
+					Return([]record.UserGroup{{UserID: targetUserID, GroupID: heldAdminRoleGroupID}}, nil).Once()
+				database.On("GetGroupPermissionsByGroupIDs", mock.Anything, ceilingLockTx, []int64{heldAdminRoleGroupID}).
+					Return([]record.GroupPermission{}, nil).Once()
+				database.On("GetGroupRolesByGroupIDs", mock.Anything, ceilingLockTx, []int64{heldAdminRoleGroupID}).
+					Return([]record.GroupRole{{GroupID: heldAdminRoleGroupID, RoleID: heldGroupAdminRoleID}}, nil).Once()
+				database.On("GetRolePermissionsByRoleIDs", mock.Anything, ceilingLockTx, []int64{heldGroupAdminRoleID}).
+					Return([]record.RolePermission{{RoleID: heldGroupAdminRoleID, PermissionID: permManage}}, nil).Once()
+				expectAuthServerPermissionsOn(database, ceilingLockTx)
+			},
+			wantRoleIDs:    []int64{heldGroupAdminRoleID},
+			forbiddenCalls: []string{"GetUserProfilePictureByUserID", "CreateUserProfilePicture", "UpdateUserProfilePicture"},
+			wantStatus:     http.StatusOK,
+			auditEvent:     audit.EventUpdatedUserProfilePicture,
+			expectTxOps: func(database *datamocks.Database, tx *sql.Tx) {
+				database.On("GetUserProfilePictureByUserID", mock.Anything, tx, targetUserID).Return(nil, nil).Once()
+				database.On("CreateUserProfilePicture", mock.Anything, tx, mock.MatchedBy(func(pp *record.UserProfilePicture) bool {
+					return pp.UserID == targetUserID && pp.ContentType == "image/png"
+				})).Return(nil).Once()
+			},
+			wantManageTxCalls: []string{"AcquireManagePermissionRow", "GetUserProfilePictureByUserID", "CreateUserProfilePicture"},
+			wantGranularTail:  []string{"GetUserProfilePictureByUserID", "CreateUserProfilePicture"},
+			serve:             servePictureUpload,
+		},
+		{
+			name:           "POST /users/{id}/profile-picture (replace)",
+			expectPreReads: func(database *datamocks.Database) { expectTargetUser(database, nil) },
+			forbiddenCalls: []string{"GetUserProfilePictureByUserID", "CreateUserProfilePicture", "UpdateUserProfilePicture"},
+			wantStatus:     http.StatusOK,
+			auditEvent:     audit.EventUpdatedUserProfilePicture,
+			expectTxOps: func(database *datamocks.Database, tx *sql.Tx) {
+				database.On("GetUserProfilePictureByUserID", mock.Anything, tx, targetUserID).
+					Return(&record.UserProfilePicture{ID: 88, UserID: targetUserID, ContentType: "image/jpeg"}, nil).Once()
+				database.On("UpdateUserProfilePicture", mock.Anything, tx, mock.MatchedBy(func(pp *record.UserProfilePicture) bool {
+					return pp.ID == 88 && pp.UserID == targetUserID && pp.ContentType == "image/png"
+				})).Return(nil).Once()
+			},
+			wantManageTxCalls: []string{"AcquireManagePermissionRow", "GetUserProfilePictureByUserID", "UpdateUserProfilePicture"},
+			wantGranularTail:  []string{"GetUserProfilePictureByUserID", "UpdateUserProfilePicture"},
+			serve:             servePictureUpload,
+		},
+		{
+			name:           "DELETE /users/{id}/profile-picture",
+			expectPreReads: func(database *datamocks.Database) { expectTargetUser(database, nil) },
+			forbiddenCalls: []string{"DeleteUserProfilePicture"},
+			wantStatus:     http.StatusOK,
+			auditEvent:     audit.EventDeletedUserProfilePicture,
+			expectTxOps: func(database *datamocks.Database, tx *sql.Tx) {
+				database.On("DeleteUserProfilePicture", mock.Anything, tx, targetUserID).Return(nil).Once()
+			},
+			wantManageTxCalls: []string{"AcquireManagePermissionRow", "DeleteUserProfilePicture"},
+			wantGranularTail:  []string{"DeleteUserProfilePicture"},
+			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string) *httptest.ResponseRecorder {
+				r := targetRequest(http.MethodDelete, "/api/v1/admin/users/52/profile-picture",
+					"", scope, map[string]string{"id": "52"})
+				rr := httptest.NewRecorder()
+				HandleUserProfilePictureDelete(database, auditLogger).ServeHTTP(rr, r)
+				return rr
+			},
+		},
+	}
+
+	t.Run("refused under lock when user becomes administrator", func(t *testing.T) {
+		for _, spec := range specs {
+			if spec.name == "POST /users/{id}/profile-picture (replace)" {
+				continue
+			}
+			t.Run(spec.name, func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+
+				spec.expectPreReads(database)
+				expectHoldsNothing(database, targetUserID)
+
+				stub := datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+				expectAdministratorsLock(database, ceilingLockTx)
+				if spec.expectAdminUnderLock != nil {
+					spec.expectAdminUnderLock(database)
+				} else {
+					expectUserAdminDirectlyOn(database, ceilingLockTx, targetUserID)
+				}
+				records := recordLoggedEvents(auditLogger)
+
+				rr := spec.serve(t, database, auditLogger, granularScopeOfTarget)
+
+				code, description := decodeErrorEnvelope(t, rr)
+				assertManageScopeRequired(t, rr, rr.Code, code, description)
+				require.Error(t, stub.BodyErr, "the transaction must roll back")
+				assert.Equal(t, "AcquireManagePermissionRow", firstCallOn(database, ceilingLockTx))
+				assertNotAttemptedOnClientDatabase(t, database, append([]string{"GetUserByIDForUpdate"}, spec.forbiddenCalls...)...)
+				require.Len(t, *records, 1)
+				refusal := (*records)[0]
+				assert.Equal(t, audit.EventAdministratorChangeRefused, refusal.event)
+				assert.Equal(t, grantCaller, refusal.details["logged_in_user"])
+				assert.Contains(t, refusal.details, "method")
+				assert.Contains(t, refusal.details, "route")
+				assert.Equal(t, ceilingTarget, refusal.details["ceiling"])
+				assert.Equal(t, targetKindUser, refusal.details["target_kind"])
+				assert.Equal(t, targetUserID, refusal.details["target_id"])
+				assert.Equal(t, targetUserID, refusal.details["user_id"])
+				if len(spec.wantRoleIDs) > 0 {
+					assert.Equal(t, spec.wantRoleIDs, refusal.details["role_ids"])
+				}
+				database.AssertExpectations(t)
+			})
+		}
+	})
+
+	t.Run("authserver:manage takes lock on tx, skips policy reads, and commits on tx", func(t *testing.T) {
+		for _, spec := range specs {
+			t.Run(spec.name, func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+
+				spec.expectPreReads(database)
+				datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+				expectAdministratorsLock(database, ceilingLockTx)
+				spec.expectTxOps(database, ceilingLockTx)
+				auditLogger.On("Log", mock.Anything, spec.auditEvent, mock.Anything).Return().Once()
+
+				rr := spec.serve(t, database, auditLogger, "authserver:manage")
+
+				require.Equal(t, spec.wantStatus, rr.Code, rr.Body.String())
+				assert.Equal(t, spec.wantManageTxCalls, callsOn(database, ceilingLockTx))
+				assertNotAttemptedOnClientDatabase(t, database,
+					"GetUserByIDForUpdate", "GetUserPermissionsByUserID", "GetUserRolesByUserID", "GetUserGroupsByUserID")
+				database.AssertExpectations(t)
+				auditLogger.AssertExpectations(t)
+			})
+		}
+	})
+
+	t.Run("granular caller on ordinary user re-checks under lock and commits on tx", func(t *testing.T) {
+		for _, spec := range specs {
+			t.Run(spec.name, func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+
+				spec.expectPreReads(database)
+				expectHoldsNothing(database, targetUserID)
+				datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+				expectAdministratorsLock(database, ceilingLockTx)
+				expectHoldsNothingOn(database, ceilingLockTx, targetUserID)
+				spec.expectTxOps(database, ceilingLockTx)
+				auditLogger.On("Log", mock.Anything, spec.auditEvent, mock.Anything).Return().Once()
+
+				rr := spec.serve(t, database, auditLogger, granularScopeOfTarget)
+
+				require.Equal(t, spec.wantStatus, rr.Code, rr.Body.String())
+				txCalls := callsOn(database, ceilingLockTx)
+				require.GreaterOrEqual(t, len(txCalls), 1+len(spec.wantGranularTail))
+				assert.Equal(t, "AcquireManagePermissionRow", txCalls[0])
+				assert.Equal(t, spec.wantGranularTail, txCalls[len(txCalls)-len(spec.wantGranularTail):])
+				assertNotAttemptedOnClientDatabase(t, database, "GetUserByIDForUpdate")
+				database.AssertExpectations(t)
+				auditLogger.AssertExpectations(t)
+			})
+		}
+	})
+
+	t.Run("lock, tx policy read and picture read failures fail closed with 500", func(t *testing.T) {
+		failures := []struct {
+			name   string
+			expect func(database *datamocks.Database)
+		}{
+			{
+				name: "AcquireManagePermissionRow fails",
+				expect: func(database *datamocks.Database) {
+					database.On("AcquireManagePermissionRow", mock.Anything, ceilingLockTx).
+						Return(int64(0), errors.New("lock timeout")).Once()
+				},
+			},
+			{
+				name: "tx policy read fails",
+				expect: func(database *datamocks.Database) {
+					expectAdministratorsLock(database, ceilingLockTx)
+					database.On("GetUserPermissionsByUserID", mock.Anything, ceilingLockTx, targetUserID).
+						Return(nil, errors.New("policy read failed")).Once()
+				},
+			},
+		}
+
+		for _, spec := range specs {
+			if spec.name == "POST /users/{id}/profile-picture (replace)" {
+				continue
+			}
+			for _, f := range failures {
+				t.Run(spec.name+"/"+f.name, func(t *testing.T) {
+					database := datamocks.NewDatabase(t)
+					auditLogger := handlersmocks.NewAuditLogger(t)
+
+					spec.expectPreReads(database)
+					expectHoldsNothing(database, targetUserID)
+					stub := datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+					f.expect(database)
+
+					rr := spec.serve(t, database, auditLogger, granularScopeOfTarget)
+
+					require.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
+					require.Error(t, stub.BodyErr)
+					assertNotAttemptedOnClientDatabase(t, database, spec.forbiddenCalls...)
+					auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+					database.AssertExpectations(t)
+				})
+			}
+		}
+
+		t.Run("POST /users/{id}/profile-picture/GetUserProfilePictureByUserID fails on tx", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+
+			expectTargetUser(database, nil)
+			expectHoldsNothing(database, targetUserID)
+			stub := datamocks.ExpectRunInTransaction(database, ceilingLockTx)
+			expectAdministratorsLock(database, ceilingLockTx)
+			expectHoldsNothingOn(database, ceilingLockTx, targetUserID)
+			database.On("GetUserProfilePictureByUserID", mock.Anything, ceilingLockTx, targetUserID).
+				Return((*record.UserProfilePicture)(nil), errors.New("picture read failed")).Once()
+
+			rr := servePictureUpload(t, database, auditLogger, granularScopeOfTarget)
+
+			require.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
+			require.Error(t, stub.BodyErr)
+			assertNotAttemptedOnClientDatabase(t, database, "CreateUserProfilePicture", "UpdateUserProfilePicture")
+			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+			database.AssertExpectations(t)
+		})
+	})
+
+	t.Run("deadlock retry refuses on promotion and re-decides with attempt-local state", func(t *testing.T) {
+		t.Run("attribute create retry returns committed attempt ID", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			tx1, tx2 := &sql.Tx{}, &sql.Tx{}
+
+			expectTargetUser(database, nil)
+			database.On("RunInTransaction", mock.Anything, mock.Anything).
+				Run(func(args mock.Arguments) {
+					fn := args.Get(1).(func(*sql.Tx) error)
+					require.NoError(t, fn(tx1))
+				}).
+				Return(func(_ context.Context, fn func(*sql.Tx) error) error {
+					return fn(tx2)
+				}).Once()
+
+			expectAdministratorsLock(database, tx1)
+			database.On("CreateUserAttribute", mock.Anything, tx1, mock.Anything).
+				Run(func(args mock.Arguments) {
+					args.Get(2).(*record.UserAttribute).ID = 701
+				}).Return(nil).Once()
+
+			expectAdministratorsLock(database, tx2)
+			database.On("CreateUserAttribute", mock.Anything, tx2, mock.MatchedBy(func(attr *record.UserAttribute) bool {
+				return attr.ID == 0 && attr.UserID == targetUserID && attr.Key == "tier" && attr.Value == "gold"
+			})).Run(func(args mock.Arguments) {
+				args.Get(2).(*record.UserAttribute).ID = 702
+			}).Return(nil).Once()
+
+			auditLogger.On("Log", mock.Anything, audit.EventAddedUserAttribute, mock.MatchedBy(func(details map[string]interface{}) bool {
+				return details["user_id"] == targetUserID && details["user_attribute_id"] == int64(702)
+			})).Return().Once()
+
+			r := targetRequest(http.MethodPost, "/api/v1/admin/user-attributes",
+				`{"userId":52,"key":"tier","value":"gold"}`, "authserver:manage", nil)
+			rr := httptest.NewRecorder()
+			HandleUserAttributeCreatePost(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
+
+			require.Equal(t, http.StatusCreated, rr.Code, rr.Body.String())
+			var body api.CreateUserAttributeResponse
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+			assert.Equal(t, int64(702), body.Attribute.ID)
+			database.AssertExpectations(t)
+			auditLogger.AssertExpectations(t)
+		})
+
+		t.Run("attribute update retry refuses when user promoted on second attempt", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			tx1, tx2 := &sql.Tx{}, &sql.Tx{}
+
+			database.On("GetUserAttributeByID", mock.Anything, (*sql.Tx)(nil), targetAttributeID).
+				Return(&record.UserAttribute{ID: targetAttributeID, UserID: targetUserID, Key: "tier", Value: "gold"}, nil).Once()
+			expectHoldsNothing(database, targetUserID)
+			database.On("RunInTransaction", mock.Anything, mock.Anything).
+				Run(func(args mock.Arguments) {
+					fn := args.Get(1).(func(*sql.Tx) error)
+					require.NoError(t, fn(tx1))
+				}).
+				Return(func(_ context.Context, fn func(*sql.Tx) error) error {
+					return fn(tx2)
+				}).Once()
+
+			expectAdministratorsLock(database, tx1)
+			expectHoldsNothingOn(database, tx1, targetUserID)
+			database.On("UpdateUserAttribute", mock.Anything, tx1, mock.Anything).Return(nil).Once()
+
+			expectAdministratorsLock(database, tx2)
+			expectUserAdminDirectlyOn(database, tx2, targetUserID)
+			records := recordLoggedEvents(auditLogger)
+
+			r := targetRequest(http.MethodPut, "/api/v1/admin/user-attributes/90",
+				`{"key":"tier","value":"platinum"}`, granularScopeOfTarget, map[string]string{"id": "90"})
+			rr := httptest.NewRecorder()
+			HandleUserAttributeUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
+
+			code, description := decodeErrorEnvelope(t, rr)
+			assertManageScopeRequired(t, rr, rr.Code, code, description)
+			require.Len(t, *records, 1)
+			assert.Equal(t, audit.EventAdministratorChangeRefused, (*records)[0].event)
+			assert.Equal(t, "AcquireManagePermissionRow", firstCallOn(database, tx2))
+			assert.NotContains(t, callsOn(database, tx2), "UpdateUserAttribute")
+			database.AssertExpectations(t)
+		})
+
+		t.Run("picture upload retry switches from create to replace on second attempt", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			tx1, tx2 := &sql.Tx{}, &sql.Tx{}
+
+			expectTargetUser(database, nil)
+			database.On("RunInTransaction", mock.Anything, mock.Anything).
+				Run(func(args mock.Arguments) {
+					fn := args.Get(1).(func(*sql.Tx) error)
+					require.NoError(t, fn(tx1))
+				}).
+				Return(func(_ context.Context, fn func(*sql.Tx) error) error {
+					return fn(tx2)
+				}).Once()
+
+			// Attempt 1 sees no picture and creates.
+			expectAdministratorsLock(database, tx1)
+			database.On("GetUserProfilePictureByUserID", mock.Anything, tx1, targetUserID).Return(nil, nil).Once()
+			database.On("CreateUserProfilePicture", mock.Anything, tx1, mock.Anything).Return(nil).Once()
+
+			// Attempt 2 sees a picture committed meanwhile and replaces it.
+			expectAdministratorsLock(database, tx2)
+			database.On("GetUserProfilePictureByUserID", mock.Anything, tx2, targetUserID).
+				Return(&record.UserProfilePicture{ID: 88, UserID: targetUserID, ContentType: "image/jpeg"}, nil).Once()
+			database.On("UpdateUserProfilePicture", mock.Anything, tx2, mock.MatchedBy(func(pp *record.UserProfilePicture) bool {
+				return pp.ID == 88 && pp.UserID == targetUserID && pp.ContentType == "image/png"
+			})).Return(nil).Once()
+
+			auditLogger.On("Log", mock.Anything, audit.EventUpdatedUserProfilePicture, mock.Anything).Return().Once()
+
+			rr := servePictureUpload(t, database, auditLogger, "authserver:manage")
+
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+			assert.Equal(t, []string{"AcquireManagePermissionRow", "GetUserProfilePictureByUserID", "CreateUserProfilePicture"}, callsOn(database, tx1))
+			assert.Equal(t, []string{"AcquireManagePermissionRow", "GetUserProfilePictureByUserID", "UpdateUserProfilePicture"}, callsOn(database, tx2))
+			database.AssertExpectations(t)
+			auditLogger.AssertExpectations(t)
+		})
+
+		t.Run("picture upload retry refuses when user promoted on second attempt", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			tx1, tx2 := &sql.Tx{}, &sql.Tx{}
+
+			expectTargetUser(database, nil)
+			expectHoldsNothing(database, targetUserID)
+			database.On("RunInTransaction", mock.Anything, mock.Anything).
+				Run(func(args mock.Arguments) {
+					fn := args.Get(1).(func(*sql.Tx) error)
+					require.NoError(t, fn(tx1))
+				}).
+				Return(func(_ context.Context, fn func(*sql.Tx) error) error {
+					return fn(tx2)
+				}).Once()
+
+			expectAdministratorsLock(database, tx1)
+			expectHoldsNothingOn(database, tx1, targetUserID)
+			database.On("GetUserProfilePictureByUserID", mock.Anything, tx1, targetUserID).Return(nil, nil).Once()
+			database.On("CreateUserProfilePicture", mock.Anything, tx1, mock.Anything).Return(nil).Once()
+
+			expectAdministratorsLock(database, tx2)
+			expectUserAdminDirectlyOn(database, tx2, targetUserID)
+			records := recordLoggedEvents(auditLogger)
+
+			rr := servePictureUpload(t, database, auditLogger, granularScopeOfTarget)
+
+			code, description := decodeErrorEnvelope(t, rr)
+			assertManageScopeRequired(t, rr, rr.Code, code, description)
+			require.Len(t, *records, 1)
+			assert.Equal(t, audit.EventAdministratorChangeRefused, (*records)[0].event)
+			assert.Equal(t, "AcquireManagePermissionRow", firstCallOn(database, tx2))
+			assert.NotContains(t, callsOn(database, tx2), "GetUserProfilePictureByUserID")
+			assert.NotContains(t, callsOn(database, tx2), "CreateUserProfilePicture")
+			assert.NotContains(t, callsOn(database, tx2), "UpdateUserProfilePicture")
 			database.AssertExpectations(t)
 		})
 	})
