@@ -67,10 +67,11 @@ The answer is `200 OK` with the claims as a JSON object. `sub`, the user's [subj
 | `phone` | `phone_number` and `phone_number_verified` |
 | `groups` | `groups`, the identifiers of the user's groups set to be included in the ID token |
 | `attributes` | `attributes`, the user's attributes and their groups' set to be included in the ID token, as keys and values |
+| `roles` | `roles`, the identifiers of the user's roles set to be included in the ID token and visible to the client the token was issued to |
 
 A claim with no value is left out, as [Scopes](/concepts/scopes/#openid-connect-scopes-and-their-claims) explains. `profile` is the admin console's base URL followed by `/account/profile`, the page where the user manages their own profile. `picture` is the user's [profile picture](/reference/endpoints/logo-and-picture/), on the auth server's base URL. `updated_at` is the last time the user's details changed, in seconds since 1970. `phone_number` is in E.164, such as `+351912345678`, with the number as the user entered it after the calling code, as [Scopes](/concepts/scopes/#openid-connect-scopes-and-their-claims) describes.
 
-The claims are read when you call, so they're current even when the token is older than the user's last change. The answer is plain JSON, never a signed JWT.
+The claims are read when you call, so they're current even when the token is older than the user's last change—including changes to the user's roles, their **Include in the ID token** switches and their visibility to the token's issuing client—provided the access token still passes the live checks below and carries `openid`. The answer is plain JSON, never a signed JWT.
 
 Every answer, the claims and each error alike, carries `Cache-Control: no-store` and `Pragma: no-cache`, so no cache keeps a copy of a user's claims.
 

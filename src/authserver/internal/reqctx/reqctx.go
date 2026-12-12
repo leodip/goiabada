@@ -1,7 +1,8 @@
-// Package reqctx holds the auth server's ten request-scoped values: the settings, the browser's
+// Package reqctx holds the auth server's eleven request-scoped values: the settings, the browser's
 // session identifier and that session's user, the bearer token read off the request, the token a
 // scope guard validated, the credential reservation a failures-only rate-limit tier holds
-// (#439), the user whose token the session guard found live (#780), the DPoP proof the token
+// (#439), the user whose token the session guard found live (#780), the client whose token the
+// session guard found live (#1119), the DPoP proof the token
 // was presented with (#42), the client a page is drawn for (#812), and the operator's brand
 // safe-mode switch (#816). Each is written by middleware and read back through a typed accessor,
 // over an unexported key, so nothing outside this package can write one or read it under the
@@ -35,6 +36,7 @@ const (
 	dpopProofKey
 	pageClientKey
 	brandSafeModeKey
+	validatedClientIDKey
 )
 
 // ErrNoSettings is what a reader answers its request with when the settings middleware did
@@ -268,6 +270,20 @@ func PageSafeMode(ctx context.Context) bool {
 		return p.SafeMode()
 	}
 	return false
+}
+
+// WithValidatedClientID records the database id of the client whose access token the session guard
+// found live, so handlers such as /userinfo can filter client-scoped claims without re-reading the
+// client or trusting unverified request or token fields (#1119 decision 4).
+func WithValidatedClientID(ctx context.Context, clientID int64) context.Context {
+	return context.WithValue(ctx, validatedClientIDKey, clientID)
+}
+
+// ValidatedClientIDFrom answers the database id of the validated token's issuing client, or false
+// when the session guard did not validate a client for this request.
+func ValidatedClientIDFrom(ctx context.Context) (int64, bool) {
+	clientID, ok := ctx.Value(validatedClientIDKey).(int64)
+	return clientID, ok
 }
 
 // WithBrandSafeMode draws every page of ctx in safe mode: the operator's switch,

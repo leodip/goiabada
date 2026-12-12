@@ -348,11 +348,13 @@ func (r *runner) writeSeedRows(ctx context.Context, tx *sql.Tx, values seedValue
 		return err
 	}
 
-	// Five standard administrator roles (#1126 decision 7), created with both token switches off
-	// so they are never named in tokens. Each holds one of the five wide administrative
-	// permissions, and the first administrator receives authserver-administrator in place of a
-	// direct authserver:manage grant (#1126 decision 8). Migration 000106 creates the same roles
-	// on an upgraded installation where each identifier is free.
+	// Five standard administrator roles (#1126 decision 7, #1119 decision 10), created with both
+	// token switches off and visible to all clients, matching an upgraded installation (migrations
+	// 000106 and 000107), so they are not named in tokens until an administrator turns a switch on.
+	// Each holds one of the five wide administrative permissions, and the first administrator
+	// receives authserver-administrator in place of a direct authserver:manage grant (#1126
+	// decision 8). Migration 000106 creates the same roles on an upgraded installation where each
+	// identifier is free.
 	var adminRole *record.Role
 	for _, sr := range []struct {
 		identifier  string
@@ -370,6 +372,7 @@ func (r *runner) writeSeedRows(ctx context.Context, tx *sql.Tx, values seedValue
 			Description:          sr.description,
 			IncludeInIDToken:     false,
 			IncludeInAccessToken: false,
+			VisibleToAllClients:  true,
 		}
 		if err := r.db.CreateRole(ctx, tx, role); err != nil {
 			return err

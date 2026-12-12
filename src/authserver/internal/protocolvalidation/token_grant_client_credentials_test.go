@@ -373,6 +373,56 @@ func TestValidateTokenRequest_ClientCredentials(t *testing.T) {
 		assert.Contains(t, customErr.Description(), "Id token scopes (such as 'openid') are not supported in the client credentials flow")
 	})
 
+	t.Run("Roles scope alone or mixed is refused in client credentials flow", func(t *testing.T) {
+		for _, tc := range []struct {
+			name  string
+			scope string
+		}{
+			{name: "roles alone", scope: "roles"},
+			{name: "mixed with held permission", scope: "resource:permission roles"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				mockDB := datamocks.NewDatabase(t)
+				mockTokenParser := protocolvalidationmocks.NewTokenParser(t)
+				mockPermissionChecker := protocolvalidationmocks.NewPermissionChecker(t)
+
+				validator := NewTokenValidator(mockDB, mockTokenParser, mockPermissionChecker, testDataCipher)
+
+				clientSecret := "valid_secret"
+				clientSecretEncrypted, _ := testDataCipher.Encrypt(clientSecret)
+
+				client := &record.Client{
+					ID:                       1,
+					ClientIdentifier:         "valid_client",
+					Enabled:                  true,
+					ClientCredentialsEnabled: true,
+					IsPublic:                 false,
+					ClientSecretEncrypted:    clientSecretEncrypted,
+				}
+
+				mockDB.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "valid_client").Return(client, nil).Once()
+				mockDB.On("GetClientPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(1)).
+					Return([]string{"resource:permission"}, nil).Once()
+
+				result, err := validator.ValidateTokenRequest(context.Background(), settings, &ValidateTokenRequestInput{
+					GrantType:    "client_credentials",
+					ClientID:     "valid_client",
+					ClientSecret: clientSecret,
+					Scope:        tc.scope,
+				})
+
+				assert.Nil(t, result)
+				require.Error(t, err)
+				var customErr *oauth.ErrorDetail
+				require.ErrorAs(t, err, &customErr)
+				assert.Equal(t, http.StatusBadRequest, customErr.HTTPStatus())
+				assert.Equal(t, "invalid_scope", customErr.Code())
+				assert.Contains(t, customErr.Description(), "Id token scopes (such as 'roles') are not supported in the client credentials flow")
+				mockDB.AssertExpectations(t)
+			})
+		}
+	})
+
 	t.Run("Non-existent resource in scope", func(t *testing.T) {
 		mockDB := datamocks.NewDatabase(t)
 		mockTokenParser := protocolvalidationmocks.NewTokenParser(t)

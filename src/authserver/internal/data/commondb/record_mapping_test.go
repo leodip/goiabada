@@ -1274,6 +1274,35 @@ func groupRoleMapping() mappingCase {
 	}
 }
 
+// roleVisibleClientMapping has no update: a role's visible-client link is created and deleted, never rewritten.
+func roleVisibleClientMapping() mappingCase {
+	return mappingCase{
+		name:   "role visible client",
+		table:  "roles_visible_clients",
+		record: reflect.TypeOf(record.RoleVisibleClient{}),
+		reads: map[string]func(ctx context.Context, d *Database) (any, error){
+			"GetRoleVisibleClientByID": func(ctx context.Context, d *Database) (any, error) {
+				return d.GetRoleVisibleClientByID(ctx, nil, 1)
+			},
+			"GetRoleVisibleClientByRoleIDAndClientID": func(ctx context.Context, d *Database) (any, error) {
+				return d.GetRoleVisibleClientByRoleIDAndClientID(ctx, nil, 1, 2)
+			},
+			"GetRoleVisibleClientsByRoleID": func(ctx context.Context, d *Database) (any, error) {
+				return firstOf(d.GetRoleVisibleClientsByRoleID(ctx, nil, 1))
+			},
+			"GetRoleVisibleClientsByRoleIDs": func(ctx context.Context, d *Database) (any, error) {
+				return firstOf(d.GetRoleVisibleClientsByRoleIDs(ctx, nil, []int64{1, 2}))
+			},
+			"GetRoleVisibleClientsByClientID": func(ctx context.Context, d *Database) (any, error) {
+				return firstOf(d.GetRoleVisibleClientsByClientID(ctx, nil, 1))
+			},
+		},
+		insert: func(ctx context.Context, d *Database, rec any) error {
+			return d.CreateRoleVisibleClient(ctx, nil, rec.(*record.RoleVisibleClient))
+		},
+	}
+}
+
 // TestRecordMapping_EveryRecordMatchesItsTagsOnEveryEngine holds each record written per engine
 // to its tags. A record joins this list in the slice that writes its SQL per engine.
 func TestRecordMapping_EveryRecordMatchesItsTagsOnEveryEngine(t *testing.T) {
@@ -1284,7 +1313,7 @@ func TestRecordMapping_EveryRecordMatchesItsTagsOnEveryEngine(t *testing.T) {
 		legalDocumentMapping(), legalDocumentVersionMapping(), legalDocumentClientMapping(),
 		legalDocumentAcceptanceMapping(),
 		groupMapping(), groupAttributeMapping(), groupPermissionMapping(), userGroupMapping(),
-		roleMapping(), rolePermissionMapping(), userRoleMapping(), clientRoleMapping(), groupRoleMapping(),
+		roleMapping(), rolePermissionMapping(), userRoleMapping(), clientRoleMapping(), groupRoleMapping(), roleVisibleClientMapping(),
 		userMapping(), userAttributeMapping(), userPermissionMapping(), userProfilePictureMapping(),
 		codeMapping(), refreshTokenMapping(), parkedRequestMapping(), adminConsoleSecretRotationMapping(),
 		userSessionMapping(), userSessionClientMapping(), browserSessionMapping(), userConsentMapping(),

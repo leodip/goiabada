@@ -125,11 +125,25 @@ Every access token, from every grant, is an RFC 9068 JWT access token.
   it, as the first refresh token's jti, before they mint the access token; a refresh copies its
   parent's. The client credentials grant and the implicit flow issue no refresh token and no
   `grant_id`
-- `offline_access` names `authserver` in `aud`, as the claim scopes do (RFC 9068 section 2.2.3)
+- Claim scopes (`oidc.claimScopes`: `openid`, `profile`, `email`, `address`, `phone`, `groups`,
+  `attributes`, `roles`) and `offline_access` name `authserver` in `aud` (RFC 9068 section 2.2.3).
+  `roles` is refused on client credentials (`invalid_scope`) and never emitted on client
+  credentials tokens, refresh tokens or introspection responses (#1119)
+- Shared user-claims load and disclosure rule (`userclaims.LoadGroupsAttributesAndRoles` and
+  `userclaims.Mapper`): all five user grant paths (`issuance`) and `/userinfo` read group
+  memberships once when any of `groups`, `attributes` or `roles` is in the effective granted scope,
+  read attributes only for `attributes`, and read direct user roles, group roles, role rows and
+  visibility rows (for restricted roles) only for `roles`, reusing the caller's context and
+  transaction. `AddRoleClaims` takes the union of direct and group roles, filters by the
+  destination switch (`IncludeInAccessToken` for access tokens; `IncludeInIDToken` for ID tokens
+  and `/userinfo`, independent of the global or per-client OIDC profile switches) and the validated
+  issuing client's database ID (`VisibleToAllClients` or selected in `roles_visible_clients`;
+  unknown client ID never admits a restricted role), deduplicates case-sensitively, sorts, and
+  omits `roles` when empty (#912, #1119)
 - Departures from its SHOULDs, documented on the tokens page: a request naming several resources
   gets one token for all of them rather than `invalid_scope` (section 3; no RFC 8707), and `groups`
-  is an array of identifiers rather than SCIM objects (section 2.2.3.1). The private claims have
-  plain names, which section 2.2.2 allows (#676)
+  and `roles` are arrays of identifiers rather than SCIM objects (section 2.2.3.1). The private
+  claims have plain names, which section 2.2.2 allows (#676, #1119)
 
 ### DPoP at the token endpoint (RFC 9449)
 - A request carrying a `DPoP` header is a DPoP request, on any of the four grants.
@@ -311,15 +325,21 @@ One check decides whether an access token is one under RFC 9068 and still stands
   still hold every `resource:permission` scope the token carries, directly or through a role
   (`GetClientPermissionScopes`, one indexed read across `clients_permissions`, `clients_roles` and
   `roles_permissions`; refusing with `PermissionNotHeld`). A token carrying no
-  `resource:permission` scope (OpenID Connect scopes or `offline_access` only, or an empty scope)
-  pays no extra read. Restoring the authority before the token expires makes it live again if every
-  other check still passes. Known limit: the check runs once per request, before any handler or
-  transaction runs, so requests that passed it before the authority removal commits may still
-  complete and write, including granting the permission back
+  `resource:permission` scope (OpenID Connect scopes including `roles`, or `offline_access` only, or
+  an empty scope) pays no extra read: removing a role alone leaves an `openid roles` access token
+  live until expiry (while `/userinfo` and refresh drop the name), whereas losing the last route to
+  a carried `resource:permission` scope fails `liveness.AccessToken` (`PermissionNotHeld`) and
+  unscoped refresh (`invalid_grant`, leaving the refresh token usable for a narrower scope) (#1119).
+  Restoring the authority before the token expires makes it live again if every other check still
+  passes. Known limit: the check runs once per request, before any handler or transaction runs, so
+  requests that passed it before the authority removal commits may still complete and write,
+  including granting the permission back
 - An access token issued before #676 carries the header `typ: JWT` and is refused, and changing the
   issuer setting ends every outstanding access token at the auth server's own endpoints
 - `RequireValidSession` calls it in front of `/userinfo`, the admin and account APIs and the
-  admin console's browser session API (`/api/v1/sessions`), and owns
+  admin console's browser session API (`/api/v1/sessions`), stores the verified client's database
+  ID (`verdict.Client.ID`) on the context via `reqctx.WithValidatedClientID` so `/userinfo` filters
+  `roles` by validated client identity (#1119), and owns
   the 401 `invalid_token` descriptions and the Warn record of each refusal; a revoked grant, a
   revoked jti, a renamed `authserver` permission from before the rename, a disabled issuing flow, a
   withdrawn client administrative-scope allowance and a
@@ -525,7 +545,8 @@ An API, calling as a confidential client, asks whether a token is active.
 - Every other token is exactly `{"active": false}`. An active access token carries the token's own
   `scope`, `client_id`, `sub`, `aud`, `iss`, `exp`, `iat`, `nbf`, `jti` and `token_type`, which is
   `DPoP` beside a `cnf` with the token's `jkt` when the token carries `cnf.jkt`
-  (`issuance.AccessTokenThumbprint`, RFC 9449 section 6.2), `Bearer` otherwise; a refresh
+  (`issuance.AccessTokenThumbprint`, RFC 9449 section 6.2), `Bearer` otherwise, and never includes
+  the `roles` claim array even when `scope` contains `roles` (#1119); a refresh
   token `scope`, its client's `client_id`, `sub`, `iss`, `exp`, `iat` and `jti`. Every answer carries
   `Cache-Control: no-store`; a fault answers 500, never inactive. No audit event;
   `goiabada_introspection_requests_total` counts each answer by outcome (#676)
@@ -1294,7 +1315,7 @@ skips a key whose `use` is not `sig` or whose `alg` is not `RS256` (Core section
 Goiabada departs from two of RFC 9068's SHOULDs, and the tokens page documents each: a request
 whose scopes name several resources gets one token naming them all in `aud` (section 3, since there
 is no RFC 8707 `resource` parameter; each scope still belongs to one resource in `aud`), and
-`groups` is an array of group identifiers rather than SCIM objects (section 2.2.3.1). The private
+`groups` and `roles` are arrays of identifiers rather than SCIM objects (section 2.2.3.1). The private
 claims `attributes`, `auth_state_generation`, `authserver_permissions_generation`,
 `client_internal_id`, `grant_id` and the `typ` claim
 have plain names, which section 2.2.2 allows.

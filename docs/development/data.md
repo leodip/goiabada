@@ -174,14 +174,20 @@ A request that writes more than one row validates the whole request first, bound
 included, so a refusal writes nothing; then writes in one `RunInTransaction` whose body reads what
 it needs on the transaction, returns each failure through `errs.Wrap` and writes no response, since
 a deadlock victim's body is rerun; then answers, audit events after the commit. A save replacing a
-whole list is the common case, and there are thirteen: a client's redirect URIs, sign-out redirect
+whole list is the common case, and there are fifteen: a client's redirect URIs, sign-out redirect
 URIs, web origins and introspection resources, user, group, client, role and resource permissions, a
-user's groups, and a user's, a group's and a client's roles. Each requires the list as its caller loaded it (`expectedRedirectURIs` and its siblings;
-absent or `null` is a 400, `[]` means an empty list was loaded), reads the stored rows on the
-transaction, and answers 409 `CONCURRENT_UPDATE` with nothing written when they differ from it as a
-set; otherwise it applies `replaceSet`'s plan, which deletes every row whose key is not wanted and
-every extra copy of one that is, so a duplicate left by an overlap is repaired by the next save. A
-unique-key race answers the same 409, through the one failure writer `writeListSaveFailure`. No list
+user's groups, a user's, a group's and a client's roles, a legal document's apps, and a role's
+visible clients (when `PUT /api/v1/admin/roles/{id}` supplies visibility settings; omitting all
+three visibility fields leaves the stored list untouched). Each requires the list as its caller
+loaded it (`expectedRedirectURIs` and its siblings; absent or `null` is a 400, `[]` means an empty
+list was loaded), reads the stored rows on the transaction, and answers 409 `CONCURRENT_UPDATE` with
+nothing written when they differ from it as a set; otherwise it applies `replaceSet`'s plan, which
+deletes every row whose key is not wanted and every extra copy of one that is, so a duplicate left
+by an overlap is repaired by the next save. A unique-key race answers the same 409, through the one
+failure writer `writeListSaveFailure` (on a role update, `UpdateRole`'s own unique-key race on
+`role_identifier` stays 400 `handler.role.identifier_in_use`, separate from a `roles_visible_clients`
+collision, and the list check runs under `AcquireManagePermissionRow` and the target ceiling
+recheck). No list
 save locks its list: overlapping saves merge item by item, and the data tier's `list_save_test.go`
 shows it on MySQL, PostgreSQL and SQL Server. A row lock is for one row read, decided on and written
 back with a security consequence, which today means #245's public/confidential switch
@@ -387,7 +393,7 @@ name with `ALTER TABLE ... RENAME INDEX`, in a migration of the same number, as 
 
 The authserver internal tier runs `TestMigrationSource_TheFourCommittedDirectories` in
 `src/authserver/internal/data`, which holds the four `migrations/` directories to the rules
-decidable from the text alone: naming, pairing against `migrator.RollbackFloor` (`000106`; every
+decidable from the text alone: naming, pairing against `migrator.RollbackFloor` (`000107`; every
 migration above the floor requires a `.down.sql`, every `.down.sql` requires its `.up.sql`, and no
 `.down.sql` is allowed at or below the floor), one number meaning one change, the collation pins on
 MySQL and SQL Server, a named `CONSTRAINT` on every added SQL Server `DEFAULT` and a spelled-out

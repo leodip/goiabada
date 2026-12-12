@@ -2,6 +2,8 @@ package apiclient
 
 import (
 	"context"
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -18,12 +20,16 @@ const roleBodyFields = `
 	"updatedAt": null,
 	"roleIdentifier": "order-managers",
 	"description": "Manage customer orders",
+	"includeInIdToken": true,
+	"includeInAccessToken": false,
+	"visibleToAllClients": false,
+	"clientIds": [10, 30],
 	"userCount": 4,
 	"groupCount": 2,
 	"clientCount": 1`
 
 func TestAuthServerClient_GetRoleByIDDecodesEveryFieldTheRolePagesBind(t *testing.T) {
-	client, recorded := serves(t, `{"role":{`+roleBodyFields+`}}`)
+	client, recorded := serves(t, `{"role":{`+roleBodyFields+`},"callerCan":{"change":true},"visibleClients":[{"id":10,"clientIdentifier":"alpha-app"},{"id":30,"clientIdentifier":"payroll-web"}]}`)
 
 	role, err := client.GetRoleByID(context.Background(), "an-access-token", 9)
 	require.NoError(t, err)
@@ -36,6 +42,10 @@ func TestAuthServerClient_GetRoleByIDDecodesEveryFieldTheRolePagesBind(t *testin
 	assert.Equal(t, int64(9), role.ID)
 	assert.Equal(t, "order-managers", role.RoleIdentifier)
 	assert.Equal(t, "Manage customer orders", role.Description)
+	assert.True(t, role.IncludeInIDToken)
+	assert.False(t, role.IncludeInAccessToken)
+	assert.False(t, role.VisibleToAllClients)
+	assert.Equal(t, []int64{10, 30}, role.ClientIDs)
 	assert.Equal(t, 4, role.UserCount)
 	assert.Equal(t, 2, role.GroupCount)
 	assert.Equal(t, 1, role.ClientCount)
@@ -43,6 +53,29 @@ func TestAuthServerClient_GetRoleByIDDecodesEveryFieldTheRolePagesBind(t *testin
 	require.NotNil(t, role.CreatedAt)
 	assert.Equal(t, time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC), role.CreatedAt.UTC())
 	assert.Nil(t, role.UpdatedAt)
+}
+
+func TestAuthServerClient_GetRoleDecodesVisibleClientsAndCallerCan(t *testing.T) {
+	client, recorded := serves(t, `{"role":{`+roleBodyFields+`},"callerCan":{"change":false},"visibleClients":[{"id":10,"clientIdentifier":"alpha-app"},{"id":30,"clientIdentifier":"payroll-web"}]}`)
+
+	resp, err := client.GetRole(context.Background(), "an-access-token", 9)
+	require.NoError(t, err)
+	require.NotNil(t, resp)
+
+	gotPath, gotAuthorization := recorded()
+	assert.Equal(t, "/api/v1/admin/roles/9", gotPath)
+	assert.Equal(t, "Bearer an-access-token", gotAuthorization)
+
+	assert.Equal(t, int64(9), resp.Role.ID)
+	assert.True(t, resp.Role.IncludeInIDToken)
+	assert.False(t, resp.Role.IncludeInAccessToken)
+	assert.False(t, resp.Role.VisibleToAllClients)
+	assert.Equal(t, []int64{10, 30}, resp.Role.ClientIDs)
+	assert.False(t, resp.CallerCan.Change)
+	assert.Equal(t, []api.RoleVisibleClientResponse{
+		{ID: 10, ClientIdentifier: "alpha-app"},
+		{ID: 30, ClientIdentifier: "payroll-web"},
+	}, resp.VisibleClients)
 }
 
 func TestAuthServerClient_GetAllRolesDecodesEachRowsFields(t *testing.T) {
@@ -116,6 +149,61 @@ func TestAuthServerClient_CreateAndUpdateRoleReturnTheSavedRole(t *testing.T) {
 		assert.Equal(t, "/api/v1/admin/roles/9", gotPath)
 		assert.Equal(t, int64(9), role.ID)
 		assert.Equal(t, "order-managers", role.RoleIdentifier)
+		assert.True(t, role.IncludeInIDToken)
+		assert.False(t, role.IncludeInAccessToken)
+		assert.False(t, role.VisibleToAllClients)
+		assert.Equal(t, []int64{10, 30}, role.ClientIDs)
+	})
+
+	t.Run("update encodes explicit false and empty slices while omitting absent optional fields", func(t *testing.T) {
+		var sentBodies []string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			raw, readErr := io.ReadAll(r.Body)
+			assert.NoError(t, readErr)
+			sentBodies = append(sentBodies, string(raw))
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"role":{` + roleBodyFields + `}}`))
+		}))
+		t.Cleanup(server.Close)
+
+		client := NewAuthServerClient(server.URL, nil, nil)
+
+		// Omitted disclosure fields must not put null keys on the wire.
+		_, err := client.UpdateRole(context.Background(), "an-access-token", 9, &api.UpdateRoleRequest{
+			RoleIdentifier: "order-managers",
+			Description:    "Desc",
+		})
+		require.NoError(t, err)
+
+		// Explicit false switches and explicit empty arrays must remain present on the wire.
+		f := false
+		empty := []int64{}
+		expected := []int64{}
+		_, err = client.UpdateRole(context.Background(), "an-access-token", 9, &api.UpdateRoleRequest{
+			RoleIdentifier:       "order-managers",
+			Description:          "Desc",
+			IncludeInIDToken:     &f,
+			IncludeInAccessToken: &f,
+			VisibleToAllClients:  &f,
+			ClientIDs:            &empty,
+			ExpectedClientIDs:    &expected,
+		})
+		require.NoError(t, err)
+
+		require.Len(t, sentBodies, 2)
+		var omitted map[string]any
+		require.NoError(t, json.Unmarshal([]byte(sentBodies[0]), &omitted))
+		assert.NotContains(t, omitted, "includeInIdToken")
+		assert.NotContains(t, omitted, "includeInAccessToken")
+		assert.NotContains(t, omitted, "visibleToAllClients")
+		assert.NotContains(t, omitted, "clientIds")
+		assert.NotContains(t, omitted, "expectedClientIds")
+
+		assert.Equal(t,
+			`{"roleIdentifier":"order-managers","description":"Desc","includeInIdToken":false,"includeInAccessToken":false,"visibleToAllClients":false,"clientIds":[],"expectedClientIds":[]}`,
+			sentBodies[1],
+		)
 	})
 }
 

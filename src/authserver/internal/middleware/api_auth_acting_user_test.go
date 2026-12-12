@@ -107,6 +107,12 @@ func TestRequireValidSession_PutsTheActingUserOnTheContext(t *testing.T) {
 				assert.Equal(t, actingUserID, got, "the acting user is the user the check found")
 			}
 
+			gotClientID, hasClientID := reqctx.ValidatedClientIDFrom(reached)
+			assert.Equal(t, !tc.noToken, hasClientID, "whether the handler's context names the validated client")
+			if !tc.noToken {
+				assert.Equal(t, int64(7), gotClientID, "the validated client is the client the check found")
+			}
+
 			// The audit logger's port reads the same value off the same context.
 			portID, portOk := ActingUser{}.ActingUserID(reached)
 			assert.Equal(t, ok, portOk)

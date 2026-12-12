@@ -94,18 +94,21 @@ func TestDiscovery_ImplementedCapabilities(t *testing.T) {
 		require.NoError(t, json.Unmarshal(raw, target), key)
 	}
 
-	var grantTypes, responseTypes, responseModes, authMethods, claims []string
+	var grantTypes, responseTypes, responseModes, authMethods, scopes, claims []string
 	fieldAs("grant_types_supported", &grantTypes)
 	fieldAs("response_types_supported", &responseTypes)
 	fieldAs("response_modes_supported", &responseModes)
 	fieldAs("token_endpoint_auth_methods_supported", &authMethods)
+	fieldAs("scopes_supported", &scopes)
 	fieldAs("claims_supported", &claims)
 
 	assert.Equal(t, []string{"authorization_code", "refresh_token", "client_credentials", "password", "implicit"}, grantTypes)
 	assert.Equal(t, []string{"code", "token", "id_token", "id_token token"}, responseTypes)
 	assert.Equal(t, []string{"query", "fragment", "form_post"}, responseModes)
 	assert.Equal(t, []string{"client_secret_post", "client_secret_basic", "none"}, authMethods)
+	assert.Equal(t, []string{"openid", "profile", "email", "address", "phone", "groups", "attributes", "roles", "offline_access"}, scopes)
 	assert.Contains(t, claims, "auth_state_generation")
+	assert.Contains(t, claims, "roles")
 
 	for _, key := range []string{"request_uri_parameter_supported", "request_parameter_supported"} {
 		var supported *bool

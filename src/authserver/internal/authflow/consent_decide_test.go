@@ -280,6 +280,18 @@ func TestConsentScreenOwed(t *testing.T) {
 		{name: "everything already consented goes on", scopes: consented, scope: "openid profile", want: false},
 		{name: "one scope not yet consented is shown", scopes: partial, scope: "openid profile", want: true},
 		{
+			name:   "previous approval lacking roles shows consent screen",
+			scopes: []ScopeInfo{{Scope: "openid", AlreadyConsented: true}, {Scope: "roles", AlreadyConsented: false}},
+			scope:  "openid roles",
+			want:   true,
+		},
+		{
+			name:   "roles already consented goes on",
+			scopes: []ScopeInfo{{Scope: "openid", AlreadyConsented: true}, {Scope: "roles", AlreadyConsented: true}},
+			scope:  "openid roles",
+			want:   false,
+		},
+		{
 			name:   "offline_access is always re-confirmed",
 			scopes: []ScopeInfo{{Scope: "openid", AlreadyConsented: true}, {Scope: "offline_access", AlreadyConsented: true}},
 			scope:  "openid offline_access",
@@ -347,6 +359,25 @@ func TestBuildScopeInfoArray(t *testing.T) {
 			Description:      "Keep access while you're away, without asking you again",
 			AlreadyConsented: false,
 		}, result[1])
+	})
+
+	t.Run("Roles scope with and without prior approval", func(t *testing.T) {
+		ctx := context.Background()
+		wantDesc := i18n.T(ctx, "consent.scope.roles.description")
+		assert.NotEqual(t, "consent.scope.roles.description", wantDesc)
+
+		result := buildScopeInfoArray(ctx, "openid roles", &record.UserConsent{Scope: "openid"})
+		assert.Len(t, result, 2)
+		assert.True(t, result[0].AlreadyConsented)
+		assert.Equal(t, ScopeInfo{
+			Scope:            "roles",
+			Description:      wantDesc,
+			AlreadyConsented: false,
+		}, result[1])
+
+		consented := buildScopeInfoArray(ctx, "openid roles", &record.UserConsent{Scope: "openid roles"})
+		assert.Len(t, consented, 2)
+		assert.True(t, consented[1].AlreadyConsented)
 	})
 
 	t.Run("Custom scope", func(t *testing.T) {

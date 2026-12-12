@@ -200,7 +200,7 @@ func TestAccessToken_UserPermissionScopes_MultipleResourcesAndBoundaries(t *test
 			"auth_time": float64(1),
 			"sub":       user.Subject,
 			"grant_id":  "grant-1",
-			"scope":     "openid profile email address phone groups attributes offline_access",
+			"scope":     "openid profile email address phone groups attributes roles offline_access",
 		})
 		verdict, err := AccessToken(context.Background(), database, token, settings, checkedAt)
 

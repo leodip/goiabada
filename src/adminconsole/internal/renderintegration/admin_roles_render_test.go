@@ -220,13 +220,28 @@ func TestRender_AdminRoleNew_RefusedFieldsKeepTypedValues(t *testing.T) {
 }
 
 type roleDetailsRefusalAPI struct {
-	stored *api.RoleResponse
-	err    error
+	stored        *api.RoleResponse
+	storedSeq     []*api.GetRoleResponse
+	getRoleCalls  int
+	lookupClients []api.LookupClientResponse
+	err           error
 }
 
 func (a *roleDetailsRefusalAPI) GetRole(context.Context, string, int64) (*api.GetRoleResponse, error) {
+	idx := a.getRoleCalls
+	a.getRoleCalls++
+	if len(a.storedSeq) > 0 {
+		if idx < len(a.storedSeq) {
+			return a.storedSeq[idx], nil
+		}
+		return a.storedSeq[len(a.storedSeq)-1], nil
+	}
 	stored := *a.stored
 	return &api.GetRoleResponse{Role: stored, CallerCan: api.RoleCallerCanResponse{Change: true}}, nil
+}
+
+func (a *roleDetailsRefusalAPI) GetLookupClients(context.Context, string) ([]api.LookupClientResponse, error) {
+	return a.lookupClients, nil
 }
 
 func (a *roleDetailsRefusalAPI) UpdateRole(context.Context, string, int64, *api.UpdateRoleRequest) (*api.RoleResponse, error) {
@@ -234,16 +249,33 @@ func (a *roleDetailsRefusalAPI) UpdateRole(context.Context, string, int64, *api.
 }
 
 func TestRender_AdminRoleDetails_NoRenameConfirmHasDeleteLinkAndRefusalsUnderFields(t *testing.T) {
-	editors := &api.RoleResponse{ID: 4, RoleIdentifier: "editors", Description: "Edit content"}
+	editors := &api.RoleResponse{
+		ID:                   4,
+		RoleIdentifier:       "editors",
+		Description:          "Edit content",
+		IncludeInAccessToken: true,
+		IncludeInIDToken:     true,
+		VisibleToAllClients:  true,
+		ClientIDs:            []int64{},
+	}
+	lookupClients := []api.LookupClientResponse{
+		{ID: 1, ClientIdentifier: "admin-console-client", Description: "Admin console", IsSystemLevelClient: true},
+		{ID: 4, ClientIdentifier: "blog", Description: "Blog app"},
+		{ID: 6, ClientIdentifier: "payroll", Description: "Payroll app"},
+	}
 
-	t.Run("fresh page has saved notice, delete link, and no rename confirmation", func(t *testing.T) {
+	t.Run("fresh page has saved notice, delete link, disclosure controls, exact hint, and no rename confirmation", func(t *testing.T) {
 		out := renderMenuPageIn(t, "/admin_roles_details.html", map[string]interface{}{
-			"roleId":            int64(4),
-			"storedRole":        editors,
-			"callerCan":         api.RoleCallerCanResponse{Change: true},
-			"roleIdentifier":    "editors",
-			"description":       "Edit content",
-			"savedSuccessfully": true,
+			"roleId":               int64(4),
+			"storedRole":           editors,
+			"callerCan":            api.RoleCallerCanResponse{Change: true},
+			"roleIdentifier":       "editors",
+			"description":          "Edit content",
+			"includeInAccessToken": true,
+			"includeInIdToken":     true,
+			"visibleToAllClients":  true,
+			"expectedClientIds":    []int64{},
+			"savedSuccessfully":    true,
 		}, "en", true)
 
 		assert.NotContains(t, out, "data-confirm-dialog", "renaming a role on Details must not ask first")
@@ -251,22 +283,120 @@ func TestRender_AdminRoleDetails_NoRenameConfirmHasDeleteLinkAndRefusalsUnderFie
 		assert.Contains(t, out, `href="/admin/roles/4/delete"`)
 		assert.Contains(t, out, `notice-positive`)
 		assert.Contains(t, out, `<h1 class="page-title" id="page-title"><bdi dir="ltr">editors</bdi></h1>`)
+		assert.Contains(t, out, `id="includeInAccessToken"`)
+		assert.Contains(t, out, `id="includeInIdToken"`)
+		assert.Contains(t, out, `id="visibilityAllClients"`)
+		assert.Contains(t, out, `id="visibilitySelectedClients"`)
+		assert.Contains(t, out, `id="visibleClientsSection" hidden`)
+		assert.Contains(t, out, "This hides the role&#39;s name. Users keep the permissions the role gives them with every client.")
 	})
 
-	t.Run("refusal draws under field and keeps stored heading and typed values", func(t *testing.T) {
+	t.Run("refusal draws under field and keeps stored heading, typed values, switches and chosen clients", func(t *testing.T) {
+		restricted := &api.RoleResponse{
+			ID:                   4,
+			RoleIdentifier:       "editors",
+			Description:          "Edit content",
+			IncludeInAccessToken: true,
+			IncludeInIDToken:     true,
+			VisibleToAllClients:  false,
+			ClientIDs:            []int64{4},
+		}
 		out := serveRefusal(t,
 			adminrolehandlers.HandleDetailsPost(render.New(web.TemplateFS(), web.StaticFS()), nil,
-				&roleDetailsRefusalAPI{stored: editors, err: &apiclient.APIError{
-					Code: i18n.ErrCodeRoleIdentifierInUse, Message: "The role identifier is already in use.", StatusCode: http.StatusBadRequest,
-				}}, "https://console.example"),
+				&roleDetailsRefusalAPI{
+					stored:        restricted,
+					lookupClients: lookupClients,
+					err: &apiclient.APIError{
+						Code: i18n.ErrCodeRoleIdentifierInUse, Message: "The role identifier is already in use.", StatusCode: http.StatusBadRequest,
+					},
+				}, "https://console.example"),
 			"/admin/roles/4/details",
-			url.Values{"roleIdentifier": {"admins"}, "description": {"Updated"}},
+			url.Values{
+				"roleIdentifier":               {"admins"},
+				"description":                  {"Updated"},
+				"includeInAccessToken":         {"on"},
+				"visibility":                   {"selected_clients"},
+				"clientId":                     {"6"},
+				"expectedIncludeInAccessToken": {"false"},
+				"expectedIncludeInIdToken":     {"true"},
+				"expectedVisibility":           {"selected_clients"},
+				"expectedClientId":             {"4"},
+			},
 			handlertest.WithPathValue("roleId", "4"),
 		)
 
 		assert.Contains(t, out, `<h1 class="page-title" id="page-title"><bdi dir="ltr">editors</bdi></h1>`)
 		assert.Regexp(t, `<input [^>]*id="roleIdentifier"[^>]* value="admins"[^>]* aria-describedby="roleIdentifier-error roleIdentifierHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="roleIdentifier-error">The role identifier is already in use\.</p>`, out)
 		assert.Contains(t, out, `name="description" value="Updated"`)
+		assert.Contains(t, out, `id="includeInAccessToken" name="includeInAccessToken" aria-describedby="includeInAccessTokenHint" checked`)
+		assert.NotContains(t, out, `id="includeInIdToken" name="includeInIdToken" aria-describedby="includeInIdTokenHint" checked`)
+		assert.Contains(t, out, `id="visibilitySelectedClients" name="visibility" value="selected_clients" checked`)
+		assert.Contains(t, out, `id="visible-client-6" name="clientId" value="6" checked`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedIncludeInAccessToken" value="false">`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedIncludeInIdToken" value="true">`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedVisibility" value="selected_clients">`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedClientId" value="4">`)
+	})
+
+	t.Run("409 CONCURRENT_UPDATE redraws top error and fresh stored state", func(t *testing.T) {
+		initial := &api.GetRoleResponse{
+			Role: api.RoleResponse{
+				ID:                   4,
+				RoleIdentifier:       "editors",
+				Description:          "Edit content",
+				IncludeInAccessToken: true,
+				IncludeInIDToken:     true,
+				VisibleToAllClients:  false,
+				ClientIDs:            []int64{4},
+			},
+			CallerCan: api.RoleCallerCanResponse{Change: true},
+		}
+		fresh := &api.GetRoleResponse{
+			Role: api.RoleResponse{
+				ID:                   4,
+				RoleIdentifier:       "editors-fresh",
+				Description:          "Fresh description",
+				IncludeInAccessToken: false,
+				IncludeInIDToken:     true,
+				VisibleToAllClients:  false,
+				ClientIDs:            []int64{1},
+			},
+			CallerCan:      api.RoleCallerCanResponse{Change: true},
+			VisibleClients: []api.RoleVisibleClientResponse{{ID: 1, ClientIdentifier: "admin-console-client"}},
+		}
+		out := serveRefusal(t,
+			adminrolehandlers.HandleDetailsPost(render.New(web.TemplateFS(), web.StaticFS()), nil,
+				&roleDetailsRefusalAPI{
+					storedSeq:     []*api.GetRoleResponse{initial, fresh},
+					lookupClients: lookupClients,
+					err: &apiclient.APIError{
+						Code: "CONCURRENT_UPDATE", Message: "The list was changed by another save after it was loaded.", StatusCode: http.StatusConflict,
+					},
+				}, "https://console.example"),
+			"/admin/roles/4/details",
+			url.Values{
+				"roleIdentifier":               {"typed-name"},
+				"description":                  {"Typed"},
+				"visibility":                   {"all_clients"},
+				"expectedIncludeInAccessToken": {"true"},
+				"expectedIncludeInIdToken":     {"true"},
+				"expectedVisibility":           {"selected_clients"},
+				"expectedClientId":             {"4"},
+			},
+			handlertest.WithPathValue("roleId", "4"),
+		)
+
+		assert.Contains(t, out, `id="role-error"`)
+		assert.Contains(t, out, "The list was changed by another save after it was loaded.")
+		assert.Contains(t, out, `<h1 class="page-title" id="page-title"><bdi dir="ltr">editors-fresh</bdi></h1>`)
+		assert.Contains(t, out, `name="roleIdentifier" value="editors-fresh"`)
+		assert.Contains(t, out, `name="description" value="Fresh description"`)
+		assert.Contains(t, out, `id="visible-client-1" name="clientId" value="1" checked`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedIncludeInAccessToken" value="false">`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedIncludeInIdToken" value="true">`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedVisibility" value="selected_clients">`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedClientId" value="1">`)
+		assert.NotContains(t, out, `<input type="hidden" name="expectedClientId" value="4">`)
 	})
 }
 

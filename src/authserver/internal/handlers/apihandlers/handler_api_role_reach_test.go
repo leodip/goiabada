@@ -232,7 +232,7 @@ func TestHandlePermissionRolesGet(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		database.On("GetPermissionByID", mock.Anything, (*sql.Tx)(nil), int64(88)).Return(&record.Permission{ID: 88, PermissionIdentifier: "read"}, nil).Once()
 		database.On("GetRolesByPermissionIDPaginated", mock.Anything, (*sql.Tx)(nil), int64(88), 2, 5).Return([]record.Role{
-			{ID: 12, RoleIdentifier: "auditor", Description: "Audits"},
+			{ID: 12, RoleIdentifier: "auditor", Description: "Audits", VisibleToAllClients: true},
 		}, 6, nil).Once()
 		database.On("CountHoldersPerRole", mock.Anything, (*sql.Tx)(nil)).Return(map[int64]record.RoleHolderCounts{
 			12: {UserCount: 2, GroupCount: 1, ClientCount: 0},

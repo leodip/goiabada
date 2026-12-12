@@ -3632,6 +3632,69 @@ func (_c *Database_CreateRolePermission_Call) RunAndReturn(run func(ctx context.
 	return _c
 }
 
+// CreateRoleVisibleClient provides a mock function for the type Database
+func (_mock *Database) CreateRoleVisibleClient(ctx context.Context, tx *sql.Tx, roleVisibleClient *record.RoleVisibleClient) error {
+	ret := _mock.Called(ctx, tx, roleVisibleClient)
+
+	if len(ret) == 0 {
+		panic("no return value specified for CreateRoleVisibleClient")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, *record.RoleVisibleClient) error); ok {
+		r0 = returnFunc(ctx, tx, roleVisibleClient)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// Database_CreateRoleVisibleClient_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'CreateRoleVisibleClient'
+type Database_CreateRoleVisibleClient_Call struct {
+	*mock.Call
+}
+
+// CreateRoleVisibleClient is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - roleVisibleClient *record.RoleVisibleClient
+func (_e *Database_Expecter) CreateRoleVisibleClient(ctx any, tx any, roleVisibleClient any) *Database_CreateRoleVisibleClient_Call {
+	return &Database_CreateRoleVisibleClient_Call{Call: _e.mock.On("CreateRoleVisibleClient", ctx, tx, roleVisibleClient)}
+}
+
+func (_c *Database_CreateRoleVisibleClient_Call) Run(run func(ctx context.Context, tx *sql.Tx, roleVisibleClient *record.RoleVisibleClient)) *Database_CreateRoleVisibleClient_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 *record.RoleVisibleClient
+		if args[2] != nil {
+			arg2 = args[2].(*record.RoleVisibleClient)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_CreateRoleVisibleClient_Call) Return(err error) *Database_CreateRoleVisibleClient_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *Database_CreateRoleVisibleClient_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, roleVisibleClient *record.RoleVisibleClient) error) *Database_CreateRoleVisibleClient_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // CreateSettings provides a mock function for the type Database
 func (_mock *Database) CreateSettings(ctx context.Context, tx *sql.Tx, settings *record.Settings) error {
 	ret := _mock.Called(ctx, tx, settings)
@@ -6985,6 +7048,69 @@ func (_c *Database_DeleteRolePermission_Call) Return(err error) *Database_Delete
 }
 
 func (_c *Database_DeleteRolePermission_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, rolePermissionID int64) error) *Database_DeleteRolePermission_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// DeleteRoleVisibleClient provides a mock function for the type Database
+func (_mock *Database) DeleteRoleVisibleClient(ctx context.Context, tx *sql.Tx, roleVisibleClientID int64) error {
+	ret := _mock.Called(ctx, tx, roleVisibleClientID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for DeleteRoleVisibleClient")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) error); ok {
+		r0 = returnFunc(ctx, tx, roleVisibleClientID)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// Database_DeleteRoleVisibleClient_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DeleteRoleVisibleClient'
+type Database_DeleteRoleVisibleClient_Call struct {
+	*mock.Call
+}
+
+// DeleteRoleVisibleClient is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - roleVisibleClientID int64
+func (_e *Database_Expecter) DeleteRoleVisibleClient(ctx any, tx any, roleVisibleClientID any) *Database_DeleteRoleVisibleClient_Call {
+	return &Database_DeleteRoleVisibleClient_Call{Call: _e.mock.On("DeleteRoleVisibleClient", ctx, tx, roleVisibleClientID)}
+}
+
+func (_c *Database_DeleteRoleVisibleClient_Call) Run(run func(ctx context.Context, tx *sql.Tx, roleVisibleClientID int64)) *Database_DeleteRoleVisibleClient_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_DeleteRoleVisibleClient_Call) Return(err error) *Database_DeleteRoleVisibleClient_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *Database_DeleteRoleVisibleClient_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, roleVisibleClientID int64) error) *Database_DeleteRoleVisibleClient_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -16109,6 +16235,382 @@ func (_c *Database_GetRoleUsersPaginated_Call) Return(users []record.User, n int
 }
 
 func (_c *Database_GetRoleUsersPaginated_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, roleID int64, page int, pageSize int) ([]record.User, int, error)) *Database_GetRoleUsersPaginated_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetRoleVisibleClientByID provides a mock function for the type Database
+func (_mock *Database) GetRoleVisibleClientByID(ctx context.Context, tx *sql.Tx, roleVisibleClientID int64) (*record.RoleVisibleClient, error) {
+	ret := _mock.Called(ctx, tx, roleVisibleClientID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetRoleVisibleClientByID")
+	}
+
+	var r0 *record.RoleVisibleClient
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) (*record.RoleVisibleClient, error)); ok {
+		return returnFunc(ctx, tx, roleVisibleClientID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) *record.RoleVisibleClient); ok {
+		r0 = returnFunc(ctx, tx, roleVisibleClientID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*record.RoleVisibleClient)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64) error); ok {
+		r1 = returnFunc(ctx, tx, roleVisibleClientID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetRoleVisibleClientByID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetRoleVisibleClientByID'
+type Database_GetRoleVisibleClientByID_Call struct {
+	*mock.Call
+}
+
+// GetRoleVisibleClientByID is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - roleVisibleClientID int64
+func (_e *Database_Expecter) GetRoleVisibleClientByID(ctx any, tx any, roleVisibleClientID any) *Database_GetRoleVisibleClientByID_Call {
+	return &Database_GetRoleVisibleClientByID_Call{Call: _e.mock.On("GetRoleVisibleClientByID", ctx, tx, roleVisibleClientID)}
+}
+
+func (_c *Database_GetRoleVisibleClientByID_Call) Run(run func(ctx context.Context, tx *sql.Tx, roleVisibleClientID int64)) *Database_GetRoleVisibleClientByID_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetRoleVisibleClientByID_Call) Return(roleVisibleClient *record.RoleVisibleClient, err error) *Database_GetRoleVisibleClientByID_Call {
+	_c.Call.Return(roleVisibleClient, err)
+	return _c
+}
+
+func (_c *Database_GetRoleVisibleClientByID_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, roleVisibleClientID int64) (*record.RoleVisibleClient, error)) *Database_GetRoleVisibleClientByID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetRoleVisibleClientByRoleIDAndClientID provides a mock function for the type Database
+func (_mock *Database) GetRoleVisibleClientByRoleIDAndClientID(ctx context.Context, tx *sql.Tx, roleID int64, clientID int64) (*record.RoleVisibleClient, error) {
+	ret := _mock.Called(ctx, tx, roleID, clientID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetRoleVisibleClientByRoleIDAndClientID")
+	}
+
+	var r0 *record.RoleVisibleClient
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, int64) (*record.RoleVisibleClient, error)); ok {
+		return returnFunc(ctx, tx, roleID, clientID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, int64) *record.RoleVisibleClient); ok {
+		r0 = returnFunc(ctx, tx, roleID, clientID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*record.RoleVisibleClient)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64, int64) error); ok {
+		r1 = returnFunc(ctx, tx, roleID, clientID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetRoleVisibleClientByRoleIDAndClientID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetRoleVisibleClientByRoleIDAndClientID'
+type Database_GetRoleVisibleClientByRoleIDAndClientID_Call struct {
+	*mock.Call
+}
+
+// GetRoleVisibleClientByRoleIDAndClientID is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - roleID int64
+//   - clientID int64
+func (_e *Database_Expecter) GetRoleVisibleClientByRoleIDAndClientID(ctx any, tx any, roleID any, clientID any) *Database_GetRoleVisibleClientByRoleIDAndClientID_Call {
+	return &Database_GetRoleVisibleClientByRoleIDAndClientID_Call{Call: _e.mock.On("GetRoleVisibleClientByRoleIDAndClientID", ctx, tx, roleID, clientID)}
+}
+
+func (_c *Database_GetRoleVisibleClientByRoleIDAndClientID_Call) Run(run func(ctx context.Context, tx *sql.Tx, roleID int64, clientID int64)) *Database_GetRoleVisibleClientByRoleIDAndClientID_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 int64
+		if args[3] != nil {
+			arg3 = args[3].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetRoleVisibleClientByRoleIDAndClientID_Call) Return(roleVisibleClient *record.RoleVisibleClient, err error) *Database_GetRoleVisibleClientByRoleIDAndClientID_Call {
+	_c.Call.Return(roleVisibleClient, err)
+	return _c
+}
+
+func (_c *Database_GetRoleVisibleClientByRoleIDAndClientID_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, roleID int64, clientID int64) (*record.RoleVisibleClient, error)) *Database_GetRoleVisibleClientByRoleIDAndClientID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetRoleVisibleClientsByClientID provides a mock function for the type Database
+func (_mock *Database) GetRoleVisibleClientsByClientID(ctx context.Context, tx *sql.Tx, clientID int64) ([]record.RoleVisibleClient, error) {
+	ret := _mock.Called(ctx, tx, clientID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetRoleVisibleClientsByClientID")
+	}
+
+	var r0 []record.RoleVisibleClient
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) ([]record.RoleVisibleClient, error)); ok {
+		return returnFunc(ctx, tx, clientID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) []record.RoleVisibleClient); ok {
+		r0 = returnFunc(ctx, tx, clientID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]record.RoleVisibleClient)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64) error); ok {
+		r1 = returnFunc(ctx, tx, clientID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetRoleVisibleClientsByClientID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetRoleVisibleClientsByClientID'
+type Database_GetRoleVisibleClientsByClientID_Call struct {
+	*mock.Call
+}
+
+// GetRoleVisibleClientsByClientID is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - clientID int64
+func (_e *Database_Expecter) GetRoleVisibleClientsByClientID(ctx any, tx any, clientID any) *Database_GetRoleVisibleClientsByClientID_Call {
+	return &Database_GetRoleVisibleClientsByClientID_Call{Call: _e.mock.On("GetRoleVisibleClientsByClientID", ctx, tx, clientID)}
+}
+
+func (_c *Database_GetRoleVisibleClientsByClientID_Call) Run(run func(ctx context.Context, tx *sql.Tx, clientID int64)) *Database_GetRoleVisibleClientsByClientID_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetRoleVisibleClientsByClientID_Call) Return(roleVisibleClients []record.RoleVisibleClient, err error) *Database_GetRoleVisibleClientsByClientID_Call {
+	_c.Call.Return(roleVisibleClients, err)
+	return _c
+}
+
+func (_c *Database_GetRoleVisibleClientsByClientID_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, clientID int64) ([]record.RoleVisibleClient, error)) *Database_GetRoleVisibleClientsByClientID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetRoleVisibleClientsByRoleID provides a mock function for the type Database
+func (_mock *Database) GetRoleVisibleClientsByRoleID(ctx context.Context, tx *sql.Tx, roleID int64) ([]record.RoleVisibleClient, error) {
+	ret := _mock.Called(ctx, tx, roleID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetRoleVisibleClientsByRoleID")
+	}
+
+	var r0 []record.RoleVisibleClient
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) ([]record.RoleVisibleClient, error)); ok {
+		return returnFunc(ctx, tx, roleID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) []record.RoleVisibleClient); ok {
+		r0 = returnFunc(ctx, tx, roleID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]record.RoleVisibleClient)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64) error); ok {
+		r1 = returnFunc(ctx, tx, roleID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetRoleVisibleClientsByRoleID_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetRoleVisibleClientsByRoleID'
+type Database_GetRoleVisibleClientsByRoleID_Call struct {
+	*mock.Call
+}
+
+// GetRoleVisibleClientsByRoleID is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - roleID int64
+func (_e *Database_Expecter) GetRoleVisibleClientsByRoleID(ctx any, tx any, roleID any) *Database_GetRoleVisibleClientsByRoleID_Call {
+	return &Database_GetRoleVisibleClientsByRoleID_Call{Call: _e.mock.On("GetRoleVisibleClientsByRoleID", ctx, tx, roleID)}
+}
+
+func (_c *Database_GetRoleVisibleClientsByRoleID_Call) Run(run func(ctx context.Context, tx *sql.Tx, roleID int64)) *Database_GetRoleVisibleClientsByRoleID_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetRoleVisibleClientsByRoleID_Call) Return(roleVisibleClients []record.RoleVisibleClient, err error) *Database_GetRoleVisibleClientsByRoleID_Call {
+	_c.Call.Return(roleVisibleClients, err)
+	return _c
+}
+
+func (_c *Database_GetRoleVisibleClientsByRoleID_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, roleID int64) ([]record.RoleVisibleClient, error)) *Database_GetRoleVisibleClientsByRoleID_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// GetRoleVisibleClientsByRoleIDs provides a mock function for the type Database
+func (_mock *Database) GetRoleVisibleClientsByRoleIDs(ctx context.Context, tx *sql.Tx, roleIDs []int64) ([]record.RoleVisibleClient, error) {
+	ret := _mock.Called(ctx, tx, roleIDs)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetRoleVisibleClientsByRoleIDs")
+	}
+
+	var r0 []record.RoleVisibleClient
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, []int64) ([]record.RoleVisibleClient, error)); ok {
+		return returnFunc(ctx, tx, roleIDs)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, []int64) []record.RoleVisibleClient); ok {
+		r0 = returnFunc(ctx, tx, roleIDs)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([]record.RoleVisibleClient)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, []int64) error); ok {
+		r1 = returnFunc(ctx, tx, roleIDs)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetRoleVisibleClientsByRoleIDs_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetRoleVisibleClientsByRoleIDs'
+type Database_GetRoleVisibleClientsByRoleIDs_Call struct {
+	*mock.Call
+}
+
+// GetRoleVisibleClientsByRoleIDs is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - roleIDs []int64
+func (_e *Database_Expecter) GetRoleVisibleClientsByRoleIDs(ctx any, tx any, roleIDs any) *Database_GetRoleVisibleClientsByRoleIDs_Call {
+	return &Database_GetRoleVisibleClientsByRoleIDs_Call{Call: _e.mock.On("GetRoleVisibleClientsByRoleIDs", ctx, tx, roleIDs)}
+}
+
+func (_c *Database_GetRoleVisibleClientsByRoleIDs_Call) Run(run func(ctx context.Context, tx *sql.Tx, roleIDs []int64)) *Database_GetRoleVisibleClientsByRoleIDs_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 []int64
+		if args[2] != nil {
+			arg2 = args[2].([]int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetRoleVisibleClientsByRoleIDs_Call) Return(roleVisibleClients []record.RoleVisibleClient, err error) *Database_GetRoleVisibleClientsByRoleIDs_Call {
+	_c.Call.Return(roleVisibleClients, err)
+	return _c
+}
+
+func (_c *Database_GetRoleVisibleClientsByRoleIDs_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, roleIDs []int64) ([]record.RoleVisibleClient, error)) *Database_GetRoleVisibleClientsByRoleIDs_Call {
 	_c.Call.Return(run)
 	return _c
 }

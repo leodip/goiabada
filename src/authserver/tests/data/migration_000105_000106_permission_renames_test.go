@@ -184,6 +184,28 @@ func TestMigration000106_AddsPermissionsAndStandardRolesAndSkipsTakenRoles(t *te
 	seedParkedRequest000106(t, h, "m106-no-rename-parked")
 
 	require.NoError(t, h.Migrator.Migrate(ctx, finerAdmin000106))
+
+	// Check what 000106 itself wrote to roles at its own schema before advancing to head:
+	// current data-layer role reads project columns added after 000106 (such as visible_to_all_clients).
+	rolesAt106 := readAllRoles000106(t, h)
+	require.Len(t, rolesAt106, len(standardAdministratorRoles))
+	takenAt106, ok := rolesAt106["authserver-administrator"]
+	require.True(t, ok, "taken role must exist at 000106")
+	assert.Equal(t, takenRoleID, takenAt106.id)
+	assert.Equal(t, "Operator's own role", takenAt106.description)
+	assert.True(t, takenAt106.includeInIDToken)
+	assert.True(t, takenAt106.includeInAccessToken)
+	for ident, expected := range standardAdministratorRoles {
+		if ident == "authserver-administrator" {
+			continue
+		}
+		role, exists := rolesAt106[ident]
+		require.Truef(t, exists, "standard role %q must exist at 000106 on %s", ident, dbType())
+		assert.Equal(t, expected.description, role.description)
+		assert.False(t, role.includeInIDToken)
+		assert.False(t, role.includeInAccessToken)
+	}
+
 	migrateToHead000063(t, h)
 
 	// All 18 built-in permissions exist with the exact shared descriptions.
@@ -198,14 +220,7 @@ func TestMigration000106_AddsPermissionsAndStandardRolesAndSkipsTakenRoles(t *te
 	assert.Equalf(t, authServerPermissionDescriptions, descriptions,
 		"000106 must add the eleven permissions with the shared descriptions on %s", dbType())
 
-	// Pre-existing role is untouched and received no administrative permission.
-	takenRole, err := h.DB.GetRoleByID(ctx, nil, takenRoleID)
-	require.NoError(t, err)
-	require.NotNil(t, takenRole)
-	assert.Equal(t, "Operator's own role", takenRole.Description)
-	assert.True(t, takenRole.IncludeInIDToken)
-	assert.True(t, takenRole.IncludeInAccessToken)
-
+	// Pre-existing role received no administrative permission and kept its holder.
 	takenPerms, err := h.DB.GetRolePermissionsByRoleID(ctx, nil, takenRoleID)
 	require.NoError(t, err)
 	require.Len(t, takenPerms, 1, "taken role must keep only its own permission and gain nothing")
@@ -216,22 +231,13 @@ func TestMigration000106_AddsPermissionsAndStandardRolesAndSkipsTakenRoles(t *te
 	require.Len(t, userRoles, 1)
 	assert.Equal(t, takenRoleID, userRoles[0].RoleID)
 
-	// The other four standard roles were created with both switches off and their one permission each.
-	allRoles, err := h.DB.GetAllRoles(ctx, nil)
-	require.NoError(t, err)
-	assert.Len(t, allRoles, len(standardAdministratorRoles))
-	for _, role := range allRoles {
-		if role.RoleIdentifier == "authserver-administrator" {
-			assert.Equal(t, takenRoleID, role.ID)
+	// The other four standard roles hold their one permission each.
+	for ident, expected := range standardAdministratorRoles {
+		if ident == "authserver-administrator" {
 			continue
 		}
-		expected, ok := standardAdministratorRoles[role.RoleIdentifier]
-		require.Truef(t, ok, "unexpected role %q on %s", role.RoleIdentifier, dbType())
-		assert.Equal(t, expected.description, role.Description)
-		assert.False(t, role.IncludeInIDToken)
-		assert.False(t, role.IncludeInAccessToken)
-
-		rps, rpErr := h.DB.GetRolePermissionsByRoleID(ctx, nil, role.ID)
+		role := rolesAt106[ident]
+		rps, rpErr := h.DB.GetRolePermissionsByRoleID(ctx, nil, role.id)
 		require.NoError(t, rpErr)
 		require.Len(t, rps, 1)
 		perm, found := permByID[rps[0].PermissionID]
@@ -326,6 +332,16 @@ func TestMigration000106_RenamesCollidingPermissionsAndClearsArtifacts(t *testin
 	require.NoError(t, h.Migrator.Migrate(ctx, finerAdmin000106))
 	after := time.Now().UTC()
 
+	// Verify the five standard roles at 000106's own schema before advancing to head.
+	rolesAt106 := readAllRoles000106(t, h)
+	for ident, wantRole := range standardAdministratorRoles {
+		role, exists := rolesAt106[ident]
+		require.Truef(t, exists, "standard role %s must be created at 000106 on %s", ident, dbType())
+		assert.Equal(t, wantRole.description, role.description)
+		assert.False(t, role.includeInIDToken)
+		assert.False(t, role.includeInAccessToken)
+	}
+
 	migrateToHead000063(t, h)
 
 	// 1. Renamed operator rows kept their IDs and descriptions, got their new names.
@@ -368,7 +384,7 @@ func TestMigration000106_RenamesCollidingPermissionsAndClearsArtifacts(t *testin
 	require.NoError(t, err)
 	assert.Equal(t, []string{"authserver:read-users-custom"}, clientScopes)
 
-	// 3. New built-in permissions and all 5 standard roles exist.
+	// 3. New built-in permissions exist.
 	authPerms, err := h.DB.GetPermissionsByResourceID(ctx, nil, authServerID)
 	require.NoError(t, err)
 	authPermDesc := make(map[string]string, len(authPerms))
@@ -377,14 +393,6 @@ func TestMigration000106_RenamesCollidingPermissionsAndClearsArtifacts(t *testin
 	}
 	for ident, wantDesc := range authServerPermissionDescriptions {
 		assert.Equalf(t, wantDesc, authPermDesc[ident], "built-in permission %s on %s", ident, dbType())
-	}
-	for ident, wantRole := range standardAdministratorRoles {
-		role, rErr := h.DB.GetRoleByRoleIdentifier(ctx, nil, ident)
-		require.NoError(t, rErr)
-		require.NotNilf(t, role, "standard role %s must be created on %s", ident, dbType())
-		assert.Equal(t, wantRole.description, role.Description)
-		assert.False(t, role.IncludeInIDToken)
-		assert.False(t, role.IncludeInAccessToken)
 	}
 
 	// 4. Clearing: matching tokens, unredeemed codes, consents and all parked requests are gone;
@@ -673,6 +681,33 @@ func seedRole000106(t *testing.T, h *isolatedDB, identifier, description string,
 		identifier, description, inID, inAccess)
 	require.NoErrorf(t, err, "seed role %s on %s", identifier, dbType())
 	return seedIDByIdentifier(t, h, "roles", "role_identifier", identifier)
+}
+
+type roleRow000106 struct {
+	id                   int64
+	identifier           string
+	description          string
+	includeInIDToken     bool
+	includeInAccessToken bool
+}
+
+// readAllRoles000106 projects only the columns roles carried at schema 000106 so historical 000106
+// assertions stay valid at 000106's own schema even after later migrations add columns to roles.
+func readAllRoles000106(t *testing.T, h *isolatedDB) map[string]roleRow000106 {
+	t.Helper()
+	rows, err := h.SQL.QueryContext(context.Background(),
+		"SELECT id, role_identifier, description, include_in_id_token, include_in_access_token FROM roles")
+	require.NoErrorf(t, err, "read roles at 000106 on %s", dbType())
+	defer func() { _ = rows.Close() }()
+
+	result := map[string]roleRow000106{}
+	for rows.Next() {
+		var r roleRow000106
+		require.NoError(t, rows.Scan(&r.id, &r.identifier, &r.description, &r.includeInIDToken, &r.includeInAccessToken))
+		result[r.identifier] = r
+	}
+	require.NoError(t, rows.Err())
+	return result
 }
 
 func seedPermissionsBatch000106(t *testing.T, h *isolatedDB, resourceID int64, identifiers []string) {

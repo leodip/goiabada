@@ -13,10 +13,10 @@ import (
 // list reads the same in a join with roles_permissions, whose own id, created_at and updated_at it
 // would otherwise name ambiguously.
 var roleColumns = columnList{
-	sqlite:   "roles.id, roles.created_at, roles.updated_at, roles.role_identifier, roles.description, roles.include_in_id_token, roles.include_in_access_token",
-	mysql:    "roles.id, roles.created_at, roles.updated_at, roles.role_identifier, roles.description, roles.include_in_id_token, roles.include_in_access_token",
-	postgres: "roles.id, roles.created_at, roles.updated_at, roles.role_identifier, roles.description, roles.include_in_id_token, roles.include_in_access_token",
-	mssql:    "roles.id, roles.created_at, roles.updated_at, roles.role_identifier, roles.description, roles.include_in_id_token, roles.include_in_access_token",
+	sqlite:   "roles.id, roles.created_at, roles.updated_at, roles.role_identifier, roles.description, roles.include_in_id_token, roles.include_in_access_token, roles.visible_to_all_clients",
+	mysql:    "roles.id, roles.created_at, roles.updated_at, roles.role_identifier, roles.description, roles.include_in_id_token, roles.include_in_access_token, roles.visible_to_all_clients",
+	postgres: "roles.id, roles.created_at, roles.updated_at, roles.role_identifier, roles.description, roles.include_in_id_token, roles.include_in_access_token, roles.visible_to_all_clients",
+	mssql:    "roles.id, roles.created_at, roles.updated_at, roles.role_identifier, roles.description, roles.include_in_id_token, roles.include_in_access_token, roles.visible_to_all_clients",
 }
 
 // scanRole reads one row selected with roleColumns.
@@ -29,6 +29,7 @@ func scanRole(row rowScanner, role *record.Role) error {
 		&role.Description,
 		&role.IncludeInIDToken,
 		&role.IncludeInAccessToken,
+		&role.VisibleToAllClients,
 	)
 }
 
@@ -37,26 +38,26 @@ func scanInt64(row rowScanner, value *int64) error {
 }
 
 var insertRole = statement{
-	sqlite: "INSERT INTO roles (created_at, updated_at, role_identifier, description, include_in_id_token, include_in_access_token) " +
-		"VALUES (?, ?, ?, ?, ?, ?)",
-	mysql: "INSERT INTO roles (created_at, updated_at, role_identifier, description, include_in_id_token, include_in_access_token) " +
-		"VALUES (?, ?, ?, ?, ?, ?)",
-	postgres: "INSERT INTO roles (created_at, updated_at, role_identifier, description, include_in_id_token, include_in_access_token) " +
-		"VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
-	mssql: "INSERT INTO roles (created_at, updated_at, role_identifier, description, include_in_id_token, include_in_access_token) " +
-		"OUTPUT INSERTED.id VALUES (@p1, @p2, @p3, @p4, @p5, @p6)",
+	sqlite: "INSERT INTO roles (created_at, updated_at, role_identifier, description, include_in_id_token, include_in_access_token, visible_to_all_clients) " +
+		"VALUES (?, ?, ?, ?, ?, ?, ?)",
+	mysql: "INSERT INTO roles (created_at, updated_at, role_identifier, description, include_in_id_token, include_in_access_token, visible_to_all_clients) " +
+		"VALUES (?, ?, ?, ?, ?, ?, ?)",
+	postgres: "INSERT INTO roles (created_at, updated_at, role_identifier, description, include_in_id_token, include_in_access_token, visible_to_all_clients) " +
+		"VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
+	mssql: "INSERT INTO roles (created_at, updated_at, role_identifier, description, include_in_id_token, include_in_access_token, visible_to_all_clients) " +
+		"OUTPUT INSERTED.id VALUES (@p1, @p2, @p3, @p4, @p5, @p6, @p7)",
 }
 
 // updateRole writes the whole row but created_at, which is dont-update.
 var updateRole = statement{
 	sqlite: "UPDATE roles SET updated_at = ?, role_identifier = ?, description = ?, include_in_id_token = ?, " +
-		"include_in_access_token = ? WHERE id = ?",
+		"include_in_access_token = ?, visible_to_all_clients = ? WHERE id = ?",
 	mysql: "UPDATE roles SET updated_at = ?, role_identifier = ?, description = ?, include_in_id_token = ?, " +
-		"include_in_access_token = ? WHERE id = ?",
+		"include_in_access_token = ?, visible_to_all_clients = ? WHERE id = ?",
 	postgres: "UPDATE roles SET updated_at = $1, role_identifier = $2, description = $3, include_in_id_token = $4, " +
-		"include_in_access_token = $5 WHERE id = $6",
+		"include_in_access_token = $5, visible_to_all_clients = $6 WHERE id = $7",
 	mssql: "UPDATE roles SET updated_at = @p1, role_identifier = @p2, description = @p3, include_in_id_token = @p4, " +
-		"include_in_access_token = @p5 WHERE id = @p6",
+		"include_in_access_token = @p5, visible_to_all_clients = @p6 WHERE id = @p7",
 }
 
 var selectRoleByID = statement{
@@ -271,7 +272,7 @@ func (d *Database) CreateRole(ctx context.Context, tx *sql.Tx, role *record.Role
 
 	id, err := d.insert(ctx, tx, insertRole, "role",
 		role.CreatedAt, role.UpdatedAt, role.RoleIdentifier, role.Description,
-		role.IncludeInIDToken, role.IncludeInAccessToken)
+		role.IncludeInIDToken, role.IncludeInAccessToken, role.VisibleToAllClients)
 	if err != nil {
 		role.CreatedAt = originalCreatedAt
 		role.UpdatedAt = originalUpdatedAt
@@ -292,7 +293,7 @@ func (d *Database) UpdateRole(ctx context.Context, tx *sql.Tx, role *record.Role
 
 	_, err := d.ExecSQL(ctx, tx, updateRole.text(d.Dialect),
 		role.UpdatedAt, role.RoleIdentifier, role.Description, role.IncludeInIDToken, role.IncludeInAccessToken,
-		role.ID)
+		role.VisibleToAllClients, role.ID)
 	if err != nil {
 		role.UpdatedAt = originalUpdatedAt
 		return errs.Wrap(err, "unable to update role")

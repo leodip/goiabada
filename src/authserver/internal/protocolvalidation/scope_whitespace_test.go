@@ -232,7 +232,7 @@ func TestValidateTokenRequest_ROPC_ScopeWhitespace(t *testing.T) {
 			result, err := validator.ValidateTokenRequest(context.Background(), settings, input)
 
 			assert.Nil(t, result)
-			assertRefusedAsOneElement(t, err, fmt.Sprintf("Invalid scope format: '%v'. Scopes must be either OIDC scopes (openid, profile, email, address, phone, groups, attributes) or resource-identifier:permission-identifier format.", tc.scope))
+			assertRefusedAsOneElement(t, err, fmt.Sprintf("Invalid scope format: '%v'. Scopes must be either OIDC scopes (openid, profile, email, address, phone, groups, attributes, roles) or resource-identifier:permission-identifier format.", tc.scope))
 			mockPermissionChecker.AssertNotCalled(t, "UserHasScopePermission", mock.Anything, mock.Anything, mock.Anything)
 		})
 	}

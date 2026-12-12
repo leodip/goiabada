@@ -313,6 +313,7 @@ var (
 			{scopeManageLegalDocuments},
 			{scopeManageClients},
 			{scopeReadClients},
+			{scopeManageRoles},
 			{scopeManage},
 		},
 		LookupBrands: {

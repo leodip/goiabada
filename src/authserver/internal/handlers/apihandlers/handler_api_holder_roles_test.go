@@ -64,7 +64,7 @@ func TestHandleUserRolesGet(t *testing.T) {
 			{ID: 1, UserID: 42, RoleID: holderRoleOrdinary1},
 		}, nil).Once()
 		database.On("GetRolesByIDs", mock.Anything, (*sql.Tx)(nil), []int64{holderRoleOrdinary1}).Return([]record.Role{
-			{ID: holderRoleOrdinary1, RoleIdentifier: "billing-viewer", Description: "Reads bills"},
+			{ID: holderRoleOrdinary1, RoleIdentifier: "billing-viewer", Description: "Reads bills", VisibleToAllClients: true},
 		}, nil).Once()
 		database.On("CountHoldersPerRole", mock.Anything, (*sql.Tx)(nil)).Return(map[int64]record.RoleHolderCounts{
 			holderRoleOrdinary1: {UserCount: 2, GroupCount: 1, ClientCount: 3},
@@ -101,7 +101,7 @@ func TestHandleGroupRolesGet(t *testing.T) {
 			{ID: 1, GroupID: 7, RoleID: holderRoleOrdinary1},
 		}, nil).Once()
 		database.On("GetRolesByIDs", mock.Anything, (*sql.Tx)(nil), []int64{holderRoleOrdinary1}).Return([]record.Role{
-			{ID: holderRoleOrdinary1, RoleIdentifier: "ops-role"},
+			{ID: holderRoleOrdinary1, RoleIdentifier: "ops-role", VisibleToAllClients: true},
 		}, nil).Once()
 		database.On("CountHoldersPerRole", mock.Anything, (*sql.Tx)(nil)).Return(map[int64]record.RoleHolderCounts{
 			holderRoleOrdinary1: {UserCount: 0, GroupCount: 1, ClientCount: 0},
@@ -138,7 +138,7 @@ func TestHandleClientRolesGet(t *testing.T) {
 			{ID: 1, ClientID: 15, RoleID: holderRoleOrdinary1},
 		}, nil).Once()
 		database.On("GetRolesByIDs", mock.Anything, (*sql.Tx)(nil), []int64{holderRoleOrdinary1}).Return([]record.Role{
-			{ID: holderRoleOrdinary1, RoleIdentifier: "svc-role"},
+			{ID: holderRoleOrdinary1, RoleIdentifier: "svc-role", VisibleToAllClients: true},
 		}, nil).Once()
 		database.On("CountHoldersPerRole", mock.Anything, (*sql.Tx)(nil)).Return(map[int64]record.RoleHolderCounts{
 			holderRoleOrdinary1: {ClientCount: 1},

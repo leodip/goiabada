@@ -169,10 +169,10 @@ func apiAccessToken(aud interface{}) *oauth.JWTToken {
 		Header:      map[string]interface{}{"alg": "RS256", "typ": "at+jwt", "kid": "key-1"},
 		Claims: map[string]interface{}{
 			"iss": introspectIssuer, "sub": "the-subject", "client_id": introspectOwnerName, "grant_id": introspectGrantID,
-			"jti": introspectAccessJTI, "typ": "Bearer", "aud": aud, "scope": "openid product-api:read",
+			"jti": introspectAccessJTI, "typ": "Bearer", "aud": aud, "scope": "openid roles product-api:read",
 			"iat": float64(1800000000), "nbf": float64(1800000000), "exp": float64(1800000300),
 			"auth_time": float64(1799999990), "acr": "urn:goiabada:pwd", "auth_state_generation": float64(0),
-			"email": "user@example.com",
+			"email": "user@example.com", "roles": []interface{}{"blog-editor"},
 		},
 	}
 }
@@ -272,7 +272,7 @@ func TestHandleIntrospectPost_ALiveAccessTokenForAListedResourceIsActive(t *test
 
 			assertIntrospection(t, rr, `{
 				"active": true,
-				"scope": "openid product-api:read",
+				"scope": "openid roles product-api:read",
 				"client_id": "the-app",
 				"sub": "the-subject",
 				"aud": `+tc.want+`,
@@ -306,7 +306,7 @@ func TestHandleIntrospectPost_ABoundAccessTokenIsAnsweredDPoPWithItsConfirmation
 
 	assertIntrospection(t, rr, `{
 		"active": true,
-		"scope": "openid product-api:read",
+		"scope": "openid roles product-api:read",
 		"client_id": "the-app",
 		"sub": "the-subject",
 		"aud": "product-api",

@@ -27,6 +27,7 @@ type userRolesDatabase interface {
 	CreateUserRole(ctx context.Context, tx *sql.Tx, userRole *record.UserRole) error
 	DeleteUserRole(ctx context.Context, tx *sql.Tx, userRoleID int64) error
 	GetRolesByIDs(ctx context.Context, tx *sql.Tx, roleIDs []int64) ([]record.Role, error)
+	GetRoleVisibleClientsByRoleIDs(ctx context.Context, tx *sql.Tx, roleIDs []int64) ([]record.RoleVisibleClient, error)
 	GetUserByID(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
 	GetUserRolesByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]record.UserRole, error)
 	RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error
@@ -42,6 +43,7 @@ type groupRolesDatabase interface {
 	GetGroupByID(ctx context.Context, tx *sql.Tx, groupID int64) (*record.Group, error)
 	GetGroupRolesByGroupID(ctx context.Context, tx *sql.Tx, groupID int64) ([]record.GroupRole, error)
 	GetRolesByIDs(ctx context.Context, tx *sql.Tx, roleIDs []int64) ([]record.Role, error)
+	GetRoleVisibleClientsByRoleIDs(ctx context.Context, tx *sql.Tx, roleIDs []int64) ([]record.RoleVisibleClient, error)
 	RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error
 }
 
@@ -54,11 +56,13 @@ type clientRolesDatabase interface {
 	GetClientByID(ctx context.Context, tx *sql.Tx, clientID int64) (*record.Client, error)
 	GetClientRolesByClientID(ctx context.Context, tx *sql.Tx, clientID int64) ([]record.ClientRole, error)
 	GetRolesByIDs(ctx context.Context, tx *sql.Tx, roleIDs []int64) ([]record.Role, error)
+	GetRoleVisibleClientsByRoleIDs(ctx context.Context, tx *sql.Tx, roleIDs []int64) ([]record.RoleVisibleClient, error)
 	RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error
 }
 
 type rolesWithCountsReader interface {
 	GetRolesByIDs(ctx context.Context, tx *sql.Tx, roleIDs []int64) ([]record.Role, error)
+	GetRoleVisibleClientsByRoleIDs(ctx context.Context, tx *sql.Tx, roleIDs []int64) ([]record.RoleVisibleClient, error)
 	CountHoldersPerRole(ctx context.Context, tx *sql.Tx) (map[int64]record.RoleHolderCounts, error)
 }
 
@@ -77,7 +81,11 @@ func loadRoleResponses(ctx context.Context, database rolesWithCountsReader, role
 	if err != nil {
 		return nil, errs.Wrap(err, "database error counting holders per role")
 	}
-	return apimapping.ToRoleResponses(roles, counts), nil
+	visibleClientIDs, err := loadRoleVisibleClientIDsByRoleID(ctx, database, roles)
+	if err != nil {
+		return nil, err
+	}
+	return apimapping.ToRoleResponses(roles, counts, visibleClientIDs), nil
 }
 
 func partitionChangedAdministrativeRoles(ctx context.Context, database roleAssignmentPolicyDatabase, tx *sql.Tx,

@@ -242,7 +242,7 @@ func TestDeleteUser_RemovesAllDependentRows(t *testing.T) {
 	assert.NotNil(t, survivingVersion, "deleting a user must not delete the version they accepted")
 }
 
-// TestDeleteClient_RemovesAllDependentRows covers all ten tables that
+// TestDeleteClient_RemovesAllDependentRows covers all eleven tables that
 // reference clients(id) tested here.
 func TestDeleteClient_RemovesAllDependentRows(t *testing.T) {
 	user := createTestUser(t)
@@ -280,6 +280,15 @@ func TestDeleteClient_RemovesAllDependentRows(t *testing.T) {
 
 	role := createTestRole(t)
 	clientRole := giveRoleToClient(t, database, client.ID, role.ID)
+	restrictedRole := &record.Role{
+		RoleIdentifier:       "cascade_vis_" + fake.LetterN(8),
+		Description:          "Restricted role",
+		IncludeInIDToken:     true,
+		IncludeInAccessToken: true,
+		VisibleToAllClients:  false,
+	}
+	require.NoError(t, database.CreateRole(context.Background(), nil, restrictedRole))
+	roleVisibleClient := makeRoleVisibleToClient(t, database, restrictedRole.ID, client.ID)
 
 	require.NoError(t, database.DeleteClient(context.Background(), nil, client.ID), "DeleteClient")
 
@@ -335,6 +344,11 @@ func TestDeleteClient_RemovesAllDependentRows(t *testing.T) {
 	require.NoError(t, err, "GetClientRoleByID")
 	assert.Nil(t, deletedClientRole, "clients_roles must cascade from clients")
 
+	// roles_visible_clients
+	deletedRoleVisibleClient, err := database.GetRoleVisibleClientByID(context.Background(), nil, roleVisibleClient.ID)
+	require.NoError(t, err, "GetRoleVisibleClientByID")
+	assert.Nil(t, deletedRoleVisibleClient, "roles_visible_clients must cascade from clients")
+
 	// The user, its session, the permission, the role and the legal document are independent of the client.
 	survivingUser, err := database.GetUserByID(context.Background(), nil, user.ID)
 	require.NoError(t, err, "GetUserByID")
@@ -348,6 +362,10 @@ func TestDeleteClient_RemovesAllDependentRows(t *testing.T) {
 	survivingRole, err := database.GetRoleByID(context.Background(), nil, role.ID)
 	require.NoError(t, err, "GetRoleByID")
 	assert.NotNil(t, survivingRole, "deleting a client must not delete the role")
+	survivingRestrictedRole, err := database.GetRoleByID(context.Background(), nil, restrictedRole.ID)
+	require.NoError(t, err, "GetRoleByID")
+	require.NotNil(t, survivingRestrictedRole, "deleting a client must not delete a role whose visibility listed it")
+	assert.False(t, survivingRestrictedRole.VisibleToAllClients, "deleting a client must leave the role restricted")
 	survivingDocument, err := database.GetLegalDocumentByID(context.Background(), nil, legalDocument.ID)
 	require.NoError(t, err, "GetLegalDocumentByID")
 	assert.NotNil(t, survivingDocument, "deleting a client must not delete a legal document it was listed on")

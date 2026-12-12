@@ -82,8 +82,12 @@ var (
 	charInt0             = 0
 	charInt1             = 1
 	charInt2             = 2
-	charCreateRole       = &api.CreateRoleRequest{RoleIdentifier: "a-new-role", Description: "A new role"}
-	charUpdateRole       = &api.UpdateRoleRequest{RoleIdentifier: "a-role", Description: "Updated role"}
+	charBoolFalse        = false
+	charBoolTrue         = true
+	charRoleClientIDs    = []int64{3, 4}
+	charRoleExpectedIDs  = []int64{3}
+	charCreateRole       = &api.CreateRoleRequest{RoleIdentifier: "a-new-role", Description: "A new role", IncludeInIDToken: &charBoolTrue, IncludeInAccessToken: &charBoolFalse, VisibleToAllClients: &charBoolFalse, ClientIDs: &charRoleClientIDs}
+	charUpdateRole       = &api.UpdateRoleRequest{RoleIdentifier: "a-role", Description: "Updated role", IncludeInIDToken: &charBoolFalse, IncludeInAccessToken: &charBoolTrue, VisibleToAllClients: &charBoolFalse, ClientIDs: &charRoleClientIDs, ExpectedClientIDs: &charRoleExpectedIDs}
 	charUpdateRolePerms  = &api.UpdateRolePermissionsRequest{PermissionIDs: []int64{8}, ExpectedPermissionIDs: []int64{}, ExpectedUserCount: &charInt1, ExpectedGroupCount: &charInt2, ExpectedClientCount: &charInt0, ExpectedReachFingerprint: "fp-1"}
 	charUpdateUserRoles  = &api.UpdateUserRolesRequest{RoleIDs: []int64{9}, ExpectedRoleIDs: []int64{4}}
 	charUpdateGroupRoles = &api.UpdateGroupRolesRequest{RoleIDs: []int64{9}, ExpectedRoleIDs: []int64{4}}
@@ -2283,11 +2287,11 @@ func wireCharacterization() []wireCase {
 				if err != nil {
 					return nil, err
 				}
-				return []any{got.Role.ID, got.CallerCan.Change}, nil
+				return []any{got.Role.ID, got.Role.VisibleToAllClients, got.Role.ClientIDs, got.CallerCan.Change, got.VisibleClients[0].ClientIdentifier}, nil
 			},
 			verb: "GET", path: "/api/v1/admin/roles/9",
-			successStatus: 200, reply: `{"role":{"id":9},"callerCan":{"change":false}}`,
-			want: []any{int64(9), false},
+			successStatus: 200, reply: `{"role":{"id":9,"visibleToAllClients":false,"clientIds":[3]},"callerCan":{"change":false},"visibleClients":[{"id":3,"clientIdentifier":"payroll-web"}]}`,
+			want: []any{int64(9), false, []int64{3}, false, "payroll-web"},
 		},
 		{
 			name: "GetClient",

@@ -30,25 +30,27 @@ import (
 )
 
 // RollbackFloor is the lowest schema version `migrate to` will step down to. It started at 44 when
-// `migrate to` was added (#268), moved to 104 when roles were added (#1116 decision 5), and moved
-// to 106 when the finer administrative permissions and standard administrator roles upgrade was
-// added (#1126 decision 18). The floor does not move with the head, and no release is named beside
-// it, because the binary printing a refusal is not the release that set the floor.
+// `migrate to` was added (#268), moved to 104 when roles were added (#1116 decision 5), moved to
+// 106 when the finer administrative permissions and standard administrator roles upgrade was added
+// (#1126 decision 18), and moved to 107 when per-client role visibility was added (#1119 decision
+// 9). The floor does not move with the head, and no release is named beside it, because the binary
+// printing a refusal is not the release that set the floor.
 //
-// Rolling back past 106 would reverse a one-way upgrade that renames colliding operator
-// permissions on authserver, clears grants carrying their old scopes and adds the standard
-// administrator roles; rolling back past 104 would drop the roles tables, locking out
-// administrators who hold authserver:manage through a role. Earlier releases below 44 also changed
-// stored data outside SQL migrations (encrypted TOTP secrets and the environment-held data
-// encryption key in v1.6.0). Rollback is therefore supported only between releases carrying this
-// schema or a later one, and the floor is what enforces it.
+// Rolling back past 107 would drop roles.visible_to_all_clients and roles_visible_clients, erasing
+// visibility restrictions configured for roles; rolling back past 106 would reverse a one-way
+// upgrade that renames colliding operator permissions on authserver, clears grants carrying their
+// old scopes and adds the standard administrator roles; rolling back past 104 would drop the roles
+// tables, locking out administrators who hold authserver:manage through a role. Earlier releases
+// below 44 also changed stored data outside SQL migrations (encrypted TOTP secrets and the
+// environment-held data encryption key in v1.6.0). Rollback is therefore supported only between
+// releases carrying this schema or a later one, and the floor is what enforces it.
 //
 // It moves only when a later release introduces another one-way change, and that release says so in
 // its notes. No .down.sql file is kept at or below this version; the runner itself does not read
 // this constant, but refuses any step down whose path crosses a version with no down file, while
 // `migrate to`, the migration source rules and the data tier's chain test all read it (#268,
-// #1069, #1116, #1126).
-const RollbackFloor = 106
+// #1069, #1116, #1126, #1119).
+const RollbackFloor = 107
 
 // Migrator applies one engine's migration set to one database.
 type Migrator struct {

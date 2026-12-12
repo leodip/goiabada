@@ -11,7 +11,7 @@ import (
 )
 
 // TestMigrationChain_EveryDownRestoresTheCatalog walks one engine's whole migration chain up to
-// head, back down to the rollback floor (version 106), and up again, holding the catalog at every
+// head, back down to the rollback floor (version 107), and up again, holding the catalog at every
 // version from the floor up to what it was the first time that version was reached. When the
 // rollback floor is the head, there is no migration above it to roll back and the test skips
 // naming the floor, so it runs again once a later release adds a migration above it.

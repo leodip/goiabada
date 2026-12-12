@@ -1,13 +1,17 @@
 // Package userclaims owns the one conversion from a stored user row to the OIDC claims a client
-// reads: the profile, email, address and phone block, and the group and attribute blocks, together
-// with the rule for which group and attribute rows a scope reads (LoadGroupsAndAttributes).
+// reads: the profile, email, address and phone block, and the group, attribute and role blocks,
+// together with the rule for which group, attribute and role rows a scope reads
+// (LoadGroupsAttributesAndRoles).
 //
 // Both /userinfo and issuance build their claims here, so the two cannot drift apart, and building
 // the address claim is not on record.User, which is a persistence record with no business
-// constructing an OIDC claim (#387 decision 5). LoadGroupsAndAttributes shares its scope tests
-// with AddGroupClaims and AddAttributeClaims so the read half and the write half of the rule
-// cannot disagree (#912 decision 1): groups reads memberships; attributes reads memberships, the
-// groups' attributes and the user's attributes; neither reads none of them.
+// constructing an OIDC claim (#387 decision 5). LoadGroupsAttributesAndRoles shares its scope tests
+// with AddGroupClaims, AddAttributeClaims and AddRoleClaims so the read half and the write half of
+// the rule cannot disagree (#912 decision 1, #1119 decision 6): groups reads memberships;
+// attributes reads memberships, the groups' attributes and the user's attributes; roles reads
+// memberships, direct user roles, the groups' roles, those role rows and visibility links for
+// restricted roles; membership is read once when several of those scopes appear, and a scope with
+// none of them reads none.
 //
 // The two things each caller chooses are inputs here, not merges. Each is observable on the wire,
 // so the mapper reads neither from anywhere else, and tests pin both (#387 decision 6):
@@ -17,9 +21,9 @@
 //     TokenIssuer, all from the loaded configuration. The mapper reads no configuration of its
 //     own. That is Mapper.BaseURL, the auth server's, which serves the picture, and
 //     Mapper.AdminConsoleBaseURL, the admin console's, which serves the user's profile page.
-//   - which of a group's or an attribute's two include flags decides. /userinfo reads
-//     IncludeInIDToken at all three of its filter sites; issuance reads IncludeInAccessToken in
-//     the access token and IncludeInIDToken in the ID token. That is Mapper.Inclusion.
+//   - which of a group's, attribute's or role's two include flags decides. /userinfo reads
+//     IncludeInIDToken at every filter site; issuance reads IncludeInAccessToken in the access
+//     token and IncludeInIDToken in the ID token. That is Mapper.Inclusion.
 //
 // updated_at is not an input: every site writes it under the profile scope alone, which is the
 // scope OIDC Core 5.4 lists it under and the scope this repository's documentation assigns it to,
@@ -52,48 +56,135 @@ import (
 	"github.com/leodip/goiabada/core/personname"
 )
 
-// Database is what claim loading and construction need: the profile-picture check and the three
-// loads behind the groups and attributes claims.
+// Database is what claim loading and construction need: the profile-picture check and the batched
+// loads behind the groups, attributes and roles claims.
 //
 // Declared here rather than taken whole, following #386: the consumer names the methods it calls.
 // Both callers already hold a port carrying these methods and hand it on unchanged, so neither
 // changes which database it reads.
 type Database interface {
+	GetGroupRolesByGroupIDs(ctx context.Context, tx *sql.Tx, groupIDs []int64) ([]record.GroupRole, error)
+	GetRoleVisibleClientsByRoleIDs(ctx context.Context, tx *sql.Tx, roleIDs []int64) ([]record.RoleVisibleClient, error)
+	GetRolesByIDs(ctx context.Context, tx *sql.Tx, roleIDs []int64) ([]record.Role, error)
+	GetUserRolesByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]record.UserRole, error)
 	GroupsLoadAttributes(ctx context.Context, tx *sql.Tx, groups []record.Group) error
 	UserHasProfilePicture(ctx context.Context, tx *sql.Tx, userID int64) (bool, error)
 	UserLoadAttributes(ctx context.Context, tx *sql.Tx, user *record.User) error
 	UserLoadGroups(ctx context.Context, tx *sql.Tx, user *record.User) error
 }
 
-// LoadGroupsAndAttributes loads the group memberships, group attributes and user attributes that
-// the given scopes can return, on tx (nil when the caller runs in no transaction).
+// Role is one role a user holds (directly or through a group), together with the client ids
+// allowed to see its identifier when Role.VisibleToAllClients is false.
+type Role struct {
+	Role             record.Role
+	VisibleClientIDs []int64
+}
+
+// LoadGroupsAttributesAndRoles loads the group memberships, group attributes, user attributes and
+// user/group roles (with restricted-role client visibility) that the given scopes can return, on
+// tx (nil when the caller runs in no transaction).
 //
-// The rule shares its scope tests with AddGroupClaims and AddAttributeClaims so the read half and
-// the write half cannot disagree (#912 decision 1):
+// The rule shares its scope tests with AddGroupClaims, AddAttributeClaims and AddRoleClaims so the
+// read half and the write half cannot disagree (#912 decision 1, #1119 decision 6):
 //   - groups reads the user's group memberships;
 //   - attributes reads the user's group memberships, those groups' attributes and the user's own
 //     attributes, because the attributes claim merges the user's attributes with every group's;
-//   - a scope with neither reads none of them.
-func LoadGroupsAndAttributes(ctx context.Context, db Database, tx *sql.Tx, user *record.User, scopes []string) error {
+//   - roles reads the user's group memberships, direct user roles, those groups' roles, the
+//     deduplicated role rows and, for roles not visible to all clients, their visible client links;
+//   - membership is read once when several of these scopes appear together;
+//   - a scope with none of the three reads none of them.
+func LoadGroupsAttributesAndRoles(ctx context.Context, db Database, tx *sql.Tx, user *record.User, scopes []string) ([]Role, error) {
 	wantGroups := hasGroupsScope(scopes)
 	wantAttributes := hasAttributesScope(scopes)
-	if !wantGroups && !wantAttributes {
-		return nil
+	wantRoles := hasRolesScope(scopes)
+	if !wantGroups && !wantAttributes && !wantRoles {
+		return nil, nil
 	}
 
 	if err := db.UserLoadGroups(ctx, tx, user); err != nil {
-		return err
+		return nil, err
 	}
 
-	if !wantAttributes {
-		return nil
+	if wantAttributes {
+		if err := db.GroupsLoadAttributes(ctx, tx, user.Groups); err != nil {
+			return nil, err
+		}
+		if err := db.UserLoadAttributes(ctx, tx, user); err != nil {
+			return nil, err
+		}
 	}
 
-	if err := db.GroupsLoadAttributes(ctx, tx, user.Groups); err != nil {
-		return err
+	if !wantRoles {
+		return nil, nil
 	}
 
-	return db.UserLoadAttributes(ctx, tx, user)
+	userRoles, err := db.GetUserRolesByUserID(ctx, tx, user.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	var groupRoles []record.GroupRole
+	if len(user.Groups) > 0 {
+		groupIDs := make([]int64, 0, len(user.Groups))
+		for _, g := range user.Groups {
+			groupIDs = append(groupIDs, g.ID)
+		}
+		groupRoles, err = db.GetGroupRolesByGroupIDs(ctx, tx, groupIDs)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	seenRoleIDs := make(map[int64]struct{}, len(userRoles)+len(groupRoles))
+	roleIDs := make([]int64, 0, len(userRoles)+len(groupRoles))
+	for _, ur := range userRoles {
+		if _, exists := seenRoleIDs[ur.RoleID]; !exists {
+			seenRoleIDs[ur.RoleID] = struct{}{}
+			roleIDs = append(roleIDs, ur.RoleID)
+		}
+	}
+	for _, gr := range groupRoles {
+		if _, exists := seenRoleIDs[gr.RoleID]; !exists {
+			seenRoleIDs[gr.RoleID] = struct{}{}
+			roleIDs = append(roleIDs, gr.RoleID)
+		}
+	}
+
+	if len(roleIDs) == 0 {
+		return nil, nil
+	}
+
+	roles, err := db.GetRolesByIDs(ctx, tx, roleIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	var restrictedRoleIDs []int64
+	for _, role := range roles {
+		if !role.VisibleToAllClients {
+			restrictedRoleIDs = append(restrictedRoleIDs, role.ID)
+		}
+	}
+
+	visibleByRoleID := make(map[int64][]int64, len(restrictedRoleIDs))
+	if len(restrictedRoleIDs) > 0 {
+		links, err := db.GetRoleVisibleClientsByRoleIDs(ctx, tx, restrictedRoleIDs)
+		if err != nil {
+			return nil, err
+		}
+		for _, link := range links {
+			visibleByRoleID[link.RoleID] = append(visibleByRoleID[link.RoleID], link.ClientID)
+		}
+	}
+
+	loaded := make([]Role, len(roles))
+	for i, role := range roles {
+		loaded[i] = Role{
+			Role:             role,
+			VisibleClientIDs: visibleByRoleID[role.ID],
+		}
+	}
+	return loaded, nil
 }
 
 func hasGroupsScope(scopes []string) bool {
@@ -104,7 +195,11 @@ func hasAttributesScope(scopes []string) bool {
 	return slices.Contains(scopes, "attributes")
 }
 
-// Inclusion names which of the two include flags a group or an attribute is filtered by. The zero
+func hasRolesScope(scopes []string) bool {
+	return slices.Contains(scopes, "roles")
+}
+
+// Inclusion names which of the two include flags a group, attribute or role is filtered by. The zero
 // value is the ID token's flag, which is what /userinfo and the ID token both read; only the
 // access token sets the other.
 type Inclusion int
@@ -137,6 +232,13 @@ func (i Inclusion) includesGroupAttribute(attribute record.GroupAttribute) bool 
 	return attribute.IncludeInIDToken
 }
 
+func (i Inclusion) includesRole(role record.Role) bool {
+	if i == InclusionAccessToken {
+		return role.IncludeInAccessToken
+	}
+	return role.IncludeInIDToken
+}
+
 // Mapper writes OIDC claims from a stored user row. Its fields are the port and the two
 // divergences, so a call site reads as a statement of which of the two conversions it wants.
 type Mapper struct {
@@ -147,7 +249,7 @@ type Mapper struct {
 	// AdminConsoleBaseURL is the admin console's public URL, which the profile claim is built
 	// from: the user's own profile page is the console's /account/profile (#527).
 	AdminConsoleBaseURL string
-	// Inclusion filters groups and attributes. The zero value is the ID token's flag.
+	// Inclusion filters groups, attributes and roles. The zero value is the ID token's flag.
 	Inclusion Inclusion
 }
 
@@ -248,6 +350,42 @@ func (m Mapper) AddAttributeClaims(claims jwt.MapClaims, user *record.User, scop
 	}
 	if len(attributes) > 0 {
 		claims["attributes"] = attributes
+	}
+}
+
+// AddRoleClaims writes the roles claim when the scopes ask for it and at least one role qualifies
+// for this mapper's token switch and clientID (#1119 decisions 3 and 4). Unknown client identity
+// (clientID <= 0) never grants access to a restricted role. Matching identifiers are deduplicated
+// case-sensitively, sorted predictably, and omitted entirely when empty.
+func (m Mapper) AddRoleClaims(claims jwt.MapClaims, roles []Role, clientID int64, scopes []string) {
+	if !hasRolesScope(scopes) {
+		return
+	}
+
+	seen := make(map[string]struct{}, len(roles))
+	names := make([]string, 0, len(roles))
+	for _, entry := range roles {
+		if !m.Inclusion.includesRole(entry.Role) {
+			continue
+		}
+		if !entry.Role.VisibleToAllClients {
+			if clientID <= 0 || !slices.Contains(entry.VisibleClientIDs, clientID) {
+				continue
+			}
+		}
+		ident := entry.Role.RoleIdentifier
+		if ident == "" {
+			continue
+		}
+		if _, dup := seen[ident]; dup {
+			continue
+		}
+		seen[ident] = struct{}{}
+		names = append(names, ident)
+	}
+	if len(names) > 0 {
+		slices.Sort(names)
+		claims["roles"] = names
 	}
 }
 

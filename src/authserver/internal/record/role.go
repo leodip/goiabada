@@ -11,6 +11,7 @@ type Role struct {
 	Permissions          []Permission `db:"-"`
 	IncludeInIDToken     bool         `db:"include_in_id_token"`
 	IncludeInAccessToken bool         `db:"include_in_access_token"`
+	VisibleToAllClients  bool         `db:"visible_to_all_clients"`
 }
 
 // RoleHolderCounts is how many users, groups and clients hold one role directly (#1116 decision 17).

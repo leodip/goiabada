@@ -42,27 +42,30 @@ Ask only for what you use: the user sees the list on the consent screen, when th
 | `phone` | `phone_number` and `phone_number_verified` |
 | `groups` | `groups`, the identifiers of the user's groups |
 | `attributes` | `attributes`, the user's attributes and those of their groups, as keys and values |
+| `roles` | `roles`, the identifiers of the user's roles visible to this client |
 | `offline_access` | No claim. It gets your app an offline refresh token, which keeps working after the user's session expires. |
 
 A claim with no value is left out rather than sent empty: a user with no nickname has no `nickname`. `email_verified` and `phone_number_verified` are always sent with their scope, `address` only when some part of the address is set, and `picture` only when the user has a profile picture. `profile` is the admin console's base URL followed by `/account/profile`, the page where the user manages their own profile, so you can link users to it. `name` is the given, middle and family names, joined by spaces. When the given and family names are each written in Han, Hiragana, Katakana or Hangul, it's the family name followed by the given name, with no space, such as `山田太郎`. Two names written wholly in katakana keep the given name first. `locale` is the **Language and region** the user picked on their profile. Goiabada's own pages follow their [page language](/guides/customize-the-pages-and-emails/#how-the-language-is-chosen) instead.
 
 `phone_number` is in E.164, the calling code followed by the digits, such as `+351912345678` for a Portuguese number entered as `912 345 678`. The number is sent as the user entered it after the calling code, so a leading `0`, the way many countries dial at home, stays in the claim. A number that isn't valid E.164 is left out, such as one over 15 digits with its calling code, which the phone forms accept.
 
-`groups` lists only the groups set to be included, and `attributes` only the attributes set to be included: see [Users and groups](/concepts/users-and-groups/#groups).
+`groups` lists only the groups set to be included, and `attributes` only the attributes set to be included: see [Users and groups](/concepts/users-and-groups/#groups). `roles` lists only the user's roles—held directly or through a group—that are set to be included and visible to the client the token is issued to: see [Roles](/concepts/roles/). Ask for `openid roles` so your app can read them in the ID token or from `/userinfo`; asking for `roles` without `openid` can put `roles` in an access token for your APIs, without giving an ID token or access to `/userinfo`.
 
-`groups` and `attributes` are Goiabada's own. `offline_access` is defined by [OpenID Connect Core, section 11](https://openid.net/specs/openid-connect-core-1_0.html#OfflineAccess), and the rest by [section 5.4](https://openid.net/specs/openid-connect-core-1_0.html#ScopeClaims).
+`roles` follows the same consent policy as `groups`. When **Ask users for consent** is on, an earlier approval without `roles` doesn't cover it, so the user is asked again (and a [silent request](/concepts/glossary/#silent-request) gets `consent_required`). When **Ask users for consent** is off, asking for `roles` doesn't force a consent prompt on its own and silent sign-in can succeed. Once approved, consent to `roles` covers roles the user is given later and roles made visible to the client later.
+
+`groups`, `attributes` and `roles` are Goiabada's own. `offline_access` is defined by [OpenID Connect Core, section 11](https://openid.net/specs/openid-connect-core-1_0.html#OfflineAccess), and the rest by [section 5.4](https://openid.net/specs/openid-connect-core-1_0.html#ScopeClaims).
 
 ## Where the claims go
 
-Your app can read the claims in three places.
+Claims can appear in three places—your app reads them from `/userinfo` or the ID token, and an API named in `aud` reads them from a validated access token. Clients must treat access tokens as opaque.
 
-- **`/userinfo`** answers with the claims of every OpenID Connect scope in the access token you call it with. The token must carry `openid`.
+- **`/userinfo`** answers with the claims of every OpenID Connect scope in the access token your app calls it with. The token must carry `openid`.
 - **The ID token** carries them when **Include OpenID Connect claims in the ID token** is on, under **Admin**, **Tokens**. It's on in a new installation.
-- **The access token** carries them when **Include OpenID Connect claims in the access token** is on, on the same page, and the token carries `openid`. It's off in a new installation.
+- **The access token** carries them for your APIs when **Include OpenID Connect claims in the access token** is on, on the same page, and the token carries `openid`. It's off in a new installation.
 
 A client can override either setting on its own **Tokens** tab. Turn ID token claims off for a client that expects them only from `/userinfo`, as OpenID Connect describes when an access token is issued, or that needs a small ID token. Turn access token claims on when your API should read the user's details from the token without calling `/userinfo`.
 
-Neither setting decides `groups` and `attributes`. Each group and attribute has its own two settings instead: **Include in the access token** for the access token, and **Include in the ID token** for the ID token and `/userinfo`.
+Neither setting decides `groups`, `attributes` or `roles`. Each group, attribute and role has its own two settings instead: **Include in the access token** for the access token, and **Include in the ID token** for the ID token and `/userinfo`. Each role also chooses which clients may see its name.
 
 The claims about the sign-in itself, such as `sub`, `iss`, `aud`, `exp`, `auth_time` and `acr`, are always in the ID token. See [Tokens](/concepts/tokens/).
 

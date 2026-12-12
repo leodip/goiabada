@@ -2,28 +2,216 @@ package adminrolehandlers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 
+	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
+	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
+	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
+	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/sessionstore"
 )
 
-// roleDetailsGetAPI is what the role details page GET needs: the role with callerCan.
+const (
+	roleVisibilityAllClients      = "all_clients"
+	roleVisibilitySelectedClients = "selected_clients"
+)
+
+// roleDetailsGetAPI is what the role details page GET needs: the role with callerCan and
+// visibleClients, plus the names-only client lookup when an authorized editor can change it.
 type roleDetailsGetAPI interface {
 	GetRole(ctx context.Context, accessToken string, roleID int64) (*api.GetRoleResponse, error)
+	GetLookupClients(ctx context.Context, accessToken string) ([]api.LookupClientResponse, error)
 }
 
-// roleDetailsPostAPI is what the role details page POST needs: the role with callerCan and the
-// write.
+// roleDetailsPostAPI is what the role details page POST needs: the role with callerCan and
+// visibleClients, the names-only client lookup for redraws, and the write.
 type roleDetailsPostAPI interface {
 	GetRole(ctx context.Context, accessToken string, roleID int64) (*api.GetRoleResponse, error)
+	GetLookupClients(ctx context.Context, accessToken string) ([]api.LookupClientResponse, error)
 	UpdateRole(ctx context.Context, accessToken string, roleID int64, request *api.UpdateRoleRequest) (*api.RoleResponse, error)
+}
+
+type roleDetailsForm struct {
+	roleIdentifier               string
+	description                  string
+	includeInAccessToken         bool
+	includeInIDToken             bool
+	visibleToAllClients          bool
+	selectedClientIDs            map[int64]bool
+	expectedIncludeInAccessToken bool
+	expectedIncludeInIDToken     bool
+	expectedVisibleToAllClients  bool
+	expectedClientIDs            []int64
+}
+
+func storedRoleDetailsForm(role *api.RoleResponse) roleDetailsForm {
+	selected := make(map[int64]bool, len(role.ClientIDs))
+	for _, id := range role.ClientIDs {
+		selected[id] = true
+	}
+	expected := make([]int64, len(role.ClientIDs))
+	copy(expected, role.ClientIDs)
+	return roleDetailsForm{
+		roleIdentifier:               role.RoleIdentifier,
+		description:                  role.Description,
+		includeInAccessToken:         role.IncludeInAccessToken,
+		includeInIDToken:             role.IncludeInIDToken,
+		visibleToAllClients:          role.VisibleToAllClients,
+		selectedClientIDs:            selected,
+		expectedIncludeInAccessToken: role.IncludeInAccessToken,
+		expectedIncludeInIDToken:     role.IncludeInIDToken,
+		expectedVisibleToAllClients:  role.VisibleToAllClients,
+		expectedClientIDs:            expected,
+	}
+}
+
+func parsePostedVisibilityStrict(values []string) (bool, bool) {
+	if len(values) != 1 {
+		return false, false
+	}
+	switch values[0] {
+	case roleVisibilityAllClients:
+		return true, true
+	case roleVisibilitySelectedClients:
+		return false, true
+	default:
+		return false, false
+	}
+}
+
+func parsePostedBoolStrict(values []string) (bool, bool) {
+	if len(values) != 1 {
+		return false, false
+	}
+	switch values[0] {
+	case "true":
+		return true, true
+	case "false":
+		return false, true
+	default:
+		return false, false
+	}
+}
+
+func sameClientIDSet(a, b []int64) bool {
+	setA := make(map[int64]struct{}, len(a))
+	for _, id := range a {
+		setA[id] = struct{}{}
+	}
+	setB := make(map[int64]struct{}, len(b))
+	for _, id := range b {
+		setB[id] = struct{}{}
+	}
+	if len(setA) != len(setB) {
+		return false
+	}
+	for id := range setA {
+		if _, ok := setB[id]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func parsePostedClientIDsStrict(values []string) ([]int64, bool) {
+	ids := make([]int64, 0, len(values))
+	for _, value := range values {
+		id, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || id <= 0 {
+			return nil, false
+		}
+		ids = append(ids, id)
+	}
+	return ids, true
+}
+
+func loadVisibleClientChoices(
+	ctx context.Context,
+	apiClient roleDetailsGetAPI,
+	jwtInfo oauthclient.JWTInfo,
+	callerCanChange bool,
+	form roleDetailsForm,
+) ([]RoleVisibleClientChoice, error) {
+	if !jwtInfo.HasAbility(abilities.RolesWrite) || !callerCanChange || !jwtInfo.HasAbility(abilities.LookupClients) {
+		return []RoleVisibleClientChoice{}, nil
+	}
+	clients, err := apiClient.GetLookupClients(ctx, jwtInfo.TokenResponse.AccessToken)
+	if err != nil {
+		return nil, err
+	}
+	choices := make([]RoleVisibleClientChoice, 0, len(clients))
+	for _, client := range clients {
+		choices = append(choices, RoleVisibleClientChoice{
+			ID:          client.ID,
+			Identifier:  client.ClientIdentifier,
+			Description: client.Description,
+			Selected:    !form.visibleToAllClients && form.selectedClientIDs[client.ID],
+		})
+	}
+	sort.Slice(choices, func(i, j int) bool {
+		return choices[i].Identifier < choices[j].Identifier
+	})
+	return choices, nil
+}
+
+func sortedVisibleClients(clients []api.RoleVisibleClientResponse) []api.RoleVisibleClientResponse {
+	sorted := make([]api.RoleVisibleClientResponse, len(clients))
+	copy(sorted, clients)
+	sort.Slice(sorted, func(i, j int) bool {
+		return sorted[i].ClientIdentifier < sorted[j].ClientIdentifier
+	})
+	return sorted
+}
+
+func renderRoleDetails(
+	httpHelper HTTPHelper,
+	w http.ResponseWriter,
+	r *http.Request,
+	roleResp *api.GetRoleResponse,
+	form roleDetailsForm,
+	clientChoices []RoleVisibleClientChoice,
+	extra map[string]interface{},
+) {
+	role := &roleResp.Role
+	visibleClients := sortedVisibleClients(roleResp.VisibleClients)
+	expected := form.expectedClientIDs
+	if expected == nil {
+		expected = []int64{}
+	}
+
+	bind := map[string]interface{}{
+		"roleId":                       role.ID,
+		"storedRole":                   role,
+		"callerCan":                    roleResp.CallerCan,
+		"roleIdentifier":               form.roleIdentifier,
+		"description":                  form.description,
+		"includeInAccessToken":         form.includeInAccessToken,
+		"includeInIdToken":             form.includeInIDToken,
+		"visibleToAllClients":          form.visibleToAllClients,
+		"clients":                      clientChoices,
+		"visibleClients":               visibleClients,
+		"expectedIncludeInAccessToken": form.expectedIncludeInAccessToken,
+		"expectedIncludeInIdToken":     form.expectedIncludeInIDToken,
+		"expectedVisibleToAllClients":  form.expectedVisibleToAllClients,
+		"expectedClientIds":            expected,
+		"noVisibleClients":             !role.VisibleToAllClients && len(role.ClientIDs) == 0 && len(visibleClients) == 0,
+	}
+	for k, v := range extra {
+		bind[k] = v
+	}
+
+	if err := httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_roles_details.html", bind); err != nil {
+		httpHelper.InternalServerError(w, r, err)
+	}
 }
 
 func HandleDetailsGet(
@@ -60,7 +248,13 @@ func HandleDetailsGet(
 			httpHelper.NotFound(w, r)
 			return
 		}
-		role := &roleResp.Role
+
+		form := storedRoleDetailsForm(&roleResp.Role)
+		clientChoices, err := loadVisibleClientChoices(r.Context(), apiClient, jwtInfo, roleResp.CallerCan.Change, form)
+		if err != nil {
+			render.HandleAPIError(httpHelper, w, r, err)
+			return
+		}
 
 		sess, err := httpSession.Get(r, builtin.AdminConsoleSessionName)
 		if err != nil {
@@ -77,20 +271,8 @@ func HandleDetailsGet(
 			}
 		}
 
-		bind := map[string]interface{}{
-			"roleId":            role.ID,
-			"storedRole":        role,
-			"callerCan":         roleResp.CallerCan,
-			"roleIdentifier":    role.RoleIdentifier,
-			"description":       role.Description,
-			"savedSuccessfully": savedSuccessfully,
-		}
-
-		err = httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_roles_details.html", bind)
-		if err != nil {
-			httpHelper.InternalServerError(w, r, err)
-			return
-		}
+		renderRoleDetails(httpHelper, w, r, roleResp, form, clientChoices,
+			map[string]interface{}{"savedSuccessfully": savedSuccessfully})
 	}
 }
 
@@ -133,37 +315,147 @@ func HandleDetailsPost(
 		}
 		role := &roleResp.Role
 
-		rawIdentifier := r.FormValue("roleIdentifier")
-		rawDescription := r.FormValue("description")
+		if err = r.ParseForm(); err != nil {
+			httpHelper.InternalServerError(w, r, err)
+			return
+		}
+
+		rawIdentifier := r.PostFormValue("roleIdentifier")
+		rawDescription := r.PostFormValue("description")
 		roleIdentifier := strings.TrimSpace(rawIdentifier)
 		description := strings.TrimSpace(rawDescription)
+		includeInAccessToken := r.PostFormValue("includeInAccessToken") == "on"
+		includeInIDToken := r.PostFormValue("includeInIdToken") == "on"
 
-		renderError := func(message, errorField string) {
-			bind := map[string]interface{}{
-				"roleId":         role.ID,
-				"storedRole":     role,
-				"callerCan":      roleResp.CallerCan,
-				"roleIdentifier": rawIdentifier,
-				"description":    rawDescription,
-				"error":          message,
-				"errorField":     errorField,
+		redraw := func(resp *api.GetRoleResponse, form roleDetailsForm, message, errorField string) {
+			clientChoices, lookupErr := loadVisibleClientChoices(r.Context(), apiClient, jwtInfo, resp.CallerCan.Change, form)
+			if lookupErr != nil {
+				render.HandleAPIError(httpHelper, w, r, lookupErr)
+				return
 			}
+			extra := map[string]interface{}{"error": message}
+			if errorField != "" {
+				extra["errorField"] = errorField
+			}
+			renderRoleDetails(httpHelper, w, r, resp, form, clientChoices, extra)
+		}
 
-			renderErr := httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_roles_details.html", bind)
-			if renderErr != nil {
-				httpHelper.InternalServerError(w, r, renderErr)
+		storedForm := storedRoleDetailsForm(role)
+		visibleToAll, visibilityValid := parsePostedVisibilityStrict(r.PostForm["visibility"])
+		expectedVisibleToAll, expectedVisibilityOK := parsePostedVisibilityStrict(r.PostForm["expectedVisibility"])
+		expectedIncludeInAccessToken, expectedAccessOK := parsePostedBoolStrict(r.PostForm["expectedIncludeInAccessToken"])
+		expectedIncludeInIDToken, expectedIDOK := parsePostedBoolStrict(r.PostForm["expectedIncludeInIdToken"])
+		expectedClientIDs, expectedClientIDsOK := parsePostedClientIDsStrict(r.PostForm["expectedClientId"])
+		if expectedVisibilityOK && expectedVisibleToAll && len(expectedClientIDs) > 0 {
+			expectedClientIDsOK = false
+		}
+
+		var selectedClientIDs []int64
+		selectedOK := true
+		if visibilityValid && !visibleToAll {
+			selectedClientIDs, selectedOK = parsePostedClientIDsStrict(r.PostForm["clientId"])
+		} else {
+			selectedClientIDs = []int64{}
+		}
+
+		if !visibilityValid || !expectedVisibilityOK || !expectedClientIDsOK || !expectedAccessOK || !expectedIDOK || !selectedOK {
+			// Refuse missing or malformed visibility/expectation fields locally without calling
+			// UpdateRole, redrawing the stored visibility and its matching expectation together so
+			// malformed input can never widen a restricted role's visibility.
+			safeForm := roleDetailsForm{
+				roleIdentifier:               rawIdentifier,
+				description:                  rawDescription,
+				includeInAccessToken:         includeInAccessToken,
+				includeInIDToken:             includeInIDToken,
+				visibleToAllClients:          storedForm.visibleToAllClients,
+				selectedClientIDs:            storedForm.selectedClientIDs,
+				expectedIncludeInAccessToken: expectedIncludeInAccessToken,
+				expectedIncludeInIDToken:     expectedIncludeInIDToken,
+				expectedVisibleToAllClients:  storedForm.expectedVisibleToAllClients,
+				expectedClientIDs:            storedForm.expectedClientIDs,
 			}
+			if !expectedAccessOK {
+				safeForm.includeInAccessToken = storedForm.includeInAccessToken
+				safeForm.expectedIncludeInAccessToken = storedForm.expectedIncludeInAccessToken
+			}
+			if !expectedIDOK {
+				safeForm.includeInIDToken = storedForm.includeInIDToken
+				safeForm.expectedIncludeInIDToken = storedForm.expectedIncludeInIDToken
+			}
+			redraw(roleResp, safeForm, i18n.T(r.Context(), "adminconsole.admin_roles.details.error_invalid_visibility"), "")
+			return
+		}
+
+		selectedMap := make(map[int64]bool, len(selectedClientIDs))
+		for _, cid := range selectedClientIDs {
+			selectedMap[cid] = true
+		}
+		submittedForm := roleDetailsForm{
+			roleIdentifier:               rawIdentifier,
+			description:                  rawDescription,
+			includeInAccessToken:         includeInAccessToken,
+			includeInIDToken:             includeInIDToken,
+			visibleToAllClients:          visibleToAll,
+			selectedClientIDs:            selectedMap,
+			expectedIncludeInAccessToken: expectedIncludeInAccessToken,
+			expectedIncludeInIDToken:     expectedIncludeInIDToken,
+			expectedVisibleToAllClients:  expectedVisibleToAll,
+			expectedClientIDs:            expectedClientIDs,
+		}
+
+		accessSwitchChanged := includeInAccessToken != expectedIncludeInAccessToken
+		idSwitchChanged := includeInIDToken != expectedIncludeInIDToken
+		visibilityChanged := visibleToAll != expectedVisibleToAll ||
+			(!visibleToAll && !sameClientIDSet(selectedClientIDs, expectedClientIDs))
+
+		if visibilityChanged && expectedVisibleToAll != role.VisibleToAllClients {
+			// Another save changed the visibility mode (for example between All clients and an
+			// empty restricted selection, where both ID lists are empty) after the page loaded.
+			// Require review of the fresh stored state before saving a visibility change.
+			redraw(roleResp, storedForm, i18n.T(r.Context(), "adminconsole.refusal.concurrent_update"), "")
+			return
 		}
 
 		updateReq := &api.UpdateRoleRequest{
 			RoleIdentifier: roleIdentifier,
 			Description:    description,
 		}
+		if idSwitchChanged {
+			updateReq.IncludeInIDToken = &includeInIDToken
+		}
+		if accessSwitchChanged {
+			updateReq.IncludeInAccessToken = &includeInAccessToken
+		}
+		if visibilityChanged {
+			clientIDs := []int64{}
+			if !visibleToAll {
+				clientIDs = selectedClientIDs
+			}
+			updateReq.VisibleToAllClients = &visibleToAll
+			updateReq.ClientIDs = &clientIDs
+			updateReq.ExpectedClientIDs = &expectedClientIDs
+		}
 
 		_, err = apiClient.UpdateRole(r.Context(), jwtInfo.TokenResponse.AccessToken, id, updateReq)
 		if err != nil {
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
-				renderError(message, render.ErrorField(err, roleErrorFields))
+				var apiErr *apiclient.APIError
+				if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusConflict && apiErr.Code == "CONCURRENT_UPDATE" {
+					// Reload fresh stored state after a visibility conflict so the administrator
+					// reviews the current settings before saving again.
+					freshResp, reloadErr := apiClient.GetRole(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+					if reloadErr != nil {
+						render.HandleAPIError(httpHelper, w, r, reloadErr)
+						return
+					}
+					if freshResp == nil {
+						httpHelper.NotFound(w, r)
+						return
+					}
+					redraw(freshResp, storedRoleDetailsForm(&freshResp.Role), message, "")
+					return
+				}
+				redraw(roleResp, submittedForm, message, render.ErrorField(err, roleErrorFields))
 			})
 			return
 		}

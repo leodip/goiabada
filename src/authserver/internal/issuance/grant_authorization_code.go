@@ -90,7 +90,7 @@ func (t *TokenIssuer) mintAuthorizationCodeTokens(ctx context.Context, settings 
 	}
 
 	scopes := strings.Split(code.Scope, " ")
-	err = userclaims.LoadGroupsAndAttributes(ctx, t.database, nil, &code.User, scopes)
+	roles, err := userclaims.LoadGroupsAttributesAndRoles(ctx, t.database, nil, &code.User, scopes)
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +100,7 @@ func (t *TokenIssuer) mintAuthorizationCodeTokens(ctx context.Context, settings 
 	grantID := uuid.New()
 
 	// nil parent: this is the initial code exchange, so the code is the authorizing credential.
-	accessTokenStr, err := t.generateAccessToken(ctx, nil, settings, code, code.Scope, now, privKey, keyIdentifier, nil, grantID, dpopThumbprint)
+	accessTokenStr, err := t.generateAccessToken(ctx, nil, settings, code, roles, code.Scope, now, privKey, keyIdentifier, nil, grantID, dpopThumbprint)
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +110,7 @@ func (t *TokenIssuer) mintAuthorizationCodeTokens(ctx context.Context, settings 
 	// id_token ---------------------------------------------------------------------------
 
 	if slices.Contains(scopes, "openid") {
-		idTokenStr, idTokenErr := t.generateIDToken(ctx, nil, settings, code, code.Scope, now, privKey, keyIdentifier, nil)
+		idTokenStr, idTokenErr := t.generateIDToken(ctx, nil, settings, code, roles, code.Scope, now, privKey, keyIdentifier, nil)
 		if idTokenErr != nil {
 			return nil, idTokenErr
 		}

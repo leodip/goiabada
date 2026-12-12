@@ -193,6 +193,15 @@ func assertSeeded(t *testing.T, db *seedDB, cfg Config) string {
 	assert.Equal(t, []string{"authserver-administrator"}, roleIdentifiers,
 		"the first administrator holds authserver-administrator")
 
+	allRoles, err := db.GetAllRoles(ctx, nil)
+	require.NoError(t, err)
+	require.Len(t, allRoles, 5)
+	for _, role := range allRoles {
+		assert.Falsef(t, role.IncludeInIDToken, "seeded role %s starts with include_in_id_token off", role.RoleIdentifier)
+		assert.Falsef(t, role.IncludeInAccessToken, "seeded role %s starts with include_in_access_token off", role.RoleIdentifier)
+		assert.Truef(t, role.VisibleToAllClients, "seeded role %s starts visible to all clients", role.RoleIdentifier)
+	}
+
 	counts := db.counts(t)
 	assert.Equal(t, map[string]int{
 		"clients": 1, "redirect_uris": 1, "post_logout_redirect_uris": 1, "users": 1, "resources": 1, "permissions": 18,

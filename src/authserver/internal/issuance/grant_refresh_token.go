@@ -376,14 +376,14 @@ func (t *TokenIssuer) mintCodeRefreshTokens(ctx context.Context, tx *sql.Tx, set
 	}
 
 	scopes := strings.Split(scopeToUse, " ")
-	err = userclaims.LoadGroupsAndAttributes(ctx, t.database, tx, &code.User, scopes)
+	roles, err := userclaims.LoadGroupsAttributesAndRoles(ctx, t.database, tx, &code.User, scopes)
 	if err != nil {
 		return nil, err
 	}
 
 	// The PARENT refresh token is the authorizing credential here, not the code, and its family is
 	// the grant the access token names (#676 decision 1).
-	accessTokenStr, err := t.generateAccessToken(ctx, tx, settings, code, scopeToUse, now, privKey, keyIdentifier, parent,
+	accessTokenStr, err := t.generateAccessToken(ctx, tx, settings, code, roles, scopeToUse, now, privKey, keyIdentifier, parent,
 		parent.FirstRefreshTokenJTI, dpopThumbprint)
 	if err != nil {
 		return nil, err
@@ -394,7 +394,7 @@ func (t *TokenIssuer) mintCodeRefreshTokens(ctx context.Context, tx *sql.Tx, set
 	// id_token ---------------------------------------------------------------------------
 
 	if slices.Contains(scopes, "openid") {
-		idTokenStr, idTokenErr := t.generateIDToken(ctx, tx, settings, code, scopeToUse, now, privKey, keyIdentifier, parent)
+		idTokenStr, idTokenErr := t.generateIDToken(ctx, tx, settings, code, roles, scopeToUse, now, privKey, keyIdentifier, parent)
 		if idTokenErr != nil {
 			return nil, idTokenErr
 		}
@@ -458,7 +458,7 @@ func (t *TokenIssuer) mintROPCRefreshTokens(ctx context.Context, tx *sql.Tx, set
 	now := t.currentTime()
 
 	scopes := strings.Split(scopeToUse, " ")
-	err = userclaims.LoadGroupsAndAttributes(ctx, t.database, tx, &parent.User, scopes)
+	roles, err := userclaims.LoadGroupsAttributesAndRoles(ctx, t.database, tx, &parent.User, scopes)
 	if err != nil {
 		return nil, err
 	}
@@ -476,7 +476,7 @@ func (t *TokenIssuer) mintROPCRefreshTokens(ctx context.Context, tx *sql.Tx, set
 	// access_token -----------------------------------------------------------------------
 
 	// The parent refresh token authorizes this, not the reloaded user.
-	accessTokenStr, err := t.generateROPCAccessToken(ctx, tx, settings, ropcInput, scopeToUse, now, privKey, keyIdentifier, parent,
+	accessTokenStr, err := t.generateROPCAccessToken(ctx, tx, settings, ropcInput, roles, scopeToUse, now, privKey, keyIdentifier, parent,
 		parent.FirstRefreshTokenJTI)
 	if err != nil {
 		return nil, err
@@ -487,7 +487,7 @@ func (t *TokenIssuer) mintROPCRefreshTokens(ctx context.Context, tx *sql.Tx, set
 	// id_token ---------------------------------------------------------------------------
 
 	if slices.Contains(scopes, "openid") {
-		idTokenStr, idTokenErr := t.generateROPCIDToken(ctx, tx, settings, ropcInput, scopeToUse, now, privKey, keyIdentifier)
+		idTokenStr, idTokenErr := t.generateROPCIDToken(ctx, tx, settings, ropcInput, roles, scopeToUse, now, privKey, keyIdentifier)
 		if idTokenErr != nil {
 			return nil, idTokenErr
 		}
