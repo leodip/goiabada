@@ -37,6 +37,19 @@ func newBrowserSession(w http.ResponseWriter, r *http.Request, ceremonyStore Cer
 	return &browserSession{w: w, r: r, ceremonyStore: ceremonyStore}
 }
 
+// newRememberedBrowserReadingBrowserSession is newBrowserSession for a step that also reads any
+// presented __Host-authserver_remembered cookie without publishing or clearing cookies (#1169
+// decision 2, #1172 decision 8).
+func newRememberedBrowserReadingBrowserSession(w http.ResponseWriter, r *http.Request, ceremonyStore CeremonyStore,
+	rememberedBrowserCookie *RememberedBrowserCookie) *browserSession {
+	return &browserSession{
+		w:                       w,
+		r:                       r,
+		ceremonyStore:           ceremonyStore,
+		rememberedBrowserCookie: rememberedBrowserCookie,
+	}
+}
+
 // newSessionStartingBrowserSession is newBrowserSession for a step that also starts a user session.
 func newSessionStartingBrowserSession(w http.ResponseWriter, r *http.Request, ceremonyStore CeremonyStore,
 	deviceCookie *DeviceCookie, rememberedBrowserCookie *RememberedBrowserCookie,

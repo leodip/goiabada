@@ -459,7 +459,8 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 		o.compensateUnissuedOptIn(ctx, browser, authContext.UserID, optInResult, authTimeErr)
 		return CompletionResult{}, authTimeErr
 	}
-	authContext.AuthenticatedAt = &boundSession.AuthTime
+	projectedAuthTime := ceremony.ProjectedAuthTime(targetACRLevel, boundSession)
+	authContext.AuthenticatedAt = &projectedAuthTime
 
 	// Against the session this ceremony bound to, never the one the browser arrived with: the ACR is
 	// the higher of the two arguments, so the arrived-with session, another user's or this user's

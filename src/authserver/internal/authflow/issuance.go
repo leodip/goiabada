@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
+	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
@@ -13,6 +14,8 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/protocolvalidation"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
+	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/core/errs"
 )
 
@@ -46,33 +49,61 @@ type issuedTokens interface {
 	Issued(grantType oidc.GrantType)
 }
 
-// issuanceBrowser is every browser-session write Issuance makes: the restart's save and the clear
-// that ends the ceremony. The handler's per-request adapter satisfies it.
+// issuanceBrowser is every browser-session read and write Issuance makes: reading any presented
+// remembered-browser cookie, the restart's save, and the clear that ends the ceremony. The
+// handler's per-request adapter satisfies it.
 type issuanceBrowser interface {
 	stepTransitionBrowser
 	ceremonyClearer
+	ReadRememberedBrowserCookie() (rememberedbrowser.Secret, bool)
 }
 
 // Issuance is GET /auth/issue, reached once a ceremony is ready to issue (ready_to_issue_code). It
 // checks again what may have changed while the ceremony sat on a step, then issues an authorization
 // code or the implicit grant's tokens, bound to the browser's session. The route table builds one.
 type Issuance struct {
-	database     issuanceDatabase
-	codes        codeIssuer
-	tokens       implicitTokenIssuer
-	sessions     sessionValidity
-	scopes       scopeFilter
-	auditLogger  auditLogger
-	issuedTokens issuedTokens
+	database        issuanceDatabase
+	codes           codeIssuer
+	tokens          implicitTokenIssuer
+	sessions        sessionValidity
+	scopes          scopeFilter
+	auditLogger     auditLogger
+	issuedTokens    issuedTokens
+	rememberBrowser rememberbrowser.SignInPolicy
+	now             func() time.Time
 }
 
 // NewIssuance builds the operation over the database, the two issuers, the session validity check,
-// the scope filter, the audit log and the token metrics it uses.
+// the scope filter, the audit log, the token metrics, and the trusted remembered-browser policy it
+// uses.
 func NewIssuance(database issuanceDatabase, codes codeIssuer, tokens implicitTokenIssuer, sessions sessionValidity,
-	scopes scopeFilter, auditLogger auditLogger, issuedTokens issuedTokens) *Issuance {
+	scopes scopeFilter, auditLogger auditLogger, issuedTokens issuedTokens,
+	rememberBrowser rememberbrowser.SignInPolicy) *Issuance {
 
-	return &Issuance{database: database, codes: codes, tokens: tokens, sessions: sessions, scopes: scopes,
-		auditLogger: auditLogger, issuedTokens: issuedTokens}
+	return &Issuance{
+		database:        database,
+		codes:           codes,
+		tokens:          tokens,
+		sessions:        sessions,
+		scopes:          scopes,
+		auditLogger:     auditLogger,
+		issuedTokens:    issuedTokens,
+		rememberBrowser: rememberBrowser,
+	}
+}
+
+// WithNow configures the clock Issuance uses for its pre-transaction remembered-browser policy
+// check; nil uses time.Now().UTC().
+func (o *Issuance) WithNow(now func() time.Time) *Issuance {
+	o.now = now
+	return o
+}
+
+func (o *Issuance) currentTime() time.Time {
+	if o != nil && o.now != nil {
+		return o.now().UTC()
+	}
+	return time.Now().UTC()
 }
 
 // IssuanceResult is what Issuance.Run did. Exactly one of UnregisteredRedirect, InsecureRedirect,
@@ -148,8 +179,9 @@ func (o *Issuance) Run(ctx context.Context, browser issuanceBrowser, settings *r
 	}
 
 	var (
-		client         *record.Client
-		ambientSession *record.UserSession
+		client          *record.Client
+		ambientSession  *record.UserSession
+		presentedSecret rememberedbrowser.Secret
 		// scopeField is the field the issuer reads: ConsentedScope when the consent screen wrote one,
 		// else Scope. The narrowed scope is written back to it alone (#241 decision 2).
 		scopeField     *string
@@ -217,6 +249,14 @@ func (o *Issuance) Run(ctx context.Context, browser issuanceBrowser, settings *r
 			valid := o.sessions.HasValidUserSession(ambientSession, idleTimeout, maxLifetime, nil)
 			facts.sessionValid = &valid
 
+		case issuanceFactRememberedBrowser:
+			secret, hasCookie := browser.ReadRememberedBrowserCookie()
+			presentedSecret = secret
+			decision := o.evaluateRememberedBrowserIssuance(o.currentTime(), settings, client, authContext,
+				facts.user, ambientSession, hasCookie)
+			allowed := decision.Allowed
+			facts.rememberedBrowserAllowed = &allowed
+
 		case issuanceFactEffectiveScope:
 			scopeField = &authContext.Scope
 			if authContext.ConsentedScope != "" {
@@ -280,6 +320,9 @@ func (o *Issuance) Run(ctx context.Context, browser issuanceBrowser, settings *r
 		})
 		return answerClient(browser, authContext, client, "access_denied", userDisabledDescription), nil
 
+	case issuanceRefuseRememberedBrowserDenied:
+		return o.refuseRememberedBrowserDenied(ctx, browser, authContext, client, sessionIdentifier), nil
+
 	case issuanceRefuseHintMismatch:
 		return answerClient(browser, authContext, client, oidc.ErrorLoginRequired,
 			hintMismatchDescription), nil
@@ -323,7 +366,7 @@ func (o *Issuance) Run(ctx context.Context, browser issuanceBrowser, settings *r
 	if answer.outcome == issuanceIssueImplicit {
 		return o.issueImplicit(ctx, browser, settings, authContext, client, facts.user, ambientSession, sessionIdentifier)
 	}
-	return o.issueCode(ctx, browser, authContext, client, ambientSession, sessionIdentifier)
+	return o.issueCode(ctx, browser, settings, authContext, client, ambientSession, sessionIdentifier, presentedSecret)
 }
 
 // issuerScope is the scope the issuers read: ConsentedScope when the consent screen wrote one, else
@@ -437,6 +480,10 @@ func (o *Issuance) refuseUnusableSession(ctx context.Context, browser issuanceBr
 				"ceremony_user_id", authContext.UserID,
 				"acr_level", authContext.ACRLevel.String(),
 				"auth_methods", authContext.AuthMethods)
+		case sessionInvalid:
+			slog.WarnContext(ctx, "the session backing this silent ceremony is no longer valid under lock, returning login_required instead of issuing a code",
+				"ceremony_user_id", authContext.UserID,
+				"session_identifier", sessionIdentifier)
 		default:
 			slog.WarnContext(ctx, "the session backing this silent ceremony is gone, returning login_required instead of issuing a code",
 				"session_identifier", sessionIdentifier)
@@ -465,6 +512,10 @@ func (o *Issuance) refuseUnusableSession(ctx context.Context, browser issuanceBr
 			"ceremony_user_id", authContext.UserID,
 			"acr_level", authContext.ACRLevel.String(),
 			"auth_methods", authContext.AuthMethods)
+	case sessionInvalid:
+		slog.WarnContext(ctx, "the session backing this ceremony is no longer valid under lock, restarting level 1 instead of issuing a code",
+			"ceremony_user_id", authContext.UserID,
+			"session_identifier", sessionIdentifier)
 	default:
 		slog.WarnContext(ctx, "the session backing this ceremony is gone, restarting level 1 instead of issuing a code",
 			"session_identifier", sessionIdentifier)
@@ -474,24 +525,135 @@ func (o *Issuance) refuseUnusableSession(ctx context.Context, browser issuanceBr
 	return IssuanceResult{NextStep: "/auth/level1", SaveErr: saveStepTransition(browser, transition, authContext)}
 }
 
+// refuseRememberedBrowserDenied answers a marked optional grant whose remembered-browser skip
+// permission no longer holds while the user and session remain valid (#1172 decision 8):
+//   - prompt=none answers interaction_required ("Higher authentication level required")
+//   - interactive ceremonies restart at /auth/level1 with conditional remembered-browser save.
+func (o *Issuance) refuseRememberedBrowserDenied(ctx context.Context, browser issuanceBrowser,
+	authContext *ceremony.AuthContext, client *record.Client, sessionIdentifier string) IssuanceResult {
+
+	if authContext.HasPromptValue("none") {
+		slog.WarnContext(ctx, "remembered-browser skip permission no longer holds for this silent ceremony, returning interaction_required instead of issuing a grant",
+			"ceremony_user_id", authContext.UserID,
+			"client_identifier", authContext.Request().ClientID,
+			"session_identifier", sessionIdentifier)
+		return answerClient(browser, authContext, client, oidc.ErrorInteractionRequired,
+			"Higher authentication level required")
+	}
+
+	slog.WarnContext(ctx, "remembered-browser skip permission no longer holds for this ceremony, restarting level 1 instead of issuing a grant",
+		"ceremony_user_id", authContext.UserID,
+		"client_identifier", authContext.Request().ClientID,
+		"session_identifier", sessionIdentifier)
+	transition := captureRememberedBrowserTransition(authContext)
+	authContext.Restart()
+	return IssuanceResult{NextStep: "/auth/level1", SaveErr: saveStepTransition(browser, transition, authContext)}
+}
+
+func (o *Issuance) evaluateRememberedBrowserIssuance(now time.Time, settings *record.Settings,
+	client *record.Client, authContext *ceremony.AuthContext, user *record.User,
+	session *record.UserSession, hasCookie bool) rememberbrowser.Decision {
+
+	purpose := rememberbrowser.PurposeReuse
+	if authContext.Level1AuthCompleted {
+		purpose = rememberbrowser.PurposeIssueBoundSkip
+	}
+	matchesBinding := session != nil &&
+		session.RememberedBrowserManagementID.Valid &&
+		record.IsCanonicalRememberedBrowserManagementID(session.RememberedBrowserManagementID.String)
+	entry := rememberbrowser.EntryEvidence{
+		Present:               hasCookie,
+		Valid:                 hasCookie,
+		UserID:                user.ID,
+		MatchesSessionBinding: hasCookie && matchesBinding,
+	}
+	return o.rememberBrowser.Evaluate(rememberbrowser.EvaluationInput{
+		Purpose:          purpose,
+		Now:              now,
+		Settings:         settings,
+		Client:           client,
+		AuthContext:      authContext,
+		User:             user,
+		Session:          session,
+		OTPSetupRequired: authContext.OTPKeyURL != "",
+		Entry:            entry,
+	})
+}
+
+func (o *Issuance) newRememberedBrowserIssuanceCheck(settings *record.Settings, client *record.Client,
+	authContext *ceremony.AuthContext, presentedSecret rememberedbrowser.Secret) *issuance.RememberedBrowserIssuanceCheck {
+
+	purpose := rememberbrowser.PurposeReuse
+	if authContext.Level1AuthCompleted {
+		purpose = rememberbrowser.PurposeIssueBoundSkip
+	}
+	acSnapshot := *authContext
+	return &issuance.RememberedBrowserIssuanceCheck{
+		SettingsID:       settings.ID,
+		ClientRowID:      client.ID,
+		GateEnabled:      o.rememberBrowser.Enabled(),
+		OTPSetupRequired: acSnapshot.OTPKeyURL != "",
+		PresentedSecret:  presentedSecret,
+		EvaluatePolicy: func(now time.Time, lockedSettings *record.Settings, lockedClient *record.Client,
+			lockedUser *record.User, lockedSession *record.UserSession, entryConfirmed bool) bool {
+			entry := rememberbrowser.EntryEvidence{
+				Present: !presentedSecret.IsZero(),
+			}
+			if entryConfirmed && lockedUser != nil {
+				entry.Valid = true
+				entry.UserID = lockedUser.ID
+				entry.MatchesSessionBinding = true
+			}
+			return o.rememberBrowser.Evaluate(rememberbrowser.EvaluationInput{
+				Purpose:          purpose,
+				Now:              now,
+				Settings:         lockedSettings,
+				Client:           lockedClient,
+				AuthContext:      &acSnapshot,
+				User:             lockedUser,
+				Session:          lockedSession,
+				OTPSetupRequired: acSnapshot.OTPKeyURL != "",
+				Entry:            entry,
+			}).Allowed
+		},
+	}
+}
+
 // issueCode is the authorization code arm. In order:
 //
 //  1. Issues the code, bound to the browser's session (IssueAuthCodeTx). The issuer's transaction
 //     takes the session row before the insert, which orders the code against a termination of that
-//     session (#139), and asks the claim to a one-time code again under the user's row (#542). A
-//     session gone, a client gone or an authenticator removed by then is refuseUnusableSession's,
-//     answered after the issuer has rolled back; a client gone is the gone shape, and the
-//     responder's gates then withhold the redirect to a client that no longer exists (#248 part 5).
+//     session (#139), asks the claim to a one-time code again under the user's row (#542), and for
+//     marked optional codes rechecks policy, generations, session, cookie, and entry under
+//     decision 5's lock order (#1172 decision 8). Refusals are answered after the issuer has rolled
+//     back.
 //  2. Audits the code, after the commit; any other issuer failure is returned before it.
 //  3. Clears the ceremony. A failed clear withholds the code: it is stored only as a digest, so it
 //     reaches nobody, and a reload issues another (#248 part 6, #436).
-func (o *Issuance) issueCode(ctx context.Context, browser issuanceBrowser, authContext *ceremony.AuthContext,
-	client *record.Client, ambientSession *record.UserSession, sessionIdentifier string) (IssuanceResult, error) {
+func (o *Issuance) issueCode(ctx context.Context, browser issuanceBrowser, settings *record.Settings,
+	authContext *ceremony.AuthContext, client *record.Client, ambientSession *record.UserSession,
+	sessionIdentifier string, presentedSecret rememberedbrowser.Secret) (IssuanceResult, error) {
 
 	input := newCreateCodeInput(authContext, sessionIdentifier)
+	if isMarkedOptionalGrant(authContext.ACRLevel, authContext.AuthMethods) {
+		input.RememberedBrowser = o.newRememberedBrowserIssuanceCheck(settings, client, authContext, presentedSecret)
+	}
 	code, err := o.codes.IssueAuthCodeTx(ctx, input)
 	if errors.Is(err, otpcredential.ErrAuthenticatorRemoved) {
 		return o.refuseUnusableSession(ctx, browser, sessionAuthenticatorRemoved, authContext, client, ambientSession,
+			sessionIdentifier), nil
+	}
+	if errors.Is(err, issuance.ErrIssuingUserDisabled) {
+		o.auditLogger.Log(ctx, audit.EventUserDisabled, map[string]interface{}{
+			"user_id": authContext.UserID,
+		})
+		return answerClient(browser, authContext, client, "access_denied", userDisabledDescription), nil
+	}
+	if errors.Is(err, issuance.ErrIssuingRememberedBrowserDenied) {
+		return o.refuseRememberedBrowserDenied(ctx, browser, authContext, client, sessionIdentifier), nil
+	}
+	if errors.Is(err, issuance.ErrIssuingSessionInvalid) {
+		return o.refuseUnusableSession(ctx, browser, sessionInvalid, authContext, client, ambientSession,
 			sessionIdentifier), nil
 	}
 	req := authContext.Request()

@@ -1,6 +1,7 @@
 package rememberbrowser
 
 import (
+	"database/sql"
 	"testing"
 	"time"
 
@@ -167,6 +168,61 @@ func baseReuseInput() EvaluationInput {
 
 	return EvaluationInput{
 		Purpose:      PurposeReuse,
+		Now:          fixedNow,
+		CookieSecure: true,
+		Settings:     settings,
+		Client:       client,
+		AuthContext:  ac,
+		User:         user,
+		Session:      session,
+		Methods:      DefaultMethodAcceptance(),
+		Entry: EntryEvidence{
+			Present:               true,
+			Valid:                 true,
+			UserID:                user.ID,
+			MatchesSessionBinding: true,
+		},
+	}
+}
+
+func baseIssueBoundSkipInput() EvaluationInput {
+	settings := baseSettings()
+	client := baseClient()
+	user := baseUser()
+	req := baseAuthorizedRequest(client)
+	// Password verified 45 minutes ago (beyond the 30-minute pre-bind cap) while the bound
+	// session and remembered-browser entry remain valid through legal acceptance or consent.
+	pwdAt := fixedNow.Add(-45 * time.Minute)
+	session := &record.UserSession{
+		ID:                            101,
+		SessionIdentifier:             "sess-bound-101",
+		UserID:                        user.ID,
+		Started:                       pwdAt,
+		LastAccessed:                  fixedNow.Add(-2 * time.Minute),
+		AuthTime:                      pwdAt,
+		PasswordAuthTime:              pwdAt,
+		ACRLevel:                      record.ACRLevel2Optional,
+		AuthMethods:                   oidc.AuthMethodPassword.String() + " " + oidc.AMRRememberedBrowser,
+		AuthStateGeneration:           user.AuthStateGeneration,
+		OTPConfigGeneration:           user.OTPConfigGeneration,
+		RememberedBrowserManagementID: sql.NullString{String: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Valid: true},
+	}
+
+	ac := ceremony.NewAuthContext(req)
+	ac.RecordPasswordVerified(user, pwdAt, nil)
+	ac.ACRLevel = record.ACRLevel2Optional
+	ac.AuthMethods = session.AuthMethods
+	ac.AuthenticatedAt = &pwdAt
+	ac.RememberBrowserSpent = true
+	bound, ok := ac.NewRememberBrowserBoundSkip(session)
+	if !ok {
+		panic("baseIssueBoundSkipInput failed to construct bound skip snapshot")
+	}
+	ac.RememberBrowserBoundSkip = bound
+	ac.AuthState = ceremony.AuthStateReadyToIssueCode
+
+	return EvaluationInput{
+		Purpose:      PurposeIssueBoundSkip,
 		Now:          fixedNow,
 		CookieSecure: true,
 		Settings:     settings,
@@ -1775,6 +1831,249 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 			},
 			want: Decision{Allowed: false, Reason: ReasonSessionBindingMismatch, LifetimeDays: 0},
 		},
+		{
+			name: "Reuse denied when adopted ceremony AuthenticatedAt differs from session AuthTime",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				drifted := in.Session.AuthTime.Add(time.Microsecond)
+				in.AuthContext.AuthenticatedAt = &drifted
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonAdoptedSessionStale, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse still rejects fresh password attempts even when bound skip snapshot is present",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.Purpose = PurposeReuse
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonFreshPasswordAttempt, LifetimeDays: 0},
+		},
+		{
+			name:  "IssueBoundSkip allowed beyond 30-minute pre-bind password cap while session and entry remain valid",
+			build: baseIssueBoundSkipInput,
+			want:  Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip allows sub-microsecond timestamp precision match (#538)",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.Session.AuthTime = in.Session.AuthTime.Add(500 * time.Nanosecond)
+				in.Session.PasswordAuthTime = in.Session.PasswordAuthTime.Add(500 * time.Nanosecond)
+				return in
+			},
+			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied on non-ready_to_issue_code state",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.AuthContext.AuthState = ceremony.AuthStateRequiresConsent
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonInvalidAuthState, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied for prompt=none",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				req := in.AuthContext.Request()
+				req.Prompt = "none"
+				ac := ceremony.NewAuthContext(req)
+				ac.RecordPasswordVerified(in.User, *in.AuthContext.PasswordVerifiedAt, nil)
+				ac.ACRLevel = record.ACRLevel2Optional
+				ac.AuthMethods = in.Session.AuthMethods
+				ac.AuthenticatedAt = in.AuthContext.AuthenticatedAt
+				ac.RememberBrowserSpent = true
+				ac.RememberBrowserBoundSkip = in.AuthContext.RememberBrowserBoundSkip
+				ac.AuthState = ceremony.AuthStateReadyToIssueCode
+				in.AuthContext = ac
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonPromptNone, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when Level1AuthCompleted is false (adopted SSO must use PurposeReuse)",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.AuthContext.Level1AuthCompleted = false
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonPasswordNotVerifiedInAttempt, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when bound snapshot is missing",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.AuthContext.RememberBrowserBoundSkip = nil
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonBoundSkipMissing, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when ceremony user mismatches user",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.AuthContext.UserID = 999
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonUserMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when session is missing",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.Session = nil
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionMissing, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when session belongs to foreign user",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.Session.UserID = 999
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionForeignOwner, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when session is expired",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.Session.LastAccessed = fixedNow.Add(-2 * time.Hour)
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionInvalid, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when auth state generation moved",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.User.AuthStateGeneration++
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonAuthStateGenerationMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when password auth state generation is missing",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.AuthContext.PasswordAuthStateGeneration = nil
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonAuthStateGenerationMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when OTP config generation moved",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.User.OTPConfigGeneration++
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonOTPConfigGenerationMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when password OTP config generation is missing",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.AuthContext.PasswordOTPConfigGeneration = nil
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonOTPConfigGenerationMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when live session was lowered to level 1",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.Session.ACRLevel = record.ACRLevel1
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionNotOptional, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when live session methods are no longer canonical remembered_browser",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.Session.AuthMethods = "pwd otp"
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when bind permission was not spent",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.AuthContext.RememberBrowserSpent = false
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonBoundSkipMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when unspent pending skip remains beside bound snapshot",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				ref, _ := ceremony.NewOpaqueSkipReference(map[string]any{"management_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"})
+				in.AuthContext.RememberBrowserSkip = &ceremony.RememberBrowserSkip{AttemptID: "att-1", Reference: ref}
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonBoundSkipMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when session identifier differs from bound snapshot",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.Session.SessionIdentifier = "sess-other"
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonBoundSkipMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when session management ID association differs from bound snapshot",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.Session.RememberedBrowserManagementID = sql.NullString{String: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", Valid: true}
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonBoundSkipMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when live session auth_time moved by exact microsecond",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.Session.AuthTime = in.Session.AuthTime.Add(time.Microsecond)
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonBoundSkipMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when live session password_auth_time moved by exact microsecond",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.Session.PasswordAuthTime = in.Session.PasswordAuthTime.Add(time.Microsecond)
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonBoundSkipMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when entry is missing",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.Entry = EntryEvidence{}
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonEntryMissing, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when session binding does not match entry",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.Entry.MatchesSessionBinding = false
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionBindingMismatch, LifetimeDays: 0},
+		},
 	}
 
 	for _, tc := range testCases {
@@ -1793,6 +2092,7 @@ func TestPurposeAndReason_String(t *testing.T) {
 	assert.Equal(t, "create", PurposeCreate.String())
 	assert.Equal(t, "new_skip", PurposeNewSkip.String())
 	assert.Equal(t, "reuse", PurposeReuse.String())
+	assert.Equal(t, "issue_bound_skip", PurposeIssueBoundSkip.String())
 	assert.Empty(t, Purpose(0).String())
 	assert.Empty(t, Purpose(99).String())
 
@@ -1836,6 +2136,11 @@ func TestGate_ClosedDefaultAndEnabled(t *testing.T) {
 		{
 			name:  "reuse with existing marked session and matching entry",
 			input: baseReuseInput,
+			want:  Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 0},
+		},
+		{
+			name:  "issue bound skip with fresh password bound snapshot and matching entry",
+			input: baseIssueBoundSkipInput,
 			want:  Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 0},
 		},
 	}

@@ -349,16 +349,19 @@ func buildConsentPost(d consentPostDeps) http.HandlerFunc {
 
 // issueGetDeps.tokenMetrics left out is a recorder over a registry of its own (testTokenMetrics).
 type issueGetDeps struct {
-	pageRenderer        PageRenderer
-	ceremonyStore       CeremonyStore
-	templateFS          fs.FS
-	codeIssuer          CodeIssuer
-	implicitTokenIssuer ImplicitTokenIssuer
-	database            *datamocks.Database
-	auditLogger         AuditLogger
-	userSessionManager  UserSessionManager
-	permissionChecker   PermissionChecker
-	tokenMetrics        *tokenmetrics.Recorder
+	pageRenderer            PageRenderer
+	ceremonyStore           CeremonyStore
+	templateFS              fs.FS
+	codeIssuer              CodeIssuer
+	implicitTokenIssuer     ImplicitTokenIssuer
+	database                *datamocks.Database
+	auditLogger             AuditLogger
+	userSessionManager      UserSessionManager
+	permissionChecker       PermissionChecker
+	tokenMetrics            *tokenmetrics.Recorder
+	rememberBrowser         *rememberbrowser.SignInPolicy
+	rememberedBrowserCookie *RememberedBrowserCookie
+	now                     func() time.Time
 }
 
 func buildIssueGet(d issueGetDeps) http.HandlerFunc {
@@ -366,11 +369,19 @@ func buildIssueGet(d issueGetDeps) http.HandlerFunc {
 	if tokenMetrics == nil {
 		tokenMetrics = testTokenMetrics()
 	}
+	rememberBrowser := rememberbrowser.ClosedSignInPolicy(false)
+	if d.rememberBrowser != nil {
+		rememberBrowser = *d.rememberBrowser
+	}
+	rbCookie := d.rememberedBrowserCookie
+	if rbCookie == nil {
+		rbCookie = NewRememberedBrowserCookie(rememberBrowser.TrustedInputs().CookieSecure).WithClock(d.now)
+	}
 	return HandleIssueGet(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
 		testClientErrorResponder(d.database, d.pageRenderer, d.templateFS),
-		d.pageRenderer, d.ceremonyStore,
+		d.pageRenderer, d.ceremonyStore, rbCookie,
 		authflow.NewIssuance(d.database, d.codeIssuer, d.implicitTokenIssuer, d.userSessionManager,
-			d.permissionChecker, d.auditLogger, tokenMetrics))
+			d.permissionChecker, d.auditLogger, tokenMetrics, rememberBrowser).WithNow(d.now))
 }
 
 // noNotices is the notifier a test that is not about notices builds with: it sends nothing.

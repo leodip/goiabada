@@ -169,7 +169,8 @@ func (o *SilentAuthentication) Run(ctx context.Context, browser authorizeBrowser
 	if userSession.AuthTime.IsZero() {
 		return SilentAuthenticationResult{}, errs.Errorf("user session %v has no auth time", userSession.ID)
 	}
-	authContext.AuthenticatedAt = &userSession.AuthTime
+	projectedAuthTime := ceremony.ProjectedAuthTime(facts.Target, userSession)
+	authContext.AuthenticatedAt = &projectedAuthTime
 
 	err := authContext.SetACRLevel(facts.Target, userSession)
 	if err != nil {

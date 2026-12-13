@@ -1,7 +1,7 @@
 // Package rememberbrowser holds the side-effect-free remembered-browser sign-in policy (#1168
-// decisions 6-8): freezing the immutable authorization ceiling (RememberBrowserMaxDays) after
-// request validation and evaluating eligibility with typed reasons across the four purposes
-// (offer, create, new skip, and reuse).
+// decisions 6-8, #1172 decision 8): freezing the immutable authorization ceiling
+// (RememberBrowserMaxDays) after request validation and evaluating eligibility with typed reasons
+// across the five purposes (offer, create, new skip, reuse, and bound-skip issuance).
 package rememberbrowser
 
 import (
@@ -36,6 +36,7 @@ const (
 	PurposeCreate
 	PurposeNewSkip
 	PurposeReuse
+	PurposeIssueBoundSkip
 )
 
 // String returns a stable label for the purpose, or "" for an unknown value.
@@ -49,6 +50,8 @@ func (p Purpose) String() string {
 		return "new_skip"
 	case PurposeReuse:
 		return "reuse"
+	case PurposeIssueBoundSkip:
+		return "issue_bound_skip"
 	default:
 		return ""
 	}
@@ -118,6 +121,8 @@ const (
 	ReasonSessionNotOptional
 	ReasonSessionNotMarkedRememberedBrowser
 	ReasonAdoptedSessionStale
+	ReasonBoundSkipMissing
+	ReasonBoundSkipMismatch
 
 	ReasonEntryMissing
 	ReasonEntryInvalid
@@ -230,6 +235,10 @@ func (r Reason) String() string {
 		return "session_not_marked_remembered_browser"
 	case ReasonAdoptedSessionStale:
 		return "adopted_session_stale"
+	case ReasonBoundSkipMissing:
+		return "bound_skip_missing"
+	case ReasonBoundSkipMismatch:
+		return "bound_skip_mismatch"
 	case ReasonEntryMissing:
 		return "entry_missing"
 	case ReasonEntryInvalid:
@@ -572,11 +581,11 @@ func FreezeMaxDays(in AuthorizationCeilingInput) Decision {
 // Evaluate decides whether the named remembered-browser purpose is allowed from trusted current
 // facts and the frozen authorization request (#1168 decisions 6-8). It performs no I/O and
 // mutates no state; callers receive a typed reason and, for PurposeOffer and PurposeCreate, the
-// bounded lifetime min(frozen, current) in whole days. PurposeNewSkip and PurposeReuse always
-// return LifetimeDays 0 because neither creates nor extends an entry.
+// bounded lifetime min(frozen, current) in whole days. PurposeNewSkip, PurposeReuse, and
+// PurposeIssueBoundSkip always return LifetimeDays 0 because none creates or extends an entry.
 func Evaluate(in EvaluationInput) Decision {
 	switch in.Purpose {
-	case PurposeOffer, PurposeCreate, PurposeNewSkip, PurposeReuse:
+	case PurposeOffer, PurposeCreate, PurposeNewSkip, PurposeReuse, PurposeIssueBoundSkip:
 	default:
 		return deny(ReasonUnknownPurpose)
 	}
@@ -742,11 +751,84 @@ func Evaluate(in EvaluationInput) Decision {
 			if in.AuthContext.AdoptedSessionAuthTime == nil ||
 				in.AuthContext.AdoptedSessionAuthTime.IsZero() ||
 				!sameAuthInstant(in.Session.AuthTime, *in.AuthContext.AdoptedSessionAuthTime) ||
+				(in.AuthContext.AuthenticatedAt != nil &&
+					(in.AuthContext.AuthenticatedAt.IsZero() || !sameAuthInstant(in.Session.AuthTime, *in.AuthContext.AuthenticatedAt))) ||
 				in.AuthContext.ACRLevel != record.ACRLevel2Optional ||
 				!isRememberedBrowserSessionMethods(in.AuthContext.AuthMethods) ||
 				in.AuthContext.AuthMethods != in.Session.AuthMethods {
 				return deny(ReasonAdoptedSessionStale)
 			}
+		}
+		if reason := checkEntryOwnership(in.Entry, in.User.ID); reason != ReasonAllowed {
+			return deny(reason)
+		}
+		if !in.Entry.MatchesSessionBinding {
+			return deny(ReasonSessionBindingMismatch)
+		}
+		return Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 0}
+
+	case PurposeIssueBoundSkip:
+		if in.AuthContext.AuthState != ceremony.AuthStateReadyToIssueCode {
+			return deny(ReasonInvalidAuthState)
+		}
+		if in.AuthContext.UserID == 0 || in.AuthContext.UserID != in.User.ID {
+			return deny(ReasonUserMismatch)
+		}
+		if !in.AuthContext.Level1AuthCompleted {
+			return deny(ReasonPasswordNotVerifiedInAttempt)
+		}
+		bound := in.AuthContext.RememberBrowserBoundSkip
+		if bound == nil {
+			return deny(ReasonBoundSkipMissing)
+		}
+		if in.Session == nil {
+			return deny(ReasonSessionMissing)
+		}
+		if in.Session.UserID == 0 || in.Session.UserID != in.User.ID || !in.AuthContext.OwnsSession(in.Session) {
+			return deny(ReasonSessionForeignOwner)
+		}
+		if in.Session.AuthTime.IsZero() || in.Session.PasswordAuthTime.IsZero() {
+			return deny(ReasonSessionInvalid)
+		}
+		idleTimeout, maxLifetime := in.Settings.UserSessionLifetimes(in.Session)
+		if !in.Session.IsValid(in.Now, idleTimeout, maxLifetime, nil) {
+			return deny(ReasonSessionInvalid)
+		}
+		if in.Session.AuthStateGeneration != in.User.AuthStateGeneration ||
+			in.AuthContext.AuthStateGeneration != in.User.AuthStateGeneration ||
+			in.AuthContext.PasswordAuthStateGeneration == nil ||
+			*in.AuthContext.PasswordAuthStateGeneration != in.User.AuthStateGeneration ||
+			bound.AuthStateGeneration == nil ||
+			*bound.AuthStateGeneration != in.User.AuthStateGeneration {
+			return deny(ReasonAuthStateGenerationMismatch)
+		}
+		if in.Session.OTPConfigGeneration != in.User.OTPConfigGeneration ||
+			in.AuthContext.OTPConfigGeneration == nil ||
+			*in.AuthContext.OTPConfigGeneration != in.User.OTPConfigGeneration ||
+			in.AuthContext.PasswordOTPConfigGeneration == nil ||
+			*in.AuthContext.PasswordOTPConfigGeneration != in.User.OTPConfigGeneration ||
+			bound.OTPConfigGeneration == nil ||
+			*bound.OTPConfigGeneration != in.User.OTPConfigGeneration {
+			return deny(ReasonOTPConfigGenerationMismatch)
+		}
+		if in.Session.ACRLevel != record.ACRLevel2Optional {
+			return deny(ReasonSessionNotOptional)
+		}
+		if !isRememberedBrowserSessionMethods(in.Session.AuthMethods) {
+			return deny(ReasonSessionNotMarkedRememberedBrowser)
+		}
+		if !in.AuthContext.RememberBrowserSpent ||
+			in.AuthContext.RememberBrowserOffer != nil ||
+			in.AuthContext.RememberBrowserOptIn != nil ||
+			in.AuthContext.RememberBrowserSkip != nil ||
+			!bound.ValidForContext(in.AuthContext) ||
+			bound.UserID != in.User.ID ||
+			bound.SessionIdentifier != in.Session.SessionIdentifier ||
+			!in.Session.RememberedBrowserManagementID.Valid ||
+			in.Session.RememberedBrowserManagementID.String != bound.ManagementID ||
+			!sameAuthInstant(in.Session.PasswordAuthTime, bound.PasswordVerifiedAt) ||
+			!sameAuthInstant(in.Session.AuthTime, bound.AuthenticatedAt) {
+			return deny(ReasonBoundSkipMismatch)
 		}
 		if reason := checkEntryOwnership(in.Entry, in.User.ID); reason != ReasonAllowed {
 			return deny(reason)

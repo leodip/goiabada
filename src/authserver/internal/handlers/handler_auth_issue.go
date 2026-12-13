@@ -26,6 +26,7 @@ func HandleIssueGet(
 	responder *ClientErrorResponder,
 	pageRenderer PageRenderer,
 	ceremonyStore CeremonyStore,
+	rememberedBrowserCookie *RememberedBrowserCookie,
 	issuanceStep *authflow.Issuance,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -35,8 +36,9 @@ func HandleIssueGet(
 		}
 
 		sessionIdentifier, _ := reqctx.SessionIdentifierFrom(r.Context())
-		result, err := issuanceStep.Run(r.Context(), newBrowserSession(w, r, ceremonyStore), settings, authContext,
-			sessionIdentifier)
+		result, err := issuanceStep.Run(r.Context(),
+			newRememberedBrowserReadingBrowserSession(w, r, ceremonyStore, rememberedBrowserCookie),
+			settings, authContext, sessionIdentifier)
 		if err != nil {
 			pageRenderer.InternalServerError(w, r, err)
 			return

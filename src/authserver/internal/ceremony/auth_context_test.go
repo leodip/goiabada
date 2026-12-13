@@ -603,6 +603,60 @@ func TestSetACRLevel_InvalidSessionACRReturnsError(t *testing.T) {
 	assert.Empty(t, ac.ACRLevel, "the ACR must not be set when the session level cannot be parsed")
 }
 
+// TestSetACRLevel_Level1TargetProjectsLevel1ForMarkedSession pins #1172 decision 6: a level 1
+// target reusing a valid remembered-browser marked session projects urn:goiabada:level1 onto the
+// ceremony without altering the session proof or stripping remembered_browser from AuthMethods,
+// while genuine optional and mandatory sessions continue to take ACRMax.
+func TestSetACRLevel_Level1TargetProjectsLevel1ForMarkedSession(t *testing.T) {
+	t.Run("level 1 target with marked optional session projects level 1 and keeps session untouched", func(t *testing.T) {
+		session := &record.UserSession{
+			ACRLevel:    record.ACRLevel2Optional,
+			AuthMethods: oidc.AuthMethodPassword.String() + " " + oidc.AMRRememberedBrowser,
+		}
+		ac := &AuthContext{
+			AuthMethods: session.AuthMethods,
+		}
+
+		err := ac.SetACRLevel(record.ACRLevel1, session)
+
+		require.NoError(t, err)
+		assert.Equal(t, record.ACRLevel1, ac.ACRLevel,
+			"level 1 target on a marked session must project urn:goiabada:level1 rather than lending optional assurance")
+		assert.Equal(t, "pwd remembered_browser", ac.AuthMethods,
+			"projection must preserve the remembered_browser marker on AuthMethods")
+		assert.Equal(t, record.ACRLevel2Optional, session.ACRLevel,
+			"projection must not downgrade the session row")
+		assert.Equal(t, "pwd remembered_browser", session.AuthMethods,
+			"projection must not mutate session AuthMethods")
+	})
+
+	t.Run("level 1 target with genuine pwd+otp optional session still takes ACRMax", func(t *testing.T) {
+		session := &record.UserSession{
+			ACRLevel:    record.ACRLevel2Optional,
+			AuthMethods: "pwd otp",
+		}
+		ac := &AuthContext{AuthMethods: session.AuthMethods}
+
+		err := ac.SetACRLevel(record.ACRLevel1, session)
+
+		require.NoError(t, err)
+		assert.Equal(t, record.ACRLevel2Optional, ac.ACRLevel)
+	})
+
+	t.Run("level 2 optional target with marked optional session keeps level 2 optional", func(t *testing.T) {
+		session := &record.UserSession{
+			ACRLevel:    record.ACRLevel2Optional,
+			AuthMethods: oidc.AuthMethodPassword.String() + " " + oidc.AMRRememberedBrowser,
+		}
+		ac := &AuthContext{AuthMethods: session.AuthMethods}
+
+		err := ac.SetACRLevel(record.ACRLevel2Optional, session)
+
+		require.NoError(t, err)
+		assert.Equal(t, record.ACRLevel2Optional, ac.ACRLevel)
+	})
+}
+
 // =============================================================================
 // Tests for OwnsSession
 //

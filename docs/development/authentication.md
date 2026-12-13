@@ -1334,13 +1334,14 @@ trusted policy inputs (#1172 decisions 1 and 11), the stored policy and side-eff
   permission (ordinary `GetTargetACRLevel` fallback stays unchanged).
 - **Shared decision and reuse distinction (`rememberbrowser.Evaluate`):** one side-effect-free
   decision with explicit `Purpose` (`PurposeOffer`, `PurposeCreate`, `PurposeNewSkip`,
-  `PurposeReuse`) and typed `Reason`, applying the same rules to administrators and ordinary users
-  alike. Every purpose rechecks the frozen ceiling (1–90) and current transport, deployment,
-  client, method-acceptance, forced-step-up and request conditions (so an in-flight disable or
-  client-default change suppresses eligibility without retargeting the ceremony, and a later enable
-  cannot open a closed request), plus a matching enabled account, `id_token_hint` subject match
-  when present, and an already enrolled usable TOTP (`OTPEnabled`, non-empty `OTPSecretEncrypted`,
-  `!OTPAuthenticatorDisabled()`, and no required setup or pending `OTPKeyURL`):
+  `PurposeReuse`, `PurposeIssueBoundSkip`) and typed `Reason`, applying the same rules to
+  administrators and ordinary users alike. Every purpose rechecks the frozen ceiling (1–90) and
+  current transport, deployment, client, method-acceptance, forced-step-up and request conditions
+  (so an in-flight disable or client-default change suppresses eligibility without retargeting the
+  ceremony, and a later enable cannot open a closed request), plus a matching enabled account,
+  `id_token_hint` subject match when present, and an already enrolled usable TOTP (`OTPEnabled`,
+  non-empty `OTPSecretEncrypted`, `!OTPAuthenticatorDisabled()`, and no required setup or pending
+  `OTPKeyURL`):
   - `PurposeOffer`: at `level2_otp` after this attempt verified the user's password
     (`Level1AuthCompleted`, matching `UserID`, `AuthStateGeneration`, `OTPConfigGeneration`,
     `PasswordAuthStateGeneration` and `PasswordOTPConfigGeneration`, within the 30-minute
@@ -1362,12 +1363,23 @@ trusted policy inputs (#1172 decisions 1 and 11), the stored policy and side-eff
     values such as `otp` or `recovery_code` earn no credit, #1172 decision 6), plus the matching
     still-valid entry and session binding (`MatchesSessionBinding`); when the ceremony has already
     adopted a session, the adopted snapshot must still match the current authentication (present
-    non-zero `AdoptedSessionAuthTime` within #538's microsecond precision, `level2_optional`, and
-    matching canonical marked methods); the only purpose allowed under `prompt=none`; returns
-    `LifetimeDays = 0` (no reuse extends an entry). Denial leaves ordinary policy in charge,
-    including optional password-only sign-in without enrollment, reuse of genuine stronger sessions
-    (`pwd otp` / `pwd recovery_code`), and ordinary silent outcomes (`login_required`,
-    `interaction_required`).
+    non-zero `AdoptedSessionAuthTime` and any non-nil `AuthenticatedAt` within #538's microsecond
+    precision, `level2_optional`, and matching canonical marked methods); the only purpose allowed
+    under `prompt=none`; returns `LifetimeDays = 0` (no reuse extends an entry). Denial leaves
+    ordinary policy in charge, including optional password-only sign-in without enrollment, reuse
+    of genuine stronger sessions (`pwd otp` / `pwd recovery_code`), and ordinary silent outcomes
+    (`login_required`, `interaction_required`).
+  - `PurposeIssueBoundSkip`: dedicated issuance purpose for a ceremony that verified its own
+    password and bound a confirmed new skip (#1172 decision 8). Requires `ready_to_issue_code`,
+    `Level1AuthCompleted`, spent bind permission (`RememberBrowserSpent` with no unspent offer,
+    opt-in, or skip), a non-nil `RememberBrowserBoundSkip` snapshot matching the live owned valid
+    `level2_optional` session (`UserID`, `SessionIdentifier`, canonical `pwd remembered_browser`
+    methods, `PasswordVerifiedAt`/`AuthenticatedAt` against session `PasswordAuthTime`/`AuthTime`
+    at #538's microsecond precision, canonical `RememberedBrowserManagementID`, and both current
+    and original password generations against live rows), and a matching still-valid entry and
+    session binding. Unlike `PurposeNewSkip`, it does not reapply the 30-minute
+    `PasswordProofMaxAge` cap (so legal acceptance or consent may exceed 30 minutes while session
+    and entry stay valid); it forbids `prompt=none` and returns `LifetimeDays = 0`.
 - **Future private marker (`oidc.AMRRememberedBrowser = "remembered_browser"`):** declared
   separately from `oidc.AuthMethod`, outside selectable or proof-bearing methods. It contributes
   zero factor kinds, supplies no enrollment or last allowed method for lockout checks, earns no
@@ -1391,10 +1403,11 @@ trusted policy inputs (#1172 decisions 1 and 11), the stored policy and side-eff
   `OTPConfigGeneration`, so legacy ceremonies decoded without them or attempts whose authenticator
   generation moved after password verification confer no remembered-browser exception.
 - **Tagged attempt fields and opaque skip carrier:** `RememberBrowserRevision`,
-  `RememberBrowserOffer`, `RememberBrowserOptIn`, `RememberBrowserSkip`, and `RememberBrowserSpent`
-  are additive explicitly JSON-tagged attempt fields encoded flat in the ceremony JSON, preserving
-  all existing keys and adding no `AuthState`. `AuthContext.Restart()` clears all of them and both
-  password-generation pointers while leaving the immutable `Request` intact.
+  `RememberBrowserOffer`, `RememberBrowserOptIn`, `RememberBrowserSkip`, `RememberBrowserSpent`,
+  and `RememberBrowserBoundSkip` are additive explicitly JSON-tagged attempt fields encoded flat in
+  the ceremony JSON, preserving all existing keys and adding no `AuthState`. `AuthContext.Restart()`
+  clears all of them and both password-generation pointers while leaving the immutable `Request`
+  intact.
   - `RememberBrowserOffer` stores a fresh random `OfferID` and bounded `DisplayedDays`
     (`min(frozen, current)` in 1–90), matched in constant time and cleared when leaving OTP
     (`RecordOTPVerified`, `RecordRecoveryCodeVerified`).
@@ -1409,6 +1422,13 @@ trusted policy inputs (#1172 decisions 1 and 11), the stored policy and side-eff
     `rememberedbrowser.SkipReference` that avoids a `ceremony`/`rememberedbrowser` package cycle,
     redacts to `[redacted]` across formatting and `slog`, fails closed on `null` or non-object
     JSON, and never persists cookie secrets, digests, or OTP codes.
+  - `RememberBrowserBoundSkip` (`AuthContext.NewRememberBrowserBoundSkip`, redacted across
+    formatting and `slog`) is the non-secret trusted bound snapshot stored only after a confirmed
+    fresh skip bound successfully to a session (`RememberBrowserSpent = true`), kept separate from
+    the spent bind permission so `PurposeIssueBoundSkip` can verify the exact bound user, session
+    identifier, optional level, canonical methods, password/authentication instants, management ID
+    association, and both generations through code insertion (#1172 decision 8). `SaveAuthContextIfExpected`
+    refuses invalid `RememberBrowserBoundSkip` payloads and requires `RememberBrowserSpent`.
 - **Conditional transitions and single-use consumption (`ceremony.Store`, `handlers.CeremonyStore`,
   `handlers.browserSession`):** `RecordPasswordVerified` assigns a fresh random
   `RememberBrowserRevision` when `Request.RememberBrowserMaxDays > 0`, and `Restart()` resets it to
@@ -1705,6 +1725,36 @@ trusted policy inputs (#1172 decisions 1 and 11), the stored policy and side-eff
   on out-of-order reports, extending `expires_at`, or resurrecting a forgotten row, and returns any
   bookkeeping error so the caller can report it without undoing completed sign-in or granting
   authority (#1169 decision 6).
+- **Marked grant protection through code issuance and level 1 projection (`ceremony.AuthContext.SetACRLevel`,
+  `authflow.Issuance`, `issuance.CodeIssuer`, #1172 decisions 6 and 8):**
+  - *Level 1 projection*: When a level 1 target reuses a valid marked session, `AuthContext.SetACRLevel`
+    and `ceremony.ProjectedAuthTime` project `urn:goiabada:level1`, the session's password instant,
+    and `pwd remembered_browser` onto the grant without altering the session proof or requiring a
+    remembered-browser cookie, active entry, or open gate.
+  - *Marked optional issuance protection*: At `/auth/issue`, any `level2_optional` ceremony carrying
+    `oidc.AMRRememberedBrowser` is denied immediately for implicit response types (no implicit
+    optional shortcut). For authorization code requests, `authflow.Issuance` reads any presented
+    cookie through `RememberedBrowserCookie.Read`, evaluates `SignInPolicy.Evaluate`
+    (`PurposeIssueBoundSkip` when `Level1AuthCompleted`, `PurposeReuse` for adopted SSO) before
+    scope filtering, and passes `issuance.RememberedBrowserIssuanceCheck` into `CodeIssuer.IssueAuthCodeTx`.
+    Inside the transaction, `CodeIssuer.issueMarkedOptionalAuthCode` acquires locks in decision 5's
+    order (`AcquireLocksTx` → `AcquireEntryLockTx` → `AcquireUserSessionRow` →
+    `GetUserSessionBySessionIdentifier`), verifies client deletion/rename via
+    `GetClientByIDForPolicyShare`, samples the clock once after all waits, distinguishes disabled
+    user (`ErrIssuingUserDisabled`) and invalid session (`ErrIssuingSessionInvalid`) from skip
+    denial (`ErrIssuingRememberedBrowserDenied`), runs `ConfirmSkipReuseTx` (no `max_age` or
+    password cap reapplied, no `last_used_at` written) and `EvaluatePolicy` against the locked rows,
+    and inserts the code only when both pass. On refusal, interactive ceremonies restart at
+    `/auth/level1` (preserving conditional remembered-browser save for participating attempts) while
+    `prompt=none` returns `interaction_required` (`"Higher authentication level required"`) when a
+    valid session owes a factor and `login_required` when the session is invalid.
+  - *Original claims preserved on redemption and refresh*: Stored marked codes carry
+    `urn:goiabada:level2_optional` (or projected `urn:goiabada:level1`), exact
+    `["pwd","remembered_browser"]`, and the password verification time. Redemption and both
+    session-bound and offline refreshes copy those original code claims into ID tokens (when
+    `openid` is granted) and user access tokens without consulting `remembered_browsers`, even after
+    session step-up or entry forgetting, while preserving session liveness, grant revocation, client,
+    scope, and offline-consent checks.
 
 ## Rate limiting
 

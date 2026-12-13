@@ -8,8 +8,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/ceremony"
+	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/useragent"
 	"github.com/leodip/goiabada/authserver/internal/uuid"
 	"github.com/leodip/goiabada/core/errs"
@@ -41,21 +44,66 @@ var ErrIssuingClientGone = errors.New("the client this ceremony is issuing for n
 // ErrIssuingClientGone states.
 var ErrIssuingSessionGone = errors.New("the session this ceremony is issuing for no longer exists")
 
+// ErrIssuingSessionInvalid is returned by IssueAuthCode when a locked recheck for a marked
+// optional code finds the session foreign, expired, missing auth_time, or behind the user's
+// authentication generation (#1172 decision 8). Interactive callers restart at level 1 and silent
+// callers return login_required.
+var ErrIssuingSessionInvalid = errors.New("the session this ceremony is issuing for is no longer valid")
+
+// ErrIssuingUserDisabled is returned by IssueAuthCode when a locked recheck finds the user account
+// disabled (#1172 decision 8). Callers audit EventUserDisabled and answer access_denied.
+var ErrIssuingUserDisabled = errors.New("the user this ceremony is issuing for is disabled")
+
+// ErrIssuingRememberedBrowserDenied is returned by IssueAuthCode when a locked recheck for a
+// marked optional code finds that remembered-browser skip permission no longer holds (closed gate,
+// policy/client/authenticator/entry/binding/snapshot denial) while the user and session remain
+// otherwise valid (#1172 decision 8). Interactive callers restart at level 1 and silent callers
+// return interaction_required ("Higher authentication level required").
+var ErrIssuingRememberedBrowserDenied = errors.New("remembered-browser skip permission no longer holds for this authorization code")
+
 // codeIssuerDatabase is what the code issuer needs: the session row it takes, the client it issues
-// for and the shared lock it holds on that client's row, the code row it writes, and the
-// transaction they share.
+// for and the shared lock it holds on that client's row, the locked remembered-browser eligibility
+// rows for marked optional codes, the code row it writes, and the transaction they share.
 type codeIssuerDatabase interface {
 	AcquireUserRow(ctx context.Context, tx *sql.Tx, userID int64) error
 	AcquireUserSessionRow(ctx context.Context, tx *sql.Tx, sessionIdentifier string) (bool, error)
 	CreateCode(ctx context.Context, tx *sql.Tx, code *record.Code) error
 	GetClientByClientIdentifier(ctx context.Context, tx *sql.Tx, clientIdentifier string) (*record.Client, error)
 	GetClientByIDForShare(ctx context.Context, tx *sql.Tx, clientID int64) (*record.Client, error)
+	GetClientByIDForPolicyShare(ctx context.Context, tx *sql.Tx, clientID int64) (*record.Client, error)
+	GetRememberedBrowserBySecretHashForUpdate(ctx context.Context, tx *sql.Tx, secretHash record.RememberedBrowserSecretHash) (*record.RememberedBrowser, error)
+	GetSettingsByIDForShare(ctx context.Context, tx *sql.Tx, settingsID int64) (*record.Settings, error)
 	GetUserByID(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
+	GetUserByIDForUpdate(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
+	GetUserSessionBySessionIdentifier(ctx context.Context, tx *sql.Tx, sessionIdentifier string) (*record.UserSession, error)
 	RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error
 }
 
 type CodeIssuer struct {
 	database codeIssuerDatabase
+	now      func() time.Time
+}
+
+// RememberedBrowserIssuanceCheck carries the locked recheck inputs required by CodeIssuer when
+// issuing a level2_optional authorization code carrying the remembered_browser marker (#1172
+// decision 8).
+//
+// Inside IssueAuthCode's transaction, CodeIssuer acquires locks in decision 5's order
+// (AcquireLocksTx -> AcquireEntryLockTx -> AcquireUserSessionRow), loads the locked session row,
+// samples now once after all waits, verifies user/session validity, runs
+// rememberedbrowser.ConfirmSkipReuseTx, and calls EvaluatePolicy against the locked rows before
+// inserting the code.
+type RememberedBrowserIssuanceCheck struct {
+	SettingsID       int64
+	ClientRowID      int64
+	GateEnabled      bool
+	OTPSetupRequired bool
+	PresentedSecret  rememberedbrowser.Secret
+	// EvaluatePolicy evaluates the shared sign-in policy (PurposeIssueBoundSkip for a fresh bound
+	// skip, PurposeReuse for adopted SSO) against the locked rows and post-wait clock after
+	// ConfirmSkipReuseTx succeeded. Nil fails closed.
+	EvaluatePolicy func(now time.Time, settings *record.Settings, client *record.Client,
+		user *record.User, session *record.UserSession, entryConfirmed bool) bool
 }
 
 // CreateCodeInput is what one authorization code is written from: the fields createAuthCode reads
@@ -90,12 +138,34 @@ type CreateCodeInput struct {
 	// DPoPJkt is the thumbprint of the DPoP key the code is bound to, empty for none (#42 decision
 	// 14), from the authorization request's dpop_jkt.
 	DPoPJkt string
+	// RememberedBrowser carries the locked remembered-browser recheck inputs for a level2_optional
+	// authorization code carrying the remembered_browser marker (#1172 decision 8). Nil on ordinary
+	// and level 1 codes; required (failing closed if absent) on marked optional codes.
+	RememberedBrowser *RememberedBrowserIssuanceCheck
 }
 
 func NewCodeIssuer(database codeIssuerDatabase) *CodeIssuer {
 	return &CodeIssuer{
 		database: database,
 	}
+}
+
+// WithNow configures the clock sampled after lock waits during marked optional code issuance; nil
+// uses time.Now().UTC().
+func (ci *CodeIssuer) WithNow(now func() time.Time) *CodeIssuer {
+	ci.now = now
+	return ci
+}
+
+func (ci *CodeIssuer) currentTime() time.Time {
+	if ci != nil && ci.now != nil {
+		return ci.now().UTC()
+	}
+	return time.Now().UTC()
+}
+
+func isMarkedOptionalCode(acrLevel record.ACRLevel, authMethods string) bool {
+	return acrLevel == record.ACRLevel2Optional && ceremony.HasRememberedBrowserMethod(authMethods)
 }
 
 // IssueAuthCodeTx issues one authorization code in a transaction it opens and commits, through
@@ -116,6 +186,7 @@ func (ci *CodeIssuer) IssueAuthCodeTx(ctx context.Context, input *CreateCodeInpu
 	// input is only read, and code is whatever the attempt that committed minted.
 	var code *record.Code
 	err := ci.database.RunInTransaction(ctx, func(tx *sql.Tx) error {
+		code = nil
 		var err error
 		code, err = ci.IssueAuthCode(ctx, tx, input)
 		return err
@@ -167,6 +238,10 @@ func (ci *CodeIssuer) IssueAuthCode(ctx context.Context, tx *sql.Tx, input *Crea
 			input.UserID)
 	}
 
+	if isMarkedOptionalCode(input.ACRLevel, input.AuthMethods) || input.RememberedBrowser != nil {
+		return ci.issueMarkedOptionalAuthCode(ctx, tx, input)
+	}
+
 	// A code naming a one-time code is issued only while the user still has the authenticator it
 	// came from, asked on the user under the user's row lock, first in this transaction. /auth/issue
 	// asked a moment ago, but a removal committing since would otherwise see this code inserted after
@@ -199,12 +274,6 @@ func (ci *CodeIssuer) IssueAuthCode(ctx context.Context, tx *sql.Tx, input *Crea
 // owns. That is a hang rather than an error, so neither statement may be reverted to nil (#139).
 // input.AuthenticatedAt is set: IssueAuthCode refused a nil or zero one.
 func (ci *CodeIssuer) createAuthCode(ctx context.Context, tx *sql.Tx, input *CreateCodeInput) (*record.Code, error) {
-
-	responseMode := input.ResponseMode
-	if responseMode == "" {
-		responseMode = "query"
-	}
-
 	client, err := ci.database.GetClientByClientIdentifier(ctx, tx, input.ClientID)
 	if err != nil {
 		return nil, err
@@ -234,6 +303,135 @@ func (ci *CodeIssuer) createAuthCode(ctx context.Context, tx *sql.Tx, input *Cre
 	}
 	if held == nil || held.ClientIdentifier != client.ClientIdentifier {
 		return nil, errs.WithStack(ErrIssuingClientGone)
+	}
+
+	return ci.insertAuthCode(ctx, tx, input, held)
+}
+
+// issueMarkedOptionalAuthCode protects a level2_optional authorization code carrying the
+// remembered_browser marker through insertion in decision 5's lock order (#1172 decision 8):
+//
+//  1. AcquireLocksTx: involved user (FOR UPDATE, rechecking any claimed OTP), settings (shared),
+//     and client (policy shared lock, which also serializes against client rename and deletion
+//     #866).
+//  2. AcquireEntryLockTx: exact presented remembered-browser entry (FOR UPDATE) before the session.
+//  3. AcquireUserSessionRow + GetUserSessionBySessionIdentifier: exclusive session lock followed
+//     by the first ordinary read so MySQL REPEATABLE READ observes every committed change after
+//     all lock waits.
+//  4. Sample now once after waits; refuse disabled user (ErrIssuingUserDisabled) and invalid
+//     session (ErrIssuingSessionInvalid).
+//  5. Confirm the presented cookie/entry against locked rows via ConfirmSkipReuseTx (no max_age,
+//     no password cap, no last_used_at write) and run EvaluatePolicy (PurposeIssueBoundSkip or
+//     PurposeReuse) against the locked rows.
+//  6. Insert the authorization code row using the already-locked client row.
+func (ci *CodeIssuer) issueMarkedOptionalAuthCode(ctx context.Context, tx *sql.Tx, input *CreateCodeInput) (*record.Code, error) {
+	rb := input.RememberedBrowser
+	if rb == nil || rb.SettingsID <= 0 || rb.ClientRowID <= 0 || rb.EvaluatePolicy == nil || !rb.GateEnabled {
+		return nil, errs.WithStack(ErrIssuingRememberedBrowserDenied)
+	}
+	if input.UserID <= 0 ||
+		input.ACRLevel != record.ACRLevel2Optional ||
+		input.AuthMethods != oidc.AuthMethodPassword.String()+" "+oidc.AMRRememberedBrowser {
+		return nil, errs.WithStack(ErrIssuingRememberedBrowserDenied)
+	}
+
+	lockReq := rememberedbrowser.LockRequest{
+		UserIDs:    []int64{input.UserID},
+		SettingsID: rb.SettingsID,
+		ClientID:   rb.ClientRowID,
+		OTPClaim:   input.OTPClaim,
+	}
+	if input.OTPClaim.Claimed {
+		lockReq.OTPClaimUserID = input.UserID
+	}
+	locks, err := rememberedbrowser.AcquireLocksTx(ctx, ci.database, tx, lockReq)
+	if err != nil {
+		return nil, err
+	}
+
+	if locks.Client == nil || locks.Client.ClientIdentifier != input.ClientID {
+		return nil, errs.WithStack(ErrIssuingClientGone)
+	}
+	if locks.Settings == nil {
+		return nil, errs.WithStack(ErrIssuingRememberedBrowserDenied)
+	}
+	user := locks.User(input.UserID)
+	if user == nil {
+		return nil, errs.Errorf("user %v not found", input.UserID)
+	}
+
+	lockedEntry, err := rememberedbrowser.AcquireEntryLockTx(ctx, ci.database, tx, locks, input.UserID, rb.PresentedSecret)
+	if err != nil {
+		return nil, err
+	}
+
+	live, err := ci.database.AcquireUserSessionRow(ctx, tx, input.SessionIdentifier)
+	if err != nil {
+		return nil, err
+	}
+	if !live {
+		return nil, errs.WithStack(ErrIssuingSessionGone)
+	}
+	session, err := ci.database.GetUserSessionBySessionIdentifier(ctx, tx, input.SessionIdentifier)
+	if err != nil {
+		return nil, err
+	}
+	if session == nil {
+		return nil, errs.WithStack(ErrIssuingSessionGone)
+	}
+
+	now := ci.currentTime()
+
+	if !user.Enabled {
+		return nil, errs.WithStack(ErrIssuingUserDisabled)
+	}
+	if session.UserID != input.UserID {
+		return nil, errs.WithStack(ErrIssuingSessionInvalid)
+	}
+	idleTimeout, maxLifetime := locks.Settings.UserSessionLifetimes(session)
+	if session.AuthTime.IsZero() || !session.IsValid(now, idleTimeout, maxLifetime, nil) {
+		return nil, errs.WithStack(ErrIssuingSessionInvalid)
+	}
+	if session.AuthStateGeneration != user.AuthStateGeneration || input.AuthStateGeneration != user.AuthStateGeneration {
+		return nil, errs.WithStack(ErrIssuingSessionInvalid)
+	}
+
+	lockedPolicy := rememberedbrowser.Policy{
+		Enabled:      locks.Settings.RememberBrowserEnabled,
+		LifetimeDays: locks.Settings.RememberBrowserLifetimeDays,
+	}
+	if lockedPolicy.Validate() != nil {
+		return nil, errs.WithStack(ErrIssuingRememberedBrowserDenied)
+	}
+
+	reuseRes, err := rememberedbrowser.ConfirmSkipReuseTx(tx, locks, lockedEntry, rememberedbrowser.SkipReuseRequest{
+		UserID:           input.UserID,
+		Policy:           lockedPolicy,
+		ClientAllowed:    locks.Client.AllowRememberedBrowser,
+		ReuseAllowed:     rb.GateEnabled,
+		Purpose:          rememberedbrowser.SkipPurposeOptionalTOTPSignIn,
+		Ceremony:         rememberedbrowser.CeremonyActive,
+		OTPSetupRequired: rb.OTPSetupRequired,
+		Session:          session,
+		SessionStale:     false,
+		RequestedMaxAge:  nil,
+		PresentedSecret:  rb.PresentedSecret,
+		Now:              now,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if !reuseRes.Confirmed || !rb.EvaluatePolicy(now, locks.Settings, locks.Client, user, session, true) {
+		return nil, errs.WithStack(ErrIssuingRememberedBrowserDenied)
+	}
+
+	return ci.insertAuthCode(ctx, tx, input, locks.Client)
+}
+
+func (ci *CodeIssuer) insertAuthCode(ctx context.Context, tx *sql.Tx, input *CreateCodeInput, client *record.Client) (*record.Code, error) {
+	responseMode := input.ResponseMode
+	if responseMode == "" {
+		responseMode = "query"
 	}
 
 	space := regexp.MustCompile(`\s+`)
@@ -289,7 +487,7 @@ func (ci *CodeIssuer) createAuthCode(ctx context.Context, tx *sql.Tx, input *Cre
 		AuthStateGeneration: input.AuthStateGeneration,
 	}
 
-	err = ci.database.CreateCode(ctx, tx, code)
+	err := ci.database.CreateCode(ctx, tx, code)
 	if err != nil {
 		return nil, err
 	}

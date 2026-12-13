@@ -255,11 +255,16 @@ func (s *Store) SaveAuthContextIfExpected(w http.ResponseWriter, r *http.Request
 		if authContext.RememberBrowserSkip == nil || !authContext.RememberBrowserSkip.ValidForContext(authContext) {
 			return errs.WithStack(ErrCeremonyReplaced)
 		}
+	case RememberBrowserWorkSpent:
+		if authContext.RememberBrowserBoundSkip != nil && !authContext.RememberBrowserBoundSkip.ValidForContext(authContext) {
+			return errs.WithStack(ErrCeremonyReplaced)
+		}
 	}
 
 	isRestart := authContext.AuthState == AuthStateRequiresLevel1 &&
 		!authContext.Level1AuthCompleted &&
 		nextKind == RememberBrowserWorkNone &&
+		authContext.RememberBrowserBoundSkip == nil &&
 		authContext.RememberBrowserRevision == ""
 
 	var committedRev string

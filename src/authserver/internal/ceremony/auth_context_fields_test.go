@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -87,6 +88,21 @@ func fillStructFields(t *testing.T, ptr any, skipField string) {
 			field.Set(reflect.ValueOf(&RememberBrowserSkip{
 				AttemptID: name + "-attempt-id",
 				Reference: ref,
+			}))
+		case field.Type() == reflect.TypeOf(&RememberBrowserBoundSkip{}):
+			pwdAt := time.Date(2026, 9, 29, 12, 0, i, 0, time.UTC)
+			authGen := int64(200 + i)
+			otpGen := int64(300 + i)
+			field.Set(reflect.ValueOf(&RememberBrowserBoundSkip{
+				UserID:              42,
+				SessionIdentifier:   name + "-session-id",
+				ACRLevel:            record.ACRLevel2Optional,
+				AuthMethods:         canonicalRememberedBrowserMethods,
+				PasswordVerifiedAt:  pwdAt,
+				AuthenticatedAt:     pwdAt,
+				ManagementID:        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+				AuthStateGeneration: &authGen,
+				OTPConfigGeneration: &otpGen,
 			}))
 		default:
 			t.Fatalf("fillStructFields does not know how to fill %s.%s of type %s", typ.Name(), name, field.Type())

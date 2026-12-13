@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/oidc"
+	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/securerandom"
 )
 
@@ -30,6 +32,10 @@ var (
 	_ fmt.Stringer   = RememberBrowserSkip{}
 	_ fmt.GoStringer = RememberBrowserSkip{}
 	_ slog.LogValuer = RememberBrowserSkip{}
+
+	_ fmt.Stringer   = RememberBrowserBoundSkip{}
+	_ fmt.GoStringer = RememberBrowserBoundSkip{}
+	_ slog.LogValuer = RememberBrowserBoundSkip{}
 )
 
 // RememberBrowserProofKind identifies the trusted second-factor proof carried by a pending
@@ -105,6 +111,23 @@ type OpaqueSkipReference struct {
 type RememberBrowserSkip struct {
 	AttemptID string              `json:"AttemptId"`
 	Reference OpaqueSkipReference `json:"Reference"`
+}
+
+// RememberBrowserBoundSkip is the non-secret trusted bound snapshot recorded on a ceremony only
+// after a confirmed fresh remembered-browser skip bound successfully to a user session (#1172
+// decision 8). It is kept separate from RememberBrowserSkip and RememberBrowserSpent so spent
+// permission to bind can never be reused while PurposeIssueBoundSkip verifies the exact bound
+// proof against live rows through code insertion.
+type RememberBrowserBoundSkip struct {
+	UserID              int64           `json:"UserId"`
+	SessionIdentifier   string          `json:"SessionIdentifier"`
+	ACRLevel            record.ACRLevel `json:"AcrLevel"`
+	AuthMethods         string          `json:"AuthMethods"`
+	PasswordVerifiedAt  time.Time       `json:"PasswordVerifiedAt"`
+	AuthenticatedAt     time.Time       `json:"AuthenticatedAt"`
+	ManagementID        string          `json:"ManagementId"`
+	AuthStateGeneration *int64          `json:"AuthStateGeneration"`
+	OTPConfigGeneration *int64          `json:"OtpConfigGeneration"`
 }
 
 // RememberBrowserExpectation is the exact prior state a conditional ceremony write requires on the
@@ -293,6 +316,135 @@ func (s RememberBrowserSkip) LogValue() slog.Value {
 	return slog.StringValue(redactedRememberBrowserValue)
 }
 
+func (s RememberBrowserBoundSkip) String() string   { return redactedRememberBrowserValue }
+func (s RememberBrowserBoundSkip) GoString() string { return redactedRememberBrowserValue }
+func (s RememberBrowserBoundSkip) LogValue() slog.Value {
+	return slog.StringValue(redactedRememberBrowserValue)
+}
+
+// canonicalRememberedBrowserMethods is the exact stored auth_methods pair for a remembered-browser
+// skip ("pwd remembered_browser") (#1168 decision 8, #1172 decisions 6 and 8).
+const canonicalRememberedBrowserMethods = "pwd " + oidc.AMRRememberedBrowser
+
+// authTimePrecision matches user_sessions.auth_time microsecond precision across engines (#538).
+const authTimePrecision = time.Microsecond
+
+func sameAuthInstant(a, b time.Time) bool {
+	return a.Sub(b).Abs() < authTimePrecision
+}
+
+// NewRememberBrowserBoundSkip builds the trusted non-secret bound snapshot for a confirmed fresh
+// remembered-browser skip bound to userSession (#1172 decision 8). Returns (nil, false) when any
+// required proof, session, canonical method, association, or generation field is missing or
+// inconsistent.
+func (ac *AuthContext) NewRememberBrowserBoundSkip(userSession *record.UserSession) (*RememberBrowserBoundSkip, bool) {
+	if ac == nil || userSession == nil {
+		return nil, false
+	}
+	if !isValidRememberBrowserDays(ac.request.RememberBrowserMaxDays) {
+		return nil, false
+	}
+	if !ac.Level1AuthCompleted || ac.UserID <= 0 || userSession.UserID != ac.UserID {
+		return nil, false
+	}
+	if userSession.SessionIdentifier == "" {
+		return nil, false
+	}
+	if userSession.ACRLevel != record.ACRLevel2Optional || userSession.AuthMethods != canonicalRememberedBrowserMethods {
+		return nil, false
+	}
+	if !userSession.RememberedBrowserManagementID.Valid ||
+		!record.IsCanonicalRememberedBrowserManagementID(userSession.RememberedBrowserManagementID.String) {
+		return nil, false
+	}
+	if ac.PasswordVerifiedAt == nil || ac.PasswordVerifiedAt.IsZero() ||
+		userSession.PasswordAuthTime.IsZero() || userSession.AuthTime.IsZero() {
+		return nil, false
+	}
+	if !sameAuthInstant(*ac.PasswordVerifiedAt, userSession.PasswordAuthTime) ||
+		!sameAuthInstant(userSession.AuthTime, userSession.PasswordAuthTime) {
+		return nil, false
+	}
+	if ac.PasswordAuthStateGeneration == nil || *ac.PasswordAuthStateGeneration < 0 ||
+		ac.AuthStateGeneration != *ac.PasswordAuthStateGeneration ||
+		userSession.AuthStateGeneration != ac.AuthStateGeneration {
+		return nil, false
+	}
+	if ac.PasswordOTPConfigGeneration == nil || *ac.PasswordOTPConfigGeneration < 0 ||
+		userSession.OTPConfigGeneration != *ac.PasswordOTPConfigGeneration {
+		return nil, false
+	}
+	if ac.OTPConfigGeneration != nil && *ac.OTPConfigGeneration != userSession.OTPConfigGeneration {
+		return nil, false
+	}
+
+	authGen := userSession.AuthStateGeneration
+	otpGen := userSession.OTPConfigGeneration
+	return &RememberBrowserBoundSkip{
+		UserID:              userSession.UserID,
+		SessionIdentifier:   userSession.SessionIdentifier,
+		ACRLevel:            userSession.ACRLevel,
+		AuthMethods:         userSession.AuthMethods,
+		PasswordVerifiedAt:  userSession.PasswordAuthTime.UTC(),
+		AuthenticatedAt:     userSession.AuthTime.UTC(),
+		ManagementID:        userSession.RememberedBrowserManagementID.String,
+		AuthStateGeneration: &authGen,
+		OTPConfigGeneration: &otpGen,
+	}, true
+}
+
+// ValidForContext reports whether s is structurally valid and matches ac's fresh password proof,
+// canonical remembered-browser methods, optional level, and generations (#1172 decision 8).
+func (s RememberBrowserBoundSkip) ValidForContext(ac *AuthContext) bool {
+	if ac == nil {
+		return false
+	}
+	if !isValidRememberBrowserDays(ac.request.RememberBrowserMaxDays) {
+		return false
+	}
+	if !ac.Level1AuthCompleted || !ac.RememberBrowserSpent {
+		return false
+	}
+	if s.UserID <= 0 || ac.UserID != s.UserID {
+		return false
+	}
+	if s.SessionIdentifier == "" {
+		return false
+	}
+	if s.ACRLevel != record.ACRLevel2Optional || ac.ACRLevel != record.ACRLevel2Optional {
+		return false
+	}
+	if s.AuthMethods != canonicalRememberedBrowserMethods || ac.AuthMethods != canonicalRememberedBrowserMethods {
+		return false
+	}
+	if !record.IsCanonicalRememberedBrowserManagementID(s.ManagementID) {
+		return false
+	}
+	if s.PasswordVerifiedAt.IsZero() || s.AuthenticatedAt.IsZero() ||
+		!sameAuthInstant(s.PasswordVerifiedAt, s.AuthenticatedAt) {
+		return false
+	}
+	if ac.PasswordVerifiedAt == nil || ac.PasswordVerifiedAt.IsZero() ||
+		!sameAuthInstant(*ac.PasswordVerifiedAt, s.PasswordVerifiedAt) {
+		return false
+	}
+	if ac.AuthenticatedAt == nil || ac.AuthenticatedAt.IsZero() ||
+		!sameAuthInstant(*ac.AuthenticatedAt, s.AuthenticatedAt) {
+		return false
+	}
+	if s.AuthStateGeneration == nil || *s.AuthStateGeneration < 0 ||
+		ac.PasswordAuthStateGeneration == nil || *ac.PasswordAuthStateGeneration != *s.AuthStateGeneration ||
+		ac.AuthStateGeneration != *s.AuthStateGeneration {
+		return false
+	}
+	if s.OTPConfigGeneration == nil || *s.OTPConfigGeneration < 0 ||
+		ac.PasswordOTPConfigGeneration == nil || *ac.PasswordOTPConfigGeneration != *s.OTPConfigGeneration ||
+		ac.OTPConfigGeneration == nil || *ac.OTPConfigGeneration != *s.OTPConfigGeneration {
+		return false
+	}
+	return true
+}
+
 // ValidForCeiling reports whether o carries complete, internally consistent opt-in proof bounded
 // by frozenMaxDays (#1172 decision 3).
 func (o *RememberBrowserOptIn) ValidForCeiling(frozenMaxDays int) bool {
@@ -434,7 +586,8 @@ func (ac *AuthContext) HasRememberedBrowserState() bool {
 		ac.RememberBrowserOffer != nil ||
 		ac.RememberBrowserOptIn != nil ||
 		ac.RememberBrowserSkip != nil ||
-		ac.RememberBrowserSpent
+		ac.RememberBrowserSpent ||
+		ac.RememberBrowserBoundSkip != nil
 }
 
 // rememberedBrowserWork classifies ac's active remembered-browser work kind and key, failing closed
@@ -460,6 +613,9 @@ func (ac *AuthContext) rememberedBrowserWork() (RememberBrowserWorkKind, string,
 		return RememberBrowserWorkNone, "", true
 	}
 	if count > 1 {
+		return "", "", false
+	}
+	if ac.RememberBrowserBoundSkip != nil && !ac.RememberBrowserSpent {
 		return "", "", false
 	}
 	switch {

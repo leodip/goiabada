@@ -203,6 +203,11 @@ type AuthContext struct {
 	// RememberBrowserSpent records that pending remembered-browser work in this attempt has already
 	// been consumed at binding (#1172 decision 4).
 	RememberBrowserSpent bool `json:"RememberBrowserSpent"`
+	// RememberBrowserBoundSkip is the non-secret trusted bound snapshot saved only after a
+	// confirmed fresh remembered-browser skip bound successfully to a user session, kept separate
+	// from spent permission to bind (#1172 decision 8). Absent from an older binary it unmarshals
+	// as nil, denying PurposeIssueBoundSkip.
+	RememberBrowserBoundSkip *RememberBrowserBoundSkip `json:"RememberBrowserBoundSkip"`
 }
 
 func (ac *AuthContext) SetScope(scope string) {
@@ -250,6 +255,7 @@ func (ac *AuthContext) RecordPasswordVerified(user *record.User, now time.Time, 
 	ac.RememberBrowserOptIn = nil
 	ac.RememberBrowserSkip = nil
 	ac.RememberBrowserSpent = false
+	ac.RememberBrowserBoundSkip = nil
 	if ac.request.RememberBrowserMaxDays > 0 {
 		ac.RememberBrowserRevision = NewRememberBrowserToken()
 	} else {
@@ -315,6 +321,7 @@ func (ac *AuthContext) recordSecondFactor(now time.Time, generation int64, metho
 	ac.AuthState = AuthStateAuthenticationCompleted
 	ac.OTPKeyURL = ""
 	ac.RememberBrowserOffer = nil
+	ac.RememberBrowserBoundSkip = nil
 }
 
 // AdoptSession records that this ceremony reuses userSession rather than authenticating: the user,
@@ -379,6 +386,7 @@ func (ac *AuthContext) Restart() {
 	ac.RememberBrowserOptIn = nil
 	ac.RememberBrowserSkip = nil
 	ac.RememberBrowserSpent = false
+	ac.RememberBrowserBoundSkip = nil
 }
 
 // AddAuthMethod records a completed factor on AuthMethods, the space-separated list that becomes
@@ -401,6 +409,12 @@ func (ac *AuthContext) AddAuthMethod(method oidc.AuthMethod) {
 	}
 
 	ac.AuthMethods = ac.AuthMethods + " " + value
+}
+
+// HasRememberedBrowserMethod reports whether authMethods, a space-separated amr list, contains the
+// private remembered_browser skip marker (#1168 decision 8, #1172 decisions 6 and 8).
+func HasRememberedBrowserMethod(authMethods string) bool {
+	return slices.Contains(strings.Fields(authMethods), oidc.AMRRememberedBrowser)
 }
 
 // ClearRememberedBrowserMethod removes every occurrence of oidc.AMRRememberedBrowser from
@@ -482,7 +496,11 @@ func (ac *AuthContext) RequestedMaxAge() *int64 {
 
 // SetACRLevel sets the AuthContext's ACR level, taking into account the user's
 // existing session. The effective ACR is the maximum of the target and session ACR,
-// ensuring we never downgrade the authentication level within a session.
+// ensuring we never downgrade the authentication level within a session, with one
+// exception (#1172 decision 6): a level 1 target reusing a remembered-browser marked
+// session projects urn:goiabada:level1 onto the grant without altering the session proof
+// or stripping remembered_browser from AuthMethods, so the usual maximum never lends
+// optional assurance to a level 1 grant.
 //
 // Uses record.ACRMax() as the single source of truth for ACR comparison.
 func (ac *AuthContext) SetACRLevel(targetACRLevel record.ACRLevel, userSession *record.UserSession) error {
@@ -496,9 +514,30 @@ func (ac *AuthContext) SetACRLevel(targetACRLevel record.ACRLevel, userSession *
 		return err
 	}
 
+	if targetACRLevel == record.ACRLevel1 && HasRememberedBrowserMethod(userSession.AuthMethods) {
+		ac.ACRLevel = record.ACRLevel1
+		return nil
+	}
+
 	// Use the higher of the two ACR levels (never downgrade)
 	ac.ACRLevel = record.ACRMax(targetACRLevel, userSessionACRLevel)
 	return nil
+}
+
+// ProjectedAuthTime returns the authentication instant a grant reusing userSession for
+// targetACRLevel carries (#1172 decision 6): for a level 1 target reusing a remembered-browser
+// marked session it projects the session's PasswordAuthTime when recorded (otherwise AuthTime);
+// for every other session or target it returns userSession.AuthTime.
+func ProjectedAuthTime(targetACRLevel record.ACRLevel, userSession *record.UserSession) time.Time {
+	if userSession == nil {
+		return time.Time{}
+	}
+	if targetACRLevel == record.ACRLevel1 &&
+		HasRememberedBrowserMethod(userSession.AuthMethods) &&
+		!userSession.PasswordAuthTime.IsZero() {
+		return userSession.PasswordAuthTime
+	}
+	return userSession.AuthTime
 }
 
 // OwnsSession reports whether the browser's ambient session belongs to the user this ceremony

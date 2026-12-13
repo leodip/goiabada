@@ -726,6 +726,23 @@ earlier migration added afterwards.
   in-transaction read-then-update at UTC microsecond precision on SQLite. Because `last_used_at`
   advances only monotonically without touching `expires_at` or inserting rows, out-of-order reports
   never regress it and a concurrent or earlier forget never resurrects the row.
+- **Marked optional code issuance lock order (`CodeIssuer.IssueAuthCode`, #1172 decision 8):**
+  Ordinary and level 1 authorization codes keep their existing lock sequence (`OTPClaim.Recheck` →
+  `AcquireUserSessionRow` → `GetClientByClientIdentifier` → `GetClientByIDForShare` → `CreateCode`).
+  When issuing a `level2_optional` code carrying `remembered_browser`, `CodeIssuer.IssueAuthCode`
+  requires a non-nil `RememberedBrowserIssuanceCheck` (failing closed with
+  `ErrIssuingRememberedBrowserDenied` if absent or non-canonical) and acquires locks in decision 5's
+  order before any ordinary read: `AcquireLocksTx` (`GetUserByIDForUpdate` with any `OTPClaim`
+  recheck → `GetSettingsByIDForShare` → `GetClientByIDForPolicyShare`, which also serializes
+  against `#866` client renames and deletions so `locks.Client == nil` or identifier drift returns
+  `ErrIssuingClientGone`) → `AcquireEntryLockTx` (`GetRememberedBrowserBySecretHashForUpdate`) →
+  `AcquireUserSessionRow` → `GetUserSessionBySessionIdentifier` (the first ordinary read, after all
+  waits). It then samples the clock once, checks user enabled and session ownership/validity/
+  `AuthStateGeneration`, runs `ConfirmSkipReuseTx` (no `max_age` or password cap, no `last_used_at`
+  write) and the caller's locked policy evaluator (`PurposeIssueBoundSkip` for fresh bound skips,
+  `PurposeReuse` for adopted SSO), and inserts the code using the already-locked client row only
+  when both confirm (`remembered_browser_code_issuance_test.go`, verified across all four engines
+  including SQL Server RCSI).
 - **Owner-scoped revocation:** `DeleteRememberedBrowserByUserIDAndManagementID` rejects
   noncanonical management IDs before touching the database, compares `DATALENGTH` on SQL Server,
   and reports whether a row was deleted; `DeleteRememberedBrowsersByUserID` deletes every row for
