@@ -1504,11 +1504,26 @@ have plain names, which section 2.2.2 allows.
     under the deletion's lock must still hold the same password hash and, while two-factor is on,
     the authenticator generation the code was accepted for; a recovery code is claimed in the
     deletion's transaction (#783).
-  - `GET /api/v1/account/otp/enrollment` mounts `RequireAdminConsoleClient`, and
-    `PUT /api/v1/account/otp` runs it from its handler over an enable alone, once the body parses
-    and ahead of the `secretKey` refusal, the user read and the password check. A disable stays
-    open to any client that sends the password. Wrong enable codes stay uncounted, since only the
-    console's token, which is handed the setup key, reaches them (#943).
+  - `GET /api/v1/account/otp/enrollment` mounts `RequireAdminConsoleClient` then
+    `RequireNoRememberedBrowser`, and `PUT /api/v1/account/otp` runs `RequireAdminConsoleClient`
+    from its handler over an enable alone once the body parses, followed immediately by
+    `RequireNoRememberedBrowser` over every parsed request (enable or disable), ahead of the
+    `secretKey` refusal, the user read, the password check and password failure charges. A disable
+    stays open to any client that sends the password with an unmarked grant. Wrong enable codes stay
+    uncounted, since only the console's token, which is handed the setup key, reaches them (#943,
+    #1171 decision 3).
+  - `PUT /api/v1/account/password` and `POST /api/v1/account/otp/recovery-codes` mount
+    `RequireNoRememberedBrowser` behind `LimitAccountCredentialChange` and `LimitAccountPassword`,
+    so existing all-request charges and 429 precedence stay intact while a remembered-browser or
+    malformed-`amr` grant is challenged before body parsing, user lookup, password verification or
+    password failure charges. `GET /api/v1/account/otp/recovery-codes` stays open under existing
+    rules (#1171 decision 3).
+  - In the admin console, `HandleChangePasswordPost` (`/account/change-password`), `HandleOTPGet`
+    (on `GetAccountOTPEnrollment`) and `HandleOTPPost` (on enable, disable, new recovery codes, and
+    blank-code enrollment redraws) check `render.IsStepUpRequired` before the API error classifier
+    and hand off to `render.HandleStepUpRedirect`, discarding submitted credentials and returning to
+    the canonical GET page with `?signed_in_again=1` so the user reviews the page and submits again
+    with existing confirmations intact (#1171 decisions 5 and 9).
   - `GET /api/v1/account/export` mounts `RequireAdminConsoleClient`, then
     `RequireRecentAuthentication(300s, urn:goiabada:level2_optional)`, then the `account_export`
     tier (5 an hour per token user, every request counted), so a request either guard refuses

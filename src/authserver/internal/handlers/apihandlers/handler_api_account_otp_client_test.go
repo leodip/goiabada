@@ -43,6 +43,11 @@ func consoleClientGuard() func(http.Handler) http.Handler {
 	return middleware.NewBearerTokenForAPI(nil, middleware.ResourceProofs{}).RequireAdminConsoleClient()
 }
 
+// noRememberedBrowserGuard is the step-up AMR guard routes.go hands the handler (#1171 decision 3).
+func noRememberedBrowserGuard() func(http.Handler) http.Handler {
+	return middleware.NewBearerTokenForAPI(nil, middleware.ResourceProofs{}).RequireNoRememberedBrowser()
+}
+
 // accountOTPRequestFromClient builds a PUT whose access token was issued to clientID, carried as the
 // bearer middleware and the scope guard leave it on the context.
 func accountOTPRequestFromClient(t *testing.T, clientID, subject string, fields map[string]interface{}) *http.Request {
@@ -53,12 +58,20 @@ func accountOTPRequestFromClient(t *testing.T, clientID, subject string, fields 
 }
 
 func accountOTPRequestBodyFromClient(clientID, subject string, body []byte) *http.Request {
+	return accountOTPRequestBodyWithAMR(clientID, subject, nil, false, body)
+}
+
+func accountOTPRequestBodyWithAMR(clientID, subject string, amr any, includeAMR bool, body []byte) *http.Request {
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/account/otp", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
-	token := oauth.JWTToken{Claims: map[string]interface{}{
+	claims := map[string]interface{}{
 		"sub": subject, "client_id": clientID, "auth_time": float64(1),
 		"scope": "openid authserver:manage-account",
-	}}
+	}
+	if includeAMR {
+		claims["amr"] = amr
+	}
+	token := oauth.JWTToken{Claims: claims}
 	ctx := reqctx.WithBearerToken(req.Context(), token)
 	ctx = reqctx.WithValidatedToken(ctx, token)
 	return req.WithContext(ctx)
@@ -99,7 +112,7 @@ func TestHandleAccountOTPPut_AnotherClientsEnableIsRefusedBeforeAnythingIsRead(t
 
 			rr := httptest.NewRecorder()
 			HandleAccountOTPPut(database, auditLogger, failures, testDataCipher, heldNotifier(t, &heldJobs{}),
-				consoleClientGuard()).
+				consoleClientGuard(), noRememberedBrowserGuard()).
 				ServeHTTP(rr, accountOTPRequestFromClient(t, "my-app", "the-subject", tc.fields))
 
 			assertClientNotAllowed(t, rr)
@@ -126,7 +139,7 @@ func TestHandleAccountOTPPut_AnotherClientsUnparsedBodyIsStillInvalid(t *testing
 
 			rr := httptest.NewRecorder()
 			HandleAccountOTPPut(database, auditLogger, &countingCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}),
-				consoleClientGuard()).
+				consoleClientGuard(), noRememberedBrowserGuard()).
 				ServeHTTP(rr, accountOTPRequestBodyFromClient("my-app", "the-subject", []byte(tc.body)))
 
 			assert.Equal(t, http.StatusBadRequest, rr.Code)
@@ -152,7 +165,7 @@ func TestHandleAccountOTPPut_AnotherClientsDisableReachesThePasswordCheck(t *tes
 
 	rr := httptest.NewRecorder()
 	HandleAccountOTPPut(database, auditLogger, failures, testDataCipher, heldNotifier(t, &heldJobs{}),
-		consoleClientGuard()).
+		consoleClientGuard(), noRememberedBrowserGuard()).
 		ServeHTTP(rr, accountOTPRequestFromClient(t, "my-app", "the-subject", map[string]interface{}{
 			"enabled": false, "password": "wrong",
 		}))
@@ -171,7 +184,7 @@ func TestHandleAccountOTPPut_TheConsolesEnableReachesTheChecksBehindTheGuard(t *
 
 	rr := httptest.NewRecorder()
 	HandleAccountOTPPut(database, auditLogger, &countingCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}),
-		consoleClientGuard()).
+		consoleClientGuard(), noRememberedBrowserGuard()).
 		ServeHTTP(rr, accountOTPRequestFromClient(t, builtin.AdminConsoleClientIdentifier, "the-subject",
 			map[string]interface{}{
 				"enabled": true, "password": "P4ss!word", "otpCode": "123456", "secretKey": otpTestSecret,
@@ -194,11 +207,112 @@ func TestHandleAccountOTPPut_TheConsolesEnableReadsTheAccount(t *testing.T) {
 
 	rr := httptest.NewRecorder()
 	HandleAccountOTPPut(database, auditLogger, failures, testDataCipher, heldNotifier(t, &heldJobs{}),
-		consoleClientGuard()).
+		consoleClientGuard(), noRememberedBrowserGuard()).
 		ServeHTTP(rr, accountOTPRequestFromClient(t, builtin.AdminConsoleClientIdentifier, "the-subject",
 			map[string]interface{}{"enabled": true, "password": "P4ss!word", "otpCode": "123456"}))
 
 	assert.Equal(t, http.StatusBadRequest, rr.Code)
 	assert.Equal(t, "OTP_ALREADY_ENABLED", errorCodeOf(t, rr))
 	assert.Zero(t, failures.failures)
+}
+
+// Guard ordering on PUT /api/v1/account/otp (#1171 decision 3): body parsing comes first, then the
+// console-only enable check, then RequireNoRememberedBrowser for both enable and disable, ahead of
+// secretKey, user lookup, password verification and credential failure charges.
+func TestHandleAccountOTPPut_StepUpGuardOrdering(t *testing.T) {
+	const (
+		wantStepUpDesc = "This endpoint requires a more recent sign-in, or a stronger one."
+		wantStepUpBody = `{"error_code":"INSUFFICIENT_USER_AUTHENTICATION","error_description":"` + wantStepUpDesc + `"}`
+	)
+
+	t.Run("unparseable body stays 400 before step-up", func(t *testing.T) {
+		for _, body := range []string{`{"enabled": true,`, `{"enabled": "true", "password": "x"}`} {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			rr := httptest.NewRecorder()
+			HandleAccountOTPPut(database, auditLogger, &countingCredentials{}, testDataCipher,
+				heldNotifier(t, &heldJobs{}), consoleClientGuard(), noRememberedBrowserGuard()).
+				ServeHTTP(rr, accountOTPRequestBodyWithAMR(builtin.AdminConsoleClientIdentifier, "the-subject",
+					[]any{"pwd", "remembered_browser"}, true, []byte(body)))
+			assert.Equal(t, http.StatusBadRequest, rr.Code)
+			assert.Equal(t, "INVALID_REQUEST_BODY", errorCodeOf(t, rr))
+		}
+	})
+
+	t.Run("another client enable carrying remembered_browser stays 403 CLIENT_NOT_ALLOWED first", func(t *testing.T) {
+		logtest.CaptureSlog(t)
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		failures := &countingCredentials{}
+		body, err := json.Marshal(map[string]any{"enabled": true, "password": "wrong", "otpCode": "000000"})
+		require.NoError(t, err)
+
+		rr := httptest.NewRecorder()
+		HandleAccountOTPPut(database, auditLogger, failures, testDataCipher,
+			heldNotifier(t, &heldJobs{}), consoleClientGuard(), noRememberedBrowserGuard()).
+			ServeHTTP(rr, accountOTPRequestBodyWithAMR("my-app", "the-subject",
+				[]any{"pwd", "remembered_browser"}, true, body))
+
+		assertClientNotAllowed(t, rr)
+		assert.Zero(t, failures.failures)
+	})
+
+	for _, tc := range []struct {
+		name     string
+		clientID string
+		amr      any
+		fields   map[string]any
+	}{
+		{
+			name:     "console enable with remembered_browser",
+			clientID: builtin.AdminConsoleClientIdentifier,
+			amr:      []any{"pwd", "remembered_browser"},
+			fields:   map[string]any{"enabled": true, "password": "wrong", "otpCode": "123456"},
+		},
+		{
+			name:     "console enable carrying secretKey with remembered_browser challenges before secretKey",
+			clientID: builtin.AdminConsoleClientIdentifier,
+			amr:      []any{"pwd", "remembered_browser"},
+			fields:   map[string]any{"enabled": true, "password": "wrong", "otpCode": "123456", "secretKey": otpTestSecret},
+		},
+		{
+			name:     "console disable with remembered_browser",
+			clientID: builtin.AdminConsoleClientIdentifier,
+			amr:      []any{"pwd", "remembered_browser"},
+			fields:   map[string]any{"enabled": false, "password": "wrong"},
+		},
+		{
+			name:     "another client disable with remembered_browser",
+			clientID: "my-app",
+			amr:      []any{"pwd", "remembered_browser"},
+			fields:   map[string]any{"enabled": false, "password": "wrong"},
+		},
+		{
+			name:     "disable with malformed amr",
+			clientID: "my-app",
+			amr:      "pwd",
+			fields:   map[string]any{"enabled": false, "password": "wrong"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logtest.CaptureSlog(t)
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			failures := &countingCredentials{}
+			body, err := json.Marshal(tc.fields)
+			require.NoError(t, err)
+
+			rr := httptest.NewRecorder()
+			HandleAccountOTPPut(database, auditLogger, failures, testDataCipher,
+				heldNotifier(t, &heldJobs{}), consoleClientGuard(), noRememberedBrowserGuard()).
+				ServeHTTP(rr, accountOTPRequestBodyWithAMR(tc.clientID, "the-subject", tc.amr, true, body))
+
+			assert.Equal(t, http.StatusUnauthorized, rr.Code)
+			assert.Contains(t, rr.Header().Get("WWW-Authenticate"), `error="insufficient_user_authentication"`)
+			assert.Contains(t, rr.Header().Get("WWW-Authenticate"), `acr_values="urn:goiabada:level2_optional"`)
+			assert.Contains(t, rr.Header().Get("WWW-Authenticate"), `max_age="300"`)
+			assert.JSONEq(t, wantStepUpBody, rr.Body.String())
+			assert.Zero(t, failures.failures, "challenged request spends no password failure budget")
+		})
+	}
 }

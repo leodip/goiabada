@@ -737,23 +737,33 @@ func (s *Server) initRoutes(branches appBranches) {
 		// credential. Ahead of it, one more over these PUTs and the new set of recovery codes
 		// below counts every change, since each sends the user a notice: a request it refuses
 		// never reaches the password check, and one that check refuses is counted (#724).
-		r.With(rateLimiter.LimitAccountCredentialChange, rateLimiter.LimitAccountPassword).Put("/password",
+		// RequireNoRememberedBrowser sits behind the limiters (and behind the console-client
+		// checks) so 429 and client-not-allowed precedence stay intact while any remembered-browser
+		// or malformed-amr grant is challenged before reading or verifying credentials (#1171
+		// decision 3).
+		r.With(rateLimiter.LimitAccountCredentialChange, rateLimiter.LimitAccountPassword,
+			apiBearer.RequireNoRememberedBrowser()).Put("/password",
 			apihandlers.HandleAccountPasswordPut(s.database, passwordValidator, auditLogger, rateLimiter, notifier, logoutTokens))
 		// The setup key is the secret the user's authenticator will run on, so only the admin
 		// console's own client is handed it, as deletion and the download below (#943 decision 1).
-		// The guard comes before the handler, so another client's token reads and issues nothing.
-		r.With(apiBearer.RequireAdminConsoleClient()).Get("/otp/enrollment",
+		// The client guard comes first, then RequireNoRememberedBrowser, so another client's token
+		// and a marked grant both stop before reading the user or minting a pending seed (#1171
+		// decision 3).
+		r.With(apiBearer.RequireAdminConsoleClient(), apiBearer.RequireNoRememberedBrowser()).Get("/otp/enrollment",
 			apihandlers.HandleAccountOTPEnrollmentGet(s.database, otpSecretGenerator, s.dataCipher))
-		// The handler runs the console-client guard over an enable alone: turning two-factor
-		// authentication on is the console's, as the setup key is, and the disable stays open to any
-		// client that sends the password (#943 decision 2). The change limit counts a refused enable too.
+		// The handler runs the console-client guard over an enable alone once the body parses, then
+		// RequireNoRememberedBrowser over both enable and disable ahead of secretKey, user lookup
+		// and password verification (#943 decision 2, #1171 decision 3). The change limit counts a
+		// refused request too.
 		r.With(rateLimiter.LimitAccountCredentialChange, rateLimiter.LimitAccountPassword).Put("/otp",
 			apihandlers.HandleAccountOTPPut(s.database, auditLogger, rateLimiter, s.dataCipher, notifier,
-				apiBearer.RequireAdminConsoleClient()))
-		// The count of unused recovery codes checks no credential; a new set takes the password,
-		// so it spends the same bucket as the changes above (#257 decision 8).
+				apiBearer.RequireAdminConsoleClient(), apiBearer.RequireNoRememberedBrowser()))
+		// The count of unused recovery codes checks no credential and stays open under remembered
+		// grants; a new set takes the password and requires step-up on a marked grant (#257
+		// decision 8, #1171 decision 3).
 		r.Get("/otp/recovery-codes", apihandlers.HandleAccountRecoveryCodesGet(s.database))
-		r.With(rateLimiter.LimitAccountCredentialChange, rateLimiter.LimitAccountPassword).Post("/otp/recovery-codes",
+		r.With(rateLimiter.LimitAccountCredentialChange, rateLimiter.LimitAccountPassword,
+			apiBearer.RequireNoRememberedBrowser()).Post("/otp/recovery-codes",
 			apihandlers.HandleAccountRecoveryCodesPost(s.database, auditLogger, rateLimiter, notifier))
 		// Deleting the account answers only the admin console's own client, so an application the
 		// user granted manage-account cannot delete it (#783 decision 3). The client guard comes

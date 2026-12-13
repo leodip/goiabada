@@ -209,7 +209,7 @@ func accountHandlerCases() []accountHandlerCase {
 		{
 			name: "HandleChangePasswordPost",
 			build: func(h *handlersmocks.HTTPHelper, c accountAPI) http.HandlerFunc {
-				return HandleChangePasswordPost(h, newFlashTestStore(), c, consoleBaseURL)
+				return HandleChangePasswordPost(h, newFlashTestStore(), c, &signInRecorder{}, consoleBaseURL)
 			},
 			request: func() *http.Request {
 				return handlertest.Request(http.MethodPost, "/account/change-password",
@@ -307,7 +307,7 @@ func accountHandlerCases() []accountHandlerCase {
 		{
 			name: "HandleOTPGet",
 			build: func(h *handlersmocks.HTTPHelper, c accountAPI) http.HandlerFunc {
-				return HandleOTPGet(h, c)
+				return HandleOTPGet(h, c, &signInRecorder{}, consoleBaseURL)
 			},
 			request: func() *http.Request {
 				return handlertest.Request(http.MethodGet, "/account/otp", handlertest.WithAccessToken())
@@ -316,7 +316,7 @@ func accountHandlerCases() []accountHandlerCase {
 		{
 			name: "HandleOTPPost",
 			build: func(h *handlersmocks.HTTPHelper, c accountAPI) http.HandlerFunc {
-				return HandleOTPPost(h, c, consoleBaseURL)
+				return HandleOTPPost(h, c, &signInRecorder{}, consoleBaseURL)
 			},
 			request: func() *http.Request {
 				return handlertest.Request(http.MethodPost, "/account/otp",
@@ -328,7 +328,7 @@ func accountHandlerCases() []accountHandlerCase {
 		{
 			name: "HandleOTPPost new recovery codes",
 			build: func(h *handlersmocks.HTTPHelper, c accountAPI) http.HandlerFunc {
-				return HandleOTPPost(h, c, consoleBaseURL)
+				return HandleOTPPost(h, c, &signInRecorder{}, consoleBaseURL)
 			},
 			request: func() *http.Request {
 				return handlertest.Request(http.MethodPost, "/account/otp",

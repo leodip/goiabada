@@ -89,7 +89,7 @@ func passwordPageCases() []passwordPageCase {
 			return accounthandlers.HandleChangePasswordGet(renderer, newRenderSessionStore(t), passwordPage{})
 		}, http.MethodGet, "/account/change-password", nil, "newPassword"},
 		{"change password refused", func(t *testing.T) http.HandlerFunc {
-			return accounthandlers.HandleChangePasswordPost(renderer, newRenderSessionStore(t), passwordPage{}, "https://console.example")
+			return accounthandlers.HandleChangePasswordPost(renderer, newRenderSessionStore(t), passwordPage{}, nil, "https://console.example")
 		}, http.MethodPost, "/account/change-password", []handlertest.Option{handlertest.WithForm(weak)}, "newPassword"},
 		{"new user", func(*testing.T) http.HandlerFunc {
 			return adminuserhandlers.HandleNewGet(renderer)

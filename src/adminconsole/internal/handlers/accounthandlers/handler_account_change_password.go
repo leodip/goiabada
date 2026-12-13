@@ -69,6 +69,7 @@ func HandleChangePasswordPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient accountPasswordAPI,
+	signIn stepUpSignIn,
 	baseURL string,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -117,6 +118,10 @@ func HandleChangePasswordPost(
 
 		_, err := apiClient.UpdateAccountPassword(r.Context(), jwtInfo.TokenResponse.AccessToken, req)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, "/account/change-password")
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(errorMessage string) {
 				renderError(errorMessage, render.ErrorFieldOrBlank(err, changePasswordErrorFields,
 					render.RequiredField{Name: "currentPassword", Value: currentPassword},

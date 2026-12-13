@@ -92,9 +92,15 @@ When a user sets up or removes an authenticator, each of their sessions is check
 
 ## A user who lost their authenticator
 
-A user who saved their recovery codes gets back in alone. They sign in with a recovery code, turn two-factor authentication off under **Account**, **Two-factor authentication** with their password, and set up a new authenticator, which comes with new codes. If their authenticator was disabled after 100 wrong codes, whoever sent those codes knew the password, so they change it under **Account**, **Change password** first.
+A user who saved even one unused recovery code gets back in and replaces the authenticator alone. If their current sign-in asks for step-up, they use **Use a recovery code instead** once—even when the authenticator was disabled after 100 wrong codes. That single recovery code is enough for the rest of the replacement:
 
-A user with no codes left needs an administrator. The administrator opens **Admin**, **Users**, the user, and their **Authentication** tab, turns off **Enabled** under **Two-factor authentication**, clicks **Save**, and confirms. At level 3, the user sets up a new authenticator at their next sign-in.
+1. If the authenticator was disabled after 100 wrong codes, someone who sent those codes knew the password, so change it under **Account**, **Change password** first. That keeps the current session and signs out every other one.
+2. Under **Account**, **Two-factor authentication**, enter the current password and click **Turn off two-factor authentication**. That removes the old authenticator and invalidates its recovery codes.
+3. On the same page, scan the new QR code, enter the password and a code from the new authenticator app, and save the ten new recovery codes.
+
+Wrong recovery codes share the 5-wrong-codes-in-15-minutes limit, and once a recovery code is accepted it stays spent even if the user abandons the rest of the flow.
+
+A user with no unused recovery codes left needs an administrator. The administrator opens **Admin**, **Users**, the user, and their **Authentication** tab, turns off **Enabled** under **Two-factor authentication**, clicks **Save**, and confirms. At level 3, the user sets up a new authenticator at their next sign-in. Changing an administrator's authentication requires `authserver:manage`; if the only user holding `authserver:manage` has no recovery codes left, see [Locked out of the admin console](/troubleshooting/locked-out-of-the-admin-console/#the-last-administrator-cant-sign-in).
 
 The same steps bring back a user whose authenticator was disabled after 100 wrong codes, with one more. Whoever sent the codes knew the password, so before clicking **Save**, the administrator also types a new one in **New password** on the same tab. The save sets the new password first, which signs the user out everywhere and revokes every refresh token they hold, and then turns two-factor authentication off. The user signs in with the new password and sets up a new authenticator.
 

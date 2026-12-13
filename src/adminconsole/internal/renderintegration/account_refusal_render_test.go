@@ -449,7 +449,7 @@ func TestRender_AccountChangePassword_FocusesRefusedFieldAndKeepsNoFieldFocus(t 
 	post := func(t *testing.T, refusal error, form url.Values, opts ...handlertest.Option) string {
 		t.Helper()
 		return serveRefusal(t,
-			accounthandlers.HandleChangePasswordPost(render.New(web.TemplateFS(), web.StaticFS()), nil, &refusingPasswordAPI{refusal: refusal}, "https://console.example"),
+			accounthandlers.HandleChangePasswordPost(render.New(web.TemplateFS(), web.StaticFS()), nil, &refusingPasswordAPI{refusal: refusal}, nil, "https://console.example"),
 			"/account/change-password", form, opts...)
 	}
 
@@ -566,7 +566,7 @@ func TestRender_AccountOTP_RefusedFieldsSharedIDFocusAndRecoveryCodes(t *testing
 	post := func(t *testing.T, apiClient *accountOTPRefusalAPI, form url.Values) string {
 		t.Helper()
 		return serveRefusal(t,
-			accounthandlers.HandleOTPPost(render.New(web.TemplateFS(), web.StaticFS()), apiClient, "https://console.example"),
+			accounthandlers.HandleOTPPost(render.New(web.TemplateFS(), web.StaticFS()), apiClient, nil, "https://console.example"),
 			"/account/otp", form)
 	}
 

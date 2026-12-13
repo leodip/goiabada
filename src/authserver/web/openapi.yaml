@@ -7655,6 +7655,13 @@ paths:
         limited to 10 requests per hour per account, together with the OTP change and new sets of
         recovery codes, answered 429, whether or not the password was right, and whether or not
         the rate limiter (GOIABADA_AUTHSERVER_RATELIMITER_ENABLED) is on.
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"` before credentials are
+        checked. Refreshing the original grant does not satisfy the challenge: obtain a new
+        authorization grant with `prompt=login` and those `acr_values`, then ask the user to confirm
+        the change again. This check imposes no age limit on ordinary unmarked grants.
       operationId: updateAccountPassword
       requestBody:
         required: true
@@ -7672,7 +7679,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -7703,6 +7710,12 @@ paths:
         have its users set up an authenticator, an app requires `urn:goiabada:level2_mandatory` at
         sign-in, or sends them to the admin console's **Account**, **Two-factor authentication**
         page.
+
+        A console token whose `amr` claim carries `remembered_browser` or a malformed value is
+        refused with 401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge
+        naming `acr_values="urn:goiabada:level2_optional"` and `max_age="300"` before reading the
+        user or issuing a setup secret. Refreshing the original grant does not satisfy the
+        challenge: obtain a new authorization grant with `prompt=login` and those `acr_values`.
       operationId: getAccountOTPEnrollment
       responses:
         '200':
@@ -7714,7 +7727,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -7773,6 +7786,14 @@ paths:
         and at introspection, and records `revoked_password_grants` with `reason`
         `two_factor_enabled` when at least one token was revoked. Browser sign-in tokens are
         untouched.
+
+        On both enabling and disabling, a token whose `amr` claim carries `remembered_browser` or a
+        malformed value is refused with 401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's
+        step-up challenge naming `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`
+        before credentials are checked (after body parsing and, for an enable, the console-client
+        check). Refreshing the original grant does not satisfy the challenge: obtain a new
+        authorization grant with `prompt=login` and those `acr_values`, then ask the user to confirm
+        the change again.
       operationId: updateAccountOTP
       requestBody:
         required: true
@@ -7790,7 +7811,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -7851,6 +7872,13 @@ paths:
         `account_password` rate limit, shared with the account's password, two-factor and email
         changes and its deletion. Every request counts against the `account_credential_change` rate limit, 10 per
         hour per account, shared with the account's password and two-factor changes.
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"` before credentials are
+        checked. Refreshing the original grant does not satisfy the challenge: obtain a new
+        authorization grant with `prompt=login` and those `acr_values`, then ask the user to confirm
+        the change again.
       operationId: createAccountRecoveryCodes
       requestBody:
         required: true
@@ -7868,7 +7896,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -8788,6 +8816,25 @@ components:
             `Bearer realm="goiabada", error="invalid_token", error_description="...", DPoP
             realm="goiabada", algs="ES256 ..."`. An operation may also return a handler-level
             401 without this header.
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    UnauthorizedStepUp:
+      description: |
+        Missing or invalid access token (`ACCESS_TOKEN_REQUIRED`, `INVALID_TOKEN`), a refused DPoP
+        proof (`INVALID_DPOP_PROOF`), or a step-up refusal (`INSUFFICIENT_USER_AUTHENTICATION`)
+        because the token's `amr` claim carries `remembered_browser` or a malformed value. The
+        challenge names the `acr_values` and `max_age` a new authorization grant must meet.
+      headers:
+        WWW-Authenticate:
+          description: |
+            A Bearer challenge, then a DPoP challenge naming the accepted proof algorithms, the
+            error in the challenge of the scheme the token was sent with. For
+            `INSUFFICIENT_USER_AUTHENTICATION` it is `error="insufficient_user_authentication"`
+            with `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`.
           schema:
             type: string
       content:

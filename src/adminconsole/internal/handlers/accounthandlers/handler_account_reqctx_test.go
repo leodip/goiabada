@@ -41,7 +41,7 @@ func TestAccountHandlers_AnAbsentTokenSetIsAnsweredWithTheSentinel(t *testing.T)
 		}, handlertest.Request(http.MethodPost, "/account/applications",
 			handlertest.WithBody(strings.NewReader(`{"clientId":13}`)), handlertest.WithContentType("application/json"))},
 		{"HandleChangePasswordPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleChangePasswordPost(h, nil, c, consoleBaseURL)
+			return HandleChangePasswordPost(h, nil, c, &signInRecorder{}, consoleBaseURL)
 		}, handlertest.Request(http.MethodPost, "/account/change-password", handlertest.WithForm(url.Values{
 			"currentPassword":         {"P4ss!word"},
 			"newPassword":             {"N3w!P4ssword"},
@@ -68,10 +68,10 @@ func TestAccountHandlers_AnAbsentTokenSetIsAnsweredWithTheSentinel(t *testing.T)
 		}, handlertest.Request(http.MethodPost, "/account/email-verification",
 			handlertest.WithForm(url.Values{"verificationCode": {"123456"}}))},
 		{"HandleOTPGet", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleOTPGet(h, c)
+			return HandleOTPGet(h, c, &signInRecorder{}, consoleBaseURL)
 		}, handlertest.Request(http.MethodGet, "/account/otp")},
 		{"HandleOTPPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleOTPPost(h, c, consoleBaseURL)
+			return HandleOTPPost(h, c, &signInRecorder{}, consoleBaseURL)
 		}, handlertest.Request(http.MethodPost, "/account/otp", handlertest.WithForm(url.Values{
 			"otpAction": {"enable"}, "password": {"P4ss!word"}, "otp": {"123456"},
 		}))},
