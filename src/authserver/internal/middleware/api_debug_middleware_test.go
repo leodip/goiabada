@@ -548,6 +548,7 @@ func TestDebugLog_RedactsSensitiveKeysInBodies(t *testing.T) {
 		{"logoutUrl", true},
 		{"recoveryCodes", true},
 		{"recoveryCode", true},
+		{"rememberedBrowsers", true},
 
 		// Caught by the substring net, and harmless: the accepted over-redaction.
 		{"passwordPolicy", true},
@@ -574,6 +575,8 @@ func TestDebugLog_RedactsSensitiveKeysInBodies(t *testing.T) {
 		{"id", false},
 		{"enabled", false},
 		{"turnstileSiteKey", false},
+		{"allowRememberedBrowser", false},
+		{"rememberBrowserEnabled", false},
 	}
 
 	for _, tc := range testCases {
@@ -1125,4 +1128,324 @@ func TestAPIDebug_DoesNotLogAUserSearchStringFromTheQuery(t *testing.T) {
 		"a user search string must not reach the log")
 	assert.NotContains(t, output, "alice%40example.com",
 		"nor in the form it arrived in, which a redactor working on the decoded value would miss")
+}
+
+// -----------------------------------------------------------------------------
+// Remembered-browser endpoints and personal-data exports
+//
+// Remembered-browser management operations omit request and response payloads in
+// APIDebug and mask item segments in the logged target, while preserving route,
+// method, status, diagnostic metadata and the actual HTTP messages. Exports stay
+// debuggable with their rememberedBrowsers array replaced by [redacted].
+// -----------------------------------------------------------------------------
+
+func TestAPIDebug_OmitsRememberedBrowserPayloadsAndMasksItemTargets(t *testing.T) {
+	const (
+		validID        = "0123456789abcdef0123456789abcdef"
+		cookieSentinel = "COOKIE-SENTINEL-RAW-TOKEN"
+		reqSentinel    = "REQ-BODY-SENTINEL-SECRET"
+		respSentinel   = "RESP-BODY-BROWSER-SENTINEL"
+		osSentinel     = "RESP-BODY-OS-SENTINEL"
+	)
+
+	testCases := []struct {
+		name           string
+		groupPrefix    string
+		routePattern   string
+		method         string
+		target         string
+		wantLogTarget  string
+		requestBody    string
+		responseStatus int
+		responseBody   string
+		pathSentinel   string
+	}{
+		{
+			name:           "account list omits payloads and keeps safe target",
+			groupPrefix:    "/api/v1/account",
+			routePattern:   "/remembered-browsers",
+			method:         http.MethodGet,
+			target:         "/api/v1/account/remembered-browsers",
+			wantLogTarget:  "/api/v1/account/remembered-browsers",
+			responseStatus: http.StatusOK,
+			responseBody:   `{"rememberedBrowsers":[{"managementId":"` + validID + `","browserName":"` + respSentinel + `","browserOS":"` + osSentinel + `"}]}`,
+		},
+		{
+			name:           "account delete valid item masks id and omits payloads",
+			groupPrefix:    "/api/v1/account",
+			routePattern:   "/remembered-browsers/{managementId}",
+			method:         http.MethodDelete,
+			target:         "/api/v1/account/remembered-browsers/" + validID,
+			wantLogTarget:  "/api/v1/account/remembered-browsers/[redacted]",
+			requestBody:    `{"cookie":"` + reqSentinel + `"}`,
+			responseStatus: http.StatusOK,
+			responseBody:   `{"success":true,"detail":"` + respSentinel + `"}`,
+			pathSentinel:   validID,
+		},
+		{
+			name:           "account delete malformed escaped item masks segment and omits payloads",
+			groupPrefix:    "/api/v1/account",
+			routePattern:   "/remembered-browsers/{managementId}",
+			method:         http.MethodDelete,
+			target:         "/api/v1/account/remembered-browsers/cookie%2F" + cookieSentinel + "%0d%0a",
+			wantLogTarget:  "/api/v1/account/remembered-browsers/[redacted]",
+			requestBody:    `not-json ` + reqSentinel,
+			responseStatus: http.StatusOK,
+			responseBody:   `{"success":true,"detail":"` + respSentinel + `"}`,
+			pathSentinel:   cookieSentinel,
+		},
+		{
+			name:           "account forget-all keeps route and omits payloads",
+			groupPrefix:    "/api/v1/account",
+			routePattern:   "/remembered-browsers/forget-all",
+			method:         http.MethodPost,
+			target:         "/api/v1/account/remembered-browsers/forget-all",
+			wantLogTarget:  "/api/v1/account/remembered-browsers/forget-all",
+			requestBody:    `{"unexpected":"` + reqSentinel + `"}`,
+			responseStatus: http.StatusOK,
+			responseBody:   `{"success":true,"detail":"` + respSentinel + `"}`,
+		},
+		{
+			name:           "account percent-encoded prefix still masks item and omits payloads",
+			groupPrefix:    "/api/v1/account",
+			routePattern:   "/remembered-browsers/{managementId}",
+			method:         http.MethodDelete,
+			target:         "/api/v1/account/remembered%2Dbrowsers/PREFIX-COOKIE-SENTINEL",
+			wantLogTarget:  "/api/v1/account/remembered%2Dbrowsers/[redacted]",
+			requestBody:    `{"unexpected":"` + reqSentinel + `"}`,
+			responseStatus: http.StatusOK,
+			responseBody:   `{"success":true,"detail":"` + respSentinel + `"}`,
+			pathSentinel:   "PREFIX-COOKIE-SENTINEL",
+		},
+		{
+			name:           "admin list omits payloads and keeps user id in target",
+			groupPrefix:    "/api/v1/admin",
+			routePattern:   "/users/{id}/remembered-browsers",
+			method:         http.MethodGet,
+			target:         "/api/v1/admin/users/42/remembered-browsers",
+			wantLogTarget:  "/api/v1/admin/users/42/remembered-browsers",
+			responseStatus: http.StatusOK,
+			responseBody:   `{"rememberedBrowsers":[{"managementId":"` + validID + `","browserName":"` + respSentinel + `","browserOS":"` + osSentinel + `"}]}`,
+		},
+		{
+			name:           "admin delete valid item masks id and omits payloads",
+			groupPrefix:    "/api/v1/admin",
+			routePattern:   "/users/{id}/remembered-browsers/{managementId}",
+			method:         http.MethodDelete,
+			target:         "/api/v1/admin/users/42/remembered-browsers/" + validID,
+			wantLogTarget:  "/api/v1/admin/users/42/remembered-browsers/[redacted]",
+			requestBody:    `{"cookie":"` + reqSentinel + `"}`,
+			responseStatus: http.StatusOK,
+			responseBody:   `{"success":true,"detail":"` + respSentinel + `"}`,
+			pathSentinel:   validID,
+		},
+		{
+			name:           "admin delete malformed escaped item masks segment and omits payloads",
+			groupPrefix:    "/api/v1/admin",
+			routePattern:   "/users/{id}/remembered-browsers/{managementId}",
+			method:         http.MethodDelete,
+			target:         "/api/v1/admin/users/42/remembered-browsers/digest%2F" + cookieSentinel,
+			wantLogTarget:  "/api/v1/admin/users/42/remembered-browsers/[redacted]",
+			requestBody:    `{"cookie":"` + reqSentinel + `"}`,
+			responseStatus: http.StatusOK,
+			responseBody:   `{"success":true,"detail":"` + respSentinel + `"}`,
+			pathSentinel:   cookieSentinel,
+		},
+		{
+			name:           "admin forget-all keeps route and omits payloads",
+			groupPrefix:    "/api/v1/admin",
+			routePattern:   "/users/{id}/remembered-browsers/forget-all",
+			method:         http.MethodPost,
+			target:         "/api/v1/admin/users/42/remembered-browsers/forget-all",
+			wantLogTarget:  "/api/v1/admin/users/42/remembered-browsers/forget-all",
+			requestBody:    `{"unexpected":"` + reqSentinel + `"}`,
+			responseStatus: http.StatusOK,
+			responseBody:   `{"success":true,"detail":"` + respSentinel + `"}`,
+		},
+		{
+			name:           "admin percent-encoded prefix still masks item and omits payloads",
+			groupPrefix:    "/api/v1/admin",
+			routePattern:   "/users/{id}/remembered-browsers/{managementId}",
+			method:         http.MethodDelete,
+			target:         "/api/v1/admin/users/42/remembered%2Dbrowsers/ADMIN-PREFIX-SENTINEL",
+			wantLogTarget:  "/api/v1/admin/users/42/remembered%2Dbrowsers/[redacted]",
+			requestBody:    `{"unexpected":"` + reqSentinel + `"}`,
+			responseStatus: http.StatusOK,
+			responseBody:   `{"success":true,"detail":"` + respSentinel + `"}`,
+			pathSentinel:   "ADMIN-PREFIX-SENTINEL",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			logged := logtest.CaptureSlog(t)
+
+			var handlerSawBody string
+			router := routing.New()
+			router.Route(tc.groupPrefix, func(r *routing.Router) {
+				r.Use(APIDebug(true))
+				r.Method(tc.method, tc.routePattern, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					bodyBytes, err := io.ReadAll(r.Body)
+					assert.NoError(t, err)
+					handlerSawBody = string(bodyBytes)
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(tc.responseStatus)
+					_, err = w.Write([]byte(tc.responseBody))
+					assert.NoError(t, err)
+				}))
+			})
+
+			var reqBodyReader io.Reader
+			if tc.requestBody != "" {
+				reqBodyReader = strings.NewReader(tc.requestBody)
+			}
+			req := httptest.NewRequest(tc.method, tc.target, reqBodyReader)
+			req = req.WithContext(requestid.NewContext(req.Context(), "req-rb-1"))
+			req.Header.Set("Authorization", "Bearer SECRET-BEARER-TOKEN")
+			req.Header.Set("Cookie", "goiabada_remember="+cookieSentinel)
+
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(recorder, req)
+
+			assert.Equal(t, tc.responseStatus, recorder.Code)
+			assert.Equal(t, tc.responseBody, recorder.Body.String(),
+				"the client must still receive the exact response body")
+			assert.Equal(t, tc.requestBody, handlerSawBody,
+				"the handler must still receive the exact request body")
+
+			records := logged.Records()
+			require.Len(t, records, 1)
+			rec := records[0]
+			assert.Equal(t, "api exchange", rec.Message)
+			assert.Equal(t, tc.method, rec.Attrs["method"])
+			assert.Equal(t, tc.wantLogTarget, rec.Attrs["target"])
+			assert.Equal(t, "Bearer "+redactedValue, rec.Attrs["authorization"])
+			assert.Equal(t, int64(tc.responseStatus), rec.Attrs["status"])
+			assert.Equal(t, "req-rb-1", rec.Attrs["request_id"])
+			assert.Equal(t, "not logged (remembered-browser payload omitted)", rec.Attrs["request_body"])
+			assert.Equal(t, "not logged (remembered-browser payload omitted)", rec.Attrs["response_body"])
+
+			output := logged.Text()
+			for _, forbidden := range []string{
+				validID,
+				cookieSentinel,
+				reqSentinel,
+				respSentinel,
+				osSentinel,
+				"SECRET-BEARER-TOKEN",
+				tc.pathSentinel,
+			} {
+				if forbidden != "" {
+					assert.NotContains(t, output, forbidden,
+						"sensitive value %q must never appear in the API debug log", forbidden)
+				}
+			}
+		})
+	}
+}
+
+func TestAPIDebug_SuppressesRememberedBrowsersInExports(t *testing.T) {
+	testCases := []struct {
+		name         string
+		groupPrefix  string
+		routePattern string
+		target       string
+		responseBody string
+		forbidden    []string
+	}{
+		{
+			name:         "account export suppresses populated rememberedBrowsers array",
+			groupPrefix:  "/api/v1/account",
+			routePattern: "/export",
+			target:       "/api/v1/account/export",
+			responseBody: `{"formatVersion":1,"issuer":"https://auth.example.com","user":{"email":"export-user@example.com"},"rememberedBrowsers":[{"browserName":"EXPORT-BROWSER-SENTINEL","browserOS":"EXPORT-OS-SENTINEL","createdAt":"2026-12-01T10:00:00Z","lastUsedAt":null,"expiresAt":"2026-12-31T10:00:00Z"}]}`,
+			forbidden:    []string{"EXPORT-BROWSER-SENTINEL", "EXPORT-OS-SENTINEL", "2026-12-01T10:00:00Z", "2026-12-31T10:00:00Z"},
+		},
+		{
+			name:         "admin user export suppresses populated rememberedBrowsers array",
+			groupPrefix:  "/api/v1/admin",
+			routePattern: "/users/{id}/export",
+			target:       "/api/v1/admin/users/42/export",
+			responseBody: `{"formatVersion":1,"issuer":"https://auth.example.com","user":{"email":"export-user@example.com"},"rememberedBrowsers":[{"browserName":"ADMIN-EXPORT-BROWSER","browserOS":"ADMIN-EXPORT-OS","createdAt":"2026-12-02T10:00:00Z","lastUsedAt":"2026-12-03T10:00:00Z","expiresAt":"2026-12-30T10:00:00Z"}]}`,
+			forbidden:    []string{"ADMIN-EXPORT-BROWSER", "ADMIN-EXPORT-OS", "2026-12-02T10:00:00Z", "2026-12-03T10:00:00Z", "2026-12-30T10:00:00Z"},
+		},
+		{
+			name:         "account export redacts empty rememberedBrowsers array too",
+			groupPrefix:  "/api/v1/account",
+			routePattern: "/export",
+			target:       "/api/v1/account/export",
+			responseBody: `{"formatVersion":1,"issuer":"https://auth.example.com","user":{"email":"export-user@example.com"},"rememberedBrowsers":[]}`,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			logged := logtest.CaptureSlog(t)
+
+			router := routing.New()
+			router.Route(tc.groupPrefix, func(r *routing.Router) {
+				r.Use(APIDebug(true))
+				r.Get(tc.routePattern, func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusOK)
+					_, err := w.Write([]byte(tc.responseBody))
+					assert.NoError(t, err)
+				})
+			})
+
+			req := httptest.NewRequest(http.MethodGet, tc.target, nil)
+			req.Header.Set("Cookie", "goiabada_remember=EXPORT-COOKIE-SENTINEL")
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(recorder, req)
+
+			assert.Equal(t, http.StatusOK, recorder.Code)
+			assert.Equal(t, tc.responseBody, recorder.Body.String(),
+				"the client must still receive the complete export document")
+
+			records := logged.Records()
+			require.Len(t, records, 1)
+			rec := records[0]
+			assert.Equal(t, tc.target, rec.Attrs["target"])
+			assert.Equal(t, int64(http.StatusOK), rec.Attrs["status"])
+
+			respBody, ok := rec.Attrs["response_body"].(string)
+			require.True(t, ok)
+			assert.Contains(t, respBody, `"formatVersion": 1`, "unrelated export fields remain debuggable")
+			assert.Contains(t, respBody, `"email": "export-user@example.com"`)
+			assert.Contains(t, respBody, `"rememberedBrowsers": "[redacted]"`)
+			assert.NotContains(t, respBody, `"rememberedBrowsers": []`)
+
+			output := logged.Text()
+			assert.NotContains(t, output, "EXPORT-COOKIE-SENTINEL")
+			for _, forbidden := range tc.forbidden {
+				assert.NotContains(t, output, forbidden)
+			}
+		})
+	}
+}
+
+func TestAPIDebug_KeepsUnrelatedRememberBrowserSettingsPayloads(t *testing.T) {
+	logged := logtest.CaptureSlog(t)
+
+	router := routing.New()
+	router.Route("/api/v1/admin", func(r *routing.Router) {
+		r.Use(APIDebug(true))
+		r.Put("/settings/remember-browser", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, err := w.Write([]byte(`{"enabled":true,"maxLifetimeInSeconds":2592000}`))
+			assert.NoError(t, err)
+		})
+	})
+
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings/remember-browser",
+		strings.NewReader(`{"enabled":true,"maxLifetimeInSeconds":2592000}`))
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, req)
+
+	assert.Equal(t, http.StatusOK, recorder.Code)
+	records := logged.Records()
+	require.Len(t, records, 1)
+	assert.Contains(t, records[0].Attrs["request_body"], `"maxLifetimeInSeconds": 2592000`)
+	assert.Contains(t, records[0].Attrs["response_body"], `"enabled": true`)
 }

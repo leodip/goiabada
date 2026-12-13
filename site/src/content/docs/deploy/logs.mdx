@@ -70,6 +70,8 @@ A request record names every query parameter that arrived, but not every value. 
 
 That keeps an `id_token_hint`, an activation code and a password reset code out of the log, along with anything a client puts in a parameter nobody has assessed. Names are matched exactly, so `Client_ID` is redacted like any other unknown name. Activation and password reset links reach the log once each: following one checks the code and redirects to the same page with no query string, so the code never reaches the address bar, the browser's history or the `Referer` of anything the page loads.
 
+In the path, anything after `/api/v1/account/remembered-browsers/` or `/api/v1/admin/users/{id}/remembered-browsers/` is also replaced by `[redacted]`, except `/forget-all`. That keeps remembered-browser identifiers—and anything submitted there by mistake—out of Goiabada's logs, though reverse proxies in front of Goiabada still log the path they receive.
+
 <Aside type="caution" title="A bound, not a promise">
 A value kept under one of those names is written whatever it holds. If a client misbuilds its request and puts a token where `client_id` goes, the log gets up to 512 bytes of it.
 </Aside>
@@ -82,9 +84,11 @@ The recorded target is an inventory, not a copy:
 
 ## Verbose API logging
 
-`GOIABADA_AUTHSERVER_DEBUG_API_REQUESTS=true` writes the request and response bodies of every `/api/v1/admin` and `/api/v1/account` call to the auth server's log. It's off by default and meant for development.
+`GOIABADA_AUTHSERVER_DEBUG_API_REQUESTS=true` writes one record per `/api/v1/admin` and `/api/v1/account` call to the auth server's log, including its request and response bodies. It's off by default and meant for development.
 
-Credential values are replaced by `[redacted]` before anything is written: passwords, OTP codes and secrets, recovery codes, the authenticator enrollment image, client secrets, the SMTP password, email verification codes, the logout URL carrying a signed `id_token_hint`, and any field whose name contains `password`, `secret`, `otp` or `token`. Field names are kept, so the body's shape is still readable. A `Bearer` `Authorization` header is written as `Bearer [redacted]`, any other scheme (such as `DPoP`) as `[redacted] (unknown type)`, and the URL's query is redacted as in a request record.
+Sensitive values are replaced by `[redacted]` before anything is written: passwords, OTP codes and secrets, recovery codes, the authenticator enrollment image, client secrets, the SMTP password, email verification codes, the logout URL carrying a signed `id_token_hint`, `rememberedBrowsers` arrays (such as in personal-data exports), and any field whose name contains `password`, `secret`, `otp` or `token`. Field names are kept, so the body's shape is still readable.
+
+Calls under `/api/v1/account/remembered-browsers` and `/api/v1/admin/users/{id}/remembered-browsers` still write a record with their method, target, status and duration, but omit both request and response bodies. A `Bearer` `Authorization` header is written as `Bearer [redacted]`, any other scheme (such as `DPoP`) as `[redacted] (unknown type)`, and the request target is redacted as in a request record.
 
 A body that isn't valid JSON, is larger than 256 KB, or nests more than 32 levels deep is replaced by a one-line note giving its size and why it wasn't logged.
 

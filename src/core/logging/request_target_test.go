@@ -17,9 +17,9 @@ import (
 // -----------------------------------------------------------------------------
 // RequestTargetForLog
 //
-// Every negative row names the gate that rejects it, because the two gates are
-// the whole safety argument: an allowlist miss, or a ParseQuery error. A row with
-// no gate is one where nothing had to be withheld.
+// Every negative row names the gate that rejects it: an allowlist miss, a
+// ParseQuery error, or a remembered-browser path segment. A row with no gate is
+// one where nothing had to be withheld.
 // -----------------------------------------------------------------------------
 
 func TestRequestTargetForLog(t *testing.T) {
@@ -189,6 +189,168 @@ func TestRequestTargetForLog(t *testing.T) {
 			// query is parsed and re-encoded, so escaping is canonicalised. Names,
 			// values and duplicate counts all survive; the exact bytes do not.
 		},
+		// Remembered-browser API families: collection and /forget-all stay visible,
+		// while any item segment (valid, malformed, escaped or extra) is masked.
+		{
+			name:   "account remembered-browsers collection",
+			target: "/api/v1/account/remembered-browsers",
+			want:   "/api/v1/account/remembered-browsers",
+		},
+		{
+			name:   "account remembered-browsers collection with trailing slash",
+			target: "/api/v1/account/remembered-browsers/",
+			want:   "/api/v1/account/remembered-browsers/",
+		},
+		{
+			name:   "account remembered-browsers forget-all",
+			target: "/api/v1/account/remembered-browsers/forget-all",
+			want:   "/api/v1/account/remembered-browsers/forget-all",
+		},
+		{
+			name:   "account remembered-browsers forget-all with trailing slash",
+			target: "/api/v1/account/remembered-browsers/forget-all/",
+			want:   "/api/v1/account/remembered-browsers/forget-all/",
+		},
+		{
+			name:   "account remembered-browsers valid management id",
+			target: "/api/v1/account/remembered-browsers/0123456789abcdef0123456789abcdef",
+			want:   "/api/v1/account/remembered-browsers/[redacted]",
+			secret: "0123456789abcdef0123456789abcdef",
+			gate:   "remembered-browser path segment",
+		},
+		{
+			name:   "account remembered-browsers valid management id with trailing slash",
+			target: "/api/v1/account/remembered-browsers/0123456789abcdef0123456789abcdef/",
+			want:   "/api/v1/account/remembered-browsers/[redacted]/",
+			secret: "0123456789abcdef0123456789abcdef",
+			gate:   "remembered-browser path segment",
+		},
+		{
+			name:   "account remembered-browsers malformed cookie sentinel",
+			target: "/api/v1/account/remembered-browsers/goiabada_remember=COOKIE-SENTINEL-VALUE",
+			want:   "/api/v1/account/remembered-browsers/[redacted]",
+			secret: "COOKIE-SENTINEL-VALUE",
+			gate:   "remembered-browser path segment",
+		},
+		{
+			name:   "account remembered-browsers escaped slash and CRLF sentinel",
+			target: "/api/v1/account/remembered-browsers/cookie%2Fpart%0d%0aESCAPED-SENTINEL",
+			want:   "/api/v1/account/remembered-browsers/[redacted]",
+			secret: "ESCAPED-SENTINEL",
+			gate:   "remembered-browser path segment",
+		},
+		{
+			name:   "account remembered-browsers extra path segments fail closed",
+			target: "/api/v1/account/remembered-browsers/COOKIE-PART-ONE/COOKIE-PART-TWO",
+			want:   "/api/v1/account/remembered-browsers/[redacted]",
+			secret: "COOKIE-PART-TWO",
+			gate:   "remembered-browser path segment",
+		},
+		{
+			name:   "account remembered-browsers segment after forget-all fails closed",
+			target: "/api/v1/account/remembered-browsers/forget-all/AFTER-BULK-SENTINEL",
+			want:   "/api/v1/account/remembered-browsers/[redacted]",
+			secret: "AFTER-BULK-SENTINEL",
+			gate:   "remembered-browser path segment",
+		},
+		{
+			name:   "account remembered-browsers percent-encoded forget-all fails closed",
+			target: "/api/v1/account/remembered-browsers/%66orget-all",
+			want:   "/api/v1/account/remembered-browsers/[redacted]",
+			secret: "%66orget-all",
+			gate:   "remembered-browser path segment",
+		},
+		{
+			name:   "account remembered-browsers percent-encoded prefix still masks item",
+			target: "/api/v1/account/remembered%2Dbrowsers/PREFIX-ESCAPED-SENTINEL",
+			want:   "/api/v1/account/remembered%2Dbrowsers/[redacted]",
+			secret: "PREFIX-ESCAPED-SENTINEL",
+			gate:   "remembered-browser path segment",
+		},
+		{
+			name:   "account remembered-browsers encoded slash after collection masks item",
+			target: "/api/v1/account/remembered-browsers%2FENCODED-SLASH-SENTINEL",
+			want:   "/api/v1/account/remembered-browsers%2F[redacted]",
+			secret: "ENCODED-SLASH-SENTINEL",
+			gate:   "remembered-browser path segment",
+		},
+		{
+			name:   "admin remembered-browsers collection",
+			target: "/api/v1/admin/users/42/remembered-browsers",
+			want:   "/api/v1/admin/users/42/remembered-browsers",
+		},
+		{
+			name:   "admin remembered-browsers collection with trailing slash",
+			target: "/api/v1/admin/users/42/remembered-browsers/",
+			want:   "/api/v1/admin/users/42/remembered-browsers/",
+		},
+		{
+			name:   "admin remembered-browsers forget-all",
+			target: "/api/v1/admin/users/42/remembered-browsers/forget-all",
+			want:   "/api/v1/admin/users/42/remembered-browsers/forget-all",
+		},
+		{
+			name:   "admin remembered-browsers forget-all with trailing slash",
+			target: "/api/v1/admin/users/42/remembered-browsers/forget-all/",
+			want:   "/api/v1/admin/users/42/remembered-browsers/forget-all/",
+		},
+		{
+			name:   "admin remembered-browsers valid management id",
+			target: "/api/v1/admin/users/42/remembered-browsers/fedcba9876543210fedcba9876543210",
+			want:   "/api/v1/admin/users/42/remembered-browsers/[redacted]",
+			secret: "fedcba9876543210fedcba9876543210",
+			gate:   "remembered-browser path segment",
+		},
+		{
+			name:   "admin remembered-browsers valid management id with trailing slash",
+			target: "/api/v1/admin/users/42/remembered-browsers/fedcba9876543210fedcba9876543210/",
+			want:   "/api/v1/admin/users/42/remembered-browsers/[redacted]/",
+			secret: "fedcba9876543210fedcba9876543210",
+			gate:   "remembered-browser path segment",
+		},
+		{
+			name:   "admin remembered-browsers malformed user id and digest sentinel",
+			target: "/api/v1/admin/users/not-a-number/remembered-browsers/DIGEST-SENTINEL-9999",
+			want:   "/api/v1/admin/users/not-a-number/remembered-browsers/[redacted]",
+			secret: "DIGEST-SENTINEL-9999",
+			gate:   "remembered-browser path segment",
+		},
+		{
+			name:   "admin remembered-browsers escaped item with safe and redacted query",
+			target: "/api/v1/admin/users/42/remembered-browsers/cookie%2Fescaped%3B1?page=2&token=QUERY-SENTINEL",
+			want:   "/api/v1/admin/users/42/remembered-browsers/[redacted]?page=2&token=[redacted]",
+			secret: "cookie%2Fescaped",
+			gate:   "remembered-browser path segment",
+		},
+		{
+			name:   "admin remembered-browsers percent-encoded prefix still masks item",
+			target: "/api/v1/admin/users/42/remembered%2Dbrowsers/ADMIN-PREFIX-SENTINEL",
+			want:   "/api/v1/admin/users/42/remembered%2Dbrowsers/[redacted]",
+			secret: "ADMIN-PREFIX-SENTINEL",
+			gate:   "remembered-browser path segment",
+		},
+		{
+			name:   "admin remembered-browsers encoded slash after collection masks item",
+			target: "/api/v1/admin/users/42/remembered-browsers%2FADMIN-SLASH-SENTINEL",
+			want:   "/api/v1/admin/users/42/remembered-browsers%2F[redacted]",
+			secret: "ADMIN-SLASH-SENTINEL",
+			gate:   "remembered-browser path segment",
+		},
+		{
+			name:   "unrelated account sessions item path stays visible",
+			target: "/api/v1/account/sessions/123",
+			want:   "/api/v1/account/sessions/123",
+		},
+		{
+			name:   "unrelated admin user sessions item path stays visible",
+			target: "/api/v1/admin/users/42/sessions/123",
+			want:   "/api/v1/admin/users/42/sessions/123",
+		},
+		{
+			name:   "unrelated remember-browser settings path stays visible",
+			target: "/api/v1/admin/settings/remember-browser",
+			want:   "/api/v1/admin/settings/remember-browser",
+		},
 	}
 
 	// Collected so the whole-table invariant below runs over every rendered output
@@ -291,6 +453,14 @@ func TestRequestTargetForLog_WholeTargetCap(t *testing.T) {
 			wantLen: 4127,
 			wantEnd: "[truncated, 4096 of 6018 bytes]",
 			note:    "EscapedPath's other branch, where the client's own encoding survives",
+		},
+		{
+			name:   "a 200000-byte remembered-browser item segment is redacted before truncation",
+			target: "/api/v1/account/remembered-browsers/" + strings.Repeat("S", 200000),
+			// 36 prefix + 10 for [redacted] = 46 bytes; redaction runs before the whole-target cap.
+			wantLen: 46,
+			wantEnd: "/api/v1/account/remembered-browsers/[redacted]",
+			note:    "the huge item segment is replaced before the cap runs",
 		},
 	}
 

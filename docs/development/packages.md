@@ -180,9 +180,11 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
 - `logging/` - The one `slog` handler, installed by both servers at startup, and the field helpers
   described in [Logging](conventions.md#logging). Nothing else calls `slog.SetDefault`, `New`,
   `Default` or `With`, and a guard says so (#320). `RequestTargetForLog` is here beside
-  `FieldForLog`, the one rendering of a request target for a record: the path escaped, every query
-  value redacted but those an allowlist names, and the whole bounded. The request logger and the
-  CSRF refusal in `httpmw/` and the auth server's API debug middleware call it (#159, #442)
+  `FieldForLog`, the one rendering of a request target for a record: the path escaped with
+  remembered-browser item segments masked, every query value redacted but those an allowlist names,
+  and the whole bounded, alongside `IsRememberedBrowserAPIPath` for API debug payload omission. The
+  request logger and the CSRF refusal in `httpmw/`, the admin console's API client and the auth
+  server's API debug middleware call it (#159, #442, #1170)
 - `loopback/` - The one answer to "is this the loopback interface", `IsHost`: `127.0.0.1` and any
   legitimate RFC 4291 spelling of `::1` without a zone, recognized by parsed address via
   `net/netip` (so `127.0.0.2`, `127.000.000.001`, `[::ffff:127.0.0.1]` and zoned `::1` are not
