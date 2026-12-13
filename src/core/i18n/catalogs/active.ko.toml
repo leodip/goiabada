@@ -981,7 +981,7 @@
 "adminconsole.account.data.lead" = "{{.appName}}에 있는 내 데이터의 사본을 JSON 파일 하나로 받습니다."
 "adminconsole.account.data.included_label" = "포함되는 항목:"
 "adminconsole.account.data.included" = "프로필과 연락처 정보, 그룹과 권한 및 애플리케이션에 제공될 수 있는 속성, 애플리케이션에 한 동의, 세션, 로그인한 IP 주소와 브라우저를 포함해 아직 계정에 접근할 수 있는 애플리케이션, 동의한 법적 문서, 프로필 사진, 그리고 계정에 관한 감사 로그 항목. 관리자가 변경한 내용은 관리자를 밝히지 않고 그 사실만 표시됩니다."
-"adminconsole.account.data.sign_in_again" = "최근 몇 분 동안 로그인하지 않았거나 2단계 인증이 켜져 있을 때 일회용 코드를 입력하지 않았다면 먼저 다시 로그인해야 합니다."
+"adminconsole.account.data.sign_in_again" = "최근 몇 분 동안 로그인하지 않았거나 2단계 인증이 켜져 있을 때 이를 거치지 않고 로그인했다면 먼저 다시 로그인해야 할 수 있습니다."
 "adminconsole.account.data.signed_in_again" = "다시 로그인했습니다. 파일을 받으려면 ‘내 데이터 다운로드’를 선택하세요."
 "adminconsole.account.data.button" = "내 데이터 다운로드"
 

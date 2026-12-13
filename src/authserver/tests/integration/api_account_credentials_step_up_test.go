@@ -24,10 +24,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// issueRememberedBrowserConsoleGrant runs a real authorization-code flow for user through client
-// (defaulting to the admin console), seeds the unredeemed authorization code with
-// "pwd remembered_browser" at urn:goiabada:level2_optional and a fresh auth_time, and exchanges it
-// through the real token endpoint so the real signer produces the access and refresh tokens.
+// issueRememberedBrowserGrant runs a real authorization-code flow for user through client using
+// browser (and otpCode when user has an authenticator), seeds the unredeemed authorization code
+// with "pwd remembered_browser" at urn:goiabada:level2_optional and a fresh auth_time, and
+// exchanges it through the real token endpoint so the real signer produces the access and refresh
+// tokens.
 func issueRememberedBrowserGrant(
 	t *testing.T,
 	browser *http.Client,

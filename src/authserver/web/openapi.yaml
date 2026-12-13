@@ -8697,10 +8697,11 @@ paths:
         its sign-in, and the `WWW-Authenticate` header says `error="insufficient_scope"`.
 
         The token's sign-in must be at most 300 seconds old, by its `auth_time`, at
-        `urn:goiabada:level2_optional` or above, by its `acr` (with the user's authenticator code,
-        when they have one), and its `amr` claim must not carry `remembered_browser` or a malformed
-        value. A token carrying `remembered_browser` means a remembered browser stood in for the
-        authenticator on that grant and earns zero factor credit, even alongside other methods.
+        `urn:goiabada:level2_optional` or above, by its `acr` (with a second factor—a one-time code
+        or recovery code—when two-factor authentication is on), and its `amr` claim must not carry
+        `remembered_browser` or a malformed value. A token carrying `remembered_browser` means a
+        remembered browser stood in for the authenticator on that grant and earns zero factor
+        credit, even alongside other methods.
         Refreshing the original grant keeps its original `auth_time`, `acr`, and `amr` and does not
         satisfy the challenge. An older, weaker, marked, or malformed grant is refused with 401
         (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge,

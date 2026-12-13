@@ -77,11 +77,6 @@ func serveStepUpGuard(t *testing.T, token *oauth.JWTToken) (*httptest.ResponseRe
 	return rr, reached
 }
 
-// sharedAMRMatrix holds the amr test cases shared by both RequireRecentAuthentication and
-// RequireNoRememberedBrowser (#1171 decision 2). Every row names an independent expected decision:
-// challenge any case-sensitive whole element "remembered_browser" (even beside otp or mfa) and any
-// present null, non-array or non-string member; allow an absent claim or any string array without
-// that exact element.
 type amrMatrixCase struct {
 	name          string
 	present       bool
@@ -89,6 +84,11 @@ type amrMatrixCase struct {
 	wantChallenge bool
 }
 
+// sharedAMRMatrix holds the amr test cases shared by both RequireRecentAuthentication and
+// RequireNoRememberedBrowser (#1171 decision 2). Every row names an independent expected decision:
+// challenge any case-sensitive whole element "remembered_browser" (even beside otp or mfa) and any
+// present null, non-array or non-string member; allow an absent claim or any string array without
+// that exact element.
 var sharedAMRMatrix = []amrMatrixCase{
 	// Challenged: exact whole element "remembered_browser" anywhere in the array.
 	{"pwd and remembered_browser", true, []any{"pwd", "remembered_browser"}, true},
@@ -373,10 +373,12 @@ func TestRequireNoRememberedBrowser_AMRMatrix(t *testing.T) {
 	}
 }
 
-// Machine grants (client_credentials) carry no sub, auth_time, acr, or amr and stay admitted by
-// RequireNoRememberedBrowser.
+// Machine grants (client_credentials) set sub to the client identifier and omit auth_time, acr,
+// and amr (internal/issuance/grant_client_credentials.go). Because RequireNoRememberedBrowser
+// discriminates solely on the amr claim, an absent amr keeps machine grants admitted.
 func TestRequireNoRememberedBrowser_AdmitsMachineGrant(t *testing.T) {
 	token := oauth.JWTToken{Claims: map[string]interface{}{
+		"sub":       "provisioning-service",
 		"client_id": "provisioning-service",
 		"scope":     "authserver:manage-users",
 	}}

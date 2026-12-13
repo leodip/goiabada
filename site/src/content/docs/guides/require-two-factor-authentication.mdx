@@ -56,7 +56,7 @@ The admin console signs administrators in through its own client, `admin-console
 
 A user can set up an authenticator before any client requires one, in the admin console under **Account**, **Two-factor authentication**: they scan the QR code, enter their password and the code the app shows, and click **Turn on two-factor authentication**. The page then shows ten [recovery codes](#recovery-codes), once: they save them somewhere safe, such as a password manager. A client at level 2, the level new clients start with, then asks them for a code too.
 
-At level 3, a user with no authenticator sets one up during the sign-in, on the page that asks for the code. Before they submit the first code, the setup page notes that recovery codes are shown once afterwards and points users who miss them to **Account**, **Two-factor authentication**, **Get new recovery codes** in the admin console. Nothing is stored if their two-factor settings changed while they were doing it, for example in another tab: the sign-in ends, and they sign in again. See [ACR and AMR](/concepts/acr-and-amr/#setting-up-two-factor-authentication-during-a-sign-in).
+At level 3, a user with no authenticator sets one up during the sign-in, on the page that asks for the code. Nothing is stored if their two-factor settings changed while they were doing it, for example in another tab: the sign-in ends, and they sign in again. See [ACR and AMR](/concepts/acr-and-amr/#setting-up-two-factor-authentication-during-a-sign-in).
 
 The authenticator app lists the account under the auth server's **App name** and the user's email address.
 
@@ -94,9 +94,15 @@ When a user sets up or removes an authenticator, each of their sessions is check
 
 A user who saved even one unused recovery code gets back in and replaces the authenticator alone. If their current sign-in asks for step-up, they use **Use a recovery code instead** once—even when the authenticator was disabled after 100 wrong codes. That single recovery code is enough for the rest of the replacement:
 
+<Steps>
+
 1. If the authenticator was disabled after 100 wrong codes, someone who sent those codes knew the password, so change it under **Account**, **Change password** first. That keeps the current session and signs out every other one.
+
 2. Under **Account**, **Two-factor authentication**, enter the current password and click **Turn off two-factor authentication**. That removes the old authenticator and invalidates its recovery codes.
+
 3. On the same page, scan the new QR code, enter the password and a code from the new authenticator app, and save the ten new recovery codes.
+
+</Steps>
 
 Wrong recovery codes share the 5-wrong-codes-in-15-minutes limit, and once a recovery code is accepted it stays spent even if the user abandons the rest of the flow.
 

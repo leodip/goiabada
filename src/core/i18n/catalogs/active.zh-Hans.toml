@@ -967,7 +967,7 @@
 "adminconsole.account.data.lead" = "您在 {{.appName}} 中的数据副本，保存在一个 JSON 文件中。"
 "adminconsole.account.data.included_label" = "包含的内容："
 "adminconsole.account.data.included" = "您的个人资料和联系方式；您的群组和权限，以及可以提供给应用的属性；您给予应用的同意；您的会话；仍可访问您账户的应用，以及您登录时使用的 IP 地址和浏览器；您接受的法律文件；您的头像；以及审计日志中关于您账户的条目。管理员所做的更改会注明是管理员所为，但不会写出其姓名。"
-"adminconsole.account.data.sign_in_again" = "如果您在最近几分钟内没有登录，或者在开启双因素认证时未输入一次性验证码，系统会先要求您重新登录。"
+"adminconsole.account.data.sign_in_again" = "如果您在最近几分钟内没有登录，或者在开启双因素认证时未使用双因素认证登录，系统可能会先要求您重新登录。"
 "adminconsole.account.data.signed_in_again" = "您已重新登录。请选择“下载我的数据”以获取您的文件。"
 "adminconsole.account.data.button" = "下载我的数据"
 

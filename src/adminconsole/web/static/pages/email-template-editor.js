@@ -112,5 +112,43 @@ function sameText(a, b) {
           window.location.assign(link.href);
         });
     });
+
+    // Resolve the editor's discard-changes confirmation before a scripted step-up challenge commits
+    // to leaving the page: confirming sets leaving so beforeunload does not ask twice, and
+    // cancelling (by button or Escape) restores controls so a later explicit attempt works (#1171).
+    if (typeof setStepUpNavigationConfirm === "function") {
+      setStepUpNavigationConfirm(function (proceed, cancel) {
+        if (leaving || !hasUnsavedChanges()) {
+          proceed();
+          return;
+        }
+        const dialog = document.getElementById(languages.dataset.discardDialog + "_modalDialog");
+        let settled = false;
+        const settle = function (fn) {
+          if (settled) {
+            return;
+          }
+          settled = true;
+          fn();
+        };
+        showModalDialog(languages.dataset.discardDialog, languages.dataset.discardTitle, languages.dataset.discardBody,
+          function () {
+            settle(cancel);
+          },
+          function () {
+            leaving = true;
+            settle(proceed);
+          });
+        if (dialog) {
+          dialog.addEventListener("close", function () {
+            // Defer one microtask so a button handler running synchronously right after
+            // dialog.close() settles first, while Escape or a direct close still cancels.
+            Promise.resolve().then(function () {
+              settle(cancel);
+            });
+          }, { once: true });
+        }
+      });
+    }
   }
 })();

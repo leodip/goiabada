@@ -31,6 +31,12 @@ import (
 // issuer setting changes (#427).
 var ErrForeignToken = errors.New("the id token was issued by another issuer or for another audience")
 
+// ErrMissingSubject marks an ID token whose signature, issuer, and audience verified but whose
+// sub claim is absent, non-string, or empty. Callers match it with errors.Is: subject-bound
+// step-up callbacks render the localized 400 same-account refusal rather than a 500 (#1171
+// decision 5), while ordinary sign-in still treats it as an unverified token response.
+var ErrMissingSubject = errors.New("the id token carries no verified subject")
+
 // issuerReader answers the issuer the console expects, per request: the auth server's Issuer
 // setting as the request's settings snapshot holds it.
 type issuerReader interface {
@@ -274,10 +280,10 @@ const maxSubjectLength = 255
 func checkSubjectAndIssuedAt(claims jwt.MapClaims) error {
 	sub, ok := claims["sub"].(string)
 	if !ok {
-		return errs.New("the id token's sub is absent or not a string")
+		return errs.Wrap(ErrMissingSubject, "the id token's sub is absent or not a string")
 	}
 	if sub == "" {
-		return errs.New("the id token's sub is empty")
+		return errs.Wrap(ErrMissingSubject, "the id token's sub is empty")
 	}
 	if utf8.RuneCountInString(sub) > maxSubjectLength {
 		return errs.Errorf("the id token's sub is longer than %d characters", maxSubjectLength)

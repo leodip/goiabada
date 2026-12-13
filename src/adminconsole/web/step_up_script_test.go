@@ -216,7 +216,9 @@ process.stdin.on("end", async function () {
       elementsById: elementsById,
       statusRegion: statusRegion,
       modalDialog: modalDialog,
+      dialogBtn1: dialogBtn1,
       dialogBtn2: dialogBtn2,
+      windowListeners: windowListeners,
       navigations: navigations,
       notices: notices,
       modals: modals,
@@ -422,6 +424,140 @@ process.stdin.on("end", async function () {
         heldUrl: urlField.value,
         submitDisabled: submitBtn.disabled
       });
+    } else if (c.kind === "emailTemplateEditor") {
+      const env = baseEnv(c.responses);
+      const discardTitle = env.makeElement("h2");
+      const discardMsg = env.makeElement("div");
+      const discardBtn1 = env.makeElement("button");
+      const discardBtn2 = env.makeElement("button");
+      const discardDialog = env.makeElement("dialog", {
+        showModal: function () {
+          this.open = true;
+          env.modals.push({
+            title: discardTitle.innerText,
+            message: discardMsg.textContent || discardMsg.innerHTML
+          });
+        }
+      });
+      env.elementsById["discardChanges_modalDialog"] = discardDialog;
+      env.elementsById["discardChanges_modalDialogTitle"] = discardTitle;
+      env.elementsById["discardChanges_modalDialogMessage"] = discardMsg;
+      env.elementsById["discardChanges_btnModal1"] = discardBtn1;
+      env.elementsById["discardChanges_btnModal2"] = discardBtn2;
+
+      const saved = { subject: "Reset your password", buttonLabel: "Reset", body: "Hello\n{{button}}" };
+      const subject = env.makeElement("input", { id: "subject", value: c.dirty ? "Edited subject" : saved.subject });
+      const buttonLabel = env.makeElement("input", { id: "buttonLabel", value: saved.buttonLabel });
+      const body = env.makeElement("textarea", { id: "body", value: saved.body });
+      const form = env.makeElement("form", { id: "emailTemplateForm" });
+      const savedBlock = { textContent: JSON.stringify(saved) };
+      const languages = env.makeElement("nav", {
+        id: "emailTemplateLanguages",
+        dataset: {
+          discardDialog: "discardChanges",
+          discardTitle: "Discard your changes?",
+          discardBody: "The changes are not saved."
+        }
+      });
+      const panel = env.makeElement("div", {
+        id: "emailTemplatePreviewPanel",
+        dataset: { previewUrl: "/admin/settings/email/templates/password_reset/en/preview" }
+      });
+      const frameForm = env.makeElement("form", {
+        id: "previewFrameForm",
+        elements: {
+          subject: env.makeElement("input"),
+          buttonLabel: env.makeElement("input"),
+          body: env.makeElement("input"),
+          brandId: env.makeElement("input")
+        },
+        submit: function () {}
+      });
+      const sendForm = env.makeElement("form", {
+        id: "sendTestForm",
+        attributes: { action: "/admin/settings/email/templates/password_reset/en/send-test" }
+      });
+      const address = env.makeElement("input", { id: "testAddress", value: "admin@example.com" });
+      const sendButton = env.makeElement("button", { id: "btnSendTest", disabled: false });
+      const sendStatus = env.makeElement("div", { id: "sendTestStatus" });
+
+      Object.assign(env.elementsById, {
+        emailTemplateForm: form,
+        emailTemplateSaved: savedBlock,
+        subject: subject,
+        buttonLabel: buttonLabel,
+        body: body,
+        emailTemplateLanguages: languages,
+        emailTemplatePreviewPanel: panel,
+        previewFrameForm: frameForm,
+        previewStatus: env.makeElement("div"),
+        previewSubject: env.makeElement("div"),
+        previewText: env.makeElement("div"),
+        sendTestForm: sendForm,
+        testAddress: address,
+        btnSendTest: sendButton,
+        sendTestStatus: sendStatus
+      });
+
+      vm.runInContext(req.emailTemplateEditor, env.context, { filename: "email-template-editor.js" });
+      vm.runInContext(req.emailTemplatePreview, env.context, { filename: "email-template-preview.js" });
+      await flushMicrotasks();
+
+      function beforeUnloadAsks() {
+        const ev = { defaultPrevented: false, returnValue: undefined, preventDefault: function () { this.defaultPrevented = true; } };
+        (env.windowListeners.beforeunload || []).forEach(function (fn) { fn(ev); });
+        return ev.defaultPrevented || (ev.returnValue !== undefined && ev.returnValue !== null);
+      }
+
+      let callbackCount = 0;
+      let finishedCount = 0;
+      const steps = [];
+      for (const action of c.actions) {
+        if (action === "sendTest") {
+          sendForm.dispatch("submit", { preventDefault: function () {} });
+          await flushMicrotasks();
+        } else if (action === "simultaneousAjax") {
+          for (let i = 0; i < 2; i++) {
+            env.context.sendAjaxRequest({
+              url: "/admin/settings/email/templates/password_reset/en/send-test",
+              method: "POST",
+              bodyData: JSON.stringify({ to: "admin@example.com" }),
+              statusRegion: sendStatus,
+              callback: function () { callbackCount++; },
+              finished: function () { finishedCount++; }
+            });
+          }
+          await flushMicrotasks();
+        } else if (action === "cancelDiscard") {
+          if (discardBtn1.onclick) discardBtn1.onclick({ preventDefault: function () {} });
+          await flushMicrotasks();
+        } else if (action === "escapeDiscard") {
+          discardDialog.close();
+          await flushMicrotasks();
+        } else if (action === "confirmDiscard") {
+          if (discardBtn2.onclick) discardBtn2.onclick({ preventDefault: function () {} });
+          await flushMicrotasks();
+        }
+        steps.push({
+          action: action,
+          navigations: env.navigations.slice(),
+          modals: env.modals.length,
+          dialogOpen: discardDialog.open,
+          sendDisabled: sendButton.disabled,
+          beforeUnloadAsks: beforeUnloadAsks(),
+          notices: env.notices.slice(),
+          callbackCount: callbackCount,
+          finishedCount: finishedCount
+        });
+      }
+
+      results.push({
+        name: c.name,
+        navigations: env.navigations,
+        modals: env.modals,
+        notices: env.notices,
+        steps: steps
+      });
     }
   }
 
@@ -440,6 +576,10 @@ func TestStepUpScripts_NavigateOnceAndFailVisiblyOnUnusableAnswers(t *testing.T)
 	require.NoError(t, err)
 	brandAssetsBytes, err := fs.ReadFile(StaticFS(), "pages/brand-assets.js")
 	require.NoError(t, err)
+	emailEditorBytes, err := fs.ReadFile(StaticFS(), "pages/email-template-editor.js")
+	require.NoError(t, err)
+	emailPreviewBytes, err := fs.ReadFile(StaticFS(), "pages/email-template-preview.js")
+	require.NoError(t, err)
 
 	program := filepath.Join(t.TempDir(), "step-up-harness.js")
 	require.NoError(t, os.WriteFile(program, []byte(stepUpScriptHarness), 0o600))
@@ -447,9 +587,11 @@ func TestStepUpScripts_NavigateOnceAndFailVisiblyOnUnusableAnswers(t *testing.T)
 	const authRedirect = "https://auth.example.test/auth/authorize?client_id=admin-console-client&prompt=login&acr_values=urn%3Agoiabada%3Alevel2_optional"
 
 	payload := map[string]any{
-		"utils":       string(utilsBytes),
-		"imageUpload": string(imageUploadBytes),
-		"brandAssets": string(brandAssetsBytes),
+		"utils":                string(utilsBytes),
+		"imageUpload":          string(imageUploadBytes),
+		"brandAssets":          string(brandAssetsBytes),
+		"emailTemplateEditor":  string(emailEditorBytes),
+		"emailTemplatePreview": string(emailPreviewBytes),
 		"cases": []map[string]any{
 			{
 				"name":            "ajax statusRegion valid 403 step_up_required navigates once and suppresses callback",
@@ -647,6 +789,114 @@ func TestStepUpScripts_NavigateOnceAndFailVisiblyOnUnusableAnswers(t *testing.T)
 					},
 				}},
 			},
+			{
+				"name":    "email template editor cancel discard restores controls and retry confirms navigation once",
+				"kind":    "emailTemplateEditor",
+				"dirty":   true,
+				"actions": []string{"sendTest", "cancelDiscard", "sendTest", "confirmDiscard"},
+				"responses": []map[string]any{
+					{"status": 200, "body": map[string]any{"subject": "Edited subject", "text": "Hello"}},
+					{
+						"status": 403,
+						"body": map[string]any{
+							"error":             "step_up_required",
+							"error_description": "Sign in again to continue.",
+							"redirectUrl":       authRedirect,
+						},
+					},
+					{
+						"status": 403,
+						"body": map[string]any{
+							"error":             "step_up_required",
+							"error_description": "Sign in again to continue.",
+							"redirectUrl":       authRedirect,
+						},
+					},
+				},
+			},
+			{
+				"name":    "email template editor escape from discard dialog restores controls for retry",
+				"kind":    "emailTemplateEditor",
+				"dirty":   true,
+				"actions": []string{"sendTest", "escapeDiscard", "sendTest", "confirmDiscard"},
+				"responses": []map[string]any{
+					{"status": 200, "body": map[string]any{"subject": "Edited subject", "text": "Hello"}},
+					{
+						"status": 403,
+						"body": map[string]any{
+							"error":             "step_up_required",
+							"error_description": "Sign in again to continue.",
+							"redirectUrl":       authRedirect,
+						},
+					},
+					{
+						"status": 403,
+						"body": map[string]any{
+							"error":             "step_up_required",
+							"error_description": "Sign in again to continue.",
+							"redirectUrl":       authRedirect,
+						},
+					},
+				},
+			},
+			{
+				"name":    "email template editor simultaneous challenges open one dialog and navigate once",
+				"kind":    "emailTemplateEditor",
+				"dirty":   true,
+				"actions": []string{"simultaneousAjax", "cancelDiscard", "simultaneousAjax", "confirmDiscard"},
+				"responses": []map[string]any{
+					{"status": 200, "body": map[string]any{"subject": "Edited subject", "text": "Hello"}},
+					{
+						"status": 403,
+						"body": map[string]any{
+							"error":             "step_up_required",
+							"error_description": "Sign in again to continue.",
+							"redirectUrl":       authRedirect,
+						},
+					},
+					{
+						"status": 403,
+						"body": map[string]any{
+							"error":             "step_up_required",
+							"error_description": "Sign in again to continue.",
+							"redirectUrl":       authRedirect + "&second=1",
+						},
+					},
+					{
+						"status": 403,
+						"body": map[string]any{
+							"error":             "step_up_required",
+							"error_description": "Sign in again to continue.",
+							"redirectUrl":       authRedirect,
+						},
+					},
+					{
+						"status": 403,
+						"body": map[string]any{
+							"error":             "step_up_required",
+							"error_description": "Sign in again to continue.",
+							"redirectUrl":       authRedirect + "&second=2",
+						},
+					},
+				},
+			},
+			{
+				"name":    "email template editor without unsaved changes navigates immediately",
+				"kind":    "emailTemplateEditor",
+				"dirty":   false,
+				"actions": []string{"sendTest"},
+				"responses": []map[string]any{
+					{"status": 200, "body": map[string]any{"subject": "Reset your password", "text": "Hello"}},
+					{
+						"status": 403,
+						"body": map[string]any{
+							"error":             "step_up_required",
+							"error_description": "Sign in again to continue.",
+							"redirectUrl":       authRedirect,
+						},
+					},
+				},
+			},
 		},
 	}
 
@@ -683,6 +933,17 @@ func TestStepUpScripts_NavigateOnceAndFailVisiblyOnUnusableAnswers(t *testing.T)
 		HeldID          string   `json:"heldId"`
 		HeldURL         string   `json:"heldUrl"`
 		SubmitDisabled  bool     `json:"submitDisabled"`
+		Steps           []struct {
+			Action           string   `json:"action"`
+			Navigations      []string `json:"navigations"`
+			Modals           int      `json:"modals"`
+			DialogOpen       bool     `json:"dialogOpen"`
+			SendDisabled     bool     `json:"sendDisabled"`
+			BeforeUnloadAsks bool     `json:"beforeUnloadAsks"`
+			Notices          []notice `json:"notices"`
+			CallbackCount    int      `json:"callbackCount"`
+			FinishedCount    int      `json:"finishedCount"`
+		} `json:"steps"`
 	}
 	var got []caseOut
 	require.NoError(t, json.Unmarshal(stdout.Bytes(), &got), "raw: %s", stdout.String())
@@ -814,5 +1075,74 @@ func TestStepUpScripts_NavigateOnceAndFailVisiblyOnUnusableAnswers(t *testing.T)
 		require.Len(t, r.Notices, 2)
 		assert.Equal(t, "danger", r.Notices[1].Tone)
 		assert.Equal(t, "Sign in again to continue.", r.Notices[1].Text)
+	})
+
+	t.Run("email template editor cancel discard restores controls and retry navigates once", func(t *testing.T) {
+		r := byName["email template editor cancel discard restores controls and retry confirms navigation once"]
+		require.Len(t, r.Steps, 4)
+
+		// 1. Initial Send test email challenged: discard dialog opens, no navigation yet.
+		assert.Empty(t, r.Steps[0].Navigations)
+		assert.Equal(t, 1, r.Steps[0].Modals)
+		assert.True(t, r.Steps[0].DialogOpen)
+		assert.True(t, r.Steps[0].SendDisabled)
+		assert.Empty(t, r.Steps[0].Notices)
+
+		// 2. Cancelling discard restores #btnSendTest, keeps unsaved guard active, no navigation or success.
+		assert.Empty(t, r.Steps[1].Navigations)
+		assert.False(t, r.Steps[1].DialogOpen)
+		assert.False(t, r.Steps[1].SendDisabled, "controls restored after cancelling navigation")
+		assert.True(t, r.Steps[1].BeforeUnloadAsks)
+		assert.Empty(t, r.Steps[1].Notices)
+
+		// 3. Explicit retry gets challenged again and re-opens the discard dialog.
+		assert.Empty(t, r.Steps[2].Navigations)
+		assert.Equal(t, 2, r.Steps[2].Modals)
+		assert.True(t, r.Steps[2].DialogOpen)
+
+		// 4. Confirming discard navigates once without firing beforeunload, success or replay.
+		assert.Equal(t, []string{authRedirect}, r.Steps[3].Navigations)
+		assert.False(t, r.Steps[3].DialogOpen)
+		assert.False(t, r.Steps[3].BeforeUnloadAsks, "beforeunload suppressed once discard is confirmed")
+		assert.Empty(t, r.Steps[3].Notices)
+	})
+
+	t.Run("email template editor escape from discard dialog restores controls for retry", func(t *testing.T) {
+		r := byName["email template editor escape from discard dialog restores controls for retry"]
+		require.Len(t, r.Steps, 4)
+		assert.Empty(t, r.Steps[0].Navigations)
+		assert.True(t, r.Steps[0].DialogOpen)
+		assert.Empty(t, r.Steps[1].Navigations)
+		assert.False(t, r.Steps[1].SendDisabled, "controls restored after Escape closes discard dialog")
+		assert.Equal(t, 2, r.Steps[2].Modals)
+		assert.Equal(t, []string{authRedirect}, r.Steps[3].Navigations)
+		assert.Empty(t, r.Steps[3].Notices)
+	})
+
+	t.Run("email template editor simultaneous challenges open one dialog and navigate once", func(t *testing.T) {
+		r := byName["email template editor simultaneous challenges open one dialog and navigate once"]
+		require.Len(t, r.Steps, 4)
+		assert.Equal(t, 1, r.Steps[0].Modals, "two simultaneous challenges open only one discard dialog")
+		assert.Empty(t, r.Steps[0].Navigations)
+		assert.Equal(t, 0, r.Steps[0].CallbackCount)
+
+		// Cancelling finishes both waiting requests without success or navigation.
+		assert.Equal(t, 2, r.Steps[1].FinishedCount)
+		assert.Equal(t, 0, r.Steps[1].CallbackCount)
+		assert.Empty(t, r.Steps[1].Navigations)
+
+		// Second pair opens one more dialog; confirming navigates exactly once.
+		assert.Equal(t, 2, r.Steps[2].Modals)
+		assert.Equal(t, []string{authRedirect}, r.Steps[3].Navigations)
+		assert.Equal(t, 0, r.Steps[3].CallbackCount)
+		assert.Empty(t, r.Steps[3].Notices)
+	})
+
+	t.Run("email template editor without unsaved changes navigates immediately", func(t *testing.T) {
+		r := byName["email template editor without unsaved changes navigates immediately"]
+		require.Len(t, r.Steps, 1)
+		assert.Equal(t, 0, r.Steps[0].Modals)
+		assert.Equal(t, []string{authRedirect}, r.Steps[0].Navigations)
+		assert.Empty(t, r.Steps[0].Notices)
 	})
 }

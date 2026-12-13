@@ -138,6 +138,22 @@ const MAX_RETURN_PATH_LEN = 512;
 // visibly for any unusable answer (#1171 decision 6).
 const STEP_UP_REQUIRED_CODE = "step_up_required";
 let stepUpNavigating = false;
+let stepUpConfirmPending = false;
+let stepUpCancelCallbacks = [];
+let stepUpNavigationConfirm = null;
+
+// setStepUpNavigationConfirm lets a page with an unsaved-changes guard (the email template editor)
+// resolve its discard-changes confirmation before committing to a step-up redirect, so cancelling
+// restores controls and allows a later explicit attempt (#1171).
+function setStepUpNavigationConfirm(confirmFn) {
+  stepUpNavigationConfirm = typeof confirmFn === "function" ? confirmFn : null;
+}
+
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("pageshow", function () {
+    stepUpNavigating = false;
+  });
+}
 
 function isSessionEnded(err) {
   return err !== null && typeof err === "object" && err.error === SESSION_ENDED_CODE;
@@ -170,17 +186,46 @@ function stepUpRedirectUrl(err) {
 }
 
 // goToStepUp navigates the full page to err.redirectUrl once, suppressing repeat navigations from
-// concurrent in-flight requests. Returns true when a navigation was started or is already under
-// way, and false when redirectUrl is missing or unusable so the caller can fail visibly.
-function goToStepUp(err) {
+// concurrent in-flight requests. If the page registered a confirmation guard (such as an
+// unsaved-changes dialog), that guard resolves first; cancelling it invokes every waiting onCancel
+// callback and leaves stepUpNavigating false so a later explicit attempt works. Returns true when
+// a navigation or confirmation is under way, and false when redirectUrl is missing or unusable so
+// the caller can fail visibly.
+function goToStepUp(err, onCancel) {
   const target = stepUpRedirectUrl(err);
   if (!target) {
     return false;
   }
-  if (!stepUpNavigating) {
-    stepUpNavigating = true;
-    window.location.assign(target);
+  if (stepUpNavigating) {
+    return true;
   }
+  if (stepUpConfirmPending) {
+    if (typeof onCancel === "function") {
+      stepUpCancelCallbacks.push(onCancel);
+    }
+    return true;
+  }
+  const navigate = function () {
+    stepUpConfirmPending = false;
+    stepUpCancelCallbacks = [];
+    if (!stepUpNavigating) {
+      stepUpNavigating = true;
+      window.location.assign(target);
+    }
+  };
+  if (typeof stepUpNavigationConfirm === "function") {
+    stepUpConfirmPending = true;
+    stepUpCancelCallbacks = typeof onCancel === "function" ? [onCancel] : [];
+    const cancel = function () {
+      const callbacks = stepUpCancelCallbacks.slice();
+      stepUpConfirmPending = false;
+      stepUpCancelCallbacks = [];
+      callbacks.forEach(function (fn) { fn(); });
+    };
+    stepUpNavigationConfirm(navigate, cancel);
+    return true;
+  }
+  navigate();
   return true;
 }
 
@@ -1248,7 +1293,10 @@ function sendAjaxRequest(props) {
               // Step-up required: navigate the full page once to redirectUrl without firing the
               // success callback or flashing an error; fail visibly if redirectUrl is unusable.
               if (isStepUpRequired(response.status, err)) {
-                if (goToStepUp(err)) {
+                if (goToStepUp(err, function () {
+                  setLoading(false);
+                  finish();
+                })) {
                   return;
                 }
                 setLoading(false);

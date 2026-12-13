@@ -53,8 +53,6 @@ func assertNoAuditEventForRequest(t *testing.T, readerToken, eventType, requestI
 	assert.Empty(t, logs.AuditLogs, "expected no %s audit event for request %s", eventType, requestID)
 }
 
-func boolPtr(v bool) *bool { return &v }
-
 // TestAPIAdmin_StepUpEnforcement proves end-to-end Admin API step-up enforcement on the real HTTP
 // server, router, token signer, and database (#1171 decision 4):
 //   - authorized direct self-targeted admin change (with real prompt=login + OTP recovery);
@@ -322,7 +320,7 @@ func TestAPIAdmin_StepUpEnforcement(t *testing.T) {
 			PKCERequired:                              origSettings.PKCERequired,
 			ImplicitFlowEnabled:                       origSettings.ImplicitFlowEnabled,
 			ResourceOwnerPasswordCredentialsEnabled:   origSettings.ResourceOwnerPasswordCredentialsEnabled,
-			AccountDeletionEnabled:                    boolPtr(origSettings.AccountDeletionEnabled),
+			AccountDeletionEnabled:                    &origSettings.AccountDeletionEnabled,
 		}
 		resp, _ = sendAdmin(t, markedToken, http.MethodPut, "/api/v1/admin/settings/general", generalBody)
 		assertAPIStepUpRefusal(t, resp)

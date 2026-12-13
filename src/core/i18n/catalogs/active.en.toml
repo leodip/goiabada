@@ -949,7 +949,7 @@
 "adminconsole.account.data.lead" = "A copy of your data in {{.appName}}, in one JSON file."
 "adminconsole.account.data.included_label" = "What's in it:"
 "adminconsole.account.data.included" = "your profile and contact details; your groups and permissions, and the attributes apps can be given; the consents you gave apps; your sessions; the apps that can still get access to your account, with the IP address and browser you signed in from; the legal documents you accepted; your picture; and the audit log's entries about your account. Changes an administrator made say so, without naming them."
-"adminconsole.account.data.sign_in_again" = "If you haven't signed in during the last few minutes, or if you didn't enter a one-time code while two-factor authentication is on, you're asked to sign in again first."
+"adminconsole.account.data.sign_in_again" = "If you haven't signed in during the last few minutes, or if you signed in without two-factor authentication while it's on, you may be asked to sign in again first."
 "adminconsole.account.data.signed_in_again" = "You've signed in again. Select Download my data to get your file."
 "adminconsole.account.data.button" = "Download my data"
 

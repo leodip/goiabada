@@ -434,17 +434,20 @@ func TestHandleEmailPost_StepUpRedirectsToSignInDiscardingInputs(t *testing.T) {
 	assert.Equal(t, oauthclient.SignInHandshakeCookie, cookies[0].Name)
 }
 
-func TestHandleEmailPendingCancelPost_StepUpRedirectsToOriginatingPageWithoutFlash(t *testing.T) {
+func TestHandleEmailPendingCancelPost_StepUpDerivesDestinationFromServerSettings(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
 		smtpEnabled bool
-		returnTo    string
+		form        url.Values
 		wantReturn  string
 	}{
-		{"from email verification while SMTP on", true, "/account/email-verification", "/account/email-verification"},
-		{"from email page while SMTP off", false, "/account/email", "/account/email"},
-		{"from email verification after SMTP off falls back to email", false, "/account/email-verification", "/account/email"},
-		{"arbitrary returnTo falls back to email", true, "https://evil.example/x", "/account/email"},
+		{"SMTP on with returnTo email-verification", true, url.Values{"returnTo": {"/account/email-verification"}}, "/account/email-verification"},
+		{"SMTP on ignores stale returnTo email", true, url.Values{"returnTo": {"/account/email"}}, "/account/email-verification"},
+		{"SMTP on ignores arbitrary returnTo", true, url.Values{"returnTo": {"https://evil.example/x"}}, "/account/email-verification"},
+		{"SMTP on with returnTo omitted", true, url.Values{}, "/account/email-verification"},
+		{"SMTP off ignores returnTo email-verification", false, url.Values{"returnTo": {"/account/email-verification"}}, "/account/email"},
+		{"SMTP off with returnTo email", false, url.Values{"returnTo": {"/account/email"}}, "/account/email"},
+		{"SMTP off with returnTo omitted", false, url.Values{}, "/account/email"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			httpHelper := handlersmocks.NewHTTPHelper(t)
@@ -459,7 +462,7 @@ func TestHandleEmailPendingCancelPost_StepUpRedirectsToOriginatingPageWithoutFla
 					IDToken:       &oauth.JWTToken{Claims: jwt.MapClaims{"sub": "user-sub-cancel-1"}},
 				}),
 				handlertest.WithSettings(publicSettings(tc.smtpEnabled)),
-				handlertest.WithForm(url.Values{"returnTo": {tc.returnTo}})))
+				handlertest.WithForm(tc.form)))
 			rr := httptest.NewRecorder()
 
 			HandleEmailPendingCancelPost(httpHelper, store, apiClient, signIn, consoleBaseURL).ServeHTTP(rr, req)

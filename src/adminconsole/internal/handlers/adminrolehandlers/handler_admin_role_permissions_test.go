@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -18,11 +19,13 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	handlersmocks "github.com/leodip/goiabada/adminconsole/internal/handlers/mocks"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
+	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/adminconsole/internal/pagination"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/sessionkeys"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
+	"github.com/leodip/goiabada/core/oauth"
 	"github.com/leodip/goiabada/core/sessionstore"
 	sessionstoremocks "github.com/leodip/goiabada/core/sessionstore/mocks"
 )
@@ -2057,4 +2060,75 @@ func TestHandlePermissionsConfirmPost_StepUpMissingSubjectLeavesSessionDraftUnto
 	assert.Empty(t, rec.Header().Get("Location"))
 	assert.Equal(t, rawBefore, sess.Values[sessionkeys.RolePermissionsDrafts],
 		"draft in console session must stay untouched when step-up cannot bind a verified subject")
+}
+
+type roleStepUpStub struct {
+	prepared     oauthclient.PreparedSignIn
+	redirectBack string
+}
+
+func (s *roleStepUpStub) PrepareSignIn(_ context.Context, _, _, redirectBack string, _ oauthclient.SignInOptions) (oauthclient.PreparedSignIn, error) {
+	s.redirectBack = redirectBack
+	return s.prepared, nil
+}
+
+func TestHandlePermissionsConfirmPost_StepUpDeletesOnlyChallengedDraftAndKeepsSecondDraft(t *testing.T) {
+	sess := sessionstore.NewSession(nil, builtin.AdminConsoleSessionName)
+	challengedDraftID := postDraftHelper(t, sess, 7, PermissionsPostInput{
+		PermissionIDs:         []int64{201, 202},
+		ExpectedPermissionIDs: []int64{201},
+	})
+	unrelatedDraftID := postDraftHelper(t, sess, 9, PermissionsPostInput{
+		PermissionIDs:         []int64{301, 302},
+		ExpectedPermissionIDs: []int64{301},
+	})
+
+	apiClient := &rolePermissionsFakeAPI{
+		updateErrs: []error{
+			&apiclient.APIError{
+				Code:       "INSUFFICIENT_USER_AUTHENTICATION",
+				Message:    "Sign in again.",
+				StatusCode: http.StatusUnauthorized,
+			},
+		},
+	}
+
+	httpHelper := handlersmocks.NewHTTPHelper(t)
+	handlertest.RefuseInternalServerError(t, httpHelper)
+	sessStore := sessionstoremocks.NewStore(t)
+	sessStore.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
+	sessStore.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
+
+	signIn := &roleStepUpStub{
+		prepared: oauthclient.PreparedSignIn{
+			AuthorizeURL:    "https://auth.example.test/auth/authorize?prompt=login",
+			HandshakeCookie: &http.Cookie{Name: oauthclient.SignInHandshakeCookie, Value: "sealed"},
+		},
+	}
+
+	req := handlertest.Request(http.MethodPost, "/admin/roles/7/permissions/confirm",
+		handlertest.WithJWTInfo(oauthclient.JWTInfo{
+			TokenResponse: oauth.TokenResponse{AccessToken: handlertest.AccessToken, Scope: "openid authserver:manage"},
+			IDToken:       &oauth.JWTToken{Claims: jwt.MapClaims{"sub": "admin-sub-1"}},
+		}),
+		handlertest.WithSettings(&api.PublicSettingsResponse{}),
+		handlertest.WithPathValue("roleId", "7"),
+		handlertest.WithForm(url.Values{
+			"draft":                    {challengedDraftID},
+			"expectedUserCount":        {"2"},
+			"expectedGroupCount":       {"1"},
+			"expectedClientCount":      {"3"},
+			"expectedReachFingerprint": {""},
+		}),
+	)
+	rec := httptest.NewRecorder()
+	HandlePermissionsConfirmPost(httpHelper, sessStore, apiClient, signIn, "https://console.example.com").ServeHTTP(rec, req)
+
+	assert.Equal(t, http.StatusFound, rec.Code)
+	assert.Equal(t, "https://auth.example.test/auth/authorize?prompt=login", rec.Header().Get("Location"))
+	assert.Equal(t, "https://console.example.com/admin/roles/7/permissions?signed_in_again=1", signIn.redirectBack)
+
+	remaining, _ := loadRolePermissionsDrafts(sess, time.Now())
+	require.Len(t, remaining, 1, "only the challenged draft is removed; the second draft survives")
+	assert.Equal(t, unrelatedDraftID, remaining[0].ID)
 }

@@ -138,7 +138,7 @@ Four Account API operations accept only a token issued to the admin console's ow
 Downloading the account's data (`GET /api/v1/account/export`) needs a token issued to the admin console's own client whose sign-in meets three checks:
 
 - `auth_time` is within the last 300 seconds;
-- `acr` is `urn:goiabada:level2_optional` or above (so with the user's one-time code if they have two-factor authentication);
+- `acr` is `urn:goiabada:level2_optional` or above (so with a second factor—a one-time code or recovery code—when two-factor authentication is on);
 - `amr` does not carry `remembered_browser` and isn't malformed.
 
 Other sensitive Account API operations check only that `amr` does not carry `remembered_browser` and isn't malformed. They don't impose the 300-second age limit on ordinary unmarked grants, and reading the unused recovery-code count (`GET /api/v1/account/otp/recovery-codes`) stays open:

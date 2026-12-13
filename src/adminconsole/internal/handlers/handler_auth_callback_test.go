@@ -980,19 +980,12 @@ func TestHandleAuthCallbackPost_UnsafeOrOversizeRedirectBackFallsBackHome(t *tes
 	}
 }
 
-type stubTokenParser struct {
-	jwtInfo *oauthclient.JWTInfo
-	err     error
-}
-
-func (p *stubTokenParser) DecodeAndValidateSignInResponse(context.Context, *oauth.TokenResponse, string) (*oauthclient.JWTInfo, error) {
-	return p.jwtInfo, p.err
-}
-
 // #1171 decision 5: step-up handshakes carry ExpectedSubject so only the same verified subject can
-// finish the step-up, confirmation drafts are discarded, cancellation/state mismatch/identity
-// refusal leave the existing console session untouched, lost rights follow the permission
-// fallback, and unsafe/arbitrary-query/confirmation/oversize step-up targets fall back to /.
+// finish the step-up, an asserted ACR must meet at least level2_optional (OIDC Core 3.1.3.7 step
+// 12), unrelated drafts for the same user survive while cross-identity drafts are discarded,
+// cancellation/state mismatch/identity refusal leave the existing console session untouched, lost
+// rights follow the permission fallback, and unsafe/arbitrary-query/confirmation/oversize step-up
+// targets fall back to /.
 func TestHandleAuthCallbackPost_StepUpSubjectBindingCancellationAndSafeReturn(t *testing.T) {
 	const originalSub = "subject-original"
 	const otherSub = "subject-other"
@@ -1002,12 +995,17 @@ func TestHandleAuthCallbackPost_StepUpSubjectBindingCancellationAndSafeReturn(t 
 		Scope:       "openid authserver:manage-account",
 	})
 
-	t.Run("same subject completes step-up, rotates session, clears confirmation drafts and returns to canonical GET", func(t *testing.T) {
+	t.Run("same subject completes step-up, rotates session, preserves unrelated same-user drafts and returns to canonical GET", func(t *testing.T) {
 		h := newCallbackHarness(t)
 		handlertest.RefuseInternalServerError(t, h.httpHelper)
+		sameUserStored := sessionkeys.StoreTokenResponse(oauth.TokenResponse{
+			AccessToken: "existing-access-token",
+			IDToken:     h.idToken(func(claims jwt.MapClaims) { claims["sub"] = originalSub }),
+			Scope:       "openid authserver:manage-account",
+		})
 		existingCookie := h.seedSession(map[string]any{
-			sessionkeys.JWT:                   originalStored,
-			sessionkeys.RolePermissionsDrafts: `[{"id":"draft-1"}]`,
+			sessionkeys.JWT:                   sameUserStored,
+			sessionkeys.RolePermissionsDrafts: `[{"id":"draft-2"}]`,
 		})
 		hs := handshake()
 		hs[sessionkeys.ExpectedSubject] = originalSub
@@ -1025,10 +1023,68 @@ func TestHandleAuthCallbackPost_StepUpSubjectBindingCancellationAndSafeReturn(t 
 		others := h.assertHandshakeRemoved(w, true, true)
 		sess := h.readBack(others)
 		assert.NotEqual(t, existingCookie.Value, others[0].Value, "session identifier rotated")
-		assert.Nil(t, sess.Values[sessionkeys.RolePermissionsDrafts], "confirmation drafts discarded across step-up")
+		assert.Equal(t, `[{"id":"draft-2"}]`, sess.Values[sessionkeys.RolePermissionsDrafts],
+			"unrelated valid draft for the same user survives step-up")
 		stored, ok := sess.Values[sessionkeys.JWT].(sessionkeys.StoredTokenResponse)
 		require.True(t, ok)
 		assert.Equal(t, "the-access-token", stored.AccessToken)
+	})
+
+	t.Run("sign-in as a different user discards prior session's confirmation drafts", func(t *testing.T) {
+		h := newCallbackHarness(t)
+		handlertest.RefuseInternalServerError(t, h.httpHelper)
+		priorUserStored := sessionkeys.StoreTokenResponse(oauth.TokenResponse{
+			AccessToken: "existing-access-token",
+			IDToken:     h.idToken(func(claims jwt.MapClaims) { claims["sub"] = originalSub }),
+			Scope:       "openid authserver:manage",
+		})
+		existingCookie := h.seedSession(map[string]any{
+			sessionkeys.JWT:                   priorUserStored,
+			sessionkeys.RolePermissionsDrafts: `[{"id":"draft-1"}]`,
+		})
+		hs := handshake()
+
+		resp := h.tokenResponse()
+		resp.IDToken = h.idToken(func(claims jwt.MapClaims) { claims["sub"] = otherSub })
+		exchanger := &recordingExchanger{response: resp}
+
+		w := h.serve(exchanger, []*http.Cookie{existingCookie, h.handshakeCookie(hs)}, callbackForm())
+
+		require.Equal(t, http.StatusFound, w.Code)
+		others := h.assertHandshakeRemoved(w, true, true)
+		sess := h.readBack(others)
+		assert.Nil(t, sess.Values[sessionkeys.RolePermissionsDrafts],
+			"drafts must never transfer between identities")
+	})
+
+	t.Run("step-up discards confirmation drafts when existing session belongs to another user", func(t *testing.T) {
+		h := newCallbackHarness(t)
+		handlertest.RefuseInternalServerError(t, h.httpHelper)
+		otherUserStored := sessionkeys.StoreTokenResponse(oauth.TokenResponse{
+			AccessToken: "other-access-token",
+			IDToken:     h.idToken(func(claims jwt.MapClaims) { claims["sub"] = otherSub }),
+			Scope:       "openid authserver:manage",
+		})
+		existingCookie := h.seedSession(map[string]any{
+			sessionkeys.JWT:                   otherUserStored,
+			sessionkeys.RolePermissionsDrafts: `[{"id":"other-users-draft"}]`,
+		})
+		hs := handshake()
+		hs[sessionkeys.ExpectedSubject] = originalSub
+		hs[sessionkeys.RedirectBack] = "https://adminconsole.example/account/data?signed_in_again=1"
+
+		resp := h.tokenResponse()
+		resp.IDToken = h.idToken(func(claims jwt.MapClaims) { claims["sub"] = originalSub })
+		resp.Scope = "openid authserver:manage-account"
+		exchanger := &recordingExchanger{response: resp}
+
+		w := h.serve(exchanger, []*http.Cookie{existingCookie, h.handshakeCookie(hs)}, callbackForm())
+
+		require.Equal(t, http.StatusFound, w.Code)
+		others := h.assertHandshakeRemoved(w, true, true)
+		sess := h.readBack(others)
+		assert.Nil(t, sess.Values[sessionkeys.RolePermissionsDrafts],
+			"another user's drafts in the browser session must be discarded")
 	})
 
 	t.Run("different verified subject renders localized 400 refusal and leaves console session untouched", func(t *testing.T) {
@@ -1054,7 +1110,56 @@ func TestHandleAuthCallbackPost_StepUpSubjectBindingCancellationAndSafeReturn(t 
 		assert.Equal(t, "existing-access-token", stored.AccessToken, "existing session untouched")
 	})
 
-	t.Run("missing verified subject on step-up renders localized 400 refusal without 500 and leaves session untouched", func(t *testing.T) {
+	t.Run("missing or empty subject in signed ID token on step-up renders localized 400 refusal without 500 and leaves session untouched", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			mutate func(jwt.MapClaims)
+		}{
+			{"sub omitted", func(claims jwt.MapClaims) { delete(claims, "sub") }},
+			{"sub empty", func(claims jwt.MapClaims) { claims["sub"] = "" }},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				h := newCallbackHarness(t)
+				handlertest.RefuseInternalServerError(t, h.httpHelper)
+				handlertest.ExpectRender(h.httpHelper, "/layouts/no_menu_layout.html", "/sign_in_error.html").Once()
+				existingCookie := h.seedSession(map[string]any{sessionkeys.JWT: originalStored})
+				hs := handshake()
+				hs[sessionkeys.ExpectedSubject] = originalSub
+				hs[sessionkeys.RedirectBack] = "https://adminconsole.example/account/data?signed_in_again=1"
+
+				resp := h.tokenResponse()
+				resp.IDToken = h.idToken(tc.mutate)
+				exchanger := &recordingExchanger{response: resp}
+
+				w := h.serve(exchanger, []*http.Cookie{existingCookie, h.handshakeCookie(hs)}, callbackForm())
+
+				h.assertRefused(w, true, refusalDifferentUser, slog.LevelWarn)
+				assert.Empty(t, w.Header().Get("Location"))
+				assert.Equal(t, 0, h.backend.creates, "session must not rotate")
+				sess := h.readBack([]*http.Cookie{existingCookie})
+				stored, ok := sess.Values[sessionkeys.JWT].(sessionkeys.StoredTokenResponse)
+				require.True(t, ok)
+				assert.Equal(t, "existing-access-token", stored.AccessToken)
+			})
+		}
+	})
+
+	t.Run("missing subject on ordinary sign-in preserves 500 unverified refusal", func(t *testing.T) {
+		h := newCallbackHarness(t)
+		handlertest.RefuseInternalServerError(t, h.httpHelper)
+		handlertest.ExpectRender(h.httpHelper, "/layouts/no_menu_layout.html", "/sign_in_error.html").Once()
+		hs := handshake()
+
+		resp := h.tokenResponse()
+		resp.IDToken = h.idToken(func(claims jwt.MapClaims) { delete(claims, "sub") })
+		exchanger := &recordingExchanger{response: resp}
+
+		w := h.serve(exchanger, []*http.Cookie{h.handshakeCookie(hs)}, callbackForm())
+
+		h.assertRefused(w, true, refusalUnverified, slog.LevelError)
+	})
+
+	t.Run("step-up rejects signed same-subject ID token asserting level 1 before session rotation", func(t *testing.T) {
 		h := newCallbackHarness(t)
 		handlertest.RefuseInternalServerError(t, h.httpHelper)
 		handlertest.ExpectRender(h.httpHelper, "/layouts/no_menu_layout.html", "/sign_in_error.html").Once()
@@ -1064,24 +1169,67 @@ func TestHandleAuthCallbackPost_StepUpSubjectBindingCancellationAndSafeReturn(t 
 		hs[sessionkeys.RedirectBack] = "https://adminconsole.example/account/data?signed_in_again=1"
 
 		resp := h.tokenResponse()
+		resp.IDToken = h.idToken(func(claims jwt.MapClaims) {
+			claims["sub"] = originalSub
+			claims["acr"] = "urn:goiabada:level1"
+		})
 		exchanger := &recordingExchanger{response: resp}
-		parser := &stubTokenParser{jwtInfo: &oauthclient.JWTInfo{
-			TokenResponse: *resp,
-			IDToken:       &oauth.JWTToken{Claims: jwt.MapClaims{}},
-		}}
 
-		req := handlertest.Request(http.MethodPost, "/auth/callback", handlertest.WithForm(callbackForm()))
-		req.Header.Set("X-Request-Id", callbackRequestID)
-		req.AddCookie(existingCookie)
-		req.AddCookie(h.handshakeCookie(hs))
-		w := httptest.NewRecorder()
-		requestid.Middleware(HandleAuthCallbackPost(h.httpHelper, h.store, parser, exchanger, h.profiles, h.pageAccess, h.baseURL)).ServeHTTP(w, req)
+		w := h.serve(exchanger, []*http.Cookie{existingCookie, h.handshakeCookie(hs)}, callbackForm())
 
-		h.assertRefused(w, true, refusalDifferentUser, slog.LevelWarn)
+		h.assertRefused(w, true, refusalUnverified, slog.LevelError)
+		assert.Empty(t, w.Header().Get("Location"))
+		assert.Equal(t, 0, h.backend.creates, "session must not rotate")
 		sess := h.readBack([]*http.Cookie{existingCookie})
 		stored, ok := sess.Values[sessionkeys.JWT].(sessionkeys.StoredTokenResponse)
 		require.True(t, ok)
-		assert.Equal(t, "existing-access-token", stored.AccessToken)
+		assert.Equal(t, "existing-access-token", stored.AccessToken, "existing session untouched")
+	})
+
+	t.Run("step-up accepts signed same-subject ID token asserting level2_optional or level2_mandatory", func(t *testing.T) {
+		for _, acr := range []string{"urn:goiabada:level2_optional", "urn:goiabada:level2_mandatory"} {
+			t.Run(acr, func(t *testing.T) {
+				h := newCallbackHarness(t)
+				handlertest.RefuseInternalServerError(t, h.httpHelper)
+				existingCookie := h.seedSession(map[string]any{sessionkeys.JWT: originalStored})
+				hs := handshake()
+				hs[sessionkeys.ExpectedSubject] = originalSub
+				hs[sessionkeys.RedirectBack] = "https://adminconsole.example/account/data?signed_in_again=1"
+
+				resp := h.tokenResponse()
+				resp.IDToken = h.idToken(func(claims jwt.MapClaims) {
+					claims["sub"] = originalSub
+					claims["acr"] = acr
+				})
+				resp.Scope = "openid authserver:manage-account"
+				exchanger := &recordingExchanger{response: resp}
+
+				w := h.serve(exchanger, []*http.Cookie{existingCookie, h.handshakeCookie(hs)}, callbackForm())
+
+				require.Equal(t, http.StatusFound, w.Code)
+				assert.Equal(t, "https://adminconsole.example/account/data?signed_in_again=1", w.Header().Get("Location"))
+				others := h.assertHandshakeRemoved(w, true, true)
+				assert.NotEqual(t, existingCookie.Value, others[0].Value, "session identifier rotated")
+			})
+		}
+	})
+
+	t.Run("ordinary sign-in still accepts level 1 ID token", func(t *testing.T) {
+		h := newCallbackHarness(t)
+		handlertest.RefuseInternalServerError(t, h.httpHelper)
+		hs := handshake()
+
+		resp := h.tokenResponse()
+		resp.IDToken = h.idToken(func(claims jwt.MapClaims) {
+			claims["sub"] = originalSub
+			claims["acr"] = "urn:goiabada:level1"
+		})
+		exchanger := &recordingExchanger{response: resp}
+
+		w := h.serve(exchanger, []*http.Cookie{h.handshakeCookie(hs)}, callbackForm())
+
+		require.Equal(t, http.StatusFound, w.Code)
+		h.assertHandshakeRemoved(w, true, true)
 	})
 
 	t.Run("cancellation or denial renders refusal page and leaves console session untouched", func(t *testing.T) {

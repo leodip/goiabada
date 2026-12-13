@@ -962,7 +962,7 @@
 "adminconsole.account.data.lead" = "{{.appName}} にあるあなたのデータのコピーを、1 つの JSON ファイルで取得できます。"
 "adminconsole.account.data.included_label" = "含まれるもの："
 "adminconsole.account.data.included" = "プロフィールと連絡先。グループと権限、およびアプリケーションに提供できる属性。アプリケーションに与えた同意。セッション。アカウントに引き続きアクセスできるアプリケーション（ログイン時の IP アドレスとブラウザーを含む）。同意した法的文書。プロフィール画像。アカウントに関する監査ログのエントリー。管理者が行った変更は、管理者の名前を伏せてその旨が記載されます。"
-"adminconsole.account.data.sign_in_again" = "数分以内にログインしていない場合、または二要素認証が有効な状態でワンタイムコードを入力していない場合は、先に再度ログインするよう求められます。"
+"adminconsole.account.data.sign_in_again" = "数分以内にログインしていない場合、または二要素認証が有効な状態でそれを使わずにログインした場合は、先に再度ログインするよう求められることがあります。"
 "adminconsole.account.data.signed_in_again" = "再度ログインしました。「データをダウンロード」を選択して、ファイルを取得してください。"
 "adminconsole.account.data.button" = "データをダウンロード"
 

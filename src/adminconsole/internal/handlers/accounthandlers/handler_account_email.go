@@ -227,7 +227,11 @@ func HandleEmailPendingCancelPost(
 		_, err := apiClient.CancelAccountPendingEmail(r.Context(), jwtInfo.TokenResponse.AccessToken)
 		if err != nil {
 			if render.IsStepUpRequired(err) {
-				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, pagePath)
+				stepUpPath := "/account/email"
+				if settings.SMTPEnabled {
+					stepUpPath = "/account/email-verification"
+				}
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, stepUpPath)
 				return
 			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(errorMessage string) {

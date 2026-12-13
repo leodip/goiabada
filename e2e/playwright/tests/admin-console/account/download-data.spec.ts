@@ -45,7 +45,7 @@ test("a user who just signed in downloads their own data, and the download is au
   await expect(own.page.getByText("What's in it:")).toBeVisible();
   await expect(
     own.page.getByText(
-      "If you haven't signed in during the last few minutes, or if you didn't enter a one-time code while two-factor authentication is on, you're asked to sign in again first.",
+      "If you haven't signed in during the last few minutes, or if you signed in without two-factor authentication while it's on, you may be asked to sign in again first.",
     ),
   ).toBeVisible();
 

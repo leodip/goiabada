@@ -6,8 +6,8 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// The sign-in refusal page through the real renderer, in pt-BR, with each of the five messages
-// the callback chooses (#427 decisions 10 and 11, seam 7). The callback's own tests assert which
+// The sign-in refusal page through the real renderer, in pt-BR, with each refusal message the
+// callback chooses (#427 decisions 10 and 11, seam 7). The callback's own tests assert which
 // keys it binds; this is what those keys render to. A 400 offers the way back to the console's
 // home, from which every card starts a sign-in; a 500 names the request id the log has the cause
 // under instead, since starting again cannot fix what an operator must.

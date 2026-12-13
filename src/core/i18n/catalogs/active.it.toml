@@ -955,7 +955,7 @@
 "adminconsole.account.data.lead" = "Una copia dei tuoi dati in {{.appName}}, in un unico file JSON."
 "adminconsole.account.data.included_label" = "Cosa contiene:"
 "adminconsole.account.data.included" = "il tuo profilo e i tuoi recapiti; i tuoi gruppi e permessi, e gli attributi che possono essere dati alle app; i consensi che hai dato alle app; le tue sessioni; le app che possono ancora accedere al tuo account, con l'indirizzo IP e il browser da cui hai effettuato l'accesso; i documenti legali che hai accettato; la tua immagine; e le voci del registro di audit sul tuo account. Le modifiche fatte da un amministratore lo indicano, senza nominarlo."
-"adminconsole.account.data.sign_in_again" = "Se non hai effettuato l'accesso negli ultimi minuti, o se non hai inserito un codice monouso mentre l'autenticazione a due fattori è attiva, ti viene chiesto prima di accedere di nuovo."
+"adminconsole.account.data.sign_in_again" = "Se non hai effettuato l'accesso negli ultimi minuti, o se hai effettuato l'accesso senza l'autenticazione a due fattori mentre è attiva, potrebbe esserti chiesto prima di accedere di nuovo."
 "adminconsole.account.data.signed_in_again" = "Hai effettuato di nuovo l'accesso. Seleziona Scarica i miei dati per ottenere il file."
 "adminconsole.account.data.button" = "Scarica i miei dati"
 

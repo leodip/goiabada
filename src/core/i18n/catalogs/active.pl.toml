@@ -985,7 +985,7 @@
 "adminconsole.account.data.lead" = "Kopia twoich danych w {{.appName}} w jednym pliku JSON."
 "adminconsole.account.data.included_label" = "Co zawiera:"
 "adminconsole.account.data.included" = "twój profil i dane kontaktowe; grupy i uprawnienia oraz atrybuty, które mogą otrzymać aplikacje; zgody udzielone aplikacjom; sesje; aplikacje, które nadal mogą uzyskać dostęp do twojego konta, wraz z adresem IP i przeglądarką, z których się logowano; zaakceptowane dokumenty prawne; zdjęcie; oraz wpisy dziennika audytu dotyczące twojego konta. Zmiany wprowadzone przez administratora są tak oznaczone, bez wskazywania, kto je wprowadził."
-"adminconsole.account.data.sign_in_again" = "Jeśli w ciągu ostatnich kilku minut nie było logowania lub nie podano kodu jednorazowego przy włączonym uwierzytelnianiu dwuskładnikowym, najpierw pojawi się prośba o ponowne zalogowanie."
+"adminconsole.account.data.sign_in_again" = "Jeśli w ciągu ostatnich kilku minut nie było logowania lub zalogowano się bez uwierzytelniania dwuskładnikowego, gdy jest ono włączone, najpierw może pojawić się prośba o ponowne zalogowanie."
 "adminconsole.account.data.signed_in_again" = "Zalogowano ponownie. Wybierz „Pobierz moje dane”, aby otrzymać plik."
 "adminconsole.account.data.button" = "Pobierz moje dane"
 
