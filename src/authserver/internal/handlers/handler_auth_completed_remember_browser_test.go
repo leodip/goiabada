@@ -1136,3 +1136,295 @@ func TestHandleAuthCompletedGet_RememberBrowserRaceOnlyOneWinnerBinds(t *testing
 	assert.Equal(t, 1, badRequests)
 	assert.Equal(t, 1, cookies)
 }
+
+// Marked-session completion tests (#1172 decision 7):
+//   - equal-ACR OTP step-up over a marked optional session rotates the browser session identifier
+//     (WillRaisePrivilege == true), binds non-replacing with factor AuthTime and AdoptedAuthTime,
+//     and promotes OTPConfigGeneration;
+//   - recovery-code step-up over a marked session passes OTPClaim.Claimed=true, rotates, and binds;
+//   - fresh password replacement downward to level 1 passes replace=true, clears obsolete link on
+//     bind, records KeepSignedIn, and leaves the ceremony at level 1 / "pwd";
+//   - stale step-up over a marked session is refused BEFORE rotating the browser session identifier.
+func TestHandleAuthCompletedGet_MarkedSessionStepUpAndReplacement(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 13, 17, 0, 0, 0, time.UTC)
+	pwdAt := now.Add(-15 * time.Minute)
+	factorAt := now.Add(-1 * time.Minute)
+	newPwdAt := now.Add(-30 * time.Second)
+	const sessionID = "marked-completed-sess"
+	const mgmtID = "11223344556677889900aabbccddeeff"
+
+	markedSession := func(user *record.User) *record.UserSession {
+		return &record.UserSession{
+			ID:                            81,
+			SessionIdentifier:             sessionID,
+			UserID:                        user.ID,
+			User:                          *user,
+			ACRLevel:                      record.ACRLevel2Optional,
+			AuthMethods:                   "pwd remembered_browser",
+			AuthTime:                      pwdAt,
+			PasswordAuthTime:              pwdAt,
+			KeepSignedIn:                  true,
+			AuthStateGeneration:           user.AuthStateGeneration,
+			OTPConfigGeneration:           user.OTPConfigGeneration,
+			RememberedBrowserManagementID: sql.NullString{String: mgmtID, Valid: true},
+		}
+	}
+
+	t.Run("equal-ACR OTP step-up over marked session rotates before binding and promotes generation", func(t *testing.T) {
+		t.Parallel()
+		user, _ := newEnrolledOTPUserForRememberBrowser(t)
+		sess := markedSession(user)
+		gen := user.OTPConfigGeneration
+
+		ac := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID:     "cer-marked-equal-otp",
+			ClientID:       "app-1",
+			ResponseType:   "code",
+			RequestedScope: "openid",
+			TargetACRLevel: record.ACRLevel2Optional.String(),
+		})
+		ac.AdoptSession(sess)
+		ac.SetScope("openid")
+		ac.OTPConfigGeneration = &gen
+		ac.RecordOTPVerified(factorAt, gen, false)
+
+		db := datamocks.NewDatabase(t)
+		store := handlersmocks.NewCeremonyStore(t)
+		renderer := handlersmocks.NewPageRenderer(t)
+		auditLog := handlersmocks.NewAuditLogger(t)
+		sessions := handlersmocks.NewUserSessionManager(t)
+		perms := handlersmocks.NewPermissionChecker(t)
+
+		client := newEligibleRememberBrowserClient(false)
+		settings := newEligibleRememberBrowserSettings(true, 30)
+
+		store.EXPECT().GetAuthContext(mock.Anything).Return(ac, nil).Once()
+		db.EXPECT().GetUserSessionBySessionIdentifier(mock.Anything, (*sql.Tx)(nil), sessionID).Return(sess, nil).Once()
+		db.EXPECT().UserSessionLoadUser(mock.Anything, (*sql.Tx)(nil), sess).Return(nil).Once()
+		db.EXPECT().GetClientByClientIdentifier(mock.Anything, (*sql.Tx)(nil), "app-1").Return(client, nil).Once()
+		sessions.EXPECT().HasValidUserSession(sess, mock.Anything, mock.Anything, (*int64)(nil)).Return(true).Once()
+		db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
+
+		var order []string
+		sessions.EXPECT().AuthenticationIsStale(mock.Anything, sessionID, mock.MatchedBy(func(a usersession.Authentication) bool {
+			return a.UserID == user.ID &&
+				a.AuthMethods == "pwd otp" &&
+				a.ACRLevel == record.ACRLevel2Optional &&
+				a.AuthTime != nil && a.AuthTime.Equal(factorAt) &&
+				a.AdoptedAuthTime != nil && a.AdoptedAuthTime.Equal(pwdAt)
+		})).RunAndReturn(func(context.Context, string, usersession.Authentication) (bool, error) {
+			order = append(order, "stale_check")
+			return false, nil
+		}).Once()
+		store.EXPECT().RegenerateSession(mock.Anything, mock.Anything, ac.Request().CeremonyID, user.ID).
+			RunAndReturn(func(http.ResponseWriter, *http.Request, string, int64) error {
+				order = append(order, "rotate")
+				return nil
+			}).Once()
+
+		boundSess := *sess
+		boundSess.AuthMethods = "pwd otp"
+		boundSess.AuthTime = factorAt
+		boundSess.RememberedBrowserManagementID = sql.NullString{}
+		sessions.EXPECT().BindUserSession(
+			mock.Anything, sessionID, client.ID,
+			mock.MatchedBy(func(a usersession.Authentication) bool {
+				return a.UserID == user.ID &&
+					a.AuthMethods == "pwd otp" &&
+					a.ACRLevel == record.ACRLevel2Optional &&
+					a.AuthTime != nil && a.AuthTime.Equal(factorAt) &&
+					a.PasswordAuthTime == nil &&
+					a.AdoptedAuthTime != nil && a.AdoptedAuthTime.Equal(pwdAt) &&
+					a.OTPClaim.Claimed && a.OTPClaim.Generation != nil && *a.OTPClaim.Generation == gen
+			}),
+			false,
+			mock.MatchedBy(func(g *int64) bool { return g != nil && *g == gen }),
+			mock.Anything,
+		).RunAndReturn(func(context.Context, string, int64, usersession.Authentication, bool, *int64, string) (*record.UserSession, error) {
+			order = append(order, "bind")
+			return &boundSess, nil
+		}).Once()
+
+		auditLog.EXPECT().Log(mock.Anything, audit.EventBumpedUserSession, mock.Anything).Once()
+		perms.EXPECT().FilterOutScopesWhereUserIsNotAuthorized(mock.Anything, "openid", user).Return("openid", nil).Once()
+		store.EXPECT().SaveAuthContext(mock.Anything, mock.Anything, mock.MatchedBy(func(got *ceremony.AuthContext) bool {
+			return got.AuthState == ceremony.AuthStateReadyToIssueCode &&
+				got.ACRLevel == record.ACRLevel2Optional &&
+				got.AuthMethods == "pwd otp" &&
+				got.AuthenticatedAt != nil && got.AuthenticatedAt.Equal(factorAt)
+		})).Return(nil).Once()
+
+		handler := buildAuthCompletedGet(authCompletedGetDeps{
+			pageRenderer:       renderer,
+			ceremonyStore:      store,
+			userSessionManager: sessions,
+			database:           db,
+			auditLogger:        auditLog,
+			permissionChecker:  perms,
+			rememberBrowser:    enabledRememberBrowserHTTPSPolicy(),
+			now:                func() time.Time { return now },
+		})
+
+		req := httptest.NewRequest(http.MethodGet, "/auth/completed?ceremony="+ac.Request().CeremonyID, nil)
+		req = req.WithContext(reqctx.WithSessionIdentifier(reqctx.WithSettings(req.Context(), settings), sessionID))
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+
+		assert.Equal(t, http.StatusFound, rr.Code)
+		assert.Contains(t, rr.Header().Get("Location"), "/auth/issue")
+		assert.Equal(t, []string{"stale_check", "rotate", "bind"}, order)
+	})
+
+	t.Run("fresh password replacement downward to level 1 over marked session replaces proof and records KeepSignedIn", func(t *testing.T) {
+		t.Parallel()
+		user, _ := newEnrolledOTPUserForRememberBrowser(t)
+		sess := markedSession(user)
+
+		ac := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID:     "cer-marked-replace-down",
+			ClientID:       "app-1",
+			ResponseType:   "code",
+			Prompt:         "login",
+			RequestedScope: "openid",
+			TargetACRLevel: record.ACRLevel1.String(),
+		})
+		keepNo := false
+		ac.RecordPasswordVerified(user, newPwdAt, &keepNo)
+		ac.SetScope("openid")
+		ac.AuthState = ceremony.AuthStateAuthenticationCompleted
+
+		db := datamocks.NewDatabase(t)
+		store := handlersmocks.NewCeremonyStore(t)
+		renderer := handlersmocks.NewPageRenderer(t)
+		auditLog := handlersmocks.NewAuditLogger(t)
+		sessions := handlersmocks.NewUserSessionManager(t)
+		perms := handlersmocks.NewPermissionChecker(t)
+
+		client := newEligibleRememberBrowserClient(true)
+		client.DefaultACRLevel = record.ACRLevel1
+		settings := newEligibleRememberBrowserSettings(true, 30)
+
+		store.EXPECT().GetAuthContext(mock.Anything).Return(ac, nil).Once()
+		db.EXPECT().GetUserSessionBySessionIdentifier(mock.Anything, (*sql.Tx)(nil), sessionID).Return(sess, nil).Once()
+		db.EXPECT().UserSessionLoadUser(mock.Anything, (*sql.Tx)(nil), sess).Return(nil).Once()
+		db.EXPECT().GetClientByClientIdentifier(mock.Anything, (*sql.Tx)(nil), "app-1").Return(client, nil).Once()
+		sessions.EXPECT().HasValidUserSession(sess, mock.Anything, mock.Anything, (*int64)(nil)).Return(true).Once()
+		db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
+		db.EXPECT().GetUserPermissionScopes(mock.Anything, (*sql.Tx)(nil), user.ID).Return([]string(nil), nil).Once()
+
+		boundSess := *sess
+		boundSess.ACRLevel = record.ACRLevel1
+		boundSess.AuthMethods = "pwd"
+		boundSess.AuthTime = newPwdAt
+		boundSess.PasswordAuthTime = newPwdAt
+		boundSess.KeepSignedIn = false
+		boundSess.RememberedBrowserManagementID = sql.NullString{}
+
+		sessions.EXPECT().BindUserSession(
+			mock.Anything, sessionID, client.ID,
+			mock.MatchedBy(func(a usersession.Authentication) bool {
+				return a.UserID == user.ID &&
+					a.AuthMethods == "pwd" &&
+					a.ACRLevel == record.ACRLevel1 &&
+					a.AuthTime != nil && a.AuthTime.Equal(newPwdAt) &&
+					a.PasswordAuthTime != nil && a.PasswordAuthTime.Equal(newPwdAt) &&
+					!a.KeepSignedIn
+			}),
+			true, (*int64)(nil), mock.Anything,
+		).Return(&boundSess, nil).Once()
+
+		auditLog.EXPECT().Log(mock.Anything, audit.EventBumpedUserSession, mock.Anything).Once()
+		store.EXPECT().RecordKeepSignedIn(mock.Anything, mock.Anything, ac.Request().CeremonyID, mock.Anything).Return(nil).Once()
+		perms.EXPECT().FilterOutScopesWhereUserIsNotAuthorized(mock.Anything, "openid", user).Return("openid", nil).Once()
+		store.EXPECT().SaveAuthContext(mock.Anything, mock.Anything, mock.MatchedBy(func(got *ceremony.AuthContext) bool {
+			return got.AuthState == ceremony.AuthStateReadyToIssueCode &&
+				got.ACRLevel == record.ACRLevel1 &&
+				got.AuthMethods == "pwd" &&
+				got.AuthenticatedAt != nil && got.AuthenticatedAt.Equal(newPwdAt)
+		})).Return(nil).Once()
+
+		handler := buildAuthCompletedGet(authCompletedGetDeps{
+			pageRenderer:       renderer,
+			ceremonyStore:      store,
+			userSessionManager: sessions,
+			database:           db,
+			auditLogger:        auditLog,
+			permissionChecker:  perms,
+			rememberBrowser:    enabledRememberBrowserHTTPSPolicy(),
+			now:                func() time.Time { return now },
+		})
+
+		req := httptest.NewRequest(http.MethodGet, "/auth/completed?ceremony="+ac.Request().CeremonyID, nil)
+		req = req.WithContext(reqctx.WithSessionIdentifier(reqctx.WithSettings(req.Context(), settings), sessionID))
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+
+		assert.Equal(t, http.StatusFound, rr.Code)
+		assert.Contains(t, rr.Header().Get("Location"), "/auth/issue")
+	})
+
+	t.Run("stale step-up over marked session is refused before rotation", func(t *testing.T) {
+		t.Parallel()
+		user, _ := newEnrolledOTPUserForRememberBrowser(t)
+		sess := markedSession(user)
+		gen := user.OTPConfigGeneration
+
+		ac := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID:     "cer-marked-stale",
+			ClientID:       "app-1",
+			ResponseType:   "code",
+			RequestedScope: "openid",
+			TargetACRLevel: record.ACRLevel2Optional.String(),
+		})
+		ac.AdoptSession(sess)
+		ac.SetScope("openid")
+		ac.OTPConfigGeneration = &gen
+		ac.RecordOTPVerified(factorAt, gen, false)
+
+		db := datamocks.NewDatabase(t)
+		store := handlersmocks.NewCeremonyStore(t)
+		renderer := handlersmocks.NewPageRenderer(t)
+		auditLog := handlersmocks.NewAuditLogger(t)
+		sessions := handlersmocks.NewUserSessionManager(t)
+		perms := handlersmocks.NewPermissionChecker(t)
+
+		client := newEligibleRememberBrowserClient(false)
+		settings := newEligibleRememberBrowserSettings(true, 30)
+
+		store.EXPECT().GetAuthContext(mock.Anything).Return(ac, nil).Once()
+		db.EXPECT().GetUserSessionBySessionIdentifier(mock.Anything, (*sql.Tx)(nil), sessionID).Return(sess, nil).Once()
+		db.EXPECT().UserSessionLoadUser(mock.Anything, (*sql.Tx)(nil), sess).Return(nil).Once()
+		db.EXPECT().GetClientByClientIdentifier(mock.Anything, (*sql.Tx)(nil), "app-1").Return(client, nil).Once()
+		sessions.EXPECT().HasValidUserSession(sess, mock.Anything, mock.Anything, (*int64)(nil)).Return(true).Once()
+		db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
+		sessions.EXPECT().AuthenticationIsStale(mock.Anything, sessionID, mock.Anything).Return(true, nil).Once()
+		renderer.EXPECT().RenderTemplate(mock.Anything, mock.Anything, "/layouts/no_menu_layout.html", "/auth_error.html",
+			mock.MatchedBy(func(b map[string]interface{}) bool {
+				return b["_httpStatus"] == http.StatusBadRequest
+			})).RunAndReturn(func(w http.ResponseWriter, _ *http.Request, _, _ string, _ map[string]interface{}) error {
+			w.WriteHeader(http.StatusBadRequest)
+			return nil
+		}).Once()
+
+		handler := buildAuthCompletedGet(authCompletedGetDeps{
+			pageRenderer:       renderer,
+			ceremonyStore:      store,
+			userSessionManager: sessions,
+			database:           db,
+			auditLogger:        auditLog,
+			permissionChecker:  perms,
+			rememberBrowser:    enabledRememberBrowserHTTPSPolicy(),
+			now:                func() time.Time { return now },
+		})
+
+		req := httptest.NewRequest(http.MethodGet, "/auth/completed?ceremony="+ac.Request().CeremonyID, nil)
+		req = req.WithContext(reqctx.WithSessionIdentifier(reqctx.WithSettings(req.Context(), settings), sessionID))
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+
+		assert.Equal(t, http.StatusBadRequest, rr.Code)
+		store.AssertNotCalled(t, "RegenerateSession", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		sessions.AssertNotCalled(t, "BindUserSession", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	})
+}

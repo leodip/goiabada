@@ -72,9 +72,11 @@ type UserSessionManager interface {
 	// session's recorded address; empty leaves it.
 	BumpUserSession(ctx context.Context, sessionIdentifier string, clientID int64,
 		authMethods string, acrLevel record.ACRLevel, ipAddress string) (*record.UserSession, error)
-	// BindUserSession is BumpUserSession for a completed sign-in: under the session's row lock, it
-	// checks the sign-in's one-time code claim on the user, raises the session or, with replace,
-	// writes the sign-in's authentication over it, sets its auth_time, and promotes
+	// BindUserSession is BumpUserSession for a completed sign-in: under the owning user lock (when
+	// replacing or stepping up with a real second factor) and the session's row lock, it checks the
+	// sign-in's one-time code claim on the user, replaces any remembered_browser skip marker on
+	// genuine step-up or writes the sign-in's authentication over the session with replace, clears
+	// any obsolete remembered_browser_management_id, sets auth_time, and promotes
 	// otp_config_generation on the same transaction when otpConfigGeneration is non-nil (#542, #1172
 	// decision 7).
 	BindUserSession(ctx context.Context, sessionIdentifier string, clientID int64,

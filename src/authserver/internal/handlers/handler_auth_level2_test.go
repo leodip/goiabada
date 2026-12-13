@@ -9,6 +9,7 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -454,4 +455,70 @@ func TestHandleAuthLevel2Get_AFailedReadAnswers500AndSavesNothing(t *testing.T) 
 			assert.Empty(t, rr.Header().Get("Location"))
 		})
 	}
+}
+
+// When an SSO ceremony adopted a marked session before the user removed their authenticator, and
+// /auth/level2 then skips OTP for an optional target because the user has no authenticator now,
+// the ceremony must strip remembered_browser so the marker never lingers into completion/issuance.
+func TestHandleAuthLevel2Get_UnenrolledOptionalSkipStripsRememberedBrowserMarker(t *testing.T) {
+	pageRenderer := handlersmocks.NewPageRenderer(t)
+	ceremonyStore := handlersmocks.NewCeremonyStore(t)
+	database := datamocks.NewDatabase(t)
+	userSessionManager := handlersmocks.NewUserSessionManager(t)
+	handler := buildAuthLevel2Get(authLevel2GetDeps{
+		pageRenderer:       pageRenderer,
+		ceremonyStore:      ceremonyStore,
+		database:           database,
+		userSessionManager: userSessionManager,
+		auditLogger:        handlersmocks.NewAuditLogger(t),
+	})
+
+	sess := &record.UserSession{
+		ID:                  15,
+		SessionIdentifier:   "lowered-sess",
+		UserID:              1,
+		ACRLevel:            record.ACRLevel2Optional,
+		AuthMethods:         "pwd",
+		AuthStateGeneration: 3,
+		OTPConfigGeneration: 1,
+	}
+	authContext := ceremony.NewAuthContext(ceremony.Request{
+		CeremonyID:     testCeremonyID,
+		ClientID:       "test-client",
+		TargetACRLevel: record.ACRLevel2Optional.String(),
+	})
+	authContext.UserID = 1
+	authContext.AuthMethods = "pwd remembered_browser"
+	authContext.AuthStateGeneration = 3
+	authContext.AuthState = ceremony.AuthStateRequiresLevel2
+
+	req := withSessionSettings(httptest.NewRequest(http.MethodGet, "/auth/level2?ceremony="+testCeremonyID, nil))
+	req = req.WithContext(reqctx.WithSessionIdentifier(req.Context(), "lowered-sess"))
+	rr := httptest.NewRecorder()
+
+	ceremonyStore.On("GetAuthContext", req).Return(authContext, nil).Once()
+	database.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), "lowered-sess").Return(sess, nil).Once()
+	userSessionManager.On("HasValidUserSession", sess, mock.Anything, mock.Anything, (*int64)(nil)).Return(true).Once()
+	database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(1)).Return(&record.User{
+		ID:                  1,
+		Enabled:             true,
+		OTPEnabled:          false,
+		AuthStateGeneration: 3,
+		OTPConfigGeneration: 2,
+	}, nil).Once()
+	database.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), "test-client").Return(&record.Client{
+		ClientIdentifier: "test-client",
+		DefaultACRLevel:  record.ACRLevel2Optional,
+	}, nil).Once()
+	ceremonyStore.On("SaveAuthContext", rr, req, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
+		return ac.AuthState == ceremony.AuthStateAuthenticationCompleted &&
+			ac.AuthMethods == "pwd" &&
+			ac.OTPConfigGeneration != nil && *ac.OTPConfigGeneration == 2
+	})).Return(nil).Once()
+
+	handler.ServeHTTP(rr, req)
+
+	assert.Equal(t, http.StatusFound, rr.Code)
+	assert.Contains(t, rr.Header().Get("Location"), "/auth/completed")
+	ceremonyStore.AssertExpectations(t)
 }

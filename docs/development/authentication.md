@@ -1628,13 +1628,43 @@ trusted policy inputs (#1172 decisions 1 and 11), the stored policy and side-eff
   (JSON-serializable for server-side ceremony persistence, failing closed on missing or invalid
   fields). Lookup errors propagate with an unselected reference and never authorize a skip (#1169
   decision 6).
-- **How #1172 composes participating `StartNewUserSession` and `bindUserSession` attempts**: Today
-  both `StartNewUserSession` and `bindUserSession` start each transaction attempt with
-  `OTPClaim.Recheck` (which locks and reads one user only when `OTPClaim.Claimed` is true and takes
-  no user lock otherwise), followed by `AcquireUserSessionRow` on any replaced or reused session.
-  Appending remembered-browser checks after that could take locks out of order or evaluate against
-  an early MySQL snapshot. For every participating attempt in both paths (#1169 decisions 7 and 10),
-  #1172 begins the attempt — before any ordinary read or `AcquireUserSessionRow` — with:
+- **Replacing skipped proof on genuine step-up or reauthentication (#1172 decision 7)**:
+  - *Ceremony marker removal (`ceremony.AuthContext.ClearRememberedBrowserMethod`)*:
+    `RecordOTPVerified` and `RecordRecoveryCodeVerified` strip any `remembered_browser` marker
+    adopted from a marked session before adding `otp` or `recovery_code`, leaving `AuthMethods` as
+    `pwd otp` or `pwd recovery_code` (and `Level2Selection` strips it when skipping optional OTP
+    for a user who no longer has an authenticator). Refusals, lockouts, and abandoned ceremonies
+    leave the ceremony marker and stored session untouched; recovery codes continue to work while
+    the authenticator is locked out without renewing trust.
+  - *Atomic session binding and association clearing (`usersession.Manager.BindUserSession`,
+    `BindUserSessionWithOptIn`)*: For any owned bind that replaces authentication (`replace = true`,
+    including downward replacement to `level1` per #537) or steps up with a genuine second factor
+    (`otp` or `recovery_code`), `bindUserSession` acquires the owning user row first via
+    `rememberedbrowser.AcquireLocksTx` (rechecking any claimed `OTPClaim` on that locked row)
+    before `AcquireUserSessionRow`, preserving the `users → user_sessions` lock order. On genuine
+    step-up over a marked session, `bindUserSession` strips `remembered_browser`, stores the real
+    level and methods (`pwd otp` or `pwd recovery_code`), advances `auth_time` to the factor
+    instant while preserving `password_auth_time` and `keep_signed_in`, promotes
+    `otp_config_generation` when passed, and clears any non-null `remembered_browser_management_id`
+    via `rememberedbrowser.ClearSessionAssociationTx` in the same transaction without deleting any
+    `remembered_browsers` row. Fresh password replacement (`replace = true`, including
+    `BindUserSessionWithOptIn`) replaces the entire proof, `password_auth_time`, and
+    `keep_signed_in`, and clears any obsolete `remembered_browser_management_id` in the same
+    transaction. `WillRaisePrivilege` counts a real second factor over `pwd remembered_browser` as
+    a privilege raise even at equal optional ACR so `/auth/completed` rotates the browser session
+    identifier before binding; `#538` stale refusals (`ErrStaleAuthentication`), foreign-user
+    refusals, and failed `OTPClaim` rechecks exit before writing, promoting, or clearing.
+    `raisesAuthMethods` and `mergeAuthMethods` ignore `remembered_browser` in incoming methods so
+    non-replacing binds never inject the marker onto an unmarked or lowered session, while
+    ordinary unmarked merges, SSO reuse (e.g. level 1 target), and `BumpUserSession` (refresh)
+    preserve a marked session's proof and association untouched.
+- **How #1172 composes participating `StartNewUserSession` and `bindUserSession` attempts**:
+  Ordinary unmarked `StartNewUserSession` attempts start with `OTPClaim.Recheck` (locking one
+  user only when `OTPClaim.Claimed` is true), while owned replacing and real-second-factor
+  `bindUserSession` attempts already lock the owning user via `AcquireLocksTx` before
+  `AcquireUserSessionRow` so obsolete session associations can be cleared in lock order. For
+  participating opt-in and skip attempts in both paths (#1169 decisions 7 and 10), #1172 begins
+  the attempt — before any ordinary read or `AcquireUserSessionRow` — with:
   1. `rememberedbrowser.AcquireLocksTx` locking the signing-in user (`GetUserByIDForUpdate`) even
      when `OTPClaim.Claimed` is false (or both involved owners in ascending ID order for
      cross-account opt-in replacement), rechecking any claimed `OTPClaim` against the locked user

@@ -322,6 +322,7 @@ type failingCreateClientDatabase struct {
 	data.Database
 	err          error
 	promotedInTx bool
+	clearedInTx  bool
 }
 
 func (f *failingCreateClientDatabase) PromoteUserSessionOTPConfigGeneration(ctx context.Context, tx *sql.Tx, userSessionID int64, generation int64) error {
@@ -329,6 +330,13 @@ func (f *failingCreateClientDatabase) PromoteUserSessionOTPConfigGeneration(ctx 
 		f.promotedInTx = true
 	}
 	return f.Database.PromoteUserSessionOTPConfigGeneration(ctx, tx, userSessionID, generation)
+}
+
+func (f *failingCreateClientDatabase) ClearUserSessionRememberedBrowserManagementID(ctx context.Context, tx *sql.Tx, userSessionID int64, userID int64) (bool, error) {
+	if tx != nil {
+		f.clearedInTx = true
+	}
+	return f.Database.ClearUserSessionRememberedBrowserManagementID(ctx, tx, userSessionID, userID)
 }
 
 func (f *failingCreateClientDatabase) CreateUserSessionClient(context.Context, *sql.Tx, *record.UserSessionClient) error {

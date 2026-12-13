@@ -302,11 +302,13 @@ func (ac *AuthContext) RecordRecoveryCodeVerified(now time.Time, generation int6
 	ac.recordSecondFactor(now, generation, oidc.AuthMethodRecoveryCode)
 }
 
-// recordSecondFactor is what both second factors record: the claim's generation, the method, the
+// recordSecondFactor is what both second factors record: the claim's generation, the method (after
+// removing any remembered_browser skip marker adopted from a marked session, #1172 decision 7), the
 // instant, the completed state, and the spent enrolment key cleared.
 func (ac *AuthContext) recordSecondFactor(now time.Time, generation int64, method oidc.AuthMethod) {
 	claimGeneration := generation
 	ac.OTPClaimGeneration = &claimGeneration
+	ac.ClearRememberedBrowserMethod()
 	ac.AddAuthMethod(method)
 	authenticatedAt := now.UTC()
 	ac.AuthenticatedAt = &authenticatedAt
@@ -399,6 +401,24 @@ func (ac *AuthContext) AddAuthMethod(method oidc.AuthMethod) {
 	}
 
 	ac.AuthMethods = ac.AuthMethods + " " + value
+}
+
+// ClearRememberedBrowserMethod removes every occurrence of oidc.AMRRememberedBrowser from
+// AuthMethods while preserving the order of the remaining space-separated methods (#1172 decision
+// 7). Called when genuine OTP or recovery proof replaces a skipped second factor, or when an
+// optional level 2 ceremony skips OTP because the user no longer has an authenticator.
+func (ac *AuthContext) ClearRememberedBrowserMethod() {
+	if ac.AuthMethods == "" {
+		return
+	}
+	fields := strings.Fields(ac.AuthMethods)
+	kept := make([]string, 0, len(fields))
+	for _, method := range fields {
+		if method != oidc.AMRRememberedBrowser {
+			kept = append(kept, method)
+		}
+	}
+	ac.AuthMethods = strings.Join(kept, " ")
 }
 
 // ClaimsOTP reports whether AuthMethods names a second factor the authenticator backs, verified in

@@ -395,6 +395,10 @@ func TestCompletion_KeepSignedInReuseOrReplaceAtPasswordEntry(t *testing.T) {
 			var deletedID int64
 
 			if tc.wantReused {
+				if tc.passwordEntered {
+					database.On("GetUserByIDForUpdate", mock.Anything, tx, int64(10)).Return(
+						&record.User{ID: 10, Subject: "sub-10", Enabled: true}, nil).Once()
+				}
 				database.On("AcquireUserSessionRow", mock.Anything, tx, existingRow.SessionIdentifier).Return(true, nil).Once()
 				database.On("GetUserSessionBySessionIdentifier", mock.Anything, tx, existingRow.SessionIdentifier).
 					Return(func(context.Context, *sql.Tx, string) *record.UserSession { c := existingRow; return &c }, nil).Once()

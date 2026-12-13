@@ -943,3 +943,233 @@ func TestHandleAuthOTPPost_RememberBrowserOptInAndRefusals(t *testing.T) {
 		})
 	})
 }
+
+// Step-up from a marked remembered-browser session (adopted session with auth_methods =
+// "pwd remembered_browser", Level1AuthCompleted = false) (#1172 decisions 2, 7 and 10):
+//   - GET /auth/otp offers no remember-browser checkbox;
+//   - valid OTP replaces the remembered_browser marker with "pwd otp" (never keeping
+//     "remembered_browser" and never recording an opt-in even if forged);
+//   - lockout on wrong codes leaves the ceremony marker and session untouched (abandonment
+//     changes no session proof) while delivering the lockout notice;
+//   - recovery code works even while the authenticator is locked out, replacing the marker with
+//     "pwd recovery_code" without renewing trust.
+func TestHandleAuthOTP_MarkedSessionStepUpRecoveryAndLockout(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 13, 17, 0, 0, 0, time.UTC)
+	pwdAt := now.Add(-15 * time.Minute)
+	const sessionID = "marked-sess-id"
+	const mgmtID = "0123456789abcdef0123456789abcdef"
+
+	newMarkedAdoptedContext := func(user *record.User) (*ceremony.AuthContext, *record.UserSession) {
+		req := ceremony.Request{
+			CeremonyID:             "cer-marked-stepup",
+			ClientID:               "app-1",
+			ResponseType:           "code",
+			TargetACRLevel:         record.ACRLevel2Mandatory.String(),
+			RememberBrowserMaxDays: 30,
+		}
+		ac := ceremony.NewAuthContext(req)
+		sess := &record.UserSession{
+			ID:                            77,
+			SessionIdentifier:             sessionID,
+			UserID:                        user.ID,
+			ACRLevel:                      record.ACRLevel2Optional,
+			AuthMethods:                   "pwd remembered_browser",
+			AuthTime:                      pwdAt,
+			PasswordAuthTime:              pwdAt,
+			AuthStateGeneration:           user.AuthStateGeneration,
+			OTPConfigGeneration:           user.OTPConfigGeneration,
+			RememberedBrowserManagementID: sql.NullString{String: mgmtID, Valid: true},
+		}
+		ac.AdoptSession(sess)
+		gen := user.OTPConfigGeneration
+		ac.OTPConfigGeneration = &gen
+		ac.AuthState = ceremony.AuthStateLevel2OTP
+		return ac, sess
+	}
+
+	t.Run("valid OTP step-up removes remembered_browser and ignores forged opt-in", func(t *testing.T) {
+		t.Parallel()
+		user, seed := newEnrolledOTPUserForRememberBrowser(t)
+		ac, sess := newMarkedAdoptedContext(user)
+		settings := newEligibleRememberBrowserSettings(true, 30)
+
+		db := datamocks.NewDatabase(t)
+		store := handlersmocks.NewCeremonyStore(t)
+		renderer := handlersmocks.NewPageRenderer(t)
+		auditLog := handlersmocks.NewAuditLogger(t)
+		sessions := handlersmocks.NewUserSessionManager(t)
+
+		store.EXPECT().GetAuthContext(mock.Anything).Return(ac, nil).Once()
+		db.EXPECT().GetUserSessionBySessionIdentifier(mock.Anything, (*sql.Tx)(nil), sessionID).Return(sess, nil).Once()
+		sessions.EXPECT().HasValidUserSession(sess, mock.Anything, mock.Anything, (*int64)(nil)).Return(true).Once()
+		db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
+		db.EXPECT().TryConsumeEnrolledUserOTPStep(mock.Anything, (*sql.Tx)(nil), user.ID, mock.Anything, user.OTPConfigGeneration).Return(true, nil).Once()
+		auditLog.EXPECT().Log(mock.Anything, "auth_success_otp", mock.Anything).Once()
+		store.EXPECT().RegenerateSession(mock.Anything, mock.Anything, ac.Request().CeremonyID, user.ID).Return(nil).Once()
+		store.EXPECT().SaveAuthContext(mock.Anything, mock.Anything, mock.MatchedBy(func(got *ceremony.AuthContext) bool {
+			return got.AuthState == ceremony.AuthStateAuthenticationCompleted &&
+				got.AuthMethods == "pwd otp" &&
+				!got.Level1AuthCompleted &&
+				got.RememberBrowserOptIn == nil &&
+				got.RememberBrowserOffer == nil &&
+				got.AuthenticatedAt != nil && got.AuthenticatedAt.Equal(now)
+		})).Return(nil).Once()
+
+		handler := buildAuthOTPPost(authOTPPostDeps{
+			pageRenderer:       renderer,
+			ceremonyStore:      store,
+			userSessionManager: sessions,
+			database:           db,
+			auditLogger:        auditLog,
+			rememberBrowser:    enabledRememberBrowserHTTPSPolicy(),
+			now:                func() time.Time { return now },
+		})
+
+		body := url.Values{
+			"ceremonyId":           {ac.Request().CeremonyID},
+			"otp":                  {otptest.Code(t, seed, now)},
+			"rememberBrowser":      {"yes"},
+			"rememberBrowserOffer": {"forged"},
+		}.Encode()
+		req := httptest.NewRequest(http.MethodPost, "/auth/otp", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req = req.WithContext(i18n.WithLocale(
+			reqctx.WithSessionIdentifier(reqctx.WithSettings(req.Context(), settings), sessionID),
+			true, "en",
+		))
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+
+		assert.Equal(t, http.StatusSeeOther, rr.Code)
+		assert.Contains(t, rr.Header().Get("Location"), "/auth/completed")
+		assert.Equal(t, "pwd otp", ac.AuthMethods)
+	})
+
+	t.Run("lockout refusal on marked session step-up leaves session and ceremony marker untouched", func(t *testing.T) {
+		t.Parallel()
+		user, _ := newEnrolledOTPUserForRememberBrowser(t)
+		user.OTPConsecutiveFailures = record.OTPConsecutiveFailureLimit - 1
+		lockedUser := *user
+		lockedUser.OTPConsecutiveFailures = record.OTPConsecutiveFailureLimit
+		ac, sess := newMarkedAdoptedContext(user)
+		settings := newEligibleRememberBrowserSettings(true, 30)
+		client := newEligibleRememberBrowserClient(true)
+
+		db := datamocks.NewDatabase(t)
+		store := handlersmocks.NewCeremonyStore(t)
+		renderer := handlersmocks.NewPageRenderer(t)
+		auditLog := handlersmocks.NewAuditLogger(t)
+		sessions := handlersmocks.NewUserSessionManager(t)
+
+		store.EXPECT().GetAuthContext(mock.Anything).Return(ac, nil).Once()
+		db.EXPECT().GetUserSessionBySessionIdentifier(mock.Anything, (*sql.Tx)(nil), sessionID).Return(sess, nil).Once()
+		sessions.EXPECT().HasValidUserSession(sess, mock.Anything, mock.Anything, (*int64)(nil)).Return(true).Once()
+		db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
+		tx := new(sql.Tx)
+		datamocks.ExpectRunInTransaction(db, tx)
+		db.EXPECT().IncrementUserOTPConsecutiveFailures(mock.Anything, tx, user.ID, user.OTPConfigGeneration).Return(true, nil).Once()
+		db.EXPECT().GetUserByIDForUpdate(mock.Anything, tx, user.ID).Return(&lockedUser, nil).Once()
+		auditLog.EXPECT().Log(mock.Anything, "auth_failed_otp", mock.Anything).Once()
+		auditLog.EXPECT().Log(mock.Anything, "otp_authenticator_disabled", mock.Anything).Once()
+		db.EXPECT().GetClientByClientIdentifier(mock.Anything, (*sql.Tx)(nil), "app-1").Return(client, nil).Once()
+		renderer.EXPECT().RenderTemplate(mock.Anything, mock.Anything, "/layouts/auth_layout.html", "/auth_otp.html",
+			mock.MatchedBy(func(bind map[string]interface{}) bool {
+				_, hasOffer := bind["rememberBrowserOffer"]
+				return !hasOffer
+			})).Return(nil).Once()
+
+		handler := buildAuthOTPPost(authOTPPostDeps{
+			pageRenderer:       renderer,
+			ceremonyStore:      store,
+			userSessionManager: sessions,
+			database:           db,
+			auditLogger:        auditLog,
+			rememberBrowser:    enabledRememberBrowserHTTPSPolicy(),
+			now:                func() time.Time { return now },
+		})
+
+		body := url.Values{
+			"ceremonyId": {ac.Request().CeremonyID},
+			"otp":        {"000000"},
+		}.Encode()
+		req := httptest.NewRequest(http.MethodPost, "/auth/otp", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req = req.WithContext(i18n.WithLocale(
+			reqctx.WithSessionIdentifier(reqctx.WithSettings(req.Context(), settings), sessionID),
+			true, "en",
+		))
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+
+		assert.Equal(t, http.StatusOK, rr.Code)
+		assert.Equal(t, "pwd remembered_browser", ac.AuthMethods, "refused/abandoned step-up leaves marker untouched")
+		assert.Equal(t, "pwd remembered_browser", sess.AuthMethods)
+		assert.True(t, sess.RememberedBrowserManagementID.Valid)
+		db.AssertNotCalled(t, "UpdateUserSession", mock.Anything, mock.Anything, mock.Anything)
+		db.AssertNotCalled(t, "ClearUserSessionRememberedBrowserManagementID", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("recovery-code step-up on marked session succeeds while authenticator is locked out and removes remembered_browser", func(t *testing.T) {
+		t.Parallel()
+		user, _ := newEnrolledOTPUserForRememberBrowser(t)
+		user.OTPConsecutiveFailures = record.OTPConsecutiveFailureLimit
+		ac, sess := newMarkedAdoptedContext(user)
+		settings := newEligibleRememberBrowserSettings(true, 30)
+
+		db := datamocks.NewDatabase(t)
+		store := handlersmocks.NewCeremonyStore(t)
+		renderer := handlersmocks.NewPageRenderer(t)
+		auditLog := handlersmocks.NewAuditLogger(t)
+		sessions := handlersmocks.NewUserSessionManager(t)
+
+		store.EXPECT().GetAuthContext(mock.Anything).Return(ac, nil).Once()
+		db.EXPECT().GetUserSessionBySessionIdentifier(mock.Anything, (*sql.Tx)(nil), sessionID).Return(sess, nil).Once()
+		sessions.EXPECT().HasValidUserSession(sess, mock.Anything, mock.Anything, (*int64)(nil)).Return(true).Once()
+		db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
+		tx := new(sql.Tx)
+		datamocks.ExpectRunInTransaction(db, tx)
+		db.EXPECT().GetUserByIDForUpdate(mock.Anything, tx, user.ID).Return(user, nil).Once()
+		db.EXPECT().TryUseUserRecoveryCode(mock.Anything, tx, user.ID, mock.Anything).Return(true, nil).Once()
+		db.EXPECT().CountUnusedUserRecoveryCodes(mock.Anything, tx, user.ID).Return(6, nil).Once()
+		auditLog.EXPECT().Log(mock.Anything, "auth_success_recovery_code", mock.Anything).Once()
+		store.EXPECT().RegenerateSession(mock.Anything, mock.Anything, ac.Request().CeremonyID, user.ID).Return(nil).Once()
+		store.EXPECT().SaveAuthContext(mock.Anything, mock.Anything, mock.MatchedBy(func(got *ceremony.AuthContext) bool {
+			return got.AuthState == ceremony.AuthStateAuthenticationCompleted &&
+				got.AuthMethods == "pwd recovery_code" &&
+				!got.Level1AuthCompleted &&
+				got.RememberBrowserOptIn == nil &&
+				got.OTPClaimGeneration != nil && *got.OTPClaimGeneration == user.OTPConfigGeneration &&
+				got.AuthenticatedAt != nil && got.AuthenticatedAt.Equal(now)
+		})).Return(nil).Once()
+
+		handler := buildAuthOTPPost(authOTPPostDeps{
+			pageRenderer:       renderer,
+			ceremonyStore:      store,
+			userSessionManager: sessions,
+			database:           db,
+			auditLogger:        auditLog,
+			rememberBrowser:    enabledRememberBrowserHTTPSPolicy(),
+			now:                func() time.Time { return now },
+		})
+
+		body := url.Values{
+			"ceremonyId":   {ac.Request().CeremonyID},
+			"form":         {"recovery-code"},
+			"recoveryCode": {"ABCD-EFGH"},
+		}.Encode()
+		req := httptest.NewRequest(http.MethodPost, "/auth/otp", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req = req.WithContext(i18n.WithLocale(
+			reqctx.WithSessionIdentifier(reqctx.WithSettings(req.Context(), settings), sessionID),
+			true, "en",
+		))
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+
+		assert.Equal(t, http.StatusSeeOther, rr.Code)
+		assert.Contains(t, rr.Header().Get("Location"), "/auth/completed")
+		assert.Equal(t, "pwd recovery_code", ac.AuthMethods)
+		assert.EqualValues(t, record.OTPConsecutiveFailureLimit, user.OTPConsecutiveFailures)
+	})
+}

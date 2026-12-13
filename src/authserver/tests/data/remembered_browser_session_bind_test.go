@@ -422,3 +422,292 @@ func TestRememberedBrowser_SessionBind_BindUserSessionWithOptIn(t *testing.T) {
 		require.NotNil(t, gotSettings)
 	})
 }
+
+// TestRememberedBrowser_SessionBind_MarkedSessionReplacement verifies on all four engines that
+// genuine OTP/recovery step-up and fresh password replacement over a marked session commit proof,
+// generation promotion, and association clearing atomically (and roll back together on failure),
+// while stale binds, ordinary SSO reuse, and BumpUserSession preserve the marked session and its
+// association (#1172 decision 7).
+func TestRememberedBrowser_SessionBind_MarkedSessionReplacement(t *testing.T) {
+	ctx := context.Background()
+	mgr := usersession.NewManager(database)
+
+	seedMarkedSession := func(t *testing.T, owner *record.User, client *record.Client, settings *record.Settings,
+		pwdAt time.Time, mgmtID string) *record.UserSession {
+		t.Helper()
+		initialGen := owner.OTPConfigGeneration
+		sess, _, err := mgr.StartNewUserSession(
+			ctx, client.ID,
+			usersession.Authentication{
+				UserID:           owner.ID,
+				AuthMethods:      oidc.AuthMethodPassword.String() + " " + oidc.AMRRememberedBrowser,
+				ACRLevel:         record.ACRLevel2Optional,
+				AuthTime:         timePtr(pwdAt),
+				PasswordAuthTime: timePtr(pwdAt),
+				KeepSignedIn:     true,
+			},
+			owner.AuthStateGeneration, &initialGen,
+			usersession.Device{Identifier: "dev-marked"}, "198.51.100.40", nil, settings,
+		)
+		require.NoError(t, err)
+		err = database.RunInTransaction(ctx, func(tx *sql.Tx) error {
+			ok, setErr := database.SetUserSessionRememberedBrowserManagementID(ctx, tx, sess.ID, owner.ID, mgmtID)
+			if setErr != nil {
+				return setErr
+			}
+			require.True(t, ok)
+			return nil
+		})
+		require.NoError(t, err)
+		stored, err := database.GetUserSessionBySessionIdentifier(ctx, nil, sess.SessionIdentifier)
+		require.NoError(t, err)
+		require.NotNil(t, stored)
+		require.True(t, stored.RememberedBrowserManagementID.Valid)
+		require.Equal(t, mgmtID, stored.RememberedBrowserManagementID.String)
+		return stored
+	}
+
+	t.Run("OTP step-up at mandatory and equal optional ACR replaces marker, retains password instant, promotes generation and clears association", func(t *testing.T) {
+		for _, tc := range []struct {
+			name      string
+			targetACR record.ACRLevel
+			wantACR   record.ACRLevel
+			mgmtID    string
+		}{
+			{"mandatory level 2", record.ACRLevel2Mandatory, record.ACRLevel2Mandatory, "aa00112233445566778899aabbccddee"},
+			{"equal optional level 2", record.ACRLevel2Optional, record.ACRLevel2Optional, "aa00112233445566778899aabbccddff"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				now := time.Now().UTC().Truncate(time.Microsecond)
+				pwdAt := now.Add(-10 * time.Minute)
+				otpAt := now.Add(-1 * time.Minute)
+				owner := createEligibleOTPUserOn(t, database)
+				settings := createRememberedBrowserSettings(t, true, 30)
+				clientA := createEligibleAuthCodeRememberedBrowserClient(t, true)
+				clientB := createEligibleAuthCodeRememberedBrowserClient(t, false)
+
+				entrySecret := rememberedbrowser.MintSecret()
+				require.NoError(t, database.CreateRememberedBrowser(ctx, nil, &record.RememberedBrowser{
+					UserID:              owner.ID,
+					ManagementID:        tc.mgmtID,
+					BrowserName:         "Firefox",
+					BrowserOS:           "Linux",
+					CreatedAt:           now.Add(-24 * time.Hour),
+					ExpiresAt:           now.Add(29 * 24 * time.Hour),
+					AuthStateGeneration: owner.AuthStateGeneration,
+					OTPConfigGeneration: owner.OTPConfigGeneration,
+				}, entrySecret.Digest()))
+
+				marked := seedMarkedSession(t, owner, clientA, settings, pwdAt, tc.mgmtID)
+				gen := owner.OTPConfigGeneration
+
+				bound, err := mgr.BindUserSession(ctx, marked.SessionIdentifier, clientB.ID, usersession.Authentication{
+					UserID:          owner.ID,
+					AuthMethods:     oidc.AuthMethodPassword.String() + " " + oidc.AuthMethodOTP.String(),
+					ACRLevel:        tc.targetACR,
+					AuthTime:        &otpAt,
+					AdoptedAuthTime: &pwdAt,
+					OTPClaim:        otpcredential.OTPClaim{Claimed: true, Generation: &gen},
+				}, false, &gen, "198.51.100.41")
+				require.NoError(t, err)
+				require.NotNil(t, bound)
+				assert.False(t, bound.RememberedBrowserManagementID.Valid)
+
+				stored, err := database.GetUserSessionBySessionIdentifier(ctx, nil, marked.SessionIdentifier)
+				require.NoError(t, err)
+				require.NotNil(t, stored)
+				assert.Equal(t, tc.wantACR, stored.ACRLevel)
+				assert.Equal(t, "pwd otp", stored.AuthMethods)
+				assert.Truef(t, stored.AuthTime.Equal(otpAt), "auth_time=%v want %v", stored.AuthTime, otpAt)
+				assert.Truef(t, stored.PasswordAuthTime.Equal(pwdAt), "password_auth_time=%v want %v", stored.PasswordAuthTime, pwdAt)
+				assert.True(t, stored.KeepSignedIn, "step-up leaves KeepSignedIn untouched")
+				assert.Equal(t, gen, stored.OTPConfigGeneration)
+				assert.False(t, stored.RememberedBrowserManagementID.Valid, "obsolete association must be cleared")
+
+				// Clearing session association never deletes the remembered_browsers row itself.
+				rows, err := database.GetRememberedBrowsersByUserID(ctx, nil, owner.ID)
+				require.NoError(t, err)
+				require.Len(t, rows, 1)
+				assert.Equal(t, tc.mgmtID, rows[0].ManagementID)
+			})
+		}
+	})
+
+	t.Run("recovery-code step-up works while authenticator is locked out and clears association", func(t *testing.T) {
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		pwdAt := now.Add(-10 * time.Minute)
+		recAt := now.Add(-1 * time.Minute)
+		owner := createEligibleOTPUserOn(t, database)
+		owner.OTPConsecutiveFailures = record.OTPConsecutiveFailureLimit
+		require.NoError(t, database.UpdateUser(ctx, nil, owner))
+		settings := createRememberedBrowserSettings(t, true, 30)
+		client := createEligibleAuthCodeRememberedBrowserClient(t, true)
+
+		const mgmtID = "bb00112233445566778899aabbccddee"
+		marked := seedMarkedSession(t, owner, client, settings, pwdAt, mgmtID)
+		gen := owner.OTPConfigGeneration
+
+		bound, err := mgr.BindUserSession(ctx, marked.SessionIdentifier, client.ID, usersession.Authentication{
+			UserID:          owner.ID,
+			AuthMethods:     oidc.AuthMethodPassword.String() + " " + oidc.AuthMethodRecoveryCode.String(),
+			ACRLevel:        record.ACRLevel2Mandatory,
+			AuthTime:        &recAt,
+			AdoptedAuthTime: &pwdAt,
+			OTPClaim:        otpcredential.OTPClaim{Claimed: true, Generation: &gen},
+		}, false, &gen, "198.51.100.42")
+		require.NoError(t, err)
+		require.NotNil(t, bound)
+
+		stored, err := database.GetUserSessionBySessionIdentifier(ctx, nil, marked.SessionIdentifier)
+		require.NoError(t, err)
+		assert.Equal(t, record.ACRLevel2Mandatory, stored.ACRLevel)
+		assert.Equal(t, "pwd recovery_code", stored.AuthMethods)
+		assert.True(t, stored.AuthTime.Equal(recAt))
+		assert.True(t, stored.PasswordAuthTime.Equal(pwdAt))
+		assert.False(t, stored.RememberedBrowserManagementID.Valid)
+	})
+
+	t.Run("fresh password replacement downward to level 1 and BindUserSessionWithOptIn both clear old association", func(t *testing.T) {
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		pwdAt := now.Add(-10 * time.Minute)
+		newPwdAt := now.Add(-2 * time.Minute)
+		otpAt := now.Add(-1 * time.Minute)
+		owner := createEligibleOTPUserOn(t, database)
+		settings := createRememberedBrowserSettings(t, true, 30)
+		client := createEligibleAuthCodeRememberedBrowserClient(t, true)
+
+		const mgmtA = "cc00112233445566778899aabbccddee"
+		markedDown := seedMarkedSession(t, owner, client, settings, pwdAt, mgmtA)
+
+		_, err := mgr.BindUserSession(ctx, markedDown.SessionIdentifier, client.ID, usersession.Authentication{
+			UserID:           owner.ID,
+			AuthMethods:      oidc.AuthMethodPassword.String(),
+			ACRLevel:         record.ACRLevel1,
+			AuthTime:         &newPwdAt,
+			PasswordAuthTime: &newPwdAt,
+			KeepSignedIn:     false,
+		}, true, nil, "198.51.100.43")
+		require.NoError(t, err)
+
+		storedDown, err := database.GetUserSessionBySessionIdentifier(ctx, nil, markedDown.SessionIdentifier)
+		require.NoError(t, err)
+		assert.Equal(t, record.ACRLevel1, storedDown.ACRLevel)
+		assert.Equal(t, "pwd", storedDown.AuthMethods)
+		assert.True(t, storedDown.AuthTime.Equal(newPwdAt))
+		assert.True(t, storedDown.PasswordAuthTime.Equal(newPwdAt))
+		assert.False(t, storedDown.KeepSignedIn)
+		assert.False(t, storedDown.RememberedBrowserManagementID.Valid)
+
+		// Also verify BindUserSessionWithOptIn (replace=true over a marked session) creates a new
+		// remembered_browsers row and clears the old session association atomically.
+		const mgmtB = "dd00112233445566778899aabbccddee"
+		markedOptIn := seedMarkedSession(t, owner, client, settings, pwdAt, mgmtB)
+		gen := owner.OTPConfigGeneration
+		updatedSess, optRes, err := mgr.BindUserSessionWithOptIn(ctx, markedOptIn.SessionIdentifier, client.ID, usersession.Authentication{
+			UserID:           owner.ID,
+			AuthMethods:      oidc.AuthMethodPassword.String() + " " + oidc.AuthMethodOTP.String(),
+			ACRLevel:         record.ACRLevel2Optional,
+			AuthTime:         &otpAt,
+			PasswordAuthTime: &newPwdAt,
+			KeepSignedIn:     false,
+			OTPClaim:         otpcredential.OTPClaim{Claimed: true, Generation: &gen},
+		}, true, &gen, "198.51.100.44", makeOptInPayload(owner, client, settings, 30, 30, 30, rememberedbrowser.PredecessorHint{}, now))
+		require.NoError(t, err)
+		defer optRes.Discard()
+		require.NotNil(t, updatedSess)
+		require.True(t, optRes.Created)
+		assert.False(t, updatedSess.RememberedBrowserManagementID.Valid)
+
+		storedOptIn, err := database.GetUserSessionBySessionIdentifier(ctx, nil, markedOptIn.SessionIdentifier)
+		require.NoError(t, err)
+		assert.Equal(t, "pwd otp", storedOptIn.AuthMethods)
+		assert.Equal(t, record.ACRLevel2Optional, storedOptIn.ACRLevel)
+		assert.True(t, storedOptIn.AuthTime.Equal(otpAt))
+		assert.True(t, storedOptIn.PasswordAuthTime.Equal(newPwdAt))
+		assert.False(t, storedOptIn.RememberedBrowserManagementID.Valid)
+	})
+
+	t.Run("failed client write rolls back proof, promotion and association clear together", func(t *testing.T) {
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		pwdAt := now.Add(-10 * time.Minute)
+		otpAt := now.Add(-1 * time.Minute)
+		owner := createEligibleOTPUserOn(t, database)
+		settings := createRememberedBrowserSettings(t, true, 30)
+		client := createEligibleAuthCodeRememberedBrowserClient(t, true)
+
+		const mgmtID = "ee00112233445566778899aabbccddee"
+		marked := seedMarkedSession(t, owner, client, settings, pwdAt, mgmtID)
+
+		clientErr := fmt.Errorf("injected client write failure")
+		failingDB := &failingCreateClientDatabase{Database: database, err: clientErr}
+		failingMgr := usersession.NewManager(failingDB)
+		gen := owner.OTPConfigGeneration
+
+		bound, err := failingMgr.BindUserSession(ctx, marked.SessionIdentifier, 999_999_999, usersession.Authentication{
+			UserID:          owner.ID,
+			AuthMethods:     oidc.AuthMethodPassword.String() + " " + oidc.AuthMethodOTP.String(),
+			ACRLevel:        record.ACRLevel2Mandatory,
+			AuthTime:        &otpAt,
+			AdoptedAuthTime: &pwdAt,
+			OTPClaim:        otpcredential.OTPClaim{Claimed: true, Generation: &gen},
+		}, false, &gen, "198.51.100.45")
+		require.ErrorIs(t, err, clientErr)
+		assert.Nil(t, bound)
+		assert.True(t, failingDB.promotedInTx, "promotion must have executed on the binding tx before rollback")
+		assert.True(t, failingDB.clearedInTx, "association clear must have executed on the binding tx before rollback")
+
+		stored, err := database.GetUserSessionBySessionIdentifier(ctx, nil, marked.SessionIdentifier)
+		require.NoError(t, err)
+		assert.Equal(t, record.ACRLevel2Optional, stored.ACRLevel)
+		assert.Equal(t, "pwd remembered_browser", stored.AuthMethods)
+		assert.True(t, stored.AuthTime.Equal(pwdAt))
+		assert.True(t, stored.PasswordAuthTime.Equal(pwdAt))
+		assert.True(t, stored.RememberedBrowserManagementID.Valid, "rollback must restore association")
+		assert.Equal(t, mgmtID, stored.RememberedBrowserManagementID.String)
+	})
+
+	t.Run("stale bind, ordinary level 1 SSO reuse, and BumpUserSession preserve marked session and association", func(t *testing.T) {
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		pwdAt := now.Add(-2 * time.Minute)
+		staleAt := now.Add(-10 * time.Minute)
+		owner := createEligibleOTPUserOn(t, database)
+		settings := createRememberedBrowserSettings(t, true, 30)
+		clientA := createEligibleAuthCodeRememberedBrowserClient(t, true)
+		clientB := createEligibleAuthCodeRememberedBrowserClient(t, true)
+
+		const mgmtID = "ff00112233445566778899aabbccddee"
+		marked := seedMarkedSession(t, owner, clientA, settings, pwdAt, mgmtID)
+
+		// Stale replace must refuse and keep association intact.
+		_, err := mgr.BindUserSession(ctx, marked.SessionIdentifier, clientB.ID, usersession.Authentication{
+			UserID:           owner.ID,
+			AuthMethods:      oidc.AuthMethodPassword.String(),
+			ACRLevel:         record.ACRLevel1,
+			AuthTime:         &staleAt,
+			PasswordAuthTime: &staleAt,
+		}, true, nil, "198.51.100.46")
+		require.ErrorIs(t, err, usersession.ErrStaleAuthentication)
+
+		// Ordinary level 1 SSO reuse preserves marked proof and association.
+		_, err = mgr.BindUserSession(ctx, marked.SessionIdentifier, clientB.ID, usersession.Authentication{
+			UserID:          owner.ID,
+			AuthMethods:     oidc.AuthMethodPassword.String() + " " + oidc.AMRRememberedBrowser,
+			ACRLevel:        record.ACRLevel1,
+			AdoptedAuthTime: &pwdAt,
+		}, false, nil, "198.51.100.47")
+		require.NoError(t, err)
+
+		// Refresh BumpUserSession preserves marked proof and association.
+		_, err = mgr.BumpUserSession(ctx, marked.SessionIdentifier, clientA.ID, "", "", "")
+		require.NoError(t, err)
+
+		stored, err := database.GetUserSessionBySessionIdentifier(ctx, nil, marked.SessionIdentifier)
+		require.NoError(t, err)
+		assert.Equal(t, record.ACRLevel2Optional, stored.ACRLevel)
+		assert.Equal(t, "pwd remembered_browser", stored.AuthMethods)
+		assert.True(t, stored.AuthTime.Equal(pwdAt))
+		assert.True(t, stored.PasswordAuthTime.Equal(pwdAt))
+		assert.True(t, stored.RememberedBrowserManagementID.Valid)
+		assert.Equal(t, mgmtID, stored.RememberedBrowserManagementID.String)
+	})
+}

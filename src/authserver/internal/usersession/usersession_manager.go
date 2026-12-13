@@ -12,6 +12,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/backchannel"
 	"github.com/leodip/goiabada/authserver/internal/data"
+	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
@@ -29,6 +30,7 @@ type userSessionManagerDatabase interface {
 
 	AcquireUserRow(ctx context.Context, tx *sql.Tx, userID int64) error
 	AcquireUserSessionRow(ctx context.Context, tx *sql.Tx, sessionIdentifier string) (bool, error)
+	ClearUserSessionRememberedBrowserManagementID(ctx context.Context, tx *sql.Tx, userSessionID int64, userID int64) (bool, error)
 	CreateRememberedBrowser(ctx context.Context, tx *sql.Tx, entry *record.RememberedBrowser, secretHash record.RememberedBrowserSecretHash) error
 	CreateUserSession(ctx context.Context, tx *sql.Tx, userSession *record.UserSession) error
 	CreateUserSessionClient(ctx context.Context, tx *sql.Tx, userSessionClient *record.UserSessionClient) error
@@ -44,6 +46,7 @@ type userSessionManagerDatabase interface {
 	GetUserSessionsByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]record.UserSession, error)
 	PromoteUserSessionOTPConfigGeneration(ctx context.Context, tx *sql.Tx, userSessionID int64, generation int64) error
 	RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error
+	SetUserSessionRememberedBrowserManagementID(ctx context.Context, tx *sql.Tx, userSessionID int64, userID int64, managementID string) (bool, error)
 	UpdateUserSession(ctx context.Context, tx *sql.Tx, userSession *record.UserSession) error
 	UpdateUserSessionClient(ctx context.Context, tx *sql.Tx, userSessionClient *record.UserSessionClient) error
 	UserSessionLoadClients(ctx context.Context, tx *sql.Tx, userSession *record.UserSession) error
@@ -617,23 +620,29 @@ func (u *Manager) BumpUserSession(ctx context.Context, sessionIdentifier string,
 //
 //   - replace writes the sign-in's level, methods, password instant and Keep me signed in answer
 //     over the session's, rather than raising them, for a ceremony that authenticated afresh
-//     (#537, #1107), and requires authentication.PasswordAuthTime;
+//     (#537, #1107), requires authentication.PasswordAuthTime, and clears any obsolete
+//     remembered_browser_management_id via rememberedbrowser.ClearSessionAssociationTx in the same
+//     transaction (#1172 decision 7);
+//   - a non-replacing step-up carrying a genuine second factor (otp or recovery_code) replaces any
+//     remembered_browser skip marker on the session with the real factor, keeps password_auth_time
+//     and KeepSignedIn intact, and clears any obsolete remembered_browser_management_id via
+//     rememberedbrowser.ClearSessionAssociationTx in the same transaction (#1172 decision 7);
 //   - authentication.AuthTime, when set, becomes the session's auth_time;
 //   - authentication.OTPClaim is checked on the user under the user's row lock, first in the
-//     transaction (otpcredential.OTPClaim.Recheck), and the session must be authentication.UserID's;
+//     transaction, and the session must be authentication.UserID's;
 //   - otpConfigGeneration, when non-nil, promotes user_sessions.otp_config_generation on the same
 //     transaction (PromoteUserSessionOTPConfigGeneration) after UpdateUserSession, because the
 //     column is tagged dont-update, and updates the returned session's OTPConfigGeneration (#242,
 //     #1172 decision 7). Nil leaves the column untouched.
 //
-// All of it is one transaction under the session's row, where the replacement, auth_time and OTP
-// configuration generation promotion used to be separate writes after the bump's, unlocked and
-// outside its transaction, which could undo a removal's lowering, partially commit or promote a
-// newer sign-in (#542, #1172 decision 7).
+// All of it is one transaction under the owning user lock (when clearing an association is
+// possible, taken before the session row to preserve the users -> user_sessions lock order) and
+// the session's row lock, where the replacement, auth_time, association clear, and OTP
+// configuration generation promotion commit or roll back atomically (#542, #1172 decision 7).
 //
 // A bind that staleAuthentication refuses under the session's row lock writes nothing -- including
-// no OTP configuration generation promotion -- and returns ErrStaleAuthentication (#538, #1107,
-// #1172 decision 7).
+// no OTP configuration generation promotion and no association clear -- and returns
+// ErrStaleAuthentication (#538, #1107, #1172 decision 7).
 func (u *Manager) BindUserSession(ctx context.Context, sessionIdentifier string, clientID int64,
 	authentication Authentication, replace bool, otpConfigGeneration *int64, ipAddress string) (*record.UserSession, error) {
 	if replace && (authentication.PasswordAuthTime == nil || authentication.PasswordAuthTime.IsZero()) {
@@ -669,6 +678,8 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 	authMethods := authentication.AuthMethods
 	acrLevel := authentication.ACRLevel
 	optInActive := optIn.active()
+	replacesSkippedProof := !replace && namesRealSecondFactor(authMethods)
+	mayClearAssociation := authentication.UserID > 0 && (replace || replacesSkippedProof)
 
 	var bumped *record.UserSession
 	var committedOptIn rememberedbrowser.OptInResult
@@ -688,7 +699,8 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 			locks         rememberedbrowser.AcquiredLocks
 			lockedEntries rememberedbrowser.LockedOptInEntries
 		)
-		if optInActive {
+		switch {
+		case optInActive:
 			// Participating opt-in lock order (#1169 decisions 7 and 10, #1172 decision 5):
 			// involved users ascending (with OTPClaim recheck) -> settings -> client ->
 			// predecessor and owner entries -> reused session lock.
@@ -707,7 +719,21 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 			if lockErr != nil {
 				return lockErr
 			}
-		} else {
+		case mayClearAssociation:
+			// Owned binds that replace authentication or step up with a genuine second factor may
+			// clear an obsolete remembered-browser association via ClearSessionAssociationTx. Lock
+			// the owning user first (and recheck any claimed OTP on that same locked row) so lock
+			// order stays users -> user_sessions (#1169 decision 7, #1172 decision 7).
+			var lockErr error
+			locks, lockErr = rememberedbrowser.AcquireLocksTx(ctx, u.database, tx, rememberedbrowser.LockRequest{
+				UserIDs:        []int64{authentication.UserID},
+				OTPClaimUserID: authentication.UserID,
+				OTPClaim:       authentication.OTPClaim,
+			})
+			if lockErr != nil {
+				return lockErr
+			}
+		default:
 			if claimErr := authentication.OTPClaim.Recheck(ctx, u.database, tx, authentication.UserID); claimErr != nil {
 				return claimErr
 			}
@@ -783,11 +809,14 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 			userSession.PasswordAuthTime = authentication.PasswordAuthTime.UTC()
 			userSession.KeepSignedIn = authentication.KeepSignedIn
 		} else {
-			// Handle step-up authentication: add the methods the current auth flow used that the
-			// session lacks, e.g. "otp" when the user just completed OTP over a pwd-only session.
-			// Merged, never replaced, so a flow listing fewer methods than the session cannot
-			// shrink them (#537).
-			if raisesAuthMethods(userSession.AuthMethods, authMethods) {
+			// Handle step-up authentication: when a genuine second factor (otp or recovery_code)
+			// binds over a remembered-browser marked session, replace the skip marker rather than
+			// retaining false history; otherwise merge new methods without dropping real factors
+			// or injecting remembered_browser onto an unmarked/lowered session (#537, #1172
+			// decision 7).
+			if replacesSkippedProof && hasRememberedBrowserMarker(userSession.AuthMethods) {
+				userSession.AuthMethods = mergeAuthMethods(stripRememberedBrowserMarker(userSession.AuthMethods), authMethods)
+			} else if raisesAuthMethods(userSession.AuthMethods, authMethods) {
 				userSession.AuthMethods = mergeAuthMethods(userSession.AuthMethods, authMethods)
 			}
 
@@ -842,6 +871,25 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 				return promoteErr
 			}
 			userSession.OTPConfigGeneration = *otpConfigGeneration
+		}
+
+		// remembered_browser_management_id is tagged dont-update, so clear any obsolete
+		// association atomically in the same transaction when fresh password reauthentication
+		// replaces proof or a genuine second factor steps up over a marked session (#1172
+		// decision 7).
+		if (replace || replacesSkippedProof) && userSession.RememberedBrowserManagementID.Valid {
+			if authentication.UserID <= 0 {
+				return errs.New("clearing a session remembered-browser association requires an owning user id")
+			}
+			cleared, clearErr := rememberedbrowser.ClearSessionAssociationTx(ctx, u.database, tx, locks,
+				authentication.UserID, userSession, false)
+			if clearErr != nil {
+				return clearErr
+			}
+			if !cleared {
+				return errs.Errorf("unable to clear remembered-browser association on user session %v", userSession.ID)
+			}
+			userSession.RememberedBrowserManagementID = sql.NullString{}
 		}
 
 		for _, client := range userSession.Clients {
@@ -990,16 +1038,21 @@ func WillRaisePrivilege(userSession *record.UserSession, authMethods string, acr
 		(acrLevel != "" && shouldUpgradeACRLevel(userSession.ACRLevel, acrLevel))
 }
 
-// raisesAuthMethods reports whether incoming lists a method current lacks, which is the only change
-// a bump makes to a session's methods. An empty incoming value means the ceremony recorded none,
-// which changes nothing, and so does one listing fewer methods than the session: "pwd" over a
-// "pwd otp" session is not a raise.
+// raisesAuthMethods reports whether incoming lists a real authentication method current lacks,
+// which is the only change a bump makes to a session's methods. An empty incoming value means the
+// ceremony recorded none, which changes nothing, and so does one listing fewer methods than the
+// session: "pwd" over a "pwd otp" session is not a raise. oidc.AMRRememberedBrowser is ignored in
+// incoming because a non-replacing bind never promotes an unmarked or lowered session to a
+// remembered-browser skip (#1172 decisions 5 and 7).
 //
 // It answered true on any difference until #537, so a bump with "pwd" replaced a session's
 // "pwd otp" and WillRaisePrivilege counted that drop as a privilege raise.
 func raisesAuthMethods(current, incoming string) bool {
 	have := strings.Fields(current)
 	for _, method := range strings.Fields(incoming) {
+		if method == oidc.AMRRememberedBrowser {
+			continue
+		}
 		if !slices.Contains(have, method) {
 			return true
 		}
@@ -1007,17 +1060,49 @@ func raisesAuthMethods(current, incoming string) bool {
 	return false
 }
 
-// mergeAuthMethods is current with every method of incoming it lacks appended, in incoming's
+// mergeAuthMethods is current with every real method of incoming it lacks appended, in incoming's
 // order, space-separated as AuthContext.AuthMethods and the session column store them. Appending
 // keeps amr in the order the methods were used: a session's methods came first.
+// oidc.AMRRememberedBrowser in incoming is never appended by a non-replacing merge (#1172
+// decisions 5 and 7).
 func mergeAuthMethods(current, incoming string) string {
 	merged := strings.Fields(current)
 	for _, method := range strings.Fields(incoming) {
+		if method == oidc.AMRRememberedBrowser {
+			continue
+		}
 		if !slices.Contains(merged, method) {
 			merged = append(merged, method)
 		}
 	}
 	return strings.Join(merged, " ")
+}
+
+// namesRealSecondFactor reports whether authMethods names a genuine second factor (otp or
+// recovery_code), which replaces any remembered_browser skip marker on a stepped-up session (#1172
+// decision 7).
+func namesRealSecondFactor(authMethods string) bool {
+	for _, method := range strings.Fields(authMethods) {
+		if method == oidc.AuthMethodOTP.String() || method == oidc.AuthMethodRecoveryCode.String() {
+			return true
+		}
+	}
+	return false
+}
+
+func hasRememberedBrowserMarker(authMethods string) bool {
+	return slices.Contains(strings.Fields(authMethods), oidc.AMRRememberedBrowser)
+}
+
+func stripRememberedBrowserMarker(authMethods string) string {
+	fields := strings.Fields(authMethods)
+	kept := make([]string, 0, len(fields))
+	for _, method := range fields {
+		if method != oidc.AMRRememberedBrowser {
+			kept = append(kept, method)
+		}
+	}
+	return strings.Join(kept, " ")
 }
 
 // shouldUpgradeACRLevel determines if the session's ACR level should be upgraded.

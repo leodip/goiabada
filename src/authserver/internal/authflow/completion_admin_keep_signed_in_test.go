@@ -518,6 +518,8 @@ func TestCompletion_ReusedSessionSetsOrClearsAdminMarkAtPasswordEntryAndLeavesIt
 			&record.User{ID: 10, Subject: "sub-10", Enabled: true}, nil)
 		database.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(10)).
 			Return([]string{"authserver:manage-users"}, nil).Maybe()
+		database.On("GetUserByIDForUpdate", mock.Anything, tx, int64(10)).Return(
+			&record.User{ID: 10, Subject: "sub-10", Enabled: true}, nil)
 		database.On("AcquireUserSessionRow", mock.Anything, tx, "reused-sid").Return(true, nil)
 		database.On("GetUserSessionBySessionIdentifier", mock.Anything, tx, "reused-sid").
 			Return(func(context.Context, *sql.Tx, string) *record.UserSession { c := row; return &c }, nil)
@@ -602,6 +604,8 @@ func TestCompletion_ReusedSessionSetsOrClearsAdminMarkAtPasswordEntryAndLeavesIt
 			&record.User{ID: 10, Subject: "sub-10", Enabled: true}, nil)
 		database.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(10)).
 			Return([]string{"authserver:manage-account"}, nil).Maybe()
+		database.On("GetUserByIDForUpdate", mock.Anything, tx, int64(10)).Return(
+			&record.User{ID: 10, Subject: "sub-10", Enabled: true}, nil)
 		database.On("AcquireUserSessionRow", mock.Anything, tx, "reused-sid").Return(true, nil)
 		database.On("GetUserSessionBySessionIdentifier", mock.Anything, tx, "reused-sid").
 			Return(func(context.Context, *sql.Tx, string) *record.UserSession { c := row; return &c }, nil)
@@ -856,6 +860,8 @@ func TestCompletion_ReusedSessionSetsOrClearsAdminMarkAtPasswordEntryAndLeavesIt
 					&record.User{ID: 10, Subject: "sub-10", Enabled: true}, nil)
 				database.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(10)).
 					Return(tc.heldScopes, nil).Once()
+				database.On("GetUserByIDForUpdate", mock.Anything, tx, int64(10)).Return(
+					&record.User{ID: 10, Subject: "sub-10", Enabled: true}, nil)
 				database.On("AcquireUserSessionRow", mock.Anything, tx, "reused-sid").Return(true, nil)
 				database.On("GetUserSessionBySessionIdentifier", mock.Anything, tx, "reused-sid").
 					Return(func(context.Context, *sql.Tx, string) *record.UserSession { c := row; return &c }, nil)

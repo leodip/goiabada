@@ -116,6 +116,11 @@ func (o *Level2Selection) Run(ctx context.Context, browser stepProofBrowser, set
 	}
 
 	transition := captureRememberedBrowserTransition(authContext)
+	if !user.OTPEnabled && nextState == ceremony.AuthStateAuthenticationCompleted {
+		// An SSO ceremony that adopted a marked session before authenticator removal must not
+		// carry remembered_browser forward once the user has no authenticator (#1172 decision 7).
+		authContext.ClearRememberedBrowserMethod()
+	}
 	authContext.AuthState = nextState
 	return Level2SelectionResult{
 		NextStep: nextStep,

@@ -260,6 +260,8 @@ func TestBindReusedSession_AnOlderCompletionLeavesTheNewerPasswordEntrysAnswer(t
 			database.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), "the-user-session").
 				Return(func(context.Context, *sql.Tx, string) *record.UserSession { copied := row; return &copied }, nil)
 			database.On("UserSessionLoadUser", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil)
+			database.On("GetUserByIDForUpdate", mock.Anything, tx, int64(1)).Return(
+				&record.User{ID: 1, Subject: "sub-1", Enabled: true}, nil)
 			database.On("AcquireUserSessionRow", mock.Anything, tx, "the-user-session").Return(true, nil)
 			database.On("GetUserSessionBySessionIdentifier", mock.Anything, tx, "the-user-session").
 				Return(func(context.Context, *sql.Tx, string) *record.UserSession { copied := row; return &copied }, nil)
@@ -424,6 +426,8 @@ func TestBindReusedSession_AnOlderPasswordEntryArrivingAfterANewerOneIsRefusedAn
 				&record.Client{ID: 1, ClientIdentifier: "the-client", DefaultACRLevel: record.ACRLevel1, AuthorizationCodeEnabled: true}, nil)
 			database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(1)).Return(
 				&record.User{ID: 1, Subject: "sub-1", Enabled: true}, nil)
+			database.On("GetUserByIDForUpdate", mock.Anything, tx, int64(1)).Return(
+				&record.User{ID: 1, Subject: "sub-1", Enabled: true}, nil)
 			database.On("AcquireUserSessionRow", mock.Anything, tx, "the-user-session").Return(true, nil)
 			database.On("GetUserSessionBySessionIdentifier", mock.Anything, tx, "the-user-session").
 				Return(func(context.Context, *sql.Tx, string) *record.UserSession { copied := row; return &copied }, nil)
@@ -568,6 +572,7 @@ func TestCompletion_OlderUntickedEntryDoesNotReplaceKeptSessionReusedByNewerTick
 			database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(10)).Return(user, nil)
 			database.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(10)).Return(nil, nil)
 
+			database.On("GetUserByIDForUpdate", mock.Anything, tx, int64(10)).Return(user, nil)
 			if tc.secondFactorMethod != "" {
 				database.On("AcquireUserRow", mock.Anything, tx, int64(10)).Return(nil).Once()
 				database.On("GetUserByID", mock.Anything, tx, int64(10)).Return(user, nil).Once()

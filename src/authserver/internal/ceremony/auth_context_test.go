@@ -1397,6 +1397,26 @@ func TestRecordOTPVerified(t *testing.T) {
 			wantMethods:        "pwd otp",
 			wantOTPConfigGen:   4,
 		},
+		{
+			// Step-up OTP over an adopted remembered-browser session replaces the skip marker (#1172 decision 7).
+			name:               "a step-up otp on a marked session removes remembered_browser",
+			existingMethods:    "pwd remembered_browser",
+			existingGeneration: &captured,
+			level1Completed:    false,
+			verifiedGeneration: 4,
+			wantMethods:        "pwd otp",
+			wantOTPConfigGen:   4,
+		},
+		{
+			// Repeated or out-of-order remembered_browser markers are all stripped on real OTP proof.
+			name:               "repeated remembered_browser markers are all removed on otp proof",
+			existingMethods:    "remembered_browser pwd remembered_browser",
+			existingGeneration: &captured,
+			level1Completed:    false,
+			verifiedGeneration: 4,
+			wantMethods:        "pwd otp",
+			wantOTPConfigGen:   4,
+		},
 	}
 
 	for _, tc := range testCases {
@@ -1469,6 +1489,28 @@ func TestRecordRecoveryCodeVerified(t *testing.T) {
 	assert.Equal(t, AuthStateAuthenticationCompleted, ac.AuthState)
 	assert.Empty(t, ac.OTPKeyURL)
 	assert.Equal(t, int64(42), ac.UserID)
+
+	t.Run("step-up recovery code on a marked session removes remembered_browser", func(t *testing.T) {
+		marked := &AuthContext{
+			AuthState:           AuthStateLevel2OTP,
+			AuthMethods:         "pwd remembered_browser",
+			OTPConfigGeneration: &captured,
+			OTPClaimGeneration:  &adopted,
+			Level1AuthCompleted: false,
+			UserID:              42,
+		}
+
+		marked.RecordRecoveryCodeVerified(now, 4)
+
+		assert.Equal(t, "pwd recovery_code", marked.AuthMethods)
+		assert.True(t, marked.ClaimsOTP())
+		assert.False(t, marked.Level1AuthCompleted)
+		require.NotNil(t, marked.OTPClaimGeneration)
+		assert.Equal(t, int64(4), *marked.OTPClaimGeneration)
+		require.NotNil(t, marked.AuthenticatedAt)
+		assert.True(t, now.Equal(*marked.AuthenticatedAt))
+		assert.Equal(t, AuthStateAuthenticationCompleted, marked.AuthState)
+	})
 }
 
 func TestAuthContext_PasswordProofExpired(t *testing.T) {
