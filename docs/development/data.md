@@ -589,6 +589,52 @@ single-version endpoint (`HandleLegalDocumentVersionGet`) — load it through
 (`legal_documents.draft_markdown`) is still read with `record.LegalDocument`, because
 `UpdateLegalDocument` writes `draft_markdown` back from the record.
 
+## Remembered browsers
+
+Remembered-browser persistence is currently dormant (#1169 decisions 1, 3 and 7). Migration
+`000111` adds `remembered_browsers` and the nullable `user_sessions.remembered_browser_management_id`
+column on all four engines with a paired `.down.sql` that removes only the table and column while
+preserving existing `user_sessions` rows. Version `000110` is reserved for #1168's policy
+migration: never deploy `000111` without `000110`, because a database already at `000111` skips an
+earlier migration added afterwards.
+
+- **Table shape and cascade:** `remembered_browsers` holds a numeric primary key (`id`), an owning
+  `user_id` foreign key with `ON DELETE CASCADE`, a globally unique `secret_hash` (64 lowercase
+  ASCII hex characters, the SHA-256 of the canonical cookie secret text; `idx_remembered_browsers_secret_hash`),
+  a separate globally unique `management_id` (32 lowercase ASCII hex characters encoding 16 random
+  bytes; `idx_remembered_browsers_management_id`), bounded display labels `browser_name` (256 bytes)
+  and `browser_os` (64 bytes) matching `useragent.Labels`, UTC microsecond `created_at`, nullable
+  `last_used_at` and `expires_at`, and both user generation snapshots (`auth_state_generation`,
+  `otp_config_generation`). `idx_remembered_browsers_user_id_created_at_id` indexes
+  `(user_id, created_at, id)` and `idx_remembered_browsers_expires_at` indexes `expires_at`. No raw
+  user agent, device ID, fingerprint, or IP address is stored. Because `secret_hash` is a SHA-256
+  digest rather than AES ciphertext, it stays off `aesProtectedColumns`.
+- **Private digest storage and safe reads:** `record.RememberedBrowserSecretHash` keeps digest bytes
+  unexported, redacts to `[redacted]` across formatting and `slog`, refuses text/JSON/gob
+  marshaling, and implements `driver.Valuer` for SQL binding. `record.RememberedBrowser` omits
+  `secret_hash`, and every read (`GetRememberedBrowserByID`, `GetRememberedBrowserByManagementID`,
+  `GetRememberedBrowserBySecretHash`) selects only the ten safe columns
+  (`TestRecordMapping_EveryRecordMatchesItsTagsOnEveryEngine` holds all four engines to this).
+  Noncanonical `management_id` lookups return `(nil, nil)` before touching the database; SQL Server
+  also checks `DATALENGTH` on `management_id` and `secret_hash` lookups to defeat trailing-space
+  padding.
+- **Sanitized database errors:** Remembered-browser writes, reads, and session-association writes
+  pass SQL failures through `sanitizeRememberedBrowserError`, stripping raw driver text (including
+  duplicate-key values echoed by MySQL and SQL Server and PostgreSQL `PgError.Detail`) while
+  preserving `data.ErrUniqueViolation`, `RunInTransaction` deadlock retries, `context.Canceled`,
+  `context.DeadlineExceeded`, and `sql.ErrTxDone` classification; generic database operations keep
+  their existing error wrapping unchanged.
+- **Session association snapshot:** `user_sessions.remembered_browser_management_id` is a nullable
+  32-character snapshot with no foreign key or cascade so forgetting a remembered browser never
+  locks sessions and avoids SQL Server multi-path cascades; earlier sessions start `NULL`, deleting
+  a session leaves `remembered_browsers` intact, and dangling references grant nothing.
+  `RememberedBrowserManagementID` is tagged `dont-update` on `record.UserSession` so generic
+  `UpdateUserSession` leaves it untouched, and it stays out of API responses, exports, and audit
+  logs. After creation, only the transaction-required, owner-scoped narrow writers
+  `SetUserSessionRememberedBrowserManagementID` and `ClearUserSessionRememberedBrowserManagementID`
+  modify it (with a same-transaction existence check on MySQL when an idempotent write reports zero
+  changed rows).
+
 ## Schema golden files
 
 Each engine's fully migrated catalog is recorded in

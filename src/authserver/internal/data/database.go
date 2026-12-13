@@ -936,6 +936,28 @@ type Database interface {
 	// becomes level2_optional, and auth_time becomes password_auth_time. One statement, so it
 	// reads each row as it writes it and never writes back a copy read earlier (#542).
 	LowerUserSessionsToPassword(ctx context.Context, tx *sql.Tx, userID int64, passwordMethods string) error
+	// SetUserSessionRememberedBrowserManagementID records the opaque 32-character remembered-browser
+	// management ID snapshot on one session owned by userID inside tx, reporting whether an owned
+	// session row matched (#1169 decision 3). Narrow because UpdateUserSession leaves
+	// remembered_browser_management_id untouched (dont-update). Requires a non-nil tx, positive
+	// session and user IDs, and a canonical 32-character lowercase hex management ID.
+	SetUserSessionRememberedBrowserManagementID(ctx context.Context, tx *sql.Tx, userSessionID int64, userID int64, managementID string) (bool, error)
+	// ClearUserSessionRememberedBrowserManagementID clears the remembered-browser management ID
+	// snapshot to NULL on one session owned by userID inside tx, reporting whether an owned session
+	// row matched (#1169 decision 3). Narrow because UpdateUserSession leaves
+	// remembered_browser_management_id untouched (dont-update). Requires a non-nil tx and positive
+	// session and user IDs.
+	ClearUserSessionRememberedBrowserManagementID(ctx context.Context, tx *sql.Tx, userSessionID int64, userID int64) (bool, error)
+
+	// Remembered browsers (#1169 decision 3): revocable, time-limited browser entries keyed by
+	// globally unique secret_hash (private SHA-256 digest of the canonical cookie secret) and
+	// globally unique opaque 32-character management_id. Safe record reads omit secret_hash so
+	// digests never leave storage, and SQL errors from these operations strip driver details
+	// (including duplicate-key values) while preserving classification (#1169 decision 7).
+	CreateRememberedBrowser(ctx context.Context, tx *sql.Tx, entry *record.RememberedBrowser, secretHash record.RememberedBrowserSecretHash) error
+	GetRememberedBrowserByID(ctx context.Context, tx *sql.Tx, rememberedBrowserID int64) (*record.RememberedBrowser, error)
+	GetRememberedBrowserByManagementID(ctx context.Context, tx *sql.Tx, managementID string) (*record.RememberedBrowser, error)
+	GetRememberedBrowserBySecretHash(ctx context.Context, tx *sql.Tx, secretHash record.RememberedBrowserSecretHash) (*record.RememberedBrowser, error)
 	UserSessionLoadUser(ctx context.Context, tx *sql.Tx, userSession *record.UserSession) error
 	UserSessionsLoadUsers(ctx context.Context, tx *sql.Tx, userSessions []record.UserSession) error
 	UserSessionLoadClients(ctx context.Context, tx *sql.Tx, userSession *record.UserSession) error

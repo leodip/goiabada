@@ -67,6 +67,12 @@ type mappingCase struct {
 	// and this one does not, such as settings.ui_theme (#810 decision 2). A read or an update
 	// naming one is refused as for any column no field is tagged with.
 	insertLiterals map[string]string
+	// insertExtraColumns are columns no field carries that insert must write from a separate
+	// bound parameter rather than a struct field, such as remembered_browsers.secret_hash, which
+	// stays off the safe read projection record.RememberedBrowser so no read can select or return
+	// a digest (#1169 decision 7). A read or an update naming one is refused as for any column no
+	// field is tagged with.
+	insertExtraColumns map[string]driver.Value
 }
 
 // partialRead is a read that leaves the columns omits names out of what it selects.
@@ -891,10 +897,44 @@ func parkedRequestMapping() mappingCase {
 	}
 }
 
+// rememberedBrowserMapping holds the safe remembered_browsers read projection to its ten tagged
+// fields (omitting secret_hash from every read) while verifying CreateRememberedBrowser writes
+// every tagged non-pk column plus secret_hash from the private digest parameter (#1169 decisions 3
+// and 7). There is no whole-row UPDATE.
+func rememberedBrowserMapping() mappingCase {
+	const testDigestHex = "a8ae6e6ee929abea3afcfc5258c8ccd6f85273e0d4626d26c7279f3250f77c8e"
+	secretHash, ok := record.ParseRememberedBrowserSecretHash(testDigestHex)
+	if !ok {
+		panic("invalid test remembered-browser secret hash")
+	}
+	return mappingCase{
+		name:   "remembered browser",
+		table:  "remembered_browsers",
+		record: reflect.TypeOf(record.RememberedBrowser{}),
+		reads: map[string]func(ctx context.Context, d *Database) (any, error){
+			"GetRememberedBrowserByID": func(ctx context.Context, d *Database) (any, error) {
+				return d.GetRememberedBrowserByID(ctx, nil, 1)
+			},
+			"GetRememberedBrowserByManagementID": func(ctx context.Context, d *Database) (any, error) {
+				return d.GetRememberedBrowserByManagementID(ctx, nil, distinctManagementID("management_id"))
+			},
+			"GetRememberedBrowserBySecretHash": func(ctx context.Context, d *Database) (any, error) {
+				return d.GetRememberedBrowserBySecretHash(ctx, nil, secretHash)
+			},
+		},
+		insert: func(ctx context.Context, d *Database, rec any) error {
+			return d.CreateRememberedBrowser(ctx, nil, rec.(*record.RememberedBrowser), secretHash)
+		},
+		insertExtraColumns: map[string]driver.Value{
+			"secret_hash": testDigestHex,
+		},
+	}
+}
+
 // userSessionMapping covers every read answering whole sessions, the page of a client's sessions
 // among them, which joins user_session_clients and so selects each column qualified by its table.
-// Its whole-row UPDATE leaves created_at, auth_state_generation, otp_config_generation and user_id
-// alone, the four dont-update columns.
+// Its whole-row UPDATE leaves created_at, auth_state_generation, otp_config_generation,
+// remembered_browser_management_id and user_id alone, the five dont-update columns.
 func userSessionMapping() mappingCase {
 	return mappingCase{
 		name:   "user session",
@@ -1384,6 +1424,7 @@ func TestRecordMapping_EveryRecordMatchesItsTagsOnEveryEngine(t *testing.T) {
 		newUserDefaultRoleMapping(), newUserDefaultGroupMapping(),
 		userMapping(), userAttributeMapping(), userPermissionMapping(), userProfilePictureMapping(),
 		codeMapping(), refreshTokenMapping(), parkedRequestMapping(), adminConsoleSecretRotationMapping(),
+		rememberedBrowserMapping(),
 		userSessionMapping(), userSessionClientMapping(), browserSessionMapping(), userConsentMapping(),
 		settingsMapping(), keyPairMapping(), auditLogMapping(), preRegistrationMapping(),
 		brandMapping(), brandAssetMapping(), emailTemplateMapping(),
@@ -1511,6 +1552,41 @@ func unwrittenLiterals(where string, c mappingCase, written map[string]bool) []s
 	return problems
 }
 
+func checkInsertExtraColumn(where string, c mappingCase, col identifier, argIndex int, args []driver.Value) ([]string, bool) {
+	want, ok := c.insertExtraColumns[col.name]
+	if !ok {
+		return nil, false
+	}
+	if argIndex >= len(args) {
+		return []string{fmt.Sprintf("%s: column %s binds argument %d of %d", where, col.name, argIndex+1, len(args))}, true
+	}
+	if !sameValue(args[argIndex], want) {
+		return []string{fmt.Sprintf("%s: column %s is written %v, want %v", where, col.name, args[argIndex], want)}, true
+	}
+	return nil, true
+}
+
+func unwrittenExtraColumns(where string, c mappingCase, written map[string]bool) []string {
+	var problems []string
+	for column := range c.insertExtraColumns {
+		if !written[column] {
+			problems = append(problems, fmt.Sprintf("%s: does not write %s", where, column))
+		}
+	}
+	return problems
+}
+
+func distinctManagementID(column string) string {
+	switch column {
+	case "management_id":
+		return "0123456789abcdef0123456789abcdef"
+	case "remembered_browser_management_id":
+		return "fedcba9876543210fedcba9876543210"
+	default:
+		return "abcdef0123456789abcdef0123456789"
+	}
+}
+
 // taggedField is one column of the contract: a field with a `db` tag other than "-".
 type taggedField struct {
 	column     string
@@ -1590,7 +1666,12 @@ func distinctValue(rt reflect.Type, i int, column string, pass int) (driver.Valu
 	case reflect.TypeOf(int(0)):
 		dv, gv = n, int(n)
 	case reflect.TypeOf(""):
-		dv, gv = distinctString(column), distinctString(column)
+		if column == "management_id" {
+			id := distinctManagementID(column)
+			dv, gv = id, id
+		} else {
+			dv, gv = distinctString(column), distinctString(column)
+		}
 	case reflect.TypeOf(false):
 		dv, gv = b, b
 	case reflect.TypeOf((*bool)(nil)):
@@ -1602,7 +1683,12 @@ func distinctValue(rt reflect.Type, i int, column string, pass int) (driver.Valu
 	case reflect.TypeOf(sql.NullTime{}):
 		dv, gv = at, sql.NullTime{Time: at, Valid: true}
 	case reflect.TypeOf(sql.NullString{}):
-		dv, gv = distinctString(column), sql.NullString{String: distinctString(column), Valid: true}
+		if column == "remembered_browser_management_id" {
+			id := distinctManagementID(column)
+			dv, gv = id, sql.NullString{String: id, Valid: true}
+		} else {
+			dv, gv = distinctString(column), sql.NullString{String: distinctString(column), Valid: true}
+		}
 	case reflect.TypeOf(sql.NullInt64{}):
 		dv, gv = n, sql.NullInt64{Int64: n, Valid: true}
 	case reflect.TypeOf(sql.NullInt32{}):
@@ -1998,6 +2084,10 @@ func checkInsert(t *testing.T, dialect data.Dialect, c mappingCase, fields []tag
 			problems = append(problems, fmt.Sprintf("%s: %v", where, err))
 			continue
 		}
+		if extraProblems, isExtra := checkInsertExtraColumn(where, c, col, argIndex, args[0]); isExtra {
+			problems = append(problems, extraProblems...)
+			continue
+		}
 		problems = append(problems, checkWrittenColumn(where, dialect, rec, byColumn, col, argIndex, args[0])...)
 	}
 	for _, f := range fields {
@@ -2009,6 +2099,7 @@ func checkInsert(t *testing.T, dialect data.Dialect, c mappingCase, fields []tag
 		}
 	}
 	problems = append(problems, unwrittenLiterals(where, c, written)...)
+	problems = append(problems, unwrittenExtraColumns(where, c, written)...)
 
 	if id := rec.Elem().FieldByName("ID"); !id.IsValid() || id.Int() != newID {
 		problems = append(problems, fmt.Sprintf("%s: the record's ID is not the id the engine answered, %d", where, newID))

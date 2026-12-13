@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/logging/logtest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -212,4 +213,27 @@ func TestIssuedCookie_IsTransientSingleUseAndRedacted(t *testing.T) {
 		t.Error("discarded candidate returned a non-empty secret value")
 	}
 	assert.True(t, dExp.IsZero())
+}
+
+func TestSecret_DigestComputesCanonicalSHA256OfCookieText(t *testing.T) {
+	t.Parallel()
+
+	// Independent SHA-256 of the canonical lowercase hex text validSecretHexA.
+	const wantDigestHexA = "a8ae6e6ee929abea3afcfc5258c8ccd6f85273e0d4626d26c7279f3250f77c8e"
+
+	secretA, ok := ParseSecret(validSecretHexA)
+	require.True(t, ok)
+
+	digestA := secretA.Digest()
+	require.False(t, digestA.IsZero())
+
+	wantDigest, ok := record.ParseRememberedBrowserSecretHash(wantDigestHexA)
+	require.True(t, ok)
+	assert.True(t, digestA.Equal(wantDigest))
+	assert.Equal(t, "[redacted]", digestA.String())
+
+	secretB, ok := ParseSecret(validSecretHexB)
+	require.True(t, ok)
+	assert.False(t, digestA.Equal(secretB.Digest()))
+	assert.True(t, (Secret{}).Digest().IsZero())
 }

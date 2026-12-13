@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/errs"
 )
 
@@ -96,6 +97,19 @@ func (s Secret) raw() string {
 // IsZero reports whether s holds no valid secret.
 func (s Secret) IsZero() bool {
 	return s.read == nil || !isCanonicalSecret(s.read())
+}
+
+// Digest returns the private SHA-256 digest of s's canonical lowercase hex cookie text for
+// database storage and lookup (#1169 decisions 3 and 7). A zero secret returns the zero digest.
+func (s Secret) Digest() record.RememberedBrowserSecretHash {
+	if s.IsZero() {
+		return record.RememberedBrowserSecretHash{}
+	}
+	digest, ok := record.HashRememberedBrowserSecret(s.raw())
+	if !ok {
+		return record.RememberedBrowserSecretHash{}
+	}
+	return digest
 }
 
 // Equal reports whether s and other hold the same non-zero secret in constant time.

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/data"
+	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -35,6 +36,8 @@ const (
 	sessionIDHash       = "hash-1"
 	sessionData         = "sealed-new"
 	sessionExpectedData = "sealed-old"
+	rememberedMgmtID    = "0123456789abcdef0123456789abcdef"
+	rememberedDigestHex = "a8ae6e6ee929abea3afcfc5258c8ccd6f85273e0d4626d26c7279f3250f77c8e"
 )
 
 var sessionExpiresAt = time.Date(2004, 4, 4, 0, 0, 0, 0, time.UTC)
@@ -140,6 +143,108 @@ func sessionStatements() []narrowWrite {
 					"auth_time = password_auth_time, updated_at = <now> " +
 					"WHERE user_id = 7 AND (auth_methods <> 'pwd' OR acr_level = 'urn:goiabada:level2_mandatory')",
 			},
+		},
+		{
+			name: "SetUserSessionRememberedBrowserManagementID",
+			run: func(ctx context.Context, d *Database) (any, error) {
+				return inTxBool(ctx, d, func(ctx context.Context, d *Database, tx *sql.Tx) (bool, error) {
+					return d.SetUserSessionRememberedBrowserManagementID(ctx, tx, sessionID, sessionUserID, rememberedMgmtID)
+				})
+			},
+			answer: true,
+			statements: []string{
+				"UPDATE user_sessions SET remembered_browser_management_id = '" + rememberedMgmtID + "', updated_at = <now> WHERE id = 9 AND user_id = 7",
+			},
+		},
+		{
+			name:  "SetUserSessionRememberedBrowserManagementID when the session is absent or foreign",
+			execs: []*scriptedExec{{rowsAffected: 0}},
+			run: func(ctx context.Context, d *Database) (any, error) {
+				return inTxBool(ctx, d, func(ctx context.Context, d *Database, tx *sql.Tx) (bool, error) {
+					return d.SetUserSessionRememberedBrowserManagementID(ctx, tx, sessionID, sessionUserID, rememberedMgmtID)
+				})
+			},
+			answer: false,
+			statements: []string{
+				"UPDATE user_sessions SET remembered_browser_management_id = '" + rememberedMgmtID + "', updated_at = <now> WHERE id = 9 AND user_id = 7",
+			},
+			statementsOn: map[data.Dialect][]string{data.MySQL: {
+				"UPDATE user_sessions SET remembered_browser_management_id = '" + rememberedMgmtID + "', updated_at = <now> WHERE id = 9 AND user_id = 7",
+				"SELECT 1 FROM user_sessions WHERE id = 9 AND user_id = 7",
+			}},
+		},
+		{
+			name: "ClearUserSessionRememberedBrowserManagementID",
+			run: func(ctx context.Context, d *Database) (any, error) {
+				return inTxBool(ctx, d, func(ctx context.Context, d *Database, tx *sql.Tx) (bool, error) {
+					return d.ClearUserSessionRememberedBrowserManagementID(ctx, tx, sessionID, sessionUserID)
+				})
+			},
+			answer: true,
+			statements: []string{
+				"UPDATE user_sessions SET remembered_browser_management_id = NULL, updated_at = <now> WHERE id = 9 AND user_id = 7",
+			},
+		},
+		{
+			name:  "ClearUserSessionRememberedBrowserManagementID when the session is absent or foreign",
+			execs: []*scriptedExec{{rowsAffected: 0}},
+			run: func(ctx context.Context, d *Database) (any, error) {
+				return inTxBool(ctx, d, func(ctx context.Context, d *Database, tx *sql.Tx) (bool, error) {
+					return d.ClearUserSessionRememberedBrowserManagementID(ctx, tx, sessionID, sessionUserID)
+				})
+			},
+			answer: false,
+			statements: []string{
+				"UPDATE user_sessions SET remembered_browser_management_id = NULL, updated_at = <now> WHERE id = 9 AND user_id = 7",
+			},
+			statementsOn: map[data.Dialect][]string{data.MySQL: {
+				"UPDATE user_sessions SET remembered_browser_management_id = NULL, updated_at = <now> WHERE id = 9 AND user_id = 7",
+				"SELECT 1 FROM user_sessions WHERE id = 9 AND user_id = 7",
+			}},
+		},
+
+		// Remembered browsers.
+		{
+			name: "GetRememberedBrowserByID",
+			run: func(ctx context.Context, d *Database) (any, error) {
+				_, err := d.GetRememberedBrowserByID(ctx, nil, sessionID)
+				return nil, err
+			},
+			statements: []string{"SELECT <columns> FROM remembered_browsers WHERE id = 9"},
+		},
+		{
+			name: "GetRememberedBrowserByManagementID",
+			run: func(ctx context.Context, d *Database) (any, error) {
+				_, err := d.GetRememberedBrowserByManagementID(ctx, nil, rememberedMgmtID)
+				return nil, err
+			},
+			statements: []string{"SELECT <columns> FROM remembered_browsers WHERE management_id = '" + rememberedMgmtID + "'"},
+			statementsOn: map[data.Dialect][]string{data.MSSQL: {
+				"SELECT <columns> FROM remembered_browsers WHERE management_id = '" + rememberedMgmtID + "' AND DATALENGTH(management_id) = DATALENGTH('" + rememberedMgmtID + "')",
+			}},
+		},
+		{
+			name: "GetRememberedBrowserByManagementID rejects noncanonical ID before querying",
+			run: func(ctx context.Context, d *Database) (any, error) {
+				got, err := d.GetRememberedBrowserByManagementID(ctx, nil, strings.ToUpper(rememberedMgmtID))
+				return got == nil, err
+			},
+			answer: true,
+		},
+		{
+			name: "GetRememberedBrowserBySecretHash",
+			run: func(ctx context.Context, d *Database) (any, error) {
+				h, ok := record.ParseRememberedBrowserSecretHash(rememberedDigestHex)
+				if !ok {
+					panic("invalid rememberedDigestHex")
+				}
+				_, err := d.GetRememberedBrowserBySecretHash(ctx, nil, h)
+				return nil, err
+			},
+			statements: []string{"SELECT <columns> FROM remembered_browsers WHERE secret_hash = '" + rememberedDigestHex + "'"},
+			statementsOn: map[data.Dialect][]string{data.MSSQL: {
+				"SELECT <columns> FROM remembered_browsers WHERE secret_hash = '" + rememberedDigestHex + "' AND DATALENGTH(secret_hash) = DATALENGTH('" + rememberedDigestHex + "')",
+			}},
 		},
 
 		// The clients a session has signed in to.
