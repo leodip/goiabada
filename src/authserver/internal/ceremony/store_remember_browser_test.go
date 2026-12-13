@@ -427,14 +427,34 @@ func TestConsumeRememberedBrowserWork_SingleWinnerAndVersionedAdvanceOrFallback(
 			assert.Equal(t, winner.NextRevision, winnerPrecond.Revision)
 
 			if kind.want == RememberBrowserWorkSkip {
-				// Fallback to ordinary OTP after a failed skip keeps spent state and advances revision.
-				winnerAC.AuthState = AuthStateLevel2OTP
+				// Fallback to ordinary level 2 after a failed skip matches authflow.fallbackFailedSkip:
+				// clears spent/skip fields, marks RememberBrowserSkipAttempted, and advances revision.
+				winnerAC.ClearRememberedBrowserMethod()
+				winnerAC.RememberBrowserSkip = nil
+				winnerAC.RememberBrowserBoundSkip = nil
+				winnerAC.RememberBrowserSpent = false
+				winnerAC.RememberBrowserSkipAttempted = true
+				winnerAC.AuthState = AuthStateRequiresLevel2
 			} else {
 				// Advance out of completion to code issuance.
 				winnerAC.AuthState = AuthStateReadyToIssueCode
 			}
 			require.NoError(t, ceremonyStore.SaveAuthContextIfExpected(httptest.NewRecorder(), namingRequest(http.MethodGet, cookies, ceremonyA, ""), winnerPrecond, &winnerAC))
 			assert.NotEqual(t, winner.NextRevision, winnerAC.RememberBrowserRevision)
+
+			reloadedAfter, err := ceremonyStore.GetAuthContext(namingRequest(http.MethodGet, cookies, ceremonyA, ""))
+			require.NoError(t, err)
+			assert.Equal(t, winnerAC.RememberBrowserRevision, reloadedAfter.RememberBrowserRevision)
+			if kind.want == RememberBrowserWorkSkip {
+				assert.Equal(t, AuthStateRequiresLevel2, reloadedAfter.AuthState)
+				assert.False(t, reloadedAfter.RememberBrowserSpent)
+				assert.True(t, reloadedAfter.RememberBrowserSkipAttempted)
+				assert.Nil(t, reloadedAfter.RememberBrowserSkip)
+				assert.Nil(t, reloadedAfter.RememberBrowserBoundSkip)
+			} else {
+				assert.Equal(t, AuthStateReadyToIssueCode, reloadedAfter.AuthState)
+				assert.True(t, reloadedAfter.RememberBrowserSpent)
+			}
 		})
 	}
 

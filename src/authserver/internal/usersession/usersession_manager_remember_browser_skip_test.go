@@ -480,4 +480,131 @@ func TestBindUserSessionWithSkip_LockOrderAssociationAndConflictRetry(t *testing
 		assert.Nil(t, bound)
 		assert.False(t, skipRes.Confirmed)
 	})
+
+	t.Run("expired password at post-wait sample returns ErrPasswordProofExpired with zero writes", func(t *testing.T) {
+		t.Parallel()
+		db := datamocks.NewDatabase(t)
+		tx := &sql.Tx{}
+		expiredPwdAt := now.Add(-ceremony.PasswordProofMaxAge - time.Second)
+		existing := &record.UserSession{
+			ID:                  62,
+			SessionIdentifier:   "sess-62",
+			UserID:              user.ID,
+			Started:             now.Add(-40 * time.Minute),
+			LastAccessed:        now.Add(-5 * time.Minute),
+			AuthTime:            now.Add(-40 * time.Minute),
+			PasswordAuthTime:    now.Add(-40 * time.Minute),
+			AuthStateGeneration: user.AuthStateGeneration,
+		}
+		datamocks.ExpectRunInTransaction(db, tx)
+		db.EXPECT().GetUserByIDForUpdate(mock.Anything, tx, user.ID).Return(user, nil).Once()
+		db.EXPECT().GetSettingsByIDForShare(mock.Anything, tx, int64(1)).Return(settings, nil).Once()
+		db.EXPECT().GetClientByIDForPolicyShare(mock.Anything, tx, client.ID).Return(client, nil).Once()
+		db.EXPECT().GetRememberedBrowserBySecretHashForUpdate(mock.Anything, tx, secret.Digest()).Return(activeRow, nil).Once()
+		db.EXPECT().AcquireUserSessionRow(mock.Anything, tx, existing.SessionIdentifier).Return(true, nil).Once()
+		db.EXPECT().GetUserSessionBySessionIdentifier(mock.Anything, tx, existing.SessionIdentifier).Return(existing, nil).Once()
+
+		mgr := NewManager(db).WithNow(func() time.Time { return now })
+		otpGen := user.OTPConfigGeneration
+		bound, skipRes, err := mgr.BindUserSessionWithSkip(
+			context.Background(), existing.SessionIdentifier, client.ID,
+			Authentication{
+				UserID:           user.ID,
+				AuthMethods:      oidc.AuthMethodPassword.String(),
+				ACRLevel:         record.ACRLevel2Optional,
+				AuthTime:         &expiredPwdAt,
+				PasswordAuthTime: &expiredPwdAt,
+			},
+			true, &otpGen, "198.51.100.4",
+			makeUnitSkipBundle(t, user, client, secret, now, mgmtID, enabledOptInPolicy()),
+		)
+		require.ErrorIs(t, err, ErrPasswordProofExpired)
+		assert.Nil(t, bound)
+		assert.False(t, skipRes.Confirmed)
+		db.AssertNotCalled(t, "UpdateUserSession", mock.Anything, mock.Anything, mock.Anything)
+		db.AssertNotCalled(t, "SetUserSessionRememberedBrowserManagementID", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("unmodified session past existing idle timeout or proposed KeepSignedIn lifetime returns ErrRememberedBrowserSessionInvalid", func(t *testing.T) {
+		t.Parallel()
+		lifetimeSettings := &record.Settings{
+			ID:                               1,
+			RememberBrowserEnabled:           true,
+			RememberBrowserLifetimeDays:      30,
+			UserSessionIdleTimeoutInSeconds:  900,
+			UserSessionMaxLifetimeInSeconds:  3600,
+			KeepSignedInIdleTimeoutInSeconds: 86400,
+			KeepSignedInMaxLifetimeInSeconds: 604800,
+		}
+		for _, tc := range []struct {
+			name             string
+			existing         *record.UserSession
+			nextKeepSignedIn bool
+		}{
+			{
+				name: "idle expired at 15m1s under existing regular lifetime even when proposed KeepSignedIn=true",
+				existing: &record.UserSession{
+					ID:                  63,
+					SessionIdentifier:   "sess-63",
+					UserID:              user.ID,
+					Started:             now.Add(-20 * time.Minute),
+					LastAccessed:        now.Add(-15*time.Minute - time.Second),
+					AuthTime:            now.Add(-20 * time.Minute),
+					PasswordAuthTime:    now.Add(-20 * time.Minute),
+					KeepSignedIn:        false,
+					AuthStateGeneration: user.AuthStateGeneration,
+				},
+				nextKeepSignedIn: true,
+			},
+			{
+				name: "valid under existing KeepSignedIn=true but past regular max lifetime under proposed KeepSignedIn=false",
+				existing: &record.UserSession{
+					ID:                  64,
+					SessionIdentifier:   "sess-64",
+					UserID:              user.ID,
+					Started:             now.Add(-2 * time.Hour),
+					LastAccessed:        now.Add(-5 * time.Minute),
+					AuthTime:            now.Add(-2 * time.Hour),
+					PasswordAuthTime:    now.Add(-2 * time.Hour),
+					KeepSignedIn:        true,
+					AuthStateGeneration: user.AuthStateGeneration,
+				},
+				nextKeepSignedIn: false,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				db := datamocks.NewDatabase(t)
+				tx := &sql.Tx{}
+				datamocks.ExpectRunInTransaction(db, tx)
+				db.EXPECT().GetUserByIDForUpdate(mock.Anything, tx, user.ID).Return(user, nil).Once()
+				db.EXPECT().GetSettingsByIDForShare(mock.Anything, tx, int64(1)).Return(lifetimeSettings, nil).Once()
+				db.EXPECT().GetClientByIDForPolicyShare(mock.Anything, tx, client.ID).Return(client, nil).Once()
+				db.EXPECT().GetRememberedBrowserBySecretHashForUpdate(mock.Anything, tx, secret.Digest()).Return(activeRow, nil).Once()
+				db.EXPECT().AcquireUserSessionRow(mock.Anything, tx, tc.existing.SessionIdentifier).Return(true, nil).Once()
+				db.EXPECT().GetUserSessionBySessionIdentifier(mock.Anything, tx, tc.existing.SessionIdentifier).Return(tc.existing, nil).Once()
+
+				mgr := NewManager(db).WithNow(func() time.Time { return now })
+				otpGen := user.OTPConfigGeneration
+				bound, skipRes, err := mgr.BindUserSessionWithSkip(
+					context.Background(), tc.existing.SessionIdentifier, client.ID,
+					Authentication{
+						UserID:           user.ID,
+						AuthMethods:      oidc.AuthMethodPassword.String(),
+						ACRLevel:         record.ACRLevel2Optional,
+						AuthTime:         &pwdAt,
+						PasswordAuthTime: &pwdAt,
+						KeepSignedIn:     tc.nextKeepSignedIn,
+					},
+					true, &otpGen, "198.51.100.5",
+					makeUnitSkipBundle(t, user, client, secret, now, mgmtID, enabledOptInPolicy()),
+				)
+				require.ErrorIs(t, err, ErrRememberedBrowserSessionInvalid)
+				assert.Nil(t, bound)
+				assert.False(t, skipRes.Confirmed)
+				db.AssertNotCalled(t, "UpdateUserSession", mock.Anything, mock.Anything, mock.Anything)
+				db.AssertNotCalled(t, "SetUserSessionRememberedBrowserManagementID", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+			})
+		}
+	})
 }

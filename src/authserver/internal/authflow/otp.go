@@ -356,10 +356,11 @@ type OTPSubmissionResult struct {
 	// NextStep is set on OTPAccepted (/auth/recovery-codes for an enrolling user, /auth/completed
 	// otherwise) and on OTPRestarted (/auth/level1).
 	NextStep string
-	// SaveErr is the rotation's failure, or the save's, on OTPAccepted, the restart save's on
-	// OTPRestarted, and the clear's on OTPEnrolmentLost: ceremony.ErrCeremonyReplaced when the
-	// browser session no longer holds the ceremony. A failed rotation is never followed by the
-	// save.
+	// SaveErr is the rotation's failure, or the save's, on OTPAccepted; the conditional offer or
+	// invalidation save's on a code-form refusal re-render; the restart save's on OTPRestarted;
+	// and the clear's on OTPEnrolmentLost: ceremony.ErrCeremonyReplaced when the browser session
+	// no longer holds the ceremony or its expected remembered-browser state. A failed rotation is
+	// never followed by the save.
 	SaveErr error
 
 	// ClientError is set on OTPClientError (access_denied when the account is disabled); the

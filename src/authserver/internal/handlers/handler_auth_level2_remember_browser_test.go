@@ -3,6 +3,7 @@ package handlers
 import (
 	"database/sql"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -306,12 +307,12 @@ func TestHandleAuthLevel2Get_RememberBrowserSkipSelection(t *testing.T) {
 		assert.Contains(t, rr.Header().Get("Location"), "/auth/otp")
 	})
 
-	t.Run("foreign, expired, duplicate-cookie, or lookup-error evidence falls back to /auth/otp with redacted logs", func(t *testing.T) {
+	t.Run("foreign, expired, or duplicate-cookie evidence falls back to /auth/otp", func(t *testing.T) {
+		t.Parallel()
 		for _, tc := range []struct {
-			name      string
-			cookies   []string
-			setupDB   func(db *datamocks.Database, user *record.User)
-			expectLog bool
+			name    string
+			cookies []string
+			setupDB func(db *datamocks.Database, user *record.User)
 		}{
 			{
 				name:    "duplicate cookie ignored without DB lookup",
@@ -337,17 +338,9 @@ func TestHandleAuthLevel2Get_RememberBrowserSkipSelection(t *testing.T) {
 					db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
 				},
 			},
-			{
-				name:    "lookup error logs redacted warning and routes to /auth/otp",
-				cookies: []string{rememberedBrowserCookieName + "=" + validRawSecret},
-				setupDB: func(db *datamocks.Database, _ *record.User) {
-					db.EXPECT().GetRememberedBrowserBySecretHash(mock.Anything, (*sql.Tx)(nil), validSecret.Digest()).Return(nil, errors.New("db temporarily unavailable")).Once()
-				},
-				expectLog: true,
-			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				logs := logtest.CaptureSlog(t)
+				t.Parallel()
 				user, _ := newEnrolledOTPUserForRememberBrowser(t)
 				ac := newLevel2ParticipatingAuthContext(now, user, 30)
 				expected, expOK := ac.RememberBrowserExpectation()
@@ -387,11 +380,54 @@ func TestHandleAuthLevel2Get_RememberBrowserSkipSelection(t *testing.T) {
 
 				assert.Equal(t, http.StatusFound, rr.Code)
 				assert.Contains(t, rr.Header().Get("Location"), "/auth/otp")
-				assert.NotContains(t, logs.Text(), validRawSecret)
-				if tc.expectLog {
-					assert.Contains(t, logs.Text(), "unable to look up remembered-browser skip candidate, continuing to ordinary level 2")
-				}
 			})
 		}
 	})
+}
+
+func TestHandleAuthLevel2Get_RememberBrowserSkipSelection_LookupErrorLogsRedactedWarning(t *testing.T) {
+	now := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
+	const validRawSecret = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	validSecret, ok := rememberedbrowser.ParseSecret(validRawSecret)
+	require.True(t, ok)
+
+	logs := logtest.CaptureSlog(t)
+	user, _ := newEnrolledOTPUserForRememberBrowser(t)
+	ac := newLevel2ParticipatingAuthContext(now, user, 30)
+	expected, expOK := ac.RememberBrowserExpectation()
+	require.True(t, expOK)
+
+	db := datamocks.NewDatabase(t)
+	store := handlersmocks.NewCeremonyStore(t)
+	renderer := handlersmocks.NewPageRenderer(t)
+	auditLog := handlersmocks.NewAuditLogger(t)
+	sessions := handlersmocks.NewUserSessionManager(t)
+
+	store.EXPECT().GetAuthContext(mock.Anything).Return(ac, nil).Once()
+	db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
+	db.EXPECT().GetClientByClientIdentifier(mock.Anything, (*sql.Tx)(nil), "app-1").Return(newEligibleRememberBrowserClient(true), nil).Once()
+	db.EXPECT().GetRememberedBrowserBySecretHash(mock.Anything, (*sql.Tx)(nil), validSecret.Digest()).Return(nil, errors.New("db temporarily unavailable")).Once()
+	store.EXPECT().SaveAuthContextIfExpected(mock.Anything, mock.Anything, expected, mock.MatchedBy(func(got *ceremony.AuthContext) bool {
+		return got.AuthState == ceremony.AuthStateLevel2OTP && got.RememberBrowserSkip == nil
+	})).Return(nil).Once()
+
+	handler := buildAuthLevel2Get(authLevel2GetDeps{
+		pageRenderer:       renderer,
+		ceremonyStore:      store,
+		userSessionManager: sessions,
+		database:           db,
+		auditLogger:        auditLog,
+		rememberBrowser:    enabledRememberBrowserHTTPSPolicy(),
+		now:                func() time.Time { return now },
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/auth/level2?ceremony="+ac.Request().CeremonyID, nil)
+	req.Header.Add("Cookie", rememberedBrowserCookieName+"="+validRawSecret)
+	req = req.WithContext(reqctx.WithSettings(req.Context(), newEligibleRememberBrowserSettings(true, 30)))
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+
+	assert.Equal(t, http.StatusFound, rr.Code)
+	assert.Contains(t, rr.Header().Get("Location"), "/auth/otp")
+	assertRedactedRememberBrowserLog(t, logs, slog.LevelWarn, user.ID, validRawSecret, independentSHA256Hex(validRawSecret))
 }

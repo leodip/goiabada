@@ -205,28 +205,33 @@ func (ci *CodeIssuer) IssueAuthCodeTx(ctx context.Context, input *CreateCodeInpu
 // arrival and still run the statements that ship.
 //
 // The observation that the session is still there and the insert that binds a grant to it go in
-// ONE transaction, and the acquisition is what orders this ceremony against a termination of that
-// session. A liveness read ahead of it cannot do this on its own, however recently it ran: a read
-// on one connection followed by an insert on another lets a termination commit in between, and
-// worse, a code inserted after that termination's sweep and before its COMMIT is invisible to the
-// sweep, and the termination is invisible to any compensating read, which still sees the
-// uncommitted-deleted session row. The termination deletes the session row as its first
-// statement, so both sides write the same row before touching anything else and one of them waits.
-// Either this transaction waits and the acquisition then matches no rows, so nothing is issued, or
-// the termination waits and its code sweep runs after this insert committed, so the code it hands
-// the client is marked revoked and redemption answers invalid_grant. There is no third case: that
-// row is the only object both sides touch and neither takes any other lock before it.
+// ONE transaction, and holding the session row lock before insertion is what orders this ceremony
+// against a termination of that session. A liveness read ahead of it cannot do this on its own,
+// however recently it ran: a read on one connection followed by an insert on another lets a
+// termination commit in between, and worse, a code inserted after that termination's sweep and
+// before its COMMIT is invisible to the sweep, and the termination is invisible to any
+// compensating read, which still sees the uncommitted-deleted session row. The termination deletes
+// the session row before its code sweep, so both sides lock the same session row before the insert
+// or sweep runs and one of them waits: either this transaction waits and AcquireUserSessionRow
+// finds the session gone, so nothing is issued, or the termination waits and its code sweep runs
+// after this insert committed, so the code it hands the client is marked revoked and redemption
+// answers invalid_grant.
 //
-// This is the one ordering the repository keeps on purpose, and it is an integrity rule rather
-// than a deadlock rule: it exists so a code can never slip between a termination's sweep and its
-// commit. No other order is imposed. Concurrent transactions on the same account can still
-// deadlock on MySQL, PostgreSQL or SQL Server; the loser is rolled back with nothing half applied
-// and rerun by RunInTransaction, bounded, before the error surfaces. SQLite has one connection and
-// cannot deadlock. Do not add ordering here to prevent a deadlock; add a test that forces it and
-// shows the retry resolves it (#301).
+// Paths that verify user or remembered-browser state under lock acquire those locks ahead of the
+// session row in the repository's shared lock order:
+//   - an ordinary code claiming a one-time code locks the user row first (OTPClaim.Recheck) before
+//     AcquireUserSessionRow (#542);
+//   - a marked optional code (issueMarkedOptionalAuthCode) acquires user (FOR UPDATE, with any
+//     claimed OTP recheck) -> settings (shared) -> client (policy shared) -> exact remembered-browser
+//     entry (FOR UPDATE) -> session row (AcquireUserSessionRow) before sampling time and inserting
+//     (#1172 decisions 5 and 8).
+//
+// Concurrent transactions on the same account can still deadlock on MySQL, PostgreSQL or SQL
+// Server; the loser is rolled back with nothing half applied and rerun by RunInTransaction,
+// bounded, before the error surfaces. SQLite has one connection and cannot deadlock (#301).
 func (ci *CodeIssuer) IssueAuthCode(ctx context.Context, tx *sql.Tx, input *CreateCodeInput) (*record.Code, error) {
 	if tx == nil {
-		return nil, errs.New("issuing an authorization code requires a transaction: the session row it takes first is released by an autocommitted statement")
+		return nil, errs.New("issuing an authorization code requires a transaction: the locks it acquires, including the session row before insertion, are released by an autocommitted statement")
 	}
 
 	// Refused before any statement, as the implicit arm refuses the same ceremony in

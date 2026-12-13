@@ -4,10 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
+	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/record"
@@ -979,5 +981,626 @@ func TestRememberedBrowser_SessionBind_NewSkip(t *testing.T) {
 		sessions, err := database.GetUserSessionsByUserID(ctx, nil, owner.ID)
 		require.NoError(t, err)
 		assert.Empty(t, sessions, "declined skip must create no session row")
+	})
+}
+
+func TestRememberedBrowser_SessionBind_PostWaitExpiry_Serial(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("opt-in new and existing binds enforce 30-minute password cap at post-wait clock sample", func(t *testing.T) {
+		baseNow := time.Date(2026, 8, 25, 12, 0, 0, 0, time.UTC)
+		pwdAt := baseNow.Add(-ceremony.PasswordProofMaxAge)
+		otpAt := baseNow.Add(-30 * time.Second)
+
+		t.Run("StartNewUserSessionWithOptIn accepts 30m0s and rolls back 30m1s with no session or predecessor rotation", func(t *testing.T) {
+			prevOwner := createEligibleOTPUserOn(t, database)
+			owner := createEligibleOTPUserOn(t, database)
+			settings := createRememberedBrowserSettingsOn(t, database, true, 30)
+			client := createOptionalCodeClientOn(t, database, true)
+
+			predSecret := rememberedbrowser.MintSecret()
+			predMgmtID := "dd112233445566778899aabbccddeeff"
+			require.NoError(t, database.CreateRememberedBrowser(ctx, nil, &record.RememberedBrowser{
+				UserID:              prevOwner.ID,
+				ManagementID:        predMgmtID,
+				BrowserName:         "Chrome",
+				BrowserOS:           "Linux",
+				CreatedAt:           baseNow.Add(-2 * time.Hour),
+				ExpiresAt:           baseNow.Add(20 * 24 * time.Hour),
+				AuthStateGeneration: prevOwner.AuthStateGeneration,
+				OTPConfigGeneration: prevOwner.OTPConfigGeneration,
+			}, predSecret.Digest()))
+			hint, err := rememberedbrowser.DiscoverPredecessorHint(ctx, database, predSecret, rememberedbrowser.Policy{
+				Enabled:      true,
+				LifetimeDays: 30,
+			}, baseNow)
+			require.NoError(t, err)
+			require.True(t, hint.IsRecognized())
+
+			otpGen := owner.OTPConfigGeneration
+			expiredPayload := makeOptInPayload(owner, client, settings, 30, 30, 30, hint, baseNow)
+			expiredPayload.OptIn.PasswordVerifiedAt = pwdAt
+			expiredPayload.OptIn.OTPVerifiedAt = otpAt
+
+			// Post-wait clock is 30m1s after pwdAt -> must roll back completely.
+			expiredMgr := usersession.NewManager(database).WithNow(func() time.Time { return baseNow.Add(time.Second) })
+			sess, removed, optRes, err := expiredMgr.StartNewUserSessionWithOptIn(
+				ctx, client.ID,
+				usersession.Authentication{
+					UserID:           owner.ID,
+					AuthMethods:      oidc.AuthMethodPassword.String() + " " + oidc.AuthMethodOTP.String(),
+					ACRLevel:         record.ACRLevel2Optional,
+					AuthTime:         &otpAt,
+					PasswordAuthTime: &pwdAt,
+					OTPClaim:         otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+				},
+				owner.AuthStateGeneration, &otpGen,
+				usersession.Device{Identifier: "dev-pwd-exp"}, "198.51.100.60", nil, settings,
+				expiredPayload,
+			)
+			require.ErrorIs(t, err, usersession.ErrPasswordProofExpired)
+			assert.Nil(t, sess)
+			assert.Nil(t, removed)
+			assert.False(t, optRes.Created)
+
+			ownerSessions, err := database.GetUserSessionsByUserID(ctx, nil, owner.ID)
+			require.NoError(t, err)
+			assert.Empty(t, ownerSessions, "expired password must create no session")
+			prevRows, err := database.GetRememberedBrowsersByUserID(ctx, nil, prevOwner.ID)
+			require.NoError(t, err)
+			require.Len(t, prevRows, 1, "expired password must not rotate predecessor")
+			ownerRows, err := database.GetRememberedBrowsersByUserID(ctx, nil, owner.ID)
+			require.NoError(t, err)
+			assert.Empty(t, ownerRows, "expired password must create no remembered-browser entry")
+
+			// Exact 30m0s boundary succeeds.
+			exactMgr := usersession.NewManager(database).WithNow(func() time.Time { return baseNow })
+			sess, _, optRes, err = exactMgr.StartNewUserSessionWithOptIn(
+				ctx, client.ID,
+				usersession.Authentication{
+					UserID:           owner.ID,
+					AuthMethods:      oidc.AuthMethodPassword.String() + " " + oidc.AuthMethodOTP.String(),
+					ACRLevel:         record.ACRLevel2Optional,
+					AuthTime:         &otpAt,
+					PasswordAuthTime: &pwdAt,
+					OTPClaim:         otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+				},
+				owner.AuthStateGeneration, &otpGen,
+				usersession.Device{Identifier: "dev-pwd-exact"}, "198.51.100.60", nil, settings,
+				expiredPayload,
+			)
+			require.NoError(t, err)
+			defer optRes.Discard()
+			require.NotNil(t, sess)
+			assert.True(t, optRes.Created)
+		})
+
+		t.Run("BindUserSessionWithOptIn rolls back at 30m1s leaving existing session and entries untouched", func(t *testing.T) {
+			owner := createEligibleOTPUserOn(t, database)
+			settings := createRememberedBrowserSettingsOn(t, database, true, 30)
+			client := createOptionalCodeClientOn(t, database, true)
+
+			seedMgr := usersession.NewManager(database).WithNow(func() time.Time { return baseNow.Add(-5 * time.Minute) })
+			oldAt := baseNow.Add(-40 * time.Minute)
+			existing, _, err := seedMgr.StartNewUserSession(ctx, client.ID, usersession.Authentication{
+				UserID:           owner.ID,
+				AuthMethods:      oidc.AuthMethodPassword.String(),
+				ACRLevel:         record.ACRLevel1,
+				AuthTime:         &oldAt,
+				PasswordAuthTime: &oldAt,
+			}, owner.AuthStateGeneration, nil, usersession.Device{Identifier: "dev-bind-pwd-exp"}, "198.51.100.61", nil, settings)
+			require.NoError(t, err)
+
+			otpGen := owner.OTPConfigGeneration
+			payload := makeOptInPayload(owner, client, settings, 30, 30, 30, rememberedbrowser.PredecessorHint{}, baseNow)
+			payload.OptIn.PasswordVerifiedAt = pwdAt
+			payload.OptIn.OTPVerifiedAt = otpAt
+
+			expiredMgr := usersession.NewManager(database).WithNow(func() time.Time { return baseNow.Add(time.Second) })
+			bound, optRes, err := expiredMgr.BindUserSessionWithOptIn(
+				ctx, existing.SessionIdentifier, client.ID,
+				usersession.Authentication{
+					UserID:           owner.ID,
+					AuthMethods:      oidc.AuthMethodPassword.String() + " " + oidc.AuthMethodOTP.String(),
+					ACRLevel:         record.ACRLevel2Optional,
+					AuthTime:         &otpAt,
+					PasswordAuthTime: &pwdAt,
+					OTPClaim:         otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+				},
+				true, &otpGen, "198.51.100.62", payload,
+			)
+			require.ErrorIs(t, err, usersession.ErrPasswordProofExpired)
+			assert.Nil(t, bound)
+			assert.False(t, optRes.Created)
+
+			stored, err := database.GetUserSessionBySessionIdentifier(ctx, nil, existing.SessionIdentifier)
+			require.NoError(t, err)
+			assert.Equal(t, record.ACRLevel1, stored.ACRLevel)
+			assert.Equal(t, "pwd", stored.AuthMethods)
+			assert.Equal(t, int64(0), stored.OTPConfigGeneration)
+			ownerRows, err := database.GetRememberedBrowsersByUserID(ctx, nil, owner.ID)
+			require.NoError(t, err)
+			assert.Empty(t, ownerRows)
+		})
+	})
+
+	t.Run("BindUserSessionWithSkip and BindUserSessionWithOptIn reject idle-expired and proposed-lifetime-expired unmodified sessions", func(t *testing.T) {
+		baseNow := time.Date(2026, 8, 25, 13, 0, 0, 0, time.UTC)
+		sessionStarted := baseNow.Add(-20 * time.Minute)
+		lastAccessed := baseNow.Add(-15 * time.Minute) // exact 900s idle boundary at baseNow
+		pwdAt := baseNow.Add(-2 * time.Minute)
+		otpAt := baseNow.Add(-30 * time.Second)
+
+		setupIdleSettings := func(t *testing.T) *record.Settings {
+			t.Helper()
+			s := createRememberedBrowserSettingsOn(t, database, true, 30)
+			s.UserSessionIdleTimeoutInSeconds = 900
+			s.UserSessionMaxLifetimeInSeconds = 3600
+			s.KeepSignedInIdleTimeoutInSeconds = 900
+			s.KeepSignedInMaxLifetimeInSeconds = 86400
+			require.NoError(t, database.UpdateSettings(ctx, nil, s))
+			return s
+		}
+
+		t.Run("BindUserSessionWithSkip rejects 15m1s idle session and accepts 15m0s exact boundary", func(t *testing.T) {
+			owner := createEligibleOTPUserOn(t, database)
+			settings := setupIdleSettings(t)
+			client := createOptionalCodeClientOn(t, database, true)
+			const mgmtID = "ee112233445566778899aabbccddeeff"
+
+			sec := rememberedbrowser.MintSecret()
+			require.NoError(t, database.CreateRememberedBrowser(ctx, nil, &record.RememberedBrowser{
+				UserID:              owner.ID,
+				ManagementID:        mgmtID,
+				BrowserName:         "Firefox",
+				BrowserOS:           "Linux",
+				CreatedAt:           baseNow.Add(-2 * time.Hour),
+				ExpiresAt:           baseNow.Add(20 * 24 * time.Hour),
+				AuthStateGeneration: owner.AuthStateGeneration,
+				OTPConfigGeneration: owner.OTPConfigGeneration,
+			}, sec.Digest()))
+			authGen := owner.AuthStateGeneration
+			otpGen := owner.OTPConfigGeneration
+			ref, err := rememberedbrowser.SelectSkipCandidate(ctx, database, rememberedbrowser.SkipSelectionRequest{
+				UserID:          owner.ID,
+				PresentedSecret: sec,
+				Policy:          rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30},
+				ClientAllowed:   true,
+				Proof: rememberedbrowser.SkipProof{
+					Purpose:             rememberedbrowser.SkipPurposeOptionalTOTPSignIn,
+					Ceremony:            rememberedbrowser.CeremonyActive,
+					PasswordVerifiedAt:  pwdAt,
+					AuthStateGeneration: &authGen,
+					OTPConfigGeneration: &otpGen,
+				},
+				Now: baseNow,
+			})
+			require.NoError(t, err)
+			require.True(t, ref.IsSelected())
+
+			seedMgr := usersession.NewManager(database).WithNow(func() time.Time { return sessionStarted })
+			existing, _, err := seedMgr.StartNewUserSession(ctx, client.ID, usersession.Authentication{
+				UserID:           owner.ID,
+				AuthMethods:      oidc.AuthMethodPassword.String(),
+				ACRLevel:         record.ACRLevel1,
+				AuthTime:         &sessionStarted,
+				PasswordAuthTime: &sessionStarted,
+				KeepSignedIn:     false,
+			}, owner.AuthStateGeneration, nil, usersession.Device{Identifier: "dev-idle-skip"}, "198.51.100.63", nil, settings)
+			require.NoError(t, err)
+			existing.LastAccessed = lastAccessed
+			require.NoError(t, database.UpdateUserSession(ctx, nil, existing))
+
+			require.True(t, existing.IsValid(baseNow, 900, 3600, nil))
+			require.False(t, existing.IsValid(baseNow.Add(time.Second), 900, 3600, nil))
+
+			// At 15m1s, BindUserSessionWithSkip must reject the unmodified idle-expired session.
+			expiredMgr := usersession.NewManager(database).WithNow(func() time.Time { return baseNow.Add(time.Second) })
+			bound, skipRes, err := expiredMgr.BindUserSessionWithSkip(
+				ctx, existing.SessionIdentifier, client.ID,
+				usersession.Authentication{
+					UserID:           owner.ID,
+					AuthMethods:      oidc.AuthMethodPassword.String(),
+					ACRLevel:         record.ACRLevel2Optional,
+					AuthTime:         &pwdAt,
+					PasswordAuthTime: &pwdAt,
+					KeepSignedIn:     true,
+				},
+				true, &otpGen, "198.51.100.64",
+				makeDataSkipBundle(t, owner, client, sec, settings, ref, pwdAt),
+			)
+			require.ErrorIs(t, err, usersession.ErrRememberedBrowserSessionInvalid)
+			assert.Nil(t, bound)
+			assert.False(t, skipRes.Confirmed)
+
+			stored, err := database.GetUserSessionBySessionIdentifier(ctx, nil, existing.SessionIdentifier)
+			require.NoError(t, err)
+			assert.Equal(t, record.ACRLevel1, stored.ACRLevel)
+			assert.Equal(t, "pwd", stored.AuthMethods)
+			assert.False(t, stored.RememberedBrowserManagementID.Valid)
+			assert.True(t, stored.LastAccessed.Equal(lastAccessed))
+
+			// At exact 15m0s boundary, BindUserSessionWithSkip succeeds.
+			exactMgr := usersession.NewManager(database).WithNow(func() time.Time { return baseNow })
+			bound, skipRes, err = exactMgr.BindUserSessionWithSkip(
+				ctx, existing.SessionIdentifier, client.ID,
+				usersession.Authentication{
+					UserID:           owner.ID,
+					AuthMethods:      oidc.AuthMethodPassword.String(),
+					ACRLevel:         record.ACRLevel2Optional,
+					AuthTime:         &pwdAt,
+					PasswordAuthTime: &pwdAt,
+					KeepSignedIn:     true,
+				},
+				true, &otpGen, "198.51.100.64",
+				makeDataSkipBundle(t, owner, client, sec, settings, ref, pwdAt),
+			)
+			require.NoError(t, err)
+			require.NotNil(t, bound)
+			assert.True(t, skipRes.Confirmed)
+		})
+
+		t.Run("BindUserSessionWithOptIn rejects idle-expired session and proposed KeepSignedIn=false shortening past max lifetime", func(t *testing.T) {
+			owner := createEligibleOTPUserOn(t, database)
+			settings := setupIdleSettings(t)
+			client := createOptionalCodeClientOn(t, database, true)
+			otpGen := owner.OTPConfigGeneration
+
+			// Case 1: idle expired at 15m1s.
+			seedMgr := usersession.NewManager(database).WithNow(func() time.Time { return sessionStarted })
+			existingIdle, _, err := seedMgr.StartNewUserSession(ctx, client.ID, usersession.Authentication{
+				UserID:           owner.ID,
+				AuthMethods:      oidc.AuthMethodPassword.String(),
+				ACRLevel:         record.ACRLevel1,
+				AuthTime:         &sessionStarted,
+				PasswordAuthTime: &sessionStarted,
+				KeepSignedIn:     false,
+			}, owner.AuthStateGeneration, nil, usersession.Device{Identifier: "dev-idle-optin"}, "198.51.100.65", nil, settings)
+			require.NoError(t, err)
+			existingIdle.LastAccessed = lastAccessed
+			require.NoError(t, database.UpdateUserSession(ctx, nil, existingIdle))
+
+			payload := makeOptInPayload(owner, client, settings, 30, 30, 30, rememberedbrowser.PredecessorHint{}, baseNow)
+			payload.OptIn.PasswordVerifiedAt = pwdAt
+			payload.OptIn.OTPVerifiedAt = otpAt
+
+			expiredMgr := usersession.NewManager(database).WithNow(func() time.Time { return baseNow.Add(time.Second) })
+			bound, optRes, err := expiredMgr.BindUserSessionWithOptIn(
+				ctx, existingIdle.SessionIdentifier, client.ID,
+				usersession.Authentication{
+					UserID:           owner.ID,
+					AuthMethods:      oidc.AuthMethodPassword.String() + " " + oidc.AuthMethodOTP.String(),
+					ACRLevel:         record.ACRLevel2Optional,
+					AuthTime:         &otpAt,
+					PasswordAuthTime: &pwdAt,
+					KeepSignedIn:     true,
+					OTPClaim:         otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+				},
+				true, &otpGen, "198.51.100.66", payload,
+			)
+			require.ErrorIs(t, err, usersession.ErrRememberedBrowserSessionInvalid)
+			assert.Nil(t, bound)
+			assert.False(t, optRes.Created)
+
+			// Case 2: existing KeepSignedIn=true session started 2h ago (valid under 86400s kept max),
+			// but proposed KeepSignedIn=false gives 3600s regular max -> must reject.
+			oldKeptStart := baseNow.Add(-2 * time.Hour)
+			seedKeptMgr := usersession.NewManager(database).WithNow(func() time.Time { return oldKeptStart })
+			existingKept, _, err := seedKeptMgr.StartNewUserSession(ctx, client.ID, usersession.Authentication{
+				UserID:           owner.ID,
+				AuthMethods:      oidc.AuthMethodPassword.String(),
+				ACRLevel:         record.ACRLevel1,
+				AuthTime:         &oldKeptStart,
+				PasswordAuthTime: &oldKeptStart,
+				KeepSignedIn:     true,
+			}, owner.AuthStateGeneration, nil, usersession.Device{Identifier: "dev-kept-optin"}, "198.51.100.67", nil, settings)
+			require.NoError(t, err)
+			existingKept.LastAccessed = baseNow.Add(-5 * time.Minute)
+			require.NoError(t, database.UpdateUserSession(ctx, nil, existingKept))
+
+			bound, optRes, err = usersession.NewManager(database).WithNow(func() time.Time { return baseNow }).BindUserSessionWithOptIn(
+				ctx, existingKept.SessionIdentifier, client.ID,
+				usersession.Authentication{
+					UserID:           owner.ID,
+					AuthMethods:      oidc.AuthMethodPassword.String() + " " + oidc.AuthMethodOTP.String(),
+					ACRLevel:         record.ACRLevel2Optional,
+					AuthTime:         &otpAt,
+					PasswordAuthTime: &pwdAt,
+					KeepSignedIn:     false,
+					OTPClaim:         otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+				},
+				true, &otpGen, "198.51.100.68", payload,
+			)
+			require.ErrorIs(t, err, usersession.ErrRememberedBrowserSessionInvalid)
+			assert.Nil(t, bound)
+			assert.False(t, optRes.Created)
+
+			ownerRows, err := database.GetRememberedBrowsersByUserID(ctx, nil, owner.ID)
+			require.NoError(t, err)
+			assert.Empty(t, ownerRows)
+		})
+	})
+}
+
+func TestRememberedBrowser_SessionBind_MultiConnection(t *testing.T) {
+	skipWhereTransactionsCannotOverlap(t)
+	runSessionBindPostWaitRaceChecks(t, database, secondDatabase(t))
+}
+
+func TestRememberedBrowser_SessionBind_MultiConnection_RCSI(t *testing.T) {
+	f := rcsiDatabase(t)
+	runSessionBindPostWaitRaceChecks(t, f.primary, f.secondary)
+}
+
+func runSessionBindPostWaitRaceChecks(t *testing.T, db data.Database, other data.Database) {
+	ctx := context.Background()
+
+	t.Run("lock wait crosses 30-minute password cap on StartNewUserSessionWithOptIn -> ErrPasswordProofExpired with zero writes", func(t *testing.T) {
+		baseNow := time.Date(2026, 8, 25, 15, 0, 0, 0, time.UTC)
+		pwdAt := baseNow.Add(-ceremony.PasswordProofMaxAge)
+		otpAt := baseNow.Add(-30 * time.Second)
+		owner := createEligibleOTPUserOn(t, db)
+		settings := createRememberedBrowserSettingsOn(t, db, true, 30)
+		client := createOptionalCodeClientOn(t, db, true)
+
+		var clockNano atomic.Int64
+		clockNano.Store(baseNow.UnixNano())
+		sampleClock := func() time.Time { return time.Unix(0, clockNano.Load()).UTC() }
+
+		// Hold the owner user lock on connection 1 so StartNewUserSessionWithOptIn waits.
+		holderTx, err := db.BeginTransaction(ctx)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = db.RollbackTransaction(context.Background(), holderTx) })
+		_, err = db.GetUserByIDForUpdate(ctx, holderTx, owner.ID)
+		require.NoError(t, err)
+
+		otpGen := owner.OTPConfigGeneration
+		payload := makeOptInPayload(owner, client, settings, 30, 30, 30, rememberedbrowser.PredecessorHint{}, baseNow)
+		payload.OptIn.PasswordVerifiedAt = pwdAt
+		payload.OptIn.OTPVerifiedAt = otpAt
+
+		type optOut struct {
+			sess   *record.UserSession
+			optRes rememberedbrowser.OptInResult
+			err    error
+		}
+		waiter := goBlocked(t, "StartNewUserSessionWithOptIn waiting on user lock", holderTx, func(reached func()) optOut {
+			reached()
+			s, _, o, bindErr := usersession.NewManager(other).WithNow(sampleClock).StartNewUserSessionWithOptIn(
+				ctx, client.ID,
+				usersession.Authentication{
+					UserID:           owner.ID,
+					AuthMethods:      oidc.AuthMethodPassword.String() + " " + oidc.AuthMethodOTP.String(),
+					ACRLevel:         record.ACRLevel2Optional,
+					AuthTime:         &otpAt,
+					PasswordAuthTime: &pwdAt,
+					OTPClaim:         otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+				},
+				owner.AuthStateGeneration, &otpGen,
+				usersession.Device{Identifier: "dev-mc-optin"}, "198.51.100.70", nil, settings, payload,
+			)
+			return optOut{sess: s, optRes: o, err: bindErr}
+		})
+		waiter.requireBlocked(t)
+		waiter.requireStillWaiting(t)
+
+		// Advance clock past 30-minute password cap before releasing lock.
+		clockNano.Store(baseNow.Add(time.Second).UnixNano())
+		require.NoError(t, db.CommitTransaction(ctx, holderTx))
+
+		out := waiter.await(t)
+		defer out.optRes.Discard()
+		require.ErrorIs(t, out.err, usersession.ErrPasswordProofExpired)
+		assert.Nil(t, out.sess)
+		assert.False(t, out.optRes.Created)
+
+		sessions, err := db.GetUserSessionsByUserID(ctx, nil, owner.ID)
+		require.NoError(t, err)
+		assert.Empty(t, sessions)
+		rows, err := db.GetRememberedBrowsersByUserID(ctx, nil, owner.ID)
+		require.NoError(t, err)
+		assert.Empty(t, rows)
+	})
+
+	t.Run("session lock wait crosses idle timeout on BindUserSessionWithSkip -> ErrRememberedBrowserSessionInvalid with zero writes", func(t *testing.T) {
+		baseNow := time.Date(2026, 8, 25, 16, 0, 0, 0, time.UTC)
+		sessionStarted := baseNow.Add(-20 * time.Minute)
+		lastAccessed := baseNow.Add(-15 * time.Minute)
+		pwdAt := baseNow.Add(-2 * time.Minute)
+
+		owner := createEligibleOTPUserOn(t, db)
+		settings := createRememberedBrowserSettingsOn(t, db, true, 30)
+		settings.UserSessionIdleTimeoutInSeconds = 900
+		settings.UserSessionMaxLifetimeInSeconds = 86400
+		settings.KeepSignedInIdleTimeoutInSeconds = 900
+		settings.KeepSignedInMaxLifetimeInSeconds = 86400
+		require.NoError(t, db.UpdateSettings(ctx, nil, settings))
+		client := createOptionalCodeClientOn(t, db, true)
+
+		const mgmtID = "ff112233445566778899aabbccddeeff"
+		sec := rememberedbrowser.MintSecret()
+		require.NoError(t, db.CreateRememberedBrowser(ctx, nil, &record.RememberedBrowser{
+			UserID:              owner.ID,
+			ManagementID:        mgmtID,
+			BrowserName:         "Firefox",
+			BrowserOS:           "Linux",
+			CreatedAt:           baseNow.Add(-2 * time.Hour),
+			ExpiresAt:           baseNow.Add(20 * 24 * time.Hour),
+			AuthStateGeneration: owner.AuthStateGeneration,
+			OTPConfigGeneration: owner.OTPConfigGeneration,
+		}, sec.Digest()))
+		authGen := owner.AuthStateGeneration
+		otpGen := owner.OTPConfigGeneration
+		ref, err := rememberedbrowser.SelectSkipCandidate(ctx, db, rememberedbrowser.SkipSelectionRequest{
+			UserID:          owner.ID,
+			PresentedSecret: sec,
+			Policy:          rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30},
+			ClientAllowed:   true,
+			Proof: rememberedbrowser.SkipProof{
+				Purpose:             rememberedbrowser.SkipPurposeOptionalTOTPSignIn,
+				Ceremony:            rememberedbrowser.CeremonyActive,
+				PasswordVerifiedAt:  pwdAt,
+				AuthStateGeneration: &authGen,
+				OTPConfigGeneration: &otpGen,
+			},
+			Now: baseNow,
+		})
+		require.NoError(t, err)
+		require.True(t, ref.IsSelected())
+
+		seedMgr := usersession.NewManager(db).WithNow(func() time.Time { return sessionStarted })
+		existing, _, err := seedMgr.StartNewUserSession(ctx, client.ID, usersession.Authentication{
+			UserID:           owner.ID,
+			AuthMethods:      oidc.AuthMethodPassword.String(),
+			ACRLevel:         record.ACRLevel1,
+			AuthTime:         &sessionStarted,
+			PasswordAuthTime: &sessionStarted,
+			KeepSignedIn:     false,
+		}, owner.AuthStateGeneration, nil, usersession.Device{Identifier: "dev-mc-skip"}, "198.51.100.71", nil, settings)
+		require.NoError(t, err)
+		existing.LastAccessed = lastAccessed
+		require.NoError(t, db.UpdateUserSession(ctx, nil, existing))
+
+		var clockNano atomic.Int64
+		clockNano.Store(baseNow.UnixNano())
+		sampleClock := func() time.Time { return time.Unix(0, clockNano.Load()).UTC() }
+
+		// Hold the session row lock on connection 1 so BindUserSessionWithSkip waits after locking user/settings/client/entry.
+		holderTx, err := db.BeginTransaction(ctx)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = db.RollbackTransaction(context.Background(), holderTx) })
+		held, err := db.AcquireUserSessionRow(ctx, holderTx, existing.SessionIdentifier)
+		require.NoError(t, err)
+		require.True(t, held)
+
+		type skipOut struct {
+			sess    *record.UserSession
+			skipRes rememberedbrowser.NewSkipResult
+			err     error
+		}
+		waiter := goBlocked(t, "BindUserSessionWithSkip waiting on session lock", holderTx, func(reached func()) skipOut {
+			reached()
+			s, sk, bindErr := usersession.NewManager(other).WithNow(sampleClock).BindUserSessionWithSkip(
+				ctx, existing.SessionIdentifier, client.ID,
+				usersession.Authentication{
+					UserID:           owner.ID,
+					AuthMethods:      oidc.AuthMethodPassword.String(),
+					ACRLevel:         record.ACRLevel2Optional,
+					AuthTime:         &pwdAt,
+					PasswordAuthTime: &pwdAt,
+					KeepSignedIn:     true,
+				},
+				true, &otpGen, "198.51.100.72",
+				makeDataSkipBundle(t, owner, client, sec, settings, ref, pwdAt),
+			)
+			return skipOut{sess: s, skipRes: sk, err: bindErr}
+		})
+		waiter.requireBlocked(t)
+		waiter.requireStillWaiting(t)
+
+		// Advance clock 1 second past the 900s idle limit before releasing the session row lock.
+		clockNano.Store(baseNow.Add(time.Second).UnixNano())
+		require.NoError(t, db.CommitTransaction(ctx, holderTx))
+
+		out := waiter.await(t)
+		require.ErrorIs(t, out.err, usersession.ErrRememberedBrowserSessionInvalid)
+		assert.Nil(t, out.sess)
+		assert.False(t, out.skipRes.Confirmed)
+
+		stored, err := db.GetUserSessionBySessionIdentifier(ctx, nil, existing.SessionIdentifier)
+		require.NoError(t, err)
+		assert.Equal(t, record.ACRLevel1, stored.ACRLevel)
+		assert.Equal(t, "pwd", stored.AuthMethods)
+		assert.False(t, stored.RememberedBrowserManagementID.Valid)
+		assert.True(t, stored.LastAccessed.Equal(lastAccessed))
+	})
+
+	t.Run("session lock wait crosses idle timeout on BindUserSessionWithOptIn -> ErrRememberedBrowserSessionInvalid with zero writes", func(t *testing.T) {
+		baseNow := time.Date(2026, 8, 25, 17, 0, 0, 0, time.UTC)
+		sessionStarted := baseNow.Add(-20 * time.Minute)
+		lastAccessed := baseNow.Add(-15 * time.Minute)
+		pwdAt := baseNow.Add(-2 * time.Minute)
+		otpAt := baseNow.Add(-30 * time.Second)
+
+		owner := createEligibleOTPUserOn(t, db)
+		settings := createRememberedBrowserSettingsOn(t, db, true, 30)
+		settings.UserSessionIdleTimeoutInSeconds = 900
+		settings.UserSessionMaxLifetimeInSeconds = 86400
+		settings.KeepSignedInIdleTimeoutInSeconds = 900
+		settings.KeepSignedInMaxLifetimeInSeconds = 86400
+		require.NoError(t, db.UpdateSettings(ctx, nil, settings))
+		client := createOptionalCodeClientOn(t, db, true)
+		otpGen := owner.OTPConfigGeneration
+
+		seedMgr := usersession.NewManager(db).WithNow(func() time.Time { return sessionStarted })
+		existing, _, err := seedMgr.StartNewUserSession(ctx, client.ID, usersession.Authentication{
+			UserID:           owner.ID,
+			AuthMethods:      oidc.AuthMethodPassword.String(),
+			ACRLevel:         record.ACRLevel1,
+			AuthTime:         &sessionStarted,
+			PasswordAuthTime: &sessionStarted,
+			KeepSignedIn:     false,
+		}, owner.AuthStateGeneration, nil, usersession.Device{Identifier: "dev-mc-optin-idle"}, "198.51.100.73", nil, settings)
+		require.NoError(t, err)
+		existing.LastAccessed = lastAccessed
+		require.NoError(t, db.UpdateUserSession(ctx, nil, existing))
+
+		var clockNano atomic.Int64
+		clockNano.Store(baseNow.UnixNano())
+		sampleClock := func() time.Time { return time.Unix(0, clockNano.Load()).UTC() }
+
+		holderTx, err := db.BeginTransaction(ctx)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = db.RollbackTransaction(context.Background(), holderTx) })
+		held, err := db.AcquireUserSessionRow(ctx, holderTx, existing.SessionIdentifier)
+		require.NoError(t, err)
+		require.True(t, held)
+
+		payload := makeOptInPayload(owner, client, settings, 30, 30, 30, rememberedbrowser.PredecessorHint{}, baseNow)
+		payload.OptIn.PasswordVerifiedAt = pwdAt
+		payload.OptIn.OTPVerifiedAt = otpAt
+
+		type optOut struct {
+			sess   *record.UserSession
+			optRes rememberedbrowser.OptInResult
+			err    error
+		}
+		waiter := goBlocked(t, "BindUserSessionWithOptIn waiting on session lock", holderTx, func(reached func()) optOut {
+			reached()
+			s, o, bindErr := usersession.NewManager(other).WithNow(sampleClock).BindUserSessionWithOptIn(
+				ctx, existing.SessionIdentifier, client.ID,
+				usersession.Authentication{
+					UserID:           owner.ID,
+					AuthMethods:      oidc.AuthMethodPassword.String() + " " + oidc.AuthMethodOTP.String(),
+					ACRLevel:         record.ACRLevel2Optional,
+					AuthTime:         &otpAt,
+					PasswordAuthTime: &pwdAt,
+					KeepSignedIn:     true,
+					OTPClaim:         otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+				},
+				true, &otpGen, "198.51.100.74", payload,
+			)
+			return optOut{sess: s, optRes: o, err: bindErr}
+		})
+		waiter.requireBlocked(t)
+		waiter.requireStillWaiting(t)
+
+		clockNano.Store(baseNow.Add(time.Second).UnixNano())
+		require.NoError(t, db.CommitTransaction(ctx, holderTx))
+
+		out := waiter.await(t)
+		defer out.optRes.Discard()
+		require.ErrorIs(t, out.err, usersession.ErrRememberedBrowserSessionInvalid)
+		assert.Nil(t, out.sess)
+		assert.False(t, out.optRes.Created)
+
+		stored, err := db.GetUserSessionBySessionIdentifier(ctx, nil, existing.SessionIdentifier)
+		require.NoError(t, err)
+		assert.Equal(t, record.ACRLevel1, stored.ACRLevel)
+		assert.Equal(t, "pwd", stored.AuthMethods)
+		assert.True(t, stored.LastAccessed.Equal(lastAccessed))
+		rows, err := db.GetRememberedBrowsersByUserID(ctx, nil, owner.ID)
+		require.NoError(t, err)
+		assert.Empty(t, rows)
 	})
 }

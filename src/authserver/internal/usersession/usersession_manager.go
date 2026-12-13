@@ -11,6 +11,7 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/backchannel"
+	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/otpcredential"
@@ -146,6 +147,13 @@ type Authentication struct {
 // its password_auth_time, Keep me signed in answer or OTP configuration generation -- and
 // /auth/completed answers it with the "no longer active" page.
 var ErrStaleAuthentication = errors.New("a newer authentication has already reached this session")
+
+// ErrPasswordProofExpired is returned by a participating remembered-browser session bind when the
+// ceremony's trusted password timestamp has passed ceremony.PasswordProofMaxAge (30 minutes) at
+// the single post-wait clock sample (#945 decision 5, #1172 decision 3). The transaction rolls
+// back with no session, predecessor rotation, or remembered-browser writes so completion restarts
+// conditionally at level 1.
+var ErrPasswordProofExpired = errors.New("password proof has exceeded the 30-minute cap")
 
 // Removal is a session StartNewUserSession deleted, and why. Reason is the reason the caller's
 // deleted_user_session event carries for it, one of audit's DeletedUserSessionReason values.
@@ -419,8 +427,13 @@ func (u *Manager) startNewUserSession(ctx context.Context, clientID int64, authe
 		utcNow := initialNow
 		if optInActive || skipActive {
 			// Sample time once after all lock waits (including any replaced session wait) have
-			// passed (#1169 decision 10, #1172 decision 5).
+			// passed (#1169 decision 10, #1172 decision 5). Preserve the 30-minute password cap
+			// through binding independently of whether opt-in or skip confirmation succeeds
+			// (#945 decision 5, #1172 decision 3).
 			utcNow = u.currentTime()
+			if passwordProofExpired(authentication.PasswordAuthTime, utcNow) {
+				return errs.WithStack(ErrPasswordProofExpired)
+			}
 			userSession.Started = utcNow
 			userSession.LastAccessed = utcNow
 			userSession.Clients[0].Started = utcNow
@@ -869,13 +882,22 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 			return errs.WithStack(ErrStaleAuthentication)
 		}
 
-		err = u.database.UserSessionLoadClients(ctx, tx, userSession)
-		if err != nil {
-			return err
-		}
-
 		// Sample once after all lock waits (including AcquireUserSessionRow) have passed.
 		utcNow := u.currentTime()
+		if optInActive || skipActive {
+			// Preserve the 30-minute password cap through binding independently of whether opt-in
+			// or skip confirmation succeeds (#945 decision 5, #1172 decision 3).
+			if passwordProofExpired(authentication.PasswordAuthTime, utcNow) {
+				return errs.WithStack(ErrPasswordProofExpired)
+			}
+			// Check the unmodified locked session against its pre-entry lifetimes and, on a
+			// replacing bind, against the proposed KeepSignedIn lifetimes before refreshing
+			// LastAccessed or applying the new KeepSignedIn choice (#1107 decision 5, #1172
+			// decisions 3 and 5).
+			if !sessionValidForBind(userSession, locks.Settings, utcNow, replace, authentication.KeepSignedIn) {
+				return errs.WithStack(ErrRememberedBrowserSessionInvalid)
+			}
+		}
 		if optInActive {
 			var optInErr error
 			attemptOptIn, optInErr = confirmRememberedBrowserOptInTx(ctx, u.database, tx, locks, lockedEntries, authentication.UserID, optIn, utcNow)
@@ -892,6 +914,11 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 			if !attemptSkip.Confirmed {
 				return errs.WithStack(ErrRememberedBrowserSkipDeclined)
 			}
+		}
+
+		err = u.database.UserSessionLoadClients(ctx, tx, userSession)
+		if err != nil {
+			return err
 		}
 
 		userSession.LastAccessed = utcNow
@@ -1054,6 +1081,40 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 	}
 
 	return bumped, committedOptIn, committedSkip, nil
+}
+
+// passwordProofExpired reports whether passwordAuthTime has passed ceremony.PasswordProofMaxAge
+// at now: exact equality stands, strictly older is expired (#945 decision 5, #1172 decision 3).
+func passwordProofExpired(passwordAuthTime *time.Time, now time.Time) bool {
+	if passwordAuthTime == nil || passwordAuthTime.IsZero() {
+		return true
+	}
+	return now.UTC().After(passwordAuthTime.UTC().Add(ceremony.PasswordProofMaxAge))
+}
+
+// sessionValidForBind reports whether the unmodified locked session is still within its pre-entry
+// lifetimes under settings at now and, for a replacing bind, also within the lifetimes produced by
+// the proposed KeepSignedIn choice (#1107 decision 5, #1172 decisions 3 and 5).
+func sessionValidForBind(userSession *record.UserSession, settings *record.Settings,
+	now time.Time, replace bool, nextKeepSignedIn bool) bool {
+
+	if userSession == nil || settings == nil {
+		return false
+	}
+	existingIdle, existingMax := settings.UserSessionLifetimes(userSession)
+	if !userSession.IsValid(now, existingIdle, existingMax, nil) {
+		return false
+	}
+	if replace {
+		nextSession := *userSession
+		nextSession.KeepSignedIn = nextKeepSignedIn
+		nextIdle, nextMax := settings.UserSessionLifetimes(&nextSession)
+		if (nextIdle != existingIdle || nextMax != existingMax) &&
+			!userSession.IsValid(now, nextIdle, nextMax, nil) {
+			return false
+		}
+	}
+	return true
 }
 
 // staleAuthentication answers whether authentication is an older authentication than the one

@@ -400,7 +400,13 @@ func TestBindUserSessionWithOptIn_ConflictRetryStaleRefusalAndPromotion(t *testi
 
 		setupAttempt := func(tx *sql.Tx, clientInsertErr error) {
 			db.EXPECT().GetUserByIDForUpdate(mock.Anything, tx, user.ID).Return(user, nil).Once()
-			db.EXPECT().GetSettingsByIDForShare(mock.Anything, tx, int64(1)).Return(&record.Settings{ID: 1, RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30}, nil).Once()
+			db.EXPECT().GetSettingsByIDForShare(mock.Anything, tx, int64(1)).Return(&record.Settings{
+				ID:                              1,
+				RememberBrowserEnabled:          true,
+				RememberBrowserLifetimeDays:     30,
+				UserSessionIdleTimeoutInSeconds: 3600,
+				UserSessionMaxLifetimeInSeconds: 86400,
+			}, nil).Once()
 			db.EXPECT().GetClientByIDForPolicyShare(mock.Anything, tx, int64(9)).Return(&record.Client{
 				ID:                       9,
 				ClientIdentifier:         "app-1",
@@ -415,6 +421,8 @@ func TestBindUserSessionWithOptIn_ConflictRetryStaleRefusalAndPromotion(t *testi
 				ID:                50,
 				UserID:            user.ID,
 				SessionIdentifier: "sess-1",
+				Started:           now.Add(-5 * time.Minute),
+				LastAccessed:      now.Add(-5 * time.Minute),
 				AuthTime:          now.Add(-5 * time.Minute),
 				PasswordAuthTime:  now.Add(-5 * time.Minute),
 			}, nil).Once()
@@ -559,7 +567,13 @@ func TestBindUserSessionWithOptIn_ConflictRetryStaleRefusalAndPromotion(t *testi
 		datamocks.ExpectRunInTransaction(db, tx)
 		db.EXPECT().GetUserByIDForUpdate(mock.Anything, tx, prevOwner.ID).Return(prevOwner, nil).Once()
 		db.EXPECT().GetUserByIDForUpdate(mock.Anything, tx, signingUser.ID).Return(signingUser, nil).Once()
-		db.EXPECT().GetSettingsByIDForShare(mock.Anything, tx, int64(1)).Return(&record.Settings{ID: 1, RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30}, nil).Once()
+		db.EXPECT().GetSettingsByIDForShare(mock.Anything, tx, int64(1)).Return(&record.Settings{
+			ID:                              1,
+			RememberBrowserEnabled:          true,
+			RememberBrowserLifetimeDays:     30,
+			UserSessionIdleTimeoutInSeconds: 3600,
+			UserSessionMaxLifetimeInSeconds: 86400,
+		}, nil).Once()
 		db.EXPECT().GetClientByIDForPolicyShare(mock.Anything, tx, int64(9)).Return(&record.Client{
 			ID:                       9,
 			ClientIdentifier:         "app-1",
@@ -576,6 +590,8 @@ func TestBindUserSessionWithOptIn_ConflictRetryStaleRefusalAndPromotion(t *testi
 			ID:                50,
 			UserID:            signingUser.ID,
 			SessionIdentifier: "sess-1",
+			Started:           now.Add(-5 * time.Minute),
+			LastAccessed:      now.Add(-5 * time.Minute),
 			AuthTime:          now.Add(-5 * time.Minute),
 			PasswordAuthTime:  now.Add(-5 * time.Minute),
 		}, nil).Once()
@@ -633,7 +649,13 @@ func TestBindUserSessionWithOptIn_ConflictRetryStaleRefusalAndPromotion(t *testi
 		boom := errors.New("disk full")
 		datamocks.ExpectRunInTransaction(db, tx)
 		db.EXPECT().GetUserByIDForUpdate(mock.Anything, tx, user.ID).Return(user, nil).Once()
-		db.EXPECT().GetSettingsByIDForShare(mock.Anything, tx, int64(1)).Return(&record.Settings{ID: 1, RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30}, nil).Once()
+		db.EXPECT().GetSettingsByIDForShare(mock.Anything, tx, int64(1)).Return(&record.Settings{
+			ID:                              1,
+			RememberBrowserEnabled:          true,
+			RememberBrowserLifetimeDays:     30,
+			UserSessionIdleTimeoutInSeconds: 3600,
+			UserSessionMaxLifetimeInSeconds: 86400,
+		}, nil).Once()
 		db.EXPECT().GetClientByIDForPolicyShare(mock.Anything, tx, int64(9)).Return(&record.Client{
 			ID:                       9,
 			ClientIdentifier:         "app-1",
@@ -648,10 +670,11 @@ func TestBindUserSessionWithOptIn_ConflictRetryStaleRefusalAndPromotion(t *testi
 			ID:                50,
 			UserID:            user.ID,
 			SessionIdentifier: "sess-1",
+			Started:           now.Add(-5 * time.Minute),
+			LastAccessed:      now.Add(-5 * time.Minute),
 			AuthTime:          now.Add(-5 * time.Minute),
 			PasswordAuthTime:  now.Add(-5 * time.Minute),
 		}, nil).Once()
-		db.EXPECT().UserSessionLoadClients(mock.Anything, tx, mock.Anything).Return(nil).Once()
 		db.EXPECT().CreateRememberedBrowser(mock.Anything, tx, mock.Anything, mock.Anything).Return(boom).Once()
 
 		mgr := NewManager(db)
@@ -681,5 +704,274 @@ func TestBindUserSessionWithOptIn_ConflictRetryStaleRefusalAndPromotion(t *testi
 		assert.Nil(t, bound)
 		assert.False(t, optInRes.Created)
 		assert.True(t, optInRes.Issued.IsZero())
+	})
+}
+
+func TestRememberedBrowserOptIn_PostWaitPasswordCapAndSessionLifetimes(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
+	otpAt := now.Add(-30 * time.Second)
+	signingUser := &record.User{
+		ID:                  20,
+		Subject:             "sub-20",
+		Enabled:             true,
+		OTPEnabled:          true,
+		OTPSecretEncrypted:  []byte("enc-20"),
+		AuthStateGeneration: 4,
+		OTPConfigGeneration: 6,
+	}
+	client := &record.Client{
+		ID:                       9,
+		ClientIdentifier:         "app-1",
+		Enabled:                  true,
+		AuthorizationCodeEnabled: true,
+		DefaultACRLevel:          record.ACRLevel2Optional,
+		AllowRememberedBrowser:   true,
+	}
+	baseSettings := func() *record.Settings {
+		return &record.Settings{
+			ID:                               1,
+			RememberBrowserEnabled:           true,
+			RememberBrowserLifetimeDays:      30,
+			UserSessionIdleTimeoutInSeconds:  900,
+			UserSessionMaxLifetimeInSeconds:  3600,
+			KeepSignedInIdleTimeoutInSeconds: 86400,
+			KeepSignedInMaxLifetimeInSeconds: 604800,
+		}
+	}
+
+	t.Run("StartNewUserSessionWithOptIn rejects expired password at post-wait sample even when gate is closed", func(t *testing.T) {
+		t.Parallel()
+		pwdAt := now.Add(-ceremony.PasswordProofMaxAge - time.Second)
+		req, optInEvidence := makeOptInEvidence(now, 30, 30, 30, signingUser.AuthStateGeneration, signingUser.OTPConfigGeneration)
+		optInEvidence.PasswordVerifiedAt = pwdAt
+		optInEvidence.OTPVerifiedAt = otpAt
+
+		db := datamocks.NewDatabase(t)
+		tx := new(sql.Tx)
+		db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), signingUser.ID).Return(signingUser, nil).Once()
+		datamocks.ExpectRunInTransaction(db, tx)
+		db.EXPECT().GetUserByIDForUpdate(mock.Anything, tx, signingUser.ID).Return(signingUser, nil).Once()
+		db.EXPECT().GetSettingsByIDForShare(mock.Anything, tx, int64(1)).Return(baseSettings(), nil).Once()
+		db.EXPECT().GetClientByIDForPolicyShare(mock.Anything, tx, client.ID).Return(client, nil).Once()
+		db.EXPECT().GetRememberedBrowsersByUserIDForUpdate(mock.Anything, tx, signingUser.ID).Return(nil, nil).Once()
+
+		mgr := NewManager(db).WithNow(func() time.Time { return now })
+		otpGen := signingUser.OTPConfigGeneration
+		sess, removed, optInRes, err := mgr.StartNewUserSessionWithOptIn(
+			context.Background(), client.ID,
+			Authentication{
+				UserID:           signingUser.ID,
+				AuthMethods:      "pwd otp",
+				ACRLevel:         record.ACRLevel2Optional,
+				AuthTime:         &otpAt,
+				PasswordAuthTime: &pwdAt,
+				OTPClaim:         otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+			},
+			signingUser.AuthStateGeneration, &otpGen,
+			Device{Identifier: "dev-1"}, "127.0.0.1", nil, baseSettings(),
+			&RememberedBrowserOptIn{
+				SettingsID: 1,
+				Policy:     rememberbrowser.ClosedSignInPolicy(true),
+				Request:    *req,
+				OptIn:      optInEvidence,
+			},
+		)
+
+		require.ErrorIs(t, err, ErrPasswordProofExpired)
+		assert.Nil(t, sess)
+		assert.Nil(t, removed)
+		assert.False(t, optInRes.Created)
+		db.AssertNotCalled(t, "CreateUserSession", mock.Anything, mock.Anything, mock.Anything)
+		db.AssertNotCalled(t, "CreateRememberedBrowser", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		db.AssertNotCalled(t, "DeleteRememberedBrowserByUserIDAndManagementID", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("StartNewUserSessionWithOptIn accepts exact 30-minute boundary at post-wait sample", func(t *testing.T) {
+		t.Parallel()
+		pwdAt := now.Add(-ceremony.PasswordProofMaxAge)
+		req, optInEvidence := makeOptInEvidence(now, 30, 30, 30, signingUser.AuthStateGeneration, signingUser.OTPConfigGeneration)
+		optInEvidence.PasswordVerifiedAt = pwdAt
+		optInEvidence.OTPVerifiedAt = otpAt
+
+		db := datamocks.NewDatabase(t)
+		tx := new(sql.Tx)
+		db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), signingUser.ID).Return(signingUser, nil).Once()
+		datamocks.ExpectRunInTransaction(db, tx)
+		db.EXPECT().GetUserByIDForUpdate(mock.Anything, tx, signingUser.ID).Return(signingUser, nil).Once()
+		db.EXPECT().GetSettingsByIDForShare(mock.Anything, tx, int64(1)).Return(baseSettings(), nil).Once()
+		db.EXPECT().GetClientByIDForPolicyShare(mock.Anything, tx, client.ID).Return(client, nil).Once()
+		db.EXPECT().GetRememberedBrowsersByUserIDForUpdate(mock.Anything, tx, signingUser.ID).Return(nil, nil).Once()
+		db.EXPECT().CreateRememberedBrowser(mock.Anything, tx, mock.Anything, mock.Anything).Return(nil).Once()
+		db.EXPECT().CreateUserSession(mock.Anything, tx, mock.Anything).Return(nil).Once()
+		db.EXPECT().CreateUserSessionClient(mock.Anything, tx, mock.Anything).Return(nil).Once()
+		db.EXPECT().GetUserSessionsByUserID(mock.Anything, tx, signingUser.ID).Return(nil, nil).Once()
+
+		mgr := NewManager(db).WithNow(func() time.Time { return now })
+		otpGen := signingUser.OTPConfigGeneration
+		sess, _, optInRes, err := mgr.StartNewUserSessionWithOptIn(
+			context.Background(), client.ID,
+			Authentication{
+				UserID:           signingUser.ID,
+				AuthMethods:      "pwd otp",
+				ACRLevel:         record.ACRLevel2Optional,
+				AuthTime:         &otpAt,
+				PasswordAuthTime: &pwdAt,
+				OTPClaim:         otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+			},
+			signingUser.AuthStateGeneration, &otpGen,
+			Device{Identifier: "dev-1"}, "127.0.0.1", nil, baseSettings(),
+			&RememberedBrowserOptIn{
+				SettingsID: 1,
+				Policy:     enabledOptInPolicy(),
+				Request:    *req,
+				OptIn:      optInEvidence,
+			},
+		)
+
+		require.NoError(t, err)
+		require.NotNil(t, sess)
+		assert.True(t, optInRes.Created)
+		optInRes.Discard()
+	})
+
+	t.Run("BindUserSessionWithOptIn rejects expired password at post-wait sample with zero writes", func(t *testing.T) {
+		t.Parallel()
+		pwdAt := now.Add(-ceremony.PasswordProofMaxAge - time.Second)
+		req, optInEvidence := makeOptInEvidence(now, 30, 30, 30, signingUser.AuthStateGeneration, signingUser.OTPConfigGeneration)
+		optInEvidence.PasswordVerifiedAt = pwdAt
+		optInEvidence.OTPVerifiedAt = otpAt
+
+		db := datamocks.NewDatabase(t)
+		tx := new(sql.Tx)
+		datamocks.ExpectRunInTransaction(db, tx)
+		db.EXPECT().GetUserByIDForUpdate(mock.Anything, tx, signingUser.ID).Return(signingUser, nil).Once()
+		db.EXPECT().GetSettingsByIDForShare(mock.Anything, tx, int64(1)).Return(baseSettings(), nil).Once()
+		db.EXPECT().GetClientByIDForPolicyShare(mock.Anything, tx, client.ID).Return(client, nil).Once()
+		db.EXPECT().GetRememberedBrowsersByUserIDForUpdate(mock.Anything, tx, signingUser.ID).Return(nil, nil).Once()
+		db.EXPECT().AcquireUserSessionRow(mock.Anything, tx, "sess-1").Return(true, nil).Once()
+		db.EXPECT().GetUserSessionBySessionIdentifier(mock.Anything, tx, "sess-1").Return(&record.UserSession{
+			ID:                  50,
+			UserID:              signingUser.ID,
+			SessionIdentifier:   "sess-1",
+			Started:             now.Add(-40 * time.Minute),
+			LastAccessed:        now.Add(-5 * time.Minute),
+			AuthTime:            now.Add(-40 * time.Minute),
+			PasswordAuthTime:    now.Add(-40 * time.Minute),
+			AuthStateGeneration: signingUser.AuthStateGeneration,
+		}, nil).Once()
+
+		mgr := NewManager(db).WithNow(func() time.Time { return now })
+		otpGen := signingUser.OTPConfigGeneration
+		bound, optInRes, err := mgr.BindUserSessionWithOptIn(
+			context.Background(), "sess-1", client.ID,
+			Authentication{
+				UserID:           signingUser.ID,
+				AuthMethods:      "pwd otp",
+				ACRLevel:         record.ACRLevel2Optional,
+				AuthTime:         &otpAt,
+				PasswordAuthTime: &pwdAt,
+				OTPClaim:         otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+			},
+			true, &otpGen, "127.0.0.1",
+			&RememberedBrowserOptIn{
+				SettingsID: 1,
+				Policy:     enabledOptInPolicy(),
+				Request:    *req,
+				OptIn:      optInEvidence,
+			},
+		)
+
+		require.ErrorIs(t, err, ErrPasswordProofExpired)
+		assert.Nil(t, bound)
+		assert.False(t, optInRes.Created)
+		db.AssertNotCalled(t, "UpdateUserSession", mock.Anything, mock.Anything, mock.Anything)
+		db.AssertNotCalled(t, "CreateRememberedBrowser", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("BindUserSessionWithOptIn rejects idle-expired or proposed-lifetime-expired unmodified session", func(t *testing.T) {
+		t.Parallel()
+
+		for _, tc := range []struct {
+			name             string
+			existingSession  *record.UserSession
+			nextKeepSignedIn bool
+		}{
+			{
+				name: "existing idle expired even when proposed KeepSignedIn would lengthen idle timeout",
+				existingSession: &record.UserSession{
+					ID:                  51,
+					UserID:              signingUser.ID,
+					SessionIdentifier:   "sess-51",
+					Started:             now.Add(-20 * time.Minute),
+					LastAccessed:        now.Add(-15*time.Minute - time.Second),
+					AuthTime:            now.Add(-20 * time.Minute),
+					PasswordAuthTime:    now.Add(-20 * time.Minute),
+					KeepSignedIn:        false,
+					AuthStateGeneration: signingUser.AuthStateGeneration,
+				},
+				nextKeepSignedIn: true,
+			},
+			{
+				name: "valid under existing KeepSignedIn=true but past regular max lifetime when proposed KeepSignedIn=false",
+				existingSession: &record.UserSession{
+					ID:                  52,
+					UserID:              signingUser.ID,
+					SessionIdentifier:   "sess-52",
+					Started:             now.Add(-2 * time.Hour),
+					LastAccessed:        now.Add(-5 * time.Minute),
+					AuthTime:            now.Add(-2 * time.Hour),
+					PasswordAuthTime:    now.Add(-2 * time.Hour),
+					KeepSignedIn:        true,
+					AuthStateGeneration: signingUser.AuthStateGeneration,
+				},
+				nextKeepSignedIn: false,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				pwdAt := now.Add(-2 * time.Minute)
+				req, optInEvidence := makeOptInEvidence(now, 30, 30, 30, signingUser.AuthStateGeneration, signingUser.OTPConfigGeneration)
+
+				db := datamocks.NewDatabase(t)
+				tx := new(sql.Tx)
+				datamocks.ExpectRunInTransaction(db, tx)
+				db.EXPECT().GetUserByIDForUpdate(mock.Anything, tx, signingUser.ID).Return(signingUser, nil).Once()
+				db.EXPECT().GetSettingsByIDForShare(mock.Anything, tx, int64(1)).Return(baseSettings(), nil).Once()
+				db.EXPECT().GetClientByIDForPolicyShare(mock.Anything, tx, client.ID).Return(client, nil).Once()
+				db.EXPECT().GetRememberedBrowsersByUserIDForUpdate(mock.Anything, tx, signingUser.ID).Return(nil, nil).Once()
+				db.EXPECT().AcquireUserSessionRow(mock.Anything, tx, tc.existingSession.SessionIdentifier).Return(true, nil).Once()
+				db.EXPECT().GetUserSessionBySessionIdentifier(mock.Anything, tx, tc.existingSession.SessionIdentifier).Return(tc.existingSession, nil).Once()
+
+				mgr := NewManager(db).WithNow(func() time.Time { return now })
+				otpGen := signingUser.OTPConfigGeneration
+				bound, optInRes, err := mgr.BindUserSessionWithOptIn(
+					context.Background(), tc.existingSession.SessionIdentifier, client.ID,
+					Authentication{
+						UserID:           signingUser.ID,
+						AuthMethods:      "pwd otp",
+						ACRLevel:         record.ACRLevel2Optional,
+						AuthTime:         &otpAt,
+						PasswordAuthTime: &pwdAt,
+						KeepSignedIn:     tc.nextKeepSignedIn,
+						OTPClaim:         otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+					},
+					true, &otpGen, "127.0.0.1",
+					&RememberedBrowserOptIn{
+						SettingsID: 1,
+						Policy:     enabledOptInPolicy(),
+						Request:    *req,
+						OptIn:      optInEvidence,
+					},
+				)
+
+				require.ErrorIs(t, err, ErrRememberedBrowserSessionInvalid)
+				assert.Nil(t, bound)
+				assert.False(t, optInRes.Created)
+				db.AssertNotCalled(t, "UpdateUserSession", mock.Anything, mock.Anything, mock.Anything)
+				db.AssertNotCalled(t, "CreateRememberedBrowser", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+			})
+		}
 	})
 }

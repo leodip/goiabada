@@ -150,10 +150,11 @@ func (o *ConsentPrompt) Run(ctx context.Context, browser stepProofBrowser, setti
 		}}, nil
 	}
 
+	transition := captureRememberedBrowserTransition(authContext)
 	authContext.AuthState = ceremony.AuthStateReadyToIssueCode
 	return ConsentPromptResult{
 		NextStep: "/auth/issue",
-		SaveErr:  browser.SaveAuthContext(authContext),
+		SaveErr:  saveStepTransition(browser, transition, authContext),
 	}, nil
 }
 
@@ -315,6 +316,7 @@ func (o *ConsentSubmission) Run(ctx context.Context, browser consentSubmissionBr
 	if err != nil {
 		return ConsentSubmissionResult{}, err
 	}
+	transition := captureRememberedBrowserTransition(authContext)
 	authContext.ConsentedScope = consent.Scope
 
 	o.auditLogger.Log(ctx, audit.EventSavedConsent, map[string]interface{}{
@@ -326,6 +328,6 @@ func (o *ConsentSubmission) Run(ctx context.Context, browser consentSubmissionBr
 	authContext.AuthState = ceremony.AuthStateReadyToIssueCode
 	return ConsentSubmissionResult{
 		NextStep: "/auth/issue",
-		SaveErr:  browser.SaveAuthContext(authContext),
+		SaveErr:  saveStepTransition(browser, transition, authContext),
 	}, nil
 }

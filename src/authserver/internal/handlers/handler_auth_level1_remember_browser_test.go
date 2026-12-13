@@ -3,6 +3,7 @@ package handlers
 import (
 	"database/sql"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -325,9 +326,7 @@ func TestHandleAuthLevel1CompletedGet_RememberBrowserSSO(t *testing.T) {
 
 		require.Equal(t, http.StatusFound, rr.Code)
 		assert.Equal(t, testCeremonyID, assertStepLocation(t, rr.Header().Get("Location"), "/auth/level2"))
-		assert.NotContains(t, logs.Text(), validRawSecret)
-		assert.NotContains(t, logs.Text(), validSecret.Digest().String())
-		assert.Contains(t, logs.Text(), "unable to look up remembered-browser entry for optional reuse")
+		assertRedactedRememberBrowserLog(t, logs, slog.LevelWarn, user.ID, validRawSecret, independentSHA256Hex(validRawSecret), mgmtID)
 	})
 
 	t.Run("proof-first routing restarts expired session and refuses disabled user before remembered-browser lookup", func(t *testing.T) {

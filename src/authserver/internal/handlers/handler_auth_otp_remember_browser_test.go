@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/accountnotice"
+	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	handlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/mocks"
@@ -554,7 +555,114 @@ func TestHandleAuthOTPPost_RememberBrowserOptInAndRefusals(t *testing.T) {
 			assert.NotEmpty(t, nextOfferID)
 			assert.Equal(t, nextOfferID, renderedBind["rememberBrowserOffer"])
 			assert.Equal(t, "Remember this browser for 30 days", renderedBind["rememberBrowserLabel"])
+			assert.NotContains(t, renderedBind, "rememberBrowser")
 		})
+
+		for _, refusal := range []struct {
+			name            string
+			initialOfferID  string
+			code            func(t *testing.T, seed string) string
+			wantAuditDetail func(userID int64) map[string]interface{}
+		}{
+			{
+				name:           "non-locking wrong code mints fresh offer and clears choice",
+				initialOfferID: "offer-before-wrong",
+				code: func(t *testing.T, seed string) string {
+					t.Helper()
+					for _, candidate := range []string{"000000", "111111", "222222", "333333"} {
+						if candidate != otptest.Code(t, seed, now) &&
+							candidate != otptest.Code(t, seed, now.Add(-30*time.Second)) &&
+							candidate != otptest.Code(t, seed, now.Add(30*time.Second)) {
+							return candidate
+						}
+					}
+					t.Fatal("failed to pick distinct wrong OTP code")
+					return ""
+				},
+				wantAuditDetail: func(userID int64) map[string]interface{} {
+					return map[string]interface{}{"user_id": userID}
+				},
+			},
+			{
+				name:           "clock-ahead code mints fresh offer and clears choice",
+				initialOfferID: "offer-before-clock-ahead",
+				code: func(t *testing.T, seed string) string {
+					t.Helper()
+					return otptest.Code(t, seed, now.Add(30*time.Second))
+				},
+				wantAuditDetail: func(userID int64) map[string]interface{} {
+					return map[string]interface{}{"user_id": userID, "reason": audit.AuthFailedOTPClockAhead}
+				},
+			},
+		} {
+			t.Run(refusal.name, func(t *testing.T) {
+				t.Parallel()
+				user, seed := newEnrolledOTPUserForRememberBrowser(t)
+				ac := newEligibleOTPRememberBrowserContext(now, 30, user)
+				ac.RememberBrowserOffer = &ceremony.RememberBrowserOffer{OfferID: refusal.initialOfferID, DisplayedDays: 30}
+				expectedBefore, ok := ac.RememberBrowserExpectation()
+				require.True(t, ok)
+
+				db := datamocks.NewDatabase(t)
+				store := handlersmocks.NewCeremonyStore(t)
+				renderer := handlersmocks.NewPageRenderer(t)
+				auditLog := handlersmocks.NewAuditLogger(t)
+				sessions := handlersmocks.NewUserSessionManager(t)
+
+				store.EXPECT().GetAuthContext(mock.Anything).Return(ac, nil).Once()
+				db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
+				tx := new(sql.Tx)
+				datamocks.ExpectRunInTransaction(db, tx)
+				db.EXPECT().IncrementUserOTPConsecutiveFailures(mock.Anything, tx, user.ID, user.OTPConfigGeneration).Return(false, nil).Once()
+				auditLog.EXPECT().Log(mock.Anything, audit.EventAuthFailedOTP, refusal.wantAuditDetail(user.ID)).Once()
+				db.EXPECT().GetClientByClientIdentifier(mock.Anything, (*sql.Tx)(nil), "app-1").Return(newEligibleRememberBrowserClient(true), nil).Once()
+
+				var nextOfferID string
+				store.EXPECT().SaveAuthContextIfExpected(mock.Anything, mock.Anything, expectedBefore, mock.MatchedBy(func(got *ceremony.AuthContext) bool {
+					if got.RememberBrowserOffer == nil || got.RememberBrowserOffer.OfferID == refusal.initialOfferID {
+						return false
+					}
+					if got.RememberBrowserOptIn != nil {
+						return false
+					}
+					nextOfferID = got.RememberBrowserOffer.OfferID
+					return got.RememberBrowserOffer.DisplayedDays == 30
+				})).Return(nil).Once()
+
+				var renderedBind map[string]interface{}
+				renderer.EXPECT().RenderTemplate(mock.Anything, mock.Anything, "/layouts/auth_layout.html", "/auth_otp.html", mock.MatchedBy(func(b map[string]interface{}) bool {
+					renderedBind = b
+					return true
+				})).Return(nil).Once()
+
+				handler := buildAuthOTPPost(authOTPPostDeps{
+					pageRenderer:       renderer,
+					ceremonyStore:      store,
+					userSessionManager: sessions,
+					database:           db,
+					auditLogger:        auditLog,
+					rememberBrowser:    enabledRememberBrowserHTTPSPolicy(),
+					now:                func() time.Time { return now },
+				})
+
+				body := url.Values{
+					"ceremonyId":           {ac.Request().CeremonyID},
+					"otp":                  {refusal.code(t, seed)},
+					"rememberBrowser":      {"yes"},
+					"rememberBrowserOffer": {refusal.initialOfferID},
+				}.Encode()
+				req := httptest.NewRequest(http.MethodPost, "/auth/otp", strings.NewReader(body))
+				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+				req = req.WithContext(i18n.WithLocale(reqctx.WithSettings(req.Context(), newEligibleRememberBrowserSettings(true, 30)), true, "en"))
+				rr := httptest.NewRecorder()
+				handler.ServeHTTP(rr, req)
+
+				assert.NotEmpty(t, nextOfferID)
+				assert.Equal(t, nextOfferID, renderedBind["rememberBrowserOffer"])
+				assert.Equal(t, "Remember this browser for 30 days", renderedBind["rememberBrowserLabel"])
+				assert.NotContains(t, renderedBind, "rememberBrowser")
+			})
+		}
 
 		t.Run("lockout refusal invalidates obsolete offer and still delivers lockout notice", func(t *testing.T) {
 			t.Parallel()

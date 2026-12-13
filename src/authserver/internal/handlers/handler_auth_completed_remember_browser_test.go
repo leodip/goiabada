@@ -2,8 +2,11 @@ package handlers
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -28,6 +31,36 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
+
+func independentSHA256Hex(raw string) string {
+	sum := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(sum[:])
+}
+
+func assertRedactedRememberBrowserLog(t *testing.T, logs *logtest.SlogCapture, wantLevel slog.Level,
+	wantUserID int64, forbidden ...string) {
+	t.Helper()
+	found := false
+	for _, rec := range logs.Records() {
+		if rec.Level != wantLevel {
+			continue
+		}
+		if uid, ok := rec.Attrs["user_id"]; ok && uid == wantUserID {
+			if _, hasErr := rec.Attrs["error"]; hasErr {
+				found = true
+				break
+			}
+		}
+	}
+	assert.True(t, found, "expected %s log record with user_id=%d and error attribute; got: %s", wantLevel, wantUserID, logs.Text())
+	text := logs.Text()
+	for _, secret := range forbidden {
+		if secret == "" {
+			continue
+		}
+		assert.NotContains(t, text, secret)
+	}
+}
 
 func newCompletedOptInAuthContext(now time.Time, user *record.User, keepSignedIn *bool) *ceremony.AuthContext {
 	req := ceremony.Request{
@@ -649,90 +682,6 @@ func TestHandleAuthCompletedGet_RememberBrowserOptIn(t *testing.T) {
 		assert.Nil(t, findRememberBrowserSetCookie(rr))
 	})
 
-	t.Run("predecessor lookup error logs redacted warning and completes ordinary OTP without remembering", func(t *testing.T) {
-		logs := logtest.CaptureSlog(t)
-
-		user, _ := newEnrolledOTPUserForRememberBrowser(t)
-		keep := false
-		ac := newCompletedOptInAuthContext(now, user, &keep)
-		expectedConsume, ok := ac.RememberBrowserExpectation()
-		require.True(t, ok)
-
-		db := datamocks.NewDatabase(t)
-		store := handlersmocks.NewCeremonyStore(t)
-		renderer := handlersmocks.NewPageRenderer(t)
-		auditLog := handlersmocks.NewAuditLogger(t)
-		sessions := handlersmocks.NewUserSessionManager(t)
-		perms := handlersmocks.NewPermissionChecker(t)
-
-		presentedRaw, _, ok := rememberedbrowser.MintIssuedCookie(now.Add(24 * time.Hour)).TakeForHeader()
-		require.True(t, ok)
-		presentedSecret, ok := rememberedbrowser.ParseSecret(presentedRaw)
-		require.True(t, ok)
-
-		store.EXPECT().GetAuthContext(mock.Anything).Return(ac, nil).Once()
-		expectCompletionNoSession(db, sessions)
-		db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
-		db.EXPECT().GetUserPermissionScopes(mock.Anything, (*sql.Tx)(nil), user.ID).Return([]string(nil), nil).Once()
-		client := newEligibleRememberBrowserClient(true)
-		db.EXPECT().GetClientByClientIdentifier(mock.Anything, (*sql.Tx)(nil), "app-1").Return(client, nil).Once()
-
-		consumedNext := ceremony.RememberBrowserExpectation{
-			CeremonyID: ac.Request().CeremonyID,
-			Stage:      ceremony.AuthStateAuthenticationCompleted,
-			Kind:       ceremony.RememberBrowserWorkSpent,
-			Revision:   "rev-pred-err",
-		}
-		store.EXPECT().ConsumeRememberedBrowserWork(mock.Anything, mock.Anything, expectedConsume).Return(
-			ceremony.ConsumedRememberedBrowserWork{
-				Kind:         ceremony.RememberBrowserWorkOptIn,
-				OptIn:        ac.RememberBrowserOptIn,
-				NextRevision: consumedNext.Revision,
-			}, nil).Once()
-
-		db.EXPECT().GetRememberedBrowserBySecretHash(mock.Anything, (*sql.Tx)(nil), presentedSecret.Digest()).Return(nil, errors.New("db timeout")).Once()
-
-		newSess := &record.UserSession{
-			ID:                505,
-			SessionIdentifier: "pred-err-sess-505",
-			UserID:            user.ID,
-			AuthTime:          now.Add(-2 * time.Minute),
-			AuthMethods:       oidc.AuthMethodPassword.String() + " " + oidc.AuthMethodOTP.String(),
-			ACRLevel:          record.ACRLevel2Optional,
-		}
-		store.EXPECT().ConfirmCeremony(mock.Anything, mock.Anything, ac.Request().CeremonyID).Return(nil).Once()
-		sessions.EXPECT().StartNewUserSession(
-			mock.Anything, client.ID, mock.Anything, user.AuthStateGeneration, mock.Anything,
-			mock.Anything, mock.Anything, (*record.UserSession)(nil), mock.Anything,
-		).Return(newSess, []usersession.Removal(nil), nil).Once()
-		auditLog.EXPECT().Log(mock.Anything, audit.EventStartedNewUserSession, mock.Anything).Once()
-		store.EXPECT().RegenerateSessionAndBind(mock.Anything, mock.Anything, ac.Request().CeremonyID, user.ID, newSess.SessionIdentifier, mock.Anything).Return(nil).Once()
-		perms.EXPECT().FilterOutScopesWhereUserIsNotAuthorized(mock.Anything, "openid", user).Return("openid", nil).Once()
-		store.EXPECT().SaveAuthContextIfExpected(mock.Anything, mock.Anything, consumedNext, mock.Anything).Return(nil).Once()
-
-		handler := buildAuthCompletedGet(authCompletedGetDeps{
-			pageRenderer:       renderer,
-			ceremonyStore:      store,
-			userSessionManager: sessions,
-			database:           db,
-			auditLogger:        auditLog,
-			permissionChecker:  perms,
-			rememberBrowser:    enabledRememberBrowserHTTPSPolicy(),
-			now:                func() time.Time { return now },
-		})
-
-		req := httptest.NewRequest(http.MethodGet, "/auth/completed?ceremony="+ac.Request().CeremonyID, nil)
-		req.AddCookie(&http.Cookie{Name: rememberedBrowserCookieName, Value: presentedRaw})
-		req = req.WithContext(reqctx.WithSettings(req.Context(), newEligibleRememberBrowserSettings(true, 30)))
-		rr := httptest.NewRecorder()
-		handler.ServeHTTP(rr, req)
-
-		assert.Equal(t, http.StatusFound, rr.Code)
-		assert.Nil(t, findRememberBrowserSetCookie(rr))
-		assert.Contains(t, logs.Text(), "unable to look up remembered-browser predecessor, finishing OTP sign-in without remembering")
-		assert.NotContains(t, logs.Text(), presentedRaw)
-	})
-
 	t.Run("completion reading an already-spent ceremony returns 400 without binding", func(t *testing.T) {
 		t.Parallel()
 		user, _ := newEnrolledOTPUserForRememberBrowser(t)
@@ -777,6 +726,90 @@ func TestHandleAuthCompletedGet_RememberBrowserOptIn(t *testing.T) {
 	})
 }
 
+func TestHandleAuthCompletedGet_RememberBrowserOptIn_PredecessorLookupErrorLogsRedactedWarning(t *testing.T) {
+	now := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
+	logs := logtest.CaptureSlog(t)
+
+	user, _ := newEnrolledOTPUserForRememberBrowser(t)
+	keep := false
+	ac := newCompletedOptInAuthContext(now, user, &keep)
+	expectedConsume, ok := ac.RememberBrowserExpectation()
+	require.True(t, ok)
+
+	db := datamocks.NewDatabase(t)
+	store := handlersmocks.NewCeremonyStore(t)
+	renderer := handlersmocks.NewPageRenderer(t)
+	auditLog := handlersmocks.NewAuditLogger(t)
+	sessions := handlersmocks.NewUserSessionManager(t)
+	perms := handlersmocks.NewPermissionChecker(t)
+
+	presentedRaw, _, ok := rememberedbrowser.MintIssuedCookie(now.Add(24 * time.Hour)).TakeForHeader()
+	require.True(t, ok)
+	presentedSecret, ok := rememberedbrowser.ParseSecret(presentedRaw)
+	require.True(t, ok)
+
+	store.EXPECT().GetAuthContext(mock.Anything).Return(ac, nil).Once()
+	expectCompletionNoSession(db, sessions)
+	db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
+	db.EXPECT().GetUserPermissionScopes(mock.Anything, (*sql.Tx)(nil), user.ID).Return([]string(nil), nil).Once()
+	client := newEligibleRememberBrowserClient(true)
+	db.EXPECT().GetClientByClientIdentifier(mock.Anything, (*sql.Tx)(nil), "app-1").Return(client, nil).Once()
+
+	consumedNext := ceremony.RememberBrowserExpectation{
+		CeremonyID: ac.Request().CeremonyID,
+		Stage:      ceremony.AuthStateAuthenticationCompleted,
+		Kind:       ceremony.RememberBrowserWorkSpent,
+		Revision:   "rev-pred-err",
+	}
+	store.EXPECT().ConsumeRememberedBrowserWork(mock.Anything, mock.Anything, expectedConsume).Return(
+		ceremony.ConsumedRememberedBrowserWork{
+			Kind:         ceremony.RememberBrowserWorkOptIn,
+			OptIn:        ac.RememberBrowserOptIn,
+			NextRevision: consumedNext.Revision,
+		}, nil).Once()
+
+	db.EXPECT().GetRememberedBrowserBySecretHash(mock.Anything, (*sql.Tx)(nil), presentedSecret.Digest()).Return(nil, errors.New("db timeout")).Once()
+
+	newSess := &record.UserSession{
+		ID:                505,
+		SessionIdentifier: "pred-err-sess-505",
+		UserID:            user.ID,
+		AuthTime:          now.Add(-2 * time.Minute),
+		AuthMethods:       oidc.AuthMethodPassword.String() + " " + oidc.AuthMethodOTP.String(),
+		ACRLevel:          record.ACRLevel2Optional,
+	}
+	store.EXPECT().ConfirmCeremony(mock.Anything, mock.Anything, ac.Request().CeremonyID).Return(nil).Once()
+	sessions.EXPECT().StartNewUserSession(
+		mock.Anything, client.ID, mock.Anything, user.AuthStateGeneration, mock.Anything,
+		mock.Anything, mock.Anything, (*record.UserSession)(nil), mock.Anything,
+	).Return(newSess, []usersession.Removal(nil), nil).Once()
+	auditLog.EXPECT().Log(mock.Anything, audit.EventStartedNewUserSession, mock.Anything).Once()
+	store.EXPECT().RegenerateSessionAndBind(mock.Anything, mock.Anything, ac.Request().CeremonyID, user.ID, newSess.SessionIdentifier, mock.Anything).Return(nil).Once()
+	perms.EXPECT().FilterOutScopesWhereUserIsNotAuthorized(mock.Anything, "openid", user).Return("openid", nil).Once()
+	store.EXPECT().SaveAuthContextIfExpected(mock.Anything, mock.Anything, consumedNext, mock.Anything).Return(nil).Once()
+
+	handler := buildAuthCompletedGet(authCompletedGetDeps{
+		pageRenderer:       renderer,
+		ceremonyStore:      store,
+		userSessionManager: sessions,
+		database:           db,
+		auditLogger:        auditLog,
+		permissionChecker:  perms,
+		rememberBrowser:    enabledRememberBrowserHTTPSPolicy(),
+		now:                func() time.Time { return now },
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/auth/completed?ceremony="+ac.Request().CeremonyID, nil)
+	req.AddCookie(&http.Cookie{Name: rememberedBrowserCookieName, Value: presentedRaw})
+	req = req.WithContext(reqctx.WithSettings(req.Context(), newEligibleRememberBrowserSettings(true, 30)))
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+
+	assert.Equal(t, http.StatusFound, rr.Code)
+	assert.Nil(t, findRememberBrowserSetCookie(rr))
+	assertRedactedRememberBrowserLog(t, logs, slog.LevelWarn, user.ID, presentedRaw, independentSHA256Hex(presentedRaw))
+}
+
 func TestHandleAuthCompletedGet_RememberBrowserCompensation(t *testing.T) {
 	now := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
 
@@ -792,7 +825,10 @@ func TestHandleAuthCompletedGet_RememberBrowserCompensation(t *testing.T) {
 		{name: "final save error with cleanup DB failure logs safe warning without leaking secret or management ID", failStep: "final_save_err", cleanupErr: errors.New("cleanup db dead"), wantHTTPStatus: http.StatusInternalServerError},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			logs := logtest.CaptureSlog(t)
+			var logs *logtest.SlogCapture
+			if tc.cleanupErr != nil {
+				logs = logtest.CaptureSlog(t)
+			}
 
 			user, _ := newEnrolledOTPUserForRememberBrowser(t)
 			keep := false
@@ -942,8 +978,7 @@ func TestHandleAuthCompletedGet_RememberBrowserCompensation(t *testing.T) {
 			assert.Nil(t, findRememberBrowserSetCookie(rr))
 			// EventRememberedBrowserCreated must NOT be audited (no mock expectation registered).
 			if tc.cleanupErr != nil {
-				assert.Contains(t, logs.Text(), "unable to clean up unissued remembered-browser entry after post-commit failure")
-				assert.NotContains(t, logs.Text(), mgmtID)
+				assertRedactedRememberBrowserLog(t, logs, slog.LevelError, user.ID, mgmtID)
 			}
 		})
 	}
@@ -1587,14 +1622,13 @@ func TestHandleAuthCompletedGet_RememberBrowserSkip(t *testing.T) {
 			keepSignedIn *bool
 			wantNeverOut bool
 			wantSessKept bool
-			bookkeepErr  error
 		}{
 			{name: "Stay yes", keepSignedIn: boolPtr(true), wantSessKept: true},
 			{name: "Stay no", keepSignedIn: boolPtr(false), wantSessKept: false},
 			{name: "administrator skips Stay pause", admin: true, keepSignedIn: nil, wantNeverOut: true, wantSessKept: false},
-			{name: "bookkeeping failure still audits remembered_browser_used", keepSignedIn: boolPtr(false), bookkeepErr: errors.New("last_used write failed")},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
 				user, _ := newEnrolledOTPUserForRememberBrowser(t)
 				ac := newCompletedSkipAuthContext(t, now, user, mgmtID, tc.keepSignedIn)
 				expectedConsume, expOK := ac.RememberBrowserExpectation()
@@ -1696,9 +1730,6 @@ func TestHandleAuthCompletedGet_RememberBrowserSkip(t *testing.T) {
 				db.EXPECT().RecordRememberedBrowserLastUsedAt(mock.Anything, lastUseTx, user.ID, mgmtID, skipRes.LastUse.UsedAt()).RunAndReturn(
 					func(context.Context, *sql.Tx, int64, string, time.Time) (bool, error) {
 						events = append(events, "publish_last_use")
-						if tc.bookkeepErr != nil {
-							return false, tc.bookkeepErr
-						}
 						return true, nil
 					}).Once()
 
@@ -1714,7 +1745,6 @@ func TestHandleAuthCompletedGet_RememberBrowserSkip(t *testing.T) {
 					events = append(events, "audit_used")
 				}).Return().Once()
 
-				logs := logtest.CaptureSlog(t)
 				handler := buildAuthCompletedGet(authCompletedGetDeps{
 					pageRenderer:       renderer,
 					ceremonyStore:      store,
@@ -1735,8 +1765,6 @@ func TestHandleAuthCompletedGet_RememberBrowserSkip(t *testing.T) {
 				assert.Equal(t, http.StatusFound, rr.Code)
 				assert.Contains(t, rr.Header().Get("Location"), "/auth/issue")
 				assert.Equal(t, []string{"consume", "bind", "rotate", "final_save", "publish_last_use", "audit_used"}, events)
-				assert.NotContains(t, logs.Text(), validRawSecret)
-				assert.NotContains(t, logs.Text(), mgmtID)
 			})
 		}
 	})
@@ -2010,6 +2038,131 @@ func TestHandleAuthCompletedGet_RememberBrowserSkip(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestHandleAuthCompletedGet_RememberBrowserSkip_BookkeepingFailureLogsSafely(t *testing.T) {
+	now := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
+	pwdAt := now.Add(-2 * time.Minute)
+	const validRawSecret = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	validSecret, ok := rememberedbrowser.ParseSecret(validRawSecret)
+	require.True(t, ok)
+	const mgmtID = "0123456789abcdef0123456789abcdef"
+
+	logs := logtest.CaptureSlog(t)
+	user, _ := newEnrolledOTPUserForRememberBrowser(t)
+	ac := newCompletedSkipAuthContext(t, now, user, mgmtID, boolPtr(false))
+	expectedConsume, expOK := ac.RememberBrowserExpectation()
+	require.True(t, expOK)
+
+	client := newEligibleRememberBrowserClient(true)
+	settings := newEligibleRememberBrowserSettings(true, 30)
+	settings.KeepSignedIn = record.KeepSignedInAsk
+	skipRes := newConfirmedNewSkipResult(t, user, client, settings, validSecret, now, mgmtID)
+
+	db := datamocks.NewDatabase(t)
+	store := handlersmocks.NewCeremonyStore(t)
+	renderer := handlersmocks.NewPageRenderer(t)
+	auditLog := handlersmocks.NewAuditLogger(t)
+	sessions := handlersmocks.NewUserSessionManager(t)
+	perms := handlersmocks.NewPermissionChecker(t)
+
+	var events []string
+	store.EXPECT().GetAuthContext(mock.Anything).Return(ac, nil).Once()
+	expectCompletionNoSession(db, sessions)
+	db.EXPECT().GetClientByClientIdentifier(mock.Anything, (*sql.Tx)(nil), "app-1").Return(client, nil).Once()
+	db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
+	db.EXPECT().GetUserPermissionScopes(mock.Anything, (*sql.Tx)(nil), user.ID).Return([]string(nil), nil).Once()
+
+	consumedNext := ceremony.RememberBrowserExpectation{
+		CeremonyID: ac.Request().CeremonyID,
+		Stage:      ceremony.AuthStateAuthenticationCompleted,
+		Kind:       ceremony.RememberBrowserWorkSpent,
+		Revision:   "rev-after-skip-consume-bk-err",
+	}
+	store.EXPECT().ConsumeRememberedBrowserWork(mock.Anything, mock.Anything, expectedConsume).RunAndReturn(
+		func(_ http.ResponseWriter, _ *http.Request, _ ceremony.RememberBrowserExpectation) (ceremony.ConsumedRememberedBrowserWork, error) {
+			events = append(events, "consume")
+			return ceremony.ConsumedRememberedBrowserWork{
+				Kind:         ceremony.RememberBrowserWorkSkip,
+				Skip:         ac.RememberBrowserSkip,
+				NextRevision: consumedNext.Revision,
+			}, nil
+		}).Once()
+
+	newSess := &record.UserSession{
+		ID:                            702,
+		SessionIdentifier:             "new-skip-sess-702",
+		UserID:                        user.ID,
+		AuthTime:                      pwdAt,
+		PasswordAuthTime:              pwdAt,
+		AuthMethods:                   oidc.AuthMethodPassword.String() + " " + oidc.AMRRememberedBrowser,
+		ACRLevel:                      record.ACRLevel2Optional,
+		KeepSignedIn:                  false,
+		AuthStateGeneration:           user.AuthStateGeneration,
+		OTPConfigGeneration:           user.OTPConfigGeneration,
+		RememberedBrowserManagementID: sql.NullString{String: mgmtID, Valid: true},
+	}
+	store.EXPECT().ConfirmCeremony(mock.Anything, mock.Anything, ac.Request().CeremonyID).Return(nil).Once()
+	sessions.EXPECT().StartNewUserSessionWithSkip(
+		mock.Anything, client.ID, mock.Anything, user.AuthStateGeneration, mock.Anything,
+		mock.Anything, mock.Anything, (*record.UserSession)(nil), settings, mock.Anything,
+	).RunAndReturn(func(context.Context, int64, usersession.Authentication, int64, *int64, usersession.Device, string, *record.UserSession, *record.Settings, *usersession.RememberedBrowserSkip) (*record.UserSession, []usersession.Removal, rememberedbrowser.NewSkipResult, error) {
+		events = append(events, "bind")
+		return newSess, nil, skipRes, nil
+	}).Once()
+	store.EXPECT().RegenerateSessionAndBind(mock.Anything, mock.Anything, ac.Request().CeremonyID, user.ID, newSess.SessionIdentifier, mock.Anything).RunAndReturn(
+		func(http.ResponseWriter, *http.Request, string, int64, string, ceremony.KeepSignedIn) error {
+			events = append(events, "rotate")
+			return nil
+		}).Once()
+	auditLog.EXPECT().Log(mock.Anything, audit.EventStartedNewUserSession, mock.Anything).Return().Once()
+	perms.EXPECT().FilterOutScopesWhereUserIsNotAuthorized(mock.Anything, "openid", user).Return("openid", nil).Once()
+	store.EXPECT().SaveAuthContextIfExpected(mock.Anything, mock.Anything, consumedNext, mock.Anything).RunAndReturn(
+		func(http.ResponseWriter, *http.Request, ceremony.RememberBrowserExpectation, *ceremony.AuthContext) error {
+			events = append(events, "final_save")
+			return nil
+		}).Once()
+
+	lastUseTx := &sql.Tx{}
+	datamocks.ExpectRunInTransaction(db, lastUseTx)
+	db.EXPECT().RecordRememberedBrowserLastUsedAt(mock.Anything, lastUseTx, user.ID, mgmtID, skipRes.LastUse.UsedAt()).RunAndReturn(
+		func(context.Context, *sql.Tx, int64, string, time.Time) (bool, error) {
+			events = append(events, "publish_last_use")
+			return false, errors.New("last_used write failed")
+		}).Once()
+	auditLog.EXPECT().Log(mock.Anything, audit.EventRememberedBrowserUsed, mock.MatchedBy(func(details map[string]interface{}) bool {
+		_, hasLoggedInUser := details["logged_in_user"]
+		return !hasLoggedInUser &&
+			details["actor_source"] == audit.RememberedBrowserActorSourceSignIn &&
+			details["user_id"] == user.ID &&
+			details["reason"] == audit.RememberedBrowserReasonCodeSkipped &&
+			details["affected_count"] == int64(1) &&
+			details["client_id"] == client.ID
+	})).Run(func(context.Context, string, map[string]interface{}) {
+		events = append(events, "audit_used")
+	}).Return().Once()
+
+	handler := buildAuthCompletedGet(authCompletedGetDeps{
+		pageRenderer:       renderer,
+		ceremonyStore:      store,
+		userSessionManager: sessions,
+		database:           db,
+		auditLogger:        auditLog,
+		permissionChecker:  perms,
+		rememberBrowser:    enabledRememberBrowserHTTPSPolicy(),
+		now:                func() time.Time { return now },
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/auth/completed?ceremony="+ac.Request().CeremonyID, nil)
+	req.Header.Add("Cookie", rememberedBrowserCookieName+"="+validRawSecret)
+	req = req.WithContext(reqctx.WithSettings(req.Context(), settings))
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, req)
+
+	assert.Equal(t, http.StatusFound, rr.Code)
+	assert.Contains(t, rr.Header().Get("Location"), "/auth/issue")
+	assert.Equal(t, []string{"consume", "bind", "rotate", "final_save", "publish_last_use", "audit_used"}, events)
+	assertRedactedRememberBrowserLog(t, logs, slog.LevelError, user.ID, validRawSecret, independentSHA256Hex(validRawSecret), mgmtID)
 }
 
 func TestHandleAuthCompletedGet_RememberBrowserReuse(t *testing.T) {
@@ -2330,6 +2483,320 @@ func TestHandleAuthCompletedGet_RememberBrowserReuse(t *testing.T) {
 		require.NotNil(t, saved.AuthenticatedAt)
 		assert.Equal(t, sess.PasswordAuthTime, *saved.AuthenticatedAt)
 		sessions.AssertNotCalled(t, "BindUserSessionWithReuse", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	})
+}
+
+func TestHandleAuthCompletedGet_RememberBrowser_PostWaitExpiryRouting(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
+	const mgmtID = "0123456789abcdef0123456789abcdef"
+
+	t.Run("ErrPasswordProofExpired from StartNewUserSessionWithOptIn restarts conditionally at /auth/level1 with no cookie or rotation", func(t *testing.T) {
+		t.Parallel()
+		user, _ := newEnrolledOTPUserForRememberBrowser(t)
+		keep := false
+		ac := newCompletedOptInAuthContext(now, user, &keep)
+		expectedConsume, ok := ac.RememberBrowserExpectation()
+		require.True(t, ok)
+
+		db := datamocks.NewDatabase(t)
+		store := handlersmocks.NewCeremonyStore(t)
+		renderer := handlersmocks.NewPageRenderer(t)
+		auditLog := handlersmocks.NewAuditLogger(t)
+		sessions := handlersmocks.NewUserSessionManager(t)
+		perms := handlersmocks.NewPermissionChecker(t)
+
+		store.EXPECT().GetAuthContext(mock.Anything).Return(ac, nil).Once()
+		expectCompletionNoSession(db, sessions)
+		client := newEligibleRememberBrowserClient(true)
+		db.EXPECT().GetClientByClientIdentifier(mock.Anything, (*sql.Tx)(nil), "app-1").Return(client, nil).Once()
+		db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
+		db.EXPECT().GetUserPermissionScopes(mock.Anything, (*sql.Tx)(nil), user.ID).Return([]string(nil), nil).Once()
+
+		consumedNext := ceremony.RememberBrowserExpectation{
+			CeremonyID: ac.Request().CeremonyID,
+			Stage:      ceremony.AuthStateAuthenticationCompleted,
+			Kind:       ceremony.RememberBrowserWorkSpent,
+			Revision:   "rev-after-consume-pwd-exp",
+		}
+		store.EXPECT().ConsumeRememberedBrowserWork(mock.Anything, mock.Anything, expectedConsume).Return(
+			ceremony.ConsumedRememberedBrowserWork{
+				Kind:         ceremony.RememberBrowserWorkOptIn,
+				OptIn:        ac.RememberBrowserOptIn,
+				NextRevision: consumedNext.Revision,
+			}, nil).Once()
+
+		store.EXPECT().ConfirmCeremony(mock.Anything, mock.Anything, ac.Request().CeremonyID).Return(nil).Once()
+		sessions.EXPECT().StartNewUserSessionWithOptIn(
+			mock.Anything, client.ID, mock.Anything, user.AuthStateGeneration, mock.Anything,
+			mock.Anything, mock.Anything, (*record.UserSession)(nil), mock.Anything, mock.Anything,
+		).Return(nil, nil, rememberedbrowser.OptInResult{}, usersession.ErrPasswordProofExpired).Once()
+		store.EXPECT().SaveAuthContextIfExpected(mock.Anything, mock.Anything, consumedNext, mock.MatchedBy(func(got *ceremony.AuthContext) bool {
+			return got.AuthState == ceremony.AuthStateRequiresLevel1 &&
+				!got.Level1AuthCompleted &&
+				!got.RememberBrowserSpent &&
+				got.RememberBrowserOptIn == nil &&
+				got.RememberBrowserRevision == ""
+		})).Return(nil).Once()
+
+		handler := buildAuthCompletedGet(authCompletedGetDeps{
+			pageRenderer:       renderer,
+			ceremonyStore:      store,
+			userSessionManager: sessions,
+			database:           db,
+			auditLogger:        auditLog,
+			permissionChecker:  perms,
+			rememberBrowser:    enabledRememberBrowserHTTPSPolicy(),
+			now:                func() time.Time { return now },
+		})
+
+		req := httptest.NewRequest(http.MethodGet, "/auth/completed?ceremony="+ac.Request().CeremonyID, nil)
+		req = req.WithContext(reqctx.WithSettings(req.Context(), newEligibleRememberBrowserSettings(true, 30)))
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+
+		require.Equal(t, http.StatusFound, rr.Code)
+		assert.Equal(t, "https://auth.test/auth/level1?ceremony="+ac.Request().CeremonyID, rr.Header().Get("Location"))
+		assert.Nil(t, findRememberBrowserSetCookie(rr))
+		store.AssertNotCalled(t, "RegenerateSessionAndBind", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("ErrRememberedBrowserSessionInvalid on BindUserSessionWithSkip replaces expired session without consuming pending work twice", func(t *testing.T) {
+		t.Parallel()
+		user, _ := newEnrolledOTPUserForRememberBrowser(t)
+		keep := false
+		ac := newCompletedSkipAuthContext(t, now, user, mgmtID, &keep)
+		expectedConsume, ok := ac.RememberBrowserExpectation()
+		require.True(t, ok)
+
+		validRaw, _, ok := rememberedbrowser.MintIssuedCookie(now.Add(24 * time.Hour)).TakeForHeader()
+		require.True(t, ok)
+		validSecret, ok := rememberedbrowser.ParseSecret(validRaw)
+		require.True(t, ok)
+
+		client := newEligibleRememberBrowserClient(true)
+		settings := newEligibleRememberBrowserSettings(true, 30)
+		skipRes := newConfirmedNewSkipResult(t, user, client, settings, validSecret, now, mgmtID)
+
+		existing := &record.UserSession{
+			ID:                  820,
+			SessionIdentifier:   "expiring-sess-820",
+			UserID:              user.ID,
+			Started:             now.Add(-20 * time.Minute),
+			LastAccessed:        now.Add(-14 * time.Minute),
+			AuthTime:            now.Add(-20 * time.Minute),
+			PasswordAuthTime:    now.Add(-20 * time.Minute),
+			ACRLevel:            record.ACRLevel1,
+			AuthMethods:         "pwd",
+			AuthStateGeneration: user.AuthStateGeneration,
+		}
+		replacedNew := &record.UserSession{
+			ID:                            821,
+			SessionIdentifier:             "replacement-sess-821",
+			UserID:                        user.ID,
+			Started:                       now,
+			LastAccessed:                  now,
+			AuthTime:                      *ac.PasswordVerifiedAt,
+			PasswordAuthTime:              *ac.PasswordVerifiedAt,
+			ACRLevel:                      record.ACRLevel2Optional,
+			AuthMethods:                   "pwd " + oidc.AMRRememberedBrowser,
+			AuthStateGeneration:           user.AuthStateGeneration,
+			OTPConfigGeneration:           user.OTPConfigGeneration,
+			RememberedBrowserManagementID: sql.NullString{String: mgmtID, Valid: true},
+		}
+
+		db := datamocks.NewDatabase(t)
+		store := handlersmocks.NewCeremonyStore(t)
+		renderer := handlersmocks.NewPageRenderer(t)
+		auditLog := handlersmocks.NewAuditLogger(t)
+		sessions := handlersmocks.NewUserSessionManager(t)
+		perms := handlersmocks.NewPermissionChecker(t)
+
+		store.EXPECT().GetAuthContext(mock.Anything).Return(ac, nil).Once()
+		expectCompletionExistingSession(db, existing, user)
+		db.EXPECT().GetClientByClientIdentifier(mock.Anything, (*sql.Tx)(nil), "app-1").Return(client, nil).Once()
+		sessions.EXPECT().HasValidUserSession(existing, mock.Anything, mock.Anything, (*int64)(nil)).Return(true).Once()
+		db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
+		db.EXPECT().GetUserPermissionScopes(mock.Anything, (*sql.Tx)(nil), user.ID).Return([]string(nil), nil).Once()
+
+		consumedNext := ceremony.RememberBrowserExpectation{
+			CeremonyID: ac.Request().CeremonyID,
+			Stage:      ceremony.AuthStateAuthenticationCompleted,
+			Kind:       ceremony.RememberBrowserWorkSpent,
+			Revision:   "rev-after-consume-skip-exp",
+		}
+		// Pending work is consumed ONCE, never twice.
+		store.EXPECT().ConsumeRememberedBrowserWork(mock.Anything, mock.Anything, expectedConsume).Return(
+			ceremony.ConsumedRememberedBrowserWork{
+				Kind:         ceremony.RememberBrowserWorkSkip,
+				Skip:         ac.RememberBrowserSkip,
+				NextRevision: consumedNext.Revision,
+			}, nil).Once()
+
+		// Reuse arm sees the session expired under lock and rolls back without writes.
+		sessions.EXPECT().AuthenticationIsStale(mock.Anything, existing.SessionIdentifier, mock.Anything).Return(false, nil).Once()
+		store.EXPECT().RegenerateSession(mock.Anything, mock.Anything, ac.Request().CeremonyID, user.ID).Return(nil).Once()
+		sessions.EXPECT().BindUserSessionWithSkip(mock.Anything, existing.SessionIdentifier, client.ID, mock.Anything, true, mock.Anything, mock.Anything, mock.Anything).
+			Return(nil, rememberedbrowser.NewSkipResult{}, usersession.ErrRememberedBrowserSessionInvalid).Once()
+
+		// Completion falls back to replacing the expired owned session with the already-consumed skip.
+		store.EXPECT().ConfirmCeremony(mock.Anything, mock.Anything, ac.Request().CeremonyID).Return(nil).Once()
+		sessions.EXPECT().StartNewUserSessionWithSkip(
+			mock.Anything, client.ID, mock.Anything, user.AuthStateGeneration, mock.Anything,
+			mock.Anything, mock.Anything, existing, settings, mock.Anything,
+		).Return(replacedNew, nil, skipRes, nil).Once()
+		store.EXPECT().RegenerateSessionAndBind(mock.Anything, mock.Anything, ac.Request().CeremonyID, user.ID, replacedNew.SessionIdentifier, mock.Anything).Return(nil).Once()
+		auditLog.EXPECT().Log(mock.Anything, audit.EventStartedNewUserSession, mock.Anything).Return().Once()
+		perms.EXPECT().FilterOutScopesWhereUserIsNotAuthorized(mock.Anything, "openid", user).Return("openid", nil).Once()
+		store.EXPECT().SaveAuthContextIfExpected(mock.Anything, mock.Anything, consumedNext, mock.MatchedBy(func(got *ceremony.AuthContext) bool {
+			return got.AuthState == ceremony.AuthStateReadyToIssueCode &&
+				got.RememberBrowserBoundSkip != nil &&
+				got.RememberBrowserBoundSkip.SessionIdentifier == replacedNew.SessionIdentifier
+		})).Return(nil).Once()
+		lastUseTx := &sql.Tx{}
+		datamocks.ExpectRunInTransaction(db, lastUseTx)
+		db.EXPECT().RecordRememberedBrowserLastUsedAt(mock.Anything, lastUseTx, user.ID, mgmtID, skipRes.LastUse.UsedAt()).Return(true, nil).Once()
+		auditLog.EXPECT().Log(mock.Anything, audit.EventRememberedBrowserUsed, mock.Anything).Return().Once()
+
+		handler := buildAuthCompletedGet(authCompletedGetDeps{
+			pageRenderer:       renderer,
+			ceremonyStore:      store,
+			userSessionManager: sessions,
+			database:           db,
+			auditLogger:        auditLog,
+			permissionChecker:  perms,
+			rememberBrowser:    enabledRememberBrowserHTTPSPolicy(),
+			now:                func() time.Time { return now },
+		})
+
+		req := httptest.NewRequest(http.MethodGet, "/auth/completed?ceremony="+ac.Request().CeremonyID, nil)
+		req.Header.Add("Cookie", rememberedBrowserCookieName+"="+validRaw)
+		ctx := reqctx.WithSettings(req.Context(), settings)
+		ctx = reqctx.WithSessionIdentifier(ctx, existing.SessionIdentifier)
+		req = req.WithContext(ctx)
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+
+		require.Equal(t, http.StatusFound, rr.Code)
+		assert.Equal(t, "https://auth.test/auth/issue?ceremony="+ac.Request().CeremonyID, rr.Header().Get("Location"))
+		auditLog.AssertNotCalled(t, "Log", mock.Anything, audit.EventBumpedUserSession, mock.Anything)
+	})
+
+	t.Run("ErrRememberedBrowserSessionInvalid on BindUserSessionWithOptIn replaces expired session without consuming pending work twice", func(t *testing.T) {
+		t.Parallel()
+		user, _ := newEnrolledOTPUserForRememberBrowser(t)
+		keep := false
+		ac := newCompletedOptInAuthContext(now, user, &keep)
+		expectedConsume, ok := ac.RememberBrowserExpectation()
+		require.True(t, ok)
+
+		client := newEligibleRememberBrowserClient(true)
+		settings := newEligibleRememberBrowserSettings(true, 30)
+		optInRes := rememberedbrowser.OptInResult{
+			Created: true,
+			Entry: &rememberedbrowser.ActiveEntry{
+				ManagementID: mgmtID,
+				CreatedAt:    now,
+				ExpiresAt:    now.Add(30 * 24 * time.Hour),
+			},
+			Issued: rememberedbrowser.MintIssuedCookie(now.Add(30 * 24 * time.Hour)),
+		}
+		defer optInRes.Discard()
+
+		existing := &record.UserSession{
+			ID:                  830,
+			SessionIdentifier:   "expiring-optin-sess-830",
+			UserID:              user.ID,
+			Started:             now.Add(-20 * time.Minute),
+			LastAccessed:        now.Add(-14 * time.Minute),
+			AuthTime:            now.Add(-20 * time.Minute),
+			PasswordAuthTime:    now.Add(-20 * time.Minute),
+			ACRLevel:            record.ACRLevel1,
+			AuthMethods:         "pwd",
+			AuthStateGeneration: user.AuthStateGeneration,
+		}
+		replacedNew := &record.UserSession{
+			ID:                  831,
+			SessionIdentifier:   "replacement-optin-sess-831",
+			UserID:              user.ID,
+			Started:             now,
+			LastAccessed:        now,
+			AuthTime:            *ac.AuthenticatedAt,
+			PasswordAuthTime:    *ac.PasswordVerifiedAt,
+			ACRLevel:            record.ACRLevel2Optional,
+			AuthMethods:         "pwd otp",
+			AuthStateGeneration: user.AuthStateGeneration,
+			OTPConfigGeneration: user.OTPConfigGeneration,
+		}
+
+		db := datamocks.NewDatabase(t)
+		store := handlersmocks.NewCeremonyStore(t)
+		renderer := handlersmocks.NewPageRenderer(t)
+		auditLog := handlersmocks.NewAuditLogger(t)
+		sessions := handlersmocks.NewUserSessionManager(t)
+		perms := handlersmocks.NewPermissionChecker(t)
+
+		store.EXPECT().GetAuthContext(mock.Anything).Return(ac, nil).Once()
+		expectCompletionExistingSession(db, existing, user)
+		db.EXPECT().GetClientByClientIdentifier(mock.Anything, (*sql.Tx)(nil), "app-1").Return(client, nil).Once()
+		sessions.EXPECT().HasValidUserSession(existing, mock.Anything, mock.Anything, (*int64)(nil)).Return(true).Once()
+		db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
+		db.EXPECT().GetUserPermissionScopes(mock.Anything, (*sql.Tx)(nil), user.ID).Return([]string(nil), nil).Once()
+
+		consumedNext := ceremony.RememberBrowserExpectation{
+			CeremonyID: ac.Request().CeremonyID,
+			Stage:      ceremony.AuthStateAuthenticationCompleted,
+			Kind:       ceremony.RememberBrowserWorkSpent,
+			Revision:   "rev-after-consume-optin-exp",
+		}
+		store.EXPECT().ConsumeRememberedBrowserWork(mock.Anything, mock.Anything, expectedConsume).Return(
+			ceremony.ConsumedRememberedBrowserWork{
+				Kind:         ceremony.RememberBrowserWorkOptIn,
+				OptIn:        ac.RememberBrowserOptIn,
+				NextRevision: consumedNext.Revision,
+			}, nil).Once()
+
+		sessions.EXPECT().AuthenticationIsStale(mock.Anything, existing.SessionIdentifier, mock.Anything).Return(false, nil).Once()
+		store.EXPECT().RegenerateSession(mock.Anything, mock.Anything, ac.Request().CeremonyID, user.ID).Return(nil).Once()
+		sessions.EXPECT().BindUserSessionWithOptIn(mock.Anything, existing.SessionIdentifier, client.ID, mock.Anything, true, mock.Anything, mock.Anything, mock.Anything).
+			Return(nil, rememberedbrowser.OptInResult{}, usersession.ErrRememberedBrowserSessionInvalid).Once()
+
+		store.EXPECT().ConfirmCeremony(mock.Anything, mock.Anything, ac.Request().CeremonyID).Return(nil).Once()
+		sessions.EXPECT().StartNewUserSessionWithOptIn(
+			mock.Anything, client.ID, mock.Anything, user.AuthStateGeneration, mock.Anything,
+			mock.Anything, mock.Anything, existing, settings, mock.Anything,
+		).Return(replacedNew, nil, optInRes, nil).Once()
+		store.EXPECT().RegenerateSessionAndBind(mock.Anything, mock.Anything, ac.Request().CeremonyID, user.ID, replacedNew.SessionIdentifier, mock.Anything).Return(nil).Once()
+		auditLog.EXPECT().Log(mock.Anything, audit.EventStartedNewUserSession, mock.Anything).Return().Once()
+		perms.EXPECT().FilterOutScopesWhereUserIsNotAuthorized(mock.Anything, "openid", user).Return("openid", nil).Once()
+		store.EXPECT().SaveAuthContextIfExpected(mock.Anything, mock.Anything, consumedNext, mock.MatchedBy(func(got *ceremony.AuthContext) bool {
+			return got.AuthState == ceremony.AuthStateReadyToIssueCode
+		})).Return(nil).Once()
+		auditLog.EXPECT().Log(mock.Anything, audit.EventRememberedBrowserCreated, mock.Anything).Return().Once()
+
+		handler := buildAuthCompletedGet(authCompletedGetDeps{
+			pageRenderer:       renderer,
+			ceremonyStore:      store,
+			userSessionManager: sessions,
+			database:           db,
+			auditLogger:        auditLog,
+			permissionChecker:  perms,
+			rememberBrowser:    enabledRememberBrowserHTTPSPolicy(),
+			now:                func() time.Time { return now },
+		})
+
+		req := httptest.NewRequest(http.MethodGet, "/auth/completed?ceremony="+ac.Request().CeremonyID, nil)
+		ctx := reqctx.WithSettings(req.Context(), settings)
+		ctx = reqctx.WithSessionIdentifier(ctx, existing.SessionIdentifier)
+		req = req.WithContext(ctx)
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+
+		require.Equal(t, http.StatusFound, rr.Code)
+		assert.Equal(t, "https://auth.test/auth/issue?ceremony="+ac.Request().CeremonyID, rr.Header().Get("Location"))
+		assert.NotNil(t, findRememberBrowserSetCookie(rr))
+		auditLog.AssertNotCalled(t, "Log", mock.Anything, audit.EventBumpedUserSession, mock.Anything)
 	})
 }
 

@@ -5,11 +5,14 @@ import (
 	"database/sql"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
+	"github.com/leodip/goiabada/authserver/internal/legaldocuments"
+	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/sessionkeys"
@@ -207,5 +210,291 @@ func TestRememberedBrowserTransitions_RejectStaleSelectionStayAndRestartSaves(t 
 		res2, err := op.Run(context.Background(), &orderBrowser{store: store, w: httptest.NewRecorder(), r: ceremonyRequestWithCookies(cookies, "cer-sel-race")}, &record.Settings{}, loaded2, "")
 		require.NoError(t, err)
 		require.ErrorIs(t, res2.SaveErr, ceremony.ErrCeremonyReplaced)
+	})
+}
+
+type stubValidSessions struct{}
+
+func (stubValidSessions) HasValidUserSession(*record.UserSession, int, int, *int64) bool {
+	return true
+}
+
+type stubScopeFilter struct{}
+
+func (stubScopeFilter) FilterOutScopesWhereUserIsNotAuthorized(_ context.Context, scope string, _ *record.User) (string, error) {
+	return scope, nil
+}
+
+type stubLegalOwed struct {
+	owed []legaldocuments.InEffect
+}
+
+func (s stubLegalOwed) Owed(_ context.Context, _ *record.Client, _ int64) ([]legaldocuments.InEffect, error) {
+	return s.owed, nil
+}
+
+// TestRememberedBrowserTransitions_DelayedConsentAndLegalSavesCannotRestoreRestart verifies that
+// participating consent and legal acceptance saves (including automatic advancement) use
+// saveStepTransition so a delayed request cannot overwrite a conditional restart, while keeping
+// unrelated ceremonies and ordinary #579 ceremonies intact (#1172 decision 4).
+func TestRememberedBrowserTransitions_DelayedConsentAndLegalSavesCannotRestoreRestart(t *testing.T) {
+	now := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	pwdAt := now.Add(-2 * time.Minute)
+	user := &record.User{
+		ID:                  42,
+		Enabled:             true,
+		OTPEnabled:          true,
+		AuthStateGeneration: 3,
+		OTPConfigGeneration: 2,
+	}
+	client := &record.Client{
+		ID:                       7,
+		ClientIdentifier:         "my-app",
+		Enabled:                  true,
+		AuthorizationCodeEnabled: true,
+		DefaultACRLevel:          record.ACRLevel2Optional,
+		AllowRememberedBrowser:   true,
+		ConsentRequired:          true,
+		RememberConsent:          true,
+	}
+	settings := &record.Settings{
+		ID:                              1,
+		UserSessionIdleTimeoutInSeconds: 3600,
+		UserSessionMaxLifetimeInSeconds: 86400,
+	}
+	boundSess := &record.UserSession{
+		ID:                            91,
+		SessionIdentifier:             "sess-bound-skip-91",
+		UserID:                        user.ID,
+		Started:                       pwdAt,
+		LastAccessed:                  now.Add(-time.Minute),
+		AuthTime:                      pwdAt,
+		PasswordAuthTime:              pwdAt,
+		ACRLevel:                      record.ACRLevel2Optional,
+		AuthMethods:                   "pwd " + oidc.AMRRememberedBrowser,
+		AuthStateGeneration:           user.AuthStateGeneration,
+		OTPConfigGeneration:           user.OTPConfigGeneration,
+		RememberedBrowserManagementID: sql.NullString{String: "0123456789abcdef0123456789abcdef", Valid: true},
+	}
+
+	seedBoundSkipAndRestart := func(t *testing.T, initialStage ceremony.AuthState) (*ceremony.Store, []*http.Cookie, *ceremony.AuthContext) {
+		t.Helper()
+		store := newRealCeremonyStoreForAuthflow(t)
+
+		// Unrelated ceremony B in the same browser session must stay intact.
+		otherReq := ceremony.Request{
+			CeremonyID:     "cer-unrelated-b",
+			ClientID:       "other-app",
+			RequestedScope: "openid",
+		}
+		otherAC := ceremony.NewAuthContext(otherReq)
+		otherAC.AuthState = ceremony.AuthStateLevel1Password
+
+		req := ceremony.Request{
+			CeremonyID:             "cer-bound-skip",
+			ClientID:               client.ClientIdentifier,
+			ResponseType:           "code",
+			RequestedScope:         "openid profile",
+			RememberBrowserMaxDays: 30,
+		}
+		req.SetTargetACRLevel(record.ACRLevel2Optional)
+		ac := ceremony.NewAuthContext(req)
+		ac.Scope = "openid profile"
+		ac.RecordPasswordVerified(user, pwdAt, nil)
+		ac.AuthMethods = boundSess.AuthMethods
+		ac.ACRLevel = record.ACRLevel2Optional
+		authAt := pwdAt
+		ac.AuthenticatedAt = &authAt
+		otpGen := user.OTPConfigGeneration
+		ac.OTPConfigGeneration = &otpGen
+		ac.RememberBrowserSpent = true
+		boundSkip, ok := ac.NewRememberBrowserBoundSkip(boundSess)
+		require.True(t, ok)
+		ac.RememberBrowserBoundSkip = boundSkip
+		ac.AuthState = initialStage
+
+		rr1 := httptest.NewRecorder()
+		require.NoError(t, store.AddAuthContext(rr1, httptest.NewRequest(http.MethodGet, "/auth/authorize", nil), otherAC))
+		cookies := rr1.Result().Cookies()
+
+		rr2 := httptest.NewRecorder()
+		require.NoError(t, store.AddAuthContext(rr2, ceremonyRequestWithCookies(cookies, "cer-bound-skip"), ac))
+		if next := rr2.Result().Cookies(); len(next) > 0 {
+			cookies = next
+		}
+
+		// Two copies loaded while the ceremony is at initialStage (requires_consent or requires_legal_acceptance).
+		delayedCopy, err := store.GetAuthContext(ceremonyRequestWithCookies(cookies, "cer-bound-skip"))
+		require.NoError(t, err)
+		winningCopy, err := store.GetAuthContext(ceremonyRequestWithCookies(cookies, "cer-bound-skip"))
+		require.NoError(t, err)
+
+		// Winning copy advances to ready_to_issue_code and then restarts conditionally (e.g. late permission loss at issuance).
+		expAdvance, ok := winningCopy.RememberBrowserExpectation()
+		require.True(t, ok)
+		winningCopy.AuthState = ceremony.AuthStateReadyToIssueCode
+		require.NoError(t, store.SaveAuthContextIfExpected(httptest.NewRecorder(), ceremonyRequestWithCookies(cookies, "cer-bound-skip"), expAdvance, winningCopy))
+
+		expRestart, ok := winningCopy.RememberBrowserExpectation()
+		require.True(t, ok)
+		winningCopy.Restart()
+		require.NoError(t, store.SaveAuthContextIfExpected(httptest.NewRecorder(), ceremonyRequestWithCookies(cookies, "cer-bound-skip"), expRestart, winningCopy))
+
+		return store, cookies, delayedCopy
+	}
+
+	assertRestartAndOtherCeremonyIntact := func(t *testing.T, store *ceremony.Store, cookies []*http.Cookie) {
+		t.Helper()
+		stored, err := store.GetAuthContext(ceremonyRequestWithCookies(cookies, "cer-bound-skip"))
+		require.NoError(t, err)
+		assert.Equal(t, ceremony.AuthStateRequiresLevel1, stored.AuthState, "restarted ceremony must remain at requires_level_1")
+		assert.False(t, stored.Level1AuthCompleted)
+		assert.False(t, stored.RememberBrowserSpent)
+		assert.Nil(t, stored.RememberBrowserBoundSkip)
+		assert.Empty(t, stored.RememberBrowserRevision)
+
+		other, err := store.GetAuthContext(ceremonyRequestWithCookies(cookies, "cer-unrelated-b"))
+		require.NoError(t, err)
+		assert.Equal(t, ceremony.AuthStateLevel1Password, other.AuthState, "unrelated ceremony must stay intact")
+	}
+
+	t.Run("ConsentPrompt automatic advancement rejects delayed save after restart", func(t *testing.T) {
+		store, cookies, delayed := seedBoundSkipAndRestart(t, ceremony.AuthStateRequiresConsent)
+
+		db := datamocks.NewDatabase(t)
+		db.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), boundSess.SessionIdentifier).Return(boundSess, nil).Once()
+		db.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
+		db.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), client.ClientIdentifier).Return(client, nil).Once()
+		// Existing consent covers all requested scopes -> ConsentPrompt auto-advances to /auth/issue.
+		db.On("GetConsentByUserIDAndClientID", mock.Anything, (*sql.Tx)(nil), user.ID, client.ID).Return(&record.UserConsent{
+			ID:       10,
+			UserID:   user.ID,
+			ClientID: client.ID,
+			Scope:    "openid profile",
+		}, nil).Once()
+
+		op := NewConsentPrompt(db, stubValidSessions{}, noopAuditLogger{})
+		res, err := op.Run(context.Background(), &orderBrowser{store: store, w: httptest.NewRecorder(), r: ceremonyRequestWithCookies(cookies, "cer-bound-skip")}, settings, delayed, boundSess.SessionIdentifier)
+		require.NoError(t, err)
+		assert.Equal(t, "/auth/issue", res.NextStep)
+		require.ErrorIs(t, res.SaveErr, ceremony.ErrCeremonyReplaced)
+		assertRestartAndOtherCeremonyIntact(t, store, cookies)
+	})
+
+	t.Run("ConsentSubmission rejects delayed save after restart", func(t *testing.T) {
+		store, cookies, delayed := seedBoundSkipAndRestart(t, ceremony.AuthStateRequiresConsent)
+
+		db := datamocks.NewDatabase(t)
+		db.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), boundSess.SessionIdentifier).Return(boundSess, nil).Once()
+		db.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
+		db.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), client.ClientIdentifier).Return(client, nil).Once()
+		tx := new(sql.Tx)
+		datamocks.ExpectRunInTransaction(db, tx)
+		db.On("GetConsentByUserIDAndClientID", mock.Anything, tx, user.ID, client.ID).Return(nil, nil).Once()
+		db.On("CreateUserConsent", mock.Anything, tx, mock.AnythingOfType("*record.UserConsent")).Return(nil).Once()
+
+		op := NewConsentSubmission(db, stubValidSessions{}, stubScopeFilter{}, noopAuditLogger{})
+		body := url.Values{
+			"btnSubmit": {"submit"},
+			"consent0":  {"on"},
+			"consent1":  {"on"},
+		}
+		res, err := op.Run(context.Background(), &orderBrowser{store: store, w: httptest.NewRecorder(), r: ceremonyRequestWithCookies(cookies, "cer-bound-skip")}, settings, delayed, boundSess.SessionIdentifier, body)
+		require.NoError(t, err)
+		assert.Equal(t, "/auth/issue", res.NextStep)
+		require.ErrorIs(t, res.SaveErr, ceremony.ErrCeremonyReplaced)
+		assertRestartAndOtherCeremonyIntact(t, store, cookies)
+	})
+
+	t.Run("LegalAcceptance Prompt automatic advancement rejects delayed save after restart", func(t *testing.T) {
+		store, cookies, delayed := seedBoundSkipAndRestart(t, ceremony.AuthStateRequiresLegalAcceptance)
+
+		noConsentClient := *client
+		noConsentClient.ConsentRequired = false
+
+		db := datamocks.NewDatabase(t)
+		db.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), boundSess.SessionIdentifier).Return(boundSess, nil).Once()
+		db.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
+		db.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), client.ClientIdentifier).Return(&noConsentClient, nil).Once()
+
+		op := NewLegalAcceptance(db, stubValidSessions{}, stubScopeFilter{}, noopAuditLogger{}, stubLegalOwed{owed: nil})
+		res, err := op.Prompt(context.Background(), &orderBrowser{store: store, w: httptest.NewRecorder(), r: ceremonyRequestWithCookies(cookies, "cer-bound-skip")}, settings, delayed, boundSess.SessionIdentifier)
+		require.NoError(t, err)
+		assert.Equal(t, "/auth/issue", res.NextStep)
+		require.ErrorIs(t, res.SaveErr, ceremony.ErrCeremonyReplaced)
+		assertRestartAndOtherCeremonyIntact(t, store, cookies)
+	})
+
+	t.Run("LegalAcceptance Submit rejects delayed save after restart", func(t *testing.T) {
+		store, cookies, delayed := seedBoundSkipAndRestart(t, ceremony.AuthStateRequiresLegalAcceptance)
+
+		owedDoc := legaldocuments.InEffect{
+			Document: record.LegalDocument{ID: 1, ShortName: "tos"},
+			Current:  record.LegalDocumentVersion{ID: 11, VersionNumber: 1, Title: "Terms"},
+		}
+		db := datamocks.NewDatabase(t)
+		db.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), boundSess.SessionIdentifier).Return(boundSess, nil).Once()
+		db.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
+		db.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), client.ClientIdentifier).Return(client, nil).Once()
+		tx := new(sql.Tx)
+		datamocks.ExpectRunInTransaction(db, tx)
+		db.On("GetLegalDocumentAcceptancesByUserID", mock.Anything, tx, user.ID).Return([]record.LegalDocumentAcceptance(nil), nil).Once()
+		db.On("CreateLegalDocumentAcceptance", mock.Anything, tx, mock.AnythingOfType("*record.LegalDocumentAcceptance")).Return(nil).Once()
+
+		op := NewLegalAcceptance(db, stubValidSessions{}, stubScopeFilter{}, noopAuditLogger{}, stubLegalOwed{owed: []legaldocuments.InEffect{owedDoc}})
+		body := url.Values{
+			"btnAccept":     {"accept"},
+			"shownVersion":  {"11"},
+			"legalDocument": {"11"},
+		}
+		res, err := op.Submit(context.Background(), &orderBrowser{store: store, w: httptest.NewRecorder(), r: ceremonyRequestWithCookies(cookies, "cer-bound-skip")}, settings, delayed, boundSess.SessionIdentifier, body)
+		require.NoError(t, err)
+		assert.Equal(t, "/auth/consent", res.NextStep)
+		require.ErrorIs(t, res.SaveErr, ceremony.ErrCeremonyReplaced)
+		assertRestartAndOtherCeremonyIntact(t, store, cookies)
+	})
+
+	t.Run("ordinary non-participating consent save preserves #579 last-writer-wins behavior", func(t *testing.T) {
+		store := newRealCeremonyStoreForAuthflow(t)
+		req := ceremony.Request{
+			CeremonyID:     "cer-ordinary-579",
+			ClientID:       client.ClientIdentifier,
+			ResponseType:   "code",
+			RequestedScope: "openid",
+		}
+		ac := ceremony.NewAuthContext(req)
+		ac.Scope = "openid"
+		ac.UserID = user.ID
+		ac.AuthStateGeneration = user.AuthStateGeneration
+		ac.AuthState = ceremony.AuthStateRequiresConsent
+		require.False(t, ac.HasRememberedBrowserState())
+
+		rr := httptest.NewRecorder()
+		require.NoError(t, store.AddAuthContext(rr, httptest.NewRequest(http.MethodGet, "/auth/authorize", nil), ac))
+		cookies := rr.Result().Cookies()
+
+		copy1, err := store.GetAuthContext(ceremonyRequestWithCookies(cookies, "cer-ordinary-579"))
+		require.NoError(t, err)
+		copy2, err := store.GetAuthContext(ceremonyRequestWithCookies(cookies, "cer-ordinary-579"))
+		require.NoError(t, err)
+
+		db := datamocks.NewDatabase(t)
+		db.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), boundSess.SessionIdentifier).Return(boundSess, nil).Twice()
+		db.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Twice()
+		db.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), client.ClientIdentifier).Return(client, nil).Twice()
+		db.On("GetConsentByUserIDAndClientID", mock.Anything, (*sql.Tx)(nil), user.ID, client.ID).Return(&record.UserConsent{
+			ID:       10,
+			UserID:   user.ID,
+			ClientID: client.ID,
+			Scope:    "openid",
+		}, nil).Twice()
+
+		op := NewConsentPrompt(db, stubValidSessions{}, noopAuditLogger{})
+		res1, err := op.Run(context.Background(), &orderBrowser{store: store, w: httptest.NewRecorder(), r: ceremonyRequestWithCookies(cookies, "cer-ordinary-579")}, settings, copy1, boundSess.SessionIdentifier)
+		require.NoError(t, err)
+		require.NoError(t, res1.SaveErr)
+		res2, err := op.Run(context.Background(), &orderBrowser{store: store, w: httptest.NewRecorder(), r: ceremonyRequestWithCookies(cookies, "cer-ordinary-579")}, settings, copy2, boundSess.SessionIdentifier)
+		require.NoError(t, err)
+		require.NoError(t, res2.SaveErr, "ordinary non-participating ceremony preserves #579 last-writer-wins SaveAuthContext")
 	})
 }

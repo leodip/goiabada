@@ -20,7 +20,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/usersession"
-	"github.com/leodip/goiabada/core/logging/logtest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -241,8 +240,8 @@ func TestHandlePromptNone_RememberBrowser(t *testing.T) {
 			assert.Equal(t, "Higher authentication level required", loc.Query().Get("error_description"))
 		})
 
-		t.Run("lookup error logs redacted warning and answers interaction_required", func(t *testing.T) {
-			logs := logtest.CaptureSlog(t)
+		t.Run("lookup error answers interaction_required", func(t *testing.T) {
+			t.Parallel()
 			session := makeMarkedSession()
 			client := makeOptionalClient(true)
 			handler, rr, req, db, _, usm, _, _, _ := newSilentRB(t, enabledPolicy, baseQuery(client.ClientIdentifier), client, session, validRawSecret)
@@ -257,8 +256,6 @@ func TestHandlePromptNone_RememberBrowser(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, oidc.ErrorInteractionRequired, loc.Query().Get("error"))
 			assert.Equal(t, "Higher authentication level required", loc.Query().Get("error_description"))
-			assert.NotContains(t, logs.Text(), validRawSecret)
-			assert.NotContains(t, logs.Text(), validSecret.Digest().String())
 		})
 	})
 

@@ -65,7 +65,10 @@ func routeBoundCeremony(ctx context.Context, database consentReader, scopes scop
 // client's error, and the save's or the clear's failure.
 func moveBoundCeremonyOn(answer afterBindingAnswer, browser legalAcceptanceBrowser,
 	authContext *ceremony.AuthContext, client *record.Client) (string, *ClientError, error) {
-	return moveBoundCeremonyOnWithSave(answer, browser, authContext, client, browser.SaveAuthContext)
+	transition := captureRememberedBrowserTransition(authContext)
+	return moveBoundCeremonyOnWithSave(answer, browser, authContext, client, func(ac *ceremony.AuthContext) error {
+		return saveStepTransition(browser, transition, ac)
+	})
 }
 
 func moveBoundCeremonyOnWithSave(answer afterBindingAnswer, browser ceremonyClearer,
