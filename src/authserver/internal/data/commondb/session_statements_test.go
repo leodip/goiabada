@@ -246,6 +246,57 @@ func sessionStatements() []narrowWrite {
 				"SELECT <columns> FROM remembered_browsers WHERE secret_hash = '" + rememberedDigestHex + "' AND DATALENGTH(secret_hash) = DATALENGTH('" + rememberedDigestHex + "')",
 			}},
 		},
+		{
+			name:  "DeleteAllRememberedBrowsers",
+			execs: []*scriptedExec{{rowsAffected: 3}},
+			run: func(ctx context.Context, d *Database) (any, error) {
+				return inTx(ctx, d, func(tx *sql.Tx) (any, error) {
+					return d.DeleteAllRememberedBrowsers(ctx, tx)
+				})
+			},
+			answer:     int64(3),
+			statements: []string{"DELETE FROM remembered_browsers"},
+		},
+		{
+			name:  "CapRememberedBrowserExpiries",
+			execs: []*scriptedExec{{rowsAffected: 1}},
+			rows: []*scriptedRows{{
+				cols: []string{"id", "created_at", "expires_at"},
+				values: [][]driver.Value{
+					{
+						int64(11),
+						time.Date(2026, 3, 7, 12, 0, 0, 123_456_000, time.UTC),
+						time.Date(2026, 4, 6, 12, 0, 0, 123_456_000, time.UTC),
+					},
+					{
+						int64(12),
+						time.Date(2026, 3, 7, 12, 0, 0, 123_456_000, time.UTC),
+						time.Date(2026, 3, 12, 12, 0, 0, 123_456_000, time.UTC),
+					},
+				},
+			}},
+			run: func(ctx context.Context, d *Database) (any, error) {
+				return inTx(ctx, d, func(tx *sql.Tx) (any, error) {
+					return d.CapRememberedBrowserExpiries(ctx, tx, 7)
+				})
+			},
+			answer: int64(1),
+			statementsOn: map[data.Dialect][]string{
+				data.SQLite: {
+					"SELECT <columns> FROM remembered_browsers ORDER BY id",
+					"UPDATE remembered_browsers SET expires_at = 2026-03-14T12:00:00.123456Z WHERE id = 11",
+				},
+				data.MySQL: {
+					"UPDATE remembered_browsers SET expires_at = DATE_ADD(created_at, INTERVAL 7 DAY) WHERE expires_at > DATE_ADD(created_at, INTERVAL 7 DAY)",
+				},
+				data.Postgres: {
+					"UPDATE remembered_browsers SET expires_at = created_at + (7 * INTERVAL '24 hours') WHERE expires_at > created_at + (7 * INTERVAL '24 hours')",
+				},
+				data.MSSQL: {
+					"UPDATE remembered_browsers SET expires_at = DATEADD(day, 7, created_at) WHERE expires_at > DATEADD(day, 7, created_at)",
+				},
+			},
+		},
 
 		// The clients a session has signed in to.
 		{

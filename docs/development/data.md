@@ -646,6 +646,31 @@ earlier migration added afterwards.
   `ForgetAll`/`ForgetAllTx` lock the owner (`GetUserByIDForUpdate`) and physically delete matching
   rows (active and stale alike) without locking or terminating `user_sessions`, returning safe
   committed change outcomes (`remembered_browser_manage_test.go`).
+- **Atomic policy transitions and required #1168 integration check:** `DeleteAllRememberedBrowsers`
+  and `CapRememberedBrowserExpiries` require a caller-owned transaction and run under the exclusive
+  settings row lock (`AcquireSettingsRow`) without taking user locks (#1169 decisions 1, 4 and 7).
+  `CapRememberedBrowserExpiries` runs one bulk `UPDATE` over timezone-naive UTC microsecond columns
+  on MySQL (`DATE_ADD(created_at, INTERVAL ? DAY)`), PostgreSQL
+  (`created_at + ($1 * INTERVAL '24 hours')`), and SQL Server (`DATEADD(day, @p1, created_at)`),
+  matching only rows where `expires_at` exceeds the new cap; on SQLite's single connection it reads
+  `(id, created_at, expires_at)` inside the transaction and writes exact UTC microsecond `time.Time`
+  values so SQLite's datetime functions cannot drop subsecond precision.
+  `rememberedbrowser.ApplyPolicyTransitionTx` takes the explicit old and new `Policy` (each validated
+  to 1–90 elapsed 24-hour days) inside the settings save transaction so the settings write and its
+  remembered-browser effects commit or roll back atomically: switching off deletes all rows while
+  leaving `user_sessions` untouched; shortening while enabled permanently caps each row's
+  `expires_at` to `min(expires_at, created_at + newDays*24h)` without ever increasing an earlier
+  deadline; increasing, re-enabling, saving while already disabled, and unrelated settings saves
+  issue no write and cannot revive entries; and only effective row changes populate a non-empty
+  `ChangeReason` and count in `PolicyTransitionResult` (`remembered_browser_policy_test.go`).
+  **Required combined check with #1168:** #1168 merges first with migration `000110` and the
+  settings policy columns. When combining #1168 and #1169, wire `ApplyPolicyTransitionTx` into
+  #1168's locked settings save inside the same `AcquireSettingsRow` transaction, reconcile the
+  migration chain, `TestMigrateTo_StepsDownToTheRollbackFloor`, all four `schema.golden` files, and
+  mocks, prove that #1168's actual settings save enlists both global disable deletion and lifetime
+  shortening atomically (including rollback on failure), read the saved policy back through the
+  settings integration fixture (restoring shared settings), and rerun the affected data and
+  integration checks together.
 - **Sanitized database errors:** Remembered-browser writes, reads, and session-association writes
   pass SQL failures through `sanitizeRememberedBrowserError`, stripping raw driver text (including
   duplicate-key values echoed by MySQL and SQL Server and PostgreSQL `PgError.Detail`) while

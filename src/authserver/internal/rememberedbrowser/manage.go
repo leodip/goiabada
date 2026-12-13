@@ -21,6 +21,12 @@ const (
 	ChangeReasonForgotten ChangeReason = "forgotten"
 	// ChangeReasonForgottenAll indicates all remembered browsers for an owner were forgotten.
 	ChangeReasonForgottenAll ChangeReason = "forgotten_all"
+	// ChangeReasonPolicyDisabled indicates all remembered browsers were deleted because the
+	// global remembered-browser policy was switched off (#1169 decisions 4 and 7).
+	ChangeReasonPolicyDisabled ChangeReason = "policy_disabled"
+	// ChangeReasonPolicyShortened indicates existing remembered-browser deadlines were capped
+	// because the global remembered-browser lifetime was shortened (#1169 decisions 4 and 7).
+	ChangeReasonPolicyShortened ChangeReason = "policy_shortened"
 )
 
 // ListDatabase is the narrow port required by ListActiveEntriesTx inside a caller-owned

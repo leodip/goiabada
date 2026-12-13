@@ -983,6 +983,18 @@ type Database interface {
 	// DeleteRememberedBrowsersByUserID physically deletes every remembered_browsers row owned by
 	// userID (active and stale alike) and returns the number of rows deleted (#1169 decision 7).
 	DeleteRememberedBrowsersByUserID(ctx context.Context, tx *sql.Tx, userID int64) (int64, error)
+	// DeleteAllRememberedBrowsers physically deletes every row in remembered_browsers inside tx
+	// (leaving user_sessions untouched) and returns the number of rows deleted (#1169 decision 4).
+	// Called under AcquireSettingsRow when the global remembered-browser policy switches off.
+	// A transaction is required.
+	DeleteAllRememberedBrowsers(ctx context.Context, tx *sql.Tx) (int64, error)
+	// CapRememberedBrowserExpiries permanently shortens every remembered_browsers row whose
+	// expires_at exceeds created_at + lifetimeDays elapsed 24-hour days (at UTC microsecond
+	// precision, independent of daylight-saving transitions) to that capped instant inside tx,
+	// never increasing an earlier deadline, and returns the number of rows shortened (#1169
+	// decision 4). Called under AcquireSettingsRow when the global remembered-browser lifetime is
+	// shortened. Requires a non-nil tx and positive lifetimeDays.
+	CapRememberedBrowserExpiries(ctx context.Context, tx *sql.Tx, lifetimeDays int) (int64, error)
 	UserSessionLoadUser(ctx context.Context, tx *sql.Tx, userSession *record.UserSession) error
 	UserSessionsLoadUsers(ctx context.Context, tx *sql.Tx, userSessions []record.UserSession) error
 	UserSessionLoadClients(ctx context.Context, tx *sql.Tx, userSession *record.UserSession) error

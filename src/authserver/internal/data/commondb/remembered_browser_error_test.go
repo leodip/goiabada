@@ -93,3 +93,74 @@ func TestSanitizeRememberedBrowserError_SuppressesDriverDetailsWhilePreservingCl
 type driverDeadlockError struct{ msg string }
 
 func (e *driverDeadlockError) Error() string { return e.msg }
+
+func TestRememberedBrowserPolicyMutations_ValidationAndErrorSanitization(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("nil tx and non-positive lifetime days refused without touching database", func(t *testing.T) {
+		script := &scriptedDriver{}
+		db := scriptedDBFor(t, script, data.Postgres)
+
+		_, err := db.DeleteAllRememberedBrowsers(ctx, nil)
+		require.Error(t, err)
+
+		_, err = db.CapRememberedBrowserExpiries(ctx, nil, 7)
+		require.Error(t, err)
+
+		tx, txErr := db.BeginTransaction(ctx)
+		require.NoError(t, txErr)
+		defer func() { _ = db.RollbackTransaction(ctx, tx) }()
+
+		_, err = db.CapRememberedBrowserExpiries(ctx, tx, 0)
+		require.Error(t, err)
+
+		_, err = db.CapRememberedBrowserExpiries(ctx, tx, -3)
+		require.Error(t, err)
+
+		assert.Empty(t, script.statements)
+	})
+
+	t.Run("driver errors from bulk policy writes are sanitized while keeping deadlock classification", func(t *testing.T) {
+		const sensitiveDetail = "secret-detail-a8ae6e6ee929abea"
+		for _, dialect := range allDialects {
+			t.Run("delete/"+string(dialect), func(t *testing.T) {
+				script := &scriptedDriver{
+					execs: []*scriptedExec{{err: &driverDeadlockError{msg: "driver error " + sensitiveDetail}}},
+				}
+				db := scriptedDBFor(t, script, dialect)
+				db.IsDeadlock = func(err error) bool {
+					var dl *driverDeadlockError
+					return errors.As(err, &dl)
+				}
+				tx, txErr := db.BeginTransaction(ctx)
+				require.NoError(t, txErr)
+				defer func() { _ = db.RollbackTransaction(ctx, tx) }()
+
+				_, err := db.DeleteAllRememberedBrowsers(ctx, tx)
+				require.Error(t, err)
+				assert.True(t, db.deadlock(err), "deadlock classification must be preserved")
+				assert.NotContains(t, fmt.Sprintf("%+v", err), sensitiveDetail)
+			})
+
+			t.Run("cap/"+string(dialect), func(t *testing.T) {
+				script := &scriptedDriver{
+					execs: []*scriptedExec{{err: &driverDeadlockError{msg: "driver error " + sensitiveDetail}}},
+					rows:  []*scriptedRows{{err: &driverDeadlockError{msg: "driver error " + sensitiveDetail}}},
+				}
+				db := scriptedDBFor(t, script, dialect)
+				db.IsDeadlock = func(err error) bool {
+					var dl *driverDeadlockError
+					return errors.As(err, &dl)
+				}
+				tx, txErr := db.BeginTransaction(ctx)
+				require.NoError(t, txErr)
+				defer func() { _ = db.RollbackTransaction(ctx, tx) }()
+
+				_, err := db.CapRememberedBrowserExpiries(ctx, tx, 7)
+				require.Error(t, err)
+				assert.True(t, db.deadlock(err), "deadlock classification must be preserved")
+				assert.NotContains(t, fmt.Sprintf("%+v", err), sensitiveDetail)
+			})
+		}
+	})
+}

@@ -139,6 +139,27 @@ var deleteRememberedBrowsersByUserID = statement{
 	mssql:    "DELETE FROM remembered_browsers WHERE user_id = @p1",
 }
 
+var deleteAllRememberedBrowsers = statement{
+	sqlite:   "DELETE FROM remembered_browsers",
+	mysql:    "DELETE FROM remembered_browsers",
+	postgres: "DELETE FROM remembered_browsers",
+	mssql:    "DELETE FROM remembered_browsers",
+}
+
+// Engine-specific expiry-cap SQL (#1169 decision 4): MySQL, PostgreSQL, and SQL Server execute a
+// single atomic bulk UPDATE over timezone-naive UTC microsecond columns (DATETIME(6), timestamp(6)
+// without time zone, DATETIME2(6)), adding exact elapsed 24-hour days without ever increasing an
+// earlier deadline. SQLite's built-in datetime functions truncate subsecond precision and reformat
+// timestamps, so on SQLite's single connection CapRememberedBrowserExpiries reads (id, created_at,
+// expires_at) inside the caller's transaction and writes exact UTC microsecond Go time.Time values.
+const (
+	selectRememberedBrowserExpiriesSQLite = "SELECT id, created_at, expires_at FROM remembered_browsers ORDER BY id"
+	updateRememberedBrowserExpirySQLite   = "UPDATE remembered_browsers SET expires_at = ? WHERE id = ?"
+	capRememberedBrowserExpiriesMySQL     = "UPDATE remembered_browsers SET expires_at = DATE_ADD(created_at, INTERVAL ? DAY) WHERE expires_at > DATE_ADD(created_at, INTERVAL ? DAY)"
+	capRememberedBrowserExpiriesPostgres  = "UPDATE remembered_browsers SET expires_at = created_at + ($1 * INTERVAL '24 hours') WHERE expires_at > created_at + ($1 * INTERVAL '24 hours')"
+	capRememberedBrowserExpiriesMSSQL     = "UPDATE remembered_browsers SET expires_at = DATEADD(day, @p1, created_at) WHERE expires_at > DATEADD(day, @p1, created_at)"
+)
+
 // sanitizedSQLError strips driver-specific details (such as duplicate-key values echoed by MySQL
 // and SQL Server, or PostgreSQL PgError.Detail) from remembered-browser data failures while
 // preserving classification for ErrUniqueViolation, context cancellation/deadline, sql.ErrTxDone,
@@ -332,6 +353,107 @@ func (d *Database) DeleteRememberedBrowsersByUserID(ctx context.Context, tx *sql
 	rowsAffected, err := result.RowsAffected()
 	if err != nil {
 		return 0, d.sanitizeRememberedBrowserError(err, "unable to read deleted remembered browsers count")
+	}
+	return rowsAffected, nil
+}
+
+func (d *Database) DeleteAllRememberedBrowsers(ctx context.Context, tx *sql.Tx) (int64, error) {
+	if tx == nil {
+		return 0, errs.New("deleting all remembered browsers requires a transaction")
+	}
+
+	result, err := d.ExecSQL(ctx, tx, deleteAllRememberedBrowsers.text(d.Dialect))
+	if err != nil {
+		return 0, d.sanitizeRememberedBrowserError(err, "unable to delete all remembered browsers")
+	}
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return 0, d.sanitizeRememberedBrowserError(err, "unable to read deleted remembered browsers count")
+	}
+	return rowsAffected, nil
+}
+
+type rememberedBrowserExpiryCap struct {
+	id        int64
+	expiresAt time.Time
+}
+
+func (d *Database) loadRememberedBrowserExpiryCapsSQLite(ctx context.Context, tx *sql.Tx, lifetimeDays int) ([]rememberedBrowserExpiryCap, error) {
+	rows, err := d.QuerySQL(ctx, tx, selectRememberedBrowserExpiriesSQLite)
+	if err != nil {
+		return nil, d.sanitizeRememberedBrowserError(err, "unable to read remembered browser expiries")
+	}
+	defer func() { _ = rows.Close() }()
+
+	lifetime := time.Duration(lifetimeDays) * 24 * time.Hour
+	var updates []rememberedBrowserExpiryCap
+	for rows.Next() {
+		var id int64
+		var createdAt, expiresAt time.Time
+		if scanErr := rows.Scan(&id, &createdAt, &expiresAt); scanErr != nil {
+			return nil, d.sanitizeRememberedBrowserError(scanErr, "unable to scan remembered browser expiry")
+		}
+		createdUTC := createdAt.UTC().Truncate(time.Microsecond)
+		expiresUTC := expiresAt.UTC().Truncate(time.Microsecond)
+		capped := createdUTC.Add(lifetime)
+		if expiresUTC.After(capped) {
+			updates = append(updates, rememberedBrowserExpiryCap{id: id, expiresAt: capped})
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, d.sanitizeRememberedBrowserError(err, "unable to iterate remembered browser expiries")
+	}
+	return updates, nil
+}
+
+func (d *Database) capRememberedBrowserExpiriesSQLite(ctx context.Context, tx *sql.Tx, lifetimeDays int) (int64, error) {
+	updates, err := d.loadRememberedBrowserExpiryCapsSQLite(ctx, tx, lifetimeDays)
+	if err != nil {
+		return 0, err
+	}
+	var total int64
+	for _, u := range updates {
+		result, execErr := d.ExecSQL(ctx, tx, updateRememberedBrowserExpirySQLite, u.expiresAt, u.id)
+		if execErr != nil {
+			return 0, d.sanitizeRememberedBrowserError(execErr, "unable to cap remembered browser expiries")
+		}
+		affected, countErr := result.RowsAffected()
+		if countErr != nil {
+			return 0, d.sanitizeRememberedBrowserError(countErr, "unable to read capped remembered browser count")
+		}
+		total += affected
+	}
+	return total, nil
+}
+
+func (d *Database) CapRememberedBrowserExpiries(ctx context.Context, tx *sql.Tx, lifetimeDays int) (int64, error) {
+	if tx == nil {
+		return 0, errs.New("capping remembered browser expiries requires a transaction")
+	}
+	if lifetimeDays <= 0 {
+		return 0, errs.New("remembered browser lifetime days must be greater than 0")
+	}
+
+	var result sql.Result
+	var err error
+	switch d.Dialect {
+	case data.SQLite:
+		return d.capRememberedBrowserExpiriesSQLite(ctx, tx, lifetimeDays)
+	case data.MySQL:
+		result, err = d.ExecSQL(ctx, tx, capRememberedBrowserExpiriesMySQL, lifetimeDays, lifetimeDays)
+	case data.Postgres:
+		result, err = d.ExecSQL(ctx, tx, capRememberedBrowserExpiriesPostgres, lifetimeDays)
+	case data.MSSQL:
+		result, err = d.ExecSQL(ctx, tx, capRememberedBrowserExpiriesMSSQL, lifetimeDays)
+	default:
+		return 0, errs.Errorf("unsupported dialect %q for capping remembered browser expiries", d.Dialect)
+	}
+	if err != nil {
+		return 0, d.sanitizeRememberedBrowserError(err, "unable to cap remembered browser expiries")
+	}
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return 0, d.sanitizeRememberedBrowserError(err, "unable to read capped remembered browser count")
 	}
 	return rowsAffected, nil
 }
