@@ -55,7 +55,6 @@ func TestRun_ARemovalThatLosesItsCompareAndSetCommitsNothing(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	user := &record.User{ID: 7, Email: "admin@example.com", Enabled: true, OTPEnabled: true, OTPConfigGeneration: 3}
 	stub := expectTheUserUnderItsRow(database, user, user)
-	database.On("DeleteRememberedBrowsersByUserID", mock.Anything, recoveryTx, int64(7)).Return(int64(1), nil).Once()
 	database.On("TryRemoveUserOTP", mock.Anything, recoveryTx, int64(7), int64(3)).Return(false, nil)
 	recorder := &auditRecorder{}
 
@@ -66,6 +65,7 @@ func TestRun_ARemovalThatLosesItsCompareAndSetCommitsNothing(t *testing.T) {
 	assert.Contains(t, refusal.Reason, "changed while the command ran, so nothing was written")
 	require.Error(t, stub.BodyErr, "the body asked the helper to roll back")
 	assert.Empty(t, recorder.events, "a refusal writes no audit event")
+	database.AssertNotCalled(t, "DeleteRememberedBrowsersByUserID", mock.Anything, mock.Anything, mock.Anything)
 }
 
 // TestRun_ARemovalWithNothingEnrolledIsNoRefusal: the other false, from a user with no
@@ -234,11 +234,15 @@ func TestRun_CombinedRemovalPurgesBrowsersBeforeSessionChangesAndEmitsOneSummary
 		}, forgotten[0])
 	})
 
-	t.Run("purge failure before OTP removal rolls back with no session work and no audit", func(t *testing.T) {
+	t.Run("purge failure during OTP removal rolls back with no session work and no audit", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		user := &record.User{ID: 7, Email: "admin@example.com", Enabled: true, OTPEnabled: true, OTPConfigGeneration: 3}
 		stub := expectTheUserUnderItsRow(database, user, user)
 		purgeErr := errors.New("purge failed")
+		database.On("TryRemoveUserOTP", mock.Anything, recoveryTx, int64(7), int64(3)).Return(true, nil).Once()
+		database.On("ResetUserOTPStep", mock.Anything, recoveryTx, int64(7)).Return(nil).Once()
+		database.On("DeleteUserRecoveryCodes", mock.Anything, recoveryTx, int64(7)).Return(nil).Once()
+		database.On("IncrementUserOTPConfigGeneration", mock.Anything, recoveryTx, int64(7)).Return(int64(4), nil).Once()
 		database.On("DeleteRememberedBrowsersByUserID", mock.Anything, recoveryTx, int64(7)).Return(int64(0), purgeErr).Once()
 		recorder := &auditRecorder{}
 

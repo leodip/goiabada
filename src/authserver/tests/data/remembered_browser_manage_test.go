@@ -10,6 +10,9 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/data"
+	"github.com/leodip/goiabada/authserver/internal/oidc"
+	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
+	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/revocation"
@@ -651,5 +654,140 @@ func TestRevokeUserAuthStateTx_PurgesRememberedBrowsersAtomicallyWithGenerationA
 		sessionAfter, err := database.GetUserSessionByID(ctx, nil, session.ID)
 		require.NoError(t, err)
 		assert.NotNil(t, sessionAfter, "session must survive rollback")
+	})
+}
+
+func TestOTPCredentialRemove_PurgesRememberedBrowsersAtomicallyWithGenerationAndRollback(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 10, 6, 12, 0, 0, 0, time.UTC)
+
+	t.Run("removal purges active and stale rows, lowers sessions without ending them, preserves bystander, and re-enrollment leaves browsers independent", func(t *testing.T) {
+		owner := createEligibleOTPUserOn(t, database)
+		bystander := createEligibleOTPUserOn(t, database)
+
+		// Create an OTP-authenticated session for owner that removal must lower (not delete).
+		session := createTestUserSession(t, owner.ID)
+		session.AuthMethods = oidc.AuthMethodPassword.String() + " " + oidc.AuthMethodOTP.String()
+		session.ACRLevel = record.ACRLevel2Mandatory
+		require.NoError(t, database.UpdateUserSession(ctx, nil, session))
+
+		// Seed active, expired, and stale-generation remembered browsers for owner plus one for bystander.
+		_, _ = seedRememberedBrowserOn(t, database, owner, now.Add(-time.Hour), now.Add(24*time.Hour), sql.NullTime{}, "Chrome", "Linux")
+		_, _ = seedRememberedBrowserOn(t, database, owner, now.Add(-48*time.Hour), now.Add(-time.Hour), sql.NullTime{}, "Firefox", "macOS")
+		staleEntry, _ := newTestRememberedBrowser(owner.ID, now.Add(-2*time.Hour))
+		staleEntry.AuthStateGeneration = owner.AuthStateGeneration
+		staleEntry.OTPConfigGeneration = owner.OTPConfigGeneration - 1
+		staleEntry.ExpiresAt = now.Add(24 * time.Hour)
+		require.NoError(t, database.CreateRememberedBrowser(ctx, nil, staleEntry, rememberedbrowser.MintSecret().Digest()))
+		bystanderEntry, _ := seedRememberedBrowserOn(t, database, bystander, now.Add(-time.Hour), now.Add(24*time.Hour), sql.NullTime{}, "Safari", "macOS")
+
+		removed, err := otpcredential.Remove(ctx, database, owner)
+		require.NoError(t, err)
+		require.True(t, removed.Removed)
+		assert.Equal(t, int64(3), removed.ForgottenRememberedBrowserCount)
+
+		reloaded, err := database.GetUserByID(ctx, nil, owner.ID)
+		require.NoError(t, err)
+		assert.False(t, reloaded.OTPEnabled)
+		assert.Equal(t, owner.OTPConfigGeneration+1, reloaded.OTPConfigGeneration)
+
+		ownerRows, err := database.GetRememberedBrowsersByUserID(ctx, nil, owner.ID)
+		require.NoError(t, err)
+		assert.Empty(t, ownerRows, "all active and stale remembered browsers must be deleted immediately on OTP removal")
+
+		bystanderRows, err := database.GetRememberedBrowsersByUserID(ctx, nil, bystander.ID)
+		require.NoError(t, err)
+		require.Len(t, bystanderRows, 1)
+		assert.Equal(t, bystanderEntry.ManagementID, bystanderRows[0].ManagementID)
+
+		// Session survives removal and is lowered to password-only.
+		sessionAfter, err := database.GetUserSessionByID(ctx, nil, session.ID)
+		require.NoError(t, err)
+		require.NotNil(t, sessionAfter, "OTP removal must not end live sessions")
+		assert.Equal(t, oidc.AuthMethodPassword.String(), sessionAfter.AuthMethods)
+		assert.Equal(t, record.ACRLevel2Optional, sessionAfter.ACRLevel)
+
+		// Replacement enrollment (Establish) succeeds even when remembered-browser deletion is unavailable.
+		failingDB := &failingRememberedBrowserPurgeDB{Database: database, failErr: assert.AnError}
+		established, err := otpcredential.Establish(ctx, failingDB, dataCipher, reloaded, otptest.NewSecret(t))
+		require.NoError(t, err)
+		assert.True(t, established.Established)
+	})
+
+	t.Run("purge failure rolls back authenticator removal, generation advance, recovery codes, and session lowering", func(t *testing.T) {
+		owner := createEligibleOTPUserOn(t, database)
+		replaceRecoveryCodes(t, owner.ID, recoveryCodeHashes(10))
+
+		session := createTestUserSession(t, owner.ID)
+		session.AuthMethods = oidc.AuthMethodPassword.String() + " " + oidc.AuthMethodOTP.String()
+		session.ACRLevel = record.ACRLevel2Mandatory
+		require.NoError(t, database.UpdateUserSession(ctx, nil, session))
+
+		entry, _ := seedRememberedBrowserOn(t, database, owner, now.Add(-time.Hour), now.Add(24*time.Hour), sql.NullTime{}, "Chrome", "Linux")
+
+		purgeErr := assert.AnError
+		failingDB := &failingRememberedBrowserPurgeDB{Database: database, failErr: purgeErr}
+
+		removed, err := otpcredential.Remove(ctx, failingDB, owner)
+		require.ErrorIs(t, err, purgeErr)
+		assert.Equal(t, otpcredential.RemoveResult{}, removed)
+
+		reloaded, err := database.GetUserByID(ctx, nil, owner.ID)
+		require.NoError(t, err)
+		assert.True(t, reloaded.OTPEnabled, "otp_enabled must roll back")
+		assert.Equal(t, owner.OTPConfigGeneration, reloaded.OTPConfigGeneration, "otp_config_generation must roll back")
+
+		remainingCodes, err := database.CountUnusedUserRecoveryCodes(ctx, nil, owner.ID)
+		require.NoError(t, err)
+		assert.Equal(t, 10, remainingCodes, "recovery codes must roll back")
+
+		rows, err := database.GetRememberedBrowsersByUserID(ctx, nil, owner.ID)
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		assert.Equal(t, entry.ManagementID, rows[0].ManagementID)
+
+		sessionAfter, err := database.GetUserSessionByID(ctx, nil, session.ID)
+		require.NoError(t, err)
+		require.NotNil(t, sessionAfter)
+		assert.Equal(t, oidc.AuthMethodPassword.String()+" "+oidc.AuthMethodOTP.String(), sessionAfter.AuthMethods, "session lowering must roll back")
+		assert.Equal(t, record.ACRLevel2Mandatory, sessionAfter.ACRLevel)
+	})
+
+	t.Run("automatic authenticator lockout via VerifyStored does not purge remembered browsers", func(t *testing.T) {
+		user := createTestUser(t)
+		user.Enabled = true
+		user.OTPEnabled = false
+		user.OTPSecretEncrypted = nil
+		require.NoError(t, database.UpdateUser(ctx, nil, user))
+
+		seed := otptest.NewSecret(t)
+		established, err := otpcredential.Establish(ctx, database, dataCipher, user, seed)
+		require.NoError(t, err)
+		require.True(t, established.Established)
+
+		owner, err := database.GetUserByID(ctx, nil, user.ID)
+		require.NoError(t, err)
+		entry, _ := seedRememberedBrowserOn(t, database, owner, now.Add(-time.Hour), now.Add(24*time.Hour), sql.NullTime{}, "Chrome", "Linux")
+
+		// Advance to one failure short of lockout.
+		for range record.OTPConsecutiveFailureLimit - 1 {
+			disabled, incErr := database.IncrementUserOTPConsecutiveFailures(ctx, nil, owner.ID, owner.OTPConfigGeneration)
+			require.NoError(t, incErr)
+			require.False(t, disabled)
+		}
+		owner, err = database.GetUserByID(ctx, nil, owner.ID)
+		require.NoError(t, err)
+
+		// Final wrong attempt triggers lockout even when browser purge would fail, leaving row intact for cleanup.
+		failingDB := &failingRememberedBrowserPurgeDB{Database: database, failErr: assert.AnError}
+		verified, err := otpcredential.VerifyStored(ctx, failingDB, dataCipher, owner, "000000", now)
+		require.NoError(t, err)
+		assert.Equal(t, otpcredential.OutcomeWrong, verified.Outcome)
+		assert.True(t, verified.Disabled)
+
+		rows, err := database.GetRememberedBrowsersByUserID(ctx, nil, owner.ID)
+		require.NoError(t, err)
+		require.Len(t, rows, 1, "automatic lockout must not purge remembered browsers")
+		assert.Equal(t, entry.ManagementID, rows[0].ManagementID)
 	})
 }

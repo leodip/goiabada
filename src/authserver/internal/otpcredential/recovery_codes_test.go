@@ -188,8 +188,9 @@ func TestRemoveTx_AFailedRecoveryCodeDeletionFailsTheRemoval(t *testing.T) {
 	removed, err := RemoveTx(context.Background(), database, otpTx, enrolledUser(t))
 
 	require.ErrorIs(t, err, deleteErr)
-	assert.False(t, removed)
+	assert.Equal(t, RemoveResult{}, removed)
 	database.AssertNotCalled(t, "IncrementUserOTPConfigGeneration", mock.Anything, mock.Anything, mock.Anything)
+	database.AssertNotCalled(t, "DeleteRememberedBrowsersByUserID", mock.Anything, mock.Anything, mock.Anything)
 }
 
 // A code is looked up by its hash, and entry ignores case, spaces and hyphens, so every way a person

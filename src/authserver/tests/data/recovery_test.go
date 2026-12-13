@@ -501,7 +501,8 @@ func TestRecovery_RemovesTheAuthenticatorAChangeHoldingTheRowLeft(t *testing.T) 
 			require.NoError(t, database.AcquireUserRow(ctx, holder, f.user.ID))
 			removed, err := otpcredential.RemoveTx(ctx, database, holder, f.user)
 			require.NoError(t, err)
-			require.True(t, removed)
+			require.True(t, removed.Removed)
+			assert.Equal(t, int64(2), removed.ForgottenRememberedBrowserCount)
 			established, err := database.TryEstablishUserOTP(ctx, holder, f.user.ID, f.user.OTPConfigGeneration+1,
 				[]byte("the new authenticator's seed"))
 			require.NoError(t, err)
@@ -530,7 +531,9 @@ func TestRecovery_RemovesTheAuthenticatorAChangeHoldingTheRowLeft(t *testing.T) 
 			if grantManage {
 				want = append(want, audit.EventAddedUserPermission, audit.EventAdministrativePermissionChanged)
 			}
-			assert.Equal(t, append(want, audit.EventRevokedUserAuthState, audit.EventRememberedBrowserForgotten), recorder.events)
+			// holder's otpcredential.RemoveTx already purged the fixture's remembered browsers, so
+			// recovery.Run sees zero remaining rows and emits no remembered_browser_forgotten.
+			assert.Equal(t, append(want, audit.EventRevokedUserAuthState), recorder.events)
 		})
 	}
 }
@@ -546,9 +549,10 @@ func TestRecovery_AGrantAndARemovalRemoveAnEnrolmentHoldingTheRow(t *testing.T) 
 	ctx := context.Background()
 	other := secondDatabase(t)
 	f := seedRecoveryFixture(t)
-	_, removed, err := otpcredential.Remove(ctx, database, f.user)
+	removed, err := otpcredential.Remove(ctx, database, f.user)
 	require.NoError(t, err)
-	require.True(t, removed)
+	require.True(t, removed.Removed)
+	assert.Equal(t, int64(2), removed.ForgottenRememberedBrowserCount)
 	f.user, err = database.GetUserByID(ctx, nil, f.user.ID)
 	require.NoError(t, err)
 	require.False(t, f.user.OTPEnabled)
@@ -586,9 +590,10 @@ func TestRecovery_AGrantAndARemovalRemoveAnEnrolmentHoldingTheRow(t *testing.T) 
 	assert.Equal(t, f.user.OTPConfigGeneration+2, after.OTPConfigGeneration)
 	assert.True(t, got.outcome.OTPRemoved, "the operator is told an authenticator was removed")
 	assert.True(t, got.outcome.ManageGranted)
+	// The fixture's remembered browsers were already purged by otpcredential.Remove above, so
+	// recovery.Run sees zero remaining rows and emits no remembered_browser_forgotten.
 	assert.Equal(t, []string{audit.EventDisabledOTP, audit.EventAddedUserPermission,
-		audit.EventAdministrativePermissionChanged, audit.EventRevokedUserAuthState,
-		audit.EventRememberedBrowserForgotten}, recorder.events)
+		audit.EventAdministrativePermissionChanged, audit.EventRevokedUserAuthState}, recorder.events)
 }
 
 // The user is disabled while a recovery asking for a password and a grant waits for the user's row.

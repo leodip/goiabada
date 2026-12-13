@@ -43,8 +43,9 @@ import (
 // Database is what the OTP credential lifecycle needs: the authenticator's two compare-and-sets on
 // the user row, the generation counter every session compares itself against, the pending enrolment an establish clears, the consumed-step
 // marker a verification claims and a removal resets, the consecutive-failure count a refused
-// verification advances and a fresh enrolment clears, the sessions a removal lowers, the recovery
-// codes an establish creates and a removal deletes, and the transaction they share.
+// verification advances and a fresh enrolment clears, the remembered browsers a removal purges,
+// the sessions a removal lowers, the recovery codes an establish creates and a removal deletes,
+// and the transaction they share.
 //
 // Exported, unlike the per-file ports #386 left in the handler packages, because it is this
 // package's own port and the two consumer ports embed it to hand the capability on (#387).
@@ -57,6 +58,7 @@ type Database interface {
 	revocation.PasswordGrantDatabase
 
 	ClearPendingOTPEnrollment(ctx context.Context, tx *sql.Tx, userID int64) error
+	DeleteRememberedBrowsersByUserID(ctx context.Context, tx *sql.Tx, userID int64) (int64, error)
 	// GetUserByIDForUpdate reads the user's row, which the operation's own write already holds,
 	// after that write: the account as the change commits it, which a caller notifying the user
 	// addresses (#724).
@@ -288,16 +290,34 @@ func Establish(ctx context.Context, db Database, dataCipher *encryption.DataCiph
 	return result, nil
 }
 
+// RemoveResult reports what Remove or RemoveTx committed.
+type RemoveResult struct {
+	// Removed is true when this call removed the authenticator; false when the user's
+	// authenticator state had already moved past the generation read before the transaction.
+	Removed bool
+	// Current is the user's row as Remove's committing transaction read it after its writes, under
+	// the lock they hold, which a caller notifying the user addresses (#724). RemoveTx leaves it
+	// nil because its callers either hold their own locked row or tell nobody.
+	Current *record.User
+	// ForgottenRememberedBrowserCount is the number of remembered_browsers rows (active and stale
+	// alike) physically deleted for the user in the committing transaction (#1170 decision 4).
+	// Callers pass it to rememberedbrowser.LogOwnerForgotten after commit so a summary event is
+	// emitted only when rows were actually removed.
+	ForgottenRememberedBrowserCount int64
+}
+
 // Remove removes a user's authenticator: only while OTP is still on at the otp_config_generation
 // user was read with, it clears the secret, turns otp_enabled off, returns the consumed-step marker
-// to 0, advances the generation and lowers the user's sessions to what a password alone earns. It
-// reports whether it did.
+// to 0, deletes recovery codes, advances the generation, purges the user's remembered browsers,
+// and lowers the user's sessions to what a password alone earns. It reports what committed in
+// RemoveResult.
 //
 // A compare-and-set on the authenticator, for Establish's reason (#471 decision 2): the write names
 // only the seed and otp_enabled, so it cannot undo a disable or a password change made since the
 // read, and a removal read before the authenticator was removed and another established in its
-// place does not remove the replacement. When it matches nothing, nothing else runs: the marker and
-// the generation stay as they are, and the caller gets false with no error.
+// place does not remove the replacement. When it matches nothing, nothing else runs: the marker,
+// the generation, remembered browsers and sessions stay as they are, and the caller gets a zero
+// RemoveResult with no error.
 //
 // The marker belongs to the authenticator being removed, and the column is dont-update, which is
 // why it takes a second write (#111 decision 4). The reset is also the only in-product remedy if a
@@ -323,6 +343,11 @@ func Establish(ctx context.Context, db Database, dataCipher *encryption.DataCiph
 // the transaction observes either write until both have landed, but the order is kept: it costs
 // nothing and it is the order the two disable sites have always written in.
 //
+// **Remembered browsers are purged in the same transaction before lowering sessions** (#1170
+// decision 4). Generation checks remain authoritative; immediate deletion under the held user row
+// lock keeps the users -> remembered_browsers -> user_sessions lock order, prevents stale rows from
+// being recounted later, and rolls the whole removal back if the purge fails.
+//
 // **The sessions are lowered in the same transaction** (#542 decision 1). Each of the user's
 // sessions is lowered to what a user with no authenticator reaches with a password:
 // amr ["pwd"], level 2 optional at most, and auth_time back to the time the password was entered,
@@ -337,70 +362,76 @@ func Establish(ctx context.Context, db Database, dataCipher *encryption.DataCiph
 // Ending the user's sessions revokes those, which is what the two-factor guide tells an
 // administrator to do for a lost device.
 //
-// TryRemoveUserOTP is the first write, so this transaction takes the user's row before any session
-// row. A sign-in binding a code to a session, or issuing one, checks its claim on the user under
-// that row lock (ceremony.OTPClaim), so it either commits before this removal, which then lowers
-// what it wrote, or reads the user after it and starts over from the password.
+// TryRemoveUserOTP is the first write, so this transaction takes the user's row before any
+// remembered-browser or session row. A sign-in binding a code to a session, or issuing one, checks
+// its claim on the user under that row lock (ceremony.OTPClaim), so it either commits before this
+// removal, which then lowers what it wrote, or reads the user after it and starts over from the
+// password.
 //
 // Shared by the two sites decision 4 names, HandleAccountOTPPut's disable branch and
 // HandleUserOTPPut. There is no third: the browser flow enrolls but never disables.
-func Remove(ctx context.Context, db Database, user *record.User) (current *record.User, removed bool, err error) {
+func Remove(ctx context.Context, db Database, user *record.User) (RemoveResult, error) {
 	// Opened through RunInTransaction, so a deadlock reruns the writes together (#301).
-	// Safe to rerun: the generation compared is the request's read, and removed and current are
-	// the committing attempt's; the reset and the increment carry no state between attempts.
-	err = db.RunInTransaction(ctx, func(tx *sql.Tx) error {
-		current = nil
-		var writeErr error
-		removed, writeErr = RemoveTx(ctx, db, tx, user)
-		if writeErr != nil || !removed {
+	// Safe to rerun: the generation compared is the request's read, and result is reset on every
+	// attempt so only the committing attempt's row and remembered-browser count are returned.
+	var result RemoveResult
+	err := db.RunInTransaction(ctx, func(tx *sql.Tx) error {
+		result = RemoveResult{}
+		removedResult, writeErr := RemoveTx(ctx, db, tx, user)
+		if writeErr != nil || !removedResult.Removed {
 			return writeErr
 		}
 		// The row the removal holds, read last; RemoveTx leaves it out, since the recover command
 		// tells nobody.
-		current, writeErr = db.GetUserByIDForUpdate(ctx, tx, user.ID)
-		return writeErr
+		current, writeErr := db.GetUserByIDForUpdate(ctx, tx, user.ID)
+		if writeErr != nil {
+			return writeErr
+		}
+		removedResult.Current = current
+		result = removedResult
+		return nil
 	})
 	if err != nil {
-		return nil, false, err
+		return RemoveResult{}, err
 	}
-	if !removed {
-		return nil, false, nil
+	if !result.Removed {
+		return RemoveResult{}, nil
 	}
 
 	user.OTPSecretEncrypted = nil
 	user.OTPEnabled = false
-	return current, true, nil
+	return result, nil
 }
 
-// RemoveTx is Remove's four writes on a transaction the caller opened and will commit. Remove
-// keeps the transaction it has always opened, its two callers and its mutations of the user it
-// was handed; this form is for the one caller that must run the removal inside a transaction
-// holding more than it — the `recover` subcommand, whose single transaction also sets a password
-// and grants a permission, beside the revocation sweep that ends the user's sessions (#498).
+// RemoveTx is Remove's writes on a transaction the caller opened and will commit. Remove keeps the
+// transaction it has always opened and its mutations of the user it was handed; this form is for
+// callers that must run the removal inside a transaction holding more than it — the `recover`
+// subcommand (#498) and non-manage Admin API removals under the administrators' lock (#1116).
 //
-// The same rerun safety as Remove: the generation compared is the caller's read, and removed is
-// the committing attempt's answer, so a caller whose RunInTransaction replays a deadlocked
-// attempt runs these writes again and settles on what committed (#301).
+// The same rerun safety as Remove: the generation compared is the caller's read, and the returned
+// RemoveResult is the committing attempt's answer, so a caller whose RunInTransaction replays a
+// deadlocked attempt runs these writes again and settles on what committed (#301).
 //
-// The writes are Remove's, all of them, including the session lowering: a caller that ends the
-// sessions afterwards sweeps the rows it wrote, in the same transaction, so no committed state
-// can hold the authenticator gone and a session still naming it either way.
-func RemoveTx(ctx context.Context, db Database, tx *sql.Tx, user *record.User) (removed bool, err error) {
-	removed, err = db.TryRemoveUserOTP(ctx, tx, user.ID, user.OTPConfigGeneration)
+// The writes are Remove's, all of them, including purging remembered browsers before lowering
+// sessions: a caller that ends the sessions afterwards sweeps the rows it wrote, in the same
+// transaction, so no committed state can hold the authenticator gone and a session still naming it
+// or stale remembered browsers left behind either way.
+func RemoveTx(ctx context.Context, db Database, tx *sql.Tx, user *record.User) (RemoveResult, error) {
+	removed, err := db.TryRemoveUserOTP(ctx, tx, user.ID, user.OTPConfigGeneration)
 	if err != nil {
-		return false, err
+		return RemoveResult{}, err
 	}
 	if !removed {
-		return false, nil
+		return RemoveResult{}, nil
 	}
 	if err = db.ResetUserOTPStep(ctx, tx, user.ID); err != nil {
-		return false, err
+		return RemoveResult{}, err
 	}
 	// The authenticator's recovery codes go with it, used and unused, so every path that removes
 	// one, the account page, the administrator's and the recover command's, clears them; the next
 	// authenticator comes with a set of its own (#257 decision 3).
 	if err = db.DeleteUserRecoveryCodes(ctx, tx, user.ID); err != nil {
-		return false, err
+		return RemoveResult{}, err
 	}
 	// The counter that tells every one of this user's sessions they owe a second factor
 	// again, advanced inside the same transaction as the removal itself. Being per user is
@@ -413,9 +444,23 @@ func RemoveTx(ctx context.Context, db Database, tx *sql.Tx, user *record.User) (
 	// a removal that commits without the counter moving is precisely the state the re-prompt
 	// exists to prevent.
 	if _, err = db.IncrementUserOTPConfigGeneration(ctx, tx, user.ID); err != nil {
-		return false, err
+		return RemoveResult{}, err
 	}
-	return removed, db.LowerUserSessionsToPassword(ctx, tx, user.ID, oidc.AuthMethodPassword.String())
+	// Purge the user's remembered browsers inside the same transaction, under the owner row lock
+	// taken above and before LowerUserSessionsToPassword touches user_sessions (#1170 decision 4).
+	// Generation checks remain authoritative; immediate deletion prevents stale rows from being
+	// recounted later and ensures a purge failure rolls the whole removal back atomically.
+	forgottenBrowsers, err := db.DeleteRememberedBrowsersByUserID(ctx, tx, user.ID)
+	if err != nil {
+		return RemoveResult{}, err
+	}
+	if err = db.LowerUserSessionsToPassword(ctx, tx, user.ID, oidc.AuthMethodPassword.String()); err != nil {
+		return RemoveResult{}, err
+	}
+	return RemoveResult{
+		Removed:                         true,
+		ForgottenRememberedBrowserCount: forgottenBrowsers,
+	}, nil
 }
 
 // VerifyStored checks a passcode against the authenticator the user has enrolled, and claims the

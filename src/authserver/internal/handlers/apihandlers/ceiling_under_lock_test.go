@@ -500,7 +500,7 @@ func TestCeilingUnderLock_UserWritesRefusedWhenUserBecomesAdministratorUnderLock
 				expectTargetUser(database, &record.User{ID: targetUserID, Subject: "sub-52", OTPEnabled: true})
 			},
 			lockedUser:     &record.User{ID: targetUserID, Subject: "sub-52", OTPEnabled: true},
-			forbiddenCalls: []string{"TryRemoveUserOTP"},
+			forbiddenCalls: []string{"TryRemoveUserOTP", "DeleteRememberedBrowsersByUserID"},
 		},
 		{
 			name: "PUT /users/{id}/email",

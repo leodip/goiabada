@@ -1215,7 +1215,9 @@ first reason and time, and both enrolment sites (`PUT /api/v1/account/otp` and `
 write `audit.EventRevokedPasswordGrants` after commit beside `enabled_otp` only when this call
 moved at least one token from live to revoked.
 
-A removal also lowers each of the user's sessions, in the same transaction and one statement
+A removal also purges the user's stored remembered browsers (under the held user row lock, before
+lowering sessions, returning the deleted count in `RemoveResult.ForgottenRememberedBrowserCount`,
+#1170 decision 4) and lowers each of the user's sessions, in the same transaction and one statement
 (`LowerUserSessionsToPassword`), to what a password alone reaches: `auth_methods` becomes `pwd`,
 `level2_mandatory` becomes `level2_optional`, and `auth_time` goes back to `password_auth_time`, the
 time the password was entered, since after a code `auth_time` is the code's and `["pwd"]` beside it
@@ -1638,15 +1640,19 @@ vocabulary, policy-effect summaries, and shared `#1172` sign-in audit contract (
     (Account), `administrator` (user-bound Admin, even on oneself), or `client` (machine Admin)
     only when the committing attempt deleted at least one row.
 
-### User-wide revocation and operator recovery purges (#1170 decisions 4 and 12)
-- **Atomic purge before session work (`internal/revocation`, `internal/recovery`):**
+### User-wide revocation, authenticator removal, and operator recovery purges (#1170 decisions 4 and 12)
+- **Atomic purge before session work (`internal/revocation`, `internal/otpcredential`, `internal/recovery`):**
   `revocation.RevokeUserAuthState` (and `RevokeUserAuthStateTx`) advances `auth_state_generation`
   and immediately calls `DeleteRememberedBrowsersByUserID` inside the same transaction under the
   owner's row lock, before reading or deleting `user_sessions` and `refresh_tokens`, reporting the
   deleted row count (active and stale alike) in `UserAuthStateResult.ForgottenRememberedBrowserCount`
-  without changing `EventRevokedUserAuthState`'s payload. Generation checks remain authoritative;
-  immediate deletion prevents stale rows from being recounted later and ensures a purge failure rolls
-  the entire credential change, generation advance, and session/token sweep back.
+  without changing `EventRevokedUserAuthState`'s payload. Likewise, `otpcredential.Remove` and
+  `otpcredential.RemoveTx` call `DeleteRememberedBrowsersByUserID` in the same transaction right
+  after `IncrementUserOTPConfigGeneration` and before `LowerUserSessionsToPassword`, reporting the
+  deleted row count in `RemoveResult.ForgottenRememberedBrowserCount` without ending live sessions.
+  Generation checks remain authoritative; immediate deletion prevents stale rows from being
+  recounted later and ensures a purge failure rolls the entire credential change, generation
+  advance, and session/token work back.
 - **Covered sites and audit attribution:**
   - Account password change (`HandleAccountPasswordPut`): keeps `exceptSid` session and refresh-token
     preservation while purging all of the owner's remembered browsers, emitting
@@ -1662,15 +1668,29 @@ vocabulary, policy-effect summaries, and shared `#1172` sign-in audit contract (
     transition (enabling, re-disabling an already-disabled account, and last-administrator refusals
     do not purge), emitting `reason: "account_disabled"`, `actor_source: "administrator"` or
     `"client"`, and `logged_in_user`.
+  - Account authenticator removal and replacement (`HandleAccountOTPPut` with `enabled: false`):
+    purges active and stale remembered browsers in `otpcredential.Remove` before lowering sessions,
+    emitting `reason: "authenticator_removed"`, `actor_source: "self"`, and `logged_in_user`.
+    Replacing an authenticator purges on this removal step; the subsequent enrollment step
+    (`otpcredential.Establish`) leaves remembered browsers untouched.
+  - Admin authenticator removal (`HandleUserOTPPut` with `enabled: false`): purges active and stale
+    remembered browsers via `otpcredential.Remove` (`authserver:manage`) or `otpcredential.RemoveTx`
+    inside the administrators-locked target-ceiling transaction (below `authserver:manage`) before
+    lowering sessions, emitting `reason: "authenticator_removed"`, `actor_source: "administrator"`
+    (user-bound, even on self) or `"client"` (machine grant), and `logged_in_user`. Target-ceiling
+    refusals and lost compare-and-sets never purge.
   - Operator recovery (`recovery.Run`): purges on every user-scoped recovery. When `RemoveOTP` is
-    asked for a user with an enrolled authenticator, `recovery.Run` purges remembered browsers under
-    the held user row lock before `otpcredential.RemoveTx` lowers `user_sessions`, then combines any
-    purged count with `RevokeUserAuthState`'s result into a single `remembered_browser_forgotten`
-    summary (`reason: "recovery_command"`, `actor_source: "recovery_command"`,
-    `command: recovery.Actor`). Non-user recovery actions (`--disable-turnstile` or
-    `--register-admin-console-uris` without `--email`) touch no user or remembered browsers.
+    asked for a user with an enrolled authenticator, `otpcredential.RemoveTx` purges remembered
+    browsers under the held user row lock before lowering `user_sessions`, and `recovery.Run`
+    combines its `RemoveResult.ForgottenRememberedBrowserCount` with `RevokeUserAuthState`'s result
+    into a single `remembered_browser_forgotten` summary (`reason: "recovery_command"`,
+    `actor_source: "recovery_command"`, `command: recovery.Actor`). Non-user recovery actions
+    (`--disable-turnstile` or `--register-admin-console-uris` without `--email`) touch no user or
+    remembered browsers.
   - Every site resets captured attempt counts on deadlock retries and emits nothing on rollback,
-    refusal, uncertain commit, or zero deleted rows. Signing out (`/auth/logout`), ending a session
+    refusal, uncertain commit, or zero deleted rows. First enrollment (`otpcredential.Establish`),
+    failed OTP attempts, automatic authenticator lockout (`VerifyStored` reaching
+    `OTPConsecutiveFailureLimit`), signing out (`/auth/logout`), ending a session
     (`TerminateUserSessionTx`), failed credential checks, and natural expiry leave remembered
     browsers untouched.
 

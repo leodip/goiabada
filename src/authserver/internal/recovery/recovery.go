@@ -297,30 +297,24 @@ func Run(ctx context.Context, database Database, auditLogger AuditLogger, req Re
 			outcome.PasswordSet = true
 		}
 		if req.RemoveOTP {
-			// When an authenticator is enrolled, RemoveTx lowers user_sessions inside this
-			// transaction. Purge remembered browsers first under the held user row lock so
-			// remembered-browser deletion precedes every session write (#1170 decision 4). If
-			// RemoveTx subsequently fails or refuses, the transaction rolls back atomically.
-			if current.OTPEnabled {
-				purged, purgeErr := database.DeleteRememberedBrowsersByUserID(ctx, tx, current.ID)
-				if purgeErr != nil {
-					return purgeErr
-				}
-				prePurgedBrowsers = purged
-			}
+			// RemoveTx purges remembered browsers under the held user row lock before lowering
+			// user_sessions (#1170 decision 4). Carry its deleted count into the single
+			// recovery_command summary emitted after commit; RevokeUserAuthState's own purge below
+			// then sees zero remaining rows and never double-counts or emits a second event.
 			removed, removeErr := otpcredential.RemoveTx(ctx, database, tx, current)
 			if removeErr != nil {
 				return removeErr
 			}
-			// RemoveTx answers false both when nothing was enrolled and when its compare-and-set
-			// lost to a concurrent change of the authenticator. Only the first is a removal with
-			// nothing to remove; the second would leave an authenticator the operator asked to
-			// remove, so the whole recovery is refused and nothing commits.
-			if !removed && current.OTPEnabled {
+			// RemoveTx answers Removed == false both when nothing was enrolled and when its
+			// compare-and-set lost to a concurrent change of the authenticator. Only the first is a
+			// removal with nothing to remove; the second would leave an authenticator the operator
+			// asked to remove, so the whole recovery is refused and nothing commits.
+			if !removed.Removed && current.OTPEnabled {
 				return refused("the OTP authenticator of the user holding %s changed while the "+
 					"command ran, so nothing was written; run the command again", email)
 			}
-			outcome.OTPRemoved = removed
+			outcome.OTPRemoved = removed.Removed
+			prePurgedBrowsers = removed.ForgottenRememberedBrowserCount
 		}
 		if req.GrantManage {
 			grants, grantsErr := database.GetUserPermissionsByUserID(ctx, tx, current.ID)

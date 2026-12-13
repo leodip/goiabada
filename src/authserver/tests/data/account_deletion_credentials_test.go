@@ -103,10 +103,10 @@ func TestAccountDeletion_RefusesCredentialsReplacedBeforeTheDeletion(t *testing.
 				}
 				current, readErr := h.DB.GetUserByID(ctx, nil, user.ID)
 				require.NoError(t, readErr)
-				removed, removedOK, removeErr := otpcredential.Remove(ctx, h.DB, current)
+				removed, removeErr := otpcredential.Remove(ctx, h.DB, current)
 				require.NoError(t, removeErr)
-				require.True(t, removedOK)
-				reenrolled, reenrollErr := otpcredential.Establish(ctx, h.DB, dataCipher, removed, otptest.NewSecret(t))
+				require.True(t, removed.Removed)
+				reenrolled, reenrollErr := otpcredential.Establish(ctx, h.DB, dataCipher, removed.Current, otptest.NewSecret(t))
 				require.NoError(t, reenrollErr)
 				require.True(t, reenrolled.Established)
 			}}

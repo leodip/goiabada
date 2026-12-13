@@ -84,6 +84,7 @@ func TestVerifyStoredCountsConsecutiveFailures(t *testing.T) {
 				"the lockout notice goes to the row the disabling write holds, not the user read before it (#724)")
 			assert.Equal(t, []string{"begin", "increment", "read", "commit"}, calls,
 				"the row is read in the disabling write's own transaction, under its lock")
+			database.AssertNotCalled(t, "DeleteRememberedBrowsersByUserID", mock.Anything, mock.Anything, mock.Anything)
 		})
 
 		t.Run(arm.name+" whose count cannot be written is an error, not a refusal", func(t *testing.T) {

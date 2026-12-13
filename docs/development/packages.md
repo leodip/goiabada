@@ -482,9 +482,10 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   never the user's, so a save and a recovery can deadlock, as they do on MySQL, and
   `RunInTransaction` reruns the one the engine rolls back (#301), and the audit events after the
   commit naming the command under `command`. User-scoped recoveries also purge the user's remembered
-  browsers in the same transaction (before `otpcredential.RemoveTx` lowers sessions when removing an
-  enrolled authenticator) and emit at most one `remembered_browser_forgotten` (`recovery_command`)
-  summary after commit (#1170 decisions 4 and 12). The command in `cmd/goiabada-authserver` parses,
+  browsers in the same transaction (through `otpcredential.RemoveTx` before lowering sessions when
+  removing an enrolled authenticator, and `revocation.RevokeUserAuthState`) and emit at most one
+  `remembered_browser_forgotten` (`recovery_command`) summary after commit (#1170 decisions 4 and
+  12). The command in `cmd/goiabada-authserver` parses,
   refuses a schema other than its head, and prints; the data tier runs `Run` on every engine (#498)
 - `internal/reqctx/` - The eleven request-scoped values (settings, session identifier and that
   session's user, bearer token, validated token, the credential reservation a failures-only rate-limit tier holds, the
@@ -500,8 +501,9 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   supplied code, and the seed's encryption at rest. An establish also permanently revokes the user's
   live password-grant grants across every client in the same transaction via
   `revocation.RevokePasswordGrants` (#949 decision 5), running in
-  `data.RunInTransactionRetryingConflict`. A removal also lowers the user's sessions to
-  what a password alone reaches, in the same transaction and one statement (#542). `OTPClaim` is
+  `data.RunInTransactionRetryingConflict`. A removal also purges the user's remembered browsers
+  under the held user row lock before lowering sessions (#1170 decision 4) and lowers the user's
+  sessions to what a password alone reaches, in the same transaction (#542). `OTPClaim` is
   here too: a sign-in's claim to a one-time code stands only while the user still has the
   authenticator it came from, which `/auth/completed` and `/auth/issue` ask, and the session writes
   and both issuers ask again under the user's row lock (`Recheck`, #542). `internal/otp` underneath

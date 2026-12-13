@@ -743,18 +743,25 @@ earlier migration added afterwards.
   re-evaluate live token authority via `liveness.AccessTokenTx`, verify owner existence and match,
   recheck `checkUserTargetCeilingTx` for Admin callers below `authserver:manage`, and only then
   delete matching owner rows without touching sessions (`remembered_browser_forget_race_test.go`).
-- **User-wide revocation and operator recovery purges (#1170 decision 4):**
+- **User-wide revocation, authenticator removal, and operator recovery purges (#1170 decision 4):**
   `revocation.RevokeUserAuthState` calls `DeleteRememberedBrowsersByUserID` in the same transaction
   immediately after `IncrementUserAuthStateGeneration` and before reading or mutating `user_sessions`
   and `refresh_tokens`, preserving the `users` → `remembered_browsers` → `user_sessions` →
   `refresh_tokens` lock order across password change, password reset, admin password set, account
-  disable, general user-wide revocation, and operator recovery. When `recovery.Run` combines
-  `RemoveOTP` on an enrolled user, it purges remembered browsers under the held user row lock before
-  `otpcredential.RemoveTx` executes `LowerUserSessionsToPassword`, summing the deleted count into one
-  `recovery_command` summary and resetting captured state on every deadlock retry. A purge failure
-  rolls back the credential write, generation advance, and session changes atomically; generation
-  checks remain authoritative, and the 12-hour cleanup sweep remains as a safety net for natural
-  expiry, automatic authenticator lockout, and rows invalidated out of band.
+  disable, general user-wide revocation, and operator recovery. Likewise, `otpcredential.Remove` and
+  `otpcredential.RemoveTx` call `DeleteRememberedBrowsersByUserID` in the same transaction right
+  after `IncrementUserOTPConfigGeneration` and before `LowerUserSessionsToPassword`, preserving
+  `users` → `remembered_browsers` → `user_sessions` (and `manage permission` → `users` →
+  `remembered_browsers` → `user_sessions` for non-manage Admin removals) and returning the deleted
+  count in `RemoveResult.ForgottenRememberedBrowserCount`. When `recovery.Run` combines `RemoveOTP`
+  on an enrolled user, `otpcredential.RemoveTx` performs that pre-lowering purge under the held user
+  row lock and `recovery.Run` sums its deleted count with `RevokeUserAuthState`'s into one
+  `recovery_command` summary, resetting captured state on every deadlock retry. A purge failure
+  rolls back the credential write, generation advance, recovery-code deletion, and session changes
+  atomically; generation checks remain authoritative, `otpcredential.Establish` and automatic
+  authenticator lockout (`otpcredential.VerifyStored`) never purge `remembered_browsers`, and the
+  12-hour cleanup sweep remains as a safety net for natural expiry, automatic authenticator lockout,
+  and rows invalidated out of band.
 - **Atomic policy transitions:** `DeleteAllRememberedBrowsers`
   and `CapRememberedBrowserExpiries` require a caller-owned transaction and run under the exclusive
   settings row lock (`AcquireSettingsRow`) without taking user locks (#1169 decisions 1, 4 and 7).

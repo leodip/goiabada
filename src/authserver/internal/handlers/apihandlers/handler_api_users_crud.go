@@ -356,20 +356,19 @@ func HandleUserOTPPut(
 		}
 		holdsManage := callerHoldsManage(r)
 
-		// Disable OTP. Clearing the secret, turning otp_enabled off and resetting the
-		// consumed-step marker are one atomic operation, shared with the account API's disable
-		// branch (#111 decisions 4 and 13); otpcredential.Remove carries the reasoning.
-		// For callers below authserver:manage, the removal runs in a transaction taking
-		// AcquireManagePermissionRow first, then GetUserByIDForUpdate, and re-checking the target
-		// ceiling before RemoveTx writes (#1116 decision 15).
-		var current *record.User
-		var removed bool
+		// Disable OTP. Clearing the secret, turning otp_enabled off, resetting the consumed-step
+		// marker, deleting recovery codes, advancing otp_config_generation, purging remembered
+		// browsers, and lowering sessions are one atomic operation, shared with the account API's
+		// disable branch (#111 decisions 4 and 13, #1170 decision 4); otpcredential.Remove carries
+		// the reasoning. For callers below authserver:manage, the removal runs in a transaction
+		// taking AcquireManagePermissionRow first, then GetUserByIDForUpdate, and re-checking the
+		// target ceiling before RemoveTx writes (#1116 decision 15).
+		var removed otpcredential.RemoveResult
 		if holdsManage {
-			current, removed, err = otpcredential.Remove(r.Context(), database, user)
+			removed, err = otpcredential.Remove(r.Context(), database, user)
 		} else {
 			err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
-				current = nil
-				removed = false
+				removed = otpcredential.RemoveResult{}
 				if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
 					return errs.Wrap(lockErr, "unable to take the administrators' lock")
 				}
@@ -383,14 +382,17 @@ func HandleUserOTPPut(
 				if ceilingErr := checkUserTargetCeilingTx(r.Context(), database, tx, user.ID); ceilingErr != nil {
 					return ceilingErr
 				}
-				var writeErr error
-				removed, writeErr = otpcredential.RemoveTx(r.Context(), database, tx, user)
-				if writeErr != nil || !removed {
+				writeResult, writeErr := otpcredential.RemoveTx(r.Context(), database, tx, user)
+				if writeErr != nil || !writeResult.Removed {
 					return writeErr
 				}
-				current = locked
+				writeResult.Current = locked
+				removed = writeResult
 				return nil
 			})
+			if err != nil {
+				removed = otpcredential.RemoveResult{}
+			}
 		}
 		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
 			return
@@ -399,7 +401,7 @@ func HandleUserOTPPut(
 			writeInternalServerError(w, r, err)
 			return
 		}
-		if !removed {
+		if !removed.Removed {
 			// The authenticator is no longer as this request read it, or the user is gone: answered
 			// from a re-read, with nothing written and nothing audited (#471 decision 2).
 			writeLostOTPChange(w, r, database, user.ID, false)
@@ -411,12 +413,20 @@ func HandleUserOTPPut(
 		// removal has committed, so a failed read for the response below loses no notice (#724).
 		// It goes to the user's row as the removal's transaction read it under its lock. A removal
 		// refused or lost to a concurrent change above returned before this, and tells nobody.
-		defer notifier.Send(r, accountnotice.OTPDisabledByAdministrator, accountnotice.To(current))
+		defer notifier.Send(r, accountnotice.OTPDisabledByAdministrator, accountnotice.To(removed.Current))
 
-		// Log audit event
+		// Log audit events
+		loggedInUser := callerSubject(r)
 		auditLogger.Log(r.Context(), audit.EventDisabledOTP, map[string]interface{}{
 			"user_id":        user.ID,
-			"logged_in_user": callerSubject(r),
+			"logged_in_user": loggedInUser,
+		})
+		rememberedbrowser.LogOwnerForgotten(r.Context(), auditLogger, rememberedbrowser.OwnerForgottenAudit{
+			UserID:        user.ID,
+			Reason:        audit.RememberedBrowserReasonAuthenticatorRemoved,
+			AffectedCount: removed.ForgottenRememberedBrowserCount,
+			ActorSource:   adminActorSource(r),
+			LoggedInUser:  loggedInUser,
 		})
 
 		// Get the updated user to return
