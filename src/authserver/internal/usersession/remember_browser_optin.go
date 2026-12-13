@@ -15,14 +15,20 @@ import (
 // RememberedBrowserOptIn carries the consumed single-use opt-in evidence, immutable authorization
 // request, trusted sign-in policy, and optional pre-transaction predecessor hint to compose into a
 // session binding transaction (#1169 decisions 5, 7 and 10, #1172 decisions 3, 4 and 5).
+//
+// When SuppressCreation is true (for example, after a pre-transaction predecessor lookup error),
+// the bind still enforces the post-wait 30-minute password cap and unmodified session lifetime
+// checks under lock, but skips remembered_browsers entry locking, rotation, and creation so
+// genuine OTP finishes normally without remembering when proof remains valid.
 type RememberedBrowserOptIn struct {
-	SettingsID  int64
-	Policy      rememberbrowser.SignInPolicy
-	Request     ceremony.Request
-	OptIn       *ceremony.RememberBrowserOptIn
-	Predecessor rememberedbrowser.PredecessorHint
-	BrowserName string
-	BrowserOS   string
+	SettingsID       int64
+	Policy           rememberbrowser.SignInPolicy
+	Request          ceremony.Request
+	OptIn            *ceremony.RememberBrowserOptIn
+	Predecessor      rememberedbrowser.PredecessorHint
+	SuppressCreation bool
+	BrowserName      string
+	BrowserOS        string
 }
 
 func (o *RememberedBrowserOptIn) active() bool {
@@ -35,15 +41,15 @@ func (o *RememberedBrowserOptIn) active() bool {
 // rememberedbrowser.ConfirmOptInTx inside the caller's locked binding transaction (#1172 decisions
 // 3 and 5).
 //
-// Declined opt-ins (closed gate, disallowed client/settings, expired password proof, moved
-// generations, or a predecessor that disappeared/changed/expired before now) return
+// Declined opt-ins (closed gate, suppressed creation, disallowed client/settings, expired password
+// proof, moved generations, or a predecessor that disappeared/changed/expired before now) return
 // (OptInResult{Created: false}, nil) with zero remembered-browser writes so genuine OTP sign-in
 // completes normally.
 func confirmRememberedBrowserOptInTx(ctx context.Context, db userSessionManagerDatabase, tx *sql.Tx,
 	locks rememberedbrowser.AcquiredLocks, lockedEntries rememberedbrowser.LockedOptInEntries,
 	userID int64, optIn *RememberedBrowserOptIn, now time.Time) (rememberedbrowser.OptInResult, error) {
 
-	if !optIn.active() || !optIn.Policy.Enabled() {
+	if !optIn.active() || optIn.SuppressCreation || !optIn.Policy.Enabled() {
 		return rememberedbrowser.OptInResult{}, nil
 	}
 	if optIn.Request.HasPromptValue("none") {
@@ -102,9 +108,13 @@ func confirmRememberedBrowserOptInTx(ctx context.Context, db userSessionManagerD
 // On every participating attempt it acquires locks in order before any ordinary read or session
 // lock: involved users in ascending ID order with OTPClaim recheck (AcquireLocksTx) -> settings
 // (shared) -> client (shared) -> predecessor and owner entries (AcquireOptInEntriesTx) -> any
-// replaced session lock (AcquireUserSessionRow), then samples the clock once after all waits and
-// runs FreezeMaxDays and ConfirmOptInTx alongside session creation and sweeps in one transaction.
-// Any transient OptInResult is discarded on retry, rollback, failed commit, or uncertain commit.
+// replaced session lock (AcquireUserSessionRow), then samples the clock once after all waits,
+// enforces the 30-minute password cap (ErrPasswordProofExpired), and runs FreezeMaxDays and
+// ConfirmOptInTx alongside session creation and sweeps in one transaction. When
+// optIn.SuppressCreation is true, it locks only the signing-in user (with OTPClaim recheck) and
+// any replaced session, still enforces the post-wait password cap, and skips remembered_browsers
+// locking and ConfirmOptInTx. Any transient OptInResult is discarded on retry, rollback, failed
+// commit, or uncertain commit.
 func (u *Manager) StartNewUserSessionWithOptIn(ctx context.Context, clientID int64, authentication Authentication,
 	authStateGeneration int64, otpConfigGeneration *int64, device Device, ipAddress string,
 	replacing *record.UserSession, settings *record.Settings,
@@ -122,9 +132,14 @@ func (u *Manager) StartNewUserSessionWithOptIn(ctx context.Context, clientID int
 // lock: involved users in ascending ID order with OTPClaim recheck (AcquireLocksTx) -> settings
 // (shared) -> client (shared) -> predecessor and owner entries (AcquireOptInEntriesTx) -> reused
 // session lock (AcquireUserSessionRow), verifies ownership and staleAuthentication, samples the
-// clock once after all waits, and runs FreezeMaxDays and ConfirmOptInTx alongside the session
-// update, optional OTPConfigGeneration promotion, and client write in one transaction. Any
-// transient OptInResult is discarded on retry, rollback, failed commit, or uncertain commit.
+// clock once after all waits, enforces the 30-minute password cap (ErrPasswordProofExpired) and
+// unmodified session lifetimes (ErrRememberedBrowserSessionInvalid), and runs FreezeMaxDays and
+// ConfirmOptInTx alongside the session update, optional OTPConfigGeneration promotion, obsolete
+// association clearing, and client write in one transaction. When optIn.SuppressCreation is true,
+// it locks only the signing-in user (with OTPClaim recheck), settings (shared), and the reused
+// session, still enforces the post-wait password cap and unmodified session lifetimes, and skips
+// client/remembered_browsers locking and ConfirmOptInTx. Any transient OptInResult is discarded on
+// retry, rollback, failed commit, or uncertain commit.
 func (u *Manager) BindUserSessionWithOptIn(ctx context.Context, sessionIdentifier string, clientID int64,
 	authentication Authentication, replace bool, otpConfigGeneration *int64, ipAddress string,
 	optIn *RememberedBrowserOptIn) (*record.UserSession, rememberedbrowser.OptInResult, error) {

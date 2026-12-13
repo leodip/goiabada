@@ -1667,7 +1667,10 @@ trusted policy inputs (#1172 decisions 1 and 11), the stored policy and side-eff
     pause with `NeverOutlives`) then proceed to binding. Before binding, `Completion` consumes
     pending work once via `ConsumeRememberedBrowserWork`, reads any presented cookie through
     `RememberedBrowserCookie.Read`, and runs `DiscoverPredecessorHint` (logging a redacted warning
-    and finishing genuine OTP without remembering if lookup fails). On active opt-ins,
+    and carrying `SuppressCreation: true` if lookup fails so entry locking, rotation, and creation
+    are suppressed while the locked post-wait password cap and session-lifetime checks stay active
+    across both reuse and replacement, letting genuine OTP finish without remembering when proof
+    remains valid). On active opt-ins,
     `StartNewUserSessionWithOptIn` and `BindUserSessionWithOptIn` compose `AcquireLocksTx` →
     `AcquireOptInEntriesTx` → `AcquireUserSessionRow` → single post-wait clock sample →
     `FreezeMaxDays`/`BoundedLifetimeDays`/`ConfirmOptInTx` → session write (and

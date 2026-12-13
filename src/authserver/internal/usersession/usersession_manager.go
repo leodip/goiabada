@@ -359,23 +359,40 @@ func (u *Manager) startNewUserSession(ctx context.Context, clientID int64, authe
 		)
 		switch {
 		case optInActive:
-			// Participating opt-in lock order (#1169 decisions 7 and 10, #1172 decision 5):
-			// involved users ascending (with OTPClaim recheck) -> settings -> client ->
-			// predecessor and owner entries -> any replaced session lock.
-			var lockErr error
-			locks, lockErr = rememberedbrowser.AcquireLocksTx(ctx, u.database, tx, rememberedbrowser.LockRequest{
-				UserIDs:        optIn.Predecessor.LockUserIDs(userID),
-				SettingsID:     optIn.SettingsID,
-				ClientID:       clientID,
-				OTPClaimUserID: userID,
-				OTPClaim:       authentication.OTPClaim,
-			})
-			if lockErr != nil {
-				return lockErr
-			}
-			lockedEntries, lockErr = rememberedbrowser.AcquireOptInEntriesTx(ctx, u.database, tx, locks, userID, optIn.Predecessor)
-			if lockErr != nil {
-				return lockErr
+			if optIn.SuppressCreation {
+				// Predecessor discovery failed before opening the transaction, so entry locking,
+				// rotation, and creation are suppressed. Keep the owning user lock (with OTPClaim
+				// recheck) before any replaced session lock so the post-wait password cap check
+				// still runs while genuine OTP finishes normally if proof remains valid (#1172
+				// decisions 3 and 5).
+				var lockErr error
+				locks, lockErr = rememberedbrowser.AcquireLocksTx(ctx, u.database, tx, rememberedbrowser.LockRequest{
+					UserIDs:        []int64{userID},
+					OTPClaimUserID: userID,
+					OTPClaim:       authentication.OTPClaim,
+				})
+				if lockErr != nil {
+					return lockErr
+				}
+			} else {
+				// Participating opt-in lock order (#1169 decisions 7 and 10, #1172 decision 5):
+				// involved users ascending (with OTPClaim recheck) -> settings -> client ->
+				// predecessor and owner entries -> any replaced session lock.
+				var lockErr error
+				locks, lockErr = rememberedbrowser.AcquireLocksTx(ctx, u.database, tx, rememberedbrowser.LockRequest{
+					UserIDs:        optIn.Predecessor.LockUserIDs(userID),
+					SettingsID:     optIn.SettingsID,
+					ClientID:       clientID,
+					OTPClaimUserID: userID,
+					OTPClaim:       authentication.OTPClaim,
+				})
+				if lockErr != nil {
+					return lockErr
+				}
+				lockedEntries, lockErr = rememberedbrowser.AcquireOptInEntriesTx(ctx, u.database, tx, locks, userID, optIn.Predecessor)
+				if lockErr != nil {
+					return lockErr
+				}
 			}
 		case skipActive:
 			// Participating new-skip lock order (#1169 decisions 7 and 10, #1172 decision 5):
@@ -439,7 +456,7 @@ func (u *Manager) startNewUserSession(ctx context.Context, clientID int64, authe
 			userSession.Clients[0].Started = utcNow
 			userSession.Clients[0].LastAccessed = utcNow
 		}
-		if optInActive {
+		if optInActive && !optIn.SuppressCreation {
 			var optInErr error
 			attemptOptIn, optInErr = confirmRememberedBrowserOptInTx(ctx, u.database, tx, locks, lockedEntries, userID, optIn, utcNow)
 			if optInErr != nil {
@@ -791,23 +808,41 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 		)
 		switch {
 		case optInActive:
-			// Participating opt-in lock order (#1169 decisions 7 and 10, #1172 decision 5):
-			// involved users ascending (with OTPClaim recheck) -> settings -> client ->
-			// predecessor and owner entries -> reused session lock.
-			var lockErr error
-			locks, lockErr = rememberedbrowser.AcquireLocksTx(ctx, u.database, tx, rememberedbrowser.LockRequest{
-				UserIDs:        optIn.Predecessor.LockUserIDs(authentication.UserID),
-				SettingsID:     optIn.SettingsID,
-				ClientID:       clientID,
-				OTPClaimUserID: authentication.UserID,
-				OTPClaim:       authentication.OTPClaim,
-			})
-			if lockErr != nil {
-				return lockErr
-			}
-			lockedEntries, lockErr = rememberedbrowser.AcquireOptInEntriesTx(ctx, u.database, tx, locks, authentication.UserID, optIn.Predecessor)
-			if lockErr != nil {
-				return lockErr
+			if optIn.SuppressCreation {
+				// Predecessor discovery failed before opening the transaction, so entry locking,
+				// rotation, and creation are suppressed. Keep user (with OTPClaim recheck) and
+				// settings locks before the reused session lock so the post-wait password cap,
+				// unmodified session lifetime check, and any association clearing still run while
+				// genuine OTP finishes normally if proof remains valid (#1172 decisions 3 and 5).
+				var lockErr error
+				locks, lockErr = rememberedbrowser.AcquireLocksTx(ctx, u.database, tx, rememberedbrowser.LockRequest{
+					UserIDs:        []int64{authentication.UserID},
+					SettingsID:     optIn.SettingsID,
+					OTPClaimUserID: authentication.UserID,
+					OTPClaim:       authentication.OTPClaim,
+				})
+				if lockErr != nil {
+					return lockErr
+				}
+			} else {
+				// Participating opt-in lock order (#1169 decisions 7 and 10, #1172 decision 5):
+				// involved users ascending (with OTPClaim recheck) -> settings -> client ->
+				// predecessor and owner entries -> reused session lock.
+				var lockErr error
+				locks, lockErr = rememberedbrowser.AcquireLocksTx(ctx, u.database, tx, rememberedbrowser.LockRequest{
+					UserIDs:        optIn.Predecessor.LockUserIDs(authentication.UserID),
+					SettingsID:     optIn.SettingsID,
+					ClientID:       clientID,
+					OTPClaimUserID: authentication.UserID,
+					OTPClaim:       authentication.OTPClaim,
+				})
+				if lockErr != nil {
+					return lockErr
+				}
+				lockedEntries, lockErr = rememberedbrowser.AcquireOptInEntriesTx(ctx, u.database, tx, locks, authentication.UserID, optIn.Predecessor)
+				if lockErr != nil {
+					return lockErr
+				}
 			}
 		case skipActive:
 			// Participating new-skip lock order (#1169 decisions 7 and 10, #1172 decision 5):
@@ -898,7 +933,7 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 				return errs.WithStack(ErrRememberedBrowserSessionInvalid)
 			}
 		}
-		if optInActive {
+		if optInActive && !optIn.SuppressCreation {
 			var optInErr error
 			attemptOptIn, optInErr = confirmRememberedBrowserOptInTx(ctx, u.database, tx, locks, lockedEntries, authentication.UserID, optIn, utcNow)
 			if optInErr != nil {

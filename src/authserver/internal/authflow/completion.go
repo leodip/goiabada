@@ -899,8 +899,9 @@ func (o *Completion) bindNewSession(ctx context.Context, browser completionBrows
 // prepareRememberedBrowserOptIn builds the pre-transaction opt-in bundle for a consumed pending
 // opt-in, reading any strictly formatted __Host-authserver_remembered cookie and discovering an
 // opaque predecessor hint before opening the binding transaction (#1169 decisions 5 and 7, #1172
-// decision 5). Any lookup failure logs a redacted warning and returns nil so genuine OTP sign-in
-// finishes normally without remembering.
+// decisions 3 and 5). Any lookup failure logs a redacted warning and returns a SuppressCreation
+// bundle so entry rotation and creation are suppressed while the locked post-wait password cap
+// and unmodified session lifetime checks remain active for both reuse and replacement.
 func (o *Completion) prepareRememberedBrowserOptIn(ctx context.Context, browser completionBrowser,
 	settings *record.Settings, authContext *ceremony.AuthContext,
 	consumed *ceremony.RememberBrowserOptIn) *usersession.RememberedBrowserOptIn {
@@ -909,7 +910,10 @@ func (o *Completion) prepareRememberedBrowserOptIn(ctx context.Context, browser 
 		return nil
 	}
 
-	var predecessor rememberedbrowser.PredecessorHint
+	var (
+		predecessor      rememberedbrowser.PredecessorHint
+		suppressCreation bool
+	)
 	if presentedSecret, hasCookie := browser.ReadRememberedBrowserCookie(); hasCookie {
 		policy := rememberedbrowser.Policy{
 			Enabled:      settings.RememberBrowserEnabled,
@@ -920,9 +924,10 @@ func (o *Completion) prepareRememberedBrowserOptIn(ctx context.Context, browser 
 			if err != nil {
 				slog.WarnContext(ctx, "unable to look up remembered-browser predecessor, finishing OTP sign-in without remembering",
 					"user_id", authContext.UserID, "error", err)
-				return nil
+				suppressCreation = true
+			} else {
+				predecessor = hint
 			}
-			predecessor = hint
 		}
 	}
 
@@ -932,11 +937,12 @@ func (o *Completion) prepareRememberedBrowserOptIn(ctx context.Context, browser 
 	}
 
 	return &usersession.RememberedBrowserOptIn{
-		SettingsID:  settingsID,
-		Policy:      o.rememberBrowser,
-		Request:     authContext.Request(),
-		OptIn:       consumed,
-		Predecessor: predecessor,
+		SettingsID:       settingsID,
+		Policy:           o.rememberBrowser,
+		Request:          authContext.Request(),
+		OptIn:            consumed,
+		Predecessor:      predecessor,
+		SuppressCreation: suppressCreation,
 	}
 }
 

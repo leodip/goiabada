@@ -974,4 +974,159 @@ func TestRememberedBrowserOptIn_PostWaitPasswordCapAndSessionLifetimes(t *testin
 			})
 		}
 	})
+
+	t.Run("SuppressCreation keeps post-wait password cap and session lifetime checks active without touching remembered_browsers", func(t *testing.T) {
+		t.Parallel()
+
+		t.Run("StartNewUserSessionWithOptIn rejects 30m1s password with zero writes", func(t *testing.T) {
+			t.Parallel()
+			pwdAt := now.Add(-ceremony.PasswordProofMaxAge - time.Second)
+			req, optInEvidence := makeOptInEvidence(now, 30, 30, 30, signingUser.AuthStateGeneration, signingUser.OTPConfigGeneration)
+			optInEvidence.PasswordVerifiedAt = pwdAt
+			optInEvidence.OTPVerifiedAt = otpAt
+
+			db := datamocks.NewDatabase(t)
+			tx := new(sql.Tx)
+			db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), signingUser.ID).Return(signingUser, nil).Once()
+			datamocks.ExpectRunInTransaction(db, tx)
+			db.EXPECT().GetUserByIDForUpdate(mock.Anything, tx, signingUser.ID).Return(signingUser, nil).Once()
+
+			mgr := NewManager(db).WithNow(func() time.Time { return now })
+			otpGen := signingUser.OTPConfigGeneration
+			sess, removed, optInRes, err := mgr.StartNewUserSessionWithOptIn(
+				context.Background(), client.ID,
+				Authentication{
+					UserID:           signingUser.ID,
+					AuthMethods:      "pwd otp",
+					ACRLevel:         record.ACRLevel2Optional,
+					AuthTime:         &otpAt,
+					PasswordAuthTime: &pwdAt,
+					OTPClaim:         otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+				},
+				signingUser.AuthStateGeneration, &otpGen,
+				Device{Identifier: "dev-1"}, "127.0.0.1", nil, baseSettings(),
+				&RememberedBrowserOptIn{
+					SettingsID:       1,
+					Policy:           enabledOptInPolicy(),
+					Request:          *req,
+					OptIn:            optInEvidence,
+					SuppressCreation: true,
+				},
+			)
+
+			require.ErrorIs(t, err, ErrPasswordProofExpired)
+			assert.Nil(t, sess)
+			assert.Nil(t, removed)
+			assert.False(t, optInRes.Created)
+			db.AssertNotCalled(t, "GetRememberedBrowsersByUserIDForUpdate", mock.Anything, mock.Anything, mock.Anything)
+			db.AssertNotCalled(t, "CreateRememberedBrowser", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+			db.AssertNotCalled(t, "CreateUserSession", mock.Anything, mock.Anything, mock.Anything)
+		})
+
+		t.Run("BindUserSessionWithOptIn rejects idle-expired session and updates valid marked session clearing obsolete association without creating an entry", func(t *testing.T) {
+			t.Parallel()
+			pwdAt := now.Add(-2 * time.Minute)
+			req, optInEvidence := makeOptInEvidence(now, 30, 30, 30, signingUser.AuthStateGeneration, signingUser.OTPConfigGeneration)
+
+			// Expired session rolls back with zero writes.
+			expiredDB := datamocks.NewDatabase(t)
+			expiredTx := new(sql.Tx)
+			datamocks.ExpectRunInTransaction(expiredDB, expiredTx)
+			expiredDB.EXPECT().GetUserByIDForUpdate(mock.Anything, expiredTx, signingUser.ID).Return(signingUser, nil).Once()
+			expiredDB.EXPECT().GetSettingsByIDForShare(mock.Anything, expiredTx, int64(1)).Return(baseSettings(), nil).Once()
+			expiredDB.EXPECT().AcquireUserSessionRow(mock.Anything, expiredTx, "sess-sup-exp").Return(true, nil).Once()
+			expiredDB.EXPECT().GetUserSessionBySessionIdentifier(mock.Anything, expiredTx, "sess-sup-exp").Return(&record.UserSession{
+				ID:                  61,
+				UserID:              signingUser.ID,
+				SessionIdentifier:   "sess-sup-exp",
+				Started:             now.Add(-20 * time.Minute),
+				LastAccessed:        now.Add(-15*time.Minute - time.Second),
+				AuthTime:            now.Add(-20 * time.Minute),
+				PasswordAuthTime:    now.Add(-20 * time.Minute),
+				AuthStateGeneration: signingUser.AuthStateGeneration,
+			}, nil).Once()
+
+			otpGen := signingUser.OTPConfigGeneration
+			bound, optInRes, err := NewManager(expiredDB).WithNow(func() time.Time { return now }).BindUserSessionWithOptIn(
+				context.Background(), "sess-sup-exp", client.ID,
+				Authentication{
+					UserID:           signingUser.ID,
+					AuthMethods:      "pwd otp",
+					ACRLevel:         record.ACRLevel2Optional,
+					AuthTime:         &otpAt,
+					PasswordAuthTime: &pwdAt,
+					OTPClaim:         otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+				},
+				true, &otpGen, "127.0.0.1",
+				&RememberedBrowserOptIn{
+					SettingsID:       1,
+					Policy:           enabledOptInPolicy(),
+					Request:          *req,
+					OptIn:            optInEvidence,
+					SuppressCreation: true,
+				},
+			)
+			require.ErrorIs(t, err, ErrRememberedBrowserSessionInvalid)
+			assert.Nil(t, bound)
+			assert.False(t, optInRes.Created)
+			expiredDB.AssertNotCalled(t, "UpdateUserSession", mock.Anything, mock.Anything, mock.Anything)
+			expiredDB.AssertNotCalled(t, "GetRememberedBrowsersByUserIDForUpdate", mock.Anything, mock.Anything, mock.Anything)
+			expiredDB.AssertNotCalled(t, "CreateRememberedBrowser", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+
+			// Valid previously-marked session updates in place, clears obsolete association, and creates no entry.
+			validDB := datamocks.NewDatabase(t)
+			validTx := new(sql.Tx)
+			marked := &record.UserSession{
+				ID:                            62,
+				UserID:                        signingUser.ID,
+				SessionIdentifier:             "sess-sup-ok",
+				Started:                       now.Add(-20 * time.Minute),
+				LastAccessed:                  now.Add(-5 * time.Minute),
+				AuthTime:                      now.Add(-20 * time.Minute),
+				PasswordAuthTime:              now.Add(-20 * time.Minute),
+				ACRLevel:                      record.ACRLevel2Optional,
+				AuthMethods:                   "pwd remembered_browser",
+				AuthStateGeneration:           signingUser.AuthStateGeneration,
+				RememberedBrowserManagementID: sql.NullString{String: "0123456789abcdef0123456789abcdef", Valid: true},
+			}
+			datamocks.ExpectRunInTransaction(validDB, validTx)
+			validDB.EXPECT().GetUserByIDForUpdate(mock.Anything, validTx, signingUser.ID).Return(signingUser, nil).Once()
+			validDB.EXPECT().GetSettingsByIDForShare(mock.Anything, validTx, int64(1)).Return(baseSettings(), nil).Once()
+			validDB.EXPECT().AcquireUserSessionRow(mock.Anything, validTx, marked.SessionIdentifier).Return(true, nil).Once()
+			validDB.EXPECT().GetUserSessionBySessionIdentifier(mock.Anything, validTx, marked.SessionIdentifier).Return(marked, nil).Once()
+			validDB.EXPECT().UserSessionLoadClients(mock.Anything, validTx, marked).Return(nil).Once()
+			validDB.EXPECT().UpdateUserSession(mock.Anything, validTx, marked).Return(nil).Once()
+			validDB.EXPECT().PromoteUserSessionOTPConfigGeneration(mock.Anything, validTx, marked.ID, otpGen).Return(nil).Once()
+			validDB.EXPECT().ClearUserSessionRememberedBrowserManagementID(mock.Anything, validTx, marked.ID, signingUser.ID).Return(true, nil).Once()
+			validDB.EXPECT().CreateUserSessionClient(mock.Anything, validTx, mock.Anything).Return(nil).Once()
+
+			bound, optInRes, err = NewManager(validDB).WithNow(func() time.Time { return now }).BindUserSessionWithOptIn(
+				context.Background(), marked.SessionIdentifier, client.ID,
+				Authentication{
+					UserID:           signingUser.ID,
+					AuthMethods:      "pwd otp",
+					ACRLevel:         record.ACRLevel2Optional,
+					AuthTime:         &otpAt,
+					PasswordAuthTime: &pwdAt,
+					OTPClaim:         otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+				},
+				true, &otpGen, "127.0.0.1",
+				&RememberedBrowserOptIn{
+					SettingsID:       1,
+					Policy:           enabledOptInPolicy(),
+					Request:          *req,
+					OptIn:            optInEvidence,
+					SuppressCreation: true,
+				},
+			)
+			require.NoError(t, err)
+			require.NotNil(t, bound)
+			assert.False(t, optInRes.Created)
+			assert.Equal(t, "pwd otp", bound.AuthMethods)
+			assert.False(t, bound.RememberedBrowserManagementID.Valid)
+			validDB.AssertNotCalled(t, "GetClientByIDForPolicyShare", mock.Anything, mock.Anything, mock.Anything)
+			validDB.AssertNotCalled(t, "GetRememberedBrowsersByUserIDForUpdate", mock.Anything, mock.Anything, mock.Anything)
+			validDB.AssertNotCalled(t, "CreateRememberedBrowser", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		})
+	})
 }
