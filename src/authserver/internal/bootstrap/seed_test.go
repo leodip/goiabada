@@ -90,7 +90,7 @@ func singleStepConfig() Config {
 		AppName:             "Goiabada",
 		AuthServerBaseURL:   "https://auth.example.com",
 		AdminConsoleBaseURL: "https://admin.example.com",
-		OAuthClientSecret:   "the-configured-client-secret",
+		OAuthClientSecret:   "the-configured-client-secret-abcdefghijklmnopqrstuvwxyz0123456789",
 	}
 }
 
@@ -281,7 +281,7 @@ func TestRun_TwoStep_PublishesTheFileAndExits(t *testing.T) {
 func TestRun_BothModesConfigured_SingleStepWins(t *testing.T) {
 	db := newSeedDB(t)
 	cfg := twoStepConfig(t)
-	cfg.OAuthClientSecret = "the-configured-client-secret"
+	cfg.OAuthClientSecret = "the-configured-client-secret-abcdefghijklmnopqrstuvwxyz0123456789"
 
 	outcome, err := testRunner(db, cfg).run(context.Background())
 

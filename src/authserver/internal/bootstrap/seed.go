@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/leodip/goiabada/authserver/internal/accountvalidation"
+	"github.com/leodip/goiabada/authserver/internal/clientauth"
 	"github.com/leodip/goiabada/authserver/internal/encryption"
 	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
@@ -112,6 +113,18 @@ func (r *runner) seed(ctx context.Context, bootstrapFile string) error {
 	adminPassword := r.cfg.AdminPassword
 	if err := checkAdminPassword(adminPassword, adminEmail, appName); err != nil {
 		return err
+	}
+
+	// The configured admin console client secret is held to the permitted length and alphabet rule
+	// shared with ordinary client authentication saves in the Admin API and staged rotation
+	// (`rotate-admin-console-secret prepare`) (#952, #1033). The two-step setup generates its own
+	// 60-character secret, so the check applies only to a configured value. Checked here, before
+	// any key is generated or row written, as the password is, so a refused secret leaves the
+	// database empty for the next start with the setting fixed.
+	if r.cfg.OAuthClientSecret != "" {
+		if err := checkAdminConsoleClientSecret(r.cfg.OAuthClientSecret); err != nil {
+			return err
+		}
 	}
 
 	// Generate session keys for both auth server and admin console
@@ -572,6 +585,18 @@ func checkAppName(appName string) error {
 func checkAdminPassword(password, adminEmail, appName string) error {
 	if err := adminpassword.Check(password, adminEmail, appName); err != nil {
 		return errs.Wrap(err, "GOIABADA_ADMIN_PASSWORD cannot be the first administrator's password")
+	}
+	return nil
+}
+
+// checkAdminConsoleClientSecret refuses a GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET that fails
+// clientauth.ValidateSecret's permitted length and alphabet check, naming the variable for an
+// operator reading the startup log. Ordinary client authentication saves in the Admin API and
+// staged rotation (`rotate-admin-console-secret prepare`) apply the same format rule (#952,
+// #1033).
+func checkAdminConsoleClientSecret(secret string) error {
+	if err := clientauth.ValidateSecret(secret); err != nil {
+		return errs.Wrap(err, "GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET cannot be the admin console's client secret")
 	}
 	return nil
 }
