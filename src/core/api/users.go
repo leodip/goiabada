@@ -369,7 +369,8 @@ type UserExportResponse struct {
 // ActedByAdministrator (#781 decision 2). An event another user's token made about the user, an
 // administrator's on the admin API, does not name them: ActedByAdministrator is true, LoggedInUserID
 // is nil and the details carry no logged_in_user. The other user a sign-in on a shared browser
-// ended is not named either: cross_user_session_replaced carries no previous_user_id. An event the
+// ended or displaced is not named either: cross_user_session_replaced carries no previous_user_id,
+// and remembered_browser_forgotten carries no initiating_user_id (#1172 decision 9). An event the
 // user made keeps whom it acted on, and a client or the recover command named as the actor stays,
 // since neither is a person.
 type UserExportAuditEventResponse struct {

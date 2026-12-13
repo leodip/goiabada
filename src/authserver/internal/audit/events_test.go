@@ -95,6 +95,10 @@ func TestEventTypes_ContainsCriticalEvents(t *testing.T) {
 		// grants across every client (#949 decision 5). Same class: enabled_otp says the
 		// authenticator was set up, and names nothing it revoked.
 		EventRevokedPasswordGrants,
+		// Shared remembered-browser sign-in lifecycle events (#1172 decision 9).
+		EventRememberedBrowserCreated,
+		EventRememberedBrowserUsed,
+		EventRememberedBrowserForgotten,
 	}
 
 	for _, critical := range criticalEvents {
@@ -182,10 +186,24 @@ func TestEventTypes_CriticalEventValuesAreWireValues(t *testing.T) {
 		// exported_user_data: an alert on downloads of a person's data watches both.
 		{"EventExportedOwnUserData", EventExportedOwnUserData, "exported_own_user_data"},
 		{"EventExportedUserData", EventExportedUserData, "exported_user_data"},
+		// Shared remembered-browser sign-in audit events (#1172 decision 9).
+		{"EventRememberedBrowserCreated", EventRememberedBrowserCreated, "remembered_browser_created"},
+		{"EventRememberedBrowserUsed", EventRememberedBrowserUsed, "remembered_browser_used"},
+		{"EventRememberedBrowserForgotten", EventRememberedBrowserForgotten, "remembered_browser_forgotten"},
 	} {
 		assert.Equal(t, tc.want, tc.constant,
 			"%s is stored data; changing it orphans every audit_logs row carrying it", tc.name)
 		assert.Contains(t, EventTypes(), tc.want,
 			"%s is not in the catalog, so the filter dropdown cannot offer it", tc.name)
 	}
+}
+
+// TestEventTypes_RememberedBrowserSignInWireValues pins the shared actor_source and reason
+// literal strings written on remembered-browser sign-in events (#1172 decision 9).
+func TestEventTypes_RememberedBrowserSignInWireValues(t *testing.T) {
+	assert.Equal(t, "sign_in", RememberedBrowserActorSourceSignIn)
+	assert.Equal(t, "opt_in", RememberedBrowserReasonOptIn)
+	assert.Equal(t, "code_skipped", RememberedBrowserReasonCodeSkipped)
+	assert.Equal(t, "replaced", RememberedBrowserReasonReplaced)
+	assert.Equal(t, "evicted", RememberedBrowserReasonEvicted)
 }

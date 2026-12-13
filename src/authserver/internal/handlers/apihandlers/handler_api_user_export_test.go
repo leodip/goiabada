@@ -1176,6 +1176,9 @@ func exportAuditEventsDatabase() *userExportStore {
 		{ID: 307, CreatedAt: at("2026-10-07T08:00:00Z"), AuditEvent: "deleted_user_session", RequestID: "req-307",
 			Details: `{"logged_in_user":"` + exportAdministratorSubject + `","reason":"admin_deleted","user_id":42,"user_session_id":9007199254740993}`,
 			UserID:  id(42), LoggedInUserID: id(7)},
+		{ID: 308, CreatedAt: at("2026-10-08T08:00:00Z"), AuditEvent: "remembered_browser_forgotten", RequestID: "req-308",
+			Details: `{"actor_source":"sign_in","affected_count":1,"client_id":100,"initiating_user_id":88,"reason":"replaced","user_id":42}`,
+			UserID:  id(42)},
 	}
 	return store
 }
@@ -1210,7 +1213,10 @@ const exportAuditEvents = `[
 		"userId": 42, "loggedInUserId": null, "actedByAdministrator": false},
 	{"id": 307, "createdAt": "2026-10-07T08:00:00Z", "auditEvent": "deleted_user_session",
 		"details": "{\"reason\":\"admin_deleted\",\"user_id\":42,\"user_session_id\":9007199254740993}", "requestId": "req-307",
-		"userId": 42, "loggedInUserId": null, "actedByAdministrator": true}
+		"userId": 42, "loggedInUserId": null, "actedByAdministrator": true},
+	{"id": 308, "createdAt": "2026-10-08T08:00:00Z", "auditEvent": "remembered_browser_forgotten",
+		"details": "{\"actor_source\":\"sign_in\",\"affected_count\":1,\"client_id\":100,\"reason\":\"replaced\",\"user_id\":42}", "requestId": "req-308",
+		"userId": 42, "loggedInUserId": null, "actedByAdministrator": false}
 ]`
 
 // The document lists every audit event about the user or made by them, in id order, each the audit
@@ -1235,6 +1241,8 @@ func TestHandleUserExportGet_ListsTheAuditEventsWithoutTheAdministratorsWhoActed
 	assert.NotContains(t, string(body), `"loggedInUserId":7`)
 	assert.NotContains(t, string(body), "previous_user_id")
 	assert.NotContains(t, string(body), "77,")
+	assert.NotContains(t, string(body), "initiating_user_id")
+	assert.NotContains(t, string(body), ":88")
 }
 
 // A row the export must strip but cannot read as a JSON object is never sent as it is: the export
@@ -1244,6 +1252,8 @@ func TestHandleUserExportGet_AnAuditRowItCannotStripIsAFiveHundred(t *testing.T)
 		"an administrator's": {ID: 1, AuditEvent: "updated_user_details", Details: `not json, ` + exportAdministratorSubject,
 			UserID: sql.NullInt64{Int64: 42, Valid: true}, LoggedInUserID: sql.NullInt64{Int64: 7, Valid: true}},
 		"a shared browser's": {ID: 1, AuditEvent: "cross_user_session_replaced", Details: `["previous_user_id", 77]`,
+			UserID: sql.NullInt64{Int64: 42, Valid: true}},
+		"a replaced remembered browser's": {ID: 1, AuditEvent: "remembered_browser_forgotten", Details: `["initiating_user_id", 88]`,
 			UserID: sql.NullInt64{Int64: 42, Valid: true}},
 	} {
 		t.Run(name, func(t *testing.T) {

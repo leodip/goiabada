@@ -146,6 +146,23 @@ func TestLogger_TheRowRecordsTheUserItIsAboutAndTheUserWhoActed(t *testing.T) {
 			userID:         userColumn(42),
 			loggedInUserID: noUser,
 		},
+		{
+			// Cross-account remembered-browser replacement attributes the row to the displaced
+			// owner (user_id) with a NULL actor column because no bearer token made the sign-in
+			// request (#1172 decision 9).
+			label: "a cross-account remembered-browser replacement during sign-in",
+			ctx:   context.Background(),
+			details: map[string]interface{}{
+				"actor_source":       "sign_in",
+				"user_id":            int64(8),
+				"reason":             "replaced",
+				"affected_count":     int64(1),
+				"client_id":          int64(100),
+				"initiating_user_id": int64(42),
+			},
+			userID:         userColumn(8),
+			loggedInUserID: noUser,
+		},
 	}
 
 	for _, tc := range tests {

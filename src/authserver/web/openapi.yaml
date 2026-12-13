@@ -10169,7 +10169,8 @@ components:
         `actedByAdministrator`. When another user's token made the event about the user, as an
         administrator's does on the Admin API, `actedByAdministrator` is true, `loggedInUserId` is
         null and `details` carries no `logged_in_user`. A `cross_user_session_replaced` event
-        carries no `previous_user_id`. An event the user made keeps the users, groups and clients
+        carries no `previous_user_id`, and a `remembered_browser_forgotten` event carries no
+        `initiating_user_id`. An event the user made keeps the users, groups and clients
         it names, and an event made by a client credentials token keeps the client.
       allOf:
         - $ref: '#/components/schemas/AuditLogResponse'

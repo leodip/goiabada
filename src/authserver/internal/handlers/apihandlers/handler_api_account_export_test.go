@@ -262,3 +262,24 @@ func TestHandleAccountExportGet_WiringFaultsAreAFiveHundred(t *testing.T) {
 		})
 	}
 }
+
+// Both downloads (GET /api/v1/account/export and GET /api/v1/admin/users/{id}/export) strip
+// initiating_user_id from remembered_browser_forgotten audit rows while preserving existing actor
+// redactions (#1172 decision 9).
+func TestHandleAccountExportGet_RedactsInitiatingUserIDAndPreservesActorRedactions(t *testing.T) {
+	own, _ := serveAccountExport(t, &accountExportStore{userExportStore: exportAuditEventsDatabase()}, accountExportRequest(anaSubject, "gzip"))
+	admin, _ := serveExport(t, exportAuditEventsDatabase(), exportRequest("42", "gzip"))
+
+	require.Equal(t, http.StatusOK, own.Code, own.Body.String())
+	require.Equal(t, http.StatusOK, admin.Code, admin.Body.String())
+
+	ownBody, adminBody := plainBody(t, own), plainBody(t, admin)
+	assert.JSONEq(t, exportAuditEvents, exportedPart(t, ownBody, "auditEvents"))
+	assert.JSONEq(t, exportAuditEvents, exportedPart(t, adminBody, "auditEvents"))
+	for _, body := range [][]byte{ownBody, adminBody} {
+		assert.NotContains(t, string(body), "initiating_user_id")
+		assert.NotContains(t, string(body), ":88")
+		assert.NotContains(t, string(body), exportAdministratorSubject)
+		assert.NotContains(t, string(body), "previous_user_id")
+	}
+}

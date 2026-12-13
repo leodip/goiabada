@@ -801,6 +801,33 @@ const (
 	// Payload: client_id, user_id, session_identifier (empty for a token about every session of the
 	// user), jti (the token's), outcome (delivered, refused, failed, blocked or skipped) and attempts.
 	EventSentLogoutToken = "sent_logout_token" //nolint:gosec // G101: an audit event name, not a credential
+
+	// EventRememberedBrowserCreated records a newly remembered browser created after an eligible
+	// authenticator sign-in and cookie publication (#1172 decision 9).
+	//
+	// Payload: actor_source ("sign_in"), user_id, reason ("opt_in"), affected_count (1) and
+	// client_id. Carries no logged_in_user, cross-owner link, entry handle, label, session ID,
+	// raw user agent, cookie material or digest.
+	EventRememberedBrowserCreated = "remembered_browser_created"
+	// EventRememberedBrowserUsed records a remembered browser that skipped the authenticator code
+	// step after a fresh password sign-in, written once after the binding commit and browser save
+	// even if last-use bookkeeping fails (#1172 decision 9).
+	//
+	// Payload: actor_source ("sign_in"), user_id, reason ("code_skipped"), affected_count (1) and
+	// client_id. Carries no logged_in_user, entry handle, label, session ID, raw user agent,
+	// cookie material or digest.
+	EventRememberedBrowserUsed = "remembered_browser_used"
+	// EventRememberedBrowserForgotten records committed removal of one or more remembered-browser
+	// entries (#1172 decision 9). During sign-in, emitted per affected owner and cause for
+	// predecessor replacement ("replaced") or cap eviction ("evicted") after commit, even if a
+	// subsequent browser save fails.
+	//
+	// Sign-in payload: actor_source ("sign_in"), user_id (the displaced or affected owner),
+	// reason ("replaced" or "evicted"), positive affected_count, client_id and, on cross-account
+	// replacement only, initiating_user_id (kept internal to the audit log and stripped from user
+	// data downloads). Carries no logged_in_user on tokenless sign-in actions, and never an entry
+	// handle, label, session ID, raw user agent, cookie material or digest.
+	EventRememberedBrowserForgotten = "remembered_browser_forgotten"
 )
 
 // The reason field of EventDeletedUserSession, one value per cause, which every row of that event
@@ -850,6 +877,26 @@ const (
 	// register_email) already holds its per-window entry cap (100,000 distinct addresses) and
 	// refused a request for an address not yet counted in the current window (#950 decision 5).
 	RateLimitExceededLimiterFull = "limiter_full"
+)
+
+// Shared actor_source and reason wire values for remembered-browser sign-in audit events
+// (#1172 decision 9). Stored data like the event names: a consumer filters on these strings, so a
+// value here cannot change.
+const (
+	// RememberedBrowserActorSourceSignIn identifies a tokenless browser sign-in action on
+	// remembered_browser_created, remembered_browser_used and remembered_browser_forgotten.
+	RememberedBrowserActorSourceSignIn = "sign_in"
+	// RememberedBrowserReasonOptIn is the reason on remembered_browser_created after opt-in.
+	RememberedBrowserReasonOptIn = "opt_in"
+	// RememberedBrowserReasonCodeSkipped is the reason on remembered_browser_used after a fresh
+	// password sign-in skipped the authenticator code step.
+	RememberedBrowserReasonCodeSkipped = "code_skipped"
+	// RememberedBrowserReasonReplaced is the reason on remembered_browser_forgotten when a
+	// recognized predecessor entry was rotated out by an opt-in.
+	RememberedBrowserReasonReplaced = "replaced"
+	// RememberedBrowserReasonEvicted is the reason on remembered_browser_forgotten when active
+	// entries were evicted to enforce the per-account cap.
+	RememberedBrowserReasonEvicted = "evicted"
 )
 
 // EventTypes returns the canonical list of audit event names, which the admin console's
@@ -949,6 +996,9 @@ var auditEventTypes = []string{
 	EventRedemptionRefusedRedirectURI,
 	EventReencryptedStoredSecrets,
 	EventRefreshTokenReplayDetected,
+	EventRememberedBrowserCreated,
+	EventRememberedBrowserForgotten,
+	EventRememberedBrowserUsed,
 	EventRequestedOwnEmailChange,
 	EventRequestedPasswordReset,
 	EventRequestedRegistration,
