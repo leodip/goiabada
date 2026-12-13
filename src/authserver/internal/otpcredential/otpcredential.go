@@ -323,10 +323,11 @@ func Establish(ctx context.Context, db Database, dataCipher *encryption.DataCiph
 // the transaction observes either write until both have landed, but the order is kept: it costs
 // nothing and it is the order the two disable sites have always written in.
 //
-// **The sessions are lowered in the same transaction** (#542 decision 1). Each of the user's
-// sessions is lowered to what a user with no authenticator reaches with a password:
-// amr ["pwd"], level 2 optional at most, and auth_time back to the time the password was entered,
-// password_auth_time, so the three still describe one authentication (OIDC Core 1.0 section 2).
+// **The sessions are lowered in the same transaction** (#542 decision 1, #1172 decision 7). Each of
+// the user's sessions is lowered to what a user with no authenticator reaches with a password:
+// amr ["pwd"], level 2 optional at most, auth_time back to the time the password was entered,
+// password_auth_time, and remembered_browser_management_id cleared to NULL, so the row still
+// describes one authentication (OIDC Core 1.0 section 2) with no leftover remembered-browser link.
 // Without it a session that reached level 3 with this authenticator went on saying so after it was
 // gone, and so did every token issued from it by SSO: a level 1 or level 2 client was told acr
 // level 3 and amr ["pwd","otp"] for an authenticator an administrator had just turned off, usually

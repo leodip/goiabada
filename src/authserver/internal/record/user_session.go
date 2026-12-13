@@ -70,7 +70,8 @@ type UserSession struct {
 	// BumpUserSession writes the whole row on every request, so generic UpdateUserSession leaves
 	// it untouched. It is written on insert and afterwards only by the narrow owner-scoped
 	// SetUserSessionRememberedBrowserManagementID and
-	// ClearUserSessionRememberedBrowserManagementID writers inside a transaction. Never expose
+	// ClearUserSessionRememberedBrowserManagementID writers inside a transaction, or cleared to NULL
+	// by LowerUserSessionsToPassword when removing an authenticator (#1172 decision 7). Never expose
 	// this field in API responses, exports, or audit logs.
 	RememberedBrowserManagementID sql.NullString `db:"remembered_browser_management_id" fieldtag:"dont-update"`
 	// UserID is the session's owner, written on insert and never changed: no code path

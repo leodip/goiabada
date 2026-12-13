@@ -760,8 +760,14 @@ earlier migration added afterwards.
   `UpdateUserSession` leaves it untouched, and it stays out of API responses, exports, and audit
   logs. After creation, only the transaction-required, owner-scoped narrow writers
   `SetUserSessionRememberedBrowserManagementID` and `ClearUserSessionRememberedBrowserManagementID`
-  modify it (with a same-transaction existence check on MySQL when an idempotent write reports zero
-  changed rows).
+  (with a same-transaction existence check on MySQL when an idempotent write reports zero changed
+  rows) and authenticator-removal lowering (`LowerUserSessionsToPassword`) modify it. On all four
+  engines, `LowerUserSessionsToPassword` clears `remembered_browser_management_id = NULL` in the
+  same single-statement `UPDATE` that resets `auth_methods`, `acr_level`, and `auth_time` on every
+  session of the user that claims more than a password or still carries an association, while
+  leaving ordinary password-only sessions without an association, other users' sessions, and
+  `remembered_browsers` rows untouched (`#1172 decision 7`, `user_session_lowering_test.go`,
+  `session_statements_test.go`).
 - **Claimed cleanup sweep:** `DeleteExpiredOrInvalidatedRememberedBrowsers` runs on the claimed
   12-hour cleanup run (`cleanup.Worker`) before the settings read (#1169 decision 8). It deletes
   rows expired at UTC microsecond precision (`expires_at <= now`, equality is expired) or whose

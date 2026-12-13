@@ -15,9 +15,10 @@ import (
 )
 
 // A removal of the authenticator lowers each of the user's sessions to what the password alone
-// reached: amr "pwd", level 2 optional at most, and auth_time back to the time the password was
-// entered. A session that already claims no more than that is not touched, and neither is another
-// user's (#542).
+// reached: amr "pwd", level 2 optional at most, auth_time back to the time the password was
+// entered, and any remembered_browser_management_id association cleared to NULL. A session that
+// already claims no more than a password with no association is not touched, and neither is another
+// user's session or any remembered_browsers row (#542, #1172 decision 7).
 func TestLowerUserSessionsToPassword_LowersWhatClaimsMoreThanAPassword(t *testing.T) {
 	ctx := context.Background()
 	passwordAt := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Microsecond)
@@ -26,19 +27,37 @@ func TestLowerUserSessionsToPassword_LowersWhatClaimsMoreThanAPassword(t *testin
 
 	user := createTestUser(t)
 	someoneElse := createTestUser(t)
-	seed := func(userID int64, acr record.ACRLevel, methods string, authTime time.Time) *record.UserSession {
+
+	userEntry, userSecret := newTestRememberedBrowser(user.ID, passwordAt)
+	require.NoError(t, database.CreateRememberedBrowser(ctx, nil, userEntry, userSecret.Digest()))
+	staleOnMandatoryMgmtID := newTestManagementID()
+	staleOnPwdMgmtID := newTestManagementID()
+	otherUserMgmtID := newTestManagementID()
+
+	seed := func(userID int64, acr record.ACRLevel, methods string, authTime time.Time, mgmtID string) *record.UserSession {
 		session := createTestUserSession(t, userID)
 		session.ACRLevel, session.AuthMethods, session.AuthTime, session.PasswordAuthTime = acr, methods, authTime, passwordAt
 		require.NoError(t, database.UpdateUserSession(ctx, nil, session))
+		if mgmtID != "" {
+			require.NoError(t, database.RunInTransaction(ctx, func(tx *sql.Tx) error {
+				matched, err := database.SetUserSessionRememberedBrowserManagementID(ctx, tx, session.ID, userID, mgmtID)
+				require.True(t, matched)
+				return err
+			}))
+		}
 		return session
 	}
 
-	stepUpToLevel3 := seed(user.ID, record.ACRLevel2Mandatory, "pwd otp", codeAt)
-	codeAtLevel2 := seed(user.ID, record.ACRLevel2Optional, "pwd otp", codeAt)
+	stepUpToLevel3 := seed(user.ID, record.ACRLevel2Mandatory, "pwd otp", codeAt, "")
+	codeAtLevel2 := seed(user.ID, record.ACRLevel2Optional, "pwd otp", codeAt, "")
+	rememberedAtLevel2 := seed(user.ID, record.ACRLevel2Optional, "pwd remembered_browser", otherAt, userEntry.ManagementID)
+	stepUpWithAssociation := seed(user.ID, record.ACRLevel2Mandatory, "pwd otp", codeAt, staleOnMandatoryMgmtID)
+	passwordOnlyWithAssociation := seed(user.ID, record.ACRLevel2Optional, "pwd", otherAt, staleOnPwdMgmtID)
 	// auth_time differs from the password's only so a write to it would show.
-	passwordOnly := seed(user.ID, record.ACRLevel2Optional, "pwd", otherAt)
-	levelOne := seed(user.ID, record.ACRLevel1, "pwd", otherAt)
-	notThisUser := seed(someoneElse.ID, record.ACRLevel2Mandatory, "pwd otp", codeAt)
+	passwordOnly := seed(user.ID, record.ACRLevel2Optional, "pwd", otherAt, "")
+	levelOne := seed(user.ID, record.ACRLevel1, "pwd", otherAt, "")
+	notThisUser := seed(someoneElse.ID, record.ACRLevel2Mandatory, "pwd otp", codeAt, "")
+	notThisUserRemembered := seed(someoneElse.ID, record.ACRLevel2Optional, "pwd remembered_browser", otherAt, otherUserMgmtID)
 
 	require.NoError(t, database.RunInTransaction(ctx, func(tx *sql.Tx) error {
 		return database.LowerUserSessionsToPassword(ctx, tx, user.ID, "pwd")
@@ -50,12 +69,17 @@ func TestLowerUserSessionsToPassword_LowersWhatClaimsMoreThanAPassword(t *testin
 		acr      record.ACRLevel
 		methods  string
 		authTime time.Time
+		mgmtID   sql.NullString
 	}{
-		{"a level 3 session that stepped up with a code", stepUpToLevel3, record.ACRLevel2Optional, "pwd", passwordAt},
-		{"a level 2 session that entered a code", codeAtLevel2, record.ACRLevel2Optional, "pwd", passwordAt},
-		{"a session that claims only the password", passwordOnly, record.ACRLevel2Optional, "pwd", otherAt},
-		{"a level 1 session", levelOne, record.ACRLevel1, "pwd", otherAt},
-		{"another user's session", notThisUser, record.ACRLevel2Mandatory, "pwd otp", codeAt},
+		{"a level 3 session that stepped up with a code", stepUpToLevel3, record.ACRLevel2Optional, "pwd", passwordAt, sql.NullString{}},
+		{"a level 2 session that entered a code", codeAtLevel2, record.ACRLevel2Optional, "pwd", passwordAt, sql.NullString{}},
+		{"a level 2 session that skipped a code via a remembered browser", rememberedAtLevel2, record.ACRLevel2Optional, "pwd", passwordAt, sql.NullString{}},
+		{"a level 3 session with a stale remembered-browser association", stepUpWithAssociation, record.ACRLevel2Optional, "pwd", passwordAt, sql.NullString{}},
+		{"a password-only session with a contradictory remembered-browser association", passwordOnlyWithAssociation, record.ACRLevel2Optional, "pwd", passwordAt, sql.NullString{}},
+		{"a session that claims only the password", passwordOnly, record.ACRLevel2Optional, "pwd", otherAt, sql.NullString{}},
+		{"a level 1 session", levelOne, record.ACRLevel1, "pwd", otherAt, sql.NullString{}},
+		{"another user's session", notThisUser, record.ACRLevel2Mandatory, "pwd otp", codeAt, sql.NullString{}},
+		{"another user's remembered-browser session", notThisUserRemembered, record.ACRLevel2Optional, "pwd remembered_browser", otherAt, sql.NullString{String: otherUserMgmtID, Valid: true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			read, err := database.GetUserSessionByID(ctx, nil, tc.session.ID)
@@ -64,8 +88,13 @@ func TestLowerUserSessionsToPassword_LowersWhatClaimsMoreThanAPassword(t *testin
 			assert.Equal(t, tc.methods, read.AuthMethods)
 			assert.Truef(t, read.AuthTime.Equal(tc.authTime), "auth_time %v, want %v", read.AuthTime, tc.authTime)
 			assert.True(t, read.PasswordAuthTime.Equal(passwordAt), "the password's instant never moves")
+			assert.Equal(t, tc.mgmtID, read.RememberedBrowserManagementID)
 		})
 	}
+
+	gotEntry, err := database.GetRememberedBrowserByID(ctx, nil, userEntry.ID)
+	require.NoError(t, err)
+	require.NotNil(t, gotEntry, "lowering sessions does not delete remembered_browsers rows")
 }
 
 // A sign-in binding a code to the session holds the user's row, as its claim check takes it, and the
@@ -90,6 +119,17 @@ func TestRemove_WaitsForABindHoldingTheUserRowAndLowersWhatItWrote(t *testing.T)
 	session := createTestUserSession(t, user.ID)
 	session.ACRLevel, session.AuthMethods, session.AuthTime, session.PasswordAuthTime = record.ACRLevel1, "pwd", passwordAt, passwordAt
 	require.NoError(t, database.UpdateUserSession(ctx, nil, session))
+
+	rememberedMgmtID := newTestManagementID()
+	rememberedSession := createTestUserSession(t, user.ID)
+	rememberedSession.ACRLevel, rememberedSession.AuthMethods, rememberedSession.AuthTime, rememberedSession.PasswordAuthTime =
+		record.ACRLevel2Optional, "pwd remembered_browser", codeAt, passwordAt
+	require.NoError(t, database.UpdateUserSession(ctx, nil, rememberedSession))
+	require.NoError(t, database.RunInTransaction(ctx, func(tx *sql.Tx) error {
+		matched, setErr := database.SetUserSessionRememberedBrowserManagementID(ctx, tx, rememberedSession.ID, user.ID, rememberedMgmtID)
+		require.True(t, matched)
+		return setErr
+	}))
 
 	tx, err := database.BeginTransaction(ctx)
 	require.NoError(t, err)
@@ -124,6 +164,13 @@ func TestRemove_WaitsForABindHoldingTheUserRowAndLowersWhatItWrote(t *testing.T)
 	assert.Equal(t, record.ACRLevel2Optional, read.ACRLevel, "the bind's level 3 is lowered")
 	assert.Equal(t, "pwd", read.AuthMethods, "the bind's otp is lowered")
 	assert.True(t, read.AuthTime.Equal(passwordAt), "auth_time is the password's again")
+
+	readRemembered, err := database.GetUserSessionByID(ctx, nil, rememberedSession.ID)
+	require.NoError(t, err)
+	assert.Equal(t, record.ACRLevel2Optional, readRemembered.ACRLevel)
+	assert.Equal(t, "pwd", readRemembered.AuthMethods, "the remembered-browser marker is lowered")
+	assert.True(t, readRemembered.AuthTime.Equal(passwordAt), "remembered session auth_time is the password's again")
+	assert.False(t, readRemembered.RememberedBrowserManagementID.Valid, "the remembered-browser association is cleared")
 }
 
 // The other order, which is finding 3 of #542's review: the removal has lowered the session and not

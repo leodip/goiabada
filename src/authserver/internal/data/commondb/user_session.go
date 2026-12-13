@@ -235,20 +235,20 @@ var promoteUserSessionOTPConfigGeneration = statement{
 var lowerUserSessionsToPassword = statement{
 	sqlite: "UPDATE user_sessions SET auth_methods = ?, " +
 		"acr_level = CASE WHEN acr_level = ? THEN ? ELSE acr_level END, " +
-		"auth_time = password_auth_time, updated_at = ? " +
-		"WHERE user_id = ? AND (auth_methods <> ? OR acr_level = ?)",
+		"auth_time = password_auth_time, remembered_browser_management_id = NULL, updated_at = ? " +
+		"WHERE user_id = ? AND (auth_methods <> ? OR acr_level = ? OR remembered_browser_management_id IS NOT NULL)",
 	mysql: "UPDATE user_sessions SET auth_methods = ?, " +
 		"acr_level = CASE WHEN acr_level = ? THEN ? ELSE acr_level END, " +
-		"auth_time = password_auth_time, updated_at = ? " +
-		"WHERE user_id = ? AND (auth_methods <> ? OR acr_level = ?)",
+		"auth_time = password_auth_time, remembered_browser_management_id = NULL, updated_at = ? " +
+		"WHERE user_id = ? AND (auth_methods <> ? OR acr_level = ? OR remembered_browser_management_id IS NOT NULL)",
 	postgres: "UPDATE user_sessions SET auth_methods = $1, " +
 		"acr_level = CASE WHEN acr_level = $2 THEN $3 ELSE acr_level END, " +
-		"auth_time = password_auth_time, updated_at = $4 " +
-		"WHERE user_id = $5 AND (auth_methods <> $6 OR acr_level = $7)",
+		"auth_time = password_auth_time, remembered_browser_management_id = NULL, updated_at = $4 " +
+		"WHERE user_id = $5 AND (auth_methods <> $6 OR acr_level = $7 OR remembered_browser_management_id IS NOT NULL)",
 	mssql: "UPDATE user_sessions SET auth_methods = @p1, " +
 		"acr_level = CASE WHEN acr_level = @p2 THEN @p3 ELSE acr_level END, " +
-		"auth_time = password_auth_time, updated_at = @p4 " +
-		"WHERE user_id = @p5 AND (auth_methods <> @p6 OR acr_level = @p7)",
+		"auth_time = password_auth_time, remembered_browser_management_id = NULL, updated_at = @p4 " +
+		"WHERE user_id = @p5 AND (auth_methods <> @p6 OR acr_level = @p7 OR remembered_browser_management_id IS NOT NULL)",
 }
 
 // setUserSessionRememberedBrowserManagementID binds the management id, updated_at, session id,
@@ -679,16 +679,19 @@ func (d *Database) confirmUserSessionExists(ctx context.Context, tx *sql.Tx, use
 	return exists, nil
 }
 
-// LowerUserSessionsToPassword lowers every session of userID that claims more than a password to
-// what the password alone reached, when the user's authenticator is removed: auth_methods becomes
-// passwordMethods, a level2_mandatory session becomes level2_optional, the level a user with no
-// authenticator reaches with a password, and auth_time becomes password_auth_time, the time the
-// password was entered (#542). A session at level 1 stays at level 1.
+// LowerUserSessionsToPassword lowers every session of userID that claims more than a password (or
+// still carries a remembered-browser association) to what the password alone reached, when the
+// user's authenticator is removed: auth_methods becomes passwordMethods, a level2_mandatory
+// session becomes level2_optional, the level a user with no authenticator reaches with a password,
+// auth_time becomes password_auth_time, the time the password was entered, and
+// remembered_browser_management_id is cleared to NULL (#542, #1172 decision 7). A session at
+// level 1 with no association stays at level 1.
 //
 // passwordMethods is the whole of what is kept, not what is removed: every session was created after
-// a password, and every other method there is, otp and recovery_code, is a second factor the
-// authenticator backs, so a session that names anything but the password alone names one (#257). The caller passes the password's amr value because this layer
-// imports nothing that spells it.
+// a password, and every other method there is (otp, recovery_code, and remembered_browser) is
+// backed by the authenticator, so a session that names anything but the password alone (or keeps a
+// remembered-browser management ID) claims more than the password (#257, #1172 decision 7). The
+// caller passes the password's amr value because this layer imports nothing that spells it.
 //
 // ONE STATEMENT, AND THAT IS THE POINT. The lowering used to read each session and write the whole
 // row back, so a sign-in binding to the session between the read and the write was undone, and the

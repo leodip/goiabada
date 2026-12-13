@@ -1207,9 +1207,10 @@ moved at least one token from live to revoked.
 
 A removal also lowers each of the user's sessions, in the same transaction and one statement
 (`LowerUserSessionsToPassword`), to what a password alone reaches: `auth_methods` becomes `pwd`,
-`level2_mandatory` becomes `level2_optional`, and `auth_time` goes back to `password_auth_time`, the
+`level2_mandatory` becomes `level2_optional`, `auth_time` goes back to `password_auth_time` (the
 time the password was entered, since after a code `auth_time` is the code's and `["pwd"]` beside it
-would claim a password entered then (OIDC Core 1.0 section 2). Without it a session that reached
+would claim a password entered then, OIDC Core 1.0 section 2), and any
+`remembered_browser_management_id` association is cleared to `NULL` (#1172 decision 7). Without it a session that reached
 level 3 went on claiming level 3 and `["pwd","otp"]` in every SSO token after the authenticator was
 gone. `password_auth_time` is written whenever a sign-in verifies the password: the create arm, and
 the reuse arm when it replaces the session's authentication (#537); a step-up leaves it. Migration

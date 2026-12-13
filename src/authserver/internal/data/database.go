@@ -946,9 +946,11 @@ type Database interface {
 	// a ceremony that never saw it (#242, #106 decision 11, #1172 decision 7).
 	PromoteUserSessionOTPConfigGeneration(ctx context.Context, tx *sql.Tx, userSessionID int64, generation int64) error
 	// LowerUserSessionsToPassword lowers every session of the user that claims more than a password
-	// to what passwordMethods reached: auth_methods becomes passwordMethods, level2_mandatory
-	// becomes level2_optional, and auth_time becomes password_auth_time. One statement, so it
-	// reads each row as it writes it and never writes back a copy read earlier (#542).
+	// (or carries a remembered-browser association) to what passwordMethods reached: auth_methods
+	// becomes passwordMethods, level2_mandatory becomes level2_optional, auth_time becomes
+	// password_auth_time, and remembered_browser_management_id is cleared to NULL. One statement, so
+	// it reads each row as it writes it and never writes back a copy read earlier (#542, #1172
+	// decision 7).
 	LowerUserSessionsToPassword(ctx context.Context, tx *sql.Tx, userID int64, passwordMethods string) error
 	// SetUserSessionRememberedBrowserManagementID records the opaque 32-character remembered-browser
 	// management ID snapshot on one session owned by userID inside tx, reporting whether an owned
