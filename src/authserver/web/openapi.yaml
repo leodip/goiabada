@@ -13250,23 +13250,22 @@ components:
           enum: [always, ask, never]
           description: >-
             Keep users signed in after the browser closes. `always`: sign-ins outlast closing the
-            browser, except for administrators. `ask`: the password page asks each user, with an
-            unticked box. `never`: every user signs in again after closing the browser. A user who
-            holds any administrative permission on `authserver` (directly, through a role, or
-            through a group) at
-            password entry signs in again after closing the browser in every mode, even if they
-            tick the box. Sessions still end at their idle timeout and maximum lifetime in every
-            mode.
+            browser, except for administrators. `ask`: after authentication, asks each user without
+            administrative permissions whether to stay signed in on this browser. `never`: every
+            user signs in again after closing the browser. A user who holds any administrative
+            permission on `authserver` (directly, through a role, or through a group) at password
+            entry is never asked and signs in again after closing the browser in every mode.
+            Sessions still end at their idle timeout and maximum lifetime in every mode.
         keepSignedInIdleTimeoutInSeconds:
           type: integer
           description: >-
             Idle timeout when kept signed in, in seconds. Applies under `ask` to sessions whose user
-            ticked Keep me signed in.
+            chose Yes to stay signed in.
         keepSignedInMaxLifetimeInSeconds:
           type: integer
           description: >-
             Maximum lifetime when kept signed in, in seconds. Applies under `ask` to sessions whose
-            user ticked Keep me signed in.
+            user chose Yes to stay signed in.
       required:
         - userSessionIdleTimeoutInSeconds
         - userSessionMaxLifetimeInSeconds
@@ -13296,24 +13295,25 @@ components:
           enum: [always, ask, never]
           description: >-
             Keep users signed in after the browser closes. `always`: sign-ins outlast closing the
-            browser, except for administrators. `ask`: the password page asks each user, with an
-            unticked box. `never`: every user signs in again after closing the browser. A user who
-            holds any administrative permission on `authserver` (directly, through a role, or
-            through a group) at
-            password entry signs in again after closing the browser in every mode, even if they
-            tick the box. Sessions still end at their idle timeout and maximum lifetime in every
-            mode.
+            browser, except for administrators. `ask`: after authentication, asks each user without
+            administrative permissions whether to stay signed in on this browser. `never`: every
+            user signs in again after closing the browser. A user who holds any administrative
+            permission on `authserver` (directly, through a role, or through a group) at password
+            entry is never asked and signs in again after closing the browser in every mode.
+            Sessions still end at their idle timeout and maximum lifetime in every mode.
         keepSignedInIdleTimeoutInSeconds:
           type: integer
           description: >-
-            Idle timeout when kept signed in, in seconds. At least 1, at most 160000000, no more
-            than `keepSignedInMaxLifetimeInSeconds`, and no less than
+            Idle timeout when kept signed in, in seconds. Applies under `ask` to sessions whose user
+            chose Yes to stay signed in. At least 1, at most 160000000, no more than
+            `keepSignedInMaxLifetimeInSeconds`, and no less than
             `userSessionIdleTimeoutInSeconds`.
         keepSignedInMaxLifetimeInSeconds:
           type: integer
           description: >-
-            Maximum lifetime when kept signed in, in seconds. At least 1, at most 160000000, and no
-            less than `userSessionMaxLifetimeInSeconds`.
+            Maximum lifetime when kept signed in, in seconds. Applies under `ask` to sessions whose
+            user chose Yes to stay signed in. At least 1, at most 160000000, and no less than
+            `userSessionMaxLifetimeInSeconds`.
       required:
         - userSessionIdleTimeoutInSeconds
         - userSessionMaxLifetimeInSeconds

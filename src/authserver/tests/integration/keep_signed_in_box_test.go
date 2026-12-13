@@ -11,6 +11,9 @@ import (
 	"time"
 
 	"github.com/PuerkitoBio/goquery"
+	"github.com/leodip/goiabada/authserver/internal/ceremony"
+	"github.com/leodip/goiabada/authserver/internal/fake"
+	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/sessionkeys"
 	"github.com/leodip/goiabada/core/builtin"
@@ -20,93 +23,129 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The password page's Keep me signed in box, observed on the wire (#743 decisions 2 and 4): under
-// Let each user choose the page shows it unticked, and the answer decides whether the sign-in cookie
-// /auth/completed writes, and every write after it, outlives the browser. A single sign-on that
-// reuses the session keeps the answer; a password entered again (prompt=login) replaces it, and one
-// entered with no box, under Always or Never, leaves the session with no answer, which counts as
-// unticked.
+// The post-authentication "Stay signed in on this browser?" question, observed on the wire
+// (#1167): under Let each user choose, the password page carries no checkbox and a non-administrator
+// pauses at /auth/keep-signed-in after authentication (including OTP or recovery codes) and before
+// session binding, legal acceptance or consent. Choosing Yes or No decides whether the sign-in
+// cookie /auth/completed writes, and every write after it, outlives the browser within the kept
+// lifetimes. Administrators, single sign-on, silent requests and the Always and Never modes skip
+// the question.
 
-// keepSignedInBox is the box on a rendered password page: whether it is there, and whether it is
-// ticked.
-type keepSignedInBox struct {
-	shown, ticked bool
+// keepSignedInJourney records what a password sign-in observed on the wire.
+type keepSignedInJourney struct {
+	pwdHadCheckbox   bool
+	questionAsked    bool
+	questionCeremony string
 }
 
-// readKeepSignedInBox reads the box off the password page inside its form, and puts the body back for
-// the next reader.
-func readKeepSignedInBox(t *testing.T, pwdPage *http.Response) keepSignedInBox {
+// pageHasKeepSignedInCheckbox checks whether a password page carries the removed keepSignedIn
+// checkbox, preserving the response body for the next reader.
+func pageHasKeepSignedInCheckbox(t *testing.T, pwdPage *http.Response) bool {
 	t.Helper()
 	body, err := io.ReadAll(pwdPage.Body)
 	require.NoError(t, err)
 	pwdPage.Body = io.NopCloser(strings.NewReader(string(body)))
 	doc, err := goquery.NewDocumentFromReader(strings.NewReader(string(body)))
 	require.NoError(t, err)
-
-	input := doc.Find(`form input[name="keepSignedIn"]`)
-	if input.Length() == 0 {
-		return keepSignedInBox{}
-	}
-	require.Equal(t, 1, input.Length(), "one box")
-	inputType, _ := input.Attr("type")
-	assert.Equal(t, "checkbox", inputType)
-	_, ticked := input.Attr("checked")
-	return keepSignedInBox{shown: true, ticked: ticked}
+	return doc.Find(`form input[name="keepSignedIn"]`).Length() > 0
 }
 
-// signInAnswering signs the fixture's user in on browser through authorizeURL with the password,
-// ticking the box when tick says so, and answers the box the password page showed. The browser's
-// session cookies are noted from the authorization request on.
+// signInAnswering signs the fixture's user in on browser through authorizeURL with the password.
+// When /auth/completed redirects to /auth/keep-signed-in, it answers "yes" (keep=true) or "no"
+// (keep=false) using the real form's ceremonyId and returns to /auth/completed.
 func (f *deviceFixture) signInAnswering(t *testing.T, browser *deviceBrowser, authorizeURL string,
-	tick bool) keepSignedInBox {
+	keep bool) keepSignedInJourney {
 
 	t.Helper()
-	box, _ := f.signInAnsweringForCode(t, browser, authorizeURL, tick)
-	return box
+	journey, _ := f.signInAnsweringForCode(t, browser, authorizeURL, keep)
+	return journey
 }
 
 // signInAnsweringForCode is signInAnswering returning the authorization code the client received.
 func (f *deviceFixture) signInAnsweringForCode(t *testing.T, browser *deviceBrowser, authorizeURL string,
-	tick bool) (keepSignedInBox, string) {
+	keep bool) (keepSignedInJourney, string) {
+
+	t.Helper()
+	return f.signInWithQuestionHook(t, browser, authorizeURL, keep, nil)
+}
+
+// signInWithQuestionHook runs a password sign-in and, if /auth/keep-signed-in is shown, calls
+// whileOpen before submitting the answer so a test can assert no early bind or mutate permissions
+// or settings while the question page is open.
+func (f *deviceFixture) signInWithQuestionHook(t *testing.T, browser *deviceBrowser, authorizeURL string,
+	keep bool, whileOpen func(keepPage *http.Response, keepLoc string)) (keepSignedInJourney, string) {
 
 	t.Helper()
 	browser.sessions = nil
-	// follow loads target and answers where it redirects to, which must be the path next.
 	follow := func(target, next string) string {
-		resp := loadPage(t, browser.Client, target)
+		resp := loadPageRaw(t, browser.Client, target)
 		defer func() { _ = resp.Body.Close() }()
 		return assertRedirect(t, resp, next)
 	}
-	loc := follow(follow(authorizeURL, "/auth/level1"), "/auth/pwd")
-	pwdPage := loadPage(t, browser.Client, loc)
+	pwdLoc := follow(follow(authorizeURL, "/auth/level1"), "/auth/pwd")
+	pwdPage := loadPageRaw(t, browser.Client, pwdLoc)
 	defer func() { _ = pwdPage.Body.Close() }()
 	require.Equal(t, http.StatusOK, pwdPage.StatusCode)
-	box := readKeepSignedInBox(t, pwdPage)
+	journey := keepSignedInJourney{
+		pwdHadCheckbox: pageHasKeepSignedInCheckbox(t, pwdPage),
+	}
+	pwdCeremonyID := getCeremonyIDFromPage(t, pwdPage)
 
 	form := url.Values{
 		"email":      {f.user.Email},
 		"password":   {f.password},
-		"ceremonyId": {getCeremonyIDFromPage(t, pwdPage)},
+		"ceremonyId": {pwdCeremonyID},
 	}
-	if tick {
-		require.True(t, box.shown, "a box to tick")
-		form.Set("keepSignedIn", "true")
-	}
-	request, err := http.NewRequest(http.MethodPost, loc, strings.NewReader(form.Encode()))
+	request, err := http.NewRequest(http.MethodPost, pwdLoc, strings.NewReader(form.Encode()))
 	require.NoError(t, err)
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.Header.Set("Referer", loc)
+	request.Header.Set("Referer", pwdLoc)
 	request.Header.Set("Origin", appConfig.AuthServer.BaseURL)
 	submitted, err := browser.Do(request)
 	require.NoError(t, err)
 	_ = submitted.Body.Close()
 
-	loc = follow(follow(assertRedirect(t, submitted, "/auth/level1completed"), "/auth/completed"), "/auth/issue")
-	issued := loadPage(t, browser.Client, loc)
+	completedLoc := follow(assertRedirect(t, submitted, "/auth/level1completed"), "/auth/completed")
+	completedResp := loadPageRaw(t, browser.Client, completedLoc)
+	require.Equal(t, http.StatusFound, completedResp.StatusCode)
+	nextURL, err := url.Parse(completedResp.Header.Get("Location"))
+	require.NoError(t, err)
+
+	if nextURL.Path == "/auth/keep-signed-in" {
+		keepLoc := assertRedirect(t, completedResp, "/auth/keep-signed-in")
+		_ = completedResp.Body.Close()
+		journey.questionAsked = true
+		journey.questionCeremony = nextURL.Query().Get(ceremony.QueryParameter)
+		assert.Equal(t, pwdCeremonyID, journey.questionCeremony, "the question keeps the same ceremony ID")
+
+		keepPage := loadPageRaw(t, browser.Client, keepLoc)
+		require.Equal(t, http.StatusOK, keepPage.StatusCode)
+		if whileOpen != nil {
+			whileOpen(keepPage, keepLoc)
+		}
+		answer := "no"
+		if keep {
+			answer = "yes"
+		}
+		postResp := submitKeepSignedInAnswer(t, browser.Client, keepLoc, keepPage, answer)
+		_ = keepPage.Body.Close()
+
+		returnLoc := assertRedirect(t, postResp, "/auth/completed")
+		_ = postResp.Body.Close()
+		returnedURL, parseErr := url.Parse(returnLoc)
+		require.NoError(t, parseErr)
+		assert.Equal(t, pwdCeremonyID, returnedURL.Query().Get(ceremony.QueryParameter), "returning to /auth/completed keeps the same ceremony ID")
+
+		completedResp = loadPageRaw(t, browser.Client, returnLoc)
+	}
+
+	issueLoc := assertRedirect(t, completedResp, "/auth/issue")
+	_ = completedResp.Body.Close()
+	issued := loadPageRaw(t, browser.Client, issueLoc)
 	defer func() { _ = issued.Body.Close() }()
 	code, _ := getCodeAndStateFromURL(t, issued)
 	require.NotEmpty(t, code, "the sign-in reaches the client with a code")
-	return box, code
+	return journey, code
 }
 
 // promptLogin is the fixture's authorization request asking for a fresh sign-in.
@@ -129,63 +168,140 @@ func assertSignedInCookies(t *testing.T, signedIn []observedDeviceCookie, outliv
 	}
 }
 
-// The page shows the box under Let each user choose alone, and unticked.
-func TestKeepMeSignedIn_ThePasswordPageAsksUnderLetEachUserChooseAlone(t *testing.T) {
+// The password page never shows a checkbox under any mode, and /auth/keep-signed-in is asked
+// under Let each user choose alone, pausing before any session or device cookie is created (#1167).
+func TestKeepMeSignedIn_AsksPostAuthQuestionUnderLetEachUserChooseAlone(t *testing.T) {
 	for _, mode := range keepSignedInModes {
 		t.Run(string(mode), func(t *testing.T) {
 			setKeepSignedIn(t, mode)
 			f := newDeviceFixture(t)
+			browser := newDeviceBrowser(t)
+			browser.observed = nil
 
-			box := f.signInAnswering(t, newDeviceBrowser(t), f.authorizeURL(), false)
+			journey, _ := f.signInWithQuestionHook(t, browser, f.authorizeURL(), false, func(_ *http.Response, _ string) {
+				assert.Empty(t, f.storedSessions(t), "no user session is created while paused on /auth/keep-signed-in")
+				assert.Empty(t, browser.observed, "no device cookie is written while paused on /auth/keep-signed-in")
+			})
 
-			assert.Equal(t, mode == record.KeepSignedInAsk, box.shown)
-			assert.False(t, box.ticked, "a pre-ticked box is not consent")
+			assert.False(t, journey.pwdHadCheckbox, "password page never renders a keepSignedIn checkbox")
+			assert.Equal(t, mode == record.KeepSignedInAsk, journey.questionAsked)
 		})
 	}
 }
 
-// Ticked, the sign-in cookie lasts as long as the session; unticked, it ends with the browser. The
-// sign-in in progress keeps its 30 minutes and the device cookie its lifetime either way.
+// Yes keeps the sign-in cookie for the kept maximum lifetime and records keep_signed_in=true on
+// the user session; No ends it with the browser and records keep_signed_in=false. The sign-in in
+// progress keeps its 30 minutes and the device cookie takes the resulting maximum lifetime.
 func TestKeepMeSignedIn_TheAnswerDecidesTheSignInCookie(t *testing.T) {
-	for _, tick := range []bool{true, false} {
-		t.Run(map[bool]string{true: "ticked", false: "unticked"}[tick], func(t *testing.T) {
+	for _, keep := range []bool{true, false} {
+		t.Run(map[bool]string{true: "yes", false: "no"}[keep], func(t *testing.T) {
 			setKeepSignedIn(t, record.KeepSignedInAsk)
 			f := newDeviceFixture(t)
 			browser := newDeviceBrowser(t)
 			browser.observed = nil
 
-			f.signInAnswering(t, browser, f.authorizeURL(), tick)
+			journey := f.signInAnswering(t, browser, f.authorizeURL(), keep)
+			require.True(t, journey.questionAsked)
 
 			inProgress, signedIn := splitAtCompleted(t, browser.sessions)
 			assert.Equal(t, "/auth/completed", signedIn[0].path, "the sign-in cookie is written where the session is bound")
-			assertSignedInCookies(t, signedIn, tick)
+			assertSignedInCookies(t, signedIn, keep)
 			for _, set := range inProgress {
 				assert.InDelta(t, 1800, set.cookie.MaxAge, 3, "the sign-in in progress keeps its 30 minutes, on %v", set.path)
 			}
 			wantDeviceMaxAge := 86400
-			if tick {
+			if keep {
 				wantDeviceMaxAge = 2592000
 			}
 			assert.Equal(t, wantDeviceMaxAge, theDeviceCookieSet(t, browser).cookie.MaxAge,
 				"the device cookie takes the session's maximum lifetime")
+
+			sessions := f.storedSessions(t)
+			require.Len(t, sessions, 1)
+			assert.Equal(t, keep, sessions[0].KeepSignedIn)
 		})
 	}
 }
 
-// A single sign-on that reuses the session enters no password, and keeps the answer.
+// The question appears after OTP (and recovery codes) and before legal acceptance and consent (#1167).
+func TestKeepMeSignedIn_OrderingAfterOTPAndBeforeLegalAndConsent(t *testing.T) {
+	setKeepSignedIn(t, record.KeepSignedInAsk)
+
+	// 1. After OTP and before consent on a level2_mandatory client with consent required.
+	f := newDeviceFixture(t)
+	f.client.DefaultACRLevel = record.ACRLevel2Mandatory
+	f.client.ConsentRequired = true
+	require.NoError(t, database.UpdateClient(context.Background(), nil, f.client))
+
+	secret := "JBSWY3DPEHPK3PXP"
+	encSecret, err := dataCipher.Encrypt(secret)
+	require.NoError(t, err)
+	f.user.OTPEnabled = true
+	f.user.OTPSecretEncrypted = encSecret
+	f.user.OTPConfigGeneration = 1
+	require.NoError(t, database.UpdateUser(context.Background(), nil, f.user))
+
+	browser := newDeviceBrowser(t)
+	follow := func(target, next string) string {
+		resp := loadPageRaw(t, browser.Client, target)
+		defer func() { _ = resp.Body.Close() }()
+		return assertRedirect(t, resp, next)
+	}
+
+	pwdLoc := follow(follow(f.authorizeURL(), "/auth/level1"), "/auth/pwd")
+	pwdPage := loadPageRaw(t, browser.Client, pwdLoc)
+	resp := authenticateWithPassword(t, browser.Client, pwdLoc, pwdPage, f.user.Email, f.password)
+	_ = pwdPage.Body.Close()
+
+	otpLoc := follow(follow(assertRedirect(t, resp, "/auth/level1completed"), "/auth/level2"), "/auth/otp")
+	_ = resp.Body.Close()
+	otpPage := loadPageRaw(t, browser.Client, otpLoc)
+	otpResp := authenticateWithOTP(t, browser.Client, otpLoc, otpPage, otptest.Code(t, secret, time.Now()))
+	_ = otpPage.Body.Close()
+
+	completedLoc := assertRedirect(t, otpResp, "/auth/completed")
+	_ = otpResp.Body.Close()
+	completedResp := loadPageRaw(t, browser.Client, completedLoc)
+	keepLoc := assertRedirect(t, completedResp, "/auth/keep-signed-in")
+	_ = completedResp.Body.Close()
+	assert.Empty(t, f.storedSessions(t), "no session bound yet while on /auth/keep-signed-in after OTP")
+
+	// Submit an invalid answer first: HTTP 400 with alert, no state advance, immediate valid retry.
+	keepPage := loadPageRaw(t, browser.Client, keepLoc)
+	require.Equal(t, http.StatusOK, keepPage.StatusCode)
+	badResp := submitKeepSignedInAnswer(t, browser.Client, keepLoc, keepPage, "bogus")
+	_ = keepPage.Body.Close()
+	require.Equal(t, http.StatusBadRequest, badResp.StatusCode)
+	assert.Empty(t, f.storedSessions(t), "invalid answer binds no session")
+
+	retryResp := submitKeepSignedInAnswer(t, browser.Client, keepLoc, badResp, "yes")
+	_ = badResp.Body.Close()
+	completedLoc2 := assertRedirect(t, retryResp, "/auth/completed")
+	_ = retryResp.Body.Close()
+
+	completedResp2 := loadPageRaw(t, browser.Client, completedLoc2)
+	consentLoc := assertRedirect(t, completedResp2, "/auth/consent")
+	_ = completedResp2.Body.Close()
+	assert.NotEmpty(t, consentLoc)
+	sessions := f.storedSessions(t)
+	require.Len(t, sessions, 1)
+	assert.True(t, sessions[0].KeepSignedIn)
+}
+
+// A single sign-on that reuses the session enters no password, skips the question, and keeps the answer.
 func TestKeepMeSignedIn_ASingleSignOnKeepsTheAnswer(t *testing.T) {
-	for _, tick := range []bool{true, false} {
-		t.Run(map[bool]string{true: "ticked", false: "unticked"}[tick], func(t *testing.T) {
+	for _, keep := range []bool{true, false} {
+		t.Run(map[bool]string{true: "yes", false: "no"}[keep], func(t *testing.T) {
 			setKeepSignedIn(t, record.KeepSignedInAsk)
 			f := newDeviceFixture(t)
 			browser := newDeviceBrowser(t)
-			f.signInAnswering(t, browser, f.authorizeURL(), tick)
+			f.signInAnswering(t, browser, f.authorizeURL(), keep)
 
 			browser.sessions = nil
 			f.signOnAgain(t, browser)
 
 			require.NotEmpty(t, browser.sessions, "the single sign-on writes the session cookie")
-			assertSignedInCookies(t, browser.sessions, tick)
+			assertSignedInCookies(t, browser.sessions, keep)
 			assert.Len(t, f.storedSessions(t), 1, "the session is the same one, reused")
 		})
 	}
@@ -198,8 +314,8 @@ func TestKeepMeSignedIn_PromptLoginReplacesTheAnswer(t *testing.T) {
 		name          string
 		first, second bool
 	}{
-		{"ticked, then unticked", true, false},
-		{"unticked, then ticked", false, true},
+		{"yes, then no", true, false},
+		{"no, then yes", false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			setKeepSignedIn(t, record.KeepSignedInAsk)
@@ -207,9 +323,9 @@ func TestKeepMeSignedIn_PromptLoginReplacesTheAnswer(t *testing.T) {
 			browser := newDeviceBrowser(t)
 			f.signInAnswering(t, browser, f.authorizeURL(), tc.first)
 
-			box := f.signInAnswering(t, browser, f.promptLogin(), tc.second)
+			journey := f.signInAnswering(t, browser, f.promptLogin(), tc.second)
 
-			assert.Equal(t, keepSignedInBox{shown: true}, box, "asked again, unticked")
+			assert.True(t, journey.questionAsked, "asked again on prompt=login")
 			_, signedIn := splitAtCompleted(t, browser.sessions)
 			assertSignedInCookies(t, signedIn, tc.second)
 			assert.Len(t, f.storedSessions(t), 1, "the session is the same one, reused")
@@ -221,9 +337,10 @@ func TestKeepMeSignedIn_PromptLoginReplacesTheAnswer(t *testing.T) {
 	}
 }
 
-// A password entered under Always or Never shows no box and leaves the session with no answer: back
-// under Let each user choose, the session counts as unticked, whatever an earlier sign-in ticked.
-func TestKeepMeSignedIn_APasswordEnteredWithNoBoxLeavesNoAnswer(t *testing.T) {
+// A password entered under Always or Never skips the question and leaves the session with no
+// answer: back under Let each user choose, the session ends with the browser, whatever an earlier
+// sign-in chose.
+func TestKeepMeSignedIn_APasswordEnteredOutsideAskLeavesNoAnswer(t *testing.T) {
 	for _, mode := range []record.KeepSignedIn{record.KeepSignedInAlways, record.KeepSignedInNever} {
 		t.Run(string(mode), func(t *testing.T) {
 			setKeepSignedIn(t, record.KeepSignedInAsk)
@@ -232,8 +349,37 @@ func TestKeepMeSignedIn_APasswordEnteredWithNoBoxLeavesNoAnswer(t *testing.T) {
 			f.signInAnswering(t, browser, f.authorizeURL(), true)
 
 			setKeepSignedIn(t, mode)
-			box := f.signInAnswering(t, browser, f.promptLogin(), false)
-			require.False(t, box.shown, "no box")
+			journey := f.signInAnswering(t, browser, f.promptLogin(), false)
+			require.False(t, journey.questionAsked, "no question outside Ask")
+
+			setKeepSignedIn(t, record.KeepSignedInAsk)
+			browser.sessions = nil
+			f.signOnAgain(t, browser)
+
+			require.NotEmpty(t, browser.sessions, "the single sign-on writes the session cookie")
+			assertSignedInCookies(t, browser.sessions, false)
+		})
+	}
+}
+
+// Changing Ask to Never or Always while /auth/keep-signed-in is open discards a submitted Yes at
+// binding: switching back to Ask and forcing a later cookie write shows the discarded answer stays
+// gone (#1167 decision 8).
+func TestKeepMeSignedIn_ModeChangedWhileQuestionIsOpenDiscardsYes(t *testing.T) {
+	for _, switchedTo := range []record.KeepSignedIn{record.KeepSignedInNever, record.KeepSignedInAlways} {
+		t.Run(string(switchedTo), func(t *testing.T) {
+			setKeepSignedIn(t, record.KeepSignedInAsk)
+			f := newDeviceFixture(t)
+			browser := newDeviceBrowser(t)
+
+			journey, _ := f.signInWithQuestionHook(t, browser, f.authorizeURL(), true, func(_ *http.Response, _ string) {
+				setKeepSignedIn(t, switchedTo)
+			})
+			require.True(t, journey.questionAsked)
+
+			sessions := f.storedSessions(t)
+			require.Len(t, sessions, 1)
+			assert.False(t, sessions[0].KeepSignedIn, "discarded Yes records keep_signed_in=false")
 
 			setKeepSignedIn(t, record.KeepSignedInAsk)
 			browser.sessions = nil
@@ -246,43 +392,36 @@ func TestKeepMeSignedIn_APasswordEnteredWithNoBoxLeavesNoAnswer(t *testing.T) {
 }
 
 // A user holding an administrative permission—directly, through a role, or through a group (its
-// own permissions or its roles)—never gets a sign-in cookie that outlives the browser (#778, #1107
-// decision 7, #1116 decision 10): neither with Keep me signed in ticked under Let each user choose
-// nor under Always, on the sign-in's own answer or on a later page request that refreshes the
-// browser session and rewrites the cookie.
-func TestKeepMeSignedIn_AdministratorsNeverGetAPersistentCookie(t *testing.T) {
+// own permissions or its roles)—is never asked the question and never gets a persistent cookie
+// (#778, #1107 decision 7, #1116 decision 10, #1167 decision 2).
+func TestKeepMeSignedIn_AdministratorsNeverSeeQuestionOrGetPersistentCookie(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		mode      record.KeepSignedIn
-		tick      bool
 		route     string // "direct", "group", "role", "group_role"
 		permIdent string
 	}{
 		{
-			name:      "direct manage permission, box ticked under ask",
+			name:      "direct manage permission under ask",
 			mode:      record.KeepSignedInAsk,
-			tick:      true,
 			route:     "direct",
 			permIdent: builtin.ManagePermissionIdentifier,
 		},
 		{
-			name:      "group admin-read permission, under always",
+			name:      "group admin-read permission under always",
 			mode:      record.KeepSignedInAlways,
-			tick:      false,
 			route:     "group",
 			permIdent: builtin.AdminReadPermissionIdentifier,
 		},
 		{
-			name:      "direct role manage permission, box ticked under ask",
+			name:      "direct role manage permission under ask",
 			mode:      record.KeepSignedInAsk,
-			tick:      true,
 			route:     "role",
 			permIdent: builtin.ManagePermissionIdentifier,
 		},
 		{
-			name:      "group role admin-read permission, under always",
+			name:      "group role admin-read permission under always",
 			mode:      record.KeepSignedInAlways,
-			tick:      false,
 			route:     "group_role",
 			permIdent: builtin.AdminReadPermissionIdentifier,
 		},
@@ -323,15 +462,16 @@ func TestKeepMeSignedIn_AdministratorsNeverGetAPersistentCookie(t *testing.T) {
 			}
 
 			browser := newDeviceBrowser(t)
-			box := f.signInAnswering(t, browser, f.authorizeURL(), tc.tick)
-			assert.Equal(t, tc.mode == record.KeepSignedInAsk, box.shown)
+			journey := f.signInAnswering(t, browser, f.authorizeURL(), true)
+			assert.False(t, journey.pwdHadCheckbox)
+			assert.False(t, journey.questionAsked, "administrators skip /auth/keep-signed-in")
 
 			_, signedIn := splitAtCompleted(t, browser.sessions)
 			assertSignedInCookies(t, signedIn, false)
 
 			sessions := f.storedSessions(t)
 			require.Len(t, sessions, 1)
-			assert.False(t, sessions[0].KeepSignedIn, "administrator's session is recorded as unticked")
+			assert.False(t, sessions[0].KeepSignedIn, "administrator's session is recorded as false")
 
 			// Make the browser session row stale so the next page request touches it and rewrites
 			// the session cookie, verifying the never-outlives mark still overrides the mode.
@@ -364,11 +504,33 @@ func TestKeepMeSignedIn_AdministratorsNeverGetAPersistentCookie(t *testing.T) {
 	}
 }
 
-// Under Let each user choose, a session whose user ticked Keep me signed in keeps working past the
-// regular idle timeout (2h) and past the regular maximum lifetime (24h) — for single sign-on,
-// prompt=none, and a normal refresh token — while an unticked session stops working at both
-// boundaries (#1107 decision 3). Time passes by moving both the user session and browser session
-// timestamps back without sleeping.
+// Granting an administrative permission while /auth/keep-signed-in is open overrides even a
+// submitted Yes at final session binding (#1167 decision 8).
+func TestKeepMeSignedIn_AdminGrantWhileQuestionIsOpenOverridesYes(t *testing.T) {
+	setKeepSignedIn(t, record.KeepSignedInAsk)
+	f := newDeviceFixture(t)
+	browser := newDeviceBrowser(t)
+
+	journey, _ := f.signInWithQuestionHook(t, browser, f.authorizeURL(), true, func(_ *http.Response, _ string) {
+		permID := authServerPermissionID(t, builtin.AdminReadPermissionIdentifier)
+		require.NoError(t, database.CreateUserPermission(context.Background(), nil, &record.UserPermission{
+			UserID:       f.user.ID,
+			PermissionID: permID,
+		}))
+	})
+	require.True(t, journey.questionAsked)
+
+	_, signedIn := splitAtCompleted(t, browser.sessions)
+	assertSignedInCookies(t, signedIn, false)
+
+	sessions := f.storedSessions(t)
+	require.Len(t, sessions, 1)
+	assert.False(t, sessions[0].KeepSignedIn, "final admin override wins over submitted Yes")
+}
+
+// Under Let each user choose, a session whose user chose Yes keeps working past the regular idle
+// timeout (2h) and past the regular maximum lifetime (24h) — for single sign-on, prompt=none, and
+// a normal refresh token — while a No session stops working at both boundaries (#1107 decision 3).
 func TestKeepMeSignedIn_KeptSessionWorksPastRegularLifetimesAndUntickedDoesNot(t *testing.T) {
 	// Seeded defaults: regular 7200s (2h) idle / 86400s (24h) max; kept 604800s (7d) idle / 2592000s (30d) max.
 	const keptMaxSeconds = 2592000
@@ -391,8 +553,8 @@ func TestKeepMeSignedIn_KeptSessionWorksPastRegularLifetimesAndUntickedDoesNot(t
 	}
 
 	for _, sc := range scenarios {
-		for _, tick := range []bool{true, false} {
-			name := sc.name + "/" + map[bool]string{true: "ticked", false: "unticked"}[tick]
+		for _, keep := range []bool{true, false} {
+			name := sc.name + "/" + map[bool]string{true: "yes", false: "no"}[keep]
 			t.Run(name, func(t *testing.T) {
 				setKeepSignedIn(t, record.KeepSignedInAsk)
 				f := newDeviceFixture(t)
@@ -401,7 +563,7 @@ func TestKeepMeSignedIn_KeptSessionWorksPastRegularLifetimesAndUntickedDoesNot(t
 				appClient := createHTTPClient(t)
 
 				_, code := f.signInAnsweringForCode(t, browser,
-					f.authorizeURLFor("openid", oauth.GeneratePKCECodeChallenge(testCodeVerifier)), tick)
+					f.authorizeURLFor("openid", oauth.GeneratePKCECodeChallenge(testCodeVerifier)), keep)
 
 				tokens := postToTokenEndpoint(t, appClient, appConfig.AuthServer.BaseURL+"/auth/token/", url.Values{
 					"grant_type":    {"authorization_code"},
@@ -426,7 +588,7 @@ func TestKeepMeSignedIn_KeptSessionWorksPastRegularLifetimesAndUntickedDoesNot(t
 				silentResp, err := browser.Get(f.authorizeURL() + "&prompt=none")
 				require.NoError(t, err)
 				defer func() { _ = silentResp.Body.Close() }()
-				if tick {
+				if keep {
 					issueLoc := assertRedirect(t, silentResp, "/auth/issue")
 					issued := loadPage(t, browser.Client, issueLoc)
 					defer func() { _ = issued.Body.Close() }()
@@ -442,16 +604,16 @@ func TestKeepMeSignedIn_KeptSessionWorksPastRegularLifetimesAndUntickedDoesNot(t
 					require.NoError(t, locErr)
 					assert.True(t, strings.HasPrefix(loc.String(), f.redirectURI.URI), "back at the client")
 					assert.Equal(t, "login_required", loc.Query().Get("error"),
-						"unticked session answers login_required on prompt=none")
+						"No session answers login_required on prompt=none")
 				}
 
-				if tick && sc.rewindPerCheck {
+				if keep && sc.rewindPerCheck {
 					rewindSessionTimestamps(t, sessionIdentifier, browserHash, sc.shift)
 					totalShift += sc.shift
 				}
 
 				// 2. Ordinary single sign-on
-				if tick {
+				if keep {
 					browser.sessions = nil
 					f.signOnAgain(t, browser)
 					require.NotEmpty(t, browser.sessions, "the single sign-on writes the session cookie")
@@ -467,7 +629,7 @@ func TestKeepMeSignedIn_KeptSessionWorksPastRegularLifetimesAndUntickedDoesNot(t
 					assertRedirect(t, ssoResp, "/auth/level1")
 				}
 
-				if tick && sc.rewindPerCheck {
+				if keep && sc.rewindPerCheck {
 					rewindSessionTimestamps(t, sessionIdentifier, browserHash, sc.shift)
 				}
 
@@ -478,14 +640,14 @@ func TestKeepMeSignedIn_KeptSessionWorksPastRegularLifetimesAndUntickedDoesNot(t
 					"client_secret": {f.clientSecret},
 					"refresh_token": {refreshToken},
 				})
-				if tick {
+				if keep {
 					assert.NotEmpty(t, refreshed["access_token"], "kept session's refresh succeeds")
 					assert.NotEmpty(t, refreshed["refresh_token"], "kept session's refresh rotates token")
 					after := f.storedSessions(t)
 					require.Len(t, after, 1, "the same kept user session stayed alive throughout")
 					assert.Equal(t, sessionIdentifier, after[0].SessionIdentifier)
 				} else {
-					assert.Equal(t, "invalid_grant", refreshed["error"], "unticked session's refresh is refused")
+					assert.Equal(t, "invalid_grant", refreshed["error"], "No session's refresh is refused")
 					assert.Empty(t, refreshed["access_token"])
 				}
 			})
@@ -494,11 +656,7 @@ func TestKeepMeSignedIn_KeptSessionWorksPastRegularLifetimesAndUntickedDoesNot(t
 }
 
 // Shortening a kept session by switching modes must not discard the next client authorization
-// request (#1107 decision 3): a kept browser row older than the regular maximum (25h > 24h) that
-// was touched within the 10-second touch threshold skips Get's touch, so AddAuthContext's save is
-// the first write to recompute its deadline. That write treats the row as expired and saves the new
-// authorization in a fresh sign-in-in-progress row, so /auth/level1 finds the ceremony and password
-// entry completes the original client's authorization instead of redirecting to Account Profile.
+// request (#1107 decision 3).
 func TestKeepMeSignedIn_ShorteningAKeptSessionPreservesTheNextAuthorization(t *testing.T) {
 	setKeepSignedIn(t, record.KeepSignedInAsk)
 	f := newDeviceFixture(t)
@@ -511,9 +669,6 @@ func TestKeepMeSignedIn_ShorteningAKeptSessionPreservesTheNextAuthorization(t *t
 	oldBrowserID := decodeSessionIdentifier(t, requireSessionCookie(t, browser.Client))
 	oldBrowserHash := hashutil.HashString(oldBrowserID)
 
-	// Move the user session and browser session creation back 25h (past the 24h regular max, within
-	// the 30d kept max), while keeping the browser row recently touched (2s ago, inside the 10s
-	// TouchThreshold) and its stored expires_at in the future.
 	ctx := context.Background()
 	now := time.Now().UTC()
 	userSession, err := database.GetUserSessionBySessionIdentifier(ctx, nil, sessions[0].SessionIdentifier)
@@ -552,3 +707,6 @@ func TestKeepMeSignedIn_ShorteningAKeptSessionPreservesTheNextAuthorization(t *t
 	require.NoError(t, err)
 	assert.Nil(t, goneRow, "the old expired browser row is gone")
 }
+
+// Keep unused import check clean when fake is used by other helpers.
+var _ = fake.LetterN

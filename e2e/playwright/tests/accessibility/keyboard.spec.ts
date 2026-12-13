@@ -7,6 +7,7 @@
 // sent (#722). keyboard.system.ts takes the registration and activation forms, which need a setting.
 import type { Browser, Locator, Page } from "@playwright/test";
 import { clientUrl } from "../../lib/admin-console";
+import { declineKeepSignedInIfShown } from "../../lib/browser-sign-in";
 import { env } from "../../lib/environment";
 import { expect, test } from "../../lib/fixtures";
 import { expectFocused } from "../../lib/focus";
@@ -44,7 +45,7 @@ test("a user signs in on the auth server's form by keyboard alone", async ({ bro
   const { context, page } = await openConsoleSignIn(browser);
 
   // The address field has the focus as the page opens; Tab goes on to the password, its Show
-  // button, the link for a forgotten one, the Keep me signed in box, then the button.
+  // button, the link for a forgotten one, then the Sign in button.
   await expectFocused(page.locator("#email"));
   await page.keyboard.type(user.email);
   await page.keyboard.press("Tab");
@@ -75,18 +76,28 @@ test("a user signs in on the auth server's form by keyboard alone", async ({ bro
 
   await page.keyboard.press("Tab");
   await expectFocused(page.getByRole("link", { name: "Forgot your password?" }));
-  // Under the default, Let each user choose, the Keep me signed in box comes next: Space ticks it and
-  // unticks it again, and it is left unticked (#743).
-  await page.keyboard.press("Tab");
-  const keepSignedIn = page.getByRole("checkbox", { name: "Keep me signed in", exact: true });
-  await expectFocused(keepSignedIn);
-  await expect(keepSignedIn).not.toBeChecked();
-  await page.keyboard.press("Space");
-  await expect(keepSignedIn).toBeChecked();
-  await page.keyboard.press("Space");
-  await expect(keepSignedIn).not.toBeChecked();
   await page.keyboard.press("Tab");
   await expectFocused(page.getByRole("button", { name: "Sign in", exact: true }));
+  await page.keyboard.press("Enter");
+
+  // Under the default, Let each user choose, the stay-signed-in question follows sign-in with
+  // neither button preselected or initially focused (#1167). Tab moves across Yes then No, and
+  // keyboard activation finishes the sign-in.
+  await expect(page).toHaveURL(/\/auth\/keep-signed-in/);
+  const yes = page.locator('button[name="answer"][value="yes"]');
+  const no = page.locator('button[name="answer"][value="no"]');
+  expect(
+    await page.evaluate(() => {
+      const active = document.activeElement;
+      return active instanceof HTMLButtonElement && active.name === "answer";
+    }),
+    "neither answer button has initial focus",
+  ).toBe(false);
+  await expect(yes).not.toHaveAttribute("autofocus", /.*/);
+  await expect(no).not.toHaveAttribute("autofocus", /.*/);
+  await tabTo(page, yes);
+  await page.keyboard.press("Tab");
+  await expectFocused(no);
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(`${env.adminUrl}/account/profile`);
   await context.close();
@@ -102,6 +113,8 @@ test("with JavaScript off, the sign-in page shows no Show button, and still sign
   await page.locator("#email").fill(user.email);
   await page.locator("#password").fill(user.password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL(/\/auth\/keep-signed-in/);
+  await declineKeepSignedInIfShown(page);
   // With no script, the response is carried on to the console by the form_post page's own button.
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(page).toHaveURL(`${env.adminUrl}/account/profile`);

@@ -53,6 +53,14 @@ export async function submitPassword(page: Page, email: string, password: string
   await page.waitForLoadState();
 }
 
+// Answers No on the post-sign-in "Stay signed in on this browser?" page when it is shown.
+// Uses the submit button's fixed name and value so it works regardless of the page language.
+export async function declineKeepSignedInIfShown(page: Page) {
+  if (new URL(page.url()).pathname !== "/auth/keep-signed-in") return;
+  await page.locator('button[name="answer"][value="no"]').click();
+  await page.waitForLoadState();
+}
+
 // After the code that set up an authenticator during a sign-in, the page that shows the ten recovery
 // codes the authenticator came with, once (#257): checks that it lists them, clicks Continue, and
 // returns them, as shown.
@@ -66,16 +74,19 @@ export async function continuePastRecoveryCodes(page: Page): Promise<string[]> {
   return recoveryCodes;
 }
 
-// Signs the user in through the client in a browser of their own, approving the consent screen if one
-// shows, and returns once the browser is back at the redirect URI with a code. Any other
-// authorization parameters, such as dpop_jkt, are added to the request. The caller closes the
-// context.
+// Signs the user in through the client in a browser of their own, declining the keep-signed-in
+// question and approving the consent screen when either shows, and returns once the browser is back
+// at the redirect URI with a code. Any other authorization parameters, such as dpop_jkt, are added
+// to the request. The caller closes the context.
 export async function signInThroughClient(
   browser: Browser,
   options: { clientId: string; email: string; password: string; scope: string; params?: Record<string, string> },
 ): Promise<BrowserSignIn> {
   const { context, page, codeVerifier } = await openSignIn(browser, options);
   await submitPassword(page, options.email, options.password);
+
+  await page.waitForURL((url) => url.href.startsWith(testRedirectUri) || url.pathname === "/auth/keep-signed-in" || url.pathname === "/auth/consent");
+  await declineKeepSignedInIfShown(page);
 
   await page.waitForURL((url) => url.href.startsWith(testRedirectUri) || url.pathname === "/auth/consent");
   if (new URL(page.url()).pathname === "/auth/consent") await page.getByRole("button", { name: "Allow", exact: true }).click();

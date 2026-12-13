@@ -5,7 +5,7 @@
 // (lib/settings.ts).
 import { randomBytes } from "node:crypto";
 import { clientIdFromList, deleteUser, idFromListLink, publishLegalDocument, setClientBrand, setLegalDocumentApps } from "../../lib/admin-console";
-import { openSignIn, submitPassword } from "../../lib/browser-sign-in";
+import { declineKeepSignedInIfShown, openSignIn, submitPassword } from "../../lib/browser-sign-in";
 import { env } from "../../lib/environment";
 import { expect, test } from "../../lib/fixtures";
 import { linksIn, waitForMail } from "../../lib/mailpit";
@@ -403,6 +403,8 @@ test("the acceptance step and a legal document's page", async ({ page, browser, 
     await checkStates(own, [
       titled(own, "the acceptance step", "Accept the terms", async () => {
         await submitPassword(own, user.email, user.password);
+        await own.waitForURL((url) => url.pathname === "/auth/keep-signed-in" || url.pathname === "/auth/legal-acceptance");
+        await declineKeepSignedInIfShown(own);
         await own.waitForURL((url) => url.pathname === "/auth/legal-acceptance");
       }),
       refused(own, "the acceptance step, the box left unticked", "legalDocument0", () =>

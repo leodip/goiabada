@@ -704,6 +704,117 @@ func twelveSignInSteps() []twelveStepRow {
 			},
 		},
 
+		// 6b. GET /auth/keep-signed-in (before session, #1167)
+		{
+			name:          "6b. GET /auth/keep-signed-in",
+			passwordState: ceremony.AuthStateRequiresKeepSignedIn,
+			sessionState:  ceremony.AuthStateRequiresKeepSignedIn,
+			usesMaxAge:    true,
+			password: twelveStepProofOutcomes{
+				sessionGone:          outcomeProceeds,
+				sessionForeign:       outcomeProceeds,
+				sessionExpired:       outcomeProceeds,
+				userMissing:          outcomeInternalError500,
+				userDisabled:         outcomeDisabledRedirect302,
+				userDisabledWithheld: outcomeDisabledWithheld,
+				generationMoved:      outcomeRestart302,
+				passwordExpired:      outcomeRestart302,
+				passwordTimeMissing:  outcomeRestart302,
+			},
+			session: twelveStepProofOutcomes{
+				sessionGone:          outcomeRestart302,
+				sessionForeign:       outcomeRestart302,
+				sessionExpired:       outcomeRestart302,
+				userMissing:          outcomeInternalError500,
+				userDisabled:         outcomeDisabledRedirect302,
+				userDisabledWithheld: outcomeDisabledWithheld,
+				generationMoved:      outcomeRestart302,
+				passwordExpired:      outcomeProceeds,
+				passwordTimeMissing:  outcomeProceeds,
+			},
+			proceedStatus: http.StatusOK,
+			handler: func(f *twelveStepFixture) http.HandlerFunc {
+				return buildAuthKeepSignedInGet(authKeepSignedInDeps{
+					pageRenderer:       f.pageRenderer,
+					ceremonyStore:      f.ceremonyStore,
+					userSessionManager: f.userSessionManager,
+					database:           f.database,
+					templateFS:         fstest.MapFS{},
+					auditLogger:        f.auditLogger,
+					now:                f.nowFunc(),
+				})
+			},
+			request: func(f *twelveStepFixture, sessionID string) *http.Request {
+				return f.getRequest("/auth/keep-signed-in", sessionID)
+			},
+			armProceed: func(_ *testing.T, f *twelveStepFixture, _ bool, _ twelveStepCondition, _ *record.User, _ *record.UserSession) {
+				f.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
+					Return(&record.Client{ID: 10, ClientIdentifier: "test-client", Enabled: true}, nil).Once()
+				f.pageRenderer.On("RenderTemplate", mock.Anything, mock.Anything,
+					"/layouts/auth_layout.html", "/auth_keep_signed_in.html", mock.Anything).Return(nil).Once()
+			},
+			assertClean: func(t *testing.T, f *twelveStepFixture) {
+				f.pageRenderer.AssertNotCalled(t, "RenderTemplate", mock.Anything, mock.Anything,
+					"/layouts/auth_layout.html", "/auth_keep_signed_in.html", mock.Anything)
+			},
+		},
+
+		// 6c. POST /auth/keep-signed-in (before session, #1167)
+		{
+			name:          "6c. POST /auth/keep-signed-in",
+			passwordState: ceremony.AuthStateRequiresKeepSignedIn,
+			sessionState:  ceremony.AuthStateRequiresKeepSignedIn,
+			usesMaxAge:    true,
+			password: twelveStepProofOutcomes{
+				sessionGone:          outcomeProceeds,
+				sessionForeign:       outcomeProceeds,
+				sessionExpired:       outcomeProceeds,
+				userMissing:          outcomeInternalError500,
+				userDisabled:         outcomeDisabledRedirect303,
+				userDisabledWithheld: outcomeDisabledWithheld,
+				generationMoved:      outcomeRestart303,
+				passwordExpired:      outcomeRestart303,
+				passwordTimeMissing:  outcomeRestart303,
+			},
+			session: twelveStepProofOutcomes{
+				sessionGone:          outcomeRestart303,
+				sessionForeign:       outcomeRestart303,
+				sessionExpired:       outcomeRestart303,
+				userMissing:          outcomeInternalError500,
+				userDisabled:         outcomeDisabledRedirect303,
+				userDisabledWithheld: outcomeDisabledWithheld,
+				generationMoved:      outcomeRestart303,
+				passwordExpired:      outcomeProceeds,
+				passwordTimeMissing:  outcomeProceeds,
+			},
+			proceedStatus:   http.StatusSeeOther,
+			proceedLocation: testBaseURL + "/auth/completed?ceremony=" + testCeremonyID,
+			handler: func(f *twelveStepFixture) http.HandlerFunc {
+				return buildAuthKeepSignedInPost(authKeepSignedInDeps{
+					pageRenderer:       f.pageRenderer,
+					ceremonyStore:      f.ceremonyStore,
+					userSessionManager: f.userSessionManager,
+					database:           f.database,
+					templateFS:         fstest.MapFS{},
+					auditLogger:        f.auditLogger,
+					now:                f.nowFunc(),
+				})
+			},
+			request: func(f *twelveStepFixture, sessionID string) *http.Request {
+				return f.postRequest("/auth/keep-signed-in", url.Values{"answer": {"yes"}}, sessionID)
+			},
+			armProceed: func(_ *testing.T, f *twelveStepFixture, _ bool, _ twelveStepCondition, _ *record.User, _ *record.UserSession) {
+				f.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
+					return ac.AuthState == ceremony.AuthStateAuthenticationCompleted &&
+						ac.KeepSignedIn != nil && *ac.KeepSignedIn
+				})).Return(nil).Once()
+			},
+			assertClean: func(t *testing.T, f *twelveStepFixture) {
+				f.pageRenderer.AssertNotCalled(t, "RenderTemplate", mock.Anything, mock.Anything,
+					"/layouts/auth_layout.html", "/auth_keep_signed_in.html", mock.Anything)
+			},
+		},
+
 		// 7. GET /auth/completed (End 1 — records the sign-in in a session)
 		{
 			name:                   "7. GET /auth/completed",
@@ -1133,7 +1244,7 @@ func twelveSignInSteps() []twelveStepRow {
 // of #945 decision 4.
 func TestTwelveSteps_ProofTable(t *testing.T) {
 	steps := twelveSignInSteps()
-	require.Len(t, steps, 12, "all twelve registered steps after level 1 must be in the table")
+	require.Len(t, steps, 14, "all fourteen registered steps after level 1 must be in the table")
 
 	proofs := []struct {
 		name       string

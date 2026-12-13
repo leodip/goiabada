@@ -2,7 +2,7 @@
 // with the consent given on the consent screen or without one.
 import type { Page } from "@playwright/test";
 import { cancelDialog, clientUrl, confirmDialog, idFromListLink, rowWithCell, userUrl } from "../../../lib/admin-console";
-import { openSignIn, signInThroughClient, submitPassword, testRedirectUri } from "../../../lib/browser-sign-in";
+import { declineKeepSignedInIfShown, openSignIn, signInThroughClient, submitPassword, testRedirectUri } from "../../../lib/browser-sign-in";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 import { codeToken, errorCodeOr, jwtClaims, refreshToken } from "../../../lib/oauth";
@@ -131,6 +131,8 @@ test("consent given on the consent screen is listed, remembered, and ends with a
   // First sign-in: the consent screen asks.
   let attempt = await openSignIn(browser, options);
   await submitPassword(attempt.page, user.email, user.password);
+  await attempt.page.waitForURL((url) => url.pathname === "/auth/keep-signed-in" || url.pathname === "/auth/consent");
+  await declineKeepSignedInIfShown(attempt.page);
   await expect(attempt.page).toHaveURL(/\/auth\/consent/);
   await attempt.page.getByRole("button", { name: "Allow", exact: true }).click();
   await attempt.page.waitForURL((url) => url.href.startsWith(testRedirectUri));
@@ -147,6 +149,8 @@ test("consent given on the consent screen is listed, remembered, and ends with a
   // Another browser, same scope: no consent screen, the stored consent covers it.
   attempt = await openSignIn(browser, options);
   await submitPassword(attempt.page, user.email, user.password);
+  await attempt.page.waitForURL((url) => url.pathname === "/auth/keep-signed-in" || url.href.startsWith(testRedirectUri));
+  await declineKeepSignedInIfShown(attempt.page);
   await attempt.page.waitForURL((url) => url.href.startsWith(testRedirectUri));
   await attempt.context.close();
 
@@ -171,6 +175,8 @@ test("consent given on the consent screen is listed, remembered, and ends with a
   // Disconnected: the consent screen asks again.
   attempt = await openSignIn(browser, options);
   await submitPassword(attempt.page, user.email, user.password);
+  await attempt.page.waitForURL((url) => url.pathname === "/auth/keep-signed-in" || url.pathname === "/auth/consent");
+  await declineKeepSignedInIfShown(attempt.page);
   await expect(attempt.page).toHaveURL(/\/auth\/consent/);
   await attempt.context.close();
 });

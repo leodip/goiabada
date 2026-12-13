@@ -68,7 +68,7 @@ An expired or used link shows "This link can't be used". The person registers ag
 
 ## Registering from a client's sign-in page
 
-Someone who registers from the **Create an account** link on a client's sign-in page is signed in with their new account and sent on to the client, as any sign-in would be. They don't type their password again. On the way, they're asked for [two-factor authentication](/guides/require-two-factor-authentication/) and consent when the client requires them, and to accept the [legal documents](/guides/publish-legal-documents/#accepting-documents-at-sign-in) that apply.
+Someone who registers from the **Create an account** link on a client's sign-in page is signed in with their new account and sent on to the client, as any sign-in would be. They don't type their password again. On the way, they're asked for [two-factor authentication](/guides/require-two-factor-authentication/) when the client requires it, whether to [stay signed in on this browser](/concepts/sessions/#closing-the-browser) when **Let each user choose** is active, to accept the [legal documents](/guides/publish-legal-documents/#accepting-documents-at-sign-in) that apply, and for consent when required.
 
 - **Without email verification**, this happens when they send the registration form.
 - **With email verification**, it happens when they send the "Choose your password" form, if they opened the emailed link in the same browser while that sign-in is still in progress. Otherwise the account is created all the same, and the page asks them to go back to the application they were signing in to and sign in there with their new password. It also links to the admin console's **Account** pages.

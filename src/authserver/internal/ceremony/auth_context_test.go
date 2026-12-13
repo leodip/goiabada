@@ -1072,6 +1072,30 @@ func TestRecordPasswordVerified_RecordsTheKeepMeSignedInAnswer(t *testing.T) {
 	}
 }
 
+// RecordKeepSignedInAnswer is the sole writer of a new affirmative or negative answer on the
+// ceremony and returns AuthState to authentication_completed (#1167 decision 7).
+func TestRecordKeepSignedInAnswer(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		answer bool
+	}{
+		{"yes", true},
+		{"no", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ac := &AuthContext{
+				AuthState: AuthStateRequiresKeepSignedIn,
+			}
+
+			ac.RecordKeepSignedInAnswer(tc.answer)
+
+			require.NotNil(t, ac.KeepSignedIn)
+			assert.Equal(t, tc.answer, *ac.KeepSignedIn)
+			assert.Equal(t, AuthStateAuthenticationCompleted, ac.AuthState)
+		})
+	}
+}
+
 // describeAnswer names a Keep me signed in answer for a subtest.
 func describeAnswer(answer *bool) string {
 	switch {

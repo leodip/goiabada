@@ -98,10 +98,10 @@ type Authentication struct {
 	// PasswordAuthTime, when set, becomes the session's password_auth_time: the instant the sign-in
 	// verified the password. A new session requires it, and so does a replacing bind (#542).
 	PasswordAuthTime *time.Time
-	// KeepSignedIn is whether the user ticked Keep me signed in at this password entry (#1107
-	// decision 3). A password entered with no box (under Always or Never) passes false. Written on a
-	// new session and on a replacing bind; a non-replacing bind (single sign-on, step-up, refresh)
-	// leaves the session's stored value alone.
+	// KeepSignedIn is whether the user chose Yes to stay signed in at this password entry (#1107
+	// decision 3, #1167). A password entered under Always or Never, or by an administrator, passes
+	// false. Written on a new session and on a replacing bind; a non-replacing bind (single sign-on,
+	// step-up, refresh) leaves the session's stored value alone.
 	KeepSignedIn bool
 	// OTPClaim is the sign-in's claim to a one-time code, checked on the user under the user's row
 	// lock before anything is written (otpcredential.OTPClaim.Recheck).
@@ -319,7 +319,7 @@ func (u *Manager) StartNewUserSession(ctx context.Context, clientID int64, authe
 		// against the committed row under its lock before creating or deleting anything: a newer
 		// password entry may have reused and updated that session while this older entry was held
 		// in the browser (for example, a kept session past the regular maximum reused by a newer
-		// ticked entry, then reached by an older unticked entry).
+		// Yes entry, then reached by an older No entry).
 		if replacing != nil {
 			held, acquireErr := u.database.AcquireUserSessionRow(ctx, tx, replacing.SessionIdentifier)
 			if acquireErr != nil {

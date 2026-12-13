@@ -223,6 +223,30 @@ func buildAuthRecoveryCodesPost(d authRecoveryCodesPostDeps) http.HandlerFunc {
 		authflow.NewRecoveryCodesContinuation(d.database, d.userSessionManager, d.auditLogger).WithNow(d.now))
 }
 
+type authKeepSignedInDeps struct {
+	pageRenderer       PageRenderer
+	ceremonyStore      CeremonyStore
+	userSessionManager UserSessionManager
+	database           *datamocks.Database
+	templateFS         fs.FS
+	auditLogger        AuditLogger
+	now                func() time.Time
+}
+
+func buildAuthKeepSignedInGet(d authKeepSignedInDeps) http.HandlerFunc {
+	return HandleAuthKeepSignedInGet(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
+		testClientErrorResponder(d.database, d.pageRenderer, d.templateFS),
+		d.pageRenderer, d.ceremonyStore,
+		authflow.NewKeepSignedInPrompt(d.database, d.userSessionManager, d.auditLogger).WithNow(d.now))
+}
+
+func buildAuthKeepSignedInPost(d authKeepSignedInDeps) http.HandlerFunc {
+	return HandleAuthKeepSignedInPost(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
+		testClientErrorResponder(d.database, d.pageRenderer, d.templateFS),
+		d.pageRenderer, d.ceremonyStore,
+		authflow.NewKeepSignedInSubmission(d.database, d.userSessionManager, d.auditLogger).WithNow(d.now))
+}
+
 type authCompletedGetDeps struct {
 	pageRenderer       PageRenderer
 	ceremonyStore      CeremonyStore

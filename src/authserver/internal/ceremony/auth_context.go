@@ -25,6 +25,7 @@ const (
 	AuthStateLevel2OTP               AuthState = "level2_otp"
 	AuthStateLevel2RecoveryCodes     AuthState = "level2_recovery_codes"
 	AuthStateAuthenticationCompleted AuthState = "authentication_completed"
+	AuthStateRequiresKeepSignedIn    AuthState = "requires_keep_signed_in"
 	AuthStateRequiresLegalAcceptance AuthState = "requires_legal_acceptance"
 	AuthStateRequiresConsent         AuthState = "requires_consent"
 	AuthStateReadyToIssueCode        AuthState = "ready_to_issue_code"
@@ -166,18 +167,18 @@ type AuthContext struct {
 	// Absent from a context written by an older binary it unmarshals as nil, which reads as "the
 	// codes were already shown", the page a reload draws.
 	RecoveryCodes []string `json:"RecoveryCodes"`
-	// KeepSignedIn is the answer the user gave the password page's Keep me signed in box when this
-	// ceremony verified the password: true ticked, false unticked, and nil when the page showed no
-	// box, under Always or Never, or when the password was proven elsewhere (registration,
-	// activation). Written only by RecordPasswordVerified, and carried to /auth/completed, which
-	// records it on the user session (false for nil, #1107 decision 3) and in the browser session
-	// when the ceremony entered the password, on either arm, so the session's next cookie write
-	// follows it; nil leaves the browser session with no answer, which counts as unticked (#743
-	// decisions 2 and 5). An SSO pass verifies no password and records nothing, so the session keeps
-	// the answer it holds.
+	// KeepSignedIn is the answer the user gave the post-authentication "Stay signed in on this
+	// browser?" question (/auth/keep-signed-in): true for Yes, false for No, and nil until the
+	// user answers. RecordPasswordVerified sets it to nil on every fresh password proof (clearing
+	// any prior answer), and RecordKeepSignedInAnswer is the sole writer of a new affirmative or
+	// negative choice (#1167). Carried to /auth/completed, which records it on the user session
+	// (false for nil, #1107 decision 3) and in the browser session when the ceremony entered the
+	// password, on either arm, so the session's next cookie write follows it; nil leaves the
+	// browser session with no answer, which ends with the browser (#743 decisions 2 and 5). An SSO
+	// pass verifies no password and records nothing, so the session keeps the answer it holds.
 	//
-	// Absent from a context written by an older binary it unmarshals as nil: no answer, the
-	// unticked direction.
+	// Absent from a context written by an older binary it unmarshals as nil; an in-flight ceremony
+	// from an older binary that already carries true or false skips the question.
 	KeepSignedIn *bool `json:"KeepSignedIn"`
 }
 
@@ -203,8 +204,8 @@ func (ac *AuthContext) SetScope(scope string) {
 //     AuthenticatedAt as well, and level 2 alone must not stand in for level 1 at /auth/completed's
 //     create gate (#129 decisions 6 and 15).
 //   - PasswordVerifiedAt is the same instant, kept where a code entered later cannot move it (#542).
-//   - KeepSignedIn is the answer keepSignedIn the password was entered with, replacing any earlier
-//     one: true or false when the page asked Keep me signed in, nil when it showed no box (#743).
+//   - KeepSignedIn is replaced with keepSignedIn: fresh password proofs always pass nil so any
+//     prior answer is cleared before the post-authentication question decides whether to ask (#1167).
 func (ac *AuthContext) RecordPasswordVerified(user *record.User, now time.Time, keepSignedIn *bool) {
 	ac.UserID = user.ID
 	ac.AuthStateGeneration = user.AuthStateGeneration
@@ -218,6 +219,16 @@ func (ac *AuthContext) RecordPasswordVerified(user *record.User, now time.Time, 
 	ac.Level1AuthCompleted = true
 	ac.AuthState = AuthStateLevel1PasswordCompleted
 	ac.KeepSignedIn = keepSignedIn
+}
+
+// RecordKeepSignedInAnswer records the user's Yes or No answer to the post-authentication
+// "Stay signed in on this browser?" question and returns the ceremony to authentication_completed
+// so /auth/completed binds the session under the current policy. It is the sole writer of a new
+// affirmative or negative choice (#1167).
+func (ac *AuthContext) RecordKeepSignedInAnswer(keepSignedIn bool) {
+	answer := keepSignedIn
+	ac.KeepSignedIn = &answer
+	ac.AuthState = AuthStateAuthenticationCompleted
 }
 
 // RecordOTPVerified records that this ceremony verified a one-time code at now. generation is the

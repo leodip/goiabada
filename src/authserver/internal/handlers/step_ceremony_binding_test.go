@@ -122,6 +122,28 @@ func everyGatedStep() []stepUnderTest {
 					auditLogger:   al,
 				})
 			}},
+		{name: "keep-signed-in GET", method: http.MethodGet, path: "/auth/keep-signed-in",
+			accepted: ceremony.AuthStateRequiresKeepSignedIn,
+			build: func(t *testing.T, pr *handlersmocks.PageRenderer, cs CeremonyStore,
+				al *handlersmocks.AuditLogger) http.Handler {
+				return buildAuthKeepSignedInGet(authKeepSignedInDeps{
+					pageRenderer:  pr,
+					ceremonyStore: cs,
+					database:      datamocks.NewDatabase(t),
+					auditLogger:   al,
+				})
+			}},
+		{name: "keep-signed-in POST", method: http.MethodPost, path: "/auth/keep-signed-in",
+			accepted: ceremony.AuthStateRequiresKeepSignedIn,
+			build: func(t *testing.T, pr *handlersmocks.PageRenderer, cs CeremonyStore,
+				al *handlersmocks.AuditLogger) http.Handler {
+				return buildAuthKeepSignedInPost(authKeepSignedInDeps{
+					pageRenderer:  pr,
+					ceremonyStore: cs,
+					database:      datamocks.NewDatabase(t),
+					auditLogger:   al,
+				})
+			}},
 		{name: "completed", method: http.MethodGet, path: "/auth/completed",
 			accepted: ceremony.AuthStateAuthenticationCompleted,
 			build: func(t *testing.T, pr *handlersmocks.PageRenderer, cs CeremonyStore,

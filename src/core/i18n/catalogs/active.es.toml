@@ -105,16 +105,24 @@
 "auth.pwd.forgot_password" = "¿Olvidaste tu contraseña?"
 "auth.pwd.no_account_prompt" = "¿No tienes una cuenta?"
 "auth.pwd.register_link" = "Crear una cuenta"
-"auth.pwd.keep_signed_in" = "Mantener la sesión iniciada"
-"auth.pwd.keep_signed_in_note" = "Usa una cookie en este navegador durante hasta {{.max}}."
-"auth.pwd.keep_signed_in_duration.day.one" = "{{.count}} día"
-"auth.pwd.keep_signed_in_duration.day.other" = "{{.count}} días"
-"auth.pwd.keep_signed_in_duration.hour.one" = "{{.count}} hora"
-"auth.pwd.keep_signed_in_duration.hour.other" = "{{.count}} horas"
-"auth.pwd.keep_signed_in_duration.minute.one" = "{{.count}} minuto"
-"auth.pwd.keep_signed_in_duration.minute.other" = "{{.count}} minutos"
-"auth.pwd.keep_signed_in_duration.second.one" = "{{.count}} segundo"
-"auth.pwd.keep_signed_in_duration.second.other" = "{{.count}} segundos"
+
+# --- Stay signed in (auth/keep-signed-in) -----------------------------------
+
+"auth.keep_signed_in.page_title" = "Mantener la sesión iniciada"
+"auth.keep_signed_in.title" = "¿Mantener la sesión iniciada en este navegador?"
+"auth.keep_signed_in.note" = "Elige Sí para mantener la sesión iniciada después de cerrar el navegador, durante hasta {{.max}}. Esto usa una cookie en este navegador."
+"auth.keep_signed_in.shared_computer_note" = "En un equipo compartido o público, elige No."
+"auth.keep_signed_in.yes" = "Sí"
+"auth.keep_signed_in.no" = "No"
+"auth.keep_signed_in.invalid_answer" = "No pudimos leer tu respuesta. Elige Sí o No para continuar iniciando sesión."
+"auth.keep_signed_in.duration.day.one" = "{{.count}} día"
+"auth.keep_signed_in.duration.day.other" = "{{.count}} días"
+"auth.keep_signed_in.duration.hour.one" = "{{.count}} hora"
+"auth.keep_signed_in.duration.hour.other" = "{{.count}} horas"
+"auth.keep_signed_in.duration.minute.one" = "{{.count}} minuto"
+"auth.keep_signed_in.duration.minute.other" = "{{.count}} minutos"
+"auth.keep_signed_in.duration.second.one" = "{{.count}} segundo"
+"auth.keep_signed_in.duration.second.other" = "{{.count}} segundos"
 
 # --- OTP verification (auth/otp) --------------------------------------------
 
@@ -2502,13 +2510,13 @@
 "adminconsole.admin_settings.sessions.keep_signed_in_always" = "Siempre"
 "adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "Todos los usuarios que no tenían permisos administrativos la última vez que escribieron su contraseña mantienen la sesión iniciada después de cerrar el navegador, hasta que la sesión termina."
 "adminconsole.admin_settings.sessions.keep_signed_in_ask" = "Dejar que cada usuario elija"
-"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "La página de contraseña pregunta a cada usuario, con una casilla sin marcar, si quiere mantener la sesión iniciada después de cerrar el navegador."
+"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "Después de iniciar sesión, se pregunta a cada usuario si quiere mantener la sesión iniciada tras cerrar el navegador. A los administradores no se les pregunta y su sesión se cierra al cerrar el navegador."
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "Nunca"
 "adminconsole.admin_settings.sessions.keep_signed_in_never_hint" = "Todos los usuarios vuelven a iniciar sesión después de cerrar el navegador."
 "adminconsole.admin_settings.sessions.field.keep_signed_in_idle_timeout" = "Inactividad máxima con sesión mantenida, en segundos"
-"adminconsole.admin_settings.sessions.keep_signed_in_idle_timeout_tooltip" = "Se aplica con «Dejar que cada usuario elija» cuando el usuario marca «Mantener la sesión iniciada». Termina la sesión si transcurre este tiempo sin actividad; debe ser al menos igual al tiempo de inactividad."
+"adminconsole.admin_settings.sessions.keep_signed_in_idle_timeout_tooltip" = "Se aplica con «Dejar que cada usuario elija» cuando el usuario elige mantener la sesión iniciada. Termina la sesión si transcurre este tiempo sin actividad; debe ser al menos igual al tiempo de inactividad."
 "adminconsole.admin_settings.sessions.field.keep_signed_in_max_lifetime" = "Duración máxima con sesión mantenida, en segundos"
-"adminconsole.admin_settings.sessions.keep_signed_in_max_lifetime_tooltip" = "Se aplica con «Dejar que cada usuario elija» cuando el usuario marca «Mantener la sesión iniciada». Termina la sesión al transcurrir este tiempo desde su inicio, aunque se siga usando; debe ser al menos igual a la duración máxima."
+"adminconsole.admin_settings.sessions.keep_signed_in_max_lifetime_tooltip" = "Se aplica con «Dejar que cada usuario elija» cuando el usuario elige mantener la sesión iniciada. Termina la sesión al transcurrir este tiempo desde su inicio, aunque se siga usando; debe ser al menos igual a la duración máxima."
 
 # --- Admin settings (email, keys, audit logs) -------------------------------
 

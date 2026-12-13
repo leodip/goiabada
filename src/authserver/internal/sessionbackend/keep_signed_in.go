@@ -23,9 +23,10 @@ type KeepSignedInDatabase interface {
 //     setting.
 //   - Always: it does.
 //   - Never: it does not.
-//   - Let each user choose: only when the session recorded a ticked Keep me signed in box. A
-//     session with no answer, one signed in under another mode or before the setting existed,
-//     counts as unticked, since nobody consented to a cookie that outlives the browser.
+//   - Let each user choose: only when the session recorded Yes on the post-authentication
+//     "Stay signed in on this browser?" question. A session with no answer, one signed in under
+//     another mode or before the setting existed, counts as No, since nobody consented to a cookie
+//     that outlives the browser.
 //
 // A mode this server does not know keeps no one signed in, the same direction. The settings are
 // the request's, as the backend's lifetimes are, so the setting applies from the next cookie write

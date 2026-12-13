@@ -2,7 +2,7 @@
 // the clients and API it signs in with, set up by provision/testapp.provision.ts. Tests drive its
 // pages in a browser as its user would, and read what it shows.
 import { expect, type Browser, type Page } from "@playwright/test";
-import { submitPassword } from "./browser-sign-in";
+import { declineKeepSignedInIfShown, submitPassword } from "./browser-sign-in";
 import { env } from "./environment";
 
 export const testapp = {
@@ -50,6 +50,8 @@ export async function signInToWebApp(
   await page.waitForURL((url) => url.href === app.url || url.pathname === "/auth/pwd" || url.pathname === "/auth/consent");
   const askedForPassword = new URL(page.url()).pathname === "/auth/pwd";
   if (askedForPassword) await submitPassword(page, user.email, user.password);
+  await page.waitForURL((url) => url.href === app.url || url.pathname === "/auth/keep-signed-in" || url.pathname === "/auth/consent" || url.pathname === "/auth/otp");
+  await declineKeepSignedInIfShown(page);
   await page.waitForURL((url) => url.href === app.url || url.pathname === "/auth/consent" || url.pathname === "/auth/otp");
   return { askedForPassword };
 }

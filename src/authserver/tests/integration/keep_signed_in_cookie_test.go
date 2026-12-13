@@ -36,11 +36,12 @@ func endsWithTheBrowser(cookie *http.Cookie) bool {
 }
 
 // splitAtCompleted divides the session cookies a sign-in set into those written while it was in
-// progress and those written once /auth/completed bound it to a session.
+// progress (including a first /auth/completed redirect pausing for /auth/keep-signed-in) and those
+// written once /auth/completed bound it to a session.
 func splitAtCompleted(t *testing.T, sessions []observedDeviceCookie) (inProgress, signedIn []observedDeviceCookie) {
 	t.Helper()
 	for _, set := range sessions {
-		if set.path == "/auth/completed" || len(signedIn) > 0 {
+		if (set.path == "/auth/completed" && set.locationPath != "/auth/keep-signed-in") || len(signedIn) > 0 {
 			signedIn = append(signedIn, set)
 		} else {
 			inProgress = append(inProgress, set)

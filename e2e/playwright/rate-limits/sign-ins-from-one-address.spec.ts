@@ -5,7 +5,7 @@
 // ropc_ip_requests), which the first test here reaches at the password grant and the others stay
 // under: their successes and their failures.
 import type { APIRequestContext, Browser, Page } from "@playwright/test";
-import { openSignIn, submitPassword, testRedirectUri } from "../lib/browser-sign-in";
+import { declineKeepSignedInIfShown, openSignIn, submitPassword, testRedirectUri } from "../lib/browser-sign-in";
 import { errorCodeOr, passwordToken } from "../lib/oauth";
 import { expect, test, type TestUser } from "../lib/rate-limits";
 import { browserSignInClient, passwordGrantClient } from "../lib/test-clients";
@@ -51,6 +51,8 @@ async function submitAndRead(page: Page, email: string, password: string): Promi
     return "too many attempts";
   }
   if (answer.status() === 303) {
+    await page.waitForURL((url) => url.href.startsWith(testRedirectUri) || url.pathname === "/auth/keep-signed-in");
+    await declineKeepSignedInIfShown(page);
     await page.waitForURL((url) => url.href.startsWith(testRedirectUri));
     return "signed in";
   }

@@ -5,7 +5,7 @@
 import type { Request, Response } from "@playwright/test";
 import { clientUrl } from "../../lib/admin-console";
 import { expectCardHeldBack } from "../../lib/auto-submit";
-import { continuePastRecoveryCodes, signInThroughClient, submitPassword, testRedirectUri } from "../../lib/browser-sign-in";
+import { continuePastRecoveryCodes, declineKeepSignedInIfShown, signInThroughClient, submitPassword, testRedirectUri } from "../../lib/browser-sign-in";
 import { env } from "../../lib/environment";
 import { expect, test } from "../../lib/fixtures";
 import { authorizeEndpoint, codeRequest, emptyBrowser } from "../../lib/rfc6749";
@@ -61,6 +61,8 @@ test("every page of the sign-in, its error pages included, refuses framing and l
   await tab.locator('input[name="otp"]').fill(await freshTotp((await tab.locator("#otp-secret").innerText()).trim()));
   await tab.getByRole("button", { name: "Verify" }).click();
   await continuePastRecoveryCodes(tab);
+  await expect(tab).toHaveURL(/\/auth\/keep-signed-in/);
+  await declineKeepSignedInIfShown(tab);
   await expect(tab).toHaveURL(/\/auth\/consent/);
   await tab.getByRole("button", { name: "Allow", exact: true }).click();
   await tab.waitForURL((url) => url.href.startsWith(testRedirectUri));
@@ -78,7 +80,7 @@ test("every page of the sign-in, its error pages included, refuses framing and l
   await context.close();
 
   expect([...pages.keys()].sort()).toEqual(
-    ["/auth/authorize", "/auth/pwd", "/auth/otp", "/auth/recovery-codes", "/auth/consent", "/auth/issue", "/auth/level1completed", "/auth/logout", "/forgot-password", "/no-such-page"].sort(),
+    ["/auth/authorize", "/auth/pwd", "/auth/otp", "/auth/recovery-codes", "/auth/keep-signed-in", "/auth/consent", "/auth/issue", "/auth/level1completed", "/auth/logout", "/forgot-password", "/no-such-page"].sort(),
   );
   for (const [path, headers] of pages) {
     await test.step(path, async () => {

@@ -105,16 +105,24 @@
 "auth.pwd.forgot_password" = "Passwort vergessen?"
 "auth.pwd.no_account_prompt" = "Sie haben noch kein Konto?"
 "auth.pwd.register_link" = "Konto erstellen"
-"auth.pwd.keep_signed_in" = "Angemeldet bleiben"
-"auth.pwd.keep_signed_in_note" = "Verwendet ein Cookie in diesem Browser für bis zu {{.max}}."
-"auth.pwd.keep_signed_in_duration.day.one" = "{{.count}} Tag"
-"auth.pwd.keep_signed_in_duration.day.other" = "{{.count}} Tage"
-"auth.pwd.keep_signed_in_duration.hour.one" = "{{.count}} Stunde"
-"auth.pwd.keep_signed_in_duration.hour.other" = "{{.count}} Stunden"
-"auth.pwd.keep_signed_in_duration.minute.one" = "{{.count}} Minute"
-"auth.pwd.keep_signed_in_duration.minute.other" = "{{.count}} Minuten"
-"auth.pwd.keep_signed_in_duration.second.one" = "{{.count}} Sekunde"
-"auth.pwd.keep_signed_in_duration.second.other" = "{{.count}} Sekunden"
+
+# --- Stay signed in (auth/keep-signed-in) -----------------------------------
+
+"auth.keep_signed_in.page_title" = "Angemeldet bleiben"
+"auth.keep_signed_in.title" = "In diesem Browser angemeldet bleiben?"
+"auth.keep_signed_in.note" = "Wählen Sie Ja, um nach dem Schließen des Browsers für bis zu {{.max}} angemeldet zu bleiben. Dafür wird ein Cookie in diesem Browser verwendet."
+"auth.keep_signed_in.shared_computer_note" = "Auf einem gemeinsam genutzten oder öffentlichen Computer wählen Sie Nein."
+"auth.keep_signed_in.yes" = "Ja"
+"auth.keep_signed_in.no" = "Nein"
+"auth.keep_signed_in.invalid_answer" = "Ihre Antwort konnte nicht gelesen werden. Wählen Sie Ja oder Nein, um die Anmeldung fortzusetzen."
+"auth.keep_signed_in.duration.day.one" = "{{.count}} Tag"
+"auth.keep_signed_in.duration.day.other" = "{{.count}} Tage"
+"auth.keep_signed_in.duration.hour.one" = "{{.count}} Stunde"
+"auth.keep_signed_in.duration.hour.other" = "{{.count}} Stunden"
+"auth.keep_signed_in.duration.minute.one" = "{{.count}} Minute"
+"auth.keep_signed_in.duration.minute.other" = "{{.count}} Minuten"
+"auth.keep_signed_in.duration.second.one" = "{{.count}} Sekunde"
+"auth.keep_signed_in.duration.second.other" = "{{.count}} Sekunden"
 
 # --- OTP verification (auth/otp) --------------------------------------------
 
@@ -2502,13 +2510,13 @@
 "adminconsole.admin_settings.sessions.keep_signed_in_always" = "Immer"
 "adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "Alle, die bei ihrer letzten Passworteingabe keine administrative Berechtigung hatten, bleiben nach dem Schließen des Browsers angemeldet, bis die Sitzung endet."
 "adminconsole.admin_settings.sessions.keep_signed_in_ask" = "Jede Person entscheiden lassen"
-"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "Die Passwortseite fragt jede Person mit einem nicht angehakten Kästchen, ob sie nach dem Schließen des Browsers angemeldet bleiben möchte."
+"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "Nach der Anmeldung wird jede Person gefragt, ob sie nach dem Schließen des Browsers angemeldet bleiben möchte. Administratorinnen und Administratoren werden nicht gefragt und beim Schließen des Browsers abgemeldet."
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "Nie"
 "adminconsole.admin_settings.sessions.keep_signed_in_never_hint" = "Alle melden sich nach dem Schließen des Browsers erneut an."
 "adminconsole.admin_settings.sessions.field.keep_signed_in_idle_timeout" = "Inaktivitätslimit bei dauerhafter Anmeldung in Sekunden"
-"adminconsole.admin_settings.sessions.keep_signed_in_idle_timeout_tooltip" = "Gilt bei „Jede Person entscheiden lassen“, wenn „Angemeldet bleiben“ angehakt wird. Beendet die Sitzung nach dieser Zeit ohne Aktivität; mindestens so lang wie das Inaktivitätslimit."
+"adminconsole.admin_settings.sessions.keep_signed_in_idle_timeout_tooltip" = "Gilt bei „Jede Person entscheiden lassen“, wenn eine Person wählt, angemeldet zu bleiben. Beendet die Sitzung nach dieser Zeit ohne Aktivität; mindestens so lang wie das Inaktivitätslimit."
 "adminconsole.admin_settings.sessions.field.keep_signed_in_max_lifetime" = "Maximale Dauer bei dauerhafter Anmeldung in Sekunden"
-"adminconsole.admin_settings.sessions.keep_signed_in_max_lifetime_tooltip" = "Gilt bei „Jede Person entscheiden lassen“, wenn „Angemeldet bleiben“ angehakt wird. Beendet die Sitzung nach dieser Zeit ab ihrem Start, auch wenn sie noch verwendet wird; mindestens so lang wie die maximale Dauer."
+"adminconsole.admin_settings.sessions.keep_signed_in_max_lifetime_tooltip" = "Gilt bei „Jede Person entscheiden lassen“, wenn eine Person wählt, angemeldet zu bleiben. Beendet die Sitzung nach dieser Zeit ab ihrem Start, auch wenn sie noch verwendet wird; mindestens so lang wie die maximale Dauer."
 
 # --- Admin settings (email, keys, audit logs) -------------------------------
 

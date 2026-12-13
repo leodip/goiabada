@@ -1,7 +1,7 @@
 // The user's recovery codes: the set of ten that comes with every new authenticator, each of which
 // signs in once in place of an authenticator code, through "Use a recovery code instead".
 import { cancelDialog, confirmDialog, expectFieldRefusal } from "../../../lib/admin-console";
-import { submitPassword } from "../../../lib/browser-sign-in";
+import { declineKeepSignedInIfShown, submitPassword } from "../../../lib/browser-sign-in";
 import { enterRecoveryCode, recoveryCodeRefused, signInToConsole, turnOnTwoFactor } from "../../../lib/console-user";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
@@ -63,6 +63,8 @@ test("signing in with a recovery code: a wrong code is refused, a saved one sign
 
   // Capitals and spaces don't matter.
   await enterRecoveryCode(page, recoveryCodes[0].toUpperCase().replaceAll("-", " "));
+  await page.waitForURL((url) => url.href === `${env.adminUrl}/account/profile` || url.pathname === "/auth/keep-signed-in");
+  await declineKeepSignedInIfShown(page);
   await page.waitForURL(`${env.adminUrl}/account/profile`);
   await first.close();
 
@@ -78,6 +80,8 @@ test("signing in with a recovery code: a wrong code is refused, a saved one sign
   await again.getByRole("link", { name: "Use your authenticator app instead" }).click();
   await expect(again.locator('input[name="otp"]')).toBeVisible();
   await enterRecoveryCode(again, recoveryCodes[1]);
+  await again.waitForURL((url) => url.href === `${env.adminUrl}/account/profile` || url.pathname === "/auth/keep-signed-in");
+  await declineKeepSignedInIfShown(again);
   await again.waitForURL(`${env.adminUrl}/account/profile`);
   await second.close();
 });
@@ -92,6 +96,8 @@ test("the count, and a new set behind the password and a confirmation, after whi
   await page.goto(`${env.adminUrl}/account/otp`);
   await submitPassword(page, user.email, user.password);
   await enterRecoveryCode(page, recoveryCodes[0]);
+  await page.waitForURL((url) => url.href === `${env.adminUrl}/account/otp` || url.pathname === "/auth/keep-signed-in");
+  await declineKeepSignedInIfShown(page);
   await page.waitForURL(`${env.adminUrl}/account/otp`);
   await expect(page.getByRole("heading", { name: "Recovery codes", exact: true })).toBeVisible();
   await expect(page.getByText("9 of your 10 recovery codes are unused.")).toBeVisible();
@@ -140,6 +146,8 @@ test("the count, and a new set behind the password and a confirmation, after whi
   await enterRecoveryCode(again, recoveryCodes[1]);
   await expect(again.locator("#recovery-code-error")).toHaveText(recoveryCodeRefused);
   await enterRecoveryCode(again, newCodes[0]);
+  await again.waitForURL((url) => url.href === `${env.adminUrl}/account/profile` || url.pathname === "/auth/keep-signed-in");
+  await declineKeepSignedInIfShown(again);
   await again.waitForURL(`${env.adminUrl}/account/profile`);
   await next.close();
 });

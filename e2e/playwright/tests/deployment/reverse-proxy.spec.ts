@@ -3,7 +3,7 @@
 // to the token endpoint, and cache directives on an admin API refusal survive to the caller.
 import type { Browser, Page } from "@playwright/test";
 import { grantClientPermission, readClientSecret, userUrl } from "../../lib/admin-console";
-import { submitPassword, testRedirectUri } from "../../lib/browser-sign-in";
+import { declineKeepSignedInIfShown, submitPassword, testRedirectUri } from "../../lib/browser-sign-in";
 import { env } from "../../lib/environment";
 import { expect, test } from "../../lib/fixtures";
 import { authorizeEndpoint, basicAuth, codeRequest, expectNoStore, expectTokenResponse, postToken, readAnswer } from "../../lib/rfc6749";
@@ -17,6 +17,8 @@ async function signIn(browser: Browser, clientId: string, user: { email: string;
   const tab = await context.newPage();
   await tab.goto(`${authorizeEndpoint}?${new URLSearchParams(codeRequest(clientId).params)}`);
   await submitPassword(tab, user.email, user.password);
+  await tab.waitForURL((url) => url.pathname === "/auth/keep-signed-in" || url.href.startsWith(testRedirectUri));
+  await declineKeepSignedInIfShown(tab);
   await tab.waitForURL((url) => url.href.startsWith(testRedirectUri));
   await context.close();
 }

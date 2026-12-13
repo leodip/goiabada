@@ -29,13 +29,13 @@ type Settings struct {
 	// MaxUserSessionsPerUser is how many sessions one user may hold, from 0 to 1000, 0 meaning no
 	// limit (#564). Migration 000063 gives an existing installation 20, the seed's value.
 	MaxUserSessionsPerUser int `db:"max_user_sessions_per_user"`
-	// KeepSignedIn is whether the signed-in cookie outlives the browser: always, ask (each user
-	// chooses on the password page) or never (#743). Migration 000081 gives an existing installation
-	// ask, the seed's value.
+	// KeepSignedIn is whether the signed-in cookie outlives the browser: always, ask (each
+	// non-administrator chooses after sign-in) or never (#743, #1167). Migration 000081 gives an
+	// existing installation ask, the seed's value.
 	KeepSignedIn KeepSignedIn `db:"keep_signed_in"`
 	// KeepSignedInIdleTimeoutInSeconds and KeepSignedInMaxLifetimeInSeconds are the idle timeout
-	// and maximum lifetime for sessions whose user ticked Keep me signed in under Let each user
-	// choose (#1107 decision 4). A new deployment starts with 604800 (7 days) and 2592000 (30 days);
+	// and maximum lifetime for sessions whose user chose Yes to stay signed in under Let each user
+	// choose (#1107 decision 4, #1167). A new deployment starts with 604800 (7 days) and 2592000 (30 days);
 	// migration 000102 sets an existing row equal to its own regular idle timeout and maximum lifetime.
 	KeepSignedInIdleTimeoutInSeconds int `db:"keep_signed_in_idle_timeout_in_seconds"`
 	KeepSignedInMaxLifetimeInSeconds int `db:"keep_signed_in_max_lifetime_in_seconds"`
@@ -158,7 +158,7 @@ func (s *Settings) IsSelfRegistrationAvailable() bool {
 
 // SessionIsKept reports whether session currently uses the kept-signed-in lifetimes under s:
 // the deployment's mode is KeepSignedInAsk (Let each user choose) and the session's last password
-// entry ticked Keep me signed in (#1107 decisions 3 and 8).
+// entry answered Yes to stay signed in (#1107 decisions 3 and 8, #1167).
 func (s *Settings) SessionIsKept(session *UserSession) bool {
 	return s != nil && s.KeepSignedIn == KeepSignedInAsk && session != nil && session.KeepSignedIn
 }
@@ -168,7 +168,7 @@ func (s *Settings) SessionIsKept(session *UserSession) bool {
 // asks this rule so they cannot disagree.
 //
 // While s.SessionIsKept(session) holds, the session takes the kept pair (#1107 decision 3). Under
-// every other mode, for an unticked session, or for a nil session, it returns the regular pair.
+// every other mode, for a session that answered No, or for a nil session, it returns the regular pair.
 // Nil settings return (0, 0).
 func (s *Settings) UserSessionLifetimes(session *UserSession) (idleTimeoutInSeconds, maxLifetimeInSeconds int) {
 	if s == nil {

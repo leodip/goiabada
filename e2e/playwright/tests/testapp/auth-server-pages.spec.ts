@@ -4,7 +4,7 @@
 // authenticator's recovery codes once and its Copy codes; two tabs signing in side by side; and
 // the not found page.
 import type { Browser, BrowserContextOptions } from "@playwright/test";
-import { submitPassword } from "../../lib/browser-sign-in";
+import { declineKeepSignedInIfShown, submitPassword } from "../../lib/browser-sign-in";
 import { env } from "../../lib/environment";
 import { expect, type TestUser, test } from "../../lib/fixtures";
 import { expectResult, signInToWebApp, testapp, userBrowser } from "../../lib/testapp";
@@ -98,6 +98,8 @@ test("after two-factor setup, the recovery codes are shown once, Copy codes copi
   await expect(page.getByRole("heading", { name: "Your recovery codes were already shown" })).toBeVisible();
   await expect(page.getByRole("list", { name: "Recovery codes" })).toHaveCount(0);
   await page.getByRole("button", { name: "Continue" }).click();
+  await page.waitForURL((url) => url.href === testapp.web.url || url.pathname === "/auth/keep-signed-in");
+  await declineKeepSignedInIfShown(page);
   await page.waitForURL(testapp.web.url);
   await expectResult(page, "Signed in");
   await context.close();
@@ -116,10 +118,14 @@ test("sign-ins started in two tabs both finish", async ({ browser, users }) => {
   await expect(second).toHaveURL(/\/auth\/pwd/);
 
   await submitPassword(first, user.email, user.password);
+  await first.waitForURL((url) => url.href === testapp.web.url || url.pathname === "/auth/keep-signed-in");
+  await declineKeepSignedInIfShown(first);
   await first.waitForURL(testapp.web.url);
   await expectResult(first, "Signed in");
 
   await submitPassword(second, user.email, user.password);
+  await second.waitForURL((url) => url.href === testapp.web2.url || url.pathname === "/auth/keep-signed-in");
+  await declineKeepSignedInIfShown(second);
   await second.waitForURL(testapp.web2.url);
   await expectResult(second, "Signed in");
   await context.close();

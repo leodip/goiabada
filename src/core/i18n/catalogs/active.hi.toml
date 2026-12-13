@@ -153,16 +153,24 @@
 "auth.pwd.forgot_password" = "पासवर्ड याद नहीं है?"
 "auth.pwd.no_account_prompt" = "खाता नहीं है?"
 "auth.pwd.register_link" = "खाता बनाएं"
-"auth.pwd.keep_signed_in" = "लॉग इन रहें"
-"auth.pwd.keep_signed_in_note" = "इस ब्राउज़र में {{.max}} तक एक कुकी का उपयोग किया जाता है।"
-"auth.pwd.keep_signed_in_duration.day.one" = "{{.count}} दिन"
-"auth.pwd.keep_signed_in_duration.day.other" = "{{.count}} दिन"
-"auth.pwd.keep_signed_in_duration.hour.one" = "{{.count}} घंटे"
-"auth.pwd.keep_signed_in_duration.hour.other" = "{{.count}} घंटे"
-"auth.pwd.keep_signed_in_duration.minute.one" = "{{.count}} मिनट"
-"auth.pwd.keep_signed_in_duration.minute.other" = "{{.count}} मिनट"
-"auth.pwd.keep_signed_in_duration.second.one" = "{{.count}} सेकंड"
-"auth.pwd.keep_signed_in_duration.second.other" = "{{.count}} सेकंड"
+
+# --- Stay signed in (auth/keep-signed-in) -----------------------------------
+
+"auth.keep_signed_in.page_title" = "लॉग इन रहें"
+"auth.keep_signed_in.title" = "क्या इस ब्राउज़र में लॉग इन रहें?"
+"auth.keep_signed_in.note" = "ब्राउज़र बंद करने के बाद {{.max}} तक लॉग इन रहने के लिए हां चुनें। इसके लिए इस ब्राउज़र में एक कुकी का उपयोग किया जाता है।"
+"auth.keep_signed_in.shared_computer_note" = "साझा या सार्वजनिक कंप्यूटर पर नहीं चुनें।"
+"auth.keep_signed_in.yes" = "हां"
+"auth.keep_signed_in.no" = "नहीं"
+"auth.keep_signed_in.invalid_answer" = "हम आपका उत्तर नहीं पढ़ सके। लॉग इन जारी रखने के लिए हां या नहीं चुनें।"
+"auth.keep_signed_in.duration.day.one" = "{{.count}} दिन"
+"auth.keep_signed_in.duration.day.other" = "{{.count}} दिन"
+"auth.keep_signed_in.duration.hour.one" = "{{.count}} घंटे"
+"auth.keep_signed_in.duration.hour.other" = "{{.count}} घंटे"
+"auth.keep_signed_in.duration.minute.one" = "{{.count}} मिनट"
+"auth.keep_signed_in.duration.minute.other" = "{{.count}} मिनट"
+"auth.keep_signed_in.duration.second.one" = "{{.count}} सेकंड"
+"auth.keep_signed_in.duration.second.other" = "{{.count}} सेकंड"
 
 # --- OTP verification (auth/otp) --------------------------------------------
 
@@ -2550,13 +2558,13 @@
 "adminconsole.admin_settings.sessions.keep_signed_in_always" = "हमेशा"
 "adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "वे सभी उपयोगकर्ता जिनके पास पिछली बार पासवर्ड दर्ज करते समय कोई एडमिन अनुमति नहीं थी, ब्राउज़र बंद करने के बाद भी सेशन समाप्त होने तक लॉग इन रहते हैं।"
 "adminconsole.admin_settings.sessions.keep_signed_in_ask" = "हर उपयोगकर्ता को चुनने दें"
-"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "पासवर्ड पेज हर उपयोगकर्ता से, बिना टिक किए बॉक्स के साथ, पूछता है कि ब्राउज़र बंद करने के बाद भी लॉग इन रहना है या नहीं।"
+"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "लॉग इन करने के बाद, हर उपयोगकर्ता से पूछा जाता है कि ब्राउज़र बंद करने के बाद भी लॉग इन रहना है या नहीं। एडमिन से नहीं पूछा जाता और ब्राउज़र बंद करने पर वे लॉग आउट हो जाते हैं।"
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "कभी नहीं"
 "adminconsole.admin_settings.sessions.keep_signed_in_never_hint" = "ब्राउज़र बंद करने के बाद हर उपयोगकर्ता को फिर से लॉग इन करना होता है।"
 "adminconsole.admin_settings.sessions.field.keep_signed_in_idle_timeout" = "लॉग इन रहने पर निष्क्रियता टाइमआउट, सेकंड में"
-"adminconsole.admin_settings.sessions.keep_signed_in_idle_timeout_tooltip" = "हर उपयोगकर्ता को चुनने दें विकल्प के अंतर्गत तब लागू होता है जब उपयोगकर्ता लॉग इन रहें चुनता है। इतनी देर तक कोई गतिविधि न होने पर सेशन समाप्त हो जाता है; यह निष्क्रियता टाइमआउट से कम नहीं हो सकता।"
+"adminconsole.admin_settings.sessions.keep_signed_in_idle_timeout_tooltip" = "हर उपयोगकर्ता को चुनने दें विकल्प के अंतर्गत तब लागू होता है जब उपयोगकर्ता लॉग इन रहना चुनता है। इतनी देर तक कोई गतिविधि न होने पर सेशन समाप्त हो जाता है; यह निष्क्रियता टाइमआउट से कम नहीं हो सकता।"
 "adminconsole.admin_settings.sessions.field.keep_signed_in_max_lifetime" = "लॉग इन रहने पर अधिकतम अवधि, सेकंड में"
-"adminconsole.admin_settings.sessions.keep_signed_in_max_lifetime_tooltip" = "हर उपयोगकर्ता को चुनने दें विकल्प के अंतर्गत तब लागू होता है जब उपयोगकर्ता लॉग इन रहें चुनता है। सेशन शुरू होने के इतनी देर बाद समाप्त हो जाता है, उपयोग में रहते हुए भी; यह अधिकतम अवधि से कम नहीं हो सकती।"
+"adminconsole.admin_settings.sessions.keep_signed_in_max_lifetime_tooltip" = "हर उपयोगकर्ता को चुनने दें विकल्प के अंतर्गत तब लागू होता है जब उपयोगकर्ता लॉग इन रहना चुनता है। सेशन शुरू होने के इतनी देर बाद समाप्त हो जाता है, उपयोग में रहते हुए भी; यह अधिकतम अवधि से कम नहीं हो सकती।"
 
 # --- Admin settings (email, keys, audit logs) -------------------------------
 

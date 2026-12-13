@@ -64,7 +64,7 @@ type pageGroup struct {
 var pageGroups = []pageGroup{
 	{Name: "Auth server pages", Server: AuthServer, Pages: []string{
 		"sign-in", "one-time-code", "authenticator-setup", "recovery-code", "new-recovery-codes",
-		"consent", "legal-acceptance", "legal-document",
+		"keep-signed-in", "consent", "legal-acceptance", "legal-document",
 		"register", "register-check-email", "register-success", "activation-result", "activate-account",
 		"forgot-password", "reset-password",
 		"sign-in-error", "redirect-blocked",

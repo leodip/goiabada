@@ -143,9 +143,10 @@ func (o *Completion) WithNow(now func() time.Time) *Completion {
 // CompletionResult is what Completion.Run did. Exactly one of NextStep, ClientError, Stale and
 // Replaced is set.
 type CompletionResult struct {
-	// NextStep is the route the ceremony was saved to go to: /auth/level1 on a restart, and once
-	// bound /auth/legal-acceptance when the user owes a legal document, or /auth/consent or
-	// /auth/issue.
+	// NextStep is the route the ceremony was saved to go to: /auth/level1 on a restart,
+	// /auth/keep-signed-in when pausing before binding for the post-authentication cookie choice,
+	// and once bound /auth/legal-acceptance when the user owes a legal document, or /auth/consent
+	// or /auth/issue.
 	NextStep string
 	// SaveErr is the save's failure, ceremony.ErrCeremonyReplaced when the browser session no longer
 	// holds the ceremony. The handler redirects to NextStep only when it is nil.
@@ -299,15 +300,38 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 		}
 	}
 
+	var preResolvedKeepSignedIn *ceremony.KeepSignedIn
+	if _, restarts := plan.(restartPlan); !restarts &&
+		settings != nil && settings.KeepSignedIn == record.KeepSignedInAsk &&
+		authContext.Level1AuthCompleted && authContext.KeepSignedIn == nil {
+		holdsAdmin, permErr := o.holdsAdministrativePermission(ctx, authContext.UserID)
+		if permErr != nil {
+			return CompletionResult{}, permErr
+		}
+		if !holdsAdmin {
+			authContext.AuthState = ceremony.AuthStateRequiresKeepSignedIn
+			return CompletionResult{
+				NextStep: keepSignedInStep,
+				SaveErr:  browser.SaveAuthContext(authContext),
+			}, nil
+		}
+		resolved := keepSignedInForPasswordEntry(settings.KeepSignedIn, authContext.KeepSignedIn, true)
+		preResolvedKeepSignedIn = &resolved
+	}
+
 	var boundSession *record.UserSession
 	switch mode := plan.(type) {
 	case reuseSessionPlan:
 		var keepSignedIn ceremony.KeepSignedIn
 		if mode.replaceAuthentication {
-			var permErr error
-			keepSignedIn, permErr = o.resolveKeepSignedIn(ctx, settings, authContext)
-			if permErr != nil {
-				return CompletionResult{}, permErr
+			if preResolvedKeepSignedIn != nil {
+				keepSignedIn = *preResolvedKeepSignedIn
+			} else {
+				var permErr error
+				keepSignedIn, permErr = o.resolveKeepSignedIn(ctx, settings, authContext)
+				if permErr != nil {
+					return CompletionResult{}, permErr
+				}
 			}
 			nextSession := *userSession
 			nextSession.KeepSignedIn = keepSignedIn.SessionKept()
@@ -330,7 +354,7 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 			targetACRLevel, ipAddress, keepSignedIn)
 	case createSessionPlan:
 		boundSession, err = o.bindNewSession(ctx, browser, mode, authContext, client, userSession, targetACRLevel,
-			ipAddress, settings, nil)
+			ipAddress, settings, preResolvedKeepSignedIn)
 	default:
 		// restartPlan, the third mode.
 		return restartCompletion(browser, authContext), nil

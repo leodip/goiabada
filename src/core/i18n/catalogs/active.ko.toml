@@ -140,12 +140,20 @@
 "auth.pwd.forgot_password" = "비밀번호를 잊으셨습니까?"
 "auth.pwd.no_account_prompt" = "계정이 없으십니까?"
 "auth.pwd.register_link" = "계정 만들기"
-"auth.pwd.keep_signed_in" = "로그인 상태 유지"
-"auth.pwd.keep_signed_in_note" = "이 브라우저에서 최대 {{.max}} 동안 쿠키를 사용합니다."
-"auth.pwd.keep_signed_in_duration.day.other" = "{{.count}}일"
-"auth.pwd.keep_signed_in_duration.hour.other" = "{{.count}}시간"
-"auth.pwd.keep_signed_in_duration.minute.other" = "{{.count}}분"
-"auth.pwd.keep_signed_in_duration.second.other" = "{{.count}}초"
+
+# --- Stay signed in (auth/keep-signed-in) -----------------------------------
+
+"auth.keep_signed_in.page_title" = "로그인 상태 유지"
+"auth.keep_signed_in.title" = "이 브라우저에서 로그인 상태를 유지하시겠습니까?"
+"auth.keep_signed_in.note" = "브라우저를 닫은 후에도 최대 {{.max}} 동안 로그인 상태를 유지하려면 예를 선택하세요. 이 브라우저에서 쿠키를 사용합니다."
+"auth.keep_signed_in.shared_computer_note" = "공용 또는 공유 컴퓨터에서는 아니요를 선택하세요."
+"auth.keep_signed_in.yes" = "예"
+"auth.keep_signed_in.no" = "아니요"
+"auth.keep_signed_in.invalid_answer" = "응답을 읽을 수 없습니다. 계속 로그인하려면 예 또는 아니요를 선택하세요."
+"auth.keep_signed_in.duration.day.other" = "{{.count}}일"
+"auth.keep_signed_in.duration.hour.other" = "{{.count}}시간"
+"auth.keep_signed_in.duration.minute.other" = "{{.count}}분"
+"auth.keep_signed_in.duration.second.other" = "{{.count}}초"
 
 # --- OTP verification (auth/otp) --------------------------------------------
 
@@ -2520,7 +2528,7 @@
 "adminconsole.admin_settings.sessions.keep_signed_in_always" = "항상"
 "adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "마지막으로 비밀번호를 입력했을 때 관리 권한이 없었던 모든 사용자가 브라우저를 닫은 후에도 세션이 끝날 때까지 로그인 상태로 유지됩니다."
 "adminconsole.admin_settings.sessions.keep_signed_in_ask" = "사용자별로 선택"
-"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "비밀번호 페이지에서 선택되지 않은 체크박스로 브라우저를 닫은 후에도 로그인 상태를 유지할지 각 사용자에게 묻습니다."
+"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "로그인 후 각 사용자에게 브라우저를 닫은 뒤에도 로그인 상태를 유지할지 묻습니다. 관리자에게는 묻지 않으며 브라우저를 닫으면 로그아웃됩니다."
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "안 함"
 "adminconsole.admin_settings.sessions.keep_signed_in_never_hint" = "모든 사용자가 브라우저를 닫은 후 다시 로그인합니다."
 "adminconsole.admin_settings.sessions.field.keep_signed_in_idle_timeout" = "로그인 유지 시 유휴 시간 제한(초)"
