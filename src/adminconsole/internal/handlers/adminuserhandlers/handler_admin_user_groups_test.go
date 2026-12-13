@@ -87,7 +87,7 @@ func TestHandleGroupsPost_SendsTheLoadedList(t *testing.T) {
 			// The API refuses, so the handler returns before the nil session is touched; the
 			// request it sent is what is under test.
 			stub := &userGroupsSaveAPIClient{err: &apiclient.APIError{Code: "VALIDATION_ERROR", Message: "refused", StatusCode: http.StatusBadRequest}}
-			HandleGroupsPost(httpHelper, nil, stub).ServeHTTP(httptest.NewRecorder(), req)
+			HandleGroupsPost(httpHelper, nil, stub, nil, "").ServeHTTP(httptest.NewRecorder(), req)
 
 			require.NotNil(t, stub.sent)
 			assert.Equal(t, tc.wantWanted, stub.sent.GroupIDs)
@@ -112,7 +112,7 @@ func TestHandleGroupsPost_AConflictReachesTheBrowser(t *testing.T) {
 	rec := httptest.NewRecorder()
 
 	stub := &userGroupsSaveAPIClient{err: &apiclient.APIError{Code: "CONCURRENT_UPDATE", Message: sentence, StatusCode: http.StatusConflict}}
-	HandleGroupsPost(httpHelper, nil, stub).ServeHTTP(rec, req)
+	HandleGroupsPost(httpHelper, nil, stub, nil, "").ServeHTTP(rec, req)
 
 	assert.Equal(t, http.StatusConflict, rec.Code)
 	var response map[string]string

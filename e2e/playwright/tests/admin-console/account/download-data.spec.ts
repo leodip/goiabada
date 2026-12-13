@@ -43,7 +43,11 @@ test("a user who just signed in downloads their own data, and the download is au
   await expect(own.page.getByRole("heading", { name: "Download your data", level: 1 })).toBeVisible();
   await expect(own.page.getByText("in one JSON file.")).toBeVisible();
   await expect(own.page.getByText("What's in it:")).toBeVisible();
-  await expect(own.page.getByText("If you haven't signed in during the last few minutes, you're asked to sign in again first.")).toBeVisible();
+  await expect(
+    own.page.getByText(
+      "If you haven't signed in during the last few minutes, or if you signed in without two-factor authentication while it's on, you may be asked to sign in again first.",
+    ),
+  ).toBeVisible();
 
   // Signed in just now, so the button downloads the file at once, and the page stays.
   const downloading = own.page.waitForEvent("download");

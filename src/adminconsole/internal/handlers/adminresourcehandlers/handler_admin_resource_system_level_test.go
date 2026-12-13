@@ -124,7 +124,7 @@ func TestAdminResourceDeletePost_RefusesOnTheServersFlag(t *testing.T) {
 		IsSystemLevelResource: true,
 	}}
 
-	handler := HandleDeletePost(httpHelper, apiClient, consoleBaseURL)
+	handler := HandleDeletePost(httpHelper, apiClient, nil, consoleBaseURL)
 	req := handlertest.Request(http.MethodPost, "/admin/resources/7/delete",
 		handlertest.WithAccessToken(), handlertest.WithPathValue("resourceId", "7"))
 	handler.ServeHTTP(httptest.NewRecorder(), req)

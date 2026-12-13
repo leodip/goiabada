@@ -136,16 +136,34 @@ func TestRender_EveryValueAnAdminPageShowsIsMarkedByItsDirection(t *testing.T) {
 			},
 			[]string{`<dd><bdi dir="ltr">[^<]*2026[^<]*</bdi></dd>`}},
 		{"a user's sessions", "/admin/users/9/sessions", "/admin_users_sessions.html",
-			map[string]interface{}{"user": &rania, "page": "1", "query": "", "sessions": []render.SessionInfo{{
-				UserSessionID: 1, DeviceName: "Firefox", DeviceType: "Desktop", DeviceOS: "Linux", UserAgent: "Mozilla/5.0 (X11)",
-				IPAddress: "203.0.113.7", Started: &at, LastAccessed: &at, Clients: []string{"orders-web"},
-			}}},
+			map[string]interface{}{
+				"user":  &rania,
+				"page":  "1",
+				"query": "",
+				"sessions": []render.SessionInfo{{
+					UserSessionID: 1, DeviceName: "Firefox", DeviceType: "Desktop", DeviceOS: "Linux", UserAgent: "Mozilla/5.0 (X11)",
+					IPAddress: "203.0.113.7", Started: &at, LastAccessed: &at, Clients: []string{"orders-web"},
+				}},
+				"rememberedBrowsers": []render.RememberedBrowserInfo{{
+					ManagementID: "0123456789abcdef0123456789abcdef",
+					BrowserName:  "Firefox 132",
+					BrowserOS:    "Linux",
+					CreatedAt:    at,
+					LastUsedAt:   &at,
+					ExpiresAt:    at.Add(24 * time.Hour),
+				}},
+			},
 			[]string{
-				"<bdi>Firefox Desktop Linux</bdi>",
 				`<li><bdi dir="ltr">orders-web</bdi></li>`,
 				`"><bdi dir="ltr">203.0.113.7</bdi></td>`,
+				`<bdi>Firefox 132</bdi>`,
+				`<span class="cell-secondary"><bdi>Linux</bdi></span>`,
 			},
-			[]string{`"><bdi dir="ltr">[^<]*2026[^<]*</bdi><span class="cell-secondary cell-since">`}},
+			[]string{
+				`<bdi(?: dir="rtl")?>[^<]*Firefox[^<]*Linux[^<]*</bdi>`,
+				`"><bdi dir="ltr">[^<]*2026[^<]*</bdi><span class="cell-secondary cell-since">`,
+				`"><bdi dir="ltr">[^<]*2026[^<]*</bdi></td>`,
+			}},
 		{"a user's permissions", "/admin/users/9/permissions", "/admin_users_permissions.html",
 			map[string]interface{}{
 				"user":      &rania,

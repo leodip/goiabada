@@ -118,6 +118,7 @@ func HandleDeleteGet(
 func HandleDeletePost(
 	httpHelper HTTPHelper,
 	apiClient clientDeletePostAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -199,6 +200,10 @@ func HandleDeletePost(
 
 		err = apiClient.DeleteClient(r.Context(), jwtInfo.TokenResponse.AccessToken, client.ID)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/clients/%v/delete", client.ID))
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				renderError(message, "")
 			})

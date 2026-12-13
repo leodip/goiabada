@@ -8,37 +8,26 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
-	"github.com/leodip/goiabada/core/builtin"
-	"github.com/leodip/goiabada/core/errs"
 )
-
-// stepUpACRValues is the level the download asks for, which the refusal names in its acr_values:
-// the password, and the code from a user who has set up two-factor authentication. Sent as the
-// sign-in's acr_values, it raises the console client's configured level and never lowers it.
-const stepUpACRValues = "urn:goiabada:level2_optional"
-
-// signedInAgainParam is the query parameter the sign-in brings the browser back to the page with,
-// set to 1, which draws the notice to press the button again.
-const signedInAgainParam = "signed_in_again"
 
 // accountDataAPI is what the Your data page needs: the user's own export.
 type accountDataAPI interface {
 	GetAccountExport(ctx context.Context, accessToken string) (*apiclient.UserExport, error)
 }
 
-// stepUpSignIn is the console's sign-in redirect, with the options a fresh, stronger sign-in adds.
+// stepUpSignIn prepares the console's step-up sign-in handshake and authorization URL.
 type stepUpSignIn interface {
-	RedirToAuthorizeWith(w http.ResponseWriter, r *http.Request, clientIdentifier string, scope string,
-		redirectBack string, options oauthclient.SignInOptions) error
+	PrepareSignIn(ctx context.Context, clientIdentifier string, scope string, redirectBack string,
+		options oauthclient.SignInOptions) (oauthclient.PreparedSignIn, error)
 }
 
-// HandleDataGet draws the Your data page: what the file holds, that an older sign-in is asked to
-// sign in again first, and Download my data (#782 decision 6). Back from that sign-in, the page
-// says to press the button again.
+// HandleDataGet draws the Your data page: what the file holds, that an older or remembered-browser
+// sign-in is asked to sign in again first, and Download my data (#782 decision 6, #1171 decision
+// 5). Back from that sign-in, the page says to press the button again.
 func HandleDataGet(httpHelper HTTPHelper) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		renderDataPage(httpHelper, w, r, map[string]interface{}{
-			"signedInAgain": r.URL.Query().Get(signedInAgainParam) == "1",
+			"signedInAgain": render.IsSignedInAgain(r),
 		})
 	}
 }
@@ -48,16 +37,18 @@ func HandleDataGet(httpHelper HTTPHelper) http.HandlerFunc {
 // export pass-through. It is a form's POST rather than a link for the reason that download's is:
 // the origin check covers unsafe methods only.
 //
-// The step-up refusal, render.IsStepUpRequired, is answered here, before the classifier, which
-// would leave the user signed in but answer it with the 500 page (#782 decision 1). The browser
-// goes through the console's own sign-in asking for the same scopes as an ordinary sign-in, worked
-// out from the request's own public settings (#1127 decision 3), with prompt=login and acr_values,
-// not max_age: prompt=login keeps the user's session and gives it a fresh sign-in time, where a
-// max_age sign-in past the window would replace it and sign the user out of their other apps. The
-// sign-in brings them back to the page, which says to press the button again; the download is not
-// repeated for them, since that would make a POST of a redirect. A 429 is drawn on the page with
-// the console's rate-limit sentence. Any other failure goes to the API error classifier, so any
-// other 401 still ends the session.
+// The step-up refusal, render.IsStepUpRequired, is answered here through
+// render.HandleStepUpRedirect, before the classifier, which would leave the user signed in but
+// answer it with the 500 page (#782 decision 1, #1171 decision 5). The browser goes through the
+// console's own sign-in bound to the current verified subject, asking for the same scopes as an
+// ordinary sign-in worked out from the request's own public settings (#1127 decision 3), with
+// prompt=login and acr_values=urn:goiabada:level2_optional, and never max_age: prompt=login keeps
+// the user's session and gives it a fresh sign-in time, where a max_age sign-in past the window
+// would replace it and sign the user out of their other apps. The sign-in brings them back to the
+// page, which says to press the button again; the download is not repeated for them, since that
+// would make a POST of a redirect. A 429 is drawn on the page with the console's rate-limit
+// sentence. Any other failure goes to the API error classifier, so any other 401 still ends the
+// session.
 func HandleDataPost(
 	httpHelper HTTPHelper,
 	apiClient accountDataAPI,
@@ -77,14 +68,7 @@ func HandleDataPost(
 		export, err := apiClient.GetAccountExport(r.Context(), jwtInfo.TokenResponse.AccessToken)
 		if err != nil {
 			if render.IsStepUpRequired(err) {
-				settings, _ := reqctx.SettingsFrom(r.Context())
-				signInScope := oauthclient.SignInScope(settings)
-				redirectBack := baseURL + "/account/data?" + signedInAgainParam + "=1"
-				signInErr := signIn.RedirToAuthorizeWith(w, r, builtin.AdminConsoleClientIdentifier, signInScope, redirectBack,
-					oauthclient.SignInOptions{Prompt: "login", ACRValues: stepUpACRValues})
-				if signInErr != nil {
-					httpHelper.InternalServerError(w, r, errs.Wrap(signInErr, "unable to send the browser to sign in again for the download"))
-				}
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, "/account/data")
 				return
 			}
 			if render.IsRateLimited(err) {

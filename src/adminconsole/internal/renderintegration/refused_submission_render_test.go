@@ -73,7 +73,7 @@ func TestRender_AdminGroupNew_ARefusalKeepsTheSwitchesAsSubmitted(t *testing.T) 
 			tc.form.Set("description", "Sales team")
 
 			out := serveRefusal(t, admingrouphandlers.HandleNewPost(render.New(web.TemplateFS(), web.StaticFS()),
-				&groupNewAPI{refusal: refusal}, "https://console.example"), "/admin/groups/new", tc.form)
+				&groupNewAPI{refusal: refusal}, nil, "https://console.example"), "/admin/groups/new", tc.form)
 
 			assert.Contains(t, out, `<p>`+refusal+`</p>`)
 			assert.Contains(t, out, `name="groupIdentifier" value="sales"`)
@@ -137,7 +137,7 @@ func profilePages(apiClient *profilePageAPI) []struct {
 	}{
 		{
 			name:    "Users > Profile",
-			handler: adminuserhandlers.HandleProfilePost(renderer, nil, apiClient, "https://console.example"),
+			handler: adminuserhandlers.HandleProfilePost(renderer, nil, apiClient, nil, "https://console.example"),
 			target:  "/admin/users/9/profile",
 			options: []handlertest.Option{handlertest.WithPathValue("userId", "9")},
 		},

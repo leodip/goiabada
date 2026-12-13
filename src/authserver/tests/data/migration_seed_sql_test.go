@@ -187,17 +187,20 @@ func seedResource(t *testing.T, h *isolatedDB, identifier, description string) i
 }
 
 // seedPermission writes a permissions row and reads its id back by identifier and resource.
+// Parameters are bound so free-text fixtures (such as non-ASCII or collation-ignorable edits) are
+// preserved verbatim across every engine.
 func seedPermission(t *testing.T, h *isolatedDB, resourceID int64, identifier, description string) int64 {
 	t.Helper()
 
-	_, err := h.SQL.Exec(fmt.Sprintf(
-		"INSERT INTO permissions (permission_identifier, description, resource_id) VALUES ('%s', '%s', %d)",
-		identifier, description, resourceID))
+	_, err := h.SQL.ExecContext(context.Background(),
+		"INSERT INTO permissions (permission_identifier, description, resource_id) VALUES ("+seedBinds(3)+")",
+		identifier, description, resourceID)
 	require.NoError(t, err, "seed the %s permission", identifier)
 
 	var id int64
-	require.NoError(t, h.SQL.QueryRow(fmt.Sprintf(
-		"SELECT id FROM permissions WHERE permission_identifier = '%s' AND resource_id = %d", identifier, resourceID)).Scan(&id),
+	require.NoError(t, h.SQL.QueryRowContext(context.Background(),
+		"SELECT id FROM permissions WHERE permission_identifier = "+seedBindAt(1)+" AND resource_id = "+seedBindAt(2),
+		identifier, resourceID).Scan(&id),
 		"read back the seeded %s permission id", identifier)
 	return id
 }

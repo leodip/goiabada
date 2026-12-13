@@ -107,7 +107,7 @@ func (s *authenticationTabAPI) UpdateClientAuthentication(_ context.Context, _ s
 func postClientAuthentication(t *testing.T, apiClient *authenticationTabAPI, form url.Values) string {
 	t.Helper()
 	return serveRefusal(t,
-		adminclienthandlers.HandleAuthenticationPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, "https://console.example"),
+		adminclienthandlers.HandleAuthenticationPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, nil, "https://console.example"),
 		"/admin/clients/7/authentication", form, handlertest.WithPathValue("clientId", "7"))
 }
 
@@ -215,7 +215,7 @@ func TestRender_AdminGroupSettings_ARefusedSaveKeepsTheStoredGroup(t *testing.T)
 		Description: "Sales team", IncludeInIDToken: true, IncludeInAccessToken: true}}
 
 	out := serveRefusal(t,
-		admingrouphandlers.HandleSettingsPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, "https://console.example"),
+		admingrouphandlers.HandleSettingsPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, nil, "https://console.example"),
 		"/admin/groups/4/settings",
 		url.Values{"groupIdentifier": {"marketing"}, "description": {"Marketing team"}, "includeInIdToken": {"on"}},
 		handlertest.WithPathValue("groupId", "4"))
@@ -255,7 +255,7 @@ func TestRender_AdminResourceSettings_ARefusedSaveKeepsTheStoredResource(t *test
 		Description: "Billing"}}
 
 	out := serveRefusal(t,
-		adminresourcehandlers.HandleSettingsPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, "https://console.example"),
+		adminresourcehandlers.HandleSettingsPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, nil, "https://console.example"),
 		"/admin/resources/3/settings",
 		url.Values{"resourceIdentifier": {"invoices-api"}, "description": {"Invoices"}},
 		handlertest.WithPathValue("resourceId", "3"))
@@ -316,7 +316,7 @@ func TestRender_AdminSettingsGeneral_ARefusedSaveKeepsTheStoredIssuer(t *testing
 
 	out := serveRefusal(t,
 		adminsettingshandlers.HandleGeneralPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient,
-			noInvalidation{t}, "https://console.example"),
+			noInvalidation{t}, nil, "https://console.example"),
 		"/admin/settings/general",
 		url.Values{"appName": {"A name far too long"}, "issuer": {"typedissuer"}, "passwordPolicy": {"low"}})
 
@@ -361,7 +361,7 @@ func TestRender_AdminGroupAttributeEdit_ARefusedSaveNamesTheStoredKey(t *testing
 			}
 
 			out := serveRefusal(t,
-				admingrouphandlers.HandleAttributesEditPost(render.New(web.TemplateFS(), web.StaticFS()), apiClient),
+				admingrouphandlers.HandleAttributesEditPost(render.New(web.TemplateFS(), web.StaticFS()), apiClient, nil, ""),
 				"/admin/groups/4/attributes/edit/11",
 				url.Values{"attributeKey": {typedKey}, "attributeValue": {"Retail"}},
 				handlertest.WithPathValue("groupId", "4"), handlertest.WithPathValue("attributeId", "11"))
@@ -418,7 +418,7 @@ func TestRender_AdminUserAttributeEdit_ARefusedSaveNamesTheStoredKey(t *testing.
 			}
 
 			out := serveRefusal(t,
-				adminuserhandlers.HandleAttributesEditPost(render.New(web.TemplateFS(), web.StaticFS()), apiClient, "https://console.example"),
+				adminuserhandlers.HandleAttributesEditPost(render.New(web.TemplateFS(), web.StaticFS()), apiClient, nil, "https://console.example"),
 				"/admin/users/9/attributes/edit/12",
 				url.Values{"attributeKey": {tc.typedKey}, "attributeValue": {"E-200"}},
 				handlertest.WithPathValue("userId", "9"), handlertest.WithPathValue("attributeId", "12"))
@@ -449,7 +449,7 @@ func TestRender_TheFirstDrawNamesTheStoredRecord(t *testing.T) {
 		{
 			name: "client authentication",
 			handler: adminclienthandlers.HandleAuthenticationGet(renderer, newRenderSessionStore(t),
-				&authenticationTabAPI{stored: &api.ClientResponse{ID: 7, ClientIdentifier: "portal"}, storedSecret: "s3cret"}),
+				&authenticationTabAPI{stored: &api.ClientResponse{ID: 7, ClientIdentifier: "portal"}, storedSecret: "s3cret"}, nil, ""),
 			target:  "/admin/clients/7/authentication",
 			options: []handlertest.Option{handlertest.WithPathValue("clientId", "7")},
 			want: []string{`<h1 class="page-title" id="page-title"><bdi dir="ltr">portal</bdi></h1>`, `data-stored-checked="false"`,

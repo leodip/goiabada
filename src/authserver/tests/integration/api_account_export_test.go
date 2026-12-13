@@ -14,11 +14,14 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/leodip/goiabada/authserver/internal/audit"
+	"github.com/leodip/goiabada/authserver/internal/dpop/dpoptest"
 	"github.com/leodip/goiabada/authserver/internal/fake"
+	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
+	"github.com/leodip/goiabada/core/hashutil"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -35,11 +38,19 @@ import (
 
 const accountExportPath = "/api/v1/account/export"
 
-// stepUpChallenge is the WWW-Authenticate value of every step-up refusal, written out from RFC 9470
-// section 3 and #782 decision 1, with the DPoP challenge every 401 carries after the Bearer one.
-const stepUpChallenge = `Bearer realm="goiabada", error="insufficient_user_authentication", ` +
-	`error_description="This endpoint requires a more recent sign-in, or a stronger one.", ` +
-	`acr_values="urn:goiabada:level2_optional", max_age="300", ` + dpopChallengeBare
+const (
+	stepUpErrorDescription = "This endpoint requires a more recent sign-in, or a stronger one."
+	stepUpRequirements     = `error="insufficient_user_authentication", ` +
+		`error_description="` + stepUpErrorDescription + `", ` +
+		`acr_values="urn:goiabada:level2_optional", max_age="300"`
+	// stepUpChallenge is the WWW-Authenticate value of every Bearer step-up refusal, written out
+	// from RFC 9470 section 3 and #782 decision 1, with the DPoP challenge every 401 carries after
+	// the Bearer one.
+	stepUpChallenge = `Bearer realm="goiabada", ` + stepUpRequirements + `, ` + dpopChallengeBare
+	// stepUpDPoPChallenge is the WWW-Authenticate value of every DPoP step-up refusal (RFC 9449
+	// section 7.2, RFC 9470 section 3): bare Bearer first, error parameters on DPoP.
+	stepUpDPoPChallenge = `Bearer realm="goiabada", ` + dpopChallengeBare + `, ` + stepUpRequirements
+)
 
 // getAccountExport asks for the caller's own export with accessToken and the Accept-Encoding given.
 func getAccountExport(t *testing.T, accessToken, acceptEncoding string) exportAnswer {
@@ -82,12 +93,10 @@ func (s signIn) accessToken(t *testing.T) string {
 	return token
 }
 
-// signInOn runs one authorization of client on browser, with the extra parameters given, to its
-// tokens. It answers the password page with deletionUserPassword and the code page with code(),
-// whichever the ceremony shows, and records which it showed. A browser holding a session may be
-// shown neither.
-func signInOn(t *testing.T, browser *http.Client, client signInClient, user *record.User, code func() string,
-	extra url.Values) signIn {
+// authorizeCodeOn runs one authorization of client on browser up to its authorization code,
+// returning the raw code and which prompts the ceremony showed without redeeming it yet.
+func authorizeCodeOn(t *testing.T, browser *http.Client, client signInClient, user *record.User, code func() string,
+	extra url.Values) (rawCode string, askedPassword, askedCode bool) {
 
 	t.Helper()
 	state := fake.LetterN(16)
@@ -105,7 +114,6 @@ func signInOn(t *testing.T, browser *http.Client, client signInClient, user *rec
 		params[name] = values
 	}
 
-	var result signIn
 	resp := loadPage(t, browser, appConfig.AuthServer.BaseURL+"/auth/authorize?"+params.Encode())
 	// Bounded, so a ceremony that started cycling fails the test rather than hanging the suite.
 	for step := 0; ; step++ {
@@ -119,15 +127,7 @@ func signInOn(t *testing.T, browser *http.Client, client signInClient, user *rec
 			redirected, err := url.Parse(location)
 			require.NoError(t, err)
 			require.Equal(t, state, redirected.Query().Get("state"))
-			result.tokens = postToTokenEndpoint(t, browser, appConfig.AuthServer.BaseURL+"/auth/token/", url.Values{
-				"grant_type":    {"authorization_code"},
-				"client_id":     {client.identifier},
-				"client_secret": {client.secret},
-				"code":          {redirected.Query().Get("code")},
-				"redirect_uri":  {client.redirectURI},
-				"code_verifier": {testCodeVerifier},
-			})
-			return result
+			return redirected.Query().Get("code"), askedPassword, askedCode
 		}
 
 		parsed, err := url.Parse(location)
@@ -137,16 +137,39 @@ func signInOn(t *testing.T, browser *http.Client, client signInClient, user *rec
 			page := loadPage(t, browser, location)
 			resp = authenticateWithPassword(t, browser, location, page, user.Email, deletionUserPassword)
 			_ = page.Body.Close()
-			result.askedPassword = true
+			askedPassword = true
 		case "/auth/otp":
 			require.NotNil(t, code, "the sign-in asked for a code from a user with no authenticator")
 			page := loadPage(t, browser, location)
 			resp = authenticateWithOTP(t, browser, location, page, code())
 			_ = page.Body.Close()
-			result.askedCode = true
+			askedCode = true
 		default:
 			resp = loadPage(t, browser, location)
 		}
+	}
+}
+
+// signInOn runs one authorization of client on browser, with the extra parameters given, to its
+// tokens. It answers the password page with deletionUserPassword and the code page with code(),
+// whichever the ceremony shows, and records which it showed. A browser holding a session may be
+// shown neither.
+func signInOn(t *testing.T, browser *http.Client, client signInClient, user *record.User, code func() string,
+	extra url.Values) signIn {
+
+	t.Helper()
+	rawCode, askedPassword, askedCode := authorizeCodeOn(t, browser, client, user, code, extra)
+	return signIn{
+		askedPassword: askedPassword,
+		askedCode:     askedCode,
+		tokens: postToTokenEndpoint(t, browser, appConfig.AuthServer.BaseURL+"/auth/token/", url.Values{
+			"grant_type":    {"authorization_code"},
+			"client_id":     {client.identifier},
+			"client_secret": {client.secret},
+			"code":          {rawCode},
+			"redirect_uri":  {client.redirectURI},
+			"code_verifier": {testCodeVerifier},
+		}),
 	}
 }
 
@@ -230,8 +253,18 @@ func assertStepUpRefusal(t *testing.T, answer exportAnswer) {
 	t.Helper()
 	require.Equal(t, http.StatusUnauthorized, answer.status, "%s", answer.raw)
 	assert.Equal(t, stepUpChallenge, answer.header.Get("WWW-Authenticate"))
-	assertExportErrorCode(t, answer, "INSUFFICIENT_USER_AUTHENTICATION")
+	assert.JSONEq(t, `{"error_code":"INSUFFICIENT_USER_AUTHENTICATION","error_description":"`+stepUpErrorDescription+`"}`,
+		string(answer.raw))
 	assert.Empty(t, answer.header.Get("Content-Disposition"))
+}
+
+// tokenClaims returns the unverified claims map of a signed JWT for assertion in integration tests.
+func tokenClaims(t *testing.T, rawJWT string) jwt.MapClaims {
+	t.Helper()
+	claims := jwt.MapClaims{}
+	_, _, err := new(jwt.Parser).ParseUnverified(rawJWT, claims)
+	require.NoError(t, err)
+	return claims
 }
 
 // comparableExport is a document without exportedAt and without the audit entries the downloads
@@ -265,9 +298,15 @@ func comparableExport(t *testing.T, document []byte) string {
 // is written, naming the user as the user and as who asked.
 func TestAPIAccountExport_AFreshSignInDownloadsTheUsersOwnDocument(t *testing.T) {
 	requireDatabaseAuditLogs(t)
+	changeSettings(t, func(settings *record.Settings) {
+		settings.RememberBrowserEnabled = true
+		settings.RememberBrowserLifetimeDays = 30
+	})
 	adminToken, _ := createAdminClientWithToken(t)
 	administratorToken, administrator := createUserAccessTokenWithScope(t, "openid authserver:manage-users authserver:manage-settings")
 	user := consoleSignInUser(t, "en")
+	otpSecret := giveAuthenticator(t, user)
+	foreignUser, _ := newExportedUser(t)
 	ctx := context.Background()
 	suffix := strings.ToLower(fake.LetterN(8))
 	resource := createTestResource(t, "own-export-res-"+suffix, "Own export resource")
@@ -297,8 +336,57 @@ func TestAPIAccountExport_AFreshSignInDownloadsTheUsersOwnDocument(t *testing.T)
 	t.Cleanup(func() { _ = database.DeleteGroup(context.Background(), nil, group.ID) })
 	require.NoError(t, database.CreateGroupRole(ctx, nil, &record.GroupRole{GroupID: group.ID, RoleID: groupRole.ID}))
 	require.NoError(t, database.CreateUserGroup(ctx, nil, &record.UserGroup{UserID: user.ID, GroupID: group.ID}))
-	signedIn := signInOn(t, createHTTPClient(t), consoleSignInClient(t), user, nil, nil)
+	signedIn := signInOn(t, createHTTPClient(t), consoleSignInClient(t), user, func() string { return otptest.Code(t, otpSecret, time.Now()) }, nil)
 	require.True(t, signedIn.askedPassword)
+	require.True(t, signedIn.askedCode)
+
+	// Seed three active remembered browsers with creation times out of insertion order and a tie
+	// (ownRow1 and ownRow3), plus expired, invalidated, foreign and deleted rows (#1170 decisions
+	// 6 and 13).
+	// Insertion (ascending numeric ID) order: ownRow1, ownRow2, ownRow3.
+	// Management API (created_at DESC, id DESC) order: ownRow2 (3h), ownRow3 (2h, higher ID), ownRow1 (2h, lower ID).
+	baseTime := time.Now().UTC().Truncate(time.Second).Add(-8 * time.Hour)
+	ownRow1 := seedRememberedBrowserEntry(t, user, "OwnRowOneTieLow", "Linux",
+		baseTime.Add(2*time.Hour), baseTime.Add(2*time.Hour).Add(20*24*time.Hour),
+		sql.NullTime{}, user.AuthStateGeneration, user.OTPConfigGeneration)
+	ownRow2 := seedRememberedBrowserEntry(t, user, "OwnRowTwoNewest", "macOS",
+		baseTime.Add(3*time.Hour), baseTime.Add(3*time.Hour).Add(25*24*time.Hour),
+		sql.NullTime{Time: baseTime.Add(210 * time.Minute), Valid: true},
+		user.AuthStateGeneration, user.OTPConfigGeneration)
+	ownRow3 := seedRememberedBrowserEntry(t, user, "OwnRowThreeTieHigh", "Android",
+		baseTime.Add(2*time.Hour), baseTime.Add(2*time.Hour).Add(22*24*time.Hour),
+		sql.NullTime{}, user.AuthStateGeneration, user.OTPConfigGeneration)
+	require.Less(t, ownRow1.ID, ownRow2.ID)
+	require.Less(t, ownRow2.ID, ownRow3.ID)
+
+	seedRememberedBrowserEntry(t, user, "OwnExpired", "Linux",
+		baseTime, time.Now().UTC().Add(-time.Minute), sql.NullTime{},
+		user.AuthStateGeneration, user.OTPConfigGeneration)
+	seedRememberedBrowserEntry(t, user, "OwnStaleGen", "Windows",
+		baseTime.Add(time.Hour), baseTime.Add(10*24*time.Hour), sql.NullTime{},
+		user.AuthStateGeneration+1, user.OTPConfigGeneration)
+	seedRememberedBrowserEntry(t, foreignUser, "OwnForeign", "iOS",
+		baseTime.Add(time.Hour), baseTime.Add(10*24*time.Hour), sql.NullTime{},
+		foreignUser.AuthStateGeneration, foreignUser.OTPConfigGeneration)
+	ownDeleted := seedRememberedBrowserEntry(t, user, "OwnDeleted", "macOS",
+		baseTime.Add(time.Hour), baseTime.Add(10*24*time.Hour), sql.NullTime{},
+		user.AuthStateGeneration, user.OTPConfigGeneration)
+	ownDeletedOK, err := database.DeleteRememberedBrowserByUserIDAndManagementID(ctx, nil, user.ID, ownDeleted.ManagementID)
+	require.NoError(t, err)
+	require.True(t, ownDeletedOK)
+
+	const ownInitiatingUserIDSentinel = int64(876543219)
+	ownReplacementAudit := &record.AuditLog{
+		AuditEvent: audit.EventRememberedBrowserForgotten,
+		RequestID:  "own-export-rb-replace-" + fake.LetterN(8),
+		Details: fmt.Sprintf(
+			`{"actor_source":"sign_in","affected_count":1,"client_id":100,"initiating_user_id":%d,"reason":"replaced","user_id":%d}`,
+			ownInitiatingUserIDSentinel, user.ID,
+		),
+		UserID: sql.NullInt64{Int64: user.ID, Valid: true},
+	}
+	require.NoError(t, database.CreateAuditLog(ctx, nil, ownReplacementAudit))
+
 	byAdministrator := enableUser(t, administratorToken, user.ID)
 	// The sign-in's own rows are in before either download, so the two list the same ones.
 	require.Eventually(t, func() bool {
@@ -330,7 +418,8 @@ func TestAPIAccountExport_AFreshSignInDownloadsTheUsersOwnDocument(t *testing.T)
 		Groups      []struct {
 			Roles json.RawMessage `json:"roles"`
 		} `json:"groups"`
-		AuditEvents []json.RawMessage `json:"auditEvents"`
+		RememberedBrowsers json.RawMessage   `json:"rememberedBrowsers"`
+		AuditEvents        []json.RawMessage `json:"auditEvents"`
 	}
 	require.NoError(t, json.Unmarshal(answer.document(t), &document))
 	assert.WithinRange(t, document.ExportedAt, before.Add(-time.Minute), after.Add(time.Minute))
@@ -347,18 +436,81 @@ func TestAPIAccountExport_AFreshSignInDownloadsTheUsersOwnDocument(t *testing.T)
 	assert.Equal(t, fmt.Sprintf(`attachment; filename="user-%d-%s.json"`, user.ID, document.ExportedAt.UTC().Format("2006-01-02")),
 		answer.header.Get("Content-Disposition"))
 
+	// Independently expected 5-field remembered browsers in ascending numeric row ID order.
+	var exportedBrowsers []map[string]any
+	require.NoError(t, json.Unmarshal(document.RememberedBrowsers, &exportedBrowsers))
+	require.Len(t, exportedBrowsers, 3)
+	for _, item := range exportedBrowsers {
+		assertExactExportedRememberedBrowserKeys(t, item)
+	}
+	assert.JSONEq(t, fmt.Sprintf(`[
+		{"browserName": "OwnRowOneTieLow", "browserOS": "Linux", "createdAt": %s, "lastUsedAt": null, "expiresAt": %s},
+		{"browserName": "OwnRowTwoNewest", "browserOS": "macOS", "createdAt": %s, "lastUsedAt": %s, "expiresAt": %s},
+		{"browserName": "OwnRowThreeTieHigh", "browserOS": "Android", "createdAt": %s, "lastUsedAt": null, "expiresAt": %s}
+	]`,
+		jsonInstant(baseTime.Add(2*time.Hour)), jsonInstant(baseTime.Add(2*time.Hour).Add(20*24*time.Hour)),
+		jsonInstant(baseTime.Add(3*time.Hour)), jsonInstant(baseTime.Add(210*time.Minute)), jsonInstant(baseTime.Add(3*time.Hour).Add(25*24*time.Hour)),
+		jsonInstant(baseTime.Add(2*time.Hour)), jsonInstant(baseTime.Add(2*time.Hour).Add(22*24*time.Hour)),
+	), string(document.RememberedBrowsers))
+
+	// Verify the Account management list endpoint returns the same three active entries in 6-field
+	// newest-first then highest-ID order: ownRow2, ownRow3, ownRow1.
+	acctMgmtResp := makeAPIRequest(t, http.MethodGet, appConfig.AuthServer.BaseURL+"/api/v1/account/remembered-browsers", signedIn.accessToken(t), nil)
+	defer func() { _ = acctMgmtResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, acctMgmtResp.StatusCode)
+	acctMgmtItems := decodeRememberedBrowsersWire(t, acctMgmtResp)
+	require.Len(t, acctMgmtItems, 3)
+	for _, item := range acctMgmtItems {
+		assertExactRememberedBrowserKeys(t, item)
+	}
+	assert.Equal(t, []any{"OwnRowTwoNewest", "OwnRowThreeTieHigh", "OwnRowOneTieLow"},
+		[]any{acctMgmtItems[0]["browserName"], acctMgmtItems[1]["browserName"], acctMgmtItems[2]["browserName"]})
+	assert.Equal(t, []any{ownRow2.ManagementID, ownRow3.ManagementID, ownRow1.ManagementID},
+		[]any{acctMgmtItems[0]["managementId"], acctMgmtItems[1]["managementId"], acctMgmtItems[2]["managementId"]})
+
 	var marked []json.RawMessage
+	var replacementFound bool
 	for _, raw := range document.AuditEvents {
-		var entry struct{ ID int64 }
+		var entry struct {
+			ID        int64  `json:"id"`
+			RequestID string `json:"requestId"`
+			Details   string `json:"details"`
+		}
 		require.NoError(t, json.Unmarshal(raw, &entry))
 		if entry.ID == byAdministrator.ID {
 			marked = append(marked, raw)
 		}
+		if entry.RequestID == ownReplacementAudit.RequestID {
+			replacementFound = true
+			var details map[string]any
+			require.NoError(t, json.Unmarshal([]byte(entry.Details), &details))
+			gotKeys := make([]string, 0, len(details))
+			for k := range details {
+				gotKeys = append(gotKeys, k)
+			}
+			assert.ElementsMatch(t, []string{"actor_source", "affected_count", "client_id", "reason", "user_id"}, gotKeys)
+		}
 	}
+	require.True(t, replacementFound, "replacement audit event must appear with initiating_user_id stripped")
 	require.Len(t, marked, 1, "the administrator's change is in the user's copy")
 	assert.JSONEq(t, expectedAuditEvent(byAdministrator, fmt.Sprintf(`{"user_id":%d}`, user.ID), fmt.Sprint(user.ID), "null", true),
 		string(marked[0]))
-	assert.NotContains(t, string(answer.document(t)), administrator.Subject, "the administrator is named nowhere")
+	ownDocText := string(answer.document(t))
+	for _, forbidden := range []string{
+		administrator.Subject,
+		"managementId",
+		ownRow1.ManagementID,
+		ownRow2.ManagementID,
+		ownRow3.ManagementID,
+		"OwnExpired",
+		"OwnStaleGen",
+		"OwnForeign",
+		"OwnDeleted",
+		"initiating_user_id",
+		fmt.Sprint(ownInitiatingUserIDSentinel),
+	} {
+		assert.NotContains(t, ownDocText, forbidden)
+	}
 
 	events := assertOwnExportEvents(t, user.ID, 1)
 	assert.Equal(t, "exported_own_user_data", events[0].AuditEvent, "the stored event name")
@@ -560,4 +712,133 @@ func TestAPIAccountExport_TheSixthDownloadInAnHourIsRefused(t *testing.T) {
 	require.NoError(t, json.Unmarshal(answer.raw, &refusal))
 	assert.Equal(t, "TOO_MANY_REQUESTS", refusal.ErrorCode)
 	assertOwnExportEvents(t, user.ID, 5)
+}
+
+// Grant continuity and wire checks for remembered_browser (#1171 decisions 1 and 2):
+//   - Seed the original authorization code's methods ("pwd remembered_browser"), level
+//     (urn:goiabada:level2_optional) and fresh password time before exchange so the real signer and
+//     refresh flow produce the tokens.
+//   - Verify immediate refusal on both Bearer and proof-bound DPoP requests, with exact
+//     WWW-Authenticate and JSON wire bodies, no audit event and no export rate-limit spend.
+//   - Perform a separate real prompt=login OTP grant for the same user on the same still-live
+//     session, and verify the explicit download succeeds.
+//   - Refresh the original marked grant afterwards and verify it retains the original acr, amr and
+//     auth_time and is still challenged.
+func TestAPIAccountExport_RememberedBrowserGrantChallengedEvenWhenFreshAndAfterRefresh(t *testing.T) {
+	requireDatabaseAuditLogs(t)
+	ctx := context.Background()
+	user := consoleSignInUser(t, "en")
+	secret := giveAuthenticator(t, user)
+	browser := createHTTPClient(t)
+	console := consoleSignInClient(t)
+
+	// Run a real authorization up to the code, then rewrite the unredeemed code row to represent a
+	// fresh remembered-browser skip before the real token endpoint exchanges and signs it.
+	rawCode, askedPwd, askedOTP := authorizeCodeOn(t, browser, console, user,
+		func() string { return otptest.PreviousStepCode(t, secret) }, nil)
+	require.True(t, askedPwd && askedOTP)
+	passwordTime := time.Now().UTC().Truncate(time.Second)
+
+	storedCode, err := database.GetCodeByCodeHash(ctx, nil, hashutil.HashString(rawCode), false)
+	require.NoError(t, err)
+	require.NotNil(t, storedCode)
+	storedCode.AuthMethods = oidc.AuthMethodPassword.String() + " " + oidc.AMRRememberedBrowser
+	storedCode.ACRLevel = record.ACRLevel2Optional
+	storedCode.AuthenticatedAt = passwordTime
+	require.NoError(t, database.UpdateCode(ctx, nil, storedCode))
+
+	originalTokens := postToTokenEndpoint(t, browser, appConfig.AuthServer.BaseURL+"/auth/token/", url.Values{
+		"grant_type":    {"authorization_code"},
+		"client_id":     {console.identifier},
+		"client_secret": {console.secret},
+		"code":          {rawCode},
+		"redirect_uri":  {console.redirectURI},
+		"code_verifier": {testCodeVerifier},
+	})
+	originalAccess, ok := originalTokens["access_token"].(string)
+	require.True(t, ok, "an access token is issued: %v", originalTokens)
+	originalRefresh, ok := originalTokens["refresh_token"].(string)
+	require.True(t, ok, "a refresh token is issued: %v", originalTokens)
+
+	originalClaims := tokenClaims(t, originalAccess)
+	assert.Equal(t, "urn:goiabada:level2_optional", originalClaims["acr"])
+	assert.Equal(t, []any{"pwd", "remembered_browser"}, originalClaims["amr"])
+	assert.Equal(t, passwordTime, authTimeOf(t, originalAccess).UTC())
+
+	// Brand-new marked grant is challenged immediately; six refusals spend none of the 5/hour
+	// account_export limit and write no exported_own_user_data audit row.
+	for i := 0; i < 6; i++ {
+		assertStepUpRefusal(t, getAccountExport(t, originalAccess, "gzip"))
+	}
+
+	// DPoP wire check (RFC 9449 §§7.1-2, RFC 9470 §3): issue a proof-bound console token from a
+	// fresh marked code and call GET /api/v1/account/export with a valid resource DPoP proof.
+	dpopCode, _, _ := authorizeCodeOn(t, browser, console, user, nil, nil)
+	storedDPoPCode, err := database.GetCodeByCodeHash(ctx, nil, hashutil.HashString(dpopCode), false)
+	require.NoError(t, err)
+	require.NotNil(t, storedDPoPCode)
+	storedDPoPCode.AuthMethods = oidc.AuthMethodPassword.String() + " " + oidc.AMRRememberedBrowser
+	storedDPoPCode.ACRLevel = record.ACRLevel2Optional
+	storedDPoPCode.AuthenticatedAt = passwordTime
+	require.NoError(t, database.UpdateCode(ctx, nil, storedDPoPCode))
+
+	dpopKey := dpoptest.RFC7517Key(t)
+	dpopTokens := redeemWithDPoP(t, url.Values{
+		"grant_type":    {"authorization_code"},
+		"code":          {dpopCode},
+		"redirect_uri":  {console.redirectURI},
+		"code_verifier": {testCodeVerifier},
+	}, console.identifier, console.secret, dpopKey)
+	dpopAccess, ok := dpopTokens["access_token"].(string)
+	require.True(t, ok, "a DPoP-bound access token is issued: %v", dpopTokens)
+
+	dpopProof := dpopKey.ResourceProof(t, http.MethodGet, resourceURL(accountExportPath), time.Now(), dpopAccess)
+	dpopAnswer := callResource(t, http.MethodGet, accountExportPath, "DPoP "+dpopAccess, []string{dpopProof}, nil)
+	require.Equal(t, http.StatusUnauthorized, dpopAnswer.status, "%v", dpopAnswer.body)
+	assert.Equal(t, []string{stepUpDPoPChallenge}, dpopAnswer.challenge)
+	assert.Equal(t, map[string]any{
+		"error_code":        "INSUFFICIENT_USER_AUTHENTICATION",
+		"error_description": stepUpErrorDescription,
+	}, dpopAnswer.body)
+	assert.Empty(t, dpopAnswer.header.Get("Content-Disposition"))
+
+	// Separate real prompt=login OTP grant for the same user on the same still-live session.
+	sessionBefore := theSession(t, user.ID)
+	steppedUp := signInOn(t, browser, console, user,
+		func() string { return otptest.Code(t, secret, time.Now()) }, signInAgain)
+	require.True(t, steppedUp.askedPassword, "prompt=login asks for the password")
+	require.True(t, steppedUp.askedCode, "acr_values=urn:goiabada:level2_optional asks for the real OTP code")
+
+	steppedUpClaims := tokenClaims(t, steppedUp.accessToken(t))
+	assert.Equal(t, "urn:goiabada:level2_optional", steppedUpClaims["acr"])
+	assert.Equal(t, []any{"pwd", "otp"}, steppedUpClaims["amr"])
+
+	sessionAfter := theSession(t, user.ID)
+	assert.Equal(t, sessionBefore.ID, sessionAfter.ID, "the existing browser session stays live")
+	assert.Equal(t, sessionBefore.SessionIdentifier, sessionAfter.SessionIdentifier)
+
+	// Explicit download with the replacement OTP grant succeeds and writes one audit row.
+	download := getAccountExport(t, steppedUp.accessToken(t), "")
+	require.Equal(t, http.StatusOK, download.status, "%s", download.raw)
+	assertOwnExportEvents(t, user.ID, 1)
+
+	// Refreshing the original marked grant afterwards still carries its original acr, amr and
+	// auth_time and is still challenged; the later strong sign-in on the session does not upgrade
+	// the original grant.
+	refreshed := postToTokenEndpoint(t, createHTTPClient(t), appConfig.AuthServer.BaseURL+"/auth/token/", url.Values{
+		"grant_type":    {"refresh_token"},
+		"client_id":     {console.identifier},
+		"client_secret": {console.secret},
+		"refresh_token": {originalRefresh},
+	})
+	refreshedAccess, ok := refreshed["access_token"].(string)
+	require.True(t, ok, "the original grant refreshes: %v", refreshed)
+
+	refreshedClaims := tokenClaims(t, refreshedAccess)
+	assert.Equal(t, "urn:goiabada:level2_optional", refreshedClaims["acr"])
+	assert.Equal(t, []any{"pwd", "remembered_browser"}, refreshedClaims["amr"])
+	assert.Equal(t, passwordTime, authTimeOf(t, refreshedAccess).UTC())
+
+	assertStepUpRefusal(t, getAccountExport(t, refreshedAccess, ""))
+	assertOwnExportEvents(t, user.ID, 1)
 }

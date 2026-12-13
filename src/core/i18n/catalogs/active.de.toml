@@ -21,6 +21,7 @@
 "common.button.cancel" = "Abbrechen"
 "common.button.ok" = "OK"
 "common.button.home" = "Zur Startseite"
+"common.button.retry" = "Erneut versuchen"
 "common.field.email" = "E-Mail-Adresse"
 "common.field.password" = "Passwort"
 "common.field.password_confirmation" = "Passwort bestätigen"
@@ -94,6 +95,27 @@
 "common.since.hour.other" = "vor {{.count}} Stunden"
 "common.since.day.one" = "vor {{.count}} Tag"
 "common.since.day.other" = "vor {{.count}} Tagen"
+
+# --- Session device categories -----------------------------------------------
+"common.device.desktop" = "Desktop"
+"common.device.mobile" = "Mobilgerät"
+"common.device.tablet" = "Tablet"
+"common.device.unknown" = "Unbekannt"
+
+# --- Remembered browsers -----------------------------------------------------
+
+"common.remembered_browser.heading" = "Gemerkte Browser"
+"common.remembered_browser.unknown_browser" = "Unbekannter Browser"
+"common.remembered_browser.unknown_os" = "Unbekanntes Betriebssystem"
+"common.remembered_browser.label" = "{{.browser}} ({{.os}})"
+"common.remembered_browser.action_target" = "{{.browser}}, {{.date}}"
+"common.remembered_browser.never" = "Nie"
+"common.remembered_browser.col_browser" = "Browser"
+"common.remembered_browser.col_remembered" = "Gemerkt"
+"common.remembered_browser.col_last_used" = "Zuletzt verwendet"
+"common.remembered_browser.col_expires" = "Läuft ab"
+"common.remembered_browser.forget_button" = "Vergessen"
+"common.remembered_browser.forget_all_button" = "Alle vergessen"
 
 # --- Login page (auth/pwd) ---------------------------------------------------
 
@@ -179,6 +201,7 @@
 "auth.otp_enrollment.copy_failed" = "Kopieren fehlgeschlagen"
 "auth.otp_enrollment.copy_failed_status" = "Der Schlüssel konnte nicht kopiert werden. Er ist markiert, damit Sie ihn selbst kopieren können."
 "auth.otp_enrollment.step3" = "Geben Sie den 6-stelligen Code ein, den die App anzeigt."
+"auth.otp_enrollment.recovery_codes_hint" = "Wiederherstellungscodes werden nach diesem Schritt nur einmal angezeigt. Wenn Sie sie verpassen, öffnen Sie die Verwaltungskonsole, gehen Sie zu Konto, Zwei-Faktor-Authentifizierung und wählen Sie Neue Codes anfordern."
 
 # --- Consent screen (auth/consent) ------------------------------------------
 
@@ -201,7 +224,7 @@
 "consent.scope.roles.description" = "Alle Rollen, die Sie haben und die diese Anwendung sehen darf"
 "consent.scope.offline_access.description" = "Den Zugriff auch in Ihrer Abwesenheit behalten, ohne Sie erneut zu fragen"
 "consent.scope.permission_template" = "Berechtigung {{.permission}} für Ressource {{.resource}}"
-"consent.scope.authserver_manage_account.description" = "Ihr Konto für Sie verwalten: Profil, Telefonnummer, Adresse und Bild ändern, Ihre Sitzungen anzeigen und beenden sowie die mit Ihrem Konto verbundenen Anwendungen anzeigen und trennen. Änderungen an Ihrer E-Mail-Adresse, Ihrem Passwort oder Ihrer Zwei-Faktor-Authentifizierung erfordern weiterhin Ihr Passwort."
+"consent.scope.authserver_manage_account.description" = "Ihr Konto für Sie verwalten: Profil, Telefonnummer, Adresse und Bild ändern, Ihre Sitzungen anzeigen und beenden, Ihre gemerkten Browser anzeigen und vergessen sowie die mit Ihrem Konto verbundenen Anwendungen anzeigen und trennen. Änderungen an Ihrer E-Mail-Adresse, Ihrem Passwort oder Ihrer Zwei-Faktor-Authentifizierung erfordern weiterhin Ihr Passwort."
 
 # --- Logout confirmation (auth/logout) --------------------------------------
 
@@ -621,6 +644,13 @@
 "adminconsole.sign_in_error.wrong_method.body" = "Diese Adresse empfängt die Antwort des Authentifizierungsservers auf eine Anmeldung per POST. Sie kann daher nicht direkt aufgerufen werden."
 "adminconsole.sign_in_error.start_again" = "Von vorn beginnen"
 "adminconsole.sign_in_error.log_line" = "Die Ursache steht im Serverprotokoll unter dieser Anfrage-ID:"
+"adminconsole.sign_in_error.different_user.title" = "Mit demselben Konto anmelden"
+"adminconsole.sign_in_error.different_user.body" = "Um fortzufahren, melden Sie sich erneut mit demselben Konto an, das derzeit geöffnet ist. Ihre aktuelle Sitzung wurde nicht geändert."
+"adminconsole.sign_in_error.step_up_retry.title" = "Erneut anmelden, um fortzufahren"
+"adminconsole.sign_in_error.step_up_retry.body" = "Diese Seite erfordert eine erneute Anmeldung, und die automatische Weiterleitung wurde beendet, um eine Schleife zu vermeiden. Melden Sie sich erneut an oder kehren Sie zur Startseite zurück."
+"adminconsole.sign_in_error.try_again" = "Erneut anmelden"
+"adminconsole.step_up.signed_in_again" = "Sie haben sich erneut angemeldet. Prüfen Sie die aktuellen Angaben, geben Sie eventuelle Änderungen erneut ein und senden Sie die Aktion erneut ab."
+"adminconsole.step_up.required" = "Melden Sie sich erneut an, um fortzufahren."
 
 # The admin API refused the console's access token (#427 decision 17): the home page's one-time
 # notice, and the description an AJAX request is answered with.
@@ -920,13 +950,25 @@
 "adminconsole.account.sessions.modal_confirm_title" = "Diese Sitzung beenden?"
 "adminconsole.account.sessions.end_confirm" = "Möchten Sie die Sitzung auf {{.device}} beenden? Anwendungen, bei denen Sie sich damit angemeldet haben, erfordern dann eine erneute Anmeldung. Das gilt auch für Anwendungen, die im Hintergrund weiterlaufen."
 "adminconsole.account.sessions.end_current_confirm" = "Möchten Sie die Sitzung auf {{.device}} beenden? Da Sie dieses Gerät gerade verwenden, werden Sie abgemeldet. Anwendungen, bei denen Sie sich damit angemeldet haben, erfordern dann eine erneute Anmeldung."
+"adminconsole.account.sessions.live_heading" = "Aktive Sitzungen"
+"adminconsole.account.sessions.jump_to_remembered_browsers" = "Gemerkte Browser anzeigen"
+"adminconsole.account.sessions.remembered_browsers.lead" = "Angaben zu Browser und Betriebssystem sind ungefähre Werte, und ein Abmelden kann einen Browser gemerkt lassen. Wenn Sie einen Browser vergessen, entfällt er als Grundlage für künftiges Überspringen von Einmalcodes und für Single Sign-On über Anwendungen hinweg, während bestehende Sitzungen unberührt bleiben. Wenn Sie ein Gerät verloren haben, beenden Sie dessen Sitzung separat."
+"adminconsole.account.sessions.remembered_browsers.back_to_sessions_link" = "Zu den aktiven Sitzungen"
+"adminconsole.account.sessions.remembered_browsers.empty" = "Sie haben keine gemerkten Browser."
+"adminconsole.account.sessions.remembered_browsers.load_error" = "Ihre gemerkten Browser konnten derzeit nicht geladen werden. Ihre aktiven Sitzungen sind oben weiterhin verfügbar."
+"adminconsole.account.sessions.remembered_browsers.modal_confirm_title" = "Diesen Browser vergessen?"
+"adminconsole.account.sessions.remembered_browsers.modal_confirm_all_title" = "Alle gemerkten Browser vergessen?"
+"adminconsole.account.sessions.remembered_browsers.forget_confirm" = "{{.browser}}, gemerkt am {{.date}}, vergessen? Künftige Anmeldungen stützen sich nicht mehr auf diesen Eintrag, um einen Einmalcode zu überspringen oder für Single Sign-On über Anwendungen hinweg. Bestehende Sitzungen bleiben unberührt; wenn Sie dieses Gerät verloren haben, beenden Sie dessen Sitzung separat."
+"adminconsole.account.sessions.remembered_browsers.forget_all_confirm" = "Alle Ihre gemerkten Browser vergessen? Künftige Anmeldungen stützen sich nicht mehr auf diese Einträge, um einen Einmalcode zu überspringen oder für Single Sign-On über Anwendungen hinweg. Bestehende Sitzungen bleiben unberührt; wenn Sie ein Gerät verloren haben, beenden Sie dessen Sitzung separat."
+"adminconsole.account.sessions.remembered_browsers.forgotten" = "Gemerkter Browser vergessen."
+"adminconsole.account.sessions.remembered_browsers.forgotten_all" = "Alle gemerkten Browser vergessen."
 
 # --- Account deletion (#783) ------------------------------------------------
 
 "adminconsole.account.delete.page_title" = "Ihr Konto löschen"
 "adminconsole.account.delete.lead" = "Ihr Konto bei {{.appName}} wird sofort gelöscht. Das lässt sich nicht rückgängig machen."
 "adminconsole.account.delete.deleted_label" = "Was gelöscht wird:"
-"adminconsole.account.delete.deleted" = "Ihr Profil, Ihre E-Mail-Adresse, Telefonnummer und Anschrift; Ihr Passwort, Ihr Authenticator und Ihre Wiederherstellungscodes; Ihr Bild; Ihre Gruppen, Berechtigungen und Attribute; die Zustimmungen, die Sie Apps gegeben haben; und Ihre Sitzungen, sodass Sie überall abgemeldet sind und Apps keinen Zugriff mehr auf Ihr Konto erhalten."
+"adminconsole.account.delete.deleted" = "Ihr Profil, Ihre E-Mail-Adresse, Telefonnummer und Anschrift; Ihr Passwort, Ihr Authenticator und Ihre Wiederherstellungscodes; Ihr Bild; Ihre Gruppen, Berechtigungen und Attribute; die Zustimmungen, die Sie Apps gegeben haben; Ihre gemerkten Browser; und Ihre Sitzungen, sodass Sie überall abgemeldet sind und Apps keinen Zugriff mehr auf Ihr Konto erhalten."
 "adminconsole.account.delete.kept_label" = "Was nicht:"
 "adminconsole.account.delete.kept" = "die Einträge des Audit-Protokolls zu Ihrem Konto, die es mit einer ID statt mit Ihrer E-Mail-Adresse nennen, bis die Aufbewahrungsfrist Ihrer Organisation sie entfernt; Serverprotokolle, die Ihre IP-Adresse enthalten können; Sicherungen von vor heute, bis sie ersetzt werden; und was Apps bereits über Sie erhalten haben, etwa Ihren Namen und Ihre E-Mail-Adresse. Bitten Sie jede App, zu löschen, was sie speichert."
 "adminconsole.account.delete.field.password" = "Passwort"
@@ -945,8 +987,8 @@
 "adminconsole.account.data.page_title" = "Ihre Daten herunterladen"
 "adminconsole.account.data.lead" = "Eine Kopie Ihrer Daten bei {{.appName}}, in einer JSON-Datei."
 "adminconsole.account.data.included_label" = "Was sie enthält:"
-"adminconsole.account.data.included" = "Ihr Profil und Ihre Kontaktdaten; Ihre Gruppen und Berechtigungen sowie die Attribute, die Apps erhalten können; die Zustimmungen, die Sie Apps gegeben haben; Ihre Sitzungen; die Apps, die noch auf Ihr Konto zugreifen können, mit der IP-Adresse und dem Browser, mit denen Sie sich angemeldet haben; die Rechtsdokumente, die Sie akzeptiert haben; Ihr Bild; und die Einträge des Audit-Protokolls zu Ihrem Konto. Änderungen durch einen Administrator sind als solche gekennzeichnet, ohne ihn zu nennen."
-"adminconsole.account.data.sign_in_again" = "Wenn Sie sich in den letzten Minuten nicht angemeldet haben, werden Sie zuerst gebeten, sich erneut anzumelden."
+"adminconsole.account.data.included" = "Ihr Profil und Ihre Kontaktdaten; Ihre Gruppen und Berechtigungen sowie die Attribute, die Apps erhalten können; die Zustimmungen, die Sie Apps gegeben haben; Ihre Sitzungen; Ihre gemerkten Browser; die Apps, die noch auf Ihr Konto zugreifen können, mit der IP-Adresse und dem Browser, mit denen Sie sich angemeldet haben; die Rechtsdokumente, die Sie akzeptiert haben; Ihr Bild; und die Einträge des Audit-Protokolls zu Ihrem Konto. Änderungen durch einen Administrator sind als solche gekennzeichnet, ohne ihn zu nennen."
+"adminconsole.account.data.sign_in_again" = "Wenn Sie sich in den letzten Minuten nicht angemeldet haben oder sich bei aktivierter Zwei-Faktor-Authentifizierung ohne diese angemeldet haben, werden Sie möglicherweise zuerst gebeten, sich erneut anzumelden."
 "adminconsole.account.data.signed_in_again" = "Sie haben sich erneut angemeldet. Wählen Sie „Meine Daten herunterladen“, um Ihre Datei zu erhalten."
 "adminconsole.account.data.button" = "Meine Daten herunterladen"
 
@@ -1389,7 +1431,7 @@
 "adminconsole.admin_users.new.create_button" = "Konto erstellen"
 
 "adminconsole.admin_users.delete.page_title_prefix" = "Konto löschen"
-"adminconsole.admin_users.delete.lead" = "Beim Löschen dieses Kontos werden auch alle zugehörigen Daten gelöscht, einschließlich Berechtigungen, Gruppenmitgliedschaften, Attributen, Zustimmungen und Sitzungen. Eine Anmeldung ist danach nicht mehr möglich."
+"adminconsole.admin_users.delete.lead" = "Beim Löschen dieses Kontos werden auch alle zugehörigen Daten gelöscht, einschließlich Berechtigungen, Gruppenmitgliedschaften, Attributen, Zustimmungen, Sitzungen und gemerkten Browsern. Eine Anmeldung ist danach nicht mehr möglich."
 "adminconsole.admin_users.delete.field.subject" = "Subject"
 "adminconsole.admin_users.delete.field.full_name" = "Name"
 "adminconsole.admin_users.delete.field.email" = "E-Mail-Adresse"
@@ -1524,6 +1566,18 @@
 "adminconsole.admin_users.sessions.ended" = "Sitzung beendet."
 "adminconsole.admin_users.sessions.ended_label" = "Beendet"
 "adminconsole.admin_users.sessions.empty" = "Dieses Konto ist nirgends angemeldet."
+"adminconsole.admin_users.sessions.live_heading" = "Aktive Sitzungen"
+"adminconsole.admin_users.sessions.jump_to_remembered_browsers" = "Gemerkte Browser anzeigen"
+"adminconsole.admin_users.sessions.remembered_browsers.lead" = "Angaben zu Browser und Betriebssystem sind ungefähre Werte, und ein Abmelden kann einen Browser gemerkt lassen. Wenn ein Browser vergessen wird, entfällt er als Grundlage für künftiges Überspringen von Einmalcodes und für Single Sign-On über Clients hinweg, während bestehende Sitzungen unberührt bleiben. Beenden Sie bei einem verlorenen Gerät dessen Sitzung separat."
+"adminconsole.admin_users.sessions.remembered_browsers.back_to_sessions_link" = "Zu den aktiven Sitzungen"
+"adminconsole.admin_users.sessions.remembered_browsers.empty" = "Dieser Benutzer hat keine gemerkten Browser."
+"adminconsole.admin_users.sessions.remembered_browsers.load_error" = "Die gemerkten Browser dieses Benutzers konnten derzeit nicht geladen werden. Aktive Sitzungen sind oben weiterhin verfügbar."
+"adminconsole.admin_users.sessions.remembered_browsers.modal_confirm_title" = "Diesen Browser vergessen?"
+"adminconsole.admin_users.sessions.remembered_browsers.modal_confirm_all_title" = "Alle gemerkten Browser vergessen?"
+"adminconsole.admin_users.sessions.remembered_browsers.forget_confirm" = "{{.browser}}, gemerkt am {{.date}}, vergessen? Künftige Anmeldungen stützen sich nicht mehr auf diesen Eintrag, um einen Einmalcode zu überspringen oder für Single Sign-On über Clients hinweg. Bestehende Sitzungen bleiben unberührt; beenden Sie bei einem verlorenen Gerät dessen Sitzung separat."
+"adminconsole.admin_users.sessions.remembered_browsers.forget_all_confirm" = "Alle gemerkten Browser für diesen Benutzer vergessen? Künftige Anmeldungen stützen sich nicht mehr auf diese Einträge, um einen Einmalcode zu überspringen oder für Single Sign-On über Clients hinweg. Bestehende Sitzungen bleiben unberührt; beenden Sie bei einem verlorenen Gerät dessen Sitzung separat."
+"adminconsole.admin_users.sessions.remembered_browsers.forgotten" = "Gemerkter Browser vergessen."
+"adminconsole.admin_users.sessions.remembered_browsers.forgotten_all" = "Alle gemerkten Browser vergessen."
 
 # --- Admin users (attributes, permissions, groups) --------------------------
 
@@ -1815,8 +1869,8 @@
 "adminconsole.admin_roles.new.preset.empty" = "Leere Rolle"
 "adminconsole.admin_roles.new.preset.empty_hint" = "Keine anfänglichen Berechtigungen. Fügen Sie sie auf dem Tab Berechtigungen hinzu."
 "adminconsole.admin_roles.new.preset.user_support" = "Benutzersupport"
-"adminconsole.admin_roles.new.preset.user_support_hint" = "Benutzer suchen, Passwörter zurücksetzen, Zwei-Faktor-Authentifizierung entfernen, Sitzungen beenden und Konten aktivieren oder deaktivieren."
-"adminconsole.admin_roles.new.preset.user_support_description" = "Benutzern bei Passwörtern, Zwei-Faktor-Authentifizierung und Sitzungen helfen."
+"adminconsole.admin_roles.new.preset.user_support_hint" = "Benutzer suchen, Passwörter zurücksetzen, Zwei-Faktor-Authentifizierung entfernen, Sitzungen beenden, gemerkte Browser vergessen und Konten aktivieren oder deaktivieren."
+"adminconsole.admin_roles.new.preset.user_support_description" = "Benutzern bei Passwörtern, Zwei-Faktor-Authentifizierung, Sitzungen und gemerkten Browsern helfen."
 "adminconsole.admin_roles.new.preset.access_manager" = "Zugriffsverwaltung"
 "adminconsole.admin_roles.new.preset.access_manager_hint" = "Benutzer lesen, Anwendungsberechtigungen und Rollen an Benutzer und an Gruppen ohne Clients vergeben und Benutzermitgliedschaften in Gruppen verwalten."
 "adminconsole.admin_roles.new.preset.access_manager_description" = "Benutzer lesen, Berechtigungen und Rollen vergeben, Benutzergruppenmitgliedschaft verwalten."

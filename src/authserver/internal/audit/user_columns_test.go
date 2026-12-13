@@ -147,21 +147,35 @@ func TestLogger_TheRowRecordsTheUserItIsAboutAndTheUserWhoActed(t *testing.T) {
 			loggedInUserID: noUser,
 		},
 		{
-			// Cross-account remembered-browser replacement attributes the row to the displaced
-			// owner (user_id) with a NULL actor column because no bearer token made the sign-in
-			// request (#1172 decision 9).
-			label: "a cross-account remembered-browser replacement during sign-in",
+			// Cross-owner remembered-browser replacement attributes the row to the displaced owner
+			// (user_id) with a NULL actor column because no bearer token made the sign-in request,
+			// while keeping initiating_user_id only inside details (#1170 decisions 5 and 12,
+			// #1172 decision 9).
+			label: "a remembered-browser replacement naming the displaced owner and initiating user",
 			ctx:   context.Background(),
 			details: map[string]interface{}{
-				"actor_source":       "sign_in",
-				"user_id":            int64(8),
-				"reason":             "replaced",
-				"affected_count":     int64(1),
+				"user_id":            int64(42),
 				"client_id":          int64(100),
-				"initiating_user_id": int64(42),
+				"reason":             RememberedBrowserReasonReplaced,
+				"affected_count":     int64(1),
+				"actor_source":       RememberedBrowserActorSourceSignIn,
+				"initiating_user_id": int64(88),
 			},
-			userID:         userColumn(8),
+			userID:         userColumn(42),
 			loggedInUserID: noUser,
+		},
+		{
+			// Global remembered-browser policy summary has no user_id, leaving the user_id column NULL.
+			label: "a global remembered-browser policy summary by an administrator",
+			ctx:   actingAs(7),
+			details: map[string]interface{}{
+				"reason":         RememberedBrowserReasonPolicyDisabled,
+				"affected_count": int64(3),
+				"actor_source":   RememberedBrowserActorSourceAdministrator,
+				"logged_in_user": "admin-subject",
+			},
+			userID:         noUser,
+			loggedInUserID: userColumn(7),
 		},
 	}
 

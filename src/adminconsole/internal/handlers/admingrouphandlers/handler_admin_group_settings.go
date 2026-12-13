@@ -102,6 +102,7 @@ func HandleSettingsPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient groupSettingsPostAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -173,9 +174,15 @@ func HandleSettingsPost(
 			IncludeInAccessToken: includeInAccessToken,
 		}
 
+		pagePath := fmt.Sprintf("/admin/groups/%v/settings", id)
+
 		// Call API to update group
 		_, err = apiClient.UpdateGroup(r.Context(), jwtInfo.TokenResponse.AccessToken, id, updateReq)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, pagePath)
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				renderError(message, render.ErrorField(err, groupErrorFields))
 			})
@@ -188,7 +195,6 @@ func HandleSettingsPost(
 			return
 		}
 
-		pagePath := fmt.Sprintf("/admin/groups/%v/settings", id)
 		sess.SetFlash(pagePath, "savedSuccessfully", "true")
 		err = httpSession.Save(r, w, sess)
 		if err != nil {

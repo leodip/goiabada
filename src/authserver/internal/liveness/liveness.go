@@ -4,10 +4,11 @@
 // was revoked when it carries no grant, and whether every permission scope it carries (plus, for
 // an administrative user token, the client's allowance) still holds. It reads the stored state and
 // returns a verdict; what to answer and what to log are the caller's. The bearer guard in front of
-// /userinfo, the admin and account APIs and the browser session API calls AccessToken, the refresh
-// grant calls RefreshToken, and revocation and introspection call the same checks, so they can
-// never disagree about a token (#676 decisions 1 and 7, #944 decisions 1 to 3, #968 decisions 1
-// to 6, #969 decisions 1 to 6).
+// /userinfo, the admin and account APIs and the browser session API calls AccessToken, write
+// transactions that re-evaluate live authority under lock call AccessTokenTx on their transaction,
+// the refresh grant calls RefreshToken, and revocation and introspection call the same checks, so
+// they can never disagree about a token (#676 decisions 1 and 7, #944 decisions 1 to 3, #968
+// decisions 1 to 6, #969 decisions 1 to 6, #1170 decision 3).
 package liveness
 
 import (
@@ -166,6 +167,16 @@ func Subject(token oauth.JWTToken) (string, bool) {
 	return subject, subject != ""
 }
 
+// IsUserBoundToken reports whether token represents an authenticated user rather than a
+// client_credentials grant: true when the server-issued auth_time claim is present. Both
+// AccessTokenTx and middleware.RequireUserBoundToken read this single discriminator so user-token
+// classification cannot drift across the guard, liveness checks and in-transaction rechecks
+// (#104, #1170).
+func IsUserBoundToken(token oauth.JWTToken) bool {
+	_, hasAuthTime := token.Claims["auth_time"]
+	return hasAuthTime
+}
+
 // AccessTokenOwnerDatabase is what AccessTokenOwner reads for an older access token that carries
 // no client_internal_id claim: the client its client_id names and, when the token was issued in
 // that client's creation second, any recorded deletion of that identifier. A current access token
@@ -210,7 +221,7 @@ func AccessTokenOwner(ctx context.Context, database AccessTokenOwnerDatabase, to
 	if client == nil {
 		return 0, false, nil
 	}
-	issued, err := issuedToClient(ctx, database, token, client)
+	issued, err := issuedToClient(ctx, database, nil, token, client)
 	if err != nil {
 		return 0, false, err
 	}
@@ -299,7 +310,19 @@ func AccessTokenOwner(ctx context.Context, database AccessTokenOwnerDatabase, to
 // settings carry the issuer and bound the session, so every token that gets past its header needs
 // them: a nil settings is ErrNoSettings. Any error is a fault, never a refusal: the token's state
 // could not be read, and a caller must not answer it as a dead token.
+// AccessToken checks an access token outside any transaction, delegating to AccessTokenTx with a
+// nil transaction so the route guard, revocation and introspection share one code path with
+// transactional write rechecks (#1170 decision 3).
 func AccessToken(ctx context.Context, database Database, token oauth.JWTToken, settings *record.Settings,
+	now time.Time) (Verdict, error) {
+	return AccessTokenTx(ctx, database, nil, token, settings, now)
+}
+
+// AccessTokenTx runs AccessToken's checks on tx (or outside any transaction when tx is nil),
+// threading tx through every database read so a write transaction that has acquired its row locks
+// can re-evaluate the same access token's live authority against current committed state (#1170
+// decision 3).
+func AccessTokenTx(ctx context.Context, database Database, tx *sql.Tx, token oauth.JWTToken, settings *record.Settings,
 	now time.Time) (Verdict, error) {
 
 	if !HasAccessTokenHeader(token) {
@@ -322,7 +345,7 @@ func AccessToken(ctx context.Context, database Database, token oauth.JWTToken, s
 	if !wellFormed {
 		return Verdict{Refusal: ClientNotFound}, nil
 	}
-	client, err := database.GetClientByClientIdentifier(ctx, nil, clientIdentifier)
+	client, err := database.GetClientByClientIdentifier(ctx, tx, clientIdentifier)
 	if err != nil {
 		return Verdict{}, errs.Wrap(err, "failed to look up client for bearer token validation")
 	}
@@ -332,7 +355,7 @@ func AccessToken(ctx context.Context, database Database, token oauth.JWTToken, s
 	if namesClientRow && clientRow != client.ID {
 		return Verdict{Refusal: ClientNotFound}, nil
 	}
-	issued, err := issuedToClient(ctx, database, token, client)
+	issued, err := issuedToClient(ctx, database, tx, token, client)
 	if err != nil {
 		return Verdict{}, err
 	}
@@ -343,17 +366,17 @@ func AccessToken(ctx context.Context, database Database, token oauth.JWTToken, s
 		return Verdict{Refusal: ClientDisabled, Client: client}, nil
 	}
 
-	verdict, err := userAccessToken(ctx, database, token, settings, now)
+	verdict, err := userAccessToken(ctx, database, tx, token, settings, now)
 	verdict.Client = client
 	if err != nil || !verdict.Live() {
 		return verdict, err
 	}
 	var grantFamily record.RefreshTokenFamilyLiveness
-	verdict, grantFamily, err = grantAccessToken(ctx, database, token, verdict)
+	verdict, grantFamily, err = grantAccessToken(ctx, database, tx, token, verdict)
 	if err != nil || !verdict.Live() {
 		return verdict, err
 	}
-	verdict, err = permissionRenameAccessToken(ctx, database, token, verdict)
+	verdict, err = permissionRenameAccessToken(ctx, database, tx, token, verdict)
 	if err != nil || !verdict.Live() {
 		return verdict, err
 	}
@@ -361,7 +384,7 @@ func AccessToken(ctx context.Context, database Database, token oauth.JWTToken, s
 	if !verdict.Live() {
 		return verdict, nil
 	}
-	return permissionAccessToken(ctx, database, token, verdict)
+	return permissionAccessToken(ctx, database, tx, token, verdict)
 }
 
 // tokenClientRow reads the client row an access token names in client_internal_id (#710 decision 9):
@@ -448,7 +471,7 @@ func signedClientRow(compact string) (int64, bool) {
 // A token without an integral iat is one the auth server never signs, and is refused unread. A
 // client without created_at, which only a row written outside the auth server has, is not judged
 // here.
-func issuedToClient(ctx context.Context, database AccessTokenOwnerDatabase, token oauth.JWTToken, client *record.Client) (bool, error) {
+func issuedToClient(ctx context.Context, database AccessTokenOwnerDatabase, tx *sql.Tx, token oauth.JWTToken, client *record.Client) (bool, error) {
 	if !client.CreatedAt.Valid {
 		return true, nil
 	}
@@ -461,7 +484,7 @@ func issuedToClient(ctx context.Context, database AccessTokenOwnerDatabase, toke
 		return issuedAt > created, nil
 	}
 
-	deleted, err := database.GetDeletedClientByClientIdentifier(ctx, nil, client.ClientIdentifier)
+	deleted, err := database.GetDeletedClientByClientIdentifier(ctx, tx, client.ClientIdentifier)
 	if err != nil {
 		return false, errs.Wrap(err, "failed to look up a deleted client for bearer token validation")
 	}
@@ -480,9 +503,9 @@ func issuedToClient(ctx context.Context, database AccessTokenOwnerDatabase, toke
 // A token without grant_id, a client's or one from the implicit flow, has no grant to check, and is
 // judged by its own jti instead: see revokedAccessToken. One whose grant_id is present but empty or
 // not a string is one the auth server never signs, and is refused without a read.
-func grantAccessToken(ctx context.Context, database Database, token oauth.JWTToken, verdict Verdict) (Verdict, record.RefreshTokenFamilyLiveness, error) {
+func grantAccessToken(ctx context.Context, database Database, tx *sql.Tx, token oauth.JWTToken, verdict Verdict) (Verdict, record.RefreshTokenFamilyLiveness, error) {
 	if _, hasGrant := token.Claims["grant_id"]; !hasGrant {
-		revokedVerdict, err := revokedAccessToken(ctx, database, token, verdict)
+		revokedVerdict, err := revokedAccessToken(ctx, database, tx, token, verdict)
 		return revokedVerdict, record.RefreshTokenFamilyLiveness{}, err
 	}
 	grantID := token.StringClaim("grant_id")
@@ -491,7 +514,7 @@ func grantAccessToken(ctx context.Context, database Database, token oauth.JWTTok
 		return verdict, record.RefreshTokenFamilyLiveness{}, nil
 	}
 
-	family, err := database.GetRefreshTokenFamilyLiveness(ctx, nil, grantID)
+	family, err := database.GetRefreshTokenFamilyLiveness(ctx, tx, grantID)
 	if err != nil {
 		verdict.Refusal = 0
 		return verdict, record.RefreshTokenFamilyLiveness{}, errs.Wrap(err, "failed to look up the grant for bearer token validation")
@@ -510,14 +533,14 @@ func grantAccessToken(ctx context.Context, database Database, token oauth.JWTTok
 //
 // One whose jti is absent, empty or not a string is one the auth server never signs, and is refused
 // without a read: no revocation could ever store it.
-func revokedAccessToken(ctx context.Context, database Database, token oauth.JWTToken, verdict Verdict) (Verdict, error) {
+func revokedAccessToken(ctx context.Context, database Database, tx *sql.Tx, token oauth.JWTToken, verdict Verdict) (Verdict, error) {
 	jti := token.StringClaim("jti")
 	if jti == "" {
 		verdict.Refusal = AccessTokenRevoked
 		return verdict, nil
 	}
 
-	revoked, err := database.IsAccessTokenRevoked(ctx, nil, jti)
+	revoked, err := database.IsAccessTokenRevoked(ctx, tx, jti)
 	if err != nil {
 		verdict.Refusal = 0
 		return verdict, errs.Wrap(err, "failed to look up the revoked access token for bearer token validation")
@@ -543,13 +566,13 @@ func revokedAccessToken(ctx context.Context, database Database, token oauth.JWTT
 // an integral whole-second iat strictly after the rename's time (so a token issued in the very
 // second of the rename is refused). Failing either refuses with PermissionRenamed and the first
 // offending scope in token scope order.
-func permissionRenameAccessToken(ctx context.Context, database Database, token oauth.JWTToken, verdict Verdict) (Verdict, error) {
+func permissionRenameAccessToken(ctx context.Context, database Database, tx *sql.Tx, token oauth.JWTToken, verdict Verdict) (Verdict, error) {
 	candidates := issuance.AuthServerPermissionsGenerationIdentifiers(token.StringClaim("scope"))
 	if len(candidates) == 0 {
 		return verdict, nil
 	}
 
-	renames, err := database.GetPermissionRenamesByOldIdentifiers(ctx, nil, candidates)
+	renames, err := database.GetPermissionRenamesByOldIdentifiers(ctx, tx, candidates)
 	if err != nil {
 		verdict.Refusal = 0
 		return verdict, errs.Wrap(err, "failed to look up permission renames for bearer token validation")
@@ -641,7 +664,7 @@ func flowAccessToken(token oauth.JWTToken, settings *record.Settings, grantFamil
 // not apply, and one query (GetClientPermissionScopes) reads every permission scope the client
 // holds directly, through a role, or through a group (its own permissions or its roles). In both
 // cases every permission scope the token carries must appear in the held set.
-func permissionAccessToken(ctx context.Context, database Database, token oauth.JWTToken, verdict Verdict) (Verdict, error) {
+func permissionAccessToken(ctx context.Context, database Database, tx *sql.Tx, token oauth.JWTToken, verdict Verdict) (Verdict, error) {
 	required := permissionScopes(token)
 	if len(required) == 0 {
 		return verdict, nil
@@ -661,13 +684,13 @@ func permissionAccessToken(ctx context.Context, database Database, token oauth.J
 				}
 			}
 		}
-		held, err = database.GetUserPermissionScopes(ctx, nil, verdict.User.ID)
+		held, err = database.GetUserPermissionScopes(ctx, tx, verdict.User.ID)
 		if err != nil {
 			verdict.Refusal = 0
 			return verdict, errs.Wrap(err, "failed to look up the user's permissions for bearer token validation")
 		}
 	} else {
-		held, err = database.GetClientPermissionScopes(ctx, nil, verdict.Client.ID)
+		held, err = database.GetClientPermissionScopes(ctx, tx, verdict.Client.ID)
 		if err != nil {
 			verdict.Refusal = 0
 			return verdict, errs.Wrap(err, "failed to look up the client's permissions for bearer token validation")
@@ -714,10 +737,10 @@ func permissionScopes(token oauth.JWTToken) []string {
 
 // userAccessToken is AccessToken's checks of the user, the session and the generation, for a token
 // whose own checks and client have passed.
-func userAccessToken(ctx context.Context, database Database, token oauth.JWTToken, settings *record.Settings,
+func userAccessToken(ctx context.Context, database Database, tx *sql.Tx, token oauth.JWTToken, settings *record.Settings,
 	now time.Time) (Verdict, error) {
 
-	if _, hasAuthTime := token.Claims["auth_time"]; !hasAuthTime {
+	if !IsUserBoundToken(token) {
 		return Verdict{Refusal: Live}, nil
 	}
 
@@ -726,7 +749,7 @@ func userAccessToken(ctx context.Context, database Database, token oauth.JWTToke
 		return Verdict{Refusal: BlankSubject}, nil
 	}
 
-	user, err := database.GetUserBySubject(ctx, nil, subject)
+	user, err := database.GetUserBySubject(ctx, tx, subject)
 	if err != nil {
 		return Verdict{}, errs.Wrap(err, "failed to look up user for bearer token validation")
 	}
@@ -749,7 +772,7 @@ func userAccessToken(ctx context.Context, database Database, token oauth.JWTToke
 		return Verdict{Refusal: Live, User: user}, nil
 	}
 
-	session, err := database.GetUserSessionBySessionIdentifier(ctx, nil, sid)
+	session, err := database.GetUserSessionBySessionIdentifier(ctx, tx, sid)
 	if err != nil {
 		return Verdict{User: user, SessionIdentifier: sid},
 			errs.Wrap(err, "failed to look up user session for bearer token validation")

@@ -3,6 +3,7 @@ package adminuserhandlers
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -175,6 +176,8 @@ func HandlePermissionsPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient userPermissionsPostAPI,
+	signIn render.StepUpPreparer,
+	baseURL string,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -220,6 +223,10 @@ func HandlePermissionsPost(
 		// Update user permissions via API (includes validation and audit logging)
 		err = apiClient.UpdateUserPermissions(r.Context(), accessToken, id, request)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpJSON(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/users/%d/permissions", id))
+				return
+			}
 			render.HandleAPIErrorJSON(httpHelper, w, r, err)
 			return
 		}

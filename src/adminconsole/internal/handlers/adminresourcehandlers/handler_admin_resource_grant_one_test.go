@@ -86,7 +86,7 @@ func TestResourceGrantOneHandlers_SendTheGrantsTheyRead(t *testing.T) {
 			name:   "revoking from a user",
 			target: "/admin/resources/2/users-with-permission/remove/5/7",
 			build: func(h *render.Renderer, c *grantOneAPIClient) http.HandlerFunc {
-				return HandleUsersWithPermissionRemovePermissionPost(h, c)
+				return HandleUsersWithPermissionRemovePermissionPost(h, c, nil, "")
 			},
 			current:      []api.PermissionResponse{{ID: 3}, {ID: 7}},
 			wantWanted:   []int64{3},
@@ -96,7 +96,7 @@ func TestResourceGrantOneHandlers_SendTheGrantsTheyRead(t *testing.T) {
 			name:   "granting to a user with no grants",
 			target: "/admin/resources/2/users-with-permission/add/5/7",
 			build: func(h *render.Renderer, c *grantOneAPIClient) http.HandlerFunc {
-				return HandleUsersWithPermissionAddPermissionPost(h, c)
+				return HandleUsersWithPermissionAddPermissionPost(h, c, nil, "")
 			},
 			current:      nil,
 			wantWanted:   []int64{7},
@@ -106,7 +106,7 @@ func TestResourceGrantOneHandlers_SendTheGrantsTheyRead(t *testing.T) {
 			name:   "revoking from a group",
 			target: "/admin/resources/2/groups-with-permission/remove/5/7",
 			build: func(h *render.Renderer, c *grantOneAPIClient) http.HandlerFunc {
-				return HandleGroupsWithPermissionRemovePermissionPost(h, c)
+				return HandleGroupsWithPermissionRemovePermissionPost(h, c, nil, "")
 			},
 			current:      []api.PermissionResponse{{ID: 7}, {ID: 3}},
 			group:        true,
@@ -117,7 +117,7 @@ func TestResourceGrantOneHandlers_SendTheGrantsTheyRead(t *testing.T) {
 			name:   "granting to a group with no grants",
 			target: "/admin/resources/2/groups-with-permission/add/5/7",
 			build: func(h *render.Renderer, c *grantOneAPIClient) http.HandlerFunc {
-				return HandleGroupsWithPermissionAddPermissionPost(h, c)
+				return HandleGroupsWithPermissionAddPermissionPost(h, c, nil, "")
 			},
 			current:      nil,
 			group:        true,

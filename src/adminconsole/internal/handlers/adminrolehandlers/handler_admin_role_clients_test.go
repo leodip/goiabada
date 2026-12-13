@@ -184,7 +184,7 @@ func TestHandleClientsRemovePost_RemovesNamedClientAndForwardsRefusals(t *testin
 		)
 		rec := httptest.NewRecorder()
 
-		HandleClientsRemovePost(render.New(fstest.MapFS{}, nil), apiClient).ServeHTTP(rec, req)
+		HandleClientsRemovePost(render.New(fstest.MapFS{}, nil), apiClient, nil, "").ServeHTTP(rec, req)
 
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		assert.Equal(t, 1, apiClient.calls)
@@ -208,7 +208,7 @@ func TestHandleClientsRemovePost_RemovesNamedClientAndForwardsRefusals(t *testin
 		)
 		rec := httptest.NewRecorder()
 
-		HandleClientsRemovePost(render.New(fstest.MapFS{}, nil), apiClient).ServeHTTP(rec, req)
+		HandleClientsRemovePost(render.New(fstest.MapFS{}, nil), apiClient, nil, "").ServeHTTP(rec, req)
 
 		require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 		var body map[string]interface{}
@@ -226,7 +226,7 @@ func TestHandleClientsRemovePost_RemovesNamedClientAndForwardsRefusals(t *testin
 		)
 		rec := httptest.NewRecorder()
 
-		HandleClientsRemovePost(render.New(fstest.MapFS{}, nil), apiClient).ServeHTTP(rec, req)
+		HandleClientsRemovePost(render.New(fstest.MapFS{}, nil), apiClient, nil, "").ServeHTTP(rec, req)
 
 		require.Equal(t, http.StatusNotFound, rec.Code)
 		assert.Equal(t, 0, apiClient.calls)
@@ -493,7 +493,7 @@ func TestHandleClientsAddPost_AddsOneClientAndForwardsAlreadyHolds(t *testing.T)
 			handlertest.WithAccessToken(), handlertest.WithPathValue("roleId", "4"))
 		rec := httptest.NewRecorder()
 
-		HandleClientsAddPost(render.New(fstest.MapFS{}, nil), apiClient).ServeHTTP(rec, req)
+		HandleClientsAddPost(render.New(fstest.MapFS{}, nil), apiClient, nil, "").ServeHTTP(rec, req)
 
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		assert.Equal(t, 1, apiClient.addCalls)
@@ -514,7 +514,7 @@ func TestHandleClientsAddPost_AddsOneClientAndForwardsAlreadyHolds(t *testing.T)
 			handlertest.WithAccessToken(), handlertest.WithPathValue("roleId", "4"))
 		rec := httptest.NewRecorder()
 
-		HandleClientsAddPost(render.New(fstest.MapFS{}, nil), apiClient).ServeHTTP(rec, req)
+		HandleClientsAddPost(render.New(fstest.MapFS{}, nil), apiClient, nil, "").ServeHTTP(rec, req)
 
 		require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 		var body map[string]interface{}
@@ -529,7 +529,7 @@ func TestHandleClientsAddPost_AddsOneClientAndForwardsAlreadyHolds(t *testing.T)
 			handlertest.WithAccessToken(), handlertest.WithPathValue("roleId", "4"))
 		rec := httptest.NewRecorder()
 
-		HandleClientsAddPost(render.New(fstest.MapFS{}, nil), apiClient).ServeHTTP(rec, req)
+		HandleClientsAddPost(render.New(fstest.MapFS{}, nil), apiClient, nil, "").ServeHTTP(rec, req)
 
 		require.Equal(t, http.StatusNotFound, rec.Code)
 		assert.Equal(t, 0, apiClient.addCalls)

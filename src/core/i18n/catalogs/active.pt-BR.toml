@@ -21,6 +21,7 @@
 "common.button.cancel" = "Cancelar"
 "common.button.ok" = "OK"
 "common.button.home" = "Ir para a página inicial"
+"common.button.retry" = "Tentar novamente"
 "common.field.email" = "E-mail"
 "common.field.password" = "Senha"
 "common.field.password_confirmation" = "Confirme a senha"
@@ -93,6 +94,27 @@
 "common.since.hour.other" = "há {{.count}} horas"
 "common.since.day.one" = "há {{.count}} dia"
 "common.since.day.other" = "há {{.count}} dias"
+
+# --- Session device categories -----------------------------------------------
+"common.device.desktop" = "Computador"
+"common.device.mobile" = "Dispositivo móvel"
+"common.device.tablet" = "Tablet"
+"common.device.unknown" = "Desconhecido"
+
+# --- Remembered browsers -----------------------------------------------------
+
+"common.remembered_browser.heading" = "Navegadores lembrados"
+"common.remembered_browser.unknown_browser" = "Navegador desconhecido"
+"common.remembered_browser.unknown_os" = "Sistema operacional desconhecido"
+"common.remembered_browser.label" = "{{.browser}} ({{.os}})"
+"common.remembered_browser.action_target" = "{{.browser}}, {{.date}}"
+"common.remembered_browser.never" = "Nunca"
+"common.remembered_browser.col_browser" = "Navegador"
+"common.remembered_browser.col_remembered" = "Lembrado em"
+"common.remembered_browser.col_last_used" = "Último uso"
+"common.remembered_browser.col_expires" = "Expira em"
+"common.remembered_browser.forget_button" = "Esquecer"
+"common.remembered_browser.forget_all_button" = "Esquecer todos"
 
 # --- Tela de login (auth/pwd) ------------------------------------------------
 
@@ -178,6 +200,7 @@
 "auth.otp_enrollment.copy_failed" = "Não foi possível copiar"
 "auth.otp_enrollment.copy_failed_status" = "Não foi possível copiar a chave. Ela está selecionada para você copiar."
 "auth.otp_enrollment.step3" = "Digite o código de 6 dígitos que o aplicativo mostra."
+"auth.otp_enrollment.recovery_codes_hint" = "Os códigos de recuperação são mostrados só uma vez após esta etapa. Se você os perder, abra o console de administração, acesse Conta, Autenticação de dois fatores e escolha Gerar novos códigos."
 
 # --- Tela de consentimento (auth/consent) ------------------------------------
 
@@ -200,7 +223,7 @@
 "consent.scope.roles.description" = "Quaisquer funções que você tenha e que este aplicativo tenha permissão para ver"
 "consent.scope.offline_access.description" = "Manter o acesso enquanto você estiver ausente, sem pedir de novo"
 "consent.scope.permission_template" = "Permissão {{.permission}} no recurso {{.resource}}"
-"consent.scope.authserver_manage_account.description" = "Gerenciar sua conta por você: alterar seu perfil, telefone, endereço e foto, ver e encerrar suas sessões, e ver e desconectar os aplicativos conectados à sua conta. Alterar seu e-mail, senha ou autenticação de dois fatores ainda exige sua senha."
+"consent.scope.authserver_manage_account.description" = "Gerenciar sua conta por você: alterar seu perfil, telefone, endereço e foto, ver e encerrar suas sessões, ver e esquecer seus navegadores lembrados, e ver e desconectar os aplicativos conectados à sua conta. Alterar seu e-mail, senha ou autenticação de dois fatores ainda exige sua senha."
 
 # --- Confirmação de logout (auth/logout) -------------------------------------
 
@@ -601,6 +624,13 @@
 "adminconsole.sign_in_error.wrong_method.body" = "Este endereço é para onde o servidor de autenticação envia a resposta de um acesso, portanto não pode ser aberto por si só."
 "adminconsole.sign_in_error.start_again" = "Começar de novo"
 "adminconsole.sign_in_error.log_line" = "O log do servidor registra a causa sob este ID de requisição:"
+"adminconsole.sign_in_error.different_user.title" = "Entre com a mesma conta"
+"adminconsole.sign_in_error.different_user.body" = "Para continuar, entre novamente com a mesma conta que está aberta agora. Sua sessão atual não foi alterada."
+"adminconsole.sign_in_error.step_up_retry.title" = "Entre novamente para continuar"
+"adminconsole.sign_in_error.step_up_retry.body" = "Esta página precisa de um novo acesso, e o redirecionamento automático parou para evitar um loop. Tente entrar novamente ou volte à página inicial."
+"adminconsole.sign_in_error.try_again" = "Entrar novamente"
+"adminconsole.step_up.signed_in_again" = "Você entrou novamente. Revise os dados atuais, informe qualquer alteração outra vez e envie a ação de novo."
+"adminconsole.step_up.required" = "Entre novamente para continuar."
 
 "adminconsole.session_ended.message" = "Seu acesso terminou. Entre novamente."
 
@@ -895,13 +925,25 @@
 "adminconsole.account.sessions.modal_confirm_title" = "Encerrar esta sessão?"
 "adminconsole.account.sessions.end_confirm" = "Encerrar a sessão em {{.device}}? Os aplicativos em que você entrou por ele, incluindo os que continuam funcionando em segundo plano, vão pedir que você entre de novo."
 "adminconsole.account.sessions.end_current_confirm" = "Encerrar a sessão em {{.device}}? É o dispositivo que você está usando, então você vai sair. Os aplicativos em que você entrou por ele vão pedir que você entre de novo."
+"adminconsole.account.sessions.live_heading" = "Sessões ativas"
+"adminconsole.account.sessions.jump_to_remembered_browsers" = "Ver navegadores lembrados"
+"adminconsole.account.sessions.remembered_browsers.lead" = "Os nomes do navegador e do sistema operacional são aproximados, e sair pode deixar um navegador lembrado. Esquecer um navegador o remove como base para pular códigos de uso único e para o logon único entre aplicativos no futuro, sem alterar as sessões existentes. Se você perdeu um dispositivo, encerre a sessão dele separadamente."
+"adminconsole.account.sessions.remembered_browsers.back_to_sessions_link" = "Ir para sessões ativas"
+"adminconsole.account.sessions.remembered_browsers.empty" = "Você não tem navegadores lembrados."
+"adminconsole.account.sessions.remembered_browsers.load_error" = "Não foi possível carregar seus navegadores lembrados agora. Suas sessões ativas continuam disponíveis acima."
+"adminconsole.account.sessions.remembered_browsers.modal_confirm_title" = "Esquecer este navegador?"
+"adminconsole.account.sessions.remembered_browsers.modal_confirm_all_title" = "Esquecer todos os navegadores lembrados?"
+"adminconsole.account.sessions.remembered_browsers.forget_confirm" = "Esquecer {{.browser}} lembrado em {{.date}}? Próximos acessos não dependerão desta entrada para pular um código de uso único nem para logon único entre aplicativos. As sessões existentes não são alteradas; se você perdeu este dispositivo, encerre a sessão dele separadamente."
+"adminconsole.account.sessions.remembered_browsers.forget_all_confirm" = "Esquecer todos os seus navegadores lembrados? Próximos acessos não dependerão destas entradas para pular um código de uso único nem para logon único entre aplicativos. As sessões existentes não são alteradas; se você perdeu um dispositivo, encerre a sessão dele separadamente."
+"adminconsole.account.sessions.remembered_browsers.forgotten" = "Navegador lembrado esquecido."
+"adminconsole.account.sessions.remembered_browsers.forgotten_all" = "Todos os navegadores lembrados foram esquecidos."
 
 # --- Account deletion (#783) ------------------------------------------------
 
 "adminconsole.account.delete.page_title" = "Excluir sua conta"
 "adminconsole.account.delete.lead" = "Sua conta {{.appName}} é excluída na hora. Isso não pode ser desfeito."
 "adminconsole.account.delete.deleted_label" = "O que é excluído:"
-"adminconsole.account.delete.deleted" = "seu perfil, endereço de e-mail, telefone e endereço; sua senha, seu autenticador e seus códigos de recuperação; sua foto; seus grupos, permissões e atributos; os consentimentos que você deu a aplicativos; e suas sessões, então você sai de todos os lugares e os aplicativos não podem mais acessar sua conta."
+"adminconsole.account.delete.deleted" = "seu perfil, endereço de e-mail, telefone e endereço; sua senha, seu autenticador e seus códigos de recuperação; sua foto; seus grupos, permissões e atributos; os consentimentos que você deu a aplicativos; seus navegadores lembrados; e suas sessões, então você sai de todos os lugares e os aplicativos não podem mais acessar sua conta."
 "adminconsole.account.delete.kept_label" = "O que não é:"
 "adminconsole.account.delete.kept" = "os registros do log de auditoria sobre sua conta, que a identificam por um ID, e não pelo seu endereço de e-mail, até que o período de retenção da sua organização os remova; os logs do servidor, que podem incluir seu endereço IP; os backups feitos antes de hoje, até serem substituídos; e o que os aplicativos já receberam sobre você, como seu nome e endereço de e-mail. Peça a cada aplicativo que exclua o que guarda."
 "adminconsole.account.delete.field.password" = "Senha"
@@ -920,8 +962,8 @@
 "adminconsole.account.data.page_title" = "Baixar seus dados"
 "adminconsole.account.data.lead" = "Uma cópia dos seus dados em {{.appName}}, em um único arquivo JSON."
 "adminconsole.account.data.included_label" = "O que contém:"
-"adminconsole.account.data.included" = "seu perfil e seus dados de contato; seus grupos e permissões, e os atributos que podem ser passados a aplicativos; os consentimentos que você deu a aplicativos; suas sessões; os aplicativos que ainda podem acessar sua conta, com o endereço IP e o navegador de onde você entrou; os documentos legais que você aceitou; sua foto; e as entradas do log de auditoria sobre sua conta. As alterações feitas por um administrador indicam isso, sem nomeá-lo."
-"adminconsole.account.data.sign_in_again" = "Se você não entrou nos últimos minutos, vai precisar entrar de novo primeiro."
+"adminconsole.account.data.included" = "seu perfil e seus dados de contato; seus grupos e permissões, e os atributos que podem ser passados a aplicativos; os consentimentos que você deu a aplicativos; suas sessões; seus navegadores lembrados; os aplicativos que ainda podem acessar sua conta, com o endereço IP e o navegador de onde você entrou; os documentos legais que você aceitou; sua foto; e as entradas do log de auditoria sobre sua conta. As alterações feitas por um administrador indicam isso, sem nomeá-lo."
+"adminconsole.account.data.sign_in_again" = "Se você não entrou nos últimos minutos, ou se entrou sem usar a autenticação de dois fatores com ela ativada, pode ser necessário entrar de novo primeiro."
 "adminconsole.account.data.signed_in_again" = "Você entrou de novo. Selecione Baixar meus dados para obter seu arquivo."
 "adminconsole.account.data.button" = "Baixar meus dados"
 
@@ -1337,7 +1379,7 @@
 "adminconsole.admin_users.new.create_button" = "Criar usuário"
 
 "adminconsole.admin_users.delete.page_title_prefix" = "Excluir usuário"
-"adminconsole.admin_users.delete.lead" = "Excluir este usuário excluirá também tudo o que está vinculado a ele, incluindo suas permissões, participação em grupos, atributos, consentimentos e sessões. Ele não poderá mais entrar."
+"adminconsole.admin_users.delete.lead" = "Excluir este usuário excluirá também tudo o que está vinculado a ele, incluindo suas permissões, participação em grupos, atributos, consentimentos, sessões e navegadores lembrados. Ele não poderá mais entrar."
 "adminconsole.admin_users.delete.field.subject" = "Subject"
 "adminconsole.admin_users.delete.field.full_name" = "Nome"
 "adminconsole.admin_users.delete.field.email" = "E-mail"
@@ -1468,6 +1510,18 @@
 "adminconsole.admin_users.sessions.ended" = "Sessão encerrada."
 "adminconsole.admin_users.sessions.ended_label" = "Encerrada"
 "adminconsole.admin_users.sessions.empty" = "Este usuário não está conectado em nenhum lugar."
+"adminconsole.admin_users.sessions.live_heading" = "Sessões ativas"
+"adminconsole.admin_users.sessions.jump_to_remembered_browsers" = "Ver navegadores lembrados"
+"adminconsole.admin_users.sessions.remembered_browsers.lead" = "Os nomes do navegador e do sistema operacional são aproximados, e sair pode deixar um navegador lembrado. Esquecer um navegador o remove como base para pular códigos de uso único e para o logon único entre clientes no futuro, sem alterar as sessões existentes. Em caso de dispositivo perdido, encerre a sessão dele separadamente."
+"adminconsole.admin_users.sessions.remembered_browsers.back_to_sessions_link" = "Ir para sessões ativas"
+"adminconsole.admin_users.sessions.remembered_browsers.empty" = "Este usuário não tem navegadores lembrados."
+"adminconsole.admin_users.sessions.remembered_browsers.load_error" = "Não foi possível carregar os navegadores lembrados deste usuário agora. As sessões ativas continuam disponíveis acima."
+"adminconsole.admin_users.sessions.remembered_browsers.modal_confirm_title" = "Esquecer este navegador?"
+"adminconsole.admin_users.sessions.remembered_browsers.modal_confirm_all_title" = "Esquecer todos os navegadores lembrados?"
+"adminconsole.admin_users.sessions.remembered_browsers.forget_confirm" = "Esquecer {{.browser}} lembrado em {{.date}}? Próximos acessos não dependerão desta entrada para pular um código de uso único nem para logon único entre clientes. As sessões existentes não são alteradas; em caso de dispositivo perdido, encerre a sessão dele separadamente."
+"adminconsole.admin_users.sessions.remembered_browsers.forget_all_confirm" = "Esquecer todos os navegadores lembrados deste usuário? Próximos acessos não dependerão destas entradas para pular um código de uso único nem para logon único entre clientes. As sessões existentes não são alteradas; em caso de dispositivo perdido, encerre a sessão dele separadamente."
+"adminconsole.admin_users.sessions.remembered_browsers.forgotten" = "Navegador lembrado esquecido."
+"adminconsole.admin_users.sessions.remembered_browsers.forgotten_all" = "Todos os navegadores lembrados foram esquecidos."
 
 "adminconsole.admin_users.attributes.modal_remove_title" = "Remover este atributo?"
 "adminconsole.admin_users.attributes.removed_label" = "Removido"
@@ -1755,8 +1809,8 @@
 "adminconsole.admin_roles.new.preset.empty" = "Função vazia"
 "adminconsole.admin_roles.new.preset.empty_hint" = "Sem permissões iniciais. Adicione-as na aba Permissões."
 "adminconsole.admin_roles.new.preset.user_support" = "Suporte a usuários"
-"adminconsole.admin_roles.new.preset.user_support_hint" = "Localizar usuários, redefinir senhas, remover a autenticação de dois fatores, encerrar sessões e ativar ou desativar contas."
-"adminconsole.admin_roles.new.preset.user_support_description" = "Ajudar usuários com senhas, autenticação de dois fatores e sessões."
+"adminconsole.admin_roles.new.preset.user_support_hint" = "Localizar usuários, redefinir senhas, remover a autenticação de dois fatores, encerrar sessões, esquecer navegadores lembrados e ativar ou desativar contas."
+"adminconsole.admin_roles.new.preset.user_support_description" = "Ajudar usuários com senhas, autenticação de dois fatores, sessões e navegadores lembrados."
 "adminconsole.admin_roles.new.preset.access_manager" = "Gestor de acesso"
 "adminconsole.admin_roles.new.preset.access_manager_hint" = "Ler usuários, conceder permissões de aplicativos e funções a usuários e a grupos sem clientes, e gerenciar a participação de usuários em grupos."
 "adminconsole.admin_roles.new.preset.access_manager_description" = "Ler usuários, conceder permissões e funções e gerenciar usuários em grupos."

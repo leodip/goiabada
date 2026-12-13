@@ -88,7 +88,7 @@ func TestHandleSessionsPost_AlwaysSendsTheCap(t *testing.T) {
 					"keepSignedInMaxLifetimeInSeconds": {"2592000"},
 				}))
 			w := httptest.NewRecorder()
-			HandleSessionsPost(httpHelper, newSettingsTestStore(), apiClient, consoleBaseURL).ServeHTTP(w, req)
+			HandleSessionsPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(w, req)
 
 			assert.Equal(t, http.StatusFound, w.Code)
 			require.NotNil(t, apiClient.sent)
@@ -135,7 +135,7 @@ func TestHandleSessionsPost_RefusesAValueThatIsNotAWholeNumberAtItsField(t *test
 
 				req := handlertest.Request(http.MethodPost, "/admin/settings/sessions",
 					handlertest.WithAccessToken(), handlertest.WithForm(form))
-				HandleSessionsPost(httpHelper, newSettingsTestStore(), apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+				HandleSessionsPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 				assert.Nil(t, apiClient.sent, "nothing is sent")
 				bind := handlertest.Bind(t, httpHelper)
@@ -169,7 +169,7 @@ func TestHandleSessionsPost_ARefusedSaveRedrawsTheCapAsEntered(t *testing.T) {
 			"keepSignedInIdleTimeoutInSeconds": {"172800"},
 			"keepSignedInMaxLifetimeInSeconds": {"1209600"},
 		}))
-	HandleSessionsPost(httpHelper, newSettingsTestStore(), apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+	HandleSessionsPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 	require.NotNil(t, bind)
 	assert.Equal(t, refusal, bind["error"])
@@ -202,7 +202,7 @@ func TestHandleSessionsPost_SendsTheKeepSignedInModeChosen(t *testing.T) {
 					"keepSignedInMaxLifetimeInSeconds": {"2592000"},
 				}))
 			w := httptest.NewRecorder()
-			HandleSessionsPost(httpHelper, newSettingsTestStore(), apiClient, consoleBaseURL).ServeHTTP(w, req)
+			HandleSessionsPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(w, req)
 
 			assert.Equal(t, http.StatusFound, w.Code)
 			require.NotNil(t, apiClient.sent)
@@ -229,7 +229,7 @@ func TestHandleSessionsPost_ARefusedKeepSignedInIsMarkedAtItsRadioButtons(t *tes
 			"keepSignedInIdleTimeoutInSeconds": {"604800"},
 			"keepSignedInMaxLifetimeInSeconds": {"2592000"},
 		}))
-	HandleSessionsPost(httpHelper, newSettingsTestStore(), apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+	HandleSessionsPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 	require.NotNil(t, apiClient.sent)
 	assert.Empty(t, apiClient.sent.KeepSignedIn, "no mode is chosen for the administrator")
@@ -274,7 +274,7 @@ func TestHandleSessionsPost_MapsEachKeptLifetimeRefusalToItsField(t *testing.T) 
 					"keepSignedInIdleTimeoutInSeconds": {"604800"},
 					"keepSignedInMaxLifetimeInSeconds": {"2592000"},
 				}))
-			HandleSessionsPost(httpHelper, newSettingsTestStore(), apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+			HandleSessionsPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 			bind := handlertest.Bind(t, httpHelper)
 			assert.Equal(t, "Refused.", bind["error"])

@@ -45,6 +45,7 @@
 "common.button.cancel" = "Отмена"
 "common.button.ok" = "ОК"
 "common.button.home" = "Перейти на главную страницу"
+"common.button.retry" = "Повторить"
 "common.field.email" = "Электронная почта"
 "common.field.password" = "Пароль"
 "common.field.password_confirmation" = "Подтверждение пароля"
@@ -126,6 +127,27 @@
 "common.since.day.few" = "{{.count}} дня назад"
 "common.since.day.many" = "{{.count}} дней назад"
 "common.since.day.other" = "{{.count}} дня назад"
+
+# --- Session device categories -----------------------------------------------
+"common.device.desktop" = "Компьютер"
+"common.device.mobile" = "Мобильное устройство"
+"common.device.tablet" = "Планшет"
+"common.device.unknown" = "Неизвестно"
+
+# --- Remembered browsers -----------------------------------------------------
+
+"common.remembered_browser.heading" = "Запомненные браузеры"
+"common.remembered_browser.unknown_browser" = "Неизвестный браузер"
+"common.remembered_browser.unknown_os" = "Неизвестная ОС"
+"common.remembered_browser.label" = "{{.browser}} ({{.os}})"
+"common.remembered_browser.action_target" = "{{.browser}}, {{.date}}"
+"common.remembered_browser.never" = "Никогда"
+"common.remembered_browser.col_browser" = "Браузер"
+"common.remembered_browser.col_remembered" = "Запомнен"
+"common.remembered_browser.col_last_used" = "Последнее использование"
+"common.remembered_browser.col_expires" = "Истекает"
+"common.remembered_browser.forget_button" = "Забыть"
+"common.remembered_browser.forget_all_button" = "Забыть все"
 
 # --- Login page (auth/pwd) ---------------------------------------------------
 
@@ -221,6 +243,7 @@
 "auth.otp_enrollment.copy_failed" = "Не удалось скопировать"
 "auth.otp_enrollment.copy_failed_status" = "Не удалось скопировать ключ. Он выделен, поэтому вы можете скопировать его сами."
 "auth.otp_enrollment.step3" = "Введите 6-значный код, который показывает приложение."
+"auth.otp_enrollment.recovery_codes_hint" = "Коды восстановления показываются только один раз после этого шага. Если вы их пропустите, откройте консоль администратора, перейдите в раздел «Аккаунт», «Двухфакторная аутентификация» и выберите «Получить новые коды восстановления»."
 
 # --- Consent screen (auth/consent) ------------------------------------------
 
@@ -243,7 +266,7 @@
 "consent.scope.roles.description" = "Роли, которые у вас есть и которые разрешено видеть этому приложению"
 "consent.scope.offline_access.description" = "Сохранять доступ, пока вас нет, не спрашивая вас снова"
 "consent.scope.permission_template" = "Разрешение {{.permission}} на ресурс {{.resource}}"
-"consent.scope.authserver_manage_account.description" = "Управлять аккаунтом от вашего имени: изменять профиль, телефон, адрес и фото, просматривать сеансы и завершать их, просматривать и отключать приложения, подключенные к аккаунту. Для изменения адреса электронной почты, пароля или двухфакторной аутентификации по-прежнему нужен ваш пароль."
+"consent.scope.authserver_manage_account.description" = "Управлять аккаунтом от вашего имени: изменять профиль, телефон, адрес и фото, просматривать сеансы и завершать их, просматривать запомненные браузеры и забывать их, просматривать и отключать приложения, подключенные к аккаунту. Для изменения адреса электронной почты, пароля или двухфакторной аутентификации по-прежнему нужен ваш пароль."
 
 # --- Logout confirmation (auth/logout) --------------------------------------
 
@@ -663,6 +686,13 @@
 "adminconsole.sign_in_error.wrong_method.body" = "Этот адрес принимает ответ сервера аутентификации на вход, передаваемый методом POST, поэтому его нельзя открыть напрямую."
 "adminconsole.sign_in_error.start_again" = "Начать заново"
 "adminconsole.sign_in_error.log_line" = "Журнал сервера записывает причину под этим ID запроса:"
+"adminconsole.sign_in_error.different_user.title" = "Войдите в ту же учетную запись"
+"adminconsole.sign_in_error.different_user.body" = "Чтобы продолжить, войдите снова в ту же учетную запись, которая сейчас открыта. Ваш текущий сеанс не изменился."
+"adminconsole.sign_in_error.step_up_retry.title" = "Войдите снова, чтобы продолжить"
+"adminconsole.sign_in_error.step_up_retry.body" = "Этой странице нужен повторный вход, и автоматическое перенаправление остановлено, чтобы избежать цикла. Попробуйте войти снова или вернитесь на главную страницу."
+"adminconsole.sign_in_error.try_again" = "Войти снова"
+"adminconsole.step_up.signed_in_again" = "Вы вошли снова. Проверьте текущие данные, введите изменения заново и повторите действие."
+"adminconsole.step_up.required" = "Войдите снова, чтобы продолжить."
 
 # The admin API refused the console's access token (#427 decision 17): the home page's one-time
 # notice, and the description an AJAX request is answered with.
@@ -964,13 +994,25 @@
 "adminconsole.account.sessions.modal_confirm_title" = "Завершить этот сеанс?"
 "adminconsole.account.sessions.end_confirm" = "Завершить сеанс на устройстве {{.device}}? Приложения, в которые вы вошли с него, включая работающие в фоне, попросят вас войти снова."
 "adminconsole.account.sessions.end_current_confirm" = "Завершить сеанс на устройстве {{.device}}? Это устройство, которым вы пользуетесь, поэтому будет выполнен выход. Приложения, в которые вы вошли с него, попросят вас войти снова."
+"adminconsole.account.sessions.live_heading" = "Активные сеансы"
+"adminconsole.account.sessions.jump_to_remembered_browsers" = "Перейти к запомненным браузерам"
+"adminconsole.account.sessions.remembered_browsers.lead" = "Названия браузера и операционной системы приблизительны, а выход из аккаунта может оставить браузер запомненным. Если забыть браузер, он перестанет служить основанием для пропуска одноразовых кодов и единого входа в приложения, а существующие сеансы останутся без изменений. Если устройство утеряно, завершите его сеанс отдельно."
+"adminconsole.account.sessions.remembered_browsers.back_to_sessions_link" = "Перейти к активным сеансам"
+"adminconsole.account.sessions.remembered_browsers.empty" = "У вас нет запомненных браузеров."
+"adminconsole.account.sessions.remembered_browsers.load_error" = "Сейчас не удалось загрузить запомненные браузеры. Ваши активные сеансы по-прежнему доступны выше."
+"adminconsole.account.sessions.remembered_browsers.modal_confirm_title" = "Забыть этот браузер?"
+"adminconsole.account.sessions.remembered_browsers.modal_confirm_all_title" = "Забыть все запомненные браузеры?"
+"adminconsole.account.sessions.remembered_browsers.forget_confirm" = "Забыть браузер {{.browser}}, запомненный {{.date}}? При следующих входах эта запись не будет использоваться для пропуска одноразового кода или единого входа в приложения. Существующие сеансы останутся без изменений; если это устройство утеряно, завершите его сеанс отдельно."
+"adminconsole.account.sessions.remembered_browsers.forget_all_confirm" = "Забыть все ваши запомненные браузеры? При следующих входах эти записи не будут использоваться для пропуска одноразового кода или единого входа в приложения. Существующие сеансы останутся без изменений; если устройство утеряно, завершите его сеанс отдельно."
+"adminconsole.account.sessions.remembered_browsers.forgotten" = "Запомненный браузер забыт."
+"adminconsole.account.sessions.remembered_browsers.forgotten_all" = "Все запомненные браузеры забыты."
 
 # --- Account deletion (#783) ------------------------------------------------
 
 "adminconsole.account.delete.page_title" = "Удаление аккаунта"
 "adminconsole.account.delete.lead" = "Ваш аккаунт {{.appName}} удаляется сразу. Это действие нельзя отменить."
 "adminconsole.account.delete.deleted_label" = "Что удаляется:"
-"adminconsole.account.delete.deleted" = "ваш профиль, адрес электронной почты, телефон и адрес; пароль, аутентификатор и коды восстановления; фото; группы, разрешения и атрибуты; согласия, которые вы дали приложениям; и ваши сеансы, поэтому выход будет выполнен везде, а приложения больше не смогут получить доступ к вашему аккаунту."
+"adminconsole.account.delete.deleted" = "ваш профиль, адрес электронной почты, телефон и адрес; пароль, аутентификатор и коды восстановления; фото; группы, разрешения и атрибуты; согласия, которые вы дали приложениям; запомненные браузеры; и ваши сеансы, поэтому выход будет выполнен везде, а приложения больше не смогут получить доступ к вашему аккаунту."
 "adminconsole.account.delete.kept_label" = "Что не удаляется:"
 "adminconsole.account.delete.kept" = "записи журнала аудита о вашем аккаунте, которые указывают его по ID, а не по адресу электронной почты, пока их не удалит срок хранения вашей организации; журналы сервера, в которых может быть ваш IP-адрес; резервные копии, сделанные до сегодняшнего дня, пока их не заменят; и то, что приложения уже получили о вас, например имя и адрес электронной почты. Попросите каждое приложение удалить то, что у него хранится."
 "adminconsole.account.delete.field.password" = "Пароль"
@@ -989,8 +1031,8 @@
 "adminconsole.account.data.page_title" = "Скачать ваши данные"
 "adminconsole.account.data.lead" = "Копия ваших данных в {{.appName}} в одном файле JSON."
 "adminconsole.account.data.included_label" = "Что в нем:"
-"adminconsole.account.data.included" = "ваш профиль и контактные данные; группы и разрешения, а также атрибуты, которые могут передаваться приложениям; согласия, которые вы дали приложениям; сеансы; приложения, которые еще могут получить доступ к вашему аккаунту, с IP-адресом и браузером, с которых вы вошли; принятые вами юридические документы; фото; и записи журнала аудита о вашем аккаунте. Для изменений, сделанных администратором, указано, что их внес администратор, без указания его имени."
-"adminconsole.account.data.sign_in_again" = "Если вы не входили в последние несколько минут, сначала нужно будет войти снова."
+"adminconsole.account.data.included" = "ваш профиль и контактные данные; группы и разрешения, а также атрибуты, которые могут передаваться приложениям; согласия, которые вы дали приложениям; сеансы; запомненные браузеры; приложения, которые еще могут получить доступ к вашему аккаунту, с IP-адресом и браузером, с которых вы вошли; принятые вами юридические документы; фото; и записи журнала аудита о вашем аккаунте. Для изменений, сделанных администратором, указано, что их внес администратор, без указания его имени."
+"adminconsole.account.data.sign_in_again" = "Если вы не входили в последние несколько минут или вошли без двухфакторной аутентификации при ее включении, сначала может потребоваться войти снова."
 "adminconsole.account.data.signed_in_again" = "Вход выполнен снова. Выберите «Скачать мои данные», чтобы получить файл."
 "adminconsole.account.data.button" = "Скачать мои данные"
 
@@ -1433,7 +1475,7 @@
 "adminconsole.admin_users.new.create_button" = "Создать пользователя"
 
 "adminconsole.admin_users.delete.page_title_prefix" = "Удаление пользователя"
-"adminconsole.admin_users.delete.lead" = "Вместе с этим пользователем будет удалено все, что с ним связано, включая его разрешения, членство в группах, атрибуты, согласия и сеансы. Он больше не сможет войти."
+"adminconsole.admin_users.delete.lead" = "Вместе с этим пользователем будет удалено все, что с ним связано, включая его разрешения, членство в группах, атрибуты, согласия, сеансы и запомненные браузеры. Он больше не сможет войти."
 "adminconsole.admin_users.delete.field.subject" = "Subject"
 "adminconsole.admin_users.delete.field.full_name" = "Имя"
 "adminconsole.admin_users.delete.field.email" = "Электронная почта"
@@ -1568,6 +1610,18 @@
 "adminconsole.admin_users.sessions.ended" = "Сеанс завершен."
 "adminconsole.admin_users.sessions.ended_label" = "Завершен"
 "adminconsole.admin_users.sessions.empty" = "Этот пользователь нигде не выполнил вход."
+"adminconsole.admin_users.sessions.live_heading" = "Активные сеансы"
+"adminconsole.admin_users.sessions.jump_to_remembered_browsers" = "Перейти к запомненным браузерам"
+"adminconsole.admin_users.sessions.remembered_browsers.lead" = "Названия браузера и операционной системы приблизительны, а выход из аккаунта может оставить браузер запомненным. Если забыть браузер, он перестанет служить основанием для пропуска одноразовых кодов и единого входа между клиентами, а существующие сеансы останутся без изменений. Если устройство утеряно, завершите его сеанс отдельно."
+"adminconsole.admin_users.sessions.remembered_browsers.back_to_sessions_link" = "Перейти к активным сеансам"
+"adminconsole.admin_users.sessions.remembered_browsers.empty" = "У этого пользователя нет запомненных браузеров."
+"adminconsole.admin_users.sessions.remembered_browsers.load_error" = "Сейчас не удалось загрузить запомненные браузеры этого пользователя. Активные сеансы по-прежнему доступны выше."
+"adminconsole.admin_users.sessions.remembered_browsers.modal_confirm_title" = "Забыть этот браузер?"
+"adminconsole.admin_users.sessions.remembered_browsers.modal_confirm_all_title" = "Забыть все запомненные браузеры?"
+"adminconsole.admin_users.sessions.remembered_browsers.forget_confirm" = "Забыть браузер {{.browser}}, запомненный {{.date}}? При следующих входах эта запись не будет использоваться для пропуска одноразового кода или единого входа между клиентами. Существующие сеансы останутся без изменений; если устройство утеряно, завершите его сеанс отдельно."
+"adminconsole.admin_users.sessions.remembered_browsers.forget_all_confirm" = "Забыть все запомненные браузеры этого пользователя? При следующих входах эти записи не будут использоваться для пропуска одноразового кода или единого входа между клиентами. Существующие сеансы останутся без изменений; если устройство утеряно, завершите его сеанс отдельно."
+"adminconsole.admin_users.sessions.remembered_browsers.forgotten" = "Запомненный браузер забыт."
+"adminconsole.admin_users.sessions.remembered_browsers.forgotten_all" = "Все запомненные браузеры забыты."
 
 # --- Admin users (attributes, permissions, groups) --------------------------
 
@@ -1861,8 +1915,8 @@
 "adminconsole.admin_roles.new.preset.empty" = "Пустая роль"
 "adminconsole.admin_roles.new.preset.empty_hint" = "Без начальных разрешений. Добавьте их на вкладке Разрешения."
 "adminconsole.admin_roles.new.preset.user_support" = "Поддержка пользователей"
-"adminconsole.admin_roles.new.preset.user_support_hint" = "Поиск пользователей, сброс паролей, отключение двухфакторной аутентификации, завершение сеансов и включение или отключение учетных записей."
-"adminconsole.admin_roles.new.preset.user_support_description" = "Помощь пользователям с паролями, двухфакторной аутентификацией и сеансами."
+"adminconsole.admin_roles.new.preset.user_support_hint" = "Поиск пользователей, сброс паролей, отключение двухфакторной аутентификации, завершение сеансов, сброс запомненных браузеров и включение или отключение учетных записей."
+"adminconsole.admin_roles.new.preset.user_support_description" = "Помощь с паролями, двухфакторной аутентификацией, сеансами и запомненными браузерами."
 "adminconsole.admin_roles.new.preset.access_manager" = "Управление доступом"
 "adminconsole.admin_roles.new.preset.access_manager_hint" = "Просмотр пользователей, выдача разрешений приложений и ролей пользователям и группам без клиентов, а также управление участием пользователей в группах."
 "adminconsole.admin_roles.new.preset.access_manager_description" = "Просмотр пользователей, выдача разрешений и ролей, управление пользователями в группах."

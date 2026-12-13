@@ -164,7 +164,7 @@ func TestAdminGroupHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsConte
 		{
 			name: "HandleNewPost",
 			build: func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
-				return HandleNewPost(h, c, consoleBaseURL)
+				return HandleNewPost(h, c, nil, consoleBaseURL)
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/groups/new",
 				handlertest.WithAccessToken(),
@@ -189,7 +189,7 @@ func TestAdminGroupHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsConte
 		{
 			name: "HandleSettingsPost",
 			build: func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
-				return HandleSettingsPost(h, nil, c, consoleBaseURL)
+				return HandleSettingsPost(h, nil, c, nil, consoleBaseURL)
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/groups/5/settings",
 				handlertest.WithAccessToken(), handlertest.WithPathValue("groupId", "5"),
@@ -206,7 +206,7 @@ func TestAdminGroupHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsConte
 		{
 			name: "HandleDeletePost",
 			build: func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
-				return HandleDeletePost(h, c, consoleBaseURL)
+				return HandleDeletePost(h, c, nil, consoleBaseURL)
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/groups/5/delete",
 				handlertest.WithAccessToken(), handlertest.WithPathValue("groupId", "5"),
@@ -239,7 +239,7 @@ func TestAdminGroupHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsConte
 		{
 			name: "HandleMembersAddPost",
 			build: func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
-				return HandleMembersAddPost(h, c)
+				return HandleMembersAddPost(h, c, nil, "")
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/groups/5/members/add?userId=42",
 				handlertest.WithAccessToken(), handlertest.WithPathValue("groupId", "5")),
@@ -247,7 +247,7 @@ func TestAdminGroupHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsConte
 		{
 			name: "HandleMembersRemoveUserPost",
 			build: func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
-				return HandleMembersRemoveUserPost(h, c)
+				return HandleMembersRemoveUserPost(h, c, nil, "")
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/groups/5/members/42/remove",
 				handlertest.WithAccessToken(),
@@ -272,7 +272,7 @@ func TestAdminGroupHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsConte
 		{
 			name: "HandleClientMembersAddPost",
 			build: func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
-				return HandleClientMembersAddPost(h, c)
+				return HandleClientMembersAddPost(h, c, nil, "")
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/groups/5/members/clients/add?clientId=13",
 				handlertest.WithAccessToken(), handlertest.WithPathValue("groupId", "5")),
@@ -280,7 +280,7 @@ func TestAdminGroupHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsConte
 		{
 			name: "HandleClientMembersRemovePost",
 			build: func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
-				return HandleClientMembersRemovePost(h, c)
+				return HandleClientMembersRemovePost(h, c, nil, "")
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/groups/5/members/clients/remove/13",
 				handlertest.WithAccessToken(),
@@ -289,7 +289,7 @@ func TestAdminGroupHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsConte
 		{
 			name: "HandlePermissionsPost",
 			build: func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
-				return HandlePermissionsPost(h, nil, c)
+				return HandlePermissionsPost(h, nil, c, nil, "")
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/groups/5/permissions",
 				handlertest.WithAccessToken(),
@@ -307,7 +307,7 @@ func TestAdminGroupHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsConte
 		{
 			name: "HandleAttributesRemovePost",
 			build: func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
-				return HandleAttributesRemovePost(h, c)
+				return HandleAttributesRemovePost(h, c, nil, "")
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/groups/5/attributes/11/remove",
 				handlertest.WithAccessToken(),
@@ -324,7 +324,7 @@ func TestAdminGroupHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsConte
 		{
 			name: "HandleAttributesAddPost",
 			build: func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
-				return HandleAttributesAddPost(h, c)
+				return HandleAttributesAddPost(h, c, nil, "")
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/groups/5/attributes/add",
 				handlertest.WithAccessToken(), handlertest.WithPathValue("groupId", "5"),
@@ -342,7 +342,7 @@ func TestAdminGroupHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsConte
 		{
 			name: "HandleAttributesEditPost",
 			build: func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
-				return HandleAttributesEditPost(h, c)
+				return HandleAttributesEditPost(h, c, nil, "")
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/groups/5/attributes/11/edit",
 				handlertest.WithAccessToken(),

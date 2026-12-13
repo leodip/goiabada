@@ -114,12 +114,12 @@ No entry records a user's email address. An entry about one records `email_diges
 
 | Key | Meaning |
 |---|---|
-| `actor_source` | What triggered a remembered-browser event when no API token made it: `sign_in` for a browser sign-in. |
+| `actor_source` | What kind of actor caused a remembered-browser change: `self` (Account API), `administrator` (user-bound Admin API, even on oneself), `client` (client credentials), `recovery_command` (the `recover` command), `password_reset` (tokenless password reset) or `sign_in` (browser sign-in, including replacement and eviction). |
 | `added_client_ids` | The row ids of the clients a save of a legal document's apps added. |
 | `added_groups` | The groups (`id` and `group_identifier`) added to new-user defaults by `updated_new_user_defaults`. |
 | `added_resource_ids` | The row ids of the resources a save of a client's introspection resources added. |
 | `added_roles` | The roles (`id` and `role_identifier`) added to new-user defaults by `updated_new_user_defaults`. |
-| `affected_count` | How many remembered-browser entries a `remembered_browser_created`, `remembered_browser_used` or `remembered_browser_forgotten` event affected, always a positive count. |
+| `affected_count` | How many remembered-browser entries a committed remembered-browser event created, used, forgot or shortened (always at least 1). |
 | `allow_remembered_browser` | The client's saved remembered-browser participation choice: directly on `created_client`, and under `old` and `new` on `updated_client_settings`. |
 | `allowed` | Whether the client may now ask for the administrative scopes. |
 | `appearance` | A brand's appearance after the save: `auto`, `light` or `dark`. |
@@ -174,7 +174,7 @@ No entry records a user's email address. An entry about one records `email_diges
 | `hide_app_name` | Whether a brand hides the app name's text beside its logo, after the save. |
 | `include_open_id_connect_claims_in_access_token` | Under `old` and `new`: whether OpenID Connect claims go in access tokens by default. |
 | `include_open_id_connect_claims_in_id_token` | Under `old` and `new`: whether OpenID Connect claims go in ID tokens by default. |
-| `initiating_user_id` | On `remembered_browser_forgotten` with `reason` `replaced`, the row id of the different user whose sign-in replaced the displaced owner's remembered browser. Left out on same-user replacement and stripped from user data downloads. |
+| `initiating_user_id` | On `remembered_browser_forgotten` with `reason` `replaced`, the row id of the different user whose sign-in replaced the displaced owner's remembered browser on the same browser. Left out on same-user replacement and stripped from personal-data downloads. |
 | `ip` | The client's IP address, as the auth server resolved it. On `rate_limit_exceeded`, the block the limiter counts: the address for IPv4, its /64 for IPv6. |
 | `is_public` | Whether a client that registered itself is public, with no secret. |
 | `issue_access_token` | Whether the implicit flow issued an access token. |
@@ -209,7 +209,7 @@ No entry records a user's email address. An entry about one records `email_diges
 | `preserved_session_identifier` | The session a password change kept, the one the user changed it from. Empty when none was kept. |
 | `previous_session_identifier` | The session of the other user that a sign-in on the same browser ended. |
 | `previous_user_id` | The user whose session a sign-in on the same browser ended. |
-| `reason` | Why a link was refused, such as `code_expired`, why sessions and tokens were revoked, such as `account_disabled` or `two_factor_enabled`, why a session was deleted, such as `signed_out`, why a remembered browser was created, used or forgotten (`opt_in`, `code_skipped`, `replaced` or `evicted`), that a refused authenticator code matched the next 30-second step (`clock_ahead`), or that a capped per-email rate limiter refused an uncounted address because its current window is full (`limiter_full`). |
+| `reason` | Why a link was refused, such as `code_expired`, why sessions and tokens were revoked, such as `account_disabled` or `two_factor_enabled`, why a session was deleted, such as `signed_out`, why remembered browsers changed, such as `opt_in`, `code_skipped`, `replaced`, `evicted`, `forgotten`, `forgotten_all`, `policy_disabled` or `policy_shortened`, that a refused authenticator code matched the next 30-second step (`clock_ahead`), or that a capped per-email rate limiter refused an uncounted address because its current window is full (`limiter_full`). |
 | `reencrypted` | How many stored secrets a run of the `reencrypt` command re-encrypted to the current AES key. |
 | `refresh_token_jti` | The `jti` of the refresh token issued. |
 | `refresh_token_offline_idle_timeout_in_seconds` | Under `old` and `new`: the default idle timeout of an offline refresh token, in seconds. |
@@ -304,9 +304,6 @@ This is every event the auth server writes, grouped by what raises it. The viewe
 | `started_new_user_session` | A user signed in and a new session was created for them. |
 | `bumped_user_session` | A user's existing session was reused and kept alive, by single sign-on, a `prompt=none` request or a refresh token grant. |
 | `cross_user_session_replaced` | A user signed in on a browser that still held another user's session, so that session was ended. |
-| `remembered_browser_created` | A user opted to remember a browser during an authenticator sign-in. Carries `actor_source` (`sign_in`), `user_id`, `reason` (`opt_in`), `affected_count` and `client_id`, with no `logged_in_user`, cross-owner link, entry handle, label, session id or secret material. |
-| `remembered_browser_used` | A remembered browser skipped the authenticator code step after a fresh password sign-in. Carries `actor_source` (`sign_in`), `user_id`, `reason` (`code_skipped`), `affected_count` and `client_id`, with no `logged_in_user`, entry handle, label, session id or secret material. Single sign-on reuse writes `bumped_user_session`, not this event. |
-| `remembered_browser_forgotten` | One or more remembered-browser entries were removed. During sign-in, written per affected owner and cause for committed predecessor replacement (`replaced`) or cap eviction (`evicted`), carrying `actor_source` (`sign_in`), `user_id` (the displaced or affected owner), `reason`, `affected_count`, `client_id` and, on cross-user replacement only, `initiating_user_id` (stripped from user data downloads), with no `logged_in_user`, entry handle, label, session id or secret material. |
 | `accepted_legal_document` | A user accepted a legal document at sign-in. One entry per document, naming its version. |
 | `declined_legal_documents` | A user declined the legal documents asked at sign-in, and the app was told `access_denied`. Nothing is stored. |
 | `saved_consent` | A user approved a client's consent screen, and the scopes they granted were saved. |
@@ -327,6 +324,17 @@ This is every event the auth server writes, grouped by what raises it. The viewe
 | `terminated_user_session` | A session was ended by an administrator, by its own user, or by another user signing in on the same browser, and its codes and refresh tokens were revoked. |
 | `sent_logout_token` | The auth server sent a logout token to an app's [back-channel logout URI](/concepts/clients/#back-channel-logout), telling it a user's session ended. It's written once the delivery finishes, so its `outcome` and `attempts` say whether the app was told. A delivery dropped because too many were already running writes none. |
 | `revoked_user_auth_state` | A user's password was reset or changed, the user was disabled, or the `recover` command recovered the user, so their sessions and refresh tokens were revoked. A user changing their own password keeps the session they did it from. |
+
+### Remembered browsers
+
+Remembered-browser events record committed changes without storing browser management IDs, labels, session identifiers, cookies, digests or raw user agents. Listing, unchanged saves, no-ops and background cleanup write none. Management, policy and user-wide security removals are produced today; the sign-in events (`remembered_browser_created`, `remembered_browser_used`, and the `replaced` and `evicted` reasons) are reserved in the audit catalog and not yet emitted by sign-in.
+
+| Event | Meaning |
+|---|---|
+| `remembered_browser_created` | Reserved for sign-in (not yet emitted in normal builds): a browser remembered after an explicit opt-in sign-in (`reason` `opt_in`). Carries `user_id`, `client_id`, `actor_source` (`sign_in`), `reason` and `affected_count`, with no `logged_in_user` or cross-owner link. |
+| `remembered_browser_used` | Reserved for sign-in (not yet emitted in normal builds): a remembered browser skipping a two-factor authenticator code during a new sign-in (`reason` `code_skipped`; single sign-on reuse writes `bumped_user_session`, not this event). Carries `user_id`, `client_id`, `actor_source` (`sign_in`), `reason` and `affected_count`, with no `logged_in_user`. |
+| `remembered_browser_forgotten` | One or more remembered browsers were removed: one (`forgotten`), all for a user (`forgotten_all`), globally when the policy was turned off (`policy_disabled`, with no `user_id`), or by a user-wide security change (`password_change`, `password_reset`, `admin_password_set`, `account_disabled`, `recovery_command`, `authenticator_removed`, `account_deleted` or `user_revoked`); the `replaced` and `evicted` reasons are reserved for sign-in (not yet emitted in normal builds). Written only when at least one row was removed. Carries `reason`, `affected_count`, `actor_source` and, where applicable, `user_id`, `logged_in_user`, `client_id`, `command` or, on cross-user replacement only, `initiating_user_id` (stripped from personal-data downloads). |
+| `remembered_browser_expiry_shortened` | Shortening the global remembered-browser lifetime capped the expiry of at least one remembered browser (`reason` `policy_shortened`). Carries `reason`, `affected_count`, `actor_source` and `logged_in_user`, with no `user_id`. |
 
 ### Tokens
 
@@ -516,7 +524,7 @@ These come from the Account API, which users reach through the admin console's a
 | `updated_general_settings` | An administrator saved the **General** settings. |
 | `updated_new_user_defaults` | An administrator saved the new-user default roles and groups. `added_roles`, `removed_roles`, `added_groups` and `removed_groups` list the IDs and identifiers of what was added and removed. |
 | `updated_sessions_settings` | An administrator changed the session settings: the idle timeout, the maximum lifetime, the most sessions one user can hold, whether users stay signed in after the browser closes, or the kept-signed-in lifetimes. The entry holds the old and the new values. |
-| `updated_remember_browser_settings` | An administrator saved the remembered-browser settings (`enabled` and `lifetime_days`). The entry holds the old and the new values. |
+| `updated_remember_browser_settings` | An administrator saved the remembered-browser settings (`enabled` and `lifetime_days`). The entry holds the old and the new values. When the save deletes stored remembered browsers or caps their expiries, a global `remembered_browser_forgotten` or `remembered_browser_expiry_shortened` summary is written beside it. |
 | `updated_tokens_settings` | An administrator changed the default token settings. The entry holds the old and the new values. |
 | `updated_smtp_settings` | An administrator changed the **Email** settings, including turning email on or off. |
 | `sent_test_email` | An administrator sent a test email, from the **Email** settings or of an email template, and the mail server accepted it. The entry names the email template, `test` for the settings' test email, and the language it was sent in. |

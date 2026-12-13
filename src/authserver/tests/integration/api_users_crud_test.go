@@ -3,15 +3,19 @@ package integration
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
 	"strconv"
 	"testing"
+	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/builtin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -556,10 +560,11 @@ func TestAPIUserEnabledPut_InvalidRequestBody(t *testing.T) {
 
 // TestAPIUserDelete tests the DELETE /api/v1/admin/users/{id} endpoint
 func TestAPIUserDelete_Success(t *testing.T) {
+	requireDatabaseAuditLogs(t)
 	// Setup: Create admin client and get access token
-	accessToken, _ := createAdminClientWithToken(t)
+	accessToken, adminClient := createAdminClientWithToken(t)
 
-	// Setup: Create test user
+	// Setup: Create test user and bystander with remembered browsers
 	testUser := &record.User{
 		Subject:       fake.UUID(),
 		Enabled:       true,
@@ -570,10 +575,33 @@ func TestAPIUserDelete_Success(t *testing.T) {
 	}
 	err := database.CreateUser(context.Background(), nil, testUser)
 	require.NoError(t, err)
+	bystander := &record.User{
+		Subject:       fake.UUID(),
+		Enabled:       true,
+		Email:         uniqueEmail("bystander@delete.test"),
+		GivenName:     "Bystander",
+		FamilyName:    "User",
+		EmailVerified: true,
+	}
+	require.NoError(t, database.CreateUser(context.Background(), nil, bystander))
+	t.Cleanup(func() { _ = database.DeleteUser(context.Background(), nil, bystander.ID) })
 
-	// Test: Delete user
-	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/users/" + strconv.FormatInt(testUser.ID, 10)
-	resp := makeAPIRequest(t, "DELETE", url, accessToken, nil)
+	now := time.Now().UTC()
+	seedRememberedBrowserEntry(t, testUser, "Chrome 131", "Linux",
+		now.Add(-2*time.Hour), now.Add(14*24*time.Hour), sql.NullTime{},
+		testUser.AuthStateGeneration, testUser.OTPConfigGeneration)
+	seedRememberedBrowserEntry(t, testUser, "Firefox 132", "macOS",
+		now.Add(-48*time.Hour), now.Add(-time.Hour), sql.NullTime{},
+		testUser.AuthStateGeneration, testUser.OTPConfigGeneration)
+	seedRememberedBrowserEntry(t, testUser, "Safari 18", "iOS",
+		now.Add(-3*time.Hour), now.Add(14*24*time.Hour), sql.NullTime{},
+		testUser.AuthStateGeneration-1, testUser.OTPConfigGeneration)
+	bystanderBrowser := seedRememberedBrowserEntry(t, bystander, "Edge 130", "Windows",
+		now.Add(-time.Hour), now.Add(14*24*time.Hour), sql.NullTime{},
+		bystander.AuthStateGeneration, bystander.OTPConfigGeneration)
+
+	// Test: Delete user with machine client token (actor_source: "client")
+	resp, requestID := sendAdmin(t, accessToken, http.MethodDelete, "/api/v1/admin/users/"+strconv.FormatInt(testUser.ID, 10), nil)
 	defer func() { _ = resp.Body.Close() }()
 
 	// Assert: Response should be successful
@@ -588,10 +616,73 @@ func TestAPIUserDelete_Success(t *testing.T) {
 	// Assert: Success response
 	assert.True(t, deleteResponse.Success)
 
-	// Verify user was actually deleted from database
+	// Verify user and remembered browsers were deleted, bystander survived, and audit attributed pre-cascade count
 	deletedUser, err := database.GetUserByID(context.Background(), nil, testUser.ID)
 	require.NoError(t, err)
 	assert.Nil(t, deletedUser)
+	deletedBrowsers, err := database.GetRememberedBrowsersByUserID(context.Background(), nil, testUser.ID)
+	require.NoError(t, err)
+	assert.Empty(t, deletedBrowsers)
+	bystanderBrowsers, err := database.GetRememberedBrowsersByUserID(context.Background(), nil, bystander.ID)
+	require.NoError(t, err)
+	require.Len(t, bystanderBrowsers, 1)
+	assert.Equal(t, bystanderBrowser.ManagementID, bystanderBrowsers[0].ManagementID)
+
+	assert.Equal(t, []map[string]any{{
+		"user_id":        float64(testUser.ID),
+		"reason":         audit.RememberedBrowserReasonAccountDeleted,
+		"affected_count": float64(3),
+		"actor_source":   audit.RememberedBrowserActorSourceClient,
+		"logged_in_user": adminClient.ClientIdentifier,
+	}}, auditRows(t, accessToken, audit.EventRememberedBrowserForgotten, requestID))
+
+	// Also verify user-bound administrator deletion attributes actor_source: "administrator",
+	// and deleting a user with zero remembered browsers emits no browser audit row.
+	adminUser, adminPassword := createTestUserWithPassword(t)
+	t.Cleanup(func() { _ = database.DeleteUser(context.Background(), nil, adminUser.ID) })
+	assignPermissionToUser(t, adminUser.ID, authServerPermissionID(t, builtin.ManagePermissionIdentifier))
+	adminUserTok := consoleAccessTokenWithScope(t, adminUser, adminPassword,
+		"openid "+builtin.AuthServerResourceIdentifier+":"+builtin.ManagePermissionIdentifier)
+
+	userWithBrowser := &record.User{
+		Subject:       fake.UUID(),
+		Enabled:       true,
+		Email:         uniqueEmail("admin-del-browser@delete.test"),
+		GivenName:     "With",
+		FamilyName:    "Browser",
+		EmailVerified: true,
+	}
+	require.NoError(t, database.CreateUser(context.Background(), nil, userWithBrowser))
+	seedRememberedBrowserEntry(t, userWithBrowser, "Chrome 131", "Linux",
+		now.Add(-time.Hour), now.Add(14*24*time.Hour), sql.NullTime{},
+		userWithBrowser.AuthStateGeneration, userWithBrowser.OTPConfigGeneration)
+
+	respAdmin, reqIDAdmin := sendAdmin(t, adminUserTok, http.MethodDelete,
+		"/api/v1/admin/users/"+strconv.FormatInt(userWithBrowser.ID, 10), nil)
+	defer func() { _ = respAdmin.Body.Close() }()
+	require.Equal(t, http.StatusOK, respAdmin.StatusCode)
+	assert.Equal(t, []map[string]any{{
+		"user_id":        float64(userWithBrowser.ID),
+		"reason":         audit.RememberedBrowserReasonAccountDeleted,
+		"affected_count": float64(1),
+		"actor_source":   audit.RememberedBrowserActorSourceAdministrator,
+		"logged_in_user": adminUser.Subject,
+	}}, auditRows(t, accessToken, audit.EventRememberedBrowserForgotten, reqIDAdmin))
+
+	userWithoutBrowser := &record.User{
+		Subject:       fake.UUID(),
+		Enabled:       true,
+		Email:         uniqueEmail("admin-del-none@delete.test"),
+		GivenName:     "No",
+		FamilyName:    "Browser",
+		EmailVerified: true,
+	}
+	require.NoError(t, database.CreateUser(context.Background(), nil, userWithoutBrowser))
+	respNone, reqIDNone := sendAdmin(t, adminUserTok, http.MethodDelete,
+		"/api/v1/admin/users/"+strconv.FormatInt(userWithoutBrowser.ID, 10), nil)
+	defer func() { _ = respNone.Body.Close() }()
+	require.Equal(t, http.StatusOK, respNone.StatusCode)
+	assert.Empty(t, auditRows(t, accessToken, audit.EventRememberedBrowserForgotten, reqIDNone))
 }
 
 func TestAPIUserDelete_NotFound(t *testing.T) {

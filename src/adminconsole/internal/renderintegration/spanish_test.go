@@ -23,7 +23,7 @@ func TestSpanish_RefusedFormKeepsItsLanguage(t *testing.T) {
 		handlertest.WithLocale("es-MX"),
 		handlertest.WithForm(url.Values{"resourceIdentifier": {"shipping"}}))
 	w := httptest.NewRecorder()
-	adminresourcehandlers.HandleDeletePost(render.New(web.TemplateFS(), web.StaticFS()), resourceToDelete{}, "https://console.example.test").ServeHTTP(w, r)
+	adminresourcehandlers.HandleDeletePost(render.New(web.TemplateFS(), web.StaticFS()), resourceToDelete{}, nil, "https://console.example.test").ServeHTTP(w, r)
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.Contains(t, w.Body.String(), `lang="es"`)
 	assert.Contains(t, w.Body.String(), "Ese no es el identificador de este recurso. Escríbelo tal como aparece arriba.")

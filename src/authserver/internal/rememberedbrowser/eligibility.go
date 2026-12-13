@@ -24,6 +24,10 @@ var (
 	// operation is called without required inputs such as a valid owner ID, transaction, or
 	// evaluation instant.
 	ErrMissingEligibilityFacts = errors.New("missing required remembered-browser eligibility facts")
+
+	// ErrOwnerNotFound is returned when a listing requires the owner to exist and the locked user
+	// row is absent (#1170 decision 2).
+	ErrOwnerNotFound = errors.New("remembered-browser owner not found")
 )
 
 // Policy is the explicit trusted deployment policy for remembered browsers, populated from

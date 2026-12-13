@@ -3,6 +3,7 @@ package adminuserhandlers
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -90,6 +91,8 @@ func HandleConnectedClientsGet(
 func HandleConnectedClientsDisconnectPost(
 	httpHelper HTTPHelper,
 	apiClient userConnectedClientsPostAPI,
+	signIn render.StepUpPreparer,
+	baseURL string,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -123,6 +126,10 @@ func HandleConnectedClientsDisconnectPost(
 		}
 
 		if err := apiClient.DisconnectUserClient(r.Context(), jwtInfo.TokenResponse.AccessToken, id, data.ClientID); err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpJSON(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/users/%d/connected-clients", id))
+				return
+			}
 			render.HandleAPIErrorJSON(httpHelper, w, r, err)
 			return
 		}

@@ -27,6 +27,7 @@
 "common.button.cancel" = "Batal"
 "common.button.ok" = "OK"
 "common.button.home" = "Ke halaman beranda"
+"common.button.retry" = "Coba lagi"
 "common.field.email" = "Email"
 "common.field.password" = "Kata sandi"
 "common.field.password_confirmation" = "Konfirmasi kata sandi"
@@ -96,6 +97,27 @@
 "common.since.minute.other" = "{{.count}} menit yang lalu"
 "common.since.hour.other" = "{{.count}} jam yang lalu"
 "common.since.day.other" = "{{.count}} hari yang lalu"
+
+# --- Session device categories -----------------------------------------------
+"common.device.desktop" = "Desktop"
+"common.device.mobile" = "Seluler"
+"common.device.tablet" = "Tablet"
+"common.device.unknown" = "Tidak diketahui"
+
+# --- Remembered browsers -----------------------------------------------------
+
+"common.remembered_browser.heading" = "Browser yang diingat"
+"common.remembered_browser.unknown_browser" = "Browser tidak diketahui"
+"common.remembered_browser.unknown_os" = "Sistem operasi tidak diketahui"
+"common.remembered_browser.label" = "{{.browser}} ({{.os}})"
+"common.remembered_browser.action_target" = "{{.browser}}, {{.date}}"
+"common.remembered_browser.never" = "Belum pernah"
+"common.remembered_browser.col_browser" = "Browser"
+"common.remembered_browser.col_remembered" = "Diingat"
+"common.remembered_browser.col_last_used" = "Terakhir digunakan"
+"common.remembered_browser.col_expires" = "Kedaluwarsa"
+"common.remembered_browser.forget_button" = "Lupakan"
+"common.remembered_browser.forget_all_button" = "Lupakan semua"
 
 # --- Login page (auth/pwd) ---------------------------------------------------
 
@@ -176,6 +198,7 @@
 "auth.otp_enrollment.copy_failed" = "Tidak dapat disalin"
 "auth.otp_enrollment.copy_failed_status" = "Kunci tidak dapat disalin. Kunci sudah dipilih, jadi Anda dapat menyalinnya sendiri."
 "auth.otp_enrollment.step3" = "Masukkan kode 6 digit yang ditampilkan aplikasi."
+"auth.otp_enrollment.recovery_codes_hint" = "Kode pemulihan hanya ditampilkan sekali setelah langkah ini. Jika Anda melewatkannya, buka Akun, Autentikasi dua faktor di konsol admin, lalu pilih Buat kode pemulihan baru."
 
 # --- Consent screen (auth/consent) ------------------------------------------
 
@@ -198,7 +221,7 @@
 "consent.scope.roles.description" = "Peran apa pun yang Anda miliki yang boleh dilihat oleh aplikasi ini"
 "consent.scope.offline_access.description" = "Tetap memiliki akses saat Anda tidak aktif, tanpa bertanya lagi"
 "consent.scope.permission_template" = "Izin {{.permission}} pada sumber daya {{.resource}}"
-"consent.scope.authserver_manage_account.description" = "Mengelola akun Anda atas nama Anda: mengubah profil, telepon, alamat, dan foto Anda, melihat dan mengakhiri sesi Anda, serta melihat dan memutuskan aplikasi yang terhubung ke akun Anda. Mengubah email, kata sandi, atau autentikasi dua faktor Anda tetap memerlukan kata sandi Anda."
+"consent.scope.authserver_manage_account.description" = "Mengelola akun Anda atas nama Anda: mengubah profil, telepon, alamat, dan foto Anda, melihat dan mengakhiri sesi Anda, melihat dan melupakan browser yang diingat, serta melihat dan memutuskan aplikasi yang terhubung ke akun Anda. Mengubah email, kata sandi, atau autentikasi dua faktor Anda tetap memerlukan kata sandi Anda."
 
 # --- Logout confirmation (auth/logout) --------------------------------------
 
@@ -618,6 +641,13 @@
 "adminconsole.sign_in_error.wrong_method.body" = "Alamat ini menerima jawaban server autentikasi atas proses masuk, yang dikirimkan kepadanya, sehingga tidak dapat dibuka secara langsung."
 "adminconsole.sign_in_error.start_again" = "Mulai lagi"
 "adminconsole.sign_in_error.log_line" = "Log server mencatat penyebabnya dengan ID permintaan ini:"
+"adminconsole.sign_in_error.different_user.title" = "Masuk dengan akun yang sama"
+"adminconsole.sign_in_error.different_user.body" = "Untuk melanjutkan, masuk lagi dengan akun yang sama yang sedang terbuka. Sesi Anda saat ini tidak diubah."
+"adminconsole.sign_in_error.step_up_retry.title" = "Masuk lagi untuk melanjutkan"
+"adminconsole.sign_in_error.step_up_retry.body" = "Halaman ini memerlukan proses masuk baru, dan pengalihan otomatis dihentikan untuk menghindari pengulangan. Coba masuk lagi atau kembali ke beranda."
+"adminconsole.sign_in_error.try_again" = "Masuk lagi"
+"adminconsole.step_up.signed_in_again" = "Anda telah masuk lagi. Tinjau detail saat ini, masukkan kembali perubahan apa pun, lalu kirimkan tindakan lagi."
+"adminconsole.step_up.required" = "Masuk lagi untuk melanjutkan."
 
 # The admin API refused the console's access token (#427 decision 17): the home page's one-time
 # notice, and the description an AJAX request is answered with.
@@ -916,13 +946,25 @@
 "adminconsole.account.sessions.modal_confirm_title" = "Akhiri sesi ini?"
 "adminconsole.account.sessions.end_confirm" = "Akhiri sesi di {{.device}}? Aplikasi yang Anda masuki dari perangkat itu, termasuk yang tetap berjalan di latar belakang, akan meminta Anda masuk lagi."
 "adminconsole.account.sessions.end_current_confirm" = "Akhiri sesi di {{.device}}? Ini adalah perangkat yang sedang Anda gunakan, jadi Anda akan dikeluarkan. Aplikasi yang Anda masuki dari perangkat itu akan meminta Anda masuk lagi."
+"adminconsole.account.sessions.live_heading" = "Sesi aktif"
+"adminconsole.account.sessions.jump_to_remembered_browsers" = "Lihat browser yang diingat"
+"adminconsole.account.sessions.remembered_browsers.lead" = "Label browser dan sistem operasi bersifat perkiraan, dan keluar dapat tetap meninggalkan browser dalam keadaan diingat. Melupakan browser menghapusnya sebagai dasar untuk melewati kode sekali pakai di masa mendatang dan untuk masuk tunggal di seluruh aplikasi, tanpa mengubah sesi yang ada. Jika perangkat Anda hilang, akhiri sesinya secara terpisah."
+"adminconsole.account.sessions.remembered_browsers.back_to_sessions_link" = "Buka sesi aktif"
+"adminconsole.account.sessions.remembered_browsers.empty" = "Anda tidak memiliki browser yang diingat."
+"adminconsole.account.sessions.remembered_browsers.load_error" = "Browser yang diingat tidak dapat dimuat saat ini. Sesi aktif Anda tetap tersedia di atas."
+"adminconsole.account.sessions.remembered_browsers.modal_confirm_title" = "Lupakan browser ini?"
+"adminconsole.account.sessions.remembered_browsers.modal_confirm_all_title" = "Lupakan semua browser yang diingat?"
+"adminconsole.account.sessions.remembered_browsers.forget_confirm" = "Lupakan {{.browser}} yang diingat pada {{.date}}? Proses masuk berikutnya tidak akan mengandalkan entri ini untuk melewati kode sekali pakai atau untuk masuk tunggal di seluruh aplikasi. Sesi yang ada tidak diubah; jika perangkat ini hilang, akhiri sesinya secara terpisah."
+"adminconsole.account.sessions.remembered_browsers.forget_all_confirm" = "Lupakan semua browser Anda yang diingat? Proses masuk berikutnya tidak akan mengandalkan entri ini untuk melewati kode sekali pakai atau untuk masuk tunggal di seluruh aplikasi. Sesi yang ada tidak diubah; jika perangkat hilang, akhiri sesinya secara terpisah."
+"adminconsole.account.sessions.remembered_browsers.forgotten" = "Browser yang diingat telah dilupakan."
+"adminconsole.account.sessions.remembered_browsers.forgotten_all" = "Semua browser yang diingat telah dilupakan."
 
 # --- Account deletion (#783) ------------------------------------------------
 
 "adminconsole.account.delete.page_title" = "Hapus akun Anda"
 "adminconsole.account.delete.lead" = "Akun {{.appName}} Anda langsung dihapus. Tindakan ini tidak dapat dibatalkan."
 "adminconsole.account.delete.deleted_label" = "Yang dihapus:"
-"adminconsole.account.delete.deleted" = "profil, alamat email, telepon, dan alamat Anda; kata sandi, aplikasi autentikator, dan kode pemulihan Anda; foto Anda; grup, izin, dan atribut Anda; persetujuan yang Anda berikan kepada aplikasi; dan sesi Anda, sehingga Anda keluar dari semua perangkat dan aplikasi tidak dapat lagi mengakses akun Anda."
+"adminconsole.account.delete.deleted" = "profil, alamat email, telepon, dan alamat Anda; kata sandi, aplikasi autentikator, dan kode pemulihan Anda; foto Anda; grup, izin, dan atribut Anda; persetujuan yang Anda berikan kepada aplikasi; browser Anda yang diingat; dan sesi Anda, sehingga Anda keluar dari semua perangkat dan aplikasi tidak dapat lagi mengakses akun Anda."
 "adminconsole.account.delete.kept_label" = "Yang tidak dihapus:"
 "adminconsole.account.delete.kept" = "entri log audit tentang akun Anda, yang menyebutnya dengan ID, bukan alamat email Anda, sampai masa simpan organisasi Anda menghapusnya; log server, yang dapat memuat alamat IP Anda; cadangan yang dibuat sebelum hari ini, sampai cadangan itu diganti; dan data tentang Anda yang sudah diterima aplikasi, seperti nama dan alamat email Anda. Minta setiap aplikasi untuk menghapus data yang dimilikinya."
 "adminconsole.account.delete.field.password" = "Kata sandi"
@@ -941,8 +983,8 @@
 "adminconsole.account.data.page_title" = "Unduh data Anda"
 "adminconsole.account.data.lead" = "Salinan data Anda di {{.appName}}, dalam satu file JSON."
 "adminconsole.account.data.included_label" = "Isinya:"
-"adminconsole.account.data.included" = "profil dan detail kontak Anda; grup dan izin Anda, serta atribut yang dapat diberikan kepada aplikasi; persetujuan yang Anda berikan kepada aplikasi; sesi Anda; aplikasi yang masih dapat mengakses akun Anda, beserta alamat IP dan browser yang Anda gunakan untuk masuk; dokumen hukum yang Anda setujui; foto Anda; dan entri log audit tentang akun Anda. Perubahan yang dibuat administrator disebutkan, tanpa menyebut namanya."
-"adminconsole.account.data.sign_in_again" = "Jika Anda belum masuk dalam beberapa menit terakhir, Anda diminta masuk lagi terlebih dahulu."
+"adminconsole.account.data.included" = "profil dan detail kontak Anda; grup dan izin Anda, serta atribut yang dapat diberikan kepada aplikasi; persetujuan yang Anda berikan kepada aplikasi; sesi Anda; browser Anda yang diingat; aplikasi yang masih dapat mengakses akun Anda, beserta alamat IP dan browser yang Anda gunakan untuk masuk; dokumen hukum yang Anda setujui; foto Anda; dan entri log audit tentang akun Anda. Perubahan yang dibuat administrator disebutkan, tanpa menyebut namanya."
+"adminconsole.account.data.sign_in_again" = "Jika Anda belum masuk dalam beberapa menit terakhir, atau jika Anda masuk tanpa autentikasi dua faktor saat fitur itu aktif, Anda mungkin diminta masuk lagi terlebih dahulu."
 "adminconsole.account.data.signed_in_again" = "Anda sudah masuk lagi. Pilih Unduh data saya untuk mendapatkan file Anda."
 "adminconsole.account.data.button" = "Unduh data saya"
 
@@ -1385,7 +1427,7 @@
 "adminconsole.admin_users.new.create_button" = "Buat pengguna"
 
 "adminconsole.admin_users.delete.page_title_prefix" = "Hapus pengguna"
-"adminconsole.admin_users.delete.lead" = "Menghapus pengguna ini juga akan menghapus semua yang terkait dengannya, termasuk izin, keanggotaan grup, atribut, persetujuan, dan sesinya. Pengguna ini tidak akan dapat masuk lagi."
+"adminconsole.admin_users.delete.lead" = "Menghapus pengguna ini juga akan menghapus semua yang terkait dengannya, termasuk izin, keanggotaan grup, atribut, persetujuan, sesi, dan browser yang diingatnya. Pengguna ini tidak akan dapat masuk lagi."
 "adminconsole.admin_users.delete.field.subject" = "Subject"
 "adminconsole.admin_users.delete.field.full_name" = "Nama"
 "adminconsole.admin_users.delete.field.email" = "Email"
@@ -1520,6 +1562,18 @@
 "adminconsole.admin_users.sessions.ended" = "Sesi diakhiri."
 "adminconsole.admin_users.sessions.ended_label" = "Berakhir"
 "adminconsole.admin_users.sessions.empty" = "Pengguna ini tidak sedang masuk di mana pun."
+"adminconsole.admin_users.sessions.live_heading" = "Sesi aktif"
+"adminconsole.admin_users.sessions.jump_to_remembered_browsers" = "Lihat browser yang diingat"
+"adminconsole.admin_users.sessions.remembered_browsers.lead" = "Label browser dan sistem operasi bersifat perkiraan, dan keluar dapat tetap meninggalkan browser dalam keadaan diingat. Melupakan browser menghapusnya sebagai dasar untuk melewati kode sekali pakai di masa mendatang dan untuk masuk tunggal di seluruh client, tanpa mengubah sesi yang ada. Untuk perangkat yang hilang, akhiri sesinya secara terpisah."
+"adminconsole.admin_users.sessions.remembered_browsers.back_to_sessions_link" = "Buka sesi aktif"
+"adminconsole.admin_users.sessions.remembered_browsers.empty" = "Pengguna ini tidak memiliki browser yang diingat."
+"adminconsole.admin_users.sessions.remembered_browsers.load_error" = "Browser yang diingat untuk pengguna ini tidak dapat dimuat saat ini. Sesi aktif tetap tersedia di atas."
+"adminconsole.admin_users.sessions.remembered_browsers.modal_confirm_title" = "Lupakan browser ini?"
+"adminconsole.admin_users.sessions.remembered_browsers.modal_confirm_all_title" = "Lupakan semua browser yang diingat?"
+"adminconsole.admin_users.sessions.remembered_browsers.forget_confirm" = "Lupakan {{.browser}} yang diingat pada {{.date}}? Proses masuk berikutnya tidak akan mengandalkan entri ini untuk melewati kode sekali pakai atau untuk masuk tunggal di seluruh client. Sesi yang ada tidak diubah; untuk perangkat yang hilang, akhiri sesinya secara terpisah."
+"adminconsole.admin_users.sessions.remembered_browsers.forget_all_confirm" = "Lupakan semua browser yang diingat untuk pengguna ini? Proses masuk berikutnya tidak akan mengandalkan entri ini untuk melewati kode sekali pakai atau untuk masuk tunggal di seluruh client. Sesi yang ada tidak diubah; untuk perangkat yang hilang, akhiri sesinya secara terpisah."
+"adminconsole.admin_users.sessions.remembered_browsers.forgotten" = "Browser yang diingat telah dilupakan."
+"adminconsole.admin_users.sessions.remembered_browsers.forgotten_all" = "Semua browser yang diingat telah dilupakan."
 
 # --- Admin users (attributes, permissions, groups) --------------------------
 
@@ -1810,8 +1864,8 @@
 "adminconsole.admin_roles.new.preset.empty" = "Peran kosong"
 "adminconsole.admin_roles.new.preset.empty_hint" = "Tanpa izin awal. Tambahkan di tab Izin."
 "adminconsole.admin_roles.new.preset.user_support" = "Dukungan pengguna"
-"adminconsole.admin_roles.new.preset.user_support_hint" = "Cari pengguna, atur ulang kata sandi, hapus autentikasi dua faktor, akhiri sesi, dan aktifkan atau nonaktifkan akun."
-"adminconsole.admin_roles.new.preset.user_support_description" = "Bantu pengguna dengan kata sandi, autentikasi dua faktor, dan sesi."
+"adminconsole.admin_roles.new.preset.user_support_hint" = "Cari pengguna, atur ulang kata sandi, hapus autentikasi dua faktor, akhiri sesi, lupakan browser yang diingat, dan aktifkan atau nonaktifkan akun."
+"adminconsole.admin_roles.new.preset.user_support_description" = "Bantu pengguna dengan kata sandi, autentikasi dua faktor, sesi, dan browser yang diingat."
 "adminconsole.admin_roles.new.preset.access_manager" = "Pengelola akses"
 "adminconsole.admin_roles.new.preset.access_manager_hint" = "Baca pengguna, berikan izin aplikasi dan peran ke pengguna dan ke grup tanpa client, serta kelola keanggotaan pengguna di grup."
 "adminconsole.admin_roles.new.preset.access_manager_description" = "Baca pengguna, berikan izin dan peran, serta kelola keanggotaan pengguna di grup."

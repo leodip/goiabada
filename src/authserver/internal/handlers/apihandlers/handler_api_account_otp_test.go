@@ -155,7 +155,7 @@ func TestHandleAccountOTPPut_Enable_ReplayIsRefused(t *testing.T) {
 		}).Return().Once()
 
 	rr := httptest.NewRecorder()
-	HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient).
+	HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient, admitEveryClient).
 		ServeHTTP(rr, accountOTPEnableRequest(t, subject, password, currentOTPCode(t)))
 
 	assert.Equal(t, http.StatusBadRequest, rr.Code)
@@ -197,7 +197,7 @@ func TestHandleAccountOTPPut_Enable_AClaimOnAnAccountDeletedMeanwhile(t *testing
 	database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), user.ID).Return((*record.User)(nil), nil).Once()
 
 	rr := httptest.NewRecorder()
-	HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient).
+	HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient, admitEveryClient).
 		ServeHTTP(rr, accountOTPEnableRequest(t, subject, password, currentOTPCode(t)))
 
 	require.Equal(t, http.StatusNotFound, rr.Code, rr.Body.String())
@@ -223,7 +223,7 @@ func TestHandleAccountOTPPut_Enable_ClaimErrorIs500(t *testing.T) {
 		Return(false, errors.New("the database is unwell")).Once()
 
 	rr := httptest.NewRecorder()
-	HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient).
+	HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient, admitEveryClient).
 		ServeHTTP(rr, accountOTPEnableRequest(t, subject, password, currentOTPCode(t)))
 
 	assert.Equal(t, http.StatusInternalServerError, rr.Code)
@@ -251,7 +251,7 @@ func TestHandleAccountOTPPut_Enable_WrongCodeDoesNotClaim(t *testing.T) {
 	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).Return(user, nil).Once()
 
 	rr := httptest.NewRecorder()
-	HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient).
+	HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient, admitEveryClient).
 		ServeHTTP(rr, accountOTPEnableRequest(t, subject, password, wrongButWellFormedCode(t)))
 
 	assert.Equal(t, http.StatusBadRequest, rr.Code)
@@ -283,7 +283,7 @@ func TestHandleAccountOTPPut_Enable_ANextStepCodeIsRefusedAsAClockRunningAhead(t
 	}).Return().Once()
 
 	rr := httptest.NewRecorder()
-	HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient).
+	HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient, admitEveryClient).
 		ServeHTTP(rr, accountOTPEnableRequest(t, subject, password, otptest.NextStepCode(t, otpTestSecret)))
 
 	assert.Equal(t, http.StatusBadRequest, rr.Code)
@@ -349,7 +349,7 @@ func TestHandleAccountOTPPut_Enable_CommitsBothWritesAtomically(t *testing.T) {
 	auditLogger.On("Log", mock.Anything, audit.EventRecoveryCodesCreated, mock.Anything).Return().Once()
 
 	rr := httptest.NewRecorder()
-	HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient).
+	HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient, admitEveryClient).
 		ServeHTTP(rr, accountOTPEnableRequest(t, subject, password, currentOTPCode(t)))
 
 	assert.Equal(t, http.StatusOK, rr.Code)
@@ -391,7 +391,7 @@ func TestHandleAccountOTPPut_Enable_CounterFailureRollsBack(t *testing.T) {
 		Return(int64(0), errors.New("the database is unwell")).Once()
 
 	rr := httptest.NewRecorder()
-	HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient).
+	HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient, admitEveryClient).
 		ServeHTTP(rr, accountOTPEnableRequest(t, subject, password, currentOTPCode(t)))
 
 	assert.Equal(t, http.StatusInternalServerError, rr.Code)
@@ -461,6 +461,9 @@ func TestHandleAccountOTPPut_Disable_CommitsBothWritesAtomically(t *testing.T) {
 	// that is gone.
 	database.On("IncrementUserOTPConfigGeneration", mock.Anything, otpDisableTx, user.ID).Return(int64(1), nil).
 		Run(func(mock.Arguments) { calls = append(calls, "increment") }).Once()
+	// Remembered browsers are purged inside the same transaction before lowering sessions (#1170 decision 4).
+	database.On("DeleteRememberedBrowsersByUserID", mock.Anything, otpDisableTx, user.ID).Return(int64(0), nil).
+		Run(func(mock.Arguments) { calls = append(calls, "purge-browsers") }).Once()
 	// And the user's sessions are lowered to what a password alone earns, in the same transaction,
 	// so none goes on naming the authenticator once it is gone (#542 decision 1).
 	database.On("GetUserByIDForUpdate", mock.Anything, otpDisableTx, user.ID).Return(user, nil).Once()
@@ -474,13 +477,14 @@ func TestHandleAccountOTPPut_Disable_CommitsBothWritesAtomically(t *testing.T) {
 	}).Return().Once()
 
 	rr := httptest.NewRecorder()
-	HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient).
+	HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient, admitEveryClient).
 		ServeHTTP(rr, accountOTPDisableRequest(t, subject, password))
 
 	assert.Equal(t, http.StatusOK, rr.Code)
-	assert.Equal(t, []string{"begin", "remove", "reset", "delete-codes", "increment", "lower", "commit"}, calls,
+	assert.Equal(t, []string{"begin", "remove", "reset", "delete-codes", "increment", "purge-browsers", "lower", "commit"}, calls,
 		"every write belongs inside one transaction, otp_enabled first per #111 decision 10, "+
-			"the counter advance per #242 decision 2 and the sessions lowered per #542 decision 1")
+			"the counter advance per #242 decision 2, remembered browsers purged per #1170 decision 4 "+
+			"and the sessions lowered per #542 decision 1")
 	assert.False(t, user.OTPEnabled)
 	assert.Empty(t, user.OTPSecretEncrypted, "the authenticator's secret goes with it")
 }
@@ -506,7 +510,7 @@ func TestHandleAccountOTPPut_Disable_ResetFailureRollsBack(t *testing.T) {
 		Return(errors.New("the database is unwell")).Once()
 
 	rr := httptest.NewRecorder()
-	HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient).
+	HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient, admitEveryClient).
 		ServeHTTP(rr, accountOTPDisableRequest(t, subject, password))
 
 	assert.Equal(t, http.StatusInternalServerError, rr.Code)
@@ -548,7 +552,7 @@ func wrongCodeDescription(t *testing.T) string {
 	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).Return(user, nil).Once()
 
 	rr := httptest.NewRecorder()
-	HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient).
+	HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient, admitEveryClient).
 		ServeHTTP(rr, accountOTPEnableRequest(t, subject, password, wrongButWellFormedCode(t)))
 	require.Equal(t, http.StatusBadRequest, rr.Code)
 	return descriptionOf(t, rr)
@@ -767,7 +771,7 @@ func TestHandleAccountOTPPut_SecretKeyIsRefused(t *testing.T) {
 			})
 
 			rr := httptest.NewRecorder()
-			HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient).ServeHTTP(rr, req)
+			HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient, admitEveryClient).ServeHTTP(rr, req)
 
 			assert.Equal(t, http.StatusBadRequest, rr.Code)
 			assert.Equal(t, "SECRET_KEY_NOT_ACCEPTED", errorCodeOf(t, rr))
@@ -790,7 +794,7 @@ func TestHandleAccountOTPPut_SecretKeyIsRefusedOnDisableToo(t *testing.T) {
 	})
 
 	rr := httptest.NewRecorder()
-	HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient).ServeHTTP(rr, req)
+	HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient, admitEveryClient).ServeHTTP(rr, req)
 
 	assert.Equal(t, http.StatusBadRequest, rr.Code)
 	assert.Equal(t, "SECRET_KEY_NOT_ACCEPTED", errorCodeOf(t, rr))
@@ -838,7 +842,7 @@ func TestHandleAccountOTPPut_OversizedBodyIsRefused(t *testing.T) {
 		"the body must actually exceed the cap, or this case proves nothing")
 
 	rr := httptest.NewRecorder()
-	HandleAccountOTPPut(database, auditLogger, limiter, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient).ServeHTTP(rr, req)
+	HandleAccountOTPPut(database, auditLogger, limiter, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient, admitEveryClient).ServeHTTP(rr, req)
 
 	assert.Equal(t, http.StatusBadRequest, rr.Code)
 	assert.Equal(t, "INVALID_REQUEST_BODY", errorCodeOf(t, rr))
@@ -892,7 +896,7 @@ func TestHandleAccountOTPPut_Enable_RefusedWithoutALivePendingEnrollment(t *test
 			database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).Return(user, nil).Once()
 
 			rr := httptest.NewRecorder()
-			HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient).
+			HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient, admitEveryClient).
 				ServeHTTP(rr, accountOTPEnableRequest(t, subject, password, currentOTPCode(t)))
 
 			assert.Equal(t, http.StatusBadRequest, rr.Code)
@@ -943,7 +947,7 @@ func TestHandleAccountOTPPut_Enable_StoresTheIssuedSeed(t *testing.T) {
 	auditLogger.On("Log", mock.Anything, audit.EventRecoveryCodesCreated, mock.Anything).Return().Once()
 
 	rr := httptest.NewRecorder()
-	HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient).
+	HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient, admitEveryClient).
 		ServeHTTP(rr, accountOTPEnableRequest(t, subject, password, currentOTPCode(t)))
 
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
@@ -968,7 +972,7 @@ func TestHandleAccountOTPPut_Enable_BlankCodeIsRefusedByName(t *testing.T) {
 	database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).Return(user, nil).Once()
 
 	rr := httptest.NewRecorder()
-	HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient).
+	HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient, admitEveryClient).
 		ServeHTTP(rr, accountOTPEnableRequest(t, subject, password, "   "))
 
 	assert.Equal(t, http.StatusBadRequest, rr.Code)
@@ -1029,7 +1033,7 @@ func TestHandleAccountOTPPut_Enable_ALostCompareAndSetIsAnsweredFromARead(t *tes
 			database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), user.ID).Return(tc.reread, nil).Once()
 
 			rr := httptest.NewRecorder()
-			HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient).
+			HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient, admitEveryClient).
 				ServeHTTP(rr, accountOTPEnableRequest(t, subject, password, currentOTPCode(t)))
 
 			assert.Equal(t, tc.wantStatus, rr.Code, rr.Body.String())
@@ -1089,7 +1093,7 @@ func TestHandleAccountOTPPut_Disable_ALostCompareAndSetIsAnsweredFromARead(t *te
 			database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), user.ID).Return(tc.reread, nil).Once()
 
 			rr := httptest.NewRecorder()
-			HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient).
+			HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient, admitEveryClient).
 				ServeHTTP(rr, accountOTPDisableRequest(t, subject, password))
 
 			assert.Equal(t, tc.wantStatus, rr.Code, rr.Body.String())
@@ -1141,7 +1145,7 @@ func TestHandleAccountOTPPut_AnAccountDeletedAfterTheChangeCommitted(t *testing.
 			tc.arrange(database, auditLogger, user)
 
 			rr := httptest.NewRecorder()
-			HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, jobs), admitEveryClient).
+			HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, jobs), admitEveryClient, admitEveryClient).
 				ServeHTTP(rr, withNoticeContext(tc.request(t), passwordNoticeSettings()))
 
 			require.Equal(t, http.StatusNotFound, rr.Code, rr.Body.String())
@@ -1191,7 +1195,7 @@ func TestHandleAccountOTPPut_Enable_AnswersWithTheSetOfRecoveryCodes(t *testing.
 	}).Return().Run(func(mock.Arguments) { events = append(events, audit.EventRecoveryCodesCreated) }).Once()
 
 	rr := httptest.NewRecorder()
-	HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient).
+	HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient, admitEveryClient).
 		ServeHTTP(rr, accountOTPEnableRequest(t, subject, password, currentOTPCode(t)))
 
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
@@ -1226,13 +1230,14 @@ func TestHandleAccountOTPPut_Disable_AnswersWithNoRecoveryCodes(t *testing.T) {
 	database.On("ResetUserOTPStep", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
 	database.On("DeleteUserRecoveryCodes", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
 	database.On("IncrementUserOTPConfigGeneration", mock.Anything, otpDisableTx, user.ID).Return(int64(1), nil).Once()
+	database.On("DeleteRememberedBrowsersByUserID", mock.Anything, otpDisableTx, user.ID).Return(int64(0), nil).Once()
 	database.On("GetUserByIDForUpdate", mock.Anything, otpDisableTx, user.ID).Return(user, nil).Once()
 	database.On("LowerUserSessionsToPassword", mock.Anything, otpDisableTx, user.ID, "pwd").Return(nil).Once()
 	database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
 	auditLogger.On("Log", mock.Anything, audit.EventDisabledOTP, mock.Anything).Return().Once()
 
 	rr := httptest.NewRecorder()
-	HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient).
+	HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient, admitEveryClient).
 		ServeHTTP(rr, accountOTPDisableRequest(t, subject, password))
 
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
@@ -1264,7 +1269,7 @@ func TestHandleAccountOTPPut_EmptyPasswordIsRefusedUncharged(t *testing.T) {
 			database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).Return(user, nil).Once()
 
 			rr := httptest.NewRecorder()
-			HandleAccountOTPPut(database, auditLogger, credentials, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient).
+			HandleAccountOTPPut(database, auditLogger, credentials, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient, admitEveryClient).
 				ServeHTTP(rr, accountOTPRawRequest(t, subject, tc.body))
 
 			require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
@@ -1308,7 +1313,7 @@ func TestHandleAccountOTPPut_WrongPasswordIsAudited(t *testing.T) {
 				req = accountOTPDisableRequest(t, subject, "Wr0ng!pass")
 			}
 			rr := httptest.NewRecorder()
-			HandleAccountOTPPut(database, auditLogger, credentials, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient).
+			HandleAccountOTPPut(database, auditLogger, credentials, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient, admitEveryClient).
 				ServeHTTP(rr, req)
 
 			require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
@@ -1359,7 +1364,7 @@ func TestHandleAccountOTPPut_WhitespacePasswordIsCompared(t *testing.T) {
 				auditLogger.On("Log", mock.Anything, audit.EventRecoveryCodesCreated, mock.Anything).Return().Once()
 
 				rr := httptest.NewRecorder()
-				HandleAccountOTPPut(database, auditLogger, credentials, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient).
+				HandleAccountOTPPut(database, auditLogger, credentials, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient, admitEveryClient).
 					ServeHTTP(rr, accountOTPEnableRequest(t, subject, tc.password, currentOTPCode(t)))
 
 				require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
@@ -1390,13 +1395,14 @@ func TestHandleAccountOTPPut_WhitespacePasswordIsCompared(t *testing.T) {
 				database.On("ResetUserOTPStep", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
 				database.On("DeleteUserRecoveryCodes", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
 				database.On("IncrementUserOTPConfigGeneration", mock.Anything, otpDisableTx, user.ID).Return(int64(1), nil).Once()
+				database.On("DeleteRememberedBrowsersByUserID", mock.Anything, otpDisableTx, user.ID).Return(int64(0), nil).Once()
 				database.On("GetUserByIDForUpdate", mock.Anything, otpDisableTx, user.ID).Return(user, nil).Once()
 				database.On("LowerUserSessionsToPassword", mock.Anything, otpDisableTx, user.ID, "pwd").Return(nil).Once()
 				database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
 				auditLogger.On("Log", mock.Anything, audit.EventDisabledOTP, mock.Anything).Return().Once()
 
 				rr := httptest.NewRecorder()
-				HandleAccountOTPPut(database, auditLogger, credentials, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient).
+				HandleAccountOTPPut(database, auditLogger, credentials, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient, admitEveryClient).
 					ServeHTTP(rr, accountOTPDisableRequest(t, subject, tc.password))
 
 				require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
@@ -1437,7 +1443,7 @@ func TestHandleAccountOTPPut_WhitespacePasswordIsCompared(t *testing.T) {
 					req = accountOTPDisableRequest(t, subject, tc.submitted)
 				}
 				rr := httptest.NewRecorder()
-				HandleAccountOTPPut(database, auditLogger, credentials, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient).
+				HandleAccountOTPPut(database, auditLogger, credentials, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient, admitEveryClient).
 					ServeHTTP(rr, req)
 
 				require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
@@ -1498,7 +1504,7 @@ func TestHandleAccountOTPPut_Enable_AuditsRevokedPasswordGrantsOnlyWhenTokensRev
 		}).Return().Run(func(mock.Arguments) { events = append(events, audit.EventRecoveryCodesCreated) }).Once()
 
 		rr := httptest.NewRecorder()
-		HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient).
+		HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient, admitEveryClient).
 			ServeHTTP(rr, accountOTPEnableRequest(t, subject, password, currentOTPCode(t)))
 
 		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
@@ -1537,11 +1543,247 @@ func TestHandleAccountOTPPut_Enable_AuditsRevokedPasswordGrantsOnlyWhenTokensRev
 		auditLogger.On("Log", mock.Anything, audit.EventRecoveryCodesCreated, mock.Anything).Return().Once()
 
 		rr := httptest.NewRecorder()
-		HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient).
+		HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient, admitEveryClient).
 			ServeHTTP(rr, accountOTPEnableRequest(t, subject, password, currentOTPCode(t)))
 
 		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 		auditLogger.AssertNotCalled(t, "Log", mock.Anything, audit.EventRevokedPasswordGrants, mock.Anything)
 		auditLogger.AssertExpectations(t)
+	})
+}
+
+func TestHandleAccountOTPPut_RememberedBrowserPurgeAndAudit(t *testing.T) {
+	const subject = "the-subject"
+	const password = "P4ss!word"
+
+	t.Run("disable purges remembered browsers before lowering sessions and emits authenticator_removed summary", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		user := otpTestUser(t, password)
+		user.OTPEnabled = true
+
+		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).Return(user, nil).Once()
+
+		var calls []string
+		datamocks.ExpectRunInTransaction(database, otpDisableTx, func(edge string) { calls = append(calls, edge) })
+		database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.OTPConfigGeneration).
+			Return(true, nil).Run(func(mock.Arguments) { calls = append(calls, "remove") }).Once()
+		database.On("ResetUserOTPStep", mock.Anything, otpDisableTx, user.ID).
+			Return(nil).Run(func(mock.Arguments) { calls = append(calls, "reset") }).Once()
+		database.On("DeleteUserRecoveryCodes", mock.Anything, otpDisableTx, user.ID).
+			Return(nil).Run(func(mock.Arguments) { calls = append(calls, "delete-codes") }).Once()
+		database.On("IncrementUserOTPConfigGeneration", mock.Anything, otpDisableTx, user.ID).
+			Return(int64(1), nil).Run(func(mock.Arguments) { calls = append(calls, "increment") }).Once()
+		database.On("DeleteRememberedBrowsersByUserID", mock.Anything, otpDisableTx, user.ID).
+			Return(int64(2), nil).Run(func(mock.Arguments) { calls = append(calls, "purge-browsers") }).Once()
+		database.On("LowerUserSessionsToPassword", mock.Anything, otpDisableTx, user.ID, "pwd").
+			Return(nil).Run(func(mock.Arguments) { calls = append(calls, "lower") }).Once()
+		database.On("GetUserByIDForUpdate", mock.Anything, otpDisableTx, user.ID).Return(user, nil).Once()
+		database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
+
+		auditLogger.On("Log", mock.Anything, audit.EventDisabledOTP, map[string]interface{}{
+			"user_id":        user.ID,
+			"logged_in_user": subject,
+		}).Return().Once()
+		var forgottenDetails map[string]interface{}
+		auditLogger.On("Log", mock.Anything, audit.EventRememberedBrowserForgotten, mock.Anything).
+			Run(func(args mock.Arguments) { forgottenDetails = args.Get(2).(map[string]interface{}) }).Return().Once()
+
+		rr := httptest.NewRecorder()
+		HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient, admitEveryClient).
+			ServeHTTP(rr, accountOTPDisableRequest(t, subject, password))
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		assert.Equal(t, []string{"begin", "remove", "reset", "delete-codes", "increment", "purge-browsers", "lower", "commit"}, calls)
+		database.AssertExpectations(t)
+		auditLogger.AssertExpectations(t)
+		assert.Equal(t, map[string]interface{}{
+			"user_id":        user.ID,
+			"reason":         audit.RememberedBrowserReasonAuthenticatorRemoved,
+			"affected_count": int64(2),
+			"actor_source":   audit.RememberedBrowserActorSourceSelf,
+			"logged_in_user": subject,
+		}, forgottenDetails)
+	})
+
+	t.Run("disable with zero remembered browsers emits no browser audit event", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		user := otpTestUser(t, password)
+		user.OTPEnabled = true
+
+		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).Return(user, nil).Once()
+		datamocks.ExpectRunInTransaction(database, otpDisableTx)
+		database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.OTPConfigGeneration).Return(true, nil).Once()
+		database.On("ResetUserOTPStep", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
+		database.On("DeleteUserRecoveryCodes", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
+		database.On("IncrementUserOTPConfigGeneration", mock.Anything, otpDisableTx, user.ID).Return(int64(1), nil).Once()
+		database.On("DeleteRememberedBrowsersByUserID", mock.Anything, otpDisableTx, user.ID).Return(int64(0), nil).Once()
+		database.On("LowerUserSessionsToPassword", mock.Anything, otpDisableTx, user.ID, "pwd").Return(nil).Once()
+		database.On("GetUserByIDForUpdate", mock.Anything, otpDisableTx, user.ID).Return(user, nil).Once()
+		database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
+
+		auditLogger.On("Log", mock.Anything, audit.EventDisabledOTP, mock.Anything).Return().Once()
+
+		rr := httptest.NewRecorder()
+		HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient, admitEveryClient).
+			ServeHTTP(rr, accountOTPDisableRequest(t, subject, password))
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		database.AssertExpectations(t)
+		auditLogger.AssertExpectations(t)
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, audit.EventRememberedBrowserForgotten, mock.Anything)
+	})
+
+	t.Run("disable purge failure rolls back without lowering sessions, emitting audit events, or sending notice", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		jobs := &heldJobs{}
+		purgeErr := errors.New("purge failed")
+
+		user := otpTestUser(t, password)
+		user.OTPEnabled = true
+
+		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).Return(user, nil).Once()
+		stub := datamocks.ExpectRunInTransaction(database, otpDisableTx)
+		database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.OTPConfigGeneration).Return(true, nil).Once()
+		database.On("ResetUserOTPStep", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
+		database.On("DeleteUserRecoveryCodes", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
+		database.On("IncrementUserOTPConfigGeneration", mock.Anything, otpDisableTx, user.ID).Return(int64(1), nil).Once()
+		database.On("DeleteRememberedBrowsersByUserID", mock.Anything, otpDisableTx, user.ID).Return(int64(0), purgeErr).Once()
+
+		rr := httptest.NewRecorder()
+		HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, jobs), admitEveryClient, admitEveryClient).
+			ServeHTTP(rr, accountOTPDisableRequest(t, subject, password))
+
+		require.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
+		require.ErrorIs(t, stub.BodyErr, purgeErr)
+		assert.True(t, user.OTPEnabled)
+		database.AssertNotCalled(t, "LowerUserSessionsToPassword", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		assert.Empty(t, jobs.jobs)
+	})
+
+	t.Run("disable deadlock rerun resets remembered-browser count from aborted attempt", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		user := otpTestUser(t, password)
+		user.OTPEnabled = true
+
+		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).Return(user, nil).Once()
+		datamocks.ExpectRunInTransactionRerun(database, otpDisableTx)
+		database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.OTPConfigGeneration).Return(true, nil).Twice()
+		database.On("ResetUserOTPStep", mock.Anything, otpDisableTx, user.ID).Return(nil).Twice()
+		database.On("DeleteUserRecoveryCodes", mock.Anything, otpDisableTx, user.ID).Return(nil).Twice()
+		database.On("IncrementUserOTPConfigGeneration", mock.Anything, otpDisableTx, user.ID).Return(int64(1), nil).Twice()
+		database.On("DeleteRememberedBrowsersByUserID", mock.Anything, otpDisableTx, user.ID).Return(int64(3), nil).Once()
+		database.On("DeleteRememberedBrowsersByUserID", mock.Anything, otpDisableTx, user.ID).Return(int64(0), nil).Once()
+		database.On("LowerUserSessionsToPassword", mock.Anything, otpDisableTx, user.ID, "pwd").Return(nil).Twice()
+		database.On("GetUserByIDForUpdate", mock.Anything, otpDisableTx, user.ID).Return(user, nil).Twice()
+		database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
+
+		auditLogger.On("Log", mock.Anything, audit.EventDisabledOTP, mock.Anything).Return().Once()
+
+		rr := httptest.NewRecorder()
+		HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient, admitEveryClient).
+			ServeHTTP(rr, accountOTPDisableRequest(t, subject, password))
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		database.AssertExpectations(t)
+		auditLogger.AssertExpectations(t)
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, audit.EventRememberedBrowserForgotten, mock.Anything)
+	})
+
+	t.Run("disable commit failure emits no audit events and no notice", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		jobs := &heldJobs{}
+		commitErr := errors.New("commit failed")
+
+		user := otpTestUser(t, password)
+		user.OTPEnabled = true
+
+		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).Return(user, nil).Once()
+		datamocks.ExpectRunInTransactionThenFail(database, otpDisableTx, commitErr)
+		database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.OTPConfigGeneration).Return(true, nil).Once()
+		database.On("ResetUserOTPStep", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
+		database.On("DeleteUserRecoveryCodes", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
+		database.On("IncrementUserOTPConfigGeneration", mock.Anything, otpDisableTx, user.ID).Return(int64(1), nil).Once()
+		database.On("DeleteRememberedBrowsersByUserID", mock.Anything, otpDisableTx, user.ID).Return(int64(2), nil).Once()
+		database.On("LowerUserSessionsToPassword", mock.Anything, otpDisableTx, user.ID, "pwd").Return(nil).Once()
+		database.On("GetUserByIDForUpdate", mock.Anything, otpDisableTx, user.ID).Return(user, nil).Once()
+
+		rr := httptest.NewRecorder()
+		HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, jobs), admitEveryClient, admitEveryClient).
+			ServeHTTP(rr, accountOTPDisableRequest(t, subject, password))
+
+		require.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		assert.Empty(t, jobs.jobs)
+	})
+
+	t.Run("replacement purges on removal with authenticator_removed and leaves enrollment independent of purge", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		user := otpTestUser(t, password)
+		user.OTPEnabled = true
+
+		// Step 1: Remove existing authenticator -> purges browsers and emits authenticator_removed.
+		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).Return(user, nil).Once()
+		datamocks.ExpectRunInTransaction(database, otpDisableTx)
+		database.On("TryRemoveUserOTP", mock.Anything, otpDisableTx, user.ID, user.OTPConfigGeneration).Return(true, nil).Once()
+		database.On("ResetUserOTPStep", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
+		database.On("DeleteUserRecoveryCodes", mock.Anything, otpDisableTx, user.ID).Return(nil).Once()
+		database.On("IncrementUserOTPConfigGeneration", mock.Anything, otpDisableTx, user.ID).Return(int64(2), nil).Once()
+		database.On("DeleteRememberedBrowsersByUserID", mock.Anything, otpDisableTx, user.ID).Return(int64(1), nil).Once()
+		database.On("LowerUserSessionsToPassword", mock.Anything, otpDisableTx, user.ID, "pwd").Return(nil).Once()
+		database.On("GetUserByIDForUpdate", mock.Anything, otpDisableTx, user.ID).Return(user, nil).Once()
+		database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), user.ID).Return(&record.User{ID: user.ID, Enabled: true}, nil).Once()
+
+		auditLogger.On("Log", mock.Anything, audit.EventDisabledOTP, mock.Anything).Return().Once()
+		auditLogger.On("Log", mock.Anything, audit.EventRememberedBrowserForgotten, map[string]interface{}{
+			"user_id":        user.ID,
+			"reason":         audit.RememberedBrowserReasonAuthenticatorRemoved,
+			"affected_count": int64(1),
+			"actor_source":   audit.RememberedBrowserActorSourceSelf,
+			"logged_in_user": subject,
+		}).Return().Once()
+
+		rrDisable := httptest.NewRecorder()
+		HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient, admitEveryClient).
+			ServeHTTP(rrDisable, accountOTPDisableRequest(t, subject, password))
+		require.Equal(t, http.StatusOK, rrDisable.Code, rrDisable.Body.String())
+
+		// Step 2: Re-enroll replacement authenticator -> must NOT call DeleteRememberedBrowsersByUserID or emit another browser event.
+		reenrollUser := otpTestUser(t, password)
+		reenrollUser.OTPConfigGeneration = 2
+		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).Return(reenrollUser, nil).Once()
+		database.On("TryConsumeUserOTPStep", mock.Anything, (*sql.Tx)(nil), reenrollUser.ID, mock.Anything).Return(true, nil).Once()
+		enableTx := &sql.Tx{}
+		datamocks.ExpectRunInTransaction(database, enableTx)
+		database.On("TryEstablishUserOTP", mock.Anything, enableTx, reenrollUser.ID, int64(2), mock.Anything).Return(true, nil).Once()
+		database.On("IncrementUserOTPConfigGeneration", mock.Anything, enableTx, reenrollUser.ID).Return(int64(3), nil).Once()
+		database.On("ClearPendingOTPEnrollment", mock.Anything, enableTx, reenrollUser.ID).Return(nil).Once()
+		database.On("ClearUserOTPConsecutiveFailures", mock.Anything, enableTx, reenrollUser.ID).Return(nil).Once()
+		database.On("ReplaceUserRecoveryCodes", mock.Anything, enableTx, reenrollUser.ID, mock.Anything).Return(nil).Once()
+		database.On("GetPasswordGrantRefreshTokensByUserID", mock.Anything, enableTx, reenrollUser.ID).Return([]*record.RefreshToken(nil), nil).Once()
+		database.On("GetUserByIDForUpdate", mock.Anything, enableTx, reenrollUser.ID).Return(reenrollUser, nil).Once()
+		database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), reenrollUser.ID).Return(reenrollUser, nil).Once()
+		auditLogger.On("Log", mock.Anything, audit.EventEnabledOTP, mock.Anything).Return().Once()
+		auditLogger.On("Log", mock.Anything, audit.EventRecoveryCodesCreated, mock.Anything).Return().Once()
+
+		rrEnable := httptest.NewRecorder()
+		HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient, admitEveryClient).
+			ServeHTTP(rrEnable, accountOTPEnableRequest(t, subject, password, currentOTPCode(t)))
+		require.Equal(t, http.StatusOK, rrEnable.Code, rrEnable.Body.String())
+
+		database.AssertExpectations(t)
+		auditLogger.AssertExpectations(t)
+		database.AssertNumberOfCalls(t, "DeleteRememberedBrowsersByUserID", 1)
+		auditLogger.AssertNumberOfCalls(t, "Log", 4)
 	})
 }

@@ -425,7 +425,7 @@ func TestRender_AdminClientBackchannelLogout_Saved(t *testing.T) {
 		}
 		h := sharedRenderer
 		sess := newRenderSessionStore(t)
-		postHandler := adminclienthandlers.HandleBackchannelLogoutPost(h, sess, apiClient, "https://console.example")
+		postHandler := adminclienthandlers.HandleBackchannelLogoutPost(h, sess, apiClient, nil, "https://console.example")
 		getHandler := adminclienthandlers.HandleBackchannelLogoutGet(h, sess, apiClient)
 
 		postReq := handlertest.Request(http.MethodPost, "/admin/clients/7/backchannel-logout",
@@ -567,7 +567,7 @@ func (s *backchannelLogoutPostAPI) UpdateClientBackchannelLogout(_ context.Conte
 func postBackchannelLogoutRender(t *testing.T, apiClient *backchannelLogoutPostAPI, form url.Values, locale string) string {
 	t.Helper()
 	h := sharedRenderer
-	handler := adminclienthandlers.HandleBackchannelLogoutPost(h, newRenderSessionStore(t), apiClient, "https://console.example")
+	handler := adminclienthandlers.HandleBackchannelLogoutPost(h, newRenderSessionStore(t), apiClient, nil, "https://console.example")
 	req := handlertest.Request(http.MethodPost, "/admin/clients/7/backchannel-logout",
 		withFullAdminJWT(), handlertest.WithPathValue("clientId", "7"),
 		handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}),

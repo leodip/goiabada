@@ -105,6 +105,8 @@ func HandleAttributesEditGet(
 func HandleAttributesEditPost(
 	httpHelper HTTPHelper,
 	apiClient groupAttributesEditPostAPI,
+	signIn render.StepUpPreparer,
+	baseURL string,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -204,6 +206,10 @@ func HandleAttributesEditPost(
 
 		_, err = apiClient.UpdateGroupAttribute(r.Context(), jwtInfo.TokenResponse.AccessToken, attributeID, updateReq)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/groups/%v/attributes/edit/%v", group.ID, attributeID))
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				renderError(message, render.ErrorField(err, render.AttributeErrorFields))
 			})

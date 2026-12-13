@@ -202,6 +202,7 @@ func (f *deletionFixture) expectDeletionTellsNoApp() {
 // expectDeletionCompleted answers the rest of a deletion of an ordinary user that commits.
 func (f *deletionFixture) expectDeletionCompleted(note ...func(string)) {
 	f.expectGuardReads(deletionTx, false)
+	f.database.On("DeleteRememberedBrowsersByUserID", mock.Anything, deletionTx, deletionUserID).Return(int64(0), nil).Once()
 	f.expectDeletionTellsNoApp()
 	f.database.On("DeleteUser", mock.Anything, deletionTx, deletionUserID).Return(nil).
 		Run(func(mock.Arguments) {
@@ -399,6 +400,7 @@ func TestHandleAccountDeletionPost_AnAdministratorDeletesWhileAnotherRemains(t *
 	stub := f.expectDeletionOpened(user)
 	f.expectGuardReads(deletionTx, true)
 	expectHoldersCounted(f.database, deletionTx, 2, 1)
+	f.database.On("DeleteRememberedBrowsersByUserID", mock.Anything, deletionTx, deletionUserID).Return(int64(0), nil).Once()
 	f.expectDeletionTellsNoApp()
 	f.database.On("DeleteUser", mock.Anything, deletionTx, deletionUserID).Return(nil).Once()
 	f.auditLogger.On("Log", mock.Anything, audit.EventDeletedOwnAccount, mock.Anything).Return().Once()
@@ -670,6 +672,7 @@ func TestHandleAccountDeletionPost_TheLastAdministratorUnderTheLockIsRefused(t *
 		otpcredential.HashRecoveryCode(deletionRecoveryCode)).Return(true, nil).Once()
 	f.expectGuardReads(deletionTx, true)
 	expectHoldersCounted(f.database, deletionTx, 1, 0)
+	f.database.On("DeleteRememberedBrowsersByUserID", mock.Anything, deletionTx, deletionUserID).Return(int64(2), nil).Once()
 	f.expectDeletionTellsNoApp()
 	f.database.On("DeleteUser", mock.Anything, deletionTx, deletionUserID).Return(nil).Once()
 
@@ -714,6 +717,7 @@ func TestHandleAccountDeletionPost_ARolledBackDeletionTellsNobody(t *testing.T) 
 	f.expectEarlyCheck(false, 0)
 	stub := f.expectDeletionOpened(user)
 	f.expectGuardReads(deletionTx, false)
+	f.database.On("DeleteRememberedBrowsersByUserID", mock.Anything, deletionTx, deletionUserID).Return(int64(2), nil).Once()
 	f.expectDeletionTellsNoApp()
 	f.database.On("DeleteUser", mock.Anything, deletionTx, deletionUserID).Return(errors.New("delete failed")).Once()
 
@@ -739,6 +743,8 @@ func TestHandleAccountDeletionPost_TellsTheAppsThatKnewTheUser(t *testing.T) {
 	f.logoutTokens.note = note
 	stub := f.expectDeletionOpened(user, note)
 	f.expectGuardReads(deletionTx, false)
+	f.database.On("DeleteRememberedBrowsersByUserID", mock.Anything, deletionTx, deletionUserID).Return(int64(0), nil).
+		Run(func(mock.Arguments) { note("purge browsers") }).Once()
 	app := record.Client{ID: 31, ClientIdentifier: "the-app", BackchannelLogoutURI: "https://app.example.com/bcl"}
 	f.database.On("GetUserSessionsByUserID", mock.Anything, deletionTx, deletionUserID).
 		Return([]record.UserSession{}, nil).Once()
@@ -755,8 +761,8 @@ func TestHandleAccountDeletionPost_TellsTheAppsThatKnewTheUser(t *testing.T) {
 	rr := f.serve(deletionRequest(t, settings, map[string]string{"password": deletionPassword}))
 
 	f.assertDeleted(t, rr, stub)
-	assert.Equal(t, []string{"begin", "read the apps", "delete", "commit", "audit", "send"}, order,
-		"the apps are read before the delete and told after the commit")
+	assert.Equal(t, []string{"begin", "purge browsers", "read the apps", "delete", "commit", "audit", "send"}, order,
+		"browsers are purged before session reads and delete, and apps are told after the commit")
 	assert.Equal(t, [][]backchannel.Delivery{{{
 		ClientID: app.ID, ClientIdentifier: app.ClientIdentifier, URI: app.BackchannelLogoutURI,
 		UserID: deletionUserID, Subject: deletionSubject,
@@ -1000,5 +1006,156 @@ func TestHandleAccountDeletionPost_WhitespacePasswordIsCompared(t *testing.T) {
 				f.database.AssertNotCalled(t, "DeleteUser", mock.Anything, mock.Anything, mock.Anything)
 			})
 		}
+	})
+}
+
+func TestHandleAccountDeletionPost_RememberedBrowserPurgeAndAudit(t *testing.T) {
+	t.Run("positive committed purge emits account_deleted with self actor_source after commit", func(t *testing.T) {
+		f := newDeletionFixture(t)
+		user := deletionUser(t)
+		f.expectCaller(user)
+		f.expectEarlyCheck(false, 0)
+
+		var order []string
+		note := func(edge string) { order = append(order, edge) }
+		stub := f.expectDeletionOpened(user, note)
+		f.expectGuardReads(deletionTx, false)
+		f.database.On("DeleteRememberedBrowsersByUserID", mock.Anything, deletionTx, deletionUserID).
+			Return(int64(3), nil).Run(func(mock.Arguments) { note("purge") }).Once()
+		f.database.On("GetUserSessionsByUserID", mock.Anything, deletionTx, deletionUserID).
+			Return([]record.UserSession{}, nil).Run(func(mock.Arguments) { note("sessions") }).Once()
+		f.database.On("GetUsableRefreshTokenClientIDsByUserID", mock.Anything, deletionTx, deletionUserID, mock.Anything).
+			Return([]int64{}, nil).Once()
+		f.database.On("DeleteUser", mock.Anything, deletionTx, deletionUserID).
+			Return(nil).Run(func(mock.Arguments) { note("delete") }).Once()
+
+		f.auditLogger.On("Log", mock.Anything, audit.EventDeletedOwnAccount, map[string]interface{}{
+			"user_id":        deletionUserID,
+			"logged_in_user": deletionSubject,
+		}).Return().Run(func(mock.Arguments) { note("audit-deleted") }).Once()
+		var forgottenDetails map[string]interface{}
+		f.auditLogger.On("Log", mock.Anything, audit.EventRememberedBrowserForgotten, mock.Anything).
+			Run(func(args mock.Arguments) {
+				note("audit-browsers")
+				forgottenDetails = args.Get(2).(map[string]interface{})
+			}).Return().Once()
+
+		rr := f.serve(deletionRequest(t, deletionSettings(), map[string]string{"password": deletionPassword}))
+
+		f.assertDeleted(t, rr, stub)
+		assert.Equal(t, []string{"begin", "purge", "sessions", "delete", "commit", "audit-deleted", "audit-browsers"}, order)
+		assert.Equal(t, map[string]interface{}{
+			"user_id":        deletionUserID,
+			"reason":         audit.RememberedBrowserReasonAccountDeleted,
+			"affected_count": int64(3),
+			"actor_source":   audit.RememberedBrowserActorSourceSelf,
+			"logged_in_user": deletionSubject,
+		}, forgottenDetails)
+	})
+
+	t.Run("zero remembered browsers emits deleted_own_account only", func(t *testing.T) {
+		f := newDeletionFixture(t)
+		user := deletionUser(t)
+		f.expectCaller(user)
+		f.expectEarlyCheck(false, 0)
+		stub := f.expectDeletionOpened(user)
+		f.expectDeletionCompleted()
+
+		rr := f.serve(deletionRequest(t, deletionSettings(), map[string]string{"password": deletionPassword}))
+
+		f.assertDeleted(t, rr, stub)
+		f.auditLogger.AssertNotCalled(t, "Log", mock.Anything, audit.EventRememberedBrowserForgotten, mock.Anything)
+	})
+
+	t.Run("purge failure rolls back before session reads or DeleteUser without audit, logout tokens, or notice", func(t *testing.T) {
+		f := newDeletionFixture(t)
+		user := deletionUser(t)
+		f.expectCaller(user)
+		f.expectEarlyCheck(false, 0)
+		purgeErr := errors.New("purge failed")
+		stub := f.expectDeletionOpened(user)
+		f.expectGuardReads(deletionTx, false)
+		f.database.On("DeleteRememberedBrowsersByUserID", mock.Anything, deletionTx, deletionUserID).
+			Return(int64(0), purgeErr).Once()
+
+		rr := f.serve(deletionRequest(t, deletionSettings(), map[string]string{"password": deletionPassword}))
+
+		require.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
+		require.ErrorIs(t, stub.BodyErr, purgeErr)
+		f.database.AssertNotCalled(t, "GetUserSessionsByUserID", mock.Anything, mock.Anything, mock.Anything)
+		f.database.AssertNotCalled(t, "DeleteUser", mock.Anything, mock.Anything, mock.Anything)
+		f.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		assert.Empty(t, f.jobs.jobs)
+		assert.Empty(t, f.logoutTokens.sent)
+	})
+
+	t.Run("deadlock rerun resets remembered-browser count so only committing attempt is reported", func(t *testing.T) {
+		for _, tc := range []struct {
+			name        string
+			secondCount int64
+		}{
+			{"second attempt deletes zero", 0},
+			{"second attempt deletes one", 1},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				f := newDeletionFixture(t)
+				user := deletionUser(t)
+				f.expectCaller(user)
+				f.expectEarlyCheck(false, 0)
+
+				stub := datamocks.ExpectRunInTransactionRerun(f.database, deletionTx)
+				expectAdministratorsLock(f.database, deletionTx)
+				expectAdministratorsLock(f.database, deletionTx)
+				f.database.On("GetUserByIDForUpdate", mock.Anything, deletionTx, deletionUserID).Return(user, nil).Twice()
+				f.expectGuardReads(deletionTx, false)
+				f.expectGuardReads(deletionTx, false)
+				f.database.On("DeleteRememberedBrowsersByUserID", mock.Anything, deletionTx, deletionUserID).Return(int64(3), nil).Once()
+				f.database.On("DeleteRememberedBrowsersByUserID", mock.Anything, deletionTx, deletionUserID).Return(tc.secondCount, nil).Once()
+				f.database.On("GetUserSessionsByUserID", mock.Anything, deletionTx, deletionUserID).Return([]record.UserSession{}, nil).Twice()
+				f.database.On("GetUsableRefreshTokenClientIDsByUserID", mock.Anything, deletionTx, deletionUserID, mock.Anything).Return([]int64{}, nil).Twice()
+				f.database.On("DeleteUser", mock.Anything, deletionTx, deletionUserID).Return(nil).Twice()
+
+				f.auditLogger.On("Log", mock.Anything, audit.EventDeletedOwnAccount, mock.Anything).Return().Once()
+				if tc.secondCount > 0 {
+					f.auditLogger.On("Log", mock.Anything, audit.EventRememberedBrowserForgotten, map[string]interface{}{
+						"user_id":        deletionUserID,
+						"reason":         audit.RememberedBrowserReasonAccountDeleted,
+						"affected_count": tc.secondCount,
+						"actor_source":   audit.RememberedBrowserActorSourceSelf,
+						"logged_in_user": deletionSubject,
+					}).Return().Once()
+				}
+
+				rr := f.serve(deletionRequest(t, deletionSettings(), map[string]string{"password": deletionPassword}))
+
+				f.assertDeleted(t, rr, stub)
+				if tc.secondCount == 0 {
+					f.auditLogger.AssertNotCalled(t, "Log", mock.Anything, audit.EventRememberedBrowserForgotten, mock.Anything)
+				}
+			})
+		}
+	})
+
+	t.Run("commit failure emits no audit events, logout tokens, or notice", func(t *testing.T) {
+		f := newDeletionFixture(t)
+		user := deletionUser(t)
+		f.expectCaller(user)
+		f.expectEarlyCheck(false, 0)
+		commitErr := errors.New("commit failed")
+
+		datamocks.ExpectRunInTransactionThenFail(f.database, deletionTx, commitErr)
+		expectAdministratorsLock(f.database, deletionTx)
+		f.database.On("GetUserByIDForUpdate", mock.Anything, deletionTx, deletionUserID).Return(user, nil).Once()
+		f.expectGuardReads(deletionTx, false)
+		f.database.On("DeleteRememberedBrowsersByUserID", mock.Anything, deletionTx, deletionUserID).Return(int64(2), nil).Once()
+		f.expectDeletionTellsNoApp()
+		f.database.On("DeleteUser", mock.Anything, deletionTx, deletionUserID).Return(nil).Once()
+
+		rr := f.serve(deletionRequest(t, deletionSettings(), map[string]string{"password": deletionPassword}))
+
+		require.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
+		f.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		assert.Empty(t, f.jobs.jobs)
+		assert.Empty(t, f.logoutTokens.sent)
 	})
 }

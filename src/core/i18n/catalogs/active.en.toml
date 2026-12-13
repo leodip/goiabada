@@ -14,6 +14,7 @@
 "common.button.cancel" = "Cancel"
 "common.button.ok" = "OK"
 "common.button.home" = "Go to the home page"
+"common.button.retry" = "Retry"
 "common.field.email" = "Email"
 "common.field.password" = "Password"
 "common.field.password_confirmation" = "Confirm password"
@@ -92,6 +93,34 @@
 "common.since.hour.other" = "{{.count}} hours ago"
 "common.since.day.one" = "{{.count}} day ago"
 "common.since.day.other" = "{{.count}} days ago"
+
+# --- Session device categories -----------------------------------------------
+#
+# Synthesized device categories and the unknown-name fallback produced by
+# useragent.Labels, shown in the console's Account, Users and Clients sessions
+# lists, confirmations and accessible button names (#1048, #1170 decision 8).
+"common.device.desktop" = "Desktop"
+"common.device.mobile" = "Mobile"
+"common.device.tablet" = "Tablet"
+"common.device.unknown" = "Unknown"
+
+# --- Remembered browsers -----------------------------------------------------
+#
+# Shared labels and fallbacks for the Remembered browsers section on Account
+# Sessions and a selected user's Sessions tab (#1170 decision 7).
+
+"common.remembered_browser.heading" = "Remembered browsers"
+"common.remembered_browser.unknown_browser" = "Unknown browser"
+"common.remembered_browser.unknown_os" = "Unknown OS"
+"common.remembered_browser.label" = "{{.browser}} ({{.os}})"
+"common.remembered_browser.action_target" = "{{.browser}}, {{.date}}"
+"common.remembered_browser.never" = "Never"
+"common.remembered_browser.col_browser" = "Browser"
+"common.remembered_browser.col_remembered" = "Remembered"
+"common.remembered_browser.col_last_used" = "Last used"
+"common.remembered_browser.col_expires" = "Expires"
+"common.remembered_browser.forget_button" = "Forget"
+"common.remembered_browser.forget_all_button" = "Forget all"
 
 # --- Login page (auth/pwd) ---------------------------------------------------
 
@@ -177,6 +206,7 @@
 "auth.otp_enrollment.copy_failed" = "Couldn't copy"
 "auth.otp_enrollment.copy_failed_status" = "Couldn't copy the key. It's selected, so you can copy it yourself."
 "auth.otp_enrollment.step3" = "Enter the 6-digit code the app shows."
+"auth.otp_enrollment.recovery_codes_hint" = "Recovery codes are shown once after this step. If you miss them, open the admin console, go to Account, Two-factor authentication, and choose Get new recovery codes."
 
 # --- Consent screen (auth/consent) ------------------------------------------
 
@@ -199,7 +229,7 @@
 "consent.scope.roles.description" = "Any roles you have that this application is allowed to see"
 "consent.scope.offline_access.description" = "Keep access while you're away, without asking you again"
 "consent.scope.permission_template" = "Permission {{.permission}} on resource {{.resource}}"
-"consent.scope.authserver_manage_account.description" = "Manage your account for you: change your profile, phone, address and picture, see and sign out your sessions, and see and disconnect the applications connected to your account. Changing your email, password or two-factor authentication still needs your password."
+"consent.scope.authserver_manage_account.description" = "Manage your account for you: change your profile, phone, address and picture, see and sign out your sessions, view and forget your remembered browsers, and see and disconnect the applications connected to your account. Changing your email, password or two-factor authentication still needs your password."
 
 # --- Logout confirmation (auth/logout) --------------------------------------
 
@@ -619,6 +649,13 @@
 "adminconsole.sign_in_error.wrong_method.body" = "This address receives the auth server's answer to a sign-in, posted to it, so it cannot be opened on its own."
 "adminconsole.sign_in_error.start_again" = "Start again"
 "adminconsole.sign_in_error.log_line" = "The server log records the cause under this request ID:"
+"adminconsole.sign_in_error.different_user.title" = "Sign in with the same account"
+"adminconsole.sign_in_error.different_user.body" = "To continue, sign in again with the same account that is currently open. Your current session was not changed."
+"adminconsole.sign_in_error.step_up_retry.title" = "Sign in again to continue"
+"adminconsole.sign_in_error.step_up_retry.body" = "This page needs a fresh sign-in, and the automatic redirect stopped to avoid a loop. Try signing in again, or go back to the home page."
+"adminconsole.sign_in_error.try_again" = "Sign in again"
+"adminconsole.step_up.signed_in_again" = "You've signed in again. Review the current details, re-enter any changes, and submit the action again."
+"adminconsole.step_up.required" = "Sign in again to continue."
 
 # The admin API refused the console's access token (#427 decision 17): the home page's one-time
 # notice, and the description an AJAX request is answered with.
@@ -918,13 +955,25 @@
 "adminconsole.account.sessions.modal_confirm_title" = "End this session?"
 "adminconsole.account.sessions.end_confirm" = "End the session on {{.device}}? Applications you signed in to from it, including ones that keep working in the background, will need you to sign in again."
 "adminconsole.account.sessions.end_current_confirm" = "End the session on {{.device}}? It's the device you're using, so you'll be signed out. Applications you signed in to from it will need you to sign in again."
+"adminconsole.account.sessions.live_heading" = "Live sessions"
+"adminconsole.account.sessions.jump_to_remembered_browsers" = "View remembered browsers"
+"adminconsole.account.sessions.remembered_browsers.lead" = "Browser and operating system labels are approximate, and signing out can leave a browser remembered. Forgetting a browser removes it as a basis for future one-time code skips and for single sign-on across applications, and leaves existing sessions alone. If you lost a device, end its session separately."
+"adminconsole.account.sessions.remembered_browsers.back_to_sessions_link" = "Go to live sessions"
+"adminconsole.account.sessions.remembered_browsers.empty" = "You have no remembered browsers."
+"adminconsole.account.sessions.remembered_browsers.load_error" = "Your remembered browsers couldn't be loaded right now. Your live sessions are still available above."
+"adminconsole.account.sessions.remembered_browsers.modal_confirm_title" = "Forget this browser?"
+"adminconsole.account.sessions.remembered_browsers.modal_confirm_all_title" = "Forget all remembered browsers?"
+"adminconsole.account.sessions.remembered_browsers.forget_confirm" = "Forget {{.browser}} remembered on {{.date}}? Future sign-ins won't rely on this entry to skip a one-time code or for single sign-on across applications. Existing sessions are left alone; if you lost this device, end its session separately."
+"adminconsole.account.sessions.remembered_browsers.forget_all_confirm" = "Forget all of your remembered browsers? Future sign-ins won't rely on these entries to skip a one-time code or for single sign-on across applications. Existing sessions are left alone; if you lost a device, end its session separately."
+"adminconsole.account.sessions.remembered_browsers.forgotten" = "Remembered browser forgotten."
+"adminconsole.account.sessions.remembered_browsers.forgotten_all" = "All remembered browsers forgotten."
 
 # --- Account deletion (#783) ------------------------------------------------
 
 "adminconsole.account.delete.page_title" = "Delete your account"
 "adminconsole.account.delete.lead" = "Your {{.appName}} account is deleted at once. This can't be undone."
 "adminconsole.account.delete.deleted_label" = "What's deleted:"
-"adminconsole.account.delete.deleted" = "your profile, email address, phone and address; your password, authenticator and recovery codes; your picture; your groups, permissions and attributes; the consents you gave apps; and your sessions, so you're signed out everywhere and apps can no longer get access to your account."
+"adminconsole.account.delete.deleted" = "your profile, email address, phone and address; your password, authenticator and recovery codes; your picture; your groups, permissions and attributes; the consents you gave apps; your remembered browsers; and your sessions, so you're signed out everywhere and apps can no longer get access to your account."
 "adminconsole.account.delete.kept_label" = "What isn't:"
 "adminconsole.account.delete.kept" = "the audit log's entries about your account, which name it by an ID, not your email address, until your organization's retention period removes them; server logs, which can include your IP address; backups made before today, until they're replaced; and what apps already received about you, such as your name and email address. Ask each app to delete what it holds."
 "adminconsole.account.delete.field.password" = "Password"
@@ -943,8 +992,8 @@
 "adminconsole.account.data.page_title" = "Download your data"
 "adminconsole.account.data.lead" = "A copy of your data in {{.appName}}, in one JSON file."
 "adminconsole.account.data.included_label" = "What's in it:"
-"adminconsole.account.data.included" = "your profile and contact details; your groups and permissions, and the attributes apps can be given; the consents you gave apps; your sessions; the apps that can still get access to your account, with the IP address and browser you signed in from; the legal documents you accepted; your picture; and the audit log's entries about your account. Changes an administrator made say so, without naming them."
-"adminconsole.account.data.sign_in_again" = "If you haven't signed in during the last few minutes, you're asked to sign in again first."
+"adminconsole.account.data.included" = "your profile and contact details; your groups and permissions, and the attributes apps can be given; the consents you gave apps; your sessions; your remembered browsers; the apps that can still get access to your account, with the IP address and browser you signed in from; the legal documents you accepted; your picture; and the audit log's entries about your account. Changes an administrator made say so, without naming them."
+"adminconsole.account.data.sign_in_again" = "If you haven't signed in during the last few minutes, or if you signed in without two-factor authentication while it's on, you may be asked to sign in again first."
 "adminconsole.account.data.signed_in_again" = "You've signed in again. Select Download my data to get your file."
 "adminconsole.account.data.button" = "Download my data"
 
@@ -1387,7 +1436,7 @@
 "adminconsole.admin_users.new.create_button" = "Create user"
 
 "adminconsole.admin_users.delete.page_title_prefix" = "Delete user"
-"adminconsole.admin_users.delete.lead" = "Deleting this user will also delete everything linked to them, including their permissions, group memberships, attributes, consents and sessions. They'll no longer be able to sign in."
+"adminconsole.admin_users.delete.lead" = "Deleting this user will also delete everything linked to them, including their permissions, group memberships, attributes, consents, sessions and remembered browsers. They'll no longer be able to sign in."
 "adminconsole.admin_users.delete.field.subject" = "Subject"
 "adminconsole.admin_users.delete.field.full_name" = "Name"
 "adminconsole.admin_users.delete.field.email" = "Email"
@@ -1522,6 +1571,18 @@
 "adminconsole.admin_users.sessions.ended" = "Session ended."
 "adminconsole.admin_users.sessions.ended_label" = "Ended"
 "adminconsole.admin_users.sessions.empty" = "This user isn't signed in anywhere."
+"adminconsole.admin_users.sessions.live_heading" = "Live sessions"
+"adminconsole.admin_users.sessions.jump_to_remembered_browsers" = "View remembered browsers"
+"adminconsole.admin_users.sessions.remembered_browsers.lead" = "Browser and operating system labels are approximate, and signing out can leave a browser remembered. Forgetting a browser removes it as a basis for future one-time code skips and for single sign-on across clients, and leaves existing sessions alone. For a lost device, end its session separately."
+"adminconsole.admin_users.sessions.remembered_browsers.back_to_sessions_link" = "Go to live sessions"
+"adminconsole.admin_users.sessions.remembered_browsers.empty" = "This user has no remembered browsers."
+"adminconsole.admin_users.sessions.remembered_browsers.load_error" = "This user's remembered browsers couldn't be loaded right now. Live sessions are still available above."
+"adminconsole.admin_users.sessions.remembered_browsers.modal_confirm_title" = "Forget this browser?"
+"adminconsole.admin_users.sessions.remembered_browsers.modal_confirm_all_title" = "Forget all remembered browsers?"
+"adminconsole.admin_users.sessions.remembered_browsers.forget_confirm" = "Forget {{.browser}} remembered on {{.date}}? Future sign-ins won't rely on this entry to skip a one-time code or for single sign-on across clients. Existing sessions are left alone; for a lost device, end its session separately."
+"adminconsole.admin_users.sessions.remembered_browsers.forget_all_confirm" = "Forget all remembered browsers for this user? Future sign-ins won't rely on these entries to skip a one-time code or for single sign-on across clients. Existing sessions are left alone; for a lost device, end its session separately."
+"adminconsole.admin_users.sessions.remembered_browsers.forgotten" = "Remembered browser forgotten."
+"adminconsole.admin_users.sessions.remembered_browsers.forgotten_all" = "All remembered browsers forgotten."
 
 # --- Admin users (attributes, permissions, groups) --------------------------
 
@@ -1813,8 +1874,8 @@
 "adminconsole.admin_roles.new.preset.empty" = "Empty role"
 "adminconsole.admin_roles.new.preset.empty_hint" = "No initial permissions. Add them on the Permissions tab."
 "adminconsole.admin_roles.new.preset.user_support" = "User support"
-"adminconsole.admin_roles.new.preset.user_support_hint" = "Find users, reset passwords, remove two-factor authentication, end sessions, and enable or disable accounts."
-"adminconsole.admin_roles.new.preset.user_support_description" = "Help users with passwords, two-factor authentication and sessions."
+"adminconsole.admin_roles.new.preset.user_support_hint" = "Find users, reset passwords, remove two-factor authentication, end sessions, forget remembered browsers, and enable or disable accounts."
+"adminconsole.admin_roles.new.preset.user_support_description" = "Help users with passwords, two-factor authentication, sessions and remembered browsers."
 "adminconsole.admin_roles.new.preset.access_manager" = "Access manager"
 "adminconsole.admin_roles.new.preset.access_manager_hint" = "Read users, grant application permissions and roles to users and to groups without clients, and manage user group membership."
 "adminconsole.admin_roles.new.preset.access_manager_description" = "Read users, grant permissions and roles, and manage user group membership."

@@ -135,6 +135,19 @@ func (s *ctxRecordingAPIClient) DeleteAccountSession(ctx context.Context, _ stri
 	return s.record(ctx)
 }
 
+func (s *ctxRecordingAPIClient) GetAccountRememberedBrowsers(ctx context.Context, _ string) ([]api.RememberedBrowserResponse, error) {
+	s.seen = append(s.seen, ctx)
+	return []api.RememberedBrowserResponse{}, nil
+}
+
+func (s *ctxRecordingAPIClient) ForgetAccountRememberedBrowser(ctx context.Context, _ string, _ string) error {
+	return s.record(ctx)
+}
+
+func (s *ctxRecordingAPIClient) ForgetAllAccountRememberedBrowsers(ctx context.Context, _ string) error {
+	return s.record(ctx)
+}
+
 // accountAPI is the union of the ports the account handlers declare. The recording fake above
 // satisfies it, and so does the real *apiclient.AuthServerClient, which is what lets the table
 // below drive every handler through either: this test through the fake, and
@@ -153,7 +166,10 @@ type accountAPI interface {
 	accountPictureAPI
 	accountProfilePictureAPI
 	accountProfileAPI
-	accountSessionsAPI
+	accountSessionsGetAPI
+	accountSessionsEndAPI
+	accountRememberedBrowserForgetAPI
+	accountRememberedBrowserForgetAllAPI
 }
 
 // accountHandlerCase is one account handler and a request that reaches its API calls. request is
@@ -209,7 +225,7 @@ func accountHandlerCases() []accountHandlerCase {
 		{
 			name: "HandleChangePasswordPost",
 			build: func(h *handlersmocks.HTTPHelper, c accountAPI) http.HandlerFunc {
-				return HandleChangePasswordPost(h, newFlashTestStore(), c, consoleBaseURL)
+				return HandleChangePasswordPost(h, newFlashTestStore(), c, &signInRecorder{}, consoleBaseURL)
 			},
 			request: func() *http.Request {
 				return handlertest.Request(http.MethodPost, "/account/change-password",
@@ -234,7 +250,7 @@ func accountHandlerCases() []accountHandlerCase {
 		{
 			name: "HandleEmailPost",
 			build: func(h *handlersmocks.HTTPHelper, c accountAPI) http.HandlerFunc {
-				return HandleEmailPost(h, c, consoleBaseURL)
+				return HandleEmailPost(h, c, &signInRecorder{}, consoleBaseURL)
 			},
 			request: func() *http.Request {
 				return handlertest.Request(http.MethodPost, "/account/email",
@@ -245,7 +261,7 @@ func accountHandlerCases() []accountHandlerCase {
 		{
 			name: "HandleEmailPendingCancelPost",
 			build: func(h *handlersmocks.HTTPHelper, c accountAPI) http.HandlerFunc {
-				return HandleEmailPendingCancelPost(h, newFlashTestStore(), c, consoleBaseURL)
+				return HandleEmailPendingCancelPost(h, newFlashTestStore(), c, &signInRecorder{}, consoleBaseURL)
 			},
 			request: func() *http.Request {
 				return handlertest.Request(http.MethodPost, "/account/email-cancel-pending",
@@ -256,7 +272,7 @@ func accountHandlerCases() []accountHandlerCase {
 		{
 			name: "HandleEmailSendVerificationPost",
 			build: func(h *handlersmocks.HTTPHelper, c accountAPI) http.HandlerFunc {
-				return HandleEmailSendVerificationPost(h, c)
+				return HandleEmailSendVerificationPost(h, c, &signInRecorder{}, consoleBaseURL)
 			},
 			request: func() *http.Request {
 				return handlertest.Request(http.MethodPost, "/account/email/send-verification",
@@ -277,7 +293,7 @@ func accountHandlerCases() []accountHandlerCase {
 		{
 			name: "HandleEmailVerificationPost",
 			build: func(h *handlersmocks.HTTPHelper, c accountAPI) http.HandlerFunc {
-				return HandleEmailVerificationPost(h, newFlashTestStore(), c, consoleBaseURL)
+				return HandleEmailVerificationPost(h, newFlashTestStore(), c, &signInRecorder{}, consoleBaseURL)
 			},
 			request: func() *http.Request {
 				return handlertest.Request(http.MethodPost, "/account/email/verification",
@@ -307,7 +323,7 @@ func accountHandlerCases() []accountHandlerCase {
 		{
 			name: "HandleOTPGet",
 			build: func(h *handlersmocks.HTTPHelper, c accountAPI) http.HandlerFunc {
-				return HandleOTPGet(h, c)
+				return HandleOTPGet(h, c, &signInRecorder{}, consoleBaseURL)
 			},
 			request: func() *http.Request {
 				return handlertest.Request(http.MethodGet, "/account/otp", handlertest.WithAccessToken())
@@ -316,7 +332,7 @@ func accountHandlerCases() []accountHandlerCase {
 		{
 			name: "HandleOTPPost",
 			build: func(h *handlersmocks.HTTPHelper, c accountAPI) http.HandlerFunc {
-				return HandleOTPPost(h, c, consoleBaseURL)
+				return HandleOTPPost(h, c, &signInRecorder{}, consoleBaseURL)
 			},
 			request: func() *http.Request {
 				return handlertest.Request(http.MethodPost, "/account/otp",
@@ -328,7 +344,7 @@ func accountHandlerCases() []accountHandlerCase {
 		{
 			name: "HandleOTPPost new recovery codes",
 			build: func(h *handlersmocks.HTTPHelper, c accountAPI) http.HandlerFunc {
-				return HandleOTPPost(h, c, consoleBaseURL)
+				return HandleOTPPost(h, c, &signInRecorder{}, consoleBaseURL)
 			},
 			request: func() *http.Request {
 				return handlertest.Request(http.MethodPost, "/account/otp",
@@ -402,6 +418,29 @@ func accountHandlerCases() []accountHandlerCase {
 				return handlertest.Request(http.MethodPost, "/account/sessions",
 					handlertest.WithAccessToken(),
 					handlertest.WithBody(strings.NewReader(`{"userSessionId":31}`)),
+					handlertest.WithContentType("application/json"))
+			},
+		},
+		{
+			name: "HandleSessionsForgetRememberedBrowserPost",
+			build: func(h *handlersmocks.HTTPHelper, c accountAPI) http.HandlerFunc {
+				return HandleSessionsForgetRememberedBrowserPost(h, c)
+			},
+			request: func() *http.Request {
+				return handlertest.Request(http.MethodPost, "/account/sessions/remembered-browsers/forget",
+					handlertest.WithAccessToken(),
+					handlertest.WithBody(strings.NewReader(`{"managementId":"0123456789abcdef0123456789abcdef"}`)),
+					handlertest.WithContentType("application/json"))
+			},
+		},
+		{
+			name: "HandleSessionsForgetAllRememberedBrowsersPost",
+			build: func(h *handlersmocks.HTTPHelper, c accountAPI) http.HandlerFunc {
+				return HandleSessionsForgetAllRememberedBrowsersPost(h, c)
+			},
+			request: func() *http.Request {
+				return handlertest.Request(http.MethodPost, "/account/sessions/remembered-browsers/forget-all",
+					handlertest.WithAccessToken(),
 					handlertest.WithContentType("application/json"))
 			},
 		},

@@ -69,6 +69,7 @@
 "common.button.cancel" = "रद्द करें"
 "common.button.ok" = "ठीक है"
 "common.button.home" = "होम पेज पर जाएं"
+"common.button.retry" = "फिर से कोशिश करें"
 "common.field.email" = "ईमेल पता"
 "common.field.password" = "पासवर्ड"
 "common.field.password_confirmation" = "पासवर्ड की पुष्टि करें"
@@ -142,6 +143,27 @@
 "common.since.hour.other" = "{{.count}} घंटे पहले"
 "common.since.day.one" = "{{.count}} दिन पहले"
 "common.since.day.other" = "{{.count}} दिन पहले"
+
+# --- Session device categories -----------------------------------------------
+"common.device.desktop" = "डेस्कटॉप"
+"common.device.mobile" = "मोबाइल"
+"common.device.tablet" = "टैबलेट"
+"common.device.unknown" = "अज्ञात"
+
+# --- Remembered browsers -----------------------------------------------------
+
+"common.remembered_browser.heading" = "याद रखे गए ब्राउज़र"
+"common.remembered_browser.unknown_browser" = "अज्ञात ब्राउज़र"
+"common.remembered_browser.unknown_os" = "अज्ञात ऑपरेटिंग सिस्टम"
+"common.remembered_browser.label" = "{{.browser}} ({{.os}})"
+"common.remembered_browser.action_target" = "{{.browser}}, {{.date}}"
+"common.remembered_browser.never" = "कभी नहीं"
+"common.remembered_browser.col_browser" = "ब्राउज़र"
+"common.remembered_browser.col_remembered" = "याद रखा गया"
+"common.remembered_browser.col_last_used" = "अंतिम उपयोग"
+"common.remembered_browser.col_expires" = "समय-सीमा"
+"common.remembered_browser.forget_button" = "भूलें"
+"common.remembered_browser.forget_all_button" = "सभी भूलें"
 
 # --- Login page (auth/pwd) ---------------------------------------------------
 
@@ -227,6 +249,7 @@
 "auth.otp_enrollment.copy_failed" = "कॉपी नहीं हो सका"
 "auth.otp_enrollment.copy_failed_status" = "कुंजी कॉपी नहीं हो सकी। यह चुनी हुई है, इसलिए इसे खुद कॉपी किया जा सकता है।"
 "auth.otp_enrollment.step3" = "ऑथेंटिकेटर ऐप में दिख रहा 6 अंकों का कोड दर्ज करें।"
+"auth.otp_enrollment.recovery_codes_hint" = "इस चरण के बाद रिकवरी कोड केवल एक बार दिखाए जाते हैं। अगर वे छूट जाएं, तो एडमिन कंसोल खोलें, खाता, टू-फ़ैक्टर ऑथेंटिकेशन पर जाएं और नए रिकवरी कोड लें चुनें।"
 
 # --- Consent screen (auth/consent) ------------------------------------------
 
@@ -249,7 +272,7 @@
 "consent.scope.roles.description" = "आपके पास मौजूद वे रोल जिन्हें यह ऐप्लिकेशन देख सकता है"
 "consent.scope.offline_access.description" = "आपकी अनुपस्थिति में भी, आपसे दोबारा पूछे बिना, पहुंच बनाए रखना"
 "consent.scope.permission_template" = "संसाधन {{.resource}} पर अनुमति {{.permission}}"
-"consent.scope.authserver_manage_account.description" = "आपकी ओर से आपका खाता मैनेज करना: आपकी प्रोफ़ाइल, फ़ोन, पता और फ़ोटो बदलना, आपके सेशन देखना और उनसे लॉग आउट करना, और आपके खाते से जुड़े ऐप्लिकेशन देखना और उन्हें डिस्कनेक्ट करना। ईमेल, पासवर्ड या टू-फ़ैक्टर ऑथेंटिकेशन बदलने के लिए अब भी आपका पासवर्ड ज़रूरी है।"
+"consent.scope.authserver_manage_account.description" = "आपकी ओर से आपका खाता मैनेज करना: आपकी प्रोफ़ाइल, फ़ोन, पता और फ़ोटो बदलना, आपके सेशन देखना और उनसे लॉग आउट करना, आपके याद रखे गए ब्राउज़र देखना और उन्हें भूलना, और आपके खाते से जुड़े ऐप्लिकेशन देखना और उन्हें डिस्कनेक्ट करना। ईमेल, पासवर्ड या टू-फ़ैक्टर ऑथेंटिकेशन बदलने के लिए अब भी आपका पासवर्ड ज़रूरी है।"
 
 # --- Logout confirmation (auth/logout) --------------------------------------
 
@@ -669,6 +692,13 @@
 "adminconsole.sign_in_error.wrong_method.body" = "इस पते पर लॉग इन के लिए ऑथ सर्वर का जवाब पोस्ट किया जाता है, इसलिए इसे अलग से नहीं खोला जा सकता।"
 "adminconsole.sign_in_error.start_again" = "फिर से शुरू करें"
 "adminconsole.sign_in_error.log_line" = "सर्वर लॉग में कारण इस अनुरोध ID के साथ दर्ज है:"
+"adminconsole.sign_in_error.different_user.title" = "उसी खाते से लॉग इन करें"
+"adminconsole.sign_in_error.different_user.body" = "जारी रखने के लिए, उसी खाते से फिर से लॉग इन करें जो अभी खुला है। आपका वर्तमान सत्र बदला नहीं गया।"
+"adminconsole.sign_in_error.step_up_retry.title" = "जारी रखने के लिए फिर से लॉग इन करें"
+"adminconsole.sign_in_error.step_up_retry.body" = "इस पृष्ठ के लिए नए लॉग इन की आवश्यकता है, और लूप से बचने के लिए स्वचालित रीडायरेक्ट रोक दिया गया। फिर से लॉग इन करके देखें या मुख्य पृष्ठ पर लौटें।"
+"adminconsole.sign_in_error.try_again" = "फिर से लॉग इन करें"
+"adminconsole.step_up.signed_in_again" = "आपने फिर से लॉग इन कर लिया है। वर्तमान विवरण जांचें, कोई भी बदलाव फिर से दर्ज करें और कार्रवाई फिर से सबमिट करें।"
+"adminconsole.step_up.required" = "जारी रखने के लिए फिर से लॉग इन करें।"
 
 # The admin API refused the console's access token (#427 decision 17): the home page's one-time
 # notice, and the description an AJAX request is answered with.
@@ -968,13 +998,25 @@
 "adminconsole.account.sessions.modal_confirm_title" = "यह सेशन समाप्त करना है?"
 "adminconsole.account.sessions.end_confirm" = "क्या {{.device}} पर सेशन समाप्त करना है? इससे जिन ऐप्लिकेशन में लॉग इन किया गया था, बैकग्राउंड में चलते रहने वाले ऐप्लिकेशन समेत, उनमें फिर से लॉग इन करना होगा।"
 "adminconsole.account.sessions.end_current_confirm" = "क्या {{.device}} पर सेशन समाप्त करना है? यह वही डिवाइस है जिसका अभी उपयोग हो रहा है, इसलिए लॉग आउट कर दिया जाएगा। इससे जिन ऐप्लिकेशन में लॉग इन किया गया था, उनमें फिर से लॉग इन करना होगा।"
+"adminconsole.account.sessions.live_heading" = "सक्रिय सेशन"
+"adminconsole.account.sessions.jump_to_remembered_browsers" = "याद रखे गए ब्राउज़र देखें"
+"adminconsole.account.sessions.remembered_browsers.lead" = "ब्राउज़र और ऑपरेटिंग सिस्टम के लेबल अनुमानित होते हैं, और साइन आउट करने के बाद भी ब्राउज़र याद रखा जा सकता है। ब्राउज़र को भूलने से भविष्य में वन-टाइम कोड छोड़ने और ऐप्लिकेशन के बीच सिंगल साइन-ऑन के आधार के रूप में वह हट जाता है, और मौजूदा सेशन प्रभावित नहीं होते। यदि आपका कोई डिवाइस खो गया है, तो उसका सेशन अलग से समाप्त करें।"
+"adminconsole.account.sessions.remembered_browsers.back_to_sessions_link" = "सक्रिय सेशन पर जाएं"
+"adminconsole.account.sessions.remembered_browsers.empty" = "आपका कोई याद रखा गया ब्राउज़र नहीं है।"
+"adminconsole.account.sessions.remembered_browsers.load_error" = "आपके याद रखे गए ब्राउज़र अभी लोड नहीं हो सके। आपके सक्रिय सेशन ऊपर अब भी उपलब्ध हैं।"
+"adminconsole.account.sessions.remembered_browsers.modal_confirm_title" = "इस ब्राउज़र को भूलें?"
+"adminconsole.account.sessions.remembered_browsers.modal_confirm_all_title" = "सभी याद रखे गए ब्राउज़र भूलें?"
+"adminconsole.account.sessions.remembered_browsers.forget_confirm" = "{{.date}} को याद रखे गए {{.browser}} को भूलें? भविष्य के लॉग इन वन-टाइम कोड छोड़ने या ऐप्लिकेशन के बीच सिंगल साइन-ऑन के लिए इस प्रविष्टि पर निर्भर नहीं रहेंगे। मौजूदा सेशन प्रभावित नहीं होते; यदि यह डिवाइस खो गया है, तो इसका सेशन अलग से समाप्त करें।"
+"adminconsole.account.sessions.remembered_browsers.forget_all_confirm" = "अपने सभी याद रखे गए ब्राउज़र भूलें? भविष्य के लॉग इन वन-टाइम कोड छोड़ने या ऐप्लिकेशन के बीच सिंगल साइन-ऑन के लिए इन प्रविष्टियों पर निर्भर नहीं रहेंगे। मौजूदा सेशन प्रभावित नहीं होते; यदि कोई डिवाइस खो गया है, तो उसका सेशन अलग से समाप्त करें।"
+"adminconsole.account.sessions.remembered_browsers.forgotten" = "याद रखा गया ब्राउज़र भुला दिया गया।"
+"adminconsole.account.sessions.remembered_browsers.forgotten_all" = "सभी याद रखे गए ब्राउज़र भुला दिए गए।"
 
 # --- Account deletion (#783) ------------------------------------------------
 
 "adminconsole.account.delete.page_title" = "अपना खाता मिटाएं"
 "adminconsole.account.delete.lead" = "आपका {{.appName}} खाता तुरंत मिटा दिया जाता है। इसे वापस नहीं लाया जा सकता।"
 "adminconsole.account.delete.deleted_label" = "क्या मिटाया जाता है:"
-"adminconsole.account.delete.deleted" = "आपकी प्रोफ़ाइल, ईमेल पता, फ़ोन और पता; आपका पासवर्ड, ऑथेंटिकेटर और रिकवरी कोड; आपकी फ़ोटो; आपके ग्रुप, अनुमतियां और एट्रिब्यूट; आपकी ओर से ऐप्लिकेशन को दी गई सहमतियां; और आपके सेशन, जिससे हर जगह लॉग आउट हो जाता है और ऐप्लिकेशन आपके खाते तक अब नहीं पहुंच सकते।"
+"adminconsole.account.delete.deleted" = "आपकी प्रोफ़ाइल, ईमेल पता, फ़ोन और पता; आपका पासवर्ड, ऑथेंटिकेटर और रिकवरी कोड; आपकी फ़ोटो; आपके ग्रुप, अनुमतियां और एट्रिब्यूट; आपकी ओर से ऐप्लिकेशन को दी गई सहमतियां; आपके याद रखे गए ब्राउज़र; और आपके सेशन, जिससे हर जगह लॉग आउट हो जाता है और ऐप्लिकेशन आपके खाते तक अब नहीं पहुंच सकते।"
 "adminconsole.account.delete.kept_label" = "क्या नहीं मिटाया जाता:"
 "adminconsole.account.delete.kept" = "आपके खाते के बारे में ऑडिट लॉग की एंट्री, जो खाते को आपके ईमेल पते से नहीं बल्कि एक ID से बताती हैं, जब तक आपके संगठन की रिटेंशन अवधि उन्हें हटा न दे; सर्वर लॉग, जिनमें आपका IP पता हो सकता है; आज से पहले बने बैकअप, जब तक उन्हें बदला न जाए; और आपके बारे में जो कुछ ऐप्लिकेशन को पहले ही मिल चुका है, जैसे आपका नाम और ईमेल पता। हर ऐप्लिकेशन से कहें कि वह अपने पास रखी जानकारी मिटा दे।"
 "adminconsole.account.delete.field.password" = "पासवर्ड"
@@ -993,8 +1035,8 @@
 "adminconsole.account.data.page_title" = "अपना डेटा डाउनलोड करें"
 "adminconsole.account.data.lead" = "{{.appName}} में आपके डेटा की एक कॉपी, एक JSON फ़ाइल में।"
 "adminconsole.account.data.included_label" = "इसमें क्या है:"
-"adminconsole.account.data.included" = "आपकी प्रोफ़ाइल और संपर्क विवरण; आपके ग्रुप और अनुमतियां, और वे एट्रिब्यूट जो ऐप्लिकेशन को दिए जा सकते हैं; आपकी ओर से ऐप्लिकेशन को दी गई सहमतियां; आपके सेशन; वे ऐप्लिकेशन जो अब भी आपके खाते तक पहुंच पा सकते हैं, उस IP पते और ब्राउज़र के साथ जिनसे लॉग इन किया गया था; आपके स्वीकार किए गए कानूनी दस्तावेज़; आपकी फ़ोटो; और आपके खाते के बारे में ऑडिट लॉग की एंट्री। किसी एडमिन के किए बदलाव में यह बताया जाता है, पर उस एडमिन का नाम नहीं।"
-"adminconsole.account.data.sign_in_again" = "पिछले कुछ मिनटों में लॉग इन न किया गया हो, तो पहले फिर से लॉग इन करने को कहा जाता है।"
+"adminconsole.account.data.included" = "आपकी प्रोफ़ाइल और संपर्क विवरण; आपके ग्रुप और अनुमतियां, और वे एट्रिब्यूट जो ऐप्लिकेशन को दिए जा सकते हैं; आपकी ओर से ऐप्लिकेशन को दी गई सहमतियां; आपके सेशन; आपके याद रखे गए ब्राउज़र; वे ऐप्लिकेशन जो अब भी आपके खाते तक पहुंच पा सकते हैं, उस IP पते और ब्राउज़र के साथ जिनसे लॉग इन किया गया था; आपके स्वीकार किए गए कानूनी दस्तावेज़; आपकी फ़ोटो; और आपके खाते के बारे में ऑडिट लॉग की एंट्री। किसी एडमिन के किए बदलाव में यह बताया जाता है, पर उस एडमिन का नाम नहीं।"
+"adminconsole.account.data.sign_in_again" = "पिछले कुछ मिनटों में लॉग इन न किया गया हो, या टू-फ़ैक्टर ऑथेंटिकेशन चालू होने पर उसके बिना लॉग इन किया गया हो, तो पहले फिर से लॉग इन करने को कहा जा सकता है।"
 "adminconsole.account.data.signed_in_again" = "फिर से लॉग इन हो गया है। अपनी फ़ाइल पाने के लिए मेरा डेटा डाउनलोड करें चुनें।"
 "adminconsole.account.data.button" = "मेरा डेटा डाउनलोड करें"
 
@@ -1437,7 +1479,7 @@
 "adminconsole.admin_users.new.create_button" = "उपयोगकर्ता बनाएं"
 
 "adminconsole.admin_users.delete.page_title_prefix" = "उपयोगकर्ता मिटाएं"
-"adminconsole.admin_users.delete.lead" = "इस उपयोगकर्ता को मिटाने पर इससे जुड़ी हर चीज़ भी मिट जाएगी, जिसमें इसकी अनुमतियां, ग्रुप की सदस्यता, एट्रिब्यूट, सहमतियां और सेशन शामिल हैं। इसके बाद यह उपयोगकर्ता लॉग इन नहीं कर पाएगा।"
+"adminconsole.admin_users.delete.lead" = "इस उपयोगकर्ता को मिटाने पर इससे जुड़ी हर चीज़ भी मिट जाएगी, जिसमें इसकी अनुमतियां, ग्रुप की सदस्यता, एट्रिब्यूट, सहमतियां, सेशन और याद रखे गए ब्राउज़र शामिल हैं। इसके बाद यह उपयोगकर्ता लॉग इन नहीं कर पाएगा।"
 "adminconsole.admin_users.delete.field.subject" = "Subject"
 "adminconsole.admin_users.delete.field.full_name" = "नाम"
 "adminconsole.admin_users.delete.field.email" = "ईमेल"
@@ -1572,6 +1614,18 @@
 "adminconsole.admin_users.sessions.ended" = "सेशन समाप्त किया गया।"
 "adminconsole.admin_users.sessions.ended_label" = "समाप्त"
 "adminconsole.admin_users.sessions.empty" = "यह उपयोगकर्ता कहीं भी लॉग इन नहीं है।"
+"adminconsole.admin_users.sessions.live_heading" = "सक्रिय सेशन"
+"adminconsole.admin_users.sessions.jump_to_remembered_browsers" = "याद रखे गए ब्राउज़र देखें"
+"adminconsole.admin_users.sessions.remembered_browsers.lead" = "ब्राउज़र और ऑपरेटिंग सिस्टम के लेबल अनुमानित होते हैं, और साइन आउट करने के बाद भी ब्राउज़र याद रखा जा सकता है। ब्राउज़र को भूलने से भविष्य में वन-टाइम कोड छोड़ने और क्लाइंट के बीच सिंगल साइन-ऑन के आधार के रूप में वह हट जाता है, और मौजूदा सेशन प्रभावित नहीं होते। खोए हुए डिवाइस के लिए उसका सेशन अलग से समाप्त करें।"
+"adminconsole.admin_users.sessions.remembered_browsers.back_to_sessions_link" = "सक्रिय सेशन पर जाएं"
+"adminconsole.admin_users.sessions.remembered_browsers.empty" = "इस उपयोगकर्ता का कोई याद रखा गया ब्राउज़र नहीं है।"
+"adminconsole.admin_users.sessions.remembered_browsers.load_error" = "इस उपयोगकर्ता के याद रखे गए ब्राउज़र अभी लोड नहीं हो सके। सक्रिय सेशन ऊपर अब भी उपलब्ध हैं।"
+"adminconsole.admin_users.sessions.remembered_browsers.modal_confirm_title" = "इस ब्राउज़र को भूलें?"
+"adminconsole.admin_users.sessions.remembered_browsers.modal_confirm_all_title" = "सभी याद रखे गए ब्राउज़र भूलें?"
+"adminconsole.admin_users.sessions.remembered_browsers.forget_confirm" = "{{.date}} को याद रखे गए {{.browser}} को भूलें? भविष्य के लॉग इन वन-टाइम कोड छोड़ने या क्लाइंट के बीच सिंगल साइन-ऑन के लिए इस प्रविष्टि पर निर्भर नहीं रहेंगे। मौजूदा सेशन प्रभावित नहीं होते; खोए हुए डिवाइस के लिए उसका सेशन अलग से समाप्त करें।"
+"adminconsole.admin_users.sessions.remembered_browsers.forget_all_confirm" = "इस उपयोगकर्ता के सभी याद रखे गए ब्राउज़र भूलें? भविष्य के लॉग इन वन-टाइम कोड छोड़ने या क्लाइंट के बीच सिंगल साइन-ऑन के लिए इन प्रविष्टियों पर निर्भर नहीं रहेंगे। मौजूदा सेशन प्रभावित नहीं होते; खोए हुए डिवाइस के लिए उसका सेशन अलग से समाप्त करें।"
+"adminconsole.admin_users.sessions.remembered_browsers.forgotten" = "याद रखा गया ब्राउज़र भुला दिया गया।"
+"adminconsole.admin_users.sessions.remembered_browsers.forgotten_all" = "सभी याद रखे गए ब्राउज़र भुला दिए गए।"
 
 # --- Admin users (attributes, permissions, groups) --------------------------
 
@@ -1863,8 +1917,8 @@
 "adminconsole.admin_roles.new.preset.empty" = "खाली रोल"
 "adminconsole.admin_roles.new.preset.empty_hint" = "कोई शुरुआती अनुमति नहीं। उन्हें अनुमतियां टैब से जोड़ें।"
 "adminconsole.admin_roles.new.preset.user_support" = "उपयोगकर्ता सहायता"
-"adminconsole.admin_roles.new.preset.user_support_hint" = "उपयोगकर्ता खोजें, पासवर्ड रीसेट करें, टू-फ़ैक्टर ऑथेंटिकेशन हटाएं, सेशन समाप्त करें और खाते चालू या बंद करें।"
-"adminconsole.admin_roles.new.preset.user_support_description" = "पासवर्ड, टू-फ़ैक्टर ऑथेंटिकेशन और सेशन में उपयोगकर्ताओं की सहायता।"
+"adminconsole.admin_roles.new.preset.user_support_hint" = "उपयोगकर्ता खोजें, पासवर्ड रीसेट करें, टू-फ़ैक्टर ऑथेंटिकेशन हटाएं, सेशन समाप्त करें, याद रखे गए ब्राउज़र भूलें और खाते चालू या बंद करें।"
+"adminconsole.admin_roles.new.preset.user_support_description" = "पासवर्ड, टू-फ़ैक्टर ऑथेंटिकेशन, सेशन और याद रखे गए ब्राउज़र में उपयोगकर्ताओं की सहायता।"
 "adminconsole.admin_roles.new.preset.access_manager" = "एक्सेस प्रबंधक"
 "adminconsole.admin_roles.new.preset.access_manager_hint" = "उपयोगकर्ता पढ़ें, उपयोगकर्ताओं और बिना क्लाइंट वाले ग्रुप को ऐप्लिकेशन अनुमतियां और रोल दें, और उपयोगकर्ताओं की ग्रुप सदस्यता प्रबंधित करें।"
 "adminconsole.admin_roles.new.preset.access_manager_description" = "उपयोगकर्ता पढ़ें, अनुमतियां और रोल दें, और उपयोगकर्ता ग्रुप सदस्यता प्रबंधित करें।"

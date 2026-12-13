@@ -209,6 +209,13 @@ paths:
         that cannot be sent still answers 201 with the user, and setupEmailSent says whether it
         went out.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: createUser
       requestBody:
@@ -227,7 +234,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '409':
@@ -282,6 +289,13 @@ paths:
         Delete a user by ID. The user is emailed that an administrator deleted their account, when
         SMTP is configured and their address is verified.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: deleteUser
       parameters:
@@ -296,7 +310,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -312,6 +326,13 @@ paths:
       summary: Update user profile
       description: |
         Update user profile information
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: updateUserProfile
@@ -333,7 +354,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -350,6 +371,13 @@ paths:
         email change and any pending verification code. When the address changes,
         also clears any outstanding password reset code, so a reset link mailed
         to the previous address stops working.
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: updateUserEmail
@@ -371,7 +399,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -401,6 +429,13 @@ paths:
         The code is 8 characters, four uppercase letters then four digits, and expires 5
         minutes after it is generated, at `verificationCodeExpiresAt`.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: generateUserEmailVerificationCode
       parameters:
@@ -415,7 +450,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -439,6 +474,13 @@ paths:
       description: |
         Update user phone number
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: updateUserPhone
       parameters:
@@ -459,7 +501,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -473,6 +515,13 @@ paths:
       summary: Update user address
       description: |
         Update user address information
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: updateUserAddress
@@ -494,7 +543,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -508,6 +557,13 @@ paths:
       summary: Update user password
       description: |
         Set a new password for the user
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:support-users`.
@@ -530,7 +586,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -544,6 +600,13 @@ paths:
       summary: Enable/disable user
       description: |
         Enable or disable a user account
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:support-users`.
@@ -566,7 +629,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -585,6 +648,13 @@ paths:
         not enabled: a user enrolls through the Account API or their own account pages. The removal lands only while the user still has the authenticator this request
         read; when another request removed it first, the answer is 400 OTP_NOT_ENABLED, and when it
         was replaced, 409 CONCURRENT_UPDATE with nothing removed.
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:support-users`.
@@ -607,7 +677,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -664,6 +734,13 @@ paths:
         image, from 10x10 to 512x512 pixels, of at most `GOIABADA_PROFILE_PICTURE_MAX_SIZE_BYTES`
         bytes, 3 MiB by default. An animated image is refused.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: uploadUserProfilePicture
       parameters:
@@ -691,7 +768,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -703,6 +780,13 @@ paths:
       summary: Delete user profile picture
       description: |
         Remove the user's profile picture
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: deleteUserProfilePicture
@@ -718,7 +802,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -761,6 +845,13 @@ paths:
       description: |
         Replace all groups for a user
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
       operationId: updateUserGroups
@@ -782,7 +873,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -838,6 +929,13 @@ paths:
       description: |
         Replace all permissions for a user
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
       operationId: updateUserPermissions
@@ -859,7 +957,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -956,6 +1054,13 @@ paths:
       description: |
         Create a new custom attribute for a user
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: createUserAttribute
       requestBody:
@@ -974,7 +1079,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -1023,6 +1128,13 @@ paths:
       description: |
         Update a user attribute
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: updateUserAttribute
       parameters:
@@ -1049,7 +1161,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -1061,6 +1173,13 @@ paths:
       summary: Delete user attribute
       description: |
         Delete a user attribute
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: deleteUserAttribute
@@ -1082,7 +1201,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -1121,6 +1240,140 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/admin/users/{id}/remembered-browsers:
+    get:
+      tags: [User Sessions]
+      summary: List user remembered browsers
+      description: |
+        Get the user's currently active remembered browsers, ordered by creation time descending
+        and then internal entry order descending. Entries that are expired, capped past the
+        current deployment lifetime, or invalidated by a disabled policy, disabled account, missing
+        or locked-out authenticator, or credential change are left out. Individual client settings
+        do not hide entries here.
+
+        Each item carries only its opaque `managementId`, approximate browser and OS labels,
+        `createdAt`, nullable `lastUsedAt` (`null` when never used), and effective `expiresAt` in
+        UTC RFC 3339 format. No secret, digest, raw user agent, internal numeric key, or session
+        link is returned.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-users`,
+        `authserver:manage`, `authserver:read-users`, or `authserver:support-users`.
+      operationId: getUserRememberedBrowsers
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+      responses:
+        '200':
+          description: Active remembered browsers
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetRememberedBrowsersResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/admin/users/{id}/remembered-browsers/{managementId}:
+    delete:
+      tags: [User Sessions]
+      summary: Forget user remembered browser
+      description: |
+        Forget one remembered browser for the selected user by its opaque 32-character lowercase
+        hexadecimal `managementId`. Does not end live sessions or revoke tokens, and accepts no
+        request body.
+
+        After verifying live authorization, owner existence, and administrator-target restrictions,
+        returns `200` with `{"success": true}` whether an entry was deleted or the supplied
+        `managementId` was malformed, matched no entry, was already forgotten, or belonged to
+        another user. Only a token with `authserver:manage` can forget remembered browsers for an
+        administrator account, including the caller's own account.
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
+        Requires a token with `authserver:manage-users`, `authserver:manage`, or
+        `authserver:support-users`.
+      operationId: forgetUserRememberedBrowser
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+        - name: managementId
+          in: path
+          required: true
+          description: Opaque 32-character lowercase hexadecimal remembered-browser management identifier
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Remembered browser forgotten or no matching entry existed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/UnauthorizedStepUp'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/admin/users/{id}/remembered-browsers/forget-all:
+    post:
+      tags: [User Sessions]
+      summary: Forget all user remembered browsers
+      description: |
+        Forget every remembered browser stored for the selected user, including expired or
+        invalidated entries. Does not end live sessions or revoke tokens, and accepts no request
+        body.
+
+        After verifying live authorization, owner existence, and administrator-target restrictions,
+        returns `200` with `{"success": true}` even when the user has no remembered browsers. Only
+        a token with `authserver:manage` can forget remembered browsers for an administrator
+        account, including the caller's own account.
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
+        Requires a token with `authserver:manage-users`, `authserver:manage`, or
+        `authserver:support-users`.
+      operationId: forgetAllUserRememberedBrowsers
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+      responses:
+        '200':
+          description: All remembered browsers forgotten for the user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -1178,6 +1431,13 @@ paths:
         maximum lifetime is already gone: it is answered with 404, as an id naming no session is,
         and nothing is revoked.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:support-users`.
       operationId: deleteUserSession
@@ -1199,7 +1459,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -1253,6 +1513,13 @@ paths:
         administrator. Answers 404 when the consent does not exist, or another request deleted it
         first and left nothing to end.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: deleteUserConsent
       parameters:
@@ -1273,7 +1540,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -1352,6 +1619,13 @@ paths:
         Answers 404 when the user or the client does not exist, or when the user held nothing with
         the client to end; such a call changes nothing and tells nobody.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: deleteUserConnectedClient
       parameters:
@@ -1373,7 +1647,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -1426,13 +1700,19 @@ paths:
         One JSON document holding what the auth server holds about the user, to answer their
         request for a copy of their data: the identifiers to search the logs with, and the audit
         entries that name the user only by subject, email address or its digest; the profile; and
-        the user's other data as the matching Admin API reads answer it.
-        Nothing secret is in it: no password hash, two-factor secret, recovery code, pending code
-        or token. It leaves out every attribute, the user's own or a group's, whose
-        `includeInIdToken` and `includeInAccessToken` are both false, since no app receives it;
-        groups, permissions and roles are kept in full. Every list is in id order, oldest first, and is `[]` when empty,
-        never null. `formatVersion` goes up only for a change that breaks a reader; a field added
-        to an entry is additive.
+        the user's other data as the matching Admin API reads answer it, with two exceptions: roles
+        carry only their identifier, description and permissions, and active remembered browsers
+        under `rememberedBrowsers` carry only the five display fields (`browserName`, `browserOS`,
+        `createdAt`, `lastUsedAt` and `expiresAt`) — omitting `managementId` and the internal
+        numeric row id — unlike `GET /api/v1/admin/users/{id}/remembered-browsers`.
+        Nothing secret is in it: no password hash, two-factor secret, recovery code, pending code,
+        remembered-browser secret or management identifier, or token. It leaves out every
+        attribute, the user's own or a group's, whose `includeInIdToken` and `includeInAccessToken`
+        are both false, since no app receives it; groups, permissions and roles are kept in full.
+        Every list is in ascending numeric row id order, oldest first (including
+        `rememberedBrowsers`, ordered by internal numeric row id before discarding the key), and
+        is `[]` when empty, never null. `formatVersion` goes up only for a change that breaks a
+        reader; a field added to an entry or an additive top-level list leaves it at 1.
 
         The answer is a file to save, named `user-<id>-<date>.json` in `Content-Disposition`,
         the date being `exportedAt`'s in UTC. It is gzip-compressed (`Content-Encoding: gzip`)
@@ -1441,10 +1721,18 @@ paths:
 
         The audit events in the document don't name the other people who acted on the user: an
         event an administrator made about the user says an administrator made it, without saying
-        who, so the file can be handed to the user as it is. The audit log still names them.
+        who, and cross-user session or remembered-browser replacement events leave out the other
+        user's id, so the file can be handed to the user as it is. The audit log still names them.
 
         The document holds the user's audit events, so the route needs a token that reads both
         users and the audit log.
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
 
         Requires a token with `authserver:admin-read`, `authserver:manage`, both
         `authserver:manage-users` and `authserver:manage-settings`, both `authserver:manage-users`
@@ -1483,7 +1771,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -1526,6 +1814,13 @@ paths:
       description: |
         Create a new group
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: createGroup
       requestBody:
@@ -1544,7 +1839,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -1626,6 +1921,13 @@ paths:
       description: |
         Update group details
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: updateGroup
       parameters:
@@ -1646,7 +1948,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -1662,6 +1964,13 @@ paths:
         requires `authserver:manage-clients` (or `authserver:manage`), otherwise `403
         INSUFFICIENT_SCOPE`.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: deleteGroup
       parameters:
@@ -1676,7 +1985,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -1759,6 +2068,13 @@ paths:
       description: |
         Add a user to a group
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
       operationId: addGroupMember
@@ -1780,7 +2096,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -1794,6 +2110,13 @@ paths:
       summary: Remove group member
       description: |
         Remove a user from a group
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
@@ -1817,7 +2140,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -1870,6 +2193,13 @@ paths:
         adding any client to a group holding an administrative permission (directly or through a
         role), requires `authserver:manage` (`403 MANAGE_SCOPE_REQUIRED`).
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: addGroupClientMember
       parameters:
@@ -1890,7 +2220,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -1906,6 +2236,13 @@ paths:
         Remove a client from a group. Removing an administrator client, or removing any client from
         a group holding an administrative permission (directly or through a role), requires
         `authserver:manage` (`403 MANAGE_SCOPE_REQUIRED`).
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: removeGroupClientMember
@@ -1928,7 +2265,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -1977,6 +2314,13 @@ paths:
         defaults is refused with `400` (`handler.group.new_user_default_administrative_permission`)
         even for `authserver:manage`; create a new group for administrative access instead.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
       operationId: updateGroupPermissions
@@ -1998,7 +2342,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -2059,6 +2403,13 @@ paths:
       description: |
         Create a new custom attribute for a group
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: createGroupAttribute
       requestBody:
@@ -2077,7 +2428,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -2126,6 +2477,13 @@ paths:
       description: |
         Update a group attribute
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: updateGroupAttribute
       parameters:
@@ -2152,7 +2510,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -2164,6 +2522,13 @@ paths:
       summary: Delete group attribute
       description: |
         Delete a group attribute
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: deleteGroupAttribute
@@ -2185,7 +2550,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -2227,6 +2592,13 @@ paths:
       description: |
         Create a new resource
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-resources`.
       operationId: createResource
@@ -2246,7 +2618,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -2287,6 +2659,13 @@ paths:
       description: |
         Update resource details
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-resources`.
       operationId: updateResource
@@ -2308,7 +2687,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -2320,6 +2699,13 @@ paths:
       summary: Delete resource
       description: |
         Delete a resource
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-resources`.
@@ -2336,7 +2722,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -2400,6 +2786,13 @@ paths:
         because the admin console shows that description to an operator choosing a permission
         to grant: another scope is refused with 403 MANAGE_SCOPE_REQUIRED.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-resources`.
       operationId: updateResourcePermissions
@@ -2427,7 +2820,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -2634,6 +3027,13 @@ paths:
         IDs are collapsed. Only `authserver:manage` may create a role containing an administrative
         permission.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage`, both `authserver:manage-users` and
         `authserver:manage-clients`, or `authserver:manage-roles`.
       operationId: createRole
@@ -2653,7 +3053,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -2730,6 +3130,13 @@ paths:
         role already uses the desired `roleIdentifier`, `error_code` is
         `handler.role.identifier_in_use`.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage`, both `authserver:manage-users` and
         `authserver:manage-clients`, or `authserver:manage-roles`.
       operationId: updateRole
@@ -2751,7 +3158,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -2777,6 +3184,13 @@ paths:
         may delete a role containing an administrative permission. Carry the three direct holder
         counts last read. If any count differs, the response is
         `409 ROLE_HOLDERS_CHANGED` with the current counts and nothing is deleted.
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
 
         Requires a token with `authserver:manage`, both `authserver:manage-users` and
         `authserver:manage-clients`, or `authserver:manage-roles`.
@@ -2814,7 +3228,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -2877,6 +3291,13 @@ paths:
         (`expectedUserCount`, `expectedGroupCount`, `expectedClientCount`), and—when adding an
         administrative permission—`expectedReachFingerprint` from `GET /api/v1/admin/roles/{id}/reach`.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage`, both `authserver:manage-users` and
         `authserver:manage-clients`, or `authserver:manage-roles`.
       operationId: updateRolePermissions
@@ -2898,7 +3319,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -3040,6 +3461,13 @@ paths:
         Send `expectedRoleIds` as last read (`[]` when none). If the stored set differs,
         the response is `409 CONCURRENT_UPDATE` and nothing is saved.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
       operationId: updateUserRoles
@@ -3061,7 +3489,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -3123,6 +3551,13 @@ paths:
         Send `expectedRoleIds` as last read (`[]` when none). If the stored set differs,
         the response is `409 CONCURRENT_UPDATE` and nothing is saved.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
       operationId: updateGroupRoles
@@ -3144,7 +3579,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -3203,6 +3638,13 @@ paths:
         group holding an administrative permission (directly or through a role), requires
         `authserver:manage` (`403 MANAGE_SCOPE_REQUIRED`).
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientGroups
       parameters:
@@ -3223,7 +3665,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -3287,6 +3729,13 @@ paths:
         Send `expectedRoleIds` as last read (`[]` when none). If the stored set differs,
         the response is `409 CONCURRENT_UPDATE` and nothing is saved.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientRoles
       parameters:
@@ -3307,7 +3756,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -3362,6 +3811,13 @@ paths:
         an administrative permission, or give any role to an administrator user. Returns `400` if
         the user already holds the role directly.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
       operationId: addRoleUser
@@ -3383,7 +3839,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -3399,6 +3855,13 @@ paths:
         Remove a direct role assignment from one user. Only `authserver:manage` may take a role
         containing an administrative permission, or take any role from an administrator user.
         Returns `400` if the user does not hold the role directly.
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
@@ -3422,7 +3885,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -3477,6 +3940,13 @@ paths:
         a new group for administrative access instead. Returns `400` if the group already holds the
         role.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
       operationId: addRoleGroup
@@ -3498,7 +3968,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -3516,6 +3986,13 @@ paths:
         (`403 MANAGE_SCOPE_REQUIRED`). When an ordinary group has any client member, removing a
         role also requires `authserver:manage-clients` (or `authserver:manage`), otherwise `403
         INSUFFICIENT_SCOPE`. Returns `400` if the group does not hold the role.
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
@@ -3539,7 +4016,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -3595,6 +4072,13 @@ paths:
         the client is public, and an administrative role stored on such a client still makes it an
         administrator.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: addRoleClient
       parameters:
@@ -3615,7 +4099,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -3634,6 +4118,13 @@ paths:
 
         A client's roles count toward its own tokens only while its client credentials flow is on
         and the client is confidential.
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: removeRoleClient
@@ -3656,7 +4147,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -3705,6 +4196,13 @@ paths:
         letters, digits and hyphens, starting and ending with a letter or a digit, at most 64
         characters, and unique among documents.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-legal-documents`.
       operationId: createLegalDocument
@@ -3724,7 +4222,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -3802,6 +4300,13 @@ paths:
       description: |
         Delete a legal document that was never published. Retire a published one instead.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-legal-documents`.
       operationId: deleteLegalDocument
@@ -3817,7 +4322,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -3832,6 +4337,13 @@ paths:
       description: |
         Replace the document's draft, or start one, with as many saves as you like before
         publishing.
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-legal-documents`.
@@ -3854,7 +4366,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -3871,6 +4383,13 @@ paths:
         The draft is cleared, and a published version is never changed. Each version of a
         document users must accept is asked of them again.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-legal-documents`.
       operationId: publishLegalDocument
@@ -3886,7 +4405,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -3911,6 +4430,13 @@ paths:
         Retire a published document: it applies to no one from then on, and its versions are
         kept. A document that was never published is deleted instead.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-legal-documents`.
       operationId: retireLegalDocument
@@ -3926,7 +4452,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -3940,6 +4466,13 @@ paths:
       summary: Restore legal document
       description: |
         Restore a retired document as it was, with its current version.
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-legal-documents`.
@@ -3956,7 +4489,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -3979,6 +4512,13 @@ paths:
         itself. The admin console's own client can't be listed, since users are never asked to
         accept a document when they sign in to it.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-legal-documents`.
       operationId: updateLegalDocumentApps
@@ -4000,7 +4540,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -4103,6 +4643,13 @@ paths:
         `authserver:manage`: a token without `authserver:manage` is refused with 403
         `MANAGE_SCOPE_REQUIRED`. It can still create a brand without them.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-branding`.
       operationId: createBrand
@@ -4158,7 +4705,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -4211,6 +4758,13 @@ paths:
         `footerLinks`, `supportEmail`, `supportUrl`, `supportPhone` and `customCss` back as read;
         leaving them out is refused once the brand has any.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-branding`.
       operationId: updateBrand
@@ -4238,7 +4792,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -4251,6 +4805,13 @@ paths:
       description: |
         Delete a brand. The clients given the brand move to the default brand, which they then
         follow. The default brand cannot be deleted: make another brand the default first.
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-branding`.
@@ -4273,7 +4834,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -4290,6 +4851,13 @@ paths:
         pages that belong to no client, are then drawn in it. A brand that already is the default
         is answered unchanged.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-branding`.
       operationId: makeBrandDefault
@@ -4305,7 +4873,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -4354,6 +4922,13 @@ paths:
         PNG or JPEG image, each side from 10 to 512 pixels, of at most 1 MiB (1048576 bytes).
         An animated image, a WebP, a GIF and an SVG are refused.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-branding`.
       operationId: uploadBrandLogo
@@ -4385,7 +4960,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -4403,6 +4978,13 @@ paths:
         Send it as `multipart/form-data` in the field `file`. A favicon: a still, square PNG
         image from 48x48 to 512x512 pixels, of at most 1 MiB (1048576 bytes). An animated image
         is refused.
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-branding`.
@@ -4435,7 +5017,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -4453,6 +5035,13 @@ paths:
         Send it as `multipart/form-data` in the field `file`. A background image: a still PNG,
         JPEG or WebP image, each side from 10 to 3840 pixels, of at most 2 MiB (2097152 bytes).
         An animated image, a GIF and an SVG are refused.
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-branding`.
@@ -4485,7 +5074,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -4502,6 +5091,13 @@ paths:
 
         Send it as `multipart/form-data` in the field `file`. A regular or bold font: a WOFF2
         file, told by its signature, of at most 2 MiB (2097152 bytes).
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-branding`.
@@ -4534,7 +5130,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -4667,6 +5263,13 @@ paths:
         MANAGE_SCOPE_REQUIRED. A save that leaves an edit stored is audited as
         `updated_email_template`, and one that removes an edit as `reset_email_template`.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: saveEmailTemplate
       parameters:
@@ -4688,7 +5291,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -4703,6 +5306,13 @@ paths:
         was no edit. A reset needs `authserver:manage`, as a save does. One that removes an edit
         is audited as `reset_email_template`.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: resetEmailTemplate
       parameters:
@@ -4714,7 +5324,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -4793,6 +5403,13 @@ paths:
         full error of a failed send goes to the auth server's log, at Warn, as "unable to send
         the email template test".
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: sendEmailTemplateTest
       parameters:
@@ -4814,7 +5431,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -4856,6 +5473,13 @@ paths:
         `allowRememberedBrowser` is optional and defaults to `true` when omitted or null; send
         `false` to opt the client out.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: createClient
       requestBody:
@@ -4874,7 +5498,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -4945,6 +5569,13 @@ paths:
         recorded as the `revoked_client_grants` audit event with the reason
         `client_identifier_changed`.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientSettings
       parameters:
@@ -4976,7 +5607,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -4990,6 +5621,13 @@ paths:
         Delete an OAuth2/OIDC client. The admin console's own client, the system-level client,
         cannot be deleted: the request is refused with 400 and error_code
         handler.client.system_level_delete_not_allowed.
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: deleteClient
@@ -5005,7 +5643,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -5035,6 +5673,13 @@ paths:
         record naming the client and the caller. A read of a client holding none
         leaves no record.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: getClientSecret
       parameters:
@@ -5049,7 +5694,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -5088,6 +5733,13 @@ paths:
         still make such a client public, which empties its introspection resources, and it sets
         the secret of a client listed only for other resources.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientAuthentication
       parameters:
@@ -5119,7 +5771,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -5143,6 +5795,13 @@ paths:
         `pkceRequired` as true. Turning off `authorizationCodeEnabled` keeps the client's stored
         `defaultAcrLevel`. Two overlapping saves to the same flow field leave the last write
         committed.
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientOAuth2Flows
@@ -5174,7 +5833,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -5199,6 +5858,13 @@ paths:
         `expectedRedirectURIs`. Any other entry is trimmed. The client needs the authorization code flow or the
         implicit flow. On an administrator client, only `authserver:manage` may save it.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientRedirectURIs
       parameters:
@@ -5219,7 +5885,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -5254,6 +5920,13 @@ paths:
         flow or the implicit flow. On an administrator client, only `authserver:manage` may save
         it.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientPostLogoutRedirectURIs
       parameters:
@@ -5274,7 +5947,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -5319,6 +5992,13 @@ paths:
         change `backchannelLogoutSessionRequired` alone. On an administrator client, only
         `authserver:manage` may save at all.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientBackchannelLogout
       parameters:
@@ -5339,7 +6019,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -5353,6 +6033,13 @@ paths:
       summary: Update web origins
       description: |
         Replace web origins for a client
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientWebOrigins
@@ -5374,7 +6061,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -5421,6 +6108,13 @@ paths:
         URIs, sign-out redirect URIs, and web origins are read separately and may reflect later
         changes. Two overlapping saves to the same token field leave the last write committed.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientTokens
       parameters:
@@ -5441,7 +6135,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -5494,6 +6188,13 @@ paths:
         tokens carrying these permissions only when the client is confidential and its client
         credentials flow is on.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientPermissions
       parameters:
@@ -5523,7 +6224,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -5626,6 +6327,13 @@ paths:
 
         A public client can't introspect, so it lists none. Making a client public empties its list.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientIntrospectionResources
       parameters:
@@ -5646,7 +6354,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -5727,6 +6435,13 @@ paths:
         as it now is, with `administrativeScopesAllowed` holding the new value. No other
         operation sets or clears that field.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientAdministrativeScopes
       parameters:
@@ -5747,7 +6462,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -5772,6 +6487,13 @@ paths:
         answer is the client as it now is. No other operation sets or clears
         `dpopBoundAccessTokens`.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientDPoP
       parameters:
@@ -5792,7 +6514,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -5815,6 +6537,13 @@ paths:
 
         On an administrator client, only `authserver:manage` may save it. The answer is the
         client as it now is.
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientBrand
@@ -5844,7 +6573,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -5938,6 +6667,13 @@ paths:
         bytes, 3 MiB by default. An animated image is refused.
         The limit is the one profile pictures have.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: uploadClientLogo
       parameters:
@@ -5965,7 +6701,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -5977,6 +6713,13 @@ paths:
       summary: Delete client logo
       description: |
         Remove the client logo
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: deleteClientLogo
@@ -5992,7 +6735,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -6316,6 +7059,13 @@ paths:
       description: |
         Update general system settings.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: updateSettingsGeneral
       requestBody:
@@ -6334,7 +7084,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -6387,6 +7137,13 @@ paths:
         administrative permission directly or through any of its roles answers `400` with
         `handler.new_user_defaults.group_administrative`, even for `authserver:manage`.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage`, both `authserver:manage-settings` and
         `authserver:manage-users`, or both `authserver:manage-settings` and
         `authserver:grant-permissions`.
@@ -6407,7 +7164,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '409':
@@ -6521,6 +7278,13 @@ paths:
         something answers there: it does not speak SMTP, negotiate TLS or authenticate, which is what
         the send-test operation is for. A connection that fails is a 400; see that response.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: updateSettingsEmail
       requestBody:
@@ -6566,7 +7330,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -6595,6 +7359,13 @@ paths:
         The send waits up to 10 seconds to connect, including the TLS handshake for SSL/TLS.
         After that, each step of the SMTP conversation fails if the SMTP server sends or takes
         nothing for 20 seconds, and the whole send ends 40 seconds after it started connecting.
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: sendTestEmail
@@ -6673,7 +7444,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -6723,6 +7494,13 @@ paths:
         can't be reached. Turning the challenge off and removing the secret key never call
         Cloudflare.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: updateSettingsTurnstile
       requestBody:
@@ -6741,7 +7519,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -6787,6 +7565,13 @@ paths:
         value end at that user's next sign-in, their expired sessions first and then the least
         recently used.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: updateSettingsSessions
       requestBody:
@@ -6805,7 +7590,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -6844,6 +7629,13 @@ paths:
         with either field `null`, or with `lifetimeDays` outside 1 to 90 inclusive (even when
         `enabled` is `false`) is refused with `400`.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: updateSettingsRememberBrowser
       requestBody:
@@ -6862,7 +7654,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -6899,6 +7691,13 @@ paths:
       description: |
         Update default token expiration settings
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: updateSettingsTokens
       requestBody:
@@ -6917,7 +7716,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -6961,6 +7760,13 @@ paths:
         in the `audit_logs` table, which `getAuditLogs` reads. A background worker deletes entries
         older than `auditLogRetentionDays`.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: updateSettingsAuditLogs
       requestBody:
@@ -6979,7 +7785,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -7018,6 +7824,13 @@ paths:
       description: |
         Generate a new signing key. Old key remains for validation.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-keys`.
       operationId: rotateSettingsKeys
@@ -7031,7 +7844,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '409':
@@ -7069,6 +7882,13 @@ paths:
       description: |
         Delete a signing key
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-keys`.
       operationId: deleteSettingsKey
@@ -7100,7 +7920,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -7462,6 +8282,14 @@ paths:
         is submitted. The operation is also limited to 5 requests per hour per account, answered
         429, whatever the address and whether or not the password was right, and whether or not
         the rate limiter (GOIABADA_AUTHSERVER_RATELIMITER_ENABLED) is on.
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"` before credentials are
+        checked or any email is sent. Refreshing the original grant does not satisfy the challenge:
+        obtain a new authorization grant with `prompt=login` and those `acr_values`, then ask the
+        user to confirm the change again. This check imposes no age limit on ordinary unmarked
+        grants.
       operationId: updateAccountEmail
       requestBody:
         required: true
@@ -7479,7 +8307,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -7511,6 +8339,13 @@ paths:
         When no pending email change is active (including one that has lapsed after 24 hours),
         answers 200 with the user as stored and changes nothing, leaving any verification code
         waiting for the current address in place.
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"` before cancelling any
+        pending change. Refreshing the original grant does not satisfy the challenge: obtain a new
+        authorization grant with `prompt=login` and those `acr_values`, then ask the user to confirm
+        the action again. This check imposes no age limit on ordinary unmarked grants.
       operationId: deleteAccountPendingEmail
       responses:
         '200':
@@ -7522,7 +8357,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -7561,6 +8396,13 @@ paths:
         `SMTP_NOT_ENABLED`. The operation is also limited to 5 requests per hour per account,
         answered 429, whether or not the rate limiter (GOIABADA_AUTHSERVER_RATELIMITER_ENABLED)
         is on.
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"` before issuing or mailing
+        any code. Refreshing the original grant does not satisfy the challenge: obtain a new
+        authorization grant with `prompt=login` and those `acr_values`, then ask the user to confirm
+        the action again. This check imposes no age limit on ordinary unmarked grants.
       operationId: sendAccountEmailVerification
       responses:
         '200':
@@ -7572,7 +8414,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -7610,6 +8452,13 @@ paths:
         address verified; if the current address is already verified, answers 200 with the user as
         stored. Requires SMTP to be enabled; while SMTP is off, answers 400 with error_code
         `SMTP_NOT_ENABLED`.
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"` before checking the code or
+        updating the account. Refreshing the original grant does not satisfy the challenge: obtain a
+        new authorization grant with `prompt=login` and those `acr_values`, then ask the user to
+        confirm the action again. This check imposes no age limit on ordinary unmarked grants.
       operationId: verifyAccountEmail
       requestBody:
         required: true
@@ -7627,7 +8476,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -7718,6 +8567,13 @@ paths:
         limited to 10 requests per hour per account, together with the OTP change and new sets of
         recovery codes, answered 429, whether or not the password was right, and whether or not
         the rate limiter (GOIABADA_AUTHSERVER_RATELIMITER_ENABLED) is on.
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"` before credentials are
+        checked. Refreshing the original grant does not satisfy the challenge: obtain a new
+        authorization grant with `prompt=login` and those `acr_values`, then ask the user to confirm
+        the change again. This check imposes no age limit on ordinary unmarked grants.
       operationId: updateAccountPassword
       requestBody:
         required: true
@@ -7735,7 +8591,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -7766,6 +8622,12 @@ paths:
         have its users set up an authenticator, an app requires `urn:goiabada:level2_mandatory` at
         sign-in, or sends them to the admin console's **Account**, **Two-factor authentication**
         page.
+
+        A console token whose `amr` claim carries `remembered_browser` or a malformed value is
+        refused with 401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge
+        naming `acr_values="urn:goiabada:level2_optional"` and `max_age="300"` before reading the
+        user or issuing a setup secret. Refreshing the original grant does not satisfy the
+        challenge: obtain a new authorization grant with `prompt=login` and those `acr_values`.
       operationId: getAccountOTPEnrollment
       responses:
         '200':
@@ -7777,7 +8639,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -7836,6 +8698,14 @@ paths:
         and at introspection, and records `revoked_password_grants` with `reason`
         `two_factor_enabled` when at least one token was revoked. Browser sign-in tokens are
         untouched.
+
+        On both enabling and disabling, a token whose `amr` claim carries `remembered_browser` or a
+        malformed value is refused with 401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's
+        step-up challenge naming `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`
+        before credentials are checked (after body parsing and, for an enable, the console-client
+        check). Refreshing the original grant does not satisfy the challenge: obtain a new
+        authorization grant with `prompt=login` and those `acr_values`, then ask the user to confirm
+        the change again.
       operationId: updateAccountOTP
       requestBody:
         required: true
@@ -7853,7 +8723,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -7914,6 +8784,13 @@ paths:
         `account_password` rate limit, shared with the account's password, two-factor and email
         changes and its deletion. Every request counts against the `account_credential_change` rate limit, 10 per
         hour per account, shared with the account's password and two-factor changes.
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"` before credentials are
+        checked. Refreshing the original grant does not satisfy the challenge: obtain a new
+        authorization grant with `prompt=login` and those `acr_values`, then ask the user to confirm
+        the change again.
       operationId: createAccountRecoveryCodes
       requestBody:
         required: true
@@ -7931,7 +8808,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -7951,10 +8828,10 @@ paths:
         authenticator (`otpCode`) or one of the user's recovery codes (`recoveryCode`), not both.
 
         The deletion removes the user's profile, password, authenticator, recovery codes, picture,
-        groups, permissions, attributes and consents, and every session they have, so their refresh
-        tokens are revoked and their access tokens are refused from then on. The user is emailed
-        that their account was deleted, when SMTP
-        is configured and their address is verified.
+        groups, permissions, attributes, consents, remembered browsers and every session they have,
+        so their refresh tokens are revoked and their access tokens are refused from then on. The
+        user is emailed that their account was deleted, when SMTP is configured and their address
+        is verified.
 
         Only a token issued to the admin console's own client may call this. Any other client's
         token is refused with 403 (`CLIENT_NOT_ALLOWED`), whatever its scopes, and the
@@ -7974,6 +8851,14 @@ paths:
         A wrong password, authenticator code or recovery code counts against the `account_password`
         rate limit, shared with the account's password, two-factor and email changes and new sets
         of recovery codes.
+
+        A console token whose `amr` claim carries `remembered_browser` or a malformed value is
+        refused with 401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge
+        naming `acr_values="urn:goiabada:level2_optional"` and `max_age="300"` before credentials
+        are checked or the account is deleted. Refreshing the original grant does not satisfy the
+        challenge: obtain a new authorization grant with `prompt=login` and those `acr_values`,
+        then ask the user to confirm the deletion again. This check imposes no age limit on
+        ordinary unmarked grants.
       operationId: deleteAccount
       requestBody:
         required: true
@@ -7991,7 +8876,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -8016,21 +8901,29 @@ paths:
       description: |
         The authenticated user's own data, as one JSON document: the same document, headers and
         file name as an administrator's export of that user,
-        `GET /api/v1/admin/users/{id}/export`.
+        `GET /api/v1/admin/users/{id}/export`. Active remembered browsers appear under
+        `rememberedBrowsers` in ascending internal numeric row id order with only the five display
+        fields (`browserName`, `browserOS`, `createdAt`, `lastUsedAt` and `expiresAt`), omitting
+        `managementId` and the internal numeric row id (unlike
+        `GET /api/v1/account/remembered-browsers`).
 
         Only a token issued to the admin console's own client may call this. Any other client's
         token is refused with 403 (`CLIENT_NOT_ALLOWED`), whatever its scopes and however recent
         its sign-in, and the `WWW-Authenticate` header says `error="insufficient_scope"`.
 
-        The token's sign-in must be at most 300 seconds old, by its `auth_time`, and at
-        `urn:goiabada:level2_optional` or above, by its `acr`: with the user's authenticator code,
-        when they have one. A refreshed token keeps the `auth_time` of the sign-in it came from. An
-        older or weaker sign-in is refused with 401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC
-        9470's step-up challenge, `WWW-Authenticate: Bearer realm="goiabada",
-        error="insufficient_user_authentication", error_description="...",
-        acr_values="urn:goiabada:level2_optional", max_age="300", DPoP realm="goiabada",
-        algs="ES256 ..."`. Sign the user in again, with `prompt=login` and those `acr_values`, and
-        retry with the new token.
+        The token's sign-in must be at most 300 seconds old, by its `auth_time`, at
+        `urn:goiabada:level2_optional` or above, by its `acr` (with a second factor—a one-time code
+        or recovery code—when two-factor authentication is on), and its `amr` claim must not carry
+        `remembered_browser` or a malformed value. A token carrying `remembered_browser` means a
+        remembered browser stood in for the authenticator on that grant and earns zero factor
+        credit, even alongside other methods.
+        Refreshing the original grant keeps its original `auth_time`, `acr`, and `amr` and does not
+        satisfy the challenge. An older, weaker, marked, or malformed grant is refused with 401
+        (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge,
+        `WWW-Authenticate: Bearer realm="goiabada", error="insufficient_user_authentication",
+        error_description="...", acr_values="urn:goiabada:level2_optional", max_age="300", DPoP
+        realm="goiabada", algs="ES256 ..."`. Obtain a new grant by signing the user in again, with
+        `prompt=login` and those `acr_values`, and ask the user to confirm the action again.
 
         Each download counts against the `account_export` rate limit, 5 per hour for each user; a
         request refused by the client or the sign-in check spends nothing.
@@ -8067,9 +8960,11 @@ paths:
         '401':
           description: |
             Missing or invalid access token (`ACCESS_TOKEN_REQUIRED`, `INVALID_TOKEN`), a refused
-            DPoP proof (`INVALID_DPOP_PROOF`), or a sign-in older than 300 seconds or below
-            `urn:goiabada:level2_optional` (`INSUFFICIENT_USER_AUTHENTICATION`), whose challenge
-            names the `acr_values` and `max_age` a new sign-in must meet.
+            DPoP proof (`INVALID_DPOP_PROOF`), or a step-up refusal
+            (`INSUFFICIENT_USER_AUTHENTICATION`) because the sign-in is older than 300 seconds,
+            below `urn:goiabada:level2_optional`, marked `remembered_browser` in `amr`, or carries
+            a malformed `amr` claim. The challenge names the `acr_values` and `max_age` a new
+            authorization grant must meet.
           headers:
             WWW-Authenticate:
               description: |
@@ -8262,6 +9157,108 @@ paths:
                 $ref: '#/components/schemas/GetLegalDocumentAcceptancesResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/account/remembered-browsers:
+    get:
+      tags: [Account]
+      summary: List own remembered browsers
+      description: |
+        Get the authenticated user's currently active remembered browsers, ordered by creation time
+        descending and then internal entry order descending. Entries that are expired, capped past
+        the current deployment lifetime, or invalidated by a disabled policy, disabled account,
+        missing or locked-out authenticator, or credential change are left out. Individual client
+        settings do not hide entries here.
+
+        Each item carries only its opaque `managementId`, approximate browser and OS labels,
+        `createdAt`, nullable `lastUsedAt` (`null` when never used), and effective `expiresAt` in
+        UTC RFC 3339 format. No secret, digest, raw user agent, internal numeric key, or session
+        link is returned.
+
+        Requires a user-bound token with `authserver:manage-account`.
+      operationId: getAccountRememberedBrowsers
+      responses:
+        '200':
+          description: Active remembered browsers
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetRememberedBrowsersResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/account/remembered-browsers/{managementId}:
+    delete:
+      tags: [Account]
+      summary: Forget own remembered browser
+      description: |
+        Forget one of the authenticated user's remembered browsers by its opaque 32-character
+        lowercase hexadecimal `managementId`. Does not end live sessions or revoke tokens, and
+        accepts no request body.
+
+        After verifying live authorization and owner existence, returns `200` with
+        `{"success": true}` whether an entry was deleted or the supplied `managementId` was
+        malformed, matched no entry, was already forgotten, or belonged to another user.
+
+        Requires a user-bound token with `authserver:manage-account`.
+      operationId: forgetAccountRememberedBrowser
+      parameters:
+        - name: managementId
+          in: path
+          required: true
+          description: Opaque 32-character lowercase hexadecimal remembered-browser management identifier
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Remembered browser forgotten or no matching entry existed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/account/remembered-browsers/forget-all:
+    post:
+      tags: [Account]
+      summary: Forget all own remembered browsers
+      description: |
+        Forget every remembered browser stored for the authenticated user, including expired or
+        invalidated entries. Does not end live sessions or revoke tokens, and accepts no request
+        body.
+
+        After verifying live authorization and owner existence, returns `200` with
+        `{"success": true}` even when the user has no remembered browsers.
+
+        Requires a user-bound token with `authserver:manage-account`.
+      operationId: forgetAllAccountRememberedBrowsers
+      responses:
+        '200':
+          description: All remembered browsers forgotten for the authenticated user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -8846,6 +9843,25 @@ components:
             `Bearer realm="goiabada", error="invalid_token", error_description="...", DPoP
             realm="goiabada", algs="ES256 ..."`. An operation may also return a handler-level
             401 without this header.
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    UnauthorizedStepUp:
+      description: |
+        Missing or invalid access token (`ACCESS_TOKEN_REQUIRED`, `INVALID_TOKEN`), a refused DPoP
+        proof (`INVALID_DPOP_PROOF`), or a step-up refusal (`INSUFFICIENT_USER_AUTHENTICATION`)
+        because the token's `amr` claim carries `remembered_browser` or a malformed value. The
+        challenge names the `acr_values` and `max_age` a new authorization grant must meet.
+      headers:
+        WWW-Authenticate:
+          description: |
+            A Bearer challenge, then a DPoP challenge naming the accepted proof algorithms, the
+            error in the challenge of the scheme the token was sent with. For
+            `INSUFFICIENT_USER_AUTHENTICATION` it is `error="insufficient_user_authentication"`
+            with `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`.
           schema:
             type: string
       content:
@@ -9862,6 +10878,57 @@ components:
       required:
         - sessions
 
+    RememberedBrowserResponse:
+      description: |
+        One currently active remembered browser returned by the Account and Admin list endpoints.
+        Exposes only the opaque management handle, approximate display labels, and UTC timestamps;
+        never exposes an internal numeric key, generation counter, session link, raw user agent,
+        secret, or digest.
+      type: object
+      properties:
+        managementId:
+          type: string
+          description: Opaque 32-character lowercase hexadecimal management identifier for forgetting this browser.
+          example: 0123456789abcdef0123456789abcdef
+        browserName:
+          type: string
+          description: Approximate browser label captured when the browser was remembered.
+          example: Chrome 131
+        browserOS:
+          type: string
+          description: Approximate operating system label captured when the browser was remembered.
+          example: macOS
+        createdAt:
+          type: string
+          format: date-time
+          description: UTC RFC 3339 instant when the browser was remembered.
+        lastUsedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: UTC RFC 3339 instant when the browser was last used to skip a one-time code, or null if never used.
+        expiresAt:
+          type: string
+          format: date-time
+          description: Effective UTC RFC 3339 expiry instant, capped by the current deployment policy lifetime.
+      required:
+        - managementId
+        - browserName
+        - browserOS
+        - createdAt
+        - lastUsedAt
+        - expiresAt
+
+    GetRememberedBrowsersResponse:
+      type: object
+      properties:
+        rememberedBrowsers:
+          type: array
+          items:
+            $ref: '#/components/schemas/RememberedBrowserResponse'
+      required:
+        - rememberedBrowsers
+
     SessionOwnerResponse:
       description: |
         Who a listed session belongs to: the user ID, the name parts, the email, and whether the
@@ -10066,8 +11133,12 @@ components:
     UserExportResponse:
       description: |
         What the auth server holds about one user, but for the attributes no app receives. Each
-        entry is the one the matching Admin API read answers (roles carry only their identifier,
-        description and permissions), and every list is in id order, oldest first.
+        entry is the one the matching Admin API read answers, with two exceptions: roles carry only
+        their identifier, description and permissions, and active remembered browsers carry only
+        the five display fields (`browserName`, `browserOS`, `createdAt`, `lastUsedAt` and
+        `expiresAt`), omitting `managementId` and any internal numeric key. Every list is in
+        ascending numeric row id order, oldest first (`rememberedBrowsers` keeps that same
+        ascending numeric row id order even though the identifier is omitted from each entry).
       type: object
       properties:
         formatVersion:
@@ -10122,6 +11193,16 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/UserSessionDetailResponse'
+        rememberedBrowsers:
+          description: |
+            The user's currently active remembered browsers, applying the same active eligibility
+            and policy rules as `GET /api/v1/admin/users/{id}/remembered-browsers` and
+            `GET /api/v1/account/remembered-browsers`, but carrying only the five display fields
+            (omitting `managementId` and any internal numeric row id) in ascending internal numeric
+            row id order. Empty array when none are active or the policy is disabled.
+          type: array
+          items:
+            $ref: '#/components/schemas/UserExportRememberedBrowserResponse'
         refreshTokens:
           description: |
             Every refresh token the auth server holds for the user, from a sign-in to an app or a
@@ -10158,10 +11239,48 @@ components:
         - roles
         - consents
         - sessions
+        - rememberedBrowsers
         - refreshTokens
         - legalDocumentAcceptances
         - profilePicture
         - auditEvents
+
+    UserExportRememberedBrowserResponse:
+      description: |
+        One currently active remembered browser in the user export. Unlike
+        `RememberedBrowserResponse` returned by the management list endpoints, it carries only the
+        five display fields and omits `managementId` (a saved copy needs no revocation handle) as
+        well as any internal numeric row id, generation counter, session link, raw user agent,
+        secret, or digest. Entries appear in ascending internal numeric row id order.
+      type: object
+      properties:
+        browserName:
+          type: string
+          description: Approximate browser label captured when the browser was remembered.
+          example: Chrome 131
+        browserOS:
+          type: string
+          description: Approximate operating system label captured when the browser was remembered.
+          example: macOS
+        createdAt:
+          type: string
+          format: date-time
+          description: UTC RFC 3339 instant when the browser was remembered.
+        lastUsedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: UTC RFC 3339 instant when the browser was last used to skip a one-time code, or null if never used.
+        expiresAt:
+          type: string
+          format: date-time
+          description: Effective UTC RFC 3339 expiry instant, capped by the current deployment policy lifetime.
+      required:
+        - browserName
+        - browserOS
+        - createdAt
+        - lastUsedAt
+        - expiresAt
 
     UserExportAuditEventResponse:
       description: |
@@ -10170,8 +11289,8 @@ components:
         administrator's does on the Admin API, `actedByAdministrator` is true, `loggedInUserId` is
         null and `details` carries no `logged_in_user`. A `cross_user_session_replaced` event
         carries no `previous_user_id`, and a `remembered_browser_forgotten` event carries no
-        `initiating_user_id`. An event the user made keeps the users, groups and clients
-        it names, and an event made by a client credentials token keeps the client.
+        `initiating_user_id`. An event the user made keeps the users, groups and clients it names,
+        and an event made by a client credentials token keeps the client.
       allOf:
         - $ref: '#/components/schemas/AuditLogResponse'
         - type: object

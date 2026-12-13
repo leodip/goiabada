@@ -20,6 +20,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/encryption"
 	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/revocation"
 	"github.com/leodip/goiabada/core/hashutil"
 	"github.com/leodip/goiabada/core/i18n"
@@ -624,6 +625,12 @@ func HandleResetPasswordPost(
 		// After commit, per decision 5. This is also the first audit event this handler emits
 		// on SUCCESS: until now it logged only failures (auditFailedResetPasswordCode).
 		revocation.LogRevokedUserAuthState(r.Context(), auditLogger, user.ID, revocation.ReasonPasswordReset, "", result)
+		rememberedbrowser.LogOwnerForgotten(r.Context(), auditLogger, rememberedbrowser.OwnerForgottenAudit{
+			UserID:        user.ID,
+			Reason:        audit.RememberedBrowserReasonPasswordReset,
+			AffectedCount: result.ForgottenRememberedBrowserCount,
+			ActorSource:   audit.RememberedBrowserActorSourcePasswordReset,
+		})
 		logoutTokens.Send(r.Context(), settings.Issuer, result.LogoutDeliveries)
 
 		// The claim also marked the address verified: the link went to it, and dies when it

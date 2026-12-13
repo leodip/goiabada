@@ -102,6 +102,7 @@ func HandleAuthenticationPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient userAuthenticationPostAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -156,6 +157,8 @@ func HandleAuthenticationPost(
 			}
 		}
 
+		pagePath := fmt.Sprintf("/admin/users/%v/authentication", user.ID)
+
 		// Handle password update.
 		//
 		// r.PostFormValue rather than r.FormValue: r.Form merges the URL query behind the request
@@ -171,6 +174,10 @@ func HandleAuthenticationPost(
 			}
 			_, updateUserPasswordErr := apiClient.UpdateUserPassword(r.Context(), accessToken, id, passwordReq)
 			if updateUserPasswordErr != nil {
+				if render.IsStepUpRequired(updateUserPasswordErr) {
+					render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, pagePath)
+					return
+				}
 				render.HandleAPIErrorWithCallback(httpHelper, w, r, updateUserPasswordErr, func(message string) {
 					errorField := "newPassword"
 					if render.IsAccessRefused(updateUserPasswordErr) {
@@ -191,6 +198,10 @@ func HandleAuthenticationPost(
 				}
 				_, updateUserOTPErr := apiClient.UpdateUserOTP(r.Context(), accessToken, id, otpReq)
 				if updateUserOTPErr != nil {
+					if render.IsStepUpRequired(updateUserOTPErr) {
+						render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, pagePath)
+						return
+					}
 					render.HandleAPIErrorWithCallback(httpHelper, w, r, updateUserOTPErr, func(message string) {
 						renderError(message, "")
 					})
@@ -206,7 +217,6 @@ func HandleAuthenticationPost(
 			return
 		}
 
-		pagePath := fmt.Sprintf("/admin/users/%v/authentication", user.ID)
 		sess.SetFlash(pagePath, "savedSuccessfully", "true")
 		err = httpSession.Save(r, w, sess)
 		if err != nil {

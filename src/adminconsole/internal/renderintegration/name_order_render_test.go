@@ -87,7 +87,7 @@ func nameForms() []nameForm {
 				return adminuserhandlers.HandleProfileGet(renderer, newRenderSessionStore(t), a)
 			},
 			post: func(t *testing.T, a *nameFormAPI) http.HandlerFunc {
-				return adminuserhandlers.HandleProfilePost(renderer, newRenderSessionStore(t), a, "https://console.example")
+				return adminuserhandlers.HandleProfilePost(renderer, newRenderSessionStore(t), a, nil, "https://console.example")
 			},
 		},
 		{
@@ -97,7 +97,7 @@ func nameForms() []nameForm {
 				return adminuserhandlers.HandleNewGet(renderer)
 			},
 			post: func(t *testing.T, a *nameFormAPI) http.HandlerFunc {
-				return adminuserhandlers.HandleNewPost(renderer, newRenderSessionStore(t), a, "https://console.example")
+				return adminuserhandlers.HandleNewPost(renderer, newRenderSessionStore(t), a, nil, "https://console.example")
 			},
 		},
 	}

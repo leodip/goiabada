@@ -9,8 +9,13 @@
   <p>{{ T $.ctx .messageKey "description" .description "code" .code }}</p>
   {{ if .serverFault }}
   <p class="text-sm text-ink-muted">{{ T $.ctx "adminconsole.sign_in_error.log_line" }}{{ SentenceSeparator $.ctx }}<code class="break-all font-mono text-ink" dir="ltr">{{ .requestId }}</code></p>
+  {{ else if .homeLink }}
+  <div class="mt-6 grid gap-2">
+    <a class="button button-primary button-block" href="{{ .startAgainLink }}">{{ if .actionKey }}{{ T $.ctx .actionKey }}{{ else }}{{ T $.ctx "adminconsole.sign_in_error.start_again" }}{{ end }}</a>
+    <a class="button button-block" href="{{ .homeLink }}">{{ T $.ctx "common.button.home" }}</a>
+  </div>
   {{ else }}
-  <a class="button button-primary button-block" href="{{ .startAgainLink }}">{{ T $.ctx "adminconsole.sign_in_error.start_again" }}</a>
+  <a class="button button-primary button-block" href="{{ .startAgainLink }}">{{ if .actionKey }}{{ T $.ctx .actionKey }}{{ else }}{{ T $.ctx "adminconsole.sign_in_error.start_again" }}{{ end }}</a>
   {{ end }}
 </div>
 {{end}}

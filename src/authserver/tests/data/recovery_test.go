@@ -50,12 +50,14 @@ func (r *recoveryAuditRecorder) Log(_ context.Context, auditEvent string, detail
 // offline one, beside another user's session and token the recovery must leave alone.
 type recoveryFixture struct {
 	user                       *record.User
+	bystander                  *record.User
 	manage                     *record.Permission
 	otherPermission            *record.Permission
 	session                    *record.UserSession
 	sessionToken, offlineToken *record.RefreshToken
 	bystanderSession           *record.UserSession
 	bystanderToken             *record.RefreshToken
+	bystanderBrowser           *record.RememberedBrowser
 }
 
 func seedRecoveryFixture(t *testing.T) recoveryFixture {
@@ -98,9 +100,17 @@ func seedRecoveryFixture(t *testing.T) recoveryFixture {
 	f.offlineToken = createRecoveryTokenOfCode(t, client.ID, code.ID, "")
 
 	bystander := createTestUser(t)
+	f.bystander = bystander
 	f.bystanderSession = createTestUserSession(t, bystander.ID)
 	bystanderCode := createTestCodeInSession(t, client.ID, bystander.ID, f.bystanderSession.SessionIdentifier)
 	f.bystanderToken = createRecoveryTokenOfCode(t, client.ID, bystanderCode.ID, f.bystanderSession.SessionIdentifier)
+
+	// Seed one active and one expired remembered browser on the target user (both must be purged
+	// and counted) plus one active remembered browser on the bystander (must survive).
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	_, _ = seedRememberedBrowserOn(t, database, f.user, now.Add(-time.Hour), now.Add(24*time.Hour), sql.NullTime{}, "Chrome", "Linux")
+	_, _ = seedRememberedBrowserOn(t, database, f.user, now.Add(-48*time.Hour), now.Add(-time.Hour), sql.NullTime{}, "Firefox", "macOS")
+	f.bystanderBrowser, _ = seedRememberedBrowserOn(t, database, bystander, now.Add(-time.Hour), now.Add(24*time.Hour), sql.NullTime{}, "Safari", "macOS")
 	return f
 }
 
@@ -188,6 +198,14 @@ func assertRevokedEverything(t *testing.T, f recoveryFixture, outcome recovery.O
 	require.NoError(t, err)
 	assert.NotNil(t, bystander, "another user's session is untouched")
 	assertTokenRevoked(t, f.bystanderToken.ID, false, "another user's refresh token")
+
+	ownerBrowsers, err := database.GetRememberedBrowsersByUserID(ctx, nil, f.user.ID)
+	require.NoError(t, err)
+	assert.Empty(t, ownerBrowsers, "the user's active and stale remembered browsers are purged")
+	bystanderBrowsers, err := database.GetRememberedBrowsersByUserID(ctx, nil, f.bystander.ID)
+	require.NoError(t, err)
+	require.Len(t, bystanderBrowsers, 1, "another user's remembered browsers are untouched")
+	assert.Equal(t, f.bystanderBrowser.ManagementID, bystanderBrowsers[0].ManagementID)
 }
 
 func TestRecovery_EachActionAloneAndAllTogether(t *testing.T) {
@@ -264,11 +282,19 @@ func TestRecovery_EachActionAloneAndAllTogether(t *testing.T) {
 			if req.GrantManage {
 				want = append(want, audit.EventAddedUserPermission, audit.EventAdministrativePermissionChanged)
 			}
-			want = append(want, audit.EventRevokedUserAuthState)
+			want = append(want, audit.EventRevokedUserAuthState, audit.EventRememberedBrowserForgotten)
 			assert.Equal(t, want, recorder.events)
-			revoked := recorder.details[len(recorder.details)-1]
+			revoked := recorder.details[len(recorder.details)-2]
 			assert.Equal(t, revocation.ReasonRecoveryCommand, revoked["reason"])
 			assert.Equal(t, recovery.Actor, revoked["command"])
+			forgotten := recorder.details[len(recorder.details)-1]
+			assert.Equal(t, map[string]interface{}{
+				"user_id":        f.user.ID,
+				"reason":         audit.RememberedBrowserReasonRecoveryCommand,
+				"affected_count": int64(2),
+				"actor_source":   audit.RememberedBrowserActorSourceRecoveryCommand,
+				"command":        recovery.Actor,
+			}, forgotten)
 		})
 	}
 }
@@ -327,6 +353,9 @@ func TestRecovery_ARefusalWritesNothing(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotNil(t, session)
 	assertTokenRevoked(t, f.sessionToken.ID, false, "the session-bound refresh token")
+	ownerBrowsers, err := database.GetRememberedBrowsersByUserID(ctx, nil, f.user.ID)
+	require.NoError(t, err)
+	assert.Len(t, ownerBrowsers, 2, "a refusal leaves remembered browsers untouched")
 }
 
 // recoveryWriteRefuser passes every call through to the real database but the one failAt names,
@@ -392,6 +421,13 @@ func (d *recoveryWriteRefuser) CreatePostLogoutRedirectURI(ctx context.Context, 
 	return d.Database.CreatePostLogoutRedirectURI(ctx, tx, postLogoutRedirectURI)
 }
 
+func (d *recoveryWriteRefuser) DeleteRememberedBrowsersByUserID(ctx context.Context, tx *sql.Tx, userID int64) (int64, error) {
+	if d.refuse("DeleteRememberedBrowsersByUserID", tx) {
+		return 0, d.failure
+	}
+	return d.Database.DeleteRememberedBrowsersByUserID(ctx, tx, userID)
+}
+
 // A call failing inside the transaction rolls back everything the recovery wrote before it, the
 // sweep included, and records nothing: asked for all three actions, a grant whose read or write
 // fails leaves the password set and the authenticator removed before it uncommitted, and a password
@@ -400,7 +436,7 @@ func (d *recoveryWriteRefuser) CreatePostLogoutRedirectURI(ctx context.Context, 
 func TestRecovery_AFailedGrantRollsBackEarlierActions(t *testing.T) {
 	ctx := context.Background()
 
-	for _, failAt := range []string{"SetUserPasswordHash", "GetUserPermissionsByUserID", "CreateUserPermission"} {
+	for _, failAt := range []string{"SetUserPasswordHash", "DeleteRememberedBrowsersByUserID", "GetUserPermissionsByUserID", "CreateUserPermission"} {
 		t.Run(failAt, func(t *testing.T) {
 			f := seedRecoveryFixture(t)
 			db := &recoveryWriteRefuser{Database: database, failAt: failAt,
@@ -432,6 +468,9 @@ func TestRecovery_AFailedGrantRollsBackEarlierActions(t *testing.T) {
 			assert.NotNil(t, session, "the user's session still stands")
 			assertTokenRevoked(t, f.sessionToken.ID, false, "the session-bound refresh token")
 			assertTokenRevoked(t, f.offlineToken.ID, false, "the offline refresh token")
+			ownerBrowsers, err := database.GetRememberedBrowsersByUserID(ctx, nil, f.user.ID)
+			require.NoError(t, err)
+			assert.Len(t, ownerBrowsers, 2, "the remembered browsers survived rollback")
 		})
 	}
 }
@@ -462,7 +501,8 @@ func TestRecovery_RemovesTheAuthenticatorAChangeHoldingTheRowLeft(t *testing.T) 
 			require.NoError(t, database.AcquireUserRow(ctx, holder, f.user.ID))
 			removed, err := otpcredential.RemoveTx(ctx, database, holder, f.user)
 			require.NoError(t, err)
-			require.True(t, removed)
+			require.True(t, removed.Removed)
+			assert.Equal(t, int64(2), removed.ForgottenRememberedBrowserCount)
 			established, err := database.TryEstablishUserOTP(ctx, holder, f.user.ID, f.user.OTPConfigGeneration+1,
 				[]byte("the new authenticator's seed"))
 			require.NoError(t, err)
@@ -491,6 +531,8 @@ func TestRecovery_RemovesTheAuthenticatorAChangeHoldingTheRowLeft(t *testing.T) 
 			if grantManage {
 				want = append(want, audit.EventAddedUserPermission, audit.EventAdministrativePermissionChanged)
 			}
+			// holder's otpcredential.RemoveTx already purged the fixture's remembered browsers, so
+			// recovery.Run sees zero remaining rows and emits no remembered_browser_forgotten.
 			assert.Equal(t, append(want, audit.EventRevokedUserAuthState), recorder.events)
 		})
 	}
@@ -507,9 +549,10 @@ func TestRecovery_AGrantAndARemovalRemoveAnEnrolmentHoldingTheRow(t *testing.T) 
 	ctx := context.Background()
 	other := secondDatabase(t)
 	f := seedRecoveryFixture(t)
-	_, removed, err := otpcredential.Remove(ctx, database, f.user)
+	removed, err := otpcredential.Remove(ctx, database, f.user)
 	require.NoError(t, err)
-	require.True(t, removed)
+	require.True(t, removed.Removed)
+	assert.Equal(t, int64(2), removed.ForgottenRememberedBrowserCount)
 	f.user, err = database.GetUserByID(ctx, nil, f.user.ID)
 	require.NoError(t, err)
 	require.False(t, f.user.OTPEnabled)
@@ -547,6 +590,8 @@ func TestRecovery_AGrantAndARemovalRemoveAnEnrolmentHoldingTheRow(t *testing.T) 
 	assert.Equal(t, f.user.OTPConfigGeneration+2, after.OTPConfigGeneration)
 	assert.True(t, got.outcome.OTPRemoved, "the operator is told an authenticator was removed")
 	assert.True(t, got.outcome.ManageGranted)
+	// The fixture's remembered browsers were already purged by otpcredential.Remove above, so
+	// recovery.Run sees zero remaining rows and emits no remembered_browser_forgotten.
 	assert.Equal(t, []string{audit.EventDisabledOTP, audit.EventAddedUserPermission,
 		audit.EventAdministrativePermissionChanged, audit.EventRevokedUserAuthState}, recorder.events)
 }
@@ -673,7 +718,7 @@ func TestRecovery_AGrantSweepsStateCommittedHoldingTheUsersRow(t *testing.T) {
 			assert.Equal(t, f.user.AuthStateGeneration+1, got.outcome.Revocation.NewGeneration)
 			assert.True(t, got.outcome.ManageGranted)
 			assert.Equal(t, []string{audit.EventAddedUserPermission, audit.EventAdministrativePermissionChanged,
-				audit.EventRevokedUserAuthState}, recorder.events)
+				audit.EventRevokedUserAuthState, audit.EventRememberedBrowserForgotten}, recorder.events)
 		})
 	}
 }
@@ -728,7 +773,7 @@ func TestRecovery_FindsAGrantHoldingTheRowAndWritesNoSecond(t *testing.T) {
 
 	assert.ElementsMatch(t, []int64{f.otherPermission.ID, f.manage.ID}, heldPermissionIDs(t, f.user.ID),
 		"one manage row, the one granted while the recovery waited")
-	assert.Equal(t, []string{audit.EventRevokedUserAuthState}, recorder.events)
+	assert.Equal(t, []string{audit.EventRevokedUserAuthState, audit.EventRememberedBrowserForgotten}, recorder.events)
 }
 
 // turnTurnstileOnInRowOne stores the challenge on in the settings row a recovery reads, with a
@@ -827,6 +872,7 @@ func TestRecovery_DisableTurnstileWithAUserAction(t *testing.T) {
 		audit.EventAdministrativePermissionChanged,
 		audit.EventUpdatedTurnstileSettings,
 		audit.EventRevokedUserAuthState,
+		audit.EventRememberedBrowserForgotten,
 	}, recorder.events)
 	assert.Equal(t, recovery.Actor, recorder.details[2]["command"])
 }

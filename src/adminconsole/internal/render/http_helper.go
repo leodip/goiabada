@@ -329,6 +329,12 @@ func (h *Renderer) renderToBuffer(r *http.Request, layoutName string, templateNa
 	if notice := h.adminReleaseNotice(adminPage); notice != nil {
 		data["releaseNotice"] = notice
 	}
+	// After a step-up sign-in brings the browser back to a canonical GET page with
+	// ?signed_in_again=1, draw the shared retry guidance banner unless the page binds its own
+	// specific notice (as Your data does with signedInAgain) (#1171 decision 5).
+	if r.Method == http.MethodGet && IsSignedInAgain(r) && data["signedInAgain"] == nil {
+		data["stepUpSignedInAgain"] = true
+	}
 	// Both layouts write dataPage on <body>, the value an end-user page names in its data-page
 	// template, so custom CSS can aim a rule at one page or keep it off the console's (#816
 	// decisions 6 and 7). An admin page names none and carries no data-page.

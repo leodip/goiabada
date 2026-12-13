@@ -163,6 +163,7 @@ func TestEstablish_WritesTheAuthenticatorTheGenerationAndTheClearInOneTransactio
 	assert.True(t, user.OTPEnabled)
 	assert.True(t, isEncryptedOTPSeed(user.OTPSecretEncrypted), "the user carries what landed")
 	database.AssertNotCalled(t, "UpdateUser", mock.Anything, mock.Anything, mock.Anything)
+	database.AssertNotCalled(t, "DeleteRememberedBrowsersByUserID", mock.Anything, mock.Anything, mock.Anything)
 }
 
 // An establish whose compare-and-set matched nothing changes nothing else: the generation does not
@@ -256,10 +257,11 @@ func TestEstablish_ARefusedTransactionWritesNothing(t *testing.T) {
 		mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }
 
-// Seam 2, the remove half. The compare-and-set, the step reset, the counter advance and the
-// lowering of the user's sessions are one transaction, in decision 10's order: otp_enabled cleared
-// before the marker (#111 decisions 4, 10 and 13, #542 decision 1). The compare-and-set expects
-// OTP on at the generation the user was read with (#471 decision 2).
+// Seam 2, the remove half. The compare-and-set, the step reset, recovery-code deletion, the counter
+// advance, the remembered-browser purge and the lowering of the user's sessions are one transaction,
+// in decision 10's order: otp_enabled cleared before the marker (#111 decisions 4, 10 and 13, #542
+// decision 1, #1170 decision 4). The compare-and-set expects OTP on at the generation the user was
+// read with (#471 decision 2).
 func TestRemove_ClearsDisablesResetsAndAdvancesInOneTransaction(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	user := enrolledUser(t)
@@ -291,6 +293,12 @@ func TestRemove_ClearsDisablesResetsAndAdvancesInOneTransaction(t *testing.T) {
 			return 4, nil
 		}).Once()
 
+	database.EXPECT().DeleteRememberedBrowsersByUserID(mock.Anything, otpTx, otpUserID).
+		RunAndReturn(func(context.Context, *sql.Tx, int64) (int64, error) {
+			calls = append(calls, "purge-browsers")
+			return 3, nil
+		}).Once()
+
 	// The password's method is what the sessions keep: pwd and otp are the only two there are.
 	database.EXPECT().LowerUserSessionsToPassword(mock.Anything, otpTx, otpUserID, "pwd").
 		RunAndReturn(func(context.Context, *sql.Tx, int64, string) error {
@@ -300,15 +308,17 @@ func TestRemove_ClearsDisablesResetsAndAdvancesInOneTransaction(t *testing.T) {
 	// The row the removal holds, read last for the notice's address (#724).
 	expectHeldRead(database, &calls)
 
-	current, removed, err := Remove(context.Background(), database, user)
+	result, err := Remove(context.Background(), database, user)
 	require.NoError(t, err)
-	assert.True(t, removed)
-	assert.Equal(t, heldRow(), current,
+	assert.True(t, result.Removed)
+	assert.Equal(t, int64(3), result.ForgottenRememberedBrowserCount)
+	assert.Equal(t, heldRow(), result.Current,
 		"the caller tells the account as the removal's transaction holds it, not the user it was handed")
 
-	assert.Equal(t, []string{"begin", "remove", "reset", "delete-codes", "increment", "lower", "read", "commit"}, calls,
+	assert.Equal(t, []string{"begin", "remove", "reset", "delete-codes", "increment", "purge-browsers", "lower", "read", "commit"}, calls,
 		"the disable and the marker reset commit together: separately, an enrollment landing between "+
-			"them leaves a consumed code claimable again (#111 decision 13); and the sessions are "+
+			"them leaves a consumed code claimable again (#111 decision 13); remembered browsers "+
+			"are purged before sessions are lowered (#1170 decision 4); and the sessions are "+
 			"lowered with them, so none still names the authenticator once it is gone (#542)")
 	assert.False(t, user.OTPEnabled)
 	assert.Empty(t, user.OTPSecretEncrypted, "the seed goes with the authenticator")
@@ -326,13 +336,14 @@ func TestRemove_ALostCompareAndSetWritesNothingElse(t *testing.T) {
 	database.EXPECT().TryRemoveUserOTP(mock.Anything, otpTx, otpUserID, otpReadGeneration).
 		Return(false, nil).Once()
 
-	_, removed, err := Remove(context.Background(), database, user)
+	result, err := Remove(context.Background(), database, user)
 
 	require.NoError(t, err, "a lost compare-and-set is an answer, not a fault")
-	assert.False(t, removed)
+	assert.Equal(t, RemoveResult{}, result)
 	require.NoError(t, stub.BodyErr)
 	database.AssertNotCalled(t, "ResetUserOTPStep", mock.Anything, mock.Anything, mock.Anything)
 	database.AssertNotCalled(t, "IncrementUserOTPConfigGeneration", mock.Anything, mock.Anything, mock.Anything)
+	database.AssertNotCalled(t, "DeleteRememberedBrowsersByUserID", mock.Anything, mock.Anything, mock.Anything)
 	database.AssertNotCalled(t, "LowerUserSessionsToPassword", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	assert.True(t, user.OTPEnabled, "the user must not report a removal that did not happen")
 }
@@ -349,14 +360,84 @@ func TestRemove_AFailedLoweringFailsTheRemoval(t *testing.T) {
 	database.EXPECT().ResetUserOTPStep(mock.Anything, otpTx, otpUserID).Return(nil).Once()
 	database.EXPECT().DeleteUserRecoveryCodes(mock.Anything, otpTx, otpUserID).Return(nil).Once()
 	database.EXPECT().IncrementUserOTPConfigGeneration(mock.Anything, otpTx, otpUserID).Return(6, nil).Once()
+	database.EXPECT().DeleteRememberedBrowsersByUserID(mock.Anything, otpTx, otpUserID).Return(2, nil).Once()
 	database.EXPECT().LowerUserSessionsToPassword(mock.Anything, otpTx, otpUserID, "pwd").Return(writeErr).Once()
 
-	_, removed, err := Remove(context.Background(), database, user)
+	result, err := Remove(context.Background(), database, user)
 
 	require.ErrorIs(t, err, writeErr)
-	assert.False(t, removed)
+	assert.Equal(t, RemoveResult{}, result)
 	require.ErrorIs(t, stub.BodyErr, writeErr)
 	assert.True(t, user.OTPEnabled, "the user must not report a removal that rolled back")
+}
+
+// A remembered-browser purge failure fails the removal before lowering sessions, rolling back the
+// whole transaction atomically (#1170 decision 4).
+func TestRemove_AFailedRememberedBrowserPurgeFailsTheRemoval(t *testing.T) {
+	purgeErr := errors.New("browser purge refused")
+	database := datamocks.NewDatabase(t)
+	user := enrolledUser(t)
+	stub := datamocks.ExpectRunInTransaction(database, otpTx)
+	database.EXPECT().TryRemoveUserOTP(mock.Anything, otpTx, otpUserID, otpReadGeneration).Return(true, nil).Once()
+	database.EXPECT().ResetUserOTPStep(mock.Anything, otpTx, otpUserID).Return(nil).Once()
+	database.EXPECT().DeleteUserRecoveryCodes(mock.Anything, otpTx, otpUserID).Return(nil).Once()
+	database.EXPECT().IncrementUserOTPConfigGeneration(mock.Anything, otpTx, otpUserID).Return(6, nil).Once()
+	database.EXPECT().DeleteRememberedBrowsersByUserID(mock.Anything, otpTx, otpUserID).Return(0, purgeErr).Once()
+
+	result, err := Remove(context.Background(), database, user)
+
+	require.ErrorIs(t, err, purgeErr)
+	assert.Equal(t, RemoveResult{}, result)
+	require.ErrorIs(t, stub.BodyErr, purgeErr)
+	assert.True(t, user.OTPEnabled, "the user must not report a removal that rolled back")
+	database.AssertNotCalled(t, "LowerUserSessionsToPassword", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+}
+
+// A commit the engine refuses after every statement landed is still a failed removal: the caller
+// gets no removed result, no user row for a notice, and no browser count to audit.
+func TestRemove_ACommitFailureYieldsNoResult(t *testing.T) {
+	database := datamocks.NewDatabase(t)
+	commitErr := errors.New("commit refused")
+	user := enrolledUser(t)
+
+	datamocks.ExpectRunInTransactionThenFail(database, otpTx, commitErr)
+	database.EXPECT().TryRemoveUserOTP(mock.Anything, otpTx, otpUserID, otpReadGeneration).Return(true, nil).Once()
+	database.EXPECT().ResetUserOTPStep(mock.Anything, otpTx, otpUserID).Return(nil).Once()
+	database.EXPECT().DeleteUserRecoveryCodes(mock.Anything, otpTx, otpUserID).Return(nil).Once()
+	database.EXPECT().IncrementUserOTPConfigGeneration(mock.Anything, otpTx, otpUserID).Return(6, nil).Once()
+	database.EXPECT().DeleteRememberedBrowsersByUserID(mock.Anything, otpTx, otpUserID).Return(2, nil).Once()
+	database.EXPECT().LowerUserSessionsToPassword(mock.Anything, otpTx, otpUserID, "pwd").Return(nil).Once()
+	expectHeldRead(database, nil)
+
+	result, err := Remove(context.Background(), database, user)
+
+	require.ErrorIs(t, err, commitErr)
+	assert.Equal(t, RemoveResult{}, result)
+	assert.True(t, user.OTPEnabled)
+}
+
+// A deadlock rerun resets result between attempts so a purged count from an aborted attempt cannot
+// leak into the committing attempt's result (#301, #1170 decision 5).
+func TestRemove_ADeadlockRerunReportsOnlyTheCommittingAttempt(t *testing.T) {
+	database := datamocks.NewDatabase(t)
+	user := enrolledUser(t)
+
+	datamocks.ExpectRunInTransactionRerun(database, otpTx)
+	database.EXPECT().TryRemoveUserOTP(mock.Anything, otpTx, otpUserID, otpReadGeneration).Return(true, nil).Twice()
+	database.EXPECT().ResetUserOTPStep(mock.Anything, otpTx, otpUserID).Return(nil).Twice()
+	database.EXPECT().DeleteUserRecoveryCodes(mock.Anything, otpTx, otpUserID).Return(nil).Twice()
+	database.EXPECT().IncrementUserOTPConfigGeneration(mock.Anything, otpTx, otpUserID).Return(6, nil).Twice()
+	database.EXPECT().DeleteRememberedBrowsersByUserID(mock.Anything, otpTx, otpUserID).Return(3, nil).Once()
+	database.EXPECT().DeleteRememberedBrowsersByUserID(mock.Anything, otpTx, otpUserID).Return(0, nil).Once()
+	database.EXPECT().LowerUserSessionsToPassword(mock.Anything, otpTx, otpUserID, "pwd").Return(nil).Twice()
+	database.EXPECT().GetUserByIDForUpdate(mock.Anything, otpTx, otpUserID).Return(heldRow(), nil).Twice()
+
+	result, err := Remove(context.Background(), database, user)
+
+	require.NoError(t, err)
+	assert.True(t, result.Removed)
+	assert.Zero(t, result.ForgottenRememberedBrowserCount, "only the committing attempt's count is reported")
+	assert.Equal(t, heldRow(), result.Current)
 }
 
 // The counter advance is not best-effort. A removal that commits without it is exactly the state
@@ -372,11 +453,12 @@ func TestRemove_AFailedGenerationAdvanceFailsTheRemoval(t *testing.T) {
 	database.EXPECT().IncrementUserOTPConfigGeneration(mock.Anything, otpTx, otpUserID).
 		Return(0, incrementErr).Once()
 
-	_, removed, err := Remove(context.Background(), database, enrolledUser(t))
+	result, err := Remove(context.Background(), database, enrolledUser(t))
 
 	require.ErrorIs(t, err, incrementErr)
-	assert.False(t, removed)
-	assert.ErrorIs(t, stub.BodyErr, incrementErr)
+	assert.Equal(t, RemoveResult{}, result)
+	require.ErrorIs(t, stub.BodyErr, incrementErr)
+	database.AssertNotCalled(t, "DeleteRememberedBrowsersByUserID", mock.Anything, mock.Anything, mock.Anything)
 }
 
 // Seam 3, the three-arm table, against the authenticator the user has enrolled. Every claim from

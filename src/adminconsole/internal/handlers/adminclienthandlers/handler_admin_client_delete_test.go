@@ -25,7 +25,7 @@ func TestAdminClientDeletePost_RefusesTheConsolesOwnClient(t *testing.T) {
 			handlertest.RefuseInternalServerError(t, httpHelper)
 			handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_clients_delete.html").Once()
 
-			handler := HandleDeletePost(httpHelper, &refusingClientAPIClient{isSystemLevel: true}, consoleBaseURL)
+			handler := HandleDeletePost(httpHelper, &refusingClientAPIClient{isSystemLevel: true}, nil, consoleBaseURL)
 			req := handlertest.Request(http.MethodPost, "/admin/clients/3/delete",
 				handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "3"),
 				handlertest.WithForm(url.Values{"clientIdentifier": {typed}}))

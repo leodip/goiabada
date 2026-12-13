@@ -97,6 +97,7 @@ func HandleAuditLogsPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient settingsAuditLogsWriteAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -142,6 +143,10 @@ func HandleAuditLogsPost(
 
 		_, err = apiClient.UpdateSettingsAuditLogs(r.Context(), jwtInfo.TokenResponse.AccessToken, updateReq)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, "/admin/settings/audit-logs")
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				renderError(message, render.ErrorField(err, auditLogsErrorFields))
 			})

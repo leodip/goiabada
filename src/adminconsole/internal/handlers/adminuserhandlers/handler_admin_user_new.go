@@ -51,6 +51,7 @@ func HandleNewPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient userNewAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -132,6 +133,10 @@ func HandleNewPost(
 			Password:        password,
 		})
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, "/admin/users/new")
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				renderError(message, render.ErrorField(err, userNewErrorFields))
 			})

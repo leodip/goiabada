@@ -476,6 +476,12 @@
           goToSessionEnded();
           return new Promise(() => {});
         }
+        if (isStepUpRequired(response.status, data)) {
+          if (goToStepUp(data)) {
+            return new Promise(() => {});
+          }
+          throw new Error(data.error_description || t("js.image_upload.upload_failed"));
+        }
         // The console's JSON writers put the code in error and the sentence in
         // error_description (#279).
         if (!response.ok || !data.success) {
@@ -520,6 +526,12 @@
         if (isSessionEnded(data)) {
           goToSessionEnded();
           return new Promise(() => {});
+        }
+        if (isStepUpRequired(response.status, data)) {
+          if (goToStepUp(data)) {
+            return new Promise(() => {});
+          }
+          throw new Error(data.error_description || t("js.image_upload.delete_failed"));
         }
         if (!response.ok || !data.success) {
           throw new Error(data.error_description || data.error || t("js.image_upload.delete_failed"));

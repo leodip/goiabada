@@ -180,9 +180,11 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
 - `logging/` - The one `slog` handler, installed by both servers at startup, and the field helpers
   described in [Logging](conventions.md#logging). Nothing else calls `slog.SetDefault`, `New`,
   `Default` or `With`, and a guard says so (#320). `RequestTargetForLog` is here beside
-  `FieldForLog`, the one rendering of a request target for a record: the path escaped, every query
-  value redacted but those an allowlist names, and the whole bounded. The request logger and the
-  CSRF refusal in `httpmw/` and the auth server's API debug middleware call it (#159, #442)
+  `FieldForLog`, the one rendering of a request target for a record: the path escaped with
+  remembered-browser item segments masked, every query value redacted but those an allowlist names,
+  and the whole bounded, alongside `IsRememberedBrowserAPIPath` for API debug payload omission. The
+  request logger and the CSRF refusal in `httpmw/`, the admin console's API client and the auth
+  server's API debug middleware call it (#159, #442, #1170)
 - `loopback/` - The one answer to "is this the loopback interface", `IsHost`: `127.0.0.1` and any
   legitimate RFC 4291 spelling of `::1` without a zone, recognized by parsed address via
   `net/netip` (so `127.0.0.2`, `127.000.000.001`, `[::ffff:127.0.0.1]` and zoned `::1` are not
@@ -422,15 +424,35 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
 - `internal/liveness/` - Whether a token the auth server issued is still live. An access token:
   its header is `at+jwt` and its `iss` the configured issuer (RFC 9068 section 4); its client exists
   and is enabled; its user exists and is enabled; its `sid` session exists, belongs to the user, is within its
-  bounds and on the user's generation; or, without `sid`, its own generation is current; and, with
-  `grant_id`, its refresh token family has no revocation record and a member not revoked. A refresh
+  bounds and on the user's generation; or, without `sid`, its own generation is current; with
+  `grant_id`, its refresh token family has no revocation record and a member not revoked (or without
+  `grant_id`, its jti is not stored as revoked); any carried generation-1 renamed `authserver:`
+  permission was issued after the rename; its issuing flow is still enabled; and its holder (plus
+  client administrative-scope allowance for user tokens) still holds every carried
+  `resource:permission` scope. `AccessTokenTx` threads a caller-owned `*sql.Tx` through every
+  database read so write transactions can re-evaluate live authority under lock, and `AccessToken`
+  delegates to it with a `nil` transaction (#1170 decision 3). A refresh
   token: `FindRefreshToken` reads its row and what it names, and `RefreshToken` judges the state the
   refresh grant checks, leaving ownership, PKCE and scope to the grant's validator. Each returns a
   verdict and leaves the answer and the log record to the caller: the bearer guard
-  `RequireValidSession`, the refresh grant, revocation and introspection, so they cannot disagree.
-  `Subject` is the one reading of a token's subject, which `reqctx` answers through (#676)
+  `RequireValidSession`, transactional write rechecks, the refresh grant, revocation and
+  introspection, so they cannot disagree. `Subject` is the one reading of a token's subject, which
+  `reqctx` answers through, and `IsUserBoundToken` is the one `auth_time` discriminator shared with
+  `middleware.RequireUserBoundToken` (#676, #1170)
+- `internal/middleware/` - The auth server's own request middleware: settings and session-identifier
+  context loaders, bearer and DPoP token parsing, scope/ability/user-bound/liveness/step-up guards,
+  CORS, rate limiting, no-store and API debug logging. Exposes `UnauthorizedChallenge` and
+  `InsufficientScopeChallenge` alongside the shared API refusal writers
+  `RefuseAPIAccessTokenVerdict`, `RefuseAPIUserContextRequired` and `RefuseAPIInsufficientScope`,
+  backed by the same logging, envelope and Bearer/DPoP challenge logic as the route guards so
+  handlers answering post-rollback in-transaction refusals match middleware responses (#42, #435,
+  #1170 decision 3)
 - `internal/revocation/` - The revocation operations, their results, reason constants and audit
-  helpers, including `RevokeOnAuthCodeReuseTx` (which ends only the replayed code's grant, taking no
+  helpers, including `RevokeUserAuthState` / `RevokeUserAuthStateTx` (which advance
+  `auth_state_generation`, purge the user's remembered browsers via
+  `DeleteRememberedBrowsersByUserID` under the user row lock before session work and return
+  `ForgottenRememberedBrowserCount` for post-commit auditing, #1170 decision 4, then sweep sessions,
+  codes and refresh tokens), `RevokeOnAuthCodeReuseTx` (which ends only the replayed code's grant, taking no
   session row and sending no logout token; #949 decisions 1 and 7), `RevokeGrantTx` (ending one
   grant at its client's request at `/auth/revoke`, #676), and `RevokePasswordGrants` (ending every
   live password-grant grant of a user across every client under `ReasonTwoFactorEnabled`, with
@@ -459,7 +481,11 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   the manage permission's, taken after it, where the Admin API's grant saves take that row first and
   never the user's, so a save and a recovery can deadlock, as they do on MySQL, and
   `RunInTransaction` reruns the one the engine rolls back (#301), and the audit events after the
-  commit naming the command under `command`. The command in `cmd/goiabada-authserver` parses,
+  commit naming the command under `command`. User-scoped recoveries also purge the user's remembered
+  browsers in the same transaction (through `otpcredential.RemoveTx` before lowering sessions when
+  removing an enrolled authenticator, and `revocation.RevokeUserAuthState`) and emit at most one
+  `remembered_browser_forgotten` (`recovery_command`) summary after commit (#1170 decisions 4 and
+  12). The command in `cmd/goiabada-authserver` parses,
   refuses a schema other than its head, and prints; the data tier runs `Run` on every engine (#498)
 - `internal/reqctx/` - The eleven request-scoped values (settings, session identifier and that
   session's user, bearer token, validated token, the credential reservation a failures-only rate-limit tier holds, the
@@ -475,8 +501,9 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   supplied code, and the seed's encryption at rest. An establish also permanently revokes the user's
   live password-grant grants across every client in the same transaction via
   `revocation.RevokePasswordGrants` (#949 decision 5), running in
-  `data.RunInTransactionRetryingConflict`. A removal also lowers the user's sessions to
-  what a password alone reaches, in the same transaction and one statement (#542). `OTPClaim` is
+  `data.RunInTransactionRetryingConflict`. A removal also purges the user's remembered browsers
+  under the held user row lock before lowering sessions (#1170 decision 4) and lowers the user's
+  sessions to what a password alone reaches, in the same transaction (#542). `OTPClaim` is
   here too: a sign-in's claim to a one-time code stands only while the user still has the
   authenticator it came from, which `/auth/completed` and `/auth/issue` ask, and the session writes
   and both issuers ask again under the user's row lock (`Recheck`, #542). `internal/otp` underneath
@@ -555,12 +582,15 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   account and admin APIs read back the versions a user accepted (#622)
 - `internal/userexport/` - The document holding what the auth server holds about one user, but
   for the attributes no app receives, which an operator hands a person asking for their data: `Build` assembles it from the user and
-  the `Parts` the admin API reads about them, every list in id order, whoever asks, projecting
+  the `Parts` the admin API reads about them, every list in ascending numeric row id order, whoever asks, projecting
   each direct and group role to its identifier, description and permissions only (#1116 decision
-  24), deciding each refresh token's entry from its row, code and family, and `FileName` is the
+  24), projecting active remembered browsers (read via `rememberedbrowser.ListActiveEntries` with
+  `ListOrderByIDAsc` so ascending internal numeric row id order is applied before discarding that
+  key) to their five display fields only without `managementId` (#1170 decisions 6 and 13),
+  deciding each refresh token's entry from its row, code and family, and `FileName` is the
   name it is saved as. The admin API's export route reads the parts (including direct and group
   roles, their permissions and resources in batched reads) through `buildUserExport` in
-  `apihandlers`, beside the session and group reads it reuses, and answers it (#781)
+  `apihandlers`, beside the session, group and remembered-browser reads it reuses, and answers it (#781)
 - `internal/legalmarkdown/` - A legal document's Markdown rendered to HTML through goldmark, for the
   admin API's preview and the public pages alike: CommonMark and tables, raw HTML left out,
   dangerous addresses dropped, images drawn as links. Its output is one of the auth server's two
@@ -598,14 +628,15 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   across steps, continues after individual step failures, and records
   `goiabada_cleanup_runs_total`, `goiabada_cleanup_last_run_duration_seconds`, and
   `goiabada_cleanup_last_success_timestamp_seconds`
-- `internal/rememberedbrowser/` - Dormant remembered-browser domain operations (#1169): transient
+- `internal/rememberedbrowser/` - Remembered-browser domain operations (#1169, #1170): transient
   secret minting and SHA-256 hashing, eligibility and UTC microsecond expiry evaluation, ordered
   lock acquisition for caller-owned transactions (`AcquireLocksTx`, `AcquireEntryLockTx`),
   owner-scoped active entry listing and idempotent revocation, atomic global policy transitions
   (`ApplyPolicyTransitionTx`), opt-in confirmation with predecessor rotation, cap eviction (at most
-  ten active entries per user) and post-save failure cleanup, and read-only skip selection, locked
-  new-skip and marked-session reuse confirmation, narrow owned session association writes, and
-  monotonic post-save last-use bookkeeping
+  ten active entries per user) and post-save failure cleanup, read-only skip selection, locked
+  new-skip and marked-session reuse confirmation, narrow owned session association writes,
+  monotonic post-save last-use bookkeeping, and post-commit audit emitters (`LogPolicyTransition`,
+  `LogOwnerForgotten`, `LogSignInOptInOutcome`, `LogSignInSkipOutcome`)
 - `internal/record/` - The persistence records (Client, User, Permission, Group, Role, etc.), one struct
   per table: no cryptography, no claim construction, and nothing imported in production files but
   the standard library, `core/builtin` and `core/errs`, held there by `depguard` in `.golangci.yml`

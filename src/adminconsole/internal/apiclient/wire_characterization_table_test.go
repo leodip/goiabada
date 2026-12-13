@@ -1301,6 +1301,68 @@ func wireCharacterization() []wireCase {
 			successStatus: 200, reply: `{}`,
 		},
 
+		// --- remembered_browsers.go -------------------------------------------------------
+		{
+			name: "GetUserRememberedBrowsersByUserID",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				got, err := c.GetUserRememberedBrowsersByUserID(ctx, charAccessToken, 42)
+				if err != nil {
+					return nil, err
+				}
+				return got[0].ManagementID, nil
+			},
+			verb: "GET", path: "/api/v1/admin/users/42/remembered-browsers", contentType: charJSON,
+			successStatus: 200,
+			reply:         `{"rememberedBrowsers":[{"managementId":"0123456789abcdef0123456789abcdef"}]}`,
+			want:          "0123456789abcdef0123456789abcdef",
+		},
+		{
+			name: "GetAccountRememberedBrowsers",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				got, err := c.GetAccountRememberedBrowsers(ctx, charAccessToken)
+				if err != nil {
+					return nil, err
+				}
+				return got[0].ManagementID, nil
+			},
+			verb: "GET", path: "/api/v1/account/remembered-browsers", contentType: charJSON,
+			successStatus: 200,
+			reply:         `{"rememberedBrowsers":[{"managementId":"fedcba9876543210fedcba9876543210"}]}`,
+			want:          "fedcba9876543210fedcba9876543210",
+		},
+		{
+			name: "ForgetUserRememberedBrowser",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				return nil, c.ForgetUserRememberedBrowser(ctx, charAccessToken, 42, "0123456789abcdef0123456789abcdef")
+			},
+			verb: "DELETE", path: "/api/v1/admin/users/42/remembered-browsers/0123456789abcdef0123456789abcdef", contentType: charJSON,
+			successStatus: 200, reply: `{"success":true}`,
+		},
+		{
+			name: "ForgetAllUserRememberedBrowsers",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				return nil, c.ForgetAllUserRememberedBrowsers(ctx, charAccessToken, 42)
+			},
+			verb: "POST", path: "/api/v1/admin/users/42/remembered-browsers/forget-all", contentType: charJSON,
+			successStatus: 200, reply: `{"success":true}`,
+		},
+		{
+			name: "ForgetAccountRememberedBrowser",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				return nil, c.ForgetAccountRememberedBrowser(ctx, charAccessToken, "fedcba9876543210fedcba9876543210")
+			},
+			verb: "DELETE", path: "/api/v1/account/remembered-browsers/fedcba9876543210fedcba9876543210", contentType: charJSON,
+			successStatus: 200, reply: `{"success":true}`,
+		},
+		{
+			name: "ForgetAllAccountRememberedBrowsers",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				return nil, c.ForgetAllAccountRememberedBrowsers(ctx, charAccessToken)
+			},
+			verb: "POST", path: "/api/v1/account/remembered-browsers/forget-all", contentType: charJSON,
+			successStatus: 200, reply: `{"success":true}`,
+		},
+
 		// --- sessions.go ------------------------------------------------------------------
 		{
 			name: "GetUserSessionsByUserID",

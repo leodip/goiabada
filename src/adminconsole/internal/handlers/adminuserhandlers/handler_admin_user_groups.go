@@ -3,6 +3,7 @@ package adminuserhandlers
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"sort"
@@ -137,6 +138,8 @@ func HandleGroupsPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient userGroupsPostAPI,
+	signIn render.StepUpPreparer,
+	baseURL string,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -182,6 +185,10 @@ func HandleGroupsPost(
 		// Call API to update user groups (this handles all the business logic including audit logging)
 		_, _, err = apiClient.UpdateUserGroups(r.Context(), jwtInfo.TokenResponse.AccessToken, id, request)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpJSON(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/users/%d/groups", id))
+				return
+			}
 			render.HandleAPIErrorJSON(httpHelper, w, r, err)
 			return
 		}

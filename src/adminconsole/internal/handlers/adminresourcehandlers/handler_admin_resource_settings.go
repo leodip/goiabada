@@ -94,6 +94,7 @@ func HandleSettingsPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient resourceSettingsPostAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -154,9 +155,15 @@ func HandleSettingsPost(
 			Description:        strings.TrimSpace(description),
 		}
 
+		pagePath := fmt.Sprintf("/admin/resources/%v/settings", id)
+
 		// Call API
 		_, err = apiClient.UpdateResource(r.Context(), jwtInfo.TokenResponse.AccessToken, id, req)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, pagePath)
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				renderError(message, render.ErrorField(err, resourceErrorFields))
 			})
@@ -169,7 +176,6 @@ func HandleSettingsPost(
 			return
 		}
 
-		pagePath := fmt.Sprintf("/admin/resources/%v/settings", id)
 		sess.SetFlash(pagePath, "savedSuccessfully", "true")
 		err = httpSession.Save(r, w, sess)
 		if err != nil {

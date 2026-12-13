@@ -21,8 +21,10 @@ type AuthHelper interface {
 	IsAuthenticated(jwtInfo oauthclient.JWTInfo) bool
 }
 
-// TokenParser is the sign-in's one question to the parser: is this token response, answering a
-// sign-in that sent this nonce, one the console may accept.
+// TokenParser is the sign-in callback's narrow parser port: validating the incoming sign-in token
+// response and re-verifying a session's stored ID token when deciding whether existing session
+// drafts belong to the same verified subject.
 type TokenParser interface {
 	DecodeAndValidateSignInResponse(ctx context.Context, tokenResponse *oauth.TokenResponse, nonce string) (*oauthclient.JWTInfo, error)
+	DecodeAndValidateStoredIDToken(ctx context.Context, raw string) (*oauth.JWTToken, error)
 }

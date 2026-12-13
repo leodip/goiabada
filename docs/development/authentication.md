@@ -247,6 +247,13 @@ Every access token, from every grant, is an RFC 9068 JWT access token.
 
 ### Access token liveness
 One check decides whether an access token is one under RFC 9068 and still stands for live state.
+- `liveness.AccessTokenTx` runs the full access-token liveness check on a caller-supplied `*sql.Tx`
+  (or outside any transaction when `tx` is `nil`), threading `tx` through all nine database reads so
+  a write transaction that has acquired its row locks can re-evaluate the same access token's live
+  authority against current committed state without duplicating rules (#1170 decision 3).
+  `liveness.AccessToken` delegates directly to `AccessTokenTx` with a `nil` transaction, keeping
+  existing callers unchanged. `liveness.IsUserBoundToken` is the single `auth_time` discriminator
+  shared by `AccessTokenTx` and `RequireUserBoundToken`
 - `liveness.AccessToken` checks the token first: its header `typ` is `at+jwt` (or
   `application/at+jwt`, without regard to case) and its `iss` is exactly the configured issuer, as
   RFC 9068 section 4 requires of a resource server. Then the client its `client_id` names exists, is
@@ -356,7 +363,13 @@ One check decides whether an access token is one under RFC 9068 and still stands
   (`AdministrativeScopeNotAllowed` and `PermissionNotHeld`) log one Warn record naming the holder's
   identifier (`user_id` or `client_identifier`) and `scope` (plus `client_id` when the client's
   allowance was withdrawn); a fault is a 500, never a refusal (#106, #133, #676, #944 decision 4,
-  #968 decision 5, #969 decision 6, #1126 decision 15)
+  #968 decision 5, #969 decision 6, #1126 decision 15). `middleware.RefuseAPIAccessTokenVerdict`,
+  `middleware.RefuseAPIUserContextRequired` and `middleware.RefuseAPIInsufficientScope` share the
+  same refusal logging, error envelopes and Bearer/DPoP `WWW-Authenticate` challenges with
+  `RequireValidSession`, `RequireUserBoundToken`, `RequireBearerTokenScope*` and `RequireAbility`,
+  so handlers that re-evaluate live authority inside a write transaction and roll back on refusal
+  emit the identical standard API response after rollback without writing responses or logs inside
+  a retryable transaction (#1170 decision 3)
 
 ### Refresh Token
 Exchange refresh token for new access/refresh tokens. Works with auth code and ROPC flows.
@@ -1234,7 +1247,9 @@ first reason and time, and both enrolment sites (`PUT /api/v1/account/otp` and `
 write `audit.EventRevokedPasswordGrants` after commit beside `enabled_otp` only when this call
 moved at least one token from live to revoked.
 
-A removal also lowers each of the user's sessions, in the same transaction and one statement
+A removal also purges the user's stored remembered browsers (under the held user row lock, before
+lowering sessions, returning the deleted count in `RemoveResult.ForgottenRememberedBrowserCount`,
+#1170 decision 4) and lowers each of the user's sessions, in the same transaction and one statement
 (`LowerUserSessionsToPassword`), to what a password alone reaches: `auth_methods` becomes `pwd`,
 `level2_mandatory` becomes `level2_optional`, `auth_time` goes back to `password_auth_time` (the
 time the password was entered, since after a code `auth_time` is the code's and `["pwd"]` beside it
@@ -1301,10 +1316,12 @@ back together, and a stale or rejected bind promotes nothing). Both columns are 
 
 Normal builds keep live remembered-browser sign-in behavior off behind an internal composition gate
 (`rememberbrowser.Gate`, closed by default in `server.NewServer`; #1172 decision 1) until #1173
-lifts it on a verified combined build. User management routes and audit events, sensitive-action
-protection, and console UI belong to #1170, #1171, and #1173. Below are the composition gate and
-trusted policy inputs (#1172 decisions 1 and 11), the stored policy and side-effect-free decision
-(#1168), and the HTTPS cookie adapter and storage/revocation/confirmation operations (#1169).
+lifts it on a verified combined build; settings controls and enablement belong to #1173. Below are
+the composition gate and trusted policy inputs (#1172 decisions 1 and 11), the stored policy and
+side-effect-free decision (#1168), the HTTPS cookie adapter and storage/revocation/confirmation
+operations (#1169), the remembered-browser management APIs, user-wide revocation purges, audit
+vocabulary, policy-effect summaries, and shared `#1172` sign-in audit contract (#1170), and
+sensitive-action step-up protection (#1171).
 
 ### Composition gate and trusted policy inputs (#1172 decisions 1 and 11)
 - **Closed default in every normal build (`rememberbrowser.Gate`):** `rememberbrowser.Gate`'s zero
@@ -1542,11 +1559,13 @@ trusted policy inputs (#1172 decisions 1 and 11), the stored policy and side-eff
   enabled account, an enrolled TOTP authenticator (`OTPEnabled`) with a non-empty
   `OTPSecretEncrypted`, no consecutive-failure lockout (`!user.OTPAuthenticatorDisabled()`, because
   `OTPEnabled` remains true while an authenticator is locked out), and exact matches on both
-  `AuthStateGeneration` and `OTPConfigGeneration`. Password changes and resets, account disable,
-  user-wide revocation, and authenticator removal or replacement invalidate existing entries
-  through the existing generation writers without modifying those writers; account deletion
-  cascades rows immediately; logout and ending a single session leave entries intact (#1169
-  decision 4).
+  `AuthStateGeneration` and `OTPConfigGeneration`. Generation checks remain authoritative, and
+  password changes and resets, account disable, user-wide revocation, operator recovery,
+  authenticator removal or replacement, and account deletion also physically purge the owner's
+  `remembered_browsers` rows in the same transaction under the owner lock before session or cascade
+  work (see the revocation section below), with the 12-hour cleanup sweep remaining as a safety net
+  for natural expiry, automatic authenticator lockout, and out-of-band invalidations; logout and
+  ending a single session leave entries intact (#1169 decision 4, #1170 decision 4).
 - **Ordered lock acquisition**: Participating caller-owned transactions take only needed locks in
   this order (#1169 decisions 7 and 10): existing administrator permission lock when applicable
   (`AcquireManagePermissionRow`) → involved users in ascending ID order (`GetUserByIDForUpdate`) →
@@ -1885,6 +1904,164 @@ trusted policy inputs (#1172 decisions 1 and 11), the stored policy and side-eff
     session step-up or entry forgetting, while preserving session liveness, grant revocation, client,
     scope, and offline-consent checks.
 
+### Audit events and shared #1172 sign-in audit contract (#1170 decisions 5 and 12)
+- **Registered events, `actor_source`, and `reason` vocabulary (`internal/audit/events.go`):**
+  - `remembered_browser_created` (`reason`: `opt_in`)
+  - `remembered_browser_used` (`reason`: `code_skipped`)
+  - `remembered_browser_forgotten` (`reason`: `forgotten`, `forgotten_all`, `replaced`, `evicted`,
+    `policy_disabled`, `password_change`, `password_reset`, `admin_password_set`,
+    `account_disabled`, `recovery_command`, `authenticator_removed`, `account_deleted`, or
+    `user_revoked`)
+  - `remembered_browser_expiry_shortened` (`reason`: `policy_shortened`)
+  - `actor_source` values: `self` (user-bound Account API), `administrator` (user-bound Admin API,
+    even on oneself), `client` (machine grants), `recovery_command` (operator recovery),
+    `password_reset` (tokenless reset), and `sign_in` (sign-in creation, use, replacement, and
+    eviction).
+  - Every event carries `reason`, positive `affected_count`, and `actor_source`, plus `user_id`
+    for owner-scoped events, `logged_in_user` on API requests, `client_id` on sign-in events, and
+    `command` on operator recovery. Never carry management IDs, display labels, session
+    identifiers, cookies, digests, or raw user agents.
+- **Shared post-commit emitters (`internal/rememberedbrowser/audit.go`):**
+  - `LogPolicyTransition`: emits one global `remembered_browser_forgotten` (`policy_disabled`) or
+    `remembered_browser_expiry_shortened` (`policy_shortened`) summary with no `user_id` beside
+    `updated_remember_browser_settings` only when the committed attempt's `PolicyTransitionResult`
+    affected at least one row (callers reset captured attempt results on deadlock retry and emit
+    nothing on rollback, uncertain commit, or zero rows).
+  - `LogOwnerForgotten`: emits one owner-scoped `remembered_browser_forgotten` summary for a
+    positive committed removal count.
+  - `LogSignInOptInOutcome` and `LogSignInSkipOutcome` (shared `#1172` decision 9 handoff):
+    creation requires a committed `OptInResult.Created`, successful browser save, and cookie
+    publication, and stays free of cross-account links; committed replacements and cap evictions
+    stand and are summarized per `(owner, cause)` even when browser save or cookie publication
+    fails; cross-owner replacement is attributed to the displaced owner (`user_id`) with
+    `actor_source: "sign_in"` and a separate internal `initiating_user_id` in details, which
+    `userexport.Build` strips in both Admin and Account personal-data downloads (failing closed on
+    unparseable `remembered_browser_forgotten` details); a confirmed new skip is audited after
+    browser save succeeds even if `PublishSkipLastUse` fails; SSO reuse (`ConfirmSkipReuseTx` /
+    `SkipReuseResult`) emits no `remembered_browser_used` event.
+
+### Management APIs and in-transaction authority rechecks (#1170 decisions 2 and 3)
+- **Owner-scoped routes (`handler_api_remembered_browsers.go`, `routes.go`):**
+  - Account API: `GET /api/v1/account/remembered-browsers`,
+    `DELETE /api/v1/account/remembered-browsers/{managementId}`, and
+    `POST /api/v1/account/remembered-browsers/forget-all` (live user-bound token with
+    `authserver:manage-account` from any permitted client, resolving only its verified owner even
+    for administrators).
+  - Admin API: `GET /api/v1/admin/users/{id}/remembered-browsers` (`abilities.UsersSessionsRead`,
+    admitting administrator targets for readers),
+    `DELETE /api/v1/admin/users/{id}/remembered-browsers/{managementId}` and
+    `POST /api/v1/admin/users/{id}/remembered-browsers/forget-all` (`abilities.UsersSupport` plus
+    user target ceiling; only `authserver:manage` may forget remembered browsers for an
+    administrator account through Admin, even oneself).
+  - Collection `DELETE` (with or without a trailing slash) and `DELETE .../forget-all` are rejected
+    (`405 Method Not Allowed`) and never invoke bulk; both writes accept no request body, need or
+    change no cookies, carry `Cache-Control: no-store`, and return uniform `200 {"success":true}` on
+    successful deletion, malformed single ID, absent/foreign/repeated ID, or empty bulk after
+    authorization and owner checks pass.
+- **Per-attempt lock order, live authority recheck, and isolation:**
+  - Every Admin forget attempt takes `AcquireManagePermissionRow` first (even for
+    `authserver:manage`), then `rememberedbrowser.AcquireLocksTx` locking involved users (caller and
+    target when user-bound, target alone for machine grants) in ascending ID order, `settings`
+    (`GetSettingsByIDForShare`), and `client` (`GetClientByIDForPolicyShare`). Every Account forget
+    attempt takes `AcquireManagePermissionRowForShare` first (serializing against concurrent
+    permission/role/group edits without blocking unrelated account callers), then `AcquireLocksTx`
+    for the owner, `settings`, and `client`.
+  - After all lock waits pass (leaving MySQL's `REPEATABLE READ` snapshot unfixed until then),
+    each attempt reads the clock once, checks JWT expiration at that instant via
+    `signingkeys.ValidateTokenExpirationAt`, re-evaluates the access token on `tx` through
+    `liveness.AccessTokenTx` at the same instant, rechecks user-bound/scope/ability requirements,
+    verifies locked owner existence and identity match, and (for Admin callers below
+    `authserver:manage`) rechecks `checkUserTargetCeilingTx` (direct, role, group, and group-role
+    holdings) before mutating — even for a malformed single ID no-op. Refusals roll back and emit
+    the standard post-rollback API response via `middleware.RefuseAPIInvalidToken`,
+    `RefuseAPIAccessTokenVerdict`, `RefuseAPIUserContextRequired`, `RefuseAPIInsufficientScope`, or
+    `handleAdministratorChangeRefused`.
+  - Forgetting never locks or modifies `user_sessions`, `user_session_clients`, `codes`,
+    `refresh_tokens`, or `user_consents` and triggers no back-channel logout. It does not serialize
+    unrelated token revocations. Captured removal counts reset on every retry attempt and publish
+    at most one post-commit `remembered_browser_forgotten` audit event (`forgotten` or
+    `forgotten_all`) via `rememberedbrowser.LogOwnerForgotten` with `actor_source` set to `self`
+    (Account), `administrator` (user-bound Admin, even on oneself), or `client` (machine Admin)
+    only when the committing attempt deleted at least one row.
+- **Step-up enforcement (#1170 decisions 1 and 11, #1171):** Both Admin forget writes
+  (`DELETE /api/v1/admin/users/{id}/remembered-browsers/{managementId}` and
+  `POST /api/v1/admin/users/{id}/remembered-browsers/forget-all`) and both personal-data exports
+  mount `RequireNoRememberedBrowser` (RFC 9470 section 3) and are included in the protected Admin
+  API route inventory and OpenAPI. Both list reads (`GET /api/v1/account/remembered-browsers`,
+  `GET /api/v1/admin/users/{id}/remembered-browsers`) and both own-account forget writes (`DELETE
+  /api/v1/account/remembered-browsers/{managementId}`, `POST /api/v1/account/remembered-browsers/forget-all`)
+  remain available under normal guards without step-up. In the admin console, both admin forget POST
+  handlers check `render.IsStepUpRequired` ahead of `render.HandleAPIErrorJSON` and return safely to
+  `/admin/users/{userId}/sessions` via `render.HandleStepUpJSON` without replaying the POST.
+
+### User-wide revocation, authenticator removal, account deletion, and operator recovery purges (#1170 decisions 4 and 12)
+- **Atomic purge before session work (`internal/revocation`, `internal/otpcredential`, `internal/recovery`, `apihandlers`):**
+  `revocation.RevokeUserAuthState` (and `RevokeUserAuthStateTx`) advances `auth_state_generation`
+  and immediately calls `DeleteRememberedBrowsersByUserID` inside the same transaction under the
+  owner's row lock, before reading or deleting `user_sessions` and `refresh_tokens`, reporting the
+  deleted row count (active and stale alike) in `UserAuthStateResult.ForgottenRememberedBrowserCount`
+  without changing `EventRevokedUserAuthState`'s payload. Likewise, `otpcredential.Remove` and
+  `otpcredential.RemoveTx` call `DeleteRememberedBrowsersByUserID` in the same transaction right
+  after `IncrementUserOTPConfigGeneration` and before `LowerUserSessionsToPassword`, reporting the
+  deleted row count in `RemoveResult.ForgottenRememberedBrowserCount` without ending live sessions.
+  Account deletion (`HandleAccountDeletionPost`) and admin user deletion (`HandleUserDelete`) call
+  `DeleteRememberedBrowsersByUserID` inside their deletion transaction under the held
+  administrators' and owner row locks, after credential, target-ceiling, and pre-delete guard checks
+  and before reading sessions (`revocation.UserWideDeliveries`) and `DeleteUser`'s cascade.
+  Generation checks remain authoritative; immediate deletion prevents stale rows from being
+  recounted later, captures the pre-cascade removal count on deletion, and ensures a purge failure
+  rolls the entire credential change, generation advance, session/token work, or user deletion back.
+- **Covered sites and audit attribution:**
+  - Account password change (`HandleAccountPasswordPut`): keeps `exceptSid` session and refresh-token
+    preservation while purging all of the owner's remembered browsers, emitting
+    `remembered_browser_forgotten` (`reason: "password_change"`, `actor_source: "self"`,
+    `logged_in_user`).
+  - Password reset (`HandleResetPasswordPost`): purges on a claimed reset only (lost claims roll back
+    before any purge), emitting `reason: "password_reset"`, `actor_source: "password_reset"` (no
+    `logged_in_user` or `command`).
+  - Admin password set (`HandleUserPasswordPut`): purges on committed password set, emitting
+    `reason: "admin_password_set"`, `actor_source: "administrator"` (user-bound, even on self) or
+    `"client"` (machine grant), and `logged_in_user`.
+  - Account disable (`HandleUserEnabledPut`): purges only on an actual `enabled: true -> false`
+    transition (enabling, re-disabling an already-disabled account, and last-administrator refusals
+    do not purge), emitting `reason: "account_disabled"`, `actor_source: "administrator"` or
+    `"client"`, and `logged_in_user`.
+  - Account authenticator removal and replacement (`HandleAccountOTPPut` with `enabled: false`):
+    purges active and stale remembered browsers in `otpcredential.Remove` before lowering sessions,
+    emitting `reason: "authenticator_removed"`, `actor_source: "self"`, and `logged_in_user`.
+    Replacing an authenticator purges on this removal step; the subsequent enrollment step
+    (`otpcredential.Establish`) leaves remembered browsers untouched.
+  - Admin authenticator removal (`HandleUserOTPPut` with `enabled: false`): purges active and stale
+    remembered browsers via `otpcredential.Remove` (`authserver:manage`) or `otpcredential.RemoveTx`
+    inside the administrators-locked target-ceiling transaction (below `authserver:manage`) before
+    lowering sessions, emitting `reason: "authenticator_removed"`, `actor_source: "administrator"`
+    (user-bound, even on self) or `"client"` (machine grant), and `logged_in_user`. Target-ceiling
+    refusals and lost compare-and-sets never purge.
+  - Account deletion (`HandleAccountDeletionPost`) and admin user deletion (`HandleUserDelete`):
+    purge active and stale remembered browsers under the held `manage permission` → `users` row
+    locks before `revocation.UserWideDeliveries` and `DeleteUser`, preserving `DeleteUser`'s
+    `ON DELETE CASCADE` and last-administrator rollback (`errLastAdministrator` rolls back both the
+    purge and `DeleteUser` with no audit event). After commit, a positive count publishes one
+    `remembered_browser_forgotten` summary (`reason: "account_deleted"`, `actor_source: "self"` for
+    Account deletion, `"administrator"` for user-bound Admin deletion even on self, or `"client"`
+    for machine Admin deletion, plus `logged_in_user`). Refusals before the purge (wrong password,
+    wrong/used OTP or recovery code, replaced credentials, missing user, or target-ceiling refusal)
+    never touch `remembered_browsers`.
+  - Operator recovery (`recovery.Run`): purges on every user-scoped recovery. When `RemoveOTP` is
+    asked for a user with an enrolled authenticator, `otpcredential.RemoveTx` purges remembered
+    browsers under the held user row lock before lowering `user_sessions`, and `recovery.Run`
+    combines its `RemoveResult.ForgottenRememberedBrowserCount` with `RevokeUserAuthState`'s result
+    into a single `remembered_browser_forgotten` summary (`reason: "recovery_command"`,
+    `actor_source: "recovery_command"`, `command: recovery.Actor`). Non-user recovery actions
+    (`--disable-turnstile` or `--register-admin-console-uris` without `--email`) touch no user or
+    remembered browsers.
+  - Every site resets captured attempt counts on deadlock retries and emits nothing on rollback,
+    refusal, uncertain commit, or zero deleted rows. First enrollment (`otpcredential.Establish`),
+    failed OTP attempts, automatic authenticator lockout (`VerifyStored` reaching
+    `OTPConsecutiveFailureLimit`), signing out (`/auth/logout`), ending a session
+    (`TerminateUserSessionTx`), failed credential checks, and natural expiry leave remembered
+    browsers untouched.
+
 ## Rate limiting
 
 Applied to credential checks and unauthenticated endpoints (login, OTP, ROPC, account password, OTP
@@ -1993,13 +2170,32 @@ have plain names, which section 2.2.2 allows.
 - `/.well-known/openid-configuration` - OIDC discovery
 - `/connect/register` - Dynamic Client Registration
 - `/api/v1/admin/*` - Admin API; every route is registered under an ability from `core/abilities`
-  (`adminRoutes.read` for reads without a ceiling, `adminRoutes.readWith` when a read also mounts a
-  conditional gate, `adminRoutes.route` for writes and ceiling-guarded reads) in
+  (`adminRoutes.read` for reads without a ceiling, `adminRoutes.readWith` when a read also mounts an
+  extra route guard, `adminRoutes.route` for writes and ceiling-guarded reads) in
   `src/authserver/internal/server/routes.go`, mounting `apiBearer.RequireAbility` so the route's
   gate comes from that ability's scope sets (OR over sets, AND within each set).
   `TestAdminRoutes_EveryRouteDeclaresItsAbility` walks the router and fails any `/api/v1/admin`
   route registered without a valid ability. From #1127, the admin console's pages and controls will
   read the same table (#1131)
+  - **Admin step-up by default** (`routes.go`, `routes_admin_step_up_test.go`, #1171 decision 4):
+    `adminRoutes.route` mounts `apiBearer.RequireNoRememberedBrowser()` by default immediately
+    after `apiBearer.RequireAbility` and before the handler—covering every Admin API write (including
+    #1168's `PUT /api/v1/admin/settings/remember-browser` and #1170's two administrator
+    remembered-browser forget writes) and `GET /api/v1/admin/clients/{id}/secret`—unless explicitly
+    marked with `withoutStepUp(...)`, which is reserved for the two pure preview endpoints
+    (`POST /api/v1/admin/legal-documents/preview` and
+    `POST /api/v1/admin/email-templates/{email}/{language}/preview`; `validateAdminRouteCeilings`
+    refuses `withoutStepUp` on any ceiling-guarded route). `GET /api/v1/admin/users/{id}/export`
+    mounts `apiBearer.RequireNoRememberedBrowser()` through `adminRoutes.readWith`. Ordinary Admin
+    API reads stay open, and machine grants (`client_credentials`, carrying no `amr`) pass
+    untouched. Because the guard sits between `RequireAbility` and the handler, under-scoped tokens
+    keep `403 INSUFFICIENT_SCOPE` first, while scope-qualified callers with a marked or malformed
+    `amr` receive `401 INSUFFICIENT_USER_AUTHENTICATION` ahead of handler target/grant ceilings
+    (`403 MANAGE_SCOPE_REQUIRED`), including when acting on themselves; replacement grants enforce
+    all handler ceilings as before. `TestAdminRoutes_StepUpInventory` pairs an independent protected
+    route inventory with real router enumeration (98 without #1168's policy route; 99 when
+    `GET /api/v1/admin/settings/remember-browser` is registered), and
+    `TestOpenAPI_AdminStepUpMatchesRouter` keeps `web/openapi.yaml` in sync.
   - **User search marks** (`routes.go`, #1131 decision 8): `GET /api/v1/admin/users/search` is
     registered under `users.find`, and mounts `apiBearer.RequireAbilityWhen(abilities.UsersAccessRead, userSearchRequestsMarks)`
     ahead of `HandleUsersSearchGet`. A search carrying a non-empty `annotateGroupMembership` or
@@ -2131,30 +2327,78 @@ have plain names, which section 2.2.2 allows.
     credentials. The credentials are checked against the first read of the user, so the row read
     under the deletion's lock must still hold the same password hash and, while two-factor is on,
     the authenticator generation the code was accepted for; a recovery code is claimed in the
-    deletion's transaction (#783).
-  - `GET /api/v1/account/otp/enrollment` mounts `RequireAdminConsoleClient`, and
-    `PUT /api/v1/account/otp` runs it from its handler over an enable alone, once the body parses
-    and ahead of the `secretKey` refusal, the user read and the password check. A disable stays
-    open to any client that sends the password. Wrong enable codes stay uncounted, since only the
-    console's token, which is handed the setup key, reaches them (#943).
+    deletion's transaction (#783). `RequireNoRememberedBrowser` sits behind
+    `RequireAdminConsoleClient` and `LimitAccountPassword` so `CLIENT_NOT_ALLOWED` and 429
+    precedence stay intact while a remembered-browser or malformed-`amr` grant is challenged before
+    reading credentials, claiming recovery codes or deleting the account (#1171 decision 3).
+  - The account email lifecycle (`PUT /api/v1/account/email`, `DELETE /api/v1/account/email/pending`,
+    `POST /api/v1/account/email/verification/send`, and `POST /api/v1/account/email/verification`)
+    also mounts `RequireNoRememberedBrowser` behind each route's existing limiters
+    (`LimitAccountEmailChange` + `LimitAccountPassword`, `LimitEmailVerificationSend`,
+    `LimitEmailVerification`) so all-request charges and 429 precedence stay intact while marked
+    grants are challenged before verifying passwords or codes, charging failure buckets, writing
+    pending changes, sending mail or auditing (#1171 decision 3).
+  - `GET /api/v1/account/otp/enrollment` mounts `RequireAdminConsoleClient` then
+    `RequireNoRememberedBrowser`, and `PUT /api/v1/account/otp` runs `RequireAdminConsoleClient`
+    from its handler over an enable alone once the body parses, followed immediately by
+    `RequireNoRememberedBrowser` over every parsed request (enable or disable), ahead of the
+    `secretKey` refusal, the user read, the password check and password failure charges. A disable
+    stays open to any client that sends the password with an unmarked grant. Wrong enable codes stay
+    uncounted, since only the console's token, which is handed the setup key, reaches them (#943,
+    #1171 decision 3).
+  - `PUT /api/v1/account/password` and `POST /api/v1/account/otp/recovery-codes` mount
+    `RequireNoRememberedBrowser` behind `LimitAccountCredentialChange` and `LimitAccountPassword`,
+    so existing all-request charges and 429 precedence stay intact while a remembered-browser or
+    malformed-`amr` grant is challenged before body parsing, user lookup, password verification or
+    password failure charges. `GET /api/v1/account/otp/recovery-codes` stays open under existing
+    rules (#1171 decision 3).
+  - In the admin console, `HandleChangePasswordPost` (`/account/change-password`), `HandleOTPGet`
+    (on `GetAccountOTPEnrollment`), `HandleOTPPost` (on enable, disable, new recovery codes, and
+    blank-code enrollment redraws), `HandleEmailPost` (`/account/email`),
+    `HandleEmailPendingCancelPost` (`/account/email-cancel-pending`, returning to the originating
+    `/account/email-verification` while SMTP is on or `/account/email` otherwise),
+    `HandleEmailVerificationPost` (`/account/email-verification`), and `HandleDeleteAccountPost`
+    (`/account/delete`) check `render.IsStepUpRequired` before the API error classifier and hand
+    off to `render.HandleStepUpRedirect`, discarding submitted inputs and returning to the canonical
+    GET page with `?signed_in_again=1` so the user reviews the page and submits again with existing
+    confirmations intact (#1171 decisions 5 and 9). Scripted requests such as
+    `HandleEmailSendVerificationPost` (`/account/email-send-verification`) hand off to
+    `render.HandleStepUpJSON`, which sets the same sealed handshake cookie and answers 403 JSON
+    with `error="step_up_required"`, localized `error_description` (`adminconsole.step_up.required`)
+    and `redirectUrl` for full-page navigation (#1171 decision 6).
   - `GET /api/v1/account/export` mounts `RequireAdminConsoleClient`, then
     `RequireRecentAuthentication(300s, urn:goiabada:level2_optional)`, then the `account_export`
     tier (5 an hour per token user, every request counted), so a request either guard refuses
     spends nothing. The step-up guard is RFC 9470 section 3: it refuses a token whose `auth_time`
-    is older than the maximum age or whose `acr` ranks below the minimum, and fails closed on a
-    missing or non-integer `auth_time` or an unknown `acr`, answering 401
+    is older than the maximum age, whose `acr` ranks below the minimum, whose `amr` contains the
+    exact case-sensitive element `oidc.AMRRememberedBrowser` (`"remembered_browser"`, even beside
+    `otp` or `mfa`), or whose present `amr` is null, non-array, or contains any non-string member;
+    it fails closed on a missing or non-integer `auth_time` or an unknown `acr`, answering 401
     `INSUFFICIENT_USER_AUTHENTICATION` with `error="insufficient_user_authentication"`,
-    `acr_values` and `max_age` on every refusal, in the challenge of the scheme used. It takes the
-    age, the level and a clock, so it is the guard to reuse in front of another operation. A
-    refresh keeps `auth_time`, so a refreshed token is as old as its sign-in. The answer is the
-    admin export's builder and writer, and
+    `acr_values` and `max_age` on every refusal, in the challenge of the scheme used. The reusable
+    `RequireNoRememberedBrowser` middleware enforces the same `amr` rule alone (admitting absent
+    `amr`, machine grants, ordinary optional `pwd`, real `otp`, and `recovery_code` without
+    imposing an age limit or ACR floor) and emits the same 401 challenge with
+    `acr_values="urn:goiabada:level2_optional"` and `max_age="300"` (#1171 decision 2). A refresh
+    keeps the original grant's `auth_time`, `acr`, and `amr`, so refreshing a marked grant never
+    satisfies the challenge. The answer is the admin export's builder and writer, and
     `exported_own_user_data` is written after it (#782). In the console, `render.IsStepUpRequired`
-    recognises that 401 by its code and `render.IsSessionEnded` leaves it out, since the token and
-    its session are still good. A page in front of the guard checks `IsStepUpRequired` before the
-    API error classifier and sends the browser through the console's own sign-in with
-    `prompt=login` and the level the operation asks for, never `max_age`, which would replace the
-    session past the window: Your data asks for `urn:goiabada:level2_optional` and returns to
-    `/account/data?signed_in_again=1`. The ordinary sign-in sends neither parameter. A step-up
-    refusal that reaches `HandleAPIError`, `HandleAPIErrorWithCallback` or `HandleAPIErrorJSON` is
-    that page's fault: each answers it with the 500 writer, whose log names the missing check, and
-    leaves the user signed in.
+    recognises that 401 by its exact status and code and `render.IsSessionEnded` leaves it out,
+    since the token and its session are still good. A page in front of a guarded operation checks
+    `IsStepUpRequired` before the API error classifier and hands off to
+    `render.HandleStepUpRedirect` (`render.PrepareStepUp` + `oauthclient.AuthHelper.PrepareSignIn`),
+    which binds the sealed handshake cookie to the verified ID token's subject
+    (`sessionkeys.ExpectedSubject`), validates a canonical local GET destination within
+    `render.MaxReturnPathLen` (512 bytes) carrying `?signed_in_again=1`, and sends the browser
+    through the console's own sign-in with `prompt=login` and `acr_values=urn:goiabada:level2_optional`,
+    never `max_age`, which would replace the session past the window (#782, #1171 decision 5). The
+    ordinary sign-in omits `prompt`, `acr_values`, and `ExpectedSubject`. On return,
+    `HandleAuthCallbackPost` rejects a missing or different verified subject with a localized 400
+    refusal leaving the console session untouched, keeps unrelated role-permission confirmation
+    drafts only when the prior session verifies as the same subject (clearing them otherwise, while
+    `HandlePermissionsConfirmPost` removes the challenged draft by ID before starting step-up), and
+    falls back to `/` on any off-origin, unsafe, or oversize destination. A repeated automatic GET
+    challenge (`?signed_in_again=1` already present) stops redirecting and renders a visible manual
+    retry page. A step-up refusal that reaches `HandleAPIError`, `HandleAPIErrorWithCallback` or
+    `HandleAPIErrorJSON` is that page's fault: each answers it with the 500 writer, whose log names
+    the missing check, and leaves the user signed in.

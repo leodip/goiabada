@@ -89,19 +89,19 @@ func passwordPageCases() []passwordPageCase {
 			return accounthandlers.HandleChangePasswordGet(renderer, newRenderSessionStore(t), passwordPage{})
 		}, http.MethodGet, "/account/change-password", nil, "newPassword"},
 		{"change password refused", func(t *testing.T) http.HandlerFunc {
-			return accounthandlers.HandleChangePasswordPost(renderer, newRenderSessionStore(t), passwordPage{}, "https://console.example")
+			return accounthandlers.HandleChangePasswordPost(renderer, newRenderSessionStore(t), passwordPage{}, nil, "https://console.example")
 		}, http.MethodPost, "/account/change-password", []handlertest.Option{handlertest.WithForm(weak)}, "newPassword"},
 		{"new user", func(*testing.T) http.HandlerFunc {
 			return adminuserhandlers.HandleNewGet(renderer)
 		}, http.MethodGet, "/admin/users/new", nil, "password"},
 		{"new user refused", func(t *testing.T) http.HandlerFunc {
-			return adminuserhandlers.HandleNewPost(renderer, newRenderSessionStore(t), passwordPage{}, "https://console.example")
+			return adminuserhandlers.HandleNewPost(renderer, newRenderSessionStore(t), passwordPage{}, nil, "https://console.example")
 		}, http.MethodPost, "/admin/users/new", []handlertest.Option{handlertest.WithForm(weak)}, "password"},
 		{"authentication tab", func(t *testing.T) http.HandlerFunc {
 			return adminuserhandlers.HandleAuthenticationGet(renderer, newRenderSessionStore(t), passwordPage{})
 		}, http.MethodGet, "/admin/users/7/authentication", user, "newPassword"},
 		{"authentication tab refused", func(t *testing.T) http.HandlerFunc {
-			return adminuserhandlers.HandleAuthenticationPost(renderer, newRenderSessionStore(t), passwordPage{}, "https://console.example")
+			return adminuserhandlers.HandleAuthenticationPost(renderer, newRenderSessionStore(t), passwordPage{}, nil, "https://console.example")
 		}, http.MethodPost, "/admin/users/7/authentication",
 			append([]handlertest.Option{handlertest.WithForm(weak)}, user...), "newPassword"},
 	}

@@ -479,6 +479,63 @@ test("resending from a refused verification form after another tab replaces the 
   await own.context.close();
 });
 
+test("Send code answering 403 step_up_required navigates the full page once to redirectUrl without replaying", async ({
+  browser,
+  request,
+  users,
+}) => {
+  const user = await users.create();
+  const own = await signInToConsole(browser, user, "/account/email-verification");
+  await expect(own.page.getByRole("button", { name: "Send code", exact: true })).toBeVisible();
+
+  const stepUpAuthorizeUrl = `${env.authUrl}/auth/authorize?prompt=login&acr_values=urn%3Agoiabada%3Alevel2_optional`;
+  const sendMethods: string[] = [];
+  await own.page.route("**/account/email-send-verification*", async (route) => {
+    sendMethods.push(route.request().method());
+    await route.fulfill({
+      status: 403,
+      contentType: "application/json",
+      body: JSON.stringify({
+        error: "step_up_required",
+        error_description: "Sign in again to continue.",
+        redirectUrl: stepUpAuthorizeUrl,
+      }),
+    });
+  });
+
+  const authorizeNavigations: Array<{ url: string; method: string; isNavigation: boolean }> = [];
+  await own.page.route(`${env.authUrl}/auth/authorize*`, async (route) => {
+    authorizeNavigations.push({
+      url: route.request().url(),
+      method: route.request().method(),
+      isNavigation: route.request().isNavigationRequest(),
+    });
+    await route.fulfill({
+      status: 302,
+      headers: {
+        location: `${env.adminUrl}/account/email-verification?signed_in_again=1`,
+      },
+    });
+  });
+
+  await own.page.getByRole("button", { name: "Send code", exact: true }).click();
+  await expect(own.page).toHaveURL(`${env.adminUrl}/account/email-verification?signed_in_again=1`);
+  await expect(
+    own.page.getByText(
+      "You've signed in again. Review the current details, re-enter any changes, and submit the action again.",
+      { exact: true },
+    ),
+  ).toBeVisible();
+  await expect(own.page.locator("#verification-status")).toHaveText("");
+
+  expect(authorizeNavigations).toEqual([
+    { url: stepUpAuthorizeUrl, method: "GET", isNavigation: true },
+  ]);
+  expect(sendMethods).toEqual(["POST"]);
+  expect(await mailTo(request, user.email)).toHaveLength(0);
+  await own.context.close();
+});
+
 test("the sign-in page's register link appears only while self-registration is on", async ({ browser }) => {
   // Off, as in the baseline.
   const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });

@@ -60,7 +60,7 @@ func TestAdminUserPages_RefuseInThePagesLanguage(t *testing.T) {
 			name:     "a new user with no email",
 			template: "/admin_users_new.html",
 			handler: func(h *handlersmocks.HTTPHelper) http.HandlerFunc {
-				return HandleNewPost(h, nil, &refusingUserAPIClient{}, consoleBaseURL)
+				return HandleNewPost(h, nil, &refusingUserAPIClient{}, nil, consoleBaseURL)
 			},
 			target:     "/admin/users/new",
 			options:    []handlertest.Option{handlertest.WithSettings(&api.PublicSettingsResponse{})},
@@ -72,7 +72,7 @@ func TestAdminUserPages_RefuseInThePagesLanguage(t *testing.T) {
 			name:     "a new attribute with no key",
 			template: "/admin_users_attributes_add.html",
 			handler: func(h *handlersmocks.HTTPHelper) http.HandlerFunc {
-				return HandleAttributesAddPost(h, &refusingUserAPIClient{}, consoleBaseURL)
+				return HandleAttributesAddPost(h, &refusingUserAPIClient{}, nil, consoleBaseURL)
 			},
 			target:     "/admin/users/5/attributes/add",
 			options:    []handlertest.Option{handlertest.WithPathValue("userId", "5")},
@@ -84,7 +84,7 @@ func TestAdminUserPages_RefuseInThePagesLanguage(t *testing.T) {
 			name:     "an attribute edited to no key",
 			template: "/admin_users_attributes_edit.html",
 			handler: func(h *handlersmocks.HTTPHelper) http.HandlerFunc {
-				return HandleAttributesEditPost(h, &refusingUserAPIClient{}, consoleBaseURL)
+				return HandleAttributesEditPost(h, &refusingUserAPIClient{}, nil, consoleBaseURL)
 			},
 			target: "/admin/users/5/attributes/edit/9",
 			options: []handlertest.Option{handlertest.WithPathValue("userId", "5"),

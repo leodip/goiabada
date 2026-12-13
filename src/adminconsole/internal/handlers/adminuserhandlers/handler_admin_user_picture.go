@@ -103,6 +103,8 @@ type userProfilePictureAPI interface {
 func HandleProfilePicturePost(
 	httpHelper HTTPHelper,
 	apiClient userProfilePictureAPI,
+	signIn render.StepUpPreparer,
+	baseURL string,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// Get JWT info to extract access token
@@ -147,6 +149,10 @@ func HandleProfilePicturePost(
 		// Call API client to upload
 		response, err := apiClient.UploadUserProfilePicture(r.Context(), jwtInfo.TokenResponse.AccessToken, userID, pictureData, header.Filename)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpJSON(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/users/%d/picture", userID))
+				return
+			}
 			render.HandleAPIErrorJSON(httpHelper, w, r, err)
 			return
 		}
@@ -162,6 +168,8 @@ func HandleProfilePicturePost(
 func HandleProfilePictureDelete(
 	httpHelper HTTPHelper,
 	apiClient userProfilePictureAPI,
+	signIn render.StepUpPreparer,
+	baseURL string,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		// Get JWT info to extract access token
@@ -182,6 +190,10 @@ func HandleProfilePictureDelete(
 		// Call API client to delete
 		err = apiClient.DeleteUserProfilePicture(r.Context(), jwtInfo.TokenResponse.AccessToken, userID)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpJSON(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/users/%d/picture", userID))
+				return
+			}
 			render.HandleAPIErrorJSON(httpHelper, w, r, err)
 			return
 		}

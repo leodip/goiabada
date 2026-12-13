@@ -85,7 +85,7 @@ func TestHandlePhonePost_ARefusedSaveKeepsTheCorePhoneCountryList(t *testing.T) 
 	handlertest.RefuseInternalServerError(t, httpHelper)
 	handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_users_phone.html").Once()
 
-	HandlePhonePost(httpHelper, newFlashTestStore(), phoneAPIClient{}, consoleBaseURL).ServeHTTP(
+	HandlePhonePost(httpHelper, newFlashTestStore(), phoneAPIClient{}, nil, consoleBaseURL).ServeHTTP(
 		httptest.NewRecorder(),
 		handlertest.Request(http.MethodPost, "/admin/users/42/phone",
 			handlertest.WithAccessToken(), handlertest.WithPathValue("userId", "42"),
@@ -130,7 +130,7 @@ func TestHandlePhonePost_ForwardsGetUserErrorBeforeUpdating(t *testing.T) {
 		}).Return().Once()
 
 	w := httptest.NewRecorder()
-	HandlePhonePost(httpHelper, newFlashTestStore(), apiClient, consoleBaseURL).ServeHTTP(
+	HandlePhonePost(httpHelper, newFlashTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(
 		w,
 		handlertest.Request(http.MethodPost, "/admin/users/42/phone",
 			handlertest.WithAccessToken(), handlertest.WithPathValue("userId", "42"),

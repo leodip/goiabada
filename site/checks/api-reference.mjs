@@ -35,6 +35,7 @@ const accountResources = new Map([
 	['connected-clients', 'Connected clients'],
 	['legal-document-acceptances', 'Legal documents'],
 	['sessions', 'Sessions'],
+	['remembered-browsers', 'Remembered browsers'],
 	['logout-request', 'Sign-out'],
 	['export', 'Data download'],
 	['deletion', 'Account deletion'],

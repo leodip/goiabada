@@ -123,6 +123,8 @@ func HandleSignOutRedirectURIsPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient clientSignOutRedirectURIsPostAPI,
+	signIn render.StepUpPreparer,
+	baseURL string,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -152,6 +154,10 @@ func HandleSignOutRedirectURIsPost(
 		}
 		_, err = apiClient.UpdateClientPostLogoutRedirectURIs(r.Context(), jwtInfo.TokenResponse.AccessToken, data.ClientID, req)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpJSON(httpHelper, w, r, signIn, baseURL, clientTabReturnPath(r, "sign-out-redirect-uris"))
+				return
+			}
 			// The API's 400 names the entry it refused and why, and its 409 says the list changed
 			// since the page loaded it: both are for the administrator to read (#122).
 			render.HandleAPIErrorJSON(httpHelper, w, r, err)

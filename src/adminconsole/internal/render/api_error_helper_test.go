@@ -471,6 +471,8 @@ func TestIsStepUpRequired(t *testing.T) {
 		{"the step-up 401", stepUpRefusal, true},
 		{"the same 401 wrapped", errs.Wrap(stepUpRefusal, "unable to download the data"), true},
 		{"any other 401", &apiclient.APIError{Code: "invalid_token", StatusCode: http.StatusUnauthorized}, false},
+		{"lowercase code on 401", &apiclient.APIError{Code: "insufficient_user_authentication", StatusCode: http.StatusUnauthorized}, false},
+		{"empty code on 401", &apiclient.APIError{Code: "", StatusCode: http.StatusUnauthorized}, false},
 		{"the code on a 403", &apiclient.APIError{Code: "INSUFFICIENT_USER_AUTHENTICATION", StatusCode: http.StatusForbidden}, false},
 		{"an error that is not the API's", errs.New("the auth server is unreachable"), false},
 		{"no error", nil, false},

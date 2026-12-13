@@ -41,7 +41,7 @@ func TestAccountHandlers_AnAbsentTokenSetIsAnsweredWithTheSentinel(t *testing.T)
 		}, handlertest.Request(http.MethodPost, "/account/applications",
 			handlertest.WithBody(strings.NewReader(`{"clientId":13}`)), handlertest.WithContentType("application/json"))},
 		{"HandleChangePasswordPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleChangePasswordPost(h, nil, c, consoleBaseURL)
+			return HandleChangePasswordPost(h, nil, c, &signInRecorder{}, consoleBaseURL)
 		}, handlertest.Request(http.MethodPost, "/account/change-password", handlertest.WithForm(url.Values{
 			"currentPassword":         {"P4ss!word"},
 			"newPassword":             {"N3w!P4ssword"},
@@ -51,27 +51,27 @@ func TestAccountHandlers_AnAbsentTokenSetIsAnsweredWithTheSentinel(t *testing.T)
 			return HandleEmailGet(h, nil, c)
 		}, handlertest.Request(http.MethodGet, "/account/email")},
 		{"HandleEmailPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleEmailPost(h, c, consoleBaseURL)
+			return HandleEmailPost(h, c, &signInRecorder{}, consoleBaseURL)
 		}, handlertest.Request(http.MethodPost, "/account/email",
 			handlertest.WithForm(url.Values{"email": {"jane@example.com"}}))},
 		{"HandleEmailPendingCancelPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleEmailPendingCancelPost(h, nil, c, consoleBaseURL)
+			return HandleEmailPendingCancelPost(h, nil, c, &signInRecorder{}, consoleBaseURL)
 		}, handlertest.Request(http.MethodPost, "/account/email-cancel-pending")},
 		{"HandleEmailSendVerificationPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleEmailSendVerificationPost(h, c)
+			return HandleEmailSendVerificationPost(h, c, &signInRecorder{}, consoleBaseURL)
 		}, handlertest.Request(http.MethodPost, "/account/email-send-verification")},
 		{"HandleEmailVerificationGet", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
 			return HandleEmailVerificationGet(h, nil, c)
 		}, handlertest.Request(http.MethodGet, "/account/email-verification")},
 		{"HandleEmailVerificationPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleEmailVerificationPost(h, nil, c, consoleBaseURL)
+			return HandleEmailVerificationPost(h, nil, c, &signInRecorder{}, consoleBaseURL)
 		}, handlertest.Request(http.MethodPost, "/account/email-verification",
 			handlertest.WithForm(url.Values{"verificationCode": {"123456"}}))},
 		{"HandleOTPGet", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleOTPGet(h, c)
+			return HandleOTPGet(h, c, &signInRecorder{}, consoleBaseURL)
 		}, handlertest.Request(http.MethodGet, "/account/otp")},
 		{"HandleOTPPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleOTPPost(h, c, consoleBaseURL)
+			return HandleOTPPost(h, c, &signInRecorder{}, consoleBaseURL)
 		}, handlertest.Request(http.MethodPost, "/account/otp", handlertest.WithForm(url.Values{
 			"otpAction": {"enable"}, "password": {"P4ss!word"}, "otp": {"123456"},
 		}))},
@@ -103,6 +103,14 @@ func TestAccountHandlers_AnAbsentTokenSetIsAnsweredWithTheSentinel(t *testing.T)
 			return HandleSessionsEndSessionPost(h, c)
 		}, handlertest.Request(http.MethodPost, "/account/sessions",
 			handlertest.WithBody(strings.NewReader(`{"userSessionId":31}`)), handlertest.WithContentType("application/json"))},
+		{"HandleSessionsForgetRememberedBrowserPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
+			return HandleSessionsForgetRememberedBrowserPost(h, c)
+		}, handlertest.Request(http.MethodPost, "/account/sessions/remembered-browsers/forget",
+			handlertest.WithBody(strings.NewReader(`{"managementId":"0123456789abcdef0123456789abcdef"}`)), handlertest.WithContentType("application/json"))},
+		{"HandleSessionsForgetAllRememberedBrowsersPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
+			return HandleSessionsForgetAllRememberedBrowsersPost(h, c)
+		}, handlertest.Request(http.MethodPost, "/account/sessions/remembered-browsers/forget-all",
+			handlertest.WithContentType("application/json"))},
 	}
 
 	for _, tc := range testCases {

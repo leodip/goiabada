@@ -311,6 +311,8 @@ func TestMain_HandsTheInternalRootsToTheServer(t *testing.T) {
 				Keys: []oauth.JWK{oauthclienttest.JWKFromPublicKey("key-1", &signing.PublicKey)}}))
 		case "/api/v1/account/sessions":
 			_, _ = w.Write([]byte(`{}`))
+		case "/api/v1/account/remembered-browsers":
+			_, _ = w.Write([]byte(`{"rememberedBrowsers":[]}`))
 		default:
 			serveSessionEndpoint(t, sessions, w, r)
 		}

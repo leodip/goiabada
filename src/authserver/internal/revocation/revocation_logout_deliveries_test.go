@@ -472,6 +472,7 @@ func expectSessionApps(db *datamocks.Database, sid string, sessionID int64, held
 // keeping keptSid's session when it is set.
 func expectSweep(db *datamocks.Database, keptSid string) {
 	db.On("IncrementUserAuthStateGeneration", mock.Anything, revokeTx, revokeUserID).Return(revokeNewGeneration, nil).Once()
+	db.On("DeleteRememberedBrowsersByUserID", mock.Anything, revokeTx, revokeUserID).Return(int64(0), nil).Once()
 	db.On("GetUserSessionsByUserID", mock.Anything, revokeTx, revokeUserID).Return(noticeSessions(), nil).Once()
 	for _, session := range noticeSessions() {
 		if session.SessionIdentifier == keptSid {
@@ -576,6 +577,7 @@ func TestRevokeUserAuthState_ASessionSpecificEndTellsTheEndedValidSessionsApps(t
 		{ID: expiredSessionID, UserID: revokeUserID, SessionIdentifier: expiredSid},
 	}
 	db.On("IncrementUserAuthStateGeneration", mock.Anything, revokeTx, revokeUserID).Return(revokeNewGeneration, nil).Once()
+	db.On("DeleteRememberedBrowsersByUserID", mock.Anything, revokeTx, revokeUserID).Return(int64(0), nil).Once()
 	db.On("GetUserSessionsByUserID", mock.Anything, revokeTx, revokeUserID).Return(sessions, nil).Once()
 	db.On("PromoteUserSessionGeneration", mock.Anything, revokeTx, int64(3), revokeNewGeneration).Return(nil).Once()
 	db.On("DeleteUserSession", mock.Anything, revokeTx, liveSessionID).Return(nil).Once()

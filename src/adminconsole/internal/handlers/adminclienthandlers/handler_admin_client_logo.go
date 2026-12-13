@@ -106,6 +106,8 @@ func HandleLogoGet(
 func HandleLogoPost(
 	httpHelper HTTPHelper,
 	apiClient clientLogoPostAPI,
+	signIn render.StepUpPreparer,
+	baseURL string,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		jwtInfo, ok := reqctx.JWTInfoFrom(r.Context())
@@ -145,6 +147,10 @@ func HandleLogoPost(
 
 		response, err := apiClient.UploadClientLogo(r.Context(), jwtInfo.TokenResponse.AccessToken, clientID, logoData, header.Filename)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpJSON(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/clients/%d/logo", clientID))
+				return
+			}
 			render.HandleAPIErrorJSON(httpHelper, w, r, err)
 			return
 		}
@@ -159,6 +165,8 @@ func HandleLogoPost(
 func HandleLogoDelete(
 	httpHelper HTTPHelper,
 	apiClient clientLogoDeleteAPI,
+	signIn render.StepUpPreparer,
+	baseURL string,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		jwtInfo, ok := reqctx.JWTInfoFrom(r.Context())
@@ -176,6 +184,10 @@ func HandleLogoDelete(
 
 		err = apiClient.DeleteClientLogo(r.Context(), jwtInfo.TokenResponse.AccessToken, clientID)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpJSON(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/clients/%d/logo", clientID))
+				return
+			}
 			render.HandleAPIErrorJSON(httpHelper, w, r, err)
 			return
 		}

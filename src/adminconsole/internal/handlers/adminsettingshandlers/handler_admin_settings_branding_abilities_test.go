@@ -89,7 +89,7 @@ func TestHandleBrandPost_PreservesStoredContentFieldsWithoutChangeContent(t *tes
 				handlertest.WithForm(form))
 			rec := httptest.NewRecorder()
 
-			HandleBrandPost(httpHelper, store, client, cache, consoleBaseURL).ServeHTTP(rec, req)
+			HandleBrandPost(httpHelper, store, client, cache, nil, consoleBaseURL).ServeHTTP(rec, req)
 
 			require.Equal(t, http.StatusFound, rec.Code)
 			require.NotNil(t, client.updated)
@@ -134,7 +134,7 @@ func TestHandleBrandNewPost_SendsEmptyContentFieldsWithoutFullAdministrator(t *t
 		handlertest.WithForm(form))
 	rec := httptest.NewRecorder()
 
-	HandleBrandNewPost(httpHelper, client, cache, consoleBaseURL).ServeHTTP(rec, req)
+	HandleBrandNewPost(httpHelper, client, cache, nil, consoleBaseURL).ServeHTTP(rec, req)
 
 	require.Equal(t, http.StatusFound, rec.Code)
 	require.NotNil(t, client.created)
@@ -163,7 +163,7 @@ func TestHandleBrandDeletePost_KeepsTypedNameAndShowsAccessRefusalOnForm(t *test
 			handlertest.WithForm(url.Values{"name": {"Wrong name"}}))
 		rec := httptest.NewRecorder()
 
-		HandleBrandDeletePost(httpHelper, client, cache, consoleBaseURL).ServeHTTP(rec, req)
+		HandleBrandDeletePost(httpHelper, client, cache, nil, consoleBaseURL).ServeHTTP(rec, req)
 
 		require.NotNil(t, captured)
 		assert.Equal(t, "Wrong name", captured["typedName"])
@@ -193,7 +193,7 @@ func TestHandleBrandDeletePost_KeepsTypedNameAndShowsAccessRefusalOnForm(t *test
 			handlertest.WithForm(url.Values{"name": {"Autumn"}}))
 		rec := httptest.NewRecorder()
 
-		HandleBrandDeletePost(httpHelper, client, cache, consoleBaseURL).ServeHTTP(rec, req)
+		HandleBrandDeletePost(httpHelper, client, cache, nil, consoleBaseURL).ServeHTTP(rec, req)
 
 		require.NotNil(t, captured)
 		assert.Equal(t, "Autumn", captured["typedName"])

@@ -3,6 +3,7 @@ package adminclienthandlers
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"sort"
 	"strconv"
@@ -125,6 +126,8 @@ func HandleUserSessionsGet(
 func HandleUserSessionsPost(
 	httpHelper HTTPHelper,
 	apiClient clientSessionsPostAPI,
+	signIn render.StepUpPreparer,
+	baseURL string,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -207,6 +210,10 @@ func HandleUserSessionsPost(
 		// Delete the session via API (authserver performs audit)
 		err = apiClient.DeleteUserSessionByID(r.Context(), jwtInfo.TokenResponse.AccessToken, int64(userSessionID))
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpJSON(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/clients/%d/user-sessions", id))
+				return
+			}
 			render.HandleAPIErrorJSON(httpHelper, w, r, err)
 			return
 		}

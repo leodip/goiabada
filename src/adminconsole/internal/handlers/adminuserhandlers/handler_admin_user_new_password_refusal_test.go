@@ -38,7 +38,7 @@ func TestHandleNewPost_TheNistRefusalsMarkThePassword(t *testing.T) {
 				handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Goiabada"}),
 				handlertest.WithForm(url.Values{"email": {"jane.doe@example.com"}, "password": {"PasswordPassword"}}))
 
-			HandleNewPost(httpHelper, nil, refusingUserNewAPI{code: code}, "https://console.example").
+			HandleNewPost(httpHelper, nil, refusingUserNewAPI{code: code}, nil, "https://console.example").
 				ServeHTTP(httptest.NewRecorder(), req)
 
 			assert.Equal(t, "password", handlertest.Bind(t, httpHelper)["errorField"])

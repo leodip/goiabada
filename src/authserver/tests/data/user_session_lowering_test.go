@@ -148,8 +148,8 @@ func TestRemove_WaitsForABindHoldingTheUserRowAndLowersWhatItWrote(t *testing.T)
 
 	removal := goBlocked(t, "the removal", tx, func(reached func()) error {
 		reached()
-		_, removed, removeErr := otpcredential.Remove(ctx, other, user)
-		if removeErr == nil && !removed {
+		removed, removeErr := otpcredential.Remove(ctx, other, user)
+		if removeErr == nil && !removed.Removed {
 			return errors.New("the removal matched no authenticator")
 		}
 		return removeErr

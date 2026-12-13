@@ -30,7 +30,7 @@ func TestAdminSettingsHandlers_AnAbsentTokenSetIsAnsweredWithTheSentinel(t *test
 			return HandleAuditLogsGet(h, nil, c)
 		}, handlertest.Request(http.MethodGet, "/admin/settings/audit-logs")},
 		{"HandleAuditLogsPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleAuditLogsPost(h, nil, c, consoleBaseURL)
+			return HandleAuditLogsPost(h, nil, c, nil, consoleBaseURL)
 		}, handlertest.Request(http.MethodPost, "/admin/settings/audit-logs", handlertest.WithForm(url.Values{}))},
 		{"HandleAuditLogViewerGet", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
 			return HandleAuditLogViewerGet(h, c)
@@ -39,51 +39,51 @@ func TestAdminSettingsHandlers_AnAbsentTokenSetIsAnsweredWithTheSentinel(t *test
 			return HandleEmailGet(h, nil, c)
 		}, handlertest.Request(http.MethodGet, "/admin/settings/email")},
 		{"HandleEmailPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleEmailPost(h, nil, c, nil, consoleBaseURL)
+			return HandleEmailPost(h, nil, c, nil, nil, consoleBaseURL)
 		}, handlertest.Request(http.MethodPost, "/admin/settings/email", handlertest.WithForm(url.Values{}))},
 		{"HandleEmailSendTestGet", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
 			return HandleEmailSendTestGet(h, nil, c)
 		}, handlertest.Request(http.MethodGet, "/admin/settings/email/send-test-email")},
 		{"HandleEmailSendTestPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleEmailSendTestPost(h, nil, c, consoleBaseURL)
+			return HandleEmailSendTestPost(h, nil, c, nil, consoleBaseURL)
 		}, handlertest.Request(http.MethodPost, "/admin/settings/email/send-test-email",
 			handlertest.WithForm(url.Values{"destinationEmail": {"jane@example.com"}}))},
 		{"HandleGeneralGet", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
 			return HandleGeneralGet(h, nil, c)
 		}, handlertest.Request(http.MethodGet, "/admin/settings/general")},
 		{"HandleGeneralPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleGeneralPost(h, nil, c, nil, consoleBaseURL)
+			return HandleGeneralPost(h, nil, c, nil, nil, consoleBaseURL)
 		}, handlertest.Request(http.MethodPost, "/admin/settings/general", handlertest.WithForm(url.Values{}))},
 		{"HandleNewUserDefaultsPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleNewUserDefaultsPost(h, nil, c, consoleBaseURL)
+			return HandleNewUserDefaultsPost(h, nil, c, nil, consoleBaseURL)
 		}, handlertest.Request(http.MethodPost, "/admin/settings/new-user-defaults", handlertest.WithForm(url.Values{}))},
 		{"HandleKeysGet", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
 			return HandleKeysGet(h, nil, c)
 		}, handlertest.Request(http.MethodGet, "/admin/settings/keys")},
 		{"HandleKeysRotatePost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleKeysRotatePost(h, nil, c, consoleBaseURL)
+			return HandleKeysRotatePost(h, nil, c, nil, consoleBaseURL)
 		}, handlertest.Request(http.MethodPost, "/admin/settings/keys/rotate")},
 		{"HandleKeysRevokePost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleKeysRevokePost(h, c)
+			return HandleKeysRevokePost(h, c, nil, "")
 		}, handlertest.Request(http.MethodPost, "/admin/settings/keys/revoke",
 			handlertest.WithBody(strings.NewReader(`{"id":7}`)))},
 		{"HandleSessionsGet", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
 			return HandleSessionsGet(h, nil, c)
 		}, handlertest.Request(http.MethodGet, "/admin/settings/sessions")},
 		{"HandleSessionsPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleSessionsPost(h, nil, c, consoleBaseURL)
+			return HandleSessionsPost(h, nil, c, nil, consoleBaseURL)
 		}, handlertest.Request(http.MethodPost, "/admin/settings/sessions", handlertest.WithForm(url.Values{}))},
 		{"HandleTokensGet", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
 			return HandleTokensGet(h, nil, c)
 		}, handlertest.Request(http.MethodGet, "/admin/settings/tokens")},
 		{"HandleTokensPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleTokensPost(h, nil, c, consoleBaseURL)
+			return HandleTokensPost(h, nil, c, nil, consoleBaseURL)
 		}, handlertest.Request(http.MethodPost, "/admin/settings/tokens", handlertest.WithForm(url.Values{}))},
 		{"HandleTurnstileGet", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
 			return HandleTurnstileGet(h, nil, c, turnstileAuthServerBaseURL)
 		}, handlertest.Request(http.MethodGet, "/admin/settings/turnstile")},
 		{"HandleTurnstilePost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleTurnstilePost(h, nil, c, consoleBaseURL, turnstileAuthServerBaseURL)
+			return HandleTurnstilePost(h, nil, c, nil, consoleBaseURL, turnstileAuthServerBaseURL)
 		}, handlertest.Request(http.MethodPost, "/admin/settings/turnstile", handlertest.WithForm(url.Values{}))},
 		{"HandleBrandingGet", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
 			return HandleBrandingGet(h, c)
@@ -92,27 +92,27 @@ func TestAdminSettingsHandlers_AnAbsentTokenSetIsAnsweredWithTheSentinel(t *test
 			return HandleBrandNewGet(h, c)
 		}, handlertest.Request(http.MethodGet, "/admin/settings/branding/new")},
 		{"HandleBrandNewPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleBrandNewPost(h, c, nil, consoleBaseURL)
+			return HandleBrandNewPost(h, c, nil, nil, consoleBaseURL)
 		}, handlertest.Request(http.MethodPost, "/admin/settings/branding/new",
 			handlertest.WithForm(url.Values{"name": {"Spring"}, "appearance": {"dark"}, "theme": {"plum"}}))},
 		{"HandleBrandAssetPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleBrandAssetPost(h, c, "logo")
+			return HandleBrandAssetPost(h, c, "logo", nil, "")
 		}, handlertest.Request(http.MethodPost, "/admin/settings/branding/assets/logo")},
 		{"HandleBrandGet", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
 			return HandleBrandGet(h, nil, c)
 		}, handlertest.Request(http.MethodGet, "/admin/settings/branding/4/edit", handlertest.WithPathValue("brandId", "4"))},
 		{"HandleBrandPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleBrandPost(h, nil, c, nil, consoleBaseURL)
+			return HandleBrandPost(h, nil, c, nil, nil, consoleBaseURL)
 		}, handlertest.Request(http.MethodPost, "/admin/settings/branding/4/edit", handlertest.WithPathValue("brandId", "4"),
 			handlertest.WithForm(url.Values{"name": {"Spring"}, "appearance": {"dark"}, "theme": {"plum"}}))},
 		{"HandleBrandMakeDefaultPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleBrandMakeDefaultPost(h, nil, c, nil, consoleBaseURL)
+			return HandleBrandMakeDefaultPost(h, nil, c, nil, nil, consoleBaseURL)
 		}, handlertest.Request(http.MethodPost, "/admin/settings/branding/4/make-default", handlertest.WithPathValue("brandId", "4"))},
 		{"HandleBrandDeleteGet", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
 			return HandleBrandDeleteGet(h, c)
 		}, handlertest.Request(http.MethodGet, "/admin/settings/branding/4/delete", handlertest.WithPathValue("brandId", "4"))},
 		{"HandleBrandDeletePost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleBrandDeletePost(h, c, nil, consoleBaseURL)
+			return HandleBrandDeletePost(h, c, nil, nil, consoleBaseURL)
 		}, handlertest.Request(http.MethodPost, "/admin/settings/branding/4/delete", handlertest.WithPathValue("brandId", "4"),
 			handlertest.WithForm(url.Values{"name": {"Autumn"}}))},
 	}

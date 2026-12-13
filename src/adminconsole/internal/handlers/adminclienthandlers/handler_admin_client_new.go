@@ -38,6 +38,7 @@ type clientNewAPI interface {
 func HandleNewPost(
 	httpHelper HTTPHelper,
 	apiClient clientNewAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -85,6 +86,10 @@ func HandleNewPost(
 			ClientCredentialsEnabled: clientCredentialsEnabled,
 		})
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, "/admin/clients/new")
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				renderError(message, render.ErrorField(err, clientErrorFields))
 			})

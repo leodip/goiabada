@@ -100,7 +100,7 @@ func TestAdminClientPages_RefuseInThePagesLanguage(t *testing.T) {
 			name:     "a new client with no identifier",
 			template: "/admin_clients_new.html",
 			handler: func(h *handlersmocks.HTTPHelper) http.HandlerFunc {
-				return HandleNewPost(h, &refusingClientAPIClient{}, consoleBaseURL)
+				return HandleNewPost(h, &refusingClientAPIClient{}, nil, consoleBaseURL)
 			},
 			target:     "/admin/clients/new",
 			form:       url.Values{"clientIdentifier": {"  "}},
@@ -111,7 +111,7 @@ func TestAdminClientPages_RefuseInThePagesLanguage(t *testing.T) {
 			name:     "a delete of the admin console's own client",
 			template: "/admin_clients_delete.html",
 			handler: func(h *handlersmocks.HTTPHelper) http.HandlerFunc {
-				return HandleDeletePost(h, &refusingClientAPIClient{isSystemLevel: true}, consoleBaseURL)
+				return HandleDeletePost(h, &refusingClientAPIClient{isSystemLevel: true}, nil, consoleBaseURL)
 			},
 			target:     "/admin/clients/3/delete",
 			form:       url.Values{"clientIdentifier": {"billing-app"}},
@@ -122,7 +122,7 @@ func TestAdminClientPages_RefuseInThePagesLanguage(t *testing.T) {
 			name:     "a delete with no identifier",
 			template: "/admin_clients_delete.html",
 			handler: func(h *handlersmocks.HTTPHelper) http.HandlerFunc {
-				return HandleDeletePost(h, &refusingClientAPIClient{}, consoleBaseURL)
+				return HandleDeletePost(h, &refusingClientAPIClient{}, nil, consoleBaseURL)
 			},
 			target:     "/admin/clients/3/delete",
 			form:       url.Values{"clientIdentifier": {""}},
@@ -133,7 +133,7 @@ func TestAdminClientPages_RefuseInThePagesLanguage(t *testing.T) {
 			name:     "a delete naming another client",
 			template: "/admin_clients_delete.html",
 			handler: func(h *handlersmocks.HTTPHelper) http.HandlerFunc {
-				return HandleDeletePost(h, &refusingClientAPIClient{}, consoleBaseURL)
+				return HandleDeletePost(h, &refusingClientAPIClient{}, nil, consoleBaseURL)
 			},
 			target:     "/admin/clients/3/delete",
 			form:       url.Values{"clientIdentifier": {"shipping-app"}},
@@ -144,7 +144,7 @@ func TestAdminClientPages_RefuseInThePagesLanguage(t *testing.T) {
 			name:     "an authentication save with no client type",
 			template: "/admin_clients_authentication.html",
 			handler: func(h *handlersmocks.HTTPHelper) http.HandlerFunc {
-				return HandleAuthenticationPost(h, newTestSessionStore(), &refusingClientAPIClient{}, consoleBaseURL)
+				return HandleAuthenticationPost(h, newTestSessionStore(), &refusingClientAPIClient{}, nil, consoleBaseURL)
 			},
 			target:     "/admin/clients/3/authentication",
 			form:       url.Values{"clientSecret": {"a-new-secret"}},
@@ -155,7 +155,7 @@ func TestAdminClientPages_RefuseInThePagesLanguage(t *testing.T) {
 			name:     "an authentication save with a client type that is neither",
 			template: "/admin_clients_authentication.html",
 			handler: func(h *handlersmocks.HTTPHelper) http.HandlerFunc {
-				return HandleAuthenticationPost(h, newTestSessionStore(), &refusingClientAPIClient{}, consoleBaseURL)
+				return HandleAuthenticationPost(h, newTestSessionStore(), &refusingClientAPIClient{}, nil, consoleBaseURL)
 			},
 			target:     "/admin/clients/3/authentication",
 			form:       url.Values{"publicConfidential": {"Public"}, "clientSecret": {"a-new-secret"}},
@@ -166,7 +166,7 @@ func TestAdminClientPages_RefuseInThePagesLanguage(t *testing.T) {
 			name:     "a token expiration that is not a number",
 			template: "/admin_clients_tokens.html",
 			handler: func(h *handlersmocks.HTTPHelper) http.HandlerFunc {
-				return HandleTokensPost(h, nil, &refusingClientAPIClient{}, consoleBaseURL)
+				return HandleTokensPost(h, nil, &refusingClientAPIClient{}, nil, consoleBaseURL)
 			},
 			target:     "/admin/clients/3/tokens",
 			form:       tokensWith("tokenExpirationInSeconds", "soon"),
@@ -177,7 +177,7 @@ func TestAdminClientPages_RefuseInThePagesLanguage(t *testing.T) {
 			name:     "an offline idle timeout that is not a number",
 			template: "/admin_clients_tokens.html",
 			handler: func(h *handlersmocks.HTTPHelper) http.HandlerFunc {
-				return HandleTokensPost(h, nil, &refusingClientAPIClient{}, consoleBaseURL)
+				return HandleTokensPost(h, nil, &refusingClientAPIClient{}, nil, consoleBaseURL)
 			},
 			target:     "/admin/clients/3/tokens",
 			form:       tokensWith("refreshTokenOfflineIdleTimeoutInSeconds", "soon"),
@@ -188,7 +188,7 @@ func TestAdminClientPages_RefuseInThePagesLanguage(t *testing.T) {
 			name:     "an offline max lifetime that is not a number",
 			template: "/admin_clients_tokens.html",
 			handler: func(h *handlersmocks.HTTPHelper) http.HandlerFunc {
-				return HandleTokensPost(h, nil, &refusingClientAPIClient{}, consoleBaseURL)
+				return HandleTokensPost(h, nil, &refusingClientAPIClient{}, nil, consoleBaseURL)
 			},
 			target:     "/admin/clients/3/tokens",
 			form:       tokensWith("refreshTokenOfflineMaxLifetimeInSeconds", "soon"),

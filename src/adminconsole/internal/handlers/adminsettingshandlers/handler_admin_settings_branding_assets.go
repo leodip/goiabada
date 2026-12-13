@@ -81,7 +81,7 @@ func brandAssetUploads(ctx context.Context) map[string]BrandAssetUpload {
 // A file the request-body table cuts off never reaches the admin API: it is refused as the API refuses
 // a file over the kind's limit, naming the limit, so a person sees the same sentence whichever side
 // measured it.
-func HandleBrandAssetPost(httpHelper HTTPHelper, apiClient brandAssetUploadAPI, kind string) http.HandlerFunc {
+func HandleBrandAssetPost(httpHelper HTTPHelper, apiClient brandAssetUploadAPI, kind string, signIn render.StepUpPreparer, baseURL string) http.HandlerFunc {
 	limit := brandAssetKinds[kind]
 	return func(w http.ResponseWriter, r *http.Request) {
 		jwtInfo, ok := reqctx.JWTInfoFrom(r.Context())
@@ -120,6 +120,10 @@ func HandleBrandAssetPost(httpHelper HTTPHelper, apiClient brandAssetUploadAPI, 
 
 		asset, err := apiClient.UploadBrandAsset(r.Context(), jwtInfo.TokenResponse.AccessToken, kind, data, header.Filename)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpJSON(httpHelper, w, r, signIn, baseURL, brandingPath)
+				return
+			}
 			render.HandleAPIErrorJSON(httpHelper, w, r, err)
 			return
 		}

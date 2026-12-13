@@ -64,12 +64,15 @@ var loggableQueryParams = map[string]struct{}{
 
 // RequestTargetForLog renders what a log line may say about a request target.
 //
-// The property that makes it safe: every value that reaches the output has passed
-// one of exactly two gates, an exact case-sensitive match against
+// The property that makes it safe: every query value that reaches the output has
+// passed one of two gates, an exact case-sensitive match against
 // loggableQueryParams, or being empty. There is no third path, no fallback that
 // writes the raw query, and no branch where a parse failure degrades to printing
-// what arrived. Deleting loggableQueryParams makes this redact everything rather
-// than log everything.
+// what arrived. Deleting loggableQueryParams makes this redact every query value
+// rather than log it. In the path, any item segment under the account or admin
+// remembered-browsers API families (other than /forget-all) is replaced by
+// redactedValue before the whole-target cap runs, so a management ID, cookie or
+// digest submitted there does not reach the log.
 //
 // It sits beside FieldForLog because three sites log a request target and none
 // may do it differently: the request logger and the CSRF refusal in
@@ -79,7 +82,7 @@ func RequestTargetForLog(u *url.URL) string {
 	// /auth/%0d%0aFAKE reaches a handler carrying a real CRLF. slog's handlers
 	// escape that today, but slog.SetDefault is process-global and a log line that
 	// is safe only because of the handler currently installed is safe by accident.
-	pathHead, pathLen := escapedPathForLog(u, maxLoggedTarget)
+	pathHead, pathLen := pathForLog(u)
 	if u.RawQuery == "" {
 		return truncateCounted(pathHead, maxLoggedTarget, pathLen)
 	}
@@ -275,6 +278,197 @@ func escapedPathForLog(u *url.URL, limit int) (head string, total int) {
 	// escapes independently to one or three bytes, so the first limit input bytes
 	// always yield at least limit output bytes, and they are exactly the ones kept.
 	return clip(escapePathForLog(clip(u.Path, limit)), limit), pathEscapedLen(u.Path)
+}
+
+// IsRememberedBrowserAPIPath reports whether u targets either remembered-browser
+// management API family: /api/v1/account/remembered-browsers or
+// /api/v1/admin/users/{id}/remembered-browsers (including collection, /forget-all,
+// item paths and percent-encoded variants).
+func IsRememberedBrowserAPIPath(u *url.URL) bool {
+	if u == nil {
+		return false
+	}
+	if u.RawPath != "" && rawPathEncodes(u.RawPath, u.Path) {
+		return matchRememberedBrowserPath(u.RawPath, true).matched
+	}
+	return matchRememberedBrowserPath(u.Path, false).matched
+}
+
+// pathForLog renders u's path for RequestTargetForLog, masking any item segment
+// under either remembered-browser API family before applying the target cap.
+func pathForLog(u *url.URL) (head string, total int) {
+	if u.RawPath != "" && rawPathEncodes(u.RawPath, u.Path) {
+		m := matchRememberedBrowserPath(u.RawPath, true)
+		if m.redactFrom < 0 {
+			return clip(u.RawPath, maxLoggedTarget), len(u.RawPath)
+		}
+		return combineRedactedPath(clip(u.RawPath[:m.redactFrom], maxLoggedTarget), m.redactFrom, m.keepTrailingSlash)
+	}
+	if u.Path == "*" {
+		return "*", 1
+	}
+	m := matchRememberedBrowserPath(u.Path, false)
+	if m.redactFrom < 0 {
+		return clip(escapePathForLog(clip(u.Path, maxLoggedTarget)), maxLoggedTarget), pathEscapedLen(u.Path)
+	}
+	prefix := u.Path[:m.redactFrom]
+	return combineRedactedPath(clip(escapePathForLog(clip(prefix, maxLoggedTarget)), maxLoggedTarget), pathEscapedLen(prefix), m.keepTrailingSlash)
+}
+
+func combineRedactedPath(prefixHead string, prefixLen int, keepTrailingSlash bool) (string, int) {
+	c := clipped{limit: maxLoggedTarget}
+	c.writeCounted(prefixHead, prefixLen)
+	c.writeString(redactedValue)
+	if keepTrailingSlash {
+		c.writeString("/")
+	}
+	return c.b.String(), c.n
+}
+
+type rememberedBrowserPathMatch struct {
+	matched           bool
+	redactFrom        int
+	keepTrailingSlash bool
+}
+
+// matchRememberedBrowserPath classifies paths in the account and admin
+// remembered-browser management families without allocating. When redactFrom >= 0,
+// everything in path from that byte offset onward is an item tail to replace with
+// redactedValue (preserving a trailing slash when keepTrailingSlash is true).
+func matchRememberedBrowserPath(path string, encoded bool) rememberedBrowserPathMatch {
+	none := rememberedBrowserPathMatch{redactFrom: -1}
+	if !strings.HasPrefix(path, "/") {
+		return none
+	}
+	pos := 1
+
+	seg, end, hasSlash := nextPathSegment(path, pos)
+	if !hasSlash || !pathSegmentEquals(seg, "api", encoded) {
+		return none
+	}
+	pos = end + 1
+
+	seg, end, hasSlash = nextPathSegment(path, pos)
+	if !hasSlash || !pathSegmentEquals(seg, "v1", encoded) {
+		return none
+	}
+	pos = end + 1
+
+	seg, end, hasSlash = nextPathSegment(path, pos)
+	if !hasSlash {
+		return none
+	}
+	switch {
+	case pathSegmentEquals(seg, "account", encoded):
+		pos = end + 1
+	case pathSegmentEquals(seg, "admin", encoded):
+		pos = end + 1
+		seg, end, hasSlash = nextPathSegment(path, pos)
+		if !hasSlash || !pathSegmentEquals(seg, "users", encoded) {
+			return none
+		}
+		pos = end + 1
+		_, end, hasSlash = nextPathSegment(path, pos)
+		if !hasSlash {
+			return none
+		}
+		pos = end + 1
+	default:
+		return none
+	}
+
+	rbStart := pos
+	seg, end, hasSlash = nextPathSegment(path, rbStart)
+	switch {
+	case pathSegmentEquals(seg, "remembered-browsers", encoded):
+		if !hasSlash {
+			return rememberedBrowserPathMatch{matched: true, redactFrom: -1}
+		}
+		tailStart := end + 1
+		tail := path[tailStart:]
+		if isSafeRememberedBrowserTail(tail) {
+			return rememberedBrowserPathMatch{matched: true, redactFrom: -1}
+		}
+		return rememberedBrowserPathMatch{
+			matched:           true,
+			redactFrom:        tailStart,
+			keepTrailingSlash: strings.HasSuffix(tail, "/"),
+		}
+	case encoded:
+		// A client that percent-encoded the slash after remembered-browsers
+		// (e.g. /api/v1/account/remembered-browsers%2F<secret>) must not leak
+		// what follows the encoded separator.
+		prefixLen, ok := matchEncodedSegmentPrefix(seg, "remembered-browsers/")
+		if !ok {
+			return none
+		}
+		tailStart := rbStart + prefixLen
+		tail := path[tailStart:]
+		if tail == "" || isAllSlashes(tail) {
+			return rememberedBrowserPathMatch{matched: true, redactFrom: -1}
+		}
+		return rememberedBrowserPathMatch{
+			matched:           true,
+			redactFrom:        tailStart,
+			keepTrailingSlash: strings.HasSuffix(tail, "/"),
+		}
+	default:
+		return none
+	}
+}
+
+func nextPathSegment(path string, start int) (seg string, end int, hasSlash bool) {
+	if slash := strings.IndexByte(path[start:], '/'); slash >= 0 {
+		end = start + slash
+		return path[start:end], end, true
+	}
+	return path[start:], len(path), false
+}
+
+func pathSegmentEquals(seg, want string, encoded bool) bool {
+	if !encoded {
+		return seg == want
+	}
+	n, ok := matchEncodedSegmentPrefix(seg, want)
+	return ok && n == len(seg)
+}
+
+func matchEncodedSegmentPrefix(seg, want string) (int, bool) {
+	i, j := 0, 0
+	for j < len(want) {
+		if i >= len(seg) {
+			return 0, false
+		}
+		var b byte
+		if seg[i] == '%' {
+			if i+2 >= len(seg) || !isHexDigit(seg[i+1]) || !isHexDigit(seg[i+2]) {
+				return 0, false
+			}
+			b = unhexDigit(seg[i+1])<<4 | unhexDigit(seg[i+2])
+			i += 3
+		} else {
+			b = seg[i]
+			i++
+		}
+		if b != want[j] {
+			return 0, false
+		}
+		j++
+	}
+	return i, true
+}
+
+func isSafeRememberedBrowserTail(tail string) bool {
+	return tail == "" || tail == "forget-all" || tail == "forget-all/" || isAllSlashes(tail)
+}
+
+func isAllSlashes(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] != '/' {
+			return false
+		}
+	}
+	return true
 }
 
 // rawPathEncodes reports what url.URL.EscapedPath's first branch decides: that

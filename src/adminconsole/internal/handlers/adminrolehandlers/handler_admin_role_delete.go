@@ -82,6 +82,7 @@ func HandleDeleteGet(
 func HandleDeletePost(
 	httpHelper HTTPHelper,
 	apiClient roleDeletePostAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -172,6 +173,10 @@ func HandleDeletePost(
 		err = apiClient.DeleteRole(r.Context(), jwtInfo.TokenResponse.AccessToken, role.ID,
 			expectedUsers, expectedGroups, expectedClients)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/roles/%v/delete", role.ID))
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				var apiErr *apiclient.APIError
 				if errors.As(err, &apiErr) && apiErr.Code == "ROLE_HOLDERS_CHANGED" {

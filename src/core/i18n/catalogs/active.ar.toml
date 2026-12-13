@@ -79,6 +79,7 @@
 "common.button.cancel" = "إلغاء"
 "common.button.ok" = "موافق"
 "common.button.home" = "الانتقال إلى الصفحة الرئيسية"
+"common.button.retry" = "إعادة المحاولة"
 "common.field.email" = "البريد الإلكتروني"
 "common.field.password" = "كلمة المرور"
 "common.field.password_confirmation" = "تأكيد كلمة المرور"
@@ -172,6 +173,27 @@
 "common.since.day.few" = "قبل {{.count}} أيام"
 "common.since.day.many" = "قبل {{.count}} يومًا"
 "common.since.day.other" = "قبل {{.count}} يوم"
+
+# --- Session device categories -----------------------------------------------
+"common.device.desktop" = "سطح المكتب"
+"common.device.mobile" = "جوال"
+"common.device.tablet" = "جهاز لوحي"
+"common.device.unknown" = "غير معروف"
+
+# --- Remembered browsers -----------------------------------------------------
+
+"common.remembered_browser.heading" = "المتصفحات المحفوظة"
+"common.remembered_browser.unknown_browser" = "متصفح غير معروف"
+"common.remembered_browser.unknown_os" = "نظام تشغيل غير معروف"
+"common.remembered_browser.label" = "{{.browser}} ({{.os}})"
+"common.remembered_browser.action_target" = "{{.browser}}، {{.date}}"
+"common.remembered_browser.never" = "أبدًا"
+"common.remembered_browser.col_browser" = "المتصفح"
+"common.remembered_browser.col_remembered" = "تاريخ الحفظ"
+"common.remembered_browser.col_last_used" = "آخر استخدام"
+"common.remembered_browser.col_expires" = "تنتهي الصلاحية"
+"common.remembered_browser.forget_button" = "نسيان"
+"common.remembered_browser.forget_all_button" = "نسيان الكل"
 
 # --- Login page (auth/pwd) ---------------------------------------------------
 
@@ -277,6 +299,7 @@
 "auth.otp_enrollment.copy_failed" = "تعذر النسخ"
 "auth.otp_enrollment.copy_failed_status" = "تعذر نسخ المفتاح. المفتاح محدد، لذا يمكنك نسخه بنفسك."
 "auth.otp_enrollment.step3" = "إدخال الرمز المكون من 6 أرقام الذي يعرضه التطبيق."
+"auth.otp_enrollment.recovery_codes_hint" = "تظهر رموز الاسترداد مرة واحدة بعد هذه الخطوة. في حال عدم حفظها، يمكن فتح لوحة الإدارة والانتقال إلى الحساب، ثم المصادقة الثنائية، واختيار الحصول على رموز استرداد جديدة."
 
 # --- Consent screen (auth/consent) ------------------------------------------
 
@@ -299,7 +322,7 @@
 "consent.scope.roles.description" = "أي أدوار لديك يسمح لهذا التطبيق برؤيتها"
 "consent.scope.offline_access.description" = "الاحتفاظ بالوصول أثناء غيابك، دون سؤالك مرة أخرى"
 "consent.scope.permission_template" = "الإذن {{.permission}} على المورد {{.resource}}"
-"consent.scope.authserver_manage_account.description" = "إدارة حسابك نيابة عنك: تغيير ملفك الشخصي وهاتفك وعنوانك وصورتك، وعرض جلساتك وتسجيل الخروج منها، وعرض التطبيقات المتصلة بحسابك وفصلها. لا يزال تغيير بريدك الإلكتروني أو كلمة المرور أو المصادقة الثنائية يتطلب كلمة المرور الخاصة بك."
+"consent.scope.authserver_manage_account.description" = "إدارة حسابك نيابة عنك: تغيير ملفك الشخصي وهاتفك وعنوانك وصورتك، وعرض جلساتك وتسجيل الخروج منها، وعرض المتصفحات المحفوظة ونسيانها، وعرض التطبيقات المتصلة بحسابك وفصلها. لا يزال تغيير بريدك الإلكتروني أو كلمة المرور أو المصادقة الثنائية يتطلب كلمة المرور الخاصة بك."
 
 # --- Logout confirmation (auth/logout) --------------------------------------
 
@@ -719,6 +742,13 @@
 "adminconsole.sign_in_error.wrong_method.body" = "يستقبل هذا العنوان رد خادم المصادقة على تسجيل الدخول، الذي يرسل إليه مباشرة، لذا لا يمكن فتحه بمفرده."
 "adminconsole.sign_in_error.start_again" = "البدء من جديد"
 "adminconsole.sign_in_error.log_line" = "يسجل سجل الخادم السبب تحت معرف الطلب هذا:"
+"adminconsole.sign_in_error.different_user.title" = "تسجيل الدخول بالحساب نفسه"
+"adminconsole.sign_in_error.different_user.body" = "للمتابعة، يرجى تسجيل الدخول مجددًا بالحساب نفسه المفتوح حاليًا. لم تتغير جلستك الحالية."
+"adminconsole.sign_in_error.step_up_retry.title" = "تسجيل الدخول مجددًا للمتابعة"
+"adminconsole.sign_in_error.step_up_retry.body" = "تحتاج هذه الصفحة إلى تسجيل دخول جديد، وقد توقف إعادة التوجيه التلقائي لتجنب التكرار. يرجى محاولة تسجيل الدخول مجددًا أو العودة إلى الصفحة الرئيسية."
+"adminconsole.sign_in_error.try_again" = "تسجيل الدخول مجددًا"
+"adminconsole.step_up.signed_in_again" = "تم تسجيل الدخول مجددًا. يرجى مراجعة التفاصيل الحالية، وإعادة إدخال أي تغييرات، ثم إرسال الإجراء مجددًا."
+"adminconsole.step_up.required" = "يرجى تسجيل الدخول مجددًا للمتابعة."
 
 # The admin API refused the console's access token (#427 decision 17): the home page's one-time
 # notice, and the description an AJAX request is answered with.
@@ -1022,13 +1052,25 @@
 "adminconsole.account.sessions.modal_confirm_title" = "إنهاء هذه الجلسة؟"
 "adminconsole.account.sessions.end_confirm" = "إنهاء الجلسة على {{.device}}؟ سيلزمك تسجيل الدخول مجددًا في التطبيقات التي سجلت الدخول إليها منه، بما فيها التطبيقات التي تواصل العمل في الخلفية."
 "adminconsole.account.sessions.end_current_confirm" = "إنهاء الجلسة على {{.device}}؟ إنه الجهاز المستخدم حاليًا، لذا سيتم تسجيل خروجك. سيلزمك تسجيل الدخول مجددًا في التطبيقات التي سجلت الدخول إليها منه."
+"adminconsole.account.sessions.live_heading" = "الجلسات النشطة"
+"adminconsole.account.sessions.jump_to_remembered_browsers" = "عرض المتصفحات المحفوظة"
+"adminconsole.account.sessions.remembered_browsers.lead" = "تسميات المتصفح ونظام التشغيل تقريبية، وقد يبقى المتصفح محفوظًا بعد تسجيل الخروج. نسيان المتصفح يزيله كأساس لتخطي الرموز المؤقتة مستقبلًا ولتسجيل الدخول الموحد عبر التطبيقات، ويترك الجلسات الحالية دون تغيير. في حال فقدان جهاز، يجب إنهاء جلسته بشكل منفصل."
+"adminconsole.account.sessions.remembered_browsers.back_to_sessions_link" = "الانتقال إلى الجلسات النشطة"
+"adminconsole.account.sessions.remembered_browsers.empty" = "ليس لديك أي متصفحات محفوظة."
+"adminconsole.account.sessions.remembered_browsers.load_error" = "تعذر تحميل المتصفحات المحفوظة الآن. لا تزال جلساتك النشطة متاحة أعلاه."
+"adminconsole.account.sessions.remembered_browsers.modal_confirm_title" = "نسيان هذا المتصفح؟"
+"adminconsole.account.sessions.remembered_browsers.modal_confirm_all_title" = "نسيان جميع المتصفحات المحفوظة؟"
+"adminconsole.account.sessions.remembered_browsers.forget_confirm" = "نسيان {{.browser}} المحفوظ في {{.date}}؟ لن تعتمد عمليات تسجيل الدخول المستقبلية على هذا الإدخال لتخطي رمز مؤقت أو لتسجيل الدخول الموحد عبر التطبيقات. تبقى الجلسات الحالية دون تغيير؛ في حال فقدان هذا الجهاز، يجب إنهاء جلسته بشكل منفصل."
+"adminconsole.account.sessions.remembered_browsers.forget_all_confirm" = "نسيان جميع المتصفحات المحفوظة لديك؟ لن تعتمد عمليات تسجيل الدخول المستقبلية على هذه الإدخالات لتخطي رمز مؤقت أو لتسجيل الدخول الموحد عبر التطبيقات. تبقى الجلسات الحالية دون تغيير؛ في حال فقدان جهاز، يجب إنهاء جلسته بشكل منفصل."
+"adminconsole.account.sessions.remembered_browsers.forgotten" = "تم نسيان المتصفح المحفوظ."
+"adminconsole.account.sessions.remembered_browsers.forgotten_all" = "تم نسيان جميع المتصفحات المحفوظة."
 
 # --- Account deletion (#783) ------------------------------------------------
 
 "adminconsole.account.delete.page_title" = "حذف حسابك"
 "adminconsole.account.delete.lead" = "يتم حذف حسابك في {{.appName}} فورًا. لا يمكن التراجع عن ذلك."
 "adminconsole.account.delete.deleted_label" = "ما يتم حذفه:"
-"adminconsole.account.delete.deleted" = "ملفك الشخصي وعنوان بريدك الإلكتروني وهاتفك وعنوانك؛ كلمة المرور وتطبيق المصادقة ورموز الاسترداد؛ صورتك؛ مجموعاتك وأذوناتك وسماتك؛ الموافقات التي منحتها للتطبيقات؛ وجلساتك، فيتم تسجيل خروجك من كل مكان ولا يعود بإمكان التطبيقات الوصول إلى حسابك."
+"adminconsole.account.delete.deleted" = "ملفك الشخصي وعنوان بريدك الإلكتروني وهاتفك وعنوانك؛ كلمة المرور وتطبيق المصادقة ورموز الاسترداد؛ صورتك؛ مجموعاتك وأذوناتك وسماتك؛ الموافقات التي منحتها للتطبيقات؛ متصفحاتك المحفوظة؛ وجلساتك، فيتم تسجيل خروجك من كل مكان ولا يعود بإمكان التطبيقات الوصول إلى حسابك."
 "adminconsole.account.delete.kept_label" = "ما لا يتم حذفه:"
 "adminconsole.account.delete.kept" = "إدخالات سجل التدقيق عن حسابك، التي تشير إليه بمعرف لا بعنوان بريدك الإلكتروني، حتى تزيلها فترة الاحتفاظ لدى مؤسستك؛ وسجلات الخادم، التي قد تتضمن عنوان IP الخاص بك؛ والنسخ الاحتياطية التي أنشئت قبل اليوم، حتى يتم استبدالها؛ وما تلقته التطبيقات عنك بالفعل، مثل اسمك وعنوان بريدك الإلكتروني. يرجى مطالبة كل تطبيق بحذف ما لديه."
 "adminconsole.account.delete.field.password" = "كلمة المرور"
@@ -1047,8 +1089,8 @@
 "adminconsole.account.data.page_title" = "تنزيل بياناتك"
 "adminconsole.account.data.lead" = "نسخة من بياناتك في {{.appName}}، في ملف JSON واحد."
 "adminconsole.account.data.included_label" = "ما يحتويه:"
-"adminconsole.account.data.included" = "ملفك الشخصي وبيانات الاتصال؛ مجموعاتك وأذوناتك، والسمات التي يمكن منحها للتطبيقات؛ الموافقات التي منحتها للتطبيقات؛ جلساتك؛ التطبيقات التي لا يزال بإمكانها الوصول إلى حسابك، مع عنوان IP والمتصفح اللذين سجلت الدخول منهما؛ المستندات القانونية التي قبلتها؛ صورتك؛ وإدخالات سجل التدقيق عن حسابك. تذكر التغييرات التي أجراها مسؤول ذلك، دون تسميته."
-"adminconsole.account.data.sign_in_again" = "إذا لم يتم تسجيل الدخول خلال الدقائق القليلة الماضية، سيطلب منك تسجيل الدخول مجددًا أولًا."
+"adminconsole.account.data.included" = "ملفك الشخصي وبيانات الاتصال؛ مجموعاتك وأذوناتك، والسمات التي يمكن منحها للتطبيقات؛ الموافقات التي منحتها للتطبيقات؛ جلساتك؛ متصفحاتك المحفوظة؛ التطبيقات التي لا يزال بإمكانها الوصول إلى حسابك، مع عنوان IP والمتصفح اللذين سجلت الدخول منهما؛ المستندات القانونية التي قبلتها؛ صورتك؛ وإدخالات سجل التدقيق عن حسابك. تذكر التغييرات التي أجراها مسؤول ذلك، دون تسميته."
+"adminconsole.account.data.sign_in_again" = "إذا لم تسجل الدخول خلال الدقائق القليلة الماضية، أو إذا سجلت الدخول من دون المصادقة الثنائية أثناء تفعيلها، فقد يطلب منك تسجيل الدخول مجددًا أولًا."
 "adminconsole.account.data.signed_in_again" = "تم تسجيل الدخول مجددًا. يرجى اختيار \"تنزيل بياناتي\" للحصول على ملفك."
 "adminconsole.account.data.button" = "تنزيل بياناتي"
 
@@ -1491,7 +1533,7 @@
 "adminconsole.admin_users.new.create_button" = "إنشاء المستخدم"
 
 "adminconsole.admin_users.delete.page_title_prefix" = "حذف المستخدم"
-"adminconsole.admin_users.delete.lead" = "يؤدي حذف هذا المستخدم أيضًا إلى حذف كل ما يرتبط به، بما في ذلك أذوناته وعضويته في المجموعات وسماته وموافقاته وجلساته. ولن يتمكن بعد ذلك من تسجيل الدخول."
+"adminconsole.admin_users.delete.lead" = "يؤدي حذف هذا المستخدم أيضًا إلى حذف كل ما يرتبط به، بما في ذلك أذوناته وعضويته في المجموعات وسماته وموافقاته وجلساته ومتصفحاته المحفوظة. ولن يتمكن بعد ذلك من تسجيل الدخول."
 "adminconsole.admin_users.delete.field.subject" = "Subject"
 "adminconsole.admin_users.delete.field.full_name" = "الاسم"
 "adminconsole.admin_users.delete.field.email" = "البريد الإلكتروني"
@@ -1626,6 +1668,18 @@
 "adminconsole.admin_users.sessions.ended" = "تم إنهاء الجلسة."
 "adminconsole.admin_users.sessions.ended_label" = "منتهية"
 "adminconsole.admin_users.sessions.empty" = "لم يسجل هذا المستخدم الدخول على أي جهاز."
+"adminconsole.admin_users.sessions.live_heading" = "الجلسات النشطة"
+"adminconsole.admin_users.sessions.jump_to_remembered_browsers" = "عرض المتصفحات المحفوظة"
+"adminconsole.admin_users.sessions.remembered_browsers.lead" = "تسميات المتصفح ونظام التشغيل تقريبية، وقد يبقى المتصفح محفوظًا بعد تسجيل الخروج. نسيان المتصفح يزيله كأساس لتخطي الرموز المؤقتة مستقبلًا ولتسجيل الدخول الموحد عبر العملاء، ويترك الجلسات الحالية دون تغيير. في حال فقدان جهاز، يجب إنهاء جلسته بشكل منفصل."
+"adminconsole.admin_users.sessions.remembered_browsers.back_to_sessions_link" = "الانتقال إلى الجلسات النشطة"
+"adminconsole.admin_users.sessions.remembered_browsers.empty" = "ليس لدى هذا المستخدم أي متصفحات محفوظة."
+"adminconsole.admin_users.sessions.remembered_browsers.load_error" = "تعذر تحميل المتصفحات المحفوظة لهذا المستخدم الآن. لا تزال الجلسات النشطة متاحة أعلاه."
+"adminconsole.admin_users.sessions.remembered_browsers.modal_confirm_title" = "نسيان هذا المتصفح؟"
+"adminconsole.admin_users.sessions.remembered_browsers.modal_confirm_all_title" = "نسيان جميع المتصفحات المحفوظة؟"
+"adminconsole.admin_users.sessions.remembered_browsers.forget_confirm" = "نسيان {{.browser}} المحفوظ في {{.date}}؟ لن تعتمد عمليات تسجيل الدخول المستقبلية على هذا الإدخال لتخطي رمز مؤقت أو لتسجيل الدخول الموحد عبر العملاء. تبقى الجلسات الحالية دون تغيير؛ في حال فقدان جهاز، يجب إنهاء جلسته بشكل منفصل."
+"adminconsole.admin_users.sessions.remembered_browsers.forget_all_confirm" = "نسيان جميع المتصفحات المحفوظة لهذا المستخدم؟ لن تعتمد عمليات تسجيل الدخول المستقبلية على هذه الإدخالات لتخطي رمز مؤقت أو لتسجيل الدخول الموحد عبر العملاء. تبقى الجلسات الحالية دون تغيير؛ في حال فقدان جهاز، يجب إنهاء جلسته بشكل منفصل."
+"adminconsole.admin_users.sessions.remembered_browsers.forgotten" = "تم نسيان المتصفح المحفوظ."
+"adminconsole.admin_users.sessions.remembered_browsers.forgotten_all" = "تم نسيان جميع المتصفحات المحفوظة."
 
 # --- Admin users (attributes, permissions, groups) --------------------------
 
@@ -1921,8 +1975,8 @@
 "adminconsole.admin_roles.new.preset.empty" = "دور فارغ"
 "adminconsole.admin_roles.new.preset.empty_hint" = "بلا أذونات مبدئية. يمكن إضافتها من تبويب الأذونات."
 "adminconsole.admin_roles.new.preset.user_support" = "دعم المستخدمين"
-"adminconsole.admin_roles.new.preset.user_support_hint" = "البحث عن المستخدمين، إعادة تعيين كلمات المرور، إزالة المصادقة الثنائية، إنهاء الجلسات، وتفعيل الحسابات أو تعطيلها."
-"adminconsole.admin_roles.new.preset.user_support_description" = "مساعدة المستخدمين في كلمات المرور والمصادقة الثنائية والجلسات."
+"adminconsole.admin_roles.new.preset.user_support_hint" = "البحث عن المستخدمين، إعادة تعيين كلمات المرور، إزالة المصادقة الثنائية، إنهاء الجلسات، نسيان المتصفحات المحفوظة، وتفعيل الحسابات أو تعطيلها."
+"adminconsole.admin_roles.new.preset.user_support_description" = "مساعدة المستخدمين في كلمات المرور والمصادقة الثنائية والجلسات والمتصفحات المحفوظة."
 "adminconsole.admin_roles.new.preset.access_manager" = "إدارة الوصول"
 "adminconsole.admin_roles.new.preset.access_manager_hint" = "قراءة المستخدمين، ومنح أذونات التطبيقات والأدوار للمستخدمين وللمجموعات التي لا تضم عملاء، وإدارة عضوية المستخدمين في المجموعات."
 "adminconsole.admin_roles.new.preset.access_manager_description" = "قراءة المستخدمين ومنح الأذونات والأدوار وإدارة عضوية المستخدمين في المجموعات."
