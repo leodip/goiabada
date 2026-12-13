@@ -521,7 +521,10 @@ func TestConfirmNewSkipTx(t *testing.T) {
 			}},
 			{"user auth generation advanced", func(u *record.User, _ *AcquiredLocks, _ *LockedEntry, _ *NewSkipRequest) { u.AuthStateGeneration = 4 }},
 			{"user otp generation advanced", func(u *record.User, _ *AcquiredLocks, _ *LockedEntry, _ *NewSkipRequest) { u.OTPConfigGeneration = 3 }},
-			{"expired at exact deadline", func(_ *record.User, _ *AcquiredLocks, l *LockedEntry, r *NewSkipRequest) { r.Now = l.row.ExpiresAt }},
+			{"expired at exact deadline", func(_ *record.User, _ *AcquiredLocks, l *LockedEntry, r *NewSkipRequest) {
+				r.Now = l.row.ExpiresAt
+				r.Proof.PasswordVerifiedAt = r.Now.Add(-time.Minute)
+			}},
 			{"shortened policy cap expired", func(_ *record.User, _ *AcquiredLocks, _ *LockedEntry, r *NewSkipRequest) { r.Policy.LifetimeDays = 1 }},
 			{"locked settings shortened lifetime cap expired while request longer", func(_ *record.User, locks *AcquiredLocks, _ *LockedEntry, _ *NewSkipRequest) {
 				locks.Settings.RememberBrowserLifetimeDays = 1
@@ -581,6 +584,25 @@ func TestConfirmNewSkipTx(t *testing.T) {
 		})
 		require.NoError(t, err)
 		assert.True(t, res.Confirmed)
+	})
+
+	t.Run("confirms 1 microsecond before deadline and declines at exact deadline", func(t *testing.T) {
+		t.Parallel()
+		for _, tc := range []struct {
+			name string
+			at   time.Time
+			want bool
+		}{
+			{"1us before deadline", row.ExpiresAt.Add(-time.Microsecond), true},
+			{"exact deadline", row.ExpiresAt, false},
+		} {
+			res, err := ConfirmNewSkipTx(tx, locks, locked, NewSkipRequest{
+				UserID: 42, Policy: policy, ClientAllowed: true,
+				Proof: testValidSkipProof(user, tc.at), Reference: ref, PresentedSecret: secret, Now: tc.at,
+			})
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, res.Confirmed, tc.name)
+		}
 	})
 }
 
@@ -681,7 +703,7 @@ func TestConfirmSkipReuseTx(t *testing.T) {
 	t.Parallel()
 
 	tx := &sql.Tx{}
-	now := time.Date(2026, 8, 10, 12, 0, 0, 0, time.UTC)
+	now := time.Date(2026, 8, 10, 12, 0, 0, 123_456_789, time.UTC)
 	policy := Policy{Enabled: true, LifetimeDays: 30}
 	user := testSkipUser(42, 3, 2)
 	secret := MintSecret()
@@ -790,7 +812,10 @@ func TestConfirmSkipReuseTx(t *testing.T) {
 				cp.UserID = 99
 				l.row = &cp
 			}},
-			{"entry expired at exact deadline", func(_ *record.User, _ *AcquiredLocks, l *LockedEntry, r *SkipReuseRequest) { r.Now = l.row.ExpiresAt }},
+			{"entry expired at exact deadline", func(u *record.User, _ *AcquiredLocks, l *LockedEntry, r *SkipReuseRequest) {
+				r.Now = l.row.ExpiresAt
+				r.Session = testLiveMarkedSession(u, mgmtID, r.Now)
+			}},
 			{"disabled user", func(u *record.User, _ *AcquiredLocks, _ *LockedEntry, _ *SkipReuseRequest) { u.Enabled = false }},
 			{"locked out authenticator", func(u *record.User, _ *AcquiredLocks, _ *LockedEntry, _ *SkipReuseRequest) {
 				u.OTPConsecutiveFailures = record.OTPConsecutiveFailureLimit
@@ -841,6 +866,27 @@ func TestConfirmSkipReuseTx(t *testing.T) {
 		require.True(t, res.Confirmed)
 		require.NotNil(t, res.Entry)
 		assert.Equal(t, mgmtID, res.Entry.ManagementID)
+	})
+
+	t.Run("confirms 1 microsecond before deadline and declines at exact deadline", func(t *testing.T) {
+		t.Parallel()
+		l := LockedEntry{acquired: true, userID: 42, secret: secret, row: row}
+		for _, tc := range []struct {
+			name string
+			at   time.Time
+			want bool
+		}{
+			{"1us before deadline", row.ExpiresAt.Add(-time.Microsecond), true},
+			{"exact deadline", row.ExpiresAt, false},
+		} {
+			res, err := ConfirmSkipReuseTx(tx, testLocksWithSettings(user), l, SkipReuseRequest{
+				UserID: 42, Policy: policy, ClientAllowed: true, ReuseAllowed: true,
+				Purpose: SkipPurposeOptionalTOTPSignIn, Ceremony: CeremonyActive,
+				Session: testLiveMarkedSession(user, mgmtID, tc.at), PresentedSecret: secret, Now: tc.at,
+			})
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, res.Confirmed, tc.name)
+		}
 	})
 }
 
