@@ -180,6 +180,7 @@
 "auth.otp_enrollment.copy_failed" = "Copia non riuscita"
 "auth.otp_enrollment.copy_failed_status" = "Non è stato possibile copiare la chiave. È selezionata: puoi copiarla manualmente."
 "auth.otp_enrollment.step3" = "Inserisci il codice a 6 cifre mostrato dall'app."
+"auth.otp_enrollment.recovery_codes_hint" = "I codici di recupero vengono mostrati una sola volta dopo questo passaggio. Se li perdi, apri la console di amministrazione, vai in Account, Autenticazione a due fattori e scegli Ottieni nuovi codici."
 
 # --- Consent screen (auth/consent) ------------------------------------------
 

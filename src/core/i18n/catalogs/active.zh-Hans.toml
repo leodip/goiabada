@@ -194,6 +194,7 @@
 "auth.otp_enrollment.copy_failed" = "无法复制"
 "auth.otp_enrollment.copy_failed_status" = "无法复制密钥。密钥已选中，您可以自行复制。"
 "auth.otp_enrollment.step3" = "请输入应用显示的6位一次性验证码。"
+"auth.otp_enrollment.recovery_codes_hint" = "完成此步骤后，恢复代码仅显示一次。如果您错过了它们，请打开管理控制台，前往“账户”>“双因素认证”，然后选择“获取新的恢复代码”。"
 
 # --- Consent screen (auth/consent) ------------------------------------------
 

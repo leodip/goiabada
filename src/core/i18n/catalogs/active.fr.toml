@@ -178,6 +178,7 @@
 "auth.otp_enrollment.copy_failed" = "Copie impossible"
 "auth.otp_enrollment.copy_failed_status" = "Impossible de copier la clé. Elle est sélectionnée pour que vous puissiez la copier vous-même."
 "auth.otp_enrollment.step3" = "Saisissez le code à 6 chiffres affiché par l’application."
+"auth.otp_enrollment.recovery_codes_hint" = "Les codes de récupération ne sont affichés qu’une fois après cette étape. Si vous les manquez, ouvrez la console d’administration, allez dans Compte, Authentification à deux facteurs et choisissez Obtenir de nouveaux codes."
 
 # --- Consent screen (auth/consent) ------------------------------------------
 

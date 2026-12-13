@@ -174,6 +174,7 @@
 "auth.otp_enrollment.copy_failed" = "Tidak dapat disalin"
 "auth.otp_enrollment.copy_failed_status" = "Kunci tidak dapat disalin. Kunci sudah dipilih, jadi Anda dapat menyalinnya sendiri."
 "auth.otp_enrollment.step3" = "Masukkan kode 6 digit yang ditampilkan aplikasi."
+"auth.otp_enrollment.recovery_codes_hint" = "Kode pemulihan hanya ditampilkan sekali setelah langkah ini. Jika Anda melewatkannya, buka Akun, Autentikasi dua faktor di konsol admin, lalu pilih Buat kode pemulihan baru."
 
 # --- Consent screen (auth/consent) ------------------------------------------
 

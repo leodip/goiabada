@@ -176,6 +176,7 @@
 "auth.otp_enrollment.copy_failed" = "Kopieren fehlgeschlagen"
 "auth.otp_enrollment.copy_failed_status" = "Der Schlüssel konnte nicht kopiert werden. Er ist markiert, damit Sie ihn selbst kopieren können."
 "auth.otp_enrollment.step3" = "Geben Sie den 6-stelligen Code ein, den die App anzeigt."
+"auth.otp_enrollment.recovery_codes_hint" = "Wiederherstellungscodes werden nach diesem Schritt nur einmal angezeigt. Wenn Sie sie verpassen, öffnen Sie die Verwaltungskonsole, gehen Sie zu Konto, Zwei-Faktor-Authentifizierung und wählen Sie Neue Codes anfordern."
 
 # --- Consent screen (auth/consent) ------------------------------------------
 

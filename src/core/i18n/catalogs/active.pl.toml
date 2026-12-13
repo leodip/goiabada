@@ -208,6 +208,7 @@
 "auth.otp_enrollment.copy_failed" = "Nie udało się skopiować"
 "auth.otp_enrollment.copy_failed_status" = "Nie udało się skopiować klucza. Jest zaznaczony, więc możesz skopiować go samodzielnie."
 "auth.otp_enrollment.step3" = "Wpisz 6-cyfrowy kod pokazany w aplikacji."
+"auth.otp_enrollment.recovery_codes_hint" = "Kody odzyskiwania są pokazywane tylko raz po tym kroku. Jeśli je pominiesz, otwórz konsolę administracyjną, przejdź do sekcji Konto, Uwierzytelnianie dwuskładnikowe i wybierz „Wygeneruj nowe kody odzyskiwania”."
 
 # --- Consent screen (auth/consent) ------------------------------------------
 

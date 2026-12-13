@@ -56,7 +56,7 @@ The admin console signs administrators in through its own client, `admin-console
 
 A user can set up an authenticator before any client requires one, in the admin console under **Account**, **Two-factor authentication**: they scan the QR code, enter their password and the code the app shows, and click **Turn on two-factor authentication**. The page then shows ten [recovery codes](#recovery-codes), once: they save them somewhere safe, such as a password manager. A client at level 2, the level new clients start with, then asks them for a code too.
 
-At level 3, a user with no authenticator sets one up during the sign-in, on the page that asks for the code. Nothing is stored if their two-factor settings changed while they were doing it, for example in another tab: the sign-in ends, and they sign in again. See [ACR and AMR](/concepts/acr-and-amr/#setting-up-two-factor-authentication-during-a-sign-in).
+At level 3, a user with no authenticator sets one up during the sign-in, on the page that asks for the code. Before they submit the first code, the setup page notes that recovery codes are shown once afterwards and points users who miss them to **Account**, **Two-factor authentication**, **Get new recovery codes** in the admin console. Nothing is stored if their two-factor settings changed while they were doing it, for example in another tab: the sign-in ends, and they sign in again. See [ACR and AMR](/concepts/acr-and-amr/#setting-up-two-factor-authentication-during-a-sign-in).
 
 The authenticator app lists the account under the auth server's **App name** and the user's email address.
 
@@ -78,7 +78,7 @@ On the page that asks for the code, **Use a recovery code instead** takes one in
 
 Recovery codes still work when the authenticator was disabled after 100 wrong codes, and they don't count toward those 100. Signing in with one leaves the authenticator as it is, disabled or not. Removing the authenticator deletes its recovery codes, and the next one comes with new ones. Administrators never see a user's codes.
 
-Under **Account**, **Two-factor authentication**, **Recovery codes** says how many of the ten are unused. To get a new set, a user enters their password and clicks **Get new recovery codes**: the page shows the ten new codes once, and the old ones stop working at once, used or not. The authenticator and the user's sessions are left as they are. An app can do the same with [`POST /api/v1/account/otp/recovery-codes`](/reference/api/account/operations/createaccountrecoverycodes/).
+Under **Account**, **Two-factor authentication**, **Recovery codes** says how many of the ten are unused. To get a new set—including if a user missed the one-time display after setting up an authenticator during sign-in—they enter their password and click **Get new recovery codes** in the admin console: the page shows the ten new codes once, and the old ones stop working at once, used or not. The authenticator and the user's sessions are left as they are. An app can do the same with [`POST /api/v1/account/otp/recovery-codes`](/reference/api/account/operations/createaccountrecoverycodes/).
 
 ## Users who are already signed in
 

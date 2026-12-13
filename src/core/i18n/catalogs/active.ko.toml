@@ -207,6 +207,7 @@
 "auth.otp_enrollment.copy_failed" = "복사하지 못했습니다"
 "auth.otp_enrollment.copy_failed_status" = "키를 복사하지 못했습니다. 키가 선택되어 있으니 직접 복사하세요."
 "auth.otp_enrollment.step3" = "인증 앱에 표시된 6자리 코드를 입력하세요."
+"auth.otp_enrollment.recovery_codes_hint" = "이 단계가 끝나면 복구 코드가 한 번만 표시됩니다. 놓친 경우 관리 콘솔의 계정, 2단계 인증으로 이동해 새 복구 코드 받기를 선택하세요."
 
 # --- Consent screen (auth/consent) ------------------------------------------
 

@@ -175,6 +175,7 @@
 "auth.otp_enrollment.copy_failed" = "Não foi possível copiar"
 "auth.otp_enrollment.copy_failed_status" = "Não foi possível copiar a chave. Ela está selecionada para você copiar."
 "auth.otp_enrollment.step3" = "Digite o código de 6 dígitos que o aplicativo mostra."
+"auth.otp_enrollment.recovery_codes_hint" = "Os códigos de recuperação são mostrados só uma vez após esta etapa. Se você os perder, abra o console de administração, acesse Conta, Autenticação de dois fatores e escolha Gerar novos códigos."
 
 # --- Tela de consentimento (auth/consent) ------------------------------------
 

@@ -189,6 +189,7 @@
 "auth.otp_enrollment.copy_failed" = "コピーできませんでした"
 "auth.otp_enrollment.copy_failed_status" = "キーをコピーできませんでした。キーは選択された状態になっているので、手動でコピーしてください。"
 "auth.otp_enrollment.step3" = "認証アプリに表示される 6 桁のコードを入力してください。"
+"auth.otp_enrollment.recovery_codes_hint" = "この手順のあと、リカバリーコードは 1 回だけ表示されます。見逃した場合は、管理コンソールの「アカウント」から「二要素認証」を開き、「新しいリカバリーコードを取得」を選択してください。"
 
 # --- Consent screen (auth/consent) ------------------------------------------
 
