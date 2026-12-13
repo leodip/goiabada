@@ -93,16 +93,18 @@ func HandleSettingsRememberBrowserPut(
 		// Apply updates onto the row as stored when the save runs (#407) and execute the
 		// remembered-browser storage transition in the same AcquireSettingsRow transaction so
 		// disabling deletes all rows and shortening caps surviving deadlines atomically (#1168,
-		// #1169 decisions 1, 4 and 7). The old values are that row's, read under the save's lock,
-		// and reset on any deadlock retry.
+		// #1169 decisions 1, 4 and 7). The old values and transition outcome are read under the
+		// save's lock and reset on every deadlock retry (#1170 decision 5).
 		var oldVals map[string]interface{}
 		var oldPolicy rememberedbrowser.Policy
+		var transitionResult rememberedbrowser.PolicyTransitionResult
 		newPolicy := rememberedbrowser.Policy{
 			Enabled:      enabled,
 			LifetimeDays: lifetimeDays,
 		}
 		saved, err := saveSettingsSectionInTx(r.Context(), database, currentSettings.ID,
 			func(stored *record.Settings) error {
+				transitionResult = rememberedbrowser.PolicyTransitionResult{}
 				oldVals = rememberBrowserSettingsAuditValues(stored)
 				oldPolicy = rememberedbrowser.Policy{
 					Enabled:      stored.RememberBrowserEnabled,
@@ -113,8 +115,13 @@ func HandleSettingsRememberBrowserPut(
 				return nil
 			},
 			func(tx *sql.Tx, _ *record.Settings) error {
-				_, transErr := rememberedbrowser.ApplyPolicyTransitionTx(r.Context(), database, tx, oldPolicy, newPolicy)
-				return transErr
+				transitionResult = rememberedbrowser.PolicyTransitionResult{}
+				attemptResult, transErr := rememberedbrowser.ApplyPolicyTransitionTx(r.Context(), database, tx, oldPolicy, newPolicy)
+				if transErr != nil {
+					return transErr
+				}
+				transitionResult = attemptResult
+				return nil
 			},
 		)
 		if err != nil {
@@ -122,11 +129,13 @@ func HandleSettingsRememberBrowserPut(
 			return
 		}
 
+		loggedInUser := callerSubject(r)
 		auditLogger.Log(r.Context(), audit.EventUpdatedRememberBrowserSettings, map[string]interface{}{
-			"logged_in_user": callerSubject(r),
+			"logged_in_user": loggedInUser,
 			"old":            oldVals,
 			"new":            rememberBrowserSettingsAuditValues(saved),
 		})
+		rememberedbrowser.LogPolicyTransition(r.Context(), auditLogger, adminActorSource(r), loggedInUser, transitionResult)
 
 		resp := api.SettingsRememberBrowserResponse{
 			Enabled:      saved.RememberBrowserEnabled,

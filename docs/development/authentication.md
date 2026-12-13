@@ -1272,11 +1272,11 @@ columns are `dont-update` (#242).
 
 ## Remembered browser
 
-Live sign-in screens, session reuse, management routes, and issued tokens stay unchanged across
-#1168 and #1169: no checkbox, cookie issuance, skip, or `remembered_browser` claim is active yet.
-User management routes and audit events, sensitive-action protection, live sign-in wiring, and
-console UI belong to #1170–#1173. Below are the stored policy and side-effect-free decision (#1168)
-alongside the HTTPS cookie adapter and storage/revocation/confirmation operations (#1169).
+Live sign-in screens, session reuse, and issued tokens stay unchanged until #1172: no checkbox,
+cookie issuance, skip, or `remembered_browser` claim is active yet. Below are the stored policy and
+side-effect-free decision (#1168), the HTTPS cookie adapter and storage/revocation/confirmation
+operations (#1169), and the remembered-browser audit vocabulary, policy-effect summaries, and
+shared `#1172` sign-in audit contract (#1170).
 
 ### Policy, authorization ceiling, and eligibility (#1168)
 - **Stored policy and registration defaults:** `Settings.RememberBrowserEnabled` (default `true`,
@@ -1559,6 +1559,42 @@ alongside the HTTPS cookie adapter and storage/revocation/confirmation operation
   on out-of-order reports, extending `expires_at`, or resurrecting a forgotten row, and returns any
   bookkeeping error so the caller can report it without undoing completed sign-in or granting
   authority (#1169 decision 6).
+
+### Audit events and shared #1172 sign-in audit contract (#1170 decisions 5 and 12)
+- **Registered events, `actor_source`, and `reason` vocabulary (`internal/audit/events.go`):**
+  - `remembered_browser_created` (`reason`: `opt_in`)
+  - `remembered_browser_used` (`reason`: `code_skipped`)
+  - `remembered_browser_forgotten` (`reason`: `forgotten`, `forgotten_all`, `replaced`, `evicted`,
+    `policy_disabled`, `password_change`, `password_reset`, `admin_password_set`,
+    `account_disabled`, `recovery_command`, `authenticator_removed`, `account_deleted`, or
+    `user_revoked`)
+  - `remembered_browser_expiry_shortened` (`reason`: `policy_shortened`)
+  - `actor_source` values: `self` (user-bound Account API), `administrator` (user-bound Admin API,
+    even on oneself), `client` (machine grants), `recovery_command` (operator recovery),
+    `password_reset` (tokenless reset), and `sign_in` (sign-in creation, use, replacement, and
+    eviction).
+  - Every event carries `reason`, positive `affected_count`, and `actor_source`, plus `user_id`
+    for owner-scoped events, `logged_in_user` on API requests, `client_id` on sign-in events, and
+    `command` on operator recovery. Never carry management IDs, display labels, session
+    identifiers, cookies, digests, or raw user agents.
+- **Shared post-commit emitters (`internal/rememberedbrowser/audit.go`):**
+  - `LogPolicyTransition`: emits one global `remembered_browser_forgotten` (`policy_disabled`) or
+    `remembered_browser_expiry_shortened` (`policy_shortened`) summary with no `user_id` beside
+    `updated_remember_browser_settings` only when the committed attempt's `PolicyTransitionResult`
+    affected at least one row (callers reset captured attempt results on deadlock retry and emit
+    nothing on rollback, uncertain commit, or zero rows).
+  - `LogOwnerForgotten`: emits one owner-scoped `remembered_browser_forgotten` summary for a
+    positive committed removal count.
+  - `LogSignInOptInOutcome` and `LogSignInSkipOutcome` (shared `#1172` decision 9 handoff):
+    creation requires a committed `OptInResult.Created`, successful browser save, and cookie
+    publication, and stays free of cross-account links; committed replacements and cap evictions
+    stand and are summarized per `(owner, cause)` even when browser save or cookie publication
+    fails; cross-owner replacement is attributed to the displaced owner (`user_id`) with
+    `actor_source: "sign_in"` and a separate internal `initiating_user_id` in details, which
+    `userexport.Build` strips in both Admin and Account personal-data downloads (failing closed on
+    unparseable `remembered_browser_forgotten` details); a confirmed new skip is audited after
+    browser save succeeds even if `PublishSkipLastUse` fails; SSO reuse (`ConfirmSkipReuseTx` /
+    `SkipReuseResult`) emits no `remembered_browser_used` event.
 
 ## Rate limiting
 

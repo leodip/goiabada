@@ -262,3 +262,38 @@ func TestHandleAccountExportGet_WiringFaultsAreAFiveHundred(t *testing.T) {
 		})
 	}
 }
+
+// Account export applies the same audit redactions as Admin export, including stripping
+// initiating_user_id from remembered_browser_forgotten and failing closed on malformed details
+// (#1170 decisions 5 and 12).
+func TestHandleAccountExportGet_StripsInitiatingUserIDAndFailsClosedOnMalformedForgottenRow(t *testing.T) {
+	t.Run("strips initiating_user_id and preserves administrator redaction", func(t *testing.T) {
+		database := &accountExportStore{userExportStore: exportAuditEventsDatabase()}
+
+		rr, _ := serveAccountExport(t, database, accountExportRequest(anaSubject, "gzip"))
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		body := plainBody(t, rr)
+		assert.JSONEq(t, exportAuditEvents, exportedPart(t, body, "auditEvents"))
+		assert.NotContains(t, string(body), "initiating_user_id")
+		assert.NotContains(t, string(body), "previous_user_id")
+		assert.NotContains(t, string(body), exportAdministratorSubject)
+	})
+
+	t.Run("malformed remembered_browser_forgotten fails closed with 500 and no audit", func(t *testing.T) {
+		logtest.CaptureSlog(t)
+		store := exportDatabase()
+		store.auditLogs = []record.AuditLog{{
+			ID:         1,
+			AuditEvent: "remembered_browser_forgotten",
+			Details:    `["initiating_user_id", 88]`,
+			UserID:     sql.NullInt64{Int64: 42, Valid: true},
+		}}
+
+		rr, auditLogger := serveAccountExport(t, &accountExportStore{userExportStore: store}, accountExportRequest(anaSubject))
+
+		assert.Equal(t, http.StatusInternalServerError, rr.Code)
+		assert.NotContains(t, rr.Body.String(), "initiating_user_id")
+		assert.Empty(t, auditLogger.events)
+	})
+}

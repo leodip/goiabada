@@ -613,14 +613,15 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   across steps, continues after individual step failures, and records
   `goiabada_cleanup_runs_total`, `goiabada_cleanup_last_run_duration_seconds`, and
   `goiabada_cleanup_last_success_timestamp_seconds`
-- `internal/rememberedbrowser/` - Dormant remembered-browser domain operations (#1169): transient
+- `internal/rememberedbrowser/` - Remembered-browser domain operations (#1169, #1170): transient
   secret minting and SHA-256 hashing, eligibility and UTC microsecond expiry evaluation, ordered
   lock acquisition for caller-owned transactions (`AcquireLocksTx`, `AcquireEntryLockTx`),
   owner-scoped active entry listing and idempotent revocation, atomic global policy transitions
   (`ApplyPolicyTransitionTx`), opt-in confirmation with predecessor rotation, cap eviction (at most
-  ten active entries per user) and post-save failure cleanup, and read-only skip selection, locked
-  new-skip and marked-session reuse confirmation, narrow owned session association writes, and
-  monotonic post-save last-use bookkeeping
+  ten active entries per user) and post-save failure cleanup, read-only skip selection, locked
+  new-skip and marked-session reuse confirmation, narrow owned session association writes,
+  monotonic post-save last-use bookkeeping, and post-commit audit emitters (`LogPolicyTransition`,
+  `LogOwnerForgotten`, `LogSignInOptInOutcome`, `LogSignInSkipOutcome`)
 - `internal/record/` - The persistence records (Client, User, Permission, Group, Role, etc.), one struct
   per table: no cryptography, no claim construction, and nothing imported in production files but
   the standard library, `core/builtin` and `core/errs`, held there by `depguard` in `.golangci.yml`

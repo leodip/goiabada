@@ -467,14 +467,18 @@ without overwriting concurrent edits committed in other sections:
   sections and the locked ACR refusal on all four engines, beside `client_test.go`'s
   `TestAcquireClientRow_MakesALaterReadSeeAConcurrentCommit`.
 
-**Remembered-browser policy saves and atomic entry effects (#1168, #1169).**
+**Remembered-browser policy saves and atomic entry effects (#1168, #1169, #1170).**
 `HandleSettingsRememberBrowserPut` persists `remember_browser_enabled` and
 `remember_browser_lifetime_days` through `apihandlers.saveSettingsSectionInTx`, taking
 `AcquireSettingsRow` before reading and updating the row so concurrent saves of other sections
 survive, running `rememberedbrowser.ApplyPolicyTransitionTx` in that same database transaction so
 policy writes and remembered-browser storage effects commit or roll back together (with no
-after-commit revocation window), and emitting `updated_remember_browser_settings` once after commit
-with the committed attempt's locked `old` and `new` values:
+after-commit revocation window), resetting captured transition state on every deadlock retry, and
+emitting `updated_remember_browser_settings` once after commit with the committed attempt's locked
+`old` and `new` values plus, via `rememberedbrowser.LogPolicyTransition`, one global
+`remembered_browser_forgotten` (`policy_disabled`) or `remembered_browser_expiry_shortened`
+(`policy_shortened`) summary (with no `user_id`) only when the committed attempt actually deleted
+rows or capped deadlines:
 
 - Switching `remember_browser_enabled` off physically deletes all `remembered_browsers` rows
   (leaving `user_sessions` untouched) so a later re-enable cannot revive them.
@@ -741,8 +745,10 @@ earlier migration added afterwards.
   `min(expires_at, created_at + newDays*24h)` without ever increasing an earlier deadline;
   increasing, re-enabling, saving while already disabled, and unrelated settings saves issue no
   write and cannot revive entries; and only effective row changes populate a non-empty
-  `ChangeReason` and count in `PolicyTransitionResult` (`remembered_browser_policy_test.go`,
-  `handler_api_settings_remember_browser_test.go`, `api_settings_remember_browser_test.go`).
+  `ChangeReason` and count in `PolicyTransitionResult`, which `HandleSettingsRememberBrowserPut`
+  resets per retry attempt and publishes after commit through `rememberedbrowser.LogPolicyTransition`
+  (`remembered_browser_policy_test.go`, `handler_api_settings_remember_browser_test.go`,
+  `api_settings_remember_browser_test.go`).
 - **Sanitized database errors:** Remembered-browser writes, reads, and session-association writes
   pass SQL failures through `sanitizeRememberedBrowserError`, stripping raw driver text (including
   duplicate-key values echoed by MySQL and SQL Server and PostgreSQL `PgError.Detail`) while
