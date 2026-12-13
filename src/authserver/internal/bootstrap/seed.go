@@ -115,13 +115,12 @@ func (r *runner) seed(ctx context.Context, bootstrapFile string) error {
 		return err
 	}
 
-	// The admin console's client secret is held to the rule the Admin API's client authentication
-	// save and the recover action already apply (#952, #1033), so a hand-configured deployment
-	// cannot seed a secret the token endpoint's deliberately unlimited client authentication would
-	// let an attacker guess (#707). A generated secret is this package's own sixty characters, so
-	// only one configured from the environment is checked. Checked here, before any key is
-	// generated or row written, as the password is, so a refused secret leaves the database empty
-	// for the next start with the variable fixed.
+	// The configured admin console client secret is held to the permitted length and alphabet rule
+	// shared with ordinary client authentication saves in the Admin API and staged rotation
+	// (`rotate-admin-console-secret prepare`) (#952, #1033). A generated secret is this package's
+	// own sixty characters, so only one configured from the environment is checked. Checked here,
+	// before any key is generated or row written, as the password is, so a refused secret leaves
+	// the database empty for the next start with the variable fixed.
 	if r.cfg.OAuthClientSecret != "" {
 		if err := checkAdminConsoleClientSecret(r.cfg.OAuthClientSecret); err != nil {
 			return err
@@ -590,12 +589,11 @@ func checkAdminPassword(password, adminEmail, appName string) error {
 	return nil
 }
 
-// checkAdminConsoleClientSecret refuses a GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET the client
-// secret rule would refuse, naming the variable an operator reading the startup log has only. The
-// seed used to store whatever non-empty value the variable held, while the Admin API's client
-// authentication save and the recover action already applied clientauth.ValidateSecret (#952,
-// #1033). The token endpoint's client authentication is deliberately unlimited, on the argument
-// that every secret is sixty random characters (#707), which a hand-configured short one is not.
+// checkAdminConsoleClientSecret refuses a GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET that fails
+// clientauth.ValidateSecret's permitted length and alphabet check, naming the variable for an
+// operator reading the startup log. Ordinary client authentication saves in the Admin API and
+// staged rotation (`rotate-admin-console-secret prepare`) apply the same format rule (#952,
+// #1033).
 func checkAdminConsoleClientSecret(secret string) error {
 	if err := clientauth.ValidateSecret(secret); err != nil {
 		return errs.Wrap(err, "GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET cannot be the admin console's client secret")

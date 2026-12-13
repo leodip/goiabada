@@ -100,30 +100,44 @@ func TestRun_RefusesAnOverlongAdminPasswordBeforeAnyWrite(t *testing.T) {
 	assert.Empty(t, entries, "refused before the bootstrap file is staged, so nothing is left to clean up")
 }
 
-// TestRun_RefusesAnUnusableClientSecretBeforeAnyWrite: a configured admin console client secret
-// the shared client secret rule refuses (#952) is refused before any key is generated or row
-// written, so a deployment never seeds a secret the token endpoint's unlimited client
-// authentication would take a guess at (#707). The mock holds only the emptiness check, so a write
-// the seed reached would panic the test. Before this, first start stored whatever non-empty value
-// the variable held, while the Admin API and recover already refused the same value.
+// TestRun_RefusesAnUnusableClientSecretBeforeAnyWrite verifies that a configured admin console
+// client secret failing clientauth.ValidateSecret's permitted length and alphabet check (#952) is
+// refused before any key is generated or row written. The mock holds only the emptiness check, so
+// a write the seed reached would panic the test. Ordinary client authentication saves in the Admin
+// API and staged rotation (`rotate-admin-console-secret prepare`) apply the same rule.
 func TestRun_RefusesAnUnusableClientSecretBeforeAnyWrite(t *testing.T) {
-	for name, secret := range map[string]string{
-		"too short":         "too-short",
-		"invalid character": strings.Repeat("a", 59) + " ",
-	} {
-		t.Run(name, func(t *testing.T) {
+	cases := []struct {
+		name       string
+		secret     string
+		wantReason string
+	}{
+		{
+			name:       "too short",
+			secret:     "too-short",
+			wantReason: "client secret must be between 60 and 255 characters",
+		},
+		{
+			name:       "invalid character",
+			secret:     strings.Repeat("a", 59) + " ",
+			wantReason: "client secret may contain only letters, digits, '-', '_' and '.'",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
 			database.On("IsEmpty", mock.Anything).Return(true, nil).Once()
 
 			outcome, err := Run(context.Background(), database, testDataCipher, Config{
 				AdminEmail:        "admin@example.com",
 				AdminPassword:     "SeedTest_p4ssword!",
-				OAuthClientSecret: secret,
+				OAuthClientSecret: tc.secret,
 			})
 
 			require.Error(t, err)
-			assert.Contains(t, err.Error(), "unable to seed the database")
 			assert.Contains(t, err.Error(), "GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET")
+			assert.Contains(t, err.Error(), tc.wantReason)
+			assert.NotContains(t, err.Error(), tc.secret)
 			assert.Equal(t, Refused, outcome)
 		})
 	}
