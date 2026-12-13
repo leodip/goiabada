@@ -1251,8 +1251,9 @@ columns are `dont-update` (#242).
 
 The remembered-browser cookie adapter (`handlers.RememberedBrowserCookie`) and its operations in
 `internal/rememberedbrowser` (transient secrets, eligibility, ordered lock acquisition, active
-listing, owner revocation, policy transitions, and opt-in confirmation) are currently dormant — no
-route or sign-in flow mounts or calls them yet (#1169).
+listing, owner revocation, policy transitions, opt-in confirmation, and skip selection, locked
+confirmation, reuse matching, and post-save last-use bookkeeping) are currently dormant — no route
+or sign-in flow mounts or calls them yet (#1169).
 
 ### Cookie adapter and HTTPS trust boundary
 - **Public HTTPS boundary**: `handlers.NewRememberedBrowserCookie(secure)` takes the configured
@@ -1384,6 +1385,61 @@ route or sign-in flow mounts or calls them yet (#1169).
   inaccessible even if cleanup fails, and runs `rememberedbrowser.CleanupUnissuedEntry` under the
   owner's lock to delete only that exact unissued row while leaving previously committed
   replacements and evictions effective (#1169 decision 6).
+
+### Skip selection, locked confirmation, reuse matching, and #1172 session-binding contract
+- **Read-only selection returning an opaque, non-authorizing reference**: After verifying the
+  owner's password, callers pass the known owner ID, presented cookie secret, policy, client
+  permission, and `SkipProof` (`SkipPurposeOptionalTOTPSignIn`, `CeremonyActive`, non-zero
+  `PasswordVerifiedAt`, `!OTPSetupRequired`, and captured generations) to
+  `rememberedbrowser.SelectSkipCandidate`. No cookie identifies a user to sign in (`UserID <= 0` is
+  refused). Selection reads `remembered_browsers` and `users` without taking locks or writing
+  `last_used_at` and returns an opaque, redacted `SkipReference` carrying no secret or digest
+  (JSON-serializable for server-side ceremony persistence, failing closed on missing or invalid
+  fields). Lookup errors propagate with an unselected reference and never authorize a skip (#1169
+  decision 6).
+- **How #1172 composes participating `StartNewUserSession` and `bindUserSession` attempts**: Today
+  both `StartNewUserSession` and `bindUserSession` start each transaction attempt with
+  `OTPClaim.Recheck` (which locks and reads one user only when `OTPClaim.Claimed` is true and takes
+  no user lock otherwise), followed by `AcquireUserSessionRow` on any replaced or reused session.
+  Appending remembered-browser checks after that could take locks out of order or evaluate against
+  an early MySQL snapshot. For every participating attempt in both paths (#1169 decisions 7 and 10),
+  #1172 begins the attempt — before any ordinary read or `AcquireUserSessionRow` — with:
+  1. `rememberedbrowser.AcquireLocksTx` locking the signing-in user (`GetUserByIDForUpdate`) even
+     when `OTPClaim.Claimed` is false (or both involved owners in ascending ID order for
+     cross-account opt-in replacement), rechecking any claimed `OTPClaim` against the locked user
+     row before proceeding, then taking non-mutating shared locks on settings and client
+     (`GetSettingsByIDForShare`, `GetClientByIDForShare`);
+  2. `rememberedbrowser.AcquireEntryLockTx` locking the exact `remembered_browsers` row via
+     `GetRememberedBrowserBySecretHashForUpdate` so the entry lock precedes any session lock and
+     reads current committed state across waits;
+  3. any replaced or reused session lock (`AcquireUserSessionRow`), session read, ownership check,
+     and `staleAuthentication` check;
+  4. sampling the current clock after all waits have passed (including any replaced or reused
+     session lock wait) and running `ConfirmNewSkipTx` or `ConfirmSkipReuseTx` under those locks,
+     committing or rolling back the session write and association together.
+- **Locked confirmation, exact session binding, and reuse matching**: `ConfirmNewSkipTx` requires
+  this ceremony's fresh password proof, approved purpose, active ceremony, enabled policy, allowed
+  client, current generations, the matching live `SkipReference`, and the same entry and presented
+  cookie again under lock, and returns `NewSkipResult` without mutating `remembered_browsers`,
+  crediting OTP, or touching OTP counters. New sessions stamp `NewSkipResult.SessionManagementID()`
+  at `CreateUserSession`; existing sessions bind under their owned lock via
+  `BindSessionAssociationTx` (or clear via `ClearSessionAssociationTx`), which refuses stale
+  (`SessionStale`, generation mismatch, or expired under `locks.Settings`), foreign, or disabled
+  accounts without writing and rolls back atomically with the caller's transaction.
+  `ConfirmSkipReuseTx` requires a live, owned, non-stale session marked with a canonical
+  `RememberedBrowserManagementID`, the matching live owned entry and presented cookie, current user
+  and session generations, enabled policy, allowed client, and reuse permission (`ReuseAllowed`);
+  unmarked, mismatched, and dangling associations fail closed without terminating or modifying the
+  session (#1169 decisions 3 and 6).
+- **Monotonic post-save last use**: Only `ConfirmNewSkipTx` produces a `PendingLastUse` carrying
+  the confirmed skip instant; creation, selection, refusal, abandonment, and SSO reuse never do.
+  Callers discard attempt-local `NewSkipResult` on retries, rollbacks, or failed/uncertain commits,
+  and invoke `PublishSkipLastUse` only after both the binding transaction commits and the browser
+  session save succeeds. `PublishSkipLastUse` runs `RecordLastUsedTx` in a separate transaction
+  scoped to `(userID, managementID)` that monotonically advances `last_used_at` without regressing
+  on out-of-order reports, extending `expires_at`, or resurrecting a forgotten row, and returns any
+  bookkeeping error so the caller can report it without undoing completed sign-in or granting
+  authority (#1169 decision 6).
 
 ## Rate limiting
 

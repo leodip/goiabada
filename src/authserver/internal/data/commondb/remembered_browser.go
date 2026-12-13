@@ -165,11 +165,16 @@ var deleteAllRememberedBrowsers = statement{
 // timestamps, so on SQLite's single connection CapRememberedBrowserExpiries reads (id, created_at,
 // expires_at) inside the caller's transaction and writes exact UTC microsecond Go time.Time values.
 const (
-	selectRememberedBrowserExpiriesSQLite = "SELECT id, created_at, expires_at FROM remembered_browsers ORDER BY id"
-	updateRememberedBrowserExpirySQLite   = "UPDATE remembered_browsers SET expires_at = ? WHERE id = ?"
-	capRememberedBrowserExpiriesMySQL     = "UPDATE remembered_browsers SET expires_at = DATE_ADD(created_at, INTERVAL ? DAY) WHERE expires_at > DATE_ADD(created_at, INTERVAL ? DAY)"
-	capRememberedBrowserExpiriesPostgres  = "UPDATE remembered_browsers SET expires_at = created_at + ($1 * INTERVAL '24 hours') WHERE expires_at > created_at + ($1 * INTERVAL '24 hours')"
-	capRememberedBrowserExpiriesMSSQL     = "UPDATE remembered_browsers SET expires_at = DATEADD(day, @p1, created_at) WHERE expires_at > DATEADD(day, @p1, created_at)"
+	selectRememberedBrowserExpiriesSQLite   = "SELECT id, created_at, expires_at FROM remembered_browsers ORDER BY id"
+	updateRememberedBrowserExpirySQLite     = "UPDATE remembered_browsers SET expires_at = ? WHERE id = ?"
+	capRememberedBrowserExpiriesMySQL       = "UPDATE remembered_browsers SET expires_at = DATE_ADD(created_at, INTERVAL ? DAY) WHERE expires_at > DATE_ADD(created_at, INTERVAL ? DAY)"
+	capRememberedBrowserExpiriesPostgres    = "UPDATE remembered_browsers SET expires_at = created_at + ($1 * INTERVAL '24 hours') WHERE expires_at > created_at + ($1 * INTERVAL '24 hours')"
+	capRememberedBrowserExpiriesMSSQL       = "UPDATE remembered_browsers SET expires_at = DATEADD(day, @p1, created_at) WHERE expires_at > DATEADD(day, @p1, created_at)"
+	selectRememberedBrowserLastUsedSQLite   = "SELECT id, last_used_at FROM remembered_browsers WHERE user_id = ? AND management_id = ?"
+	updateRememberedBrowserLastUsedSQLite   = "UPDATE remembered_browsers SET last_used_at = ? WHERE id = ?"
+	recordRememberedBrowserLastUsedMySQL    = "UPDATE remembered_browsers SET last_used_at = ? WHERE user_id = ? AND management_id = ? AND (last_used_at IS NULL OR last_used_at < ?)"
+	recordRememberedBrowserLastUsedPostgres = "UPDATE remembered_browsers SET last_used_at = $1 WHERE user_id = $2 AND management_id = $3 AND (last_used_at IS NULL OR last_used_at < $4)"
+	recordRememberedBrowserLastUsedMSSQL    = "UPDATE remembered_browsers SET last_used_at = @p1 WHERE user_id = @p2 AND management_id = @p3 AND DATALENGTH(management_id) = DATALENGTH(@p3) AND (last_used_at IS NULL OR last_used_at < @p4)"
 )
 
 // sanitizedSQLError strips driver-specific details (such as duplicate-key values echoed by MySQL
@@ -486,4 +491,88 @@ func (d *Database) CapRememberedBrowserExpiries(ctx context.Context, tx *sql.Tx,
 		return 0, d.sanitizeRememberedBrowserError(err, "unable to read capped remembered browser count")
 	}
 	return rowsAffected, nil
+}
+
+func (d *Database) loadRememberedBrowserLastUsedSQLite(ctx context.Context, tx *sql.Tx, userID int64, managementID string) (int64, sql.NullTime, bool, error) {
+	rows, err := d.QuerySQL(ctx, tx, selectRememberedBrowserLastUsedSQLite, userID, managementID)
+	if err != nil {
+		return 0, sql.NullTime{}, false, d.sanitizeRememberedBrowserError(err, "unable to read remembered browser last_used_at")
+	}
+	defer func() { _ = rows.Close() }()
+
+	if !rows.Next() {
+		if rowsErr := rows.Err(); rowsErr != nil {
+			return 0, sql.NullTime{}, false, d.sanitizeRememberedBrowserError(rowsErr, "unable to read remembered browser last_used_at")
+		}
+		return 0, sql.NullTime{}, false, nil
+	}
+
+	var id int64
+	var lastUsedAt sql.NullTime
+	if scanErr := rows.Scan(&id, &lastUsedAt); scanErr != nil {
+		return 0, sql.NullTime{}, false, d.sanitizeRememberedBrowserError(scanErr, "unable to scan remembered browser last_used_at")
+	}
+	if rowsErr := rows.Err(); rowsErr != nil {
+		return 0, sql.NullTime{}, false, d.sanitizeRememberedBrowserError(rowsErr, "unable to read remembered browser last_used_at")
+	}
+	return id, lastUsedAt, true, nil
+}
+
+func (d *Database) recordRememberedBrowserLastUsedSQLite(ctx context.Context, tx *sql.Tx, userID int64, managementID string, usedAtUTC time.Time) (bool, error) {
+	id, lastUsedAt, found, err := d.loadRememberedBrowserLastUsedSQLite(ctx, tx, userID, managementID)
+	if err != nil || !found {
+		return false, err
+	}
+	if lastUsedAt.Valid && !usedAtUTC.After(lastUsedAt.Time.UTC().Truncate(time.Microsecond)) {
+		return false, nil
+	}
+	result, err := d.ExecSQL(ctx, tx, updateRememberedBrowserLastUsedSQLite, usedAtUTC, id)
+	if err != nil {
+		return false, d.sanitizeRememberedBrowserError(err, "unable to update remembered browser last_used_at")
+	}
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return false, d.sanitizeRememberedBrowserError(err, "unable to read updated remembered browser count")
+	}
+	return rowsAffected > 0, nil
+}
+
+func (d *Database) RecordRememberedBrowserLastUsedAt(ctx context.Context, tx *sql.Tx, userID int64, managementID string, usedAt time.Time) (bool, error) {
+	if tx == nil {
+		return false, errs.New("recording remembered browser last_used_at requires a transaction")
+	}
+	if userID <= 0 {
+		return false, errs.New("user id must be greater than 0")
+	}
+	if usedAt.IsZero() {
+		return false, errs.New("can't record zero last_used_at for remembered browser")
+	}
+	if !record.IsCanonicalRememberedBrowserManagementID(managementID) {
+		return false, nil
+	}
+
+	usedAtUTC := usedAt.UTC().Truncate(time.Microsecond)
+
+	var result sql.Result
+	var err error
+	switch d.Dialect {
+	case data.SQLite:
+		return d.recordRememberedBrowserLastUsedSQLite(ctx, tx, userID, managementID, usedAtUTC)
+	case data.MySQL:
+		result, err = d.ExecSQL(ctx, tx, recordRememberedBrowserLastUsedMySQL, usedAtUTC, userID, managementID, usedAtUTC)
+	case data.Postgres:
+		result, err = d.ExecSQL(ctx, tx, recordRememberedBrowserLastUsedPostgres, usedAtUTC, userID, managementID, usedAtUTC)
+	case data.MSSQL:
+		result, err = d.ExecSQL(ctx, tx, recordRememberedBrowserLastUsedMSSQL, usedAtUTC, userID, managementID, usedAtUTC)
+	default:
+		return false, errs.Errorf("unsupported dialect %q for recording remembered browser last_used_at", d.Dialect)
+	}
+	if err != nil {
+		return false, d.sanitizeRememberedBrowserError(err, "unable to update remembered browser last_used_at")
+	}
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return false, d.sanitizeRememberedBrowserError(err, "unable to read updated remembered browser count")
+	}
+	return rowsAffected > 0, nil
 }

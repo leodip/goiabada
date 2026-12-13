@@ -660,6 +660,30 @@ earlier migration added afterwards.
   transaction committed, `rememberedbrowser.CleanupUnissuedEntry` runs a separate owner-locked
   transaction deleting only `(userID, newManagementID)` while leaving previously committed removals
   effective.
+- **Skip confirmation, #1172 ordered acquisition in `StartNewUserSession` and `bindUserSession`,
+  and monotonic post-save last use:** `rememberedbrowser.SelectSkipCandidate` performs read-only
+  selection (`GetRememberedBrowserBySecretHash`, `GetUserByID`) and returns an opaque,
+  non-authorizing `SkipReference` without locking or writing. At the start of every participating
+  `StartNewUserSession` and `bindUserSession` attempt in #1172 — before any ordinary read or
+  `AcquireUserSessionRow` — the caller acquires `users` (`GetUserByIDForUpdate`, even without an
+  `OTPClaim`) → `settings` (`GetSettingsByIDForShare`) → `client` (`GetClientByIDForShare`) via
+  `AcquireLocksTx`, then locks the exact entry row via `AcquireEntryLockTx`
+  (`GetRememberedBrowserBySecretHashForUpdate`), and only then acquires any replaced or reused
+  session row via `AcquireUserSessionRow`. Keeping all reads before `AcquireUserSessionRow` as
+  current locking reads prevents an early MySQL snapshot and keeps entry locks ahead of session
+  locks; after any session lock wait completes, the caller samples the clock and runs
+  `ConfirmNewSkipTx` (binding new sessions via `CreateUserSession` or existing owned sessions via
+  `BindSessionAssociationTx`, refusing stale or foreign sessions) or `ConfirmSkipReuseTx` (matching
+  a live owned marked session, active entry, and cookie without touching `last_used_at`) inside the
+  same transaction so confirmation and binding commit or roll back together
+  (`remembered_browser_skip_test.go`). After the binding transaction commits and the browser
+  session save succeeds for a confirmed new skip, `PublishSkipLastUse` runs
+  `RecordRememberedBrowserLastUsedAt` in a separate transaction: one conditional `UPDATE` matching
+  `user_id`, exact `management_id` (plus `DATALENGTH` on SQL Server), and
+  `(last_used_at IS NULL OR last_used_at < ?)` on MySQL, PostgreSQL, and SQL Server, and an
+  in-transaction read-then-update at UTC microsecond precision on SQLite. Because `last_used_at`
+  advances only monotonically without touching `expires_at` or inserting rows, out-of-order reports
+  never regress it and a concurrent or earlier forget never resurrects the row.
 - **Owner-scoped revocation:** `DeleteRememberedBrowserByUserIDAndManagementID` rejects
   noncanonical management IDs before touching the database, compares `DATALENGTH` on SQL Server,
   and reports whether a row was deleted; `DeleteRememberedBrowsersByUserID` deletes every row for

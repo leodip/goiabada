@@ -24122,6 +24122,90 @@ func (_c *Database_RecordRefreshTokenFamilyRevoked_Call) RunAndReturn(run func(c
 	return _c
 }
 
+// RecordRememberedBrowserLastUsedAt provides a mock function for the type Database
+func (_mock *Database) RecordRememberedBrowserLastUsedAt(ctx context.Context, tx *sql.Tx, userID int64, managementID string, usedAt time.Time) (bool, error) {
+	ret := _mock.Called(ctx, tx, userID, managementID, usedAt)
+
+	if len(ret) == 0 {
+		panic("no return value specified for RecordRememberedBrowserLastUsedAt")
+	}
+
+	var r0 bool
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, string, time.Time) (bool, error)); ok {
+		return returnFunc(ctx, tx, userID, managementID, usedAt)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64, string, time.Time) bool); ok {
+		r0 = returnFunc(ctx, tx, userID, managementID, usedAt)
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64, string, time.Time) error); ok {
+		r1 = returnFunc(ctx, tx, userID, managementID, usedAt)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_RecordRememberedBrowserLastUsedAt_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RecordRememberedBrowserLastUsedAt'
+type Database_RecordRememberedBrowserLastUsedAt_Call struct {
+	*mock.Call
+}
+
+// RecordRememberedBrowserLastUsedAt is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - userID int64
+//   - managementID string
+//   - usedAt time.Time
+func (_e *Database_Expecter) RecordRememberedBrowserLastUsedAt(ctx any, tx any, userID any, managementID any, usedAt any) *Database_RecordRememberedBrowserLastUsedAt_Call {
+	return &Database_RecordRememberedBrowserLastUsedAt_Call{Call: _e.mock.On("RecordRememberedBrowserLastUsedAt", ctx, tx, userID, managementID, usedAt)}
+}
+
+func (_c *Database_RecordRememberedBrowserLastUsedAt_Call) Run(run func(ctx context.Context, tx *sql.Tx, userID int64, managementID string, usedAt time.Time)) *Database_RecordRememberedBrowserLastUsedAt_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 string
+		if args[3] != nil {
+			arg3 = args[3].(string)
+		}
+		var arg4 time.Time
+		if args[4] != nil {
+			arg4 = args[4].(time.Time)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_RecordRememberedBrowserLastUsedAt_Call) Return(b bool, err error) *Database_RecordRememberedBrowserLastUsedAt_Call {
+	_c.Call.Return(b, err)
+	return _c
+}
+
+func (_c *Database_RecordRememberedBrowserLastUsedAt_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, userID int64, managementID string, usedAt time.Time) (bool, error)) *Database_RecordRememberedBrowserLastUsedAt_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // ReencryptStoredSecrets provides a mock function for the type Database
 func (_mock *Database) ReencryptStoredSecrets(ctx context.Context, currentKey []byte, previousKey []byte, unreadable func(record.StoredSecret)) (record.Reencryption, error) {
 	ret := _mock.Called(ctx, currentKey, previousKey, unreadable)

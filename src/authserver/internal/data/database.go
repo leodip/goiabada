@@ -1001,6 +1001,13 @@ type Database interface {
 	// decision 4). Called under AcquireSettingsRow when the global remembered-browser lifetime is
 	// shortened. Requires a non-nil tx and positive lifetimeDays.
 	CapRememberedBrowserExpiries(ctx context.Context, tx *sql.Tx, lifetimeDays int) (int64, error)
+	// RecordRememberedBrowserLastUsedAt monotonically advances last_used_at to usedAt (normalized
+	// to UTC microseconds) on the exact remembered_browsers row matching userID and canonical
+	// managementID inside tx, only when last_used_at is NULL or earlier than usedAt, and reports
+	// whether the row was updated (#1169 decision 6). Never recreates a deleted row or modifies
+	// expires_at. Noncanonical management IDs return (false, nil) before querying the database.
+	// Requires a non-nil tx, positive userID, and non-zero usedAt.
+	RecordRememberedBrowserLastUsedAt(ctx context.Context, tx *sql.Tx, userID int64, managementID string, usedAt time.Time) (bool, error)
 	UserSessionLoadUser(ctx context.Context, tx *sql.Tx, userSession *record.UserSession) error
 	UserSessionsLoadUsers(ctx context.Context, tx *sql.Tx, userSessions []record.UserSession) error
 	UserSessionLoadClients(ctx context.Context, tx *sql.Tx, userSession *record.UserSession) error

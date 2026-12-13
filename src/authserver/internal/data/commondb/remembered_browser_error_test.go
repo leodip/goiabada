@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/record"
@@ -205,6 +206,64 @@ func TestGetRememberedBrowserBySecretHashForUpdate_ValidationAndErrorSanitizatio
 				defer func() { _ = db.RollbackTransaction(ctx, tx) }()
 
 				_, err := db.GetRememberedBrowserBySecretHashForUpdate(ctx, tx, validHash)
+				require.Error(t, err)
+				assert.True(t, db.deadlock(err), "deadlock classification must be preserved")
+				assert.NotContains(t, fmt.Sprintf("%+v", err), sensitiveDetail)
+			})
+		}
+	})
+}
+
+func TestRecordRememberedBrowserLastUsedAt_ValidationAndErrorSanitization(t *testing.T) {
+	ctx := context.Background()
+	validMgmtID := "0123456789abcdef0123456789abcdef"
+	usedAt := time.Date(2026, 8, 20, 10, 15, 0, 123_456_000, time.UTC)
+
+	t.Run("nil tx, non-positive userID, zero usedAt, and noncanonical managementID are handled without touching database", func(t *testing.T) {
+		script := &scriptedDriver{}
+		db := scriptedDBFor(t, script, data.Postgres)
+
+		_, err := db.RecordRememberedBrowserLastUsedAt(ctx, nil, 7, validMgmtID, usedAt)
+		require.Error(t, err)
+
+		tx, txErr := db.BeginTransaction(ctx)
+		require.NoError(t, txErr)
+		defer func() { _ = db.RollbackTransaction(ctx, tx) }()
+
+		_, err = db.RecordRememberedBrowserLastUsedAt(ctx, tx, 0, validMgmtID, usedAt)
+		require.Error(t, err)
+
+		_, err = db.RecordRememberedBrowserLastUsedAt(ctx, tx, -1, validMgmtID, usedAt)
+		require.Error(t, err)
+
+		_, err = db.RecordRememberedBrowserLastUsedAt(ctx, tx, 7, validMgmtID, time.Time{})
+		require.Error(t, err)
+
+		updated, err := db.RecordRememberedBrowserLastUsedAt(ctx, tx, 7, "NOT-CANONICAL", usedAt)
+		require.NoError(t, err)
+		assert.False(t, updated)
+
+		assert.Empty(t, script.statements)
+	})
+
+	t.Run("driver errors are sanitized while preserving deadlock classification", func(t *testing.T) {
+		const sensitiveDetail = "secret-mgmt-0123456789abcdef"
+		for _, dialect := range allDialects {
+			t.Run(string(dialect), func(t *testing.T) {
+				script := &scriptedDriver{
+					execs: []*scriptedExec{{err: &driverDeadlockError{msg: "driver error " + sensitiveDetail}}},
+					rows:  []*scriptedRows{{err: &driverDeadlockError{msg: "driver error " + sensitiveDetail}}},
+				}
+				db := scriptedDBFor(t, script, dialect)
+				db.IsDeadlock = func(err error) bool {
+					var dl *driverDeadlockError
+					return errors.As(err, &dl)
+				}
+				tx, txErr := db.BeginTransaction(ctx)
+				require.NoError(t, txErr)
+				defer func() { _ = db.RollbackTransaction(ctx, tx) }()
+
+				_, err := db.RecordRememberedBrowserLastUsedAt(ctx, tx, 7, validMgmtID, usedAt)
 				require.Error(t, err)
 				assert.True(t, db.deadlock(err), "deadlock classification must be preserved")
 				assert.NotContains(t, fmt.Sprintf("%+v", err), sensitiveDetail)
