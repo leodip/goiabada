@@ -1008,6 +1008,15 @@ type Database interface {
 	// expires_at. Noncanonical management IDs return (false, nil) before querying the database.
 	// Requires a non-nil tx, positive userID, and non-zero usedAt.
 	RecordRememberedBrowserLastUsedAt(ctx context.Context, tx *sql.Tx, userID int64, managementID string, usedAt time.Time) (bool, error)
+	// DeleteExpiredOrInvalidatedRememberedBrowsers physically deletes every remembered_browsers row
+	// that is expired at now (normalized to UTC microseconds; equality is expired) or whose owning
+	// user no longer exists, is disabled, has no enrolled TOTP authenticator with a non-empty
+	// secret, has an authenticator disabled by consecutive failures
+	// (otp_consecutive_failures >= record.OTPConsecutiveFailureLimit), or has moved past the row's
+	// auth_state_generation or otp_config_generation snapshot (#1169 decision 8). Leaves
+	// user_sessions and rows that only a client refuses untouched. Requires a non-zero now and
+	// returns the deleted row count.
+	DeleteExpiredOrInvalidatedRememberedBrowsers(ctx context.Context, tx *sql.Tx, now time.Time) (int64, error)
 	UserSessionLoadUser(ctx context.Context, tx *sql.Tx, userSession *record.UserSession) error
 	UserSessionsLoadUsers(ctx context.Context, tx *sql.Tx, userSessions []record.UserSession) error
 	UserSessionLoadClients(ctx context.Context, tx *sql.Tx, userSession *record.UserSession) error

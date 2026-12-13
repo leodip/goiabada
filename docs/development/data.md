@@ -732,6 +732,20 @@ earlier migration added afterwards.
   `SetUserSessionRememberedBrowserManagementID` and `ClearUserSessionRememberedBrowserManagementID`
   modify it (with a same-transaction existence check on MySQL when an idempotent write reports zero
   changed rows).
+- **Claimed cleanup sweep:** `DeleteExpiredOrInvalidatedRememberedBrowsers` runs on the claimed
+  12-hour cleanup run (`cleanup.Worker`) before the settings read (#1169 decision 8). It deletes
+  rows expired at UTC microsecond precision (`expires_at <= now`, equality is expired) or whose
+  owning user no longer exists, is disabled, lacks an enrolled TOTP authenticator with a non-empty
+  encrypted secret, has an authenticator disabled by consecutive failures
+  (`otp_consecutive_failures >= record.OTPConsecutiveFailureLimit`), or has moved past the row's
+  `auth_state_generation` or `otp_config_generation` snapshot, matching `EvaluateEntryActive` and
+  leaving `user_sessions` (including dangling `remembered_browser_management_id` snapshots) and
+  rows refused only by an individual client untouched. MySQL (`OCTET_LENGTH`), PostgreSQL
+  (`OCTET_LENGTH`), and SQL Server (`DATALENGTH`) execute one `DELETE`; on SQLite's single
+  connection, invalidated rows are deleted via SQL and remaining `(id, expires_at)` rows are
+  compared at UTC microsecond precision in Go before batched deletion by `id` so SQLite text
+  timestamp formatting cannot misorder exact or subsecond cutoffs. Errors pass through
+  `sanitizeRememberedBrowserError` (`remembered_browser_sweep_test.go`).
 
 ## Schema golden files
 

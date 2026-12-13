@@ -40,6 +40,7 @@ func TestWorker_PerformTask_SweepsLapsedPendingEmailChangesTwentyFourHoursBack(t
 			order = append(order, "pending emails")
 			lapsedBefore = args.Get(2).(time.Time)
 		}).Return(nil).Once()
+	mockDB.On("DeleteExpiredOrInvalidatedRememberedBrowsers", mock.Anything, mock.Anything, mock.Anything).Return(int64(0), nil).Once()
 	mockDB.On("GetSettingsByID", mock.Anything, mock.Anything, int64(1)).
 		Run(func(mock.Arguments) { order = append(order, "settings") }).Return(nil, nil).Once()
 
@@ -64,6 +65,7 @@ func TestWorker_PerformTask_ContinuesAfterThePendingEmailSweepFails(t *testing.T
 	mockDB.On("DeleteUnattachedBrandAssets", mock.Anything, mock.Anything, mock.Anything).Return(0, nil).Once()
 	mockDB.On("ClearLapsedPendingEmailChanges", mock.Anything, mock.Anything, mock.Anything).
 		Return(errors.New("clear failed")).Once()
+	mockDB.On("DeleteExpiredOrInvalidatedRememberedBrowsers", mock.Anything, mock.Anything, mock.Anything).Return(int64(0), nil).Once()
 	mockDB.On("GetSettingsByID", mock.Anything, mock.Anything, int64(1)).Return(&record.Settings{
 		UserSessionIdleTimeoutInSeconds: 3600,
 		UserSessionMaxLifetimeInSeconds: 86400,

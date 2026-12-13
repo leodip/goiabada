@@ -6331,6 +6331,78 @@ func (_c *Database_DeleteExpiredDPoPProofs_Call) RunAndReturn(run func(ctx conte
 	return _c
 }
 
+// DeleteExpiredOrInvalidatedRememberedBrowsers provides a mock function for the type Database
+func (_mock *Database) DeleteExpiredOrInvalidatedRememberedBrowsers(ctx context.Context, tx *sql.Tx, now time.Time) (int64, error) {
+	ret := _mock.Called(ctx, tx, now)
+
+	if len(ret) == 0 {
+		panic("no return value specified for DeleteExpiredOrInvalidatedRememberedBrowsers")
+	}
+
+	var r0 int64
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, time.Time) (int64, error)); ok {
+		return returnFunc(ctx, tx, now)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, time.Time) int64); ok {
+		r0 = returnFunc(ctx, tx, now)
+	} else {
+		r0 = ret.Get(0).(int64)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, time.Time) error); ok {
+		r1 = returnFunc(ctx, tx, now)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_DeleteExpiredOrInvalidatedRememberedBrowsers_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'DeleteExpiredOrInvalidatedRememberedBrowsers'
+type Database_DeleteExpiredOrInvalidatedRememberedBrowsers_Call struct {
+	*mock.Call
+}
+
+// DeleteExpiredOrInvalidatedRememberedBrowsers is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - now time.Time
+func (_e *Database_Expecter) DeleteExpiredOrInvalidatedRememberedBrowsers(ctx any, tx any, now any) *Database_DeleteExpiredOrInvalidatedRememberedBrowsers_Call {
+	return &Database_DeleteExpiredOrInvalidatedRememberedBrowsers_Call{Call: _e.mock.On("DeleteExpiredOrInvalidatedRememberedBrowsers", ctx, tx, now)}
+}
+
+func (_c *Database_DeleteExpiredOrInvalidatedRememberedBrowsers_Call) Run(run func(ctx context.Context, tx *sql.Tx, now time.Time)) *Database_DeleteExpiredOrInvalidatedRememberedBrowsers_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 time.Time
+		if args[2] != nil {
+			arg2 = args[2].(time.Time)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_DeleteExpiredOrInvalidatedRememberedBrowsers_Call) Return(n int64, err error) *Database_DeleteExpiredOrInvalidatedRememberedBrowsers_Call {
+	_c.Call.Return(n, err)
+	return _c
+}
+
+func (_c *Database_DeleteExpiredOrInvalidatedRememberedBrowsers_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, now time.Time) (int64, error)) *Database_DeleteExpiredOrInvalidatedRememberedBrowsers_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // DeleteExpiredParkedRequests provides a mock function for the type Database
 func (_mock *Database) DeleteExpiredParkedRequests(ctx context.Context, tx *sql.Tx, now time.Time) error {
 	ret := _mock.Called(ctx, tx, now)

@@ -324,6 +324,39 @@ func sessionStatements() []narrowWrite {
 				},
 			},
 		},
+		{
+			name:  "DeleteExpiredOrInvalidatedRememberedBrowsers",
+			execs: []*scriptedExec{{rowsAffected: 2}, {rowsAffected: 0}},
+			rows: []*scriptedRows{{
+				cols: []string{"id", "expires_at"},
+				values: [][]driver.Value{
+					{int64(11), time.Date(2026, 6, 15, 12, 30, 0, 123_456_000, time.UTC)},
+					{int64(12), time.Date(2026, 6, 15, 12, 30, 0, 123_457_000, time.UTC)},
+				},
+			}},
+			run: func(ctx context.Context, d *Database) (any, error) {
+				saoPaulo := time.FixedZone("BRT", -3*60*60)
+				now := time.Date(2026, 6, 15, 9, 30, 0, 123_456_789, saoPaulo)
+				return d.DeleteExpiredOrInvalidatedRememberedBrowsers(ctx, nil, now)
+			},
+			answer: int64(2),
+			statementsOn: map[data.Dialect][]string{
+				data.SQLite: {
+					"DELETE FROM remembered_browsers WHERE NOT EXISTS (SELECT 1 FROM users WHERE users.id = remembered_browsers.user_id AND users.enabled = true AND users.otp_enabled = true AND users.otp_secret_encrypted IS NOT NULL AND LENGTH(users.otp_secret_encrypted) > 0 AND users.otp_consecutive_failures < 100 AND users.auth_state_generation = remembered_browsers.auth_state_generation AND users.otp_config_generation = remembered_browsers.otp_config_generation)",
+					"SELECT <columns> FROM remembered_browsers ORDER BY id",
+					"DELETE FROM remembered_browsers WHERE id IN (11)",
+				},
+				data.MySQL: {
+					"DELETE FROM remembered_browsers WHERE expires_at <= 2026-06-15T12:30:00Z OR NOT EXISTS (SELECT 1 FROM users WHERE users.id = remembered_browsers.user_id AND users.enabled = true AND users.otp_enabled = true AND users.otp_secret_encrypted IS NOT NULL AND OCTET_LENGTH(users.otp_secret_encrypted) > 0 AND users.otp_consecutive_failures < 100 AND users.auth_state_generation = remembered_browsers.auth_state_generation AND users.otp_config_generation = remembered_browsers.otp_config_generation)",
+				},
+				data.Postgres: {
+					"DELETE FROM remembered_browsers WHERE expires_at <= 2026-06-15T12:30:00Z OR NOT EXISTS (SELECT 1 FROM users WHERE users.id = remembered_browsers.user_id AND users.enabled = true AND users.otp_enabled = true AND users.otp_secret_encrypted IS NOT NULL AND OCTET_LENGTH(users.otp_secret_encrypted) > 0 AND users.otp_consecutive_failures < 100 AND users.auth_state_generation = remembered_browsers.auth_state_generation AND users.otp_config_generation = remembered_browsers.otp_config_generation)",
+				},
+				data.MSSQL: {
+					"DELETE FROM remembered_browsers WHERE expires_at <= 2026-06-15T12:30:00Z OR NOT EXISTS (SELECT 1 FROM users WHERE users.id = remembered_browsers.user_id AND users.enabled = true AND users.otp_enabled = true AND users.otp_secret_encrypted IS NOT NULL AND DATALENGTH(users.otp_secret_encrypted) > 0 AND users.otp_consecutive_failures < 100 AND users.auth_state_generation = remembered_browsers.auth_state_generation AND users.otp_config_generation = remembered_browsers.otp_config_generation)",
+				},
+			},
+		},
 
 		// The clients a session has signed in to.
 		{

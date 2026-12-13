@@ -271,3 +271,49 @@ func TestRecordRememberedBrowserLastUsedAt_ValidationAndErrorSanitization(t *tes
 		}
 	})
 }
+
+func TestDeleteExpiredOrInvalidatedRememberedBrowsers_ValidationAndErrorSanitization(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 8, 20, 10, 15, 0, 123_456_000, time.UTC)
+
+	t.Run("zero now refused without touching database", func(t *testing.T) {
+		script := &scriptedDriver{}
+		db := scriptedDBFor(t, script, data.Postgres)
+
+		_, err := db.DeleteExpiredOrInvalidatedRememberedBrowsers(ctx, nil, time.Time{})
+		require.Error(t, err)
+		assert.Empty(t, script.statements)
+	})
+
+	t.Run("driver errors are sanitized while preserving cancellation and deadlock classification", func(t *testing.T) {
+		const sensitiveDetail = "secret-sweep-a8ae6e6ee929abea"
+		for _, dialect := range allDialects {
+			t.Run("deadlock/"+string(dialect), func(t *testing.T) {
+				script := &scriptedDriver{
+					execs: []*scriptedExec{{err: &driverDeadlockError{msg: "driver error " + sensitiveDetail}}},
+				}
+				db := scriptedDBFor(t, script, dialect)
+				db.IsDeadlock = func(err error) bool {
+					var dl *driverDeadlockError
+					return errors.As(err, &dl)
+				}
+
+				_, err := db.DeleteExpiredOrInvalidatedRememberedBrowsers(ctx, nil, now)
+				require.Error(t, err)
+				assert.True(t, db.deadlock(err), "deadlock classification must be preserved")
+				assert.NotContains(t, fmt.Sprintf("%+v", err), sensitiveDetail)
+			})
+
+			t.Run("canceled/"+string(dialect), func(t *testing.T) {
+				script := &scriptedDriver{
+					execs: []*scriptedExec{{err: fmt.Errorf("driver detail %s: %w", sensitiveDetail, context.Canceled)}},
+				}
+				db := scriptedDBFor(t, script, dialect)
+
+				_, err := db.DeleteExpiredOrInvalidatedRememberedBrowsers(ctx, nil, now)
+				require.ErrorIs(t, err, context.Canceled)
+				assert.NotContains(t, fmt.Sprintf("%+v", err), sensitiveDetail)
+			})
+		}
+	})
+}

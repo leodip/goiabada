@@ -175,6 +175,65 @@ const (
 	recordRememberedBrowserLastUsedMySQL    = "UPDATE remembered_browsers SET last_used_at = ? WHERE user_id = ? AND management_id = ? AND (last_used_at IS NULL OR last_used_at < ?)"
 	recordRememberedBrowserLastUsedPostgres = "UPDATE remembered_browsers SET last_used_at = $1 WHERE user_id = $2 AND management_id = $3 AND (last_used_at IS NULL OR last_used_at < $4)"
 	recordRememberedBrowserLastUsedMSSQL    = "UPDATE remembered_browsers SET last_used_at = @p1 WHERE user_id = @p2 AND management_id = @p3 AND DATALENGTH(management_id) = DATALENGTH(@p3) AND (last_used_at IS NULL OR last_used_at < @p4)"
+
+	// Cleanup sweep statements (#1169 decision 8): MySQL, PostgreSQL, and SQL Server delete
+	// expired (expires_at <= now at UTC microsecond precision) and invalidated rows in one
+	// statement. On SQLite, text timestamp comparisons can misorder whole-second vs fractional
+	// instants, so invalidated rows are deleted via SQL and remaining rows are compared against
+	// nowUTC in Go before batched deletion by id.
+	deleteInvalidatedRememberedBrowsersSQLite = "DELETE FROM remembered_browsers " +
+		"WHERE NOT EXISTS (" +
+		"SELECT 1 FROM users " +
+		"WHERE users.id = remembered_browsers.user_id " +
+		"AND users.enabled = ? " +
+		"AND users.otp_enabled = ? " +
+		"AND users.otp_secret_encrypted IS NOT NULL " +
+		"AND LENGTH(users.otp_secret_encrypted) > 0 " +
+		"AND users.otp_consecutive_failures < ? " +
+		"AND users.auth_state_generation = remembered_browsers.auth_state_generation " +
+		"AND users.otp_config_generation = remembered_browsers.otp_config_generation" +
+		")"
+	selectRememberedBrowserExpiriesForSweepSQLite     = "SELECT id, expires_at FROM remembered_browsers ORDER BY id"
+	deleteRememberedBrowsersWhereSQLite               = "DELETE FROM remembered_browsers WHERE "
+	deleteExpiredOrInvalidatedRememberedBrowsersMySQL = "DELETE FROM remembered_browsers " +
+		"WHERE expires_at <= ? " +
+		"OR NOT EXISTS (" +
+		"SELECT 1 FROM users " +
+		"WHERE users.id = remembered_browsers.user_id " +
+		"AND users.enabled = ? " +
+		"AND users.otp_enabled = ? " +
+		"AND users.otp_secret_encrypted IS NOT NULL " +
+		"AND OCTET_LENGTH(users.otp_secret_encrypted) > 0 " +
+		"AND users.otp_consecutive_failures < ? " +
+		"AND users.auth_state_generation = remembered_browsers.auth_state_generation " +
+		"AND users.otp_config_generation = remembered_browsers.otp_config_generation" +
+		")"
+	deleteExpiredOrInvalidatedRememberedBrowsersPostgres = "DELETE FROM remembered_browsers " +
+		"WHERE expires_at <= $1 " +
+		"OR NOT EXISTS (" +
+		"SELECT 1 FROM users " +
+		"WHERE users.id = remembered_browsers.user_id " +
+		"AND users.enabled = $2 " +
+		"AND users.otp_enabled = $3 " +
+		"AND users.otp_secret_encrypted IS NOT NULL " +
+		"AND OCTET_LENGTH(users.otp_secret_encrypted) > 0 " +
+		"AND users.otp_consecutive_failures < $4 " +
+		"AND users.auth_state_generation = remembered_browsers.auth_state_generation " +
+		"AND users.otp_config_generation = remembered_browsers.otp_config_generation" +
+		")"
+	deleteExpiredOrInvalidatedRememberedBrowsersMSSQL = "DELETE FROM remembered_browsers " +
+		"WHERE expires_at <= @p1 " +
+		"OR NOT EXISTS (" +
+		"SELECT 1 FROM users " +
+		"WHERE users.id = remembered_browsers.user_id " +
+		"AND users.enabled = @p2 " +
+		"AND users.otp_enabled = @p3 " +
+		"AND users.otp_secret_encrypted IS NOT NULL " +
+		"AND DATALENGTH(users.otp_secret_encrypted) > 0 " +
+		"AND users.otp_consecutive_failures < @p4 " +
+		"AND users.auth_state_generation = remembered_browsers.auth_state_generation " +
+		"AND users.otp_config_generation = remembered_browsers.otp_config_generation" +
+		")"
 )
 
 // sanitizedSQLError strips driver-specific details (such as duplicate-key values echoed by MySQL
@@ -575,4 +634,101 @@ func (d *Database) RecordRememberedBrowserLastUsedAt(ctx context.Context, tx *sq
 		return false, d.sanitizeRememberedBrowserError(err, "unable to read updated remembered browser count")
 	}
 	return rowsAffected > 0, nil
+}
+
+func (d *Database) loadExpiredRememberedBrowserIDsSQLite(ctx context.Context, tx *sql.Tx, nowUTC time.Time) ([]int64, error) {
+	rows, err := d.QuerySQL(ctx, tx, selectRememberedBrowserExpiriesForSweepSQLite)
+	if err != nil {
+		return nil, d.sanitizeRememberedBrowserError(err, "unable to read remembered browser expiries for sweep")
+	}
+	defer func() { _ = rows.Close() }()
+
+	var expiredIDs []int64
+	for rows.Next() {
+		var id int64
+		var expiresAt time.Time
+		if scanErr := rows.Scan(&id, &expiresAt); scanErr != nil {
+			return nil, d.sanitizeRememberedBrowserError(scanErr, "unable to scan remembered browser expiry for sweep")
+		}
+		if !expiresAt.UTC().Truncate(time.Microsecond).After(nowUTC) {
+			expiredIDs = append(expiredIDs, id)
+		}
+	}
+	if rowsErr := rows.Err(); rowsErr != nil {
+		return nil, d.sanitizeRememberedBrowserError(rowsErr, "unable to iterate remembered browser expiries for sweep")
+	}
+	return expiredIDs, nil
+}
+
+func (d *Database) deleteExpiredOrInvalidatedRememberedBrowsersSQLite(ctx context.Context, tx *sql.Tx, nowUTC time.Time) (int64, error) {
+	result, err := d.ExecSQL(ctx, tx, deleteInvalidatedRememberedBrowsersSQLite,
+		true, true, int64(record.OTPConsecutiveFailureLimit))
+	if err != nil {
+		return 0, d.sanitizeRememberedBrowserError(err, "unable to delete invalidated remembered browsers")
+	}
+	total, err := result.RowsAffected()
+	if err != nil {
+		return 0, d.sanitizeRememberedBrowserError(err, "unable to read deleted remembered browsers count")
+	}
+
+	expiredIDs, err := d.loadExpiredRememberedBrowserIDsSQLite(ctx, tx, nowUTC)
+	if err != nil {
+		return 0, err
+	}
+	if len(expiredIDs) == 0 {
+		return total, nil
+	}
+
+	err = forEachIDBatch(expiredIDs, func(batch []int64) error {
+		query := deleteRememberedBrowsersWhereSQLite + inList(data.SQLite, "id", 1, len(batch))
+		batchResult, execErr := d.ExecSQL(ctx, tx, query, int64Args(batch)...)
+		if execErr != nil {
+			return d.sanitizeRememberedBrowserError(execErr, "unable to delete expired remembered browsers")
+		}
+		affected, countErr := batchResult.RowsAffected()
+		if countErr != nil {
+			return d.sanitizeRememberedBrowserError(countErr, "unable to read deleted remembered browsers count")
+		}
+		total += affected
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return total, nil
+}
+
+func (d *Database) DeleteExpiredOrInvalidatedRememberedBrowsers(ctx context.Context, tx *sql.Tx, now time.Time) (int64, error) {
+	if now.IsZero() {
+		return 0, errs.New("can't sweep remembered browsers with zero now")
+	}
+
+	nowUTC := now.UTC().Truncate(time.Microsecond)
+	failureLimit := int64(record.OTPConsecutiveFailureLimit)
+
+	var result sql.Result
+	var err error
+	switch d.Dialect {
+	case data.SQLite:
+		return d.deleteExpiredOrInvalidatedRememberedBrowsersSQLite(ctx, tx, nowUTC)
+	case data.MySQL:
+		result, err = d.ExecSQL(ctx, tx, deleteExpiredOrInvalidatedRememberedBrowsersMySQL,
+			nowUTC, true, true, failureLimit)
+	case data.Postgres:
+		result, err = d.ExecSQL(ctx, tx, deleteExpiredOrInvalidatedRememberedBrowsersPostgres,
+			nowUTC, true, true, failureLimit)
+	case data.MSSQL:
+		result, err = d.ExecSQL(ctx, tx, deleteExpiredOrInvalidatedRememberedBrowsersMSSQL,
+			nowUTC, true, true, failureLimit)
+	default:
+		return 0, errs.Errorf("unsupported dialect %q for sweeping remembered browsers", d.Dialect)
+	}
+	if err != nil {
+		return 0, d.sanitizeRememberedBrowserError(err, "unable to delete expired or invalidated remembered browsers")
+	}
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return 0, d.sanitizeRememberedBrowserError(err, "unable to read deleted remembered browsers count")
+	}
+	return rowsAffected, nil
 }
