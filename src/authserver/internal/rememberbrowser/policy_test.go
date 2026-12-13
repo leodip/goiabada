@@ -1173,6 +1173,55 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 			want: Decision{Allowed: false, Reason: ReasonOTPConfigGenerationMismatch, LifetimeDays: 0},
 		},
 		{
+			name: "Offer denied when PasswordAuthStateGeneration is nil (legacy attempt)",
+			build: func() EvaluationInput {
+				in := baseOfferInput()
+				in.AuthContext.PasswordAuthStateGeneration = nil
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonAuthStateGenerationMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "Offer denied when PasswordOTPConfigGeneration is nil (legacy attempt)",
+			build: func() EvaluationInput {
+				in := baseOfferInput()
+				in.AuthContext.PasswordOTPConfigGeneration = nil
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonOTPConfigGenerationMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "Offer denied when PasswordOTPConfigGeneration moved even if level 2 OTPConfigGeneration was updated",
+			build: func() EvaluationInput {
+				in := baseOfferInput()
+				in.User.OTPConfigGeneration++
+				updated := in.User.OTPConfigGeneration
+				in.AuthContext.OTPConfigGeneration = &updated
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonOTPConfigGenerationMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "NewSkip denied when PasswordOTPConfigGeneration moved even if level 2 OTPConfigGeneration was updated",
+			build: func() EvaluationInput {
+				in := baseNewSkipInput()
+				in.User.OTPConfigGeneration++
+				updated := in.User.OTPConfigGeneration
+				in.AuthContext.OTPConfigGeneration = &updated
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonOTPConfigGenerationMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "Create denied when PasswordAuthStateGeneration is nil (legacy attempt)",
+			build: func() EvaluationInput {
+				in := baseCreateInput()
+				in.AuthContext.PasswordAuthStateGeneration = nil
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonAuthStateGenerationMismatch, LifetimeDays: 0},
+		},
+		{
 			name: "Offer denied when ceremony carries prior skip marker",
 			build: func() EvaluationInput {
 				in := baseOfferInput()

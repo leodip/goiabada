@@ -77,6 +77,60 @@ func TestBrowserSession_SaveAuthContextReturnsTheStoresRefusal(t *testing.T) {
 	require.ErrorIs(t, err, ceremony.ErrCeremonyReplaced)
 }
 
+func TestBrowserSession_SaveAuthContextIfExpectedCarriesTheHandlersWriterAndRequest(t *testing.T) {
+	ceremonyStore := handlersmocks.NewCeremonyStore(t)
+	rr := httptest.NewRecorder()
+	req := adapterRequest()
+	authContext := ceremony.NewAuthContext(ceremony.Request{CeremonyID: testCeremonyID})
+	authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+	expected := ceremony.RememberBrowserExpectation{
+		CeremonyID: testCeremonyID,
+		Stage:      ceremony.AuthStateLevel2OTP,
+		Kind:       ceremony.RememberBrowserWorkOffer,
+		Key:        "offer-1",
+		Revision:   "rev-1",
+	}
+
+	ceremonyStore.On("SaveAuthContextIfExpected", theWriter(rr), theRequest(req), expected, authContext).
+		Run(func(args mock.Arguments) {
+			assert.Equal(t, "this request", requestKeyValue(args.Get(1).(*http.Request)))
+		}).Return(ceremony.ErrCeremonyReplaced).Once()
+
+	err := newBrowserSession(rr, req, ceremonyStore).SaveAuthContextIfExpected(expected, authContext)
+
+	require.ErrorIs(t, err, ceremony.ErrCeremonyReplaced)
+	ceremonyStore.AssertExpectations(t)
+}
+
+func TestBrowserSession_ConsumeRememberedBrowserWorkCarriesTheHandlersWriterAndRequest(t *testing.T) {
+	ceremonyStore := handlersmocks.NewCeremonyStore(t)
+	rr := httptest.NewRecorder()
+	req := adapterRequest()
+	expected := ceremony.RememberBrowserExpectation{
+		CeremonyID: testCeremonyID,
+		Stage:      ceremony.AuthStateAuthenticationCompleted,
+		Kind:       ceremony.RememberBrowserWorkOptIn,
+		Key:        "offer-1",
+		Revision:   "rev-2",
+	}
+	want := ceremony.ConsumedRememberedBrowserWork{
+		Kind:         ceremony.RememberBrowserWorkOptIn,
+		OptIn:        &ceremony.RememberBrowserOptIn{OfferID: "offer-1", DisplayedDays: 14, AcceptedDays: 14},
+		NextRevision: "rev-3",
+	}
+
+	ceremonyStore.On("ConsumeRememberedBrowserWork", theWriter(rr), theRequest(req), expected).
+		Run(func(args mock.Arguments) {
+			assert.Equal(t, "this request", requestKeyValue(args.Get(1).(*http.Request)))
+		}).Return(want, nil).Once()
+
+	got, err := newBrowserSession(rr, req, ceremonyStore).ConsumeRememberedBrowserWork(expected)
+
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+	ceremonyStore.AssertExpectations(t)
+}
+
 func TestBrowserSession_ClearAuthContextCarriesTheHandlersWriterAndRequest(t *testing.T) {
 	ceremonyStore := handlersmocks.NewCeremonyStore(t)
 	rr := httptest.NewRecorder()

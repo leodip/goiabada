@@ -168,7 +168,7 @@ type consentSubmissionDatabase interface {
 // consentSubmissionBrowser is the two browser-session writes ConsentSubmission makes: the save that
 // moves a granted ceremony on or restarts it, and the clear that ends a refused one.
 type consentSubmissionBrowser interface {
-	stepSaver
+	stepTransitionBrowser
 	ceremonyClearer
 }
 

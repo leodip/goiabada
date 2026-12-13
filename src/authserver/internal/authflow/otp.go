@@ -141,14 +141,16 @@ func (o *OTPPrompt) Run(ctx context.Context, browser stepProofBrowser, settings 
 	}
 
 	if user.OTPEnabled {
+		transition := captureRememberedBrowserTransition(authContext)
 		authContext.OTPKeyURL = ""
 		return OTPPromptResult{
 			Form:    OTPCodeForm,
 			Display: display,
-			SaveErr: browser.SaveAuthContext(authContext),
+			SaveErr: saveStepTransition(browser, transition, authContext),
 		}, nil
 	}
 
+	transition := captureRememberedBrowserTransition(authContext)
 	secret, err := otp.SecretFromKeyURL(authContext.OTPKeyURL)
 	if err != nil {
 		keyURL, genErr := o.keyGenerator.GenerateKeyURL(user.Email, settings.AppName)
@@ -173,7 +175,7 @@ func (o *OTPPrompt) Run(ctx context.Context, browser stepProofBrowser, settings 
 		Display:         display,
 		EnrolmentSecret: secret,
 		QRCodeImage:     image,
-		SaveErr:         browser.SaveAuthContext(authContext),
+		SaveErr:         saveStepTransition(browser, transition, authContext),
 	}, nil
 }
 
@@ -191,7 +193,7 @@ type otpSubmissionDatabase interface {
 // a refused code to the rate limiter, end a ceremony whose enrolment was lost, and rotate the browser
 // session's identifier and save the ceremony once a code is accepted.
 type otpSubmissionBrowser interface {
-	stepSaver
+	stepTransitionBrowser
 	sessionRotator
 	ceremonyClearer
 	credentialFailureRecorder
@@ -546,6 +548,7 @@ func (o *OTPSubmission) runCode(ctx context.Context, browser otpSubmissionBrowse
 		"user_id": user.ID,
 	})
 
+	transition := captureRememberedBrowserTransition(authContext)
 	authContext.RecordOTPVerified(nowUTC(o.now), verifiedGeneration, enrolled)
 
 	result.Answer = OTPAccepted
@@ -559,7 +562,7 @@ func (o *OTPSubmission) runCode(ctx context.Context, browser otpSubmissionBrowse
 	if result.SaveErr = browser.RegenerateSession(ceremonyID, authContext.UserID); result.SaveErr != nil {
 		return result, nil
 	}
-	result.SaveErr = browser.SaveAuthContext(authContext)
+	result.SaveErr = saveStepTransition(browser, transition, authContext)
 	return result, nil
 }
 
@@ -626,6 +629,7 @@ func (o *OTPSubmission) runRecoveryCode(ctx context.Context, browser otpSubmissi
 	result.NoticeTo = used.Current
 	result.NoticeRecoveryCodesLeft = used.Remaining
 
+	transition := captureRememberedBrowserTransition(authContext)
 	authContext.RecordRecoveryCodeVerified(nowUTC(o.now), user.OTPConfigGeneration)
 
 	result.Answer = OTPAccepted
@@ -633,7 +637,7 @@ func (o *OTPSubmission) runRecoveryCode(ctx context.Context, browser otpSubmissi
 	if result.SaveErr = browser.RegenerateSession(ceremonyID, authContext.UserID); result.SaveErr != nil {
 		return result, nil
 	}
-	result.SaveErr = browser.SaveAuthContext(authContext)
+	result.SaveErr = saveStepTransition(browser, transition, authContext)
 	return result, nil
 }
 

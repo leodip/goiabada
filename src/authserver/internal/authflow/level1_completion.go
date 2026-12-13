@@ -165,6 +165,7 @@ func (o *Level1Completion) Run(ctx context.Context, browser level1CompletionBrow
 		return Level1CompletionResult{}, err
 	}
 
+	transition := captureRememberedBrowserTransition(authContext)
 	nextStep := "/auth/completed"
 	authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
 	if stepUp != ceremony.StepUpNone {
@@ -173,6 +174,6 @@ func (o *Level1Completion) Run(ctx context.Context, browser level1CompletionBrow
 	}
 	return Level1CompletionResult{
 		NextStep: nextStep,
-		SaveErr:  browser.SaveAuthContext(authContext),
+		SaveErr:  saveStepTransition(browser, transition, authContext),
 	}, nil
 }

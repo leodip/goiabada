@@ -190,10 +190,11 @@ func (s *KeepSignedInSubmission) Run(ctx context.Context, browser stepProofBrows
 		}, nil
 	}
 
+	transition := captureRememberedBrowserTransition(authContext)
 	authContext.RecordKeepSignedInAnswer(answer)
 	return KeepSignedInSubmissionResult{
 		NextStep: "/auth/completed",
-		SaveErr:  browser.SaveAuthContext(authContext),
+		SaveErr:  saveStepTransition(browser, transition, authContext),
 	}, nil
 }
 

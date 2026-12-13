@@ -61,6 +61,12 @@ type adminTestBrowser struct {
 func (b *adminTestBrowser) SaveAuthContext(ac *ceremony.AuthContext) error {
 	return b.store.SaveAuthContext(b.w, b.r, ac)
 }
+func (b *adminTestBrowser) SaveAuthContextIfExpected(expected ceremony.RememberBrowserExpectation, ac *ceremony.AuthContext) error {
+	return b.store.SaveAuthContextIfExpected(b.w, b.r, expected, ac)
+}
+func (b *adminTestBrowser) ConsumeRememberedBrowserWork(expected ceremony.RememberBrowserExpectation) (ceremony.ConsumedRememberedBrowserWork, error) {
+	return b.store.ConsumeRememberedBrowserWork(b.w, b.r, expected)
+}
 func (b *adminTestBrowser) ClearAuthContext(id string) error {
 	return b.store.ClearAuthContext(b.w, b.r, id)
 }

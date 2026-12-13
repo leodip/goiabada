@@ -33,7 +33,7 @@ type stepProofDatabase interface {
 // account is disabled: saving the restarted ceremony towards /auth/level1, or clearing the ceremony
 // before answering access_denied.
 type stepProofBrowser interface {
-	stepSaver
+	stepTransitionBrowser
 	ceremonyClearer
 }
 
@@ -234,13 +234,14 @@ func checkStepSession(
 
 // restartStepProof logs the warning naming the reason and the user by id only, discards the
 // attempt with AuthContext.Restart, and saves the ceremony towards /auth/level1.
-func restartStepProof(ctx context.Context, browser stepSaver, authContext *ceremony.AuthContext, reason string) stepProofResult {
+func restartStepProof(ctx context.Context, browser stepTransitionBrowser, authContext *ceremony.AuthContext, reason string) stepProofResult {
 	slog.WarnContext(ctx, "the sign-in proof no longer stands, restarting level 1",
 		"reason", reason,
 		"user_id", authContext.UserID)
+	transition := captureRememberedBrowserTransition(authContext)
 	authContext.Restart()
 	return stepProofResult{
 		Restart: true,
-		SaveErr: browser.SaveAuthContext(authContext),
+		SaveErr: saveStepTransition(browser, transition, authContext),
 	}
 }

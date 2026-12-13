@@ -181,6 +181,28 @@ type AuthContext struct {
 	// Absent from a context written by an older binary it unmarshals as nil; an in-flight ceremony
 	// from an older binary that already carries true or false skips the question.
 	KeepSignedIn *bool `json:"KeepSignedIn"`
+	// PasswordAuthStateGeneration is the user's auth_state_generation captured at password
+	// verification, kept distinct from session adoption. Absent from an older binary it unmarshals
+	// as nil, conferring no remembered-browser exception (#1172 decision 3).
+	PasswordAuthStateGeneration *int64 `json:"PasswordAuthStateGeneration"`
+	// PasswordOTPConfigGeneration is the user's otp_config_generation captured at password
+	// verification, kept distinct from later level 2 capture and promotion (#1172 decision 3).
+	// Absent from an older binary it unmarshals as nil, conferring no remembered-browser exception.
+	PasswordOTPConfigGeneration *int64 `json:"PasswordOtpConfigGeneration"`
+	// RememberBrowserRevision is a fresh random token assigned to each participating attempt before
+	// selection and advanced on every conditional remembered-browser transition (#1172 decision 4).
+	RememberBrowserRevision string `json:"RememberBrowserRevision"`
+	// RememberBrowserOffer is the active offer shown on an eligible OTP form (#1172 decision 3).
+	RememberBrowserOffer *RememberBrowserOffer `json:"RememberBrowserOffer"`
+	// RememberBrowserOptIn is the accepted, single-use pending opt-in waiting to be consumed once
+	// at binding (#1172 decisions 3 and 4).
+	RememberBrowserOptIn *RememberBrowserOptIn `json:"RememberBrowserOptIn"`
+	// RememberBrowserSkip is the single-use provisional skip recorded at level 2 selection waiting
+	// to be consumed once at binding (#1172 decisions 3 and 4).
+	RememberBrowserSkip *RememberBrowserSkip `json:"RememberBrowserSkip"`
+	// RememberBrowserSpent records that pending remembered-browser work in this attempt has already
+	// been consumed at binding (#1172 decision 4).
+	RememberBrowserSpent bool `json:"RememberBrowserSpent"`
 }
 
 func (ac *AuthContext) SetScope(scope string) {
@@ -212,6 +234,10 @@ func (ac *AuthContext) RecordPasswordVerified(user *record.User, now time.Time, 
 	ac.AuthStateGeneration = user.AuthStateGeneration
 	otpConfigGeneration := user.OTPConfigGeneration
 	ac.OTPConfigGeneration = &otpConfigGeneration
+	passwordAuthStateGeneration := user.AuthStateGeneration
+	ac.PasswordAuthStateGeneration = &passwordAuthStateGeneration
+	passwordOTPConfigGeneration := user.OTPConfigGeneration
+	ac.PasswordOTPConfigGeneration = &passwordOTPConfigGeneration
 	ac.AddAuthMethod(oidc.AuthMethodPassword)
 	authenticatedAt := now.UTC()
 	ac.AuthenticatedAt = &authenticatedAt
@@ -220,6 +246,15 @@ func (ac *AuthContext) RecordPasswordVerified(user *record.User, now time.Time, 
 	ac.Level1AuthCompleted = true
 	ac.AuthState = AuthStateLevel1PasswordCompleted
 	ac.KeepSignedIn = keepSignedIn
+	ac.RememberBrowserOffer = nil
+	ac.RememberBrowserOptIn = nil
+	ac.RememberBrowserSkip = nil
+	ac.RememberBrowserSpent = false
+	if ac.request.RememberBrowserMaxDays > 0 {
+		ac.RememberBrowserRevision = NewRememberBrowserToken()
+	} else {
+		ac.RememberBrowserRevision = ""
+	}
 }
 
 // RecordKeepSignedInAnswer records the user's Yes or No answer to the post-authentication
@@ -277,6 +312,7 @@ func (ac *AuthContext) recordSecondFactor(now time.Time, generation int64, metho
 	ac.AuthenticatedAt = &authenticatedAt
 	ac.AuthState = AuthStateAuthenticationCompleted
 	ac.OTPKeyURL = ""
+	ac.RememberBrowserOffer = nil
 }
 
 // AdoptSession records that this ceremony reuses userSession rather than authenticating: the user,
@@ -334,6 +370,13 @@ func (ac *AuthContext) Restart() {
 	ac.AdoptedSessionAuthTime = nil
 	ac.RecoveryCodes = nil
 	ac.KeepSignedIn = nil
+	ac.PasswordAuthStateGeneration = nil
+	ac.PasswordOTPConfigGeneration = nil
+	ac.RememberBrowserRevision = ""
+	ac.RememberBrowserOffer = nil
+	ac.RememberBrowserOptIn = nil
+	ac.RememberBrowserSkip = nil
+	ac.RememberBrowserSpent = false
 }
 
 // AddAuthMethod records a completed factor on AuthMethods, the space-separated list that becomes

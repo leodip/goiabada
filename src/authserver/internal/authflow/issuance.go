@@ -49,7 +49,7 @@ type issuedTokens interface {
 // issuanceBrowser is every browser-session write Issuance makes: the restart's save and the clear
 // that ends the ceremony. The handler's per-request adapter satisfies it.
 type issuanceBrowser interface {
-	stepSaver
+	stepTransitionBrowser
 	ceremonyClearer
 }
 
@@ -469,8 +469,9 @@ func (o *Issuance) refuseUnusableSession(ctx context.Context, browser issuanceBr
 		slog.WarnContext(ctx, "the session backing this ceremony is gone, restarting level 1 instead of issuing a code",
 			"session_identifier", sessionIdentifier)
 	}
+	transition := captureRememberedBrowserTransition(authContext)
 	authContext.Restart()
-	return IssuanceResult{NextStep: "/auth/level1", SaveErr: browser.SaveAuthContext(authContext)}
+	return IssuanceResult{NextStep: "/auth/level1", SaveErr: saveStepTransition(browser, transition, authContext)}
 }
 
 // issueCode is the authorization code arm. In order:

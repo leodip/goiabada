@@ -767,10 +767,15 @@ func checkAttemptPasswordProof(in EvaluationInput) Reason {
 	if !in.AuthContext.Level1AuthCompleted {
 		return ReasonPasswordNotVerifiedInAttempt
 	}
-	if in.AuthContext.AuthStateGeneration != in.User.AuthStateGeneration {
+	if in.AuthContext.PasswordAuthStateGeneration == nil ||
+		*in.AuthContext.PasswordAuthStateGeneration != in.User.AuthStateGeneration ||
+		in.AuthContext.AuthStateGeneration != in.User.AuthStateGeneration {
 		return ReasonAuthStateGenerationMismatch
 	}
-	if in.AuthContext.OTPConfigGeneration == nil || *in.AuthContext.OTPConfigGeneration != in.User.OTPConfigGeneration {
+	if in.AuthContext.PasswordOTPConfigGeneration == nil ||
+		*in.AuthContext.PasswordOTPConfigGeneration != in.User.OTPConfigGeneration ||
+		in.AuthContext.OTPConfigGeneration == nil ||
+		*in.AuthContext.OTPConfigGeneration != in.User.OTPConfigGeneration {
 		return ReasonOTPConfigGenerationMismatch
 	}
 	if in.AuthContext.PasswordProofExpired(in.Now) {

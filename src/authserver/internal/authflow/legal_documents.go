@@ -65,6 +65,12 @@ func routeBoundCeremony(ctx context.Context, database consentReader, scopes scop
 // client's error, and the save's or the clear's failure.
 func moveBoundCeremonyOn(answer afterBindingAnswer, browser legalAcceptanceBrowser,
 	authContext *ceremony.AuthContext, client *record.Client) (string, *ClientError, error) {
+	return moveBoundCeremonyOnWithSave(answer, browser, authContext, client, browser.SaveAuthContext)
+}
+
+func moveBoundCeremonyOnWithSave(answer afterBindingAnswer, browser ceremonyClearer,
+	authContext *ceremony.AuthContext, client *record.Client,
+	save func(*ceremony.AuthContext) error) (string, *ClientError, error) {
 
 	switch answer {
 	case afterBindingNoScope:
@@ -73,16 +79,16 @@ func moveBoundCeremonyOn(answer afterBindingAnswer, browser legalAcceptanceBrows
 			browser.ClearAuthContext(authContext.Request().CeremonyID)
 	case afterBindingConsent:
 		authContext.AuthState = ceremony.AuthStateRequiresConsent
-		return "/auth/consent", nil, browser.SaveAuthContext(authContext)
+		return "/auth/consent", nil, save(authContext)
 	default:
 		authContext.AuthState = ceremony.AuthStateReadyToIssueCode
-		return "/auth/issue", nil, browser.SaveAuthContext(authContext)
+		return "/auth/issue", nil, save(authContext)
 	}
 }
 
 // legalAcceptanceBrowser is the two browser-session writes a bound ceremony makes on its way on: the
 // save that moves it to its next step, and the clear that ends a refused one.
 type legalAcceptanceBrowser interface {
-	stepSaver
+	stepTransitionBrowser
 	ceremonyClearer
 }

@@ -27,6 +27,10 @@ func (b *fakeOTPSubmissionBrowser) SaveAuthContext(*ceremony.AuthContext) error 
 	return nil
 }
 
+func (b *fakeOTPSubmissionBrowser) SaveAuthContextIfExpected(ceremony.RememberBrowserExpectation, *ceremony.AuthContext) error {
+	return nil
+}
+
 func (b *fakeOTPSubmissionBrowser) ClearAuthContext(string) error {
 	return nil
 }

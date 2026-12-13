@@ -1342,18 +1342,19 @@ trusted policy inputs (#1172 decisions 1 and 11), the stored policy and side-eff
   when present, and an already enrolled usable TOTP (`OTPEnabled`, non-empty `OTPSecretEncrypted`,
   `!OTPAuthenticatorDisabled()`, and no required setup or pending `OTPKeyURL`):
   - `PurposeOffer`: at `level2_otp` after this attempt verified the user's password
-    (`Level1AuthCompleted`, matching `UserID`, `AuthStateGeneration` and `OTPConfigGeneration`,
-    within the 30-minute `PasswordProofMaxAge`, and no prior skip); returns
-    `LifetimeDays = min(frozen, current)`.
+    (`Level1AuthCompleted`, matching `UserID`, `AuthStateGeneration`, `OTPConfigGeneration`,
+    `PasswordAuthStateGeneration` and `PasswordOTPConfigGeneration`, within the 30-minute
+    `PasswordProofMaxAge`, and no prior skip); returns `LifetimeDays = min(frozen, current)`.
   - `PurposeCreate`: that eligible path, deliberate `OptIn` (initially `false`), and trusted
     verification of the already enrolled TOTP (`SecondFactorProofEnrolledTOTP`) at or after
     `PasswordVerifiedAt` (wrong/replayed codes, recovery codes, enrollment, SSO-only step-up,
     prior skips and forged choices deny; AMR strings alone grant nothing); returns
     `LifetimeDays = min(frozen, current)`.
   - `PurposeNewSkip`: post-password attempt state (`level1_password_completed`, `requires_level_2`
-    or `authentication_completed`), this attempt's own valid password and matching generations, and
-    a currently valid trusted entry owned by that user (no checkbox required; a cookie alone cannot
-    sign in or upgrade a `level1` session); returns `LifetimeDays = 0` (no skip renews an entry).
+    or `authentication_completed`), this attempt's own valid password and matching current and
+    original password generations, and a currently valid trusted entry owned by that user (no
+    checkbox required; a cookie alone cannot sign in or upgrade a `level1` session); returns
+    `LifetimeDays = 0` (no skip renews an entry).
   - `PurposeReuse`: no fresh password in this attempt (`!Level1AuthCompleted`), an otherwise
     fitting valid owned `level2_optional` session with non-zero `AuthTime` and matching
     `AuthStateGeneration`/`OTPConfigGeneration` already marked with the exact canonical pair
@@ -1379,6 +1380,55 @@ trusted policy inputs (#1172 decisions 1 and 11), the stored policy and side-eff
   (documented as a private value despite OIDC Core 1.0 section 2's registered-value recommendation,
   because the IANA AMR registry has no exact marker and RFC 8176 sections 2–3 distinguish policy
   satisfied from methods used).
+
+### Ceremony attempt storage and single-use consumption
+- **Password generation snapshots (`PasswordAuthStateGeneration`, `PasswordOTPConfigGeneration`):**
+  additive `*int64` attempt fields on `ceremony.AuthContext` (`json:"PasswordAuthStateGeneration"`,
+  `json:"PasswordOtpConfigGeneration"`) captured by `RecordPasswordVerified` from the user at
+  password verification and never overwritten by later level 2 `OTPConfigGeneration` capture or
+  enrollment promotion (#1172 decision 3). `rememberbrowser.Evaluate`'s `checkAttemptPasswordProof`
+  requires both non-nil snapshots to match the current user alongside `AuthStateGeneration` and
+  `OTPConfigGeneration`, so legacy ceremonies decoded without them or attempts whose authenticator
+  generation moved after password verification confer no remembered-browser exception.
+- **Tagged attempt fields and opaque skip carrier:** `RememberBrowserRevision`,
+  `RememberBrowserOffer`, `RememberBrowserOptIn`, `RememberBrowserSkip`, and `RememberBrowserSpent`
+  are additive explicitly JSON-tagged attempt fields encoded flat in the ceremony JSON, preserving
+  all existing keys and adding no `AuthState`. `AuthContext.Restart()` clears all of them and both
+  password-generation pointers while leaving the immutable `Request` intact.
+  - `RememberBrowserOffer` stores a fresh random `OfferID` and bounded `DisplayedDays`
+    (`min(frozen, current)` in 1–90), matched in constant time and cleared when leaving OTP
+    (`RecordOTPVerified`, `RecordRecoveryCodeVerified`).
+  - `RememberBrowserOptIn` carries `OfferID`, bounded `DisplayedDays` and `AcceptedDays`,
+    `ProofKind` (`password_and_existing_totp`), UTC `PasswordVerifiedAt` and `OTPVerifiedAt` (at or
+    after `PasswordVerifiedAt`), and both password generations as `*int64` (distinguishing explicit
+    `0` from absent `nil`). `BoundedLifetimeDays` returns
+    `min(frozen, displayed, accepted, lockedCurrent)` so a later policy increase cannot outgrow
+    what the user saw.
+  - `RememberBrowserSkip` pairs a fresh server-only random `AttemptID` with
+    `ceremony.OpaqueSkipReference`, an immutable JSON object carrier for #1169's
+    `rememberedbrowser.SkipReference` that avoids a `ceremony`/`rememberedbrowser` package cycle,
+    redacts to `[redacted]` across formatting and `slog`, fails closed on `null` or non-object
+    JSON, and never persists cookie secrets, digests, or OTP codes.
+- **Conditional transitions and single-use consumption (`ceremony.Store`, `handlers.CeremonyStore`,
+  `handlers.browserSession`):** `RecordPasswordVerified` assigns a fresh random
+  `RememberBrowserRevision` when `Request.RememberBrowserMaxDays > 0`, and `Restart()` resets it to
+  `""` so a post-restart attempt never reuses an earlier revision (#1172 decision 4). When a
+  ceremony carries remembered-browser tracking or state, `authflow` saves transitions across level 1
+  completion, level 2 selection, OTP, Stay signed in, completion, and restart through
+  `SaveAuthContextIfExpected` instead of `SaveAuthContext`. Inside `ChangeAndSave` on every retry,
+  `SaveAuthContextIfExpected` verifies `CeremonyID`, expected prior `AuthState`,
+  `RememberBrowserWorkKind` (`none`, `offer`, `opt_in`, `skip`, `spent`), key (`OfferID` for offers
+  and pending opt-ins, `AttemptID` for pending skips, empty for `none` and `spent`), and
+  `RememberBrowserRevision` against the fresh browser-session record, advancing the revision on
+  non-restart transitions so stale saves are refused even after a stage returns to an earlier value
+  (such as returning to `authentication_completed` after Stay signed in).
+  `ConsumeRememberedBrowserWork` runs those same checks at `authentication_completed`, validates
+  the fresh pending opt-in or skip against the ceremony, atomically clears the pending payload,
+  marks `RememberBrowserSpent = true`, and advances the revision so only one concurrent completion
+  can bind and advance or fall back. Every failed conditional write or duplicate completion answers
+  `ceremony.ErrCeremonyReplaced` with nothing written; unrelated held ceremonies and `#579`'s
+  ordinary `SaveAuthContext` behavior for non-participating ceremonies and post-completion steps
+  (such as double-submitted consent forms) remain unchanged.
 
 ### Cookie adapter and HTTPS trust boundary
 - **Public HTTPS boundary**: `handlers.NewRememberedBrowserCookie(secure)` takes the configured

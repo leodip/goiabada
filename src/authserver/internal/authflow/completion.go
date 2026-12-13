@@ -86,7 +86,8 @@ type logoutTokenSender interface {
 // ceremony, and otherwise answer ceremony.ErrCeremonyReplaced and write nothing (#579); the device
 // cookie is written once the create arm has bound its session.
 type completionBrowser interface {
-	stepSaver
+	stepTransitionBrowser
+	rememberedBrowserWorkConsumer
 	ceremonyClearer
 	// sessionRotator is the reuse arm's rotation.
 	sessionRotator
@@ -316,10 +317,11 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 			return CompletionResult{}, permErr
 		}
 		if !holdsAdmin {
+			transition := captureRememberedBrowserTransition(authContext)
 			authContext.AuthState = ceremony.AuthStateRequiresKeepSignedIn
 			return CompletionResult{
 				NextStep: keepSignedInStep,
-				SaveErr:  browser.SaveAuthContext(authContext),
+				SaveErr:  saveStepTransition(browser, transition, authContext),
 			}, nil
 		}
 		resolved := keepSignedInForPasswordEntry(settings.KeepSignedIn, authContext.KeepSignedIn, true)
@@ -402,6 +404,7 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 	if err != nil {
 		return CompletionResult{}, err
 	}
+	completionTransition := captureRememberedBrowserTransition(authContext)
 	if answer != afterBindingNoScope {
 		owed, owedErr := o.legalDocuments.Owed(ctx, client, user.ID)
 		if owedErr != nil {
@@ -409,10 +412,13 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 		}
 		if len(owed) > 0 {
 			authContext.AuthState = ceremony.AuthStateRequiresLegalAcceptance
-			return CompletionResult{NextStep: "/auth/legal-acceptance", SaveErr: browser.SaveAuthContext(authContext)}, nil
+			return CompletionResult{NextStep: "/auth/legal-acceptance", SaveErr: saveStepTransition(browser, completionTransition, authContext)}, nil
 		}
 	}
-	nextStep, clientError, writeErr := moveBoundCeremonyOn(answer, browser, authContext, client)
+	nextStep, clientError, writeErr := moveBoundCeremonyOnWithSave(answer, browser, authContext, client,
+		func(ac *ceremony.AuthContext) error {
+			return saveStepTransition(browser, completionTransition, ac)
+		})
 	if clientError != nil {
 		return CompletionResult{ClientError: clientError, ClearErr: writeErr}, nil
 	}
@@ -422,9 +428,10 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 // restartCompletion is restart route 1: the attempt is discarded with AuthContext.Restart, so the
 // methods and the user carried in from a session that ended do not reach the session the second pass
 // creates, and the ceremony is saved towards /auth/level1 (#140, #436).
-func restartCompletion(browser stepSaver, authContext *ceremony.AuthContext) CompletionResult {
+func restartCompletion(browser stepTransitionBrowser, authContext *ceremony.AuthContext) CompletionResult {
+	transition := captureRememberedBrowserTransition(authContext)
 	authContext.Restart()
-	return CompletionResult{NextStep: "/auth/level1", SaveErr: browser.SaveAuthContext(authContext)}
+	return CompletionResult{NextStep: "/auth/level1", SaveErr: saveStepTransition(browser, transition, authContext)}
 }
 
 // bindReusedSession is the reuse arm: it binds the ceremony to the session the browser arrived with,

@@ -1050,10 +1050,174 @@ func TestRecordPasswordVerified(t *testing.T) {
 
 			// The capture is a copy: a later change to the user row read here does not reach the
 			// ceremony's snapshot.
+			user.AuthStateGeneration = 9
 			user.OTPConfigGeneration = 6
 			assert.Equal(t, int64(5), *ac.OTPConfigGeneration)
+			require.NotNil(t, ac.PasswordAuthStateGeneration, "password auth generation must be captured distinctly (#1172 decision 3)")
+			assert.Equal(t, int64(3), *ac.PasswordAuthStateGeneration)
+			require.NotNil(t, ac.PasswordOTPConfigGeneration, "password OTP config generation must be captured distinctly (#1172 decision 3)")
+			assert.Equal(t, int64(5), *ac.PasswordOTPConfigGeneration)
 		})
 	}
+
+	t.Run("ParticipatingAttemptGetsFreshRevisionAndRestartNeverReusesIt", func(t *testing.T) {
+		user := &record.User{ID: 42, AuthStateGeneration: 3, OTPConfigGeneration: 5}
+		ac := NewAuthContext(Request{CeremonyID: "ceremony-1", RememberBrowserMaxDays: 30})
+		ac.AuthState = AuthStateLevel1Password
+		ac.RememberBrowserOffer = &RememberBrowserOffer{OfferID: "stale-offer", DisplayedDays: 10}
+		ac.RememberBrowserSpent = true
+
+		ac.RecordPasswordVerified(user, now, nil)
+		rev1 := ac.RememberBrowserRevision
+		assert.NotEmpty(t, rev1, "participating attempt must get a fresh revision before selection")
+		assert.Nil(t, ac.RememberBrowserOffer, "fresh password proof clears stale remembered-browser offer")
+		assert.False(t, ac.RememberBrowserSpent, "fresh password proof clears spent flag")
+
+		// Subsequent level 2 OTPConfigGeneration capture leaves PasswordOTPConfigGeneration untouched.
+		laterGen := int64(9)
+		ac.OTPConfigGeneration = &laterGen
+		require.NotNil(t, ac.PasswordOTPConfigGeneration)
+		assert.Equal(t, int64(5), *ac.PasswordOTPConfigGeneration)
+
+		ac.Restart()
+		assert.Empty(t, ac.RememberBrowserRevision, "Restart clears revision")
+		assert.Nil(t, ac.PasswordAuthStateGeneration, "Restart clears password auth generation")
+		assert.Nil(t, ac.PasswordOTPConfigGeneration, "Restart clears password OTP generation")
+
+		ac.RecordPasswordVerified(user, now.Add(time.Minute), nil)
+		rev2 := ac.RememberBrowserRevision
+		assert.NotEmpty(t, rev2)
+		assert.NotEqual(t, rev1, rev2, "post-restart attempt must never reuse an earlier revision")
+	})
+
+	t.Run("NonParticipatingAttemptLeavesRevisionEmpty", func(t *testing.T) {
+		user := &record.User{ID: 42, AuthStateGeneration: 3, OTPConfigGeneration: 5}
+		ac := NewAuthContext(Request{CeremonyID: "ceremony-1", RememberBrowserMaxDays: 0})
+		ac.AuthState = AuthStateLevel1Password
+
+		ac.RecordPasswordVerified(user, now, nil)
+		assert.Empty(t, ac.RememberBrowserRevision)
+	})
+}
+
+func TestRememberBrowserOfferOptInAndSkipHelpers(t *testing.T) {
+	now := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	user := &record.User{ID: 42, AuthStateGeneration: 3, OTPConfigGeneration: 0}
+
+	t.Run("OfferBoundsAndMatching", func(t *testing.T) {
+		offer, ok := NewRememberBrowserOffer(30, 14)
+		require.True(t, ok)
+		require.NotNil(t, offer)
+		assert.NotEmpty(t, offer.OfferID)
+		assert.Equal(t, 14, offer.DisplayedDays)
+		assert.True(t, offer.Matches(offer.OfferID))
+		assert.False(t, offer.Matches("wrong-offer-id"))
+		assert.False(t, offer.Matches(""))
+
+		offer2, ok := NewRememberBrowserOffer(10, 60)
+		require.True(t, ok)
+		assert.Equal(t, 10, offer2.DisplayedDays, "cannot exceed frozen max days")
+		assert.NotEqual(t, offer.OfferID, offer2.OfferID, "each render mints a fresh random offer ID")
+
+		for _, pair := range [][2]int{{0, 30}, {30, 0}, {91, 30}, {30, 91}, {-1, 10}} {
+			_, badOK := NewRememberBrowserOffer(pair[0], pair[1])
+			assert.Falsef(t, badOK, "invalid bounds %v must fail closed", pair)
+		}
+	})
+
+	t.Run("OptInProofBoundsAndValidation", func(t *testing.T) {
+		ac := NewAuthContext(Request{CeremonyID: "ceremony-1", RememberBrowserMaxDays: 30})
+		ac.RecordPasswordVerified(user, now, nil)
+		ac.AuthState = AuthStateLevel2OTP
+		ac.RememberBrowserOffer = &RememberBrowserOffer{OfferID: "offer-1", DisplayedDays: 14}
+
+		optIn, ok := ac.NewRememberBrowserOptIn(20, RememberBrowserProofKindPasswordAndExistingTOTP, now.Add(time.Minute))
+		require.True(t, ok)
+		require.NotNil(t, optIn)
+		assert.Equal(t, "offer-1", optIn.OfferID)
+		assert.Equal(t, 14, optIn.DisplayedDays)
+		assert.Equal(t, 14, optIn.AcceptedDays, "accepted days bounded by min(frozen, displayed, accepted)")
+		assert.Equal(t, RememberBrowserProofKindPasswordAndExistingTOTP, optIn.ProofKind)
+		assert.Equal(t, now, optIn.PasswordVerifiedAt)
+		assert.Equal(t, now.Add(time.Minute), optIn.OTPVerifiedAt)
+		require.NotNil(t, optIn.AuthStateGeneration)
+		require.NotNil(t, optIn.OTPConfigGeneration)
+		assert.Equal(t, int64(3), *optIn.AuthStateGeneration)
+		assert.Equal(t, int64(0), *optIn.OTPConfigGeneration, "explicit zero generation is valid")
+
+		// Equal OTP and password instant is allowed (OTP at or after password).
+		sameInstantOptIn, ok := ac.NewRememberBrowserOptIn(7, RememberBrowserProofKindPasswordAndExistingTOTP, now)
+		require.True(t, ok)
+		assert.Equal(t, 7, sameInstantOptIn.AcceptedDays)
+
+		// BoundedLifetimeDays computes min(frozen, displayed, accepted, lockedCurrent).
+		days, ok := sameInstantOptIn.BoundedLifetimeDays(30, 60)
+		require.True(t, ok)
+		assert.Equal(t, 7, days, "policy increase cannot outgrow accepted/displayed days")
+		days, ok = sameInstantOptIn.BoundedLifetimeDays(30, 5)
+		require.True(t, ok)
+		assert.Equal(t, 5, days, "locked policy shortening lowers effective days")
+		_, ok = sameInstantOptIn.BoundedLifetimeDays(4, 30)
+		assert.False(t, ok, "displayed/accepted days exceeding immutable frozen ceiling must fail closed")
+
+		// Refusals: OTP before password, wrong proof kind, missing offer, missing password gen, invalid days.
+		_, ok = ac.NewRememberBrowserOptIn(10, RememberBrowserProofKindPasswordAndExistingTOTP, now.Add(-time.Second))
+		assert.False(t, ok, "OTP before password must fail closed")
+		_, ok = ac.NewRememberBrowserOptIn(10, RememberBrowserProofKind("recovery"), now.Add(time.Minute))
+		assert.False(t, ok, "non-enrolled proof kind must fail closed")
+		_, ok = ac.NewRememberBrowserOptIn(0, RememberBrowserProofKindPasswordAndExistingTOTP, now.Add(time.Minute))
+		assert.False(t, ok, "zero accepted days must fail closed")
+
+		acNoGen := *ac
+		acNoGen.PasswordOTPConfigGeneration = nil
+		_, ok = acNoGen.NewRememberBrowserOptIn(10, RememberBrowserProofKindPasswordAndExistingTOTP, now.Add(time.Minute))
+		assert.False(t, ok, "missing password OTP generation must fail closed")
+
+		acNoOffer := *ac
+		acNoOffer.RememberBrowserOffer = nil
+		_, ok = acNoOffer.NewRememberBrowserOptIn(10, RememberBrowserProofKindPasswordAndExistingTOTP, now.Add(time.Minute))
+		assert.False(t, ok, "missing offer must fail closed")
+	})
+
+	t.Run("RecordOTPAndRecoveryCodeClearOfferAndPreservePasswordGenerations", func(t *testing.T) {
+		ac := NewAuthContext(Request{CeremonyID: "ceremony-1", RememberBrowserMaxDays: 30})
+		ac.RecordPasswordVerified(user, now, nil)
+		ac.AuthState = AuthStateLevel2OTP
+		ac.RememberBrowserOffer = &RememberBrowserOffer{OfferID: "offer-1", DisplayedDays: 14}
+
+		ac.RecordOTPVerified(now.Add(time.Minute), 9, true)
+		assert.Nil(t, ac.RememberBrowserOffer, "leaving OTP clears obsolete offer")
+		require.NotNil(t, ac.PasswordOTPConfigGeneration)
+		assert.Equal(t, int64(0), *ac.PasswordOTPConfigGeneration, "enrollment promotion does not alter password OTP generation")
+
+		ac2 := NewAuthContext(Request{CeremonyID: "ceremony-2", RememberBrowserMaxDays: 30})
+		ac2.RecordPasswordVerified(user, now, nil)
+		ac2.AuthState = AuthStateLevel2OTP
+		ac2.RememberBrowserOffer = &RememberBrowserOffer{OfferID: "offer-2", DisplayedDays: 14}
+
+		ac2.RecordRecoveryCodeVerified(now.Add(time.Minute), 0)
+		assert.Nil(t, ac2.RememberBrowserOffer, "recovery code verification clears obsolete offer")
+	})
+
+	t.Run("SkipConstructorMintsUniqueAttemptIDsAndRejectsEmptyReference", func(t *testing.T) {
+		_, ok := NewRememberBrowserSkip(OpaqueSkipReference{})
+		assert.False(t, ok, "empty reference must fail closed")
+
+		ref, err := NewOpaqueSkipReference(map[string]any{
+			"user_id":               42,
+			"management_id":         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			"auth_state_generation": 3,
+			"otp_config_generation": 0,
+		})
+		require.NoError(t, err)
+		skip1, ok := NewRememberBrowserSkip(ref)
+		require.True(t, ok)
+		skip2, ok := NewRememberBrowserSkip(ref)
+		require.True(t, ok)
+		assert.NotEmpty(t, skip1.AttemptID)
+		assert.NotEqual(t, skip1.AttemptID, skip2.AttemptID, "each selection of the same entry gets a fresh attempt ID")
+		assert.True(t, skip1.Valid())
+	})
 }
 
 // RecordPasswordVerified replaces whatever KeepSignedIn answer an earlier attempt held:

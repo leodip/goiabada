@@ -87,6 +87,16 @@ type CeremonyStore interface {
 	// ceremony.ErrCeremonyReplaced, writing nothing, when the session no longer holds the ceremony
 	// (#257 decision 14).
 	TakeRecoveryCodes(w http.ResponseWriter, r *http.Request, ceremonyID string) ([]string, error)
+	// SaveAuthContextIfExpected saves authContext only while the fresh browser session still holds
+	// expected's CeremonyID, Stage, remembered-browser Kind, Key, and Revision, advancing the
+	// revision on non-restart transitions (#1172 decision 4).
+	SaveAuthContextIfExpected(w http.ResponseWriter, r *http.Request,
+		expected ceremony.RememberBrowserExpectation, authContext *ceremony.AuthContext) error
+	// ConsumeRememberedBrowserWork atomically takes matching pending remembered-browser opt-in or
+	// skip work off the ceremony named inside ChangeAndSave, marks the attempt spent, clears the
+	// pending work, and advances the revision (#1172 decision 4).
+	ConsumeRememberedBrowserWork(w http.ResponseWriter, r *http.Request,
+		expected ceremony.RememberBrowserExpectation) (ceremony.ConsumedRememberedBrowserWork, error)
 }
 
 // TokenIssuer redeems a validated grant at the token endpoint, one method per grant. Each owns its

@@ -61,6 +61,20 @@ func (b *browserSession) TakeRecoveryCodes(ceremonyID string) ([]string, error) 
 	return b.ceremonyStore.TakeRecoveryCodes(b.w, b.r, ceremonyID)
 }
 
+// SaveAuthContextIfExpected is CeremonyStore.SaveAuthContextIfExpected, a conditional save for
+// writes affecting remembered-browser work.
+func (b *browserSession) SaveAuthContextIfExpected(expected ceremony.RememberBrowserExpectation,
+	authContext *ceremony.AuthContext) error {
+	return b.ceremonyStore.SaveAuthContextIfExpected(b.w, b.r, expected, authContext)
+}
+
+// ConsumeRememberedBrowserWork is CeremonyStore.ConsumeRememberedBrowserWork, the atomic
+// single-use consume of pending remembered-browser opt-in or skip work at binding.
+func (b *browserSession) ConsumeRememberedBrowserWork(
+	expected ceremony.RememberBrowserExpectation) (ceremony.ConsumedRememberedBrowserWork, error) {
+	return b.ceremonyStore.ConsumeRememberedBrowserWork(b.w, b.r, expected)
+}
+
 // AddAuthContext is CeremonyStore.AddAuthContext, /auth/authorize's save, which starts a ceremony
 // beside the ones the browser session holds.
 func (b *browserSession) AddAuthContext(authContext *ceremony.AuthContext) error {

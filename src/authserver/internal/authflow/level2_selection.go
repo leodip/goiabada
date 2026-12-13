@@ -115,10 +115,11 @@ func (o *Level2Selection) Run(ctx context.Context, browser stepProofBrowser, set
 		return Level2SelectionResult{}, err
 	}
 
+	transition := captureRememberedBrowserTransition(authContext)
 	authContext.AuthState = nextState
 	return Level2SelectionResult{
 		NextStep: nextStep,
-		SaveErr:  browser.SaveAuthContext(authContext),
+		SaveErr:  saveStepTransition(browser, transition, authContext),
 	}, nil
 }
 

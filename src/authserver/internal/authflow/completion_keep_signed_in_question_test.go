@@ -65,6 +65,14 @@ func (b *spyCompletionBrowser) SaveAuthContext(ac *ceremony.AuthContext) error {
 	b.saved = &copied
 	return b.saveErr
 }
+func (b *spyCompletionBrowser) SaveAuthContextIfExpected(_ ceremony.RememberBrowserExpectation, ac *ceremony.AuthContext) error {
+	copied := *ac
+	b.saved = &copied
+	return b.saveErr
+}
+func (b *spyCompletionBrowser) ConsumeRememberedBrowserWork(ceremony.RememberBrowserExpectation) (ceremony.ConsumedRememberedBrowserWork, error) {
+	return ceremony.ConsumedRememberedBrowserWork{}, ceremony.ErrCeremonyReplaced
+}
 func (b *spyCompletionBrowser) ClearAuthContext(string) error { return nil }
 func (b *spyCompletionBrowser) RegenerateSession(string, int64) error {
 	b.rotated = true
