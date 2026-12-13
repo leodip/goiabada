@@ -1016,7 +1016,7 @@ func TestHandlePermissionsConfirmPost_SendsExpectedSetCountsAndFingerprintAndCle
 		}),
 	)
 	rec := httptest.NewRecorder()
-	HandlePermissionsConfirmPost(httpHelper, sessStore, apiClient, "https://console.example.com").ServeHTTP(rec, req)
+	HandlePermissionsConfirmPost(httpHelper, sessStore, apiClient, nil, "https://console.example.com").ServeHTTP(rec, req)
 
 	require.Len(t, apiClient.updateCalls, 1)
 	got := apiClient.updateCalls[0]
@@ -1105,7 +1105,7 @@ func TestHandlePermissionsConfirmPost_RoleHoldersChangedRedrawsWithIssueSentence
 		}),
 	)
 	rec1 := httptest.NewRecorder()
-	HandlePermissionsConfirmPost(httpHelper1, sessStore1, apiClient, "https://console.example.com").ServeHTTP(rec1, req1)
+	HandlePermissionsConfirmPost(httpHelper1, sessStore1, apiClient, nil, "https://console.example.com").ServeHTTP(rec1, req1)
 
 	assert.Empty(t, rec1.Header().Get("Location"))
 	bind1 := handlertest.Bind(t, httpHelper1)
@@ -1135,7 +1135,7 @@ func TestHandlePermissionsConfirmPost_RoleHoldersChangedRedrawsWithIssueSentence
 		}),
 	)
 	rec2 := httptest.NewRecorder()
-	HandlePermissionsConfirmPost(httpHelper2, sessStore2, apiClient, "https://console.example.com").ServeHTTP(rec2, req2)
+	HandlePermissionsConfirmPost(httpHelper2, sessStore2, apiClient, nil, "https://console.example.com").ServeHTTP(rec2, req2)
 
 	require.Len(t, apiClient.updateCalls, 2)
 	second := apiClient.updateCalls[1].Req
@@ -1196,7 +1196,7 @@ func TestHandlePermissionsConfirmPost_RoleReachChangedRedrawsWithNewListAndFinge
 			"expectedReachFingerprint": {"fp-stale"},
 		}),
 	)
-	HandlePermissionsConfirmPost(httpHelper, sessStore, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
+	HandlePermissionsConfirmPost(httpHelper, sessStore, apiClient, nil, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
 
 	bind := handlertest.Bind(t, httpHelper)
 	assert.Equal(t, reachChangedSentence, bind["error"])
@@ -1256,7 +1256,7 @@ func TestHandlePermissionsConfirmPost_ConcurrentUpdateAndLastAdministratorAreSho
 					"expectedReachFingerprint": {""},
 				}),
 			)
-			HandlePermissionsConfirmPost(httpHelper, sessStore, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
+			HandlePermissionsConfirmPost(httpHelper, sessStore, apiClient, nil, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
 
 			bind := handlertest.Bind(t, httpHelper)
 			assert.Equal(t, tc.message, bind["error"])
@@ -1306,7 +1306,7 @@ func TestHandlePermissionsConfirmPost_DeletedChosenPermissionRedrawsFromFreshRea
 		}),
 	)
 	rec1 := httptest.NewRecorder()
-	HandlePermissionsConfirmPost(httpHelper1, sessStore1, apiClient, "https://console.example.com").ServeHTTP(rec1, req1)
+	HandlePermissionsConfirmPost(httpHelper1, sessStore1, apiClient, nil, "https://console.example.com").ServeHTTP(rec1, req1)
 
 	assert.Equal(t, http.StatusFound, rec1.Code)
 	revisedDraftID := parseConfirmRedirectDraftID(t, rec1.Header().Get("Location"), "https://console.example.com", 7, "")
@@ -1367,7 +1367,7 @@ func TestHandlePermissionsConfirmPost_DeletedChosenPermissionRedrawsFromFreshRea
 		}),
 	)
 	rec2 := httptest.NewRecorder()
-	HandlePermissionsConfirmPost(httpHelper2, sessStore2, apiClient, "https://console.example.com").ServeHTTP(rec2, req2)
+	HandlePermissionsConfirmPost(httpHelper2, sessStore2, apiClient, nil, "https://console.example.com").ServeHTTP(rec2, req2)
 
 	require.Len(t, apiClient.updateCalls, 2)
 	assert.Equal(t, []int64{201, 202}, apiClient.updateCalls[1].Req.PermissionIDs)
@@ -1407,7 +1407,7 @@ func TestHandlePermissionsConfirmPost_GoneRoleShowsNotFound(t *testing.T) {
 			"expectedReachFingerprint": {""},
 		}),
 	)
-	HandlePermissionsConfirmPost(httpHelper, sessStore, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
+	HandlePermissionsConfirmPost(httpHelper, sessStore, apiClient, nil, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
 }
 
 func TestHandlePermissionsConfirmPost_OlderConfirmationCannotSubmitRevisedDraft(t *testing.T) {
@@ -1488,7 +1488,7 @@ func TestHandlePermissionsConfirmPost_OlderConfirmationCannotSubmitRevisedDraft(
 			}),
 		)
 		recOld := httptest.NewRecorder()
-		HandlePermissionsConfirmPost(httpHelperOld, sessStoreOld, apiClient, "https://console.example.com").ServeHTTP(recOld, reqOld)
+		HandlePermissionsConfirmPost(httpHelperOld, sessStoreOld, apiClient, nil, "https://console.example.com").ServeHTTP(recOld, reqOld)
 
 		assert.Empty(t, apiClient.updateCalls, "confirming an older form must not submit a revised permission list")
 		assert.Equal(t, http.StatusFound, recOld.Code)
@@ -1516,7 +1516,7 @@ func TestHandlePermissionsConfirmPost_OlderConfirmationCannotSubmitRevisedDraft(
 			}),
 		)
 		recNew := httptest.NewRecorder()
-		HandlePermissionsConfirmPost(httpHelperNew, sessStoreNew, apiClient, "https://console.example.com").ServeHTTP(recNew, reqNew)
+		HandlePermissionsConfirmPost(httpHelperNew, sessStoreNew, apiClient, nil, "https://console.example.com").ServeHTTP(recNew, reqNew)
 		require.Len(t, apiClient.updateCalls, 1)
 		assert.Equal(t, []int64{201}, apiClient.updateCalls[0].Req.PermissionIDs)
 		assert.Equal(t, []int64{201, 203}, apiClient.updateCalls[0].Req.ExpectedPermissionIDs)
@@ -1565,7 +1565,7 @@ func TestHandlePermissionsConfirmPost_OlderConfirmationCannotSubmitRevisedDraft(
 			}),
 		)
 		rec1 := httptest.NewRecorder()
-		HandlePermissionsConfirmPost(httpHelper1, sessStore1, apiClient, "https://console.example.com").ServeHTTP(rec1, req1)
+		HandlePermissionsConfirmPost(httpHelper1, sessStore1, apiClient, nil, "https://console.example.com").ServeHTTP(rec1, req1)
 		assert.Equal(t, http.StatusFound, rec1.Code)
 		revisedDraftID := parseConfirmRedirectDraftID(t, rec1.Header().Get("Location"), "https://console.example.com", 7, "")
 		assert.NotEqual(t, originalDraftID, revisedDraftID)
@@ -1590,7 +1590,7 @@ func TestHandlePermissionsConfirmPost_OlderConfirmationCannotSubmitRevisedDraft(
 			}),
 		)
 		recOld := httptest.NewRecorder()
-		HandlePermissionsConfirmPost(httpHelperOld, sessStoreOld, apiClient, "https://console.example.com").ServeHTTP(recOld, reqOld)
+		HandlePermissionsConfirmPost(httpHelperOld, sessStoreOld, apiClient, nil, "https://console.example.com").ServeHTTP(recOld, reqOld)
 
 		require.Len(t, apiClient.updateCalls, 1, "confirming an older form after a POST 404 redraw must not submit the revised draft")
 		assert.Equal(t, http.StatusFound, recOld.Code)
@@ -1681,7 +1681,7 @@ func TestHandlePermissionsPost_LargeValidRoleFitsInSessionBudgetAndOversizedGive
 			}),
 		)
 		recPost := httptest.NewRecorder()
-		HandlePermissionsConfirmPost(httpHelperPost, sessStorePost, apiClient, "https://console.example.com").ServeHTTP(recPost, reqPost)
+		HandlePermissionsConfirmPost(httpHelperPost, sessStorePost, apiClient, nil, "https://console.example.com").ServeHTTP(recPost, reqPost)
 		assert.Equal(t, http.StatusFound, recPost.Code)
 		require.Len(t, apiClient.updateCalls, 1)
 		assert.Equal(t, chosenIDs, apiClient.updateCalls[0].Req.PermissionIDs)
@@ -1797,7 +1797,7 @@ func TestHandlePermissionsPost_LargeValidRoleFitsInSessionBudgetAndOversizedGive
 			}),
 		)
 		recPost := httptest.NewRecorder()
-		HandlePermissionsConfirmPost(httpHelperPost, sessStorePost, apiClient, "https://console.example.com").ServeHTTP(recPost, reqPost)
+		HandlePermissionsConfirmPost(httpHelperPost, sessStorePost, apiClient, nil, "https://console.example.com").ServeHTTP(recPost, reqPost)
 		assert.Equal(t, http.StatusFound, recPost.Code)
 		require.Len(t, apiClient.updateCalls, 1)
 		assert.Len(t, apiClient.updateCalls[0].Req.PermissionIDs, existingCount)
@@ -1971,7 +1971,7 @@ func TestHandlePermissionsPost_LargeValidRoleFitsInSessionBudgetAndOversizedGive
 			}),
 		)
 		recPost := httptest.NewRecorder()
-		HandlePermissionsConfirmPost(httpHelperPost, sessStorePost, apiClient, "https://console.example.com").ServeHTTP(recPost, reqPost)
+		HandlePermissionsConfirmPost(httpHelperPost, sessStorePost, apiClient, nil, "https://console.example.com").ServeHTTP(recPost, reqPost)
 		assert.Equal(t, http.StatusFound, recPost.Code)
 		require.Len(t, apiClient.updateCalls, 1)
 		assert.Equal(t, []int64{survivingID}, apiClient.updateCalls[0].Req.PermissionIDs)
@@ -2010,4 +2010,51 @@ func TestHandlePermissionsPost_LargeValidRoleFitsInSessionBudgetAndOversizedGive
 		assert.NotContains(t, resp["error_description"], "valid JSON")
 		assert.NotEmpty(t, resp["error_description"])
 	})
+}
+
+func TestHandlePermissionsConfirmPost_StepUpMissingSubjectLeavesSessionDraftUntouched(t *testing.T) {
+	sess := sessionstore.NewSession(nil, builtin.AdminConsoleSessionName)
+	draftID := postDraftHelper(t, sess, 7, PermissionsPostInput{
+		PermissionIDs:         []int64{201, 202},
+		ExpectedPermissionIDs: []int64{201},
+	})
+	rawBefore := sess.Values[sessionkeys.RolePermissionsDrafts]
+
+	apiClient := &rolePermissionsFakeAPI{
+		updateErrs: []error{
+			&apiclient.APIError{
+				Code:       "INSUFFICIENT_USER_AUTHENTICATION",
+				Message:    "Sign in again.",
+				StatusCode: http.StatusUnauthorized,
+			},
+		},
+	}
+
+	httpHelper := handlersmocks.NewHTTPHelper(t)
+	handlertest.RefuseInternalServerError(t, httpHelper)
+	handlertest.ExpectRender(httpHelper, "/layouts/no_menu_layout.html", "/sign_in_error.html").Once()
+
+	// Save must NOT be called when the verified ID-token subject is missing.
+	sessStore := sessionstoremocks.NewStore(t)
+	sessStore.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
+
+	req := handlertest.Request(http.MethodPost, "/admin/roles/7/permissions/confirm",
+		jwtWithScope("openid authserver:manage"), // no IDToken -> missing verified subject
+		handlertest.WithPathValue("roleId", "7"),
+		handlertest.WithForm(url.Values{
+			"draft":                    {draftID},
+			"expectedUserCount":        {"2"},
+			"expectedGroupCount":       {"1"},
+			"expectedClientCount":      {"3"},
+			"expectedReachFingerprint": {""},
+		}),
+	)
+	rec := httptest.NewRecorder()
+	HandlePermissionsConfirmPost(httpHelper, sessStore, apiClient, nil, "https://console.example.com").ServeHTTP(rec, req)
+
+	bind := handlertest.Bind(t, httpHelper)
+	assert.Equal(t, http.StatusBadRequest, bind["_httpStatus"])
+	assert.Empty(t, rec.Header().Get("Location"))
+	assert.Equal(t, rawBefore, sess.Values[sessionkeys.RolePermissionsDrafts],
+		"draft in console session must stay untouched when step-up cannot bind a verified subject")
 }

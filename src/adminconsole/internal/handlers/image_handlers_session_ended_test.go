@@ -108,7 +108,7 @@ func TestImageHandlers_AnAdminAPI401IsAnsweredAsTheSessionEnded(t *testing.T) {
 		{
 			name: "HandleProfilePicturePost",
 			handler: func(h handlers.HTTPHelper) http.HandlerFunc {
-				return adminuserhandlers.HandleProfilePicturePost(h, refusingImageAPI{})
+				return adminuserhandlers.HandleProfilePicturePost(h, refusingImageAPI{}, nil, "")
 			},
 			method:     http.MethodPost,
 			upload:     true,
@@ -117,7 +117,7 @@ func TestImageHandlers_AnAdminAPI401IsAnsweredAsTheSessionEnded(t *testing.T) {
 		{
 			name: "HandleProfilePictureDelete",
 			handler: func(h handlers.HTTPHelper) http.HandlerFunc {
-				return adminuserhandlers.HandleProfilePictureDelete(h, refusingImageAPI{})
+				return adminuserhandlers.HandleProfilePictureDelete(h, refusingImageAPI{}, nil, "")
 			},
 			method:     http.MethodDelete,
 			routeParam: [2]string{"userId", "7"},
@@ -125,7 +125,7 @@ func TestImageHandlers_AnAdminAPI401IsAnsweredAsTheSessionEnded(t *testing.T) {
 		{
 			name: "HandleLogoPost",
 			handler: func(h handlers.HTTPHelper) http.HandlerFunc {
-				return adminclienthandlers.HandleLogoPost(h, refusingImageAPI{})
+				return adminclienthandlers.HandleLogoPost(h, refusingImageAPI{}, nil, "")
 			},
 			method:     http.MethodPost,
 			upload:     true,
@@ -134,7 +134,7 @@ func TestImageHandlers_AnAdminAPI401IsAnsweredAsTheSessionEnded(t *testing.T) {
 		{
 			name: "HandleLogoDelete",
 			handler: func(h handlers.HTTPHelper) http.HandlerFunc {
-				return adminclienthandlers.HandleLogoDelete(h, refusingImageAPI{})
+				return adminclienthandlers.HandleLogoDelete(h, refusingImageAPI{}, nil, "")
 			},
 			method:     http.MethodDelete,
 			routeParam: [2]string{"clientId", "3"},

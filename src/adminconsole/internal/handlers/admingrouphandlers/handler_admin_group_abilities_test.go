@@ -354,7 +354,7 @@ func TestHandleDeletePost_AccessRefusalKeepsTypedInputAndBindsCallerCan(t *testi
 		handlertest.WithForm(url.Values{"groupIdentifier": {"admins"}}),
 	)
 
-	HandleDeletePost(httpHelper, apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+	HandleDeletePost(httpHelper, apiClient, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 	bind := handlertest.Bind(t, httpHelper)
 	assert.Equal(t, api.GroupCallerCanResponse{Change: false}, bind["callerCan"])
@@ -408,7 +408,7 @@ func TestHandleDeletePost_StaleClientMemberInsufficientScopeStaysOnPage(t *testi
 		handlertest.WithForm(url.Values{"groupIdentifier": {"warehouse"}}),
 	)
 
-	HandleDeletePost(httpHelper, apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+	HandleDeletePost(httpHelper, apiClient, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 	bind := handlertest.Bind(t, httpHelper)
 	assert.Equal(t, wantCallerCan, bind["callerCan"])

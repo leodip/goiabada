@@ -161,7 +161,7 @@ func TestUserAttributesRemove_StaleOrMalformedURLAnswers404AsJSON(t *testing.T) 
 				userErr:    testCase.userErr,
 				attributes: testCase.attributes,
 			}
-			handler := HandleAttributesRemovePost(httpHelper, apiClient)
+			handler := HandleAttributesRemovePost(httpHelper, apiClient, nil, "")
 			w := httptest.NewRecorder()
 
 			handler.ServeHTTP(w, req)
@@ -246,7 +246,7 @@ func TestHandleAttributesEdit_RefusesAnAttributeOwnedByAnotherUser(t *testing.T)
 				handlertest.WithForm(url.Values{"attributeKey": {"dept"}, "attributeValue": {"hijacked"}}))
 			rec := httptest.NewRecorder()
 
-			HandleAttributesEditPost(httpHelper, apiClient, consoleBaseURL).ServeHTTP(rec, req)
+			HandleAttributesEditPost(httpHelper, apiClient, nil, consoleBaseURL).ServeHTTP(rec, req)
 
 			httpHelper.AssertExpectations(t)
 			assert.Zero(t, apiClient.updates, "must not update another user's attribute")

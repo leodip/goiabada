@@ -42,7 +42,7 @@ func TestAdminUserHandlers_AnAbsentTokenSetIsAnsweredWithTheSentinel(t *testing.
 			return HandleListGet(h, c)
 		}, request(http.MethodGet, "/admin/users")},
 		{"HandleNewPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleNewPost(h, nil, c, consoleBaseURL)
+			return HandleNewPost(h, nil, c, nil, consoleBaseURL)
 		}, request(http.MethodPost, "/admin/users/new",
 			handlertest.WithSettings(&api.PublicSettingsResponse{}),
 			handlertest.WithForm(url.Values{"email": {"jane@example.com"}, "password": {"N3w!word"}}))},
@@ -50,104 +50,104 @@ func TestAdminUserHandlers_AnAbsentTokenSetIsAnsweredWithTheSentinel(t *testing.
 			return HandleDetailsGet(h, nil, c)
 		}, request(http.MethodGet, "/admin/users/42/details", routed)},
 		{"HandleDetailsPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleDetailsPost(h, nil, c, consoleBaseURL)
+			return HandleDetailsPost(h, nil, c, nil, consoleBaseURL)
 		}, request(http.MethodPost, "/admin/users/42/details", routed,
 			handlertest.WithForm(url.Values{"enabled": {"on"}}))},
 		{"HandleProfileGet", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
 			return HandleProfileGet(h, nil, c)
 		}, request(http.MethodGet, "/admin/users/42/profile", routed)},
 		{"HandleProfilePost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleProfilePost(h, nil, c, consoleBaseURL)
+			return HandleProfilePost(h, nil, c, nil, consoleBaseURL)
 		}, request(http.MethodPost, "/admin/users/42/profile", routed,
 			handlertest.WithForm(url.Values{"username": {"jdoe"}}))},
 		{"HandleEmailGet", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
 			return HandleEmailGet(h, nil, c)
 		}, request(http.MethodGet, "/admin/users/42/email", routed)},
 		{"HandleEmailPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleEmailPost(h, nil, c, consoleBaseURL)
+			return HandleEmailPost(h, nil, c, nil, consoleBaseURL)
 		}, request(http.MethodPost, "/admin/users/42/email", routed,
 			handlertest.WithForm(url.Values{"email": {"jane@example.com"}}))},
 		{"HandleAddressGet", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
 			return HandleAddressGet(h, nil, c)
 		}, request(http.MethodGet, "/admin/users/42/address", routed)},
 		{"HandleAddressPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleAddressPost(h, nil, c, consoleBaseURL)
+			return HandleAddressPost(h, nil, c, nil, consoleBaseURL)
 		}, request(http.MethodPost, "/admin/users/42/address", routed, handlertest.WithForm(url.Values{}))},
 		{"HandlePhoneGet", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
 			return HandlePhoneGet(h, nil, c)
 		}, request(http.MethodGet, "/admin/users/42/phone", routed)},
 		{"HandlePhonePost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandlePhonePost(h, nil, c, consoleBaseURL)
+			return HandlePhonePost(h, nil, c, nil, consoleBaseURL)
 		}, request(http.MethodPost, "/admin/users/42/phone", routed,
 			handlertest.WithForm(url.Values{"phoneCountryUniqueId": {"BRA_0"}, "phoneNumber": {"5551234"}}))},
 		{"HandleAuthenticationGet", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
 			return HandleAuthenticationGet(h, nil, c)
 		}, request(http.MethodGet, "/admin/users/42/authentication", routed)},
 		{"HandleAuthenticationPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleAuthenticationPost(h, nil, c, consoleBaseURL)
+			return HandleAuthenticationPost(h, nil, c, nil, consoleBaseURL)
 		}, request(http.MethodPost, "/admin/users/42/authentication", routed, handlertest.WithForm(url.Values{}))},
 		{"HandlePictureGet", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
 			return HandlePictureGet(h, c)
 		}, request(http.MethodGet, "/admin/users/42/picture", routed)},
 		{"HandleProfilePicturePost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleProfilePicturePost(h, c)
+			return HandleProfilePicturePost(h, c, nil, "")
 		}, request(http.MethodPost, "/admin/users/42/picture", routed)},
 		{"HandleProfilePictureDelete", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleProfilePictureDelete(h, c)
+			return HandleProfilePictureDelete(h, c, nil, "")
 		}, request(http.MethodDelete, "/admin/users/42/picture", routed)},
 		{"HandleGroupsGet", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
 			return HandleGroupsGet(h, nil, c)
 		}, request(http.MethodGet, "/admin/users/42/groups", routed)},
 		{"HandleGroupsPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleGroupsPost(h, nil, c)
+			return HandleGroupsPost(h, nil, c, nil, "")
 		}, request(http.MethodPost, "/admin/users/42/groups",
 			append([]handlertest.Option{routed}, jsonBody(`{"assignedGroupsIds":[5]}`)...)...)},
 		{"HandlePermissionsGet", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
 			return HandlePermissionsGet(h, nil, c)
 		}, request(http.MethodGet, "/admin/users/42/permissions", routed)},
 		{"HandlePermissionsPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandlePermissionsPost(h, nil, c)
+			return HandlePermissionsPost(h, nil, c, nil, "")
 		}, request(http.MethodPost, "/admin/users/42/permissions",
 			append([]handlertest.Option{routed}, jsonBody(`{"assignedPermissionsIds":[5]}`)...)...)},
 		{"HandleAttributesGet", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
 			return HandleAttributesGet(h, c)
 		}, request(http.MethodGet, "/admin/users/42/attributes", routed)},
 		{"HandleAttributesRemovePost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleAttributesRemovePost(h, c)
+			return HandleAttributesRemovePost(h, c, nil, "")
 		}, request(http.MethodPost, "/admin/users/42/attributes/21/remove", routed, attribute)},
 		{"HandleAttributesAddGet", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
 			return HandleAttributesAddGet(h, c)
 		}, request(http.MethodGet, "/admin/users/42/attributes/add", routed)},
 		{"HandleAttributesAddPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleAttributesAddPost(h, c, consoleBaseURL)
+			return HandleAttributesAddPost(h, c, nil, consoleBaseURL)
 		}, request(http.MethodPost, "/admin/users/42/attributes/add", routed,
 			handlertest.WithForm(url.Values{"attributeKey": {"k"}, "attributeValue": {"v"}}))},
 		{"HandleAttributesEditGet", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
 			return HandleAttributesEditGet(h, c)
 		}, request(http.MethodGet, "/admin/users/42/attributes/21/edit", routed, attribute)},
 		{"HandleAttributesEditPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleAttributesEditPost(h, c, consoleBaseURL)
+			return HandleAttributesEditPost(h, c, nil, consoleBaseURL)
 		}, request(http.MethodPost, "/admin/users/42/attributes/21/edit", routed, attribute,
 			handlertest.WithForm(url.Values{"attributeKey": {"k"}, "attributeValue": {"v"}}))},
 		{"HandleConnectedClientsGet", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
 			return HandleConnectedClientsGet(h, c)
 		}, request(http.MethodGet, "/admin/users/42/connected-clients", routed)},
 		{"HandleConnectedClientsDisconnectPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleConnectedClientsDisconnectPost(h, c)
+			return HandleConnectedClientsDisconnectPost(h, c, nil, "")
 		}, request(http.MethodPost, "/admin/users/42/connected-clients",
 			append([]handlertest.Option{routed}, jsonBody(`{"clientId":13}`)...)...)},
 		{"HandleSessionsGet", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
 			return HandleSessionsGet(h, c)
 		}, request(http.MethodGet, "/admin/users/42/sessions", routed)},
 		{"HandleSessionsPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleSessionsPost(h, c)
+			return HandleSessionsPost(h, c, nil, "")
 		}, request(http.MethodPost, "/admin/users/42/sessions",
 			append([]handlertest.Option{routed}, jsonBody(`{"userSessionId":31}`)...)...)},
 		{"HandleDeleteGet", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
 			return HandleDeleteGet(h, c)
 		}, request(http.MethodGet, "/admin/users/42/delete", routed)},
 		{"HandleDeletePost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-			return HandleDeletePost(h, c, consoleBaseURL)
+			return HandleDeletePost(h, c, nil, consoleBaseURL)
 		}, request(http.MethodPost, "/admin/users/42/delete", routed, handlertest.WithForm(url.Values{}))},
 	}
 
@@ -188,7 +188,7 @@ func TestAdminUserNewPages_AbsentSettingsAreAnsweredWithTheSentinel(t *testing.T
 		{
 			name: "HandleNewPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleNewPost(h, nil, c, consoleBaseURL)
+				return HandleNewPost(h, nil, c, nil, consoleBaseURL)
 			},
 			// An empty email is refused before the API, so the settings the refusal page draws
 			// from are the first thing the handler needs.

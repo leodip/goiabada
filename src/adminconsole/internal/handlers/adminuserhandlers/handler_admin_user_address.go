@@ -116,6 +116,7 @@ func HandleAddressPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient userAddressPostAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -156,6 +157,10 @@ func HandleAddressPost(
 
 		user, err := apiClient.UpdateUserAddress(r.Context(), jwtInfo.TokenResponse.AccessToken, id, request)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/users/%v/address", id))
+				return
+			}
 			// Handle validation errors by showing them in the form
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(errorMessage string) {
 				// Get user data for form display

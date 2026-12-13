@@ -69,7 +69,7 @@ func TestHandleDetailsPost_TheLastAdministratorRefusalIsShownOnThePage(t *testin
 		handlertest.WithForm(url.Values{}),
 	)
 
-	HandleDetailsPost(httpHelper, nil, &lastAdministratorUserAPIClient{user: user}, "https://console.example.com").
+	HandleDetailsPost(httpHelper, nil, &lastAdministratorUserAPIClient{user: user}, nil, "https://console.example.com").
 		ServeHTTP(httptest.NewRecorder(), req)
 
 	bind := handlertest.Bind(t, httpHelper)
@@ -95,7 +95,7 @@ func TestHandleDeletePost_TheLastAdministratorRefusalIsShownOnThePage(t *testing
 	)
 	rec := httptest.NewRecorder()
 
-	HandleDeletePost(httpHelper, &lastAdministratorUserAPIClient{user: user, groups: groups}, "https://console.example.com").
+	HandleDeletePost(httpHelper, &lastAdministratorUserAPIClient{user: user, groups: groups}, nil, "https://console.example.com").
 		ServeHTTP(rec, req)
 
 	assert.Empty(t, rec.Header().Get("Location"), "no redirect to the list: the user was not deleted")

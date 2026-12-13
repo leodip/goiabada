@@ -39,6 +39,7 @@ type groupNewAPI interface {
 func HandleNewPost(
 	httpHelper HTTPHelper,
 	apiClient groupNewAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -85,6 +86,10 @@ func HandleNewPost(
 		// Call API to create group
 		_, err := apiClient.CreateGroup(r.Context(), jwtInfo.TokenResponse.AccessToken, createReq)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, "/admin/groups/new")
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				renderError(message, render.ErrorField(err, groupErrorFields))
 			})

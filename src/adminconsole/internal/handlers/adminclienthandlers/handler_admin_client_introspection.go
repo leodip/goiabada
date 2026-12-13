@@ -3,6 +3,7 @@ package adminclienthandlers
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"sort"
@@ -156,6 +157,8 @@ func HandleIntrospectionPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient clientIntrospectionPostAPI,
+	signIn render.StepUpPreparer,
+	baseURL string,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -192,6 +195,10 @@ func HandleIntrospectionPost(
 			ExpectedResourceIDs: data.ExpectedResourceIDs,
 		}
 		if updateErr := apiClient.UpdateClientIntrospectionResources(r.Context(), jwtInfo.TokenResponse.AccessToken, id, req); updateErr != nil {
+			if render.IsStepUpRequired(updateErr) {
+				render.HandleStepUpJSON(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/clients/%d/introspection", id))
+				return
+			}
 			render.HandleAPIErrorJSON(httpHelper, w, r, updateErr)
 			return
 		}

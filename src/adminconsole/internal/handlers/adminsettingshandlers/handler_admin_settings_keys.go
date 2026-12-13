@@ -116,6 +116,7 @@ func HandleKeysRotatePost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient settingsKeysRotateAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -129,6 +130,10 @@ func HandleKeysRotatePost(
 		}
 
 		if err := apiClient.RotateSettingsKeys(r.Context(), jwtInfo.TokenResponse.AccessToken); err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, "/admin/settings/keys")
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				renderKeys(httpHelper, apiClient, w, r, jwtInfo.TokenResponse.AccessToken, map[string]interface{}{
 					"error": message,
@@ -158,6 +163,8 @@ func HandleKeysRotatePost(
 func HandleKeysRevokePost(
 	httpHelper HTTPHelper,
 	apiClient settingsKeysRevokeAPI,
+	signIn render.StepUpPreparer,
+	baseURL string,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -184,6 +191,10 @@ func HandleKeysRevokePost(
 
 		// Let the API enforce state=previous and handle auditing
 		if err := apiClient.DeleteSettingsKey(r.Context(), jwtInfo.TokenResponse.AccessToken, int64(id)); err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpJSON(httpHelper, w, r, signIn, baseURL, "/admin/settings/keys")
+				return
+			}
 			render.HandleAPIErrorJSON(httpHelper, w, r, err)
 			return
 		}

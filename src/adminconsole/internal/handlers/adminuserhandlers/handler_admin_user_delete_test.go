@@ -137,7 +137,7 @@ func TestHandleDeletePost_RefusesAnEmailThatIsNotTheUsers(t *testing.T) {
 			)
 			rec := httptest.NewRecorder()
 
-			HandleDeletePost(httpHelper, client, "https://console.example.com").ServeHTTP(rec, req)
+			HandleDeletePost(httpHelper, client, nil, "https://console.example.com").ServeHTTP(rec, req)
 
 			assert.Empty(t, rec.Header().Get("Location"), "no redirect to the list: the user was not deleted")
 			bind := handlertest.Bind(t, httpHelper)

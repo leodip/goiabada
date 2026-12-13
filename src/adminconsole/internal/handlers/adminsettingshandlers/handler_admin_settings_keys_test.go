@@ -71,7 +71,7 @@ func TestHandleKeysRotatePost_ARefusalRedrawsThePageWithItsSentence(t *testing.T
 
 		req := handlertest.Request(http.MethodPost, "/admin/settings/keys/rotate", handlertest.WithAccessToken())
 		rec := httptest.NewRecorder()
-		HandleKeysRotatePost(httpHelper, newSettingsTestStore(), &stubAPIClient{rotateErr: apiErr, keys: keys}, consoleBaseURL).ServeHTTP(rec, req)
+		HandleKeysRotatePost(httpHelper, newSettingsTestStore(), &stubAPIClient{rotateErr: apiErr, keys: keys}, nil, consoleBaseURL).ServeHTTP(rec, req)
 
 		bind := handlertest.Bind(t, httpHelper)
 		assert.Equal(t, refusal, bind["error"])
@@ -88,7 +88,7 @@ func TestHandleKeysRotatePost_AServerFaultIsTheErrorPage(t *testing.T) {
 		httpHelper.On("InternalServerError", mock.Anything, mock.Anything, mock.Anything).Once()
 
 		req := handlertest.Request(http.MethodPost, "/admin/settings/keys/rotate", handlertest.WithAccessToken())
-		HandleKeysRotatePost(httpHelper, newSettingsTestStore(), &stubAPIClient{rotateErr: apiErr}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+		HandleKeysRotatePost(httpHelper, newSettingsTestStore(), &stubAPIClient{rotateErr: apiErr}, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 		httpHelper.AssertNotCalled(t, "RenderTemplate", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	}
@@ -102,7 +102,7 @@ func TestHandleKeysRotatePost_ARotationRedirectsToThePageThatSaysSo(t *testing.T
 
 	req := handlertest.Request(http.MethodPost, "/admin/settings/keys/rotate", handlertest.WithAccessToken())
 	rec := httptest.NewRecorder()
-	HandleKeysRotatePost(httpHelper, store, &stubAPIClient{}, consoleBaseURL).ServeHTTP(rec, req)
+	HandleKeysRotatePost(httpHelper, store, &stubAPIClient{}, nil, consoleBaseURL).ServeHTTP(rec, req)
 
 	require.Equal(t, http.StatusFound, rec.Code)
 	assert.Equal(t, consoleBaseURL+"/admin/settings/keys", rec.Header().Get("Location"))
@@ -281,7 +281,7 @@ func TestHandleKeysRevokePost_ValidatesIDAndForwardsRefusals(t *testing.T) {
 				req := handlertest.Request(http.MethodPost, "/admin/settings/keys/revoke",
 					handlertest.WithAccessToken(), handlertest.WithBody(strings.NewReader(tc.body)))
 
-				HandleKeysRevokePost(render.New(nil, nil), apiClient).ServeHTTP(rec, req)
+				HandleKeysRevokePost(render.New(nil, nil), apiClient, nil, "").ServeHTTP(rec, req)
 
 				assert.Equal(t, http.StatusBadRequest, rec.Code)
 				assert.Empty(t, apiClient.deleted)
@@ -298,7 +298,7 @@ func TestHandleKeysRevokePost_ValidatesIDAndForwardsRefusals(t *testing.T) {
 		req := handlertest.Request(http.MethodPost, "/admin/settings/keys/revoke",
 			handlertest.WithAccessToken(), handlertest.WithBody(strings.NewReader(`{"id":7}`)))
 
-		HandleKeysRevokePost(render.New(nil, nil), apiClient).ServeHTTP(rec, req)
+		HandleKeysRevokePost(render.New(nil, nil), apiClient, nil, "").ServeHTTP(rec, req)
 
 		assert.Equal(t, http.StatusOK, rec.Code)
 		assert.Equal(t, []int64{7}, apiClient.deleted)
@@ -315,7 +315,7 @@ func TestHandleKeysRevokePost_ValidatesIDAndForwardsRefusals(t *testing.T) {
 		req := handlertest.Request(http.MethodPost, "/admin/settings/keys/revoke",
 			handlertest.WithAccessToken(), handlertest.WithBody(strings.NewReader(`{"id":7}`)))
 
-		HandleKeysRevokePost(render.New(nil, nil), apiClient).ServeHTTP(rec, req)
+		HandleKeysRevokePost(render.New(nil, nil), apiClient, nil, "").ServeHTTP(rec, req)
 
 		assert.Equal(t, http.StatusBadRequest, rec.Code)
 		assert.Equal(t, []int64{7}, apiClient.deleted)

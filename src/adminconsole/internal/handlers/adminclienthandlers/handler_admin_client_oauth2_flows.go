@@ -128,6 +128,7 @@ func HandleOAuth2FlowsPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient clientOAuth2FlowsPostAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -231,8 +232,14 @@ func HandleOAuth2FlowsPost(
 			ImplicitGrantEnabled:                    implicitGrantEnabled,
 			ResourceOwnerPasswordCredentialsEnabled: ropcEnabled,
 		}
+		pagePath := fmt.Sprintf("/admin/clients/%v/oauth2-flows", client.ID)
+
 		_, err = apiClient.UpdateClientOAuth2Flows(r.Context(), jwtInfo.TokenResponse.AccessToken, client.ID, req)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, pagePath)
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				shown := clientOAuth2FlowsFrom(client, clientEnvelope.GlobalSettings)
 				shown.AuthorizationCodeEnabled = authCodeEnabled
@@ -258,7 +265,6 @@ func HandleOAuth2FlowsPost(
 			return
 		}
 
-		pagePath := fmt.Sprintf("/admin/clients/%v/oauth2-flows", client.ID)
 		sess.SetFlash(pagePath, "savedSuccessfully", "true")
 		err = httpSession.Save(r, w, sess)
 		if err != nil {

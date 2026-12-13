@@ -37,7 +37,7 @@ func postNewClient(t *testing.T, apiClient *newClientTabAPI, form url.Values) st
 	req = req.WithContext(i18n.WithLocale(req.Context(), true, "pt-BR"))
 	rec := httptest.NewRecorder()
 
-	adminclienthandlers.HandleNewPost(render.New(web.TemplateFS(), web.StaticFS()), apiClient, "https://console.example").
+	adminclienthandlers.HandleNewPost(render.New(web.TemplateFS(), web.StaticFS()), apiClient, nil, "https://console.example").
 		ServeHTTP(rec, req)
 
 	require.Equal(t, http.StatusOK, rec.Code, "the refused form is drawn again, not redirected: %s", rec.Body.String())
@@ -162,7 +162,7 @@ func TestRender_AdminClientNew_CheckboxRowsNameOnlyTheirVisibleLabels(t *testing
 		req = req.WithContext(i18n.WithLocale(req.Context(), true, "en"))
 		rec := httptest.NewRecorder()
 
-		adminclienthandlers.HandleNewPost(render.New(web.TemplateFS(), web.StaticFS()), &newClientTabAPI{}, "https://console.example").
+		adminclienthandlers.HandleNewPost(render.New(web.TemplateFS(), web.StaticFS()), &newClientTabAPI{}, nil, "https://console.example").
 			ServeHTTP(rec, req)
 		require.Equal(t, http.StatusOK, rec.Code)
 		out := rec.Body.String()

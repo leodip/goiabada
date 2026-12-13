@@ -105,7 +105,7 @@ func postBackchannelLogoutWithSession(t *testing.T, apiClient *stubBackchannelLo
 		handlertest.WithJWTInfo(oauthclient.JWTInfo{TokenResponse: oauth.TokenResponse{AccessToken: handlertest.AccessToken, Scope: scope}}),
 		handlertest.WithPathValue("clientId", "7"), handlertest.WithForm(form))
 	rec := httptest.NewRecorder()
-	HandleBackchannelLogoutPost(httpHelper, sess, apiClient, consoleBaseURL).ServeHTTP(rec, req)
+	HandleBackchannelLogoutPost(httpHelper, sess, apiClient, nil, consoleBaseURL).ServeHTTP(rec, req)
 	return rec
 }
 

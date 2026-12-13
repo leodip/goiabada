@@ -61,7 +61,7 @@ func TestAdminResourceDeletePost_RefusesInThePagesLanguage(t *testing.T) {
 				handlertest.RefuseInternalServerError(t, httpHelper)
 				handlertest.ExpectRender(httpHelper, mock.Anything, "/admin_resources_delete.html").Once()
 
-				handler := HandleDeletePost(httpHelper, &systemLevelAPIClient{resource: testCase.resource}, consoleBaseURL)
+				handler := HandleDeletePost(httpHelper, &systemLevelAPIClient{resource: testCase.resource}, nil, consoleBaseURL)
 				req := handlertest.Request(http.MethodPost, "/admin/resources/7/delete",
 					handlertest.WithAccessToken(), handlertest.WithPathValue("resourceId", "7"),
 					handlertest.WithLocale(language.tag),

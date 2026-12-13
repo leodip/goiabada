@@ -48,7 +48,7 @@ func serveResourcePermissionsSave(stub *resourcePermissionsSaveAPIClient, body s
 		handlertest.WithBody(bytes.NewBufferString(body)),
 	)
 	rec := httptest.NewRecorder()
-	HandlePermissionsPost(render.New(nil, nil), nil, stub).ServeHTTP(rec, req)
+	HandlePermissionsPost(render.New(nil, nil), nil, stub, nil, "").ServeHTTP(rec, req)
 	return rec
 }
 

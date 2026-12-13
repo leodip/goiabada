@@ -250,7 +250,7 @@ func TestHandleGeneralPost_RedrawHonorsNewUserDefaultsWriteAbility(t *testing.T)
 		req := handlertest.Request(http.MethodPost, "/admin/settings/general",
 			withScopeJWT("openid authserver:manage-settings"),
 			handlertest.WithForm(url.Values{"appName": {""}, "issuer": {"https://auth.example.test"}, "passwordPolicy": {"nist"}}))
-		HandleGeneralPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, consoleBaseURL).
+		HandleGeneralPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, nil, consoleBaseURL).
 			ServeHTTP(httptest.NewRecorder(), req)
 
 		assert.Equal(t, 0, apiClient.getRolesCalls)
@@ -282,7 +282,7 @@ func TestHandleGeneralPost_RedrawHonorsNewUserDefaultsWriteAbility(t *testing.T)
 		req := handlertest.Request(http.MethodPost, "/admin/settings/general",
 			withScopeJWT("openid authserver:manage"),
 			handlertest.WithForm(url.Values{"appName": {""}, "issuer": {"https://auth.example.test"}, "passwordPolicy": {"nist"}}))
-		HandleGeneralPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, consoleBaseURL).
+		HandleGeneralPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, nil, consoleBaseURL).
 			ServeHTTP(httptest.NewRecorder(), req)
 
 		assert.Equal(t, 1, apiClient.getRolesCalls)
@@ -315,7 +315,7 @@ func TestHandleNewUserDefaultsPost_SavesExplicitArraysAndFlashes(t *testing.T) {
 				"expectedGroupId": {"30", "40"},
 			}))
 		w := httptest.NewRecorder()
-		HandleNewUserDefaultsPost(httpHelper, store, apiClient, consoleBaseURL).ServeHTTP(w, req)
+		HandleNewUserDefaultsPost(httpHelper, store, apiClient, nil, consoleBaseURL).ServeHTTP(w, req)
 
 		require.Equal(t, http.StatusFound, w.Code)
 		assert.Equal(t, consoleBaseURL+"/admin/settings/general#formNewUserDefaults", w.Header().Get("Location"))
@@ -349,7 +349,7 @@ func TestHandleNewUserDefaultsPost_SavesExplicitArraysAndFlashes(t *testing.T) {
 			withScopeJWT("openid authserver:manage"),
 			handlertest.WithForm(url.Values{}))
 		w := httptest.NewRecorder()
-		HandleNewUserDefaultsPost(httpHelper, newSettingsTestStore(), apiClient, consoleBaseURL).ServeHTTP(w, req)
+		HandleNewUserDefaultsPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(w, req)
 
 		require.Equal(t, http.StatusFound, w.Code)
 		require.NotNil(t, apiClient.sentDefaults)
@@ -427,7 +427,7 @@ func TestHandleNewUserDefaultsPost_RefusalsIdentifyAffectedListAndKeepOriginalEx
 					"expectedRoleId":  {"10"},
 					"expectedGroupId": {"40"},
 				}))
-			HandleNewUserDefaultsPost(httpHelper, newSettingsTestStore(), apiClient, consoleBaseURL).
+			HandleNewUserDefaultsPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).
 				ServeHTTP(httptest.NewRecorder(), req)
 
 			bind := handlertest.Bind(t, httpHelper)
@@ -480,7 +480,7 @@ func TestHandleNewUserDefaultsPost_ConflictDoesNotSilentlyRebase(t *testing.T) {
 			// Original loaded lists were empty while another editor concurrently saved role 10 and group 40.
 		}))
 	w := httptest.NewRecorder()
-	HandleNewUserDefaultsPost(httpHelper, store, apiClient, consoleBaseURL).ServeHTTP(w, req)
+	HandleNewUserDefaultsPost(httpHelper, store, apiClient, nil, consoleBaseURL).ServeHTTP(w, req)
 
 	require.Equal(t, http.StatusFound, w.Code)
 	assert.Equal(t, consoleBaseURL+"/admin/settings/general#formNewUserDefaults", w.Header().Get("Location"))
@@ -530,7 +530,7 @@ func TestHandleNewUserDefaultsPost_ConflictDoesNotSilentlyRebase(t *testing.T) {
 		retryReq.AddCookie(c)
 	}
 	retryW := httptest.NewRecorder()
-	HandleNewUserDefaultsPost(retryHelper, store, apiClient, consoleBaseURL).ServeHTTP(retryW, retryReq)
+	HandleNewUserDefaultsPost(retryHelper, store, apiClient, nil, consoleBaseURL).ServeHTTP(retryW, retryReq)
 
 	require.Equal(t, http.StatusFound, retryW.Code)
 	assert.Equal(t, consoleBaseURL+"/admin/settings/general#formNewUserDefaults", retryW.Header().Get("Location"))
@@ -569,7 +569,7 @@ func TestHandleNewUserDefaultsPost_InvalidSubmittedIDsRefuseLocally(t *testing.T
 			req := handlertest.Request(http.MethodPost, "/admin/settings/new-user-defaults",
 				withScopeJWT("openid authserver:manage"),
 				handlertest.WithForm(form))
-			HandleNewUserDefaultsPost(httpHelper, newSettingsTestStore(), apiClient, consoleBaseURL).
+			HandleNewUserDefaultsPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).
 				ServeHTTP(httptest.NewRecorder(), req)
 
 			assert.Nil(t, apiClient.sentDefaults, "invalid form values must not reach the Admin API")
@@ -594,7 +594,7 @@ func TestHandleNewUserDefaultsPost_ClassifiesAPIErrors(t *testing.T) {
 		w := httptest.NewRecorder()
 		req := handlertest.Request(http.MethodPost, "/admin/settings/new-user-defaults",
 			withScopeJWT("openid authserver:manage"), handlertest.WithForm(url.Values{}))
-		HandleNewUserDefaultsPost(httpHelper, newSettingsTestStore(), apiClient, consoleBaseURL).ServeHTTP(w, req)
+		HandleNewUserDefaultsPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(w, req)
 
 		require.Equal(t, http.StatusFound, w.Code)
 		assert.Contains(t, w.Header().Get("Location"), "/auth/session-ended")
@@ -611,7 +611,7 @@ func TestHandleNewUserDefaultsPost_ClassifiesAPIErrors(t *testing.T) {
 		}
 		req := handlertest.Request(http.MethodPost, "/admin/settings/new-user-defaults",
 			withScopeJWT("openid authserver:manage"), handlertest.WithForm(url.Values{}))
-		HandleNewUserDefaultsPost(httpHelper, newSettingsTestStore(), apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+		HandleNewUserDefaultsPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 		bind := handlertest.Bind(t, httpHelper)
 		assert.Equal(t, "You don't have permission to perform this action.", bind["newUserDefaultsError"])
@@ -629,7 +629,7 @@ func TestHandleNewUserDefaultsPost_ClassifiesAPIErrors(t *testing.T) {
 		}
 		req := handlertest.Request(http.MethodPost, "/admin/settings/new-user-defaults",
 			withScopeJWT("openid authserver:manage"), handlertest.WithForm(url.Values{}))
-		HandleNewUserDefaultsPost(httpHelper, newSettingsTestStore(), apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+		HandleNewUserDefaultsPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 		bind := handlertest.Bind(t, httpHelper)
 		assert.Equal(t, i18n.T(req.Context(), "auth_error.rate_limited.message"), bind["newUserDefaultsError"])
@@ -643,7 +643,7 @@ func TestHandleNewUserDefaultsPost_ClassifiesAPIErrors(t *testing.T) {
 		}
 		req := handlertest.Request(http.MethodPost, "/admin/settings/new-user-defaults",
 			withScopeJWT("openid authserver:manage"), handlertest.WithForm(url.Values{}))
-		HandleNewUserDefaultsPost(httpHelper, newSettingsTestStore(), apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+		HandleNewUserDefaultsPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 	})
 
 	t.Run("GetSettingsNewUserDefaults 403 redirects to unauthorized on GET", func(t *testing.T) {

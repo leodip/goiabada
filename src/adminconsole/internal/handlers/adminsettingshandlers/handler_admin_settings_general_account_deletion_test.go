@@ -89,7 +89,7 @@ func TestHandleGeneralPost_AlwaysSendsAccountDeletionEnabled(t *testing.T) {
 			handlertest.RefuseInternalServerError(t, httpHelper)
 			apiClient := &accountDeletionAPI{stored: tc.stored}
 			w := httptest.NewRecorder()
-			HandleGeneralPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(w, req)
+			HandleGeneralPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, nil, consoleBaseURL).ServeHTTP(w, req)
 
 			require.Equal(t, http.StatusFound, w.Code)
 			require.NotNil(t, apiClient.sent)
@@ -112,7 +112,7 @@ func TestHandleGeneralPost_AnAccountDeletionRefusalMarksItsCheckbox(t *testing.T
 	req := handlertest.Request(http.MethodPost, "/admin/settings/general", handlertest.WithAccessToken(),
 		handlertest.WithForm(url.Values{"appName": {"Goiabada"}, "issuer": {"https://auth.example.test"},
 			"passwordPolicy": {"low"}, "accountDeletionEnabled": {"on"}}))
-	HandleGeneralPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, consoleBaseURL).
+	HandleGeneralPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, nil, consoleBaseURL).
 		ServeHTTP(httptest.NewRecorder(), req)
 
 	bind := handlertest.Bind(t, httpHelper)

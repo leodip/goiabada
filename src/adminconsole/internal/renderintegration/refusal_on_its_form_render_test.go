@@ -54,7 +54,7 @@ func TestRender_AdminSettingsEmailSendTest_AMalformedAddressIsDrawnOnTheForm(t *
 		Code: "validator.email.invalid_format", Message: refusal, StatusCode: http.StatusBadRequest}}
 
 	out := serveRefusal(t,
-		adminsettingshandlers.HandleEmailSendTestPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, "https://console.example"),
+		adminsettingshandlers.HandleEmailSendTestPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, nil, "https://console.example"),
 		"/admin/settings/email/send-test-email", url.Values{"destinationEmail": {"someone@@example"}},
 		handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: true}))
 

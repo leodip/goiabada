@@ -266,7 +266,7 @@ func TestHandleBrandNewPost_CreatesTheBrandAndGoesBackToTheList(t *testing.T) {
 	cache := &invalidationRecorder{}
 	w := httptest.NewRecorder()
 
-	HandleBrandNewPost(httpHelper, apiClient, cache, consoleBaseURL).ServeHTTP(w,
+	HandleBrandNewPost(httpHelper, apiClient, cache, nil, consoleBaseURL).ServeHTTP(w,
 		handlertest.Request(http.MethodPost, "/admin/settings/branding/new", handlertest.WithAccessToken(),
 			handlertest.WithForm(url.Values{"name": {"  Spring  "}, "appearance": {"dark"}, "theme": {"plum"},
 				"corners": {"pill"}, "font": {"neo-grotesque"}, "backgroundFit": {"contain"}, "hideAppName": {"on"}})))
@@ -287,7 +287,7 @@ func TestHandleBrandNewPost_SendsTheSwitchOffWhenTheFormLeavesItOut(t *testing.T
 	handlertest.RefuseInternalServerError(t, httpHelper)
 	apiClient := newBrandingAPI()
 
-	HandleBrandNewPost(httpHelper, apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
+	HandleBrandNewPost(httpHelper, apiClient, &invalidationRecorder{}, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
 		handlertest.Request(http.MethodPost, "/admin/settings/branding/new", handlertest.WithAccessToken(),
 			handlertest.WithForm(url.Values{"name": {"Spring"}, "appearance": {"auto"}, "theme": {"plum"},
 				"corners": {"square"}, "font": {"Serif"}, "backgroundFit": {"tile"}})))
@@ -337,7 +337,7 @@ func TestHandleBrandNewPost_EachRefusalIsShownOnItsField(t *testing.T) {
 			apiClient.writeErr = refusal(tc.code, "Not that.")
 			cache := &invalidationRecorder{}
 
-			HandleBrandNewPost(httpHelper, apiClient, cache, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
+			HandleBrandNewPost(httpHelper, apiClient, cache, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
 				handlertest.Request(http.MethodPost, "/admin/settings/branding/new", handlertest.WithAccessToken(),
 					handlertest.WithForm(url.Values{"name": {"<Spring>"}, "appearance": {"sepia"}, "theme": {"plum"},
 						"corners": {"oval"}, "font": {"uploaded"}, "backgroundFit": {"stretch"}, "hideAppName": {"on"}})))
@@ -410,7 +410,7 @@ func TestHandleBrandPost_SavesTheBrandAndSaysSoOnItsPage(t *testing.T) {
 	handlertest.RefuseInternalServerError(t, httpHelper)
 	w := httptest.NewRecorder()
 
-	HandleBrandPost(httpHelper, store, apiClient, cache, consoleBaseURL).ServeHTTP(w,
+	HandleBrandPost(httpHelper, store, apiClient, cache, nil, consoleBaseURL).ServeHTTP(w,
 		handlertest.Request(http.MethodPost, "/admin/settings/branding/4/edit", withScopeJWT("openid authserver:manage"),
 			handlertest.WithPathValue("brandId", "4"),
 			handlertest.WithForm(withValues(slotsForm("11", "", "", "24", "25", ""), url.Values{
@@ -443,7 +443,7 @@ func TestHandleBrandNewPost_AttachesTheUploadedFiles(t *testing.T) {
 	handlertest.RefuseInternalServerError(t, httpHelper)
 	apiClient := newBrandingAPI()
 
-	HandleBrandNewPost(httpHelper, apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
+	HandleBrandNewPost(httpHelper, apiClient, &invalidationRecorder{}, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
 		handlertest.Request(http.MethodPost, "/admin/settings/branding/new", handlertest.WithAccessToken(),
 			handlertest.WithForm(withValues(slotsForm("21", "22", "23", "", "25", "26"), url.Values{
 				"name": {"Spring"}, "appearance": {"auto"}, "theme": {"plum"},
@@ -462,7 +462,7 @@ func TestHandleBrandNewPost_ASlotHoldingNoNumberIsSentForTheAPIToRefuse(t *testi
 	handlertest.RefuseInternalServerError(t, httpHelper)
 	apiClient := newBrandingAPI()
 
-	HandleBrandNewPost(httpHelper, apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
+	HandleBrandNewPost(httpHelper, apiClient, &invalidationRecorder{}, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
 		handlertest.Request(http.MethodPost, "/admin/settings/branding/new", handlertest.WithAccessToken(),
 			handlertest.WithForm(withValues(slotsForm("logo.png", "", "", "", "", ""), url.Values{
 				"name": {"Spring"}, "appearance": {"auto"}, "theme": {"plum"},
@@ -499,12 +499,12 @@ func TestHandleBrandWrite_ARefusedFormKeepsItsUploads(t *testing.T) {
 	} {
 		draw := map[string]func(httpHelper *handlersmocks.HTTPHelper, apiClient *brandingAPI){
 			"new form": func(httpHelper *handlersmocks.HTTPHelper, apiClient *brandingAPI) {
-				HandleBrandNewPost(httpHelper, apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
+				HandleBrandNewPost(httpHelper, apiClient, &invalidationRecorder{}, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
 					handlertest.Request(http.MethodPost, "/admin/settings/branding/new", handlertest.WithAccessToken(),
 						handlertest.WithForm(c.form)))
 			},
 			"brand's form": func(httpHelper *handlersmocks.HTTPHelper, apiClient *brandingAPI) {
-				HandleBrandPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(
+				HandleBrandPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, nil, consoleBaseURL).ServeHTTP(
 					httptest.NewRecorder(), handlertest.Request(http.MethodPost, "/admin/settings/branding/4/edit",
 						withScopeJWT("openid authserver:manage"), handlertest.WithPathValue("brandId", "4"), handlertest.WithForm(c.form)))
 			},
@@ -537,7 +537,7 @@ func TestHandleBrandNewPost_AFailedReadOfARefusedFormsFileIsAnswered(t *testing.
 	apiClient.assets = nil
 	apiClient.assetErr = &apiclient.APIError{Code: "INTERNAL_SERVER_ERROR", Message: "on fire", StatusCode: http.StatusInternalServerError}
 
-	HandleBrandNewPost(httpHelper, apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
+	HandleBrandNewPost(httpHelper, apiClient, &invalidationRecorder{}, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
 		handlertest.Request(http.MethodPost, "/admin/settings/branding/new", handlertest.WithAccessToken(),
 			handlertest.WithForm(withValues(slotsForm("21", "", "", "", "", ""), url.Values{"name": {""}}))))
 
@@ -554,7 +554,7 @@ func TestHandleBrandPost_EachRefusalIsShownOnItsField(t *testing.T) {
 			apiClient.writeErr = refusal(tc.code, "Not that.")
 			cache := &invalidationRecorder{}
 
-			HandleBrandPost(httpHelper, newSettingsTestStore(), apiClient, cache, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
+			HandleBrandPost(httpHelper, newSettingsTestStore(), apiClient, cache, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
 				handlertest.Request(http.MethodPost, "/admin/settings/branding/4/edit", withScopeJWT("openid authserver:manage"),
 					handlertest.WithPathValue("brandId", "4"),
 					handlertest.WithForm(url.Values{"name": {"Default"}, "appearance": {"light"}, "theme": {"guava"},
@@ -583,7 +583,7 @@ func TestHandleBrandMakeDefaultPost_MovesTheDefaultAndSaysSoOnTheBrandsPage(t *t
 	handlertest.RefuseInternalServerError(t, httpHelper)
 	w := httptest.NewRecorder()
 
-	HandleBrandMakeDefaultPost(httpHelper, store, apiClient, cache, consoleBaseURL).ServeHTTP(w,
+	HandleBrandMakeDefaultPost(httpHelper, store, apiClient, cache, nil, consoleBaseURL).ServeHTTP(w,
 		handlertest.Request(http.MethodPost, "/admin/settings/branding/4/make-default", handlertest.WithAccessToken(),
 			handlertest.WithPathValue("brandId", "4")))
 
@@ -605,7 +605,7 @@ func TestHandleBrandMakeDefaultPost_AnUnknownBrandIsNotFoundAndChangesNothing(t 
 	apiClient.writeErr = &apiclient.APIError{Code: "NOT_FOUND", Message: "Brand not found", StatusCode: http.StatusNotFound}
 	cache := &invalidationRecorder{}
 
-	HandleBrandMakeDefaultPost(httpHelper, newSettingsTestStore(), apiClient, cache, consoleBaseURL).ServeHTTP(
+	HandleBrandMakeDefaultPost(httpHelper, newSettingsTestStore(), apiClient, cache, nil, consoleBaseURL).ServeHTTP(
 		httptest.NewRecorder(), handlertest.Request(http.MethodPost, "/admin/settings/branding/77/make-default",
 			handlertest.WithAccessToken(), handlertest.WithPathValue("brandId", "77")))
 
@@ -654,7 +654,7 @@ func TestHandleBrandGet_SaysHowManyClientsUseTheBrand(t *testing.T) {
 	handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_settings_branding_brand.html").Once()
 	apiClient := newBrandingAPI()
 	apiClient.writeErr = refusal("handler.brand.name_in_use", "Not that.")
-	HandleBrandPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(
+	HandleBrandPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, nil, consoleBaseURL).ServeHTTP(
 		httptest.NewRecorder(), handlertest.Request(http.MethodPost, "/admin/settings/branding/6/edit",
 			handlertest.WithAccessToken(), handlertest.WithPathValue("brandId", "6"),
 			handlertest.WithForm(url.Values{"name": {"Autumn"}, "appearance": {"auto"}, "theme": {"plum"}})))
@@ -686,7 +686,7 @@ func TestHandleBrandDeleteGet_SaysWhereTheBrandsClientsWillMove(t *testing.T) {
 	httpHelper := handlersmocks.NewHTTPHelper(t)
 	handlertest.RefuseInternalServerError(t, httpHelper)
 	handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_settings_branding_delete.html").Once()
-	HandleBrandDeletePost(httpHelper, newBrandingAPI(), &invalidationRecorder{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
+	HandleBrandDeletePost(httpHelper, newBrandingAPI(), &invalidationRecorder{}, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
 		handlertest.Request(http.MethodPost, "/admin/settings/branding/4/delete", handlertest.WithAccessToken(),
 			handlertest.WithPathValue("brandId", "4"), handlertest.WithForm(url.Values{"name": {"autumn"}})))
 	bind := handlertest.Bind(t, httpHelper)
@@ -718,7 +718,7 @@ func TestHandleBrandDeletePost_DeletesTheBrandWhoseNameIsTyped(t *testing.T) {
 	cache := &invalidationRecorder{}
 	w := httptest.NewRecorder()
 
-	HandleBrandDeletePost(httpHelper, apiClient, cache, consoleBaseURL).ServeHTTP(w,
+	HandleBrandDeletePost(httpHelper, apiClient, cache, nil, consoleBaseURL).ServeHTTP(w,
 		handlertest.Request(http.MethodPost, "/admin/settings/branding/4/delete", handlertest.WithAccessToken(),
 			handlertest.WithPathValue("brandId", "4"), handlertest.WithForm(url.Values{"name": {"Autumn"}})))
 
@@ -755,7 +755,7 @@ func TestHandleBrandDeletePost_Refusals(t *testing.T) {
 			apiClient.writeErr = tc.writeErr
 			cache := &invalidationRecorder{}
 
-			HandleBrandDeletePost(httpHelper, apiClient, cache, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
+			HandleBrandDeletePost(httpHelper, apiClient, cache, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
 				handlertest.Request(http.MethodPost, "/admin/settings/branding/"+tc.brandID+"/delete", handlertest.WithAccessToken(),
 					handlertest.WithPathValue("brandId", tc.brandID), handlertest.WithForm(url.Values{"name": {tc.typed}})))
 
@@ -787,7 +787,7 @@ func TestBrandEditor_HandsThePreviewEveryThemesPalettes(t *testing.T) {
 		"refused form": func(httpHelper *handlersmocks.HTTPHelper) {
 			apiClient := newBrandingAPI()
 			apiClient.writeErr = refusal("handler.brand.theme_invalid", "Not that.")
-			HandleBrandPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(
+			HandleBrandPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, nil, consoleBaseURL).ServeHTTP(
 				httptest.NewRecorder(), handlertest.Request(http.MethodPost, "/admin/settings/branding/4/edit",
 					handlertest.WithAccessToken(), handlertest.WithPathValue("brandId", "4"),
 					handlertest.WithForm(url.Values{"name": {"Autumn"}, "appearance": {"auto"}, "theme": {"guava"}})))
@@ -840,7 +840,7 @@ func TestBrandEditor_HandsThePreviewWhatEachCornerShapeAndFamilyDraws(t *testing
 		"refused new form": func(httpHelper *handlersmocks.HTTPHelper) {
 			apiClient := newBrandingAPI()
 			apiClient.writeErr = refusal("handler.brand.corners_invalid", "Not that.")
-			HandleBrandNewPost(httpHelper, apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
+			HandleBrandNewPost(httpHelper, apiClient, &invalidationRecorder{}, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
 				handlertest.Request(http.MethodPost, "/admin/settings/branding/new", handlertest.WithAccessToken(),
 					handlertest.WithForm(url.Values{"name": {"Spring"}, "appearance": {"auto"}, "theme": {"plum"}})))
 		},
@@ -852,7 +852,7 @@ func TestBrandEditor_HandsThePreviewWhatEachCornerShapeAndFamilyDraws(t *testing
 		"refused form": func(httpHelper *handlersmocks.HTTPHelper) {
 			apiClient := newBrandingAPI()
 			apiClient.writeErr = refusal("handler.brand.font_invalid", "Not that.")
-			HandleBrandPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(
+			HandleBrandPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, nil, consoleBaseURL).ServeHTTP(
 				httptest.NewRecorder(), handlertest.Request(http.MethodPost, "/admin/settings/branding/4/edit",
 					handlertest.WithAccessToken(), handlertest.WithPathValue("brandId", "4"),
 					handlertest.WithForm(url.Values{"name": {"Autumn"}, "appearance": {"auto"}, "theme": {"plum"}, "font": {"comic"}})))

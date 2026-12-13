@@ -110,7 +110,7 @@ func TestGroupAttributesAddPost_TellsTheAPIsStatusesApart(t *testing.T) {
 			)
 
 			HandleAttributesAddPost(httpHelper,
-				&attributesAddAPIClient{err: testCase.apiErr}).ServeHTTP(httptest.NewRecorder(), req)
+				&attributesAddAPIClient{err: testCase.apiErr}, nil, "").ServeHTTP(httptest.NewRecorder(), req)
 
 			httpHelper.AssertExpectations(t)
 			if testCase.want == answerRenderForm {

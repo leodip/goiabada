@@ -141,6 +141,8 @@ func HandleRedirectURIsPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient clientRedirectURIsPostAPI,
+	signIn render.StepUpPreparer,
+	baseURL string,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -172,6 +174,10 @@ func HandleRedirectURIsPost(
 		}
 		_, err = apiClient.UpdateClientRedirectURIs(r.Context(), jwtInfo.TokenResponse.AccessToken, data.ClientID, req)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpJSON(httpHelper, w, r, signIn, baseURL, clientTabReturnPath(r, "redirect-uris"))
+				return
+			}
 			// Not JSONError directly: the API refuses a redirect URI with a 400 whose
 			// description names the offending value, and that sentence is the only thing
 			// telling the administrator which of their URIs was rejected and why. Handed

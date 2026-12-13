@@ -167,10 +167,36 @@ func isDisallowedStepUpReturnPath(path string) bool {
 	switch path {
 	case "/account/deleted",
 		"/account/email-cancel-pending",
-		"/account/email-send-verification":
+		"/account/email-send-verification",
+		"/admin/settings/new-user-defaults",
+		"/admin/settings/branding/palette-check",
+		"/admin/resources/validate-permission":
 		return true
 	}
-	for _, suffix := range []string{"/confirm", "/export", "/rotate", "/send-test", "/user-sessions/delete"} {
+	if strings.HasPrefix(path, "/admin/settings/branding/assets/") {
+		return true
+	}
+	if strings.Contains(path, "/remove/") || strings.Contains(path, "/groups-with-permission/add/") {
+		return true
+	}
+	if _, rest, ok := strings.Cut(path, "/users-with-permission/add/"); ok && strings.Contains(rest, "/") {
+		return true
+	}
+	for _, suffix := range []string{
+		"/confirm",
+		"/export",
+		"/rotate",
+		"/revoke",
+		"/send-test",
+		"/user-sessions/delete",
+		"/publish",
+		"/retire",
+		"/restore",
+		"/reset",
+		"/make-default",
+		"/preview",
+		"/preview-frame",
+	} {
 		if strings.HasSuffix(path, suffix) {
 			return true
 		}

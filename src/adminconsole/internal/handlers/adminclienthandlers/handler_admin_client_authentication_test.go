@@ -75,7 +75,7 @@ func authenticationTabBind(t *testing.T, apiClient *stubAuthenticationAPIClient)
 	req := handlertest.Request(http.MethodGet, "/admin/clients/7/authentication",
 		withTestScope("openid authserver:manage"), handlertest.WithPathValue("clientId", "7"))
 
-	HandleAuthenticationGet(httpHelper, newTestSessionStore(), apiClient).ServeHTTP(httptest.NewRecorder(), req)
+	HandleAuthenticationGet(httpHelper, newTestSessionStore(), apiClient, nil, "").ServeHTTP(httptest.NewRecorder(), req)
 
 	require.NoError(t, httpHelper.err)
 	require.NotNil(t, httpHelper.bind, "the handler rendered nothing")
@@ -148,7 +148,7 @@ func TestHandleAuthenticationPost_RefusesAClientTypeThatIsNeither(t *testing.T) 
 				handlertest.WithForm(form))
 			recorder := httptest.NewRecorder()
 
-			HandleAuthenticationPost(httpHelper, newTestSessionStore(), apiClient, consoleBaseURL).
+			HandleAuthenticationPost(httpHelper, newTestSessionStore(), apiClient, nil, consoleBaseURL).
 				ServeHTTP(recorder, req)
 
 			require.NoError(t, httpHelper.err)
@@ -183,7 +183,7 @@ func TestHandleAuthenticationPost_ARefusedSaveStillDrawsTheMethodTheClientIsHeld
 		withTestScope("openid authserver:manage"), handlertest.WithPathValue("clientId", "7"),
 		handlertest.WithForm(url.Values{"publicConfidential": {"neither"}}))
 
-	HandleAuthenticationPost(httpHelper, newTestSessionStore(), apiClient, consoleBaseURL).
+	HandleAuthenticationPost(httpHelper, newTestSessionStore(), apiClient, nil, consoleBaseURL).
 		ServeHTTP(httptest.NewRecorder(), req)
 
 	require.NoError(t, httpHelper.err)
@@ -203,7 +203,7 @@ func TestHandleAuthenticationPost_ARefusedPublicClientReadsNoSecret(t *testing.T
 		withTestScope("openid authserver:manage"), handlertest.WithPathValue("clientId", "7"),
 		handlertest.WithForm(url.Values{"publicConfidential": {"neither"}}))
 
-	HandleAuthenticationPost(httpHelper, newTestSessionStore(), apiClient, consoleBaseURL).
+	HandleAuthenticationPost(httpHelper, newTestSessionStore(), apiClient, nil, consoleBaseURL).
 		ServeHTTP(httptest.NewRecorder(), req)
 
 	require.NoError(t, httpHelper.err)
@@ -260,7 +260,7 @@ func TestHandleAuthenticationPost_SavesBodySecretOnlyWithoutReadingStoredSecret(
 				handlertest.WithForm(tc.form))
 			recorder := httptest.NewRecorder()
 
-			HandleAuthenticationPost(httpHelper, store, apiClient, consoleBaseURL).
+			HandleAuthenticationPost(httpHelper, store, apiClient, nil, consoleBaseURL).
 				ServeHTTP(recorder, req)
 
 			require.NoError(t, httpHelper.err)
@@ -313,7 +313,7 @@ func TestHandleAuthenticationPost_KeepsStoredTypeOnAdminConsoleClient(t *testing
 				handlertest.WithForm(form))
 			rec := httptest.NewRecorder()
 
-			HandleAuthenticationPost(httpHelper, newTestSessionStore(), apiClient, consoleBaseURL).ServeHTTP(rec, req)
+			HandleAuthenticationPost(httpHelper, newTestSessionStore(), apiClient, nil, consoleBaseURL).ServeHTTP(rec, req)
 
 			require.NoError(t, httpHelper.err)
 			assert.Equal(t, http.StatusFound, rec.Code)
@@ -350,7 +350,7 @@ func TestHandleAuthenticationPost_KeepsStoredTypeOnAdminConsoleClient(t *testing
 				handlertest.WithForm(form))
 			rec := httptest.NewRecorder()
 
-			HandleAuthenticationPost(httpHelper, newTestSessionStore(), apiClient, consoleBaseURL).ServeHTTP(rec, req)
+			HandleAuthenticationPost(httpHelper, newTestSessionStore(), apiClient, nil, consoleBaseURL).ServeHTTP(rec, req)
 
 			require.NoError(t, httpHelper.err)
 			require.Len(t, apiClient.updates, 1)
@@ -385,7 +385,7 @@ func TestHandleAuthenticationPost_KeepsStoredTypeOnAdminConsoleClient(t *testing
 			}))
 		rec := httptest.NewRecorder()
 
-		HandleAuthenticationPost(httpHelper, newTestSessionStore(), apiClient, consoleBaseURL).ServeHTTP(rec, req)
+		HandleAuthenticationPost(httpHelper, newTestSessionStore(), apiClient, nil, consoleBaseURL).ServeHTTP(rec, req)
 
 		require.NoError(t, httpHelper.err)
 		assert.Equal(t, http.StatusFound, rec.Code)

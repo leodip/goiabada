@@ -354,7 +354,7 @@ func TestHandleUserSessionsPost_TheAnswerFollowsIsCurrentOnTheRow(t *testing.T) 
 
 			req := handlertest.Request(http.MethodPost, "/admin/clients/3/user-sessions", opts...)
 
-			HandleUserSessionsPost(httpHelper, apiClient).
+			HandleUserSessionsPost(httpHelper, apiClient, nil, "").
 				ServeHTTP(httptest.NewRecorder(), req)
 
 			answer := handlertest.Encoded(t, httpHelper)
@@ -399,7 +399,7 @@ func TestHandleUserSessionsPost_AListTheAPICannotReadStopsTheDelete(t *testing.T
 		handlertest.WithBody(strings.NewReader(`{"userSessionId": 5}`)),
 	)
 
-	HandleUserSessionsPost(httpHelper, apiClient).ServeHTTP(httptest.NewRecorder(), req)
+	HandleUserSessionsPost(httpHelper, apiClient, nil, "").ServeHTTP(httptest.NewRecorder(), req)
 
 	httpHelper.AssertExpectations(t)
 	require.Error(t, captured, "the handler answered nothing")

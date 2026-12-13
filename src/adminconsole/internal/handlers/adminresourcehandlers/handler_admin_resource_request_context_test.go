@@ -183,7 +183,7 @@ func TestAdminResourceHandlers_TheMovedCallsCarryTheRequestsContext(t *testing.T
 		{
 			name: "HandleGroupsWithPermissionAddPermissionPost",
 			build: func(h *handlersmocks.HTTPHelper, c *resourceCtxRecordingAPIClient) http.HandlerFunc {
-				return HandleGroupsWithPermissionAddPermissionPost(h, c)
+				return HandleGroupsWithPermissionAddPermissionPost(h, c, nil, "")
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/resources/3/groups-with-permission/5/add/8",
 				handlertest.WithAccessToken(), handlertest.WithPathValue("resourceId", "3"),
@@ -192,7 +192,7 @@ func TestAdminResourceHandlers_TheMovedCallsCarryTheRequestsContext(t *testing.T
 		{
 			name: "HandleGroupsWithPermissionRemovePermissionPost",
 			build: func(h *handlersmocks.HTTPHelper, c *resourceCtxRecordingAPIClient) http.HandlerFunc {
-				return HandleGroupsWithPermissionRemovePermissionPost(h, c)
+				return HandleGroupsWithPermissionRemovePermissionPost(h, c, nil, "")
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/resources/3/groups-with-permission/5/remove/8",
 				handlertest.WithAccessToken(), handlertest.WithPathValue("resourceId", "3"),

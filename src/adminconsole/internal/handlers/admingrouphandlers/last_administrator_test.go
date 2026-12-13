@@ -67,7 +67,7 @@ func TestHandleDeletePost_TheLastAdministratorRefusalIsShownOnThePage(t *testing
 	)
 	rec := httptest.NewRecorder()
 
-	HandleDeletePost(httpHelper, &lastAdministratorGroupAPIClient{group: group}, "https://console.example.com").ServeHTTP(rec, req)
+	HandleDeletePost(httpHelper, &lastAdministratorGroupAPIClient{group: group}, nil, "https://console.example.com").ServeHTTP(rec, req)
 
 	assert.Empty(t, rec.Header().Get("Location"), "no redirect to the list: the group was not deleted")
 	bind := handlertest.Bind(t, httpHelper)
@@ -86,7 +86,7 @@ func TestHandleMembersRemoveUserPost_TheLastAdministratorRefusalReachesTheBrowse
 	)
 	rec := httptest.NewRecorder()
 
-	HandleMembersRemoveUserPost(render.New(nil, nil), &lastAdministratorGroupAPIClient{}).ServeHTTP(rec, req)
+	HandleMembersRemoveUserPost(render.New(nil, nil), &lastAdministratorGroupAPIClient{}, nil, "").ServeHTTP(rec, req)
 
 	assertLastAdministratorJSON(t, rec)
 }

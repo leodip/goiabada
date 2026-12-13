@@ -70,6 +70,8 @@ func HandleAuthenticationGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient clientAuthenticationGetAPI,
+	signIn render.StepUpPreparer,
+	baseURL string,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -109,6 +111,10 @@ func HandleAuthenticationGet(
 		if !client.IsPublic && jwtInfo.HasAbility(abilities.ClientsSecret) && clientEnvelope.CallerCan.ReadOrReplaceSecret {
 			clientSecret, err = apiClient.GetClientSecret(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 			if err != nil {
+				if render.IsStepUpRequired(err) {
+					render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/clients/%v/authentication", id))
+					return
+				}
 				render.HandleAPIError(httpHelper, w, r, err)
 				return
 			}
@@ -150,6 +156,7 @@ func HandleAuthenticationPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient clientAuthenticationPostAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -185,6 +192,8 @@ func HandleAuthenticationPost(
 		client := &clientEnvelope.Client
 		canReadOrReplaceSecret := jwtInfo.HasAbility(abilities.ClientsSecret) && clientEnvelope.CallerCan.ReadOrReplaceSecret
 
+		pagePath := fmt.Sprintf("/admin/clients/%v/authentication", client.ID)
+
 		// The stored secret is read only for a refusal and only when the caller may read it, so a
 		// save that succeeds records no viewed_client_secret of its own (#1127 decision 15).
 		renderPage := func(submitted *ClientAuthentication, message, errorField string) {
@@ -193,6 +202,10 @@ func HandleAuthenticationPost(
 				var secretErr error
 				storedSecret, secretErr = apiClient.GetClientSecret(r.Context(), jwtInfo.TokenResponse.AccessToken, client.ID)
 				if secretErr != nil {
+					if render.IsStepUpRequired(secretErr) {
+						render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, pagePath)
+						return
+					}
 					render.HandleAPIError(httpHelper, w, r, secretErr)
 					return
 				}
@@ -267,7 +280,6 @@ func HandleAuthenticationPost(
 		// control was drawn; a save that keeps the client confidential sends nothing, since the
 		// Admin API requires a secret for a confidential save and nothing changes (#1127 decision 15).
 		if !client.IsPublic && !isPublic && !canReadOrReplaceSecret {
-			pagePath := fmt.Sprintf("/admin/clients/%v/authentication", client.ID)
 			http.Redirect(w, r, baseURL+pagePath, http.StatusFound)
 			return
 		}
@@ -280,6 +292,10 @@ func HandleAuthenticationPost(
 
 		_, err = apiClient.UpdateClientAuthentication(r.Context(), jwtInfo.TokenResponse.AccessToken, client.ID, req)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, pagePath)
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				renderError(message, render.ErrorField(err, clientAuthenticationErrorFields))
 			})
@@ -292,7 +308,6 @@ func HandleAuthenticationPost(
 			return
 		}
 
-		pagePath := fmt.Sprintf("/admin/clients/%v/authentication", client.ID)
 		sess.SetFlash(pagePath, "savedSuccessfully", "true")
 		err = httpSession.Save(r, w, sess)
 		if err != nil {

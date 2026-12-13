@@ -334,7 +334,7 @@ func TestRender_AdminSettingsEmailTemplate_ARefusedSave(t *testing.T) {
 				StatusCode: http.StatusBadRequest, Field: tc.pointer}}
 
 			out := serveRefusal(t, adminsettingshandlers.HandleEmailTemplatePost(render.New(web.TemplateFS(), web.StaticFS()),
-				emailTemplatesStore(t), apiClient, "https://console.example"),
+				emailTemplatesStore(t), apiClient, nil, "https://console.example"),
 				"/admin/settings/email/templates/password_reset_link/fr", tc.submitted,
 				handlertest.WithPathValue("email", "password_reset_link"), handlertest.WithPathValue("language", "fr"))
 
@@ -351,7 +351,7 @@ func TestRender_AdminSettingsEmailTemplate_ARefusedSave(t *testing.T) {
 			Code: "rate_limit", Message: "ignored", StatusCode: http.StatusTooManyRequests}}
 
 		out := serveRefusal(t, adminsettingshandlers.HandleEmailTemplatePost(render.New(web.TemplateFS(), web.StaticFS()),
-			emailTemplatesStore(t), apiClient, "https://console.example"),
+			emailTemplatesStore(t), apiClient, nil, "https://console.example"),
 			"/admin/settings/email/templates/password_reset_link/fr",
 			url.Values{"subject": {"Assunto"}, "buttonLabel": {"Ir"}, "body": {"Corpo {{link}}"}},
 			handlertest.WithPathValue("email", "password_reset_link"), handlertest.WithPathValue("language", "fr"))
@@ -369,7 +369,7 @@ func TestRender_AdminSettingsEmailTemplate_ARefusedSave(t *testing.T) {
 			StatusCode: http.StatusBadRequest, Field: "/subject"}}
 
 		out := serveRefusal(t, adminsettingshandlers.HandleEmailTemplatePost(render.New(web.TemplateFS(), web.StaticFS()),
-			emailTemplatesStore(t), apiClient, "https://console.example"),
+			emailTemplatesStore(t), apiClient, nil, "https://console.example"),
 			"/admin/settings/email/templates/password_reset_link/pt-BR",
 			url.Values{"subject": {""}, "buttonLabel": {"Redefinir"}, "body": {"Olá {{nome}}"}},
 			handlertest.WithPathValue("email", "password_reset_link"), handlertest.WithPathValue("language", "pt-BR"))

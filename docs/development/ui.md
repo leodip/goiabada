@@ -916,8 +916,17 @@ ceiling). Both are answered as refusals rather than as server errors (#1127 deci
   the console session untouched (#1171 decision 5). On GET pages returning with `?signed_in_again=1`,
   `menu_layout.html` draws a shared localized retry-guidance notice (`adminconsole.step_up.signed_in_again`)
   unless the page binds its own `signedInAgain` notice (as **Your data** does), and
-  `render.HandleStepUpRedirect` stops repeated automatic GET challenges with a visible manual retry
-  page. For scripted JSON routes, `render.HandleStepUpJSON` sets the same sealed handshake cookie
+  `render.HandleStepUpRedirect` stops repeated automatic GET challenges (such as `/account/otp` or
+  `/admin/clients/{id}/authentication`) with a visible manual retry page. Every protected admin
+  write and the two sensitive admin reads (`GetClientSecret`, `GetUserExport`) map to a canonical
+  local `GET` page derived from route parameters alone (action-only routes map to their owning `GET`
+  page, brand asset uploads to `/admin/settings/branding`, and `POST /admin/roles/{id}/permissions/confirm`
+  discards its session draft and returns to `/admin/roles/{id}/permissions`; `render.SafeStepUpReturnPath`
+  rejects all submission-only and confirmation paths). Multi-call form saves (`HandleSettingsPost`,
+  `HandleTokensPost`, `HandleAuthenticationPost`) return immediately on the first step-up refusal
+  without running follow-on writes or partial-success redraws, and holder-role saves handle step-up
+  before `render.HandleHolderRolesSaveError`. For scripted JSON and upload routes,
+  `render.HandleStepUpJSON` sets the same sealed handshake cookie
   and answers `403` JSON with `error="step_up_required"`, localized `error_description`
   (`adminconsole.step_up.required`) and `redirectUrl`; `utils.js`'s `sendAjaxRequest`,
   `image-upload.js`, and `pages/brand-assets.js` recognize that exact status and code via

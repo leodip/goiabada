@@ -87,7 +87,7 @@ func TestAdminSettingsSaves_InvalidateTheCacheOnlyWhenTheSaveIsAccepted(t *testi
 			template: "/admin_settings_general.html",
 			form:     url.Values{"appName": {"Goiabada"}, "issuer": {"https://issuer.example"}},
 			build: func(h *handlersmocks.HTTPHelper, c settingsSaveAPI, cache SettingsInvalidator) http.HandlerFunc {
-				return HandleGeneralPost(h, newSettingsTestStore(), c, cache, consoleBaseURL)
+				return HandleGeneralPost(h, newSettingsTestStore(), c, cache, nil, consoleBaseURL)
 			},
 		},
 		{
@@ -95,7 +95,7 @@ func TestAdminSettingsSaves_InvalidateTheCacheOnlyWhenTheSaveIsAccepted(t *testi
 			template: "/admin_settings_email.html",
 			form:     url.Values{"hostOrIP": {"smtp.example.com"}, "port": {"587"}},
 			build: func(h *handlersmocks.HTTPHelper, c settingsSaveAPI, cache SettingsInvalidator) http.HandlerFunc {
-				return HandleEmailPost(h, newSettingsTestStore(), c, cache, consoleBaseURL)
+				return HandleEmailPost(h, newSettingsTestStore(), c, cache, nil, consoleBaseURL)
 			},
 		},
 	}

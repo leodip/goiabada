@@ -161,14 +161,14 @@ func TestUserPageSaves_ReturnToTheListPositionEscaped(t *testing.T) {
 		{
 			name: "address",
 			handler: func(helper *handlersmocks.HTTPHelper) http.HandlerFunc {
-				return HandleAddressPost(helper, store, stub, consoleBaseURL)
+				return HandleAddressPost(helper, store, stub, nil, consoleBaseURL)
 			},
 			wantPath: "/admin/users/7/address",
 		},
 		{
 			name: "attributes add",
 			handler: func(helper *handlersmocks.HTTPHelper) http.HandlerFunc {
-				return HandleAttributesAddPost(helper, stub, consoleBaseURL)
+				return HandleAttributesAddPost(helper, stub, nil, consoleBaseURL)
 			},
 			form:     url.Values{"attributeKey": {"k"}},
 			wantPath: "/admin/users/7/attributes",
@@ -176,7 +176,7 @@ func TestUserPageSaves_ReturnToTheListPositionEscaped(t *testing.T) {
 		{
 			name: "attributes edit",
 			handler: func(helper *handlersmocks.HTTPHelper) http.HandlerFunc {
-				return HandleAttributesEditPost(helper, stub, consoleBaseURL)
+				return HandleAttributesEditPost(helper, stub, nil, consoleBaseURL)
 			},
 			form:     url.Values{"attributeKey": {"k"}},
 			options:  []handlertest.Option{handlertest.WithPathValue("attributeId", "3")},
@@ -185,14 +185,14 @@ func TestUserPageSaves_ReturnToTheListPositionEscaped(t *testing.T) {
 		{
 			name: "authentication",
 			handler: func(helper *handlersmocks.HTTPHelper) http.HandlerFunc {
-				return HandleAuthenticationPost(helper, store, stub, consoleBaseURL)
+				return HandleAuthenticationPost(helper, store, stub, nil, consoleBaseURL)
 			},
 			wantPath: "/admin/users/7/authentication",
 		},
 		{
 			name: "delete",
 			handler: func(helper *handlersmocks.HTTPHelper) http.HandlerFunc {
-				return HandleDeletePost(helper, stub, consoleBaseURL)
+				return HandleDeletePost(helper, stub, nil, consoleBaseURL)
 			},
 			form:     url.Values{"email": {"Someone@Example.com"}},
 			wantPath: "/admin/users/",
@@ -200,14 +200,14 @@ func TestUserPageSaves_ReturnToTheListPositionEscaped(t *testing.T) {
 		{
 			name: "details",
 			handler: func(helper *handlersmocks.HTTPHelper) http.HandlerFunc {
-				return HandleDetailsPost(helper, store, stub, consoleBaseURL)
+				return HandleDetailsPost(helper, store, stub, nil, consoleBaseURL)
 			},
 			wantPath: "/admin/users/7/details",
 		},
 		{
 			name: "email",
 			handler: func(helper *handlersmocks.HTTPHelper) http.HandlerFunc {
-				return HandleEmailPost(helper, store, stub, consoleBaseURL)
+				return HandleEmailPost(helper, store, stub, nil, consoleBaseURL)
 			},
 			form:     url.Values{"email": {"someone@example.com"}},
 			wantPath: "/admin/users/7/email",
@@ -215,7 +215,7 @@ func TestUserPageSaves_ReturnToTheListPositionEscaped(t *testing.T) {
 		{
 			name: "new",
 			handler: func(helper *handlersmocks.HTTPHelper) http.HandlerFunc {
-				return HandleNewPost(helper, store, stub, consoleBaseURL)
+				return HandleNewPost(helper, store, stub, nil, consoleBaseURL)
 			},
 			form:     url.Values{"email": {"someone@example.com"}, "password": {"a password"}},
 			options:  []handlertest.Option{handlertest.WithSettings(&api.PublicSettingsResponse{})},
@@ -224,14 +224,14 @@ func TestUserPageSaves_ReturnToTheListPositionEscaped(t *testing.T) {
 		{
 			name: "phone",
 			handler: func(helper *handlersmocks.HTTPHelper) http.HandlerFunc {
-				return HandlePhonePost(helper, store, stub, consoleBaseURL)
+				return HandlePhonePost(helper, store, stub, nil, consoleBaseURL)
 			},
 			wantPath: "/admin/users/7/phone",
 		},
 		{
 			name: "profile",
 			handler: func(helper *handlersmocks.HTTPHelper) http.HandlerFunc {
-				return HandleProfilePost(helper, store, stub, consoleBaseURL)
+				return HandleProfilePost(helper, store, stub, nil, consoleBaseURL)
 			},
 			wantPath: "/admin/users/7/profile",
 		},

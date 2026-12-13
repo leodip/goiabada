@@ -3,6 +3,7 @@ package admingrouphandlers
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"sort"
@@ -154,6 +155,8 @@ func HandleRolesPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient groupRolesPostAPI,
+	signIn render.StepUpPreparer,
+	baseURL string,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -196,6 +199,10 @@ func HandleRolesPost(
 
 		err = apiClient.UpdateGroupRoles(r.Context(), accessToken, id, request)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpJSON(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/groups/%d/roles", id))
+				return
+			}
 			render.HandleHolderRolesSaveError(httpHelper, w, r, err, data.RoleIDs, data.RoleIdentifiers,
 				func() (bool, error) {
 					group, _, getErr := apiClient.GetGroupRoles(r.Context(), accessToken, id)

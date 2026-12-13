@@ -2,6 +2,7 @@ package adminuserhandlers
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -25,6 +26,8 @@ type userExportAPI interface {
 func HandleExportPost(
 	httpHelper HTTPHelper,
 	apiClient userExportAPI,
+	signIn render.StepUpPreparer,
+	baseURL string,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -44,6 +47,10 @@ func HandleExportPost(
 
 		export, err := apiClient.GetUserExport(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/users/%d/details", id))
+				return
+			}
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}

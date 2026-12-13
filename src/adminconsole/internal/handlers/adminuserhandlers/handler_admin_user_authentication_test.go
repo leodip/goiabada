@@ -57,7 +57,7 @@ func (c *authenticationAPIClient) UpdateUserOTP(_ context.Context, _ string, use
 // cleared, which is the way back the console gives for a disabled authenticator (#489).
 func postAuthentication(httpHelper *handlersmocks.HTTPHelper, apiClient *authenticationAPIClient) *httptest.ResponseRecorder {
 	recorder := httptest.NewRecorder()
-	HandleAuthenticationPost(httpHelper, newFlashTestStore(), apiClient, consoleBaseURL).ServeHTTP(recorder,
+	HandleAuthenticationPost(httpHelper, newFlashTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(recorder,
 		handlertest.Request(http.MethodPost, "/admin/users/42/authentication",
 			handlertest.WithAccessToken(), handlertest.WithPathValue("userId", "42"),
 			handlertest.WithForm(url.Values{"newPassword": {"a-new-password-for-them"}})))
@@ -107,7 +107,7 @@ func TestHandleAuthenticationPost_RefusedOTPRemovalStaysOnAuthenticationTab(t *t
 	}
 
 	recorder := httptest.NewRecorder()
-	HandleAuthenticationPost(httpHelper, newFlashTestStore(), apiClient, consoleBaseURL).ServeHTTP(recorder,
+	HandleAuthenticationPost(httpHelper, newFlashTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(recorder,
 		handlertest.Request(http.MethodPost, "/admin/users/42/authentication",
 			handlertest.WithAccessToken(), handlertest.WithPathValue("userId", "42"),
 			handlertest.WithForm(url.Values{})))

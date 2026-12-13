@@ -79,7 +79,7 @@ func TestHandlePermissionsPost_SendsTheLoadedList(t *testing.T) {
 			// The API refuses, so the handler returns before the nil session is touched; the
 			// request it sent is what is under test.
 			stub := &userPermissionsSaveAPIClient{err: &apiclient.APIError{Code: "VALIDATION_ERROR", Message: "refused", StatusCode: http.StatusBadRequest}}
-			HandlePermissionsPost(httpHelper, nil, stub).ServeHTTP(httptest.NewRecorder(), req)
+			HandlePermissionsPost(httpHelper, nil, stub, nil, "").ServeHTTP(httptest.NewRecorder(), req)
 
 			require.NotNil(t, stub.sent)
 			assert.Equal(t, tc.wantWanted, stub.sent.PermissionIDs)
@@ -104,7 +104,7 @@ func TestHandlePermissionsPost_AConflictReachesTheBrowser(t *testing.T) {
 	rec := httptest.NewRecorder()
 
 	stub := &userPermissionsSaveAPIClient{err: &apiclient.APIError{Code: "CONCURRENT_UPDATE", Message: sentence, StatusCode: http.StatusConflict}}
-	HandlePermissionsPost(httpHelper, nil, stub).ServeHTTP(rec, req)
+	HandlePermissionsPost(httpHelper, nil, stub, nil, "").ServeHTTP(rec, req)
 
 	assert.Equal(t, http.StatusConflict, rec.Code)
 	var response map[string]string

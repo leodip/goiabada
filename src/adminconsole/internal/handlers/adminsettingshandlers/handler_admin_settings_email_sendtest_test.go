@@ -107,7 +107,7 @@ func TestHandleEmailSendTestPost_RoutesTheAPIsRefusalsOnStatus(t *testing.T) {
 			req := handlertest.Request(http.MethodPost, "/admin/settings/email/send-test-email",
 				handlertest.WithAccessToken(), handlertest.WithLocale("pt-BR"),
 				handlertest.WithForm(url.Values{"destinationEmail": {"not-an-address"}}))
-			HandleEmailSendTestPost(httpHelper, nil, &sendTestRefusedAPI{sendErr: tc.err}, consoleBaseURL).
+			HandleEmailSendTestPost(httpHelper, nil, &sendTestRefusedAPI{sendErr: tc.err}, nil, consoleBaseURL).
 				ServeHTTP(httptest.NewRecorder(), req)
 
 			httpHelper.AssertExpectations(t)

@@ -38,26 +38,26 @@ func TestAdminResourceHandlers_AnAbsentTokenSetIsAnsweredWithTheSentinel(t *test
 			return HandleListGet(h, c)
 		}, request(http.MethodGet, "/admin/resources")},
 		{"HandleNewPost", func(h *handlersmocks.HTTPHelper, c *resourceCtxRecordingAPIClient) http.HandlerFunc {
-			return HandleNewPost(h, c, consoleBaseURL)
+			return HandleNewPost(h, c, nil, consoleBaseURL)
 		}, request(http.MethodPost, "/admin/resources/new",
 			handlertest.WithForm(url.Values{"resourceIdentifier": {"some-resource"}}))},
 		{"HandleSettingsGet", func(h *handlersmocks.HTTPHelper, c *resourceCtxRecordingAPIClient) http.HandlerFunc {
 			return HandleSettingsGet(h, testStore(), c)
 		}, request(http.MethodGet, "/admin/resources/3/settings", routed)},
 		{"HandleSettingsPost", func(h *handlersmocks.HTTPHelper, c *resourceCtxRecordingAPIClient) http.HandlerFunc {
-			return HandleSettingsPost(h, testStore(), c, consoleBaseURL)
+			return HandleSettingsPost(h, testStore(), c, nil, consoleBaseURL)
 		}, request(http.MethodPost, "/admin/resources/3/settings", routed, handlertest.WithForm(url.Values{}))},
 		{"HandleDeleteGet", func(h *handlersmocks.HTTPHelper, c *resourceCtxRecordingAPIClient) http.HandlerFunc {
 			return HandleDeleteGet(h, c)
 		}, request(http.MethodGet, "/admin/resources/3/delete", routed)},
 		{"HandleDeletePost", func(h *handlersmocks.HTTPHelper, c *resourceCtxRecordingAPIClient) http.HandlerFunc {
-			return HandleDeletePost(h, c, consoleBaseURL)
+			return HandleDeletePost(h, c, nil, consoleBaseURL)
 		}, request(http.MethodPost, "/admin/resources/3/delete", routed, handlertest.WithForm(url.Values{}))},
 		{"HandlePermissionsGet", func(h *handlersmocks.HTTPHelper, c *resourceCtxRecordingAPIClient) http.HandlerFunc {
 			return HandlePermissionsGet(h, testStore(), c)
 		}, request(http.MethodGet, "/admin/resources/3/permissions", routed)},
 		{"HandlePermissionsPost", func(h *handlersmocks.HTTPHelper, c *resourceCtxRecordingAPIClient) http.HandlerFunc {
-			return HandlePermissionsPost(h, testStore(), c)
+			return HandlePermissionsPost(h, testStore(), c, nil, "")
 		}, request(http.MethodPost, "/admin/resources/3/permissions", routed,
 			handlertest.WithBody(strings.NewReader(`{"resourceId":3,"permissions":[],"expectedPermissions":[]}`)),
 			handlertest.WithContentType("application/json"))},
@@ -73,19 +73,19 @@ func TestAdminResourceHandlers_AnAbsentTokenSetIsAnsweredWithTheSentinel(t *test
 		}, request(http.MethodGet, "/admin/resources/3/users-with-permission-add/8/search?query=jdoe", routed,
 			handlertest.WithPathValue("permissionId", "8"))},
 		{"HandleUsersWithPermissionAddPermissionPost", func(h *handlersmocks.HTTPHelper, c *resourceCtxRecordingAPIClient) http.HandlerFunc {
-			return HandleUsersWithPermissionAddPermissionPost(h, c)
+			return HandleUsersWithPermissionAddPermissionPost(h, c, nil, "")
 		}, request(http.MethodPost, "/admin/resources/3/users-with-permission/add/5/8", grant("userId")...)},
 		{"HandleUsersWithPermissionRemovePermissionPost", func(h *handlersmocks.HTTPHelper, c *resourceCtxRecordingAPIClient) http.HandlerFunc {
-			return HandleUsersWithPermissionRemovePermissionPost(h, c)
+			return HandleUsersWithPermissionRemovePermissionPost(h, c, nil, "")
 		}, request(http.MethodPost, "/admin/resources/3/users-with-permission/remove/5/8", grant("userId")...)},
 		{"HandleGroupsWithPermissionGet", func(h *handlersmocks.HTTPHelper, c *resourceCtxRecordingAPIClient) http.HandlerFunc {
 			return HandleGroupsWithPermissionGet(h, c)
 		}, request(http.MethodGet, "/admin/resources/3/groups-with-permission", routed)},
 		{"HandleGroupsWithPermissionAddPermissionPost", func(h *handlersmocks.HTTPHelper, c *resourceCtxRecordingAPIClient) http.HandlerFunc {
-			return HandleGroupsWithPermissionAddPermissionPost(h, c)
+			return HandleGroupsWithPermissionAddPermissionPost(h, c, nil, "")
 		}, request(http.MethodPost, "/admin/resources/3/groups-with-permission/add/5/8", grant("groupId")...)},
 		{"HandleGroupsWithPermissionRemovePermissionPost", func(h *handlersmocks.HTTPHelper, c *resourceCtxRecordingAPIClient) http.HandlerFunc {
-			return HandleGroupsWithPermissionRemovePermissionPost(h, c)
+			return HandleGroupsWithPermissionRemovePermissionPost(h, c, nil, "")
 		}, request(http.MethodPost, "/admin/resources/3/groups-with-permission/remove/5/8", grant("groupId")...)},
 		{"HandleRolesWithPermissionGet", func(h *handlersmocks.HTTPHelper, c *resourceCtxRecordingAPIClient) http.HandlerFunc {
 			return HandleRolesWithPermissionGet(h, c)

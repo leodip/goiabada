@@ -280,7 +280,7 @@ func (a *auditLogsSettingsAPI) UpdateSettingsAuditLogs(context.Context, string, 
 func TestRender_AdminSettingsAuditLogsRefusal(t *testing.T) {
 	post := func(apiClient *auditLogsSettingsAPI, retention string) string {
 		return serveRefusal(t, adminsettingshandlers.HandleAuditLogsPost(render.New(web.TemplateFS(), web.StaticFS()),
-			emailTemplatesStore(t), apiClient, "https://console.example"),
+			emailTemplatesStore(t), apiClient, nil, "https://console.example"),
 			"/admin/settings/audit-logs",
 			url.Values{"auditLogsInDatabaseEnabled": {"on"}, "auditLogRetentionDays": {retention}})
 	}

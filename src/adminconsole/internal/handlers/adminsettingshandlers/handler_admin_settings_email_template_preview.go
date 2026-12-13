@@ -228,7 +228,8 @@ type emailTemplateTestAnswer struct {
 // recipient would get it, in the language the address names and the brand chosen for the preview,
 // and answers the sentence saying where it went, and that it went unencrypted when it did, as the
 // SMTP test says; a refusal is answered as JSON with the API's sentence.
-func HandleEmailTemplateSendTestPost(httpHelper HTTPHelper, apiClient emailTemplateTestSender) http.HandlerFunc {
+func HandleEmailTemplateSendTestPost(httpHelper HTTPHelper, apiClient emailTemplateTestSender,
+	signIn render.StepUpPreparer, baseURL string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var input emailTemplateTestInput
 		if !decodeEmailTemplateJSON(httpHelper, w, r, &input) {
@@ -244,6 +245,10 @@ func HandleEmailTemplateSendTestPost(httpHelper HTTPHelper, apiClient emailTempl
 			&api.SendTestEmailTemplateRequest{To: to, Subject: sample.Subject, ButtonLabel: sample.ButtonLabel,
 				Body: sample.Body, BrandID: sample.BrandID})
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpJSON(httpHelper, w, r, signIn, baseURL, emailTemplateReturnPath(r.PathValue("email"), r.PathValue("language")))
+				return
+			}
 			render.HandleAPIErrorJSON(httpHelper, w, r, err)
 			return
 		}

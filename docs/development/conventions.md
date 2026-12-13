@@ -111,10 +111,18 @@ for HTTP 403 + `error="step_up_required"`, navigates the full page once to the v
 `redirectUrl` via `goToStepUp` (suppressing success callbacks and replays), and fails visibly on
 unusable answers (#1171 decision 6). Which of the two kinds of writer a
 handler picks is the only decision it makes about an `apiClient` failure — except on step-up-guarded
-operations, which check `render.IsStepUpRequired` first and delegate to `render.HandleStepUpRedirect`
-(for navigations and form posts) or `render.HandleStepUpJSON` (for scripted JSON routes, answering
-403 JSON with `error="step_up_required"`, localized `error_description` and `redirectUrl`) before
-calling a classifier (#782, #1171): `HandleAPIError`,
+operations (account security/export writes and reads, all Admin API writes, `GetClientSecret`, and
+`GetUserExport`), which check `render.IsStepUpRequired` first and delegate to
+`render.HandleStepUpRedirect` (for navigations, form posts, and downloads) or
+`render.HandleStepUpJSON` (for scripted JSON and upload routes, answering 403 JSON with
+`error="step_up_required"`, localized `error_description`, and `redirectUrl`) before calling a
+classifier, follow-on write, partial-success redraw, or holder-role lookup (#782, #1171). Pass a
+server-selected canonical local `GET` page path derived only from the route parameters (never from a
+submitted body, query, or `Referer`) and never an action-only or confirmation route (enforced by
+`render.SafeStepUpReturnPath`); on `HandlePermissionsConfirmPost`, discard the confirmation draft
+from the console session only when a verified ID-token subject is present so returning to the
+permissions tab starts a fresh confirmation while a missing-subject refusal leaves the session
+untouched. Otherwise `HandleAPIError`,
 `HandleAPIErrorWithCallback` and `HandleAPIErrorJSON` turn the auth server's status into the
 console's, so a guard forwards the error to a classifier rather than answering one itself or catching
 every status as a rejected value (#279). In the auth server the type makes the
