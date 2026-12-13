@@ -343,15 +343,30 @@ var selectClientByIDForUpdate = statement{
 	mssql:    "SELECT " + clientColumns.mssql + " FROM clients WITH (UPDLOCK, ROWLOCK) WHERE id = @p1",
 }
 
-// selectClientByIDForShare is the shared locking read GetClientByIDForShare runs (#866, #1169
-// decision 7). PostgreSQL uses FOR SHARE (not FOR KEY SHARE, which permits non-key updates such as
-// AcquireClientRow and UpdateClient) so shared policy reads serialize against client saves as well
-// as renames and deletions on PostgreSQL, matching MySQL's FOR SHARE and SQL Server's
-// WITH (REPEATABLEREAD, ROWLOCK). On MySQL FOR SHARE also leaves the REPEATABLE READ snapshot
-// unfixed for later ordinary reads, and on SQL Server REPEATABLEREAD holds the shared lock to
-// transaction end even with READ_COMMITTED_SNAPSHOT on. SQLite's is a plain read: its pool has one
+// selectClientByIDForShare is the shared locking read GetClientByIDForShare runs. PostgreSQL's is
+// FOR KEY SHARE, the lock the codes table's foreign key takes on the row at the insert anyway: a
+// rename's and a deletion's FOR UPDATE conflict with it, a save that changes none of the row's
+// keys does not. SQL Server's REPEATABLEREAD hint holds the shared lock to the end of the
+// transaction, where READ COMMITTED would release it at the end of the statement, and reads by
+// locking even with READ_COMMITTED_SNAPSHOT on. SQLite's is a plain read: its pool has one
 // connection, so no other transaction runs while the reader's is open.
 var selectClientByIDForShare = statement{
+	sqlite:   "SELECT " + clientColumns.sqlite + " FROM clients WHERE id = ?",
+	mysql:    "SELECT " + clientColumns.mysql + " FROM clients WHERE id = ? FOR SHARE",
+	postgres: "SELECT " + clientColumns.postgres + " FROM clients WHERE id = $1 FOR KEY SHARE",
+	mssql:    "SELECT " + clientColumns.mssql + " FROM clients WITH (REPEATABLEREAD, ROWLOCK) WHERE id = @p1",
+}
+
+// selectClientByIDForPolicyShare is the full shared locking read GetClientByIDForPolicyShare runs
+// (#1169 decision 7). Unlike selectClientByIDForShare (which uses PostgreSQL FOR KEY SHARE so
+// ordinary code issuance does not queue behind non-key client saves), PostgreSQL uses FOR SHARE so
+// policy reads serialize against non-key client saves (AcquireClientRow, UpdateClient) as well as
+// renames and deletions, matching MySQL's FOR SHARE and SQL Server's WITH (REPEATABLEREAD, ROWLOCK).
+// On MySQL FOR SHARE also leaves the REPEATABLE READ snapshot unfixed for later ordinary reads, and
+// on SQL Server REPEATABLEREAD holds the shared lock to transaction end even with
+// READ_COMMITTED_SNAPSHOT on. SQLite's is a plain read: its pool has one connection, so no other
+// transaction runs while the reader's is open.
+var selectClientByIDForPolicyShare = statement{
 	sqlite:   "SELECT " + clientColumns.sqlite + " FROM clients WHERE id = ?",
 	mysql:    "SELECT " + clientColumns.mysql + " FROM clients WHERE id = ? FOR SHARE",
 	postgres: "SELECT " + clientColumns.postgres + " FROM clients WHERE id = $1 FOR SHARE",
@@ -723,15 +738,15 @@ func (d *Database) GetClientByIDForUpdate(ctx context.Context, tx *sql.Tx, clien
 }
 
 // GetClientByIDForShare reads the client as last committed and holds a shared lock on its row for
-// the rest of the caller's transaction, without writing it. A client save (AcquireClientRow,
-// UpdateClient), a rename (SetClientIdentifier), and a deletion (DeleteClient), which take the row
-// exclusively to change it, wait for this transaction to end, and this read waits for theirs and
-// answers what they committed. On MySQL, PostgreSQL and SQL Server (including with
-// READ_COMMITTED_SNAPSHOT on) two shared reads of the row do not wait for each other; on SQLite,
-// whose statement is a plain read, the pool's one connection runs one transaction at a time.
+// the rest of the caller's transaction, without writing it. A rename (SetClientIdentifier) and a
+// deletion (DeleteClient), which take the row exclusively to change it, wait for this transaction
+// to end, and this read waits for theirs and answers what they committed. On MySQL, PostgreSQL and
+// SQL Server two shared reads of the row do not wait for each other; on SQLite, whose statement is
+// a plain read, the pool's one connection runs one transaction at a time.
 //
-// Code issuance (#866) and remembered-browser eligibility acquisition (#1169 decision 7) read the
-// client this way without mutating clients.updated_at or serializing unrelated sign-ins.
+// Code issuance reads its client this way before it inserts the code, so a rename is ordered
+// against it: either the code commits first and the rename's sweep revokes it, or the rename
+// commits first and issuance reads the identifier it gave the client and issues nothing (#866).
 //
 // tx is required, for the reason GetClientByIDForUpdate gives.
 func (d *Database) GetClientByIDForShare(ctx context.Context, tx *sql.Tx, clientID int64) (*record.Client, error) {
@@ -741,6 +756,23 @@ func (d *Database) GetClientByIDForShare(ctx context.Context, tx *sql.Tx, client
 	}
 
 	return queryOne(ctx, d, tx, selectClientByIDForShare.text(d.Dialect), []any{clientID}, scanClient, "client")
+}
+
+// GetClientByIDForPolicyShare reads the client as last committed and holds a non-mutating shared
+// lock on its row for the rest of the caller's transaction, serializing against non-key client
+// saves (AcquireClientRow, UpdateClient) as well as renames and deletions on every multi-connection
+// engine (#1169 decision 7). Concurrent shared policy readers do not wait for each other,
+// clients.updated_at stays unchanged, and SQL Server holds the shared lock to transaction end even
+// with READ_COMMITTED_SNAPSHOT on.
+//
+// tx is required, for the reason GetClientByIDForUpdate gives.
+func (d *Database) GetClientByIDForPolicyShare(ctx context.Context, tx *sql.Tx, clientID int64) (*record.Client, error) {
+
+	if tx == nil {
+		return nil, errs.New("a shared policy locking read of a client requires a transaction: an autocommitted statement releases the row before the caller can decide on it")
+	}
+
+	return queryOne(ctx, d, tx, selectClientByIDForPolicyShare.text(d.Dialect), []any{clientID}, scanClient, "client")
 }
 
 func (d *Database) GetClientByClientIdentifier(ctx context.Context, tx *sql.Tx, clientIdentifier string) (*record.Client, error) {

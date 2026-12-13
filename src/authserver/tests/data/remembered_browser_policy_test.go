@@ -132,7 +132,7 @@ func TestRememberedBrowserPolicy_ShortenAcrossDSTBoundaries1And90DaysAndPrecisio
 		UserID:     owner.ID,
 		SettingsID: settings.ID,
 		Policy:     policy14,
-		Now:        wantFall14.Add(-time.Microsecond),
+		Now:        fixedTestClock(wantFall14.Add(-time.Microsecond)),
 	})
 	require.NoError(t, err)
 	require.Len(t, activeBefore, 1, "entry must be active 1 microsecond before capped expiry")
@@ -143,7 +143,7 @@ func TestRememberedBrowserPolicy_ShortenAcrossDSTBoundaries1And90DaysAndPrecisio
 		UserID:     owner.ID,
 		SettingsID: settings.ID,
 		Policy:     policy14,
-		Now:        wantFall14,
+		Now:        fixedTestClock(wantFall14),
 	})
 	require.NoError(t, err)
 	assert.Empty(t, activeExact, "exact equality at stored microsecond precision is expired")
@@ -152,7 +152,7 @@ func TestRememberedBrowserPolicy_ShortenAcrossDSTBoundaries1And90DaysAndPrecisio
 		UserID:     owner.ID,
 		SettingsID: settings.ID,
 		Policy:     policy14,
-		Now:        wantFall14.Add(time.Microsecond),
+		Now:        fixedTestClock(wantFall14.Add(time.Microsecond)),
 	})
 	require.NoError(t, err)
 	assert.Empty(t, activeAfter, "1 microsecond after capped expiry is expired")
@@ -194,7 +194,7 @@ func TestRememberedBrowserPolicy_ShortenAcrossDSTBoundaries1And90DaysAndPrecisio
 		UserID:     owner.ID,
 		SettingsID: settings.ID,
 		Policy:     policy1,
-		Now:        wantSpring1.Add(-time.Microsecond),
+		Now:        fixedTestClock(wantSpring1.Add(-time.Microsecond)),
 	})
 	require.NoError(t, err)
 	// springEntry and earlierEntry are active (-1us before wantSpring1); fallEntry is created in
@@ -213,7 +213,7 @@ func TestRememberedBrowserPolicy_ShortenAcrossDSTBoundaries1And90DaysAndPrecisio
 		UserID:     owner.ID,
 		SettingsID: settings.ID,
 		Policy:     policy1,
-		Now:        wantSpring1,
+		Now:        fixedTestClock(wantSpring1),
 	})
 	require.NoError(t, err)
 	for _, e := range exactSpring1 {
@@ -263,7 +263,7 @@ func TestRememberedBrowserPolicy_ShortenPastNowRepeatedChangesAndIncreaseCannotR
 		UserID:     owner.ID,
 		SettingsID: settings.ID,
 		Policy:     rememberedbrowser.Policy{Enabled: true, LifetimeDays: 7},
-		Now:        now,
+		Now:        fixedTestClock(now),
 	})
 	require.NoError(t, err)
 	require.Len(t, active7, 1, "entry shortened past now must immediately cease to be active")
@@ -307,7 +307,7 @@ func TestRememberedBrowserPolicy_ShortenPastNowRepeatedChangesAndIncreaseCannotR
 		UserID:     owner.ID,
 		SettingsID: settings.ID,
 		Policy:     rememberedbrowser.Policy{Enabled: true, LifetimeDays: 90},
-		Now:        now,
+		Now:        fixedTestClock(now),
 	})
 	require.NoError(t, err)
 	require.Len(t, active90, 1, "increasing policy cannot revive entry shortened past now")
@@ -714,7 +714,7 @@ func runRememberedBrowserPolicyConcurrencyChecks(t *testing.T, db data.Database,
 				UserID:     owner.ID,
 				SettingsID: settings.ID,
 				Policy:     rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30},
-				Now:        now,
+				Now:        fixedTestClock(now),
 			})
 			return listOutcome{entries: entries, err: listErr}
 		})

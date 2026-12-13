@@ -226,3 +226,29 @@ func runCodeIssuanceOrderingAgainstRename(t *testing.T, db data.Database, other 
 		assert.Zero(t, leftBehind, "no live code of the renamed client is left")
 	})
 }
+
+// On PostgreSQL, GetClientByIDForShare uses FOR KEY SHARE so ordinary authorization code issuance
+// does not queue behind non-key client updates such as AcquireClientRow (#866, #1169 decision 10).
+func TestCodeIssuance_ProceedsDuringNonKeyClientUpdateOnPostgres(t *testing.T) {
+	if dbType() != data.Postgres {
+		t.Skip("PostgreSQL FOR KEY SHARE allows concurrent non-key updates")
+	}
+
+	ctx := context.Background()
+	other := secondDatabase(t)
+	client := createTestClientOn(t, database)
+	user := createTestUserOn(t, database)
+	session := createTestUserSessionOn(t, database, user.ID)
+	input := ceremonyCodeInput(client, user, session.SessionIdentifier)
+
+	holder := beginTx(t)
+	require.NoError(t, database.AcquireClientRow(ctx, holder, client.ID))
+
+	bounded, cancel := context.WithTimeout(ctx, blockedCeiling)
+	defer cancel()
+	code, err := issuance.NewCodeIssuer(other).IssueAuthCodeTx(bounded, input)
+	require.NoError(t, err, "ordinary code issuance must not wait behind a non-key client update on PostgreSQL")
+	require.NotNil(t, code)
+
+	require.NoError(t, database.CommitTransaction(ctx, holder))
+}

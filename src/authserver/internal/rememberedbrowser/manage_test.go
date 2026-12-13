@@ -11,16 +11,19 @@ import (
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
+
+func fixedClock(t time.Time) func() time.Time {
+	return func() time.Time { return t }
+}
 
 func TestListActiveEntries_ValidationAndDisabledPolicy(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
 	tx := new(sql.Tx)
-	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	now := fixedClock(time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC))
 
 	for _, tc := range []struct {
 		name    string
@@ -30,7 +33,7 @@ func TestListActiveEntries_ValidationAndDisabledPolicy(t *testing.T) {
 		{"zero user id", ListRequest{UserID: 0, Policy: Policy{Enabled: true, LifetimeDays: 30}, Now: now}, ErrMissingEligibilityFacts},
 		{"negative user id", ListRequest{UserID: -1, Policy: Policy{Enabled: true, LifetimeDays: 30}, Now: now}, ErrMissingEligibilityFacts},
 		{"negative settings id", ListRequest{UserID: 1, SettingsID: -1, Policy: Policy{Enabled: true, LifetimeDays: 30}, Now: now}, ErrMissingEligibilityFacts},
-		{"zero now", ListRequest{UserID: 1, Policy: Policy{Enabled: true, LifetimeDays: 30}}, ErrMissingEligibilityFacts},
+		{"nil clock", ListRequest{UserID: 1, Policy: Policy{Enabled: true, LifetimeDays: 30}}, ErrMissingEligibilityFacts},
 		{"invalid lifetime 0", ListRequest{UserID: 1, Policy: Policy{Enabled: true, LifetimeDays: 0}, Now: now}, ErrInvalidPolicy},
 		{"invalid lifetime 91", ListRequest{UserID: 1, Policy: Policy{Enabled: true, LifetimeDays: 91}, Now: now}, ErrInvalidPolicy},
 		{"invalid lifetime when disabled", ListRequest{UserID: 1, Policy: Policy{Enabled: false, LifetimeDays: 0}, Now: now}, ErrInvalidPolicy},
@@ -56,6 +59,20 @@ func TestListActiveEntries_ValidationAndDisabledPolicy(t *testing.T) {
 			UserID: 1,
 			Policy: Policy{Enabled: true, LifetimeDays: 30},
 			Now:    now,
+		})
+		require.ErrorIs(t, err, ErrMissingEligibilityFacts)
+	})
+
+	t.Run("zero instant from clock refused after entry lock read", func(t *testing.T) {
+		t.Parallel()
+		db := datamocks.NewDatabase(t)
+		user := testEligibleUser(7)
+		db.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(7)).Return(user, nil).Once()
+		db.EXPECT().GetRememberedBrowsersByUserIDForUpdate(ctx, tx, int64(7)).Return(nil, nil).Once()
+		_, err := ListActiveEntriesTx(ctx, db, tx, ListRequest{
+			UserID: 7,
+			Policy: Policy{Enabled: true, LifetimeDays: 30},
+			Now:    fixedClock(time.Time{}),
 		})
 		require.ErrorIs(t, err, ErrMissingEligibilityFacts)
 	})
@@ -116,10 +133,13 @@ func TestListActiveEntriesTx_LockOrderIneligibleUserAndRetryIsolation(t *testing
 			UserID:     7,
 			SettingsID: 1,
 			Policy:     policy,
-			Now:        now,
+			Now: func() time.Time {
+				order = append(order, "clock")
+				return now
+			},
 		})
 		require.NoError(t, err)
-		assert.Equal(t, []string{"user", "settings", "entries"}, order)
+		assert.Equal(t, []string{"user", "settings", "entries", "clock"}, order, "clock must be sampled once after all locking reads")
 		require.Len(t, entries, 1)
 		assert.Equal(t, row.ManagementID, entries[0].ManagementID)
 	})
@@ -136,19 +156,19 @@ func TestListActiveEntriesTx_LockOrderIneligibleUserAndRetryIsolation(t *testing
 		entries, err := ListActiveEntriesTx(ctx, db, tx, ListRequest{
 			UserID: 7,
 			Policy: policy,
-			Now:    now,
+			Now:    fixedClock(now),
 		})
 		require.NoError(t, err)
 		assert.NotNil(t, entries)
 		assert.Empty(t, entries)
 	})
 
-	t.Run("owned transaction retry isolation returns only committing attempt result", func(t *testing.T) {
+	t.Run("owned transaction retry isolation resamples clock per attempt and crosses exact expiry", func(t *testing.T) {
 		t.Parallel()
-		tx1 := new(sql.Tx)
-		tx2 := new(sql.Tx)
+		tx := new(sql.Tx)
 		db := datamocks.NewDatabase(t)
 		user := testEligibleUser(7)
+		deadline := now.Add(time.Microsecond)
 		row := record.RememberedBrowser{
 			ID:                  10,
 			UserID:              7,
@@ -156,25 +176,33 @@ func TestListActiveEntriesTx_LockOrderIneligibleUserAndRetryIsolation(t *testing
 			BrowserName:         "Safari",
 			BrowserOS:           "iOS",
 			CreatedAt:           now.Add(-time.Hour),
-			ExpiresAt:           now.Add(24 * time.Hour),
+			ExpiresAt:           deadline,
 			AuthStateGeneration: user.AuthStateGeneration,
 			OTPConfigGeneration: user.OTPConfigGeneration,
 		}
 
-		db.EXPECT().RunInTransaction(ctx, mock.Anything).RunAndReturn(func(_ context.Context, fn func(*sql.Tx) error) error {
-			// Attempt 1 finds 1 row, simulates commit deadlock retry, attempt 2 finds 0 rows.
-			require.NoError(t, fn(tx1))
-			return fn(tx2)
-		}).Once()
-		db.EXPECT().GetUserByIDForUpdate(ctx, tx1, int64(7)).Return(user, nil).Once()
-		db.EXPECT().GetRememberedBrowsersByUserIDForUpdate(ctx, tx1, int64(7)).Return([]record.RememberedBrowser{row}, nil).Once()
-		db.EXPECT().GetUserByIDForUpdate(ctx, tx2, int64(7)).Return(user, nil).Once()
-		db.EXPECT().GetRememberedBrowsersByUserIDForUpdate(ctx, tx2, int64(7)).Return(nil, nil).Once()
+		datamocks.ExpectRunInTransactionRerun(db, tx)
+		db.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(7)).Return(user, nil).Once()
+		db.EXPECT().GetRememberedBrowsersByUserIDForUpdate(ctx, tx, int64(7)).Return([]record.RememberedBrowser{row}, nil).Once()
+		db.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(7)).Return(user, nil).Once()
+		db.EXPECT().GetRememberedBrowsersByUserIDForUpdate(ctx, tx, int64(7)).Return([]record.RememberedBrowser{row}, nil).Once()
 
-		entries, err := ListActiveEntries(ctx, db, ListRequest{UserID: 7, Policy: policy, Now: now})
+		// Attempt 1 samples 1 microsecond before expiry (active); attempt 2 samples at exact expiry (expired).
+		samples := []time.Time{now, deadline}
+		sampleIdx := 0
+		entries, err := ListActiveEntries(ctx, db, ListRequest{
+			UserID: 7,
+			Policy: policy,
+			Now: func() time.Time {
+				ts := samples[sampleIdx]
+				sampleIdx++
+				return ts
+			},
+		})
 		require.NoError(t, err)
+		assert.Equal(t, 2, sampleIdx, "clock must be sampled once per attempt")
 		assert.NotNil(t, entries)
-		assert.Empty(t, entries, "must return attempt 2's committed result, not attempt 1's")
+		assert.Empty(t, entries, "attempt 2 reaching exact expiry must return empty rather than attempt 1's active row")
 	})
 }
 
@@ -263,18 +291,14 @@ func TestForgetOne_MalformedIDsValidationAndRetryIsolation(t *testing.T) {
 
 	t.Run("retry isolation drops aborted attempt outcome on rerun and on failure", func(t *testing.T) {
 		t.Parallel()
-		tx1 := new(sql.Tx)
-		tx2 := new(sql.Tx)
+		tx := new(sql.Tx)
 		db := datamocks.NewDatabase(t)
 
-		db.EXPECT().RunInTransaction(ctx, mock.Anything).RunAndReturn(func(_ context.Context, fn func(*sql.Tx) error) error {
-			require.NoError(t, fn(tx1))
-			return fn(tx2)
-		}).Once()
-		db.EXPECT().GetUserByIDForUpdate(ctx, tx1, int64(7)).Return(testEligibleUser(7), nil).Once()
-		db.EXPECT().DeleteRememberedBrowserByUserIDAndManagementID(ctx, tx1, int64(7), validID).Return(true, nil).Once()
-		db.EXPECT().GetUserByIDForUpdate(ctx, tx2, int64(7)).Return(testEligibleUser(7), nil).Once()
-		db.EXPECT().DeleteRememberedBrowserByUserIDAndManagementID(ctx, tx2, int64(7), validID).Return(false, nil).Once()
+		datamocks.ExpectRunInTransactionRerun(db, tx)
+		db.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(7)).Return(testEligibleUser(7), nil).Once()
+		db.EXPECT().DeleteRememberedBrowserByUserIDAndManagementID(ctx, tx, int64(7), validID).Return(true, nil).Once()
+		db.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(7)).Return(testEligibleUser(7), nil).Once()
+		db.EXPECT().DeleteRememberedBrowserByUserIDAndManagementID(ctx, tx, int64(7), validID).Return(false, nil).Once()
 
 		res, err := ForgetOne(ctx, db, 7, validID)
 		require.NoError(t, err)
@@ -282,13 +306,11 @@ func TestForgetOne_MalformedIDsValidationAndRetryIsolation(t *testing.T) {
 
 		// Failure after attempt 1 succeeded must return zero result and the error.
 		dbFail := datamocks.NewDatabase(t)
+		txFail := new(sql.Tx)
 		commitErr := errors.New("commit failed")
-		dbFail.EXPECT().RunInTransaction(ctx, mock.Anything).RunAndReturn(func(_ context.Context, fn func(*sql.Tx) error) error {
-			require.NoError(t, fn(tx1))
-			return commitErr
-		}).Once()
-		dbFail.EXPECT().GetUserByIDForUpdate(ctx, tx1, int64(7)).Return(testEligibleUser(7), nil).Once()
-		dbFail.EXPECT().DeleteRememberedBrowserByUserIDAndManagementID(ctx, tx1, int64(7), validID).Return(true, nil).Once()
+		datamocks.ExpectRunInTransactionThenFail(dbFail, txFail, commitErr)
+		dbFail.EXPECT().GetUserByIDForUpdate(ctx, txFail, int64(7)).Return(testEligibleUser(7), nil).Once()
+		dbFail.EXPECT().DeleteRememberedBrowserByUserIDAndManagementID(ctx, txFail, int64(7), validID).Return(true, nil).Once()
 
 		resFail, err := ForgetOne(ctx, dbFail, 7, validID)
 		require.ErrorIs(t, err, commitErr)
@@ -346,31 +368,25 @@ func TestForgetAll_ValidationOutcomesAndRetryIsolation(t *testing.T) {
 
 	t.Run("retry isolation drops aborted attempt count on rerun and failure", func(t *testing.T) {
 		t.Parallel()
-		tx1 := new(sql.Tx)
-		tx2 := new(sql.Tx)
+		tx := new(sql.Tx)
 		db := datamocks.NewDatabase(t)
 
-		db.EXPECT().RunInTransaction(ctx, mock.Anything).RunAndReturn(func(_ context.Context, fn func(*sql.Tx) error) error {
-			require.NoError(t, fn(tx1))
-			return fn(tx2)
-		}).Once()
-		db.EXPECT().GetUserByIDForUpdate(ctx, tx1, int64(7)).Return(testEligibleUser(7), nil).Once()
-		db.EXPECT().DeleteRememberedBrowsersByUserID(ctx, tx1, int64(7)).Return(int64(4), nil).Once()
-		db.EXPECT().GetUserByIDForUpdate(ctx, tx2, int64(7)).Return(testEligibleUser(7), nil).Once()
-		db.EXPECT().DeleteRememberedBrowsersByUserID(ctx, tx2, int64(7)).Return(int64(0), nil).Once()
+		datamocks.ExpectRunInTransactionRerun(db, tx)
+		db.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(7)).Return(testEligibleUser(7), nil).Once()
+		db.EXPECT().DeleteRememberedBrowsersByUserID(ctx, tx, int64(7)).Return(int64(4), nil).Once()
+		db.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(7)).Return(testEligibleUser(7), nil).Once()
+		db.EXPECT().DeleteRememberedBrowsersByUserID(ctx, tx, int64(7)).Return(int64(0), nil).Once()
 
 		res, err := ForgetAll(ctx, db, 7)
 		require.NoError(t, err)
 		assert.Equal(t, ForgetAllResult{}, res)
 
 		dbFail := datamocks.NewDatabase(t)
+		txFail := new(sql.Tx)
 		commitErr := errors.New("commit failed")
-		dbFail.EXPECT().RunInTransaction(ctx, mock.Anything).RunAndReturn(func(_ context.Context, fn func(*sql.Tx) error) error {
-			require.NoError(t, fn(tx1))
-			return commitErr
-		}).Once()
-		dbFail.EXPECT().GetUserByIDForUpdate(ctx, tx1, int64(7)).Return(testEligibleUser(7), nil).Once()
-		dbFail.EXPECT().DeleteRememberedBrowsersByUserID(ctx, tx1, int64(7)).Return(int64(2), nil).Once()
+		datamocks.ExpectRunInTransactionThenFail(dbFail, txFail, commitErr)
+		dbFail.EXPECT().GetUserByIDForUpdate(ctx, txFail, int64(7)).Return(testEligibleUser(7), nil).Once()
+		dbFail.EXPECT().DeleteRememberedBrowsersByUserID(ctx, txFail, int64(7)).Return(int64(2), nil).Once()
 
 		resFail, err := ForgetAll(ctx, dbFail, 7)
 		require.ErrorIs(t, err, commitErr)

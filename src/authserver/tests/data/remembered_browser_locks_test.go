@@ -149,18 +149,70 @@ func runSharedSettingsLockChecks(t *testing.T, db data.Database, other data.Data
 	})
 }
 
-func TestGetClientByIDForShare_BlocksNonKeyWriterAndAllowsReaders(t *testing.T) {
+func TestGetClientByIDForPolicyShare(t *testing.T) {
+	ctx := context.Background()
+	client := createTestClient(t)
+
+	plain, err := database.GetClientByID(ctx, nil, client.ID)
+	require.NoError(t, err)
+	require.NotNil(t, plain)
+
+	tx := beginTx(t)
+	held, err := database.GetClientByIDForPolicyShare(ctx, tx, client.ID)
+	require.NoError(t, err)
+	assert.Equal(t, plain, held, "shared policy read returns the same row as GetClientByID")
+
+	missing, err := database.GetClientByIDForPolicyShare(ctx, tx, client.ID+1_000_000)
+	require.NoError(t, err)
+	assert.Nil(t, missing)
+	require.NoError(t, database.CommitTransaction(ctx, tx))
+
+	_, err = database.GetClientByIDForPolicyShare(ctx, nil, client.ID)
+	require.Error(t, err, "nil transaction must be refused")
+
+	after, err := database.GetClientByID(ctx, nil, client.ID)
+	require.NoError(t, err)
+	require.NotNil(t, after)
+	assert.True(t, plain.UpdatedAt.Time.Equal(after.UpdatedAt.Time),
+		"shared policy read must not modify clients.updated_at: before=%v after=%v", plain.UpdatedAt.Time, after.UpdatedAt.Time)
+}
+
+func TestGetClientByIDForPolicyShare_BlocksNonKeyWriterAndAllowsReaders(t *testing.T) {
 	skipWhereTransactionsCannotOverlap(t)
 	runSharedClientPolicyLockChecks(t, database, secondDatabase(t))
 }
 
-func TestGetClientByIDForShare_BlocksNonKeyWriterAndAllowsReaders_RCSI(t *testing.T) {
+func TestGetClientByIDForPolicyShare_BlocksNonKeyWriterAndAllowsReaders_RCSI(t *testing.T) {
 	f := rcsiDatabase(t)
 	runSharedClientPolicyLockChecks(t, f.primary, f.secondary)
 }
 
 func runSharedClientPolicyLockChecks(t *testing.T, db data.Database, other data.Database) {
-	t.Run("shared client reader blocks AcquireClientRow writer until commit", func(t *testing.T) {
+	t.Run("two shared client policy readers do not wait for each other", func(t *testing.T) {
+		ctx := context.Background()
+		client := createTestClientOn(t, db)
+
+		first, err := db.BeginTransaction(ctx)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = db.RollbackTransaction(context.Background(), first) })
+
+		got1, err := db.GetClientByIDForPolicyShare(ctx, first, client.ID)
+		require.NoError(t, err)
+		require.NotNil(t, got1)
+
+		second, err := other.BeginTransaction(ctx)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = other.RollbackTransaction(context.Background(), second) })
+
+		bounded, cancel := context.WithTimeout(ctx, blockedCeiling)
+		defer cancel()
+		got2, err := other.GetClientByIDForPolicyShare(bounded, second, client.ID)
+		require.NoError(t, err, "second shared client policy read must proceed while first holds shared lock")
+		require.NotNil(t, got2)
+		assert.Equal(t, client.ID, got2.ID)
+	})
+
+	t.Run("shared client policy reader blocks AcquireClientRow writer until commit", func(t *testing.T) {
 		ctx := context.Background()
 		client := createTestClientOn(t, db)
 
@@ -168,10 +220,10 @@ func runSharedClientPolicyLockChecks(t *testing.T, db data.Database, other data.
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = db.RollbackTransaction(context.Background(), holder) })
 
-		_, err = db.GetClientByIDForShare(ctx, holder, client.ID)
+		_, err = db.GetClientByIDForPolicyShare(ctx, holder, client.ID)
 		require.NoError(t, err)
 
-		writer := goBlocked(t, "AcquireClientRow waiting behind GetClientByIDForShare", holder, func(reached func()) error {
+		writer := goBlocked(t, "AcquireClientRow waiting behind GetClientByIDForPolicyShare", holder, func(reached func()) error {
 			tx, txErr := other.BeginTransaction(ctx)
 			if txErr != nil {
 				reached()
@@ -191,7 +243,7 @@ func runSharedClientPolicyLockChecks(t *testing.T, db data.Database, other data.
 		require.NoError(t, writer.await(t))
 	})
 
-	t.Run("exclusive client writer blocks shared client reader until commit and reader sees committed change", func(t *testing.T) {
+	t.Run("exclusive client writer blocks shared client policy reader until commit and reader sees committed change", func(t *testing.T) {
 		ctx := context.Background()
 		client := createTestClientOn(t, db)
 
@@ -209,7 +261,7 @@ func runSharedClientPolicyLockChecks(t *testing.T, db data.Database, other data.
 			desc string
 			err  error
 		}
-		reader := goBlocked(t, "GetClientByIDForShare waiting behind AcquireClientRow", holder, func(reached func()) readResult {
+		reader := goBlocked(t, "GetClientByIDForPolicyShare waiting behind AcquireClientRow", holder, func(reached func()) readResult {
 			tx, txErr := other.BeginTransaction(ctx)
 			if txErr != nil {
 				reached()
@@ -217,7 +269,7 @@ func runSharedClientPolicyLockChecks(t *testing.T, db data.Database, other data.
 			}
 			defer func() { _ = other.RollbackTransaction(context.Background(), tx) }()
 			reached()
-			got, readErr := other.GetClientByIDForShare(ctx, tx, client.ID)
+			got, readErr := other.GetClientByIDForPolicyShare(ctx, tx, client.ID)
 			if readErr != nil {
 				return readResult{err: readErr}
 			}

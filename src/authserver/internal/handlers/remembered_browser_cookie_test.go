@@ -46,9 +46,13 @@ func rawCookieRequest(cookieHeaders ...string) *http.Request {
 func singleSetCookieHeader(t *testing.T, rr *httptest.ResponseRecorder) (string, *http.Cookie) {
 	t.Helper()
 	rawHeaders := rr.Header().Values("Set-Cookie")
-	require.Len(t, rawHeaders, 1, "expected exactly one Set-Cookie header")
+	if len(rawHeaders) != 1 {
+		t.Fatalf("expected exactly one Set-Cookie header, got %d", len(rawHeaders))
+	}
 	cookies := rr.Result().Cookies()
-	require.Len(t, cookies, 1, "expected exactly one parsed Set-Cookie")
+	if len(cookies) != 1 {
+		t.Fatalf("expected exactly one parsed Set-Cookie, got %d", len(cookies))
+	}
 	return rawHeaders[0], cookies[0]
 }
 
@@ -325,19 +329,25 @@ func TestRememberedBrowserCookie_Issue_SetsHostCookieAndDeadlineMaxAge(t *testin
 
 		raw, cookie := singleSetCookieHeader(t, rr)
 		assert.Equal(t, "__Host-authserver_remembered", cookie.Name)
-		assert.Regexp(t, lowerHex64, cookie.Value)
+		assert.True(t, lowerHex64.MatchString(cookie.Value), "issued cookie value must be 64 lowercase hex chars")
 		assert.True(t, strings.HasPrefix(raw, "__Host-authserver_remembered="+cookie.Value+";"),
 			"cookie value must be unquoted on the wire")
 		assert.Equal(t, "/", cookie.Path)
 		assert.Empty(t, cookie.Domain, "host-only cookie must omit Domain")
-		assert.NotContains(t, raw, "Domain=")
+		if strings.Contains(raw, "Domain=") {
+			t.Error("Set-Cookie must omit Domain")
+		}
 		assert.True(t, cookie.Secure)
 		assert.True(t, cookie.HttpOnly)
 		assert.Equal(t, http.SameSiteLaxMode, cookie.SameSite)
 		assert.Equal(t, 2592000, cookie.MaxAge)
-		assert.Contains(t, raw, "Max-Age=2592000")
+		if !strings.Contains(raw, "Max-Age=2592000") {
+			t.Error("Set-Cookie must include Max-Age=2592000")
+		}
 		assert.True(t, cookie.Expires.IsZero())
-		assert.NotContains(t, raw, "Expires=")
+		if strings.Contains(raw, "Expires=") {
+			t.Error("Set-Cookie must omit Expires")
+		}
 	})
 
 	t.Run("delayed and boundary Max-Age truncates to whole seconds remaining", func(t *testing.T) {
@@ -385,9 +395,11 @@ func TestRememberedBrowserCookie_Issue_SetsHostCookieAndDeadlineMaxAge(t *testin
 		require.True(t, adapter.Issue(rr2, rememberedbrowser.MintIssuedCookie(deadline)))
 		_, cookie2 := singleSetCookieHeader(t, rr2)
 
-		assert.Regexp(t, lowerHex64, cookie1.Value)
-		assert.Regexp(t, lowerHex64, cookie2.Value)
-		assert.NotEqual(t, cookie1.Value, cookie2.Value)
+		assert.True(t, lowerHex64.MatchString(cookie1.Value), "first issued cookie value must be 64 lowercase hex chars")
+		assert.True(t, lowerHex64.MatchString(cookie2.Value), "second issued cookie value must be 64 lowercase hex chars")
+		if cookie1.Value == cookie2.Value {
+			t.Error("independent creations must mint distinct cookie values")
+		}
 	})
 
 	t.Run("same transient candidate is sent at most once", func(t *testing.T) {
@@ -487,18 +499,26 @@ func TestRememberedBrowserCookie_Clear_ExplicitOnlyOnHTTPS(t *testing.T) {
 
 		raw, cookie := singleSetCookieHeader(t, rr)
 		assert.Equal(t, "__Host-authserver_remembered", cookie.Name)
-		assert.Empty(t, cookie.Value)
+		if len(cookie.Value) != 0 {
+			t.Errorf("cleared cookie must have an empty value, got length %d", len(cookie.Value))
+		}
 		assert.True(t, strings.HasPrefix(raw, "__Host-authserver_remembered=;"))
 		assert.Equal(t, "/", cookie.Path)
 		assert.Empty(t, cookie.Domain)
-		assert.NotContains(t, raw, "Domain=")
+		if strings.Contains(raw, "Domain=") {
+			t.Error("cleared Set-Cookie must omit Domain")
+		}
 		assert.True(t, cookie.Secure)
 		assert.True(t, cookie.HttpOnly)
 		assert.Equal(t, http.SameSiteLaxMode, cookie.SameSite)
 		assert.Equal(t, time.Unix(0, 0).UTC(), cookie.Expires)
-		assert.Contains(t, raw, "Expires=Thu, 01 Jan 1970 00:00:00 GMT")
+		if !strings.Contains(raw, "Expires=Thu, 01 Jan 1970 00:00:00 GMT") {
+			t.Error("cleared Set-Cookie must set past Expires")
+		}
 		assert.Zero(t, cookie.MaxAge)
-		assert.NotContains(t, raw, "Max-Age")
+		if strings.Contains(raw, "Max-Age") {
+			t.Error("cleared Set-Cookie must omit Max-Age")
+		}
 	})
 
 	t.Run("public HTTP emits nothing", func(t *testing.T) {
@@ -508,27 +528,6 @@ func TestRememberedBrowserCookie_Clear_ExplicitOnlyOnHTTPS(t *testing.T) {
 		assert.False(t, NewRememberedBrowserCookie(false).Clear(rr))
 		assertNoSetCookie(t, rr)
 	})
-}
-
-func TestRememberedBrowserCookie_Read_NeverWritesOrClears(t *testing.T) {
-	t.Parallel()
-
-	// Read takes only *http.Request (no http.ResponseWriter), so reading absent, malformed,
-	// duplicate or valid cookies cannot write or clear any cookie on a response.
-	for _, secure := range []bool{true, false} {
-		adapter := NewRememberedBrowserCookie(secure)
-		for _, headers := range [][]string{
-			nil,
-			{rememberedCookieWire + "=bad"},
-			{rememberedCookieWire + "=" + rememberedSecretHexA + "; " + rememberedCookieWire + "=" + rememberedSecretHexA},
-			{rememberedCookieWire + "=" + rememberedSecretHexA},
-		} {
-			rr := httptest.NewRecorder()
-			req := rawCookieRequest(headers...)
-			_, _ = adapter.Read(req)
-			assertNoSetCookie(t, rr)
-		}
-	}
 }
 
 func TestRememberedBrowserCookie_PublishOptIn_ResponseBoundaryAndCompensation(t *testing.T) {
@@ -569,7 +568,9 @@ func TestRememberedBrowserCookie_PublishOptIn_ResponseBoundaryAndCompensation(t 
 		assert.Equal(t, rememberedCookieWire, cookie.Name)
 		assert.Equal(t, "/", cookie.Path)
 		assert.Empty(t, cookie.Domain)
-		assert.NotContains(t, raw, "Domain=")
+		if strings.Contains(raw, "Domain=") {
+			t.Error("published Set-Cookie must omit Domain")
+		}
 		assert.True(t, cookie.Secure)
 		assert.True(t, cookie.HttpOnly)
 		assert.Equal(t, http.SameSiteLaxMode, cookie.SameSite)

@@ -481,9 +481,10 @@ func (w *Worker) sweep(ctx context.Context) (ranEveryStep, stepFailed bool) {
 		return false, stepFailed
 	}
 
-	// Before the settings read, since global policy disable and shortening already update
-	// remembered_browsers in the settings transaction and this sweep removes expired and
-	// invalidated entries across the deployment without reading settings (#1169 decision 8).
+	// Before the settings read: this sweep relies on each row's stored expires_at and user state
+	// without reading settings, while the combined settings save with #1168 must apply global
+	// disable and lifetime-shortening transitions via ApplyPolicyTransitionTx in the settings
+	// transaction (#1169 decisions 1, 4 and 8).
 	deletedRemembered, err := w.database.DeleteExpiredOrInvalidatedRememberedBrowsers(ctx, nil, w.currentTime().UTC())
 	if err != nil {
 		slog.ErrorContext(ctx, "unable to delete expired or invalidated remembered browsers", "error", err)

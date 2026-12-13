@@ -103,30 +103,49 @@ func TestSecret_NeverLeaksThroughFormattingLoggingOrSerialization(t *testing.T) 
 
 	for _, verb := range []string{"%s", "%v", "%+v", "%#v", "%q"} {
 		rendered := fmt.Sprintf(verb, secret)
-		assert.Contains(t, rendered, "[redacted]")
-		assert.NotContains(t, rendered, validSecretHexA[:8])
-		assert.NotContains(t, fmt.Sprintf(verb, wrapped), validSecretHexA[:8])
+		if !strings.Contains(rendered, "[redacted]") {
+			t.Errorf("verb %s must redact Secret", verb)
+		}
+		if strings.Contains(rendered, validSecretHexA[:8]) {
+			t.Errorf("verb %s must not leak secret prefix", verb)
+		}
+		if strings.Contains(fmt.Sprintf(verb, wrapped), validSecretHexA[:8]) {
+			t.Errorf("wrapped verb %s must not leak secret prefix", verb)
+		}
 	}
 
 	logs := logtest.CaptureSlog(t)
 	slog.InfoContext(context.Background(), "remembered browser check", "secret", secret)
 	records := logs.Records()
-	require.Len(t, records, 1)
-	assert.Equal(t, "[redacted]", records[0].Attrs["secret"])
-	assert.NotContains(t, fmt.Sprint(records[0].Attrs["secret"]), validSecretHexA[:8])
+	if len(records) != 1 {
+		t.Fatalf("expected 1 log record, got %d", len(records))
+	}
+	loggedSecret := fmt.Sprint(records[0].Attrs["secret"])
+	if loggedSecret != "[redacted]" {
+		t.Error("slog must redact Secret")
+	}
+	if strings.Contains(loggedSecret, validSecretHexA[:8]) {
+		t.Error("slog must not leak secret prefix")
+	}
 
 	jsonBytes, err := json.Marshal(secret)
 	require.ErrorIs(t, err, ErrSecretNotSerializable)
-	assert.Empty(t, jsonBytes)
+	if len(jsonBytes) != 0 {
+		t.Errorf("expected empty json bytes, got %d", len(jsonBytes))
+	}
 
 	textBytes, err := secret.MarshalText()
 	require.ErrorIs(t, err, ErrSecretNotSerializable)
-	assert.Empty(t, textBytes)
+	if len(textBytes) != 0 {
+		t.Errorf("expected empty text bytes, got %d", len(textBytes))
+	}
 
 	var gobBuf bytes.Buffer
 	err = gob.NewEncoder(&gobBuf).Encode(secret)
 	require.ErrorIs(t, err, ErrSecretNotSerializable)
-	assert.NotContains(t, gobBuf.String(), validSecretHexA[:8])
+	if strings.Contains(gobBuf.String(), validSecretHexA[:8]) {
+		t.Error("gob buffer must not leak secret prefix")
+	}
 }
 
 func TestIssuedCookie_IsTransientSingleUseAndRedacted(t *testing.T) {
@@ -136,7 +155,9 @@ func TestIssuedCookie_IsTransientSingleUseAndRedacted(t *testing.T) {
 	var zeroCookie IssuedCookie
 	zeroVal, zeroExp, zeroOK := zeroCookie.TakeForHeader()
 	assert.False(t, zeroOK)
-	assert.Empty(t, zeroVal)
+	if len(zeroVal) != 0 {
+		t.Errorf("zero IssuedCookie returned non-empty value of length %d", len(zeroVal))
+	}
 	assert.True(t, zeroExp.IsZero())
 	zeroCookie.Discard()
 
@@ -155,23 +176,35 @@ func TestIssuedCookie_IsTransientSingleUseAndRedacted(t *testing.T) {
 	require.False(t, wrapped.hidden.IsZero())
 	wrappedRendered := fmt.Sprintf("%+v", wrapped)
 	for _, verb := range []string{"%s", "%v", "%+v", "%#v"} {
-		assert.Contains(t, fmt.Sprintf(verb, first), "[redacted]")
-		assert.Contains(t, fmt.Sprintf(verb, &first), "[redacted]")
+		if !strings.Contains(fmt.Sprintf(verb, first), "[redacted]") {
+			t.Errorf("verb %s must redact IssuedCookie", verb)
+		}
+		if !strings.Contains(fmt.Sprintf(verb, &first), "[redacted]") {
+			t.Errorf("verb %s must redact *IssuedCookie", verb)
+		}
 	}
 
 	logs := logtest.CaptureSlog(t)
 	slog.InfoContext(context.Background(), "remembered browser candidate", "candidate", first)
 	records := logs.Records()
-	require.Len(t, records, 1)
-	assert.Equal(t, "[redacted]", records[0].Attrs["candidate"])
+	if len(records) != 1 {
+		t.Fatalf("expected 1 log record, got %d", len(records))
+	}
+	if fmt.Sprint(records[0].Attrs["candidate"]) != "[redacted]" {
+		t.Error("slog must redact IssuedCookie")
+	}
 
 	jsonBytes, err := json.Marshal(first)
 	require.ErrorIs(t, err, ErrSecretNotSerializable)
-	assert.Empty(t, jsonBytes)
+	if len(jsonBytes) != 0 {
+		t.Errorf("expected empty json bytes, got %d", len(jsonBytes))
+	}
 
 	textBytes, err := first.MarshalText()
 	require.ErrorIs(t, err, ErrSecretNotSerializable)
-	assert.Empty(t, textBytes)
+	if len(textBytes) != 0 {
+		t.Errorf("expected empty text bytes, got %d", len(textBytes))
+	}
 
 	var gobBuf bytes.Buffer
 	err = gob.NewEncoder(&gobBuf).Encode(first)
@@ -182,12 +215,14 @@ func TestIssuedCookie_IsTransientSingleUseAndRedacted(t *testing.T) {
 	copied := first
 	val1, exp1, ok := first.TakeForHeader()
 	require.True(t, ok)
-	assert.Regexp(t, canonicalSecretPattern, val1)
+	assert.True(t, canonicalSecretPattern.MatchString(val1), "minted cookie value must be 64 lowercase hex chars")
 	assert.Equal(t, deadline.UTC(), exp1)
 	assert.Equal(t, time.UTC, exp1.Location())
 	assert.True(t, first.IsZero())
 	assert.True(t, copied.IsZero())
-	assert.NotContains(t, wrappedRendered, val1[:8])
+	if strings.Contains(wrappedRendered, val1[:8]) {
+		t.Error("wrapped IssuedCookie rendering must not leak secret prefix")
+	}
 
 	againVal, againExp, againOK := copied.TakeForHeader()
 	assert.False(t, againOK)
@@ -199,8 +234,10 @@ func TestIssuedCookie_IsTransientSingleUseAndRedacted(t *testing.T) {
 	// Second mint is independent.
 	val2, _, ok := second.TakeForHeader()
 	require.True(t, ok)
-	assert.Regexp(t, canonicalSecretPattern, val2)
-	assert.NotEqual(t, val1, val2)
+	assert.True(t, canonicalSecretPattern.MatchString(val2), "second minted cookie value must be 64 lowercase hex chars")
+	if val1 == val2 {
+		t.Error("independent creations must mint distinct cookie values")
+	}
 
 	// Discard prevents any subsequent TakeForHeader.
 	discarded := MintIssuedCookie(deadline)
@@ -230,7 +267,9 @@ func TestSecret_DigestComputesCanonicalSHA256OfCookieText(t *testing.T) {
 	wantDigest, ok := record.ParseRememberedBrowserSecretHash(wantDigestHexA)
 	require.True(t, ok)
 	assert.True(t, digestA.Equal(wantDigest))
-	assert.Equal(t, "[redacted]", digestA.String())
+	if digestA.String() != "[redacted]" {
+		t.Error("digest String() must redact")
+	}
 
 	secretB, ok := ParseSecret(validSecretHexB)
 	require.True(t, ok)

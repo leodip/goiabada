@@ -18,9 +18,10 @@ import (
 // Expired and invalidated remembered-browser entries are swept by the claimed 12-hour task
 // (#1169 decision 8): expiry, generation mismatch, disabled or deleted accounts, and removed or
 // locked authenticators are cleaned deployment-wide once per interval rather than on every
-// instance every five minutes. Global policy disable and shortening already update
-// remembered_browsers in the settings transaction, so this step needs nothing from settings and
-// runs before the settings read. The data tier holds what the SQL removes.
+// instance every five minutes. This step relies on each row's stored expires_at and user state
+// without reading settings (and runs before the settings read); the combined settings save with
+// #1168 must apply global disable and shortening transitions via ApplyPolicyTransitionTx in the
+// settings transaction (#1169 decisions 1 and 4). The data tier holds what the SQL removes.
 
 // The sweep is handed the run's current instant in UTC, after the pending email change sweep and
 // before the settings row is read.
@@ -70,8 +71,9 @@ func TestWorker_PerformTask_ContinuesAfterTheRememberedBrowserSweepFails(t *test
 	mockDB.On("DeleteDeadPreRegistrations", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 	mockDB.On("DeleteUnattachedBrandAssets", mock.Anything, mock.Anything, mock.Anything).Return(0, nil).Once()
 	mockDB.On("ClearLapsedPendingEmailChanges", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+	sweepErr := errors.New("sweep failed")
 	mockDB.On("DeleteExpiredOrInvalidatedRememberedBrowsers", mock.Anything, mock.Anything, mock.Anything).
-		Return(int64(0), errors.New("sweep failed")).Once()
+		Return(int64(0), sweepErr).Once()
 	mockDB.On("GetSettingsByID", mock.Anything, mock.Anything, int64(1)).Return(&record.Settings{
 		UserSessionIdleTimeoutInSeconds: 3600,
 		UserSessionMaxLifetimeInSeconds: 86400,
@@ -91,13 +93,18 @@ func TestWorker_PerformTask_ContinuesAfterTheRememberedBrowserSweepFails(t *test
 	assert.Equal(t, "0", samples["goiabada_cleanup_last_success_timestamp_seconds"])
 	assert.Len(t, completionRecords(capture), 1)
 
-	var errorMessages []string
+	var errorRecords []logtest.CapturedRecord
 	for _, r := range capture.Records() {
 		if r.Level == slog.LevelError {
-			errorMessages = append(errorMessages, r.Message)
+			errorRecords = append(errorRecords, r)
 		}
 	}
-	assert.Equal(t, []string{"unable to delete expired or invalidated remembered browsers"}, errorMessages)
+	assert.Len(t, errorRecords, 1)
+	if len(errorRecords) == 1 {
+		loggedErr, ok := errorRecords[0].Attrs["error"].(error)
+		assert.True(t, ok, "error log must carry the sweep error attribute")
+		assert.ErrorIs(t, loggedErr, sweepErr)
+	}
 }
 
 // A shutdown during the pending email sweep stops the run before this one, and a shutdown during

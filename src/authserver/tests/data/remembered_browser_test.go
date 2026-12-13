@@ -84,9 +84,15 @@ func TestRememberedBrowser_ColumnHoldsTheDigestAndNeverTheSecret(t *testing.T) {
 		Scan(&storedHash, &storedMgmtID, &storedName, &storedOS))
 
 	wantDigest := sha256Hex(rawSecret)
-	assert.Equal(t, wantDigest, storedHash, "secret_hash column must store SHA-256 hex digest of canonical cookie text")
-	assert.NotEqual(t, rawSecret, storedHash)
-	assert.NotContains(t, storedHash, rawSecret)
+	if storedHash != wantDigest {
+		t.Error("secret_hash column must store SHA-256 hex digest of canonical cookie text")
+	}
+	if storedHash == rawSecret {
+		t.Error("secret_hash column must not equal raw secret")
+	}
+	if strings.Contains(storedHash, rawSecret) {
+		t.Error("secret_hash column must not contain raw secret")
+	}
 	assert.Equal(t, entry.ManagementID, storedMgmtID)
 	assert.Equal(t, "Safari 18", storedName)
 	assert.Equal(t, "macOS", storedOS)
@@ -117,8 +123,12 @@ func TestRememberedBrowser_ColumnHoldsTheDigestAndNeverTheSecret(t *testing.T) {
 		assert.Equal(t, int64(2), loaded.OTPConfigGeneration)
 
 		rendered := fmt.Sprintf("%#v", loaded)
-		assert.NotContains(t, rendered, wantDigest)
-		assert.NotContains(t, rendered, rawSecret)
+		if strings.Contains(rendered, wantDigest) {
+			t.Error("loaded record must not expose secret_hash")
+		}
+		if strings.Contains(rendered, rawSecret) {
+			t.Error("loaded record must not expose raw secret")
+		}
 	}
 }
 
@@ -181,15 +191,23 @@ func TestRememberedBrowser_BothUniqueKeysAreEnforcedWithSanitizedErrors(t *testi
 
 		for _, verb := range []string{"%s", "%v", "%+v", "%#v"} {
 			rendered := fmt.Sprintf(verb, err)
-			assert.NotContains(t, rendered, storedHash, "verb %s leaked secret_hash", verb)
-			assert.NotContains(t, rendered, first.ManagementID, "verb %s leaked management_id", verb)
+			if strings.Contains(rendered, storedHash) {
+				t.Errorf("verb %s leaked secret_hash", verb)
+			}
+			if strings.Contains(rendered, first.ManagementID) {
+				t.Errorf("verb %s leaked management_id", verb)
+			}
 		}
 
 		logs := logtest.CaptureSlog(t)
 		slog.ErrorContext(ctx, "duplicate remembered browser digest", "error", err)
 		records := logs.Records()
-		require.Len(t, records, 1)
-		assert.NotContains(t, fmt.Sprint(records[0].Attrs["error"]), storedHash)
+		if len(records) != 1 {
+			t.Fatalf("expected 1 log record, got %d", len(records))
+		}
+		if strings.Contains(fmt.Sprint(records[0].Attrs["error"]), storedHash) {
+			t.Error("logged error must not leak secret_hash")
+		}
 	})
 
 	t.Run("duplicate management_id across users", func(t *testing.T) {
@@ -211,7 +229,9 @@ func TestRememberedBrowser_BothUniqueKeysAreEnforcedWithSanitizedErrors(t *testi
 
 		for _, verb := range []string{"%s", "%v", "%+v", "%#v"} {
 			rendered := fmt.Sprintf(verb, err)
-			assert.NotContains(t, rendered, first.ManagementID, "verb %s leaked management_id", verb)
+			if strings.Contains(rendered, first.ManagementID) {
+				t.Errorf("verb %s leaked management_id", verb)
+			}
 		}
 	})
 }

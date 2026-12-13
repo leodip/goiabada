@@ -58,12 +58,18 @@ func TestHashRememberedBrowserSecret_MatchesIndependentSHA256AndRejectsNonCanoni
 
 	val, err := digestA.Value()
 	require.NoError(t, err)
-	assert.Equal(t, testRememberedDigestHexA, val)
+	valStr, ok := val.(string)
+	require.True(t, ok, "digest driver.Value must be a string")
+	if valStr != testRememberedDigestHexA {
+		t.Error("digest driver.Value must match independent SHA-256")
+	}
 
 	parsedA, ok := ParseRememberedBrowserSecretHash(testRememberedDigestHexA)
 	require.True(t, ok)
 	assert.True(t, digestA.Equal(parsedA))
-	assert.Equal(t, digestA, parsedA)
+	if digestA != parsedA {
+		t.Error("parsed digest must equal hashed digest")
+	}
 
 	digestB, ok := HashRememberedBrowserSecret(testRememberedSecretHexB)
 	require.True(t, ok)
@@ -109,25 +115,41 @@ func TestRememberedBrowserSecretHash_NeverLeaksThroughFormattingLoggingOrSeriali
 
 	for _, verb := range []string{"%s", "%v", "%+v", "%#v", "%q"} {
 		rendered := fmt.Sprintf(verb, digest)
-		assert.Contains(t, rendered, "[redacted]")
-		assert.NotContains(t, rendered, testRememberedDigestHexA[:8])
-		assert.NotContains(t, rendered, testRememberedSecretHexA[:8])
-		assert.NotContains(t, fmt.Sprintf(verb, wrapped), testRememberedDigestHexA[:8])
+		if !strings.Contains(rendered, "[redacted]") {
+			t.Errorf("verb %s must redact digest", verb)
+		}
+		if strings.Contains(rendered, testRememberedDigestHexA[:8]) {
+			t.Errorf("verb %s must not leak digest prefix", verb)
+		}
+		if strings.Contains(rendered, testRememberedSecretHexA[:8]) {
+			t.Errorf("verb %s must not leak secret prefix", verb)
+		}
+		if strings.Contains(fmt.Sprintf(verb, wrapped), testRememberedDigestHexA[:8]) {
+			t.Errorf("wrapped verb %s must not leak digest prefix", verb)
+		}
 	}
 
 	logs := logtest.CaptureSlog(t)
 	slog.InfoContext(context.Background(), "remembered browser lookup", "digest", digest)
 	records := logs.Records()
-	require.Len(t, records, 1)
-	assert.Equal(t, "[redacted]", records[0].Attrs["digest"])
+	if len(records) != 1 {
+		t.Fatalf("expected 1 log record, got %d", len(records))
+	}
+	if fmt.Sprint(records[0].Attrs["digest"]) != "[redacted]" {
+		t.Error("slog must redact digest")
+	}
 
 	jsonBytes, err := json.Marshal(digest)
 	require.ErrorIs(t, err, ErrRememberedBrowserSecretHashNotSerializable)
-	assert.Empty(t, jsonBytes)
+	if len(jsonBytes) != 0 {
+		t.Errorf("expected empty json bytes, got %d bytes", len(jsonBytes))
+	}
 
 	textBytes, err := digest.MarshalText()
 	require.ErrorIs(t, err, ErrRememberedBrowserSecretHashNotSerializable)
-	assert.Empty(t, textBytes)
+	if len(textBytes) != 0 {
+		t.Errorf("expected empty text bytes, got %d bytes", len(textBytes))
+	}
 
 	var gobBuf bytes.Buffer
 	err = gob.NewEncoder(&gobBuf).Encode(digest)

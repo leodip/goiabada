@@ -149,6 +149,12 @@ type Database interface {
 	// one transaction at a time. Code issuance reads its client so before it inserts the code (#866).
 	// A transaction is required.
 	GetClientByIDForShare(ctx context.Context, tx *sql.Tx, clientID int64) (*record.Client, error)
+	// GetClientByIDForPolicyShare reads the client as last committed and holds a non-mutating
+	// shared lock on its row until the transaction ends, blocking non-key client saves
+	// (AcquireClientRow, UpdateClient) as well as renames and deletions on every multi-connection
+	// engine (#1169 decision 7). Concurrent shared policy readers do not wait for each other;
+	// SQLite's is a plain read on its single connection. A transaction is required.
+	GetClientByIDForPolicyShare(ctx context.Context, tx *sql.Tx, clientID int64) (*record.Client, error)
 	GetClientsByIDs(ctx context.Context, tx *sql.Tx, clientIDs []int64) ([]record.Client, error)
 	GetClientByClientIdentifier(ctx context.Context, tx *sql.Tx, clientIdentifier string) (*record.Client, error)
 	GetAllClients(ctx context.Context, tx *sql.Tx) ([]record.Client, error)

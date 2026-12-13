@@ -1309,21 +1309,23 @@ or sign-in flow mounts or calls them yet (#1169).
 - **Ordered lock acquisition**: Participating caller-owned transactions take only needed locks in
   this order (#1169 decisions 7 and 10): existing administrator permission lock when applicable
   (`AcquireManagePermissionRow`) → involved users in ascending ID order (`GetUserByIDForUpdate`) →
-  settings (`GetSettingsByIDForShare`) → client (`GetClientByIDForShare`) → exact entry or owner
-  set → replaced or reused session (`AcquireUserSessionRow`). `AcquireLocksTx` implements the
+  settings (`GetSettingsByIDForShare`) → client (`GetClientByIDForPolicyShare`) → exact entry or
+  owner set → replaced or reused session (`AcquireUserSessionRow`). `AcquireLocksTx` implements the
   users → settings → client phase inside the caller's transaction: it sorts and deduplicates
   involved user IDs ascending, locks the signing-in user even when `OTPClaim.Claimed` is false,
   rechecks a claimed `OTPClaim` against the locked user row (returning
   `otpcredential.ErrAuthenticatorRemoved` before locking settings or client when stale), leaves
   `settings.updated_at` and `clients.updated_at` untouched, and uses current locking reads across
   waits so callers can sample time and evaluate final conditions after waits without reading a
-  stale MySQL snapshot.
+  stale MySQL snapshot. Ordinary code issuance continues using `GetClientByIDForShare` (`FOR KEY
+  SHARE` on PostgreSQL) unchanged.
 - **Owner-scoped active listing**: `ListActiveEntries` and `ListActiveEntriesTx` lock the owner
-  (and optional settings row), ignore individual client preferences, filter to currently active
-  entries under current user state, policy, and evaluation instant, preserve newest-creation then
-  highest-numeric-key order, and project only safe metadata (`ManagementID`, `BrowserName`,
-  `BrowserOS`, `CreatedAt`, `LastUsedAt` with `nil` for never used, and effective `ExpiresAt`)
-  (#1169 decision 7).
+  (and optional settings row) and owner entry set (`GetRememberedBrowsersByUserIDForUpdate`),
+  sample `ListRequest.Now` once per attempt after those locking reads return, ignore individual
+  client preferences, filter to currently active entries under current user state, policy, and that
+  post-wait instant, preserve newest-creation then highest-numeric-key order, and project only safe
+  metadata (`ManagementID`, `BrowserName`, `BrowserOS`, `CreatedAt`, `LastUsedAt` with `nil` for
+  never used, and effective `ExpiresAt`) (#1169 decision 7).
 - **Idempotent owner revocation and safe outcomes**: `ForgetOne`/`ForgetOneTx` and
   `ForgetAll`/`ForgetAllTx` acquire the owner lock (`GetUserByIDForUpdate`) and physically delete
   matching rows — active and stale alike — without terminating or modifying any user session.
@@ -1351,10 +1353,15 @@ or sign-in flow mounts or calls them yet (#1169).
   row (`GetUserByIDForUpdate`) in ascending ID order first, immediately rechecks `OTPClaim` against
   the locked signing-in user row (returning `otpcredential.ErrAuthenticatorRemoved` before taking
   settings/client locks or mutating any remembered-browser or session row when the authenticator
-  was removed or replaced), and then takes non-mutating shared locks on settings and client. After
-  all waits pass, #1172 samples the current clock and calls `ConfirmOptInTx` followed by the
-  caller's session write in the same transaction so predecessor rotation, stale pruning, cap
-  eviction, entry insertion, and session binding commit or roll back atomically.
+  was removed or replaced), and then takes non-mutating shared locks on settings and client
+  (`GetSettingsByIDForShare`, `GetClientByIDForPolicyShare`). Next, still before any replaced or
+  reused session lock (`AcquireUserSessionRow`), #1172 calls `rememberedbrowser.AcquireOptInEntriesTx`
+  to lock any recognized predecessor row (`GetRememberedBrowserBySecretHashForUpdate`) and the new
+  owner's rows (`GetRememberedBrowsersByUserIDForUpdate`), then acquires any replaced or reused
+  session lock. After all waits pass, #1172 samples the current clock once and calls
+  `ConfirmOptInTx` followed by the caller's session write in the same transaction so predecessor
+  rotation, stale pruning, cap eviction, entry insertion, and session binding commit or roll back
+  atomically.
 - **Trusted proof, ceilings, rotation, and account cap**: `ConfirmOptInTx` accepts only an explicit
   opt-in (`CreationProof.ExplicitOptIn`) from an active completing ceremony
   (`CeremonyActive`) with fresh password-then-existing-TOTP proof
@@ -1365,17 +1372,19 @@ or sign-in flow mounts or calls them yet (#1169).
   recovery, enrollment, prior-skip, and session-only proofs, client refusals, and ordinary
   non-opt-in sign-ins return `OptInResult{Created: false}` with zero writes, leaving any foreign
   entry intact. When a recognized predecessor hint is present, `ConfirmOptInTx` revalidates its
-  exact digest, `ManagementID`, `UserID`, and live active eligibility under lock via
-  `GetRememberedBrowserBySecretHashForUpdate`: if the candidate disappeared, changed identity, or
-  ceased to qualify, it declines remembering cleanly (leaving the genuine OTP sign-in intact,
-  never chasing a successor or disclosing the earlier owner). On approval, it deletes the validated
-  predecessor first (freeing a same-owner slot), prunes the new owner's stale rows, evicts oldest
-  active rows (`created_at ASC`, then `id ASC`, never `last_used_at`) to leave at most
-  `MaxActiveEntriesPerUser` (10) active rows including the new one, inserts the new row with a
-  fresh independent secret and management ID whose deadline uses
-  `min(frozenDays, acceptedDays, currentPolicyDays)`, and reports only committed replacements
-  (`ChangeReasonReplaced`) and evictions (`ChangeReasonEvicted`) in `AuditRemovals` for trusted
-  server-side audit logging without exposing cross-account facts to callers (#1169 decisions 4–7).
+  exact digest, `ManagementID`, `UserID`, and live active eligibility from the `LockedOptInEntries`
+  snapshot against the post-wait clock before mutating any row: if the candidate disappeared,
+  changed identity, or ceased to qualify (including expiring during a lock wait), it declines
+  remembering cleanly with zero deletes, zero inserts, and no cookie (leaving the genuine OTP
+  sign-in intact, never chasing a successor or disclosing the earlier owner). Before making any
+  mutation, it calculates stale pruning, cap eviction (`created_at ASC`, then `id ASC`, never
+  `last_used_at`, leaving at most `MaxActiveEntriesPerUser` (10) active rows including the new
+  one), and the new deadline (`min(frozenDays, acceptedDays, currentPolicyDays)`), then deletes the
+  validated predecessor first (freeing a same-owner slot), prunes stale rows, evicts excess active
+  rows, inserts the new row with a fresh independent secret and management ID, and reports only
+  committed replacements (`ChangeReasonReplaced`) and evictions (`ChangeReasonEvicted`) in
+  `AuditRemovals` for trusted server-side audit logging without exposing cross-account facts to
+  callers (#1169 decisions 4–7).
 - **Publication after browser save and post-commit compensation**: Callers discard any attempt-local
   `OptInResult` (`Discard`) on deadlock retries, rollbacks, or failed/uncertain commits so no
   uncommitted secret can be emitted. Only after the binding transaction commits does the response
@@ -1408,7 +1417,7 @@ or sign-in flow mounts or calls them yet (#1169).
      when `OTPClaim.Claimed` is false (or both involved owners in ascending ID order for
      cross-account opt-in replacement), rechecking any claimed `OTPClaim` against the locked user
      row before proceeding, then taking non-mutating shared locks on settings and client
-     (`GetSettingsByIDForShare`, `GetClientByIDForShare`);
+     (`GetSettingsByIDForShare`, `GetClientByIDForPolicyShare`);
   2. `rememberedbrowser.AcquireEntryLockTx` locking the exact `remembered_browsers` row via
      `GetRememberedBrowserBySecretHashForUpdate` so the entry lock precedes any session lock and
      reads current committed state across waits;

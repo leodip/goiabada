@@ -10,12 +10,12 @@ import (
 	"github.com/leodip/goiabada/core/errs"
 )
 
-// LockDatabase is the narrow port required by AcquireLocksTx to acquire current locked eligibility
+// lockDatabase is the narrow port required by AcquireLocksTx to acquire current locked eligibility
 // reads in decision 7's order (#1169 decisions 7 and 10).
-type LockDatabase interface {
+type lockDatabase interface {
 	GetUserByIDForUpdate(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
 	GetSettingsByIDForShare(ctx context.Context, tx *sql.Tx, settingsID int64) (*record.Settings, error)
-	GetClientByIDForShare(ctx context.Context, tx *sql.Tx, clientID int64) (*record.Client, error)
+	GetClientByIDForPolicyShare(ctx context.Context, tx *sql.Tx, clientID int64) (*record.Client, error)
 }
 
 // LockRequest names the rows to lock at the start of a participating transaction attempt in
@@ -66,7 +66,7 @@ func (a AcquiredLocks) User(id int64) *record.User {
 // Every read issued here is a current locking read on multi-connection engines so waits do not
 // leave an early MySQL REPEATABLE READ snapshot pinned ahead of subsequent entry or session reads
 // (#1169 decisions 7 and 10).
-func AcquireLocksTx(ctx context.Context, db LockDatabase, tx *sql.Tx, req LockRequest) (AcquiredLocks, error) {
+func AcquireLocksTx(ctx context.Context, db lockDatabase, tx *sql.Tx, req LockRequest) (AcquiredLocks, error) {
 	if tx == nil {
 		return AcquiredLocks{}, errs.Wrap(ErrMissingEligibilityFacts, "acquiring remembered-browser locks requires a transaction")
 	}
@@ -121,7 +121,7 @@ func AcquireLocksTx(ctx context.Context, db LockDatabase, tx *sql.Tx, req LockRe
 	var client *record.Client
 	if req.ClientID > 0 {
 		var err error
-		client, err = db.GetClientByIDForShare(ctx, tx, req.ClientID)
+		client, err = db.GetClientByIDForPolicyShare(ctx, tx, req.ClientID)
 		if err != nil {
 			return AcquiredLocks{}, err
 		}

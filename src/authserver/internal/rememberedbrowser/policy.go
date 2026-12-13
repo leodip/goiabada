@@ -7,10 +7,10 @@ import (
 	"github.com/leodip/goiabada/core/errs"
 )
 
-// PolicyTransitionDatabase is the narrow port required by ApplyPolicyTransitionTx inside a
+// policyTransitionDatabase is the narrow port required by ApplyPolicyTransitionTx inside a
 // caller-owned transaction that already holds the exclusive settings row lock
 // (AcquireSettingsRow; #1169 decisions 1, 4 and 7).
-type PolicyTransitionDatabase interface {
+type policyTransitionDatabase interface {
 	DeleteAllRememberedBrowsers(ctx context.Context, tx *sql.Tx) (int64, error)
 	CapRememberedBrowserExpiries(ctx context.Context, tx *sql.Tx, lifetimeDays int) (int64, error)
 }
@@ -44,7 +44,7 @@ type PolicyTransitionResult struct {
 //     never increasing an earlier deadline.
 //   - Increasing, re-enabling, saving while already disabled, or saving an unchanged policy leaves
 //     remembered_browsers untouched and issues no database write.
-func ApplyPolicyTransitionTx(ctx context.Context, db PolicyTransitionDatabase, tx *sql.Tx,
+func ApplyPolicyTransitionTx(ctx context.Context, db policyTransitionDatabase, tx *sql.Tx,
 	oldPolicy Policy, newPolicy Policy) (PolicyTransitionResult, error) {
 
 	if tx == nil {

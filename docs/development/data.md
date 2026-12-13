@@ -626,37 +626,45 @@ earlier migration added afterwards.
   locks they need in one order (#1169 decisions 7 and 10): existing administrator permission lock
   when applicable (`AcquireManagePermissionRow`) → involved users in ascending ID order
   (`GetUserByIDForUpdate`, even when no OTP claim is carried) → settings
-  (`GetSettingsByIDForShare`) → client (`GetClientByIDForShare`) → exact entry or owner set
-  (`GetRememberedBrowsersByUserIDForUpdate` or delete) → replaced or reused session
-  (`AcquireUserSessionRow`). `rememberedbrowser.AcquireLocksTx` performs the users → settings →
-  client acquisition inside the caller's transaction, deduplicating and sorting user IDs ascending
-  and rechecking any claimed `OTPClaim` against the locked user row before taking settings or
-  client locks. Both `GetSettingsByIDForShare` and `GetClientByIDForShare` take transaction-held
-  non-mutating shared locks (`FOR SHARE` on MySQL and PostgreSQL, `WITH (REPEATABLEREAD, ROWLOCK)`
-  on SQL Server, plain read on SQLite): concurrent shared readers do not wait for each other,
-  `settings.updated_at` and `clients.updated_at` stay unchanged, exclusive writers
-  (`AcquireSettingsRow`/`UpdateSettings`, `AcquireClientRow`/`UpdateClient`, `SetClientIdentifier`,
-  `DeleteClient`) block through commit even under SQL Server `READ_COMMITTED_SNAPSHOT`, and MySQL's
-  `REPEATABLE READ` snapshot stays unfixed across waits so later reads see commits made during the
-  wait (`remembered_browser_locks_test.go`). Policy saves take the exclusive settings lock
-  (`AcquireSettingsRow`) and modify `remembered_browsers` without taking user locks.
+  (`GetSettingsByIDForShare`) → client (`GetClientByIDForPolicyShare`) → exact entry or owner set
+  (`GetRememberedBrowserBySecretHashForUpdate`, `GetRememberedBrowsersByUserIDForUpdate`, or
+  delete) → replaced or reused session (`AcquireUserSessionRow`). `rememberedbrowser.AcquireLocksTx`
+  performs the users → settings → client acquisition inside the caller's transaction, deduplicating
+  and sorting user IDs ascending and rechecking any claimed `OTPClaim` against the locked user row
+  before taking settings or client locks. Both `GetSettingsByIDForShare` and
+  `GetClientByIDForPolicyShare` take transaction-held non-mutating shared locks (`FOR SHARE` on
+  MySQL and PostgreSQL, `WITH (REPEATABLEREAD, ROWLOCK)` on SQL Server, plain read on SQLite):
+  concurrent shared readers do not wait for each other, `settings.updated_at` and
+  `clients.updated_at` stay unchanged, exclusive writers (`AcquireSettingsRow`/`UpdateSettings`,
+  `AcquireClientRow`/`UpdateClient`, `SetClientIdentifier`, `DeleteClient`) block through commit
+  even under SQL Server `READ_COMMITTED_SNAPSHOT`, and MySQL's `REPEATABLE READ` snapshot stays
+  unfixed across waits so later reads see commits made during the wait
+  (`remembered_browser_locks_test.go`). Ordinary authorization code issuance keeps
+  `GetClientByIDForShare` (`FOR KEY SHARE` on PostgreSQL) so it does not wait behind non-key client
+  saves. Policy saves take the exclusive settings lock (`AcquireSettingsRow`) and modify
+  `remembered_browsers` without taking user locks.
 - **Opt-in confirmation, #1172 dual-owner locking, and OTP recheck before mutation:** Before
   opening a participating opt-in transaction, `rememberedbrowser.DiscoverPredecessorHint` reads any
   presented cookie digest outside locks only as a hint. At the start of each transaction attempt in
   #1172 (before ordinary reads or session locks), the caller passes `hint.LockUserIDs(userID)` and
   its `OTPClaim` to `AcquireLocksTx`, locking both owners in ascending ID order when replacing
   across accounts and failing with `otpcredential.ErrAuthenticatorRemoved` before locking settings,
-  client, entries, or sessions if the signing-in user's authenticator was removed or replaced.
-  After all waits pass, the caller samples time and calls `rememberedbrowser.ConfirmOptInTx` in the
-  same transaction as its session write. `ConfirmOptInTx` revalidates any recognized predecessor
-  via `GetRememberedBrowserBySecretHashForUpdate` (`FOR UPDATE` on MySQL and PostgreSQL,
-  `WITH (UPDLOCK, ROWLOCK)` plus `DATALENGTH` on SQL Server, plain `SELECT` on SQLite) so a waiting
-  transaction sees concurrent forgets, rotations, and shortened expiries even on MySQL
-  `REPEATABLE READ` and SQL Server `READ_COMMITTED_SNAPSHOT`, deletes the validated predecessor,
-  loads and prunes the new owner's stale rows via `GetRememberedBrowsersByUserIDForUpdate`, evicts
-  oldest active rows (`created_at ASC, id ASC`, never `last_used_at`) to stay within
-  `MaxActiveEntriesPerUser` (10), and inserts the new row atomically with the caller's session
-  write (`remembered_browser_optin_test.go`). If a post-commit browser save fails after the binding
+  client, entries, or sessions if the signing-in user's authenticator was removed or replaced. Next,
+  still before any replaced or reused session lock (`AcquireUserSessionRow`), the caller invokes
+  `rememberedbrowser.AcquireOptInEntriesTx`, which locks any recognized predecessor row via
+  `GetRememberedBrowserBySecretHashForUpdate` (`FOR UPDATE` on MySQL and PostgreSQL,
+  `WITH (UPDLOCK, ROWLOCK)` plus `DATALENGTH` on SQL Server, plain `SELECT` on SQLite) and the new
+  owner's rows via `GetRememberedBrowsersByUserIDForUpdate` so a waiting transaction sees concurrent
+  forgets, rotations, and shortened expiries even on MySQL `REPEATABLE READ` and SQL Server
+  `READ_COMMITTED_SNAPSHOT`. Only after all waits pass (including any `AcquireUserSessionRow` wait)
+  does the caller sample time once and call `rememberedbrowser.ConfirmOptInTx` in the same
+  transaction as its session write. `ConfirmOptInTx` revalidates the locked predecessor, calculates
+  stale pruning, cap eviction (`created_at ASC, id ASC`, never `last_used_at`, leaving at most
+  `MaxActiveEntriesPerUser` (10) active rows), and deadlines against that post-wait instant before
+  making any database mutation, declining with zero deletes and zero inserts if the predecessor
+  disappeared, changed identity, or expired during a wait, and otherwise rotating, pruning,
+  evicting, and inserting atomically with the caller's session write
+  (`remembered_browser_optin_test.go`). If a post-commit browser save fails after the binding
   transaction committed, `rememberedbrowser.CleanupUnissuedEntry` runs a separate owner-locked
   transaction deleting only `(userID, newManagementID)` while leaving previously committed removals
   effective.
@@ -666,8 +674,8 @@ earlier migration added afterwards.
   non-authorizing `SkipReference` without locking or writing. At the start of every participating
   `StartNewUserSession` and `bindUserSession` attempt in #1172 — before any ordinary read or
   `AcquireUserSessionRow` — the caller acquires `users` (`GetUserByIDForUpdate`, even without an
-  `OTPClaim`) → `settings` (`GetSettingsByIDForShare`) → `client` (`GetClientByIDForShare`) via
-  `AcquireLocksTx`, then locks the exact entry row via `AcquireEntryLockTx`
+  `OTPClaim`) → `settings` (`GetSettingsByIDForShare`) → `client` (`GetClientByIDForPolicyShare`)
+  via `AcquireLocksTx`, then locks the exact entry row via `AcquireEntryLockTx`
   (`GetRememberedBrowserBySecretHashForUpdate`), and only then acquires any replaced or reused
   session row via `AcquireUserSessionRow`. Keeping all reads before `AcquireUserSessionRow` as
   current locking reads prevents an early MySQL snapshot and keeps entry locks ahead of session

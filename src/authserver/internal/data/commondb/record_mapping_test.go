@@ -191,6 +191,14 @@ func clientMapping() mappingCase {
 				defer func() { _ = tx.Rollback() }()
 				return d.GetClientByIDForShare(ctx, tx, 1)
 			},
+			"GetClientByIDForPolicyShare": func(ctx context.Context, d *Database) (any, error) {
+				tx, err := d.BeginTransaction(ctx)
+				if err != nil {
+					return nil, err
+				}
+				defer func() { _ = tx.Rollback() }()
+				return d.GetClientByIDForPolicyShare(ctx, tx, 1)
+			},
 			"GetClientByClientIdentifier": func(ctx context.Context, d *Database) (any, error) {
 				// The distinct value the row carries, so the exact-match check keeps it.
 				return d.GetClientByClientIdentifier(ctx, nil, distinctString("client_identifier"))
@@ -928,6 +936,14 @@ func rememberedBrowserMapping() mappingCase {
 			},
 			"GetRememberedBrowserBySecretHash": func(ctx context.Context, d *Database) (any, error) {
 				return d.GetRememberedBrowserBySecretHash(ctx, nil, secretHash)
+			},
+			"GetRememberedBrowserBySecretHashForUpdate": func(ctx context.Context, d *Database) (any, error) {
+				tx, err := d.BeginTransaction(ctx)
+				if err != nil {
+					return nil, err
+				}
+				defer func() { _ = tx.Rollback() }()
+				return d.GetRememberedBrowserBySecretHashForUpdate(ctx, tx, secretHash)
 			},
 			"GetRememberedBrowsersByUserID": func(ctx context.Context, d *Database) (any, error) {
 				return firstOf(d.GetRememberedBrowsersByUserID(ctx, nil, 1))

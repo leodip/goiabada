@@ -73,7 +73,7 @@ func TestAcquireLocksTx_LocksInDecision7OrderAndDeduplicatesUsers(t *testing.T) 
 	db.EXPECT().GetSettingsByIDForShare(ctx, tx, int64(1)).
 		Run(func(context.Context, *sql.Tx, int64) { order = append(order, "settings:1") }).
 		Return(settings, nil).Once()
-	db.EXPECT().GetClientByIDForShare(ctx, tx, int64(77)).
+	db.EXPECT().GetClientByIDForPolicyShare(ctx, tx, int64(77)).
 		Run(func(context.Context, *sql.Tx, int64) { order = append(order, "client:77") }).
 		Return(client, nil).Once()
 
@@ -132,7 +132,7 @@ func TestAcquireLocksTx_RechecksOTPClaimUnderLockedUserBeforeSettingsAndClient(t
 
 		db.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(12)).Return(user, nil).Once()
 		db.EXPECT().GetSettingsByIDForShare(ctx, tx, int64(1)).Return(settings, nil).Once()
-		db.EXPECT().GetClientByIDForShare(ctx, tx, int64(3)).Return(client, nil).Once()
+		db.EXPECT().GetClientByIDForPolicyShare(ctx, tx, int64(3)).Return(client, nil).Once()
 
 		acquired, err := AcquireLocksTx(ctx, db, tx, LockRequest{
 			UserIDs:        []int64{12},
@@ -158,7 +158,7 @@ func TestAcquireLocksTx_RechecksOTPClaimUnderLockedUserBeforeSettingsAndClient(t
 		staleGen := int64(6)
 
 		db.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(12)).Return(user, nil).Once()
-		// Neither GetSettingsByIDForShare nor GetClientByIDForShare may be called.
+		// Neither GetSettingsByIDForShare nor GetClientByIDForPolicyShare may be called.
 
 		_, err := AcquireLocksTx(ctx, db, tx, LockRequest{
 			UserIDs:        []int64{12},
@@ -179,7 +179,7 @@ func TestAcquireLocksTx_RechecksOTPClaimUnderLockedUserBeforeSettingsAndClient(t
 
 		db.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(5)).Return(testEligibleUser(5), nil).Once()
 		db.EXPECT().GetSettingsByIDForShare(ctx, tx, int64(1)).Return(nil, boom).Once()
-		db.AssertNotCalled(t, "GetClientByIDForShare", mock.Anything, mock.Anything, mock.Anything)
+		db.AssertNotCalled(t, "GetClientByIDForPolicyShare", mock.Anything, mock.Anything, mock.Anything)
 
 		_, err := AcquireLocksTx(ctx, db, tx, LockRequest{
 			UserIDs:    []int64{5},

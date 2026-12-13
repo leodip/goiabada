@@ -33,6 +33,13 @@ var (
 	_ fmt.Stringer           = PredecessorHint{}
 	_ fmt.GoStringer         = PredecessorHint{}
 	_ slog.LogValuer         = PredecessorHint{}
+
+	_ encoding.TextMarshaler = LockedOptInEntries{}
+	_ json.Marshaler         = LockedOptInEntries{}
+	_ gob.GobEncoder         = LockedOptInEntries{}
+	_ fmt.Stringer           = LockedOptInEntries{}
+	_ fmt.GoStringer         = LockedOptInEntries{}
+	_ slog.LogValuer         = LockedOptInEntries{}
 )
 
 // ProofKind identifies the authentication proof presented to opt-in creation (#1169 decision 6).
@@ -146,8 +153,8 @@ func (h PredecessorHint) GobEncode() ([]byte, error) {
 	return nil, errs.WithStack(ErrSecretNotSerializable)
 }
 
-// PredecessorDiscoveryDatabase is the narrow read-only port for DiscoverPredecessorHint.
-type PredecessorDiscoveryDatabase interface {
+// predecessorDiscoveryDatabase is the narrow read-only port for DiscoverPredecessorHint.
+type predecessorDiscoveryDatabase interface {
 	GetRememberedBrowserBySecretHash(ctx context.Context, tx *sql.Tx, secretHash record.RememberedBrowserSecretHash) (*record.RememberedBrowser, error)
 	GetUserByID(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
 }
@@ -158,9 +165,10 @@ type PredecessorDiscoveryDatabase interface {
 // Absent, disabled-policy, unknown, expired, and stale inputs return an unrecognized zero hint so
 // a fresh eligible opt-in may mint independently without adopting the supplied value or guessing
 // what to delete. A recognized active entry returns an opaque hint carrying the previous owner and
-// exact candidate so AcquireLocksTx can lock both owners in ascending ID order and ConfirmOptInTx
-// can revalidate digest, management ID, owner, and live eligibility under lock.
-func DiscoverPredecessorHint(ctx context.Context, db PredecessorDiscoveryDatabase, presentedSecret Secret,
+// exact candidate so AcquireLocksTx can lock both owners in ascending ID order,
+// AcquireOptInEntriesTx can lock the predecessor and new owner's rows before any session lock, and
+// ConfirmOptInTx can revalidate digest, management ID, owner, and live eligibility after all waits.
+func DiscoverPredecessorHint(ctx context.Context, db predecessorDiscoveryDatabase, presentedSecret Secret,
 	policy Policy, now time.Time) (PredecessorHint, error) {
 
 	if err := policy.Validate(); err != nil {
@@ -209,11 +217,98 @@ type Removal struct {
 	Reason       ChangeReason
 }
 
-// OptInDatabase is the narrow port required by ConfirmOptInTx inside the caller's binding
-// transaction after AcquireLocksTx has acquired the ordered locks (#1169 decisions 5, 6, 7 and 10).
-type OptInDatabase interface {
+// optInEntryLockDatabase is the narrow port required by AcquireOptInEntriesTx to lock any
+// recognized predecessor row and the signing-in user's remembered-browser rows inside the caller's
+// transaction ahead of any session lock (#1169 decisions 5, 7 and 10).
+type optInEntryLockDatabase interface {
 	GetRememberedBrowserBySecretHashForUpdate(ctx context.Context, tx *sql.Tx, secretHash record.RememberedBrowserSecretHash) (*record.RememberedBrowser, error)
 	GetRememberedBrowsersByUserIDForUpdate(ctx context.Context, tx *sql.Tx, userID int64) ([]record.RememberedBrowser, error)
+}
+
+// LockedOptInEntries holds the current locking reads of any recognized predecessor row and the
+// signing-in user's remembered_browsers rows acquired after AcquireLocksTx (users -> settings ->
+// client) and before any replaced or reused session lock (AcquireUserSessionRow) (#1169 decisions
+// 5, 7 and 10).
+//
+// Its fields are unexported, redacted across formatting and slog, and refused by serialization
+// because it retains any recognized predecessor's Secret for exact revalidation at confirmation.
+type LockedOptInEntries struct {
+	acquired                bool
+	userID                  int64
+	predecessorRecognized   bool
+	predecessorOwnerUserID  int64
+	predecessorManagementID string
+	predecessorSecret       Secret
+	predecessorRow          *record.RememberedBrowser
+	ownerRows               []record.RememberedBrowser
+}
+
+func (l LockedOptInEntries) String() string       { return redactedSecret }
+func (l LockedOptInEntries) GoString() string     { return redactedSecret }
+func (l LockedOptInEntries) LogValue() slog.Value { return slog.StringValue(redactedSecret) }
+func (l LockedOptInEntries) MarshalText() ([]byte, error) {
+	return nil, errs.WithStack(ErrSecretNotSerializable)
+}
+func (l LockedOptInEntries) MarshalJSON() ([]byte, error) {
+	return nil, errs.WithStack(ErrSecretNotSerializable)
+}
+func (l LockedOptInEntries) GobEncode() ([]byte, error) {
+	return nil, errs.WithStack(ErrSecretNotSerializable)
+}
+
+// AcquireOptInEntriesTx acquires the remembered_browsers row locks required for opt-in
+// confirmation inside tx after AcquireLocksTx has locked all involved users (plus any needed
+// settings and client rows) and before the caller acquires any replaced or reused session lock
+// (#1169 decisions 5, 7 and 10).
+//
+// Locking both any recognized predecessor row (via GetRememberedBrowserBySecretHashForUpdate) and
+// the signing-in user's rows (via GetRememberedBrowsersByUserIDForUpdate) before any session lock
+// ensures all waits complete before the caller samples time once for ConfirmOptInTx.
+func AcquireOptInEntriesTx(ctx context.Context, db optInEntryLockDatabase, tx *sql.Tx,
+	locks AcquiredLocks, userID int64, predecessor PredecessorHint) (LockedOptInEntries, error) {
+	if tx == nil {
+		return LockedOptInEntries{}, errs.Wrap(ErrMissingEligibilityFacts, "locking remembered-browser opt-in entries requires a transaction")
+	}
+	if userID <= 0 {
+		return LockedOptInEntries{}, errs.Wrap(ErrMissingEligibilityFacts, "user id must be greater than 0")
+	}
+	if !slices.Contains(locks.UserOrder, userID) {
+		return LockedOptInEntries{}, errs.Wrap(ErrMissingEligibilityFacts, "signing-in user must be locked via AcquireLocksTx before locking opt-in entries")
+	}
+	if predecessor.recognized && !slices.Contains(locks.UserOrder, predecessor.ownerUserID) {
+		return LockedOptInEntries{}, errs.Wrap(ErrMissingEligibilityFacts, "recognized predecessor owner must be locked via AcquireLocksTx before locking opt-in entries")
+	}
+
+	var predRow *record.RememberedBrowser
+	if predecessor.recognized && !predecessor.secret.IsZero() && record.IsCanonicalRememberedBrowserManagementID(predecessor.managementID) {
+		var err error
+		predRow, err = db.GetRememberedBrowserBySecretHashForUpdate(ctx, tx, predecessor.secret.Digest())
+		if err != nil {
+			return LockedOptInEntries{}, err
+		}
+	}
+
+	ownerRows, err := db.GetRememberedBrowsersByUserIDForUpdate(ctx, tx, userID)
+	if err != nil {
+		return LockedOptInEntries{}, err
+	}
+
+	return LockedOptInEntries{
+		acquired:                true,
+		userID:                  userID,
+		predecessorRecognized:   predecessor.recognized,
+		predecessorOwnerUserID:  predecessor.ownerUserID,
+		predecessorManagementID: predecessor.managementID,
+		predecessorSecret:       predecessor.secret,
+		predecessorRow:          predRow,
+		ownerRows:               ownerRows,
+	}, nil
+}
+
+// optInDatabase is the narrow write port required by ConfirmOptInTx inside the caller's binding
+// transaction after AcquireLocksTx, AcquireOptInEntriesTx, and any session lock waits have passed
+// and time has been sampled (#1169 decisions 5, 6, 7 and 10).
+type optInDatabase interface {
 	DeleteRememberedBrowserByUserIDAndManagementID(ctx context.Context, tx *sql.Tx, userID int64, managementID string) (bool, error)
 	CreateRememberedBrowser(ctx context.Context, tx *sql.Tx, entry *record.RememberedBrowser, secretHash record.RememberedBrowserSecretHash) error
 }
@@ -259,21 +354,24 @@ func isValidLifetimeDays(days int) bool {
 	return days >= MinPolicyLifetimeDays && days <= MaxPolicyLifetimeDays
 }
 
-// ConfirmOptInTx evaluates trusted opt-in proof, revalidates any recognized predecessor under lock,
-// rotates it, prunes the new owner's stale rows, evicts active rows above the per-account cap, and
-// inserts the new entry inside the caller's transaction (#1169 decisions 4, 5, 6, 7 and 10).
+// ConfirmOptInTx evaluates trusted opt-in proof, revalidates any recognized predecessor from
+// lockedEntries, calculates stale pruning, cap eviction, and deadlines against the post-wait
+// instant req.Now, and applies the rotation, pruning, eviction, and insertion inside the caller's
+// transaction (#1169 decisions 4, 5, 6, 7 and 10).
 //
-// Callers must invoke AcquireLocksTx at the start of the transaction attempt (locking all involved
-// users in ascending ID order and rechecking any claimed OTP before locking settings/client or
-// mutating state), sample Now after all waits, and compose ConfirmOptInTx with the session write
-// in the same transaction so replacement, pruning, eviction, insertion, and session binding commit
-// or roll back atomically.
+// Callers must invoke AcquireLocksTx (locking all involved users in ascending ID order and
+// rechecking any claimed OTP before locking settings/client), then AcquireOptInEntriesTx (locking
+// any recognized predecessor row and the signing-in user's rows), then any replaced or reused
+// session lock (AcquireUserSessionRow), sample Now once after all waits have passed, and compose
+// ConfirmOptInTx with the session write in the same transaction so replacement, pruning, eviction,
+// insertion, and session binding commit or roll back atomically.
 //
 // Declined opt-ins (refused proof/choice, disabled policy, client refusal, ineligible user, or a
-// recognized predecessor that disappeared, changed identity, or ceased to qualify) return
-// (OptInResult{Created: false}, nil) without mutating any row so the genuine OTP sign-in stays
-// intact and no earlier owner is disclosed.
-func ConfirmOptInTx(ctx context.Context, db OptInDatabase, tx *sql.Tx, locks AcquiredLocks, req OptInRequest) (OptInResult, error) {
+// recognized predecessor that disappeared, changed identity, or ceased to qualify by req.Now)
+// return (OptInResult{Created: false}, nil) without mutating any row so the genuine OTP sign-in
+// stays intact and no earlier owner is disclosed.
+func ConfirmOptInTx(ctx context.Context, db optInDatabase, tx *sql.Tx, locks AcquiredLocks,
+	lockedEntries LockedOptInEntries, req OptInRequest) (OptInResult, error) {
 	if tx == nil {
 		return OptInResult{}, errs.Wrap(ErrMissingEligibilityFacts, "confirming a remembered-browser opt-in requires a transaction")
 	}
@@ -291,6 +389,21 @@ func ConfirmOptInTx(ctx context.Context, db OptInDatabase, tx *sql.Tx, locks Acq
 	}
 	if req.Predecessor.recognized && !slices.Contains(locks.UserOrder, req.Predecessor.ownerUserID) {
 		return OptInResult{}, errs.Wrap(ErrMissingEligibilityFacts, "recognized predecessor owner must be locked via AcquireLocksTx before confirming opt-in")
+	}
+	if !lockedEntries.acquired || lockedEntries.userID != req.UserID {
+		return OptInResult{}, errs.Wrap(ErrMissingEligibilityFacts, "remembered-browser opt-in entries must be locked via AcquireOptInEntriesTx before confirming opt-in")
+	}
+	if lockedEntries.predecessorRecognized != req.Predecessor.recognized {
+		return OptInResult{}, errs.Wrap(ErrMissingEligibilityFacts, "locked opt-in entries do not match predecessor hint")
+	}
+	if req.Predecessor.recognized {
+		sameSecret := (lockedEntries.predecessorSecret.IsZero() && req.Predecessor.secret.IsZero()) ||
+			lockedEntries.predecessorSecret.Equal(req.Predecessor.secret)
+		if lockedEntries.predecessorOwnerUserID != req.Predecessor.ownerUserID ||
+			lockedEntries.predecessorManagementID != req.Predecessor.managementID ||
+			!sameSecret {
+			return OptInResult{}, errs.Wrap(ErrMissingEligibilityFacts, "locked opt-in entries do not match recognized predecessor")
+		}
 	}
 	if len(req.BrowserName) > record.RememberedBrowserNameMaxLen {
 		return OptInResult{}, errs.Errorf("remembered browser name exceeds %d bytes", record.RememberedBrowserNameMaxLen)
@@ -313,15 +426,14 @@ func ConfirmOptInTx(ctx context.Context, db OptInDatabase, tx *sql.Tx, locks Acq
 
 	createdAt := req.Now.UTC().Truncate(time.Microsecond)
 
+	// Recheck any recognized predecessor against post-wait time and locked owner state before
+	// mutating any row (#1169 decisions 5, 7 and 10).
 	var validatedPredecessor *record.RememberedBrowser
 	if req.Predecessor.recognized {
 		if req.Predecessor.secret.IsZero() || !record.IsCanonicalRememberedBrowserManagementID(req.Predecessor.managementID) {
 			return OptInResult{}, nil
 		}
-		pred, err := db.GetRememberedBrowserBySecretHashForUpdate(ctx, tx, req.Predecessor.secret.Digest())
-		if err != nil {
-			return OptInResult{}, err
-		}
+		pred := lockedEntries.predecessorRow
 		if pred == nil || pred.UserID != req.Predecessor.ownerUserID || pred.ManagementID != req.Predecessor.managementID {
 			return OptInResult{}, nil
 		}
@@ -332,10 +444,44 @@ func ConfirmOptInTx(ctx context.Context, db OptInDatabase, tx *sql.Tx, locks Acq
 		validatedPredecessor = pred
 	}
 
+	// Calculate stale pruning, cap eviction, and new deadline from the locked owner rows before
+	// issuing any database mutation (#1169 decisions 4 and 5).
+	staleManagementIDs := make([]string, 0)
+	activeRows := make([]record.RememberedBrowser, 0, len(lockedEntries.ownerRows))
+	for i := range lockedEntries.ownerRows {
+		row := lockedEntries.ownerRows[i]
+		if validatedPredecessor != nil && row.ManagementID == validatedPredecessor.ManagementID {
+			continue
+		}
+		if _, active := EvaluateEntryActive(&row, signingInUser, req.Policy, createdAt); !active {
+			staleManagementIDs = append(staleManagementIDs, row.ManagementID)
+			continue
+		}
+		activeRows = append(activeRows, row)
+	}
+
+	const maxRemainingBeforeInsert = MaxActiveEntriesPerUser - 1
+	var evictRows []record.RememberedBrowser
+	if len(activeRows) > maxRemainingBeforeInsert {
+		// Evict oldest creation first, lowest numeric primary key on ties, never last_used_at.
+		slices.SortFunc(activeRows, func(a, b record.RememberedBrowser) int {
+			aCreated := a.CreatedAt.UTC().Truncate(time.Microsecond)
+			bCreated := b.CreatedAt.UTC().Truncate(time.Microsecond)
+			if c := aCreated.Compare(bCreated); c != 0 {
+				return c
+			}
+			return cmp.Compare(a.ID, b.ID)
+		})
+		evictRows = activeRows[:len(activeRows)-maxRemainingBeforeInsert]
+	}
+
+	effectiveDays := min(req.FrozenLifetimeDays, req.AcceptedLifetimeDays, req.Policy.LifetimeDays)
+	expiresAt := createdAt.Add(time.Duration(effectiveDays) * 24 * time.Hour)
+
 	var auditRemovals []Removal
 
 	// Step 1: Rotate the validated predecessor first so same-owner replacement frees its slot before
-	// checking the ten-entry cap (#1169 decision 5).
+	// inserting (#1169 decision 5).
 	if validatedPredecessor != nil {
 		deleted, err := db.DeleteRememberedBrowserByUserIDAndManagementID(ctx, tx,
 			validatedPredecessor.UserID, validatedPredecessor.ManagementID)
@@ -352,62 +498,28 @@ func ConfirmOptInTx(ctx context.Context, db OptInDatabase, tx *sql.Tx, locks Acq
 		})
 	}
 
-	// Step 2: Load the new owner's current rows under lock, prune stale rows, and evict oldest
-	// active rows to leave at most MaxActiveEntriesPerUser - 1 before inserting (#1169 decision 5).
-	rows, err := db.GetRememberedBrowsersByUserIDForUpdate(ctx, tx, req.UserID)
-	if err != nil {
-		return OptInResult{}, err
-	}
-
-	activeRows := make([]record.RememberedBrowser, 0, len(rows))
-	for i := range rows {
-		row := rows[i]
-		if validatedPredecessor != nil && row.ManagementID == validatedPredecessor.ManagementID {
-			continue
+	// Step 2: Remove the new owner's stale rows and any active rows evicted for the cap.
+	for _, staleMgmtID := range staleManagementIDs {
+		if _, delErr := db.DeleteRememberedBrowserByUserIDAndManagementID(ctx, tx, req.UserID, staleMgmtID); delErr != nil {
+			return OptInResult{}, delErr
 		}
-		if _, active := EvaluateEntryActive(&row, signingInUser, req.Policy, createdAt); !active {
-			if _, delErr := db.DeleteRememberedBrowserByUserIDAndManagementID(ctx, tx, req.UserID, row.ManagementID); delErr != nil {
-				return OptInResult{}, delErr
-			}
-			continue
-		}
-		activeRows = append(activeRows, row)
 	}
-
-	const maxRemainingBeforeInsert = MaxActiveEntriesPerUser - 1
-	if len(activeRows) > maxRemainingBeforeInsert {
-		// Evict oldest creation first, lowest numeric primary key on ties, never last_used_at.
-		slices.SortFunc(activeRows, func(a, b record.RememberedBrowser) int {
-			aCreated := a.CreatedAt.UTC().Truncate(time.Microsecond)
-			bCreated := b.CreatedAt.UTC().Truncate(time.Microsecond)
-			if c := aCreated.Compare(bCreated); c != 0 {
-				return c
-			}
-			return cmp.Compare(a.ID, b.ID)
-		})
-		evictCount := len(activeRows) - maxRemainingBeforeInsert
-		for i := range evictCount {
-			evict := activeRows[i]
-			deleted, delErr := db.DeleteRememberedBrowserByUserIDAndManagementID(ctx, tx, req.UserID, evict.ManagementID)
-			if delErr != nil {
-				return OptInResult{}, delErr
-			}
-			if deleted {
-				auditRemovals = append(auditRemovals, Removal{
-					UserID:       req.UserID,
-					ManagementID: evict.ManagementID,
-					Reason:       ChangeReasonEvicted,
-				})
-			}
+	for _, evict := range evictRows {
+		deleted, delErr := db.DeleteRememberedBrowserByUserIDAndManagementID(ctx, tx, req.UserID, evict.ManagementID)
+		if delErr != nil {
+			return OptInResult{}, delErr
+		}
+		if deleted {
+			auditRemovals = append(auditRemovals, Removal{
+				UserID:       req.UserID,
+				ManagementID: evict.ManagementID,
+				Reason:       ChangeReasonEvicted,
+			})
 		}
 	}
 
-	// Step 3: Compute the deadline from the minimum of frozen, accepted, and current lifetime days
-	// and insert the new entry with a fresh independent secret and management ID (#1169 decisions
-	// 2, 3, 4 and 5).
-	effectiveDays := min(req.FrozenLifetimeDays, req.AcceptedLifetimeDays, req.Policy.LifetimeDays)
-	expiresAt := createdAt.Add(time.Duration(effectiveDays) * 24 * time.Hour)
-
+	// Step 3: Insert the new entry with a fresh independent secret and management ID (#1169
+	// decisions 2, 3, 4 and 5).
 	newSecret := MintSecret()
 	newEntry := &record.RememberedBrowser{
 		UserID:              req.UserID,
@@ -439,10 +551,10 @@ func ConfirmOptInTx(ctx context.Context, db OptInDatabase, tx *sql.Tx, locks Acq
 	}, nil
 }
 
-// CleanupDatabase is the narrow port required by CleanupUnissuedEntry for best-effort removal of
+// cleanupDatabase is the narrow port required by CleanupUnissuedEntry for best-effort removal of
 // an unissued remembered-browser row after a known post-commit browser save failure (#1169
 // decision 6).
-type CleanupDatabase interface {
+type cleanupDatabase interface {
 	GetUserByIDForUpdate(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
 	DeleteRememberedBrowserByUserIDAndManagementID(ctx context.Context, tx *sql.Tx, userID int64, managementID string) (bool, error)
 	RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error
@@ -452,7 +564,7 @@ type CleanupDatabase interface {
 // identified by (userID, managementID) after a known post-commit browser save failure, under the
 // owner's user lock, without touching other entries or previously committed removals (#1169
 // decision 6).
-func CleanupUnissuedEntry(ctx context.Context, db CleanupDatabase, userID int64, managementID string) (bool, error) {
+func CleanupUnissuedEntry(ctx context.Context, db cleanupDatabase, userID int64, managementID string) (bool, error) {
 	if userID <= 0 {
 		return false, errs.Wrap(ErrMissingEligibilityFacts, "user id must be greater than 0")
 	}

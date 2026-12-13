@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,6 +16,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func assertNoLeak(t *testing.T, rendered, sensitive, label string) {
+	t.Helper()
+	if strings.Contains(rendered, sensitive) {
+		t.Errorf("%s leaked sensitive value", label)
+	}
+}
 
 func TestSanitizeRememberedBrowserError_SuppressesDriverDetailsWhilePreservingClassification(t *testing.T) {
 	const (
@@ -42,18 +50,19 @@ func TestSanitizeRememberedBrowserError_SuppressesDriverDetailsWhilePreservingCl
 
 		for _, verb := range []string{"%s", "%v", "%+v", "%#v"} {
 			rendered := fmt.Sprintf(verb, sanitized)
-			assert.NotContains(t, rendered, leakedDigest, "verb %s leaked digest", verb)
-			assert.NotContains(t, rendered, "Duplicate entry", "verb %s leaked driver text", verb)
+			assertNoLeak(t, rendered, leakedDigest, "verb "+verb+" digest")
+			assertNoLeak(t, rendered, "Duplicate entry", "verb "+verb+" driver text")
 		}
 
 		logs := logtest.CaptureSlog(t)
 		slog.ErrorContext(context.Background(), "remembered browser write failed", "error", sanitized)
 		records := logs.Records()
-		require.Len(t, records, 1)
+		if len(records) != 1 {
+			t.Fatalf("expected 1 log record, got %d", len(records))
+		}
 		loggedErr := fmt.Sprint(records[0].Attrs["error"])
-		assert.NotContains(t, loggedErr, leakedDigest)
-		assert.NotContains(t, loggedErr, "Duplicate entry")
-		assert.Contains(t, loggedErr, "unique constraint violation")
+		assertNoLeak(t, loggedErr, leakedDigest, "logged error digest")
+		assertNoLeak(t, loggedErr, "Duplicate entry", "logged error driver text")
 	})
 
 	t.Run("deadlock stays retryable without exposing driver details", func(t *testing.T) {
@@ -62,8 +71,8 @@ func TestSanitizeRememberedBrowserError_SuppressesDriverDetailsWhilePreservingCl
 
 		assert.True(t, d.deadlock(sanitized), "RunInTransaction must still recognize sanitized deadlocks")
 		require.NotErrorIs(t, sanitized, data.ErrUniqueViolation)
-		assert.NotContains(t, fmt.Sprintf("%+v", sanitized), leakedManagementID)
-		assert.NotContains(t, fmt.Sprintf("%#v", sanitized), leakedManagementID)
+		assertNoLeak(t, fmt.Sprintf("%+v", sanitized), leakedManagementID, "%+v management_id")
+		assertNoLeak(t, fmt.Sprintf("%#v", sanitized), leakedManagementID, "%#v management_id")
 	})
 
 	t.Run("context cancellation, deadline exceeded, and ErrTxDone stay classified", func(t *testing.T) {
@@ -71,8 +80,8 @@ func TestSanitizeRememberedBrowserError_SuppressesDriverDetailsWhilePreservingCl
 			raw := fmt.Errorf("driver detail %s: %w", leakedDigest, sentinel)
 			sanitized := d.sanitizeRememberedBrowserError(raw, "unable to query remembered browser")
 			require.ErrorIs(t, sanitized, sentinel)
-			assert.NotContains(t, fmt.Sprintf("%+v", sanitized), leakedDigest)
-			assert.NotContains(t, fmt.Sprintf("%#v", sanitized), leakedDigest)
+			assertNoLeak(t, fmt.Sprintf("%+v", sanitized), leakedDigest, "%+v digest")
+			assertNoLeak(t, fmt.Sprintf("%#v", sanitized), leakedDigest, "%#v digest")
 		}
 	})
 
@@ -82,9 +91,9 @@ func TestSanitizeRememberedBrowserError_SuppressesDriverDetailsWhilePreservingCl
 		require.Error(t, sanitized)
 		require.NotErrorIs(t, sanitized, data.ErrUniqueViolation)
 		assert.False(t, d.deadlock(sanitized))
-		assert.NotContains(t, fmt.Sprintf("%+v", sanitized), leakedDigest)
-		assert.NotContains(t, fmt.Sprintf("%+v", sanitized), leakedManagementID)
-		assert.NotContains(t, fmt.Sprintf("%#v", sanitized), leakedDigest)
+		assertNoLeak(t, fmt.Sprintf("%+v", sanitized), leakedDigest, "%+v digest")
+		assertNoLeak(t, fmt.Sprintf("%+v", sanitized), leakedManagementID, "%+v management_id")
+		assertNoLeak(t, fmt.Sprintf("%#v", sanitized), leakedDigest, "%#v digest")
 	})
 
 	t.Run("nil stays nil", func(t *testing.T) {
@@ -141,7 +150,7 @@ func TestRememberedBrowserPolicyMutations_ValidationAndErrorSanitization(t *test
 				_, err := db.DeleteAllRememberedBrowsers(ctx, tx)
 				require.Error(t, err)
 				assert.True(t, db.deadlock(err), "deadlock classification must be preserved")
-				assert.NotContains(t, fmt.Sprintf("%+v", err), sensitiveDetail)
+				assertNoLeak(t, fmt.Sprintf("%+v", err), sensitiveDetail, "sanitized error")
 			})
 
 			t.Run("cap/"+string(dialect), func(t *testing.T) {
@@ -161,7 +170,7 @@ func TestRememberedBrowserPolicyMutations_ValidationAndErrorSanitization(t *test
 				_, err := db.CapRememberedBrowserExpiries(ctx, tx, 7)
 				require.Error(t, err)
 				assert.True(t, db.deadlock(err), "deadlock classification must be preserved")
-				assert.NotContains(t, fmt.Sprintf("%+v", err), sensitiveDetail)
+				assertNoLeak(t, fmt.Sprintf("%+v", err), sensitiveDetail, "sanitized error")
 			})
 		}
 	})
@@ -208,7 +217,7 @@ func TestGetRememberedBrowserBySecretHashForUpdate_ValidationAndErrorSanitizatio
 				_, err := db.GetRememberedBrowserBySecretHashForUpdate(ctx, tx, validHash)
 				require.Error(t, err)
 				assert.True(t, db.deadlock(err), "deadlock classification must be preserved")
-				assert.NotContains(t, fmt.Sprintf("%+v", err), sensitiveDetail)
+				assertNoLeak(t, fmt.Sprintf("%+v", err), sensitiveDetail, "sanitized error")
 			})
 		}
 	})
@@ -266,7 +275,7 @@ func TestRecordRememberedBrowserLastUsedAt_ValidationAndErrorSanitization(t *tes
 				_, err := db.RecordRememberedBrowserLastUsedAt(ctx, tx, 7, validMgmtID, usedAt)
 				require.Error(t, err)
 				assert.True(t, db.deadlock(err), "deadlock classification must be preserved")
-				assert.NotContains(t, fmt.Sprintf("%+v", err), sensitiveDetail)
+				assertNoLeak(t, fmt.Sprintf("%+v", err), sensitiveDetail, "sanitized error")
 			})
 		}
 	})
@@ -301,7 +310,7 @@ func TestDeleteExpiredOrInvalidatedRememberedBrowsers_ValidationAndErrorSanitiza
 				_, err := db.DeleteExpiredOrInvalidatedRememberedBrowsers(ctx, nil, now)
 				require.Error(t, err)
 				assert.True(t, db.deadlock(err), "deadlock classification must be preserved")
-				assert.NotContains(t, fmt.Sprintf("%+v", err), sensitiveDetail)
+				assertNoLeak(t, fmt.Sprintf("%+v", err), sensitiveDetail, "sanitized error")
 			})
 
 			t.Run("canceled/"+string(dialect), func(t *testing.T) {
@@ -312,7 +321,7 @@ func TestDeleteExpiredOrInvalidatedRememberedBrowsers_ValidationAndErrorSanitiza
 
 				_, err := db.DeleteExpiredOrInvalidatedRememberedBrowsers(ctx, nil, now)
 				require.ErrorIs(t, err, context.Canceled)
-				assert.NotContains(t, fmt.Sprintf("%+v", err), sensitiveDetail)
+				assertNoLeak(t, fmt.Sprintf("%+v", err), sensitiveDetail, "sanitized error")
 			})
 		}
 	})

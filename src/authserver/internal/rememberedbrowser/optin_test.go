@@ -52,8 +52,7 @@ func testAcquiredLocksForUsers(users ...*record.User) AcquiredLocks {
 }
 
 func TestPredecessorHint_PrivacyAndLockUserIDs(t *testing.T) {
-	t.Parallel()
-
+	// Serial: logtest.CaptureSlog replaces the process-wide slog logger.
 	secret := MintSecret()
 	hint := PredecessorHint{
 		recognized:   true,
@@ -65,17 +64,29 @@ func TestPredecessorHint_PrivacyAndLockUserIDs(t *testing.T) {
 	rawSecret := secret.raw()
 	for _, verb := range []string{"%s", "%v", "%+v", "%#v"} {
 		rendered := fmt.Sprintf(verb, hint)
-		assert.Equal(t, "[redacted]", rendered, "verb %s must redact PredecessorHint", verb)
-		assert.NotContains(t, rendered, rawSecret)
-		assert.NotContains(t, rendered, hint.managementID)
-		assert.NotContains(t, rendered, "77")
+		if rendered != "[redacted]" {
+			t.Errorf("verb %s must redact PredecessorHint", verb)
+		}
+		if strings.Contains(rendered, rawSecret) {
+			t.Errorf("verb %s must not leak secret", verb)
+		}
+		if strings.Contains(rendered, hint.managementID) {
+			t.Errorf("verb %s must not leak management_id", verb)
+		}
+		if strings.Contains(rendered, "77") {
+			t.Errorf("verb %s must not leak owner id", verb)
+		}
 	}
 
 	logs := logtest.CaptureSlog(t)
 	slog.InfoContext(context.Background(), "predecessor hint", "hint", hint)
 	records := logs.Records()
-	require.Len(t, records, 1)
-	assert.Equal(t, "[redacted]", fmt.Sprint(records[0].Attrs["hint"]))
+	if len(records) != 1 {
+		t.Fatalf("expected 1 log record, got %d", len(records))
+	}
+	if fmt.Sprint(records[0].Attrs["hint"]) != "[redacted]" {
+		t.Error("slog must redact PredecessorHint")
+	}
 
 	_, err := hint.MarshalText()
 	require.ErrorIs(t, err, ErrSecretNotSerializable)
@@ -83,6 +94,36 @@ func TestPredecessorHint_PrivacyAndLockUserIDs(t *testing.T) {
 	require.ErrorIs(t, err, ErrSecretNotSerializable)
 	var buf bytes.Buffer
 	err = gob.NewEncoder(&buf).Encode(hint)
+	require.ErrorIs(t, err, ErrSecretNotSerializable)
+
+	// LockedOptInEntries must also redact and refuse serialization.
+	locked := LockedOptInEntries{
+		acquired:                true,
+		userID:                  42,
+		predecessorRecognized:   true,
+		predecessorOwnerUserID:  77,
+		predecessorManagementID: hint.managementID,
+		predecessorSecret:       secret,
+		predecessorRow:          &record.RememberedBrowser{ID: 1, UserID: 77, ManagementID: hint.managementID},
+	}
+	for _, verb := range []string{"%s", "%v", "%+v", "%#v"} {
+		rendered := fmt.Sprintf(verb, locked)
+		if rendered != "[redacted]" {
+			t.Errorf("verb %s must redact LockedOptInEntries", verb)
+		}
+		if strings.Contains(rendered, rawSecret) {
+			t.Errorf("verb %s must not leak secret", verb)
+		}
+		if strings.Contains(rendered, hint.managementID) {
+			t.Errorf("verb %s must not leak management_id", verb)
+		}
+	}
+	_, err = locked.MarshalText()
+	require.ErrorIs(t, err, ErrSecretNotSerializable)
+	_, err = json.Marshal(locked)
+	require.ErrorIs(t, err, ErrSecretNotSerializable)
+	buf.Reset()
+	err = gob.NewEncoder(&buf).Encode(locked)
 	require.ErrorIs(t, err, ErrSecretNotSerializable)
 
 	assert.Equal(t, []int64{42, 77}, hint.LockUserIDs(42))
@@ -206,6 +247,81 @@ func TestDiscoverPredecessorHint(t *testing.T) {
 	})
 }
 
+func testLockedOptInEntries(userID int64, predecessor PredecessorHint, predRow *record.RememberedBrowser, ownerRows []record.RememberedBrowser) LockedOptInEntries {
+	return LockedOptInEntries{
+		acquired:                true,
+		userID:                  userID,
+		predecessorRecognized:   predecessor.recognized,
+		predecessorOwnerUserID:  predecessor.ownerUserID,
+		predecessorManagementID: predecessor.managementID,
+		predecessorSecret:       predecessor.secret,
+		predecessorRow:          predRow,
+		ownerRows:               ownerRows,
+	}
+}
+
+func TestAcquireOptInEntriesTx_ValidationAndLockOrder(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	tx := new(sql.Tx)
+	user := testEligibleUser(10)
+	other := testEligibleUser(20)
+	predSecret := MintSecret()
+	predHint := PredecessorHint{
+		recognized:   true,
+		ownerUserID:  other.ID,
+		managementID: testCanonicalManagementID('a'),
+		secret:       predSecret,
+	}
+
+	t.Run("refuses missing facts before touching database", func(t *testing.T) {
+		t.Parallel()
+		db := datamocks.NewDatabase(t)
+		_, err := AcquireOptInEntriesTx(ctx, db, nil, testAcquiredLocksForUsers(user), user.ID, PredecessorHint{})
+		require.ErrorIs(t, err, ErrMissingEligibilityFacts)
+		_, err = AcquireOptInEntriesTx(ctx, db, tx, testAcquiredLocksForUsers(user), 0, PredecessorHint{})
+		require.ErrorIs(t, err, ErrMissingEligibilityFacts)
+		_, err = AcquireOptInEntriesTx(ctx, db, tx, testAcquiredLocksForUsers(other), user.ID, PredecessorHint{})
+		require.ErrorIs(t, err, ErrMissingEligibilityFacts)
+		_, err = AcquireOptInEntriesTx(ctx, db, tx, testAcquiredLocksForUsers(user), user.ID, predHint)
+		require.ErrorIs(t, err, ErrMissingEligibilityFacts)
+	})
+
+	t.Run("locks recognized predecessor then owner set in order", func(t *testing.T) {
+		t.Parallel()
+		db := datamocks.NewDatabase(t)
+		var order []string
+		predRow := &record.RememberedBrowser{ID: 5, UserID: other.ID, ManagementID: predHint.managementID}
+		ownerRow := record.RememberedBrowser{ID: 6, UserID: user.ID, ManagementID: testCanonicalManagementID('b')}
+
+		db.EXPECT().GetRememberedBrowserBySecretHashForUpdate(ctx, tx, predSecret.Digest()).
+			Run(func(context.Context, *sql.Tx, record.RememberedBrowserSecretHash) { order = append(order, "pred") }).
+			Return(predRow, nil).Once()
+		db.EXPECT().GetRememberedBrowsersByUserIDForUpdate(ctx, tx, user.ID).
+			Run(func(context.Context, *sql.Tx, int64) { order = append(order, "owner") }).
+			Return([]record.RememberedBrowser{ownerRow}, nil).Once()
+
+		locked, err := AcquireOptInEntriesTx(ctx, db, tx, testAcquiredLocksForUsers(user, other), user.ID, predHint)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"pred", "owner"}, order)
+		assert.True(t, locked.acquired)
+		assert.Same(t, predRow, locked.predecessorRow)
+		assert.Len(t, locked.ownerRows, 1)
+	})
+
+	t.Run("unrecognized predecessor locks only owner set", func(t *testing.T) {
+		t.Parallel()
+		db := datamocks.NewDatabase(t)
+		db.EXPECT().GetRememberedBrowsersByUserIDForUpdate(ctx, tx, user.ID).Return(nil, nil).Once()
+
+		locked, err := AcquireOptInEntriesTx(ctx, db, tx, testAcquiredLocksForUsers(user), user.ID, PredecessorHint{})
+		require.NoError(t, err)
+		assert.True(t, locked.acquired)
+		assert.Nil(t, locked.predecessorRow)
+	})
+}
+
 func TestConfirmOptInTx_ContractValidation(t *testing.T) {
 	t.Parallel()
 
@@ -225,11 +341,12 @@ func TestConfirmOptInTx_ContractValidation(t *testing.T) {
 		BrowserOS:            "macOS",
 		Now:                  now,
 	}
+	baseLocked := testLockedOptInEntries(user.ID, PredecessorHint{}, nil, nil)
 
 	t.Run("nil tx refused", func(t *testing.T) {
 		t.Parallel()
 		db := datamocks.NewDatabase(t)
-		_, err := ConfirmOptInTx(ctx, db, nil, testAcquiredLocksForUsers(user), baseReq)
+		_, err := ConfirmOptInTx(ctx, db, nil, testAcquiredLocksForUsers(user), baseLocked, baseReq)
 		require.ErrorIs(t, err, ErrMissingEligibilityFacts)
 	})
 
@@ -238,7 +355,7 @@ func TestConfirmOptInTx_ContractValidation(t *testing.T) {
 		db := datamocks.NewDatabase(t)
 		req := baseReq
 		req.UserID = 0
-		_, err := ConfirmOptInTx(ctx, db, tx, testAcquiredLocksForUsers(user), req)
+		_, err := ConfirmOptInTx(ctx, db, tx, testAcquiredLocksForUsers(user), baseLocked, req)
 		require.ErrorIs(t, err, ErrMissingEligibilityFacts)
 	})
 
@@ -247,7 +364,7 @@ func TestConfirmOptInTx_ContractValidation(t *testing.T) {
 		db := datamocks.NewDatabase(t)
 		req := baseReq
 		req.Now = time.Time{}
-		_, err := ConfirmOptInTx(ctx, db, tx, testAcquiredLocksForUsers(user), req)
+		_, err := ConfirmOptInTx(ctx, db, tx, testAcquiredLocksForUsers(user), baseLocked, req)
 		require.ErrorIs(t, err, ErrMissingEligibilityFacts)
 	})
 
@@ -256,14 +373,14 @@ func TestConfirmOptInTx_ContractValidation(t *testing.T) {
 		db := datamocks.NewDatabase(t)
 		req := baseReq
 		req.Policy = Policy{Enabled: true, LifetimeDays: 91}
-		_, err := ConfirmOptInTx(ctx, db, tx, testAcquiredLocksForUsers(user), req)
+		_, err := ConfirmOptInTx(ctx, db, tx, testAcquiredLocksForUsers(user), baseLocked, req)
 		require.ErrorIs(t, err, ErrInvalidPolicy)
 	})
 
 	t.Run("signing-in user missing from AcquiredLocks refused", func(t *testing.T) {
 		t.Parallel()
 		db := datamocks.NewDatabase(t)
-		_, err := ConfirmOptInTx(ctx, db, tx, testAcquiredLocksForUsers(other), baseReq)
+		_, err := ConfirmOptInTx(ctx, db, tx, testAcquiredLocksForUsers(other), baseLocked, baseReq)
 		require.ErrorIs(t, err, ErrMissingEligibilityFacts)
 	})
 
@@ -277,7 +394,33 @@ func TestConfirmOptInTx_ContractValidation(t *testing.T) {
 			managementID: testCanonicalManagementID('a'),
 			secret:       MintSecret(),
 		}
-		_, err := ConfirmOptInTx(ctx, db, tx, testAcquiredLocksForUsers(user), req)
+		_, err := ConfirmOptInTx(ctx, db, tx, testAcquiredLocksForUsers(user), testLockedOptInEntries(user.ID, req.Predecessor, nil, nil), req)
+		require.ErrorIs(t, err, ErrMissingEligibilityFacts)
+	})
+
+	t.Run("missing or mismatched LockedOptInEntries refused", func(t *testing.T) {
+		t.Parallel()
+		db := datamocks.NewDatabase(t)
+		_, err := ConfirmOptInTx(ctx, db, tx, testAcquiredLocksForUsers(user), LockedOptInEntries{}, baseReq)
+		require.ErrorIs(t, err, ErrMissingEligibilityFacts)
+
+		wrongUserLocked := testLockedOptInEntries(other.ID, PredecessorHint{}, nil, nil)
+		_, err = ConfirmOptInTx(ctx, db, tx, testAcquiredLocksForUsers(user), wrongUserLocked, baseReq)
+		require.ErrorIs(t, err, ErrMissingEligibilityFacts)
+
+		reqWithPred := baseReq
+		reqWithPred.Predecessor = PredecessorHint{
+			recognized:   true,
+			ownerUserID:  other.ID,
+			managementID: testCanonicalManagementID('a'),
+			secret:       MintSecret(),
+		}
+		_, err = ConfirmOptInTx(ctx, db, tx, testAcquiredLocksForUsers(user, other), baseLocked, reqWithPred)
+		require.ErrorIs(t, err, ErrMissingEligibilityFacts)
+
+		diffSecretHint := reqWithPred.Predecessor
+		diffSecretHint.secret = MintSecret()
+		_, err = ConfirmOptInTx(ctx, db, tx, testAcquiredLocksForUsers(user, other), testLockedOptInEntries(user.ID, diffSecretHint, nil, nil), reqWithPred)
 		require.ErrorIs(t, err, ErrMissingEligibilityFacts)
 	})
 
@@ -287,12 +430,12 @@ func TestConfirmOptInTx_ContractValidation(t *testing.T) {
 
 		reqName := baseReq
 		reqName.BrowserName = strings.Repeat("a", record.RememberedBrowserNameMaxLen+1)
-		_, err := ConfirmOptInTx(ctx, db, tx, testAcquiredLocksForUsers(user), reqName)
+		_, err := ConfirmOptInTx(ctx, db, tx, testAcquiredLocksForUsers(user), baseLocked, reqName)
 		require.Error(t, err)
 
 		reqOS := baseReq
 		reqOS.BrowserOS = strings.Repeat("b", record.RememberedBrowserOSMaxLen+1)
-		_, err = ConfirmOptInTx(ctx, db, tx, testAcquiredLocksForUsers(user), reqOS)
+		_, err = ConfirmOptInTx(ctx, db, tx, testAcquiredLocksForUsers(user), baseLocked, reqOS)
 		require.Error(t, err)
 	})
 }
@@ -376,7 +519,16 @@ func TestConfirmOptInTx_ProofChoiceAndEligibilityRefusals(t *testing.T) {
 
 			// Strict mock with zero expectations: refused opt-ins must touch nothing in the DB.
 			db := datamocks.NewDatabase(t)
-			res, err := ConfirmOptInTx(ctx, db, tx, locks, req)
+			lockedEntries := testLockedOptInEntries(user.ID, foreignHint, &record.RememberedBrowser{
+				ID:                  9,
+				UserID:              foreignOwner.ID,
+				ManagementID:        foreignHint.managementID,
+				CreatedAt:           now.Add(-time.Hour),
+				ExpiresAt:           now.Add(10 * 24 * time.Hour),
+				AuthStateGeneration: foreignOwner.AuthStateGeneration,
+				OTPConfigGeneration: foreignOwner.OTPConfigGeneration,
+			}, nil)
+			res, err := ConfirmOptInTx(ctx, db, tx, locks, lockedEntries, req)
 			require.NoError(t, err)
 			assert.False(t, res.Created)
 			assert.Nil(t, res.Entry)
@@ -404,7 +556,7 @@ func TestConfirmOptInTx_ProofChoiceAndEligibilityRefusals(t *testing.T) {
 			UserOrder: []int64{user.ID},
 		}
 		db := datamocks.NewDatabase(t)
-		res, err := ConfirmOptInTx(ctx, db, tx, locks, req)
+		res, err := ConfirmOptInTx(ctx, db, tx, locks, testLockedOptInEntries(user.ID, PredecessorHint{}, nil, nil), req)
 		require.NoError(t, err)
 		assert.False(t, res.Created)
 		assert.True(t, res.Issued.IsZero())
@@ -531,8 +683,12 @@ func TestConfirmOptInTx_PredecessorRevalidationDeclinesWithoutLeakingOwner(t *te
 
 			db := datamocks.NewDatabase(t)
 			db.EXPECT().GetRememberedBrowserBySecretHashForUpdate(ctx, tx, predDigest).Return(tc.storedRow(prev), nil).Once()
+			db.EXPECT().GetRememberedBrowsersByUserIDForUpdate(ctx, tx, signingIn.ID).Return(nil, nil).Once()
 
-			res, err := ConfirmOptInTx(ctx, db, tx, locks, OptInRequest{
+			lockedEntries, lockErr := AcquireOptInEntriesTx(ctx, db, tx, locks, signingIn.ID, hint)
+			require.NoError(t, lockErr)
+
+			res, err := ConfirmOptInTx(ctx, db, tx, locks, lockedEntries, OptInRequest{
 				UserID:               signingIn.ID,
 				Policy:               policy,
 				ClientAllowed:        true,
@@ -579,6 +735,7 @@ func TestConfirmOptInTx_LifetimeCeilingsIndependentSecretAndRetryIsolation(t *te
 				t.Parallel()
 				tx := new(sql.Tx)
 				user := testEligibleUser(10)
+				locks := testAcquiredLocksForUsers(user)
 				db := datamocks.NewDatabase(t)
 				db.EXPECT().GetRememberedBrowsersByUserIDForUpdate(ctx, tx, user.ID).Return(nil, nil).Once()
 
@@ -591,7 +748,10 @@ func TestConfirmOptInTx_LifetimeCeilingsIndependentSecretAndRetryIsolation(t *te
 						storedHash = h
 					}).Return(nil).Once()
 
-				res, err := ConfirmOptInTx(ctx, db, tx, testAcquiredLocksForUsers(user), OptInRequest{
+				lockedEntries, lockErr := AcquireOptInEntriesTx(ctx, db, tx, locks, user.ID, PredecessorHint{})
+				require.NoError(t, lockErr)
+
+				res, err := ConfirmOptInTx(ctx, db, tx, locks, lockedEntries, OptInRequest{
 					UserID:               user.ID,
 					Policy:               Policy{Enabled: true, LifetimeDays: tc.current},
 					ClientAllowed:        true,
@@ -631,14 +791,10 @@ func TestConfirmOptInTx_LifetimeCeilingsIndependentSecretAndRetryIsolation(t *te
 		t.Parallel()
 		user := testEligibleUser(10)
 		db := datamocks.NewDatabase(t)
-		tx1 := new(sql.Tx)
-		tx2 := new(sql.Tx)
+		tx := new(sql.Tx)
 		attemptErr := errors.New("simulated deadlock on attempt 1")
 
-		db.EXPECT().RunInTransaction(ctx, mock.Anything).RunAndReturn(func(_ context.Context, fn func(*sql.Tx) error) error {
-			require.ErrorIs(t, fn(tx1), attemptErr)
-			return fn(tx2)
-		}).Once()
+		datamocks.ExpectRunInTransactionRerun(db, tx)
 
 		evictedA := testCanonicalManagementID('a')
 		// Attempt 1 sees 10 active rows and evicts evictedA, then aborts before commit.
@@ -658,19 +814,19 @@ func TestConfirmOptInTx_LifetimeCeilingsIndependentSecretAndRetryIsolation(t *te
 				OTPConfigGeneration: user.OTPConfigGeneration,
 			}
 		}
-		db.EXPECT().GetRememberedBrowsersByUserIDForUpdate(ctx, tx1, user.ID).Return(attempt1Rows, nil).Once()
-		db.EXPECT().DeleteRememberedBrowserByUserIDAndManagementID(ctx, tx1, user.ID, evictedA).Return(true, nil).Once()
+		db.EXPECT().GetRememberedBrowsersByUserIDForUpdate(ctx, tx, user.ID).Return(attempt1Rows, nil).Once()
+		db.EXPECT().DeleteRememberedBrowserByUserIDAndManagementID(ctx, tx, user.ID, evictedA).Return(true, nil).Once()
 		var attempt1Hash record.RememberedBrowserSecretHash
-		db.EXPECT().CreateRememberedBrowser(ctx, tx1, mock.AnythingOfType("*record.RememberedBrowser"), mock.AnythingOfType("record.RememberedBrowserSecretHash")).
+		db.EXPECT().CreateRememberedBrowser(ctx, tx, mock.AnythingOfType("*record.RememberedBrowser"), mock.AnythingOfType("record.RememberedBrowserSecretHash")).
 			Run(func(_ context.Context, _ *sql.Tx, entry *record.RememberedBrowser, h record.RememberedBrowserSecretHash) {
 				entry.ID = 201
 				attempt1Hash = h
 			}).Return(nil).Once()
 
 		// Attempt 2 sees only 2 active rows (no eviction needed) and commits.
-		db.EXPECT().GetRememberedBrowsersByUserIDForUpdate(ctx, tx2, user.ID).Return(attempt1Rows[8:], nil).Once()
+		db.EXPECT().GetRememberedBrowsersByUserIDForUpdate(ctx, tx, user.ID).Return(attempt1Rows[8:], nil).Once()
 		var attempt2Hash record.RememberedBrowserSecretHash
-		db.EXPECT().CreateRememberedBrowser(ctx, tx2, mock.AnythingOfType("*record.RememberedBrowser"), mock.AnythingOfType("record.RememberedBrowserSecretHash")).
+		db.EXPECT().CreateRememberedBrowser(ctx, tx, mock.AnythingOfType("*record.RememberedBrowser"), mock.AnythingOfType("record.RememberedBrowserSecretHash")).
 			Run(func(_ context.Context, _ *sql.Tx, entry *record.RememberedBrowser, h record.RememberedBrowserSecretHash) {
 				entry.ID = 202
 				attempt2Hash = h
@@ -684,7 +840,12 @@ func TestConfirmOptInTx_LifetimeCeilingsIndependentSecretAndRetryIsolation(t *te
 			committed.Discard()
 			committed = OptInResult{}
 
-			res, optErr := ConfirmOptInTx(ctx, db, tx, testAcquiredLocksForUsers(user), OptInRequest{
+			locks := testAcquiredLocksForUsers(user)
+			lockedEntries, lockErr := AcquireOptInEntriesTx(ctx, db, tx, locks, user.ID, PredecessorHint{})
+			if lockErr != nil {
+				return lockErr
+			}
+			res, optErr := ConfirmOptInTx(ctx, db, tx, locks, lockedEntries, OptInRequest{
 				UserID:               user.ID,
 				Policy:               Policy{Enabled: true, LifetimeDays: 30},
 				ClientAllowed:        true,
@@ -726,10 +887,7 @@ func TestConfirmOptInTx_LifetimeCeilingsIndependentSecretAndRetryIsolation(t *te
 		tx := new(sql.Tx)
 		uncertainCommitErr := errors.New("connection reset during COMMIT")
 
-		db.EXPECT().RunInTransaction(ctx, mock.Anything).RunAndReturn(func(_ context.Context, fn func(*sql.Tx) error) error {
-			require.NoError(t, fn(tx))
-			return uncertainCommitErr
-		}).Once()
+		datamocks.ExpectRunInTransactionThenFail(db, tx, uncertainCommitErr)
 		db.EXPECT().GetRememberedBrowsersByUserIDForUpdate(ctx, tx, user.ID).Return(nil, nil).Once()
 		db.EXPECT().CreateRememberedBrowser(ctx, tx, mock.AnythingOfType("*record.RememberedBrowser"), mock.AnythingOfType("record.RememberedBrowserSecretHash")).Return(nil).Once()
 
@@ -737,7 +895,12 @@ func TestConfirmOptInTx_LifetimeCeilingsIndependentSecretAndRetryIsolation(t *te
 		err := db.RunInTransaction(ctx, func(tx *sql.Tx) error {
 			captured.Discard()
 			captured = OptInResult{}
-			res, optErr := ConfirmOptInTx(ctx, db, tx, testAcquiredLocksForUsers(user), OptInRequest{
+			locks := testAcquiredLocksForUsers(user)
+			lockedEntries, lockErr := AcquireOptInEntriesTx(ctx, db, tx, locks, user.ID, PredecessorHint{})
+			if lockErr != nil {
+				return lockErr
+			}
+			res, optErr := ConfirmOptInTx(ctx, db, tx, locks, lockedEntries, OptInRequest{
 				UserID:               user.ID,
 				Policy:               Policy{Enabled: true, LifetimeDays: 30},
 				ClientAllowed:        true,

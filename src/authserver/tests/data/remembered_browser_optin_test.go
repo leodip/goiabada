@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -69,7 +70,12 @@ func runComposedOptInOn(
 			return lockErr
 		}
 
-		res, optErr := rememberedbrowser.ConfirmOptInTx(ctx, db, tx, locks, rememberedbrowser.OptInRequest{
+		lockedEntries, entryLockErr := rememberedbrowser.AcquireOptInEntriesTx(ctx, db, tx, locks, signingInUser.ID, hint)
+		if entryLockErr != nil {
+			return entryLockErr
+		}
+
+		res, optErr := rememberedbrowser.ConfirmOptInTx(ctx, db, tx, locks, lockedEntries, rememberedbrowser.OptInRequest{
 			UserID:               signingInUser.ID,
 			Policy:               policy,
 			ClientAllowed:        clientAllowed,
@@ -436,7 +442,7 @@ func TestRememberedBrowser_OptIn_StalePruningCapEvictionTiesAndRollback(t *testi
 		}, res.AuditRemovals)
 
 		active, err := rememberedbrowser.ListActiveEntries(ctx, database, rememberedbrowser.ListRequest{
-			UserID: owner.ID, Policy: policy, Now: now,
+			UserID: owner.ID, Policy: policy, Now: fixedTestClock(now),
 		})
 		require.NoError(t, err)
 		assert.Len(t, active, rememberedbrowser.MaxActiveEntriesPerUser)
@@ -503,7 +509,7 @@ func TestRememberedBrowser_OptIn_StalePruningCapEvictionTiesAndRollback(t *testi
 		}, resForeign.AuditRemovals)
 
 		activeOwner, err := rememberedbrowser.ListActiveEntries(ctx, database, rememberedbrowser.ListRequest{
-			UserID: owner.ID, Policy: policy, Now: now.Add(time.Minute),
+			UserID: owner.ID, Policy: policy, Now: fixedTestClock(now.Add(time.Minute)),
 		})
 		require.NoError(t, err)
 		assert.Len(t, activeOwner, rememberedbrowser.MaxActiveEntriesPerUser)
@@ -542,7 +548,10 @@ func TestRememberedBrowser_OptIn_StalePruningCapEvictionTiesAndRollback(t *testi
 		})
 		require.NoError(t, err)
 
-		res, err := rememberedbrowser.ConfirmOptInTx(ctx, database, tx, locks, rememberedbrowser.OptInRequest{
+		lockedEntries, err := rememberedbrowser.AcquireOptInEntriesTx(ctx, database, tx, locks, owner.ID, hint)
+		require.NoError(t, err)
+
+		res, err := rememberedbrowser.ConfirmOptInTx(ctx, database, tx, locks, lockedEntries, rememberedbrowser.OptInRequest{
 			UserID:               owner.ID,
 			Policy:               policy,
 			ClientAllowed:        true,
@@ -653,7 +662,12 @@ func TestRememberedBrowser_OptIn_ComposedSessionWriteAtomicityAndOTPClaim(t *tes
 					}
 					lockOrder = locks.UserOrder
 
-					optIn, optErr := rememberedbrowser.ConfirmOptInTx(ctx, database, tx, locks, rememberedbrowser.OptInRequest{
+					lockedEntries, entryLockErr := rememberedbrowser.AcquireOptInEntriesTx(ctx, database, tx, locks, tc.signingIn.ID, hint)
+					if entryLockErr != nil {
+						return entryLockErr
+					}
+
+					optIn, optErr := rememberedbrowser.ConfirmOptInTx(ctx, database, tx, locks, lockedEntries, rememberedbrowser.OptInRequest{
 						UserID:               tc.signingIn.ID,
 						Policy:               policy,
 						ClientAllowed:        true,
@@ -697,7 +711,9 @@ func TestRememberedBrowser_OptIn_ComposedSessionWriteAtomicityAndOTPClaim(t *tes
 				require.True(t, published)
 
 				cookies := rr.Result().Cookies()
-				require.Len(t, cookies, 1)
+				if len(cookies) != 1 {
+					t.Fatalf("expected exactly one published Set-Cookie, got %d", len(cookies))
+				}
 				parsedSecret, valid := rememberedbrowser.ParseSecret(cookies[0].Value)
 				require.True(t, valid)
 
@@ -753,7 +769,11 @@ func TestRememberedBrowser_OptIn_ComposedSessionWriteAtomicityAndOTPClaim(t *tes
 				return lockErr
 			}
 			confirmCalled = true
-			_, optErr := rememberedbrowser.ConfirmOptInTx(ctx, database, tx, locks, rememberedbrowser.OptInRequest{
+			lockedEntries, entryLockErr := rememberedbrowser.AcquireOptInEntriesTx(ctx, database, tx, locks, signingIn.ID, hint)
+			if entryLockErr != nil {
+				return entryLockErr
+			}
+			_, optErr := rememberedbrowser.ConfirmOptInTx(ctx, database, tx, locks, lockedEntries, rememberedbrowser.OptInRequest{
 				UserID:               signingIn.ID,
 				Policy:               policy,
 				ClientAllowed:        true,
@@ -817,7 +837,12 @@ func TestRememberedBrowser_OptIn_ComposedSessionWriteAtomicityAndOTPClaim(t *tes
 				return lockErr
 			}
 
-			optIn, optErr := rememberedbrowser.ConfirmOptInTx(ctx, database, tx, locks, rememberedbrowser.OptInRequest{
+			lockedEntries, entryLockErr := rememberedbrowser.AcquireOptInEntriesTx(ctx, database, tx, locks, signingIn.ID, hint)
+			if entryLockErr != nil {
+				return entryLockErr
+			}
+
+			optIn, optErr := rememberedbrowser.ConfirmOptInTx(ctx, database, tx, locks, lockedEntries, rememberedbrowser.OptInRequest{
 				UserID:               signingIn.ID,
 				Policy:               policy,
 				ClientAllowed:        true,
@@ -849,7 +874,9 @@ func TestRememberedBrowser_OptIn_ComposedSessionWriteAtomicityAndOTPClaim(t *tes
 		rr := httptest.NewRecorder()
 		adapter := handlers.NewRememberedBrowserCookie(true).WithClock(func() time.Time { return now })
 		assert.False(t, adapter.Issue(rr, discardedCandidate))
-		assert.Empty(t, rr.Header().Values("Set-Cookie"))
+		if n := len(rr.Header().Values("Set-Cookie")); n != 0 {
+			t.Errorf("rolled-back opt-in must emit no Set-Cookie header, got %d", n)
+		}
 
 		gotPred, err := database.GetRememberedBrowserByID(ctx, nil, pred.ID)
 		require.NoError(t, err)
@@ -892,7 +919,9 @@ func TestRememberedBrowser_OptIn_ComposedSessionWriteAtomicityAndOTPClaim(t *tes
 		published, cleanupErr := adapter.PublishOptIn(ctx, rr, database, owner.ID, committed, true, errors.New("browser session save failed"))
 		require.NoError(t, cleanupErr)
 		assert.False(t, published)
-		assert.Empty(t, rr.Header().Values("Set-Cookie"))
+		if n := len(rr.Header().Values("Set-Cookie")); n != 0 {
+			t.Errorf("failed browser save must emit no Set-Cookie header, got %d", n)
+		}
 		assert.True(t, committed.Issued.IsZero())
 
 		gotNew, err := database.GetRememberedBrowserByManagementID(ctx, nil, newMgmtID)
@@ -1051,7 +1080,11 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 			if lockErr != nil {
 				return optInOutcome{err: lockErr}
 			}
-			res, optErr := rememberedbrowser.ConfirmOptInTx(ctx, other, tx, locks, rememberedbrowser.OptInRequest{
+			lockedEntries, entryLockErr := rememberedbrowser.AcquireOptInEntriesTx(ctx, other, tx, locks, owner.ID, hint)
+			if entryLockErr != nil {
+				return optInOutcome{err: entryLockErr}
+			}
+			res, optErr := rememberedbrowser.ConfirmOptInTx(ctx, other, tx, locks, lockedEntries, rememberedbrowser.OptInRequest{
 				UserID:               owner.ID,
 				Policy:               policy,
 				ClientAllowed:        true,
@@ -1113,7 +1146,10 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 		})
 		require.NoError(t, err)
 
-		optRes, err := rememberedbrowser.ConfirmOptInTx(ctx, db, optTx, locks, rememberedbrowser.OptInRequest{
+		lockedEntries, err := rememberedbrowser.AcquireOptInEntriesTx(ctx, db, optTx, locks, owner.ID, hint)
+		require.NoError(t, err)
+
+		optRes, err := rememberedbrowser.ConfirmOptInTx(ctx, db, optTx, locks, lockedEntries, rememberedbrowser.OptInRequest{
 			UserID:               owner.ID,
 			Policy:               policy,
 			ClientAllowed:        true,
@@ -1214,7 +1250,11 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 			if lockErr != nil {
 				return optInOutcome{err: lockErr}
 			}
-			res, optErr := rememberedbrowser.ConfirmOptInTx(ctx, other, tx, locks, rememberedbrowser.OptInRequest{
+			lockedEntries, entryLockErr := rememberedbrowser.AcquireOptInEntriesTx(ctx, other, tx, locks, owner.ID, hint)
+			if entryLockErr != nil {
+				return optInOutcome{err: entryLockErr}
+			}
+			res, optErr := rememberedbrowser.ConfirmOptInTx(ctx, other, tx, locks, lockedEntries, rememberedbrowser.OptInRequest{
 				UserID:               owner.ID,
 				Policy:               policy30,
 				ClientAllowed:        true,
@@ -1271,7 +1311,10 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 		})
 		require.NoError(t, err)
 
-		optRes, err := rememberedbrowser.ConfirmOptInTx(ctx, db, optTx, locks, rememberedbrowser.OptInRequest{
+		lockedEntries, err := rememberedbrowser.AcquireOptInEntriesTx(ctx, db, optTx, locks, owner.ID, rememberedbrowser.PredecessorHint{})
+		require.NoError(t, err)
+
+		optRes, err := rememberedbrowser.ConfirmOptInTx(ctx, db, optTx, locks, lockedEntries, rememberedbrowser.OptInRequest{
 			UserID:               owner.ID,
 			Policy:               policy30,
 			ClientAllowed:        true,
@@ -1373,7 +1416,10 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 		})
 		require.NoError(t, err)
 
-		optRes, err := rememberedbrowser.ConfirmOptInTx(ctx, db, optTx, locks, rememberedbrowser.OptInRequest{
+		lockedEntries, err := rememberedbrowser.AcquireOptInEntriesTx(ctx, db, optTx, locks, owner.ID, rememberedbrowser.PredecessorHint{})
+		require.NoError(t, err)
+
+		optRes, err := rememberedbrowser.ConfirmOptInTx(ctx, db, optTx, locks, lockedEntries, rememberedbrowser.OptInRequest{
 			UserID:               owner.ID,
 			Policy:               policy,
 			ClientAllowed:        true,
@@ -1408,7 +1454,7 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 			UserID:     owner.ID,
 			SettingsID: settings.ID,
 			Policy:     policy,
-			Now:        now,
+			Now:        fixedTestClock(now),
 		})
 		require.NoError(t, err)
 		assert.Empty(t, active, "generation bump committing after opt-in must immediately invalidate the newly created entry")
@@ -1444,7 +1490,10 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 		})
 		require.NoError(t, err)
 
-		winRes, err := rememberedbrowser.ConfirmOptInTx(ctx, db, winTx, winLocks, rememberedbrowser.OptInRequest{
+		winLockedEntries, err := rememberedbrowser.AcquireOptInEntriesTx(ctx, db, winTx, winLocks, ownerB.ID, hint1)
+		require.NoError(t, err)
+
+		winRes, err := rememberedbrowser.ConfirmOptInTx(ctx, db, winTx, winLocks, winLockedEntries, rememberedbrowser.OptInRequest{
 			UserID:               ownerB.ID,
 			Policy:               policy,
 			ClientAllowed:        true,
@@ -1484,7 +1533,11 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 			if lockErr != nil {
 				return optInOutcome{err: lockErr}
 			}
-			res, optErr := rememberedbrowser.ConfirmOptInTx(ctx, other, tx, locks, rememberedbrowser.OptInRequest{
+			lockedEntries, entryLockErr := rememberedbrowser.AcquireOptInEntriesTx(ctx, other, tx, locks, ownerA.ID, hint2)
+			if entryLockErr != nil {
+				return optInOutcome{err: entryLockErr}
+			}
+			res, optErr := rememberedbrowser.ConfirmOptInTx(ctx, other, tx, locks, lockedEntries, rememberedbrowser.OptInRequest{
 				UserID:               ownerA.ID,
 				Policy:               policy,
 				ClientAllowed:        true,
@@ -1555,7 +1608,10 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 		})
 		require.NoError(t, err)
 
-		res1, err := rememberedbrowser.ConfirmOptInTx(ctx, db, tx1, locks1, rememberedbrowser.OptInRequest{
+		lockedEntries1, err := rememberedbrowser.AcquireOptInEntriesTx(ctx, db, tx1, locks1, owner.ID, rememberedbrowser.PredecessorHint{})
+		require.NoError(t, err)
+
+		res1, err := rememberedbrowser.ConfirmOptInTx(ctx, db, tx1, locks1, lockedEntries1, rememberedbrowser.OptInRequest{
 			UserID:               owner.ID,
 			Policy:               policy,
 			ClientAllowed:        true,
@@ -1595,7 +1651,11 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 			if lockErr != nil {
 				return optInOutcome{err: lockErr}
 			}
-			res2, optErr := rememberedbrowser.ConfirmOptInTx(ctx, other, tx2, locks2, rememberedbrowser.OptInRequest{
+			lockedEntries2, entryLockErr := rememberedbrowser.AcquireOptInEntriesTx(ctx, other, tx2, locks2, owner.ID, rememberedbrowser.PredecessorHint{})
+			if entryLockErr != nil {
+				return optInOutcome{err: entryLockErr}
+			}
+			res2, optErr := rememberedbrowser.ConfirmOptInTx(ctx, other, tx2, locks2, lockedEntries2, rememberedbrowser.OptInRequest{
 				UserID:               owner.ID,
 				Policy:               policy,
 				ClientAllowed:        true,
@@ -1629,5 +1689,225 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 		rows, err := db.GetRememberedBrowsersByUserID(ctx, nil, owner.ID)
 		require.NoError(t, err)
 		assert.Len(t, rows, rememberedbrowser.MaxActiveEntriesPerUser, "concurrent cap race must never leave more than 10 active entries")
+	})
+
+	t.Run("predecessor expiring during entry lock wait behind last-use bookkeeping declines opt-in with no new entry, cookie, or removal", func(t *testing.T) {
+		ctx := context.Background()
+		owner := createEligibleOTPUserOn(t, db)
+		settings := createTestSettingsOn(t, db)
+		client := createTestClientOn(t, db)
+		deadline := time.Date(2026, 8, 20, 12, 0, 0, 500_000_000, time.UTC)
+		beforeDeadline := deadline.Add(-time.Microsecond)
+		policy := rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30}
+
+		pred, predSecret := seedRememberedBrowserOn(t, db, owner,
+			deadline.Add(-time.Hour), deadline, sql.NullTime{}, "Safari 18", "macOS")
+		hint, err := rememberedbrowser.DiscoverPredecessorHint(ctx, other, predSecret, policy, beforeDeadline)
+		require.NoError(t, err)
+		require.True(t, hint.IsRecognized())
+
+		// Hold the predecessor row lock via an uncommitted last-use bookkeeping write.
+		holder, err := db.BeginTransaction(ctx)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = db.RollbackTransaction(context.Background(), holder) })
+
+		updated, err := db.RecordRememberedBrowserLastUsedAt(ctx, holder, owner.ID, pred.ManagementID, deadline.Add(-time.Minute))
+		require.NoError(t, err)
+		require.True(t, updated)
+
+		var clockMu sync.Mutex
+		current := beforeDeadline
+		clock := func() time.Time {
+			clockMu.Lock()
+			defer clockMu.Unlock()
+			return current
+		}
+
+		type optInOutcome struct {
+			res rememberedbrowser.OptInResult
+			err error
+		}
+		waiter := goBlocked(t, "AcquireOptInEntriesTx waiting behind last-use row lock", holder, func(reached func()) optInOutcome {
+			tx, txErr := other.BeginTransaction(ctx)
+			if txErr != nil {
+				reached()
+				return optInOutcome{err: txErr}
+			}
+			defer func() { _ = other.RollbackTransaction(context.Background(), tx) }()
+
+			locks, lockErr := rememberedbrowser.AcquireLocksTx(ctx, other, tx, rememberedbrowser.LockRequest{
+				UserIDs:        hint.LockUserIDs(owner.ID),
+				SettingsID:     settings.ID,
+				ClientID:       client.ID,
+				OTPClaimUserID: owner.ID,
+				OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: int64Ptr(owner.OTPConfigGeneration)},
+			})
+			if lockErr != nil {
+				reached()
+				return optInOutcome{err: lockErr}
+			}
+			reached()
+			lockedEntries, entryLockErr := rememberedbrowser.AcquireOptInEntriesTx(ctx, other, tx, locks, owner.ID, hint)
+			if entryLockErr != nil {
+				return optInOutcome{err: entryLockErr}
+			}
+
+			// Sample time ONCE after all waits have passed.
+			sampledNow := clock()
+			res, optErr := rememberedbrowser.ConfirmOptInTx(ctx, other, tx, locks, lockedEntries, rememberedbrowser.OptInRequest{
+				UserID:               owner.ID,
+				Policy:               policy,
+				ClientAllowed:        true,
+				FrozenLifetimeDays:   30,
+				AcceptedLifetimeDays: 30,
+				Proof:                validCreationProofFor(owner, sampledNow),
+				Predecessor:          hint,
+				BrowserName:          "Chrome 132",
+				BrowserOS:            "Linux",
+				Now:                  sampledNow,
+			})
+			if optErr != nil {
+				return optInOutcome{err: optErr}
+			}
+			if commitErr := other.CommitTransaction(ctx, tx); commitErr != nil {
+				res.Discard()
+				return optInOutcome{err: commitErr}
+			}
+			return optInOutcome{res: res}
+		})
+		waiter.requireBlocked(t)
+		waiter.requireStillWaiting(t)
+
+		// Advance clock to exact expiry while AcquireOptInEntriesTx is waiting behind the predecessor lock.
+		clockMu.Lock()
+		current = deadline
+		clockMu.Unlock()
+
+		require.NoError(t, db.CommitTransaction(ctx, holder))
+		out := waiter.await(t)
+		require.NoError(t, out.err)
+		defer out.res.Discard()
+		assert.False(t, out.res.Created, "predecessor expiring during entry lock wait must decline opt-in")
+		assert.Nil(t, out.res.Entry)
+		assert.True(t, out.res.Issued.IsZero(), "declined opt-in must emit no cookie candidate")
+		assert.Empty(t, out.res.AuditRemovals, "declined opt-in must report no removal")
+
+		// Predecessor must still exist untouched and no new entry may have been inserted.
+		rows, err := db.GetRememberedBrowsersByUserID(ctx, nil, owner.ID)
+		require.NoError(t, err)
+		require.Len(t, rows, 1, "expired predecessor must not be deleted and no new entry may be inserted")
+		assert.Equal(t, pred.ManagementID, rows[0].ManagementID)
+	})
+
+	t.Run("predecessor expiring during replaced session lock wait after AcquireOptInEntriesTx declines opt-in", func(t *testing.T) {
+		ctx := context.Background()
+		owner := createEligibleOTPUserOn(t, db)
+		settings := createTestSettingsOn(t, db)
+		client := createTestClientOn(t, db)
+		replacedSession := createTestUserSessionOn(t, db, owner.ID)
+		deadline := time.Date(2026, 8, 21, 12, 0, 0, 500_000_000, time.UTC)
+		beforeDeadline := deadline.Add(-time.Microsecond)
+		policy := rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30}
+
+		pred, predSecret := seedRememberedBrowserOn(t, db, owner,
+			deadline.Add(-time.Hour), deadline, sql.NullTime{}, "Firefox 132", "Linux")
+		hint, err := rememberedbrowser.DiscoverPredecessorHint(ctx, other, predSecret, policy, beforeDeadline)
+		require.NoError(t, err)
+		require.True(t, hint.IsRecognized())
+
+		// Hold the replaced session row lock in transaction 1.
+		holder, err := db.BeginTransaction(ctx)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = db.RollbackTransaction(context.Background(), holder) })
+		acquired, err := db.AcquireUserSessionRow(ctx, holder, replacedSession.SessionIdentifier)
+		require.NoError(t, err)
+		require.True(t, acquired)
+
+		var clockMu sync.Mutex
+		current := beforeDeadline
+		clock := func() time.Time {
+			clockMu.Lock()
+			defer clockMu.Unlock()
+			return current
+		}
+
+		type optInOutcome struct {
+			res rememberedbrowser.OptInResult
+			err error
+		}
+		// Transaction 2 follows decision 7/10 order: AcquireLocksTx -> AcquireOptInEntriesTx ->
+		// AcquireUserSessionRow -> sample clock once -> ConfirmOptInTx.
+		waiter := goBlocked(t, "AcquireUserSessionRow waiting after AcquireOptInEntriesTx", holder, func(reached func()) optInOutcome {
+			tx, txErr := other.BeginTransaction(ctx)
+			if txErr != nil {
+				reached()
+				return optInOutcome{err: txErr}
+			}
+			defer func() { _ = other.RollbackTransaction(context.Background(), tx) }()
+
+			locks, lockErr := rememberedbrowser.AcquireLocksTx(ctx, other, tx, rememberedbrowser.LockRequest{
+				UserIDs:        hint.LockUserIDs(owner.ID),
+				SettingsID:     settings.ID,
+				ClientID:       client.ID,
+				OTPClaimUserID: owner.ID,
+				OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: int64Ptr(owner.OTPConfigGeneration)},
+			})
+			if lockErr != nil {
+				reached()
+				return optInOutcome{err: lockErr}
+			}
+			lockedEntries, entryLockErr := rememberedbrowser.AcquireOptInEntriesTx(ctx, other, tx, locks, owner.ID, hint)
+			if entryLockErr != nil {
+				reached()
+				return optInOutcome{err: entryLockErr}
+			}
+			reached()
+			if _, sessLockErr := other.AcquireUserSessionRow(ctx, tx, replacedSession.SessionIdentifier); sessLockErr != nil {
+				return optInOutcome{err: sessLockErr}
+			}
+
+			sampledNow := clock()
+			res, optErr := rememberedbrowser.ConfirmOptInTx(ctx, other, tx, locks, lockedEntries, rememberedbrowser.OptInRequest{
+				UserID:               owner.ID,
+				Policy:               policy,
+				ClientAllowed:        true,
+				FrozenLifetimeDays:   30,
+				AcceptedLifetimeDays: 30,
+				Proof:                validCreationProofFor(owner, sampledNow),
+				Predecessor:          hint,
+				BrowserName:          "Chrome 132",
+				BrowserOS:            "Linux",
+				Now:                  sampledNow,
+			})
+			if optErr != nil {
+				return optInOutcome{err: optErr}
+			}
+			if commitErr := other.CommitTransaction(ctx, tx); commitErr != nil {
+				res.Discard()
+				return optInOutcome{err: commitErr}
+			}
+			return optInOutcome{res: res}
+		})
+		waiter.requireBlocked(t)
+		waiter.requireStillWaiting(t)
+
+		// Advance clock to exact expiry while waiting on the replaced session lock.
+		clockMu.Lock()
+		current = deadline
+		clockMu.Unlock()
+
+		require.NoError(t, db.CommitTransaction(ctx, holder))
+		out := waiter.await(t)
+		require.NoError(t, out.err)
+		defer out.res.Discard()
+		assert.False(t, out.res.Created, "predecessor expiring during session lock wait must decline opt-in")
+		assert.Nil(t, out.res.Entry)
+		assert.True(t, out.res.Issued.IsZero())
+		assert.Empty(t, out.res.AuditRemovals)
+
+		rows, err := db.GetRememberedBrowsersByUserID(ctx, nil, owner.ID)
+		require.NoError(t, err)
+		require.Len(t, rows, 1, "expired predecessor must remain untouched and no new entry may be inserted")
+		assert.Equal(t, pred.ManagementID, rows[0].ManagementID)
 	})
 }

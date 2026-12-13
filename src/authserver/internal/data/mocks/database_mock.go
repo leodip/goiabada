@@ -10668,6 +10668,80 @@ func (_c *Database_GetClientByID_Call) RunAndReturn(run func(ctx context.Context
 	return _c
 }
 
+// GetClientByIDForPolicyShare provides a mock function for the type Database
+func (_mock *Database) GetClientByIDForPolicyShare(ctx context.Context, tx *sql.Tx, clientID int64) (*record.Client, error) {
+	ret := _mock.Called(ctx, tx, clientID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetClientByIDForPolicyShare")
+	}
+
+	var r0 *record.Client
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) (*record.Client, error)); ok {
+		return returnFunc(ctx, tx, clientID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) *record.Client); ok {
+		r0 = returnFunc(ctx, tx, clientID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*record.Client)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64) error); ok {
+		r1 = returnFunc(ctx, tx, clientID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetClientByIDForPolicyShare_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetClientByIDForPolicyShare'
+type Database_GetClientByIDForPolicyShare_Call struct {
+	*mock.Call
+}
+
+// GetClientByIDForPolicyShare is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - clientID int64
+func (_e *Database_Expecter) GetClientByIDForPolicyShare(ctx any, tx any, clientID any) *Database_GetClientByIDForPolicyShare_Call {
+	return &Database_GetClientByIDForPolicyShare_Call{Call: _e.mock.On("GetClientByIDForPolicyShare", ctx, tx, clientID)}
+}
+
+func (_c *Database_GetClientByIDForPolicyShare_Call) Run(run func(ctx context.Context, tx *sql.Tx, clientID int64)) *Database_GetClientByIDForPolicyShare_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetClientByIDForPolicyShare_Call) Return(client *record.Client, err error) *Database_GetClientByIDForPolicyShare_Call {
+	_c.Call.Return(client, err)
+	return _c
+}
+
+func (_c *Database_GetClientByIDForPolicyShare_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, clientID int64) (*record.Client, error)) *Database_GetClientByIDForPolicyShare_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetClientByIDForShare provides a mock function for the type Database
 func (_mock *Database) GetClientByIDForShare(ctx context.Context, tx *sql.Tx, clientID int64) (*record.Client, error) {
 	ret := _mock.Called(ctx, tx, clientID)

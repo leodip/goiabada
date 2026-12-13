@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,7 +18,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/logging/logtest"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -72,8 +72,7 @@ func testLiveMarkedSession(user *record.User, mgmtID string, now time.Time) *rec
 }
 
 func TestSkipReferenceAndLockedEntry_PrivacyAndSerialization(t *testing.T) {
-	t.Parallel()
-
+	// Serial: logtest.CaptureSlog replaces the process-wide slog logger.
 	secret := MintSecret()
 	mgmtID := testCanonicalManagementID('b')
 	ref := SkipReference{
@@ -86,28 +85,64 @@ func TestSkipReferenceAndLockedEntry_PrivacyAndSerialization(t *testing.T) {
 
 	for _, verb := range []string{"%s", "%v", "%+v", "%#v"} {
 		rendered := fmt.Sprintf(verb, ref)
-		assert.Equal(t, "[redacted]", rendered, "verb %s must redact SkipReference", verb)
-		assert.NotContains(t, rendered, mgmtID)
+		if rendered != "[redacted]" {
+			t.Errorf("verb %s must redact SkipReference", verb)
+		}
+		if strings.Contains(rendered, mgmtID) {
+			t.Errorf("verb %s must not leak management_id", verb)
+		}
 	}
 
 	logs := logtest.CaptureSlog(t)
 	slog.InfoContext(context.Background(), "skip ref", "ref", ref)
 	records := logs.Records()
-	require.Len(t, records, 1)
-	assert.Equal(t, "[redacted]", fmt.Sprint(records[0].Attrs["ref"]))
+	if len(records) != 1 {
+		t.Fatalf("expected 1 log record, got %d", len(records))
+	}
+	if fmt.Sprint(records[0].Attrs["ref"]) != "[redacted]" {
+		t.Error("slog must redact SkipReference")
+	}
 
 	rawJSON, err := json.Marshal(ref)
 	require.NoError(t, err)
-	assert.NotContains(t, string(rawJSON), secret.raw())
+	if strings.Contains(string(rawJSON), secret.raw()) {
+		t.Error("SkipReference JSON must not contain secret")
+	}
 	var decoded SkipReference
 	require.NoError(t, json.Unmarshal(rawJSON, &decoded))
 	assert.True(t, decoded.IsSelected())
 	assert.Equal(t, ref, decoded)
 
-	for _, badJSON := range []string{`null`, `{}`, `{"user_id":0,"management_id":"` + mgmtID + `"}`, `{"user_id":42,"management_id":"BAD"}`} {
+	zeroGenRef := SkipReference{
+		selected:            true,
+		userID:              42,
+		managementID:        mgmtID,
+		authStateGeneration: 0,
+		otpConfigGeneration: 0,
+	}
+	zeroGenJSON, err := json.Marshal(zeroGenRef)
+	require.NoError(t, err)
+	var decodedZeroGen SkipReference
+	require.NoError(t, json.Unmarshal(zeroGenJSON, &decodedZeroGen))
+	assert.True(t, decodedZeroGen.IsSelected(), "explicit zero generations must remain selected")
+	assert.Equal(t, zeroGenRef, decodedZeroGen)
+
+	for _, badJSON := range []string{
+		`null`,
+		`{}`,
+		`{"user_id":0,"management_id":"` + mgmtID + `","auth_state_generation":3,"otp_config_generation":2}`,
+		`{"user_id":42,"management_id":"BAD","auth_state_generation":3,"otp_config_generation":2}`,
+		`{"user_id":42,"management_id":"` + mgmtID + `"}`,
+		`{"user_id":42,"management_id":"` + mgmtID + `","auth_state_generation":3}`,
+		`{"user_id":42,"management_id":"` + mgmtID + `","otp_config_generation":2}`,
+		`{"user_id":42,"management_id":"` + mgmtID + `","auth_state_generation":null,"otp_config_generation":2}`,
+		`{"user_id":42,"management_id":"` + mgmtID + `","auth_state_generation":3,"otp_config_generation":null}`,
+		`{"user_id":42,"management_id":"` + mgmtID + `","auth_state_generation":-1,"otp_config_generation":2}`,
+		`{"user_id":42,"management_id":"` + mgmtID + `","auth_state_generation":3,"otp_config_generation":-1}`,
+	} {
 		var bad SkipReference
 		require.NoError(t, json.Unmarshal([]byte(badJSON), &bad))
-		assert.False(t, bad.IsSelected(), "malformed or empty JSON %s must fail closed", badJSON)
+		assert.False(t, bad.IsSelected(), "malformed or incomplete JSON %s must fail closed", badJSON)
 	}
 
 	locked := LockedEntry{
@@ -118,9 +153,15 @@ func TestSkipReferenceAndLockedEntry_PrivacyAndSerialization(t *testing.T) {
 	}
 	for _, verb := range []string{"%s", "%v", "%+v", "%#v"} {
 		rendered := fmt.Sprintf(verb, locked)
-		assert.Equal(t, "[redacted]", rendered, "verb %s must redact LockedEntry", verb)
-		assert.NotContains(t, rendered, secret.raw())
-		assert.NotContains(t, rendered, mgmtID)
+		if rendered != "[redacted]" {
+			t.Errorf("verb %s must redact LockedEntry", verb)
+		}
+		if strings.Contains(rendered, secret.raw()) {
+			t.Errorf("verb %s must not leak secret", verb)
+		}
+		if strings.Contains(rendered, mgmtID) {
+			t.Errorf("verb %s must not leak management_id", verb)
+		}
 	}
 	_, err = locked.MarshalText()
 	require.ErrorIs(t, err, ErrSecretNotSerializable)
@@ -733,18 +774,11 @@ func TestPublishSkipLastUse_SaveBookkeepingAndRetryIsolation(t *testing.T) {
 	t.Run("retry isolation returns only the committing attempts result and nothing on uncertain commit", func(t *testing.T) {
 		t.Parallel()
 		dbRetry := datamocks.NewDatabase(t)
-		tx1 := &sql.Tx{}
-		tx2 := &sql.Tx{}
-		dbRetry.EXPECT().RunInTransaction(ctx, mock.Anything).RunAndReturn(func(_ context.Context, fn func(*sql.Tx) error) error {
-			// Attempt 1 sees Updated=true, then simulates a deadlock retry; attempt 2 sees Updated=false.
-			if err := fn(tx1); err != nil {
-				return err
-			}
-			return fn(tx2)
-		}).Once()
-		dbRetry.EXPECT().RecordRememberedBrowserLastUsedAt(ctx, tx1, int64(42), mgmtID, now).
+		txRetry := &sql.Tx{}
+		datamocks.ExpectRunInTransactionRerun(dbRetry, txRetry)
+		dbRetry.EXPECT().RecordRememberedBrowserLastUsedAt(ctx, txRetry, int64(42), mgmtID, now).
 			Return(true, nil).Once()
-		dbRetry.EXPECT().RecordRememberedBrowserLastUsedAt(ctx, tx2, int64(42), mgmtID, now).
+		dbRetry.EXPECT().RecordRememberedBrowserLastUsedAt(ctx, txRetry, int64(42), mgmtID, now).
 			Return(false, nil).Once()
 
 		out, err := PublishSkipLastUse(ctx, dbRetry, confirmed, true, nil)
@@ -753,10 +787,7 @@ func TestPublishSkipLastUse_SaveBookkeepingAndRetryIsolation(t *testing.T) {
 
 		dbUncertain := datamocks.NewDatabase(t)
 		txU := &sql.Tx{}
-		dbUncertain.EXPECT().RunInTransaction(ctx, mock.Anything).RunAndReturn(func(_ context.Context, fn func(*sql.Tx) error) error {
-			_ = fn(txU)
-			return data.ErrCommitOutcomeUnknown
-		}).Once()
+		datamocks.ExpectRunInTransactionThenFail(dbUncertain, txU, data.ErrCommitOutcomeUnknown)
 		dbUncertain.EXPECT().RecordRememberedBrowserLastUsedAt(ctx, txU, int64(42), mgmtID, now).
 			Return(true, nil).Once()
 

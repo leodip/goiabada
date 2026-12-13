@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -14,6 +15,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func fixedTestClock(t time.Time) func() time.Time {
+	return func() time.Time { return t }
+}
 
 func createEligibleOTPUserOn(t *testing.T, db data.Database) *record.User {
 	t.Helper()
@@ -114,7 +119,7 @@ func TestRememberedBrowser_ListActiveEntries_OrderingMetadataAndFiltering(t *tes
 		UserID:     owner.ID,
 		SettingsID: settings.ID,
 		Policy:     policy30,
-		Now:        now,
+		Now:        fixedTestClock(now),
 	})
 	require.NoError(t, err)
 	require.Len(t, active, 4, "must include only active owner rows")
@@ -151,18 +156,22 @@ func TestRememberedBrowser_ListActiveEntries_OrderingMetadataAndFiltering(t *tes
 
 	// Privacy: rendered active list never leaks digests or other user's management ID.
 	rendered := fmt.Sprintf("%#v", active)
-	assert.NotContains(t, rendered, otherEntry.ManagementID)
+	if strings.Contains(rendered, otherEntry.ManagementID) {
+		t.Error("rendered list must not contain another user's management_id")
+	}
 	for _, s := range []rememberedbrowser.Secret{olderSecret, tieLowSecret, tieHighSecret} {
 		val, valErr := s.Digest().Value()
 		require.NoError(t, valErr)
-		assert.NotContains(t, rendered, val.(string))
+		if strings.Contains(rendered, val.(string)) {
+			t.Error("rendered list must not contain secret digest")
+		}
 	}
 
 	// Shorter current policy caps active entries' effective expiry and excludes rows past the cap.
 	shortened, err := rememberedbrowser.ListActiveEntries(ctx, database, rememberedbrowser.ListRequest{
 		UserID: owner.ID,
 		Policy: rememberedbrowser.Policy{Enabled: true, LifetimeDays: 1},
-		Now:    now,
+		Now:    fixedTestClock(now),
 	})
 	require.NoError(t, err)
 	require.Len(t, shortened, 4)
@@ -173,7 +182,7 @@ func TestRememberedBrowser_ListActiveEntries_OrderingMetadataAndFiltering(t *tes
 	disabled, err := rememberedbrowser.ListActiveEntries(ctx, database, rememberedbrowser.ListRequest{
 		UserID: owner.ID,
 		Policy: rememberedbrowser.Policy{Enabled: false, LifetimeDays: 30},
-		Now:    now,
+		Now:    fixedTestClock(now),
 	})
 	require.NoError(t, err)
 	assert.Empty(t, disabled)
@@ -190,7 +199,7 @@ func TestRememberedBrowser_ListActiveEntries_GenerationAndAccountInvalidation(t 
 			sql.NullTime{}, "Chrome", "Linux")
 
 		before, err := rememberedbrowser.ListActiveEntries(ctx, database, rememberedbrowser.ListRequest{
-			UserID: user.ID, Policy: policy, Now: now,
+			UserID: user.ID, Policy: policy, Now: fixedTestClock(now),
 		})
 		require.NoError(t, err)
 		require.Len(t, before, 1)
@@ -203,7 +212,7 @@ func TestRememberedBrowser_ListActiveEntries_GenerationAndAccountInvalidation(t 
 		require.NoError(t, database.CommitTransaction(ctx, tx))
 
 		after, err := rememberedbrowser.ListActiveEntries(ctx, database, rememberedbrowser.ListRequest{
-			UserID: user.ID, Policy: policy, Now: now,
+			UserID: user.ID, Policy: policy, Now: fixedTestClock(now),
 		})
 		require.NoError(t, err)
 		assert.Empty(t, after, "advancing auth_state_generation must invalidate existing remembered browsers")
@@ -214,7 +223,7 @@ func TestRememberedBrowser_ListActiveEntries_GenerationAndAccountInvalidation(t 
 		fresh, _ := seedRememberedBrowserOn(t, database, updatedUser, now.Add(-time.Minute), now.Add(10*24*time.Hour),
 			sql.NullTime{}, "Chrome", "Linux")
 		listed, err := rememberedbrowser.ListActiveEntries(ctx, database, rememberedbrowser.ListRequest{
-			UserID: user.ID, Policy: policy, Now: now,
+			UserID: user.ID, Policy: policy, Now: fixedTestClock(now),
 		})
 		require.NoError(t, err)
 		require.Len(t, listed, 1)
@@ -233,7 +242,7 @@ func TestRememberedBrowser_ListActiveEntries_GenerationAndAccountInvalidation(t 
 		require.NoError(t, database.CommitTransaction(ctx, tx))
 
 		after, err := rememberedbrowser.ListActiveEntries(ctx, database, rememberedbrowser.ListRequest{
-			UserID: user.ID, Policy: policy, Now: now,
+			UserID: user.ID, Policy: policy, Now: fixedTestClock(now),
 		})
 		require.NoError(t, err)
 		assert.Empty(t, after, "advancing otp_config_generation must invalidate existing remembered browsers")
@@ -249,7 +258,7 @@ func TestRememberedBrowser_ListActiveEntries_GenerationAndAccountInvalidation(t 
 		require.True(t, changed)
 
 		after, err := rememberedbrowser.ListActiveEntries(ctx, database, rememberedbrowser.ListRequest{
-			UserID: user.ID, Policy: policy, Now: now,
+			UserID: user.ID, Policy: policy, Now: fixedTestClock(now),
 		})
 		require.NoError(t, err)
 		assert.Empty(t, after, "disabled user must have no active remembered browsers")
@@ -265,7 +274,7 @@ func TestRememberedBrowser_ListActiveEntries_GenerationAndAccountInvalidation(t 
 			sql.NullTime{}, "Chrome", "Linux")
 
 		after, err := rememberedbrowser.ListActiveEntries(ctx, database, rememberedbrowser.ListRequest{
-			UserID: user.ID, Policy: policy, Now: now,
+			UserID: user.ID, Policy: policy, Now: fixedTestClock(now),
 		})
 		require.NoError(t, err)
 		assert.Empty(t, after)
@@ -281,7 +290,7 @@ func TestRememberedBrowser_ListActiveEntries_GenerationAndAccountInvalidation(t 
 		require.NoError(t, database.UpdateUser(ctx, nil, user))
 
 		after, err := rememberedbrowser.ListActiveEntries(ctx, database, rememberedbrowser.ListRequest{
-			UserID: user.ID, Policy: policy, Now: now,
+			UserID: user.ID, Policy: policy, Now: fixedTestClock(now),
 		})
 		require.NoError(t, err)
 		assert.Empty(t, after, "OTPEnabled without an encrypted secret must not treat entries as active")
@@ -307,7 +316,7 @@ func TestRememberedBrowser_ListActiveEntries_GenerationAndAccountInvalidation(t 
 		require.True(t, reloaded.OTPAuthenticatorDisabled())
 
 		after, err := rememberedbrowser.ListActiveEntries(ctx, database, rememberedbrowser.ListRequest{
-			UserID: user.ID, Policy: policy, Now: now,
+			UserID: user.ID, Policy: policy, Now: fixedTestClock(now),
 		})
 		require.NoError(t, err)
 		assert.Empty(t, after, "locked-out authenticator must invalidate entries even while OTPEnabled is true")
@@ -494,7 +503,7 @@ func runForgetAndListConcurrencyChecks(t *testing.T, db data.Database, other dat
 			entries, lErr := rememberedbrowser.ListActiveEntries(ctx, other, rememberedbrowser.ListRequest{
 				UserID: owner.ID,
 				Policy: policy,
-				Now:    now,
+				Now:    fixedTestClock(now),
 			})
 			return listOut{entries: entries, err: lErr}
 		})
@@ -505,5 +514,57 @@ func runForgetAndListConcurrencyChecks(t *testing.T, db data.Database, other dat
 		out := lister.await(t)
 		require.NoError(t, out.err)
 		assert.Empty(t, out.entries, "listing after waiting behind ForgetOne must see the entry gone")
+	})
+
+	t.Run("ListActiveEntries waiting behind last-use bookkeeping samples clock after wait and excludes expired entry", func(t *testing.T) {
+		ctx := context.Background()
+		owner := createEligibleOTPUserOn(t, db)
+		deadline := time.Date(2026, 10, 4, 14, 0, 0, 500_000_000, time.UTC)
+		policy := rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30}
+		entry, _ := seedRememberedBrowserOn(t, db, owner, deadline.Add(-time.Hour), deadline,
+			sql.NullTime{}, "Safari 18", "macOS")
+
+		// Hold the entry row lock via an uncommitted last-use bookkeeping write.
+		holder, err := db.BeginTransaction(ctx)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = db.RollbackTransaction(context.Background(), holder) })
+
+		updated, err := db.RecordRememberedBrowserLastUsedAt(ctx, holder, owner.ID, entry.ManagementID, deadline.Add(-time.Minute))
+		require.NoError(t, err)
+		require.True(t, updated)
+
+		var clockMu sync.Mutex
+		current := deadline.Add(-time.Microsecond)
+		clock := func() time.Time {
+			clockMu.Lock()
+			defer clockMu.Unlock()
+			return current
+		}
+
+		type listOut struct {
+			entries []rememberedbrowser.ActiveEntry
+			err     error
+		}
+		lister := goBlocked(t, "ListActiveEntries waiting behind last-use row lock", holder, func(reached func()) listOut {
+			reached()
+			entries, lErr := rememberedbrowser.ListActiveEntries(ctx, other, rememberedbrowser.ListRequest{
+				UserID: owner.ID,
+				Policy: policy,
+				Now:    clock,
+			})
+			return listOut{entries: entries, err: lErr}
+		})
+		lister.requireBlocked(t)
+		lister.requireStillWaiting(t)
+
+		// Advance the clock to exact expiry while GetRememberedBrowsersByUserIDForUpdate is waiting.
+		clockMu.Lock()
+		current = deadline
+		clockMu.Unlock()
+
+		require.NoError(t, db.CommitTransaction(ctx, holder))
+		out := lister.await(t)
+		require.NoError(t, out.err)
+		assert.Empty(t, out.entries, "listing must sample time after entry lock wait and exclude an entry at exact expiry")
 	})
 }

@@ -2,13 +2,21 @@ package handlers
 
 import (
 	"context"
+	"database/sql"
 	"math"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 )
+
+type rememberedBrowserCleanupDatabase interface {
+	GetUserByIDForUpdate(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
+	DeleteRememberedBrowserByUserIDAndManagementID(ctx context.Context, tx *sql.Tx, userID int64, managementID string) (bool, error)
+	RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error
+}
 
 // rememberedBrowserCookieName is the one exact cookie name accepted and emitted for remembered
 // browsers. Unlike the device cookie, it never falls back to a bare name on plain HTTP: the
@@ -171,7 +179,7 @@ func (c *RememberedBrowserCookie) Clear(w http.ResponseWriter) bool {
 // cleanup of exactly that unissued row via db without touching previously committed removals or
 // other entries.
 func (c *RememberedBrowserCookie) PublishOptIn(ctx context.Context, w http.ResponseWriter,
-	db rememberedbrowser.CleanupDatabase, userID int64, result rememberedbrowser.OptInResult,
+	db rememberedBrowserCleanupDatabase, userID int64, result rememberedbrowser.OptInResult,
 	signInOK bool, browserSaveErr error) (bool, error) {
 
 	if !result.Created {
