@@ -7,7 +7,7 @@
 import { createHash } from "node:crypto";
 import type { Response } from "@playwright/test";
 import { grantUserPermission } from "../../lib/admin-console";
-import { submitPassword } from "../../lib/browser-sign-in";
+import { declineKeepSignedInIfShown, submitPassword } from "../../lib/browser-sign-in";
 import { env } from "../../lib/environment";
 import { expect, test } from "../../lib/fixtures";
 import { expectResult, resultBody, shownClaims, testapp, userBrowser } from "../../lib/testapp";
@@ -35,6 +35,8 @@ test("the SPA with DPoP signs in with dpop_jkt, gets bound tokens, refreshes, ca
 
   await expect(spa).toHaveURL(/\/auth\/pwd/);
   await submitPassword(spa, user.email, user.password);
+  await spa.waitForURL((url) => url.href === testapp.spaDpop.url || url.pathname === "/auth/keep-signed-in");
+  await declineKeepSignedInIfShown(spa);
   await spa.waitForURL(testapp.spaDpop.url);
   await expectResult(spa, "Signed in");
   const signedIn = await resultBody(spa);

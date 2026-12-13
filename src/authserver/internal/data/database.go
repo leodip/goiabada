@@ -941,12 +941,12 @@ type Database interface {
 	UserSessionLoadClients(ctx context.Context, tx *sql.Tx, userSession *record.UserSession) error
 	UserSessionsLoadClients(ctx context.Context, tx *sql.Tx, userSessions []record.UserSession) error
 	// DeleteIdleSessions deletes user sessions whose last_accessed is past their idle timeout:
-	// idleTimeout for unticked sessions (keep_signed_in = false) and keptIdleTimeout for ticked
+	// idleTimeout for regular sessions (keep_signed_in = false) and keptIdleTimeout for kept
 	// sessions (keep_signed_in = true).
 	DeleteIdleSessions(ctx context.Context, tx *sql.Tx, idleTimeout time.Duration, keptIdleTimeout time.Duration) error
 	// DeleteExpiredSessions deletes user sessions whose started time is past their maximum
-	// lifetime: maxLifetime for unticked sessions (keep_signed_in = false) and keptMaxLifetime
-	// for ticked sessions (keep_signed_in = true).
+	// lifetime: maxLifetime for regular sessions (keep_signed_in = false) and keptMaxLifetime
+	// for kept sessions (keep_signed_in = true).
 	DeleteExpiredSessions(ctx context.Context, tx *sql.Tx, maxLifetime time.Duration, keptMaxLifetime time.Duration) error
 
 	// A browser session is the state the session cookie used to carry. The cookie now

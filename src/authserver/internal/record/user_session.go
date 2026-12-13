@@ -23,10 +23,10 @@ type UserSession struct {
 	// (#542). Every session has one: a session is only created after a password, and migration
 	// 000062 ended the sessions stored before it was recorded.
 	PasswordAuthTime time.Time `db:"password_auth_time"`
-	// KeepSignedIn records whether the user ticked Keep me signed in at the password entry that
-	// created or last re-authenticated this session (#1107 decision 3). A password entered with no
-	// box (under Always or Never) writes false, a single sign-on leaves it as stored, and sessions
-	// that predated migration 000103 start false.
+	// KeepSignedIn records whether the user chose Yes to stay signed in at the password entry that
+	// created or last re-authenticated this session (#1107 decision 3, #1167). A password entered
+	// under Always or Never, or by an administrator, writes false, a single sign-on leaves it as
+	// stored, and sessions that predated migration 000103 start false.
 	KeepSignedIn bool   `db:"keep_signed_in"`
 	IPAddress    string `db:"ip_address"`
 	DeviceName   string `db:"device_name"`

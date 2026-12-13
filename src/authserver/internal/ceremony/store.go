@@ -435,19 +435,19 @@ func (s *Store) RegenerateSession(w http.ResponseWriter, r *http.Request, ceremo
 }
 
 // KeepSignedIn is the cookie-persistence record written to the browser session when a password
-// entry completes (#743, #778, #1107 decision 7).
+// entry completes (#743, #778, #1107 decision 7, #1167).
 //
-// Answer is the answer the user gave the password page's Keep me signed in box (true ticked, false
-// unticked, nil when no box was shown). NeverOutlives marks a sign-in whose cookie must end with
-// the browser under every mode, whatever the box or setting says (administrators); it is distinct
-// from an unticked or absent Answer, which the Always mode overrides.
+// Answer is the answer the user gave the post-authentication "Stay signed in on this browser?"
+// question (true for Yes, false for No, nil when no answer applies). NeverOutlives marks a sign-in
+// whose cookie must end with the browser under every mode, whatever the answer or setting says
+// (administrators); it is distinct from a No or absent Answer, which the Always mode overrides.
 type KeepSignedIn struct {
 	Answer        *bool
 	NeverOutlives bool
 }
 
-// SessionKept reports whether the user session row records this password entry as ticked
-// (user_sessions.keep_signed_in): true only when the box was ticked and NeverOutlives is false.
+// SessionKept reports whether the user session row records this password entry as kept signed in
+// (user_sessions.keep_signed_in): true only when Answer is true and NeverOutlives is false.
 func (k KeepSignedIn) SessionKept() bool {
 	return !k.NeverOutlives && k.Answer != nil && *k.Answer
 }
@@ -506,8 +506,8 @@ func (s *Store) RegenerateSessionAndBind(w http.ResponseWriter, r *http.Request,
 // can both be held and both bind the session, and the bind and this write are separate, so an older
 // completion can reach this write after a newer one has made both: bind A, bind B, record B, record
 // A. The session row keeps B's authentication, the newer, and so must the browser session's record,
-// or A's ticked box would make the cookie outlive the browser again after B's unticked one or
-// administrator mark (#743 decision 2, #1107 decision 7). The record is therefore stamped with the
+// or A's Yes answer would make the cookie outlive the browser again after B's No answer or
+// administrator mark (#743 decision 2, #1107 decision 7, #1167). The record is therefore stamped with the
 // instant the held ceremony verified the password, and the write leaves a record stamped later as
 // it is, answering nil, writing nothing and setting no cookie. The order is checked in the same
 // conditional write that records it, so no write lands between the check and the record. A record
@@ -564,8 +564,8 @@ func heldCeremony(values map[string]any, ceremonyID string) (*AuthContext, error
 //   - NeverOutlives true: sets sessionkeys.NeverKeepSignedIn to true and removes
 //     sessionkeys.KeepSignedIn, so the cookie ends with the browser under every mode.
 //   - NeverOutlives false: removes sessionkeys.NeverKeepSignedIn and writes Answer under
-//     sessionkeys.KeepSignedIn (true ticked, false unticked, or removed for nil, which counts as
-//     unticked).
+//     sessionkeys.KeepSignedIn (true for Yes, false for No, or removed for nil, which counts as
+//     No).
 //
 // Beside them, under sessionkeys.KeepSignedInPasswordAt, goes passwordVerifiedAt, the password
 // entry the record belongs to, which RecordKeepSignedIn orders records by; a nil instant leaves no

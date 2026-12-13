@@ -12,11 +12,12 @@ const (
 	secondsPerDay    = 24 * secondsPerHour
 )
 
-// KeepSignedInNote formats the password page's Keep me signed in hint in the page's language,
-// stating the kept maximum lifetime as a whole number of the largest unit that divides it evenly
-// among days, hours, minutes and seconds (#1125 decision 1).
+// KeepSignedInNote formats the post-authentication "Stay signed in on this browser?" page's
+// cookie duration paragraph in the page's language, stating the kept maximum lifetime as a whole
+// number of the largest unit that divides it evenly among days, hours, minutes and seconds
+// (#1125 decision 1, #1167 decision 5).
 func KeepSignedInNote(ctx context.Context, maxSeconds int) string {
-	return i18n.T(ctx, "auth.pwd.keep_signed_in_note", map[string]any{
+	return i18n.T(ctx, "auth.keep_signed_in.note", map[string]any{
 		"max": keepSignedInDuration(ctx, maxSeconds),
 	})
 }
@@ -35,5 +36,5 @@ func keepSignedInDuration(ctx context.Context, seconds int) string {
 			unit, count = "minute", seconds/secondsPerMinute
 		}
 	}
-	return i18n.TCount(ctx, "auth.pwd.keep_signed_in_duration."+unit, count)
+	return i18n.TCount(ctx, "auth.keep_signed_in.duration."+unit, count)
 }

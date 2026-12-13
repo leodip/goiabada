@@ -5,7 +5,7 @@
 // other test's sign-in owes it. The clients fixture deletes the client, and the legal documents
 // fixture retires the document.
 import { publishLegalDocument, retireLegalDocument, saveLegalDocumentDraft, setLegalDocumentApps, userUrl } from "../../../lib/admin-console";
-import { openSignIn, submitPassword, testRedirectUri } from "../../../lib/browser-sign-in";
+import { declineKeepSignedInIfShown, openSignIn, submitPassword, testRedirectUri } from "../../../lib/browser-sign-in";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 import { browserSignInClient } from "../../../lib/test-clients";
@@ -25,6 +25,8 @@ test("the tab lists each version the user accepted and opens its text, the docum
 
   const { context, page: own } = await openSignIn(browser, { clientId: client.identifier, scope: "openid" });
   await submitPassword(own, user.email, user.password);
+  await own.waitForURL((url) => url.pathname === "/auth/keep-signed-in" || url.pathname === "/auth/legal-acceptance");
+  await declineKeepSignedInIfShown(own);
   await expect(own).toHaveURL(/\/auth\/legal-acceptance/);
   await own.getByRole("checkbox").check();
   await own.getByRole("button", { name: "Accept", exact: true }).click();

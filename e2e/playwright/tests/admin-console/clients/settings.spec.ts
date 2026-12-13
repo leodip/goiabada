@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { cancelDialog, clientRow, clientUrl, confirmDialog, expectFieldRefusal, saveAndExpectSaved } from "../../../lib/admin-console";
-import { openSignIn, submitPassword } from "../../../lib/browser-sign-in";
+import { declineKeepSignedInIfShown, openSignIn, submitPassword } from "../../../lib/browser-sign-in";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 import { browserSignInClient, publicSignInClient } from "../../../lib/test-clients";
@@ -51,6 +51,8 @@ test("the privacy policy and terms of service URLs are saved, and linked from th
   const consentPage = async () => {
     const attempt = await openSignIn(browser, { clientId: client.identifier, scope: "openid" });
     await submitPassword(attempt.page, user.email, user.password);
+    await attempt.page.waitForURL((url) => url.pathname === "/auth/keep-signed-in" || url.pathname === "/auth/consent");
+    await declineKeepSignedInIfShown(attempt.page);
     await expect(attempt.page).toHaveURL(/\/auth\/consent/);
     return attempt;
   };

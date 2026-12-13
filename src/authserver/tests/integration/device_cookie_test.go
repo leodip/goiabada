@@ -41,10 +41,12 @@ func deviceCookieName() string {
 const sameBrowserUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
 	"(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
 
-// observedDeviceCookie is one Set-Cookie of the device cookie, and the path that answered with it.
+// observedDeviceCookie is one Set-Cookie of the device or session cookie, with the request path
+// and any redirect target path that answered with it.
 type observedDeviceCookie struct {
-	path   string
-	cookie *http.Cookie
+	path         string
+	locationPath string
+	cookie       *http.Cookie
 }
 
 // deviceBrowser is a browser of its own, a cookie jar, sending sameBrowserUserAgent and a request
@@ -69,12 +71,16 @@ func (d *deviceBrowserTransport) RoundTrip(req *http.Request) (*http.Response, e
 	if err != nil {
 		return nil, err
 	}
+	var locationPath string
+	if loc, parseErr := url.Parse(resp.Header.Get("Location")); parseErr == nil {
+		locationPath = loc.Path
+	}
 	for _, cookie := range resp.Cookies() {
 		switch cookie.Name {
 		case deviceCookieName():
-			d.browser.observed = append(d.browser.observed, observedDeviceCookie{path: req.URL.Path, cookie: cookie})
+			d.browser.observed = append(d.browser.observed, observedDeviceCookie{path: req.URL.Path, locationPath: locationPath, cookie: cookie})
 		case browserSessionCookieName():
-			d.browser.sessions = append(d.browser.sessions, observedDeviceCookie{path: req.URL.Path, cookie: cookie})
+			d.browser.sessions = append(d.browser.sessions, observedDeviceCookie{path: req.URL.Path, locationPath: locationPath, cookie: cookie})
 		}
 	}
 	return resp, nil
@@ -491,13 +497,7 @@ func TestDeviceCookie_AndTheSignInCookieAskForAtMost400Days(t *testing.T) {
 
 	assert.Equal(t, 34560000, theDeviceCookieSet(t, browser).cookie.MaxAge, "the device cookie")
 
-	var signedIn []observedDeviceCookie
-	for _, set := range browser.sessions {
-		if set.path == "/auth/completed" || len(signedIn) > 0 {
-			signedIn = append(signedIn, set)
-		}
-	}
-	require.NotEmpty(t, signedIn, "/auth/completed binds the session and writes the sign-in cookie")
+	_, signedIn := splitAtCompleted(t, browser.sessions)
 	for _, set := range signedIn {
 		assert.Equal(t, 34560000, set.cookie.MaxAge, "the sign-in cookie written on %v", set.path)
 	}

@@ -1,7 +1,7 @@
 // Add sign-in to a SPA or mobile app, through the test app's SPA: a public client doing everything in
 // the browser, from its own origin, so every call to the auth server is a cross-origin request.
 import { grantUserPermission } from "../../lib/admin-console";
-import { submitPassword } from "../../lib/browser-sign-in";
+import { declineKeepSignedInIfShown, submitPassword } from "../../lib/browser-sign-in";
 import { env } from "../../lib/environment";
 import { expect, test } from "../../lib/fixtures";
 import { expectResult, resultBody, testapp, userBrowser } from "../../lib/testapp";
@@ -15,6 +15,8 @@ test("the SPA signs a user in, refreshes, calls /userinfo and the API, revokes a
   await spa.getByRole("button", { name: "Sign in" }).click();
   await expect(spa).toHaveURL(/\/auth\/pwd/);
   await submitPassword(spa, user.email, user.password);
+  await spa.waitForURL((url) => url.href === testapp.spa.url || url.pathname === "/auth/keep-signed-in");
+  await declineKeepSignedInIfShown(spa);
   await spa.waitForURL(testapp.spa.url);
   await expectResult(spa, "Signed in");
   expect(String((await resultBody(spa)).scope).split(" ")).toContain(testapp.api.scope);

@@ -109,16 +109,24 @@
 "auth.pwd.forgot_password" = "Hai dimenticato la password?"
 "auth.pwd.no_account_prompt" = "Non hai un account?"
 "auth.pwd.register_link" = "Crea un account"
-"auth.pwd.keep_signed_in" = "Mantieni l'accesso"
-"auth.pwd.keep_signed_in_note" = "Usa un cookie in questo browser fino a {{.max}}."
-"auth.pwd.keep_signed_in_duration.day.one" = "{{.count}} giorno"
-"auth.pwd.keep_signed_in_duration.day.other" = "{{.count}} giorni"
-"auth.pwd.keep_signed_in_duration.hour.one" = "{{.count}} ora"
-"auth.pwd.keep_signed_in_duration.hour.other" = "{{.count}} ore"
-"auth.pwd.keep_signed_in_duration.minute.one" = "{{.count}} minuto"
-"auth.pwd.keep_signed_in_duration.minute.other" = "{{.count}} minuti"
-"auth.pwd.keep_signed_in_duration.second.one" = "{{.count}} secondo"
-"auth.pwd.keep_signed_in_duration.second.other" = "{{.count}} secondi"
+
+# --- Stay signed in (auth/keep-signed-in) -----------------------------------
+
+"auth.keep_signed_in.page_title" = "Resta connesso"
+"auth.keep_signed_in.title" = "Restare connesso su questo browser?"
+"auth.keep_signed_in.note" = "Scegli Sì per restare connesso dopo aver chiuso il browser, fino a {{.max}}. Questo usa un cookie in questo browser."
+"auth.keep_signed_in.shared_computer_note" = "Su un computer condiviso o pubblico, scegli No."
+"auth.keep_signed_in.yes" = "Sì"
+"auth.keep_signed_in.no" = "No"
+"auth.keep_signed_in.invalid_answer" = "Non siamo riusciti a leggere la tua risposta. Scegli Sì o No per continuare l'accesso."
+"auth.keep_signed_in.duration.day.one" = "{{.count}} giorno"
+"auth.keep_signed_in.duration.day.other" = "{{.count}} giorni"
+"auth.keep_signed_in.duration.hour.one" = "{{.count}} ora"
+"auth.keep_signed_in.duration.hour.other" = "{{.count}} ore"
+"auth.keep_signed_in.duration.minute.one" = "{{.count}} minuto"
+"auth.keep_signed_in.duration.minute.other" = "{{.count}} minuti"
+"auth.keep_signed_in.duration.second.one" = "{{.count}} secondo"
+"auth.keep_signed_in.duration.second.other" = "{{.count}} secondi"
 
 # --- OTP verification (auth/otp) --------------------------------------------
 
@@ -2506,13 +2514,13 @@
 "adminconsole.admin_settings.sessions.keep_signed_in_always" = "Sempre"
 "adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "Ogni utente che non aveva permessi amministrativi all'ultimo inserimento della password resta connesso dopo aver chiuso il browser, finché la sessione non termina."
 "adminconsole.admin_settings.sessions.keep_signed_in_ask" = "Lascia scegliere a ogni utente"
-"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "La pagina della password chiede a ogni utente, con una casella non selezionata, se restare connesso dopo aver chiuso il browser."
+"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "Dopo l'accesso, a ogni utente viene chiesto se restare connesso dopo aver chiuso il browser. Agli amministratori non viene chiesto e vengono disconnessi alla chiusura del browser."
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "Mai"
 "adminconsole.admin_settings.sessions.keep_signed_in_never_hint" = "Ogni utente accede di nuovo dopo aver chiuso il browser."
 "adminconsole.admin_settings.sessions.field.keep_signed_in_idle_timeout" = "Timeout di inattività con accesso mantenuto, in secondi"
-"adminconsole.admin_settings.sessions.keep_signed_in_idle_timeout_tooltip" = "Si applica con Lascia scegliere a ogni utente quando un utente seleziona Mantieni l'accesso. Termina la sessione dopo questo intervallo senza attività; deve essere almeno pari al timeout di inattività."
+"adminconsole.admin_settings.sessions.keep_signed_in_idle_timeout_tooltip" = "Si applica con Lascia scegliere a ogni utente quando un utente sceglie di restare connesso. Termina la sessione dopo questo intervallo senza attività; deve essere almeno pari al timeout di inattività."
 "adminconsole.admin_settings.sessions.field.keep_signed_in_max_lifetime" = "Durata massima con accesso mantenuto, in secondi"
-"adminconsole.admin_settings.sessions.keep_signed_in_max_lifetime_tooltip" = "Si applica con Lascia scegliere a ogni utente quando un utente seleziona Mantieni l'accesso. Termina la sessione dopo questo intervallo dall'avvio, anche se è in uso; deve essere almeno pari alla durata massima."
+"adminconsole.admin_settings.sessions.keep_signed_in_max_lifetime_tooltip" = "Si applica con Lascia scegliere a ogni utente quando un utente sceglie di restare connesso. Termina la sessione dopo questo intervallo dall'avvio, anche se è in uso; deve essere almeno pari alla durata massima."
 
 # --- Admin settings (email, keys, audit logs) -------------------------------
 

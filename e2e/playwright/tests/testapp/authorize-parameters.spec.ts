@@ -6,7 +6,7 @@
 import type { Page } from "@playwright/test";
 import { setClientBrand } from "../../lib/admin-console";
 import { pageToken, saveCustomCss, warmBasicPalette, withCustomBrand } from "../../lib/brands";
-import { continuePastRecoveryCodes, openSignIn, submitPassword } from "../../lib/browser-sign-in";
+import { continuePastRecoveryCodes, declineKeepSignedInIfShown, openSignIn, submitPassword } from "../../lib/browser-sign-in";
 import { enterRecoveryCode, turnOnTwoFactor } from "../../lib/console-user";
 import { expect, test } from "../../lib/fixtures";
 import { browserSignInClient } from "../../lib/test-clients";
@@ -138,6 +138,8 @@ test("acr_values level 2 mandatory makes a user enrol an authenticator, and the 
   await app.locator('input[name="otp"]').fill(await freshTotp(secret));
   await app.getByRole("button", { name: "Verify" }).click();
   await continuePastRecoveryCodes(app);
+  await app.waitForURL((url) => url.href === testapp.web.url || url.pathname === "/auth/keep-signed-in");
+  await declineKeepSignedInIfShown(app);
   await app.waitForURL(testapp.web.url);
   await expectResult(app, "Signed in");
   const id = await shownClaims(app, "ID token claims");
@@ -154,6 +156,8 @@ test("acr_values level 2 mandatory makes a user enrol an authenticator, and the 
   await expect(app).toHaveURL(/\/auth\/otp/);
   await app.locator('input[name="otp"]').fill(await freshTotp(secret));
   await app.getByRole("button", { name: "Verify" }).click();
+  await app.waitForURL((url) => url.href === testapp.web.url || url.pathname === "/auth/keep-signed-in");
+  await declineKeepSignedInIfShown(app);
   await app.waitForURL(testapp.web.url);
   const stepped = await shownClaims(app, "ID token claims");
   expect(stepped.acr).toBe("urn:goiabada:level2_optional");
@@ -167,6 +171,8 @@ test("a level 2 mandatory sign-in with a recovery code says so in amr, at the le
   const { context, page: app } = await userBrowser(browser);
   await signInToWebApp(app, testapp.web, user, { acr_values: "urn:goiabada:level2_mandatory" });
   await enterRecoveryCode(app, recoveryCodes[3]);
+  await app.waitForURL((url) => url.href === testapp.web.url || url.pathname === "/auth/keep-signed-in");
+  await declineKeepSignedInIfShown(app);
   await app.waitForURL(testapp.web.url);
   await expectResult(app, "Signed in");
   for (const heading of ["ID token claims", "Access token claims"] as const) {

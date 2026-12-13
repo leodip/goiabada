@@ -2,7 +2,7 @@
 // guides tell a developer to build, working against the real auth server. The first journey runs in
 // Chromium, Firefox and WebKit (playwright.config.ts, #1057 decision 1); the rest carry @chromium-only.
 import { grantUserPermission } from "../../lib/admin-console";
-import { submitPassword } from "../../lib/browser-sign-in";
+import { declineKeepSignedInIfShown, submitPassword } from "../../lib/browser-sign-in";
 import { env } from "../../lib/environment";
 import { expect, test } from "../../lib/fixtures";
 import { expectResult, resultBody, shownClaims, signInToWebApp, testapp, userBrowser } from "../../lib/testapp";
@@ -17,6 +17,8 @@ test("a user signs in to the web app, which reads their claims, calls /userinfo 
   await app.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(app).toHaveURL(/\/auth\/pwd/);
   await submitPassword(app, user.email, user.password);
+  await app.waitForURL((url) => url.href === testapp.web.url || url.pathname === "/auth/keep-signed-in");
+  await declineKeepSignedInIfShown(app);
   await app.waitForURL(testapp.web.url);
   await expectResult(app, "Signed in");
   const signedIn = await resultBody(app);

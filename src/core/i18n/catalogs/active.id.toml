@@ -107,12 +107,20 @@
 "auth.pwd.forgot_password" = "Lupa kata sandi?"
 "auth.pwd.no_account_prompt" = "Belum punya akun?"
 "auth.pwd.register_link" = "Buat akun"
-"auth.pwd.keep_signed_in" = "Tetap masuk"
-"auth.pwd.keep_signed_in_note" = "Menggunakan cookie di browser ini hingga {{.max}}."
-"auth.pwd.keep_signed_in_duration.day.other" = "{{.count}} hari"
-"auth.pwd.keep_signed_in_duration.hour.other" = "{{.count}} jam"
-"auth.pwd.keep_signed_in_duration.minute.other" = "{{.count}} menit"
-"auth.pwd.keep_signed_in_duration.second.other" = "{{.count}} detik"
+
+# --- Stay signed in (auth/keep-signed-in) -----------------------------------
+
+"auth.keep_signed_in.page_title" = "Tetap masuk"
+"auth.keep_signed_in.title" = "Tetap masuk di browser ini?"
+"auth.keep_signed_in.note" = "Pilih Ya untuk tetap masuk setelah Anda menutup browser, hingga {{.max}}. Ini menggunakan cookie di browser ini."
+"auth.keep_signed_in.shared_computer_note" = "Di komputer bersama atau publik, pilih Tidak."
+"auth.keep_signed_in.yes" = "Ya"
+"auth.keep_signed_in.no" = "Tidak"
+"auth.keep_signed_in.invalid_answer" = "Kami tidak dapat membaca jawaban Anda. Pilih Ya atau Tidak untuk melanjutkan masuk."
+"auth.keep_signed_in.duration.day.other" = "{{.count}} hari"
+"auth.keep_signed_in.duration.hour.other" = "{{.count}} jam"
+"auth.keep_signed_in.duration.minute.other" = "{{.count}} menit"
+"auth.keep_signed_in.duration.second.other" = "{{.count}} detik"
 
 # --- OTP verification (auth/otp) --------------------------------------------
 
@@ -2487,13 +2495,13 @@
 "adminconsole.admin_settings.sessions.keep_signed_in_always" = "Selalu"
 "adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "Setiap pengguna yang tidak memiliki izin administratif saat terakhir kali memasukkan kata sandi tetap masuk setelah menutup browser, sampai sesi berakhir."
 "adminconsole.admin_settings.sessions.keep_signed_in_ask" = "Biarkan setiap pengguna memilih"
-"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "Halaman kata sandi menanyakan setiap pengguna, dengan kotak yang tidak dicentang, apakah tetap masuk setelah menutup browser."
+"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "Setelah masuk, setiap pengguna ditanya apakah ingin tetap masuk setelah menutup browser. Administrator tidak ditanya, dan akan keluar saat browser ditutup."
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "Tidak pernah"
 "adminconsole.admin_settings.sessions.keep_signed_in_never_hint" = "Setiap pengguna masuk lagi setelah menutup browser."
 "adminconsole.admin_settings.sessions.field.keep_signed_in_idle_timeout" = "Batas waktu tidak aktif saat tetap masuk, dalam detik"
-"adminconsole.admin_settings.sessions.keep_signed_in_idle_timeout_tooltip" = "Berlaku pada pilihan Biarkan setiap pengguna memilih ketika pengguna mencentang Tetap masuk. Mengakhiri sesi setelah durasi ini tanpa aktivitas; tidak boleh lebih singkat dari batas waktu tidak aktif."
+"adminconsole.admin_settings.sessions.keep_signed_in_idle_timeout_tooltip" = "Berlaku pada pilihan Biarkan setiap pengguna memilih ketika pengguna memilih tetap masuk. Mengakhiri sesi setelah durasi ini tanpa aktivitas; tidak boleh lebih singkat dari batas waktu tidak aktif."
 "adminconsole.admin_settings.sessions.field.keep_signed_in_max_lifetime" = "Masa berlaku maksimum saat tetap masuk, dalam detik"
-"adminconsole.admin_settings.sessions.keep_signed_in_max_lifetime_tooltip" = "Berlaku pada pilihan Biarkan setiap pengguna memilih ketika pengguna mencentang Tetap masuk. Mengakhiri sesi setelah durasi ini sejak dimulai, bahkan saat sedang digunakan; tidak boleh lebih singkat dari masa berlaku maksimum."
+"adminconsole.admin_settings.sessions.keep_signed_in_max_lifetime_tooltip" = "Berlaku pada pilihan Biarkan setiap pengguna memilih ketika pengguna memilih tetap masuk. Mengakhiri sesi setelah durasi ini sejak dimulai, bahkan saat sedang digunakan; tidak boleh lebih singkat dari masa berlaku maksimum."
 
 # --- Admin settings (email, keys, audit logs) -------------------------------
 

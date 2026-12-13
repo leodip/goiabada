@@ -70,7 +70,7 @@ test("session timeouts are saved, and refused when inconsistent or not whole num
 
 // Keep users signed in after the browser closes: three radio buttons, Let each user choose as seeded,
 // and under Always the sign-in cookie outlives the browser with the maximum lifetime as its expiry, while
-// under Never it is a session cookie, with no box either way (#743 decisions 2 and 5, #1107 decision 2).
+// under Never it is a session cookie, skipping the question either way (#743, #1107, #1167).
 const keepSignedInLabels = { always: "Always", ask: "Let each user choose", never: "Never" } as const;
 const signInCookie = "__Host-authserver";
 
@@ -97,11 +97,16 @@ test("keep users signed in is saved, and under Always the sign-in cookie outlive
       expect(await readSettingsForm(page, sessionsPath)).toMatchObject({ keepSignedIn: mode });
 
       const { context, page: signIn } = await openSignIn(browser, { clientId: client.identifier, scope: "openid" });
+      const visitedPaths: string[] = [];
+      signIn.on("response", (response) => {
+        const url = new URL(response.url());
+        if (url.origin === new URL(env.authUrl).origin) visitedPaths.push(url.pathname);
+      });
       try {
         await expect(signIn.locator('input[name="password"]')).toBeVisible();
-        await expect(signIn.getByRole("checkbox", { name: /keep me signed in/i })).toHaveCount(0);
         await submitPassword(signIn, user.email, user.password);
         await signIn.waitForURL((url) => url.href.startsWith(testRedirectUri));
+        expect(visitedPaths, `the keep-signed-in question must be skipped under ${mode}`).not.toContain("/auth/keep-signed-in");
 
         const cookie = (await context.cookies(env.authUrl)).find((c) => c.name === signInCookie);
         expect(cookie, `no ${signInCookie} cookie under ${mode}`).toBeDefined();

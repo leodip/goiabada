@@ -143,9 +143,10 @@ func (o *Completion) WithNow(now func() time.Time) *Completion {
 // CompletionResult is what Completion.Run did. Exactly one of NextStep, ClientError, Stale and
 // Replaced is set.
 type CompletionResult struct {
-	// NextStep is the route the ceremony was saved to go to: /auth/level1 on a restart, and once
-	// bound /auth/legal-acceptance when the user owes a legal document, or /auth/consent or
-	// /auth/issue.
+	// NextStep is the route the ceremony was saved to go to: /auth/level1 on a restart,
+	// /auth/keep-signed-in when pausing before binding for the post-authentication cookie choice,
+	// and once bound /auth/legal-acceptance when the user owes a legal document, or /auth/consent
+	// or /auth/issue.
 	NextStep string
 	// SaveErr is the save's failure, ceremony.ErrCeremonyReplaced when the browser session no longer
 	// holds the ceremony. The handler redirects to NextStep only when it is nil.
@@ -183,16 +184,25 @@ type CompletionResult struct {
 //     user who is not the hint's, on a create arm arriving with another user's session, first ends
 //     that session as the create arm would (ConfirmCeremony, terminateForeignSession), and starts
 //     none (#133).
-//  4. A restart (restart route 1) discards the attempt (AuthContext.Restart) and saves the ceremony
+//  4. Unless it restarts, when settings.KeepSignedIn is ask, Level1AuthCompleted is true, and
+//     KeepSignedIn is still nil, checks whether the user holds an administrative permission: a
+//     non-administrator pauses at requires_keep_signed_in and saves only the ceremony towards
+//     /auth/keep-signed-in (no bind, rotation, or device cookie, #1167); an administrator
+//     pre-resolves the password entry's NeverOutlives policy (keepSignedInForPasswordEntry).
+//  5. A restart (restart route 1) discards the attempt (AuthContext.Restart) and saves the ceremony
 //     towards /auth/level1.
-//  5. Binds: the reuse arm (bindReusedSession) or the create arm (bindNewSession). The write asking
-//     decideBeforeBinding's question again and finding the authenticator gone restarts; a stale bind
-//     is Stale; a browser session no longer holding this ceremony is Replaced.
-//  6. Takes the ceremony's auth time from the bound session, and refuses one with none: such a
+//  6. Binds: the reuse arm (bindReusedSession) or the create arm (bindNewSession). A password entry
+//     resolves the effective keep-signed-in policy (resolveKeepSignedIn /
+//     keepSignedInForPasswordEntry, reusing any pre-resolved administrator result) before checking
+//     whether a reused session stays valid under the resulting lifetimes and replacing it when it
+//     does not. The write asking decideBeforeBinding's question again and finding the authenticator
+//     gone restarts; a stale bind is Stale; a browser session no longer holding this ceremony is
+//     Replaced.
+//  7. Takes the ceremony's auth time from the bound session, and refuses one with none: such a
 //     session cannot be stored (StartNewUserSession refuses a zero instant, migration 000062 ended
 //     every older session), and an auth_time is never invented for it (#580 decision 5).
-//  7. Sets the ceremony's ACR against the bound session (AuthContext.SetACRLevel).
-//  8. Decides where the bound ceremony goes (routeBoundCeremony), loading what it asks for: the scope
+//  8. Sets the ceremony's ACR against the bound session (AuthContext.SetACRLevel).
+//  9. Decides where the bound ceremony goes (routeBoundCeremony), loading what it asks for: the scope
 //     narrowed to what the user holds, which replaces the ceremony's, and the stored consent. An
 //     effective scope left empty or with only offline_access is answered access_denied after the
 //     clear. A user who owes the
@@ -299,16 +309,39 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 		}
 	}
 
+	var preResolvedKeepSignedIn *ceremony.KeepSignedIn
+	if _, restarts := plan.(restartPlan); !restarts &&
+		settings != nil && settings.KeepSignedIn == record.KeepSignedInAsk &&
+		authContext.Level1AuthCompleted && authContext.KeepSignedIn == nil {
+		holdsAdmin, permErr := o.holdsAdministrativePermission(ctx, authContext.UserID)
+		if permErr != nil {
+			return CompletionResult{}, permErr
+		}
+		if !holdsAdmin {
+			authContext.AuthState = ceremony.AuthStateRequiresKeepSignedIn
+			return CompletionResult{
+				NextStep: keepSignedInStep,
+				SaveErr:  browser.SaveAuthContext(authContext),
+			}, nil
+		}
+		resolved := keepSignedInForPasswordEntry(settings.KeepSignedIn, authContext.KeepSignedIn, true)
+		preResolvedKeepSignedIn = &resolved
+	}
+
 	var boundSession *record.UserSession
 	switch mode := plan.(type) {
 	case reuseSessionPlan:
-		var resolvedKeepSignedIn *ceremony.KeepSignedIn
+		var keepSignedIn ceremony.KeepSignedIn
 		if mode.replaceAuthentication {
-			holdsAdmin, permErr := o.holdsAdministrativePermission(ctx, authContext.UserID)
-			if permErr != nil {
-				return CompletionResult{}, permErr
+			if preResolvedKeepSignedIn != nil {
+				keepSignedIn = *preResolvedKeepSignedIn
+			} else {
+				var permErr error
+				keepSignedIn, permErr = o.resolveKeepSignedIn(ctx, settings, authContext)
+				if permErr != nil {
+					return CompletionResult{}, permErr
+				}
 			}
-			keepSignedIn := keepSignedInForPasswordEntry(authContext.KeepSignedIn, holdsAdmin)
 			nextSession := *userSession
 			nextSession.KeepSignedIn = keepSignedIn.SessionKept()
 			nextIdleTimeout, nextMaxLifetime := settings.UserSessionLifetimes(&nextSession)
@@ -316,21 +349,21 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 				!o.sessions.HasValidUserSession(userSession, nextIdleTimeout, nextMaxLifetime,
 					authContext.RequestedMaxAge()) {
 				// The session was valid under its pre-entry lifetimes but is not valid under the
-				// lifetimes this password entry's answer gives it, so a new session replaces it
-				// instead of reusing a session that would immediately be expired (#1107 decision 5).
-				// StartNewUserSession judges whether to notify the replaced session's apps from the
-				// stored row's pre-entry lifetimes, without max_age.
+				// lifetimes this password entry's effective persistence policy gives it, so a new
+				// session replaces it instead of reusing a session that would immediately be
+				// expired (#1107 decision 5). StartNewUserSession judges whether to notify the
+				// replaced session's apps from the stored row's pre-entry lifetimes, without
+				// max_age.
 				boundSession, err = o.bindNewSession(ctx, browser, createSession(arrivedWithOwnSession),
 					authContext, client, userSession, targetACRLevel, ipAddress, settings, &keepSignedIn)
 				break
 			}
-			resolvedKeepSignedIn = &keepSignedIn
 		}
 		boundSession, err = o.bindReusedSession(ctx, browser, mode, authContext, client, sessionIdentifier,
-			targetACRLevel, ipAddress, resolvedKeepSignedIn)
+			targetACRLevel, ipAddress, keepSignedIn)
 	case createSessionPlan:
 		boundSession, err = o.bindNewSession(ctx, browser, mode, authContext, client, userSession, targetACRLevel,
-			ipAddress, settings, nil)
+			ipAddress, settings, preResolvedKeepSignedIn)
 	default:
 		// restartPlan, the third mode.
 		return restartCompletion(browser, authContext), nil
@@ -404,14 +437,14 @@ func restartCompletion(browser stepSaver, authContext *ceremony.AuthContext) Com
 //     browser session's identifier (RegenerateSession).
 //  2. Binds (BindUserSession), in one transaction under the session's row, which raises the
 //     session's level and methods to this ceremony's or, with replaceAuthentication, writes them
-//     and the password entry's Keep me signed in answer over it, and asks again whether the bind
-//     is stale and whether the ceremony's code still stands.
+//     and the password entry's effective Keep me signed in choice over it, and asks again whether
+//     the bind is stale and whether the ceremony's code still stands.
 //  3. Promotes the OTP configuration generation, when the plan says so.
 //  4. Audits the bump.
 //  5. When the plan replaces the session's authentication, the ceremony entered the password, so it
-//     records the answer the password was entered with to Keep me signed in (RecordKeepSignedIn),
-//     which replaces the session's: the session's cookie follows the latest password entry. A single
-//     sign-on entered none and leaves the session's answer as it is (#743 decision 2).
+//     records the password entry's resolved Keep me signed in policy (RecordKeepSignedIn), which
+//     replaces the session's: the session's cookie follows the latest password entry. A single
+//     sign-on entered none and leaves the session's answer as it is (#743 decision 2, #1167).
 //
 // The rotation comes before the bind, which commits before it returns: rotating after would leave the
 // identifier the browser arrived with naming a session already at the higher level, so an identifier
@@ -425,7 +458,7 @@ func restartCompletion(browser stepSaver, authContext *ceremony.AuthContext) Com
 // credential must not be told it signed in just now (#252 decision 8).
 func (o *Completion) bindReusedSession(ctx context.Context, browser completionBrowser, plan reuseSessionPlan,
 	authContext *ceremony.AuthContext, client *record.Client, sessionIdentifier string,
-	targetACRLevel record.ACRLevel, ipAddress string, resolvedKeepSignedIn *ceremony.KeepSignedIn) (*record.UserSession, error) {
+	targetACRLevel record.ACRLevel, ipAddress string, keepSignedIn ceremony.KeepSignedIn) (*record.UserSession, error) {
 
 	authentication := usersession.Authentication{
 		UserID:      authContext.UserID,
@@ -439,17 +472,7 @@ func (o *Completion) bindReusedSession(ctx context.Context, browser completionBr
 	if plan.refreshAuthTime {
 		authentication.AuthTime = authContext.AuthenticatedAt
 	}
-	var keepSignedIn ceremony.KeepSignedIn
 	if plan.replaceAuthentication {
-		if resolvedKeepSignedIn != nil {
-			keepSignedIn = *resolvedKeepSignedIn
-		} else {
-			holdsAdmin, err := o.holdsAdministrativePermission(ctx, authContext.UserID)
-			if err != nil {
-				return nil, err
-			}
-			keepSignedIn = keepSignedInForPasswordEntry(authContext.KeepSignedIn, holdsAdmin)
-		}
 		authentication.PasswordAuthTime = authContext.PasswordVerifiedAt
 		authentication.KeepSignedIn = keepSignedIn.SessionKept()
 	}
@@ -509,9 +532,9 @@ func (o *Completion) bindReusedSession(ctx context.Context, browser completionBr
 //     and the termination, in that order and after the commit.
 //  3. Reads the browser's device and starts the new session (StartNewUserSession), replacing the
 //     arrived-with one when it is this user's. The start commits before it returns.
-//  4. Rotates the browser session's identifier, writing the new session into it with the answer the
-//     ceremony entered its password with to Keep me signed in (#743 decision 2), on condition it
-//     still holds this ceremony (RegenerateSessionAndBind). A failure abandons the new session
+//  4. Rotates the browser session's identifier, writing the new session into it with the password
+//     entry's resolved Keep me signed in policy (#743 decision 2, #1167), on condition it still
+//     holds this ceremony (RegenerateSessionAndBind). A failure abandons the new session
 //     (AbandonUserSession): a ceremony the browser replaced meanwhile is Replaced, any other failure
 //     an error.
 //  5. Once bound, writes the device cookie.
@@ -540,11 +563,11 @@ func (o *Completion) bindNewSession(ctx context.Context, browser completionBrows
 	if resolvedKeepSignedIn != nil {
 		keepSignedIn = *resolvedKeepSignedIn
 	} else {
-		holdsAdmin, err := o.holdsAdministrativePermission(ctx, authContext.UserID)
+		var err error
+		keepSignedIn, err = o.resolveKeepSignedIn(ctx, settings, authContext)
 		if err != nil {
 			return nil, err
 		}
-		keepSignedIn = keepSignedInForPasswordEntry(authContext.KeepSignedIn, holdsAdmin)
 	}
 
 	// The browser changed hands, so the session it carried is ended rather than left orphaned with
@@ -673,14 +696,39 @@ func (o *Completion) holdsAdministrativePermission(ctx context.Context, userID i
 	return false, nil
 }
 
-// keepSignedInForPasswordEntry turns a password entry's Keep me signed in box answer into what the
-// user session and browser session record (#778, #1107 decision 7): an administrator's session is
-// always recorded as unticked and marked NeverOutlives so the cookie ends with the browser under
-// every mode; a non-administrator keeps their box answer with NeverOutlives false so any earlier
-// mark is cleared.
-func keepSignedInForPasswordEntry(answer *bool, holdsAdminPermission bool) ceremony.KeepSignedIn {
+// resolveKeepSignedIn resolves the effective Keep me signed in policy for a password entry
+// against the user's current administrative permissions and the deployment's current Keep users
+// signed in mode (#778, #1107 decision 7, #1167).
+func (o *Completion) resolveKeepSignedIn(ctx context.Context, settings *record.Settings,
+	authContext *ceremony.AuthContext) (ceremony.KeepSignedIn, error) {
+
+	holdsAdmin, err := o.holdsAdministrativePermission(ctx, authContext.UserID)
+	if err != nil {
+		return ceremony.KeepSignedIn{}, err
+	}
+	var mode record.KeepSignedIn
+	if settings != nil {
+		mode = settings.KeepSignedIn
+	}
+	return keepSignedInForPasswordEntry(mode, authContext.KeepSignedIn, holdsAdmin), nil
+}
+
+// keepSignedInForPasswordEntry turns a password entry's Keep me signed in answer into what the
+// user session and browser session record under mode (#778, #1107 decision 7, #1167):
+//
+//   - an administrator's session is always recorded as false and marked NeverOutlives so the
+//     cookie ends with the browser under every mode;
+//   - outside KeepSignedInAsk (Let each user choose), any carried answer is discarded (Answer nil,
+//     NeverOutlives false) so user_sessions.keep_signed_in is false, any prior browser answer and
+//     administrator mark are cleared, and switching back to Ask cannot revive a stale choice;
+//   - under KeepSignedInAsk, a non-administrator keeps their answer with NeverOutlives false so
+//     any earlier administrator mark is cleared.
+func keepSignedInForPasswordEntry(mode record.KeepSignedIn, answer *bool, holdsAdminPermission bool) ceremony.KeepSignedIn {
 	if holdsAdminPermission {
 		return ceremony.KeepSignedIn{NeverOutlives: true}
+	}
+	if mode != record.KeepSignedInAsk {
+		return ceremony.KeepSignedIn{}
 	}
 	return ceremony.KeepSignedIn{Answer: answer}
 }

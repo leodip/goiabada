@@ -7,19 +7,47 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// The password page's Keep me signed in box and its note, stating the kept maximum lifetime in
-// Goiabada's wording of WP29 Opinion 04/2012's "remember me (uses cookies)", translated in every
-// built-in catalog (#743 decision 4, #1125 decision 1).
+// The post-authentication "Stay signed in on this browser?" page, its duration plurals, its
+// invalid-answer retry notice, and the admin console Sessions wording are translated in every
+// built-in catalog, and the removed password-checkbox keys are absent (#743, #1125, #1167).
 func TestCatalog_KeepMeSignedInIsTranslatedEverywhere(t *testing.T) {
 	en := loadCatalogFlat(t, "active.en.toml")
 	want := map[string]string{
-		"auth.pwd.keep_signed_in":      "Keep me signed in",
-		"auth.pwd.keep_signed_in_note": "Uses a cookie on this browser for up to {{.max}}.",
+		"auth.keep_signed_in.page_title":                                           "Stay signed in",
+		"auth.keep_signed_in.title":                                                "Stay signed in on this browser?",
+		"auth.keep_signed_in.note":                                                 "Choose Yes to stay signed in after you close the browser, for up to {{.max}}. This uses a cookie on this browser.",
+		"auth.keep_signed_in.shared_computer_note":                                 "On a shared or public computer, choose No.",
+		"auth.keep_signed_in.yes":                                                  "Yes",
+		"auth.keep_signed_in.no":                                                   "No",
+		"auth.keep_signed_in.invalid_answer":                                       "We couldn't read your answer. Choose Yes or No to continue signing in.",
+		"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint":             "After signing in, each user is asked whether to stay signed in after closing the browser. Administrators aren't asked, and are signed out when the browser closes.",
+		"adminconsole.admin_settings.sessions.keep_signed_in_idle_timeout_tooltip": "Applies under Let each user choose when a user chooses to stay signed in. Ends the session after this long without activity; must be at least the idle timeout.",
+		"adminconsole.admin_settings.sessions.keep_signed_in_max_lifetime_tooltip": "Applies under Let each user choose when a user chooses to stay signed in. Ends the session this long after it started, even while in use; must be at least the maximum lifetime.",
+	}
+	removed := []string{
+		"auth.pwd.keep_signed_in",
+		"auth.pwd.keep_signed_in_note",
+		"auth.pwd.keep_signed_in_note_equal",
+		"auth.pwd.keep_signed_in_duration.day.one",
+		"auth.pwd.keep_signed_in_duration.day.other",
+		"auth.pwd.keep_signed_in_duration.hour.one",
+		"auth.pwd.keep_signed_in_duration.hour.other",
+		"auth.pwd.keep_signed_in_duration.minute.one",
+		"auth.pwd.keep_signed_in_duration.minute.other",
+		"auth.pwd.keep_signed_in_duration.second.one",
+		"auth.pwd.keep_signed_in_duration.second.other",
 	}
 	for key, value := range want {
 		assert.Equalf(t, value, en[key], "active.en.toml: %q", key)
 	}
-	assert.NotContains(t, en, "auth.pwd.keep_signed_in_note_equal")
+	for _, key := range removed {
+		assert.NotContainsf(t, en, key, "active.en.toml: removed key %q still present", key)
+	}
+
+	// Spanish and Italian naturally spell the negative answer "No", identical to English.
+	allowSameAsEnglish := map[string]map[string]bool{
+		"auth.keep_signed_in.no": {"active.es.toml": true, "active.it.toml": true},
+	}
 
 	for _, name := range catalogNames(t) {
 		if name == "active.en.toml" {
@@ -28,9 +56,14 @@ func TestCatalog_KeepMeSignedInIsTranslatedEverywhere(t *testing.T) {
 		translated := loadCatalogFlat(t, name)
 		for key := range want {
 			assert.NotEmptyf(t, translated[key], "%s: %q", name, key)
-			assert.NotEqualf(t, en[key], translated[key], "%s: %q is still the English", name, key)
+			if !allowSameAsEnglish[key][name] {
+				assert.NotEqualf(t, en[key], translated[key], "%s: %q is still the English", name, key)
+			}
 		}
-		assert.NotContainsf(t, translated, "auth.pwd.keep_signed_in_note_equal", "%s: removed key still present", name)
+		assert.Containsf(t, translated["auth.keep_signed_in.note"], "{{.max}}", "%s: auth.keep_signed_in.note missing {{.max}} placeholder", name)
+		for _, key := range removed {
+			assert.NotContainsf(t, translated, key, "%s: removed key %q still present", name, key)
+		}
 	}
 }
 
@@ -176,7 +209,7 @@ func TestCatalog_KeepMeSignedInDurationPlurals(t *testing.T) {
 		{"zh-Hans", "second", 86401, "86401秒"},
 	} {
 		ctx := WithLocale(context.Background(), true, tc.lang)
-		assert.Equalf(t, tc.expect, TCount(ctx, "auth.pwd.keep_signed_in_duration."+tc.unit, tc.count),
+		assert.Equalf(t, tc.expect, TCount(ctx, "auth.keep_signed_in.duration."+tc.unit, tc.count),
 			"%s %s %d", tc.lang, tc.unit, tc.count)
 	}
 }

@@ -25,7 +25,7 @@ import {
   userUrl,
 } from "./admin-console";
 import { brandUrl, defaultBrand } from "./brands";
-import { openSignIn } from "./browser-sign-in";
+import { declineKeepSignedInIfShown, openSignIn } from "./browser-sign-in";
 import { signInToConsole } from "./console-user";
 import { env } from "./environment";
 import { expect, test } from "./fixtures";
@@ -223,6 +223,9 @@ export function walkPagesIn(translation: Translation) {
     await expect(own.getByRole("heading", { level: 1 })).toHaveText(wording.recoveryCodesShown);
     await fitsIn(own, translation);
     await own.getByRole("button", { name: wording.continue, exact: true }).click();
+    await own.waitForURL((url) => url.pathname === "/auth/keep-signed-in");
+    await fitsIn(own, translation);
+    await declineKeepSignedInIfShown(own);
     await expect(own.getByRole("heading", { level: 1 })).toHaveText(wording.consentTitle);
     await fitsIn(own, translation);
     await page.goto(clientUrl(client.id, "redirect-uris"));

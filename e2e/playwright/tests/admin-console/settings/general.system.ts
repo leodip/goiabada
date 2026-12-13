@@ -16,6 +16,7 @@ import {
   submitNewUser,
   userUrl,
 } from "../../../lib/admin-console";
+import { declineKeepSignedInIfShown } from "../../../lib/browser-sign-in";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 import { linksIn, waitForMail } from "../../../lib/mailpit";
@@ -248,8 +249,10 @@ test("self-registration with email verification: the mailed link activates the a
     await register.locator("#password").fill("a-registered-password");
     await register.locator("#passwordConfirmation").fill("a-registered-password");
     await register.getByRole("button", { name: "Create account", exact: true }).click();
-    // Activated, and signed straight into the sign-in that led to registration: My Account, as the
-    // new user, with no password typed again.
+    // Activated, and signed straight into the sign-in that led to registration: through the
+    // stay-signed-in question into My Account, as the new user, with no password typed again.
+    await expect(register).toHaveURL(/\/auth\/keep-signed-in/);
+    await declineKeepSignedInIfShown(register);
     await expect(register).toHaveURL(`${env.adminUrl}/account/profile`);
     await expect(register.locator(".user-menu-email").first()).toHaveText(email);
 

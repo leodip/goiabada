@@ -12,36 +12,45 @@ import (
 	"testing"
 )
 
-// passwordToggleRun is the program TestUtilsJS_PasswordToggles runs under Node. It draws a page in a
-// small DOM of its own, as the sign-in and registration templates draw it, then loads the served
-// utils.js into it, which wires the page when it loads, as a browser runs it with defer. It then
-// acts as a person does, a keyboard press, a pointer press, a submission, the browser bringing the
-// page back, and writes down what the page then shows, which the test compares with what it must
-// show.
-//
+// utilsFakeDOM is the shared fake DOM loaded before each utils.js unit harness script under Node.
 // The DOM is the browser's, a boundary this module does not own, so it is stood in for: only what
-// utils.js calls, with one browser behaviour that matters here, an input's caret moving to its end
-// when its type changes.
-const passwordToggleRun = `"use strict";
+// utils.js calls, with the browser behaviours that matter here — an input's caret moving to its end
+// when its type changes, SubmitEvent.submitter, PageTransitionEvent.persisted and once listeners.
+const utilsFakeDOM = `"use strict";
 const vm = require("vm");
 
 function dataAttr(prop) { return "data-" + prop.replace(/[A-Z]/g, function (c) { return "-" + c.toLowerCase(); }); }
 
 class FakeEvent {
-  constructor(type) { this.type = type; this.defaultPrevented = false; this.target = null; this.persisted = true; }
+  constructor(type, init) {
+    const opts = init || {};
+    this.type = type;
+    this.defaultPrevented = false;
+    this.target = null;
+    this.persisted = opts.persisted !== undefined ? opts.persisted : true;
+    this.submitter = opts.submitter !== undefined ? opts.submitter : null;
+  }
   preventDefault() { this.defaultPrevented = true; }
 }
 
 class Target {
   constructor() { this.listeners = {}; }
-  addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); }
-  removeEventListener(type, fn) { this.listeners[type] = (this.listeners[type] || []).filter(function (f) { return f !== fn; }); }
+  addEventListener(type, fn, options) {
+    const once = Boolean(options && options.once);
+    (this.listeners[type] = this.listeners[type] || []).push({ fn: fn, once: once });
+  }
+  removeEventListener(type, fn) {
+    this.listeners[type] = (this.listeners[type] || []).filter(function (entry) { return entry.fn !== fn; });
+  }
   dispatchEvent(event) {
     if (!event.target) { event.target = this; }
-    for (const fn of (this.listeners[event.type] || []).slice()) { fn.call(this, event); }
+    for (const entry of (this.listeners[event.type] || []).slice()) {
+      if (entry.once) { this.removeEventListener(event.type, entry.fn); }
+      entry.fn.call(this, event);
+    }
     return !event.defaultPrevented;
   }
-  fire(type) { const event = new FakeEvent(type); this.dispatchEvent(event); return event; }
+  fire(type, init) { const event = new FakeEvent(type, init); this.dispatchEvent(event); return event; }
 }
 
 // matcher reads the selectors utils.js uses: a tag, with an attribute it must carry.
@@ -78,6 +87,7 @@ class FakeElement extends Target {
   hasAttribute(n) { return this.attributes.has(n); }
   removeAttribute(n) { this.attributes.delete(n); }
   get id() { return this.getAttribute("id") || ""; }
+  get name() { return this.getAttribute("name") || ""; }
   get className() { return this.getAttribute("class") || ""; }
   set className(v) { this.setAttribute("class", v); }
   get hidden() { return this.hasAttribute("hidden"); }
@@ -144,6 +154,22 @@ function el(doc, tag, attrs, text, children) {
   return e;
 }
 
+// load runs utils.js in a fresh window holding doc, once the page is drawn, as defer runs it.
+function load(doc, utils) {
+  const window = new Target();
+  const context = { document: doc, window: window, navigator: {}, history: { length: 1 }, console: console };
+  vm.createContext(context);
+  vm.runInContext(utils, context, { filename: "utils.js" });
+  return window;
+}
+`
+
+// passwordToggleRun is the program TestUtilsJS_PasswordToggles runs under Node. It draws a page in
+// utilsFakeDOM, as the sign-in and registration templates draw it, then loads the served utils.js
+// into it, which wires the page when it loads, as a browser runs it with defer. It then acts as a
+// person does, a keyboard press, a pointer press, a submission, the browser bringing the page back,
+// and writes down what the page then shows, which the test compares with what it must show.
+const passwordToggleRun = utilsFakeDOM + `
 // field draws a password field in its input-row with its show/hide button, as the templates do.
 function field(doc, id, show, hide) {
   const input = el(doc, "input", { class: "control", id: id, type: "password", name: id });
@@ -154,15 +180,6 @@ function field(doc, id, show, hide) {
   }, "Show");
   const row = el(doc, "div", { class: "input-row" }, "", [input, button]);
   return { input: input, button: button, row: row, wrapper: el(doc, "div", { class: "field" }, "", [row]) };
-}
-
-// load runs utils.js in a fresh window holding doc, once the page is drawn, as defer runs it.
-function load(doc, utils) {
-  const window = new Target();
-  const context = { document: doc, window: window, navigator: {}, history: { length: 1 }, console: console };
-  vm.createContext(context);
-  vm.runInContext(utils, context, { filename: "utils.js" });
-  return window;
 }
 
 let input = "";
@@ -305,19 +322,15 @@ var passwordToggleSeen = map[string]any{
 	"registration submitted, confirmation: status":      "Hidden",
 }
 
-// A password field's show/hide button on the auth server's pages, wired by utils.js as it loads,
-// shows the password as text and back, its visible word, its name and the status region saying
-// each state; keeps the focus where it was and the field's caret; leaves the other field on the
-// form alone; and puts the field back to dots when its form is sent, the sign-in's sent-once form
-// included, and when the browser brings the page back.
-func TestUtilsJS_PasswordToggles(t *testing.T) {
+func runUtilsJSCheck(t *testing.T, scriptName, programSource string, want map[string]any) {
+	t.Helper()
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Fatalf("node is not on PATH: this test runs utils.js under Node, which the dev container and the " +
 			"test jobs install at the version src/authserver/versions.yaml pins")
 	}
-	program := filepath.Join(t.TempDir(), "password-toggle.js")
-	if writeErr := os.WriteFile(program, []byte(passwordToggleRun), 0o600); writeErr != nil {
+	program := filepath.Join(t.TempDir(), scriptName)
+	if writeErr := os.WriteFile(program, []byte(programSource), 0o600); writeErr != nil {
 		t.Fatalf("writing the program: %v", writeErr)
 	}
 	utils, err := fs.ReadFile(staticFS, "static/utils.js")
@@ -341,20 +354,29 @@ func TestUtilsJS_PasswordToggles(t *testing.T) {
 	if decodeErr := json.Unmarshal(stdout.Bytes(), &seen); decodeErr != nil {
 		t.Fatalf("reading Node's answer: %v: %s", decodeErr, stdout.String())
 	}
-	steps := make([]string, 0, len(passwordToggleSeen))
-	for step := range passwordToggleSeen {
+	steps := make([]string, 0, len(want))
+	for step := range want {
 		steps = append(steps, step)
 	}
 	sort.Strings(steps)
 	for _, step := range steps {
-		want := passwordToggleSeen[step]
+		expected := want[step]
 		got, ok := seen[step]
 		if !ok {
 			t.Errorf("%s: not seen", step)
 			continue
 		}
-		if got != want {
-			t.Errorf("%s: got %#v, want %#v", step, got, want)
+		if got != expected {
+			t.Errorf("%s: got %#v, want %#v", step, got, expected)
 		}
 	}
+}
+
+// A password field's show/hide button on the auth server's pages, wired by utils.js as it loads,
+// shows the password as text and back, its visible word, its name and the status region saying
+// each state; keeps the focus where it was and the field's caret; leaves the other field on the
+// form alone; and puts the field back to dots when its form is sent, the sign-in's sent-once form
+// included, and when the browser brings the page back.
+func TestUtilsJS_PasswordToggles(t *testing.T) {
+	runUtilsJSCheck(t, "password-toggle.js", passwordToggleRun, passwordToggleSeen)
 }

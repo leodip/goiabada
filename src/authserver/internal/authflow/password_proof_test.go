@@ -55,7 +55,7 @@ func TestPasswordProof_RecordsThePasswordRotatesAndThenSaves(t *testing.T) {
 	wantUTC := time.Date(2026, 10, 15, 17, 30, 0, 0, time.UTC)
 	proof := NewPasswordProof(auditLogger)
 	proof.now = func() time.Time { return fixedNow }
-	result := proof.Record(context.Background(), browser, authContext, user, nil)
+	result := proof.Record(context.Background(), browser, authContext, user)
 
 	assert.Equal(t, PasswordProofResult{NextStep: "/auth/level1completed"}, result)
 	assert.Equal(t, []string{"rotate", "save"}, browser.steps, "the identifier is rotated before the save")
@@ -86,7 +86,7 @@ func TestPasswordProof_AFailedRotationIsNeverFollowedByTheSave(t *testing.T) {
 	authContext.AuthState = ceremony.AuthStateLevel1Password
 
 	result := NewPasswordProof(&fakeAuditLogger{}).Record(context.Background(), browser, authContext,
-		&record.User{ID: 57, Enabled: true}, nil)
+		&record.User{ID: 57, Enabled: true})
 
 	require.ErrorIs(t, result.SaveErr, ceremony.ErrCeremonyReplaced)
 	assert.Equal(t, []string{"rotate"}, browser.steps)
@@ -98,28 +98,29 @@ func TestPasswordProof_AFailedSaveIsAnswered(t *testing.T) {
 	authContext.AuthState = ceremony.AuthStateLevel1Password
 
 	result := NewPasswordProof(&fakeAuditLogger{}).Record(context.Background(), browser, authContext,
-		&record.User{ID: 57, Enabled: true}, nil)
+		&record.User{ID: 57, Enabled: true})
 
 	require.ErrorIs(t, result.SaveErr, ceremony.ErrCeremonyReplaced)
 	assert.Equal(t, []string{"rotate", "save"}, browser.steps)
 }
 
-// The answer the password page's Keep me signed in box was given is recorded with the password, on
-// the ceremony saved, and carried to /auth/completed; no box records no answer (#743 decision 2).
-func TestPasswordProof_RecordsTheKeepMeSignedInAnswer(t *testing.T) {
-	ticked, unticked := true, false
-	for name, answer := range map[string]*bool{"ticked": &ticked, "unticked": &unticked, "no box": nil} {
+// Every fresh password proof records nil for KeepSignedIn, clearing any prior answer so the
+// post-authentication question decides anew (#1167 decision 1).
+func TestPasswordProof_ClearsAnyPriorKeepSignedInAnswer(t *testing.T) {
+	priorTrue, priorFalse := true, false
+	for name, prior := range map[string]*bool{"prior true": &priorTrue, "prior false": &priorFalse, "prior nil": nil} {
 		t.Run(name, func(t *testing.T) {
 			browser := &proofBrowser{}
 			authContext := ceremony.NewAuthContext(ceremony.Request{CeremonyID: "the-sign-in"})
 			authContext.AuthState = ceremony.AuthStateLevel1Password
+			authContext.KeepSignedIn = prior
 
 			result := NewPasswordProof(&fakeAuditLogger{}).Record(context.Background(), browser, authContext,
-				&record.User{ID: 57, Enabled: true}, answer)
+				&record.User{ID: 57, Enabled: true})
 
 			require.NoError(t, result.SaveErr)
 			require.NotNil(t, browser.saved)
-			assert.Equal(t, answer, browser.saved.KeepSignedIn)
+			assert.Nil(t, browser.saved.KeepSignedIn)
 		})
 	}
 }

@@ -127,12 +127,20 @@
 "auth.pwd.forgot_password" = "忘记密码？"
 "auth.pwd.no_account_prompt" = "还没有账户？"
 "auth.pwd.register_link" = "创建账户"
-"auth.pwd.keep_signed_in" = "保持登录状态"
-"auth.pwd.keep_signed_in_note" = "在此浏览器中使用 Cookie，最长{{.max}}。"
-"auth.pwd.keep_signed_in_duration.day.other" = "{{.count}}天"
-"auth.pwd.keep_signed_in_duration.hour.other" = "{{.count}}小时"
-"auth.pwd.keep_signed_in_duration.minute.other" = "{{.count}}分钟"
-"auth.pwd.keep_signed_in_duration.second.other" = "{{.count}}秒"
+
+# --- Stay signed in (auth/keep-signed-in) -----------------------------------
+
+"auth.keep_signed_in.page_title" = "保持登录状态"
+"auth.keep_signed_in.title" = "在此浏览器中保持登录状态吗？"
+"auth.keep_signed_in.note" = "选择“是”可在关闭浏览器后保持登录，最长{{.max}}。这会在此浏览器中使用 Cookie。"
+"auth.keep_signed_in.shared_computer_note" = "在共享或公共计算机上，请选择“否”。"
+"auth.keep_signed_in.yes" = "是"
+"auth.keep_signed_in.no" = "否"
+"auth.keep_signed_in.invalid_answer" = "无法读取您的选择。请选择“是”或“否”以继续登录。"
+"auth.keep_signed_in.duration.day.other" = "{{.count}}天"
+"auth.keep_signed_in.duration.hour.other" = "{{.count}}小时"
+"auth.keep_signed_in.duration.minute.other" = "{{.count}}分钟"
+"auth.keep_signed_in.duration.second.other" = "{{.count}}秒"
 
 # --- OTP verification (auth/otp) --------------------------------------------
 
@@ -2506,13 +2514,13 @@
 "adminconsole.admin_settings.sessions.keep_signed_in_always" = "始终"
 "adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "上次输入密码时没有管理权限的所有用户在关闭浏览器后都保持登录，直到会话结束。"
 "adminconsole.admin_settings.sessions.keep_signed_in_ask" = "由每个用户选择"
-"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "密码页面会用一个未勾选的复选框询问每个用户，关闭浏览器后是否保持登录。"
+"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "登录后，系统会询问每个用户在关闭浏览器后是否保持登录。管理员不会被询问，并会在关闭浏览器后退出登录。"
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "从不"
 "adminconsole.admin_settings.sessions.keep_signed_in_never_hint" = "每个用户在关闭浏览器后都需要重新登录。"
 "adminconsole.admin_settings.sessions.field.keep_signed_in_idle_timeout" = "保持登录时的空闲超时（秒）"
-"adminconsole.admin_settings.sessions.keep_signed_in_idle_timeout_tooltip" = "在“由每个用户选择”模式下用户勾选“保持登录状态”时生效。会话在无活动超过此时长后结束，且不能短于空闲超时。"
+"adminconsole.admin_settings.sessions.keep_signed_in_idle_timeout_tooltip" = "在“由每个用户选择”模式下用户选择保持登录时生效。会话在无活动超过此时长后结束，且不能短于空闲超时。"
 "adminconsole.admin_settings.sessions.field.keep_signed_in_max_lifetime" = "保持登录时的最长有效期（秒）"
-"adminconsole.admin_settings.sessions.keep_signed_in_max_lifetime_tooltip" = "在“由每个用户选择”模式下用户勾选“保持登录状态”时生效。会话从开始起经过此时长后结束，即使仍在使用中，且不能短于最长有效期。"
+"adminconsole.admin_settings.sessions.keep_signed_in_max_lifetime_tooltip" = "在“由每个用户选择”模式下用户选择保持登录时生效。会话从开始起经过此时长后结束，即使仍在使用中，且不能短于最长有效期。"
 
 # --- Admin settings (email, keys, audit logs) -------------------------------
 

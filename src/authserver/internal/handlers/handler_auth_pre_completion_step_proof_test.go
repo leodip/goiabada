@@ -126,6 +126,28 @@ func (f *preCompletionProofFixture) recoveryCodesPostHandler() http.HandlerFunc 
 	})
 }
 
+func (f *preCompletionProofFixture) keepSignedInGetHandler() http.HandlerFunc {
+	return buildAuthKeepSignedInGet(authKeepSignedInDeps{
+		pageRenderer:       f.pageRenderer,
+		ceremonyStore:      f.ceremonyStore,
+		userSessionManager: f.userSessionManager,
+		database:           f.database,
+		auditLogger:        f.auditLogger,
+		now:                f.now,
+	})
+}
+
+func (f *preCompletionProofFixture) keepSignedInPostHandler() http.HandlerFunc {
+	return buildAuthKeepSignedInPost(authKeepSignedInDeps{
+		pageRenderer:       f.pageRenderer,
+		ceremonyStore:      f.ceremonyStore,
+		userSessionManager: f.userSessionManager,
+		database:           f.database,
+		auditLogger:        f.auditLogger,
+		now:                f.now,
+	})
+}
+
 func (f *preCompletionProofFixture) getRequest(path, sessionID string) *http.Request {
 	req := httptest.NewRequest(http.MethodGet, path+"?ceremony="+testCeremonyID, nil)
 	ctx := reqctx.WithSettings(req.Context(), f.settings)
@@ -139,6 +161,21 @@ func (f *preCompletionProofFixture) postRecoveryCodesRequest(sessionID string) *
 	form := url.Values{}
 	form.Set(ceremony.IDField, testCeremonyID)
 	req := httptest.NewRequest(http.MethodPost, "/auth/recovery-codes", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	ctx := reqctx.WithSettings(req.Context(), f.settings)
+	if sessionID != "" {
+		ctx = reqctx.WithSessionIdentifier(ctx, sessionID)
+	}
+	return req.WithContext(ctx)
+}
+
+func (f *preCompletionProofFixture) postKeepSignedInRequest(sessionID string, answer string) *http.Request {
+	form := url.Values{}
+	form.Set(ceremony.IDField, testCeremonyID)
+	if answer != "" {
+		form.Set("answer", answer)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/auth/keep-signed-in", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	ctx := reqctx.WithSettings(req.Context(), f.settings)
 	if sessionID != "" {
@@ -239,6 +276,35 @@ func preCompletionSteps() []preCompletionStepSpec {
 			},
 			assertClean: func(t *testing.T, f *preCompletionProofFixture) {
 				f.ceremonyStore.AssertNotCalled(t, "TakeRecoveryCodes", mock.Anything, mock.Anything, mock.Anything)
+			},
+		},
+		{
+			name:           "GET /auth/keep-signed-in",
+			sessionState:   ceremony.AuthStateRequiresKeepSignedIn,
+			passwordState:  ceremony.AuthStateRequiresKeepSignedIn,
+			expectedStatus: http.StatusFound,
+			handler:        func(f *preCompletionProofFixture) http.HandlerFunc { return f.keepSignedInGetHandler() },
+			request: func(f *preCompletionProofFixture, sessionID string) *http.Request {
+				return f.getRequest("/auth/keep-signed-in", sessionID)
+			},
+			assertClean: func(t *testing.T, f *preCompletionProofFixture) {
+				f.pageRenderer.AssertNotCalled(t, "RenderTemplate", mock.Anything, mock.Anything,
+					"/layouts/auth_layout.html", "/auth_keep_signed_in.html", mock.Anything)
+			},
+		},
+		{
+			name:           "POST /auth/keep-signed-in",
+			sessionState:   ceremony.AuthStateRequiresKeepSignedIn,
+			passwordState:  ceremony.AuthStateRequiresKeepSignedIn,
+			expectedStatus: http.StatusSeeOther,
+			handler:        func(f *preCompletionProofFixture) http.HandlerFunc { return f.keepSignedInPostHandler() },
+			request: func(f *preCompletionProofFixture, sessionID string) *http.Request {
+				return f.postKeepSignedInRequest(sessionID, "yes")
+			},
+			assertClean: func(t *testing.T, f *preCompletionProofFixture) {
+				assert.Nil(t, f.authContext.KeepSignedIn)
+				f.pageRenderer.AssertNotCalled(t, "RenderTemplate", mock.Anything, mock.Anything,
+					"/layouts/auth_layout.html", "/auth_keep_signed_in.html", mock.Anything)
 			},
 		},
 	}

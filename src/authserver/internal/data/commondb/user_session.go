@@ -507,7 +507,7 @@ func (d *Database) AcquireUserSessionRow(ctx context.Context, tx *sql.Tx, sessio
 }
 
 // DeleteIdleSessions deletes user sessions whose last_accessed is past their idle timeout:
-// idleTimeout for unticked sessions (keep_signed_in = false) and keptIdleTimeout for ticked
+// idleTimeout for regular sessions (keep_signed_in = false) and keptIdleTimeout for kept
 // sessions (keep_signed_in = true).
 func (d *Database) DeleteIdleSessions(ctx context.Context, tx *sql.Tx, idleTimeout time.Duration, keptIdleTimeout time.Duration) error {
 	now := d.currentTime().UTC()
@@ -521,7 +521,7 @@ func (d *Database) DeleteIdleSessions(ctx context.Context, tx *sql.Tx, idleTimeo
 }
 
 // DeleteExpiredSessions deletes user sessions whose started time is past their maximum lifetime:
-// maxLifetime for unticked sessions (keep_signed_in = false) and keptMaxLifetime for ticked
+// maxLifetime for regular sessions (keep_signed_in = false) and keptMaxLifetime for kept
 // sessions (keep_signed_in = true).
 func (d *Database) DeleteExpiredSessions(ctx context.Context, tx *sql.Tx, maxLifetime time.Duration, keptMaxLifetime time.Duration) error {
 	now := d.currentTime().UTC()

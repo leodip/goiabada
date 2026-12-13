@@ -322,6 +322,11 @@ func (s *Server) initRoutes(branches appBranches) {
 		// decision 14). It checks no credential, so neither method is behind a limiter.
 		steps.Get("/recovery-codes", handlers.HandleAuthRecoveryCodesGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, authflow.NewRecoveryCodesPrompt(s.database, userSessionManager, auditLogger)))
 		steps.Post("/recovery-codes", handlers.HandleAuthRecoveryCodesPost(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, authflow.NewRecoveryCodesContinuation(s.database, userSessionManager, auditLogger)))
+		// The post-authentication "Stay signed in on this browser?" question (#1167): asked once
+		// before session binding under Let each user choose for non-administrators who proved or
+		// chose a password in this ceremony. Checks no credential, so neither method is behind a limiter.
+		steps.Get("/keep-signed-in", handlers.HandleAuthKeepSignedInGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, authflow.NewKeepSignedInPrompt(s.database, userSessionManager, auditLogger)))
+		steps.Post("/keep-signed-in", handlers.HandleAuthKeepSignedInPost(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, authflow.NewKeepSignedInSubmission(s.database, userSessionManager, auditLogger)))
 		legalAcceptance := authflow.NewLegalAcceptance(s.database, userSessionManager, permissionChecker, auditLogger, legalDocuments)
 		steps.Get("/legal-acceptance", handlers.HandleLegalAcceptanceGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, legalAcceptance))
 		steps.Post("/legal-acceptance", handlers.HandleLegalAcceptancePost(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, legalAcceptance))

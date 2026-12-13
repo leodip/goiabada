@@ -3,7 +3,7 @@
 // setup step restores, and none of these tests changes it.
 import type { APIRequestContext, Page } from "@playwright/test";
 import { deleteUser, expectFieldRefusal } from "../../lib/admin-console";
-import { openSignIn, redirectParams, testRedirectUri } from "../../lib/browser-sign-in";
+import { declineKeepSignedInIfShown, openSignIn, redirectParams, testRedirectUri } from "../../lib/browser-sign-in";
 import { signInToConsole } from "../../lib/console-user";
 import { env } from "../../lib/environment";
 import { expect, test } from "../../lib/fixtures";
@@ -216,6 +216,8 @@ test("a reset started from an application's sign-in carries it on into the appli
   await app.locator("#password").fill("a-reset-password");
   await app.locator("#passwordConfirmation").fill("a-reset-password");
   await app.getByRole("button", { name: "Set password", exact: true }).click();
+  await expect(app).toHaveURL(/\/auth\/keep-signed-in/);
+  await declineKeepSignedInIfShown(app);
   await app.waitForURL((url) => url.href.startsWith(testRedirectUri));
   expect(redirectParams(new URL(app.url())).get("code"), "the application gets its code").toBeTruthy();
   await context.close();

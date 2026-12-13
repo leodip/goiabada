@@ -55,11 +55,13 @@ func TestRender_AdminSettingsSessionsOffersTheThreeKeepSignedInModes(t *testing.
 				"Always",
 				"Every user who held no administrative permission at their last password entry stays signed in after closing the browser, until the session ends.",
 				"Let each user choose",
-				"The password page asks each user, with an unticked box, whether to stay signed in after closing the browser.",
+				"After signing in, each user is asked whether to stay signed in after closing the browser. Administrators aren't asked, and are signed out when the browser closes.",
 				"Never",
 				"Every user signs in again after closing the browser.",
 				"Idle timeout when kept signed in, in seconds",
+				"Applies under Let each user choose when a user chooses to stay signed in. Ends the session after this long without activity; must be at least the idle timeout.",
 				"Maximum lifetime when kept signed in, in seconds",
+				"Applies under Let each user choose when a user chooses to stay signed in. Ends the session this long after it started, even while in use; must be at least the maximum lifetime.",
 			} {
 				assert.Contains(t, text, label)
 			}

@@ -3,7 +3,7 @@
 // session that ends says why in the audit log.
 import type { BrowserContext } from "@playwright/test";
 import { confirmDialog } from "../../../lib/admin-console";
-import { signInThroughClient, submitPassword, testRedirectUri } from "../../../lib/browser-sign-in";
+import { declineKeepSignedInIfShown, signInThroughClient, submitPassword, testRedirectUri } from "../../../lib/browser-sign-in";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 import { authorizeAgain, expectSessionDeleted, sessionIds } from "../../../lib/sessions";
@@ -22,6 +22,8 @@ async function signInAgain(context: BrowserContext, clientId: string, user: { em
   const { page, landed } = await authorizeAgain(context, clientId);
   expect(landed).toBe("password");
   await submitPassword(page, user.email, user.password);
+  await page.waitForURL((url) => url.pathname === "/auth/keep-signed-in" || url.href.startsWith(testRedirectUri));
+  await declineKeepSignedInIfShown(page);
   await page.waitForURL((url) => url.href.startsWith(testRedirectUri));
   await page.close();
 }

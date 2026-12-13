@@ -1,6 +1,6 @@
 // A user other than the administrator, signed in to the admin console in a browser of their own.
 import { expect, type Browser, type Page } from "@playwright/test";
-import { submitPassword } from "./browser-sign-in";
+import { declineKeepSignedInIfShown, submitPassword } from "./browser-sign-in";
 import { env } from "./environment";
 import { freshTotp } from "./totp";
 
@@ -25,6 +25,8 @@ export async function signInToConsole(browser: Browser, user: ConsoleUser, path 
     await page.locator('input[name="otp"]').fill(await freshTotp(user.otpSecret));
     await page.getByRole("button", { name: "Verify" }).click();
   }
+  await page.waitForURL((url) => url.origin === env.adminUrl || url.pathname === "/auth/keep-signed-in");
+  await declineKeepSignedInIfShown(page);
   await page.waitForURL((url) => url.origin === env.adminUrl);
   return { context, page };
 }

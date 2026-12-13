@@ -7,7 +7,7 @@
 // fixture retires the document.
 import type { Browser } from "@playwright/test";
 import { publishLegalDocument, retireLegalDocument, saveLegalDocumentDraft, setLegalDocumentApps } from "../../../lib/admin-console";
-import { openSignIn, submitPassword, testRedirectUri } from "../../../lib/browser-sign-in";
+import { declineKeepSignedInIfShown, openSignIn, submitPassword, testRedirectUri } from "../../../lib/browser-sign-in";
 import { signInToConsole } from "../../../lib/console-user";
 import { env } from "../../../lib/environment";
 import { expect, type TestClient, test } from "../../../lib/fixtures";
@@ -17,6 +17,8 @@ import { browserSignInClient } from "../../../lib/test-clients";
 async function signInAndAccept(browser: Browser, client: TestClient, user: { email: string; password: string }) {
   const { context, page } = await openSignIn(browser, { clientId: client.identifier, scope: "openid" });
   await submitPassword(page, user.email, user.password);
+  await page.waitForURL((url) => url.pathname === "/auth/keep-signed-in" || url.pathname === "/auth/legal-acceptance");
+  await declineKeepSignedInIfShown(page);
   await expect(page).toHaveURL(/\/auth\/legal-acceptance/);
   for (const box of await page.getByRole("checkbox").all()) await box.check();
   await page.getByRole("button", { name: "Accept", exact: true }).click();
