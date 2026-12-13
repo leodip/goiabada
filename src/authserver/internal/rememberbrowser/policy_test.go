@@ -600,9 +600,10 @@ func TestEvaluate_PositiveAndCrossCuttingRules(t *testing.T) {
 	t.Parallel()
 
 	testCases := []struct {
-		name  string
-		build func() EvaluationInput
-		want  Decision
+		name         string
+		build        func() EvaluationInput
+		precondition func(t *testing.T, in EvaluationInput)
+		want         Decision
 	}{
 		// Positive cases across all four purposes, ordinary and administrator users, so an
 		// always-deny rule fails.
@@ -856,9 +857,11 @@ func TestEvaluate_PositiveAndCrossCuttingRules(t *testing.T) {
 			build: func() EvaluationInput {
 				in := baseNewSkipInput()
 				in.Client.DefaultACRLevel = record.ACRLevel2Mandatory
+				return in
+			},
+			precondition: func(t *testing.T, in EvaluationInput) {
 				require.Equal(t, record.ACRLevel2Optional, in.AuthContext.GetTargetACRLevel(in.Client.DefaultACRLevel),
 					"ceremony keeps its frozen target ACR (#240)")
-				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonClientDefaultNotOptional, LifetimeDays: 0},
 		},
@@ -867,8 +870,10 @@ func TestEvaluate_PositiveAndCrossCuttingRules(t *testing.T) {
 			build: func() EvaluationInput {
 				in := baseOfferInput()
 				in.Client.DefaultACRLevel = record.ACRLevel1
-				require.Equal(t, record.ACRLevel2Optional, in.AuthContext.GetTargetACRLevel(in.Client.DefaultACRLevel))
 				return in
+			},
+			precondition: func(t *testing.T, in EvaluationInput) {
+				require.Equal(t, record.ACRLevel2Optional, in.AuthContext.GetTargetACRLevel(in.Client.DefaultACRLevel))
 			},
 			want: Decision{Allowed: false, Reason: ReasonClientDefaultNotOptional, LifetimeDays: 0},
 		},
@@ -881,9 +886,11 @@ func TestEvaluate_PositiveAndCrossCuttingRules(t *testing.T) {
 				ac := ceremony.NewAuthContext(req)
 				ac.RecordPasswordVerified(in.User, fixedNow.Add(-5*time.Minute), nil)
 				ac.AuthState = ceremony.AuthStateLevel2OTP
-				require.Equal(t, record.ACRLevel2Optional, ac.GetTargetACRLevel(in.Client.DefaultACRLevel))
 				in.AuthContext = ac
 				return in
+			},
+			precondition: func(t *testing.T, in EvaluationInput) {
+				require.Equal(t, record.ACRLevel2Optional, in.AuthContext.GetTargetACRLevel(in.Client.DefaultACRLevel))
 			},
 			want: Decision{Allowed: false, Reason: ReasonTargetSnapshotInvalid, LifetimeDays: 0},
 		},
@@ -896,9 +903,11 @@ func TestEvaluate_PositiveAndCrossCuttingRules(t *testing.T) {
 				ac := ceremony.NewAuthContext(req)
 				ac.RecordPasswordVerified(in.User, fixedNow.Add(-2*time.Minute), nil)
 				ac.AuthState = ceremony.AuthStateRequiresLevel2
-				require.Equal(t, record.ACRLevel2Optional, ac.GetTargetACRLevel(in.Client.DefaultACRLevel))
 				in.AuthContext = ac
 				return in
+			},
+			precondition: func(t *testing.T, in EvaluationInput) {
+				require.Equal(t, record.ACRLevel2Optional, in.AuthContext.GetTargetACRLevel(in.Client.DefaultACRLevel))
 			},
 			want: Decision{Allowed: false, Reason: ReasonTargetSnapshotInvalid, LifetimeDays: 0},
 		},
@@ -1040,8 +1049,10 @@ func TestEvaluate_PositiveAndCrossCuttingRules(t *testing.T) {
 			build: func() EvaluationInput {
 				in := baseOfferInput()
 				in.User.OTPConsecutiveFailures = record.OTPConsecutiveFailureLimit
-				require.True(t, in.User.OTPAuthenticatorDisabled())
 				return in
+			},
+			precondition: func(t *testing.T, in EvaluationInput) {
+				require.True(t, in.User.OTPAuthenticatorDisabled())
 			},
 			want: Decision{Allowed: false, Reason: ReasonOTPAuthenticatorDisabled, LifetimeDays: 0},
 		},
@@ -1068,7 +1079,11 @@ func TestEvaluate_PositiveAndCrossCuttingRules(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := Evaluate(tc.build())
+			in := tc.build()
+			if tc.precondition != nil {
+				tc.precondition(t, in)
+			}
+			got := Evaluate(in)
 			assert.Equal(t, tc.want, got)
 		})
 	}
