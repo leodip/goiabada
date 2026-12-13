@@ -102,9 +102,10 @@ func TestRun_RefusesAnOverlongAdminPasswordBeforeAnyWrite(t *testing.T) {
 
 // TestRun_RefusesAnUnusableClientSecretBeforeAnyWrite verifies that a configured admin console
 // client secret failing clientauth.ValidateSecret's permitted length and alphabet check (#952) is
-// refused before any key is generated or row written. The mock holds only the emptiness check, so
-// a write the seed reached would panic the test. Ordinary client authentication saves in the Admin
-// API and staged rotation (`rotate-admin-console-secret prepare`) apply the same rule.
+// refused before signing keys are generated or any database row is written. Setting keySizeBits to
+// 512 makes RSA signing-key generation fail if reached, and the mock holds only the emptiness check,
+// so any write the seed reached would panic the test. Ordinary client authentication saves in the
+// Admin API and staged rotation (`rotate-admin-console-secret prepare`) apply the same rule.
 func TestRun_RefusesAnUnusableClientSecretBeforeAnyWrite(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -128,11 +129,14 @@ func TestRun_RefusesAnUnusableClientSecretBeforeAnyWrite(t *testing.T) {
 			database := datamocks.NewDatabase(t)
 			database.On("IsEmpty", mock.Anything).Return(true, nil).Once()
 
-			outcome, err := Run(context.Background(), database, testDataCipher, Config{
+			r := newRunner(database, testDataCipher, Config{
 				AdminEmail:        "admin@example.com",
 				AdminPassword:     "SeedTest_p4ssword!",
 				OAuthClientSecret: tc.secret,
 			})
+			r.keySizeBits = 512 // crypto/rsa refuses anything under 1024
+
+			outcome, err := r.run(context.Background())
 
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET")

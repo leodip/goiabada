@@ -117,10 +117,10 @@ func (r *runner) seed(ctx context.Context, bootstrapFile string) error {
 
 	// The configured admin console client secret is held to the permitted length and alphabet rule
 	// shared with ordinary client authentication saves in the Admin API and staged rotation
-	// (`rotate-admin-console-secret prepare`) (#952, #1033). A generated secret is this package's
-	// own sixty characters, so only one configured from the environment is checked. Checked here,
-	// before any key is generated or row written, as the password is, so a refused secret leaves
-	// the database empty for the next start with the variable fixed.
+	// (`rotate-admin-console-secret prepare`) (#952, #1033). The two-step setup generates its own
+	// 60-character secret, so the check applies only to a configured value. Checked here, before
+	// any key is generated or row written, as the password is, so a refused secret leaves the
+	// database empty for the next start with the setting fixed.
 	if r.cfg.OAuthClientSecret != "" {
 		if err := checkAdminConsoleClientSecret(r.cfg.OAuthClientSecret); err != nil {
 			return err
