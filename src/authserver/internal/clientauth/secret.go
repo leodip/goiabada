@@ -9,9 +9,9 @@ const (
 	ClientSecretMaxLength = 255
 )
 
-// ValidateSecret checks that secret meets the client secret rule shared by the Admin API's client
-// authentication save and `rotate-admin-console-secret prepare` (#1033): 60 to 255 characters,
-// each an ASCII letter, digit, '-', '_' or '.'.
+// ValidateSecret checks that secret meets the client secret rule shared by first-start seeding,
+// the Admin API's client authentication save and `rotate-admin-console-secret prepare` (#952,
+// #1033): 60 to 255 characters, each an ASCII letter, digit, '-', '_' or '.'.
 func ValidateSecret(secret string) error {
 	if len(secret) < ClientSecretMinLength || len(secret) > ClientSecretMaxLength {
 		return errs.Errorf("client secret must be between %d and %d characters", ClientSecretMinLength, ClientSecretMaxLength)
