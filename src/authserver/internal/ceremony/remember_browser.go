@@ -326,6 +326,13 @@ func (s RememberBrowserBoundSkip) LogValue() slog.Value {
 // skip ("pwd remembered_browser") (#1168 decision 8, #1172 decisions 6 and 8).
 const canonicalRememberedBrowserMethods = "pwd " + oidc.AMRRememberedBrowser
 
+// IsCanonicalRememberedBrowserMethods reports whether authMethods is the exact canonical
+// remembered-browser skip pair "pwd remembered_browser" in that order with one space (#1168
+// decision 8, #1172 decision 6). Repeated, reversed, mixed, or malformed values return false.
+func IsCanonicalRememberedBrowserMethods(authMethods string) bool {
+	return authMethods == canonicalRememberedBrowserMethods
+}
+
 // authTimePrecision matches user_sessions.auth_time microsecond precision across engines (#538).
 const authTimePrecision = time.Microsecond
 

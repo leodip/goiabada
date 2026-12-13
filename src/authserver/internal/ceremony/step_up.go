@@ -20,6 +20,10 @@ const (
 	// The code the session answered can't be asked again, so the user sets one up, as at a sign-in
 	// with no session.
 	StepUpAuthenticatorMissing
+	// StepUpRememberedBrowser means the session holds a remembered_browser marker (canonical or
+	// malformed) that does not earn credit for this target under current destination policy, so
+	// the ceremony owes a genuine second factor even at equal optional ACR (#1172 decision 6).
+	StepUpRememberedBrowser
 )
 
 // TargetRequiresSecondFactor reports whether a ceremony aiming at target has to answer the level 2
@@ -27,6 +31,24 @@ const (
 // IsHigherThan ranks it below level 1.
 func TargetRequiresSecondFactor(target record.ACRLevel) bool {
 	return target.IsHigherThan(record.ACRLevel1)
+}
+
+// NeedsRememberedBrowserReuseCheck reports whether StepUpOwed's answer for (target, session)
+// depends on evaluating remembered-browser reuse permission (#1172 decision 6). Callers use this
+// to avoid reading the remembered-browser cookie or entry when the session does not rely on a
+// canonical remembered-browser skip (or already owes step-up for level, missing authenticator, or
+// changed OTP configuration).
+func NeedsRememberedBrowserReuseCheck(target record.ACRLevel, session *record.UserSession) bool {
+	if session == nil || target != record.ACRLevel2Optional {
+		return false
+	}
+	if session.ACRLevel != record.ACRLevel2Optional {
+		return false
+	}
+	if session.OTPConfigGeneration != session.User.OTPConfigGeneration {
+		return false
+	}
+	return IsCanonicalRememberedBrowserMethods(session.AuthMethods)
 }
 
 // StepUpOwed is the one "does this session satisfy the target level" rule, read by
@@ -39,6 +61,12 @@ func TargetRequiresSecondFactor(target record.ACRLevel) bool {
 // A session belonging to anyone else must be passed as nil, or this would decide one user's step-up
 // from another's ACR (#133).
 //
+// rememberedBrowserReuseAllowed reports whether current destination policy and the presented
+// remembered-browser entry authorize reusing a canonical remembered-browser marked session for
+// urn:goiabada:level2_optional (#1172 decision 6). Level 1 targets never require an entry, genuine
+// stronger or unenrolled sessions never depend on it, and non-canonical (repeated, reversed, mixed,
+// or malformed) remembered_browser markers earn no credit even when true.
+//
 // The OTP configuration check compares the session's snapshot with its user's counter, and != rather
 // than <, so a snapshot somehow ahead of the counter asks again too: the fail-closed answer, and
 // what makes migration 000031's -1 seed work with no special case. It writes nothing. The obligation
@@ -46,7 +74,7 @@ func TargetRequiresSecondFactor(target record.ACRLevel) bool {
 // no re-prompt (#242 decision 1).
 //
 // A session ACR that does not parse is returned as an error; each caller decides what that answers.
-func StepUpOwed(target record.ACRLevel, session *record.UserSession) (StepUp, error) {
+func StepUpOwed(target record.ACRLevel, session *record.UserSession, rememberedBrowserReuseAllowed bool) (StepUp, error) {
 	if session == nil {
 		if TargetRequiresSecondFactor(target) {
 			return StepUpLevel, nil
@@ -71,6 +99,14 @@ func StepUpOwed(target record.ACRLevel, session *record.UserSession) (StepUp, er
 	}
 	if session.OTPConfigGeneration != session.User.OTPConfigGeneration && TargetRequiresSecondFactor(target) {
 		return StepUpOTPConfigChanged, nil
+	}
+	if TargetRequiresSecondFactor(target) && HasRememberedBrowserMethod(session.AuthMethods) {
+		if target != record.ACRLevel2Optional ||
+			sessionACRLevel != record.ACRLevel2Optional ||
+			!IsCanonicalRememberedBrowserMethods(session.AuthMethods) ||
+			!rememberedBrowserReuseAllowed {
+			return StepUpRememberedBrowser, nil
+		}
 	}
 	return StepUpNone, nil
 }

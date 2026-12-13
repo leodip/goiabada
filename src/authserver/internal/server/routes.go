@@ -300,14 +300,14 @@ func (s *Server) initRoutes(branches appBranches) {
 		// own session (#246).
 		rememberBrowserPolicy := s.rememberBrowserPolicy()
 		rememberedBrowserCookie := handlers.NewRememberedBrowserCookie(s.cfg.AuthServer.IsCookieSecure())
-		r.With(rateLimiter.LimitAuthorize).Get("/authorize", handlers.HandleAuthorizeGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, authflow.NewAuthorization(s.database, userSessionManager, authorizeValidator, tokenParser, clientErrorResponder, auditLogger, authflow.NewSilentAuthentication(s.database, userSessionManager, permissionChecker, auditLogger, legalDocuments), rememberBrowserPolicy)))
+		r.With(rateLimiter.LimitAuthorize).Get("/authorize", handlers.HandleAuthorizeGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, rememberedBrowserCookie, authflow.NewAuthorization(s.database, userSessionManager, authorizeValidator, tokenParser, clientErrorResponder, auditLogger, authflow.NewSilentAuthentication(s.database, userSessionManager, permissionChecker, auditLogger, legalDocuments, rememberBrowserPolicy), rememberBrowserPolicy)))
 		r.With(rateLimiter.LimitAuthorize).Post("/authorize", handlers.HandleAuthorizePost(httpHelper, authflow.NewAuthorizationParking(authorizeValidator, s.database), baseURL))
 		// The sign-in's steps are drawn in the brand of the client of the sign-in a request names,
 		// which the browser holds, from ahead of every guard and limiter on them, so a refusal those
 		// write is drawn in it too (#812).
 		steps := r.With(middleware.SignInPageClient(ceremonyStore))
 		steps.Get("/level1", handlers.HandleAuthLevel1Get(ceremonyBoundary, ceremonyStore))
-		steps.Get("/level1completed", handlers.HandleAuthLevel1CompletedGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, authflow.NewLevel1Completion(s.database, userSessionManager, auditLogger)))
+		steps.Get("/level1completed", handlers.HandleAuthLevel1CompletedGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, rememberedBrowserCookie, authflow.NewLevel1Completion(s.database, userSessionManager, auditLogger, rememberBrowserPolicy)))
 		steps.Get("/level2", handlers.HandleAuthLevel2Get(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, rememberedBrowserCookie, authflow.NewLevel2Selection(s.database, userSessionManager, auditLogger, rememberBrowserPolicy)))
 		steps.Get("/completed", handlers.HandleAuthCompletedGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, handlers.NewDeviceCookie(s.cfg.AuthServer.IsCookieSecure()), rememberedBrowserCookie, s.database, authflow.NewCompletion(s.database, userSessionManager, auditLogger, permissionChecker, legalDocuments, logoutTokens, rememberBrowserPolicy)))
 		steps.Get("/issue", handlers.HandleIssueGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, rememberedBrowserCookie, authflow.NewIssuance(s.database, codeIssuer, tokenIssuer, userSessionManager, permissionChecker, auditLogger, tokenMetrics, rememberBrowserPolicy)))

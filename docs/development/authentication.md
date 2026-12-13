@@ -1125,6 +1125,14 @@ level2_mandatory=3).
 - Target `level2_mandatory` and the user has no authenticator → redirect to level2 to set one up
   (`StepUpAuthenticatorMissing`; `prompt=none` answers "Additional authentication setup required")
 - Session `OTPConfigGeneration` != user's + target requires level2 → re-prompt OTP
+- Target above level 1 and session carries `remembered_browser` (`HasRememberedBrowserMethod`) →
+  requires `target == level2_optional`, `session.ACRLevel == level2_optional`, exact canonical
+  `pwd remembered_browser` (`IsCanonicalRememberedBrowserMethods`), and destination reuse permission
+  (`rememberedBrowserReuseAllowed`), otherwise `StepUpRememberedBrowser` (interactive SSO routes to
+  `/auth/level2`; `prompt=none` answers `interaction_required`, "Higher authentication level
+  required"). Repeated, reversed, mixed, or malformed markers earn no credit even when reuse is
+  permitted; level 1 targets require no entry, and genuine stronger or unenrolled sessions never
+  depend on reuse permission (#1172 decision 6)
 - Otherwise → SSO succeeds, bump session
 
 **Without a reusable session** (a ceremony that verified the password itself, `Level1AuthCompleted`; a session-backed ceremony with no valid owned session restarts at `/auth/level1` in `checkStepProof` before `StepUpOwed` runs, #945):
@@ -1779,6 +1787,43 @@ trusted policy inputs (#1172 decisions 1 and 11), the stored policy and side-eff
   on out-of-order reports, extending `expires_at`, or resurrecting a forgotten row, and returns any
   bookkeeping error so the caller can report it without undoing completed sign-in or granting
   authority (#1169 decision 6).
+- **Interactive and silent SSO destination policy and locked reuse checks (`ceremony.StepUpOwed`,
+  `authflow.Level1Completion`, `authflow.SilentAuthentication`, `authflow.Completion`,
+  `usersession.Manager.BindUserSessionWithReuse`, #1172 decision 6):**
+  - *Unified step-up routing*: Both `Level1Completion` (`/auth/level1completed`, after
+    `checkStepProof`) and `decideSilentAuthentication` (`prompt=none`, after session existence,
+    validity/`max_age`, enabled user, and `id_token_hint`, and before scope, legal documents, and
+    consent) check `ceremony.NeedsRememberedBrowserReuseCheck`. Only when a valid owned
+    `level2_optional` session with matching `OTPConfigGeneration` carries exact canonical
+    `pwd remembered_browser` do they read `__Host-authserver_remembered` through
+    `RememberedBrowserCookie.Read` and run read-only `evaluateRememberedBrowserReuseReadOnly`
+    (`PurposeReuse` + `GetRememberedBrowserBySecretHash` + `EvaluateEntryActive` matching the
+    session's canonical `RememberedBrowserManagementID`). Lookup errors log a redacted warning (no
+    secret, digest, or management ID) and fail closed so interactive SSO routes to `/auth/level2`
+    and `prompt=none` answers `interaction_required` (`"Higher authentication level required"`,
+    preserving the request's response mode). Non-canonical markers fail closed in `StepUpOwed`
+    without reading storage; level 1 targets, genuine stronger sessions (`level2_mandatory`), and
+    unenrolled optional sessions bypass the reuse check completely.
+  - *Locked reuse bump (`usersession.Manager.BindUserSessionWithReuse`)*: Both interactive SSO
+    completion (`/auth/completed` when `!replace`, `target == level2_optional`, and the ceremony
+    carries `remembered_browser`) and silent SSO (`SilentAuthentication` when `target ==
+    level2_optional` and the session carries `remembered_browser`) bump the session through
+    `BindUserSessionWithReuse` in decision 5's lock order (`AcquireLocksTx` → `AcquireEntryLockTx`
+    → `AcquireUserSessionRow` → `GetUserSessionBySessionIdentifier`), sampling the clock once
+    after all waits, verifying session liveness (`ErrRememberedBrowserSessionInvalid`), enabled
+    user (`ErrRememberedBrowserUserDisabled`), `auth_state_generation`, `#538` `staleAuthentication`
+    against `AdoptedAuthTime` (`ErrStaleAuthentication`, preventing adoption of a newer sign-in's
+    methods), `ConfirmSkipReuseTx`, and `PurposeReuse` (`ErrRememberedBrowserReuseDeclined`). On
+    confirmation it updates only `LastAccessed`, `IPAddress`, and `user_sessions_clients`, leaving
+    the session proof, association, and `remembered_browsers` (`last_used_at` and `expires_at`)
+    untouched. On locked refusal, interactive completion routes `ErrRememberedBrowserReuseDeclined`
+    to `/auth/level2` (keeping the adopted session for genuine step-up), restarts
+    `ErrRememberedBrowserSessionInvalid` at `/auth/level1`, audits and returns `access_denied` for
+    `ErrRememberedBrowserUserDisabled`, and answers `Stale` for `ErrStaleAuthentication`; silent
+    SSO returns `interaction_required` (`"Higher authentication level required"`), `login_required`,
+    or `access_denied` respectively with no bump and no ceremony saved. Level 1 targets over a
+    marked session and token-endpoint refreshes continue using ordinary `BindUserSession` /
+    `BumpUserSession` without consulting `remembered_browsers`.
 - **Marked grant protection through code issuance and level 1 projection (`ceremony.AuthContext.SetACRLevel`,
   `authflow.Issuance`, `issuance.CodeIssuer`, #1172 decisions 6 and 8):**
   - *Level 1 projection*: When a level 1 target reuses a valid marked session, `AuthContext.SetACRLevel`

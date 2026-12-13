@@ -17,6 +17,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/protocolvalidation"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
+	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/signingkeys"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
@@ -118,6 +119,7 @@ type redirectEmission interface {
 // per-request adapter satisfies it.
 type authorizeBrowser interface {
 	AddAuthContext(authContext *ceremony.AuthContext) error
+	ReadRememberedBrowserCookie() (rememberedbrowser.Secret, bool)
 }
 
 // Authorization is GET /auth/authorize: it accepts or refuses an authorization request, starts the

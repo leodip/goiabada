@@ -397,6 +397,98 @@ func (_c *UserSessionManager_BindUserSessionWithOptIn_Call) RunAndReturn(run fun
 	return _c
 }
 
+// BindUserSessionWithReuse provides a mock function for the type UserSessionManager
+func (_mock *UserSessionManager) BindUserSessionWithReuse(ctx context.Context, sessionIdentifier string, clientID int64, authentication usersession.Authentication, ipAddress string, reuse *usersession.RememberedBrowserReuse) (*record.UserSession, error) {
+	ret := _mock.Called(ctx, sessionIdentifier, clientID, authentication, ipAddress, reuse)
+
+	if len(ret) == 0 {
+		panic("no return value specified for BindUserSessionWithReuse")
+	}
+
+	var r0 *record.UserSession
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int64, usersession.Authentication, string, *usersession.RememberedBrowserReuse) (*record.UserSession, error)); ok {
+		return returnFunc(ctx, sessionIdentifier, clientID, authentication, ipAddress, reuse)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int64, usersession.Authentication, string, *usersession.RememberedBrowserReuse) *record.UserSession); ok {
+		r0 = returnFunc(ctx, sessionIdentifier, clientID, authentication, ipAddress, reuse)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*record.UserSession)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, int64, usersession.Authentication, string, *usersession.RememberedBrowserReuse) error); ok {
+		r1 = returnFunc(ctx, sessionIdentifier, clientID, authentication, ipAddress, reuse)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// UserSessionManager_BindUserSessionWithReuse_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'BindUserSessionWithReuse'
+type UserSessionManager_BindUserSessionWithReuse_Call struct {
+	*mock.Call
+}
+
+// BindUserSessionWithReuse is a helper method to define mock.On call
+//   - ctx context.Context
+//   - sessionIdentifier string
+//   - clientID int64
+//   - authentication usersession.Authentication
+//   - ipAddress string
+//   - reuse *usersession.RememberedBrowserReuse
+func (_e *UserSessionManager_Expecter) BindUserSessionWithReuse(ctx any, sessionIdentifier any, clientID any, authentication any, ipAddress any, reuse any) *UserSessionManager_BindUserSessionWithReuse_Call {
+	return &UserSessionManager_BindUserSessionWithReuse_Call{Call: _e.mock.On("BindUserSessionWithReuse", ctx, sessionIdentifier, clientID, authentication, ipAddress, reuse)}
+}
+
+func (_c *UserSessionManager_BindUserSessionWithReuse_Call) Run(run func(ctx context.Context, sessionIdentifier string, clientID int64, authentication usersession.Authentication, ipAddress string, reuse *usersession.RememberedBrowserReuse)) *UserSessionManager_BindUserSessionWithReuse_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 usersession.Authentication
+		if args[3] != nil {
+			arg3 = args[3].(usersession.Authentication)
+		}
+		var arg4 string
+		if args[4] != nil {
+			arg4 = args[4].(string)
+		}
+		var arg5 *usersession.RememberedBrowserReuse
+		if args[5] != nil {
+			arg5 = args[5].(*usersession.RememberedBrowserReuse)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+			arg5,
+		)
+	})
+	return _c
+}
+
+func (_c *UserSessionManager_BindUserSessionWithReuse_Call) Return(userSession *record.UserSession, err error) *UserSessionManager_BindUserSessionWithReuse_Call {
+	_c.Call.Return(userSession, err)
+	return _c
+}
+
+func (_c *UserSessionManager_BindUserSessionWithReuse_Call) RunAndReturn(run func(ctx context.Context, sessionIdentifier string, clientID int64, authentication usersession.Authentication, ipAddress string, reuse *usersession.RememberedBrowserReuse) (*record.UserSession, error)) *UserSessionManager_BindUserSessionWithReuse_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // BindUserSessionWithSkip provides a mock function for the type UserSessionManager
 func (_mock *UserSessionManager) BindUserSessionWithSkip(ctx context.Context, sessionIdentifier string, clientID int64, authentication usersession.Authentication, replace bool, otpConfigGeneration *int64, ipAddress string, skip *usersession.RememberedBrowserSkip) (*record.UserSession, rememberedbrowser.NewSkipResult, error) {
 	ret := _mock.Called(ctx, sessionIdentifier, clientID, authentication, replace, otpConfigGeneration, ipAddress, skip)

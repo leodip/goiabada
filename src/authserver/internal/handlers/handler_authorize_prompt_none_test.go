@@ -30,6 +30,7 @@ func TestHandlePromptNone_StepUpAnswers(t *testing.T) {
 		name            string
 		target          record.ACRLevel
 		sessionACR      record.ACRLevel
+		sessionMethods  string
 		sessionOTPGen   int64
 		userOTPGen      int64
 		userOTPEnabled  bool
@@ -68,6 +69,16 @@ func TestHandlePromptNone_StepUpAnswers(t *testing.T) {
 			userOTPGen:      3,
 			userOTPEnabled:  true,
 			wantDescription: "Authentication configuration has changed",
+		},
+		{
+			name:            "a remembered-browser marked optional session at a strict optional client owes a factor",
+			target:          record.ACRLevel2Optional,
+			sessionACR:      record.ACRLevel2Optional,
+			sessionMethods:  "pwd remembered_browser",
+			sessionOTPGen:   2,
+			userOTPGen:      2,
+			userOTPEnabled:  true,
+			wantDescription: "Higher authentication level required",
 		},
 	}
 
@@ -110,11 +121,15 @@ func TestHandlePromptNone_StepUpAnswers(t *testing.T) {
 			client := &record.Client{ID: 1, ClientIdentifier: "test-client", DefaultACRLevel: tc.target}
 			database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
 
+			authMethods := tc.sessionMethods
+			if authMethods == "" {
+				authMethods = "pwd"
+			}
 			userSession := &record.UserSession{
 				ID:                  1,
 				UserID:              7,
 				ACRLevel:            tc.sessionACR,
-				AuthMethods:         "pwd",
+				AuthMethods:         authMethods,
 				OTPConfigGeneration: tc.sessionOTPGen,
 				User: record.User{
 					ID:                  7,

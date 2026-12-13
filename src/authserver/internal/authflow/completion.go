@@ -71,6 +71,9 @@ type completionSessions interface {
 	BindUserSessionWithSkip(ctx context.Context, sessionIdentifier string, clientID int64,
 		authentication usersession.Authentication, replace bool, otpConfigGeneration *int64, ipAddress string,
 		skip *usersession.RememberedBrowserSkip) (*record.UserSession, rememberedbrowser.NewSkipResult, error)
+	BindUserSessionWithReuse(ctx context.Context, sessionIdentifier string, clientID int64,
+		authentication usersession.Authentication, ipAddress string,
+		reuse *usersession.RememberedBrowserReuse) (*record.UserSession, error)
 	StartNewUserSession(ctx context.Context, clientID int64, authentication usersession.Authentication,
 		authStateGeneration int64, otpConfigGeneration *int64, device usersession.Device, ipAddress string,
 		replacing *record.UserSession, settings *record.Settings) (*record.UserSession, []usersession.Removal, error)
@@ -450,7 +453,7 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 				break
 			}
 		}
-		boundSession, optInResult, skipResult, err = o.bindReusedSession(ctx, browser, mode, authContext, client, sessionIdentifier,
+		boundSession, optInResult, skipResult, err = o.bindReusedSession(ctx, browser, mode, authContext, settings, client, sessionIdentifier,
 			targetACRLevel, ipAddress, keepSignedIn, pendingOptIn, pendingSkip)
 	case createSessionPlan:
 		boundSession, optInResult, skipResult, err = o.bindNewSession(ctx, browser, mode, authContext, client, userSession, targetACRLevel,
@@ -462,6 +465,18 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 	switch {
 	case errors.Is(err, usersession.ErrRememberedBrowserSkipDeclined):
 		return fallbackFailedSkip(browser, authContext), nil
+	case errors.Is(err, usersession.ErrRememberedBrowserReuseDeclined):
+		return requireStepUpForDeniedReuse(browser, authContext), nil
+	case errors.Is(err, usersession.ErrRememberedBrowserUserDisabled):
+		o.auditLogger.Log(ctx, audit.EventUserDisabled, map[string]interface{}{
+			"user_id": authContext.UserID,
+		})
+		return CompletionResult{
+			ClientError: &ClientError{Client: client, Code: "access_denied", Description: userDisabledDescription},
+			ClearErr:    browser.ClearAuthContext(req.CeremonyID),
+		}, nil
+	case errors.Is(err, usersession.ErrRememberedBrowserSessionInvalid):
+		return restartCompletion(browser, authContext), nil
 	case errors.Is(err, otpcredential.ErrAuthenticatorRemoved):
 		// decideBeforeBinding's question, asked again by the write under the user's row lock: an
 		// authenticator removed between the two is answered as it would have been there (#542).
@@ -574,6 +589,18 @@ func fallbackFailedSkip(browser stepTransitionBrowser, authContext *ceremony.Aut
 	}
 }
 
+// requireStepUpForDeniedReuse routes an adopted remembered-browser optional SSO ceremony to
+// ordinary second-factor selection (/auth/level2) when locked reuse verification declines (#1172
+// decision 6), leaving the valid adopted session intact for genuine step-up.
+func requireStepUpForDeniedReuse(browser stepTransitionBrowser, authContext *ceremony.AuthContext) CompletionResult {
+	transition := captureRememberedBrowserTransition(authContext)
+	authContext.AuthState = ceremony.AuthStateRequiresLevel2
+	return CompletionResult{
+		NextStep: "/auth/level2",
+		SaveErr:  saveStepTransition(browser, transition, authContext),
+	}
+}
+
 // restartCompletion is restart route 1: the attempt is discarded with AuthContext.Restart, so the
 // methods and the user carried in from a session that ended do not reach the session the second pass
 // creates, and the ceremony is saved towards /auth/level1 (#140, #436).
@@ -611,7 +638,7 @@ func restartCompletion(browser stepTransitionBrowser, authContext *ceremony.Auth
 // authenticated by the OP" (OIDC Core 1.0 section 3.1.2.1), and a tab paused after entering a
 // credential must not be told it signed in just now (#252 decision 8).
 func (o *Completion) bindReusedSession(ctx context.Context, browser completionBrowser, plan reuseSessionPlan,
-	authContext *ceremony.AuthContext, client *record.Client, sessionIdentifier string,
+	authContext *ceremony.AuthContext, settings *record.Settings, client *record.Client, sessionIdentifier string,
 	targetACRLevel record.ACRLevel, ipAddress string, keepSignedIn ceremony.KeepSignedIn,
 	pendingOptIn *usersession.RememberedBrowserOptIn,
 	pendingSkip *usersession.RememberedBrowserSkip) (*record.UserSession, rememberedbrowser.OptInResult, rememberedbrowser.NewSkipResult, error) {
@@ -651,6 +678,10 @@ func (o *Completion) bindReusedSession(ctx context.Context, browser completionBr
 		otpConfigGeneration = authContext.OTPConfigGeneration
 	}
 
+	isMarkedOptionalReuse := !plan.replaceAuthentication &&
+		targetACRLevel == record.ACRLevel2Optional &&
+		ceremony.HasRememberedBrowserMethod(authContext.AuthMethods)
+
 	var (
 		boundSession *record.UserSession
 		optInResult  rememberedbrowser.OptInResult
@@ -668,6 +699,20 @@ func (o *Completion) bindReusedSession(ctx context.Context, browser completionBr
 	case pendingSkip != nil:
 		boundSession, skipResult, err = o.sessions.BindUserSessionWithSkip(ctx, sessionIdentifier, client.ID,
 			authentication, plan.replaceAuthentication, otpConfigGeneration, ipAddress, pendingSkip)
+	case isMarkedOptionalReuse:
+		presentedSecret, _ := browser.ReadRememberedBrowserCookie()
+		settingsID := int64(0)
+		if settings != nil {
+			settingsID = settings.ID
+		}
+		boundSession, err = o.sessions.BindUserSessionWithReuse(ctx, sessionIdentifier, client.ID,
+			authentication, ipAddress, &usersession.RememberedBrowserReuse{
+				SettingsID:      settingsID,
+				Policy:          o.rememberBrowser,
+				AuthContext:     *authContext,
+				PresentedSecret: presentedSecret,
+				RequestedMaxAge: authContext.RequestedMaxAge(),
+			})
 	default:
 		boundSession, err = o.sessions.BindUserSession(ctx, sessionIdentifier, client.ID, authentication,
 			plan.replaceAuthentication, otpConfigGeneration, ipAddress)

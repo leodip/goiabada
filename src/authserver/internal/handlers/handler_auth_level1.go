@@ -35,6 +35,7 @@ func HandleAuthLevel1CompletedGet(
 	responder *ClientErrorResponder,
 	pageRenderer PageRenderer,
 	ceremonyStore CeremonyStore,
+	rememberedBrowserCookie *RememberedBrowserCookie,
 	level1Completion *authflow.Level1Completion,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -45,7 +46,7 @@ func HandleAuthLevel1CompletedGet(
 		}
 
 		sessionIdentifier, _ := reqctx.SessionIdentifierFrom(r.Context())
-		result, err := level1Completion.Run(r.Context(), newBrowserSession(w, r, ceremonyStore), settings,
+		result, err := level1Completion.Run(r.Context(), newRememberedBrowserReadingBrowserSession(w, r, ceremonyStore, rememberedBrowserCookie), settings,
 			authContext, sessionIdentifier)
 		if err != nil {
 			pageRenderer.InternalServerError(w, r, err)

@@ -20,6 +20,10 @@ const (
 	silentFactValidity
 	// silentFactValidityWithoutMaxAge is whether it would be valid without max_age.
 	silentFactValidityWithoutMaxAge
+	// silentFactRememberedBrowserReuse is whether a canonical remembered-browser marked optional
+	// session satisfies current destination policy and the presented entry for optional reuse
+	// (#1172 decision 6).
+	silentFactRememberedBrowserReuse
 	// silentFactEffectiveScope is the requested scope narrowed to what the user holds.
 	silentFactEffectiveScope
 	// silentFactLegalDocuments is whether the user owes the acceptance step a legal document for
@@ -50,7 +54,10 @@ type silentAuthenticationFacts struct {
 	Session                   *record.UserSession
 	SessionValid              *bool
 	SessionValidWithoutMaxAge *bool
-	EffectiveScope            *string
+	// RememberedBrowserReuseAllowed is set once destination policy and the presented entry have
+	// been evaluated for a canonical remembered-browser marked optional session (#1172 decision 6).
+	RememberedBrowserReuseAllowed *bool
+	EffectiveScope                *string
 	// LegalDocumentsOwed is whether the user owes the acceptance step a document for this client.
 	LegalDocumentsOwed *bool
 	// ConsentLoaded is set once the consent has been looked up; Consent is nil when there is none.
@@ -140,7 +147,11 @@ func decideSilentAuthentication(f silentAuthenticationFacts) (silentAuthenticati
 		return refuse(oidc.ErrorLoginRequired, "The current session user does not match the id_token_hint")
 	}
 
-	if code, description, refused := silentStepUpRefusal(ceremony.StepUpOwed(f.Target, f.Session)); refused {
+	if ceremony.NeedsRememberedBrowserReuseCheck(f.Target, f.Session) && f.RememberedBrowserReuseAllowed == nil {
+		return silentAuthenticationAnswer{}, silentFactRememberedBrowserReuse
+	}
+	reuseAllowed := f.RememberedBrowserReuseAllowed != nil && *f.RememberedBrowserReuseAllowed
+	if code, description, refused := silentStepUpRefusal(ceremony.StepUpOwed(f.Target, f.Session, reuseAllowed)); refused {
 		return refuse(code, description)
 	}
 
@@ -199,6 +210,8 @@ func silentStepUpRefusal(stepUp ceremony.StepUp, err error) (code, description s
 		return oidc.ErrorInteractionRequired, "Additional authentication setup required", true
 	case ceremony.StepUpOTPConfigChanged:
 		return oidc.ErrorInteractionRequired, "Authentication configuration has changed", true
+	case ceremony.StepUpRememberedBrowser:
+		return oidc.ErrorInteractionRequired, "Higher authentication level required", true
 	default:
 		// ceremony.StepUpLevel, and any value this switch does not name.
 		return oidc.ErrorInteractionRequired, "Higher authentication level required", true

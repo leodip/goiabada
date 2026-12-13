@@ -97,6 +97,12 @@ type UserSessionManager interface {
 	BindUserSessionWithSkip(ctx context.Context, sessionIdentifier string, clientID int64,
 		authentication usersession.Authentication, replace bool, otpConfigGeneration *int64, ipAddress string,
 		skip *usersession.RememberedBrowserSkip) (*record.UserSession, rememberedbrowser.NewSkipResult, error)
+	// BindUserSessionWithReuse bumps a remembered-browser marked optional session only after
+	// verifying PurposeReuse and ConfirmSkipReuseTx under decision 5's lock order (#1169 decisions
+	// 3, 6, 7 and 10, #1172 decision 6).
+	BindUserSessionWithReuse(ctx context.Context, sessionIdentifier string, clientID int64,
+		authentication usersession.Authentication, ipAddress string,
+		reuse *usersession.RememberedBrowserReuse) (*record.UserSession, error)
 	// AuthenticationIsStale answers, without locking or writing, whether BindUserSession would
 	// refuse authentication as older than the session's (#538), so the reuse arm can refuse before
 	// it rotates the browser session's identifier rather than after.

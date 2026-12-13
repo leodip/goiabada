@@ -44,7 +44,7 @@ func TestStepUpOwed_NoSession(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(string(tc.target), func(t *testing.T) {
-			got, err := StepUpOwed(tc.target, nil)
+			got, err := StepUpOwed(tc.target, nil, false)
 
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, got)
@@ -106,7 +106,7 @@ func TestStepUpOwed_Session(t *testing.T) {
 				User:                record.User{OTPEnabled: true, OTPConfigGeneration: tc.userOTPGen},
 			}
 
-			got, err := StepUpOwed(tc.target, session)
+			got, err := StepUpOwed(tc.target, session, false)
 
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, got)
@@ -152,7 +152,7 @@ func TestStepUpOwed_UserWithNoAuthenticator(t *testing.T) {
 				User:                record.User{OTPEnabled: false, OTPConfigGeneration: tc.userOTPGen},
 			}
 
-			got, err := StepUpOwed(tc.target, session)
+			got, err := StepUpOwed(tc.target, session, false)
 
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, got)
@@ -165,10 +165,255 @@ func TestStepUpOwed_UnparsableSessionACR(t *testing.T) {
 		t.Run(string(target), func(t *testing.T) {
 			session := &record.UserSession{ACRLevel: "urn:goiabada:unknown"}
 
-			_, err := StepUpOwed(target, session)
+			_, err := StepUpOwed(target, session, false)
 
 			require.Error(t, err, "each caller decides what an unknown session level answers")
 			assert.Contains(t, err.Error(), "invalid ACR level urn:goiabada:unknown")
+		})
+	}
+}
+
+func TestStepUpOwed_RememberedBrowserSession(t *testing.T) {
+	const (
+		level1    = record.ACRLevel1
+		optional  = record.ACRLevel2Optional
+		mandatory = record.ACRLevel2Mandatory
+	)
+
+	testCases := []struct {
+		name           string
+		target         record.ACRLevel
+		sessionACR     record.ACRLevel
+		authMethods    string
+		sessionOTPGen  int64
+		userOTPGen     int64
+		userOTPEnabled bool
+		reuseAllowed   bool
+		want           StepUp
+		wantNeedsCheck bool
+	}{
+		{
+			name:           "canonical marked optional session permitted for optional target",
+			target:         optional,
+			sessionACR:     optional,
+			authMethods:    "pwd remembered_browser",
+			sessionOTPGen:  2,
+			userOTPGen:     2,
+			userOTPEnabled: true,
+			reuseAllowed:   true,
+			want:           StepUpNone,
+			wantNeedsCheck: true,
+		},
+		{
+			name:           "canonical marked optional session denied for strict optional target",
+			target:         optional,
+			sessionACR:     optional,
+			authMethods:    "pwd remembered_browser",
+			sessionOTPGen:  2,
+			userOTPGen:     2,
+			userOTPEnabled: true,
+			reuseAllowed:   false,
+			want:           StepUpRememberedBrowser,
+			wantNeedsCheck: true,
+		},
+		{
+			name:           "canonical marked optional session satisfies level 1 target without entry",
+			target:         level1,
+			sessionACR:     optional,
+			authMethods:    "pwd remembered_browser",
+			sessionOTPGen:  2,
+			userOTPGen:     2,
+			userOTPEnabled: true,
+			reuseAllowed:   false,
+			want:           StepUpNone,
+			wantNeedsCheck: false,
+		},
+		{
+			name:           "canonical marked optional session owes level step-up for mandatory target",
+			target:         mandatory,
+			sessionACR:     optional,
+			authMethods:    "pwd remembered_browser",
+			sessionOTPGen:  2,
+			userOTPGen:     2,
+			userOTPEnabled: true,
+			reuseAllowed:   true,
+			want:           StepUpLevel,
+			wantNeedsCheck: false,
+		},
+		{
+			name:           "canonical marked optional session with moved OTP generation owes config change before reuse",
+			target:         optional,
+			sessionACR:     optional,
+			authMethods:    "pwd remembered_browser",
+			sessionOTPGen:  2,
+			userOTPGen:     3,
+			userOTPEnabled: true,
+			reuseAllowed:   true,
+			want:           StepUpOTPConfigChanged,
+			wantNeedsCheck: false,
+		},
+		{
+			name:           "reversed marker earns no credit even when reuse allowed",
+			target:         optional,
+			sessionACR:     optional,
+			authMethods:    "remembered_browser pwd",
+			sessionOTPGen:  2,
+			userOTPGen:     2,
+			userOTPEnabled: true,
+			reuseAllowed:   true,
+			want:           StepUpRememberedBrowser,
+			wantNeedsCheck: false,
+		},
+		{
+			name:           "repeated marker earns no credit even when reuse allowed",
+			target:         optional,
+			sessionACR:     optional,
+			authMethods:    "pwd remembered_browser remembered_browser",
+			sessionOTPGen:  2,
+			userOTPGen:     2,
+			userOTPEnabled: true,
+			reuseAllowed:   true,
+			want:           StepUpRememberedBrowser,
+			wantNeedsCheck: false,
+		},
+		{
+			name:           "mixed otp and marker earns no credit even when reuse allowed",
+			target:         optional,
+			sessionACR:     optional,
+			authMethods:    "pwd otp remembered_browser",
+			sessionOTPGen:  2,
+			userOTPGen:     2,
+			userOTPEnabled: true,
+			reuseAllowed:   true,
+			want:           StepUpRememberedBrowser,
+			wantNeedsCheck: false,
+		},
+		{
+			name:           "mixed recovery_code and marker earns no credit even when reuse allowed",
+			target:         optional,
+			sessionACR:     optional,
+			authMethods:    "pwd recovery_code remembered_browser",
+			sessionOTPGen:  2,
+			userOTPGen:     2,
+			userOTPEnabled: true,
+			reuseAllowed:   true,
+			want:           StepUpRememberedBrowser,
+			wantNeedsCheck: false,
+		},
+		{
+			name:           "double-space malformed marker earns no credit even when reuse allowed",
+			target:         optional,
+			sessionACR:     optional,
+			authMethods:    "pwd  remembered_browser",
+			sessionOTPGen:  2,
+			userOTPGen:     2,
+			userOTPEnabled: true,
+			reuseAllowed:   true,
+			want:           StepUpRememberedBrowser,
+			wantNeedsCheck: false,
+		},
+		{
+			name:           "tab-delimited malformed marker earns no credit even when reuse allowed",
+			target:         optional,
+			sessionACR:     optional,
+			authMethods:    "pwd\tremembered_browser",
+			sessionOTPGen:  2,
+			userOTPGen:     2,
+			userOTPEnabled: true,
+			reuseAllowed:   true,
+			want:           StepUpRememberedBrowser,
+			wantNeedsCheck: false,
+		},
+		{
+			name:           "marker without pwd earns no credit even when reuse allowed",
+			target:         optional,
+			sessionACR:     optional,
+			authMethods:    "remembered_browser",
+			sessionOTPGen:  2,
+			userOTPGen:     2,
+			userOTPEnabled: true,
+			reuseAllowed:   true,
+			want:           StepUpRememberedBrowser,
+			wantNeedsCheck: false,
+		},
+		{
+			name:           "corrupted mandatory session carrying marker earns no credit for mandatory target",
+			target:         mandatory,
+			sessionACR:     mandatory,
+			authMethods:    "pwd remembered_browser",
+			sessionOTPGen:  2,
+			userOTPGen:     2,
+			userOTPEnabled: true,
+			reuseAllowed:   true,
+			want:           StepUpRememberedBrowser,
+			wantNeedsCheck: false,
+		},
+		{
+			name:           "corrupted mandatory session carrying marker earns no credit for optional target",
+			target:         optional,
+			sessionACR:     mandatory,
+			authMethods:    "pwd remembered_browser",
+			sessionOTPGen:  2,
+			userOTPGen:     2,
+			userOTPEnabled: true,
+			reuseAllowed:   true,
+			want:           StepUpRememberedBrowser,
+			wantNeedsCheck: false,
+		},
+		{
+			name:           "genuine stronger mandatory otp session satisfies optional target without reuse",
+			target:         optional,
+			sessionACR:     mandatory,
+			authMethods:    "pwd otp",
+			sessionOTPGen:  2,
+			userOTPGen:     2,
+			userOTPEnabled: true,
+			reuseAllowed:   false,
+			want:           StepUpNone,
+			wantNeedsCheck: false,
+		},
+		{
+			name:           "genuine optional recovery_code session satisfies optional target without reuse",
+			target:         optional,
+			sessionACR:     optional,
+			authMethods:    "pwd recovery_code",
+			sessionOTPGen:  2,
+			userOTPGen:     2,
+			userOTPEnabled: true,
+			reuseAllowed:   false,
+			want:           StepUpNone,
+			wantNeedsCheck: false,
+		},
+		{
+			name:           "unenrolled optional pwd session satisfies optional target without reuse",
+			target:         optional,
+			sessionACR:     optional,
+			authMethods:    "pwd",
+			sessionOTPGen:  0,
+			userOTPGen:     0,
+			userOTPEnabled: false,
+			reuseAllowed:   false,
+			want:           StepUpNone,
+			wantNeedsCheck: false,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			session := &record.UserSession{
+				ACRLevel:            tc.sessionACR,
+				AuthMethods:         tc.authMethods,
+				OTPConfigGeneration: tc.sessionOTPGen,
+				User: record.User{
+					OTPEnabled:          tc.userOTPEnabled,
+					OTPConfigGeneration: tc.userOTPGen,
+				},
+			}
+
+			assert.Equal(t, tc.wantNeedsCheck, NeedsRememberedBrowserReuseCheck(tc.target, session))
+			got, err := StepUpOwed(tc.target, session, tc.reuseAllowed)
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
 		})
 	}
 }

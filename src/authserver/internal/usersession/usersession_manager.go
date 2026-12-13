@@ -84,6 +84,17 @@ func NewManager(database userSessionManagerDatabase) *Manager {
 	}
 }
 
+// WithNow configures the clock the manager stamps sessions with and samples after lock waits;
+// nil restores time.Now().UTC().
+func (u *Manager) WithNow(now func() time.Time) *Manager {
+	if now == nil {
+		u.now = func() time.Time { return time.Now().UTC() }
+	} else {
+		u.now = now
+	}
+	return u
+}
+
 // HasValidUserSession reports whether userSession exists and may still be used: the two
 // session lifetimes are the caller's settings, and requestedMaxAgeInSeconds is the client's
 // max_age, nil when it sent none. It reads nothing from a context, so a caller that holds the
