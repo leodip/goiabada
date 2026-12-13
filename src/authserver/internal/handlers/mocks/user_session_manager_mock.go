@@ -397,6 +397,116 @@ func (_c *UserSessionManager_BindUserSessionWithOptIn_Call) RunAndReturn(run fun
 	return _c
 }
 
+// BindUserSessionWithSkip provides a mock function for the type UserSessionManager
+func (_mock *UserSessionManager) BindUserSessionWithSkip(ctx context.Context, sessionIdentifier string, clientID int64, authentication usersession.Authentication, replace bool, otpConfigGeneration *int64, ipAddress string, skip *usersession.RememberedBrowserSkip) (*record.UserSession, rememberedbrowser.NewSkipResult, error) {
+	ret := _mock.Called(ctx, sessionIdentifier, clientID, authentication, replace, otpConfigGeneration, ipAddress, skip)
+
+	if len(ret) == 0 {
+		panic("no return value specified for BindUserSessionWithSkip")
+	}
+
+	var r0 *record.UserSession
+	var r1 rememberedbrowser.NewSkipResult
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int64, usersession.Authentication, bool, *int64, string, *usersession.RememberedBrowserSkip) (*record.UserSession, rememberedbrowser.NewSkipResult, error)); ok {
+		return returnFunc(ctx, sessionIdentifier, clientID, authentication, replace, otpConfigGeneration, ipAddress, skip)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int64, usersession.Authentication, bool, *int64, string, *usersession.RememberedBrowserSkip) *record.UserSession); ok {
+		r0 = returnFunc(ctx, sessionIdentifier, clientID, authentication, replace, otpConfigGeneration, ipAddress, skip)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*record.UserSession)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, int64, usersession.Authentication, bool, *int64, string, *usersession.RememberedBrowserSkip) rememberedbrowser.NewSkipResult); ok {
+		r1 = returnFunc(ctx, sessionIdentifier, clientID, authentication, replace, otpConfigGeneration, ipAddress, skip)
+	} else {
+		r1 = ret.Get(1).(rememberedbrowser.NewSkipResult)
+	}
+	if returnFunc, ok := ret.Get(2).(func(context.Context, string, int64, usersession.Authentication, bool, *int64, string, *usersession.RememberedBrowserSkip) error); ok {
+		r2 = returnFunc(ctx, sessionIdentifier, clientID, authentication, replace, otpConfigGeneration, ipAddress, skip)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
+}
+
+// UserSessionManager_BindUserSessionWithSkip_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'BindUserSessionWithSkip'
+type UserSessionManager_BindUserSessionWithSkip_Call struct {
+	*mock.Call
+}
+
+// BindUserSessionWithSkip is a helper method to define mock.On call
+//   - ctx context.Context
+//   - sessionIdentifier string
+//   - clientID int64
+//   - authentication usersession.Authentication
+//   - replace bool
+//   - otpConfigGeneration *int64
+//   - ipAddress string
+//   - skip *usersession.RememberedBrowserSkip
+func (_e *UserSessionManager_Expecter) BindUserSessionWithSkip(ctx any, sessionIdentifier any, clientID any, authentication any, replace any, otpConfigGeneration any, ipAddress any, skip any) *UserSessionManager_BindUserSessionWithSkip_Call {
+	return &UserSessionManager_BindUserSessionWithSkip_Call{Call: _e.mock.On("BindUserSessionWithSkip", ctx, sessionIdentifier, clientID, authentication, replace, otpConfigGeneration, ipAddress, skip)}
+}
+
+func (_c *UserSessionManager_BindUserSessionWithSkip_Call) Run(run func(ctx context.Context, sessionIdentifier string, clientID int64, authentication usersession.Authentication, replace bool, otpConfigGeneration *int64, ipAddress string, skip *usersession.RememberedBrowserSkip)) *UserSessionManager_BindUserSessionWithSkip_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 usersession.Authentication
+		if args[3] != nil {
+			arg3 = args[3].(usersession.Authentication)
+		}
+		var arg4 bool
+		if args[4] != nil {
+			arg4 = args[4].(bool)
+		}
+		var arg5 *int64
+		if args[5] != nil {
+			arg5 = args[5].(*int64)
+		}
+		var arg6 string
+		if args[6] != nil {
+			arg6 = args[6].(string)
+		}
+		var arg7 *usersession.RememberedBrowserSkip
+		if args[7] != nil {
+			arg7 = args[7].(*usersession.RememberedBrowserSkip)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+			arg5,
+			arg6,
+			arg7,
+		)
+	})
+	return _c
+}
+
+func (_c *UserSessionManager_BindUserSessionWithSkip_Call) Return(userSession *record.UserSession, newSkipResult rememberedbrowser.NewSkipResult, err error) *UserSessionManager_BindUserSessionWithSkip_Call {
+	_c.Call.Return(userSession, newSkipResult, err)
+	return _c
+}
+
+func (_c *UserSessionManager_BindUserSessionWithSkip_Call) RunAndReturn(run func(ctx context.Context, sessionIdentifier string, clientID int64, authentication usersession.Authentication, replace bool, otpConfigGeneration *int64, ipAddress string, skip *usersession.RememberedBrowserSkip) (*record.UserSession, rememberedbrowser.NewSkipResult, error)) *UserSessionManager_BindUserSessionWithSkip_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // BumpUserSession provides a mock function for the type UserSessionManager
 func (_mock *UserSessionManager) BumpUserSession(ctx context.Context, sessionIdentifier string, clientID int64, authMethods string, acrLevel record.ACRLevel, ipAddress string) (*record.UserSession, error) {
 	ret := _mock.Called(ctx, sessionIdentifier, clientID, authMethods, acrLevel, ipAddress)
@@ -802,6 +912,136 @@ func (_c *UserSessionManager_StartNewUserSessionWithOptIn_Call) Return(userSessi
 }
 
 func (_c *UserSessionManager_StartNewUserSessionWithOptIn_Call) RunAndReturn(run func(ctx context.Context, clientID int64, authentication usersession.Authentication, authStateGeneration int64, otpConfigGeneration *int64, device usersession.Device, ipAddress string, replacing *record.UserSession, settings *record.Settings, optIn *usersession.RememberedBrowserOptIn) (*record.UserSession, []usersession.Removal, rememberedbrowser.OptInResult, error)) *UserSessionManager_StartNewUserSessionWithOptIn_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// StartNewUserSessionWithSkip provides a mock function for the type UserSessionManager
+func (_mock *UserSessionManager) StartNewUserSessionWithSkip(ctx context.Context, clientID int64, authentication usersession.Authentication, authStateGeneration int64, otpConfigGeneration *int64, device usersession.Device, ipAddress string, replacing *record.UserSession, settings *record.Settings, skip *usersession.RememberedBrowserSkip) (*record.UserSession, []usersession.Removal, rememberedbrowser.NewSkipResult, error) {
+	ret := _mock.Called(ctx, clientID, authentication, authStateGeneration, otpConfigGeneration, device, ipAddress, replacing, settings, skip)
+
+	if len(ret) == 0 {
+		panic("no return value specified for StartNewUserSessionWithSkip")
+	}
+
+	var r0 *record.UserSession
+	var r1 []usersession.Removal
+	var r2 rememberedbrowser.NewSkipResult
+	var r3 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, usersession.Authentication, int64, *int64, usersession.Device, string, *record.UserSession, *record.Settings, *usersession.RememberedBrowserSkip) (*record.UserSession, []usersession.Removal, rememberedbrowser.NewSkipResult, error)); ok {
+		return returnFunc(ctx, clientID, authentication, authStateGeneration, otpConfigGeneration, device, ipAddress, replacing, settings, skip)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, usersession.Authentication, int64, *int64, usersession.Device, string, *record.UserSession, *record.Settings, *usersession.RememberedBrowserSkip) *record.UserSession); ok {
+		r0 = returnFunc(ctx, clientID, authentication, authStateGeneration, otpConfigGeneration, device, ipAddress, replacing, settings, skip)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*record.UserSession)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, usersession.Authentication, int64, *int64, usersession.Device, string, *record.UserSession, *record.Settings, *usersession.RememberedBrowserSkip) []usersession.Removal); ok {
+		r1 = returnFunc(ctx, clientID, authentication, authStateGeneration, otpConfigGeneration, device, ipAddress, replacing, settings, skip)
+	} else {
+		if ret.Get(1) != nil {
+			r1 = ret.Get(1).([]usersession.Removal)
+		}
+	}
+	if returnFunc, ok := ret.Get(2).(func(context.Context, int64, usersession.Authentication, int64, *int64, usersession.Device, string, *record.UserSession, *record.Settings, *usersession.RememberedBrowserSkip) rememberedbrowser.NewSkipResult); ok {
+		r2 = returnFunc(ctx, clientID, authentication, authStateGeneration, otpConfigGeneration, device, ipAddress, replacing, settings, skip)
+	} else {
+		r2 = ret.Get(2).(rememberedbrowser.NewSkipResult)
+	}
+	if returnFunc, ok := ret.Get(3).(func(context.Context, int64, usersession.Authentication, int64, *int64, usersession.Device, string, *record.UserSession, *record.Settings, *usersession.RememberedBrowserSkip) error); ok {
+		r3 = returnFunc(ctx, clientID, authentication, authStateGeneration, otpConfigGeneration, device, ipAddress, replacing, settings, skip)
+	} else {
+		r3 = ret.Error(3)
+	}
+	return r0, r1, r2, r3
+}
+
+// UserSessionManager_StartNewUserSessionWithSkip_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'StartNewUserSessionWithSkip'
+type UserSessionManager_StartNewUserSessionWithSkip_Call struct {
+	*mock.Call
+}
+
+// StartNewUserSessionWithSkip is a helper method to define mock.On call
+//   - ctx context.Context
+//   - clientID int64
+//   - authentication usersession.Authentication
+//   - authStateGeneration int64
+//   - otpConfigGeneration *int64
+//   - device usersession.Device
+//   - ipAddress string
+//   - replacing *record.UserSession
+//   - settings *record.Settings
+//   - skip *usersession.RememberedBrowserSkip
+func (_e *UserSessionManager_Expecter) StartNewUserSessionWithSkip(ctx any, clientID any, authentication any, authStateGeneration any, otpConfigGeneration any, device any, ipAddress any, replacing any, settings any, skip any) *UserSessionManager_StartNewUserSessionWithSkip_Call {
+	return &UserSessionManager_StartNewUserSessionWithSkip_Call{Call: _e.mock.On("StartNewUserSessionWithSkip", ctx, clientID, authentication, authStateGeneration, otpConfigGeneration, device, ipAddress, replacing, settings, skip)}
+}
+
+func (_c *UserSessionManager_StartNewUserSessionWithSkip_Call) Run(run func(ctx context.Context, clientID int64, authentication usersession.Authentication, authStateGeneration int64, otpConfigGeneration *int64, device usersession.Device, ipAddress string, replacing *record.UserSession, settings *record.Settings, skip *usersession.RememberedBrowserSkip)) *UserSessionManager_StartNewUserSessionWithSkip_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 usersession.Authentication
+		if args[2] != nil {
+			arg2 = args[2].(usersession.Authentication)
+		}
+		var arg3 int64
+		if args[3] != nil {
+			arg3 = args[3].(int64)
+		}
+		var arg4 *int64
+		if args[4] != nil {
+			arg4 = args[4].(*int64)
+		}
+		var arg5 usersession.Device
+		if args[5] != nil {
+			arg5 = args[5].(usersession.Device)
+		}
+		var arg6 string
+		if args[6] != nil {
+			arg6 = args[6].(string)
+		}
+		var arg7 *record.UserSession
+		if args[7] != nil {
+			arg7 = args[7].(*record.UserSession)
+		}
+		var arg8 *record.Settings
+		if args[8] != nil {
+			arg8 = args[8].(*record.Settings)
+		}
+		var arg9 *usersession.RememberedBrowserSkip
+		if args[9] != nil {
+			arg9 = args[9].(*usersession.RememberedBrowserSkip)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+			arg5,
+			arg6,
+			arg7,
+			arg8,
+			arg9,
+		)
+	})
+	return _c
+}
+
+func (_c *UserSessionManager_StartNewUserSessionWithSkip_Call) Return(userSession *record.UserSession, removals []usersession.Removal, newSkipResult rememberedbrowser.NewSkipResult, err error) *UserSessionManager_StartNewUserSessionWithSkip_Call {
+	_c.Call.Return(userSession, removals, newSkipResult, err)
+	return _c
+}
+
+func (_c *UserSessionManager_StartNewUserSessionWithSkip_Call) RunAndReturn(run func(ctx context.Context, clientID int64, authentication usersession.Authentication, authStateGeneration int64, otpConfigGeneration *int64, device usersession.Device, ipAddress string, replacing *record.UserSession, settings *record.Settings, skip *usersession.RememberedBrowserSkip) (*record.UserSession, []usersession.Removal, rememberedbrowser.NewSkipResult, error)) *UserSessionManager_StartNewUserSessionWithSkip_Call {
 	_c.Call.Return(run)
 	return _c
 }

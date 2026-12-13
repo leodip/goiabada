@@ -587,6 +587,7 @@ func (ac *AuthContext) HasRememberedBrowserState() bool {
 		ac.RememberBrowserOptIn != nil ||
 		ac.RememberBrowserSkip != nil ||
 		ac.RememberBrowserSpent ||
+		ac.RememberBrowserSkipAttempted ||
 		ac.RememberBrowserBoundSkip != nil
 }
 
@@ -616,6 +617,9 @@ func (ac *AuthContext) rememberedBrowserWork() (RememberBrowserWorkKind, string,
 		return "", "", false
 	}
 	if ac.RememberBrowserBoundSkip != nil && !ac.RememberBrowserSpent {
+		return "", "", false
+	}
+	if ac.RememberBrowserSkipAttempted && ac.RememberBrowserSkip != nil {
 		return "", "", false
 	}
 	switch {

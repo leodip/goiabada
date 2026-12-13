@@ -224,34 +224,40 @@ func (u *Manager) StartNewUserSession(ctx context.Context, clientID int64, authe
 	authStateGeneration int64, otpConfigGeneration *int64, device Device, ipAddress string,
 	replacing *record.UserSession, settings *record.Settings) (*record.UserSession, []Removal, error) {
 
-	sess, removed, _, err := u.startNewUserSession(ctx, clientID, authentication, authStateGeneration,
-		otpConfigGeneration, device, ipAddress, replacing, settings, nil)
+	sess, removed, _, _, err := u.startNewUserSession(ctx, clientID, authentication, authStateGeneration,
+		otpConfigGeneration, device, ipAddress, replacing, settings, nil, nil)
 	return sess, removed, err
 }
 
 func (u *Manager) startNewUserSession(ctx context.Context, clientID int64, authentication Authentication,
 	authStateGeneration int64, otpConfigGeneration *int64, device Device, ipAddress string,
 	replacing *record.UserSession, settings *record.Settings,
-	optIn *RememberedBrowserOptIn) (*record.UserSession, []Removal, rememberedbrowser.OptInResult, error) {
+	optIn *RememberedBrowserOptIn, skip *RememberedBrowserSkip) (*record.UserSession, []Removal, rememberedbrowser.OptInResult, rememberedbrowser.NewSkipResult, error) {
 
 	userID := authentication.UserID
 	if authentication.AuthTime == nil || authentication.AuthTime.IsZero() {
-		return nil, nil, rememberedbrowser.OptInResult{}, errs.New("no credential instant captured; refusing to mint a session whose auth_time would be invented")
+		return nil, nil, rememberedbrowser.OptInResult{}, rememberedbrowser.NewSkipResult{}, errs.New("no credential instant captured; refusing to mint a session whose auth_time would be invented")
 	}
 	if authentication.PasswordAuthTime == nil || authentication.PasswordAuthTime.IsZero() {
-		return nil, nil, rememberedbrowser.OptInResult{}, errs.New("no password instant captured; refusing to mint a session whose password_auth_time would be invented")
+		return nil, nil, rememberedbrowser.OptInResult{}, rememberedbrowser.NewSkipResult{}, errs.New("no password instant captured; refusing to mint a session whose password_auth_time would be invented")
 	}
 	if device.Identifier == "" {
-		return nil, nil, rememberedbrowser.OptInResult{}, errs.New("no device identifier given; refusing to record a device every such browser would share")
+		return nil, nil, rememberedbrowser.OptInResult{}, rememberedbrowser.NewSkipResult{}, errs.New("no device identifier given; refusing to record a device every such browser would share")
 	}
 	if replacing != nil && replacing.UserID != userID {
-		return nil, nil, rememberedbrowser.OptInResult{}, errs.Errorf("refusing to replace user session %v: it belongs to user %v, not %v",
+		return nil, nil, rememberedbrowser.OptInResult{}, rememberedbrowser.NewSkipResult{}, errs.Errorf("refusing to replace user session %v: it belongs to user %v, not %v",
 			replacing.ID, replacing.UserID, userID)
+	}
+
+	optInActive := optIn.active()
+	skipActive := skip.active()
+	if optInActive && skipActive {
+		return nil, nil, rememberedbrowser.OptInResult{}, rememberedbrowser.NewSkipResult{}, errs.New("remembered-browser opt-in and skip are mutually exclusive")
 	}
 
 	user, err := u.database.GetUserByID(ctx, nil, userID)
 	if err != nil {
-		return nil, nil, rememberedbrowser.OptInResult{}, err
+		return nil, nil, rememberedbrowser.OptInResult{}, rememberedbrowser.NewSkipResult{}, err
 	}
 	// No user is one deleted meanwhile, whose sessions went with the user: nothing to tell.
 	subject := ""
@@ -259,9 +265,8 @@ func (u *Manager) startNewUserSession(ctx context.Context, clientID int64, authe
 		subject = user.Subject
 	}
 
-	optInActive := optIn.active()
 	var initialNow time.Time
-	if !optInActive {
+	if !optInActive && !skipActive {
 		initialNow = u.currentTime()
 	}
 
@@ -305,25 +310,36 @@ func (u *Manager) startNewUserSession(ctx context.Context, clientID int64, authe
 	// retry, rollback, failed commit, or uncertain commit (#198, #1169 decision 6, #1172 decision 4).
 	var removed []Removal
 	var committedOptIn rememberedbrowser.OptInResult
+	var committedSkip rememberedbrowser.NewSkipResult
 	err = u.database.RunInTransaction(ctx, func(tx *sql.Tx) error {
 		committedOptIn.Discard()
 		committedOptIn = rememberedbrowser.OptInResult{}
+		committedSkip.Discard()
+		committedSkip = rememberedbrowser.NewSkipResult{}
 
 		var removedThisAttempt []Removal
 		var replacingLocked bool
 		var attemptOptIn rememberedbrowser.OptInResult
+		var attemptSkip rememberedbrowser.NewSkipResult
 		attemptSucceeded := false
 		defer func() {
 			if !attemptSucceeded {
 				attemptOptIn.Discard()
+				attemptSkip.Discard()
 			}
 		}()
+
+		if skipActive {
+			userSession.RememberedBrowserManagementID = sql.NullString{}
+		}
 
 		var (
 			locks         rememberedbrowser.AcquiredLocks
 			lockedEntries rememberedbrowser.LockedOptInEntries
+			lockedEntry   rememberedbrowser.LockedEntry
 		)
-		if optInActive {
+		switch {
+		case optInActive:
 			// Participating opt-in lock order (#1169 decisions 7 and 10, #1172 decision 5):
 			// involved users ascending (with OTPClaim recheck) -> settings -> client ->
 			// predecessor and owner entries -> any replaced session lock.
@@ -342,7 +358,26 @@ func (u *Manager) startNewUserSession(ctx context.Context, clientID int64, authe
 			if lockErr != nil {
 				return lockErr
 			}
-		} else {
+		case skipActive:
+			// Participating new-skip lock order (#1169 decisions 7 and 10, #1172 decision 5):
+			// signing-in user (with OTPClaim recheck) -> settings -> client ->
+			// exact remembered-browser entry -> any replaced session lock.
+			var lockErr error
+			locks, lockErr = rememberedbrowser.AcquireLocksTx(ctx, u.database, tx, rememberedbrowser.LockRequest{
+				UserIDs:        []int64{userID},
+				SettingsID:     skip.SettingsID,
+				ClientID:       clientID,
+				OTPClaimUserID: userID,
+				OTPClaim:       authentication.OTPClaim,
+			})
+			if lockErr != nil {
+				return lockErr
+			}
+			lockedEntry, lockErr = rememberedbrowser.AcquireEntryLockTx(ctx, u.database, tx, locks, userID, skip.PresentedSecret)
+			if lockErr != nil {
+				return lockErr
+			}
+		default:
 			if claimErr := authentication.OTPClaim.Recheck(ctx, u.database, tx, userID); claimErr != nil {
 				return claimErr
 			}
@@ -371,7 +406,7 @@ func (u *Manager) startNewUserSession(ctx context.Context, clientID int64, authe
 		}
 
 		utcNow := initialNow
-		if optInActive {
+		if optInActive || skipActive {
 			// Sample time once after all lock waits (including any replaced session wait) have
 			// passed (#1169 decision 10, #1172 decision 5).
 			utcNow = u.currentTime()
@@ -379,12 +414,28 @@ func (u *Manager) startNewUserSession(ctx context.Context, clientID int64, authe
 			userSession.LastAccessed = utcNow
 			userSession.Clients[0].Started = utcNow
 			userSession.Clients[0].LastAccessed = utcNow
-
+		}
+		if optInActive {
 			var optInErr error
 			attemptOptIn, optInErr = confirmRememberedBrowserOptInTx(ctx, u.database, tx, locks, lockedEntries, userID, optIn, utcNow)
 			if optInErr != nil {
 				return optInErr
 			}
+		}
+		if skipActive {
+			var skipErr error
+			attemptSkip, skipErr = confirmRememberedBrowserSkipTx(tx, locks, lockedEntry, userID, skip, utcNow)
+			if skipErr != nil {
+				return skipErr
+			}
+			if !attemptSkip.Confirmed {
+				return errs.WithStack(ErrRememberedBrowserSkipDeclined)
+			}
+			userSession.ACRLevel = record.ACRLevel2Optional
+			userSession.AuthMethods = oidc.AuthMethodPassword.String() + " " + oidc.AMRRememberedBrowser
+			userSession.AuthTime = authentication.PasswordAuthTime.UTC()
+			userSession.PasswordAuthTime = authentication.PasswordAuthTime.UTC()
+			userSession.RememberedBrowserManagementID = attemptSkip.SessionManagementID()
 		}
 
 		// remove deletes us, reading first the apps to tell when it is still valid: under its row, so
@@ -468,20 +519,22 @@ func (u *Manager) startNewUserSession(ctx context.Context, clientID int64, authe
 		}
 		removed = removedThisAttempt
 		committedOptIn = attemptOptIn
+		committedSkip = attemptSkip
 		attemptSucceeded = true
 		return nil
 	})
 	if err != nil {
 		committedOptIn.Discard()
+		committedSkip.Discard()
 		// ceiling: RunInTransaction cannot always tell whether a failed commit landed. When it did,
 		// the row exists with no cookie naming it until the background worker's idle sweep removes
 		// it, and the rows it swept are gone without their audit events; reporting them here would
 		// audit deletions that may have rolled back. Revisit if the row ever becomes reachable by
 		// something other than the cookie (#198).
-		return nil, nil, rememberedbrowser.OptInResult{}, err
+		return nil, nil, rememberedbrowser.OptInResult{}, rememberedbrowser.NewSkipResult{}, err
 	}
 
-	return userSession, removed, committedOptIn, nil
+	return userSession, removed, committedOptIn, committedSkip, nil
 }
 
 // sessionsOverCap is which of others, the user's sessions besides the one a sign-in just created,
@@ -610,8 +663,8 @@ func deviceDigest(identifier string) string {
 // the time the read runs, and one that arrives later waits for this write and then lowers it.
 func (u *Manager) BumpUserSession(ctx context.Context, sessionIdentifier string, clientID int64,
 	authMethods string, acrLevel record.ACRLevel, ipAddress string) (*record.UserSession, error) {
-	sess, _, err := u.bindUserSession(ctx, sessionIdentifier, clientID,
-		Authentication{AuthMethods: authMethods, ACRLevel: acrLevel}, false, nil, ipAddress, nil)
+	sess, _, _, err := u.bindUserSession(ctx, sessionIdentifier, clientID,
+		Authentication{AuthMethods: authMethods, ACRLevel: acrLevel}, false, nil, ipAddress, nil, nil)
 	return sess, err
 }
 
@@ -648,7 +701,7 @@ func (u *Manager) BindUserSession(ctx context.Context, sessionIdentifier string,
 	if replace && (authentication.PasswordAuthTime == nil || authentication.PasswordAuthTime.IsZero()) {
 		return nil, errs.New("no password instant captured; refusing to replace a session's authentication with a password_auth_time that would be invented")
 	}
-	sess, _, err := u.bindUserSession(ctx, sessionIdentifier, clientID, authentication, replace, otpConfigGeneration, ipAddress, nil)
+	sess, _, _, err := u.bindUserSession(ctx, sessionIdentifier, clientID, authentication, replace, otpConfigGeneration, ipAddress, nil, nil)
 	return sess, err
 }
 
@@ -673,31 +726,44 @@ func (u *Manager) AuthenticationIsStale(ctx context.Context, sessionIdentifier s
 
 func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string, clientID int64,
 	authentication Authentication, replace bool, otpConfigGeneration *int64, ipAddress string,
-	optIn *RememberedBrowserOptIn) (*record.UserSession, rememberedbrowser.OptInResult, error) {
+	optIn *RememberedBrowserOptIn, skip *RememberedBrowserSkip) (*record.UserSession, rememberedbrowser.OptInResult, rememberedbrowser.NewSkipResult, error) {
 
 	authMethods := authentication.AuthMethods
 	acrLevel := authentication.ACRLevel
 	optInActive := optIn.active()
+	skipActive := skip.active()
+	if optInActive && skipActive {
+		return nil, rememberedbrowser.OptInResult{}, rememberedbrowser.NewSkipResult{}, errs.New("remembered-browser opt-in and skip are mutually exclusive")
+	}
+	if skipActive && !replace {
+		return nil, rememberedbrowser.OptInResult{}, rememberedbrowser.NewSkipResult{}, errs.WithStack(ErrRememberedBrowserSkipDeclined)
+	}
 	replacesSkippedProof := !replace && namesRealSecondFactor(authMethods)
 	mayClearAssociation := authentication.UserID > 0 && (replace || replacesSkippedProof)
 
 	var bumped *record.UserSession
 	var committedOptIn rememberedbrowser.OptInResult
+	var committedSkip rememberedbrowser.NewSkipResult
 	err := data.RunInTransactionRetryingConflict(ctx, u.database, func(tx *sql.Tx) error {
 		committedOptIn.Discard()
 		committedOptIn = rememberedbrowser.OptInResult{}
+		committedSkip.Discard()
+		committedSkip = rememberedbrowser.NewSkipResult{}
 
 		var attemptOptIn rememberedbrowser.OptInResult
+		var attemptSkip rememberedbrowser.NewSkipResult
 		attemptSucceeded := false
 		defer func() {
 			if !attemptSucceeded {
 				attemptOptIn.Discard()
+				attemptSkip.Discard()
 			}
 		}()
 
 		var (
 			locks         rememberedbrowser.AcquiredLocks
 			lockedEntries rememberedbrowser.LockedOptInEntries
+			lockedEntry   rememberedbrowser.LockedEntry
 		)
 		switch {
 		case optInActive:
@@ -716,6 +782,25 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 				return lockErr
 			}
 			lockedEntries, lockErr = rememberedbrowser.AcquireOptInEntriesTx(ctx, u.database, tx, locks, authentication.UserID, optIn.Predecessor)
+			if lockErr != nil {
+				return lockErr
+			}
+		case skipActive:
+			// Participating new-skip lock order (#1169 decisions 7 and 10, #1172 decision 5):
+			// signing-in user (with OTPClaim recheck) -> settings -> client ->
+			// exact remembered-browser entry -> reused session lock.
+			var lockErr error
+			locks, lockErr = rememberedbrowser.AcquireLocksTx(ctx, u.database, tx, rememberedbrowser.LockRequest{
+				UserIDs:        []int64{authentication.UserID},
+				SettingsID:     skip.SettingsID,
+				ClientID:       clientID,
+				OTPClaimUserID: authentication.UserID,
+				OTPClaim:       authentication.OTPClaim,
+			})
+			if lockErr != nil {
+				return lockErr
+			}
+			lockedEntry, lockErr = rememberedbrowser.AcquireEntryLockTx(ctx, u.database, tx, locks, authentication.UserID, skip.PresentedSecret)
 			if lockErr != nil {
 				return lockErr
 			}
@@ -787,6 +872,16 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 				return optInErr
 			}
 		}
+		if skipActive {
+			var skipErr error
+			attemptSkip, skipErr = confirmRememberedBrowserSkipTx(tx, locks, lockedEntry, authentication.UserID, skip, utcNow)
+			if skipErr != nil {
+				return skipErr
+			}
+			if !attemptSkip.Confirmed {
+				return errs.WithStack(ErrRememberedBrowserSkipDeclined)
+			}
+		}
 
 		userSession.LastAccessed = utcNow
 
@@ -799,7 +894,18 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 			userSession.IPAddress = ipAddress
 		}
 
-		if replace {
+		switch {
+		case skipActive:
+			// A confirmed new skip writes optional level 2, canonical "pwd remembered_browser",
+			// password verification time, and the password entry's Keep me signed in answer over
+			// the reused session, associating the exact management ID atomically below (#1172
+			// decisions 5 and 7).
+			userSession.ACRLevel = record.ACRLevel2Optional
+			userSession.AuthMethods = oidc.AuthMethodPassword.String() + " " + oidc.AMRRememberedBrowser
+			userSession.PasswordAuthTime = authentication.PasswordAuthTime.UTC()
+			userSession.AuthTime = authentication.PasswordAuthTime.UTC()
+			userSession.KeepSignedIn = authentication.KeepSignedIn
+		case replace:
 			// A new authentication replaces the session's, as /auth/completed's decideCompletion
 			// explains: the level it was asked for, the methods it performed, when it entered the
 			// password and its Keep me signed in answer, never merged with what the session held
@@ -808,7 +914,7 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 			userSession.AuthMethods = authMethods
 			userSession.PasswordAuthTime = authentication.PasswordAuthTime.UTC()
 			userSession.KeepSignedIn = authentication.KeepSignedIn
-		} else {
+		default:
 			// Handle step-up authentication: when a genuine second factor (otp or recovery_code)
 			// binds over a remembered-browser marked session, replace the skip marker rather than
 			// retaining false history; otherwise merge new methods without dropping real factors
@@ -830,7 +936,7 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 			}
 		}
 
-		if authentication.AuthTime != nil {
+		if !skipActive && authentication.AuthTime != nil {
 			userSession.AuthTime = authentication.AuthTime.UTC()
 		}
 
@@ -873,11 +979,26 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 			userSession.OTPConfigGeneration = *otpConfigGeneration
 		}
 
-		// remembered_browser_management_id is tagged dont-update, so clear any obsolete
-		// association atomically in the same transaction when fresh password reauthentication
-		// replaces proof or a genuine second factor steps up over a marked session (#1172
-		// decision 7).
-		if (replace || replacesSkippedProof) && userSession.RememberedBrowserManagementID.Valid {
+		// remembered_browser_management_id is tagged dont-update, so a confirmed new skip binds
+		// its exact management ID via BindSessionAssociationTx in the same transaction (#1169
+		// decisions 3 and 6, #1172 decision 5), while non-skip replacing or genuine-step-up binds
+		// clear any obsolete association via ClearSessionAssociationTx (#1172 decision 7).
+		if skipActive {
+			bound, bindErr := rememberedbrowser.BindSessionAssociationTx(ctx, u.database, tx, locks, rememberedbrowser.SessionBindingRequest{
+				UserID:       authentication.UserID,
+				Session:      userSession,
+				SessionStale: false,
+				ManagementID: attemptSkip.SessionManagementID().String,
+				Now:          utcNow,
+			})
+			if bindErr != nil {
+				return bindErr
+			}
+			if !bound {
+				return errs.WithStack(ErrRememberedBrowserSkipDeclined)
+			}
+			userSession.RememberedBrowserManagementID = attemptSkip.SessionManagementID()
+		} else if (replace || replacesSkippedProof) && userSession.RememberedBrowserManagementID.Valid {
 			if authentication.UserID <= 0 {
 				return errs.New("clearing a session remembered-browser association requires an owning user id")
 			}
@@ -911,15 +1032,17 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 		// failed commit returns nothing at all.
 		bumped = userSession
 		committedOptIn = attemptOptIn
+		committedSkip = attemptSkip
 		attemptSucceeded = true
 		return nil
 	})
 	if err != nil {
 		committedOptIn.Discard()
-		return nil, rememberedbrowser.OptInResult{}, err
+		committedSkip.Discard()
+		return nil, rememberedbrowser.OptInResult{}, rememberedbrowser.NewSkipResult{}, err
 	}
 
-	return bumped, committedOptIn, nil
+	return bumped, committedOptIn, committedSkip, nil
 }
 
 // staleAuthentication answers whether authentication is an older authentication than the one

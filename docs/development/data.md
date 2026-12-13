@@ -718,7 +718,15 @@ earlier migration added afterwards.
   same transaction — both requiring `locks.Settings` and `locks.Client` and deriving current policy
   and client permission from those locked rows (with request-level inputs acting only as further
   restrictions) — so confirmation and binding commit or roll back together
-  (`remembered_browser_skip_test.go`). After the binding transaction commits and the browser
+  (`remembered_browser_skip_test.go`). `usersession.Manager.StartNewUserSessionWithSkip` and
+  `BindUserSessionWithSkip` implement new-skip composition in
+  `internal/usersession/remember_browser_skip.go`, acquiring `AcquireLocksTx` →
+  `AcquireEntryLockTx` → `AcquireUserSessionRow` before checking `staleAuthentication`, sampling
+  time once, running locked `PurposeNewSkip` and `ConfirmNewSkipTx`, and rolling back with
+  `ErrRememberedBrowserSkipDeclined` (and discarded `NewSkipResult`) on any decline or
+  `BindSessionAssociationTx` refusal, while committing proof, `PromoteUserSessionOTPConfigGeneration`,
+  and exact `remembered_browser_management_id` atomically on confirmation
+  (`remembered_browser_session_bind_test.go`). After the binding transaction commits and the browser
   session save succeeds for a confirmed new skip, `PublishSkipLastUse` runs
   `RecordRememberedBrowserLastUsedAt` in a separate transaction: one conditional `UPDATE` matching
   `user_id`, exact `management_id` (plus `DATALENGTH` on SQL Server), and

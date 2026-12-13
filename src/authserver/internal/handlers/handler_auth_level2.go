@@ -18,6 +18,7 @@ func HandleAuthLevel2Get(
 	responder *ClientErrorResponder,
 	pageRenderer PageRenderer,
 	ceremonyStore CeremonyStore,
+	rememberedBrowserCookie *RememberedBrowserCookie,
 	level2Selection *authflow.Level2Selection,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -27,8 +28,9 @@ func HandleAuthLevel2Get(
 		}
 
 		sessionIdentifier, _ := reqctx.SessionIdentifierFrom(r.Context())
-		result, err := level2Selection.Run(r.Context(), newBrowserSession(w, r, ceremonyStore), settings,
-			authContext, sessionIdentifier)
+		result, err := level2Selection.Run(r.Context(),
+			newRememberedBrowserReadingBrowserSession(w, r, ceremonyStore, rememberedBrowserCookie),
+			settings, authContext, sessionIdentifier)
 		if err != nil {
 			pageRenderer.InternalServerError(w, r, err)
 			return

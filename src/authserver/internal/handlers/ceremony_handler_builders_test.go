@@ -141,20 +141,30 @@ func buildAuthPwdPost(d authPwdPostDeps) http.HandlerFunc {
 }
 
 type authLevel2GetDeps struct {
-	pageRenderer       PageRenderer
-	ceremonyStore      CeremonyStore
-	userSessionManager UserSessionManager
-	database           *datamocks.Database
-	templateFS         fs.FS
-	auditLogger        AuditLogger
-	now                func() time.Time
+	pageRenderer            PageRenderer
+	ceremonyStore           CeremonyStore
+	userSessionManager      UserSessionManager
+	database                *datamocks.Database
+	templateFS              fs.FS
+	auditLogger             AuditLogger
+	rememberBrowser         *rememberbrowser.SignInPolicy
+	rememberedBrowserCookie *RememberedBrowserCookie
+	now                     func() time.Time
 }
 
 func buildAuthLevel2Get(d authLevel2GetDeps) http.HandlerFunc {
+	rememberBrowser := rememberbrowser.ClosedSignInPolicy(false)
+	if d.rememberBrowser != nil {
+		rememberBrowser = *d.rememberBrowser
+	}
+	rbCookie := d.rememberedBrowserCookie
+	if rbCookie == nil {
+		rbCookie = NewRememberedBrowserCookie(rememberBrowser.TrustedInputs().CookieSecure).WithClock(d.now)
+	}
 	return HandleAuthLevel2Get(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
 		testClientErrorResponder(d.database, d.pageRenderer, d.templateFS),
-		d.pageRenderer, d.ceremonyStore,
-		authflow.NewLevel2Selection(d.database, d.userSessionManager, d.auditLogger).WithNow(d.now))
+		d.pageRenderer, d.ceremonyStore, rbCookie,
+		authflow.NewLevel2Selection(d.database, d.userSessionManager, d.auditLogger, rememberBrowser).WithNow(d.now))
 }
 
 type authOTPGetDeps struct {

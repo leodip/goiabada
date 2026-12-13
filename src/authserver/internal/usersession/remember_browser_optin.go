@@ -110,8 +110,9 @@ func (u *Manager) StartNewUserSessionWithOptIn(ctx context.Context, clientID int
 	replacing *record.UserSession, settings *record.Settings,
 	optIn *RememberedBrowserOptIn) (*record.UserSession, []Removal, rememberedbrowser.OptInResult, error) {
 
-	return u.startNewUserSession(ctx, clientID, authentication, authStateGeneration, otpConfigGeneration,
-		device, ipAddress, replacing, settings, optIn)
+	sess, removed, optInRes, _, err := u.startNewUserSession(ctx, clientID, authentication, authStateGeneration, otpConfigGeneration,
+		device, ipAddress, replacing, settings, optIn, nil)
+	return sess, removed, optInRes, err
 }
 
 // BindUserSessionWithOptIn composes BindUserSession with a locked remembered-browser opt-in inside
@@ -131,5 +132,6 @@ func (u *Manager) BindUserSessionWithOptIn(ctx context.Context, sessionIdentifie
 	if replace && (authentication.PasswordAuthTime == nil || authentication.PasswordAuthTime.IsZero()) {
 		return nil, rememberedbrowser.OptInResult{}, errs.New("no password instant captured; refusing to replace a session's authentication with a password_auth_time that would be invented")
 	}
-	return u.bindUserSession(ctx, sessionIdentifier, clientID, authentication, replace, otpConfigGeneration, ipAddress, optIn)
+	sess, optInRes, _, err := u.bindUserSession(ctx, sessionIdentifier, clientID, authentication, replace, otpConfigGeneration, ipAddress, optIn, nil)
+	return sess, optInRes, err
 }

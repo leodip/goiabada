@@ -769,10 +769,11 @@ ceremony's path depends on the target ACR, the session, and `prompt`.
 | `level1_password_completed` | `authflow.PasswordProof` | a password proven: verified at `/auth/pwd` with the user enabled (`authflow.PasswordSubmission`), or just chosen at registration without verification, at activation or at a password reset, carrying on the sign-in the Create an account or Forgot password? link named while the browser holds it at `level1_password` (`accounthandlers.carryOnSignIn`, #622, #812) |
 | `level1_existing_session` | `authflow.Authorization` | valid session, hint matches, user enabled. The SSO shortcut: password entry is skipped and `/auth/level1completed` accepts this state directly |
 | `requires_level_2` | `authflow.Level1Completion` | once the sign-in's level 1 proof stands (`checkStepProof`, #945): for a session-backed ceremony, target ACR above the owned session's ACR, or the session's `OTPConfigGeneration` differs from the user's and the target is above level 1, or the target is `level2_mandatory` and the user has no authenticator (a session-backed ceremony with no valid owned session restarts at `requires_level_1` instead); for a ceremony that verified the password itself (`Level1AuthCompleted`), which counts no session (#537), any target above level 1 |
-| `level2_otp` | `authflow.Level2Selection` | `level2_optional` with OTP enabled, or `level2_mandatory` (enrolment happens at `/auth/otp` if needed) |
+| | `authflow.Completion` | a provisional remembered-browser skip declined before or during locked binding (`fallbackFailedSkip`, #1172 decision 5): abandons tentative skip changes, marks `RememberBrowserSkipAttempted = true` so `/auth/level2` does not select another skip in this attempt, and preserves the valid password proof and Stay signed in answer |
+| `level2_otp` | `authflow.Level2Selection` | `level2_optional` with OTP enabled (when no provisional remembered-browser skip was selected), or `level2_mandatory` (enrolment happens at `/auth/otp` if needed) |
 | `level2_recovery_codes` | `authflow.OTPSubmission` | OTP enrolled: the ceremony holds the new authenticator's recovery codes (`RecoveryCodes`) until `/auth/recovery-codes` first renders them; that render takes them off in one conditional write (`ceremony.Store.TakeRecoveryCodes`) and shows only what it took, so a reload or an overlapping load shows them no more (#257) |
 | `authentication_completed` | `authflow.Level1Completion` | no step-up needed |
-| | `authflow.Level2Selection` | `level2_optional` and no OTP enrolled, which is the skip that bypasses `/auth/otp` entirely |
+| | `authflow.Level2Selection` | `level2_optional` and no OTP enrolled (ordinary skip bypassing `/auth/otp`), or an eligible fresh-password `level2_optional` sign-in with an active remembered-browser candidate selected (`PurposeNewSkip`, `SelectSkipCandidate`, saving `RememberBrowserSkip` provisionally without modifying `AuthMethods` or `last_used_at`, #1172 decision 5) |
 | | `authflow.OTPSubmission` | OTP verified against the stored authenticator, or a recovery code accepted |
 | | `authflow.RecoveryCodesContinuation` | Continue on the recovery-codes page |
 | | `authflow.KeepSignedInSubmission` | valid `yes` or `no` answer recorded on the post-authentication question (`RecordKeepSignedInAnswer`, #1167) |
@@ -1404,9 +1405,10 @@ trusted policy inputs (#1172 decisions 1 and 11), the stored policy and side-eff
   generation moved after password verification confer no remembered-browser exception.
 - **Tagged attempt fields and opaque skip carrier:** `RememberBrowserRevision`,
   `RememberBrowserOffer`, `RememberBrowserOptIn`, `RememberBrowserSkip`, `RememberBrowserSpent`,
-  and `RememberBrowserBoundSkip` are additive explicitly JSON-tagged attempt fields encoded flat in
-  the ceremony JSON, preserving all existing keys and adding no `AuthState`. `AuthContext.Restart()`
-  clears all of them and both password-generation pointers while leaving the immutable `Request`
+  `RememberBrowserSkipAttempted`, and `RememberBrowserBoundSkip` are additive explicitly JSON-tagged
+  attempt fields encoded flat in the ceremony JSON, preserving all existing keys and adding no
+  `AuthState`. `AuthContext.Restart()` and `RecordPasswordVerified()` clear all of them (and
+  `Restart()` clears both password-generation pointers) while leaving the immutable `Request`
   intact.
   - `RememberBrowserOffer` stores a fresh random `OfferID` and bounded `DisplayedDays`
     (`min(frozen, current)` in 1–90), matched in constant time and cleared when leaving OTP
@@ -1422,6 +1424,14 @@ trusted policy inputs (#1172 decisions 1 and 11), the stored policy and side-eff
     `rememberedbrowser.SkipReference` that avoids a `ceremony`/`rememberedbrowser` package cycle,
     redacts to `[redacted]` across formatting and `slog`, fails closed on `null` or non-object
     JSON, and never persists cookie secrets, digests, or OTP codes.
+  - `RememberBrowserSkipAttempted` marks that a provisional skip in this attempt was consumed at
+    `/auth/completed` and declined before binding; `fallbackFailedSkip` clears
+    `RememberBrowserSpent` and sets `RememberBrowserSkipAttempted = true` while returning to
+    `requires_level_2` via `SaveAuthContextIfExpected`, preventing another skip in the same attempt
+    (`rememberedBrowserWork` rejects a `RememberBrowserSkip` alongside
+    `RememberBrowserSkipAttempted`) while allowing the subsequent genuine OTP or no-OTP completion
+    to finish normally without tripping `Completion`'s `RememberBrowserSpent` duplicate-completion
+    guard.
   - `RememberBrowserBoundSkip` (`AuthContext.NewRememberBrowserBoundSkip`, redacted across
     formatting and `slog`) is the non-secret trusted bound snapshot stored only after a confirmed
     fresh skip bound successfully to a session (`RememberBrowserSpent = true`), kept separate from
@@ -1716,6 +1726,50 @@ trusted policy inputs (#1172 decisions 1 and 11), the stored policy and side-eff
   presented cookie, current user and session generations, enabled policy, allowed client, and reuse
   permission (`ReuseAllowed`); unmarked, mismatched, and dangling associations fail closed without
   terminating or modifying the session (#1169 decisions 3 and 6).
+- **Live sign-in new-skip flow (`/auth/level2` and `/auth/completed`, #1172 decisions 1, 3, 4, 5, 8 and 9)**:
+  - *Provisional selection (`authflow.Level2Selection`, `handler_auth_level2.go`)*: Runs
+    `checkStepProof` first, loads the client, captures `OTPConfigGeneration`, and checks
+    `decideLevel2Arm`. Only when `targetACRLevel == level2_optional`, `user.OTPEnabled` is true,
+    the composition gate is open, `Level1AuthCompleted` is true (never on SSO-only step-up),
+    `RememberBrowserRevision` is set, and no prior skip failed (`!RememberBrowserSkipAttempted`),
+    does `Level2Selection` read any presented `__Host-authserver_remembered` cookie through
+    `RememberedBrowserCookie.Read`, evaluate `SignInPolicy.Evaluate(PurposeNewSkip)`, and run
+    read-only `rememberedbrowser.SelectSkipCandidate`. Absent, malformed, duplicate, unknown,
+    foreign, stale, expired, revoked, or unreadable evidence (lookup failures logged redacted with
+    no secret) falls through to ordinary `/auth/otp`. On selection, `Level2Selection` stores
+    `ceremony.RememberBrowserSkip` (`AttemptID` + `OpaqueSkipReference`) without touching
+    `AuthMethods`, `last_used_at`, or OTP counters, saves `AuthStateAuthenticationCompleted` via
+    `SaveAuthContextIfExpected`, and redirects to `/auth/completed`.
+  - *Stay signed in, locked bind, fallback, bound snapshot, post-save last use, and audit
+    (`authflow.Completion`, `usersession.Manager.StartNewUserSessionWithSkip`,
+    `BindUserSessionWithSkip`)*: `decideBeforeBinding` preserves ordinary hint, disabled-user,
+    moved-generation, and 30-minute password-cap outcomes before any Stay pause or skip
+    consumption. When `Settings.KeepSignedIn` is `ask` and a non-administrator has not answered yet,
+    `/auth/completed` pauses at `requires_keep_signed_in` with `RememberBrowserSkip` untouched;
+    both `yes` and `no` answers (and administrators, who skip the pause with `NeverOutlives`) then
+    proceed to binding. Before binding, `Completion` consumes `RememberBrowserSkip` once via
+    `ConsumeRememberedBrowserWork`, checks the gate, decoded `SkipReference`, freshly presented
+    cookie, and `PurposeNewSkip`, and composes `StartNewUserSessionWithSkip` or
+    `BindUserSessionWithSkip` (`replace = true`, acquiring `AcquireLocksTx` → `AcquireEntryLockTx`
+    → `AcquireUserSessionRow`, checking `staleAuthentication`, sampling the clock once after waits,
+    and running locked `PurposeNewSkip` + `ConfirmNewSkipTx` before stamping `level2_optional`,
+    canonical `pwd remembered_browser`, `PasswordAuthTime`, and the exact management ID via
+    `CreateUserSession` or `BindSessionAssociationTx` + `PromoteUserSessionOTPConfigGeneration`).
+    If the skip fails pre-bind or returns `usersession.ErrRememberedBrowserSkipDeclined` (rolling
+    back the transaction with zero writes), `fallbackFailedSkip` returns the ceremony to
+    `/auth/level2` (`AuthStateRequiresLevel2`, `RememberBrowserSkipAttempted = true`,
+    `RememberBrowserSpent = false`) via `SaveAuthContextIfExpected`, keeping the valid password
+    proof and Stay answer without touching `last_used_at` or auditing `remembered_browser_used`.
+    On confirmed bind, `Completion` updates `AuthMethods`, `AuthenticatedAt`, `ACRLevel`, and
+    `RememberBrowserBoundSkip` (`NewRememberBrowserBoundSkip`), saves the transition leaving
+    completion (`requires_legal_acceptance`, `requires_consent`, or `ready_to_issue_code`) via
+    `SaveAuthContextIfExpected`, and only after that final save succeeds runs
+    `rememberedbrowser.PublishSkipLastUse` in a separate monotonic transaction and emits
+    `remembered_browser_used` (`actor_source="sign_in"`, `reason="code_skipped"`,
+    `affected_count=1`, `client_id`, no `logged_in_user`), still emitting the audit event and
+    logging a redacted error if last-use bookkeeping fails. Post-commit rotation,
+    `RecordKeepSignedIn`, routing, scope-refusal, or final-save failures discard `NewSkipResult`
+    and trigger neither `PublishSkipLastUse` nor `remembered_browser_used`.
 - **Monotonic post-save last use**: Only `ConfirmNewSkipTx` produces a `PendingLastUse` carrying
   the confirmed skip instant; creation, selection, refusal, abandonment, and SSO reuse never do.
   Callers discard attempt-local `NewSkipResult` on retries, rollbacks, or failed/uncertain commits,

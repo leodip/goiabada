@@ -203,6 +203,11 @@ type AuthContext struct {
 	// RememberBrowserSpent records that pending remembered-browser work in this attempt has already
 	// been consumed at binding (#1172 decision 4).
 	RememberBrowserSpent bool `json:"RememberBrowserSpent"`
+	// RememberBrowserSkipAttempted records that a provisional remembered-browser skip in this
+	// attempt was consumed and declined before binding, so ordinary factor selection (/auth/level2)
+	// will not select another skip in this attempt while genuine OTP completion can still proceed
+	// (#1172 decision 5). Absent from an older binary it unmarshals as false.
+	RememberBrowserSkipAttempted bool `json:"RememberBrowserSkipAttempted"`
 	// RememberBrowserBoundSkip is the non-secret trusted bound snapshot saved only after a
 	// confirmed fresh remembered-browser skip bound successfully to a user session, kept separate
 	// from spent permission to bind (#1172 decision 8). Absent from an older binary it unmarshals
@@ -255,6 +260,7 @@ func (ac *AuthContext) RecordPasswordVerified(user *record.User, now time.Time, 
 	ac.RememberBrowserOptIn = nil
 	ac.RememberBrowserSkip = nil
 	ac.RememberBrowserSpent = false
+	ac.RememberBrowserSkipAttempted = false
 	ac.RememberBrowserBoundSkip = nil
 	if ac.request.RememberBrowserMaxDays > 0 {
 		ac.RememberBrowserRevision = NewRememberBrowserToken()
@@ -386,6 +392,7 @@ func (ac *AuthContext) Restart() {
 	ac.RememberBrowserOptIn = nil
 	ac.RememberBrowserSkip = nil
 	ac.RememberBrowserSpent = false
+	ac.RememberBrowserSkipAttempted = false
 	ac.RememberBrowserBoundSkip = nil
 }
 

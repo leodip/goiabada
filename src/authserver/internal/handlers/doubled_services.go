@@ -64,6 +64,12 @@ type UserSessionManager interface {
 		authStateGeneration int64, otpConfigGeneration *int64, device usersession.Device, ipAddress string,
 		replacing *record.UserSession, settings *record.Settings,
 		optIn *usersession.RememberedBrowserOptIn) (*record.UserSession, []usersession.Removal, rememberedbrowser.OptInResult, error)
+	// StartNewUserSessionWithSkip composes StartNewUserSession with a locked remembered-browser
+	// new skip inside the same database transaction (#1169 decisions 6, 7 and 10, #1172 decision 5).
+	StartNewUserSessionWithSkip(ctx context.Context, clientID int64, authentication usersession.Authentication,
+		authStateGeneration int64, otpConfigGeneration *int64, device usersession.Device, ipAddress string,
+		replacing *record.UserSession, settings *record.Settings,
+		skip *usersession.RememberedBrowserSkip) (*record.UserSession, []usersession.Removal, rememberedbrowser.NewSkipResult, error)
 	// AbandonUserSession deletes a session StartNewUserSession committed when binding it to the
 	// browser session failed, and returns cause, joined with the delete's failure if it failed.
 	AbandonUserSession(ctx context.Context, userSession *record.UserSession, cause error) error
@@ -86,6 +92,11 @@ type UserSessionManager interface {
 	BindUserSessionWithOptIn(ctx context.Context, sessionIdentifier string, clientID int64,
 		authentication usersession.Authentication, replace bool, otpConfigGeneration *int64, ipAddress string,
 		optIn *usersession.RememberedBrowserOptIn) (*record.UserSession, rememberedbrowser.OptInResult, error)
+	// BindUserSessionWithSkip composes BindUserSession with a locked remembered-browser new skip
+	// inside the same database transaction (#1169 decisions 6, 7 and 10, #1172 decision 5).
+	BindUserSessionWithSkip(ctx context.Context, sessionIdentifier string, clientID int64,
+		authentication usersession.Authentication, replace bool, otpConfigGeneration *int64, ipAddress string,
+		skip *usersession.RememberedBrowserSkip) (*record.UserSession, rememberedbrowser.NewSkipResult, error)
 	// AuthenticationIsStale answers, without locking or writing, whether BindUserSession would
 	// refuse authentication as older than the session's (#538), so the reuse arm can refuse before
 	// it rotates the browser session's identifier rather than after.

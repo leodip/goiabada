@@ -48,6 +48,11 @@ func (s *spyCompletionSessions) BindUserSessionWithOptIn(context.Context, string
 	return s.boundSession, rememberedbrowser.OptInResult{}, nil
 }
 
+func (s *spyCompletionSessions) BindUserSessionWithSkip(context.Context, string, int64, usersession.Authentication, bool, *int64, string, *usersession.RememberedBrowserSkip) (*record.UserSession, rememberedbrowser.NewSkipResult, error) {
+	s.bindCalled = true
+	return s.boundSession, rememberedbrowser.NewSkipResult{}, nil
+}
+
 func (s *spyCompletionSessions) StartNewUserSession(context.Context, int64, usersession.Authentication, int64, *int64, usersession.Device, string, *record.UserSession, *record.Settings) (*record.UserSession, []usersession.Removal, error) {
 	s.startCalled = true
 	return s.startedSession, nil, nil
@@ -56,6 +61,11 @@ func (s *spyCompletionSessions) StartNewUserSession(context.Context, int64, user
 func (s *spyCompletionSessions) StartNewUserSessionWithOptIn(context.Context, int64, usersession.Authentication, int64, *int64, usersession.Device, string, *record.UserSession, *record.Settings, *usersession.RememberedBrowserOptIn) (*record.UserSession, []usersession.Removal, rememberedbrowser.OptInResult, error) {
 	s.startCalled = true
 	return s.startedSession, nil, rememberedbrowser.OptInResult{}, nil
+}
+
+func (s *spyCompletionSessions) StartNewUserSessionWithSkip(context.Context, int64, usersession.Authentication, int64, *int64, usersession.Device, string, *record.UserSession, *record.Settings, *usersession.RememberedBrowserSkip) (*record.UserSession, []usersession.Removal, rememberedbrowser.NewSkipResult, error) {
+	s.startCalled = true
+	return s.startedSession, nil, rememberedbrowser.NewSkipResult{}, nil
 }
 
 func (s *spyCompletionSessions) AbandonUserSession(context.Context, *record.UserSession, error) error {

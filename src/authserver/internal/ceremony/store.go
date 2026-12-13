@@ -264,6 +264,7 @@ func (s *Store) SaveAuthContextIfExpected(w http.ResponseWriter, r *http.Request
 	isRestart := authContext.AuthState == AuthStateRequiresLevel1 &&
 		!authContext.Level1AuthCompleted &&
 		nextKind == RememberBrowserWorkNone &&
+		!authContext.RememberBrowserSkipAttempted &&
 		authContext.RememberBrowserBoundSkip == nil &&
 		authContext.RememberBrowserRevision == ""
 

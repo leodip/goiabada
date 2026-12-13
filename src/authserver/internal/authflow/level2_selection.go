@@ -2,34 +2,55 @@ package authflow
 
 import (
 	"context"
+	"database/sql"
+	"log/slog"
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
+	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/core/errs"
 )
 
 // level2SelectionDatabase is what Level2Selection reads: the browser's user session when the
-// ceremony relies on one, the user whose authenticator decides the arm, and the client for the
-// ceremony's target level (or provenance when the account is disabled). data.Database satisfies it.
+// ceremony relies on one, the user whose authenticator decides the arm, the client for the
+// ceremony's target level (or provenance when the account is disabled), and any remembered-browser
+// entry matching a presented cookie digest for eligible fresh-password skip selection.
+// data.Database satisfies it.
 type level2SelectionDatabase interface {
 	stepProofDatabase
+	GetRememberedBrowserBySecretHash(ctx context.Context, tx *sql.Tx, secretHash record.RememberedBrowserSecretHash) (*record.RememberedBrowser, error)
+}
+
+// level2SelectionBrowser is what Level2Selection reads and writes through the handler's
+// per-request adapter: proof-check saves/clears plus read-only inspection of any presented
+// __Host-authserver_remembered cookie (#1169 decision 2, #1172 decision 5).
+type level2SelectionBrowser interface {
+	stepProofBrowser
+	ReadRememberedBrowserCookie() (rememberedbrowser.Secret, bool)
 }
 
 // Level2Selection is GET /auth/level2, the choice of level 2 method for a ceremony in
 // requires_level_2. The route table builds one.
 type Level2Selection struct {
-	database    level2SelectionDatabase
-	sessions    sessionValidity
-	auditLogger auditLogger
-	now         func() time.Time
+	database        level2SelectionDatabase
+	sessions        sessionValidity
+	auditLogger     auditLogger
+	rememberBrowser rememberbrowser.SignInPolicy
+	now             func() time.Time
 }
 
 // NewLevel2Selection builds the operation over the database it reads, the session validity check,
-// and the audit logger its proof check writes.
+// the audit logger its proof check writes, and the trusted remembered-browser sign-in policy.
 func NewLevel2Selection(database level2SelectionDatabase, sessions sessionValidity,
-	auditLogger auditLogger) *Level2Selection {
-	return &Level2Selection{database: database, sessions: sessions, auditLogger: auditLogger}
+	auditLogger auditLogger, rememberBrowser rememberbrowser.SignInPolicy) *Level2Selection {
+	return &Level2Selection{
+		database:        database,
+		sessions:        sessions,
+		auditLogger:     auditLogger,
+		rememberBrowser: rememberBrowser,
+	}
 }
 
 // WithNow configures the clock checkStepProof reads; nil uses time.Now().UTC().
@@ -76,11 +97,12 @@ type Level2SelectionResult struct {
 // answer interaction_required for the rest of each session's life. Nothing is written to the
 // session here; the value rides on the auth context and /auth/completed promotes it, so a ceremony
 // abandoned at the code form discharges nothing (#242 decision 3).
-func (o *Level2Selection) Run(ctx context.Context, browser stepProofBrowser, settings *record.Settings,
+func (o *Level2Selection) Run(ctx context.Context, browser level2SelectionBrowser, settings *record.Settings,
 	authContext *ceremony.AuthContext, sessionIdentifier string) (Level2SelectionResult, error) {
 
+	now := nowUTC(o.now)
 	proof, err := checkStepProof(ctx, o.database, o.sessions, o.auditLogger, browser, settings, authContext,
-		sessionIdentifier, nowUTC(o.now))
+		sessionIdentifier, now)
 	if err != nil {
 		return Level2SelectionResult{}, err
 	}
@@ -110,7 +132,8 @@ func (o *Level2Selection) Run(ctx context.Context, browser stepProofBrowser, set
 	otpConfigGeneration := user.OTPConfigGeneration
 	authContext.OTPConfigGeneration = &otpConfigGeneration
 
-	nextState, nextStep, err := decideLevel2Arm(authContext.GetTargetACRLevel(client.DefaultACRLevel), user.OTPEnabled)
+	targetACRLevel := authContext.GetTargetACRLevel(client.DefaultACRLevel)
+	nextState, nextStep, err := decideLevel2Arm(targetACRLevel, user.OTPEnabled)
 	if err != nil {
 		return Level2SelectionResult{}, err
 	}
@@ -121,11 +144,127 @@ func (o *Level2Selection) Run(ctx context.Context, browser stepProofBrowser, set
 		// carry remembered_browser forward once the user has no authenticator (#1172 decision 7).
 		authContext.ClearRememberedBrowserMethod()
 	}
+	if targetACRLevel == record.ACRLevel2Optional && user.OTPEnabled && nextState == ceremony.AuthStateLevel2OTP {
+		if skip := o.selectRememberedBrowserSkip(ctx, browser, settings, client, authContext, user, now); skip != nil {
+			authContext.RememberBrowserSkip = skip
+			nextState = ceremony.AuthStateAuthenticationCompleted
+			nextStep = "/auth/completed"
+		}
+	}
 	authContext.AuthState = nextState
 	return Level2SelectionResult{
 		NextStep: nextStep,
 		SaveErr:  saveStepTransition(browser, transition, authContext),
 	}, nil
+}
+
+// selectRememberedBrowserSkip performs read-only remembered-browser skip selection after this
+// attempt's fresh password proof (#1169 decision 6, #1172 decisions 1, 3, 4 and 5). It writes
+// nothing to remembered_browsers, never touches last_used_at, and falls back to ordinary level 2
+// on closed gate, non-fresh-password step-up, prior skip attempt in this attempt, absent/malformed/
+// foreign/stale/expired/revoked cookies, policy refusals, or lookup errors (logged redacted).
+func (o *Level2Selection) selectRememberedBrowserSkip(ctx context.Context, browser level2SelectionBrowser,
+	settings *record.Settings, client *record.Client, authContext *ceremony.AuthContext,
+	user *record.User, now time.Time) *ceremony.RememberBrowserSkip {
+
+	if !o.rememberBrowser.Enabled() || settings == nil || authContext == nil || user == nil || client == nil {
+		return nil
+	}
+	if !authContext.Level1AuthCompleted || authContext.RememberBrowserRevision == "" ||
+		authContext.RememberBrowserSkipAttempted ||
+		authContext.RememberBrowserSpent ||
+		authContext.RememberBrowserSkip != nil ||
+		authContext.RememberBrowserOptIn != nil ||
+		authContext.RememberBrowserOffer != nil {
+		return nil
+	}
+	presentedSecret, hasCookie := browser.ReadRememberedBrowserCookie()
+	if !hasCookie || presentedSecret.IsZero() {
+		return nil
+	}
+
+	preDecision := o.rememberBrowser.Evaluate(rememberbrowser.EvaluationInput{
+		Purpose:          rememberbrowser.PurposeNewSkip,
+		Now:              now,
+		Settings:         settings,
+		Client:           client,
+		AuthContext:      authContext,
+		User:             user,
+		OTPSetupRequired: false,
+		Entry: rememberbrowser.EntryEvidence{
+			Present: true,
+			Valid:   true,
+			UserID:  user.ID,
+		},
+	})
+	if !preDecision.Allowed {
+		return nil
+	}
+	if authContext.PasswordVerifiedAt == nil || authContext.PasswordVerifiedAt.IsZero() {
+		return nil
+	}
+
+	policy := rememberedbrowser.Policy{
+		Enabled:      settings.RememberBrowserEnabled,
+		LifetimeDays: settings.RememberBrowserLifetimeDays,
+	}
+	if policy.Validate() != nil {
+		return nil
+	}
+
+	ref, err := rememberedbrowser.SelectSkipCandidate(ctx, o.database, rememberedbrowser.SkipSelectionRequest{
+		UserID:          user.ID,
+		PresentedSecret: presentedSecret,
+		Policy:          policy,
+		ClientAllowed:   client.AllowRememberedBrowser,
+		Proof: rememberedbrowser.SkipProof{
+			Purpose:             rememberedbrowser.SkipPurposeOptionalTOTPSignIn,
+			Ceremony:            rememberedbrowser.CeremonyActive,
+			PasswordVerifiedAt:  *authContext.PasswordVerifiedAt,
+			OTPSetupRequired:    false,
+			AuthStateGeneration: authContext.PasswordAuthStateGeneration,
+			OTPConfigGeneration: authContext.PasswordOTPConfigGeneration,
+		},
+		Now: now,
+	})
+	if err != nil {
+		slog.WarnContext(ctx, "unable to look up remembered-browser skip candidate, continuing to ordinary level 2",
+			"user_id", authContext.UserID, "error", err)
+		return nil
+	}
+	if !ref.IsSelected() {
+		return nil
+	}
+
+	decision := o.rememberBrowser.Evaluate(rememberbrowser.EvaluationInput{
+		Purpose:          rememberbrowser.PurposeNewSkip,
+		Now:              now,
+		Settings:         settings,
+		Client:           client,
+		AuthContext:      authContext,
+		User:             user,
+		OTPSetupRequired: false,
+		Entry: rememberbrowser.EntryEvidence{
+			Present: ref.IsSelected(),
+			Valid:   ref.IsSelected(),
+			UserID:  user.ID,
+		},
+	})
+	if !decision.Allowed {
+		return nil
+	}
+
+	opaqueRef, err := ceremony.NewOpaqueSkipReference(ref)
+	if err != nil {
+		slog.WarnContext(ctx, "unable to encode remembered-browser skip reference, continuing to ordinary level 2",
+			"user_id", authContext.UserID, "error", err)
+		return nil
+	}
+	skip, ok := ceremony.NewRememberBrowserSkip(opaqueRef)
+	if !ok || !skip.ValidForContext(authContext) {
+		return nil
+	}
+	return skip
 }
 
 // decideLevel2Arm is /auth/level2's choice of second factor, from the ceremony's target and whether

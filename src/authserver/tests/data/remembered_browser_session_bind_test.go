@@ -711,3 +711,273 @@ func TestRememberedBrowser_SessionBind_MarkedSessionReplacement(t *testing.T) {
 		assert.Equal(t, mgmtID, stored.RememberedBrowserManagementID.String)
 	})
 }
+
+func makeDataSkipBundle(t *testing.T, user *record.User, client *record.Client, secret rememberedbrowser.Secret,
+	settings *record.Settings, ref rememberedbrowser.SkipReference, pwdAt time.Time) *usersession.RememberedBrowserSkip {
+	t.Helper()
+	req := ceremony.Request{
+		CeremonyID:             "cer-data-skip",
+		ClientID:               client.ClientIdentifier,
+		ResponseType:           "code",
+		TargetACRLevel:         record.ACRLevel2Optional.String(),
+		RememberBrowserMaxDays: settings.RememberBrowserLifetimeDays,
+	}
+	ac := ceremony.NewAuthContext(req)
+	ac.RecordPasswordVerified(user, pwdAt, nil)
+	ac.AuthState = ceremony.AuthStateAuthenticationCompleted
+	ac.RememberBrowserSpent = true
+	return &usersession.RememberedBrowserSkip{
+		SettingsID:      settings.ID,
+		Policy:          enabledSignInPolicyForDataTest(),
+		AuthContext:     *ac,
+		Reference:       ref,
+		PresentedSecret: secret,
+	}
+}
+
+func TestRememberedBrowser_SessionBind_NewSkip(t *testing.T) {
+	ctx := context.Background()
+	mgr := usersession.NewManager(database)
+
+	seedEntryAndSelect := func(t *testing.T, owner *record.User, client *record.Client, settings *record.Settings,
+		now, pwdAt time.Time, mgmtID string) (rememberedbrowser.Secret, rememberedbrowser.SkipReference, time.Time) {
+		t.Helper()
+		sec := rememberedbrowser.MintSecret()
+		expiresAt := now.Add(20 * 24 * time.Hour)
+		require.NoError(t, database.CreateRememberedBrowser(ctx, nil, &record.RememberedBrowser{
+			UserID:              owner.ID,
+			ManagementID:        mgmtID,
+			BrowserName:         "Firefox",
+			BrowserOS:           "Linux",
+			CreatedAt:           now.Add(-2 * time.Hour),
+			ExpiresAt:           expiresAt,
+			AuthStateGeneration: owner.AuthStateGeneration,
+			OTPConfigGeneration: owner.OTPConfigGeneration,
+		}, sec.Digest()))
+		authGen := owner.AuthStateGeneration
+		otpGen := owner.OTPConfigGeneration
+		ref, err := rememberedbrowser.SelectSkipCandidate(ctx, database, rememberedbrowser.SkipSelectionRequest{
+			UserID:          owner.ID,
+			PresentedSecret: sec,
+			Policy: rememberedbrowser.Policy{
+				Enabled:      settings.RememberBrowserEnabled,
+				LifetimeDays: settings.RememberBrowserLifetimeDays,
+			},
+			ClientAllowed: client.AllowRememberedBrowser,
+			Proof: rememberedbrowser.SkipProof{
+				Purpose:             rememberedbrowser.SkipPurposeOptionalTOTPSignIn,
+				Ceremony:            rememberedbrowser.CeremonyActive,
+				PasswordVerifiedAt:  pwdAt,
+				AuthStateGeneration: &authGen,
+				OTPConfigGeneration: &otpGen,
+			},
+			Now: now,
+		})
+		require.NoError(t, err)
+		require.True(t, ref.IsSelected())
+		return sec, ref, expiresAt
+	}
+
+	t.Run("StartNewUserSessionWithSkip commits proof and exact association, and PublishSkipLastUse advances monotonically", func(t *testing.T) {
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		pwdAt := now.Add(-2 * time.Minute)
+		owner := createEligibleOTPUserOn(t, database)
+		settings := createRememberedBrowserSettings(t, true, 30)
+		client := createEligibleAuthCodeRememberedBrowserClient(t, true)
+		const mgmtID = "aa112233445566778899aabbccddeeff"
+
+		sec, ref, origExpiresAt := seedEntryAndSelect(t, owner, client, settings, now, pwdAt, mgmtID)
+		otpGen := owner.OTPConfigGeneration
+		sess, _, skipRes, err := mgr.StartNewUserSessionWithSkip(
+			ctx, client.ID,
+			usersession.Authentication{
+				UserID:           owner.ID,
+				AuthMethods:      oidc.AuthMethodPassword.String(),
+				ACRLevel:         record.ACRLevel2Optional,
+				AuthTime:         &pwdAt,
+				PasswordAuthTime: &pwdAt,
+				KeepSignedIn:     true,
+			},
+			owner.AuthStateGeneration, &otpGen,
+			usersession.Device{Identifier: "dev-skip-1", Name: "Firefox", Type: "Desktop", OS: "Linux"},
+			"198.51.100.51", nil, settings,
+			makeDataSkipBundle(t, owner, client, sec, settings, ref, pwdAt),
+		)
+		require.NoError(t, err)
+		require.NotNil(t, sess)
+		require.True(t, skipRes.Confirmed)
+
+		storedSess, err := database.GetUserSessionBySessionIdentifier(ctx, nil, sess.SessionIdentifier)
+		require.NoError(t, err)
+		require.NotNil(t, storedSess)
+		assert.Equal(t, record.ACRLevel2Optional, storedSess.ACRLevel)
+		assert.Equal(t, "pwd "+oidc.AMRRememberedBrowser, storedSess.AuthMethods)
+		assert.True(t, storedSess.AuthTime.Equal(pwdAt))
+		assert.True(t, storedSess.PasswordAuthTime.Equal(pwdAt))
+		assert.True(t, storedSess.KeepSignedIn)
+		assert.True(t, storedSess.RememberedBrowserManagementID.Valid)
+		assert.Equal(t, mgmtID, storedSess.RememberedBrowserManagementID.String)
+
+		// Binding itself does not mutate remembered_browsers.
+		entryBeforePublish, err := database.GetRememberedBrowserBySecretHash(ctx, nil, sec.Digest())
+		require.NoError(t, err)
+		require.NotNil(t, entryBeforePublish)
+		assert.False(t, entryBeforePublish.LastUsedAt.Valid)
+		assert.True(t, entryBeforePublish.ExpiresAt.Equal(origExpiresAt))
+
+		// Post-save PublishSkipLastUse advances last_used_at in a separate tx without extending expires_at.
+		luRes, err := rememberedbrowser.PublishSkipLastUse(ctx, database, skipRes, true, nil)
+		require.NoError(t, err)
+		assert.True(t, luRes.Updated)
+
+		entryAfterPublish, err := database.GetRememberedBrowserBySecretHash(ctx, nil, sec.Digest())
+		require.NoError(t, err)
+		require.NotNil(t, entryAfterPublish)
+		require.True(t, entryAfterPublish.LastUsedAt.Valid)
+		firstUsedAt := entryAfterPublish.LastUsedAt.Time.UTC()
+		assert.True(t, entryAfterPublish.ExpiresAt.Equal(origExpiresAt), "PublishSkipLastUse must never extend expires_at")
+
+		// An older report must not regress last_used_at.
+		var olderUpdated bool
+		err = database.RunInTransaction(ctx, func(tx *sql.Tx) error {
+			var recErr error
+			olderUpdated, recErr = database.RecordRememberedBrowserLastUsedAt(ctx, tx, owner.ID, mgmtID, firstUsedAt.Add(-time.Minute))
+			return recErr
+		})
+		require.NoError(t, err)
+		assert.False(t, olderUpdated)
+
+		entryAfterOlder, err := database.GetRememberedBrowserBySecretHash(ctx, nil, sec.Digest())
+		require.NoError(t, err)
+		assert.True(t, entryAfterOlder.LastUsedAt.Time.Equal(firstUsedAt))
+
+		// After remote forget, a late PublishSkipLastUse does not resurrect the row.
+		forgetRes, err := rememberedbrowser.ForgetOne(ctx, database, owner.ID, mgmtID)
+		require.NoError(t, err)
+		assert.True(t, forgetRes.Changed)
+
+		lateRes, err := rememberedbrowser.PublishSkipLastUse(ctx, database, skipRes, true, nil)
+		require.NoError(t, err)
+		assert.False(t, lateRes.Updated)
+
+		gone, err := database.GetRememberedBrowserBySecretHash(ctx, nil, sec.Digest())
+		require.NoError(t, err)
+		assert.Nil(t, gone)
+	})
+
+	t.Run("BindUserSessionWithSkip atomically binds proof, promotion, and association, and rolls back together on failure", func(t *testing.T) {
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		oldAt := now.Add(-15 * time.Minute)
+		pwdAt := now.Add(-2 * time.Minute)
+		owner := createEligibleOTPUserOn(t, database)
+		settings := createRememberedBrowserSettings(t, true, 30)
+		client := createEligibleAuthCodeRememberedBrowserClient(t, true)
+		const mgmtID = "bb112233445566778899aabbccddeeff"
+
+		sec, ref, _ := seedEntryAndSelect(t, owner, client, settings, now, pwdAt, mgmtID)
+
+		existing, _, err := mgr.StartNewUserSession(ctx, client.ID, usersession.Authentication{
+			UserID:           owner.ID,
+			AuthMethods:      oidc.AuthMethodPassword.String(),
+			ACRLevel:         record.ACRLevel1,
+			AuthTime:         &oldAt,
+			PasswordAuthTime: &oldAt,
+			KeepSignedIn:     false,
+		}, owner.AuthStateGeneration, nil, usersession.Device{Identifier: "dev-skip-reuse-1"}, "198.51.100.52", nil, settings)
+		require.NoError(t, err)
+		require.Equal(t, int64(0), existing.OTPConfigGeneration)
+
+		otpGen := owner.OTPConfigGeneration
+		updated, skipRes, err := mgr.BindUserSessionWithSkip(ctx, existing.SessionIdentifier, client.ID, usersession.Authentication{
+			UserID:           owner.ID,
+			AuthMethods:      oidc.AuthMethodPassword.String(),
+			ACRLevel:         record.ACRLevel2Optional,
+			AuthTime:         &pwdAt,
+			PasswordAuthTime: &pwdAt,
+			KeepSignedIn:     true,
+		}, true, &otpGen, "198.51.100.53", makeDataSkipBundle(t, owner, client, sec, settings, ref, pwdAt))
+		require.NoError(t, err)
+		require.NotNil(t, updated)
+		require.True(t, skipRes.Confirmed)
+
+		stored, err := database.GetUserSessionBySessionIdentifier(ctx, nil, existing.SessionIdentifier)
+		require.NoError(t, err)
+		assert.Equal(t, record.ACRLevel2Optional, stored.ACRLevel)
+		assert.Equal(t, "pwd "+oidc.AMRRememberedBrowser, stored.AuthMethods)
+		assert.True(t, stored.AuthTime.Equal(pwdAt))
+		assert.True(t, stored.PasswordAuthTime.Equal(pwdAt))
+		assert.True(t, stored.KeepSignedIn)
+		assert.Equal(t, otpGen, stored.OTPConfigGeneration)
+		assert.True(t, stored.RememberedBrowserManagementID.Valid)
+		assert.Equal(t, mgmtID, stored.RememberedBrowserManagementID.String)
+
+		// Rollback check: failing client write rolls back proof, promotion, and association together.
+		client2 := createEligibleAuthCodeRememberedBrowserClient(t, true)
+		existing2, _, err := mgr.StartNewUserSession(ctx, client.ID, usersession.Authentication{
+			UserID:           owner.ID,
+			AuthMethods:      oidc.AuthMethodPassword.String(),
+			ACRLevel:         record.ACRLevel1,
+			AuthTime:         &oldAt,
+			PasswordAuthTime: &oldAt,
+		}, owner.AuthStateGeneration, nil, usersession.Device{Identifier: "dev-skip-reuse-2"}, "198.51.100.54", nil, settings)
+		require.NoError(t, err)
+
+		injectedErr := fmt.Errorf("injected client write error")
+		failingMgr := usersession.NewManager(&failingCreateClientDatabase{Database: database, err: injectedErr})
+		_, failRes, err := failingMgr.BindUserSessionWithSkip(ctx, existing2.SessionIdentifier, client2.ID, usersession.Authentication{
+			UserID:           owner.ID,
+			AuthMethods:      oidc.AuthMethodPassword.String(),
+			ACRLevel:         record.ACRLevel2Optional,
+			AuthTime:         &pwdAt,
+			PasswordAuthTime: &pwdAt,
+			KeepSignedIn:     true,
+		}, true, &otpGen, "198.51.100.55", makeDataSkipBundle(t, owner, client2, sec, settings, ref, pwdAt))
+		require.ErrorIs(t, err, injectedErr)
+		assert.False(t, failRes.Confirmed)
+
+		afterRollback, err := database.GetUserSessionBySessionIdentifier(ctx, nil, existing2.SessionIdentifier)
+		require.NoError(t, err)
+		assert.Equal(t, record.ACRLevel1, afterRollback.ACRLevel)
+		assert.Equal(t, "pwd", afterRollback.AuthMethods)
+		assert.Equal(t, int64(0), afterRollback.OTPConfigGeneration)
+		assert.False(t, afterRollback.RememberedBrowserManagementID.Valid)
+	})
+
+	t.Run("revocation or policy disable between selection and bind declines without creating or mutating sessions", func(t *testing.T) {
+		now := time.Now().UTC().Truncate(time.Microsecond)
+		pwdAt := now.Add(-2 * time.Minute)
+		owner := createEligibleOTPUserOn(t, database)
+		settings := createRememberedBrowserSettings(t, true, 30)
+		client := createEligibleAuthCodeRememberedBrowserClient(t, true)
+		const mgmtID = "cc112233445566778899aabbccddeeff"
+
+		sec, ref, _ := seedEntryAndSelect(t, owner, client, settings, now, pwdAt, mgmtID)
+
+		// Revoke between selection and bind.
+		forgetRes, err := rememberedbrowser.ForgetOne(ctx, database, owner.ID, mgmtID)
+		require.NoError(t, err)
+		assert.True(t, forgetRes.Changed)
+
+		otpGen := owner.OTPConfigGeneration
+		sess, _, skipRes, err := mgr.StartNewUserSessionWithSkip(
+			ctx, client.ID,
+			usersession.Authentication{
+				UserID:           owner.ID,
+				AuthMethods:      oidc.AuthMethodPassword.String(),
+				ACRLevel:         record.ACRLevel2Optional,
+				AuthTime:         &pwdAt,
+				PasswordAuthTime: &pwdAt,
+			},
+			owner.AuthStateGeneration, &otpGen,
+			usersession.Device{Identifier: "dev-revoked-skip"}, "198.51.100.56", nil, settings,
+			makeDataSkipBundle(t, owner, client, sec, settings, ref, pwdAt),
+		)
+		require.ErrorIs(t, err, usersession.ErrRememberedBrowserSkipDeclined)
+		assert.Nil(t, sess)
+		assert.False(t, skipRes.Confirmed)
+
+		sessions, err := database.GetUserSessionsByUserID(ctx, nil, owner.ID)
+		require.NoError(t, err)
+		assert.Empty(t, sessions, "declined skip must create no session row")
+	})
+}
