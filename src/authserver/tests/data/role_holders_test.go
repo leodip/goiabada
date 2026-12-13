@@ -3,6 +3,7 @@ package datatests
 import (
 	"context"
 	"math"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -35,12 +36,16 @@ func TestGetRoleHoldersPaginated(t *testing.T) {
 	}
 	require.NoError(t, database.CreateRole(ctx, nil, otherRole))
 
-	newNamedUser := func(given, family string, enabled bool) *record.User {
+	userSeq := 0
+	newNamedUser := func(t *testing.T, given, family string, enabled bool) *record.User {
+		t.Helper()
+		userSeq++
+		seq := strconv.Itoa(userSeq)
 		u := &record.User{
 			Subject:    uuid.New().String(),
 			Enabled:    enabled,
-			Email:      prefix + "_" + strings.ToLower(given) + "_" + fake.LetterN(5) + "@example.com",
-			Username:   prefix + "_" + strings.ToLower(given) + "_" + fake.LetterN(4),
+			Email:      prefix + "_" + strings.ToLower(given) + "_" + seq + "@example.com",
+			Username:   prefix + "_" + strings.ToLower(given) + "_" + seq,
 			GivenName:  given,
 			FamilyName: family,
 		}
@@ -60,7 +65,8 @@ func TestGetRoleHoldersPaginated(t *testing.T) {
 		return c
 	}
 
-	newNamedGroup := func(ident, desc string) *record.Group {
+	newNamedGroup := func(t *testing.T, ident, desc string) *record.Group {
+		t.Helper()
 		g := &record.Group{
 			GroupIdentifier: prefix + "_" + ident,
 			Description:     desc,
@@ -73,19 +79,19 @@ func TestGetRoleHoldersPaginated(t *testing.T) {
 	// 1. Ana: holds role directly AND through groupAlpha AND through groupBeta (enabled)
 	// 2. Bo: holds role ONLY through groupAlpha (disabled)
 	// 3. Cora: holds role directly only (enabled)
-	userAna := newNamedUser("Ana", "Silva", true)
-	userBo := newNamedUser("Bo", "Lee", false)
-	userCora := newNamedUser("Cora", "Diaz", true)
-	userOther := newNamedUser("Zed", "Other", true)
+	userAna := newNamedUser(t, "Ana", "Silva", true)
+	userBo := newNamedUser(t, "Bo", "Lee", false)
+	userCora := newNamedUser(t, "Cora", "Diaz", true)
+	userOther := newNamedUser(t, "Zed", "Other", true)
 
 	// Groups (sorted by group_identifier ASC, id ASC):
 	// 1. alpha: has Ana, Bo, clientSync
 	// 2. beta: has Ana, clientSync
 	// 3. empty: has NO members at all, still listed as a holder!
-	groupAlpha := newNamedGroup("a_alpha", "Alpha team")
-	groupBeta := newNamedGroup("b_beta", "Beta team")
-	groupEmpty := newNamedGroup("c_empty", "Empty team")
-	groupOther := newNamedGroup("z_other", "Unrelated group")
+	groupAlpha := newNamedGroup(t, "a_alpha", "Alpha team")
+	groupBeta := newNamedGroup(t, "b_beta", "Beta team")
+	groupEmpty := newNamedGroup(t, "c_empty", "Empty team")
+	groupOther := newNamedGroup(t, "z_other", "Unrelated group")
 
 	// Clients (sorted by client_identifier ASC, id ASC):
 	// 1. a_disabled_public: disabled AND public (direct)
@@ -284,13 +290,13 @@ func TestGetRoleHoldersPaginated(t *testing.T) {
 
 	t.Run("user and group with colliding numeric IDs stay separate holders", func(t *testing.T) {
 		// Create users or groups until we have one user and one group sharing the exact same ID.
-		u := newNamedUser("Collide", "User", true)
-		g := newNamedGroup("collide_group", "Collide group")
-		for u.ID != g.ID {
+		u := newNamedUser(t, "Collide", "User", true)
+		g := newNamedGroup(t, "collide_group", "Collide group")
+		for step := 1; u.ID != g.ID; step++ {
 			if u.ID < g.ID {
-				u = newNamedUser("Collide", "User", true)
+				u = newNamedUser(t, "Collide", "User", true)
 			} else {
-				g = newNamedGroup("collide_group_"+fake.LetterN(4), "Collide group")
+				g = newNamedGroup(t, "collide_group_"+strconv.Itoa(step), "Collide group")
 			}
 		}
 		require.Equal(t, u.ID, g.ID)
