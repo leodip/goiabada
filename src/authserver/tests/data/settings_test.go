@@ -24,6 +24,10 @@ func TestCreateSettings(t *testing.T) {
 		KeepSignedIn:                              record.KeepSignedInNever,
 		KeepSignedInIdleTimeoutInSeconds:          86400,
 		KeepSignedInMaxLifetimeInSeconds:          604800,
+		// Off and 14 days, against the columns' defaults of on and 30, so reading back shows the
+		// insert wrote both columns.
+		RememberBrowserEnabled:      false,
+		RememberBrowserLifetimeDays: 14,
 		// Off, against the column's default of on, so reading it back shows the insert wrote it.
 		AccountDeletionEnabled:                  false,
 		IncludeOpenIDConnectClaimsInAccessToken: true,
@@ -88,6 +92,9 @@ func TestUpdateSettings(t *testing.T) {
 	settings.KeepSignedIn = record.KeepSignedInAlways
 	settings.KeepSignedInIdleTimeoutInSeconds = 172800
 	settings.KeepSignedInMaxLifetimeInSeconds = 1209600
+	// Flip from off/14 to on/60: reading back shows both the update and the read carry both columns.
+	settings.RememberBrowserEnabled = true
+	settings.RememberBrowserLifetimeDays = 60
 	// From off to on: read back as on, it shows both the update and the read carry the column.
 	settings.AccountDeletionEnabled = true
 	settings.IncludeOpenIDConnectClaimsInAccessToken = false
@@ -165,6 +172,8 @@ func createTestSettings(t *testing.T) *record.Settings {
 		KeepSignedIn:                              record.KeepSignedInNever,
 		KeepSignedInIdleTimeoutInSeconds:          86400,
 		KeepSignedInMaxLifetimeInSeconds:          604800,
+		RememberBrowserEnabled:                    false,
+		RememberBrowserLifetimeDays:               14,
 		AccountDeletionEnabled:                    false,
 		IncludeOpenIDConnectClaimsInAccessToken:   true,
 		IncludeOpenIDConnectClaimsInIDToken:       true,
@@ -234,6 +243,12 @@ func compareSettings(t *testing.T, expected, actual *record.Settings) {
 	}
 	if actual.KeepSignedInMaxLifetimeInSeconds != expected.KeepSignedInMaxLifetimeInSeconds {
 		t.Errorf("Expected KeepSignedInMaxLifetimeInSeconds %d, got %d", expected.KeepSignedInMaxLifetimeInSeconds, actual.KeepSignedInMaxLifetimeInSeconds)
+	}
+	if actual.RememberBrowserEnabled != expected.RememberBrowserEnabled {
+		t.Errorf("Expected RememberBrowserEnabled %v, got %v", expected.RememberBrowserEnabled, actual.RememberBrowserEnabled)
+	}
+	if actual.RememberBrowserLifetimeDays != expected.RememberBrowserLifetimeDays {
+		t.Errorf("Expected RememberBrowserLifetimeDays %d, got %d", expected.RememberBrowserLifetimeDays, actual.RememberBrowserLifetimeDays)
 	}
 	if actual.AccountDeletionEnabled != expected.AccountDeletionEnabled {
 		t.Errorf("Expected AccountDeletionEnabled %v, got %v", expected.AccountDeletionEnabled, actual.AccountDeletionEnabled)

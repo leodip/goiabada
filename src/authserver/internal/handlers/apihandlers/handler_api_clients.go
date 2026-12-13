@@ -986,7 +986,10 @@ func HandleClientCreatePost(
 			ConsentRequired:       false,
 			// The create request makes a confidential client, and a confidential client always
 			// remembers consent (#711 decision 4).
-			RememberConsent:                         true,
+			RememberConsent: true,
+			// Admin client creation defaults to allowing remembered browsers, even when the
+			// preference is dormant because authorization code flow is off (#1168 decision 2).
+			AllowRememberedBrowser:                  true,
 			Enabled:                                 true,
 			DefaultACRLevel:                         record.ACRLevel2Optional,
 			AuthorizationCodeEnabled:                req.AuthorizationCodeEnabled,

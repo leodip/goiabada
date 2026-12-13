@@ -182,6 +182,7 @@ func TestDCR_DefaultValues_Applied(t *testing.T) {
 	// consent screen's unverified marking and the refusal interstitial read (#108).
 	assert.True(t, client.ConsentRequired, "Self-registered clients require consent by default")
 	assert.True(t, client.CreatedViaDCR, "Self-registration is recorded in a column, not in the identifier prefix")
+	assert.False(t, client.AllowRememberedBrowser, "Self-registered clients start with remembered browser disallowed (#1168)")
 }
 
 // TestDCR_RedirectURI_Validation tests RFC 7591 §5 redirect URI validation
@@ -380,20 +381,45 @@ func TestDCR_TheAnswerDescribesTheStoredClient(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			resp := makeDCRRequest(t, oidc.DynamicClientRegistrationRequest{
-				RedirectURIs:            tc.redirectURIs,
-				TokenEndpointAuthMethod: tc.authMethod,
-				GrantTypes:              tc.grantTypes,
-				ClientName:              tc.name,
-			})
-			defer func() { _ = resp.Body.Close() }()
-			require.Equal(t, http.StatusCreated, resp.StatusCode)
+			reqMap := map[string]any{
+				"client_name": tc.name,
+				// Attempted opt-in via unsupported metadata: RFC 7591 section 2 ignores unknown
+				// metadata, never advertises the private policy choice in the response, and stores
+				// allow_remembered_browser false for both public and confidential registrations (#1168).
+				"allow_remembered_browser": true,
+				"allowRememberedBrowser":   true,
+			}
+			if len(tc.redirectURIs) > 0 {
+				reqMap["redirect_uris"] = tc.redirectURIs
+			}
+			if tc.authMethod != "" {
+				reqMap["token_endpoint_auth_method"] = tc.authMethod
+			}
+			if len(tc.grantTypes) > 0 {
+				reqMap["grant_types"] = tc.grantTypes
+			}
+			payload, err := json.Marshal(reqMap)
+			require.NoError(t, err)
 
-			var raw map[string]json.RawMessage
-			require.NoError(t, json.NewDecoder(resp.Body).Decode(&raw))
+			status, raw := postDCRBody(t, string(payload))
+			require.Equal(t, http.StatusCreated, status, "%v", raw)
 			assert.JSONEq(t, tc.wantGrantTypes, string(raw["grant_types"]))
 			require.Contains(t, raw, "response_types", "response_types is always present")
 			assert.JSONEq(t, tc.wantResponseTypes, string(raw["response_types"]))
+			assert.NotContains(t, raw, "allow_remembered_browser",
+				"DCR response must not advertise allow_remembered_browser")
+			assert.NotContains(t, raw, "allowRememberedBrowser",
+				"DCR response must not advertise allowRememberedBrowser")
+
+			var clientID string
+			require.NoError(t, json.Unmarshal(raw["client_id"], &clientID))
+			require.NotEmpty(t, clientID)
+			stored, err := database.GetClientByClientIdentifier(context.Background(), nil, clientID)
+			require.NoError(t, err)
+			require.NotNil(t, stored)
+			t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, stored.ID) })
+			assert.False(t, stored.AllowRememberedBrowser,
+				"self-registered client %q must stay strict even when registration attempts opt-in", tc.name)
 		})
 	}
 }

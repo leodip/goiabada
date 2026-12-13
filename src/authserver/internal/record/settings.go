@@ -39,6 +39,13 @@ type Settings struct {
 	// migration 000102 sets an existing row equal to its own regular idle timeout and maximum lifetime.
 	KeepSignedInIdleTimeoutInSeconds int `db:"keep_signed_in_idle_timeout_in_seconds"`
 	KeepSignedInMaxLifetimeInSeconds int `db:"keep_signed_in_max_lifetime_in_seconds"`
+	// RememberBrowserEnabled and RememberBrowserLifetimeDays store the deployment's remembered
+	// browser policy (#1168 decision 2). A new deployment is seeded with true and 30 days, and
+	// migration 000110 backfills existing rows to the same defaults. Lifetime bounds (1-90 days)
+	// are enforced in the application rather than by a database constraint so low-level writers
+	// of zero-valued settings continue to work.
+	RememberBrowserEnabled      bool `db:"remember_browser_enabled"`
+	RememberBrowserLifetimeDays int  `db:"remember_browser_lifetime_days"`
 	// AccountDeletionEnabled is whether users may delete their own account from their account
 	// pages (#783). Administrators delete any user whatever it says. Migration 000083 turns it on
 	// for an existing installation, as the seed does for a new one.

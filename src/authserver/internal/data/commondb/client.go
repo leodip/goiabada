@@ -21,7 +21,7 @@ var clientColumns = columnList{
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
 		"refresh_token_offline_max_lifetime_in_seconds, " +
 		"include_open_id_connect_claims_in_access_token, " +
-		"include_open_id_connect_claims_in_id_token, default_acr_level, brand_id, token_endpoint_auth_method",
+		"include_open_id_connect_claims_in_id_token, default_acr_level, brand_id, token_endpoint_auth_method, allow_remembered_browser",
 	mysql: "id, created_at, updated_at, client_identifier, client_secret_encrypted, description, " +
 		"website_url, privacy_policy_url, terms_of_service_url, display_name, enabled, " +
 		"consent_required, remember_consent, backchannel_logout_uri, " +
@@ -32,7 +32,7 @@ var clientColumns = columnList{
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
 		"refresh_token_offline_max_lifetime_in_seconds, " +
 		"include_open_id_connect_claims_in_access_token, " +
-		"include_open_id_connect_claims_in_id_token, default_acr_level, brand_id, token_endpoint_auth_method",
+		"include_open_id_connect_claims_in_id_token, default_acr_level, brand_id, token_endpoint_auth_method, allow_remembered_browser",
 	postgres: "id, created_at, updated_at, client_identifier, client_secret_encrypted, description, " +
 		"website_url, privacy_policy_url, terms_of_service_url, display_name, enabled, " +
 		"consent_required, remember_consent, backchannel_logout_uri, " +
@@ -43,7 +43,7 @@ var clientColumns = columnList{
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
 		"refresh_token_offline_max_lifetime_in_seconds, " +
 		"include_open_id_connect_claims_in_access_token, " +
-		"include_open_id_connect_claims_in_id_token, default_acr_level, brand_id, token_endpoint_auth_method",
+		"include_open_id_connect_claims_in_id_token, default_acr_level, brand_id, token_endpoint_auth_method, allow_remembered_browser",
 	mssql: "id, created_at, updated_at, client_identifier, client_secret_encrypted, description, " +
 		"website_url, privacy_policy_url, terms_of_service_url, display_name, enabled, " +
 		"consent_required, remember_consent, backchannel_logout_uri, " +
@@ -54,7 +54,7 @@ var clientColumns = columnList{
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
 		"refresh_token_offline_max_lifetime_in_seconds, " +
 		"include_open_id_connect_claims_in_access_token, " +
-		"include_open_id_connect_claims_in_id_token, default_acr_level, brand_id, token_endpoint_auth_method",
+		"include_open_id_connect_claims_in_id_token, default_acr_level, brand_id, token_endpoint_auth_method, allow_remembered_browser",
 }
 
 // qualifiedClientColumns is clientColumns named by table, for joins with tables that also carry
@@ -70,7 +70,7 @@ var qualifiedClientColumns = columnList{
 		"clients.token_expiration_in_seconds, clients.refresh_token_offline_idle_timeout_in_seconds, " +
 		"clients.refresh_token_offline_max_lifetime_in_seconds, " +
 		"clients.include_open_id_connect_claims_in_access_token, " +
-		"clients.include_open_id_connect_claims_in_id_token, clients.default_acr_level, clients.brand_id, clients.token_endpoint_auth_method",
+		"clients.include_open_id_connect_claims_in_id_token, clients.default_acr_level, clients.brand_id, clients.token_endpoint_auth_method, clients.allow_remembered_browser",
 	mysql: "clients.id, clients.created_at, clients.updated_at, clients.client_identifier, clients.client_secret_encrypted, clients.description, " +
 		"clients.website_url, clients.privacy_policy_url, clients.terms_of_service_url, clients.display_name, clients.enabled, " +
 		"clients.consent_required, clients.remember_consent, clients.backchannel_logout_uri, " +
@@ -81,7 +81,7 @@ var qualifiedClientColumns = columnList{
 		"clients.token_expiration_in_seconds, clients.refresh_token_offline_idle_timeout_in_seconds, " +
 		"clients.refresh_token_offline_max_lifetime_in_seconds, " +
 		"clients.include_open_id_connect_claims_in_access_token, " +
-		"clients.include_open_id_connect_claims_in_id_token, clients.default_acr_level, clients.brand_id, clients.token_endpoint_auth_method",
+		"clients.include_open_id_connect_claims_in_id_token, clients.default_acr_level, clients.brand_id, clients.token_endpoint_auth_method, clients.allow_remembered_browser",
 	postgres: "clients.id, clients.created_at, clients.updated_at, clients.client_identifier, clients.client_secret_encrypted, clients.description, " +
 		"clients.website_url, clients.privacy_policy_url, clients.terms_of_service_url, clients.display_name, clients.enabled, " +
 		"clients.consent_required, clients.remember_consent, clients.backchannel_logout_uri, " +
@@ -92,7 +92,7 @@ var qualifiedClientColumns = columnList{
 		"clients.token_expiration_in_seconds, clients.refresh_token_offline_idle_timeout_in_seconds, " +
 		"clients.refresh_token_offline_max_lifetime_in_seconds, " +
 		"clients.include_open_id_connect_claims_in_access_token, " +
-		"clients.include_open_id_connect_claims_in_id_token, clients.default_acr_level, clients.brand_id, clients.token_endpoint_auth_method",
+		"clients.include_open_id_connect_claims_in_id_token, clients.default_acr_level, clients.brand_id, clients.token_endpoint_auth_method, clients.allow_remembered_browser",
 	mssql: "clients.id, clients.created_at, clients.updated_at, clients.client_identifier, clients.client_secret_encrypted, clients.description, " +
 		"clients.website_url, clients.privacy_policy_url, clients.terms_of_service_url, clients.display_name, clients.enabled, " +
 		"clients.consent_required, clients.remember_consent, clients.backchannel_logout_uri, " +
@@ -103,7 +103,7 @@ var qualifiedClientColumns = columnList{
 		"clients.token_expiration_in_seconds, clients.refresh_token_offline_idle_timeout_in_seconds, " +
 		"clients.refresh_token_offline_max_lifetime_in_seconds, " +
 		"clients.include_open_id_connect_claims_in_access_token, " +
-		"clients.include_open_id_connect_claims_in_id_token, clients.default_acr_level, clients.brand_id, clients.token_endpoint_auth_method",
+		"clients.include_open_id_connect_claims_in_id_token, clients.default_acr_level, clients.brand_id, clients.token_endpoint_auth_method, clients.allow_remembered_browser",
 }
 
 // scanClient reads one row selected with clientColumns.
@@ -145,6 +145,7 @@ func scanClient(row rowScanner, client *record.Client) error {
 		&client.DefaultACRLevel,
 		&client.BrandID,
 		&client.TokenEndpointAuthMethod,
+		&client.AllowRememberedBrowser,
 	)
 }
 
@@ -161,8 +162,8 @@ var insertClient = statement{
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
 		"refresh_token_offline_max_lifetime_in_seconds, " +
 		"include_open_id_connect_claims_in_access_token, " +
-		"include_open_id_connect_claims_in_id_token, default_acr_level, brand_id, token_endpoint_auth_method) " +
-		"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		"include_open_id_connect_claims_in_id_token, default_acr_level, brand_id, token_endpoint_auth_method, allow_remembered_browser) " +
+		"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 	mysql: "INSERT INTO clients (created_at, updated_at, client_identifier, " +
 		"client_secret_encrypted, description, website_url, privacy_policy_url, " +
 		"terms_of_service_url, display_name, enabled, " +
@@ -175,8 +176,8 @@ var insertClient = statement{
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
 		"refresh_token_offline_max_lifetime_in_seconds, " +
 		"include_open_id_connect_claims_in_access_token, " +
-		"include_open_id_connect_claims_in_id_token, default_acr_level, brand_id, token_endpoint_auth_method) " +
-		"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		"include_open_id_connect_claims_in_id_token, default_acr_level, brand_id, token_endpoint_auth_method, allow_remembered_browser) " +
+		"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 	postgres: "INSERT INTO clients (created_at, updated_at, client_identifier, " +
 		"client_secret_encrypted, description, website_url, privacy_policy_url, " +
 		"terms_of_service_url, display_name, enabled, " +
@@ -189,9 +190,9 @@ var insertClient = statement{
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
 		"refresh_token_offline_max_lifetime_in_seconds, " +
 		"include_open_id_connect_claims_in_access_token, " +
-		"include_open_id_connect_claims_in_id_token, default_acr_level, brand_id, token_endpoint_auth_method) " +
+		"include_open_id_connect_claims_in_id_token, default_acr_level, brand_id, token_endpoint_auth_method, allow_remembered_browser) " +
 		"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, " +
-		"$21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35) RETURNING id",
+		"$21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36) RETURNING id",
 	mssql: "INSERT INTO clients (created_at, updated_at, client_identifier, " +
 		"client_secret_encrypted, description, website_url, privacy_policy_url, " +
 		"terms_of_service_url, display_name, enabled, " +
@@ -205,9 +206,9 @@ var insertClient = statement{
 		"refresh_token_offline_max_lifetime_in_seconds, " +
 		"include_open_id_connect_claims_in_access_token, " +
 		"include_open_id_connect_claims_in_id_token, " +
-		"default_acr_level, brand_id, token_endpoint_auth_method) OUTPUT INSERTED.id VALUES (@p1, @p2, @p3, " +
+		"default_acr_level, brand_id, token_endpoint_auth_method, allow_remembered_browser) OUTPUT INSERTED.id VALUES (@p1, @p2, @p3, " +
 		"@p4, @p5, @p6, @p7, @p8, @p9, @p10, @p11, @p12, @p13, @p14, @p15, @p16, @p17, @p18, @p19, @p20, " +
-		"@p21, @p22, @p23, @p24, @p25, @p26, @p27, @p28, @p29, @p30, @p31, @p32, @p33, @p34, @p35)",
+		"@p21, @p22, @p23, @p24, @p25, @p26, @p27, @p28, @p29, @p30, @p31, @p32, @p33, @p34, @p35, @p36)",
 }
 
 // updateClient writes the whole row but created_at, client_identifier,
@@ -231,7 +232,7 @@ var updateClient = statement{
 		"refresh_token_offline_idle_timeout_in_seconds = ?, " +
 		"refresh_token_offline_max_lifetime_in_seconds = ?, " +
 		"include_open_id_connect_claims_in_access_token = ?, " +
-		"include_open_id_connect_claims_in_id_token = ?, default_acr_level = ? WHERE id = ?",
+		"include_open_id_connect_claims_in_id_token = ?, default_acr_level = ?, allow_remembered_browser = ? WHERE id = ?",
 	mysql: "UPDATE clients SET updated_at = ?, client_secret_encrypted = ?, " +
 		"description = ?, website_url = ?, privacy_policy_url = ?, terms_of_service_url = ?, " +
 		"display_name = ?, enabled = ?, consent_required = ?, " +
@@ -242,7 +243,7 @@ var updateClient = statement{
 		"refresh_token_offline_idle_timeout_in_seconds = ?, " +
 		"refresh_token_offline_max_lifetime_in_seconds = ?, " +
 		"include_open_id_connect_claims_in_access_token = ?, " +
-		"include_open_id_connect_claims_in_id_token = ?, default_acr_level = ? WHERE id = ?",
+		"include_open_id_connect_claims_in_id_token = ?, default_acr_level = ?, allow_remembered_browser = ? WHERE id = ?",
 	postgres: "UPDATE clients SET updated_at = $1, " +
 		"client_secret_encrypted = $2, description = $3, website_url = $4, " +
 		"privacy_policy_url = $5, terms_of_service_url = $6, display_name = $7, " +
@@ -254,7 +255,7 @@ var updateClient = statement{
 		"refresh_token_offline_idle_timeout_in_seconds = $22, " +
 		"refresh_token_offline_max_lifetime_in_seconds = $23, " +
 		"include_open_id_connect_claims_in_access_token = $24, " +
-		"include_open_id_connect_claims_in_id_token = $25, default_acr_level = $26 WHERE id = $27",
+		"include_open_id_connect_claims_in_id_token = $25, default_acr_level = $26, allow_remembered_browser = $27 WHERE id = $28",
 	mssql: "UPDATE clients SET updated_at = @p1, " +
 		"client_secret_encrypted = @p2, description = @p3, website_url = @p4, " +
 		"privacy_policy_url = @p5, terms_of_service_url = @p6, " +
@@ -267,7 +268,7 @@ var updateClient = statement{
 		"refresh_token_offline_max_lifetime_in_seconds = @p23, " +
 		"include_open_id_connect_claims_in_access_token = @p24, " +
 		"include_open_id_connect_claims_in_id_token = @p25, " +
-		"default_acr_level = @p26 WHERE id = @p27",
+		"default_acr_level = @p26, allow_remembered_browser = @p27 WHERE id = @p28",
 }
 
 // setClientIdentifier writes a client's identifier; see SetClientIdentifier.
@@ -406,7 +407,7 @@ func (d *Database) CreateClient(ctx context.Context, tx *sql.Tx, client *record.
 		client.ResourceOwnerPasswordCredentialsEnabled, client.TokenExpirationInSeconds,
 		client.RefreshTokenOfflineIdleTimeoutInSeconds, client.RefreshTokenOfflineMaxLifetimeInSeconds,
 		client.IncludeOpenIDConnectClaimsInAccessToken, client.IncludeOpenIDConnectClaimsInIDToken,
-		client.DefaultACRLevel, client.BrandID, client.TokenEndpointAuthMethod)
+		client.DefaultACRLevel, client.BrandID, client.TokenEndpointAuthMethod, client.AllowRememberedBrowser)
 	if err != nil {
 		client.CreatedAt = originalCreatedAt
 		client.UpdatedAt = originalUpdatedAt
@@ -435,7 +436,7 @@ func (d *Database) UpdateClient(ctx context.Context, tx *sql.Tx, client *record.
 		client.PKCERequired, client.ImplicitGrantEnabled, client.ResourceOwnerPasswordCredentialsEnabled,
 		client.TokenExpirationInSeconds, client.RefreshTokenOfflineIdleTimeoutInSeconds,
 		client.RefreshTokenOfflineMaxLifetimeInSeconds, client.IncludeOpenIDConnectClaimsInAccessToken,
-		client.IncludeOpenIDConnectClaimsInIDToken, client.DefaultACRLevel,
+		client.IncludeOpenIDConnectClaimsInIDToken, client.DefaultACRLevel, client.AllowRememberedBrowser,
 		client.ID)
 	if err != nil {
 		client.UpdatedAt = originalUpdatedAt

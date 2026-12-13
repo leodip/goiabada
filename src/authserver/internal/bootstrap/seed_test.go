@@ -125,6 +125,10 @@ func assertSeeded(t *testing.T, db *seedDB, cfg Config) string {
 		"a new installation starts kept sessions at a 7-day idle timeout (#1107 decision 4)")
 	assert.Equal(t, 2592000, settings.KeepSignedInMaxLifetimeInSeconds,
 		"a new installation starts kept sessions at a 30-day maximum lifetime (#1107 decision 4)")
+	assert.True(t, settings.RememberBrowserEnabled,
+		"a new installation enables remembered browser by default (#1168 decision 2)")
+	assert.Equal(t, 30, settings.RememberBrowserLifetimeDays,
+		"a new installation defaults remembered browser lifetime to 30 days (#1168 decision 2)")
 	assert.True(t, settings.AccountDeletionEnabled,
 		"a new installation lets users delete their own account, as migration 000083 gives an existing one (#783)")
 	assert.Equal(t, record.PasswordPolicyNist, settings.PasswordPolicy,
@@ -154,6 +158,8 @@ func assertSeeded(t *testing.T, db *seedDB, cfg Config) string {
 		"the admin console's client is seeded allowed to request the administrative scopes, so what the API answers agrees with what the server does (#499)")
 	assert.True(t, client.RememberConsent,
 		"the admin console's client is confidential, and a confidential client is seeded remembering consent, as migration 000080 sets it on an upgraded installation (#711)")
+	assert.True(t, client.AllowRememberedBrowser,
+		"a freshly seeded admin console client allows remembered browsers by default (#1168 decision 2)")
 	secret, err := testDataCipher.Decrypt(client.ClientSecretEncrypted)
 	require.NoError(t, err)
 

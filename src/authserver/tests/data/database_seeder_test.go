@@ -280,6 +280,49 @@ func TestSeed_FreshInstallation(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, groupLinks)
 	})
+
+	t.Run("remember-browser defaults and subsequent bootstrap preservation", func(t *testing.T) {
+		settings, err := h.DB.GetSettingsByID(ctx, nil, 1)
+		require.NoError(t, err)
+		require.NotNil(t, settings)
+		assert.Truef(t, settings.RememberBrowserEnabled,
+			"fresh installation must enable remembered browser by default on %s", dbType())
+		assert.Equalf(t, 30, settings.RememberBrowserLifetimeDays,
+			"fresh installation must default remembered browser lifetime to 30 days on %s", dbType())
+
+		consoleClient, err := h.DB.GetClientByClientIdentifier(ctx, nil, builtin.AdminConsoleClientIdentifier)
+		require.NoError(t, err)
+		require.NotNil(t, consoleClient)
+		assert.Truef(t, consoleClient.AllowRememberedBrowser,
+			"freshly seeded admin console client must default allow_remembered_browser to true on %s", dbType())
+
+		// Operator changes both deployment policy and console participation; rerunning bootstrap
+		// on a seeded database must preserve every change.
+		settings.RememberBrowserEnabled = false
+		settings.RememberBrowserLifetimeDays = 14
+		require.NoError(t, h.DB.UpdateSettings(ctx, nil, settings))
+
+		consoleClient.AllowRememberedBrowser = false
+		require.NoError(t, h.DB.UpdateClient(ctx, nil, consoleClient))
+
+		rerunOutcome, err := bootstrap.Run(ctx, h.DB, dataCipher, seedConfig(givenEmail))
+		require.NoError(t, err, "rerunning bootstrap on an already-seeded deployment must succeed")
+		require.Equal(t, bootstrap.Continue, rerunOutcome)
+
+		settingsAfter, err := h.DB.GetSettingsByID(ctx, nil, 1)
+		require.NoError(t, err)
+		require.NotNil(t, settingsAfter)
+		assert.Falsef(t, settingsAfter.RememberBrowserEnabled,
+			"rerunning bootstrap must preserve remember_browser_enabled on %s", dbType())
+		assert.Equalf(t, 14, settingsAfter.RememberBrowserLifetimeDays,
+			"rerunning bootstrap must preserve remember_browser_lifetime_days on %s", dbType())
+
+		consoleAfter, err := h.DB.GetClientByClientIdentifier(ctx, nil, builtin.AdminConsoleClientIdentifier)
+		require.NoError(t, err)
+		require.NotNil(t, consoleAfter)
+		assert.Falsef(t, consoleAfter.AllowRememberedBrowser,
+			"rerunning bootstrap must preserve admin console allow_remembered_browser on %s", dbType())
+	})
 }
 
 var errSeedFault = errors.New("injected seed failure")
