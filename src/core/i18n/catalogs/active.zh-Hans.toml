@@ -641,6 +641,7 @@
 "adminconsole.sign_in_error.step_up_retry.body" = "此页面需要重新登录，自动跳转已停止以避免循环。请尝试重新登录，或返回首页。"
 "adminconsole.sign_in_error.try_again" = "重新登录"
 "adminconsole.step_up.signed_in_again" = "您已重新登录。请检查当前信息，重新输入所需更改并再次提交操作。"
+"adminconsole.step_up.required" = "请重新登录以继续。"
 
 # The admin API refused the console's access token (#427 decision 17): the home page's one-time
 # notice, and the description an AJAX request is answered with.

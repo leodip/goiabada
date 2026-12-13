@@ -622,6 +622,7 @@
 "adminconsole.sign_in_error.step_up_retry.body" = "Halaman ini memerlukan proses masuk baru, dan pengalihan otomatis dihentikan untuk menghindari pengulangan. Coba masuk lagi atau kembali ke beranda."
 "adminconsole.sign_in_error.try_again" = "Masuk lagi"
 "adminconsole.step_up.signed_in_again" = "Anda telah masuk lagi. Tinjau detail saat ini, masukkan kembali perubahan apa pun, lalu kirimkan tindakan lagi."
+"adminconsole.step_up.required" = "Masuk lagi untuk melanjutkan."
 
 # The admin API refused the console's access token (#427 decision 17): the home page's one-time
 # notice, and the description an AJAX request is answered with.

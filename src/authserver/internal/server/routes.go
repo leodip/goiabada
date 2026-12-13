@@ -716,18 +716,27 @@ func (s *Server) initRoutes(branches appBranches) {
 		// the password and OTP changes below (#404). Past the password it mails a verification code
 		// to whatever address the user asks for at once, whatever the resend cooldown, so every
 		// change counts on the account first, and a request that tier refuses never reaches the
-		// password check (#683, #947 decision 7).
-		r.With(rateLimiter.LimitAccountEmailChange, rateLimiter.LimitAccountPassword).Put("/email",
+		// password check (#683, #947 decision 7). RequireNoRememberedBrowser sits behind the
+		// limiters so 429 precedence stays intact while a marked grant is challenged before
+		// password checks, failure charges, pending changes or outgoing mail (#1171 decision 3).
+		r.With(rateLimiter.LimitAccountEmailChange, rateLimiter.LimitAccountPassword,
+			apiBearer.RequireNoRememberedBrowser()).Put("/email",
 			apihandlers.HandleAccountEmailPut(httpHelper, s.database, emailValidator, emailSender, auditLogger, rateLimiter, s.dataCipher, adminConsoleBaseURL))
 		// Cancelling a pending email change asks for no password, mails nothing and works even
-		// while email is off (#947 decisions 5 and 16).
-		r.Delete("/email/pending", apihandlers.HandleAccountEmailPendingDelete(s.database, auditLogger))
+		// while email is off (#947 decisions 5 and 16), but still requires an unmarked grant
+		// (#1171 decision 3).
+		r.With(apiBearer.RequireNoRememberedBrowser()).Delete("/email/pending",
+			apihandlers.HandleAccountEmailPendingDelete(s.database, auditLogger))
 		// The send counts every request on the account, beside its own five minute resend cooldown:
 		// the account chooses the address it mails, so each send is a mail to any address (#404).
-		r.With(rateLimiter.LimitEmailVerificationSend).Post("/email/verification/send",
+		// RequireNoRememberedBrowser sits behind the limiter so 429 precedence stays intact (#1171
+		// decision 3).
+		r.With(rateLimiter.LimitEmailVerificationSend, apiBearer.RequireNoRememberedBrowser()).Post("/email/verification/send",
 			apihandlers.HandleAccountEmailVerificationSendPost(httpHelper, s.database, emailSender, auditLogger, s.dataCipher, adminConsoleBaseURL))
-		// The verification check counts failures only, in a bucket of its own.
-		r.With(rateLimiter.LimitEmailVerification).Post("/email/verification",
+		// The verification check counts failures only, in a bucket of its own; step-up runs
+		// behind the limiter before checking codes, charging failures or moving the address (#1171
+		// decision 3).
+		r.With(rateLimiter.LimitEmailVerification, apiBearer.RequireNoRememberedBrowser()).Post("/email/verification",
 			apihandlers.HandleAccountEmailVerificationPost(s.database, auditLogger, rateLimiter, s.dataCipher, notifier))
 		r.Put("/phone", apihandlers.HandleAccountPhonePut(s.database, phoneValidator, auditLogger))
 		r.Put("/address", apihandlers.HandleAccountAddressPut(s.database, addressValidator, auditLogger))
@@ -770,7 +779,12 @@ func (s *Server) initRoutes(branches appBranches) {
 		// first, so another client's token spends nothing. The deletion checks the password and a
 		// code, so it spends the bucket the changes above share; it sends one notice, and only when
 		// it succeeds, so it takes no account_credential_change (decision 4).
-		r.With(apiBearer.RequireAdminConsoleClient(), rateLimiter.LimitAccountPassword).Post("/deletion",
+		// RequireNoRememberedBrowser sits behind the client guard and failure-bucket check so
+		// CLIENT_NOT_ALLOWED and 429 precedence stay intact while a marked grant is challenged
+		// before reading credentials, claiming recovery codes or deleting the account (#1171
+		// decision 3).
+		r.With(apiBearer.RequireAdminConsoleClient(), rateLimiter.LimitAccountPassword,
+			apiBearer.RequireNoRememberedBrowser()).Post("/deletion",
 			apihandlers.HandleAccountDeletionPost(s.database, auditLogger, rateLimiter, s.dataCipher, notifier, logoutTokens))
 		// The download of the account's own data answers only the admin console's own client, then
 		// only a sign-in within the last five minutes at urn:goiabada:level2_optional or above, with

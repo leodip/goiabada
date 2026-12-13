@@ -7399,6 +7399,14 @@ paths:
         is submitted. The operation is also limited to 5 requests per hour per account, answered
         429, whatever the address and whether or not the password was right, and whether or not
         the rate limiter (GOIABADA_AUTHSERVER_RATELIMITER_ENABLED) is on.
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"` before credentials are
+        checked or any email is sent. Refreshing the original grant does not satisfy the challenge:
+        obtain a new authorization grant with `prompt=login` and those `acr_values`, then ask the
+        user to confirm the change again. This check imposes no age limit on ordinary unmarked
+        grants.
       operationId: updateAccountEmail
       requestBody:
         required: true
@@ -7416,7 +7424,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -7448,6 +7456,13 @@ paths:
         When no pending email change is active (including one that has lapsed after 24 hours),
         answers 200 with the user as stored and changes nothing, leaving any verification code
         waiting for the current address in place.
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"` before cancelling any
+        pending change. Refreshing the original grant does not satisfy the challenge: obtain a new
+        authorization grant with `prompt=login` and those `acr_values`, then ask the user to confirm
+        the action again. This check imposes no age limit on ordinary unmarked grants.
       operationId: deleteAccountPendingEmail
       responses:
         '200':
@@ -7459,7 +7474,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -7498,6 +7513,13 @@ paths:
         `SMTP_NOT_ENABLED`. The operation is also limited to 5 requests per hour per account,
         answered 429, whether or not the rate limiter (GOIABADA_AUTHSERVER_RATELIMITER_ENABLED)
         is on.
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"` before issuing or mailing
+        any code. Refreshing the original grant does not satisfy the challenge: obtain a new
+        authorization grant with `prompt=login` and those `acr_values`, then ask the user to confirm
+        the action again. This check imposes no age limit on ordinary unmarked grants.
       operationId: sendAccountEmailVerification
       responses:
         '200':
@@ -7509,7 +7531,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -7547,6 +7569,13 @@ paths:
         address verified; if the current address is already verified, answers 200 with the user as
         stored. Requires SMTP to be enabled; while SMTP is off, answers 400 with error_code
         `SMTP_NOT_ENABLED`.
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"` before checking the code or
+        updating the account. Refreshing the original grant does not satisfy the challenge: obtain a
+        new authorization grant with `prompt=login` and those `acr_values`, then ask the user to
+        confirm the action again. This check imposes no age limit on ordinary unmarked grants.
       operationId: verifyAccountEmail
       requestBody:
         required: true
@@ -7564,7 +7593,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
@@ -7939,6 +7968,14 @@ paths:
         A wrong password, authenticator code or recovery code counts against the `account_password`
         rate limit, shared with the account's password, two-factor and email changes and new sets
         of recovery codes.
+
+        A console token whose `amr` claim carries `remembered_browser` or a malformed value is
+        refused with 401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge
+        naming `acr_values="urn:goiabada:level2_optional"` and `max_age="300"` before credentials
+        are checked or the account is deleted. Refreshing the original grant does not satisfy the
+        challenge: obtain a new authorization grant with `prompt=login` and those `acr_values`,
+        then ask the user to confirm the deletion again. This check imposes no age limit on
+        ordinary unmarked grants.
       operationId: deleteAccount
       requestBody:
         required: true
@@ -7956,7 +7993,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':

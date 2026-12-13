@@ -656,6 +656,7 @@
 "adminconsole.sign_in_error.step_up_retry.body" = "Ta strona wymaga ponownego logowania, a automatyczne przekierowanie zostało zatrzymane, aby uniknąć pętli. Spróbuj zalogować się ponownie lub wróć na stronę główną."
 "adminconsole.sign_in_error.try_again" = "Zaloguj się ponownie"
 "adminconsole.step_up.signed_in_again" = "Zalogowano ponownie. Sprawdź bieżące dane, wprowadź ewentualne zmiany jeszcze raz i ponownie prześlij akcję."
+"adminconsole.step_up.required" = "Zaloguj się ponownie, aby kontynuować."
 
 # The admin API refused the console's access token (#427 decision 17): the home page's one-time
 # notice, and the description an AJAX request is answered with.

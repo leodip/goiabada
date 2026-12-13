@@ -136,10 +136,12 @@ func IsSessionEnded(err error) bool {
 // call is still answered by its own checks.
 //
 // The page in front of a guarded operation checks it before handing the error to a classifier and
-// hands off to HandleStepUpRedirect, which binds the sign-in to the current verified subject and
-// sends the browser through the console's sign-in with prompt=login and StepUpACRValues, as the
-// Your data page does. Only the page knows its canonical return path, so the classifiers answer an
-// unhandled refusal as the page's own fault, with the 500 writer (stepUpUnhandled).
+// hands off to HandleStepUpRedirect (for navigations and form posts) or HandleStepUpJSON (for page
+// scripts, which answer 403 JSON carrying step_up_required and redirectUrl), binding the sign-in
+// to the current verified subject and sending the browser through the console's sign-in with
+// prompt=login and StepUpACRValues, as the Your data page does. Only the page knows its canonical
+// return path, so the classifiers answer an unhandled refusal as the page's own fault, with the
+// 500 writer (stepUpUnhandled).
 func IsStepUpRequired(err error) bool {
 	var apiErr *apiclient.APIError
 	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusUnauthorized && apiErr.Code == stepUpRequiredCode

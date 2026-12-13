@@ -628,6 +628,7 @@
 "adminconsole.sign_in_error.step_up_retry.body" = "Questa pagina richiede un nuovo accesso e il reindirizzamento automatico si è fermato per evitare un ciclo. Prova ad accedere di nuovo o torna alla home."
 "adminconsole.sign_in_error.try_again" = "Accedi di nuovo"
 "adminconsole.step_up.signed_in_again" = "Hai effettuato di nuovo l'accesso. Verifica i dettagli attuali, reinserisci eventuali modifiche e invia di nuovo l'azione."
+"adminconsole.step_up.required" = "Accedi di nuovo per continuare."
 
 # The admin API refused the console's access token (#427 decision 17): the home page's one-time
 # notice, and the description an AJAX request is answered with.

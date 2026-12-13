@@ -624,6 +624,7 @@
 "adminconsole.sign_in_error.step_up_retry.body" = "Diese Seite erfordert eine erneute Anmeldung, und die automatische Weiterleitung wurde beendet, um eine Schleife zu vermeiden. Melden Sie sich erneut an oder kehren Sie zur Startseite zurück."
 "adminconsole.sign_in_error.try_again" = "Erneut anmelden"
 "adminconsole.step_up.signed_in_again" = "Sie haben sich erneut angemeldet. Prüfen Sie die aktuellen Angaben, geben Sie eventuelle Änderungen erneut ein und senden Sie die Aktion erneut ab."
+"adminconsole.step_up.required" = "Melden Sie sich erneut an, um fortzufahren."
 
 # The admin API refused the console's access token (#427 decision 17): the home page's one-time
 # notice, and the description an AJAX request is answered with.

@@ -157,7 +157,7 @@ func TestAccountEmailPages_AbsentSettingsAreAnsweredWithTheSentinel(t *testing.T
 		{
 			name: "HandleEmailPost",
 			build: func(h *handlersmocks.HTTPHelper) http.HandlerFunc {
-				return HandleEmailPost(h, settingsCarrierAPIClient{}, consoleBaseURL)
+				return HandleEmailPost(h, settingsCarrierAPIClient{}, &signInRecorder{}, consoleBaseURL)
 			},
 			request: handlertest.Request(http.MethodPost, "/account/email", handlertest.WithAccessToken(),
 				handlertest.WithForm(url.Values{"email": {"new@example.com"}, "emailConfirmation": {"new@example.com"}})),
@@ -165,7 +165,7 @@ func TestAccountEmailPages_AbsentSettingsAreAnsweredWithTheSentinel(t *testing.T
 		{
 			name: "HandleEmailPendingCancelPost",
 			build: func(h *handlersmocks.HTTPHelper) http.HandlerFunc {
-				return HandleEmailPendingCancelPost(h, newFlashTestStore(), settingsCarrierAPIClient{}, consoleBaseURL)
+				return HandleEmailPendingCancelPost(h, newFlashTestStore(), settingsCarrierAPIClient{}, &signInRecorder{}, consoleBaseURL)
 			},
 			request: handlertest.Request(http.MethodPost, "/account/email-cancel-pending", handlertest.WithAccessToken()),
 		},
@@ -181,7 +181,7 @@ func TestAccountEmailPages_AbsentSettingsAreAnsweredWithTheSentinel(t *testing.T
 			build: func(h *handlersmocks.HTTPHelper) http.HandlerFunc {
 				return HandleEmailVerificationPost(h, newFlashTestStore(), verificationRefusingAPIClient{
 					err: &apiclient.APIError{Code: "INVALID_OR_EXPIRED_VERIFICATION_CODE", Message: "Expired.", StatusCode: http.StatusBadRequest},
-				}, consoleBaseURL)
+				}, &signInRecorder{}, consoleBaseURL)
 			},
 			request: handlertest.Request(http.MethodPost, "/account/email-verification",
 				handlertest.WithAccessToken(), verificationForm),
@@ -191,7 +191,7 @@ func TestAccountEmailPages_AbsentSettingsAreAnsweredWithTheSentinel(t *testing.T
 			build: func(h *handlersmocks.HTTPHelper) http.HandlerFunc {
 				return HandleEmailVerificationPost(h, newFlashTestStore(), verificationRefusingAPIClient{
 					err: &apiclient.APIError{Code: "SOMETHING_ELSE", Message: "No.", StatusCode: http.StatusBadRequest},
-				}, consoleBaseURL)
+				}, &signInRecorder{}, consoleBaseURL)
 			},
 			request: handlertest.Request(http.MethodPost, "/account/email-verification",
 				handlertest.WithAccessToken(), verificationForm),

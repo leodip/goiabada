@@ -1503,7 +1503,17 @@ have plain names, which section 2.2.2 allows.
     credentials. The credentials are checked against the first read of the user, so the row read
     under the deletion's lock must still hold the same password hash and, while two-factor is on,
     the authenticator generation the code was accepted for; a recovery code is claimed in the
-    deletion's transaction (#783).
+    deletion's transaction (#783). `RequireNoRememberedBrowser` sits behind
+    `RequireAdminConsoleClient` and `LimitAccountPassword` so `CLIENT_NOT_ALLOWED` and 429
+    precedence stay intact while a remembered-browser or malformed-`amr` grant is challenged before
+    reading credentials, claiming recovery codes or deleting the account (#1171 decision 3).
+  - The account email lifecycle (`PUT /api/v1/account/email`, `DELETE /api/v1/account/email/pending`,
+    `POST /api/v1/account/email/verification/send`, and `POST /api/v1/account/email/verification`)
+    also mounts `RequireNoRememberedBrowser` behind each route's existing limiters
+    (`LimitAccountEmailChange` + `LimitAccountPassword`, `LimitEmailVerificationSend`,
+    `LimitEmailVerification`) so all-request charges and 429 precedence stay intact while marked
+    grants are challenged before verifying passwords or codes, charging failure buckets, writing
+    pending changes, sending mail or auditing (#1171 decision 3).
   - `GET /api/v1/account/otp/enrollment` mounts `RequireAdminConsoleClient` then
     `RequireNoRememberedBrowser`, and `PUT /api/v1/account/otp` runs `RequireAdminConsoleClient`
     from its handler over an enable alone once the body parses, followed immediately by
@@ -1519,11 +1529,19 @@ have plain names, which section 2.2.2 allows.
     password failure charges. `GET /api/v1/account/otp/recovery-codes` stays open under existing
     rules (#1171 decision 3).
   - In the admin console, `HandleChangePasswordPost` (`/account/change-password`), `HandleOTPGet`
-    (on `GetAccountOTPEnrollment`) and `HandleOTPPost` (on enable, disable, new recovery codes, and
-    blank-code enrollment redraws) check `render.IsStepUpRequired` before the API error classifier
-    and hand off to `render.HandleStepUpRedirect`, discarding submitted credentials and returning to
-    the canonical GET page with `?signed_in_again=1` so the user reviews the page and submits again
-    with existing confirmations intact (#1171 decisions 5 and 9).
+    (on `GetAccountOTPEnrollment`), `HandleOTPPost` (on enable, disable, new recovery codes, and
+    blank-code enrollment redraws), `HandleEmailPost` (`/account/email`),
+    `HandleEmailPendingCancelPost` (`/account/email-cancel-pending`, returning to the originating
+    `/account/email-verification` while SMTP is on or `/account/email` otherwise),
+    `HandleEmailVerificationPost` (`/account/email-verification`), and `HandleDeleteAccountPost`
+    (`/account/delete`) check `render.IsStepUpRequired` before the API error classifier and hand
+    off to `render.HandleStepUpRedirect`, discarding submitted inputs and returning to the canonical
+    GET page with `?signed_in_again=1` so the user reviews the page and submits again with existing
+    confirmations intact (#1171 decisions 5 and 9). Scripted requests such as
+    `HandleEmailSendVerificationPost` (`/account/email-send-verification`) hand off to
+    `render.HandleStepUpJSON`, which sets the same sealed handshake cookie and answers 403 JSON
+    with `error="step_up_required"`, localized `error_description` (`adminconsole.step_up.required`)
+    and `redirectUrl` for full-page navigation (#1171 decision 6).
   - `GET /api/v1/account/export` mounts `RequireAdminConsoleClient`, then
     `RequireRecentAuthentication(300s, urn:goiabada:level2_optional)`, then the `account_export`
     tier (5 an hour per token user, every request counted), so a request either guard refuses

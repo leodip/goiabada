@@ -100,14 +100,21 @@ and `RequiresAbilities` answer an authenticated refusal with `render.ForbiddenEr
 whose session has no tokens with `render.SessionEndedError` instead of a redirect `fetch` cannot
 follow, and follows that `session_ended` code with `goToSessionEnded`.
 The one exception is the brand editor's live check of a custom palette in `pages/brand-palette.js`,
-which runs in the background while the colors are edited: on `session_ended`, as on a network
-failure, it says the colors could not be checked and stays on the unsaved form, whose save then
-meets the ended sign-in (#815 decision 6). Every fetch site sends `scriptRequestHeaders` and tests
-for `isSessionEnded`, every one but the live check follows it with `goToSessionEnded`, and the live
-check never calls `goToSessionEnded`. Which of the two kinds of writer a
+which runs in the background while the colors are edited: on `session_ended` or `step_up_required`,
+as on a network failure, it says the colors could not be checked and stays on the unsaved form,
+whose save then meets the ended sign-in or step-up challenge (#815 decision 6, #1171 decision 6).
+Every fetch site sends `scriptRequestHeaders` and tests for `isSessionEnded`, every one but the
+live check follows it with `goToSessionEnded`, and the live check never calls `goToSessionEnded`.
+Every fetch site outside the live check (`utils.js`'s `sendAjaxRequest`, `image-upload.js`'s upload
+and delete, and `pages/brand-assets.js`'s upload) also checks `isStepUpRequired(response.status, data)`
+for HTTP 403 + `error="step_up_required"`, navigates the full page once to the validated `http(s)`
+`redirectUrl` via `goToStepUp` (suppressing success callbacks and replays), and fails visibly on
+unusable answers (#1171 decision 6). Which of the two kinds of writer a
 handler picks is the only decision it makes about an `apiClient` failure — except on step-up-guarded
 operations, which check `render.IsStepUpRequired` first and delegate to `render.HandleStepUpRedirect`
-before calling a classifier (#782, #1171): `HandleAPIError`,
+(for navigations and form posts) or `render.HandleStepUpJSON` (for scripted JSON routes, answering
+403 JSON with `error="step_up_required"`, localized `error_description` and `redirectUrl`) before
+calling a classifier (#782, #1171): `HandleAPIError`,
 `HandleAPIErrorWithCallback` and `HandleAPIErrorJSON` turn the auth server's status into the
 console's, so a guard forwards the error to a classifier rather than answering one itself or catching
 every status as a rejected value (#279). In the auth server the type makes the

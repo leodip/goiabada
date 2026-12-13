@@ -637,6 +637,7 @@
 "adminconsole.sign_in_error.step_up_retry.body" = "このページを開くには新しいログインが必要であり、繰り返しを防ぐため自動リダイレクトを停止しました。もう一度ログインするか、ホームに戻ってください。"
 "adminconsole.sign_in_error.try_again" = "もう一度ログイン"
 "adminconsole.step_up.signed_in_again" = "再度ログインしました。現在の内容を確認し、変更をもう一度入力してから送信してください。"
+"adminconsole.step_up.required" = "続行するにはもう一度ログインしてください。"
 
 # The admin API refused the console's access token (#427 decision 17): the home page's one-time
 # notice, and the description an AJAX request is answered with.

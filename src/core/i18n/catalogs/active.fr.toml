@@ -625,6 +625,7 @@
 "adminconsole.sign_in_error.step_up_retry.body" = "Cette page nécessite une nouvelle connexion, et la redirection automatique s’est arrêtée pour éviter une boucle. Essayez de vous reconnecter ou retournez à la page d’accueil."
 "adminconsole.sign_in_error.try_again" = "Vous reconnecter"
 "adminconsole.step_up.signed_in_again" = "Vous vous êtes reconnecté. Vérifiez les informations actuelles, saisissez de nouveau vos modifications et validez l’action à nouveau."
+"adminconsole.step_up.required" = "Reconnectez-vous pour continuer."
 
 # The admin API refused the console's access token (#427 decision 17): the home page's one-time
 # notice, and the description an AJAX request is answered with.

@@ -2,6 +2,7 @@ package render_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -19,6 +20,7 @@ import (
 	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/errs"
+	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/logging/logtest"
 	"github.com/leodip/goiabada/core/oauth"
 )
@@ -203,4 +205,95 @@ func TestHandleStepUpRedirect_PreparerFailureAnswers500(t *testing.T) {
 
 	require.ErrorIs(t, answered, sealErr)
 	assert.Empty(t, rec.Header().Get("Location"))
+}
+
+func TestHandleStepUpJSON_Writes403JSONWithCookieAndRedirectUrl(t *testing.T) {
+	httpHelper := handlersmocks.NewHTTPHelper(t)
+	preparer := &recordingStepUpPreparer{}
+	req := stepUpRequest(http.MethodPost, "/account/email-send-verification", "sub-123",
+		&api.PublicSettingsResponse{AdminConsoleScopes: abilities.AdminAPIScopes()}, true)
+	req = req.WithContext(i18n.WithLocale(req.Context(), true, "pt-BR"))
+	rec := httptest.NewRecorder()
+
+	render.HandleStepUpJSON(httpHelper, rec, req, preparer, "https://console.example.test/", "/account/email-verification")
+
+	assert.Equal(t, http.StatusForbidden, rec.Code)
+	assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+	assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+	assert.Equal(t, "no-cache", rec.Header().Get("Pragma"))
+
+	cookies := rec.Result().Cookies()
+	require.Len(t, cookies, 1)
+	assert.Equal(t, oauthclient.SignInHandshakeCookie, cookies[0].Name)
+
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	assert.Equal(t, map[string]any{
+		"error":             "step_up_required",
+		"error_description": "Entre novamente para continuar.",
+		"redirectUrl":       "https://auth.example.test/auth/authorize?state=prepared",
+	}, body, "must carry redirectUrl alone (no redirect_url alias) with localized error_description")
+
+	assert.Equal(t, 1, preparer.calls)
+	assert.Equal(t, "https://console.example.test/account/email-verification?signed_in_again=1", preparer.redirectBack)
+	assert.Equal(t, oauthclient.SignInOptions{
+		Prompt:          "login",
+		ACRValues:       "urn:goiabada:level2_optional",
+		ExpectedSubject: "sub-123",
+	}, preparer.options)
+	assert.True(t, preparer.sawSafeMode)
+}
+
+func TestHandleStepUpJSON_RefusesMissingSubjectUnsafeReturnAndPreparerFailure(t *testing.T) {
+	t.Run("missing verified subject answers 400 JSON without 500", func(t *testing.T) {
+		logtest.CaptureSlog(t)
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		var answered error
+		httpHelper.On("JSONError", mock.Anything, mock.Anything, mock.Anything).
+			Run(func(args mock.Arguments) { answered = args.Error(2) }).Return().Once()
+		preparer := &recordingStepUpPreparer{}
+		req := stepUpRequest(http.MethodPost, "/account/email-send-verification", "", nil, false)
+		rec := httptest.NewRecorder()
+
+		render.HandleStepUpJSON(httpHelper, rec, req, preparer, "https://console.example.test", "/account/email-verification")
+
+		assert.Zero(t, preparer.calls)
+		assert.Empty(t, rec.Result().Cookies())
+		var detail *oauth.ErrorDetail
+		require.ErrorAs(t, answered, &detail)
+		assert.Equal(t, http.StatusBadRequest, detail.HTTPStatus())
+		assert.Equal(t, "To continue, sign in again with the same account that is currently open. Your current session was not changed.", detail.Description())
+	})
+
+	t.Run("submission-only return path answers JSON error without cookie", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		var answered error
+		httpHelper.On("JSONError", mock.Anything, mock.Anything, mock.Anything).
+			Run(func(args mock.Arguments) { answered = args.Error(2) }).Return().Once()
+		preparer := &recordingStepUpPreparer{}
+		req := stepUpRequest(http.MethodPost, "/account/email-send-verification", "sub-123", nil, false)
+		rec := httptest.NewRecorder()
+
+		render.HandleStepUpJSON(httpHelper, rec, req, preparer, "https://console.example.test", "/account/email-send-verification")
+
+		assert.Zero(t, preparer.calls)
+		assert.Empty(t, rec.Result().Cookies())
+		require.ErrorIs(t, answered, render.ErrInvalidStepUpReturnPath)
+	})
+
+	t.Run("preparer error answers JSON error without cookie", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		var answered error
+		httpHelper.On("JSONError", mock.Anything, mock.Anything, mock.Anything).
+			Run(func(args mock.Arguments) { answered = args.Error(2) }).Return().Once()
+		sealErr := errs.New("seal failed")
+		preparer := &recordingStepUpPreparer{err: sealErr}
+		req := stepUpRequest(http.MethodPost, "/account/email-send-verification", "sub-123", nil, false)
+		rec := httptest.NewRecorder()
+
+		render.HandleStepUpJSON(httpHelper, rec, req, preparer, "https://console.example.test", "/account/email-verification")
+
+		assert.Empty(t, rec.Result().Cookies())
+		require.ErrorIs(t, answered, sealErr)
+	})
 }

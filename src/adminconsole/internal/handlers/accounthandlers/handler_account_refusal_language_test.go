@@ -33,7 +33,7 @@ func TestAccountPages_RefuseInThePagesLanguage(t *testing.T) {
 			name:     "an email change whose confirmation differs",
 			template: "/account_email.html",
 			handler: func(h *handlersmocks.HTTPHelper) http.HandlerFunc {
-				return HandleEmailPost(h, &emailRecordingAPIClient{}, consoleBaseURL)
+				return HandleEmailPost(h, &emailRecordingAPIClient{}, &signInRecorder{}, consoleBaseURL)
 			},
 			target: "/account/email",
 			form: url.Values{"email": {"new@example.com"}, "emailConfirmation": {"other@example.com"},

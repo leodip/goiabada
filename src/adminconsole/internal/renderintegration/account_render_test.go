@@ -361,6 +361,68 @@ func TestRender_AccountCredentials_StepUpReturnShowsNoticeEmptyFieldsAndConfirma
 	})
 }
 
+// Returning to Account Email, Email verification, or Delete account after step-up
+// (?signed_in_again=1) shows the localized retry banner, keeps secret and confirmation fields
+// empty, shows no spurious success notice, and preserves Delete account's confirmation dialog
+// (#1171 decisions 5 and 9).
+func TestRender_AccountEmailAndDelete_StepUpReturnShowsNoticeEmptyFieldsAndConfirmation(t *testing.T) {
+	const retryBanner = "You've signed in again. Review the current details, re-enter any changes, and submit the action again."
+
+	t.Run("email return", func(t *testing.T) {
+		out := html.UnescapeString(renderPageWith(t, "/account/email?signed_in_again=1",
+			"/layouts/menu_layout.html", "/account_email.html",
+			map[string]interface{}{
+				"accountEmail":      "current@example.com",
+				"email":             "current@example.com",
+				"emailVerified":     true,
+				"emailConfirmation": "",
+				"smtpEnabled":       true,
+			}, nil, "en", deletionOn(true)))
+
+		assert.Contains(t, out, retryBanner)
+		assert.NotContains(t, out, "Email change cancelled.")
+		assert.Contains(t, inputRe("email").FindString(out), `value="current@example.com"`)
+		assert.Contains(t, inputRe("emailConfirmation").FindString(out), `value=""`)
+		assert.NotContains(t, inputRe("currentPassword").FindString(out), `value=`)
+	})
+
+	t.Run("email verification return", func(t *testing.T) {
+		out := html.UnescapeString(renderPageWith(t, "/account/email-verification?signed_in_again=1",
+			"/layouts/menu_layout.html", "/account_email_verification.html",
+			map[string]interface{}{
+				"email":         "current@example.com",
+				"emailVerified": true,
+				"pendingEmail":  "pending@example.com",
+				"smtpEnabled":   true,
+			}, nil, "en", deletionOn(true)))
+
+		assert.Contains(t, out, retryBanner)
+		assert.NotContains(t, out, "Email changed.")
+		assert.NotContains(t, out, "Email address verified.")
+		assert.NotContains(t, out, "Email change cancelled.")
+		assert.Contains(t, out, "pending@example.com")
+		assert.Contains(t, out, `data-send-verification`)
+		assert.Contains(t, out, `action="/account/email-cancel-pending"`)
+		assert.Contains(t, inputRe("verificationCode").FindString(out), `value=""`)
+	})
+
+	t.Run("delete account return retains confirmation dialog and empty credential fields", func(t *testing.T) {
+		out := html.UnescapeString(renderPageWith(t, "/account/delete?signed_in_again=1",
+			"/layouts/menu_layout.html", "/account_delete.html",
+			map[string]interface{}{
+				"otpEnabled":      true,
+				"useRecoveryCode": false,
+			}, nil, "en", deletionOn(true)))
+
+		assert.Contains(t, out, retryBanner)
+		assert.Contains(t, out, `data-confirm-dialog="confirmDeletion"`)
+		assert.Contains(t, out, `id="confirmDeletion_modalDialog"`)
+		for _, id := range []string{"password", "otp", "recoveryCode"} {
+			assert.NotContains(t, inputRe(id).FindString(out), `value=`, "%s must be empty on return", id)
+		}
+	})
+}
+
 // The Device cell's tooltip, on all three session pages at once.
 //
 // The raw User-Agent is attacker-chosen: it is a request header copied into the row verbatim, so

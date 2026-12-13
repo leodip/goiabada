@@ -2,18 +2,23 @@ package accounthandlers
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"testing"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/mocks"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
+	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/oauth"
 )
 
 // A refused code is drawn on the verification form with its sentence and the code as typed,
@@ -54,7 +59,7 @@ func TestHandleEmailVerificationPost_ARefusalIsDrawnWithItsSentence(t *testing.T
 			handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/account_email_verification.html").Once()
 
 			rec := httptest.NewRecorder()
-			HandleEmailVerificationPost(httpHelper, newFlashTestStore(), verificationRefusingAPIClient{err: tc.refusal}, consoleBaseURL).
+			HandleEmailVerificationPost(httpHelper, newFlashTestStore(), verificationRefusingAPIClient{err: tc.refusal}, &signInRecorder{}, consoleBaseURL).
 				ServeHTTP(rec, handlertest.Request(http.MethodPost, "/account/email-verification",
 					handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(tc.smtpEnabled)),
 					handlertest.WithForm(url.Values{"verificationCode": {"ABC123"}})))
@@ -76,6 +81,8 @@ type emailVerificationStubAPI struct {
 	profile      *api.UserResponse
 	profiles     []*api.UserResponse
 	profileCalls int
+	sendResp     *api.AccountEmailVerificationSendResponse
+	sendErr      error
 	verifyResp   *api.UserResponse
 	verifyErr    error
 }
@@ -94,7 +101,13 @@ func (c *emailVerificationStubAPI) GetAccountProfile(context.Context, string) (*
 	return &u, nil
 }
 
-func (*emailVerificationStubAPI) SendAccountEmailVerification(context.Context, string) (*api.AccountEmailVerificationSendResponse, error) {
+func (c *emailVerificationStubAPI) SendAccountEmailVerification(context.Context, string) (*api.AccountEmailVerificationSendResponse, error) {
+	if c.sendErr != nil {
+		return nil, c.sendErr
+	}
+	if c.sendResp != nil {
+		return c.sendResp, nil
+	}
 	panic("unexpected call to SendAccountEmailVerification")
 }
 
@@ -151,7 +164,7 @@ func TestHandleEmailVerificationPost_PendingChangeKeepsCodeFieldErrorWhenCurrent
 		handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(true)),
 		handlertest.WithForm(url.Values{"verificationCode": {"WRONG123"}}))
 
-	HandleEmailVerificationPost(httpHelper, newFlashTestStore(), apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+	HandleEmailVerificationPost(httpHelper, newFlashTestStore(), apiClient, &signInRecorder{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 	bind := handlertest.Bind(t, httpHelper)
 	assert.Equal(t, "verificationCode", bind["errorField"], "the code form is drawn for a pending change even when current email is verified")
@@ -179,7 +192,7 @@ func TestHandleEmailVerificationPost_EmailAlreadyExistsClearsPendingEmailAndCode
 		handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(true)),
 		handlertest.WithForm(url.Values{"verificationCode": {"GOOD1234"}}))
 
-	HandleEmailVerificationPost(httpHelper, newFlashTestStore(), apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+	HandleEmailVerificationPost(httpHelper, newFlashTestStore(), apiClient, &signInRecorder{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 	bind := handlertest.Bind(t, httpHelper)
 	assert.Equal(t, "Apologies, but this email address is already registered.", bind["error"])
@@ -208,7 +221,7 @@ func TestHandleEmailVerificationPost_EmailAlreadyExistsPreservesReplacementFromF
 		handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(true)),
 		handlertest.WithForm(url.Values{"verificationCode": {"GOOD1234"}}))
 
-	HandleEmailVerificationPost(httpHelper, newFlashTestStore(), apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+	HandleEmailVerificationPost(httpHelper, newFlashTestStore(), apiClient, &signInRecorder{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 	bind := handlertest.Bind(t, httpHelper)
 	assert.Equal(t, "Apologies, but this email address is already registered.", bind["error"])
@@ -230,7 +243,7 @@ func TestHandleEmailVerificationPost_CancelledPendingChangeReturning200DoesNotFl
 		handlertest.WithForm(url.Values{"verificationCode": {"GOOD1234"}})))
 	rr := httptest.NewRecorder()
 
-	HandleEmailVerificationPost(handlersmocks.NewHTTPHelper(t), store, apiClient, consoleBaseURL).ServeHTTP(rr, req)
+	HandleEmailVerificationPost(handlersmocks.NewHTTPHelper(t), store, apiClient, &signInRecorder{}, consoleBaseURL).ServeHTTP(rr, req)
 	jar.keep(rr)
 
 	require.Equal(t, http.StatusFound, rr.Code)
@@ -254,7 +267,7 @@ func TestHandleEmailVerificationPost_ConfirmingPendingChangeSetsEmailChangedFlas
 		handlertest.WithForm(url.Values{"verificationCode": {"GOOD1234"}})))
 	rr := httptest.NewRecorder()
 
-	HandleEmailVerificationPost(handlersmocks.NewHTTPHelper(t), store, apiClient, consoleBaseURL).ServeHTTP(rr, req)
+	HandleEmailVerificationPost(handlersmocks.NewHTTPHelper(t), store, apiClient, &signInRecorder{}, consoleBaseURL).ServeHTTP(rr, req)
 	jar.keep(rr)
 
 	require.Equal(t, http.StatusFound, rr.Code)
@@ -264,5 +277,105 @@ func TestHandleEmailVerificationPost_ConfirmingPendingChangeSetsEmailChangedFlas
 	_, emailChanged := sess.TakeFlash("/account/email-verification", "emailChanged")
 	_, savedSuccessfully := sess.TakeFlash("/account/email-verification", "savedSuccessfully")
 	assert.True(t, emailChanged, "confirming a pending change sets the emailChanged flash")
+	assert.False(t, savedSuccessfully)
+}
+
+func TestHandleEmailSendVerificationPost_StepUpAnswers403JSONWithRedirectUrl(t *testing.T) {
+	httpHelper := handlersmocks.NewHTTPHelper(t)
+	handlertest.RefuseInternalServerError(t, httpHelper)
+	apiClient := &emailVerificationStubAPI{sendErr: stepUpRefusal}
+	signIn := &signInRecorder{}
+	req := handlertest.Request(http.MethodPost, "/account/email-send-verification",
+		handlertest.WithJWTInfo(oauthclient.JWTInfo{
+			TokenResponse: oauth.TokenResponse{AccessToken: handlertest.AccessToken},
+			IDToken:       &oauth.JWTToken{Claims: jwt.MapClaims{"sub": "user-sub-send-1"}},
+		}),
+		handlertest.WithSettings(publicSettings(true)))
+	rr := httptest.NewRecorder()
+
+	HandleEmailSendVerificationPost(httpHelper, apiClient, signIn, consoleBaseURL).ServeHTTP(rr, req)
+
+	assert.Equal(t, http.StatusForbidden, rr.Code)
+	assert.Equal(t, "application/json", rr.Header().Get("Content-Type"))
+	assert.Equal(t, "no-store", rr.Header().Get("Cache-Control"))
+	assert.Equal(t, "no-cache", rr.Header().Get("Pragma"))
+
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+	assert.Equal(t, map[string]any{
+		"error":             "step_up_required",
+		"error_description": "Sign in again to continue.",
+		"redirectUrl":       "https://auth.example.test/auth/authorize?from=the-helper",
+	}, body)
+
+	require.Equal(t, 1, signIn.calls)
+	assert.Equal(t, consoleBaseURL+"/account/email-verification?signed_in_again=1", signIn.redirectBack)
+	assert.Equal(t, oauthclient.SignInOptions{
+		Prompt:          "login",
+		ACRValues:       "urn:goiabada:level2_optional",
+		ExpectedSubject: "user-sub-send-1",
+	}, signIn.options)
+	cookies := rr.Result().Cookies()
+	require.Len(t, cookies, 1)
+	assert.Equal(t, oauthclient.SignInHandshakeCookie, cookies[0].Name)
+}
+
+func TestHandleEmailSendVerificationPost_NonStepUp401StillAnswersSessionEnded(t *testing.T) {
+	httpHelper := handlersmocks.NewHTTPHelper(t)
+	var answered error
+	httpHelper.On("JSONError", mock.Anything, mock.Anything, mock.Anything).
+		Run(func(args mock.Arguments) { answered = args.Error(2) }).Return().Once()
+	apiClient := &emailVerificationStubAPI{sendErr: &apiclient.APIError{
+		Code: "invalid_token", Message: "Session terminated", StatusCode: http.StatusUnauthorized,
+	}}
+	signIn := &signInRecorder{}
+	req := handlertest.Request(http.MethodPost, "/account/email-send-verification",
+		handlertest.WithAccessToken())
+
+	HandleEmailSendVerificationPost(httpHelper, apiClient, signIn, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+
+	assert.Zero(t, signIn.calls)
+	var detail *oauth.ErrorDetail
+	require.ErrorAs(t, answered, &detail)
+	assert.Equal(t, http.StatusForbidden, detail.HTTPStatus())
+	assert.Equal(t, "session_ended", detail.Code())
+}
+
+func TestHandleEmailVerificationPost_StepUpRedirectsToSignInWithoutFlashOrReRead(t *testing.T) {
+	httpHelper := handlersmocks.NewHTTPHelper(t)
+	handlertest.RefuseInternalServerError(t, httpHelper)
+	apiClient := &emailVerificationStubAPI{
+		profile:   &api.UserResponse{ID: 11, Email: "old@example.com", EmailVerified: true, PendingEmail: "new@example.com"},
+		verifyErr: stepUpRefusal,
+	}
+	signIn := &signInRecorder{}
+	store := newFlashTestStore()
+	jar := seedAccountSession(t, store, nil)
+	req := jar.send(handlertest.Request(http.MethodPost, "/account/email-verification",
+		handlertest.WithJWTInfo(oauthclient.JWTInfo{
+			TokenResponse: oauth.TokenResponse{AccessToken: handlertest.AccessToken},
+			IDToken:       &oauth.JWTToken{Claims: jwt.MapClaims{"sub": "user-sub-verify-1"}},
+		}),
+		handlertest.WithSettings(publicSettings(true)),
+		handlertest.WithForm(url.Values{"verificationCode": {"GOOD1234"}})))
+	rr := httptest.NewRecorder()
+
+	HandleEmailVerificationPost(httpHelper, store, apiClient, signIn, consoleBaseURL).ServeHTTP(rr, req)
+
+	require.Equal(t, 1, signIn.calls)
+	assert.Equal(t, 1, apiClient.profileCalls, "must not re-read profile after step-up refusal")
+	assert.Equal(t, consoleBaseURL+"/account/email-verification?signed_in_again=1", signIn.redirectBack)
+	assert.Equal(t, oauthclient.SignInOptions{
+		Prompt:          "login",
+		ACRValues:       "urn:goiabada:level2_optional",
+		ExpectedSubject: "user-sub-verify-1",
+	}, signIn.options)
+	assert.Equal(t, http.StatusFound, rr.Code)
+	assert.Equal(t, "https://auth.example.test/auth/authorize?from=the-helper", rr.Header().Get("Location"))
+
+	sess := readAccountSession(t, store, jar)
+	_, emailChanged := sess.TakeFlash("/account/email-verification", "emailChanged")
+	_, savedSuccessfully := sess.TakeFlash("/account/email-verification", "savedSuccessfully")
+	assert.False(t, emailChanged)
 	assert.False(t, savedSuccessfully)
 }

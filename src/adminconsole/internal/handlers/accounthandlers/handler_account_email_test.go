@@ -8,13 +8,16 @@ import (
 	"net/url"
 	"testing"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/mocks"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
+	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/oauth"
 )
 
 // The account email page asks for the current password, since the auth server refuses the change
@@ -76,7 +79,7 @@ func TestHandleEmailPost_SendsTheCurrentPasswordFromTheFormBody(t *testing.T) {
 		handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(true)), handlertest.WithForm(form))
 	rr := httptest.NewRecorder()
 
-	HandleEmailPost(handlersmocks.NewHTTPHelper(t), apiClient, consoleBaseURL).ServeHTTP(rr, req)
+	HandleEmailPost(handlersmocks.NewHTTPHelper(t), apiClient, &signInRecorder{}, consoleBaseURL).ServeHTTP(rr, req)
 
 	require.Equal(t, http.StatusFound, rr.Code, "a successful change redirects")
 	assert.Equal(t, consoleBaseURL+"/account/email-verification", rr.Header().Get("Location"))
@@ -100,7 +103,7 @@ func TestHandleEmailPost_SendsTheCurrentPasswordAsTyped(t *testing.T) {
 		handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(true)), handlertest.WithForm(form))
 	rr := httptest.NewRecorder()
 
-	HandleEmailPost(handlersmocks.NewHTTPHelper(t), apiClient, consoleBaseURL).ServeHTTP(rr, req)
+	HandleEmailPost(handlersmocks.NewHTTPHelper(t), apiClient, &signInRecorder{}, consoleBaseURL).ServeHTTP(rr, req)
 
 	require.Equal(t, http.StatusFound, rr.Code, "a successful change redirects")
 	require.Len(t, apiClient.sent, 1)
@@ -119,7 +122,7 @@ func TestHandleEmailPost_IgnoresACurrentPasswordInTheQuery(t *testing.T) {
 	req := handlertest.Request(http.MethodPost, "/account/email?currentPassword="+accountEmailFormPassword,
 		handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(true)), handlertest.WithForm(form))
 
-	HandleEmailPost(httpHelper, apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+	HandleEmailPost(httpHelper, apiClient, &signInRecorder{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 	require.Len(t, apiClient.sent, 1)
 	assert.Empty(t, apiClient.sent[0].CurrentPassword, "a password in the query must not be read")
@@ -140,7 +143,7 @@ func TestHandleEmailPost_ARefusedPasswordReRendersWithoutIt(t *testing.T) {
 	req := handlertest.Request(http.MethodPost, "/account/email",
 		handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(true)), handlertest.WithForm(form))
 
-	HandleEmailPost(httpHelper, apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+	HandleEmailPost(httpHelper, apiClient, &signInRecorder{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 	bind := handlertest.Bind(t, httpHelper)
 	assert.Equal(t, "That password isn't right. Try again.", bind["error"])
@@ -167,7 +170,7 @@ func TestHandleEmailPost_TooManyAttemptsReRendersWithTheSentence(t *testing.T) {
 	req := handlertest.Request(http.MethodPost, "/account/email",
 		handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(true)), handlertest.WithForm(form))
 
-	HandleEmailPost(httpHelper, apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+	HandleEmailPost(httpHelper, apiClient, &signInRecorder{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 	bind := handlertest.Bind(t, httpHelper)
 	assert.Equal(t, "Too many requests have come from this browser, or for this account, in a short time. Please wait a few minutes and try again.", bind["error"])
@@ -187,7 +190,7 @@ func TestHandleEmailPost_AConfirmationMismatchReRendersWithoutThePassword(t *tes
 	req := handlertest.Request(http.MethodPost, "/account/email",
 		handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(true)), handlertest.WithForm(form))
 
-	HandleEmailPost(httpHelper, apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+	HandleEmailPost(httpHelper, apiClient, &signInRecorder{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 	assert.Empty(t, apiClient.sent, "a mismatch is refused before the API is called")
 	requireNoPasswordInBind(t, httpHelper)
@@ -215,7 +218,7 @@ func TestHandleEmailPost_SendsWhitespaceOnlyCurrentPasswordUnchanged(t *testing.
 				handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(true)), handlertest.WithForm(form))
 			rr := httptest.NewRecorder()
 
-			HandleEmailPost(handlersmocks.NewHTTPHelper(t), apiClient, consoleBaseURL).ServeHTTP(rr, req)
+			HandleEmailPost(handlersmocks.NewHTTPHelper(t), apiClient, &signInRecorder{}, consoleBaseURL).ServeHTTP(rr, req)
 
 			require.Equal(t, http.StatusFound, rr.Code)
 			require.Len(t, apiClient.sent, 1)
@@ -236,7 +239,7 @@ func TestHandleEmailPost_SendsWhitespaceOnlyCurrentPasswordUnchanged(t *testing.
 		req := handlertest.Request(http.MethodPost, "/account/email",
 			handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(true)), handlertest.WithForm(form))
 
-		HandleEmailPost(httpHelper, apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+		HandleEmailPost(httpHelper, apiClient, &signInRecorder{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 		assert.Empty(t, handlertest.Bind(t, httpHelper)["errorField"])
 	})
@@ -272,7 +275,7 @@ func TestHandleEmailPost_StaysOnEmailPageWhenSubmittingCurrentAddress(t *testing
 		handlertest.WithForm(form))
 	rr := httptest.NewRecorder()
 
-	HandleEmailPost(handlersmocks.NewHTTPHelper(t), apiClient, consoleBaseURL).ServeHTTP(rr, req)
+	HandleEmailPost(handlersmocks.NewHTTPHelper(t), apiClient, &signInRecorder{}, consoleBaseURL).ServeHTTP(rr, req)
 
 	require.Equal(t, http.StatusFound, rr.Code)
 	assert.Equal(t, consoleBaseURL+"/account/email", rr.Header().Get("Location"))
@@ -298,7 +301,7 @@ func TestHandleEmailPost_WithSMTPOffClearsErrorFieldAndKeepsPendingEmail(t *test
 		handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(false)),
 		handlertest.WithForm(form))
 
-	HandleEmailPost(httpHelper, apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+	HandleEmailPost(httpHelper, apiClient, &signInRecorder{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 	bind := handlertest.Bind(t, httpHelper)
 	assert.Equal(t, "Current password is incorrect.", bind["error"])
@@ -350,7 +353,7 @@ func TestHandleEmailPendingCancelPost_RedirectsToReturnTargetWithFlash(t *testin
 				handlertest.WithForm(url.Values{"returnTo": {tc.returnTo}})))
 			rr := httptest.NewRecorder()
 
-			HandleEmailPendingCancelPost(handlersmocks.NewHTTPHelper(t), store, apiClient, consoleBaseURL).ServeHTTP(rr, req)
+			HandleEmailPendingCancelPost(handlersmocks.NewHTTPHelper(t), store, apiClient, &signInRecorder{}, consoleBaseURL).ServeHTTP(rr, req)
 			jar.keep(rr)
 
 			assert.Equal(t, 1, apiClient.cancelled)
@@ -385,12 +388,95 @@ func TestHandleEmailPendingCancelPost_RefusalRedrawsTargetPage(t *testing.T) {
 				handlertest.WithAccessToken(), handlertest.WithSettings(publicSettings(tc.smtpEnabled)),
 				handlertest.WithForm(url.Values{"returnTo": {tc.returnTo}}))
 
-			HandleEmailPendingCancelPost(httpHelper, newFlashTestStore(), apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+			HandleEmailPendingCancelPost(httpHelper, newFlashTestStore(), apiClient, &signInRecorder{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 			bind := handlertest.Bind(t, httpHelper)
 			assert.Equal(t, "Your account changed.", bind["error"])
 			assert.Equal(t, "pending@example.com", bind["pendingEmail"])
 			assert.Equal(t, tc.smtpEnabled, bind["smtpEnabled"])
+		})
+	}
+}
+
+func TestHandleEmailPost_StepUpRedirectsToSignInDiscardingInputs(t *testing.T) {
+	httpHelper := handlersmocks.NewHTTPHelper(t)
+	handlertest.RefuseInternalServerError(t, httpHelper)
+	apiClient := &emailRecordingAPIClient{refusal: stepUpRefusal}
+	signIn := &signInRecorder{}
+	form := url.Values{
+		"email":             {"next@example.com"},
+		"emailConfirmation": {"next@example.com"},
+		"currentPassword":   {accountEmailFormPassword},
+	}
+	req := handlertest.Request(http.MethodPost, "/account/email",
+		handlertest.WithJWTInfo(oauthclient.JWTInfo{
+			TokenResponse: oauth.TokenResponse{AccessToken: handlertest.AccessToken},
+			IDToken:       &oauth.JWTToken{Claims: jwt.MapClaims{"sub": "user-sub-email-1"}},
+		}),
+		handlertest.WithSettings(publicSettings(true)),
+		handlertest.WithForm(form))
+	rr := httptest.NewRecorder()
+
+	HandleEmailPost(httpHelper, apiClient, signIn, consoleBaseURL).ServeHTTP(rr, req)
+
+	require.Equal(t, 1, signIn.calls)
+	assert.Equal(t, "admin-console-client", signIn.client)
+	assert.Equal(t, consoleBaseURL+"/account/email?signed_in_again=1", signIn.redirectBack)
+	assert.Equal(t, oauthclient.SignInOptions{
+		Prompt:          "login",
+		ACRValues:       "urn:goiabada:level2_optional",
+		ExpectedSubject: "user-sub-email-1",
+	}, signIn.options)
+	assert.Equal(t, http.StatusFound, rr.Code)
+	assert.Equal(t, "https://auth.example.test/auth/authorize?from=the-helper", rr.Header().Get("Location"))
+	cookies := rr.Result().Cookies()
+	require.Len(t, cookies, 1)
+	assert.Equal(t, oauthclient.SignInHandshakeCookie, cookies[0].Name)
+}
+
+func TestHandleEmailPendingCancelPost_StepUpRedirectsToOriginatingPageWithoutFlash(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		smtpEnabled bool
+		returnTo    string
+		wantReturn  string
+	}{
+		{"from email verification while SMTP on", true, "/account/email-verification", "/account/email-verification"},
+		{"from email page while SMTP off", false, "/account/email", "/account/email"},
+		{"from email verification after SMTP off falls back to email", false, "/account/email-verification", "/account/email"},
+		{"arbitrary returnTo falls back to email", true, "https://evil.example/x", "/account/email"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			httpHelper := handlersmocks.NewHTTPHelper(t)
+			handlertest.RefuseInternalServerError(t, httpHelper)
+			apiClient := &emailPendingCancelAPIClient{cancelErr: stepUpRefusal}
+			signIn := &signInRecorder{}
+			store := newFlashTestStore()
+			jar := seedAccountSession(t, store, nil)
+			req := jar.send(handlertest.Request(http.MethodPost, "/account/email-cancel-pending",
+				handlertest.WithJWTInfo(oauthclient.JWTInfo{
+					TokenResponse: oauth.TokenResponse{AccessToken: handlertest.AccessToken},
+					IDToken:       &oauth.JWTToken{Claims: jwt.MapClaims{"sub": "user-sub-cancel-1"}},
+				}),
+				handlertest.WithSettings(publicSettings(tc.smtpEnabled)),
+				handlertest.WithForm(url.Values{"returnTo": {tc.returnTo}})))
+			rr := httptest.NewRecorder()
+
+			HandleEmailPendingCancelPost(httpHelper, store, apiClient, signIn, consoleBaseURL).ServeHTTP(rr, req)
+
+			require.Equal(t, 1, signIn.calls)
+			assert.Equal(t, consoleBaseURL+tc.wantReturn+"?signed_in_again=1", signIn.redirectBack)
+			assert.Equal(t, oauthclient.SignInOptions{
+				Prompt:          "login",
+				ACRValues:       "urn:goiabada:level2_optional",
+				ExpectedSubject: "user-sub-cancel-1",
+			}, signIn.options)
+			assert.Equal(t, http.StatusFound, rr.Code)
+			assert.Equal(t, "https://auth.example.test/auth/authorize?from=the-helper", rr.Header().Get("Location"))
+
+			sess := readAccountSession(t, store, jar)
+			_, hasFlash := sess.TakeFlash(tc.wantReturn, "emailChangeCancelled")
+			assert.False(t, hasFlash, "challenged cancellation must not set emailChangeCancelled flash")
 		})
 	}
 }

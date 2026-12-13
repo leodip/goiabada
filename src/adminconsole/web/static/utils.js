@@ -131,8 +131,57 @@ const SESSION_ENDED_CODE = "session_ended";
 const SESSION_ENDED_PATH = "/auth/session-ended";
 const MAX_RETURN_PATH_LEN = 512;
 
+// The error code the console answers a script's request with on HTTP 403 when the API refused the
+// call under its step-up guard (render.HandleStepUpJSON). Keep equal to
+// render.StepUpScriptErrorCode. Every consuming script recognizes this exact status and code,
+// validates redirectUrl as an explicit http(s) URL, navigates the full page once, and fails
+// visibly for any unusable answer (#1171 decision 6).
+const STEP_UP_REQUIRED_CODE = "step_up_required";
+let stepUpNavigating = false;
+
 function isSessionEnded(err) {
   return err !== null && typeof err === "object" && err.error === SESSION_ENDED_CODE;
+}
+
+function isStepUpRequired(status, err) {
+  return status === 403 && err !== null && typeof err === "object" && err.error === STEP_UP_REQUIRED_CODE;
+}
+
+// stepUpRedirectUrl extracts a usable full-page authorization URL from a 403 step_up_required
+// payload. Only an explicit http: or https: URL in redirectUrl is accepted; relative paths, empty
+// or non-string values, and other schemes (such as javascript: or data:) return "".
+function stepUpRedirectUrl(err) {
+  if (!err || typeof err !== "object" || typeof err.redirectUrl !== "string") {
+    return "";
+  }
+  const raw = err.redirectUrl.trim();
+  if (!raw) {
+    return "";
+  }
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return "";
+    }
+    return parsed.href;
+  } catch (e) {
+    return "";
+  }
+}
+
+// goToStepUp navigates the full page to err.redirectUrl once, suppressing repeat navigations from
+// concurrent in-flight requests. Returns true when a navigation was started or is already under
+// way, and false when redirectUrl is missing or unusable so the caller can fail visibly.
+function goToStepUp(err) {
+  const target = stepUpRedirectUrl(err);
+  if (!target) {
+    return false;
+  }
+  if (!stepUpNavigating) {
+    stepUpNavigating = true;
+    window.location.assign(target);
+  }
+  return true;
 }
 
 // goToSessionEnded navigates to /auth/session-ended carrying the current console page path and
@@ -1194,6 +1243,23 @@ function sendAjaxRequest(props) {
                   err.error_description);
                 document.getElementById(props.modalId + "_modalDialog")
                   .addEventListener("close", goToSessionEnded, { once: true });
+                return;
+              }
+              // Step-up required: navigate the full page once to redirectUrl without firing the
+              // success callback or flashing an error; fail visibly if redirectUrl is unusable.
+              if (isStepUpRequired(response.status, err)) {
+                if (goToStepUp(err)) {
+                  return;
+                }
+                setLoading(false);
+                if (typeof err.error_description === "string" && err.error_description.trim()) {
+                  fail(t("js.error.error_title"), err.error_description);
+                } else {
+                  failUnexpected(response.status);
+                }
+                if (typeof props.onError === "function" && !stale()) {
+                  props.onError(err);
+                }
                 return;
               }
               // The title says whose mistake it was. A 5xx is the server's, so it is

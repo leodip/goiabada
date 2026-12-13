@@ -277,7 +277,7 @@ func TestRender_AccountEmail_RefusedFieldsSharedIDAndNoField(t *testing.T) {
 	post := func(t *testing.T, smtpEnabled bool, refusal error, form url.Values) string {
 		t.Helper()
 		return serveRefusal(t,
-			accounthandlers.HandleEmailPost(render.New(web.TemplateFS(), web.StaticFS()), &refusingEmailAPI{refusal: refusal}, "https://console.example"),
+			accounthandlers.HandleEmailPost(render.New(web.TemplateFS(), web.StaticFS()), &refusingEmailAPI{refusal: refusal}, nil, "https://console.example"),
 			"/account/email", form,
 			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: smtpEnabled}))
 	}
@@ -358,7 +358,7 @@ func TestRender_AccountEmailVerification_RefusedCodeAndNoField(t *testing.T) {
 			refusal: refusal,
 		}
 		return serveRefusal(t,
-			accounthandlers.HandleEmailVerificationPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, "https://console.example"),
+			accounthandlers.HandleEmailVerificationPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, nil, "https://console.example"),
 			"/account/email-verification", url.Values{"verificationCode": {"WRONG1"}},
 			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: smtpEnabled}))
 	}
@@ -407,7 +407,7 @@ func TestRender_AccountEmailVerification_RefusedCodeAndNoField(t *testing.T) {
 			},
 		}
 		out := serveRefusal(t,
-			accounthandlers.HandleEmailVerificationPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, "https://console.example"),
+			accounthandlers.HandleEmailVerificationPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, nil, "https://console.example"),
 			"/account/email-verification", url.Values{"verificationCode": {"GOOD1234"}},
 			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: true}))
 
@@ -427,7 +427,7 @@ func TestRender_AccountEmailVerification_RefusedCodeAndNoField(t *testing.T) {
 			},
 		}
 		out := serveRefusal(t,
-			accounthandlers.HandleEmailVerificationPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, "https://console.example"),
+			accounthandlers.HandleEmailVerificationPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, nil, "https://console.example"),
 			"/account/email-verification", url.Values{"verificationCode": {"GOOD1234"}},
 			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: true}))
 
@@ -676,7 +676,7 @@ func TestRender_AccountDelete_FocusesRefusedFieldAndKeepsNoFieldFocus(t *testing
 		t.Helper()
 		return serveRefusal(t,
 			accounthandlers.HandleDeleteAccountPost(render.New(web.TemplateFS(), web.StaticFS()), nil,
-				&accountDeleteRefusalAPI{otpEnabled: otpEnabled, err: err}, "https://console.example"),
+				&accountDeleteRefusalAPI{otpEnabled: otpEnabled, err: err}, nil, "https://console.example"),
 			"/account/delete", form,
 			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test", AccountDeletionEnabled: true}))
 	}

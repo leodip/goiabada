@@ -823,7 +823,8 @@ and the console read the single ability table in `src/core/abilities`.
   request's cached `/api/public/settings` (`adminConsoleScopes` plus `openid`, `email`, `profile`,
   and `authserver:manage-account`, or `authserver:manage` plus those four when the auth server
   lists none) and never adds route scopes. Both ordinary sign-in (`middleware.JWT`) and reactive
-  step-up (`render.PrepareStepUp`, used by `accounthandlers.HandleDataPost`) call it per request.
+  step-up (`render.PrepareStepUp`, shared by `render.HandleStepUpRedirect` and
+  `render.HandleStepUpJSON`) call it per request.
 - **API client annotations and guards**: every Admin API method on `apiclient.AuthServerClient`
   names its required ability(ies) in `src/adminconsole/internal/apiclient/abilities.go`; Account
   API methods name none. `TestAdminRoutes_EveryAdminRouteDeclaresAbilities` refuses any undeclared
@@ -916,7 +917,14 @@ ceiling). Both are answered as refusals rather than as server errors (#1127 deci
   `menu_layout.html` draws a shared localized retry-guidance notice (`adminconsole.step_up.signed_in_again`)
   unless the page binds its own `signedInAgain` notice (as **Your data** does), and
   `render.HandleStepUpRedirect` stops repeated automatic GET challenges with a visible manual retry
-  page. When a token is refused (`401 invalid_token`), the classifiers and `utils.js`'s
+  page. For scripted JSON routes, `render.HandleStepUpJSON` sets the same sealed handshake cookie
+  and answers `403` JSON with `error="step_up_required"`, localized `error_description`
+  (`adminconsole.step_up.required`) and `redirectUrl`; `utils.js`'s `sendAjaxRequest`,
+  `image-upload.js`, and `pages/brand-assets.js` recognize that exact status and code via
+  `isStepUpRequired`/`goToStepUp`, navigate the full page once to the validated `http(s)`
+  `redirectUrl` without firing success callbacks or replaying, and fail visibly if `redirectUrl` is
+  unusable (`pages/brand-palette.js` leaves the unsaved form untouched) (#1171 decision 6). When a
+  token is refused (`401 invalid_token`), the classifiers and `utils.js`'s
   `goToSessionEnded` carry the console page path (the page itself, or the form's or script's page)
   to `/auth/session-ended`, which saves it beside the one-time notice so the next sign-in started
   from the home page returns there by `GET`, never resending a submit.

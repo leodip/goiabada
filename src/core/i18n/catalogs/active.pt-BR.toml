@@ -604,6 +604,7 @@
 "adminconsole.sign_in_error.step_up_retry.body" = "Esta página precisa de um novo acesso, e o redirecionamento automático parou para evitar um loop. Tente entrar novamente ou volte à página inicial."
 "adminconsole.sign_in_error.try_again" = "Entrar novamente"
 "adminconsole.step_up.signed_in_again" = "Você entrou novamente. Revise os dados atuais, informe qualquer alteração outra vez e envie a ação de novo."
+"adminconsole.step_up.required" = "Entre novamente para continuar."
 
 "adminconsole.session_ended.message" = "Seu acesso terminou. Entre novamente."
 

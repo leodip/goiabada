@@ -672,6 +672,7 @@
 "adminconsole.sign_in_error.step_up_retry.body" = "इस पृष्ठ के लिए नए लॉग इन की आवश्यकता है, और लूप से बचने के लिए स्वचालित रीडायरेक्ट रोक दिया गया। फिर से लॉग इन करके देखें या मुख्य पृष्ठ पर लौटें।"
 "adminconsole.sign_in_error.try_again" = "फिर से लॉग इन करें"
 "adminconsole.step_up.signed_in_again" = "आपने फिर से लॉग इन कर लिया है। वर्तमान विवरण जांचें, कोई भी बदलाव फिर से दर्ज करें और कार्रवाई फिर से सबमिट करें।"
+"adminconsole.step_up.required" = "जारी रखने के लिए फिर से लॉग इन करें।"
 
 # The admin API refused the console's access token (#427 decision 17): the home page's one-time
 # notice, and the description an AJAX request is answered with.

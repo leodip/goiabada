@@ -123,7 +123,7 @@ func TestRender_AccountEmailVerification_ARefusalIsDrawnWhateverEmailsState(t *t
 			}
 
 			out := serveRefusal(t,
-				accounthandlers.HandleEmailVerificationPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, "https://console.example"),
+				accounthandlers.HandleEmailVerificationPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, nil, "https://console.example"),
 				"/account/email-verification", url.Values{"verificationCode": {"ABC123"}},
 				handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: tc.smtpEnabled}))
 

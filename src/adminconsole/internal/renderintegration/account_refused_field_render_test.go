@@ -129,7 +129,7 @@ func TestRender_AccountEmail_TheRefusedFieldIsMarked(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			out := serveRefusal(t,
 				accounthandlers.HandleEmailPost(render.New(web.TemplateFS(), web.StaticFS()),
-					&refusingEmailAPI{refusal: tc.refusal}, "https://console.example"),
+					&refusingEmailAPI{refusal: tc.refusal}, nil, "https://console.example"),
 				"/account/email", tc.form,
 				handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: true}))
 

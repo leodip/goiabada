@@ -718,6 +718,7 @@
 "adminconsole.sign_in_error.step_up_retry.body" = "تحتاج هذه الصفحة إلى تسجيل دخول جديد، وقد توقف إعادة التوجيه التلقائي لتجنب التكرار. يرجى محاولة تسجيل الدخول مجددًا أو العودة إلى الصفحة الرئيسية."
 "adminconsole.sign_in_error.try_again" = "تسجيل الدخول مجددًا"
 "adminconsole.step_up.signed_in_again" = "تم تسجيل الدخول مجددًا. يرجى مراجعة التفاصيل الحالية، وإعادة إدخال أي تغييرات، ثم إرسال الإجراء مجددًا."
+"adminconsole.step_up.required" = "يرجى تسجيل الدخول مجددًا للمتابعة."
 
 # The admin API refused the console's access token (#427 decision 17): the home page's one-time
 # notice, and the description an AJAX request is answered with.

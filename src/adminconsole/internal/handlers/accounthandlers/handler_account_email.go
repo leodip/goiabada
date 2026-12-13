@@ -102,6 +102,7 @@ var accountEmailErrorFields = map[string]string{
 func HandleEmailPost(
 	httpHelper HTTPHelper,
 	apiClient accountEmailAPI,
+	signIn stepUpSignIn,
 	baseURL string,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -170,6 +171,10 @@ func HandleEmailPost(
 		}
 		_, err = apiClient.UpdateAccountEmail(r.Context(), jwtInfo.TokenResponse.AccessToken, req)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, "/account/email")
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(errorMessage string) {
 				errorField := render.ErrorFieldOrBlank(err, accountEmailErrorFields,
 					render.RequiredField{Name: "currentPassword", Value: currentPassword})
@@ -198,6 +203,7 @@ func HandleEmailPendingCancelPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient accountEmailPendingCancelAPI,
+	signIn stepUpSignIn,
 	baseURL string,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -220,6 +226,10 @@ func HandleEmailPendingCancelPost(
 
 		_, err := apiClient.CancelAccountPendingEmail(r.Context(), jwtInfo.TokenResponse.AccessToken)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, pagePath)
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(errorMessage string) {
 				user, profileErr := apiClient.GetAccountProfile(r.Context(), jwtInfo.TokenResponse.AccessToken)
 				if profileErr != nil {

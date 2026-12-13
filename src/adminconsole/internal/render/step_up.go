@@ -2,6 +2,7 @@ package render
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -11,6 +12,8 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
+	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/oauth"
 )
 
 // StepUpACRValues is the ACR level every console step-up requests: password plus authenticator code
@@ -23,6 +26,11 @@ const StepUpACRValues = "urn:goiabada:level2_optional"
 // "1". It shows localized retry guidance and lets GET handlers stop repeated automatic step-up
 // redirects with a visible manual retry (#782 decision 6, #1171 decision 5).
 const SignedInAgainParam = "signed_in_again"
+
+// StepUpScriptErrorCode is the JSON error code HandleStepUpJSON writes on HTTP 403 so console
+// page scripts recognize a step-up challenge and navigate the full page to redirectUrl (#1171
+// decision 6). Keep equal to utils.js's STEP_UP_REQUIRED_CODE.
+const StepUpScriptErrorCode = "step_up_required"
 
 var (
 	// ErrStepUpMissingSubject is returned by PrepareStepUp when the request carries no verified
@@ -51,6 +59,12 @@ type StepUpPreparer interface {
 type StepUpRenderer interface {
 	RenderTemplate(w http.ResponseWriter, r *http.Request, layoutName string, templateName string, data map[string]interface{}) error
 	InternalServerError(w http.ResponseWriter, r *http.Request, err error)
+}
+
+// StepUpJSONWriter is the narrow JSON error writer HandleStepUpJSON needs when a step-up refusal
+// cannot be prepared (missing verified subject, invalid return path, or handshake failure).
+type StepUpJSONWriter interface {
+	JSONError(w http.ResponseWriter, r *http.Request, err error)
 }
 
 // IsSignedInAgain reports whether r carries the signed_in_again=1 return marker.
@@ -179,4 +193,69 @@ func HandleStepUpRedirect(
 
 	http.SetCookie(w, prepared.HandshakeCookie)
 	http.Redirect(w, r, prepared.AuthorizeURL, http.StatusFound)
+}
+
+// HandleStepUpJSON answers an API step-up challenge (401 INSUFFICIENT_USER_AUTHENTICATION) for a
+// console page script (#1171 decision 6):
+//   - When returnPath is unsafe, non-canonical or oversize, it answers 500 JSON without setting any
+//     cookie.
+//   - When the request lacks a verified user subject, it answers 400 JSON with the localized
+//     same-account refusal without a 500 and leaves the console session untouched.
+//   - Otherwise it writes the sealed handshake cookie and answers 403 JSON (RFC 9110 section
+//     15.5.4) carrying error="step_up_required", localized error_description, and redirectUrl from
+//     the trusted sign-in builder to the configured authorization endpoint.
+func HandleStepUpJSON(
+	httpHelper StepUpJSONWriter,
+	w http.ResponseWriter,
+	r *http.Request,
+	preparer StepUpPreparer,
+	baseURL string,
+	returnPath string,
+) {
+	safePath := SafeStepUpReturnPath(returnPath)
+	if safePath == "" {
+		httpHelper.JSONError(w, r, errs.Wrapf(ErrInvalidStepUpReturnPath, "invalid step-up return path %q", returnPath))
+		return
+	}
+
+	prepared, err := PrepareStepUp(r, preparer, baseURL, safePath)
+	if err != nil {
+		if errors.Is(err, ErrStepUpMissingSubject) {
+			slog.WarnContext(r.Context(), "step-up JSON refused: verified user subject is missing")
+			httpHelper.JSONError(w, r, oauth.NewErrorDetailWithHTTPStatus(
+				"step_up_subject_missing",
+				i18n.T(r.Context(), "adminconsole.sign_in_error.different_user.body"),
+				http.StatusBadRequest,
+			))
+			return
+		}
+		httpHelper.JSONError(w, r, errs.Wrap(err, "unable to prepare step-up sign-in"))
+		return
+	}
+
+	if prepared.AuthorizeURL == "" || prepared.HandshakeCookie == nil {
+		httpHelper.JSONError(w, r, errs.New("prepared step-up sign-in is incomplete"))
+		return
+	}
+
+	body, err := json.Marshal(struct {
+		Error            string `json:"error"`
+		ErrorDescription string `json:"error_description"`
+		RedirectURL      string `json:"redirectUrl"`
+	}{
+		Error:            StepUpScriptErrorCode,
+		ErrorDescription: i18n.T(r.Context(), "adminconsole.step_up.required"),
+		RedirectURL:      prepared.AuthorizeURL,
+	})
+	if err != nil {
+		httpHelper.JSONError(w, r, errs.Wrap(err, "unable to encode step-up JSON response"))
+		return
+	}
+
+	http.SetCookie(w, prepared.HandshakeCookie)
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
+	w.WriteHeader(http.StatusForbidden)
+	_, _ = w.Write(body)
 }

@@ -624,6 +624,7 @@
 "adminconsole.sign_in_error.step_up_retry.body" = "Esta página necesita un inicio de sesión reciente y la redirección automática se detuvo para evitar un bucle. Intenta volver a iniciar sesión o regresa a la página de inicio."
 "adminconsole.sign_in_error.try_again" = "Volver a iniciar sesión"
 "adminconsole.step_up.signed_in_again" = "Volviste a iniciar sesión. Revisa los datos actuales, vuelve a introducir cualquier cambio y envía la acción de nuevo."
+"adminconsole.step_up.required" = "Vuelve a iniciar sesión para continuar."
 
 # The admin API refused the console's access token (#427 decision 17): the home page's one-time
 # notice, and the description an AJAX request is answered with.

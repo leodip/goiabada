@@ -141,7 +141,11 @@ Downloading the account's data (`GET /api/v1/account/export`) needs a token issu
 - `acr` is `urn:goiabada:level2_optional` or above (so with the user's one-time code if they have two-factor authentication);
 - `amr` does not carry `remembered_browser` and isn't malformed.
 
-Account credential operations—changing the password (`PUT /api/v1/account/password`), starting authenticator enrollment (`GET /api/v1/account/otp/enrollment`), enabling or disabling two-factor authentication (`PUT /api/v1/account/otp`), and creating a new set of recovery codes (`POST /api/v1/account/otp/recovery-codes`)—check only that `amr` does not carry `remembered_browser` and isn't malformed. They don't impose the 300-second age limit on ordinary unmarked grants, and reading the unused recovery-code count (`GET /api/v1/account/otp/recovery-codes`) stays open.
+Other sensitive Account API operations check only that `amr` does not carry `remembered_browser` and isn't malformed. They don't impose the 300-second age limit on ordinary unmarked grants, and reading the unused recovery-code count (`GET /api/v1/account/otp/recovery-codes`) stays open:
+
+- credentials: `PUT /api/v1/account/password`, `GET /api/v1/account/otp/enrollment`, `PUT /api/v1/account/otp`, and `POST /api/v1/account/otp/recovery-codes`;
+- email changes and verification: `PUT /api/v1/account/email`, `DELETE /api/v1/account/email/pending`, `POST /api/v1/account/email/verification/send`, and `POST /api/v1/account/email/verification`;
+- account deletion: `POST /api/v1/account/deletion`.
 
 A token whose `amr` array carries `remembered_browser` means a remembered browser stood in for the authenticator on that grant. That marker earns zero factor credit, even alongside other methods, and triggers a step-up challenge even when the grant is brand new.
 
