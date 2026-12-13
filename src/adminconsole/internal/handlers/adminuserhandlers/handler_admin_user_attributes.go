@@ -2,6 +2,7 @@ package adminuserhandlers
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -87,6 +88,8 @@ func HandleAttributesGet(
 func HandleAttributesRemovePost(
 	httpHelper HTTPHelper,
 	apiClient userAttributesRemoveAPI,
+	signIn render.StepUpPreparer,
+	baseURL string,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -153,6 +156,10 @@ func HandleAttributesRemovePost(
 
 		err = apiClient.DeleteUserAttribute(r.Context(), jwtInfo.TokenResponse.AccessToken, attributeID)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpJSON(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/users/%d/attributes", id))
+				return
+			}
 			render.HandleAPIErrorJSON(httpHelper, w, r, err)
 			return
 		}

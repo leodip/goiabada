@@ -49,7 +49,7 @@ func TestHandleNewPost_ASetupEmailNotSentIsShownOnTheNewUsersPage(t *testing.T) 
 				handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Goiabada", SMTPEnabled: true}),
 				handlertest.WithForm(url.Values{"email": {"jane.doe@example.com"}, "setPasswordType": {"email"}}))
 			rec := httptest.NewRecorder()
-			HandleNewPost(httpHelper, store, setupEmailUserNewAPI{setupEmailSent: tc.setupEmailSent}, "https://console.example").
+			HandleNewPost(httpHelper, store, setupEmailUserNewAPI{setupEmailSent: tc.setupEmailSent}, nil, "https://console.example").
 				ServeHTTP(rec, req)
 
 			require.Equal(t, http.StatusFound, rec.Code)

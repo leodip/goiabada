@@ -2,6 +2,7 @@ package admingrouphandlers
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -17,6 +18,8 @@ type groupMembersRemoveAPI interface {
 func HandleMembersRemoveUserPost(
 	httpHelper HTTPHelper,
 	apiClient groupMembersRemoveAPI,
+	signIn render.StepUpPreparer,
+	baseURL string,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -54,6 +57,10 @@ func HandleMembersRemoveUserPost(
 
 		err = apiClient.RemoveUserFromGroup(r.Context(), jwtInfo.TokenResponse.AccessToken, id, userID)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpJSON(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/groups/%d/members", id))
+				return
+			}
 			render.HandleAPIErrorJSON(httpHelper, w, r, err)
 			return
 		}

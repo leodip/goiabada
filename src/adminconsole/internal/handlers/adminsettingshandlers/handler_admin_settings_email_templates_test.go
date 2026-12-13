@@ -203,7 +203,7 @@ func TestHandleEmailTemplatePost_SavesTheTextAndSaysSo(t *testing.T) {
 	httpHelper := handlersmocks.NewHTTPHelper(t)
 	handlertest.RefuseInternalServerError(t, httpHelper)
 	rec := httptest.NewRecorder()
-	HandleEmailTemplatePost(httpHelper, store, apiClient, consoleBaseURL).ServeHTTP(rec,
+	HandleEmailTemplatePost(httpHelper, store, apiClient, nil, consoleBaseURL).ServeHTTP(rec,
 		emailTemplateRequest(http.MethodPost, pagePath, "password_reset_link", "fr", handlertest.WithForm(url.Values{
 			"subject":     {"  Mot de passe oublié ?  "},
 			"buttonLabel": {" Réinitialiser "},
@@ -239,7 +239,7 @@ func TestHandleEmailTemplatePost_AnEmailWithoutAButtonSendsNoLabel(t *testing.T)
 	httpHelper := handlersmocks.NewHTTPHelper(t)
 	handlertest.RefuseInternalServerError(t, httpHelper)
 
-	HandleEmailTemplatePost(httpHelper, newSettingsTestStore(), apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
+	HandleEmailTemplatePost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
 		emailTemplateRequest(http.MethodPost, "/x", "account_deleted", "en", handlertest.WithForm(url.Values{
 			"subject": {"Bye"}, "buttonLabel": {"Click"}, "body": {"Hello {{name}}"},
 		})))
@@ -254,7 +254,7 @@ func TestHandleEmailTemplatePost_AnUnknownLanguageSavesNothing(t *testing.T) {
 	httpHelper := handlersmocks.NewHTTPHelper(t)
 	httpHelper.On("NotFound", mock.Anything, mock.Anything).Return().Once()
 
-	HandleEmailTemplatePost(httpHelper, newSettingsTestStore(), apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
+	HandleEmailTemplatePost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
 		emailTemplateRequest(http.MethodPost, "/x", "password_reset_link", "nl", handlertest.WithForm(url.Values{
 			"subject": {"Hi"}, "body": {"{{link}}"},
 		})))
@@ -275,7 +275,7 @@ func TestHandleEmailTemplatePost_ARefusalIsDrawnOnTheFormAsTyped(t *testing.T) {
 			handlertest.RefuseInternalServerError(t, httpHelper)
 			handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_settings_email_template.html").Once()
 
-			HandleEmailTemplatePost(httpHelper, newSettingsTestStore(), apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
+			HandleEmailTemplatePost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
 				emailTemplateRequest(http.MethodPost, "/x", "password_reset_link", "pt-BR", handlertest.WithForm(url.Values{
 					"subject": {"Senha"}, "buttonLabel": {"Redefinir"}, "body": {"Olá {{nome}}"},
 				})))
@@ -302,7 +302,7 @@ func TestHandleEmailTemplateResetPost_RemovesTheEditAndSaysSo(t *testing.T) {
 	httpHelper := handlersmocks.NewHTTPHelper(t)
 	handlertest.RefuseInternalServerError(t, httpHelper)
 	rec := httptest.NewRecorder()
-	HandleEmailTemplateResetPost(httpHelper, store, apiClient, consoleBaseURL).ServeHTTP(rec,
+	HandleEmailTemplateResetPost(httpHelper, store, apiClient, nil, consoleBaseURL).ServeHTTP(rec,
 		emailTemplateRequest(http.MethodPost, pagePath+"/reset", "password_reset_link", "fr"))
 
 	require.Equal(t, http.StatusFound, rec.Code)
@@ -330,7 +330,7 @@ func TestHandleEmailTemplateResetPost_ARefusalIsDrawnOnTheEditor(t *testing.T) {
 	handlertest.RefuseInternalServerError(t, httpHelper)
 	handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_settings_email_template.html").Once()
 
-	HandleEmailTemplateResetPost(httpHelper, newSettingsTestStore(), apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
+	HandleEmailTemplateResetPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
 		emailTemplateRequest(http.MethodPost, "/x", "password_reset_link", "fr"))
 
 	bind := handlertest.Bind(t, httpHelper)

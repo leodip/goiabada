@@ -52,6 +52,7 @@ func HandleDraftPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient legalDocumentDraftAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -78,8 +79,14 @@ func HandleDraftPost(
 			form.shortName = doc.ShortName
 		}
 
+		pagePath := fmt.Sprintf("/admin/legal-documents/%v/draft", doc.ID)
+
 		_, err := apiClient.SaveLegalDocumentDraft(r.Context(), token, doc.ID, request)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, pagePath)
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				renderDraft(httpHelper, w, r, detail, form, map[string]interface{}{
 					"error":        message,
@@ -90,7 +97,6 @@ func HandleDraftPost(
 			return
 		}
 
-		pagePath := fmt.Sprintf("/admin/legal-documents/%v/draft", doc.ID)
 		if !setFlash(httpHelper, httpSession, w, r, pagePath, flashDraftSaved, "true") {
 			return
 		}
@@ -111,6 +117,7 @@ func HandlePublishPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient legalDocumentPublishAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -127,6 +134,10 @@ func HandlePublishPost(
 
 		published, err := apiClient.PublishLegalDocument(r.Context(), token, detail.LegalDocument.ID)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/legal-documents/%v/draft", detail.LegalDocument.ID))
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				renderStoredDraft(httpHelper, w, r, apiClient, token, detail, map[string]interface{}{
 					"error":      message,

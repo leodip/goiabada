@@ -130,6 +130,7 @@ func HandleAppsPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient legalDocumentAppsAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -162,15 +163,20 @@ func HandleAppsPost(
 			}
 		}
 
+		pagePath := fmt.Sprintf("/admin/legal-documents/%v/apps", detail.LegalDocument.ID)
+
 		_, err := apiClient.UpdateLegalDocumentApps(r.Context(), token, detail.LegalDocument.ID, request)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, pagePath)
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				renderApps(httpHelper, w, r, apiClient, token, detail, form, map[string]interface{}{"error": message})
 			})
 			return
 		}
 
-		pagePath := fmt.Sprintf("/admin/legal-documents/%v/apps", detail.LegalDocument.ID)
 		if !setFlash(httpHelper, httpSession, w, r, pagePath, flashAppsSaved, "true") {
 			return
 		}

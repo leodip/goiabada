@@ -223,6 +223,13 @@ func emailTemplatePagePath(email, tag string) string {
 	return emailTemplatesPath + "/" + url.PathEscape(email) + "/" + url.PathEscape(tag)
 }
 
+func emailTemplateReturnPath(email, tag string) string {
+	if safe := render.SafeStepUpReturnPath(emailTemplatePagePath(email, tag)); safe != "" {
+		return safe
+	}
+	return emailTemplatesPath
+}
+
 // loadEmailTemplateLanguage reads the email the path names and the language of it the path names,
 // answering the request when it cannot: the 404 page for an email or a language that is not there,
 // the language matched exactly as the API lists it.
@@ -364,7 +371,7 @@ func emailTemplateErrorField(err error) string {
 // trimmed; the body is sent as typed, its line breaks normalized by the auth server. An email
 // without a button sends no label.
 func HandleEmailTemplatePost(httpHelper HTTPHelper, httpSession sessionstore.Store, apiClient emailTemplateSaver,
-	baseURL string) http.HandlerFunc {
+	signIn render.StepUpPreparer, baseURL string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		token, ok := emailTemplateAccessToken(httpHelper, w, r)
 		if !ok {
@@ -387,6 +394,10 @@ func HandleEmailTemplatePost(httpHelper HTTPHelper, httpSession sessionstore.Sto
 			Subject: form.Subject, ButtonLabel: form.ButtonLabel, Body: form.Body,
 		})
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, emailTemplateReturnPath(email.ID, lang.Language))
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				renderEmailTemplate(httpHelper, w, r, apiClient, token, email, lang, form, map[string]interface{}{
 					"error":      message,
@@ -414,7 +425,7 @@ type emailTemplateResetter interface {
 // HandleEmailTemplateResetPost removes the language's edit, so the email is sent with the built-in
 // text, and comes back to the editor saying so. The page asks first.
 func HandleEmailTemplateResetPost(httpHelper HTTPHelper, httpSession sessionstore.Store, apiClient emailTemplateResetter,
-	baseURL string) http.HandlerFunc {
+	signIn render.StepUpPreparer, baseURL string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		token, ok := emailTemplateAccessToken(httpHelper, w, r)
 		if !ok {
@@ -426,6 +437,10 @@ func HandleEmailTemplateResetPost(httpHelper HTTPHelper, httpSession sessionstor
 		}
 
 		if err := apiClient.ResetEmailTemplate(r.Context(), token, email.ID, lang.Language); err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, emailTemplateReturnPath(email.ID, lang.Language))
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				renderEmailTemplate(httpHelper, w, r, apiClient, token, email, lang, editorText(lang.EditorText), map[string]interface{}{
 					"error": message,

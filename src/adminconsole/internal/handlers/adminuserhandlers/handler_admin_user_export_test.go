@@ -66,7 +66,7 @@ func TestHandleExportPost_PassesTheExportThroughUntouched(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := handlertest.Request(http.MethodPost, "/admin/users/7/export",
 		handlertest.WithAccessToken(), handlertest.WithPathValue("userId", "7"))
-	HandleExportPost(httpHelper, apiClient).ServeHTTP(rec, req)
+	HandleExportPost(httpHelper, apiClient, nil, "").ServeHTTP(rec, req)
 
 	assert.Equal(t, []int64{7}, apiClient.askedFor)
 	assert.Equal(t, http.StatusOK, rec.Code)
@@ -104,7 +104,7 @@ func TestHandleExportPost_LiftsTheWriteDeadlineToFiveMinutes(t *testing.T) {
 	req := handlertest.Request(http.MethodPost, "/admin/users/7/export",
 		handlertest.WithAccessToken(), handlertest.WithPathValue("userId", "7"))
 	before := time.Now()
-	HandleExportPost(httpHelper, apiClient).ServeHTTP(rec, req)
+	HandleExportPost(httpHelper, apiClient, nil, "").ServeHTTP(rec, req)
 	after := time.Now()
 
 	assert.Equal(t, http.StatusOK, rec.Code)
@@ -128,7 +128,7 @@ func TestHandleExportPost_ClaimsNoEncodingTheAuthServerDidNot(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := handlertest.Request(http.MethodPost, "/admin/users/7/export",
 		handlertest.WithAccessToken(), handlertest.WithPathValue("userId", "7"))
-	HandleExportPost(httpHelper, apiClient).ServeHTTP(rec, req)
+	HandleExportPost(httpHelper, apiClient, nil, "").ServeHTTP(rec, req)
 
 	assert.Equal(t, `{"formatVersion":1}`, rec.Body.String())
 	assert.NotContains(t, rec.Header(), "Content-Encoding")
@@ -148,7 +148,7 @@ func TestHandleExportPost_AFailedExportGoesThroughTheClassifier(t *testing.T) {
 		rec := httptest.NewRecorder()
 		req := handlertest.Request(http.MethodPost, "/admin/users/7/export",
 			handlertest.WithAccessToken(), handlertest.WithPathValue("userId", "7"))
-		HandleExportPost(httpHelper, apiClient).ServeHTTP(rec, req)
+		HandleExportPost(httpHelper, apiClient, nil, "").ServeHTTP(rec, req)
 
 		assert.Equal(t, http.StatusFound, rec.Code)
 		assert.Equal(t, "/auth/session-ended?return_to=%2Fadmin%2Fusers%2F7%2Fexport", rec.Header().Get("Location"))
@@ -164,7 +164,7 @@ func TestHandleExportPost_AFailedExportGoesThroughTheClassifier(t *testing.T) {
 		rec := httptest.NewRecorder()
 		req := handlertest.Request(http.MethodPost, "/admin/users/7/export",
 			handlertest.WithAccessToken(), handlertest.WithPathValue("userId", "7"))
-		HandleExportPost(httpHelper, apiClient).ServeHTTP(rec, req)
+		HandleExportPost(httpHelper, apiClient, nil, "").ServeHTTP(rec, req)
 
 		assert.Empty(t, rec.Header().Get("Content-Disposition"), "no file is offered")
 	})
@@ -178,7 +178,7 @@ func TestHandleExportPost_AFailedExportGoesThroughTheClassifier(t *testing.T) {
 		req := handlertest.Request(http.MethodPost, "/admin/users/7/export",
 			handlertest.WithAccessToken(), handlertest.WithPathValue("userId", "7"))
 		req.Header.Set("Referer", "http://example.com/admin/users/7/details")
-		HandleExportPost(httpHelper, apiClient).ServeHTTP(rec, req)
+		HandleExportPost(httpHelper, apiClient, nil, "").ServeHTTP(rec, req)
 
 		assert.Equal(t, http.StatusFound, rec.Code)
 		assert.Equal(t, "/unauthorized?return_to=%2Fadmin%2Fusers%2F7%2Fdetails", rec.Header().Get("Location"))
@@ -195,7 +195,7 @@ func TestHandleExportPost_AFailedExportGoesThroughTheClassifier(t *testing.T) {
 		rec := httptest.NewRecorder()
 		req := handlertest.Request(http.MethodPost, "/admin/users/7/export",
 			handlertest.WithAccessToken(), handlertest.WithPathValue("userId", "7"))
-		HandleExportPost(httpHelper, apiClient).ServeHTTP(rec, req)
+		HandleExportPost(httpHelper, apiClient, nil, "").ServeHTTP(rec, req)
 
 		require.Error(t, answered)
 		assert.Contains(t, answered.Error(), "FORBIDDEN")
@@ -212,7 +212,7 @@ func TestHandleExportPost_AnAddressThatIsNotAnIDIsNotFound(t *testing.T) {
 
 	req := handlertest.Request(http.MethodPost, "/admin/users/abc/export",
 		handlertest.WithAccessToken(), handlertest.WithPathValue("userId", "abc"))
-	HandleExportPost(httpHelper, apiClient).ServeHTTP(httptest.NewRecorder(), req)
+	HandleExportPost(httpHelper, apiClient, nil, "").ServeHTTP(httptest.NewRecorder(), req)
 
 	assert.Empty(t, apiClient.askedFor)
 }

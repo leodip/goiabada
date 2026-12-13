@@ -196,7 +196,7 @@ func TestAdminUserHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsContex
 		{
 			name: "HandleNewPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleNewPost(h, nil, c, consoleBaseURL)
+				return HandleNewPost(h, nil, c, nil, consoleBaseURL)
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/users/new",
 				handlertest.WithAccessToken(),
@@ -222,7 +222,7 @@ func TestAdminUserHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsContex
 		{
 			name: "HandleDetailsPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleDetailsPost(h, nil, c, consoleBaseURL)
+				return HandleDetailsPost(h, nil, c, nil, consoleBaseURL)
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/users/42/details",
 				handlertest.WithAccessToken(), handlertest.WithPathValue("userId", userID),
@@ -239,7 +239,7 @@ func TestAdminUserHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsContex
 		{
 			name: "HandleProfilePost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleProfilePost(h, nil, c, consoleBaseURL)
+				return HandleProfilePost(h, nil, c, nil, consoleBaseURL)
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/users/42/profile",
 				handlertest.WithAccessToken(), handlertest.WithPathValue("userId", userID),
@@ -256,7 +256,7 @@ func TestAdminUserHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsContex
 		{
 			name: "HandleEmailPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleEmailPost(h, nil, c, consoleBaseURL)
+				return HandleEmailPost(h, nil, c, nil, consoleBaseURL)
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/users/42/email",
 				handlertest.WithAccessToken(), handlertest.WithPathValue("userId", userID),
@@ -273,7 +273,7 @@ func TestAdminUserHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsContex
 		{
 			name: "HandleAddressPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleAddressPost(h, nil, c, consoleBaseURL)
+				return HandleAddressPost(h, nil, c, nil, consoleBaseURL)
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/users/42/address",
 				handlertest.WithAccessToken(), handlertest.WithPathValue("userId", userID),
@@ -298,7 +298,7 @@ func TestAdminUserHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsContex
 		{
 			name: "HandleAuthenticationPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleAuthenticationPost(h, nil, c, consoleBaseURL)
+				return HandleAuthenticationPost(h, nil, c, nil, consoleBaseURL)
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/users/42/authentication",
 				handlertest.WithAccessToken(), handlertest.WithPathValue("userId", userID),
@@ -315,14 +315,14 @@ func TestAdminUserHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsContex
 		{
 			name: "HandleProfilePicturePost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleProfilePicturePost(h, c)
+				return HandleProfilePicturePost(h, c, nil, "")
 			},
 			request: pictureUpload(userID),
 		},
 		{
 			name: "HandleProfilePictureDelete",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleProfilePictureDelete(h, c)
+				return HandleProfilePictureDelete(h, c, nil, "")
 			},
 			request: handlertest.Request(http.MethodDelete, "/admin/users/42/profile-picture",
 				handlertest.WithAccessToken(), handlertest.WithPathValue("userId", userID)),
@@ -338,7 +338,7 @@ func TestAdminUserHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsContex
 		{
 			name: "HandleGroupsPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleGroupsPost(h, nil, c)
+				return HandleGroupsPost(h, nil, c, nil, "")
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/users/42/groups",
 				handlertest.WithAccessToken(), handlertest.WithPathValue("userId", userID),
@@ -356,7 +356,7 @@ func TestAdminUserHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsContex
 		{
 			name: "HandleAttributesRemovePost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleAttributesRemovePost(h, c)
+				return HandleAttributesRemovePost(h, c, nil, "")
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/users/42/attributes/21/remove",
 				handlertest.WithAccessToken(), handlertest.WithPathValue("userId", userID),
@@ -373,7 +373,7 @@ func TestAdminUserHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsContex
 		{
 			name: "HandleAttributesAddPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleAttributesAddPost(h, c, consoleBaseURL)
+				return HandleAttributesAddPost(h, c, nil, consoleBaseURL)
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/users/42/attributes/add",
 				handlertest.WithAccessToken(), handlertest.WithPathValue("userId", userID),
@@ -391,7 +391,7 @@ func TestAdminUserHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsContex
 		{
 			name: "HandleAttributesEditPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleAttributesEditPost(h, c, consoleBaseURL)
+				return HandleAttributesEditPost(h, c, nil, consoleBaseURL)
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/users/42/attributes/21/edit",
 				handlertest.WithAccessToken(), handlertest.WithPathValue("userId", userID),
@@ -409,7 +409,7 @@ func TestAdminUserHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsContex
 		{
 			name: "HandleConnectedClientsDisconnectPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleConnectedClientsDisconnectPost(h, c)
+				return HandleConnectedClientsDisconnectPost(h, c, nil, "")
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/users/42/connected-clients",
 				handlertest.WithAccessToken(), handlertest.WithPathValue("userId", userID),
@@ -427,7 +427,7 @@ func TestAdminUserHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsContex
 		{
 			name: "HandleSessionsPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleSessionsPost(h, c)
+				return HandleSessionsPost(h, c, nil, "")
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/users/42/sessions",
 				handlertest.WithAccessToken(), handlertest.WithPathValue("userId", userID),
@@ -437,7 +437,7 @@ func TestAdminUserHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsContex
 		{
 			name: "HandleSessionsForgetRememberedBrowserPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleSessionsForgetRememberedBrowserPost(h, c)
+				return HandleSessionsForgetRememberedBrowserPost(h, c, nil, "")
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/users/42/sessions/remembered-browsers/forget",
 				handlertest.WithAccessToken(), handlertest.WithPathValue("userId", userID),
@@ -447,7 +447,7 @@ func TestAdminUserHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsContex
 		{
 			name: "HandleSessionsForgetAllRememberedBrowsersPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleSessionsForgetAllRememberedBrowsersPost(h, c)
+				return HandleSessionsForgetAllRememberedBrowsersPost(h, c, nil, "")
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/users/42/sessions/remembered-browsers/forget-all",
 				handlertest.WithAccessToken(), handlertest.WithPathValue("userId", userID),
@@ -464,7 +464,7 @@ func TestAdminUserHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsContex
 		{
 			name: "HandleDeletePost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleDeletePost(h, c, consoleBaseURL)
+				return HandleDeletePost(h, c, nil, consoleBaseURL)
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/users/42/delete",
 				handlertest.WithAccessToken(), handlertest.WithPathValue("userId", userID),
@@ -534,7 +534,7 @@ func TestAdminUserHandlers_ThePhoneWriteCarriesTheRequestsContext(t *testing.T) 
 		handlertest.WithForm(url.Values{"phoneCountryUniqueId": {"BRA_0"}, "phoneNumber": {"5551234"}}))
 	marked := request.WithContext(context.WithValue(request.Context(), userCtxMarkerKey{}, "phone"))
 
-	HandlePhonePost(httpHelper, nil, apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), marked)
+	HandlePhonePost(httpHelper, nil, apiClient, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), marked)
 
 	require.NotNil(t, apiClient.readCtx, "the handler must load the user before updating")
 	assert.Equal(t, "phone", apiClient.readCtx.Value(userCtxMarkerKey{}),

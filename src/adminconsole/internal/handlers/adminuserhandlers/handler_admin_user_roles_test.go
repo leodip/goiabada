@@ -186,7 +186,7 @@ func TestHandleRolesPost_SendsTheLoadedList(t *testing.T) {
 			stub := &userRolesFakeAPI{
 				updateErr: &apiclient.APIError{Code: "VALIDATION_ERROR", Message: "refused", StatusCode: http.StatusBadRequest},
 			}
-			HandleRolesPost(render.New(nil, nil), nil, stub).ServeHTTP(httptest.NewRecorder(), postUserRoles("5", tc.body))
+			HandleRolesPost(render.New(nil, nil), nil, stub, nil, "").ServeHTTP(httptest.NewRecorder(), postUserRoles("5", tc.body))
 
 			require.NotNil(t, stub.sentRequest)
 			assert.Equal(t, int64(5), stub.sentUserID)
@@ -226,7 +226,7 @@ func TestHandleRolesPost_ForwardsRefusals(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
 			stub := &userRolesFakeAPI{updateErr: tc.apiErr}
-			HandleRolesPost(render.New(nil, nil), nil, stub).ServeHTTP(rec, postUserRoles("5", `{"roleIds":[6],"expectedRoleIds":[3]}`))
+			HandleRolesPost(render.New(nil, nil), nil, stub, nil, "").ServeHTTP(rec, postUserRoles("5", `{"roleIds":[6],"expectedRoleIds":[3]}`))
 
 			assert.Equal(t, tc.apiErr.StatusCode, rec.Code)
 			var response map[string]string
@@ -249,7 +249,7 @@ func TestHandleRolesPost_ChosenRoleDeletedMeanwhileIsNamedWhileGoneUserIsNotFoun
 		rec := httptest.NewRecorder()
 		body := `{"roleIds":[4,9],"expectedRoleIds":[4,9],"roleIdentifiers":{"4":"billing-viewer","9":"order-manager"}}`
 
-		HandleRolesPost(render.New(nil, nil), nil, stub).ServeHTTP(rec, postUserRoles("5", body))
+		HandleRolesPost(render.New(nil, nil), nil, stub, nil, "").ServeHTTP(rec, postUserRoles("5", body))
 
 		assert.Equal(t, http.StatusConflict, rec.Code)
 		var response struct {
@@ -272,7 +272,7 @@ func TestHandleRolesPost_ChosenRoleDeletedMeanwhileIsNamedWhileGoneUserIsNotFoun
 		rec := httptest.NewRecorder()
 		body := `{"roleIds":[4,9,12],"expectedRoleIds":[4],"roleIdentifiers":{"4":"billing-viewer","9":"order-manager","12":"support-agent"}}`
 
-		HandleRolesPost(render.New(nil, nil), nil, stub).ServeHTTP(rec, postUserRoles("5", body))
+		HandleRolesPost(render.New(nil, nil), nil, stub, nil, "").ServeHTTP(rec, postUserRoles("5", body))
 
 		assert.Equal(t, http.StatusConflict, rec.Code)
 		var response struct {
@@ -296,7 +296,7 @@ func TestHandleRolesPost_ChosenRoleDeletedMeanwhileIsNamedWhileGoneUserIsNotFoun
 		rec := httptest.NewRecorder()
 		body := `{"roleIds":[4,9],"expectedRoleIds":[4]}`
 
-		HandleRolesPost(render.New(nil, nil), nil, stub).ServeHTTP(rec, postUserRoles("5", body))
+		HandleRolesPost(render.New(nil, nil), nil, stub, nil, "").ServeHTTP(rec, postUserRoles("5", body))
 
 		assert.Equal(t, http.StatusConflict, rec.Code)
 		var response struct {
@@ -318,7 +318,7 @@ func TestHandleRolesPost_ChosenRoleDeletedMeanwhileIsNamedWhileGoneUserIsNotFoun
 		rec := httptest.NewRecorder()
 		body := `{"roleIds":[4,9],"expectedRoleIds":[4],"roleIdentifiers":{"4":"billing-viewer","9":"order-manager"}}`
 
-		HandleRolesPost(render.New(nil, nil), nil, stub).ServeHTTP(rec, postUserRoles("5", body))
+		HandleRolesPost(render.New(nil, nil), nil, stub, nil, "").ServeHTTP(rec, postUserRoles("5", body))
 
 		assert.Equal(t, http.StatusNotFound, rec.Code)
 		var response map[string]string
@@ -333,7 +333,7 @@ func TestHandleRolesPost_SuccessSetsFlash(t *testing.T) {
 	stub := &userRolesFakeAPI{}
 	rec := httptest.NewRecorder()
 
-	HandleRolesPost(render.New(nil, nil), store, stub).ServeHTTP(rec, postUserRoles("5", `{"roleIds":[4],"expectedRoleIds":[]}`))
+	HandleRolesPost(render.New(nil, nil), store, stub, nil, "").ServeHTTP(rec, postUserRoles("5", `{"roleIds":[4],"expectedRoleIds":[]}`))
 
 	assert.Equal(t, http.StatusOK, rec.Code)
 	assert.JSONEq(t, `{"Success":true}`, rec.Body.String())

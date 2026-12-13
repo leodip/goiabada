@@ -117,7 +117,7 @@ func TestResourceUsersWithPermissionRemovePost_ForwardsTheAPIsStatusAsJSON(t *te
 				handlertest.WithPathValue("permissionId", "5"))
 
 			HandleUsersWithPermissionRemovePermissionPost(httpHelper,
-				&usersWithPermissionAPIClient{err: testCase.apiErr}).ServeHTTP(httptest.NewRecorder(), req)
+				&usersWithPermissionAPIClient{err: testCase.apiErr}, nil, "").ServeHTTP(httptest.NewRecorder(), req)
 
 			httpHelper.AssertExpectations(t)
 			require.Error(t, captured, "the handler answered nothing")

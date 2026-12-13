@@ -107,7 +107,7 @@ func postBrand(t *testing.T, apiClient *brandingAPI, id string, form url.Values,
 		handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_settings_branding_brand.html").Once()
 	}
 
-	HandleBrandPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
+	HandleBrandPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
 		handlertest.Request(http.MethodPost, "/admin/settings/branding/"+id+"/edit", handlertest.WithAccessToken(),
 			handlertest.WithPathValue("brandId", id), handlertest.WithForm(form)))
 	if refusal == nil {
@@ -196,7 +196,7 @@ func TestHandleBrandNewPost_ACustomBrandIsCreatedWithItsPalette(t *testing.T) {
 	handlertest.RefuseInternalServerError(t, httpHelper)
 	apiClient := newBrandingAPI()
 
-	HandleBrandNewPost(httpHelper, apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
+	HandleBrandNewPost(httpHelper, apiClient, &invalidationRecorder{}, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
 		handlertest.Request(http.MethodPost, "/admin/settings/branding/new", handlertest.WithAccessToken(),
 			handlertest.WithForm(withValues(brandFields("custom", "dark"), paletteFields("basic", fullColors("e0de"), fullColors("f0de"))))))
 

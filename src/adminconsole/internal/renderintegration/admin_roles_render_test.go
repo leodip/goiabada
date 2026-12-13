@@ -110,7 +110,7 @@ func TestRender_AdminRoleNew_RefusedFieldsKeepTypedValues(t *testing.T) {
 	post := func(apiClient *roleNewRefusalAPI, form url.Values, options ...handlertest.Option) string {
 		t.Helper()
 		return serveRefusal(t,
-			adminrolehandlers.HandleNewPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, "https://console.example"),
+			adminrolehandlers.HandleNewPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, nil, "https://console.example"),
 			"/admin/roles/new", form, options...)
 	}
 
@@ -430,7 +430,7 @@ func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFiel
 					err: &apiclient.APIError{
 						Code: i18n.ErrCodeRoleIdentifierInUse, Message: "The role identifier is already in use.", StatusCode: http.StatusBadRequest,
 					},
-				}, "https://console.example"),
+				}, nil, "https://console.example"),
 			"/admin/roles/4/details",
 			url.Values{
 				"roleIdentifier":               {"admins"},
@@ -565,7 +565,7 @@ func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFiel
 					err: &apiclient.APIError{
 						Code: "CONCURRENT_UPDATE", Message: "The list was changed by another save after it was loaded.", StatusCode: http.StatusConflict,
 					},
-				}, "https://console.example"),
+				}, nil, "https://console.example"),
 			"/admin/roles/4/details",
 			url.Values{
 				"roleIdentifier":               {"typed-name"},
@@ -626,7 +626,7 @@ func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFiel
 					err: &apiclient.APIError{
 						Code: "CONCURRENT_UPDATE", Message: "This role's identifier changed after it was loaded.", StatusCode: http.StatusConflict,
 					},
-				}, "https://console.example"),
+				}, nil, "https://console.example"),
 			"/admin/roles/4/details",
 			url.Values{
 				"roleIdentifier":               {"editors"},
@@ -701,7 +701,7 @@ func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFiel
 				}),
 			)
 			rec := httptest.NewRecorder()
-			adminrolehandlers.HandleDetailsPost(renderer, store, postAPI, "https://console.example").ServeHTTP(rec, req)
+			adminrolehandlers.HandleDetailsPost(renderer, store, postAPI, nil, "https://console.example").ServeHTTP(rec, req)
 			require.Equal(t, http.StatusFound, rec.Code, rec.Body.String())
 			require.NotNil(t, postAPI.gotUpdate)
 			return postAPI.gotUpdate
@@ -760,7 +760,7 @@ func TestRender_AdminRoleDelete_DrawsCountsHiddenInputsAndRedrawsOnHoldersChange
 						GroupCount:  &five,
 						ClientCount: &zero,
 					},
-				}, "https://console.example"),
+				}, nil, "https://console.example"),
 			"/admin/roles/4/delete",
 			url.Values{
 				"roleIdentifier":      {"editors"},
@@ -789,7 +789,7 @@ func TestRender_AdminRoleDelete_DrawsCountsHiddenInputsAndRedrawsOnHoldersChange
 						Message:    "Cannot delete last administrator.",
 						StatusCode: http.StatusConflict,
 					},
-				}, "https://console.example"),
+				}, nil, "https://console.example"),
 			"/admin/roles/4/delete",
 			url.Values{
 				"roleIdentifier":      {"editors"},

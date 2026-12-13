@@ -222,7 +222,7 @@ func TestAdminSettingsHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsCo
 		{
 			name: "HandleEmailPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleEmailPost(h, newSettingsTestStore(), c, settingsCache, consoleBaseURL)
+				return HandleEmailPost(h, newSettingsTestStore(), c, settingsCache, nil, consoleBaseURL)
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/settings/email",
 				handlertest.WithAccessToken(), handlertest.WithForm(url.Values{
@@ -241,7 +241,7 @@ func TestAdminSettingsHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsCo
 		{
 			name: "HandleEmailSendTestPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleEmailSendTestPost(h, newSettingsTestStore(), c, consoleBaseURL)
+				return HandleEmailSendTestPost(h, newSettingsTestStore(), c, nil, consoleBaseURL)
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/settings/email/send-test",
 				handlertest.WithAccessToken(), handlertest.WithForm(url.Values{
@@ -258,7 +258,7 @@ func TestAdminSettingsHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsCo
 		{
 			name: "HandleGeneralPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleGeneralPost(h, newSettingsTestStore(), c, settingsCache, consoleBaseURL)
+				return HandleGeneralPost(h, newSettingsTestStore(), c, settingsCache, nil, consoleBaseURL)
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/settings/general",
 				handlertest.WithAccessToken(), handlertest.WithForm(url.Values{
@@ -269,7 +269,7 @@ func TestAdminSettingsHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsCo
 		{
 			name: "HandleNewUserDefaultsPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleNewUserDefaultsPost(h, newSettingsTestStore(), c, consoleBaseURL)
+				return HandleNewUserDefaultsPost(h, newSettingsTestStore(), c, nil, consoleBaseURL)
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/settings/new-user-defaults",
 				handlertest.WithAccessToken(), handlertest.WithForm(url.Values{
@@ -286,7 +286,7 @@ func TestAdminSettingsHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsCo
 		{
 			name: "HandleKeysRotatePost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleKeysRotatePost(h, newSettingsTestStore(), c, consoleBaseURL)
+				return HandleKeysRotatePost(h, newSettingsTestStore(), c, nil, consoleBaseURL)
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/settings/keys/rotate",
 				handlertest.WithAccessToken()),
@@ -294,7 +294,7 @@ func TestAdminSettingsHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsCo
 		{
 			name: "HandleKeysRevokePost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleKeysRevokePost(h, c)
+				return HandleKeysRevokePost(h, c, nil, "")
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/settings/keys/revoke",
 				handlertest.WithAccessToken(), handlertest.WithBody(strings.NewReader(`{"id":7}`))),
@@ -309,7 +309,7 @@ func TestAdminSettingsHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsCo
 		{
 			name: "HandleSessionsPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleSessionsPost(h, newSettingsTestStore(), c, consoleBaseURL)
+				return HandleSessionsPost(h, newSettingsTestStore(), c, nil, consoleBaseURL)
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/settings/sessions",
 				handlertest.WithAccessToken(), handlertest.WithForm(url.Values{
@@ -331,7 +331,7 @@ func TestAdminSettingsHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsCo
 		{
 			name: "HandleTokensPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleTokensPost(h, newSettingsTestStore(), c, consoleBaseURL)
+				return HandleTokensPost(h, newSettingsTestStore(), c, nil, consoleBaseURL)
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/settings/tokens",
 				handlertest.WithAccessToken(), handlertest.WithForm(url.Values{
@@ -350,7 +350,7 @@ func TestAdminSettingsHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsCo
 		{
 			name: "HandleTurnstilePost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleTurnstilePost(h, newSettingsTestStore(), c, consoleBaseURL, turnstileAuthServerBaseURL)
+				return HandleTurnstilePost(h, newSettingsTestStore(), c, nil, consoleBaseURL, turnstileAuthServerBaseURL)
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/settings/turnstile",
 				handlertest.WithAccessToken(), handlertest.WithForm(url.Values{
@@ -374,7 +374,7 @@ func TestAdminSettingsHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsCo
 		{
 			name: "HandleBrandNewPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleBrandNewPost(h, c, settingsCache, consoleBaseURL)
+				return HandleBrandNewPost(h, c, settingsCache, nil, consoleBaseURL)
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/settings/branding/new", handlertest.WithAccessToken(),
 				handlertest.WithForm(url.Values{"name": {"Spring"}, "appearance": {"dark"}, "theme": {"plum"}})),
@@ -382,7 +382,7 @@ func TestAdminSettingsHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsCo
 		{
 			name: "HandleBrandAssetPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleBrandAssetPost(h, c, "background")
+				return HandleBrandAssetPost(h, c, "background", nil, "")
 			},
 			request: uploadRequest(t, "background", "file", "beach.webp", []byte("the-file-bytes")),
 		},
@@ -397,7 +397,7 @@ func TestAdminSettingsHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsCo
 		{
 			name: "HandleBrandPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleBrandPost(h, newSettingsTestStore(), c, settingsCache, consoleBaseURL)
+				return HandleBrandPost(h, newSettingsTestStore(), c, settingsCache, nil, consoleBaseURL)
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/settings/branding/4/edit", handlertest.WithAccessToken(),
 				handlertest.WithPathValue("brandId", "4"),
@@ -406,7 +406,7 @@ func TestAdminSettingsHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsCo
 		{
 			name: "HandleBrandMakeDefaultPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleBrandMakeDefaultPost(h, newSettingsTestStore(), c, settingsCache, consoleBaseURL)
+				return HandleBrandMakeDefaultPost(h, newSettingsTestStore(), c, settingsCache, nil, consoleBaseURL)
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/settings/branding/4/make-default", handlertest.WithAccessToken(),
 				handlertest.WithPathValue("brandId", "4")),
@@ -422,7 +422,7 @@ func TestAdminSettingsHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsCo
 		{
 			name: "HandleBrandDeletePost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleBrandDeletePost(h, c, settingsCache, consoleBaseURL)
+				return HandleBrandDeletePost(h, c, settingsCache, nil, consoleBaseURL)
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/settings/branding/4/delete", handlertest.WithAccessToken(),
 				handlertest.WithPathValue("brandId", "4"), handlertest.WithForm(url.Values{"name": {"Autumn"}})),

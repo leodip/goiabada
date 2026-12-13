@@ -3,6 +3,7 @@ package adminuserhandlers
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -122,6 +123,8 @@ func HandleSessionsGet(
 func HandleSessionsPost(
 	httpHelper HTTPHelper,
 	apiClient userSessionsPostAPI,
+	signIn render.StepUpPreparer,
+	baseURL string,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -204,6 +207,10 @@ func HandleSessionsPost(
 		// Delete the user session via API
 		err = apiClient.DeleteUserSessionByID(r.Context(), jwtInfo.TokenResponse.AccessToken, int64(userSessionID))
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpJSON(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/users/%d/sessions", id))
+				return
+			}
 			render.HandleAPIErrorJSON(httpHelper, w, r, err)
 			return
 		}
@@ -223,6 +230,8 @@ func HandleSessionsPost(
 func HandleSessionsForgetRememberedBrowserPost(
 	httpHelper HTTPHelper,
 	apiClient userRememberedBrowserForgetAPI,
+	signIn render.StepUpPreparer,
+	baseURL string,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -256,10 +265,11 @@ func HandleSessionsForgetRememberedBrowserPost(
 			return
 		}
 
-		// #1171 integration handoff (#1170 decision 11): on the combined build, check
-		// render.IsStepUpRequired(err) ahead of render.HandleAPIErrorJSON and return safely to
-		// /admin/users/{userId}/sessions without replaying this POST.
 		if err := apiClient.ForgetUserRememberedBrowser(r.Context(), jwtInfo.TokenResponse.AccessToken, id, body.ManagementID); err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpJSON(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/users/%d/sessions", id))
+				return
+			}
 			render.HandleAPIErrorJSON(httpHelper, w, r, err)
 			return
 		}
@@ -273,6 +283,8 @@ func HandleSessionsForgetRememberedBrowserPost(
 func HandleSessionsForgetAllRememberedBrowsersPost(
 	httpHelper HTTPHelper,
 	apiClient userRememberedBrowserForgetAllAPI,
+	signIn render.StepUpPreparer,
+	baseURL string,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -294,10 +306,11 @@ func HandleSessionsForgetAllRememberedBrowsersPost(
 			return
 		}
 
-		// #1171 integration handoff (#1170 decision 11): on the combined build, check
-		// render.IsStepUpRequired(err) ahead of render.HandleAPIErrorJSON and return safely to
-		// /admin/users/{userId}/sessions without replaying this POST.
 		if err := apiClient.ForgetAllUserRememberedBrowsers(r.Context(), jwtInfo.TokenResponse.AccessToken, id); err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpJSON(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/users/%d/sessions", id))
+				return
+			}
 			render.HandleAPIErrorJSON(httpHelper, w, r, err)
 			return
 		}

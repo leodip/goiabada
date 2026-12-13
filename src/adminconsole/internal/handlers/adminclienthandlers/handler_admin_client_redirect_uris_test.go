@@ -206,7 +206,7 @@ func TestHandleRedirectURIsPost_APIErrorReachesTheBrowser(t *testing.T) {
 			rec := httptest.NewRecorder()
 
 			// httpSession is nil: every case here returns before the session is touched.
-			handler := HandleRedirectURIsPost(httpHelper, nil, &stubAPIClient{updateErr: tc.apiErr})
+			handler := HandleRedirectURIsPost(httpHelper, nil, &stubAPIClient{updateErr: tc.apiErr}, nil, "")
 			handler.ServeHTTP(rec, req)
 
 			assert.Equal(t, tc.wantStatus, rec.Code)
@@ -273,7 +273,7 @@ func TestHandleRedirectURIsPost_SendsTheLoadedList(t *testing.T) {
 			// The API refuses, so the handler returns before the nil session is touched; the
 			// request it sent is what is under test.
 			stub := &stubAPIClient{updateErr: &apiclient.APIError{Code: "VALIDATION_ERROR", Message: "refused", StatusCode: http.StatusBadRequest}}
-			HandleRedirectURIsPost(httpHelper, nil, stub).ServeHTTP(rec, req)
+			HandleRedirectURIsPost(httpHelper, nil, stub, nil, "").ServeHTTP(rec, req)
 
 			if !assert.NotNil(t, stub.sent) {
 				return

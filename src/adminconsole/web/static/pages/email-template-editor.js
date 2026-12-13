@@ -7,9 +7,10 @@
 //
 // The page has the console's one unsaved-changes guard, since another language is one click from the
 // text: while the form holds text that differs from the text as saved, which the page hands over in
-// the emailTemplateSaved data block, choosing another language asks first in the page's
-// discardChanges dialog, and leaving the page any other way lets the browser ask. Saving, or a Reset
-// once its own question is answered, leaves without asking.
+// the emailTemplateSaved data block, choosing another language or following a scripted step-up
+// challenge asks first in the page's discardChanges dialog (confirming suppresses the browser
+// prompt), and leaving the page any other way lets the browser ask. Saving, or a Reset once its own
+// question is answered, leaves without asking.
 
 // insertPlaceholder answers value with written put between start and end, and where the cursor goes
 // after it. ownLine puts it on a line of its own, breaking the line before and after it where it
@@ -112,5 +113,43 @@ function sameText(a, b) {
           window.location.assign(link.href);
         });
     });
+
+    // Resolve the editor's discard-changes confirmation before a scripted step-up challenge commits
+    // to leaving the page: confirming sets leaving so beforeunload does not ask twice, and
+    // cancelling (by button or Escape) restores controls so a later explicit attempt works (#1171).
+    if (typeof setStepUpNavigationConfirm === "function") {
+      setStepUpNavigationConfirm(function (proceed, cancel) {
+        if (leaving || !hasUnsavedChanges()) {
+          proceed();
+          return;
+        }
+        const dialog = document.getElementById(languages.dataset.discardDialog + "_modalDialog");
+        let settled = false;
+        const settle = function (fn) {
+          if (settled) {
+            return;
+          }
+          settled = true;
+          fn();
+        };
+        showModalDialog(languages.dataset.discardDialog, languages.dataset.discardTitle, languages.dataset.discardBody,
+          function () {
+            settle(cancel);
+          },
+          function () {
+            leaving = true;
+            settle(proceed);
+          });
+        if (dialog) {
+          dialog.addEventListener("close", function () {
+            // Defer one microtask so a button handler running synchronously right after
+            // dialog.close() settles first, while Escape or a direct close still cancels.
+            Promise.resolve().then(function () {
+              settle(cancel);
+            });
+          }, { once: true });
+        }
+      });
+    }
   }
 })();

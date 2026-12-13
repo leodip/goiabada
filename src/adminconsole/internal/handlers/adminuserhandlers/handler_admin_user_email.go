@@ -102,6 +102,7 @@ func HandleEmailPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient userEmailPostAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -147,6 +148,10 @@ func HandleEmailPost(
 		// Update user email via API
 		updatedUser, err := apiClient.UpdateUserEmail(r.Context(), jwtInfo.TokenResponse.AccessToken, id, updateReq)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/users/%v/email", id))
+				return
+			}
 			// The classifier decides which failures the form can show: a 400 the API's validation
 			// refused, a 409 for an address another account took after that validation passed (#425),
 			// and a 403 access refusal (#1127 decision 18).

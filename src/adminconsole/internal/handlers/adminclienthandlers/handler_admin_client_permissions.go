@@ -205,6 +205,8 @@ func HandlePermissionsPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient clientPermissionsPostAPI,
+	signIn render.StepUpPreparer,
+	baseURL string,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -276,6 +278,10 @@ func HandlePermissionsPost(
 			ExpectedPermissionIDs: data.ExpectedPermissionIDs,
 		}
 		if updateClientPermissionsErr := apiClient.UpdateClientPermissions(r.Context(), jwtInfo.TokenResponse.AccessToken, data.ClientID, req); updateClientPermissionsErr != nil {
+			if render.IsStepUpRequired(updateClientPermissionsErr) {
+				render.HandleStepUpJSON(httpHelper, w, r, signIn, baseURL, clientTabReturnPath(r, "permissions"))
+				return
+			}
 			render.HandleAPIErrorJSON(httpHelper, w, r, updateClientPermissionsErr)
 			return
 		}

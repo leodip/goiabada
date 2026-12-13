@@ -33,7 +33,7 @@ func TestAccountPages_RefuseInThePagesLanguage(t *testing.T) {
 			name:     "an email change whose confirmation differs",
 			template: "/account_email.html",
 			handler: func(h *handlersmocks.HTTPHelper) http.HandlerFunc {
-				return HandleEmailPost(h, &emailRecordingAPIClient{}, consoleBaseURL)
+				return HandleEmailPost(h, &emailRecordingAPIClient{}, &signInRecorder{}, consoleBaseURL)
 			},
 			target: "/account/email",
 			form: url.Values{"email": {"new@example.com"}, "emailConfirmation": {"other@example.com"},
@@ -45,7 +45,7 @@ func TestAccountPages_RefuseInThePagesLanguage(t *testing.T) {
 			name:     "a password change whose confirmation differs",
 			template: "/account_change_password.html",
 			handler: func(h *handlersmocks.HTTPHelper) http.HandlerFunc {
-				return HandleChangePasswordPost(h, nil, &passwordRecordingAPIClient{}, consoleBaseURL)
+				return HandleChangePasswordPost(h, nil, &passwordRecordingAPIClient{}, &signInRecorder{}, consoleBaseURL)
 			},
 			target: "/account/change-password",
 			form: url.Values{"currentPassword": {accountPasswordFormCurrent},
@@ -57,7 +57,7 @@ func TestAccountPages_RefuseInThePagesLanguage(t *testing.T) {
 			name:     "a two-factor enrolment with no code",
 			template: "/account_otp.html",
 			handler: func(h *handlersmocks.HTTPHelper) http.HandlerFunc {
-				return HandleOTPPost(h, newStubAPIClient(false), consoleBaseURL)
+				return HandleOTPPost(h, newStubAPIClient(false), &signInRecorder{}, consoleBaseURL)
 			},
 			target:     accountOTPPath,
 			form:       url.Values{"otpAction": {"enable"}, "password": {"P4ss!word"}, "otp": {""}},

@@ -35,7 +35,7 @@ func TestRender_AdminUserNew_RefusedFieldsAndNoField(t *testing.T) {
 	post := func(err error, form url.Values, opts ...handlertest.Option) string {
 		t.Helper()
 		return serveRefusal(t,
-			adminuserhandlers.HandleNewPost(render.New(web.TemplateFS(), web.StaticFS()), nil, &userNewRefusalAPI{err: err}, "https://console.example"),
+			adminuserhandlers.HandleNewPost(render.New(web.TemplateFS(), web.StaticFS()), nil, &userNewRefusalAPI{err: err}, nil, "https://console.example"),
 			"/admin/users/new", form, opts...)
 	}
 
@@ -173,7 +173,7 @@ func TestRender_AdminUserProfile_RefusedFieldsAndNoField(t *testing.T) {
 		t.Helper()
 		allOpts := append([]handlertest.Option{handlertest.WithPathValue("userId", "7")}, opts...)
 		return serveRefusal(t,
-			adminuserhandlers.HandleProfilePost(render.New(web.TemplateFS(), web.StaticFS()), nil, &userProfileRefusalAPI{stored: stored, err: err}, "https://console.example"),
+			adminuserhandlers.HandleProfilePost(render.New(web.TemplateFS(), web.StaticFS()), nil, &userProfileRefusalAPI{stored: stored, err: err}, nil, "https://console.example"),
 			"/admin/users/7/profile", form, allOpts...)
 	}
 
@@ -287,7 +287,7 @@ func TestRender_AdminUserAddress_RefusedFieldsAndNoField(t *testing.T) {
 	post := func(err error, form url.Values) string {
 		t.Helper()
 		return serveRefusal(t,
-			adminuserhandlers.HandleAddressPost(render.New(web.TemplateFS(), web.StaticFS()), nil, &userAddressRefusalAPI{stored: stored, err: err}, "https://console.example"),
+			adminuserhandlers.HandleAddressPost(render.New(web.TemplateFS(), web.StaticFS()), nil, &userAddressRefusalAPI{stored: stored, err: err}, nil, "https://console.example"),
 			"/admin/users/7/address", form, handlertest.WithPathValue("userId", "7"))
 	}
 
@@ -362,7 +362,7 @@ func TestRender_AdminUserPhone_RefusedFieldsAndNoField(t *testing.T) {
 	post := func(err error, form url.Values) string {
 		t.Helper()
 		return serveRefusal(t,
-			adminuserhandlers.HandlePhonePost(render.New(web.TemplateFS(), web.StaticFS()), nil, &userPhoneRefusalAPI{stored: stored, err: err}, "https://console.example"),
+			adminuserhandlers.HandlePhonePost(render.New(web.TemplateFS(), web.StaticFS()), nil, &userPhoneRefusalAPI{stored: stored, err: err}, nil, "https://console.example"),
 			"/admin/users/7/phone", form, handlertest.WithPathValue("userId", "7"))
 	}
 
@@ -423,7 +423,7 @@ func TestRender_AdminUserEmail_Refusal(t *testing.T) {
 		adminuserhandlers.HandleEmailPost(render.New(web.TemplateFS(), web.StaticFS()), nil,
 			&userEmailRefusalAPI{stored: stored, err: &apiclient.APIError{
 				Code: i18n.ErrCodeEmailAlreadyRegistered, Message: "Email already registered.", StatusCode: http.StatusConflict,
-			}}, "https://console.example"),
+			}}, nil, "https://console.example"),
 		"/admin/users/7/email", url.Values{"email": {"other@example.com"}}, handlertest.WithPathValue("userId", "7"))
 
 	assert.NotContains(t, out, `notice-danger`)
@@ -457,7 +457,7 @@ func TestRender_AdminUserDetails_Refusal(t *testing.T) {
 		adminuserhandlers.HandleDetailsPost(render.New(web.TemplateFS(), web.StaticFS()), nil,
 			&userDetailsRefusalAPI{stored: stored, err: &apiclient.APIError{
 				Code: "LAST_ADMINISTRATOR", Message: "The last administrator can't be disabled.", StatusCode: http.StatusConflict,
-			}}, "https://console.example"),
+			}}, nil, "https://console.example"),
 		"/admin/users/7/details", url.Values{}, handlertest.WithPathValue("userId", "7"))
 
 	assert.NotContains(t, out, `id="details-error"`)
@@ -499,7 +499,7 @@ func TestRender_AdminUserAuthentication_RefusalKeepsTwoFactorCaution(t *testing.
 			adminuserhandlers.HandleAuthenticationPost(render.New(web.TemplateFS(), web.StaticFS()), nil,
 				&userAuthRefusalAPI{stored: stored, err: &apiclient.APIError{
 					Code: i18n.ErrCodePasswordTooShort, Message: "Use at least 15 characters.", StatusCode: http.StatusBadRequest,
-				}}, "https://console.example"),
+				}}, nil, "https://console.example"),
 			"/admin/users/7/authentication", url.Values{"newPassword": {"abc"}, "otpEnabled": {"on"}},
 			handlertest.WithPathValue("userId", "7"),
 			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test", PasswordRules: rules}))
@@ -569,7 +569,7 @@ func TestRender_AdminUserAttributesAddAndEdit_RefusedFieldsAndNoField(t *testing
 			post: func(err error, form url.Values) string {
 				return serveRefusal(t,
 					adminuserhandlers.HandleAttributesAddPost(render.New(web.TemplateFS(), web.StaticFS()),
-						&userAttributesRefusalAPI{user: user, err: err}, "https://console.example"),
+						&userAttributesRefusalAPI{user: user, err: err}, nil, "https://console.example"),
 					"/admin/users/7/attributes/add", form, handlertest.WithPathValue("userId", "7"))
 			},
 		},
@@ -578,7 +578,7 @@ func TestRender_AdminUserAttributesAddAndEdit_RefusedFieldsAndNoField(t *testing
 			post: func(err error, form url.Values) string {
 				return serveRefusal(t,
 					adminuserhandlers.HandleAttributesEditPost(render.New(web.TemplateFS(), web.StaticFS()),
-						&userAttributesRefusalAPI{user: user, attr: attr, err: err}, "https://console.example"),
+						&userAttributesRefusalAPI{user: user, attr: attr, err: err}, nil, "https://console.example"),
 					"/admin/users/7/attributes/edit/12", form,
 					handlertest.WithPathValue("userId", "7"), handlertest.WithPathValue("attributeId", "12"))
 			},
@@ -671,7 +671,7 @@ func TestRender_AdminUserDelete_Refusals(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			apiClient := &userDeleteRefusalAPI{stored: stored, err: tc.apiErr}
 			out := serveRefusal(t,
-				adminuserhandlers.HandleDeletePost(render.New(web.TemplateFS(), web.StaticFS()), apiClient, "https://console.example"),
+				adminuserhandlers.HandleDeletePost(render.New(web.TemplateFS(), web.StaticFS()), apiClient, nil, "https://console.example"),
 				"/admin/users/7/delete", url.Values{"email": {tc.typed}}, handlertest.WithPathValue("userId", "7"))
 
 			assert.Equal(t, tc.wantDeleted, apiClient.deleted)

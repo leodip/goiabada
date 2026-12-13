@@ -3,6 +3,7 @@ package adminclienthandlers
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"sort"
@@ -151,6 +152,8 @@ func HandleRolesPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient clientRolesPostAPI,
+	signIn render.StepUpPreparer,
+	baseURL string,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -193,6 +196,10 @@ func HandleRolesPost(
 
 		err = apiClient.UpdateClientRoles(r.Context(), accessToken, id, request)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpJSON(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/clients/%d/roles", id))
+				return
+			}
 			var getAllRoles func() ([]api.RoleResponse, error)
 			if jwtInfo.HasAbility(abilities.RolesRead) {
 				getAllRoles = func() ([]api.RoleResponse, error) {

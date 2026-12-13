@@ -82,6 +82,7 @@ func HandleAttributesAddGet(
 func HandleAttributesAddPost(
 	httpHelper HTTPHelper,
 	apiClient userAttributesAddPostAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -159,6 +160,10 @@ func HandleAttributesAddPost(
 
 		_, err = apiClient.CreateUserAttribute(r.Context(), jwtInfo.TokenResponse.AccessToken, request)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/users/%v/attributes/add", user.ID))
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				renderError(message, render.ErrorField(err, render.AttributeErrorFields))
 			})

@@ -65,7 +65,7 @@ func TestHandleDetailsPost_AccessRefusalKeepsStoredEnabledAndBindsCallerCan(t *t
 		handlertest.WithForm(url.Values{}), // submitted with enabled unchecked
 	)
 
-	HandleDetailsPost(httpHelper, nil, apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+	HandleDetailsPost(httpHelper, nil, apiClient, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 	bind := handlertest.Bind(t, httpHelper)
 	user, ok := bind["user"].(*api.UserResponse)
@@ -110,7 +110,7 @@ func TestHandleNewPost_AccessRefusalKeepsTypedInputWithoutPassword(t *testing.T)
 		}),
 	)
 
-	HandleNewPost(httpHelper, nil, apiClient, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+	HandleNewPost(httpHelper, nil, apiClient, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 	bind := handlertest.Bind(t, httpHelper)
 	assert.Equal(t, "newuser@example.com", bind["email"])

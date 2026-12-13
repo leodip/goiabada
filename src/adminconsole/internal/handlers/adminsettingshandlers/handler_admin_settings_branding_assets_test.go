@@ -78,7 +78,7 @@ func TestHandleBrandAssetPost_UploadsTheFileAsAnAssetOfItsKind(t *testing.T) {
 			handlertest.ExpectEncodeJSON(httpHelper).Once()
 			apiClient := &brandAssetAPI{}
 
-			HandleBrandAssetPost(httpHelper, apiClient, kind).ServeHTTP(httptest.NewRecorder(),
+			HandleBrandAssetPost(httpHelper, apiClient, kind, nil, "").ServeHTTP(httptest.NewRecorder(),
 				uploadRequest(t, kind, "file", "beach.webp", []byte("the-file-bytes")))
 
 			assert.Equal(t, kind, apiClient.kind)
@@ -99,7 +99,7 @@ func TestHandleBrandAssetPost_AnswersTheAPIsRefusal(t *testing.T) {
 	httpHelper.On("JSONError", mock.Anything, mock.Anything, mock.Anything).Return().Once()
 	apiClient := &brandAssetAPI{err: refusal("validator.image.animated", "Animated images are not allowed. Upload a still image.")}
 
-	HandleBrandAssetPost(httpHelper, apiClient, "logo").ServeHTTP(httptest.NewRecorder(),
+	HandleBrandAssetPost(httpHelper, apiClient, "logo", nil, "").ServeHTTP(httptest.NewRecorder(),
 		uploadRequest(t, "logo", "file", "spinner.png", []byte("an-animated-png")))
 
 	refused := jsonErrorOf(t, httpHelper)
@@ -128,7 +128,7 @@ func TestHandleBrandAssetPost_AFileOverTheBodyLimitIsRefusedWithItsKindsLimit(t 
 			// The table's bound, as httpmw.BodyLimit sets it, here smaller than the file.
 			r.Body = http.MaxBytesReader(w, r.Body, 1024)
 
-			HandleBrandAssetPost(httpHelper, apiClient, tc.kind).ServeHTTP(w, r)
+			HandleBrandAssetPost(httpHelper, apiClient, tc.kind, nil, "").ServeHTTP(w, r)
 
 			refused := jsonErrorOf(t, httpHelper)
 			assert.Equal(t, tc.code, refused.Code())
@@ -145,7 +145,7 @@ func TestHandleBrandAssetPost_AnUploadWithoutTheFileIsRefused(t *testing.T) {
 	httpHelper.On("JSONError", mock.Anything, mock.Anything, mock.Anything).Return().Once()
 	apiClient := &brandAssetAPI{}
 
-	HandleBrandAssetPost(httpHelper, apiClient, "logo").ServeHTTP(httptest.NewRecorder(),
+	HandleBrandAssetPost(httpHelper, apiClient, "logo", nil, "").ServeHTTP(httptest.NewRecorder(),
 		uploadRequest(t, "logo", "picture", "logo.png", []byte("the-file-bytes")))
 
 	assert.Equal(t, http.StatusBadRequest, jsonErrorOf(t, httpHelper).HTTPStatus())

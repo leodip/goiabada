@@ -65,7 +65,7 @@ func TestJapanese_ConsoleRefusalIsRenderedOnItsForm(t *testing.T) {
 		handlertest.WithLocale("ja-JP"),
 		handlertest.WithForm(url.Values{"resourceIdentifier": {"shipping"}}))
 	w := httptest.NewRecorder()
-	adminresourcehandlers.HandleDeletePost(render.New(web.TemplateFS(), web.StaticFS()), resourceToDelete{}, "https://console.example.test").ServeHTTP(w, req)
+	adminresourcehandlers.HandleDeletePost(render.New(web.TemplateFS(), web.StaticFS()), resourceToDelete{}, nil, "https://console.example.test").ServeHTTP(w, req)
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.Contains(t, w.Body.String(), `lang="ja"`)
 	assert.Contains(t, html.UnescapeString(w.Body.String()), "このリソースの識別子と一致しません。上に表示されているとおりに入力してください。")

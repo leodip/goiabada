@@ -69,11 +69,14 @@ func findUnclassifiedAdminRoutes(router *routing.Router) (found []adminRouteGap,
 func validateAdminRouteCeilings(class adminRouteCeilings) string {
 	hasCeilings := len(class.ceilings) > 0
 	hasOutside := strings.TrimSpace(class.outside) != ""
+	hasStepUpExempt := strings.TrimSpace(class.stepUpExempt) != ""
 	switch {
 	case !hasCeilings && !hasOutside:
 		return "classification names neither ceilings nor why the route needs none"
 	case hasCeilings && hasOutside:
 		return "classification names both ceilings and why the route needs none"
+	case hasCeilings && hasStepUpExempt:
+		return "classification exempts a ceiling-guarded route from step-up"
 	}
 	for _, ceiling := range class.ceilings {
 		switch ceiling {
@@ -195,6 +198,10 @@ func TestAdminRoutes_CeilingGuard_FailsOnUnclassifiedOrInvalidRoutes(t *testing.
 		{"classification naming unknown ceiling", "PUT /api/v1/admin/users/{id}/enabled", `classification names "everything", which is no ceiling`, func(a *routing.Router) {
 			admin := adminRoutes{router: a, bearer: bearer}
 			admin.route(http.MethodPut, "/users/{id}/enabled", abilities.UsersSupport, withCeilings(ceilingTarget, "everything"), noop)
+		}},
+		{"classification exempting a ceiling-guarded route from step-up", "PUT /api/v1/admin/users/{id}/enabled", "classification exempts a ceiling-guarded route from step-up", func(a *routing.Router) {
+			admin := adminRoutes{router: a, bearer: bearer}
+			admin.route(http.MethodPut, "/users/{id}/enabled", abilities.UsersSupport, withCeilings(ceilingTarget).withoutStepUp("not a pure preview"), noop)
 		}},
 	}
 

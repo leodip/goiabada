@@ -54,7 +54,7 @@ func TestHandleAuthentication_SecretGatingAndReservedConfidentialSave(t *testing
 		req := handlertest.Request(http.MethodGet, "/admin/clients/7/authentication",
 			withTestScope("openid authserver:read-clients"), handlertest.WithPathValue("clientId", "7"))
 
-		HandleAuthenticationGet(httpHelper, newTestSessionStore(), stub).ServeHTTP(httptest.NewRecorder(), req)
+		HandleAuthenticationGet(httpHelper, newTestSessionStore(), stub, nil, "").ServeHTTP(httptest.NewRecorder(), req)
 
 		require.NoError(t, httpHelper.err)
 		assert.Zero(t, stub.secretReads)
@@ -74,7 +74,7 @@ func TestHandleAuthentication_SecretGatingAndReservedConfidentialSave(t *testing
 		req := handlertest.Request(http.MethodGet, "/admin/clients/7/authentication",
 			withTestScope("openid authserver:manage-clients"), handlertest.WithPathValue("clientId", "7"))
 
-		HandleAuthenticationGet(httpHelper, newTestSessionStore(), stub).ServeHTTP(httptest.NewRecorder(), req)
+		HandleAuthenticationGet(httpHelper, newTestSessionStore(), stub, nil, "").ServeHTTP(httptest.NewRecorder(), req)
 
 		require.NoError(t, httpHelper.err)
 		assert.Zero(t, stub.secretReads)
@@ -95,7 +95,7 @@ func TestHandleAuthentication_SecretGatingAndReservedConfidentialSave(t *testing
 			handlertest.WithForm(url.Values{"publicConfidential": {"confidential"}, "clientSecret": {"forged-secret"}}))
 		rec := httptest.NewRecorder()
 
-		HandleAuthenticationPost(httpHelper, newTestSessionStore(), stub, consoleBaseURL).ServeHTTP(rec, req)
+		HandleAuthenticationPost(httpHelper, newTestSessionStore(), stub, nil, consoleBaseURL).ServeHTTP(rec, req)
 
 		require.NoError(t, httpHelper.err)
 		assert.Equal(t, http.StatusFound, rec.Code)
@@ -115,7 +115,7 @@ func TestHandleAuthentication_SecretGatingAndReservedConfidentialSave(t *testing
 			handlertest.WithForm(url.Values{"publicConfidential": {"public"}}))
 		rec := httptest.NewRecorder()
 
-		HandleAuthenticationPost(httpHelper, newTestSessionStore(), stub, consoleBaseURL).ServeHTTP(rec, req)
+		HandleAuthenticationPost(httpHelper, newTestSessionStore(), stub, nil, consoleBaseURL).ServeHTTP(rec, req)
 
 		require.NoError(t, httpHelper.err)
 		assert.Equal(t, http.StatusFound, rec.Code)
@@ -137,7 +137,7 @@ func TestHandleAuthentication_SecretGatingAndReservedConfidentialSave(t *testing
 			handlertest.WithForm(url.Values{"publicConfidential": {"confidential"}, "clientSecret": {"brand-new-secret-123456"}}))
 		rec := httptest.NewRecorder()
 
-		HandleAuthenticationPost(httpHelper, newTestSessionStore(), stub, consoleBaseURL).ServeHTTP(rec, req)
+		HandleAuthenticationPost(httpHelper, newTestSessionStore(), stub, nil, consoleBaseURL).ServeHTTP(rec, req)
 
 		require.NoError(t, httpHelper.err)
 		assert.Equal(t, http.StatusFound, rec.Code)
@@ -189,7 +189,7 @@ func TestHandleBackchannelLogoutPost_KeepURIFieldForRestrictedWriters(t *testing
 			}))
 		rec := httptest.NewRecorder()
 
-		HandleBackchannelLogoutPost(httpHelper, newTestSessionStore(), stub, consoleBaseURL).ServeHTTP(rec, req)
+		HandleBackchannelLogoutPost(httpHelper, newTestSessionStore(), stub, nil, consoleBaseURL).ServeHTTP(rec, req)
 
 		require.NoError(t, httpHelper.err)
 		assert.Equal(t, http.StatusFound, rec.Code)
@@ -213,7 +213,7 @@ func TestHandleBackchannelLogoutPost_KeepURIFieldForRestrictedWriters(t *testing
 			handlertest.WithForm(url.Values{"action": {"clear"}}))
 		rec := httptest.NewRecorder()
 
-		HandleBackchannelLogoutPost(httpHelper, newTestSessionStore(), stub, consoleBaseURL).ServeHTTP(rec, req)
+		HandleBackchannelLogoutPost(httpHelper, newTestSessionStore(), stub, nil, consoleBaseURL).ServeHTTP(rec, req)
 
 		require.NoError(t, httpHelper.err)
 		assert.Equal(t, http.StatusFound, rec.Code)
@@ -497,7 +497,7 @@ func TestHandleRolesPost_404WithoutRolesReadSkipsGetAllRoles(t *testing.T) {
 	)
 	rec := httptest.NewRecorder()
 
-	HandleRolesPost(httpHelper, newTestSessionStore(), fakeAPI).ServeHTTP(rec, req)
+	HandleRolesPost(httpHelper, newTestSessionStore(), fakeAPI, nil, "").ServeHTTP(rec, req)
 
 	assert.Equal(t, http.StatusConflict, rec.Code)
 	assert.Zero(t, fakeAPI.getAllCalls, "must not call GetAllRoles without roles.read")

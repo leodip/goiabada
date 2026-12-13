@@ -84,7 +84,7 @@ func TestHandleDeletePost_AccessRefusalRendersOnFormAndKeepsTypedIdentifier(t *t
 		handlertest.WithForm(url.Values{"resourceIdentifier": {"orders-api"}}))
 	rec := httptest.NewRecorder()
 
-	HandleDeletePost(helper, apiClient, "https://console.example").ServeHTTP(rec, req)
+	HandleDeletePost(helper, apiClient, nil, "https://console.example").ServeHTTP(rec, req)
 
 	require.Len(t, helper.rendered, 1, "access refusal on delete form must render on the form, not redirect to /unauthorized")
 	assert.Equal(t, "/admin_resources_delete.html", helper.rendered[0].Template)

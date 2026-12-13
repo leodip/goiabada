@@ -80,6 +80,7 @@ func HandleDeleteGet(
 func HandleDeletePost(
 	httpHelper HTTPHelper,
 	apiClient resourceDeletePostAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -153,6 +154,10 @@ func HandleDeletePost(
 		// this form rather than leaving for /unauthorized or the 500 page (#1127 decision 18).
 		err = apiClient.DeleteResource(r.Context(), jwtInfo.TokenResponse.AccessToken, resource.ID)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/resources/%v/delete", resource.ID))
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				errorField := "resourceIdentifier"
 				if render.IsAccessRefused(err) {

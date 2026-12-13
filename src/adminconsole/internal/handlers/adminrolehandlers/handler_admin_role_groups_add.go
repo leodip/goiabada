@@ -2,6 +2,7 @@ package adminrolehandlers
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -185,6 +186,8 @@ func HandleGroupsSearchGet(
 func HandleGroupsAddPost(
 	httpHelper HTTPHelper,
 	apiClient roleGroupsAddPostAPI,
+	signIn render.StepUpPreparer,
+	baseURL string,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -220,6 +223,10 @@ func HandleGroupsAddPost(
 
 		err = apiClient.AddRoleGroup(r.Context(), jwtInfo.TokenResponse.AccessToken, id, groupID)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpJSON(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/roles/%d/groups/add", id))
+				return
+			}
 			render.HandleAPIErrorJSON(httpHelper, w, r, err)
 			return
 		}

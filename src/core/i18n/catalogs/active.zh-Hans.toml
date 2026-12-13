@@ -216,6 +216,7 @@
 "auth.otp_enrollment.copy_failed" = "无法复制"
 "auth.otp_enrollment.copy_failed_status" = "无法复制密钥。密钥已选中，您可以自行复制。"
 "auth.otp_enrollment.step3" = "请输入应用显示的6位一次性验证码。"
+"auth.otp_enrollment.recovery_codes_hint" = "完成此步骤后，恢复代码仅显示一次。如果您错过了它们，请打开管理控制台，前往“账户”>“双因素认证”，然后选择“获取新的恢复代码”。"
 
 # --- Consent screen (auth/consent) ------------------------------------------
 
@@ -657,6 +658,13 @@
 "adminconsole.sign_in_error.wrong_method.body" = "此地址用于接收认证服务器以 POST 方式发送的登录回复，因此无法单独打开。"
 "adminconsole.sign_in_error.start_again" = "重新开始"
 "adminconsole.sign_in_error.log_line" = "服务器日志已按此请求 ID 记录原因："
+"adminconsole.sign_in_error.different_user.title" = "请使用同一账号登录"
+"adminconsole.sign_in_error.different_user.body" = "要继续操作，请使用当前已打开的同一账号重新登录。您当前的会话未被更改。"
+"adminconsole.sign_in_error.step_up_retry.title" = "请重新登录以继续"
+"adminconsole.sign_in_error.step_up_retry.body" = "此页面需要重新登录，自动跳转已停止以避免循环。请尝试重新登录，或返回首页。"
+"adminconsole.sign_in_error.try_again" = "重新登录"
+"adminconsole.step_up.signed_in_again" = "您已重新登录。请检查当前信息，重新输入所需更改并再次提交操作。"
+"adminconsole.step_up.required" = "请重新登录以继续。"
 
 # The admin API refused the console's access token (#427 decision 17): the home page's one-time
 # notice, and the description an AJAX request is answered with.
@@ -993,7 +1001,7 @@
 "adminconsole.account.data.lead" = "您在 {{.appName}} 中的数据副本，保存在一个 JSON 文件中。"
 "adminconsole.account.data.included_label" = "包含的内容："
 "adminconsole.account.data.included" = "您的个人资料和联系方式；您的群组和权限，以及可以提供给应用的属性；您给予应用的同意；您的会话；您已记住的浏览器；仍可访问您账户的应用，以及您登录时使用的 IP 地址和浏览器；您接受的法律文件；您的头像；以及审计日志中关于您账户的条目。管理员所做的更改会注明是管理员所为，但不会写出其姓名。"
-"adminconsole.account.data.sign_in_again" = "如果您在最近几分钟内没有登录，系统会先要求您重新登录。"
+"adminconsole.account.data.sign_in_again" = "如果您在最近几分钟内没有登录，或者在开启双因素认证时未使用双因素认证登录，系统可能会先要求您重新登录。"
 "adminconsole.account.data.signed_in_again" = "您已重新登录。请选择“下载我的数据”以获取您的文件。"
 "adminconsole.account.data.button" = "下载我的数据"
 

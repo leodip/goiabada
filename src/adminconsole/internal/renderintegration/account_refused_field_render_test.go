@@ -86,7 +86,7 @@ func TestRender_AccountChangePassword_ABlankFieldIsTheOneMarked(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			out := serveRefusal(t,
 				accounthandlers.HandleChangePasswordPost(render.New(web.TemplateFS(), web.StaticFS()), nil,
-					&refusingPasswordAPI{refusal: validationError(tc.message)}, "https://console.example"),
+					&refusingPasswordAPI{refusal: validationError(tc.message)}, nil, "https://console.example"),
 				"/account/change-password", tc.form)
 
 			assert.Contains(t, out, tc.message)
@@ -104,7 +104,7 @@ func TestRender_AccountChangePassword_TheNistRefusalsMarkTheNewPassword(t *testi
 			refusal := &apiclient.APIError{Code: code, Message: "Escolha outra.", StatusCode: http.StatusBadRequest}
 			out := serveRefusal(t,
 				accounthandlers.HandleChangePasswordPost(render.New(web.TemplateFS(), web.StaticFS()), nil,
-					&refusingPasswordAPI{refusal: refusal}, "https://console.example"),
+					&refusingPasswordAPI{refusal: refusal}, nil, "https://console.example"),
 				"/account/change-password", form)
 
 			assertMarked(t, out, "newPassword", "currentPassword", "newPassword", "newPasswordConfirmation")
@@ -129,7 +129,7 @@ func TestRender_AccountEmail_TheRefusedFieldIsMarked(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			out := serveRefusal(t,
 				accounthandlers.HandleEmailPost(render.New(web.TemplateFS(), web.StaticFS()),
-					&refusingEmailAPI{refusal: tc.refusal}, "https://console.example"),
+					&refusingEmailAPI{refusal: tc.refusal}, nil, "https://console.example"),
 				"/account/email", tc.form,
 				handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: true}))
 

@@ -2,6 +2,7 @@ package adminrolehandlers
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -17,6 +18,8 @@ type roleClientsRemoveAPI interface {
 func HandleClientsRemovePost(
 	httpHelper HTTPHelper,
 	apiClient roleClientsRemoveAPI,
+	signIn render.StepUpPreparer,
+	baseURL string,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -52,6 +55,10 @@ func HandleClientsRemovePost(
 
 		err = apiClient.RemoveRoleClient(r.Context(), jwtInfo.TokenResponse.AccessToken, id, clientID)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpJSON(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/roles/%d/clients", id))
+				return
+			}
 			render.HandleAPIErrorJSON(httpHelper, w, r, err)
 			return
 		}

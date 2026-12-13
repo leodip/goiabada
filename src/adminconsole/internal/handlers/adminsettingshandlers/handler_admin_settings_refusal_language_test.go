@@ -64,7 +64,7 @@ func TestAdminSettingsPages_RefuseInThePagesLanguage(t *testing.T) {
 			name:     "a test email with no destination",
 			template: "/admin_settings_email_sendtest.html",
 			handler: func(h *handlersmocks.HTTPHelper) http.HandlerFunc {
-				return HandleEmailSendTestPost(h, nil, &refusingSettingsAPIClient{}, consoleBaseURL)
+				return HandleEmailSendTestPost(h, nil, &refusingSettingsAPIClient{}, nil, consoleBaseURL)
 			},
 			target:     "/admin/settings/email/send-test-email",
 			form:       url.Values{"destinationEmail": {""}},
@@ -75,7 +75,7 @@ func TestAdminSettingsPages_RefuseInThePagesLanguage(t *testing.T) {
 			name:     "a retention that is not a number",
 			template: "/admin_settings_audit_logs.html",
 			handler: func(h *handlersmocks.HTTPHelper) http.HandlerFunc {
-				return HandleAuditLogsPost(h, nil, &refusingSettingsAPIClient{}, consoleBaseURL)
+				return HandleAuditLogsPost(h, nil, &refusingSettingsAPIClient{}, nil, consoleBaseURL)
 			},
 			target:     "/admin/settings/audit-logs",
 			form:       url.Values{"auditLogRetentionDays": {"ninety"}},

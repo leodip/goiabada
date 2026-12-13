@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"testing"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -14,8 +15,10 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/mocks"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
+	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
+	"github.com/leodip/goiabada/core/oauth"
 )
 
 // The Delete account page (#783 decisions 6, 8 and 9): drawn only while the public settings say
@@ -28,8 +31,9 @@ const accountDeletePath = "/account/delete"
 // deleteAccountAPI answers the page's port: the profile, for whether two-factor authentication is
 // on, and the deletion, which records what it was sent and answers refusal.
 type deleteAccountAPI struct {
-	otpEnabled bool
-	refusal    error
+	otpEnabled   bool
+	refusal      error
+	profileCalls int
 
 	sent       *api.DeleteAccountRequest
 	sentBearer string
@@ -37,6 +41,7 @@ type deleteAccountAPI struct {
 }
 
 func (a *deleteAccountAPI) GetAccountProfile(_ context.Context, _ string) (*api.UserResponse, error) {
+	a.profileCalls++
 	return &api.UserResponse{ID: 7, Email: "someone@example.com", OTPEnabled: a.otpEnabled}, nil
 }
 
@@ -76,7 +81,7 @@ func TestHandleDeleteAccount_IsNotFoundWhileTheSettingIsOff(t *testing.T) {
 
 		client := &deleteAccountAPI{}
 		rec := httptest.NewRecorder()
-		HandleDeleteAccountPost(httpHelper, newFlashTestStore(), client, consoleBaseURL).ServeHTTP(rec,
+		HandleDeleteAccountPost(httpHelper, newFlashTestStore(), client, &signInRecorder{}, consoleBaseURL).ServeHTTP(rec,
 			deletePostRequest(url.Values{"password": {"P4ss!word"}},
 				handlertest.WithSettings(deletionSettings(false))))
 
@@ -125,7 +130,7 @@ func TestHandleDeleteAccountPost_SendsThePasswordAndTheCodeShown(t *testing.T) {
 			handlertest.RefuseInternalServerError(t, httpHelper)
 
 			client := &deleteAccountAPI{otpEnabled: true}
-			HandleDeleteAccountPost(httpHelper, newFlashTestStore(), client, consoleBaseURL).ServeHTTP(
+			HandleDeleteAccountPost(httpHelper, newFlashTestStore(), client, &signInRecorder{}, consoleBaseURL).ServeHTTP(
 				httptest.NewRecorder(), deletePostRequest(tc.form))
 
 			require.Equal(t, 1, client.deletions)
@@ -155,7 +160,7 @@ func TestHandleDeleteAccountPost_EndsTheConsoleSessionAndSendsTheBrowserToTheDel
 	httpHelper := handlersmocks.NewHTTPHelper(t)
 	handlertest.RefuseInternalServerError(t, httpHelper)
 	rec := httptest.NewRecorder()
-	HandleDeleteAccountPost(httpHelper, store, &deleteAccountAPI{}, consoleBaseURL).ServeHTTP(rec,
+	HandleDeleteAccountPost(httpHelper, store, &deleteAccountAPI{}, &signInRecorder{}, consoleBaseURL).ServeHTTP(rec,
 		jar.send(deletePostRequest(url.Values{"password": {"P4ss!word"}})))
 
 	assert.Equal(t, http.StatusSeeOther, rec.Code)
@@ -213,7 +218,7 @@ func TestHandleDeleteAccountPost_EachRefusalIsShownOnTheForm(t *testing.T) {
 			client := &deleteAccountAPI{otpEnabled: true, refusal: &apiclient.APIError{
 				Code: tc.code, Message: "the sentence for " + tc.name, StatusCode: tc.status}}
 			rec := httptest.NewRecorder()
-			HandleDeleteAccountPost(httpHelper, newFlashTestStore(), client, consoleBaseURL).ServeHTTP(rec,
+			HandleDeleteAccountPost(httpHelper, newFlashTestStore(), client, &signInRecorder{}, consoleBaseURL).ServeHTTP(rec,
 				deletePostRequest(tc.form))
 
 			bind := handlertest.Bind(t, httpHelper)
@@ -236,7 +241,7 @@ func TestHandleDeleteAccountPost_ARateLimitIsShownOnTheForm(t *testing.T) {
 
 	client := &deleteAccountAPI{refusal: &apiclient.APIError{Code: "TOO_MANY_REQUESTS",
 		Message: "Too many requests. Please try again later.", StatusCode: http.StatusTooManyRequests}}
-	HandleDeleteAccountPost(httpHelper, newFlashTestStore(), client, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
+	HandleDeleteAccountPost(httpHelper, newFlashTestStore(), client, &signInRecorder{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
 		deletePostRequest(url.Values{"password": {"wrong"}}, handlertest.WithLocale("pt-BR")))
 
 	assert.Equal(t, "Chegaram muitas solicitações deste navegador, ou para esta conta, em pouco tempo. Aguarde alguns minutos e tente novamente.",
@@ -264,7 +269,7 @@ func TestHandleDeleteAccountPost_AnyOtherRefusalIsNotDrawnOnTheForm(t *testing.T
 
 			client := &deleteAccountAPI{refusal: tc.refusal}
 			rec := httptest.NewRecorder()
-			HandleDeleteAccountPost(httpHelper, newFlashTestStore(), client, consoleBaseURL).ServeHTTP(rec,
+			HandleDeleteAccountPost(httpHelper, newFlashTestStore(), client, &signInRecorder{}, consoleBaseURL).ServeHTTP(rec,
 				deletePostRequest(url.Values{"password": {"P4ss!word"}}))
 
 			require.Error(t, answered)
@@ -303,7 +308,7 @@ func TestHandleDeleteAccountPost_SendsWhitespaceOnlyPasswordUnchanged(t *testing
 
 			client := &deleteAccountAPI{}
 			rec := httptest.NewRecorder()
-			HandleDeleteAccountPost(httpHelper, newFlashTestStore(), client, consoleBaseURL).ServeHTTP(
+			HandleDeleteAccountPost(httpHelper, newFlashTestStore(), client, &signInRecorder{}, consoleBaseURL).ServeHTTP(
 				rec, deletePostRequest(url.Values{"password": {tc.password}}))
 
 			assert.Equal(t, http.StatusSeeOther, rec.Code)
@@ -311,4 +316,58 @@ func TestHandleDeleteAccountPost_SendsWhitespaceOnlyPasswordUnchanged(t *testing
 			assert.Equal(t, tc.password, client.sent.Password)
 		})
 	}
+}
+
+func TestHandleDeleteAccountPost_StepUpRedirectsToSignInLeavingSessionIntact(t *testing.T) {
+	httpHelper := handlersmocks.NewHTTPHelper(t)
+	handlertest.RefuseInternalServerError(t, httpHelper)
+	client := &deleteAccountAPI{otpEnabled: true, refusal: stepUpRefusal}
+	signIn := &signInRecorder{}
+	store := newFlashTestStore()
+	jar := seedAccountSession(t, store, map[string]any{"keep": "yes"})
+	req := jar.send(deletePostRequest(
+		url.Values{"password": {"P4ss!word"}, "otp": {"123456"}},
+		handlertest.WithJWTInfo(oauthclient.JWTInfo{
+			TokenResponse: oauth.TokenResponse{AccessToken: handlertest.AccessToken},
+			IDToken:       &oauth.JWTToken{Claims: jwt.MapClaims{"sub": "user-sub-delete-1"}},
+		}),
+	))
+	rec := httptest.NewRecorder()
+
+	HandleDeleteAccountPost(httpHelper, store, client, signIn, consoleBaseURL).ServeHTTP(rec, req)
+
+	require.Equal(t, 1, signIn.calls)
+	assert.Zero(t, client.profileCalls, "step-up does not re-read profile to redraw form")
+	assert.Equal(t, consoleBaseURL+"/account/delete?signed_in_again=1", signIn.redirectBack)
+	assert.Equal(t, oauthclient.SignInOptions{
+		Prompt:          "login",
+		ACRValues:       "urn:goiabada:level2_optional",
+		ExpectedSubject: "user-sub-delete-1",
+	}, signIn.options)
+	assert.Equal(t, http.StatusFound, rec.Code)
+	assert.Equal(t, "https://auth.example.test/auth/authorize?from=the-helper", rec.Header().Get("Location"))
+
+	// Handshake cookie is written, and the console session itself is NOT deleted.
+	cookies := rec.Result().Cookies()
+	require.Len(t, cookies, 1)
+	assert.Equal(t, oauthclient.SignInHandshakeCookie, cookies[0].Name)
+	sess := readAccountSession(t, store, jar)
+	assert.Equal(t, "yes", sess.Values["keep"], "console session must stay untouched on step-up")
+}
+
+func TestHandleDeleteAccountPost_NonStepUp401StillEndsSession(t *testing.T) {
+	httpHelper := handlersmocks.NewHTTPHelper(t)
+	handlertest.RefuseInternalServerError(t, httpHelper)
+	client := &deleteAccountAPI{refusal: &apiclient.APIError{
+		Code: "invalid_token", Message: "The access token is invalid.", StatusCode: http.StatusUnauthorized,
+	}}
+	signIn := &signInRecorder{}
+	rec := httptest.NewRecorder()
+
+	HandleDeleteAccountPost(httpHelper, newFlashTestStore(), client, signIn, consoleBaseURL).ServeHTTP(rec,
+		deletePostRequest(url.Values{"password": {"P4ss!word"}}))
+
+	assert.Equal(t, http.StatusFound, rec.Code)
+	assert.Equal(t, "/auth/session-ended?return_to=%2Faccount%2Fdelete", rec.Header().Get("Location"))
+	assert.Zero(t, signIn.calls)
 }

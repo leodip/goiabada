@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -41,13 +42,13 @@ type signInRefusal struct {
 	messageKey string
 }
 
-// The six refusals (#427 decisions 6, 10 and 11; the sixth #632 item 3). The 400s are what came
-// from the browser's handshake or request, and say what the administrator can do about it; the
-// 500s are what the auth server answered, which someone must fix, and point at the log. The two
-// 500s that concern the tokens share one message on purpose: those are the refusals an attacker is
-// likeliest to be reading, and naming the check that stopped them would tell them which one to
-// work on. The 405 is the one a request by any method but POST gets, a browser's GET above all,
-// which carries no authorization response at all.
+// The six refusals (#427 decisions 6, 10 and 11; the fifth #632 item 3; the sixth #1171 decision
+// 5). The 400s are what came from the browser's handshake or request, and say what the
+// administrator can do about it; the 500s are what the auth server answered, which someone must
+// fix, and point at the log. The two 500s that concern the tokens share one message on purpose:
+// those are the refusals an attacker is likeliest to be reading, and naming the check that stopped
+// them would tell them which one to work on. The 405 is the one a request by any method but POST
+// gets, a browser's GET above all, which carries no authorization response at all.
 var (
 	refusalSession = signInRefusal{http.StatusBadRequest,
 		"adminconsole.sign_in_error.session.title", "adminconsole.sign_in_error.session.body"}
@@ -59,6 +60,8 @@ var (
 		"adminconsole.sign_in_error.failed.title", "adminconsole.sign_in_error.unverified.body"}
 	refusalWrongMethod = signInRefusal{http.StatusMethodNotAllowed,
 		"adminconsole.sign_in_error.session.title", "adminconsole.sign_in_error.wrong_method.body"}
+	refusalDifferentUser = signInRefusal{http.StatusBadRequest,
+		"adminconsole.sign_in_error.different_user.title", "adminconsole.sign_in_error.different_user.body"}
 )
 
 // callbackSessionStore is what the callback calls on the browser session store. Regenerate is
@@ -219,11 +222,51 @@ func HandleAuthCallbackPost(
 		// OIDC Core 3.1.3.7: the ID token's signature, issuer, exact audience and expiry, and
 		// step 11's nonce, which this console always sends; plus the ID token and access token
 		// both being there at all. All of it is decided in oauthclient, once.
+		expectedSubject := handshake[sessionkeys.ExpectedSubject]
 		jwtInfo, err := tokenParser.DecodeAndValidateSignInResponse(r.Context(), tokenResponse,
 			handshake[sessionkeys.Nonce])
 		if err != nil {
+			if expectedSubject != "" && errors.Is(err, oauthclient.ErrMissingSubject) {
+				refuseSignIn(httpHelper, w, r, refusalDifferentUser,
+					errs.Wrap(err, "the step-up sign-in returned no verified subject"))
+				return
+			}
 			refuseSignIn(httpHelper, w, r, refusalUnverified, errs.Wrap(err, "unable to accept the token response"))
 			return
+		}
+
+		// Step-up handshakes bind the sign-in to the original verified subject (#1171 decision 5).
+		// If the verified subject is missing or belongs to another account, show a localized 400
+		// refusal without touching the existing console session.
+		actualSubject := ""
+		if jwtInfo.IDToken != nil {
+			actualSubject = jwtInfo.IDToken.StringClaim("sub")
+		}
+		if expectedSubject != "" {
+			if actualSubject == "" || actualSubject != expectedSubject {
+				refuseSignIn(httpHelper, w, r, refusalDifferentUser,
+					errs.New("the step-up sign-in returned a missing or different subject"))
+				return
+			}
+			// OIDC Core 3.1.3.7 step 12: step-up requests acr_values=urn:goiabada:level2_optional
+			// (voluntary under section 3.1.2.1). When the signed ID token asserts an acr claim,
+			// verify it is at least level2_optional before rotating the session.
+			if rawACR, hasACR := jwtInfo.IDToken.Claims["acr"]; hasACR {
+				acr, ok := rawACR.(string)
+				if !ok || !stepUpACRSatisfies(acr) {
+					refuseSignIn(httpHelper, w, r, refusalUnverified,
+						errs.Errorf("the step-up sign-in asserted an insufficient acr %v", rawACR))
+					return
+				}
+			}
+		}
+
+		// Keep unrelated role-permission confirmation drafts only when the existing browser
+		// session belongs to the same verified subject; the challenged role-confirmation handler
+		// removes its own draft by ID before starting step-up, while any cross-identity or
+		// unauthenticated session drops drafts so they never transfer between users (#1171).
+		if sess.Values[sessionkeys.RolePermissionsDrafts] != nil && !sessionMatchesVerifiedSubject(r.Context(), tokenParser, sess, actualSubject) {
+			delete(sess.Values, sessionkeys.RolePermissionsDrafts)
 		}
 
 		// The console never decodes its access token, so what it grants and when it lapses are
@@ -274,31 +317,79 @@ func HandleAuthCallbackPost(
 		// the newly granted scope so a return target that does not open lands on /admin if some
 		// admin page opens, and on /unauthorized otherwise, never looping (#1127 decision 20).
 		signedInJWT := oauthclient.JWTInfo{TokenResponse: stored, IDToken: jwtInfo.IDToken}
-		dest := resolvePostSignInRedirect(baseURL, handshake[sessionkeys.RedirectBack], signedInJWT, pageAccess)
+		dest := resolvePostSignInRedirect(baseURL, handshake[sessionkeys.RedirectBack], expectedSubject != "", signedInJWT, pageAccess)
 		//nolint:gosec // G710: the console's base URL and path, sealed by this console and opened above
 		http.Redirect(w, r, dest, http.StatusFound)
 	}
 }
 
-// resolvePostSignInRedirect chooses where a completed sign-in lands (#1127 decision 20):
-//   - when the sealed redirectBack target opens for the new grant, it returns redirectBack;
+// stepUpACRSatisfies reports whether an asserted ID-token acr claim meets the console step-up
+// request of urn:goiabada:level2_optional (or higher, urn:goiabada:level2_mandatory).
+func stepUpACRSatisfies(acr string) bool {
+	return acr == render.StepUpACRValues || acr == "urn:goiabada:level2_mandatory"
+}
+
+// sessionMatchesVerifiedSubject reports whether sess already holds a verified stored ID token for
+// subject, so unrelated drafts in the session are preserved for the same user and discarded on any
+// identity switch or unverified prior session.
+func sessionMatchesVerifiedSubject(ctx context.Context, tokenParser TokenParser, sess *sessionstore.Session, subject string) bool {
+	if sess == nil || subject == "" {
+		return false
+	}
+	prevStored, ok := sess.Values[sessionkeys.JWT].(sessionkeys.StoredTokenResponse)
+	if !ok {
+		return false
+	}
+	prevIDTokenRaw := prevStored.TokenResponse().IDToken
+	if prevIDTokenRaw == "" {
+		return false
+	}
+	prevIDToken, err := tokenParser.DecodeAndValidateStoredIDToken(ctx, prevIDTokenRaw)
+	if err != nil || prevIDToken == nil {
+		return false
+	}
+	return prevIDToken.StringClaim("sub") == subject
+}
+
+// resolvePostSignInRedirect chooses where a completed sign-in lands (#1127 decision 20, #1171
+// decision 5):
+//   - an off-origin, unsafe, or oversize redirectBack (or, for step-up, any non-canonical,
+//     arbitrary-query, confirmation or submission target) falls back to baseURL+"/";
+//   - when the sealed redirectBack target opens for the new grant, it returns baseURL+target;
 //   - when the target does not open, it returns baseURL+"/admin" if some admin page opens for the
 //     new grant, and baseURL+render.UnauthorizedURL(targetPath) otherwise.
-func resolvePostSignInRedirect(baseURL, redirectBack string, jwtInfo oauthclient.JWTInfo, pageAccess callbackPageAccess) string {
+func resolvePostSignInRedirect(baseURL, redirectBack string, stepUp bool, jwtInfo oauthclient.JWTInfo, pageAccess callbackPageAccess) string {
+	base := strings.TrimRight(baseURL, "/")
 	u, err := url.Parse(redirectBack)
 	if err != nil {
-		return strings.TrimRight(baseURL, "/") + "/"
+		return base + "/"
 	}
-	base := strings.TrimRight(baseURL, "/")
-	if base == "" && u.Scheme != "" && u.Host != "" {
+	if u.User != nil || u.Fragment != "" {
+		return base + "/"
+	}
+	if base != "" {
+		baseU, baseErr := url.Parse(base)
+		if baseErr != nil || u.Scheme != baseU.Scheme || !strings.EqualFold(u.Host, baseU.Host) {
+			return base + "/"
+		}
+	} else if u.Scheme != "" && u.Host != "" {
 		base = u.Scheme + "://" + u.Host
+	}
+
+	targetRequestURI := u.RequestURI()
+	if stepUp {
+		if render.SafeStepUpReturnTarget(targetRequestURI) == "" {
+			return base + "/"
+		}
+	} else if !isSafeOrdinarySignInPath(targetRequestURI) {
+		return base + "/"
 	}
 
 	targetPath := u.Path
 	if len(targetPath) > 1 && strings.HasSuffix(targetPath, "/") {
 		targetPath = strings.TrimSuffix(targetPath, "/")
 	}
-	targetRequestURI := u.RequestURI()
+	safeDest := base + targetRequestURI
 	held := jwtInfo.Abilities()
 
 	fallback := func() string {
@@ -311,26 +402,78 @@ func resolvePostSignInRedirect(baseURL, redirectBack string, jwtInfo oauthclient
 	switch {
 	case targetPath == "/admin":
 		if pageAccess != nil && pageAccess.CanOpenAdmin(held) {
-			return redirectBack
+			return safeDest
 		}
 		return base + render.UnauthorizedURL(render.SafeReturnPath(targetRequestURI))
 	case strings.HasPrefix(targetPath, "/admin/"):
 		if pageAccess != nil && pageAccess.CanOpenPath(targetPath, held) {
-			return redirectBack
+			return safeDest
 		}
 		return fallback()
 	case targetPath == "/account" || strings.HasPrefix(targetPath, "/account/"):
 		if targetPath == "/account/deleted" {
-			return redirectBack
+			return safeDest
 		}
 		accountScope := builtin.AuthServerResourceIdentifier + ":" + builtin.ManageAccountPermissionIdentifier
 		if jwtInfo.HasScope(accountScope) {
-			return redirectBack
+			return safeDest
 		}
 		return fallback()
 	default:
-		return redirectBack
+		return safeDest
 	}
+}
+
+// isSafeOrdinarySignInPath validates the path and query of a console-sealed ordinary sign-in
+// redirectBack. Like render.SafeReturnPath it enforces the 512-byte bound, a single leading slash,
+// no control bytes, backslashes, fragments, dot segments, or auth/unauthorized loops, while
+// permitting non-leading repeated slashes (such as /account//evil.example) that middleware.JWT
+// seals from the requested path and returns on the console's own origin (RFC 9700 section 4.11.1).
+func isSafeOrdinarySignInPath(raw string) bool {
+	if raw == "" || len(raw) > render.MaxReturnPathLen {
+		return false
+	}
+	if !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") {
+		return false
+	}
+	for i := 0; i < len(raw); i++ {
+		b := raw[i]
+		if b < 0x20 || b == 0x7f || b == '\\' || b == '#' {
+			return false
+		}
+	}
+	u, err := url.ParseRequestURI(raw)
+	if err != nil {
+		return false
+	}
+	if u.Scheme != "" || u.Host != "" || u.Opaque != "" || u.User != nil || u.Fragment != "" {
+		return false
+	}
+	if !hasSafeOrdinaryPathSegments(u.Path) || !hasSafeOrdinaryPathSegments(u.EscapedPath()) {
+		return false
+	}
+	if u.Path == render.UnauthorizedPath ||
+		strings.HasPrefix(u.Path, render.UnauthorizedPath+"/") ||
+		u.Path == "/auth" ||
+		strings.HasPrefix(u.Path, "/auth/") {
+		return false
+	}
+	return true
+}
+
+func hasSafeOrdinaryPathSegments(path string) bool {
+	if !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") {
+		return false
+	}
+	if path == "/" {
+		return true
+	}
+	for _, seg := range strings.Split(path[1:], "/") {
+		if seg == "." || seg == ".." {
+			return false
+		}
+	}
+	return true
 }
 
 // signedInPageLanguage is the page language the new session starts with, read from the Account API

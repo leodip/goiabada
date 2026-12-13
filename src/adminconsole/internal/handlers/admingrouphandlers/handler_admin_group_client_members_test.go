@@ -222,7 +222,7 @@ func TestHandleClientMembersAddAndRemovePost_PassIDsAndClassifyStaleRefusals(t *
 			handlertest.WithPathValue("groupId", "5"),
 		)
 		rec := httptest.NewRecorder()
-		HandleClientMembersAddPost(render.New(nil, nil), apiClient).ServeHTTP(rec, req)
+		HandleClientMembersAddPost(render.New(nil, nil), apiClient, nil, "").ServeHTTP(rec, req)
 
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.Equal(t, 1, apiClient.addCalls)
@@ -238,7 +238,7 @@ func TestHandleClientMembersAddAndRemovePost_PassIDsAndClassifyStaleRefusals(t *
 			handlertest.WithPathValue("clientId", "13"),
 		)
 		rec := httptest.NewRecorder()
-		HandleClientMembersRemovePost(render.New(nil, nil), apiClient).ServeHTTP(rec, req)
+		HandleClientMembersRemovePost(render.New(nil, nil), apiClient, nil, "").ServeHTTP(rec, req)
 
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.Equal(t, 1, apiClient.removeCalls)
@@ -263,7 +263,7 @@ func TestHandleClientMembersAddAndRemovePost_PassIDsAndClassifyStaleRefusals(t *
 						handlertest.WithAccessToken(),
 						handlertest.WithPathValue("groupId", "5"),
 					)
-					HandleClientMembersAddPost(render.New(nil, nil), f).ServeHTTP(rec, req)
+					HandleClientMembersAddPost(render.New(nil, nil), f, nil, "").ServeHTTP(rec, req)
 				},
 			},
 			{
@@ -274,7 +274,7 @@ func TestHandleClientMembersAddAndRemovePost_PassIDsAndClassifyStaleRefusals(t *
 						handlertest.WithPathValue("groupId", "5"),
 						handlertest.WithPathValue("clientId", "13"),
 					)
-					HandleClientMembersRemovePost(render.New(nil, nil), f).ServeHTTP(rec, req)
+					HandleClientMembersRemovePost(render.New(nil, nil), f, nil, "").ServeHTTP(rec, req)
 				},
 			},
 		} {

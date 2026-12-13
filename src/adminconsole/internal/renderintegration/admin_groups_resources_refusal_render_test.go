@@ -36,7 +36,7 @@ func TestRender_AdminResourceNew_RefusedFieldsAndNoField(t *testing.T) {
 	post := func(err error, form url.Values) string {
 		t.Helper()
 		return serveRefusal(t,
-			adminresourcehandlers.HandleNewPost(render.New(web.TemplateFS(), web.StaticFS()), &resourceNewRefusalAPI{err: err}, "https://console.example"),
+			adminresourcehandlers.HandleNewPost(render.New(web.TemplateFS(), web.StaticFS()), &resourceNewRefusalAPI{err: err}, nil, "https://console.example"),
 			"/admin/resources/new", form)
 	}
 
@@ -100,7 +100,7 @@ func TestRender_AdminResourceSettings_RefusedFieldsAndNoField(t *testing.T) {
 		t.Helper()
 		return serveRefusal(t,
 			adminresourcehandlers.HandleSettingsPost(render.New(web.TemplateFS(), web.StaticFS()), nil,
-				&resourceSettingsRefusalAPI{stored: stored, err: err}, "https://console.example"),
+				&resourceSettingsRefusalAPI{stored: stored, err: err}, nil, "https://console.example"),
 			"/admin/resources/7/settings", form, handlertest.WithPathValue("resourceId", "7"))
 	}
 
@@ -198,7 +198,7 @@ func TestRender_AdminResourceDelete_Refusals(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			apiClient := &resourceDeleteRefusalAPI{stored: billing}
 			out := serveRefusal(t,
-				adminresourcehandlers.HandleDeletePost(render.New(web.TemplateFS(), web.StaticFS()), apiClient, "https://console.example"),
+				adminresourcehandlers.HandleDeletePost(render.New(web.TemplateFS(), web.StaticFS()), apiClient, nil, "https://console.example"),
 				"/admin/resources/7/delete", url.Values{"resourceIdentifier": {tc.typed}}, handlertest.WithPathValue("resourceId", "7"))
 
 			assert.False(t, apiClient.deleted)
@@ -215,7 +215,7 @@ func TestRender_AdminResourceDelete_Refusals(t *testing.T) {
 			stored: &api.ResourceResponse{ID: 1, ResourceIdentifier: "authserver", IsSystemLevelResource: true},
 		}
 		out := serveRefusal(t,
-			adminresourcehandlers.HandleDeletePost(render.New(web.TemplateFS(), web.StaticFS()), apiClient, "https://console.example"),
+			adminresourcehandlers.HandleDeletePost(render.New(web.TemplateFS(), web.StaticFS()), apiClient, nil, "https://console.example"),
 			"/admin/resources/1/delete", url.Values{"resourceIdentifier": {"authserver"}}, handlertest.WithPathValue("resourceId", "1"))
 
 		assert.False(t, apiClient.deleted)
@@ -258,7 +258,7 @@ func TestRender_AdminGroupNew_RefusedFieldsAndNoField(t *testing.T) {
 	post := func(err error, form url.Values) string {
 		t.Helper()
 		return serveRefusal(t,
-			admingrouphandlers.HandleNewPost(render.New(web.TemplateFS(), web.StaticFS()), &groupNewRefusalAPI{err: err}, "https://console.example"),
+			admingrouphandlers.HandleNewPost(render.New(web.TemplateFS(), web.StaticFS()), &groupNewRefusalAPI{err: err}, nil, "https://console.example"),
 			"/admin/groups/new", form)
 	}
 
@@ -323,7 +323,7 @@ func TestRender_AdminGroupSettings_RefusedFieldsAndNoField(t *testing.T) {
 		t.Helper()
 		return serveRefusal(t,
 			admingrouphandlers.HandleSettingsPost(render.New(web.TemplateFS(), web.StaticFS()), nil,
-				&groupSettingsRefusalAPI{stored: sales, err: err}, "https://console.example"),
+				&groupSettingsRefusalAPI{stored: sales, err: err}, nil, "https://console.example"),
 			"/admin/groups/4/settings", form, handlertest.WithPathValue("groupId", "4"))
 	}
 
@@ -405,7 +405,7 @@ func TestRender_AdminGroupDelete_Refusals(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			apiClient := &groupDeleteRefusalAPI{stored: admins, err: tc.err}
 			out := serveRefusal(t,
-				admingrouphandlers.HandleDeletePost(render.New(web.TemplateFS(), web.StaticFS()), apiClient, "https://console.example"),
+				admingrouphandlers.HandleDeletePost(render.New(web.TemplateFS(), web.StaticFS()), apiClient, nil, "https://console.example"),
 				"/admin/groups/2/delete", url.Values{"groupIdentifier": {tc.typed}}, handlertest.WithPathValue("groupId", "2"))
 
 			assert.False(t, apiClient.deleted)
@@ -469,7 +469,7 @@ func TestRender_AdminGroupAttributes_RefusedFieldsAndNoField(t *testing.T) {
 				t.Helper()
 				return serveRefusal(t,
 					admingrouphandlers.HandleAttributesAddPost(render.New(web.TemplateFS(), web.StaticFS()),
-						&groupAttributesAddRefusalAPI{group: group, err: err}),
+						&groupAttributesAddRefusalAPI{group: group, err: err}, nil, ""),
 					"/admin/groups/4/attributes/add", form, handlertest.WithPathValue("groupId", "4"))
 			},
 		},
@@ -479,7 +479,7 @@ func TestRender_AdminGroupAttributes_RefusedFieldsAndNoField(t *testing.T) {
 				t.Helper()
 				return serveRefusal(t,
 					admingrouphandlers.HandleAttributesEditPost(render.New(web.TemplateFS(), web.StaticFS()),
-						&groupAttributesEditRefusalAPI{group: group, attr: storedAttr, err: err}),
+						&groupAttributesEditRefusalAPI{group: group, attr: storedAttr, err: err}, nil, ""),
 					"/admin/groups/4/attributes/9/edit", form,
 					handlertest.WithPathValue("groupId", "4"), handlertest.WithPathValue("attributeId", "9"))
 			},

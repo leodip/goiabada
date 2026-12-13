@@ -34,6 +34,7 @@ type resourceNewAPI interface {
 func HandleNewPost(
 	httpHelper HTTPHelper,
 	apiClient resourceNewAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -72,6 +73,10 @@ func HandleNewPost(
 
 		_, err := apiClient.CreateResource(r.Context(), jwtInfo.TokenResponse.AccessToken, req)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, "/admin/resources/new")
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				renderError(message, render.ErrorField(err, resourceErrorFields))
 			})

@@ -760,6 +760,7 @@ func HandleBrandNewPost(
 	httpHelper HTTPHelper,
 	apiClient brandNewAPI,
 	settingsCache SettingsInvalidator,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -812,6 +813,10 @@ func HandleBrandNewPost(
 			CustomCSS:     form.CustomCSS,
 		})
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, brandingPath+"/new")
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				if !readFormSlots(httpHelper, w, r, apiClient, token, ids, &form) {
 					return
@@ -925,6 +930,7 @@ func HandleBrandPost(
 	httpSession sessionstore.Store,
 	apiClient brandEditAPI,
 	settingsCache SettingsInvalidator,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -983,6 +989,10 @@ func HandleBrandPost(
 			CustomCSS:     form.CustomCSS,
 		})
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("%s/%d/edit", brandingPath, id))
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				if !readFormSlots(httpHelper, w, r, apiClient, token, ids, &form) {
 					return
@@ -1036,6 +1046,7 @@ func HandleBrandMakeDefaultPost(
 	httpSession sessionstore.Store,
 	apiClient brandMakeDefaultAPI,
 	settingsCache SettingsInvalidator,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -1050,6 +1061,10 @@ func HandleBrandMakeDefaultPost(
 		}
 
 		if _, err := apiClient.MakeBrandDefault(r.Context(), token, id); err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("%s/%d/edit", brandingPath, id))
+				return
+			}
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
@@ -1140,6 +1155,7 @@ func HandleBrandDeletePost(
 	httpHelper HTTPHelper,
 	apiClient brandDeleteAPI,
 	settingsCache SettingsInvalidator,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -1177,6 +1193,10 @@ func HandleBrandDeletePost(
 		}
 
 		if err := apiClient.DeleteBrand(r.Context(), token, id); err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("%s/%d/delete", brandingPath, id))
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				errorField := "name"
 				if render.IsAccessRefused(err) {

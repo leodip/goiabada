@@ -351,6 +351,7 @@ func HandlePermissionsConfirmPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient rolePermissionsConfirmWriteAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -421,8 +422,26 @@ func HandlePermissionsConfirmPost(
 			ExpectedReachFingerprint: expectedFingerprint,
 		}
 
+		pagePath := fmt.Sprintf("/admin/roles/%v/permissions", id)
 		err = apiClient.UpdateRolePermissions(r.Context(), accessToken, id, updateReq)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				// Discard the confirmation draft only when a verified subject is present to bind
+				// the step-up handshake, so returning to /permissions starts a fresh confirmation
+				// and a missing-subject refusal leaves the session untouched (#1171 decision 5).
+				if jwtInfo.IDToken != nil && jwtInfo.IDToken.StringClaim("sub") != "" {
+					if delErr := deleteRolePermissionsDraft(sess, draft.ID, now); delErr != nil {
+						httpHelper.InternalServerError(w, r, delErr)
+						return
+					}
+					if saveErr := httpSession.Save(r, w, sess); saveErr != nil {
+						httpHelper.InternalServerError(w, r, saveErr)
+						return
+					}
+				}
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, pagePath)
+				return
+			}
 			var apiErr *apiclient.APIError
 			if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound {
 				handleConfirmNotFound(httpHelper, httpSession, apiClient, w, r, sess, accessToken, canLookup, id, draft, baseURL, now)
@@ -457,7 +476,6 @@ func HandlePermissionsConfirmPost(
 			httpHelper.InternalServerError(w, r, err)
 			return
 		}
-		pagePath := fmt.Sprintf("/admin/roles/%v/permissions", id)
 		sess.SetFlash(pagePath, "savedSuccessfully", "true")
 		if err = httpSession.Save(r, w, sess); err != nil {
 			httpHelper.InternalServerError(w, r, err)

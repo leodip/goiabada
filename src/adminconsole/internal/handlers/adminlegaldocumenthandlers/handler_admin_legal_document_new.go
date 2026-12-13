@@ -42,6 +42,7 @@ type legalDocumentNewAPI interface {
 func HandleNewPost(
 	httpHelper HTTPHelper,
 	apiClient legalDocumentNewAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -77,6 +78,10 @@ func HandleNewPost(
 			Title:     title,
 		})
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, "/admin/legal-documents/new")
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				renderError(message, render.ErrorField(err, legalDocumentErrorFields))
 			})

@@ -108,6 +108,7 @@ func HandleProfilePost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient userProfilePostAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -144,6 +145,10 @@ func HandleProfilePost(
 		// Call the profile update API
 		user, err := apiClient.UpdateUserProfile(r.Context(), jwtInfo.TokenResponse.AccessToken, id, request)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/users/%v/profile", id))
+				return
+			}
 			// Handle validation errors by showing them in the form
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(errorMessage string) {
 				// Get formUser data for form display

@@ -219,7 +219,7 @@ func TestHandleAttributesEdit_RefusesAnAttributeOwnedByAnotherGroup(t *testing.T
 				handlertest.WithForm(url.Values{"attributeKey": {"tier"}, "attributeValue": {"hijacked"}}))
 			rec := httptest.NewRecorder()
 
-			HandleAttributesEditPost(httpHelper, apiClient).ServeHTTP(rec, req)
+			HandleAttributesEditPost(httpHelper, apiClient, nil, "").ServeHTTP(rec, req)
 
 			httpHelper.AssertExpectations(t)
 			assert.Zero(t, apiClient.updates, "must not update another group's attribute")

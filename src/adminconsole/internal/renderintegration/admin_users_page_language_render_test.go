@@ -90,7 +90,7 @@ func TestRender_AdminUserProfile_ARefusedPageLanguageIsTheFieldMarked(t *testing
 		Message: "Escolha um idioma da lista.", StatusCode: http.StatusBadRequest}}
 
 	out := serveRefusal(t, adminuserhandlers.HandleProfilePost(render.New(web.TemplateFS(), web.StaticFS()),
-		newPageLanguageStore(t), users, "https://console.example"),
+		newPageLanguageStore(t), users, nil, "https://console.example"),
 		"/admin/users/9/profile", url.Values{"username": {"ana"}, "pageLanguage": {"xx"}},
 		handlertest.WithPathValue("userId", "9"))
 

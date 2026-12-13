@@ -113,6 +113,7 @@ func HandleEmailPost(
 	httpSession sessionstore.Store,
 	apiClient settingsEmailWriteAPI,
 	settingsCache SettingsInvalidator,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -190,6 +191,10 @@ func HandleEmailPost(
 
 		_, err := apiClient.UpdateSettingsEmail(r.Context(), jwtInfo.TokenResponse.AccessToken, updateReq)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, "/admin/settings/email")
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				renderError(message, render.ErrorField(err, emailErrorFields))
 			})
@@ -274,6 +279,7 @@ func HandleEmailSendTestPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient settingsEmailSendTestAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -310,6 +316,10 @@ func HandleEmailSendTestPost(
 		// Call API to send test email (server validates SMTP enabled and email)
 		sendResp, err := apiClient.SendTestEmail(r.Context(), jwtInfo.TokenResponse.AccessToken, &api.SendTestEmailRequest{To: destinationEmail})
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, "/admin/settings/email/send-test-email")
+				return
+			}
 			// Routed on status, as every other form is: a 400 or a 409 redraws the form with the
 			// API's sentence whatever its code. It routed on three codes, VALIDATION_ERROR,
 			// SMTP_NOT_ENABLED and SEND_FAILED, and sent the API's 400

@@ -92,6 +92,8 @@ func HandleEmailVerificationGet(
 func HandleEmailSendVerificationPost(
 	httpHelper HTTPHelper,
 	apiClient accountEmailVerificationAPI,
+	signIn stepUpSignIn,
+	baseURL string,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -107,6 +109,10 @@ func HandleEmailSendVerificationPost(
 
 		resp, err := apiClient.SendAccountEmailVerification(r.Context(), jwtInfo.TokenResponse.AccessToken)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpJSON(httpHelper, w, r, signIn, baseURL, "/account/email-verification")
+				return
+			}
 			render.HandleAPIErrorJSON(httpHelper, w, r, err)
 			return
 		}
@@ -124,6 +130,7 @@ func HandleEmailVerificationPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient accountEmailVerificationAPI,
+	signIn stepUpSignIn,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -183,6 +190,10 @@ func HandleEmailVerificationPost(
 
 		verifiedUser, verifyErr := apiClient.VerifyAccountEmail(r.Context(), jwtInfo.TokenResponse.AccessToken, req)
 		if verifyErr != nil {
+			if render.IsStepUpRequired(verifyErr) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, "/account/email-verification")
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, verifyErr, func(message string) {
 				errorField := ""
 				var apiErr *apiclient.APIError

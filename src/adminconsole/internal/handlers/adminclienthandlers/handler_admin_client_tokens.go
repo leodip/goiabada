@@ -143,6 +143,7 @@ func HandleTokensPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient clientTokensPostAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -237,8 +238,14 @@ func HandleTokensPost(
 			IncludeOpenIDConnectClaimsInIDToken:     settingsInfo.IncludeOpenIDConnectClaimsInIDToken,
 		}
 
+		pagePath := fmt.Sprintf("/admin/clients/%v/tokens", client.ID)
+
 		updated, err := apiClient.UpdateClientTokens(r.Context(), jwtInfo.TokenResponse.AccessToken, id, updateReq)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, pagePath)
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				renderError(message, render.ErrorField(err, clientTokensErrorFields))
 			})
@@ -267,6 +274,10 @@ func HandleTokensPost(
 			_, err = apiClient.UpdateClientDPoP(r.Context(), jwtInfo.TokenResponse.AccessToken, id,
 				&api.UpdateClientDPoPRequest{DPoPBoundAccessTokens: &requireDPoP})
 			if err != nil {
+				if render.IsStepUpRequired(err) {
+					render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, pagePath)
+					return
+				}
 				render.HandleAPIErrorWithCallback(httpHelper, w, r, err, renderDPoPError)
 				return
 			}
@@ -278,7 +289,6 @@ func HandleTokensPost(
 			return
 		}
 
-		pagePath := fmt.Sprintf("/admin/clients/%v/tokens", client.ID)
 		sess.SetFlash(pagePath, "savedSuccessfully", "true")
 		err = httpSession.Save(r, w, sess)
 		if err != nil {

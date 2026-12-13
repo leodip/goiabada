@@ -32,21 +32,21 @@ func TestAdminGroupHandlers_AnAbsentTokenSetIsAnsweredWithTheSentinel(t *testing
 			return HandleListGet(h, c)
 		}, handlertest.Request(http.MethodGet, "/admin/groups")},
 		{"HandleNewPost", func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
-			return HandleNewPost(h, c, consoleBaseURL)
+			return HandleNewPost(h, c, nil, consoleBaseURL)
 		}, handlertest.Request(http.MethodPost, "/admin/groups/new",
 			handlertest.WithForm(url.Values{"groupIdentifier": {"a-group"}}))},
 		{"HandleAttributesGet", func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
 			return HandleAttributesGet(h, c)
 		}, handlertest.Request(http.MethodGet, "/admin/groups/3/attributes", routed)},
 		{"HandleAttributesRemovePost", func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
-			return HandleAttributesRemovePost(h, c)
+			return HandleAttributesRemovePost(h, c, nil, "")
 		}, handlertest.Request(http.MethodPost, "/admin/groups/3/attributes/remove/5", routed,
 			handlertest.WithPathValue("attributeId", "5"))},
 		{"HandleAttributesAddGet", func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
 			return HandleAttributesAddGet(h, c)
 		}, handlertest.Request(http.MethodGet, "/admin/groups/3/attributes/add", routed)},
 		{"HandleAttributesAddPost", func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
-			return HandleAttributesAddPost(h, c)
+			return HandleAttributesAddPost(h, c, nil, "")
 		}, handlertest.Request(http.MethodPost, "/admin/groups/3/attributes/add", routed,
 			handlertest.WithForm(url.Values{"attributeKey": {"a-key"}}))},
 		{"HandleAttributesEditGet", func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
@@ -54,14 +54,14 @@ func TestAdminGroupHandlers_AnAbsentTokenSetIsAnsweredWithTheSentinel(t *testing
 		}, handlertest.Request(http.MethodGet, "/admin/groups/3/attributes/edit/5", routed,
 			handlertest.WithPathValue("attributeId", "5"))},
 		{"HandleAttributesEditPost", func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
-			return HandleAttributesEditPost(h, c)
+			return HandleAttributesEditPost(h, c, nil, "")
 		}, handlertest.Request(http.MethodPost, "/admin/groups/3/attributes/edit/5", routed,
 			handlertest.WithPathValue("attributeId", "5"), handlertest.WithForm(url.Values{}))},
 		{"HandleDeleteGet", func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
 			return HandleDeleteGet(h, c)
 		}, handlertest.Request(http.MethodGet, "/admin/groups/3/delete", routed)},
 		{"HandleDeletePost", func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
-			return HandleDeletePost(h, c, consoleBaseURL)
+			return HandleDeletePost(h, c, nil, consoleBaseURL)
 		}, handlertest.Request(http.MethodPost, "/admin/groups/3/delete", routed,
 			handlertest.WithForm(url.Values{"groupIdentifier": {"a-group"}}))},
 		{"HandleMembersGet", func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
@@ -74,10 +74,10 @@ func TestAdminGroupHandlers_AnAbsentTokenSetIsAnsweredWithTheSentinel(t *testing
 			return HandleMembersSearchGet(h, c)
 		}, handlertest.Request(http.MethodGet, "/admin/groups/3/members/search?query=jane", routed)},
 		{"HandleMembersAddPost", func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
-			return HandleMembersAddPost(h, c)
+			return HandleMembersAddPost(h, c, nil, "")
 		}, handlertest.Request(http.MethodPost, "/admin/groups/3/members/add?userId=7", routed)},
 		{"HandleMembersRemoveUserPost", func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
-			return HandleMembersRemoveUserPost(h, c)
+			return HandleMembersRemoveUserPost(h, c, nil, "")
 		}, handlertest.Request(http.MethodPost, "/admin/groups/3/members/remove/7", routed,
 			handlertest.WithPathValue("userId", "7"))},
 		{"HandleClientMembersAddGet", func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
@@ -87,24 +87,24 @@ func TestAdminGroupHandlers_AnAbsentTokenSetIsAnsweredWithTheSentinel(t *testing
 			return HandleClientMembersSearchGet(h, c)
 		}, handlertest.Request(http.MethodGet, "/admin/groups/3/members/clients/search?query=sync", routed)},
 		{"HandleClientMembersAddPost", func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
-			return HandleClientMembersAddPost(h, c)
+			return HandleClientMembersAddPost(h, c, nil, "")
 		}, handlertest.Request(http.MethodPost, "/admin/groups/3/members/clients/add?clientId=13", routed)},
 		{"HandleClientMembersRemovePost", func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
-			return HandleClientMembersRemovePost(h, c)
+			return HandleClientMembersRemovePost(h, c, nil, "")
 		}, handlertest.Request(http.MethodPost, "/admin/groups/3/members/clients/remove/13", routed,
 			handlertest.WithPathValue("clientId", "13"))},
 		{"HandlePermissionsGet", func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
 			return HandlePermissionsGet(h, nil, c)
 		}, handlertest.Request(http.MethodGet, "/admin/groups/3/permissions", routed)},
 		{"HandlePermissionsPost", func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
-			return HandlePermissionsPost(h, nil, c)
+			return HandlePermissionsPost(h, nil, c, nil, "")
 		}, handlertest.Request(http.MethodPost, "/admin/groups/3/permissions", routed,
 			handlertest.WithBody(strings.NewReader(`{"groupId":3}`)))},
 		{"HandleSettingsGet", func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
 			return HandleSettingsGet(h, nil, c)
 		}, handlertest.Request(http.MethodGet, "/admin/groups/3/settings", routed)},
 		{"HandleSettingsPost", func(h *handlersmocks.HTTPHelper, c *groupCtxRecordingAPIClient) http.HandlerFunc {
-			return HandleSettingsPost(h, nil, c, consoleBaseURL)
+			return HandleSettingsPost(h, nil, c, nil, consoleBaseURL)
 		}, handlertest.Request(http.MethodPost, "/admin/groups/3/settings", routed,
 			handlertest.WithForm(url.Values{}))},
 	}

@@ -177,7 +177,7 @@ func TestHandleBrandPost_TheSavedPageListsTheBrandsFailingPairs(t *testing.T) {
 	handlertest.RefuseInternalServerError(t, httpHelper)
 	w := httptest.NewRecorder()
 
-	HandleBrandPost(httpHelper, store, apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(w,
+	HandleBrandPost(httpHelper, store, apiClient, &invalidationRecorder{}, nil, consoleBaseURL).ServeHTTP(w,
 		handlertest.Request(http.MethodPost, "/admin/settings/branding/4/edit", handlertest.WithAccessToken(),
 			handlertest.WithPathValue("brandId", "4"),
 			handlertest.WithForm(withValues(brandFields("custom", "auto"), paletteFields("basic", fullColors("c0de"), fullColors("d0de"))))))

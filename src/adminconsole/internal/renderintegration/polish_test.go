@@ -54,7 +54,7 @@ func TestPolish_ConsoleRefusalIsRenderedOnItsForm(t *testing.T) {
 		handlertest.WithLocale("pl-PL"),
 		handlertest.WithForm(url.Values{"resourceIdentifier": {"shipping"}}))
 	w := httptest.NewRecorder()
-	adminresourcehandlers.HandleDeletePost(render.New(web.TemplateFS(), web.StaticFS()), resourceToDelete{}, "https://console.example.test").ServeHTTP(w, req)
+	adminresourcehandlers.HandleDeletePost(render.New(web.TemplateFS(), web.StaticFS()), resourceToDelete{}, nil, "https://console.example.test").ServeHTTP(w, req)
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.Contains(t, w.Body.String(), `lang="pl"`)
 	assert.Contains(t, html.UnescapeString(w.Body.String()), "To nie jest identyfikator tego zasobu. Wpisz go tak, jak pokazano powyżej.")

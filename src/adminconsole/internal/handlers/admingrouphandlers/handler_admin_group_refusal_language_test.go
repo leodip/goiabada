@@ -64,7 +64,7 @@ func TestAdminGroupDeletePost_RefusesInThePagesLanguage(t *testing.T) {
 				handlertest.RefuseInternalServerError(t, httpHelper)
 				handlertest.ExpectRender(httpHelper, mock.Anything, "/admin_groups_delete.html").Once()
 
-				handler := HandleDeletePost(httpHelper, &refusingGroupDeleteAPIClient{}, consoleBaseURL)
+				handler := HandleDeletePost(httpHelper, &refusingGroupDeleteAPIClient{}, nil, consoleBaseURL)
 				req := handlertest.Request(http.MethodPost, "/admin/groups/4/delete",
 					handlertest.WithAccessToken(), handlertest.WithPathValue("groupId", "4"),
 					handlertest.WithLocale(language.tag),

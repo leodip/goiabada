@@ -261,7 +261,7 @@ func TestHandleSessionsPost_TheAnswerFollowsIsCurrentOnTheRow(t *testing.T) {
 
 			req := handlertest.Request(http.MethodPost, "/admin/users/7/sessions", opts...)
 
-			HandleSessionsPost(httpHelper, apiClient).ServeHTTP(httptest.NewRecorder(), req)
+			HandleSessionsPost(httpHelper, apiClient, nil, "").ServeHTTP(httptest.NewRecorder(), req)
 
 			answer := handlertest.Encoded(t, httpHelper)
 			assert.Equal(t, true, answer["Success"])
@@ -305,7 +305,7 @@ func TestHandleSessionsPost_AListTheAPICannotReadStopsTheDelete(t *testing.T) {
 		handlertest.WithBody(strings.NewReader(`{"userSessionId": 5}`)),
 	)
 
-	HandleSessionsPost(httpHelper, apiClient).ServeHTTP(httptest.NewRecorder(), req)
+	HandleSessionsPost(httpHelper, apiClient, nil, "").ServeHTTP(httptest.NewRecorder(), req)
 
 	httpHelper.AssertExpectations(t)
 	require.Error(t, captured, "the handler answered nothing")
@@ -416,7 +416,7 @@ func TestHandleSessionsForgetRememberedBrowserPost(t *testing.T) {
 			handlertest.WithPathValue("userId", "7"),
 			handlertest.WithBody(strings.NewReader(`{"managementId":"`+validID+`"}`)),
 		)
-		HandleSessionsForgetRememberedBrowserPost(httpHelper, apiClient).ServeHTTP(httptest.NewRecorder(), req)
+		HandleSessionsForgetRememberedBrowserPost(httpHelper, apiClient, nil, "").ServeHTTP(httptest.NewRecorder(), req)
 
 		assert.Equal(t, []int64{7}, apiClient.forgotUserID)
 		assert.Equal(t, []string{validID}, apiClient.forgotten)
@@ -439,7 +439,7 @@ func TestHandleSessionsForgetRememberedBrowserPost(t *testing.T) {
 				opts = append(opts, handlertest.WithPathValue("userId", raw))
 			}
 			req := handlertest.Request(http.MethodPost, "/admin/users/x/sessions/remembered-browsers/forget", opts...)
-			HandleSessionsForgetRememberedBrowserPost(httpHelper, apiClient).ServeHTTP(httptest.NewRecorder(), req)
+			HandleSessionsForgetRememberedBrowserPost(httpHelper, apiClient, nil, "").ServeHTTP(httptest.NewRecorder(), req)
 
 			assert.Empty(t, apiClient.forgotten)
 			var detail *oauth.ErrorDetail
@@ -461,7 +461,7 @@ func TestHandleSessionsForgetRememberedBrowserPost(t *testing.T) {
 				handlertest.WithPathValue("userId", "7"),
 				handlertest.WithBody(strings.NewReader(body)),
 			)
-			HandleSessionsForgetRememberedBrowserPost(httpHelper, apiClient).ServeHTTP(httptest.NewRecorder(), req)
+			HandleSessionsForgetRememberedBrowserPost(httpHelper, apiClient, nil, "").ServeHTTP(httptest.NewRecorder(), req)
 
 			assert.Empty(t, apiClient.forgotten)
 			var detail *oauth.ErrorDetail
@@ -484,7 +484,7 @@ func TestHandleSessionsForgetRememberedBrowserPost(t *testing.T) {
 			handlertest.WithPathValue("userId", "7"),
 			handlertest.WithBody(strings.NewReader(`{"managementId":"`+validID+`"}`)),
 		)
-		HandleSessionsForgetRememberedBrowserPost(httpHelper, apiClient).ServeHTTP(httptest.NewRecorder(), req)
+		HandleSessionsForgetRememberedBrowserPost(httpHelper, apiClient, nil, "").ServeHTTP(httptest.NewRecorder(), req)
 
 		var detail *oauth.ErrorDetail
 		require.ErrorAs(t, captured, &detail)
@@ -503,7 +503,7 @@ func TestHandleSessionsForgetAllRememberedBrowsersPost(t *testing.T) {
 			handlertest.WithAccessToken(),
 			handlertest.WithPathValue("userId", "7"),
 		)
-		HandleSessionsForgetAllRememberedBrowsersPost(httpHelper, apiClient).ServeHTTP(httptest.NewRecorder(), req)
+		HandleSessionsForgetAllRememberedBrowsersPost(httpHelper, apiClient, nil, "").ServeHTTP(httptest.NewRecorder(), req)
 
 		assert.Equal(t, []int64{7}, apiClient.forgotAllIDs)
 		assert.Equal(t, true, handlertest.Encoded(t, httpHelper)["Success"])
@@ -520,7 +520,7 @@ func TestHandleSessionsForgetAllRememberedBrowsersPost(t *testing.T) {
 			handlertest.WithAccessToken(),
 			handlertest.WithPathValue("userId", "0"),
 		)
-		HandleSessionsForgetAllRememberedBrowsersPost(httpHelper, apiClient).ServeHTTP(httptest.NewRecorder(), req)
+		HandleSessionsForgetAllRememberedBrowsersPost(httpHelper, apiClient, nil, "").ServeHTTP(httptest.NewRecorder(), req)
 
 		assert.Empty(t, apiClient.forgotAllIDs)
 		var detail *oauth.ErrorDetail
@@ -541,7 +541,7 @@ func TestHandleSessionsForgetAllRememberedBrowsersPost(t *testing.T) {
 			handlertest.WithAccessToken(),
 			handlertest.WithPathValue("userId", "7"),
 		)
-		HandleSessionsForgetAllRememberedBrowsersPost(httpHelper, apiClient).ServeHTTP(httptest.NewRecorder(), req)
+		HandleSessionsForgetAllRememberedBrowsersPost(httpHelper, apiClient, nil, "").ServeHTTP(httptest.NewRecorder(), req)
 
 		var detail *oauth.ErrorDetail
 		require.ErrorAs(t, captured, &detail)

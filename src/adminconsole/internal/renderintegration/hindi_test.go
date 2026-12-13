@@ -82,7 +82,7 @@ func TestHindi_ConsoleRefusalIsRenderedOnItsForm(t *testing.T) {
 		handlertest.WithLocale("hi-IN"),
 		handlertest.WithForm(url.Values{"resourceIdentifier": {"shipping"}}))
 	w := httptest.NewRecorder()
-	adminresourcehandlers.HandleDeletePost(render.New(web.TemplateFS(), web.StaticFS()), resourceToDelete{}, "https://console.example.test").ServeHTTP(w, req)
+	adminresourcehandlers.HandleDeletePost(render.New(web.TemplateFS(), web.StaticFS()), resourceToDelete{}, nil, "https://console.example.test").ServeHTTP(w, req)
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.Contains(t, w.Body.String(), `lang="hi"`)
 	assert.Contains(t, html.UnescapeString(w.Body.String()), "यह इस संसाधन का आइडेंटिफ़ायर नहीं है। इसे ऊपर दिखाए अनुसार टाइप करें।")

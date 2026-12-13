@@ -97,7 +97,7 @@ func TestHandleAppsPost_SavesTheAppsTickedAndSaysSo(t *testing.T) {
 	fake := &fakeLegalDocumentsAPI{detail: detail, clients: threeClients()}
 	rec := httptest.NewRecorder()
 
-	HandleAppsPost(render.New(nil, nil), store, fake, consoleBaseURL).ServeHTTP(rec, appsRequest(http.MethodPost, url.Values{
+	HandleAppsPost(render.New(nil, nil), store, fake, nil, consoleBaseURL).ServeHTTP(rec, appsRequest(http.MethodPost, url.Values{
 		"appliesTo": {"selected_apps"}, "clientId": {"6", "4"}, "expectedClientId": {"4"},
 	}))
 
@@ -119,7 +119,7 @@ func TestHandleAppsPost_AllAppsSendsNoAppAndAnEmptyLoadedListAsEmpty(t *testing.
 	fake := &fakeLegalDocumentsAPI{detail: publishedTerms(), clients: threeClients()}
 	rec := httptest.NewRecorder()
 
-	HandleAppsPost(render.New(nil, nil), newSessionStore(t), fake, consoleBaseURL).ServeHTTP(rec, appsRequest(http.MethodPost, url.Values{
+	HandleAppsPost(render.New(nil, nil), newSessionStore(t), fake, nil, consoleBaseURL).ServeHTTP(rec, appsRequest(http.MethodPost, url.Values{
 		"appliesTo": {"all_apps"}, "clientId": {"6"},
 	}))
 
@@ -143,7 +143,7 @@ func TestHandleAppsPost_ARefusalKeepsWhatWasChosen(t *testing.T) {
 			detail.LegalDocument.ClientIDs = []int64{}
 			fake := &fakeLegalDocumentsAPI{detail: detail, clients: threeClients(), writeErr: err}
 
-			HandleAppsPost(httpHelper, newSessionStore(t), fake, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
+			HandleAppsPost(httpHelper, newSessionStore(t), fake, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
 				appsRequest(http.MethodPost, url.Values{"appliesTo": {"selected_apps"}, "clientId": {"6"}, "expectedClientId": {}}))
 
 			bind := handlertest.Bind(t, httpHelper)

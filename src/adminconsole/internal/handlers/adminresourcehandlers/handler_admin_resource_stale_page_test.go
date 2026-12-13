@@ -72,16 +72,16 @@ func TestAdminResourceHandlers_AStalePageIsAnsweredWithoutAServerFault(t *testin
 
 	type build func(h *render.Renderer, c *stalePageAPIClient) http.HandlerFunc
 	usersAdd := func(h *render.Renderer, c *stalePageAPIClient) http.HandlerFunc {
-		return HandleUsersWithPermissionAddPermissionPost(h, c)
+		return HandleUsersWithPermissionAddPermissionPost(h, c, nil, "")
 	}
 	usersRemove := func(h *render.Renderer, c *stalePageAPIClient) http.HandlerFunc {
-		return HandleUsersWithPermissionRemovePermissionPost(h, c)
+		return HandleUsersWithPermissionRemovePermissionPost(h, c, nil, "")
 	}
 	groupsAdd := func(h *render.Renderer, c *stalePageAPIClient) http.HandlerFunc {
-		return HandleGroupsWithPermissionAddPermissionPost(h, c)
+		return HandleGroupsWithPermissionAddPermissionPost(h, c, nil, "")
 	}
 	groupsRemove := func(h *render.Renderer, c *stalePageAPIClient) http.HandlerFunc {
-		return HandleGroupsWithPermissionRemovePermissionPost(h, c)
+		return HandleGroupsWithPermissionRemovePermissionPost(h, c, nil, "")
 	}
 
 	testCases := []struct {
@@ -141,7 +141,7 @@ func TestAdminResourceHandlers_AStalePageIsAnsweredWithoutAServerFault(t *testin
 		{
 			name: "saving permissions with a body naming another resource",
 			build: func(h *render.Renderer, c *stalePageAPIClient) http.HandlerFunc {
-				return HandlePermissionsPost(h, testStore(), c)
+				return HandlePermissionsPost(h, testStore(), c, nil, "")
 			},
 			options: []handlertest.Option{
 				handlertest.WithAccessToken(),

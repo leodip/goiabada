@@ -114,7 +114,7 @@ func TestHandleChangePassword_TheNoticeShowsOnceAndThenStops(t *testing.T) {
 		handlertest.WithAccessToken(), handlertest.WithForm(form))
 	postRec := httptest.NewRecorder()
 
-	HandleChangePasswordPost(postHelper, store, flashStubAPIClient{}, consoleBaseURL).
+	HandleChangePasswordPost(postHelper, store, flashStubAPIClient{}, &signInRecorder{}, consoleBaseURL).
 		ServeHTTP(postRec, postReq)
 
 	require.Equal(t, http.StatusFound, postRec.Code,

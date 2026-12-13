@@ -356,7 +356,7 @@ func TestRender_AdminConsoleGuard_OAuth2FlowsRefusalNotice(t *testing.T) {
 			code:    "handler.client_oauth2_flows.admin_console_authorization_code_required",
 			refusal: refusal,
 		},
-		"https://console.example",
+		nil, "https://console.example",
 	).ServeHTTP(rec, req)
 
 	require.Equal(t, http.StatusOK, rec.Code)

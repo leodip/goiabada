@@ -60,7 +60,7 @@ func TestRussian_ConsoleRefusalIsRenderedOnItsForm(t *testing.T) {
 		handlertest.WithLocale("ru-RU"),
 		handlertest.WithForm(url.Values{"resourceIdentifier": {"shipping"}}))
 	w := httptest.NewRecorder()
-	adminresourcehandlers.HandleDeletePost(render.New(web.TemplateFS(), web.StaticFS()), resourceToDelete{}, "https://console.example.test").ServeHTTP(w, req)
+	adminresourcehandlers.HandleDeletePost(render.New(web.TemplateFS(), web.StaticFS()), resourceToDelete{}, nil, "https://console.example.test").ServeHTTP(w, req)
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.Contains(t, w.Body.String(), `lang="ru"`)
 	assert.Contains(t, html.UnescapeString(w.Body.String()), "Это не идентификатор этого ресурса. Введите его так, как он показан выше.")

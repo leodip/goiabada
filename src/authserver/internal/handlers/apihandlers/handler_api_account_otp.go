@@ -270,7 +270,11 @@ func admittedBy(guard func(http.Handler) http.Handler, w http.ResponseWriter, r 
 // requireConsoleClient is the route guard of the console-only Account API operations,
 // RequireAdminConsoleClient. The handler runs it over an enable alone, once the body parses,
 // because the route also answers a disable, which any client may send with the password (#943
-// decision 2).
+// decision 2). requireNoRememberedBrowser is RequireNoRememberedBrowser, run immediately after
+// requireConsoleClient on every parsed request (enable or disable) so ineligible clients still
+// receive 403 CLIENT_NOT_ALLOWED first while remembered-browser or malformed-amr grants are
+// challenged before secretKey, user lookup, password verification or failure charges (#1171
+// decision 3).
 func HandleAccountOTPPut(
 	database accountOTPDatabase,
 	auditLogger AuditLogger,
@@ -278,6 +282,7 @@ func HandleAccountOTPPut(
 	dataCipher *encryption.DataCipher,
 	notifier AccountNotifier,
 	requireConsoleClient func(http.Handler) http.Handler,
+	requireNoRememberedBrowser func(http.Handler) http.Handler,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		_, subject, ok := accountCaller(w, r)
@@ -305,12 +310,18 @@ func HandleAccountOTPPut(
 		// setup key is: another client's enable is answered by the console-client guard itself, its
 		// 403 CLIENT_NOT_ALLOWED and insufficient_scope challenge, so no other application finishes
 		// an enrolment the user began on the Account page and is answered its recovery codes (#943
-		// decision 2). It comes ahead of every other check on a body that parses, the secretKey
-		// refusal included, and before the user is read or the password checked, so it spends none
-		// of the password budget and no code is looked at. A body that does not parse says nothing
-		// of what it asked for, and is refused below as before.
-		if reqErr == nil && req.Enabled && !admittedBy(requireConsoleClient, w, r) {
-			return
+		// decision 2). Immediately behind it on any parsed body (enable or disable),
+		// RequireNoRememberedBrowser challenges remembered-browser or malformed-amr grants with
+		// 401 INSUFFICIENT_USER_AUTHENTICATION ahead of secretKey, user lookup and password
+		// verification (#1171 decision 3). A body that does not parse says nothing of what it asked
+		// for, and is refused below as before.
+		if reqErr == nil {
+			if req.Enabled && !admittedBy(requireConsoleClient, w, r) {
+				return
+			}
+			if !admittedBy(requireNoRememberedBrowser, w, r) {
+				return
+			}
 		}
 
 		// This endpoint no longer accepts a secret from its caller, and a request still

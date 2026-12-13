@@ -150,7 +150,7 @@ func TestAjax_ThePagesLanguageOutranksTheBrowser(t *testing.T) {
 			}
 			w := httptest.NewRecorder()
 			handler := adminresourcehandlers.HandlePermissionsPost(render.New(nil, nil), nil,
-				apiclient.NewAuthServerClient(upstream.URL, nil, nil))
+				apiclient.NewAuthServerClient(upstream.URL, nil, nil), nil, "")
 			i18n.Locale(nil)(middleware.PageLanguage(store, builtin.AdminConsoleSessionName)(handler)).ServeHTTP(w, req)
 
 			require.Equal(t, tc.status, w.Code)

@@ -146,7 +146,7 @@ func TestHandleTurnstilePost_TheFormBecomesKeepReplaceOrRemove(t *testing.T) {
 			apiClient := &turnstileSettingsAPI{}
 			w := httptest.NewRecorder()
 
-			HandleTurnstilePost(httpHelper, newSettingsTestStore(), apiClient, consoleBaseURL, turnstileAuthServerBaseURL).
+			HandleTurnstilePost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL, turnstileAuthServerBaseURL).
 				ServeHTTP(w, handlertest.Request(http.MethodPost, "/admin/settings/turnstile",
 					handlertest.WithAccessToken(), handlertest.WithForm(turnstileForm(tc.edit))))
 
@@ -165,7 +165,7 @@ func TestHandleTurnstilePost_TheSecretKeyIsNotReadFromTheQuery(t *testing.T) {
 	handlertest.RefuseInternalServerError(t, httpHelper)
 	apiClient := &turnstileSettingsAPI{}
 
-	HandleTurnstilePost(httpHelper, newSettingsTestStore(), apiClient, consoleBaseURL, turnstileAuthServerBaseURL).
+	HandleTurnstilePost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL, turnstileAuthServerBaseURL).
 		ServeHTTP(httptest.NewRecorder(), handlertest.Request(http.MethodPost,
 			"/admin/settings/turnstile?turnstileSecretKey=from-the-query",
 			handlertest.WithAccessToken(), handlertest.WithForm(turnstileForm(func(f url.Values) { f.Del("turnstileSecretKey") }))))
@@ -282,7 +282,7 @@ func TestHandleTurnstilePost_ARefusedSaveIsRedrawnWithTheRefusalAtItsField(t *te
 			}}
 			w := httptest.NewRecorder()
 
-			HandleTurnstilePost(httpHelper, newSettingsTestStore(), apiClient, consoleBaseURL, turnstileAuthServerBaseURL).
+			HandleTurnstilePost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL, turnstileAuthServerBaseURL).
 				ServeHTTP(w, handlertest.Request(http.MethodPost, "/admin/settings/turnstile",
 					handlertest.WithAccessToken(), handlertest.WithForm(turnstileForm(tc.edit))))
 

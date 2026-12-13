@@ -55,7 +55,7 @@ func TestHandleGeneralPost_SavesThePolicyChosen(t *testing.T) {
 			handlertest.RefuseInternalServerError(t, httpHelper)
 			apiClient := &policyRecordingAPI{}
 			w := httptest.NewRecorder()
-			HandleGeneralPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(w, req)
+			HandleGeneralPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, nil, consoleBaseURL).ServeHTTP(w, req)
 
 			require.Equal(t, http.StatusFound, w.Code)
 			assert.Equal(t, consoleBaseURL+"/admin/settings/general", w.Header().Get("Location"))

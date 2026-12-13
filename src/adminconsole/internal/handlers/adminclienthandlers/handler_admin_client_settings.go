@@ -274,6 +274,7 @@ func HandleSettingsPost(
 	httpSession sessionstore.Store,
 	apiClient clientSettingsPostAPI,
 	settingsCache settingsInvalidator,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -406,8 +407,14 @@ func HandleSettingsPost(
 			updateReq.DefaultACRLevel = r.FormValue("defaultAcrLevel")
 		}
 
+		pagePath := fmt.Sprintf("/admin/clients/%v/settings", id)
+
 		updated, err := apiClient.UpdateClient(r.Context(), accessToken, id, updateReq)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, pagePath)
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				renderError(message, render.ErrorField(err, clientErrorFields))
 			})
@@ -437,6 +444,10 @@ func HandleSettingsPost(
 			answered, allowanceErr := apiClient.UpdateClientAdministrativeScopes(r.Context(), accessToken, id,
 				&api.UpdateClientAdministrativeScopesRequest{Allowed: &allowed})
 			if allowanceErr != nil {
+				if render.IsStepUpRequired(allowanceErr) {
+					render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, pagePath)
+					return
+				}
 				render.HandleAPIErrorWithCallback(httpHelper, w, r, allowanceErr, renderSavedWith("administrativeScopesError"))
 				return
 			}
@@ -448,6 +459,10 @@ func HandleSettingsPost(
 		if !sameBrand(brandID, clientResp.BrandID) {
 			_, err = apiClient.UpdateClientBrand(r.Context(), accessToken, id, &api.UpdateClientBrandRequest{BrandID: brandID})
 			if err != nil {
+				if render.IsStepUpRequired(err) {
+					render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, pagePath)
+					return
+				}
 				render.HandleAPIErrorWithCallback(httpHelper, w, r, err, renderSavedWith("brandError"))
 				return
 			}
@@ -462,7 +477,6 @@ func HandleSettingsPost(
 			return
 		}
 
-		pagePath := fmt.Sprintf("/admin/clients/%v/settings", id)
 		sess.SetFlash(pagePath, "savedSuccessfully", "true")
 		err = httpSession.Save(r, w, sess)
 		if err != nil {

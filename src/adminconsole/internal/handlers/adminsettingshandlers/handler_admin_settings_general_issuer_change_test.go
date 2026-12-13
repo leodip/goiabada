@@ -78,7 +78,7 @@ func TestHandleGeneralPost_AnIssuerChangeDeletesTheTokenResponseAndItsExpiry(t *
 	w := httptest.NewRecorder()
 	HandleGeneralPost(httpHelper, store,
 		issuerChangingAPI{before: "https://old-issuer.example", after: "https://new-issuer.example"},
-		&invalidationRecorder{}, consoleBaseURL,
+		&invalidationRecorder{}, nil, consoleBaseURL,
 	).ServeHTTP(w, req)
 
 	require.Equal(t, http.StatusFound, w.Code)
@@ -141,7 +141,7 @@ func TestHandleGeneralPost_PreservesExactUnchangedIssuerAndTrimsChangedIssuer(t 
 		httpHelper := handlersmocks.NewHTTPHelper(t)
 		handlertest.RefuseInternalServerError(t, httpHelper)
 		w := httptest.NewRecorder()
-		HandleGeneralPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(w, req)
+		HandleGeneralPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, nil, consoleBaseURL).ServeHTTP(w, req)
 
 		require.Equal(t, http.StatusFound, w.Code)
 		assert.Equal(t, consoleBaseURL+"/admin/settings/general", w.Header().Get("Location"))
@@ -158,7 +158,7 @@ func TestHandleGeneralPost_PreservesExactUnchangedIssuerAndTrimsChangedIssuer(t 
 		httpHelper := handlersmocks.NewHTTPHelper(t)
 		handlertest.RefuseInternalServerError(t, httpHelper)
 		w := httptest.NewRecorder()
-		HandleGeneralPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(w, req)
+		HandleGeneralPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, nil, consoleBaseURL).ServeHTTP(w, req)
 
 		require.Equal(t, http.StatusFound, w.Code)
 		require.NotNil(t, apiClient.sent)

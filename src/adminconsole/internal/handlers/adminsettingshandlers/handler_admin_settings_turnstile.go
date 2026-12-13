@@ -102,6 +102,7 @@ func HandleTurnstilePost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient settingsTurnstileWriteAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 	authServerBaseURL string,
 ) http.HandlerFunc {
@@ -142,6 +143,10 @@ func HandleTurnstilePost(
 
 		_, err := apiClient.UpdateSettingsTurnstile(r.Context(), jwtInfo.TokenResponse.AccessToken, updateReq)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, "/admin/settings/turnstile")
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				bind := map[string]interface{}{
 					"settings":       settingsInfo,
