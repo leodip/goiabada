@@ -657,6 +657,7 @@ func TestWireJSON_ClientFamily(t *testing.T) {
 		IncludeOpenIDConnectClaimsInAccessToken: "on",
 		IncludeOpenIDConnectClaimsInIDToken:     "off",
 		DefaultACRLevel:                         record.ACRLevel1,
+		AllowRememberedBrowser:                  true,
 		RedirectURIs: []record.RedirectURI{{
 			ID:        1,
 			CreatedAt: wireNullTime(wireCreated),
@@ -684,10 +685,14 @@ func TestWireJSON_ClientFamily(t *testing.T) {
 	// reads administrativeScopesAllowed true with its row's column left false: the
 	// admin console's client is always allowed (#499). brandId is the client's own brand, or null
 	// for a client that follows the default (#812).
-	clientScalars := func(identifier string, systemLevel bool, brandID, bclURI, bclProblems string) string {
+	clientScalars := func(identifier string, systemLevel bool, allowRememberedBrowser bool, brandID, bclURI, bclProblems string) string {
 		flag := `false`
 		if systemLevel {
 			flag = `true`
+		}
+		allowRemembered := `false`
+		if allowRememberedBrowser {
+			allowRemembered = `true`
 		}
 		return `"clientIdentifier":"` + identifier + `","description":"the web app",` +
 			`"websiteUrl":"https://app.example","privacyPolicyUrl":"https://app.example/privacy",` +
@@ -705,11 +710,13 @@ func TestWireJSON_ClientFamily(t *testing.T) {
 			`"refreshTokenOfflineIdleTimeoutInSeconds":3600,` +
 			`"refreshTokenOfflineMaxLifetimeInSeconds":86400,` +
 			`"includeOpenIDConnectClaimsInAccessToken":"on",` +
-			`"includeOpenIDConnectClaimsInIdToken":"off","defaultAcrLevel":"urn:goiabada:level1"`
+			`"includeOpenIDConnectClaimsInIdToken":"off","defaultAcrLevel":"urn:goiabada:level1",` +
+			`"allowRememberedBrowser":` + allowRemembered
 	}
 
 	systemLevel := *client
 	systemLevel.ClientIdentifier = builtin.AdminConsoleClientIdentifier
+	systemLevel.AllowRememberedBrowser = false
 	systemLevel.RedirectURIs = nil
 	systemLevel.PostLogoutRedirectURIs = nil
 	systemLevel.WebOrigins = nil
@@ -738,7 +745,7 @@ func TestWireJSON_ClientFamily(t *testing.T) {
 			name:  "populated, with the nested redirect URI and web origin DTOs",
 			value: ToClientResponse(context.Background(), client),
 			literal: `{"id":3,"createdAt":"2026-09-16T10:00:00Z","updatedAt":"2026-09-16T11:00:00Z",` +
-				clientScalars("web-app", false, "7", "http://app.internal:3000/backchannel-logout?tenant=a", `[]`) +
+				clientScalars("web-app", false, true, "7", "http://app.internal:3000/backchannel-logout?tenant=a", `[]`) +
 				`,"redirectURIs":[` + wireRedirectURIJSON + `],` +
 				`"postLogoutRedirectURIs":[` + wirePostLogoutRedirectURIJSON + `],"webOrigins":[` +
 				wireWebOriginJSON + `]}`,
@@ -747,7 +754,7 @@ func TestWireJSON_ClientFamily(t *testing.T) {
 			name:  "populated, with redirect URI, sign-out redirect URI and back-channel logout URI problems",
 			value: ToClientResponse(context.Background(), &withProblems),
 			literal: `{"id":3,"createdAt":"2026-09-16T10:00:00Z","updatedAt":"2026-09-16T11:00:00Z",` +
-				clientScalars("web-app", false, "7", "https://app.example/backchannel-logout[x]",
+				clientScalars("web-app", false, true, "7", "https://app.example/backchannel-logout[x]",
 					`[{"rule":"invalid_syntax","message":"Back-channel logout URI must be valid RFC 3986 syntax (percent-encode spaces, non-ASCII characters and brackets outside an IPv6 address)."}]`) +
 				`,"redirectURIs":[{"id":1,"createdAt":"2026-09-16T10:00:00Z","uri":"https://user:pw@app.example/cb[x]?state=y","clientId":3,"problems":[` +
 				`{"rule":"userinfo","message":"An http or https redirect URI must not carry a user name or password."},` +
@@ -762,7 +769,7 @@ func TestWireJSON_ClientFamily(t *testing.T) {
 			name:  "nil collections, and a system-level client",
 			value: ToClientResponse(context.Background(), &systemLevel),
 			literal: `{"id":3,"createdAt":"2026-09-16T10:00:00Z","updatedAt":"2026-09-16T11:00:00Z",` +
-				clientScalars(builtin.AdminConsoleClientIdentifier, true, "null", "http://app.internal:3000/backchannel-logout?tenant=a", `[]`) +
+				clientScalars(builtin.AdminConsoleClientIdentifier, true, false, "null", "http://app.internal:3000/backchannel-logout?tenant=a", `[]`) +
 				`,"redirectURIs":null,"postLogoutRedirectURIs":null,"webOrigins":null}`,
 		},
 	})

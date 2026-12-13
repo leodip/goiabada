@@ -78,22 +78,24 @@ type clientsDatabase interface {
 //
 // rememberConsent is the save's optional Remember consent, nil to leave the stored value alone.
 // defaultACRLevel is nil when blank or omitted, leaving the stored level untouched.
+// allowRememberedBrowser is nil when omitted or null, leaving the stored preference untouched.
 type clientSettingsSave struct {
-	identifier          string
-	identifierValidator *inputvalidation.IdentifierValidator
-	description         string
-	websiteURL          string
-	privacyPolicyURL    string
-	termsOfServiceURL   string
-	displayName         string
-	enabled             bool
-	consentRequired     bool
-	rememberConsent     *bool
-	showLogo            bool
-	showDisplayName     bool
-	showDescription     bool
-	showWebsiteURL      bool
-	defaultACRLevel     *record.ACRLevel
+	identifier             string
+	identifierValidator    *inputvalidation.IdentifierValidator
+	description            string
+	websiteURL             string
+	privacyPolicyURL       string
+	termsOfServiceURL      string
+	displayName            string
+	enabled                bool
+	consentRequired        bool
+	rememberConsent        *bool
+	showLogo               bool
+	showDisplayName        bool
+	showDescription        bool
+	showWebsiteURL         bool
+	defaultACRLevel        *record.ACRLevel
+	allowRememberedBrowser *bool
 }
 
 func (s *clientSettingsSave) apply(target *record.Client) {
@@ -110,6 +112,9 @@ func (s *clientSettingsSave) apply(target *record.Client) {
 	target.ShowWebsiteURL = s.showWebsiteURL
 	if s.defaultACRLevel != nil {
 		target.DefaultACRLevel = *s.defaultACRLevel
+	}
+	if s.allowRememberedBrowser != nil {
+		target.AllowRememberedBrowser = *s.allowRememberedBrowser
 	}
 }
 
@@ -277,11 +282,13 @@ func updateClientNotOwningAuthenticationMode(ctx context.Context, database clien
 
 // clientSaveResult is the committed outcome of a non-authentication client section save: the
 // written client record, whether a settings save changed the identifier (and so revoked grants),
-// and what that revocation revoked, which the handler audits after commit.
+// what that revocation revoked, and the locked row's allow_remembered_browser before the settings
+// save applied its changes, which the handler audits after commit.
 type clientSaveResult struct {
-	client     *record.Client
-	renamed    bool
-	revocation revocation.ClientGrantResult
+	client                    *record.Client
+	renamed                   bool
+	oldAllowRememberedBrowser bool
+	revocation                revocation.ClientGrantResult
 }
 
 // clientAuthenticationResult is the committed outcome of an authentication save: the written
@@ -325,7 +332,7 @@ func saveClientNotOwningAuthenticationMode(ctx context.Context, database clients
 		var saved *record.Client
 		err := database.RunInTransaction(ctx, func(tx *sql.Tx) error {
 			saved = nil
-			attempt, _, writeErr := writeClientNotOwningAuthenticationMode(ctx, database, tx, clientID, section, loadedPublic, lockManage, recheckTargetCeiling)
+			attempt, _, _, writeErr := writeClientNotOwningAuthenticationMode(ctx, database, tx, clientID, section, loadedPublic, lockManage, recheckTargetCeiling)
 			if writeErr != nil {
 				return writeErr
 			}
@@ -340,69 +347,75 @@ func saveClientNotOwningAuthenticationMode(ctx context.Context, database clients
 
 	var saved *record.Client
 	var renamed bool
+	var oldAllowRememberedBrowser bool
 	revokeResult, err := revocation.RevokeClientGrantsTx(ctx, database, clientID, revocation.ReasonClientIdentifierChanged,
 		func(tx *sql.Tx) (bool, error) {
 			saved = nil
 			renamed = false
-			attempt, attemptRenamed, writeErr := writeClientNotOwningAuthenticationMode(ctx, database, tx, clientID, section, loadedPublic, lockManage, recheckTargetCeiling)
+			oldAllowRememberedBrowser = false
+			attempt, attemptRenamed, attemptOldAllowRememberedBrowser, writeErr := writeClientNotOwningAuthenticationMode(ctx, database, tx, clientID, section, loadedPublic, lockManage, recheckTargetCeiling)
 			if writeErr != nil {
 				return false, writeErr
 			}
 			saved = attempt
 			renamed = attemptRenamed
+			oldAllowRememberedBrowser = attemptOldAllowRememberedBrowser
 			return attemptRenamed, nil
 		})
 	if err != nil {
 		return clientSaveResult{}, err
 	}
 	return clientSaveResult{
-		client:     saved,
-		renamed:    renamed,
-		revocation: revokeResult,
+		client:                    saved,
+		renamed:                   renamed,
+		oldAllowRememberedBrowser: oldAllowRememberedBrowser,
+		revocation:                revokeResult,
 	}, nil
 }
 
 // writeClientNotOwningAuthenticationMode is the body of updateClientNotOwningAuthenticationMode's
 // transaction, on tx. It locks the client row, builds a fresh attempt client from that locked row
 // and section's validated inputs, and returns it along with whether the settings save's identifier
-// write changed the identifier (false for every other save). When lockManage is true, it takes
+// write changed the identifier (false for every other save) and the locked row's
+// allow_remembered_browser before section.apply ran. When lockManage is true, it takes
 // AcquireManagePermissionRow ahead of AcquireClientRow; when recheckTargetCeiling is true, it
 // re-checks the client target ceiling against the locked row (#1116 decision 15, #1135 decisions
 // 2 and 3).
 func writeClientNotOwningAuthenticationMode(ctx context.Context, database clientsDatabase, tx *sql.Tx,
-	clientID int64, section clientSectionSave, loadedPublic, lockManage, recheckTargetCeiling bool) (*record.Client, bool, error) {
+	clientID int64, section clientSectionSave, loadedPublic, lockManage, recheckTargetCeiling bool) (*record.Client, bool, bool, error) {
 	if lockManage {
 		if _, err := database.AcquireManagePermissionRow(ctx, tx); err != nil {
-			return nil, false, errs.Wrap(err, "unable to take the administrators' lock")
+			return nil, false, false, errs.Wrap(err, "unable to take the administrators' lock")
 		}
 	}
 	if err := database.AcquireClientRow(ctx, tx, clientID); err != nil {
-		return nil, false, err
+		return nil, false, false, err
 	}
 
 	current, err := database.GetClientByID(ctx, tx, clientID)
 	if err != nil {
-		return nil, false, err
+		return nil, false, false, err
 	}
 	if current == nil {
-		return nil, false, errClientNotFound
+		return nil, false, false, errClientNotFound
 	}
 	if recheckTargetCeiling {
 		if err = checkClientTargetCeilingTx(ctx, database, tx, current); err != nil {
-			return nil, false, err
+			return nil, false, false, err
 		}
 	}
 
 	settings := section.settings
 	if settings != nil && settings.defaultACRLevel != nil && !current.AuthorizationCodeEnabled {
-		return nil, false, i18n.NewLocalizedError(i18n.ErrCodeClientDefaultACRNotApplicable, nil)
+		return nil, false, false, i18n.NewLocalizedError(i18n.ErrCodeClientDefaultACRNotApplicable, nil)
 	}
 	if settings != nil && settings.identifier != current.ClientIdentifier {
 		if err = checkClientIdentifierChange(ctx, database, tx, settings.identifierValidator, settings.identifier, clientID); err != nil {
-			return nil, false, err
+			return nil, false, false, err
 		}
 	}
 
+	oldAllowRememberedBrowser := current.AllowRememberedBrowser
 	attempt := cloneClient(current)
 	section.apply(attempt)
 	attempt.ApplyPublicClientInvariants()
@@ -416,19 +429,19 @@ func writeClientNotOwningAuthenticationMode(ctx context.Context, database client
 		// the client's grants are revoked; either way the row now holds the one submitted.
 		renamed, err = database.SetClientIdentifier(ctx, tx, attempt.ID, settings.identifier)
 		if err != nil {
-			return nil, false, err
+			return nil, false, false, err
 		}
 		attempt.ClientIdentifier = settings.identifier
 
 		if err = writeSettingsRememberConsent(ctx, database, tx, attempt, settings, current.IsPublic, loadedPublic); err != nil {
-			return nil, false, err
+			return nil, false, false, err
 		}
 	}
 
 	if err = database.UpdateClient(ctx, tx, attempt); err != nil {
-		return nil, false, err
+		return nil, false, false, err
 	}
-	return attempt, renamed, nil
+	return attempt, renamed, oldAllowRememberedBrowser, nil
 }
 
 // saveClientAuthentication runs the authentication save transaction (public or confidential) from
@@ -975,6 +988,14 @@ func HandleClientCreatePost(
 			return
 		}
 
+		// Admin client creation defaults to allowing remembered browsers, even when the preference
+		// is dormant because authorization code flow is off, unless the caller explicitly sends
+		// false (#1168 decisions 2 and 4).
+		allowRememberedBrowser := true
+		if req.AllowRememberedBrowser != nil {
+			allowRememberedBrowser = *req.AllowRememberedBrowser
+		}
+
 		// Create client model mimicking current implementation defaults
 		client := &record.Client{
 			ClientIdentifier:      strings.TrimSpace(req.ClientIdentifier),
@@ -986,10 +1007,8 @@ func HandleClientCreatePost(
 			ConsentRequired:       false,
 			// The create request makes a confidential client, and a confidential client always
 			// remembers consent (#711 decision 4).
-			RememberConsent: true,
-			// Admin client creation defaults to allowing remembered browsers, even when the
-			// preference is dormant because authorization code flow is off (#1168 decision 2).
-			AllowRememberedBrowser:                  true,
+			RememberConsent:                         true,
+			AllowRememberedBrowser:                  allowRememberedBrowser,
 			Enabled:                                 true,
 			DefaultACRLevel:                         record.ACRLevel2Optional,
 			AuthorizationCodeEnabled:                req.AuthorizationCodeEnabled,
@@ -1005,9 +1024,10 @@ func HandleClientCreatePost(
 
 		// Audit log
 		auditLogger.Log(r.Context(), audit.EventCreatedClient, map[string]interface{}{
-			"client_id":         client.ID,
-			"client_identifier": client.ClientIdentifier,
-			"logged_in_user":    callerSubject(r),
+			"client_id":                client.ID,
+			"client_identifier":        client.ClientIdentifier,
+			"allow_remembered_browser": client.AllowRememberedBrowser,
+			"logged_in_user":           callerSubject(r),
 		})
 
 		// Load related fields for response consistency (fail if these operations fail)
@@ -1206,21 +1226,22 @@ func HandleClientUpdatePut(
 		holdsManage := callerHoldsManage(r)
 
 		settings := &clientSettingsSave{
-			identifier:          updateReq.ClientIdentifier,
-			identifierValidator: identifierValidator,
-			description:         description,
-			websiteURL:          websiteURL,
-			privacyPolicyURL:    privacyPolicyURL,
-			termsOfServiceURL:   termsOfServiceURL,
-			displayName:         displayName,
-			enabled:             updateReq.Enabled,
-			consentRequired:     updateReq.ConsentRequired,
-			rememberConsent:     cloneBoolPtr(updateReq.RememberConsent),
-			showLogo:            updateReq.ShowLogo,
-			showDisplayName:     updateReq.ShowDisplayName,
-			showDescription:     updateReq.ShowDescription,
-			showWebsiteURL:      updateReq.ShowWebsiteURL,
-			defaultACRLevel:     defaultACRLevel,
+			identifier:             updateReq.ClientIdentifier,
+			identifierValidator:    identifierValidator,
+			description:            description,
+			websiteURL:             websiteURL,
+			privacyPolicyURL:       privacyPolicyURL,
+			termsOfServiceURL:      termsOfServiceURL,
+			displayName:            displayName,
+			enabled:                updateReq.Enabled,
+			consentRequired:        updateReq.ConsentRequired,
+			rememberConsent:        cloneBoolPtr(updateReq.RememberConsent),
+			showLogo:               updateReq.ShowLogo,
+			showDisplayName:        updateReq.ShowDisplayName,
+			showDescription:        updateReq.ShowDescription,
+			showWebsiteURL:         updateReq.ShowWebsiteURL,
+			defaultACRLevel:        defaultACRLevel,
+			allowRememberedBrowser: cloneBoolPtr(updateReq.AllowRememberedBrowser),
 		}
 		saveResult, saveErr := saveClientNotOwningAuthenticationMode(r.Context(), database, client, clientSectionSave{settings: settings}, true, !holdsManage)
 		if handleAdministratorChangeRefused(w, r, auditLogger, saveErr) {
@@ -1252,6 +1273,12 @@ func HandleClientUpdatePut(
 		auditLogger.Log(r.Context(), audit.EventUpdatedClientSettings, map[string]interface{}{
 			"client_id":      saved.ID,
 			"logged_in_user": callerSubject(r),
+			"old": map[string]interface{}{
+				"allow_remembered_browser": saveResult.oldAllowRememberedBrowser,
+			},
+			"new": map[string]interface{}{
+				"allow_remembered_browser": saved.AllowRememberedBrowser,
+			},
 		})
 
 		// Load related fields for response consistency

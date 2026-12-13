@@ -135,14 +135,18 @@ type ClientResponse struct {
 	// ResourceOwnerPasswordCredentialsEnabled: nil = use global setting, true = enabled, false = disabled
 	// RFC 6749 Section 4.3
 	// SECURITY NOTE: ROPC is deprecated in OAuth 2.1 due to credential exposure risks
-	ResourceOwnerPasswordCredentialsEnabled *bool                 `json:"resourceOwnerPasswordCredentialsEnabled"`
-	TokenExpirationInSeconds                int                   `json:"tokenExpirationInSeconds"`
-	RefreshTokenOfflineIdleTimeoutInSeconds int                   `json:"refreshTokenOfflineIdleTimeoutInSeconds"`
-	RefreshTokenOfflineMaxLifetimeInSeconds int                   `json:"refreshTokenOfflineMaxLifetimeInSeconds"`
-	IncludeOpenIDConnectClaimsInAccessToken string                `json:"includeOpenIDConnectClaimsInAccessToken"`
-	IncludeOpenIDConnectClaimsInIDToken     string                `json:"includeOpenIDConnectClaimsInIdToken"`
-	DefaultACRLevel                         string                `json:"defaultAcrLevel"`
-	RedirectURIs                            []RedirectURIResponse `json:"redirectURIs"`
+	ResourceOwnerPasswordCredentialsEnabled *bool  `json:"resourceOwnerPasswordCredentialsEnabled"`
+	TokenExpirationInSeconds                int    `json:"tokenExpirationInSeconds"`
+	RefreshTokenOfflineIdleTimeoutInSeconds int    `json:"refreshTokenOfflineIdleTimeoutInSeconds"`
+	RefreshTokenOfflineMaxLifetimeInSeconds int    `json:"refreshTokenOfflineMaxLifetimeInSeconds"`
+	IncludeOpenIDConnectClaimsInAccessToken string `json:"includeOpenIDConnectClaimsInAccessToken"`
+	IncludeOpenIDConnectClaimsInIDToken     string `json:"includeOpenIDConnectClaimsInIdToken"`
+	DefaultACRLevel                         string `json:"defaultAcrLevel"`
+	// AllowRememberedBrowser is the client's stored participation choice in the deployment's
+	// remembered-browser policy, returned as stored rather than computed against the global switch
+	// or sign-in conditions (#1168 decision 4).
+	AllowRememberedBrowser bool                  `json:"allowRememberedBrowser"`
+	RedirectURIs           []RedirectURIResponse `json:"redirectURIs"`
 	// PostLogoutRedirectURIs is the client's sign-out list, null when the answer did not load it
 	// and [] when it is empty, as RedirectURIs is (#147).
 	PostLogoutRedirectURIs []PostLogoutRedirectURIResponse `json:"postLogoutRedirectURIs"`
@@ -156,9 +160,9 @@ type GetClientsResponse struct {
 	Clients []ClientResponse `json:"clients"`
 }
 
-// ClientGlobalSettingsResponse is the installation defaults a client can inherit, returned beside
-// client on GET /api/v1/admin/clients/{id} so a clients administrator needs no read of the
-// settings (#1131).
+// ClientGlobalSettingsResponse is the installation defaults a client can inherit and the
+// deployment remembered-browser switch, returned beside client on GET /api/v1/admin/clients/{id}
+// so a clients administrator needs no read of the settings (#1131, #1168).
 type ClientGlobalSettingsResponse struct {
 	PKCERequired                            bool `json:"pkceRequired"`
 	ImplicitFlowEnabled                     bool `json:"implicitFlowEnabled"`
@@ -168,6 +172,7 @@ type ClientGlobalSettingsResponse struct {
 	RefreshTokenOfflineMaxLifetimeInSeconds int  `json:"refreshTokenOfflineMaxLifetimeInSeconds"`
 	IncludeOpenIDConnectClaimsInAccessToken bool `json:"includeOpenIDConnectClaimsInAccessToken"`
 	IncludeOpenIDConnectClaimsInIDToken     bool `json:"includeOpenIDConnectClaimsInIdToken"`
+	RememberBrowserEnabled                  bool `json:"rememberBrowserEnabled"`
 }
 
 // ClientCallerCanResponse reports which guarded actions on a client the administrative policy lets
@@ -200,6 +205,9 @@ type CreateClientRequest struct {
 	DisplayName              string `json:"displayName"`
 	AuthorizationCodeEnabled bool   `json:"authorizationCodeEnabled"`
 	ClientCredentialsEnabled bool   `json:"clientCredentialsEnabled"`
+	// AllowRememberedBrowser is optional: nil or absent defaults to true; explicit false opts the
+	// new client out (#1168 decision 4).
+	AllowRememberedBrowser *bool `json:"allowRememberedBrowser,omitempty"`
 }
 
 type CreateClientResponse struct {
@@ -226,6 +234,9 @@ type UpdateClientSettingsRequest struct {
 	ShowDescription bool   `json:"showDescription"`
 	ShowWebsiteURL  bool   `json:"showWebsiteUrl"`
 	DefaultACRLevel string `json:"defaultAcrLevel,omitempty"`
+	// AllowRememberedBrowser is optional: nil or absent preserves the stored value; explicit true
+	// or false updates it (#1168 decision 4).
+	AllowRememberedBrowser *bool `json:"allowRememberedBrowser,omitempty"`
 }
 
 // UpdateClientAuthenticationRequest is used to change a client's

@@ -749,6 +749,7 @@ func ToClientResponse(ctx context.Context, client *record.Client) *api.ClientRes
 		IncludeOpenIDConnectClaimsInAccessToken: client.IncludeOpenIDConnectClaimsInAccessToken,
 		IncludeOpenIDConnectClaimsInIDToken:     client.IncludeOpenIDConnectClaimsInIDToken,
 		DefaultACRLevel:                         string(client.DefaultACRLevel),
+		AllowRememberedBrowser:                  client.AllowRememberedBrowser,
 		RedirectURIs:                            toRedirectURIResponses(ctx, client.RedirectURIs),
 		PostLogoutRedirectURIs:                  toPostLogoutRedirectURIResponses(ctx, client.PostLogoutRedirectURIs),
 		WebOrigins:                              toWebOriginResponses(client.WebOrigins),
@@ -805,8 +806,9 @@ func ToClientSecretRotationStatusResponse(r *record.AdminConsoleSecretRotation) 
 	return resp
 }
 
-// ToClientGlobalSettingsResponse projects the installation defaults a client can inherit, returned
-// beside client on GET /api/v1/admin/clients/{id} (#1131).
+// ToClientGlobalSettingsResponse projects the installation defaults a client can inherit and the
+// deployment remembered-browser switch, returned beside client on GET /api/v1/admin/clients/{id}
+// (#1131, #1168).
 func ToClientGlobalSettingsResponse(settings *record.Settings) api.ClientGlobalSettingsResponse {
 	if settings == nil {
 		return api.ClientGlobalSettingsResponse{}
@@ -820,6 +822,7 @@ func ToClientGlobalSettingsResponse(settings *record.Settings) api.ClientGlobalS
 		RefreshTokenOfflineMaxLifetimeInSeconds: settings.RefreshTokenOfflineMaxLifetimeInSeconds,
 		IncludeOpenIDConnectClaimsInAccessToken: settings.IncludeOpenIDConnectClaimsInAccessToken,
 		IncludeOpenIDConnectClaimsInIDToken:     settings.IncludeOpenIDConnectClaimsInIDToken,
+		RememberBrowserEnabled:                  settings.RememberBrowserEnabled,
 	}
 }
 

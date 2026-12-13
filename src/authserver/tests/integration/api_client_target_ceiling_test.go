@@ -3,6 +3,7 @@ package integration
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -491,4 +492,64 @@ func TestClientTargetCeiling_AManageTokenWritesToAdministratorClients(t *testing
 			assert.Empty(t, refusalRows(t, manageToken, requestID))
 		})
 	}
+}
+
+// TestClientTargetCeiling_AllowRememberedBrowserOnConsoleClient verifies that changing
+// allowRememberedBrowser on admin-console-client requires authserver:manage: a narrower
+// authserver:manage-clients token is refused 403 MANAGE_SCOPE_REQUIRED with nothing written, while
+// authserver:manage succeeds and cleanup restores the console client's stored choice (#1168).
+func TestClientTargetCeiling_AllowRememberedBrowserOnConsoleClient(t *testing.T) {
+	requireDatabaseAuditLogs(t)
+	manageToken, _ := createAdminClientWithToken(t)
+	granularToken, caller := createClientWithGranularScope(t, builtin.ManageClientsPermissionIdentifier)
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, caller.ID) })
+
+	f := consoleClient(t)
+	original := storedClient(t, f.clientID)
+	origAllow := original.AllowRememberedBrowser
+	t.Cleanup(func() {
+		current := storedClient(t, f.clientID)
+		if current != nil && current.AllowRememberedBrowser != origAllow {
+			current.AllowRememberedBrowser = origAllow
+			assert.NoError(t, database.UpdateClient(context.Background(), nil, current))
+		}
+	})
+
+	route := clientTargetCeilingRoute{
+		name: "PUT clients allowRememberedBrowser", method: http.MethodPut, route: "/api/v1/admin/clients/{id}",
+	}
+	targetAllow := !origAllow
+
+	// Narrower caller (authserver:manage-clients) is refused and leaves the row unchanged.
+	refusedResp, refusedReqID := sendAdmin(t, granularToken, http.MethodPut, fmt.Sprintf("/api/v1/admin/clients/%d", f.clientID),
+		map[string]any{
+			"clientIdentifier":       f.identifier,
+			"description":            original.Description,
+			"enabled":                true,
+			"allowRememberedBrowser": targetAllow,
+		})
+	assertClientRefusedByTheTargetCeiling(t, refusedResp, refusedReqID, manageToken, caller, route, f.clientID)
+	assert.Equal(t, origAllow, storedClient(t, f.clientID).AllowRememberedBrowser,
+		"refused manage-clients request must not change admin-console-client allowRememberedBrowser")
+
+	// Full-manage caller (authserver:manage) succeeds.
+	okResp, okReqID := sendAdmin(t, manageToken, http.MethodPut, fmt.Sprintf("/api/v1/admin/clients/%d", f.clientID),
+		map[string]any{
+			"clientIdentifier":       f.identifier,
+			"description":            original.Description,
+			"enabled":                true,
+			"allowRememberedBrowser": targetAllow,
+		})
+	body, err := io.ReadAll(okResp.Body)
+	_ = okResp.Body.Close()
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, okResp.StatusCode, string(body))
+
+	var updated struct {
+		Client map[string]any `json:"client"`
+	}
+	require.NoError(t, json.Unmarshal(body, &updated))
+	assert.Equal(t, targetAllow, updated.Client["allowRememberedBrowser"])
+	assert.Equal(t, targetAllow, storedClient(t, f.clientID).AllowRememberedBrowser)
+	assert.Empty(t, refusalRows(t, manageToken, okReqID))
 }

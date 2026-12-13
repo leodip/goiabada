@@ -118,6 +118,7 @@ No entry records a user's email address. An entry about one records `email_diges
 | `added_groups` | The groups (`id` and `group_identifier`) added to new-user defaults by `updated_new_user_defaults`. |
 | `added_resource_ids` | The row ids of the resources a save of a client's introspection resources added. |
 | `added_roles` | The roles (`id` and `role_identifier`) added to new-user defaults by `updated_new_user_defaults`. |
+| `allow_remembered_browser` | Whether a client allows remembered browsers: directly on `created_client`, and under `old` and `new` on `updated_client_settings`. |
 | `allowed` | Whether the client may now ask for the administrative scopes. |
 | `appearance` | A brand's appearance after the save: `auto`, `light` or `dark`. |
 | `applies_to` | A legal document's Applies to after the save: `all_apps`, or `selected_apps` for the apps it lists. |
@@ -189,9 +190,9 @@ No entry records a user's email address. An entry about one records `email_diges
 | `logo_asset_id` | The row id of the brand asset in a brand's logo slot after the save, left out when the slot is empty. |
 | `max_user_sessions_per_user` | Under `old` and `new`: the most sessions one user can hold, 0 for no limit. |
 | `method` | The HTTP method of a refused Admin API request. |
-| `new` | The default token settings, the session settings, the remembered-browser settings, or the Turnstile settings, after the save, keyed as below. |
+| `new` | The default token settings, the session settings, the remembered-browser settings, the Turnstile settings, or a client's remembered-browser choice, after the save, keyed as below. |
 | `new_generation` | The user's authentication generation after their sessions and tokens were revoked. |
-| `old` | The default token settings, the session settings, the remembered-browser settings, or the Turnstile settings, before the save, keyed as below. |
+| `old` | The default token settings, the session settings, the remembered-browser settings, the Turnstile settings, or a client's remembered-browser choice, before the save, keyed as below. |
 | `old_brand_id` | The row id of the brand that was the default before `updated_default_brand`. |
 | `old_brand_name` | The name of the brand that was the default before `updated_default_brand`. |
 | `old_generation` | The user's authentication generation before their sessions and tokens were revoked. |
@@ -443,9 +444,9 @@ These come from the Account API, which users reach through the admin console's a
 
 | Event | Meaning |
 |---|---|
-| `created_client` | An administrator created a client. |
+| `created_client` | An administrator created a client, recording its `allow_remembered_browser` choice. |
 | `dynamic_client_registration` | A client registered itself through dynamic client registration. |
-| `updated_client_settings` | An administrator saved a client's settings: identifier, description, display options, enabled, consent required or default ACR level. |
+| `updated_client_settings` | An administrator saved a client's settings: identifier, description, display options, enabled, consent required, default ACR level or remembered-browser choice. Holds the old and new `allow_remembered_browser` values. |
 | `updated_client_authentication` | An administrator saved a client's authentication: made it public, or made it confidential with a new or the same secret. |
 | `revoked_client_grants` | An administrator made a confidential client public, or changed a client's identifier, so its authorization codes and refresh tokens were revoked. Its `reason` says which: `client_became_public` or `client_identifier_changed`. |
 | `viewed_client_secret` | Someone read a client's secret. |

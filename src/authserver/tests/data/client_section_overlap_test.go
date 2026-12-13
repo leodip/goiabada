@@ -41,6 +41,7 @@ func (d *beforeTransactionHookDB) RunInTransaction(ctx context.Context, fn func(
 }
 
 func TestClientSectionSaves_OverlappingEditsPreserveAllSections(t *testing.T) {
+	managePermissionRow(t)
 	ctx := context.Background()
 	boolPtr := func(v bool) *bool { return &v }
 	globalSettings := &record.Settings{
@@ -121,15 +122,16 @@ func TestClientSectionSaves_OverlappingEditsPreserveAllSections(t *testing.T) {
 		tokensDB := &beforeTransactionHookDB{
 			Database: database,
 			beforeTx: func() {
-				rr := putClientSection(t, settingsDB, client.ID, "", api.UpdateClientSettingsRequest{
-					ClientIdentifier: client.ClientIdentifier,
-					Description:      "updated-desc",
-					WebsiteURL:       "https://updated.example",
-					DisplayName:      "Updated App",
-					Enabled:          false,
-					ConsentRequired:  true,
-					ShowDisplayName:  true,
-					DefaultACRLevel:  string(record.ACRLevel2Mandatory),
+				rr := putClientSection(t, settingsDB, client.ID, "", map[string]any{
+					"clientIdentifier":       client.ClientIdentifier,
+					"description":            "updated-desc",
+					"websiteUrl":             "https://updated.example",
+					"displayName":            "Updated App",
+					"enabled":                false,
+					"consentRequired":        true,
+					"showDisplayName":        true,
+					"defaultAcrLevel":        string(record.ACRLevel2Mandatory),
+					"allowRememberedBrowser": true,
 				}, func(db data.Database) http.HandlerFunc {
 					return apihandlers.HandleClientUpdatePut(db, inputvalidation.NewIdentifierValidator(), &countingAuditLogger{})
 				})
@@ -204,6 +206,7 @@ func TestClientSectionSaves_OverlappingEditsPreserveAllSections(t *testing.T) {
 		assert.True(t, stored.ConsentRequired)
 		assert.True(t, stored.ShowDisplayName)
 		assert.Equal(t, record.ACRLevel2Mandatory, stored.DefaultACRLevel)
+		assert.True(t, stored.AllowRememberedBrowser, "concurrent allowRememberedBrowser edit must survive overlapping token save")
 		assert.True(t, stored.AuthorizationCodeEnabled)
 		assert.False(t, stored.ClientCredentialsEnabled)
 		assert.Nil(t, stored.PKCERequired)
@@ -224,12 +227,13 @@ func TestClientSectionSaves_OverlappingEditsPreserveAllSections(t *testing.T) {
 		flowsDB := &beforeTransactionHookDB{
 			Database: database,
 			beforeTx: func() {
-				rrSettings := putClientSection(t, database, client.ID, "", api.UpdateClientSettingsRequest{
-					ClientIdentifier: client.ClientIdentifier,
-					Description:      "settings-committed-first",
-					Enabled:          false,
-					ConsentRequired:  true,
-					DefaultACRLevel:  string(record.ACRLevel2Mandatory),
+				rrSettings := putClientSection(t, database, client.ID, "", map[string]any{
+					"clientIdentifier":       client.ClientIdentifier,
+					"description":            "settings-committed-first",
+					"enabled":                false,
+					"consentRequired":        true,
+					"defaultAcrLevel":        string(record.ACRLevel2Mandatory),
+					"allowRememberedBrowser": true,
 				}, func(db data.Database) http.HandlerFunc {
 					return apihandlers.HandleClientUpdatePut(db, inputvalidation.NewIdentifierValidator(), &countingAuditLogger{})
 				})
@@ -282,6 +286,7 @@ func TestClientSectionSaves_OverlappingEditsPreserveAllSections(t *testing.T) {
 		assert.False(t, stored.Enabled)
 		assert.True(t, stored.ConsentRequired)
 		assert.Equal(t, record.ACRLevel2Mandatory, stored.DefaultACRLevel)
+		assert.True(t, stored.AllowRememberedBrowser, "committed allowRememberedBrowser edit must survive delayed oauth2 flows save")
 		assert.Equal(t, 0, stored.TokenExpirationInSeconds)
 		assert.Equal(t, 0, stored.RefreshTokenOfflineIdleTimeoutInSeconds)
 		assert.Equal(t, 0, stored.RefreshTokenOfflineMaxLifetimeInSeconds)
@@ -305,11 +310,12 @@ func TestClientSectionSaves_OverlappingEditsPreserveAllSections(t *testing.T) {
 			},
 		}
 
-		rr := putClientSection(t, settingsDB, client.ID, "", api.UpdateClientSettingsRequest{
-			ClientIdentifier: "should-not-rename-" + fake.LetterN(6),
-			Description:      "should-not-save",
-			Enabled:          false,
-			DefaultACRLevel:  string(record.ACRLevel2Mandatory),
+		rr := putClientSection(t, settingsDB, client.ID, "", map[string]any{
+			"clientIdentifier":       "should-not-rename-" + fake.LetterN(6),
+			"description":            "should-not-save",
+			"enabled":                false,
+			"defaultAcrLevel":        string(record.ACRLevel2Mandatory),
+			"allowRememberedBrowser": true,
 		}, func(db data.Database) http.HandlerFunc {
 			return apihandlers.HandleClientUpdatePut(db, inputvalidation.NewIdentifierValidator(), &countingAuditLogger{})
 		})
@@ -328,6 +334,7 @@ func TestClientSectionSaves_OverlappingEditsPreserveAllSections(t *testing.T) {
 		assert.Equal(t, "initial-desc", stored.Description, "refused settings save must not update description")
 		assert.True(t, stored.Enabled, "refused settings save must not update enabled")
 		assert.Equal(t, record.ACRLevel1, stored.DefaultACRLevel, "refused settings save must not change default ACR")
+		assert.False(t, stored.AllowRememberedBrowser, "refused settings save must not change allowRememberedBrowser")
 	})
 
 	t.Run("delayed confidential authentication save preserves committed settings, flows and tokens", func(t *testing.T) {
@@ -338,15 +345,16 @@ func TestClientSectionSaves_OverlappingEditsPreserveAllSections(t *testing.T) {
 		authDB := &beforeTransactionHookDB{
 			Database: database,
 			beforeTx: func() {
-				rrSettings := putClientSection(t, database, client.ID, "", api.UpdateClientSettingsRequest{
-					ClientIdentifier: client.ClientIdentifier,
-					Description:      "auth-conf-settings",
-					WebsiteURL:       "https://conf.example",
-					DisplayName:      "Conf App",
-					Enabled:          false,
-					ConsentRequired:  true,
-					ShowDisplayName:  true,
-					DefaultACRLevel:  string(record.ACRLevel2Mandatory),
+				rrSettings := putClientSection(t, database, client.ID, "", map[string]any{
+					"clientIdentifier":       client.ClientIdentifier,
+					"description":            "auth-conf-settings",
+					"websiteUrl":             "https://conf.example",
+					"displayName":            "Conf App",
+					"enabled":                false,
+					"consentRequired":        true,
+					"showDisplayName":        true,
+					"defaultAcrLevel":        string(record.ACRLevel2Mandatory),
+					"allowRememberedBrowser": true,
 				}, func(db data.Database) http.HandlerFunc {
 					return apihandlers.HandleClientUpdatePut(db, inputvalidation.NewIdentifierValidator(), &countingAuditLogger{})
 				})
@@ -424,6 +432,7 @@ func TestClientSectionSaves_OverlappingEditsPreserveAllSections(t *testing.T) {
 		assert.True(t, stored.ConsentRequired)
 		assert.True(t, stored.ShowDisplayName)
 		assert.Equal(t, record.ACRLevel2Mandatory, stored.DefaultACRLevel)
+		assert.True(t, stored.AllowRememberedBrowser, "committed allowRememberedBrowser edit must survive delayed confidential authentication save")
 		assert.False(t, stored.AuthorizationCodeEnabled)
 		assert.True(t, stored.ClientCredentialsEnabled)
 		require.NotNil(t, stored.PKCERequired)
@@ -471,15 +480,16 @@ func TestClientSectionSaves_OverlappingEditsPreserveAllSections(t *testing.T) {
 		authDB := &beforeTransactionHookDB{
 			Database: database,
 			beforeTx: func() {
-				rrSettings := putClientSection(t, database, client.ID, "", api.UpdateClientSettingsRequest{
-					ClientIdentifier: client.ClientIdentifier,
-					Description:      "auth-pub-settings",
-					WebsiteURL:       "https://pub.example",
-					DisplayName:      "Pub App",
-					Enabled:          false,
-					ConsentRequired:  true,
-					ShowDisplayName:  true,
-					DefaultACRLevel:  string(record.ACRLevel2Mandatory),
+				rrSettings := putClientSection(t, database, client.ID, "", map[string]any{
+					"clientIdentifier":       client.ClientIdentifier,
+					"description":            "auth-pub-settings",
+					"websiteUrl":             "https://pub.example",
+					"displayName":            "Pub App",
+					"enabled":                false,
+					"consentRequired":        true,
+					"showDisplayName":        true,
+					"defaultAcrLevel":        string(record.ACRLevel2Mandatory),
+					"allowRememberedBrowser": true,
 				}, func(db data.Database) http.HandlerFunc {
 					return apihandlers.HandleClientUpdatePut(db, inputvalidation.NewIdentifierValidator(), &countingAuditLogger{})
 				})
@@ -558,6 +568,7 @@ func TestClientSectionSaves_OverlappingEditsPreserveAllSections(t *testing.T) {
 		assert.True(t, stored.ConsentRequired)
 		assert.True(t, stored.ShowDisplayName)
 		assert.Equal(t, record.ACRLevel2Mandatory, stored.DefaultACRLevel)
+		assert.True(t, stored.AllowRememberedBrowser, "committed allowRememberedBrowser edit must survive delayed public authentication save")
 		assert.True(t, stored.AuthorizationCodeEnabled)
 		require.NotNil(t, stored.ImplicitGrantEnabled)
 		assert.True(t, *stored.ImplicitGrantEnabled)
