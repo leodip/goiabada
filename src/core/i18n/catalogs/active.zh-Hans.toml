@@ -1086,7 +1086,7 @@
 "adminconsole.admin_clients.settings.field.remember_consent" = "记住同意"
 "adminconsole.admin_clients.settings.field.remember_consent_tooltip" = "让用户之前的许可可以跳过同意页面。对于公共客户端，此项默认关闭：由于没有 secret，无法证明请求来自此应用而不是使用其客户端标识符的其他应用，因此每当需要显示同意页面时都会询问用户，即使他们之前已经许可。仅当每个 redirect URI 都是只有此应用才能接收的 https 地址时，才开启此项。"
 "adminconsole.admin_clients.settings.field.administrative_scopes_allowed" = "可请求管理 scope"
-"adminconsole.admin_clients.settings.field.administrative_scopes_allowed_tooltip" = "允许客户端代表已登录用户请求 authserver:manage 以及其他管理 scope，即 authserver:admin-read、authserver:manage-users、authserver:manage-clients、authserver:manage-settings 和 authserver:browser-sessions，这会使它成为管理员客户端。未获允许的客户端请求这些 scope 时会被拒绝。"
+"adminconsole.admin_clients.settings.field.administrative_scopes_allowed_tooltip" = "允许客户端代表已登录用户请求任何管理 scope，包括 authserver:manage。这会使它成为管理员客户端。"
 "adminconsole.admin_clients.settings.administrative_scopes_always_allowed" = "管理控制台的客户端始终可以请求管理 scope。"
 "adminconsole.admin_clients.settings.administrative_scopes_manage_only" = "只有持有 authserver:manage 的管理员才能更改此项。"
 "adminconsole.admin_clients.settings.field.show_logo" = "徽标"

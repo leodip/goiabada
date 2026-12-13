@@ -1030,7 +1030,7 @@
 "adminconsole.admin_clients.settings.field.remember_consent" = "Lembrar consentimento"
 "adminconsole.admin_clients.settings.field.remember_consent_tooltip" = "Permite que a aprovação anterior de um usuário pule a tela de consentimento. Começa desligado para um cliente público: sem segredo, nada prova que uma solicitação vem deste app e não de outro app que usa o identificador do cliente, então os usuários são consultados sempre que a tela é exigida, mesmo que já tenham aprovado antes. Ligue só quando toda redirect URI for um endereço https que só este app recebe."
 "adminconsole.admin_clients.settings.field.administrative_scopes_allowed" = "Pode solicitar scopes administrativos"
-"adminconsole.admin_clients.settings.field.administrative_scopes_allowed_tooltip" = "Permite que o cliente solicite authserver:manage e os demais scopes administrativos, authserver:admin-read, authserver:manage-users, authserver:manage-clients, authserver:manage-settings e authserver:browser-sessions, em nome de um usuário autenticado, o que o torna um cliente administrador. Um cliente sem essa permissão tem esses scopes recusados."
+"adminconsole.admin_clients.settings.field.administrative_scopes_allowed_tooltip" = "Permite que o cliente solicite qualquer scope administrativo, inclusive authserver:manage, em nome de um usuário autenticado. Isso o torna um cliente administrador."
 "adminconsole.admin_clients.settings.administrative_scopes_always_allowed" = "O cliente do console de administração sempre pode solicitar os scopes administrativos."
 "adminconsole.admin_clients.settings.administrative_scopes_manage_only" = "Somente um administrador com authserver:manage pode alterar isto."
 "adminconsole.admin_clients.settings.field.show_logo" = "Logotipo"

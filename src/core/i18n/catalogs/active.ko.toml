@@ -1100,7 +1100,7 @@
 "adminconsole.admin_clients.settings.field.remember_consent" = "동의 기억"
 "adminconsole.admin_clients.settings.field.remember_consent_tooltip" = "사용자가 이전에 승인했으면 동의 화면을 건너뜁니다. 공개 클라이언트에서는 처음에 꺼져 있습니다. secret이 없으면 요청이 이 애플리케이션에서 온 것인지, 이 애플리케이션의 클라이언트 식별자를 사용하는 다른 애플리케이션에서 온 것인지 증명할 수 없으므로, 사용자가 이전에 승인했더라도 동의 화면이 필요할 때마다 사용자에게 묻습니다. 모든 redirect URI가 이 애플리케이션만 받는 https 주소인 경우에만 켜세요."
 "adminconsole.admin_clients.settings.field.administrative_scopes_allowed" = "관리 scope 요청 허용"
-"adminconsole.admin_clients.settings.field.administrative_scopes_allowed_tooltip" = "클라이언트가 로그인한 사용자를 대신해 authserver:manage와 다른 관리 scope인 authserver:admin-read, authserver:manage-users, authserver:manage-clients, authserver:manage-settings, authserver:browser-sessions를 요청할 수 있게 하며, 이렇게 하면 관리자 클라이언트가 됩니다. 허용되지 않은 클라이언트의 요청은 거부됩니다."
+"adminconsole.admin_clients.settings.field.administrative_scopes_allowed_tooltip" = "클라이언트가 로그인한 사용자를 대신해 authserver:manage를 포함한 모든 관리 scope를 요청할 수 있게 합니다. 이렇게 하면 관리자 클라이언트가 됩니다."
 "adminconsole.admin_clients.settings.administrative_scopes_always_allowed" = "관리 콘솔의 클라이언트는 항상 관리 scope를 요청할 수 있습니다."
 "adminconsole.admin_clients.settings.administrative_scopes_manage_only" = "authserver:manage 권한이 있는 관리자만 변경할 수 있습니다."
 "adminconsole.admin_clients.settings.field.show_logo" = "로고"

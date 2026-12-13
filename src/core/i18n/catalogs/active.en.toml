@@ -1068,7 +1068,7 @@
 "adminconsole.admin_clients.settings.field.remember_consent" = "Remember consent"
 "adminconsole.admin_clients.settings.field.remember_consent_tooltip" = "Lets a user's earlier approval skip the consent screen. It starts off for a public client: with no secret, nothing proves a request comes from this app rather than another app using its client identifier, so users are asked whenever the screen is owed, even if they approved before. Turn it on only when every redirect URI is an https address that only this app receives."
 "adminconsole.admin_clients.settings.field.administrative_scopes_allowed" = "May request administrative scopes"
-"adminconsole.admin_clients.settings.field.administrative_scopes_allowed_tooltip" = "Lets the client request authserver:manage and the other administrative scopes, authserver:admin-read, authserver:manage-users, authserver:manage-clients, authserver:manage-settings and authserver:browser-sessions, on behalf of a signed-in user, which makes it an administrator client. A client not allowed them is refused them."
+"adminconsole.admin_clients.settings.field.administrative_scopes_allowed_tooltip" = "Lets the client request any administrative scope, including authserver:manage, on behalf of a signed-in user. This makes it an administrator client."
 "adminconsole.admin_clients.settings.administrative_scopes_always_allowed" = "The admin console's client may always request the administrative scopes."
 "adminconsole.admin_clients.settings.administrative_scopes_manage_only" = "Only an administrator holding authserver:manage can change this."
 "adminconsole.admin_clients.settings.field.show_logo" = "Logo"

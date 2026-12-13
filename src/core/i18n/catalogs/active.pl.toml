@@ -1104,7 +1104,7 @@
 "adminconsole.admin_clients.settings.field.remember_consent" = "Zapamiętuj zgodę"
 "adminconsole.admin_clients.settings.field.remember_consent_tooltip" = "Pozwala, aby wcześniejsza zgoda użytkownika pomijała ekran zgody. Dla klienta publicznego jest początkowo wyłączone: bez sekretu nic nie dowodzi, że żądanie pochodzi od tej aplikacji, a nie od innej aplikacji używającej jej identyfikatora klienta, więc użytkownicy są pytani za każdym razem, gdy ekran jest należny, nawet jeśli wcześniej wyrazili zgodę. Włącz to tylko wtedy, gdy każdy redirect URI to adres https, który otrzymuje wyłącznie ta aplikacja."
 "adminconsole.admin_clients.settings.field.administrative_scopes_allowed" = "Może żądać administracyjnych scope'ów"
-"adminconsole.admin_clients.settings.field.administrative_scopes_allowed_tooltip" = "Pozwala klientowi żądać authserver:manage i pozostałych administracyjnych scope'ów: authserver:admin-read, authserver:manage-users, authserver:manage-clients, authserver:manage-settings i authserver:browser-sessions, w imieniu zalogowanego użytkownika, co czyni go klientem administratora. Klient, któremu na to nie pozwolono, otrzymuje odmowę."
+"adminconsole.admin_clients.settings.field.administrative_scopes_allowed_tooltip" = "Pozwala klientowi żądać dowolnego administracyjnego scope'u, w tym authserver:manage, w imieniu zalogowanego użytkownika. W ten sposób staje się on klientem administratora."
 "adminconsole.admin_clients.settings.administrative_scopes_always_allowed" = "Klient konsoli administracyjnej zawsze może żądać administracyjnych scope'ów."
 "adminconsole.admin_clients.settings.administrative_scopes_manage_only" = "Zmienić to może tylko administrator z authserver:manage."
 "adminconsole.admin_clients.settings.field.show_logo" = "Logo"

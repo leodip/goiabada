@@ -1081,7 +1081,7 @@
 "adminconsole.admin_clients.settings.field.remember_consent" = "同意を記憶する"
 "adminconsole.admin_clients.settings.field.remember_consent_tooltip" = "ユーザーが以前に承認していれば、同意画面を省略します。パブリッククライアントではオフで始まります。secret がないため、リクエストがそのクライアント識別子を使う別のアプリケーションではなくこのアプリケーションから来たことを証明する手段がなく、同意画面が必要になるたびに、以前に承認していてもユーザーに確認します。すべての redirect URI が、このアプリケーションだけが受け取る https のアドレスである場合にのみオンにしてください。"
 "adminconsole.admin_clients.settings.field.administrative_scopes_allowed" = "管理用 scope の要求を許可"
-"adminconsole.admin_clients.settings.field.administrative_scopes_allowed_tooltip" = "ログイン中のユーザーに代わって、クライアントが authserver:manage とその他の管理用 scope（authserver:admin-read、authserver:manage-users、authserver:manage-clients、authserver:manage-settings、authserver:browser-sessions）を要求できるようにし、管理者クライアントにします。許可されていないクライアントからの要求は拒否されます。"
+"adminconsole.admin_clients.settings.field.administrative_scopes_allowed_tooltip" = "ログイン中のユーザーに代わって、クライアントが authserver:manage を含むすべての管理用 scope を要求できるようにします。これにより、管理者クライアントになります。"
 "adminconsole.admin_clients.settings.administrative_scopes_always_allowed" = "管理コンソールのクライアントは、常に管理用 scope を要求できます。"
 "adminconsole.admin_clients.settings.administrative_scopes_manage_only" = "これを変更できるのは、authserver:manage を持つ管理者だけです。"
 "adminconsole.admin_clients.settings.field.show_logo" = "ロゴ"
