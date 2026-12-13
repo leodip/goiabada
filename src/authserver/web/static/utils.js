@@ -1,29 +1,35 @@
 // utils.js is the auth server's shared page behaviour. Both layouts load it with defer, so it runs
 // once the document is parsed and before DOMContentLoaded.
 
-// submitOnce lets a form that must be sent once through on its first submission: the password and
-// the two code forms. The first submission goes, and the form's buttons are disabled, so a double
-// click or a repeated Enter sends no second one; implicit submission does not go through a disabled
-// default button. A second submission reaching the server after the first rotated the browser
-// session away would meet the "no longer active" page (#579). A page the browser restores from its
-// back-forward cache gets its buttons back, so the form can be sent again from there. It returns
-// whether the submission may go.
-function submitOnce(form) {
+// submitOnce lets a form that must be sent once through on its first submission: the password,
+// code, recovery and choice forms. The first submission goes; form.dataset.submitted blocks any
+// repeat, and the form's buttons are disabled, except a named submitter, which stays enabled so the
+// browser includes its name and value when constructing the form's entry list (HTML Standard,
+// constructing the entry list). Unnamed submit buttons are still disabled, so implicit submission
+// does not go through a disabled default button. A second submission reaching the server after the
+// first rotated the browser session away would meet the "no longer active" page (#579). A page the
+// browser restores from its back-forward cache gets its buttons and submission state back, so the
+// form can be sent again from there. It returns whether the submission may go.
+function submitOnce(form, submitter) {
   if (form.dataset.submitted === "true") {
     return false;
   }
   form.dataset.submitted = "true";
   form.querySelectorAll("button").forEach(function (button) {
+    if (button === submitter && button.name) {
+      return;
+    }
     button.disabled = true;
   });
-  window.addEventListener("pageshow", function (event) {
+  window.addEventListener("pageshow", function onPageShow(event) {
     if (event.persisted) {
+      window.removeEventListener("pageshow", onPageShow);
       delete form.dataset.submitted;
       form.querySelectorAll("button").forEach(function (button) {
         button.disabled = false;
       });
     }
-  }, { once: true });
+  });
   return true;
 }
 
@@ -106,7 +112,7 @@ function passwordToggle(button) {
 
 document.querySelectorAll("form[data-submit-once]").forEach(function (form) {
   form.addEventListener("submit", function (event) {
-    if (!submitOnce(form)) {
+    if (!submitOnce(form, event.submitter)) {
       event.preventDefault();
     }
   });
