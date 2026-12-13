@@ -613,11 +613,39 @@ earlier migration added afterwards.
   unexported, redacts to `[redacted]` across formatting and `slog`, refuses text/JSON/gob
   marshaling, and implements `driver.Valuer` for SQL binding. `record.RememberedBrowser` omits
   `secret_hash`, and every read (`GetRememberedBrowserByID`, `GetRememberedBrowserByManagementID`,
-  `GetRememberedBrowserBySecretHash`) selects only the ten safe columns
+  `GetRememberedBrowserBySecretHash`, `GetRememberedBrowsersByUserID`,
+  `GetRememberedBrowsersByUserIDForUpdate`) selects only the ten safe columns
   (`TestRecordMapping_EveryRecordMatchesItsTagsOnEveryEngine` holds all four engines to this).
+  Owner list reads order rows newest creation first, then highest numeric key on ties
+  (`ORDER BY created_at DESC, id DESC`), matching `idx_remembered_browsers_user_id_created_at_id`.
   Noncanonical `management_id` lookups return `(nil, nil)` before touching the database; SQL Server
   also checks `DATALENGTH` on `management_id` and `secret_hash` lookups to defeat trailing-space
   padding.
+- **Lock order and shared policy reads:** Participating remembered-browser operations take only the
+  locks they need in one order (#1169 decisions 7 and 10): existing administrator permission lock
+  when applicable (`AcquireManagePermissionRow`) → involved users in ascending ID order
+  (`GetUserByIDForUpdate`, even when no OTP claim is carried) → settings
+  (`GetSettingsByIDForShare`) → client (`GetClientByIDForShare`) → exact entry or owner set
+  (`GetRememberedBrowsersByUserIDForUpdate` or delete) → replaced or reused session
+  (`AcquireUserSessionRow`). `rememberedbrowser.AcquireLocksTx` performs the users → settings →
+  client acquisition inside the caller's transaction, deduplicating and sorting user IDs ascending
+  and rechecking any claimed `OTPClaim` against the locked user row before taking settings or
+  client locks. Both `GetSettingsByIDForShare` and `GetClientByIDForShare` take transaction-held
+  non-mutating shared locks (`FOR SHARE` on MySQL and PostgreSQL, `WITH (REPEATABLEREAD, ROWLOCK)`
+  on SQL Server, plain read on SQLite): concurrent shared readers do not wait for each other,
+  `settings.updated_at` and `clients.updated_at` stay unchanged, exclusive writers
+  (`AcquireSettingsRow`/`UpdateSettings`, `AcquireClientRow`/`UpdateClient`, `SetClientIdentifier`,
+  `DeleteClient`) block through commit even under SQL Server `READ_COMMITTED_SNAPSHOT`, and MySQL's
+  `REPEATABLE READ` snapshot stays unfixed across waits so later reads see commits made during the
+  wait (`remembered_browser_locks_test.go`). Policy saves take the exclusive settings lock
+  (`AcquireSettingsRow`) and modify `remembered_browsers` without taking user locks.
+- **Owner-scoped revocation:** `DeleteRememberedBrowserByUserIDAndManagementID` rejects
+  noncanonical management IDs before touching the database, compares `DATALENGTH` on SQL Server,
+  and reports whether a row was deleted; `DeleteRememberedBrowsersByUserID` deletes every row for
+  the owner and returns the deleted count. `rememberedbrowser.ForgetOne`/`ForgetOneTx` and
+  `ForgetAll`/`ForgetAllTx` lock the owner (`GetUserByIDForUpdate`) and physically delete matching
+  rows (active and stale alike) without locking or terminating `user_sessions`, returning safe
+  committed change outcomes (`remembered_browser_manage_test.go`).
 - **Sanitized database errors:** Remembered-browser writes, reads, and session-association writes
   pass SQL failures through `sanitizeRememberedBrowserError`, stripping raw driver text (including
   duplicate-key values echoed by MySQL and SQL Server and PostgreSQL `PgError.Detail`) while

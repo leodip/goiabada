@@ -317,6 +317,20 @@ var selectSettingsByID = statement{
 	mssql:    "SELECT " + settingsColumns.mssql + " FROM settings WHERE id = @p1",
 }
 
+// selectSettingsByIDForShare takes a transaction-held non-mutating shared lock on the settings row
+// (#1169 decision 7). On PostgreSQL it uses FOR SHARE (not FOR KEY SHARE, which permits non-key
+// updates such as AcquireSettingsRow's updated_at write). On MySQL FOR SHARE blocks writers through
+// commit and reads committed rows without fixing a REPEATABLE READ snapshot for later ordinary
+// reads. On SQL Server WITH (REPEATABLEREAD, ROWLOCK) acquires a shared lock on the clustered PK
+// row and holds it through commit even with READ_COMMITTED_SNAPSHOT on. SQLite's pool has one
+// connection, so a plain read suffices.
+var selectSettingsByIDForShare = statement{
+	sqlite:   "SELECT " + settingsColumns.sqlite + " FROM settings WHERE id = ?",
+	mysql:    "SELECT " + settingsColumns.mysql + " FROM settings WHERE id = ? FOR SHARE",
+	postgres: "SELECT " + settingsColumns.postgres + " FROM settings WHERE id = $1 FOR SHARE",
+	mssql:    "SELECT " + settingsColumns.mssql + " FROM settings WITH (REPEATABLEREAD, ROWLOCK) WHERE id = @p1",
+}
+
 var acquireSettingsRow = statement{
 	sqlite:   "UPDATE settings SET updated_at = ? WHERE id = ?",
 	mysql:    "UPDATE settings SET updated_at = ? WHERE id = ?",
@@ -497,10 +511,11 @@ func (d *Database) UpdateSettings(ctx context.Context, tx *sql.Tx, settings *rec
 // re-read does not hold, for the reason AcquireClientRow gives: under MVCC it returns the last
 // committed version without waiting for a writer in flight.
 //
-// Every transaction holding it takes it before any other row: the section saves touch no table but
-// settings, and the brand writes (MakeBrandDefault, DeleteBrand and SetClientBrand, #810 and #812)
-// take it first and then the brands and clients they write. No transaction waits for it while
-// holding another row, so it cannot close a deadlock cycle. TryClaimCleanupRun writes the same row,
+// Settings section saves and policy writes take it without taking user locks (and brand writes
+// take it before brands and clients, after AcquireManagePermissionRow when applicable; #810, #812,
+// #1135). Remembered-browser eligibility reads take user rows first and then read settings through
+// GetSettingsByIDForShare (#1169 decisions 7 and 10), so policy saves may wait for or delay those
+// shared reads without forming a user-settings lock cycle. TryClaimCleanupRun writes the same row,
 // autocommitted, and waits at most for one save.
 //
 // A row that is not there affects no rows and is not reported here, as AcquireClientRow does not
@@ -527,6 +542,14 @@ func (d *Database) AcquireSettingsRow(ctx context.Context, tx *sql.Tx, settingsI
 
 func (d *Database) GetSettingsByID(ctx context.Context, tx *sql.Tx, settingsID int64) (*record.Settings, error) {
 	return queryOne(ctx, d, tx, selectSettingsByID.text(d.Dialect), []any{settingsID}, scanSettings, "settings")
+}
+
+func (d *Database) GetSettingsByIDForShare(ctx context.Context, tx *sql.Tx, settingsID int64) (*record.Settings, error) {
+	if tx == nil {
+		return nil, errs.New("a shared locking read of settings requires a transaction: an autocommitted statement releases the row before the caller can decide on it")
+	}
+
+	return queryOne(ctx, d, tx, selectSettingsByIDForShare.text(d.Dialect), []any{settingsID}, scanSettings, "settings")
 }
 
 // TryClaimCleanupRun atomically claims the next background cleanup run, and

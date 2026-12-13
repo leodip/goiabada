@@ -618,6 +618,14 @@ type Database interface {
 	// before the read even runs.
 	AcquireSettingsRow(ctx context.Context, tx *sql.Tx, settingsID int64) error
 	GetSettingsByID(ctx context.Context, tx *sql.Tx, settingsID int64) (*record.Settings, error)
+	// GetSettingsByIDForShare reads the settings row as last committed and holds a non-mutating
+	// shared lock on it for the rest of the caller's transaction (#1169 decision 7). Writers
+	// (AcquireSettingsRow, UpdateSettings) wait for this transaction to end, and this read waits
+	// for theirs and answers what they committed, without touching settings.updated_at or
+	// serializing concurrent shared readers on multi-connection engines (including SQL Server with
+	// READ_COMMITTED_SNAPSHOT on). On SQLite, whose statement is a plain read, the pool's single
+	// connection runs one transaction at a time. A transaction is required.
+	GetSettingsByIDForShare(ctx context.Context, tx *sql.Tx, settingsID int64) (*record.Settings, error)
 	// TryClaimCleanupRun atomically claims the next background cleanup run via a
 	// conditional update on settings.last_cleanup_at, and reports whether this
 	// caller won it. claimableBefore is the cutoff (pass now minus the interval).
@@ -958,6 +966,23 @@ type Database interface {
 	GetRememberedBrowserByID(ctx context.Context, tx *sql.Tx, rememberedBrowserID int64) (*record.RememberedBrowser, error)
 	GetRememberedBrowserByManagementID(ctx context.Context, tx *sql.Tx, managementID string) (*record.RememberedBrowser, error)
 	GetRememberedBrowserBySecretHash(ctx context.Context, tx *sql.Tx, secretHash record.RememberedBrowserSecretHash) (*record.RememberedBrowser, error)
+	// GetRememberedBrowsersByUserID returns every remembered_browsers row owned by userID in
+	// newest-first order (created_at DESC, id DESC), projecting only the safe columns without
+	// secret_hash (#1169 decision 7).
+	GetRememberedBrowsersByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]record.RememberedBrowser, error)
+	// GetRememberedBrowsersByUserIDForUpdate returns every remembered_browsers row owned by userID
+	// as currently committed in newest-first order (created_at DESC, id DESC), taking row locks on
+	// multi-connection engines so a MySQL REPEATABLE READ transaction still sees commits made
+	// while waiting on earlier locks (#1169 decision 7). A transaction is required.
+	GetRememberedBrowsersByUserIDForUpdate(ctx context.Context, tx *sql.Tx, userID int64) ([]record.RememberedBrowser, error)
+	// DeleteRememberedBrowserByUserIDAndManagementID physically deletes the remembered_browsers row
+	// matching userID and the exact canonical managementID (active or stale) and reports whether a
+	// row was deleted (#1169 decision 7). Noncanonical management IDs return (false, nil) before
+	// querying the database.
+	DeleteRememberedBrowserByUserIDAndManagementID(ctx context.Context, tx *sql.Tx, userID int64, managementID string) (bool, error)
+	// DeleteRememberedBrowsersByUserID physically deletes every remembered_browsers row owned by
+	// userID (active and stale alike) and returns the number of rows deleted (#1169 decision 7).
+	DeleteRememberedBrowsersByUserID(ctx context.Context, tx *sql.Tx, userID int64) (int64, error)
 	UserSessionLoadUser(ctx context.Context, tx *sql.Tx, userSession *record.UserSession) error
 	UserSessionsLoadUsers(ctx context.Context, tx *sql.Tx, userSessions []record.UserSession) error
 	UserSessionLoadClients(ctx context.Context, tx *sql.Tx, userSession *record.UserSession) error

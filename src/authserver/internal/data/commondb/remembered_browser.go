@@ -96,6 +96,49 @@ var selectRememberedBrowserBySecretHash = statement{
 		"WHERE secret_hash = @p1 AND DATALENGTH(secret_hash) = DATALENGTH(@p1)",
 }
 
+// selectRememberedBrowsersByUserID orders an owner's entries newest creation first, then highest
+// numeric primary key on ties, matching idx_remembered_browsers_user_id_created_at_id (#1169
+// decisions 3 and 7).
+var selectRememberedBrowsersByUserID = statement{
+	sqlite: "SELECT " + rememberedBrowserColumns.sqlite + " FROM remembered_browsers " +
+		"WHERE user_id = ? ORDER BY created_at DESC, id DESC",
+	mysql: "SELECT " + rememberedBrowserColumns.mysql + " FROM remembered_browsers " +
+		"WHERE user_id = ? ORDER BY created_at DESC, id DESC",
+	postgres: "SELECT " + rememberedBrowserColumns.postgres + " FROM remembered_browsers " +
+		"WHERE user_id = $1 ORDER BY created_at DESC, id DESC",
+	mssql: "SELECT " + rememberedBrowserColumns.mssql + " FROM remembered_browsers " +
+		"WHERE user_id = @p1 ORDER BY created_at DESC, id DESC",
+}
+
+// selectRememberedBrowsersByUserIDForUpdate reads an owner's entries as currently committed under
+// row locks on multi-connection engines so a MySQL REPEATABLE READ transaction still sees commits
+// made while waiting on earlier locks (#1169 decision 7).
+var selectRememberedBrowsersByUserIDForUpdate = statement{
+	sqlite: "SELECT " + rememberedBrowserColumns.sqlite + " FROM remembered_browsers " +
+		"WHERE user_id = ? ORDER BY created_at DESC, id DESC",
+	mysql: "SELECT " + rememberedBrowserColumns.mysql + " FROM remembered_browsers " +
+		"WHERE user_id = ? ORDER BY created_at DESC, id DESC FOR UPDATE",
+	postgres: "SELECT " + rememberedBrowserColumns.postgres + " FROM remembered_browsers " +
+		"WHERE user_id = $1 ORDER BY created_at DESC, id DESC FOR UPDATE",
+	mssql: "SELECT " + rememberedBrowserColumns.mssql + " FROM remembered_browsers WITH (UPDLOCK, ROWLOCK) " +
+		"WHERE user_id = @p1 ORDER BY created_at DESC, id DESC",
+}
+
+var deleteRememberedBrowserByUserIDAndManagementID = statement{
+	sqlite:   "DELETE FROM remembered_browsers WHERE user_id = ? AND management_id = ?",
+	mysql:    "DELETE FROM remembered_browsers WHERE user_id = ? AND management_id = ?",
+	postgres: "DELETE FROM remembered_browsers WHERE user_id = $1 AND management_id = $2",
+	mssql: "DELETE FROM remembered_browsers WHERE user_id = @p1 AND management_id = @p2 " +
+		"AND DATALENGTH(management_id) = DATALENGTH(@p2)",
+}
+
+var deleteRememberedBrowsersByUserID = statement{
+	sqlite:   "DELETE FROM remembered_browsers WHERE user_id = ?",
+	mysql:    "DELETE FROM remembered_browsers WHERE user_id = ?",
+	postgres: "DELETE FROM remembered_browsers WHERE user_id = $1",
+	mssql:    "DELETE FROM remembered_browsers WHERE user_id = @p1",
+}
+
 // sanitizedSQLError strips driver-specific details (such as duplicate-key values echoed by MySQL
 // and SQL Server, or PostgreSQL PgError.Detail) from remembered-browser data failures while
 // preserving classification for ErrUniqueViolation, context cancellation/deadline, sql.ErrTxDone,
@@ -227,4 +270,68 @@ func (d *Database) GetRememberedBrowserBySecretHash(ctx context.Context, tx *sql
 		return nil, d.sanitizeRememberedBrowserError(err, "unable to get remembered browser")
 	}
 	return entry, nil
+}
+
+func (d *Database) GetRememberedBrowsersByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]record.RememberedBrowser, error) {
+	if userID <= 0 {
+		return nil, errs.New("user id must be greater than 0")
+	}
+
+	entries, err := queryAll(ctx, d, tx, nil, selectRememberedBrowsersByUserID.text(d.Dialect), []any{userID},
+		scanRememberedBrowser, "remembered browser")
+	if err != nil {
+		return nil, d.sanitizeRememberedBrowserError(err, "unable to list remembered browsers")
+	}
+	return entries, nil
+}
+
+func (d *Database) GetRememberedBrowsersByUserIDForUpdate(ctx context.Context, tx *sql.Tx, userID int64) ([]record.RememberedBrowser, error) {
+	if tx == nil {
+		return nil, errs.New("a locking read of remembered browsers requires a transaction: an autocommitted statement releases row locks before the caller can decide on them")
+	}
+	if userID <= 0 {
+		return nil, errs.New("user id must be greater than 0")
+	}
+
+	entries, err := queryAll(ctx, d, tx, nil, selectRememberedBrowsersByUserIDForUpdate.text(d.Dialect), []any{userID},
+		scanRememberedBrowser, "remembered browser")
+	if err != nil {
+		return nil, d.sanitizeRememberedBrowserError(err, "unable to list remembered browsers")
+	}
+	return entries, nil
+}
+
+func (d *Database) DeleteRememberedBrowserByUserIDAndManagementID(ctx context.Context, tx *sql.Tx, userID int64, managementID string) (bool, error) {
+	if userID <= 0 {
+		return false, errs.New("user id must be greater than 0")
+	}
+	if !record.IsCanonicalRememberedBrowserManagementID(managementID) {
+		return false, nil
+	}
+
+	result, err := d.ExecSQL(ctx, tx, deleteRememberedBrowserByUserIDAndManagementID.text(d.Dialect), userID, managementID)
+	if err != nil {
+		return false, d.sanitizeRememberedBrowserError(err, "unable to delete remembered browser")
+	}
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return false, d.sanitizeRememberedBrowserError(err, "unable to read deleted remembered browser count")
+	}
+	return rowsAffected > 0, nil
+}
+
+func (d *Database) DeleteRememberedBrowsersByUserID(ctx context.Context, tx *sql.Tx, userID int64) (int64, error) {
+	if userID <= 0 {
+		return 0, errs.New("user id must be greater than 0")
+	}
+
+	result, err := d.ExecSQL(ctx, tx, deleteRememberedBrowsersByUserID.text(d.Dialect), userID)
+	if err != nil {
+		return 0, d.sanitizeRememberedBrowserError(err, "unable to delete remembered browsers")
+	}
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return 0, d.sanitizeRememberedBrowserError(err, "unable to read deleted remembered browsers count")
+	}
+	return rowsAffected, nil
 }

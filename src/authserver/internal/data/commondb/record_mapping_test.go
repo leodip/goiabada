@@ -183,6 +183,14 @@ func clientMapping() mappingCase {
 				defer func() { _ = tx.Rollback() }()
 				return d.GetClientByIDForUpdate(ctx, tx, 1)
 			},
+			"GetClientByIDForShare": func(ctx context.Context, d *Database) (any, error) {
+				tx, err := d.BeginTransaction(ctx)
+				if err != nil {
+					return nil, err
+				}
+				defer func() { _ = tx.Rollback() }()
+				return d.GetClientByIDForShare(ctx, tx, 1)
+			},
 			"GetClientByClientIdentifier": func(ctx context.Context, d *Database) (any, error) {
 				// The distinct value the row carries, so the exact-match check keeps it.
 				return d.GetClientByClientIdentifier(ctx, nil, distinctString("client_identifier"))
@@ -921,6 +929,17 @@ func rememberedBrowserMapping() mappingCase {
 			"GetRememberedBrowserBySecretHash": func(ctx context.Context, d *Database) (any, error) {
 				return d.GetRememberedBrowserBySecretHash(ctx, nil, secretHash)
 			},
+			"GetRememberedBrowsersByUserID": func(ctx context.Context, d *Database) (any, error) {
+				return firstOf(d.GetRememberedBrowsersByUserID(ctx, nil, 1))
+			},
+			"GetRememberedBrowsersByUserIDForUpdate": func(ctx context.Context, d *Database) (any, error) {
+				tx, err := d.BeginTransaction(ctx)
+				if err != nil {
+					return nil, err
+				}
+				defer func() { _ = tx.Rollback() }()
+				return firstOf(d.GetRememberedBrowsersByUserIDForUpdate(ctx, tx, 1))
+			},
 		},
 		insert: func(ctx context.Context, d *Database, rec any) error {
 			return d.CreateRememberedBrowser(ctx, nil, rec.(*record.RememberedBrowser), secretHash)
@@ -1058,6 +1077,14 @@ func settingsMapping() mappingCase {
 		reads: map[string]func(ctx context.Context, d *Database) (any, error){
 			"GetSettingsByID": func(ctx context.Context, d *Database) (any, error) {
 				return d.GetSettingsByID(ctx, nil, 1)
+			},
+			"GetSettingsByIDForShare": func(ctx context.Context, d *Database) (any, error) {
+				tx, err := d.BeginTransaction(ctx)
+				if err != nil {
+					return nil, err
+				}
+				defer func() { _ = tx.Rollback() }()
+				return d.GetSettingsByIDForShare(ctx, tx, 1)
 			},
 		},
 		insert: func(ctx context.Context, d *Database, rec any) error {

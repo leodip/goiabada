@@ -1249,9 +1249,10 @@ columns are `dont-update` (#242).
 
 ## Remembered browser
 
-The remembered-browser cookie adapter (`handlers.RememberedBrowserCookie`) and its transient secret
-types (`rememberedbrowser.Secret`, `rememberedbrowser.IssuedCookie`) are currently dormant — no
-route mounts or reads them yet (#1169).
+The remembered-browser cookie adapter (`handlers.RememberedBrowserCookie`) and its operations in
+`internal/rememberedbrowser` (transient secrets, eligibility, ordered lock acquisition, active
+listing, and owner revocation) are currently dormant — no route or sign-in flow mounts or calls
+them yet (#1169).
 
 ### Cookie adapter and HTTPS trust boundary
 - **Public HTTPS boundary**: `handlers.NewRememberedBrowserCookie(secure)` takes the configured
@@ -1287,6 +1288,50 @@ route mounts or reads them yet (#1169).
   remains. `Clear` alone removes the cookie on configured HTTPS deployments, sending an empty value
   with matching scope and flags and `Expires=Thu, 01 Jan 1970 00:00:00 GMT`, omitting `Max-Age`
   (RFC 6265 sections 4.1.1–4.1.2).
+
+### Eligibility, lock acquisition, listing, and revocation
+- **Policy and deadline enforcement**: Until #1168 adds policy columns to `settings`, operations
+  accept an explicit trusted `rememberedbrowser.Policy` whose lifetime must lie within 1–90
+  elapsed 24-hour days (`ErrInvalidPolicy` otherwise, including zero-value policies). Deadlines are
+  enforced on the server at UTC microsecond precision against the earlier of the stored `expires_at`
+  and `created_at + policy.LifetimeDays * 24h`, and equality with the deadline is expired (#1169
+  decision 4).
+- **Account and authenticator eligibility**: `IsUserEligible` and `EvaluateEntryActive` require an
+  enabled account, an enrolled TOTP authenticator (`OTPEnabled`) with a non-empty
+  `OTPSecretEncrypted`, no consecutive-failure lockout (`!user.OTPAuthenticatorDisabled()`, because
+  `OTPEnabled` remains true while an authenticator is locked out), and exact matches on both
+  `AuthStateGeneration` and `OTPConfigGeneration`. Password changes and resets, account disable,
+  user-wide revocation, and authenticator removal or replacement invalidate existing entries
+  through the existing generation writers without modifying those writers; account deletion
+  cascades rows immediately; logout and ending a single session leave entries intact (#1169
+  decision 4).
+- **Ordered lock acquisition**: Participating caller-owned transactions take only needed locks in
+  this order (#1169 decisions 7 and 10): existing administrator permission lock when applicable
+  (`AcquireManagePermissionRow`) → involved users in ascending ID order (`GetUserByIDForUpdate`) →
+  settings (`GetSettingsByIDForShare`) → client (`GetClientByIDForShare`) → exact entry or owner
+  set → replaced or reused session (`AcquireUserSessionRow`). `AcquireLocksTx` implements the
+  users → settings → client phase inside the caller's transaction: it sorts and deduplicates
+  involved user IDs ascending, locks the signing-in user even when `OTPClaim.Claimed` is false,
+  rechecks a claimed `OTPClaim` against the locked user row (returning
+  `otpcredential.ErrAuthenticatorRemoved` before locking settings or client when stale), leaves
+  `settings.updated_at` and `clients.updated_at` untouched, and uses current locking reads across
+  waits so callers can sample time and evaluate final conditions after waits without reading a
+  stale MySQL snapshot.
+- **Owner-scoped active listing**: `ListActiveEntries` and `ListActiveEntriesTx` lock the owner
+  (and optional settings row), ignore individual client preferences, filter to currently active
+  entries under current user state, policy, and evaluation instant, preserve newest-creation then
+  highest-numeric-key order, and project only safe metadata (`ManagementID`, `BrowserName`,
+  `BrowserOS`, `CreatedAt`, `LastUsedAt` with `nil` for never used, and effective `ExpiresAt`)
+  (#1169 decision 7).
+- **Idempotent owner revocation and safe outcomes**: `ForgetOne`/`ForgetOneTx` and
+  `ForgetAll`/`ForgetAllTx` acquire the owner lock (`GetUserByIDForUpdate`) and physically delete
+  matching rows — active and stale alike — without terminating or modifying any user session.
+  Malformed management IDs are rejected before database queries and return the identical zero
+  no-change `ForgetOneResult{}` as missing, foreign, and repeated IDs so cross-account facts stay
+  isolated. Only effective committed changes populate `ChangeReason` (`forgotten` or
+  `forgotten_all`) alongside `ManagementID` or `ForgottenCount`; owned-transaction wrappers rebuild
+  attempt-local state inside `RunInTransaction` and return results only after commit so callers in
+  #1170 can emit trusted audit events (#1169 decision 7).
 
 ## Rate limiting
 
