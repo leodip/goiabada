@@ -143,6 +143,12 @@
 "common.since.day.one" = "{{.count}} दिन पहले"
 "common.since.day.other" = "{{.count}} दिन पहले"
 
+# --- Session device categories -----------------------------------------------
+"common.device.desktop" = "डेस्कटॉप"
+"common.device.mobile" = "मोबाइल"
+"common.device.tablet" = "टैबलेट"
+"common.device.unknown" = "अज्ञात"
+
 # --- Login page (auth/pwd) ---------------------------------------------------
 
 "auth.pwd.page_title" = "लॉग इन"

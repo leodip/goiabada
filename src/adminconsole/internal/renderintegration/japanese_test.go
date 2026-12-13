@@ -634,9 +634,9 @@ func TestJapanese_ScreenReaderButtonNamesUseIdeographicComma(t *testing.T) {
 		}, "ja", true)
 
 		assert.Contains(t, out, `data-dialog="endCurrentSession"`)
-		assert.Contains(t, out, `>セッションを終了<span class="sr-only"> alice@example.com、Firefox Desktop Linux</span></button>`)
+		assert.Contains(t, out, `>セッションを終了<span class="sr-only"> alice@example.com、Firefox デスクトップ Linux</span></button>`)
 		assert.Contains(t, out, `data-dialog="endSession"`)
-		assert.Contains(t, out, `>セッションを終了<span class="sr-only"> bob@example.com、Safari Mobile iOS</span></button>`)
+		assert.Contains(t, out, `>セッションを終了<span class="sr-only"> bob@example.com、Safari モバイル iOS</span></button>`)
 	})
 
 	t.Run("user legal documents view text link", func(t *testing.T) {

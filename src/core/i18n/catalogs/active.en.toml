@@ -93,6 +93,16 @@
 "common.since.day.one" = "{{.count}} day ago"
 "common.since.day.other" = "{{.count}} days ago"
 
+# --- Session device categories -----------------------------------------------
+#
+# Synthesized device categories and the unknown-name fallback produced by
+# useragent.Labels, shown in the console's Account, Users and Clients sessions
+# lists, confirmations and accessible button names (#1048, #1170 decision 8).
+"common.device.desktop" = "Desktop"
+"common.device.mobile" = "Mobile"
+"common.device.tablet" = "Tablet"
+"common.device.unknown" = "Unknown"
+
 # --- Login page (auth/pwd) ---------------------------------------------------
 
 "auth.pwd.page_title" = "Sign in"

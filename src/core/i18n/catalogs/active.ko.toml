@@ -130,6 +130,12 @@
 "common.since.hour.other" = "{{.count}}시간 전"
 "common.since.day.other" = "{{.count}}일 전"
 
+# --- Session device categories -----------------------------------------------
+"common.device.desktop" = "데스크톱"
+"common.device.mobile" = "모바일"
+"common.device.tablet" = "태블릿"
+"common.device.unknown" = "알 수 없음"
+
 # --- Login page (auth/pwd) ---------------------------------------------------
 
 "auth.pwd.page_title" = "로그인"

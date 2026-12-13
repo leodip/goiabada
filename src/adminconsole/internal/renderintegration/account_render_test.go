@@ -368,7 +368,7 @@ func TestRender_SessionPagesTooltipTheRawUserAgent(t *testing.T) {
 			out := renderMenuPage(t, tc.page, tc.bind)
 
 			// The tooltip is on the Device cell, which is also what carries the labels.
-			assert.Regexpf(t, `<td(?: [a-z-]+="[^"]*")* title="`+regexp.QuoteMeta(escaped)+`">\s*(?:<bdi>)?Chrome 120 Desktop Linux`, out,
+			assert.Regexpf(t, `<td(?: [a-z-]+="[^"]*")* title="`+regexp.QuoteMeta(escaped)+`">\s*(?:<bdi>)?Chrome 120 Computador Linux`, out,
 				"%s: the Device cell carries no User-Agent tooltip", tc.page)
 
 			// And the header never reaches the page as markup. Counting the escaped form is
@@ -534,9 +534,11 @@ func TestRender_SessionListsAskWithTheirOwnSentence(t *testing.T) {
 			out := renderMenuPage(t, tc.page, tc.bind)
 
 			assert.NotContains(t, out, markup, "the device label must never reach the page as markup")
-			assert.Regexp(t, `data-end-session="1" data-dialog="endCurrentSession" data-confirm="[^"]*&lt;script&gt;alert\(1\)&lt;/script&gt;`, out,
-				"the device in use asks in its own dialog, its label escaped in the sentence")
-			assert.Regexp(t, `data-end-session="2" data-dialog="endSession" data-confirm="[^"]*Firefox 128 Desktop Windows`, out)
+			assert.Regexp(t, `data-end-session="1" data-dialog="endCurrentSession" data-confirm="[^"]*&lt;script&gt;alert\(1\)&lt;/script&gt; Computador Linux`, out,
+				"the device in use asks in its own dialog, its label escaped and localized in the sentence")
+			assert.Regexp(t, `data-end-session="2" data-dialog="endSession" data-confirm="[^"]*Firefox 128 Computador Windows`, out)
+			assert.Contains(t, out, `Firefox 128 Computador Windows</span></button>`,
+				"the accessible button name carries the localized device label")
 			assert.Contains(t, out, `id="endSession_modalDialog"`)
 			assert.Contains(t, out, `id="endCurrentSession_modalDialog"`)
 			assert.Regexp(t, `id="endCurrentSession_btnModal2" class="button button-danger">Encerrar sessão e sair</button>`, out,
@@ -620,6 +622,156 @@ func TestRender_SessionPagesMarkKeptSignedInSessions(t *testing.T) {
 
 			assert.Equal(t, 2, strings.Count(out, `<span class="tag ms-1">Mantido conectado</span>`),
 				"%s: the Kept signed in label is localized in pt-BR", tc.page)
+			assert.Regexp(t, `<bdi>Chrome 130 Computador Linux</bdi>`, out)
+			assert.Regexp(t, `<bdi>Safari 17 Dispositivo móvel iOS</bdi>`, out)
+		})
+	}
+}
+
+// Decision 8 (#1048, #1170): all three sessions pages share one console formatter that localizes
+// the parser's synthesized device categories ("Desktop", "Mobile", "Tablet", "unknown") and its
+// "Unknown" name fallback across the Device cell, End session confirmation and accessible button
+// name, while keeping real browser/OS names, unfamiliar stored strings, empty fields and the raw
+// User-Agent tooltip intact.
+func TestRender_SessionPagesLocalizeDeviceCategories(t *testing.T) {
+	type sessionFixture struct {
+		id         int64
+		name       string
+		deviceType string
+		os         string
+		ua         string
+	}
+	fixtures := []sessionFixture{
+		{id: 1, name: "Chrome 120", deviceType: "Desktop", os: "Linux", ua: "Mozilla/5.0 (X11; Linux)"},
+		{id: 2, name: "Safari 17", deviceType: "Mobile", os: "iOS", ua: "Mozilla/5.0 (iPhone)"},
+		{id: 3, name: "Safari 17", deviceType: "Tablet", os: "iOS", ua: "Mozilla/5.0 (iPad)"},
+		{id: 4, name: "curl 8.5.0", deviceType: "unknown", os: "", ua: "curl/8.5.0"},
+		{id: 5, name: "Unknown", deviceType: "Desktop", os: "Linux", ua: "(comment)"},
+		{id: 6, name: "Unknown", deviceType: "unknown", os: "", ua: ""},
+		{id: 7, name: "Unknown Browser", deviceType: "SmartTV", os: "FreeBSD", ua: "SmartTV/1.0"},
+		{id: 8, name: "Chrome 120", deviceType: "", os: "", ua: "Chrome/120"},
+		{id: 9, name: "", deviceType: "", os: "", ua: ""},
+	}
+
+	makeRenderSessions := func() []render.SessionInfo {
+		out := make([]render.SessionInfo, 0, len(fixtures))
+		for _, f := range fixtures {
+			out = append(out, render.SessionInfo{
+				UserSessionID: f.id,
+				DeviceName:    f.name,
+				DeviceType:    f.deviceType,
+				DeviceOS:      f.os,
+				UserAgent:     f.ua,
+			})
+		}
+		return out
+	}
+	makeClientSessions := func() []adminclienthandlers.SessionInfo {
+		out := make([]adminclienthandlers.SessionInfo, 0, len(fixtures))
+		for _, f := range fixtures {
+			out = append(out, adminclienthandlers.SessionInfo{
+				UserSessionID:  f.id,
+				UserID:         7,
+				UserEmail:      "alice@example.com",
+				DeviceName:     f.name,
+				DeviceType:     f.deviceType,
+				DeviceOS:       f.os,
+				UserAgent:      f.ua,
+				OwnerCanChange: true,
+			})
+		}
+		return out
+	}
+
+	pages := []struct {
+		name  string
+		page  string
+		admin bool
+		bind  func() map[string]interface{}
+	}{
+		{
+			name:  "account",
+			page:  "/account_user_sessions.html",
+			admin: false,
+			bind: func() map[string]interface{} {
+				return map[string]interface{}{"sessions": makeRenderSessions()}
+			},
+		},
+		{
+			name:  "admin user",
+			page:  "/admin_users_sessions.html",
+			admin: true,
+			bind: func() map[string]interface{} {
+				return map[string]interface{}{
+					"user":      &api.UserResponse{ID: 7, Email: "alice@example.com"},
+					"callerCan": api.UserCallerCanResponse{Change: true},
+					"sessions":  makeRenderSessions(),
+					"page":      "1",
+					"query":     "",
+				}
+			},
+		},
+		{
+			name:  "admin client",
+			page:  "/admin_clients_usersessions.html",
+			admin: true,
+			bind: func() map[string]interface{} {
+				return map[string]interface{}{
+					"client":   &api.ClientResponse{ID: 3, ClientIdentifier: "web-app"},
+					"sessions": makeClientSessions(),
+				}
+			},
+		},
+	}
+
+	for _, p := range pages {
+		t.Run(p.name+" (ja)", func(t *testing.T) {
+			out := renderMenuPageIn(t, p.page, p.bind(), "ja", p.admin)
+
+			wantCells := []string{
+				`<bdi>Chrome 120 デスクトップ Linux</bdi>`,
+				`<bdi>Safari 17 モバイル iOS</bdi>`,
+				`<bdi>Safari 17 タブレット iOS</bdi>`,
+				`<bdi>curl 8.5.0 不明</bdi>`,
+				`<bdi>不明 デスクトップ Linux</bdi>`,
+				`<bdi>不明</bdi>`,
+				`<bdi>Unknown Browser SmartTV FreeBSD</bdi>`,
+				`<bdi>Chrome 120</bdi>`,
+				`<bdi></bdi>`,
+			}
+			for _, cell := range wantCells {
+				assert.Contains(t, out, cell)
+			}
+
+			// Confirmation sentences and accessible names carry the same localized labels.
+			assert.Regexp(t, `data-end-session="3"[^>]*data-confirm="[^"]*Safari 17 タブレット iOS`, out)
+			assert.Contains(t, out, `Safari 17 タブレット iOS</span></button>`)
+			assert.Regexp(t, `data-end-session="4"[^>]*data-confirm="[^"]*curl 8\.5\.0 不明`, out)
+			assert.Contains(t, out, `curl 8.5.0 不明</span></button>`)
+			assert.Regexp(t, `data-end-session="6"[^>]*data-confirm="[^"]*不明`, out)
+			assert.NotContains(t, out, `不明 不明`, "both unknown fallbacks must not duplicate the word")
+			assert.Regexp(t, `data-end-session="7"[^>]*data-confirm="[^"]*Unknown Browser SmartTV FreeBSD`, out)
+
+			// Raw User-Agent tooltips stay intact and LTR emits no isolate characters.
+			assert.Contains(t, out, `title="Mozilla/5.0 (iPad)"`)
+			assert.NotContains(t, out, consoleLRI)
+			assert.NotContains(t, out, consoleFSI)
+		})
+
+		t.Run(p.name+" (ar)", func(t *testing.T) {
+			out := renderMenuPageIn(t, p.page, p.bind(), "ar", p.admin)
+
+			// Raw parts are isolated in RTL; translated Arabic categories stay in the page's text,
+			// and <bdi dir="rtl"> keeps the cell order aligned with the RTL confirmation dialog.
+			assert.Contains(t, out, `<bdi dir="rtl">`+consoleLRI+`Chrome 120`+consolePDI+` سطح المكتب `+consoleLRI+`Linux`+consolePDI+`</bdi>`)
+			assert.Contains(t, out, `<bdi dir="rtl">`+consoleLRI+`Safari 17`+consolePDI+` جوال `+consoleLRI+`iOS`+consolePDI+`</bdi>`)
+			assert.Contains(t, out, `<bdi dir="rtl">`+consoleLRI+`Safari 17`+consolePDI+` جهاز لوحي `+consoleLRI+`iOS`+consolePDI+`</bdi>`)
+			assert.Contains(t, out, `<bdi dir="rtl">`+consoleLRI+`curl 8.5.0`+consolePDI+` غير معروف</bdi>`)
+			assert.Contains(t, out, `<bdi dir="rtl">غير معروف سطح المكتب `+consoleLRI+`Linux`+consolePDI+`</bdi>`)
+			assert.Contains(t, out, `<bdi dir="rtl">غير معروف</bdi>`)
+			assert.Contains(t, out, `<bdi dir="rtl">`+consoleLRI+`Unknown Browser`+consolePDI+` `+consoleLRI+`SmartTV`+consolePDI+` `+consoleLRI+`FreeBSD`+consolePDI+`</bdi>`)
+			assert.Contains(t, out, `<bdi dir="rtl">`+consoleLRI+`Chrome 120`+consolePDI+`</bdi>`)
+			assert.Contains(t, out, `title="`+consoleLRI+`Mozilla/5.0 (iPad)`+consolePDI+`"`)
 		})
 	}
 }

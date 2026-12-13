@@ -119,6 +119,12 @@
 "common.since.day.many" = "{{.count}} dni temu"
 "common.since.day.other" = "{{.count}} dnia temu"
 
+# --- Session device categories -----------------------------------------------
+"common.device.desktop" = "Komputer"
+"common.device.mobile" = "Urządzenie mobilne"
+"common.device.tablet" = "Tablet"
+"common.device.unknown" = "Nieznane"
+
 # --- Login page (auth/pwd) ---------------------------------------------------
 
 "auth.pwd.page_title" = "Zaloguj się"

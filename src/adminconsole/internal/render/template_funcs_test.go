@@ -193,7 +193,9 @@ func TestInstantOf(t *testing.T) {
 // what the page's language writes after a sentence or a colon-ended label before text or a link on
 // the same line. LongDate came in #1126, a calendar date in the page language's long form.
 // Can came in #1127, reporting whether the signed-in session holds a named core/abilities ability.
-func TestTemplateFuncMap_IsThisApplicationsThirtyFour(t *testing.T) {
+// SessionDevice came in #1170 (#1048), formatting a session's device label with localized
+// categories and unknown fallbacks across all three sessions pages.
+func TestTemplateFuncMap_IsThisApplicationsThirtyFive(t *testing.T) {
 	keys := make([]string, 0, len(templateFuncMap))
 	for k := range templateFuncMap {
 		keys = append(keys, k)
@@ -202,7 +204,7 @@ func TestTemplateFuncMap_IsThisApplicationsThirtyFour(t *testing.T) {
 
 	want := []string{
 		"Can", "DateTime", "Dir", "DirectionOf", "FullName", "Isolate", "JSBootstrap", "Lang", "LocaleLabel", "LocaleOwnName", "LongDate", "RefCountry", "RefPhoneCountry",
-		"RefTimezone", "ScopeList", "SentenceSeparator", "Since", "T", "TCount", "add", "addURLParam", "args", "concat", "deref",
+		"RefTimezone", "ScopeList", "SentenceSeparator", "SessionDevice", "Since", "T", "TCount", "add", "addURLParam", "args", "concat", "deref",
 		"isAdminBrandingPage", "isAdminClientPage", "isAdminGroupPage", "isAdminLegalDocumentPage", "isAdminResourcePage", "isAdminRolePage", "isAdminSettingsEmailPage",
 		"isAdminUserPage", "isLast", "versionComment",
 	}

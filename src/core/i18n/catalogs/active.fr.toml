@@ -97,6 +97,12 @@
 "common.since.day.one" = "il y a {{.count}} jour"
 "common.since.day.other" = "il y a {{.count}} jours"
 
+# --- Session device categories -----------------------------------------------
+"common.device.desktop" = "Ordinateur"
+"common.device.mobile" = "Mobile"
+"common.device.tablet" = "Tablette"
+"common.device.unknown" = "Inconnu"
+
 # --- Login page (auth/pwd) ---------------------------------------------------
 
 "auth.pwd.page_title" = "Connexion"

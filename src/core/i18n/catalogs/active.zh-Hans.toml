@@ -117,6 +117,12 @@
 "common.since.hour.other" = "{{.count}}小时前"
 "common.since.day.other" = "{{.count}}天前"
 
+# --- Session device categories -----------------------------------------------
+"common.device.desktop" = "桌面设备"
+"common.device.mobile" = "移动设备"
+"common.device.tablet" = "平板电脑"
+"common.device.unknown" = "未知"
+
 # --- Login page (auth/pwd) ---------------------------------------------------
 
 "auth.pwd.page_title" = "登录"

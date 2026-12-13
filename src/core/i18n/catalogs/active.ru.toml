@@ -127,6 +127,12 @@
 "common.since.day.many" = "{{.count}} дней назад"
 "common.since.day.other" = "{{.count}} дня назад"
 
+# --- Session device categories -----------------------------------------------
+"common.device.desktop" = "Компьютер"
+"common.device.mobile" = "Мобильное устройство"
+"common.device.tablet" = "Планшет"
+"common.device.unknown" = "Неизвестно"
+
 # --- Login page (auth/pwd) ---------------------------------------------------
 
 "auth.pwd.page_title" = "Вход"

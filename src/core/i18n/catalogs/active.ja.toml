@@ -112,6 +112,12 @@
 "common.since.hour.other" = "{{.count}} 時間前"
 "common.since.day.other" = "{{.count}} 日前"
 
+# --- Session device categories -----------------------------------------------
+"common.device.desktop" = "デスクトップ"
+"common.device.mobile" = "モバイル"
+"common.device.tablet" = "タブレット"
+"common.device.unknown" = "不明"
+
 # --- Login page (auth/pwd) ---------------------------------------------------
 
 "auth.pwd.page_title" = "ログイン"

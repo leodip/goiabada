@@ -94,6 +94,12 @@
 "common.since.day.one" = "há {{.count}} dia"
 "common.since.day.other" = "há {{.count}} dias"
 
+# --- Session device categories -----------------------------------------------
+"common.device.desktop" = "Computador"
+"common.device.mobile" = "Dispositivo móvel"
+"common.device.tablet" = "Tablet"
+"common.device.unknown" = "Desconhecido"
+
 # --- Tela de login (auth/pwd) ------------------------------------------------
 
 "auth.pwd.page_title" = "Entrar"

@@ -141,11 +141,13 @@ func TestRender_EveryValueAnAdminPageShowsIsMarkedByItsDirection(t *testing.T) {
 				IPAddress: "203.0.113.7", Started: &at, LastAccessed: &at, Clients: []string{"orders-web"},
 			}}},
 			[]string{
-				"<bdi>Firefox Desktop Linux</bdi>",
 				`<li><bdi dir="ltr">orders-web</bdi></li>`,
 				`"><bdi dir="ltr">203.0.113.7</bdi></td>`,
 			},
-			[]string{`"><bdi dir="ltr">[^<]*2026[^<]*</bdi><span class="cell-secondary cell-since">`}},
+			[]string{
+				`<bdi(?: dir="rtl")?>[^<]*Firefox[^<]*Linux[^<]*</bdi>`,
+				`"><bdi dir="ltr">[^<]*2026[^<]*</bdi><span class="cell-secondary cell-since">`,
+			}},
 		{"a user's permissions", "/admin/users/9/permissions", "/admin_users_permissions.html",
 			map[string]interface{}{
 				"user":      &rania,

@@ -97,6 +97,12 @@
 "common.since.hour.other" = "{{.count}} jam yang lalu"
 "common.since.day.other" = "{{.count}} hari yang lalu"
 
+# --- Session device categories -----------------------------------------------
+"common.device.desktop" = "Desktop"
+"common.device.mobile" = "Seluler"
+"common.device.tablet" = "Tablet"
+"common.device.unknown" = "Tidak diketahui"
+
 # --- Login page (auth/pwd) ---------------------------------------------------
 
 "auth.pwd.page_title" = "Masuk"

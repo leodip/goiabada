@@ -40,10 +40,10 @@
     </thead>
     <tbody>
       {{ range .sessions }}
-      {{ $device := print .DeviceName " " .DeviceType " " .DeviceOS }}
+      {{ $device := SessionDevice $.ctx .DeviceName .DeviceType .DeviceOS }}
       <tr>
         <td class="cell-wrap sm:min-w-40" title="{{ Isolate $.ctx .UserAgent }}">
-          <bdi>{{ $device }}</bdi>
+          <bdi{{ if eq (Dir $.ctx) "rtl" }} dir="rtl"{{ end }}>{{ $device }}</bdi>
           {{ if .IsCurrent }}<span class="tag tag-note ms-1">{{ T $.ctx "adminconsole.admin_users.sessions.current_label" }}</span>{{ end }}
           {{ if .KeptSignedIn }}<span class="tag ms-1">{{ T $.ctx "adminconsole.admin_users.sessions.kept_signed_in_label" }}</span>{{ end }}
         </td>

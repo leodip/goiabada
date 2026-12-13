@@ -173,6 +173,12 @@
 "common.since.day.many" = "قبل {{.count}} يومًا"
 "common.since.day.other" = "قبل {{.count}} يوم"
 
+# --- Session device categories -----------------------------------------------
+"common.device.desktop" = "سطح المكتب"
+"common.device.mobile" = "جوال"
+"common.device.tablet" = "جهاز لوحي"
+"common.device.unknown" = "غير معروف"
+
 # --- Login page (auth/pwd) ---------------------------------------------------
 
 "auth.pwd.page_title" = "تسجيل الدخول"
