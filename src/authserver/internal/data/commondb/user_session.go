@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/errs"
 )
@@ -18,25 +19,25 @@ var userSessionColumns = columnList{
 		"user_sessions.auth_time, user_sessions.password_auth_time, user_sessions.keep_signed_in, user_sessions.ip_address, " +
 		"user_sessions.device_name, user_sessions.device_type, user_sessions.device_os, user_sessions.user_agent, " +
 		"user_sessions.device_id, user_sessions.auth_state_generation, user_sessions.otp_config_generation, " +
-		"user_sessions.user_id",
+		"user_sessions.remembered_browser_management_id, user_sessions.user_id",
 	mysql: "user_sessions.id, user_sessions.created_at, user_sessions.updated_at, user_sessions.session_identifier, " +
 		"user_sessions.started, user_sessions.last_accessed, user_sessions.auth_methods, user_sessions.acr_level, " +
 		"user_sessions.auth_time, user_sessions.password_auth_time, user_sessions.keep_signed_in, user_sessions.ip_address, " +
 		"user_sessions.device_name, user_sessions.device_type, user_sessions.device_os, user_sessions.user_agent, " +
 		"user_sessions.device_id, user_sessions.auth_state_generation, user_sessions.otp_config_generation, " +
-		"user_sessions.user_id",
+		"user_sessions.remembered_browser_management_id, user_sessions.user_id",
 	postgres: "user_sessions.id, user_sessions.created_at, user_sessions.updated_at, user_sessions.session_identifier, " +
 		"user_sessions.started, user_sessions.last_accessed, user_sessions.auth_methods, user_sessions.acr_level, " +
 		"user_sessions.auth_time, user_sessions.password_auth_time, user_sessions.keep_signed_in, user_sessions.ip_address, " +
 		"user_sessions.device_name, user_sessions.device_type, user_sessions.device_os, user_sessions.user_agent, " +
 		"user_sessions.device_id, user_sessions.auth_state_generation, user_sessions.otp_config_generation, " +
-		"user_sessions.user_id",
+		"user_sessions.remembered_browser_management_id, user_sessions.user_id",
 	mssql: "user_sessions.id, user_sessions.created_at, user_sessions.updated_at, user_sessions.session_identifier, " +
 		"user_sessions.started, user_sessions.last_accessed, user_sessions.auth_methods, user_sessions.acr_level, " +
 		"user_sessions.auth_time, user_sessions.password_auth_time, user_sessions.keep_signed_in, user_sessions.ip_address, " +
 		"user_sessions.device_name, user_sessions.device_type, user_sessions.device_os, user_sessions.user_agent, " +
 		"user_sessions.device_id, user_sessions.auth_state_generation, user_sessions.otp_config_generation, " +
-		"user_sessions.user_id",
+		"user_sessions.remembered_browser_management_id, user_sessions.user_id",
 }
 
 // scanUserSession reads one row selected with userSessionColumns.
@@ -61,37 +62,40 @@ func scanUserSession(row rowScanner, userSession *record.UserSession) error {
 		&userSession.DeviceID,
 		&userSession.AuthStateGeneration,
 		&userSession.OTPConfigGeneration,
+		&userSession.RememberedBrowserManagementID,
 		&userSession.UserID,
 	)
 }
 
 // insertUserSession writes every column but id, the dont-update ones included: a new session
-// starts at the generations it was created under and belongs to its user for good.
+// starts at the generations and remembered-browser snapshot it was created under and belongs to
+// its user for good.
 var insertUserSession = statement{
 	sqlite: "INSERT INTO user_sessions (created_at, updated_at, session_identifier, started, last_accessed, " +
 		"auth_methods, acr_level, auth_time, password_auth_time, keep_signed_in, ip_address, device_name, device_type, " +
-		"device_os, user_agent, device_id, auth_state_generation, otp_config_generation, user_id) " +
-		"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		"device_os, user_agent, device_id, auth_state_generation, otp_config_generation, remembered_browser_management_id, user_id) " +
+		"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 	mysql: "INSERT INTO user_sessions (created_at, updated_at, session_identifier, started, last_accessed, " +
 		"auth_methods, acr_level, auth_time, password_auth_time, keep_signed_in, ip_address, device_name, device_type, " +
-		"device_os, user_agent, device_id, auth_state_generation, otp_config_generation, user_id) " +
-		"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		"device_os, user_agent, device_id, auth_state_generation, otp_config_generation, remembered_browser_management_id, user_id) " +
+		"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 	postgres: "INSERT INTO user_sessions (created_at, updated_at, session_identifier, started, last_accessed, " +
 		"auth_methods, acr_level, auth_time, password_auth_time, keep_signed_in, ip_address, device_name, device_type, " +
-		"device_os, user_agent, device_id, auth_state_generation, otp_config_generation, user_id) " +
-		"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19) RETURNING id",
+		"device_os, user_agent, device_id, auth_state_generation, otp_config_generation, remembered_browser_management_id, user_id) " +
+		"VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20) RETURNING id",
 	mssql: "INSERT INTO user_sessions (created_at, updated_at, session_identifier, started, last_accessed, " +
 		"auth_methods, acr_level, auth_time, password_auth_time, keep_signed_in, ip_address, device_name, device_type, " +
-		"device_os, user_agent, device_id, auth_state_generation, otp_config_generation, user_id) " +
+		"device_os, user_agent, device_id, auth_state_generation, otp_config_generation, remembered_browser_management_id, user_id) " +
 		"OUTPUT INSERTED.id VALUES (@p1, @p2, @p3, @p4, @p5, @p6, @p7, @p8, @p9, @p10, @p11, @p12, @p13, @p14, " +
-		"@p15, @p16, @p17, @p18, @p19)",
+		"@p15, @p16, @p17, @p18, @p19, @p20)",
 }
 
 // updateUserSession writes the whole row but created_at, auth_state_generation,
-// otp_config_generation and user_id, which are dont-update: BumpUserSession writes the whole row on
-// every request, so a stale record written back cannot regress a generation, and SQL Server does
-// not re-check the foreign key to users, which would take the users row in the reverse of the order
-// a ceremony takes it (#106, #139, #242).
+// otp_config_generation, remembered_browser_management_id and user_id, which are dont-update:
+// BumpUserSession writes the whole row on every request, so a stale record written back cannot
+// regress a generation or clobber the remembered-browser snapshot, and SQL Server does not
+// re-check the foreign key to users, which would take the users row in the reverse of the order
+// a ceremony takes it (#106, #139, #242, #1169).
 var updateUserSession = statement{
 	sqlite: "UPDATE user_sessions SET updated_at = ?, session_identifier = ?, started = ?, last_accessed = ?, " +
 		"auth_methods = ?, acr_level = ?, auth_time = ?, password_auth_time = ?, keep_signed_in = ?, ip_address = ?, " +
@@ -247,10 +251,41 @@ var lowerUserSessionsToPassword = statement{
 		"WHERE user_id = @p5 AND (auth_methods <> @p6 OR acr_level = @p7)",
 }
 
+// setUserSessionRememberedBrowserManagementID binds the management id, updated_at, session id,
+// then owning user id.
+var setUserSessionRememberedBrowserManagementID = statement{
+	sqlite:   "UPDATE user_sessions SET remembered_browser_management_id = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+	mysql:    "UPDATE user_sessions SET remembered_browser_management_id = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+	postgres: "UPDATE user_sessions SET remembered_browser_management_id = $1, updated_at = $2 WHERE id = $3 AND user_id = $4",
+	mssql:    "UPDATE user_sessions SET remembered_browser_management_id = @p1, updated_at = @p2 WHERE id = @p3 AND user_id = @p4",
+}
+
+// clearUserSessionRememberedBrowserManagementID binds updated_at, session id, then owning user id.
+var clearUserSessionRememberedBrowserManagementID = statement{
+	sqlite:   "UPDATE user_sessions SET remembered_browser_management_id = NULL, updated_at = ? WHERE id = ? AND user_id = ?",
+	mysql:    "UPDATE user_sessions SET remembered_browser_management_id = NULL, updated_at = ? WHERE id = ? AND user_id = ?",
+	postgres: "UPDATE user_sessions SET remembered_browser_management_id = NULL, updated_at = $1 WHERE id = $2 AND user_id = $3",
+	mssql:    "UPDATE user_sessions SET remembered_browser_management_id = NULL, updated_at = @p1 WHERE id = @p2 AND user_id = @p3",
+}
+
+// selectOwnedUserSessionExists confirms existence on MySQL when an idempotent narrow association
+// write lands within the same microsecond with identical values (MySQL RowsAffected counts changed
+// rows rather than matched rows).
+var selectOwnedUserSessionExists = statement{
+	sqlite:   "SELECT 1 FROM user_sessions WHERE id = ? AND user_id = ?",
+	mysql:    "SELECT 1 FROM user_sessions WHERE id = ? AND user_id = ?",
+	postgres: "SELECT 1 FROM user_sessions WHERE id = $1 AND user_id = $2",
+	mssql:    "SELECT 1 FROM user_sessions WHERE id = @p1 AND user_id = @p2",
+}
+
 func (d *Database) CreateUserSession(ctx context.Context, tx *sql.Tx, userSession *record.UserSession) error {
 
 	if userSession.UserID == 0 {
 		return errs.New("user id must be greater than 0")
+	}
+	if userSession.RememberedBrowserManagementID.Valid &&
+		!record.IsCanonicalRememberedBrowserManagementID(userSession.RememberedBrowserManagementID.String) {
+		return errs.New("user session remembered_browser_management_id must be a canonical 32-character lowercase hex id")
 	}
 
 	now := time.Now().UTC()
@@ -265,7 +300,8 @@ func (d *Database) CreateUserSession(ctx context.Context, tx *sql.Tx, userSessio
 		userSession.LastAccessed, userSession.AuthMethods, userSession.ACRLevel, userSession.AuthTime,
 		userSession.PasswordAuthTime, userSession.KeepSignedIn, userSession.IPAddress, userSession.DeviceName,
 		userSession.DeviceType, userSession.DeviceOS, userSession.UserAgent, userSession.DeviceID,
-		userSession.AuthStateGeneration, userSession.OTPConfigGeneration, userSession.UserID)
+		userSession.AuthStateGeneration, userSession.OTPConfigGeneration,
+		userSession.RememberedBrowserManagementID, userSession.UserID)
 	if err != nil {
 		userSession.CreatedAt = originalCreatedAt
 		userSession.UpdatedAt = originalUpdatedAt
@@ -641,4 +677,84 @@ func (d *Database) LowerUserSessionsToPassword(ctx context.Context, tx *sql.Tx, 
 		return errs.Wrap(err, "unable to lower user sessions")
 	}
 	return nil
+}
+
+func (d *Database) SetUserSessionRememberedBrowserManagementID(ctx context.Context, tx *sql.Tx, userSessionID int64,
+	userID int64, managementID string) (bool, error) {
+
+	if tx == nil {
+		return false, errs.New("setting a user session remembered browser management id requires a transaction")
+	}
+	if userSessionID <= 0 {
+		return false, errs.New("can't set remembered browser management id of user session with id <= 0")
+	}
+	if userID <= 0 {
+		return false, errs.New("can't set remembered browser management id for user id <= 0")
+	}
+	if !record.IsCanonicalRememberedBrowserManagementID(managementID) {
+		return false, errs.New("remembered browser management_id must be a canonical 32-character lowercase hex id")
+	}
+
+	result, err := d.ExecSQL(ctx, tx, setUserSessionRememberedBrowserManagementID.text(d.Dialect),
+		managementID, d.currentTime().UTC(), userSessionID, userID)
+	if err != nil {
+		return false, d.sanitizeRememberedBrowserError(err, "unable to set user session remembered browser management id")
+	}
+
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return false, d.sanitizeRememberedBrowserError(err, "unable to read rows affected setting user session remembered browser management id")
+	}
+	if rowsAffected == 1 {
+		return true, nil
+	}
+	if d.Dialect == data.MySQL {
+		return d.confirmOwnedUserSessionExists(ctx, tx, userSessionID, userID)
+	}
+	return false, nil
+}
+
+func (d *Database) ClearUserSessionRememberedBrowserManagementID(ctx context.Context, tx *sql.Tx, userSessionID int64,
+	userID int64) (bool, error) {
+
+	if tx == nil {
+		return false, errs.New("clearing a user session remembered browser management id requires a transaction")
+	}
+	if userSessionID <= 0 {
+		return false, errs.New("can't clear remembered browser management id of user session with id <= 0")
+	}
+	if userID <= 0 {
+		return false, errs.New("can't clear remembered browser management id for user id <= 0")
+	}
+
+	result, err := d.ExecSQL(ctx, tx, clearUserSessionRememberedBrowserManagementID.text(d.Dialect),
+		d.currentTime().UTC(), userSessionID, userID)
+	if err != nil {
+		return false, d.sanitizeRememberedBrowserError(err, "unable to clear user session remembered browser management id")
+	}
+
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return false, d.sanitizeRememberedBrowserError(err, "unable to read rows affected clearing user session remembered browser management id")
+	}
+	if rowsAffected == 1 {
+		return true, nil
+	}
+	if d.Dialect == data.MySQL {
+		return d.confirmOwnedUserSessionExists(ctx, tx, userSessionID, userID)
+	}
+	return false, nil
+}
+
+func (d *Database) confirmOwnedUserSessionExists(ctx context.Context, tx *sql.Tx, userSessionID int64, userID int64) (bool, error) {
+	rows, err := d.QuerySQL(ctx, tx, selectOwnedUserSessionExists.text(d.Dialect), userSessionID, userID)
+	if err != nil {
+		return false, d.sanitizeRememberedBrowserError(err, "unable to confirm user session ownership")
+	}
+	defer func() { _ = rows.Close() }()
+	exists := rows.Next()
+	if rowsErr := rows.Err(); rowsErr != nil {
+		return false, d.sanitizeRememberedBrowserError(rowsErr, "unable to read user session ownership confirmation")
+	}
+	return exists, nil
 }

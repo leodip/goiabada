@@ -174,6 +174,10 @@ func HandleDynamicClientRegistrationPost(
 			// does not skip the consent screen for it (RFC 8252 section 8.6). A confidential one
 			// authenticates and stores it on, as every confidential client does (#711).
 			RememberConsent: !isPublic,
+			// Self-registered clients start strict until an administrator opts them in; DCR ignores
+			// unsupported metadata and never advertises this private choice (RFC 7591 section 2,
+			// #1168 decision 2).
+			AllowRememberedBrowser: false,
 			// Set here and nowhere else. Nothing on the update path can change it, deliberately:
 			// it is a fact about where the client came from, not a trust setting (#108).
 			CreatedViaDCR:            true,

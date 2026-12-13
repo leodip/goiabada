@@ -2,6 +2,8 @@ package datatests
 
 import (
 	"context"
+	"database/sql"
+	"strings"
 	"testing"
 	"time"
 
@@ -1413,5 +1415,253 @@ func TestGetUserSessionsByClientIDPaginated_EnlistsInTheCallersTransaction(t *te
 
 	if err := database.RollbackTransaction(context.Background(), tx); err != nil {
 		t.Fatalf("RollbackTransaction: %v", err)
+	}
+}
+
+// TestUserSession_RememberedBrowserManagementIDSnapshotAndNarrowWrites mirrors
+// TestUpdateUserSession_DoesNotClobberAuthStateGeneration for the nullable
+// remembered_browser_management_id snapshot (#1169 decision 3):
+//   - CreateUserSession persists both NULL and canonical values and rejects noncanonical ones;
+//   - generic UpdateUserSession leaves the snapshot untouched even when a stale model clears or
+//     overwrites it;
+//   - narrow SetUserSessionRememberedBrowserManagementID and
+//     ClearUserSessionRememberedBrowserManagementID require a transaction, enforce ownership,
+//     reject noncanonical IDs, allow dangling snapshots, and roll back cleanly with the caller's tx.
+func TestUserSession_RememberedBrowserManagementIDSnapshotAndNarrowWrites(t *testing.T) {
+	ctx := context.Background()
+	owner := createTestUser(t)
+	other := createTestUser(t)
+
+	mgmtA := newTestManagementID()
+	mgmtB := newTestManagementID()
+	dangling := newTestManagementID()
+
+	// CreateUserSession rejects a noncanonical management ID when Valid is true.
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	badSession := &record.UserSession{
+		SessionIdentifier:             fake.UUID(),
+		Started:                       now,
+		LastAccessed:                  now,
+		AuthMethods:                   "pwd",
+		ACRLevel:                      record.ACRLevel1,
+		AuthTime:                      now,
+		PasswordAuthTime:              now,
+		IPAddress:                     "127.0.0.1",
+		DeviceName:                    "Chrome",
+		DeviceType:                    "Desktop",
+		DeviceOS:                      "Linux",
+		RememberedBrowserManagementID: sql.NullString{String: strings.ToUpper(mgmtA), Valid: true},
+		UserID:                        owner.ID,
+	}
+	if err := database.CreateUserSession(ctx, nil, badSession); err == nil {
+		t.Fatal("CreateUserSession must reject a noncanonical remembered_browser_management_id")
+	}
+
+	// CreateUserSession persists a canonical (even dangling) management ID snapshot, and generic
+	// UpdateUserSession must not clobber it.
+	session := &record.UserSession{
+		SessionIdentifier:             fake.UUID(),
+		Started:                       now,
+		LastAccessed:                  now,
+		AuthMethods:                   "pwd",
+		ACRLevel:                      record.ACRLevel1,
+		AuthTime:                      now,
+		PasswordAuthTime:              now,
+		IPAddress:                     "127.0.0.1",
+		DeviceName:                    "Chrome",
+		DeviceType:                    "Desktop",
+		DeviceOS:                      "Linux",
+		RememberedBrowserManagementID: sql.NullString{String: dangling, Valid: true},
+		UserID:                        owner.ID,
+	}
+	if err := database.CreateUserSession(ctx, nil, session); err != nil {
+		t.Fatalf("CreateUserSession with canonical dangling snapshot failed: %v", err)
+	}
+
+	loaded, err := database.GetUserSessionByID(ctx, nil, session.ID)
+	if err != nil {
+		t.Fatalf("GetUserSessionByID failed: %v", err)
+	}
+	if !loaded.RememberedBrowserManagementID.Valid || loaded.RememberedBrowserManagementID.String != dangling {
+		t.Fatalf("CreateUserSession snapshot = %+v, want %q", loaded.RememberedBrowserManagementID, dangling)
+	}
+
+	// Stale UpdateUserSession attempting to clear or overwrite the snapshot leaves it untouched.
+	loaded.RememberedBrowserManagementID = sql.NullString{}
+	loaded.DeviceName = "updated device name"
+	if updateErr := database.UpdateUserSession(ctx, nil, loaded); updateErr != nil {
+		t.Fatalf("UpdateUserSession failed: %v", updateErr)
+	}
+	afterUpdate, err := database.GetUserSessionByID(ctx, nil, session.ID)
+	if err != nil {
+		t.Fatalf("GetUserSessionByID after UpdateUserSession failed: %v", err)
+	}
+	if !afterUpdate.RememberedBrowserManagementID.Valid || afterUpdate.RememberedBrowserManagementID.String != dangling {
+		t.Fatalf("UpdateUserSession clobbered remembered_browser_management_id: got %+v, want %q",
+			afterUpdate.RememberedBrowserManagementID, dangling)
+	}
+	if afterUpdate.DeviceName != "updated device name" {
+		t.Fatalf("UpdateUserSession did not apply other fields: got %q", afterUpdate.DeviceName)
+	}
+
+	// Nil tx, invalid IDs, and noncanonical management IDs are refused.
+	if _, setErr := database.SetUserSessionRememberedBrowserManagementID(ctx, nil, session.ID, owner.ID, mgmtA); setErr == nil {
+		t.Fatal("SetUserSessionRememberedBrowserManagementID must require a transaction")
+	}
+	if _, clearErr := database.ClearUserSessionRememberedBrowserManagementID(ctx, nil, session.ID, owner.ID); clearErr == nil {
+		t.Fatal("ClearUserSessionRememberedBrowserManagementID must require a transaction")
+	}
+
+	// Wrong owner and missing session return (false, nil) and leave the row untouched.
+	if txErr := database.RunInTransaction(ctx, func(tx *sql.Tx) error {
+		if _, badErr := database.SetUserSessionRememberedBrowserManagementID(ctx, tx, session.ID, owner.ID, strings.ToUpper(mgmtA)); badErr == nil {
+			t.Fatal("SetUserSessionRememberedBrowserManagementID must reject noncanonical management ID")
+		}
+		if _, badErr := database.SetUserSessionRememberedBrowserManagementID(ctx, tx, 0, owner.ID, mgmtA); badErr == nil {
+			t.Fatal("SetUserSessionRememberedBrowserManagementID must reject session id 0")
+		}
+		if _, badErr := database.SetUserSessionRememberedBrowserManagementID(ctx, tx, session.ID, 0, mgmtA); badErr == nil {
+			t.Fatal("SetUserSessionRememberedBrowserManagementID must reject user id 0")
+		}
+		if _, badErr := database.ClearUserSessionRememberedBrowserManagementID(ctx, tx, 0, owner.ID); badErr == nil {
+			t.Fatal("ClearUserSessionRememberedBrowserManagementID must reject session id 0")
+		}
+		if _, badErr := database.ClearUserSessionRememberedBrowserManagementID(ctx, tx, session.ID, 0); badErr == nil {
+			t.Fatal("ClearUserSessionRememberedBrowserManagementID must reject user id 0")
+		}
+
+		matched, opErr := database.SetUserSessionRememberedBrowserManagementID(ctx, tx, session.ID, other.ID, mgmtA)
+		if opErr != nil {
+			return opErr
+		}
+		if matched {
+			t.Fatal("SetUserSessionRememberedBrowserManagementID must not match a foreign user")
+		}
+		matched, opErr = database.ClearUserSessionRememberedBrowserManagementID(ctx, tx, session.ID, other.ID)
+		if opErr != nil {
+			return opErr
+		}
+		if matched {
+			t.Fatal("ClearUserSessionRememberedBrowserManagementID must not match a foreign user")
+		}
+		matched, opErr = database.SetUserSessionRememberedBrowserManagementID(ctx, tx, session.ID+1_000_000, owner.ID, mgmtA)
+		if opErr != nil {
+			return opErr
+		}
+		if matched {
+			t.Fatal("SetUserSessionRememberedBrowserManagementID must not match a missing session")
+		}
+		return nil
+	}); txErr != nil {
+		t.Fatalf("wrong-owner transaction failed: %v", txErr)
+	}
+
+	reloaded, err := database.GetUserSessionByID(ctx, nil, session.ID)
+	if err != nil {
+		t.Fatalf("reload after wrong owner failed: %v", err)
+	}
+	if !reloaded.RememberedBrowserManagementID.Valid || reloaded.RememberedBrowserManagementID.String != dangling {
+		t.Fatalf("wrong-owner call modified snapshot: got %+v, want %q", reloaded.RememberedBrowserManagementID, dangling)
+	}
+
+	// Narrow set commits for the owner (and repeating the exact same value still reports matched=true,
+	// including on MySQL where RowsAffected counts changed rows rather than matched rows).
+	if txErr := database.RunInTransaction(ctx, func(tx *sql.Tx) error {
+		matched, opErr := database.SetUserSessionRememberedBrowserManagementID(ctx, tx, session.ID, owner.ID, mgmtA)
+		if opErr != nil {
+			return opErr
+		}
+		if !matched {
+			t.Fatal("expected narrow set to match owned session")
+		}
+		sameMatched, opErr := database.SetUserSessionRememberedBrowserManagementID(ctx, tx, session.ID, owner.ID, mgmtA)
+		if opErr != nil {
+			return opErr
+		}
+		if !sameMatched {
+			t.Fatal("expected idempotent narrow set of the same management ID to still report matched=true")
+		}
+		return nil
+	}); txErr != nil {
+		t.Fatalf("narrow set transaction failed: %v", txErr)
+	}
+
+	reloaded, err = database.GetUserSessionByID(ctx, nil, session.ID)
+	if err != nil {
+		t.Fatalf("reload after narrow set failed: %v", err)
+	}
+	if !reloaded.RememberedBrowserManagementID.Valid || reloaded.RememberedBrowserManagementID.String != mgmtA {
+		t.Fatalf("after narrow set: got %+v, want %q", reloaded.RememberedBrowserManagementID, mgmtA)
+	}
+
+	// Rolled-back narrow set leaves the previously committed snapshot untouched.
+	tx, err := database.BeginTransaction(ctx)
+	if err != nil {
+		t.Fatalf("BeginTransaction failed: %v", err)
+	}
+	matched, err := database.SetUserSessionRememberedBrowserManagementID(ctx, tx, session.ID, owner.ID, mgmtB)
+	if err != nil || !matched {
+		_ = database.RollbackTransaction(ctx, tx)
+		t.Fatalf("set inside rolled-back tx: matched=%v err=%v", matched, err)
+	}
+	if rbErr := database.RollbackTransaction(ctx, tx); rbErr != nil {
+		t.Fatalf("RollbackTransaction failed: %v", rbErr)
+	}
+	reloaded, err = database.GetUserSessionByID(ctx, nil, session.ID)
+	if err != nil {
+		t.Fatalf("reload after rolled-back set failed: %v", err)
+	}
+	if !reloaded.RememberedBrowserManagementID.Valid || reloaded.RememberedBrowserManagementID.String != mgmtA {
+		t.Fatalf("rolled-back set leaked: got %+v, want %q", reloaded.RememberedBrowserManagementID, mgmtA)
+	}
+
+	// Rolled-back narrow clear leaves the previously committed snapshot untouched.
+	tx, err = database.BeginTransaction(ctx)
+	if err != nil {
+		t.Fatalf("BeginTransaction failed: %v", err)
+	}
+	matched, err = database.ClearUserSessionRememberedBrowserManagementID(ctx, tx, session.ID, owner.ID)
+	if err != nil || !matched {
+		_ = database.RollbackTransaction(ctx, tx)
+		t.Fatalf("clear inside rolled-back tx: matched=%v err=%v", matched, err)
+	}
+	if rbErr := database.RollbackTransaction(ctx, tx); rbErr != nil {
+		t.Fatalf("RollbackTransaction failed: %v", rbErr)
+	}
+	reloaded, err = database.GetUserSessionByID(ctx, nil, session.ID)
+	if err != nil {
+		t.Fatalf("reload after rolled-back clear failed: %v", err)
+	}
+	if !reloaded.RememberedBrowserManagementID.Valid || reloaded.RememberedBrowserManagementID.String != mgmtA {
+		t.Fatalf("rolled-back clear leaked: got %+v, want %q", reloaded.RememberedBrowserManagementID, mgmtA)
+	}
+
+	// Committed narrow clear sets the snapshot to NULL (and repeating clear still reports matched=true).
+	if txErr := database.RunInTransaction(ctx, func(tx *sql.Tx) error {
+		matched, opErr := database.ClearUserSessionRememberedBrowserManagementID(ctx, tx, session.ID, owner.ID)
+		if opErr != nil {
+			return opErr
+		}
+		if !matched {
+			t.Fatal("expected narrow clear to match owned session")
+		}
+		againMatched, opErr := database.ClearUserSessionRememberedBrowserManagementID(ctx, tx, session.ID, owner.ID)
+		if opErr != nil {
+			return opErr
+		}
+		if !againMatched {
+			t.Fatal("expected idempotent narrow clear on NULL snapshot to still report matched=true")
+		}
+		return nil
+	}); txErr != nil {
+		t.Fatalf("narrow clear transaction failed: %v", txErr)
+	}
+
+	reloaded, err = database.GetUserSessionByID(ctx, nil, session.ID)
+	if err != nil {
+		t.Fatalf("reload after narrow clear failed: %v", err)
+	}
+	if reloaded.RememberedBrowserManagementID.Valid {
+		t.Fatalf("after narrow clear: got %+v, want NULL", reloaded.RememberedBrowserManagementID)
 	}
 }

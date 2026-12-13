@@ -276,6 +276,21 @@ type UpdateSettingsSessionsRequest struct {
 	KeepSignedInMaxLifetimeInSeconds *int `json:"keepSignedInMaxLifetimeInSeconds"`
 }
 
+// SettingsRememberBrowserResponse represents the remembered-browser policy settings returned by
+// GET and PUT /api/v1/admin/settings/remember-browser.
+type SettingsRememberBrowserResponse struct {
+	Enabled      bool `json:"enabled"`
+	LifetimeDays int  `json:"lifetimeDays"`
+}
+
+// UpdateSettingsRememberBrowserRequest replaces the remembered-browser policy settings.
+// Both fields are required on the wire; pointers distinguish omitted or null fields from false
+// or zero so callers that omit a field are refused rather than silently replacing it.
+type UpdateSettingsRememberBrowserRequest struct {
+	Enabled      *bool `json:"enabled"`
+	LifetimeDays *int  `json:"lifetimeDays"`
+}
+
 // SettingsTokensResponse represents the token settings returned by the API
 type SettingsTokensResponse struct {
 	TokenExpirationInSeconds                int  `json:"tokenExpirationInSeconds"`

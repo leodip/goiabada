@@ -96,15 +96,20 @@ type Client struct {
 	// RFC 6749 Section 4.3
 	// SECURITY NOTE: ROPC is deprecated in OAuth 2.1 due to credential exposure risks.
 	// nil = use global setting, true = enabled, false = disabled
-	ResourceOwnerPasswordCredentialsEnabled *bool         `db:"resource_owner_password_credentials_enabled"`
-	TokenExpirationInSeconds                int           `db:"token_expiration_in_seconds"`
-	RefreshTokenOfflineIdleTimeoutInSeconds int           `db:"refresh_token_offline_idle_timeout_in_seconds"`
-	RefreshTokenOfflineMaxLifetimeInSeconds int           `db:"refresh_token_offline_max_lifetime_in_seconds"`
-	IncludeOpenIDConnectClaimsInAccessToken string        `db:"include_open_id_connect_claims_in_access_token"`
-	IncludeOpenIDConnectClaimsInIDToken     string        `db:"include_open_id_connect_claims_in_id_token"`
-	DefaultACRLevel                         ACRLevel      `db:"default_acr_level"`
-	Permissions                             []Permission  `db:"-"`
-	RedirectURIs                            []RedirectURI `db:"-"`
+	ResourceOwnerPasswordCredentialsEnabled *bool    `db:"resource_owner_password_credentials_enabled"`
+	TokenExpirationInSeconds                int      `db:"token_expiration_in_seconds"`
+	RefreshTokenOfflineIdleTimeoutInSeconds int      `db:"refresh_token_offline_idle_timeout_in_seconds"`
+	RefreshTokenOfflineMaxLifetimeInSeconds int      `db:"refresh_token_offline_max_lifetime_in_seconds"`
+	IncludeOpenIDConnectClaimsInAccessToken string   `db:"include_open_id_connect_claims_in_access_token"`
+	IncludeOpenIDConnectClaimsInIDToken     string   `db:"include_open_id_connect_claims_in_id_token"`
+	DefaultACRLevel                         ACRLevel `db:"default_acr_level"`
+	// AllowRememberedBrowser stores whether this client opts in to the deployment's remembered
+	// browser policy (#1168 decision 2). The column defaults to false so upgraded clients
+	// (including the admin console), dynamically registered clients, and older writers stay strict.
+	// Freshly seeded admin console clients and new clients created through the Admin API default to true.
+	AllowRememberedBrowser bool          `db:"allow_remembered_browser"`
+	Permissions            []Permission  `db:"-"`
+	RedirectURIs           []RedirectURI `db:"-"`
 	// PostLogoutRedirectURIs are the client's sign-out redirect URIs, never read at sign-in (#147).
 	PostLogoutRedirectURIs []PostLogoutRedirectURI `db:"-"`
 	WebOrigins             []WebOrigin             `db:"-"`

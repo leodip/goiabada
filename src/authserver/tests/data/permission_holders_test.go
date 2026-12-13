@@ -3,6 +3,7 @@ package datatests
 import (
 	"context"
 	"math"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -56,12 +57,16 @@ func TestGetPermissionHoldersPaginated(t *testing.T) {
 		return r
 	}
 
-	newNamedUser := func(given, family string, enabled bool) *record.User {
+	userSeq := 0
+	newNamedUser := func(t *testing.T, given, family string, enabled bool) *record.User {
+		t.Helper()
+		userSeq++
+		seq := strconv.Itoa(userSeq)
 		u := &record.User{
 			Subject:    uuid.New().String(),
 			Enabled:    enabled,
-			Email:      prefix + "_" + strings.ToLower(given) + "_" + fake.LetterN(5) + "@example.com",
-			Username:   prefix + "_" + strings.ToLower(given) + "_" + fake.LetterN(4),
+			Email:      prefix + "_" + strings.ToLower(given) + "_" + seq + "@example.com",
+			Username:   prefix + "_" + strings.ToLower(given) + "_" + seq,
 			GivenName:  given,
 			FamilyName: family,
 		}
@@ -69,7 +74,8 @@ func TestGetPermissionHoldersPaginated(t *testing.T) {
 		return u
 	}
 
-	newNamedGroup := func(ident, desc string) *record.Group {
+	newNamedGroup := func(t *testing.T, ident, desc string) *record.Group {
+		t.Helper()
 		g := &record.Group{
 			GroupIdentifier: prefix + "_" + ident,
 			Description:     desc,
@@ -106,19 +112,19 @@ func TestGetPermissionHoldersPaginated(t *testing.T) {
 	//    - roleAlpha via groupAlpha AND roleAlpha via groupBeta AND roleBeta via groupAlpha
 	// 2. Bo: disabled, holds targetPerm ONLY via groupAlpha (group's own + roleAlpha + roleBeta)
 	// 3. Cora: holds targetPerm directly only
-	userAna := newNamedUser("Ana", "Silva", true)
-	userBo := newNamedUser("Bo", "Lee", false)
-	userCora := newNamedUser("Cora", "Diaz", true)
-	userOther := newNamedUser("Zed", "Other", true)
+	userAna := newNamedUser(t, "Ana", "Silva", true)
+	userBo := newNamedUser(t, "Bo", "Lee", false)
+	userCora := newNamedUser(t, "Cora", "Diaz", true)
+	userOther := newNamedUser(t, "Zed", "Other", true)
 
 	// Groups (sorted by group_identifier ASC, id ASC):
 	// 1. a_alpha: holds targetPerm directly AND through roleAlpha AND roleBeta
 	// 2. b_beta: holds targetPerm through roleAlpha only
 	// 3. c_empty: has NO members at all, holds targetPerm directly AND through roleBeta
-	groupAlpha := newNamedGroup("a_alpha", "Alpha team")
-	groupBeta := newNamedGroup("b_beta", "Beta team")
-	groupEmpty := newNamedGroup("c_empty", "Empty team")
-	groupOther := newNamedGroup("z_other", "Unrelated group")
+	groupAlpha := newNamedGroup(t, "a_alpha", "Alpha team")
+	groupBeta := newNamedGroup(t, "b_beta", "Beta team")
+	groupEmpty := newNamedGroup(t, "c_empty", "Empty team")
+	groupOther := newNamedGroup(t, "z_other", "Unrelated group")
 
 	// Clients (sorted by client_identifier ASC, id ASC):
 	// 1. a_disabled_public: disabled + public (direct)
@@ -345,13 +351,13 @@ func TestGetPermissionHoldersPaginated(t *testing.T) {
 	})
 
 	t.Run("user and group with colliding numeric IDs stay separate holders with separate routes", func(t *testing.T) {
-		u := newNamedUser("Collide", "User", true)
-		g := newNamedGroup("collide_group", "Collide group")
-		for u.ID != g.ID {
+		u := newNamedUser(t, "Collide", "User", true)
+		g := newNamedGroup(t, "collide_group", "Collide group")
+		for step := 1; u.ID != g.ID; step++ {
 			if u.ID < g.ID {
-				u = newNamedUser("Collide", "User", true)
+				u = newNamedUser(t, "Collide", "User", true)
 			} else {
-				g = newNamedGroup("collide_group_"+fake.LetterN(4), "Collide group")
+				g = newNamedGroup(t, "collide_group_"+strconv.Itoa(step), "Collide group")
 			}
 		}
 		require.Equal(t, u.ID, g.ID)

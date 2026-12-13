@@ -5327,7 +5327,10 @@ paths:
       tags: [Clients]
       summary: Create client
       description: |
-        Create a new OAuth2/OIDC client
+        Create a new OAuth2/OIDC client.
+
+        `allowRememberedBrowser` is optional and defaults to `true` when omitted or null; send
+        `false` to opt the client out.
 
         A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
         401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
@@ -5366,8 +5369,9 @@ paths:
       summary: Get client
       description: |
         Get client details by ID, along with `globalSettings`, the installation's defaults that
-        the client can inherit, and `callerCan`, which reports which guarded actions on this
-        client the administrative policy lets the caller take.
+        the client can inherit and the deployment's `rememberBrowserEnabled` switch, and
+        `callerCan`, which reports which guarded actions on this client the administrative policy
+        lets the caller take.
 
         The response carries no client secret: read it from `getClientSecret`.
         `administrativeScopesAllowed` says whether the client may request the administrative
@@ -5404,11 +5408,13 @@ paths:
 
         Writes only the general settings fields (`clientIdentifier`, `description`, `websiteUrl`,
         `privacyPolicyUrl`, `termsOfServiceUrl`, `displayName`, `enabled`, `consentRequired`,
-        `rememberConsent`, `showLogo`, `showDisplayName`, `showDescription`, `showWebsiteUrl`, and
-        `defaultAcrLevel`) onto the current client record, preserving concurrent edits made through
-        other client sections and returning the client settings as saved. Redirect URIs, sign-out
-        redirect URIs, and web origins are read separately and may reflect later changes. Two
-        overlapping saves to the same general settings field leave the last write committed.
+        `rememberConsent`, `showLogo`, `showDisplayName`, `showDescription`, `showWebsiteUrl`,
+        `defaultAcrLevel`, and `allowRememberedBrowser`) onto the current client record, preserving
+        concurrent edits made through other client sections and returning the client settings as
+        saved. Redirect URIs, sign-out redirect URIs, and web origins are read separately and may
+        reflect later changes. Two overlapping saves to the same general settings field leave the
+        last write committed. Omitting `allowRememberedBrowser` or sending null preserves the
+        stored value.
 
         A nonblank `defaultAcrLevel` requires the authorization code flow to be enabled on the
         client when this save writes. If the flow is off — including when another save turned it off
@@ -7444,6 +7450,63 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/UnauthorizedStepUp'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/admin/settings/remember-browser:
+    get:
+      tags: [Settings]
+      summary: Get remembered-browser settings
+      description: |
+        Get the saved remembered-browser policy: the deployment switch and the configured maximum
+        lifetime in whole days. Saving this policy leaves sign-in prompts unchanged.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
+        `authserver:manage`, or `authserver:read-settings`.
+      operationId: getSettingsRememberBrowser
+      responses:
+        '200':
+          description: Remembered-browser settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettingsRememberBrowserResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    put:
+      tags: [Settings]
+      summary: Update remembered-browser settings
+      description: |
+        Replace the saved remembered-browser policy. Saving this policy leaves sign-in prompts
+        unchanged. Both `enabled` and `lifetimeDays` are required. A request without either field,
+        with either field `null`, or with `lifetimeDays` outside 1 to 90 inclusive (even when
+        `enabled` is `false`) is refused with `400`.
+
+        Requires a token with `authserver:manage-settings` or `authserver:manage`.
+      operationId: updateSettingsRememberBrowser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateSettingsRememberBrowserRequest'
+      responses:
+        '200':
+          description: Settings updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettingsRememberBrowserResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':
@@ -12912,6 +12975,13 @@ components:
             "default" follows the global setting of the same name.
         defaultAcrLevel:
           type: string
+        allowRememberedBrowser:
+          type: boolean
+          description: >-
+            The client's stored participation choice in the deployment's remembered-browser policy.
+            Clients created through the Admin API default to true unless opted out at creation;
+            clients created through dynamic client registration start at false. Changing the global
+            remembered-browser switch does not change this stored choice.
         redirectURIs:
           type: array
           nullable: true
@@ -12975,6 +13045,7 @@ components:
         - includeOpenIDConnectClaimsInAccessToken
         - includeOpenIDConnectClaimsInIdToken
         - defaultAcrLevel
+        - allowRememberedBrowser
         - redirectURIs
         - postLogoutRedirectURIs
         - webOrigins
@@ -13030,7 +13101,7 @@ components:
 
     ClientGlobalSettingsResponse:
       type: object
-      description: Installation defaults a client can inherit
+      description: Installation defaults a client can inherit and the global remembered-browser switch
       properties:
         pkceRequired:
           type: boolean
@@ -13051,6 +13122,9 @@ components:
           type: boolean
         includeOpenIDConnectClaimsInIdToken:
           type: boolean
+        rememberBrowserEnabled:
+          type: boolean
+          description: Whether remembering a browser is enabled globally for the deployment
       required:
         - pkceRequired
         - implicitFlowEnabled
@@ -13060,6 +13134,7 @@ components:
         - refreshTokenOfflineMaxLifetimeInSeconds
         - includeOpenIDConnectClaimsInAccessToken
         - includeOpenIDConnectClaimsInIdToken
+        - rememberBrowserEnabled
 
     ClientCallerCanResponse:
       type: object
@@ -13146,6 +13221,12 @@ components:
           type: boolean
         clientCredentialsEnabled:
           type: boolean
+        allowRememberedBrowser:
+          type: boolean
+          nullable: true
+          description: >-
+            Optional. Whether this client allows remembered browsers. Omitting the field or sending
+            null defaults to true; send false to opt out at creation.
 
     CreateClientResponse:
       type: object
@@ -13209,6 +13290,13 @@ components:
           description: When true, the client website URL is displayed on sign-in and consent screens
         defaultAcrLevel:
           type: string
+        allowRememberedBrowser:
+          type: boolean
+          nullable: true
+          description: >-
+            Optional. Whether this client allows remembered browsers. Omitting the field or sending
+            null keeps the stored value. Can be updated regardless of client type, enabled flows,
+            default ACR level, or the global remembered-browser switch.
 
     UpdateClientAuthenticationRequest:
       type: object
@@ -14085,6 +14173,38 @@ components:
         - keepSignedIn
         - keepSignedInIdleTimeoutInSeconds
         - keepSignedInMaxLifetimeInSeconds
+
+    SettingsRememberBrowserResponse:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+          description: Saved deployment switch for the remembered-browser policy.
+        lifetimeDays:
+          type: integer
+          description: Configured maximum remembered-browser lifetime, from 1 to 90 whole days.
+          minimum: 1
+          maximum: 90
+      required:
+        - enabled
+        - lifetimeDays
+
+    UpdateSettingsRememberBrowserRequest:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+          description: Saved deployment switch for the remembered-browser policy.
+        lifetimeDays:
+          type: integer
+          description: >-
+            Configured maximum remembered-browser lifetime, from 1 to 90 whole days. Validated even
+            when `enabled` is `false`.
+          minimum: 1
+          maximum: 90
+      required:
+        - enabled
+        - lifetimeDays
 
     GetEmailTemplatesResponse:
       type: object

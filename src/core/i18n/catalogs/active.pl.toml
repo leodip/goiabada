@@ -3084,6 +3084,9 @@
 "handler.settings_sessions.keep_signed_in_idle_timeout_above_max_lifetime" = "Limit bezczynności przy utrzymaniu zalogowania nie może być dłuższy niż maksymalny czas życia przy utrzymaniu zalogowania."
 "handler.settings_sessions.keep_signed_in_idle_timeout_below_regular" = "Limit bezczynności przy utrzymaniu zalogowania nie może być krótszy niż limit bezczynności."
 "handler.settings_sessions.keep_signed_in_max_lifetime_below_regular" = "Maksymalny czas życia przy utrzymaniu zalogowania nie może być krótszy niż maksymalny czas życia."
+"handler.settings_remember_browser.enabled_required" = "Wybierz, czy zezwolić na zapamiętywanie przeglądarki."
+"handler.settings_remember_browser.lifetime_days_required" = "Podaj, przez ile dni przeglądarka ma być zapamiętana."
+"handler.settings_remember_browser.lifetime_days_out_of_range" = "Czas zapamiętania przeglądarki musi wynosić od {{.min}} do {{.max}} dni."
 
 "handler.settings_tokens.token_expiration_not_positive" = "Czas życia tokenu musi być większy od zera."
 "handler.settings_tokens.token_expiration_too_large" = "Czas życia tokenu może wynosić do {{.max}} sekund."

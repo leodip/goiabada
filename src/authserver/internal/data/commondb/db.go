@@ -420,7 +420,13 @@ func (d *Database) runTransactionOnce(ctx context.Context, settleWhateverTheStop
 }
 
 // deadlock consults the dialect's classifier, treating none as "nothing is a deadlock".
+// Sanitized errors from remembered-browser operations preserve deadlock classification without
+// retaining sensitive driver error text (#1169 decision 7).
 func (d *Database) deadlock(err error) bool {
+	var sanitized *sanitizedSQLError
+	if errors.As(err, &sanitized) && sanitized.deadlock {
+		return true
+	}
 	return d.IsDeadlock != nil && d.IsDeadlock(err)
 }
 

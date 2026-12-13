@@ -268,6 +268,10 @@ func (r *runner) writeSeedRows(ctx context.Context, tx *sql.Tx, values seedValue
 		// A confidential client always remembers consent, and its row says so, as migration
 		// 000080 sets it on an upgraded installation (#711 decision 4).
 		RememberConsent: true,
+		// A freshly seeded admin console defaults to allowing remembered browsers; upgraded
+		// deployments stay strict (false) through migration 000110 until an administrator opts in
+		// (#1168 decision 2).
+		AllowRememberedBrowser: true,
 	}
 	if err := r.db.CreateClient(ctx, tx, client); err != nil {
 		return err
@@ -453,6 +457,10 @@ func (r *runner) writeSeedRows(ctx context.Context, tx *sql.Tx, values seedValue
 		// installation equal to its regular lifetimes (#1107 decision 4).
 		KeepSignedInIdleTimeoutInSeconds: 604800,  // 7 days
 		KeepSignedInMaxLifetimeInSeconds: 2592000, // 30 days
+		// Remembered-browser policy: enabled with a 30-day lifetime; migration 000110 backfills
+		// existing deployments to the same values (#1168 decision 2).
+		RememberBrowserEnabled:      true,
+		RememberBrowserLifetimeDays: 30,
 		// Users may delete their own account; migration 000083 gives an existing installation the
 		// same (#783 decision 5).
 		AccountDeletionEnabled:                  true,

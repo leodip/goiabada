@@ -48,6 +48,65 @@ func TestAPIClientCreate_Success(t *testing.T) {
 	// values the Tokens tab offers; the ID token choice was answered "" (#562).
 	assert.Equal(t, "default", client["includeOpenIDConnectClaimsInAccessToken"])
 	assert.Equal(t, "default", client["includeOpenIDConnectClaimsInIdToken"])
+	assert.Equal(t, true, client["allowRememberedBrowser"])
+
+	stored, err := database.GetClientByClientIdentifier(context.Background(), nil, ident)
+	require.NoError(t, err)
+	require.NotNil(t, stored)
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, stored.ID) })
+	assert.True(t, stored.AllowRememberedBrowser,
+		"new clients created through the Admin API must default allow_remembered_browser to true (#1168)")
+}
+
+func TestAPIClientCreate_AllowRememberedBrowserOverrideAndAudit(t *testing.T) {
+	requireDatabaseAuditLogs(t)
+	accessToken, adminClient := createAdminClientWithToken(t)
+
+	ident := "client-rb-off-" + strings.ToLower(fake.LetterN(8))
+	resp, requestID := sendAdmin(t, accessToken, http.MethodPost, "/api/v1/admin/clients", map[string]any{
+		"clientIdentifier":         ident,
+		"description":              "Opted out at creation",
+		"authorizationCodeEnabled": true,
+		"allowRememberedBrowser":   false,
+	})
+	defer func() { _ = resp.Body.Close() }()
+	require.Equal(t, http.StatusCreated, resp.StatusCode)
+
+	var created struct {
+		Client map[string]any `json:"client"`
+	}
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&created))
+	assert.Equal(t, false, created.Client["allowRememberedBrowser"])
+
+	stored, err := database.GetClientByClientIdentifier(context.Background(), nil, ident)
+	require.NoError(t, err)
+	require.NotNil(t, stored)
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, stored.ID) })
+	assert.False(t, stored.AllowRememberedBrowser)
+
+	// Verify list response also carries allowRememberedBrowser=false for this client.
+	listResp := makeAPIRequest(t, http.MethodGet, appConfig.AuthServer.BaseURL+"/api/v1/admin/clients", accessToken, nil)
+	defer func() { _ = listResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, listResp.StatusCode)
+	var listBody struct {
+		Clients []map[string]any `json:"clients"`
+	}
+	require.NoError(t, json.NewDecoder(listResp.Body).Decode(&listBody))
+	found := false
+	for _, c := range listBody.Clients {
+		if c["clientIdentifier"] == ident {
+			found = true
+			assert.Equal(t, false, c["allowRememberedBrowser"])
+		}
+	}
+	assert.True(t, found, "created client must appear in GET /api/v1/admin/clients")
+
+	assert.Equal(t, []map[string]any{{
+		"client_id":                float64(stored.ID),
+		"client_identifier":        ident,
+		"allow_remembered_browser": false,
+		"logged_in_user":           adminClient.ClientIdentifier,
+	}}, auditRows(t, accessToken, "created_client", requestID))
 }
 
 func TestAPIClientCreate_Validation(t *testing.T) {

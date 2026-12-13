@@ -434,7 +434,8 @@ without overwriting concurrent edits committed in other sections:
 - **Per-attempt build and field ownership:** Each attempt clones the locked row and applies only
   the section's immutable validated inputs (`clientSettingsSave` for identifier, description,
   website/privacy/terms URLs, display name, enabled, consent required, optional Remember consent,
-  four display switches and applicable `defaultAcrLevel`; `clientOAuth2FlowsSave` for authorization
+  four display switches, applicable `defaultAcrLevel` and optional `allowRememberedBrowser`, where
+  omitted or `null` preserves the locked row's choice; `clientOAuth2FlowsSave` for authorization
   code, client credentials and nullable PKCE, implicit and ROPC overrides; `clientTokensSave` for
   token lifetime, offline idle/max lifetimes and both claim-inclusion settings;
   `clientAuthenticationSave` for public/confidential mode and newly encrypted secret, or clearing
@@ -465,6 +466,25 @@ without overwriting concurrent edits committed in other sections:
   `client_section_overlap_test.go` proves deterministic cross-section overlap across all four
   sections and the locked ACR refusal on all four engines, beside `client_test.go`'s
   `TestAcquireClientRow_MakesALaterReadSeeAConcurrentCommit`.
+
+**Remembered-browser policy saves and atomic entry effects (#1168, #1169).**
+`HandleSettingsRememberBrowserPut` persists `remember_browser_enabled` and
+`remember_browser_lifetime_days` through `apihandlers.saveSettingsSectionInTx`, taking
+`AcquireSettingsRow` before reading and updating the row so concurrent saves of other sections
+survive, running `rememberedbrowser.ApplyPolicyTransitionTx` in that same database transaction so
+policy writes and remembered-browser storage effects commit or roll back together (with no
+after-commit revocation window), and emitting `updated_remember_browser_settings` once after commit
+with the committed attempt's locked `old` and `new` values:
+
+- Switching `remember_browser_enabled` off physically deletes all `remembered_browsers` rows
+  (leaving `user_sessions` untouched) so a later re-enable cannot revive them.
+- Shortening `remember_browser_lifetime_days` while enabled permanently caps every surviving entry's
+  deadline to the lesser of its existing deadline and its original creation time plus the new
+  lifetime in elapsed 24-hour days.
+- Increasing `remember_browser_lifetime_days`, re-enabling, or saving while already disabled issues
+  no write to `remembered_browsers` and never extends or revives an entry.
+- A client-level `allow_remembered_browser` change on `HandleClientUpdatePut` (under
+  `AcquireManagePermissionRow` then `AcquireClientRow`) affects only that client's eligibility.
 
 ## Stored secrets and the re-encryption sweep
 
@@ -588,6 +608,171 @@ single-version endpoint (`HandleLegalDocumentVersionGet`) — load it through
 `GetLegalDocumentVersion` one version at a time. A document's unpublished draft
 (`legal_documents.draft_markdown`) is still read with `record.LegalDocument`, because
 `UpdateLegalDocument` writes `draft_markdown` back from the record.
+
+## Remembered browsers
+
+Remembered-browser persistence is currently dormant (#1169 decisions 1, 3 and 7). Migration
+`000111` adds `remembered_browsers` and the nullable `user_sessions.remembered_browser_management_id`
+column on all four engines with a paired `.down.sql` that removes only the table and column while
+preserving existing `user_sessions` rows. Version `000110` is reserved for #1168's policy
+migration: never deploy `000111` without `000110`, because a database already at `000111` skips an
+earlier migration added afterwards.
+
+- **Table shape and cascade:** `remembered_browsers` holds a numeric primary key (`id`), an owning
+  `user_id` foreign key with `ON DELETE CASCADE`, a globally unique `secret_hash` (64 lowercase
+  ASCII hex characters, the SHA-256 of the canonical cookie secret text; `idx_remembered_browsers_secret_hash`),
+  a separate globally unique `management_id` (32 lowercase ASCII hex characters encoding 16 random
+  bytes; `idx_remembered_browsers_management_id`), bounded display labels `browser_name` (256 bytes)
+  and `browser_os` (64 bytes) matching `useragent.Labels`, UTC microsecond `created_at`, nullable
+  `last_used_at` and `expires_at`, and both user generation snapshots (`auth_state_generation`,
+  `otp_config_generation`). `idx_remembered_browsers_user_id_created_at_id` indexes
+  `(user_id, created_at, id)` and `idx_remembered_browsers_expires_at` indexes `expires_at`. No raw
+  user agent, device ID, fingerprint, or IP address is stored. Because `secret_hash` is a SHA-256
+  digest rather than AES ciphertext, it stays off `aesProtectedColumns`.
+- **Private digest storage and safe reads:** `record.RememberedBrowserSecretHash` keeps digest bytes
+  unexported, redacts to `[redacted]` across formatting and `slog`, refuses text/JSON/gob
+  marshaling, and implements `driver.Valuer` for SQL binding. `record.RememberedBrowser` omits
+  `secret_hash`, and every read (`GetRememberedBrowserByID`, `GetRememberedBrowserByManagementID`,
+  `GetRememberedBrowserBySecretHash`, `GetRememberedBrowserBySecretHashForUpdate`,
+  `GetRememberedBrowsersByUserID`, `GetRememberedBrowsersByUserIDForUpdate`) selects only the ten
+  safe columns (`TestRecordMapping_EveryRecordMatchesItsTagsOnEveryEngine` holds all four engines
+  to this).
+  Owner list reads order rows newest creation first, then highest numeric key on ties
+  (`ORDER BY created_at DESC, id DESC`), matching `idx_remembered_browsers_user_id_created_at_id`.
+  Noncanonical `management_id` lookups return `(nil, nil)` before touching the database; SQL Server
+  also checks `DATALENGTH` on `management_id` and `secret_hash` lookups to defeat trailing-space
+  padding.
+- **Lock order and shared policy reads:** Participating remembered-browser operations take only the
+  locks they need in one order (#1169 decisions 7 and 10): existing administrator permission lock
+  when applicable (`AcquireManagePermissionRow`) → involved users in ascending ID order
+  (`GetUserByIDForUpdate`, even when no OTP claim is carried) → settings
+  (`GetSettingsByIDForShare`) → client (`GetClientByIDForPolicyShare`) → exact entry or owner set
+  (`GetRememberedBrowserBySecretHashForUpdate`, `GetRememberedBrowsersByUserIDForUpdate`, or
+  delete) → replaced or reused session (`AcquireUserSessionRow`). `rememberedbrowser.AcquireLocksTx`
+  performs the users → settings → client acquisition inside the caller's transaction, deduplicating
+  and sorting user IDs ascending and rechecking any claimed `OTPClaim` against the locked user row
+  before taking settings or client locks. Both `GetSettingsByIDForShare` and
+  `GetClientByIDForPolicyShare` take transaction-held non-mutating shared locks (`FOR SHARE` on
+  MySQL and PostgreSQL, `WITH (REPEATABLEREAD, ROWLOCK)` on SQL Server, plain read on SQLite):
+  concurrent shared readers do not wait for each other, `settings.updated_at` and
+  `clients.updated_at` stay unchanged, exclusive writers (`AcquireSettingsRow`/`UpdateSettings`,
+  `AcquireClientRow`/`UpdateClient`, `SetClientIdentifier`, `DeleteClient`) block through commit
+  even under SQL Server `READ_COMMITTED_SNAPSHOT`, and MySQL's `REPEATABLE READ` snapshot stays
+  unfixed across waits so later reads see commits made during the wait
+  (`remembered_browser_locks_test.go`). Ordinary authorization code issuance keeps
+  `GetClientByIDForShare` (`FOR KEY SHARE` on PostgreSQL) so it does not wait behind non-key client
+  saves. Policy saves take the exclusive settings lock (`AcquireSettingsRow`) and modify
+  `remembered_browsers` without taking user locks.
+- **Opt-in confirmation, #1172 dual-owner locking, and OTP recheck before mutation:** Before
+  opening a participating opt-in transaction, `rememberedbrowser.DiscoverPredecessorHint` reads any
+  presented cookie digest outside locks only as a hint. At the start of each transaction attempt in
+  #1172 (before ordinary reads or session locks), the caller passes `hint.LockUserIDs(userID)` and
+  its `OTPClaim` to `AcquireLocksTx`, locking both owners in ascending ID order when replacing
+  across accounts and failing with `otpcredential.ErrAuthenticatorRemoved` before locking settings,
+  client, entries, or sessions if the signing-in user's authenticator was removed or replaced. Next,
+  still before any replaced or reused session lock (`AcquireUserSessionRow`), the caller invokes
+  `rememberedbrowser.AcquireOptInEntriesTx`, which locks any recognized predecessor row via
+  `GetRememberedBrowserBySecretHashForUpdate` (`FOR UPDATE` on MySQL and PostgreSQL,
+  `WITH (UPDLOCK, ROWLOCK)` plus `DATALENGTH` on SQL Server, plain `SELECT` on SQLite) and the new
+  owner's rows via `GetRememberedBrowsersByUserIDForUpdate` so a waiting transaction sees concurrent
+  forgets, rotations, and shortened expiries even on MySQL `REPEATABLE READ` and SQL Server
+  `READ_COMMITTED_SNAPSHOT`. Only after all waits pass (including any `AcquireUserSessionRow` wait)
+  does the caller sample time once and call `rememberedbrowser.ConfirmOptInTx` in the same
+  transaction as its session write. `ConfirmOptInTx` requires `locks.Settings` and `locks.Client`,
+  derives the current policy and client permission from those locked rows (with request-level policy
+  and client flags acting only as further restrictions), revalidates password proof freshness
+  against `ceremony.PasswordProofMaxAge` and the locked predecessor, calculates stale pruning, cap
+  eviction (`created_at ASC, id ASC`, never `last_used_at`, leaving at most
+  `MaxActiveEntriesPerUser` (10) active rows), and deadlines against that post-wait instant before
+  making any database mutation, declining with zero deletes and zero inserts if the predecessor
+  disappeared, changed identity, or expired during a wait, and otherwise rotating, pruning,
+  evicting, and inserting atomically with the caller's session write
+  (`remembered_browser_optin_test.go`). If a post-commit browser save fails after the binding
+  transaction committed, `rememberedbrowser.CleanupUnissuedEntry` runs a separate owner-locked
+  transaction deleting only `(userID, newManagementID)` while leaving previously committed removals
+  effective.
+- **Skip confirmation, #1172 ordered acquisition in `StartNewUserSession` and `bindUserSession`,
+  and monotonic post-save last use:** `rememberedbrowser.SelectSkipCandidate` performs read-only
+  selection (`GetRememberedBrowserBySecretHash`, `GetUserByID`) and returns an opaque,
+  non-authorizing `SkipReference` without locking or writing. At the start of every participating
+  `StartNewUserSession` and `bindUserSession` attempt in #1172 — before any ordinary read or
+  `AcquireUserSessionRow` — the caller acquires `users` (`GetUserByIDForUpdate`, even without an
+  `OTPClaim`) → `settings` (`GetSettingsByIDForShare`) → `client` (`GetClientByIDForPolicyShare`)
+  via `AcquireLocksTx`, then locks the exact entry row via `AcquireEntryLockTx`
+  (`GetRememberedBrowserBySecretHashForUpdate`), and only then acquires any replaced or reused
+  session row via `AcquireUserSessionRow`. Keeping all reads before `AcquireUserSessionRow` as
+  current locking reads prevents an early MySQL snapshot and keeps entry locks ahead of session
+  locks; after any session lock wait completes, the caller samples the clock and runs
+  `ConfirmNewSkipTx` (binding new sessions via `CreateUserSession` or existing owned sessions via
+  `BindSessionAssociationTx`, refusing stale or foreign sessions) or `ConfirmSkipReuseTx` (matching
+  a live owned marked session, active entry, and cookie without touching `last_used_at`) inside the
+  same transaction — both requiring `locks.Settings` and `locks.Client` and deriving current policy
+  and client permission from those locked rows (with request-level inputs acting only as further
+  restrictions) — so confirmation and binding commit or roll back together
+  (`remembered_browser_skip_test.go`). After the binding transaction commits and the browser
+  session save succeeds for a confirmed new skip, `PublishSkipLastUse` runs
+  `RecordRememberedBrowserLastUsedAt` in a separate transaction: one conditional `UPDATE` matching
+  `user_id`, exact `management_id` (plus `DATALENGTH` on SQL Server), and
+  `(last_used_at IS NULL OR last_used_at < ?)` on MySQL, PostgreSQL, and SQL Server, and an
+  in-transaction read-then-update at UTC microsecond precision on SQLite. Because `last_used_at`
+  advances only monotonically without touching `expires_at` or inserting rows, out-of-order reports
+  never regress it and a concurrent or earlier forget never resurrects the row.
+- **Owner-scoped revocation:** `DeleteRememberedBrowserByUserIDAndManagementID` rejects
+  noncanonical management IDs before touching the database, compares `DATALENGTH` on SQL Server,
+  and reports whether a row was deleted; `DeleteRememberedBrowsersByUserID` deletes every row for
+  the owner and returns the deleted count. `rememberedbrowser.ForgetOne`/`ForgetOneTx` and
+  `ForgetAll`/`ForgetAllTx` lock the owner (`GetUserByIDForUpdate`) and physically delete matching
+  rows (active and stale alike) without locking or terminating `user_sessions`, returning safe
+  committed change outcomes (`remembered_browser_manage_test.go`).
+- **Atomic policy transitions:** `DeleteAllRememberedBrowsers`
+  and `CapRememberedBrowserExpiries` require a caller-owned transaction and run under the exclusive
+  settings row lock (`AcquireSettingsRow`) without taking user locks (#1169 decisions 1, 4 and 7).
+  `CapRememberedBrowserExpiries` runs one bulk `UPDATE` over timezone-naive UTC microsecond columns
+  on MySQL (`DATE_ADD(created_at, INTERVAL ? DAY)`), PostgreSQL
+  (`created_at + ($1 * INTERVAL '24 hours')`), and SQL Server (`DATEADD(day, @p1, created_at)`),
+  matching only rows where `expires_at` exceeds the new cap; on SQLite's single connection it reads
+  `(id, created_at, expires_at)` inside the transaction and writes exact UTC microsecond `time.Time`
+  values so SQLite's datetime functions cannot drop subsecond precision.
+  `rememberedbrowser.ApplyPolicyTransitionTx` takes the locked old and new `Policy` (each validated
+  to 1–90 elapsed 24-hour days) inside `HandleSettingsRememberBrowserPut`'s `AcquireSettingsRow`
+  transaction (`saveSettingsSectionInTx`) so the settings write and its remembered-browser effects
+  commit or roll back atomically: switching off deletes all rows while leaving `user_sessions`
+  untouched; shortening while enabled permanently caps each row's `expires_at` to
+  `min(expires_at, created_at + newDays*24h)` without ever increasing an earlier deadline;
+  increasing, re-enabling, saving while already disabled, and unrelated settings saves issue no
+  write and cannot revive entries; and only effective row changes populate a non-empty
+  `ChangeReason` and count in `PolicyTransitionResult` (`remembered_browser_policy_test.go`,
+  `handler_api_settings_remember_browser_test.go`, `api_settings_remember_browser_test.go`).
+- **Sanitized database errors:** Remembered-browser writes, reads, and session-association writes
+  pass SQL failures through `sanitizeRememberedBrowserError`, stripping raw driver text (including
+  duplicate-key values echoed by MySQL and SQL Server and PostgreSQL `PgError.Detail`) while
+  preserving `data.ErrUniqueViolation`, `RunInTransaction` deadlock retries, `context.Canceled`,
+  `context.DeadlineExceeded`, and `sql.ErrTxDone` classification; generic database operations keep
+  their existing error wrapping unchanged.
+- **Session association snapshot:** `user_sessions.remembered_browser_management_id` is a nullable
+  32-character snapshot with no foreign key or cascade so forgetting a remembered browser never
+  locks sessions and avoids SQL Server multi-path cascades; earlier sessions start `NULL`, deleting
+  a session leaves `remembered_browsers` intact, and dangling references grant nothing.
+  `RememberedBrowserManagementID` is tagged `dont-update` on `record.UserSession` so generic
+  `UpdateUserSession` leaves it untouched, and it stays out of API responses, exports, and audit
+  logs. After creation, only the transaction-required, owner-scoped narrow writers
+  `SetUserSessionRememberedBrowserManagementID` and `ClearUserSessionRememberedBrowserManagementID`
+  modify it (with a same-transaction existence check on MySQL when an idempotent write reports zero
+  changed rows).
+- **Claimed cleanup sweep:** `DeleteExpiredOrInvalidatedRememberedBrowsers` runs on the claimed
+  12-hour cleanup run (`cleanup.Worker`) before the settings read (#1169 decision 8). It deletes
+  rows expired at UTC microsecond precision (`expires_at <= now`, equality is expired) or whose
+  owning user no longer exists, is disabled, lacks an enrolled TOTP authenticator with a non-empty
+  encrypted secret, has an authenticator disabled by consecutive failures
+  (`otp_consecutive_failures >= record.OTPConsecutiveFailureLimit`), or has moved past the row's
+  `auth_state_generation` or `otp_config_generation` snapshot, matching `EvaluateEntryActive` and
+  leaving `user_sessions` (including dangling `remembered_browser_management_id` snapshots) and
+  rows refused only by an individual client untouched. MySQL (`OCTET_LENGTH`), PostgreSQL
+  (`OCTET_LENGTH`), and SQL Server (`DATALENGTH`) execute one `DELETE`; on SQLite's single
+  connection, invalidated rows are deleted via SQL and remaining `(id, expires_at)` rows are
+  compared at UTC microsecond precision in Go before batched deletion by `id` so SQLite text
+  timestamp formatting cannot misorder exact or subsecond cutoffs. Errors pass through
+  `sanitizeRememberedBrowserError` (`remembered_browser_sweep_test.go`).
 
 ## Schema golden files
 

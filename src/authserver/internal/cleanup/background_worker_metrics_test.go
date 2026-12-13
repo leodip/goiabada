@@ -60,6 +60,7 @@ func armEveryStep(mockDB *datamocks.Database) {
 	mockDB.On("DeleteDeadPreRegistrations", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 	mockDB.On("DeleteUnattachedBrandAssets", mock.Anything, mock.Anything, mock.Anything).Return(0, nil).Maybe()
 	mockDB.On("ClearLapsedPendingEmailChanges", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+	mockDB.On("DeleteExpiredOrInvalidatedRememberedBrowsers", mock.Anything, mock.Anything, mock.Anything).Return(int64(0), nil).Maybe()
 	mockDB.On("GetSettingsByID", mock.Anything, mock.Anything, int64(1)).Return(&record.Settings{
 		UserSessionIdleTimeoutInSeconds: 3600,
 		UserSessionMaxLifetimeInSeconds: 86400,
@@ -129,6 +130,10 @@ func TestWorker_PerformTask_ARunWithAFailedStepIsCountedFailed(t *testing.T) {
 			mockDB.On("DeleteCodesWithoutRefreshTokens", mock.Anything, mock.Anything, mock.Anything).
 				Return(errors.New("delete failed")).Once()
 		}, true},
+		{"the remembered-browser sweep fails", func(mockDB *datamocks.Database) {
+			mockDB.On("DeleteExpiredOrInvalidatedRememberedBrowsers", mock.Anything, mock.Anything, mock.Anything).
+				Return(int64(0), errors.New("delete failed")).Once()
+		}, true},
 		{"the audit-log sweep fails", func(mockDB *datamocks.Database) {
 			mockDB.On("DeleteOldAuditLogs", mock.Anything, mock.Anything, mock.Anything, auditLogDeleteBatchSize).
 				Return(0, errors.New("delete failed")).Once()
@@ -176,6 +181,10 @@ func TestWorker_PerformTask_ARunCutShortByShutdownIsCountedInterrupted(t *testin
 		{"between steps", func(mockDB *datamocks.Database, cancel context.CancelFunc) {
 			mockDB.On("DeleteExpiredRefreshTokens", mock.Anything, mock.Anything).
 				Run(func(mock.Arguments) { cancel() }).Return(nil).Once()
+		}},
+		{"during the remembered-browser sweep", func(mockDB *datamocks.Database, cancel context.CancelFunc) {
+			mockDB.On("DeleteExpiredOrInvalidatedRememberedBrowsers", mock.Anything, mock.Anything, mock.Anything).
+				Run(func(mock.Arguments) { cancel() }).Return(int64(0), nil).Once()
 		}},
 		{"inside the audit-log sweep, its last step", func(mockDB *datamocks.Database, cancel context.CancelFunc) {
 			mockDB.On("DeleteOldAuditLogs", mock.Anything, mock.Anything, mock.Anything, auditLogDeleteBatchSize).

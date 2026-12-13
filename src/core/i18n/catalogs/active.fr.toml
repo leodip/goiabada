@@ -3027,6 +3027,9 @@
 "handler.settings_sessions.keep_signed_in_idle_timeout_above_max_lifetime" = "Le délai d’inactivité en cas de maintien de connexion ne peut pas dépasser la durée maximale en cas de maintien de connexion."
 "handler.settings_sessions.keep_signed_in_idle_timeout_below_regular" = "Le délai d’inactivité en cas de maintien de connexion ne peut pas être inférieur au délai d’inactivité."
 "handler.settings_sessions.keep_signed_in_max_lifetime_below_regular" = "La durée maximale en cas de maintien de connexion ne peut pas être inférieure à la durée maximale."
+"handler.settings_remember_browser.enabled_required" = "Choisissez s’il est permis de mémoriser un navigateur."
+"handler.settings_remember_browser.lifetime_days_required" = "Indiquez pendant combien de jours un navigateur reste mémorisé."
+"handler.settings_remember_browser.lifetime_days_out_of_range" = "La durée de mémorisation d’un navigateur doit être comprise entre {{.min}} et {{.max}} jours."
 
 "handler.settings_tokens.token_expiration_not_positive" = "La durée de validité des tokens doit être supérieure à zéro."
 "handler.settings_tokens.token_expiration_too_large" = "La durée de validité des tokens ne peut pas dépasser {{.max}} secondes."

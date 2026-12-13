@@ -2,6 +2,7 @@ package adminclienthandlers
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -1003,5 +1004,60 @@ func TestHandleOAuth2FlowsPost_KeepsStoredFlowsOnAdminConsoleClient(t *testing.T
 				assert.True(t, bound.FieldByName("GlobalPKCERequired").Bool())
 			})
 		}
+	})
+}
+
+type stubCreateClientAPIClient struct {
+	sent *api.CreateClientRequest
+}
+
+func (s *stubCreateClientAPIClient) CreateClient(_ context.Context, _ string, request *api.CreateClientRequest) (*api.ClientResponse, error) {
+	s.sent = request
+	return &api.ClientResponse{ID: 9, ClientIdentifier: request.ClientIdentifier}, nil
+}
+
+// Console requests omit allowRememberedBrowser until a dedicated UI ships (#1168 decision 4), so
+// creating a client keeps the server default and editing one preserves its stored choice.
+func TestAdminClientConsoleWrites_OmitAllowRememberedBrowser(t *testing.T) {
+	t.Run("settings save omits allowRememberedBrowser from JSON wire body", func(t *testing.T) {
+		apiClient := &stubAdministrativeScopesAPIClient{
+			client: &api.ClientResponse{ID: 7, ClientIdentifier: "portal", Enabled: true},
+		}
+		rec := postSettings(t, apiClient, &stubHTTPHelper{}, url.Values{
+			"clientIdentifier":       {"portal"},
+			"enabled":                {"on"},
+			"allowRememberedBrowser": {"on"},
+		}, "")
+
+		require.Equal(t, http.StatusFound, rec.Code)
+		require.NotNil(t, apiClient.sentSettings)
+		raw, err := json.Marshal(apiClient.sentSettings)
+		require.NoError(t, err)
+		var decoded map[string]any
+		require.NoError(t, json.Unmarshal(raw, &decoded))
+		_, present := decoded["allowRememberedBrowser"]
+		assert.False(t, present, "console settings save must omit allowRememberedBrowser: %s", raw)
+	})
+
+	t.Run("client create omits allowRememberedBrowser from JSON wire body", func(t *testing.T) {
+		apiClient := &stubCreateClientAPIClient{}
+		req := handlertest.Request(http.MethodPost, "/admin/clients/new",
+			handlertest.WithAccessToken(),
+			handlertest.WithForm(url.Values{
+				"clientIdentifier":         {"new-portal"},
+				"authorizationCodeEnabled": {"on"},
+				"allowRememberedBrowser":   {"off"},
+			}))
+		rec := httptest.NewRecorder()
+		HandleNewPost(&stubHTTPHelper{}, apiClient, consoleBaseURL).ServeHTTP(rec, req)
+
+		require.Equal(t, http.StatusFound, rec.Code)
+		require.NotNil(t, apiClient.sent)
+		raw, err := json.Marshal(apiClient.sent)
+		require.NoError(t, err)
+		var decoded map[string]any
+		require.NoError(t, json.Unmarshal(raw, &decoded))
+		_, present := decoded["allowRememberedBrowser"]
+		assert.False(t, present, "console client create must omit allowRememberedBrowser: %s", raw)
 	})
 }

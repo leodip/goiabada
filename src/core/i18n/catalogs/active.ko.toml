@@ -3044,6 +3044,9 @@
 "handler.settings_sessions.keep_signed_in_idle_timeout_above_max_lifetime" = "로그인 유지 시 유휴 시간 제한은 로그인 유지 시 최대 수명보다 길 수 없습니다."
 "handler.settings_sessions.keep_signed_in_idle_timeout_below_regular" = "로그인 유지 시 유휴 시간 제한은 유휴 시간 제한보다 짧을 수 없습니다."
 "handler.settings_sessions.keep_signed_in_max_lifetime_below_regular" = "로그인 유지 시 최대 수명은 최대 수명보다 짧을 수 없습니다."
+"handler.settings_remember_browser.enabled_required" = "브라우저 기억을 허용할지 선택하세요."
+"handler.settings_remember_browser.lifetime_days_required" = "브라우저를 기억할 일수를 입력하세요."
+"handler.settings_remember_browser.lifetime_days_out_of_range" = "브라우저 기억 기간은 {{.min}}일에서 {{.max}}일 사이여야 합니다."
 
 "handler.settings_tokens.token_expiration_not_positive" = "토큰 수명은 0보다 커야 합니다."
 "handler.settings_tokens.token_expiration_too_large" = "토큰 수명은 {{.max}}초를 넘을 수 없습니다."

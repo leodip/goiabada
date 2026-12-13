@@ -3026,6 +3026,9 @@
 "handler.settings_sessions.keep_signed_in_idle_timeout_above_max_lifetime" = "El tiempo de inactividad con la sesión mantenida no puede superar la duración máxima con la sesión mantenida."
 "handler.settings_sessions.keep_signed_in_idle_timeout_below_regular" = "El tiempo de inactividad con la sesión mantenida no puede ser menor que el tiempo de inactividad."
 "handler.settings_sessions.keep_signed_in_max_lifetime_below_regular" = "La duración máxima con la sesión mantenida no puede ser menor que la duración máxima."
+"handler.settings_remember_browser.enabled_required" = "Elige si se permite recordar un navegador."
+"handler.settings_remember_browser.lifetime_days_required" = "Introduce cuántos días se recuerda un navegador."
+"handler.settings_remember_browser.lifetime_days_out_of_range" = "La duración para recordar el navegador debe estar entre {{.min}} y {{.max}} días."
 
 "handler.settings_tokens.token_expiration_not_positive" = "La duración de los tokens debe ser mayor que cero."
 "handler.settings_tokens.token_expiration_too_large" = "La duración de los tokens no puede superar los {{.max}} segundos."

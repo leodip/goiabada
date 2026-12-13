@@ -3011,6 +3011,9 @@
 "handler.settings_sessions.keep_signed_in_idle_timeout_above_max_lifetime" = "Batas waktu tidak aktif saat tetap masuk tidak boleh lebih lama dari masa berlaku maksimum saat tetap masuk."
 "handler.settings_sessions.keep_signed_in_idle_timeout_below_regular" = "Batas waktu tidak aktif saat tetap masuk tidak boleh lebih singkat dari batas waktu tidak aktif."
 "handler.settings_sessions.keep_signed_in_max_lifetime_below_regular" = "Masa berlaku maksimum saat tetap masuk tidak boleh lebih singkat dari masa berlaku maksimum."
+"handler.settings_remember_browser.enabled_required" = "Pilih apakah browser boleh diingat."
+"handler.settings_remember_browser.lifetime_days_required" = "Masukkan berapa hari browser tetap diingat."
+"handler.settings_remember_browser.lifetime_days_out_of_range" = "Masa berlaku ingat browser harus antara {{.min}} dan {{.max}} hari."
 
 "handler.settings_tokens.token_expiration_not_positive" = "Masa berlaku token harus lebih besar dari nol."
 "handler.settings_tokens.token_expiration_too_large" = "Masa berlaku token tidak boleh lebih dari {{.max}} detik."

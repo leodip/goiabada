@@ -149,6 +149,12 @@ type Database interface {
 	// one transaction at a time. Code issuance reads its client so before it inserts the code (#866).
 	// A transaction is required.
 	GetClientByIDForShare(ctx context.Context, tx *sql.Tx, clientID int64) (*record.Client, error)
+	// GetClientByIDForPolicyShare reads the client as last committed and holds a non-mutating
+	// shared lock on its row until the transaction ends, blocking non-key client saves
+	// (AcquireClientRow, UpdateClient) as well as renames and deletions on every multi-connection
+	// engine (#1169 decision 7). Concurrent shared policy readers do not wait for each other;
+	// SQLite's is a plain read on its single connection. A transaction is required.
+	GetClientByIDForPolicyShare(ctx context.Context, tx *sql.Tx, clientID int64) (*record.Client, error)
 	GetClientsByIDs(ctx context.Context, tx *sql.Tx, clientIDs []int64) ([]record.Client, error)
 	GetClientByClientIdentifier(ctx context.Context, tx *sql.Tx, clientIdentifier string) (*record.Client, error)
 	GetAllClients(ctx context.Context, tx *sql.Tx) ([]record.Client, error)
@@ -618,6 +624,14 @@ type Database interface {
 	// before the read even runs.
 	AcquireSettingsRow(ctx context.Context, tx *sql.Tx, settingsID int64) error
 	GetSettingsByID(ctx context.Context, tx *sql.Tx, settingsID int64) (*record.Settings, error)
+	// GetSettingsByIDForShare reads the settings row as last committed and holds a non-mutating
+	// shared lock on it for the rest of the caller's transaction (#1169 decision 7). Writers
+	// (AcquireSettingsRow, UpdateSettings) wait for this transaction to end, and this read waits
+	// for theirs and answers what they committed, without touching settings.updated_at or
+	// serializing concurrent shared readers on multi-connection engines (including SQL Server with
+	// READ_COMMITTED_SNAPSHOT on). On SQLite, whose statement is a plain read, the pool's single
+	// connection runs one transaction at a time. A transaction is required.
+	GetSettingsByIDForShare(ctx context.Context, tx *sql.Tx, settingsID int64) (*record.Settings, error)
 	// TryClaimCleanupRun atomically claims the next background cleanup run via a
 	// conditional update on settings.last_cleanup_at, and reports whether this
 	// caller won it. claimableBefore is the cutoff (pass now minus the interval).
@@ -936,6 +950,79 @@ type Database interface {
 	// becomes level2_optional, and auth_time becomes password_auth_time. One statement, so it
 	// reads each row as it writes it and never writes back a copy read earlier (#542).
 	LowerUserSessionsToPassword(ctx context.Context, tx *sql.Tx, userID int64, passwordMethods string) error
+	// SetUserSessionRememberedBrowserManagementID records the opaque 32-character remembered-browser
+	// management ID snapshot on one session owned by userID inside tx, reporting whether an owned
+	// session row matched (#1169 decision 3). Narrow because UpdateUserSession leaves
+	// remembered_browser_management_id untouched (dont-update). Requires a non-nil tx, positive
+	// session and user IDs, and a canonical 32-character lowercase hex management ID.
+	SetUserSessionRememberedBrowserManagementID(ctx context.Context, tx *sql.Tx, userSessionID int64, userID int64, managementID string) (bool, error)
+	// ClearUserSessionRememberedBrowserManagementID clears the remembered-browser management ID
+	// snapshot to NULL on one session owned by userID inside tx, reporting whether an owned session
+	// row matched (#1169 decision 3). Narrow because UpdateUserSession leaves
+	// remembered_browser_management_id untouched (dont-update). Requires a non-nil tx and positive
+	// session and user IDs.
+	ClearUserSessionRememberedBrowserManagementID(ctx context.Context, tx *sql.Tx, userSessionID int64, userID int64) (bool, error)
+
+	// Remembered browsers (#1169 decision 3): revocable, time-limited browser entries keyed by
+	// globally unique secret_hash (private SHA-256 digest of the canonical cookie secret) and
+	// globally unique opaque 32-character management_id. Safe record reads omit secret_hash so
+	// digests never leave storage, and SQL errors from these operations strip driver details
+	// (including duplicate-key values) while preserving classification (#1169 decision 7).
+	CreateRememberedBrowser(ctx context.Context, tx *sql.Tx, entry *record.RememberedBrowser, secretHash record.RememberedBrowserSecretHash) error
+	GetRememberedBrowserByID(ctx context.Context, tx *sql.Tx, rememberedBrowserID int64) (*record.RememberedBrowser, error)
+	GetRememberedBrowserByManagementID(ctx context.Context, tx *sql.Tx, managementID string) (*record.RememberedBrowser, error)
+	GetRememberedBrowserBySecretHash(ctx context.Context, tx *sql.Tx, secretHash record.RememberedBrowserSecretHash) (*record.RememberedBrowser, error)
+	// GetRememberedBrowserBySecretHashForUpdate reads the remembered_browsers row matching
+	// secretHash as currently committed under a row lock on multi-connection engines so a MySQL
+	// REPEATABLE READ transaction still sees commits made while waiting on earlier locks (#1169
+	// decisions 5 and 7). A transaction and non-zero secretHash are required, and secret_hash is
+	// never projected back into Go.
+	GetRememberedBrowserBySecretHashForUpdate(ctx context.Context, tx *sql.Tx, secretHash record.RememberedBrowserSecretHash) (*record.RememberedBrowser, error)
+	// GetRememberedBrowsersByUserID returns every remembered_browsers row owned by userID in
+	// newest-first order (created_at DESC, id DESC), projecting only the safe columns without
+	// secret_hash (#1169 decision 7).
+	GetRememberedBrowsersByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]record.RememberedBrowser, error)
+	// GetRememberedBrowsersByUserIDForUpdate returns every remembered_browsers row owned by userID
+	// as currently committed in newest-first order (created_at DESC, id DESC), taking row locks on
+	// multi-connection engines so a MySQL REPEATABLE READ transaction still sees commits made
+	// while waiting on earlier locks (#1169 decision 7). A transaction is required.
+	GetRememberedBrowsersByUserIDForUpdate(ctx context.Context, tx *sql.Tx, userID int64) ([]record.RememberedBrowser, error)
+	// DeleteRememberedBrowserByUserIDAndManagementID physically deletes the remembered_browsers row
+	// matching userID and the exact canonical managementID (active or stale) and reports whether a
+	// row was deleted (#1169 decision 7). Noncanonical management IDs return (false, nil) before
+	// querying the database.
+	DeleteRememberedBrowserByUserIDAndManagementID(ctx context.Context, tx *sql.Tx, userID int64, managementID string) (bool, error)
+	// DeleteRememberedBrowsersByUserID physically deletes every remembered_browsers row owned by
+	// userID (active and stale alike) and returns the number of rows deleted (#1169 decision 7).
+	DeleteRememberedBrowsersByUserID(ctx context.Context, tx *sql.Tx, userID int64) (int64, error)
+	// DeleteAllRememberedBrowsers physically deletes every row in remembered_browsers inside tx
+	// (leaving user_sessions untouched) and returns the number of rows deleted (#1169 decision 4).
+	// Called under AcquireSettingsRow when the global remembered-browser policy switches off.
+	// A transaction is required.
+	DeleteAllRememberedBrowsers(ctx context.Context, tx *sql.Tx) (int64, error)
+	// CapRememberedBrowserExpiries permanently shortens every remembered_browsers row whose
+	// expires_at exceeds created_at + lifetimeDays elapsed 24-hour days (at UTC microsecond
+	// precision, independent of daylight-saving transitions) to that capped instant inside tx,
+	// never increasing an earlier deadline, and returns the number of rows shortened (#1169
+	// decision 4). Called under AcquireSettingsRow when the global remembered-browser lifetime is
+	// shortened. Requires a non-nil tx and positive lifetimeDays.
+	CapRememberedBrowserExpiries(ctx context.Context, tx *sql.Tx, lifetimeDays int) (int64, error)
+	// RecordRememberedBrowserLastUsedAt monotonically advances last_used_at to usedAt (normalized
+	// to UTC microseconds) on the exact remembered_browsers row matching userID and canonical
+	// managementID inside tx, only when last_used_at is NULL or earlier than usedAt, and reports
+	// whether the row was updated (#1169 decision 6). Never recreates a deleted row or modifies
+	// expires_at. Noncanonical management IDs return (false, nil) before querying the database.
+	// Requires a non-nil tx, positive userID, and non-zero usedAt.
+	RecordRememberedBrowserLastUsedAt(ctx context.Context, tx *sql.Tx, userID int64, managementID string, usedAt time.Time) (bool, error)
+	// DeleteExpiredOrInvalidatedRememberedBrowsers physically deletes every remembered_browsers row
+	// that is expired at now (normalized to UTC microseconds; equality is expired) or whose owning
+	// user no longer exists, is disabled, has no enrolled TOTP authenticator with a non-empty
+	// secret, has an authenticator disabled by consecutive failures
+	// (otp_consecutive_failures >= record.OTPConsecutiveFailureLimit), or has moved past the row's
+	// auth_state_generation or otp_config_generation snapshot (#1169 decision 8). Leaves
+	// user_sessions and rows that only a client refuses untouched. Requires a non-zero now and
+	// returns the deleted row count.
+	DeleteExpiredOrInvalidatedRememberedBrowsers(ctx context.Context, tx *sql.Tx, now time.Time) (int64, error)
 	UserSessionLoadUser(ctx context.Context, tx *sql.Tx, userSession *record.UserSession) error
 	UserSessionsLoadUsers(ctx context.Context, tx *sql.Tx, userSessions []record.UserSession) error
 	UserSessionLoadClients(ctx context.Context, tx *sql.Tx, userSession *record.UserSession) error
