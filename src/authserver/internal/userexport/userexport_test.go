@@ -506,57 +506,77 @@ func TestBuild_IncludesDirectAndGroupRolesWithIdentifierDescriptionAndPermission
 	assert.Equal(t, int64(21), approver.Permissions[0].ID)
 }
 
-// Replacement browser events strip initiating_user_id without disturbing other fields, existing
-// administrator redaction, or unrelated audit history (#1170 decisions 5 and 12). A
-// remembered_browser_forgotten row whose details cannot be parsed as a JSON object fails closed.
-func TestBuild_StripsInitiatingUserIDFromRememberedBrowserForgottenAndPreservesOtherAuditHistory(t *testing.T) {
+// Build strips initiating_user_id from remembered_browser_forgotten audit events in downloads,
+// preserves existing administrator redaction when an administrator acted on the event, leaves
+// creation, use and unrelated audit history intact, and fails closed when a
+// remembered_browser_forgotten row's details cannot be parsed as a JSON object (#1170 decisions 5
+// and 12, #1172 decision 9).
+func TestBuild_StripsInitiatingUserIDFromRememberedBrowserForgottenAndPreservesActorRedaction(t *testing.T) {
+	exportedAt := time.Date(2026, 11, 5, 9, 30, 0, 0, time.UTC)
 	at := func(s string) time.Time {
 		parsed, err := time.Parse(time.RFC3339, s)
 		require.NoError(t, err)
 		return parsed
 	}
 	id := func(n int64) sql.NullInt64 { return sql.NullInt64{Int64: n, Valid: true} }
+	const adminSubject = "5d1c9e7a-3b2f-4c6d-8e9f-0a1b2c3d4e5f"
 
-	t.Run("strips initiating_user_id and keeps administrator redaction and unrelated history", func(t *testing.T) {
+	t.Run("strips initiating_user_id and preserves other details, administrator redaction and unrelated history", func(t *testing.T) {
 		parts := Parts{
 			AuditEvents: []record.AuditLog{
 				{
-					ID:             402,
+					ID:             405,
 					CreatedAt:      at("2026-10-12T08:00:00Z"),
 					AuditEvent:     "remembered_browser_forgotten",
-					RequestID:      "req-402",
-					Details:        `{"actor_source":"administrator","affected_count":2,"logged_in_user":"admin-sub-99","reason":"forgotten_all","user_id":42}`,
+					RequestID:      "req-405",
+					Details:        `{"actor_source":"administrator","affected_count":2,"logged_in_user":"` + adminSubject + `","reason":"forgotten_all","user_id":42}`,
 					UserID:         id(42),
 					LoggedInUserID: id(7),
 				},
 				{
 					ID:         401,
-					CreatedAt:  at("2026-10-11T08:00:00Z"),
-					AuditEvent: "remembered_browser_forgotten",
-					RequestID:  "req-401",
-					Details:    `{"actor_source":"sign_in","affected_count":1,"client_id":100,"initiating_user_id":88,"reason":"replaced","user_id":42}`,
-					UserID:     id(42),
-				},
-				{
-					ID:         403,
-					CreatedAt:  at("2026-10-13T08:00:00Z"),
+					CreatedAt:  at("2026-10-08T08:00:00Z"),
 					AuditEvent: "remembered_browser_created",
-					RequestID:  "req-403",
+					RequestID:  "req-401",
 					Details:    `{"actor_source":"sign_in","affected_count":1,"client_id":100,"reason":"opt_in","user_id":42}`,
 					UserID:     id(42),
 				},
 				{
+					ID:         402,
+					CreatedAt:  at("2026-10-09T08:00:00Z"),
+					AuditEvent: "remembered_browser_used",
+					RequestID:  "req-402",
+					Details:    `{"actor_source":"sign_in","affected_count":1,"client_id":100,"reason":"code_skipped","user_id":42}`,
+					UserID:     id(42),
+				},
+				{
+					ID:         403,
+					CreatedAt:  at("2026-10-10T08:00:00Z"),
+					AuditEvent: "remembered_browser_forgotten",
+					RequestID:  "req-403",
+					Details:    `{"actor_source":"sign_in","affected_count":1,"client_id":100,"initiating_user_id":88,"reason":"replaced","user_id":42}`,
+					UserID:     id(42),
+				},
+				{
 					ID:         404,
-					CreatedAt:  at("2026-10-14T08:00:00Z"),
-					AuditEvent: "auth_success_pwd",
+					CreatedAt:  at("2026-10-11T08:00:00Z"),
+					AuditEvent: "remembered_browser_forgotten",
 					RequestID:  "req-404",
+					Details:    `{"actor_source":"sign_in","affected_count":2,"client_id":100,"reason":"evicted","user_id":42}`,
+					UserID:     id(42),
+				},
+				{
+					ID:         406,
+					CreatedAt:  at("2026-10-13T08:00:00Z"),
+					AuditEvent: "auth_success_pwd",
+					RequestID:  "req-406",
 					Details:    `{"user_id":42}`,
 					UserID:     id(42),
 				},
 			},
 		}
 
-		document, err := Build(exportedUser(), parts, "https://auth.example.com", time.Date(2026, 11, 5, 9, 30, 0, 0, time.UTC))
+		document, err := Build(exportedUser(), parts, "https://auth.example.com", exportedAt)
 		require.NoError(t, err)
 
 		encoded, err := json.Marshal(document)
@@ -565,34 +585,42 @@ func TestBuild_StripsInitiatingUserIDFromRememberedBrowserForgottenAndPreservesO
 		require.NoError(t, json.Unmarshal(encoded, &fields))
 
 		assert.JSONEq(t, `[
-			{"id": 401, "createdAt": "2026-10-11T08:00:00Z", "auditEvent": "remembered_browser_forgotten",
-				"details": "{\"actor_source\":\"sign_in\",\"affected_count\":1,\"client_id\":100,\"reason\":\"replaced\",\"user_id\":42}",
-				"requestId": "req-401", "userId": 42, "loggedInUserId": null, "actedByAdministrator": false},
-			{"id": 402, "createdAt": "2026-10-12T08:00:00Z", "auditEvent": "remembered_browser_forgotten",
-				"details": "{\"actor_source\":\"administrator\",\"affected_count\":2,\"reason\":\"forgotten_all\",\"user_id\":42}",
-				"requestId": "req-402", "userId": 42, "loggedInUserId": null, "actedByAdministrator": true},
-			{"id": 403, "createdAt": "2026-10-13T08:00:00Z", "auditEvent": "remembered_browser_created",
+			{"id": 401, "createdAt": "2026-10-08T08:00:00Z", "auditEvent": "remembered_browser_created",
 				"details": "{\"actor_source\":\"sign_in\",\"affected_count\":1,\"client_id\":100,\"reason\":\"opt_in\",\"user_id\":42}",
+				"requestId": "req-401", "userId": 42, "loggedInUserId": null, "actedByAdministrator": false},
+			{"id": 402, "createdAt": "2026-10-09T08:00:00Z", "auditEvent": "remembered_browser_used",
+				"details": "{\"actor_source\":\"sign_in\",\"affected_count\":1,\"client_id\":100,\"reason\":\"code_skipped\",\"user_id\":42}",
+				"requestId": "req-402", "userId": 42, "loggedInUserId": null, "actedByAdministrator": false},
+			{"id": 403, "createdAt": "2026-10-10T08:00:00Z", "auditEvent": "remembered_browser_forgotten",
+				"details": "{\"actor_source\":\"sign_in\",\"affected_count\":1,\"client_id\":100,\"reason\":\"replaced\",\"user_id\":42}",
 				"requestId": "req-403", "userId": 42, "loggedInUserId": null, "actedByAdministrator": false},
-			{"id": 404, "createdAt": "2026-10-14T08:00:00Z", "auditEvent": "auth_success_pwd",
+			{"id": 404, "createdAt": "2026-10-11T08:00:00Z", "auditEvent": "remembered_browser_forgotten",
+				"details": "{\"actor_source\":\"sign_in\",\"affected_count\":2,\"client_id\":100,\"reason\":\"evicted\",\"user_id\":42}",
+				"requestId": "req-404", "userId": 42, "loggedInUserId": null, "actedByAdministrator": false},
+			{"id": 405, "createdAt": "2026-10-12T08:00:00Z", "auditEvent": "remembered_browser_forgotten",
+				"details": "{\"actor_source\":\"administrator\",\"affected_count\":2,\"reason\":\"forgotten_all\",\"user_id\":42}",
+				"requestId": "req-405", "userId": 42, "loggedInUserId": null, "actedByAdministrator": true},
+			{"id": 406, "createdAt": "2026-10-13T08:00:00Z", "auditEvent": "auth_success_pwd",
 				"details": "{\"user_id\":42}",
-				"requestId": "req-404", "userId": 42, "loggedInUserId": null, "actedByAdministrator": false}
+				"requestId": "req-406", "userId": 42, "loggedInUserId": null, "actedByAdministrator": false}
 		]`, string(fields["auditEvents"]))
-		assert.NotContains(t, string(encoded), "initiating_user_id")
-		assert.NotContains(t, string(encoded), "88")
-		assert.NotContains(t, string(encoded), "admin-sub-99")
+
+		body := string(encoded)
+		assert.NotContains(t, body, "initiating_user_id")
+		assert.NotContains(t, body, "88")
+		assert.NotContains(t, body, adminSubject)
 	})
 
 	t.Run("non-object details on remembered_browser_forgotten fails closed", func(t *testing.T) {
 		for _, badDetails := range []string{`not json`, `["initiating_user_id", 88]`, `null`} {
 			_, err := Build(exportedUser(), Parts{
 				AuditEvents: []record.AuditLog{{
-					ID:         405,
+					ID:         407,
 					AuditEvent: "remembered_browser_forgotten",
 					Details:    badDetails,
 					UserID:     id(42),
 				}},
-			}, "https://auth.example.com", time.Date(2026, 11, 5, 9, 30, 0, 0, time.UTC))
+			}, "https://auth.example.com", exportedAt)
 			require.Error(t, err, "details %q must fail closed", badDetails)
 		}
 	})

@@ -76,7 +76,7 @@ func TestAPIAuditEventTypesGet_ServesTheWholeCatalog(t *testing.T) {
 			"client_removed_from_group (#1120), plus updated_new_user_defaults (#1122), plus "+
 			"updated_remember_browser_settings (#1168), plus the four remembered-browser events "+
 			"remembered_browser_created, remembered_browser_used, remembered_browser_forgotten and "+
-			"remembered_browser_expiry_shortened (#1170), less "+
+			"remembered_browser_expiry_shortened (#1170, #1172), less "+
 			"updated_ui_theme_settings, which #810 retires")
 
 	// The wire end of the chain openapi.yaml declares. The unit tier's

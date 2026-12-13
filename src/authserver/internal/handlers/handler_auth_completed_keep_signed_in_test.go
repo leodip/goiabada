@@ -160,7 +160,7 @@ func reuseArmCompletion(t *testing.T, mode record.KeepSignedIn, passwordEntered 
 	}
 	userSessionManager.On("BindUserSession", mock.Anything, sessionIdentifier, int64(1),
 		mock.MatchedBy(func(a usersession.Authentication) bool { return a.KeepSignedIn == wantSessionKeep }),
-		passwordEntered, "").Return(userSession, nil).Once()
+		passwordEntered, (*int64)(nil), "").Return(userSession, nil).Once()
 	auditLogger.On("Log", mock.Anything, audit.EventBumpedUserSession, mock.Anything).Return()
 	user := &record.User{ID: 1, Enabled: true}
 	database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)

@@ -175,6 +175,86 @@ func TestSkipReferenceAndLockedEntry_PrivacyAndSerialization(t *testing.T) {
 	require.ErrorIs(t, err, ErrSecretNotSerializable)
 }
 
+func TestSkipReference_RoundTripsThroughCeremonyOpaqueCarrierWithoutSecrets(t *testing.T) {
+	// Serial: logtest.CaptureSlog replaces the process-wide slog logger.
+	secret := MintSecret()
+	mgmtID := testCanonicalManagementID('d')
+	for _, tc := range []struct {
+		name string
+		ref  SkipReference
+	}{
+		{
+			name: "positive generations",
+			ref: SkipReference{
+				selected:            true,
+				userID:              42,
+				managementID:        mgmtID,
+				authStateGeneration: 5,
+				otpConfigGeneration: 3,
+			},
+		},
+		{
+			name: "explicit zero generations",
+			ref: SkipReference{
+				selected:            true,
+				userID:              42,
+				managementID:        mgmtID,
+				authStateGeneration: 0,
+				otpConfigGeneration: 0,
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opaque, err := ceremony.NewOpaqueSkipReference(tc.ref)
+			require.NoError(t, err)
+			require.True(t, opaque.IsPresent())
+
+			skip, ok := ceremony.NewRememberBrowserSkip(opaque)
+			require.True(t, ok)
+			require.NotNil(t, skip)
+			assert.NotEmpty(t, skip.AttemptID)
+
+			wireBytes, err := json.Marshal(skip)
+			require.NoError(t, err)
+			assert.NotContains(t, string(wireBytes), secret.raw(), "serialized skip must contain no cookie secret")
+			assert.NotContains(t, string(wireBytes), secret.Digest(), "serialized skip must contain no cookie digest")
+
+			var restored ceremony.RememberBrowserSkip
+			require.NoError(t, json.Unmarshal(wireBytes, &restored))
+			assert.Equal(t, skip.AttemptID, restored.AttemptID)
+			assert.True(t, restored.Reference.IsPresent())
+
+			var decoded SkipReference
+			require.NoError(t, restored.Reference.Decode(&decoded))
+			assert.True(t, decoded.IsSelected())
+			assert.Equal(t, tc.ref, decoded)
+
+			for _, verb := range []string{"%s", "%v", "%+v", "%#v"} {
+				assert.Equal(t, "[redacted]", fmt.Sprintf(verb, restored.Reference))
+				assert.Equal(t, "[redacted]", fmt.Sprintf(verb, restored))
+			}
+			logs := logtest.CaptureSlog(t)
+			slog.InfoContext(context.Background(), "provisional skip", "skip", restored, "ref", restored.Reference)
+			records := logs.Records()
+			require.Len(t, records, 1)
+			assert.Equal(t, "[redacted]", fmt.Sprint(records[0].Attrs["skip"]))
+			assert.Equal(t, "[redacted]", fmt.Sprint(records[0].Attrs["ref"]))
+		})
+	}
+
+	t.Run("unselected SkipReference produces empty opaque carrier", func(t *testing.T) {
+		opaque, err := ceremony.NewOpaqueSkipReference(SkipReference{})
+		require.NoError(t, err)
+		assert.False(t, opaque.IsPresent())
+		_, ok := ceremony.NewRememberBrowserSkip(opaque)
+		assert.False(t, ok)
+
+		var decoded SkipReference
+		require.NoError(t, opaque.Decode(&decoded))
+		assert.False(t, decoded.IsSelected())
+	})
+}
+
 func TestSelectSkipCandidate(t *testing.T) {
 	t.Parallel()
 

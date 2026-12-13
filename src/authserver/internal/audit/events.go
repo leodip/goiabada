@@ -879,8 +879,9 @@ const (
 	RateLimitExceededLimiterFull = "limiter_full"
 )
 
-// The actor_source field of remembered-browser audit events (#1170 decision 12). Stored data like
-// the event names: consumers filter on these exact strings, so values here cannot change.
+// The actor_source field of remembered-browser audit events (#1170 decision 12, #1172 decision 9).
+// Stored data like the event names: consumers filter on these exact strings, so values here cannot
+// change.
 const (
 	// RememberedBrowserActorSourceSelf identifies a user-bound Account API action.
 	RememberedBrowserActorSourceSelf = "self"
@@ -893,8 +894,8 @@ const (
 	RememberedBrowserActorSourceRecoveryCommand = "recovery_command"
 	// RememberedBrowserActorSourcePasswordReset identifies a tokenless password reset flow.
 	RememberedBrowserActorSourcePasswordReset = "password_reset"
-	// RememberedBrowserActorSourceSignIn identifies a browser sign-in flow, including opt-in
-	// creation, new skip use, replacement, and cap eviction.
+	// RememberedBrowserActorSourceSignIn identifies a tokenless browser sign-in flow, including
+	// opt-in creation, new skip use, replacement, and cap eviction.
 	RememberedBrowserActorSourceSignIn = "sign_in"
 )
 

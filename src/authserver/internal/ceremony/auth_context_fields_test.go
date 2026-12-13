@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -56,6 +57,53 @@ func fillStructFields(t *testing.T, ptr any, skipField string) {
 			field.Set(reflect.ValueOf(&answer))
 		case field.Type() == reflect.TypeOf([]string{}):
 			field.Set(reflect.ValueOf([]string{name + "-a", name + "-b"}))
+		case field.Type() == reflect.TypeOf(&RememberBrowserOffer{}):
+			field.Set(reflect.ValueOf(&RememberBrowserOffer{
+				OfferID:       name + "-offer-id",
+				DisplayedDays: 14,
+			}))
+		case field.Type() == reflect.TypeOf(&RememberBrowserOptIn{}):
+			pwdAt := time.Date(2026, 9, 29, 12, 0, i, 0, time.UTC)
+			otpAt := pwdAt.Add(time.Minute)
+			authGen := int64(200 + i)
+			otpGen := int64(300 + i)
+			field.Set(reflect.ValueOf(&RememberBrowserOptIn{
+				OfferID:             name + "-offer-id",
+				DisplayedDays:       14,
+				AcceptedDays:        7,
+				ProofKind:           RememberBrowserProofKindPasswordAndExistingTOTP,
+				PasswordVerifiedAt:  pwdAt,
+				OTPVerifiedAt:       otpAt,
+				AuthStateGeneration: &authGen,
+				OTPConfigGeneration: &otpGen,
+			}))
+		case field.Type() == reflect.TypeOf(&RememberBrowserSkip{}):
+			ref, err := NewOpaqueSkipReference(map[string]any{
+				"user_id":               42,
+				"management_id":         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+				"auth_state_generation": 3,
+				"otp_config_generation": 2,
+			})
+			require.NoError(t, err)
+			field.Set(reflect.ValueOf(&RememberBrowserSkip{
+				AttemptID: name + "-attempt-id",
+				Reference: ref,
+			}))
+		case field.Type() == reflect.TypeOf(&RememberBrowserBoundSkip{}):
+			pwdAt := time.Date(2026, 9, 29, 12, 0, i, 0, time.UTC)
+			authGen := int64(200 + i)
+			otpGen := int64(300 + i)
+			field.Set(reflect.ValueOf(&RememberBrowserBoundSkip{
+				UserID:              42,
+				SessionIdentifier:   name + "-session-id",
+				ACRLevel:            record.ACRLevel2Optional,
+				AuthMethods:         canonicalRememberedBrowserMethods,
+				PasswordVerifiedAt:  pwdAt,
+				AuthenticatedAt:     pwdAt,
+				ManagementID:        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+				AuthStateGeneration: &authGen,
+				OTPConfigGeneration: &otpGen,
+			}))
 		default:
 			t.Fatalf("fillStructFields does not know how to fill %s.%s of type %s", typ.Name(), name, field.Type())
 		}

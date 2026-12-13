@@ -154,6 +154,9 @@
 "auth.otp.code_label" = "Einmalcode"
 "auth.otp.button" = "Bestätigen"
 "auth.otp.use_recovery_code" = "Stattdessen einen Wiederherstellungscode verwenden"
+"auth.otp.remember_browser.one" = "Diesen Browser für {{.count}} Tag merken"
+"auth.otp.remember_browser.other" = "Diesen Browser für {{.count}} Tage merken"
+"auth.otp.remember_browser_hint" = "Verwenden Sie dies nur in einem privaten Browser. Teilnehmende Anwendungen können den Code auch nach dem Abmelden überspringen."
 
 # --- Recovery code (auth/otp, form=recovery-code) ---------------------------
 

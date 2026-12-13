@@ -17,6 +17,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/protocolvalidation"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
+	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/signingkeys"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
@@ -118,6 +119,7 @@ type redirectEmission interface {
 // per-request adapter satisfies it.
 type authorizeBrowser interface {
 	AddAuthContext(authContext *ceremony.AuthContext) error
+	ReadRememberedBrowserCookie() (rememberedbrowser.Secret, bool)
 }
 
 // Authorization is GET /auth/authorize: it accepts or refuses an authorization request, starts the
@@ -134,23 +136,22 @@ type Authorization struct {
 	redirects            redirectEmission
 	auditLogger          auditLogger
 	silentAuthentication *SilentAuthentication
-	// cookieSecure records whether the auth server's public base URL is HTTPS
-	// (config.AuthServerConfig.IsCookieSecure), from trusted server configuration rather than
-	// untrusted request headers (#1168 decision 6).
-	cookieSecure bool
+	// rememberBrowser supplies the trusted transport, method-acceptance, and forced-step-up
+	// facts used to freeze the authorization ceiling (#1168 decision 6, #1172 decisions 1 and 11).
+	rememberBrowser rememberbrowser.SignInPolicy
 }
 
 // NewAuthorization builds the operation over the database, the session validity check, the
 // request's validator, the id_token_hint's parser, the client-error responder's emission gate, the
-// audit log, the operation that answers a prompt=none request, and whether the public auth server
-// URL is HTTPS (config.AuthServerConfig.IsCookieSecure).
+// audit log, the operation that answers a prompt=none request, and the trusted remembered-browser
+// sign-in policy.
 func NewAuthorization(database authorizationDatabase, sessions sessionValidity, validator authorizeRequestValidator,
 	tokenParser idTokenHintParser, redirects redirectEmission, auditLogger auditLogger,
-	silentAuthentication *SilentAuthentication, cookieSecure bool) *Authorization {
+	silentAuthentication *SilentAuthentication, rememberBrowser rememberbrowser.SignInPolicy) *Authorization {
 
 	return &Authorization{database: database, sessions: sessions, validator: validator, tokenParser: tokenParser,
 		redirects: redirects, auditLogger: auditLogger, silentAuthentication: silentAuthentication,
-		cookieSecure: cookieSecure}
+		rememberBrowser: rememberBrowser}
 }
 
 // AuthorizePageRefusal is a request /auth/authorize answers on its refusal page and never by
@@ -453,15 +454,9 @@ func (o *Authorization) Run(ctx context.Context, browser authorizeBrowser, setti
 				req.SetTargetACRLevel(client.DefaultACRLevel)
 				// Freeze the remembered-browser ceiling once after validation succeeds, before
 				// either interactive or silent handling, from trusted server configuration (#1168
-				// decision 6). Deferred errors never reach this block and stay at 0.
-				req.RememberBrowserMaxDays = rememberbrowser.FreezeMaxDays(rememberbrowser.AuthorizationCeilingInput{
-					CookieSecure: o.cookieSecure,
-					Settings:     settings,
-					Client:       client,
-					Request:      req,
-					Methods:      rememberbrowser.DefaultMethodAcceptance(),
-					ForcedStepUp: false,
-				}).LifetimeDays
+				// decision 6, #1172 decisions 1 and 11). Deferred errors never reach this block
+				// and stay at 0.
+				req.RememberBrowserMaxDays = o.rememberBrowser.FreezeMaxDays(settings, client, req).LifetimeDays
 			}
 			facts.validated = true
 			facts.refused = refusal != nil

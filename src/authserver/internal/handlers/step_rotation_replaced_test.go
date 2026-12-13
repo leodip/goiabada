@@ -156,7 +156,7 @@ func TestHandleAuthCompletedGet_AReuseArmRotationFindingItsCeremonyReplacedAnswe
 
 	assertAnsweredNoLongerActive(t, rr)
 	userSessionManager.AssertNotCalled(t, "BindUserSession", mock.Anything, mock.Anything, mock.Anything,
-		mock.Anything, mock.Anything, mock.Anything)
+		mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 	ceremonyStore.AssertNotCalled(t, "SaveAuthContext", mock.Anything, mock.Anything, mock.Anything)
 	pageRenderer.AssertExpectations(t)

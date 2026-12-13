@@ -152,6 +152,8 @@
 "auth.otp.code_label" = "Kode sekali pakai"
 "auth.otp.button" = "Verifikasi"
 "auth.otp.use_recovery_code" = "Gunakan kode pemulihan"
+"auth.otp.remember_browser.other" = "Ingat browser ini selama {{.count}} hari"
+"auth.otp.remember_browser_hint" = "Gunakan opsi ini hanya di browser pribadi. Aplikasi yang berpartisipasi dapat melewati kode bahkan setelah Anda keluar."
 
 # --- Recovery code (auth/otp, form=recovery-code) ---------------------------
 

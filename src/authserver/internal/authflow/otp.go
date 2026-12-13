@@ -11,6 +11,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/otp"
 	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/revocation"
 	"github.com/leodip/goiabada/core/errs"
 )
@@ -57,19 +58,26 @@ const (
 // stands, then decides which form the user sees and prepares the ceremony for it. The route table
 // builds one.
 type OTPPrompt struct {
-	database     otpStepDatabase
-	sessions     sessionValidity
-	auditLogger  auditLogger
-	keyGenerator otpKeyGenerator
-	now          func() time.Time
+	database        otpStepDatabase
+	sessions        sessionValidity
+	auditLogger     auditLogger
+	keyGenerator    otpKeyGenerator
+	rememberBrowser rememberbrowser.SignInPolicy
+	now             func() time.Time
 }
 
 // NewOTPPrompt builds the operation over the database it reads, the session validity check, the
-// audit log, and the generator of enrolment keys.
+// audit log, the generator of enrolment keys, and the trusted remembered-browser sign-in policy.
 func NewOTPPrompt(database otpStepDatabase, sessions sessionValidity, auditLogger auditLogger,
-	keyGenerator otpKeyGenerator) *OTPPrompt {
+	keyGenerator otpKeyGenerator, rememberBrowser rememberbrowser.SignInPolicy) *OTPPrompt {
 
-	return &OTPPrompt{database: database, sessions: sessions, auditLogger: auditLogger, keyGenerator: keyGenerator}
+	return &OTPPrompt{
+		database:        database,
+		sessions:        sessions,
+		auditLogger:     auditLogger,
+		keyGenerator:    keyGenerator,
+		rememberBrowser: rememberBrowser,
+	}
 }
 
 // WithNow configures the clock checkStepProof reads; nil uses time.Now().UTC().
@@ -87,6 +95,10 @@ type OTPPromptResult struct {
 	// image cannot disagree with the secret a code is checked against (#247).
 	EnrolmentSecret string
 	QRCodeImage     string
+	// RememberBrowserOffer, on an eligible OTPCodeForm render (never enrolment or recovery),
+	// carries the fresh random offer ID and bounded displayed days saved onto the ceremony (#1172
+	// decisions 2 and 3). Nil when the render is not eligible to offer remembering.
+	RememberBrowserOffer *ceremony.RememberBrowserOffer
 
 	// NextStep is /auth/level1 when the sign-in's proof no longer stands and the ceremony was
 	// restarted (#945 decision 1).
@@ -120,10 +132,11 @@ type OTPPromptResult struct {
 //     (#247). Draws the QR code and only then saves the ceremony, for OTPEnrolmentForm. A key that
 //     cannot be generated, parsed or drawn is returned as an error, and nothing is saved.
 func (o *OTPPrompt) Run(ctx context.Context, browser stepProofBrowser, settings *record.Settings,
-	authContext *ceremony.AuthContext, sessionIdentifier string) (OTPPromptResult, error) {
+	authContext *ceremony.AuthContext, sessionIdentifier string, recoveryCodeForm bool) (OTPPromptResult, error) {
 
+	now := nowUTC(o.now)
 	proof, err := checkStepProof(ctx, o.database, o.sessions, o.auditLogger, browser, settings,
-		authContext, sessionIdentifier, nowUTC(o.now))
+		authContext, sessionIdentifier, now)
 	if err != nil {
 		return OTPPromptResult{}, err
 	}
@@ -135,20 +148,33 @@ func (o *OTPPrompt) Run(ctx context.Context, browser stepProofBrowser, settings 
 	}
 	user := proof.User
 
-	display, err := loadClientDisplay(ctx, o.database, authContext)
+	client, display, err := loadClientAndDisplay(ctx, o.database, authContext)
 	if err != nil {
 		return OTPPromptResult{}, err
 	}
 
 	if user.OTPEnabled {
+		transition := captureRememberedBrowserTransition(authContext)
 		authContext.OTPKeyURL = ""
+		var offer *ceremony.RememberBrowserOffer
+		if !recoveryCodeForm {
+			offer = evaluateRememberBrowserOffer(o.rememberBrowser, settings, client, authContext, user, now)
+		}
+		authContext.RememberBrowserOffer = offer
+		saveErr := saveStepTransition(browser, transition, authContext)
+		if saveErr != nil {
+			offer = nil
+		}
 		return OTPPromptResult{
-			Form:    OTPCodeForm,
-			Display: display,
-			SaveErr: browser.SaveAuthContext(authContext),
+			Form:                 OTPCodeForm,
+			Display:              display,
+			RememberBrowserOffer: offer,
+			SaveErr:              saveErr,
 		}, nil
 	}
 
+	transition := captureRememberedBrowserTransition(authContext)
+	authContext.RememberBrowserOffer = nil
 	secret, err := otp.SecretFromKeyURL(authContext.OTPKeyURL)
 	if err != nil {
 		keyURL, genErr := o.keyGenerator.GenerateKeyURL(user.Email, settings.AppName)
@@ -173,7 +199,7 @@ func (o *OTPPrompt) Run(ctx context.Context, browser stepProofBrowser, settings 
 		Display:         display,
 		EnrolmentSecret: secret,
 		QRCodeImage:     image,
-		SaveErr:         browser.SaveAuthContext(authContext),
+		SaveErr:         saveStepTransition(browser, transition, authContext),
 	}, nil
 }
 
@@ -191,7 +217,7 @@ type otpSubmissionDatabase interface {
 // a refused code to the rate limiter, end a ceremony whose enrolment was lost, and rotate the browser
 // session's identifier and save the ceremony once a code is accepted.
 type otpSubmissionBrowser interface {
-	stepSaver
+	stepTransitionBrowser
 	sessionRotator
 	ceremonyClearer
 	credentialFailureRecorder
@@ -202,19 +228,27 @@ type otpSubmissionBrowser interface {
 // against the ceremony's enrolment key and then stores that key as the user's authenticator, and
 // records level 2 as performed by this ceremony. The route table builds one.
 type OTPSubmission struct {
-	database    otpSubmissionDatabase
-	sessions    sessionValidity
-	auditLogger auditLogger
-	dataCipher  *encryption.DataCipher
-	now         func() time.Time
+	database        otpSubmissionDatabase
+	sessions        sessionValidity
+	auditLogger     auditLogger
+	dataCipher      *encryption.DataCipher
+	rememberBrowser rememberbrowser.SignInPolicy
+	now             func() time.Time
 }
 
 // NewOTPSubmission builds the operation over the database it reads and writes, the session validity
-// check, the audit log, and the cipher a stored authenticator's seed is encrypted under.
+// check, the audit log, the cipher a stored authenticator's seed is encrypted under, and the
+// trusted remembered-browser sign-in policy.
 func NewOTPSubmission(database otpSubmissionDatabase, sessions sessionValidity, auditLogger auditLogger,
-	dataCipher *encryption.DataCipher) *OTPSubmission {
+	dataCipher *encryption.DataCipher, rememberBrowser rememberbrowser.SignInPolicy) *OTPSubmission {
 
-	return &OTPSubmission{database: database, sessions: sessions, auditLogger: auditLogger, dataCipher: dataCipher}
+	return &OTPSubmission{
+		database:        database,
+		sessions:        sessions,
+		auditLogger:     auditLogger,
+		dataCipher:      dataCipher,
+		rememberBrowser: rememberBrowser,
+	}
 }
 
 // WithNow configures the clock checkStepProof and OTP verification read; nil uses time.Now().UTC().
@@ -235,10 +269,16 @@ const (
 )
 
 // OTPFormSubmission is the submitted credential read from the POST /auth/otp body once the
-// sign-in's level 1 proof has been confirmed to stand (#945 decision 1).
+// sign-in's level 1 proof has been confirmed to stand (#945 decision 1). RememberBrowser* fields
+// carry the strict body-only opt-in values read via PostFormValue and r.PostForm (#1172 decisions
+// 2 and 3).
 type OTPFormSubmission struct {
-	Kind OTPFormKind
-	Code string
+	Kind                  OTPFormKind
+	Code                  string
+	RememberBrowserValue  string
+	RememberBrowserValues []string
+	RememberBrowserOffer  string
+	RememberBrowserOffers []string
 }
 
 // OTPAnswer is how OTPSubmission answered a submission.
@@ -308,14 +348,19 @@ type OTPSubmissionResult struct {
 	// EnrolmentSecret is the base32 secret of the ceremony's enrolment key, "" for a user with no key
 	// on the ceremony. The form shown again beside a refusal is the enrolment form when it is set.
 	EnrolmentSecret string
+	// RememberBrowserOffer, on an eligible code-form refusal re-render, carries the fresh random
+	// offer ID and bounded displayed days saved onto the ceremony after reassessing PurposeOffer
+	// (#1172 decisions 2 and 3). Nil on enrolment, recovery, lockout, or any ineligible re-render.
+	RememberBrowserOffer *ceremony.RememberBrowserOffer
 
 	// NextStep is set on OTPAccepted (/auth/recovery-codes for an enrolling user, /auth/completed
 	// otherwise) and on OTPRestarted (/auth/level1).
 	NextStep string
-	// SaveErr is the rotation's failure, or the save's, on OTPAccepted, the restart save's on
-	// OTPRestarted, and the clear's on OTPEnrolmentLost: ceremony.ErrCeremonyReplaced when the
-	// browser session no longer holds the ceremony. A failed rotation is never followed by the
-	// save.
+	// SaveErr is the rotation's failure, or the save's, on OTPAccepted; the conditional offer or
+	// invalidation save's on a code-form refusal re-render; the restart save's on OTPRestarted;
+	// and the clear's on OTPEnrolmentLost: ceremony.ErrCeremonyReplaced when the browser session
+	// no longer holds the ceremony or its expected remembered-browser state. A failed rotation is
+	// never followed by the save.
 	SaveErr error
 
 	// ClientError is set on OTPClientError (access_denied when the account is disabled); the
@@ -353,8 +398,9 @@ func (o *OTPSubmission) Run(ctx context.Context, browser otpSubmissionBrowser, s
 	authContext *ceremony.AuthContext, sessionIdentifier string,
 	readSubmission func() OTPFormSubmission) (OTPSubmissionResult, error) {
 
+	now := nowUTC(o.now)
 	proof, err := checkStepProof(ctx, o.database, o.sessions, o.auditLogger, browser, settings,
-		authContext, sessionIdentifier, nowUTC(o.now))
+		authContext, sessionIdentifier, now)
 	if err != nil {
 		return OTPSubmissionResult{}, err
 	}
@@ -371,9 +417,9 @@ func (o *OTPSubmission) Run(ctx context.Context, browser otpSubmissionBrowser, s
 
 	submitted := readSubmission()
 	if submitted.Kind == OTPFormRecoveryCode {
-		return o.runRecoveryCode(ctx, browser, authContext, proof.User, submitted.Code)
+		return o.runRecoveryCode(ctx, browser, settings, authContext, proof.User, now, submitted.Code)
 	}
-	return o.runCode(ctx, browser, authContext, proof.User, submitted.Code)
+	return o.runCode(ctx, browser, settings, authContext, proof.User, now, submitted)
 }
 
 // runCode checks an authenticator code against the ceremony's user once Run has confirmed that the
@@ -428,8 +474,10 @@ func (o *OTPSubmission) Run(ctx context.Context, browser otpSubmissionBrowser, s
 // PasswordSubmission.Run gives (#266): a ceremony that reached level 2 by reusing a session has not
 // rotated at all, and its identifier names the session about to be raised.
 func (o *OTPSubmission) runCode(ctx context.Context, browser otpSubmissionBrowser,
-	authContext *ceremony.AuthContext, user *record.User, code string) (OTPSubmissionResult, error) {
+	settings *record.Settings, authContext *ceremony.AuthContext, user *record.User, now time.Time,
+	submitted OTPFormSubmission) (OTPSubmissionResult, error) {
 
+	code := submitted.Code
 	keyURL := authContext.OTPKeyURL
 	var secret string
 	var err error
@@ -448,14 +496,14 @@ func (o *OTPSubmission) runCode(ctx context.Context, browser otpSubmissionBrowse
 	}
 
 	if len(code) == 0 {
-		return o.refuse(ctx, authContext, result, OTPCodeMissing)
+		return o.refuse(ctx, browser, settings, authContext, user, now, result, OTPCodeMissing)
 	}
 
 	var verified otpcredential.VerifyResult
 	if user.OTPEnabled {
-		verified, err = otpcredential.VerifyStored(ctx, o.database, o.dataCipher, user, code, nowUTC(o.now))
+		verified, err = otpcredential.VerifyStored(ctx, o.database, o.dataCipher, user, code, now)
 	} else {
-		verified, err = otpcredential.VerifySupplied(ctx, o.database, user, secret, code, nowUTC(o.now))
+		verified, err = otpcredential.VerifySupplied(ctx, o.database, user, secret, code, now)
 	}
 	if err != nil {
 		return OTPSubmissionResult{}, err
@@ -466,10 +514,15 @@ func (o *OTPSubmission) runCode(ctx context.Context, browser otpSubmissionBrowse
 		// No replay when the user is gone: the claim matched no row because there is none. A
 		// refusal that disabled the authenticator counted against the user's row, so the user was
 		// there for the claim, and its committed lockout is reported whatever a read now would say.
+		refusalUser := user
 		if !verified.Disabled {
-			if _, err := loadOTPUser(ctx, o.database, authContext); err != nil {
-				return OTPSubmissionResult{}, err
+			reloaded, loadErr := loadOTPUser(ctx, o.database, authContext)
+			if loadErr != nil {
+				return OTPSubmissionResult{}, loadErr
 			}
+			refusalUser = reloaded
+		} else if verified.Current != nil {
+			refusalUser = verified.Current
 		}
 		browser.RecordCredentialFailure()
 		o.auditLogger.Log(ctx, audit.EventOTPCodeReplayDetected, map[string]interface{}{
@@ -480,15 +533,23 @@ func (o *OTPSubmission) runCode(ctx context.Context, browser otpSubmissionBrowse
 			"user_id": user.ID,
 		})
 		result = o.reportDisabled(ctx, verified, user, result)
-		return o.refuse(ctx, authContext, result, OTPRefused)
+		return o.refuse(ctx, browser, settings, authContext, refusalUser, now, result, OTPRefused)
 	case otpcredential.OutcomeWrong:
+		refusalUser := user
+		if verified.Current != nil {
+			refusalUser = verified.Current
+		}
 		browser.RecordCredentialFailure()
 		o.auditLogger.Log(ctx, audit.EventAuthFailedOTP, map[string]interface{}{
 			"user_id": user.ID,
 		})
 		result = o.reportDisabled(ctx, verified, user, result)
-		return o.refuse(ctx, authContext, result, OTPRefused)
+		return o.refuse(ctx, browser, settings, authContext, refusalUser, now, result, OTPRefused)
 	case otpcredential.OutcomeClockAhead:
+		refusalUser := user
+		if verified.Current != nil {
+			refusalUser = verified.Current
+		}
 		if user.OTPEnabled {
 			browser.RecordCredentialFailure()
 		}
@@ -500,11 +561,11 @@ func (o *OTPSubmission) runCode(ctx context.Context, browser otpSubmissionBrowse
 			// Against a stored authenticator, a next-step code is indistinguishable from any wrong
 			// code in response, charge and consecutive-failure count (#950 decision 1).
 			result = o.reportDisabled(ctx, verified, user, result)
-			return o.refuse(ctx, authContext, result, OTPRefused)
+			return o.refuse(ctx, browser, settings, authContext, refusalUser, now, result, OTPRefused)
 		}
 		// On the setup form, where the person typing holds the key, the clock message stays and
 		// nothing is charged or counted (#142).
-		return o.refuse(ctx, authContext, result, OTPClockAhead)
+		return o.refuse(ctx, browser, settings, authContext, refusalUser, now, result, OTPClockAhead)
 	}
 
 	verifiedGeneration := user.OTPConfigGeneration
@@ -546,7 +607,21 @@ func (o *OTPSubmission) runCode(ctx context.Context, browser otpSubmissionBrowse
 		"user_id": user.ID,
 	})
 
-	authContext.RecordOTPVerified(nowUTC(o.now), verifiedGeneration, enrolled)
+	otpVerifiedAt := nowUTC(o.now)
+	var pendingOptIn *ceremony.RememberBrowserOptIn
+	// Evaluate PurposeCreate before RecordOTPVerified leaves level2_otp and clears
+	// RememberBrowserOffer (#1172 decision 3). Only verified, already-enrolled TOTP with an exact
+	// matching body choice and current saved offer can record pending opt-in work; any refusal or
+	// client lookup failure leaves the genuine OTP sign-in intact (#1172 decisions 2, 3 and 5).
+	if !enrolled && o.rememberBrowser.Enabled() && parseRememberBrowserOptInSubmission(authContext, submitted) {
+		pendingOptIn = o.evaluateRememberBrowserOptIn(ctx, settings, authContext, user, otpVerifiedAt)
+	}
+
+	transition := captureRememberedBrowserTransition(authContext)
+	authContext.RecordOTPVerified(otpVerifiedAt, verifiedGeneration, enrolled)
+	if pendingOptIn != nil {
+		authContext.RememberBrowserOptIn = pendingOptIn
+	}
 
 	result.Answer = OTPAccepted
 	result.NextStep = "/auth/completed"
@@ -559,7 +634,7 @@ func (o *OTPSubmission) runCode(ctx context.Context, browser otpSubmissionBrowse
 	if result.SaveErr = browser.RegenerateSession(ceremonyID, authContext.UserID); result.SaveErr != nil {
 		return result, nil
 	}
-	result.SaveErr = browser.SaveAuthContext(authContext)
+	result.SaveErr = saveStepTransition(browser, transition, authContext)
 	return result, nil
 }
 
@@ -587,7 +662,8 @@ func (o *OTPSubmission) runCode(ctx context.Context, browser otpSubmissionBrowse
 // An answer that shows a form again loads the client block for it last, as runCode's do. Neither
 // the code nor its hash reaches an audit record or a log.
 func (o *OTPSubmission) runRecoveryCode(ctx context.Context, browser otpSubmissionBrowser,
-	authContext *ceremony.AuthContext, user *record.User, code string) (OTPSubmissionResult, error) {
+	settings *record.Settings, authContext *ceremony.AuthContext, user *record.User, now time.Time,
+	code string) (OTPSubmissionResult, error) {
 
 	result := OTPSubmissionResult{}
 
@@ -597,7 +673,7 @@ func (o *OTPSubmission) runRecoveryCode(ctx context.Context, browser otpSubmissi
 	}
 
 	if otpcredential.IsBlankRecoveryCode(code) {
-		return o.refuse(ctx, authContext, result, OTPRecoveryCodeMissing)
+		return o.refuse(ctx, browser, settings, authContext, user, now, result, OTPRecoveryCodeMissing)
 	}
 
 	used, err := otpcredential.UseRecoveryCode(ctx, o.database, user, code)
@@ -615,7 +691,7 @@ func (o *OTPSubmission) runRecoveryCode(ctx context.Context, browser otpSubmissi
 		o.auditLogger.Log(ctx, audit.EventAuthFailedRecoveryCode, map[string]interface{}{
 			"user_id": user.ID,
 		})
-		return o.refuse(ctx, authContext, result, OTPRecoveryCodeRefused)
+		return o.refuse(ctx, browser, settings, authContext, user, now, result, OTPRecoveryCodeRefused)
 	}
 
 	o.auditLogger.Log(ctx, audit.EventAuthSuccessRecoveryCode, map[string]interface{}{
@@ -626,6 +702,7 @@ func (o *OTPSubmission) runRecoveryCode(ctx context.Context, browser otpSubmissi
 	result.NoticeTo = used.Current
 	result.NoticeRecoveryCodesLeft = used.Remaining
 
+	transition := captureRememberedBrowserTransition(authContext)
 	authContext.RecordRecoveryCodeVerified(nowUTC(o.now), user.OTPConfigGeneration)
 
 	result.Answer = OTPAccepted
@@ -633,24 +710,145 @@ func (o *OTPSubmission) runRecoveryCode(ctx context.Context, browser otpSubmissi
 	if result.SaveErr = browser.RegenerateSession(ceremonyID, authContext.UserID); result.SaveErr != nil {
 		return result, nil
 	}
-	result.SaveErr = browser.SaveAuthContext(authContext)
+	result.SaveErr = saveStepTransition(browser, transition, authContext)
 	return result, nil
 }
 
 // refuse answers a submission whose form is shown again, with the client block for it, loaded now
-// (loadClientDisplay): a failed read, or a client not found, is returned as an error. The error
+// (loadClientAndDisplay): a failed read, or a client not found, is returned as an error. The error
 // comes with nothing of result but its notice: the refusal that disabled the authenticator
 // committed before the read, and its notice is told whatever the read did (#724 decision 7).
-func (o *OTPSubmission) refuse(ctx context.Context, authContext *ceremony.AuthContext, result OTPSubmissionResult,
+//
+// On every enrolled code-form refusal, refuse reassesses PurposeOffer, mints a fresh random offer
+// ID (invalidating any earlier offer) when still eligible, or clears an obsolete offer when no
+// longer eligible, saving the change through the conditional transition write (#1172 decisions 2,
+// 3 and 4).
+func (o *OTPSubmission) refuse(ctx context.Context, browser otpSubmissionBrowser, settings *record.Settings,
+	authContext *ceremony.AuthContext, user *record.User, now time.Time, result OTPSubmissionResult,
 	answer OTPAnswer) (OTPSubmissionResult, error) {
 
-	display, err := loadClientDisplay(ctx, o.database, authContext)
+	client, display, err := loadClientAndDisplay(ctx, o.database, authContext)
 	if err != nil {
 		return OTPSubmissionResult{Notice: result.Notice, NoticeTo: result.NoticeTo}, err
 	}
+
+	var newOffer *ceremony.RememberBrowserOffer
+	if (answer == OTPCodeMissing || answer == OTPRefused) && user != nil && user.OTPEnabled && authContext.OTPKeyURL == "" {
+		newOffer = evaluateRememberBrowserOffer(o.rememberBrowser, settings, client, authContext, user, now)
+	}
+	if newOffer != nil || authContext.RememberBrowserOffer != nil {
+		transition := captureRememberedBrowserTransition(authContext)
+		authContext.RememberBrowserOffer = newOffer
+		if saveErr := saveStepTransition(browser, transition, authContext); saveErr != nil {
+			result.SaveErr = saveErr
+			newOffer = nil
+		}
+	}
+
 	result.Answer = answer
 	result.Display = display
+	result.RememberBrowserOffer = newOffer
 	return result, nil
+}
+
+// evaluateRememberBrowserOffer checks PurposeOffer for an enrolled code-form render and mints a
+// fresh offer with a random OfferID and bounded DisplayedDays when eligible. Returns nil when
+// ineligible or when the ceremony lacks revision tracking or already holds another work slot.
+func evaluateRememberBrowserOffer(policy rememberbrowser.SignInPolicy, settings *record.Settings,
+	client *record.Client, authContext *ceremony.AuthContext, user *record.User,
+	now time.Time) *ceremony.RememberBrowserOffer {
+
+	if authContext == nil || authContext.RememberBrowserRevision == "" ||
+		authContext.RememberBrowserOptIn != nil ||
+		authContext.RememberBrowserSkip != nil ||
+		authContext.RememberBrowserSpent {
+		return nil
+	}
+	decision := policy.Evaluate(rememberbrowser.EvaluationInput{
+		Purpose:          rememberbrowser.PurposeOffer,
+		Now:              now,
+		Settings:         settings,
+		Client:           client,
+		AuthContext:      authContext,
+		User:             user,
+		OTPSetupRequired: false,
+	})
+	if !decision.Allowed {
+		return nil
+	}
+	offer, ok := ceremony.NewRememberBrowserOffer(authContext.Request().RememberBrowserMaxDays, decision.LifetimeDays)
+	if !ok {
+		return nil
+	}
+	return offer
+}
+
+// parseRememberBrowserOptInSubmission checks that POST /auth/otp carried exactly one body value
+// "yes" for rememberBrowser (via both PostFormValue and r.PostForm) and exactly one body value for
+// rememberBrowserOffer matching the current saved offer in constant time (#1172 decisions 2 and 3).
+func parseRememberBrowserOptInSubmission(authContext *ceremony.AuthContext, sub OTPFormSubmission) bool {
+	if sub.Kind != OTPFormCode || authContext == nil {
+		return false
+	}
+	if sub.RememberBrowserValue != "yes" ||
+		len(sub.RememberBrowserValues) != 1 ||
+		sub.RememberBrowserValues[0] != "yes" {
+		return false
+	}
+	if sub.RememberBrowserOffer == "" ||
+		len(sub.RememberBrowserOffers) != 1 ||
+		sub.RememberBrowserOffers[0] != sub.RememberBrowserOffer {
+		return false
+	}
+	if !authContext.RememberBrowserOffer.ValidForCeiling(authContext.Request().RememberBrowserMaxDays) {
+		return false
+	}
+	return authContext.RememberBrowserOffer.Matches(sub.RememberBrowserOffer)
+}
+
+// evaluateRememberBrowserOptIn evaluates PurposeCreate while the ceremony is still in level2_otp
+// and constructs the pending RememberBrowserOptIn carrying bounded durations, trusted proof kind,
+// verification instants, and original password generations (#1172 decision 3). Any client read
+// failure or policy refusal returns nil so genuine OTP sign-in still finishes normally.
+func (o *OTPSubmission) evaluateRememberBrowserOptIn(ctx context.Context, settings *record.Settings,
+	authContext *ceremony.AuthContext, user *record.User, otpVerifiedAt time.Time) *ceremony.RememberBrowserOptIn {
+
+	if authContext == nil || authContext.RememberBrowserRevision == "" ||
+		authContext.RememberBrowserOptIn != nil ||
+		authContext.RememberBrowserSkip != nil ||
+		authContext.RememberBrowserSpent {
+		return nil
+	}
+	client, err := o.database.GetClientByClientIdentifier(ctx, nil, authContext.Request().ClientID)
+	if err != nil || client == nil {
+		slog.WarnContext(ctx, "unable to load client while evaluating remembered-browser opt-in, finishing OTP sign-in normally",
+			"user_id", authContext.UserID, "error", err)
+		return nil
+	}
+	decision := o.rememberBrowser.Evaluate(rememberbrowser.EvaluationInput{
+		Purpose:                rememberbrowser.PurposeCreate,
+		Now:                    otpVerifiedAt,
+		Settings:               settings,
+		Client:                 client,
+		AuthContext:            authContext,
+		User:                   user,
+		OTPSetupRequired:       false,
+		OptIn:                  true,
+		SecondFactorProof:      rememberbrowser.SecondFactorProofEnrolledTOTP,
+		SecondFactorVerifiedAt: otpVerifiedAt,
+	})
+	if !decision.Allowed {
+		return nil
+	}
+	optIn, ok := authContext.NewRememberBrowserOptIn(
+		decision.LifetimeDays,
+		ceremony.RememberBrowserProofKindPasswordAndExistingTOTP,
+		otpVerifiedAt,
+	)
+	if !ok {
+		return nil
+	}
+	return optIn
 }
 
 // reportDisabled audits EventOTPAuthenticatorDisabled, and reports OTPNoticeAuthenticatorLockedOut

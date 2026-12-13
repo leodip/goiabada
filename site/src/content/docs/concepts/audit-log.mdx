@@ -174,7 +174,7 @@ No entry records a user's email address. An entry about one records `email_diges
 | `hide_app_name` | Whether a brand hides the app name's text beside its logo, after the save. |
 | `include_open_id_connect_claims_in_access_token` | Under `old` and `new`: whether OpenID Connect claims go in access tokens by default. |
 | `include_open_id_connect_claims_in_id_token` | Under `old` and `new`: whether OpenID Connect claims go in ID tokens by default. |
-| `initiating_user_id` | The row id of the user whose sign-in replaced another user's remembered browser on the same browser (`remembered_browser_forgotten` with `reason` `replaced`). Left out in personal-data downloads. |
+| `initiating_user_id` | On `remembered_browser_forgotten` with `reason` `replaced`, the row id of the different user whose sign-in replaced the displaced owner's remembered browser on the same browser. Left out on same-user replacement and stripped from personal-data downloads. |
 | `ip` | The client's IP address, as the auth server resolved it. On `rate_limit_exceeded`, the block the limiter counts: the address for IPv4, its /64 for IPv6. |
 | `is_public` | Whether a client that registered itself is public, with no secret. |
 | `issue_access_token` | Whether the implicit flow issued an access token. |
@@ -189,7 +189,7 @@ No entry records a user's email address. An entry about one records `email_diges
 | `legal_document_id` | The legal document's row id. |
 | `lifetime_days` | Under `old` and `new`: the configured maximum remembered-browser lifetime, from 1 to 90 whole days. |
 | `limiter` | The name of the rate limiter that refused. |
-| `logged_in_user` | The subject of the token that made an Admin API or Account API request: a user's subject, or the client identifier for a token from the client credentials flow. Empty on the entries a sign-out or a sign-in writes, which no token makes, and on the `revoked_user_auth_state` a recovery writes, which names the `recover` command under `command`. A user's token also fills the entry's `logged_in_user_id` column with that user's row id. |
+| `logged_in_user` | The subject of the token that made an Admin API or Account API request: a user's subject, or the client identifier for a token from the client credentials flow. Empty or omitted on entries a sign-out or a sign-in writes, which no token makes, and on the `revoked_user_auth_state` a recovery writes, which names the `recover` command under `command`. A user's token also fills the entry's `logged_in_user_id` column with that user's row id. |
 | `logo_asset_id` | The row id of the brand asset in a brand's logo slot after the save, left out when the slot is empty. |
 | `max_user_sessions_per_user` | Under `old` and `new`: the most sessions one user can hold, 0 for no limit. |
 | `method` | The HTTP method of a refused Admin API request. |
@@ -209,7 +209,7 @@ No entry records a user's email address. An entry about one records `email_diges
 | `preserved_session_identifier` | The session a password change kept, the one the user changed it from. Empty when none was kept. |
 | `previous_session_identifier` | The session of the other user that a sign-in on the same browser ended. |
 | `previous_user_id` | The user whose session a sign-in on the same browser ended. |
-| `reason` | Why a link was refused, such as `code_expired`, why sessions and tokens were revoked, such as `account_disabled` or `two_factor_enabled`, why a session was deleted, such as `signed_out`, why remembered browsers changed, such as `forgotten`, `forgotten_all`, `policy_disabled` or `policy_shortened`, that a refused authenticator code matched the next 30-second step (`clock_ahead`), or that a capped per-email rate limiter refused an uncounted address because its current window is full (`limiter_full`). |
+| `reason` | Why a link was refused, such as `code_expired`, why sessions and tokens were revoked, such as `account_disabled` or `two_factor_enabled`, why a session was deleted, such as `signed_out`, why remembered browsers changed, such as `opt_in`, `code_skipped`, `replaced`, `evicted`, `forgotten`, `forgotten_all`, `policy_disabled` or `policy_shortened`, that a refused authenticator code matched the next 30-second step (`clock_ahead`), or that a capped per-email rate limiter refused an uncounted address because its current window is full (`limiter_full`). |
 | `reencrypted` | How many stored secrets a run of the `reencrypt` command re-encrypted to the current AES key. |
 | `refresh_token_jti` | The `jti` of the refresh token issued. |
 | `refresh_token_offline_idle_timeout_in_seconds` | Under `old` and `new`: the default idle timeout of an offline refresh token, in seconds. |
@@ -331,9 +331,9 @@ Remembered-browser events record committed changes without storing browser manag
 
 | Event | Meaning |
 |---|---|
-| `remembered_browser_created` | Reserved for sign-in (not yet emitted): a browser remembered after an explicit opt-in sign-in (`reason` `opt_in`). Carries `user_id`, `client_id`, `actor_source` (`sign_in`), `reason` and `affected_count`. |
-| `remembered_browser_used` | Reserved for sign-in (not yet emitted): a remembered browser skipping a two-factor authenticator code during a new sign-in (`reason` `code_skipped`; single sign-on reuse writes none). Carries `user_id`, `client_id`, `actor_source` (`sign_in`), `reason` and `affected_count`. |
-| `remembered_browser_forgotten` | One or more remembered browsers were removed: one (`forgotten`), all for a user (`forgotten_all`), globally when the policy was turned off (`policy_disabled`, with no `user_id`), or by a user-wide security change (`password_change`, `password_reset`, `admin_password_set`, `account_disabled`, `recovery_command`, `authenticator_removed`, `account_deleted` or `user_revoked`); the `replaced` and `evicted` reasons are reserved for sign-in and not yet emitted. Written only when at least one row was removed. Carries `reason`, `affected_count`, `actor_source` and, where applicable, `user_id`, `logged_in_user`, `client_id`, `command` or `initiating_user_id`. |
+| `remembered_browser_created` | Reserved for sign-in (not yet emitted in normal builds): a browser remembered after an explicit opt-in sign-in (`reason` `opt_in`). Carries `user_id`, `client_id`, `actor_source` (`sign_in`), `reason` and `affected_count`, with no `logged_in_user` or cross-owner link. |
+| `remembered_browser_used` | Reserved for sign-in (not yet emitted in normal builds): a remembered browser skipping a two-factor authenticator code during a new sign-in (`reason` `code_skipped`; single sign-on reuse writes `bumped_user_session`, not this event). Carries `user_id`, `client_id`, `actor_source` (`sign_in`), `reason` and `affected_count`, with no `logged_in_user`. |
+| `remembered_browser_forgotten` | One or more remembered browsers were removed: one (`forgotten`), all for a user (`forgotten_all`), globally when the policy was turned off (`policy_disabled`, with no `user_id`), or by a user-wide security change (`password_change`, `password_reset`, `admin_password_set`, `account_disabled`, `recovery_command`, `authenticator_removed`, `account_deleted` or `user_revoked`); the `replaced` and `evicted` reasons are reserved for sign-in (not yet emitted in normal builds). Written only when at least one row was removed. Carries `reason`, `affected_count`, `actor_source` and, where applicable, `user_id`, `logged_in_user`, `client_id`, `command` or, on cross-user replacement only, `initiating_user_id` (stripped from personal-data downloads). |
 | `remembered_browser_expiry_shortened` | Shortening the global remembered-browser lifetime capped the expiry of at least one remembered browser (`reason` `policy_shortened`). Carries `reason`, `affected_count`, `actor_source` and `logged_in_user`, with no `user_id`. |
 
 ### Tokens

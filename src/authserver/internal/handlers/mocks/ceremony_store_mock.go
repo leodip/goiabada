@@ -241,6 +241,78 @@ func (_c *CeremonyStore_ConfirmCeremony_Call) RunAndReturn(run func(w http.Respo
 	return _c
 }
 
+// ConsumeRememberedBrowserWork provides a mock function for the type CeremonyStore
+func (_mock *CeremonyStore) ConsumeRememberedBrowserWork(w http.ResponseWriter, r *http.Request, expected ceremony.RememberBrowserExpectation) (ceremony.ConsumedRememberedBrowserWork, error) {
+	ret := _mock.Called(w, r, expected)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ConsumeRememberedBrowserWork")
+	}
+
+	var r0 ceremony.ConsumedRememberedBrowserWork
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(http.ResponseWriter, *http.Request, ceremony.RememberBrowserExpectation) (ceremony.ConsumedRememberedBrowserWork, error)); ok {
+		return returnFunc(w, r, expected)
+	}
+	if returnFunc, ok := ret.Get(0).(func(http.ResponseWriter, *http.Request, ceremony.RememberBrowserExpectation) ceremony.ConsumedRememberedBrowserWork); ok {
+		r0 = returnFunc(w, r, expected)
+	} else {
+		r0 = ret.Get(0).(ceremony.ConsumedRememberedBrowserWork)
+	}
+	if returnFunc, ok := ret.Get(1).(func(http.ResponseWriter, *http.Request, ceremony.RememberBrowserExpectation) error); ok {
+		r1 = returnFunc(w, r, expected)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// CeremonyStore_ConsumeRememberedBrowserWork_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ConsumeRememberedBrowserWork'
+type CeremonyStore_ConsumeRememberedBrowserWork_Call struct {
+	*mock.Call
+}
+
+// ConsumeRememberedBrowserWork is a helper method to define mock.On call
+//   - w http.ResponseWriter
+//   - r *http.Request
+//   - expected ceremony.RememberBrowserExpectation
+func (_e *CeremonyStore_Expecter) ConsumeRememberedBrowserWork(w any, r any, expected any) *CeremonyStore_ConsumeRememberedBrowserWork_Call {
+	return &CeremonyStore_ConsumeRememberedBrowserWork_Call{Call: _e.mock.On("ConsumeRememberedBrowserWork", w, r, expected)}
+}
+
+func (_c *CeremonyStore_ConsumeRememberedBrowserWork_Call) Run(run func(w http.ResponseWriter, r *http.Request, expected ceremony.RememberBrowserExpectation)) *CeremonyStore_ConsumeRememberedBrowserWork_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 http.ResponseWriter
+		if args[0] != nil {
+			arg0 = args[0].(http.ResponseWriter)
+		}
+		var arg1 *http.Request
+		if args[1] != nil {
+			arg1 = args[1].(*http.Request)
+		}
+		var arg2 ceremony.RememberBrowserExpectation
+		if args[2] != nil {
+			arg2 = args[2].(ceremony.RememberBrowserExpectation)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *CeremonyStore_ConsumeRememberedBrowserWork_Call) Return(consumedRememberedBrowserWork ceremony.ConsumedRememberedBrowserWork, err error) *CeremonyStore_ConsumeRememberedBrowserWork_Call {
+	_c.Call.Return(consumedRememberedBrowserWork, err)
+	return _c
+}
+
+func (_c *CeremonyStore_ConsumeRememberedBrowserWork_Call) RunAndReturn(run func(w http.ResponseWriter, r *http.Request, expected ceremony.RememberBrowserExpectation) (ceremony.ConsumedRememberedBrowserWork, error)) *CeremonyStore_ConsumeRememberedBrowserWork_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetAuthContext provides a mock function for the type CeremonyStore
 func (_mock *CeremonyStore) GetAuthContext(r *http.Request) (*ceremony.AuthContext, error) {
 	ret := _mock.Called(r)
@@ -643,6 +715,75 @@ func (_c *CeremonyStore_SaveAuthContext_Call) Return(err error) *CeremonyStore_S
 }
 
 func (_c *CeremonyStore_SaveAuthContext_Call) RunAndReturn(run func(w http.ResponseWriter, r *http.Request, authContext *ceremony.AuthContext) error) *CeremonyStore_SaveAuthContext_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// SaveAuthContextIfExpected provides a mock function for the type CeremonyStore
+func (_mock *CeremonyStore) SaveAuthContextIfExpected(w http.ResponseWriter, r *http.Request, expected ceremony.RememberBrowserExpectation, authContext *ceremony.AuthContext) error {
+	ret := _mock.Called(w, r, expected, authContext)
+
+	if len(ret) == 0 {
+		panic("no return value specified for SaveAuthContextIfExpected")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(http.ResponseWriter, *http.Request, ceremony.RememberBrowserExpectation, *ceremony.AuthContext) error); ok {
+		r0 = returnFunc(w, r, expected, authContext)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// CeremonyStore_SaveAuthContextIfExpected_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SaveAuthContextIfExpected'
+type CeremonyStore_SaveAuthContextIfExpected_Call struct {
+	*mock.Call
+}
+
+// SaveAuthContextIfExpected is a helper method to define mock.On call
+//   - w http.ResponseWriter
+//   - r *http.Request
+//   - expected ceremony.RememberBrowserExpectation
+//   - authContext *ceremony.AuthContext
+func (_e *CeremonyStore_Expecter) SaveAuthContextIfExpected(w any, r any, expected any, authContext any) *CeremonyStore_SaveAuthContextIfExpected_Call {
+	return &CeremonyStore_SaveAuthContextIfExpected_Call{Call: _e.mock.On("SaveAuthContextIfExpected", w, r, expected, authContext)}
+}
+
+func (_c *CeremonyStore_SaveAuthContextIfExpected_Call) Run(run func(w http.ResponseWriter, r *http.Request, expected ceremony.RememberBrowserExpectation, authContext *ceremony.AuthContext)) *CeremonyStore_SaveAuthContextIfExpected_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 http.ResponseWriter
+		if args[0] != nil {
+			arg0 = args[0].(http.ResponseWriter)
+		}
+		var arg1 *http.Request
+		if args[1] != nil {
+			arg1 = args[1].(*http.Request)
+		}
+		var arg2 ceremony.RememberBrowserExpectation
+		if args[2] != nil {
+			arg2 = args[2].(ceremony.RememberBrowserExpectation)
+		}
+		var arg3 *ceremony.AuthContext
+		if args[3] != nil {
+			arg3 = args[3].(*ceremony.AuthContext)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
+func (_c *CeremonyStore_SaveAuthContextIfExpected_Call) Return(err error) *CeremonyStore_SaveAuthContextIfExpected_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *CeremonyStore_SaveAuthContextIfExpected_Call) RunAndReturn(run func(w http.ResponseWriter, r *http.Request, expected ceremony.RememberBrowserExpectation, authContext *ceremony.AuthContext) error) *CeremonyStore_SaveAuthContextIfExpected_Call {
 	_c.Call.Return(run)
 	return _c
 }

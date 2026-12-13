@@ -6,14 +6,17 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
+	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/core/errs"
 )
 
 // level1CompletionDatabase is what Level1Completion reads: the browser's user session when the
-// ceremony relies on one, the ceremony's user, and the client, for the step-up decision and for a
-// parked error's or disabled account's provenance. data.Database satisfies it.
+// ceremony relies on one, the ceremony's user, the client, and any remembered-browser entry
+// matching a presented cookie digest for optional SSO reuse routing. data.Database satisfies it.
 type level1CompletionDatabase interface {
 	stepProofDatabase
+	rememberedBrowserLookupDatabase
 }
 
 // sessionValidity is the check of a user session against the idle timeout, the maximum lifetime and
@@ -23,28 +26,36 @@ type sessionValidity interface {
 		requestedMaxAgeInSeconds *int64) bool
 }
 
-// level1CompletionBrowser is the two browser-session writes Level1Completion makes: the save of its
-// next state (including a restart), and the clear that ends a ceremony delivering a parked error or
-// a disabled-account refusal.
+// level1CompletionBrowser is the browser-session reads and writes Level1Completion makes: the save
+// of its next state (including a restart), the clear that ends a ceremony delivering a parked error
+// or a disabled-account refusal, and read-only inspection of any presented
+// __Host-authserver_remembered cookie for optional SSO reuse routing.
 type level1CompletionBrowser interface {
 	stepProofBrowser
+	ReadRememberedBrowserCookie() (rememberedbrowser.Secret, bool)
 }
 
 // Level1Completion is GET /auth/level1completed, reached once level 1 is done, by a verified
 // password (level1_password_completed) or by the SSO shortcut (level1_existing_session). The route
 // table builds one.
 type Level1Completion struct {
-	database    level1CompletionDatabase
-	sessions    sessionValidity
-	auditLogger auditLogger
-	now         func() time.Time
+	database        level1CompletionDatabase
+	sessions        sessionValidity
+	auditLogger     auditLogger
+	rememberBrowser rememberbrowser.SignInPolicy
+	now             func() time.Time
 }
 
 // NewLevel1Completion builds the operation over the database it reads, the session validity check,
-// and the audit logger its proof check writes.
+// the audit logger its proof check writes, and the trusted remembered-browser sign-in policy.
 func NewLevel1Completion(database level1CompletionDatabase, sessions sessionValidity,
-	auditLogger auditLogger) *Level1Completion {
-	return &Level1Completion{database: database, sessions: sessions, auditLogger: auditLogger}
+	auditLogger auditLogger, rememberBrowser rememberbrowser.SignInPolicy) *Level1Completion {
+	return &Level1Completion{
+		database:        database,
+		sessions:        sessions,
+		auditLogger:     auditLogger,
+		rememberBrowser: rememberBrowser,
+	}
 }
 
 // WithNow configures the clock checkStepProof reads; nil uses time.Now().UTC().
@@ -111,8 +122,9 @@ type Level1CompletionResult struct {
 func (o *Level1Completion) Run(ctx context.Context, browser level1CompletionBrowser, settings *record.Settings,
 	authContext *ceremony.AuthContext, sessionIdentifier string) (Level1CompletionResult, error) {
 
+	now := nowUTC(o.now)
 	proof, err := checkStepProof(ctx, o.database, o.sessions, o.auditLogger, browser, settings, authContext,
-		sessionIdentifier, nowUTC(o.now))
+		sessionIdentifier, now)
 	if err != nil {
 		return Level1CompletionResult{}, err
 	}
@@ -160,11 +172,19 @@ func (o *Level1Completion) Run(ctx context.Context, browser level1CompletionBrow
 		reusableSession = &sessionCopy
 	}
 
-	stepUp, err := ceremony.StepUpOwed(targetACRLevel, reusableSession)
+	rememberedBrowserReuseAllowed := false
+	if ceremony.NeedsRememberedBrowserReuseCheck(targetACRLevel, reusableSession) {
+		presentedSecret, hasCookie := browser.ReadRememberedBrowserCookie()
+		rememberedBrowserReuseAllowed = evaluateRememberedBrowserReuseReadOnly(ctx, o.database, o.rememberBrowser,
+			settings, client, authContext, proof.User, reusableSession, presentedSecret, hasCookie, now)
+	}
+
+	stepUp, err := ceremony.StepUpOwed(targetACRLevel, reusableSession, rememberedBrowserReuseAllowed)
 	if err != nil {
 		return Level1CompletionResult{}, err
 	}
 
+	transition := captureRememberedBrowserTransition(authContext)
 	nextStep := "/auth/completed"
 	authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
 	if stepUp != ceremony.StepUpNone {
@@ -173,6 +193,6 @@ func (o *Level1Completion) Run(ctx context.Context, browser level1CompletionBrow
 	}
 	return Level1CompletionResult{
 		NextStep: nextStep,
-		SaveErr:  browser.SaveAuthContext(authContext),
+		SaveErr:  saveStepTransition(browser, transition, authContext),
 	}, nil
 }

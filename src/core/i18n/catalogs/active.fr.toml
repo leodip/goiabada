@@ -156,6 +156,9 @@
 "auth.otp.code_label" = "Code à usage unique"
 "auth.otp.button" = "Vérifier"
 "auth.otp.use_recovery_code" = "Utiliser plutôt un code de récupération"
+"auth.otp.remember_browser.one" = "Mémoriser ce navigateur pendant {{.count}} jour"
+"auth.otp.remember_browser.other" = "Mémoriser ce navigateur pendant {{.count}} jours"
+"auth.otp.remember_browser_hint" = "N’utilisez cette option que dans un navigateur privé. Les applications participantes peuvent ignorer le code même après votre déconnexion."
 
 # --- Recovery code (auth/otp, form=recovery-code) ---------------------------
 

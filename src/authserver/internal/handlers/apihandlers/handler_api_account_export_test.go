@@ -269,21 +269,26 @@ func TestHandleAccountExportGet_WiringFaultsAreAFiveHundred(t *testing.T) {
 	}
 }
 
-// Account export applies the same audit redactions as Admin export, including stripping
-// initiating_user_id from remembered_browser_forgotten and failing closed on malformed details
-// (#1170 decisions 5 and 12).
+// Both downloads (GET /api/v1/account/export and GET /api/v1/admin/users/{id}/export) strip
+// initiating_user_id from remembered_browser_forgotten audit rows, preserve existing actor
+// redactions, and fail closed on malformed details (#1170 decisions 5 and 12, #1172 decision 9).
 func TestHandleAccountExportGet_StripsInitiatingUserIDAndFailsClosedOnMalformedForgottenRow(t *testing.T) {
-	t.Run("strips initiating_user_id and preserves administrator redaction", func(t *testing.T) {
-		database := &accountExportStore{userExportStore: exportAuditEventsDatabase()}
+	t.Run("strips initiating_user_id and preserves administrator redaction in both downloads", func(t *testing.T) {
+		own, _ := serveAccountExport(t, &accountExportStore{userExportStore: exportAuditEventsDatabase()}, accountExportRequest(anaSubject, "gzip"))
+		admin, _ := serveExport(t, exportAuditEventsDatabase(), exportRequest("42", "gzip"))
 
-		rr, _ := serveAccountExport(t, database, accountExportRequest(anaSubject, "gzip"))
+		require.Equal(t, http.StatusOK, own.Code, own.Body.String())
+		require.Equal(t, http.StatusOK, admin.Code, admin.Body.String())
 
-		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
-		body := plainBody(t, rr)
-		assert.JSONEq(t, exportAuditEvents, exportedPart(t, body, "auditEvents"))
-		assert.NotContains(t, string(body), "initiating_user_id")
-		assert.NotContains(t, string(body), "previous_user_id")
-		assert.NotContains(t, string(body), exportAdministratorSubject)
+		ownBody, adminBody := plainBody(t, own), plainBody(t, admin)
+		assert.JSONEq(t, exportAuditEvents, exportedPart(t, ownBody, "auditEvents"))
+		assert.JSONEq(t, exportAuditEvents, exportedPart(t, adminBody, "auditEvents"))
+		for _, body := range [][]byte{ownBody, adminBody} {
+			assert.NotContains(t, string(body), "initiating_user_id")
+			assert.NotContains(t, string(body), ":88")
+			assert.NotContains(t, string(body), "previous_user_id")
+			assert.NotContains(t, string(body), exportAdministratorSubject)
+		}
 	})
 
 	t.Run("malformed remembered_browser_forgotten fails closed with 500 and no audit", func(t *testing.T) {

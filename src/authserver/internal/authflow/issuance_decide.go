@@ -28,6 +28,9 @@ const (
 	issuanceFactSession
 	// issuanceFactSessionValidity is whether that session is valid, max_age not applied.
 	issuanceFactSessionValidity
+	// issuanceFactRememberedBrowser is whether a marked optional grant still satisfies the shared
+	// remembered-browser policy (PurposeIssueBoundSkip or PurposeReuse) with a presented cookie.
+	issuanceFactRememberedBrowser
 	// issuanceFactEffectiveScope is the scope to be issued narrowed to what the user holds.
 	issuanceFactEffectiveScope
 )
@@ -66,6 +69,11 @@ const (
 	issuanceUserMissing
 	// issuanceRefuseUserDisabled answers access_denied: the ceremony's user has been disabled.
 	issuanceRefuseUserDisabled
+	// issuanceRefuseRememberedBrowserDenied answers a marked optional grant whose remembered-browser
+	// skip permission no longer holds (or an implicit request attempting an optional shortcut):
+	// interactive ceremonies restart at level 1 and silent ceremonies answer interaction_required
+	// ("Higher authentication level required") (#1172 decision 8).
+	issuanceRefuseRememberedBrowserDenied
 	// issuanceRefuseScopeDenied answers access_denied: the filtered scope to issue is empty or holds
 	// only offline_access.
 	issuanceRefuseScopeDenied
@@ -130,11 +138,12 @@ type issuanceFacts struct {
 	user       *record.User
 	// sessionLoaded is set once the session has been looked up; the two after it are false when
 	// there is none. sessionOwned is AuthContext.OwnsSession's answer for it.
-	sessionLoaded  bool
-	sessionPresent bool
-	sessionOwned   bool
-	sessionValid   *bool
-	effectiveScope *string
+	sessionLoaded            bool
+	sessionPresent           bool
+	sessionOwned             bool
+	sessionValid             *bool
+	rememberedBrowserAllowed *bool
+	effectiveScope           *string
 }
 
 // decideIssuance decides what /auth/issue does with a ceremony ready to issue, or names the next
@@ -274,6 +283,18 @@ func decideIssuance(f issuanceFacts) (issuanceAnswer, issuanceFact) {
 		return issuanceAnswer{outcome: issuanceRefuseUnusableSession, sessionShape: sessionLevelUnearned}, issuanceFactNone
 	}
 
+	if isMarkedOptionalGrant(f.acrLevel, f.authMethods) {
+		if isImplicitFlow {
+			return decided(issuanceRefuseRememberedBrowserDenied)
+		}
+		if f.rememberedBrowserAllowed == nil {
+			return issuanceAnswer{}, issuanceFactRememberedBrowser
+		}
+		if !*f.rememberedBrowserAllowed {
+			return decided(issuanceRefuseRememberedBrowserDenied)
+		}
+	}
+
 	if f.effectiveScope == nil {
 		return issuanceAnswer{}, issuanceFactEffectiveScope
 	}
@@ -318,4 +339,11 @@ const (
 	// (ceremony.LevelClaimsUnnamedFactor). No release since 1.7.0 is known to write one; a code
 	// issued here would carry the false level into a grant, and every refresh would copy it (#199).
 	sessionLevelUnearned
+	// sessionInvalid is a session that failed ownership, timeout, or generation checks during the
+	// locked code-issuance recheck (#1172 decision 8).
+	sessionInvalid
 )
+
+func isMarkedOptionalGrant(acrLevel record.ACRLevel, authMethods string) bool {
+	return acrLevel == record.ACRLevel2Optional && ceremony.HasRememberedBrowserMethod(authMethods)
+}

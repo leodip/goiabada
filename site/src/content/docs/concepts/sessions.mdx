@@ -38,6 +38,8 @@ A session can be hours old. When an operation needs the user to have signed in r
    }
    ```
 
+   `auth_time` checks how recently the user authenticated, not whether they entered a second factor. If the operation needs two-factor authentication as well, require `urn:goiabada:level2_mandatory` (see [ACR and AMR](/concepts/acr-and-amr/#methods)).
+
 </Steps>
 
 To ask for a password every time, whatever the session, send [`prompt=login`](/concepts/prompt/#promptlogin) instead. With both, `prompt=login` wins.
@@ -84,7 +86,7 @@ Neither moves its maximum lifetime.
 
 ## Single sign-on
 
-When a browser arrives with a session that's valid and belongs to the user signing in, the user isn't asked for their password, and goes on with the session's ACR level. They're asked for a one-time code only when the client needs a higher level than the session reached, which is a [step-up](/concepts/acr-and-amr/#a-session-thats-already-there). A request whose `id_token_hint` names someone else, or with `prompt=login`, asks for a password whatever the session, and for a one-time code whenever the level needs one.
+When a browser arrives with a session that's valid and belongs to the user signing in, the user isn't asked for their password, and goes on with the session's ACR level. They're asked for a second factor when the client needs a higher level than the session reached, when their authenticator changed since the session was checked, or when a session marked with `remembered_browser` can't be reused for that client—each is a [step-up](/concepts/acr-and-amr/#a-session-thats-already-there). A request whose `id_token_hint` names someone else, or with `prompt=login`, asks for a password whatever the session, and for a one-time code whenever the level needs one.
 
 A user who has been disabled can't use a session. Disabling them ends their sessions, so their next sign-in starts from the password, which answers "Your user account is disabled." once the right password is entered, and a [silent request](/concepts/glossary/#silent-request) gets `login_required`. A session of a disabled user that's still found ends the request with `access_denied` and "The user account is disabled."
 
@@ -94,12 +96,12 @@ Before recording a sign-in in a session (and at each step after the password or 
 
 Then it records the sign-in in a session:
 
-- **The browser's session is valid and belongs to the user.** The sign-in updates its last activity. If the user enters a credential, it updates `auth_time` too. Single sign-on can raise the [ACR level](/concepts/acr-and-amr/#a-session-thats-already-there). Entering a password again replaces the level, methods and stay-signed-in choice, even if the new level is lower. The session must still be valid under the new choice's lifetimes.
+- **The browser's session is valid and belongs to the user.** The sign-in updates its last activity. If the user enters a credential, it updates `auth_time` too. Single sign-on can raise the [ACR level](/concepts/acr-and-amr/#a-session-thats-already-there), and stepping up with a real second factor replaces `remembered_browser` on the session. Entering a password again replaces the level, methods and stay-signed-in choice, even if the new level is lower. The session must still be valid under the new choice's lifetimes.
 - **Otherwise, a new session starts.** It replaces the user's own session the browser had—if that one had expired, was older than the request's `max_age`, or wouldn't stay valid under the new password entry's stay-signed-in choice—and the user's other sessions from the same browser, recognized by its [device cookie](#how-the-auth-server-recognizes-a-browser). Their sessions in other browsers stay, unless the user would then hold more than [the cap](#how-many-sessions-a-user-can-hold). Nothing those sessions handed out is revoked, though their normal refresh tokens stop working with them, and the apps on each one still within its idle timeout and maximum lifetime are [told it ended](/concepts/ending-sessions/#telling-your-apps). A session the browser had for **another** user is ended, as [Ending sessions](/concepts/ending-sessions/#a-different-user-signs-in-on-the-same-browser) describes.
 
 A new session needs a password entered in this sign-in. When a sign-in needs a session and the browser no longer holds a valid session for that user, it goes back to the password step at its next step rather than starting one from nothing. See [A sign-in under way](/concepts/ending-sessions/#a-sign-in-under-way).
 
-The cookie's identifier changes whenever a session starts and whenever its ACR level goes up, so an identifier copied before the sign-in names nothing afterwards.
+The cookie's identifier changes whenever a session starts and whenever a sign-in raises its ACR level or adds a new authentication method, so an identifier copied before the sign-in names nothing afterwards.
 
 ## Sign-ins in progress
 

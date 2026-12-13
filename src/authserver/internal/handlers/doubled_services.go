@@ -6,6 +6,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/issuance"
 	"github.com/leodip/goiabada/authserver/internal/protocolvalidation"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/usersession"
 )
 
@@ -57,6 +58,18 @@ type UserSessionManager interface {
 	StartNewUserSession(ctx context.Context, clientID int64, authentication usersession.Authentication,
 		authStateGeneration int64, otpConfigGeneration *int64, device usersession.Device, ipAddress string,
 		replacing *record.UserSession, settings *record.Settings) (*record.UserSession, []usersession.Removal, error)
+	// StartNewUserSessionWithOptIn composes StartNewUserSession with a locked remembered-browser
+	// opt-in inside the same database transaction (#1169 decisions 5, 7 and 10, #1172 decision 5).
+	StartNewUserSessionWithOptIn(ctx context.Context, clientID int64, authentication usersession.Authentication,
+		authStateGeneration int64, otpConfigGeneration *int64, device usersession.Device, ipAddress string,
+		replacing *record.UserSession, settings *record.Settings,
+		optIn *usersession.RememberedBrowserOptIn) (*record.UserSession, []usersession.Removal, rememberedbrowser.OptInResult, error)
+	// StartNewUserSessionWithSkip composes StartNewUserSession with a locked remembered-browser
+	// new skip inside the same database transaction (#1169 decisions 6, 7 and 10, #1172 decision 5).
+	StartNewUserSessionWithSkip(ctx context.Context, clientID int64, authentication usersession.Authentication,
+		authStateGeneration int64, otpConfigGeneration *int64, device usersession.Device, ipAddress string,
+		replacing *record.UserSession, settings *record.Settings,
+		skip *usersession.RememberedBrowserSkip) (*record.UserSession, []usersession.Removal, rememberedbrowser.NewSkipResult, error)
 	// AbandonUserSession deletes a session StartNewUserSession committed when binding it to the
 	// browser session failed, and returns cause, joined with the delete's failure if it failed.
 	AbandonUserSession(ctx context.Context, userSession *record.UserSession, cause error) error
@@ -65,11 +78,31 @@ type UserSessionManager interface {
 	// session's recorded address; empty leaves it.
 	BumpUserSession(ctx context.Context, sessionIdentifier string, clientID int64,
 		authMethods string, acrLevel record.ACRLevel, ipAddress string) (*record.UserSession, error)
-	// BindUserSession is BumpUserSession for a completed sign-in: under the session's row lock, it
-	// checks the sign-in's one-time code claim on the user, raises the session or, with replace,
-	// writes the sign-in's authentication over it, and sets its auth_time (#542).
+	// BindUserSession is BumpUserSession for a completed sign-in: under the owning user lock (when
+	// replacing or stepping up with a real second factor) and the session's row lock, it checks the
+	// sign-in's one-time code claim on the user, replaces any remembered_browser skip marker on
+	// genuine step-up or writes the sign-in's authentication over the session with replace, clears
+	// any obsolete remembered_browser_management_id, sets auth_time, and promotes
+	// otp_config_generation on the same transaction when otpConfigGeneration is non-nil (#542, #1172
+	// decision 7).
 	BindUserSession(ctx context.Context, sessionIdentifier string, clientID int64,
-		authentication usersession.Authentication, replace bool, ipAddress string) (*record.UserSession, error)
+		authentication usersession.Authentication, replace bool, otpConfigGeneration *int64, ipAddress string) (*record.UserSession, error)
+	// BindUserSessionWithOptIn composes BindUserSession with a locked remembered-browser opt-in
+	// inside the same database transaction (#1169 decisions 5, 7 and 10, #1172 decision 5).
+	BindUserSessionWithOptIn(ctx context.Context, sessionIdentifier string, clientID int64,
+		authentication usersession.Authentication, replace bool, otpConfigGeneration *int64, ipAddress string,
+		optIn *usersession.RememberedBrowserOptIn) (*record.UserSession, rememberedbrowser.OptInResult, error)
+	// BindUserSessionWithSkip composes BindUserSession with a locked remembered-browser new skip
+	// inside the same database transaction (#1169 decisions 6, 7 and 10, #1172 decision 5).
+	BindUserSessionWithSkip(ctx context.Context, sessionIdentifier string, clientID int64,
+		authentication usersession.Authentication, replace bool, otpConfigGeneration *int64, ipAddress string,
+		skip *usersession.RememberedBrowserSkip) (*record.UserSession, rememberedbrowser.NewSkipResult, error)
+	// BindUserSessionWithReuse bumps a remembered-browser marked optional session only after
+	// verifying PurposeReuse and ConfirmSkipReuseTx under decision 5's lock order (#1169 decisions
+	// 3, 6, 7 and 10, #1172 decision 6).
+	BindUserSessionWithReuse(ctx context.Context, sessionIdentifier string, clientID int64,
+		authentication usersession.Authentication, ipAddress string,
+		reuse *usersession.RememberedBrowserReuse) (*record.UserSession, error)
 	// AuthenticationIsStale answers, without locking or writing, whether BindUserSession would
 	// refuse authentication as older than the session's (#538), so the reuse arm can refuse before
 	// it rotates the browser session's identifier rather than after.

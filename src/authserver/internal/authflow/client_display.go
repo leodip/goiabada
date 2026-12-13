@@ -42,14 +42,23 @@ type ceremonyClientDisplayDatabase interface {
 func loadClientDisplay(ctx context.Context, database ceremonyClientDisplayDatabase,
 	authContext *ceremony.AuthContext) (*ClientDisplayInfo, error) {
 
+	_, display, err := loadClientAndDisplay(ctx, database, authContext)
+	return display, err
+}
+
+// loadClientAndDisplay loads the ceremony's client and builds its display block in one lookup so
+// steps that also evaluate policy against the live client row do not read it twice.
+func loadClientAndDisplay(ctx context.Context, database ceremonyClientDisplayDatabase,
+	authContext *ceremony.AuthContext) (*record.Client, *ClientDisplayInfo, error) {
+
 	client, err := database.GetClientByClientIdentifier(ctx, nil, authContext.Request().ClientID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if client == nil {
-		return nil, errs.New("client not found")
+		return nil, nil, errs.New("client not found")
 	}
-	return getClientDisplayInfo(ctx, database, client), nil
+	return client, getClientDisplayInfo(ctx, database, client), nil
 }
 
 // getClientDisplayInfo is the client block for client, from its display settings. The logo is read

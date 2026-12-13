@@ -22,6 +22,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/protocolvalidation"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/signingkeys"
 	"github.com/leodip/goiabada/core/i18n"
@@ -4524,6 +4525,110 @@ func TestHandleAuthorizeGet_RememberBrowserMaxDays(t *testing.T) {
 			assert.Equal(t, tc.wantMaxDays, saved.Request().RememberBrowserMaxDays)
 			assert.Equal(t, tc.wantTargetACR, saved.Request().TargetACRLevel)
 			assert.Equal(t, tc.wantDeferredErrCod, saved.Request().DeferredErrorCode)
+		})
+	}
+}
+
+// TestHandleAuthorizeGet_RememberBrowserTrustedPolicyInputs verifies that GET /auth/authorize
+// reads method-acceptance and forced-step-up restrictions from its injected rememberbrowser
+// SignInPolicy while retaining the frozen authorization ceiling when the composition gate is
+// closed (#1172 decisions 1 and 11).
+func TestHandleAuthorizeGet_RememberBrowserTrustedPolicyInputs(t *testing.T) {
+	noClientTOTP := rememberbrowser.DefaultTrustedInputs(true)
+	noClientTOTP.Methods.ClientAcceptsTOTP = false
+
+	forcedStepUp := rememberbrowser.DefaultTrustedInputs(true)
+	forcedStepUp.ForcedStepUp = true
+
+	testCases := []struct {
+		name        string
+		policy      rememberbrowser.SignInPolicy
+		wantMaxDays int
+	}{
+		{
+			name:        "closed HTTPS policy retains frozen authorization ceiling",
+			policy:      rememberbrowser.ClosedSignInPolicy(true),
+			wantMaxDays: 30,
+		},
+		{
+			name:        "composed client TOTP veto freezes 0",
+			policy:      rememberbrowser.ClosedSignInPolicy(true).WithRestrictions(noClientTOTP),
+			wantMaxDays: 0,
+		},
+		{
+			name:        "composed forced step-up veto freezes 0",
+			policy:      rememberbrowser.ClosedSignInPolicy(true).WithRestrictions(forcedStepUp),
+			wantMaxDays: 0,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			pageRenderer := handlersmocks.NewPageRenderer(t)
+			ceremonyStore := handlersmocks.NewCeremonyStore(t)
+			userSessionManager := handlersmocks.NewUserSessionManager(t)
+			database := datamocks.NewDatabase(t)
+			authorizeValidator := handlersmocks.NewAuthorizeValidator(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			permissionChecker := handlersmocks.NewPermissionChecker(t)
+			tokenParser := handlersmocks.NewTokenParser(t)
+
+			policy := tc.policy
+			handler := buildAuthorizeGet(authorizeGetDeps{
+				pageRenderer:       pageRenderer,
+				ceremonyStore:      ceremonyStore,
+				userSessionManager: userSessionManager,
+				database:           database,
+				authorizeValidator: authorizeValidator,
+				auditLogger:        auditLogger,
+				permissionChecker:  permissionChecker,
+				tokenParser:        tokenParser,
+				rememberBrowser:    &policy,
+			})
+
+			settings := &record.Settings{
+				RememberBrowserEnabled:      true,
+				RememberBrowserLifetimeDays: 30,
+			}
+			client := &record.Client{
+				ID:                       1,
+				ClientIdentifier:         "test-client",
+				Enabled:                  true,
+				AuthorizationCodeEnabled: true,
+				DefaultACRLevel:          record.ACRLevel2Optional,
+				AllowRememberedBrowser:   true,
+			}
+
+			req := httptest.NewRequest(http.MethodGet,
+				"/auth/authorize?client_id=test-client&redirect_uri=https://example.com&response_type=code&scope=openid", nil)
+			ctx := reqctx.WithSettings(req.Context(), settings)
+			req = req.WithContext(ctx)
+
+			authorizeValidator.On("ValidateClientAndRedirectURI", mock.Anything, mock.Anything).Return(nil).Once()
+			stubRegisteredRedirectURI(database, "https://example.com")
+			database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil).Once()
+			database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "").Return(nil, nil).Once()
+			database.On("UserSessionLoadUser", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+			userSessionManager.On("HasValidUserSession", (*record.UserSession)(nil), mock.Anything, mock.Anything, mock.Anything).Return(false).Once()
+			authorizeValidator.On("ValidateUnsupportedRequestParameters", mock.Anything).Return(nil).Once()
+			authorizeValidator.On("ValidateRequest", mock.Anything).Return(nil).Once()
+			authorizeValidator.On("ValidateScopes", mock.Anything, "openid").Return(nil).Once()
+			authorizeValidator.On("ValidatePrompt", "").Return("", nil).Once()
+
+			var saved *ceremony.AuthContext
+			ceremonyStore.On("AddAuthContext", mock.Anything, mock.Anything, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
+				copyAC := *ac
+				saved = &copyAC
+				return true
+			})).Return(nil).Once()
+
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+
+			assert.Equal(t, http.StatusFound, rr.Code)
+			require.NotNil(t, saved)
+			assert.Equal(t, tc.wantMaxDays, saved.Request().RememberBrowserMaxDays)
+			assert.Equal(t, record.ACRLevel2Optional.String(), saved.Request().TargetACRLevel)
 		})
 	}
 }

@@ -23,6 +23,8 @@ const (
 	recoveryCodeFormParameter = "form"
 	recoveryCodeFormValue     = "recovery-code"
 	recoveryCodeField         = "recoveryCode"
+	rememberBrowserField      = "rememberBrowser"
+	rememberBrowserOfferField = "rememberBrowserOffer"
 )
 
 // HandleAuthOTPGet is GET /auth/otp, which accepts level2_otp, checks that the sign-in's level 1
@@ -47,7 +49,8 @@ func HandleAuthOTPGet(
 		}
 
 		sessionIdentifier, _ := reqctx.SessionIdentifierFrom(r.Context())
-		result, err := prompt.Run(r.Context(), newBrowserSession(w, r, ceremonyStore), settings, authContext, sessionIdentifier)
+		isRecoveryCodeForm := r.URL.Query().Get(recoveryCodeFormParameter) == recoveryCodeFormValue
+		result, err := prompt.Run(r.Context(), newBrowserSession(w, r, ceremonyStore), settings, authContext, sessionIdentifier, isRecoveryCodeForm)
 		if err != nil {
 			pageRenderer.InternalServerError(w, r, err)
 			return
@@ -70,9 +73,10 @@ func HandleAuthOTPGet(
 
 		bind := otpFormBind(authContext, result.Display, nil)
 		template := "/auth_otp.html"
-		if result.Form == authflow.OTPCodeForm &&
-			r.URL.Query().Get(recoveryCodeFormParameter) == recoveryCodeFormValue {
+		if result.Form == authflow.OTPCodeForm && isRecoveryCodeForm {
 			template = "/auth_otp_recovery_code.html"
+		} else if result.Form == authflow.OTPCodeForm && result.RememberBrowserOffer != nil {
+			bindRememberBrowserOffer(r, bind, result.RememberBrowserOffer)
 		}
 		if result.Form == authflow.OTPEnrolmentForm {
 			template = "/auth_otp_enrollment.html"
@@ -136,13 +140,26 @@ func HandleAuthOTPPost(
 
 		// Deferred until submission.Run confirms that the sign-in's level 1 proof stands (#945
 		// decision 1). The body alone: a code in the request target reaches the browser's history,
-		// the Referer and every proxy's access log (#202).
+		// the Referer and every proxy's access log (#202), and query-only or duplicate opt-in
+		// parameters must never grant remembering (#1172 decisions 2 and 3).
 		readSubmission := func() authflow.OTPFormSubmission {
 			recoveryCode := r.PostFormValue(recoveryCodeField)
 			if _, recoveryForm := r.PostForm[recoveryCodeField]; recoveryForm {
 				return authflow.OTPFormSubmission{Kind: authflow.OTPFormRecoveryCode, Code: recoveryCode}
 			}
-			return authflow.OTPFormSubmission{Kind: authflow.OTPFormCode, Code: r.PostFormValue("otp")}
+			otpCode := r.PostFormValue("otp")
+			rememberValue := r.PostFormValue(rememberBrowserField)
+			rememberValues := append([]string(nil), r.PostForm[rememberBrowserField]...)
+			offerValue := r.PostFormValue(rememberBrowserOfferField)
+			offerValues := append([]string(nil), r.PostForm[rememberBrowserOfferField]...)
+			return authflow.OTPFormSubmission{
+				Kind:                  authflow.OTPFormCode,
+				Code:                  otpCode,
+				RememberBrowserValue:  rememberValue,
+				RememberBrowserValues: rememberValues,
+				RememberBrowserOffer:  offerValue,
+				RememberBrowserOffers: offerValues,
+			}
 		}
 
 		result, err := submission.Run(r.Context(),
@@ -157,10 +174,18 @@ func HandleAuthOTPPost(
 		}
 
 		renderRefusal := func(errorCode string) {
+			if result.SaveErr != nil {
+				boundary.answerStepSaveFailure(w, r, result.SaveErr)
+				return
+			}
 			renderOTPFormAgain(w, r, pageRenderer, authContext, result,
 				i18n.NewLocalizedError(errorCode, nil).Localize(r.Context()))
 		}
 		renderRecoveryRefusal := func(errorCode string) {
+			if result.SaveErr != nil {
+				boundary.answerStepSaveFailure(w, r, result.SaveErr)
+				return
+			}
 			bind := otpFormBind(authContext, result.Display,
 				i18n.NewLocalizedError(errorCode, nil).Localize(r.Context()))
 			if err := pageRenderer.RenderTemplate(w, r, "/layouts/auth_layout.html", "/auth_otp_recovery_code.html", bind); err != nil {
@@ -232,6 +257,16 @@ func otpFormBind(authContext *ceremony.AuthContext, displayInfo *authflow.Client
 	}
 }
 
+// bindRememberBrowserOffer attaches the active offer ID and localized counted checkbox label to
+// an eligible enrolled code-form bind map (#1172 decisions 2 and 3).
+func bindRememberBrowserOffer(r *http.Request, bind map[string]interface{}, offer *ceremony.RememberBrowserOffer) {
+	if offer == nil || offer.OfferID == "" || offer.DisplayedDays <= 0 {
+		return
+	}
+	bind["rememberBrowserOffer"] = offer.OfferID
+	bind["rememberBrowserLabel"] = i18n.TCount(r.Context(), "auth.otp.remember_browser", offer.DisplayedDays)
+}
+
 // renderOTPFormAgain renders the OTP form again beside a refusal: the enrolment form, its QR code
 // drawn from the ceremony's enrolment key, when the ceremony holds one, and the code form otherwise.
 // A refusal leaves the key on the ceremony as it was.
@@ -249,6 +284,8 @@ func renderOTPFormAgain(w http.ResponseWriter, r *http.Request, pageRenderer Pag
 		template = "/auth_otp_enrollment.html"
 		bind["base64Image"] = image
 		bind["secretKey"] = result.EnrolmentSecret
+	} else if result.RememberBrowserOffer != nil {
+		bindRememberBrowserOffer(r, bind, result.RememberBrowserOffer)
 	}
 
 	if err := pageRenderer.RenderTemplate(w, r, "/layouts/auth_layout.html", template, bind); err != nil {

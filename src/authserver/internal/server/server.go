@@ -30,6 +30,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/middleware"
 	"github.com/leodip/goiabada/authserver/internal/poolmetrics"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/render"
 	"github.com/leodip/goiabada/authserver/internal/revocationmetrics"
 	"github.com/leodip/goiabada/authserver/internal/sessionkeys"
@@ -115,8 +116,23 @@ type Server struct {
 	// decoded key.
 	tokenProofs handlers.TokenProofs
 
+	// rememberBrowserGate keeps live remembered-browser sign-in behavior off in every normal
+	// build until #1173 lifts the release gate (#1172 decision 1). NewServer always leaves it
+	// closed; only isolated tests open it via NewTestHandler.
+	rememberBrowserGate rememberbrowser.Gate
+
 	// Clock for response timestamps such as static file Expires headers; defaults to time.Now.
 	now func() time.Time
+}
+
+// rememberBrowserPolicy returns the server's remembered-browser sign-in policy (#1172 decisions 1
+// and 11). Normal builds keep the composition gate closed while retaining trusted policy inputs
+// for authorization ceiling freezing.
+func (s *Server) rememberBrowserPolicy() rememberbrowser.SignInPolicy {
+	return rememberbrowser.NewSignInPolicy(
+		s.rememberBrowserGate,
+		rememberbrowser.DefaultTrustedInputs(s.cfg.AuthServer.IsCookieSecure()),
+	)
 }
 
 func (s *Server) currentTime() time.Time {

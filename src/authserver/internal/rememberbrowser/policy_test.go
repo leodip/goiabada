@@ -1,6 +1,7 @@
 package rememberbrowser
 
 import (
+	"database/sql"
 	"testing"
 	"time"
 
@@ -167,6 +168,61 @@ func baseReuseInput() EvaluationInput {
 
 	return EvaluationInput{
 		Purpose:      PurposeReuse,
+		Now:          fixedNow,
+		CookieSecure: true,
+		Settings:     settings,
+		Client:       client,
+		AuthContext:  ac,
+		User:         user,
+		Session:      session,
+		Methods:      DefaultMethodAcceptance(),
+		Entry: EntryEvidence{
+			Present:               true,
+			Valid:                 true,
+			UserID:                user.ID,
+			MatchesSessionBinding: true,
+		},
+	}
+}
+
+func baseIssueBoundSkipInput() EvaluationInput {
+	settings := baseSettings()
+	client := baseClient()
+	user := baseUser()
+	req := baseAuthorizedRequest(client)
+	// Password verified 45 minutes ago (beyond the 30-minute pre-bind cap) while the bound
+	// session and remembered-browser entry remain valid through legal acceptance or consent.
+	pwdAt := fixedNow.Add(-45 * time.Minute)
+	session := &record.UserSession{
+		ID:                            101,
+		SessionIdentifier:             "sess-bound-101",
+		UserID:                        user.ID,
+		Started:                       pwdAt,
+		LastAccessed:                  fixedNow.Add(-2 * time.Minute),
+		AuthTime:                      pwdAt,
+		PasswordAuthTime:              pwdAt,
+		ACRLevel:                      record.ACRLevel2Optional,
+		AuthMethods:                   oidc.AuthMethodPassword.String() + " " + oidc.AMRRememberedBrowser,
+		AuthStateGeneration:           user.AuthStateGeneration,
+		OTPConfigGeneration:           user.OTPConfigGeneration,
+		RememberedBrowserManagementID: sql.NullString{String: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Valid: true},
+	}
+
+	ac := ceremony.NewAuthContext(req)
+	ac.RecordPasswordVerified(user, pwdAt, nil)
+	ac.ACRLevel = record.ACRLevel2Optional
+	ac.AuthMethods = session.AuthMethods
+	ac.AuthenticatedAt = &pwdAt
+	ac.RememberBrowserSpent = true
+	bound, ok := ac.NewRememberBrowserBoundSkip(session)
+	if !ok {
+		panic("baseIssueBoundSkipInput failed to construct bound skip snapshot")
+	}
+	ac.RememberBrowserBoundSkip = bound
+	ac.AuthState = ceremony.AuthStateReadyToIssueCode
+
+	return EvaluationInput{
+		Purpose:      PurposeIssueBoundSkip,
 		Now:          fixedNow,
 		CookieSecure: true,
 		Settings:     settings,
@@ -1173,6 +1229,55 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 			want: Decision{Allowed: false, Reason: ReasonOTPConfigGenerationMismatch, LifetimeDays: 0},
 		},
 		{
+			name: "Offer denied when PasswordAuthStateGeneration is nil (legacy attempt)",
+			build: func() EvaluationInput {
+				in := baseOfferInput()
+				in.AuthContext.PasswordAuthStateGeneration = nil
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonAuthStateGenerationMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "Offer denied when PasswordOTPConfigGeneration is nil (legacy attempt)",
+			build: func() EvaluationInput {
+				in := baseOfferInput()
+				in.AuthContext.PasswordOTPConfigGeneration = nil
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonOTPConfigGenerationMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "Offer denied when PasswordOTPConfigGeneration moved even if level 2 OTPConfigGeneration was updated",
+			build: func() EvaluationInput {
+				in := baseOfferInput()
+				in.User.OTPConfigGeneration++
+				updated := in.User.OTPConfigGeneration
+				in.AuthContext.OTPConfigGeneration = &updated
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonOTPConfigGenerationMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "NewSkip denied when PasswordOTPConfigGeneration moved even if level 2 OTPConfigGeneration was updated",
+			build: func() EvaluationInput {
+				in := baseNewSkipInput()
+				in.User.OTPConfigGeneration++
+				updated := in.User.OTPConfigGeneration
+				in.AuthContext.OTPConfigGeneration = &updated
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonOTPConfigGenerationMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "Create denied when PasswordAuthStateGeneration is nil (legacy attempt)",
+			build: func() EvaluationInput {
+				in := baseCreateInput()
+				in.AuthContext.PasswordAuthStateGeneration = nil
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonAuthStateGenerationMismatch, LifetimeDays: 0},
+		},
+		{
 			name: "Offer denied when ceremony carries prior skip marker",
 			build: func() EvaluationInput {
 				in := baseOfferInput()
@@ -1468,10 +1573,21 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 			want: Decision{Allowed: false, Reason: ReasonSessionNotOptional, LifetimeDays: 0},
 		},
 		{
+			name: "Reuse allowed for exact canonical pwd remembered_browser session methods",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.AuthMethods = "pwd remembered_browser"
+				in.AuthContext.AdoptSession(in.Session)
+				return in
+			},
+			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 0},
+		},
+		{
 			name: "Reuse denied for genuine pwd+otp session (ordinary policy handles it)",
 			build: func() EvaluationInput {
 				in := baseReuseInput()
 				in.Session.AuthMethods = "pwd otp"
+				in.AuthContext.AdoptSession(in.Session)
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
@@ -1481,6 +1597,7 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 			build: func() EvaluationInput {
 				in := baseReuseInput()
 				in.Session.AuthMethods = "pwd"
+				in.AuthContext.AdoptSession(in.Session)
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
@@ -1490,6 +1607,47 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 			build: func() EvaluationInput {
 				in := baseReuseInput()
 				in.Session.AuthMethods = oidc.AMRRememberedBrowser
+				in.AuthContext.AdoptSession(in.Session)
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied for reversed remembered_browser pwd session methods",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.AuthMethods = "remembered_browser pwd"
+				in.AuthContext.AdoptSession(in.Session)
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied for duplicate pwd in session methods",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.AuthMethods = "pwd pwd remembered_browser"
+				in.AuthContext.AdoptSession(in.Session)
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied for trailing duplicate pwd in session methods",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.AuthMethods = "pwd remembered_browser pwd"
+				in.AuthContext.AdoptSession(in.Session)
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied for duplicate remembered_browser in session methods",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.AuthMethods = "pwd remembered_browser remembered_browser"
+				in.AuthContext.AdoptSession(in.Session)
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
@@ -1499,6 +1657,17 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 			build: func() EvaluationInput {
 				in := baseReuseInput()
 				in.Session.AuthMethods = "pwd otp " + oidc.AMRRememberedBrowser
+				in.AuthContext.AdoptSession(in.Session)
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied for mixed pwd+recovery_code+remembered_browser session",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.AuthMethods = "pwd recovery_code remembered_browser"
+				in.AuthContext.AdoptSession(in.Session)
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
@@ -1508,6 +1677,57 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 			build: func() EvaluationInput {
 				in := baseReuseInput()
 				in.Session.AuthMethods = "pwd\t" + oidc.AMRRememberedBrowser
+				in.AuthContext.AdoptSession(in.Session)
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied for double-spaced session methods",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.AuthMethods = "pwd  remembered_browser"
+				in.AuthContext.AdoptSession(in.Session)
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied for leading space in session methods",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.AuthMethods = " pwd remembered_browser"
+				in.AuthContext.AdoptSession(in.Session)
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied for trailing space in session methods",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.AuthMethods = "pwd remembered_browser "
+				in.AuthContext.AdoptSession(in.Session)
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied for wrong-case session methods",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.AuthMethods = "PWD remembered_browser"
+				in.AuthContext.AdoptSession(in.Session)
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied for empty session methods",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.AuthMethods = ""
+				in.AuthContext.AdoptSession(in.Session)
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
@@ -1611,6 +1831,249 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 			},
 			want: Decision{Allowed: false, Reason: ReasonSessionBindingMismatch, LifetimeDays: 0},
 		},
+		{
+			name: "Reuse denied when adopted ceremony AuthenticatedAt differs from session AuthTime",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				drifted := in.Session.AuthTime.Add(time.Microsecond)
+				in.AuthContext.AuthenticatedAt = &drifted
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonAdoptedSessionStale, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse still rejects fresh password attempts even when bound skip snapshot is present",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.Purpose = PurposeReuse
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonFreshPasswordAttempt, LifetimeDays: 0},
+		},
+		{
+			name:  "IssueBoundSkip allowed beyond 30-minute pre-bind password cap while session and entry remain valid",
+			build: baseIssueBoundSkipInput,
+			want:  Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip allows sub-microsecond timestamp precision match (#538)",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.Session.AuthTime = in.Session.AuthTime.Add(500 * time.Nanosecond)
+				in.Session.PasswordAuthTime = in.Session.PasswordAuthTime.Add(500 * time.Nanosecond)
+				return in
+			},
+			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied on non-ready_to_issue_code state",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.AuthContext.AuthState = ceremony.AuthStateRequiresConsent
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonInvalidAuthState, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied for prompt=none",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				req := in.AuthContext.Request()
+				req.Prompt = "none"
+				ac := ceremony.NewAuthContext(req)
+				ac.RecordPasswordVerified(in.User, *in.AuthContext.PasswordVerifiedAt, nil)
+				ac.ACRLevel = record.ACRLevel2Optional
+				ac.AuthMethods = in.Session.AuthMethods
+				ac.AuthenticatedAt = in.AuthContext.AuthenticatedAt
+				ac.RememberBrowserSpent = true
+				ac.RememberBrowserBoundSkip = in.AuthContext.RememberBrowserBoundSkip
+				ac.AuthState = ceremony.AuthStateReadyToIssueCode
+				in.AuthContext = ac
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonPromptNone, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when Level1AuthCompleted is false (adopted SSO must use PurposeReuse)",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.AuthContext.Level1AuthCompleted = false
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonPasswordNotVerifiedInAttempt, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when bound snapshot is missing",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.AuthContext.RememberBrowserBoundSkip = nil
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonBoundSkipMissing, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when ceremony user mismatches user",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.AuthContext.UserID = 999
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonUserMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when session is missing",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.Session = nil
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionMissing, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when session belongs to foreign user",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.Session.UserID = 999
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionForeignOwner, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when session is expired",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.Session.LastAccessed = fixedNow.Add(-2 * time.Hour)
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionInvalid, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when auth state generation moved",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.User.AuthStateGeneration++
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonAuthStateGenerationMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when password auth state generation is missing",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.AuthContext.PasswordAuthStateGeneration = nil
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonAuthStateGenerationMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when OTP config generation moved",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.User.OTPConfigGeneration++
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonOTPConfigGenerationMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when password OTP config generation is missing",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.AuthContext.PasswordOTPConfigGeneration = nil
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonOTPConfigGenerationMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when live session was lowered to level 1",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.Session.ACRLevel = record.ACRLevel1
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionNotOptional, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when live session methods are no longer canonical remembered_browser",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.Session.AuthMethods = "pwd otp"
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when bind permission was not spent",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.AuthContext.RememberBrowserSpent = false
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonBoundSkipMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when unspent pending skip remains beside bound snapshot",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				ref, _ := ceremony.NewOpaqueSkipReference(map[string]any{"management_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"})
+				in.AuthContext.RememberBrowserSkip = &ceremony.RememberBrowserSkip{AttemptID: "att-1", Reference: ref}
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonBoundSkipMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when session identifier differs from bound snapshot",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.Session.SessionIdentifier = "sess-other"
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonBoundSkipMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when session management ID association differs from bound snapshot",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.Session.RememberedBrowserManagementID = sql.NullString{String: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", Valid: true}
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonBoundSkipMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when live session auth_time moved by exact microsecond",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.Session.AuthTime = in.Session.AuthTime.Add(time.Microsecond)
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonBoundSkipMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when live session password_auth_time moved by exact microsecond",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.Session.PasswordAuthTime = in.Session.PasswordAuthTime.Add(time.Microsecond)
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonBoundSkipMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when entry is missing",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.Entry = EntryEvidence{}
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonEntryMissing, LifetimeDays: 0},
+		},
+		{
+			name: "IssueBoundSkip denied when session binding does not match entry",
+			build: func() EvaluationInput {
+				in := baseIssueBoundSkipInput()
+				in.Entry.MatchesSessionBinding = false
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionBindingMismatch, LifetimeDays: 0},
+		},
 	}
 
 	for _, tc := range testCases {
@@ -1629,11 +2092,13 @@ func TestPurposeAndReason_String(t *testing.T) {
 	assert.Equal(t, "create", PurposeCreate.String())
 	assert.Equal(t, "new_skip", PurposeNewSkip.String())
 	assert.Equal(t, "reuse", PurposeReuse.String())
+	assert.Equal(t, "issue_bound_skip", PurposeIssueBoundSkip.String())
 	assert.Empty(t, Purpose(0).String())
 	assert.Empty(t, Purpose(99).String())
 
 	assert.Equal(t, "unspecified", ReasonUnspecified.String())
 	assert.Equal(t, "allowed", ReasonAllowed.String())
+	assert.Equal(t, "gate_closed", ReasonGateClosed.String())
 	seen := map[string]Reason{}
 	for r := ReasonAllowed; r <= ReasonSessionBindingMismatch; r++ {
 		label := r.String()
@@ -1643,4 +2108,211 @@ func TestPurposeAndReason_String(t *testing.T) {
 		require.Falsef(t, dup, "duplicate reason label %q for %d and %d", label, prev, r)
 		seen[label] = r
 	}
+}
+
+func TestGate_ClosedDefaultAndEnabled(t *testing.T) {
+	t.Parallel()
+
+	purposes := []struct {
+		name  string
+		input func() EvaluationInput
+		want  Decision
+	}{
+		{
+			name:  "offer with saved positive authorization ceiling",
+			input: baseOfferInput,
+			want:  Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 30},
+		},
+		{
+			name:  "create with saved positive ceiling and verified TOTP",
+			input: baseCreateInput,
+			want:  Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 30},
+		},
+		{
+			name:  "new skip with saved positive ceiling and valid entry",
+			input: baseNewSkipInput,
+			want:  Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 0},
+		},
+		{
+			name:  "reuse with existing marked session and matching entry",
+			input: baseReuseInput,
+			want:  Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 0},
+		},
+		{
+			name:  "issue bound skip with fresh password bound snapshot and matching entry",
+			input: baseIssueBoundSkipInput,
+			want:  Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 0},
+		},
+	}
+
+	var zeroGate Gate
+	closedGate := ClosedGate()
+	enabledGate := EnabledGate()
+
+	assert.False(t, zeroGate.Enabled(), "zero-value Gate must be closed")
+	assert.False(t, closedGate.Enabled(), "ClosedGate must be closed")
+	assert.True(t, enabledGate.Enabled(), "EnabledGate must be open")
+
+	for _, tc := range purposes {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			wantClosed := Decision{Allowed: false, Reason: ReasonGateClosed, LifetimeDays: 0}
+			assert.Equal(t, wantClosed, zeroGate.Evaluate(tc.input()),
+				"zero-value gate must deny %s regardless of saved ceremony or session inputs", tc.name)
+			assert.Equal(t, wantClosed, closedGate.Evaluate(tc.input()),
+				"ClosedGate must deny %s regardless of saved ceremony or session inputs", tc.name)
+			assert.Equal(t, tc.want, enabledGate.Evaluate(tc.input()),
+				"EnabledGate must delegate valid %s to Evaluate", tc.name)
+		})
+	}
+
+	denied := baseOfferInput()
+	denied.Client.AllowRememberedBrowser = false
+	assert.Equal(t, Decision{Allowed: false, Reason: ReasonClientDisallowed, LifetimeDays: 0},
+		enabledGate.Evaluate(denied), "EnabledGate must preserve Evaluate's refusal reasons")
+}
+
+func TestTrustedInputs_DefaultAndCompose(t *testing.T) {
+	t.Parallel()
+
+	var zero TrustedInputs
+	assert.False(t, zero.CookieSecure)
+	assert.False(t, zero.Methods.AllowsPasswordAndTOTP())
+	assert.False(t, zero.ForcedStepUp)
+
+	httpsInputs := DefaultTrustedInputs(true)
+	assert.True(t, httpsInputs.CookieSecure)
+	assert.Equal(t, DefaultMethodAcceptance(), httpsInputs.Methods)
+	assert.False(t, httpsInputs.ForcedStepUp)
+
+	httpInputs := DefaultTrustedInputs(false)
+	assert.False(t, httpInputs.CookieSecure)
+	assert.Equal(t, DefaultMethodAcceptance(), httpInputs.Methods)
+	assert.False(t, httpInputs.ForcedStepUp)
+
+	t.Run("MethodAcceptance.Compose lets either side veto each flag", func(t *testing.T) {
+		t.Parallel()
+		all := DefaultMethodAcceptance()
+		assert.Equal(t, all, all.Compose(all))
+
+		vetoes := []struct {
+			name   string
+			mutate func(*MethodAcceptance)
+		}{
+			{"deployment password", func(m *MethodAcceptance) { m.DeploymentAcceptsPassword = false }},
+			{"deployment TOTP", func(m *MethodAcceptance) { m.DeploymentAcceptsTOTP = false }},
+			{"client password", func(m *MethodAcceptance) { m.ClientAcceptsPassword = false }},
+			{"client TOTP", func(m *MethodAcceptance) { m.ClientAcceptsTOTP = false }},
+		}
+		for _, tc := range vetoes {
+			restricted := DefaultMethodAcceptance()
+			tc.mutate(&restricted)
+			assert.False(t, all.Compose(restricted).AllowsPasswordAndTOTP(), "right veto: %s", tc.name)
+			assert.False(t, restricted.Compose(all).AllowsPasswordAndTOTP(), "left veto: %s", tc.name)
+		}
+	})
+
+	t.Run("TrustedInputs.Compose lets either side veto transport, methods, or forced step-up", func(t *testing.T) {
+		t.Parallel()
+		base := DefaultTrustedInputs(true)
+		assert.Equal(t, base, base.Compose(base))
+
+		insecure := DefaultTrustedInputs(false)
+		assert.False(t, base.Compose(insecure).CookieSecure)
+		assert.False(t, insecure.Compose(base).CookieSecure)
+
+		forced := DefaultTrustedInputs(true)
+		forced.ForcedStepUp = true
+		assert.True(t, base.Compose(forced).ForcedStepUp)
+		assert.True(t, forced.Compose(base).ForcedStepUp)
+
+		noTOTP := DefaultTrustedInputs(true)
+		noTOTP.Methods.ClientAcceptsTOTP = false
+		assert.False(t, base.Compose(noTOTP).Methods.AllowsPasswordAndTOTP())
+		assert.False(t, noTOTP.Compose(base).Methods.AllowsPasswordAndTOTP())
+	})
+}
+
+func TestSignInPolicy_GateTrustedInputsAndRestrictions(t *testing.T) {
+	t.Parallel()
+
+	settings := baseSettings()
+	client := baseClient()
+	req := baseAuthorizedRequest(client)
+	req.RememberBrowserMaxDays = 0
+
+	var zeroPolicy SignInPolicy
+	assert.False(t, zeroPolicy.Enabled())
+	assert.Equal(t, ClosedGate(), zeroPolicy.Gate())
+	assert.Equal(t, Decision{Allowed: false, Reason: ReasonInsecureTransport, LifetimeDays: 0},
+		zeroPolicy.FreezeMaxDays(settings, client, req))
+	assert.Equal(t, Decision{Allowed: false, Reason: ReasonGateClosed, LifetimeDays: 0},
+		zeroPolicy.Evaluate(baseOfferInput()))
+
+	closedHTTPS := ClosedSignInPolicy(true)
+	assert.False(t, closedHTTPS.Enabled())
+	assert.Equal(t, DefaultTrustedInputs(true), closedHTTPS.TrustedInputs())
+	assert.Equal(t, Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 30},
+		closedHTTPS.FreezeMaxDays(settings, client, req),
+		"closed composition gate must keep authorization ceiling freezing intact on HTTPS")
+	for _, in := range []EvaluationInput{baseOfferInput(), baseCreateInput(), baseNewSkipInput(), baseReuseInput()} {
+		assert.Equal(t, Decision{Allowed: false, Reason: ReasonGateClosed, LifetimeDays: 0},
+			closedHTTPS.Evaluate(in),
+			"closed SignInPolicy must deny %s even with saved ceremony or marked session", in.Purpose)
+	}
+
+	closedHTTP := ClosedSignInPolicy(false)
+	assert.False(t, closedHTTP.Enabled())
+	assert.Equal(t, Decision{Allowed: false, Reason: ReasonInsecureTransport, LifetimeDays: 0},
+		closedHTTP.FreezeMaxDays(settings, client, req))
+
+	enabledHTTPS := NewSignInPolicy(EnabledGate(), DefaultTrustedInputs(true))
+	assert.True(t, enabledHTTPS.Enabled())
+	assert.Equal(t, Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 30},
+		enabledHTTPS.FreezeMaxDays(settings, client, req))
+
+	// Callers using SignInPolicy.Evaluate rely on the policy's single source of trusted inputs
+	// rather than setting CookieSecure and Methods per call site.
+	for _, tc := range []struct {
+		in   EvaluationInput
+		want Decision
+	}{
+		{baseOfferInput(), Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 30}},
+		{baseCreateInput(), Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 30}},
+		{baseNewSkipInput(), Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 0}},
+		{baseReuseInput(), Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 0}},
+	} {
+		stripped := tc.in
+		stripped.CookieSecure = false
+		stripped.Methods = MethodAcceptance{}
+		assert.Equal(t, tc.want, enabledHTTPS.Evaluate(stripped),
+			"enabled SignInPolicy must supply trusted inputs for %s", tc.in.Purpose)
+	}
+
+	// A per-call ForcedStepUp veto still overrides default ForcedStepUp=false.
+	forcedCall := baseOfferInput()
+	forcedCall.ForcedStepUp = true
+	assert.Equal(t, Decision{Allowed: false, Reason: ReasonForcedStepUp, LifetimeDays: 0},
+		enabledHTTPS.Evaluate(forcedCall))
+
+	// Composed restrictions veto both FreezeMaxDays and Evaluate, and cannot open a closed gate.
+	noClientTOTP := DefaultTrustedInputs(true)
+	noClientTOTP.Methods.ClientAcceptsTOTP = false
+	restrictedEnabled := enabledHTTPS.WithRestrictions(noClientTOTP)
+	assert.Equal(t, Decision{Allowed: false, Reason: ReasonMethodsNotAccepted, LifetimeDays: 0},
+		restrictedEnabled.FreezeMaxDays(settings, client, req))
+	assert.Equal(t, Decision{Allowed: false, Reason: ReasonMethodsNotAccepted, LifetimeDays: 0},
+		restrictedEnabled.Evaluate(baseOfferInput()))
+
+	forcedRestriction := DefaultTrustedInputs(true)
+	forcedRestriction.ForcedStepUp = true
+	assert.Equal(t, Decision{Allowed: false, Reason: ReasonForcedStepUp, LifetimeDays: 0},
+		enabledHTTPS.WithRestrictions(forcedRestriction).FreezeMaxDays(settings, client, req))
+	assert.Equal(t, Decision{Allowed: false, Reason: ReasonForcedStepUp, LifetimeDays: 0},
+		enabledHTTPS.WithRestrictions(forcedRestriction).Evaluate(baseReuseInput()))
+
+	stillClosed := closedHTTPS.WithRestrictions(DefaultTrustedInputs(true))
+	assert.False(t, stillClosed.Enabled(), "WithRestrictions must never open a closed gate")
+	assert.Equal(t, Decision{Allowed: false, Reason: ReasonGateClosed, LifetimeDays: 0},
+		stillClosed.Evaluate(baseOfferInput()))
 }

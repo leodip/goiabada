@@ -186,6 +186,11 @@
 "auth.otp.code_label" = "Kod jednorazowy"
 "auth.otp.button" = "Zweryfikuj"
 "auth.otp.use_recovery_code" = "Użyj kodu odzyskiwania"
+"auth.otp.remember_browser.one" = "Zapamiętaj tę przeglądarkę na {{.count}} dzień"
+"auth.otp.remember_browser.few" = "Zapamiętaj tę przeglądarkę na {{.count}} dni"
+"auth.otp.remember_browser.many" = "Zapamiętaj tę przeglądarkę na {{.count}} dni"
+"auth.otp.remember_browser.other" = "Zapamiętaj tę przeglądarkę na {{.count}} dnia"
+"auth.otp.remember_browser_hint" = "Używaj tej opcji tylko w prywatnej przeglądarce. Uczestniczące aplikacje mogą pominąć kod nawet po wylogowaniu."
 
 # --- Recovery code (auth/otp, form=recovery-code) ---------------------------
 

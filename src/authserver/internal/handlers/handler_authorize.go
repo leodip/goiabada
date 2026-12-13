@@ -35,6 +35,7 @@ func HandleAuthorizeGet(
 	responder *ClientErrorResponder,
 	pageRenderer PageRenderer,
 	ceremonyStore CeremonyStore,
+	rememberedBrowserCookie *RememberedBrowserCookie,
 	authorization *authflow.Authorization,
 ) http.HandlerFunc {
 
@@ -69,7 +70,7 @@ func HandleAuthorizeGet(
 		}
 
 		sessionIdentifier, _ := reqctx.SessionIdentifierFrom(r.Context())
-		result, err := authorization.Run(r.Context(), newBrowserSession(w, r, ceremonyStore), settings, params,
+		result, err := authorization.Run(r.Context(), newRememberedBrowserReadingBrowserSession(w, r, ceremonyStore, rememberedBrowserCookie), settings, params,
 			authflow.AuthorizeArrival{
 				RequestID:         requestid.FromContext(r.Context()),
 				SessionIdentifier: sessionIdentifier,

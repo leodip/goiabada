@@ -12,6 +12,7 @@ import (
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	handlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 )
 
 // form_post against the redirect URI's scheme (#121): the mode answers through an HTML form whose
@@ -64,7 +65,7 @@ func TestAuthorization_FormPostToAPrivateUseSchemeIsRefusedOnThePage(t *testing.
 		params := formPostParams(tc.responseType, "form_post", tc.redirectURI)
 
 		t.Run("GET "+tc.responseType+" "+tc.redirectURI, func(t *testing.T) {
-			authorization := NewAuthorization(datamocks.NewDatabase(t), nil, acceptingAddressValidator(t), nil, nil, nil, nil, false)
+			authorization := NewAuthorization(datamocks.NewDatabase(t), nil, acceptingAddressValidator(t), nil, nil, nil, nil, rememberbrowser.ClosedSignInPolicy(false))
 
 			result, err := authorization.Run(context.Background(), nil, &record.Settings{}, params, AuthorizeArrival{})
 

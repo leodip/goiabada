@@ -1,7 +1,7 @@
 // Package rememberbrowser holds the side-effect-free remembered-browser sign-in policy (#1168
-// decisions 6-8): freezing the immutable authorization ceiling (RememberBrowserMaxDays) after
-// request validation and evaluating eligibility with typed reasons across the four purposes
-// (offer, create, new skip, and reuse).
+// decisions 6-8, #1172 decision 8): freezing the immutable authorization ceiling
+// (RememberBrowserMaxDays) after request validation and evaluating eligibility with typed reasons
+// across the five purposes (offer, create, new skip, reuse, and bound-skip issuance).
 package rememberbrowser
 
 import (
@@ -36,6 +36,7 @@ const (
 	PurposeCreate
 	PurposeNewSkip
 	PurposeReuse
+	PurposeIssueBoundSkip
 )
 
 // String returns a stable label for the purpose, or "" for an unknown value.
@@ -49,6 +50,8 @@ func (p Purpose) String() string {
 		return "new_skip"
 	case PurposeReuse:
 		return "reuse"
+	case PurposeIssueBoundSkip:
+		return "issue_bound_skip"
 	default:
 		return ""
 	}
@@ -64,6 +67,7 @@ const (
 	ReasonUnknownPurpose
 	ReasonMissingTime
 	ReasonMissingAuthContext
+	ReasonGateClosed
 
 	ReasonNotAllowedAtAuthorization
 	ReasonInvalidFrozenMaxDays
@@ -117,6 +121,8 @@ const (
 	ReasonSessionNotOptional
 	ReasonSessionNotMarkedRememberedBrowser
 	ReasonAdoptedSessionStale
+	ReasonBoundSkipMissing
+	ReasonBoundSkipMismatch
 
 	ReasonEntryMissing
 	ReasonEntryInvalid
@@ -135,6 +141,8 @@ func (r Reason) String() string {
 		return "missing_time"
 	case ReasonMissingAuthContext:
 		return "missing_auth_context"
+	case ReasonGateClosed:
+		return "gate_closed"
 	case ReasonNotAllowedAtAuthorization:
 		return "not_allowed_at_authorization"
 	case ReasonInvalidFrozenMaxDays:
@@ -227,6 +235,10 @@ func (r Reason) String() string {
 		return "session_not_marked_remembered_browser"
 	case ReasonAdoptedSessionStale:
 		return "adopted_session_stale"
+	case ReasonBoundSkipMissing:
+		return "bound_skip_missing"
+	case ReasonBoundSkipMismatch:
+		return "bound_skip_mismatch"
 	case ReasonEntryMissing:
 		return "entry_missing"
 	case ReasonEntryInvalid:
@@ -267,6 +279,166 @@ func (m MethodAcceptance) AllowsPasswordAndTOTP() bool {
 		m.DeploymentAcceptsTOTP &&
 		m.ClientAcceptsPassword &&
 		m.ClientAcceptsTOTP
+}
+
+// Compose combines m with additional trusted method restrictions so either vetoes (#1172
+// decision 11): a method stays accepted only when both allow it.
+func (m MethodAcceptance) Compose(other MethodAcceptance) MethodAcceptance {
+	return MethodAcceptance{
+		DeploymentAcceptsPassword: m.DeploymentAcceptsPassword && other.DeploymentAcceptsPassword,
+		DeploymentAcceptsTOTP:     m.DeploymentAcceptsTOTP && other.DeploymentAcceptsTOTP,
+		ClientAcceptsPassword:     m.ClientAcceptsPassword && other.ClientAcceptsPassword,
+		ClientAcceptsTOTP:         m.ClientAcceptsTOTP && other.ClientAcceptsTOTP,
+	}
+}
+
+// Gate is the internal composition gate that keeps live remembered-browser sign-in behavior
+// (offer, creation, skips, marked reuse, and marked issuance) off in every normal build until
+// #1173 lifts it on a verified combined build (#1172 decision 1).
+//
+// The zero value is closed. Authorization ceiling freezing (FreezeMaxDays) and the Admin policy
+// API remain intact regardless of this gate.
+type Gate struct {
+	enabled bool
+}
+
+// ClosedGate returns a closed composition gate, used by every normal auth server build (#1172
+// decision 1).
+func ClosedGate() Gate {
+	return Gate{enabled: false}
+}
+
+// Enabled reports whether the composition gate permits live remembered-browser sign-in behavior.
+func (g Gate) Enabled() bool {
+	return g.enabled
+}
+
+// Evaluate checks the composition gate before delegating to Evaluate (#1172 decision 1). When
+// closed, every purpose is denied with ReasonGateClosed even if the ceremony carries a positive
+// RememberBrowserMaxDays snapshot or an existing session is marked remembered_browser.
+func (g Gate) Evaluate(in EvaluationInput) Decision {
+	if !g.enabled {
+		return deny(ReasonGateClosed)
+	}
+	return Evaluate(in)
+}
+
+// TrustedInputs holds the trusted transport, method-acceptance, and forced-step-up facts shared
+// across authorization ceiling freezing, selection, offer, creation, reuse, and locked checks
+// (#1172 decision 11). The zero value fails closed.
+type TrustedInputs struct {
+	CookieSecure bool
+	Methods      MethodAcceptance
+	ForcedStepUp bool
+}
+
+// DefaultTrustedInputs returns the single source of trusted policy facts for the fixed-method
+// sign-in flow on this base (#1172 decision 11): cookieSecure from trusted server configuration
+// (AuthServerConfig.IsCookieSecure), DefaultMethodAcceptance, and ForcedStepUp false (no
+// invented risk signal).
+func DefaultTrustedInputs(cookieSecure bool) TrustedInputs {
+	return TrustedInputs{
+		CookieSecure: cookieSecure,
+		Methods:      DefaultMethodAcceptance(),
+		ForcedStepUp: false,
+	}
+}
+
+// Compose combines t with additional trusted restrictions so either vetoes (#1172 decision 11):
+// CookieSecure and each method flag stay true only when both allow them, and ForcedStepUp is
+// true if either requires step-up.
+func (t TrustedInputs) Compose(other TrustedInputs) TrustedInputs {
+	return TrustedInputs{
+		CookieSecure: t.CookieSecure && other.CookieSecure,
+		Methods:      t.Methods.Compose(other.Methods),
+		ForcedStepUp: t.ForcedStepUp || other.ForcedStepUp,
+	}
+}
+
+// AuthorizationCeiling builds AuthorizationCeilingInput from t and the validated request facts.
+func (t TrustedInputs) AuthorizationCeiling(settings *record.Settings, client *record.Client,
+	req ceremony.Request) AuthorizationCeilingInput {
+	return AuthorizationCeilingInput{
+		CookieSecure: t.CookieSecure,
+		Settings:     settings,
+		Client:       client,
+		Request:      req,
+		Methods:      t.Methods,
+		ForcedStepUp: t.ForcedStepUp,
+	}
+}
+
+// SignInPolicy combines the release composition gate and the trusted transport, method-acceptance,
+// and forced-step-up facts for a server's sign-in flow (#1172 decisions 1 and 11).
+//
+// The zero value fails closed (closed gate, insecure transport, no accepted methods). Normal
+// auth server builds construct it with ClosedSignInPolicy(cfg.AuthServer.IsCookieSecure()),
+// keeping authorization ceiling freezing intact while gating offer, creation, skips, marked
+// reuse, and marked issuance.
+type SignInPolicy struct {
+	gate   Gate
+	inputs TrustedInputs
+}
+
+// ClosedSignInPolicy returns the sign-in policy used by every normal auth server build (#1172
+// decisions 1 and 11): the composition gate is closed while trusted inputs remain intact for
+// authorization ceiling freezing.
+func ClosedSignInPolicy(cookieSecure bool) SignInPolicy {
+	return SignInPolicy{
+		gate:   ClosedGate(),
+		inputs: DefaultTrustedInputs(cookieSecure),
+	}
+}
+
+// NewSignInPolicy builds a SignInPolicy from an explicit composition gate and trusted inputs.
+func NewSignInPolicy(gate Gate, inputs TrustedInputs) SignInPolicy {
+	return SignInPolicy{
+		gate:   gate,
+		inputs: inputs,
+	}
+}
+
+// Gate returns the composition gate.
+func (p SignInPolicy) Gate() Gate {
+	return p.gate
+}
+
+// Enabled reports whether the composition gate is open.
+func (p SignInPolicy) Enabled() bool {
+	return p.gate.Enabled()
+}
+
+// TrustedInputs returns the trusted transport, method-acceptance, and forced-step-up facts.
+func (p SignInPolicy) TrustedInputs() TrustedInputs {
+	return p.inputs
+}
+
+// WithRestrictions returns a copy of p whose trusted inputs are composed with extra so either
+// vetoes (#1172 decision 11). It can only narrow restrictions and never opens a closed gate.
+func (p SignInPolicy) WithRestrictions(extra TrustedInputs) SignInPolicy {
+	return SignInPolicy{
+		gate:   p.gate,
+		inputs: p.inputs.Compose(extra),
+	}
+}
+
+// FreezeMaxDays freezes the authorization ceiling using p's trusted inputs. The composition gate
+// does not suppress ceiling freezing so authorization snapshots stay intact (#1172 decision 1).
+func (p SignInPolicy) FreezeMaxDays(settings *record.Settings, client *record.Client,
+	req ceremony.Request) Decision {
+	return FreezeMaxDays(p.inputs.AuthorizationCeiling(settings, client, req))
+}
+
+// Evaluate checks the composition gate and evaluates in using p's trusted transport,
+// method-acceptance, and forced-step-up facts (#1172 decisions 1 and 11). A caller-supplied
+// ForcedStepUp=true still vetoes; caller-supplied CookieSecure and Methods are replaced by p's
+// trusted inputs. When the gate is closed, every purpose returns ReasonGateClosed regardless of
+// saved ceremonies or existing marked sessions.
+func (p SignInPolicy) Evaluate(in EvaluationInput) Decision {
+	in.CookieSecure = p.inputs.CookieSecure
+	in.Methods = p.inputs.Methods
+	in.ForcedStepUp = p.inputs.ForcedStepUp || in.ForcedStepUp
+	return p.gate.Evaluate(in)
 }
 
 // SecondFactorProof names the trusted outcome of the second-factor step performed in this attempt
@@ -409,11 +581,11 @@ func FreezeMaxDays(in AuthorizationCeilingInput) Decision {
 // Evaluate decides whether the named remembered-browser purpose is allowed from trusted current
 // facts and the frozen authorization request (#1168 decisions 6-8). It performs no I/O and
 // mutates no state; callers receive a typed reason and, for PurposeOffer and PurposeCreate, the
-// bounded lifetime min(frozen, current) in whole days. PurposeNewSkip and PurposeReuse always
-// return LifetimeDays 0 because neither creates nor extends an entry.
+// bounded lifetime min(frozen, current) in whole days. PurposeNewSkip, PurposeReuse, and
+// PurposeIssueBoundSkip always return LifetimeDays 0 because none creates or extends an entry.
 func Evaluate(in EvaluationInput) Decision {
 	switch in.Purpose {
-	case PurposeOffer, PurposeCreate, PurposeNewSkip, PurposeReuse:
+	case PurposeOffer, PurposeCreate, PurposeNewSkip, PurposeReuse, PurposeIssueBoundSkip:
 	default:
 		return deny(ReasonUnknownPurpose)
 	}
@@ -579,11 +751,84 @@ func Evaluate(in EvaluationInput) Decision {
 			if in.AuthContext.AdoptedSessionAuthTime == nil ||
 				in.AuthContext.AdoptedSessionAuthTime.IsZero() ||
 				!sameAuthInstant(in.Session.AuthTime, *in.AuthContext.AdoptedSessionAuthTime) ||
+				(in.AuthContext.AuthenticatedAt != nil &&
+					(in.AuthContext.AuthenticatedAt.IsZero() || !sameAuthInstant(in.Session.AuthTime, *in.AuthContext.AuthenticatedAt))) ||
 				in.AuthContext.ACRLevel != record.ACRLevel2Optional ||
 				!isRememberedBrowserSessionMethods(in.AuthContext.AuthMethods) ||
 				in.AuthContext.AuthMethods != in.Session.AuthMethods {
 				return deny(ReasonAdoptedSessionStale)
 			}
+		}
+		if reason := checkEntryOwnership(in.Entry, in.User.ID); reason != ReasonAllowed {
+			return deny(reason)
+		}
+		if !in.Entry.MatchesSessionBinding {
+			return deny(ReasonSessionBindingMismatch)
+		}
+		return Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 0}
+
+	case PurposeIssueBoundSkip:
+		if in.AuthContext.AuthState != ceremony.AuthStateReadyToIssueCode {
+			return deny(ReasonInvalidAuthState)
+		}
+		if in.AuthContext.UserID == 0 || in.AuthContext.UserID != in.User.ID {
+			return deny(ReasonUserMismatch)
+		}
+		if !in.AuthContext.Level1AuthCompleted {
+			return deny(ReasonPasswordNotVerifiedInAttempt)
+		}
+		bound := in.AuthContext.RememberBrowserBoundSkip
+		if bound == nil {
+			return deny(ReasonBoundSkipMissing)
+		}
+		if in.Session == nil {
+			return deny(ReasonSessionMissing)
+		}
+		if in.Session.UserID == 0 || in.Session.UserID != in.User.ID || !in.AuthContext.OwnsSession(in.Session) {
+			return deny(ReasonSessionForeignOwner)
+		}
+		if in.Session.AuthTime.IsZero() || in.Session.PasswordAuthTime.IsZero() {
+			return deny(ReasonSessionInvalid)
+		}
+		idleTimeout, maxLifetime := in.Settings.UserSessionLifetimes(in.Session)
+		if !in.Session.IsValid(in.Now, idleTimeout, maxLifetime, nil) {
+			return deny(ReasonSessionInvalid)
+		}
+		if in.Session.AuthStateGeneration != in.User.AuthStateGeneration ||
+			in.AuthContext.AuthStateGeneration != in.User.AuthStateGeneration ||
+			in.AuthContext.PasswordAuthStateGeneration == nil ||
+			*in.AuthContext.PasswordAuthStateGeneration != in.User.AuthStateGeneration ||
+			bound.AuthStateGeneration == nil ||
+			*bound.AuthStateGeneration != in.User.AuthStateGeneration {
+			return deny(ReasonAuthStateGenerationMismatch)
+		}
+		if in.Session.OTPConfigGeneration != in.User.OTPConfigGeneration ||
+			in.AuthContext.OTPConfigGeneration == nil ||
+			*in.AuthContext.OTPConfigGeneration != in.User.OTPConfigGeneration ||
+			in.AuthContext.PasswordOTPConfigGeneration == nil ||
+			*in.AuthContext.PasswordOTPConfigGeneration != in.User.OTPConfigGeneration ||
+			bound.OTPConfigGeneration == nil ||
+			*bound.OTPConfigGeneration != in.User.OTPConfigGeneration {
+			return deny(ReasonOTPConfigGenerationMismatch)
+		}
+		if in.Session.ACRLevel != record.ACRLevel2Optional {
+			return deny(ReasonSessionNotOptional)
+		}
+		if !isRememberedBrowserSessionMethods(in.Session.AuthMethods) {
+			return deny(ReasonSessionNotMarkedRememberedBrowser)
+		}
+		if !in.AuthContext.RememberBrowserSpent ||
+			in.AuthContext.RememberBrowserOffer != nil ||
+			in.AuthContext.RememberBrowserOptIn != nil ||
+			in.AuthContext.RememberBrowserSkip != nil ||
+			!bound.ValidForContext(in.AuthContext) ||
+			bound.UserID != in.User.ID ||
+			bound.SessionIdentifier != in.Session.SessionIdentifier ||
+			!in.Session.RememberedBrowserManagementID.Valid ||
+			in.Session.RememberedBrowserManagementID.String != bound.ManagementID ||
+			!sameAuthInstant(in.Session.PasswordAuthTime, bound.PasswordVerifiedAt) ||
+			!sameAuthInstant(in.Session.AuthTime, bound.AuthenticatedAt) {
+			return deny(ReasonBoundSkipMismatch)
 		}
 		if reason := checkEntryOwnership(in.Entry, in.User.ID); reason != ReasonAllowed {
 			return deny(reason)
@@ -604,10 +849,15 @@ func checkAttemptPasswordProof(in EvaluationInput) Reason {
 	if !in.AuthContext.Level1AuthCompleted {
 		return ReasonPasswordNotVerifiedInAttempt
 	}
-	if in.AuthContext.AuthStateGeneration != in.User.AuthStateGeneration {
+	if in.AuthContext.PasswordAuthStateGeneration == nil ||
+		*in.AuthContext.PasswordAuthStateGeneration != in.User.AuthStateGeneration ||
+		in.AuthContext.AuthStateGeneration != in.User.AuthStateGeneration {
 		return ReasonAuthStateGenerationMismatch
 	}
-	if in.AuthContext.OTPConfigGeneration == nil || *in.AuthContext.OTPConfigGeneration != in.User.OTPConfigGeneration {
+	if in.AuthContext.PasswordOTPConfigGeneration == nil ||
+		*in.AuthContext.PasswordOTPConfigGeneration != in.User.OTPConfigGeneration ||
+		in.AuthContext.OTPConfigGeneration == nil ||
+		*in.AuthContext.OTPConfigGeneration != in.User.OTPConfigGeneration {
 		return ReasonOTPConfigGenerationMismatch
 	}
 	if in.AuthContext.PasswordProofExpired(in.Now) {
@@ -648,25 +898,9 @@ func hasAMRToken(authMethods string, target string) bool {
 	return slices.Contains(strings.Fields(authMethods), target)
 }
 
-// isRememberedBrowserSessionMethods reports whether a session's stored auth_methods carries pwd
-// plus remembered_browser (single-space separated, exact case-sensitive tokens) and no other
-// method such as otp or recovery_code (#1168 decision 8).
+// isRememberedBrowserSessionMethods reports whether a session's stored auth_methods is the exact
+// canonical pair "pwd remembered_browser" in that order with one space (#1168 decision 8, #1172
+// decision 6). Repeated, reversed, mixed, or malformed values earn no credit.
 func isRememberedBrowserSessionMethods(authMethods string) bool {
-	if authMethods == "" {
-		return false
-	}
-	parts := strings.Split(authMethods, " ")
-	hasPwd := false
-	hasMarker := false
-	for _, part := range parts {
-		switch part {
-		case oidc.AuthMethodPassword.String():
-			hasPwd = true
-		case oidc.AMRRememberedBrowser:
-			hasMarker = true
-		default:
-			return false
-		}
-	}
-	return hasPwd && hasMarker
+	return authMethods == oidc.AuthMethodPassword.String()+" "+oidc.AMRRememberedBrowser
 }

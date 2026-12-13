@@ -135,7 +135,7 @@ Four Account API operations accept only a token issued to the admin console's ow
 
 ## A recent sign-in
 
-Downloading the account's data (`GET /api/v1/account/export`) needs a token issued to the admin console's own client whose sign-in meets three checks:
+Downloading the account's data (`GET /api/v1/account/export`) needs a token issued to the admin console's own client whose sign-in meets three checks (because `urn:goiabada:level2_optional` alone doesn't prove a second factor was entered, as [ACR and AMR](/concepts/acr-and-amr/#methods) explains):
 
 - `auth_time` is within the last 300 seconds;
 - `acr` is `urn:goiabada:level2_optional` or above (so with a second factor—a one-time code or recovery code—when two-factor authentication is on);

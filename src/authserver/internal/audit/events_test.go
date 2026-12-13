@@ -186,7 +186,7 @@ func TestEventTypes_CriticalEventValuesAreWireValues(t *testing.T) {
 		// exported_user_data: an alert on downloads of a person's data watches both.
 		{"EventExportedOwnUserData", EventExportedOwnUserData, "exported_own_user_data"},
 		{"EventExportedUserData", EventExportedUserData, "exported_user_data"},
-		// Remembered-browser lifecycle and policy effect events (#1170 decisions 5 and 12).
+		// Remembered-browser lifecycle and policy effect events (#1170 decisions 5 and 12, #1172 decision 9).
 		{"EventRememberedBrowserCreated", EventRememberedBrowserCreated, "remembered_browser_created"},
 		{"EventRememberedBrowserUsed", EventRememberedBrowserUsed, "remembered_browser_used"},
 		{"EventRememberedBrowserForgotten", EventRememberedBrowserForgotten, "remembered_browser_forgotten"},

@@ -12,6 +12,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/sessionkeys"
 	"github.com/leodip/goiabada/authserver/internal/usersession"
@@ -394,6 +395,10 @@ func TestCompletion_KeepSignedInReuseOrReplaceAtPasswordEntry(t *testing.T) {
 			var deletedID int64
 
 			if tc.wantReused {
+				if tc.passwordEntered {
+					database.On("GetUserByIDForUpdate", mock.Anything, tx, int64(10)).Return(
+						&record.User{ID: 10, Subject: "sub-10", Enabled: true}, nil).Once()
+				}
 				database.On("AcquireUserSessionRow", mock.Anything, tx, existingRow.SessionIdentifier).Return(true, nil).Once()
 				database.On("GetUserSessionBySessionIdentifier", mock.Anything, tx, existingRow.SessionIdentifier).
 					Return(func(context.Context, *sql.Tx, string) *record.UserSession { c := existingRow; return &c }, nil).Once()
@@ -439,7 +444,7 @@ func TestCompletion_KeepSignedInReuseOrReplaceAtPasswordEntry(t *testing.T) {
 			mgr := usersession.NewManager(database)
 			logoutSender := &recordingLogoutSender{}
 			op := NewCompletion(database, mgr, &afterBindAudit{},
-				passThroughScopes{}, noLegalDocuments{}, logoutSender)
+				passThroughScopes{}, noLegalDocuments{}, logoutSender, rememberbrowser.ClosedSignInPolicy(false))
 
 			browser := &adminTestBrowser{
 				store:  ceremonies,

@@ -219,7 +219,8 @@ func refreshTokens(tokens []RefreshToken) []api.UserExportRefreshTokenResponse {
 // administrator's subject, are left out. A sign-in on a browser that still carried another user's
 // session leaves out previous_user_id, that user. A remembered_browser_forgotten entry leaves out
 // initiating_user_id, the other user whose sign-in replaced a displaced owner's remembered browser
-// (#1170 decisions 5 and 12). A row the user's own token made keeps whom it acted on; a row no
+// on a shared browser (#1170 decisions 5 and 12, #1172 decision 9). A row the user's own token
+// made keeps whom it acted on; a row no
 // user's token made keeps its actor, a client or the recover command, neither a person. Every other
 // byte of a row is as stored.
 func auditEvents(userID int64, rows []record.AuditLog) ([]api.UserExportAuditEventResponse, error) {

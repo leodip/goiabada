@@ -3,28 +3,40 @@ package authflow
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
+	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
+	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
+	"github.com/leodip/goiabada/authserver/internal/usersession"
 	"github.com/leodip/goiabada/core/errs"
 )
 
 // silentAuthenticationDatabase is what SilentAuthentication reads: the browser's user session with
-// its user, and the user's consent to the client. data.Database satisfies it.
+// its user, any remembered-browser entry matching a presented cookie digest for optional reuse
+// routing, and the user's consent to the client. data.Database satisfies it.
 type silentAuthenticationDatabase interface {
+	rememberedBrowserLookupDatabase
 	GetUserSessionBySessionIdentifier(ctx context.Context, tx *sql.Tx, sessionIdentifier string) (*record.UserSession, error)
 	UserSessionLoadUser(ctx context.Context, tx *sql.Tx, userSession *record.UserSession) error
 	GetConsentByUserIDAndClientID(ctx context.Context, tx *sql.Tx, userID int64, clientID int64) (*record.UserConsent, error)
 }
 
 // silentAuthenticationSessions is what SilentAuthentication asks of the user sessions: whether the
-// browser's is valid, and the bump of the one it reuses. *usersession.Manager satisfies
+// browser's is valid, the ordinary bump of an unmarked or level 1 reuse, and the locked reuse bump
+// of a remembered-browser marked optional session (#1172 decision 6). *usersession.Manager satisfies
 // it.
 type silentAuthenticationSessions interface {
 	sessionValidity
 	BumpUserSession(ctx context.Context, sessionIdentifier string, clientID int64,
 		authMethods string, acrLevel record.ACRLevel, ipAddress string) (*record.UserSession, error)
+	BindUserSessionWithReuse(ctx context.Context, sessionIdentifier string, clientID int64,
+		authentication usersession.Authentication, ipAddress string,
+		reuse *usersession.RememberedBrowserReuse) (*record.UserSession, error)
 }
 
 // SilentAuthentication is GET /auth/authorize for a request carrying prompt=none (OIDC Core 1.0
@@ -33,20 +45,36 @@ type silentAuthenticationSessions interface {
 // browser's session. Authorization.Run hands it such a request; the route table builds one and gives
 // it to NewAuthorization.
 type SilentAuthentication struct {
-	database       silentAuthenticationDatabase
-	sessions       silentAuthenticationSessions
-	scopes         scopeFilter
-	auditLogger    auditLogger
-	legalDocuments legalDocumentsOwed
+	database        silentAuthenticationDatabase
+	sessions        silentAuthenticationSessions
+	scopes          scopeFilter
+	auditLogger     auditLogger
+	legalDocuments  legalDocumentsOwed
+	rememberBrowser rememberbrowser.SignInPolicy
+	now             func() time.Time
 }
 
 // NewSilentAuthentication builds the operation over the database, the user sessions, the scope
-// filter, the audit log and the legal documents it uses.
+// filter, the audit log, the legal documents, and the trusted remembered-browser sign-in policy.
 func NewSilentAuthentication(database silentAuthenticationDatabase, sessions silentAuthenticationSessions,
-	scopes scopeFilter, auditLogger auditLogger, legalDocuments legalDocumentsOwed) *SilentAuthentication {
+	scopes scopeFilter, auditLogger auditLogger, legalDocuments legalDocumentsOwed,
+	rememberBrowser rememberbrowser.SignInPolicy) *SilentAuthentication {
 
-	return &SilentAuthentication{database: database, sessions: sessions, scopes: scopes, auditLogger: auditLogger,
-		legalDocuments: legalDocuments}
+	return &SilentAuthentication{
+		database:        database,
+		sessions:        sessions,
+		scopes:          scopes,
+		auditLogger:     auditLogger,
+		legalDocuments:  legalDocuments,
+		rememberBrowser: rememberBrowser,
+	}
+}
+
+// WithNow configures the clock SilentAuthentication uses for read-only remembered-browser reuse
+// evaluation; nil uses time.Now().UTC().
+func (o *SilentAuthentication) WithNow(now func() time.Time) *SilentAuthentication {
+	o.now = now
+	return o
 }
 
 // SilentAuthenticationResult is what SilentAuthentication.Run did. When Refusal is nil, the
@@ -98,6 +126,12 @@ func (o *SilentAuthentication) Run(ctx context.Context, browser authorizeBrowser
 		RemembersConsent: client.RemembersConsent(),
 	}
 
+	var (
+		presentedSecret rememberedbrowser.Secret
+		hasCookie       bool
+		cookieRead      bool
+	)
+
 	answer, need := decideSilentAuthentication(facts)
 	for need != silentFactNone {
 		switch need {
@@ -124,6 +158,14 @@ func (o *SilentAuthentication) Run(ctx context.Context, browser authorizeBrowser
 			idleTimeout, maxLifetime := settings.UserSessionLifetimes(facts.Session)
 			valid := o.sessions.HasValidUserSession(facts.Session, idleTimeout, maxLifetime, nil)
 			facts.SessionValidWithoutMaxAge = &valid
+
+		case silentFactRememberedBrowserReuse:
+			presentedSecret, hasCookie = browser.ReadRememberedBrowserCookie()
+			cookieRead = true
+			allowed := evaluateRememberedBrowserReuseReadOnly(ctx, o.database, o.rememberBrowser,
+				settings, client, authContext, &facts.Session.User, facts.Session,
+				presentedSecret, hasCookie, nowUTC(o.now))
+			facts.RememberedBrowserReuseAllowed = &allowed
 
 		case silentFactEffectiveScope:
 			effectiveScope, err := o.scopes.FilterOutScopesWhereUserIsNotAuthorized(ctx, authContext.Scope,
@@ -169,16 +211,59 @@ func (o *SilentAuthentication) Run(ctx context.Context, browser authorizeBrowser
 	if userSession.AuthTime.IsZero() {
 		return SilentAuthenticationResult{}, errs.Errorf("user session %v has no auth time", userSession.ID)
 	}
-	authContext.AuthenticatedAt = &userSession.AuthTime
+	projectedAuthTime := ceremony.ProjectedAuthTime(facts.Target, userSession)
+	authContext.AuthenticatedAt = &projectedAuthTime
 
 	err := authContext.SetACRLevel(facts.Target, userSession)
 	if err != nil {
 		return SilentAuthenticationResult{}, err
 	}
 
-	_, err = o.sessions.BumpUserSession(ctx, sessionIdentifier, client.ID, "", "", ipAddress)
-	if err != nil {
-		return SilentAuthenticationResult{}, err
+	if facts.Target == record.ACRLevel2Optional && ceremony.HasRememberedBrowserMethod(userSession.AuthMethods) {
+		if !cookieRead {
+			presentedSecret, _ = browser.ReadRememberedBrowserCookie()
+		}
+		adoptedAt := userSession.AuthTime
+		settingsID := int64(0)
+		if settings != nil {
+			settingsID = settings.ID
+		}
+		_, err = o.sessions.BindUserSessionWithReuse(ctx, sessionIdentifier, client.ID,
+			usersession.Authentication{
+				UserID:          userSession.UserID,
+				AdoptedAuthTime: &adoptedAt,
+			}, ipAddress, &usersession.RememberedBrowserReuse{
+				SettingsID:      settingsID,
+				Policy:          o.rememberBrowser,
+				AuthContext:     *authContext,
+				PresentedSecret: presentedSecret,
+				RequestedMaxAge: requestedMaxAge,
+			})
+		switch {
+		case errors.Is(err, usersession.ErrRememberedBrowserUserDisabled):
+			o.auditLogger.Log(ctx, audit.EventUserDisabled, map[string]interface{}{
+				"user_id": authContext.UserID,
+			})
+			return SilentAuthenticationResult{
+				Refusal: &ClientError{Client: client, Code: "access_denied", Description: "The user account is disabled"},
+			}, nil
+		case errors.Is(err, usersession.ErrRememberedBrowserSessionInvalid),
+			errors.Is(err, usersession.ErrStaleAuthentication):
+			return SilentAuthenticationResult{
+				Refusal: &ClientError{Client: client, Code: oidc.ErrorLoginRequired, Description: "User authentication is required"},
+			}, nil
+		case errors.Is(err, usersession.ErrRememberedBrowserReuseDeclined):
+			return SilentAuthenticationResult{
+				Refusal: &ClientError{Client: client, Code: oidc.ErrorInteractionRequired, Description: "Higher authentication level required"},
+			}, nil
+		case err != nil:
+			return SilentAuthenticationResult{}, err
+		}
+	} else {
+		_, err = o.sessions.BumpUserSession(ctx, sessionIdentifier, client.ID, "", "", ipAddress)
+		if err != nil {
+			return SilentAuthenticationResult{}, err
+		}
 	}
 	o.auditLogger.Log(ctx, audit.EventBumpedUserSession, map[string]interface{}{
 		"user_id":   authContext.UserID,

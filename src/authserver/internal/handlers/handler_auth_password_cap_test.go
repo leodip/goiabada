@@ -226,7 +226,7 @@ func TestPasswordCap_ExpiredPasswordRestartsAtPreCompletionStepsAndCompleted(t *
 		f.userSessionManager.AssertNotCalled(t, "StartNewUserSession",
 			mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 		f.userSessionManager.AssertNotCalled(t, "BindUserSession",
-			mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+			mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	})
 
 	t.Run("GET /auth/completed reuse arm for prompt=login over own valid session", func(t *testing.T) {
@@ -280,7 +280,7 @@ func TestPasswordCap_ExpiredPasswordRestartsAtPreCompletionStepsAndCompleted(t *
 		assertProofRestartWarning(t, logs, "password_expired", 1)
 		f.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 		f.userSessionManager.AssertNotCalled(t, "BindUserSession",
-			mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+			mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 		f.ceremonyStore.AssertNotCalled(t, "RegenerateSession", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	})
 }
@@ -759,7 +759,7 @@ func TestPasswordCap_SessionBackedSignInIsNotCapped(t *testing.T) {
 		user := &record.User{ID: 1, Enabled: true, AuthStateGeneration: otpProofGeneration}
 		f.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil).Once()
 		f.userSessionManager.On("BindUserSession", mock.Anything, completedSessionIdentifier, int64(10),
-			mock.Anything, false, mock.Anything).Return(sess, nil).Once()
+			mock.Anything, false, (*int64)(nil), mock.Anything).Return(sess, nil).Once()
 		f.auditLogger.On("Log", mock.Anything, audit.EventBumpedUserSession, mock.Anything).Once()
 		f.permissionChecker.On("FilterOutScopesWhereUserIsNotAuthorized", mock.Anything, "openid", user).
 			Return("openid", nil).Once()

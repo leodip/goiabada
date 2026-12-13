@@ -12,6 +12,7 @@ import (
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/legaldocuments"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/tokenmetrics"
 )
 
@@ -56,18 +57,29 @@ type authorizeGetDeps struct {
 	permissionChecker  PermissionChecker
 	tokenParser        TokenParser
 	// legalDocuments left out owes nothing.
-	legalDocuments legalDocumentsPort
-	cookieSecure   bool
+	legalDocuments          legalDocumentsPort
+	cookieSecure            bool
+	rememberBrowser         *rememberbrowser.SignInPolicy
+	rememberedBrowserCookie *RememberedBrowserCookie
+	now                     func() time.Time
 }
 
 func buildAuthorizeGet(d authorizeGetDeps) http.HandlerFunc {
 	responder := testClientErrorResponder(d.database, d.pageRenderer, d.templateFS)
+	rememberBrowser := rememberbrowser.ClosedSignInPolicy(d.cookieSecure)
+	if d.rememberBrowser != nil {
+		rememberBrowser = *d.rememberBrowser
+	}
+	rbCookie := d.rememberedBrowserCookie
+	if rbCookie == nil {
+		rbCookie = NewRememberedBrowserCookie(rememberBrowser.TrustedInputs().CookieSecure).WithClock(d.now)
+	}
 	return HandleAuthorizeGet(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
-		responder, d.pageRenderer, d.ceremonyStore,
+		responder, d.pageRenderer, d.ceremonyStore, rbCookie,
 		authflow.NewAuthorization(d.database, d.userSessionManager, d.authorizeValidator, d.tokenParser,
 			responder, d.auditLogger,
-			authflow.NewSilentAuthentication(d.database, d.userSessionManager, d.permissionChecker, d.auditLogger, legalDocumentsOrNone(d.legalDocuments)),
-			d.cookieSecure))
+			authflow.NewSilentAuthentication(d.database, d.userSessionManager, d.permissionChecker, d.auditLogger, legalDocumentsOrNone(d.legalDocuments), rememberBrowser).WithNow(d.now),
+			rememberBrowser))
 }
 
 type authorizePostDeps struct {
@@ -91,20 +103,30 @@ func buildAuthLevel1Get(d authLevel1GetDeps) http.HandlerFunc {
 }
 
 type authLevel1CompletedGetDeps struct {
-	pageRenderer       PageRenderer
-	ceremonyStore      CeremonyStore
-	userSessionManager UserSessionManager
-	database           *datamocks.Database
-	templateFS         fs.FS
-	auditLogger        AuditLogger
-	now                func() time.Time
+	pageRenderer            PageRenderer
+	ceremonyStore           CeremonyStore
+	userSessionManager      UserSessionManager
+	database                *datamocks.Database
+	templateFS              fs.FS
+	auditLogger             AuditLogger
+	rememberBrowser         *rememberbrowser.SignInPolicy
+	rememberedBrowserCookie *RememberedBrowserCookie
+	now                     func() time.Time
 }
 
 func buildAuthLevel1CompletedGet(d authLevel1CompletedGetDeps) http.HandlerFunc {
+	rememberBrowser := rememberbrowser.ClosedSignInPolicy(false)
+	if d.rememberBrowser != nil {
+		rememberBrowser = *d.rememberBrowser
+	}
+	rbCookie := d.rememberedBrowserCookie
+	if rbCookie == nil {
+		rbCookie = NewRememberedBrowserCookie(rememberBrowser.TrustedInputs().CookieSecure).WithClock(d.now)
+	}
 	return HandleAuthLevel1CompletedGet(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
 		testClientErrorResponder(d.database, d.pageRenderer, d.templateFS),
-		d.pageRenderer, d.ceremonyStore,
-		authflow.NewLevel1Completion(d.database, d.userSessionManager, d.auditLogger).WithNow(d.now))
+		d.pageRenderer, d.ceremonyStore, rbCookie,
+		authflow.NewLevel1Completion(d.database, d.userSessionManager, d.auditLogger, rememberBrowser).WithNow(d.now))
 }
 
 type authPwdGetDeps struct {
@@ -135,20 +157,30 @@ func buildAuthPwdPost(d authPwdPostDeps) http.HandlerFunc {
 }
 
 type authLevel2GetDeps struct {
-	pageRenderer       PageRenderer
-	ceremonyStore      CeremonyStore
-	userSessionManager UserSessionManager
-	database           *datamocks.Database
-	templateFS         fs.FS
-	auditLogger        AuditLogger
-	now                func() time.Time
+	pageRenderer            PageRenderer
+	ceremonyStore           CeremonyStore
+	userSessionManager      UserSessionManager
+	database                *datamocks.Database
+	templateFS              fs.FS
+	auditLogger             AuditLogger
+	rememberBrowser         *rememberbrowser.SignInPolicy
+	rememberedBrowserCookie *RememberedBrowserCookie
+	now                     func() time.Time
 }
 
 func buildAuthLevel2Get(d authLevel2GetDeps) http.HandlerFunc {
+	rememberBrowser := rememberbrowser.ClosedSignInPolicy(false)
+	if d.rememberBrowser != nil {
+		rememberBrowser = *d.rememberBrowser
+	}
+	rbCookie := d.rememberedBrowserCookie
+	if rbCookie == nil {
+		rbCookie = NewRememberedBrowserCookie(rememberBrowser.TrustedInputs().CookieSecure).WithClock(d.now)
+	}
 	return HandleAuthLevel2Get(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
 		testClientErrorResponder(d.database, d.pageRenderer, d.templateFS),
-		d.pageRenderer, d.ceremonyStore,
-		authflow.NewLevel2Selection(d.database, d.userSessionManager, d.auditLogger).WithNow(d.now))
+		d.pageRenderer, d.ceremonyStore, rbCookie,
+		authflow.NewLevel2Selection(d.database, d.userSessionManager, d.auditLogger, rememberBrowser).WithNow(d.now))
 }
 
 type authOTPGetDeps struct {
@@ -159,14 +191,19 @@ type authOTPGetDeps struct {
 	templateFS         fs.FS
 	otpSecretGenerator OTPSecretGenerator
 	auditLogger        AuditLogger
+	rememberBrowser    *rememberbrowser.SignInPolicy
 	now                func() time.Time
 }
 
 func buildAuthOTPGet(d authOTPGetDeps) http.HandlerFunc {
+	rememberBrowser := rememberbrowser.ClosedSignInPolicy(false)
+	if d.rememberBrowser != nil {
+		rememberBrowser = *d.rememberBrowser
+	}
 	return HandleAuthOTPGet(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
 		testClientErrorResponder(d.database, d.pageRenderer, d.templateFS),
 		d.pageRenderer, d.ceremonyStore,
-		authflow.NewOTPPrompt(d.database, d.userSessionManager, d.auditLogger, d.otpSecretGenerator).WithNow(d.now))
+		authflow.NewOTPPrompt(d.database, d.userSessionManager, d.auditLogger, d.otpSecretGenerator, rememberBrowser).WithNow(d.now))
 }
 
 // authOTPPostDeps.credentialFailures left out records nothing (noCredentialFailures), and
@@ -180,14 +217,19 @@ type authOTPPostDeps struct {
 	auditLogger        AuditLogger
 	credentialFailures CredentialFailureRecorder
 	notifier           AccountNotifier
+	rememberBrowser    *rememberbrowser.SignInPolicy
 	now                func() time.Time
 }
 
 func buildAuthOTPPost(d authOTPPostDeps) http.HandlerFunc {
+	rememberBrowser := rememberbrowser.ClosedSignInPolicy(false)
+	if d.rememberBrowser != nil {
+		rememberBrowser = *d.rememberBrowser
+	}
 	return HandleAuthOTPPost(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
 		testClientErrorResponder(d.database, d.pageRenderer, d.templateFS),
 		d.pageRenderer, d.ceremonyStore, credentialFailuresOrNone(d.credentialFailures),
-		authflow.NewOTPSubmission(d.database, d.userSessionManager, d.auditLogger, testDataCipher).WithNow(d.now),
+		authflow.NewOTPSubmission(d.database, d.userSessionManager, d.auditLogger, testDataCipher, rememberBrowser).WithNow(d.now),
 		notifierOrNone(d.notifier))
 }
 
@@ -260,8 +302,10 @@ type authCompletedGetDeps struct {
 	// legalDocuments left out owes nothing.
 	legalDocuments legalDocumentsPort
 	// logoutTokens left out keeps what it is handed and sends nothing.
-	logoutTokens *recordingLogoutTokens
-	now          func() time.Time
+	logoutTokens            *recordingLogoutTokens
+	rememberBrowser         *rememberbrowser.SignInPolicy
+	rememberedBrowserCookie *RememberedBrowserCookie
+	now                     func() time.Time
 }
 
 // recordingLogoutTokens keeps every set of logout tokens a handover hands to the sender.
@@ -281,11 +325,19 @@ func buildAuthCompletedGet(d authCompletedGetDeps) http.HandlerFunc {
 	if d.logoutTokens == nil {
 		d.logoutTokens = &recordingLogoutTokens{}
 	}
+	rememberBrowser := rememberbrowser.ClosedSignInPolicy(false)
+	if d.rememberBrowser != nil {
+		rememberBrowser = *d.rememberBrowser
+	}
+	rbCookie := d.rememberedBrowserCookie
+	if rbCookie == nil {
+		rbCookie = NewRememberedBrowserCookie(rememberBrowser.TrustedInputs().CookieSecure).WithClock(d.now)
+	}
 	return HandleAuthCompletedGet(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
 		testClientErrorResponder(d.database, d.pageRenderer, d.templateFS),
-		d.pageRenderer, d.ceremonyStore, NewDeviceCookie(false),
+		d.pageRenderer, d.ceremonyStore, NewDeviceCookie(false), rbCookie, d.database,
 		authflow.NewCompletion(d.database, d.userSessionManager, d.auditLogger, d.permissionChecker,
-			legalDocumentsOrNone(d.legalDocuments), d.logoutTokens).WithNow(d.now))
+			legalDocumentsOrNone(d.legalDocuments), d.logoutTokens, rememberBrowser).WithNow(d.now))
 }
 
 type consentGetDeps struct {
@@ -323,16 +375,19 @@ func buildConsentPost(d consentPostDeps) http.HandlerFunc {
 
 // issueGetDeps.tokenMetrics left out is a recorder over a registry of its own (testTokenMetrics).
 type issueGetDeps struct {
-	pageRenderer        PageRenderer
-	ceremonyStore       CeremonyStore
-	templateFS          fs.FS
-	codeIssuer          CodeIssuer
-	implicitTokenIssuer ImplicitTokenIssuer
-	database            *datamocks.Database
-	auditLogger         AuditLogger
-	userSessionManager  UserSessionManager
-	permissionChecker   PermissionChecker
-	tokenMetrics        *tokenmetrics.Recorder
+	pageRenderer            PageRenderer
+	ceremonyStore           CeremonyStore
+	templateFS              fs.FS
+	codeIssuer              CodeIssuer
+	implicitTokenIssuer     ImplicitTokenIssuer
+	database                *datamocks.Database
+	auditLogger             AuditLogger
+	userSessionManager      UserSessionManager
+	permissionChecker       PermissionChecker
+	tokenMetrics            *tokenmetrics.Recorder
+	rememberBrowser         *rememberbrowser.SignInPolicy
+	rememberedBrowserCookie *RememberedBrowserCookie
+	now                     func() time.Time
 }
 
 func buildIssueGet(d issueGetDeps) http.HandlerFunc {
@@ -340,11 +395,19 @@ func buildIssueGet(d issueGetDeps) http.HandlerFunc {
 	if tokenMetrics == nil {
 		tokenMetrics = testTokenMetrics()
 	}
+	rememberBrowser := rememberbrowser.ClosedSignInPolicy(false)
+	if d.rememberBrowser != nil {
+		rememberBrowser = *d.rememberBrowser
+	}
+	rbCookie := d.rememberedBrowserCookie
+	if rbCookie == nil {
+		rbCookie = NewRememberedBrowserCookie(rememberBrowser.TrustedInputs().CookieSecure).WithClock(d.now)
+	}
 	return HandleIssueGet(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
 		testClientErrorResponder(d.database, d.pageRenderer, d.templateFS),
-		d.pageRenderer, d.ceremonyStore,
+		d.pageRenderer, d.ceremonyStore, rbCookie,
 		authflow.NewIssuance(d.database, d.codeIssuer, d.implicitTokenIssuer, d.userSessionManager,
-			d.permissionChecker, d.auditLogger, tokenMetrics))
+			d.permissionChecker, d.auditLogger, tokenMetrics, rememberBrowser).WithNow(d.now))
 }
 
 // noNotices is the notifier a test that is not about notices builds with: it sends nothing.

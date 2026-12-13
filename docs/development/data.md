@@ -368,8 +368,11 @@ password grant it waited for has committed a token its first sweep could not see
 both orders against a password grant, on MySQL, PostgreSQL and SQL Server, and again with
 READ_COMMITTED_SNAPSHOT on),
 #139's issuance (`AcquireUserSessionRow`), #131's refresh rotation
-(`AcquireUserRow`), #542's session writes (`AcquireUserSessionRow`) and one-time code claims
-(`AcquireUserRow`), #407's settings section saves (`AcquireSettingsRow`), each of which reads
+(`AcquireUserRow`), #542's session writes (`AcquireUserSessionRow`, including #1172 decision 7's
+in-transaction `PromoteUserSessionOTPConfigGeneration` inside `BindUserSession` so proof, client
+association and `otp_config_generation` commit or roll back atomically under the locked session row,
+with a same-transaction existence check on MySQL when an idempotent promotion reports zero changed
+rows) and one-time code claims (`AcquireUserRow`), #407's settings section saves (`AcquireSettingsRow`), each of which reads
 the settings row again under it and writes its own section onto what it read, through
 `apihandlers.saveSettingsSection`, so a save of another section committed meanwhile is not written
 back over (#428), #810's change of default brand and brand deletion (`AcquireSettingsRow`), which
@@ -615,9 +618,10 @@ single-version endpoint (`HandleLegalDocumentVersionGet`) — load it through
 
 ## Remembered browsers
 
-Remembered-browser sign-in opt-in and skip stay dormant until #1172, while management APIs, console
-management UI, policy transitions, personal-data downloads, and user-wide revocation purges are
-active (#1169 decisions 1, 3 and 7, #1170). Migration
+Remembered-browser sign-in opt-in, skip, and reuse stay gated behind `rememberbrowser.Gate`
+(closed in every normal build until #1173 lifts it; #1172 decision 1), while management APIs,
+console management UI, policy transitions, personal-data downloads, and user-wide revocation purges
+are active (#1169 decisions 1, 3 and 7, #1170). Migration
 `000111` adds `remembered_browsers` and the nullable `user_sessions.remembered_browser_management_id`
 column on all four engines with a paired `.down.sql` that removes only the table and column while
 preserving existing `user_sessions` rows. Version `000110` is reserved for #1168's policy
@@ -694,8 +698,14 @@ earlier migration added afterwards.
   `MaxActiveEntriesPerUser` (10) active rows), and deadlines against that post-wait instant before
   making any database mutation, declining with zero deletes and zero inserts if the predecessor
   disappeared, changed identity, or expired during a wait, and otherwise rotating, pruning,
-  evicting, and inserting atomically with the caller's session write
-  (`remembered_browser_optin_test.go`). If a post-commit browser save fails after the binding
+  evicting, and inserting atomically with the caller's session write (`remembered_browser_optin_test.go`).
+  `usersession.Manager.StartNewUserSessionWithOptIn` and `BindUserSessionWithOptIn` implement this
+  composition in `internal/usersession/remember_browser_optin.go`, acquiring `AcquireLocksTx` →
+  `AcquireOptInEntriesTx` → `AcquireUserSessionRow` before sampling time once and committing the
+  remembered-browser mutation alongside session creation or reuse (including
+  `PromoteUserSessionOTPConfigGeneration` on reuse), rolling back both on stale or failed binds and
+  discarding transient candidates on retries, errors, or uncertain commits
+  (`remembered_browser_session_bind_test.go`). If a post-commit browser save fails after the binding
   transaction committed, `rememberedbrowser.CleanupUnissuedEntry` runs a separate owner-locked
   transaction deleting only `(userID, newManagementID)` while leaving previously committed removals
   effective.
@@ -717,7 +727,24 @@ earlier migration added afterwards.
   same transaction — both requiring `locks.Settings` and `locks.Client` and deriving current policy
   and client permission from those locked rows (with request-level inputs acting only as further
   restrictions) — so confirmation and binding commit or roll back together
-  (`remembered_browser_skip_test.go`). After the binding transaction commits and the browser
+  (`remembered_browser_skip_test.go`). `usersession.Manager.StartNewUserSessionWithSkip` and
+  `BindUserSessionWithSkip` implement new-skip composition in
+  `internal/usersession/remember_browser_skip.go`, acquiring `AcquireLocksTx` →
+  `AcquireEntryLockTx` → `AcquireUserSessionRow` before checking `staleAuthentication`, sampling
+  time once, running locked `PurposeNewSkip` and `ConfirmNewSkipTx`, and rolling back with
+  `ErrRememberedBrowserSkipDeclined` (and discarded `NewSkipResult`) on any decline or
+  `BindSessionAssociationTx` refusal, while committing proof, `PromoteUserSessionOTPConfigGeneration`,
+  and exact `remembered_browser_management_id` atomically on confirmation
+  (`remembered_browser_session_bind_test.go`). For interactive and silent SSO reuse of marked
+  optional sessions (`#1172 decision 6`), `usersession.Manager.BindUserSessionWithReuse`
+  (`internal/usersession/remember_browser_reuse.go`) acquires the same lock order
+  (`AcquireLocksTx` → `AcquireEntryLockTx` → `AcquireUserSessionRow` →
+  `GetUserSessionBySessionIdentifier`), samples the clock once after all waits, verifies session
+  validity, enabled user, `auth_state_generation`, `#538` `staleAuthentication` against
+  `AdoptedAuthTime`, `ConfirmSkipReuseTx`, and `PurposeReuse`, and updates only `LastAccessed`,
+  `IPAddress`, and `user_sessions_clients` without modifying session proof, association, or
+  `remembered_browsers` (`remembered_browser_reuse_test.go`, verified across all four engines
+  including SQL Server RCSI). After the binding transaction commits and the browser
   session save succeeds for a confirmed new skip, `PublishSkipLastUse` runs
   `RecordRememberedBrowserLastUsedAt` in a separate transaction: one conditional `UPDATE` matching
   `user_id`, exact `management_id` (plus `DATALENGTH` on SQL Server), and
@@ -725,6 +752,23 @@ earlier migration added afterwards.
   in-transaction read-then-update at UTC microsecond precision on SQLite. Because `last_used_at`
   advances only monotonically without touching `expires_at` or inserting rows, out-of-order reports
   never regress it and a concurrent or earlier forget never resurrects the row.
+- **Marked optional code issuance lock order (`CodeIssuer.IssueAuthCode`, #1172 decision 8):**
+  Ordinary and level 1 authorization codes keep their existing lock sequence (`OTPClaim.Recheck` →
+  `AcquireUserSessionRow` → `GetClientByClientIdentifier` → `GetClientByIDForShare` → `CreateCode`).
+  When issuing a `level2_optional` code carrying `remembered_browser`, `CodeIssuer.IssueAuthCode`
+  requires a non-nil `RememberedBrowserIssuanceCheck` (failing closed with
+  `ErrIssuingRememberedBrowserDenied` if absent or non-canonical) and acquires locks in decision 5's
+  order before any ordinary read: `AcquireLocksTx` (`GetUserByIDForUpdate` with any `OTPClaim`
+  recheck → `GetSettingsByIDForShare` → `GetClientByIDForPolicyShare`, which also serializes
+  against `#866` client renames and deletions so `locks.Client == nil` or identifier drift returns
+  `ErrIssuingClientGone`) → `AcquireEntryLockTx` (`GetRememberedBrowserBySecretHashForUpdate`) →
+  `AcquireUserSessionRow` → `GetUserSessionBySessionIdentifier` (the first ordinary read, after all
+  waits). It then samples the clock once, checks user enabled and session ownership/validity/
+  `AuthStateGeneration`, runs `ConfirmSkipReuseTx` (no `max_age` or password cap, no `last_used_at`
+  write) and the caller's locked policy evaluator (`PurposeIssueBoundSkip` for fresh bound skips,
+  `PurposeReuse` for adopted SSO), and inserts the code using the already-locked client row only
+  when both confirm (`remembered_browser_code_issuance_test.go`, verified across all four engines
+  including SQL Server RCSI).
 - **Owner-scoped revocation and management API locking (#1169 decision 7, #1170 decision 3):**
   `DeleteRememberedBrowserByUserIDAndManagementID` rejects noncanonical management IDs before
   touching the database, compares `DATALENGTH` on SQL Server, and reports whether a row was
@@ -803,8 +847,14 @@ earlier migration added afterwards.
   `UpdateUserSession` leaves it untouched, and it stays out of API responses, exports, and audit
   logs. After creation, only the transaction-required, owner-scoped narrow writers
   `SetUserSessionRememberedBrowserManagementID` and `ClearUserSessionRememberedBrowserManagementID`
-  modify it (with a same-transaction existence check on MySQL when an idempotent write reports zero
-  changed rows).
+  (with a same-transaction existence check on MySQL when an idempotent write reports zero changed
+  rows) and authenticator-removal lowering (`LowerUserSessionsToPassword`) modify it. On all four
+  engines, `LowerUserSessionsToPassword` clears `remembered_browser_management_id = NULL` in the
+  same single-statement `UPDATE` that resets `auth_methods`, `acr_level`, and `auth_time` on every
+  session of the user that claims more than a password or still carries an association, while
+  leaving ordinary password-only sessions without an association, other users' sessions, and
+  `remembered_browsers` rows untouched (`#1172 decision 7`, `user_session_lowering_test.go`,
+  `session_statements_test.go`).
 - **Claimed cleanup sweep:** `DeleteExpiredOrInvalidatedRememberedBrowsers` runs on the claimed
   12-hour cleanup run (`cleanup.Worker`) before the settings read (#1169 decision 8). It deletes
   rows expired at UTC microsecond precision (`expires_at <= now`, equality is expired) or whose

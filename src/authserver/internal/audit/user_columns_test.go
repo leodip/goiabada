@@ -148,7 +148,9 @@ func TestLogger_TheRowRecordsTheUserItIsAboutAndTheUserWhoActed(t *testing.T) {
 		},
 		{
 			// Cross-owner remembered-browser replacement attributes the row to the displaced owner
-			// (user_id) while keeping initiating_user_id only inside details (#1170 decisions 5 and 12).
+			// (user_id) with a NULL actor column because no bearer token made the sign-in request,
+			// while keeping initiating_user_id only inside details (#1170 decisions 5 and 12,
+			// #1172 decision 9).
 			label: "a remembered-browser replacement naming the displaced owner and initiating user",
 			ctx:   context.Background(),
 			details: map[string]interface{}{

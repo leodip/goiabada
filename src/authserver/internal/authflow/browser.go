@@ -1,6 +1,9 @@
 package authflow
 
-import "github.com/leodip/goiabada/authserver/internal/ceremony"
+import (
+	"github.com/leodip/goiabada/authserver/internal/ceremony"
+	"github.com/leodip/goiabada/core/errs"
+)
 
 // stepSaver is the browser-session write a step makes to move its ceremony on: the auth context
 // saved with its next state. The save lands only while the browser session still holds the step's
@@ -8,6 +11,63 @@ import "github.com/leodip/goiabada/authserver/internal/ceremony"
 // handler's per-request adapter satisfies it, over ceremony.Store.
 type stepSaver interface {
 	SaveAuthContext(authContext *ceremony.AuthContext) error
+}
+
+// rememberedBrowserSaver is the conditional browser-session write for transitions affecting
+// remembered-browser work or participating attempts: it saves authContext only while the fresh
+// stored ceremony still holds expected's CeremonyID, Stage, remembered-browser Kind, Key, and
+// Revision, advancing the revision on non-restart transitions (#1172 decision 4).
+type rememberedBrowserSaver interface {
+	SaveAuthContextIfExpected(expected ceremony.RememberBrowserExpectation, authContext *ceremony.AuthContext) error
+}
+
+// rememberedBrowserWorkConsumer is the atomic single-use consume write at binding: inside
+// ChangeAndSave it verifies expected's CeremonyID, Stage, Kind, Key, and Revision, takes the
+// matching pending opt-in or skip once, marks the attempt spent, and advances the revision
+// (#1172 decision 4).
+type rememberedBrowserWorkConsumer interface {
+	ConsumeRememberedBrowserWork(expected ceremony.RememberBrowserExpectation) (ceremony.ConsumedRememberedBrowserWork, error)
+}
+
+// stepTransitionBrowser is the narrow write surface for steps that save either an ordinary
+// ceremony through SaveAuthContext (#579) or a participating/remembered-browser ceremony through
+// SaveAuthContextIfExpected (#1172 decision 4).
+type stepTransitionBrowser interface {
+	stepSaver
+	rememberedBrowserSaver
+}
+
+// rememberedBrowserTransition holds the pre-mutation expectation captured before a step modifies
+// authContext. When tracked is true, saveStepTransition requires the conditional write to succeed
+// (failing closed to ceremony.ErrCeremonyReplaced if the loaded remembered-browser state was
+// corrupt or missing a revision); otherwise it preserves #579's ordinary SaveAuthContext write.
+type rememberedBrowserTransition struct {
+	tracked  bool
+	valid    bool
+	expected ceremony.RememberBrowserExpectation
+}
+
+func captureRememberedBrowserTransition(authContext *ceremony.AuthContext) rememberedBrowserTransition {
+	if !authContext.HasRememberedBrowserState() {
+		return rememberedBrowserTransition{}
+	}
+	expected, ok := authContext.RememberBrowserExpectation()
+	return rememberedBrowserTransition{
+		tracked:  true,
+		valid:    ok,
+		expected: expected,
+	}
+}
+
+func saveStepTransition(browser stepTransitionBrowser, transition rememberedBrowserTransition,
+	authContext *ceremony.AuthContext) error {
+	if !transition.tracked {
+		return browser.SaveAuthContext(authContext)
+	}
+	if !transition.valid {
+		return errs.WithStack(ceremony.ErrCeremonyReplaced)
+	}
+	return browser.SaveAuthContextIfExpected(transition.expected, authContext)
 }
 
 // recoveryCodesTaker is the browser-session write that takes the set of recovery codes off a

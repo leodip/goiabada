@@ -14,10 +14,16 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/permissions"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
+	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/revocation"
 	"github.com/leodip/goiabada/authserver/internal/usersession"
 	"github.com/leodip/goiabada/core/errs"
 )
+
+// rememberedBrowserCleanupTimeout bounds best-effort CleanupUnissuedEntry once detached from a
+// failing request's cancellation, matching usersession.AbandonUserSession (#386, #1169 decision 6).
+const rememberedBrowserCleanupTimeout = 10 * time.Second
 
 // userDisabledDescription is the error_description of the access_denied a ceremony is answered with
 // when its user turns out to be disabled: the session shortcut at /auth/authorize,
@@ -35,17 +41,17 @@ const userDisabledDescription = "The user account is disabled."
 const hintMismatchDescription = "The authenticated user does not match the id_token_hint"
 
 // completionDatabase is what Completion reads and writes: the browser's session with its user, the
-// client, the ceremony's user, the stored consent, and the OTP configuration generation it promotes.
-// It embeds revocation.Database because a foreign session is ended through
-// revocation.TerminateUserSessionTx. data.Database satisfies it.
+// client, the ceremony's user, and the stored consent. It embeds revocation.Database because a
+// foreign session is ended through revocation.TerminateUserSessionTx. data.Database satisfies it.
 type completionDatabase interface {
 	revocation.Database
 
 	GetClientByClientIdentifier(ctx context.Context, tx *sql.Tx, clientIdentifier string) (*record.Client, error)
 	GetConsentByUserIDAndClientID(ctx context.Context, tx *sql.Tx, userID int64, clientID int64) (*record.UserConsent, error)
+	GetRememberedBrowserBySecretHash(ctx context.Context, tx *sql.Tx, secretHash record.RememberedBrowserSecretHash) (*record.RememberedBrowser, error)
 	GetUserByID(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
 	GetUserPermissionScopes(ctx context.Context, tx *sql.Tx, userID int64) ([]string, error)
-	PromoteUserSessionOTPConfigGeneration(ctx context.Context, tx *sql.Tx, userSessionID int64, generation int64) error
+	RecordRememberedBrowserLastUsedAt(ctx context.Context, tx *sql.Tx, userID int64, managementID string, usedAt time.Time) (bool, error)
 	UserSessionLoadUser(ctx context.Context, tx *sql.Tx, userSession *record.UserSession) error
 }
 
@@ -58,10 +64,27 @@ type completionSessions interface {
 	AuthenticationIsStale(ctx context.Context, sessionIdentifier string,
 		authentication usersession.Authentication) (bool, error)
 	BindUserSession(ctx context.Context, sessionIdentifier string, clientID int64,
-		authentication usersession.Authentication, replace bool, ipAddress string) (*record.UserSession, error)
+		authentication usersession.Authentication, replace bool, otpConfigGeneration *int64, ipAddress string) (*record.UserSession, error)
+	BindUserSessionWithOptIn(ctx context.Context, sessionIdentifier string, clientID int64,
+		authentication usersession.Authentication, replace bool, otpConfigGeneration *int64, ipAddress string,
+		optIn *usersession.RememberedBrowserOptIn) (*record.UserSession, rememberedbrowser.OptInResult, error)
+	BindUserSessionWithSkip(ctx context.Context, sessionIdentifier string, clientID int64,
+		authentication usersession.Authentication, replace bool, otpConfigGeneration *int64, ipAddress string,
+		skip *usersession.RememberedBrowserSkip) (*record.UserSession, rememberedbrowser.NewSkipResult, error)
+	BindUserSessionWithReuse(ctx context.Context, sessionIdentifier string, clientID int64,
+		authentication usersession.Authentication, ipAddress string,
+		reuse *usersession.RememberedBrowserReuse) (*record.UserSession, error)
 	StartNewUserSession(ctx context.Context, clientID int64, authentication usersession.Authentication,
 		authStateGeneration int64, otpConfigGeneration *int64, device usersession.Device, ipAddress string,
 		replacing *record.UserSession, settings *record.Settings) (*record.UserSession, []usersession.Removal, error)
+	StartNewUserSessionWithOptIn(ctx context.Context, clientID int64, authentication usersession.Authentication,
+		authStateGeneration int64, otpConfigGeneration *int64, device usersession.Device, ipAddress string,
+		replacing *record.UserSession, settings *record.Settings,
+		optIn *usersession.RememberedBrowserOptIn) (*record.UserSession, []usersession.Removal, rememberedbrowser.OptInResult, error)
+	StartNewUserSessionWithSkip(ctx context.Context, clientID int64, authentication usersession.Authentication,
+		authStateGeneration int64, otpConfigGeneration *int64, device usersession.Device, ipAddress string,
+		replacing *record.UserSession, settings *record.Settings,
+		skip *usersession.RememberedBrowserSkip) (*record.UserSession, []usersession.Removal, rememberedbrowser.NewSkipResult, error)
 	AbandonUserSession(ctx context.Context, userSession *record.UserSession, cause error) error
 }
 
@@ -88,7 +111,8 @@ type logoutTokenSender interface {
 // ceremony, and otherwise answer ceremony.ErrCeremonyReplaced and write nothing (#579); the device
 // cookie is written once the create arm has bound its session.
 type completionBrowser interface {
-	stepSaver
+	stepTransitionBrowser
+	rememberedBrowserWorkConsumer
 	ceremonyClearer
 	// sessionRotator is the reuse arm's rotation.
 	sessionRotator
@@ -110,28 +134,46 @@ type completionBrowser interface {
 	// WriteDeviceCookie gives the browser its device identifier, kept for maxLifetimeInSeconds, the
 	// maximum lifetime the new session started under, up to 400 days. It cannot fail.
 	WriteDeviceCookie(identifier string, maxLifetimeInSeconds int)
+	// ReadRememberedBrowserCookie reads any syntactically valid __Host-authserver_remembered secret
+	// from the request without writing or clearing cookies (#1169 decision 2).
+	ReadRememberedBrowserCookie() (rememberedbrowser.Secret, bool)
+	// PublishRememberedBrowserOptIn publishes a committed opt-in cookie once after the final
+	// browser save leaving completion, or discards the candidate and cleans up the unissued row on
+	// a known post-commit failure (#1169 decision 6, #1172 decision 4).
+	PublishRememberedBrowserOptIn(ctx context.Context, userID int64, result rememberedbrowser.OptInResult,
+		signInOK bool, browserSaveErr error) (bool, error)
 }
 
 // Completion is GET /auth/completed, reached once a ceremony's authentication is complete
 // (authentication_completed). It binds the ceremony to a user session and sends it on to consent
 // or to issuance. The route table builds one.
 type Completion struct {
-	database       completionDatabase
-	sessions       completionSessions
-	auditLogger    auditLogger
-	scopes         scopeFilter
-	legalDocuments legalDocumentsOwed
-	logoutTokens   logoutTokenSender
-	now            func() time.Time
+	database        completionDatabase
+	sessions        completionSessions
+	auditLogger     auditLogger
+	scopes          scopeFilter
+	legalDocuments  legalDocumentsOwed
+	logoutTokens    logoutTokenSender
+	rememberBrowser rememberbrowser.SignInPolicy
+	now             func() time.Time
 }
 
 // NewCompletion builds the operation over the database, the user sessions, the audit log, the
-// scope filter, the legal documents and the logout token sender it uses.
+// scope filter, the legal documents, the logout token sender, and the trusted remembered-browser
+// sign-in policy it uses.
 func NewCompletion(database completionDatabase, sessions completionSessions, auditLogger auditLogger,
-	scopes scopeFilter, legalDocuments legalDocumentsOwed, logoutTokens logoutTokenSender) *Completion {
+	scopes scopeFilter, legalDocuments legalDocumentsOwed, logoutTokens logoutTokenSender,
+	rememberBrowser rememberbrowser.SignInPolicy) *Completion {
 
-	return &Completion{database: database, sessions: sessions, auditLogger: auditLogger, scopes: scopes,
-		legalDocuments: legalDocuments, logoutTokens: logoutTokens}
+	return &Completion{
+		database:        database,
+		sessions:        sessions,
+		auditLogger:     auditLogger,
+		scopes:          scopes,
+		legalDocuments:  legalDocuments,
+		logoutTokens:    logoutTokens,
+		rememberBrowser: rememberBrowser,
+	}
 }
 
 // WithNow configures the clock the 30-minute password cap reads; nil uses time.Now().UTC().
@@ -218,6 +260,13 @@ type CompletionResult struct {
 // user: it binds nothing and the password step reads the user afresh.
 func (o *Completion) Run(ctx context.Context, browser completionBrowser, settings *record.Settings,
 	authContext *ceremony.AuthContext, sessionIdentifier string, ipAddress string) (CompletionResult, error) {
+
+	// A ceremony whose pending remembered-browser work was already consumed in authentication_completed
+	// belongs exclusively to the winning completion request (#1172 decision 4). Any racing or retried
+	// request reading RememberBrowserSpent == true must not bind, pause, or restart.
+	if authContext.RememberBrowserSpent {
+		return CompletionResult{Replaced: true}, nil
+	}
 
 	userSession, err := o.database.GetUserSessionBySessionIdentifier(ctx, nil, sessionIdentifier)
 	if err != nil {
@@ -318,17 +367,62 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 			return CompletionResult{}, permErr
 		}
 		if !holdsAdmin {
+			transition := captureRememberedBrowserTransition(authContext)
 			authContext.AuthState = ceremony.AuthStateRequiresKeepSignedIn
 			return CompletionResult{
 				NextStep: keepSignedInStep,
-				SaveErr:  browser.SaveAuthContext(authContext),
+				SaveErr:  saveStepTransition(browser, transition, authContext),
 			}, nil
 		}
 		resolved := keepSignedInForPasswordEntry(settings.KeepSignedIn, authContext.KeepSignedIn, true)
 		preResolvedKeepSignedIn = &resolved
 	}
 
-	var boundSession *record.UserSession
+	if _, restarts := plan.(restartPlan); restarts {
+		return restartCompletion(browser, authContext), nil
+	}
+
+	// Atomically consume any single-use pending remembered-browser opt-in or provisional skip
+	// before binding so only one concurrent completion can win, bind, and advance or fall back
+	// (#1172 decision 4). Even when the composition gate is closed, pending work is still consumed
+	// and never creates an entry or grants a skip (#1172 decision 1).
+	var (
+		pendingOptIn *usersession.RememberedBrowserOptIn
+		pendingSkip  *usersession.RememberedBrowserSkip
+	)
+	if authContext.RememberBrowserOptIn != nil || authContext.RememberBrowserSkip != nil {
+		expected, ok := authContext.RememberBrowserExpectation()
+		if !ok || (expected.Kind != ceremony.RememberBrowserWorkOptIn && expected.Kind != ceremony.RememberBrowserWorkSkip) {
+			return CompletionResult{Replaced: true}, nil
+		}
+		consumed, consumeErr := browser.ConsumeRememberedBrowserWork(expected)
+		switch {
+		case errors.Is(consumeErr, ceremony.ErrCeremonyReplaced):
+			return CompletionResult{Replaced: true}, nil
+		case consumeErr != nil:
+			return CompletionResult{}, consumeErr
+		}
+		authContext.ApplyConsumedRememberedBrowserWork(consumed)
+		switch consumed.Kind {
+		case ceremony.RememberBrowserWorkOptIn:
+			if o.rememberBrowser.Enabled() && settings != nil && consumed.OptIn != nil {
+				pendingOptIn = o.prepareRememberedBrowserOptIn(ctx, browser, settings, authContext, consumed.OptIn)
+			}
+		case ceremony.RememberBrowserWorkSkip:
+			pendingSkip = o.prepareRememberedBrowserSkip(settings, client, authContext, user, consumed.Skip, browser, nowUTC(o.now))
+			if pendingSkip == nil {
+				return fallbackFailedSkip(browser, authContext), nil
+			}
+		default:
+			return CompletionResult{Replaced: true}, nil
+		}
+	}
+
+	var (
+		boundSession *record.UserSession
+		optInResult  rememberedbrowser.OptInResult
+		skipResult   rememberedbrowser.NewSkipResult
+	)
 	switch mode := plan.(type) {
 	case reuseSessionPlan:
 		var keepSignedIn ceremony.KeepSignedIn
@@ -354,21 +448,48 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 				// expired (#1107 decision 5). StartNewUserSession judges whether to notify the
 				// replaced session's apps from the stored row's pre-entry lifetimes, without
 				// max_age.
-				boundSession, err = o.bindNewSession(ctx, browser, createSession(arrivedWithOwnSession),
-					authContext, client, userSession, targetACRLevel, ipAddress, settings, &keepSignedIn)
+				boundSession, optInResult, skipResult, err = o.bindNewSession(ctx, browser, createSession(arrivedWithOwnSession),
+					authContext, client, userSession, targetACRLevel, ipAddress, settings, &keepSignedIn, pendingOptIn, pendingSkip)
 				break
 			}
 		}
-		boundSession, err = o.bindReusedSession(ctx, browser, mode, authContext, client, sessionIdentifier,
-			targetACRLevel, ipAddress, keepSignedIn)
+		boundSession, optInResult, skipResult, err = o.bindReusedSession(ctx, browser, mode, authContext, settings, client, sessionIdentifier,
+			targetACRLevel, ipAddress, keepSignedIn, pendingOptIn, pendingSkip)
+		if mode.replaceAuthentication && errors.Is(err, usersession.ErrRememberedBrowserSessionInvalid) {
+			// The owned session expired under its pre-entry or proposed KeepSignedIn lifetimes
+			// between planning and acquiring its locked row. Route through the existing
+			// expired-session replacement path using the already-consumed opt-in or skip without
+			// spending pending work a second time (#1107 decision 5, #1172 decisions 3, 4 and 5).
+			boundSession, optInResult, skipResult, err = o.bindNewSession(ctx, browser, createSession(arrivedWithOwnSession),
+				authContext, client, userSession, targetACRLevel, ipAddress, settings, &keepSignedIn, pendingOptIn, pendingSkip)
+		}
 	case createSessionPlan:
-		boundSession, err = o.bindNewSession(ctx, browser, mode, authContext, client, userSession, targetACRLevel,
-			ipAddress, settings, preResolvedKeepSignedIn)
+		boundSession, optInResult, skipResult, err = o.bindNewSession(ctx, browser, mode, authContext, client, userSession, targetACRLevel,
+			ipAddress, settings, preResolvedKeepSignedIn, pendingOptIn, pendingSkip)
 	default:
-		// restartPlan, the third mode.
+		// restartPlan, handled above.
 		return restartCompletion(browser, authContext), nil
 	}
 	switch {
+	case errors.Is(err, usersession.ErrRememberedBrowserSkipDeclined):
+		return fallbackFailedSkip(browser, authContext), nil
+	case errors.Is(err, usersession.ErrRememberedBrowserReuseDeclined):
+		return requireStepUpForDeniedReuse(browser, authContext), nil
+	case errors.Is(err, usersession.ErrRememberedBrowserUserDisabled):
+		o.auditLogger.Log(ctx, audit.EventUserDisabled, map[string]interface{}{
+			"user_id": authContext.UserID,
+		})
+		return CompletionResult{
+			ClientError: &ClientError{Client: client, Code: "access_denied", Description: userDisabledDescription},
+			ClearErr:    browser.ClearAuthContext(req.CeremonyID),
+		}, nil
+	case errors.Is(err, usersession.ErrRememberedBrowserSessionInvalid):
+		return restartCompletion(browser, authContext), nil
+	case errors.Is(err, usersession.ErrPasswordProofExpired):
+		slog.WarnContext(ctx, "the password entered in this ceremony is past the 30-minute cap, restarting level 1 instead of binding a session",
+			"reason", "password_expired",
+			"user_id", authContext.UserID)
+		return restartCompletion(browser, authContext), nil
 	case errors.Is(err, otpcredential.ErrAuthenticatorRemoved):
 		// decideBeforeBinding's question, asked again by the write under the user's row lock: an
 		// authenticator removed between the two is answered as it would have been there (#542).
@@ -386,9 +507,16 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 	}
 
 	if boundSession.AuthTime.IsZero() {
-		return CompletionResult{}, errs.Errorf("user session %v has no auth time", boundSession.ID)
+		authTimeErr := errs.Errorf("user session %v has no auth time", boundSession.ID)
+		skipResult.Discard()
+		o.compensateUnissuedOptIn(ctx, browser, authContext.UserID, optInResult, authTimeErr)
+		return CompletionResult{}, authTimeErr
 	}
-	authContext.AuthenticatedAt = &boundSession.AuthTime
+	if skipResult.Confirmed {
+		authContext.AuthMethods = boundSession.AuthMethods
+	}
+	projectedAuthTime := ceremony.ProjectedAuthTime(targetACRLevel, boundSession)
+	authContext.AuthenticatedAt = &projectedAuthTime
 
 	// Against the session this ceremony bound to, never the one the browser arrived with: the ACR is
 	// the higher of the two arguments, so the arrived-with session, another user's or this user's
@@ -397,36 +525,102 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 	// (#537).
 	err = authContext.SetACRLevel(targetACRLevel, boundSession)
 	if err != nil {
+		skipResult.Discard()
+		o.compensateUnissuedOptIn(ctx, browser, authContext.UserID, optInResult, err)
 		return CompletionResult{}, err
+	}
+	if skipResult.Confirmed {
+		boundSkip, ok := authContext.NewRememberBrowserBoundSkip(boundSession)
+		if !ok {
+			boundErr := errs.Errorf("unable to construct bound remembered-browser skip snapshot for user session %v", boundSession.ID)
+			skipResult.Discard()
+			return CompletionResult{}, boundErr
+		}
+		authContext.RememberBrowserBoundSkip = boundSkip
 	}
 
 	answer, err := routeBoundCeremony(ctx, o.database, o.scopes, authContext, client, user)
 	if err != nil {
+		skipResult.Discard()
+		o.compensateUnissuedOptIn(ctx, browser, authContext.UserID, optInResult, err)
 		return CompletionResult{}, err
 	}
+	completionTransition := captureRememberedBrowserTransition(authContext)
 	if answer != afterBindingNoScope {
 		owed, owedErr := o.legalDocuments.Owed(ctx, client, user.ID)
 		if owedErr != nil {
+			skipResult.Discard()
+			o.compensateUnissuedOptIn(ctx, browser, authContext.UserID, optInResult, owedErr)
 			return CompletionResult{}, owedErr
 		}
 		if len(owed) > 0 {
 			authContext.AuthState = ceremony.AuthStateRequiresLegalAcceptance
-			return CompletionResult{NextStep: "/auth/legal-acceptance", SaveErr: browser.SaveAuthContext(authContext)}, nil
+			saveErr := saveStepTransition(browser, completionTransition, authContext)
+			if saveErr != nil {
+				skipResult.Discard()
+				o.compensateUnissuedOptIn(ctx, browser, authContext.UserID, optInResult, saveErr)
+			} else {
+				o.publishCommittedOptIn(ctx, browser, authContext.UserID, client.ID, optInResult)
+				o.publishCommittedSkip(ctx, authContext.UserID, client.ID, skipResult)
+			}
+			return CompletionResult{NextStep: "/auth/legal-acceptance", SaveErr: saveErr}, nil
 		}
 	}
-	nextStep, clientError, writeErr := moveBoundCeremonyOn(answer, browser, authContext, client)
+	nextStep, clientError, writeErr := moveBoundCeremonyOnWithSave(answer, browser, authContext, client,
+		func(ac *ceremony.AuthContext) error {
+			return saveStepTransition(browser, completionTransition, ac)
+		})
 	if clientError != nil {
+		skipResult.Discard()
+		o.compensateUnissuedOptIn(ctx, browser, authContext.UserID, optInResult, writeErr)
 		return CompletionResult{ClientError: clientError, ClearErr: writeErr}, nil
 	}
+	if writeErr != nil {
+		skipResult.Discard()
+		o.compensateUnissuedOptIn(ctx, browser, authContext.UserID, optInResult, writeErr)
+	} else {
+		o.publishCommittedOptIn(ctx, browser, authContext.UserID, client.ID, optInResult)
+		o.publishCommittedSkip(ctx, authContext.UserID, client.ID, skipResult)
+	}
 	return CompletionResult{NextStep: nextStep, SaveErr: writeErr}, nil
+}
+
+// fallbackFailedSkip abandons a failed remembered-browser skip's tentative changes and returns the
+// ceremony to ordinary factor selection (/auth/level2) without another skip in this attempt,
+// keeping the valid password proof and any Stay signed in answer (#1172 decisions 4 and 5).
+func fallbackFailedSkip(browser stepTransitionBrowser, authContext *ceremony.AuthContext) CompletionResult {
+	transition := captureRememberedBrowserTransition(authContext)
+	authContext.ClearRememberedBrowserMethod()
+	authContext.RememberBrowserSkip = nil
+	authContext.RememberBrowserBoundSkip = nil
+	authContext.RememberBrowserSpent = false
+	authContext.RememberBrowserSkipAttempted = true
+	authContext.AuthState = ceremony.AuthStateRequiresLevel2
+	return CompletionResult{
+		NextStep: "/auth/level2",
+		SaveErr:  saveStepTransition(browser, transition, authContext),
+	}
+}
+
+// requireStepUpForDeniedReuse routes an adopted remembered-browser optional SSO ceremony to
+// ordinary second-factor selection (/auth/level2) when locked reuse verification declines (#1172
+// decision 6), leaving the valid adopted session intact for genuine step-up.
+func requireStepUpForDeniedReuse(browser stepTransitionBrowser, authContext *ceremony.AuthContext) CompletionResult {
+	transition := captureRememberedBrowserTransition(authContext)
+	authContext.AuthState = ceremony.AuthStateRequiresLevel2
+	return CompletionResult{
+		NextStep: "/auth/level2",
+		SaveErr:  saveStepTransition(browser, transition, authContext),
+	}
 }
 
 // restartCompletion is restart route 1: the attempt is discarded with AuthContext.Restart, so the
 // methods and the user carried in from a session that ended do not reach the session the second pass
 // creates, and the ceremony is saved towards /auth/level1 (#140, #436).
-func restartCompletion(browser stepSaver, authContext *ceremony.AuthContext) CompletionResult {
+func restartCompletion(browser stepTransitionBrowser, authContext *ceremony.AuthContext) CompletionResult {
+	transition := captureRememberedBrowserTransition(authContext)
 	authContext.Restart()
-	return CompletionResult{NextStep: "/auth/level1", SaveErr: browser.SaveAuthContext(authContext)}
+	return CompletionResult{NextStep: "/auth/level1", SaveErr: saveStepTransition(browser, transition, authContext)}
 }
 
 // bindReusedSession is the reuse arm: it binds the ceremony to the session the browser arrived with,
@@ -437,11 +631,11 @@ func restartCompletion(browser stepSaver, authContext *ceremony.AuthContext) Com
 //     browser session's identifier (RegenerateSession).
 //  2. Binds (BindUserSession), in one transaction under the session's row, which raises the
 //     session's level and methods to this ceremony's or, with replaceAuthentication, writes them
-//     and the password entry's effective Keep me signed in choice over it, and asks again whether
+//     and the password entry's effective Keep me signed in choice over it, promotes the OTP
+//     configuration generation when the plan says so (#1172 decision 7), and asks again whether
 //     the bind is stale and whether the ceremony's code still stands.
-//  3. Promotes the OTP configuration generation, when the plan says so.
-//  4. Audits the bump.
-//  5. When the plan replaces the session's authentication, the ceremony entered the password, so it
+//  3. Audits the bump.
+//  4. When the plan replaces the session's authentication, the ceremony entered the password, so it
 //     records the password entry's resolved Keep me signed in policy (RecordKeepSignedIn), which
 //     replaces the session's: the session's cookie follows the latest password entry. A single
 //     sign-on entered none and leaves the session's answer as it is (#743 decision 2, #1167).
@@ -457,8 +651,10 @@ func restartCompletion(browser stepSaver, authContext *ceremony.AuthContext) Com
 // authenticated by the OP" (OIDC Core 1.0 section 3.1.2.1), and a tab paused after entering a
 // credential must not be told it signed in just now (#252 decision 8).
 func (o *Completion) bindReusedSession(ctx context.Context, browser completionBrowser, plan reuseSessionPlan,
-	authContext *ceremony.AuthContext, client *record.Client, sessionIdentifier string,
-	targetACRLevel record.ACRLevel, ipAddress string, keepSignedIn ceremony.KeepSignedIn) (*record.UserSession, error) {
+	authContext *ceremony.AuthContext, settings *record.Settings, client *record.Client, sessionIdentifier string,
+	targetACRLevel record.ACRLevel, ipAddress string, keepSignedIn ceremony.KeepSignedIn,
+	pendingOptIn *usersession.RememberedBrowserOptIn,
+	pendingSkip *usersession.RememberedBrowserSkip) (*record.UserSession, rememberedbrowser.OptInResult, rememberedbrowser.NewSkipResult, error) {
 
 	authentication := usersession.Authentication{
 		UserID:      authContext.UserID,
@@ -480,44 +676,78 @@ func (o *Completion) bindReusedSession(ctx context.Context, browser completionBr
 	if plan.rotateIdentifier {
 		stale, err := o.sessions.AuthenticationIsStale(ctx, sessionIdentifier, authentication)
 		if err != nil {
-			return nil, err
+			return nil, rememberedbrowser.OptInResult{}, rememberedbrowser.NewSkipResult{}, err
 		}
 		if stale {
-			return nil, errs.WithStack(usersession.ErrStaleAuthentication)
+			return nil, rememberedbrowser.OptInResult{}, rememberedbrowser.NewSkipResult{}, errs.WithStack(usersession.ErrStaleAuthentication)
 		}
 		if err = browser.RegenerateSession(authContext.Request().CeremonyID, authContext.UserID); err != nil {
-			return nil, err
+			return nil, rememberedbrowser.OptInResult{}, rememberedbrowser.NewSkipResult{}, err
 		}
 	}
 
-	boundSession, err := o.sessions.BindUserSession(ctx, sessionIdentifier, client.ID, authentication,
-		plan.replaceAuthentication, ipAddress)
-	if err != nil {
-		return nil, err
-	}
-
-	// After the bind, which writes the whole row: otp_config_generation is dont-update, and this
-	// narrow write is the only thing that moves it (#242).
+	var otpConfigGeneration *int64
 	if plan.promoteOTPConfigGeneration {
-		err = o.database.PromoteUserSessionOTPConfigGeneration(ctx, nil, boundSession.ID,
-			*authContext.OTPConfigGeneration)
-		if err != nil {
-			return nil, err
+		otpConfigGeneration = authContext.OTPConfigGeneration
+	}
+
+	isMarkedOptionalReuse := !plan.replaceAuthentication &&
+		targetACRLevel == record.ACRLevel2Optional &&
+		ceremony.HasRememberedBrowserMethod(authContext.AuthMethods)
+
+	var (
+		boundSession *record.UserSession
+		optInResult  rememberedbrowser.OptInResult
+		skipResult   rememberedbrowser.NewSkipResult
+		err          error
+	)
+	switch {
+	case pendingOptIn != nil:
+		device := browser.Device()
+		optIn := *pendingOptIn
+		optIn.BrowserName = device.Name
+		optIn.BrowserOS = device.OS
+		boundSession, optInResult, err = o.sessions.BindUserSessionWithOptIn(ctx, sessionIdentifier, client.ID,
+			authentication, plan.replaceAuthentication, otpConfigGeneration, ipAddress, &optIn)
+	case pendingSkip != nil:
+		boundSession, skipResult, err = o.sessions.BindUserSessionWithSkip(ctx, sessionIdentifier, client.ID,
+			authentication, plan.replaceAuthentication, otpConfigGeneration, ipAddress, pendingSkip)
+	case isMarkedOptionalReuse:
+		presentedSecret, _ := browser.ReadRememberedBrowserCookie()
+		settingsID := int64(0)
+		if settings != nil {
+			settingsID = settings.ID
 		}
-		boundSession.OTPConfigGeneration = *authContext.OTPConfigGeneration
+		boundSession, err = o.sessions.BindUserSessionWithReuse(ctx, sessionIdentifier, client.ID,
+			authentication, ipAddress, &usersession.RememberedBrowserReuse{
+				SettingsID:      settingsID,
+				Policy:          o.rememberBrowser,
+				AuthContext:     *authContext,
+				PresentedSecret: presentedSecret,
+				RequestedMaxAge: authContext.RequestedMaxAge(),
+			})
+	default:
+		boundSession, err = o.sessions.BindUserSession(ctx, sessionIdentifier, client.ID, authentication,
+			plan.replaceAuthentication, otpConfigGeneration, ipAddress)
+	}
+	if err != nil {
+		return nil, rememberedbrowser.OptInResult{}, rememberedbrowser.NewSkipResult{}, err
 	}
 
 	o.auditLogger.Log(ctx, audit.EventBumpedUserSession, map[string]interface{}{
 		"user_id":   authContext.UserID,
 		"client_id": client.ID,
 	})
+	rememberedbrowser.LogSignInRemovals(ctx, o.auditLogger, authContext.UserID, client.ID, optInResult.AuditRemovals)
 
 	if plan.replaceAuthentication {
 		if err = browser.RecordKeepSignedIn(authContext.Request().CeremonyID, keepSignedIn); err != nil {
-			return nil, err
+			skipResult.Discard()
+			o.compensateUnissuedOptIn(ctx, browser, authContext.UserID, optInResult, err)
+			return nil, rememberedbrowser.OptInResult{}, rememberedbrowser.NewSkipResult{}, err
 		}
 	}
-	return boundSession, nil
+	return boundSession, optInResult, skipResult, nil
 }
 
 // bindNewSession is the create arm: it starts a new session for the ceremony, binds it to the
@@ -552,11 +782,13 @@ func (o *Completion) bindReusedSession(ctx context.Context, browser completionBr
 func (o *Completion) bindNewSession(ctx context.Context, browser completionBrowser, plan createSessionPlan,
 	authContext *ceremony.AuthContext, client *record.Client, userSession *record.UserSession,
 	targetACRLevel record.ACRLevel, ipAddress string, settings *record.Settings,
-	resolvedKeepSignedIn *ceremony.KeepSignedIn) (*record.UserSession, error) {
+	resolvedKeepSignedIn *ceremony.KeepSignedIn,
+	pendingOptIn *usersession.RememberedBrowserOptIn,
+	pendingSkip *usersession.RememberedBrowserSkip) (*record.UserSession, rememberedbrowser.OptInResult, rememberedbrowser.NewSkipResult, error) {
 
 	ceremonyID := authContext.Request().CeremonyID
 	if err := browser.ConfirmCeremony(ceremonyID); err != nil {
-		return nil, err
+		return nil, rememberedbrowser.OptInResult{}, rememberedbrowser.NewSkipResult{}, err
 	}
 
 	var keepSignedIn ceremony.KeepSignedIn
@@ -566,7 +798,7 @@ func (o *Completion) bindNewSession(ctx context.Context, browser completionBrows
 		var err error
 		keepSignedIn, err = o.resolveKeepSignedIn(ctx, settings, authContext)
 		if err != nil {
-			return nil, err
+			return nil, rememberedbrowser.OptInResult{}, rememberedbrowser.NewSkipResult{}, err
 		}
 	}
 
@@ -576,7 +808,7 @@ func (o *Completion) bindNewSession(ctx context.Context, browser completionBrows
 	// devices are untouched (#133).
 	if plan.terminatesForeignSession() {
 		if err := o.terminateForeignSession(ctx, settings, authContext, client, userSession); err != nil {
-			return nil, err
+			return nil, rememberedbrowser.OptInResult{}, rememberedbrowser.NewSkipResult{}, err
 		}
 	}
 
@@ -593,7 +825,7 @@ func (o *Completion) bindNewSession(ctx context.Context, browser completionBrows
 	// AuthenticatedAt is always set here: decideCompletion takes this arm only with
 	// Level1AuthCompleted, and the password step sets both. StartNewUserSession refuses a nil or
 	// zero instant rather than invent one (#252 decision 8).
-	newSession, removedSessions, err := o.sessions.StartNewUserSession(ctx, client.ID, usersession.Authentication{
+	auth := usersession.Authentication{
 		UserID:           authContext.UserID,
 		AuthMethods:      authContext.AuthMethods,
 		ACRLevel:         targetACRLevel,
@@ -601,10 +833,37 @@ func (o *Completion) bindNewSession(ctx context.Context, browser completionBrows
 		PasswordAuthTime: authContext.PasswordVerifiedAt,
 		KeepSignedIn:     keepSignedIn.SessionKept(),
 		OTPClaim:         otpClaimOf(authContext),
-	}, authContext.AuthStateGeneration, authContext.OTPConfigGeneration, device, ipAddress, replacing, settings)
+	}
+
+	var (
+		newSession      *record.UserSession
+		removedSessions []usersession.Removal
+		optInResult     rememberedbrowser.OptInResult
+		skipResult      rememberedbrowser.NewSkipResult
+		err             error
+	)
+	switch {
+	case pendingOptIn != nil:
+		optIn := *pendingOptIn
+		optIn.BrowserName = device.Name
+		optIn.BrowserOS = device.OS
+		newSession, removedSessions, optInResult, err = o.sessions.StartNewUserSessionWithOptIn(ctx, client.ID,
+			auth, authContext.AuthStateGeneration, authContext.OTPConfigGeneration, device, ipAddress, replacing, settings, &optIn)
+	case pendingSkip != nil:
+		newSession, removedSessions, skipResult, err = o.sessions.StartNewUserSessionWithSkip(ctx, client.ID,
+			auth, authContext.AuthStateGeneration, authContext.OTPConfigGeneration, device, ipAddress, replacing, settings, pendingSkip)
+	default:
+		newSession, removedSessions, err = o.sessions.StartNewUserSession(ctx, client.ID,
+			auth, authContext.AuthStateGeneration, authContext.OTPConfigGeneration, device, ipAddress, replacing, settings)
+	}
 	if err == nil {
+		rememberedbrowser.LogSignInRemovals(ctx, o.auditLogger, authContext.UserID, client.ID, optInResult.AuditRemovals)
 		if rotateErr := browser.RegenerateSessionAndBind(ceremonyID, authContext.UserID,
 			newSession.SessionIdentifier, keepSignedIn); rotateErr != nil {
+			skipResult.Discard()
+			skipResult = rememberedbrowser.NewSkipResult{}
+			o.compensateUnissuedOptIn(ctx, browser, authContext.UserID, optInResult, rotateErr)
+			optInResult = rememberedbrowser.OptInResult{}
 			err = o.sessions.AbandonUserSession(ctx, newSession,
 				errs.Wrap(rotateErr, "unable to rotate the browser session identifier"))
 		} else {
@@ -626,14 +885,173 @@ func (o *Completion) bindNewSession(ctx context.Context, browser completionBrows
 		o.logoutTokens.Send(ctx, settings.Issuer, removal.LogoutDeliveries)
 	}
 	if err != nil {
-		return nil, err
+		skipResult.Discard()
+		return nil, rememberedbrowser.OptInResult{}, rememberedbrowser.NewSkipResult{}, err
 	}
 
 	o.auditLogger.Log(ctx, audit.EventStartedNewUserSession, map[string]interface{}{
 		"user_id":   authContext.UserID,
 		"client_id": client.ID,
 	})
-	return newSession, nil
+	return newSession, optInResult, skipResult, nil
+}
+
+// prepareRememberedBrowserOptIn builds the pre-transaction opt-in bundle for a consumed pending
+// opt-in, reading any strictly formatted __Host-authserver_remembered cookie and discovering an
+// opaque predecessor hint before opening the binding transaction (#1169 decisions 5 and 7, #1172
+// decisions 3 and 5). Any lookup failure logs a redacted warning and returns a SuppressCreation
+// bundle so entry rotation and creation are suppressed while the locked post-wait password cap
+// and unmodified session lifetime checks remain active for both reuse and replacement.
+func (o *Completion) prepareRememberedBrowserOptIn(ctx context.Context, browser completionBrowser,
+	settings *record.Settings, authContext *ceremony.AuthContext,
+	consumed *ceremony.RememberBrowserOptIn) *usersession.RememberedBrowserOptIn {
+
+	if consumed == nil || !consumed.ValidForContext(authContext) {
+		return nil
+	}
+
+	var (
+		predecessor      rememberedbrowser.PredecessorHint
+		suppressCreation bool
+	)
+	if presentedSecret, hasCookie := browser.ReadRememberedBrowserCookie(); hasCookie {
+		policy := rememberedbrowser.Policy{
+			Enabled:      settings.RememberBrowserEnabled,
+			LifetimeDays: settings.RememberBrowserLifetimeDays,
+		}
+		if policy.Validate() == nil && policy.Enabled {
+			hint, err := rememberedbrowser.DiscoverPredecessorHint(ctx, o.database, presentedSecret, policy, nowUTC(o.now))
+			if err != nil {
+				slog.WarnContext(ctx, "unable to look up remembered-browser predecessor, finishing OTP sign-in without remembering",
+					"user_id", authContext.UserID, "error", err)
+				suppressCreation = true
+			} else {
+				predecessor = hint
+			}
+		}
+	}
+
+	settingsID := settings.ID
+	if settingsID <= 0 {
+		settingsID = 1
+	}
+
+	return &usersession.RememberedBrowserOptIn{
+		SettingsID:       settingsID,
+		Policy:           o.rememberBrowser,
+		Request:          authContext.Request(),
+		OptIn:            consumed,
+		Predecessor:      predecessor,
+		SuppressCreation: suppressCreation,
+	}
+}
+
+// prepareRememberedBrowserSkip builds the pre-transaction skip bundle for a consumed single-use
+// provisional skip, verifying the composition gate, opaque skip reference, freshly presented
+// __Host-authserver_remembered cookie, and PurposeNewSkip policy before entering session binding
+// (#1169 decision 6, #1172 decisions 1, 4 and 5). Any refusal returns nil so the caller falls back
+// to ordinary factor selection without modifying any session.
+func (o *Completion) prepareRememberedBrowserSkip(settings *record.Settings, client *record.Client,
+	authContext *ceremony.AuthContext, user *record.User, consumed *ceremony.RememberBrowserSkip,
+	browser completionBrowser, now time.Time) *usersession.RememberedBrowserSkip {
+
+	if !o.rememberBrowser.Enabled() || settings == nil || client == nil || user == nil ||
+		consumed == nil || !consumed.ValidForContext(authContext) {
+		return nil
+	}
+	var ref rememberedbrowser.SkipReference
+	if err := consumed.Reference.Decode(&ref); err != nil || !ref.IsSelected() {
+		return nil
+	}
+	presentedSecret, hasCookie := browser.ReadRememberedBrowserCookie()
+	if !hasCookie || presentedSecret.IsZero() {
+		return nil
+	}
+	decision := o.rememberBrowser.Evaluate(rememberbrowser.EvaluationInput{
+		Purpose:          rememberbrowser.PurposeNewSkip,
+		Now:              now,
+		Settings:         settings,
+		Client:           client,
+		AuthContext:      authContext,
+		User:             user,
+		OTPSetupRequired: false,
+		Entry: rememberbrowser.EntryEvidence{
+			Present: true,
+			Valid:   true,
+			UserID:  user.ID,
+		},
+	})
+	if !decision.Allowed {
+		return nil
+	}
+	settingsID := settings.ID
+	if settingsID <= 0 {
+		settingsID = 1
+	}
+	return &usersession.RememberedBrowserSkip{
+		SettingsID:      settingsID,
+		Policy:          o.rememberBrowser,
+		AuthContext:     *authContext,
+		Reference:       ref,
+		PresentedSecret: presentedSecret,
+	}
+}
+
+// publishCommittedSkip completes post-save monotonic last-use bookkeeping via
+// rememberedbrowser.PublishSkipLastUse and emits remembered_browser_used once after a confirmed
+// new skip commits and the final browser save leaving completion succeeds, even when last-use
+// bookkeeping fails (#1169 decision 6, #1172 decisions 4 and 9).
+func (o *Completion) publishCommittedSkip(ctx context.Context, userID, clientID int64,
+	skipResult rememberedbrowser.NewSkipResult) {
+
+	if !skipResult.Confirmed {
+		skipResult.Discard()
+		return
+	}
+	if _, err := rememberedbrowser.PublishSkipLastUse(ctx, o.database, skipResult, true, nil); err != nil {
+		slog.ErrorContext(ctx, "unable to record remembered-browser last use after confirmed skip",
+			"user_id", userID, "error", err)
+	}
+	rememberedbrowser.LogUsed(ctx, o.auditLogger, userID, clientID)
+}
+
+// publishCommittedOptIn emits the single Set-Cookie header once after commit, rotation/persistence
+// updates, and the successful final save leaving completion, and emits remembered_browser_created
+// only when the cookie was published (#1169 decision 6, #1172 decisions 4 and 9).
+func (o *Completion) publishCommittedOptIn(ctx context.Context, browser completionBrowser,
+	userID, clientID int64, optInResult rememberedbrowser.OptInResult) {
+
+	if !optInResult.Created {
+		optInResult.Discard()
+		return
+	}
+	published, cleanupErr := browser.PublishRememberedBrowserOptIn(ctx, userID, optInResult, true, nil)
+	if cleanupErr != nil {
+		slog.ErrorContext(ctx, "unable to clean up unissued remembered-browser entry",
+			"user_id", userID, "error", cleanupErr)
+	}
+	if published {
+		rememberedbrowser.LogCreated(ctx, o.auditLogger, userID, clientID)
+	}
+}
+
+// compensateUnissuedOptIn withholds the cookie, discards the transient secret, and cleans up
+// exactly the newly committed unissued row after a known post-commit failure, leaving committed
+// removals effective and safely logging any cleanup error (#1169 decision 6, #1172 decision 4).
+func (o *Completion) compensateUnissuedOptIn(ctx context.Context, browser completionBrowser,
+	userID int64, optInResult rememberedbrowser.OptInResult, cause error) {
+
+	if !optInResult.Created {
+		optInResult.Discard()
+		return
+	}
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rememberedBrowserCleanupTimeout)
+	defer cancel()
+	_, cleanupErr := browser.PublishRememberedBrowserOptIn(cleanupCtx, userID, optInResult, false, cause)
+	if cleanupErr != nil {
+		slog.ErrorContext(ctx, "unable to clean up unissued remembered-browser entry after post-commit failure",
+			"user_id", userID, "error", cleanupErr)
+	}
 }
 
 // terminateForeignSession ends userSession, another user's that the browser arrived with, with its

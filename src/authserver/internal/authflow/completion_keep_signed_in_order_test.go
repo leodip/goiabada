@@ -11,6 +11,8 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
+	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/sessionkeys"
 	"github.com/leodip/goiabada/authserver/internal/usersession"
@@ -35,6 +37,12 @@ type orderBrowser struct {
 func (b *orderBrowser) SaveAuthContext(ac *ceremony.AuthContext) error {
 	return b.store.SaveAuthContext(b.w, b.r, ac)
 }
+func (b *orderBrowser) SaveAuthContextIfExpected(expected ceremony.RememberBrowserExpectation, ac *ceremony.AuthContext) error {
+	return b.store.SaveAuthContextIfExpected(b.w, b.r, expected, ac)
+}
+func (b *orderBrowser) ConsumeRememberedBrowserWork(expected ceremony.RememberBrowserExpectation) (ceremony.ConsumedRememberedBrowserWork, error) {
+	return b.store.ConsumeRememberedBrowserWork(b.w, b.r, expected)
+}
 func (b *orderBrowser) ClearAuthContext(id string) error {
 	return b.store.ClearAuthContext(b.w, b.r, id)
 }
@@ -50,6 +58,12 @@ func (b *orderBrowser) RecordKeepSignedIn(id string, keep ceremony.KeepSignedIn)
 }
 func (*orderBrowser) Device() usersession.Device    { return usersession.Device{} }
 func (*orderBrowser) WriteDeviceCookie(string, int) {}
+func (*orderBrowser) ReadRememberedBrowserCookie() (rememberedbrowser.Secret, bool) {
+	return rememberedbrowser.Secret{}, false
+}
+func (*orderBrowser) PublishRememberedBrowserOptIn(context.Context, int64, rememberedbrowser.OptInResult, bool, error) (bool, error) {
+	return false, nil
+}
 
 // afterBindAudit runs afterBind once, at the first audit event: the reuse arm's bump, which it logs
 // after its bind has committed and before it records the answer.
@@ -246,6 +260,8 @@ func TestBindReusedSession_AnOlderCompletionLeavesTheNewerPasswordEntrysAnswer(t
 			database.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), "the-user-session").
 				Return(func(context.Context, *sql.Tx, string) *record.UserSession { copied := row; return &copied }, nil)
 			database.On("UserSessionLoadUser", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil)
+			database.On("GetUserByIDForUpdate", mock.Anything, tx, int64(1)).Return(
+				&record.User{ID: 1, Subject: "sub-1", Enabled: true}, nil)
 			database.On("AcquireUserSessionRow", mock.Anything, tx, "the-user-session").Return(true, nil)
 			database.On("GetUserSessionBySessionIdentifier", mock.Anything, tx, "the-user-session").
 				Return(func(context.Context, *sql.Tx, string) *record.UserSession { copied := row; return &copied }, nil)
@@ -258,7 +274,7 @@ func TestBindReusedSession_AnOlderCompletionLeavesTheNewerPasswordEntrysAnswer(t
 			// bind newer, record newer, record older.
 			audit := &afterBindAudit{}
 			op := NewCompletion(database, usersession.NewManager(database), audit,
-				passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{})
+				passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{}, rememberbrowser.ClosedSignInPolicy(false))
 			newerReq, newerBrowser := browserFor(newer.Request().CeremonyID, newerSettings)
 			audit.afterBind = func() {
 				res, bindErr := op.Run(newerReq.Context(), newerBrowser, newerSettings, newer, "the-user-session", "")
@@ -410,6 +426,8 @@ func TestBindReusedSession_AnOlderPasswordEntryArrivingAfterANewerOneIsRefusedAn
 				&record.Client{ID: 1, ClientIdentifier: "the-client", DefaultACRLevel: record.ACRLevel1, AuthorizationCodeEnabled: true}, nil)
 			database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(1)).Return(
 				&record.User{ID: 1, Subject: "sub-1", Enabled: true}, nil)
+			database.On("GetUserByIDForUpdate", mock.Anything, tx, int64(1)).Return(
+				&record.User{ID: 1, Subject: "sub-1", Enabled: true}, nil)
 			database.On("AcquireUserSessionRow", mock.Anything, tx, "the-user-session").Return(true, nil)
 			database.On("GetUserSessionBySessionIdentifier", mock.Anything, tx, "the-user-session").
 				Return(func(context.Context, *sql.Tx, string) *record.UserSession { copied := row; return &copied }, nil)
@@ -420,7 +438,7 @@ func TestBindReusedSession_AnOlderPasswordEntryArrivingAfterANewerOneIsRefusedAn
 			database.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(1)).Return(nil, nil)
 
 			op := NewCompletion(database, usersession.NewManager(database), &afterBindAudit{},
-				passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{})
+				passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{}, rememberbrowser.ClosedSignInPolicy(false))
 
 			// Newer binds first, then older arrives and is refused as stale.
 			newerReq, newerBrowser := browserFor(newer.Request().CeremonyID, newerSettings)
@@ -554,6 +572,7 @@ func TestCompletion_OlderUntickedEntryDoesNotReplaceKeptSessionReusedByNewerTick
 			database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(10)).Return(user, nil)
 			database.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(10)).Return(nil, nil)
 
+			database.On("GetUserByIDForUpdate", mock.Anything, tx, int64(10)).Return(user, nil)
 			if tc.secondFactorMethod != "" {
 				database.On("AcquireUserRow", mock.Anything, tx, int64(10)).Return(nil).Once()
 				database.On("GetUserByID", mock.Anything, tx, int64(10)).Return(user, nil).Once()
@@ -589,7 +608,7 @@ func TestCompletion_OlderUntickedEntryDoesNotReplaceKeptSessionReusedByNewerTick
 
 			logoutSender := &recordingLogoutSender{}
 			op := NewCompletion(database, usersession.NewManager(database), &afterBindAudit{},
-				passThroughScopes{}, noLegalDocuments{}, logoutSender)
+				passThroughScopes{}, noLegalDocuments{}, logoutSender, rememberbrowser.ClosedSignInPolicy(false))
 
 			makeBrowser := func(cid string) (*http.Request, *adminTestBrowser) {
 				r := httptest.NewRequest(http.MethodGet, "/auth/completed?ceremony="+cid, nil)

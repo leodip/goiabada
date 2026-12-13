@@ -20,7 +20,8 @@ import (
 //
 // Most of these exist for their condition or for what they leave alone. A promotion writes its one
 // generation and no other column; the lowering at an authenticator's removal reaches only the
-// user's sessions that claim more than a password, in one statement; a browser session is read,
+// user's sessions that claim more than a password or still carry a remembered-browser association,
+// in one statement; a browser session is read,
 // written and touched only while it is live, and the conditional writes only while it still holds
 // what the store read. Both are in the statement's text and nowhere else, so this reads the text
 // with each placeholder rendered as the value it binds, one expected statement for all four
@@ -133,6 +134,45 @@ func sessionStatements() []narrowWrite {
 			statements: []string{"UPDATE user_sessions SET otp_config_generation = 4, updated_at = <now> WHERE id = 9"},
 		},
 		{
+			name:  "PromoteUserSessionOTPConfigGeneration when MySQL reports zero changed rows for an existing session",
+			execs: []*scriptedExec{{rowsAffected: 0}},
+			rows: []*scriptedRows{{
+				cols:   []string{"1"},
+				values: [][]driver.Value{{int64(1)}},
+			}},
+			run: func(ctx context.Context, d *Database) (any, error) {
+				err := d.PromoteUserSessionOTPConfigGeneration(ctx, nil, sessionID, 4)
+				if d.Dialect == data.MySQL {
+					return err == nil, err
+				}
+				return err != nil, nil
+			},
+			answer: true,
+			statements: []string{
+				"UPDATE user_sessions SET otp_config_generation = 4, updated_at = <now> WHERE id = 9",
+			},
+			statementsOn: map[data.Dialect][]string{data.MySQL: {
+				"UPDATE user_sessions SET otp_config_generation = 4, updated_at = <now> WHERE id = 9",
+				"SELECT 1 FROM user_sessions WHERE id = 9",
+			}},
+		},
+		{
+			name:  "PromoteUserSessionOTPConfigGeneration when the session is absent",
+			execs: []*scriptedExec{{rowsAffected: 0}},
+			run: func(ctx context.Context, d *Database) (any, error) {
+				err := d.PromoteUserSessionOTPConfigGeneration(ctx, nil, sessionID, 4)
+				return err != nil, nil
+			},
+			answer: true,
+			statements: []string{
+				"UPDATE user_sessions SET otp_config_generation = 4, updated_at = <now> WHERE id = 9",
+			},
+			statementsOn: map[data.Dialect][]string{data.MySQL: {
+				"UPDATE user_sessions SET otp_config_generation = 4, updated_at = <now> WHERE id = 9",
+				"SELECT 1 FROM user_sessions WHERE id = 9",
+			}},
+		},
+		{
 			name: "LowerUserSessionsToPassword",
 			run: func(ctx context.Context, d *Database) (any, error) {
 				return nil, d.LowerUserSessionsToPassword(ctx, nil, sessionUserID, "pwd")
@@ -140,8 +180,8 @@ func sessionStatements() []narrowWrite {
 			statements: []string{
 				"UPDATE user_sessions SET auth_methods = 'pwd', " +
 					"acr_level = CASE WHEN acr_level = 'urn:goiabada:level2_mandatory' THEN 'urn:goiabada:level2_optional' ELSE acr_level END, " +
-					"auth_time = password_auth_time, updated_at = <now> " +
-					"WHERE user_id = 7 AND (auth_methods <> 'pwd' OR acr_level = 'urn:goiabada:level2_mandatory')",
+					"auth_time = password_auth_time, remembered_browser_management_id = NULL, updated_at = <now> " +
+					"WHERE user_id = 7 AND (auth_methods <> 'pwd' OR acr_level = 'urn:goiabada:level2_mandatory' OR remembered_browser_management_id IS NOT NULL)",
 			},
 		},
 		{

@@ -817,6 +817,43 @@ func TestWillRaisePrivilege(t *testing.T) {
 			acrLevel:    "",
 			expected:    false,
 		},
+		{
+			// Stepping up a marked optional session to real OTP at equal ACR still raises privilege
+			// and rotates the browser session identifier (#1172 decision 7).
+			name:        "Marked session stepping up to OTP at equal optional ACR raises privilege",
+			userSession: &record.UserSession{AuthMethods: "pwd remembered_browser", ACRLevel: record.ACRLevel2Optional},
+			authMethods: "pwd otp",
+			acrLevel:    record.ACRLevel2Optional,
+			expected:    true,
+		},
+		{
+			name:        "Marked session stepping up to recovery code at equal optional ACR raises privilege",
+			userSession: &record.UserSession{AuthMethods: "pwd remembered_browser", ACRLevel: record.ACRLevel2Optional},
+			authMethods: "pwd recovery_code",
+			acrLevel:    record.ACRLevel2Optional,
+			expected:    true,
+		},
+		{
+			name:        "Marked session stepping up to mandatory OTP raises privilege",
+			userSession: &record.UserSession{AuthMethods: "pwd remembered_browser", ACRLevel: record.ACRLevel2Optional},
+			authMethods: "pwd otp",
+			acrLevel:    record.ACRLevel2Mandatory,
+			expected:    true,
+		},
+		{
+			name:        "Marked session SSO reuse at level 1 or equal optional ACR does not raise privilege",
+			userSession: &record.UserSession{AuthMethods: "pwd remembered_browser", ACRLevel: record.ACRLevel2Optional},
+			authMethods: "pwd remembered_browser",
+			acrLevel:    record.ACRLevel1,
+			expected:    false,
+		},
+		{
+			name:        "Lowered password-only session does not treat remembered_browser as a raise",
+			userSession: &record.UserSession{AuthMethods: "pwd", ACRLevel: record.ACRLevel2Optional},
+			authMethods: "pwd remembered_browser",
+			acrLevel:    record.ACRLevel2Optional,
+			expected:    false,
+		},
 	}
 
 	for _, tt := range tests {
@@ -844,6 +881,10 @@ func TestAuthMethodsOnlyGrow(t *testing.T) {
 		{"pwd", "", false, "pwd"},
 		{"", "pwd", true, "pwd"},
 		{"", "", false, ""},
+		{"pwd", "pwd remembered_browser", false, "pwd"},
+		{"pwd otp", "pwd remembered_browser", false, "pwd otp"},
+		{"pwd remembered_browser", "pwd", false, "pwd remembered_browser"},
+		{"pwd remembered_browser", "pwd remembered_browser", false, "pwd remembered_browser"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.current+" + "+tt.incoming, func(t *testing.T) {

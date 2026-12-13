@@ -181,6 +181,38 @@ type AuthContext struct {
 	// Absent from a context written by an older binary it unmarshals as nil; an in-flight ceremony
 	// from an older binary that already carries true or false skips the question.
 	KeepSignedIn *bool `json:"KeepSignedIn"`
+	// PasswordAuthStateGeneration is the user's auth_state_generation captured at password
+	// verification, kept distinct from session adoption. Absent from an older binary it unmarshals
+	// as nil, conferring no remembered-browser exception (#1172 decision 3).
+	PasswordAuthStateGeneration *int64 `json:"PasswordAuthStateGeneration"`
+	// PasswordOTPConfigGeneration is the user's otp_config_generation captured at password
+	// verification, kept distinct from later level 2 capture and promotion (#1172 decision 3).
+	// Absent from an older binary it unmarshals as nil, conferring no remembered-browser exception.
+	PasswordOTPConfigGeneration *int64 `json:"PasswordOtpConfigGeneration"`
+	// RememberBrowserRevision is a fresh random token assigned to each participating attempt before
+	// selection and advanced on every conditional remembered-browser transition (#1172 decision 4).
+	RememberBrowserRevision string `json:"RememberBrowserRevision"`
+	// RememberBrowserOffer is the active offer shown on an eligible OTP form (#1172 decision 3).
+	RememberBrowserOffer *RememberBrowserOffer `json:"RememberBrowserOffer"`
+	// RememberBrowserOptIn is the accepted, single-use pending opt-in waiting to be consumed once
+	// at binding (#1172 decisions 3 and 4).
+	RememberBrowserOptIn *RememberBrowserOptIn `json:"RememberBrowserOptIn"`
+	// RememberBrowserSkip is the single-use provisional skip recorded at level 2 selection waiting
+	// to be consumed once at binding (#1172 decisions 3 and 4).
+	RememberBrowserSkip *RememberBrowserSkip `json:"RememberBrowserSkip"`
+	// RememberBrowserSpent records that pending remembered-browser work in this attempt has already
+	// been consumed at binding (#1172 decision 4).
+	RememberBrowserSpent bool `json:"RememberBrowserSpent"`
+	// RememberBrowserSkipAttempted records that a provisional remembered-browser skip in this
+	// attempt was consumed and declined before binding, so ordinary factor selection (/auth/level2)
+	// will not select another skip in this attempt while genuine OTP completion can still proceed
+	// (#1172 decision 5). Absent from an older binary it unmarshals as false.
+	RememberBrowserSkipAttempted bool `json:"RememberBrowserSkipAttempted"`
+	// RememberBrowserBoundSkip is the non-secret trusted bound snapshot saved only after a
+	// confirmed fresh remembered-browser skip bound successfully to a user session, kept separate
+	// from spent permission to bind (#1172 decision 8). Absent from an older binary it unmarshals
+	// as nil, denying PurposeIssueBoundSkip.
+	RememberBrowserBoundSkip *RememberBrowserBoundSkip `json:"RememberBrowserBoundSkip"`
 }
 
 func (ac *AuthContext) SetScope(scope string) {
@@ -212,6 +244,10 @@ func (ac *AuthContext) RecordPasswordVerified(user *record.User, now time.Time, 
 	ac.AuthStateGeneration = user.AuthStateGeneration
 	otpConfigGeneration := user.OTPConfigGeneration
 	ac.OTPConfigGeneration = &otpConfigGeneration
+	passwordAuthStateGeneration := user.AuthStateGeneration
+	ac.PasswordAuthStateGeneration = &passwordAuthStateGeneration
+	passwordOTPConfigGeneration := user.OTPConfigGeneration
+	ac.PasswordOTPConfigGeneration = &passwordOTPConfigGeneration
 	ac.AddAuthMethod(oidc.AuthMethodPassword)
 	authenticatedAt := now.UTC()
 	ac.AuthenticatedAt = &authenticatedAt
@@ -220,6 +256,17 @@ func (ac *AuthContext) RecordPasswordVerified(user *record.User, now time.Time, 
 	ac.Level1AuthCompleted = true
 	ac.AuthState = AuthStateLevel1PasswordCompleted
 	ac.KeepSignedIn = keepSignedIn
+	ac.RememberBrowserOffer = nil
+	ac.RememberBrowserOptIn = nil
+	ac.RememberBrowserSkip = nil
+	ac.RememberBrowserSpent = false
+	ac.RememberBrowserSkipAttempted = false
+	ac.RememberBrowserBoundSkip = nil
+	if ac.request.RememberBrowserMaxDays > 0 {
+		ac.RememberBrowserRevision = NewRememberBrowserToken()
+	} else {
+		ac.RememberBrowserRevision = ""
+	}
 }
 
 // RecordKeepSignedInAnswer records the user's Yes or No answer to the post-authentication
@@ -267,16 +314,20 @@ func (ac *AuthContext) RecordRecoveryCodeVerified(now time.Time, generation int6
 	ac.recordSecondFactor(now, generation, oidc.AuthMethodRecoveryCode)
 }
 
-// recordSecondFactor is what both second factors record: the claim's generation, the method, the
+// recordSecondFactor is what both second factors record: the claim's generation, the method (after
+// removing any remembered_browser skip marker adopted from a marked session, #1172 decision 7), the
 // instant, the completed state, and the spent enrolment key cleared.
 func (ac *AuthContext) recordSecondFactor(now time.Time, generation int64, method oidc.AuthMethod) {
 	claimGeneration := generation
 	ac.OTPClaimGeneration = &claimGeneration
+	ac.ClearRememberedBrowserMethod()
 	ac.AddAuthMethod(method)
 	authenticatedAt := now.UTC()
 	ac.AuthenticatedAt = &authenticatedAt
 	ac.AuthState = AuthStateAuthenticationCompleted
 	ac.OTPKeyURL = ""
+	ac.RememberBrowserOffer = nil
+	ac.RememberBrowserBoundSkip = nil
 }
 
 // AdoptSession records that this ceremony reuses userSession rather than authenticating: the user,
@@ -334,6 +385,15 @@ func (ac *AuthContext) Restart() {
 	ac.AdoptedSessionAuthTime = nil
 	ac.RecoveryCodes = nil
 	ac.KeepSignedIn = nil
+	ac.PasswordAuthStateGeneration = nil
+	ac.PasswordOTPConfigGeneration = nil
+	ac.RememberBrowserRevision = ""
+	ac.RememberBrowserOffer = nil
+	ac.RememberBrowserOptIn = nil
+	ac.RememberBrowserSkip = nil
+	ac.RememberBrowserSpent = false
+	ac.RememberBrowserSkipAttempted = false
+	ac.RememberBrowserBoundSkip = nil
 }
 
 // AddAuthMethod records a completed factor on AuthMethods, the space-separated list that becomes
@@ -356,6 +416,30 @@ func (ac *AuthContext) AddAuthMethod(method oidc.AuthMethod) {
 	}
 
 	ac.AuthMethods = ac.AuthMethods + " " + value
+}
+
+// HasRememberedBrowserMethod reports whether authMethods, a space-separated amr list, contains the
+// private remembered_browser skip marker (#1168 decision 8, #1172 decisions 6 and 8).
+func HasRememberedBrowserMethod(authMethods string) bool {
+	return slices.Contains(strings.Fields(authMethods), oidc.AMRRememberedBrowser)
+}
+
+// ClearRememberedBrowserMethod removes every occurrence of oidc.AMRRememberedBrowser from
+// AuthMethods while preserving the order of the remaining space-separated methods (#1172 decision
+// 7). Called when genuine OTP or recovery proof replaces a skipped second factor, or when an
+// optional level 2 ceremony skips OTP because the user no longer has an authenticator.
+func (ac *AuthContext) ClearRememberedBrowserMethod() {
+	if ac.AuthMethods == "" {
+		return
+	}
+	fields := strings.Fields(ac.AuthMethods)
+	kept := make([]string, 0, len(fields))
+	for _, method := range fields {
+		if method != oidc.AMRRememberedBrowser {
+			kept = append(kept, method)
+		}
+	}
+	ac.AuthMethods = strings.Join(kept, " ")
 }
 
 // ClaimsOTP reports whether AuthMethods names a second factor the authenticator backs, verified in
@@ -419,7 +503,11 @@ func (ac *AuthContext) RequestedMaxAge() *int64 {
 
 // SetACRLevel sets the AuthContext's ACR level, taking into account the user's
 // existing session. The effective ACR is the maximum of the target and session ACR,
-// ensuring we never downgrade the authentication level within a session.
+// ensuring we never downgrade the authentication level within a session, with one
+// exception (#1172 decision 6): a level 1 target reusing a remembered-browser marked
+// session projects urn:goiabada:level1 onto the grant without altering the session proof
+// or stripping remembered_browser from AuthMethods, so the usual maximum never lends
+// optional assurance to a level 1 grant.
 //
 // Uses record.ACRMax() as the single source of truth for ACR comparison.
 func (ac *AuthContext) SetACRLevel(targetACRLevel record.ACRLevel, userSession *record.UserSession) error {
@@ -433,9 +521,30 @@ func (ac *AuthContext) SetACRLevel(targetACRLevel record.ACRLevel, userSession *
 		return err
 	}
 
+	if targetACRLevel == record.ACRLevel1 && HasRememberedBrowserMethod(userSession.AuthMethods) {
+		ac.ACRLevel = record.ACRLevel1
+		return nil
+	}
+
 	// Use the higher of the two ACR levels (never downgrade)
 	ac.ACRLevel = record.ACRMax(targetACRLevel, userSessionACRLevel)
 	return nil
+}
+
+// ProjectedAuthTime returns the authentication instant a grant reusing userSession for
+// targetACRLevel carries (#1172 decision 6): for a level 1 target reusing a remembered-browser
+// marked session it projects the session's PasswordAuthTime when recorded (otherwise AuthTime);
+// for every other session or target it returns userSession.AuthTime.
+func ProjectedAuthTime(targetACRLevel record.ACRLevel, userSession *record.UserSession) time.Time {
+	if userSession == nil {
+		return time.Time{}
+	}
+	if targetACRLevel == record.ACRLevel1 &&
+		HasRememberedBrowserMethod(userSession.AuthMethods) &&
+		!userSession.PasswordAuthTime.IsZero() {
+		return userSession.PasswordAuthTime
+	}
+	return userSession.AuthTime
 }
 
 // OwnsSession reports whether the browser's ambient session belongs to the user this ceremony

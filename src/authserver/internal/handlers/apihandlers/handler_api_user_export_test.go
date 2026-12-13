@@ -1285,9 +1285,6 @@ func exportAuditEventsDatabase() *userExportStore {
 	id := func(n int64) sql.NullInt64 { return sql.NullInt64{Int64: n, Valid: true} }
 	store := exportDatabase()
 	store.auditLogs = []record.AuditLog{
-		{ID: 308, CreatedAt: at("2026-10-08T08:00:00Z"), AuditEvent: "remembered_browser_forgotten", RequestID: "req-308",
-			Details: `{"actor_source":"sign_in","affected_count":1,"client_id":100,"initiating_user_id":88,"reason":"replaced","user_id":42}`,
-			UserID:  id(42)},
 		{ID: 304, CreatedAt: at("2026-10-04T08:00:00Z"), AuditEvent: "cross_user_session_replaced", RequestID: "req-304",
 			Details: `{"client_id":100,"previous_session_identifier":"sid-77","previous_user_id":77,"user_id":42}`,
 			UserID:  id(42)},
@@ -1313,6 +1310,9 @@ func exportAuditEventsDatabase() *userExportStore {
 		{ID: 307, CreatedAt: at("2026-10-07T08:00:00Z"), AuditEvent: "deleted_user_session", RequestID: "req-307",
 			Details: `{"logged_in_user":"` + exportAdministratorSubject + `","reason":"admin_deleted","user_id":42,"user_session_id":9007199254740993}`,
 			UserID:  id(42), LoggedInUserID: id(7)},
+		{ID: 308, CreatedAt: at("2026-10-08T08:00:00Z"), AuditEvent: "remembered_browser_forgotten", RequestID: "req-308",
+			Details: `{"actor_source":"sign_in","affected_count":1,"client_id":100,"initiating_user_id":88,"reason":"replaced","user_id":42}`,
+			UserID:  id(42)},
 	}
 	return store
 }
@@ -1376,6 +1376,7 @@ func TestHandleUserExportGet_ListsTheAuditEventsWithoutTheAdministratorsWhoActed
 	assert.NotContains(t, string(body), "previous_user_id")
 	assert.NotContains(t, string(body), "77,")
 	assert.NotContains(t, string(body), "initiating_user_id")
+	assert.NotContains(t, string(body), ":88")
 	assert.NotContains(t, string(body), "88,")
 }
 

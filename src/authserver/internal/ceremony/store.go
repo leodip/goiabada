@@ -218,6 +218,135 @@ func (s *Store) SaveAuthContext(w http.ResponseWriter, r *http.Request, authCont
 	})
 }
 
+// SaveAuthContextIfExpected saves authContext only while the fresh browser-session record still
+// holds expected's exact CeremonyID, Stage, remembered-browser Kind, Key, and Revision (#1172
+// decision 4). Every write affecting remembered-browser work — initial selection, OTP offer and
+// submission, Stay signed in pause and answer, completion advance or fallback, and restart — runs
+// inside ChangeAndSave through this check on every try.
+//
+// For non-restart transitions, it mints a fresh random RememberBrowserRevision distinct from
+// expected.Revision and updates authContext.RememberBrowserRevision on success. For a Restart()
+// reset (AuthStateRequiresLevel1 with zeroed attempt fields and empty revision), it preserves the
+// empty revision so the next password proof mints a fresh revision never equal to any earlier one.
+//
+// It answers ErrCeremonyReplaced, writing nothing and leaving authContext's revision unchanged,
+// when the session is gone, no longer holds the ceremony, any expected value no longer matches, or
+// authContext's remembered-browser fields are invalid or inconsistent.
+func (s *Store) SaveAuthContextIfExpected(w http.ResponseWriter, r *http.Request,
+	expected RememberBrowserExpectation, authContext *AuthContext) error {
+
+	if authContext == nil || !expected.isValid() || !idMatches(authContext.Request().CeremonyID, expected.CeremonyID) {
+		return errs.WithStack(ErrCeremonyReplaced)
+	}
+	nextKind, _, ok := authContext.rememberedBrowserWork()
+	if !ok {
+		return errs.WithStack(ErrCeremonyReplaced)
+	}
+	switch nextKind {
+	case RememberBrowserWorkOffer:
+		if !authContext.RememberBrowserOffer.ValidForCeiling(authContext.request.RememberBrowserMaxDays) {
+			return errs.WithStack(ErrCeremonyReplaced)
+		}
+	case RememberBrowserWorkOptIn:
+		if !authContext.RememberBrowserOptIn.ValidForContext(authContext) {
+			return errs.WithStack(ErrCeremonyReplaced)
+		}
+	case RememberBrowserWorkSkip:
+		if authContext.RememberBrowserSkip == nil || !authContext.RememberBrowserSkip.ValidForContext(authContext) {
+			return errs.WithStack(ErrCeremonyReplaced)
+		}
+	case RememberBrowserWorkSpent:
+		if authContext.RememberBrowserBoundSkip != nil && !authContext.RememberBrowserBoundSkip.ValidForContext(authContext) {
+			return errs.WithStack(ErrCeremonyReplaced)
+		}
+	}
+
+	isRestart := authContext.AuthState == AuthStateRequiresLevel1 &&
+		!authContext.Level1AuthCompleted &&
+		nextKind == RememberBrowserWorkNone &&
+		!authContext.RememberBrowserSkipAttempted &&
+		authContext.RememberBrowserBoundSkip == nil &&
+		authContext.RememberBrowserRevision == ""
+
+	var committedRev string
+	err := s.changeOwnCeremonyRefusable(w, r, expected.CeremonyID, func(held []AuthContext, i int) ([]AuthContext, error) {
+		committedRev = ""
+		if !matchesRememberBrowserExpectation(&held[i], expected) {
+			return nil, errs.WithStack(ErrCeremonyReplaced)
+		}
+		next := *authContext
+		if !isRestart {
+			next.RememberBrowserRevision = newDistinctRevision(expected.Revision)
+		}
+		committedRev = next.RememberBrowserRevision
+		return append(without(held, i), next), nil
+	})
+	if err != nil {
+		return err
+	}
+	authContext.RememberBrowserRevision = committedRev
+	return nil
+}
+
+// ConsumeRememberedBrowserWork atomically takes matching pending remembered-browser opt-in or skip
+// work off the ceremony named inside ChangeAndSave, marks the attempt spent, clears the pending
+// work, and advances the revision (#1172 decision 4).
+//
+// It requires expected.Stage == AuthStateAuthenticationCompleted, expected.Kind to be
+// RememberBrowserWorkOptIn or RememberBrowserWorkSkip, a non-empty expected.Key (OfferID for
+// opt-in, server-only random AttemptID for skip), and a non-empty expected.Revision. Only one
+// concurrent completion can win; every loser receives ErrCeremonyReplaced with nothing written.
+func (s *Store) ConsumeRememberedBrowserWork(w http.ResponseWriter, r *http.Request,
+	expected RememberBrowserExpectation) (ConsumedRememberedBrowserWork, error) {
+
+	if !expected.isValid() ||
+		expected.Stage != AuthStateAuthenticationCompleted ||
+		(expected.Kind != RememberBrowserWorkOptIn && expected.Kind != RememberBrowserWorkSkip) {
+		return ConsumedRememberedBrowserWork{}, errs.WithStack(ErrCeremonyReplaced)
+	}
+
+	var consumed ConsumedRememberedBrowserWork
+	err := s.changeOwnCeremonyRefusable(w, r, expected.CeremonyID, func(held []AuthContext, i int) ([]AuthContext, error) {
+		// ChangeAndSave applies the change again on each attempt, so reset transient results every try.
+		consumed = ConsumedRememberedBrowserWork{}
+		own := held[i]
+		if !matchesRememberBrowserExpectation(&own, expected) {
+			return nil, errs.WithStack(ErrCeremonyReplaced)
+		}
+
+		switch expected.Kind {
+		case RememberBrowserWorkOptIn:
+			if !own.RememberBrowserOptIn.ValidForContext(&own) {
+				return nil, errs.WithStack(ErrCeremonyReplaced)
+			}
+			consumed.Kind = RememberBrowserWorkOptIn
+			consumed.OptIn = own.RememberBrowserOptIn.clone()
+		case RememberBrowserWorkSkip:
+			if own.RememberBrowserSkip == nil || !own.RememberBrowserSkip.ValidForContext(&own) {
+				return nil, errs.WithStack(ErrCeremonyReplaced)
+			}
+			consumed.Kind = RememberBrowserWorkSkip
+			consumed.Skip = cloneRememberBrowserSkip(own.RememberBrowserSkip)
+		default:
+			return nil, errs.WithStack(ErrCeremonyReplaced)
+		}
+
+		nextRev := newDistinctRevision(expected.Revision)
+		own.RememberBrowserOffer = nil
+		own.RememberBrowserOptIn = nil
+		own.RememberBrowserSkip = nil
+		own.RememberBrowserSpent = true
+		own.RememberBrowserRevision = nextRev
+		consumed.NextRevision = nextRev
+
+		return append(without(held, i), own), nil
+	})
+	if err != nil {
+		return ConsumedRememberedBrowserWork{}, err
+	}
+	return consumed, nil
+}
+
 // errNoRecoveryCodesHeld is the refusal TakeRecoveryCodes's change answers when the ceremony, as
 // stored now, holds no set, so the conditional write it is made through writes nothing.
 var errNoRecoveryCodesHeld = errors.New("the ceremony holds no recovery codes")

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/sessionkeys"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -37,18 +38,18 @@ const zeroAuthContextJSON = `{"ClientId":"","RedirectURI":"","ResponseType":"","
 // same flat keys and values, written with Request's 23 fields first and AuthContext's attempt
 // fields second, including fields declared after the pre-move literals: RememberBrowserMaxDays
 // (#1168), RequestedScope (#436), DPoPJkt (#42), SafeMode (#816), PasswordVerifiedAt and
-// OTPClaimGeneration (#542), AdoptedSessionAuthTime (#538), RecoveryCodes (#257) and KeepSignedIn
-// (#743).
-const populatedAuthContextJSONReencoded = `{"CeremonyId":"ceremony-1","ClientId":"client-one","RedirectURI":"https://rp.example/cb","ResponseType":"code","CodeChallengeMethod":"S256","CodeChallenge":"challenge","ResponseMode":"query","MaxAge":"300","AcrValuesFromAuthorizeRequest":"urn:goiabada:level2_optional","State":"state-value","Nonce":"nonce-value","UserAgent":"probe/1.0","IpAddress":"203.0.113.7","UILocales":["pt-BR","en"],"Prompt":"consent","IdTokenHintSub":"sub-value","TargetAcrLevel":"urn:goiabada:level2_mandatory","RememberBrowserMaxDays":0,"DeferredErrorCode":"invalid_scope","DeferredErrorDescription":"bad scope","RequestedScope":"","DPoPJkt":"","SafeMode":false,"Scope":"openid profile","ConsentedScope":"openid","AcrLevel":"urn:goiabada:level1","AuthMethods":"pwd otp","UserId":42,"AuthState":"ready_to_issue_code","AuthenticatedAt":"2026-09-15T12:34:56Z","Level1AuthCompleted":true,"AuthStateGeneration":3,"OtpConfigGeneration":7,"OTPKeyURL":"otpauth://totp/x","PasswordVerifiedAt":null,"OtpClaimGeneration":null,"AdoptedSessionAuthTime":null,"RecoveryCodes":null,"KeepSignedIn":null}`
+// OTPClaimGeneration (#542), AdoptedSessionAuthTime (#538), RecoveryCodes (#257), KeepSignedIn
+// (#743), and the remembered-browser password generation and single-use attempt fields (#1172).
+const populatedAuthContextJSONReencoded = `{"CeremonyId":"ceremony-1","ClientId":"client-one","RedirectURI":"https://rp.example/cb","ResponseType":"code","CodeChallengeMethod":"S256","CodeChallenge":"challenge","ResponseMode":"query","MaxAge":"300","AcrValuesFromAuthorizeRequest":"urn:goiabada:level2_optional","State":"state-value","Nonce":"nonce-value","UserAgent":"probe/1.0","IpAddress":"203.0.113.7","UILocales":["pt-BR","en"],"Prompt":"consent","IdTokenHintSub":"sub-value","TargetAcrLevel":"urn:goiabada:level2_mandatory","RememberBrowserMaxDays":0,"DeferredErrorCode":"invalid_scope","DeferredErrorDescription":"bad scope","RequestedScope":"","DPoPJkt":"","SafeMode":false,"Scope":"openid profile","ConsentedScope":"openid","AcrLevel":"urn:goiabada:level1","AuthMethods":"pwd otp","UserId":42,"AuthState":"ready_to_issue_code","AuthenticatedAt":"2026-09-15T12:34:56Z","Level1AuthCompleted":true,"AuthStateGeneration":3,"OtpConfigGeneration":7,"OTPKeyURL":"otpauth://totp/x","PasswordVerifiedAt":null,"OtpClaimGeneration":null,"AdoptedSessionAuthTime":null,"RecoveryCodes":null,"KeepSignedIn":null,"PasswordAuthStateGeneration":null,"PasswordOtpConfigGeneration":null,"RememberBrowserRevision":"","RememberBrowserOffer":null,"RememberBrowserOptIn":null,"RememberBrowserSkip":null,"RememberBrowserSpent":false,"RememberBrowserSkipAttempted":false,"RememberBrowserBoundSkip":null}`
 
-const zeroAuthContextJSONReencoded = `{"CeremonyId":"","ClientId":"","RedirectURI":"","ResponseType":"","CodeChallengeMethod":"","CodeChallenge":"","ResponseMode":"","MaxAge":"","AcrValuesFromAuthorizeRequest":"","State":"","Nonce":"","UserAgent":"","IpAddress":"","UILocales":null,"Prompt":"","IdTokenHintSub":"","TargetAcrLevel":"","RememberBrowserMaxDays":0,"DeferredErrorCode":"","DeferredErrorDescription":"","RequestedScope":"","DPoPJkt":"","SafeMode":false,"Scope":"","ConsentedScope":"","AcrLevel":"","AuthMethods":"","UserId":0,"AuthState":"","AuthenticatedAt":null,"Level1AuthCompleted":false,"AuthStateGeneration":0,"OtpConfigGeneration":null,"OTPKeyURL":"","PasswordVerifiedAt":null,"OtpClaimGeneration":null,"AdoptedSessionAuthTime":null,"RecoveryCodes":null,"KeepSignedIn":null}`
+const zeroAuthContextJSONReencoded = `{"CeremonyId":"","ClientId":"","RedirectURI":"","ResponseType":"","CodeChallengeMethod":"","CodeChallenge":"","ResponseMode":"","MaxAge":"","AcrValuesFromAuthorizeRequest":"","State":"","Nonce":"","UserAgent":"","IpAddress":"","UILocales":null,"Prompt":"","IdTokenHintSub":"","TargetAcrLevel":"","RememberBrowserMaxDays":0,"DeferredErrorCode":"","DeferredErrorDescription":"","RequestedScope":"","DPoPJkt":"","SafeMode":false,"Scope":"","ConsentedScope":"","AcrLevel":"","AuthMethods":"","UserId":0,"AuthState":"","AuthenticatedAt":null,"Level1AuthCompleted":false,"AuthStateGeneration":0,"OtpConfigGeneration":null,"OTPKeyURL":"","PasswordVerifiedAt":null,"OtpClaimGeneration":null,"AdoptedSessionAuthTime":null,"RecoveryCodes":null,"KeepSignedIn":null,"PasswordAuthStateGeneration":null,"PasswordOtpConfigGeneration":null,"RememberBrowserRevision":"","RememberBrowserOffer":null,"RememberBrowserOptIn":null,"RememberBrowserSkip":null,"RememberBrowserSpent":false,"RememberBrowserSkipAttempted":false,"RememberBrowserBoundSkip":null}`
 
 // A ceremony written before #1089 moved request fields onto ceremony.Request, with RequestedScope
 // set (the shape minted after #436): kept as a decode input for sign-ins in flight across the
 // deploy. requestedScopeAuthContextJSONReencoded is how this binary writes it back.
 const requestedScopeAuthContextJSON = `{"ClientId":"client-one","RedirectURI":"https://rp.example/cb","ResponseType":"code","CodeChallengeMethod":"S256","CodeChallenge":"challenge","ResponseMode":"query","Scope":"openid profile","ConsentedScope":"openid","MaxAge":"300","AcrValuesFromAuthorizeRequest":"urn:goiabada:level2_optional","State":"state-value","Nonce":"nonce-value","UserAgent":"probe/1.0","IpAddress":"203.0.113.7","AcrLevel":"urn:goiabada:level1","AuthMethods":"pwd otp","UserId":42,"AuthState":"ready_to_issue_code","Prompt":"consent","AuthenticatedAt":"2026-09-15T12:34:56Z","IdTokenHintSub":"sub-value","Level1AuthCompleted":true,"AuthStateGeneration":3,"OtpConfigGeneration":7,"OTPKeyURL":"otpauth://totp/x","CeremonyId":"ceremony-1","UILocales":["pt-BR","en"],"DeferredErrorCode":"invalid_scope","DeferredErrorDescription":"bad scope","TargetAcrLevel":"urn:goiabada:level2_mandatory","RequestedScope":"openid profile email","PasswordVerifiedAt":null,"OtpClaimGeneration":null,"AdoptedSessionAuthTime":null,"RecoveryCodes":null,"KeepSignedIn":null,"DPoPJkt":"","SafeMode":false}`
 
-const requestedScopeAuthContextJSONReencoded = `{"CeremonyId":"ceremony-1","ClientId":"client-one","RedirectURI":"https://rp.example/cb","ResponseType":"code","CodeChallengeMethod":"S256","CodeChallenge":"challenge","ResponseMode":"query","MaxAge":"300","AcrValuesFromAuthorizeRequest":"urn:goiabada:level2_optional","State":"state-value","Nonce":"nonce-value","UserAgent":"probe/1.0","IpAddress":"203.0.113.7","UILocales":["pt-BR","en"],"Prompt":"consent","IdTokenHintSub":"sub-value","TargetAcrLevel":"urn:goiabada:level2_mandatory","RememberBrowserMaxDays":0,"DeferredErrorCode":"invalid_scope","DeferredErrorDescription":"bad scope","RequestedScope":"openid profile email","DPoPJkt":"","SafeMode":false,"Scope":"openid profile","ConsentedScope":"openid","AcrLevel":"urn:goiabada:level1","AuthMethods":"pwd otp","UserId":42,"AuthState":"ready_to_issue_code","AuthenticatedAt":"2026-09-15T12:34:56Z","Level1AuthCompleted":true,"AuthStateGeneration":3,"OtpConfigGeneration":7,"OTPKeyURL":"otpauth://totp/x","PasswordVerifiedAt":null,"OtpClaimGeneration":null,"AdoptedSessionAuthTime":null,"RecoveryCodes":null,"KeepSignedIn":null}`
+const requestedScopeAuthContextJSONReencoded = `{"CeremonyId":"ceremony-1","ClientId":"client-one","RedirectURI":"https://rp.example/cb","ResponseType":"code","CodeChallengeMethod":"S256","CodeChallenge":"challenge","ResponseMode":"query","MaxAge":"300","AcrValuesFromAuthorizeRequest":"urn:goiabada:level2_optional","State":"state-value","Nonce":"nonce-value","UserAgent":"probe/1.0","IpAddress":"203.0.113.7","UILocales":["pt-BR","en"],"Prompt":"consent","IdTokenHintSub":"sub-value","TargetAcrLevel":"urn:goiabada:level2_mandatory","RememberBrowserMaxDays":0,"DeferredErrorCode":"invalid_scope","DeferredErrorDescription":"bad scope","RequestedScope":"openid profile email","DPoPJkt":"","SafeMode":false,"Scope":"openid profile","ConsentedScope":"openid","AcrLevel":"urn:goiabada:level1","AuthMethods":"pwd otp","UserId":42,"AuthState":"ready_to_issue_code","AuthenticatedAt":"2026-09-15T12:34:56Z","Level1AuthCompleted":true,"AuthStateGeneration":3,"OtpConfigGeneration":7,"OTPKeyURL":"otpauth://totp/x","PasswordVerifiedAt":null,"OtpClaimGeneration":null,"AdoptedSessionAuthTime":null,"RecoveryCodes":null,"KeepSignedIn":null,"PasswordAuthStateGeneration":null,"PasswordOtpConfigGeneration":null,"RememberBrowserRevision":"","RememberBrowserOffer":null,"RememberBrowserOptIn":null,"RememberBrowserSkip":null,"RememberBrowserSpent":false,"RememberBrowserSkipAttempted":false,"RememberBrowserBoundSkip":null}`
 
 // decodeWireAuthContext drives Store's own decoder (heldIn) on a single serialized sign-in object.
 func decodeWireAuthContext(t *testing.T, raw string) AuthContext {
@@ -293,4 +294,171 @@ func TestAuthContextWire_EveryFieldDeclaresItsKey(t *testing.T) {
 	}
 	assert.True(t, sawRequestField, "AuthContext must hold its request in an unexported request Request field")
 	assert.Equal(t, stored, declared)
+
+	// Nested remembered-browser attempt structs must also declare explicit json tags with no options.
+	for _, nested := range []reflect.Type{
+		reflect.TypeOf(RememberBrowserOffer{}),
+		reflect.TypeOf(RememberBrowserOptIn{}),
+		reflect.TypeOf(RememberBrowserSkip{}),
+		reflect.TypeOf(RememberBrowserBoundSkip{}),
+	} {
+		for i := range nested.NumField() {
+			field := nested.Field(i)
+			assert.Truef(t, field.IsExported(), "%s.%s must be exported so Store encodes it", nested.Name(), field.Name)
+			tag, ok := field.Tag.Lookup("json")
+			assert.Truef(t, ok, "%s.%s must declare an explicit json tag", nested.Name(), field.Name)
+			assert.NotEmptyf(t, tag, "%s.%s json tag must not be empty", nested.Name(), field.Name)
+			assert.NotContainsf(t, tag, ",", "%s.%s json tag must declare no options", nested.Name(), field.Name)
+		}
+	}
+}
+
+// TestAuthContextWire_RememberBrowserAttemptFieldsRoundTrip verifies legacy decoding fails closed
+// and populated password generations, offers, opt-in evidence, opaque skip references, and spent
+// flags round-trip through Store's wire encoding without secrets and with redaction (#1172
+// decisions 3 and 4).
+func TestAuthContextWire_RememberBrowserAttemptFieldsRoundTrip(t *testing.T) {
+	legacy := decodeWireAuthContext(t, populatedAuthContextJSON)
+	assert.Nil(t, legacy.PasswordAuthStateGeneration, "legacy ceremony without password auth generation decodes nil")
+	assert.Nil(t, legacy.PasswordOTPConfigGeneration, "legacy ceremony without password OTP generation decodes nil")
+	assert.Empty(t, legacy.RememberBrowserRevision, "legacy ceremony without revision decodes empty")
+	assert.Nil(t, legacy.RememberBrowserOffer)
+	assert.Nil(t, legacy.RememberBrowserOptIn)
+	assert.Nil(t, legacy.RememberBrowserSkip)
+	assert.False(t, legacy.RememberBrowserSpent)
+	assert.False(t, legacy.RememberBrowserSkipAttempted)
+	assert.Nil(t, legacy.RememberBrowserBoundSkip)
+	assert.False(t, legacy.HasRememberedBrowserState())
+	_, ok := legacy.RememberBrowserExpectation()
+	assert.False(t, ok, "legacy ceremony with empty revision fails closed")
+
+	t.Run("ZeroPasswordGenerationsRoundTripDistinctFromNil", func(t *testing.T) {
+		zeroAuth := int64(0)
+		zeroOTP := int64(0)
+		ac := populatedAuthContext(func(r *Request) { r.RememberBrowserMaxDays = 30 })
+		ac.PasswordAuthStateGeneration = &zeroAuth
+		ac.PasswordOTPConfigGeneration = &zeroOTP
+		ac.RememberBrowserRevision = "rev-zero-gen"
+
+		encoded := encodeWireAuthContext(t, ac)
+		got := decodeWireAuthContext(t, encoded)
+		require.NotNil(t, got.PasswordAuthStateGeneration)
+		require.NotNil(t, got.PasswordOTPConfigGeneration)
+		assert.Equal(t, int64(0), *got.PasswordAuthStateGeneration)
+		assert.Equal(t, int64(0), *got.PasswordOTPConfigGeneration)
+		assert.Equal(t, "rev-zero-gen", got.RememberBrowserRevision)
+	})
+
+	t.Run("OfferAndOptInRoundTrip", func(t *testing.T) {
+		pwdAt := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+		otpAt := time.Date(2026, 12, 13, 12, 2, 0, 0, time.UTC)
+		authGen := int64(4)
+		otpGen := int64(0)
+
+		ac := populatedAuthContext(func(r *Request) { r.RememberBrowserMaxDays = 30 })
+		ac.PasswordVerifiedAt = &pwdAt
+		ac.PasswordAuthStateGeneration = &authGen
+		ac.PasswordOTPConfigGeneration = &otpGen
+		ac.RememberBrowserRevision = "rev-opt-in"
+		ac.RememberBrowserOffer = &RememberBrowserOffer{OfferID: "offer-123", DisplayedDays: 14}
+		ac.RememberBrowserOptIn = &RememberBrowserOptIn{
+			OfferID:             "offer-123",
+			DisplayedDays:       14,
+			AcceptedDays:        7,
+			ProofKind:           RememberBrowserProofKindPasswordAndExistingTOTP,
+			PasswordVerifiedAt:  pwdAt,
+			OTPVerifiedAt:       otpAt,
+			AuthStateGeneration: &authGen,
+			OTPConfigGeneration: &otpGen,
+		}
+
+		encoded := encodeWireAuthContext(t, ac)
+		got := decodeWireAuthContext(t, encoded)
+		assert.Equal(t, ac, got)
+	})
+
+	t.Run("OpaqueSkipReferenceRoundTripAndRedaction", func(t *testing.T) {
+		refPayload := map[string]any{
+			"user_id":               42,
+			"management_id":         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			"auth_state_generation": 3,
+			"otp_config_generation": 2,
+		}
+		opaqueRef, err := NewOpaqueSkipReference(refPayload)
+		require.NoError(t, err)
+		require.True(t, opaqueRef.IsPresent())
+
+		ac := populatedAuthContext(func(r *Request) { r.RememberBrowserMaxDays = 30 })
+		ac.RememberBrowserRevision = "rev-skip"
+		ac.RememberBrowserSkip = &RememberBrowserSkip{
+			AttemptID: "skip-attempt-secret-id",
+			Reference: opaqueRef,
+		}
+
+		encoded := encodeWireAuthContext(t, ac)
+		got := decodeWireAuthContext(t, encoded)
+		assert.Equal(t, ac, got)
+		require.NotNil(t, got.RememberBrowserSkip)
+		assert.True(t, got.RememberBrowserSkip.Reference.IsPresent())
+
+		var decoded map[string]any
+		require.NoError(t, got.RememberBrowserSkip.Reference.Decode(&decoded))
+		assert.Equal(t, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", decoded["management_id"])
+
+		assert.Equal(t, "[redacted]", got.RememberBrowserSkip.Reference.String())
+		assert.Equal(t, "[redacted]", got.RememberBrowserSkip.Reference.GoString())
+		assert.Equal(t, "[redacted]", got.RememberBrowserSkip.Reference.LogValue().String())
+		assert.Equal(t, "[redacted]", got.RememberBrowserSkip.String())
+		assert.Equal(t, "[redacted]", got.RememberBrowserSkip.GoString())
+		assert.Equal(t, "[redacted]", got.RememberBrowserSkip.LogValue().String())
+	})
+
+	t.Run("OpaqueSkipReferenceFailsClosedOnNullOrInvalidShape", func(t *testing.T) {
+		for _, raw := range []string{`null`, `{}`, `""`, `"string"`, `123`, `[]`, `true`} {
+			var ref OpaqueSkipReference
+			require.NoError(t, json.Unmarshal([]byte(raw), &ref), "raw=%s", raw)
+			assert.Falsef(t, ref.IsPresent(), "shape %s must fail closed to empty", raw)
+		}
+		var malformed OpaqueSkipReference
+		require.Error(t, json.Unmarshal([]byte(`{not-json`), &malformed))
+		assert.False(t, malformed.IsPresent())
+	})
+
+	t.Run("BoundSkipRoundTripAndRedaction", func(t *testing.T) {
+		pwdAt := time.Date(2026, 12, 13, 12, 0, 0, 123_000, time.UTC)
+		authGen := int64(5)
+		otpGen := int64(3)
+
+		ac := populatedAuthContext(func(r *Request) { r.RememberBrowserMaxDays = 30 })
+		ac.ACRLevel = record.ACRLevel2Optional
+		ac.AuthMethods = canonicalRememberedBrowserMethods
+		ac.PasswordVerifiedAt = &pwdAt
+		ac.AuthenticatedAt = &pwdAt
+		ac.AuthStateGeneration = authGen
+		ac.OTPConfigGeneration = &otpGen
+		ac.PasswordAuthStateGeneration = &authGen
+		ac.PasswordOTPConfigGeneration = &otpGen
+		ac.RememberBrowserRevision = "rev-bound-skip"
+		ac.RememberBrowserSpent = true
+		ac.RememberBrowserBoundSkip = &RememberBrowserBoundSkip{
+			UserID:              ac.UserID,
+			SessionIdentifier:   "sess-bound-1",
+			ACRLevel:            record.ACRLevel2Optional,
+			AuthMethods:         canonicalRememberedBrowserMethods,
+			PasswordVerifiedAt:  pwdAt,
+			AuthenticatedAt:     pwdAt,
+			ManagementID:        "cccccccccccccccccccccccccccccccc",
+			AuthStateGeneration: &authGen,
+			OTPConfigGeneration: &otpGen,
+		}
+
+		encoded := encodeWireAuthContext(t, ac)
+		got := decodeWireAuthContext(t, encoded)
+		assert.Equal(t, ac, got)
+		require.NotNil(t, got.RememberBrowserBoundSkip)
+		assert.True(t, got.RememberBrowserBoundSkip.ValidForContext(&got))
+		assert.Equal(t, "[redacted]", got.RememberBrowserBoundSkip.String())
+		assert.Equal(t, "[redacted]", got.RememberBrowserBoundSkip.GoString())
+		assert.Equal(t, "[redacted]", got.RememberBrowserBoundSkip.LogValue().String())
+	})
 }

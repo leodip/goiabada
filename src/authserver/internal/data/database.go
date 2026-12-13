@@ -940,15 +940,17 @@ type Database interface {
 	// every request and would otherwise undo the promotion. Errors if no row matched,
 	// also for that reason.
 	//
-	// Called from exactly one place, /auth/completed, and with a value captured earlier
-	// in the ceremony rather than read live: an authenticator change landing between
-	// /auth/level2 and here must not be discharged by a ceremony that never saw it
-	// (#242, #106 decision 11).
+	// Called from usersession.Manager.BindUserSession inside the binding transaction for
+	// /auth/completed's reuse arm, with a value captured earlier in the ceremony rather than read
+	// live: an authenticator change landing between /auth/level2 and here must not be discharged by
+	// a ceremony that never saw it (#242, #106 decision 11, #1172 decision 7).
 	PromoteUserSessionOTPConfigGeneration(ctx context.Context, tx *sql.Tx, userSessionID int64, generation int64) error
 	// LowerUserSessionsToPassword lowers every session of the user that claims more than a password
-	// to what passwordMethods reached: auth_methods becomes passwordMethods, level2_mandatory
-	// becomes level2_optional, and auth_time becomes password_auth_time. One statement, so it
-	// reads each row as it writes it and never writes back a copy read earlier (#542).
+	// (or carries a remembered-browser association) to what passwordMethods reached: auth_methods
+	// becomes passwordMethods, level2_mandatory becomes level2_optional, auth_time becomes
+	// password_auth_time, and remembered_browser_management_id is cleared to NULL. One statement, so
+	// it reads each row as it writes it and never writes back a copy read earlier (#542, #1172
+	// decision 7).
 	LowerUserSessionsToPassword(ctx context.Context, tx *sql.Tx, userID int64, passwordMethods string) error
 	// SetUserSessionRememberedBrowserManagementID records the opaque 32-character remembered-browser
 	// management ID snapshot on one session owned by userID inside tx, reporting whether an owned

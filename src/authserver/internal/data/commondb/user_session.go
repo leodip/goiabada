@@ -235,20 +235,20 @@ var promoteUserSessionOTPConfigGeneration = statement{
 var lowerUserSessionsToPassword = statement{
 	sqlite: "UPDATE user_sessions SET auth_methods = ?, " +
 		"acr_level = CASE WHEN acr_level = ? THEN ? ELSE acr_level END, " +
-		"auth_time = password_auth_time, updated_at = ? " +
-		"WHERE user_id = ? AND (auth_methods <> ? OR acr_level = ?)",
+		"auth_time = password_auth_time, remembered_browser_management_id = NULL, updated_at = ? " +
+		"WHERE user_id = ? AND (auth_methods <> ? OR acr_level = ? OR remembered_browser_management_id IS NOT NULL)",
 	mysql: "UPDATE user_sessions SET auth_methods = ?, " +
 		"acr_level = CASE WHEN acr_level = ? THEN ? ELSE acr_level END, " +
-		"auth_time = password_auth_time, updated_at = ? " +
-		"WHERE user_id = ? AND (auth_methods <> ? OR acr_level = ?)",
+		"auth_time = password_auth_time, remembered_browser_management_id = NULL, updated_at = ? " +
+		"WHERE user_id = ? AND (auth_methods <> ? OR acr_level = ? OR remembered_browser_management_id IS NOT NULL)",
 	postgres: "UPDATE user_sessions SET auth_methods = $1, " +
 		"acr_level = CASE WHEN acr_level = $2 THEN $3 ELSE acr_level END, " +
-		"auth_time = password_auth_time, updated_at = $4 " +
-		"WHERE user_id = $5 AND (auth_methods <> $6 OR acr_level = $7)",
+		"auth_time = password_auth_time, remembered_browser_management_id = NULL, updated_at = $4 " +
+		"WHERE user_id = $5 AND (auth_methods <> $6 OR acr_level = $7 OR remembered_browser_management_id IS NOT NULL)",
 	mssql: "UPDATE user_sessions SET auth_methods = @p1, " +
 		"acr_level = CASE WHEN acr_level = @p2 THEN @p3 ELSE acr_level END, " +
-		"auth_time = password_auth_time, updated_at = @p4 " +
-		"WHERE user_id = @p5 AND (auth_methods <> @p6 OR acr_level = @p7)",
+		"auth_time = password_auth_time, remembered_browser_management_id = NULL, updated_at = @p4 " +
+		"WHERE user_id = @p5 AND (auth_methods <> @p6 OR acr_level = @p7 OR remembered_browser_management_id IS NOT NULL)",
 }
 
 // setUserSessionRememberedBrowserManagementID binds the management id, updated_at, session id,
@@ -266,6 +266,16 @@ var clearUserSessionRememberedBrowserManagementID = statement{
 	mysql:    "UPDATE user_sessions SET remembered_browser_management_id = NULL, updated_at = ? WHERE id = ? AND user_id = ?",
 	postgres: "UPDATE user_sessions SET remembered_browser_management_id = NULL, updated_at = $1 WHERE id = $2 AND user_id = $3",
 	mssql:    "UPDATE user_sessions SET remembered_browser_management_id = NULL, updated_at = @p1 WHERE id = @p2 AND user_id = @p3",
+}
+
+// selectUserSessionExists confirms existence on MySQL when an idempotent narrow promotion write
+// lands within the same microsecond with identical values (MySQL RowsAffected counts changed rows
+// rather than matched rows).
+var selectUserSessionExists = statement{
+	sqlite:   "SELECT 1 FROM user_sessions WHERE id = ?",
+	mysql:    "SELECT 1 FROM user_sessions WHERE id = ?",
+	postgres: "SELECT 1 FROM user_sessions WHERE id = $1",
+	mssql:    "SELECT 1 FROM user_sessions WHERE id = @p1",
 }
 
 // selectOwnedUserSessionExists confirms existence on MySQL when an idempotent narrow association
@@ -613,9 +623,10 @@ func (d *Database) PromoteUserSessionGeneration(ctx context.Context, tx *sql.Tx,
 // here. BumpUserSession writes the whole row on every request, so in the ordinary update
 // set the first bump would carry whatever the caller's stale model held.
 //
-// Called from /auth/completed and nowhere else, with a value captured earlier in the
-// ceremony. Reading the counter live here instead would launder an authenticator change
-// that landed after the ceremony asked its level 2 question (#242, #106 decision 11).
+// Called from usersession.Manager.BindUserSession inside the binding transaction for
+// /auth/completed's reuse arm, with a value captured earlier in the ceremony. Reading the counter
+// live here instead would launder an authenticator change that landed after the ceremony asked its
+// level 2 question (#242, #106 decision 11, #1172 decision 7).
 func (d *Database) PromoteUserSessionOTPConfigGeneration(ctx context.Context, tx *sql.Tx, userSessionID int64, generation int64) error {
 
 	if userSessionID == 0 {
@@ -631,27 +642,56 @@ func (d *Database) PromoteUserSessionOTPConfigGeneration(ctx context.Context, tx
 	// A promotion that matched nothing is an error, not a no-op, as above: the caller has
 	// just completed a ceremony that answered the level 2 question, and silently failing
 	// to record that leaves the session re-prompted on every later request.
+	//
+	// On MySQL, RowsAffected counts changed rows rather than matched rows, so an idempotent
+	// promotion running right after UpdateUserSession inside the same microsecond with the same
+	// generation reports 0 even though the locked row exists; confirm existence on the same tx.
 	rowsAffected, err := result.RowsAffected()
 	if err != nil {
 		return errs.Wrap(err, "unable to get rows affected when promoting user session otp config generation")
 	}
 	if rowsAffected != 1 {
+		if rowsAffected == 0 && d.Dialect == data.MySQL {
+			exists, existsErr := d.confirmUserSessionExists(ctx, tx, userSessionID)
+			if existsErr != nil {
+				return existsErr
+			}
+			if exists {
+				return nil
+			}
+		}
 		return errs.New("user session not found when promoting its otp config generation")
 	}
 
 	return nil
 }
 
-// LowerUserSessionsToPassword lowers every session of userID that claims more than a password to
-// what the password alone reached, when the user's authenticator is removed: auth_methods becomes
-// passwordMethods, a level2_mandatory session becomes level2_optional, the level a user with no
-// authenticator reaches with a password, and auth_time becomes password_auth_time, the time the
-// password was entered (#542). A session at level 1 stays at level 1.
+func (d *Database) confirmUserSessionExists(ctx context.Context, tx *sql.Tx, userSessionID int64) (bool, error) {
+	rows, err := d.QuerySQL(ctx, tx, selectUserSessionExists.text(d.Dialect), userSessionID)
+	if err != nil {
+		return false, errs.Wrap(err, "unable to confirm user session existence when promoting its otp config generation")
+	}
+	defer func() { _ = rows.Close() }()
+	exists := rows.Next()
+	if rowsErr := rows.Err(); rowsErr != nil {
+		return false, errs.Wrap(rowsErr, "unable to read user session existence confirmation when promoting its otp config generation")
+	}
+	return exists, nil
+}
+
+// LowerUserSessionsToPassword lowers every session of userID that claims more than a password (or
+// still carries a remembered-browser association) to what the password alone reached, when the
+// user's authenticator is removed: auth_methods becomes passwordMethods, a level2_mandatory
+// session becomes level2_optional, the level a user with no authenticator reaches with a password,
+// auth_time becomes password_auth_time, the time the password was entered, and
+// remembered_browser_management_id is cleared to NULL (#542, #1172 decision 7). A session at
+// level 1 with no association stays at level 1.
 //
 // passwordMethods is the whole of what is kept, not what is removed: every session was created after
-// a password, and every other method there is, otp and recovery_code, is a second factor the
-// authenticator backs, so a session that names anything but the password alone names one (#257). The caller passes the password's amr value because this layer
-// imports nothing that spells it.
+// a password, and every other method there is (otp, recovery_code, and remembered_browser) is
+// backed by the authenticator, so a session that names anything but the password alone (or keeps a
+// remembered-browser management ID) claims more than the password (#257, #1172 decision 7). The
+// caller passes the password's amr value because this layer imports nothing that spells it.
 //
 // ONE STATEMENT, AND THAT IS THE POINT. The lowering used to read each session and write the whole
 // row back, so a sign-in binding to the session between the read and the write was undone, and the

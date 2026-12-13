@@ -26,7 +26,7 @@ That's [two-factor authentication](/concepts/glossary/#two-factor-authentication
    }
    ```
 
-   Accept the sign-in only when `acr` is `urn:goiabada:level2_mandatory`. The client's setting already makes the auth server ask for the code, so this check is what keeps your app safe if someone lowers that setting later. Don't check `amr` for `otp`: a user who signed in with a [recovery code](#recovery-codes) has `["pwd", "recovery_code"]` instead, at the same level.
+   Accept the sign-in only when `acr` is `urn:goiabada:level2_mandatory`. Don't accept `urn:goiabada:level2_optional` as proof of a second factor: a user without two-factor authentication gets `urn:goiabada:level2_optional` with `["pwd"]`, and a remembered-browser skip carries `["pwd", "remembered_browser"]` instead of a second factor. The client's setting already makes the auth server ask for the code, so this check is what keeps your app safe if someone lowers that setting later. Don't check `amr` for `otp` alone: a user who signed in with a [recovery code](#recovery-codes) has `["pwd", "recovery_code"]` instead, at the same level. See [ACR and AMR](/concepts/acr-and-amr/#methods).
 
 4. If your app calls an API of yours, the access token carries the same `acr` and `amr`, so the API can make the same check. See [Protect an API](/guides/protect-an-api/).
 
@@ -86,7 +86,7 @@ A user whose session already reached the client's level isn't asked for anything
 
 `prompt=login` doesn't reuse the session: the user signs in again with their password and a code, whatever their session already gave, and the tokens say the methods and `auth_time` of this sign-in: `["pwd", "otp"]`, or `["pwd", "recovery_code"]` for a recovery code. A session that has idled out, reached its maximum lifetime or fallen outside the request's `max_age` doesn't count either, and the user is asked for both.
 
-A user who signed in to another app with a password alone isn't asked for their password again. They're asked only for the code, which is a [step-up](/concepts/acr-and-amr/#a-session-thats-already-there), and their session keeps the higher level from then on.
+A user who signed in to another app with a password alone—or whose `urn:goiabada:level2_optional` session skipped the code via a remembered browser—isn't asked for their password again. They're asked only for the code, which is a [step-up](/concepts/acr-and-amr/#a-session-thats-already-there), and their session moves up to `urn:goiabada:level2_mandatory` with the real second factor from then on.
 
 When a user sets up or removes an authenticator, each of their sessions is checked again for a second factor before it's used for a level above `urn:goiabada:level1`: a user with an authenticator enters a code, and a user with none left is asked for nothing at level 2 and sets up a new one at level 3.
 

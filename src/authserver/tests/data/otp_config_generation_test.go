@@ -2,8 +2,14 @@ package datatests
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"testing"
+	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/data"
+	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/usersession"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -146,27 +152,195 @@ func TestPromoteUserSessionOTPConfigGeneration(t *testing.T) {
 	assert.EqualValues(t, 0, reload(unnamed.ID), "the refused calls must not have moved anything")
 }
 
-// The promote's half of the enlistment property. It is called with a nil transaction in
-// production today, from /auth/completed, so this is about the contract rather than a current
-// caller: the method takes a *sql.Tx and must honour it, or a future caller batching the
-// promotion with another write would find half of it committed.
+// The promote's half of the enlistment property: PromoteUserSessionOTPConfigGeneration enlists in
+// the caller's transaction, and BindUserSession runs it inside the binding transaction alongside
+// UpdateUserSession and the client write so proof and generation commit or roll back atomically
+// (#242, #1172 decision 7).
 func TestPromoteUserSessionOTPConfigGeneration_EnlistsInTheCallersTransaction(t *testing.T) {
-	user := createTestUser(t)
-	session := createTestUserSession(t, user.ID)
+	t.Run("raw promotion rolls back with the caller's transaction", func(t *testing.T) {
+		user := createTestUser(t)
+		session := createTestUserSession(t, user.ID)
 
-	tx, err := database.BeginTransaction(context.Background())
-	require.NoError(t, err, "BeginTransaction")
+		tx, err := database.BeginTransaction(context.Background())
+		require.NoError(t, err, "BeginTransaction")
 
-	require.NoError(t, database.PromoteUserSessionOTPConfigGeneration(context.Background(), tx, session.ID, 7),
-		"PromoteUserSessionOTPConfigGeneration")
+		require.NoError(t, database.PromoteUserSessionOTPConfigGeneration(context.Background(), tx, session.ID, 7),
+			"PromoteUserSessionOTPConfigGeneration")
 
-	require.NoError(t, database.RollbackTransaction(context.Background(), tx), "RollbackTransaction")
+		require.NoError(t, database.RollbackTransaction(context.Background(), tx), "RollbackTransaction")
 
-	after, err := database.GetUserSessionByID(context.Background(), nil, session.ID)
-	require.NoError(t, err, "reload user session")
-	require.NotNil(t, after)
-	assert.EqualValues(t, 0, after.OTPConfigGeneration,
-		"a rolled back transaction must leave the snapshot where it was")
+		after, err := database.GetUserSessionByID(context.Background(), nil, session.ID)
+		require.NoError(t, err, "reload user session")
+		require.NotNil(t, after)
+		assert.EqualValues(t, 0, after.OTPConfigGeneration,
+			"a rolled back transaction must leave the snapshot where it was")
+	})
+
+	t.Run("BindUserSession commits proof, client and promoted generation together and handles idempotent re-promotion", func(t *testing.T) {
+		user := createTestUser(t)
+		client := createTestClient(t)
+		session := createTestUserSession(t, user.ID)
+
+		initialTime := time.Now().UTC().Add(-5 * time.Minute).Truncate(time.Microsecond)
+		session.ACRLevel = record.ACRLevel1
+		session.AuthMethods = "pwd"
+		session.AuthTime = initialTime
+		session.PasswordAuthTime = initialTime
+		require.NoError(t, database.UpdateUserSession(context.Background(), nil, session))
+
+		manager := usersession.NewManager(database)
+
+		// First: ordinary bind without promotion leaves OTPConfigGeneration untouched.
+		ordinaryAt := initialTime.Add(time.Minute)
+		ordinary, err := manager.BindUserSession(context.Background(), session.SessionIdentifier, client.ID,
+			usersession.Authentication{
+				UserID: user.ID, AuthMethods: "pwd", ACRLevel: record.ACRLevel1,
+				AuthTime: &ordinaryAt, PasswordAuthTime: &ordinaryAt,
+			}, true, nil, "198.51.100.10")
+		require.NoError(t, err)
+		assert.EqualValues(t, 0, ordinary.OTPConfigGeneration)
+
+		// Second: promoting bind commits proof and generation 4 together.
+		stepUpAt := ordinaryAt.Add(time.Minute)
+		promoted := int64(4)
+		bound, err := manager.BindUserSession(context.Background(), session.SessionIdentifier, client.ID,
+			usersession.Authentication{
+				UserID: user.ID, AuthMethods: "pwd otp", ACRLevel: record.ACRLevel2Mandatory,
+				AuthTime: &stepUpAt,
+			}, false, &promoted, "198.51.100.11")
+		require.NoError(t, err)
+		assert.EqualValues(t, 4, bound.OTPConfigGeneration)
+
+		after, err := database.GetUserSessionByID(context.Background(), nil, session.ID)
+		require.NoError(t, err)
+		require.NotNil(t, after)
+		assert.Equal(t, record.ACRLevel2Mandatory, after.ACRLevel)
+		assert.Equal(t, "pwd otp", after.AuthMethods)
+		assert.Truef(t, after.AuthTime.Equal(stepUpAt), "auth_time = %v, want %v", after.AuthTime, stepUpAt)
+		assert.EqualValues(t, 4, after.OTPConfigGeneration)
+		require.NoError(t, database.UserSessionLoadClients(context.Background(), nil, after))
+		require.Len(t, after.Clients, 1)
+		assert.Equal(t, client.ID, after.Clients[0].ClientID)
+
+		// Third: re-promoting the same generation (4 -> 4) in the same transaction as
+		// UpdateUserSession succeeds on every engine, including MySQL when both updates land in the
+		// same microsecond with identical column values.
+		rebound, err := manager.BindUserSession(context.Background(), session.SessionIdentifier, client.ID,
+			usersession.Authentication{
+				UserID: user.ID, AuthMethods: "pwd otp", ACRLevel: record.ACRLevel2Mandatory,
+				AuthTime: &stepUpAt,
+			}, false, &promoted, "198.51.100.11")
+		require.NoError(t, err)
+		assert.EqualValues(t, 4, rebound.OTPConfigGeneration)
+	})
+
+	t.Run("BindUserSession rolls back proof when promotion fails", func(t *testing.T) {
+		user := createTestUser(t)
+		client := createTestClient(t)
+		session := createTestUserSession(t, user.ID)
+
+		initialTime := time.Now().UTC().Add(-5 * time.Minute).Truncate(time.Microsecond)
+		session.ACRLevel = record.ACRLevel1
+		session.AuthMethods = "pwd"
+		session.AuthTime = initialTime
+		session.PasswordAuthTime = initialTime
+		require.NoError(t, database.UpdateUserSession(context.Background(), nil, session))
+
+		promoteErr := errors.New("injected promotion failure")
+		failingDB := &failingPromoteDatabase{Database: database, err: promoteErr}
+		manager := usersession.NewManager(failingDB)
+
+		stepUpAt := initialTime.Add(time.Minute)
+		promoted := int64(4)
+		bound, err := manager.BindUserSession(context.Background(), session.SessionIdentifier, client.ID,
+			usersession.Authentication{
+				UserID: user.ID, AuthMethods: "pwd otp", ACRLevel: record.ACRLevel2Mandatory,
+				AuthTime: &stepUpAt,
+			}, false, &promoted, "198.51.100.12")
+		require.ErrorIs(t, err, promoteErr)
+		assert.Nil(t, bound)
+
+		after, err := database.GetUserSessionByID(context.Background(), nil, session.ID)
+		require.NoError(t, err)
+		require.NotNil(t, after)
+		assert.Equal(t, record.ACRLevel1, after.ACRLevel, "failed promotion must roll back the session's ACR")
+		assert.Equal(t, "pwd", after.AuthMethods, "failed promotion must roll back the session's methods")
+		assert.Truef(t, after.AuthTime.Equal(initialTime), "failed promotion must roll back auth_time: %v", after.AuthTime)
+		assert.EqualValues(t, 0, after.OTPConfigGeneration)
+		require.NoError(t, database.UserSessionLoadClients(context.Background(), nil, after))
+		assert.Empty(t, after.Clients)
+	})
+
+	t.Run("BindUserSession rolls back both proof and promotion when client write fails", func(t *testing.T) {
+		user := createTestUser(t)
+		session := createTestUserSession(t, user.ID)
+
+		initialTime := time.Now().UTC().Add(-5 * time.Minute).Truncate(time.Microsecond)
+		session.ACRLevel = record.ACRLevel1
+		session.AuthMethods = "pwd"
+		session.AuthTime = initialTime
+		session.PasswordAuthTime = initialTime
+		require.NoError(t, database.UpdateUserSession(context.Background(), nil, session))
+
+		clientErr := errors.New("injected client write failure")
+		failingDB := &failingCreateClientDatabase{Database: database, err: clientErr}
+		manager := usersession.NewManager(failingDB)
+
+		stepUpAt := initialTime.Add(time.Minute)
+		promoted := int64(4)
+		bound, err := manager.BindUserSession(context.Background(), session.SessionIdentifier, 999_999_999,
+			usersession.Authentication{
+				UserID: user.ID, AuthMethods: "pwd otp", ACRLevel: record.ACRLevel2Mandatory,
+				AuthTime: &stepUpAt,
+			}, false, &promoted, "198.51.100.13")
+		require.ErrorIs(t, err, clientErr)
+		assert.Nil(t, bound)
+		assert.True(t, failingDB.promotedInTx,
+			"promotion must have executed on the binding transaction before the client write failed")
+
+		after, err := database.GetUserSessionByID(context.Background(), nil, session.ID)
+		require.NoError(t, err)
+		require.NotNil(t, after)
+		assert.Equal(t, record.ACRLevel1, after.ACRLevel, "failed client write must roll back the session's ACR")
+		assert.Equal(t, "pwd", after.AuthMethods, "failed client write must roll back the session's methods")
+		assert.Truef(t, after.AuthTime.Equal(initialTime), "failed client write must roll back auth_time: %v", after.AuthTime)
+		assert.EqualValues(t, 0, after.OTPConfigGeneration,
+			"failed client write must roll back the promoted OTP config generation with the rest of the bind")
+	})
+}
+
+type failingPromoteDatabase struct {
+	data.Database
+	err error
+}
+
+func (f *failingPromoteDatabase) PromoteUserSessionOTPConfigGeneration(context.Context, *sql.Tx, int64, int64) error {
+	return f.err
+}
+
+type failingCreateClientDatabase struct {
+	data.Database
+	err          error
+	promotedInTx bool
+	clearedInTx  bool
+}
+
+func (f *failingCreateClientDatabase) PromoteUserSessionOTPConfigGeneration(ctx context.Context, tx *sql.Tx, userSessionID int64, generation int64) error {
+	if tx != nil {
+		f.promotedInTx = true
+	}
+	return f.Database.PromoteUserSessionOTPConfigGeneration(ctx, tx, userSessionID, generation)
+}
+
+func (f *failingCreateClientDatabase) ClearUserSessionRememberedBrowserManagementID(ctx context.Context, tx *sql.Tx, userSessionID int64, userID int64) (bool, error) {
+	if tx != nil {
+		f.clearedInTx = true
+	}
+	return f.Database.ClearUserSessionRememberedBrowserManagementID(ctx, tx, userSessionID, userID)
+}
+
+func (f *failingCreateClientDatabase) CreateUserSessionClient(context.Context, *sql.Tx, *record.UserSessionClient) error {
+	return f.err
 }
 
 // TestUpdateUser_DoesNotClobberOTPConfigGeneration is the users-table half of the dont-update

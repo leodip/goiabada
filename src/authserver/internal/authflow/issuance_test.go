@@ -9,7 +9,10 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/issuance"
 	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
+	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // TestNewCreateCodeInput_CopiesEveryFieldTheCodeIsWrittenFrom holds the one place /auth/issue hands
@@ -69,10 +72,28 @@ func TestNewCreateCodeInput_CopiesEveryFieldTheCodeIsWrittenFrom(t *testing.T) {
 	}, got)
 
 	// A field added to CreateCodeInput and not copied here is left zero, which the literal above
-	// would not notice until someone remembered to extend it.
+	// would not notice until someone remembered to extend it. RememberedBrowser is populated only
+	// on marked optional codes and checked directly below.
 	value := reflect.ValueOf(*got)
 	for i := 0; i < value.NumField(); i++ {
+		if value.Type().Field(i).Name == "RememberedBrowser" {
+			assert.True(t, value.Field(i).IsZero(), "non-marked code must leave RememberedBrowser nil")
+			continue
+		}
 		assert.Falsef(t, value.Field(i).IsZero(), "CreateCodeInput.%s is never copied from the ceremony",
 			value.Type().Field(i).Name)
 	}
+
+	// Marked optional code attaches the locked remembered-browser check.
+	secret := rememberedbrowser.MintSecret()
+	op := &Issuance{
+		rememberBrowser: rememberbrowser.NewSignInPolicy(rememberbrowser.EnabledGate(), rememberbrowser.DefaultTrustedInputs(true)),
+	}
+	got.RememberedBrowser = op.newRememberedBrowserIssuanceCheck(&record.Settings{ID: 7}, &record.Client{ID: 11}, authContext, secret)
+	require.NotNil(t, got.RememberedBrowser)
+	assert.Equal(t, int64(7), got.RememberedBrowser.SettingsID)
+	assert.Equal(t, int64(11), got.RememberedBrowser.ClientRowID)
+	assert.True(t, got.RememberedBrowser.GateEnabled)
+	assert.True(t, got.RememberedBrowser.PresentedSecret.Equal(secret))
+	assert.NotNil(t, got.RememberedBrowser.EvaluatePolicy)
 }

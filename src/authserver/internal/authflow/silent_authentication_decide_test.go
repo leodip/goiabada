@@ -14,23 +14,25 @@ import (
 // silentWorld is what SilentAuthentication would load for a prompt=none request, answered from the
 // row, so a decideSilentAuthentication case needs no HTTP harness and no mocks.
 type silentWorld struct {
-	noSession          bool
-	valid              bool
-	maxAgeRequested    bool
-	validWithoutMaxAge bool
-	disabled           bool
-	subject            string
-	hint               string
-	target             record.ACRLevel
-	sessionACR         record.ACRLevel
-	sessionOTPGen      int64
-	userOTPGen         int64
-	otpEnabled         bool
-	effectiveScope     string
-	consentRequired    bool
-	clientIdentifier   string
-	consentScope       *string // nil for no consent row
-	legalDocumentsOwed bool
+	noSession                     bool
+	valid                         bool
+	maxAgeRequested               bool
+	validWithoutMaxAge            bool
+	disabled                      bool
+	subject                       string
+	hint                          string
+	target                        record.ACRLevel
+	sessionACR                    record.ACRLevel
+	sessionAuthMethods            string
+	rememberedBrowserReuseAllowed bool
+	sessionOTPGen                 int64
+	userOTPGen                    int64
+	otpEnabled                    bool
+	effectiveScope                string
+	consentRequired               bool
+	clientIdentifier              string
+	consentScope                  *string // nil for no consent row
+	legalDocumentsOwed            bool
 	// forgetsConsent is a public client with Remember consent off, whose stored consent never
 	// answers for the user (#711).
 	forgetsConsent bool
@@ -63,9 +65,14 @@ func driveSilentAuthentication(t *testing.T, world silentWorld) (silentAuthentic
 		case silentFactSession:
 			facts.SessionLoaded = true
 			if !world.noSession {
+				authMethods := world.sessionAuthMethods
+				if authMethods == "" {
+					authMethods = "pwd"
+				}
 				facts.Session = &record.UserSession{
 					UserID:              7,
 					ACRLevel:            world.sessionACR,
+					AuthMethods:         authMethods,
 					OTPConfigGeneration: world.sessionOTPGen,
 					User: record.User{
 						ID:                  7,
@@ -82,6 +89,9 @@ func driveSilentAuthentication(t *testing.T, world silentWorld) (silentAuthentic
 		case silentFactValidityWithoutMaxAge:
 			valid := world.validWithoutMaxAge
 			facts.SessionValidWithoutMaxAge = &valid
+		case silentFactRememberedBrowserReuse:
+			allowed := world.rememberedBrowserReuseAllowed
+			facts.RememberedBrowserReuseAllowed = &allowed
 		case silentFactEffectiveScope:
 			scope := world.effectiveScope
 			facts.EffectiveScope = &scope
@@ -108,6 +118,7 @@ func TestDecideSilentAuthentication(t *testing.T) {
 		session       = silentFactSession
 		validity      = silentFactValidity
 		withoutMaxAge = silentFactValidityWithoutMaxAge
+		rbReuse       = silentFactRememberedBrowserReuse
 		scope         = silentFactEffectiveScope
 		legal         = silentFactLegalDocuments
 		consent       = silentFactConsent
@@ -268,6 +279,107 @@ func TestDecideSilentAuthentication(t *testing.T) {
 				w.otpEnabled = true
 			}),
 			wantReads: []silentFact{session, validity, scope, legal},
+		},
+		{
+			name: "a remembered-browser marked optional session with reuse permission proceeds",
+			world: with(func(w *silentWorld) {
+				w.target = record.ACRLevel2Optional
+				w.sessionACR = record.ACRLevel2Optional
+				w.sessionAuthMethods = "pwd " + oidc.AMRRememberedBrowser
+				w.rememberedBrowserReuseAllowed = true
+				w.otpEnabled = true
+			}),
+			wantReads: []silentFact{session, validity, rbReuse, scope, legal},
+		},
+		{
+			name: "a remembered-browser marked optional session without reuse permission is refused before scope, legal and consent",
+			world: with(func(w *silentWorld) {
+				w.target = record.ACRLevel2Optional
+				w.sessionACR = record.ACRLevel2Optional
+				w.sessionAuthMethods = "pwd " + oidc.AMRRememberedBrowser
+				w.rememberedBrowserReuseAllowed = false
+				w.otpEnabled = true
+				w.legalDocumentsOwed = true
+				w.consentRequired = true
+			}),
+			wantCode:        oidc.ErrorInteractionRequired,
+			wantDescription: "Higher authentication level required",
+			wantReads:       []silentFact{session, validity, rbReuse},
+		},
+		{
+			name: "a malformed remembered-browser marker earns no credit and is refused without checking reuse",
+			world: with(func(w *silentWorld) {
+				w.target = record.ACRLevel2Optional
+				w.sessionACR = record.ACRLevel2Optional
+				w.sessionAuthMethods = oidc.AMRRememberedBrowser + " pwd"
+				w.rememberedBrowserReuseAllowed = true
+				w.otpEnabled = true
+			}),
+			wantCode:        oidc.ErrorInteractionRequired,
+			wantDescription: "Higher authentication level required",
+			wantReads:       []silentFact{session, validity},
+		},
+		{
+			name: "a level 1 target over a marked session requires no remembered-browser check",
+			world: with(func(w *silentWorld) {
+				w.target = record.ACRLevel1
+				w.sessionACR = record.ACRLevel2Optional
+				w.sessionAuthMethods = "pwd " + oidc.AMRRememberedBrowser
+				w.rememberedBrowserReuseAllowed = false
+				w.otpEnabled = true
+			}),
+			wantReads: []silentFact{session, validity, scope, legal},
+		},
+		{
+			name: "a genuine stronger mandatory session satisfies an optional target without remembered-browser check",
+			world: with(func(w *silentWorld) {
+				w.target = record.ACRLevel2Optional
+				w.sessionACR = record.ACRLevel2Mandatory
+				w.sessionAuthMethods = "pwd otp"
+				w.rememberedBrowserReuseAllowed = false
+				w.otpEnabled = true
+			}),
+			wantReads: []silentFact{session, validity, scope, legal},
+		},
+		{
+			name: "disabled user on marked session is refused access_denied before remembered-browser check",
+			world: with(func(w *silentWorld) {
+				w.target = record.ACRLevel2Optional
+				w.sessionACR = record.ACRLevel2Optional
+				w.sessionAuthMethods = "pwd " + oidc.AMRRememberedBrowser
+				w.disabled = true
+				w.otpEnabled = true
+			}),
+			wantCode:         "access_denied",
+			wantDescription:  "The user account is disabled",
+			wantUserDisabled: true,
+			wantReads:        []silentFact{session, validity},
+		},
+		{
+			name: "hint mismatch on marked session is refused login_required before remembered-browser check",
+			world: with(func(w *silentWorld) {
+				w.target = record.ACRLevel2Optional
+				w.sessionACR = record.ACRLevel2Optional
+				w.sessionAuthMethods = "pwd " + oidc.AMRRememberedBrowser
+				w.hint = "sub-other"
+				w.otpEnabled = true
+			}),
+			wantCode:        oidc.ErrorLoginRequired,
+			wantDescription: "The current session user does not match the id_token_hint",
+			wantReads:       []silentFact{session, validity},
+		},
+		{
+			name: "changed OTP generation on marked session answers config changed before remembered-browser check",
+			world: with(func(w *silentWorld) {
+				w.target = record.ACRLevel2Optional
+				w.sessionACR = record.ACRLevel2Optional
+				w.sessionAuthMethods = "pwd " + oidc.AMRRememberedBrowser
+				w.sessionOTPGen, w.userOTPGen = 2, 3
+				w.otpEnabled = true
+			}),
+			wantCode:        oidc.ErrorInteractionRequired,
+			wantDescription: "Authentication configuration has changed",
+			wantReads:       []silentFact{session, validity},
 		},
 		{
 			name:            "no requested scope the user holds",
@@ -587,6 +699,7 @@ func TestSilentStepUpRefusal_FailsClosed(t *testing.T) {
 		{"a higher level", ceremony.StepUpLevel, nil, true, "Higher authentication level required"},
 		{"no authenticator", ceremony.StepUpAuthenticatorMissing, nil, true, "Additional authentication setup required"},
 		{"a changed authenticator", ceremony.StepUpOTPConfigChanged, nil, true, "Authentication configuration has changed"},
+		{"a remembered-browser session owing a factor", ceremony.StepUpRememberedBrowser, nil, true, "Higher authentication level required"},
 		{"a value StepUp does not name", ceremony.StepUp(99), nil, true, "Higher authentication level required"},
 		{"StepUpOwed's error", ceremony.StepUpNone, errs.New("unknown target level"), true, "Higher authentication level required"},
 	}
