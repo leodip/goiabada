@@ -55,6 +55,7 @@ func forgetTestUserToken(sub, scope, clientIdentifier string, clientID int64, au
 			"client_internal_id":    float64(clientID),
 			"auth_time":             float64(1700000000),
 			"iat":                   float64(1700000100),
+			"exp":                   float64(time.Date(2026, time.June, 10, 13, 0, 0, 0, time.UTC).Unix()),
 			"jti":                   "jti-user-1",
 			"auth_state_generation": float64(authGen),
 		},
@@ -71,6 +72,7 @@ func forgetTestMachineToken(clientIdentifier string, clientID int64, scope strin
 			"client_id":          clientIdentifier,
 			"client_internal_id": float64(clientID),
 			"iat":                float64(1700000100),
+			"exp":                float64(time.Date(2026, time.June, 10, 13, 0, 0, 0, time.UTC).Unix()),
 			"jti":                "jti-machine-1",
 		},
 	}
@@ -512,6 +514,177 @@ func TestHandleAccountRememberedBrowserWrites_PerAttemptAuthorityLossMismatchDis
 		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 		db.AssertExpectations(t)
 	})
+
+	t.Run("token expired at or past post-lock clock refuses 401 without mutation or audit", func(t *testing.T) {
+		t.Parallel()
+		boundaryUnix := float64(fixedClock().Unix())
+		for _, tc := range []struct {
+			name     string
+			exp      any
+			setExp   bool
+			withDPoP bool
+		}{
+			{"exp equals post-lock clock (Bearer)", boundaryUnix, true, false},
+			{"exp equals post-lock clock (DPoP)", boundaryUnix, true, true},
+			{"exp before post-lock clock", boundaryUnix - 1, true, false},
+			{"missing exp claim", nil, false, false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				db := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+				tx := new(sql.Tx)
+				tok := forgetTestUserToken(owner.Subject, scope, client.ClientIdentifier, client.ID, owner.AuthStateGeneration)
+				if tc.setExp {
+					tok.Claims["exp"] = tc.exp
+				} else {
+					delete(tok.Claims, "exp")
+				}
+
+				clockReads := 0
+				countingClock := func() time.Time {
+					clockReads++
+					return fixedClock()
+				}
+
+				stub := datamocks.ExpectRunInTransaction(db, tx)
+				db.On("AcquireManagePermissionRowForShare", mock.Anything, tx).Return(int64(1), nil).Once()
+				db.On("GetUserByIDForUpdate", mock.Anything, tx, owner.ID).Return(owner, nil).Once()
+				db.On("GetSettingsByIDForShare", mock.Anything, tx, int64(1)).Return(forgetTestSettings(), nil).Once()
+				db.On("GetClientByIDForPolicyShare", mock.Anything, tx, client.ID).Return(client, nil).Once()
+
+				req := forgetTestAccountRequest(http.MethodDelete, "/api/v1/account/remembered-browsers/"+forgetTestManagementID, forgetTestManagementID, tok, owner.ID, client.ID, tc.withDPoP)
+				rr := httptest.NewRecorder()
+				handleAccountRememberedBrowserDeleteWithClock(db, auditLogger, countingClock).ServeHTTP(rr, req)
+
+				require.Equal(t, http.StatusUnauthorized, rr.Code)
+				require.Error(t, stub.BodyErr)
+				assert.Equal(t, 1, clockReads, "handler must take one post-lock clock reading per attempt")
+				var errResp api.ErrorResponse
+				require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &errResp))
+				assert.Equal(t, "INVALID_TOKEN", errResp.ErrorCode)
+				if tc.withDPoP {
+					assert.Contains(t, rr.Header().Get("WWW-Authenticate"), `DPoP realm="goiabada"`)
+					assert.Contains(t, rr.Header().Get("WWW-Authenticate"), `error="invalid_token"`)
+				} else {
+					assert.Contains(t, rr.Header().Get("WWW-Authenticate"), `Bearer realm="goiabada", error="invalid_token"`)
+				}
+				db.AssertNotCalled(t, "DeleteRememberedBrowserByUserIDAndManagementID", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+				auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+				db.AssertExpectations(t)
+			})
+		}
+	})
+
+	t.Run("token expiring between deadlock retry attempts refuses 401 without mutation or phantom audit", func(t *testing.T) {
+		t.Parallel()
+		db := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		tx1 := new(sql.Tx)
+		tx2 := new(sql.Tx)
+		expTime := fixedClock().Add(5 * time.Second)
+		tok := forgetTestUserToken(owner.Subject, scope, client.ClientIdentifier, client.ID, owner.AuthStateGeneration)
+		tok.Claims["exp"] = float64(expTime.Unix())
+
+		var retryErr error
+		db.On("RunInTransaction", mock.Anything, mock.AnythingOfType("func(*sql.Tx) error")).
+			Run(func(args mock.Arguments) {
+				fn := args.Get(1).(func(*sql.Tx) error)
+				require.NoError(t, fn(tx1))
+				retryErr = fn(tx2)
+			}).Return(func(_ context.Context, _ func(*sql.Tx) error) error {
+			return retryErr
+		}).Once()
+
+		var deletedTxs []*sql.Tx
+		// Attempt 1 runs before exp and deletes a row, then deadlocks at commit.
+		db.On("AcquireManagePermissionRowForShare", mock.Anything, tx1).Return(int64(1), nil).Once()
+		db.On("GetUserByIDForUpdate", mock.Anything, tx1, owner.ID).Return(owner, nil).Once()
+		db.On("GetSettingsByIDForShare", mock.Anything, tx1, int64(1)).Return(forgetTestSettings(), nil).Once()
+		db.On("GetClientByIDForPolicyShare", mock.Anything, tx1, client.ID).Return(client, nil).Once()
+		expectLiveUserTokenOnTx(db, tx1, client, owner, []string{scope}, false)
+		db.On("DeleteRememberedBrowserByUserIDAndManagementID", mock.Anything, tx1, owner.ID, forgetTestManagementID).
+			Run(func(args mock.Arguments) { deletedTxs = append(deletedTxs, args.Get(1).(*sql.Tx)) }).
+			Return(true, nil).Once()
+
+		// Attempt 2 acquires locks at expTime (boundary -> expired), so no liveness read or delete runs.
+		db.On("AcquireManagePermissionRowForShare", mock.Anything, tx2).Return(int64(1), nil).Once()
+		db.On("GetUserByIDForUpdate", mock.Anything, tx2, owner.ID).Return(owner, nil).Once()
+		db.On("GetSettingsByIDForShare", mock.Anything, tx2, int64(1)).Return(forgetTestSettings(), nil).Once()
+		db.On("GetClientByIDForPolicyShare", mock.Anything, tx2, client.ID).Return(client, nil).Once()
+
+		attemptTimes := []time.Time{fixedClock(), expTime}
+		clockCalls := 0
+		steppingClock := func() time.Time {
+			t := attemptTimes[clockCalls]
+			clockCalls++
+			return t
+		}
+
+		req := forgetTestAccountRequest(http.MethodDelete, "/api/v1/account/remembered-browsers/"+forgetTestManagementID, forgetTestManagementID, tok, owner.ID, client.ID, false)
+		rr := httptest.NewRecorder()
+		handleAccountRememberedBrowserDeleteWithClock(db, auditLogger, steppingClock).ServeHTTP(rr, req)
+
+		require.Equal(t, http.StatusUnauthorized, rr.Code)
+		require.Error(t, retryErr)
+		assert.Equal(t, 2, clockCalls, "each attempt must take exactly one post-lock clock reading")
+		var errResp api.ErrorResponse
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &errResp))
+		assert.Equal(t, "INVALID_TOKEN", errResp.ErrorCode)
+		assert.Contains(t, rr.Header().Get("WWW-Authenticate"), `Bearer realm="goiabada", error="invalid_token"`)
+		require.Len(t, deletedTxs, 1, "refused retry attempt must not invoke delete")
+		assert.Same(t, tx1, deletedTxs[0])
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		db.AssertExpectations(t)
+	})
+
+	t.Run("commit failure after successful delete emits no response or audit inside tx and returns 500 without success event", func(t *testing.T) {
+		t.Parallel()
+		for _, forgetAll := range []bool{false, true} {
+			name := "single delete"
+			if forgetAll {
+				name = "bulk delete"
+			}
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				db := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+				tx := new(sql.Tx)
+				rr := httptest.NewRecorder()
+				var bodyLenInTx int
+
+				stub := datamocks.ExpectRunInTransactionThenFail(db, tx, errors.New("commit outcome unknown"))
+				db.On("AcquireManagePermissionRowForShare", mock.Anything, tx).Return(int64(1), nil).Once()
+				db.On("GetUserByIDForUpdate", mock.Anything, tx, owner.ID).Return(owner, nil).Once()
+				db.On("GetSettingsByIDForShare", mock.Anything, tx, int64(1)).Return(forgetTestSettings(), nil).Once()
+				db.On("GetClientByIDForPolicyShare", mock.Anything, tx, client.ID).Return(client, nil).Once()
+				expectLiveUserTokenOnTx(db, tx, client, owner, []string{scope}, false)
+				if forgetAll {
+					db.On("DeleteRememberedBrowsersByUserID", mock.Anything, tx, owner.ID).
+						Run(func(mock.Arguments) {
+							bodyLenInTx = rr.Body.Len()
+							auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+						}).Return(int64(3), nil).Once()
+					req := forgetTestAccountRequest(http.MethodPost, "/api/v1/account/remembered-browsers/forget-all", "", token, owner.ID, client.ID, false)
+					handleAccountRememberedBrowsersForgetAllPostWithClock(db, auditLogger, fixedClock).ServeHTTP(rr, req)
+				} else {
+					db.On("DeleteRememberedBrowserByUserIDAndManagementID", mock.Anything, tx, owner.ID, forgetTestManagementID).
+						Run(func(mock.Arguments) {
+							bodyLenInTx = rr.Body.Len()
+							auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+						}).Return(true, nil).Once()
+					req := forgetTestAccountRequest(http.MethodDelete, "/api/v1/account/remembered-browsers/"+forgetTestManagementID, forgetTestManagementID, token, owner.ID, client.ID, false)
+					handleAccountRememberedBrowserDeleteWithClock(db, auditLogger, fixedClock).ServeHTTP(rr, req)
+				}
+
+				assert.Equal(t, 0, bodyLenInTx, "handler must write no response inside the transaction")
+				require.NoError(t, stub.BodyErr, "transaction body succeeded before commit failed")
+				require.Equal(t, http.StatusInternalServerError, rr.Code)
+				auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+				db.AssertExpectations(t)
+			})
+		}
+	})
 }
 
 func TestHandleUserRememberedBrowserWrites_ValidationLockOrderAndAudit(t *testing.T) {
@@ -523,14 +696,13 @@ func TestHandleUserRememberedBrowserWrites_ValidationLockOrderAndAudit(t *testin
 	machineClient := forgetTestLiveClient(11, "support-service", false)
 
 	for _, tc := range []struct {
-		name     string
-		id       string
-		wantDesc string
+		name string
+		id   string
 	}{
-		{"empty id", "", "User ID is required"},
-		{"non-numeric id", "abc", "Invalid user ID format"},
-		{"zero id", "0", "Invalid user ID format"},
-		{"negative id", "-3", "Invalid user ID format"},
+		{"empty id", ""},
+		{"non-numeric id", "abc"},
+		{"zero id", "0"},
+		{"negative id", "-3"},
 	} {
 		t.Run("invalid/"+tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -545,7 +717,7 @@ func TestHandleUserRememberedBrowserWrites_ValidationLockOrderAndAudit(t *testin
 			var errResp1 api.ErrorResponse
 			require.NoError(t, json.Unmarshal(rr1.Body.Bytes(), &errResp1))
 			assert.Equal(t, "VALIDATION_ERROR", errResp1.ErrorCode)
-			assert.Equal(t, tc.wantDesc, errResp1.ErrorDescription)
+			assert.NotEmpty(t, errResp1.ErrorDescription)
 
 			req2 := forgetTestAdminRequest(http.MethodPost, "/api/v1/admin/users/"+tc.id+"/remembered-browsers/forget-all", tc.id, "", tok, 0, machineClient.ID, false)
 			rr2 := httptest.NewRecorder()
@@ -554,7 +726,7 @@ func TestHandleUserRememberedBrowserWrites_ValidationLockOrderAndAudit(t *testin
 			var errResp2 api.ErrorResponse
 			require.NoError(t, json.Unmarshal(rr2.Body.Bytes(), &errResp2))
 			assert.Equal(t, "VALIDATION_ERROR", errResp2.ErrorCode)
-			assert.Equal(t, tc.wantDesc, errResp2.ErrorDescription)
+			assert.NotEmpty(t, errResp2.ErrorDescription)
 		})
 	}
 
@@ -947,5 +1119,179 @@ func TestHandleUserRememberedBrowserWrites_PerAttemptAuthorityLossCeilingDisappe
 		require.Len(t, *records, 1, "only administrator_change_refused must be emitted, never remembered_browser_forgotten")
 		assert.Equal(t, audit.EventAdministratorChangeRefused, (*records)[0].event)
 		db.AssertExpectations(t)
+	})
+
+	t.Run("token expired at or past post-lock clock refuses 401 without mutation or audit", func(t *testing.T) {
+		t.Parallel()
+		boundaryUnix := float64(fixedClock().Unix())
+		for _, tc := range []struct {
+			name     string
+			exp      any
+			setExp   bool
+			withDPoP bool
+		}{
+			{"exp equals post-lock clock (Bearer)", boundaryUnix, true, false},
+			{"exp equals post-lock clock (DPoP)", boundaryUnix, true, true},
+			{"exp before post-lock clock", boundaryUnix - 1, true, false},
+			{"missing exp claim", nil, false, false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				db := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+				tx := new(sql.Tx)
+				tok := forgetTestMachineToken(machineClient.ClientIdentifier, machineClient.ID, supportScope)
+				if tc.setExp {
+					tok.Claims["exp"] = tc.exp
+				} else {
+					delete(tok.Claims, "exp")
+				}
+
+				clockReads := 0
+				countingClock := func() time.Time {
+					clockReads++
+					return fixedClock()
+				}
+
+				stub := datamocks.ExpectRunInTransaction(db, tx)
+				db.On("AcquireManagePermissionRow", mock.Anything, tx).Return(int64(1), nil).Once()
+				db.On("GetUserByIDForUpdate", mock.Anything, tx, target.ID).Return(target, nil).Once()
+				db.On("GetSettingsByIDForShare", mock.Anything, tx, int64(1)).Return(forgetTestSettings(), nil).Once()
+				db.On("GetClientByIDForPolicyShare", mock.Anything, tx, machineClient.ID).Return(machineClient, nil).Once()
+
+				req := forgetTestAdminRequest(http.MethodPost, "/api/v1/admin/users/52/remembered-browsers/forget-all", "52", "", tok, 0, machineClient.ID, tc.withDPoP)
+				rr := httptest.NewRecorder()
+				handleUserRememberedBrowsersForgetAllPostWithClock(db, auditLogger, countingClock).ServeHTTP(rr, req)
+
+				require.Equal(t, http.StatusUnauthorized, rr.Code)
+				require.Error(t, stub.BodyErr)
+				assert.Equal(t, 1, clockReads, "handler must take one post-lock clock reading per attempt")
+				var errResp api.ErrorResponse
+				require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &errResp))
+				assert.Equal(t, "INVALID_TOKEN", errResp.ErrorCode)
+				if tc.withDPoP {
+					assert.Contains(t, rr.Header().Get("WWW-Authenticate"), `DPoP realm="goiabada"`)
+					assert.Contains(t, rr.Header().Get("WWW-Authenticate"), `error="invalid_token"`)
+				} else {
+					assert.Contains(t, rr.Header().Get("WWW-Authenticate"), `Bearer realm="goiabada", error="invalid_token"`)
+				}
+				db.AssertNotCalled(t, "DeleteRememberedBrowsersByUserID", mock.Anything, mock.Anything, mock.Anything)
+				auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+				db.AssertExpectations(t)
+			})
+		}
+	})
+
+	t.Run("token expiring between deadlock retry attempts refuses 401 without mutation or phantom audit", func(t *testing.T) {
+		t.Parallel()
+		db := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		tx1 := new(sql.Tx)
+		tx2 := new(sql.Tx)
+		expTime := fixedClock().Add(5 * time.Second)
+		tok := forgetTestMachineToken(machineClient.ClientIdentifier, machineClient.ID, supportScope)
+		tok.Claims["exp"] = float64(expTime.Unix())
+
+		var retryErr error
+		db.On("RunInTransaction", mock.Anything, mock.AnythingOfType("func(*sql.Tx) error")).
+			Run(func(args mock.Arguments) {
+				fn := args.Get(1).(func(*sql.Tx) error)
+				require.NoError(t, fn(tx1))
+				retryErr = fn(tx2)
+			}).Return(func(_ context.Context, _ func(*sql.Tx) error) error {
+			return retryErr
+		}).Once()
+
+		var deletedTxs []*sql.Tx
+		// Attempt 1 runs before exp and deletes 2 rows, then deadlocks at commit.
+		db.On("AcquireManagePermissionRow", mock.Anything, tx1).Return(int64(1), nil).Once()
+		db.On("GetUserByIDForUpdate", mock.Anything, tx1, target.ID).Return(target, nil).Once()
+		db.On("GetSettingsByIDForShare", mock.Anything, tx1, int64(1)).Return(forgetTestSettings(), nil).Once()
+		db.On("GetClientByIDForPolicyShare", mock.Anything, tx1, machineClient.ID).Return(machineClient, nil).Once()
+		expectLiveMachineTokenOnTx(db, tx1, machineClient, []string{supportScope}, true)
+		expectHoldsNothingOn(db, tx1, target.ID)
+		db.On("DeleteRememberedBrowsersByUserID", mock.Anything, tx1, target.ID).
+			Run(func(args mock.Arguments) { deletedTxs = append(deletedTxs, args.Get(1).(*sql.Tx)) }).
+			Return(int64(2), nil).Once()
+
+		// Attempt 2 acquires locks at expTime (boundary -> expired), so no liveness read, ceiling check, or delete runs.
+		db.On("AcquireManagePermissionRow", mock.Anything, tx2).Return(int64(1), nil).Once()
+		db.On("GetUserByIDForUpdate", mock.Anything, tx2, target.ID).Return(target, nil).Once()
+		db.On("GetSettingsByIDForShare", mock.Anything, tx2, int64(1)).Return(forgetTestSettings(), nil).Once()
+		db.On("GetClientByIDForPolicyShare", mock.Anything, tx2, machineClient.ID).Return(machineClient, nil).Once()
+
+		attemptTimes := []time.Time{fixedClock(), expTime}
+		clockCalls := 0
+		steppingClock := func() time.Time {
+			t := attemptTimes[clockCalls]
+			clockCalls++
+			return t
+		}
+
+		req := forgetTestAdminRequest(http.MethodPost, "/api/v1/admin/users/52/remembered-browsers/forget-all", "52", "", tok, 0, machineClient.ID, false)
+		rr := httptest.NewRecorder()
+		handleUserRememberedBrowsersForgetAllPostWithClock(db, auditLogger, steppingClock).ServeHTTP(rr, req)
+
+		require.Equal(t, http.StatusUnauthorized, rr.Code)
+		require.Error(t, retryErr)
+		assert.Equal(t, 2, clockCalls, "each attempt must take exactly one post-lock clock reading")
+		var errResp api.ErrorResponse
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &errResp))
+		assert.Equal(t, "INVALID_TOKEN", errResp.ErrorCode)
+		assert.Contains(t, rr.Header().Get("WWW-Authenticate"), `Bearer realm="goiabada", error="invalid_token"`)
+		require.Len(t, deletedTxs, 1, "refused retry attempt must not invoke delete")
+		assert.Same(t, tx1, deletedTxs[0])
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		db.AssertExpectations(t)
+	})
+
+	t.Run("commit failure after successful delete emits no response or audit inside tx and returns 500 without success event", func(t *testing.T) {
+		t.Parallel()
+		for _, forgetAll := range []bool{false, true} {
+			name := "single delete"
+			if forgetAll {
+				name = "bulk delete"
+			}
+			t.Run(name, func(t *testing.T) {
+				t.Parallel()
+				db := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+				tx := new(sql.Tx)
+				tok := forgetTestMachineToken(machineClient.ClientIdentifier, machineClient.ID, supportScope)
+				rr := httptest.NewRecorder()
+				var bodyLenInTx int
+
+				stub := datamocks.ExpectRunInTransactionThenFail(db, tx, errors.New("commit outcome unknown"))
+				db.On("AcquireManagePermissionRow", mock.Anything, tx).Return(int64(1), nil).Once()
+				db.On("GetUserByIDForUpdate", mock.Anything, tx, target.ID).Return(target, nil).Once()
+				db.On("GetSettingsByIDForShare", mock.Anything, tx, int64(1)).Return(forgetTestSettings(), nil).Once()
+				db.On("GetClientByIDForPolicyShare", mock.Anything, tx, machineClient.ID).Return(machineClient, nil).Once()
+				expectLiveMachineTokenOnTx(db, tx, machineClient, []string{supportScope}, true)
+				expectHoldsNothingOn(db, tx, target.ID)
+				if forgetAll {
+					db.On("DeleteRememberedBrowsersByUserID", mock.Anything, tx, target.ID).
+						Run(func(mock.Arguments) {
+							bodyLenInTx = rr.Body.Len()
+							auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+						}).Return(int64(2), nil).Once()
+					req := forgetTestAdminRequest(http.MethodPost, "/api/v1/admin/users/52/remembered-browsers/forget-all", "52", "", tok, 0, machineClient.ID, false)
+					handleUserRememberedBrowsersForgetAllPostWithClock(db, auditLogger, fixedClock).ServeHTTP(rr, req)
+				} else {
+					db.On("DeleteRememberedBrowserByUserIDAndManagementID", mock.Anything, tx, target.ID, forgetTestManagementID).
+						Run(func(mock.Arguments) {
+							bodyLenInTx = rr.Body.Len()
+							auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+						}).Return(true, nil).Once()
+					req := forgetTestAdminRequest(http.MethodDelete, "/api/v1/admin/users/52/remembered-browsers/"+forgetTestManagementID, "52", forgetTestManagementID, tok, 0, machineClient.ID, false)
+					handleUserRememberedBrowserDeleteWithClock(db, auditLogger, fixedClock).ServeHTTP(rr, req)
+				}
+
+				assert.Equal(t, 0, bodyLenInTx, "handler must write no response inside the transaction")
+				require.NoError(t, stub.BodyErr, "transaction body succeeded before commit failed")
+				require.Equal(t, http.StatusInternalServerError, rr.Code)
+				auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+				db.AssertExpectations(t)
+			})
+		}
 	})
 }

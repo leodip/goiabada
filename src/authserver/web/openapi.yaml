@@ -1177,10 +1177,10 @@ paths:
         request body.
 
         After verifying live authorization, owner existence, and administrator-target restrictions,
-        returns `200` with `{"success": true}` whether an entry was deleted or the `managementId`
-        was malformed, missing, already forgotten, or belonged to another user. Only a token with
-        `authserver:manage` can forget remembered browsers for an administrator account, including
-        the caller's own account.
+        returns `200` with `{"success": true}` whether an entry was deleted or the supplied
+        `managementId` was malformed, matched no entry, was already forgotten, or belonged to
+        another user. Only a token with `authserver:manage` can forget remembered browsers for an
+        administrator account, including the caller's own account.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:support-users`.
@@ -8446,8 +8446,8 @@ paths:
         accepts no request body.
 
         After verifying live authorization and owner existence, returns `200` with
-        `{"success": true}` whether an entry was deleted or the `managementId` was malformed,
-        missing, already forgotten, or belonged to another user.
+        `{"success": true}` whether an entry was deleted or the supplied `managementId` was
+        malformed, matched no entry, was already forgotten, or belonged to another user.
 
         Requires a user-bound token with `authserver:manage-account`.
       operationId: forgetAccountRememberedBrowser
@@ -10354,8 +10354,8 @@ components:
         their identifier, description and permissions, and active remembered browsers carry only
         the five display fields (`browserName`, `browserOS`, `createdAt`, `lastUsedAt` and
         `expiresAt`), omitting `managementId` and any internal numeric key. Every list is in
-        ascending numeric row id order, oldest first (`rememberedBrowsers` is sorted by internal
-        numeric row id inside the trusted projection before the key is discarded).
+        ascending numeric row id order, oldest first (`rememberedBrowsers` keeps that same
+        ascending numeric row id order even though the identifier is omitted from each entry).
       type: object
       properties:
         formatVersion:
@@ -10412,11 +10412,11 @@ components:
             $ref: '#/components/schemas/UserSessionDetailResponse'
         rememberedBrowsers:
           description: |
-            The user's currently active remembered browsers, read under the same locked active
-            eligibility and policy checks as `GET /api/v1/admin/users/{id}/remembered-browsers`
-            and `GET /api/v1/account/remembered-browsers`, but carrying only the five display
-            fields (omitting `managementId` and the internal numeric row id) in ascending internal
-            numeric row id order. Empty array when none are active or the policy is disabled.
+            The user's currently active remembered browsers, applying the same active eligibility
+            and policy rules as `GET /api/v1/admin/users/{id}/remembered-browsers` and
+            `GET /api/v1/account/remembered-browsers`, but carrying only the five display fields
+            (omitting `managementId` and any internal numeric row id) in ascending internal numeric
+            row id order. Empty array when none are active or the policy is disabled.
           type: array
           items:
             $ref: '#/components/schemas/UserExportRememberedBrowserResponse'

@@ -1627,13 +1627,15 @@ vocabulary, policy-effect summaries, and shared `#1172` sign-in audit contract (
     permission/role/group edits without blocking unrelated account callers), then `AcquireLocksTx`
     for the owner, `settings`, and `client`.
   - After all lock waits pass (leaving MySQL's `REPEATABLE READ` snapshot unfixed until then),
-    each attempt re-evaluates the access token on `tx` through `liveness.AccessTokenTx`, rechecks
-    user-bound/scope/ability requirements, verifies locked owner existence and identity match, and
-    (for Admin callers below `authserver:manage`) rechecks `checkUserTargetCeilingTx` (direct,
-    role, group, and group-role holdings) before mutating — even for a malformed single ID no-op.
-    Refusals roll back and emit the standard post-rollback API response via
-    `middleware.RefuseAPIAccessTokenVerdict`, `RefuseAPIUserContextRequired`,
-    `RefuseAPIInsufficientScope`, or `handleAdministratorChangeRefused`.
+    each attempt reads the clock once, checks JWT expiration at that instant via
+    `signingkeys.ValidateTokenExpirationAt`, re-evaluates the access token on `tx` through
+    `liveness.AccessTokenTx` at the same instant, rechecks user-bound/scope/ability requirements,
+    verifies locked owner existence and identity match, and (for Admin callers below
+    `authserver:manage`) rechecks `checkUserTargetCeilingTx` (direct, role, group, and group-role
+    holdings) before mutating — even for a malformed single ID no-op. Refusals roll back and emit
+    the standard post-rollback API response via `middleware.RefuseAPIInvalidToken`,
+    `RefuseAPIAccessTokenVerdict`, `RefuseAPIUserContextRequired`, `RefuseAPIInsufficientScope`, or
+    `handleAdministratorChangeRefused`.
   - Forgetting never locks or modifies `user_sessions`, `user_session_clients`, `codes`,
     `refresh_tokens`, or `user_consents` and triggers no back-channel logout. It does not serialize
     unrelated token revocations. Captured removal counts reset on every retry attempt and publish

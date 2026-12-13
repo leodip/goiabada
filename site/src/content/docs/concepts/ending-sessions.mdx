@@ -39,7 +39,7 @@ Each one leaves two entries in the [audit log](/concepts/audit-log/): `terminate
 
 ## Forget a remembered browser
 
-Forgetting a remembered browser withdraws its future permission to skip a one-time code and to rely on it for single sign-on across clients. It doesn't end live sessions or revoke tokens.
+Forgetting a remembered browser removes it as a basis for future one-time code skips and cross-client single sign-on. It leaves live sessions, refresh tokens and consents alone.
 
 <Steps>
 
@@ -47,13 +47,13 @@ Forgetting a remembered browser withdraws its future permission to skip a one-ti
 
 2. Choose **Forget** beside one browser, or **Forget all**, and confirm. Browser and operating system labels are approximate, so use the remembered date to tell similar entries apart.
 
-   The same goes through the API: a user lists and forgets their own with [`GET /api/v1/account/remembered-browsers`](/reference/api/account/operations/getaccountrememberedbrowsers/), [`DELETE /api/v1/account/remembered-browsers/{managementId}`](/reference/api/account/operations/forgetaccountrememberedbrowser/) and [`POST /api/v1/account/remembered-browsers/forget-all`](/reference/api/account/operations/forgetallaccountrememberedbrowsers/). An administrator with read or support access uses [`GET /api/v1/admin/users/{id}/remembered-browsers`](/reference/api/admin/operations/getuserrememberedbrowsers/), [`DELETE /api/v1/admin/users/{id}/remembered-browsers/{managementId}`](/reference/api/admin/operations/forgetuserrememberedbrowser/) and [`POST /api/v1/admin/users/{id}/remembered-browsers/forget-all`](/reference/api/admin/operations/forgetalluserrememberedbrowsers/).
+   The same goes through the API: a user lists and forgets their own with [`GET /api/v1/account/remembered-browsers`](/reference/api/account/operations/getaccountrememberedbrowsers/), [`DELETE /api/v1/account/remembered-browsers/{managementId}`](/reference/api/account/operations/forgetaccountrememberedbrowser/) and [`POST /api/v1/account/remembered-browsers/forget-all`](/reference/api/account/operations/forgetallaccountrememberedbrowsers/). An administrator with a user-reading or support [scope](/reference/api/scopes/) can list them with [`GET /api/v1/admin/users/{id}/remembered-browsers`](/reference/api/admin/operations/getuserrememberedbrowsers/). Forgetting them takes a user-support scope ([`DELETE /api/v1/admin/users/{id}/remembered-browsers/{managementId}`](/reference/api/admin/operations/forgetuserrememberedbrowser/) and [`POST /api/v1/admin/users/{id}/remembered-browsers/forget-all`](/reference/api/admin/operations/forgetalluserrememberedbrowsers/)), or `authserver:manage` for an administrator account.
 
-3. Future sign-ins from the forgotten browser won't skip a one-time code or rely on it for single sign-on. Any live session, refresh token or consent remains active, so on a lost or stolen device [end its session](#end-a-session) as well.
+3. Future sign-ins won't rely on the forgotten entry to skip a one-time code or for single sign-on. Existing sessions, refresh tokens and consents are left alone, so on a lost or stolen device [end its session](#end-a-session) as well.
 
 </Steps>
 
-Signing out can leave a browser remembered. Each committed removal writes a `remembered_browser_forgotten` entry in the [audit log](/concepts/audit-log/#remembered-browsers) (`forgotten` for one, `forgotten_all` for all).
+Signing out can leave a browser remembered. Sign-in does not yet create or consume remembered-browser entries; these controls manage stored entries ahead of sign-in activation. When [audit logging](/concepts/audit-log/#remembered-browsers) is enabled, each committed removal records a `remembered_browser_forgotten` event (`forgotten` for one, `forgotten_all` for all).
 
 ## Disconnect a client
 
@@ -146,7 +146,7 @@ When a user's credentials change, their sessions and refresh tokens stop being u
 | An administrator disables the user | The same. Enabling them again doesn't bring the sessions back | `account_disabled` |
 | The auth server's [`recover` command](/troubleshooting/locked-out-of-the-admin-console/#recover-the-user-with-the-auth-server) recovers the user, whatever it was asked to do | Every session of theirs is ended and every refresh token revoked | `recovery_command` |
 
-That covers every grant, offline refresh tokens whose session has already expired and tokens from the [password grant](/legacy-flows/ropc/) included, and an authorization code that was issued but not redeemed yet can't be exchanged any more. Each of these five changes also deletes every remembered browser stored for the user right away—including when a user changes their own password and keeps their current session. Each change leaves a `revoked_user_auth_state` entry in the audit log, with the `reason` above and the sessions and refresh tokens it ended, plus a `remembered_browser_forgotten` entry with the same `reason` when at least one remembered browser was removed.
+That covers every grant, offline refresh tokens whose session has already expired and tokens from the [password grant](/legacy-flows/ropc/) included, and an authorization code that was issued but not redeemed yet can't be exchanged any more. Each of these five changes also deletes every remembered browser stored for the user right away—including when a user changes their own password and keeps their current session. According to your [audit log](/concepts/audit-log/) settings, each change records a `revoked_user_auth_state` event (with the `reason` above and the sessions and refresh tokens it ended), plus a `remembered_browser_forgotten` event with the same `reason` when at least one remembered browser was removed.
 
 ### Telling the apps that knew the user
 

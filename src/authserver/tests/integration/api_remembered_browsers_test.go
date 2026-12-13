@@ -477,8 +477,9 @@ func TestAPIRememberedBrowsersWrites_AuthScopeRefusalPrecedenceAndCollectionDele
 		})
 	}
 
-	// 2. Admin writes: missing auth (401), reader-only & unrelated scopes (403 INSUFFICIENT_SCOPE),
-	//    invalid user ID (400), absent user (404), all BEFORE answering no-op even on malformed ID.
+	// 2. Admin writes: reader-only & unrelated scopes (403 INSUFFICIENT_SCOPE), invalid user ID
+	//    (400), and absent user (404), all BEFORE answering no-op even on malformed ID (missing
+	//    authentication is covered by TestAdminRoutes_ScopeTable).
 	for _, perm := range []string{
 		builtin.AdminReadPermissionIdentifier,
 		builtin.ReadUsersPermissionIdentifier,

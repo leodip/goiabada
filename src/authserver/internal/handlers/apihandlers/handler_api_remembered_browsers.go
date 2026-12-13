@@ -15,6 +15,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/authserver/internal/signingkeys"
 	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
@@ -72,6 +73,18 @@ type adminRememberedBrowsersWriteDatabase interface {
 	userTargetPolicyDatabase
 
 	AcquireManagePermissionRow(ctx context.Context, tx *sql.Tx) (int64, error)
+}
+
+type errRememberedBrowserTokenInvalid struct {
+	err error
+}
+
+func (e *errRememberedBrowserTokenInvalid) Error() string {
+	return "access token is no longer valid"
+}
+
+func (e *errRememberedBrowserTokenInvalid) Unwrap() error {
+	return e.err
 }
 
 type errRememberedBrowserTokenNotLive struct {
@@ -290,7 +303,12 @@ func handleAccountRememberedBrowserForget(
 			return errs.New("locked settings row not found")
 		}
 
-		verdict, liveErr := liveness.AccessTokenTx(r.Context(), database, tx, jwtToken, acquired.Settings, now().UTC())
+		attemptNow := now().UTC()
+		if expErr := signingkeys.ValidateTokenExpirationAt(jwtToken, attemptNow); expErr != nil {
+			return &errRememberedBrowserTokenInvalid{err: expErr}
+		}
+
+		verdict, liveErr := liveness.AccessTokenTx(r.Context(), database, tx, jwtToken, acquired.Settings, attemptNow)
 		if liveErr != nil {
 			return liveErr
 		}
@@ -445,7 +463,12 @@ func handleUserRememberedBrowserForget(
 			return errs.New("locked settings row not found")
 		}
 
-		verdict, liveErr := liveness.AccessTokenTx(r.Context(), database, tx, jwtToken, acquired.Settings, now().UTC())
+		attemptNow := now().UTC()
+		if expErr := signingkeys.ValidateTokenExpirationAt(jwtToken, attemptNow); expErr != nil {
+			return &errRememberedBrowserTokenInvalid{err: expErr}
+		}
+
+		verdict, liveErr := liveness.AccessTokenTx(r.Context(), database, tx, jwtToken, acquired.Settings, attemptNow)
 		if liveErr != nil {
 			return liveErr
 		}
@@ -555,6 +578,11 @@ func resolveForgetLockClientID(ctx context.Context, database liveness.Database, 
 func handleRememberedBrowserWriteError(w http.ResponseWriter, r *http.Request, auditLogger AuditLogger, jwtToken oauth.JWTToken, err error) bool {
 	if err == nil {
 		return false
+	}
+	var tokenInvalid *errRememberedBrowserTokenInvalid
+	if errors.As(err, &tokenInvalid) {
+		middleware.RefuseAPIInvalidToken(w, r, tokenInvalid.err)
+		return true
 	}
 	var notLive *errRememberedBrowserTokenNotLive
 	if errors.As(err, &notLive) {

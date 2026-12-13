@@ -258,7 +258,7 @@ func HandleUserPasswordPut(
 			loggedInUser = jwtToken.StringClaim("sub")
 		}
 
-		// Both events, after commit. The pre-existing one is unchanged (decision 7).
+		// Emit the post-commit audit events. The pre-existing one is unchanged (decision 7).
 		auditLogger.Log(r.Context(), audit.EventUpdatedUserAuthentication, map[string]interface{}{
 			"user_id":        user.ID,
 			"logged_in_user": loggedInUser,

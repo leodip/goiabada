@@ -874,7 +874,6 @@ type ClientPartDatabase interface {
 	refreshTokenMarker
 
 	AcquireUserSessionRow(ctx context.Context, tx *sql.Tx, sessionIdentifier string) (bool, error)
-	DeleteRememberedBrowsersByUserID(ctx context.Context, tx *sql.Tx, userID int64) (int64, error)
 	DeleteUserSession(ctx context.Context, tx *sql.Tx, userSessionID int64) error
 	DeleteUserSessionClient(ctx context.Context, tx *sql.Tx, userSessionClientID int64) error
 	GetCommittedUserSessionClients(ctx context.Context, tx *sql.Tx, userSessionID int64) ([]record.UserSessionClient, error)

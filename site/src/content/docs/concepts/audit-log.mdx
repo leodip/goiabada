@@ -327,13 +327,13 @@ This is every event the auth server writes, grouped by what raises it. The viewe
 
 ### Remembered browsers
 
-Remembered-browser events record committed changes without storing browser management IDs, labels, session identifiers, cookies, digests or raw user agents. Listing, unchanged saves, no-ops and background cleanup write none.
+Remembered-browser events record committed changes without storing browser management IDs, labels, session identifiers, cookies, digests or raw user agents. Listing, unchanged saves, no-ops and background cleanup write none. Management, policy and user-wide security removals are produced today; the sign-in events (`remembered_browser_created`, `remembered_browser_used`, and the `replaced` and `evicted` reasons) are reserved in the audit catalog and not yet emitted by sign-in.
 
 | Event | Meaning |
 |---|---|
-| `remembered_browser_created` | A browser was remembered after an explicit opt-in sign-in (`reason` `opt_in`). Carries `user_id`, `client_id`, `actor_source` (`sign_in`), `reason` and `affected_count`. |
-| `remembered_browser_used` | A remembered browser skipped a two-factor authenticator code during a new sign-in (`reason` `code_skipped`). Single sign-on reuse writes none. Carries `user_id`, `client_id`, `actor_source` (`sign_in`), `reason` and `affected_count`. |
-| `remembered_browser_forgotten` | One or more remembered browsers were removed: one (`forgotten`), all for a user (`forgotten_all`), globally when the policy was turned off (`policy_disabled`, with no `user_id`), by replacement or cap eviction at sign-in (`replaced` or `evicted`), or by a user-wide security change (`password_change`, `password_reset`, `admin_password_set`, `account_disabled`, `recovery_command`, `authenticator_removed`, `account_deleted` or `user_revoked`). Written only when at least one row was removed. Carries `reason`, `affected_count`, `actor_source` and, where applicable, `user_id`, `logged_in_user`, `client_id`, `command` or `initiating_user_id`. |
+| `remembered_browser_created` | Reserved for sign-in (not yet emitted): a browser remembered after an explicit opt-in sign-in (`reason` `opt_in`). Carries `user_id`, `client_id`, `actor_source` (`sign_in`), `reason` and `affected_count`. |
+| `remembered_browser_used` | Reserved for sign-in (not yet emitted): a remembered browser skipping a two-factor authenticator code during a new sign-in (`reason` `code_skipped`; single sign-on reuse writes none). Carries `user_id`, `client_id`, `actor_source` (`sign_in`), `reason` and `affected_count`. |
+| `remembered_browser_forgotten` | One or more remembered browsers were removed: one (`forgotten`), all for a user (`forgotten_all`), globally when the policy was turned off (`policy_disabled`, with no `user_id`), or by a user-wide security change (`password_change`, `password_reset`, `admin_password_set`, `account_disabled`, `recovery_command`, `authenticator_removed`, `account_deleted` or `user_revoked`); the `replaced` and `evicted` reasons are reserved for sign-in and not yet emitted. Written only when at least one row was removed. Carries `reason`, `affected_count`, `actor_source` and, where applicable, `user_id`, `logged_in_user`, `client_id`, `command` or `initiating_user_id`. |
 | `remembered_browser_expiry_shortened` | Shortening the global remembered-browser lifetime capped the expiry of at least one remembered browser (`reason` `policy_shortened`). Carries `reason`, `affected_count`, `actor_source` and `logged_in_user`, with no `user_id`. |
 
 ### Tokens

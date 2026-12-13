@@ -328,6 +328,14 @@ func holdsEveryScopeOfASet(jwtToken oauth.JWTToken, sets [][]string) bool {
 	return false
 }
 
+// RefuseAPIInvalidToken logs and answers a 401 INVALID_TOKEN refusal on /api/v1/* with the same
+// envelope, WWW-Authenticate Bearer/DPoP challenge and Warn record JWTAuthorizationHeaderToContext
+// writes for an expired or otherwise invalid token (#1170 decision 3).
+func RefuseAPIInvalidToken(w http.ResponseWriter, r *http.Request, err error) {
+	slog.WarnContext(r.Context(), "rejecting bearer token: the token did not validate", "error", err)
+	apiBearerRefusals{}.invalidToken(w, r, invalidTokenDescription, schemesOf(r.Context()))
+}
+
 // RefuseAPIAccessTokenVerdict logs and answers a non-live liveness.Verdict on /api/v1/* with the
 // same 401 INVALID_TOKEN envelope, WWW-Authenticate Bearer/DPoP challenges and Warn record
 // RequireValidSession writes (#1170 decision 3). Callers that re-evaluate live token authority

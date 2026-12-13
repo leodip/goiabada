@@ -9,7 +9,7 @@ This page helps you pick the scope a token needs for the operations you call.
 
 A scope is what a client asks for when it requests a token. For the APIs, each scope is a permission on the `authserver` resource, written `authserver:` and the permission, and a token carries only the scopes its client or user holds.
 
-Give each integration the smallest scope that does its job. A service that resets passwords, ends sessions and forgets remembered browsers needs `authserver:support-users`, not `authserver:manage-users` or `authserver:manage`: it can then support ordinary users and nothing else.
+Give each integration the smallest scope that does its job. A service that resets passwords, ends sessions and forgets remembered browsers needs `authserver:support-users`, not `authserver:manage-users` or `authserver:manage`: its writes are limited to support actions on ordinary users.
 
 ## The Admin API scopes
 

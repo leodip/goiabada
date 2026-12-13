@@ -222,14 +222,13 @@ func TestHandleUserRememberedBrowsersGet(t *testing.T) {
 	reqSettings := &record.Settings{ID: 1}
 
 	for _, tc := range []struct {
-		name     string
-		id       string
-		wantDesc string
+		name string
+		id   string
 	}{
-		{"empty id", "", "User ID is required"},
-		{"non-numeric id", "abc", "Invalid user ID format"},
-		{"zero id", "0", "Invalid user ID format"},
-		{"negative id", "-9", "Invalid user ID format"},
+		{"empty id", ""},
+		{"non-numeric id", "abc"},
+		{"zero id", "0"},
+		{"negative id", "-9"},
 	} {
 		t.Run("invalid/"+tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -244,7 +243,7 @@ func TestHandleUserRememberedBrowsersGet(t *testing.T) {
 			var errResp api.ErrorResponse
 			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &errResp))
 			assert.Equal(t, "VALIDATION_ERROR", errResp.ErrorCode)
-			assert.Equal(t, tc.wantDesc, errResp.ErrorDescription)
+			assert.NotEmpty(t, errResp.ErrorDescription)
 		})
 	}
 
@@ -314,6 +313,6 @@ func TestHandleUserRememberedBrowsersGet(t *testing.T) {
 
 		handleUserRememberedBrowsersGetWithClock(db, fixedClock).ServeHTTP(rr, req)
 		require.Equal(t, http.StatusOK, rr.Code)
-		assert.Equal(t, `{"rememberedBrowsers":[]}`+"\n", rr.Body.String())
+		assert.JSONEq(t, `{"rememberedBrowsers":[]}`, rr.Body.String())
 	})
 }

@@ -167,9 +167,11 @@ func TestMigration000112_KeepsCustomDescriptions(t *testing.T) {
 		{"read-users custom wording", builtin.ReadUsersPermissionIdentifier, "Custom user read description"},
 		{"read-users case difference", builtin.ReadUsersPermissionIdentifier, "read users, groups, memberships, attributes, sessions and consents"},
 		{"read-users trailing space", builtin.ReadUsersPermissionIdentifier, oldReadUsersDescription000112 + " "},
+		{"read-users embedded soft hyphen", builtin.ReadUsersPermissionIdentifier, "Read users, groups, memberships, attributes, ses\u00adsions and consents"},
 		{"support-users custom wording", builtin.SupportUsersPermissionIdentifier, "Custom helpdesk support description"},
 		{"support-users case difference", builtin.SupportUsersPermissionIdentifier, "find users, set new passwords, remove two-factor, end sessions, and enable and disable users"},
 		{"support-users trailing space", builtin.SupportUsersPermissionIdentifier, oldSupportUsersDescription000112 + " "},
+		{"support-users embedded soft hyphen", builtin.SupportUsersPermissionIdentifier, "Find users, set new pass\u00adwords, remove two-factor, end sessions, and enable and disable users"},
 	}
 
 	baselineUpdatedAt := time.Date(2025, time.February, 20, 8, 15, 0, 0, time.UTC)
@@ -216,18 +218,12 @@ func TestMigration000112_AnEmptyDatabase(t *testing.T) {
 
 func seedPermissionWithUpdatedAt000112(t *testing.T, h *isolatedDB, resourceID int64, identifier, description string, updatedAt time.Time) int64 {
 	t.Helper()
-	perm := &record.Permission{
-		PermissionIdentifier: identifier,
-		Description:          description,
-		ResourceID:           resourceID,
-	}
-	require.NoErrorf(t, h.DB.CreatePermission(context.Background(), nil, perm),
-		"create permission %s on %s", identifier, dbType())
+	permID := seedPermission(t, h, resourceID, identifier, description)
 	_, err := h.SQL.ExecContext(context.Background(),
 		"UPDATE permissions SET updated_at = "+seedBindAt(1)+" WHERE id = "+seedBindAt(2),
-		sql.NullTime{Time: updatedAt.UTC(), Valid: true}, perm.ID)
+		sql.NullTime{Time: updatedAt.UTC(), Valid: true}, permID)
 	require.NoErrorf(t, err, "pin updated_at for permission %s on %s", identifier, dbType())
-	return perm.ID
+	return permID
 }
 
 func readPermission000112(t *testing.T, h *isolatedDB, permID int64) *record.Permission {

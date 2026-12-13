@@ -153,9 +153,10 @@ func HandleAccountPasswordPut(
 			return
 		}
 
-		// Both events, after commit. The pre-existing one is unchanged, per decision 7: every
-		// existing event stays exactly as it is, and the revocation gets its own so revocations
-		// are queryable as a class rather than spread across four generic event types.
+		// Emit the post-commit audit events. The pre-existing one is unchanged, per decision 7: every
+		// existing event stays exactly as it is, the revocation gets its own so revocations are
+		// queryable as a class rather than spread across four generic event types, and any
+		// forgotten remembered browsers add a summary event.
 		auditLogger.Log(r.Context(), audit.EventChangedPassword, map[string]interface{}{
 			"user_id":        user.ID,
 			"logged_in_user": subject,
