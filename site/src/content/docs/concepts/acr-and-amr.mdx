@@ -9,8 +9,8 @@ This page helps you choose how strongly users sign in to your app, and check how
 
 Two claims in every ID token, and in every access token issued for a user, tell your app about the sign-in:
 
-- **`acr`** (Authentication Context Class Reference) is how strongly the user signed in. Goiabada has three levels, from a password alone to a password and a one-time code.
-- **`amr`** (Authentication Methods References) is what the user did: `pwd` for a password, `otp` for a one-time code from an authenticator app, which is what [two-factor authentication](/concepts/glossary/#two-factor-authentication) adds, and `recovery_code` for a [recovery code](/concepts/glossary/#recovery-code) entered instead of that code.
+- **`acr`** (Authentication Context Class Reference) is the authentication level the sign-in satisfied. Goiabada has three levels, from a password alone to a mandatory password and second factor.
+- **`amr`** (Authentication Methods References) is what actually happened during that sign-in: `pwd` for a password, `otp` for a one-time code from an authenticator app, which is what [two-factor authentication](/concepts/glossary/#two-factor-authentication) adds, `recovery_code` for a [recovery code](/concepts/glossary/#recovery-code) entered instead of that code, and—when a remembered browser skips an optional code—`remembered_browser`.
 
 ## Require a level
 
@@ -25,7 +25,7 @@ Two claims in every ID token, and in every access token issued for a user, tell 
    Host: auth.example.com
    ```
 
-3. Check `acr` in the ID token before you allow the operation. It can be higher than you asked for, so compare it against what the operation needs rather than against your `acr_values`:
+3. Check `acr` in the ID token before you allow the operation. Only `urn:goiabada:level2_mandatory` proves a second factor from `acr` alone; for weaker levels, check `amr` too (see [Methods](#methods)). `acr` can be higher than you asked for, so compare it against what the operation needs rather than against your `acr_values`:
 
    ```json
    {
@@ -38,21 +38,32 @@ Two claims in every ID token, and in every access token issued for a user, tell 
 
 ## Levels
 
-| Level | The user signs in with |
+| Level | Policy satisfied |
 |---|---|
 | `urn:goiabada:level1` | A password |
-| `urn:goiabada:level2_optional` | A password, plus a one-time code if they've set up two-factor authentication |
-| `urn:goiabada:level2_mandatory` | A password and a one-time code, setting up two-factor authentication first if they haven't |
+| `urn:goiabada:level2_optional` | A password, plus a second factor if the user has two-factor authentication (unless an eligible remembered-browser skip applies) |
+| `urn:goiabada:level2_mandatory` | A password and a second factor (a one-time code or recovery code), setting up two-factor authentication first if the user hasn't |
 
-They're in that order, weakest first. A level satisfies itself and every level before it. Discovery lists the three in `acr_values_supported`.
+They're in that order, weakest first. Each level satisfies itself and every level before it, except that a session marked with `remembered_browser` still owes a real second factor to a stricter `urn:goiabada:level2_optional` client (see [A session that's already there](#a-session-thats-already-there)). Discovery lists the three in `acr_values_supported`.
 
 ## Methods
 
-`amr` lists every method the user used, in the order they used them: `["pwd"]`, `["pwd", "otp"]`, or `["pwd", "recovery_code"]` when the user entered a recovery code instead of a code from their app. Goiabada never sends `mfa`.
+`acr` states which policy the sign-in satisfied, while `amr` states which methods were actually used ([RFC 8176 section 3](https://www.rfc-editor.org/rfc/rfc8176#section-3)). `amr` lists them in order: `["pwd"]`, `["pwd", "otp"]`, `["pwd", "recovery_code"]`, or—when a remembered browser skips an optional second-factor step—`["pwd", "remembered_browser"]`. Goiabada never sends `mfa`.
 
-`recovery_code` is Goiabada's own value: the IANA registry of `amr` values ([RFC 8176](https://www.rfc-editor.org/rfc/rfc8176)) has none for recovery codes, and `otp` would claim a code from an authenticator app the user never entered. A recovery code reaches the same level as a code, so to tell whether a sign-in had a second factor, check `acr`. An app that accepts a sign-in only when `amr` has `otp` refuses users who signed in with a recovery code.
+`recovery_code` is Goiabada's own value: the IANA registry of `amr` values ([RFC 8176 section 2](https://www.rfc-editor.org/rfc/rfc8176#section-2)) has none for recovery codes, and `otp` would claim a code from an authenticator app the user never entered.
 
-Tokens from a refresh token carry the `acr` and `amr` of the sign-in they came from. Tokens from the [password grant](/legacy-flows/ropc/) carry `urn:goiabada:level1` and `["pwd"]`.
+`remembered_browser` is also Goiabada's own value, defined outside the IANA registry ([OpenID Connect Core 1.0 section 2](https://openid.net/specs/openid-connect-core-1_0.html#IDToken), [RFC 8176 sections 2–3](https://www.rfc-editor.org/rfc/rfc8176#section-2)) because no registered value distinguishes a skipped optional code from a real factor. It isn't an authentication factor:
+
+- It counts as zero additional factors and never satisfies `urn:goiabada:level2_mandatory`.
+- It never produces `otp` or `mfa`, and never makes a user with an authenticator eligible for the [password grant](/legacy-flows/ropc/).
+- When a remembered browser skips an optional code, the grant carries `urn:goiabada:level2_optional`, `["pwd", "remembered_browser"]`, and `auth_time` set to when the password was entered.
+
+**Don't infer a second factor from `urn:goiabada:level2_optional` alone.** Even for a user with no remembered browser, `urn:goiabada:level2_optional` is issued with `["pwd"]` when the user hasn't set up two-factor authentication, and with `["pwd", "remembered_browser"]` when a remembered browser skips the code. To verify that a sign-in included a real second factor:
+
+- Require `urn:goiabada:level2_mandatory` in `acr`—Goiabada issues it only when `amr` includes `otp` or `recovery_code`.
+- At `urn:goiabada:level2_optional`, check `amr` for `otp` or `recovery_code`. An app that accepts only `otp` refuses users who signed in with a recovery code.
+
+Tokens from a refresh token—session-bound and offline alike—carry the `acr`, `amr` and `auth_time` of the sign-in they came from, even if the session later steps up to a second factor or a remembered browser is forgotten ([RFC 9068 section 2.2.1](https://www.rfc-editor.org/rfc/rfc9068#section-2.2.1), [OpenID Connect Core 1.0 section 12.2](https://openid.net/specs/openid-connect-core-1_0.html#RefreshTokenResponse)). Tokens from the [password grant](/legacy-flows/ropc/) carry `urn:goiabada:level1` and `["pwd"]`.
 
 ## Which level a request asks for
 
@@ -75,22 +86,31 @@ When the browser has no session with the auth server, the level and the user's t
 | `urn:goiabada:level2_mandatory` | No | A password, then sets up two-factor authentication and enters a code | `urn:goiabada:level2_mandatory` | `["pwd", "otp"]` |
 | `urn:goiabada:level2_mandatory` | Yes | A password and a code | `urn:goiabada:level2_mandatory` | `["pwd", "otp"]` |
 
-`urn:goiabada:level2_optional` with only `pwd` is the level working as intended: the user hasn't set up two-factor authentication. If your app wants to nudge them to, that's the case to look for.
+`urn:goiabada:level2_optional` with `["pwd"]` alone is the level working as intended: the user hasn't set up two-factor authentication. If your app wants to nudge them to, that's the case to look for. Entering a recovery code instead of a one-time code produces `["pwd", "recovery_code"]` at the same level.
+
+When remembered-browser sign-in is enabled and an eligible authorization-code sign-in at `urn:goiabada:level2_optional` skips the code after a fresh password, the user enters only their password and gets `urn:goiabada:level2_optional`, `["pwd", "remembered_browser"]`, and `auth_time` set to when the password was entered. Requests that ask for `urn:goiabada:level2_optional` or `urn:goiabada:level2_mandatory` in `acr_values`, send `prompt=login` or any `max_age` (including `0`), use the implicit flow, or target a non-participating client never skip the code.
 
 ## A session that's already there
 
-A user who already signed in has a [session](/concepts/sessions/), and the session remembers the level it reached. Only a session of the user who's signing in counts: a session the browser holds for someone else counts as none.
+A user who already signed in has a [session](/concepts/sessions/), and the session remembers the level and methods it reached. Only a session of the user who's signing in counts: a session the browser holds for someone else counts as none.
 
-- **The session's level is at least the one asked for.** The user isn't asked for anything, and your app gets the session's level, which can be higher than the one asked for.
+- **The session's level is at least the one asked for.** The user isn't asked for anything, and your app gets the session's level, which can be higher than the one asked for—with two exceptions for a session marked with `["pwd", "remembered_browser"]` below.
 - **It's lower.** That's a step-up. The user isn't asked for their password again, only for what the new level adds, as in the table above: usually a one-time code. The session moves up to the new level, and reusing a session never lowers its level. When the user enters a code, `auth_time` becomes the time they entered it.
 
-A request with [`prompt=login`](/concepts/prompt/#promptlogin) doesn't count the session at all. The user signs in as if there were none, entering every factor the level needs, as in the table above, and the session then takes that sign-in's level, methods and time. That can lower it: `prompt=login` at a level 1 client over a session at `urn:goiabada:level2_mandatory` leaves the session at `urn:goiabada:level1` with `["pwd"]`, so the next level 3 request asks for the code again. `acr`, `amr` and `auth_time` then always describe the same sign-in.
+When a valid session is marked with `["pwd", "remembered_browser"]`, two extra rules apply:
+
+- **Equal-level step-up at `urn:goiabada:level2_optional`.** Reusing that session for an optional client requires current deployment and client policy to allow remembered-browser reuse, an authorization-code request with no explicit level 2 `acr_values`, and the browser's matching active remembered browser. Otherwise—for a stricter `urn:goiabada:level2_optional` client, an explicit `acr_values` request, the implicit flow, or after the remembered browser expires or is forgotten—the user steps up to a real second factor without re-entering their password, and a silent request ([`prompt=none`](/concepts/prompt/)) gets `interaction_required`, "Higher authentication level required". Completing that step-up replaces `remembered_browser` on the session with `otp` or `recovery_code` and updates `auth_time` to when the code was entered (while keeping the password time); abandoning it leaves the session as it was.
+- **Level 1 projection.** Reusing that session for a `urn:goiabada:level1` request needs no remembered browser check. The grant carries `urn:goiabada:level1` (not `urn:goiabada:level2_optional`), `["pwd", "remembered_browser"]`, and the password time, without changing the session itself.
+
+A session that reached `urn:goiabada:level2_mandatory` or `urn:goiabada:level2_optional` with a real second factor (`otp` or `recovery_code`), or `urn:goiabada:level2_optional` with `["pwd"]` for a user without an authenticator, never depends on a remembered browser.
+
+A request with [`prompt=login`](/concepts/prompt/#promptlogin) doesn't count the session at all. The user signs in as if there were none, entering every factor the level needs, as in the table above, and the session then takes that sign-in's level, methods and time (clearing any remembered-browser link). That can lower it: `prompt=login` at a level 1 client over a session at `urn:goiabada:level2_mandatory` leaves the session at `urn:goiabada:level1` with `["pwd"]`, so the next level 3 request asks for the code again. `acr`, `amr` and `auth_time` then always describe the same sign-in.
 
 When a user sets up or removes two-factor authentication, each of their sessions is checked again for a second factor before it's used for a level above `urn:goiabada:level1`: a user with an authenticator enters a code, and a user with none left is asked for nothing at `urn:goiabada:level2_optional` and sets a new one up at `urn:goiabada:level2_mandatory`. That check stays owed until a sign-in completes it: a sign-in abandoned at the code asks again next time. A silent request ([`prompt=none`](/concepts/prompt/)) gets `interaction_required` instead.
 
-Removing the authenticator also lowers each of the user's sessions to what a password alone reaches, whether the session's second factor was a code or a recovery code: `urn:goiabada:level2_optional` at most, and `["pwd"]`. Its `auth_time` goes back to when the password was entered, because after a code `auth_time` is the code's time, and `["pwd"]` beside it would say a password was entered then. Nobody is signed out. Every token issued from those sessions afterwards says so, at any level: a level 3 request is a step-up, and the user sets up a new authenticator. What was issued before the removal keeps its claims: tokens, and the refresh tokens that renew them, say what the sign-in they came from said. [Ending the user's sessions](/concepts/ending-sessions/) revokes those refresh tokens. A sign-in under way when the authenticator is removed starts again from the password, even if the user has set up another one meanwhile: its code came from the one removed.
+Removing the authenticator also lowers each of the user's sessions to what a password alone reaches, whether the session's second factor was a code, a recovery code or a remembered-browser skip: `urn:goiabada:level2_optional` at most, `["pwd"]`, and any remembered-browser link cleared. Its `auth_time` goes back to when the password was entered, because after a code `auth_time` is the code's time, and `["pwd"]` beside it would say a password was entered then. Nobody is signed out. Every token issued from those sessions afterwards says so, at any level: a level 3 request is a step-up, and the user sets up a new authenticator. What was issued before the removal keeps its claims: tokens, and the refresh tokens that renew them, say what the sign-in they came from said. Forgetting a remembered browser alone doesn't end the session or change tokens already issued. [Ending the user's sessions](/concepts/ending-sessions/) revokes those refresh tokens. A sign-in under way when the authenticator is removed starts again from the password, even if the user has set up another one meanwhile: its code came from the one removed.
 
-`acr` and `max_age` are separate checks. A session at a high enough level still asks for a sign-in when the user signed in longer ago than `max_age` allows. See [Sessions](/concepts/sessions/).
+`acr` and `max_age` are separate checks. A recent `auth_time` doesn't prove a second factor, and a session at a high enough level still asks for a sign-in when the user signed in longer ago than `max_age` allows. See [Sessions](/concepts/sessions/).
 
 ## Setting up two-factor authentication during a sign-in
 

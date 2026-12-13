@@ -614,7 +614,8 @@ single-version endpoint (`HandleLegalDocumentVersionGet`) — load it through
 
 ## Remembered browsers
 
-Remembered-browser persistence is currently dormant (#1169 decisions 1, 3 and 7). Migration
+Remembered-browser persistence is gated behind `rememberbrowser.Gate` (closed in every normal
+build until #1173 lifts it; #1169 decisions 1, 3 and 7, #1172 decision 1). Migration
 `000111` adds `remembered_browsers` and the nullable `user_sessions.remembered_browser_management_id`
 column on all four engines with a paired `.down.sql` that removes only the table and column while
 preserving existing `user_sessions` rows. Version `000110` is reserved for #1168's policy
@@ -726,7 +727,16 @@ earlier migration added afterwards.
   `ErrRememberedBrowserSkipDeclined` (and discarded `NewSkipResult`) on any decline or
   `BindSessionAssociationTx` refusal, while committing proof, `PromoteUserSessionOTPConfigGeneration`,
   and exact `remembered_browser_management_id` atomically on confirmation
-  (`remembered_browser_session_bind_test.go`). After the binding transaction commits and the browser
+  (`remembered_browser_session_bind_test.go`). For interactive and silent SSO reuse of marked
+  optional sessions (`#1172 decision 6`), `usersession.Manager.BindUserSessionWithReuse`
+  (`internal/usersession/remember_browser_reuse.go`) acquires the same lock order
+  (`AcquireLocksTx` → `AcquireEntryLockTx` → `AcquireUserSessionRow` →
+  `GetUserSessionBySessionIdentifier`), samples the clock once after all waits, verifies session
+  validity, enabled user, `auth_state_generation`, `#538` `staleAuthentication` against
+  `AdoptedAuthTime`, `ConfirmSkipReuseTx`, and `PurposeReuse`, and updates only `LastAccessed`,
+  `IPAddress`, and `user_sessions_clients` without modifying session proof, association, or
+  `remembered_browsers` (`remembered_browser_reuse_test.go`, verified across all four engines
+  including SQL Server RCSI). After the binding transaction commits and the browser
   session save succeeds for a confirmed new skip, `PublishSkipLastUse` runs
   `RecordRememberedBrowserLastUsedAt` in a separate transaction: one conditional `UPDATE` matching
   `user_id`, exact `management_id` (plus `DATALENGTH` on SQL Server), and

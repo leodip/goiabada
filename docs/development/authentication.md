@@ -956,12 +956,22 @@ same way. `refuseUnaddressableAuthorizeRequest` refuses it after the unsupported
   answers a moved generation for such a user by skipping the code and promoting it
 - If the session's `OTPConfigGeneration` differs from the user's → re-auth level2 (user changed OTP
   settings). This block writes nothing: the obligation is discharged at `/auth/completed`
+- If the target is above level 1 and the session carries `remembered_browser` → requires
+  `target == level2_optional`, `session.ACRLevel == level2_optional`, exact canonical
+  `pwd remembered_browser`, and destination reuse permission (read-only `PurposeReuse` + matching
+  active entry for the presented cookie), else redirect to `/auth/level2`
+  (`StepUpRememberedBrowser`, #1172 decision 6)
 - Otherwise → auth completed
 
 ### Key Logic in Level2
 `authflow/level2_selection.go:Level2Selection.Run`, its arm decided by `decideLevel2Arm`:
-- If `level2_optional` + `user.OTPEnabled` → `/auth/otp`, the OTP form
-- If `level2_optional` + no OTP → skip to auth completed
+- If `level2_optional` + `user.OTPEnabled` → when the composition gate is open on a fresh password
+  attempt (`Level1AuthCompleted`) with a revision and no prior failed skip, evaluates
+  `PurposeNewSkip` and `SelectSkipCandidate` against the presented cookie; a match stores
+  provisional `RememberBrowserSkip` and redirects to `/auth/completed`, otherwise `/auth/otp`, the
+  OTP form (#1172 decisions 5 and 10)
+- If `level2_optional` + no OTP → skip to auth completed (clearing any adopted `remembered_browser`
+  marker)
 - If `level2_mandatory` → `/auth/otp`, the OTP form (user enrolls if needed)
 
 ### Session Reuse (SSO)
@@ -1091,6 +1101,11 @@ Output in tokens as JSON array per OIDC spec: `"amr": ["pwd", "otp"]`, or `["pwd
 for a recovery-code sign-in. `AuthContext.ClaimsOTP` counts either second-factor method as a claim
 the authenticator backs, tied to its `otp_config_generation`, so removing the authenticator lowers
 a recovery-code session and restarts a ceremony in flight exactly as for a code (#542).
+A separate private marker, `oidc.AMRRememberedBrowser` (`remembered_browser`, outside
+`oidc.AuthMethod`), marks an optional second-factor step skipped via a remembered browser as
+`pwd remembered_browser` (`["pwd", "remembered_browser"]`): it contributes zero factor kinds,
+`AuthContext.ClaimsOTP` returns `false`, and it never satisfies `level2_mandatory` (see
+**Remembered browser** below).
 
 ### UserSession Model
 ```
@@ -1098,13 +1113,14 @@ UserSession (DB)
 ├── SessionIdentifier (UUID stored in the server-side browser session, not directly in its cookie)
 ├── Started (for max lifetime check)
 ├── LastAccessed (for idle timeout check)
-├── AuthMethods ("pwd" or "pwd otp")
+├── AuthMethods ("pwd", "pwd otp", "pwd recovery_code", or "pwd remembered_browser")
 ├── ACRLevel ("urn:goiabada:level1" etc.)
 ├── AuthTime (when auth occurred: the last credential, a code's time after a step-up)
 ├── PasswordAuthTime (when the password was last entered; a removal lowers AuthTime to it)
 ├── KeepSignedIn (bool: answer recorded at the last password entry; false for administrators)
 ├── AuthStateGeneration (snapshot of users.auth_state_generation)
 ├── OTPConfigGeneration (snapshot of users.otp_config_generation)
+├── RememberedBrowserManagementID (nullable 32-char snapshot of the linked remembered browser; dont-update)
 ├── DeviceID (digest of the separate device cookie, for same-browser session replacement)
 └── UserID
 ```
@@ -1140,8 +1156,12 @@ level2_mandatory=3).
 
 ### ACR in Token (`auth_context.go:SetACRLevel`)
 Token ACR = `max(targetACR, sessionACR)`, against the session the ceremony bound to. SSO reuse never
-downgrades within a session. A ceremony that authenticated afresh has just written its target onto
-that session, so its token ACR is the target (#537).
+downgrades within a session, with one exception (#1172 decision 6): a `level1` target reusing a
+valid session marked with `remembered_browser` projects `urn:goiabada:level1`, the session's
+`PasswordAuthTime` (`ceremony.ProjectedAuthTime`), and `["pwd", "remembered_browser"]` onto the
+grant without altering the session proof or consulting `remembered_browsers`. A ceremony that
+authenticated afresh has just written its target onto that session, so its token ACR is the target
+(#537).
 
 A stored sign-in (`codes`) keeps its level and methods, and every refresh of its grant copies them
 into the new tokens. A level never claims a second factor its methods do not name: `level2_mandatory`
@@ -1267,6 +1287,10 @@ back together, and a stale or rejected bind promotes nothing). Both columns are 
   its `auth_time` the password's, and every later token says so (#542)
 - Session ACR < target ACR → step-up required (prompt for OTP)
 - Session `OTPConfigGeneration` != user's + target requires level2 → re-prompt OTP
+- Marked optional session (`pwd remembered_browser`) → at `level2_optional`, requires destination
+  reuse permission and the matching active entry, else equal-level step-up to a real second factor
+  (clearing the marker and association); at `level1`, projects `urn:goiabada:level1` and
+  `PasswordAuthTime` without checking an entry (#1172 decisions 6–8)
 
 **Re-authentication (`prompt=login` over the user's own valid session, #537):**
 - Exactly the fresh login table above, whatever the session held: the same prompts, ACR and AMR
@@ -1389,18 +1413,21 @@ trusted policy inputs (#1172 decisions 1 and 11), the stored policy and side-eff
     session binding. Unlike `PurposeNewSkip`, it does not reapply the 30-minute
     `PasswordProofMaxAge` cap (so legal acceptance or consent may exceed 30 minutes while session
     and entry stay valid); it forbids `prompt=none` and returns `LifetimeDays = 0`.
-- **Future private marker (`oidc.AMRRememberedBrowser = "remembered_browser"`):** declared
+- **Private marker (`oidc.AMRRememberedBrowser = "remembered_browser"`):** declared
   separately from `oidc.AuthMethod`, outside selectable or proof-bearing methods. It contributes
   zero factor kinds, supplies no enrollment or last allowed method for lockout checks, earns no
   `otp`, `mfa` or `level2_mandatory` credit (`ClaimsOTP` returns `false`;
   `LevelClaimsUnnamedFactor` still refuses `level2_mandatory` without `otp` or `recovery_code`
   while allowing `level2_optional` with one factor), and cannot make a password grant eligible.
-  Discovery, the three ACR levels and all live claims stay unchanged. When #1172 activates skips,
-  skipped ID tokens and user access tokens will carry `acr: "urn:goiabada:level2_optional"`,
-  `amr: ["pwd", "remembered_browser"]`, and `auth_time` set to password verification time
-  (documented as a private value despite OIDC Core 1.0 section 2's registered-value recommendation,
+  Discovery, the three ACR levels and normal-build live claims stay unchanged while the gate is
+  closed. When the composition gate is lifted (#1173), skipped ID tokens and user access tokens
+  carry `acr: "urn:goiabada:level2_optional"`, `amr: ["pwd", "remembered_browser"]`, and
+  `auth_time` set to password verification time (and `level1` targets reusing a marked session
+  project `urn:goiabada:level1`, `["pwd", "remembered_browser"]`, and `PasswordAuthTime`),
+  documented as a private value despite OIDC Core 1.0 section 2's registered-value recommendation,
   because the IANA AMR registry has no exact marker and RFC 8176 sections 2–3 distinguish policy
-  satisfied from methods used).
+  satisfied from methods used; refreshed tokens preserve those original claims per RFC 9068
+  section 2.2.1 and OIDC Core 1.0 section 12.2.
 
 ### Ceremony attempt storage and single-use consumption
 - **Password generation snapshots (`PasswordAuthStateGeneration`, `PasswordOTPConfigGeneration`):**

@@ -131,13 +131,13 @@ Access tokens follow [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068), the JWT
 | `aud` | Your client identifier |
 | `iat`, `nbf`, `exp` | When it was issued, when it becomes valid, and when it expires |
 | `jti` | The token's own identifier |
-| `auth_time` | When the user last entered a credential, a password or a one-time code |
-| `acr`, `amr` | How the user signed in. See [ACR and AMR](/concepts/acr-and-amr/) |
+| `auth_time` | When the user last entered a credential: a password, a one-time code or a recovery code (a remembered-browser skip keeps the password time) |
+| `acr`, `amr` | Which level the sign-in satisfied and which methods were used. See [ACR and AMR](/concepts/acr-and-amr/) |
 | `sid` | The session the user signed in with, when there is one. [`/auth/logout`](/reference/endpoints/logout/) matches on it |
 | `nonce` | The `nonce` of the authorization request, when it had one. A refreshed ID token has none |
 | `at_hash` | A hash of the access token issued beside it, in the [implicit flow](/legacy-flows/implicit/) only |
 
-User claims, `groups`, `attributes` and `roles` come on top, as [Scopes](/concepts/scopes/#where-the-claims-go) describes. `auth_time` is never simply when the token was issued: a sign-in that reused a session, [`prompt=none`](/concepts/prompt/) included, keeps the time the user last signed in, which is what `max_age` is measured against.
+User claims, `groups`, `attributes` and `roles` come on top, as [Scopes](/concepts/scopes/#where-the-claims-go) describes. `auth_time` is never simply when the token was issued: a sign-in that reused a session, [`prompt=none`](/concepts/prompt/) included, keeps the time the user last entered a credential, which is what `max_age` is measured against. Refreshed ID and access tokens keep the `acr`, `amr` and `auth_time` of the sign-in they came from. To verify that a sign-in included a second factor, don't rely on `urn:goiabada:level2_optional` alone: require `urn:goiabada:level2_mandatory`, or check `amr` for `otp` or `recovery_code` (see [ACR and AMR](/concepts/acr-and-amr/#methods)).
 
 ## Role claims
 
@@ -166,9 +166,10 @@ A user can sit on the consent screen for as long as they like, so just before it
 3. The user who signed in is the one the [`id_token_hint`](/concepts/id-token-hint/) names, when there was one, or your app gets `login_required`, "The authenticated user does not match the id_token_hint".
 4. The user's session is still there, still valid, and still theirs, or the sign-in starts again from the password.
 5. The user is still enabled, or your app gets `access_denied` with "The user account is disabled." Their credentials haven't changed since they signed in, or the sign-in starts again from the password.
-6. The user still holds at least one of the scopes other than `offline_access`, or your app gets `access_denied`.
+6. For a `urn:goiabada:level2_optional` grant marked with `remembered_browser`, the remembered-browser policy, session link and presented remembered browser still hold (not allowed on the implicit flow), or the sign-in starts again from the password. A `urn:goiabada:level1` grant over a marked session doesn't need this check.
+7. The user still holds at least one of the scopes other than `offline_access`, or your app gets `access_denied`.
 
-A [silent request](/concepts/glossary/#silent-request) can't start a sign-in again, so it gets `login_required`, "User authentication is required", instead.
+A [silent request](/concepts/glossary/#silent-request) can't start a sign-in again, so it gets `login_required`, "User authentication is required", when the session or credentials no longer stand, and `interaction_required`, "Higher authentication level required", when a valid session loses remembered-browser permission at step 6.
 
 <Aside>
 Each error reaches your app the way [Authorize](/reference/endpoints/authorize/#when-an-error-reaches-your-app) describes, and a client that registered itself is never sent one.

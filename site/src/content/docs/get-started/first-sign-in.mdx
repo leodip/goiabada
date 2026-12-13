@@ -57,7 +57,7 @@ The admin console is a client of the auth server, like the apps you'll connect l
 
 To open the **Admin** pages, a user needs any of the sixteen administrative permissions that open the [Admin API](/reference/api/scopes/#the-admin-api-scopes). Each administrator sees only the pages and controls their permissions open. The first administrator holds `authserver:manage`, which opens everything, along with `authserver:manage-account`, which opens a user's own **Account** pages and which every new user gets.
 
-The admin console's client asks for a second factor only from users who have one set up. That's why your first sign-in needs only a password, and why signing in needs a code too once you turn on two-factor authentication.
+The admin console's client starts at `urn:goiabada:level2_optional`, which asks for a second factor only from users who have one set up. That's why your first sign-in needs only a password, and why signing in asks for a code once you turn on two-factor authentication. To make every administrator use a code, switch `admin-console-client` to `urn:goiabada:level2_mandatory`: see [Require a code for administrators](/guides/require-two-factor-authentication/#require-a-code-for-administrators) and [ACR and AMR](/concepts/acr-and-amr/).
 
 The auth server reads `GOIABADA_ADMIN_EMAIL` and `GOIABADA_ADMIN_PASSWORD` only on its first start, when it creates the first administrator in an empty database. Changing them later does nothing, so change your password under **Account**, **Change password**. Changed them and can't sign in? See [Locked out of the admin console](/troubleshooting/locked-out-of-the-admin-console/).
 

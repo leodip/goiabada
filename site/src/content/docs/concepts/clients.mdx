@@ -212,7 +212,9 @@ The ACR level is how strongly a user must sign in to use the client:
 
 New clients start at `urn:goiabada:level2_optional`. The field shows only while **Authorization code with PKCE** is on. Change it on the client's **Settings** tab and click **Save**.
 
-The default is a floor. An authorization request can ask for a stronger level with `acr_values`, but never a weaker one: the auth server uses the stronger of the two. A change applies to sign-ins that start after it. See [ACR and AMR](/concepts/acr-and-amr/).
+The default is a floor. An authorization request can ask for a stronger level with `acr_values`, but never a weaker one: the auth server uses the stronger of the two. A sign-in keeps the level it started with.
+
+`urn:goiabada:level2_optional` alone doesn't prove a second factor was entered: users without two-factor authentication sign in with a password alone, and a remembered-browser skip carries `["pwd", "remembered_browser"]`. Choose `urn:goiabada:level2_mandatory` when your client must always require a second factor, and check `acr` and `amr` as [ACR and AMR](/concepts/acr-and-amr/#methods) explains.
 
 ## Administrative scopes
 
