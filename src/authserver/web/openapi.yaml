@@ -1546,13 +1546,19 @@ paths:
         One JSON document holding what the auth server holds about the user, to answer their
         request for a copy of their data: the identifiers to search the logs with, and the audit
         entries that name the user only by subject, email address or its digest; the profile; and
-        the user's other data as the matching Admin API reads answer it.
-        Nothing secret is in it: no password hash, two-factor secret, recovery code, pending code
-        or token. It leaves out every attribute, the user's own or a group's, whose
-        `includeInIdToken` and `includeInAccessToken` are both false, since no app receives it;
-        groups, permissions and roles are kept in full. Every list is in id order, oldest first, and is `[]` when empty,
-        never null. `formatVersion` goes up only for a change that breaks a reader; a field added
-        to an entry is additive.
+        the user's other data as the matching Admin API reads answer it, with two exceptions: roles
+        carry only their identifier, description and permissions, and active remembered browsers
+        under `rememberedBrowsers` carry only the five display fields (`browserName`, `browserOS`,
+        `createdAt`, `lastUsedAt` and `expiresAt`) — omitting `managementId` and the internal
+        numeric row id — unlike `GET /api/v1/admin/users/{id}/remembered-browsers`.
+        Nothing secret is in it: no password hash, two-factor secret, recovery code, pending code,
+        remembered-browser secret or management identifier, or token. It leaves out every
+        attribute, the user's own or a group's, whose `includeInIdToken` and `includeInAccessToken`
+        are both false, since no app receives it; groups, permissions and roles are kept in full.
+        Every list is in ascending numeric row id order, oldest first (including
+        `rememberedBrowsers`, ordered by internal numeric row id before discarding the key), and
+        is `[]` when empty, never null. `formatVersion` goes up only for a change that breaks a
+        reader; a field added to an entry or an additive top-level list leaves it at 1.
 
         The answer is a file to save, named `user-<id>-<date>.json` in `Content-Disposition`,
         the date being `exportedAt`'s in UTC. It is gzip-compressed (`Content-Encoding: gzip`)
@@ -8137,7 +8143,11 @@ paths:
       description: |
         The authenticated user's own data, as one JSON document: the same document, headers and
         file name as an administrator's export of that user,
-        `GET /api/v1/admin/users/{id}/export`.
+        `GET /api/v1/admin/users/{id}/export`. Active remembered browsers appear under
+        `rememberedBrowsers` in ascending internal numeric row id order with only the five display
+        fields (`browserName`, `browserOS`, `createdAt`, `lastUsedAt` and `expiresAt`), omitting
+        `managementId` and the internal numeric row id (unlike
+        `GET /api/v1/account/remembered-browsers`).
 
         Only a token issued to the admin console's own client may call this. Any other client's
         token is refused with 403 (`CLIENT_NOT_ALLOWED`), whatever its scopes and however recent
@@ -10340,8 +10350,12 @@ components:
     UserExportResponse:
       description: |
         What the auth server holds about one user, but for the attributes no app receives. Each
-        entry is the one the matching Admin API read answers (roles carry only their identifier,
-        description and permissions), and every list is in id order, oldest first.
+        entry is the one the matching Admin API read answers, with two exceptions: roles carry only
+        their identifier, description and permissions, and active remembered browsers carry only
+        the five display fields (`browserName`, `browserOS`, `createdAt`, `lastUsedAt` and
+        `expiresAt`), omitting `managementId` and any internal numeric key. Every list is in
+        ascending numeric row id order, oldest first (`rememberedBrowsers` is sorted by internal
+        numeric row id inside the trusted projection before the key is discarded).
       type: object
       properties:
         formatVersion:
@@ -10396,6 +10410,16 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/UserSessionDetailResponse'
+        rememberedBrowsers:
+          description: |
+            The user's currently active remembered browsers, read under the same locked active
+            eligibility and policy checks as `GET /api/v1/admin/users/{id}/remembered-browsers`
+            and `GET /api/v1/account/remembered-browsers`, but carrying only the five display
+            fields (omitting `managementId` and the internal numeric row id) in ascending internal
+            numeric row id order. Empty array when none are active or the policy is disabled.
+          type: array
+          items:
+            $ref: '#/components/schemas/UserExportRememberedBrowserResponse'
         refreshTokens:
           description: |
             Every refresh token the auth server holds for the user, from a sign-in to an app or a
@@ -10432,10 +10456,48 @@ components:
         - roles
         - consents
         - sessions
+        - rememberedBrowsers
         - refreshTokens
         - legalDocumentAcceptances
         - profilePicture
         - auditEvents
+
+    UserExportRememberedBrowserResponse:
+      description: |
+        One currently active remembered browser in the user export. Unlike
+        `RememberedBrowserResponse` returned by the management list endpoints, it carries only the
+        five display fields and omits `managementId` (a saved copy needs no revocation handle) as
+        well as any internal numeric row id, generation counter, session link, raw user agent,
+        secret, or digest. Entries appear in ascending internal numeric row id order.
+      type: object
+      properties:
+        browserName:
+          type: string
+          description: Approximate browser label captured when the browser was remembered.
+          example: Chrome 131
+        browserOS:
+          type: string
+          description: Approximate operating system label captured when the browser was remembered.
+          example: macOS
+        createdAt:
+          type: string
+          format: date-time
+          description: UTC RFC 3339 instant when the browser was remembered.
+        lastUsedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: UTC RFC 3339 instant when the browser was last used to skip a one-time code, or null if never used.
+        expiresAt:
+          type: string
+          format: date-time
+          description: Effective UTC RFC 3339 expiry instant, capped by the current deployment policy lifetime.
+      required:
+        - browserName
+        - browserOS
+        - createdAt
+        - lastUsedAt
+        - expiresAt
 
     UserExportAuditEventResponse:
       description: |

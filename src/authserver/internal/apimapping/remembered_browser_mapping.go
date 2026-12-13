@@ -32,3 +32,31 @@ func ToRememberedBrowserResponses(entries []rememberedbrowser.ActiveEntry) []api
 	}
 	return responses
 }
+
+// ToUserExportRememberedBrowserResponse maps one active remembered-browser projection to the
+// five-field personal-data export DTO, omitting managementId (#1170 decisions 6 and 13).
+// Timestamps are normalized to UTC and LastUsedAt is copied so callers cannot alias the source.
+func ToUserExportRememberedBrowserResponse(entry rememberedbrowser.ActiveEntry) api.UserExportRememberedBrowserResponse {
+	resp := api.UserExportRememberedBrowserResponse{
+		BrowserName: entry.BrowserName,
+		BrowserOS:   entry.BrowserOS,
+		CreatedAt:   entry.CreatedAt.UTC(),
+		ExpiresAt:   entry.ExpiresAt.UTC(),
+	}
+	if entry.LastUsedAt != nil {
+		lastUsed := entry.LastUsedAt.UTC()
+		resp.LastUsedAt = &lastUsed
+	}
+	return resp
+}
+
+// ToUserExportRememberedBrowserResponses maps active remembered-browser projections into a non-nil
+// slice of five-field export entries, preserving the input slice's ascending internal numeric ID
+// order so an empty list always marshals as [] rather than null (#1170 decisions 6 and 13).
+func ToUserExportRememberedBrowserResponses(entries []rememberedbrowser.ActiveEntry) []api.UserExportRememberedBrowserResponse {
+	responses := make([]api.UserExportRememberedBrowserResponse, len(entries))
+	for i, entry := range entries {
+		responses[i] = ToUserExportRememberedBrowserResponse(entry)
+	}
+	return responses
+}

@@ -570,12 +570,15 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   account and admin APIs read back the versions a user accepted (#622)
 - `internal/userexport/` - The document holding what the auth server holds about one user, but
   for the attributes no app receives, which an operator hands a person asking for their data: `Build` assembles it from the user and
-  the `Parts` the admin API reads about them, every list in id order, whoever asks, projecting
+  the `Parts` the admin API reads about them, every list in ascending numeric row id order, whoever asks, projecting
   each direct and group role to its identifier, description and permissions only (#1116 decision
-  24), deciding each refresh token's entry from its row, code and family, and `FileName` is the
+  24), projecting active remembered browsers (read via `rememberedbrowser.ListActiveEntries` with
+  `ListOrderByIDAsc` so ascending internal numeric row id order is applied before discarding that
+  key) to their five display fields only without `managementId` (#1170 decisions 6 and 13),
+  deciding each refresh token's entry from its row, code and family, and `FileName` is the
   name it is saved as. The admin API's export route reads the parts (including direct and group
   roles, their permissions and resources in batched reads) through `buildUserExport` in
-  `apihandlers`, beside the session and group reads it reuses, and answers it (#781)
+  `apihandlers`, beside the session, group and remembered-browser reads it reuses, and answers it (#781)
 - `internal/legalmarkdown/` - A legal document's Markdown rendered to HTML through goldmark, for the
   admin API's preview and the public pages alike: CommonMark and tables, raw HTML left out,
   dangerous addresses dropped, images drawn as links. Its output is one of the auth server's two

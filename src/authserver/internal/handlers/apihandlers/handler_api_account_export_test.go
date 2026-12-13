@@ -61,9 +61,12 @@ func accountExportRequest(subject string, acceptEncoding ...string) *http.Reques
 		r.Header.Add("Accept-Encoding", value)
 	}
 	r = r.WithContext(reqctx.WithSettings(r.Context(), &record.Settings{
+		ID:                              1,
 		Issuer:                          "https://auth.example.com",
 		UserSessionIdleTimeoutInSeconds: 7200,
 		UserSessionMaxLifetimeInSeconds: 86400,
+		RememberBrowserEnabled:          true,
+		RememberBrowserLifetimeDays:     30,
 	}))
 	return setTokenContextWithClaims(r, map[string]interface{}{
 		"scope": "authserver:manage-account", "sub": subject, "client_id": "admin-console-client",
@@ -223,7 +226,10 @@ func TestHandleAccountExportGet_RefusalsAndFailuresAreUncompressedAndUnrecorded(
 			users: exportDatabase().users, failing: "GetUserBySubject", err: errs.New("the database is down")}},
 			http.StatusInternalServerError, "INTERNAL_SERVER_ERROR"},
 		{"a failed read of a part", anaSubject, &accountExportStore{userExportStore: &userExportStore{
-			users: exportDatabase().users, failing: "GetAuditLogsByUserID", err: errs.New("the database is down")}},
+			users: exportDatabase().users, settings: exportDatabase().settings, failing: "GetAuditLogsByUserID", err: errs.New("the database is down")}},
+			http.StatusInternalServerError, "INTERNAL_SERVER_ERROR"},
+		{"a failed read of remembered browsers", anaSubject, &accountExportStore{userExportStore: &userExportStore{
+			users: exportDatabase().users, settings: exportDatabase().settings, failing: "GetRememberedBrowsersByUserIDForUpdate", err: errs.New("the database is down")}},
 			http.StatusInternalServerError, "INTERNAL_SERVER_ERROR"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

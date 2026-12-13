@@ -1,8 +1,10 @@
 package rememberedbrowser
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
+	"slices"
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/record"
@@ -50,19 +52,36 @@ type listTxDatabase interface {
 	RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error
 }
 
-// ListRequest names the owner, optional settings row lock, explicit policy, and clock for listing
-// active remembered browsers. When SettingsID > 0, ListActiveEntries and ListActiveEntriesTx lock
-// that settings row and derive and validate the policy from it rather than using req.Policy; when
-// SettingsID == 0, req.Policy is validated and used directly. When RequireOwner is true, a missing
-// locked user row fails with ErrOwnerNotFound even if the remembered-browser policy is disabled.
-// Now is sampled once per attempt after GetRememberedBrowsersByUserIDForUpdate returns so entries
-// expiring during a lock wait are never reported as active (#1169 decision 7, #1170 decisions 2
-// and 6).
+// ListOrder controls how ListActiveEntries and ListActiveEntriesTx order active entries (#1170
+// decisions 6 and 13).
+type ListOrder int
+
+const (
+	// ListOrderNewestFirst preserves creation-time descending, then internal numeric ID
+	// descending order for the Account and Admin management list APIs (#1170 decision 6).
+	ListOrderNewestFirst ListOrder = iota
+	// ListOrderByIDAsc sorts active entries by ascending internal numeric row ID inside the
+	// trusted projection before discarding the numeric key, for version 1 personal-data exports
+	// (#1170 decision 13).
+	ListOrderByIDAsc
+)
+
+// ListRequest names the owner, optional settings row lock, explicit policy, ordering, and clock
+// for listing active remembered browsers. When SettingsID > 0, ListActiveEntries and
+// ListActiveEntriesTx lock that settings row and derive and validate the policy from it rather
+// than using req.Policy; when SettingsID == 0, req.Policy is validated and used directly. When
+// RequireOwner is true, a missing locked user row fails with ErrOwnerNotFound even if the
+// remembered-browser policy is disabled. Order defaults to ListOrderNewestFirst; ListOrderByIDAsc
+// orders active entries by ascending internal numeric row ID before discarding that key. Now is
+// sampled once per attempt after GetRememberedBrowsersByUserIDForUpdate returns so entries
+// expiring during a lock wait are never reported as active (#1169 decision 7, #1170 decisions 2,
+// 6 and 13).
 type ListRequest struct {
 	UserID       int64
 	SettingsID   int64
 	Policy       Policy
 	RequireOwner bool
+	Order        ListOrder
 	Now          func() time.Time
 }
 
@@ -72,6 +91,9 @@ func (r ListRequest) validate() error {
 	}
 	if r.SettingsID < 0 {
 		return errs.Wrap(ErrMissingEligibilityFacts, "settings id must not be negative")
+	}
+	if r.Order != ListOrderNewestFirst && r.Order != ListOrderByIDAsc {
+		return errs.Wrap(ErrMissingEligibilityFacts, "invalid remembered-browser list order")
 	}
 	if r.Now == nil {
 		return errs.Wrap(ErrMissingEligibilityFacts, "clock is required")
@@ -122,11 +144,13 @@ type ForgetAllResult struct {
 }
 
 // ListActiveEntriesTx returns the owner's currently active remembered-browser entries inside tx,
-// ordered newest creation then highest numeric key first, ignoring individual client preferences
-// (#1169 decisions 4 and 7). When req.SettingsID > 0, it locks the settings row and derives the
-// enabled flag and lifetime cap from that locked row rather than req.Policy; req.Now is sampled
-// once after GetRememberedBrowsersByUserIDForUpdate returns so all lock waits have passed before
-// expiry is evaluated.
+// ignoring individual client preferences (#1169 decisions 4 and 7). By default (ListOrderNewestFirst)
+// it preserves newest creation then highest numeric key order; with ListOrderByIDAsc it sorts
+// active entries by ascending internal numeric row ID before discarding that key (#1170 decision
+// 13). When req.SettingsID > 0, it locks the settings row and derives the enabled flag and
+// lifetime cap from that locked row rather than req.Policy; req.Now is sampled once after
+// GetRememberedBrowsersByUserIDForUpdate returns so all lock waits have passed before expiry is
+// evaluated.
 func ListActiveEntriesTx(ctx context.Context, db listDatabase, tx *sql.Tx, req ListRequest) ([]ActiveEntry, error) {
 	if tx == nil {
 		return nil, errs.Wrap(ErrMissingEligibilityFacts, "listing active remembered browsers requires a transaction")
@@ -180,6 +204,25 @@ func ListActiveEntriesTx(ctx context.Context, db listDatabase, tx *sql.Tx, req L
 	}
 
 	active := make([]ActiveEntry, 0, len(rows))
+	if req.Order == ListOrderByIDAsc {
+		type keyedEntry struct {
+			id    int64
+			entry ActiveEntry
+		}
+		keyed := make([]keyedEntry, 0, len(rows))
+		for i := range rows {
+			if entry, ok := EvaluateEntryActive(&rows[i], user, policy, now); ok {
+				keyed = append(keyed, keyedEntry{id: rows[i].ID, entry: entry})
+			}
+		}
+		slices.SortStableFunc(keyed, func(a, b keyedEntry) int {
+			return cmp.Compare(a.id, b.id)
+		})
+		for _, k := range keyed {
+			active = append(active, k.entry)
+		}
+		return active, nil
+	}
 	for i := range rows {
 		if entry, ok := EvaluateEntryActive(&rows[i], user, policy, now); ok {
 			active = append(active, entry)

@@ -3,11 +3,13 @@ package apihandlers
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"net/http"
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 )
 
@@ -57,6 +59,10 @@ func HandleAccountExportGet(database accountExportDatabase, auditLogger AuditLog
 
 		document, err := buildUserExport(r.Context(), database, user, settings, baseURL, time.Now())
 		if err != nil {
+			if errors.Is(err, rememberedbrowser.ErrOwnerNotFound) {
+				writeJSONError(w, "User not found", "NOT_FOUND", http.StatusNotFound)
+				return
+			}
 			writeInternalServerError(w, r, err, "user_id", user.ID)
 			return
 		}

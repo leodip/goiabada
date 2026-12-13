@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -128,6 +129,7 @@ const exportedUserDocument = `{
 	"roles": [],
 	"consents": [],
 	"sessions": [],
+	"rememberedBrowsers": [],
 	"refreshTokens": [],
 	"legalDocumentAcceptances": [],
 	"profilePicture": null,
@@ -221,7 +223,7 @@ func TestBuild_AnEmptyListIsNeverNull(t *testing.T) {
 	var parts map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal(encoded, &parts))
 	for _, list := range []string{"attributes", "groups", "permissions", "roles", "consents", "sessions",
-		"refreshTokens", "legalDocumentAcceptances", "auditEvents"} {
+		"rememberedBrowsers", "refreshTokens", "legalDocumentAcceptances", "auditEvents"} {
 		assert.JSONEq(t, `[]`, string(parts[list]), list)
 	}
 	assert.JSONEq(t, `null`, string(parts["profilePicture"]))
@@ -594,4 +596,52 @@ func TestBuild_StripsInitiatingUserIDFromRememberedBrowserForgottenAndPreservesO
 			require.Error(t, err, "details %q must fail closed", badDetails)
 		}
 	})
+}
+
+// Exported remembered browsers carry only the five display fields (omitting managementId), preserve
+// the trusted projection's ascending numeric ID order, normalize timestamps to UTC, keep nil
+// lastUsedAt as explicit null, and leave formatVersion at 1 (#1170 decisions 6 and 13).
+func TestBuild_IncludesRememberedBrowsersWithFiveDisplayFieldsAndPreservesOrder(t *testing.T) {
+	saoPaulo := time.FixedZone("BRT", -3*60*60)
+	lastUsed := time.Date(2026, 11, 4, 15, 30, 0, 0, saoPaulo) // 18:30:00Z
+	parts := Parts{
+		RememberedBrowsers: []rememberedbrowser.ActiveEntry{
+			{
+				ManagementID: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+				BrowserName:  "Chrome 131",
+				BrowserOS:    "macOS",
+				CreatedAt:    time.Date(2026, 11, 3, 12, 0, 0, 500_000_000, saoPaulo), // 15:00:00.5Z (newer)
+				LastUsedAt:   &lastUsed,
+				ExpiresAt:    time.Date(2026, 12, 3, 15, 0, 0, 500_000_000, time.UTC),
+			},
+			{
+				ManagementID: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+				BrowserName:  "Firefox 132",
+				BrowserOS:    "Linux",
+				CreatedAt:    time.Date(2026, 11, 1, 8, 0, 0, 0, time.UTC), // older, second in input order
+				LastUsedAt:   nil,
+				ExpiresAt:    time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC),
+			},
+		},
+	}
+
+	document, err := Build(exportedUser(), parts, "https://auth.example.com", time.Date(2026, 11, 5, 9, 30, 0, 0, time.UTC))
+	require.NoError(t, err)
+
+	encoded, err := json.Marshal(document)
+	require.NoError(t, err)
+	var fields map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(encoded, &fields))
+
+	assert.JSONEq(t, `1`, string(fields["formatVersion"]))
+	assert.JSONEq(t, `[
+		{"browserName": "Chrome 131", "browserOS": "macOS", "createdAt": "2026-11-03T15:00:00.5Z",
+			"lastUsedAt": "2026-11-04T18:30:00Z", "expiresAt": "2026-12-03T15:00:00.5Z"},
+		{"browserName": "Firefox 132", "browserOS": "Linux", "createdAt": "2026-11-01T08:00:00Z",
+			"lastUsedAt": null, "expiresAt": "2026-12-01T08:00:00Z"}
+	]`, string(fields["rememberedBrowsers"]))
+	body := string(encoded)
+	assert.NotContains(t, body, "managementId")
+	assert.NotContains(t, body, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+	assert.NotContains(t, body, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
 }

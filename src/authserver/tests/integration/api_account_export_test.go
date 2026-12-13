@@ -265,9 +265,15 @@ func comparableExport(t *testing.T, document []byte) string {
 // is written, naming the user as the user and as who asked.
 func TestAPIAccountExport_AFreshSignInDownloadsTheUsersOwnDocument(t *testing.T) {
 	requireDatabaseAuditLogs(t)
+	changeSettings(t, func(settings *record.Settings) {
+		settings.RememberBrowserEnabled = true
+		settings.RememberBrowserLifetimeDays = 30
+	})
 	adminToken, _ := createAdminClientWithToken(t)
 	administratorToken, administrator := createUserAccessTokenWithScope(t, "openid authserver:manage-users authserver:manage-settings")
 	user := consoleSignInUser(t, "en")
+	otpSecret := giveAuthenticator(t, user)
+	foreignUser, _ := newExportedUser(t)
 	ctx := context.Background()
 	suffix := strings.ToLower(fake.LetterN(8))
 	resource := createTestResource(t, "own-export-res-"+suffix, "Own export resource")
@@ -297,8 +303,57 @@ func TestAPIAccountExport_AFreshSignInDownloadsTheUsersOwnDocument(t *testing.T)
 	t.Cleanup(func() { _ = database.DeleteGroup(context.Background(), nil, group.ID) })
 	require.NoError(t, database.CreateGroupRole(ctx, nil, &record.GroupRole{GroupID: group.ID, RoleID: groupRole.ID}))
 	require.NoError(t, database.CreateUserGroup(ctx, nil, &record.UserGroup{UserID: user.ID, GroupID: group.ID}))
-	signedIn := signInOn(t, createHTTPClient(t), consoleSignInClient(t), user, nil, nil)
+	signedIn := signInOn(t, createHTTPClient(t), consoleSignInClient(t), user, func() string { return otptest.Code(t, otpSecret, time.Now()) }, nil)
 	require.True(t, signedIn.askedPassword)
+	require.True(t, signedIn.askedCode)
+
+	// Seed three active remembered browsers with creation times out of insertion order and a tie
+	// (ownRow1 and ownRow3), plus expired, invalidated, foreign and deleted rows (#1170 decisions
+	// 6 and 13).
+	// Insertion (ascending numeric ID) order: ownRow1, ownRow2, ownRow3.
+	// Management API (created_at DESC, id DESC) order: ownRow2 (3h), ownRow3 (2h, higher ID), ownRow1 (2h, lower ID).
+	baseTime := time.Now().UTC().Truncate(time.Second).Add(-8 * time.Hour)
+	ownRow1 := seedRememberedBrowserEntry(t, user, "OwnRowOneTieLow", "Linux",
+		baseTime.Add(2*time.Hour), baseTime.Add(2*time.Hour).Add(20*24*time.Hour),
+		sql.NullTime{}, user.AuthStateGeneration, user.OTPConfigGeneration)
+	ownRow2 := seedRememberedBrowserEntry(t, user, "OwnRowTwoNewest", "macOS",
+		baseTime.Add(3*time.Hour), baseTime.Add(3*time.Hour).Add(25*24*time.Hour),
+		sql.NullTime{Time: baseTime.Add(210 * time.Minute), Valid: true},
+		user.AuthStateGeneration, user.OTPConfigGeneration)
+	ownRow3 := seedRememberedBrowserEntry(t, user, "OwnRowThreeTieHigh", "Android",
+		baseTime.Add(2*time.Hour), baseTime.Add(2*time.Hour).Add(22*24*time.Hour),
+		sql.NullTime{}, user.AuthStateGeneration, user.OTPConfigGeneration)
+	require.Less(t, ownRow1.ID, ownRow2.ID)
+	require.Less(t, ownRow2.ID, ownRow3.ID)
+
+	seedRememberedBrowserEntry(t, user, "OwnExpired", "Linux",
+		baseTime, time.Now().UTC().Add(-time.Minute), sql.NullTime{},
+		user.AuthStateGeneration, user.OTPConfigGeneration)
+	seedRememberedBrowserEntry(t, user, "OwnStaleGen", "Windows",
+		baseTime.Add(time.Hour), baseTime.Add(10*24*time.Hour), sql.NullTime{},
+		user.AuthStateGeneration+1, user.OTPConfigGeneration)
+	seedRememberedBrowserEntry(t, foreignUser, "OwnForeign", "iOS",
+		baseTime.Add(time.Hour), baseTime.Add(10*24*time.Hour), sql.NullTime{},
+		foreignUser.AuthStateGeneration, foreignUser.OTPConfigGeneration)
+	ownDeleted := seedRememberedBrowserEntry(t, user, "OwnDeleted", "macOS",
+		baseTime.Add(time.Hour), baseTime.Add(10*24*time.Hour), sql.NullTime{},
+		user.AuthStateGeneration, user.OTPConfigGeneration)
+	ownDeletedOK, err := database.DeleteRememberedBrowserByUserIDAndManagementID(ctx, nil, user.ID, ownDeleted.ManagementID)
+	require.NoError(t, err)
+	require.True(t, ownDeletedOK)
+
+	const ownInitiatingUserIDSentinel = int64(876543219)
+	ownReplacementAudit := &record.AuditLog{
+		AuditEvent: audit.EventRememberedBrowserForgotten,
+		RequestID:  "own-export-rb-replace-" + fake.LetterN(8),
+		Details: fmt.Sprintf(
+			`{"actor_source":"sign_in","affected_count":1,"client_id":100,"initiating_user_id":%d,"reason":"replaced","user_id":%d}`,
+			ownInitiatingUserIDSentinel, user.ID,
+		),
+		UserID: sql.NullInt64{Int64: user.ID, Valid: true},
+	}
+	require.NoError(t, database.CreateAuditLog(ctx, nil, ownReplacementAudit))
+
 	byAdministrator := enableUser(t, administratorToken, user.ID)
 	// The sign-in's own rows are in before either download, so the two list the same ones.
 	require.Eventually(t, func() bool {
@@ -330,7 +385,8 @@ func TestAPIAccountExport_AFreshSignInDownloadsTheUsersOwnDocument(t *testing.T)
 		Groups      []struct {
 			Roles json.RawMessage `json:"roles"`
 		} `json:"groups"`
-		AuditEvents []json.RawMessage `json:"auditEvents"`
+		RememberedBrowsers json.RawMessage   `json:"rememberedBrowsers"`
+		AuditEvents        []json.RawMessage `json:"auditEvents"`
 	}
 	require.NoError(t, json.Unmarshal(answer.document(t), &document))
 	assert.WithinRange(t, document.ExportedAt, before.Add(-time.Minute), after.Add(time.Minute))
@@ -347,18 +403,81 @@ func TestAPIAccountExport_AFreshSignInDownloadsTheUsersOwnDocument(t *testing.T)
 	assert.Equal(t, fmt.Sprintf(`attachment; filename="user-%d-%s.json"`, user.ID, document.ExportedAt.UTC().Format("2006-01-02")),
 		answer.header.Get("Content-Disposition"))
 
+	// Independently expected 5-field remembered browsers in ascending numeric row ID order.
+	var exportedBrowsers []map[string]any
+	require.NoError(t, json.Unmarshal(document.RememberedBrowsers, &exportedBrowsers))
+	require.Len(t, exportedBrowsers, 3)
+	for _, item := range exportedBrowsers {
+		assertExactExportedRememberedBrowserKeys(t, item)
+	}
+	assert.JSONEq(t, fmt.Sprintf(`[
+		{"browserName": "OwnRowOneTieLow", "browserOS": "Linux", "createdAt": %s, "lastUsedAt": null, "expiresAt": %s},
+		{"browserName": "OwnRowTwoNewest", "browserOS": "macOS", "createdAt": %s, "lastUsedAt": %s, "expiresAt": %s},
+		{"browserName": "OwnRowThreeTieHigh", "browserOS": "Android", "createdAt": %s, "lastUsedAt": null, "expiresAt": %s}
+	]`,
+		jsonInstant(baseTime.Add(2*time.Hour)), jsonInstant(baseTime.Add(2*time.Hour).Add(20*24*time.Hour)),
+		jsonInstant(baseTime.Add(3*time.Hour)), jsonInstant(baseTime.Add(210*time.Minute)), jsonInstant(baseTime.Add(3*time.Hour).Add(25*24*time.Hour)),
+		jsonInstant(baseTime.Add(2*time.Hour)), jsonInstant(baseTime.Add(2*time.Hour).Add(22*24*time.Hour)),
+	), string(document.RememberedBrowsers))
+
+	// Verify the Account management list endpoint returns the same three active entries in 6-field
+	// newest-first then highest-ID order: ownRow2, ownRow3, ownRow1.
+	acctMgmtResp := makeAPIRequest(t, http.MethodGet, appConfig.AuthServer.BaseURL+"/api/v1/account/remembered-browsers", signedIn.accessToken(t), nil)
+	defer func() { _ = acctMgmtResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, acctMgmtResp.StatusCode)
+	acctMgmtItems := decodeRememberedBrowsersWire(t, acctMgmtResp)
+	require.Len(t, acctMgmtItems, 3)
+	for _, item := range acctMgmtItems {
+		assertExactRememberedBrowserKeys(t, item)
+	}
+	assert.Equal(t, []any{"OwnRowTwoNewest", "OwnRowThreeTieHigh", "OwnRowOneTieLow"},
+		[]any{acctMgmtItems[0]["browserName"], acctMgmtItems[1]["browserName"], acctMgmtItems[2]["browserName"]})
+	assert.Equal(t, []any{ownRow2.ManagementID, ownRow3.ManagementID, ownRow1.ManagementID},
+		[]any{acctMgmtItems[0]["managementId"], acctMgmtItems[1]["managementId"], acctMgmtItems[2]["managementId"]})
+
 	var marked []json.RawMessage
+	var replacementFound bool
 	for _, raw := range document.AuditEvents {
-		var entry struct{ ID int64 }
+		var entry struct {
+			ID        int64  `json:"id"`
+			RequestID string `json:"requestId"`
+			Details   string `json:"details"`
+		}
 		require.NoError(t, json.Unmarshal(raw, &entry))
 		if entry.ID == byAdministrator.ID {
 			marked = append(marked, raw)
 		}
+		if entry.RequestID == ownReplacementAudit.RequestID {
+			replacementFound = true
+			var details map[string]any
+			require.NoError(t, json.Unmarshal([]byte(entry.Details), &details))
+			gotKeys := make([]string, 0, len(details))
+			for k := range details {
+				gotKeys = append(gotKeys, k)
+			}
+			assert.ElementsMatch(t, []string{"actor_source", "affected_count", "client_id", "reason", "user_id"}, gotKeys)
+		}
 	}
+	require.True(t, replacementFound, "replacement audit event must appear with initiating_user_id stripped")
 	require.Len(t, marked, 1, "the administrator's change is in the user's copy")
 	assert.JSONEq(t, expectedAuditEvent(byAdministrator, fmt.Sprintf(`{"user_id":%d}`, user.ID), fmt.Sprint(user.ID), "null", true),
 		string(marked[0]))
-	assert.NotContains(t, string(answer.document(t)), administrator.Subject, "the administrator is named nowhere")
+	ownDocText := string(answer.document(t))
+	for _, forbidden := range []string{
+		administrator.Subject,
+		"managementId",
+		ownRow1.ManagementID,
+		ownRow2.ManagementID,
+		ownRow3.ManagementID,
+		"OwnExpired",
+		"OwnStaleGen",
+		"OwnForeign",
+		"OwnDeleted",
+		"initiating_user_id",
+		fmt.Sprint(ownInitiatingUserIDSentinel),
+	} {
+		assert.NotContains(t, ownDocText, forbidden)
+	}
 
 	events := assertOwnExportEvents(t, user.ID, 1)
 	assert.Equal(t, "exported_own_user_data", events[0].AuditEvent, "the stored event name")

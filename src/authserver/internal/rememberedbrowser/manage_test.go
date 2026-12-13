@@ -33,6 +33,7 @@ func TestListActiveEntries_ValidationAndDisabledPolicy(t *testing.T) {
 		{"zero user id", ListRequest{UserID: 0, Policy: Policy{Enabled: true, LifetimeDays: 30}, Now: now}, ErrMissingEligibilityFacts},
 		{"negative user id", ListRequest{UserID: -1, Policy: Policy{Enabled: true, LifetimeDays: 30}, Now: now}, ErrMissingEligibilityFacts},
 		{"negative settings id", ListRequest{UserID: 1, SettingsID: -1, Policy: Policy{Enabled: true, LifetimeDays: 30}, Now: now}, ErrMissingEligibilityFacts},
+		{"invalid list order", ListRequest{UserID: 1, Order: ListOrder(99), Policy: Policy{Enabled: true, LifetimeDays: 30}, Now: now}, ErrMissingEligibilityFacts},
 		{"nil clock", ListRequest{UserID: 1, Policy: Policy{Enabled: true, LifetimeDays: 30}}, ErrMissingEligibilityFacts},
 		{"invalid lifetime 0", ListRequest{UserID: 1, Policy: Policy{Enabled: true, LifetimeDays: 0}, Now: now}, ErrInvalidPolicy},
 		{"invalid lifetime 91", ListRequest{UserID: 1, Policy: Policy{Enabled: true, LifetimeDays: 91}, Now: now}, ErrInvalidPolicy},
@@ -344,6 +345,82 @@ func TestListActiveEntriesTx_LockOrderIneligibleUserAndRetryIsolation(t *testing
 		assert.Equal(t, 2, sampleIdx, "clock must be sampled once per attempt")
 		assert.NotNil(t, entries)
 		assert.Empty(t, entries, "attempt 2 reaching exact expiry must return empty rather than attempt 1's active row")
+	})
+
+	t.Run("ListOrderByIDAsc sorts active entries by ascending internal numeric ID independently of creation order", func(t *testing.T) {
+		t.Parallel()
+		tx := new(sql.Tx)
+		db := datamocks.NewDatabase(t)
+		user := testEligibleUser(7)
+		base := now.Add(-6 * time.Hour)
+		// Rows returned in newest-first SQL order (created_at DESC, id DESC):
+		// ID 10 (newest), ID 30 (tied, higher ID), ID 20 (tied, lower ID), ID 25 (oldest).
+		// Neither newest-first (10, 30, 20, 25) nor its reverse (25, 20, 30, 10) matches
+		// ascending numeric ID order (10, 20, 25, 30).
+		rows := []record.RememberedBrowser{
+			{
+				ID: 10, UserID: 7, ManagementID: testCanonicalManagementID('1'),
+				BrowserName: "ID10-Newest", BrowserOS: "Linux",
+				CreatedAt: base.Add(3 * time.Hour), ExpiresAt: now.Add(10 * 24 * time.Hour),
+				AuthStateGeneration: user.AuthStateGeneration, OTPConfigGeneration: user.OTPConfigGeneration,
+			},
+			{
+				ID: 30, UserID: 7, ManagementID: testCanonicalManagementID('3'),
+				BrowserName: "ID30-TieHigh", BrowserOS: "iOS",
+				CreatedAt: base.Add(2 * time.Hour), ExpiresAt: now.Add(10 * 24 * time.Hour),
+				AuthStateGeneration: user.AuthStateGeneration, OTPConfigGeneration: user.OTPConfigGeneration,
+			},
+			{
+				ID: 20, UserID: 7, ManagementID: testCanonicalManagementID('2'),
+				BrowserName: "ID20-TieLow", BrowserOS: "macOS",
+				CreatedAt: base.Add(2 * time.Hour), ExpiresAt: now.Add(10 * 24 * time.Hour),
+				AuthStateGeneration: user.AuthStateGeneration, OTPConfigGeneration: user.OTPConfigGeneration,
+			},
+			{
+				ID: 25, UserID: 7, ManagementID: testCanonicalManagementID('4'),
+				BrowserName: "ID25-Oldest", BrowserOS: "Windows",
+				CreatedAt: base.Add(1 * time.Hour), ExpiresAt: now.Add(10 * 24 * time.Hour),
+				AuthStateGeneration: user.AuthStateGeneration, OTPConfigGeneration: user.OTPConfigGeneration,
+			},
+			{
+				ID: 5, UserID: 7, ManagementID: testCanonicalManagementID('5'),
+				BrowserName: "ID5-Expired", BrowserOS: "Linux",
+				CreatedAt: base, ExpiresAt: now.Add(-time.Second),
+				AuthStateGeneration: user.AuthStateGeneration, OTPConfigGeneration: user.OTPConfigGeneration,
+			},
+		}
+
+		db.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(7)).Return(user, nil).Once()
+		db.EXPECT().GetRememberedBrowsersByUserIDForUpdate(ctx, tx, int64(7)).Return(rows, nil).Once()
+
+		entries, err := ListActiveEntriesTx(ctx, db, tx, ListRequest{
+			UserID: 7,
+			Policy: policy,
+			Order:  ListOrderByIDAsc,
+			Now:    fixedClock(now),
+		})
+		require.NoError(t, err)
+		require.Len(t, entries, 4)
+		assert.Equal(t,
+			[]string{"ID10-Newest", "ID20-TieLow", "ID25-Oldest", "ID30-TieHigh"},
+			[]string{entries[0].BrowserName, entries[1].BrowserName, entries[2].BrowserName, entries[3].BrowserName},
+		)
+
+		// Default ListOrderNewestFirst preserves the newest-first input order.
+		dbDefault := datamocks.NewDatabase(t)
+		dbDefault.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(7)).Return(user, nil).Once()
+		dbDefault.EXPECT().GetRememberedBrowsersByUserIDForUpdate(ctx, tx, int64(7)).Return(rows, nil).Once()
+		defaultEntries, err := ListActiveEntriesTx(ctx, dbDefault, tx, ListRequest{
+			UserID: 7,
+			Policy: policy,
+			Now:    fixedClock(now),
+		})
+		require.NoError(t, err)
+		require.Len(t, defaultEntries, 4)
+		assert.Equal(t,
+			[]string{"ID10-Newest", "ID30-TieHigh", "ID20-TieLow", "ID25-Oldest"},
+			[]string{defaultEntries[0].BrowserName, defaultEntries[1].BrowserName, defaultEntries[2].BrowserName, defaultEntries[3].BrowserName},
+		)
 	})
 }
 

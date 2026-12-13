@@ -15,6 +15,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/apimapping"
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/hashutil"
@@ -27,10 +28,15 @@ const FormatVersion = 1
 // Parts is what the admin API reads about the user beside the profile, each entry as the matching
 // read answers it: GET /api/v1/admin/users/{id}/attributes, a group as /groups answers it with the
 // group's own attributes, permissions and roles, /permissions, the roles held directly, /consents,
-// the live sessions of /sessions, and /legal-document-acceptances. ProfilePicture is the stored
-// picture, nil when the user has none. RefreshTokens is every refresh token row the auth server
-// holds for the user, with what its entry is read from. AuditEvents is every audit row about the
-// user or made by them, as stored. The reads promise no order; Build gives every list one.
+// the live sessions of /sessions, the active remembered browsers of /remembered-browsers, and
+// /legal-document-acceptances. RememberedBrowsers is read through
+// rememberedbrowser.ListActiveEntries with ListOrderByIDAsc so it arrives in ascending internal
+// numeric row id order with the numeric key already discarded; Build projects each entry to the
+// five display fields only (omitting managementId; #1170 decisions 6 and 13) and preserves that
+// order. ProfilePicture is the stored picture, nil when the user has none. RefreshTokens is every
+// refresh token row the auth server holds for the user, with what its entry is read from.
+// AuditEvents is every audit row about the user or made by them, as stored. All other reads
+// promise no order; Build gives every other list ascending id order.
 type Parts struct {
 	Attributes               []api.UserAttributeResponse
 	Groups                   []Group
@@ -38,6 +44,7 @@ type Parts struct {
 	Roles                    []record.Role
 	Consents                 []api.UserConsentResponse
 	Sessions                 []api.UserSessionDetailResponse
+	RememberedBrowsers       []rememberedbrowser.ActiveEntry
 	LegalDocumentAcceptances []api.LegalDocumentAcceptanceResponse
 	ProfilePicture           *record.UserProfilePicture
 	RefreshTokens            []RefreshToken
@@ -76,12 +83,17 @@ type RefreshToken struct {
 // include-in-ID-token and include-in-access-token flags are both off reaches no app: it is an
 // administrators' own note about the person, and is left out (#782 decision 8); groups,
 // permissions and roles are kept in full, each role carrying only its identifier, description and
-// permissions (#1116 decision 24). Every list is in id order, oldest first, a
-// group's attributes, permissions and roles and each role's permissions too, so two exports of one
-// person compare line by line (#781 decision 3). Every list is [] rather than null when it is empty,
-// so a reader never tells "none" from "not read". The audit events name no other person who acted on
-// the user (decision 2); a row that cannot be read well enough to strip them is an error, and no
-// document.
+// permissions (#1116 decision 24). Active remembered browsers are the other intentional exception
+// to matching the Admin API entry: unlike GET /api/v1/admin/users/{id}/remembered-browsers, each
+// exported entry carries only the five display fields (browserName, browserOS, createdAt,
+// lastUsedAt and expiresAt) without managementId or the internal numeric row id, and preserves the
+// ascending internal numeric row id order produced inside the trusted projection before the key is
+// discarded (#1170 decisions 6 and 13). Every list is in ascending numeric id order, oldest first,
+// a group's attributes, permissions and roles and each role's permissions too, so two exports of
+// one person compare line by line (#781 decision 3, #1170 decision 13). Every list is [] rather
+// than null when it is empty, so a reader never tells "none" from "not read". The audit events
+// name no other person who acted on the user (decision 2); a row that cannot be read well enough
+// to strip them is an error, and no document.
 func Build(user *record.User, parts Parts, issuer string, exportedAt time.Time) (api.UserExportResponse, error) {
 	events, err := auditEvents(user.ID, parts.AuditEvents)
 	if err != nil {
@@ -124,14 +136,15 @@ func Build(user *record.User, parts Parts, issuer string, exportedAt time.Time) 
 			// lowercase and trimmed, which is the form the digest is taken of.
 			EmailDigest: hashutil.HashString(user.Email),
 		},
-		User:          *apimapping.ToUserResponseAt(user, exportedAt),
-		Attributes:    attributes,
-		Groups:        groups,
-		Permissions:   inIDOrder(parts.Permissions, permissionID),
-		Roles:         exportRoles(parts.Roles),
-		Consents:      inIDOrder(parts.Consents, func(c api.UserConsentResponse) int64 { return c.ID }),
-		Sessions:      inIDOrder(parts.Sessions, func(s api.UserSessionDetailResponse) int64 { return s.ID }),
-		RefreshTokens: refreshTokens(parts.RefreshTokens),
+		User:               *apimapping.ToUserResponseAt(user, exportedAt),
+		Attributes:         attributes,
+		Groups:             groups,
+		Permissions:        inIDOrder(parts.Permissions, permissionID),
+		Roles:              exportRoles(parts.Roles),
+		Consents:           inIDOrder(parts.Consents, func(c api.UserConsentResponse) int64 { return c.ID }),
+		Sessions:           inIDOrder(parts.Sessions, func(s api.UserSessionDetailResponse) int64 { return s.ID }),
+		RememberedBrowsers: apimapping.ToUserExportRememberedBrowserResponses(parts.RememberedBrowsers),
+		RefreshTokens:      refreshTokens(parts.RefreshTokens),
 		LegalDocumentAcceptances: inIDOrder(parts.LegalDocumentAcceptances,
 			func(a api.LegalDocumentAcceptanceResponse) int64 { return a.ID }),
 		ProfilePicture: picture,
