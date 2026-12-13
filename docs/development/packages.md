@@ -448,7 +448,11 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   handlers answering post-rollback in-transaction refusals match middleware responses (#42, #435,
   #1170 decision 3)
 - `internal/revocation/` - The revocation operations, their results, reason constants and audit
-  helpers, including `RevokeOnAuthCodeReuseTx` (which ends only the replayed code's grant, taking no
+  helpers, including `RevokeUserAuthState` / `RevokeUserAuthStateTx` (which advance
+  `auth_state_generation`, purge the user's remembered browsers via
+  `DeleteRememberedBrowsersByUserID` under the user row lock before session work and return
+  `ForgottenRememberedBrowserCount` for post-commit auditing, #1170 decision 4, then sweep sessions,
+  codes and refresh tokens), `RevokeOnAuthCodeReuseTx` (which ends only the replayed code's grant, taking no
   session row and sending no logout token; #949 decisions 1 and 7), `RevokeGrantTx` (ending one
   grant at its client's request at `/auth/revoke`, #676), and `RevokePasswordGrants` (ending every
   live password-grant grant of a user across every client under `ReasonTwoFactorEnabled`, with
@@ -477,7 +481,10 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   the manage permission's, taken after it, where the Admin API's grant saves take that row first and
   never the user's, so a save and a recovery can deadlock, as they do on MySQL, and
   `RunInTransaction` reruns the one the engine rolls back (#301), and the audit events after the
-  commit naming the command under `command`. The command in `cmd/goiabada-authserver` parses,
+  commit naming the command under `command`. User-scoped recoveries also purge the user's remembered
+  browsers in the same transaction (before `otpcredential.RemoveTx` lowers sessions when removing an
+  enrolled authenticator) and emit at most one `remembered_browser_forgotten` (`recovery_command`)
+  summary after commit (#1170 decisions 4 and 12). The command in `cmd/goiabada-authserver` parses,
   refuses a schema other than its head, and prints; the data tier runs `Run` on every engine (#498)
 - `internal/reqctx/` - The eleven request-scoped values (settings, session identifier and that
   session's user, bearer token, validated token, the credential reservation a failures-only rate-limit tier holds, the

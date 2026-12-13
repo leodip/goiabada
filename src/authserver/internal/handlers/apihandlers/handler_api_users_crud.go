@@ -25,6 +25,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/revocation"
 	"github.com/leodip/goiabada/authserver/internal/usercreation"
@@ -264,6 +265,13 @@ func HandleUserPasswordPut(
 		})
 		revocation.LogRevokedUserAuthState(r.Context(), auditLogger, user.ID,
 			revocation.ReasonAdminPasswordSet, loggedInUser, result)
+		rememberedbrowser.LogOwnerForgotten(r.Context(), auditLogger, rememberedbrowser.OwnerForgottenAudit{
+			UserID:        user.ID,
+			Reason:        audit.RememberedBrowserReasonAdminPasswordSet,
+			AffectedCount: result.ForgottenRememberedBrowserCount,
+			ActorSource:   adminActorSource(r),
+			LoggedInUser:  loggedInUser,
+		})
 		logoutTokens.Send(r.Context(), settings.Issuer, result.LogoutDeliveries)
 
 		// Get the updated user to return
@@ -917,6 +925,13 @@ func HandleUserEnabledPut(
 		if transitioned {
 			revocation.LogRevokedUserAuthState(r.Context(), auditLogger, userID,
 				revocation.ReasonAccountDisabled, loggedInUser, result)
+			rememberedbrowser.LogOwnerForgotten(r.Context(), auditLogger, rememberedbrowser.OwnerForgottenAudit{
+				UserID:        userID,
+				Reason:        audit.RememberedBrowserReasonAccountDisabled,
+				AffectedCount: result.ForgottenRememberedBrowserCount,
+				ActorSource:   adminActorSource(r),
+				LoggedInUser:  loggedInUser,
+			})
 			logoutTokens.Send(r.Context(), settings.Issuer, result.LogoutDeliveries)
 		}
 

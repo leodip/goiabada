@@ -109,6 +109,8 @@ func TestRevokeUserAuthState_PreservingASession(t *testing.T) {
 
 	db.On("IncrementUserAuthStateGeneration", mock.Anything, revokeTx, revokeUserID).
 		Return(revokeNewGeneration, nil).Once()
+	db.On("DeleteRememberedBrowsersByUserID", mock.Anything, revokeTx, revokeUserID).
+		Return(int64(2), nil).Once()
 
 	// The sid-scoped query, which is the ONLY thing that can identify token 2 as belonging
 	// to the preserved session. It matches codes.session_identifier, so it returns both the
@@ -151,6 +153,7 @@ func TestRevokeUserAuthState_PreservingASession(t *testing.T) {
 	assert.Equal(t, revokeKeepSid, result.PreservedSessionIdentifier)
 	assert.Equal(t, revokeOldGeneration, result.OldGeneration)
 	assert.Equal(t, revokeNewGeneration, result.NewGeneration)
+	assert.Equal(t, int64(2), result.ForgottenRememberedBrowserCount)
 
 	// The tokens the sweep touched carry Revoked, and the preserved ones do not.
 	assert.False(t, tokens[0].Revoked, "rt-keep-session must survive")
@@ -189,6 +192,8 @@ func TestRevokeUserAuthState_PreservingASessionCarriesRetiredTokensOver(t *testi
 
 	db.On("IncrementUserAuthStateGeneration", mock.Anything, revokeTx, revokeUserID).
 		Return(revokeNewGeneration, nil).Once()
+	db.On("DeleteRememberedBrowsersByUserID", mock.Anything, revokeTx, revokeUserID).
+		Return(int64(0), nil).Once()
 	db.On("GetUserSessionsByUserID", mock.Anything, revokeTx, revokeUserID).
 		Return(revocationSessions(), nil).Once()
 	db.On("PromoteUserSessionGeneration", mock.Anything, revokeTx, int64(100), revokeNewGeneration).
@@ -223,6 +228,8 @@ func TestRevokeUserAuthState_RevokingEverything(t *testing.T) {
 
 	db.On("IncrementUserAuthStateGeneration", mock.Anything, revokeTx, revokeUserID).
 		Return(revokeNewGeneration, nil).Once()
+	db.On("DeleteRememberedBrowsersByUserID", mock.Anything, revokeTx, revokeUserID).
+		Return(int64(2), nil).Once()
 	db.On("GetRefreshTokensByUserID", mock.Anything, revokeTx, revokeUserID).
 		Return(tokens, nil).Once()
 
@@ -253,6 +260,7 @@ func TestRevokeUserAuthState_RevokingEverything(t *testing.T) {
 	assert.Empty(t, result.PreservedSessionIdentifier)
 	assert.Equal(t, revokeOldGeneration, result.OldGeneration)
 	assert.Equal(t, revokeNewGeneration, result.NewGeneration)
+	assert.Equal(t, int64(2), result.ForgottenRememberedBrowserCount)
 
 	// Nothing promoted, and no sid-scoped query issued at all. The second is enforced by the
 	// strict mock: no GetRefreshTokensBySessionIdentifier expectation is registered, so a
@@ -329,6 +337,7 @@ func TestRevokeUserAuthState_OldGenerationIsDerivedFromTheIncrement(t *testing.T
 	db := datamocks.NewDatabase(t)
 
 	db.On("IncrementUserAuthStateGeneration", mock.Anything, revokeTx, revokeUserID).Return(int64(9), nil).Once()
+	db.On("DeleteRememberedBrowsersByUserID", mock.Anything, revokeTx, revokeUserID).Return(int64(0), nil).Once()
 	db.On("GetRefreshTokensByUserID", mock.Anything, revokeTx, revokeUserID).
 		Return([]*record.RefreshToken{}, nil).Once()
 	db.On("PromoteRefreshTokenGenerations", mock.Anything, revokeTx, []int64{}, int64(9)).Return(nil).Once()
@@ -379,6 +388,8 @@ func TestRevokeUserAuthState_ChildCommittedBetweenTheDiscoveryQueries(t *testing
 
 	db.On("IncrementUserAuthStateGeneration", mock.Anything, revokeTx, revokeUserID).
 		Return(revokeNewGeneration, nil).Once()
+	db.On("DeleteRememberedBrowsersByUserID", mock.Anything, revokeTx, revokeUserID).
+		Return(int64(0), nil).Once()
 	db.On("GetRefreshTokensByUserID", mock.Anything, revokeTx, revokeUserID).
 		Return([]*record.RefreshToken{parent}, nil).Once()
 	db.On("GetRefreshTokensBySessionIdentifier", mock.Anything, revokeTx, revokeKeepSid).
@@ -437,6 +448,8 @@ func TestRevokeUserAuthState_PreservedSessionAlreadyReaped(t *testing.T) {
 
 	db.On("IncrementUserAuthStateGeneration", mock.Anything, revokeTx, revokeUserID).
 		Return(revokeNewGeneration, nil).Once()
+	db.On("DeleteRememberedBrowsersByUserID", mock.Anything, revokeTx, revokeUserID).
+		Return(int64(0), nil).Once()
 	db.On("GetRefreshTokensBySessionIdentifier", mock.Anything, revokeTx, revokeKeepSid).
 		Return([]*record.RefreshToken{offline}, nil).Once()
 	db.On("GetRefreshTokensByUserID", mock.Anything, revokeTx, revokeUserID).
@@ -1198,6 +1211,8 @@ func TestRevokeUserAuthState_TakesTheSessionRowsBeforeTheTokenSweep(t *testing.T
 
 		db.On("IncrementUserAuthStateGeneration", mock.Anything, revokeTx, revokeUserID).
 			Return(revokeNewGeneration, nil).Once()
+		db.On("DeleteRememberedBrowsersByUserID", mock.Anything, revokeTx, revokeUserID).
+			Return(int64(2), nil).Once()
 		db.On("GetUserSessionsByUserID", mock.Anything, revokeTx, revokeUserID).Return([]record.UserSession{
 			{ID: 10, SessionIdentifier: revokeKeepSid},
 			{ID: 20, SessionIdentifier: revokeOtherSid},
@@ -1220,6 +1235,7 @@ func TestRevokeUserAuthState_TakesTheSessionRowsBeforeTheTokenSweep(t *testing.T
 		assert.Equal(t, []string{"rt-1"}, result.RevokedRefreshTokenJTIs)
 		assert.Equal(t, []string{
 			"IncrementUserAuthStateGeneration",
+			"DeleteRememberedBrowsersByUserID",
 			"GetUserSessionsByUserID",
 			"PromoteUserSessionGeneration",
 			"DeleteUserSession",
@@ -1228,7 +1244,7 @@ func TestRevokeUserAuthState_TakesTheSessionRowsBeforeTheTokenSweep(t *testing.T
 			"UpdateRefreshToken",
 			"PromoteRefreshTokenGenerations",
 		}, methodOrder(db),
-			"the session writes must precede both refresh-token reads, under the increment")
+			"remembered browsers must be purged under the owner lock before session work and both refresh-token reads")
 	})
 
 	t.Run("several sessions are taken in ascending id order", func(t *testing.T) {
@@ -1236,6 +1252,8 @@ func TestRevokeUserAuthState_TakesTheSessionRowsBeforeTheTokenSweep(t *testing.T
 
 		db.On("IncrementUserAuthStateGeneration", mock.Anything, revokeTx, revokeUserID).
 			Return(revokeNewGeneration, nil).Once()
+		db.On("DeleteRememberedBrowsersByUserID", mock.Anything, revokeTx, revokeUserID).
+			Return(int64(0), nil).Once()
 		// The order the engine chose to return them in. GetUserSessionsByUserID carries no
 		// ORDER BY, so this is a shape it really can produce.
 		db.On("GetUserSessionsByUserID", mock.Anything, revokeTx, revokeUserID).Return([]record.UserSession{
@@ -1542,6 +1560,8 @@ func TestRevokeUserAuthStateTx(t *testing.T) {
 		db.On("IncrementUserAuthStateGeneration", mock.Anything, revokeTx, revokeUserID).
 			Run(func(mock.Arguments) { order = append(order, "sweep") }).
 			Return(revokeNewGeneration, nil).Once()
+		db.On("DeleteRememberedBrowsersByUserID", mock.Anything, revokeTx, revokeUserID).
+			Return(int64(2), nil).Once()
 		db.On("GetUserSessionsByUserID", mock.Anything, revokeTx, revokeUserID).
 			Return([]record.UserSession{}, nil).Once()
 		db.On("GetRefreshTokensByUserID", mock.Anything, revokeTx, revokeUserID).
@@ -1577,6 +1597,8 @@ func TestRevokeUserAuthStateTx(t *testing.T) {
 		datamocks.ExpectRunInTransactionThenFail(db, revokeTx, boom)
 		db.On("IncrementUserAuthStateGeneration", mock.Anything, revokeTx, revokeUserID).
 			Return(revokeNewGeneration, nil).Once()
+		db.On("DeleteRememberedBrowsersByUserID", mock.Anything, revokeTx, revokeUserID).
+			Return(int64(2), nil).Once()
 		db.On("GetUserSessionsByUserID", mock.Anything, revokeTx, revokeUserID).
 			Return([]record.UserSession{}, nil).Once()
 		db.On("GetRefreshTokensByUserID", mock.Anything, revokeTx, revokeUserID).
@@ -1588,6 +1610,49 @@ func TestRevokeUserAuthStateTx(t *testing.T) {
 			func(*sql.Tx) error { return nil })
 		require.ErrorIs(t, err, boom)
 		assert.Equal(t, UserAuthStateResult{}, result)
+	})
+
+	t.Run("remembered-browser purge failure aborts before session work and returns zero result", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		stub := datamocks.ExpectRunInTransaction(db, revokeTx)
+		purgeErr := errors.New("remembered-browser purge failed")
+		db.On("IncrementUserAuthStateGeneration", mock.Anything, revokeTx, revokeUserID).
+			Return(revokeNewGeneration, nil).Once()
+		db.On("DeleteRememberedBrowsersByUserID", mock.Anything, revokeTx, revokeUserID).
+			Return(int64(0), purgeErr).Once()
+
+		result, err := RevokeUserAuthStateTx(context.Background(), db, revokeUserID, "", LogoutNotice{},
+			func(*sql.Tx) error { return nil })
+		require.ErrorIs(t, err, purgeErr)
+		require.ErrorIs(t, stub.BodyErr, purgeErr)
+		assert.Equal(t, UserAuthStateResult{}, result)
+		assertNotAttempted(t, db, "GetUserSessionsByUserID", "DeleteUserSession", "GetRefreshTokensByUserID")
+	})
+
+	t.Run("deadlock rerun resets remembered-browser purge count to committing attempt", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		stub := datamocks.ExpectRunInTransactionRerun(db, revokeTx)
+		db.On("IncrementUserAuthStateGeneration", mock.Anything, revokeTx, revokeUserID).
+			Return(revokeNewGeneration, nil).Twice()
+		db.On("DeleteRememberedBrowsersByUserID", mock.Anything, revokeTx, revokeUserID).
+			Return(int64(3), nil).Once()
+		db.On("DeleteRememberedBrowsersByUserID", mock.Anything, revokeTx, revokeUserID).
+			Return(int64(0), nil).Once()
+		db.On("GetUserSessionsByUserID", mock.Anything, revokeTx, revokeUserID).
+			Return([]record.UserSession{}, nil).Twice()
+		db.On("GetRefreshTokensByUserID", mock.Anything, revokeTx, revokeUserID).
+			Return([]*record.RefreshToken{}, nil).Twice()
+		db.On("PromoteRefreshTokenGenerations", mock.Anything, revokeTx, []int64{}, revokeNewGeneration).
+			Return(nil).Twice()
+
+		result, err := RevokeUserAuthStateTx(context.Background(), db, revokeUserID, "", LogoutNotice{},
+			func(*sql.Tx) error { return nil })
+		require.NoError(t, err)
+		require.NoError(t, stub.BodyErr)
+		assert.Equal(t, revokeNewGeneration, result.NewGeneration)
+		assert.Equal(t, int64(0), result.ForgottenRememberedBrowserCount,
+			"deadlock rerun must reset ForgottenRememberedBrowserCount to the committing attempt")
+		db.AssertExpectations(t)
 	})
 }
 

@@ -39,6 +39,8 @@ func stubSweep(database *datamocks.Database, userID int64, newGeneration int64) 
 	datamocks.ExpectRunInTransaction(database, apiRevokeTx)
 	database.On("IncrementUserAuthStateGeneration", mock.Anything, apiRevokeTx, userID).
 		Return(newGeneration, nil).Once()
+	database.On("DeleteRememberedBrowsersByUserID", mock.Anything, apiRevokeTx, userID).
+		Return(int64(0), nil).Once()
 	database.On("GetRefreshTokensByUserID", mock.Anything, apiRevokeTx, userID).
 		Return([]*record.RefreshToken{}, nil).Once()
 	database.On("PromoteRefreshTokenGenerations", mock.Anything, apiRevokeTx, []int64{}, newGeneration).
@@ -129,6 +131,8 @@ func TestHandleAccountPasswordPut_PreservesTheCallersSession(t *testing.T) {
 	datamocks.ExpectRunInTransaction(database, apiRevokeTx)
 	database.On("IncrementUserAuthStateGeneration", mock.Anything, apiRevokeTx, int64(42)).
 		Return(int64(8), nil).Once()
+	database.On("DeleteRememberedBrowsersByUserID", mock.Anything, apiRevokeTx, int64(42)).
+		Return(int64(0), nil).Once()
 	database.On("GetRefreshTokensByUserID", mock.Anything, apiRevokeTx, int64(42)).
 		Return([]*record.RefreshToken{
 			{ID: 1, RefreshTokenJTI: "rt-keep", SessionIdentifier: callerSid},
@@ -539,5 +543,171 @@ func TestHandleAccountPasswordPut_WhitespaceNewPasswordIsJudgedByPolicy(t *testi
 				auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 			})
 		}
+	})
+}
+
+func TestHandleAccountPasswordPut_RememberedBrowserPurgeAndAudit(t *testing.T) {
+	const currentPassword = "0ldP4ss!word"
+	const newPassword = "N3wP4ss!word"
+	const subject = "the-subject"
+	const callerSid = "sid-caller"
+
+	t.Run("positive purged count emits one self password_change summary while preserving caller session", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		currentHash, err := passwordhash.Hash(currentPassword)
+		require.NoError(t, err)
+
+		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).
+			Return(&record.User{ID: 42, Enabled: true, PasswordHash: currentHash}, nil).Once()
+		datamocks.ExpectRunInTransaction(database, apiRevokeTx)
+		database.On("GetUserByIDForUpdate", mock.Anything, apiRevokeTx, int64(42)).Return(&record.User{ID: 42}, nil).Once()
+		database.On("SetUserPasswordHash", mock.Anything, apiRevokeTx, int64(42), mock.Anything).Return(nil).Once()
+		database.On("IncrementUserAuthStateGeneration", mock.Anything, apiRevokeTx, int64(42)).Return(int64(8), nil).Once()
+		database.On("DeleteRememberedBrowsersByUserID", mock.Anything, apiRevokeTx, int64(42)).Return(int64(2), nil).Once()
+		database.On("GetUserSessionsByUserID", mock.Anything, apiRevokeTx, int64(42)).
+			Return([]record.UserSession{{ID: 100, SessionIdentifier: callerSid}}, nil).Once()
+		database.On("PromoteUserSessionGeneration", mock.Anything, apiRevokeTx, int64(100), int64(8)).Return(nil).Once()
+		database.On("GetRefreshTokensByUserID", mock.Anything, apiRevokeTx, int64(42)).Return([]*record.RefreshToken{}, nil).Once()
+		database.On("GetRefreshTokensBySessionIdentifier", mock.Anything, apiRevokeTx, callerSid).Return([]*record.RefreshToken{}, nil).Once()
+		database.On("PromoteRefreshTokenGenerations", mock.Anything, apiRevokeTx, []int64{}, int64(8)).Return(nil).Once()
+
+		auditLogger.On("Log", mock.Anything, audit.EventChangedPassword, mock.Anything).Return().Once()
+		auditLogger.On("Log", mock.Anything, audit.EventRevokedUserAuthState, mock.Anything).Return().Once()
+		var forgottenDetails map[string]interface{}
+		auditLogger.On("Log", mock.Anything, audit.EventRememberedBrowserForgotten, mock.Anything).
+			Run(func(args mock.Arguments) { forgottenDetails = args.Get(2).(map[string]interface{}) }).Return().Once()
+
+		rr := httptest.NewRecorder()
+		HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), auditLogger, unlimitedCredentials{},
+			heldNotifier(t, &heldJobs{}), &recordingLogoutTokens{}).
+			ServeHTTP(rr, accountPasswordRequest(t, map[string]interface{}{"sub": subject, "sid": callerSid, "auth_time": float64(1)}, currentPassword, newPassword))
+
+		require.Equal(t, http.StatusOK, rr.Code)
+		database.AssertExpectations(t)
+		auditLogger.AssertExpectations(t)
+		assert.Equal(t, map[string]interface{}{
+			"user_id":        int64(42),
+			"reason":         audit.RememberedBrowserReasonPasswordChange,
+			"affected_count": int64(2),
+			"actor_source":   audit.RememberedBrowserActorSourceSelf,
+			"logged_in_user": subject,
+		}, forgottenDetails)
+	})
+
+	t.Run("zero purged rows emits no remembered_browser_forgotten event", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		currentHash, err := passwordhash.Hash(currentPassword)
+		require.NoError(t, err)
+
+		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).
+			Return(&record.User{ID: 42, Enabled: true, PasswordHash: currentHash}, nil).Once()
+		datamocks.ExpectRunInTransaction(database, apiRevokeTx)
+		database.On("GetUserByIDForUpdate", mock.Anything, apiRevokeTx, int64(42)).Return(&record.User{ID: 42}, nil).Once()
+		database.On("SetUserPasswordHash", mock.Anything, apiRevokeTx, int64(42), mock.Anything).Return(nil).Once()
+		database.On("IncrementUserAuthStateGeneration", mock.Anything, apiRevokeTx, int64(42)).Return(int64(8), nil).Once()
+		database.On("DeleteRememberedBrowsersByUserID", mock.Anything, apiRevokeTx, int64(42)).Return(int64(0), nil).Once()
+		database.On("GetUserSessionsByUserID", mock.Anything, apiRevokeTx, int64(42)).Return([]record.UserSession{}, nil).Once()
+		database.On("GetRefreshTokensByUserID", mock.Anything, apiRevokeTx, int64(42)).Return([]*record.RefreshToken{}, nil).Once()
+		database.On("PromoteRefreshTokenGenerations", mock.Anything, apiRevokeTx, []int64{}, int64(8)).Return(nil).Once()
+
+		auditLogger.On("Log", mock.Anything, audit.EventChangedPassword, mock.Anything).Return().Once()
+		auditLogger.On("Log", mock.Anything, audit.EventRevokedUserAuthState, mock.Anything).Return().Once()
+
+		rr := httptest.NewRecorder()
+		HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), auditLogger, unlimitedCredentials{},
+			heldNotifier(t, &heldJobs{}), &recordingLogoutTokens{}).
+			ServeHTTP(rr, accountPasswordRequest(t, map[string]interface{}{"sub": subject, "auth_time": float64(1)}, currentPassword, newPassword))
+
+		require.Equal(t, http.StatusOK, rr.Code)
+		database.AssertExpectations(t)
+		auditLogger.AssertExpectations(t)
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, audit.EventRememberedBrowserForgotten, mock.Anything)
+	})
+
+	t.Run("purge failure rolls back and emits no audit events", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		currentHash, err := passwordhash.Hash(currentPassword)
+		require.NoError(t, err)
+		purgeErr := errors.New("purge failed")
+
+		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).
+			Return(&record.User{ID: 42, Enabled: true, PasswordHash: currentHash}, nil).Once()
+		stub := datamocks.ExpectRunInTransaction(database, apiRevokeTx)
+		database.On("GetUserByIDForUpdate", mock.Anything, apiRevokeTx, int64(42)).Return(&record.User{ID: 42}, nil).Once()
+		database.On("SetUserPasswordHash", mock.Anything, apiRevokeTx, int64(42), mock.Anything).Return(nil).Once()
+		database.On("IncrementUserAuthStateGeneration", mock.Anything, apiRevokeTx, int64(42)).Return(int64(8), nil).Once()
+		database.On("DeleteRememberedBrowsersByUserID", mock.Anything, apiRevokeTx, int64(42)).Return(int64(0), purgeErr).Once()
+
+		rr := httptest.NewRecorder()
+		HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), auditLogger, unlimitedCredentials{},
+			heldNotifier(t, &heldJobs{}), &recordingLogoutTokens{}).
+			ServeHTTP(rr, accountPasswordRequest(t, map[string]interface{}{"sub": subject, "auth_time": float64(1)}, currentPassword, newPassword))
+
+		require.Equal(t, http.StatusInternalServerError, rr.Code)
+		require.ErrorIs(t, stub.BodyErr, purgeErr)
+		database.AssertExpectations(t)
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("commit failure emits no remembered_browser_forgotten event", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		currentHash, err := passwordhash.Hash(currentPassword)
+		require.NoError(t, err)
+
+		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).
+			Return(&record.User{ID: 42, Enabled: true, PasswordHash: currentHash}, nil).Once()
+		datamocks.ExpectRunInTransactionThenFail(database, apiRevokeTx, errors.New("commit lost"))
+		database.On("GetUserByIDForUpdate", mock.Anything, apiRevokeTx, int64(42)).Return(&record.User{ID: 42}, nil).Once()
+		database.On("SetUserPasswordHash", mock.Anything, apiRevokeTx, int64(42), mock.Anything).Return(nil).Once()
+		database.On("IncrementUserAuthStateGeneration", mock.Anything, apiRevokeTx, int64(42)).Return(int64(8), nil).Once()
+		database.On("DeleteRememberedBrowsersByUserID", mock.Anything, apiRevokeTx, int64(42)).Return(int64(2), nil).Once()
+		database.On("GetUserSessionsByUserID", mock.Anything, apiRevokeTx, int64(42)).Return([]record.UserSession{}, nil).Once()
+		database.On("GetRefreshTokensByUserID", mock.Anything, apiRevokeTx, int64(42)).Return([]*record.RefreshToken{}, nil).Once()
+		database.On("PromoteRefreshTokenGenerations", mock.Anything, apiRevokeTx, []int64{}, int64(8)).Return(nil).Once()
+
+		rr := httptest.NewRecorder()
+		HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), auditLogger, unlimitedCredentials{},
+			heldNotifier(t, &heldJobs{}), &recordingLogoutTokens{}).
+			ServeHTTP(rr, accountPasswordRequest(t, map[string]interface{}{"sub": subject, "auth_time": float64(1)}, currentPassword, newPassword))
+
+		require.Equal(t, http.StatusInternalServerError, rr.Code)
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("deadlock retry reports only the committing attempt count", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		currentHash, err := passwordhash.Hash(currentPassword)
+		require.NoError(t, err)
+
+		database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), subject).
+			Return(&record.User{ID: 42, Enabled: true, PasswordHash: currentHash}, nil).Once()
+		datamocks.ExpectRunInTransactionRerun(database, apiRevokeTx)
+		database.On("GetUserByIDForUpdate", mock.Anything, apiRevokeTx, int64(42)).Return(&record.User{ID: 42}, nil).Twice()
+		database.On("SetUserPasswordHash", mock.Anything, apiRevokeTx, int64(42), mock.Anything).Return(nil).Twice()
+		database.On("IncrementUserAuthStateGeneration", mock.Anything, apiRevokeTx, int64(42)).Return(int64(8), nil).Twice()
+		database.On("DeleteRememberedBrowsersByUserID", mock.Anything, apiRevokeTx, int64(42)).Return(int64(3), nil).Once()
+		database.On("DeleteRememberedBrowsersByUserID", mock.Anything, apiRevokeTx, int64(42)).Return(int64(1), nil).Once()
+		database.On("GetUserSessionsByUserID", mock.Anything, apiRevokeTx, int64(42)).Return([]record.UserSession{}, nil).Twice()
+		database.On("GetRefreshTokensByUserID", mock.Anything, apiRevokeTx, int64(42)).Return([]*record.RefreshToken{}, nil).Twice()
+		database.On("PromoteRefreshTokenGenerations", mock.Anything, apiRevokeTx, []int64{}, int64(8)).Return(nil).Twice()
+
+		auditLogger.On("Log", mock.Anything, audit.EventChangedPassword, mock.Anything).Return().Once()
+		auditLogger.On("Log", mock.Anything, audit.EventRevokedUserAuthState, mock.Anything).Return().Once()
+		var forgottenDetails map[string]interface{}
+		auditLogger.On("Log", mock.Anything, audit.EventRememberedBrowserForgotten, mock.Anything).
+			Run(func(args mock.Arguments) { forgottenDetails = args.Get(2).(map[string]interface{}) }).Return().Once()
+
+		rr := httptest.NewRecorder()
+		HandleAccountPasswordPut(database, accountvalidation.NewPasswordValidator(), auditLogger, unlimitedCredentials{},
+			heldNotifier(t, &heldJobs{}), &recordingLogoutTokens{}).
+			ServeHTTP(rr, accountPasswordRequest(t, map[string]interface{}{"sub": subject, "auth_time": float64(1)}, currentPassword, newPassword))
+
+		require.Equal(t, http.StatusOK, rr.Code)
+		assert.Equal(t, int64(1), forgottenDetails["affected_count"])
 	})
 }

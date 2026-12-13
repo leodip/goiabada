@@ -15,6 +15,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/revocation"
 	"github.com/leodip/goiabada/core/api"
@@ -161,6 +162,13 @@ func HandleAccountPasswordPut(
 		})
 		revocation.LogRevokedUserAuthState(r.Context(), auditLogger, user.ID,
 			revocation.ReasonPasswordChange, subject, result)
+		rememberedbrowser.LogOwnerForgotten(r.Context(), auditLogger, rememberedbrowser.OwnerForgottenAudit{
+			UserID:        user.ID,
+			Reason:        audit.RememberedBrowserReasonPasswordChange,
+			AffectedCount: result.ForgottenRememberedBrowserCount,
+			ActorSource:   audit.RememberedBrowserActorSourceSelf,
+			LoggedInUser:  subject,
+		})
 		logoutTokens.Send(r.Context(), settings.Issuer, result.LogoutDeliveries)
 
 		// Response

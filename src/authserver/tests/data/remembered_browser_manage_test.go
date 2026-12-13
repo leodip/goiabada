@@ -12,6 +12,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
+	"github.com/leodip/goiabada/authserver/internal/revocation"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -564,5 +565,91 @@ func runForgetAndListConcurrencyChecks(t *testing.T, db data.Database, other dat
 		out := lister.await(t)
 		require.NoError(t, out.err)
 		assert.Empty(t, out.entries, "listing must sample time after entry lock wait and exclude an entry at exact expiry")
+	})
+}
+
+type failingRememberedBrowserPurgeDB struct {
+	data.Database
+	failErr error
+}
+
+func (d *failingRememberedBrowserPurgeDB) DeleteRememberedBrowsersByUserID(_ context.Context, _ *sql.Tx, _ int64) (int64, error) {
+	return 0, d.failErr
+}
+
+func TestRevokeUserAuthStateTx_PurgesRememberedBrowsersAtomicallyWithGenerationAndRollback(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 10, 5, 12, 0, 0, 0, time.UTC)
+
+	t.Run("purges active and stale owner rows while preserving exceptSid session and bystander rows", func(t *testing.T) {
+		owner := createEligibleOTPUserOn(t, database)
+		bystander := createEligibleOTPUserOn(t, database)
+		client := createTestClient(t)
+
+		keptSession := createTestUserSession(t, owner.ID)
+		otherSession := createTestUserSession(t, owner.ID)
+		keptCode := createTestCodeInSession(t, client.ID, owner.ID, keptSession.SessionIdentifier)
+		keptToken := createRecoveryTokenOfCode(t, client.ID, keptCode.ID, keptSession.SessionIdentifier)
+
+		// One active row, one expired row, and one stale-generation row for owner.
+		_, _ = seedRememberedBrowserOn(t, database, owner, now.Add(-time.Hour), now.Add(24*time.Hour), sql.NullTime{}, "Chrome", "Linux")
+		_, _ = seedRememberedBrowserOn(t, database, owner, now.Add(-48*time.Hour), now.Add(-time.Hour), sql.NullTime{}, "Firefox", "macOS")
+		staleEntry, _ := newTestRememberedBrowser(owner.ID, now.Add(-2*time.Hour))
+		staleEntry.AuthStateGeneration = owner.AuthStateGeneration - 1
+		staleEntry.OTPConfigGeneration = owner.OTPConfigGeneration
+		staleEntry.ExpiresAt = now.Add(24 * time.Hour)
+		require.NoError(t, database.CreateRememberedBrowser(ctx, nil, staleEntry, rememberedbrowser.MintSecret().Digest()))
+
+		// One active row for bystander that must survive.
+		bystanderEntry, _ := seedRememberedBrowserOn(t, database, bystander, now.Add(-time.Hour), now.Add(24*time.Hour), sql.NullTime{}, "Safari", "macOS")
+
+		result, err := revocation.RevokeUserAuthStateTx(ctx, database, owner.ID, keptSession.SessionIdentifier, revocation.LogoutNotice{}, func(tx *sql.Tx) error {
+			return database.AcquireUserRow(ctx, tx, owner.ID)
+		})
+		require.NoError(t, err)
+		assert.Equal(t, owner.AuthStateGeneration+1, result.NewGeneration)
+		assert.Equal(t, []string{otherSession.SessionIdentifier}, result.TerminatedSessionIdentifiers)
+
+		ownerRows, err := database.GetRememberedBrowsersByUserID(ctx, nil, owner.ID)
+		require.NoError(t, err)
+		assert.Empty(t, ownerRows, "all active and stale remembered browsers for owner must be deleted immediately")
+
+		bystanderRows, err := database.GetRememberedBrowsersByUserID(ctx, nil, bystander.ID)
+		require.NoError(t, err)
+		require.Len(t, bystanderRows, 1)
+		assert.Equal(t, bystanderEntry.ManagementID, bystanderRows[0].ManagementID)
+
+		keptAfter, err := database.GetUserSessionByID(ctx, nil, keptSession.ID)
+		require.NoError(t, err)
+		require.NotNil(t, keptAfter, "preserved session must survive")
+		assert.Equal(t, result.NewGeneration, keptAfter.AuthStateGeneration)
+		assertTokenRevoked(t, keptToken.ID, false, "preserved session refresh token")
+	})
+
+	t.Run("purge failure rolls back generation advance and credential write", func(t *testing.T) {
+		owner := createEligibleOTPUserOn(t, database)
+		session := createTestUserSession(t, owner.ID)
+		entry, _ := seedRememberedBrowserOn(t, database, owner, now.Add(-time.Hour), now.Add(24*time.Hour), sql.NullTime{}, "Chrome", "Linux")
+		purgeErr := assert.AnError
+		failingDB := &failingRememberedBrowserPurgeDB{Database: database, failErr: purgeErr}
+
+		_, err := revocation.RevokeUserAuthStateTx(ctx, failingDB, owner.ID, "", revocation.LogoutNotice{}, func(tx *sql.Tx) error {
+			return failingDB.SetUserPasswordHash(ctx, tx, owner.ID, "new-hash-must-rollback")
+		})
+		require.ErrorIs(t, err, purgeErr)
+
+		reloaded, err := database.GetUserByID(ctx, nil, owner.ID)
+		require.NoError(t, err)
+		assert.Equal(t, owner.PasswordHash, reloaded.PasswordHash, "password write must roll back")
+		assert.Equal(t, owner.AuthStateGeneration, reloaded.AuthStateGeneration, "generation advance must roll back")
+
+		rows, err := database.GetRememberedBrowsersByUserID(ctx, nil, owner.ID)
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		assert.Equal(t, entry.ManagementID, rows[0].ManagementID)
+
+		sessionAfter, err := database.GetUserSessionByID(ctx, nil, session.ID)
+		require.NoError(t, err)
+		assert.NotNil(t, sessionAfter, "session must survive rollback")
 	})
 }

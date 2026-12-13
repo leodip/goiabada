@@ -26,6 +26,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/revocation"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
@@ -252,10 +253,12 @@ func Run(ctx context.Context, database Database, auditLogger AuditLogger, req Re
 	}
 	var turnstile turnstileChange
 	var consoleURIs adminConsoleURIsChange
+	var prePurgedBrowsers int64
 	result, err := revocation.RevokeUserAuthStateTx(ctx, database, user.ID, "", notice, func(tx *sql.Tx) error {
 		outcome.PasswordSet, outcome.OTPRemoved, outcome.ManageGranted = false, false, false
 		outcome.TurnstileDisabled, turnstile = false, turnstileChange{}
 		outcome.AdminConsoleURIs, consoleURIs = AdminConsoleURIsOutcome{}, adminConsoleURIsChange{}
+		prePurgedBrowsers = 0
 
 		if acquireErr := database.AcquireUserRow(ctx, tx, user.ID); acquireErr != nil {
 			return acquireErr
@@ -294,6 +297,17 @@ func Run(ctx context.Context, database Database, auditLogger AuditLogger, req Re
 			outcome.PasswordSet = true
 		}
 		if req.RemoveOTP {
+			// When an authenticator is enrolled, RemoveTx lowers user_sessions inside this
+			// transaction. Purge remembered browsers first under the held user row lock so
+			// remembered-browser deletion precedes every session write (#1170 decision 4). If
+			// RemoveTx subsequently fails or refuses, the transaction rolls back atomically.
+			if current.OTPEnabled {
+				purged, purgeErr := database.DeleteRememberedBrowsersByUserID(ctx, tx, current.ID)
+				if purgeErr != nil {
+					return purgeErr
+				}
+				prePurgedBrowsers = purged
+			}
 			removed, removeErr := otpcredential.RemoveTx(ctx, database, tx, current)
 			if removeErr != nil {
 				return removeErr
@@ -342,6 +356,7 @@ func Run(ctx context.Context, database Database, auditLogger AuditLogger, req Re
 	if err != nil {
 		return Outcome{}, err
 	}
+	result.ForgottenRememberedBrowserCount += prePurgedBrowsers
 	outcome.Revocation = result
 
 	// The audit events, after the commit, as every revocation site writes them: a record of a
@@ -383,6 +398,13 @@ func Run(ctx context.Context, database Database, auditLogger AuditLogger, req Re
 	logAdminConsoleURIsChange(ctx, auditLogger, consoleURIs)
 	revocation.LogRevokedUserAuthStateByCommand(ctx, auditLogger, user.ID, revocation.ReasonRecoveryCommand,
 		Actor, result)
+	rememberedbrowser.LogOwnerForgotten(ctx, auditLogger, rememberedbrowser.OwnerForgottenAudit{
+		UserID:        user.ID,
+		Reason:        audit.RememberedBrowserReasonRecoveryCommand,
+		AffectedCount: outcome.Revocation.ForgottenRememberedBrowserCount,
+		ActorSource:   audit.RememberedBrowserActorSourceRecoveryCommand,
+		Command:       Actor,
+	})
 
 	return outcome, nil
 }

@@ -31,6 +31,7 @@ A [session](/concepts/sessions/) can end before it expires — for example, when
 | Refresh tokens from it | Revoked, offline ones included |
 | Authorization codes from it | Revoked, so a code that was issued but not redeemed yet can't be exchanged |
 | The user's other sessions | Untouched |
+| Remembered browsers | Untouched. Ending a session doesn't remove a remembered browser |
 
 That's what sets ending a session apart from one expiring. An [offline refresh token](/concepts/refresh-tokens/) is meant to outlive the session it came from, so it keeps working when that session times out. Ending the session revokes it on purpose.
 
@@ -111,7 +112,7 @@ Your app signs a user out by sending them to [`/auth/logout`](/reference/endpoin
 - **With an `id_token_hint` the auth server confirms**, it removes your app from the session the hint names, and revokes what your app was given from that session: its refresh tokens tied to the session, and its authorization codes from it that weren't redeemed yet. The session itself ends only when no other client is using it, so the user stays signed in to the others and their tokens keep working.
 - **Without one, or with one it can't confirm**, the user is asked first, and once they confirm on the sign-out page, the whole session ends, every client's part of it. Nothing is revoked, but every normal refresh token from the session stops working with it. [Logout](/reference/endpoints/logout/#whether-the-user-is-asked) says which hints the auth server confirms.
 
-Offline refresh tokens, from the `offline_access` scope, aren't tied to a session and keep working either way; an app that has to go on working after the user signs out of it needs one. See [What it ends](/reference/endpoints/logout/#what-it-ends) for when the browser's session cookie is cleared.
+Offline refresh tokens, from the `offline_access` scope, aren't tied to a session and keep working either way; an app that has to go on working after the user signs out of it needs one. Signing out also leaves remembered browsers untouched. See [What it ends](/reference/endpoints/logout/#what-it-ends) for when the browser's session cookie is cleared.
 
 A sign-out's audit log entries are on [Logout](/reference/endpoints/logout/#the-audit-log).
 
@@ -127,7 +128,7 @@ When a user's credentials change, their sessions and refresh tokens stop being u
 | An administrator disables the user | The same. Enabling them again doesn't bring the sessions back | `account_disabled` |
 | The auth server's [`recover` command](/troubleshooting/locked-out-of-the-admin-console/#recover-the-user-with-the-auth-server) recovers the user, whatever it was asked to do | Every session of theirs is ended and every refresh token revoked | `recovery_command` |
 
-That covers every grant, offline refresh tokens whose session has already expired and tokens from the [password grant](/legacy-flows/ropc/) included, and an authorization code that was issued but not redeemed yet can't be exchanged any more. Each change leaves a `revoked_user_auth_state` entry in the audit log, with the `reason` above and the sessions and refresh tokens it ended.
+That covers every grant, offline refresh tokens whose session has already expired and tokens from the [password grant](/legacy-flows/ropc/) included, and an authorization code that was issued but not redeemed yet can't be exchanged any more. Each of these five changes also deletes every remembered browser stored for the user right away—including when a user changes their own password and keeps their current session. Each change leaves a `revoked_user_auth_state` entry in the audit log, with the `reason` above and the sessions and refresh tokens it ended, plus a `remembered_browser_forgotten` entry with the same `reason` when at least one remembered browser was removed.
 
 ### Telling the apps that knew the user
 

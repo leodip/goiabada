@@ -127,6 +127,8 @@ func TestHandleUserEnabledPut_RevocationConditionality(t *testing.T) {
 				if tc.transitioned {
 					database.On("IncrementUserAuthStateGeneration", mock.Anything, apiRevokeTx, userID).
 						Return(int64(4), nil).Once()
+					database.On("DeleteRememberedBrowsersByUserID", mock.Anything, apiRevokeTx, userID).
+						Return(int64(0), nil).Once()
 					database.On("GetRefreshTokensByUserID", mock.Anything, apiRevokeTx, userID).
 						Return([]*record.RefreshToken{}, nil).Once()
 					database.On("PromoteRefreshTokenGenerations", mock.Anything, apiRevokeTx, []int64{}, int64(4)).
@@ -283,6 +285,7 @@ func TestHandleUserEnabledPut_AUserDeletedMeanwhile(t *testing.T) {
 				expectUserRowTaken(database, apiRevokeTx, user)
 				database.On("TrySetUserEnabled", mock.Anything, apiRevokeTx, userID, true, false).Return(true, nil).Once()
 				database.On("IncrementUserAuthStateGeneration", mock.Anything, apiRevokeTx, userID).Return(int64(4), nil).Once()
+				database.On("DeleteRememberedBrowsersByUserID", mock.Anything, apiRevokeTx, userID).Return(int64(0), nil).Once()
 				database.On("GetUserSessionsByUserID", mock.Anything, apiRevokeTx, userID).Return([]record.UserSession{}, nil).Once()
 				// An app on none of the user's sessions holds a grant, so the disable owes it a
 				// logout token naming the user alone (#784 decision 3).
@@ -431,6 +434,7 @@ func TestHandleUserPasswordPut_AUserDeletedMeanwhile(t *testing.T) {
 		database.On("GetUserByIDForUpdate", mock.Anything, apiRevokeTx, userID).Return(adminPasswordNoticeRow("the-old-hash"), nil).Once()
 		database.On("SetUserPasswordHash", mock.Anything, apiRevokeTx, userID, mock.Anything).Return(nil).Once()
 		database.On("IncrementUserAuthStateGeneration", mock.Anything, apiRevokeTx, userID).Return(int64(5), nil).Once()
+		database.On("DeleteRememberedBrowsersByUserID", mock.Anything, apiRevokeTx, userID).Return(int64(0), nil).Once()
 		database.On("GetUserSessionsByUserID", mock.Anything, apiRevokeTx, userID).Return([]record.UserSession{}, nil).Once()
 		// An app on none of the user's sessions holds a grant, so the password set owes it a
 		// logout token naming the user alone (#784 decision 3).
@@ -1352,4 +1356,193 @@ func TestHandleUserCreatePost_OverlongEmailPreservesCallerCodes(t *testing.T) {
 			assert.Equal(t, tc.wantCode, code)
 		})
 	}
+}
+
+func TestHandleUserPasswordPut_RememberedBrowserPurgeAndAudit(t *testing.T) {
+	const userID = int64(42)
+	const newPassword = "N3wP4ss!word"
+
+	for _, tc := range []struct {
+		name            string
+		claims          map[string]interface{}
+		wantActorSource string
+		wantLoggedIn    string
+	}{
+		{
+			name:            "user-bound administrator token",
+			claims:          map[string]interface{}{"scope": "authserver:manage", "sub": adminSubject, "auth_time": float64(1)},
+			wantActorSource: audit.RememberedBrowserActorSourceAdministrator,
+			wantLoggedIn:    adminSubject,
+		},
+		{
+			name:            "machine client credentials token",
+			claims:          map[string]interface{}{"scope": "authserver:manage", "sub": "service-client"},
+			wantActorSource: audit.RememberedBrowserActorSourceClient,
+			wantLoggedIn:    "service-client",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+
+			database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), userID).Return(&record.User{ID: userID}, nil).Once()
+			datamocks.ExpectRunInTransaction(database, apiRevokeTx)
+			database.On("GetUserByIDForUpdate", mock.Anything, apiRevokeTx, userID).Return(&record.User{ID: userID}, nil).Once()
+			database.On("SetUserPasswordHash", mock.Anything, apiRevokeTx, userID, mock.Anything).Return(nil).Once()
+			database.On("IncrementUserAuthStateGeneration", mock.Anything, apiRevokeTx, userID).Return(int64(4), nil).Once()
+			database.On("DeleteRememberedBrowsersByUserID", mock.Anything, apiRevokeTx, userID).Return(int64(2), nil).Once()
+			database.On("GetUserSessionsByUserID", mock.Anything, apiRevokeTx, userID).Return([]record.UserSession{}, nil).Once()
+			database.On("GetRefreshTokensByUserID", mock.Anything, apiRevokeTx, userID).Return([]*record.RefreshToken{}, nil).Once()
+			database.On("PromoteRefreshTokenGenerations", mock.Anything, apiRevokeTx, []int64{}, int64(4)).Return(nil).Once()
+			database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), userID).Return(&record.User{ID: userID, Enabled: true}, nil).Once()
+
+			auditLogger.On("Log", mock.Anything, audit.EventUpdatedUserAuthentication, mock.Anything).Return().Once()
+			auditLogger.On("Log", mock.Anything, audit.EventRevokedUserAuthState, mock.Anything).Return().Once()
+			var forgottenDetails map[string]interface{}
+			auditLogger.On("Log", mock.Anything, audit.EventRememberedBrowserForgotten, mock.Anything).
+				Run(func(args mock.Arguments) { forgottenDetails = args.Get(2).(map[string]interface{}) }).Return().Once()
+
+			body, err := json.Marshal(map[string]string{"newPassword": newPassword})
+			require.NoError(t, err)
+			req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/users/42/password", bytes.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			req.SetPathValue("id", "42")
+			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{PasswordPolicy: record.PasswordPolicyLow}))
+			req = setTokenContextWithClaims(req, tc.claims)
+
+			rr := httptest.NewRecorder()
+			HandleUserPasswordPut(database, accountvalidation.NewPasswordValidator(), auditLogger,
+				heldNotifier(t, &heldJobs{}), &recordingLogoutTokens{}).ServeHTTP(rr, req)
+
+			require.Equal(t, http.StatusOK, rr.Code)
+			database.AssertExpectations(t)
+			auditLogger.AssertExpectations(t)
+			assert.Equal(t, map[string]interface{}{
+				"user_id":        userID,
+				"reason":         audit.RememberedBrowserReasonAdminPasswordSet,
+				"affected_count": int64(2),
+				"actor_source":   tc.wantActorSource,
+				"logged_in_user": tc.wantLoggedIn,
+			}, forgottenDetails)
+		})
+	}
+
+	t.Run("purge failure rolls back and emits no audit events", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		purgeErr := errors.New("purge failed")
+
+		database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), userID).Return(&record.User{ID: userID}, nil).Once()
+		stub := datamocks.ExpectRunInTransaction(database, apiRevokeTx)
+		database.On("GetUserByIDForUpdate", mock.Anything, apiRevokeTx, userID).Return(&record.User{ID: userID}, nil).Once()
+		database.On("SetUserPasswordHash", mock.Anything, apiRevokeTx, userID, mock.Anything).Return(nil).Once()
+		database.On("IncrementUserAuthStateGeneration", mock.Anything, apiRevokeTx, userID).Return(int64(4), nil).Once()
+		database.On("DeleteRememberedBrowsersByUserID", mock.Anything, apiRevokeTx, userID).Return(int64(0), purgeErr).Once()
+
+		body, err := json.Marshal(map[string]string{"newPassword": newPassword})
+		require.NoError(t, err)
+		req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/users/42/password", bytes.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.SetPathValue("id", "42")
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{PasswordPolicy: record.PasswordPolicyLow}))
+		req = setTokenContextWithClaims(req, map[string]interface{}{"scope": "authserver:manage", "sub": adminSubject, "auth_time": float64(1)})
+
+		rr := httptest.NewRecorder()
+		HandleUserPasswordPut(database, accountvalidation.NewPasswordValidator(), auditLogger,
+			heldNotifier(t, &heldJobs{}), &recordingLogoutTokens{}).ServeHTTP(rr, req)
+
+		require.Equal(t, http.StatusInternalServerError, rr.Code)
+		require.ErrorIs(t, stub.BodyErr, purgeErr)
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
+}
+
+func TestHandleUserEnabledPut_RememberedBrowserPurgeAndAudit(t *testing.T) {
+	const userID = int64(42)
+
+	for _, tc := range []struct {
+		name            string
+		claims          map[string]interface{}
+		wantActorSource string
+		wantLoggedIn    string
+	}{
+		{
+			name:            "disable by user-bound administrator emits account_disabled summary",
+			claims:          map[string]interface{}{"scope": "authserver:manage", "sub": adminSubject, "auth_time": float64(1)},
+			wantActorSource: audit.RememberedBrowserActorSourceAdministrator,
+			wantLoggedIn:    adminSubject,
+		},
+		{
+			name:            "disable by machine client emits account_disabled summary with client actor_source",
+			claims:          map[string]interface{}{"scope": "authserver:manage", "sub": "service-client"},
+			wantActorSource: audit.RememberedBrowserActorSourceClient,
+			wantLoggedIn:    "service-client",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+
+			database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), userID).Return(&record.User{ID: userID, Enabled: true}, nil).Once()
+			datamocks.ExpectRunInTransaction(database, apiRevokeTx)
+			expectGuardOfOrdinaryUser(database, apiRevokeTx, userID)
+			expectUserRowTaken(database, apiRevokeTx, &record.User{ID: userID, Enabled: true})
+			database.On("TrySetUserEnabled", mock.Anything, apiRevokeTx, userID, true, false).Return(true, nil).Once()
+			database.On("IncrementUserAuthStateGeneration", mock.Anything, apiRevokeTx, userID).Return(int64(4), nil).Once()
+			database.On("DeleteRememberedBrowsersByUserID", mock.Anything, apiRevokeTx, userID).Return(int64(3), nil).Once()
+			database.On("GetUserSessionsByUserID", mock.Anything, apiRevokeTx, userID).Return([]record.UserSession{}, nil).Once()
+			database.On("GetRefreshTokensByUserID", mock.Anything, apiRevokeTx, userID).Return([]*record.RefreshToken{}, nil).Once()
+			database.On("PromoteRefreshTokenGenerations", mock.Anything, apiRevokeTx, []int64{}, int64(4)).Return(nil).Once()
+			database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), userID).Return(&record.User{ID: userID, Enabled: false}, nil).Once()
+
+			auditLogger.On("Log", mock.Anything, audit.EventUpdatedUserDetails, mock.Anything).Return().Once()
+			auditLogger.On("Log", mock.Anything, audit.EventRevokedUserAuthState, mock.Anything).Return().Once()
+			var forgottenDetails map[string]interface{}
+			auditLogger.On("Log", mock.Anything, audit.EventRememberedBrowserForgotten, mock.Anything).
+				Run(func(args mock.Arguments) { forgottenDetails = args.Get(2).(map[string]interface{}) }).Return().Once()
+
+			body, err := json.Marshal(map[string]bool{"enabled": false})
+			require.NoError(t, err)
+			req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/users/42/enabled", bytes.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			req.SetPathValue("id", "42")
+			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+			req = setTokenContextWithClaims(req, tc.claims)
+
+			rr := httptest.NewRecorder()
+			HandleUserEnabledPut(database, auditLogger, &recordingLogoutTokens{}).ServeHTTP(rr, req)
+
+			require.Equal(t, http.StatusOK, rr.Code)
+			database.AssertExpectations(t)
+			auditLogger.AssertExpectations(t)
+			assert.Equal(t, map[string]interface{}{
+				"user_id":        userID,
+				"reason":         audit.RememberedBrowserReasonAccountDisabled,
+				"affected_count": int64(3),
+				"actor_source":   tc.wantActorSource,
+				"logged_in_user": tc.wantLoggedIn,
+			}, forgottenDetails)
+		})
+	}
+
+	t.Run("purge failure on disable rolls back and emits no audit events", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		purgeErr := errors.New("purge failed")
+
+		database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), userID).Return(&record.User{ID: userID, Enabled: true}, nil).Once()
+		stub := datamocks.ExpectRunInTransaction(database, apiRevokeTx)
+		expectGuardOfOrdinaryUser(database, apiRevokeTx, userID)
+		expectUserRowTaken(database, apiRevokeTx, &record.User{ID: userID, Enabled: true})
+		database.On("TrySetUserEnabled", mock.Anything, apiRevokeTx, userID, true, false).Return(true, nil).Once()
+		database.On("IncrementUserAuthStateGeneration", mock.Anything, apiRevokeTx, userID).Return(int64(4), nil).Once()
+		database.On("DeleteRememberedBrowsersByUserID", mock.Anything, apiRevokeTx, userID).Return(int64(0), purgeErr).Once()
+
+		rr := httptest.NewRecorder()
+		HandleUserEnabledPut(database, auditLogger, &recordingLogoutTokens{}).ServeHTTP(rr, enabledRequest(t, "42", false))
+
+		require.Equal(t, http.StatusInternalServerError, rr.Code)
+		require.ErrorIs(t, stub.BodyErr, purgeErr)
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
 }

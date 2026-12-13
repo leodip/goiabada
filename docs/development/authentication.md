@@ -1275,8 +1275,8 @@ columns are `dont-update` (#242).
 Live sign-in screens, session reuse, and issued tokens stay unchanged until #1172: no checkbox,
 cookie issuance, skip, or `remembered_browser` claim is active yet. Below are the stored policy and
 side-effect-free decision (#1168), the HTTPS cookie adapter and storage/revocation/confirmation
-operations (#1169), and the remembered-browser audit vocabulary, policy-effect summaries, and
-shared `#1172` sign-in audit contract (#1170).
+operations (#1169), and the remembered-browser management APIs, user-wide revocation purges, audit
+vocabulary, policy-effect summaries, and shared `#1172` sign-in audit contract (#1170).
 
 ### Policy, authorization ceiling, and eligibility (#1168)
 - **Stored policy and registration defaults:** `Settings.RememberBrowserEnabled` (default `true`,
@@ -1637,6 +1637,42 @@ shared `#1172` sign-in audit contract (#1170).
     `forgotten_all`) via `rememberedbrowser.LogOwnerForgotten` with `actor_source` set to `self`
     (Account), `administrator` (user-bound Admin, even on oneself), or `client` (machine Admin)
     only when the committing attempt deleted at least one row.
+
+### User-wide revocation and operator recovery purges (#1170 decisions 4 and 12)
+- **Atomic purge before session work (`internal/revocation`, `internal/recovery`):**
+  `revocation.RevokeUserAuthState` (and `RevokeUserAuthStateTx`) advances `auth_state_generation`
+  and immediately calls `DeleteRememberedBrowsersByUserID` inside the same transaction under the
+  owner's row lock, before reading or deleting `user_sessions` and `refresh_tokens`, reporting the
+  deleted row count (active and stale alike) in `UserAuthStateResult.ForgottenRememberedBrowserCount`
+  without changing `EventRevokedUserAuthState`'s payload. Generation checks remain authoritative;
+  immediate deletion prevents stale rows from being recounted later and ensures a purge failure rolls
+  the entire credential change, generation advance, and session/token sweep back.
+- **Covered sites and audit attribution:**
+  - Account password change (`HandleAccountPasswordPut`): keeps `exceptSid` session and refresh-token
+    preservation while purging all of the owner's remembered browsers, emitting
+    `remembered_browser_forgotten` (`reason: "password_change"`, `actor_source: "self"`,
+    `logged_in_user`).
+  - Password reset (`HandleResetPasswordPost`): purges on a claimed reset only (lost claims roll back
+    before any purge), emitting `reason: "password_reset"`, `actor_source: "password_reset"` (no
+    `logged_in_user` or `command`).
+  - Admin password set (`HandleUserPasswordPut`): purges on committed password set, emitting
+    `reason: "admin_password_set"`, `actor_source: "administrator"` (user-bound, even on self) or
+    `"client"` (machine grant), and `logged_in_user`.
+  - Account disable (`HandleUserEnabledPut`): purges only on an actual `enabled: true -> false`
+    transition (enabling, re-disabling an already-disabled account, and last-administrator refusals
+    do not purge), emitting `reason: "account_disabled"`, `actor_source: "administrator"` or
+    `"client"`, and `logged_in_user`.
+  - Operator recovery (`recovery.Run`): purges on every user-scoped recovery. When `RemoveOTP` is
+    asked for a user with an enrolled authenticator, `recovery.Run` purges remembered browsers under
+    the held user row lock before `otpcredential.RemoveTx` lowers `user_sessions`, then combines any
+    purged count with `RevokeUserAuthState`'s result into a single `remembered_browser_forgotten`
+    summary (`reason: "recovery_command"`, `actor_source: "recovery_command"`,
+    `command: recovery.Actor`). Non-user recovery actions (`--disable-turnstile` or
+    `--register-admin-console-uris` without `--email`) touch no user or remembered browsers.
+  - Every site resets captured attempt counts on deadlock retries and emits nothing on rollback,
+    refusal, uncertain commit, or zero deleted rows. Signing out (`/auth/logout`), ending a session
+    (`TerminateUserSessionTx`), failed credential checks, and natural expiry leave remembered
+    browsers untouched.
 
 ## Rate limiting
 

@@ -615,7 +615,9 @@ single-version endpoint (`HandleLegalDocumentVersionGet`) — load it through
 
 ## Remembered browsers
 
-Remembered-browser persistence is currently dormant (#1169 decisions 1, 3 and 7). Migration
+Remembered-browser sign-in opt-in and skip stay dormant until #1172, while management APIs, policy
+transitions, personal-data downloads, and user-wide revocation purges are active (#1169 decisions 1,
+3 and 7, #1170). Migration
 `000111` adds `remembered_browsers` and the nullable `user_sessions.remembered_browser_management_id`
 column on all four engines with a paired `.down.sql` that removes only the table and column while
 preserving existing `user_sessions` rows. Version `000110` is reserved for #1168's policy
@@ -741,6 +743,18 @@ earlier migration added afterwards.
   re-evaluate live token authority via `liveness.AccessTokenTx`, verify owner existence and match,
   recheck `checkUserTargetCeilingTx` for Admin callers below `authserver:manage`, and only then
   delete matching owner rows without touching sessions (`remembered_browser_forget_race_test.go`).
+- **User-wide revocation and operator recovery purges (#1170 decision 4):**
+  `revocation.RevokeUserAuthState` calls `DeleteRememberedBrowsersByUserID` in the same transaction
+  immediately after `IncrementUserAuthStateGeneration` and before reading or mutating `user_sessions`
+  and `refresh_tokens`, preserving the `users` → `remembered_browsers` → `user_sessions` →
+  `refresh_tokens` lock order across password change, password reset, admin password set, account
+  disable, general user-wide revocation, and operator recovery. When `recovery.Run` combines
+  `RemoveOTP` on an enrolled user, it purges remembered browsers under the held user row lock before
+  `otpcredential.RemoveTx` executes `LowerUserSessionsToPassword`, summing the deleted count into one
+  `recovery_command` summary and resetting captured state on every deadlock retry. A purge failure
+  rolls back the credential write, generation advance, and session changes atomically; generation
+  checks remain authoritative, and the 12-hour cleanup sweep remains as a safety net for natural
+  expiry, automatic authenticator lockout, and rows invalidated out of band.
 - **Atomic policy transitions:** `DeleteAllRememberedBrowsers`
   and `CapRememberedBrowserExpiries` require a caller-owned transaction and run under the exclusive
   settings row lock (`AcquireSettingsRow`) without taking user locks (#1169 decisions 1, 4 and 7).

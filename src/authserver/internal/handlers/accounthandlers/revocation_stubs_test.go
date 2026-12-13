@@ -30,6 +30,8 @@ func stubRevocationSweepTx(database *datamocks.Database, userID int64, newGenera
 	datamocks.ExpectRunInTransaction(database, revokeTx)
 	database.On("IncrementUserAuthStateGeneration", mock.Anything, revokeTx, userID).
 		Return(newGeneration, nil).Once()
+	database.On("DeleteRememberedBrowsersByUserID", mock.Anything, revokeTx, userID).
+		Return(int64(0), nil).Once()
 	database.On("GetRefreshTokensByUserID", mock.Anything, revokeTx, userID).
 		Return([]*record.RefreshToken{}, nil).Once()
 	database.On("PromoteRefreshTokenGenerations", mock.Anything, revokeTx, []int64{}, newGeneration).

@@ -1,8 +1,9 @@
 // Package revocation invalidates what the auth server issued. Callers enter through six *Tx
 // operations, each of which opens its own transaction through RunInTransaction or, where a
 // family record can lose its key to a concurrent containment, RunInTransactionRetryingConflict:
-// RevokeUserAuthStateTx, which advances a user's authentication generation and sweeps the
-// sessions, codes and refresh tokens it authorized, at every credential change;
+// RevokeUserAuthStateTx, which advances a user's authentication generation, purges the user's
+// remembered browsers before session work (#1170 decision 4), and sweeps the sessions, codes and
+// refresh tokens it authorized, at every credential change;
 // TerminateUserSessionTx (and TerminateUserSessionWithHooksTx for callers that lock and re-check
 // policy on the same transaction), which ends one session and the grants issued under it;
 // RevokeOnAuthCodeReuseTx, the answer to a redeemed code presented again;
