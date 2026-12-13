@@ -3364,7 +3364,7 @@ paths:
       description: |
         Assign a role directly to one user. Only `authserver:manage` may give a role containing
         an administrative permission, or give any role to an administrator user. Returns `400` if
-        the user already holds the role.
+        the user already holds the role directly.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
@@ -3402,7 +3402,7 @@ paths:
       description: |
         Remove a direct role assignment from one user. Only `authserver:manage` may take a role
         containing an administrative permission, or take any role from an administrator user.
-        Returns `400` if the user does not hold the role.
+        Returns `400` if the user does not hold the role directly.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
@@ -3592,7 +3592,7 @@ paths:
       description: |
         Assign a role directly to one client. Only `authserver:manage` may give a role containing
         an administrative permission, or give any role to an administrator client. Returns `400`
-        if the client already holds the role.
+        if the client already holds the role directly.
 
         A client's roles count toward its own tokens only while its client credentials flow is on
         and the client is confidential; assigning a role is still allowed when the flow is off or
@@ -3634,7 +3634,7 @@ paths:
       description: |
         Remove a direct role assignment from one client. Only `authserver:manage` may take a role
         containing an administrative permission, or take any role from an administrator client.
-        Returns `400` if the client does not hold the role.
+        Returns `400` if the client does not hold the role directly.
 
         A client's roles count toward its own tokens only while its client credentials flow is on
         and the client is confidential.
@@ -8822,22 +8822,15 @@ components:
         The token is valid but does not authorise this request. A caller
         tells the refusals apart by error_code.
 
-        INSUFFICIENT_SCOPE comes from the route's authorisation middleware,
-        before the handler runs, when the token holds no complete alternative
-        of the route's scopes (for example, holding only one half of a
-        required pair) or lacks a scope the request itself needs (such as
-        annotating a user search with `annotateGroupMembership` or
-        `annotatePermissionId`). An Account operation needs
-        `authserver:manage-account`.
+        `INSUFFICIENT_SCOPE` means the token lacks a scope or a complete scope pair required
+        by the operation or request. For example, annotating a user search can require more
+        access than searching alone. Account operations need `authserver:manage-account`.
 
-        USER_CONTEXT_REQUIRED comes from the same middleware on the Account
-        operations, which also require the token to have been issued for a
-        user: one obtained through the client credentials grant carries no
-        auth_time claim and is refused here.
+        `USER_CONTEXT_REQUIRED` means the Account operation needs a token issued for a user.
+        A client credentials token has no `auth_time` and cannot be used here.
 
-        FORBIDDEN comes from the handler, on the account endpoints that
-        resolve a resource by id and then check it belongs to the caller, so
-        a valid token for the wrong user reaches this rather than a 404.
+        `FORBIDDEN` means the requested account resource belongs to another user. The operation
+        returns 403 even though the caller's token is valid.
 
         CLIENT_NOT_ALLOWED answers a token issued to any client but the
         admin console's own on the Account operations only that client may
@@ -8847,26 +8840,12 @@ components:
         from `deleteAccount` while an administrator has turned off **Let
         users delete their own account**.
 
-        MANAGE_SCOPE_REQUIRED comes from the handler, on the Admin operations
-        the administrative policy guards. Only `authserver:manage` creates an
-        administrator, changes one, or changes what reaches one, so no
-        other administrative scope will ever be enough: the remedy is a token
-        holding `authserver:manage`, not requesting the route's scope as for
-        INSUFFICIENT_SCOPE. An administrator is a user, group or client
-        holding any of the seventeen administrative permissions (`manage`,
-        `admin-read`, `manage-users`, `manage-clients`, `manage-settings`,
-        `browser-sessions`, `read-users`, `read-clients`, `read-settings`,
-        `read-audit-log`, `support-users`, `grant-permissions`,
-        `manage-branding`, `manage-legal-documents`, `manage-resources`,
-        `manage-keys`, `manage-roles`): a user directly, through any of their
-        roles, or
-        through any of their groups (the group's own permissions or its
-        roles); a group directly or through any of its roles; a client
-        directly, through any of its roles, or through any of its groups (the
-        group's own permissions or its roles), whatever its client credentials
-        flow or type, the admin console's own client whatever it holds, or a
-        client allowed to request the administrative scopes. Any scope other
-        than `authserver:manage` is refused here when it:
+        `MANAGE_SCOPE_REQUIRED` means only `authserver:manage` permits the change.
+        A user, group or client with any administrative permission on `authserver` is an
+        administrator. Permissions count directly, through roles and through groups and
+        their roles, even for public clients or clients with the client credentials flow off.
+        The admin console's client and clients allowed to request administrative scopes
+        are also administrators. A token without `authserver:manage` gets this error when it
           - grants or revokes an administrative permission, directly, through
             a role, or by moving a user or client into or out of a group that holds one
             (directly or through a role), or deletes such a group or role;
@@ -8874,7 +8853,7 @@ components:
             sessions, consents, connected clients, attributes, memberships,
             permissions, roles, deletion), an administrative group (settings,
             attributes, members, client members, permissions, roles, deletion), an
-            administrative role (identifier, description, permissions,
+            administrative role (identifier, description, token settings, visibility, permissions,
             deletion), or an administrator client (settings, authentication,
             flows, redirect URIs, sign-out redirect URIs, back-channel logout,
             DPoP, brand, web origins, token settings, groups, permissions, roles,
@@ -12346,6 +12325,8 @@ components:
             Whether the administrative policy lets the caller read or replace this client's secret.
             False when `change` is false, or when the client is confidential and lists `authserver`
             in its introspection resources and the token lacks `authserver:manage`.
+            For the admin console's own client, even a true value permits only reading the
+            secret. Use `goiabada-authserver rotate-admin-console-secret` to replace it.
         switchAdministrativeScopes:
           type: boolean
           description: >-

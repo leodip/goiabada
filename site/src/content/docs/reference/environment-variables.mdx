@@ -161,7 +161,7 @@ Each server can serve Prometheus metrics on a listener of its own, which answers
 
 | Variable | What it does |
 |---|---|
-| `GOIABADA_ADMINCONSOLE_RELEASE_CHECK_ENABLED`<br/>Flag: `--adminconsole-release-check-enabled`<br/>Default: `true`<br/>Read by: admin console | Check `https://api.github.com/repos/leodip/goiabada/releases/latest` in the background for the latest stable Goiabada release, at start, 24 hours after a successful check and 1 hour after a failed one. The request carries no installed version, instance identifier or administrator data; GitHub sees the public address it comes from. Set it to `false` where the admin console can't or mustn't reach GitHub. |
+| `GOIABADA_ADMINCONSOLE_RELEASE_CHECK_ENABLED`<br/>Flag: `--adminconsole-release-check-enabled`<br/>Default: `true`<br/>Read by: admin console | A console with a release version checks `https://api.github.com/repos/leodip/goiabada/releases/latest` for the latest stable release at startup. It checks again after 24 hours on success or 1 hour on failure. Development builds without a release version skip the check. GitHub sees the public source address. The request contains no installed version, instance identifier or administrator data. Set this to `false` to disable the check. |
 
 ## Rate limits
 

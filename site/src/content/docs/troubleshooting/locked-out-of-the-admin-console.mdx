@@ -18,7 +18,7 @@ Find your case first:
 
 ## The admin console's client secret changed
 
-The admin console signs administrators in as a client of the auth server, `admin-console-client`, and proves who it is with that client's secret. It uses the same secret for the token it reaches its own sessions with, which the auth server stores. The auth server keeps the secret in its database. The admin console reads its copy from `GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET`. When the two differ, the auth server refuses the admin console with `invalid_client`, and:
+The admin console reads `GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET` when it starts. It uses this secret to sign users in and access its sessions. If it matches neither the current secret of `admin-console-client` nor a staged replacement, the auth server returns `invalid_client`. You may see any of these symptoms.
 
 - a sign-in fails after the password, on **Sign-in failed**: "The admin console could not complete the sign-in with the auth server. This usually means the console's client secret or the auth server's address is wrong.";
 - an administrator already signed in is signed out once their access token falls due;
@@ -29,13 +29,15 @@ The admin console's log has the cause: `the auth server's token endpoint answere
 
 The auth server and every other client keep working.
 
-That happens when the admin console's configuration (`GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET`) lost or changed its value relative to the database, or when a staged secret rotation was left partway through. Direct replacement of `admin-console-client`'s secret in the admin console and Admin API is blocked, and the auth server reads `GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET` only on its first start (or when you pass `--from-config` to `rotate-admin-console-secret prepare`).
-
 ### Fix it
 
-1. **Check whether a secret rotation is pending** by running `goiabada-authserver rotate-admin-console-secret status` where the auth server runs. If a rotation is pending, finish or cancel it using [The admin console's client secret](/deploy/rotate-secrets/#the-admin-consoles-client-secret).
-2. **If you still have the secret stored in the database** (for example, in a backup of your secrets file or secret manager), restore that value in `GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET` on every admin console instance and restart the admin console.
-3. **If you want to move to a new secret** (or no longer have the old value in the console's configuration), run the staged rotation procedure in [The admin console's client secret](/deploy/rotate-secrets/#the-admin-consoles-client-secret): stage the new secret with `goiabada-authserver rotate-admin-console-secret prepare`, update `GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET` and restart every admin console instance, verify a fresh administrator sign-in in a private window, and finish with `goiabada-authserver rotate-admin-console-secret complete`.
+<Steps>
+
+1. Run `goiabada-authserver rotate-admin-console-secret status` on the auth server. If a rotation is pending, [finish or cancel it](/deploy/rotate-secrets/#the-admin-consoles-client-secret).
+
+2. If no rotation is pending and you know the current secret, restore it in `GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET` and restart every admin console instance. If you don't know it, [rotate the secret](/deploy/rotate-secrets/#the-admin-consoles-client-secret).
+
+</Steps>
 
 ## You changed GOIABADA_ADMIN_PASSWORD
 
@@ -57,7 +59,7 @@ An authenticator that refuses every code, the right one included, was disabled a
 
 **A forgotten password can be reset by email**, when SMTP is set up, the administrator's email address is verified, and their mailbox still exists. [A user cannot reset their password](/troubleshooting/a-user-cannot-reset-their-password/) covers what stops it.
 
-**A client of your own with `authserver:manage`** can do everything another administrator could, through the Admin API: [set the administrator's password](/reference/api/admin/operations/updateuserpassword/), or [turn off their two-factor authentication](/reference/api/admin/operations/updateuserotp/). It's the same client the [client secret](#the-admin-consoles-client-secret-changed) fix needs.
+**A client of your own with `authserver:manage`** can do everything another administrator could, through the Admin API: [set the administrator's password](/reference/api/admin/operations/updateuserpassword/), or [turn off their two-factor authentication](/reference/api/admin/operations/updateuserotp/).
 
 ### Recover the user with the auth server
 

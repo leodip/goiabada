@@ -103,7 +103,7 @@ The database is at a schema version this release has no migration for, so a newe
 
 ### Fix it
 
-Install the newer release again. To go back to this release for good, run the newer release's `goiabada-authserver migrate to <version>` first, naming the version the message gives, then install this one. [Roll back to an earlier release](/deploy/upgrade-goiabada/#roll-back-to-an-earlier-release) has the procedure.
+Install the newer release again. If you need to go back, check [Roll back to an earlier release](/deploy/upgrade-goiabada/#roll-back-to-an-earlier-release) first. If the newer release can't migrate to the schema you need, restore a database backup taken before the upgrade and run the previous release again.
 
 ## How a start migrates the database
 

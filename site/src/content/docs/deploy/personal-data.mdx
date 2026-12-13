@@ -97,7 +97,7 @@ Behind each cookie that names a session is a **browser-session row**, encrypted 
 
 ## What apps receive
 
-- **Claims, by scope.** [`/userinfo`](/reference/endpoints/userinfo/) returns the claims of every OpenID Connect scope in the access token it's called with, whatever the claims settings say. Those settings only decide which tokens also carry the claims, so turning them off doesn't keep the claims from an app that holds the scopes. See [Where the claims go](/concepts/scopes/#where-the-claims-go).
+- **Claims, by scope.** Turning off standard OpenID Connect claims in tokens still lets an app with the right scopes get them from [`/userinfo`](/reference/endpoints/userinfo/). Groups, attributes and roles have [separate controls](/concepts/scopes/#where-the-claims-go).
 - **The same subject for every client.** `sub` is the user's [subject](/concepts/glossary/#subject), the same in every client's tokens.
 - **Profile pictures,** which anyone who knows the user's subject can load. See [The profile picture](/reference/endpoints/logo-and-picture/#the-profile-picture).
 - **ID tokens,** which apps keep and may send back as `id_token_hint` when they sign a user out. Sent in a query string, the hint lands in the browser's history and in proxies' access logs: [Hiding the hint](/guides/sign-users-out/#hiding-the-hint) shows how to keep it out.

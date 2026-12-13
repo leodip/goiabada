@@ -139,6 +139,8 @@ The one thing the auth server can't finish is a migration file that runs longer 
 
 ## Roll back to an earlier release
 
+Check the schema version in the target release's notes first. **If it's below `000109`, restore a database backup taken before the upgrade and run the previous release again.** `migrate to` refuses targets below `000109`. The steps below apply only to supported schema versions.
+
 The `migrate` command steps the schema without starting the server, against the database in `GOIABADA_DB_*`. The `--db-*` flags override those variables, given before or after `migrate`; any other flag goes before it. A mistyped command, such as `migrat`, is refused rather than starting the server.
 
 | Command | What it does |
@@ -177,8 +179,6 @@ The `migrate` command steps the schema without starting the server, against the 
 4. **Install the target release straight away,** as in [Update to a new release](#update-to-a-new-release), with its version in place of the new one. A deployment [pinned to a digest](#pin-a-deployment-to-an-image-digest) changes the tag and the digest together here too: a digest left in place starts the newer server again, which migrates the schema back up.
 
 </Steps>
-
-`migrate to` refuses any version below `000109`. No migration reverses past that schema, so rolling back to an earlier release means restoring a database backup taken before the upgrade.
 
 `migrate to` stops cleanly, as [a stopped start](#a-start-thats-stopped) does, on Ctrl-C (SIGINT), SIGTERM, SIGQUIT (`Ctrl-\`) and SIGHUP, which closing the terminal or losing an SSH session sends: a migration file already running finishes, and no other starts. It then exits 1, since it didn't reach the version you asked for. Run the same command again to carry on. Don't end it with SIGKILL (`kill -9`): that stops it mid-file and leaves the schema dirty.
 

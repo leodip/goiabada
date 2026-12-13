@@ -79,7 +79,7 @@ The ID token is a signed JWT, a set of claims about the sign-in. Decoded, the on
 }
 ```
 
-Identify the user by `sub`, the user's [subject](/concepts/glossary/#subject). It never changes, where an email address can. `email` and `email_verified` are there because the request asked for the `email` scope. Each [scope](/concepts/scopes/) brings its own claims, and they're in the ID token while **Include OpenID Connect claims in the ID token** is on, as it is in a new install. `acr` and `amr` say how the user signed in: see [ACR and AMR](/concepts/acr-and-amr/). Keep the ID token itself: signing the user out sends it back.
+Identify the user by `sub`, the user's [subject](/concepts/glossary/#subject). It never changes, where an email address can. The [`email` scope](/concepts/scopes/#where-the-claims-go) adds `email` and `email_verified` to the ID token when **Include OpenID Connect claims in the ID token** is on, as it is by default. `acr` and `amr` say how the user signed in: see [ACR and AMR](/concepts/acr-and-amr/). Keep the ID token itself: signing the user out sends it back.
 
 ## state, nonce and PKCE
 

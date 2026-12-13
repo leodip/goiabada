@@ -68,7 +68,7 @@ The client's page has these tabs: **Settings**, **Logo**, **Tokens**, **Authenti
 
 ## Public and confidential clients
 
-A confidential client proves who it is at the token endpoint with its client secret. The **Authentication** tab shows it behind **Show**. Opening the tab reads the secret, and each read leaves a `viewed_client_secret` entry in the audit log, whether or not you click **Show**. **Generate a new secret** makes a new one, which replaces the old one when you save, so your app needs it straight away.
+A confidential client proves who it is at the token endpoint with its client secret. If you can [read the secret](/reference/api/scopes/#reads-with-narrower-rules), opening **Authentication** records a [secret read](/concepts/audit-log/#who-is-an-administrator). Click **Show** to see it. **Generate a new secret** replaces the old one when you save, so update your app straight away.
 
 For the [admin console's own client](#the-admin-consoles-client), follow the [staged rotation procedure](/deploy/rotate-secrets/#the-admin-consoles-client-secret).
 

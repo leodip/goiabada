@@ -57,7 +57,7 @@ Turn it on only for an app that speaks nothing but the implicit flow and that yo
 
 `token id_token` works too, since the order doesn't matter. A request asking for an ID token needs `openid` in its `scope` and a `nonce`, as [OpenID Connect Core 1.0 section 3.2.2.1](https://openid.net/specs/openid-connect-core-1_0.html#ImplicitAuthRequest) requires, or it's refused with `invalid_request`.
 
-Ask for `id_token token` when your app needs an access token. `at_hash` ties the access token to an ID token that carries your `nonce`, which is the one way your app can tell the access token was issued for its own request. With `id_token` alone there's no access token to call [UserInfo](/reference/endpoints/userinfo/) with, so the user's claims reach your app only when **Include OpenID Connect claims in the ID token** is on. It's on in a new install. See [Scopes](/concepts/scopes/).
+Ask for `id_token token` when your app needs an access token. `at_hash` ties the access token to an ID token that carries your `nonce`, which is the one way your app can tell the access token was issued for its own request. With `id_token` alone there's no access token to call [UserInfo](/reference/endpoints/userinfo/) with. Leave **Include OpenID Connect claims in the ID token** on for standard claims such as `email`. It's on by default. Groups, attributes and roles have [separate controls](/concepts/scopes/#where-the-claims-go).
 
 ## What comes back
 

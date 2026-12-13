@@ -67,7 +67,7 @@ Each bound includes its last second: a session idle for exactly its idle timeout
 
 A changed lifetime or **Keep users signed in after the browser closes** mode applies to every check of a live session at once. Switching away from **Let each user choose** puts ticked sessions on the regular lifetimes right away; switching back puts still-stored ones on the kept lifetimes again. What was already issued keeps the expiry it was given until its next write: a browser's sign-in cookie and browser session get the new deadline the next time the auth server writes them—on an auth server page, at the next sign-in at the latest—and a normal refresh token at its next refresh, each only while it's still usable. A cookie, browser session or refresh token that has already expired isn't brought back: the user signs in again, or the app asks for authorization again.
 
-A session that fails one of its checks isn't used, and the user signs in again. It isn't ended either: a session that has merely expired revokes nothing, its offline refresh tokens keep working, and no app is sent a [logout token](/reference/endpoints/back-channel-logout/) for it. A background job removes idle and expired sessions every 12 hours, each by its own lifetimes.
+When a sign-in requires a newer `auth_time` than the session has, the user signs in again. [Expiration alone](/concepts/ending-sessions/#a-session-that-has-expired) leaves offline refresh tokens working and sends no [logout token](/reference/endpoints/back-channel-logout/). Goiabada removes idle and expired sessions every 12 hours.
 
 ## What keeps a session alive
 
@@ -90,7 +90,7 @@ Before recording a sign-in in a session (and at each step after the password or 
 
 Then it records the sign-in in a session:
 
-- **The browser's session is valid and the user's own.** It's reused: its last activity moves forward, and its ACR level goes up when this sign-in reached a higher one. Reusing it never lowers its level. When the user entered a credential in this sign-in, its `auth_time` is updated to then. A sign-in that asked for the password again, such as one with `prompt=login`, replaces the session's level, methods and **Keep me signed in** answer with its own (see [A session that's already there](/concepts/acr-and-amr/#a-session-thats-already-there)), as long as the session is also valid under the new answer's lifetimes.
+- **The browser's session is valid and belongs to the user.** The sign-in updates its last activity. If the user enters a credential, it updates `auth_time` too. Single sign-on can raise the [ACR level](/concepts/acr-and-amr/#a-session-thats-already-there). Entering a password again replaces the level, methods and **Keep me signed in** answer, even if the new level is lower. The session must still be valid under the new answer's lifetimes.
 - **Otherwise, a new session starts.** It replaces the user's own session the browser had—if that one had expired, was older than the request's `max_age`, or wouldn't stay valid under the new password entry's **Keep me signed in** answer—and the user's other sessions from the same browser, recognized by its [device cookie](#how-the-auth-server-recognizes-a-browser). Their sessions in other browsers stay, unless the user would then hold more than [the cap](#how-many-sessions-a-user-can-hold). Nothing those sessions handed out is revoked, though their normal refresh tokens stop working with them, and the apps on each one still within its idle timeout and maximum lifetime are [told it ended](/concepts/ending-sessions/#telling-your-apps). A session the browser had for **another** user is ended, as [Ending sessions](/concepts/ending-sessions/#a-different-user-signs-in-on-the-same-browser) describes.
 
 A new session needs a password entered in this sign-in. When a sign-in needs a session and the browser no longer holds a valid session for that user, it goes back to the password step at its next step rather than starting one from nothing. See [A sign-in under way](/concepts/ending-sessions/#a-sign-in-under-way).
@@ -111,7 +111,7 @@ A page that keeps sending a window it opened to sign in can push the user's sign
 
 The auth server gives each browser a cookie of its own, `__Host-authserver_device`, or `authserver_device` when its base URL is plain `http`, so a sign-in can tell which of the user's sessions came from that browser. It holds a random identifier that only the auth server reads, and it's used for nothing else: a first-party cookie the auth server needs to work, not a tracker.
 
-- **It's written when a sign-in starts a new session,** for that session's maximum lifetime—24 hours by default, or 30 days by default for a kept session—up to 400 days, the most a browser keeps a cookie. A browser that already has one keeps its identifier. Because it isn't rewritten when an existing session is reused, a session that becomes kept on a later password entry can outlast its device cookie; a later sign-in from that browser then leaves that session to expire or to [the cap](#how-many-sessions-a-user-can-hold).
+- **The auth server sets the device cookie when it starts a new session.** It keeps an existing identifier and requests the session's initial maximum lifetime, up to 400 days. If the user later ticks **Keep me signed in** while reusing that session, the session can outlast the device cookie.
 - **Signing out doesn't clear it,** and neither does an administrator ending a session: it names the browser, not a session.
 - **A session stores the identifier's SHA-256, never the identifier,** and neither is shown in the admin console, returned by an API or logged.
 - **A browser whose cookies were cleared counts as a new browser.** Its next sign-in leaves the old session alone, to expire or be ended by [the cap](#how-many-sessions-a-user-can-hold).
@@ -146,18 +146,16 @@ When the cookie lasts, reopening the browser while the session is still within i
 How the **Keep me signed in** answer travels with a session:
 
 - **A single sign-on keeps it.** A sign-in that goes straight through asks nothing.
-- **Each password entry replaces it.** Whenever the password page shows again, for `prompt=login`, `max_age`, an expired session or another user, the box asks again, unticked. Unticking a kept session that's already past the regular lifetimes starts a new session instead of reusing it, and ticking the box never revives an unticked session that has already expired.
+- **Each password entry replaces it.** The box starts unticked each time the user needs to sign in again. Unticking a kept session that's already past the regular lifetimes starts a new session instead of reusing it, and ticking the box never revives an unticked session that has already expired.
 - **A password entered with no box leaves the session unticked,** under **Always** or **Never**, so switching to **Let each user choose** later leaves that session on the regular lifetimes and drops its cookie when the browser closes.
 
 While a browser isn't signed in yet, the cookie of its sign-in in progress lasts 30 minutes whatever the setting, so restarting the browser partway through loses nothing. Some browsers restore what was open, cookies included, after a crash or an update, or when they're set to continue where you left off, and that brings back a cookie meant to end with the browser.
 
 ### Administrators
 
-An [administrator](/reference/api/administrators/#who-is-an-administrator)—any user holding any of the seventeen [administrative permissions](/concepts/resources-and-permissions/#the-authserver-resource) on the `authserver` resource, directly, through a [role](/concepts/glossary/#role), or through a group—is never kept signed in.
+When an [administrator](/reference/api/administrators/#who-is-an-administrator) enters a password, the session uses the regular lifetimes. The auth server's sign-in cookie ends when the browser closes, even under **Always** or if the administrator ticks **Keep me signed in**. The admin console's own session cookie also ends when the browser closes.
 
-When a user enters their password while holding one of those permissions, their session uses the regular lifetimes and their auth server cookie ends when the browser closes. The admin console's own cookie always ends when the browser closes too. That holds under **Always**, **Let each user choose** and **Never** alike. Under **Let each user choose**, the password page still shows the **Keep me signed in** box, since it can't know who is signing in before the password is entered, and an administrator's tick is ignored.
-
-Permissions are checked when each password entry is recorded, not on single sign-on or between sign-ins. Granting or removing an administrative permission takes effect for that user at their next password entry.
+Granting or removing an administrative permission changes whether the user can stay signed in at their next password entry. Single sign-on keeps the previous choice.
 
 <Aside>
 To end a session rather than leave it to expire, end it from the sessions page. See [Ending sessions](/concepts/ending-sessions/).
