@@ -129,9 +129,8 @@ func HandleUserConsentDelete(
 		// authserver:manage, collects the logout tokens that tell the client (#135 decision 3),
 		// deletes the consent, and revokes the codes this user has not yet redeemed with that
 		// client and the refresh tokens this user holds with it (#622, #135 decision 1, #1135
-		// decision 6). The refresh arm consults a stored consent only when the client has Consent
-		// required on or the grant is an offline one, so deleting the row alone would leave a
-		// once-consented client's grant standing.
+		// decision 6). Some refreshes skip the consent check, so deleting the consent alone
+		// would leave those grants usable.
 		result, err := revocation.DisconnectClientWithHooksTx(r.Context(), database, consent.UserID, consent.ClientID,
 			sessionLive(settings), revocation.DisconnectHooks{
 				BeforeDisconnect: func(tx *sql.Tx) error {

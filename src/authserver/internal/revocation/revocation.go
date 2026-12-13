@@ -1120,12 +1120,8 @@ func RevokeOnAuthCodeReuseTx(ctx context.Context, db Database, code *record.Code
 // client, with the consent's deletion as deleteConsent; a disconnect of a client the user holds
 // no consent with passes nil.
 //
-// Withdrawing consent through Account, Manage consents or the admin console's user page
-// used to delete the row and nothing else, and the refresh arm consults a stored consent
-// only when the client has Consent required on or the token is an offline one. A client
-// whose Consent required was turned off after a user once approved the screen therefore
-// kept refreshing past the withdrawal for as long as the grant lived: consent withdrawn
-// in name only.
+// Deleting the consent row alone leaves grants usable whenever refresh skips the consent
+// check. Disconnecting revokes those grants too (#622).
 //
 // The four writes, in the order this transaction issues them:
 //

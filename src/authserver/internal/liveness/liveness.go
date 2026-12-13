@@ -255,9 +255,8 @@ func AccessTokenOwner(ctx context.Context, database AccessTokenOwnerDatabase, to
 // admin console's own client has no exemption. See flowAccessToken.
 //
 // Last, permission authority (#944 decisions 1 to 3, #969 decisions 1 to 6): for every access
-// token carrying any resource:permission scope, its holder — the user, directly or through a
-// group, or for a client's own token (client credentials) the client — must still hold every
-// resource:permission scope the token carries. For a user's token carrying any of the seventeen
+// token carrying resource:permission scopes, the user or client must still hold each permission
+// directly, through a role or through a group. For a user's token carrying any of the seventeen
 // administrative scopes, its client must first still be allowed to request administrative scopes;
 // a client's own token is never judged by that switch. OpenID Connect scopes and offline_access
 // are not permissions and cost no read. See permissionAccessToken.

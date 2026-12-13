@@ -29,11 +29,11 @@ import (
 // from rows read before the lock could miss a grant of manage made between the read and the write
 // (#402 decision 11).
 //
-// Counting after the write, on the transaction, counts what the write itself changed, whichever of
-// the six it is, so the guard needs no model of each write's effect: a user who keeps manage through
-// another group, or directly, is still counted. Counting before it is what tells "brings the count
-// to zero" from "the count was zero already", which a database with no enabled holder left can
-// reach by an edit outside this server; a write there removes no one and is not refused.
+// Counting after the write in the same transaction captures its effect without modelling each
+// operation. A user who keeps manage directly, through a role or through another group still
+// counts. Counting before the write distinguishes removing the last holder from a database
+// that already had none, for example after an external edit. A write there removes no holder
+// and is allowed.
 
 // lastAdministratorDatabase is what the guard reads: the lock, the count, and what the groups
 // involved hold, directly or through their roles.

@@ -295,7 +295,7 @@ func (val *TokenValidator) validateROPCScopes(ctx context.Context, scope string,
 				http.StatusBadRequest)
 		}
 
-		// Check if user has this permission (directly or via groups)
+		// Check whether the user holds this permission directly, through a role or through a group.
 		userHasPermission, err := val.permissionChecker.UserHasScopePermission(ctx, user.ID, scopeStr)
 		if err != nil {
 			return "", err

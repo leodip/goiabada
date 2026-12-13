@@ -16,11 +16,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A client whose Consent required is off loses nothing from the stored consent's deletion
-// at the refresh arm, which consults a stored consent only for a client with Consent
-// required on or an offline grant. The withdrawal therefore revokes the refresh tokens
-// the user holds with that client, and the grant stops at the withdrawal instead of
-// running to the session's end (#622).
+// This session-bound grant asks only for openid, profile and email. The client doesn't
+// require consent, so refresh skips the consent check. Withdrawing consent must revoke
+// the refresh token to stop the grant (#622).
 func TestToken_Refresh_ConsentRemovedFromAConsentNotRequiredClient(t *testing.T) {
 	clientSecret := fake.Password(32)
 	httpClient, code := createAuthCode(t, clientSecret, "openid profile email")
