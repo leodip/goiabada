@@ -129,15 +129,17 @@ func IsSessionEnded(err error) bool {
 }
 
 // IsStepUpRequired reports whether the API refused the call under its step-up guard: the sign-in
-// behind the token is older than the operation allows or below the level it asks for, answered 401
+// behind the token is older than the operation allows, below the level it asks for, marked
+// remembered_browser in amr, or carries malformed amr, answered 401
 // INSUFFICIENT_USER_AUTHENTICATION (RFC 9470 section 3). The token and its session are still good,
 // so it is not IsSessionEnded: this operation refused the sign-in behind the token, and every other
-// call is still answered by its own checks, a step-up guard's own age and level among them.
+// call is still answered by its own checks.
 //
-// The page in front of a guarded operation checks it before handing the error to a classifier, and
-// sends the browser through the console's sign-in with prompt=login and the level it needs, as the
-// Your data page does. Only the page knows that level and where to bring the user back to, so the
-// classifiers answer the refusal as the page's own fault, with the 500 writer (stepUpUnhandled).
+// The page in front of a guarded operation checks it before handing the error to a classifier and
+// hands off to HandleStepUpRedirect, which binds the sign-in to the current verified subject and
+// sends the browser through the console's sign-in with prompt=login and StepUpACRValues, as the
+// Your data page does. Only the page knows its canonical return path, so the classifiers answer an
+// unhandled refusal as the page's own fault, with the 500 writer (stepUpUnhandled).
 func IsStepUpRequired(err error) bool {
 	var apiErr *apiclient.APIError
 	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusUnauthorized && apiErr.Code == stepUpRequiredCode

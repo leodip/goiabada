@@ -36,4 +36,5 @@ func TestSessionKeys_AreStoredData(t *testing.T) {
 	assert.Equal(t, "SafeMode", SafeMode)
 	assert.Equal(t, "RolePermissionsDrafts", RolePermissionsDrafts)
 	assert.Equal(t, "SessionEndedReturnTo", SessionEndedReturnTo)
+	assert.Equal(t, "ExpectedSubject", ExpectedSubject)
 }

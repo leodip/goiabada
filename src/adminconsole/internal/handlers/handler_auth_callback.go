@@ -59,6 +59,8 @@ var (
 		"adminconsole.sign_in_error.failed.title", "adminconsole.sign_in_error.unverified.body"}
 	refusalWrongMethod = signInRefusal{http.StatusMethodNotAllowed,
 		"adminconsole.sign_in_error.session.title", "adminconsole.sign_in_error.wrong_method.body"}
+	refusalDifferentUser = signInRefusal{http.StatusBadRequest,
+		"adminconsole.sign_in_error.different_user.title", "adminconsole.sign_in_error.different_user.body"}
 )
 
 // callbackSessionStore is what the callback calls on the browser session store. Regenerate is
@@ -226,6 +228,22 @@ func HandleAuthCallbackPost(
 			return
 		}
 
+		// Step-up handshakes bind the sign-in to the original verified subject (#1171 decision 5).
+		// If the verified subject is missing or belongs to another account, show a localized 400
+		// refusal without touching the existing console session.
+		expectedSubject := handshake[sessionkeys.ExpectedSubject]
+		if expectedSubject != "" {
+			actualSubject := ""
+			if jwtInfo.IDToken != nil {
+				actualSubject = jwtInfo.IDToken.StringClaim("sub")
+			}
+			if actualSubject == "" || actualSubject != expectedSubject {
+				refuseSignIn(httpHelper, w, r, refusalDifferentUser,
+					errs.New("the step-up sign-in returned a missing or different subject"))
+				return
+			}
+		}
+
 		// The console never decodes its access token, so what it grants and when it lapses are
 		// recorded here, from the response: the grant is the response's scope, or the requested
 		// scope when it names none (RFC 6749 section 3.3), and the expiry is expires_in turned
@@ -240,6 +258,9 @@ func HandleAuthCallbackPost(
 			delete(sess.Values, key)
 		}
 		delete(sess.Values, sessionkeys.SessionEndedReturnTo)
+		if expectedSubject != "" {
+			delete(sess.Values, sessionkeys.RolePermissionsDrafts)
+		}
 		sess.Values[sessionkeys.PageLanguage] = signedInPageLanguage(r.Context(), accountProfiles, stored.AccessToken)
 		// The session is in safe mode when this sign-in asked for it, and only then: a value an
 		// earlier sign-in left in a session that outlived its tokens is not carried into this one
@@ -274,31 +295,50 @@ func HandleAuthCallbackPost(
 		// the newly granted scope so a return target that does not open lands on /admin if some
 		// admin page opens, and on /unauthorized otherwise, never looping (#1127 decision 20).
 		signedInJWT := oauthclient.JWTInfo{TokenResponse: stored, IDToken: jwtInfo.IDToken}
-		dest := resolvePostSignInRedirect(baseURL, handshake[sessionkeys.RedirectBack], signedInJWT, pageAccess)
+		dest := resolvePostSignInRedirect(baseURL, handshake[sessionkeys.RedirectBack], expectedSubject != "", signedInJWT, pageAccess)
 		//nolint:gosec // G710: the console's base URL and path, sealed by this console and opened above
 		http.Redirect(w, r, dest, http.StatusFound)
 	}
 }
 
-// resolvePostSignInRedirect chooses where a completed sign-in lands (#1127 decision 20):
-//   - when the sealed redirectBack target opens for the new grant, it returns redirectBack;
+// resolvePostSignInRedirect chooses where a completed sign-in lands (#1127 decision 20, #1171
+// decision 5):
+//   - an off-origin, unsafe, or oversize redirectBack (or, for step-up, any non-canonical,
+//     arbitrary-query, confirmation or submission target) falls back to baseURL+"/";
+//   - when the sealed redirectBack target opens for the new grant, it returns baseURL+target;
 //   - when the target does not open, it returns baseURL+"/admin" if some admin page opens for the
 //     new grant, and baseURL+render.UnauthorizedURL(targetPath) otherwise.
-func resolvePostSignInRedirect(baseURL, redirectBack string, jwtInfo oauthclient.JWTInfo, pageAccess callbackPageAccess) string {
+func resolvePostSignInRedirect(baseURL, redirectBack string, stepUp bool, jwtInfo oauthclient.JWTInfo, pageAccess callbackPageAccess) string {
+	base := strings.TrimRight(baseURL, "/")
 	u, err := url.Parse(redirectBack)
 	if err != nil {
-		return strings.TrimRight(baseURL, "/") + "/"
+		return base + "/"
 	}
-	base := strings.TrimRight(baseURL, "/")
-	if base == "" && u.Scheme != "" && u.Host != "" {
+	if u.User != nil || u.Fragment != "" {
+		return base + "/"
+	}
+	if base != "" {
+		baseU, baseErr := url.Parse(base)
+		if baseErr != nil || u.Scheme != baseU.Scheme || !strings.EqualFold(u.Host, baseU.Host) {
+			return base + "/"
+		}
+	} else if u.Scheme != "" && u.Host != "" {
 		base = u.Scheme + "://" + u.Host
+	}
+
+	targetRequestURI := u.RequestURI()
+	if render.SafeReturnPath(targetRequestURI) == "" {
+		return base + "/"
+	}
+	if stepUp && render.SafeStepUpReturnTarget(targetRequestURI) == "" {
+		return base + "/"
 	}
 
 	targetPath := u.Path
 	if len(targetPath) > 1 && strings.HasSuffix(targetPath, "/") {
 		targetPath = strings.TrimSuffix(targetPath, "/")
 	}
-	targetRequestURI := u.RequestURI()
+	safeDest := base + targetRequestURI
 	held := jwtInfo.Abilities()
 
 	fallback := func() string {
@@ -311,25 +351,25 @@ func resolvePostSignInRedirect(baseURL, redirectBack string, jwtInfo oauthclient
 	switch {
 	case targetPath == "/admin":
 		if pageAccess != nil && pageAccess.CanOpenAdmin(held) {
-			return redirectBack
+			return safeDest
 		}
 		return base + render.UnauthorizedURL(render.SafeReturnPath(targetRequestURI))
 	case strings.HasPrefix(targetPath, "/admin/"):
 		if pageAccess != nil && pageAccess.CanOpenPath(targetPath, held) {
-			return redirectBack
+			return safeDest
 		}
 		return fallback()
 	case targetPath == "/account" || strings.HasPrefix(targetPath, "/account/"):
 		if targetPath == "/account/deleted" {
-			return redirectBack
+			return safeDest
 		}
 		accountScope := builtin.AuthServerResourceIdentifier + ":" + builtin.ManageAccountPermissionIdentifier
 		if jwtInfo.HasScope(accountScope) {
-			return redirectBack
+			return safeDest
 		}
 		return fallback()
 	default:
-		return redirectBack
+		return safeDest
 	}
 }
 

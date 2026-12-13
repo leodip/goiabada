@@ -1513,20 +1513,33 @@ have plain names, which section 2.2.2 allows.
     `RequireRecentAuthentication(300s, urn:goiabada:level2_optional)`, then the `account_export`
     tier (5 an hour per token user, every request counted), so a request either guard refuses
     spends nothing. The step-up guard is RFC 9470 section 3: it refuses a token whose `auth_time`
-    is older than the maximum age or whose `acr` ranks below the minimum, and fails closed on a
-    missing or non-integer `auth_time` or an unknown `acr`, answering 401
+    is older than the maximum age, whose `acr` ranks below the minimum, whose `amr` contains the
+    exact case-sensitive element `oidc.AMRRememberedBrowser` (`"remembered_browser"`, even beside
+    `otp` or `mfa`), or whose present `amr` is null, non-array, or contains any non-string member;
+    it fails closed on a missing or non-integer `auth_time` or an unknown `acr`, answering 401
     `INSUFFICIENT_USER_AUTHENTICATION` with `error="insufficient_user_authentication"`,
-    `acr_values` and `max_age` on every refusal, in the challenge of the scheme used. It takes the
-    age, the level and a clock, so it is the guard to reuse in front of another operation. A
-    refresh keeps `auth_time`, so a refreshed token is as old as its sign-in. The answer is the
-    admin export's builder and writer, and
+    `acr_values` and `max_age` on every refusal, in the challenge of the scheme used. The reusable
+    `RequireNoRememberedBrowser` middleware enforces the same `amr` rule alone (admitting absent
+    `amr`, machine grants, ordinary optional `pwd`, real `otp`, and `recovery_code` without
+    imposing an age limit or ACR floor) and emits the same 401 challenge with
+    `acr_values="urn:goiabada:level2_optional"` and `max_age="300"` (#1171 decision 2). A refresh
+    keeps the original grant's `auth_time`, `acr`, and `amr`, so refreshing a marked grant never
+    satisfies the challenge. The answer is the admin export's builder and writer, and
     `exported_own_user_data` is written after it (#782). In the console, `render.IsStepUpRequired`
-    recognises that 401 by its code and `render.IsSessionEnded` leaves it out, since the token and
-    its session are still good. A page in front of the guard checks `IsStepUpRequired` before the
-    API error classifier and sends the browser through the console's own sign-in with
-    `prompt=login` and the level the operation asks for, never `max_age`, which would replace the
-    session past the window: Your data asks for `urn:goiabada:level2_optional` and returns to
-    `/account/data?signed_in_again=1`. The ordinary sign-in sends neither parameter. A step-up
-    refusal that reaches `HandleAPIError`, `HandleAPIErrorWithCallback` or `HandleAPIErrorJSON` is
-    that page's fault: each answers it with the 500 writer, whose log names the missing check, and
-    leaves the user signed in.
+    recognises that 401 by its exact status and code and `render.IsSessionEnded` leaves it out,
+    since the token and its session are still good. A page in front of a guarded operation checks
+    `IsStepUpRequired` before the API error classifier and hands off to
+    `render.HandleStepUpRedirect` (`render.PrepareStepUp` + `oauthclient.AuthHelper.PrepareSignIn`),
+    which binds the sealed handshake cookie to the verified ID token's subject
+    (`sessionkeys.ExpectedSubject`), validates a canonical local GET destination within
+    `render.MaxReturnPathLen` (512 bytes) carrying `?signed_in_again=1`, and sends the browser
+    through the console's own sign-in with `prompt=login` and `acr_values=urn:goiabada:level2_optional`,
+    never `max_age`, which would replace the session past the window (#782, #1171 decision 5). The
+    ordinary sign-in omits `prompt`, `acr_values`, and `ExpectedSubject`. On return,
+    `HandleAuthCallbackPost` rejects a missing or different verified subject with a localized 400
+    refusal leaving the console session untouched, clears confirmation drafts on completion, and
+    falls back to `/` on any off-origin, unsafe, or oversize destination. A repeated automatic GET
+    challenge (`?signed_in_again=1` already present) stops redirecting and renders a visible manual
+    retry page. A step-up refusal that reaches `HandleAPIError`, `HandleAPIErrorWithCallback` or
+    `HandleAPIErrorJSON` is that page's fault: each answers it with the 500 writer, whose log names
+    the missing check, and leaves the user signed in.

@@ -63,6 +63,11 @@ type SignInOptions struct {
 	// ACRValues is section 3.1.2.1's acr_values, the authentication context classes requested,
 	// space-separated in order of preference.
 	ACRValues string
+	// ExpectedSubject is sealed inside the handshake cookie for step-up sign-ins only (#1171
+	// decision 5). It is never added to the authorization URL; the callback checks the verified ID
+	// token's sub against it and refuses a missing or different subject without altering the
+	// console session. Leave empty for ordinary sign-ins.
+	ExpectedSubject string
 }
 
 // PreparedSignIn is the sealed handshake cookie and authorization endpoint URL for a sign-in
@@ -102,6 +107,9 @@ func (s *AuthHelper) PrepareSignIn(
 	safeMode := s.safeMode != nil && s.safeMode(ctx)
 	if safeMode {
 		handshake[sessionkeys.SafeMode] = "true"
+	}
+	if options.ExpectedSubject != "" {
+		handshake[sessionkeys.ExpectedSubject] = options.ExpectedSubject
 	}
 	sealed, err := s.sealer.SealCookieValues(SignInHandshakeCookie, handshake)
 	if err != nil {

@@ -461,6 +461,36 @@ func TestRedirToAuthorizeWith_SendsOnlyTheOptionsThatAreSet(t *testing.T) {
 	assert.NotContains(t, query, "acr_values")
 }
 
+// Step-up handshakes seal ExpectedSubject into the handshake cookie only, never adding it to the
+// authorize URL; ordinary handshakes keep six entries and omit ExpectedSubject (#1171 decision 5).
+func TestPrepareSignIn_SealsExpectedSubjectOnlyWhenSet(t *testing.T) {
+	store, _ := newHandshakeStore(t, false)
+	helper := oauthclient.NewAuthHelper(store, helperConsoleBase, helperAuthBase, reqctx.SafeModeFrom)
+
+	prepared, err := helper.PrepareSignIn(context.Background(), helperClientID, helperScope,
+		"https://console.example/account/data?signed_in_again=1",
+		oauthclient.SignInOptions{
+			Prompt:          "login",
+			ACRValues:       "urn:goiabada:level2_optional",
+			ExpectedSubject: "user-subject-42",
+		})
+	require.NoError(t, err)
+	require.NotNil(t, prepared.HandshakeCookie)
+
+	query, err := url.ParseQuery(strings.TrimPrefix(prepared.AuthorizeURL, helperAuthorizePath))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"login"}, query["prompt"])
+	assert.Equal(t, []string{"urn:goiabada:level2_optional"}, query["acr_values"])
+	assert.NotContains(t, query, "max_age")
+	assert.NotContains(t, query, "login_hint")
+	assert.NotContains(t, prepared.AuthorizeURL, "user-subject-42", "ExpectedSubject never travels in the URL")
+
+	handshake, err := store.OpenCookieValues(oauthclient.SignInHandshakeCookie, prepared.HandshakeCookie.Value)
+	require.NoError(t, err)
+	assert.Len(t, handshake, 7, "six base values plus ExpectedSubject")
+	assert.Equal(t, "user-subject-42", handshake[sessionkeys.ExpectedSubject])
+}
+
 // Authenticated means an ID token verified onto the request; a token response whose strings are
 // set but whose ID token was never verified is not a signed-in administrator.
 func TestIsAuthenticated(t *testing.T) {

@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/dpop"
 	"github.com/leodip/goiabada/authserver/internal/dpop/dpoptest"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
@@ -74,6 +75,82 @@ func serveStepUpGuard(t *testing.T, token *oauth.JWTToken) (*httptest.ResponseRe
 		_, _ = w.Write([]byte("admitted"))
 	})).ServeHTTP(rr, req)
 	return rr, reached
+}
+
+// sharedAMRMatrix holds the amr test cases shared by both RequireRecentAuthentication and
+// RequireNoRememberedBrowser (#1171 decision 2). Every row names an independent expected decision:
+// challenge any case-sensitive whole element "remembered_browser" (even beside otp or mfa) and any
+// present null, non-array or non-string member; allow an absent claim or any string array without
+// that exact element.
+type amrMatrixCase struct {
+	name          string
+	present       bool
+	amr           any
+	wantChallenge bool
+}
+
+var sharedAMRMatrix = []amrMatrixCase{
+	// Challenged: exact whole element "remembered_browser" anywhere in the array.
+	{"pwd and remembered_browser", true, []any{"pwd", "remembered_browser"}, true},
+	{"remembered_browser alone", true, []any{"remembered_browser"}, true},
+	{"remembered_browser before pwd", true, []any{"remembered_browser", "pwd"}, true},
+	{"duplicate remembered_browser", true, []any{"pwd", "remembered_browser", "remembered_browser"}, true},
+	{"contradictory otp with remembered_browser", true, []any{"pwd", "otp", "remembered_browser"}, true},
+	{"contradictory mfa with remembered_browser", true, []any{"pwd", "mfa", "remembered_browser"}, true},
+	{"contradictory recovery_code with remembered_browser", true, []any{"pwd", "recovery_code", "remembered_browser"}, true},
+	// Challenged: present null, non-array, or any non-string member (fail closed).
+	{"present null amr", true, nil, true},
+	{"typed nil slice amr", true, ([]any)(nil), true},
+	{"string instead of array", true, "pwd", true},
+	{"remembered_browser string instead of array", true, "remembered_browser", true},
+	{"number instead of array", true, float64(1), true},
+	{"boolean instead of array", true, true, true},
+	{"object instead of array", true, map[string]any{"pwd": true}, true},
+	{"non-string number member", true, []any{"pwd", float64(1)}, true},
+	{"non-string null member", true, []any{"pwd", nil}, true},
+	{"non-string boolean member", true, []any{"pwd", false}, true},
+	{"non-string nested array member", true, []any{"pwd", []any{"otp"}}, true},
+	{"non-string object member", true, []any{"pwd", map[string]any{"m": "otp"}}, true},
+	// Allowed: absent claim or string array without exact "remembered_browser".
+	{"absent amr", false, nil, false},
+	{"empty amr array", true, []any{}, false},
+	{"ordinary optional pwd", true, []any{"pwd"}, false},
+	{"genuine pwd and otp", true, []any{"pwd", "otp"}, false},
+	{"genuine pwd and recovery_code", true, []any{"pwd", "recovery_code"}, false},
+	{"genuine pwd, otp and mfa", true, []any{"pwd", "otp", "mfa"}, false},
+	{"unfamiliar registered method", true, []any{"pwd", "hwk"}, false},
+	{"uppercase case variant", true, []any{"pwd", "REMEMBERED_BROWSER"}, false},
+	{"mixed case variant", true, []any{"pwd", "Remembered_Browser"}, false},
+	{"substring prefix near match", true, []any{"pwd", "not_remembered_browser"}, false},
+	{"substring suffix near match", true, []any{"pwd", "remembered_browser_v2"}, false},
+	{"whitespace near match", true, []any{"pwd", "remembered_browser "}, false},
+}
+
+func TestRequireRecentAuthentication_AMRMatrix(t *testing.T) {
+	for _, tc := range sharedAMRMatrix {
+		t.Run(tc.name, func(t *testing.T) {
+			logs := logtest.CaptureSlog(t)
+			token := stepUpToken(map[string]interface{}{
+				"auth_time": signedInAgo(0),
+				"acr":       "urn:goiabada:level2_optional",
+			})
+			if tc.present {
+				token.Claims["amr"] = tc.amr
+			}
+
+			rr, reached := serveStepUpGuard(t, &token)
+
+			if tc.wantChallenge {
+				assertChainAnswer(t, apiInsufficientUserAuthentication, rr)
+				assert.False(t, reached, "a refusal calls no next handler")
+				require.Len(t, logs.Records(), 1, "one Warn record per refusal")
+			} else {
+				assertChainAnswer(t, answerAdmitted, rr)
+				assert.True(t, reached)
+				assert.Empty(t, logs.Records())
+			}
+		})
+	}
 }
 
 func TestRequireRecentAuthentication_AdmitsARecentSignInAtTheLevelOrAbove(t *testing.T) {
@@ -247,4 +324,99 @@ func TestRequireRecentAuthentication_AfterTheClientGuard(t *testing.T) {
 			assertChainAnswer(t, tc.want, rr)
 		})
 	}
+}
+
+// serveAMRGuard runs RequireNoRememberedBrowser and reports whether the next handler ran.
+func serveAMRGuard(t *testing.T, token *oauth.JWTToken) (*httptest.ResponseRecorder, bool) {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/account/password", nil)
+	if token != nil {
+		req = req.WithContext(reqctx.WithBearerToken(req.Context(), *token))
+	}
+	rr := httptest.NewRecorder()
+	reached := false
+	guard := NewBearerTokenForAPI(nil, ResourceProofs{}).RequireNoRememberedBrowser()
+	guard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reached = true
+		_, _ = w.Write([]byte("admitted"))
+	})).ServeHTTP(rr, req)
+	return rr, reached
+}
+
+// RequireNoRememberedBrowser enforces the same shared AMR matrix as RequireRecentAuthentication,
+// without imposing an age limit or ACR floor (#1171 decision 2).
+func TestRequireNoRememberedBrowser_AMRMatrix(t *testing.T) {
+	for _, tc := range sharedAMRMatrix {
+		t.Run(tc.name, func(t *testing.T) {
+			logs := logtest.CaptureSlog(t)
+			// Deliberately old and at level1: RequireNoRememberedBrowser judges AMR alone.
+			token := stepUpToken(map[string]interface{}{
+				"auth_time": signedInAgo(7200),
+				"acr":       "urn:goiabada:level1",
+			})
+			if tc.present {
+				token.Claims["amr"] = tc.amr
+			}
+
+			rr, reached := serveAMRGuard(t, &token)
+
+			if tc.wantChallenge {
+				assertChainAnswer(t, apiInsufficientUserAuthentication, rr)
+				assert.False(t, reached, "a refusal calls no next handler")
+				require.Len(t, logs.Records(), 1, "one Warn record per refusal")
+			} else {
+				assertChainAnswer(t, answerAdmitted, rr)
+				assert.True(t, reached)
+				assert.Empty(t, logs.Records())
+			}
+		})
+	}
+}
+
+// Machine grants (client_credentials) carry no sub, auth_time, acr, or amr and stay admitted by
+// RequireNoRememberedBrowser.
+func TestRequireNoRememberedBrowser_AdmitsMachineGrant(t *testing.T) {
+	token := oauth.JWTToken{Claims: map[string]interface{}{
+		"client_id": "provisioning-service",
+		"scope":     "authserver:manage-users",
+	}}
+
+	rr, reached := serveAMRGuard(t, &token)
+
+	assertChainAnswer(t, answerAdmitted, rr)
+	assert.True(t, reached)
+}
+
+// Missing bearer token in context answers 401 ACCESS_TOKEN_REQUIRED, matching the other guards.
+func TestRequireNoRememberedBrowser_NoTokenIsTheMissingCredential(t *testing.T) {
+	rr, reached := serveAMRGuard(t, nil)
+
+	assertChainAnswer(t, apiMissing, rr)
+	assert.False(t, reached)
+}
+
+// RequireNoRememberedBrowser puts the step-up error inside the DPoP challenge when the request
+// presented a DPoP-bound token (RFC 9449 section 7.2, RFC 9470 section 3).
+func TestRequireNoRememberedBrowser_DPoPChallengeFollowsUsedScheme(t *testing.T) {
+	logtest.CaptureSlog(t)
+	token := stepUpToken(map[string]interface{}{
+		"amr": []any{"pwd", "remembered_browser"},
+	})
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/account/password", nil)
+	req = req.WithContext(reqctx.WithBearerToken(req.Context(), token))
+	req = req.WithContext(reqctx.WithDPoPProof(req.Context(), &dpop.Proof{Thumbprint: "k"}))
+	rr := httptest.NewRecorder()
+
+	reached := false
+	NewBearerTokenForAPI(nil, ResourceProofs{}).RequireNoRememberedBrowser()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reached = true
+	})).ServeHTTP(rr, req)
+
+	want := chainAnswer{
+		http.StatusUnauthorized,
+		`Bearer realm="goiabada", ` + dpopChallengeBare + `, ` + stepUpRequirements,
+		`{"error_code":"INSUFFICIENT_USER_AUTHENTICATION","error_description":"` + stepUpDescription + `"}`,
+	}
+	assertChainAnswer(t, want, rr)
+	assert.False(t, reached)
 }

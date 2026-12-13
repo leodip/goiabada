@@ -119,3 +119,61 @@ func SessionEndedURL(returnTo string) string {
 	}
 	return sessionEndedPath + "?" + url.Values{ReturnToParam: {safe}}.Encode()
 }
+
+// signedInAgainQuery is the exact query string appended to a canonical local GET step-up return
+// path so the landing page draws localized retry guidance and a GET handler can stop repeated
+// automatic redirects (#1171 decision 5).
+const signedInAgainQuery = "?" + SignedInAgainParam + "=1"
+
+// SafeStepUpReturnPath validates raw as a server-selected canonical local GET destination for a
+// step-up return (#1171 decision 5). It rejects everything SafeReturnPath rejects, any query
+// string, any percent-encoded ambiguity, non-root trailing slashes, confirmation or submission-only
+// paths, and any path whose "?signed_in_again=1" form exceeds MaxReturnPathLen (512 bytes).
+func SafeStepUpReturnPath(raw string) string {
+	if SafeReturnPath(raw) == "" {
+		return ""
+	}
+	if strings.Contains(raw, "?") || strings.Contains(raw, "%") {
+		return ""
+	}
+	if raw != "/" && strings.HasSuffix(raw, "/") {
+		return ""
+	}
+	if isDisallowedStepUpReturnPath(raw) {
+		return ""
+	}
+	if len(raw)+len(signedInAgainQuery) > MaxReturnPathLen {
+		return ""
+	}
+	return raw
+}
+
+// SafeStepUpReturnTarget validates raw as a step-up callback redirect target: either a canonical
+// local GET path accepted by SafeStepUpReturnPath or that path carrying "?signed_in_again=1" alone.
+func SafeStepUpReturnTarget(raw string) string {
+	if raw == "" || len(raw) > MaxReturnPathLen {
+		return ""
+	}
+	path := strings.TrimSuffix(raw, signedInAgainQuery)
+	if SafeStepUpReturnPath(path) == "" {
+		return ""
+	}
+	return raw
+}
+
+// isDisallowedStepUpReturnPath rejects console confirmation and submission-only routes that must
+// never be sealed as step-up GET return targets.
+func isDisallowedStepUpReturnPath(path string) bool {
+	switch path {
+	case "/account/deleted",
+		"/account/email-cancel-pending",
+		"/account/email-send-verification":
+		return true
+	}
+	for _, suffix := range []string{"/confirm", "/export", "/rotate", "/send-test", "/user-sessions/delete"} {
+		if strings.HasSuffix(path, suffix) {
+			return true
+		}
+	}
+	return false
+}

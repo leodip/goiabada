@@ -616,6 +616,12 @@
 "adminconsole.sign_in_error.wrong_method.body" = "Alamat ini menerima jawaban server autentikasi atas proses masuk, yang dikirimkan kepadanya, sehingga tidak dapat dibuka secara langsung."
 "adminconsole.sign_in_error.start_again" = "Mulai lagi"
 "adminconsole.sign_in_error.log_line" = "Log server mencatat penyebabnya dengan ID permintaan ini:"
+"adminconsole.sign_in_error.different_user.title" = "Masuk dengan akun yang sama"
+"adminconsole.sign_in_error.different_user.body" = "Untuk melanjutkan, masuk lagi dengan akun yang sama yang sedang terbuka. Sesi Anda saat ini tidak diubah."
+"adminconsole.sign_in_error.step_up_retry.title" = "Masuk lagi untuk melanjutkan"
+"adminconsole.sign_in_error.step_up_retry.body" = "Halaman ini memerlukan proses masuk baru, dan pengalihan otomatis dihentikan untuk menghindari pengulangan. Coba masuk lagi atau kembali ke beranda."
+"adminconsole.sign_in_error.try_again" = "Masuk lagi"
+"adminconsole.step_up.signed_in_again" = "Anda telah masuk lagi. Tinjau detail saat ini, masukkan kembali perubahan apa pun, lalu kirimkan tindakan lagi."
 
 # The admin API refused the console's access token (#427 decision 17): the home page's one-time
 # notice, and the description an AJAX request is answered with.
@@ -940,7 +946,7 @@
 "adminconsole.account.data.lead" = "Salinan data Anda di {{.appName}}, dalam satu file JSON."
 "adminconsole.account.data.included_label" = "Isinya:"
 "adminconsole.account.data.included" = "profil dan detail kontak Anda; grup dan izin Anda, serta atribut yang dapat diberikan kepada aplikasi; persetujuan yang Anda berikan kepada aplikasi; sesi Anda; aplikasi yang masih dapat mengakses akun Anda, beserta alamat IP dan browser yang Anda gunakan untuk masuk; dokumen hukum yang Anda setujui; foto Anda; dan entri log audit tentang akun Anda. Perubahan yang dibuat administrator disebutkan, tanpa menyebut namanya."
-"adminconsole.account.data.sign_in_again" = "Jika Anda belum masuk dalam beberapa menit terakhir, Anda diminta masuk lagi terlebih dahulu."
+"adminconsole.account.data.sign_in_again" = "Jika Anda belum masuk dalam beberapa menit terakhir, atau jika Anda tidak memasukkan kode sekali pakai saat autentikasi dua faktor aktif, Anda diminta masuk lagi terlebih dahulu."
 "adminconsole.account.data.signed_in_again" = "Anda sudah masuk lagi. Pilih Unduh data saya untuk mendapatkan file Anda."
 "adminconsole.account.data.button" = "Unduh data saya"
 

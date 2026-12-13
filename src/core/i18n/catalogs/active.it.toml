@@ -622,6 +622,12 @@
 "adminconsole.sign_in_error.wrong_method.body" = "Questo indirizzo riceve la risposta del server di autenticazione a un accesso tramite POST e non può essere aperto da solo."
 "adminconsole.sign_in_error.start_again" = "Ricomincia"
 "adminconsole.sign_in_error.log_line" = "La causa è registrata nel log del server con questo ID richiesta:"
+"adminconsole.sign_in_error.different_user.title" = "Accedi con lo stesso account"
+"adminconsole.sign_in_error.different_user.body" = "Per continuare, accedi di nuovo con lo stesso account attualmente aperto. La tua sessione corrente non è stata modificata."
+"adminconsole.sign_in_error.step_up_retry.title" = "Accedi di nuovo per continuare"
+"adminconsole.sign_in_error.step_up_retry.body" = "Questa pagina richiede un nuovo accesso e il reindirizzamento automatico si è fermato per evitare un ciclo. Prova ad accedere di nuovo o torna alla home."
+"adminconsole.sign_in_error.try_again" = "Accedi di nuovo"
+"adminconsole.step_up.signed_in_again" = "Hai effettuato di nuovo l'accesso. Verifica i dettagli attuali, reinserisci eventuali modifiche e invia di nuovo l'azione."
 
 # The admin API refused the console's access token (#427 decision 17): the home page's one-time
 # notice, and the description an AJAX request is answered with.
@@ -947,7 +953,7 @@
 "adminconsole.account.data.lead" = "Una copia dei tuoi dati in {{.appName}}, in un unico file JSON."
 "adminconsole.account.data.included_label" = "Cosa contiene:"
 "adminconsole.account.data.included" = "il tuo profilo e i tuoi recapiti; i tuoi gruppi e permessi, e gli attributi che possono essere dati alle app; i consensi che hai dato alle app; le tue sessioni; le app che possono ancora accedere al tuo account, con l'indirizzo IP e il browser da cui hai effettuato l'accesso; i documenti legali che hai accettato; la tua immagine; e le voci del registro di audit sul tuo account. Le modifiche fatte da un amministratore lo indicano, senza nominarlo."
-"adminconsole.account.data.sign_in_again" = "Se non hai effettuato l'accesso negli ultimi minuti, ti viene chiesto prima di accedere di nuovo."
+"adminconsole.account.data.sign_in_again" = "Se non hai effettuato l'accesso negli ultimi minuti, o se non hai inserito un codice monouso mentre l'autenticazione a due fattori è attiva, ti viene chiesto prima di accedere di nuovo."
 "adminconsole.account.data.signed_in_again" = "Hai effettuato di nuovo l'accesso. Seleziona Scarica i miei dati per ottenere il file."
 "adminconsole.account.data.button" = "Scarica i miei dati"
 

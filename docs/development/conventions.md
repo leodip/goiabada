@@ -105,7 +105,9 @@ failure, it says the colors could not be checked and stays on the unsaved form, 
 meets the ended sign-in (#815 decision 6). Every fetch site sends `scriptRequestHeaders` and tests
 for `isSessionEnded`, every one but the live check follows it with `goToSessionEnded`, and the live
 check never calls `goToSessionEnded`. Which of the two kinds of writer a
-handler picks is the only decision it makes about an `apiClient` failure: `HandleAPIError`,
+handler picks is the only decision it makes about an `apiClient` failure — except on step-up-guarded
+operations, which check `render.IsStepUpRequired` first and delegate to `render.HandleStepUpRedirect`
+before calling a classifier (#782, #1171): `HandleAPIError`,
 `HandleAPIErrorWithCallback` and `HandleAPIErrorJSON` turn the auth server's status into the
 console's, so a guard forwards the error to a classifier rather than answering one itself or catching
 every status as a rejected value (#279). In the auth server the type makes the

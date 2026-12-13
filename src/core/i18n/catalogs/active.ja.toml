@@ -631,6 +631,12 @@
 "adminconsole.sign_in_error.wrong_method.body" = "このアドレスは、ログインに対する認証サーバーの応答を POST で受け取るためのものです。直接開くことはできません。"
 "adminconsole.sign_in_error.start_again" = "最初からやり直す"
 "adminconsole.sign_in_error.log_line" = "原因は、次のリクエスト ID でサーバーログに記録されています："
+"adminconsole.sign_in_error.different_user.title" = "同じアカウントでログインしてください"
+"adminconsole.sign_in_error.different_user.body" = "続行するには、現在開いているのと同じアカウントで再度ログインしてください。現在のセッションは変更されていません。"
+"adminconsole.sign_in_error.step_up_retry.title" = "続行するにはもう一度ログインしてください"
+"adminconsole.sign_in_error.step_up_retry.body" = "このページを開くには新しいログインが必要であり、繰り返しを防ぐため自動リダイレクトを停止しました。もう一度ログインするか、ホームに戻ってください。"
+"adminconsole.sign_in_error.try_again" = "もう一度ログイン"
+"adminconsole.step_up.signed_in_again" = "再度ログインしました。現在の内容を確認し、変更をもう一度入力してから送信してください。"
 
 # The admin API refused the console's access token (#427 decision 17): the home page's one-time
 # notice, and the description an AJAX request is answered with.
@@ -954,7 +960,7 @@
 "adminconsole.account.data.lead" = "{{.appName}} にあるあなたのデータのコピーを、1 つの JSON ファイルで取得できます。"
 "adminconsole.account.data.included_label" = "含まれるもの："
 "adminconsole.account.data.included" = "プロフィールと連絡先。グループと権限、およびアプリケーションに提供できる属性。アプリケーションに与えた同意。セッション。アカウントに引き続きアクセスできるアプリケーション（ログイン時の IP アドレスとブラウザーを含む）。同意した法的文書。プロフィール画像。アカウントに関する監査ログのエントリー。管理者が行った変更は、管理者の名前を伏せてその旨が記載されます。"
-"adminconsole.account.data.sign_in_again" = "数分以内にログインしていない場合は、先に再度ログインするよう求められます。"
+"adminconsole.account.data.sign_in_again" = "数分以内にログインしていない場合、または二要素認証が有効な状態でワンタイムコードを入力していない場合は、先に再度ログインするよう求められます。"
 "adminconsole.account.data.signed_in_again" = "再度ログインしました。「データをダウンロード」を選択して、ファイルを取得してください。"
 "adminconsole.account.data.button" = "データをダウンロード"
 

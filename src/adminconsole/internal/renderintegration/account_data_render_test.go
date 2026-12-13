@@ -18,7 +18,7 @@ const (
 		"given; the consents you gave apps; your sessions; the apps that can still get access to your account, with the " +
 		"IP address and browser you signed in from; the legal documents you accepted; your picture; and the audit log's " +
 		"entries about your account. Changes an administrator made say so, without naming them."
-	dataPageSignIn       = "If you haven't signed in during the last few minutes, you're asked to sign in again first."
+	dataPageSignIn       = "If you haven't signed in during the last few minutes, or if you didn't enter a one-time code while two-factor authentication is on, you're asked to sign in again first."
 	dataPageSignedInBack = "You've signed in again. Select Download my data to get your file."
 )
 
@@ -67,12 +67,39 @@ func TestRender_AccountData_SaysWhatIsInTheFile(t *testing.T) {
 	assert.NotContains(t, out, `role="alert"`)
 }
 
-// Back from the sign-in, a notice above the button says to press it again (decision 6).
+// Back from the sign-in, a notice above the button says to press it again (decision 6), and the
+// shared layout step-up banner does not duplicate it (#1171 decision 5).
 func TestRender_AccountData_TheNoticeOnReturn(t *testing.T) {
-	out := renderDataPage(t, "/account/data", map[string]interface{}{"signedInAgain": true}, "en", true)
+	out := renderDataPage(t, "/account/data?signed_in_again=1", map[string]interface{}{"signedInAgain": true}, "en", true)
 
 	assert.Regexp(t, `(?s)<div class="notice notice-positive" role="status">.*?`+regexp.QuoteMeta(dataPageSignedInBack)+
 		`.*?<button class="button button-primary" type="submit">Download my data</button>`, out)
+	assert.NotContains(t, out, "Review the current details", "Your data keeps its single specific notice")
+}
+
+// On any menu page that does not bind its own signedInAgain notice, returning by GET with
+// ?signed_in_again=1 draws the shared localized retry guidance banner in menu_layout.html (#1171
+// decision 5).
+func TestRender_MenuLayout_ShowsSharedStepUpRetryNoticeOnReturn(t *testing.T) {
+	const englishNotice = "You've signed in again. Review the current details, re-enter any changes, and submit the action again."
+
+	withNotice := html.UnescapeString(renderPageWith(t, "/account/change-password?signed_in_again=1",
+		"/layouts/menu_layout.html", "/account_change_password.html", map[string]interface{}{}, nil, "en", deletionOn(true)))
+	assert.Contains(t, withNotice, `<div class="notice notice-positive mb-6" role="status">`)
+	assert.Contains(t, withNotice, englishNotice)
+
+	ordinary := html.UnescapeString(renderPageWith(t, "/account/change-password",
+		"/layouts/menu_layout.html", "/account_change_password.html", map[string]interface{}{}, nil, "en", deletionOn(true)))
+	assert.NotContains(t, ordinary, englishNotice)
+
+	for _, locale := range []string{"pt-BR", "es", "fr", "de", "it", "id", "pl", "ru", "hi", "ar", "ja", "ko", "zh-Hans"} {
+		t.Run(locale, func(t *testing.T) {
+			localized := html.UnescapeString(renderPageWith(t, "/account/change-password?signed_in_again=1",
+				"/layouts/menu_layout.html", "/account_change_password.html", map[string]interface{}{}, nil, locale, deletionOn(true)))
+			assert.Contains(t, localized, `<div class="notice notice-positive mb-6" role="status">`)
+			assert.NotContains(t, localized, englishNotice)
+		})
+	}
 }
 
 // A refusal the user waits out is drawn at the top of the form as an alert.

@@ -71,3 +71,8 @@ const RolePermissionsDrafts string = "RolePermissionsDrafts"
 // if the home page is reloaded before starting sign-in (#1127 decision 20). Cleared once a sign-in
 // succeeds or a new session-ended redirect replaces it.
 const SessionEndedReturnTo string = "SessionEndedReturnTo"
+
+// ExpectedSubject is sealed inside the sign-in handshake cookie for step-up sign-ins only (#1171
+// decision 5). The callback compares it against the verified ID token's sub claim so a different
+// account cannot take over a step-up return. Ordinary sign-in handshakes omit it.
+const ExpectedSubject string = "ExpectedSubject"

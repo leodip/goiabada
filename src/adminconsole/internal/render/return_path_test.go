@@ -86,3 +86,71 @@ func TestReturnPathFromRequest(t *testing.T) {
 		assert.Empty(t, ReturnPathFromRequest(req))
 	})
 }
+
+func TestSafeStepUpReturnPath(t *testing.T) {
+	exactMax := "/admin/users/" + strings.Repeat("a", MaxReturnPathLen-len("/admin/users/")-len("?signed_in_again=1"))
+	tooLong := exactMax + "a"
+
+	testCases := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{"root", "/", "/"},
+		{"account data", "/account/data", "/account/data"},
+		{"admin user details", "/admin/users/7/details", "/admin/users/7/details"},
+		{"admin send test email GET page", "/admin/settings/email/send-test-email", "/admin/settings/email/send-test-email"},
+		{"exact 512-byte bound including signed_in_again=1", exactMax, exactMax},
+		{"one byte over 512-byte bound with signed_in_again=1", tooLong, ""},
+		{"arbitrary query rejected", "/account/data?foo=bar", ""},
+		{"signed_in_again query rejected by path validator", "/account/data?signed_in_again=1", ""},
+		{"non-root trailing slash rejected", "/account/data/", ""},
+		{"percent encoding rejected", "/admin/users/%37/details", ""},
+		{"external URL rejected", "https://evil.example/account/data", ""},
+		{"protocol-relative rejected", "//evil.example/account/data", ""},
+		{"backslash rejected", `/\evil.example/account/data`, ""},
+		{"dot-dot rejected", "/admin/../account/data", ""},
+		{"auth route rejected", "/auth/logout", ""},
+		{"unauthorized route rejected", "/unauthorized", ""},
+		{"account deleted rejected", "/account/deleted", ""},
+		{"email cancel pending rejected", "/account/email-cancel-pending", ""},
+		{"email send verification rejected", "/account/email-send-verification", ""},
+		{"role permissions confirm rejected", "/admin/roles/5/permissions/confirm", ""},
+		{"admin user export POST route rejected", "/admin/users/7/export", ""},
+		{"key rotation POST route rejected", "/admin/settings/keys/rotate", ""},
+		{"email template send-test POST route rejected", "/admin/settings/email/templates/verify_email/en/send-test", ""},
+		{"client user sessions delete POST route rejected", "/admin/clients/3/user-sessions/delete", ""},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, SafeStepUpReturnPath(tc.raw))
+		})
+	}
+}
+
+func TestSafeStepUpReturnTarget(t *testing.T) {
+	exactMax := "/admin/users/" + strings.Repeat("a", MaxReturnPathLen-len("/admin/users/")-len("?signed_in_again=1")) + "?signed_in_again=1"
+	tooLong := "/admin/users/" + strings.Repeat("a", MaxReturnPathLen-len("/admin/users/")-len("?signed_in_again=1")+1) + "?signed_in_again=1"
+
+	testCases := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{"canonical path alone", "/account/data", "/account/data"},
+		{"canonical path with signed_in_again=1", "/account/data?signed_in_again=1", "/account/data?signed_in_again=1"},
+		{"exact 512-byte bound", exactMax, exactMax},
+		{"over 512-byte bound", tooLong, ""},
+		{"extra arbitrary query rejected", "/account/data?signed_in_again=1&next=evil", ""},
+		{"other query rejected", "/account/data?foo=1", ""},
+		{"confirmation target rejected", "/admin/roles/5/permissions/confirm?signed_in_again=1", ""},
+		{"auth target rejected", "/auth/logout?signed_in_again=1", ""},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, SafeStepUpReturnTarget(tc.raw))
+		})
+	}
+}

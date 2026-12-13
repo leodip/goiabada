@@ -10,6 +10,7 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -764,6 +765,7 @@ func TestHandleAuthCallbackPost_ARefusedTabLeavesAnotherTabsSignIn(t *testing.T)
 
 	console, err := url.Parse("http://console.example")
 	require.NoError(t, err)
+	h.baseURL = console.String()
 	jar, err := cookiejar.New(nil)
 	require.NoError(t, err)
 	helper := oauthclient.NewAuthHelper(h.store, console.String(), "http://auth.example", reqctx.SafeModeFrom)
@@ -941,4 +943,239 @@ func TestHandleAuthCallbackPost_LandingAfterSignInFollowsGrantedScope(t *testing
 			assert.Equal(t, tc.wantLocation, w.Header().Get("Location"))
 		})
 	}
+}
+
+// Unsafe or oversize redirectBack values in the handshake never send the browser off-origin, to an
+// auth/unauthorized loop, or past the 512-byte bound: the callback falls back to the home page.
+func TestHandleAuthCallbackPost_UnsafeOrOversizeRedirectBackFallsBackHome(t *testing.T) {
+	tooLong := "https://adminconsole.example/account/data?q=" + strings.Repeat("a", render.MaxReturnPathLen)
+	testCases := []struct {
+		name         string
+		redirectBack string
+	}{
+		{"external host", "https://evil.example/account/data"},
+		{"protocol-relative", "//evil.example/account/data"},
+		{"dot-dot traversal", "https://adminconsole.example/admin/../account/data"},
+		{"auth logout path", "https://adminconsole.example/auth/logout"},
+		{"unauthorized path", "https://adminconsole.example/unauthorized"},
+		{"oversize destination", tooLong},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newCallbackHarness(t)
+			handlertest.RefuseInternalServerError(t, h.httpHelper)
+
+			hs := handshake()
+			hs[sessionkeys.RedirectBack] = tc.redirectBack
+			resp := h.tokenResponse()
+			resp.Scope = "openid authserver:manage-account authserver:manage"
+			exchanger := &recordingExchanger{response: resp}
+
+			w := h.serve(exchanger, []*http.Cookie{h.handshakeCookie(hs)}, callbackForm())
+
+			require.Equal(t, http.StatusFound, w.Code)
+			assert.Equal(t, h.baseURL+"/", w.Header().Get("Location"))
+		})
+	}
+}
+
+type stubTokenParser struct {
+	jwtInfo *oauthclient.JWTInfo
+	err     error
+}
+
+func (p *stubTokenParser) DecodeAndValidateSignInResponse(context.Context, *oauth.TokenResponse, string) (*oauthclient.JWTInfo, error) {
+	return p.jwtInfo, p.err
+}
+
+// #1171 decision 5: step-up handshakes carry ExpectedSubject so only the same verified subject can
+// finish the step-up, confirmation drafts are discarded, cancellation/state mismatch/identity
+// refusal leave the existing console session untouched, lost rights follow the permission
+// fallback, and unsafe/arbitrary-query/confirmation/oversize step-up targets fall back to /.
+func TestHandleAuthCallbackPost_StepUpSubjectBindingCancellationAndSafeReturn(t *testing.T) {
+	const originalSub = "subject-original"
+	const otherSub = "subject-other"
+	originalStored := sessionkeys.StoreTokenResponse(oauth.TokenResponse{
+		AccessToken: "existing-access-token",
+		IDToken:     "existing-id-token",
+		Scope:       "openid authserver:manage-account",
+	})
+
+	t.Run("same subject completes step-up, rotates session, clears confirmation drafts and returns to canonical GET", func(t *testing.T) {
+		h := newCallbackHarness(t)
+		handlertest.RefuseInternalServerError(t, h.httpHelper)
+		existingCookie := h.seedSession(map[string]any{
+			sessionkeys.JWT:                   originalStored,
+			sessionkeys.RolePermissionsDrafts: `[{"id":"draft-1"}]`,
+		})
+		hs := handshake()
+		hs[sessionkeys.ExpectedSubject] = originalSub
+		hs[sessionkeys.RedirectBack] = "https://adminconsole.example/account/data?signed_in_again=1"
+
+		resp := h.tokenResponse()
+		resp.IDToken = h.idToken(func(claims jwt.MapClaims) { claims["sub"] = originalSub })
+		resp.Scope = "openid authserver:manage-account"
+		exchanger := &recordingExchanger{response: resp}
+
+		w := h.serve(exchanger, []*http.Cookie{existingCookie, h.handshakeCookie(hs)}, callbackForm())
+
+		require.Equal(t, http.StatusFound, w.Code)
+		assert.Equal(t, "https://adminconsole.example/account/data?signed_in_again=1", w.Header().Get("Location"))
+		others := h.assertHandshakeRemoved(w, true, true)
+		sess := h.readBack(others)
+		assert.NotEqual(t, existingCookie.Value, others[0].Value, "session identifier rotated")
+		assert.Nil(t, sess.Values[sessionkeys.RolePermissionsDrafts], "confirmation drafts discarded across step-up")
+		stored, ok := sess.Values[sessionkeys.JWT].(sessionkeys.StoredTokenResponse)
+		require.True(t, ok)
+		assert.Equal(t, "the-access-token", stored.AccessToken)
+	})
+
+	t.Run("different verified subject renders localized 400 refusal and leaves console session untouched", func(t *testing.T) {
+		h := newCallbackHarness(t)
+		handlertest.RefuseInternalServerError(t, h.httpHelper)
+		handlertest.ExpectRender(h.httpHelper, "/layouts/no_menu_layout.html", "/sign_in_error.html").Once()
+		existingCookie := h.seedSession(map[string]any{sessionkeys.JWT: originalStored})
+		hs := handshake()
+		hs[sessionkeys.ExpectedSubject] = originalSub
+		hs[sessionkeys.RedirectBack] = "https://adminconsole.example/account/data?signed_in_again=1"
+
+		resp := h.tokenResponse()
+		resp.IDToken = h.idToken(func(claims jwt.MapClaims) { claims["sub"] = otherSub })
+		exchanger := &recordingExchanger{response: resp}
+
+		w := h.serve(exchanger, []*http.Cookie{existingCookie, h.handshakeCookie(hs)}, callbackForm())
+
+		h.assertRefused(w, true, refusalDifferentUser, slog.LevelWarn)
+		assert.Empty(t, w.Header().Get("Location"))
+		sess := h.readBack([]*http.Cookie{existingCookie})
+		stored, ok := sess.Values[sessionkeys.JWT].(sessionkeys.StoredTokenResponse)
+		require.True(t, ok)
+		assert.Equal(t, "existing-access-token", stored.AccessToken, "existing session untouched")
+	})
+
+	t.Run("missing verified subject on step-up renders localized 400 refusal without 500 and leaves session untouched", func(t *testing.T) {
+		h := newCallbackHarness(t)
+		handlertest.RefuseInternalServerError(t, h.httpHelper)
+		handlertest.ExpectRender(h.httpHelper, "/layouts/no_menu_layout.html", "/sign_in_error.html").Once()
+		existingCookie := h.seedSession(map[string]any{sessionkeys.JWT: originalStored})
+		hs := handshake()
+		hs[sessionkeys.ExpectedSubject] = originalSub
+		hs[sessionkeys.RedirectBack] = "https://adminconsole.example/account/data?signed_in_again=1"
+
+		resp := h.tokenResponse()
+		exchanger := &recordingExchanger{response: resp}
+		parser := &stubTokenParser{jwtInfo: &oauthclient.JWTInfo{
+			TokenResponse: *resp,
+			IDToken:       &oauth.JWTToken{Claims: jwt.MapClaims{}},
+		}}
+
+		req := handlertest.Request(http.MethodPost, "/auth/callback", handlertest.WithForm(callbackForm()))
+		req.Header.Set("X-Request-Id", callbackRequestID)
+		req.AddCookie(existingCookie)
+		req.AddCookie(h.handshakeCookie(hs))
+		w := httptest.NewRecorder()
+		requestid.Middleware(HandleAuthCallbackPost(h.httpHelper, h.store, parser, exchanger, h.profiles, h.pageAccess, h.baseURL)).ServeHTTP(w, req)
+
+		h.assertRefused(w, true, refusalDifferentUser, slog.LevelWarn)
+		sess := h.readBack([]*http.Cookie{existingCookie})
+		stored, ok := sess.Values[sessionkeys.JWT].(sessionkeys.StoredTokenResponse)
+		require.True(t, ok)
+		assert.Equal(t, "existing-access-token", stored.AccessToken)
+	})
+
+	t.Run("cancellation or denial renders refusal page and leaves console session untouched", func(t *testing.T) {
+		h := newCallbackHarness(t)
+		handlertest.RefuseInternalServerError(t, h.httpHelper)
+		handlertest.ExpectRender(h.httpHelper, "/layouts/no_menu_layout.html", "/sign_in_error.html").Once()
+		existingCookie := h.seedSession(map[string]any{sessionkeys.JWT: originalStored})
+		hs := handshake()
+		hs[sessionkeys.ExpectedSubject] = originalSub
+		hs[sessionkeys.RedirectBack] = "https://adminconsole.example/account/data?signed_in_again=1"
+
+		exchanger := &recordingExchanger{}
+		form := url.Values{
+			"state":             {callbackState},
+			"error":             {"access_denied"},
+			"error_description": {"The user cancelled the sign-in."},
+		}
+
+		w := h.serve(exchanger, []*http.Cookie{existingCookie, h.handshakeCookie(hs)}, form)
+
+		assert.False(t, exchanger.called)
+		h.assertRefused(w, true, signInRefusal{
+			http.StatusBadRequest,
+			"adminconsole.sign_in_error.refused.title",
+			"adminconsole.sign_in_error.refused.body_description",
+		}, slog.LevelWarn)
+		assert.Empty(t, w.Header().Get("Location"))
+		sess := h.readBack([]*http.Cookie{existingCookie})
+		stored, ok := sess.Values[sessionkeys.JWT].(sessionkeys.StoredTokenResponse)
+		require.True(t, ok)
+		assert.Equal(t, "existing-access-token", stored.AccessToken)
+	})
+
+	t.Run("state mismatch during step-up leaves console session untouched", func(t *testing.T) {
+		h := newCallbackHarness(t)
+		handlertest.RefuseInternalServerError(t, h.httpHelper)
+		handlertest.ExpectRender(h.httpHelper, "/layouts/no_menu_layout.html", "/sign_in_error.html").Once()
+		existingCookie := h.seedSession(map[string]any{sessionkeys.JWT: originalStored})
+		hs := handshake()
+		hs[sessionkeys.ExpectedSubject] = originalSub
+
+		exchanger := &recordingExchanger{}
+		form := url.Values{"state": {"wrong-state"}, "code": {callbackCode}}
+
+		w := h.serve(exchanger, []*http.Cookie{existingCookie, h.handshakeCookie(hs)}, form)
+
+		assert.False(t, exchanger.called)
+		h.assertRefused(w, false, refusalSession, slog.LevelWarn)
+		sess := h.readBack([]*http.Cookie{existingCookie})
+		stored, ok := sess.Values[sessionkeys.JWT].(sessionkeys.StoredTokenResponse)
+		require.True(t, ok)
+		assert.Equal(t, "existing-access-token", stored.AccessToken)
+	})
+
+	t.Run("lost account rights during step-up falls back to unauthorized without looping", func(t *testing.T) {
+		h := newCallbackHarness(t)
+		handlertest.RefuseInternalServerError(t, h.httpHelper)
+		hs := handshake()
+		hs[sessionkeys.ExpectedSubject] = originalSub
+		hs[sessionkeys.RedirectBack] = "https://adminconsole.example/account/data?signed_in_again=1"
+
+		resp := h.tokenResponse()
+		resp.IDToken = h.idToken(func(claims jwt.MapClaims) { claims["sub"] = originalSub })
+		resp.Scope = "openid"
+		exchanger := &recordingExchanger{response: resp}
+
+		w := h.serve(exchanger, []*http.Cookie{h.handshakeCookie(hs)}, callbackForm())
+
+		require.Equal(t, http.StatusFound, w.Code)
+		assert.Equal(t, "https://adminconsole.example/unauthorized?return_to=%2Faccount%2Fdata%3Fsigned_in_again%3D1",
+			w.Header().Get("Location"))
+	})
+
+	t.Run("step-up rejects arbitrary query or confirmation destination and falls back home", func(t *testing.T) {
+		for _, bad := range []string{
+			"https://adminconsole.example/account/data?signed_in_again=1&extra=1",
+			"https://adminconsole.example/admin/roles/5/permissions/confirm?signed_in_again=1",
+			"https://adminconsole.example/account/email-cancel-pending?signed_in_again=1",
+		} {
+			h := newCallbackHarness(t)
+			handlertest.RefuseInternalServerError(t, h.httpHelper)
+			hs := handshake()
+			hs[sessionkeys.ExpectedSubject] = originalSub
+			hs[sessionkeys.RedirectBack] = bad
+
+			resp := h.tokenResponse()
+			resp.IDToken = h.idToken(func(claims jwt.MapClaims) { claims["sub"] = originalSub })
+			resp.Scope = "openid authserver:manage-account authserver:manage"
+			exchanger := &recordingExchanger{response: resp}
+
+			w := h.serve(exchanger, []*http.Cookie{h.handshakeCookie(hs)}, callbackForm())
+
+			require.Equal(t, http.StatusFound, w.Code)
+			assert.Equal(t, "https://adminconsole.example/", w.Header().Get("Location"), bad)
+		}
+	})
 }
