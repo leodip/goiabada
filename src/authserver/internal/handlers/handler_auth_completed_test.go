@@ -94,7 +94,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 
 		userSessionManager.On("HasValidUserSession", userSession, testIdleTimeoutInSeconds, testMaxLifetimeInSeconds, mock.AnythingOfType("*int64")).Return(true)
 		userSessionManager.On("BindUserSession", mock.Anything, sessionIdentifier, int64(1),
-			boundWith("", record.ACRLevel1), mock.Anything, "203.0.113.7").Return(userSession, nil)
+			boundWith("", record.ACRLevel1), mock.Anything, (*int64)(nil), "203.0.113.7").Return(userSession, nil)
 
 		// SSO reuse: no UpdateUserSession call (AuthTime is NOT refreshed)
 
@@ -903,7 +903,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		// the eight parameters the method had, so it asserted nothing until #252.
 		userSessionManager.AssertNotCalled(t, "StartNewUserSession", mock.Anything, mock.Anything, mock.Anything,
 			mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
-		userSessionManager.AssertNotCalled(t, "BindUserSession", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		userSessionManager.AssertNotCalled(t, "BindUserSession", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 		ceremonyStore.AssertNotCalled(t, "SaveAuthContext", mock.Anything, mock.Anything, mock.Anything)
 
 		// Not one audit event. cross_user_session_replaced or terminated_user_session written
@@ -1043,7 +1043,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		// binding, to decide it could go ahead (#522 decision 6).
 		ceremonyStore.AssertNotCalled(t, "SaveAuthContext", mock.Anything, mock.Anything, mock.Anything)
 		assertNotAttempted(t, database, "UpdateUserSession")
-		userSessionManager.AssertNotCalled(t, "BindUserSession", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		userSessionManager.AssertNotCalled(t, "BindUserSession", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 
 		pageRenderer.AssertExpectations(t)
 		ceremonyStore.AssertExpectations(t)
@@ -1135,7 +1135,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 			mock.MatchedBy(func(a usersession.Authentication) bool {
 				return a.ACRLevel == record.ACRLevel1 && a.AuthTime != nil && a.AuthTime.Equal(pwdAuthTime) &&
 					a.PasswordAuthTime == nil
-			}), false, "").Return(&refreshed, nil)
+			}), false, (*int64)(nil), "").Return(&refreshed, nil)
 
 		auditLogger.On("Log", mock.Anything, audit.EventBumpedUserSession, mock.Anything).Return()
 
@@ -1234,7 +1234,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 				return a.UserID == 1 && a.ACRLevel == record.ACRLevel1 && a.AuthMethods == "pwd" &&
 					a.AuthTime != nil && a.AuthTime.Equal(pwdAuthTime) &&
 					a.PasswordAuthTime != nil && a.PasswordAuthTime.Equal(pwdAuthTime)
-			}), true, "").Return(&replaced, nil).Once()
+			}), true, (*int64)(nil), "").Return(&replaced, nil).Once()
 		auditLogger.On("Log", mock.Anything, audit.EventBumpedUserSession, mock.Anything).Return()
 		// The password was entered with no Keep me signed in box, so the session is left with no
 		// answer (#743).
@@ -1334,7 +1334,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 
 		userSessionManager.On("HasValidUserSession", userSession, testIdleTimeoutInSeconds, testMaxLifetimeInSeconds, mock.AnythingOfType("*int64")).Return(true)
 		userSessionManager.On("BindUserSession", mock.Anything, sessionIdentifier, int64(1),
-			boundWith("", record.ACRLevel1), mock.Anything, "").Return(userSession, nil)
+			boundWith("", record.ACRLevel1), mock.Anything, (*int64)(nil), "").Return(userSession, nil)
 
 		// No UpdateUserSession expectation: a zero timestamp is not authentication, so
 		// AuthTime must not be refreshed. Reaching it fails the case on the strict mock.
@@ -1574,12 +1574,12 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 			Return(false, nil).Once()
 		ceremonyStore.On("RegenerateSession", rr, req, testCeremonyID, int64(1)).Return(nil).Once()
 		userSessionManager.On("HasValidUserSession", userSession, testIdleTimeoutInSeconds, testMaxLifetimeInSeconds, mock.AnythingOfType("*int64")).Return(true)
+		// The captured generation is handed to BindUserSession so promotion runs inside the
+		// binding transaction rather than as a second write after commit (#1172 decision 7).
+		promoted := *userSession
+		promoted.OTPConfigGeneration = 4
 		userSessionManager.On("BindUserSession", mock.Anything, sessionIdentifier, int64(1),
-			boundWith("pwd otp", record.ACRLevel2Optional), mock.Anything, "").Return(userSession, nil)
-
-		// The bound session's id, not the user's, and the captured value, not the user's
-		// current counter, which this handler never reads.
-		database.On("PromoteUserSessionOTPConfigGeneration", mock.Anything, mock.Anything, int64(9), int64(4)).Return(nil)
+			boundWith("pwd otp", record.ACRLevel2Optional), false, &captured, "").Return(&promoted, nil)
 
 		auditLogger.On("Log", mock.Anything, audit.EventBumpedUserSession, mock.Anything).Return()
 
@@ -1596,9 +1596,104 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 
 		assert.Equal(t, http.StatusFound, rr.Code)
 		assert.Equal(t, testBaseURL+"/auth/issue?ceremony="+testCeremonyID, rr.Header().Get("Location"))
-		assert.EqualValues(t, 4, userSession.OTPConfigGeneration,
-			"the in-memory session must carry what was written, since the ACR below is taken against it")
+		database.AssertNotCalled(t, "PromoteUserSessionOTPConfigGeneration", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 
+		pageRenderer.AssertExpectations(t)
+		ceremonyStore.AssertExpectations(t)
+		userSessionManager.AssertExpectations(t)
+		database.AssertExpectations(t)
+		auditLogger.AssertExpectations(t)
+		permissionChecker.AssertExpectations(t)
+	})
+
+	t.Run("Reuse arm promotes on a replacing bind when the target is above level 1", func(t *testing.T) {
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		userSessionManager := handlersmocks.NewUserSessionManager(t)
+		database := datamocks.NewDatabase(t)
+		templateFS := fstest.MapFS{}
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		permissionChecker := handlersmocks.NewPermissionChecker(t)
+
+		handler := buildAuthCompletedGet(authCompletedGetDeps{
+			pageRenderer:       pageRenderer,
+			ceremonyStore:      ceremonyStore,
+			userSessionManager: userSessionManager,
+			database:           database,
+			templateFS:         templateFS,
+			auditLogger:        auditLogger,
+			permissionChecker:  permissionChecker,
+		})
+
+		req, _ := http.NewRequest("GET", "/auth/completed?ceremony="+testCeremonyID, nil)
+		req = withSessionSettings(req)
+		rr := httptest.NewRecorder()
+
+		captured := int64(4)
+		pwdAuthTime := time.Now().UTC().Add(-time.Minute)
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateAuthenticationCompleted
+		authContext.UserID = 1
+		authContext.Scope = "openid profile"
+		authContext.AuthMethods = "pwd otp"
+		authContext.AuthenticatedAt = &pwdAuthTime
+		authContext.PasswordVerifiedAt = &pwdAuthTime
+		authContext.Level1AuthCompleted = true
+		authContext.OTPConfigGeneration = &captured
+		authContext.OTPClaimGeneration = &captured
+
+		sessionIdentifier := "test-session"
+		req = req.WithContext(reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier))
+
+		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
+
+		userSession := &record.UserSession{
+			ID:                  9,
+			UserID:              1,
+			ACRLevel:            record.ACRLevel2Optional,
+			AuthMethods:         "pwd otp",
+			AuthTime:            time.Now().UTC().Add(-5 * time.Minute),
+			OTPConfigGeneration: 3,
+		}
+		database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(userSession, nil)
+		database.On("UserSessionLoadUser", mock.Anything, mock.Anything, userSession).Return(nil)
+
+		client := &record.Client{
+			ID:                       1,
+			ClientIdentifier:         "test-client",
+			ConsentRequired:          false,
+			DefaultACRLevel:          record.ACRLevel2Optional,
+			AuthorizationCodeEnabled: true,
+		}
+		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
+
+		userSessionManager.On("HasValidUserSession", userSession, testIdleTimeoutInSeconds, testMaxLifetimeInSeconds, mock.AnythingOfType("*int64")).Return(true)
+		promoted := *userSession
+		promoted.AuthTime = pwdAuthTime
+		promoted.PasswordAuthTime = pwdAuthTime
+		promoted.OTPConfigGeneration = 4
+		userSessionManager.On("BindUserSession", mock.Anything, sessionIdentifier, int64(1),
+			boundWith("pwd otp", record.ACRLevel2Optional), true, &captured, "").Return(&promoted, nil).Once()
+
+		auditLogger.On("Log", mock.Anything, audit.EventBumpedUserSession, mock.Anything).Return()
+		ceremonyStore.On("RecordKeepSignedIn", rr, req, testCeremonyID, ceremony.KeepSignedIn{}).Return(nil).Once()
+
+		user := &record.User{ID: 1, Enabled: true, OTPEnabled: true, OTPConfigGeneration: 4}
+		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
+		database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(1)).Return(nil, nil).Once()
+		permissionChecker.On("FilterOutScopesWhereUserIsNotAuthorized", mock.Anything, "openid profile", user).Return("openid profile", nil)
+
+		ceremonyStore.On("SaveAuthContext", rr, req, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
+			return ac.AuthState == ceremony.AuthStateReadyToIssueCode
+		})).Return(nil)
+
+		handler.ServeHTTP(rr, req)
+
+		assert.Equal(t, http.StatusFound, rr.Code)
+		database.AssertNotCalled(t, "PromoteUserSessionOTPConfigGeneration", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 		pageRenderer.AssertExpectations(t)
 		ceremonyStore.AssertExpectations(t)
 		userSessionManager.AssertExpectations(t)
@@ -1685,7 +1780,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		ceremonyStore.On("RegenerateSession", rr, req, testCeremonyID, int64(1)).Return(nil).Once()
 		userSessionManager.On("HasValidUserSession", userSession, testIdleTimeoutInSeconds, testMaxLifetimeInSeconds, mock.AnythingOfType("*int64")).Return(true)
 		userSessionManager.On("BindUserSession", mock.Anything, sessionIdentifier, int64(1),
-			boundWith("pwd", record.ACRLevel1), mock.Anything, "").Return(userSession, nil)
+			boundWith("pwd", record.ACRLevel1), false, (*int64)(nil), "").Return(userSession, nil)
 
 		auditLogger.On("Log", mock.Anything, audit.EventBumpedUserSession, mock.Anything).Return()
 
@@ -1792,7 +1887,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		ceremonyStore.On("RegenerateSession", rr, req, testCeremonyID, int64(1)).Return(nil).Once()
 		userSessionManager.On("HasValidUserSession", userSession, testIdleTimeoutInSeconds, testMaxLifetimeInSeconds, mock.AnythingOfType("*int64")).Return(true)
 		userSessionManager.On("BindUserSession", mock.Anything, sessionIdentifier, int64(1),
-			boundWith("pwd otp", record.ACRLevel2Optional), mock.Anything, "").Return(userSession, nil)
+			boundWith("pwd otp", record.ACRLevel2Optional), false, (*int64)(nil), "").Return(userSession, nil)
 
 		auditLogger.On("Log", mock.Anything, audit.EventBumpedUserSession, mock.Anything).Return()
 
@@ -2511,7 +2606,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 
 		userSessionManager.On("HasValidUserSession", userSession, testIdleTimeoutInSeconds, testMaxLifetimeInSeconds, mock.AnythingOfType("*int64")).Return(true)
 		userSessionManager.On("BindUserSession", mock.Anything, sessionIdentifier, int64(1),
-			boundWith("", record.ACRLevel1), mock.Anything, "").Return(userSession, nil)
+			boundWith("", record.ACRLevel1), mock.Anything, (*int64)(nil), "").Return(userSession, nil)
 
 		// SSO reuse: no UpdateUserSession call (AuthTime is NOT refreshed)
 
@@ -2617,7 +2712,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 
 		userSessionManager.On("HasValidUserSession", userSession, testIdleTimeoutInSeconds, testMaxLifetimeInSeconds, mock.AnythingOfType("*int64")).Return(true)
 		userSessionManager.On("BindUserSession", mock.Anything, sessionIdentifier, int64(1),
-			boundWith("", record.ACRLevel1), mock.Anything, "").Return(userSession, nil)
+			boundWith("", record.ACRLevel1), mock.Anything, (*int64)(nil), "").Return(userSession, nil)
 
 		auditLogger.On("Log", mock.Anything, audit.EventBumpedUserSession, mock.Anything).Return()
 
@@ -2712,7 +2807,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 
 		userSessionManager.On("HasValidUserSession", userSession, testIdleTimeoutInSeconds, testMaxLifetimeInSeconds, mock.AnythingOfType("*int64")).Return(true)
 		userSessionManager.On("BindUserSession", mock.Anything, sessionIdentifier, int64(1),
-			boundWith("", record.ACRLevel1), mock.Anything, "").Return(userSession, nil)
+			boundWith("", record.ACRLevel1), mock.Anything, (*int64)(nil), "").Return(userSession, nil)
 
 		auditLogger.On("Log", mock.Anything, audit.EventBumpedUserSession, mock.Anything).Return()
 
@@ -2805,7 +2900,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 
 		userSessionManager.On("HasValidUserSession", userSession, testIdleTimeoutInSeconds, testMaxLifetimeInSeconds, mock.AnythingOfType("*int64")).Return(true)
 		userSessionManager.On("BindUserSession", mock.Anything, sessionIdentifier, int64(1),
-			boundWith("", record.ACRLevel1), mock.Anything, "").Return(userSession, nil)
+			boundWith("", record.ACRLevel1), mock.Anything, (*int64)(nil), "").Return(userSession, nil)
 
 		auditLogger.On("Log", mock.Anything, audit.EventBumpedUserSession, mock.Anything).Return()
 
@@ -3234,14 +3329,14 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 // Each write of the reuse arm, failing: the answer is the 500 with that write's error, and nothing
 // after it runs, so neither the bump's audit event nor the ceremony's next state is written for a
 // binding that did not complete. The ceremony takes every step of the arm (the staleness check
-// before the rotation, the rotation, the bind with its AuthTime, promotion), so each case fails one
-// step and stubs the ones before it (#437, #538).
+// before the rotation, the rotation, and the bind carrying AuthTime and the captured OTP config
+// generation to promote inside its transaction), so each case fails one step and stubs the ones
+// before it (#437, #538, #1172 decision 7).
 func TestHandleAuthCompletedGet_ReuseArmFailures(t *testing.T) {
 	const (
 		precheck = iota
 		regenerate
 		bind
-		promote
 	)
 
 	testCases := []struct {
@@ -3250,8 +3345,7 @@ func TestHandleAuthCompletedGet_ReuseArmFailures(t *testing.T) {
 	}{
 		{name: "the staleness check before the rotation fails", failedAt: precheck},
 		{name: "the identifier rotation fails before the bind", failedAt: regenerate},
-		{name: "the bind fails", failedAt: bind},
-		{name: "the OTP generation promotion fails", failedAt: promote},
+		{name: "the bind with promotion fails", failedAt: bind},
 	}
 
 	for _, tc := range testCases {
@@ -3325,11 +3419,7 @@ func TestHandleAuthCompletedGet_ReuseArmFailures(t *testing.T) {
 					bound = userSession
 				}
 				userSessionManager.On("BindUserSession", mock.Anything, sessionIdentifier, int64(1),
-					boundWith("pwd otp", record.ACRLevel2Optional), false, "").Return(bound, bindErr).Once()
-			}
-			if tc.failedAt > bind {
-				database.On("PromoteUserSessionOTPConfigGeneration", mock.Anything, mock.Anything, int64(9), int64(4)).
-					Return(errAt(promote)).Once()
+					boundWith("pwd otp", record.ACRLevel2Optional), false, &captured, "").Return(bound, bindErr).Once()
 			}
 			pageRenderer.On("InternalServerError", rr, req, failure).Return().Once()
 
@@ -3343,12 +3433,10 @@ func TestHandleAuthCompletedGet_ReuseArmFailures(t *testing.T) {
 			}
 			if tc.failedAt < bind {
 				userSessionManager.AssertNotCalled(t, "BindUserSession", mock.Anything, mock.Anything, mock.Anything,
-					mock.Anything, mock.Anything, mock.Anything)
+					mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 			}
-			if tc.failedAt < promote {
-				database.AssertNotCalled(t, "PromoteUserSessionOTPConfigGeneration", mock.Anything, mock.Anything,
-					mock.Anything, mock.Anything)
-			}
+			database.AssertNotCalled(t, "PromoteUserSessionOTPConfigGeneration", mock.Anything, mock.Anything,
+				mock.Anything, mock.Anything)
 		})
 	}
 }
@@ -3829,7 +3917,7 @@ func TestHandleAuthCompletedGet_AnAuthenticatorRemovedAtTheWriteRestarts(t *test
 				userSessionManager.On("StartNewUserSession", theContextOf(req), int64(1), claimed, int64(0), &generation, aNewDeviceOf(req, &minted), "",
 					(*record.UserSession)(nil), testSessionSettings).Return(nil, nil, removed).Once()
 			} else {
-				userSessionManager.On("BindUserSession", mock.Anything, sessionIdentifier, int64(1), claimed, false, "").
+				userSessionManager.On("BindUserSession", mock.Anything, sessionIdentifier, int64(1), claimed, false, &generation, "").
 					Return(nil, removed).Once()
 			}
 			ceremonyStore.On("SaveAuthContext", rr, req, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
@@ -3948,7 +4036,7 @@ func TestHandleAuthCompletedGet_AStaleBindAtTheWriteIsAnsweredAsReplaced(t *test
 			}
 
 			userSessionManager.On("BindUserSession", mock.Anything, sessionIdentifier, int64(1),
-				mock.MatchedBy(tc.handed), tc.replace, "").
+				mock.MatchedBy(tc.handed), tc.replace, (*int64)(nil), "").
 				Return(nil, errs.WithStack(usersession.ErrStaleAuthentication)).Once()
 			expectCeremonyNoLongerActive(t, pageRenderer, rr, req)
 
@@ -4045,7 +4133,7 @@ func TestHandleAuthCompletedGet_AStaleCeremonyIsRefusedBeforeItRotates(t *testin
 				Return(tc.staleAtCheck, nil).Once()
 			if tc.wantRotationAndBind {
 				ceremonyStore.On("RegenerateSession", rr, req, testCeremonyID, int64(1)).Return(nil).Once()
-				userSessionManager.On("BindUserSession", mock.Anything, sessionIdentifier, int64(1), handed, false, "").
+				userSessionManager.On("BindUserSession", mock.Anything, sessionIdentifier, int64(1), handed, false, (*int64)(nil), "").
 					Return(nil, errs.WithStack(usersession.ErrStaleAuthentication)).Once()
 			}
 			expectCeremonyNoLongerActive(t, pageRenderer, rr, req)
@@ -4055,7 +4143,7 @@ func TestHandleAuthCompletedGet_AStaleCeremonyIsRefusedBeforeItRotates(t *testin
 			if !tc.wantRotationAndBind {
 				ceremonyStore.AssertNotCalled(t, "RegenerateSession", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 				userSessionManager.AssertNotCalled(t, "BindUserSession", mock.Anything, mock.Anything, mock.Anything,
-					mock.Anything, mock.Anything, mock.Anything)
+					mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 			}
 			ceremonyStore.AssertNotCalled(t, "SaveAuthContext", mock.Anything, mock.Anything, mock.Anything)
 			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)

@@ -36,7 +36,7 @@ func (s *spyCompletionSessions) AuthenticationIsStale(context.Context, string, u
 	return false, nil
 }
 
-func (s *spyCompletionSessions) BindUserSession(context.Context, string, int64, usersession.Authentication, bool, string) (*record.UserSession, error) {
+func (s *spyCompletionSessions) BindUserSession(context.Context, string, int64, usersession.Authentication, bool, *int64, string) (*record.UserSession, error) {
 	s.bindCalled = true
 	return s.boundSession, nil
 }

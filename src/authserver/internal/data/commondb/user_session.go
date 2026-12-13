@@ -268,6 +268,16 @@ var clearUserSessionRememberedBrowserManagementID = statement{
 	mssql:    "UPDATE user_sessions SET remembered_browser_management_id = NULL, updated_at = @p1 WHERE id = @p2 AND user_id = @p3",
 }
 
+// selectUserSessionExists confirms existence on MySQL when an idempotent narrow promotion write
+// lands within the same microsecond with identical values (MySQL RowsAffected counts changed rows
+// rather than matched rows).
+var selectUserSessionExists = statement{
+	sqlite:   "SELECT 1 FROM user_sessions WHERE id = ?",
+	mysql:    "SELECT 1 FROM user_sessions WHERE id = ?",
+	postgres: "SELECT 1 FROM user_sessions WHERE id = $1",
+	mssql:    "SELECT 1 FROM user_sessions WHERE id = @p1",
+}
+
 // selectOwnedUserSessionExists confirms existence on MySQL when an idempotent narrow association
 // write lands within the same microsecond with identical values (MySQL RowsAffected counts changed
 // rows rather than matched rows).
@@ -613,9 +623,10 @@ func (d *Database) PromoteUserSessionGeneration(ctx context.Context, tx *sql.Tx,
 // here. BumpUserSession writes the whole row on every request, so in the ordinary update
 // set the first bump would carry whatever the caller's stale model held.
 //
-// Called from /auth/completed and nowhere else, with a value captured earlier in the
-// ceremony. Reading the counter live here instead would launder an authenticator change
-// that landed after the ceremony asked its level 2 question (#242, #106 decision 11).
+// Called from usersession.Manager.BindUserSession inside the binding transaction for
+// /auth/completed's reuse arm, with a value captured earlier in the ceremony. Reading the counter
+// live here instead would launder an authenticator change that landed after the ceremony asked its
+// level 2 question (#242, #106 decision 11, #1172 decision 7).
 func (d *Database) PromoteUserSessionOTPConfigGeneration(ctx context.Context, tx *sql.Tx, userSessionID int64, generation int64) error {
 
 	if userSessionID == 0 {
@@ -631,15 +642,41 @@ func (d *Database) PromoteUserSessionOTPConfigGeneration(ctx context.Context, tx
 	// A promotion that matched nothing is an error, not a no-op, as above: the caller has
 	// just completed a ceremony that answered the level 2 question, and silently failing
 	// to record that leaves the session re-prompted on every later request.
+	//
+	// On MySQL, RowsAffected counts changed rows rather than matched rows, so an idempotent
+	// promotion running right after UpdateUserSession inside the same microsecond with the same
+	// generation reports 0 even though the locked row exists; confirm existence on the same tx.
 	rowsAffected, err := result.RowsAffected()
 	if err != nil {
 		return errs.Wrap(err, "unable to get rows affected when promoting user session otp config generation")
 	}
 	if rowsAffected != 1 {
+		if rowsAffected == 0 && d.Dialect == data.MySQL {
+			exists, existsErr := d.confirmUserSessionExists(ctx, tx, userSessionID)
+			if existsErr != nil {
+				return existsErr
+			}
+			if exists {
+				return nil
+			}
+		}
 		return errs.New("user session not found when promoting its otp config generation")
 	}
 
 	return nil
+}
+
+func (d *Database) confirmUserSessionExists(ctx context.Context, tx *sql.Tx, userSessionID int64) (bool, error) {
+	rows, err := d.QuerySQL(ctx, tx, selectUserSessionExists.text(d.Dialect), userSessionID)
+	if err != nil {
+		return false, errs.Wrap(err, "unable to confirm user session existence when promoting its otp config generation")
+	}
+	defer func() { _ = rows.Close() }()
+	exists := rows.Next()
+	if rowsErr := rows.Err(); rowsErr != nil {
+		return false, errs.Wrap(rowsErr, "unable to read user session existence confirmation when promoting its otp config generation")
+	}
+	return exists, nil
 }
 
 // LowerUserSessionsToPassword lowers every session of userID that claims more than a password to

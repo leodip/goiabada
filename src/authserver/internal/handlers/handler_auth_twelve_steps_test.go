@@ -898,7 +898,7 @@ func twelveSignInSteps() []twelveStepRow {
 					f.auditLogger.On("Log", mock.Anything, audit.EventStartedNewUserSession, mock.Anything).Return().Once()
 				} else {
 					f.userSessionManager.On("BindUserSession", mock.Anything, twelveStepSessionID, int64(10),
-						mock.Anything, false, mock.Anything).Return(boundSession, nil).Once()
+						mock.Anything, false, (*int64)(nil), mock.Anything).Return(boundSession, nil).Once()
 					f.auditLogger.On("Log", mock.Anything, audit.EventBumpedUserSession, mock.Anything).Return().Once()
 				}
 				stubUserHoldsEveryScope(f.permissionChecker)
@@ -910,7 +910,7 @@ func twelveSignInSteps() []twelveStepRow {
 				f.userSessionManager.AssertNotCalled(t, "StartNewUserSession",
 					mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 				f.userSessionManager.AssertNotCalled(t, "BindUserSession",
-					mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+					mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 				f.database.AssertNotCalled(t, "DeleteUserSession", mock.Anything, mock.Anything, mock.Anything)
 			},
 		},

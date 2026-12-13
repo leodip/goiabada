@@ -940,10 +940,10 @@ type Database interface {
 	// every request and would otherwise undo the promotion. Errors if no row matched,
 	// also for that reason.
 	//
-	// Called from exactly one place, /auth/completed, and with a value captured earlier
-	// in the ceremony rather than read live: an authenticator change landing between
-	// /auth/level2 and here must not be discharged by a ceremony that never saw it
-	// (#242, #106 decision 11).
+	// Called from usersession.Manager.BindUserSession inside the binding transaction for
+	// /auth/completed's reuse arm, with a value captured earlier in the ceremony rather than read
+	// live: an authenticator change landing between /auth/level2 and here must not be discharged by
+	// a ceremony that never saw it (#242, #106 decision 11, #1172 decision 7).
 	PromoteUserSessionOTPConfigGeneration(ctx context.Context, tx *sql.Tx, userSessionID int64, generation int64) error
 	// LowerUserSessionsToPassword lowers every session of the user that claims more than a password
 	// to what passwordMethods reached: auth_methods becomes passwordMethods, level2_mandatory

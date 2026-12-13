@@ -98,10 +98,11 @@ func TestBindUserSession_AnOlderStepUpThatResumesAfterANewerSignInWritesNothing(
 	defer stalled.proceed()
 	tabA := usersession.NewManager(stalled)
 
+	staleGen := int64(7)
 	signaled := make(chan error, 1)
 	go func() {
 		_, err := tabA.BindUserSession(context.Background(), session.SessionIdentifier, clientA.ID,
-			signInOf(user.ID, "pwd otp", record.ACRLevel2Mandatory, older, nil), false, "")
+			signInOf(user.ID, "pwd otp", record.ACRLevel2Mandatory, older, nil), false, &staleGen, "")
 		signaled <- err
 	}()
 
@@ -111,7 +112,7 @@ func TestBindUserSession_AnOlderStepUpThatResumesAfterANewerSignInWritesNothing(
 	// Tab B's whole prompt=login, completing while tab A's request is stalled.
 	tabB := usersession.NewManager(database)
 	bumped, err := tabB.BindUserSession(context.Background(), session.SessionIdentifier, clientB.ID,
-		signInOf(user.ID, "pwd", record.ACRLevel1, newer, &newer), true, "")
+		signInOf(user.ID, "pwd", record.ACRLevel1, newer, &newer), true, nil, "")
 	require.NoError(t, err)
 	assert.Equal(t, record.ACRLevel1, bumped.ACRLevel)
 
@@ -126,6 +127,7 @@ func TestBindUserSession_AnOlderStepUpThatResumesAfterANewerSignInWritesNothing(
 	assert.Equal(t, "pwd", final.AuthMethods, "and its methods, without the code the older step-up verified")
 	assert.Truef(t, final.AuthTime.Equal(newer), "auth_time is the newer password's, not the older code's: %v", final.AuthTime)
 	assert.Truef(t, final.PasswordAuthTime.Equal(newer), "password_auth_time is the newer password's: %v", final.PasswordAuthTime)
+	assert.EqualValues(t, 0, final.OTPConfigGeneration, "a stale step-up must not promote the newer sign-in's OTP generation")
 }
 
 // The same window, the other ordering, the first scenario #538 names (a step-up is lost): tab A's
@@ -146,10 +148,12 @@ func TestBindUserSession_AnOlderReplaceThatResumesAfterANewerStepUpWritesNothing
 	defer stalled.proceed()
 	tabA := usersession.NewManager(stalled)
 
+	staleGen := int64(2)
+	newerGen := int64(5)
 	signaled := make(chan error, 1)
 	go func() {
 		_, err := tabA.BindUserSession(context.Background(), session.SessionIdentifier, clientA.ID,
-			signInOf(user.ID, "pwd", record.ACRLevel1, older, &older), true, "")
+			signInOf(user.ID, "pwd", record.ACRLevel1, older, &older), true, &staleGen, "")
 		signaled <- err
 	}()
 
@@ -159,9 +163,10 @@ func TestBindUserSession_AnOlderReplaceThatResumesAfterANewerStepUpWritesNothing
 	// Tab B's whole step-up, completing while tab A's request is stalled.
 	tabB := usersession.NewManager(database)
 	bumped, err := tabB.BindUserSession(context.Background(), session.SessionIdentifier, clientB.ID,
-		signInOf(user.ID, "pwd otp", record.ACRLevel2Mandatory, newer, nil), false, "")
+		signInOf(user.ID, "pwd otp", record.ACRLevel2Mandatory, newer, nil), false, &newerGen, "")
 	require.NoError(t, err)
 	assert.Equal(t, record.ACRLevel2Mandatory, bumped.ACRLevel)
+	assert.EqualValues(t, 5, bumped.OTPConfigGeneration)
 
 	stalled.proceed()
 
@@ -171,6 +176,7 @@ func TestBindUserSession_AnOlderReplaceThatResumesAfterANewerStepUpWritesNothing
 	assert.Equal(t, record.ACRLevel2Mandatory, final.ACRLevel, "the session keeps the newer step-up's level")
 	assert.Equal(t, "pwd otp", final.AuthMethods, "and its methods")
 	assert.Truef(t, final.AuthTime.Equal(newer), "auth_time is the newer code's, not the older password's: %v", final.AuthTime)
+	assert.EqualValues(t, 5, final.OTPConfigGeneration, "a stale replace must not regress the newer step-up's OTP generation")
 }
 
 // The rule's scope: it refuses an older sign-in, never a newer one. Here the older bind commits
@@ -224,11 +230,11 @@ func TestBindUserSession_TheNewerSignInWinsWhicheverBindRunsSecond(t *testing.T)
 			}
 
 			_, err := usersession.NewManager(database).
-				BindUserSession(context.Background(), session.SessionIdentifier, clientA.ID, olderAuth, olderReplace, "")
+				BindUserSession(context.Background(), session.SessionIdentifier, clientA.ID, olderAuth, olderReplace, nil, "")
 			require.NoError(t, err, "the older bind commits first, before the newer sign-in exists")
 
 			_, err = usersession.NewManager(database).
-				BindUserSession(context.Background(), session.SessionIdentifier, clientB.ID, newerAuth, newerReplace, "")
+				BindUserSession(context.Background(), session.SessionIdentifier, clientB.ID, newerAuth, newerReplace, nil, "")
 			require.NoError(t, err, "the newer sign-in takes the session")
 
 			final := readStaleTestSession(t, session.SessionIdentifier)
@@ -259,12 +265,12 @@ func TestBindUserSession_CurrentAndNewerBindsAreNotRefused(t *testing.T) {
 
 	at := held
 	_, err := manager.BindUserSession(context.Background(), session.SessionIdentifier, client.ID,
-		signInOf(user.ID, "pwd", record.ACRLevel1, at, &at), true, "")
+		signInOf(user.ID, "pwd", record.ACRLevel1, at, &at), true, nil, "")
 	require.NoError(t, err, "a bind whose instant is the session's own auth_time is current, not stale")
 
 	newer := held.Add(time.Minute)
 	raised, err := manager.BindUserSession(context.Background(), session.SessionIdentifier, client.ID,
-		signInOf(user.ID, "pwd otp", record.ACRLevel2Mandatory, newer, nil), false, "")
+		signInOf(user.ID, "pwd otp", record.ACRLevel2Mandatory, newer, nil), false, nil, "")
 	require.NoError(t, err, "a newer bind writes as it always did")
 	assert.Equal(t, record.ACRLevel2Mandatory, raised.ACRLevel)
 	assert.Equal(t, "pwd otp", raised.AuthMethods)
@@ -303,7 +309,7 @@ func TestBindUserSession_AnSSOBindWhoseAdoptedSessionWasReplacedWritesNothing(t 
 	// adopted state is current rather than stale against it.
 	adopted := time.Now().UTC().Truncate(time.Microsecond)
 	_, err := seed.BindUserSession(context.Background(), session.SessionIdentifier, clientA.ID,
-		signInOf(user.ID, "pwd otp", record.ACRLevel2Mandatory, adopted, &adopted), true, "")
+		signInOf(user.ID, "pwd otp", record.ACRLevel2Mandatory, adopted, &adopted), true, nil, "")
 	require.NoError(t, err)
 
 	// Later than the adopted instant by construction: two clock reads could return the same
@@ -314,13 +320,14 @@ func TestBindUserSession_AnSSOBindWhoseAdoptedSessionWasReplacedWritesNothing(t 
 	defer stalled.proceed()
 	tabA := usersession.NewManager(stalled)
 
+	staleGen := int64(6)
 	signaled := make(chan error, 1)
 	go func() {
 		// The SSO bind: the methods and level the ceremony adopted, and the instant it adopted
 		// them at, entering no credential of its own.
 		_, bindErr := tabA.BindUserSession(context.Background(), session.SessionIdentifier, clientA.ID,
 			usersession.Authentication{UserID: user.ID, AuthMethods: "pwd otp", ACRLevel: record.ACRLevel2Mandatory,
-				AdoptedAuthTime: &adopted}, false, "")
+				AdoptedAuthTime: &adopted}, false, &staleGen, "")
 		signaled <- bindErr
 	}()
 
@@ -330,7 +337,7 @@ func TestBindUserSession_AnSSOBindWhoseAdoptedSessionWasReplacedWritesNothing(t 
 	// Tab B's whole prompt=login, completing while tab A's request is stalled.
 	tabB := usersession.NewManager(database)
 	bumped, err := tabB.BindUserSession(context.Background(), session.SessionIdentifier, clientB.ID,
-		signInOf(user.ID, "pwd", record.ACRLevel1, newer, &newer), true, "")
+		signInOf(user.ID, "pwd", record.ACRLevel1, newer, &newer), true, nil, "")
 	require.NoError(t, err)
 	assert.Equal(t, record.ACRLevel1, bumped.ACRLevel)
 
@@ -344,6 +351,7 @@ func TestBindUserSession_AnSSOBindWhoseAdoptedSessionWasReplacedWritesNothing(t 
 	assert.Equal(t, record.ACRLevel1, final.ACRLevel, "the session keeps the newer sign-in's level")
 	assert.Equal(t, "pwd", final.AuthMethods, "and its methods, without the otp the SSO ceremony would merge back")
 	assert.Truef(t, final.AuthTime.Equal(newer), "auth_time is the newer password's, not the adopted instant: %v", final.AuthTime)
+	assert.EqualValues(t, 0, final.OTPConfigGeneration, "a stale SSO bind must not promote the newer sign-in's OTP generation")
 }
 
 // A ceremony's second bind is current, not stale, on every engine: a reload of /auth/completed
@@ -367,16 +375,18 @@ func TestBindUserSession_TheSameSignInBindsTwice(t *testing.T) {
 		stepUp := usersession.Authentication{UserID: user.ID, AuthMethods: "pwd otp",
 			ACRLevel: record.ACRLevel2Mandatory, AuthTime: &code, AdoptedAuthTime: &adopted}
 
+		promoted := int64(4)
 		manager := usersession.NewManager(database)
 		for attempt := 1; attempt <= 2; attempt++ {
 			_, err := manager.BindUserSession(context.Background(), session.SessionIdentifier, client.ID,
-				stepUp, false, "")
+				stepUp, false, &promoted, "")
 			require.NoErrorf(t, err, "bind %d of the same step-up", attempt)
 		}
 
 		final := readStaleTestSession(t, session.SessionIdentifier)
 		assert.Equal(t, record.ACRLevel2Mandatory, final.ACRLevel)
 		assert.Equal(t, "pwd otp", final.AuthMethods)
+		assert.EqualValues(t, 4, final.OTPConfigGeneration)
 		assert.Lessf(t, final.AuthTime.Sub(code).Abs(), time.Microsecond,
 			"auth_time is the step-up's code at the column's precision: %v", final.AuthTime)
 	})
@@ -392,7 +402,7 @@ func TestBindUserSession_TheSameSignInBindsTwice(t *testing.T) {
 		manager := usersession.NewManager(database)
 		for attempt := 1; attempt <= 2; attempt++ {
 			_, err := manager.BindUserSession(context.Background(), session.SessionIdentifier, client.ID,
-				signIn, true, "")
+				signIn, true, nil, "")
 			require.NoErrorf(t, err, "bind %d of the same sign-in", attempt)
 		}
 	})

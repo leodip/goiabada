@@ -47,17 +47,19 @@ func TestBindUserSession_AnOlderStepUpDoesNotRaiseTheSessionOverANewerSignIn(t *
 
 	// The step-up ceremony accepted its code before the newer sign-in's password.
 	olderInstant := older
+	captured := int64(4)
 	result, err := manager.BindUserSession(context.Background(), bumpSessionIdentifier, 456, Authentication{
 		UserID: 123, AuthMethods: "pwd otp", ACRLevel: record.ACRLevel2Mandatory,
 		AuthTime: &olderInstant,
-	}, false, "")
+	}, false, &captured, "")
 
 	require.ErrorIs(t, err, ErrStaleAuthentication)
 	assert.Nil(t, result)
 
-	// Nothing was written: the session row, its clients and neither of the two writes ran.
+	// Nothing was written: the session row, its clients, its OTP generation and none of the writes ran.
 	database.AssertNotCalled(t, "UserSessionLoadClients", mock.Anything, mock.Anything, mock.Anything)
 	database.AssertNotCalled(t, "UpdateUserSession", mock.Anything, mock.Anything, mock.Anything)
+	database.AssertNotCalled(t, "PromoteUserSessionOTPConfigGeneration", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	database.AssertNotCalled(t, "CreateUserSessionClient", mock.Anything, mock.Anything, mock.Anything)
 	database.AssertNotCalled(t, "UpdateUserSessionClient", mock.Anything, mock.Anything, mock.Anything)
 }
@@ -83,10 +85,11 @@ func TestBindUserSession_AnOlderReplaceDoesNotWriteOverANewerSignIn(t *testing.T
 	database.On("GetUserSessionBySessionIdentifier", mock.Anything, txSentinel, bumpSessionIdentifier).Return(session, nil).Once()
 
 	olderInstant := older
+	captured := int64(4)
 	result, err := manager.BindUserSession(context.Background(), bumpSessionIdentifier, 456, Authentication{
 		UserID: 123, AuthMethods: "pwd", ACRLevel: record.ACRLevel1,
 		AuthTime: &olderInstant, PasswordAuthTime: &olderInstant, KeepSignedIn: false,
-	}, true, "")
+	}, true, &captured, "")
 
 	require.ErrorIs(t, err, ErrStaleAuthentication)
 	assert.Nil(t, result)
@@ -94,6 +97,7 @@ func TestBindUserSession_AnOlderReplaceDoesNotWriteOverANewerSignIn(t *testing.T
 
 	database.AssertNotCalled(t, "UserSessionLoadClients", mock.Anything, mock.Anything, mock.Anything)
 	database.AssertNotCalled(t, "UpdateUserSession", mock.Anything, mock.Anything, mock.Anything)
+	database.AssertNotCalled(t, "PromoteUserSessionOTPConfigGeneration", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	database.AssertNotCalled(t, "CreateUserSessionClient", mock.Anything, mock.Anything, mock.Anything)
 	database.AssertNotCalled(t, "UpdateUserSessionClient", mock.Anything, mock.Anything, mock.Anything)
 }
@@ -143,7 +147,7 @@ func TestBindUserSession_ANewerSignInStillBindsAndAnEqualInstantIsCurrent(t *tes
 				auth.PasswordAuthTime = &instant
 			}
 
-			result, err := manager.BindUserSession(context.Background(), bumpSessionIdentifier, 456, auth, tc.replace, "")
+			result, err := manager.BindUserSession(context.Background(), bumpSessionIdentifier, 456, auth, tc.replace, nil, "")
 
 			require.NoError(t, err)
 			require.NotNil(t, result)
@@ -187,7 +191,7 @@ func TestBindUserSession_NoAuthTimeTakesAnyInstantAndACarrylessBumpIsNeverStale(
 			database.On("UpdateUserSession", mock.Anything, txSentinel, session).Return(nil).Once()
 			database.On("CreateUserSessionClient", mock.Anything, txSentinel, mock.Anything).Return(nil).Once()
 
-			result, err := manager.BindUserSession(context.Background(), bumpSessionIdentifier, 456, tc.auth, false, "")
+			result, err := manager.BindUserSession(context.Background(), bumpSessionIdentifier, 456, tc.auth, false, nil, "")
 
 			require.NoError(t, err)
 			require.NotNil(t, result)
@@ -246,15 +250,21 @@ func TestBindUserSession_AnSSOBindWhoseSessionMovedIsRefused(t *testing.T) {
 			// The SSO bind: the methods and level its ceremony adopted from the session, and the
 			// instant it adopted them at, with the instant of a code it entered when it stepped up.
 			adoptedInstant := tc.adopted
+			var promote *int64
+			if tc.wantStale {
+				gen := int64(4)
+				promote = &gen
+			}
 			result, err := manager.BindUserSession(context.Background(), bumpSessionIdentifier, 456,
 				Authentication{UserID: 123, AuthMethods: "pwd otp", ACRLevel: record.ACRLevel2Mandatory,
-					AuthTime: tc.ownInstant, AdoptedAuthTime: &adoptedInstant}, false, "")
+					AuthTime: tc.ownInstant, AdoptedAuthTime: &adoptedInstant}, false, promote, "")
 
 			if tc.wantStale {
 				require.ErrorIs(t, err, ErrStaleAuthentication)
 				assert.Nil(t, result)
 				database.AssertNotCalled(t, "UserSessionLoadClients", mock.Anything, mock.Anything, mock.Anything)
 				database.AssertNotCalled(t, "UpdateUserSession", mock.Anything, mock.Anything, mock.Anything)
+				database.AssertNotCalled(t, "PromoteUserSessionOTPConfigGeneration", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 				database.AssertNotCalled(t, "CreateUserSessionClient", mock.Anything, mock.Anything, mock.Anything)
 				database.AssertNotCalled(t, "UpdateUserSessionClient", mock.Anything, mock.Anything, mock.Anything)
 			} else {

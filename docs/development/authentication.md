@@ -982,9 +982,11 @@ When user has valid session (`UserSession` in DB + session cookie):
 - Reuse never lowers a session: `BumpUserSession` only raises its ACR and only adds methods (#537)
 - Every whole-row session write takes the session's row first (`AcquireUserSessionRow`) and reads it
   after, in one transaction: `BumpUserSession`, and `BindUserSession`, which is `/auth/completed`'s
-  reuse arm and also writes a replacing authentication and the auth time there rather than in a
-  second write. Read without the lock, a concurrent removal's lowering was written back over (#542).
-  The token endpoint and `prompt=none` bump with no methods and no level. Under the session's row
+  reuse arm and also writes a replacing authentication, the auth time and — when passed a non-nil
+  captured `otpConfigGeneration` — promotes `otp_config_generation` (`PromoteUserSessionOTPConfigGeneration`)
+  on that same transaction rather than in a second write after commit (#1172 decision 7). Read without
+  the lock, a concurrent removal's lowering was written back over (#542).
+  The token endpoint and `prompt=none` bump with no methods, no level and no generation promotion. Under the session's row
   lock, `BindUserSession` — and `StartNewUserSession` on a same-user replacement, before creating or
   deleting anything — apply `staleAuthentication` at the column's microsecond precision: a write
   whose sign-in is older than the session's current `AuthTime`, whose ceremony adopted the session
@@ -992,9 +994,10 @@ When user has valid session (`UserSession` in DB + session cookie):
   no credential of its own) nor the ceremony's own credential instant (its own earlier bind, which a
   reload after a later failure binds again), or — for a replacing bind or same-user replacement —
   whose `PasswordAuthTime` is older than the session's `PasswordAuthTime` (so an earlier password
-  entry is refused even when a later second factor makes its `AuthTime` later), writes nothing and
-  returns `ErrStaleAuthentication` (#538, #1107): a newer sign-in's level, methods, `auth_time`,
-  `password_auth_time` and `KeepSignedIn` answer are not overwritten or replaced by an older
+  entry is refused even when a later second factor makes its `AuthTime` later), writes nothing —
+  including no OTP configuration generation promotion — and
+  returns `ErrStaleAuthentication` (#538, #1107, #1172 decision 7): a newer sign-in's level, methods, `auth_time`,
+  `password_auth_time`, `KeepSignedIn` answer and `otp_config_generation` are not overwritten or replaced by an older
   ceremony that resumed after it, and `/auth/completed` answers that ceremony with the "no longer
   active" page, since a newer authentication already describes the session
 - The auth server's signed-in browser session row (`sessionbackend.NewAuthServerBackend`) has no
@@ -1229,9 +1232,12 @@ sessions revokes those (#542 decision 1).
 Both readers, `authflow.Level1Completion` and `authflow.SilentAuthentication`, only compare and
 write nothing, so an abandoned ceremony spends no re-prompt. The snapshot is captured onto
 `AuthContext` at `authflow.PasswordSubmission` and on every arm of `authflow.Level2Selection`, and
-promoted once, at `/auth/completed`: `StartNewUserSession` writes it on the create arm, and
-`PromoteUserSessionOTPConfigGeneration` on the reuse arm when the target ACR is above level 1. Both
-columns are `dont-update` (#242).
+promoted once, at `/auth/completed`: `StartNewUserSession` writes it on the create arm, and on the
+reuse arm, when the target ACR is above level 1 and a snapshot was captured, `Completion` passes it
+to `BindUserSession`, which runs `PromoteUserSessionOTPConfigGeneration` inside the binding
+transaction after `UpdateUserSession` (so proof, client association, and generation commit or roll
+back together, and a stale or rejected bind promotes nothing). Both columns are `dont-update` (#242,
+#1172 decision 7).
 
 ### Scenario Summary
 

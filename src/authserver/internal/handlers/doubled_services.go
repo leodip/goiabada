@@ -67,9 +67,11 @@ type UserSessionManager interface {
 		authMethods string, acrLevel record.ACRLevel, ipAddress string) (*record.UserSession, error)
 	// BindUserSession is BumpUserSession for a completed sign-in: under the session's row lock, it
 	// checks the sign-in's one-time code claim on the user, raises the session or, with replace,
-	// writes the sign-in's authentication over it, and sets its auth_time (#542).
+	// writes the sign-in's authentication over it, sets its auth_time, and promotes
+	// otp_config_generation on the same transaction when otpConfigGeneration is non-nil (#542, #1172
+	// decision 7).
 	BindUserSession(ctx context.Context, sessionIdentifier string, clientID int64,
-		authentication usersession.Authentication, replace bool, ipAddress string) (*record.UserSession, error)
+		authentication usersession.Authentication, replace bool, otpConfigGeneration *int64, ipAddress string) (*record.UserSession, error)
 	// AuthenticationIsStale answers, without locking or writing, whether BindUserSession would
 	// refuse authentication as older than the session's (#538), so the reuse arm can refuse before
 	// it rotates the browser session's identifier rather than after.

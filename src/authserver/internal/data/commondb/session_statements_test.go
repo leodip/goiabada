@@ -133,6 +133,45 @@ func sessionStatements() []narrowWrite {
 			statements: []string{"UPDATE user_sessions SET otp_config_generation = 4, updated_at = <now> WHERE id = 9"},
 		},
 		{
+			name:  "PromoteUserSessionOTPConfigGeneration when MySQL reports zero changed rows for an existing session",
+			execs: []*scriptedExec{{rowsAffected: 0}},
+			rows: []*scriptedRows{{
+				cols:   []string{"1"},
+				values: [][]driver.Value{{int64(1)}},
+			}},
+			run: func(ctx context.Context, d *Database) (any, error) {
+				err := d.PromoteUserSessionOTPConfigGeneration(ctx, nil, sessionID, 4)
+				if d.Dialect == data.MySQL {
+					return err == nil, err
+				}
+				return err != nil, nil
+			},
+			answer: true,
+			statements: []string{
+				"UPDATE user_sessions SET otp_config_generation = 4, updated_at = <now> WHERE id = 9",
+			},
+			statementsOn: map[data.Dialect][]string{data.MySQL: {
+				"UPDATE user_sessions SET otp_config_generation = 4, updated_at = <now> WHERE id = 9",
+				"SELECT 1 FROM user_sessions WHERE id = 9",
+			}},
+		},
+		{
+			name:  "PromoteUserSessionOTPConfigGeneration when the session is absent",
+			execs: []*scriptedExec{{rowsAffected: 0}},
+			run: func(ctx context.Context, d *Database) (any, error) {
+				err := d.PromoteUserSessionOTPConfigGeneration(ctx, nil, sessionID, 4)
+				return err != nil, nil
+			},
+			answer: true,
+			statements: []string{
+				"UPDATE user_sessions SET otp_config_generation = 4, updated_at = <now> WHERE id = 9",
+			},
+			statementsOn: map[data.Dialect][]string{data.MySQL: {
+				"UPDATE user_sessions SET otp_config_generation = 4, updated_at = <now> WHERE id = 9",
+				"SELECT 1 FROM user_sessions WHERE id = 9",
+			}},
+		},
+		{
 			name: "LowerUserSessionsToPassword",
 			run: func(ctx context.Context, d *Database) (any, error) {
 				return nil, d.LowerUserSessionsToPassword(ctx, nil, sessionUserID, "pwd")

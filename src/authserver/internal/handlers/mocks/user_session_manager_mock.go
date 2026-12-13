@@ -189,8 +189,8 @@ func (_c *UserSessionManager_AuthenticationIsStale_Call) RunAndReturn(run func(c
 }
 
 // BindUserSession provides a mock function for the type UserSessionManager
-func (_mock *UserSessionManager) BindUserSession(ctx context.Context, sessionIdentifier string, clientID int64, authentication usersession.Authentication, replace bool, ipAddress string) (*record.UserSession, error) {
-	ret := _mock.Called(ctx, sessionIdentifier, clientID, authentication, replace, ipAddress)
+func (_mock *UserSessionManager) BindUserSession(ctx context.Context, sessionIdentifier string, clientID int64, authentication usersession.Authentication, replace bool, otpConfigGeneration *int64, ipAddress string) (*record.UserSession, error) {
+	ret := _mock.Called(ctx, sessionIdentifier, clientID, authentication, replace, otpConfigGeneration, ipAddress)
 
 	if len(ret) == 0 {
 		panic("no return value specified for BindUserSession")
@@ -198,18 +198,18 @@ func (_mock *UserSessionManager) BindUserSession(ctx context.Context, sessionIde
 
 	var r0 *record.UserSession
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int64, usersession.Authentication, bool, string) (*record.UserSession, error)); ok {
-		return returnFunc(ctx, sessionIdentifier, clientID, authentication, replace, ipAddress)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int64, usersession.Authentication, bool, *int64, string) (*record.UserSession, error)); ok {
+		return returnFunc(ctx, sessionIdentifier, clientID, authentication, replace, otpConfigGeneration, ipAddress)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int64, usersession.Authentication, bool, string) *record.UserSession); ok {
-		r0 = returnFunc(ctx, sessionIdentifier, clientID, authentication, replace, ipAddress)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int64, usersession.Authentication, bool, *int64, string) *record.UserSession); ok {
+		r0 = returnFunc(ctx, sessionIdentifier, clientID, authentication, replace, otpConfigGeneration, ipAddress)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(*record.UserSession)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, string, int64, usersession.Authentication, bool, string) error); ok {
-		r1 = returnFunc(ctx, sessionIdentifier, clientID, authentication, replace, ipAddress)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, int64, usersession.Authentication, bool, *int64, string) error); ok {
+		r1 = returnFunc(ctx, sessionIdentifier, clientID, authentication, replace, otpConfigGeneration, ipAddress)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -227,12 +227,13 @@ type UserSessionManager_BindUserSession_Call struct {
 //   - clientID int64
 //   - authentication usersession.Authentication
 //   - replace bool
+//   - otpConfigGeneration *int64
 //   - ipAddress string
-func (_e *UserSessionManager_Expecter) BindUserSession(ctx any, sessionIdentifier any, clientID any, authentication any, replace any, ipAddress any) *UserSessionManager_BindUserSession_Call {
-	return &UserSessionManager_BindUserSession_Call{Call: _e.mock.On("BindUserSession", ctx, sessionIdentifier, clientID, authentication, replace, ipAddress)}
+func (_e *UserSessionManager_Expecter) BindUserSession(ctx any, sessionIdentifier any, clientID any, authentication any, replace any, otpConfigGeneration any, ipAddress any) *UserSessionManager_BindUserSession_Call {
+	return &UserSessionManager_BindUserSession_Call{Call: _e.mock.On("BindUserSession", ctx, sessionIdentifier, clientID, authentication, replace, otpConfigGeneration, ipAddress)}
 }
 
-func (_c *UserSessionManager_BindUserSession_Call) Run(run func(ctx context.Context, sessionIdentifier string, clientID int64, authentication usersession.Authentication, replace bool, ipAddress string)) *UserSessionManager_BindUserSession_Call {
+func (_c *UserSessionManager_BindUserSession_Call) Run(run func(ctx context.Context, sessionIdentifier string, clientID int64, authentication usersession.Authentication, replace bool, otpConfigGeneration *int64, ipAddress string)) *UserSessionManager_BindUserSession_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -254,9 +255,13 @@ func (_c *UserSessionManager_BindUserSession_Call) Run(run func(ctx context.Cont
 		if args[4] != nil {
 			arg4 = args[4].(bool)
 		}
-		var arg5 string
+		var arg5 *int64
 		if args[5] != nil {
-			arg5 = args[5].(string)
+			arg5 = args[5].(*int64)
+		}
+		var arg6 string
+		if args[6] != nil {
+			arg6 = args[6].(string)
 		}
 		run(
 			arg0,
@@ -265,6 +270,7 @@ func (_c *UserSessionManager_BindUserSession_Call) Run(run func(ctx context.Cont
 			arg3,
 			arg4,
 			arg5,
+			arg6,
 		)
 	})
 	return _c
@@ -275,7 +281,7 @@ func (_c *UserSessionManager_BindUserSession_Call) Return(userSession *record.Us
 	return _c
 }
 
-func (_c *UserSessionManager_BindUserSession_Call) RunAndReturn(run func(ctx context.Context, sessionIdentifier string, clientID int64, authentication usersession.Authentication, replace bool, ipAddress string) (*record.UserSession, error)) *UserSessionManager_BindUserSession_Call {
+func (_c *UserSessionManager_BindUserSession_Call) RunAndReturn(run func(ctx context.Context, sessionIdentifier string, clientID int64, authentication usersession.Authentication, replace bool, otpConfigGeneration *int64, ipAddress string) (*record.UserSession, error)) *UserSessionManager_BindUserSession_Call {
 	_c.Call.Return(run)
 	return _c
 }

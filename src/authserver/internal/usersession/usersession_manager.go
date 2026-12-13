@@ -34,6 +34,7 @@ type userSessionManagerDatabase interface {
 	GetUserByID(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
 	GetUserSessionBySessionIdentifier(ctx context.Context, tx *sql.Tx, sessionIdentifier string) (*record.UserSession, error)
 	GetUserSessionsByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]record.UserSession, error)
+	PromoteUserSessionOTPConfigGeneration(ctx context.Context, tx *sql.Tx, userSessionID int64, generation int64) error
 	RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error
 	UpdateUserSession(ctx context.Context, tx *sql.Tx, userSession *record.UserSession) error
 	UpdateUserSessionClient(ctx context.Context, tx *sql.Tx, userSessionClient *record.UserSessionClient) error
@@ -120,8 +121,8 @@ type Authentication struct {
 // the session's row lock (#538, #1107). A transaction alone serialises two writes, but it does not
 // decide which of two concurrent sign-ins the session should describe. staleAuthentication does: a
 // ceremony refused there writes nothing -- not its level, not its methods, not its auth_time, not
-// its password_auth_time or Keep me signed in answer -- and /auth/completed answers it with the "no
-// longer active" page.
+// its password_auth_time, Keep me signed in answer or OTP configuration generation -- and
+// /auth/completed answers it with the "no longer active" page.
 var ErrStaleAuthentication = errors.New("a newer authentication has already reached this session")
 
 // Removal is a session StartNewUserSession deleted, and why. Reason is the reason the caller's
@@ -529,7 +530,7 @@ func deviceDigest(identifier string) string {
 func (u *Manager) BumpUserSession(ctx context.Context, sessionIdentifier string, clientID int64,
 	authMethods string, acrLevel record.ACRLevel, ipAddress string) (*record.UserSession, error) {
 	return u.bindUserSession(ctx, sessionIdentifier, clientID,
-		Authentication{AuthMethods: authMethods, ACRLevel: acrLevel}, false, ipAddress)
+		Authentication{AuthMethods: authMethods, ACRLevel: acrLevel}, false, nil, ipAddress)
 }
 
 // BindUserSession binds a completed sign-in to the session the browser arrived with, which is
@@ -540,20 +541,26 @@ func (u *Manager) BumpUserSession(ctx context.Context, sessionIdentifier string,
 //     (#537, #1107), and requires authentication.PasswordAuthTime;
 //   - authentication.AuthTime, when set, becomes the session's auth_time;
 //   - authentication.OTPClaim is checked on the user under the user's row lock, first in the
-//     transaction (otpcredential.OTPClaim.Recheck), and the session must be authentication.UserID's.
+//     transaction (otpcredential.OTPClaim.Recheck), and the session must be authentication.UserID's;
+//   - otpConfigGeneration, when non-nil, promotes user_sessions.otp_config_generation on the same
+//     transaction (PromoteUserSessionOTPConfigGeneration) after UpdateUserSession, because the
+//     column is tagged dont-update, and updates the returned session's OTPConfigGeneration (#242,
+//     #1172 decision 7). Nil leaves the column untouched.
 //
-// All of it is one transaction under the session's row, where the replacement and the auth_time
-// used to be a second whole-row write after the bump's, unlocked and outside its transaction, which
-// could undo a removal's lowering as the bump's own write could (#542).
+// All of it is one transaction under the session's row, where the replacement, auth_time and OTP
+// configuration generation promotion used to be separate writes after the bump's, unlocked and
+// outside its transaction, which could undo a removal's lowering, partially commit or promote a
+// newer sign-in (#542, #1172 decision 7).
 //
-// A bind that staleAuthentication refuses under the session's row lock writes nothing and returns
-// ErrStaleAuthentication (#538, #1107).
+// A bind that staleAuthentication refuses under the session's row lock writes nothing -- including
+// no OTP configuration generation promotion -- and returns ErrStaleAuthentication (#538, #1107,
+// #1172 decision 7).
 func (u *Manager) BindUserSession(ctx context.Context, sessionIdentifier string, clientID int64,
-	authentication Authentication, replace bool, ipAddress string) (*record.UserSession, error) {
+	authentication Authentication, replace bool, otpConfigGeneration *int64, ipAddress string) (*record.UserSession, error) {
 	if replace && (authentication.PasswordAuthTime == nil || authentication.PasswordAuthTime.IsZero()) {
 		return nil, errs.New("no password instant captured; refusing to replace a session's authentication with a password_auth_time that would be invented")
 	}
-	return u.bindUserSession(ctx, sessionIdentifier, clientID, authentication, replace, ipAddress)
+	return u.bindUserSession(ctx, sessionIdentifier, clientID, authentication, replace, otpConfigGeneration, ipAddress)
 }
 
 // AuthenticationIsStale answers, from the session row as it is now, whether the ordering rule would
@@ -576,7 +583,7 @@ func (u *Manager) AuthenticationIsStale(ctx context.Context, sessionIdentifier s
 }
 
 func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string, clientID int64,
-	authentication Authentication, replace bool, ipAddress string) (*record.UserSession, error) {
+	authentication Authentication, replace bool, otpConfigGeneration *int64, ipAddress string) (*record.UserSession, error) {
 
 	authMethods := authentication.AuthMethods
 	acrLevel := authentication.ACRLevel
@@ -698,6 +705,15 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 		// inserted leaves the slice as it found it.
 		if updateUserSessionErr := u.database.UpdateUserSession(ctx, tx, userSession); updateUserSessionErr != nil {
 			return updateUserSessionErr
+		}
+
+		// otp_config_generation is tagged dont-update, so UpdateUserSession leaves it alone and
+		// this narrow write promotes it inside the same transaction (#242, #1172 decision 7).
+		if otpConfigGeneration != nil {
+			if promoteErr := u.database.PromoteUserSessionOTPConfigGeneration(ctx, tx, userSession.ID, *otpConfigGeneration); promoteErr != nil {
+				return promoteErr
+			}
+			userSession.OTPConfigGeneration = *otpConfigGeneration
 		}
 
 		for _, client := range userSession.Clients {

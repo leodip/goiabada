@@ -35,9 +35,8 @@ const userDisabledDescription = "The user account is disabled."
 const hintMismatchDescription = "The authenticated user does not match the id_token_hint"
 
 // completionDatabase is what Completion reads and writes: the browser's session with its user, the
-// client, the ceremony's user, the stored consent, and the OTP configuration generation it promotes.
-// It embeds revocation.Database because a foreign session is ended through
-// revocation.TerminateUserSessionTx. data.Database satisfies it.
+// client, the ceremony's user, and the stored consent. It embeds revocation.Database because a
+// foreign session is ended through revocation.TerminateUserSessionTx. data.Database satisfies it.
 type completionDatabase interface {
 	revocation.Database
 
@@ -45,7 +44,6 @@ type completionDatabase interface {
 	GetConsentByUserIDAndClientID(ctx context.Context, tx *sql.Tx, userID int64, clientID int64) (*record.UserConsent, error)
 	GetUserByID(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
 	GetUserPermissionScopes(ctx context.Context, tx *sql.Tx, userID int64) ([]string, error)
-	PromoteUserSessionOTPConfigGeneration(ctx context.Context, tx *sql.Tx, userSessionID int64, generation int64) error
 	UserSessionLoadUser(ctx context.Context, tx *sql.Tx, userSession *record.UserSession) error
 }
 
@@ -58,7 +56,7 @@ type completionSessions interface {
 	AuthenticationIsStale(ctx context.Context, sessionIdentifier string,
 		authentication usersession.Authentication) (bool, error)
 	BindUserSession(ctx context.Context, sessionIdentifier string, clientID int64,
-		authentication usersession.Authentication, replace bool, ipAddress string) (*record.UserSession, error)
+		authentication usersession.Authentication, replace bool, otpConfigGeneration *int64, ipAddress string) (*record.UserSession, error)
 	StartNewUserSession(ctx context.Context, clientID int64, authentication usersession.Authentication,
 		authStateGeneration int64, otpConfigGeneration *int64, device usersession.Device, ipAddress string,
 		replacing *record.UserSession, settings *record.Settings) (*record.UserSession, []usersession.Removal, error)
@@ -437,11 +435,11 @@ func restartCompletion(browser stepSaver, authContext *ceremony.AuthContext) Com
 //     browser session's identifier (RegenerateSession).
 //  2. Binds (BindUserSession), in one transaction under the session's row, which raises the
 //     session's level and methods to this ceremony's or, with replaceAuthentication, writes them
-//     and the password entry's effective Keep me signed in choice over it, and asks again whether
+//     and the password entry's effective Keep me signed in choice over it, promotes the OTP
+//     configuration generation when the plan says so (#1172 decision 7), and asks again whether
 //     the bind is stale and whether the ceremony's code still stands.
-//  3. Promotes the OTP configuration generation, when the plan says so.
-//  4. Audits the bump.
-//  5. When the plan replaces the session's authentication, the ceremony entered the password, so it
+//  3. Audits the bump.
+//  4. When the plan replaces the session's authentication, the ceremony entered the password, so it
 //     records the password entry's resolved Keep me signed in policy (RecordKeepSignedIn), which
 //     replaces the session's: the session's cookie follows the latest password entry. A single
 //     sign-on entered none and leaves the session's answer as it is (#743 decision 2, #1167).
@@ -490,21 +488,15 @@ func (o *Completion) bindReusedSession(ctx context.Context, browser completionBr
 		}
 	}
 
-	boundSession, err := o.sessions.BindUserSession(ctx, sessionIdentifier, client.ID, authentication,
-		plan.replaceAuthentication, ipAddress)
-	if err != nil {
-		return nil, err
+	var otpConfigGeneration *int64
+	if plan.promoteOTPConfigGeneration {
+		otpConfigGeneration = authContext.OTPConfigGeneration
 	}
 
-	// After the bind, which writes the whole row: otp_config_generation is dont-update, and this
-	// narrow write is the only thing that moves it (#242).
-	if plan.promoteOTPConfigGeneration {
-		err = o.database.PromoteUserSessionOTPConfigGeneration(ctx, nil, boundSession.ID,
-			*authContext.OTPConfigGeneration)
-		if err != nil {
-			return nil, err
-		}
-		boundSession.OTPConfigGeneration = *authContext.OTPConfigGeneration
+	boundSession, err := o.sessions.BindUserSession(ctx, sessionIdentifier, client.ID, authentication,
+		plan.replaceAuthentication, otpConfigGeneration, ipAddress)
+	if err != nil {
+		return nil, err
 	}
 
 	o.auditLogger.Log(ctx, audit.EventBumpedUserSession, map[string]interface{}{

@@ -368,8 +368,11 @@ password grant it waited for has committed a token its first sweep could not see
 both orders against a password grant, on MySQL, PostgreSQL and SQL Server, and again with
 READ_COMMITTED_SNAPSHOT on),
 #139's issuance (`AcquireUserSessionRow`), #131's refresh rotation
-(`AcquireUserRow`), #542's session writes (`AcquireUserSessionRow`) and one-time code claims
-(`AcquireUserRow`), #407's settings section saves (`AcquireSettingsRow`), each of which reads
+(`AcquireUserRow`), #542's session writes (`AcquireUserSessionRow`, including #1172 decision 7's
+in-transaction `PromoteUserSessionOTPConfigGeneration` inside `BindUserSession` so proof, client
+association and `otp_config_generation` commit or roll back atomically under the locked session row,
+with a same-transaction existence check on MySQL when an idempotent promotion reports zero changed
+rows) and one-time code claims (`AcquireUserRow`), #407's settings section saves (`AcquireSettingsRow`), each of which reads
 the settings row again under it and writes its own section onto what it read, through
 `apihandlers.saveSettingsSection`, so a save of another section committed meanwhile is not written
 back over (#428), #810's change of default brand and brand deletion (`AcquireSettingsRow`), which

@@ -107,7 +107,7 @@ func (f *completedFixture) expectBoundSSO(bound *record.UserSession) *record.Use
 	user := &record.User{ID: 1, Enabled: true}
 	f.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil).Once()
 	f.userSessionManager.On("BindUserSession", mock.Anything, completedSessionIdentifier, int64(1),
-		boundWith("", record.ACRLevel1), false, mock.Anything).Return(bound, nil).Once()
+		boundWith("", record.ACRLevel1), false, (*int64)(nil), mock.Anything).Return(bound, nil).Once()
 	f.auditLogger.On("Log", mock.Anything, audit.EventBumpedUserSession, mock.Anything).Return().Once()
 	return user
 }
@@ -211,7 +211,7 @@ func TestHandleAuthCompletedGet_ALoadFailingBeforeTheDecisionAnswers500(t *testi
 
 		f.pageRenderer.AssertExpectations(t)
 		f.userSessionManager.AssertNotCalled(t, "BindUserSession", mock.Anything, mock.Anything, mock.Anything,
-			mock.Anything, mock.Anything, mock.Anything)
+			mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 		f.ceremonyStore.AssertNotCalled(t, "RegenerateSession", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 		f.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 		f.assertNothingSaved(t)
