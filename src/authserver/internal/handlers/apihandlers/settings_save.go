@@ -42,6 +42,17 @@ func saveSettingsSection(ctx context.Context, database settingsSaveDatabase, set
 // nothing written.
 func saveSettingsSectionOrRefuse(ctx context.Context, database settingsSaveDatabase, settingsID int64,
 	apply func(stored *record.Settings) error) (*record.Settings, error) {
+	return saveSettingsSectionInTx(ctx, database, settingsID, apply, nil)
+}
+
+// saveSettingsSectionInTx is saveSettingsSectionOrRefuse for a section that also writes dependent
+// rows in the same AcquireSettingsRow transaction after UpdateSettings succeeds (such as deleting
+// or shortening remembered_browsers on a remembered-browser policy transition). If afterUpdate
+// returns an error, the whole transaction rolls back so the settings row and its dependent writes
+// commit or fail atomically.
+func saveSettingsSectionInTx(ctx context.Context, database settingsSaveDatabase, settingsID int64,
+	apply func(stored *record.Settings) error,
+	afterUpdate func(tx *sql.Tx, saved *record.Settings) error) (*record.Settings, error) {
 
 	var saved *record.Settings
 	err := database.RunInTransaction(ctx, func(tx *sql.Tx) error {
@@ -61,6 +72,11 @@ func saveSettingsSectionOrRefuse(ctx context.Context, database settingsSaveDatab
 		}
 		if updateErr := database.UpdateSettings(ctx, tx, stored); updateErr != nil {
 			return errs.Wrap(updateErr, "unable to save the settings")
+		}
+		if afterUpdate != nil {
+			if afterErr := afterUpdate(tx, stored); afterErr != nil {
+				return afterErr
+			}
 		}
 		saved = stored
 		return nil

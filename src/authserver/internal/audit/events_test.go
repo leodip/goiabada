@@ -58,6 +58,7 @@ func TestEventTypes_ContainsCriticalEvents(t *testing.T) {
 		EventUpdatedSMTPSettings,
 		EventUpdatedGeneralSettings,
 		EventUpdatedSessionsSettings,
+		EventUpdatedRememberBrowserSettings,
 		EventUpdatedTokensSettings,
 		EventUpdatedAuditLogsSettings,
 		EventRotatedKeys,

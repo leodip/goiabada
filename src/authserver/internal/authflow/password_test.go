@@ -161,7 +161,7 @@ func TestPasswordSubmission_Refusals(t *testing.T) {
 			})
 			authContext.AuthState = ceremony.AuthStateLevel1Password
 
-			result, err := operation.Run(context.Background(), browser, authContext, tt.email, tt.password, nil)
+			result, err := operation.Run(context.Background(), browser, authContext, tt.email, tt.password)
 
 			require.NoError(t, err)
 			assert.Equal(t, PasswordSubmissionResult{Answer: PasswordRefused}, result)
@@ -199,7 +199,7 @@ func TestPasswordSubmission_AcceptedWithTheConstructorsVerifier(t *testing.T) {
 	authContext.AuthState = ceremony.AuthStateLevel1Password
 
 	result, err := NewPasswordSubmission(database, auditLogger).
-		Run(context.Background(), browser, authContext, "alice@example.com", "the-right-password", nil)
+		Run(context.Background(), browser, authContext, "alice@example.com", "the-right-password")
 
 	require.NoError(t, err)
 	assert.Equal(t, PasswordSubmissionResult{
@@ -215,14 +215,13 @@ func TestPasswordSubmission_AcceptedWithTheConstructorsVerifier(t *testing.T) {
 	assert.Equal(t, []*ceremony.AuthContext{authContext}, browser.saves)
 }
 
-// The answer the password page's Keep me signed in box was given reaches the ceremony the accepted
-// submission saves; a refused one saves nothing (#743 decision 2).
-func TestPasswordSubmission_SavesTheKeepMeSignedInAnswerWithThePassword(t *testing.T) {
+// An accepted password clears any prior KeepSignedIn answer on the ceremony (#1167 decision 1).
+func TestPasswordSubmission_ClearsPriorKeepSignedInAnswer(t *testing.T) {
 	passwordHash, err := passwordhash.Hash("the-right-password")
 	require.NoError(t, err)
-	ticked, unticked := true, false
+	priorTrue, priorFalse := true, false
 
-	for name, answer := range map[string]*bool{"ticked": &ticked, "unticked": &unticked, "no box": nil} {
+	for name, prior := range map[string]*bool{"prior true": &priorTrue, "prior false": &priorFalse, "prior nil": nil} {
 		t.Run(name, func(t *testing.T) {
 			database := &fakePasswordSubmissionDatabase{
 				user: &record.User{ID: 31, Email: "alice@example.com", PasswordHash: passwordHash, Enabled: true},
@@ -230,14 +229,15 @@ func TestPasswordSubmission_SavesTheKeepMeSignedInAnswerWithThePassword(t *testi
 			browser := &fakePasswordSubmissionBrowser{}
 			authContext := ceremony.NewAuthContext(ceremony.Request{CeremonyID: "ceremony-id"})
 			authContext.AuthState = ceremony.AuthStateLevel1Password
+			authContext.KeepSignedIn = prior
 
 			result, err := NewPasswordSubmission(database, &fakeAuditLogger{}).
-				Run(context.Background(), browser, authContext, "alice@example.com", "the-right-password", answer)
+				Run(context.Background(), browser, authContext, "alice@example.com", "the-right-password")
 
 			require.NoError(t, err)
 			require.Equal(t, PasswordAccepted, result.Answer)
 			require.Len(t, browser.saves, 1)
-			assert.Equal(t, answer, browser.saves[0].KeepSignedIn)
+			assert.Nil(t, browser.saves[0].KeepSignedIn)
 		})
 	}
 }

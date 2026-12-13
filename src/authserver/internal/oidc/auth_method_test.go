@@ -32,3 +32,15 @@ func TestAuthMethod_String(t *testing.T) {
 		})
 	}
 }
+
+// TestAMRRememberedBrowser_SeparateFromAuthMethods pins Goiabada's private remembered-browser AMR
+// marker spelling and verifies it stays outside the selectable, proof-bearing AuthMethod enum
+// (#1168 decision 8).
+func TestAMRRememberedBrowser_SeparateFromAuthMethods(t *testing.T) {
+	assert.Equal(t, "remembered_browser", AMRRememberedBrowser)
+
+	for m := AuthMethod(-1); m <= AuthMethod(10); m++ {
+		assert.NotEqual(t, AMRRememberedBrowser, m.String(),
+			"AuthMethod(%d) must not produce the zero-credit remembered_browser marker", m)
+	}
+}

@@ -3,7 +3,7 @@
 // never to an external URL or a scheme-relative path. Auth-server open-redirection rules (deferred
 // errors, prompt=none, and logout redirect targets) are covered in the Go integration and unit tiers.
 import type { BrowserContext } from "@playwright/test";
-import { submitPassword } from "../../lib/browser-sign-in";
+import { declineKeepSignedInIfShown, submitPassword } from "../../lib/browser-sign-in";
 import { env } from "../../lib/environment";
 import { expect, test } from "../../lib/fixtures";
 import { emptyBrowser } from "../../lib/rfc6749";
@@ -25,6 +25,8 @@ test("the admin console, a client itself, returns a user only to its own pages a
   await tab.goto(`${env.adminUrl}/account//evil.example?next=${encodeURIComponent(elsewhere)}`);
   await expect(tab).toHaveURL(/\/auth\/pwd/);
   await submitPassword(tab, user.email, user.password);
+  await tab.waitForURL((url) => url.pathname === "/auth/keep-signed-in" || (url.origin !== env.authUrl && url.pathname !== "/auth/callback"));
+  await declineKeepSignedInIfShown(tab);
   await tab.waitForURL((url) => url.origin !== env.authUrl && url.pathname !== "/auth/callback");
   // The path asked for, on the console's own origin.
   const landed = new URL(tab.url());

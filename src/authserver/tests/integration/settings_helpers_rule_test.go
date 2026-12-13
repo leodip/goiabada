@@ -50,6 +50,8 @@ func populatedSettings() record.Settings {
 		SMTPEncryption:                          "none",
 		SMTPEnabled:                             true,
 		PKCERequired:                            true,
+		RememberBrowserEnabled:                  true,
+		RememberBrowserLifetimeDays:             30,
 		AccountDeletionEnabled:                  true,
 		AuditLogsInConsoleEnabled:               true,
 		AuditLogsInDatabaseEnabled:              true,

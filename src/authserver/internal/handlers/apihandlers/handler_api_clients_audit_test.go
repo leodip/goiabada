@@ -30,7 +30,9 @@ type committedClientWrite struct {
 	event string
 	// alsoRecorded is an event the write records ahead of its own, once.
 	alsoRecorded string
-	serve        func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder
+	// wantDetails is the exact details payload expected on event (defaults to client_id and logged_in_user).
+	wantDetails map[string]interface{}
+	serve       func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder
 	// expectWrite registers the write, succeeding.
 	expectWrite func(database *datamocks.Database)
 	// expectFailingWrite registers the write, failing before anything is committed.
@@ -69,6 +71,12 @@ var committedClientWrites = []committedClientWrite{
 	{
 		name:  "PUT /clients/{id}",
 		event: audit.EventUpdatedClientSettings,
+		wantDetails: map[string]interface{}{
+			"client_id":      targetClientID,
+			"logged_in_user": grantCaller,
+			"old":            map[string]interface{}{"allow_remembered_browser": false},
+			"new":            map[string]interface{}{"allow_remembered_browser": false},
+		},
 		serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 			r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58",
 				`{"clientIdentifier":"target-client","description":"changed","enabled":true}`, "authserver:manage")
@@ -215,10 +223,14 @@ func TestClientWrites_ACommittedWriteIsAuditedWhateverTheAnswerReadsDo(t *testin
 					events = append(events, logged.event)
 				}
 				require.Equal(t, want, events, "a committed write leaves exactly its entries")
-				assert.Equal(t, map[string]interface{}{
-					"client_id":      targetClientID,
-					"logged_in_user": grantCaller,
-				}, (*records)[len(*records)-1].details)
+				wantDetails := write.wantDetails
+				if wantDetails == nil {
+					wantDetails = map[string]interface{}{
+						"client_id":      targetClientID,
+						"logged_in_user": grantCaller,
+					}
+				}
+				assert.Equal(t, wantDetails, (*records)[len(*records)-1].details)
 			})
 		}
 	}

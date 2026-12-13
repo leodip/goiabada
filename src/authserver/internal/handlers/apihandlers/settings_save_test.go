@@ -61,13 +61,13 @@ func allowSettingsSave(database *datamocks.Database) {
 		RunAndReturn(settingsRowAsTheRequestLoadedIt).Maybe()
 }
 
-// settingsSectionSave is one of the seven settings writes, with a body its handler accepts and the
+// settingsSectionSave is one of the eight settings writes, with a body its handler accepts and the
 // columns that section owns.
 type settingsSectionSave struct {
 	name    string
 	path    string
 	body    func(t *testing.T) string
-	handler func(database settingsSaveDatabase, auditLogger AuditLogger) http.Handler
+	handler func(database settingsRememberBrowserDatabase, auditLogger AuditLogger) http.Handler
 	owns    []string
 }
 
@@ -80,7 +80,7 @@ func settingsSectionSaves() []settingsSectionSave {
 				return `{"appName":"Mine","issuer":"https://before.example","passwordPolicy":"medium",` +
 					`"selfRegistrationEnabled":false,"pkceRequired":false,"accountDeletionEnabled":false}`
 			},
-			handler: func(database settingsSaveDatabase, auditLogger AuditLogger) http.Handler {
+			handler: func(database settingsRememberBrowserDatabase, auditLogger AuditLogger) http.Handler {
 				return HandleSettingsGeneralPut(database, auditLogger, "http://localhost:9090")
 			},
 			owns: []string{"AppName", "Issuer", "SelfRegistrationEnabled", "SelfRegistrationRequiresEmailVerification",
@@ -91,7 +91,7 @@ func settingsSectionSaves() []settingsSectionSave {
 			name: "email, enabled",
 			path: "/api/v1/admin/settings/email",
 			body: func(t *testing.T) string { return emailSettingsBody(t, true, listeningSMTPPort(t)) },
-			handler: func(database settingsSaveDatabase, auditLogger AuditLogger) http.Handler {
+			handler: func(database settingsRememberBrowserDatabase, auditLogger AuditLogger) http.Handler {
 				return HandleSettingsEmailPut(database, accountvalidation.NewEmailValidator(nil), auditLogger, testDataCipher)
 			},
 			owns: emailSectionColumns,
@@ -100,7 +100,7 @@ func settingsSectionSaves() []settingsSectionSave {
 			name: "email, disabled",
 			path: "/api/v1/admin/settings/email",
 			body: func(t *testing.T) string { return emailSettingsBody(t, false, 0) },
-			handler: func(database settingsSaveDatabase, auditLogger AuditLogger) http.Handler {
+			handler: func(database settingsRememberBrowserDatabase, auditLogger AuditLogger) http.Handler {
 				return HandleSettingsEmailPut(database, accountvalidation.NewEmailValidator(nil), auditLogger, testDataCipher)
 			},
 			owns: emailSectionColumns,
@@ -111,11 +111,22 @@ func settingsSectionSaves() []settingsSectionSave {
 			body: func(*testing.T) string {
 				return `{"userSessionIdleTimeoutInSeconds":3000,"userSessionMaxLifetimeInSeconds":86000,"maxUserSessionsPerUser":7,"keepSignedIn":"always","keepSignedInIdleTimeoutInSeconds":604800,"keepSignedInMaxLifetimeInSeconds":2592000}`
 			},
-			handler: func(database settingsSaveDatabase, auditLogger AuditLogger) http.Handler {
+			handler: func(database settingsRememberBrowserDatabase, auditLogger AuditLogger) http.Handler {
 				return HandleSettingsSessionsPut(database, auditLogger)
 			},
 			owns: []string{"UserSessionIdleTimeoutInSeconds", "UserSessionMaxLifetimeInSeconds", "MaxUserSessionsPerUser",
 				"KeepSignedIn", "KeepSignedInIdleTimeoutInSeconds", "KeepSignedInMaxLifetimeInSeconds"},
+		},
+		{
+			name: "remember browser",
+			path: "/api/v1/admin/settings/remember-browser",
+			body: func(*testing.T) string {
+				return `{"enabled":true,"lifetimeDays":60}`
+			},
+			handler: func(database settingsRememberBrowserDatabase, auditLogger AuditLogger) http.Handler {
+				return HandleSettingsRememberBrowserPut(database, auditLogger)
+			},
+			owns: []string{"RememberBrowserEnabled", "RememberBrowserLifetimeDays"},
 		},
 		{
 			name: "tokens",
@@ -125,7 +136,7 @@ func settingsSectionSaves() []settingsSectionSave {
 					`"refreshTokenOfflineMaxLifetimeInSeconds":9000,"includeOpenIDConnectClaimsInAccessToken":false,` +
 					`"includeOpenIDConnectClaimsInIdToken":false}`
 			},
-			handler: func(database settingsSaveDatabase, auditLogger AuditLogger) http.Handler {
+			handler: func(database settingsRememberBrowserDatabase, auditLogger AuditLogger) http.Handler {
 				return HandleSettingsTokensPut(database, auditLogger)
 			},
 			owns: []string{"TokenExpirationInSeconds", "RefreshTokenOfflineIdleTimeoutInSeconds",
@@ -138,7 +149,7 @@ func settingsSectionSaves() []settingsSectionSave {
 			body: func(*testing.T) string {
 				return `{"auditLogsInConsoleEnabled":false,"auditLogsInDatabaseEnabled":false,"auditLogRetentionDays":12}`
 			},
-			handler: func(database settingsSaveDatabase, auditLogger AuditLogger) http.Handler {
+			handler: func(database settingsRememberBrowserDatabase, auditLogger AuditLogger) http.Handler {
 				return HandleSettingsAuditLogsPut(database, auditLogger)
 			},
 			owns: []string{"AuditLogsInConsoleEnabled", "AuditLogsInDatabaseEnabled", "AuditLogRetentionDays"},
@@ -149,7 +160,7 @@ func settingsSectionSaves() []settingsSectionSave {
 			body: func(*testing.T) string {
 				return `{"turnstileEnabled":true,"turnstileSiteKey":"saved-site-key","turnstileSecretKey":"saved-secret-key"}`
 			},
-			handler: func(database settingsSaveDatabase, auditLogger AuditLogger) http.Handler {
+			handler: func(database settingsRememberBrowserDatabase, auditLogger AuditLogger) http.Handler {
 				return HandleSettingsTurnstilePut(database, auditLogger, testDataCipher, acceptingSecretKeyChecker())
 			},
 			owns: []string{"TurnstileEnabled", "TurnstileSiteKey", "TurnstileSecretKeyEncrypted"},
@@ -179,6 +190,8 @@ func settingsAsTheRequestLoadedThem() record.Settings {
 		KeepSignedIn:                            record.KeepSignedInAsk,
 		KeepSignedInIdleTimeoutInSeconds:        7200,
 		KeepSignedInMaxLifetimeInSeconds:        86400,
+		RememberBrowserEnabled:                  false,
+		RememberBrowserLifetimeDays:             14,
 		SMTPHost:                                "before.example.test",
 		SMTPPort:                                25,
 		SMTPUsername:                            "before",
@@ -215,6 +228,8 @@ func settingsSavedMeanwhile() record.Settings {
 		KeepSignedIn:                              record.KeepSignedInNever,
 		KeepSignedInIdleTimeoutInSeconds:          7201,
 		KeepSignedInMaxLifetimeInSeconds:          86401,
+		RememberBrowserEnabled:                    true,
+		RememberBrowserLifetimeDays:               45,
 		AESEncryptionKeyLegacy:                    []byte("legacy"),
 		SMTPHost:                                  "meanwhile.example.test",
 		SMTPPort:                                  2525,
@@ -242,7 +257,7 @@ func settingsSavedMeanwhile() record.Settings {
 
 // serveSectionSave runs one section's save as an authserver:manage caller whose request loaded
 // loaded.
-func serveSectionSave(save settingsSectionSave, database settingsSaveDatabase, auditLogger AuditLogger,
+func serveSectionSave(save settingsSectionSave, database settingsRememberBrowserDatabase, auditLogger AuditLogger,
 	body string, loaded record.Settings) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(http.MethodPut, save.path, strings.NewReader(body))
 	r = r.WithContext(reqctx.WithSettings(r.Context(), &loaded))
@@ -406,7 +421,7 @@ func TestSettingsTurnstilePut_AKeptSecretKeyIsTheOneTheSiteKeyCheckRead(t *testi
 	save := settingsSectionSave{
 		name: "turnstile, keeping the secret key",
 		path: "/api/v1/admin/settings/turnstile",
-		handler: func(database settingsSaveDatabase, auditLogger AuditLogger) http.Handler {
+		handler: func(database settingsRememberBrowserDatabase, auditLogger AuditLogger) http.Handler {
 			return HandleSettingsTurnstilePut(database, auditLogger, testDataCipher, acceptingSecretKeyChecker())
 		},
 	}
@@ -465,13 +480,21 @@ func (s *lockingSettingsStore) UpdateSettings(_ context.Context, _ *sql.Tx, sett
 	return nil
 }
 
+func (s *lockingSettingsStore) DeleteAllRememberedBrowsers(context.Context, *sql.Tx) (int64, error) {
+	return 0, nil
+}
+
+func (s *lockingSettingsStore) CapRememberedBrowserExpiries(context.Context, *sql.Tx, int) (int64, error) {
+	return 0, nil
+}
+
 // Saves of different sections whose requests all loaded the row before any of them wrote, run at
 // once, each keep their change: none is written back over from a copy loaded before it. Run under
 // the race tier (./run-tests.sh --type modules --race), which is what checks the saves share
 // nothing but the row's lock (#407).
 func TestSettingsSectionSaves_ConcurrentSavesOfDifferentSectionsAllSurvive(t *testing.T) {
 	saves := settingsSectionSaves()
-	concurrent := []settingsSectionSave{saves[0], saves[3], saves[4], saves[5], saves[6]}
+	concurrent := []settingsSectionSave{saves[0], saves[3], saves[4], saves[5], saves[6], saves[7]}
 
 	for round := 0; round < 10; round++ {
 		store := &lockingSettingsStore{row: settingsAsTheRequestLoadedThem(), holders: map[*sql.Tx]bool{}}
@@ -502,6 +525,8 @@ func TestSettingsSectionSaves_ConcurrentSavesOfDifferentSectionsAllSurvive(t *te
 		assert.Equal(t, 7, row.MaxUserSessionsPerUser, "round %d: the sessions save was lost", round)
 		assert.Equal(t, record.KeepSignedInAlways, row.KeepSignedIn, "round %d: the sessions save was lost", round)
 		assert.Equal(t, 3000, row.UserSessionIdleTimeoutInSeconds, "round %d: the sessions save was lost", round)
+		assert.True(t, row.RememberBrowserEnabled, "round %d: the remember browser save was lost", round)
+		assert.Equal(t, 60, row.RememberBrowserLifetimeDays, "round %d: the remember browser save was lost", round)
 		assert.Equal(t, 900, row.TokenExpirationInSeconds, "round %d: the tokens save was lost", round)
 		assert.Equal(t, 12, row.AuditLogRetentionDays, "round %d: the audit log save was lost", round)
 		assert.Equal(t, "saved-site-key", row.TurnstileSiteKey, "round %d: the turnstile save was lost", round)
@@ -513,6 +538,12 @@ func TestSettingsSectionSaves_ConcurrentSavesOfDifferentSectionsAllSurvive(t *te
 var settingsSectionReplaced = map[string]func(stored record.Settings) map[string]interface{}{
 	"sessions": func(stored record.Settings) map[string]interface{} {
 		return map[string]interface{}{"old": sessionsSettingsAuditValues(&stored)}
+	},
+	"remember browser": func(stored record.Settings) map[string]interface{} {
+		return map[string]interface{}{"old": map[string]interface{}{
+			"enabled":       stored.RememberBrowserEnabled,
+			"lifetime_days": stored.RememberBrowserLifetimeDays,
+		}}
 	},
 	"tokens": func(stored record.Settings) map[string]interface{} {
 		return map[string]interface{}{"old": map[string]interface{}{

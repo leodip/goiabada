@@ -57,6 +57,8 @@ func TestCompletion_KeepSignedInReuseOrReplaceAtPasswordEntry(t *testing.T) {
 		wantReused         bool
 		wantStoredKeep     bool
 		wantLogoutNotified bool
+		wantBrowserNever   bool
+		wantBrowserAnswer  *bool
 	}{
 		{
 			name:               "unticked then ticked within regular lifetimes reuses session and keeps original start",
@@ -70,6 +72,7 @@ func TestCompletion_KeepSignedInReuseOrReplaceAtPasswordEntry(t *testing.T) {
 			wantReused:         true,
 			wantStoredKeep:     true,
 			wantLogoutNotified: false,
+			wantBrowserAnswer:  &ticked,
 		},
 		{
 			name:               "unticked then ticked past regular idle timeout replaces session without reviving or notifying apps",
@@ -83,6 +86,7 @@ func TestCompletion_KeepSignedInReuseOrReplaceAtPasswordEntry(t *testing.T) {
 			wantReused:         false,
 			wantStoredKeep:     true,
 			wantLogoutNotified: false,
+			wantBrowserAnswer:  &ticked,
 		},
 		{
 			name:               "unticked then ticked past regular maximum lifetime replaces session without reviving or notifying apps",
@@ -96,6 +100,7 @@ func TestCompletion_KeepSignedInReuseOrReplaceAtPasswordEntry(t *testing.T) {
 			wantReused:         false,
 			wantStoredKeep:     true,
 			wantLogoutNotified: false,
+			wantBrowserAnswer:  &ticked,
 		},
 		{
 			name:               "ticked then unticked within regular lifetimes reuses session and becomes regular",
@@ -109,6 +114,7 @@ func TestCompletion_KeepSignedInReuseOrReplaceAtPasswordEntry(t *testing.T) {
 			wantReused:         true,
 			wantStoredKeep:     false,
 			wantLogoutNotified: false,
+			wantBrowserAnswer:  &unticked,
 		},
 		{
 			name:               "ticked then unticked past regular idle timeout replaces session and notifies apps of live kept session",
@@ -122,6 +128,7 @@ func TestCompletion_KeepSignedInReuseOrReplaceAtPasswordEntry(t *testing.T) {
 			wantReused:         false,
 			wantStoredKeep:     false,
 			wantLogoutNotified: true,
+			wantBrowserAnswer:  &unticked,
 		},
 		{
 			name:               "ticked then unticked past regular maximum lifetime replaces session and notifies apps of live kept session",
@@ -135,6 +142,7 @@ func TestCompletion_KeepSignedInReuseOrReplaceAtPasswordEntry(t *testing.T) {
 			wantReused:         false,
 			wantStoredKeep:     false,
 			wantLogoutNotified: true,
+			wantBrowserAnswer:  &unticked,
 		},
 		{
 			name:               "ticked then unticked past max_age and regular idle replaces session and notifies apps without max_age",
@@ -149,6 +157,7 @@ func TestCompletion_KeepSignedInReuseOrReplaceAtPasswordEntry(t *testing.T) {
 			wantReused:         false,
 			wantStoredKeep:     false,
 			wantLogoutNotified: true,
+			wantBrowserAnswer:  &unticked,
 		},
 		{
 			name:               "ticked then ticked past regular lifetimes when user gained admin permission replaces session and notifies apps",
@@ -163,6 +172,8 @@ func TestCompletion_KeepSignedInReuseOrReplaceAtPasswordEntry(t *testing.T) {
 			wantReused:         false,
 			wantStoredKeep:     false,
 			wantLogoutNotified: true,
+			wantBrowserNever:   true,
+			wantBrowserAnswer:  nil,
 		},
 		{
 			name:               "ticked then ticked past kept idle timeout replaces session without notifying apps",
@@ -176,6 +187,7 @@ func TestCompletion_KeepSignedInReuseOrReplaceAtPasswordEntry(t *testing.T) {
 			wantReused:         false,
 			wantStoredKeep:     true,
 			wantLogoutNotified: false,
+			wantBrowserAnswer:  &ticked,
 		},
 		{
 			name:               "single sign-on without password over kept session past regular lifetimes reuses session and keeps answer",
@@ -189,6 +201,7 @@ func TestCompletion_KeepSignedInReuseOrReplaceAtPasswordEntry(t *testing.T) {
 			wantReused:         true,
 			wantStoredKeep:     true,
 			wantLogoutNotified: false,
+			wantBrowserAnswer:  &ticked,
 		},
 		{
 			name:               "password entry with no box under Always over ticked session within regular lifetimes reuses and unticks",
@@ -202,6 +215,7 @@ func TestCompletion_KeepSignedInReuseOrReplaceAtPasswordEntry(t *testing.T) {
 			wantReused:         true,
 			wantStoredKeep:     false,
 			wantLogoutNotified: false,
+			wantBrowserAnswer:  nil,
 		},
 		{
 			name:               "password entry with no box under Never over ticked session past regular idle replaces without notifying apps",
@@ -215,6 +229,79 @@ func TestCompletion_KeepSignedInReuseOrReplaceAtPasswordEntry(t *testing.T) {
 			wantReused:         false,
 			wantStoredKeep:     false,
 			wantLogoutNotified: false,
+			wantBrowserAnswer:  nil,
+		},
+		{
+			name:               "carried yes under Always over ticked session within regular lifetimes reuses, unticks and removes prior browser answer",
+			mode:               record.KeepSignedInAlways,
+			existingKeep:       true,
+			startedAgo:         time.Hour,
+			lastAccessedAgo:    30 * time.Minute,
+			authTimeAgo:        time.Hour,
+			passwordEntered:    true,
+			boxAnswer:          &ticked,
+			wantReused:         true,
+			wantStoredKeep:     false,
+			wantLogoutNotified: false,
+			wantBrowserAnswer:  nil,
+		},
+		{
+			name:               "carried yes under Never over ticked session within regular lifetimes reuses, unticks and removes prior browser answer",
+			mode:               record.KeepSignedInNever,
+			existingKeep:       true,
+			startedAgo:         time.Hour,
+			lastAccessedAgo:    30 * time.Minute,
+			authTimeAgo:        time.Hour,
+			passwordEntered:    true,
+			boxAnswer:          &ticked,
+			wantReused:         true,
+			wantStoredKeep:     false,
+			wantLogoutNotified: false,
+			wantBrowserAnswer:  nil,
+		},
+		{
+			name:               "carried yes under Always over ticked session past regular idle replaces without notifying apps and discards answer",
+			mode:               record.KeepSignedInAlways,
+			existingKeep:       true,
+			startedAgo:         4 * time.Hour,
+			lastAccessedAgo:    3 * time.Hour,
+			authTimeAgo:        4 * time.Hour,
+			passwordEntered:    true,
+			boxAnswer:          &ticked,
+			wantReused:         false,
+			wantStoredKeep:     false,
+			wantLogoutNotified: false,
+			wantBrowserAnswer:  nil,
+		},
+		{
+			name:               "carried yes under Never over ticked session past regular idle replaces without notifying apps and discards answer",
+			mode:               record.KeepSignedInNever,
+			existingKeep:       true,
+			startedAgo:         4 * time.Hour,
+			lastAccessedAgo:    3 * time.Hour,
+			authTimeAgo:        4 * time.Hour,
+			passwordEntered:    true,
+			boxAnswer:          &ticked,
+			wantReused:         false,
+			wantStoredKeep:     false,
+			wantLogoutNotified: false,
+			wantBrowserAnswer:  nil,
+		},
+		{
+			name:               "carried yes under Always when user gained admin permission within regular lifetimes reuses with admin mark",
+			mode:               record.KeepSignedInAlways,
+			existingKeep:       true,
+			startedAgo:         time.Hour,
+			lastAccessedAgo:    30 * time.Minute,
+			authTimeAgo:        time.Hour,
+			passwordEntered:    true,
+			boxAnswer:          &ticked,
+			heldScopes:         []string{"authserver:manage"},
+			wantReused:         true,
+			wantStoredKeep:     false,
+			wantLogoutNotified: false,
+			wantBrowserNever:   true,
+			wantBrowserAnswer:  nil,
 		},
 	}
 
@@ -259,10 +346,12 @@ func TestCompletion_KeepSignedInReuseOrReplaceAtPasswordEntry(t *testing.T) {
 			ac.AuthState = ceremony.AuthStateAuthenticationCompleted
 			ac.Scope = "openid"
 			ac.AuthMethods = "pwd"
+			var pwdAt time.Time
 			if tc.passwordEntered {
-				pwdAt := now.Add(-time.Minute)
+				pwdAt = now.Add(-2 * time.Minute)
+				authAt := now.Add(-time.Minute)
 				ac.Level1AuthCompleted = true
-				ac.AuthenticatedAt = &pwdAt
+				ac.AuthenticatedAt = &authAt
 				ac.PasswordVerifiedAt = &pwdAt
 				ac.KeepSignedIn = tc.boxAnswer
 			} else {
@@ -382,6 +471,33 @@ func TestCompletion_KeepSignedInReuseOrReplaceAtPasswordEntry(t *testing.T) {
 				} else {
 					assert.Empty(t, logoutSender.deliveries, "expired replaced session must notify nobody")
 				}
+			}
+
+			readCookie := seedCookies[len(seedCookies)-1]
+			if respCookies := rr.Result().Cookies(); len(respCookies) > 0 {
+				readCookie = respCookies[len(respCookies)-1]
+			}
+			readReq := httptest.NewRequest(http.MethodGet, "/", nil)
+			readReq = readReq.WithContext(reqctx.WithSettings(readReq.Context(), settings))
+			readReq.AddCookie(readCookie)
+			stored, err := store.Get(readReq, sessionkeys.AuthServerSessionName)
+			require.NoError(t, err)
+			if tc.wantBrowserNever {
+				assert.Equal(t, true, stored.Values[sessionkeys.NeverKeepSignedIn], "never-outlives mark is recorded")
+				assert.NotContains(t, stored.Values, sessionkeys.KeepSignedIn)
+			} else {
+				assert.NotContains(t, stored.Values, sessionkeys.NeverKeepSignedIn)
+				if tc.wantBrowserAnswer == nil {
+					assert.NotContains(t, stored.Values, sessionkeys.KeepSignedIn, "prior browser answer is removed")
+				} else {
+					assert.Equal(t, *tc.wantBrowserAnswer, stored.Values[sessionkeys.KeepSignedIn])
+				}
+			}
+			if tc.passwordEntered {
+				assert.Equal(t, pwdAt.UTC().Format(time.RFC3339Nano), stored.Values[sessionkeys.KeepSignedInPasswordAt],
+					"original password verification instant is stamped")
+			} else {
+				assert.NotContains(t, stored.Values, sessionkeys.KeepSignedInPasswordAt, "SSO stamps no password instant")
 			}
 			database.AssertExpectations(t)
 		})

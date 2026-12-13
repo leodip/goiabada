@@ -1036,6 +1036,7 @@ func TestToClientResponse_MapsFields(t *testing.T) {
 		TokenExpirationInSeconds:                300,
 		RefreshTokenOfflineIdleTimeoutInSeconds: 3600,
 		RefreshTokenOfflineMaxLifetimeInSeconds: 86400,
+		AllowRememberedBrowser:                  true,
 		RedirectURIs:                            []record.RedirectURI{{ID: 1, URI: "https://app.example.com/cb"}},
 		WebOrigins:                              []record.WebOrigin{{ID: 1, Origin: "https://app.example.com"}},
 	}
@@ -1065,6 +1066,7 @@ func TestToClientResponse_MapsFields(t *testing.T) {
 	assert.Equal(t, 86400, resp.RefreshTokenOfflineMaxLifetimeInSeconds)
 	assert.Equal(t, []api.RedirectURIResponse{{ID: 1, URI: "https://app.example.com/cb", Problems: []api.URIProblemResponse{}}}, resp.RedirectURIs)
 	assert.Equal(t, []api.WebOriginResponse{{ID: 1, Origin: "https://app.example.com"}}, resp.WebOrigins)
+	assert.True(t, resp.AllowRememberedBrowser)
 	assert.False(t, resp.IsSystemLevelClient)
 }
 
@@ -1124,6 +1126,31 @@ func TestToClientResponse_RememberConsentIsTheStoredValue(t *testing.T) {
 			resp := ToClientResponse(context.Background(), &record.Client{ClientIdentifier: "web-app", IsPublic: isPublic, RememberConsent: stored})
 			assert.Equalf(t, stored, resp.RememberConsent, "public %v, stored %v", isPublic, stored)
 		}
+	}
+}
+
+// TestToClientResponse_AllowRememberedBrowserIsTheStoredValue pins allowRememberedBrowser to the
+// stored value for both true and false, including for the admin console's client (#1168 decision 4).
+func TestToClientResponse_AllowRememberedBrowserIsTheStoredValue(t *testing.T) {
+	for _, identifier := range []string{"web-app", "admin-console-client"} {
+		for _, stored := range []bool{true, false} {
+			resp := ToClientResponse(context.Background(), &record.Client{ClientIdentifier: identifier, AllowRememberedBrowser: stored})
+			assert.Equalf(t, stored, resp.AllowRememberedBrowser, "identifier %s, stored %v", identifier, stored)
+		}
+	}
+}
+
+// TestToClientGlobalSettingsResponse_MapsRememberBrowserEnabled pins the global remembered-browser
+// switch on ClientGlobalSettingsResponse alongside the inherited defaults (#1168 decision 4).
+func TestToClientGlobalSettingsResponse_MapsRememberBrowserEnabled(t *testing.T) {
+	assert.Equal(t, api.ClientGlobalSettingsResponse{}, ToClientGlobalSettingsResponse(nil))
+	for _, enabled := range []bool{true, false} {
+		got := ToClientGlobalSettingsResponse(&record.Settings{
+			PKCERequired:           true,
+			RememberBrowserEnabled: enabled,
+		})
+		assert.True(t, got.PKCERequired)
+		assert.Equal(t, enabled, got.RememberBrowserEnabled)
 	}
 }
 

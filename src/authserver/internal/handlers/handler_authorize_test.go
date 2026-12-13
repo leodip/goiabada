@@ -4272,3 +4272,258 @@ func TestRenderAuthorizeRefusal_ARenderFailureIsA500(t *testing.T) {
 
 	pageRenderer.AssertExpectations(t)
 }
+
+// TestHandleAuthorizeGet_RememberBrowserMaxDays pins decision 6 and decision 7 of #1168 at
+// GET /auth/authorize: RememberBrowserMaxDays is frozen once after validation succeeds, before
+// interactive or silent handling, from trusted server configuration (IsCookieSecure, never
+// untrusted forwarding headers), and stays 0 for deferred errors and excluded requests.
+func TestHandleAuthorizeGet_RememberBrowserMaxDays(t *testing.T) {
+	testCases := []struct {
+		name               string
+		cookieSecure       bool
+		forwardedProto     string
+		query              string
+		settings           *record.Settings
+		client             *record.Client
+		validationErr      error
+		withValidSession   bool
+		wantMaxDays        int
+		wantTargetACR      string
+		wantNextStep       string
+		wantDeferredErrCod string
+	}{
+		{
+			name:         "eligible HTTPS interactive login freezes configured lifetime",
+			cookieSecure: true,
+			query:        "client_id=test-client&redirect_uri=https://example.com&response_type=code&scope=openid",
+			settings:     &record.Settings{RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30},
+			client: &record.Client{
+				ID: 1, ClientIdentifier: "test-client", Enabled: true,
+				AuthorizationCodeEnabled: true, DefaultACRLevel: record.ACRLevel2Optional,
+				AllowRememberedBrowser: true,
+			},
+			wantMaxDays:   30,
+			wantTargetACR: record.ACRLevel2Optional.String(),
+			wantNextStep:  "/auth/level1",
+		},
+		{
+			name:             "eligible HTTPS SSO request freezes configured lifetime",
+			cookieSecure:     true,
+			query:            "client_id=test-client&redirect_uri=https://example.com&response_type=code&scope=openid",
+			settings:         &record.Settings{RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 45},
+			withValidSession: true,
+			client: &record.Client{
+				ID: 1, ClientIdentifier: "test-client", Enabled: true,
+				AuthorizationCodeEnabled: true, DefaultACRLevel: record.ACRLevel2Optional,
+				AllowRememberedBrowser: true,
+			},
+			wantMaxDays:   45,
+			wantTargetACR: record.ACRLevel2Optional.String(),
+			wantNextStep:  "/auth/level1completed",
+		},
+		{
+			name:             "eligible HTTPS prompt=none freezes configured lifetime before silent handling",
+			cookieSecure:     true,
+			query:            "client_id=test-client&redirect_uri=https://example.com&response_type=code&scope=openid&prompt=none",
+			settings:         &record.Settings{RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 14},
+			withValidSession: true,
+			client: &record.Client{
+				ID: 1, ClientIdentifier: "test-client", Enabled: true,
+				AuthorizationCodeEnabled: true, DefaultACRLevel: record.ACRLevel2Optional,
+				AllowRememberedBrowser: true,
+			},
+			wantMaxDays:   14,
+			wantTargetACR: record.ACRLevel2Optional.String(),
+			wantNextStep:  "/auth/issue",
+		},
+		{
+			name:           "HTTP deployment ignores untrusted X-Forwarded-Proto: https and freezes 0",
+			cookieSecure:   false,
+			forwardedProto: "https",
+			query:          "client_id=test-client&redirect_uri=https://example.com&response_type=code&scope=openid",
+			settings:       &record.Settings{RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30},
+			client: &record.Client{
+				ID: 1, ClientIdentifier: "test-client", Enabled: true,
+				AuthorizationCodeEnabled: true, DefaultACRLevel: record.ACRLevel2Optional,
+				AllowRememberedBrowser: true,
+			},
+			wantMaxDays:   0,
+			wantTargetACR: record.ACRLevel2Optional.String(),
+			wantNextStep:  "/auth/level1",
+		},
+		{
+			name:          "deferred validation error parks error with RememberBrowserMaxDays 0",
+			cookieSecure:  true,
+			query:         "client_id=test-client&redirect_uri=https://example.com&response_type=code&scope=openid",
+			settings:      &record.Settings{RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30},
+			validationErr: oauth.NewErrorDetailWithHTTPStatus("invalid_scope", "unknown scope", http.StatusBadRequest),
+			client: &record.Client{
+				ID: 1, ClientIdentifier: "test-client", Enabled: true,
+				AuthorizationCodeEnabled: true, DefaultACRLevel: record.ACRLevel2Optional,
+				AllowRememberedBrowser: true,
+			},
+			wantMaxDays:        0,
+			wantTargetACR:      "",
+			wantNextStep:       "/auth/level1",
+			wantDeferredErrCod: "invalid_scope",
+		},
+		{
+			name:         "explicit level2_optional after level1 vetoes ceiling to 0",
+			cookieSecure: true,
+			query:        "client_id=test-client&redirect_uri=https://example.com&response_type=code&scope=openid&acr_values=urn:goiabada:level1+urn:goiabada:level2_optional",
+			settings:     &record.Settings{RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30},
+			client: &record.Client{
+				ID: 1, ClientIdentifier: "test-client", Enabled: true,
+				AuthorizationCodeEnabled: true, DefaultACRLevel: record.ACRLevel2Optional,
+				AllowRememberedBrowser: true,
+			},
+			wantMaxDays:   0,
+			wantTargetACR: record.ACRLevel2Optional.String(),
+			wantNextStep:  "/auth/level1",
+		},
+		{
+			name:         "prompt=login freezes 0",
+			cookieSecure: true,
+			query:        "client_id=test-client&redirect_uri=https://example.com&response_type=code&scope=openid&prompt=login",
+			settings:     &record.Settings{RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30},
+			client: &record.Client{
+				ID: 1, ClientIdentifier: "test-client", Enabled: true,
+				AuthorizationCodeEnabled: true, DefaultACRLevel: record.ACRLevel2Optional,
+				AllowRememberedBrowser: true,
+			},
+			wantMaxDays:   0,
+			wantTargetACR: record.ACRLevel2Optional.String(),
+			wantNextStep:  "/auth/level1",
+		},
+		{
+			name:         "max_age=0 freezes 0",
+			cookieSecure: true,
+			query:        "client_id=test-client&redirect_uri=https://example.com&response_type=code&scope=openid&max_age=0",
+			settings:     &record.Settings{RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30},
+			client: &record.Client{
+				ID: 1, ClientIdentifier: "test-client", Enabled: true,
+				AuthorizationCodeEnabled: true, DefaultACRLevel: record.ACRLevel2Optional,
+				AllowRememberedBrowser: true,
+			},
+			wantMaxDays:   0,
+			wantTargetACR: record.ACRLevel2Optional.String(),
+			wantNextStep:  "/auth/level1",
+		},
+		{
+			name:         "client with allowRememberedBrowser=false freezes 0",
+			cookieSecure: true,
+			query:        "client_id=test-client&redirect_uri=https://example.com&response_type=code&scope=openid",
+			settings:     &record.Settings{RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30},
+			client: &record.Client{
+				ID: 1, ClientIdentifier: "test-client", Enabled: true,
+				AuthorizationCodeEnabled: true, DefaultACRLevel: record.ACRLevel2Optional,
+				AllowRememberedBrowser: false,
+			},
+			wantMaxDays:   0,
+			wantTargetACR: record.ACRLevel2Optional.String(),
+			wantNextStep:  "/auth/level1",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			pageRenderer := handlersmocks.NewPageRenderer(t)
+			ceremonyStore := handlersmocks.NewCeremonyStore(t)
+			userSessionManager := handlersmocks.NewUserSessionManager(t)
+			database := datamocks.NewDatabase(t)
+			if tc.wantNextStep != "/auth/issue" {
+				stubRegisteredRedirectURI(database, "https://example.com")
+			}
+			authorizeValidator := handlersmocks.NewAuthorizeValidator(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			permissionChecker := handlersmocks.NewPermissionChecker(t)
+			tokenParser := handlersmocks.NewTokenParser(t)
+
+			handler := buildAuthorizeGet(authorizeGetDeps{
+				pageRenderer:       pageRenderer,
+				ceremonyStore:      ceremonyStore,
+				userSessionManager: userSessionManager,
+				database:           database,
+				authorizeValidator: authorizeValidator,
+				auditLogger:        auditLogger,
+				permissionChecker:  permissionChecker,
+				tokenParser:        tokenParser,
+				cookieSecure:       tc.cookieSecure,
+			})
+
+			req := httptest.NewRequest(http.MethodGet, "/authorize?"+tc.query, nil)
+			if tc.forwardedProto != "" {
+				req.Header.Set("X-Forwarded-Proto", tc.forwardedProto)
+			}
+			ctx := reqctx.WithSettings(req.Context(), tc.settings)
+			if tc.withValidSession {
+				ctx = reqctx.WithSessionIdentifier(ctx, "sess-id-1")
+			}
+			req = req.WithContext(ctx)
+
+			authorizeValidator.On("ValidateClientAndRedirectURI", mock.Anything, mock.Anything).Return(nil)
+			database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(tc.client, nil)
+			authorizeValidator.On("ValidateUnsupportedRequestParameters", mock.Anything).Return(nil)
+			authorizeValidator.On("ValidateRequest", mock.Anything).Return(nil)
+			if tc.validationErr != nil {
+				authorizeValidator.On("ValidateScopes", mock.Anything, mock.Anything).Return(tc.validationErr)
+			} else {
+				authorizeValidator.On("ValidateScopes", mock.Anything, mock.Anything).Return(nil)
+				parsedQuery, err := url.ParseQuery(tc.query)
+				require.NoError(t, err)
+				prompt := parsedQuery.Get("prompt")
+				authorizeValidator.On("ValidatePrompt", prompt).Return(prompt, nil)
+			}
+
+			if tc.withValidSession {
+				authTime := time.Date(2026, 12, 13, 11, 0, 0, 0, time.UTC)
+				userSession := &record.UserSession{
+					ID:                  1,
+					SessionIdentifier:   "sess-id-1",
+					UserID:              123,
+					ACRLevel:            record.ACRLevel2Optional,
+					AuthMethods:         "pwd otp",
+					AuthTime:            authTime,
+					AuthStateGeneration: 1,
+					OTPConfigGeneration: 1,
+					User: record.User{
+						ID:                  123,
+						Enabled:             true,
+						AuthStateGeneration: 1,
+						OTPConfigGeneration: 1,
+						OTPEnabled:          true,
+					},
+				}
+				database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "sess-id-1").Return(userSession, nil)
+				database.On("UserSessionLoadUser", mock.Anything, mock.Anything, userSession).Return(nil)
+				userSessionManager.On("HasValidUserSession", userSession, mock.AnythingOfType("int"), mock.AnythingOfType("int"), mock.Anything).Return(true)
+				if tc.wantNextStep == "/auth/issue" {
+					permissionChecker.On("FilterOutScopesWhereUserIsNotAuthorized", mock.Anything, "openid", &userSession.User).Return("openid", nil)
+					userSessionManager.On("BumpUserSession", mock.Anything, "sess-id-1", tc.client.ID, "", record.ACRLevel(""), mock.Anything).Return(userSession, nil)
+					auditLogger.On("Log", mock.Anything, audit.EventBumpedUserSession, mock.Anything).Return()
+				}
+			} else if !strings.Contains(tc.query, "prompt=login") {
+				database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, mock.Anything).Return(nil, nil)
+				database.On("UserSessionLoadUser", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+				userSessionManager.On("HasValidUserSession", mock.Anything, mock.AnythingOfType("int"), mock.AnythingOfType("int"), mock.Anything).Return(false)
+			}
+
+			var saved *ceremony.AuthContext
+			ceremonyStore.On("AddAuthContext", mock.Anything, mock.Anything, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
+				copyAC := *ac
+				saved = &copyAC
+				return true
+			})).Return(nil).Once()
+
+			rr := httptest.NewRecorder()
+			handler.ServeHTTP(rr, req)
+
+			assert.Equal(t, http.StatusFound, rr.Code)
+			assertStepLocation(t, rr.Header().Get("Location"), tc.wantNextStep)
+			require.NotNil(t, saved)
+			assert.Equal(t, tc.wantMaxDays, saved.Request().RememberBrowserMaxDays)
+			assert.Equal(t, tc.wantTargetACR, saved.Request().TargetACRLevel)
+			assert.Equal(t, tc.wantDeferredErrCod, saved.Request().DeferredErrorCode)
+		})
+	}
+}

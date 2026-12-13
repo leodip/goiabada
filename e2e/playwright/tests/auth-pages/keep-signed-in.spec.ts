@@ -1,7 +1,10 @@
-// The password page's Keep me signed in box in a real browser over HTTPS, under the deployment's
-// default, Let each user choose (#743 decisions 2 and 4): the browser resolves the checkbox's
-// accessible name and description and stores the __Host-authserver sign-in cookie with an expiry or
-// as a session cookie according to the answer. Nothing global changes: the setting is only read.
+// The post-authentication "Stay signed in on this browser?" page in a real browser over HTTPS,
+// under the deployment's default, Let each user choose (#1167): the password page shows no box,
+// choosing Yes or No posts a single answer and stores the __Host-authserver sign-in cookie with
+// an expiry or as a session cookie both with and without JavaScript, and with scripts enabled a
+// double click or repeated Enter while navigation is pending sends only one request. Nothing global
+// changes: the setting is only read.
+import { createHash, randomBytes } from "node:crypto";
 import { expect, test } from "../../lib/fixtures";
 import { env } from "../../lib/environment";
 import { openSignIn, submitPassword, testRedirectUri } from "../../lib/browser-sign-in";
@@ -13,23 +16,78 @@ const sessionsPath = "/admin/settings/sessions";
 // On https the auth server's session cookie carries the __Host- prefix.
 const signInCookie = "__Host-authserver";
 
-test("the password page asks Keep me signed in with an unticked box and its note", async ({ page, browser, clients }) => {
-  const { client } = await browserSignInClient(page, clients);
-  const { context, page: signIn } = await openSignIn(browser, { clientId: client.identifier, scope: "openid" });
-  try {
-    const box = signIn.getByRole("checkbox", { name: "Keep me signed in", exact: true });
-    await expect(box).toBeVisible();
-    await expect(box).not.toBeChecked();
-    await expect(box).toHaveAccessibleDescription(
-      "Uses a cookie on this browser for up to 30 days."
-    );
-  } finally {
-    await context.close();
-  }
-});
+async function openSignInWithScriptSetting(
+  browser: Parameters<typeof openSignIn>[0],
+  clientId: string,
+  javaScriptEnabled: boolean,
+) {
+  const context = await browser.newContext({
+    storageState: { cookies: [], origins: [] },
+    javaScriptEnabled,
+  });
+  const page = await context.newPage();
+  const codeVerifier = randomBytes(32).toString("base64url");
+  const query = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: testRedirectUri,
+    response_type: "code",
+    scope: "openid",
+    state: randomBytes(8).toString("hex"),
+    code_challenge: createHash("sha256").update(codeVerifier).digest("base64url"),
+    code_challenge_method: "S256",
+  });
+  await page.goto(`${env.authUrl}/auth/authorize?${query}`);
+  return { context, page };
+}
 
-for (const tick of [true, false]) {
-  test(`${tick ? "ticked" : "unticked"}, the sign-in cookie ${tick ? "has an expiry" : "is a session cookie"}`, async ({
+for (const javaScriptEnabled of [true, false]) {
+  for (const answer of ["yes", "no"] as const) {
+    test(`answering ${answer} (${javaScriptEnabled ? "JS on" : "JS off"}) posts one answer and sets ${answer === "yes" ? "a persistent" : "a session"} cookie`, async ({
+      page,
+      browser,
+      clients,
+      users,
+    }) => {
+      const user = await users.create();
+      const { client } = await browserSignInClient(page, clients);
+      const maxLifetime = answer === "yes" ? Number((await readSettingsForm(page, sessionsPath)).keepSignedInMaxLifetimeInSeconds) : 0;
+      if (answer === "yes") expect(maxLifetime).toBeGreaterThan(0);
+
+      const { context, page: signIn } = await openSignInWithScriptSetting(browser, client.identifier, javaScriptEnabled);
+      try {
+        await expect(signIn.locator('input[type="checkbox"]')).toHaveCount(0);
+        await submitPassword(signIn, user.email, user.password);
+        await expect(signIn).toHaveURL(/\/auth\/keep-signed-in/);
+        await expect(signIn.locator('button[name="answer"][value="yes"]')).toBeVisible();
+        await expect(signIn.locator('button[name="answer"][value="no"]')).toBeVisible();
+
+        const isKeepSignedInPost = (reqUrl: string, method: string) =>
+          method === "POST" && new URL(reqUrl).pathname === "/auth/keep-signed-in";
+        const [posted] = await Promise.all([
+          signIn.waitForRequest((req) => isKeepSignedInPost(req.url(), req.method())),
+          signIn.locator(`button[name="answer"][value="${answer}"]`).click(),
+        ]);
+        const fields = new URLSearchParams(posted.postData() ?? "");
+        expect(fields.getAll("answer"), "one answer field in POST body").toEqual([answer]);
+        await signIn.waitForURL((url) => url.href.startsWith(testRedirectUri));
+
+        const cookie = (await context.cookies(env.authUrl)).find((c) => c.name === signInCookie);
+        expect(cookie, `no ${signInCookie} cookie`).toBeDefined();
+        if (answer === "yes") {
+          expect(cookie!.expires * 1000, "an expiry, the kept maximum lifetime from now").toBeGreaterThan(Date.now() + (maxLifetime - 600) * 1000);
+          expect(cookie!.expires * 1000).toBeLessThan(Date.now() + (maxLifetime + 60) * 1000);
+        } else {
+          expect(cookie!.expires, "a session cookie, which ends with the browser").toBe(-1);
+        }
+      } finally {
+        await context.close();
+      }
+    });
+  }
+}
+
+for (const gesture of ["double-click", "repeated-enter"] as const) {
+  test(`with scripts enabled, ${gesture} while navigation is pending sends only one POST`, async ({
     page,
     browser,
     clients,
@@ -37,24 +95,58 @@ for (const tick of [true, false]) {
   }) => {
     const user = await users.create();
     const { client } = await browserSignInClient(page, clients);
-    const maxLifetime = tick ? Number((await readSettingsForm(page, sessionsPath)).keepSignedInMaxLifetimeInSeconds) : 0;
-    if (tick) expect(maxLifetime).toBeGreaterThan(0);
-
     const { context, page: signIn } = await openSignIn(browser, { clientId: client.identifier, scope: "openid" });
+    const answer = gesture === "double-click" ? "yes" : "no";
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const postedBodies: string[] = [];
     try {
-      if (tick) await signIn.getByRole("checkbox", { name: "Keep me signed in", exact: true }).check();
       await submitPassword(signIn, user.email, user.password);
-      await signIn.waitForURL((url) => url.href.startsWith(testRedirectUri));
+      await expect(signIn).toHaveURL(/\/auth\/keep-signed-in/);
 
-      const cookie = (await context.cookies(env.authUrl)).find((c) => c.name === signInCookie);
-      expect(cookie, `no ${signInCookie} cookie`).toBeDefined();
-      if (tick) {
-        expect(cookie!.expires * 1000, "an expiry, the kept maximum lifetime from now").toBeGreaterThan(Date.now() + (maxLifetime - 600) * 1000);
-        expect(cookie!.expires * 1000).toBeLessThan(Date.now() + (maxLifetime + 60) * 1000);
+      let markFirstPosted!: () => void;
+      const firstPosted = new Promise<void>((resolve) => {
+        markFirstPosted = resolve;
+      });
+      await signIn.route(
+        (url) => url.origin === new URL(env.authUrl).origin && url.pathname === "/auth/keep-signed-in",
+        async (route) => {
+          if (route.request().method() !== "POST") return route.continue();
+          postedBodies.push(route.request().postData() ?? "");
+          markFirstPosted();
+          await held;
+          return route.continue();
+        },
+      );
+
+      const button = signIn.locator(`button[name="answer"][value="${answer}"]`);
+      const box = await button.boundingBox();
+      expect(box, "the answer button has a bounding box").not.toBeNull();
+      const centerX = box!.x + box!.width / 2;
+      const centerY = box!.y + box!.height / 2;
+      if (gesture === "double-click") {
+        await signIn.mouse.dblclick(centerX, centerY);
       } else {
-        expect(cookie!.expires, "a session cookie, which ends with the browser").toBe(-1);
+        await button.focus();
+        await signIn.keyboard.press("Enter");
+        await signIn.keyboard.press("Enter");
       }
+      await firstPosted;
+      // Trigger another activation while the first POST is still in flight.
+      if (gesture === "double-click") {
+        await signIn.mouse.click(centerX, centerY);
+      } else {
+        await signIn.keyboard.press("Enter");
+      }
+
+      release();
+      await signIn.waitForURL((url) => url.href.startsWith(testRedirectUri));
+      expect(postedBodies, "only one POST after navigation finishes").toHaveLength(1);
+      expect(new URLSearchParams(postedBodies[0]).getAll("answer")).toEqual([answer]);
     } finally {
+      release();
       await context.close();
     }
   });

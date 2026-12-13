@@ -33,11 +33,12 @@ const RetiredAuthContext string = "AuthContext"
 // apart from no marker at all.
 const LinkMarker string = "LinkMarker"
 
-// KeepSignedIn holds the answer the user gave the password page's Keep me signed in box, under the
-// Let each user choose setting, at the browser session's last password entry: true ticked, false
-// unticked. It is absent when that entry showed no box, under Always or Never, and on a session
-// signed in before the setting existed; the store reads an absent answer as unticked, since no one
-// gave consent to a cookie that outlives the browser (#743 decisions 2 and 5).
+// KeepSignedIn holds the answer the user gave the post-authentication "Stay signed in on this
+// browser?" question, under the Let each user choose setting, at the browser session's last
+// password entry: true for Yes, false for No. It is absent when that entry skipped the question
+// (under Always or Never, or for an administrator) and on a session signed in before the setting
+// existed; the store reads an absent answer as No, since no one gave consent to a cookie that
+// outlives the browser (#743 decisions 2 and 5, #1167).
 const KeepSignedIn string = "KeepSignedIn"
 
 // KeepSignedInPasswordAt holds the instant, RFC 3339 in UTC with nanoseconds, of the password entry
@@ -50,7 +51,7 @@ const KeepSignedInPasswordAt string = "KeepSignedInPasswordAt"
 // NeverKeepSignedIn marks a browser session whose last password entry was for a user holding an
 // administrative permission (#778, #1107 decision 7): when true, the session's cookie ends with the
 // browser under every Keep users signed in mode, including Always, ahead of the mode check. It is
-// distinct from an unticked or absent KeepSignedIn answer (which Always overrides), is written with
+// distinct from a No or absent KeepSignedIn answer (which Always overrides), is written with
 // the password entry under the same KeepSignedInPasswordAt ordering, and is deleted when a later
 // password entry is for a user holding no administrative permission.
 const NeverKeepSignedIn string = "NeverKeepSignedIn"

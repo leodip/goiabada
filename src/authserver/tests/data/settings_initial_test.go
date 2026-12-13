@@ -43,6 +43,8 @@ func TestCreateInitialSettings_WritesIDOneAndTheCounterMovesPastIt(t *testing.T)
 	assert.Nil(t, stored)
 
 	settings := initialSettings("Initial")
+	settings.RememberBrowserEnabled = false
+	settings.RememberBrowserLifetimeDays = 14
 	settings.TurnstileEnabled = true
 	settings.TurnstileSiteKey = "1x00000000000000000000AA"
 	settings.TurnstileSecretKeyEncrypted = []byte("sealed-secret-key")
@@ -55,6 +57,8 @@ func TestCreateInitialSettings_WritesIDOneAndTheCounterMovesPastIt(t *testing.T)
 	require.NoError(t, err)
 	require.NotNil(t, stored)
 	assert.Equal(t, "Initial", stored.AppName)
+	assert.False(t, stored.RememberBrowserEnabled, "remember_browser_enabled is written by the initial insert")
+	assert.Equal(t, 14, stored.RememberBrowserLifetimeDays, "remember_browser_lifetime_days is written by the initial insert")
 	assert.True(t, stored.TurnstileEnabled, "the Turnstile switch is written by the initial insert")
 	assert.Equal(t, "1x00000000000000000000AA", stored.TurnstileSiteKey)
 	assert.Equal(t, []byte("sealed-secret-key"), stored.TurnstileSecretKeyEncrypted)

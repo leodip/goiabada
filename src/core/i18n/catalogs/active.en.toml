@@ -103,16 +103,24 @@
 "auth.pwd.forgot_password" = "Forgot your password?"
 "auth.pwd.no_account_prompt" = "Don't have an account?"
 "auth.pwd.register_link" = "Create an account"
-"auth.pwd.keep_signed_in" = "Keep me signed in"
-"auth.pwd.keep_signed_in_note" = "Uses a cookie on this browser for up to {{.max}}."
-"auth.pwd.keep_signed_in_duration.day.one" = "{{.count}} day"
-"auth.pwd.keep_signed_in_duration.day.other" = "{{.count}} days"
-"auth.pwd.keep_signed_in_duration.hour.one" = "{{.count}} hour"
-"auth.pwd.keep_signed_in_duration.hour.other" = "{{.count}} hours"
-"auth.pwd.keep_signed_in_duration.minute.one" = "{{.count}} minute"
-"auth.pwd.keep_signed_in_duration.minute.other" = "{{.count}} minutes"
-"auth.pwd.keep_signed_in_duration.second.one" = "{{.count}} second"
-"auth.pwd.keep_signed_in_duration.second.other" = "{{.count}} seconds"
+
+# --- Stay signed in (auth/keep-signed-in) -----------------------------------
+
+"auth.keep_signed_in.page_title" = "Stay signed in"
+"auth.keep_signed_in.title" = "Stay signed in on this browser?"
+"auth.keep_signed_in.note" = "Choose Yes to stay signed in after you close the browser, for up to {{.max}}. This uses a cookie on this browser."
+"auth.keep_signed_in.shared_computer_note" = "On a shared or public computer, choose No."
+"auth.keep_signed_in.yes" = "Yes"
+"auth.keep_signed_in.no" = "No"
+"auth.keep_signed_in.invalid_answer" = "We couldn't read your answer. Choose Yes or No to continue signing in."
+"auth.keep_signed_in.duration.day.one" = "{{.count}} day"
+"auth.keep_signed_in.duration.day.other" = "{{.count}} days"
+"auth.keep_signed_in.duration.hour.one" = "{{.count}} hour"
+"auth.keep_signed_in.duration.hour.other" = "{{.count}} hours"
+"auth.keep_signed_in.duration.minute.one" = "{{.count}} minute"
+"auth.keep_signed_in.duration.minute.other" = "{{.count}} minutes"
+"auth.keep_signed_in.duration.second.one" = "{{.count}} second"
+"auth.keep_signed_in.duration.second.other" = "{{.count}} seconds"
 
 # --- OTP verification (auth/otp) --------------------------------------------
 
@@ -2500,13 +2508,13 @@
 "adminconsole.admin_settings.sessions.keep_signed_in_always" = "Always"
 "adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "Every user who held no administrative permission at their last password entry stays signed in after closing the browser, until the session ends."
 "adminconsole.admin_settings.sessions.keep_signed_in_ask" = "Let each user choose"
-"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "The password page asks each user, with an unticked box, whether to stay signed in after closing the browser."
+"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "After signing in, each user is asked whether to stay signed in after closing the browser. Administrators aren't asked, and are signed out when the browser closes."
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "Never"
 "adminconsole.admin_settings.sessions.keep_signed_in_never_hint" = "Every user signs in again after closing the browser."
 "adminconsole.admin_settings.sessions.field.keep_signed_in_idle_timeout" = "Idle timeout when kept signed in, in seconds"
-"adminconsole.admin_settings.sessions.keep_signed_in_idle_timeout_tooltip" = "Applies under Let each user choose when a user ticks Keep me signed in. Ends the session after this long without activity; must be at least the idle timeout."
+"adminconsole.admin_settings.sessions.keep_signed_in_idle_timeout_tooltip" = "Applies under Let each user choose when a user chooses to stay signed in. Ends the session after this long without activity; must be at least the idle timeout."
 "adminconsole.admin_settings.sessions.field.keep_signed_in_max_lifetime" = "Maximum lifetime when kept signed in, in seconds"
-"adminconsole.admin_settings.sessions.keep_signed_in_max_lifetime_tooltip" = "Applies under Let each user choose when a user ticks Keep me signed in. Ends the session this long after it started, even while in use; must be at least the maximum lifetime."
+"adminconsole.admin_settings.sessions.keep_signed_in_max_lifetime_tooltip" = "Applies under Let each user choose when a user chooses to stay signed in. Ends the session this long after it started, even while in use; must be at least the maximum lifetime."
 
 # --- Admin settings (email, keys, audit logs) -------------------------------
 
@@ -3008,6 +3016,9 @@
 "handler.settings_sessions.keep_signed_in_idle_timeout_above_max_lifetime" = "The idle timeout when kept signed in can't be longer than the maximum lifetime when kept signed in."
 "handler.settings_sessions.keep_signed_in_idle_timeout_below_regular" = "The idle timeout when kept signed in can't be shorter than the idle timeout."
 "handler.settings_sessions.keep_signed_in_max_lifetime_below_regular" = "The maximum lifetime when kept signed in can't be shorter than the maximum lifetime."
+"handler.settings_remember_browser.enabled_required" = "Choose whether to allow remembering a browser."
+"handler.settings_remember_browser.lifetime_days_required" = "Enter how many days a browser stays remembered."
+"handler.settings_remember_browser.lifetime_days_out_of_range" = "The remembered-browser lifetime must be between {{.min}} and {{.max}} days."
 
 "handler.settings_tokens.token_expiration_not_positive" = "The token lifetime must be greater than zero."
 "handler.settings_tokens.token_expiration_too_large" = "The token lifetime can't be more than {{.max}} seconds."

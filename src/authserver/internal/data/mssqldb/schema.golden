@@ -115,6 +115,7 @@ foreign_key	"client_logos"	"client_id"	ref_table="clients"	ref_column="id"	on_de
 
 table	"clients"
 column	"clients"	"administrative_scopes_allowed"	type="bit"	nullable=false	default="((0))"	has_default=true	collation=""	default_name="df_clients_administrative_scopes_allowed"	generated=false
+column	"clients"	"allow_remembered_browser"	type="bit"	nullable=false	default="((0))"	has_default=true	collation=""	default_name="df_clients_allow_remembered_browser"	generated=false
 column	"clients"	"authorization_code_enabled"	type="bit"	nullable=false	default=""	has_default=false	collation=""	default_name=""	generated=false
 column	"clients"	"backchannel_logout_session_required"	type="bit"	nullable=false	default="((0))"	has_default=true	collation=""	default_name="df_clients_backchannel_logout_session_required"	generated=false
 column	"clients"	"backchannel_logout_uri"	type="nvarchar(2048)"	nullable=false	default="('')"	has_default=true	collation="Latin1_General_100_CS_AS_KS_WS_SC_UTF8"	default_name="df_clients_backchannel_logout_uri"	generated=false
@@ -597,6 +598,8 @@ column	"settings"	"password_policy"	type="int"	nullable=true	default=""	has_defa
 column	"settings"	"pkce_required"	type="bit"	nullable=false	default="((1))"	has_default=true	collation=""	default_name="(engine-named)"	generated=false
 column	"settings"	"refresh_token_offline_idle_timeout_in_seconds"	type="int"	nullable=false	default=""	has_default=false	collation=""	default_name=""	generated=false
 column	"settings"	"refresh_token_offline_max_lifetime_in_seconds"	type="int"	nullable=false	default=""	has_default=false	collation=""	default_name=""	generated=false
+column	"settings"	"remember_browser_enabled"	type="bit"	nullable=false	default="((1))"	has_default=true	collation=""	default_name="df_settings_remember_browser_enabled"	generated=false
+column	"settings"	"remember_browser_lifetime_days"	type="int"	nullable=false	default="((30))"	has_default=true	collation=""	default_name="df_settings_remember_browser_lifetime_days"	generated=false
 column	"settings"	"resource_owner_password_credentials_enabled"	type="bit"	nullable=false	default="((0))"	has_default=true	collation=""	default_name="(engine-named)"	generated=false
 column	"settings"	"self_registration_enabled"	type="bit"	nullable=false	default=""	has_default=false	collation=""	default_name=""	generated=false
 column	"settings"	"self_registration_requires_email_verification"	type="bit"	nullable=false	default=""	has_default=false	collation=""	default_name=""	generated=false

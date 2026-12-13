@@ -28,6 +28,8 @@ func TestCreateClient(t *testing.T) {
 		IncludeOpenIDConnectClaimsInAccessToken: record.ThreeStateSettingDefault.String(),
 		IncludeOpenIDConnectClaimsInIDToken:     record.ThreeStateSettingDefault.String(),
 		DefaultACRLevel:                         record.ACRLevel1,
+		// True against the column's default of false, so reading back shows the insert wrote it.
+		AllowRememberedBrowser: true,
 	}
 
 	err := database.CreateClient(context.Background(), nil, client)
@@ -84,6 +86,9 @@ func TestCreateClient(t *testing.T) {
 	if createdClient.DefaultACRLevel != client.DefaultACRLevel {
 		t.Errorf("Expected DefaultACRLevel %v, got %v", client.DefaultACRLevel, createdClient.DefaultACRLevel)
 	}
+	if createdClient.AllowRememberedBrowser != client.AllowRememberedBrowser {
+		t.Errorf("Expected AllowRememberedBrowser %v, got %v", client.AllowRememberedBrowser, createdClient.AllowRememberedBrowser)
+	}
 	if !createdClient.CreatedAt.Valid || createdClient.CreatedAt.Time.IsZero() {
 		t.Errorf("CreatedAt is not set properly")
 	}
@@ -109,6 +114,7 @@ func TestUpdateClient(t *testing.T) {
 		IncludeOpenIDConnectClaimsInAccessToken: record.ThreeStateSettingDefault.String(),
 		IncludeOpenIDConnectClaimsInIDToken:     record.ThreeStateSettingDefault.String(),
 		DefaultACRLevel:                         record.ACRLevel1,
+		AllowRememberedBrowser:                  false,
 	}
 
 	err := database.CreateClient(context.Background(), nil, originalClient)
@@ -132,6 +138,7 @@ func TestUpdateClient(t *testing.T) {
 		IncludeOpenIDConnectClaimsInAccessToken: record.ThreeStateSettingOn.String(),
 		IncludeOpenIDConnectClaimsInIDToken:     record.ThreeStateSettingOff.String(),
 		DefaultACRLevel:                         record.ACRLevel2Optional,
+		AllowRememberedBrowser:                  true,
 	}
 
 	err = database.UpdateClient(context.Background(), nil, updatedClient)
@@ -188,6 +195,9 @@ func TestUpdateClient(t *testing.T) {
 	}
 	if retrievedClient.DefaultACRLevel != updatedClient.DefaultACRLevel {
 		t.Errorf("Expected DefaultACRLevel %v, got %v", updatedClient.DefaultACRLevel, retrievedClient.DefaultACRLevel)
+	}
+	if retrievedClient.AllowRememberedBrowser != updatedClient.AllowRememberedBrowser {
+		t.Errorf("Expected AllowRememberedBrowser %v, got %v", updatedClient.AllowRememberedBrowser, retrievedClient.AllowRememberedBrowser)
 	}
 	if !retrievedClient.CreatedAt.Valid || retrievedClient.CreatedAt.Time.IsZero() {
 		t.Errorf("CreatedAt is not set properly")

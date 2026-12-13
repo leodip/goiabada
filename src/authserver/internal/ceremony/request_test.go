@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -33,6 +34,7 @@ func TestNewAuthContext_RequestCopiesWithoutAliasing(t *testing.T) {
 			Prompt:                        "login consent",
 			IDTokenHintSub:                "sub-1",
 			TargetACRLevel:                "urn:goiabada:level2_mandatory",
+			RememberBrowserMaxDays:        30,
 			DeferredErrorCode:             "invalid_scope",
 			DeferredErrorDescription:      "bad scope",
 			RequestedScope:                "openid profile",
@@ -69,6 +71,7 @@ func TestNewAuthContext_RequestCopiesWithoutAliasing(t *testing.T) {
 			Prompt:                        "login consent",
 			IDTokenHintSub:                "sub-1",
 			TargetACRLevel:                "urn:goiabada:level2_mandatory",
+			RememberBrowserMaxDays:        30,
 			DeferredErrorCode:             "invalid_scope",
 			DeferredErrorDescription:      "bad scope",
 			RequestedScope:                "openid profile",
@@ -98,4 +101,98 @@ func TestNewAuthContext_RequestCopiesWithoutAliasing(t *testing.T) {
 		assert.NotNil(t, got)
 		assert.Empty(t, got)
 	})
+}
+
+// TestRequest_RequestsExplicitLevel2ACR pins decision 7 of #1168 against the existing ACR parser:
+// either recognized level 2 URN anywhere in acr_values vetoes (even after level 1 or an unknown
+// URN), while empty, level 1 alone, ignored unknowns, and malformed lists treated as absent add no
+// veto.
+func TestRequest_RequestsExplicitLevel2ACR(t *testing.T) {
+	testCases := []struct {
+		name           string
+		acrValues      string
+		wantRecognized []record.ACRLevel
+		wantVeto       bool
+	}{
+		{
+			name:           "empty",
+			acrValues:      "",
+			wantRecognized: []record.ACRLevel{},
+			wantVeto:       false,
+		},
+		{
+			name:           "level 1 alone",
+			acrValues:      "urn:goiabada:level1",
+			wantRecognized: []record.ACRLevel{record.ACRLevel1},
+			wantVeto:       false,
+		},
+		{
+			name:           "unknown URN ignored",
+			acrValues:      "urn:example:unknown",
+			wantRecognized: []record.ACRLevel{},
+			wantVeto:       false,
+		},
+		{
+			name:           "level 1 beside unknown URN",
+			acrValues:      "urn:example:unknown urn:goiabada:level1 urn:other:ignored",
+			wantRecognized: []record.ACRLevel{record.ACRLevel1},
+			wantVeto:       false,
+		},
+		{
+			name:           "malformed leading space treated as absent",
+			acrValues:      " urn:goiabada:level2_optional",
+			wantRecognized: []record.ACRLevel{},
+			wantVeto:       false,
+		},
+		{
+			name:           "malformed double space treated as absent",
+			acrValues:      "urn:goiabada:level1  urn:goiabada:level2_optional",
+			wantRecognized: []record.ACRLevel{},
+			wantVeto:       false,
+		},
+		{
+			name:           "malformed tab separator treated as absent",
+			acrValues:      "urn:goiabada:level1\turn:goiabada:level2_mandatory",
+			wantRecognized: []record.ACRLevel{},
+			wantVeto:       false,
+		},
+		{
+			name:           "explicit level2_optional alone",
+			acrValues:      "urn:goiabada:level2_optional",
+			wantRecognized: []record.ACRLevel{record.ACRLevel2Optional},
+			wantVeto:       true,
+		},
+		{
+			name:           "explicit level2_mandatory alone",
+			acrValues:      "urn:goiabada:level2_mandatory",
+			wantRecognized: []record.ACRLevel{record.ACRLevel2Mandatory},
+			wantVeto:       true,
+		},
+		{
+			name:           "explicit level2_optional after level 1",
+			acrValues:      "urn:goiabada:level1 urn:goiabada:level2_optional",
+			wantRecognized: []record.ACRLevel{record.ACRLevel1, record.ACRLevel2Optional},
+			wantVeto:       true,
+		},
+		{
+			name:           "explicit level2_mandatory after level 1",
+			acrValues:      "urn:goiabada:level1 urn:goiabada:level2_mandatory",
+			wantRecognized: []record.ACRLevel{record.ACRLevel1, record.ACRLevel2Mandatory},
+			wantVeto:       true,
+		},
+		{
+			name:           "explicit level2_optional after unknown URN",
+			acrValues:      "urn:example:unknown urn:goiabada:level2_optional",
+			wantRecognized: []record.ACRLevel{record.ACRLevel2Optional},
+			wantVeto:       true,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := Request{ACRValuesFromAuthorizeRequest: tc.acrValues}
+			assert.Equal(t, tc.wantRecognized, req.RecognizedACRValues())
+			assert.Equal(t, tc.wantVeto, req.RequestsExplicitLevel2ACR())
+		})
+	}
 }

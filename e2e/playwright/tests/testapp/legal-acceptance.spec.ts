@@ -10,7 +10,7 @@
 // retires the document.
 import type { Browser, Page } from "@playwright/test";
 import { type LegalDocumentKind, publishLegalDocument, setLegalDocumentApps } from "../../lib/admin-console";
-import { openSignIn, redirectParams, submitPassword, testRedirectUri } from "../../lib/browser-sign-in";
+import { declineKeepSignedInIfShown, openSignIn, redirectParams, submitPassword, testRedirectUri } from "../../lib/browser-sign-in";
 import { env } from "../../lib/environment";
 import { expect, type TestClient, type TestLegalDocument, test } from "../../lib/fixtures";
 import { codeRequest } from "../../lib/rfc6749";
@@ -33,6 +33,8 @@ async function termsFor(page: Page, legalDocuments: LegalDocumentsFixture, clien
 async function signIn(browser: Browser, client: TestClient, user: { email: string; password: string }) {
   const { context, page } = await openSignIn(browser, { clientId: client.identifier, scope: "openid" });
   await submitPassword(page, user.email, user.password);
+  await page.waitForURL((url) => url.pathname === "/auth/keep-signed-in" || url.pathname === "/auth/legal-acceptance" || url.href.startsWith(testRedirectUri));
+  await declineKeepSignedInIfShown(page);
   await page.waitForURL((url) => url.pathname === "/auth/legal-acceptance" || url.href.startsWith(testRedirectUri));
   return { context, page };
 }

@@ -25,7 +25,7 @@ import {
   pageIcons,
   withBrand,
 } from "../../../lib/brands";
-import { openSignIn, submitPassword } from "../../../lib/browser-sign-in";
+import { declineKeepSignedInIfShown, openSignIn, submitPassword } from "../../../lib/browser-sign-in";
 import { env } from "../../../lib/environment";
 import { expect, type TestClient, test } from "../../../lib/fixtures";
 import { authorizeEndpoint, codeRequest } from "../../../lib/rfc6749";
@@ -241,6 +241,8 @@ test("a legal document opened from a client's acceptance step is drawn in its br
     const signIn = await openPasswordStep(browser, client);
     try {
       await submitPassword(signIn.page, user.email, user.password);
+      await signIn.page.waitForURL((url) => url.pathname === "/auth/keep-signed-in" || url.pathname === "/auth/legal-acceptance");
+      await declineKeepSignedInIfShown(signIn.page);
       await expect(signIn.page).toHaveURL(/\/auth\/legal-acceptance/);
       await expectDrawnInPlumDark(signIn.page, brand.id);
       // The brand's footer under the step's card, beside the document's link inside it.

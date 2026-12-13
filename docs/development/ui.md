@@ -243,10 +243,7 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   a row's label is a link (such as a legal document title opening in a new tab), point
   `aria-labelledby` to the isolated title element inside the link rather than the link itself, so
   the link keeps its own `sr-only` new-tab announcement and opens independently of the wrapping
-  label. The password page's standalone "Keep me signed in" control (`auth_pwd.html`) is the
-  exception: it uses `.choice` with a sibling `<label class="choice-label" for="keepSignedIn">` and
-  keeps its note paragraph (`#keep-signed-in-note`, referenced by `aria-describedby`) outside the
-  label so tapping the cookie explanation does not toggle consent (#1125).
+  label.
 - **Styling contract**: what CSS written for the pages can rely on from release to release (#816),
   published on the docs' Styling contract page, which `stylingcontract_docs_test.go` holds to the
   lists in `core/stylingcontract`: 28 variables, a `data-page` value per page and 46 hook classes,
@@ -733,7 +730,9 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   deletes or removes says so on its buttons: "Cancel", and the action in `button-danger`. On the
   auth server, a form (`auth_pwd.html`): the title, an `auth-lead` saying what the page asks when
   the title does not, the notice at the top of the form, the fields, and one `button-block` primary
-  button; a page that reports (`auth_error.html`): an `auth-status` with a `status-icon` in the
+  button — except the post-authentication cookie question (`auth_keep_signed_in.html`), which offers
+  two equal full-width `button button-block` buttons (`Yes` and `No`) with no `button-primary` and
+  neither button autofocused (#1167); a page that reports (`auth_error.html`): an `auth-status` with a `status-icon` in the
   outcome's tone, the title and the icon centered, the message start-aligned, an address it names in
   an `auth-address`, and at most one action, a `button-block`. A list whose rows a person ends or
   revokes (`account_user_sessions.html`): each row's button asks in a `confirm` dialog with the

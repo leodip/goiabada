@@ -21,7 +21,7 @@ import {
   plumDarkMail,
   withBrand,
 } from "../../../lib/brands";
-import { continuePastRecoveryCodes, submitPassword, testRedirectUri } from "../../../lib/browser-sign-in";
+import { continuePastRecoveryCodes, declineKeepSignedInIfShown, submitPassword, testRedirectUri } from "../../../lib/browser-sign-in";
 import { expect, test } from "../../../lib/fixtures";
 import { type Mail, waitForMail } from "../../../lib/mailpit";
 import { authorizeEndpoint, codeRequest } from "../../../lib/rfc6749";
@@ -32,6 +32,7 @@ import { freshTotp } from "../../../lib/totp";
 const outlines: Record<string, string> = {
   "authenticator-setup": "rgb(11, 0, 0)",
   "new-recovery-codes": "rgb(12, 0, 0)",
+  "keep-signed-in": "rgb(17, 0, 0)",
   consent: "rgb(13, 0, 0)",
   "form-post": "rgb(14, 0, 0)",
   "one-time-code": "rgb(15, 0, 0)",
@@ -98,6 +99,10 @@ test("a client's sign-in steps past the password, its consent and its form_post 
       await expectStepInBrand(tab, brand.id, "new-recovery-codes");
       recoveryCodes = await continuePastRecoveryCodes(tab);
 
+      await expect(tab).toHaveURL(/\/auth\/keep-signed-in/);
+      await expectStepInBrand(tab, brand.id, "keep-signed-in");
+      await declineKeepSignedInIfShown(tab);
+
       await expect(tab).toHaveURL(/\/auth\/consent/);
       await expectStepInBrand(tab, brand.id, "consent");
       await tab.getByRole("button", { name: "Allow", exact: true }).click();
@@ -129,6 +134,8 @@ test("a client's sign-in steps past the password, its consent and its form_post 
       await expect(tab.locator('input[name="recoveryCode"]')).toBeVisible();
       await expectStepInBrand(tab, brand.id, "recovery-code");
       await enterRecoveryCode(tab, recoveryCodes[0]);
+      await tab.waitForURL((url) => url.href.startsWith(testRedirectUri) || url.pathname === "/auth/keep-signed-in" || url.pathname === "/auth/consent");
+      await declineKeepSignedInIfShown(tab);
       await tab.waitForURL((url) => url.href.startsWith(testRedirectUri) || url.pathname === "/auth/consent");
       if (new URL(tab.url()).pathname === "/auth/consent") await tab.getByRole("button", { name: "Allow", exact: true }).click();
       await tab.waitForURL((url) => url.href.startsWith(testRedirectUri));

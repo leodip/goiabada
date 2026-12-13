@@ -325,8 +325,8 @@ vs 1.0/1.1, HSTS on HTTPS CORS preflights, forwarded-address headers, Basic auth
 `no-store` headers crossing nginx, and DPoP proofs naming the public URL rather than an internal
 address, with proofs signed by `lib/dpop.ts` using Node's built-in crypto), the auth server's pages
 in a browser (`auth-pages/`: framing and subresource checks across sign-in and error pages, the
-`form_post` page without JavaScript, the `Keep me signed in` checkbox's accessible name and
-`__Host-` sign-in cookie in the browser's jar, and the admin console returning a user only to its
+`form_post` page without JavaScript, the post-sign-in `Stay signed in on this browser?` question,
+its single-submission guard and the `__Host-` sign-in cookie in the browser's jar, and the admin console returning a user only to its
 own pages after sign-in), the Turnstile challenge on the auth server's forms with
 Cloudflare's test keys (`turnstile/`), and accessibility (`accessibility/`: axe over every page and
 state of both applications in the light and the dark scheme, the layout at phone and tablet widths,

@@ -63,7 +63,7 @@ import {
   withBrand,
   withCustomBrand,
 } from "../../lib/brands";
-import { openSignIn, signInThroughClient, submitPassword, testRedirectUri } from "../../lib/browser-sign-in";
+import { declineKeepSignedInIfShown, openSignIn, signInThroughClient, submitPassword, testRedirectUri } from "../../lib/browser-sign-in";
 import { signInToConsole } from "../../lib/console-user";
 import { env } from "../../lib/environment";
 import { expect, type TestClient, type TestLegalDocument, test } from "../../lib/fixtures";
@@ -224,7 +224,8 @@ test("the auth server's sign-in, two-factor, consent and sign-out pages", async 
       await verify.click();
     }),
     titled(own, "two-factor setup, its recovery codes already shown", "Your recovery codes were already shown", () => own.reload()),
-    titled(own, "consent", "Allow access", () => own.getByRole("button", { name: "Continue" }).click()),
+    titled(own, "stay signed in on this browser", "Stay signed in on this browser?", () => own.getByRole("button", { name: "Continue" }).click()),
+    titled(own, "consent", "Allow access", () => declineKeepSignedInIfShown(own)),
     {
       // The redirect URI removed while the user was at the consent screen: the code is sent nowhere.
       name: "a sign-in stopped, its redirect URI gone",
@@ -423,6 +424,8 @@ test("the pages reached with no session: errors, not found, and the console sign
       reach: async () => {
         await own.goto(`${env.adminUrl}/account/profile`);
         await submitPassword(own, user.email, user.password);
+        await own.waitForURL((url) => url.origin === env.adminUrl || url.pathname === "/auth/keep-signed-in");
+        await declineKeepSignedInIfShown(own);
         await own.waitForURL((url) => url.origin === env.adminUrl);
         await own.goto(`${env.adminUrl}/auth/session-ended`);
         await expect(own).toHaveURL(`${env.adminUrl}/`);
@@ -1410,6 +1413,8 @@ test("a user's attributes, groups, permissions, roles, sessions, connected clien
       reach: async () => {
         const { context, page: own } = await openSignIn(browser, { clientId: termsClient.identifier, scope: "openid" });
         await submitPassword(own, user.email, user.password);
+        await own.waitForURL((url) => url.pathname === "/auth/keep-signed-in" || url.pathname === "/auth/legal-acceptance");
+        await declineKeepSignedInIfShown(own);
         await acceptEverything(own);
         await context.close();
         await retireLegalDocument(page, terms.retired.id);

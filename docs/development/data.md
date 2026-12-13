@@ -434,7 +434,8 @@ without overwriting concurrent edits committed in other sections:
 - **Per-attempt build and field ownership:** Each attempt clones the locked row and applies only
   the section's immutable validated inputs (`clientSettingsSave` for identifier, description,
   website/privacy/terms URLs, display name, enabled, consent required, optional Remember consent,
-  four display switches and applicable `defaultAcrLevel`; `clientOAuth2FlowsSave` for authorization
+  four display switches, applicable `defaultAcrLevel` and optional `allowRememberedBrowser`, where
+  omitted or `null` preserves the locked row's choice; `clientOAuth2FlowsSave` for authorization
   code, client credentials and nullable PKCE, implicit and ROPC overrides; `clientTokensSave` for
   token lifetime, offline idle/max lifetimes and both claim-inclusion settings;
   `clientAuthenticationSave` for public/confidential mode and newly encrypted secret, or clearing
@@ -465,6 +466,25 @@ without overwriting concurrent edits committed in other sections:
   `client_section_overlap_test.go` proves deterministic cross-section overlap across all four
   sections and the locked ACR refusal on all four engines, beside `client_test.go`'s
   `TestAcquireClientRow_MakesALaterReadSeeAConcurrentCommit`.
+
+**Remembered-browser policy saves and atomic entry effects (#1168, #1169).**
+`HandleSettingsRememberBrowserPut` persists `remember_browser_enabled` and
+`remember_browser_lifetime_days` through `apihandlers.saveSettingsSectionInTx`, taking
+`AcquireSettingsRow` before reading and updating the row so concurrent saves of other sections
+survive, running `rememberedbrowser.ApplyPolicyTransitionTx` in that same database transaction so
+policy writes and remembered-browser storage effects commit or roll back together (with no
+after-commit revocation window), and emitting `updated_remember_browser_settings` once after commit
+with the committed attempt's locked `old` and `new` values:
+
+- Switching `remember_browser_enabled` off physically deletes all `remembered_browsers` rows
+  (leaving `user_sessions` untouched) so a later re-enable cannot revive them.
+- Shortening `remember_browser_lifetime_days` while enabled permanently caps every surviving entry's
+  deadline to the lesser of its existing deadline and its original creation time plus the new
+  lifetime in elapsed 24-hour days.
+- Increasing `remember_browser_lifetime_days`, re-enabling, or saving while already disabled issues
+  no write to `remembered_browsers` and never extends or revives an entry.
+- A client-level `allow_remembered_browser` change on `HandleClientUpdatePut` (under
+  `AcquireManagePermissionRow` then `AcquireClientRow`) affects only that client's eligibility.
 
 ## Stored secrets and the re-encryption sweep
 
@@ -699,7 +719,7 @@ earlier migration added afterwards.
   `ForgetAll`/`ForgetAllTx` lock the owner (`GetUserByIDForUpdate`) and physically delete matching
   rows (active and stale alike) without locking or terminating `user_sessions`, returning safe
   committed change outcomes (`remembered_browser_manage_test.go`).
-- **Atomic policy transitions and required #1168 integration check:** `DeleteAllRememberedBrowsers`
+- **Atomic policy transitions:** `DeleteAllRememberedBrowsers`
   and `CapRememberedBrowserExpiries` require a caller-owned transaction and run under the exclusive
   settings row lock (`AcquireSettingsRow`) without taking user locks (#1169 decisions 1, 4 and 7).
   `CapRememberedBrowserExpiries` runs one bulk `UPDATE` over timezone-naive UTC microsecond columns
@@ -708,22 +728,16 @@ earlier migration added afterwards.
   matching only rows where `expires_at` exceeds the new cap; on SQLite's single connection it reads
   `(id, created_at, expires_at)` inside the transaction and writes exact UTC microsecond `time.Time`
   values so SQLite's datetime functions cannot drop subsecond precision.
-  `rememberedbrowser.ApplyPolicyTransitionTx` takes the explicit old and new `Policy` (each validated
-  to 1–90 elapsed 24-hour days) inside the settings save transaction so the settings write and its
-  remembered-browser effects commit or roll back atomically: switching off deletes all rows while
-  leaving `user_sessions` untouched; shortening while enabled permanently caps each row's
-  `expires_at` to `min(expires_at, created_at + newDays*24h)` without ever increasing an earlier
-  deadline; increasing, re-enabling, saving while already disabled, and unrelated settings saves
-  issue no write and cannot revive entries; and only effective row changes populate a non-empty
-  `ChangeReason` and count in `PolicyTransitionResult` (`remembered_browser_policy_test.go`).
-  **Required combined check with #1168:** #1168 merges first with migration `000110` and the
-  settings policy columns. When combining #1168 and #1169, wire `ApplyPolicyTransitionTx` into
-  #1168's locked settings save inside the same `AcquireSettingsRow` transaction, reconcile the
-  migration chain, `TestMigrateTo_StepsDownToTheRollbackFloor`, all four `schema.golden` files, and
-  mocks, prove that #1168's actual settings save enlists both global disable deletion and lifetime
-  shortening atomically (including rollback on failure), read the saved policy back through the
-  settings integration fixture (restoring shared settings), and rerun the affected data and
-  integration checks together.
+  `rememberedbrowser.ApplyPolicyTransitionTx` takes the locked old and new `Policy` (each validated
+  to 1–90 elapsed 24-hour days) inside `HandleSettingsRememberBrowserPut`'s `AcquireSettingsRow`
+  transaction (`saveSettingsSectionInTx`) so the settings write and its remembered-browser effects
+  commit or roll back atomically: switching off deletes all rows while leaving `user_sessions`
+  untouched; shortening while enabled permanently caps each row's `expires_at` to
+  `min(expires_at, created_at + newDays*24h)` without ever increasing an earlier deadline;
+  increasing, re-enabling, saving while already disabled, and unrelated settings saves issue no
+  write and cannot revive entries; and only effective row changes populate a non-empty
+  `ChangeReason` and count in `PolicyTransitionResult` (`remembered_browser_policy_test.go`,
+  `handler_api_settings_remember_browser_test.go`, `api_settings_remember_browser_test.go`).
 - **Sanitized database errors:** Remembered-browser writes, reads, and session-association writes
   pass SQL failures through `sanitizeRememberedBrowserError`, stripping raw driver text (including
   duplicate-key values echoed by MySQL and SQL Server and PostgreSQL `PgError.Detail`) while

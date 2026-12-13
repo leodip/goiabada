@@ -32,7 +32,7 @@
 		// GOIABADA_AES_ENCRYPTION_KEY and GOIABADA_DB_PASSWORD are not here: docker-compose.yml sets
 		// them, from the .env generate-env.sh writes for this checkout (#501).
 
-		"GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET": "devcontainer-admin-console-secret-0123456789abcdef",
+		"GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET": "devcontainer-admin-console-secret-0123456789abcdef0123456789abcdef",
 
 		"GOIABADA_DB_TYPE": "mssql",
 		"GOIABADA_DB_USERNAME": "sa",

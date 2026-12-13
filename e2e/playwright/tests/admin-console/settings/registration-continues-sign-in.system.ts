@@ -13,7 +13,7 @@
 import type { Browser, Page } from "@playwright/test";
 import { deleteUser, idFromListLink, publishLegalDocument, setClientBrand, setLegalDocumentApps } from "../../../lib/admin-console";
 import { defaultBrand, expectDrawnInPlumDark, expectDrawnInSeededDefault, mailLook, plumDarkMail, withBrand } from "../../../lib/brands";
-import { openSignIn, redirectParams, testRedirectUri } from "../../../lib/browser-sign-in";
+import { declineKeepSignedInIfShown, openSignIn, redirectParams, testRedirectUri } from "../../../lib/browser-sign-in";
 import { env } from "../../../lib/environment";
 import { expect, type TestClient, test } from "../../../lib/fixtures";
 import { linksIn, waitForMail } from "../../../lib/mailpit";
@@ -77,8 +77,11 @@ test("registering from an app's sign-in signs the new user in, and on through th
       await expectDrawnInPlumDark(user, brand.id);
       await user.locator("#email").fill(email);
       await choosePassword(user);
-      // No "Account created" page and no password typed again: straight on to the app's terms, in
-      // the app's brand.
+      // No "Account created" page and no password typed again: straight on through the
+      // stay-signed-in question to the app's terms, in the app's brand.
+      await expect(user).toHaveURL(/\/auth\/keep-signed-in/);
+      await expectDrawnInPlumDark(user, brand.id);
+      await declineKeepSignedInIfShown(user);
       await expect(user).toHaveURL(/\/auth\/legal-acceptance/);
       await expectDrawnInPlumDark(user, brand.id);
       await acceptAndReachTheApp(user, terms.title);
@@ -125,6 +128,9 @@ test("with email verification, the mailed link carries on the sign-in in the sam
       await expect(own.page.getByRole("heading", { name: "Choose your password" })).toBeVisible();
       await expectDrawnInPlumDark(own.page, brand.id);
       await choosePassword(own.page);
+      await expect(own.page).toHaveURL(/\/auth\/keep-signed-in/);
+      await expectDrawnInPlumDark(own.page, brand.id);
+      await declineKeepSignedInIfShown(own.page);
       await acceptAndReachTheApp(own.page, terms.title);
       await own.context.close();
 

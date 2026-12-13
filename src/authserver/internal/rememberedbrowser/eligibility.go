@@ -26,8 +26,8 @@ var (
 	ErrMissingEligibilityFacts = errors.New("missing required remembered-browser eligibility facts")
 )
 
-// Policy is the explicit trusted deployment policy for remembered browsers until #1168 adds the
-// settings columns and wires them directly (#1169 decisions 1 and 4).
+// Policy is the explicit trusted deployment policy for remembered browsers, populated from
+// Settings.RememberBrowserEnabled and Settings.RememberBrowserLifetimeDays (#1169 decisions 1 and 4).
 type Policy struct {
 	Enabled      bool
 	LifetimeDays int

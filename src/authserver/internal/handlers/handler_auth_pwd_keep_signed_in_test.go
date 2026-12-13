@@ -14,22 +14,14 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
-	"github.com/leodip/goiabada/core/i18n"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
-// The password page asks Keep me signed in, with an unticked box, under Let each user choose alone,
-// and the answer travels with the password on the ceremony to /auth/completed; under Always and
-// Never there is no box and the password carries no answer (#743 decisions 2 and 4).
-
-// boxField is the box's form field, and boxTicked the value a ticked box posts, as the template
-// writes them.
-const (
-	boxField  = "keepSignedIn"
-	boxTicked = "true"
-)
+// The password page never offers a Keep me signed in control under any mode, never binds
+// keepSignedIn template data, ignores any legacy keepSignedIn field submitted in body or query,
+// and records nil on every fresh password proof so any prior answer is cleared (#1167).
 
 func passwordPageCeremony() *ceremony.AuthContext {
 	ac := ceremony.NewAuthContext(ceremony.Request{
@@ -40,17 +32,9 @@ func passwordPageCeremony() *ceremony.AuthContext {
 	return ac
 }
 
-// The form shows the box under Let each user choose alone, and unticked.
-func TestHandleAuthPwdGet_AsksKeepMeSignedInUnderLetEachUserChooseAlone(t *testing.T) {
-	for _, tc := range []struct {
-		mode      record.KeepSignedIn
-		wantAsked bool
-	}{
-		{record.KeepSignedInAsk, true},
-		{record.KeepSignedInAlways, false},
-		{record.KeepSignedInNever, false},
-	} {
-		t.Run(string(tc.mode), func(t *testing.T) {
+func TestHandleAuthPwdGet_NeverBindsKeepSignedInUnderAnyMode(t *testing.T) {
+	for _, mode := range []record.KeepSignedIn{record.KeepSignedInAsk, record.KeepSignedInAlways, record.KeepSignedInNever} {
+		t.Run(string(mode), func(t *testing.T) {
 			pageRenderer := handlersmocks.NewPageRenderer(t)
 			ceremonyStore := handlersmocks.NewCeremonyStore(t)
 			database := datamocks.NewDatabase(t)
@@ -59,7 +43,7 @@ func TestHandleAuthPwdGet_AsksKeepMeSignedInUnderLetEachUserChooseAlone(t *testi
 
 			req := httptest.NewRequest(http.MethodGet, "/auth/pwd?ceremony="+testCeremonyID, nil)
 			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{
-				KeepSignedIn:                     tc.mode,
+				KeepSignedIn:                     mode,
 				KeepSignedInIdleTimeoutInSeconds: 604800,
 				KeepSignedInMaxLifetimeInSeconds: 2592000,
 			}))
@@ -75,103 +59,27 @@ func TestHandleAuthPwdGet_AsksKeepMeSignedInUnderLetEachUserChooseAlone(t *testi
 			handler.ServeHTTP(rr, req)
 
 			require.NotNil(t, rendered)
-			assert.Equal(t, tc.wantAsked, rendered["keepSignedInAsked"])
-			assert.Equal(t, false, rendered["keepSignedIn"], "the box starts unticked: a pre-ticked box is not consent")
-			if tc.wantAsked {
-				assert.Equal(t,
-					"Uses a cookie on this browser for up to 30 days.",
-					rendered["keepSignedInNote"])
-			} else {
-				assert.Empty(t, rendered["keepSignedInNote"])
-			}
+			assert.NotContains(t, rendered, "keepSignedInAsked")
+			assert.NotContains(t, rendered, "keepSignedIn")
+			assert.NotContains(t, rendered, "keepSignedInNote")
 		})
 	}
 }
 
-// The password page's Keep me signed in hint states the configured kept maximum lifetime alone,
-// ignoring the idle timeout and uncapped by the cookie's 400-day limit, in the page's language
-// (#1125 decision 1).
-func TestHandleAuthPwdGet_KeepMeSignedInNoteReflectsSettingsAndLanguage(t *testing.T) {
-	for _, tc := range []struct {
-		name        string
-		lang        string
-		idleSeconds int
-		maxSeconds  int
-		want        string
-	}{
-		{
-			"defaults: states 30-day maximum lifetime alone, not 7-day idle timeout", "en", 604800, 2592000,
-			"Uses a cookie on this browser for up to 30 days.",
-		},
-		{
-			"maximum above 400-day cookie cap: states configured maximum alone", "en", 1800, 401 * 86400,
-			"Uses a cookie on this browser for up to 401 days.",
-		},
-		{
-			"German page language", "de", 604800, 2592000,
-			"Verwendet ein Cookie in diesem Browser für bis zu 30 Tage.",
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			pageRenderer := handlersmocks.NewPageRenderer(t)
-			ceremonyStore := handlersmocks.NewCeremonyStore(t)
-			database := datamocks.NewDatabase(t)
-			handler := buildAuthPwdGet(authPwdGetDeps{pageRenderer: pageRenderer, ceremonyStore: ceremonyStore,
-				database: database, auditLogger: handlersmocks.NewAuditLogger(t)})
-
-			req := httptest.NewRequest(http.MethodGet, "/auth/pwd?ceremony="+testCeremonyID, nil)
-			req = req.WithContext(i18n.WithLocale(req.Context(), true, tc.lang))
-			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{
-				KeepSignedIn:                     record.KeepSignedInAsk,
-				KeepSignedInIdleTimeoutInSeconds: tc.idleSeconds,
-				KeepSignedInMaxLifetimeInSeconds: tc.maxSeconds,
-			}))
-			rr := httptest.NewRecorder()
-
-			ceremonyStore.On("GetAuthContext", mock.Anything).Return(passwordPageCeremony(), nil)
-			database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "my-app").
-				Return(&record.Client{ClientIdentifier: "my-app"}, nil)
-			var rendered map[string]interface{}
-			pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/auth_pwd.html",
-				mock.MatchedBy(func(data map[string]interface{}) bool { rendered = data; return true })).Return(nil)
-
-			handler.ServeHTTP(rr, req)
-
-			require.NotNil(t, rendered)
-			assert.Equal(t, tc.want, rendered["keepSignedInNote"])
-		})
-	}
-}
-
-// A refused submission draws the form again with the box as the user left it.
-func TestHandleAuthPwdPost_ARefusalRedrawsTheBoxAsLeft(t *testing.T) {
-	for _, tc := range []struct {
-		name        string
-		mode        record.KeepSignedIn
-		posted      string
-		wantAsked   bool
-		wantTicked  bool
-		description string
-	}{
-		{"ticked", record.KeepSignedInAsk, boxTicked, true, true, "a ticked box stays ticked"},
-		{"unticked", record.KeepSignedInAsk, "", true, false, "an unticked box stays unticked"},
-		{"no box", record.KeepSignedInAlways, boxTicked, false, false, "a box the page does not show is not drawn"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
+func TestHandleAuthPwdPost_RefusalNeverBindsKeepSignedIn(t *testing.T) {
+	for _, mode := range []record.KeepSignedIn{record.KeepSignedInAsk, record.KeepSignedInAlways, record.KeepSignedInNever} {
+		t.Run(string(mode), func(t *testing.T) {
 			pageRenderer := handlersmocks.NewPageRenderer(t)
 			ceremonyStore := handlersmocks.NewCeremonyStore(t)
 			database := datamocks.NewDatabase(t)
 			handler := buildAuthPwdPost(authPwdPostDeps{pageRenderer: pageRenderer, ceremonyStore: ceremonyStore,
 				database: database, auditLogger: handlersmocks.NewAuditLogger(t)})
 
-			form := url.Values{ceremony.IDField: {testCeremonyID}, "email": {"alice@example.com"}}
-			if tc.posted != "" {
-				form.Set(boxField, tc.posted)
-			}
+			form := url.Values{ceremony.IDField: {testCeremonyID}, "email": {"alice@example.com"}, "keepSignedIn": {"true"}}
 			req := httptest.NewRequest(http.MethodPost, "/auth/pwd", strings.NewReader(form.Encode()))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{
-				KeepSignedIn:                     tc.mode,
+				KeepSignedIn:                     mode,
 				KeepSignedInIdleTimeoutInSeconds: 1800,
 				KeepSignedInMaxLifetimeInSeconds: 7200,
 			}))
@@ -187,36 +95,28 @@ func TestHandleAuthPwdPost_ARefusalRedrawsTheBoxAsLeft(t *testing.T) {
 			handler.ServeHTTP(rr, req)
 
 			require.NotNil(t, rendered)
-			assert.Equal(t, "Password is required.", rendered["error"], "the refusal this case drives")
-			assert.Equal(t, tc.wantAsked, rendered["keepSignedInAsked"])
-			assert.Equal(t, tc.wantTicked, rendered["keepSignedIn"], tc.description)
-			if tc.wantAsked {
-				assert.Equal(t,
-					"Uses a cookie on this browser for up to 2 hours.",
-					rendered["keepSignedInNote"])
-			} else {
-				assert.Empty(t, rendered["keepSignedInNote"])
-			}
+			assert.Equal(t, "Password is required.", rendered["error"])
+			assert.NotContains(t, rendered, "keepSignedInAsked")
+			assert.NotContains(t, rendered, "keepSignedIn")
+			assert.NotContains(t, rendered, "keepSignedInNote")
 		})
 	}
 }
 
-// An accepted password saves the answer on the ceremony: ticked or unticked under Let each user
-// choose, and none under Always or Never, whatever the request posts.
-func TestHandleAuthPwdPost_SavesTheAnswerWithThePassword(t *testing.T) {
-	ticked, unticked := true, false
+func TestHandleAuthPwdPost_IgnoresLegacyKeepSignedInAndClearsPriorAnswer(t *testing.T) {
+	priorTrue := true
 	for _, tc := range []struct {
-		name   string
-		mode   record.KeepSignedIn
-		posted string
-		want   *bool
+		name      string
+		mode      record.KeepSignedIn
+		bodyField string
+		query     string
 	}{
-		{"Let each user choose, ticked", record.KeepSignedInAsk, boxTicked, &ticked},
-		{"Let each user choose, unticked", record.KeepSignedInAsk, "", &unticked},
-		{"Let each user choose, any other value", record.KeepSignedInAsk, "on-purpose", &unticked},
-		{"Always, a box posted anyway", record.KeepSignedInAlways, boxTicked, nil},
-		{"Always", record.KeepSignedInAlways, "", nil},
-		{"Never, a box posted anyway", record.KeepSignedInNever, boxTicked, nil},
+		{"ask with forged body keepSignedIn=true", record.KeepSignedInAsk, "true", ""},
+		{"ask with forged body keepSignedIn=false", record.KeepSignedInAsk, "false", ""},
+		{"ask with forged query keepSignedIn=true", record.KeepSignedInAsk, "", "?keepSignedIn=true"},
+		{"ask without legacy field", record.KeepSignedInAsk, "", ""},
+		{"always with forged body keepSignedIn=true", record.KeepSignedInAlways, "true", ""},
+		{"never with forged body keepSignedIn=true", record.KeepSignedInNever, "true", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ceremonyStore := handlersmocks.NewCeremonyStore(t)
@@ -229,22 +129,24 @@ func TestHandleAuthPwdPost_SavesTheAnswerWithThePassword(t *testing.T) {
 			require.NoError(t, err)
 			form := url.Values{ceremony.IDField: {testCeremonyID}, "email": {"alice@example.com"},
 				"password": {"the-right-password"}}
-			if tc.posted != "" {
-				form.Set(boxField, tc.posted)
+			if tc.bodyField != "" {
+				form.Set("keepSignedIn", tc.bodyField)
 			}
-			req := httptest.NewRequest(http.MethodPost, "/auth/pwd", strings.NewReader(form.Encode()))
+			req := httptest.NewRequest(http.MethodPost, "/auth/pwd"+tc.query, strings.NewReader(form.Encode()))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{KeepSignedIn: tc.mode}))
 			rr := httptest.NewRecorder()
 
-			ceremonyStore.On("GetAuthContext", mock.Anything).Return(passwordPageCeremony(), nil)
+			ac := passwordPageCeremony()
+			ac.KeepSignedIn = &priorTrue
+			ceremonyStore.On("GetAuthContext", mock.Anything).Return(ac, nil)
 			database.On("GetUserByEmail", mock.Anything, mock.Anything, "alice@example.com").
 				Return(&record.User{ID: 1, Email: "alice@example.com", PasswordHash: passwordHash, Enabled: true}, nil)
 			auditLogger.On("Log", mock.Anything, audit.EventAuthSuccessPwd, mock.Anything).Return()
 			ceremonyStore.On("RegenerateSession", rr, mock.Anything, testCeremonyID, int64(1)).Return(nil).Once()
 			var saved *ceremony.AuthContext
-			ceremonyStore.On("SaveAuthContext", rr, mock.Anything, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
-				saved = ac
+			ceremonyStore.On("SaveAuthContext", rr, mock.Anything, mock.MatchedBy(func(savedAC *ceremony.AuthContext) bool {
+				saved = savedAC
 				return true
 			})).Return(nil).Once()
 
@@ -252,41 +154,7 @@ func TestHandleAuthPwdPost_SavesTheAnswerWithThePassword(t *testing.T) {
 
 			assert.Equal(t, http.StatusSeeOther, rr.Code)
 			require.NotNil(t, saved)
-			assert.Equal(t, tc.want, saved.KeepSignedIn)
+			assert.Nil(t, saved.KeepSignedIn, "fresh password proof always records nil, clearing any prior answer")
 		})
 	}
-}
-
-// The box is read from the body alone, as every field of the form is: a query parameter answers
-// nothing, so a link cannot tick it.
-func TestHandleAuthPwdPost_ReadsTheBoxFromTheBodyAlone(t *testing.T) {
-	unticked := false
-	ceremonyStore := handlersmocks.NewCeremonyStore(t)
-	database := datamocks.NewDatabase(t)
-	auditLogger := handlersmocks.NewAuditLogger(t)
-	handler := buildAuthPwdPost(authPwdPostDeps{pageRenderer: handlersmocks.NewPageRenderer(t),
-		ceremonyStore: ceremonyStore, database: database, auditLogger: auditLogger})
-
-	passwordHash, err := passwordhash.Hash("the-right-password")
-	require.NoError(t, err)
-	form := url.Values{ceremony.IDField: {testCeremonyID}, "email": {"alice@example.com"},
-		"password": {"the-right-password"}}
-	req := httptest.NewRequest(http.MethodPost, "/auth/pwd?"+boxField+"="+boxTicked,
-		strings.NewReader(form.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{KeepSignedIn: record.KeepSignedInAsk}))
-	rr := httptest.NewRecorder()
-
-	ceremonyStore.On("GetAuthContext", mock.Anything).Return(passwordPageCeremony(), nil)
-	database.On("GetUserByEmail", mock.Anything, mock.Anything, "alice@example.com").
-		Return(&record.User{ID: 1, Email: "alice@example.com", PasswordHash: passwordHash, Enabled: true}, nil)
-	auditLogger.On("Log", mock.Anything, audit.EventAuthSuccessPwd, mock.Anything).Return()
-	ceremonyStore.On("RegenerateSession", rr, mock.Anything, testCeremonyID, int64(1)).Return(nil).Once()
-	ceremonyStore.On("SaveAuthContext", rr, mock.Anything, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
-		return assert.Equal(t, &unticked, ac.KeepSignedIn)
-	})).Return(nil).Once()
-
-	handler.ServeHTTP(rr, req)
-
-	assert.Equal(t, http.StatusSeeOther, rr.Code)
 }

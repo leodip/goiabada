@@ -510,7 +510,7 @@ func (w *Worker) sweep(ctx context.Context) (ranEveryStep, stepFailed bool) {
 		return false, true
 	}
 
-	// Ask the one lifetimes rule for both regular (unticked) and kept (ticked) sessions so the
+	// Ask the one lifetimes rule for both regular (keep_signed_in = false) and kept (true) sessions so the
 	// cleanup sweep agrees with every live-session check, including when the mode is always or
 	// never (#1107 decision 3).
 	regularIdleSeconds, regularMaxSeconds := settings.UserSessionLifetimes(&record.UserSession{KeepSignedIn: false})

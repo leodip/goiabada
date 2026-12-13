@@ -8,7 +8,7 @@
 // it off and no keys stored, as the baseline has it (lib/settings.ts). The challenge-off checks
 // live in tests/auth-pages/browser-protections.spec.ts and security_headers_test.go.
 import type { Browser, BrowserContext, Page } from "@playwright/test";
-import { openSignIn, submitPassword, testRedirectUri } from "../../lib/browser-sign-in";
+import { declineKeepSignedInIfShown, openSignIn, submitPassword, testRedirectUri } from "../../lib/browser-sign-in";
 import { env } from "../../lib/environment";
 import { expect, test } from "../../lib/fixtures";
 import { fillSettingsForm, saveSettings, withSettingsRestored } from "../../lib/settings";
@@ -128,6 +128,8 @@ test("always-pass: each form draws the widget at the size that fits it and proce
       try {
         await expectWidgetFits(signIn, "login", "flexible", "login at 1280 pixels");
         await submitPassword(signIn, user.email, user.password);
+        await signIn.waitForURL((url) => url.href.startsWith(testRedirectUri) || url.pathname === "/auth/keep-signed-in" || url.pathname === "/auth/consent");
+        await declineKeepSignedInIfShown(signIn);
         await signIn.waitForURL((url) => url.href.startsWith(testRedirectUri) || url.pathname === "/auth/consent");
       } finally {
         await context.close();

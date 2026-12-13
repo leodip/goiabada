@@ -106,6 +106,7 @@ var ceremonyRoutes = map[string]bool{
 	"/auth/level2":          true,
 	"/auth/otp":             true,
 	"/auth/recovery-codes":  true,
+	"/auth/keep-signed-in":  true,
 	"/auth/completed":       true,
 	"/auth/consent":         true,
 	"/auth/issue":           true,
@@ -139,8 +140,39 @@ func parkedAuthorizeLocation(t *testing.T, postResponse *http.Response) string {
 	return location.String()
 }
 
-func loadPage(t *testing.T, client *http.Client, url string) *http.Response {
-	request, err := http.NewRequest("GET", url, nil)
+// submitKeepSignedInAnswer posts answer ("yes" or "no") to /auth/keep-signed-in using the real
+// ceremonyId rendered in keepSignedInPage (#1167).
+func submitKeepSignedInAnswer(t *testing.T, client *http.Client, destURL string,
+	keepSignedInPage *http.Response, answer string) *http.Response {
+
+	t.Helper()
+	formData := url.Values{
+		"ceremonyId": {getCeremonyIDFromPage(t, keepSignedInPage)},
+	}
+	if answer != "" {
+		formData.Set("answer", answer)
+	}
+	request, err := http.NewRequest(http.MethodPost, destURL, strings.NewReader(formData.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request.Header.Set("Referer", destURL)
+	request.Header.Set("Origin", appConfig.AuthServer.BaseURL)
+
+	resp, err := client.Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resp
+}
+
+// loadPageRaw issues a single GET request without following redirects or answering any ceremony
+// step. Tests asserting /auth/keep-signed-in itself, refusals, administrators, SSO or silent paths
+// use this so shared navigation cannot mask a regression or loop (#1167).
+func loadPageRaw(t *testing.T, client *http.Client, targetURL string) *http.Response {
+	t.Helper()
+	request, err := http.NewRequest("GET", targetURL, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,6 +180,49 @@ func loadPage(t *testing.T, client *http.Client, url string) *http.Response {
 	resp, err := client.Do(request)
 	if err != nil {
 		t.Fatal(err)
+	}
+	return resp
+}
+
+// completeKeepSignedInNoIfAsked answers the post-authentication /auth/keep-signed-in question once
+// with No when /auth/completed pauses for it under Let each user choose, then follows the return
+// to /auth/completed once using loadPageRaw (so a second redirect to /auth/keep-signed-in is never
+// masked). Any other response from /auth/completed is returned untouched (#1167).
+func completeKeepSignedInNoIfAsked(t *testing.T, client *http.Client, completedResp *http.Response) *http.Response {
+	t.Helper()
+	if completedResp.StatusCode != http.StatusFound {
+		return completedResp
+	}
+	loc, err := url.Parse(completedResp.Header.Get("Location"))
+	if err != nil || loc.Path != "/auth/keep-signed-in" {
+		return completedResp
+	}
+
+	keepLoc := assertRedirect(t, completedResp, "/auth/keep-signed-in")
+	_ = completedResp.Body.Close()
+
+	keepPage := loadPageRaw(t, client, keepLoc)
+	if keepPage.StatusCode != http.StatusOK {
+		t.Fatalf("Expected status code 200 on /auth/keep-signed-in, got %d", keepPage.StatusCode)
+	}
+	postResp := submitKeepSignedInAnswer(t, client, keepLoc, keepPage, "no")
+	_ = keepPage.Body.Close()
+
+	completedLoc := assertRedirect(t, postResp, "/auth/completed")
+	_ = postResp.Body.Close()
+
+	return loadPageRaw(t, client, completedLoc)
+}
+
+// loadPage loads targetURL and, when GET /auth/completed pauses for the post-authentication
+// /auth/keep-signed-in question, traverses that step once with No so existing ceremony journeys
+// preserve their explicit hop assertions (#1167). Use loadPageRaw for tests asserting the question,
+// refusals, administrators, SSO or silent flows directly.
+func loadPage(t *testing.T, client *http.Client, targetURL string) *http.Response {
+	t.Helper()
+	resp := loadPageRaw(t, client, targetURL)
+	if parsed, err := url.Parse(targetURL); err == nil && parsed.Path == "/auth/completed" {
+		return completeKeepSignedInNoIfAsked(t, client, resp)
 	}
 	return resp
 }

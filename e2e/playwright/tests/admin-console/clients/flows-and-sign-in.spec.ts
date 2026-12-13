@@ -2,7 +2,7 @@
 // administrative scopes allowance.
 import type { Page } from "@playwright/test";
 import { clientUrl, confirmDialog, enablePasswordGrant, readClientSecret, saveAndExpectSaved } from "../../../lib/admin-console";
-import { openSignIn, submitPassword } from "../../../lib/browser-sign-in";
+import { declineKeepSignedInIfShown, openSignIn, submitPassword } from "../../../lib/browser-sign-in";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 import { solidPng } from "../../../lib/images";
@@ -22,6 +22,8 @@ test("the consent screen shows the client's logo, name, description and website 
   const consentPage = async () => {
     const attempt = await openSignIn(browser, { clientId: client.identifier, scope: "openid" });
     await submitPassword(attempt.page, user.email, user.password);
+    await attempt.page.waitForURL((url) => url.pathname === "/auth/keep-signed-in" || url.pathname === "/auth/consent");
+    await declineKeepSignedInIfShown(attempt.page);
     await expect(attempt.page).toHaveURL(/\/auth\/consent/);
     return attempt;
   };

@@ -23,9 +23,10 @@ func clearRememberedBrowsersTable(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// applyPolicySaveUnderLock models #1168's locked settings save transaction: acquire the exclusive
-// settings row lock, reload settings, apply any section mutation, write settings, and apply the
-// remembered-browser policy transition in the same transaction without taking user locks.
+// applyPolicySaveUnderLock executes #1168's locked settings save transaction: acquire the exclusive
+// settings row lock, reload settings, persist the new policy columns and any additional section
+// mutation, and apply the remembered-browser policy transition in the same transaction without
+// taking user locks.
 func applyPolicySaveUnderLock(ctx context.Context, db data.Database, settingsID int64,
 	oldPolicy, newPolicy rememberedbrowser.Policy, mutateSettings func(*record.Settings)) (rememberedbrowser.PolicyTransitionResult, error) {
 
@@ -42,6 +43,8 @@ func applyPolicySaveUnderLock(ctx context.Context, db data.Database, settingsID 
 		if stored == nil {
 			return errors.New("settings row disappeared")
 		}
+		stored.RememberBrowserEnabled = newPolicy.Enabled
+		stored.RememberBrowserLifetimeDays = newPolicy.LifetimeDays
 		if mutateSettings != nil {
 			mutateSettings(stored)
 		}
@@ -447,6 +450,9 @@ func TestRememberedBrowserPolicy_RollbackAndUnrelatedSettingsSave(t *testing.T) 
 	ctx := context.Background()
 	owner := createEligibleOTPUserOn(t, database)
 	settings := createTestSettings(t)
+	settings.RememberBrowserEnabled = true
+	settings.RememberBrowserLifetimeDays = 30
+	require.NoError(t, database.UpdateSettings(ctx, nil, settings))
 	originalAppName := settings.AppName
 
 	createdAt := time.Date(2026, 7, 1, 8, 15, 22, 987_654_000, time.UTC)
@@ -461,11 +467,17 @@ func TestRememberedBrowserPolicy_RollbackAndUnrelatedSettingsSave(t *testing.T) 
 			require.NoError(t, database.AcquireSettingsRow(ctx, tx, settings.ID))
 			stored, readErr := database.GetSettingsByID(ctx, tx, settings.ID)
 			require.NoError(t, readErr)
+			oldPolicy := rememberedbrowser.Policy{
+				Enabled:      stored.RememberBrowserEnabled,
+				LifetimeDays: stored.RememberBrowserLifetimeDays,
+			}
 			stored.AppName = "RolledBackDisable"
+			stored.RememberBrowserEnabled = false
+			stored.RememberBrowserLifetimeDays = 30
 			require.NoError(t, database.UpdateSettings(ctx, tx, stored))
 
 			res, transErr := rememberedbrowser.ApplyPolicyTransitionTx(ctx, database, tx,
-				rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30},
+				oldPolicy,
 				rememberedbrowser.Policy{Enabled: false, LifetimeDays: 30},
 			)
 			require.NoError(t, transErr)
@@ -477,6 +489,8 @@ func TestRememberedBrowserPolicy_RollbackAndUnrelatedSettingsSave(t *testing.T) 
 		reloadedSettings, reloadErr := database.GetSettingsByID(ctx, nil, settings.ID)
 		require.NoError(t, reloadErr)
 		assert.Equal(t, originalAppName, reloadedSettings.AppName, "settings write must roll back")
+		assert.True(t, reloadedSettings.RememberBrowserEnabled, "policy enabled flag must roll back")
+		assert.Equal(t, 30, reloadedSettings.RememberBrowserLifetimeDays, "policy lifetime must roll back")
 
 		reloadedEntry, entryErr := database.GetRememberedBrowserByID(ctx, nil, entry.ID)
 		require.NoError(t, entryErr)
@@ -489,11 +503,17 @@ func TestRememberedBrowserPolicy_RollbackAndUnrelatedSettingsSave(t *testing.T) 
 			require.NoError(t, database.AcquireSettingsRow(ctx, tx, settings.ID))
 			stored, readErr := database.GetSettingsByID(ctx, tx, settings.ID)
 			require.NoError(t, readErr)
+			oldPolicy := rememberedbrowser.Policy{
+				Enabled:      stored.RememberBrowserEnabled,
+				LifetimeDays: stored.RememberBrowserLifetimeDays,
+			}
 			stored.AppName = "RolledBackShorten"
+			stored.RememberBrowserEnabled = true
+			stored.RememberBrowserLifetimeDays = 1
 			require.NoError(t, database.UpdateSettings(ctx, tx, stored))
 
 			res, transErr := rememberedbrowser.ApplyPolicyTransitionTx(ctx, database, tx,
-				rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30},
+				oldPolicy,
 				rememberedbrowser.Policy{Enabled: true, LifetimeDays: 1},
 			)
 			require.NoError(t, transErr)
@@ -505,6 +525,8 @@ func TestRememberedBrowserPolicy_RollbackAndUnrelatedSettingsSave(t *testing.T) 
 		reloadedSettings, reloadErr := database.GetSettingsByID(ctx, nil, settings.ID)
 		require.NoError(t, reloadErr)
 		assert.Equal(t, originalAppName, reloadedSettings.AppName, "settings write must roll back")
+		assert.True(t, reloadedSettings.RememberBrowserEnabled, "policy enabled flag must roll back")
+		assert.Equal(t, 30, reloadedSettings.RememberBrowserLifetimeDays, "policy lifetime must roll back")
 
 		reloadedEntry, entryErr := database.GetRememberedBrowserByID(ctx, nil, entry.ID)
 		require.NoError(t, entryErr)

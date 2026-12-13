@@ -111,7 +111,7 @@ func TestAuthCompleted_DisabledUserRefusal_CannotBeReplayed(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	resp = loadPage(t, httpClient, completedURL)
+	resp = loadPageRaw(t, httpClient, completedURL)
 	defer func(body io.ReadCloser) { _ = body.Close() }(resp.Body)
 
 	assert.Equal(t, http.StatusFound, resp.StatusCode)
@@ -125,7 +125,7 @@ func TestAuthCompleted_DisabledUserRefusal_CannotBeReplayed(t *testing.T) {
 
 	// The refusal ended the ceremony, so the auth context is gone from the browser and the replay
 	// has nothing to resume: it lands on the account profile instead of refusing a second time.
-	resp = loadPage(t, httpClient, completedURL)
+	resp = loadPageRaw(t, httpClient, completedURL)
 	defer func(body io.ReadCloser) { _ = body.Close() }(resp.Body)
 
 	assert.Equal(t, http.StatusFound, resp.StatusCode)

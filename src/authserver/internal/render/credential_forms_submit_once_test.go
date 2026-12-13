@@ -26,6 +26,7 @@ func TestRender_CredentialFormsAreSentOnce(t *testing.T) {
 		{"auth_otp_enrollment.html", map[string]interface{}{"base64Image": "iVBORw0KGgo=", "secretKey": "JBSWY3DPEHPK3PXP"}},
 		{"auth_otp_recovery_code.html", map[string]interface{}{}},
 		{"auth_recovery_codes.html", map[string]interface{}{"recoveryCodes": []string{"ABCD-EFGH"}}},
+		{"auth_keep_signed_in.html", map[string]interface{}{"ceremonyId": "cer-1", "keepSignedInNote": "note"}},
 	} {
 		t.Run(tc.page, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, "/auth/pwd", nil)

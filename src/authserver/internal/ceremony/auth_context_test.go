@@ -777,6 +777,10 @@ func TestClaimsOTP(t *testing.T) {
 		// a list naming a code across a tab, which LevelClaimsUnnamedFactor reads as one name (#199).
 		{"pwd\totp", true},
 		{"pwd\trecovery_code", true},
+		// The private remembered-browser marker carries zero factor credit and is not a second
+		// factor backed by the authenticator (#1168 decision 8).
+		{oidc.AMRRememberedBrowser, false},
+		{"pwd " + oidc.AMRRememberedBrowser, false},
 	}
 
 	for _, tc := range testCases {
@@ -818,6 +822,12 @@ func TestLevelClaimsUnnamedFactor(t *testing.T) {
 		{record.ACRLevel1, "pwd", false},
 		{record.ACRLevel2Optional, "pwd", false},
 		{record.ACRLevel2Optional, "pwd\totp", false},
+		// remembered_browser contributes zero factor credit: optional may have one factor, while
+		// mandatory still requires a named genuine second factor (#1168 decision 8).
+		{record.ACRLevel2Mandatory, oidc.AMRRememberedBrowser, true},
+		{record.ACRLevel2Mandatory, "pwd " + oidc.AMRRememberedBrowser, true},
+		{record.ACRLevel2Optional, "pwd " + oidc.AMRRememberedBrowser, false},
+		{record.ACRLevel1, "pwd " + oidc.AMRRememberedBrowser, false},
 	}
 
 	for _, tc := range testCases {
@@ -1046,21 +1056,22 @@ func TestRecordPasswordVerified(t *testing.T) {
 	}
 }
 
-// The answer the password page's Keep me signed in box was given is recorded with the password, and
-// replaces whatever an earlier password entry of the ceremony recorded: ticked, unticked, or no box
-// at all, which leaves the ceremony with no answer (#743 decisions 2 and 4).
+// RecordPasswordVerified replaces whatever KeepSignedIn answer an earlier attempt held:
+// production callers pass nil on every fresh password proof so the post-authentication question
+// decides whether to ask (#1167), while non-nil values remain assignable for callers and fixtures
+// representing an older carried answer (#743 decisions 2 and 4).
 func TestRecordPasswordVerified_RecordsTheKeepMeSignedInAnswer(t *testing.T) {
-	ticked, unticked := true, false
+	yes, no := true, false
 	for _, tc := range []struct {
 		name   string
 		answer *bool
 		want   *bool
 	}{
-		{"the box ticked", &ticked, &ticked},
-		{"the box left unticked", &unticked, &unticked},
-		{"no box shown", nil, nil},
+		{"carried Yes", &yes, &yes},
+		{"carried No", &no, &no},
+		{"fresh proof (nil)", nil, nil},
 	} {
-		for _, earlier := range []*bool{nil, &ticked, &unticked} {
+		for _, earlier := range []*bool{nil, &yes, &no} {
 			t.Run(fmt.Sprintf("%s, over %s", tc.name, describeAnswer(earlier)), func(t *testing.T) {
 				ac := &AuthContext{AuthState: AuthStateLevel1Password, KeepSignedIn: earlier}
 
@@ -1072,15 +1083,39 @@ func TestRecordPasswordVerified_RecordsTheKeepMeSignedInAnswer(t *testing.T) {
 	}
 }
 
+// RecordKeepSignedInAnswer is the sole writer of a new affirmative or negative answer on the
+// ceremony and returns AuthState to authentication_completed (#1167 decision 7).
+func TestRecordKeepSignedInAnswer(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		answer bool
+	}{
+		{"yes", true},
+		{"no", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ac := &AuthContext{
+				AuthState: AuthStateRequiresKeepSignedIn,
+			}
+
+			ac.RecordKeepSignedInAnswer(tc.answer)
+
+			require.NotNil(t, ac.KeepSignedIn)
+			assert.Equal(t, tc.answer, *ac.KeepSignedIn)
+			assert.Equal(t, AuthStateAuthenticationCompleted, ac.AuthState)
+		})
+	}
+}
+
 // describeAnswer names a Keep me signed in answer for a subtest.
 func describeAnswer(answer *bool) string {
 	switch {
 	case answer == nil:
 		return "no answer"
 	case *answer:
-		return "a ticked answer"
+		return "Yes"
 	default:
-		return "an unticked answer"
+		return "No"
 	}
 }
 

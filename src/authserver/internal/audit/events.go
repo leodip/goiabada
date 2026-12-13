@@ -223,9 +223,11 @@ const (
 	// even when the saved list is unchanged), or an addition of the admin console's callback by
 	// `recover --register-admin-console-uris` (with client_id and command, emitted only when the
 	// address was missing, #738 decision 6).
-	EventUpdatedRedirectURIs        = "updated_redirect_uris"
-	EventUpdatedClientPermissions   = "updated_client_permissions"
-	EventDeletedClient              = "deleted_client"
+	EventUpdatedRedirectURIs      = "updated_redirect_uris"
+	EventUpdatedClientPermissions = "updated_client_permissions"
+	EventDeletedClient            = "deleted_client"
+	// EventCreatedClient records a client created through POST /api/v1/admin/clients, with
+	// client_id, client_identifier, allow_remembered_browser and logged_in_user (#1168 decision 5).
 	EventCreatedClient              = "created_client"
 	EventDynamicClientRegistration  = "dynamic_client_registration"
 	EventUpdatedResourcePermissions = "updated_resource_permissions"
@@ -283,10 +285,11 @@ const (
 	// Payload: logged_in_user, added_roles, removed_roles (each {id, role_identifier}),
 	// added_groups and removed_groups (each {id, group_identifier}), always non-nil arrays sorted
 	// by identifier ascending.
-	EventUpdatedNewUserDefaults   = "updated_new_user_defaults"
-	EventUpdatedSessionsSettings  = "updated_sessions_settings"
-	EventUpdatedTokensSettings    = "updated_tokens_settings"
-	EventUpdatedTurnstileSettings = "updated_turnstile_settings"
+	EventUpdatedNewUserDefaults         = "updated_new_user_defaults"
+	EventUpdatedSessionsSettings        = "updated_sessions_settings"
+	EventUpdatedRememberBrowserSettings = "updated_remember_browser_settings"
+	EventUpdatedTokensSettings          = "updated_tokens_settings"
+	EventUpdatedTurnstileSettings       = "updated_turnstile_settings"
 	// The brands (#810 decision 5), written by the admin API after each committed change, every
 	// row with brand_id, brand_name and logged_in_user. updated_brand adds the appearance and the
 	// theme it saved. updated_default_brand names the new default as brand_id and brand_name and
@@ -306,10 +309,13 @@ const (
 	// adds edited_fields, which of subject, button_label and body the edit now holds.
 	// reset_email_template is an edit removed, by a reset or by a save whose text is the built-in
 	// one; a reset where there was no edit writes none.
-	EventUpdatedEmailTemplate         = "updated_email_template"
-	EventResetEmailTemplate           = "reset_email_template"
-	EventUpdatedAuditLogsSettings     = "updated_audit_logs_settings"
-	EventUpdatedWebOrigins            = "updated_web_origins"
+	EventUpdatedEmailTemplate     = "updated_email_template"
+	EventResetEmailTemplate       = "reset_email_template"
+	EventUpdatedAuditLogsSettings = "updated_audit_logs_settings"
+	EventUpdatedWebOrigins        = "updated_web_origins"
+	// EventUpdatedClientSettings records a committed general-settings save through
+	// PUT /api/v1/admin/clients/{id}, with client_id, logged_in_user, and old/new maps of
+	// allow_remembered_browser (#1168 decision 5).
 	EventUpdatedClientSettings        = "updated_client_settings"
 	EventUpdatedClientTokens          = "updated_client_tokens"
 	EventUpdatedClientAuthentication  = "updated_client_authentication"
@@ -999,6 +1005,7 @@ var auditEventTypes = []string{
 	EventUpdatedOwnProfilePicture,
 	EventUpdatedPostLogoutRedirectURIs,
 	EventUpdatedRedirectURIs,
+	EventUpdatedRememberBrowserSettings,
 	EventUpdatedResource,
 	EventUpdatedResourcePermissions,
 	EventUpdatedRole,

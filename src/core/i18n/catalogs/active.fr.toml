@@ -107,16 +107,24 @@
 "auth.pwd.forgot_password" = "Mot de passe oublié ?"
 "auth.pwd.no_account_prompt" = "Vous n’avez pas de compte ?"
 "auth.pwd.register_link" = "Créer un compte"
-"auth.pwd.keep_signed_in" = "Rester connecté"
-"auth.pwd.keep_signed_in_note" = "Utilise un cookie dans ce navigateur jusqu’à {{.max}}."
-"auth.pwd.keep_signed_in_duration.day.one" = "{{.count}} jour"
-"auth.pwd.keep_signed_in_duration.day.other" = "{{.count}} jours"
-"auth.pwd.keep_signed_in_duration.hour.one" = "{{.count}} heure"
-"auth.pwd.keep_signed_in_duration.hour.other" = "{{.count}} heures"
-"auth.pwd.keep_signed_in_duration.minute.one" = "{{.count}} minute"
-"auth.pwd.keep_signed_in_duration.minute.other" = "{{.count}} minutes"
-"auth.pwd.keep_signed_in_duration.second.one" = "{{.count}} seconde"
-"auth.pwd.keep_signed_in_duration.second.other" = "{{.count}} secondes"
+
+# --- Stay signed in (auth/keep-signed-in) -----------------------------------
+
+"auth.keep_signed_in.page_title" = "Rester connecté"
+"auth.keep_signed_in.title" = "Rester connecté dans ce navigateur\u00A0?"
+"auth.keep_signed_in.note" = "Choisissez Oui pour rester connecté après avoir fermé le navigateur, jusqu’à {{.max}}. Cela utilise un cookie dans ce navigateur."
+"auth.keep_signed_in.shared_computer_note" = "Sur un ordinateur partagé ou public, choisissez Non."
+"auth.keep_signed_in.yes" = "Oui"
+"auth.keep_signed_in.no" = "Non"
+"auth.keep_signed_in.invalid_answer" = "Impossible de lire votre réponse. Choisissez Oui ou Non pour continuer la connexion."
+"auth.keep_signed_in.duration.day.one" = "{{.count}} jour"
+"auth.keep_signed_in.duration.day.other" = "{{.count}} jours"
+"auth.keep_signed_in.duration.hour.one" = "{{.count}} heure"
+"auth.keep_signed_in.duration.hour.other" = "{{.count}} heures"
+"auth.keep_signed_in.duration.minute.one" = "{{.count}} minute"
+"auth.keep_signed_in.duration.minute.other" = "{{.count}} minutes"
+"auth.keep_signed_in.duration.second.one" = "{{.count}} seconde"
+"auth.keep_signed_in.duration.second.other" = "{{.count}} secondes"
 
 # --- OTP verification (auth/otp) --------------------------------------------
 
@@ -2503,13 +2511,13 @@
 "adminconsole.admin_settings.sessions.keep_signed_in_always" = "Toujours"
 "adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "Chaque utilisateur qui ne détenait aucune permission d’administration lors de sa dernière saisie de mot de passe reste connecté après avoir fermé le navigateur, jusqu’à la fin de la session."
 "adminconsole.admin_settings.sessions.keep_signed_in_ask" = "Laisser chaque utilisateur choisir"
-"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "La page du mot de passe demande à chaque utilisateur, avec une case non cochée, s’il veut rester connecté après avoir fermé le navigateur."
+"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "Après la connexion, il est demandé à chaque utilisateur s’il souhaite rester connecté après avoir fermé le navigateur. Les administrateurs ne sont pas sollicités et sont déconnectés à la fermeture du navigateur."
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "Jamais"
 "adminconsole.admin_settings.sessions.keep_signed_in_never_hint" = "Chaque utilisateur se reconnecte après avoir fermé le navigateur."
 "adminconsole.admin_settings.sessions.field.keep_signed_in_idle_timeout" = "Délai d’inactivité si l’utilisateur reste connecté, en secondes"
-"adminconsole.admin_settings.sessions.keep_signed_in_idle_timeout_tooltip" = "S’applique avec «\u00A0Laisser chaque utilisateur choisir\u00A0» lorsque l’utilisateur coche «\u00A0Rester connecté\u00A0». Termine la session après cette durée sans activité\u00A0; doit être au moins égal au délai d’inactivité."
+"adminconsole.admin_settings.sessions.keep_signed_in_idle_timeout_tooltip" = "S’applique avec «\u00A0Laisser chaque utilisateur choisir\u00A0» lorsque l’utilisateur choisit de rester connecté. Termine la session après cette durée sans activité\u00A0; doit être au moins égal au délai d’inactivité."
 "adminconsole.admin_settings.sessions.field.keep_signed_in_max_lifetime" = "Durée maximale si l’utilisateur reste connecté, en secondes"
-"adminconsole.admin_settings.sessions.keep_signed_in_max_lifetime_tooltip" = "S’applique avec «\u00A0Laisser chaque utilisateur choisir\u00A0» lorsque l’utilisateur coche «\u00A0Rester connecté\u00A0». Termine la session après cette durée depuis sa création, même si elle est utilisée\u00A0; doit être au moins égale à la durée maximale."
+"adminconsole.admin_settings.sessions.keep_signed_in_max_lifetime_tooltip" = "S’applique avec «\u00A0Laisser chaque utilisateur choisir\u00A0» lorsque l’utilisateur choisit de rester connecté. Termine la session après cette durée depuis sa création, même si elle est utilisée\u00A0; doit être au moins égale à la durée maximale."
 
 # --- Admin settings (email, keys, audit logs) -------------------------------
 
@@ -3011,6 +3019,9 @@
 "handler.settings_sessions.keep_signed_in_idle_timeout_above_max_lifetime" = "Le délai d’inactivité en cas de maintien de connexion ne peut pas dépasser la durée maximale en cas de maintien de connexion."
 "handler.settings_sessions.keep_signed_in_idle_timeout_below_regular" = "Le délai d’inactivité en cas de maintien de connexion ne peut pas être inférieur au délai d’inactivité."
 "handler.settings_sessions.keep_signed_in_max_lifetime_below_regular" = "La durée maximale en cas de maintien de connexion ne peut pas être inférieure à la durée maximale."
+"handler.settings_remember_browser.enabled_required" = "Choisissez s’il est permis de mémoriser un navigateur."
+"handler.settings_remember_browser.lifetime_days_required" = "Indiquez pendant combien de jours un navigateur reste mémorisé."
+"handler.settings_remember_browser.lifetime_days_out_of_range" = "La durée de mémorisation d’un navigateur doit être comprise entre {{.min}} et {{.max}} jours."
 
 "handler.settings_tokens.token_expiration_not_positive" = "La durée de validité des tokens doit être supérieure à zéro."
 "handler.settings_tokens.token_expiration_too_large" = "La durée de validité des tokens ne peut pas dépasser {{.max}} secondes."

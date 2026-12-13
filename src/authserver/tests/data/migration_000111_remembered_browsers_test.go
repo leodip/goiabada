@@ -17,17 +17,17 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The two versions migration 000111 sits between on this branch (#1169 decision 1: 000110 is
-// reserved for #1168, so storage is 000111 over the actual predecessor 000109).
+// The two versions migration 000111 sits between: 000110 (#1168) adds the policy columns and
+// 000111 (#1169) adds remembered-browser storage and the session association column.
 const (
-	beforeRememberedBrowsers000111 = 109
+	beforeRememberedBrowsers000111 = 110
 	rememberedBrowsers000111       = 111
 )
 
 // TestMigration000111_RememberedBrowsers exercises migration 000111 (#1169 decision 3) on a
 // populated database across upgrade, downgrade, and re-upgrade on every engine:
 //
-//  1. Before 000111 (at 000109), remembered_browsers does not exist and user_sessions carries no
+//  1. Before 000111 (at 000110), remembered_browsers does not exist and user_sessions carries no
 //     remembered_browser_management_id column. Pre-existing users, sessions, and unrelated rows
 //     (a group) are seeded there.
 //  2. After 000111, remembered_browsers exists with its eleven columns, case-sensitive collations,
@@ -35,7 +35,7 @@ const (
 //     remembered_browser_management_id column with no FK; pre-existing sessions read NULL and
 //     unrelated data is untouched.
 //  3. After writing a remembered_browsers row and associating the pre-existing session with it,
-//     stepping down to 000109 drops remembered_browsers and user_sessions.remembered_browser_management_id
+//     stepping down to 000110 drops remembered_browsers and user_sessions.remembered_browser_management_id
 //     while preserving the pre-existing session and unrelated data.
 //  4. Stepping back up to 000111 rebuilds the exact table and column shape cleanly with existing
 //     sessions still intact (NULL association) and ready for new writes.
@@ -50,18 +50,18 @@ func TestMigration000111_RememberedBrowsers(t *testing.T) {
 	h := newIsolatedDB(t)
 
 	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeRememberedBrowsers000111),
-		"migrate to 000109 on %s", dbType())
+		"migrate to 000110 on %s", dbType())
 
 	beforeTables := listTables(t, h)
 	assert.NotContains(t, beforeTables, "remembered_browsers",
-		"remembered_browsers must not exist at 000109")
+		"remembered_browsers must not exist at 000110")
 	beforeSessions := dumpTable(t, h, "user_sessions")
 	_, hasAssocBefore := schemadump.TableShape(beforeSessions).Column("remembered_browser_management_id")
-	require.Falsef(t, hasAssocBefore, "user_sessions.remembered_browser_management_id must not exist at 000109 on %s", dbType())
+	require.Falsef(t, hasAssocBefore, "user_sessions.remembered_browser_management_id must not exist at 000110 on %s", dbType())
 
-	// Seed a populated database at 000109: a user, an existing session, and an unrelated group.
+	// Seed a populated database at 000110: a user, an existing session, and an unrelated group.
 	userID := seedUser(t, h, userSeed{Enabled: true})
-	existingSessionID, existingSessionIdent := insertSessionAt000109(t, h, userID)
+	existingSessionID, existingSessionIdent := insertSessionAt000110(t, h, userID)
 	groupIdentifier := "grp_" + fake.LetterN(8)
 	groupID := seedGroup(t, h, groupIdentifier, "preserved across 000111 down/up")
 
@@ -104,10 +104,10 @@ func TestMigration000111_RememberedBrowsers(t *testing.T) {
 		return nil
 	}))
 
-	// Downgrade to 000109: remembered_browsers and user_sessions.remembered_browser_management_id
+	// Downgrade to 000110: remembered_browsers and user_sessions.remembered_browser_management_id
 	// are removed while the pre-existing session and unrelated group remain intact.
 	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeRememberedBrowsers000111),
-		"roll back 000111 to 000109 on %s", dbType())
+		"roll back 000111 to 000110 on %s", dbType())
 
 	afterDownTables := listTables(t, h)
 	assert.ElementsMatch(t, beforeTables, afterDownTables,
@@ -274,7 +274,7 @@ func assertUserSessionRememberedBrowserColumnShape000111(t *testing.T, h *isolat
 		"000111 must add only remembered_browser_management_id to user_sessions (no FK, no other change) on %s", engine)
 }
 
-func insertSessionAt000109(t *testing.T, h *isolatedDB, userID int64) (int64, string) {
+func insertSessionAt000110(t *testing.T, h *isolatedDB, userID int64) (int64, string) {
 	t.Helper()
 	const ts = "'2026-01-01 00:00:00'"
 	identifier := fake.UUID()

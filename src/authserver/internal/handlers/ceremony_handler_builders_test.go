@@ -57,6 +57,7 @@ type authorizeGetDeps struct {
 	tokenParser        TokenParser
 	// legalDocuments left out owes nothing.
 	legalDocuments legalDocumentsPort
+	cookieSecure   bool
 }
 
 func buildAuthorizeGet(d authorizeGetDeps) http.HandlerFunc {
@@ -65,7 +66,8 @@ func buildAuthorizeGet(d authorizeGetDeps) http.HandlerFunc {
 		responder, d.pageRenderer, d.ceremonyStore,
 		authflow.NewAuthorization(d.database, d.userSessionManager, d.authorizeValidator, d.tokenParser,
 			responder, d.auditLogger,
-			authflow.NewSilentAuthentication(d.database, d.userSessionManager, d.permissionChecker, d.auditLogger, legalDocumentsOrNone(d.legalDocuments))))
+			authflow.NewSilentAuthentication(d.database, d.userSessionManager, d.permissionChecker, d.auditLogger, legalDocumentsOrNone(d.legalDocuments)),
+			d.cookieSecure))
 }
 
 type authorizePostDeps struct {
@@ -221,6 +223,30 @@ func buildAuthRecoveryCodesPost(d authRecoveryCodesPostDeps) http.HandlerFunc {
 		testClientErrorResponder(d.database, d.pageRenderer, d.templateFS),
 		d.pageRenderer, d.ceremonyStore,
 		authflow.NewRecoveryCodesContinuation(d.database, d.userSessionManager, d.auditLogger).WithNow(d.now))
+}
+
+type authKeepSignedInDeps struct {
+	pageRenderer       PageRenderer
+	ceremonyStore      CeremonyStore
+	userSessionManager UserSessionManager
+	database           *datamocks.Database
+	templateFS         fs.FS
+	auditLogger        AuditLogger
+	now                func() time.Time
+}
+
+func buildAuthKeepSignedInGet(d authKeepSignedInDeps) http.HandlerFunc {
+	return HandleAuthKeepSignedInGet(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
+		testClientErrorResponder(d.database, d.pageRenderer, d.templateFS),
+		d.pageRenderer, d.ceremonyStore,
+		authflow.NewKeepSignedInPrompt(d.database, d.userSessionManager, d.auditLogger).WithNow(d.now))
+}
+
+func buildAuthKeepSignedInPost(d authKeepSignedInDeps) http.HandlerFunc {
+	return HandleAuthKeepSignedInPost(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
+		testClientErrorResponder(d.database, d.pageRenderer, d.templateFS),
+		d.pageRenderer, d.ceremonyStore,
+		authflow.NewKeepSignedInSubmission(d.database, d.userSessionManager, d.auditLogger).WithNow(d.now))
 }
 
 type authCompletedGetDeps struct {
