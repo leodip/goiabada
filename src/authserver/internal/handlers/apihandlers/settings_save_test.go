@@ -67,7 +67,7 @@ type settingsSectionSave struct {
 	name    string
 	path    string
 	body    func(t *testing.T) string
-	handler func(database settingsSaveDatabase, auditLogger AuditLogger) http.Handler
+	handler func(database settingsRememberBrowserDatabase, auditLogger AuditLogger) http.Handler
 	owns    []string
 }
 
@@ -80,7 +80,7 @@ func settingsSectionSaves() []settingsSectionSave {
 				return `{"appName":"Mine","issuer":"https://before.example","passwordPolicy":"medium",` +
 					`"selfRegistrationEnabled":false,"pkceRequired":false,"accountDeletionEnabled":false}`
 			},
-			handler: func(database settingsSaveDatabase, auditLogger AuditLogger) http.Handler {
+			handler: func(database settingsRememberBrowserDatabase, auditLogger AuditLogger) http.Handler {
 				return HandleSettingsGeneralPut(database, auditLogger, "http://localhost:9090")
 			},
 			owns: []string{"AppName", "Issuer", "SelfRegistrationEnabled", "SelfRegistrationRequiresEmailVerification",
@@ -91,7 +91,7 @@ func settingsSectionSaves() []settingsSectionSave {
 			name: "email, enabled",
 			path: "/api/v1/admin/settings/email",
 			body: func(t *testing.T) string { return emailSettingsBody(t, true, listeningSMTPPort(t)) },
-			handler: func(database settingsSaveDatabase, auditLogger AuditLogger) http.Handler {
+			handler: func(database settingsRememberBrowserDatabase, auditLogger AuditLogger) http.Handler {
 				return HandleSettingsEmailPut(database, accountvalidation.NewEmailValidator(nil), auditLogger, testDataCipher)
 			},
 			owns: emailSectionColumns,
@@ -100,7 +100,7 @@ func settingsSectionSaves() []settingsSectionSave {
 			name: "email, disabled",
 			path: "/api/v1/admin/settings/email",
 			body: func(t *testing.T) string { return emailSettingsBody(t, false, 0) },
-			handler: func(database settingsSaveDatabase, auditLogger AuditLogger) http.Handler {
+			handler: func(database settingsRememberBrowserDatabase, auditLogger AuditLogger) http.Handler {
 				return HandleSettingsEmailPut(database, accountvalidation.NewEmailValidator(nil), auditLogger, testDataCipher)
 			},
 			owns: emailSectionColumns,
@@ -111,7 +111,7 @@ func settingsSectionSaves() []settingsSectionSave {
 			body: func(*testing.T) string {
 				return `{"userSessionIdleTimeoutInSeconds":3000,"userSessionMaxLifetimeInSeconds":86000,"maxUserSessionsPerUser":7,"keepSignedIn":"always","keepSignedInIdleTimeoutInSeconds":604800,"keepSignedInMaxLifetimeInSeconds":2592000}`
 			},
-			handler: func(database settingsSaveDatabase, auditLogger AuditLogger) http.Handler {
+			handler: func(database settingsRememberBrowserDatabase, auditLogger AuditLogger) http.Handler {
 				return HandleSettingsSessionsPut(database, auditLogger)
 			},
 			owns: []string{"UserSessionIdleTimeoutInSeconds", "UserSessionMaxLifetimeInSeconds", "MaxUserSessionsPerUser",
@@ -123,7 +123,7 @@ func settingsSectionSaves() []settingsSectionSave {
 			body: func(*testing.T) string {
 				return `{"enabled":true,"lifetimeDays":60}`
 			},
-			handler: func(database settingsSaveDatabase, auditLogger AuditLogger) http.Handler {
+			handler: func(database settingsRememberBrowserDatabase, auditLogger AuditLogger) http.Handler {
 				return HandleSettingsRememberBrowserPut(database, auditLogger)
 			},
 			owns: []string{"RememberBrowserEnabled", "RememberBrowserLifetimeDays"},
@@ -136,7 +136,7 @@ func settingsSectionSaves() []settingsSectionSave {
 					`"refreshTokenOfflineMaxLifetimeInSeconds":9000,"includeOpenIDConnectClaimsInAccessToken":false,` +
 					`"includeOpenIDConnectClaimsInIdToken":false}`
 			},
-			handler: func(database settingsSaveDatabase, auditLogger AuditLogger) http.Handler {
+			handler: func(database settingsRememberBrowserDatabase, auditLogger AuditLogger) http.Handler {
 				return HandleSettingsTokensPut(database, auditLogger)
 			},
 			owns: []string{"TokenExpirationInSeconds", "RefreshTokenOfflineIdleTimeoutInSeconds",
@@ -149,7 +149,7 @@ func settingsSectionSaves() []settingsSectionSave {
 			body: func(*testing.T) string {
 				return `{"auditLogsInConsoleEnabled":false,"auditLogsInDatabaseEnabled":false,"auditLogRetentionDays":12}`
 			},
-			handler: func(database settingsSaveDatabase, auditLogger AuditLogger) http.Handler {
+			handler: func(database settingsRememberBrowserDatabase, auditLogger AuditLogger) http.Handler {
 				return HandleSettingsAuditLogsPut(database, auditLogger)
 			},
 			owns: []string{"AuditLogsInConsoleEnabled", "AuditLogsInDatabaseEnabled", "AuditLogRetentionDays"},
@@ -160,7 +160,7 @@ func settingsSectionSaves() []settingsSectionSave {
 			body: func(*testing.T) string {
 				return `{"turnstileEnabled":true,"turnstileSiteKey":"saved-site-key","turnstileSecretKey":"saved-secret-key"}`
 			},
-			handler: func(database settingsSaveDatabase, auditLogger AuditLogger) http.Handler {
+			handler: func(database settingsRememberBrowserDatabase, auditLogger AuditLogger) http.Handler {
 				return HandleSettingsTurnstilePut(database, auditLogger, testDataCipher, acceptingSecretKeyChecker())
 			},
 			owns: []string{"TurnstileEnabled", "TurnstileSiteKey", "TurnstileSecretKeyEncrypted"},
@@ -257,7 +257,7 @@ func settingsSavedMeanwhile() record.Settings {
 
 // serveSectionSave runs one section's save as an authserver:manage caller whose request loaded
 // loaded.
-func serveSectionSave(save settingsSectionSave, database settingsSaveDatabase, auditLogger AuditLogger,
+func serveSectionSave(save settingsSectionSave, database settingsRememberBrowserDatabase, auditLogger AuditLogger,
 	body string, loaded record.Settings) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(http.MethodPut, save.path, strings.NewReader(body))
 	r = r.WithContext(reqctx.WithSettings(r.Context(), &loaded))
@@ -421,7 +421,7 @@ func TestSettingsTurnstilePut_AKeptSecretKeyIsTheOneTheSiteKeyCheckRead(t *testi
 	save := settingsSectionSave{
 		name: "turnstile, keeping the secret key",
 		path: "/api/v1/admin/settings/turnstile",
-		handler: func(database settingsSaveDatabase, auditLogger AuditLogger) http.Handler {
+		handler: func(database settingsRememberBrowserDatabase, auditLogger AuditLogger) http.Handler {
 			return HandleSettingsTurnstilePut(database, auditLogger, testDataCipher, acceptingSecretKeyChecker())
 		},
 	}
@@ -478,6 +478,14 @@ func (s *lockingSettingsStore) UpdateSettings(_ context.Context, _ *sql.Tx, sett
 	defer s.mu.Unlock()
 	s.row = *settings
 	return nil
+}
+
+func (s *lockingSettingsStore) DeleteAllRememberedBrowsers(context.Context, *sql.Tx) (int64, error) {
+	return 0, nil
+}
+
+func (s *lockingSettingsStore) CapRememberedBrowserExpiries(context.Context, *sql.Tx, int) (int64, error) {
+	return 0, nil
 }
 
 // Saves of different sections whose requests all loaded the row before any of them wrote, run at

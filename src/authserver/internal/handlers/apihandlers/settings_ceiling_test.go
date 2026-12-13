@@ -276,7 +276,10 @@ func TestSettingsCeiling_ManageSettingsKeepsTheOtherSettings(t *testing.T) {
 
 		body := `{"enabled":false,"lifetimeDays":14}`
 		r := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings/remember-browser", strings.NewReader(body))
-		r = r.WithContext(reqctx.WithSettings(r.Context(), &record.Settings{}))
+		r = r.WithContext(reqctx.WithSettings(r.Context(), &record.Settings{
+			RememberBrowserEnabled:      false,
+			RememberBrowserLifetimeDays: 30,
+		}))
 		r = setTokenContextWithClaims(r, map[string]interface{}{"scope": "authserver:manage-settings", "sub": grantCaller})
 		rr := httptest.NewRecorder()
 		HandleSettingsRememberBrowserPut(database, auditLogger).ServeHTTP(rr, r)

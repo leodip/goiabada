@@ -61,6 +61,18 @@ type UserSession struct {
 	// it. It is written on insert and afterwards only by
 	// PromoteUserSessionOTPConfigGeneration.
 	OTPConfigGeneration int64 `db:"otp_config_generation" fieldtag:"dont-update"`
+	// RememberedBrowserManagementID records the opaque 32-character management ID snapshot of the
+	// remembered_browsers entry associated with this session, or NULL when none is associated
+	// (#1169 decision 3). It is a non-cascading snapshot with no foreign key: a dangling reference
+	// grants nothing and can remain until cleared or the session ends.
+	//
+	// Tagged dont-update for the same reason AuthStateGeneration and OTPConfigGeneration are:
+	// BumpUserSession writes the whole row on every request, so generic UpdateUserSession leaves
+	// it untouched. It is written on insert and afterwards only by the narrow owner-scoped
+	// SetUserSessionRememberedBrowserManagementID and
+	// ClearUserSessionRememberedBrowserManagementID writers inside a transaction. Never expose
+	// this field in API responses, exports, or audit logs.
+	RememberedBrowserManagementID sql.NullString `db:"remembered_browser_management_id" fieldtag:"dont-update"`
 	// UserID is the session's owner, written on insert and never changed: no code path
 	// reassigns a session to another user, and the cross-user handover at /auth/completed
 	// ends the old session and starts a new one rather than moving it.

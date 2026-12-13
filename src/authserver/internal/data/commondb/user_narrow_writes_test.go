@@ -587,7 +587,7 @@ func renderValue(v driver.Value, started time.Time) string {
 		if !started.IsZero() && v.Equal(started) {
 			return "<now>"
 		}
-		return v.UTC().Format(time.RFC3339)
+		return v.UTC().Format(time.RFC3339Nano)
 	default:
 		return fmt.Sprintf("<%T %v>", v, v)
 	}

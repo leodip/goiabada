@@ -1257,17 +1257,21 @@ columns are `dont-update` (#242).
 - The session then holds this sign-in's ACR, AMR and auth time; its ACR can be lower than before
   when the new target is lower.
 
-### Remembered-browser policy (dormant, #1168)
-Live sign-in screens, session reuse and issued tokens stay unchanged in #1168: no checkbox, cookie,
-skip or `remembered_browser` claim is active yet. Entry storage, revocation, sensitive-action
-protection, active skips and console UI belong to #1169–#1173. The stored policy, authorization
-ceiling, shared eligibility decision and private AMR marker are separated from current live
-behavior below:
+## Remembered browser
 
+Live sign-in screens, session reuse, management routes, and issued tokens stay unchanged across
+#1168 and #1169: no checkbox, cookie issuance, skip, or `remembered_browser` claim is active yet.
+User management routes and audit events, sensitive-action protection, live sign-in wiring, and
+console UI belong to #1170–#1173. Below are the stored policy and side-effect-free decision (#1168)
+alongside the HTTPS cookie adapter and storage/revocation/confirmation operations (#1169).
+
+### Policy, authorization ceiling, and eligibility (#1168)
 - **Stored policy and registration defaults:** `Settings.RememberBrowserEnabled` (default `true`,
   backfilled on migration 000110) and `Settings.RememberBrowserLifetimeDays` (default `30`, valid
   inclusive range 1–90 whole days even while disabled) govern the deployment via `GET`/`PUT
-  /api/v1/admin/settings/remember-browser`. `Client.AllowRememberedBrowser` defaults to `false` on
+  /api/v1/admin/settings/remember-browser`, which executes `rememberedbrowser.ApplyPolicyTransitionTx`
+  in the same `AcquireSettingsRow` transaction so disabling deletes all stored entries and shortening
+  caps surviving deadlines atomically. `Client.AllowRememberedBrowser` defaults to `false` on
   upgrade (including the admin console), `true` on fresh bootstrap for the admin console and on
   Admin API client creation unless explicitly `false`, and always `false` on Dynamic Client
   Registration (unsupported opt-in metadata is ignored and the choice is never advertised, RFC 7591
@@ -1337,6 +1341,211 @@ behavior below:
   (documented as a private value despite OIDC Core 1.0 section 2's registered-value recommendation,
   because the IANA AMR registry has no exact marker and RFC 8176 sections 2–3 distinguish policy
   satisfied from methods used).
+
+### Cookie adapter and HTTPS trust boundary
+- **Public HTTPS boundary**: `handlers.NewRememberedBrowserCookie(secure)` takes the configured
+  public HTTPS boundary from `AuthServerConfig.IsCookieSecure()` (`https://` public base URL),
+  including deployments where a trusted reverse proxy terminates TLS and forwards plain HTTP to
+  the auth server backend. When `secure` is false (plain public HTTP), `Read`, `Issue` and `Clear`
+  do nothing regardless of `X-Forwarded-Proto`, `Forwarded`, `r.TLS` or `r.URL.Scheme` (#1169
+  decision 2).
+- **Protected backend and dedicated hostname**: because TLS termination may sit at a reverse proxy,
+  the plain-HTTP hop between the proxy and the auth server must remain on a protected private
+  network that untrusted callers cannot reach directly. Deploy the auth server on a dedicated
+  trusted hostname: the `__Host-` prefix binds the cookie to one host with `Path=/`, `Secure` and
+  no `Domain`, preventing sibling subdomains from planting or reading it, but HTTP cookies do not
+  isolate ports or separate applications sharing the same hostname (RFC 6265 section 8.5).
+- **Strict wire parsing**: `Read` scans every `Cookie` header field on the request (splitting on
+  `;` without Go's `net/http` quote-stripping or invalid-octet dropping) for exactly one
+  case-sensitive `__Host-authserver_remembered` entry holding 64 unquoted lowercase hex characters
+  encoding 32 random bytes (`rememberedbrowser.ParseSecret`). Unrelated cookie names (including
+  bare `authserver_remembered` and wrong-case spellings) are ignored, while malformed attempts at
+  `__Host-authserver_remembered` (including missing `=`, padded names/values, quoted values, and
+  invalid octets) count toward the occurrence total so a malformed duplicate beside a valid value
+  in either order is refused (RFC 6265 section 4.2.2). Missing, malformed, and duplicate (even
+  identical) values return no secret; `Read` takes no response writer and never mints, writes, or
+  clears a cookie. Interpretation of a syntactically valid token belongs to storage.
+- **Transient secrets, deadline-bound issue, and explicit clear**: `rememberedbrowser.Secret` and
+  `rememberedbrowser.IssuedCookie` keep raw secret text inside unexported closures, redact to
+  `[redacted]` across formatting and `slog`, and fail closed (`ErrSecretNotSerializable`) on text,
+  JSON, and gob marshaling. `MintIssuedCookie` mints a fresh independent 32-byte secret bound to a
+  UTC deadline; `Issue` consumes the candidate once (`TakeForHeader`), emits one `Set-Cookie` with
+  `Path=/`, `Secure`, `HttpOnly`, `SameSite=Lax`, no `Domain`, and positive `Max-Age` in whole
+  seconds remaining to the committed deadline (truncated down, e.g. `2592000` for 30 full days),
+  and emits nothing (discarding the candidate) when `secure` is false or less than one second
+  remains. `Clear` alone removes the cookie on configured HTTPS deployments, sending an empty value
+  with matching scope and flags and `Expires=Thu, 01 Jan 1970 00:00:00 GMT`, omitting `Max-Age`
+  (RFC 6265 sections 4.1.1–4.1.2).
+
+### Eligibility, lock acquisition, listing, and revocation
+- **Policy and deadline enforcement**: Storage operations in `internal/rememberedbrowser` take an
+  explicit trusted `rememberedbrowser.Policy` (populated from `Settings.RememberBrowserEnabled` and
+  `Settings.RememberBrowserLifetimeDays`) whose lifetime must lie within 1–90 elapsed 24-hour days
+  (`ErrInvalidPolicy` otherwise, including zero-value policies). Deadlines are enforced on the
+  server at UTC microsecond precision against the earlier of the stored `expires_at` and
+  `created_at + policy.LifetimeDays * 24h`, and equality with the deadline is expired (#1169
+  decision 4).
+- **Account and authenticator eligibility**: `IsUserEligible` and `EvaluateEntryActive` require an
+  enabled account, an enrolled TOTP authenticator (`OTPEnabled`) with a non-empty
+  `OTPSecretEncrypted`, no consecutive-failure lockout (`!user.OTPAuthenticatorDisabled()`, because
+  `OTPEnabled` remains true while an authenticator is locked out), and exact matches on both
+  `AuthStateGeneration` and `OTPConfigGeneration`. Password changes and resets, account disable,
+  user-wide revocation, and authenticator removal or replacement invalidate existing entries
+  through the existing generation writers without modifying those writers; account deletion
+  cascades rows immediately; logout and ending a single session leave entries intact (#1169
+  decision 4).
+- **Ordered lock acquisition**: Participating caller-owned transactions take only needed locks in
+  this order (#1169 decisions 7 and 10): existing administrator permission lock when applicable
+  (`AcquireManagePermissionRow`) → involved users in ascending ID order (`GetUserByIDForUpdate`) →
+  settings (`GetSettingsByIDForShare`) → client (`GetClientByIDForPolicyShare`) → exact entry or
+  owner set → replaced or reused session (`AcquireUserSessionRow`). `AcquireLocksTx` implements the
+  users → settings → client phase inside the caller's transaction: it sorts and deduplicates
+  involved user IDs ascending, locks the signing-in user even when `OTPClaim.Claimed` is false,
+  rechecks a claimed `OTPClaim` against the locked user row (returning
+  `otpcredential.ErrAuthenticatorRemoved` before locking settings or client when stale), leaves
+  `settings.updated_at` and `clients.updated_at` untouched, and uses current locking reads across
+  waits so callers can sample time and evaluate final conditions after waits without reading a
+  stale MySQL snapshot. Ordinary code issuance continues using `GetClientByIDForShare` (`FOR KEY
+  SHARE` on PostgreSQL) unchanged.
+- **Owner-scoped active listing**: `ListActiveEntries` and `ListActiveEntriesTx` lock the owner
+  (and optional settings row) and owner entry set (`GetRememberedBrowsersByUserIDForUpdate`),
+  sample `ListRequest.Now` once per attempt after those locking reads return, ignore individual
+  client preferences, filter to currently active entries under current user state, policy, and that
+  post-wait instant, preserve newest-creation then highest-numeric-key order, and project only safe
+  metadata (`ManagementID`, `BrowserName`, `BrowserOS`, `CreatedAt`, `LastUsedAt` with `nil` for
+  never used, and effective `ExpiresAt`) (#1169 decision 7). When `SettingsID > 0`, both entry
+  points derive and validate the enabled flag and lifetime cap from the locked settings row rather
+  than short-circuiting on a stale `ListRequest.Policy`.
+- **Idempotent owner revocation and safe outcomes**: `ForgetOne`/`ForgetOneTx` and
+  `ForgetAll`/`ForgetAllTx` acquire the owner lock (`GetUserByIDForUpdate`) and physically delete
+  matching rows — active and stale alike — without terminating or modifying any user session.
+  Malformed management IDs are rejected before database queries and return the identical zero
+  no-change `ForgetOneResult{}` as missing, foreign, and repeated IDs so cross-account facts stay
+  isolated. Only effective committed changes populate `ChangeReason` (`forgotten` or
+  `forgotten_all`) alongside `ManagementID` or `ForgottenCount`; owned-transaction wrappers rebuild
+  attempt-local state inside `RunInTransaction` and return results only after commit so callers in
+  #1170 can emit trusted audit events (#1169 decision 7).
+
+### Opt-in confirmation, predecessor rotation, and #1172 composition
+- **Pre-transaction predecessor hint**: Before opening the binding transaction, callers pass any
+  parsed cookie secret to `rememberedbrowser.DiscoverPredecessorHint`, which looks up the digest
+  read-only and returns an opaque, redacted, non-serializable `PredecessorHint` only when a row is
+  currently active for its owner. Absent, malformed, duplicate, unknown, expired, or stale inputs
+  return an unrecognized hint so a fresh eligible opt-in mints independently without adopting the
+  supplied secret or guessing what to delete (#1169 decisions 5 and 7).
+- **How #1172 locks both owners in order and preserves the OTP recheck before mutation**: At the
+  start of every participating opt-in transaction attempt (before ordinary reads, entry mutations,
+  or session locks), #1172 calls `rememberedbrowser.AcquireLocksTx` with
+  `UserIDs: hint.LockUserIDs(signingInUserID)`, `SettingsID`, `ClientID`, `OTPClaimUserID`, and
+  `OTPClaim` (#1169 decisions 7 and 10). `LockUserIDs` returns `[signingInUserID]` when no
+  predecessor is recognized or the predecessor belongs to the same user, and the two distinct owner
+  IDs sorted ascending for cross-account replacement. `AcquireLocksTx` locks every involved user
+  row (`GetUserByIDForUpdate`) in ascending ID order first, immediately rechecks `OTPClaim` against
+  the locked signing-in user row (returning `otpcredential.ErrAuthenticatorRemoved` before taking
+  settings/client locks or mutating any remembered-browser or session row when the authenticator
+  was removed or replaced), and then takes non-mutating shared locks on settings and client
+  (`GetSettingsByIDForShare`, `GetClientByIDForPolicyShare`). Next, still before any replaced or
+  reused session lock (`AcquireUserSessionRow`), #1172 calls `rememberedbrowser.AcquireOptInEntriesTx`
+  to lock any recognized predecessor row (`GetRememberedBrowserBySecretHashForUpdate`) and the new
+  owner's rows (`GetRememberedBrowsersByUserIDForUpdate`), then acquires any replaced or reused
+  session lock. After all waits pass, #1172 samples the current clock once and calls
+  `ConfirmOptInTx` followed by the caller's session write in the same transaction so predecessor
+  rotation, stale pruning, cap eviction, entry insertion, and session binding commit or roll back
+  atomically.
+- **Trusted proof, ceilings, rotation, and account cap**: `ConfirmOptInTx` derives the current
+  deployment policy (enabled flag and validated 1–90 day lifetime) from `locks.Settings` and client
+  permission from `locks.Client.AllowRememberedBrowser` (requiring both locked rows and treating
+  `OptInRequest.Policy` and `OptInRequest.ClientAllowed` only as further restrictions). It accepts
+  only an explicit opt-in (`CreationProof.ExplicitOptIn`) from an active completing ceremony
+  (`CeremonyActive`) with fresh password-then-existing-TOTP proof
+  (`ProofKindPasswordAndExistingTOTP`, `!OTPSetupRequired`, non-zero timestamps with
+  `OTPVerifiedAt >= PasswordVerifiedAt` and `PasswordVerifiedAt` within `ceremony.PasswordProofMaxAge`
+  of post-wait `Now`), matching `AuthStateGeneration` and `OTPConfigGeneration`, eligible locked
+  user, enabled policy, allowed client, and valid 1–90 day frozen and accepted lifetime ceilings. Missing evidence, abandoned/stale/superseded ceremonies,
+  recovery, enrollment, prior-skip, and session-only proofs, client refusals, and ordinary
+  non-opt-in sign-ins return `OptInResult{Created: false}` with zero writes, leaving any foreign
+  entry intact. When a recognized predecessor hint is present, `ConfirmOptInTx` revalidates its
+  exact digest, `ManagementID`, `UserID`, and live active eligibility from the `LockedOptInEntries`
+  snapshot against the post-wait clock before mutating any row: if the candidate disappeared,
+  changed identity, or ceased to qualify (including expiring during a lock wait), it declines
+  remembering cleanly with zero deletes, zero inserts, and no cookie (leaving the genuine OTP
+  sign-in intact, never chasing a successor or disclosing the earlier owner). Before making any
+  mutation, it calculates stale pruning, cap eviction (`created_at ASC`, then `id ASC`, never
+  `last_used_at`, leaving at most `MaxActiveEntriesPerUser` (10) active rows including the new
+  one), and the new deadline (`min(frozenDays, acceptedDays, currentPolicyDays)`), then deletes the
+  validated predecessor first (freeing a same-owner slot), prunes stale rows, evicts excess active
+  rows, inserts the new row with a fresh independent secret and management ID, and reports only
+  committed replacements (`ChangeReasonReplaced`) and evictions (`ChangeReasonEvicted`) in
+  `AuditRemovals` for trusted server-side audit logging without exposing cross-account facts to
+  callers (#1169 decisions 4–7).
+- **Publication after browser save and post-commit compensation**: Callers discard any attempt-local
+  `OptInResult` (`Discard`) on deadlock retries, rollbacks, or failed/uncertain commits so no
+  uncommitted secret can be emitted. Only after the binding transaction commits does the response
+  boundary call `RememberedBrowserCookie.PublishOptIn`: when sign-in and browser save both succeed,
+  it emits one `Set-Cookie` once via `Issue`; on a known post-commit browser save or sign-in
+  failure, it emits no header, discards the transient candidate so the unissued secret remains
+  inaccessible even if cleanup fails, and runs `rememberedbrowser.CleanupUnissuedEntry` under the
+  owner's lock to delete only that exact unissued row while leaving previously committed
+  replacements and evictions effective (#1169 decision 6).
+
+### Skip selection, locked confirmation, reuse matching, and #1172 session-binding contract
+- **Read-only selection returning an opaque, non-authorizing reference**: After verifying the
+  owner's password, callers pass the known owner ID, presented cookie secret, policy, client
+  permission, and `SkipProof` (`SkipPurposeOptionalTOTPSignIn`, `CeremonyActive`, non-zero
+  `PasswordVerifiedAt`, `!OTPSetupRequired`, and captured generations) to
+  `rememberedbrowser.SelectSkipCandidate`. No cookie identifies a user to sign in (`UserID <= 0` is
+  refused). Selection reads `remembered_browsers` and `users` without taking locks or writing
+  `last_used_at` and returns an opaque, redacted `SkipReference` carrying no secret or digest
+  (JSON-serializable for server-side ceremony persistence, failing closed on missing or invalid
+  fields). Lookup errors propagate with an unselected reference and never authorize a skip (#1169
+  decision 6).
+- **How #1172 composes participating `StartNewUserSession` and `bindUserSession` attempts**: Today
+  both `StartNewUserSession` and `bindUserSession` start each transaction attempt with
+  `OTPClaim.Recheck` (which locks and reads one user only when `OTPClaim.Claimed` is true and takes
+  no user lock otherwise), followed by `AcquireUserSessionRow` on any replaced or reused session.
+  Appending remembered-browser checks after that could take locks out of order or evaluate against
+  an early MySQL snapshot. For every participating attempt in both paths (#1169 decisions 7 and 10),
+  #1172 begins the attempt — before any ordinary read or `AcquireUserSessionRow` — with:
+  1. `rememberedbrowser.AcquireLocksTx` locking the signing-in user (`GetUserByIDForUpdate`) even
+     when `OTPClaim.Claimed` is false (or both involved owners in ascending ID order for
+     cross-account opt-in replacement), rechecking any claimed `OTPClaim` against the locked user
+     row before proceeding, then taking non-mutating shared locks on settings and client
+     (`GetSettingsByIDForShare`, `GetClientByIDForPolicyShare`);
+  2. `rememberedbrowser.AcquireEntryLockTx` locking the exact `remembered_browsers` row via
+     `GetRememberedBrowserBySecretHashForUpdate` so the entry lock precedes any session lock and
+     reads current committed state across waits;
+  3. any replaced or reused session lock (`AcquireUserSessionRow`), session read, ownership check,
+     and `staleAuthentication` check;
+  4. sampling the current clock after all waits have passed (including any replaced or reused
+     session lock wait) and running `ConfirmNewSkipTx` or `ConfirmSkipReuseTx` under those locks,
+     committing or rolling back the session write and association together.
+- **Locked confirmation, exact session binding, and reuse matching**: `ConfirmNewSkipTx` and
+  `ConfirmSkipReuseTx` both require `locks.Settings` and `locks.Client`, deriving the current
+  deployment policy (enabled flag and validated 1–90 day lifetime cap) from `locks.Settings` and
+  client permission from `locks.Client.AllowRememberedBrowser` while keeping request-level `Policy`
+  and `ClientAllowed` only as further restrictions. `ConfirmNewSkipTx` requires this ceremony's
+  fresh password proof (within `ceremony.PasswordProofMaxAge` of post-wait `Now`), approved purpose,
+  active ceremony, enabled policy, allowed client, current generations, the matching live
+  `SkipReference`, and the same entry and presented cookie again under lock, and returns
+  `NewSkipResult` without mutating `remembered_browsers`, crediting OTP, or touching OTP counters.
+  New sessions stamp `NewSkipResult.SessionManagementID()` at `CreateUserSession`; existing sessions
+  bind under their owned lock via `BindSessionAssociationTx` (or clear via
+  `ClearSessionAssociationTx`), which refuses stale (`SessionStale`, generation mismatch, or expired
+  under `locks.Settings`), foreign, or disabled accounts without writing and rolls back atomically
+  with the caller's transaction. `ConfirmSkipReuseTx` requires a live, owned, non-stale session
+  marked with a canonical `RememberedBrowserManagementID`, the matching live owned entry and
+  presented cookie, current user and session generations, enabled policy, allowed client, and reuse
+  permission (`ReuseAllowed`); unmarked, mismatched, and dangling associations fail closed without
+  terminating or modifying the session (#1169 decisions 3 and 6).
+- **Monotonic post-save last use**: Only `ConfirmNewSkipTx` produces a `PendingLastUse` carrying
+  the confirmed skip instant; creation, selection, refusal, abandonment, and SSO reuse never do.
+  Callers discard attempt-local `NewSkipResult` on retries, rollbacks, or failed/uncertain commits,
+  and invoke `PublishSkipLastUse` only after both the binding transaction commits and the browser
+  session save succeeds. `PublishSkipLastUse` runs `RecordLastUsedTx` in a separate transaction
+  scoped to `(userID, managementID)` that monotonically advances `last_used_at` without regressing
+  on out-of-order reports, extending `expires_at`, or resurrecting a forgotten row, and returns any
+  bookkeeping error so the caller can report it without undoing completed sign-in or granting
+  authority (#1169 decision 6).
 
 ## Rate limiting
 

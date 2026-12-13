@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/record"
 )
 
@@ -157,6 +158,12 @@ func TestGetSettingsByID(t *testing.T) {
 }
 
 func createTestSettings(t *testing.T) *record.Settings {
+	t.Helper()
+	return createTestSettingsOn(t, database)
+}
+
+func createTestSettingsOn(t *testing.T, db data.Database) *record.Settings {
+	t.Helper()
 	settings := &record.Settings{
 		AppName:                 "TestApp",
 		Issuer:                  "https://test.com",
@@ -194,7 +201,7 @@ func createTestSettings(t *testing.T) *record.Settings {
 		ImplicitFlowEnabled:                       true,
 		ResourceOwnerPasswordCredentialsEnabled:   true,
 	}
-	err := database.CreateSettings(context.Background(), nil, settings)
+	err := db.CreateSettings(context.Background(), nil, settings)
 	if err != nil {
 		t.Fatalf("Failed to create test settings: %v", err)
 	}

@@ -2,12 +2,17 @@ package integration
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/stretchr/testify/assert"
@@ -156,4 +161,128 @@ func TestAPISettingsRememberBrowser_AuthorizationAndScopeBoundaries(t *testing.T
 		defer func() { _ = getResp.Body.Close() }()
 		require.Equal(t, http.StatusOK, getResp.StatusCode)
 	})
+}
+
+// PUT /api/v1/admin/settings/remember-browser enlists rememberedbrowser.ApplyPolicyTransitionTx in
+// the same AcquireSettingsRow transaction: shortening permanently caps surviving entries without
+// extending earlier deadlines, increasing cannot extend or revive them, and switching off deletes
+// all remembered_browsers rows while preserving associated user_sessions (#1168, #1169 decision 4).
+func TestAPISettingsRememberBrowser_PolicySaveAppliesStorageEffectsAtomically(t *testing.T) {
+	holdOffCleanupSweep(t)
+	changeSettings(t, func(settings *record.Settings) {
+		settings.RememberBrowserEnabled = true
+		settings.RememberBrowserLifetimeDays = 30
+	})
+	accessToken, _ := createAdminClientWithToken(t)
+	endpoint := appConfig.AuthServer.BaseURL + "/api/v1/admin/settings/remember-browser"
+	ctx := context.Background()
+
+	user, _ := createTestUserWithPassword(t)
+	t.Cleanup(func() { _ = database.DeleteUser(context.Background(), nil, user.ID) })
+
+	createdAt := time.Date(2026, 6, 1, 12, 0, 0, 123_456_000, time.UTC)
+	longEntry := &record.RememberedBrowser{
+		UserID:              user.ID,
+		ManagementID:        strings.ReplaceAll(fake.UUID(), "-", ""),
+		BrowserName:         "Firefox 132",
+		BrowserOS:           "Linux",
+		CreatedAt:           createdAt,
+		ExpiresAt:           createdAt.Add(30 * 24 * time.Hour),
+		AuthStateGeneration: user.AuthStateGeneration,
+		OTPConfigGeneration: user.OTPConfigGeneration,
+	}
+	require.NoError(t, database.CreateRememberedBrowser(ctx, nil, longEntry, rememberedbrowser.MintSecret().Digest()))
+
+	earlierDeadline := createdAt.Add(3 * 24 * time.Hour)
+	shortEntry := &record.RememberedBrowser{
+		UserID:              user.ID,
+		ManagementID:        strings.ReplaceAll(fake.UUID(), "-", ""),
+		BrowserName:         "Chrome 132",
+		BrowserOS:           "macOS",
+		CreatedAt:           createdAt,
+		ExpiresAt:           earlierDeadline,
+		AuthStateGeneration: user.AuthStateGeneration,
+		OTPConfigGeneration: user.OTPConfigGeneration,
+	}
+	require.NoError(t, database.CreateRememberedBrowser(ctx, nil, shortEntry, rememberedbrowser.MintSecret().Digest()))
+
+	session := createTestUserSession(t, user.ID, fake.UUID())
+	t.Cleanup(func() { _ = database.DeleteUserSession(context.Background(), nil, session.ID) })
+	require.NoError(t, database.RunInTransaction(ctx, func(tx *sql.Tx) error {
+		ok, setErr := database.SetUserSessionRememberedBrowserManagementID(ctx, tx, session.ID, user.ID, longEntry.ManagementID)
+		require.NoError(t, setErr)
+		require.True(t, ok)
+		return nil
+	}))
+
+	// 1. Shorten 30 -> 7 days: longEntry is capped to createdAt + 7d; shortEntry stays at +3d.
+	putShorten := makeAPIRequest(t, http.MethodPut, endpoint, accessToken, api.UpdateSettingsRememberBrowserRequest{
+		Enabled:      boolPtr(true),
+		LifetimeDays: intPtr(7),
+	})
+	_ = putShorten.Body.Close()
+	require.Equal(t, http.StatusOK, putShorten.StatusCode)
+
+	getResp := makeAPIRequest(t, http.MethodGet, endpoint, accessToken, nil)
+	var afterShorten api.SettingsRememberBrowserResponse
+	require.NoError(t, json.NewDecoder(getResp.Body).Decode(&afterShorten))
+	_ = getResp.Body.Close()
+	assert.True(t, afterShorten.Enabled)
+	assert.Equal(t, 7, afterShorten.LifetimeDays)
+
+	wantLongCap := createdAt.Add(7 * 24 * time.Hour)
+	gotLong, err := database.GetRememberedBrowserByID(ctx, nil, longEntry.ID)
+	require.NoError(t, err)
+	require.NotNil(t, gotLong)
+	assert.True(t, wantLongCap.Equal(gotLong.ExpiresAt), "long entry must be capped to +7d: got %v want %v", gotLong.ExpiresAt, wantLongCap)
+
+	gotShort, err := database.GetRememberedBrowserByID(ctx, nil, shortEntry.ID)
+	require.NoError(t, err)
+	require.NotNil(t, gotShort)
+	assert.True(t, earlierDeadline.Equal(gotShort.ExpiresAt), "earlier deadline must not increase: got %v want %v", gotShort.ExpiresAt, earlierDeadline)
+
+	// 2. Increase 7 -> 60 days: capped deadlines stay unchanged.
+	putIncrease := makeAPIRequest(t, http.MethodPut, endpoint, accessToken, api.UpdateSettingsRememberBrowserRequest{
+		Enabled:      boolPtr(true),
+		LifetimeDays: intPtr(60),
+	})
+	_ = putIncrease.Body.Close()
+	require.Equal(t, http.StatusOK, putIncrease.StatusCode)
+
+	gotLongAfterInc, err := database.GetRememberedBrowserByID(ctx, nil, longEntry.ID)
+	require.NoError(t, err)
+	require.NotNil(t, gotLongAfterInc)
+	assert.True(t, wantLongCap.Equal(gotLongAfterInc.ExpiresAt), "increasing policy must not extend capped deadline")
+
+	// 3. Switch off: physically deletes all entries while keeping the associated user session intact.
+	putDisable := makeAPIRequest(t, http.MethodPut, endpoint, accessToken, api.UpdateSettingsRememberBrowserRequest{
+		Enabled:      boolPtr(false),
+		LifetimeDays: intPtr(60),
+	})
+	_ = putDisable.Body.Close()
+	require.Equal(t, http.StatusOK, putDisable.StatusCode)
+
+	remaining, err := database.GetRememberedBrowsersByUserID(ctx, nil, user.ID)
+	require.NoError(t, err)
+	assert.Empty(t, remaining, "disabling global policy must delete all remembered browsers")
+
+	reloadedSession, err := database.GetUserSessionByID(ctx, nil, session.ID)
+	require.NoError(t, err)
+	require.NotNil(t, reloadedSession, "disabling global policy must preserve user sessions")
+
+	// 4. Re-enabling cannot revive deleted entries, and GET/settingsRow reflect the saved policy.
+	putReenable := makeAPIRequest(t, http.MethodPut, endpoint, accessToken, api.UpdateSettingsRememberBrowserRequest{
+		Enabled:      boolPtr(true),
+		LifetimeDays: intPtr(30),
+	})
+	_ = putReenable.Body.Close()
+	require.Equal(t, http.StatusOK, putReenable.StatusCode)
+
+	remainingAfterReenable, err := database.GetRememberedBrowsersByUserID(ctx, nil, user.ID)
+	require.NoError(t, err)
+	assert.Empty(t, remainingAfterReenable, "re-enabling global policy must not revive deleted entries")
+
+	stored := settingsRow(t)
+	assert.True(t, stored.RememberBrowserEnabled)
+	assert.Equal(t, 30, stored.RememberBrowserLifetimeDays)
 }

@@ -60,7 +60,7 @@ const (
 )
 
 // backgroundWorkerDatabase is what the cleanup worker needs: the claim that makes one instance
-// the sweeper, and the fourteen sweeps it runs.
+// the sweeper, and the fifteen sweeps it runs.
 type backgroundWorkerDatabase interface {
 	DeleteExpiredParkedRequests(ctx context.Context, tx *sql.Tx, now time.Time) error
 	DeleteExpiredBrowserSessions(ctx context.Context, tx *sql.Tx, now time.Time) error
@@ -76,6 +76,7 @@ type backgroundWorkerDatabase interface {
 	DeleteDeadPreRegistrations(ctx context.Context, tx *sql.Tx, deadBefore time.Time) error
 	DeleteUnattachedBrandAssets(ctx context.Context, tx *sql.Tx, createdBefore time.Time) (int, error)
 	ClearLapsedPendingEmailChanges(ctx context.Context, tx *sql.Tx, lapsedBefore time.Time) error
+	DeleteExpiredOrInvalidatedRememberedBrowsers(ctx context.Context, tx *sql.Tx, now time.Time) (int64, error)
 	GetSettingsByID(ctx context.Context, tx *sql.Tx, settingsID int64) (*record.Settings, error)
 	TryClaimCleanupRun(ctx context.Context, tx *sql.Tx, now time.Time, claimableBefore time.Time) (bool, error)
 }
@@ -474,6 +475,22 @@ func (w *Worker) sweep(ctx context.Context) (ranEveryStep, stepFailed bool) {
 		stepFailed = true
 	} else {
 		slog.InfoContext(ctx, "cleared lapsed pending email changes")
+	}
+
+	if cancelled(ctx) {
+		return false, stepFailed
+	}
+
+	// Before the settings read: this sweep relies on each row's stored expires_at and user state
+	// without reading settings, while the combined settings save with #1168 must apply global
+	// disable and lifetime-shortening transitions via ApplyPolicyTransitionTx in the settings
+	// transaction (#1169 decisions 1, 4 and 8).
+	deletedRemembered, err := w.database.DeleteExpiredOrInvalidatedRememberedBrowsers(ctx, nil, w.currentTime().UTC())
+	if err != nil {
+		slog.ErrorContext(ctx, "unable to delete expired or invalidated remembered browsers", "error", err)
+		stepFailed = true
+	} else {
+		slog.InfoContext(ctx, "deleted expired or invalidated remembered browsers", "deleted", deletedRemembered)
 	}
 
 	if cancelled(ctx) {

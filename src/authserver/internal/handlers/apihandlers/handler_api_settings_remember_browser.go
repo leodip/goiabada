@@ -1,6 +1,8 @@
 package apihandlers
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -8,6 +10,7 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/i18n"
@@ -37,9 +40,11 @@ func HandleSettingsRememberBrowserGet() http.HandlerFunc {
 }
 
 // settingsRememberBrowserDatabase is what the remembered-browser settings endpoint needs: the
-// settings save.
+// settings save and the atomic remembered-browser policy transition inside the same transaction.
 type settingsRememberBrowserDatabase interface {
 	settingsSaveDatabase
+	DeleteAllRememberedBrowsers(ctx context.Context, tx *sql.Tx) (int64, error)
+	CapRememberedBrowserExpiries(ctx context.Context, tx *sql.Tx, lifetimeDays int) (int64, error)
 }
 
 // HandleSettingsRememberBrowserPut - PUT /api/v1/admin/settings/remember-browser
@@ -85,14 +90,33 @@ func HandleSettingsRememberBrowserPut(
 			return
 		}
 
-		// Apply updates onto the row as stored when the save runs (#407). The old values are that
-		// row's, read under the save's lock, which is what the save replaced.
+		// Apply updates onto the row as stored when the save runs (#407) and execute the
+		// remembered-browser storage transition in the same AcquireSettingsRow transaction so
+		// disabling deletes all rows and shortening caps surviving deadlines atomically (#1168,
+		// #1169 decisions 1, 4 and 7). The old values are that row's, read under the save's lock,
+		// and reset on any deadlock retry.
 		var oldVals map[string]interface{}
-		saved, err := saveSettingsSection(r.Context(), database, currentSettings.ID, func(stored *record.Settings) {
-			oldVals = rememberBrowserSettingsAuditValues(stored)
-			stored.RememberBrowserEnabled = enabled
-			stored.RememberBrowserLifetimeDays = lifetimeDays
-		})
+		var oldPolicy rememberedbrowser.Policy
+		newPolicy := rememberedbrowser.Policy{
+			Enabled:      enabled,
+			LifetimeDays: lifetimeDays,
+		}
+		saved, err := saveSettingsSectionInTx(r.Context(), database, currentSettings.ID,
+			func(stored *record.Settings) error {
+				oldVals = rememberBrowserSettingsAuditValues(stored)
+				oldPolicy = rememberedbrowser.Policy{
+					Enabled:      stored.RememberBrowserEnabled,
+					LifetimeDays: stored.RememberBrowserLifetimeDays,
+				}
+				stored.RememberBrowserEnabled = enabled
+				stored.RememberBrowserLifetimeDays = lifetimeDays
+				return nil
+			},
+			func(tx *sql.Tx, _ *record.Settings) error {
+				_, transErr := rememberedbrowser.ApplyPolicyTransitionTx(r.Context(), database, tx, oldPolicy, newPolicy)
+				return transErr
+			},
+		)
 		if err != nil {
 			writeInternalServerError(w, r, err)
 			return

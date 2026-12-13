@@ -583,6 +583,26 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   holds the grant type list every grant-type reader consults and the `amr` values (#437); the encrypted id_token_hint's JWE, keyed from a client
   secret and sharing nothing with the data cipher, left `encryption` for `internal/idtokenhint`
   (#434)
+- `internal/cleanup/` - The auth server's background cleanup worker (`Worker`): polls every five
+  minutes on every instance to reap expired browser sessions, parked requests, shared rate-limit
+  counters, and DPoP proofs outside the claim, and claims the single-flight 12-hour run on
+  `settings.last_cleanup_at` (`TryClaimCleanupRun`) to sweep expired refresh tokens, orphaned
+  refresh-token family revocations, expired revoked access tokens (past
+  `record.InstanceClockSkewAllowance`), codes without refresh tokens (past `codeCleanupGrace`),
+  dead pre-registrations, day-old unattached brand assets, lapsed pending email changes, expired or
+  invalidated remembered browsers (`DeleteExpiredOrInvalidatedRememberedBrowsers`, #1169 decision
+  8), idle and expired user sessions, and old audit logs in batches. Respects its lifecycle context
+  across steps, continues after individual step failures, and records
+  `goiabada_cleanup_runs_total`, `goiabada_cleanup_last_run_duration_seconds`, and
+  `goiabada_cleanup_last_success_timestamp_seconds`
+- `internal/rememberedbrowser/` - Dormant remembered-browser domain operations (#1169): transient
+  secret minting and SHA-256 hashing, eligibility and UTC microsecond expiry evaluation, ordered
+  lock acquisition for caller-owned transactions (`AcquireLocksTx`, `AcquireEntryLockTx`),
+  owner-scoped active entry listing and idempotent revocation, atomic global policy transitions
+  (`ApplyPolicyTransitionTx`), opt-in confirmation with predecessor rotation, cap eviction (at most
+  ten active entries per user) and post-save failure cleanup, and read-only skip selection, locked
+  new-skip and marked-session reuse confirmation, narrow owned session association writes, and
+  monotonic post-save last-use bookkeeping
 - `internal/record/` - The persistence records (Client, User, Permission, Group, Role, etc.), one struct
   per table: no cryptography, no claim construction, and nothing imported in production files but
   the standard library, `core/builtin` and `core/errs`, held there by `depguard` in `.golangci.yml`
