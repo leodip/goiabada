@@ -81,7 +81,7 @@ func TestAPISettingsRememberBrowser_GetPutAndAudit(t *testing.T) {
 }
 
 // Missing/invalid authorization, insufficient scope, read-only boundary, and settings-administrator
-// write access through real routes.
+// read access through real routes.
 func TestAPISettingsRememberBrowser_AuthorizationAndScopeBoundaries(t *testing.T) {
 	restoreSettings(t)
 	endpoint := appConfig.AuthServer.BaseURL + "/api/v1/admin/settings/remember-browser"
