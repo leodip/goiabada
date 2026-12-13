@@ -13,7 +13,7 @@ import (
 )
 
 // SignInHandshakeCookie is the logical name of the cookie the sign-in's handshake rides in from
-// the authorize redirect to the callback: the six values RedirToAuthorize mints, sealed by the
+// the authorize redirect to the callback: the six values PrepareSignIn mints, sealed by the
 // session store under keys of their own. The handshake used to be parked in a fresh browser
 // session, which cost the auth server a row for every anonymous request to /admin or /account,
 // at no limit; it is a kilobyte or so sealed, written once and read once, and its safety rests on
@@ -21,7 +21,7 @@ import (
 // So the console writes no row until the callback has a signed-in administrator to store (#620).
 const SignInHandshakeCookie = "adminconsole-signin"
 
-// handshakeSealer is what RedirToAuthorize calls on the session store: seal the handshake and
+// handshakeSealer is what PrepareSignIn calls on the session store: seal the handshake and
 // build the cookie that carries it.
 type handshakeSealer interface {
 	SealCookieValues(name string, values map[string]string) (string, error)
@@ -39,10 +39,10 @@ type AuthHelper struct {
 	safeMode          func(ctx context.Context) bool
 }
 
-// NewAuthHelper returns the helper that sends the console's sign-ins. safeMode is whether a request
-// is in safe mode, reqctx.SafeModeFrom in production: every sign-in it sends for such a request asks
-// for safe mode, the ordinary one and a stronger one alike (#816 decision 2). It is handed in because
-// reqctx imports this package.
+// NewAuthHelper returns the helper that prepares and sends the console's sign-ins. safeMode is
+// whether a request is in safe mode, reqctx.SafeModeFrom in production: every sign-in it prepares
+// for such a request asks for safe mode, the ordinary one and a stronger one alike (#816 decision
+// 2). It is handed in because reqctx imports this package.
 func NewAuthHelper(sealer handshakeSealer, baseURL, authServerBaseURL string, safeMode func(ctx context.Context) bool) *AuthHelper {
 	return &AuthHelper{
 		sealer:            sealer,
@@ -65,31 +65,26 @@ type SignInOptions struct {
 	ACRValues string
 }
 
-// RedirToAuthorize sends the browser to the auth server's authorize endpoint for an ordinary
-// sign-in: no prompt, no acr_values and no max_age, so a live auth server session signs the user in
-// without asking again.
-func (s *AuthHelper) RedirToAuthorize(
-	w http.ResponseWriter,
-	r *http.Request,
-	clientIdentifier string,
-	scope string,
-	redirectBack string,
-) error {
-	return s.RedirToAuthorizeWith(w, r, clientIdentifier, scope, redirectBack, SignInOptions{})
+// PreparedSignIn is the sealed handshake cookie and authorization endpoint URL for a sign-in
+// request, prepared before anything is written to an HTTP response. Browser redirects write
+// HandshakeCookie and answer 302 to AuthorizeURL; script-facing responses can write the same
+// cookie and return AuthorizeURL in JSON so both share one handshake and URL builder.
+type PreparedSignIn struct {
+	AuthorizeURL    string
+	HandshakeCookie *http.Cookie
 }
 
-// RedirToAuthorizeWith is RedirToAuthorize adding the options that are set. The handshake is the
-// same six values: the callback finishes either sign-in the same way. A request in safe mode adds
-// goiabada_safe_mode=true to either, and a seventh value to the handshake, sessionkeys.SafeMode, for
-// the callback to keep the signed-in session in safe mode.
-func (s *AuthHelper) RedirToAuthorizeWith(
-	w http.ResponseWriter,
-	r *http.Request,
+// PrepareSignIn mints a fresh PKCE verifier, state and nonce, seals the handshake into its
+// cookie, and builds the auth server's authorization URL with any options set, without writing to
+// an HTTP response. A context in safe mode adds goiabada_safe_mode=true to the URL and
+// sessionkeys.SafeMode to the sealed handshake.
+func (s *AuthHelper) PrepareSignIn(
+	ctx context.Context,
 	clientIdentifier string,
 	scope string,
 	redirectBack string,
 	options SignInOptions,
-) error {
+) (PreparedSignIn, error) {
 	redirectURI := s.baseURL + "/auth/callback"
 	codeVerifier := securerandom.String(120)
 	codeChallenge := oauth.GeneratePKCECodeChallenge(codeVerifier)
@@ -104,15 +99,15 @@ func (s *AuthHelper) RedirToAuthorizeWith(
 		sessionkeys.RedirectBack:   redirectBack,
 		sessionkeys.RequestedScope: scope,
 	}
-	safeMode := s.safeMode(r.Context())
+	safeMode := s.safeMode != nil && s.safeMode(ctx)
 	if safeMode {
 		handshake[sessionkeys.SafeMode] = "true"
 	}
 	sealed, err := s.sealer.SealCookieValues(SignInHandshakeCookie, handshake)
 	if err != nil {
-		return err
+		return PreparedSignIn{}, err
 	}
-	http.SetCookie(w, s.sealer.ValuesCookie(SignInHandshakeCookie, sealed))
+	cookie := s.sealer.ValuesCookie(SignInHandshakeCookie, sealed)
 
 	values := url.Values{}
 	values.Add("client_id", clientIdentifier)
@@ -136,14 +131,47 @@ func (s *AuthHelper) RedirToAuthorizeWith(
 
 	destURL := fmt.Sprintf("%v/auth/authorize?%v", s.authServerBaseURL, values.Encode())
 
-	http.Redirect(w, r, destURL, http.StatusFound)
+	return PreparedSignIn{
+		AuthorizeURL:    destURL,
+		HandshakeCookie: cookie,
+	}, nil
+}
 
+// RedirToAuthorize sends the browser to the auth server's authorize endpoint for an ordinary
+// sign-in: no prompt, no acr_values and no max_age, so a live auth server session signs the user in
+// without asking again.
+func (s *AuthHelper) RedirToAuthorize(
+	w http.ResponseWriter,
+	r *http.Request,
+	clientIdentifier string,
+	scope string,
+	redirectBack string,
+) error {
+	return s.RedirToAuthorizeWith(w, r, clientIdentifier, scope, redirectBack, SignInOptions{})
+}
+
+// RedirToAuthorizeWith prepares a sign-in with PrepareSignIn and writes the handshake cookie and
+// 302 redirect to the auth server's authorize endpoint.
+func (s *AuthHelper) RedirToAuthorizeWith(
+	w http.ResponseWriter,
+	r *http.Request,
+	clientIdentifier string,
+	scope string,
+	redirectBack string,
+	options SignInOptions,
+) error {
+	prepared, err := s.PrepareSignIn(r.Context(), clientIdentifier, scope, redirectBack, options)
+	if err != nil {
+		return err
+	}
+	http.SetCookie(w, prepared.HandshakeCookie)
+	http.Redirect(w, r, prepared.AuthorizeURL, http.StatusFound)
 	return nil
 }
 
 // nonceHash is the nonce an authorize request sends and the sign-in's ID token must carry back:
 // the SHA-256 of the raw value the handshake keeps, the scheme OIDC Core 15.5.2 describes ("use a
-// cryptographic hash of the value as the nonce parameter"). RedirToAuthorize sends it and
+// cryptographic hash of the value as the nonce parameter"). PrepareSignIn sends it and
 // DecodeAndValidateSignInResponse compares against it, so the scheme is written once (#427).
 func nonceHash(nonce string) string {
 	return hashutil.HashString(nonce)

@@ -182,13 +182,20 @@ func TestRedirToAuthorize_WritesNoRowAndSetsTheHandshakeCookie(t *testing.T) {
 }
 
 // failingSealer is a store whose seal fails, the one way the handshake cannot be carried.
-type failingSealer struct{}
+type failingSealer struct {
+	err          error
+	cookieBuilds int
+}
 
-func (failingSealer) SealCookieValues(string, map[string]string) (string, error) {
+func (f *failingSealer) SealCookieValues(string, map[string]string) (string, error) {
+	if f.err != nil {
+		return "", f.err
+	}
 	return "", errs.New("the handshake is too long")
 }
 
-func (failingSealer) ValuesCookie(name, value string) *http.Cookie {
+func (f *failingSealer) ValuesCookie(name, value string) *http.Cookie {
+	f.cookieBuilds++
 	return &http.Cookie{Name: name, Value: value}
 }
 
@@ -197,12 +204,192 @@ func (failingSealer) ValuesCookie(name, value string) *http.Cookie {
 func TestRedirToAuthorize_ASealThatFails(t *testing.T) {
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodGet, "/admin/clients", nil)
-	err := oauthclient.NewAuthHelper(failingSealer{}, helperConsoleBase, helperAuthBase, reqctx.SafeModeFrom).
+	sealer := &failingSealer{}
+	err := oauthclient.NewAuthHelper(sealer, helperConsoleBase, helperAuthBase, reqctx.SafeModeFrom).
 		RedirToAuthorize(w, r, helperClientID, helperScope, helperRedirectBack)
 
 	require.Error(t, err)
+	assert.Zero(t, sealer.cookieBuilds, "no cookie is built when sealing fails")
 	assert.Empty(t, w.Header().Get("Location"), "no redirect")
 	assert.Empty(t, w.Result().Cookies(), "no cookie")
+}
+
+// PrepareSignIn builds the same sealed handshake cookie and authorize URL without touching an HTTP
+// response, writing no browser-session row and honoring secure cookie attributes.
+func TestPrepareSignIn_PreparesWhatItStores(t *testing.T) {
+	for _, secure := range []bool{true, false} {
+		t.Run(fmt.Sprintf("secure=%v", secure), func(t *testing.T) {
+			store, backend := newHandshakeStore(t, secure)
+
+			prepared, err := oauthclient.NewAuthHelper(store, helperConsoleBase, helperAuthBase, reqctx.SafeModeFrom).
+				PrepareSignIn(context.Background(), helperClientID, helperScope, helperRedirectBack, oauthclient.SignInOptions{})
+			require.NoError(t, err)
+
+			assert.Zero(t, backend.creates.Load(), "no browser-session row")
+			require.NotNil(t, prepared.HandshakeCookie)
+			if secure {
+				assert.Equal(t, "__Host-"+oauthclient.SignInHandshakeCookie, prepared.HandshakeCookie.Name)
+			} else {
+				assert.Equal(t, oauthclient.SignInHandshakeCookie, prepared.HandshakeCookie.Name)
+			}
+			assert.Equal(t, secure, prepared.HandshakeCookie.Secure)
+			assert.True(t, prepared.HandshakeCookie.HttpOnly)
+			assert.Equal(t, http.SameSiteLaxMode, prepared.HandshakeCookie.SameSite)
+			assert.Equal(t, "/", prepared.HandshakeCookie.Path)
+			assert.Equal(t, int(sessionstore.PreAuthLifetime.Seconds()), prepared.HandshakeCookie.MaxAge)
+
+			handshake, err := store.OpenCookieValues(oauthclient.SignInHandshakeCookie, prepared.HandshakeCookie.Value)
+			require.NoError(t, err)
+			assert.Len(t, handshake, 6, "the six values the callback reads, and nothing else")
+
+			require.True(t, strings.HasPrefix(prepared.AuthorizeURL, helperAuthorizePath),
+				"targets the authorize endpoint: %s", prepared.AuthorizeURL)
+			query, err := url.ParseQuery(strings.TrimPrefix(prepared.AuthorizeURL, helperAuthorizePath))
+			require.NoError(t, err)
+
+			state := storedString(t, handshake, sessionkeys.State)
+			nonce := storedString(t, handshake, sessionkeys.Nonce)
+			verifier := storedString(t, handshake, sessionkeys.CodeVerifier)
+			redirectURI := storedString(t, handshake, sessionkeys.RedirectURI)
+
+			assert.Equal(t, helperClientID, query.Get("client_id"))
+			assert.Equal(t, helperConsoleBase+"/auth/callback", redirectURI)
+			assert.Equal(t, redirectURI, query.Get("redirect_uri"))
+			assert.Equal(t, "form_post", query.Get("response_mode"))
+			assert.Equal(t, "code", query.Get("response_type"))
+			assert.Equal(t, "S256", query.Get("code_challenge_method"))
+			assert.Equal(t, state, query.Get("state"))
+			assert.Equal(t, helperScope, query.Get("scope"))
+			assert.Equal(t, helperScope, storedString(t, handshake, sessionkeys.RequestedScope))
+			assert.Equal(t, helperRedirectBack, storedString(t, handshake, sessionkeys.RedirectBack))
+
+			challenge := sha256.Sum256([]byte(verifier))
+			assert.Equal(t, base64.RawURLEncoding.EncodeToString(challenge[:]), query.Get("code_challenge"))
+			assert.GreaterOrEqual(t, len(verifier), rfc7636VerifierMin)
+			assert.LessOrEqual(t, len(verifier), rfc7636VerifierMax)
+			for _, c := range verifier {
+				assert.Truef(t, strings.ContainsRune(rfc7636Unreserved, c), "%q is not an unreserved character", c)
+			}
+
+			sentNonce := sha256.Sum256([]byte(nonce))
+			assert.Equal(t, hex.EncodeToString(sentNonce[:]), query.Get("nonce"))
+			assert.NotEqual(t, nonce, query.Get("nonce"))
+
+			for _, parameter := range []string{"prompt", "acr_values", "max_age", oauthclient.SafeModeParameter} {
+				assert.NotContainsf(t, query, parameter, "an ordinary prepared sign-in sends no %s", parameter)
+			}
+		})
+	}
+}
+
+// PrepareSignIn includes only the optional parameters set on SignInOptions, never max_age, and
+// preserves the requested return target in the sealed handshake.
+func TestPrepareSignIn_SendsOptionsWhenAsked(t *testing.T) {
+	testCases := []struct {
+		name         string
+		redirectBack string
+		options      oauthclient.SignInOptions
+		wantPrompt   string
+		wantACR      string
+	}{
+		{
+			name:         "prompt and acr_values",
+			redirectBack: "https://console.example/account/data?signed_in_again=1",
+			options:      oauthclient.SignInOptions{Prompt: "login", ACRValues: "urn:goiabada:level2_optional"},
+			wantPrompt:   "login",
+			wantACR:      "urn:goiabada:level2_optional",
+		},
+		{
+			name:         "prompt alone",
+			redirectBack: helperRedirectBack,
+			options:      oauthclient.SignInOptions{Prompt: "login"},
+			wantPrompt:   "login",
+		},
+		{
+			name:         "acr_values alone",
+			redirectBack: helperRedirectBack,
+			options:      oauthclient.SignInOptions{ACRValues: "urn:goiabada:level2_optional"},
+			wantACR:      "urn:goiabada:level2_optional",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			store, _ := newHandshakeStore(t, false)
+
+			prepared, err := oauthclient.NewAuthHelper(store, helperConsoleBase, helperAuthBase, reqctx.SafeModeFrom).
+				PrepareSignIn(context.Background(), helperClientID, helperScope, tc.redirectBack, tc.options)
+			require.NoError(t, err)
+			require.NotNil(t, prepared.HandshakeCookie)
+			require.True(t, strings.HasPrefix(prepared.AuthorizeURL, helperAuthorizePath),
+				"targets the authorize endpoint: %s", prepared.AuthorizeURL)
+
+			query, err := url.ParseQuery(strings.TrimPrefix(prepared.AuthorizeURL, helperAuthorizePath))
+			require.NoError(t, err)
+
+			if tc.wantPrompt != "" {
+				assert.Equal(t, []string{tc.wantPrompt}, query["prompt"])
+			} else {
+				assert.NotContains(t, query, "prompt")
+			}
+			if tc.wantACR != "" {
+				assert.Equal(t, []string{tc.wantACR}, query["acr_values"])
+			} else {
+				assert.NotContains(t, query, "acr_values")
+			}
+			assert.NotContains(t, query, "max_age", "no max_age, so the session is kept")
+
+			handshake, err := store.OpenCookieValues(oauthclient.SignInHandshakeCookie, prepared.HandshakeCookie.Value)
+			require.NoError(t, err)
+			assert.Len(t, handshake, 6)
+			assert.Equal(t, handshake[sessionkeys.State], query.Get("state"))
+			assert.Equal(t, tc.redirectBack, handshake[sessionkeys.RedirectBack])
+		})
+	}
+}
+
+// Each PrepareSignIn call mints a fresh state, nonce and PKCE verifier so two prepared sign-ins
+// never share replayable values.
+func TestPrepareSignIn_MintsFreshValuesEachTime(t *testing.T) {
+	store, _ := newHandshakeStore(t, false)
+	helper := oauthclient.NewAuthHelper(store, helperConsoleBase, helperAuthBase, reqctx.SafeModeFrom)
+
+	first, err := helper.PrepareSignIn(context.Background(), helperClientID, helperScope, helperRedirectBack, oauthclient.SignInOptions{})
+	require.NoError(t, err)
+	require.NotNil(t, first.HandshakeCookie)
+
+	second, err := helper.PrepareSignIn(context.Background(), helperClientID, helperScope, helperRedirectBack, oauthclient.SignInOptions{})
+	require.NoError(t, err)
+	require.NotNil(t, second.HandshakeCookie)
+
+	firstHandshake, err := store.OpenCookieValues(oauthclient.SignInHandshakeCookie, first.HandshakeCookie.Value)
+	require.NoError(t, err)
+	secondHandshake, err := store.OpenCookieValues(oauthclient.SignInHandshakeCookie, second.HandshakeCookie.Value)
+	require.NoError(t, err)
+
+	for _, key := range []string{sessionkeys.State, sessionkeys.Nonce, sessionkeys.CodeVerifier} {
+		assert.NotEqualf(t, storedString(t, firstHandshake, key), storedString(t, secondHandshake, key), "%s is minted afresh", key)
+	}
+	assert.NotEqual(t, first.AuthorizeURL, second.AuthorizeURL)
+}
+
+// When sealing the handshake fails, PrepareSignIn returns the cause untouched (so callers can still
+// match sessionstore.ErrCookieValuesTooLong), leaves the prepared result empty, and builds no
+// cookie.
+func TestPrepareSignIn_ASealThatFailsReturnsZeroValue(t *testing.T) {
+	tooLong := errs.Wrap(sessionstore.ErrCookieValuesTooLong, "unable to seal the cookie values")
+	sealer := &failingSealer{err: tooLong}
+
+	prepared, err := oauthclient.NewAuthHelper(sealer, helperConsoleBase, helperAuthBase, reqctx.SafeModeFrom).
+		PrepareSignIn(context.Background(), helperClientID, helperScope, helperRedirectBack, oauthclient.SignInOptions{
+			Prompt:    "login",
+			ACRValues: "urn:goiabada:level2_optional",
+		})
+
+	require.ErrorIs(t, err, sessionstore.ErrCookieValuesTooLong)
+	assert.Empty(t, prepared.AuthorizeURL)
+	assert.Nil(t, prepared.HandshakeCookie)
+	assert.Zero(t, sealer.cookieBuilds)
 }
 
 // authorizeQuery runs one redirect over the real store and returns the authorize request's query
