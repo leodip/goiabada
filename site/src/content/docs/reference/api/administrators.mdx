@@ -17,13 +17,9 @@ A service that only manages ordinary users, clients or settings should keep its 
 
 ## Who is an administrator
 
-An administrator is a user, group or client holding any of the seventeen administrative permissions on the `authserver` resource: `manage`, `admin-read`, `manage-users`, `manage-clients`, `manage-settings`, `browser-sessions`, `read-users`, `read-clients`, `read-settings`, `read-audit-log`, `support-users`, `grant-permissions`, `manage-branding`, `manage-legal-documents`, `manage-resources`, `manage-keys` and `manage-roles`.
+A user, group or client is an administrator if it holds any of the seventeen [administrative permissions](/concepts/resources-and-permissions/#the-authserver-resource) on `authserver`, directly or through a [role](/concepts/roles/). Users and clients also inherit these permissions from their groups. `manage-account` and custom permissions don't count.
 
-- A **user** is one when they hold one of them directly, through any of their roles, or through any of their groups (the group's own permissions or its roles).
-- A **group** is one when it holds one of them directly or through any of its roles.
-- A **client** is one when it holds one of them directly, through any of its roles, or through any of its groups (the group's own permissions or its roles), whether its client credentials flow is on or off and whether it's public, when it's the admin console's own client, whatever it holds, or when it's [allowed to request the administrative scopes](/reference/api/scopes/#administrative-scopes-on-a-users-behalf).
-
-`manage-account` and any existing custom permissions on the `authserver` resource aren't administrative. [Resources and permissions](/concepts/resources-and-permissions/#the-authserver-resource) lists the built-in permissions.
+The admin console's own client and any client [allowed to request administrative scopes](/reference/api/scopes/#administrative-scopes-on-a-users-behalf) are administrators regardless of their permissions. A client can be an administrator even if it's public or its client credentials flow is off.
 
 ## Standard administrator roles
 
@@ -38,24 +34,6 @@ Goiabada comes with five ready-made [roles](/concepts/roles/), each holding one 
 | `authserver-settings-administrator` | `authserver:manage-settings` |
 
 They are ordinary roles: you can rename, edit or delete them. They start with both token switches off, so their names aren't included in tokens or `/userinfo` unless an administrator with `authserver:manage` turns a switch on. Because each holds an administrative permission, only `authserver:manage` can change, give, take or delete one. On a new installation, the first administrator holds `authserver-administrator` (and `authserver:manage-account` directly).
-
-## Narrower administrative permissions
-
-Beside the five wide permissions, eleven narrower administrative permissions on `authserver` each open a focused part of the Admin API:
-
-- `authserver:read-users`: reads users, groups and roles, and exports a user's data together with `authserver:manage-settings` or `authserver:read-audit-log`.
-- `authserver:read-clients`: reads clients (without their secrets) and roles.
-- `authserver:read-settings`: reads settings, email templates, resources, legal documents, brands and signing keys.
-- `authserver:read-audit-log`: reads the audit log and its settings, and exports a user's data together with `authserver:manage-users` or `authserver:read-users`.
-- `authserver:support-users`: finds users, reads and ends their sessions, enables or disables accounts, sets passwords and turns off two-factor authentication.
-- `authserver:grant-permissions`: finds users, reads groups and roles, and changes a user's or group's permissions, roles and user group memberships (changing permissions or roles on a group with client members also requires `authserver:manage-clients`, and saving new-user defaults also requires `authserver:manage-settings`).
-- `authserver:manage-branding`: reads, creates, changes, deletes and makes default brands, and uploads brand assets (without changing footer links, support contact or custom CSS).
-- `authserver:manage-legal-documents`: reads and manages legal documents and their app assignments, with names-only access for choosing clients.
-- `authserver:manage-resources`: reads and manages resources and their permissions (without changing protected `authserver` rules or administrative permission descriptions).
-- `authserver:manage-keys`: reads, rotates and deletes signing keys.
-- `authserver:manage-roles`: reads, creates, changes and deletes roles and what they contain (without touching roles that hold an administrative permission).
-
-Each also reads phone countries, and none reaches anything reserved to `authserver:manage`. [Scopes](/reference/api/scopes/#the-admin-api-scopes) has the full route breakdown.
 
 ## What only `authserver:manage` does
 
@@ -101,18 +79,9 @@ Don't confuse it with `INSUFFICIENT_SCOPE`. That one means the token lacks the s
 
 A token with `authserver:manage` passes every rule above, but meets one more. A change that would leave no enabled user holding `authserver:manage`, directly, through a role, or through a group (its own permissions or its roles), is answered `409` with the error code `LAST_ADMINISTRATOR`, and nothing changes. A client holding the permission doesn't count, and neither does a disabled user.
 
-Fourteen operations can meet it: setting a user's permissions, setting a group's permissions, setting a role's permissions, setting a user's roles, setting a group's roles, removing a user from a role, removing a group from a role, removing a group member, setting a user's groups, deleting a group, deleting a role, disabling a user, deleting a user, and a user deleting their own account. In the admin console, that's revoking `manage` from a user or a group, removing `manage` from a role, taking a role that contains `manage` from a user or a group, deleting such a role, removing a user from a group that gives `manage`, deleting such a group, disabling or deleting a user, and deleting your own account. The console shows the refusal's sentence on the page you made the change from: "This change would leave no enabled user holding authserver:manage. Grant it to another user first." Grant `authserver:manage` to another user first, then repeat the request.
-
 What has to survive is a person who can sign in to the admin console and repair things, which is why a client doesn't count. The check reads permissions, not whether that person can still sign in: a sole administrator who has forgotten their password or lost their authenticator still counts. Keep `manage` on at least two people you trust, so one can always let the other back in. When nobody who holds it can sign in, the auth server's `recover` command restores one named user: [Locked out of the admin console](/troubleshooting/locked-out-of-the-admin-console/#the-last-administrator-cant-sign-in) has the command in each deployment shape.
 
-## What the audit log records
-
-- A refused request leaves an `administrator_change_refused` entry, naming the caller, the route, the target and the rule that refused it.
-- An administrative permission granted or revoked, on a user, a group, a client or a role, a role containing one given to or taken from a user, a group or a client, a user or client joining or leaving a group that holds one (directly or through a role), or deleting an administrative group or role, leaves an `administrative_permission_changed` entry beside the change's own entry. Group-target entries include `user_count` and `client_count`.
-- Switching whether a client may request the administrative scopes, on or off, leaves an `updated_client_administrative_scopes` entry, on every save.
-- Deleting an administrator user or an administrator client leaves its own deletion entry, `deleted_user`, `deleted_own_account` or `deleted_client`, and no `administrative_permission_changed`.
-
-An alert on who is an administrator watches all of these. [Audit log](/concepts/audit-log/#events-to-alert-on) lists the events to alert on.
+To track changes to administrators, see [Events to alert on](/concepts/audit-log/#who-is-an-administrator).
 
 <Aside type="tip">
 A user provisioning service needs only `authserver:manage-users`. It can create, change, disable and delete users, put them in groups, and grant them `manage-account` and your own permissions, but it can never act on an administrator or make anyone one.

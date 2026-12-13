@@ -70,7 +70,7 @@ The client's page has these tabs: **Settings**, **Logo**, **Tokens**, **Authenti
 
 A confidential client proves who it is at the token endpoint with its client secret. The **Authentication** tab shows it behind **Show**. Opening the tab reads the secret, and each read leaves a `viewed_client_secret` entry in the audit log, whether or not you click **Show**. **Generate a new secret** makes a new one, which replaces the old one when you save, so your app needs it straight away.
 
-The admin console's own client, `admin-console-client`, is protected against lockout changes: it can't be disabled, made public, stripped of its authorization code or client credentials flows, stripped of `authserver:browser-sessions`, or have its secret replaced directly on its **Authentication** tab or through the Admin API. Rotate its secret with the staged procedure in [The admin console's client secret](/deploy/rotate-secrets/#the-admin-consoles-client-secret).
+For the [admin console's own client](#the-admin-consoles-client), follow the [staged rotation procedure](/deploy/rotate-secrets/#the-admin-consoles-client-secret).
 
 A public client has no secret, so three rules make up for it:
 
@@ -216,7 +216,7 @@ The default is a floor. An authorization request can ask for a stronger level wi
 
 ## Administrative scopes
 
-Seventeen [administrative permissions](/concepts/resources-and-permissions/#the-authserver-resource) on the `authserver` resource—every built-in `authserver` permission except `manage-account`—make whoever holds them an administrator: `authserver:manage`, `authserver:admin-read`, `authserver:manage-users`, `authserver:manage-clients`, `authserver:manage-settings`, `authserver:browser-sessions`, `authserver:read-users`, `authserver:read-clients`, `authserver:read-settings`, `authserver:read-audit-log`, `authserver:support-users`, `authserver:grant-permissions`, `authserver:manage-branding`, `authserver:manage-legal-documents`, `authserver:manage-resources`, `authserver:manage-keys` and `authserver:manage-roles`. A token carrying one of them on a user's behalf carries that user's administrative authority. So **only a client allowed to request the administrative scopes may get one**:
+**Only an allowed client can request [administrative scopes](/concepts/resources-and-permissions/#the-authserver-resource) on a user's behalf.** These scopes let the client act with the user's administrative authority. Two kinds of clients qualify.
 
 - **The admin console's own client,** always. Its allowance can't be switched off.
 - **Any other client you allow.** Turn on **May request administrative scopes** on the client's **Settings** tab, click **Save**, and confirm with **Save**, or call [the Admin API](/reference/api/admin/operations/updateclientadministrativescopes/). Only an administrator with `authserver:manage` can switch it, on or off.
@@ -310,8 +310,8 @@ Untick **Enabled** on the **Settings** tab to stop a client while keeping its se
 The admin console signs administrators in through its own client, `admin-console-client`. It's a system-level client, so some of its settings are fixed:
 
 - its identifier can't be changed, and it can't be deleted or disabled;
-- its **Authorization code** and **Client credentials** flows can't be turned off;
-- it can't be made public, and its client secret can't be replaced directly here — rotate it with `goiabada-authserver rotate-admin-console-secret` as [Rotate secrets](/deploy/rotate-secrets/#the-admin-consoles-client-secret) describes;
+- its **Authorization code with PKCE** and **Client credentials** flows can't be turned off;
+- it can't be made public, and you can't replace its secret directly in the admin console or through the Admin API;
 - `authserver:browser-sessions` can't be removed from its permissions;
 - it's always allowed to request the administrative scopes;
 - it can't be made to require DPoP.

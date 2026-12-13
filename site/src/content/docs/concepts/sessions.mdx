@@ -53,10 +53,7 @@ A session's lifetimes, how many sessions one user can hold, and whether users st
 | **Idle timeout when kept signed in, in seconds** | 604800 (7 days) |
 | **Maximum lifetime when kept signed in, in seconds** | 2592000 (30 days) |
 
-Which pair of lifetimes a session uses depends on **Keep users signed in after the browser closes** and on the user's last password entry:
-
-- Under **Let each user choose**, a session whose last password entry ticked **Keep me signed in** uses **Idle timeout when kept signed in, in seconds** and **Maximum lifetime when kept signed in, in seconds**. Those are kept sessions, marked **Kept signed in** on the sessions pages. [Administrators](#administrators) are never kept signed in.
-- Every other session—an unticked one, an administrator's, or any session under **Always** or **Never**—uses **Idle timeout, in seconds** and **Maximum lifetime, in seconds**.
+Sessions marked **Kept signed in** use the last two settings. All other sessions use the regular lifetimes. See [Closing the browser](#closing-the-browser) for when each applies.
 
 A session can be used only while all of these hold:
 

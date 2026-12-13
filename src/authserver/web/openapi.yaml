@@ -2627,7 +2627,7 @@ paths:
       summary: Create role
       description: |
         Create a new role, optionally with its initial permissions, token inclusion switches, and
-        client visibility selection in the same transaction. Omitted token switches and visibility
+        client visibility selection. Omitted token switches and visibility
         default to both switches on and visible to all clients. Supplying visibility requires both
         `visibleToAllClients` and `clientIds`: send `[]` when `visibleToAllClients` is `true`, or
         the chosen client IDs (or `[]` for none) when `visibleToAllClients` is `false`. Duplicate
@@ -2779,7 +2779,7 @@ paths:
       description: |
         Delete a role, removing its permissions and direct assignments. Only `authserver:manage`
         may delete a role containing an administrative permission. Carry the three direct holder
-        counts last read; if any count differs under the lock, the request is answered
+        counts last read. If any count differs, the response is
         `409 ROLE_HOLDERS_CHANGED` with the current counts and nothing is deleted.
 
         Requires a token with `authserver:manage`, both `authserver:manage-users` and
@@ -3041,8 +3041,8 @@ paths:
         a role containing an administrative permission, or change any role on an administrator
         user.
 
-        Carry `expectedRoleIds` as last read (`[]` when none). If the stored set differs under the
-        lock, the save is answered `409 CONCURRENT_UPDATE` with nothing written.
+        Send `expectedRoleIds` as last read (`[]` when none). If the stored set differs,
+        the response is `409 CONCURRENT_UPDATE` and nothing is saved.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
@@ -3124,8 +3124,8 @@ paths:
         (`handler.group.new_user_default_administrative_role`) even for `authserver:manage`; create
         a new group for administrative access instead.
 
-        Carry `expectedRoleIds` as last read (`[]` when none). If the stored set differs under the
-        lock, the save is answered `409 CONCURRENT_UPDATE` with nothing written.
+        Send `expectedRoleIds` as last read (`[]` when none). If the stored set differs,
+        the response is `409 CONCURRENT_UPDATE` and nothing is saved.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
@@ -3288,8 +3288,8 @@ paths:
         client is public, and an administrative role stored on such a client still makes it an
         administrator.
 
-        Carry `expectedRoleIds` as last read (`[]` when none). If the stored set differs under the
-        lock, the save is answered `409 CONCURRENT_UPDATE` with nothing written.
+        Send `expectedRoleIds` as last read (`[]` when none). If the stored set differs,
+        the response is `409 CONCURRENT_UPDATE` and nothing is saved.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientRoles
@@ -5297,10 +5297,10 @@ paths:
         Set a client's back-channel logout URI, where the auth server POSTs a logout token when a
         session the client was on ends (OpenID Connect Back-Channel Logout 1.0), and whether the
         client requires the session identifier (`sid`) in every logout token. Send both fields, or
-        set `keepBackchannelLogoutUri: true` to keep whatever URI the auth server holds (resolved
-        under the client's row lock, ignoring any `backchannelLogoutUri` sent beside it) while
-        updating `backchannelLogoutSessionRequired`; when `keepBackchannelLogoutUri` is omitted or
-        `false`, an empty `backchannelLogoutUri` clears the URI.
+        set `keepBackchannelLogoutUri: true` to update only `backchannelLogoutSessionRequired`.
+        This keeps the URI stored at the time of the save and ignores any `backchannelLogoutUri`
+        you send. If `keepBackchannelLogoutUri` is omitted or `false`, an empty
+        `backchannelLogoutUri` clears the URI.
 
         The URI is an absolute `https` URI in valid RFC 3986 syntax that names a host, at most 2048
         bytes, with no user name or password and no fragment. A query is kept as sent. A
@@ -6370,13 +6370,12 @@ paths:
         return the saved lists sorted by identifier. Existing accounts keep what they received
         when either list changes.
 
-        More than 1,000 submitted `groupIds` (before deduplication) is refused `400` with
-        `handler.new_user_defaults.groups_too_many` before the expected sets are checked. Both
-        `expectedRoleIds` and `expectedGroupIds` are required (`[]` when a list was empty). For an
-        otherwise valid request, both are compared against current storage under the administrators'
-        lock before checking whether requested roles or groups exist: if either stored set changed
-        meanwhile (including removal when a selected role or group was deleted), the call answers
-        `409 CONCURRENT_UPDATE` and writes nothing.
+        Send both `expectedRoleIds` and `expectedGroupIds` as last read (`[]` for an empty list).
+        If either list has changed, including when a selected role or group was deleted,
+        the response is `409 CONCURRENT_UPDATE` and nothing is saved.
+
+        Send at most 1,000 entries in `groupIds`, counting duplicates. A longer list returns
+        `400` with `handler.new_user_defaults.groups_too_many`.
 
         When both expected sets match, an unknown requested role answers `400` with
         `handler.new_user_defaults.role_not_found`, and an unknown requested group answers `400`
@@ -6385,9 +6384,6 @@ paths:
         `handler.new_user_defaults.role_administrative`, and selecting any group holding an
         administrative permission directly or through any of its roles answers `400` with
         `handler.new_user_defaults.group_administrative`, even for `authserver:manage`.
-
-        A committed save records one `updated_new_user_defaults` audit event naming what was added
-        and removed in each list.
 
         Requires a token with `authserver:manage`, both `authserver:manage-settings` and
         `authserver:manage-users`, or both `authserver:manage-settings` and
@@ -12539,9 +12535,8 @@ components:
         keepBackchannelLogoutUri:
           type: boolean
           description: >-
-            When true, keep whatever back-channel logout URI the auth server holds (resolved under
-            the client's row lock) and update only backchannelLogoutSessionRequired. Leaving
-            backchannelLogoutUri out without setting this to true is still refused with 400.
+            When true, update only backchannelLogoutSessionRequired and keep the current URI.
+            Otherwise, omitting backchannelLogoutUri returns 400.
         backchannelLogoutSessionRequired:
           type: boolean
           description: Whether the client requires the session identifier (sid) in every logout token.

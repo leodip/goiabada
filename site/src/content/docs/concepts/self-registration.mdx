@@ -77,7 +77,7 @@ Registering from the admin console's own sign-in page leads on into its **Accoun
 
 ## What a new account has
 
-A user who registers gets what every new user gets: the `authserver:manage-account` permission, so they can manage their own account in the admin console's **Account** pages, plus any roles and groups configured under **Admin**, **General**, **New users** at the time the account is created (for registration with email verification, when they complete activation). Both lists start empty. See [New-user defaults](/concepts/users-and-groups/#new-user-defaults).
+Anyone who registers gets `authserver:manage-account` and the [new-user defaults](/concepts/users-and-groups/#new-user-defaults) in effect when the account is created. With email verification, that's when they complete activation.
 
 ## Limits and the audit log
 

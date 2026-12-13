@@ -28,7 +28,7 @@ A role is a set of permissions; a [group](/concepts/users-and-groups/) is a set 
 
    A role created from a preset already has its permissions saved in place—skip to step 5, or change, rename, assign or delete it like any ordinary role.
 
-4. For an empty role, choose a **Resource** and a **Permission**, and click **Add permission**. Repeat for every permission the role should contain, then click **Save**. Review the confirmation page—the permissions being added and removed, how many users, groups and clients hold the role directly, and, when adding an administrative permission, who will become an administrator—and click **Confirm**.
+4. For an empty role, choose a **Resource** and a **Permission**, then click **Add permission**. Repeat for each permission. Click **Save**, [review who gains or loses access](#changing-a-roles-permissions), then click **Confirm**.
 
 5. Give the role to whoever needs it:
 
@@ -89,7 +89,7 @@ Adding or removing a permission on a role changes what that role gives every hol
 
 Because one save can reach many holders, **Save** on the **Permissions** tab opens a confirmation page before changing anything. It lists the permissions being added and removed and how many users, groups and clients hold the role directly, noting that every member of those groups is reached too. When the save adds an administrative permission, it also names any users and clients (group members included) who will become administrators, leaving out those who already are.
 
-If the role's stored permissions, its direct holder counts, or—when adding an administrative permission—the users and clients it reaches change while you're reviewing, the save stops. When the holder counts or reach changed, the page shows the new numbers or list so you can check and confirm again; when the stored permissions changed, go back to **Permissions** to review what's saved before trying again.
+If someone else changed the role's permissions, go back to **Permissions** and review the saved list before trying again.
 
 Access tokens already issued that carry a permission you removed stop working at the auth server's endpoints and introspection while the holder lacks the permission; an API checking tokens by signature alone accepts them until they expire. See [Access tokens already issued](/concepts/ending-sessions/#access-tokens-already-issued).
 
@@ -97,11 +97,9 @@ Access tokens already issued that carry a permission you removed stop working at
 
 Renaming a role on **Details** keeps its permissions, every holder it was given to, and its client visibility list. New `roles` claims in tokens and `/userinfo` that include the role carry the new identifier, while signed tokens already issued keep the old one until they expire.
 
-When **Role identifier** on **Details** differs from the name the form loaded with and you click **Save**, the admin console asks you to confirm before saving. Click **Save** in the dialog to apply your changes, or click **Cancel** (or press Escape) to return to the form with your edits intact. Other edits on **Details** save directly without that confirmation while **Role identifier** still matches the name the form loaded with.
+When you change **Role identifier** on **Details**, click **Save**, then **Save** again to confirm.
 
-When you save an otherwise valid, authorized edit, if the role's current identifier—or the current description or client visibility when you're changing that setting—still differs from what the page loaded with, your save stops without changing anything and reloads the current details for review. Reapply your changes there: keeping the reloaded identifier saves directly, and changing it again asks to confirm.
-
-You delete a role from **Delete** on the roles list or **Delete role** on **Details**. The delete page shows how many users, groups and clients hold the role directly and asks you to type its identifier to confirm. If those holder counts change before you submit, the delete stops and shows the current counts.
+You delete a role from **Delete** on the roles list or **Delete role** on **Details**. The delete page shows how many users, groups and clients hold the role directly and asks you to type its identifier to confirm.
 
 Deleting a role takes it from every user, group and client that held it, without deleting any of them. Holders keep any permission they still hold directly, through another role, or through a group.
 
@@ -109,9 +107,7 @@ Deleting a role takes it from every user, group and client that held it, without
 
 A role containing any of the seventeen [administrative permissions](/concepts/resources-and-permissions/#the-authserver-resource) on `authserver` makes every user, group and client holding it—and every member of those groups—an [administrator](/reference/api/administrators/). That holds for a client even while it's public or its client credentials flow is off.
 
-Goiabada comes with five [standard administrator roles](/reference/api/administrators/#standard-administrator-roles), each holding one of the five wide administrative permissions. They are ordinary roles that you can rename, edit or delete.
-
-Only `authserver:manage` can create, change or delete an administrative role, add or remove an administrative permission on a role, or give or take such a role. Goiabada also refuses to remove `authserver:manage` from a role, take such a role from a user or a group, or delete such a role when doing so would leave no enabled user holding `authserver:manage`. See [Administrators](/reference/api/administrators/).
+Only `authserver:manage` can create, change, assign, revoke or delete an administrative role. See [Standard administrator roles](/reference/api/administrators/#standard-administrator-roles) and [The last administrator](/reference/api/administrators/#the-last-administrator).
 
 <Aside type="caution">
 Adding an administrative permission to a role makes every user, group member and client holding that role an administrator. Review the confirmation page's list before confirming, and alert on `administrative_permission_changed` in the [audit log](/concepts/audit-log/#events-to-alert-on).

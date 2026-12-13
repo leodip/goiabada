@@ -19,7 +19,7 @@ Callers show what they may do with an [access token](/concepts/tokens/): a signe
 
 3. Give the permissions to whoever needs them:
 
-   - through a [role](/concepts/roles/): create one under **Admin**, **Roles**, add the permissions on its **Permissions** tab (**Add permission**, **Save**, then **Confirm**), and give the role to users or a group;
+   - [create a role](/concepts/roles/#create-a-role) with those permissions and give it to users or a group;
    - directly to a user on their **Permissions** tab, or to a group on its **Permissions** tab so every member gets them: choose the **Resource** and the **Permission**, click **Grant permission**, and click **Save** (until you save, nothing is granted).
 
 4. Have your app ask for the scope when it signs the user in, beside the OpenID Connect scopes it already asks for, as in [Add sign-in to a web app](/guides/add-sign-in-to-a-web-app/):
