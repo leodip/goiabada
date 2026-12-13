@@ -1167,6 +1167,87 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/admin/users/{id}/remembered-browsers/{managementId}:
+    delete:
+      tags: [User Sessions]
+      summary: Forget user remembered browser
+      description: |
+        Forget one remembered browser for the selected user by its opaque 32-character lowercase
+        hexadecimal `managementId`. Does not end live sessions or revoke tokens, and accepts no
+        request body.
+
+        After verifying live authorization, owner existence, and administrator-target restrictions,
+        returns `200` with `{"success": true}` whether an entry was deleted or the `managementId`
+        was malformed, missing, already forgotten, or belonged to another user. Only a token with
+        `authserver:manage` can forget remembered browsers for an administrator account, including
+        the caller's own account.
+
+        Requires a token with `authserver:manage-users`, `authserver:manage`, or
+        `authserver:support-users`.
+      operationId: forgetUserRememberedBrowser
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+        - name: managementId
+          in: path
+          required: true
+          description: Opaque 32-character lowercase hexadecimal remembered-browser management identifier
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Remembered browser forgotten or no matching entry existed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/admin/users/{id}/remembered-browsers/forget-all:
+    post:
+      tags: [User Sessions]
+      summary: Forget all user remembered browsers
+      description: |
+        Forget every remembered browser stored for the selected user, including expired or
+        invalidated entries. Does not end live sessions or revoke tokens, and accepts no request
+        body.
+
+        After verifying live authorization, owner existence, and administrator-target restrictions,
+        returns `200` with `{"success": true}` even when the user has no remembered browsers. Only
+        a token with `authserver:manage` can forget remembered browsers for an administrator
+        account, including the caller's own account.
+
+        Requires a token with `authserver:manage-users`, `authserver:manage`, or
+        `authserver:support-users`.
+      operationId: forgetAllUserRememberedBrowsers
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+      responses:
+        '200':
+          description: All remembered browsers forgotten for the user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v1/admin/user-sessions/{id}:
     get:
       tags: [User Sessions]
@@ -8336,6 +8417,74 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GetRememberedBrowsersResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/account/remembered-browsers/{managementId}:
+    delete:
+      tags: [Account]
+      summary: Forget own remembered browser
+      description: |
+        Forget one of the authenticated user's remembered browsers by its opaque 32-character
+        lowercase hexadecimal `managementId`. Does not end live sessions or revoke tokens, and
+        accepts no request body.
+
+        After verifying live authorization and owner existence, returns `200` with
+        `{"success": true}` whether an entry was deleted or the `managementId` was malformed,
+        missing, already forgotten, or belonged to another user.
+
+        Requires a user-bound token with `authserver:manage-account`.
+      operationId: forgetAccountRememberedBrowser
+      parameters:
+        - name: managementId
+          in: path
+          required: true
+          description: Opaque 32-character lowercase hexadecimal remembered-browser management identifier
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Remembered browser forgotten or no matching entry existed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/account/remembered-browsers/forget-all:
+    post:
+      tags: [Account]
+      summary: Forget all own remembered browsers
+      description: |
+        Forget every remembered browser stored for the authenticated user, including expired or
+        invalidated entries. Does not end live sessions or revoke tokens, and accepts no request
+        body.
+
+        After verifying live authorization and owner existence, returns `200` with
+        `{"success": true}` even when the user has no remembered browsers.
+
+        Requires a user-bound token with `authserver:manage-account`.
+      operationId: forgetAllAccountRememberedBrowsers
+      responses:
+        '200':
+          description: All remembered browsers forgotten for the authenticated user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':

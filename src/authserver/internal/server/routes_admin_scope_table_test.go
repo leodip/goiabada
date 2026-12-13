@@ -249,6 +249,16 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 		alone:     []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage, scopeTableReadUsers, scopeTableSupportUsers},
 		allEleven: true,
 	},
+	{
+		route:     "DELETE /api/v1/admin/users/{id}/remembered-browsers/{managementId}",
+		alone:     []string{scopeTableManageUsers, scopeTableManage, scopeTableSupportUsers},
+		allEleven: true,
+	},
+	{
+		route:     "POST /api/v1/admin/users/{id}/remembered-browsers/forget-all",
+		alone:     []string{scopeTableManageUsers, scopeTableManage, scopeTableSupportUsers},
+		allEleven: true,
+	},
 
 	// User consents
 	{

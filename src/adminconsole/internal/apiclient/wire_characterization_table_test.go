@@ -1330,6 +1330,38 @@ func wireCharacterization() []wireCase {
 			reply:         `{"rememberedBrowsers":[{"managementId":"fedcba9876543210fedcba9876543210"}]}`,
 			want:          "fedcba9876543210fedcba9876543210",
 		},
+		{
+			name: "ForgetUserRememberedBrowser",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				return nil, c.ForgetUserRememberedBrowser(ctx, charAccessToken, 42, "0123456789abcdef0123456789abcdef")
+			},
+			verb: "DELETE", path: "/api/v1/admin/users/42/remembered-browsers/0123456789abcdef0123456789abcdef", contentType: charJSON,
+			successStatus: 200, reply: `{"success":true}`,
+		},
+		{
+			name: "ForgetAllUserRememberedBrowsers",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				return nil, c.ForgetAllUserRememberedBrowsers(ctx, charAccessToken, 42)
+			},
+			verb: "POST", path: "/api/v1/admin/users/42/remembered-browsers/forget-all", contentType: charJSON,
+			successStatus: 200, reply: `{"success":true}`,
+		},
+		{
+			name: "ForgetAccountRememberedBrowser",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				return nil, c.ForgetAccountRememberedBrowser(ctx, charAccessToken, "fedcba9876543210fedcba9876543210")
+			},
+			verb: "DELETE", path: "/api/v1/account/remembered-browsers/fedcba9876543210fedcba9876543210", contentType: charJSON,
+			successStatus: 200, reply: `{"success":true}`,
+		},
+		{
+			name: "ForgetAllAccountRememberedBrowsers",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				return nil, c.ForgetAllAccountRememberedBrowsers(ctx, charAccessToken)
+			},
+			verb: "POST", path: "/api/v1/account/remembered-browsers/forget-all", contentType: charJSON,
+			successStatus: 200, reply: `{"success":true}`,
+		},
 
 		// --- sessions.go ------------------------------------------------------------------
 		{

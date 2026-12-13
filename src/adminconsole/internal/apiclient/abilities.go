@@ -137,6 +137,8 @@ var adminMethodAbilities = map[string][]abilities.Ability{
 
 	// remembered_browsers.go
 	"GetUserRememberedBrowsersByUserID": {abilities.UsersSessionsRead},
+	"ForgetUserRememberedBrowser":       {abilities.UsersSupport},
+	"ForgetAllUserRememberedBrowsers":   {abilities.UsersSupport},
 
 	// resources.go
 	"GetAllResources": {abilities.ResourcesRead},

@@ -2,6 +2,10 @@ package apiclient
 
 import (
 	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -78,4 +82,124 @@ func TestAuthServerClient_RememberedBrowserListsDecodeWireFields(t *testing.T) {
 			assert.Empty(t, browsers)
 		})
 	}
+}
+
+func TestAuthServerClient_RememberedBrowserWrites(t *testing.T) {
+	t.Parallel()
+
+	const validID = "0123456789abcdef0123456789abcdef"
+
+	methods := []struct {
+		name       string
+		wantMethod string
+		wantURI    string
+		call       func(c *AuthServerClient) error
+	}{
+		{
+			name:       "ForgetUserRememberedBrowser",
+			wantMethod: http.MethodDelete,
+			wantURI:    "/api/v1/admin/users/42/remembered-browsers/" + validID,
+			call: func(c *AuthServerClient) error {
+				return c.ForgetUserRememberedBrowser(context.Background(), "an-access-token", 42, validID)
+			},
+		},
+		{
+			name:       "ForgetAllUserRememberedBrowsers",
+			wantMethod: http.MethodPost,
+			wantURI:    "/api/v1/admin/users/42/remembered-browsers/forget-all",
+			call: func(c *AuthServerClient) error {
+				return c.ForgetAllUserRememberedBrowsers(context.Background(), "an-access-token", 42)
+			},
+		},
+		{
+			name:       "ForgetAccountRememberedBrowser",
+			wantMethod: http.MethodDelete,
+			wantURI:    "/api/v1/account/remembered-browsers/" + validID,
+			call: func(c *AuthServerClient) error {
+				return c.ForgetAccountRememberedBrowser(context.Background(), "an-access-token", validID)
+			},
+		},
+		{
+			name:       "ForgetAllAccountRememberedBrowsers",
+			wantMethod: http.MethodPost,
+			wantURI:    "/api/v1/account/remembered-browsers/forget-all",
+			call: func(c *AuthServerClient) error {
+				return c.ForgetAllAccountRememberedBrowsers(context.Background(), "an-access-token")
+			},
+		},
+	}
+
+	for _, tc := range methods {
+		t.Run(tc.name+"/success true", func(t *testing.T) {
+			t.Parallel()
+			var gotMethod, gotURI, gotAuth, gotBody string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				gotMethod = r.Method
+				gotURI = r.URL.RequestURI()
+				gotAuth = r.Header.Get("Authorization")
+				raw, _ := io.ReadAll(r.Body)
+				gotBody = string(raw)
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"success":true}`))
+			}))
+			t.Cleanup(server.Close)
+
+			err := tc.call(NewAuthServerClient(server.URL, nil, nil))
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantMethod, gotMethod)
+			assert.Equal(t, tc.wantURI, gotURI)
+			assert.Equal(t, "Bearer an-access-token", gotAuth)
+			assert.Empty(t, gotBody, "remembered-browser forget writes must send no request body")
+		})
+
+		t.Run(tc.name+"/success false refused", func(t *testing.T) {
+			t.Parallel()
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"success":false}`))
+			}))
+			t.Cleanup(server.Close)
+
+			err := tc.call(NewAuthServerClient(server.URL, nil, nil))
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "success=false")
+		})
+	}
+}
+
+func TestAuthServerClient_RememberedBrowserForgetRejectsMalformedIDBeforeRequest(t *testing.T) {
+	t.Parallel()
+
+	badIDs := []string{
+		"",
+		"forget-all",
+		"../forget-all",
+		"0123456789ABCDEF0123456789ABCDEF",  // uppercase hex
+		"0123456789abcdef0123456789abcde",   // 31 chars
+		"0123456789abcdef0123456789abcdef0", // 33 chars
+		"0123456789abcdef0123456789abcdeg",  // non-hex
+		"0123456789abcdef/123456789abcdef",  // slash
+		"0123456789abcdef?123456789abcdef",  // query
+	}
+
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"success":true}`))
+	}))
+	t.Cleanup(server.Close)
+	client := NewAuthServerClient(server.URL, nil, nil)
+
+	for _, id := range badIDs {
+		t.Run("user/"+id, func(t *testing.T) {
+			err := client.ForgetUserRememberedBrowser(context.Background(), "tok", 42, id)
+			require.Error(t, err)
+		})
+		t.Run("account/"+id, func(t *testing.T) {
+			err := client.ForgetAccountRememberedBrowser(context.Background(), "tok", id)
+			require.Error(t, err)
+		})
+	}
+	assert.Zero(t, calls.Load(), "malformed management IDs must be rejected before constructing an API request")
 }

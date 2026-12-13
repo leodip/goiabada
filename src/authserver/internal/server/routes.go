@@ -420,6 +420,8 @@ func (s *Server) initRoutes(branches appBranches) {
 
 		// User remembered-browser routes (#1170 decisions 2 and 3)
 		admin.read("/users/{id}/remembered-browsers", abilities.UsersSessionsRead, apihandlers.HandleUserRememberedBrowsersGet(s.database))
+		admin.route(http.MethodDelete, "/users/{id}/remembered-browsers/{managementId}", abilities.UsersSupport, withCeilings(ceilingTarget), apihandlers.HandleUserRememberedBrowserDelete(s.database, auditLogger))
+		admin.route(http.MethodPost, "/users/{id}/remembered-browsers/forget-all", abilities.UsersSupport, withCeilings(ceilingTarget), apihandlers.HandleUserRememberedBrowsersForgetAllPost(s.database, auditLogger))
 
 		// User consent routes
 		admin.read("/users/{id}/consents", abilities.UsersRecordsRead, apihandlers.HandleUserConsentsGet(s.database))
@@ -796,6 +798,8 @@ func (s *Server) initRoutes(branches appBranches) {
 
 		// Remembered browsers (self-service, #1170 decisions 2 and 3)
 		r.Get("/remembered-browsers", apihandlers.HandleAccountRememberedBrowsersGet(s.database))
+		r.Delete("/remembered-browsers/{managementId}", apihandlers.HandleAccountRememberedBrowserDelete(s.database, auditLogger))
+		r.Post("/remembered-browsers/forget-all", apihandlers.HandleAccountRememberedBrowsersForgetAllPost(s.database, auditLogger))
 
 		// Logout request (self-service)
 		r.Post("/logout-request", apihandlers.HandleAccountLogoutRequestPost(s.database, s.dataCipher, baseURL))

@@ -1596,6 +1596,48 @@ shared `#1172` sign-in audit contract (#1170).
     browser save succeeds even if `PublishSkipLastUse` fails; SSO reuse (`ConfirmSkipReuseTx` /
     `SkipReuseResult`) emits no `remembered_browser_used` event.
 
+### Management APIs and in-transaction authority rechecks (#1170 decisions 2 and 3)
+- **Owner-scoped routes (`handler_api_remembered_browsers.go`, `routes.go`):**
+  - Account API: `GET /api/v1/account/remembered-browsers`,
+    `DELETE /api/v1/account/remembered-browsers/{managementId}`, and
+    `POST /api/v1/account/remembered-browsers/forget-all` (live user-bound token with
+    `authserver:manage-account` from any permitted client, resolving only its verified owner even
+    for administrators).
+  - Admin API: `GET /api/v1/admin/users/{id}/remembered-browsers` (`abilities.UsersSessionsRead`,
+    admitting administrator targets for readers),
+    `DELETE /api/v1/admin/users/{id}/remembered-browsers/{managementId}` and
+    `POST /api/v1/admin/users/{id}/remembered-browsers/forget-all` (`abilities.UsersSupport` plus
+    user target ceiling; only `authserver:manage` may forget remembered browsers for an
+    administrator account through Admin, even oneself).
+  - Collection `DELETE` (with or without a trailing slash) and `DELETE .../forget-all` are rejected
+    (`405 Method Not Allowed`) and never invoke bulk; both writes accept no request body, need or
+    change no cookies, carry `Cache-Control: no-store`, and return uniform `200 {"success":true}` on
+    successful deletion, malformed single ID, absent/foreign/repeated ID, or empty bulk after
+    authorization and owner checks pass.
+- **Per-attempt lock order, live authority recheck, and isolation:**
+  - Every Admin forget attempt takes `AcquireManagePermissionRow` first (even for
+    `authserver:manage`), then `rememberedbrowser.AcquireLocksTx` locking involved users (caller and
+    target when user-bound, target alone for machine grants) in ascending ID order, `settings`
+    (`GetSettingsByIDForShare`), and `client` (`GetClientByIDForPolicyShare`). Every Account forget
+    attempt takes `AcquireManagePermissionRowForShare` first (serializing against concurrent
+    permission/role/group edits without blocking unrelated account callers), then `AcquireLocksTx`
+    for the owner, `settings`, and `client`.
+  - After all lock waits pass (leaving MySQL's `REPEATABLE READ` snapshot unfixed until then),
+    each attempt re-evaluates the access token on `tx` through `liveness.AccessTokenTx`, rechecks
+    user-bound/scope/ability requirements, verifies locked owner existence and identity match, and
+    (for Admin callers below `authserver:manage`) rechecks `checkUserTargetCeilingTx` (direct,
+    role, group, and group-role holdings) before mutating — even for a malformed single ID no-op.
+    Refusals roll back and emit the standard post-rollback API response via
+    `middleware.RefuseAPIAccessTokenVerdict`, `RefuseAPIUserContextRequired`,
+    `RefuseAPIInsufficientScope`, or `handleAdministratorChangeRefused`.
+  - Forgetting never locks or modifies `user_sessions`, `user_session_clients`, `codes`,
+    `refresh_tokens`, or `user_consents` and triggers no back-channel logout. It does not serialize
+    unrelated token revocations. Captured removal counts reset on every retry attempt and publish
+    at most one post-commit `remembered_browser_forgotten` audit event (`forgotten` or
+    `forgotten_all`) via `rememberedbrowser.LogOwnerForgotten` with `actor_source` set to `self`
+    (Account), `administrator` (user-bound Admin, even on oneself), or `client` (machine Admin)
+    only when the committing attempt deleted at least one row.
+
 ## Rate limiting
 
 Applied to credential checks and unauthenticated endpoints (login, OTP, ROPC, account password, OTP

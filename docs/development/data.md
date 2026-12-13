@@ -108,8 +108,8 @@ Preserve the row locks that make security decisions atomic:
   creation, update and deletion, giving or taking roles, changing or deleting a role, moving user
   or client group members (both routes), deleting a group, a user's password, OTP removal, email,
   enabled switch, deletion, profile, address, phone, email verification code issuance, attribute
-  creation, update and deletion, profile picture upload and removal, session termination, consent
-  withdrawal and connected-client removal, and a client's
+  creation, update and deletion, profile picture upload and removal, session termination,
+  remembered-browser forgetting, consent withdrawal and connected-client removal, and a client's
   settings, token settings, brand, DPoP, back-channel logout, logo upload and removal, permissions,
   redirect URIs, sign-out redirect URIs, web origins, introspection resources, authentication,
   OAuth2 flows and deletion — take
@@ -648,7 +648,9 @@ earlier migration added afterwards.
   padding.
 - **Lock order and shared policy reads:** Participating remembered-browser operations take only the
   locks they need in one order (#1169 decisions 7 and 10): existing administrator permission lock
-  when applicable (`AcquireManagePermissionRow`) → involved users in ascending ID order
+  when applicable (`AcquireManagePermissionRow` for Admin writes, or
+  `AcquireManagePermissionRowForShare` for self-service Account forget writes) → involved users in
+  ascending ID order
   (`GetUserByIDForUpdate`, even when no OTP claim is carried) → settings
   (`GetSettingsByIDForShare`) → client (`GetClientByIDForPolicyShare`) → exact entry or owner set
   (`GetRememberedBrowserBySecretHashForUpdate`, `GetRememberedBrowsersByUserIDForUpdate`, or
@@ -721,13 +723,24 @@ earlier migration added afterwards.
   in-transaction read-then-update at UTC microsecond precision on SQLite. Because `last_used_at`
   advances only monotonically without touching `expires_at` or inserting rows, out-of-order reports
   never regress it and a concurrent or earlier forget never resurrects the row.
-- **Owner-scoped revocation:** `DeleteRememberedBrowserByUserIDAndManagementID` rejects
-  noncanonical management IDs before touching the database, compares `DATALENGTH` on SQL Server,
-  and reports whether a row was deleted; `DeleteRememberedBrowsersByUserID` deletes every row for
-  the owner and returns the deleted count. `rememberedbrowser.ForgetOne`/`ForgetOneTx` and
-  `ForgetAll`/`ForgetAllTx` lock the owner (`GetUserByIDForUpdate`) and physically delete matching
-  rows (active and stale alike) without locking or terminating `user_sessions`, returning safe
-  committed change outcomes (`remembered_browser_manage_test.go`).
+- **Owner-scoped revocation and management API locking (#1169 decision 7, #1170 decision 3):**
+  `DeleteRememberedBrowserByUserIDAndManagementID` rejects noncanonical management IDs before
+  touching the database, compares `DATALENGTH` on SQL Server, and reports whether a row was
+  deleted; `DeleteRememberedBrowsersByUserID` deletes every row for the owner and returns the
+  deleted count. `rememberedbrowser.ForgetOne`/`ForgetOneTx` and `ForgetAll`/`ForgetAllTx` lock
+  the owner (`GetUserByIDForUpdate`) and physically delete matching rows (active and stale alike)
+  without locking or terminating `user_sessions`, returning safe committed change outcomes
+  (`remembered_browser_manage_test.go`). The Account and Admin forget handlers
+  (`handler_api_remembered_browsers.go`) take the administrators' permission lock first on every
+  attempt — `AcquireManagePermissionRowForShare` for self-service Account writes (serializing
+  against concurrent permission/role/group edits while allowing unrelated account callers to run
+  concurrently) and `AcquireManagePermissionRow` for Admin writes (even for `authserver:manage`) —
+  followed by `rememberedbrowser.AcquireLocksTx` (involved users in ascending ID order, shared
+  `settings`, and shared `client`) before any ordinary read, so MySQL `REPEATABLE READ` and SQL
+  Server `READ_COMMITTED_SNAPSHOT` see commits made during waits; inside the same transaction they
+  re-evaluate live token authority via `liveness.AccessTokenTx`, verify owner existence and match,
+  recheck `checkUserTargetCeilingTx` for Admin callers below `authserver:manage`, and only then
+  delete matching owner rows without touching sessions (`remembered_browser_forget_race_test.go`).
 - **Atomic policy transitions:** `DeleteAllRememberedBrowsers`
   and `CapRememberedBrowserExpiries` require a caller-owned transaction and run under the exclusive
   settings row lock (`AcquireSettingsRow`) without taking user locks (#1169 decisions 1, 4 and 7).
