@@ -7,7 +7,7 @@ import (
 	"github.com/leodip/goiabada/core/oauth"
 )
 
-// Request holds the 22 fields that describe the authorization request /auth/authorize accepted:
+// Request holds the 23 fields that describe the authorization request /auth/authorize accepted:
 // set once when NewAuthContext creates the sign-in and kept unchanged across restarts.
 // Every field declares its stored JSON key, matching Store's flat wire format.
 type Request struct {
@@ -69,6 +69,14 @@ type Request struct {
 	// deploy finishes at that answer rather than at a 500 and the window closes as the session
 	// cookies age out (#240).
 	TargetACRLevel string `json:"TargetAcrLevel"`
+	// RememberBrowserMaxDays is the immutable upper bound (0 to 90 whole days) on remembered-browser
+	// eligibility snapshotted once at /auth/authorize after validation succeeds, before either
+	// interactive or silent handling (#1168 decision 6). Kept unchanged across storage and Restart.
+	//
+	// Zero, absent legacy fields, and values outside 1-90 confer no permission. A later enable or
+	// lifetime increase cannot open a closed request or exceed this ceiling; a mid-ceremony
+	// restriction or shortening still takes effect when the shared policy rechecks current state.
+	RememberBrowserMaxDays int `json:"RememberBrowserMaxDays"`
 	// DeferredErrorCode and DeferredErrorDescription park an authorization error that the
 	// server refused to deliver until somebody had authenticated. RFC 9700 4.11.2 requires
 	// that the user be authenticated before the server redirects them, so a validation
@@ -201,4 +209,23 @@ func (r *Request) computeTargetACRLevel(defaultACRLevelFromClient record.ACRLeve
 		return record.ACRMax(acrValuesFromAuthorizeRequest[0], defaultACRLevelFromClient)
 	}
 	return defaultACRLevelFromClient
+}
+
+// RecognizedACRValues returns the recognized Goiabada ACR levels from acr_values in request order,
+// deduplicated, using the authorization request's existing ACR parser. Malformed lists and unknown
+// URNs yield an empty slice (#1168 decision 7).
+func (r *Request) RecognizedACRValues() []record.ACRLevel {
+	return r.parseACRValuesFromAuthorizeRequest()
+}
+
+// RequestsExplicitLevel2ACR reports whether acr_values names either recognized level 2 URN
+// (urn:goiabada:level2_optional or urn:goiabada:level2_mandatory) anywhere in its recognized
+// preferences, even after urn:goiabada:level1 (#1168 decision 7).
+func (r *Request) RequestsExplicitLevel2ACR() bool {
+	for _, acr := range r.parseACRValuesFromAuthorizeRequest() {
+		if TargetRequiresSecondFactor(acr) {
+			return true
+		}
+	}
+	return false
 }

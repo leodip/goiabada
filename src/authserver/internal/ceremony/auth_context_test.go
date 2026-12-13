@@ -777,6 +777,10 @@ func TestClaimsOTP(t *testing.T) {
 		// a list naming a code across a tab, which LevelClaimsUnnamedFactor reads as one name (#199).
 		{"pwd\totp", true},
 		{"pwd\trecovery_code", true},
+		// The private remembered-browser marker carries zero factor credit and is not a second
+		// factor backed by the authenticator (#1168 decision 8).
+		{oidc.AMRRememberedBrowser, false},
+		{"pwd " + oidc.AMRRememberedBrowser, false},
 	}
 
 	for _, tc := range testCases {
@@ -818,6 +822,12 @@ func TestLevelClaimsUnnamedFactor(t *testing.T) {
 		{record.ACRLevel1, "pwd", false},
 		{record.ACRLevel2Optional, "pwd", false},
 		{record.ACRLevel2Optional, "pwd\totp", false},
+		// remembered_browser contributes zero factor credit: optional may have one factor, while
+		// mandatory still requires a named genuine second factor (#1168 decision 8).
+		{record.ACRLevel2Mandatory, oidc.AMRRememberedBrowser, true},
+		{record.ACRLevel2Mandatory, "pwd " + oidc.AMRRememberedBrowser, true},
+		{record.ACRLevel2Optional, "pwd " + oidc.AMRRememberedBrowser, false},
+		{record.ACRLevel1, "pwd " + oidc.AMRRememberedBrowser, false},
 	}
 
 	for _, tc := range testCases {

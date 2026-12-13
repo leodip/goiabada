@@ -1,0 +1,1558 @@
+package rememberbrowser
+
+import (
+	"testing"
+	"time"
+
+	"github.com/leodip/goiabada/authserver/internal/ceremony"
+	"github.com/leodip/goiabada/authserver/internal/oidc"
+	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/core/builtin"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+var fixedNow = time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+
+func baseSettings() *record.Settings {
+	return &record.Settings{
+		RememberBrowserEnabled:           true,
+		RememberBrowserLifetimeDays:      30,
+		UserSessionIdleTimeoutInSeconds:  3600,
+		UserSessionMaxLifetimeInSeconds:  86400,
+		KeepSignedIn:                     record.KeepSignedInAsk,
+		KeepSignedInIdleTimeoutInSeconds: 7 * 86400,
+		KeepSignedInMaxLifetimeInSeconds: 30 * 86400,
+	}
+}
+
+func baseClient() *record.Client {
+	return &record.Client{
+		ID:                       10,
+		ClientIdentifier:         "app-client",
+		Enabled:                  true,
+		AuthorizationCodeEnabled: true,
+		DefaultACRLevel:          record.ACRLevel2Optional,
+		AllowRememberedBrowser:   true,
+	}
+}
+
+func baseAdminConsoleClient() *record.Client {
+	return &record.Client{
+		ID:                       1,
+		ClientIdentifier:         builtin.AdminConsoleClientIdentifier,
+		Enabled:                  true,
+		AuthorizationCodeEnabled: true,
+		DefaultACRLevel:          record.ACRLevel2Optional,
+		AllowRememberedBrowser:   true,
+	}
+}
+
+func baseUser() *record.User {
+	return &record.User{
+		ID:                     42,
+		Enabled:                true,
+		Subject:                "user-sub-42",
+		OTPEnabled:             true,
+		OTPSecretEncrypted:     []byte("sealed-totp-secret"),
+		OTPConsecutiveFailures: 0,
+		AuthStateGeneration:    5,
+		OTPConfigGeneration:    3,
+	}
+}
+
+func baseAdminUser() *record.User {
+	u := baseUser()
+	u.Permissions = []record.Permission{
+		{PermissionIdentifier: builtin.ManagePermissionIdentifier},
+	}
+	return u
+}
+
+func baseAuthorizedRequest(client *record.Client) ceremony.Request {
+	req := ceremony.Request{
+		CeremonyID:             "ceremony-1",
+		ClientID:               client.ClientIdentifier,
+		RedirectURI:            "https://rp.example/cb",
+		ResponseType:           "code",
+		ResponseMode:           "query",
+		RequestedScope:         "openid profile",
+		RememberBrowserMaxDays: 30,
+	}
+	req.SetTargetACRLevel(client.DefaultACRLevel)
+	return req
+}
+
+func baseOfferInput() EvaluationInput {
+	settings := baseSettings()
+	client := baseClient()
+	user := baseUser()
+	req := baseAuthorizedRequest(client)
+	ac := ceremony.NewAuthContext(req)
+	ac.RecordPasswordVerified(user, fixedNow.Add(-5*time.Minute), nil)
+	ac.AuthState = ceremony.AuthStateLevel2OTP
+
+	return EvaluationInput{
+		Purpose:      PurposeOffer,
+		Now:          fixedNow,
+		CookieSecure: true,
+		Settings:     settings,
+		Client:       client,
+		AuthContext:  ac,
+		User:         user,
+		Methods:      DefaultMethodAcceptance(),
+	}
+}
+
+func baseCreateInput() EvaluationInput {
+	in := baseOfferInput()
+	in.Purpose = PurposeCreate
+	in.OptIn = true
+	in.SecondFactorProof = SecondFactorProofEnrolledTOTP
+	in.SecondFactorVerifiedAt = fixedNow.Add(-1 * time.Minute)
+	return in
+}
+
+func baseNewSkipInput() EvaluationInput {
+	settings := baseSettings()
+	client := baseClient()
+	user := baseUser()
+	req := baseAuthorizedRequest(client)
+	ac := ceremony.NewAuthContext(req)
+	ac.RecordPasswordVerified(user, fixedNow.Add(-2*time.Minute), nil)
+	ac.AuthState = ceremony.AuthStateRequiresLevel2
+
+	return EvaluationInput{
+		Purpose:      PurposeNewSkip,
+		Now:          fixedNow,
+		CookieSecure: true,
+		Settings:     settings,
+		Client:       client,
+		AuthContext:  ac,
+		User:         user,
+		Methods:      DefaultMethodAcceptance(),
+		Entry: EntryEvidence{
+			Present: true,
+			Valid:   true,
+			UserID:  user.ID,
+		},
+	}
+}
+
+func baseReuseSession(user *record.User) *record.UserSession {
+	return &record.UserSession{
+		ID:                  99,
+		SessionIdentifier:   "sess-99",
+		UserID:              user.ID,
+		Started:             fixedNow.Add(-2 * time.Hour),
+		LastAccessed:        fixedNow.Add(-5 * time.Minute),
+		AuthTime:            fixedNow.Add(-2 * time.Hour),
+		PasswordAuthTime:    fixedNow.Add(-2 * time.Hour),
+		ACRLevel:            record.ACRLevel2Optional,
+		AuthMethods:         oidc.AuthMethodPassword.String() + " " + oidc.AMRRememberedBrowser,
+		AuthStateGeneration: user.AuthStateGeneration,
+		OTPConfigGeneration: user.OTPConfigGeneration,
+	}
+}
+
+func baseReuseInput() EvaluationInput {
+	settings := baseSettings()
+	client := baseClient()
+	user := baseUser()
+	session := baseReuseSession(user)
+	req := baseAuthorizedRequest(client)
+	ac := ceremony.NewAuthContext(req)
+	ac.AdoptSession(session)
+	ac.AuthState = ceremony.AuthStateLevel1ExistingSession
+
+	return EvaluationInput{
+		Purpose:      PurposeReuse,
+		Now:          fixedNow,
+		CookieSecure: true,
+		Settings:     settings,
+		Client:       client,
+		AuthContext:  ac,
+		User:         user,
+		Session:      session,
+		Methods:      DefaultMethodAcceptance(),
+		Entry: EntryEvidence{
+			Present:               true,
+			Valid:                 true,
+			UserID:                user.ID,
+			MatchesSessionBinding: true,
+		},
+	}
+}
+
+func TestFreezeMaxDays(t *testing.T) {
+	t.Parallel()
+
+	baseInput := func() AuthorizationCeilingInput {
+		settings := baseSettings()
+		client := baseClient()
+		req := baseAuthorizedRequest(client)
+		req.RememberBrowserMaxDays = 0
+		return AuthorizationCeilingInput{
+			CookieSecure: true,
+			Settings:     settings,
+			Client:       client,
+			Request:      req,
+			Methods:      DefaultMethodAcceptance(),
+		}
+	}
+
+	testCases := []struct {
+		name   string
+		mutate func(*AuthorizationCeilingInput)
+		want   Decision
+	}{
+		{
+			name: "eligible optional authorization code request freezes configured lifetime",
+			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 30},
+		},
+		{
+			name: "lower boundary 1 day",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Settings.RememberBrowserLifetimeDays = 1
+			},
+			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 1},
+		},
+		{
+			name: "upper boundary 90 days",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Settings.RememberBrowserLifetimeDays = 90
+			},
+			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 90},
+		},
+		{
+			name: "admin console client allowed when opted in",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Client = baseAdminConsoleClient()
+				in.Request = baseAuthorizedRequest(in.Client)
+				in.Request.RememberBrowserMaxDays = 0
+			},
+			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 30},
+		},
+		{
+			name: "code flow without openid scope still eligible",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Request.RequestedScope = "api:read"
+			},
+			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 30},
+		},
+		{
+			name: "code flow with fragment response_mode still eligible",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Request.ResponseMode = "fragment"
+			},
+			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 30},
+		},
+		{
+			name: "code flow with form_post response_mode still eligible",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Request.ResponseMode = "form_post"
+			},
+			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 30},
+		},
+		{
+			name: "prompt=consent alone allowed",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Request.Prompt = "consent"
+			},
+			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 30},
+		},
+		{
+			name: "prompt=none freezes positive ceiling so silent reuse can succeed",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Request.Prompt = "none"
+			},
+			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 30},
+		},
+		{
+			name: "acr_values level1 raised to optional client floor adds no veto",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Request.ACRValuesFromAuthorizeRequest = "urn:goiabada:level1"
+				in.Request.SetTargetACRLevel(in.Client.DefaultACRLevel)
+			},
+			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 30},
+		},
+		{
+			name: "acr_values unknown URN ignored and adds no veto",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Request.ACRValuesFromAuthorizeRequest = "urn:example:custom"
+				in.Request.SetTargetACRLevel(in.Client.DefaultACRLevel)
+			},
+			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 30},
+		},
+		{
+			name: "acr_values malformed list treated as absent adds no veto",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Request.ACRValuesFromAuthorizeRequest = "  urn:goiabada:level2_optional  "
+				in.Request.SetTargetACRLevel(in.Client.DefaultACRLevel)
+			},
+			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 30},
+		},
+		{
+			name: "HTTP deployment (CookieSecure=false) denies",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.CookieSecure = false
+			},
+			want: Decision{Allowed: false, Reason: ReasonInsecureTransport, LifetimeDays: 0},
+		},
+		{
+			name: "nil settings denies",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Settings = nil
+			},
+			want: Decision{Allowed: false, Reason: ReasonDeploymentDisabled, LifetimeDays: 0},
+		},
+		{
+			name: "global switch disabled denies",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Settings.RememberBrowserEnabled = false
+			},
+			want: Decision{Allowed: false, Reason: ReasonDeploymentDisabled, LifetimeDays: 0},
+		},
+		{
+			name: "stored lifetime 0 denies",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Settings.RememberBrowserLifetimeDays = 0
+			},
+			want: Decision{Allowed: false, Reason: ReasonInvalidLifetime, LifetimeDays: 0},
+		},
+		{
+			name: "stored lifetime negative denies",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Settings.RememberBrowserLifetimeDays = -7
+			},
+			want: Decision{Allowed: false, Reason: ReasonInvalidLifetime, LifetimeDays: 0},
+		},
+		{
+			name: "stored lifetime 91 denies",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Settings.RememberBrowserLifetimeDays = 91
+			},
+			want: Decision{Allowed: false, Reason: ReasonInvalidLifetime, LifetimeDays: 0},
+		},
+		{
+			name: "nil client denies",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Client = nil
+			},
+			want: Decision{Allowed: false, Reason: ReasonClientDisabled, LifetimeDays: 0},
+		},
+		{
+			name: "disabled client denies",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Client.Enabled = false
+			},
+			want: Decision{Allowed: false, Reason: ReasonClientDisabled, LifetimeDays: 0},
+		},
+		{
+			name: "client identifier mismatch denies",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Request.ClientID = "other-client"
+			},
+			want: Decision{Allowed: false, Reason: ReasonClientMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "authorization code flow disabled denies",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Client.AuthorizationCodeEnabled = false
+			},
+			want: Decision{Allowed: false, Reason: ReasonAuthorizationCodeDisabled, LifetimeDays: 0},
+		},
+		{
+			name: "client allowRememberedBrowser false denies",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Client.AllowRememberedBrowser = false
+			},
+			want: Decision{Allowed: false, Reason: ReasonClientDisallowed, LifetimeDays: 0},
+		},
+		{
+			name: "deployment password disallowed denies",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Methods.DeploymentAcceptsPassword = false
+			},
+			want: Decision{Allowed: false, Reason: ReasonMethodsNotAccepted, LifetimeDays: 0},
+		},
+		{
+			name: "deployment TOTP disallowed denies",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Methods.DeploymentAcceptsTOTP = false
+			},
+			want: Decision{Allowed: false, Reason: ReasonMethodsNotAccepted, LifetimeDays: 0},
+		},
+		{
+			name: "client password disallowed denies",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Methods.ClientAcceptsPassword = false
+			},
+			want: Decision{Allowed: false, Reason: ReasonMethodsNotAccepted, LifetimeDays: 0},
+		},
+		{
+			name: "client TOTP disallowed denies",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Methods.ClientAcceptsTOTP = false
+			},
+			want: Decision{Allowed: false, Reason: ReasonMethodsNotAccepted, LifetimeDays: 0},
+		},
+		{
+			name: "forced step-up denies",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.ForcedStepUp = true
+			},
+			want: Decision{Allowed: false, Reason: ReasonForcedStepUp, LifetimeDays: 0},
+		},
+		{
+			name: "deferred error denies",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Request.ParkDeferredError("invalid_scope", "bad scope")
+			},
+			want: Decision{Allowed: false, Reason: ReasonDeferredError, LifetimeDays: 0},
+		},
+		{
+			name: "implicit token response_type denies",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Request.ResponseType = "token"
+			},
+			want: Decision{Allowed: false, Reason: ReasonResponseTypeNotCodeOnly, LifetimeDays: 0},
+		},
+		{
+			name: "implicit id_token response_type denies",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Request.ResponseType = "id_token"
+			},
+			want: Decision{Allowed: false, Reason: ReasonResponseTypeNotCodeOnly, LifetimeDays: 0},
+		},
+		{
+			name: "implicit id_token token response_type denies",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Request.ResponseType = "id_token token"
+			},
+			want: Decision{Allowed: false, Reason: ReasonResponseTypeNotCodeOnly, LifetimeDays: 0},
+		},
+		{
+			name: "hybrid code id_token response_type denies",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Request.ResponseType = "code id_token"
+			},
+			want: Decision{Allowed: false, Reason: ReasonResponseTypeNotCodeOnly, LifetimeDays: 0},
+		},
+		{
+			name: "unrecognised code foo response_type denies",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Request.ResponseType = "code foo"
+			},
+			want: Decision{Allowed: false, Reason: ReasonResponseTypeNotCodeOnly, LifetimeDays: 0},
+		},
+		{
+			name: "repeated code code response_type denies",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Request.ResponseType = "code code"
+			},
+			want: Decision{Allowed: false, Reason: ReasonResponseTypeNotCodeOnly, LifetimeDays: 0},
+		},
+		{
+			name: "trailing space in response_type denies",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Request.ResponseType = "code "
+			},
+			want: Decision{Allowed: false, Reason: ReasonResponseTypeNotCodeOnly, LifetimeDays: 0},
+		},
+		{
+			name: "missing target snapshot denies without falling back",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Request.TargetACRLevel = ""
+			},
+			want: Decision{Allowed: false, Reason: ReasonTargetSnapshotInvalid, LifetimeDays: 0},
+		},
+		{
+			name: "invalid target snapshot denies without falling back",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Request.TargetACRLevel = "urn:example:unknown"
+			},
+			want: Decision{Allowed: false, Reason: ReasonTargetSnapshotInvalid, LifetimeDays: 0},
+		},
+		{
+			name: "level1 client default and target denies",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Client.DefaultACRLevel = record.ACRLevel1
+				in.Request.SetTargetACRLevel(record.ACRLevel1)
+			},
+			want: Decision{Allowed: false, Reason: ReasonTargetNotOptional, LifetimeDays: 0},
+		},
+		{
+			name: "mandatory client default and target denies",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Client.DefaultACRLevel = record.ACRLevel2Mandatory
+				in.Request.SetTargetACRLevel(record.ACRLevel2Mandatory)
+			},
+			want: Decision{Allowed: false, Reason: ReasonTargetNotOptional, LifetimeDays: 0},
+		},
+		{
+			name: "level1 client default with acr_values level2_optional denies",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Client.DefaultACRLevel = record.ACRLevel1
+				in.Request.ACRValuesFromAuthorizeRequest = "urn:goiabada:level2_optional"
+				in.Request.SetTargetACRLevel(record.ACRLevel1)
+			},
+			want: Decision{Allowed: false, Reason: ReasonClientDefaultNotOptional, LifetimeDays: 0},
+		},
+		{
+			name: "level2_optional client default with acr_values level2_mandatory denies",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Request.ACRValuesFromAuthorizeRequest = "urn:goiabada:level2_mandatory"
+				in.Request.SetTargetACRLevel(in.Client.DefaultACRLevel)
+			},
+			want: Decision{Allowed: false, Reason: ReasonTargetNotOptional, LifetimeDays: 0},
+		},
+		{
+			name: "explicit level2_optional in acr_values vetoes",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Request.ACRValuesFromAuthorizeRequest = "urn:goiabada:level2_optional"
+				in.Request.SetTargetACRLevel(in.Client.DefaultACRLevel)
+			},
+			want: Decision{Allowed: false, Reason: ReasonExplicitLevel2Requested, LifetimeDays: 0},
+		},
+		{
+			name: "explicit level2_optional after level1 vetoes",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Request.ACRValuesFromAuthorizeRequest = "urn:goiabada:level1 urn:goiabada:level2_optional"
+				in.Request.SetTargetACRLevel(in.Client.DefaultACRLevel)
+			},
+			want: Decision{Allowed: false, Reason: ReasonExplicitLevel2Requested, LifetimeDays: 0},
+		},
+		{
+			name: "explicit level2_mandatory after level1 vetoes",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Request.ACRValuesFromAuthorizeRequest = "urn:goiabada:level1 urn:goiabada:level2_mandatory"
+				in.Request.SetTargetACRLevel(in.Client.DefaultACRLevel)
+			},
+			want: Decision{Allowed: false, Reason: ReasonExplicitLevel2Requested, LifetimeDays: 0},
+		},
+		{
+			name: "explicit level2_optional after unknown URN vetoes",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Request.ACRValuesFromAuthorizeRequest = "urn:example:unknown urn:goiabada:level2_optional"
+				in.Request.SetTargetACRLevel(in.Client.DefaultACRLevel)
+			},
+			want: Decision{Allowed: false, Reason: ReasonExplicitLevel2Requested, LifetimeDays: 0},
+		},
+		{
+			name: "prompt=login denies",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Request.Prompt = "login"
+			},
+			want: Decision{Allowed: false, Reason: ReasonPromptLogin, LifetimeDays: 0},
+		},
+		{
+			name: "prompt=login consent denies",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Request.Prompt = "login consent"
+			},
+			want: Decision{Allowed: false, Reason: ReasonPromptLogin, LifetimeDays: 0},
+		},
+		{
+			name: "prompt=consent login denies",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Request.Prompt = "consent login"
+			},
+			want: Decision{Allowed: false, Reason: ReasonPromptLogin, LifetimeDays: 0},
+		},
+		{
+			name: "max_age=0 denies",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Request.MaxAge = "0"
+			},
+			want: Decision{Allowed: false, Reason: ReasonMaxAgeRequested, LifetimeDays: 0},
+		},
+		{
+			name: "max_age=300 denies",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Request.MaxAge = "300"
+			},
+			want: Decision{Allowed: false, Reason: ReasonMaxAgeRequested, LifetimeDays: 0},
+		},
+		{
+			name: "malformed non-empty max_age fails closed",
+			mutate: func(in *AuthorizationCeilingInput) {
+				in.Request.MaxAge = "not-a-number"
+			},
+			want: Decision{Allowed: false, Reason: ReasonMaxAgeRequested, LifetimeDays: 0},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			in := baseInput()
+			if tc.mutate != nil {
+				tc.mutate(&in)
+			}
+			got := FreezeMaxDays(in)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestEvaluate_PositiveAndCrossCuttingRules(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name  string
+		build func() EvaluationInput
+		want  Decision
+	}{
+		// Positive cases across all four purposes, ordinary and administrator users, so an
+		// always-deny rule fails.
+		{
+			name:  "Offer allowed for ordinary user",
+			build: baseOfferInput,
+			want:  Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 30},
+		},
+		{
+			name: "Offer allowed for administrator user on opted-in admin console",
+			build: func() EvaluationInput {
+				in := baseOfferInput()
+				in.User = baseAdminUser()
+				in.Client = baseAdminConsoleClient()
+				req := baseAuthorizedRequest(in.Client)
+				ac := ceremony.NewAuthContext(req)
+				ac.RecordPasswordVerified(in.User, fixedNow.Add(-5*time.Minute), nil)
+				ac.AuthState = ceremony.AuthStateLevel2OTP
+				in.AuthContext = ac
+				return in
+			},
+			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 30},
+		},
+		{
+			name:  "Create allowed for ordinary user",
+			build: baseCreateInput,
+			want:  Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 30},
+		},
+		{
+			name: "Create allowed for administrator user",
+			build: func() EvaluationInput {
+				in := baseCreateInput()
+				in.User = baseAdminUser()
+				return in
+			},
+			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 30},
+		},
+		{
+			name:  "NewSkip allowed for ordinary user without OptIn",
+			build: baseNewSkipInput,
+			want:  Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 0},
+		},
+		{
+			name: "NewSkip allowed for administrator user at level1_password_completed",
+			build: func() EvaluationInput {
+				in := baseNewSkipInput()
+				in.User = baseAdminUser()
+				in.AuthContext.AuthState = ceremony.AuthStateLevel1PasswordCompleted
+				return in
+			},
+			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 0},
+		},
+		{
+			name:  "Reuse allowed for ordinary user",
+			build: baseReuseInput,
+			want:  Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse allowed for administrator user under prompt=none before AdoptSession",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.User = baseAdminUser()
+				in.Session = baseReuseSession(in.User)
+				req := baseAuthorizedRequest(in.Client)
+				req.Prompt = "none"
+				in.AuthContext = ceremony.NewAuthContext(req)
+				return in
+			},
+			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 0},
+		},
+		{
+			name: "Offer allowed at exact 30-minute password proof boundary",
+			build: func() EvaluationInput {
+				in := baseOfferInput()
+				atLimit := fixedNow.Add(-ceremony.PasswordProofMaxAge)
+				in.AuthContext.PasswordVerifiedAt = &atLimit
+				return in
+			},
+			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 30},
+		},
+		{
+			name: "Create allowed when TOTP verified at exact password timestamp",
+			build: func() EvaluationInput {
+				in := baseCreateInput()
+				in.SecondFactorVerifiedAt = *in.AuthContext.PasswordVerifiedAt
+				return in
+			},
+			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 30},
+		},
+		{
+			name: "Offer allowed with prompt=consent",
+			build: func() EvaluationInput {
+				in := baseOfferInput()
+				req := in.AuthContext.Request()
+				req.Prompt = "consent"
+				ac := ceremony.NewAuthContext(req)
+				ac.RecordPasswordVerified(in.User, fixedNow.Add(-5*time.Minute), nil)
+				ac.AuthState = ceremony.AuthStateLevel2OTP
+				in.AuthContext = ac
+				return in
+			},
+			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 30},
+		},
+		{
+			name: "Reuse allowed when session is kept under KeepSignedInAsk within kept lifetimes",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.KeepSignedIn = true
+				in.Session.Started = fixedNow.Add(-10 * 24 * time.Hour)
+				in.Session.LastAccessed = fixedNow.Add(-2 * 24 * time.Hour)
+				in.Session.AuthTime = in.Session.Started
+				return in
+			},
+			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 0},
+		},
+
+		// In-flight changes in both directions (decision 6).
+		{
+			name: "in-flight shortening caps Offer duration to current lifetime",
+			build: func() EvaluationInput {
+				in := baseOfferInput()
+				in.Settings.RememberBrowserLifetimeDays = 14
+				return in
+			},
+			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 14},
+		},
+		{
+			name: "in-flight shortening caps Create duration to current lifetime",
+			build: func() EvaluationInput {
+				in := baseCreateInput()
+				in.Settings.RememberBrowserLifetimeDays = 7
+				return in
+			},
+			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 7},
+		},
+		{
+			name: "in-flight lengthening cannot exceed frozen ceiling on Offer",
+			build: func() EvaluationInput {
+				in := baseOfferInput()
+				req := in.AuthContext.Request()
+				req.RememberBrowserMaxDays = 14
+				ac := ceremony.NewAuthContext(req)
+				ac.RecordPasswordVerified(in.User, fixedNow.Add(-5*time.Minute), nil)
+				ac.AuthState = ceremony.AuthStateLevel2OTP
+				in.AuthContext = ac
+				in.Settings.RememberBrowserLifetimeDays = 60
+				return in
+			},
+			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 14},
+		},
+		{
+			name: "in-flight lengthening cannot exceed frozen ceiling on Create",
+			build: func() EvaluationInput {
+				in := baseCreateInput()
+				req := in.AuthContext.Request()
+				req.RememberBrowserMaxDays = 10
+				ac := ceremony.NewAuthContext(req)
+				ac.RecordPasswordVerified(in.User, fixedNow.Add(-5*time.Minute), nil)
+				ac.AuthState = ceremony.AuthStateLevel2OTP
+				in.AuthContext = ac
+				in.Settings.RememberBrowserLifetimeDays = 90
+				return in
+			},
+			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 10},
+		},
+		{
+			name: "in-flight enable cannot open a request frozen at 0 (Offer)",
+			build: func() EvaluationInput {
+				in := baseOfferInput()
+				req := in.AuthContext.Request()
+				req.RememberBrowserMaxDays = 0
+				ac := ceremony.NewAuthContext(req)
+				ac.RecordPasswordVerified(in.User, fixedNow.Add(-5*time.Minute), nil)
+				ac.AuthState = ceremony.AuthStateLevel2OTP
+				in.AuthContext = ac
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonNotAllowedAtAuthorization, LifetimeDays: 0},
+		},
+		{
+			name: "in-flight enable cannot open a request frozen at 0 (Reuse)",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				req := in.AuthContext.Request()
+				req.RememberBrowserMaxDays = 0
+				ac := ceremony.NewAuthContext(req)
+				ac.AdoptSession(in.Session)
+				in.AuthContext = ac
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonNotAllowedAtAuthorization, LifetimeDays: 0},
+		},
+		{
+			name: "corrupted frozen ceiling above 90 denies",
+			build: func() EvaluationInput {
+				in := baseOfferInput()
+				req := in.AuthContext.Request()
+				req.RememberBrowserMaxDays = 91
+				ac := ceremony.NewAuthContext(req)
+				ac.RecordPasswordVerified(in.User, fixedNow.Add(-5*time.Minute), nil)
+				ac.AuthState = ceremony.AuthStateLevel2OTP
+				in.AuthContext = ac
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonInvalidFrozenMaxDays, LifetimeDays: 0},
+		},
+		{
+			name: "corrupted negative frozen ceiling denies",
+			build: func() EvaluationInput {
+				in := baseNewSkipInput()
+				req := in.AuthContext.Request()
+				req.RememberBrowserMaxDays = -5
+				ac := ceremony.NewAuthContext(req)
+				ac.RecordPasswordVerified(in.User, fixedNow.Add(-2*time.Minute), nil)
+				ac.AuthState = ceremony.AuthStateRequiresLevel2
+				in.AuthContext = ac
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonNotAllowedAtAuthorization, LifetimeDays: 0},
+		},
+		{
+			name: "in-flight global disable suppresses an eligible request",
+			build: func() EvaluationInput {
+				in := baseNewSkipInput()
+				in.Settings.RememberBrowserEnabled = false
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonDeploymentDisabled, LifetimeDays: 0},
+		},
+		{
+			name: "in-flight client opt-out suppresses an eligible request",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Client.AllowRememberedBrowser = false
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonClientDisallowed, LifetimeDays: 0},
+		},
+		{
+			name: "in-flight client default raised to mandatory suppresses exception without retargeting ceremony",
+			build: func() EvaluationInput {
+				in := baseNewSkipInput()
+				in.Client.DefaultACRLevel = record.ACRLevel2Mandatory
+				require.Equal(t, record.ACRLevel2Optional, in.AuthContext.GetTargetACRLevel(in.Client.DefaultACRLevel),
+					"ceremony keeps its frozen target ACR (#240)")
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonClientDefaultNotOptional, LifetimeDays: 0},
+		},
+		{
+			name: "in-flight client default lowered to level1 suppresses exception without retargeting ceremony",
+			build: func() EvaluationInput {
+				in := baseOfferInput()
+				in.Client.DefaultACRLevel = record.ACRLevel1
+				require.Equal(t, record.ACRLevel2Optional, in.AuthContext.GetTargetACRLevel(in.Client.DefaultACRLevel))
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonClientDefaultNotOptional, LifetimeDays: 0},
+		},
+		{
+			name: "missing target snapshot denies even when GetTargetACRLevel falls back to optional",
+			build: func() EvaluationInput {
+				in := baseOfferInput()
+				req := in.AuthContext.Request()
+				req.TargetACRLevel = ""
+				ac := ceremony.NewAuthContext(req)
+				ac.RecordPasswordVerified(in.User, fixedNow.Add(-5*time.Minute), nil)
+				ac.AuthState = ceremony.AuthStateLevel2OTP
+				require.Equal(t, record.ACRLevel2Optional, ac.GetTargetACRLevel(in.Client.DefaultACRLevel))
+				in.AuthContext = ac
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonTargetSnapshotInvalid, LifetimeDays: 0},
+		},
+		{
+			name: "invalid target snapshot denies even when GetTargetACRLevel falls back to optional",
+			build: func() EvaluationInput {
+				in := baseNewSkipInput()
+				req := in.AuthContext.Request()
+				req.TargetACRLevel = "urn:goiabada:removed_level"
+				ac := ceremony.NewAuthContext(req)
+				ac.RecordPasswordVerified(in.User, fixedNow.Add(-2*time.Minute), nil)
+				ac.AuthState = ceremony.AuthStateRequiresLevel2
+				require.Equal(t, record.ACRLevel2Optional, ac.GetTargetACRLevel(in.Client.DefaultACRLevel))
+				in.AuthContext = ac
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonTargetSnapshotInvalid, LifetimeDays: 0},
+		},
+
+		// Purpose and invocation validation.
+		{
+			name: "zero purpose denies",
+			build: func() EvaluationInput {
+				in := baseOfferInput()
+				in.Purpose = Purpose(0)
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonUnknownPurpose, LifetimeDays: 0},
+		},
+		{
+			name: "unknown positive purpose denies",
+			build: func() EvaluationInput {
+				in := baseOfferInput()
+				in.Purpose = Purpose(99)
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonUnknownPurpose, LifetimeDays: 0},
+		},
+		{
+			name: "zero time denies",
+			build: func() EvaluationInput {
+				in := baseOfferInput()
+				in.Now = time.Time{}
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonMissingTime, LifetimeDays: 0},
+		},
+		{
+			name: "nil AuthContext denies",
+			build: func() EvaluationInput {
+				in := baseOfferInput()
+				in.AuthContext = nil
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonMissingAuthContext, LifetimeDays: 0},
+		},
+
+		// prompt=none rules (decision 7): only Reuse is allowed.
+		{
+			name: "prompt=none denies Offer",
+			build: func() EvaluationInput {
+				in := baseOfferInput()
+				req := in.AuthContext.Request()
+				req.Prompt = "none"
+				ac := ceremony.NewAuthContext(req)
+				ac.RecordPasswordVerified(in.User, fixedNow.Add(-5*time.Minute), nil)
+				ac.AuthState = ceremony.AuthStateLevel2OTP
+				in.AuthContext = ac
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonPromptNone, LifetimeDays: 0},
+		},
+		{
+			name: "prompt=none denies Create",
+			build: func() EvaluationInput {
+				in := baseCreateInput()
+				req := in.AuthContext.Request()
+				req.Prompt = "none"
+				ac := ceremony.NewAuthContext(req)
+				ac.RecordPasswordVerified(in.User, fixedNow.Add(-5*time.Minute), nil)
+				ac.AuthState = ceremony.AuthStateLevel2OTP
+				in.AuthContext = ac
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonPromptNone, LifetimeDays: 0},
+		},
+		{
+			name: "prompt=none denies NewSkip",
+			build: func() EvaluationInput {
+				in := baseNewSkipInput()
+				req := in.AuthContext.Request()
+				req.Prompt = "none"
+				ac := ceremony.NewAuthContext(req)
+				ac.RecordPasswordVerified(in.User, fixedNow.Add(-2*time.Minute), nil)
+				ac.AuthState = ceremony.AuthStateRequiresLevel2
+				in.AuthContext = ac
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonPromptNone, LifetimeDays: 0},
+		},
+
+		// Account and usable enrolled TOTP checks (decision 8).
+		{
+			name: "nil user denies",
+			build: func() EvaluationInput {
+				in := baseOfferInput()
+				in.User = nil
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonUserMissing, LifetimeDays: 0},
+		},
+		{
+			name: "disabled user denies",
+			build: func() EvaluationInput {
+				in := baseNewSkipInput()
+				in.User.Enabled = false
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonUserDisabled, LifetimeDays: 0},
+		},
+		{
+			name: "id_token_hint subject mismatch denies",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				req := in.AuthContext.Request()
+				req.IDTokenHintSub = "someone-else"
+				ac := ceremony.NewAuthContext(req)
+				ac.AdoptSession(in.Session)
+				in.AuthContext = ac
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonIDTokenHintMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "OTP not enabled denies (leaves ordinary optional password-only sign-in in charge)",
+			build: func() EvaluationInput {
+				in := baseOfferInput()
+				in.User.OTPEnabled = false
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonOTPNotEnabled, LifetimeDays: 0},
+		},
+		{
+			name: "absent OTP secret denies even when OTPEnabled is true",
+			build: func() EvaluationInput {
+				in := baseNewSkipInput()
+				in.User.OTPSecretEncrypted = nil
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonOTPSecretMissing, LifetimeDays: 0},
+		},
+		{
+			name: "enabled-but-locked OTP authenticator denies via OTPAuthenticatorDisabled",
+			build: func() EvaluationInput {
+				in := baseOfferInput()
+				in.User.OTPConsecutiveFailures = record.OTPConsecutiveFailureLimit
+				require.True(t, in.User.OTPAuthenticatorDisabled())
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonOTPAuthenticatorDisabled, LifetimeDays: 0},
+		},
+		{
+			name: "OTP setup required flag denies",
+			build: func() EvaluationInput {
+				in := baseOfferInput()
+				in.OTPSetupRequired = true
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonOTPSetupRequired, LifetimeDays: 0},
+		},
+		{
+			name: "ceremony carrying pending enrollment OTPKeyURL denies",
+			build: func() EvaluationInput {
+				in := baseOfferInput()
+				in.AuthContext.OTPKeyURL = "otpauth://totp/goiabada:ada@example.com?secret=JBSWY3DPEHPK3PXP"
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonOTPSetupRequired, LifetimeDays: 0},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := Evaluate(tc.build())
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
+	t.Parallel()
+
+	testCases := []struct {
+		name  string
+		build func() EvaluationInput
+		want  Decision
+	}{
+		// Offer proof checks.
+		{
+			name: "Offer denied outside level2_otp code prompt",
+			build: func() EvaluationInput {
+				in := baseOfferInput()
+				in.AuthContext.AuthState = ceremony.AuthStateRequiresLevel2
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonInvalidAuthState, LifetimeDays: 0},
+		},
+		{
+			name: "Offer denied on SSO-only step-up even when AMR contains pwd",
+			build: func() EvaluationInput {
+				in := baseOfferInput()
+				in.AuthContext.Level1AuthCompleted = false
+				in.AuthContext.AuthMethods = oidc.AuthMethodPassword.String()
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonPasswordNotVerifiedInAttempt, LifetimeDays: 0},
+		},
+		{
+			name: "Offer denied when ceremony user mismatches",
+			build: func() EvaluationInput {
+				in := baseOfferInput()
+				in.AuthContext.UserID = 999
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonUserMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "Offer denied when password proof expired past 30 minutes",
+			build: func() EvaluationInput {
+				in := baseOfferInput()
+				expired := fixedNow.Add(-ceremony.PasswordProofMaxAge - time.Second)
+				in.AuthContext.PasswordVerifiedAt = &expired
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonPasswordProofExpired, LifetimeDays: 0},
+		},
+		{
+			name: "Offer denied when PasswordVerifiedAt is missing",
+			build: func() EvaluationInput {
+				in := baseOfferInput()
+				in.AuthContext.PasswordVerifiedAt = nil
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonPasswordProofExpired, LifetimeDays: 0},
+		},
+		{
+			name: "Offer denied when AuthStateGeneration moved",
+			build: func() EvaluationInput {
+				in := baseOfferInput()
+				in.User.AuthStateGeneration++
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonAuthStateGenerationMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "Offer denied when OTPConfigGeneration moved",
+			build: func() EvaluationInput {
+				in := baseOfferInput()
+				in.User.OTPConfigGeneration++
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonOTPConfigGenerationMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "Offer denied when OTPConfigGeneration is nil",
+			build: func() EvaluationInput {
+				in := baseOfferInput()
+				in.AuthContext.OTPConfigGeneration = nil
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonOTPConfigGenerationMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "Offer denied when ceremony carries prior skip marker",
+			build: func() EvaluationInput {
+				in := baseOfferInput()
+				in.AuthContext.AuthMethods = "pwd " + oidc.AMRRememberedBrowser
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonPreviousSkipNotEligible, LifetimeDays: 0},
+		},
+
+		// Create proof and opt-in checks.
+		{
+			name: "Create denied when OptIn is false (default)",
+			build: func() EvaluationInput {
+				in := baseCreateInput()
+				in.OptIn = false
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonNotOptedIn, LifetimeDays: 0},
+		},
+		{
+			name: "Create denied on forged OptIn when wrong or replayed TOTP code (SecondFactorProofNone) even with otp in AMR",
+			build: func() EvaluationInput {
+				in := baseCreateInput()
+				in.OptIn = true
+				in.SecondFactorProof = SecondFactorProofNone
+				in.AuthContext.AuthMethods = "pwd otp"
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonTOTPNotVerified, LifetimeDays: 0},
+		},
+		{
+			name: "Create denied on forged OptIn during enrollment",
+			build: func() EvaluationInput {
+				in := baseCreateInput()
+				in.OptIn = true
+				in.SecondFactorProof = SecondFactorProofEnrollment
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonEnrollmentNotEligible, LifetimeDays: 0},
+		},
+		{
+			name: "Create denied on forged OptIn when recovery code used",
+			build: func() EvaluationInput {
+				in := baseCreateInput()
+				in.OptIn = true
+				in.SecondFactorProof = SecondFactorProofRecoveryCode
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonRecoveryCodeNotEligible, LifetimeDays: 0},
+		},
+		{
+			name: "Create denied on forged OptIn when ceremony AMR names recovery_code",
+			build: func() EvaluationInput {
+				in := baseCreateInput()
+				in.OptIn = true
+				in.AuthContext.AuthMethods = "pwd recovery_code"
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonRecoveryCodeNotEligible, LifetimeDays: 0},
+		},
+		{
+			name: "Create denied on forged OptIn after previous skip",
+			build: func() EvaluationInput {
+				in := baseCreateInput()
+				in.OptIn = true
+				in.SecondFactorProof = SecondFactorProofPreviousSkip
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonPreviousSkipNotEligible, LifetimeDays: 0},
+		},
+		{
+			name: "Create denied on forged OptIn on SSO-only step-up",
+			build: func() EvaluationInput {
+				in := baseCreateInput()
+				in.OptIn = true
+				in.AuthContext.Level1AuthCompleted = false
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonPasswordNotVerifiedInAttempt, LifetimeDays: 0},
+		},
+		{
+			name: "Create denied when SecondFactorVerifiedAt is before PasswordVerifiedAt",
+			build: func() EvaluationInput {
+				in := baseCreateInput()
+				in.SecondFactorVerifiedAt = in.AuthContext.PasswordVerifiedAt.Add(-time.Second)
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonTOTPNotAfterPassword, LifetimeDays: 0},
+		},
+		{
+			name: "Create denied when SecondFactorVerifiedAt is zero",
+			build: func() EvaluationInput {
+				in := baseCreateInput()
+				in.SecondFactorVerifiedAt = time.Time{}
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonTOTPNotAfterPassword, LifetimeDays: 0},
+		},
+		{
+			name: "Create denied on forged OptIn when policy is disabled",
+			build: func() EvaluationInput {
+				in := baseCreateInput()
+				in.OptIn = true
+				in.Settings.RememberBrowserEnabled = false
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonDeploymentDisabled, LifetimeDays: 0},
+		},
+
+		// NewSkip proof and entry checks.
+		{
+			name: "NewSkip denied when cookie alone without password (requires_level_1)",
+			build: func() EvaluationInput {
+				in := baseNewSkipInput()
+				in.AuthContext.Restart()
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonInvalidAuthState, LifetimeDays: 0},
+		},
+		{
+			name: "NewSkip denied when trying to upgrade a level1 SSO session",
+			build: func() EvaluationInput {
+				in := baseNewSkipInput()
+				in.AuthContext.Level1AuthCompleted = false
+				in.AuthContext.AuthState = ceremony.AuthStateLevel1ExistingSession
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonInvalidAuthState, LifetimeDays: 0},
+		},
+		{
+			name: "NewSkip denied when Level1AuthCompleted is false at requires_level_2",
+			build: func() EvaluationInput {
+				in := baseNewSkipInput()
+				in.AuthContext.Level1AuthCompleted = false
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonPasswordNotVerifiedInAttempt, LifetimeDays: 0},
+		},
+		{
+			name: "NewSkip denied when password proof expired",
+			build: func() EvaluationInput {
+				in := baseNewSkipInput()
+				expired := fixedNow.Add(-ceremony.PasswordProofMaxAge - time.Second)
+				in.AuthContext.PasswordVerifiedAt = &expired
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonPasswordProofExpired, LifetimeDays: 0},
+		},
+		{
+			name: "NewSkip denied when entry is missing",
+			build: func() EvaluationInput {
+				in := baseNewSkipInput()
+				in.Entry = EntryEvidence{}
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonEntryMissing, LifetimeDays: 0},
+		},
+		{
+			name: "NewSkip denied when entry is invalid or expired",
+			build: func() EvaluationInput {
+				in := baseNewSkipInput()
+				in.Entry.Valid = false
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonEntryInvalid, LifetimeDays: 0},
+		},
+		{
+			name: "NewSkip denied when entry belongs to another user",
+			build: func() EvaluationInput {
+				in := baseNewSkipInput()
+				in.Entry.UserID = 999
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonEntryUserMismatch, LifetimeDays: 0},
+		},
+
+		// Reuse session, generation, marker, entry, and binding checks.
+		{
+			name: "Reuse denied when attempt verified a fresh password",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.AuthContext.Level1AuthCompleted = true
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonFreshPasswordAttempt, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied when session is nil",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session = nil
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionMissing, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied when session belongs to foreign user",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.UserID = 999
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionForeignOwner, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied when adopted ceremony user mismatches session owner",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.AuthContext.UserID = 999
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionForeignOwner, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied when session idle timeout elapsed",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.LastAccessed = fixedNow.Add(-2 * time.Hour)
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionInvalid, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied when session max lifetime elapsed",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.Started = fixedNow.Add(-25 * time.Hour)
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionInvalid, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied when session AuthTime is zero",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.AuthTime = time.Time{}
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionInvalid, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied when session AuthStateGeneration moved",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.AuthStateGeneration--
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonAuthStateGenerationMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied when session OTPConfigGeneration moved",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.OTPConfigGeneration--
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonOTPConfigGenerationMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied when adopted ceremony AuthStateGeneration moved",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.AuthContext.AuthStateGeneration--
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonAuthStateGenerationMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied when adopted ceremony OTPClaimGeneration is nil",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.AuthContext.OTPClaimGeneration = nil
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonOTPConfigGenerationMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied for level1 session (cannot upgrade level1 session)",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.ACRLevel = record.ACRLevel1
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionNotOptional, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied for level2_mandatory session (ordinary policy handles stronger sessions)",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.ACRLevel = record.ACRLevel2Mandatory
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionNotOptional, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied for genuine pwd+otp session (ordinary policy handles it)",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.AuthMethods = "pwd otp"
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied for pwd-only session without remembered_browser marker",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.AuthMethods = "pwd"
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied for remembered_browser alone without pwd",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.AuthMethods = oidc.AMRRememberedBrowser
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied for mixed pwd+otp+remembered_browser session",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.AuthMethods = "pwd otp " + oidc.AMRRememberedBrowser
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied for tab-separated session methods",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.AuthMethods = "pwd\t" + oidc.AMRRememberedBrowser
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied when entry is missing",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Entry = EntryEvidence{}
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonEntryMissing, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied when entry is invalid",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Entry.Valid = false
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonEntryInvalid, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied when entry belongs to foreign user",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Entry.UserID = 999
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonEntryUserMismatch, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied when session binding does not match",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Entry.MatchesSessionBinding = false
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionBindingMismatch, LifetimeDays: 0},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := Evaluate(tc.build())
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestPurposeAndReason_String(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, "offer", PurposeOffer.String())
+	assert.Equal(t, "create", PurposeCreate.String())
+	assert.Equal(t, "new_skip", PurposeNewSkip.String())
+	assert.Equal(t, "reuse", PurposeReuse.String())
+	assert.Empty(t, Purpose(0).String())
+	assert.Empty(t, Purpose(99).String())
+
+	assert.Equal(t, "unspecified", ReasonUnspecified.String())
+	assert.Equal(t, "allowed", ReasonAllowed.String())
+	seen := map[string]Reason{}
+	for r := ReasonAllowed; r <= ReasonSessionBindingMismatch; r++ {
+		label := r.String()
+		require.NotEmpty(t, label)
+		require.NotEqual(t, "unspecified", label, "reason %d missing String() case", r)
+		prev, dup := seen[label]
+		require.Falsef(t, dup, "duplicate reason label %q for %d and %d", label, prev, r)
+		seen[label] = r
+	}
+}

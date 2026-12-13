@@ -57,6 +57,7 @@ type authorizeGetDeps struct {
 	tokenParser        TokenParser
 	// legalDocuments left out owes nothing.
 	legalDocuments legalDocumentsPort
+	cookieSecure   bool
 }
 
 func buildAuthorizeGet(d authorizeGetDeps) http.HandlerFunc {
@@ -65,7 +66,8 @@ func buildAuthorizeGet(d authorizeGetDeps) http.HandlerFunc {
 		responder, d.pageRenderer, d.ceremonyStore,
 		authflow.NewAuthorization(d.database, d.userSessionManager, d.authorizeValidator, d.tokenParser,
 			responder, d.auditLogger,
-			authflow.NewSilentAuthentication(d.database, d.userSessionManager, d.permissionChecker, d.auditLogger, legalDocumentsOrNone(d.legalDocuments))))
+			authflow.NewSilentAuthentication(d.database, d.userSessionManager, d.permissionChecker, d.auditLogger, legalDocumentsOrNone(d.legalDocuments)),
+			d.cookieSecure))
 }
 
 type authorizePostDeps struct {
