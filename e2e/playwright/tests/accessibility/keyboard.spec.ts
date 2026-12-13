@@ -7,7 +7,6 @@
 // sent (#722). keyboard.system.ts takes the registration and activation forms, which need a setting.
 import type { Browser, Locator, Page } from "@playwright/test";
 import { clientUrl } from "../../lib/admin-console";
-import { declineKeepSignedInIfShown } from "../../lib/browser-sign-in";
 import { env } from "../../lib/environment";
 import { expect, test } from "../../lib/fixtures";
 import { expectFocused } from "../../lib/focus";
@@ -114,7 +113,9 @@ test("with JavaScript off, the sign-in page shows no Show button, and still sign
   await page.locator("#password").fill(user.password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveURL(/\/auth\/keep-signed-in/);
-  await declineKeepSignedInIfShown(page);
+  const yes = page.locator('button[name="answer"][value="yes"]');
+  await tabTo(page, yes);
+  await page.keyboard.press("Enter");
   // With no script, the response is carried on to the console by the form_post page's own button.
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(page).toHaveURL(`${env.adminUrl}/account/profile`);

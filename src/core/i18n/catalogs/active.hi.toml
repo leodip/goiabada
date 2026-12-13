@@ -159,7 +159,7 @@
 "auth.keep_signed_in.page_title" = "लॉग इन रहें"
 "auth.keep_signed_in.title" = "क्या इस ब्राउज़र में लॉग इन रहें?"
 "auth.keep_signed_in.note" = "ब्राउज़र बंद करने के बाद {{.max}} तक लॉग इन रहने के लिए हां चुनें। इसके लिए इस ब्राउज़र में एक कुकी का उपयोग किया जाता है।"
-"auth.keep_signed_in.shared_computer_note" = "साझा या सार्वजनिक कंप्यूटर पर नहीं चुनें।"
+"auth.keep_signed_in.shared_computer_note" = "साझा या सार्वजनिक कंप्यूटर पर ‘नहीं’ बटन चुनें।"
 "auth.keep_signed_in.yes" = "हां"
 "auth.keep_signed_in.no" = "नहीं"
 "auth.keep_signed_in.invalid_answer" = "हम आपका उत्तर नहीं पढ़ सके। लॉग इन जारी रखने के लिए हां या नहीं चुनें।"

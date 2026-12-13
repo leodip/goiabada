@@ -13,11 +13,12 @@ import (
 )
 
 // The sign-in cookie follows the Keep users signed in after the browser closes setting, observed on
-// the wire (#743 decisions 2 and 5): under Always a signed-in browser session's cookie carries a
-// Max-Age, under Never it carries neither Max-Age nor Expires, and under Let each user choose a
-// session with no recorded answer counts as unticked and gets none. A sign-in in progress keeps its
-// 30 minutes and the device cookie its lifetime in every mode. Until the password page asks, no
-// session records an answer, so a ticked box is the store's and the rule's unit tests' to pin.
+// the wire (#743 decisions 2 and 5, #1167): under Always a signed-in browser session's cookie
+// carries a Max-Age, under Never it carries neither Max-Age nor Expires, and under Let each user
+// choose the post-authentication question's Yes or No answer decides it (with no recorded answer
+// counting as No). A sign-in in progress keeps its 30 minutes and the device cookie its lifetime
+// in every mode. Here the helper answers No on the question; Yes on the question is covered in
+// keep_me_signed_in_test.go (TestKeepMeSignedIn_TheAnswerDecidesTheSignInCookie).
 
 // keepSignedInModes are the three modes, by their wire values.
 var keepSignedInModes = []record.KeepSignedIn{record.KeepSignedInAlways, record.KeepSignedInAsk, record.KeepSignedInNever}
@@ -115,7 +116,7 @@ func (f *deviceFixture) signOnAgain(t *testing.T, browser *deviceBrowser) {
 // A browser session signed in under Always holds a cookie that outlives the browser. Once the
 // deployment switches, its next cookie write follows the new mode: a single sign-on that reuses the
 // session under Never, or under Let each user choose, where the session recorded no answer and so
-// counts as unticked, writes a cookie that ends with the browser (#743 decision 5).
+// counts as No, writes a cookie that ends with the browser (#743 decision 5).
 func TestKeepSignedIn_ASessionsNextCookieWriteFollowsASwitchedSetting(t *testing.T) {
 	for _, mode := range []record.KeepSignedIn{record.KeepSignedInNever, record.KeepSignedInAsk} {
 		t.Run(string(mode), func(t *testing.T) {

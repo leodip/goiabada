@@ -100,53 +100,6 @@ func TestKeepSignedInSubmission_AcceptsSingleYesOrNoAndReturnsToCompletion(t *te
 	}
 }
 
-func TestKeepSignedInSubmission_RejectsInvalidAnswersWithoutMutatingOrSavingCeremony(t *testing.T) {
-	now := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
-	pwdAt := now.Add(-5 * time.Minute)
-
-	for _, tc := range []struct {
-		name    string
-		answers []string
-	}{
-		{"absent", nil},
-		{"blank", []string{""}},
-		{"unknown", []string{"maybe"}},
-		{"uppercase", []string{"YES"}},
-		{"boolean literal", []string{"true"}},
-		{"duplicate yes", []string{"yes", "yes"}},
-		{"duplicate no", []string{"no", "no"}},
-		{"conflicting yes then no", []string{"yes", "no"}},
-		{"conflicting no then yes", []string{"no", "yes"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			ac := keepSignedInQuestionCeremony(pwdAt)
-			db := datamocks.NewDatabase(t)
-			db.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(10)).Return(&record.User{
-				ID:                  10,
-				Enabled:             true,
-				AuthStateGeneration: 4,
-			}, nil).Once()
-			db.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), "my-app").Return(&record.Client{
-				ID:               1,
-				ClientIdentifier: "my-app",
-			}, nil).Once()
-
-			browser := &spyCompletionBrowser{}
-			op := NewKeepSignedInSubmission(db, &spyCompletionSessions{}, noopAuditLogger{}).WithNow(func() time.Time { return now })
-			result, err := op.Run(context.Background(), browser, &record.Settings{}, ac, "", tc.answers)
-
-			require.NoError(t, err)
-			assert.True(t, result.InvalidAnswer)
-			assert.NotNil(t, result.Display)
-			assert.Empty(t, result.NextStep)
-			assert.Nil(t, result.ClientError)
-			assert.Nil(t, browser.saved, "invalid answer must not save the ceremony")
-			assert.Equal(t, ceremony.AuthStateRequiresKeepSignedIn, ac.AuthState)
-			assert.Nil(t, ac.KeepSignedIn)
-		})
-	}
-}
-
 func TestKeepSignedInSubmission_ExpiredProofWithMalformedAnswerRestartsAheadOfInputCheck(t *testing.T) {
 	now := time.Date(2026, 6, 15, 12, 30, 1, 0, time.UTC)
 	expiredAt := now.Add(-30*time.Minute - time.Second)

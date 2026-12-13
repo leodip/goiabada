@@ -174,7 +174,8 @@ type AuthContext struct {
 	// negative choice (#1167). Carried to /auth/completed, which records it on the user session
 	// (false for nil, #1107 decision 3) and in the browser session when the ceremony entered the
 	// password, on either arm, so the session's next cookie write follows it; nil leaves the
-	// browser session with no answer, which ends with the browser (#743 decisions 2 and 5). An SSO
+	// browser session with no answer, which under Let each user choose (ask) ends with the browser
+	// (Always still persists a non-administrator's cookie; #743 decisions 2 and 5, #1167). An SSO
 	// pass verifies no password and records nothing, so the session keeps the answer it holds.
 	//
 	// Absent from a context written by an older binary it unmarshals as nil; an in-flight ceremony

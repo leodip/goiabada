@@ -117,9 +117,11 @@ func TestHandleAuthKeepSignedInPost_MalformedBodyMatrixReturns400WithoutAdvancin
 		{"blank answer", "/auth/keep-signed-in", "ceremonyId=" + testCeremonyID + "&answer="},
 		{"unknown answer", "/auth/keep-signed-in", "ceremonyId=" + testCeremonyID + "&answer=maybe"},
 		{"uppercase answer", "/auth/keep-signed-in", "ceremonyId=" + testCeremonyID + "&answer=YES"},
+		{"boolean literal", "/auth/keep-signed-in", "ceremonyId=" + testCeremonyID + "&answer=true"},
 		{"repeated identical yes", "/auth/keep-signed-in", "ceremonyId=" + testCeremonyID + "&answer=yes&answer=yes"},
 		{"repeated identical no", "/auth/keep-signed-in", "ceremonyId=" + testCeremonyID + "&answer=no&answer=no"},
 		{"conflicting yes and no", "/auth/keep-signed-in", "ceremonyId=" + testCeremonyID + "&answer=yes&answer=no"},
+		{"conflicting no and yes", "/auth/keep-signed-in", "ceremonyId=" + testCeremonyID + "&answer=no&answer=yes"},
 		{"query-only answer ignored", "/auth/keep-signed-in?answer=yes", "ceremonyId=" + testCeremonyID},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -161,6 +163,13 @@ func TestHandleAuthKeepSignedInPost_MalformedBodyMatrixReturns400WithoutAdvancin
 			assert.Nil(t, ac.KeepSignedIn, "no answer recorded")
 			ceremonyStore.AssertNotCalled(t, "SaveAuthContext", mock.Anything, mock.Anything, mock.Anything)
 			ceremonyStore.AssertNotCalled(t, "ClearAuthContext", mock.Anything, mock.Anything, mock.Anything)
+
+			doc, err := goquery.NewDocumentFromReader(strings.NewReader(rr.Body.String()))
+			require.NoError(t, err)
+			assert.Equal(t, 1, doc.Find(`div.notice.notice-danger[role="alert"]`).Length(), "invalid answer alert rendered")
+			assert.Equal(t, testCeremonyID, doc.Find(`form input[type="hidden"][name="ceremonyId"]`).AttrOr("value", ""), "ceremony field intact")
+			assert.Equal(t, 1, doc.Find(`form button[type="submit"][name="answer"][value="yes"]`).Length(), "Yes button rendered")
+			assert.Equal(t, 1, doc.Find(`form button[type="submit"][name="answer"][value="no"]`).Length(), "No button rendered")
 		})
 	}
 }

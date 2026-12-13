@@ -1046,21 +1046,22 @@ func TestRecordPasswordVerified(t *testing.T) {
 	}
 }
 
-// The answer the password page's Keep me signed in box was given is recorded with the password, and
-// replaces whatever an earlier password entry of the ceremony recorded: ticked, unticked, or no box
-// at all, which leaves the ceremony with no answer (#743 decisions 2 and 4).
+// RecordPasswordVerified replaces whatever KeepSignedIn answer an earlier attempt held:
+// production callers pass nil on every fresh password proof so the post-authentication question
+// decides whether to ask (#1167), while non-nil values remain assignable for callers and fixtures
+// representing an older carried answer (#743 decisions 2 and 4).
 func TestRecordPasswordVerified_RecordsTheKeepMeSignedInAnswer(t *testing.T) {
-	ticked, unticked := true, false
+	yes, no := true, false
 	for _, tc := range []struct {
 		name   string
 		answer *bool
 		want   *bool
 	}{
-		{"the box ticked", &ticked, &ticked},
-		{"the box left unticked", &unticked, &unticked},
-		{"no box shown", nil, nil},
+		{"carried Yes", &yes, &yes},
+		{"carried No", &no, &no},
+		{"fresh proof (nil)", nil, nil},
 	} {
-		for _, earlier := range []*bool{nil, &ticked, &unticked} {
+		for _, earlier := range []*bool{nil, &yes, &no} {
 			t.Run(fmt.Sprintf("%s, over %s", tc.name, describeAnswer(earlier)), func(t *testing.T) {
 				ac := &AuthContext{AuthState: AuthStateLevel1Password, KeepSignedIn: earlier}
 
@@ -1102,9 +1103,9 @@ func describeAnswer(answer *bool) string {
 	case answer == nil:
 		return "no answer"
 	case *answer:
-		return "a ticked answer"
+		return "Yes"
 	default:
-		return "an unticked answer"
+		return "No"
 	}
 }
 

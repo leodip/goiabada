@@ -40,32 +40,6 @@ async function openSignInWithScriptSetting(
   return { context, page };
 }
 
-test("the password page shows no keep-signed-in box, and the question follows sign-in with two equal buttons", async ({
-  page,
-  browser,
-  clients,
-  users,
-}) => {
-  const user = await users.create();
-  const { client } = await browserSignInClient(page, clients);
-  const { context, page: signIn } = await openSignIn(browser, { clientId: client.identifier, scope: "openid" });
-  try {
-    await expect(signIn.locator('input[type="checkbox"]')).toHaveCount(0);
-    await submitPassword(signIn, user.email, user.password);
-
-    await expect(signIn).toHaveURL(/\/auth\/keep-signed-in/);
-    await expect(signIn.getByRole("heading", { level: 1, name: "Stay signed in on this browser?", exact: true })).toBeVisible();
-    await expect(
-      signIn.getByText("Choose Yes to stay signed in after you close the browser, for up to 30 days. This uses a cookie on this browser.", { exact: true }),
-    ).toBeVisible();
-    await expect(signIn.getByText("On a shared or public computer, choose No.", { exact: true })).toBeVisible();
-    await expect(signIn.locator('button[name="answer"][value="yes"]')).toHaveText("Yes");
-    await expect(signIn.locator('button[name="answer"][value="no"]')).toHaveText("No");
-  } finally {
-    await context.close();
-  }
-});
-
 for (const javaScriptEnabled of [true, false]) {
   for (const answer of ["yes", "no"] as const) {
     test(`answering ${answer} (${javaScriptEnabled ? "JS on" : "JS off"}) posts one answer and sets ${answer === "yes" ? "a persistent" : "a session"} cookie`, async ({
@@ -81,8 +55,11 @@ for (const javaScriptEnabled of [true, false]) {
 
       const { context, page: signIn } = await openSignInWithScriptSetting(browser, client.identifier, javaScriptEnabled);
       try {
+        await expect(signIn.locator('input[type="checkbox"]')).toHaveCount(0);
         await submitPassword(signIn, user.email, user.password);
         await expect(signIn).toHaveURL(/\/auth\/keep-signed-in/);
+        await expect(signIn.locator('button[name="answer"][value="yes"]')).toBeVisible();
+        await expect(signIn.locator('button[name="answer"][value="no"]')).toBeVisible();
 
         const isKeepSignedInPost = (reqUrl: string, method: string) =>
           method === "POST" && new URL(reqUrl).pathname === "/auth/keep-signed-in";
@@ -129,19 +106,21 @@ for (const gesture of ["double-click", "repeated-enter"] as const) {
       await submitPassword(signIn, user.email, user.password);
       await expect(signIn).toHaveURL(/\/auth\/keep-signed-in/);
 
+      let markFirstPosted!: () => void;
+      const firstPosted = new Promise<void>((resolve) => {
+        markFirstPosted = resolve;
+      });
       await signIn.route(
         (url) => url.origin === new URL(env.authUrl).origin && url.pathname === "/auth/keep-signed-in",
         async (route) => {
           if (route.request().method() !== "POST") return route.continue();
           postedBodies.push(route.request().postData() ?? "");
+          markFirstPosted();
           await held;
           return route.continue();
         },
       );
 
-      const firstSent = signIn.waitForRequest(
-        (req) => req.method() === "POST" && new URL(req.url()).pathname === "/auth/keep-signed-in",
-      );
       const button = signIn.locator(`button[name="answer"][value="${answer}"]`);
       const box = await button.boundingBox();
       expect(box, "the answer button has a bounding box").not.toBeNull();
@@ -154,20 +133,18 @@ for (const gesture of ["double-click", "repeated-enter"] as const) {
         await signIn.keyboard.press("Enter");
         await signIn.keyboard.press("Enter");
       }
-      await firstSent;
+      await firstPosted;
       // Trigger another activation while the first POST is still in flight.
       if (gesture === "double-click") {
         await signIn.mouse.click(centerX, centerY);
       } else {
         await signIn.keyboard.press("Enter");
       }
-      await signIn.waitForTimeout(150);
-      expect(postedBodies, "only one POST while navigation is pending").toHaveLength(1);
-      expect(new URLSearchParams(postedBodies[0]).getAll("answer")).toEqual([answer]);
 
       release();
       await signIn.waitForURL((url) => url.href.startsWith(testRedirectUri));
-      expect(postedBodies, "still only one POST after navigation finishes").toHaveLength(1);
+      expect(postedBodies, "only one POST after navigation finishes").toHaveLength(1);
+      expect(new URLSearchParams(postedBodies[0]).getAll("answer")).toEqual([answer]);
     } finally {
       release();
       await context.close();

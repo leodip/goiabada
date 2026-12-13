@@ -24,9 +24,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The one table of #945 decision 4: walks sign-ins whose proof has ended — and the cases where a
-// condition rightly does not apply — through all twelve registered steps after level 1 is proven:
-// the ten steps between (on six addresses) and the two ends (/auth/completed and /auth/issue).
+// The one table of #945 decision 4 (extended for /auth/keep-signed-in in #1167): walks sign-ins
+// whose proof has ended — and the cases where a condition rightly does not apply — through all
+// fourteen registered steps after level 1 is proven: the twelve steps between (on seven addresses)
+// and the two ends (/auth/completed and /auth/issue).
 //
 // Each step's expected answers are written out per proof (password-backed vs session-backed) and
 // per condition, never computed by a formula, so the shared rule (authflow.evaluateStepProof) and
@@ -1238,10 +1239,10 @@ func twelveSignInSteps() []twelveStepRow {
 	}
 }
 
-// TestTwelveSteps_ProofTable walks all twelve registered steps after level 1 (the ten between and
-// the two ends, /auth/completed and /auth/issue) across both level-1 proof kinds (password and
+// TestTwelveSteps_ProofTable walks all fourteen registered steps after level 1 (the twelve between
+// and the two ends, /auth/completed and /auth/issue) across both level-1 proof kinds (password and
 // session) and every proof-ending condition, holding each step to the literal answer in the table
-// of #945 decision 4.
+// of #945 decision 4 (extended in #1167).
 func TestTwelveSteps_ProofTable(t *testing.T) {
 	steps := twelveSignInSteps()
 	require.Len(t, steps, 14, "all fourteen registered steps after level 1 must be in the table")

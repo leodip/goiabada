@@ -184,16 +184,25 @@ type CompletionResult struct {
 //     user who is not the hint's, on a create arm arriving with another user's session, first ends
 //     that session as the create arm would (ConfirmCeremony, terminateForeignSession), and starts
 //     none (#133).
-//  4. A restart (restart route 1) discards the attempt (AuthContext.Restart) and saves the ceremony
+//  4. Unless it restarts, when settings.KeepSignedIn is ask, Level1AuthCompleted is true, and
+//     KeepSignedIn is still nil, checks whether the user holds an administrative permission: a
+//     non-administrator pauses at requires_keep_signed_in and saves only the ceremony towards
+//     /auth/keep-signed-in (no bind, rotation, or device cookie, #1167); an administrator
+//     pre-resolves the password entry's NeverOutlives policy (keepSignedInForPasswordEntry).
+//  5. A restart (restart route 1) discards the attempt (AuthContext.Restart) and saves the ceremony
 //     towards /auth/level1.
-//  5. Binds: the reuse arm (bindReusedSession) or the create arm (bindNewSession). The write asking
-//     decideBeforeBinding's question again and finding the authenticator gone restarts; a stale bind
-//     is Stale; a browser session no longer holding this ceremony is Replaced.
-//  6. Takes the ceremony's auth time from the bound session, and refuses one with none: such a
+//  6. Binds: the reuse arm (bindReusedSession) or the create arm (bindNewSession). A password entry
+//     resolves the effective keep-signed-in policy (resolveKeepSignedIn /
+//     keepSignedInForPasswordEntry, reusing any pre-resolved administrator result) before checking
+//     whether a reused session stays valid under the resulting lifetimes and replacing it when it
+//     does not. The write asking decideBeforeBinding's question again and finding the authenticator
+//     gone restarts; a stale bind is Stale; a browser session no longer holding this ceremony is
+//     Replaced.
+//  7. Takes the ceremony's auth time from the bound session, and refuses one with none: such a
 //     session cannot be stored (StartNewUserSession refuses a zero instant, migration 000062 ended
 //     every older session), and an auth_time is never invented for it (#580 decision 5).
-//  7. Sets the ceremony's ACR against the bound session (AuthContext.SetACRLevel).
-//  8. Decides where the bound ceremony goes (routeBoundCeremony), loading what it asks for: the scope
+//  8. Sets the ceremony's ACR against the bound session (AuthContext.SetACRLevel).
+//  9. Decides where the bound ceremony goes (routeBoundCeremony), loading what it asks for: the scope
 //     narrowed to what the user holds, which replaces the ceremony's, and the stored consent. An
 //     effective scope left empty or with only offline_access is answered access_denied after the
 //     clear. A user who owes the

@@ -21,9 +21,9 @@ import (
 
 // Two password entries of one user can both be held by the browser and both bind the session it
 // arrived with, and the reuse arm's bind and its record of the Keep me signed in answer are separate
-// writes. The newer password entry's answer replaces the older one's (#743 decision 2) whatever
-// order the two completions' writes land in, so an older ticked box cannot make the cookie outlive
-// the browser after a newer unticked one.
+// writes. The newer password entry's answer replaces the older one's (#743 decision 2, #1167)
+// whatever order the two completions' writes land in, so an older Yes answer on the
+// post-authentication question cannot make the cookie outlive the browser after a newer No answer.
 
 // orderBrowser is the handler's per-request adapter over the real ceremony store, for one request.
 type orderBrowser struct {
@@ -452,14 +452,14 @@ func TestBindReusedSession_AnOlderPasswordEntryArrivingAfterANewerOneIsRefusedAn
 	}
 }
 
-// A kept session past the regular maximum lifetime (25h > 24h) can accept a newer ticked password
-// entry through reuse (keeping the session identifier and not rotating the browser session), then
-// receive an older unticked password entry still held in the browser — either password-only or
-// with a second factor (OTP or recovery code) verified after the newer password entry. Because the
-// unticked answer falls outside the regular maximum, Completion.Run routes the older entry to
+// A kept session past the regular maximum lifetime (25h > 24h) can accept a newer password entry
+// answered Yes through reuse (keeping the session identifier and not rotating the browser session),
+// then receive an older password entry answered No still held in the browser — either password-only
+// or with a second factor (OTP or recovery code) verified after the newer password entry. Because
+// the No answer falls outside the regular maximum, Completion.Run routes the older entry to
 // same-user replacement; the authentication ordering rule must refuse that replacement under the
-// session row lock so the newer session and its ticked answer stand and no back-channel logout
-// delivery is sent (#538, #1107 decisions 5 and 7).
+// session row lock so the newer session and its Yes answer stand and no back-channel logout
+// delivery is sent (#538, #1107 decisions 5 and 7, #1167).
 func TestCompletion_OlderUntickedEntryDoesNotReplaceKeptSessionReusedByNewerTickedEntry(t *testing.T) {
 	ticked, unticked := true, false
 	now := time.Now().UTC().Truncate(time.Second)
@@ -603,25 +603,25 @@ func TestCompletion_OlderUntickedEntryDoesNotReplaceKeptSessionReusedByNewerTick
 				}
 			}
 
-			// 1. Newer ticked entry finishes first and reuses the kept session.
+			// 1. Newer Yes entry finishes first and reuses the kept session.
 			newerReq, newerBrowser := makeBrowser(newer.Request().CeremonyID)
 			newerRes, err := op.Run(newerReq.Context(), newerBrowser, settings, newer, row.SessionIdentifier, "127.0.0.1")
 			require.NoError(t, err)
 			require.Equal(t, "/auth/issue", newerRes.NextStep)
 			require.NoError(t, newerRes.SaveErr)
-			require.True(t, row.AuthTime.Equal(newerPwdAt), "newer ticked entry updated the session's auth_time")
-			require.True(t, row.PasswordAuthTime.Equal(newerPwdAt), "newer ticked entry updated the session's password_auth_time")
-			require.True(t, row.KeepSignedIn, "newer ticked entry kept the session ticked")
+			require.True(t, row.AuthTime.Equal(newerPwdAt), "newer Yes entry updated the session's auth_time")
+			require.True(t, row.PasswordAuthTime.Equal(newerPwdAt), "newer Yes entry updated the session's password_auth_time")
+			require.True(t, row.KeepSignedIn, "newer Yes entry kept the session kept")
 
-			// 2. Older unticked entry arrives second; it must be refused as stale instead of replacing the session.
+			// 2. Older No entry arrives second; it must be refused as stale instead of replacing the session.
 			olderReq, olderBrowser := makeBrowser(older.Request().CeremonyID)
 			olderRes, err := op.Run(olderReq.Context(), olderBrowser, settings, older, row.SessionIdentifier, "127.0.0.1")
 			require.NoError(t, err)
-			assert.True(t, olderRes.Stale, "older unticked entry must be refused as stale")
+			assert.True(t, olderRes.Stale, "older No entry must be refused as stale")
 
 			assert.True(t, row.AuthTime.Equal(newerPwdAt), "the newer session's auth_time stands")
 			assert.True(t, row.PasswordAuthTime.Equal(newerPwdAt), "the newer session's password_auth_time stands")
-			assert.True(t, row.KeepSignedIn, "the newer ticked answer stands on the user session")
+			assert.True(t, row.KeepSignedIn, "the newer Yes answer stands on the user session")
 			assert.Empty(t, logoutSender.deliveries, "no back-channel logout delivery is sent")
 			database.AssertNotCalled(t, "CreateUserSession", mock.Anything, mock.Anything, mock.Anything)
 			database.AssertNotCalled(t, "DeleteUserSession", mock.Anything, mock.Anything, mock.Anything)

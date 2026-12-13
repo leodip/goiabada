@@ -13250,12 +13250,13 @@ components:
           enum: [always, ask, never]
           description: >-
             Keep users signed in after the browser closes. `always`: sign-ins outlast closing the
-            browser, except for administrators. `ask`: after authentication, asks each user without
-            administrative permissions whether to stay signed in on this browser. `never`: every
-            user signs in again after closing the browser. A user who holds any administrative
-            permission on `authserver` (directly, through a role, or through a group) at password
-            entry is never asked and signs in again after closing the browser in every mode.
-            Sessions still end at their idle timeout and maximum lifetime in every mode.
+            browser, except for administrators. `ask`: after a password sign-in (and any two-factor
+            step), asks each user without administrative permissions whether to stay signed in on
+            this browser. `never`: every user signs in again after closing the browser. A user who
+            holds any administrative permission on `authserver` (directly, through a role, or
+            through a group) at password entry is never asked and signs in again after closing the
+            browser in every mode. Sessions still end at their idle timeout and maximum lifetime in
+            every mode.
         keepSignedInIdleTimeoutInSeconds:
           type: integer
           description: >-
@@ -13295,12 +13296,13 @@ components:
           enum: [always, ask, never]
           description: >-
             Keep users signed in after the browser closes. `always`: sign-ins outlast closing the
-            browser, except for administrators. `ask`: after authentication, asks each user without
-            administrative permissions whether to stay signed in on this browser. `never`: every
-            user signs in again after closing the browser. A user who holds any administrative
-            permission on `authserver` (directly, through a role, or through a group) at password
-            entry is never asked and signs in again after closing the browser in every mode.
-            Sessions still end at their idle timeout and maximum lifetime in every mode.
+            browser, except for administrators. `ask`: after a password sign-in (and any two-factor
+            step), asks each user without administrative permissions whether to stay signed in on
+            this browser. `never`: every user signs in again after closing the browser. A user who
+            holds any administrative permission on `authserver` (directly, through a role, or
+            through a group) at password entry is never asked and signs in again after closing the
+            browser in every mode. Sessions still end at their idle timeout and maximum lifetime in
+            every mode.
         keepSignedInIdleTimeoutInSeconds:
           type: integer
           description: >-
