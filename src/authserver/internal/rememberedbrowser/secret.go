@@ -173,7 +173,16 @@ func MintIssuedCookie(expiresAt time.Time) IssuedCookie {
 	if expiresAt.IsZero() {
 		return IssuedCookie{}
 	}
-	secret := MintSecret()
+	return newIssuedCookie(MintSecret(), expiresAt)
+}
+
+// newIssuedCookie binds a freshly minted Secret inside package rememberedbrowser to its committed
+// UTC deadline. Keeping this constructor unexported ensures external callers cannot adopt an
+// arbitrary presented Secret into an IssuedCookie (#1169 decisions 2 and 5).
+func newIssuedCookie(secret Secret, expiresAt time.Time) IssuedCookie {
+	if secret.IsZero() || expiresAt.IsZero() {
+		return IssuedCookie{}
+	}
 	deadline := expiresAt.UTC()
 	emitted := false
 	return IssuedCookie{

@@ -27,6 +27,12 @@ const (
 	// ChangeReasonPolicyShortened indicates existing remembered-browser deadlines were capped
 	// because the global remembered-browser lifetime was shortened (#1169 decisions 4 and 7).
 	ChangeReasonPolicyShortened ChangeReason = "policy_shortened"
+	// ChangeReasonReplaced indicates a recognized predecessor entry was rotated out by an explicit
+	// opt-in (#1169 decisions 5 and 7).
+	ChangeReasonReplaced ChangeReason = "replaced"
+	// ChangeReasonEvicted indicates an active entry of the new owner was evicted to stay within
+	// the per-account cap before inserting a newly remembered browser (#1169 decisions 5 and 7).
+	ChangeReasonEvicted ChangeReason = "evicted"
 )
 
 // ListDatabase is the narrow port required by ListActiveEntriesTx inside a caller-owned

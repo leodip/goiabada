@@ -966,6 +966,12 @@ type Database interface {
 	GetRememberedBrowserByID(ctx context.Context, tx *sql.Tx, rememberedBrowserID int64) (*record.RememberedBrowser, error)
 	GetRememberedBrowserByManagementID(ctx context.Context, tx *sql.Tx, managementID string) (*record.RememberedBrowser, error)
 	GetRememberedBrowserBySecretHash(ctx context.Context, tx *sql.Tx, secretHash record.RememberedBrowserSecretHash) (*record.RememberedBrowser, error)
+	// GetRememberedBrowserBySecretHashForUpdate reads the remembered_browsers row matching
+	// secretHash as currently committed under a row lock on multi-connection engines so a MySQL
+	// REPEATABLE READ transaction still sees commits made while waiting on earlier locks (#1169
+	// decisions 5 and 7). A transaction and non-zero secretHash are required, and secret_hash is
+	// never projected back into Go.
+	GetRememberedBrowserBySecretHashForUpdate(ctx context.Context, tx *sql.Tx, secretHash record.RememberedBrowserSecretHash) (*record.RememberedBrowser, error)
 	// GetRememberedBrowsersByUserID returns every remembered_browsers row owned by userID in
 	// newest-first order (created_at DESC, id DESC), projecting only the safe columns without
 	// secret_hash (#1169 decision 7).

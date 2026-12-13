@@ -17428,6 +17428,80 @@ func (_c *Database_GetRememberedBrowserBySecretHash_Call) RunAndReturn(run func(
 	return _c
 }
 
+// GetRememberedBrowserBySecretHashForUpdate provides a mock function for the type Database
+func (_mock *Database) GetRememberedBrowserBySecretHashForUpdate(ctx context.Context, tx *sql.Tx, secretHash record.RememberedBrowserSecretHash) (*record.RememberedBrowser, error) {
+	ret := _mock.Called(ctx, tx, secretHash)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetRememberedBrowserBySecretHashForUpdate")
+	}
+
+	var r0 *record.RememberedBrowser
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, record.RememberedBrowserSecretHash) (*record.RememberedBrowser, error)); ok {
+		return returnFunc(ctx, tx, secretHash)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, record.RememberedBrowserSecretHash) *record.RememberedBrowser); ok {
+		r0 = returnFunc(ctx, tx, secretHash)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*record.RememberedBrowser)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, record.RememberedBrowserSecretHash) error); ok {
+		r1 = returnFunc(ctx, tx, secretHash)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetRememberedBrowserBySecretHashForUpdate_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetRememberedBrowserBySecretHashForUpdate'
+type Database_GetRememberedBrowserBySecretHashForUpdate_Call struct {
+	*mock.Call
+}
+
+// GetRememberedBrowserBySecretHashForUpdate is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - secretHash record.RememberedBrowserSecretHash
+func (_e *Database_Expecter) GetRememberedBrowserBySecretHashForUpdate(ctx any, tx any, secretHash any) *Database_GetRememberedBrowserBySecretHashForUpdate_Call {
+	return &Database_GetRememberedBrowserBySecretHashForUpdate_Call{Call: _e.mock.On("GetRememberedBrowserBySecretHashForUpdate", ctx, tx, secretHash)}
+}
+
+func (_c *Database_GetRememberedBrowserBySecretHashForUpdate_Call) Run(run func(ctx context.Context, tx *sql.Tx, secretHash record.RememberedBrowserSecretHash)) *Database_GetRememberedBrowserBySecretHashForUpdate_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 record.RememberedBrowserSecretHash
+		if args[2] != nil {
+			arg2 = args[2].(record.RememberedBrowserSecretHash)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetRememberedBrowserBySecretHashForUpdate_Call) Return(rememberedBrowser *record.RememberedBrowser, err error) *Database_GetRememberedBrowserBySecretHashForUpdate_Call {
+	_c.Call.Return(rememberedBrowser, err)
+	return _c
+}
+
+func (_c *Database_GetRememberedBrowserBySecretHashForUpdate_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, secretHash record.RememberedBrowserSecretHash) (*record.RememberedBrowser, error)) *Database_GetRememberedBrowserBySecretHashForUpdate_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetRememberedBrowsersByUserID provides a mock function for the type Database
 func (_mock *Database) GetRememberedBrowsersByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]record.RememberedBrowser, error) {
 	ret := _mock.Called(ctx, tx, userID)

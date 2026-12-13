@@ -96,6 +96,18 @@ var selectRememberedBrowserBySecretHash = statement{
 		"WHERE secret_hash = @p1 AND DATALENGTH(secret_hash) = DATALENGTH(@p1)",
 }
 
+// selectRememberedBrowserBySecretHashForUpdate reads the remembered_browsers row matching
+// secret_hash as currently committed under a row lock on multi-connection engines so a MySQL
+// REPEATABLE READ transaction still sees commits made while waiting on earlier locks (#1169
+// decisions 5 and 7).
+var selectRememberedBrowserBySecretHashForUpdate = statement{
+	sqlite:   "SELECT " + rememberedBrowserColumns.sqlite + " FROM remembered_browsers WHERE secret_hash = ?",
+	mysql:    "SELECT " + rememberedBrowserColumns.mysql + " FROM remembered_browsers WHERE secret_hash = ? FOR UPDATE",
+	postgres: "SELECT " + rememberedBrowserColumns.postgres + " FROM remembered_browsers WHERE secret_hash = $1 FOR UPDATE",
+	mssql: "SELECT " + rememberedBrowserColumns.mssql + " FROM remembered_browsers WITH (UPDLOCK, ROWLOCK) " +
+		"WHERE secret_hash = @p1 AND DATALENGTH(secret_hash) = DATALENGTH(@p1)",
+}
+
 // selectRememberedBrowsersByUserID orders an owner's entries newest creation first, then highest
 // numeric primary key on ties, matching idx_remembered_browsers_user_id_created_at_id (#1169
 // decisions 3 and 7).
@@ -286,6 +298,24 @@ func (d *Database) GetRememberedBrowserBySecretHash(ctx context.Context, tx *sql
 	}
 
 	entry, err := queryOne(ctx, d, tx, selectRememberedBrowserBySecretHash.text(d.Dialect), []any{secretHash},
+		scanRememberedBrowser, "remembered browser")
+	if err != nil {
+		return nil, d.sanitizeRememberedBrowserError(err, "unable to get remembered browser")
+	}
+	return entry, nil
+}
+
+func (d *Database) GetRememberedBrowserBySecretHashForUpdate(ctx context.Context, tx *sql.Tx,
+	secretHash record.RememberedBrowserSecretHash) (*record.RememberedBrowser, error) {
+
+	if tx == nil {
+		return nil, errs.New("a locking read of remembered browsers requires a transaction: an autocommitted statement releases row locks before the caller can decide on them")
+	}
+	if secretHash.IsZero() {
+		return nil, errs.New("can't get a remembered browser with an empty secret hash")
+	}
+
+	entry, err := queryOne(ctx, d, tx, selectRememberedBrowserBySecretHashForUpdate.text(d.Dialect), []any{secretHash},
 		scanRememberedBrowser, "remembered browser")
 	if err != nil {
 		return nil, d.sanitizeRememberedBrowserError(err, "unable to get remembered browser")

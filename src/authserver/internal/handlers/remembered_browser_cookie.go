@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"math"
 	"net/http"
 	"strings"
@@ -156,4 +157,35 @@ func (c *RememberedBrowserCookie) Clear(w http.ResponseWriter) bool {
 		SameSite: http.SameSiteLaxMode,
 	})
 	return true
+}
+
+// PublishOptIn completes the post-commit publication step for a remembered-browser opt-in at the
+// HTTP response boundary (#1169 decision 6).
+//
+// Callers invoke PublishOptIn only after the binding transaction has committed (never on rollback,
+// failed commit, or uncertain commit, where callers instead discard the candidate without emitting
+// a cookie). When result.Created, signInOK, and browserSaveErr == nil all hold, PublishOptIn emits
+// the single Set-Cookie header once via Issue. Otherwise it discards any unconsumed transient
+// candidate so the unissued secret stays inaccessible, emits no cookie header, and — when
+// result.Created is true (a known post-commit browser save or sign-in failure) — runs best-effort
+// cleanup of exactly that unissued row via db without touching previously committed removals or
+// other entries.
+func (c *RememberedBrowserCookie) PublishOptIn(ctx context.Context, w http.ResponseWriter,
+	db rememberedbrowser.CleanupDatabase, userID int64, result rememberedbrowser.OptInResult,
+	signInOK bool, browserSaveErr error) (bool, error) {
+
+	if !result.Created {
+		result.Discard()
+		return false, nil
+	}
+	if signInOK && browserSaveErr == nil {
+		return c.Issue(w, result.Issued), nil
+	}
+
+	result.Discard()
+	if db == nil || result.Entry == nil || userID <= 0 {
+		return false, nil
+	}
+	_, cleanupErr := rememberedbrowser.CleanupUnissuedEntry(ctx, db, userID, result.Entry.ManagementID)
+	return false, cleanupErr
 }

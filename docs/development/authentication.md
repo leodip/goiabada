@@ -1251,8 +1251,8 @@ columns are `dont-update` (#242).
 
 The remembered-browser cookie adapter (`handlers.RememberedBrowserCookie`) and its operations in
 `internal/rememberedbrowser` (transient secrets, eligibility, ordered lock acquisition, active
-listing, and owner revocation) are currently dormant — no route or sign-in flow mounts or calls
-them yet (#1169).
+listing, owner revocation, policy transitions, and opt-in confirmation) are currently dormant — no
+route or sign-in flow mounts or calls them yet (#1169).
 
 ### Cookie adapter and HTTPS trust boundary
 - **Public HTTPS boundary**: `handlers.NewRememberedBrowserCookie(secure)` takes the configured
@@ -1332,6 +1332,58 @@ them yet (#1169).
   `forgotten_all`) alongside `ManagementID` or `ForgottenCount`; owned-transaction wrappers rebuild
   attempt-local state inside `RunInTransaction` and return results only after commit so callers in
   #1170 can emit trusted audit events (#1169 decision 7).
+
+### Opt-in confirmation, predecessor rotation, and #1172 composition
+- **Pre-transaction predecessor hint**: Before opening the binding transaction, callers pass any
+  parsed cookie secret to `rememberedbrowser.DiscoverPredecessorHint`, which looks up the digest
+  read-only and returns an opaque, redacted, non-serializable `PredecessorHint` only when a row is
+  currently active for its owner. Absent, malformed, duplicate, unknown, expired, or stale inputs
+  return an unrecognized hint so a fresh eligible opt-in mints independently without adopting the
+  supplied secret or guessing what to delete (#1169 decisions 5 and 7).
+- **How #1172 locks both owners in order and preserves the OTP recheck before mutation**: At the
+  start of every participating opt-in transaction attempt (before ordinary reads, entry mutations,
+  or session locks), #1172 calls `rememberedbrowser.AcquireLocksTx` with
+  `UserIDs: hint.LockUserIDs(signingInUserID)`, `SettingsID`, `ClientID`, `OTPClaimUserID`, and
+  `OTPClaim` (#1169 decisions 7 and 10). `LockUserIDs` returns `[signingInUserID]` when no
+  predecessor is recognized or the predecessor belongs to the same user, and the two distinct owner
+  IDs sorted ascending for cross-account replacement. `AcquireLocksTx` locks every involved user
+  row (`GetUserByIDForUpdate`) in ascending ID order first, immediately rechecks `OTPClaim` against
+  the locked signing-in user row (returning `otpcredential.ErrAuthenticatorRemoved` before taking
+  settings/client locks or mutating any remembered-browser or session row when the authenticator
+  was removed or replaced), and then takes non-mutating shared locks on settings and client. After
+  all waits pass, #1172 samples the current clock and calls `ConfirmOptInTx` followed by the
+  caller's session write in the same transaction so predecessor rotation, stale pruning, cap
+  eviction, entry insertion, and session binding commit or roll back atomically.
+- **Trusted proof, ceilings, rotation, and account cap**: `ConfirmOptInTx` accepts only an explicit
+  opt-in (`CreationProof.ExplicitOptIn`) from an active completing ceremony
+  (`CeremonyActive`) with fresh password-then-existing-TOTP proof
+  (`ProofKindPasswordAndExistingTOTP`, `!OTPSetupRequired`, non-zero timestamps with
+  `OTPVerifiedAt >= PasswordVerifiedAt`), matching `AuthStateGeneration` and
+  `OTPConfigGeneration`, eligible locked user, enabled policy, allowed client, and valid 1–90 day
+  frozen and accepted lifetime ceilings. Missing evidence, abandoned/stale/superseded ceremonies,
+  recovery, enrollment, prior-skip, and session-only proofs, client refusals, and ordinary
+  non-opt-in sign-ins return `OptInResult{Created: false}` with zero writes, leaving any foreign
+  entry intact. When a recognized predecessor hint is present, `ConfirmOptInTx` revalidates its
+  exact digest, `ManagementID`, `UserID`, and live active eligibility under lock via
+  `GetRememberedBrowserBySecretHashForUpdate`: if the candidate disappeared, changed identity, or
+  ceased to qualify, it declines remembering cleanly (leaving the genuine OTP sign-in intact,
+  never chasing a successor or disclosing the earlier owner). On approval, it deletes the validated
+  predecessor first (freeing a same-owner slot), prunes the new owner's stale rows, evicts oldest
+  active rows (`created_at ASC`, then `id ASC`, never `last_used_at`) to leave at most
+  `MaxActiveEntriesPerUser` (10) active rows including the new one, inserts the new row with a
+  fresh independent secret and management ID whose deadline uses
+  `min(frozenDays, acceptedDays, currentPolicyDays)`, and reports only committed replacements
+  (`ChangeReasonReplaced`) and evictions (`ChangeReasonEvicted`) in `AuditRemovals` for trusted
+  server-side audit logging without exposing cross-account facts to callers (#1169 decisions 4–7).
+- **Publication after browser save and post-commit compensation**: Callers discard any attempt-local
+  `OptInResult` (`Discard`) on deadlock retries, rollbacks, or failed/uncertain commits so no
+  uncommitted secret can be emitted. Only after the binding transaction commits does the response
+  boundary call `RememberedBrowserCookie.PublishOptIn`: when sign-in and browser save both succeed,
+  it emits one `Set-Cookie` once via `Issue`; on a known post-commit browser save or sign-in
+  failure, it emits no header, discards the transient candidate so the unissued secret remains
+  inaccessible even if cleanup fails, and runs `rememberedbrowser.CleanupUnissuedEntry` under the
+  owner's lock to delete only that exact unissued row while leaving previously committed
+  replacements and evictions effective (#1169 decision 6).
 
 ## Rate limiting
 

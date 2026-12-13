@@ -613,9 +613,10 @@ earlier migration added afterwards.
   unexported, redacts to `[redacted]` across formatting and `slog`, refuses text/JSON/gob
   marshaling, and implements `driver.Valuer` for SQL binding. `record.RememberedBrowser` omits
   `secret_hash`, and every read (`GetRememberedBrowserByID`, `GetRememberedBrowserByManagementID`,
-  `GetRememberedBrowserBySecretHash`, `GetRememberedBrowsersByUserID`,
-  `GetRememberedBrowsersByUserIDForUpdate`) selects only the ten safe columns
-  (`TestRecordMapping_EveryRecordMatchesItsTagsOnEveryEngine` holds all four engines to this).
+  `GetRememberedBrowserBySecretHash`, `GetRememberedBrowserBySecretHashForUpdate`,
+  `GetRememberedBrowsersByUserID`, `GetRememberedBrowsersByUserIDForUpdate`) selects only the ten
+  safe columns (`TestRecordMapping_EveryRecordMatchesItsTagsOnEveryEngine` holds all four engines
+  to this).
   Owner list reads order rows newest creation first, then highest numeric key on ties
   (`ORDER BY created_at DESC, id DESC`), matching `idx_remembered_browsers_user_id_created_at_id`.
   Noncanonical `management_id` lookups return `(nil, nil)` before touching the database; SQL Server
@@ -639,6 +640,26 @@ earlier migration added afterwards.
   `REPEATABLE READ` snapshot stays unfixed across waits so later reads see commits made during the
   wait (`remembered_browser_locks_test.go`). Policy saves take the exclusive settings lock
   (`AcquireSettingsRow`) and modify `remembered_browsers` without taking user locks.
+- **Opt-in confirmation, #1172 dual-owner locking, and OTP recheck before mutation:** Before
+  opening a participating opt-in transaction, `rememberedbrowser.DiscoverPredecessorHint` reads any
+  presented cookie digest outside locks only as a hint. At the start of each transaction attempt in
+  #1172 (before ordinary reads or session locks), the caller passes `hint.LockUserIDs(userID)` and
+  its `OTPClaim` to `AcquireLocksTx`, locking both owners in ascending ID order when replacing
+  across accounts and failing with `otpcredential.ErrAuthenticatorRemoved` before locking settings,
+  client, entries, or sessions if the signing-in user's authenticator was removed or replaced.
+  After all waits pass, the caller samples time and calls `rememberedbrowser.ConfirmOptInTx` in the
+  same transaction as its session write. `ConfirmOptInTx` revalidates any recognized predecessor
+  via `GetRememberedBrowserBySecretHashForUpdate` (`FOR UPDATE` on MySQL and PostgreSQL,
+  `WITH (UPDLOCK, ROWLOCK)` plus `DATALENGTH` on SQL Server, plain `SELECT` on SQLite) so a waiting
+  transaction sees concurrent forgets, rotations, and shortened expiries even on MySQL
+  `REPEATABLE READ` and SQL Server `READ_COMMITTED_SNAPSHOT`, deletes the validated predecessor,
+  loads and prunes the new owner's stale rows via `GetRememberedBrowsersByUserIDForUpdate`, evicts
+  oldest active rows (`created_at ASC, id ASC`, never `last_used_at`) to stay within
+  `MaxActiveEntriesPerUser` (10), and inserts the new row atomically with the caller's session
+  write (`remembered_browser_optin_test.go`). If a post-commit browser save fails after the binding
+  transaction committed, `rememberedbrowser.CleanupUnissuedEntry` runs a separate owner-locked
+  transaction deleting only `(userID, newManagementID)` while leaving previously committed removals
+  effective.
 - **Owner-scoped revocation:** `DeleteRememberedBrowserByUserIDAndManagementID` rejects
   noncanonical management IDs before touching the database, compares `DATALENGTH` on SQL Server,
   and reports whether a row was deleted; `DeleteRememberedBrowsersByUserID` deletes every row for

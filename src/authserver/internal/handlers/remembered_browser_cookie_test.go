@@ -1,13 +1,18 @@
 package handlers
 
 import (
+	"context"
 	"crypto/tls"
+	"database/sql"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
+	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -524,4 +529,152 @@ func TestRememberedBrowserCookie_Read_NeverWritesOrClears(t *testing.T) {
 			assertNoSetCookie(t, rr)
 		}
 	}
+}
+
+func TestRememberedBrowserCookie_PublishOptIn_ResponseBoundaryAndCompensation(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	now := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
+	expiresAt := now.Add(30 * 24 * time.Hour)
+	newMgmtID := "0123456789abcdef0123456789abcdef"
+
+	newCommittedResult := func() rememberedbrowser.OptInResult {
+		return rememberedbrowser.OptInResult{
+			Created: true,
+			Entry: &rememberedbrowser.ActiveEntry{
+				ManagementID: newMgmtID,
+				BrowserName:  "Chrome 131",
+				BrowserOS:    "macOS",
+				CreatedAt:    now,
+				ExpiresAt:    expiresAt,
+			},
+			Issued: rememberedbrowser.MintIssuedCookie(expiresAt),
+		}
+	}
+
+	t.Run("successful sign-in and browser save emits one cookie once and runs no cleanup", func(t *testing.T) {
+		t.Parallel()
+		adapter := NewRememberedBrowserCookie(true).WithClock(func() time.Time { return now })
+		db := datamocks.NewDatabase(t)
+		rr := httptest.NewRecorder()
+		res := newCommittedResult()
+
+		published, cleanupErr := adapter.PublishOptIn(ctx, rr, db, 42, res, true, nil)
+		require.NoError(t, cleanupErr)
+		assert.True(t, published)
+		assert.True(t, res.Issued.IsZero(), "transient candidate must be consumed once")
+
+		raw, cookie := singleSetCookieHeader(t, rr)
+		assert.Equal(t, rememberedCookieWire, cookie.Name)
+		assert.Equal(t, "/", cookie.Path)
+		assert.Empty(t, cookie.Domain)
+		assert.NotContains(t, raw, "Domain=")
+		assert.True(t, cookie.Secure)
+		assert.True(t, cookie.HttpOnly)
+		assert.Equal(t, http.SameSiteLaxMode, cookie.SameSite)
+		assert.Equal(t, 2592000, cookie.MaxAge)
+		_, valid := rememberedbrowser.ParseSecret(cookie.Value)
+		assert.True(t, valid)
+
+		// Second call with the same already-consumed result must emit nothing.
+		rr2 := httptest.NewRecorder()
+		publishedAgain, cleanupErr2 := adapter.PublishOptIn(ctx, rr2, db, 42, res, true, nil)
+		require.NoError(t, cleanupErr2)
+		assert.False(t, publishedAgain)
+		assertNoSetCookie(t, rr2)
+	})
+
+	t.Run("not created (declined, abandoned, stale, failed or uncertain commit) emits nothing and skips cleanup", func(t *testing.T) {
+		t.Parallel()
+		adapter := NewRememberedBrowserCookie(true).WithClock(func() time.Time { return now })
+		db := datamocks.NewDatabase(t)
+		rr := httptest.NewRecorder()
+
+		// Even if a stray candidate were somehow attached while Created is false, PublishOptIn must
+		// discard it, emit nothing, and make no DB call.
+		res := rememberedbrowser.OptInResult{
+			Created: false,
+			Issued:  rememberedbrowser.MintIssuedCookie(expiresAt),
+		}
+		published, cleanupErr := adapter.PublishOptIn(ctx, rr, db, 42, res, true, nil)
+		require.NoError(t, cleanupErr)
+		assert.False(t, published)
+		assert.True(t, res.Issued.IsZero(), "stray candidate must be discarded")
+		assertNoSetCookie(t, rr)
+	})
+
+	t.Run("known post-commit browser save failure emits no cookie, discards secret, and cleans up only the new row", func(t *testing.T) {
+		t.Parallel()
+		adapter := NewRememberedBrowserCookie(true).WithClock(func() time.Time { return now })
+		db := datamocks.NewDatabase(t)
+		tx := new(sql.Tx)
+		datamocks.ExpectRunInTransaction(db, tx)
+		db.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(42)).Return(&record.User{ID: 42}, nil).Once()
+		db.EXPECT().DeleteRememberedBrowserByUserIDAndManagementID(ctx, tx, int64(42), newMgmtID).Return(true, nil).Once()
+
+		rr := httptest.NewRecorder()
+		res := newCommittedResult()
+		saveErr := errors.New("browser session store write failed")
+
+		published, cleanupErr := adapter.PublishOptIn(ctx, rr, db, 42, res, true, saveErr)
+		require.NoError(t, cleanupErr)
+		assert.False(t, published)
+		assertNoSetCookie(t, rr)
+		assert.True(t, res.Issued.IsZero(), "unissued candidate must be discarded so secret stays inaccessible")
+		assert.False(t, adapter.Issue(rr, res.Issued), "discarded candidate must never emit later")
+		assertNoSetCookie(t, rr)
+	})
+
+	t.Run("cleanup failure after browser save failure still emits no cookie and keeps unissued secret inaccessible", func(t *testing.T) {
+		t.Parallel()
+		adapter := NewRememberedBrowserCookie(true).WithClock(func() time.Time { return now })
+		db := datamocks.NewDatabase(t)
+		tx := new(sql.Tx)
+		wantCleanupErr := errors.New("cleanup db unavailable")
+		datamocks.ExpectRunInTransaction(db, tx)
+		db.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(42)).Return(nil, wantCleanupErr).Once()
+
+		rr := httptest.NewRecorder()
+		res := newCommittedResult()
+
+		published, cleanupErr := adapter.PublishOptIn(ctx, rr, db, 42, res, true, errors.New("browser save failed"))
+		require.ErrorIs(t, cleanupErr, wantCleanupErr)
+		assert.False(t, published)
+		assertNoSetCookie(t, rr)
+		assert.True(t, res.Issued.IsZero(), "unissued candidate must remain inaccessible even if cleanup fails")
+	})
+
+	t.Run("unsuccessful post-commit sign-in emits no cookie, discards secret, and runs best-effort cleanup", func(t *testing.T) {
+		t.Parallel()
+		adapter := NewRememberedBrowserCookie(true).WithClock(func() time.Time { return now })
+		db := datamocks.NewDatabase(t)
+		tx := new(sql.Tx)
+		datamocks.ExpectRunInTransaction(db, tx)
+		db.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(42)).Return(&record.User{ID: 42}, nil).Once()
+		db.EXPECT().DeleteRememberedBrowserByUserIDAndManagementID(ctx, tx, int64(42), newMgmtID).Return(true, nil).Once()
+
+		rr := httptest.NewRecorder()
+		res := newCommittedResult()
+
+		published, cleanupErr := adapter.PublishOptIn(ctx, rr, db, 42, res, false, nil)
+		require.NoError(t, cleanupErr)
+		assert.False(t, published)
+		assertNoSetCookie(t, rr)
+		assert.True(t, res.Issued.IsZero())
+	})
+
+	t.Run("public HTTP emits no cookie and discards candidate", func(t *testing.T) {
+		t.Parallel()
+		adapter := NewRememberedBrowserCookie(false).WithClock(func() time.Time { return now })
+		db := datamocks.NewDatabase(t)
+		rr := httptest.NewRecorder()
+		res := newCommittedResult()
+
+		published, cleanupErr := adapter.PublishOptIn(ctx, rr, db, 42, res, true, nil)
+		require.NoError(t, cleanupErr)
+		assert.False(t, published)
+		assertNoSetCookie(t, rr)
+		assert.True(t, res.Issued.IsZero())
+	})
 }

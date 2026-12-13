@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/data"
+	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/logging/logtest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -157,6 +158,53 @@ func TestRememberedBrowserPolicyMutations_ValidationAndErrorSanitization(t *test
 				defer func() { _ = db.RollbackTransaction(ctx, tx) }()
 
 				_, err := db.CapRememberedBrowserExpiries(ctx, tx, 7)
+				require.Error(t, err)
+				assert.True(t, db.deadlock(err), "deadlock classification must be preserved")
+				assert.NotContains(t, fmt.Sprintf("%+v", err), sensitiveDetail)
+			})
+		}
+	})
+}
+
+func TestGetRememberedBrowserBySecretHashForUpdate_ValidationAndErrorSanitization(t *testing.T) {
+	ctx := context.Background()
+	validHash, ok := record.ParseRememberedBrowserSecretHash(rememberedDigestHex)
+	require.True(t, ok)
+
+	t.Run("nil tx and zero secret hash refused without touching database", func(t *testing.T) {
+		script := &scriptedDriver{}
+		db := scriptedDBFor(t, script, data.Postgres)
+
+		_, err := db.GetRememberedBrowserBySecretHashForUpdate(ctx, nil, validHash)
+		require.Error(t, err)
+
+		tx, txErr := db.BeginTransaction(ctx)
+		require.NoError(t, txErr)
+		defer func() { _ = db.RollbackTransaction(ctx, tx) }()
+
+		_, err = db.GetRememberedBrowserBySecretHashForUpdate(ctx, tx, record.RememberedBrowserSecretHash{})
+		require.Error(t, err)
+
+		assert.Empty(t, script.statements)
+	})
+
+	t.Run("driver errors are sanitized while preserving deadlock classification", func(t *testing.T) {
+		const sensitiveDetail = "secret-digest-a8ae6e6ee929abea"
+		for _, dialect := range allDialects {
+			t.Run(string(dialect), func(t *testing.T) {
+				script := &scriptedDriver{
+					rows: []*scriptedRows{{err: &driverDeadlockError{msg: "driver error " + sensitiveDetail}}},
+				}
+				db := scriptedDBFor(t, script, dialect)
+				db.IsDeadlock = func(err error) bool {
+					var dl *driverDeadlockError
+					return errors.As(err, &dl)
+				}
+				tx, txErr := db.BeginTransaction(ctx)
+				require.NoError(t, txErr)
+				defer func() { _ = db.RollbackTransaction(ctx, tx) }()
+
+				_, err := db.GetRememberedBrowserBySecretHashForUpdate(ctx, tx, validHash)
 				require.Error(t, err)
 				assert.True(t, db.deadlock(err), "deadlock classification must be preserved")
 				assert.NotContains(t, fmt.Sprintf("%+v", err), sensitiveDetail)

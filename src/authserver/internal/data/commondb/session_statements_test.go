@@ -247,6 +247,33 @@ func sessionStatements() []narrowWrite {
 			}},
 		},
 		{
+			name: "GetRememberedBrowserBySecretHashForUpdate",
+			run: func(ctx context.Context, d *Database) (any, error) {
+				h, ok := record.ParseRememberedBrowserSecretHash(rememberedDigestHex)
+				if !ok {
+					panic("invalid rememberedDigestHex")
+				}
+				return inTx(ctx, d, func(tx *sql.Tx) (any, error) {
+					_, err := d.GetRememberedBrowserBySecretHashForUpdate(ctx, tx, h)
+					return nil, err
+				})
+			},
+			statementsOn: map[data.Dialect][]string{
+				data.SQLite: {
+					"SELECT <columns> FROM remembered_browsers WHERE secret_hash = '" + rememberedDigestHex + "'",
+				},
+				data.MySQL: {
+					"SELECT <columns> FROM remembered_browsers WHERE secret_hash = '" + rememberedDigestHex + "' FOR UPDATE",
+				},
+				data.Postgres: {
+					"SELECT <columns> FROM remembered_browsers WHERE secret_hash = '" + rememberedDigestHex + "' FOR UPDATE",
+				},
+				data.MSSQL: {
+					"SELECT <columns> FROM remembered_browsers WITH (UPDLOCK, ROWLOCK) WHERE secret_hash = '" + rememberedDigestHex + "' AND DATALENGTH(secret_hash) = DATALENGTH('" + rememberedDigestHex + "')",
+				},
+			},
+		},
+		{
 			name:  "DeleteAllRememberedBrowsers",
 			execs: []*scriptedExec{{rowsAffected: 3}},
 			run: func(ctx context.Context, d *Database) (any, error) {
