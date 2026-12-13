@@ -174,7 +174,7 @@ func TestInstantOf(t *testing.T) {
 	}
 }
 
-// TestTemplateFuncMap_IsThisApplicationsThirtyTwo pins the split #385 made. The one map in core
+// TestTemplateFuncMap_IsThisApplicationsThirtyEight pins the split #385 made. The one map in core
 // held twenty-two and the auth server parsed every template with all of them, though its pages
 // call seven: T, Lang, Dir, Isolate, SentenceSeparator, args and versionComment, which are also here. The other twenty-five -- the
 // page predicates over this console's own URL paths, the JS bootstrap catalog, the
@@ -195,7 +195,10 @@ func TestInstantOf(t *testing.T) {
 // Can came in #1127, reporting whether the signed-in session holds a named core/abilities ability.
 // SessionDevice came in #1170 (#1048), formatting a session's device label with localized
 // categories and unknown fallbacks across all three sessions pages.
-func TestTemplateFuncMap_IsThisApplicationsThirtyFive(t *testing.T) {
+// RememberedBrowserLabel, RememberedBrowserName and RememberedBrowserOS came in #1170, formatting
+// remembered-browser labels and approximate browser/OS cells with localized unknown fallbacks on
+// the Account and Users sessions pages.
+func TestTemplateFuncMap_IsThisApplicationsThirtyEight(t *testing.T) {
 	keys := make([]string, 0, len(templateFuncMap))
 	for k := range templateFuncMap {
 		keys = append(keys, k)
@@ -204,7 +207,7 @@ func TestTemplateFuncMap_IsThisApplicationsThirtyFive(t *testing.T) {
 
 	want := []string{
 		"Can", "DateTime", "Dir", "DirectionOf", "FullName", "Isolate", "JSBootstrap", "Lang", "LocaleLabel", "LocaleOwnName", "LongDate", "RefCountry", "RefPhoneCountry",
-		"RefTimezone", "ScopeList", "SentenceSeparator", "SessionDevice", "Since", "T", "TCount", "add", "addURLParam", "args", "concat", "deref",
+		"RefTimezone", "RememberedBrowserLabel", "RememberedBrowserName", "RememberedBrowserOS", "ScopeList", "SentenceSeparator", "SessionDevice", "Since", "T", "TCount", "add", "addURLParam", "args", "concat", "deref",
 		"isAdminBrandingPage", "isAdminClientPage", "isAdminGroupPage", "isAdminLegalDocumentPage", "isAdminResourcePage", "isAdminRolePage", "isAdminSettingsEmailPage",
 		"isAdminUserPage", "isLast", "versionComment",
 	}
