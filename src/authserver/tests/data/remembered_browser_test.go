@@ -25,6 +25,33 @@ func newTestManagementID() string {
 	return hex.EncodeToString(buf)
 }
 
+func createRememberedBrowserSettingsOn(t *testing.T, db data.Database, enabled bool, lifetimeDays int) *record.Settings {
+	t.Helper()
+	settings := createTestSettingsOn(t, db)
+	settings.RememberBrowserEnabled = enabled
+	settings.RememberBrowserLifetimeDays = lifetimeDays
+	require.NoError(t, db.UpdateSettings(context.Background(), nil, settings))
+	return settings
+}
+
+func createRememberedBrowserSettings(t *testing.T, enabled bool, lifetimeDays int) *record.Settings {
+	t.Helper()
+	return createRememberedBrowserSettingsOn(t, database, enabled, lifetimeDays)
+}
+
+func createRememberedBrowserClientOn(t *testing.T, db data.Database, allowed bool) *record.Client {
+	t.Helper()
+	client := createTestClientOn(t, db)
+	client.AllowRememberedBrowser = allowed
+	require.NoError(t, db.UpdateClient(context.Background(), nil, client))
+	return client
+}
+
+func createRememberedBrowserClient(t *testing.T, allowed bool) *record.Client {
+	t.Helper()
+	return createRememberedBrowserClientOn(t, database, allowed)
+}
+
 func newTestRememberedBrowser(userID int64, now time.Time) (*record.RememberedBrowser, rememberedbrowser.Secret) {
 	secret := rememberedbrowser.MintSecret()
 	entry := &record.RememberedBrowser{

@@ -97,8 +97,9 @@ func TestDeleteExpiredOrInvalidatedRememberedBrowsers_MixedRowsExactCutoffClient
 	require.NoError(t, err)
 	require.True(t, changed)
 
-	// 6. Authenticator removed via TryRemoveUserOTP without incrementing otp_config_generation so
-	// otp_enabled = false alone is proven to invalidate the row.
+	// 6. Authenticator removed through the real writer (TryRemoveUserOTP clears both otp_enabled
+	// and otp_secret_encrypted without incrementing otp_config_generation, so both predicates catch
+	// it; fixtures 7 and 8 cover the missing-secret predicates).
 	removedOTPOwner := createEligibleOTPUserOn(t, database)
 	removedOTPEntry, _ := seedRememberedBrowserOn(t, database, removedOTPOwner,
 		created, nowUTC.Add(7*24*time.Hour), sql.NullTime{}, "RemovedOTP", "Linux")
@@ -284,8 +285,7 @@ func TestDeleteExpiredOrInvalidatedRememberedBrowsers_TransactionRollback(t *tes
 	expired, _ := seedRememberedBrowserOn(t, database, owner,
 		now.Add(-48*time.Hour), now.Add(-time.Second), sql.NullTime{}, "Rollback", "Linux")
 
-	tx, err := database.BeginTransaction(ctx)
-	require.NoError(t, err)
+	tx := beginTx(t)
 	deleted, err := database.DeleteExpiredOrInvalidatedRememberedBrowsers(ctx, tx, now)
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), deleted)

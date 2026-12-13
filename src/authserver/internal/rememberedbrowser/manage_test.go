@@ -124,7 +124,7 @@ func TestListActiveEntriesTx_LockOrderIneligibleUserAndRetryIsolation(t *testing
 			Return(user, nil).Once()
 		db.EXPECT().GetSettingsByIDForShare(ctx, tx, int64(1)).
 			Run(func(context.Context, *sql.Tx, int64) { order = append(order, "settings") }).
-			Return(&record.Settings{ID: 1}, nil).Once()
+			Return(&record.Settings{ID: 1, RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30}, nil).Once()
 		db.EXPECT().GetRememberedBrowsersByUserIDForUpdate(ctx, tx, int64(7)).
 			Run(func(context.Context, *sql.Tx, int64) { order = append(order, "entries") }).
 			Return([]record.RememberedBrowser{row}, nil).Once()
@@ -142,6 +142,109 @@ func TestListActiveEntriesTx_LockOrderIneligibleUserAndRetryIsolation(t *testing
 		assert.Equal(t, []string{"user", "settings", "entries", "clock"}, order, "clock must be sampled once after all locking reads")
 		require.Len(t, entries, 1)
 		assert.Equal(t, row.ManagementID, entries[0].ManagementID)
+	})
+
+	t.Run("SettingsID > 0 uses locked settings policy instead of stale request policy in both entry points", func(t *testing.T) {
+		t.Parallel()
+		user := testEligibleUser(7)
+		createdAt := now.Add(-time.Hour)
+		expiresAt := createdAt.Add(30 * 24 * time.Hour)
+		row := record.RememberedBrowser{
+			ID:                  11,
+			UserID:              7,
+			ManagementID:        testCanonicalManagementID('d'),
+			BrowserName:         "Firefox 132",
+			BrowserOS:           "Linux",
+			CreatedAt:           createdAt,
+			ExpiresAt:           expiresAt,
+			AuthStateGeneration: user.AuthStateGeneration,
+			OTPConfigGeneration: user.OTPConfigGeneration,
+		}
+		lockedSettings := &record.Settings{
+			ID:                          1,
+			RememberBrowserEnabled:      true,
+			RememberBrowserLifetimeDays: 30,
+		}
+
+		// Stale request had Enabled=false and LifetimeDays=7; locked settings have Enabled=true and LifetimeDays=30.
+		staleReq := ListRequest{
+			UserID:     7,
+			SettingsID: 1,
+			Policy:     Policy{Enabled: false, LifetimeDays: 7},
+			Now:        fixedClock(now),
+		}
+
+		tx := new(sql.Tx)
+		dbTx := datamocks.NewDatabase(t)
+		dbTx.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(7)).Return(user, nil).Once()
+		dbTx.EXPECT().GetSettingsByIDForShare(ctx, tx, int64(1)).Return(lockedSettings, nil).Once()
+		dbTx.EXPECT().GetRememberedBrowsersByUserIDForUpdate(ctx, tx, int64(7)).Return([]record.RememberedBrowser{row}, nil).Once()
+
+		entriesTx, err := ListActiveEntriesTx(ctx, dbTx, tx, staleReq)
+		require.NoError(t, err)
+		require.Len(t, entriesTx, 1)
+		assert.True(t, expiresAt.Equal(entriesTx[0].ExpiresAt), "locked 30-day policy must govern rather than stale 7-day request")
+
+		txOwned := new(sql.Tx)
+		dbOwned := datamocks.NewDatabase(t)
+		datamocks.ExpectRunInTransaction(dbOwned, txOwned)
+		dbOwned.EXPECT().GetUserByIDForUpdate(ctx, txOwned, int64(7)).Return(user, nil).Once()
+		dbOwned.EXPECT().GetSettingsByIDForShare(ctx, txOwned, int64(1)).Return(lockedSettings, nil).Once()
+		dbOwned.EXPECT().GetRememberedBrowsersByUserIDForUpdate(ctx, txOwned, int64(7)).Return([]record.RememberedBrowser{row}, nil).Once()
+
+		entriesOwned, err := ListActiveEntries(ctx, dbOwned, staleReq)
+		require.NoError(t, err)
+		require.Len(t, entriesOwned, 1)
+		assert.True(t, expiresAt.Equal(entriesOwned[0].ExpiresAt))
+	})
+
+	t.Run("SettingsID > 0 returns empty when locked settings disable feature while request says enabled", func(t *testing.T) {
+		t.Parallel()
+		tx := new(sql.Tx)
+		db := datamocks.NewDatabase(t)
+		user := testEligibleUser(7)
+		db.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(7)).Return(user, nil).Once()
+		db.EXPECT().GetSettingsByIDForShare(ctx, tx, int64(1)).Return(&record.Settings{
+			ID:                          1,
+			RememberBrowserEnabled:      false,
+			RememberBrowserLifetimeDays: 30,
+		}, nil).Once()
+
+		entries, err := ListActiveEntriesTx(ctx, db, tx, ListRequest{
+			UserID:     7,
+			SettingsID: 1,
+			Policy:     Policy{Enabled: true, LifetimeDays: 30},
+			Now:        fixedClock(now),
+		})
+		require.NoError(t, err)
+		assert.NotNil(t, entries)
+		assert.Empty(t, entries)
+	})
+
+	t.Run("SettingsID > 0 rejects missing or invalid locked settings row", func(t *testing.T) {
+		t.Parallel()
+		tx := new(sql.Tx)
+		user := testEligibleUser(7)
+
+		dbMissing := datamocks.NewDatabase(t)
+		dbMissing.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(7)).Return(user, nil).Once()
+		dbMissing.EXPECT().GetSettingsByIDForShare(ctx, tx, int64(1)).Return(nil, nil).Once()
+		_, err := ListActiveEntriesTx(ctx, dbMissing, tx, ListRequest{
+			UserID: 7, SettingsID: 1, Policy: policy, Now: fixedClock(now),
+		})
+		require.ErrorIs(t, err, ErrMissingEligibilityFacts)
+
+		dbInvalid := datamocks.NewDatabase(t)
+		dbInvalid.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(7)).Return(user, nil).Once()
+		dbInvalid.EXPECT().GetSettingsByIDForShare(ctx, tx, int64(1)).Return(&record.Settings{
+			ID:                          1,
+			RememberBrowserEnabled:      true,
+			RememberBrowserLifetimeDays: 0,
+		}, nil).Once()
+		_, err = ListActiveEntriesTx(ctx, dbInvalid, tx, ListRequest{
+			UserID: 7, SettingsID: 1, Policy: policy, Now: fixedClock(now),
+		})
+		require.ErrorIs(t, err, ErrInvalidPolicy)
 	})
 
 	t.Run("ineligible user returns empty without reading remembered browsers", func(t *testing.T) {

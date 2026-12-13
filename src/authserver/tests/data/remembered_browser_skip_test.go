@@ -64,8 +64,8 @@ func TestRememberedBrowser_Skip_SelectionConfirmationBindingAndReuse(t *testing.
 
 	t.Run("full new-skip lifecycle: read-only selection, locked confirmation without OTP claim, owned binding, and monotonic post-save last use", func(t *testing.T) {
 		owner := createEligibleOTPUserOn(t, database)
-		settings := createTestSettings(t)
-		client := createTestClient(t)
+		settings := createRememberedBrowserSettings(t, true, 30)
+		client := createRememberedBrowserClient(t, true)
 		policy := rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30}
 
 		tCreated := time.Date(2026, 8, 1, 10, 0, 0, 123_456_000, time.UTC)
@@ -257,8 +257,8 @@ func TestRememberedBrowser_Skip_SelectionConfirmationBindingAndReuse(t *testing.
 	t.Run("wrong user, wrong cookie, substituted, stale or missing reference, changed account/authenticator/client, and retained cookie after forget", func(t *testing.T) {
 		userA := createEligibleOTPUserOn(t, database)
 		userB := createEligibleOTPUserOn(t, database)
-		settings := createTestSettings(t)
-		client := createTestClient(t)
+		settings := createRememberedBrowserSettings(t, true, 30)
+		client := createRememberedBrowserClient(t, true)
 		policy := rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30}
 		now := time.Date(2026, 8, 5, 14, 0, 0, 0, time.UTC)
 
@@ -330,6 +330,19 @@ func TestRememberedBrowser_Skip_SelectionConfirmationBindingAndReuse(t *testing.
 		assert.False(t, runConfirm(userA, rememberedbrowser.SkipReference{}, secretA1, true).Confirmed, "missing reference")
 		assert.False(t, runConfirm(userA, refA1, secretA1, false).Confirmed, "client disallowed")
 
+		// Real-row client opt-out and settings disable must refuse confirmation even when the request says allowed/enabled.
+		client.AllowRememberedBrowser = false
+		require.NoError(t, database.UpdateClient(ctx, nil, client))
+		assert.False(t, runConfirm(userA, refA1, secretA1, true).Confirmed, "locked client opt-out must refuse")
+		client.AllowRememberedBrowser = true
+		require.NoError(t, database.UpdateClient(ctx, nil, client))
+
+		settings.RememberBrowserEnabled = false
+		require.NoError(t, database.UpdateSettings(ctx, nil, settings))
+		assert.False(t, runConfirm(userA, refA1, secretA1, true).Confirmed, "locked disabled settings must refuse")
+		settings.RememberBrowserEnabled = true
+		require.NoError(t, database.UpdateSettings(ctx, nil, settings))
+
 		// Retained cookie after forget grants nothing.
 		_, err = rememberedbrowser.ForgetOne(ctx, database, userA.ID, entryA1.ManagementID)
 		require.NoError(t, err)
@@ -391,8 +404,8 @@ func TestRememberedBrowser_Skip_SelectionConfirmationBindingAndReuse(t *testing.
 	t.Run("owned session binding, stale or foreign refusal, rollback undoes binding, reuse matching, and separate session deletion preserves entry", func(t *testing.T) {
 		userA := createEligibleOTPUserOn(t, database)
 		userB := createEligibleOTPUserOn(t, database)
-		settings := createTestSettings(t)
-		client := createTestClient(t)
+		settings := createRememberedBrowserSettings(t, true, 30)
+		client := createRememberedBrowserClient(t, true)
 		policy := rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30}
 		now := time.Date(2026, 8, 6, 15, 0, 0, 0, time.UTC)
 
@@ -629,8 +642,8 @@ func runSkipRaceChecks(t *testing.T, db data.Database, other data.Database) {
 	t.Run("forget commits first while skip confirmation waits -> confirmation declines", func(t *testing.T) {
 		ctx := context.Background()
 		owner := createEligibleOTPUserOn(t, db)
-		settings := createTestSettingsOn(t, db)
-		client := createTestClientOn(t, db)
+		settings := createRememberedBrowserSettingsOn(t, db, true, 30)
+		client := createRememberedBrowserClientOn(t, db, true)
 		policy := rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30}
 		now := time.Date(2026, 8, 12, 10, 0, 0, 0, time.UTC)
 
@@ -697,8 +710,8 @@ func runSkipRaceChecks(t *testing.T, db data.Database, other data.Database) {
 	t.Run("skip confirmation commits first while forget waits -> confirmation succeeds and later forget defeats future reuse without ending session", func(t *testing.T) {
 		ctx := context.Background()
 		owner := createEligibleOTPUserOn(t, db)
-		settings := createTestSettingsOn(t, db)
-		client := createTestClientOn(t, db)
+		settings := createRememberedBrowserSettingsOn(t, db, true, 30)
+		client := createRememberedBrowserClientOn(t, db, true)
 		policy := rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30}
 		now := time.Date(2026, 8, 12, 11, 0, 0, 0, time.UTC)
 
@@ -797,8 +810,8 @@ func runSkipRaceChecks(t *testing.T, db data.Database, other data.Database) {
 	t.Run("policy shorten past now commits first while use waits -> use sees capped expiry under lock and declines", func(t *testing.T) {
 		ctx := context.Background()
 		owner := createEligibleOTPUserOn(t, db)
-		settings := createTestSettingsOn(t, db)
-		client := createTestClientOn(t, db)
+		settings := createRememberedBrowserSettingsOn(t, db, true, 30)
+		client := createRememberedBrowserClientOn(t, db, true)
 		oldPolicy := rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30}
 		newPolicy := rememberedbrowser.Policy{Enabled: true, LifetimeDays: 1}
 		createdAt := time.Date(2026, 8, 10, 12, 0, 0, 0, time.UTC)
@@ -870,8 +883,8 @@ func runSkipRaceChecks(t *testing.T, db data.Database, other data.Database) {
 	t.Run("use commits first while policy disable waits -> use confirms and policy disable deletes row afterwards", func(t *testing.T) {
 		ctx := context.Background()
 		owner := createEligibleOTPUserOn(t, db)
-		settings := createTestSettingsOn(t, db)
-		client := createTestClientOn(t, db)
+		settings := createRememberedBrowserSettingsOn(t, db, true, 30)
+		client := createRememberedBrowserClientOn(t, db, true)
 		oldPolicy := rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30}
 		offPolicy := rememberedbrowser.Policy{Enabled: false, LifetimeDays: 30}
 		now := time.Date(2026, 8, 12, 12, 0, 0, 0, time.UTC)
@@ -931,8 +944,8 @@ func runSkipRaceChecks(t *testing.T, db data.Database, other data.Database) {
 	t.Run("user OTP generation change commits first while skip confirmation waits -> confirmation declines", func(t *testing.T) {
 		ctx := context.Background()
 		owner := createEligibleOTPUserOn(t, db)
-		settings := createTestSettingsOn(t, db)
-		client := createTestClientOn(t, db)
+		settings := createRememberedBrowserSettingsOn(t, db, true, 30)
+		client := createRememberedBrowserClientOn(t, db, true)
 		policy := rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30}
 		now := time.Date(2026, 8, 12, 13, 0, 0, 0, time.UTC)
 
@@ -1032,8 +1045,8 @@ func runSkipRaceChecks(t *testing.T, db data.Database, other data.Database) {
 
 		t.Run("forget deletes first while bookkeeping waits -> bookkeeping reports no update and never resurrects row", func(t *testing.T) {
 			owner := createEligibleOTPUserOn(t, db)
-			settings := createTestSettingsOn(t, db)
-			client := createTestClientOn(t, db)
+			settings := createRememberedBrowserSettingsOn(t, db, true, 30)
+			client := createRememberedBrowserClientOn(t, db, true)
 			entry, secret := seedRememberedBrowserOn(t, db, owner, now.Add(-time.Hour), now.Add(20*24*time.Hour), sql.NullTime{}, "Chrome", "Linux")
 			skipRes := makeConfirmedSkip(owner, settings, client, secret, now)
 
@@ -1069,8 +1082,8 @@ func runSkipRaceChecks(t *testing.T, db data.Database, other data.Database) {
 
 		t.Run("bookkeeping updates first while forget waits -> bookkeeping commits and forget deletes row cleanly", func(t *testing.T) {
 			owner := createEligibleOTPUserOn(t, db)
-			settings := createTestSettingsOn(t, db)
-			client := createTestClientOn(t, db)
+			settings := createRememberedBrowserSettingsOn(t, db, true, 30)
+			client := createRememberedBrowserClientOn(t, db, true)
 			entry, secret := seedRememberedBrowserOn(t, db, owner, now.Add(-time.Hour), now.Add(20*24*time.Hour), sql.NullTime{}, "Chrome", "Linux")
 			skipRes := makeConfirmedSkip(owner, settings, client, secret, now)
 
@@ -1123,8 +1136,8 @@ func runSkipRaceChecks(t *testing.T, db data.Database, other data.Database) {
 
 		t.Run("replaced session lock wait crosses expiry -> new skip declines", func(t *testing.T) {
 			owner := createEligibleOTPUserOn(t, db)
-			settings := createTestSettingsOn(t, db)
-			client := createTestClientOn(t, db)
+			settings := createRememberedBrowserSettingsOn(t, db, true, 30)
+			client := createRememberedBrowserClientOn(t, db, true)
 
 			createdAt := time.Date(2026, 8, 1, 10, 0, 0, 0, time.UTC)
 			expiresAt := createdAt.Add(24 * time.Hour)
@@ -1207,8 +1220,8 @@ func runSkipRaceChecks(t *testing.T, db data.Database, other data.Database) {
 
 		t.Run("reused session lock wait crosses expiry -> reuse declines", func(t *testing.T) {
 			owner := createEligibleOTPUserOn(t, db)
-			settings := createTestSettingsOn(t, db)
-			client := createTestClientOn(t, db)
+			settings := createRememberedBrowserSettingsOn(t, db, true, 30)
+			client := createRememberedBrowserClientOn(t, db, true)
 
 			createdAt := time.Date(2026, 8, 2, 10, 0, 0, 0, time.UTC)
 			expiresAt := createdAt.Add(24 * time.Hour)

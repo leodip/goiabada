@@ -1413,7 +1413,9 @@ alongside the HTTPS cookie adapter and storage/revocation/confirmation operation
   client preferences, filter to currently active entries under current user state, policy, and that
   post-wait instant, preserve newest-creation then highest-numeric-key order, and project only safe
   metadata (`ManagementID`, `BrowserName`, `BrowserOS`, `CreatedAt`, `LastUsedAt` with `nil` for
-  never used, and effective `ExpiresAt`) (#1169 decision 7).
+  never used, and effective `ExpiresAt`) (#1169 decision 7). When `SettingsID > 0`, both entry
+  points derive and validate the enabled flag and lifetime cap from the locked settings row rather
+  than short-circuiting on a stale `ListRequest.Policy`.
 - **Idempotent owner revocation and safe outcomes**: `ForgetOne`/`ForgetOneTx` and
   `ForgetAll`/`ForgetAllTx` acquire the owner lock (`GetUserByIDForUpdate`) and physically delete
   matching rows — active and stale alike — without terminating or modifying any user session.
@@ -1450,13 +1452,16 @@ alongside the HTTPS cookie adapter and storage/revocation/confirmation operation
   `ConfirmOptInTx` followed by the caller's session write in the same transaction so predecessor
   rotation, stale pruning, cap eviction, entry insertion, and session binding commit or roll back
   atomically.
-- **Trusted proof, ceilings, rotation, and account cap**: `ConfirmOptInTx` accepts only an explicit
-  opt-in (`CreationProof.ExplicitOptIn`) from an active completing ceremony
+- **Trusted proof, ceilings, rotation, and account cap**: `ConfirmOptInTx` derives the current
+  deployment policy (enabled flag and validated 1–90 day lifetime) from `locks.Settings` and client
+  permission from `locks.Client.AllowRememberedBrowser` (requiring both locked rows and treating
+  `OptInRequest.Policy` and `OptInRequest.ClientAllowed` only as further restrictions). It accepts
+  only an explicit opt-in (`CreationProof.ExplicitOptIn`) from an active completing ceremony
   (`CeremonyActive`) with fresh password-then-existing-TOTP proof
   (`ProofKindPasswordAndExistingTOTP`, `!OTPSetupRequired`, non-zero timestamps with
-  `OTPVerifiedAt >= PasswordVerifiedAt`), matching `AuthStateGeneration` and
-  `OTPConfigGeneration`, eligible locked user, enabled policy, allowed client, and valid 1–90 day
-  frozen and accepted lifetime ceilings. Missing evidence, abandoned/stale/superseded ceremonies,
+  `OTPVerifiedAt >= PasswordVerifiedAt` and `PasswordVerifiedAt` within `ceremony.PasswordProofMaxAge`
+  of post-wait `Now`), matching `AuthStateGeneration` and `OTPConfigGeneration`, eligible locked
+  user, enabled policy, allowed client, and valid 1–90 day frozen and accepted lifetime ceilings. Missing evidence, abandoned/stale/superseded ceremonies,
   recovery, enrollment, prior-skip, and session-only proofs, client refusals, and ordinary
   non-opt-in sign-ins return `OptInResult{Created: false}` with zero writes, leaving any foreign
   entry intact. When a recognized predecessor hint is present, `ConfirmOptInTx` revalidates its
@@ -1514,20 +1519,24 @@ alongside the HTTPS cookie adapter and storage/revocation/confirmation operation
   4. sampling the current clock after all waits have passed (including any replaced or reused
      session lock wait) and running `ConfirmNewSkipTx` or `ConfirmSkipReuseTx` under those locks,
      committing or rolling back the session write and association together.
-- **Locked confirmation, exact session binding, and reuse matching**: `ConfirmNewSkipTx` requires
-  this ceremony's fresh password proof, approved purpose, active ceremony, enabled policy, allowed
-  client, current generations, the matching live `SkipReference`, and the same entry and presented
-  cookie again under lock, and returns `NewSkipResult` without mutating `remembered_browsers`,
-  crediting OTP, or touching OTP counters. New sessions stamp `NewSkipResult.SessionManagementID()`
-  at `CreateUserSession`; existing sessions bind under their owned lock via
-  `BindSessionAssociationTx` (or clear via `ClearSessionAssociationTx`), which refuses stale
-  (`SessionStale`, generation mismatch, or expired under `locks.Settings`), foreign, or disabled
-  accounts without writing and rolls back atomically with the caller's transaction.
-  `ConfirmSkipReuseTx` requires a live, owned, non-stale session marked with a canonical
-  `RememberedBrowserManagementID`, the matching live owned entry and presented cookie, current user
-  and session generations, enabled policy, allowed client, and reuse permission (`ReuseAllowed`);
-  unmarked, mismatched, and dangling associations fail closed without terminating or modifying the
-  session (#1169 decisions 3 and 6).
+- **Locked confirmation, exact session binding, and reuse matching**: `ConfirmNewSkipTx` and
+  `ConfirmSkipReuseTx` both require `locks.Settings` and `locks.Client`, deriving the current
+  deployment policy (enabled flag and validated 1–90 day lifetime cap) from `locks.Settings` and
+  client permission from `locks.Client.AllowRememberedBrowser` while keeping request-level `Policy`
+  and `ClientAllowed` only as further restrictions. `ConfirmNewSkipTx` requires this ceremony's
+  fresh password proof (within `ceremony.PasswordProofMaxAge` of post-wait `Now`), approved purpose,
+  active ceremony, enabled policy, allowed client, current generations, the matching live
+  `SkipReference`, and the same entry and presented cookie again under lock, and returns
+  `NewSkipResult` without mutating `remembered_browsers`, crediting OTP, or touching OTP counters.
+  New sessions stamp `NewSkipResult.SessionManagementID()` at `CreateUserSession`; existing sessions
+  bind under their owned lock via `BindSessionAssociationTx` (or clear via
+  `ClearSessionAssociationTx`), which refuses stale (`SessionStale`, generation mismatch, or expired
+  under `locks.Settings`), foreign, or disabled accounts without writing and rolls back atomically
+  with the caller's transaction. `ConfirmSkipReuseTx` requires a live, owned, non-stale session
+  marked with a canonical `RememberedBrowserManagementID`, the matching live owned entry and
+  presented cookie, current user and session generations, enabled policy, allowed client, and reuse
+  permission (`ReuseAllowed`); unmarked, mismatched, and dangling associations fail closed without
+  terminating or modifying the session (#1169 decisions 3 and 6).
 - **Monotonic post-save last use**: Only `ConfirmNewSkipTx` produces a `PendingLastUse` carrying
   the confirmed skip instant; creation, selection, refusal, abandonment, and SSO reuse never do.
   Callers discard attempt-local `NewSkipResult` on retries, rollbacks, or failed/uncertain commits,

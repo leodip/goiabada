@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/logging/logtest"
@@ -46,8 +47,15 @@ func testAcquiredLocksForUsers(users ...*record.User) AcquiredLocks {
 	return AcquiredLocks{
 		Users:     byID,
 		UserOrder: order,
-		Settings:  &record.Settings{ID: 1},
-		Client:    &record.Client{ID: 10},
+		Settings: &record.Settings{
+			ID:                          1,
+			RememberBrowserEnabled:      true,
+			RememberBrowserLifetimeDays: 30,
+		},
+		Client: &record.Client{
+			ID:                     10,
+			AllowRememberedBrowser: true,
+		},
 	}
 }
 
@@ -377,6 +385,26 @@ func TestConfirmOptInTx_ContractValidation(t *testing.T) {
 		require.ErrorIs(t, err, ErrInvalidPolicy)
 	})
 
+	t.Run("missing locked settings, missing locked client, or invalid locked settings policy refused", func(t *testing.T) {
+		t.Parallel()
+		db := datamocks.NewDatabase(t)
+
+		noSettings := testAcquiredLocksForUsers(user)
+		noSettings.Settings = nil
+		_, err := ConfirmOptInTx(ctx, db, tx, noSettings, baseLocked, baseReq)
+		require.ErrorIs(t, err, ErrMissingEligibilityFacts)
+
+		noClient := testAcquiredLocksForUsers(user)
+		noClient.Client = nil
+		_, err = ConfirmOptInTx(ctx, db, tx, noClient, baseLocked, baseReq)
+		require.ErrorIs(t, err, ErrMissingEligibilityFacts)
+
+		badLocked := testAcquiredLocksForUsers(user)
+		badLocked.Settings.RememberBrowserLifetimeDays = 0
+		_, err = ConfirmOptInTx(ctx, db, tx, badLocked, baseLocked, baseReq)
+		require.ErrorIs(t, err, ErrInvalidPolicy)
+	})
+
 	t.Run("signing-in user missing from AcquiredLocks refused", func(t *testing.T) {
 		t.Parallel()
 		db := datamocks.NewDatabase(t)
@@ -459,49 +487,61 @@ func TestConfirmOptInTx_ProofChoiceAndEligibilityRefusals(t *testing.T) {
 
 	cases := []struct {
 		name   string
-		mutate func(user *record.User, req *OptInRequest)
+		mutate func(user *record.User, locks *AcquiredLocks, req *OptInRequest)
 	}{
-		{"explicit opt-in false (ordinary sign-in)", func(_ *record.User, r *OptInRequest) { r.Proof.ExplicitOptIn = false }},
-		{"missing proof kind", func(_ *record.User, r *OptInRequest) { r.Proof.Kind = "" }},
-		{"recovery proof refused", func(_ *record.User, r *OptInRequest) { r.Proof.Kind = ProofKindRecovery }},
-		{"enrollment proof refused", func(_ *record.User, r *OptInRequest) { r.Proof.Kind = ProofKindEnrollment }},
-		{"prior skip proof refused", func(_ *record.User, r *OptInRequest) { r.Proof.Kind = ProofKindPriorSkip }},
-		{"session-only proof refused", func(_ *record.User, r *OptInRequest) { r.Proof.Kind = ProofKindSessionOnly }},
-		{"unknown proof kind refused", func(_ *record.User, r *OptInRequest) { r.Proof.Kind = ProofKind("custom") }},
-		{"missing ceremony status refused", func(_ *record.User, r *OptInRequest) { r.Proof.Ceremony = "" }},
-		{"abandoned ceremony refused", func(_ *record.User, r *OptInRequest) { r.Proof.Ceremony = CeremonyAbandoned }},
-		{"stale ceremony refused", func(_ *record.User, r *OptInRequest) { r.Proof.Ceremony = CeremonyStale }},
-		{"superseded ceremony refused", func(_ *record.User, r *OptInRequest) { r.Proof.Ceremony = CeremonySuperseded }},
-		{"otp setup required refused", func(_ *record.User, r *OptInRequest) { r.Proof.OTPSetupRequired = true }},
-		{"missing password instant refused", func(_ *record.User, r *OptInRequest) { r.Proof.PasswordVerifiedAt = time.Time{} }},
-		{"missing otp instant refused", func(_ *record.User, r *OptInRequest) { r.Proof.OTPVerifiedAt = time.Time{} }},
-		{"otp before password refused", func(_ *record.User, r *OptInRequest) {
+		{"explicit opt-in false (ordinary sign-in)", func(_ *record.User, _ *AcquiredLocks, r *OptInRequest) { r.Proof.ExplicitOptIn = false }},
+		{"missing proof kind", func(_ *record.User, _ *AcquiredLocks, r *OptInRequest) { r.Proof.Kind = "" }},
+		{"recovery proof refused", func(_ *record.User, _ *AcquiredLocks, r *OptInRequest) { r.Proof.Kind = ProofKindRecovery }},
+		{"enrollment proof refused", func(_ *record.User, _ *AcquiredLocks, r *OptInRequest) { r.Proof.Kind = ProofKindEnrollment }},
+		{"prior skip proof refused", func(_ *record.User, _ *AcquiredLocks, r *OptInRequest) { r.Proof.Kind = ProofKindPriorSkip }},
+		{"session-only proof refused", func(_ *record.User, _ *AcquiredLocks, r *OptInRequest) { r.Proof.Kind = ProofKindSessionOnly }},
+		{"unknown proof kind refused", func(_ *record.User, _ *AcquiredLocks, r *OptInRequest) { r.Proof.Kind = ProofKind("custom") }},
+		{"missing ceremony status refused", func(_ *record.User, _ *AcquiredLocks, r *OptInRequest) { r.Proof.Ceremony = "" }},
+		{"abandoned ceremony refused", func(_ *record.User, _ *AcquiredLocks, r *OptInRequest) { r.Proof.Ceremony = CeremonyAbandoned }},
+		{"stale ceremony refused", func(_ *record.User, _ *AcquiredLocks, r *OptInRequest) { r.Proof.Ceremony = CeremonyStale }},
+		{"superseded ceremony refused", func(_ *record.User, _ *AcquiredLocks, r *OptInRequest) { r.Proof.Ceremony = CeremonySuperseded }},
+		{"otp setup required refused", func(_ *record.User, _ *AcquiredLocks, r *OptInRequest) { r.Proof.OTPSetupRequired = true }},
+		{"missing password instant refused", func(_ *record.User, _ *AcquiredLocks, r *OptInRequest) { r.Proof.PasswordVerifiedAt = time.Time{} }},
+		{"password proof expired by 1 microsecond refused", func(_ *record.User, _ *AcquiredLocks, r *OptInRequest) {
+			r.Proof.PasswordVerifiedAt = r.Now.Add(-ceremony.PasswordProofMaxAge - time.Microsecond)
+		}},
+		{"missing otp instant refused", func(_ *record.User, _ *AcquiredLocks, r *OptInRequest) { r.Proof.OTPVerifiedAt = time.Time{} }},
+		{"otp before password refused", func(_ *record.User, _ *AcquiredLocks, r *OptInRequest) {
 			r.Proof.OTPVerifiedAt = r.Proof.PasswordVerifiedAt.Add(-time.Second)
 		}},
-		{"nil auth_state_generation refused", func(_ *record.User, r *OptInRequest) { r.Proof.AuthStateGeneration = nil }},
-		{"nil otp_config_generation refused", func(_ *record.User, r *OptInRequest) { r.Proof.OTPConfigGeneration = nil }},
-		{"mismatched auth_state_generation refused", func(u *record.User, r *OptInRequest) {
+		{"nil auth_state_generation refused", func(_ *record.User, _ *AcquiredLocks, r *OptInRequest) { r.Proof.AuthStateGeneration = nil }},
+		{"nil otp_config_generation refused", func(_ *record.User, _ *AcquiredLocks, r *OptInRequest) { r.Proof.OTPConfigGeneration = nil }},
+		{"mismatched auth_state_generation refused", func(u *record.User, _ *AcquiredLocks, r *OptInRequest) {
 			r.Proof.AuthStateGeneration = testInt64Ptr(u.AuthStateGeneration - 1)
 		}},
-		{"mismatched otp_config_generation refused", func(u *record.User, r *OptInRequest) {
+		{"mismatched otp_config_generation refused", func(u *record.User, _ *AcquiredLocks, r *OptInRequest) {
 			r.Proof.OTPConfigGeneration = testInt64Ptr(u.OTPConfigGeneration - 1)
 		}},
-		{"frozen lifetime zero refused", func(_ *record.User, r *OptInRequest) { r.FrozenLifetimeDays = 0 }},
-		{"frozen lifetime above 90 refused", func(_ *record.User, r *OptInRequest) { r.FrozenLifetimeDays = 91 }},
-		{"accepted lifetime zero refused", func(_ *record.User, r *OptInRequest) { r.AcceptedLifetimeDays = 0 }},
-		{"accepted lifetime above 90 refused", func(_ *record.User, r *OptInRequest) { r.AcceptedLifetimeDays = 91 }},
-		{"policy disabled refused", func(_ *record.User, r *OptInRequest) { r.Policy.Enabled = false }},
-		{"client refused", func(_ *record.User, r *OptInRequest) { r.ClientAllowed = false }},
-		{"user disabled refused", func(u *record.User, _ *OptInRequest) { u.Enabled = false }},
-		{"user otp not enabled refused", func(u *record.User, _ *OptInRequest) { u.OTPEnabled = false }},
-		{"user otp secret missing refused", func(u *record.User, _ *OptInRequest) { u.OTPSecretEncrypted = nil }},
-		{"user otp locked out refused", func(u *record.User, _ *OptInRequest) { u.OTPConsecutiveFailures = record.OTPConsecutiveFailureLimit }},
+		{"frozen lifetime zero refused", func(_ *record.User, _ *AcquiredLocks, r *OptInRequest) { r.FrozenLifetimeDays = 0 }},
+		{"frozen lifetime above 90 refused", func(_ *record.User, _ *AcquiredLocks, r *OptInRequest) { r.FrozenLifetimeDays = 91 }},
+		{"accepted lifetime zero refused", func(_ *record.User, _ *AcquiredLocks, r *OptInRequest) { r.AcceptedLifetimeDays = 0 }},
+		{"accepted lifetime above 90 refused", func(_ *record.User, _ *AcquiredLocks, r *OptInRequest) { r.AcceptedLifetimeDays = 91 }},
+		{"policy disabled refused", func(_ *record.User, _ *AcquiredLocks, r *OptInRequest) { r.Policy.Enabled = false }},
+		{"locked settings disabled while request enabled refused", func(_ *record.User, locks *AcquiredLocks, _ *OptInRequest) {
+			locks.Settings.RememberBrowserEnabled = false
+		}},
+		{"client refused", func(_ *record.User, _ *AcquiredLocks, r *OptInRequest) { r.ClientAllowed = false }},
+		{"locked client disallows while request allows refused", func(_ *record.User, locks *AcquiredLocks, _ *OptInRequest) {
+			locks.Client.AllowRememberedBrowser = false
+		}},
+		{"user disabled refused", func(u *record.User, _ *AcquiredLocks, _ *OptInRequest) { u.Enabled = false }},
+		{"user otp not enabled refused", func(u *record.User, _ *AcquiredLocks, _ *OptInRequest) { u.OTPEnabled = false }},
+		{"user otp secret missing refused", func(u *record.User, _ *AcquiredLocks, _ *OptInRequest) { u.OTPSecretEncrypted = nil }},
+		{"user otp locked out refused", func(u *record.User, _ *AcquiredLocks, _ *OptInRequest) {
+			u.OTPConsecutiveFailures = record.OTPConsecutiveFailureLimit
+		}},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			user := testEligibleUser(10)
+			locks := testAcquiredLocksForUsers(user, foreignOwner)
 			req := OptInRequest{
 				UserID:               user.ID,
 				Policy:               Policy{Enabled: true, LifetimeDays: 30},
@@ -514,8 +554,7 @@ func TestConfirmOptInTx_ProofChoiceAndEligibilityRefusals(t *testing.T) {
 				BrowserOS:            "macOS",
 				Now:                  now,
 			}
-			tc.mutate(user, &req)
-			locks := testAcquiredLocksForUsers(user, foreignOwner)
+			tc.mutate(user, &locks, &req)
 
 			// Strict mock with zero expectations: refused opt-ins must touch nothing in the DB.
 			db := datamocks.NewDatabase(t)
@@ -554,6 +593,15 @@ func TestConfirmOptInTx_ProofChoiceAndEligibilityRefusals(t *testing.T) {
 		locks := AcquiredLocks{
 			Users:     map[int64]*record.User{user.ID: nil},
 			UserOrder: []int64{user.ID},
+			Settings: &record.Settings{
+				ID:                          1,
+				RememberBrowserEnabled:      true,
+				RememberBrowserLifetimeDays: 30,
+			},
+			Client: &record.Client{
+				ID:                     10,
+				AllowRememberedBrowser: true,
+			},
 		}
 		db := datamocks.NewDatabase(t)
 		res, err := ConfirmOptInTx(ctx, db, tx, locks, testLockedOptInEntries(user.ID, PredecessorHint{}, nil, nil), req)
@@ -673,6 +721,15 @@ func TestConfirmOptInTx_PredecessorRevalidationDeclinesWithoutLeakingOwner(t *te
 			locks := AcquiredLocks{
 				Users:     map[int64]*record.User{10: signingIn, 20: prev},
 				UserOrder: []int64{10, 20},
+				Settings: &record.Settings{
+					ID:                          1,
+					RememberBrowserEnabled:      true,
+					RememberBrowserLifetimeDays: 30,
+				},
+				Client: &record.Client{
+					ID:                     10,
+					AllowRememberedBrowser: true,
+				},
 			}
 			hint := PredecessorHint{
 				recognized:   true,
@@ -719,23 +776,26 @@ func TestConfirmOptInTx_LifetimeCeilingsIndependentSecretAndRetryIsolation(t *te
 	t.Run("takes minimum of frozen, accepted, and current policy days and mints independent secret", func(t *testing.T) {
 		t.Parallel()
 		for _, tc := range []struct {
-			name     string
-			frozen   int
-			accepted int
-			current  int
-			wantDays int
+			name        string
+			frozen      int
+			accepted    int
+			lockedDays  int
+			requestDays int
+			wantDays    int
 		}{
-			{"frozen is minimum", 5, 14, 30, 5},
-			{"accepted is minimum", 30, 7, 14, 7},
-			{"current is minimum", 30, 14, 3, 3},
-			{"all equal at 1 day", 1, 1, 1, 1},
-			{"all equal at 90 days", 90, 90, 90, 90},
+			{"frozen is minimum", 5, 14, 30, 30, 5},
+			{"accepted is minimum", 30, 7, 14, 14, 7},
+			{"current is minimum", 30, 14, 3, 3, 3},
+			{"locked settings shorter than request policy", 30, 30, 4, 30, 4},
+			{"all equal at 1 day", 1, 1, 1, 1, 1},
+			{"all equal at 90 days", 90, 90, 90, 90, 90},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				tx := new(sql.Tx)
 				user := testEligibleUser(10)
 				locks := testAcquiredLocksForUsers(user)
+				locks.Settings.RememberBrowserLifetimeDays = tc.lockedDays
 				db := datamocks.NewDatabase(t)
 				db.EXPECT().GetRememberedBrowsersByUserIDForUpdate(ctx, tx, user.ID).Return(nil, nil).Once()
 
@@ -753,7 +813,7 @@ func TestConfirmOptInTx_LifetimeCeilingsIndependentSecretAndRetryIsolation(t *te
 
 				res, err := ConfirmOptInTx(ctx, db, tx, locks, lockedEntries, OptInRequest{
 					UserID:               user.ID,
-					Policy:               Policy{Enabled: true, LifetimeDays: tc.current},
+					Policy:               Policy{Enabled: true, LifetimeDays: tc.requestDays},
 					ClientAllowed:        true,
 					FrozenLifetimeDays:   tc.frozen,
 					AcceptedLifetimeDays: tc.accepted,
@@ -785,6 +845,36 @@ func TestConfirmOptInTx_LifetimeCeilingsIndependentSecretAndRetryIsolation(t *te
 				assert.True(t, parsed.Digest().Equal(storedHash), "emitted cookie secret must hash to stored digest")
 			})
 		}
+	})
+
+	t.Run("confirms opt-in when password proof is exactly 30 minutes old at post-wait Now", func(t *testing.T) {
+		t.Parallel()
+		tx := new(sql.Tx)
+		user := testEligibleUser(10)
+		locks := testAcquiredLocksForUsers(user)
+		db := datamocks.NewDatabase(t)
+		db.EXPECT().GetRememberedBrowsersByUserIDForUpdate(ctx, tx, user.ID).Return(nil, nil).Once()
+		db.EXPECT().CreateRememberedBrowser(ctx, tx, mock.AnythingOfType("*record.RememberedBrowser"), mock.AnythingOfType("record.RememberedBrowserSecretHash")).Return(nil).Once()
+
+		lockedEntries, lockErr := AcquireOptInEntriesTx(ctx, db, tx, locks, user.ID, PredecessorHint{})
+		require.NoError(t, lockErr)
+
+		proof := testValidOptInProof(user, now)
+		proof.PasswordVerifiedAt = now.Add(-ceremony.PasswordProofMaxAge)
+		res, err := ConfirmOptInTx(ctx, db, tx, locks, lockedEntries, OptInRequest{
+			UserID:               user.ID,
+			Policy:               Policy{Enabled: true, LifetimeDays: 30},
+			ClientAllowed:        true,
+			FrozenLifetimeDays:   30,
+			AcceptedLifetimeDays: 30,
+			Proof:                proof,
+			BrowserName:          "Firefox 132",
+			BrowserOS:            "Linux",
+			Now:                  now,
+		})
+		require.NoError(t, err)
+		assert.True(t, res.Created)
+		res.Discard()
 	})
 
 	t.Run("retried transaction discards aborted attempt candidate and keeps only committing attempt outcome", func(t *testing.T) {

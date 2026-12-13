@@ -698,7 +698,7 @@ func runRememberedBrowserPolicyConcurrencyChecks(t *testing.T, db data.Database,
 	t.Run("policy shorten past now blocks concurrent reader and reader sees capped expiry after wait", func(t *testing.T) {
 		ctx := context.Background()
 		owner := createEligibleOTPUserOn(t, db)
-		settings := createTestSettingsOn(t, db)
+		settings := createRememberedBrowserSettingsOn(t, db, true, 30)
 		now := time.Date(2026, 8, 15, 10, 0, 0, 0, time.UTC)
 		createdAt := now.Add(-10 * 24 * time.Hour)
 		entry, _ := seedRememberedBrowserOn(t, db, owner, createdAt, createdAt.Add(30*24*time.Hour),

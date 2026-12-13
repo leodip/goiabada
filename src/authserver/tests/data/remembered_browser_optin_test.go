@@ -106,8 +106,8 @@ func TestRememberedBrowser_OptIn_CeilingsIndependentMintAndReplacement(t *testin
 
 	t.Run("enforces minimum of frozen, accepted, and current lifetime across DST at UTC microsecond precision", func(t *testing.T) {
 		owner := createEligibleOTPUserOn(t, database)
-		settings := createTestSettings(t)
-		client := createTestClient(t)
+		settings := createRememberedBrowserSettings(t, true, 30)
+		client := createRememberedBrowserClient(t, true)
 
 		// Crosses US spring-forward DST (2026-03-08) using elapsed 24-hour UTC days.
 		now := time.Date(2026, 3, 7, 12, 34, 56, 654_321_999, time.UTC)
@@ -126,6 +126,10 @@ func TestRememberedBrowser_OptIn_CeilingsIndependentMintAndReplacement(t *testin
 			{"maximum 90 days", 90, 90, 90, 90},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
+				settings.RememberBrowserEnabled = true
+				settings.RememberBrowserLifetimeDays = tc.current
+				require.NoError(t, database.UpdateSettings(ctx, nil, settings))
+
 				res, _, err := runComposedOptInOn(ctx, database, owner, settings.ID, client.ID,
 					rememberedbrowser.Policy{Enabled: true, LifetimeDays: tc.current},
 					tc.frozen, tc.accepted, true,
@@ -153,8 +157,8 @@ func TestRememberedBrowser_OptIn_CeilingsIndependentMintAndReplacement(t *testin
 	t.Run("independent minting on absent, unknown, expired, and stale inputs never adopts supplied value", func(t *testing.T) {
 		owner := createEligibleOTPUserOn(t, database)
 		other := createEligibleOTPUserOn(t, database)
-		settings := createTestSettings(t)
-		client := createTestClient(t)
+		settings := createRememberedBrowserSettings(t, true, 30)
+		client := createRememberedBrowserClient(t, true)
 		now := time.Date(2026, 7, 15, 10, 0, 0, 250_000_000, time.UTC)
 		policy := rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30}
 
@@ -223,8 +227,8 @@ func TestRememberedBrowser_OptIn_CeilingsIndependentMintAndReplacement(t *testin
 		if userLow.ID > userHigh.ID {
 			userLow, userHigh = userHigh, userLow
 		}
-		settings := createTestSettings(t)
-		client := createTestClient(t)
+		settings := createRememberedBrowserSettings(t, true, 30)
+		client := createRememberedBrowserClient(t, true)
 		now := time.Date(2026, 7, 16, 10, 0, 0, 0, time.UTC)
 		policy := rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30}
 
@@ -302,8 +306,8 @@ func TestRememberedBrowser_OptIn_CeilingsIndependentMintAndReplacement(t *testin
 	t.Run("ordinary foreign sign-in without explicit opt-in never consumes, renews, clears, or removes owner entry", func(t *testing.T) {
 		ownerA := createEligibleOTPUserOn(t, database)
 		userB := createEligibleOTPUserOn(t, database)
-		settings := createTestSettings(t)
-		client := createTestClient(t)
+		settings := createRememberedBrowserSettings(t, true, 30)
+		client := createRememberedBrowserClient(t, true)
 		now := time.Date(2026, 7, 17, 10, 0, 0, 0, time.UTC)
 		policy := rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30}
 
@@ -336,8 +340,8 @@ func TestRememberedBrowser_OptIn_StalePruningCapEvictionTiesAndRollback(t *testi
 
 	t.Run("prunes stale rows before counting cap, evicts oldest created_at then lowest id ignoring last_used_at", func(t *testing.T) {
 		owner := createEligibleOTPUserOn(t, database)
-		settings := createTestSettings(t)
-		client := createTestClient(t)
+		settings := createRememberedBrowserSettings(t, true, 30)
+		client := createRememberedBrowserClient(t, true)
 		now := time.Date(2026, 7, 20, 12, 0, 0, 0, time.UTC)
 		policy := rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30}
 
@@ -418,8 +422,8 @@ func TestRememberedBrowser_OptIn_StalePruningCapEvictionTiesAndRollback(t *testi
 
 	t.Run("eleven pre-existing active rows evict two oldest before inserting to leave ten", func(t *testing.T) {
 		owner := createEligibleOTPUserOn(t, database)
-		settings := createTestSettings(t)
-		client := createTestClient(t)
+		settings := createRememberedBrowserSettings(t, true, 30)
+		client := createRememberedBrowserClient(t, true)
 		now := time.Date(2026, 7, 21, 12, 0, 0, 0, time.UTC)
 		policy := rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30}
 
@@ -451,8 +455,8 @@ func TestRememberedBrowser_OptIn_StalePruningCapEvictionTiesAndRollback(t *testi
 	t.Run("same-owner replacement at capacity evicts zero rows; foreign replacement at capacity evicts one", func(t *testing.T) {
 		owner := createEligibleOTPUserOn(t, database)
 		foreign := createEligibleOTPUserOn(t, database)
-		settings := createTestSettings(t)
-		client := createTestClient(t)
+		settings := createRememberedBrowserSettings(t, true, 30)
+		client := createRememberedBrowserClient(t, true)
 		now := time.Date(2026, 7, 22, 12, 0, 0, 0, time.UTC)
 		policy := rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30}
 
@@ -518,8 +522,8 @@ func TestRememberedBrowser_OptIn_StalePruningCapEvictionTiesAndRollback(t *testi
 	t.Run("rollback after replacement, pruning, eviction, and insert restores every row intact", func(t *testing.T) {
 		owner := createEligibleOTPUserOn(t, database)
 		prevOwner := createEligibleOTPUserOn(t, database)
-		settings := createTestSettings(t)
-		client := createTestClient(t)
+		settings := createRememberedBrowserSettings(t, true, 30)
+		client := createRememberedBrowserClient(t, true)
 		now := time.Date(2026, 7, 23, 12, 0, 0, 0, time.UTC)
 		policy := rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30}
 
@@ -619,8 +623,8 @@ func TestRememberedBrowser_OptIn_ComposedSessionWriteAtomicityAndOTPClaim(t *tes
 		if userLow.ID > userHigh.ID {
 			userLow, userHigh = userHigh, userLow
 		}
-		settings := createTestSettings(t)
-		client := createTestClient(t)
+		settings := createRememberedBrowserSettings(t, true, 30)
+		client := createRememberedBrowserClient(t, true)
 		now := time.Date(2026, 7, 24, 12, 0, 0, 0, time.UTC)
 		policy := rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30}
 
@@ -737,8 +741,8 @@ func TestRememberedBrowser_OptIn_ComposedSessionWriteAtomicityAndOTPClaim(t *tes
 	t.Run("stale OTP claim fails in AcquireLocksTx before any mutation, preserving predecessor and leaving no session or entry", func(t *testing.T) {
 		signingIn := createEligibleOTPUserOn(t, database)
 		prevOwner := createEligibleOTPUserOn(t, database)
-		settings := createTestSettings(t)
-		client := createTestClient(t)
+		settings := createRememberedBrowserSettings(t, true, 30)
+		client := createRememberedBrowserClient(t, true)
 		now := time.Date(2026, 7, 25, 12, 0, 0, 0, time.UTC)
 		policy := rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30}
 
@@ -809,8 +813,8 @@ func TestRememberedBrowser_OptIn_ComposedSessionWriteAtomicityAndOTPClaim(t *tes
 	t.Run("caller rollback after ConfirmOptInTx and session write preserves predecessor and leaves no new session or entry", func(t *testing.T) {
 		signingIn := createEligibleOTPUserOn(t, database)
 		prevOwner := createEligibleOTPUserOn(t, database)
-		settings := createTestSettings(t)
-		client := createTestClient(t)
+		settings := createRememberedBrowserSettings(t, true, 30)
+		client := createRememberedBrowserClient(t, true)
 		now := time.Date(2026, 7, 26, 12, 0, 0, 0, time.UTC)
 		policy := rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30}
 
@@ -894,8 +898,8 @@ func TestRememberedBrowser_OptIn_ComposedSessionWriteAtomicityAndOTPClaim(t *tes
 	t.Run("post-commit browser save failure compensates only the unissued row while leaving prior removals effective", func(t *testing.T) {
 		owner := createEligibleOTPUserOn(t, database)
 		prevOwner := createEligibleOTPUserOn(t, database)
-		settings := createTestSettings(t)
-		client := createTestClient(t)
+		settings := createRememberedBrowserSettings(t, true, 30)
+		client := createRememberedBrowserClient(t, true)
 		now := time.Date(2026, 7, 27, 12, 0, 0, 0, time.UTC)
 		policy := rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30}
 
@@ -943,8 +947,8 @@ func TestRememberedBrowser_OptIn_SerialRaces(t *testing.T) {
 
 	t.Run("forget before replacement causes replacement to decline; replacement before forget leaves successor intact", func(t *testing.T) {
 		owner := createEligibleOTPUserOn(t, database)
-		settings := createTestSettings(t)
-		client := createTestClient(t)
+		settings := createRememberedBrowserSettings(t, true, 30)
+		client := createRememberedBrowserClient(t, true)
 		now := time.Date(2026, 7, 28, 12, 0, 0, 0, time.UTC)
 		policy := rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30}
 
@@ -989,8 +993,8 @@ func TestRememberedBrowser_OptIn_SerialRaces(t *testing.T) {
 
 	t.Run("competing opt-ins sharing a discovered predecessor yield at most one successor", func(t *testing.T) {
 		owner := createEligibleOTPUserOn(t, database)
-		settings := createTestSettings(t)
-		client := createTestClient(t)
+		settings := createRememberedBrowserSettings(t, true, 30)
+		client := createRememberedBrowserClient(t, true)
 		now := time.Date(2026, 7, 29, 12, 0, 0, 0, time.UTC)
 		policy := rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30}
 
@@ -1034,8 +1038,8 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 	t.Run("forget commits first while replacement waits on owner lock -> replacement sees gone row and declines", func(t *testing.T) {
 		ctx := context.Background()
 		owner := createEligibleOTPUserOn(t, db)
-		settings := createTestSettingsOn(t, db)
-		client := createTestClientOn(t, db)
+		settings := createRememberedBrowserSettingsOn(t, db, true, 30)
+		client := createRememberedBrowserClientOn(t, db, true)
 		now := time.Date(2026, 8, 1, 12, 0, 0, 0, time.UTC)
 		policy := rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30}
 
@@ -1123,8 +1127,8 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 	t.Run("replacement commits first while forget of predecessor waits -> forget sees no-change and successor survives", func(t *testing.T) {
 		ctx := context.Background()
 		owner := createEligibleOTPUserOn(t, db)
-		settings := createTestSettingsOn(t, db)
-		client := createTestClientOn(t, db)
+		settings := createRememberedBrowserSettingsOn(t, db, true, 30)
+		client := createRememberedBrowserClientOn(t, db, true)
 		now := time.Date(2026, 8, 2, 12, 0, 0, 0, time.UTC)
 		policy := rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30}
 
@@ -1202,8 +1206,8 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 	t.Run("policy shorten past now commits first while opt-in waits on settings lock -> opt-in sees expired predecessor and declines", func(t *testing.T) {
 		ctx := context.Background()
 		owner := createEligibleOTPUserOn(t, db)
-		settings := createTestSettingsOn(t, db)
-		client := createTestClientOn(t, db)
+		settings := createRememberedBrowserSettingsOn(t, db, true, 30)
+		client := createRememberedBrowserClientOn(t, db, true)
 		now := time.Date(2026, 8, 15, 12, 0, 0, 0, time.UTC)
 		createdAt := now.Add(-10 * 24 * time.Hour)
 		policy30 := rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30}
@@ -1293,8 +1297,8 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 	t.Run("opt-in commits first while policy disable waits on settings lock -> policy disable deletes newly created entry", func(t *testing.T) {
 		ctx := context.Background()
 		owner := createEligibleOTPUserOn(t, db)
-		settings := createTestSettingsOn(t, db)
-		client := createTestClientOn(t, db)
+		settings := createRememberedBrowserSettingsOn(t, db, true, 30)
+		client := createRememberedBrowserClientOn(t, db, true)
 		now := time.Date(2026, 8, 16, 12, 0, 0, 0, time.UTC)
 		policy30 := rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30}
 
@@ -1354,8 +1358,8 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 	t.Run("password/OTP change commits first while opt-in waits -> opt-in sees bumped generation and refuses", func(t *testing.T) {
 		ctx := context.Background()
 		owner := createEligibleOTPUserOn(t, db)
-		settings := createTestSettingsOn(t, db)
-		client := createTestClientOn(t, db)
+		settings := createRememberedBrowserSettingsOn(t, db, true, 30)
+		client := createRememberedBrowserClientOn(t, db, true)
 
 		// Tx 1 locks owner and increments OTPConfigGeneration.
 		otpTx, err := db.BeginTransaction(ctx)
@@ -1398,8 +1402,8 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 	t.Run("opt-in commits first while password/OTP change waits -> generation bump immediately invalidates new entry", func(t *testing.T) {
 		ctx := context.Background()
 		owner := createEligibleOTPUserOn(t, db)
-		settings := createTestSettingsOn(t, db)
-		client := createTestClientOn(t, db)
+		settings := createRememberedBrowserSettingsOn(t, db, true, 30)
+		client := createRememberedBrowserClientOn(t, db, true)
 		now := time.Date(2026, 8, 17, 13, 0, 0, 0, time.UTC)
 		policy := rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30}
 
@@ -1464,8 +1468,8 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 		ctx := context.Background()
 		ownerA := createEligibleOTPUserOn(t, db)
 		ownerB := createEligibleOTPUserOn(t, db)
-		settings := createTestSettingsOn(t, db)
-		client := createTestClientOn(t, db)
+		settings := createRememberedBrowserSettingsOn(t, db, true, 30)
+		client := createRememberedBrowserClientOn(t, db, true)
 		now := time.Date(2026, 8, 18, 12, 0, 0, 0, time.UTC)
 		policy := rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30}
 
@@ -1583,8 +1587,8 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 	t.Run("concurrent independent opt-ins at the ten-entry cap serialize and never exceed ten active rows", func(t *testing.T) {
 		ctx := context.Background()
 		owner := createEligibleOTPUserOn(t, db)
-		settings := createTestSettingsOn(t, db)
-		client := createTestClientOn(t, db)
+		settings := createRememberedBrowserSettingsOn(t, db, true, 30)
+		client := createRememberedBrowserClientOn(t, db, true)
 		now := time.Date(2026, 8, 19, 12, 0, 0, 0, time.UTC)
 		policy := rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30}
 
@@ -1683,7 +1687,7 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 		require.NoError(t, out2.err)
 		defer out2.res.Discard()
 		require.True(t, out2.res.Created)
-		assert.Len(t, out2.res.AuditRemovals, 1)
+		require.Len(t, out2.res.AuditRemovals, 1)
 		assert.Equal(t, rememberedbrowser.ChangeReasonEvicted, out2.res.AuditRemovals[0].Reason)
 
 		rows, err := db.GetRememberedBrowsersByUserID(ctx, nil, owner.ID)
@@ -1694,8 +1698,8 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 	t.Run("predecessor expiring during entry lock wait behind last-use bookkeeping declines opt-in with no new entry, cookie, or removal", func(t *testing.T) {
 		ctx := context.Background()
 		owner := createEligibleOTPUserOn(t, db)
-		settings := createTestSettingsOn(t, db)
-		client := createTestClientOn(t, db)
+		settings := createRememberedBrowserSettingsOn(t, db, true, 30)
+		client := createRememberedBrowserClientOn(t, db, true)
 		deadline := time.Date(2026, 8, 20, 12, 0, 0, 500_000_000, time.UTC)
 		beforeDeadline := deadline.Add(-time.Microsecond)
 		policy := rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30}
@@ -1802,8 +1806,8 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 	t.Run("predecessor expiring during replaced session lock wait after AcquireOptInEntriesTx declines opt-in", func(t *testing.T) {
 		ctx := context.Background()
 		owner := createEligibleOTPUserOn(t, db)
-		settings := createTestSettingsOn(t, db)
-		client := createTestClientOn(t, db)
+		settings := createRememberedBrowserSettingsOn(t, db, true, 30)
+		client := createRememberedBrowserClientOn(t, db, true)
 		replacedSession := createTestUserSessionOn(t, db, owner.ID)
 		deadline := time.Date(2026, 8, 21, 12, 0, 0, 500_000_000, time.UTC)
 		beforeDeadline := deadline.Add(-time.Microsecond)

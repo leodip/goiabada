@@ -168,6 +168,7 @@ func TestAPISettingsRememberBrowser_AuthorizationAndScopeBoundaries(t *testing.T
 // extending earlier deadlines, increasing cannot extend or revive them, and switching off deletes
 // all remembered_browsers rows while preserving associated user_sessions (#1168, #1169 decision 4).
 func TestAPISettingsRememberBrowser_PolicySaveAppliesStorageEffectsAtomically(t *testing.T) {
+	holdOffCleanupSweep(t)
 	changeSettings(t, func(settings *record.Settings) {
 		settings.RememberBrowserEnabled = true
 		settings.RememberBrowserLifetimeDays = 30

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/errs"
 )
@@ -55,7 +56,7 @@ type SkipProof struct {
 	OTPConfigGeneration *int64
 }
 
-func (p SkipProof) hasRequiredFields() bool {
+func (p SkipProof) hasRequiredFields(now time.Time) bool {
 	if p.Purpose != SkipPurposeOptionalTOTPSignIn {
 		return false
 	}
@@ -68,14 +69,17 @@ func (p SkipProof) hasRequiredFields() bool {
 	if p.PasswordVerifiedAt.IsZero() {
 		return false
 	}
+	if now.UTC().After(p.PasswordVerifiedAt.UTC().Add(ceremony.PasswordProofMaxAge)) {
+		return false
+	}
 	if p.AuthStateGeneration == nil || p.OTPConfigGeneration == nil {
 		return false
 	}
 	return true
 }
 
-func (p SkipProof) validForUser(user *record.User) bool {
-	if !p.hasRequiredFields() {
+func (p SkipProof) validForUser(user *record.User, now time.Time) bool {
+	if !p.hasRequiredFields(now) {
 		return false
 	}
 	if !IsUserEligible(user) {
@@ -193,7 +197,7 @@ func SelectSkipCandidate(ctx context.Context, db skipSelectionDatabase, req Skip
 		return SkipReference{}, err
 	}
 
-	if !req.Policy.Enabled || !req.ClientAllowed || req.PresentedSecret.IsZero() || !req.Proof.hasRequiredFields() {
+	if !req.Policy.Enabled || !req.ClientAllowed || req.PresentedSecret.IsZero() || !req.Proof.hasRequiredFields(req.Now) {
 		return SkipReference{}, nil
 	}
 
@@ -209,7 +213,7 @@ func SelectSkipCandidate(ctx context.Context, db skipSelectionDatabase, req Skip
 	if err != nil {
 		return SkipReference{}, err
 	}
-	if !req.Proof.validForUser(user) {
+	if !req.Proof.validForUser(user, req.Now) {
 		return SkipReference{}, nil
 	}
 	if _, active := EvaluateEntryActive(row, user, req.Policy, req.Now); !active {
@@ -365,10 +369,13 @@ func (r *NewSkipResult) Discard() {
 // and any replaced or reused session lock) have passed and req.Now has been sampled (#1169
 // decisions 4, 6, 7 and 10).
 //
-// It requires this ceremony's fresh password proof for the owner, the approved purpose and enabled
-// policy, allowed client, current generations, a matching live SkipReference, and the same entry
-// and cookie presented again. It writes nothing to remembered_browsers (never advancing
-// last_used_at or renewing expires_at) and never credits OTP or touches OTP counters.
+// Current deployment policy (enabled flag and 1–90 day lifetime cap) and client permission come
+// from locks.Settings and locks.Client; req.Policy and req.ClientAllowed can only further restrict
+// them. It requires this ceremony's fresh password proof (within ceremony.PasswordProofMaxAge of
+// post-wait req.Now) for the owner, the approved purpose and enabled policy, allowed client,
+// current generations, a matching live SkipReference, and the same entry and cookie presented
+// again. It writes nothing to remembered_browsers (never advancing last_used_at or renewing
+// expires_at) and never credits OTP or touches OTP counters.
 func ConfirmNewSkipTx(tx *sql.Tx, locks AcquiredLocks, lockedEntry LockedEntry, req NewSkipRequest) (NewSkipResult, error) {
 	if tx == nil {
 		return NewSkipResult{}, errs.Wrap(ErrMissingEligibilityFacts, "confirming a remembered-browser skip requires a transaction")
@@ -385,11 +392,23 @@ func ConfirmNewSkipTx(tx *sql.Tx, locks AcquiredLocks, lockedEntry LockedEntry, 
 	if !slices.Contains(locks.UserOrder, req.UserID) {
 		return NewSkipResult{}, errs.Wrap(ErrMissingEligibilityFacts, "signing-in user must be locked via AcquireLocksTx before confirming skip")
 	}
+	if locks.Settings == nil {
+		return NewSkipResult{}, errs.Wrap(ErrMissingEligibilityFacts, "settings must be locked via AcquireLocksTx before confirming skip")
+	}
+	if locks.Client == nil {
+		return NewSkipResult{}, errs.Wrap(ErrMissingEligibilityFacts, "client must be locked via AcquireLocksTx before confirming skip")
+	}
+	lockedPolicy, err := policyFromSettings(locks.Settings)
+	if err != nil {
+		return NewSkipResult{}, err
+	}
 	if !lockedEntry.acquired || lockedEntry.userID != req.UserID {
 		return NewSkipResult{}, errs.Wrap(ErrMissingEligibilityFacts, "remembered-browser entry must be locked via AcquireEntryLockTx before confirming skip")
 	}
 
-	if !req.Policy.Enabled || !req.ClientAllowed {
+	effectivePolicy := restrictPolicy(lockedPolicy, req.Policy)
+	clientAllowed := locks.Client.AllowRememberedBrowser && req.ClientAllowed
+	if !effectivePolicy.Enabled || !clientAllowed {
 		return NewSkipResult{}, nil
 	}
 	if !req.Reference.selected || req.Reference.userID != req.UserID || !record.IsCanonicalRememberedBrowserManagementID(req.Reference.managementID) {
@@ -403,7 +422,7 @@ func ConfirmNewSkipTx(tx *sql.Tx, locks AcquiredLocks, lockedEntry LockedEntry, 
 	}
 
 	user := locks.User(req.UserID)
-	if !req.Proof.validForUser(user) {
+	if !req.Proof.validForUser(user, req.Now) {
 		return NewSkipResult{}, nil
 	}
 	if req.Reference.authStateGeneration != user.AuthStateGeneration || req.Reference.otpConfigGeneration != user.OTPConfigGeneration {
@@ -411,7 +430,7 @@ func ConfirmNewSkipTx(tx *sql.Tx, locks AcquiredLocks, lockedEntry LockedEntry, 
 	}
 
 	nowUTC := req.Now.UTC().Truncate(time.Microsecond)
-	active, ok := EvaluateEntryActive(lockedEntry.row, user, req.Policy, nowUTC)
+	active, ok := EvaluateEntryActive(lockedEntry.row, user, effectivePolicy, nowUTC)
 	if !ok {
 		return NewSkipResult{}, nil
 	}
@@ -545,7 +564,9 @@ type SkipReuseResult struct {
 // associated remembered-browser skip inside the caller's locked transaction after all waits have
 // passed and req.Now has been sampled (#1169 decisions 3, 6, 7 and 10).
 //
-// It requires matching owner, live session (valid idle/max/max_age lifetimes and current
+// Current deployment policy (enabled flag and 1–90 day lifetime cap) and client permission come
+// from locks.Settings and locks.Client; req.Policy and req.ClientAllowed can only further restrict
+// them. It requires matching owner, live session (valid idle/max/max_age lifetimes and current
 // generations), canonical marked RememberedBrowserManagementID matching the locked active entry,
 // the presented cookie for that exact entry, enabled policy, client permission, reuse permission,
 // approved purpose, and active ceremony. Unmarked, mismatched, and dangling associations fail
@@ -569,11 +590,20 @@ func ConfirmSkipReuseTx(tx *sql.Tx, locks AcquiredLocks, lockedEntry LockedEntry
 	if locks.Settings == nil {
 		return SkipReuseResult{}, errs.Wrap(ErrMissingEligibilityFacts, "settings must be locked via AcquireLocksTx before confirming reuse")
 	}
+	if locks.Client == nil {
+		return SkipReuseResult{}, errs.Wrap(ErrMissingEligibilityFacts, "client must be locked via AcquireLocksTx before confirming reuse")
+	}
+	lockedPolicy, err := policyFromSettings(locks.Settings)
+	if err != nil {
+		return SkipReuseResult{}, err
+	}
 	if !lockedEntry.acquired || lockedEntry.userID != req.UserID {
 		return SkipReuseResult{}, errs.Wrap(ErrMissingEligibilityFacts, "remembered-browser entry must be locked via AcquireEntryLockTx before confirming reuse")
 	}
 
-	if !req.Policy.Enabled || !req.ClientAllowed || !req.ReuseAllowed {
+	effectivePolicy := restrictPolicy(lockedPolicy, req.Policy)
+	clientAllowed := locks.Client.AllowRememberedBrowser && req.ClientAllowed
+	if !effectivePolicy.Enabled || !clientAllowed || !req.ReuseAllowed {
 		return SkipReuseResult{}, nil
 	}
 	if req.Purpose != SkipPurposeOptionalTOTPSignIn || req.Ceremony != CeremonyActive || req.OTPSetupRequired {
@@ -613,7 +643,7 @@ func ConfirmSkipReuseTx(tx *sql.Tx, locks AcquiredLocks, lockedEntry LockedEntry
 		return SkipReuseResult{}, nil
 	}
 
-	active, ok := EvaluateEntryActive(lockedEntry.row, user, req.Policy, nowUTC)
+	active, ok := EvaluateEntryActive(lockedEntry.row, user, effectivePolicy, nowUTC)
 	if !ok {
 		return SkipReuseResult{}, nil
 	}

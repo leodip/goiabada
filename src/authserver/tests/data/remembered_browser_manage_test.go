@@ -68,7 +68,7 @@ func TestRememberedBrowser_ListActiveEntries_OrderingMetadataAndFiltering(t *tes
 	ctx := context.Background()
 	owner := createEligibleOTPUserOn(t, database)
 	other := createEligibleOTPUserOn(t, database)
-	settings := createTestSettings(t)
+	settings := createRememberedBrowserSettings(t, true, 30)
 
 	now := time.Date(2026, 10, 1, 12, 0, 0, 500_000_000, time.UTC)
 	policy30 := rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30}
@@ -205,8 +205,7 @@ func TestRememberedBrowser_ListActiveEntries_GenerationAndAccountInvalidation(t 
 		require.Len(t, before, 1)
 		assert.Equal(t, entry.ManagementID, before[0].ManagementID)
 
-		tx, err := database.BeginTransaction(ctx)
-		require.NoError(t, err)
+		tx := beginTx(t)
 		_, err = database.IncrementUserAuthStateGeneration(ctx, tx, user.ID)
 		require.NoError(t, err)
 		require.NoError(t, database.CommitTransaction(ctx, tx))
@@ -235,9 +234,8 @@ func TestRememberedBrowser_ListActiveEntries_GenerationAndAccountInvalidation(t 
 		_, _ = seedRememberedBrowserOn(t, database, user, now.Add(-time.Hour), now.Add(10*24*time.Hour),
 			sql.NullTime{}, "Firefox", "macOS")
 
-		tx, err := database.BeginTransaction(ctx)
-		require.NoError(t, err)
-		_, err = database.IncrementUserOTPConfigGeneration(ctx, tx, user.ID)
+		tx := beginTx(t)
+		_, err := database.IncrementUserOTPConfigGeneration(ctx, tx, user.ID)
 		require.NoError(t, err)
 		require.NoError(t, database.CommitTransaction(ctx, tx))
 

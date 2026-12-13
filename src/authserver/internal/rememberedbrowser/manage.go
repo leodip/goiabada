@@ -51,8 +51,11 @@ type listTxDatabase interface {
 }
 
 // ListRequest names the owner, optional settings row lock, explicit policy, and clock for listing
-// active remembered browsers. Now is sampled once per attempt after GetRememberedBrowsersByUserIDForUpdate
-// returns so entries expiring during a lock wait are never reported as active (#1169 decision 7).
+// active remembered browsers. When SettingsID > 0, ListActiveEntries and ListActiveEntriesTx lock
+// that settings row and derive and validate the policy from it rather than using req.Policy; when
+// SettingsID == 0, req.Policy is validated and used directly. Now is sampled once per attempt
+// after GetRememberedBrowsersByUserIDForUpdate returns so entries expiring during a lock wait are
+// never reported as active (#1169 decision 7).
 type ListRequest struct {
 	UserID     int64
 	SettingsID int64
@@ -70,7 +73,10 @@ func (r ListRequest) validate() error {
 	if r.Now == nil {
 		return errs.Wrap(ErrMissingEligibilityFacts, "clock is required")
 	}
-	return r.Policy.Validate()
+	if r.SettingsID == 0 {
+		return r.Policy.Validate()
+	}
+	return nil
 }
 
 // forgetDatabase is the narrow port required by ForgetOneTx and ForgetAllTx inside a caller-owned
@@ -114,8 +120,10 @@ type ForgetAllResult struct {
 
 // ListActiveEntriesTx returns the owner's currently active remembered-browser entries inside tx,
 // ordered newest creation then highest numeric key first, ignoring individual client preferences
-// (#1169 decisions 4 and 7). req.Now is sampled once after GetRememberedBrowsersByUserIDForUpdate
-// returns so all lock waits have passed before expiry is evaluated.
+// (#1169 decisions 4 and 7). When req.SettingsID > 0, it locks the settings row and derives the
+// enabled flag and lifetime cap from that locked row rather than req.Policy; req.Now is sampled
+// once after GetRememberedBrowsersByUserIDForUpdate returns so all lock waits have passed before
+// expiry is evaluated.
 func ListActiveEntriesTx(ctx context.Context, db listDatabase, tx *sql.Tx, req ListRequest) ([]ActiveEntry, error) {
 	if tx == nil {
 		return nil, errs.Wrap(ErrMissingEligibilityFacts, "listing active remembered browsers requires a transaction")
@@ -123,7 +131,8 @@ func ListActiveEntriesTx(ctx context.Context, db listDatabase, tx *sql.Tx, req L
 	if err := req.validate(); err != nil {
 		return nil, err
 	}
-	if !req.Policy.Enabled {
+	policy := req.Policy
+	if req.SettingsID == 0 && !policy.Enabled {
 		return []ActiveEntry{}, nil
 	}
 
@@ -132,8 +141,19 @@ func ListActiveEntriesTx(ctx context.Context, db listDatabase, tx *sql.Tx, req L
 		return nil, err
 	}
 	if req.SettingsID > 0 {
-		if _, err = db.GetSettingsByIDForShare(ctx, tx, req.SettingsID); err != nil {
+		settings, settingsErr := db.GetSettingsByIDForShare(ctx, tx, req.SettingsID)
+		if settingsErr != nil {
+			return nil, settingsErr
+		}
+		if settings == nil {
+			return nil, errs.Wrap(ErrMissingEligibilityFacts, "locked settings row not found")
+		}
+		policy, err = policyFromSettings(settings)
+		if err != nil {
 			return nil, err
+		}
+		if !policy.Enabled {
+			return []ActiveEntry{}, nil
 		}
 	}
 	if !IsUserEligible(user) {
@@ -152,7 +172,7 @@ func ListActiveEntriesTx(ctx context.Context, db listDatabase, tx *sql.Tx, req L
 
 	active := make([]ActiveEntry, 0, len(rows))
 	for i := range rows {
-		if entry, ok := EvaluateEntryActive(&rows[i], user, req.Policy, now); ok {
+		if entry, ok := EvaluateEntryActive(&rows[i], user, policy, now); ok {
 			active = append(active, entry)
 		}
 	}
@@ -165,7 +185,7 @@ func ListActiveEntries(ctx context.Context, db listTxDatabase, req ListRequest) 
 	if err := req.validate(); err != nil {
 		return nil, err
 	}
-	if !req.Policy.Enabled {
+	if req.SettingsID == 0 && !req.Policy.Enabled {
 		return []ActiveEntry{}, nil
 	}
 

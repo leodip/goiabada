@@ -678,8 +678,11 @@ earlier migration added afterwards.
   forgets, rotations, and shortened expiries even on MySQL `REPEATABLE READ` and SQL Server
   `READ_COMMITTED_SNAPSHOT`. Only after all waits pass (including any `AcquireUserSessionRow` wait)
   does the caller sample time once and call `rememberedbrowser.ConfirmOptInTx` in the same
-  transaction as its session write. `ConfirmOptInTx` revalidates the locked predecessor, calculates
-  stale pruning, cap eviction (`created_at ASC, id ASC`, never `last_used_at`, leaving at most
+  transaction as its session write. `ConfirmOptInTx` requires `locks.Settings` and `locks.Client`,
+  derives the current policy and client permission from those locked rows (with request-level policy
+  and client flags acting only as further restrictions), revalidates password proof freshness
+  against `ceremony.PasswordProofMaxAge` and the locked predecessor, calculates stale pruning, cap
+  eviction (`created_at ASC, id ASC`, never `last_used_at`, leaving at most
   `MaxActiveEntriesPerUser` (10) active rows), and deadlines against that post-wait instant before
   making any database mutation, declining with zero deletes and zero inserts if the predecessor
   disappeared, changed identity, or expired during a wait, and otherwise rotating, pruning,
@@ -703,7 +706,9 @@ earlier migration added afterwards.
   `ConfirmNewSkipTx` (binding new sessions via `CreateUserSession` or existing owned sessions via
   `BindSessionAssociationTx`, refusing stale or foreign sessions) or `ConfirmSkipReuseTx` (matching
   a live owned marked session, active entry, and cookie without touching `last_used_at`) inside the
-  same transaction so confirmation and binding commit or roll back together
+  same transaction — both requiring `locks.Settings` and `locks.Client` and deriving current policy
+  and client permission from those locked rows (with request-level inputs acting only as further
+  restrictions) — so confirmation and binding commit or roll back together
   (`remembered_browser_skip_test.go`). After the binding transaction commits and the browser
   session save succeeds for a confirmed new skip, `PublishSkipLastUse` runs
   `RecordRememberedBrowserLastUsedAt` in a separate transaction: one conditional `UPDATE` matching

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/data"
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
@@ -47,6 +48,8 @@ func testSessionSettings() *record.Settings {
 		KeepSignedIn:                     record.KeepSignedInNever,
 		KeepSignedInIdleTimeoutInSeconds: 86400,
 		KeepSignedInMaxLifetimeInSeconds: 604800,
+		RememberBrowserEnabled:           true,
+		RememberBrowserLifetimeDays:      30,
 	}
 }
 
@@ -235,6 +238,9 @@ func TestSelectSkipCandidate(t *testing.T) {
 			{"superseded ceremony", func(r *SkipSelectionRequest) { r.Proof.Ceremony = CeremonySuperseded }},
 			{"OTP setup required", func(r *SkipSelectionRequest) { r.Proof.OTPSetupRequired = true }},
 			{"missing password instant", func(r *SkipSelectionRequest) { r.Proof.PasswordVerifiedAt = time.Time{} }},
+			{"password proof expired by 1 microsecond", func(r *SkipSelectionRequest) {
+				r.Proof.PasswordVerifiedAt = now.Add(-ceremony.PasswordProofMaxAge - time.Microsecond)
+			}},
 			{"nil auth state generation", func(r *SkipSelectionRequest) { r.Proof.AuthStateGeneration = nil }},
 			{"nil OTP config generation", func(r *SkipSelectionRequest) { r.Proof.OTPConfigGeneration = nil }},
 		}
@@ -311,6 +317,24 @@ func TestSelectSkipCandidate(t *testing.T) {
 		ref, err := SelectSkipCandidate(ctx, db, SkipSelectionRequest{
 			UserID: 42, PresentedSecret: secret, Policy: policy, ClientAllowed: true,
 			Proof: testValidSkipProof(user, now), Now: now,
+		})
+		require.NoError(t, err)
+		assert.True(t, ref.IsSelected())
+	})
+
+	t.Run("selects active owned entry when password proof is exactly 30 minutes old", func(t *testing.T) {
+		t.Parallel()
+		db := datamocks.NewDatabase(t)
+		db.EXPECT().GetRememberedBrowserBySecretHash(ctx, (*sql.Tx)(nil), secret.Digest()).
+			Return(validRow, nil).Once()
+		db.EXPECT().GetUserByID(ctx, (*sql.Tx)(nil), int64(42)).
+			Return(user, nil).Once()
+
+		proof := testValidSkipProof(user, now)
+		proof.PasswordVerifiedAt = now.Add(-ceremony.PasswordProofMaxAge)
+		ref, err := SelectSkipCandidate(ctx, db, SkipSelectionRequest{
+			UserID: 42, PresentedSecret: secret, Policy: policy, ClientAllowed: true,
+			Proof: proof, Now: now,
 		})
 		require.NoError(t, err)
 		assert.True(t, ref.IsSelected())
@@ -421,55 +445,101 @@ func TestConfirmNewSkipTx(t *testing.T) {
 		zeroNow.Now = time.Time{}
 		_, err = ConfirmNewSkipTx(tx, locks, locked, zeroNow)
 		require.ErrorIs(t, err, ErrMissingEligibilityFacts)
+
+		noSettings := locks
+		noSettings.Settings = nil
+		_, err = ConfirmNewSkipTx(tx, noSettings, locked, baseReq)
+		require.ErrorIs(t, err, ErrMissingEligibilityFacts)
+
+		noClient := locks
+		noClient.Client = nil
+		_, err = ConfirmNewSkipTx(tx, noClient, locked, baseReq)
+		require.ErrorIs(t, err, ErrMissingEligibilityFacts)
+
+		badLockedSettings := locks
+		sCopy := *locks.Settings
+		sCopy.RememberBrowserLifetimeDays = 0
+		badLockedSettings.Settings = &sCopy
+		_, err = ConfirmNewSkipTx(tx, badLockedSettings, locked, baseReq)
+		require.ErrorIs(t, err, ErrInvalidPolicy)
 	})
 
 	t.Run("refuses mismatched, substituted, stale, missing, expired, or ineligible inputs without authorizing skip", func(t *testing.T) {
 		t.Parallel()
 		cases := []struct {
 			name string
-			mod  func(u *record.User, l *LockedEntry, r *NewSkipRequest)
+			mod  func(u *record.User, locks *AcquiredLocks, l *LockedEntry, r *NewSkipRequest)
 		}{
-			{"policy disabled", func(_ *record.User, _ *LockedEntry, r *NewSkipRequest) { r.Policy.Enabled = false }},
-			{"client disallowed", func(_ *record.User, _ *LockedEntry, r *NewSkipRequest) { r.ClientAllowed = false }},
-			{"missing reference", func(_ *record.User, _ *LockedEntry, r *NewSkipRequest) { r.Reference = SkipReference{} }},
-			{"reference for another user", func(_ *record.User, _ *LockedEntry, r *NewSkipRequest) { r.Reference.userID = 99 }},
-			{"substituted management id", func(_ *record.User, _ *LockedEntry, r *NewSkipRequest) {
+			{"policy disabled", func(_ *record.User, _ *AcquiredLocks, _ *LockedEntry, r *NewSkipRequest) { r.Policy.Enabled = false }},
+			{"locked settings policy disabled while request enabled", func(_ *record.User, locks *AcquiredLocks, _ *LockedEntry, _ *NewSkipRequest) {
+				locks.Settings.RememberBrowserEnabled = false
+			}},
+			{"client disallowed", func(_ *record.User, _ *AcquiredLocks, _ *LockedEntry, r *NewSkipRequest) { r.ClientAllowed = false }},
+			{"locked client disallows while request allows", func(_ *record.User, locks *AcquiredLocks, _ *LockedEntry, _ *NewSkipRequest) {
+				locks.Client.AllowRememberedBrowser = false
+			}},
+			{"missing reference", func(_ *record.User, _ *AcquiredLocks, _ *LockedEntry, r *NewSkipRequest) {
+				r.Reference = SkipReference{}
+			}},
+			{"reference for another user", func(_ *record.User, _ *AcquiredLocks, _ *LockedEntry, r *NewSkipRequest) { r.Reference.userID = 99 }},
+			{"substituted management id", func(_ *record.User, _ *AcquiredLocks, _ *LockedEntry, r *NewSkipRequest) {
 				r.Reference.managementID = testCanonicalManagementID('f')
 			}},
-			{"stale reference auth generation", func(_ *record.User, _ *LockedEntry, r *NewSkipRequest) { r.Reference.authStateGeneration = 2 }},
-			{"stale reference otp generation", func(_ *record.User, _ *LockedEntry, r *NewSkipRequest) { r.Reference.otpConfigGeneration = 1 }},
-			{"missing presented cookie", func(_ *record.User, _ *LockedEntry, r *NewSkipRequest) { r.PresentedSecret = Secret{} }},
-			{"different cookie than locked", func(_ *record.User, _ *LockedEntry, r *NewSkipRequest) { r.PresentedSecret = otherSecret }},
-			{"deleted row under lock", func(_ *record.User, l *LockedEntry, _ *NewSkipRequest) { l.row = nil }},
-			{"foreign row owner", func(_ *record.User, l *LockedEntry, _ *NewSkipRequest) {
+			{"stale reference auth generation", func(_ *record.User, _ *AcquiredLocks, _ *LockedEntry, r *NewSkipRequest) {
+				r.Reference.authStateGeneration = 2
+			}},
+			{"stale reference otp generation", func(_ *record.User, _ *AcquiredLocks, _ *LockedEntry, r *NewSkipRequest) {
+				r.Reference.otpConfigGeneration = 1
+			}},
+			{"missing presented cookie", func(_ *record.User, _ *AcquiredLocks, _ *LockedEntry, r *NewSkipRequest) {
+				r.PresentedSecret = Secret{}
+			}},
+			{"different cookie than locked", func(_ *record.User, _ *AcquiredLocks, _ *LockedEntry, r *NewSkipRequest) {
+				r.PresentedSecret = otherSecret
+			}},
+			{"deleted row under lock", func(_ *record.User, _ *AcquiredLocks, l *LockedEntry, _ *NewSkipRequest) { l.row = nil }},
+			{"foreign row owner", func(_ *record.User, _ *AcquiredLocks, l *LockedEntry, _ *NewSkipRequest) {
 				cp := *l.row
 				cp.UserID = 99
 				l.row = &cp
 			}},
-			{"abandoned ceremony", func(_ *record.User, _ *LockedEntry, r *NewSkipRequest) { r.Proof.Ceremony = CeremonyAbandoned }},
-			{"mandatory TOTP purpose", func(_ *record.User, _ *LockedEntry, r *NewSkipRequest) { r.Proof.Purpose = SkipPurposeMandatoryTOTP }},
-			{"OTP setup required", func(_ *record.User, _ *LockedEntry, r *NewSkipRequest) { r.Proof.OTPSetupRequired = true }},
-			{"disabled user", func(u *record.User, _ *LockedEntry, _ *NewSkipRequest) { u.Enabled = false }},
-			{"locked out authenticator", func(u *record.User, _ *LockedEntry, _ *NewSkipRequest) {
+			{"abandoned ceremony", func(_ *record.User, _ *AcquiredLocks, _ *LockedEntry, r *NewSkipRequest) {
+				r.Proof.Ceremony = CeremonyAbandoned
+			}},
+			{"mandatory TOTP purpose", func(_ *record.User, _ *AcquiredLocks, _ *LockedEntry, r *NewSkipRequest) {
+				r.Proof.Purpose = SkipPurposeMandatoryTOTP
+			}},
+			{"OTP setup required", func(_ *record.User, _ *AcquiredLocks, _ *LockedEntry, r *NewSkipRequest) {
+				r.Proof.OTPSetupRequired = true
+			}},
+			{"password proof expired by 1 microsecond", func(_ *record.User, _ *AcquiredLocks, _ *LockedEntry, r *NewSkipRequest) {
+				r.Proof.PasswordVerifiedAt = r.Now.Add(-ceremony.PasswordProofMaxAge - time.Microsecond)
+			}},
+			{"disabled user", func(u *record.User, _ *AcquiredLocks, _ *LockedEntry, _ *NewSkipRequest) { u.Enabled = false }},
+			{"locked out authenticator", func(u *record.User, _ *AcquiredLocks, _ *LockedEntry, _ *NewSkipRequest) {
 				u.OTPConsecutiveFailures = record.OTPConsecutiveFailureLimit
 			}},
-			{"user auth generation advanced", func(u *record.User, _ *LockedEntry, _ *NewSkipRequest) { u.AuthStateGeneration = 4 }},
-			{"user otp generation advanced", func(u *record.User, _ *LockedEntry, _ *NewSkipRequest) { u.OTPConfigGeneration = 3 }},
-			{"expired at exact deadline", func(_ *record.User, l *LockedEntry, r *NewSkipRequest) { r.Now = l.row.ExpiresAt }},
-			{"shortened policy cap expired", func(_ *record.User, _ *LockedEntry, r *NewSkipRequest) { r.Policy.LifetimeDays = 1 }},
+			{"user auth generation advanced", func(u *record.User, _ *AcquiredLocks, _ *LockedEntry, _ *NewSkipRequest) { u.AuthStateGeneration = 4 }},
+			{"user otp generation advanced", func(u *record.User, _ *AcquiredLocks, _ *LockedEntry, _ *NewSkipRequest) { u.OTPConfigGeneration = 3 }},
+			{"expired at exact deadline", func(_ *record.User, _ *AcquiredLocks, l *LockedEntry, r *NewSkipRequest) { r.Now = l.row.ExpiresAt }},
+			{"shortened policy cap expired", func(_ *record.User, _ *AcquiredLocks, _ *LockedEntry, r *NewSkipRequest) { r.Policy.LifetimeDays = 1 }},
+			{"locked settings shortened lifetime cap expired while request longer", func(_ *record.User, locks *AcquiredLocks, _ *LockedEntry, _ *NewSkipRequest) {
+				locks.Settings.RememberBrowserLifetimeDays = 1
+			}},
 		}
 
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
 				u := testSkipUser(42, 3, 2)
+				caseLocks := testLocksWithSettings(u)
 				l := LockedEntry{acquired: true, userID: 42, secret: secret, row: row}
 				r := NewSkipRequest{
 					UserID: 42, Policy: policy, ClientAllowed: true,
 					Proof: testValidSkipProof(u, now), Reference: ref, PresentedSecret: secret, Now: now,
 				}
-				tc.mod(u, &l, &r)
+				tc.mod(u, &caseLocks, &l, &r)
 
-				res, err := ConfirmNewSkipTx(tx, testLocksWithSettings(u), l, r)
+				res, err := ConfirmNewSkipTx(tx, caseLocks, l, r)
 				require.NoError(t, err)
 				assert.False(t, res.Confirmed)
 				assert.Nil(t, res.Entry)
@@ -499,6 +569,18 @@ func TestConfirmNewSkipTx(t *testing.T) {
 		assert.Nil(t, res.Entry)
 		assert.True(t, res.LastUse.IsZero())
 		assert.False(t, res.SessionManagementID().Valid)
+	})
+
+	t.Run("confirms when password proof is exactly 30 minutes old at post-wait Now", func(t *testing.T) {
+		t.Parallel()
+		proof := testValidSkipProof(user, now)
+		proof.PasswordVerifiedAt = now.Add(-ceremony.PasswordProofMaxAge)
+		res, err := ConfirmNewSkipTx(tx, locks, locked, NewSkipRequest{
+			UserID: 42, Policy: policy, ClientAllowed: true,
+			Proof: proof, Reference: ref, PresentedSecret: secret, Now: now,
+		})
+		require.NoError(t, err)
+		assert.True(t, res.Confirmed)
 	})
 }
 
@@ -617,46 +699,100 @@ func TestConfirmSkipReuseTx(t *testing.T) {
 		OTPConfigGeneration: 2,
 	}
 
+	t.Run("contract errors refuse missing locked settings, missing locked client, and invalid locked policy", func(t *testing.T) {
+		t.Parallel()
+		l := LockedEntry{acquired: true, userID: 42, secret: secret, row: row}
+		baseReq := SkipReuseRequest{
+			UserID:          42,
+			Policy:          policy,
+			ClientAllowed:   true,
+			ReuseAllowed:    true,
+			Purpose:         SkipPurposeOptionalTOTPSignIn,
+			Ceremony:        CeremonyActive,
+			Session:         testLiveMarkedSession(user, mgmtID, now),
+			PresentedSecret: secret,
+			Now:             now,
+		}
+
+		noSettings := testLocksWithSettings(user)
+		noSettings.Settings = nil
+		_, err := ConfirmSkipReuseTx(tx, noSettings, l, baseReq)
+		require.ErrorIs(t, err, ErrMissingEligibilityFacts)
+
+		noClient := testLocksWithSettings(user)
+		noClient.Client = nil
+		_, err = ConfirmSkipReuseTx(tx, noClient, l, baseReq)
+		require.ErrorIs(t, err, ErrMissingEligibilityFacts)
+
+		badLockedPolicy := testLocksWithSettings(user)
+		badLockedPolicy.Settings.RememberBrowserLifetimeDays = 91
+		_, err = ConfirmSkipReuseTx(tx, badLockedPolicy, l, baseReq)
+		require.ErrorIs(t, err, ErrInvalidPolicy)
+	})
+
 	t.Run("refuses unmarked, foreign, stale, expired, dangling, mismatched, or disallowed reuse", func(t *testing.T) {
 		t.Parallel()
 		cases := []struct {
 			name string
-			mod  func(u *record.User, l *LockedEntry, r *SkipReuseRequest)
+			mod  func(u *record.User, locks *AcquiredLocks, l *LockedEntry, r *SkipReuseRequest)
 		}{
-			{"policy disabled", func(_ *record.User, _ *LockedEntry, r *SkipReuseRequest) { r.Policy.Enabled = false }},
-			{"client disallowed", func(_ *record.User, _ *LockedEntry, r *SkipReuseRequest) { r.ClientAllowed = false }},
-			{"reuse disallowed", func(_ *record.User, _ *LockedEntry, r *SkipReuseRequest) { r.ReuseAllowed = false }},
-			{"mandatory TOTP purpose", func(_ *record.User, _ *LockedEntry, r *SkipReuseRequest) { r.Purpose = SkipPurposeMandatoryTOTP }},
-			{"abandoned ceremony", func(_ *record.User, _ *LockedEntry, r *SkipReuseRequest) { r.Ceremony = CeremonyAbandoned }},
-			{"OTP setup required", func(_ *record.User, _ *LockedEntry, r *SkipReuseRequest) { r.OTPSetupRequired = true }},
-			{"missing cookie", func(_ *record.User, _ *LockedEntry, r *SkipReuseRequest) { r.PresentedSecret = Secret{} }},
-			{"wrong cookie", func(_ *record.User, _ *LockedEntry, r *SkipReuseRequest) { r.PresentedSecret = otherSecret }},
-			{"nil session", func(_ *record.User, _ *LockedEntry, r *SkipReuseRequest) { r.Session = nil }},
-			{"stale session flag", func(_ *record.User, _ *LockedEntry, r *SkipReuseRequest) { r.SessionStale = true }},
-			{"foreign session", func(_ *record.User, _ *LockedEntry, r *SkipReuseRequest) { r.Session.UserID = 99 }},
-			{"unmarked earlier session", func(_ *record.User, _ *LockedEntry, r *SkipReuseRequest) {
+			{"policy disabled", func(_ *record.User, _ *AcquiredLocks, _ *LockedEntry, r *SkipReuseRequest) { r.Policy.Enabled = false }},
+			{"locked settings policy disabled while request enabled", func(_ *record.User, locks *AcquiredLocks, _ *LockedEntry, _ *SkipReuseRequest) {
+				locks.Settings.RememberBrowserEnabled = false
+			}},
+			{"client disallowed", func(_ *record.User, _ *AcquiredLocks, _ *LockedEntry, r *SkipReuseRequest) { r.ClientAllowed = false }},
+			{"locked client disallows while request allows", func(_ *record.User, locks *AcquiredLocks, _ *LockedEntry, _ *SkipReuseRequest) {
+				locks.Client.AllowRememberedBrowser = false
+			}},
+			{"locked settings shortened lifetime cap expired while request longer", func(_ *record.User, locks *AcquiredLocks, _ *LockedEntry, _ *SkipReuseRequest) {
+				locks.Settings.RememberBrowserLifetimeDays = 1
+			}},
+			{"reuse disallowed", func(_ *record.User, _ *AcquiredLocks, _ *LockedEntry, r *SkipReuseRequest) { r.ReuseAllowed = false }},
+			{"mandatory TOTP purpose", func(_ *record.User, _ *AcquiredLocks, _ *LockedEntry, r *SkipReuseRequest) {
+				r.Purpose = SkipPurposeMandatoryTOTP
+			}},
+			{"abandoned ceremony", func(_ *record.User, _ *AcquiredLocks, _ *LockedEntry, r *SkipReuseRequest) {
+				r.Ceremony = CeremonyAbandoned
+			}},
+			{"OTP setup required", func(_ *record.User, _ *AcquiredLocks, _ *LockedEntry, r *SkipReuseRequest) { r.OTPSetupRequired = true }},
+			{"missing cookie", func(_ *record.User, _ *AcquiredLocks, _ *LockedEntry, r *SkipReuseRequest) {
+				r.PresentedSecret = Secret{}
+			}},
+			{"wrong cookie", func(_ *record.User, _ *AcquiredLocks, _ *LockedEntry, r *SkipReuseRequest) {
+				r.PresentedSecret = otherSecret
+			}},
+			{"nil session", func(_ *record.User, _ *AcquiredLocks, _ *LockedEntry, r *SkipReuseRequest) { r.Session = nil }},
+			{"stale session flag", func(_ *record.User, _ *AcquiredLocks, _ *LockedEntry, r *SkipReuseRequest) { r.SessionStale = true }},
+			{"foreign session", func(_ *record.User, _ *AcquiredLocks, _ *LockedEntry, r *SkipReuseRequest) { r.Session.UserID = 99 }},
+			{"unmarked earlier session", func(_ *record.User, _ *AcquiredLocks, _ *LockedEntry, r *SkipReuseRequest) {
 				r.Session.RememberedBrowserManagementID = sql.NullString{}
 			}},
-			{"session auth generation mismatch", func(_ *record.User, _ *LockedEntry, r *SkipReuseRequest) { r.Session.AuthStateGeneration = 2 }},
-			{"session otp generation mismatch", func(_ *record.User, _ *LockedEntry, r *SkipReuseRequest) { r.Session.OTPConfigGeneration = 1 }},
-			{"idle expired session", func(_ *record.User, _ *LockedEntry, r *SkipReuseRequest) {
+			{"session auth generation mismatch", func(_ *record.User, _ *AcquiredLocks, _ *LockedEntry, r *SkipReuseRequest) {
+				r.Session.AuthStateGeneration = 2
+			}},
+			{"session otp generation mismatch", func(_ *record.User, _ *AcquiredLocks, _ *LockedEntry, r *SkipReuseRequest) {
+				r.Session.OTPConfigGeneration = 1
+			}},
+			{"idle expired session", func(_ *record.User, _ *AcquiredLocks, _ *LockedEntry, r *SkipReuseRequest) {
 				r.Session.LastAccessed = now.Add(-2 * time.Hour)
 			}},
-			{"max_age exceeded", func(_ *record.User, _ *LockedEntry, r *SkipReuseRequest) { r.RequestedMaxAge = testInt64Ptr(60) }},
-			{"dangling association (entry forgotten)", func(_ *record.User, l *LockedEntry, _ *SkipReuseRequest) { l.row = nil }},
-			{"mismatched association (different entry)", func(_ *record.User, l *LockedEntry, _ *SkipReuseRequest) {
+			{"max_age exceeded", func(_ *record.User, _ *AcquiredLocks, _ *LockedEntry, r *SkipReuseRequest) {
+				r.RequestedMaxAge = testInt64Ptr(60)
+			}},
+			{"dangling association (entry forgotten)", func(_ *record.User, _ *AcquiredLocks, l *LockedEntry, _ *SkipReuseRequest) { l.row = nil }},
+			{"mismatched association (different entry)", func(_ *record.User, _ *AcquiredLocks, l *LockedEntry, _ *SkipReuseRequest) {
 				cp := *l.row
 				cp.ManagementID = testCanonicalManagementID('e')
 				l.row = &cp
 			}},
-			{"foreign entry owner", func(_ *record.User, l *LockedEntry, _ *SkipReuseRequest) {
+			{"foreign entry owner", func(_ *record.User, _ *AcquiredLocks, l *LockedEntry, _ *SkipReuseRequest) {
 				cp := *l.row
 				cp.UserID = 99
 				l.row = &cp
 			}},
-			{"entry expired at exact deadline", func(_ *record.User, l *LockedEntry, r *SkipReuseRequest) { r.Now = l.row.ExpiresAt }},
-			{"disabled user", func(u *record.User, _ *LockedEntry, _ *SkipReuseRequest) { u.Enabled = false }},
-			{"locked out authenticator", func(u *record.User, _ *LockedEntry, _ *SkipReuseRequest) {
+			{"entry expired at exact deadline", func(_ *record.User, _ *AcquiredLocks, l *LockedEntry, r *SkipReuseRequest) { r.Now = l.row.ExpiresAt }},
+			{"disabled user", func(u *record.User, _ *AcquiredLocks, _ *LockedEntry, _ *SkipReuseRequest) { u.Enabled = false }},
+			{"locked out authenticator", func(u *record.User, _ *AcquiredLocks, _ *LockedEntry, _ *SkipReuseRequest) {
 				u.OTPConsecutiveFailures = record.OTPConsecutiveFailureLimit
 			}},
 		}
@@ -664,6 +800,7 @@ func TestConfirmSkipReuseTx(t *testing.T) {
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
 				u := testSkipUser(42, 3, 2)
+				caseLocks := testLocksWithSettings(u)
 				l := LockedEntry{acquired: true, userID: 42, secret: secret, row: row}
 				r := SkipReuseRequest{
 					UserID:          42,
@@ -676,9 +813,9 @@ func TestConfirmSkipReuseTx(t *testing.T) {
 					PresentedSecret: secret,
 					Now:             now,
 				}
-				tc.mod(u, &l, &r)
+				tc.mod(u, &caseLocks, &l, &r)
 
-				res, err := ConfirmSkipReuseTx(tx, testLocksWithSettings(u), l, r)
+				res, err := ConfirmSkipReuseTx(tx, caseLocks, l, r)
 				require.NoError(t, err)
 				assert.False(t, res.Confirmed)
 				assert.Nil(t, res.Entry)

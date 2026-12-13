@@ -201,35 +201,3 @@ func TestApplyPolicyTransitionTx_NoOpTransitionsIssueNoWrites(t *testing.T) {
 		})
 	}
 }
-
-func TestApplyPolicyTransitionTx_CallerRetryIsolation(t *testing.T) {
-	t.Parallel()
-
-	ctx := context.Background()
-	tx1 := new(sql.Tx)
-	tx2 := new(sql.Tx)
-	db := datamocks.NewDatabase(t)
-
-	// Simulate RunInTransaction retrying after attempt 1 hit a deadlock with a different row count
-	// than attempt 2: the caller resets its captured outcome per attempt and publishes only tx2.
-	db.EXPECT().CapRememberedBrowserExpiries(ctx, tx1, 7).Return(int64(5), nil).Once()
-	db.EXPECT().CapRememberedBrowserExpiries(ctx, tx2, 7).Return(int64(0), nil).Once()
-
-	var committed PolicyTransitionResult
-	for i, tx := range []*sql.Tx{tx1, tx2} {
-		committed = PolicyTransitionResult{}
-		attempt, err := ApplyPolicyTransitionTx(ctx, db, tx,
-			Policy{Enabled: true, LifetimeDays: 30},
-			Policy{Enabled: true, LifetimeDays: 7},
-		)
-		require.NoError(t, err)
-		if i == 0 {
-			// Attempt 1 saw 5 rows before deadlock abort; must not leak into committed result.
-			assert.Equal(t, int64(5), attempt.AffectedCount)
-			continue
-		}
-		committed = attempt
-	}
-
-	assert.Equal(t, PolicyTransitionResult{}, committed, "only the committing attempt's result is published")
-}

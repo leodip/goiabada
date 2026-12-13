@@ -47,6 +47,29 @@ func (p Policy) Lifetime() time.Duration {
 	return time.Duration(p.LifetimeDays) * 24 * time.Hour
 }
 
+// policyFromSettings derives and validates the current deployment remembered-browser Policy from
+// a locked settings row (#1169 decisions 4 and 7).
+func policyFromSettings(settings *record.Settings) (Policy, error) {
+	p := Policy{
+		Enabled:      settings.RememberBrowserEnabled,
+		LifetimeDays: settings.RememberBrowserLifetimeDays,
+	}
+	if err := p.Validate(); err != nil {
+		return Policy{}, err
+	}
+	return p, nil
+}
+
+// restrictPolicy combines the current locked deployment policy with any stricter request-level
+// policy restriction without allowing a stale request to enable the feature or extend the
+// lifetime (#1169 decisions 4, 7 and 10).
+func restrictPolicy(lockedPolicy, reqPolicy Policy) Policy {
+	return Policy{
+		Enabled:      lockedPolicy.Enabled && reqPolicy.Enabled,
+		LifetimeDays: min(lockedPolicy.LifetimeDays, reqPolicy.LifetimeDays),
+	}
+}
+
 // ActiveEntry is the safe owner-scoped metadata returned when listing active remembered browsers
 // (#1169 decision 7). It carries no secret, digest, internal numeric primary key, or session
 // association.

@@ -14,6 +14,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/errs"
 )
@@ -78,7 +79,7 @@ type CreationProof struct {
 	OTPConfigGeneration *int64
 }
 
-func (p CreationProof) validForUser(user *record.User) bool {
+func (p CreationProof) validForUser(user *record.User, now time.Time) bool {
 	if !p.ExplicitOptIn {
 		return false
 	}
@@ -92,6 +93,9 @@ func (p CreationProof) validForUser(user *record.User) bool {
 		return false
 	}
 	if p.PasswordVerifiedAt.IsZero() || p.OTPVerifiedAt.IsZero() {
+		return false
+	}
+	if now.UTC().After(p.PasswordVerifiedAt.UTC().Add(ceremony.PasswordProofMaxAge)) {
 		return false
 	}
 	if p.OTPVerifiedAt.Before(p.PasswordVerifiedAt) {
@@ -359,12 +363,15 @@ func isValidLifetimeDays(days int) bool {
 // instant req.Now, and applies the rotation, pruning, eviction, and insertion inside the caller's
 // transaction (#1169 decisions 4, 5, 6, 7 and 10).
 //
-// Callers must invoke AcquireLocksTx (locking all involved users in ascending ID order and
-// rechecking any claimed OTP before locking settings/client), then AcquireOptInEntriesTx (locking
-// any recognized predecessor row and the signing-in user's rows), then any replaced or reused
-// session lock (AcquireUserSessionRow), sample Now once after all waits have passed, and compose
-// ConfirmOptInTx with the session write in the same transaction so replacement, pruning, eviction,
-// insertion, and session binding commit or roll back atomically.
+// Current deployment policy (enabled flag and 1–90 day lifetime cap) and client permission come
+// from locks.Settings and locks.Client; req.Policy and req.ClientAllowed can only further restrict
+// them, and password proof freshness is enforced against ceremony.PasswordProofMaxAge using
+// post-wait req.Now. Callers must invoke AcquireLocksTx (locking all involved users in ascending
+// ID order and rechecking any claimed OTP before locking settings/client), then
+// AcquireOptInEntriesTx (locking any recognized predecessor row and the signing-in user's rows),
+// then any replaced or reused session lock (AcquireUserSessionRow), sample Now once after all waits
+// have passed, and compose ConfirmOptInTx with the session write in the same transaction so
+// replacement, pruning, eviction, insertion, and session binding commit or roll back atomically.
 //
 // Declined opt-ins (refused proof/choice, disabled policy, client refusal, ineligible user, or a
 // recognized predecessor that disappeared, changed identity, or ceased to qualify by req.Now)
@@ -386,6 +393,16 @@ func ConfirmOptInTx(ctx context.Context, db optInDatabase, tx *sql.Tx, locks Acq
 	}
 	if !slices.Contains(locks.UserOrder, req.UserID) {
 		return OptInResult{}, errs.Wrap(ErrMissingEligibilityFacts, "signing-in user must be locked via AcquireLocksTx before confirming opt-in")
+	}
+	if locks.Settings == nil {
+		return OptInResult{}, errs.Wrap(ErrMissingEligibilityFacts, "settings must be locked via AcquireLocksTx before confirming opt-in")
+	}
+	if locks.Client == nil {
+		return OptInResult{}, errs.Wrap(ErrMissingEligibilityFacts, "client must be locked via AcquireLocksTx before confirming opt-in")
+	}
+	lockedPolicy, err := policyFromSettings(locks.Settings)
+	if err != nil {
+		return OptInResult{}, err
 	}
 	if req.Predecessor.recognized && !slices.Contains(locks.UserOrder, req.Predecessor.ownerUserID) {
 		return OptInResult{}, errs.Wrap(ErrMissingEligibilityFacts, "recognized predecessor owner must be locked via AcquireLocksTx before confirming opt-in")
@@ -412,7 +429,9 @@ func ConfirmOptInTx(ctx context.Context, db optInDatabase, tx *sql.Tx, locks Acq
 		return OptInResult{}, errs.Errorf("remembered browser OS exceeds %d bytes", record.RememberedBrowserOSMaxLen)
 	}
 
-	if !req.Policy.Enabled || !req.ClientAllowed {
+	effectivePolicy := restrictPolicy(lockedPolicy, req.Policy)
+	clientAllowed := locks.Client.AllowRememberedBrowser && req.ClientAllowed
+	if !effectivePolicy.Enabled || !clientAllowed {
 		return OptInResult{}, nil
 	}
 	if !isValidLifetimeDays(req.FrozenLifetimeDays) || !isValidLifetimeDays(req.AcceptedLifetimeDays) {
@@ -420,7 +439,7 @@ func ConfirmOptInTx(ctx context.Context, db optInDatabase, tx *sql.Tx, locks Acq
 	}
 
 	signingInUser := locks.User(req.UserID)
-	if !req.Proof.validForUser(signingInUser) {
+	if !req.Proof.validForUser(signingInUser, req.Now) {
 		return OptInResult{}, nil
 	}
 
@@ -438,7 +457,7 @@ func ConfirmOptInTx(ctx context.Context, db optInDatabase, tx *sql.Tx, locks Acq
 			return OptInResult{}, nil
 		}
 		prevOwner := locks.User(pred.UserID)
-		if _, active := EvaluateEntryActive(pred, prevOwner, req.Policy, createdAt); !active {
+		if _, active := EvaluateEntryActive(pred, prevOwner, effectivePolicy, createdAt); !active {
 			return OptInResult{}, nil
 		}
 		validatedPredecessor = pred
@@ -453,7 +472,7 @@ func ConfirmOptInTx(ctx context.Context, db optInDatabase, tx *sql.Tx, locks Acq
 		if validatedPredecessor != nil && row.ManagementID == validatedPredecessor.ManagementID {
 			continue
 		}
-		if _, active := EvaluateEntryActive(&row, signingInUser, req.Policy, createdAt); !active {
+		if _, active := EvaluateEntryActive(&row, signingInUser, effectivePolicy, createdAt); !active {
 			staleManagementIDs = append(staleManagementIDs, row.ManagementID)
 			continue
 		}
@@ -475,7 +494,7 @@ func ConfirmOptInTx(ctx context.Context, db optInDatabase, tx *sql.Tx, locks Acq
 		evictRows = activeRows[:len(activeRows)-maxRemainingBeforeInsert]
 	}
 
-	effectiveDays := min(req.FrozenLifetimeDays, req.AcceptedLifetimeDays, req.Policy.LifetimeDays)
+	effectiveDays := min(req.FrozenLifetimeDays, req.AcceptedLifetimeDays, effectivePolicy.LifetimeDays)
 	expiresAt := createdAt.Add(time.Duration(effectiveDays) * 24 * time.Hour)
 
 	var auditRemovals []Removal
