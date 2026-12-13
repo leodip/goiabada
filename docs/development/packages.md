@@ -422,13 +422,29 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
 - `internal/liveness/` - Whether a token the auth server issued is still live. An access token:
   its header is `at+jwt` and its `iss` the configured issuer (RFC 9068 section 4); its client exists
   and is enabled; its user exists and is enabled; its `sid` session exists, belongs to the user, is within its
-  bounds and on the user's generation; or, without `sid`, its own generation is current; and, with
-  `grant_id`, its refresh token family has no revocation record and a member not revoked. A refresh
+  bounds and on the user's generation; or, without `sid`, its own generation is current; with
+  `grant_id`, its refresh token family has no revocation record and a member not revoked (or without
+  `grant_id`, its jti is not stored as revoked); any carried generation-1 renamed `authserver:`
+  permission was issued after the rename; its issuing flow is still enabled; and its holder (plus
+  client administrative-scope allowance for user tokens) still holds every carried
+  `resource:permission` scope. `AccessTokenTx` threads a caller-owned `*sql.Tx` through every
+  database read so write transactions can re-evaluate live authority under lock, and `AccessToken`
+  delegates to it with a `nil` transaction (#1170 decision 3). A refresh
   token: `FindRefreshToken` reads its row and what it names, and `RefreshToken` judges the state the
   refresh grant checks, leaving ownership, PKCE and scope to the grant's validator. Each returns a
   verdict and leaves the answer and the log record to the caller: the bearer guard
-  `RequireValidSession`, the refresh grant, revocation and introspection, so they cannot disagree.
-  `Subject` is the one reading of a token's subject, which `reqctx` answers through (#676)
+  `RequireValidSession`, transactional write rechecks, the refresh grant, revocation and
+  introspection, so they cannot disagree. `Subject` is the one reading of a token's subject, which
+  `reqctx` answers through, and `IsUserBoundToken` is the one `auth_time` discriminator shared with
+  `middleware.RequireUserBoundToken` (#676, #1170)
+- `internal/middleware/` - The auth server's own request middleware: settings and session-identifier
+  context loaders, bearer and DPoP token parsing, scope/ability/user-bound/liveness/step-up guards,
+  CORS, rate limiting, no-store and API debug logging. Exposes `UnauthorizedChallenge` and
+  `InsufficientScopeChallenge` alongside the shared API refusal writers
+  `RefuseAPIAccessTokenVerdict`, `RefuseAPIUserContextRequired` and `RefuseAPIInsufficientScope`,
+  backed by the same logging, envelope and Bearer/DPoP challenge logic as the route guards so
+  handlers answering post-rollback in-transaction refusals match middleware responses (#42, #435,
+  #1170 decision 3)
 - `internal/revocation/` - The revocation operations, their results, reason constants and audit
   helpers, including `RevokeOnAuthCodeReuseTx` (which ends only the replayed code's grant, taking no
   session row and sending no logout token; #949 decisions 1 and 7), `RevokeGrantTx` (ending one

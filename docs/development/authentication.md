@@ -247,6 +247,13 @@ Every access token, from every grant, is an RFC 9068 JWT access token.
 
 ### Access token liveness
 One check decides whether an access token is one under RFC 9068 and still stands for live state.
+- `liveness.AccessTokenTx` runs the full access-token liveness check on a caller-supplied `*sql.Tx`
+  (or outside any transaction when `tx` is `nil`), threading `tx` through all nine database reads so
+  a write transaction that has acquired its row locks can re-evaluate the same access token's live
+  authority against current committed state without duplicating rules (#1170 decision 3).
+  `liveness.AccessToken` delegates directly to `AccessTokenTx` with a `nil` transaction, keeping
+  existing callers unchanged. `liveness.IsUserBoundToken` is the single `auth_time` discriminator
+  shared by `AccessTokenTx` and `RequireUserBoundToken`
 - `liveness.AccessToken` checks the token first: its header `typ` is `at+jwt` (or
   `application/at+jwt`, without regard to case) and its `iss` is exactly the configured issuer, as
   RFC 9068 section 4 requires of a resource server. Then the client its `client_id` names exists, is
@@ -356,7 +363,13 @@ One check decides whether an access token is one under RFC 9068 and still stands
   (`AdministrativeScopeNotAllowed` and `PermissionNotHeld`) log one Warn record naming the holder's
   identifier (`user_id` or `client_identifier`) and `scope` (plus `client_id` when the client's
   allowance was withdrawn); a fault is a 500, never a refusal (#106, #133, #676, #944 decision 4,
-  #968 decision 5, #969 decision 6, #1126 decision 15)
+  #968 decision 5, #969 decision 6, #1126 decision 15). `middleware.RefuseAPIAccessTokenVerdict`,
+  `middleware.RefuseAPIUserContextRequired` and `middleware.RefuseAPIInsufficientScope` share the
+  same refusal logging, error envelopes and Bearer/DPoP `WWW-Authenticate` challenges with
+  `RequireValidSession`, `RequireUserBoundToken`, `RequireBearerTokenScope*` and `RequireAbility`,
+  so handlers that re-evaluate live authority inside a write transaction and roll back on refusal
+  emit the identical standard API response after rollback without writing responses or logs inside
+  a retryable transaction (#1170 decision 3)
 
 ### Refresh Token
 Exchange refresh token for new access/refresh tokens. Works with auth code and ROPC flows.
