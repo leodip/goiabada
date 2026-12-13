@@ -200,7 +200,7 @@
 "consent.scope.roles.description" = "Les rôles que vous avez et que cette application est autorisée à voir"
 "consent.scope.offline_access.description" = "Conserver l’accès en votre absence, sans vous le redemander"
 "consent.scope.permission_template" = "Permission {{.permission}} sur la ressource {{.resource}}"
-"consent.scope.authserver_manage_account.description" = "Gérer votre compte pour vous : modifier votre profil, votre téléphone, votre adresse et votre photo, consulter et fermer vos sessions, et consulter et déconnecter les applications connectées à votre compte. Votre mot de passe reste nécessaire pour modifier votre adresse e-mail, votre mot de passe ou votre authentification à deux facteurs."
+"consent.scope.authserver_manage_account.description" = "Gérer votre compte pour vous : modifier votre profil, votre téléphone, votre adresse et votre photo, consulter et fermer vos sessions, consulter et oublier vos navigateurs mémorisés, et consulter et déconnecter les applications connectées à votre compte. Votre mot de passe reste nécessaire pour modifier votre adresse e-mail, votre mot de passe ou votre authentification à deux facteurs."
 
 # --- Logout confirmation (auth/logout) --------------------------------------
 
@@ -1813,8 +1813,8 @@
 "adminconsole.admin_roles.new.preset.empty" = "Rôle vide"
 "adminconsole.admin_roles.new.preset.empty_hint" = "Aucune permission initiale. Ajoutez-les dans l’onglet Permissions."
 "adminconsole.admin_roles.new.preset.user_support" = "Support utilisateur"
-"adminconsole.admin_roles.new.preset.user_support_hint" = "Rechercher des utilisateurs, réinitialiser les mots de passe, supprimer l’authentification à deux facteurs, terminer les sessions et activer ou désactiver les comptes."
-"adminconsole.admin_roles.new.preset.user_support_description" = "Aider avec les mots de passe, l’authentification à deux facteurs et les sessions."
+"adminconsole.admin_roles.new.preset.user_support_hint" = "Rechercher des utilisateurs, réinitialiser les mots de passe, supprimer l’authentification à deux facteurs, terminer les sessions, oublier les navigateurs mémorisés et activer ou désactiver les comptes."
+"adminconsole.admin_roles.new.preset.user_support_description" = "Aider avec mots de passe, authentification à deux facteurs, sessions et navigateurs mémorisés."
 "adminconsole.admin_roles.new.preset.access_manager" = "Gestionnaire d’accès"
 "adminconsole.admin_roles.new.preset.access_manager_hint" = "Consulter les utilisateurs, attribuer des permissions d’application et des rôles aux utilisateurs et aux groupes sans clients, et gérer l’appartenance des utilisateurs aux groupes."
 "adminconsole.admin_roles.new.preset.access_manager_description" = "Consulter les utilisateurs, attribuer permissions et rôles et gérer les utilisateurs des groupes."

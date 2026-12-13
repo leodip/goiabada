@@ -135,6 +135,9 @@ var adminMethodAbilities = map[string][]abilities.Ability{
 	"GetPermissionHolders":                {abilities.PermissionsHoldersRead},
 	"SearchUsersWithPermissionAnnotation": {abilities.UsersFind, abilities.UsersAccessRead},
 
+	// remembered_browsers.go
+	"GetUserRememberedBrowsersByUserID": {abilities.UsersSessionsRead},
+
 	// resources.go
 	"GetAllResources": {abilities.ResourcesRead},
 	"CreateResource":  {abilities.ResourcesWrite},

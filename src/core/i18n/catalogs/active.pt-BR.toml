@@ -197,7 +197,7 @@
 "consent.scope.roles.description" = "Quaisquer funções que você tenha e que este aplicativo tenha permissão para ver"
 "consent.scope.offline_access.description" = "Manter o acesso enquanto você estiver ausente, sem pedir de novo"
 "consent.scope.permission_template" = "Permissão {{.permission}} no recurso {{.resource}}"
-"consent.scope.authserver_manage_account.description" = "Gerenciar sua conta por você: alterar seu perfil, telefone, endereço e foto, ver e encerrar suas sessões, e ver e desconectar os aplicativos conectados à sua conta. Alterar seu e-mail, senha ou autenticação de dois fatores ainda exige sua senha."
+"consent.scope.authserver_manage_account.description" = "Gerenciar sua conta por você: alterar seu perfil, telefone, endereço e foto, ver e encerrar suas sessões, ver e esquecer seus navegadores lembrados, e ver e desconectar os aplicativos conectados à sua conta. Alterar seu e-mail, senha ou autenticação de dois fatores ainda exige sua senha."
 
 # --- Confirmação de logout (auth/logout) -------------------------------------
 
@@ -1752,8 +1752,8 @@
 "adminconsole.admin_roles.new.preset.empty" = "Função vazia"
 "adminconsole.admin_roles.new.preset.empty_hint" = "Sem permissões iniciais. Adicione-as na aba Permissões."
 "adminconsole.admin_roles.new.preset.user_support" = "Suporte a usuários"
-"adminconsole.admin_roles.new.preset.user_support_hint" = "Localizar usuários, redefinir senhas, remover a autenticação de dois fatores, encerrar sessões e ativar ou desativar contas."
-"adminconsole.admin_roles.new.preset.user_support_description" = "Ajudar usuários com senhas, autenticação de dois fatores e sessões."
+"adminconsole.admin_roles.new.preset.user_support_hint" = "Localizar usuários, redefinir senhas, remover a autenticação de dois fatores, encerrar sessões, esquecer navegadores lembrados e ativar ou desativar contas."
+"adminconsole.admin_roles.new.preset.user_support_description" = "Ajudar usuários com senhas, autenticação de dois fatores, sessões e navegadores lembrados."
 "adminconsole.admin_roles.new.preset.access_manager" = "Gestor de acesso"
 "adminconsole.admin_roles.new.preset.access_manager_hint" = "Ler usuários, conceder permissões de aplicativos e funções a usuários e a grupos sem clientes, e gerenciar a participação de usuários em grupos."
 "adminconsole.admin_roles.new.preset.access_manager_description" = "Ler usuários, conceder permissões e funções e gerenciar usuários em grupos."

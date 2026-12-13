@@ -196,7 +196,7 @@
 "consent.scope.roles.description" = "Any roles you have that this application is allowed to see"
 "consent.scope.offline_access.description" = "Keep access while you're away, without asking you again"
 "consent.scope.permission_template" = "Permission {{.permission}} on resource {{.resource}}"
-"consent.scope.authserver_manage_account.description" = "Manage your account for you: change your profile, phone, address and picture, see and sign out your sessions, and see and disconnect the applications connected to your account. Changing your email, password or two-factor authentication still needs your password."
+"consent.scope.authserver_manage_account.description" = "Manage your account for you: change your profile, phone, address and picture, see and sign out your sessions, view and forget your remembered browsers, and see and disconnect the applications connected to your account. Changing your email, password or two-factor authentication still needs your password."
 
 # --- Logout confirmation (auth/logout) --------------------------------------
 
@@ -1810,8 +1810,8 @@
 "adminconsole.admin_roles.new.preset.empty" = "Empty role"
 "adminconsole.admin_roles.new.preset.empty_hint" = "No initial permissions. Add them on the Permissions tab."
 "adminconsole.admin_roles.new.preset.user_support" = "User support"
-"adminconsole.admin_roles.new.preset.user_support_hint" = "Find users, reset passwords, remove two-factor authentication, end sessions, and enable or disable accounts."
-"adminconsole.admin_roles.new.preset.user_support_description" = "Help users with passwords, two-factor authentication and sessions."
+"adminconsole.admin_roles.new.preset.user_support_hint" = "Find users, reset passwords, remove two-factor authentication, end sessions, forget remembered browsers, and enable or disable accounts."
+"adminconsole.admin_roles.new.preset.user_support_description" = "Help users with passwords, two-factor authentication, sessions and remembered browsers."
 "adminconsole.admin_roles.new.preset.access_manager" = "Access manager"
 "adminconsole.admin_roles.new.preset.access_manager_hint" = "Read users, grant application permissions and roles to users and to groups without clients, and manage user group membership."
 "adminconsole.admin_roles.new.preset.access_manager_description" = "Read users, grant permissions and roles, and manage user group membership."

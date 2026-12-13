@@ -53,14 +53,17 @@ type listTxDatabase interface {
 // ListRequest names the owner, optional settings row lock, explicit policy, and clock for listing
 // active remembered browsers. When SettingsID > 0, ListActiveEntries and ListActiveEntriesTx lock
 // that settings row and derive and validate the policy from it rather than using req.Policy; when
-// SettingsID == 0, req.Policy is validated and used directly. Now is sampled once per attempt
-// after GetRememberedBrowsersByUserIDForUpdate returns so entries expiring during a lock wait are
-// never reported as active (#1169 decision 7).
+// SettingsID == 0, req.Policy is validated and used directly. When RequireOwner is true, a missing
+// locked user row fails with ErrOwnerNotFound even if the remembered-browser policy is disabled.
+// Now is sampled once per attempt after GetRememberedBrowsersByUserIDForUpdate returns so entries
+// expiring during a lock wait are never reported as active (#1169 decision 7, #1170 decisions 2
+// and 6).
 type ListRequest struct {
-	UserID     int64
-	SettingsID int64
-	Policy     Policy
-	Now        func() time.Time
+	UserID       int64
+	SettingsID   int64
+	Policy       Policy
+	RequireOwner bool
+	Now          func() time.Time
 }
 
 func (r ListRequest) validate() error {
@@ -132,13 +135,19 @@ func ListActiveEntriesTx(ctx context.Context, db listDatabase, tx *sql.Tx, req L
 		return nil, err
 	}
 	policy := req.Policy
-	if req.SettingsID == 0 && !policy.Enabled {
+	if req.SettingsID == 0 && !policy.Enabled && !req.RequireOwner {
 		return []ActiveEntry{}, nil
 	}
 
 	user, err := db.GetUserByIDForUpdate(ctx, tx, req.UserID)
 	if err != nil {
 		return nil, err
+	}
+	if user == nil && req.RequireOwner {
+		return nil, errs.WithStack(ErrOwnerNotFound)
+	}
+	if req.SettingsID == 0 && !policy.Enabled {
+		return []ActiveEntry{}, nil
 	}
 	if req.SettingsID > 0 {
 		settings, settingsErr := db.GetSettingsByIDForShare(ctx, tx, req.SettingsID)
@@ -185,7 +194,7 @@ func ListActiveEntries(ctx context.Context, db listTxDatabase, req ListRequest) 
 	if err := req.validate(); err != nil {
 		return nil, err
 	}
-	if req.SettingsID == 0 && !req.Policy.Enabled {
+	if req.SettingsID == 0 && !req.Policy.Enabled && !req.RequireOwner {
 		return []ActiveEntry{}, nil
 	}
 

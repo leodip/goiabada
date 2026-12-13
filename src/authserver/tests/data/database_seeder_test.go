@@ -41,10 +41,11 @@ func migratedIsolatedDB(t *testing.T) *isolatedDB {
 
 // authServerPermissionDescriptions is the full set of eighteen built-in permissions on the
 // authserver resource and their seeded descriptions: the boundary descriptions from #402
-// (migration 000058), the eleven narrower administrative permissions from #1126, and the updated
-// manage-settings wording from #1122 (migration 000109). Both the seed test and the #1126
-// migration test read this table so the two cannot drift; boundaryDescriptions000058 stays as the
-// historical record of what 000058 wrote.
+// (migration 000058), the eleven narrower administrative permissions from #1126, the updated
+// manage-settings wording from #1122 (migration 000109), and the updated read-users and
+// support-users wording from #1170 (migration 000112). Both the seed test and the #1126
+// migration-to-head tests read this table so fresh installations and upgrades cannot drift;
+// boundaryDescriptions000058 stays as the historical record of what 000058 wrote.
 var authServerPermissionDescriptions = map[string]string{
 	"manage-account":         "View and update user account data for the current user",
 	"manage":                 "Full administration, including administrators and administrative permissions",
@@ -53,11 +54,11 @@ var authServerPermissionDescriptions = map[string]string{
 	"manage-clients":         "Manage OAuth2 clients that are not administrators",
 	"manage-settings":        "Manage system settings and signing keys, except email, audit logging and new-user defaults",
 	"browser-sessions":       "Read and write admin console browser sessions",
-	"read-users":             "Read users, groups, memberships, attributes, sessions and consents",
+	"read-users":             "Read users, groups, memberships, attributes, sessions, remembered browsers and consents",
 	"read-clients":           "Read clients, without their secrets",
 	"read-settings":          "Read settings, brands, legal documents, resources and permissions, and signing keys' public parts",
 	"read-audit-log":         "Read the audit log",
-	"support-users":          "Find users, set new passwords, remove two-factor, end sessions, and enable and disable users",
+	"support-users":          "Find, enable or disable users, set passwords, remove two-factor, end sessions and forget browsers",
 	"grant-permissions":      "Give and take away non-administrative permissions and roles of users and groups, and users in groups",
 	"manage-branding":        "Manage brands, their themes and assets, except the fields only authserver:manage changes",
 	"manage-legal-documents": "Manage legal documents",

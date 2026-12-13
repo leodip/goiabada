@@ -168,7 +168,7 @@ Turn **Ask users for consent** on when users should approve what a client can ac
 
 You usually don't need it for your own clients. Turn it on for third-party ones, so users can see who's asking for their data. Users see the consent screen anyway when a client asks for `offline_access` or sends `prompt=consent`.
 
-They also see it when a client asks for `authserver:manage-account`, unless they've approved that scope for the client before and it has **Remember consent** on. That scope lets a client call the [Account API](/reference/api/scopes/#the-account-api-scope) for the user: change their profile, end their sessions and disconnect their applications. Every user holds it, so without the screen any client could get it for whoever is signed in. The admin console's own client is the one exception: it signs users in without the screen, so their **Account** pages work as they always do.
+They also see it when a client asks for `authserver:manage-account`, unless they've approved that scope for the client before and it has **Remember consent** on. That scope lets a client call the [Account API](/reference/api/scopes/#the-account-api-scope) for the user: change their profile, end their sessions, view and forget their remembered browsers and disconnect their applications. Every user holds it, so without the screen any client could get it for whoever is signed in. The admin console's own client is the one exception: it signs users in without the screen, so their **Account** pages work as they always do.
 
 Clients you create start with consent off. Clients that register themselves start with it on, since nobody has reviewed them yet.
 

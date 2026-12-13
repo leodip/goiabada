@@ -92,6 +92,44 @@ func TestListActiveEntries_ValidationAndDisabledPolicy(t *testing.T) {
 		assert.NotNil(t, entriesOwned)
 		assert.Empty(t, entriesOwned)
 	})
+
+	t.Run("RequireOwner returns ErrOwnerNotFound for missing user even when policy is disabled", func(t *testing.T) {
+		t.Parallel()
+		dbDisabled := datamocks.NewDatabase(t)
+		dbDisabled.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(404)).Return(nil, nil).Once()
+		_, err := ListActiveEntriesTx(ctx, dbDisabled, tx, ListRequest{
+			UserID:       404,
+			Policy:       Policy{Enabled: false, LifetimeDays: 30},
+			RequireOwner: true,
+			Now:          now,
+		})
+		require.ErrorIs(t, err, ErrOwnerNotFound)
+
+		dbLockedSettings := datamocks.NewDatabase(t)
+		txOwned := new(sql.Tx)
+		datamocks.ExpectRunInTransaction(dbLockedSettings, txOwned)
+		dbLockedSettings.EXPECT().GetUserByIDForUpdate(ctx, txOwned, int64(404)).Return(nil, nil).Once()
+		_, err = ListActiveEntries(ctx, dbLockedSettings, ListRequest{
+			UserID:       404,
+			SettingsID:   1,
+			RequireOwner: true,
+			Now:          now,
+		})
+		require.ErrorIs(t, err, ErrOwnerNotFound)
+
+		// Existing user under disabled policy with RequireOwner still returns empty slice.
+		dbExisting := datamocks.NewDatabase(t)
+		dbExisting.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(7)).Return(testEligibleUser(7), nil).Once()
+		entries, err := ListActiveEntriesTx(ctx, dbExisting, tx, ListRequest{
+			UserID:       7,
+			Policy:       Policy{Enabled: false, LifetimeDays: 30},
+			RequireOwner: true,
+			Now:          now,
+		})
+		require.NoError(t, err)
+		assert.NotNil(t, entries)
+		assert.Empty(t, entries)
+	})
 }
 
 func TestListActiveEntriesTx_LockOrderIneligibleUserAndRetryIsolation(t *testing.T) {

@@ -230,7 +230,7 @@
 "consent.scope.roles.description" = "Role, które posiadasz i które ta aplikacja może zobaczyć"
 "consent.scope.offline_access.description" = "Utrzymywanie dostępu pod twoją nieobecność, bez ponownego pytania"
 "consent.scope.permission_template" = "Uprawnienie {{.permission}} do zasobu {{.resource}}"
-"consent.scope.authserver_manage_account.description" = "Zarządzanie twoim kontem w twoim imieniu: zmiana profilu, telefonu, adresu i zdjęcia, przeglądanie i wylogowywanie sesji oraz przeglądanie i odłączanie aplikacji połączonych z twoim kontem. Zmiana adresu e-mail, hasła lub uwierzytelniania dwuskładnikowego nadal wymaga twojego hasła."
+"consent.scope.authserver_manage_account.description" = "Zarządzanie twoim kontem w twoim imieniu: zmiana profilu, telefonu, adresu i zdjęcia, przeglądanie i wylogowywanie sesji, przeglądanie i usuwanie zapamiętanych przeglądarek oraz przeglądanie i odłączanie aplikacji połączonych z twoim kontem. Zmiana adresu e-mail, hasła lub uwierzytelniania dwuskładnikowego nadal wymaga twojego hasła."
 
 # --- Logout confirmation (auth/logout) --------------------------------------
 
@@ -1848,8 +1848,8 @@
 "adminconsole.admin_roles.new.preset.empty" = "Pusta rola"
 "adminconsole.admin_roles.new.preset.empty_hint" = "Bez początkowych uprawnień. Dodaj je w zakładce Uprawnienia."
 "adminconsole.admin_roles.new.preset.user_support" = "Wsparcie użytkowników"
-"adminconsole.admin_roles.new.preset.user_support_hint" = "Wyszukiwanie użytkowników, resetowanie haseł, usuwanie uwierzytelniania dwuskładnikowego, kończenie sesji oraz włączanie i wyłączanie kont."
-"adminconsole.admin_roles.new.preset.user_support_description" = "Pomoc użytkownikom z hasłami, uwierzytelnianiem dwuskładnikowym i sesjami."
+"adminconsole.admin_roles.new.preset.user_support_hint" = "Wyszukiwanie użytkowników, resetowanie haseł, usuwanie uwierzytelniania dwuskładnikowego, kończenie sesji, zapominanie zapamiętanych przeglądarek oraz włączanie i wyłączanie kont."
+"adminconsole.admin_roles.new.preset.user_support_description" = "Pomoc z hasłami, uwierzytelnianiem dwuskładnikowym, sesjami i zapamiętanymi przeglądarkami."
 "adminconsole.admin_roles.new.preset.access_manager" = "Menedżer dostępu"
 "adminconsole.admin_roles.new.preset.access_manager_hint" = "Odczyt użytkowników, przyznawanie uprawnień aplikacji i ról użytkownikom oraz grupom bez klientów, a także zarządzanie członkostwem użytkowników w grupach."
 "adminconsole.admin_roles.new.preset.access_manager_description" = "Odczyt użytkowników, przyznawanie uprawnień i ról oraz zarządzanie użytkownikami w grupach."

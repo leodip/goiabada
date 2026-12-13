@@ -243,6 +243,13 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 		allEleven: true,
 	},
 
+	// User remembered browsers
+	{
+		route:     "GET /api/v1/admin/users/{id}/remembered-browsers",
+		alone:     []string{scopeTableAdminRead, scopeTableManageUsers, scopeTableManage, scopeTableReadUsers, scopeTableSupportUsers},
+		allEleven: true,
+	},
+
 	// User consents
 	{
 		route:     "GET /api/v1/admin/users/{id}/consents",

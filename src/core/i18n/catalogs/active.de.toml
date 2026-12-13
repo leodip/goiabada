@@ -198,7 +198,7 @@
 "consent.scope.roles.description" = "Alle Rollen, die Sie haben und die diese Anwendung sehen darf"
 "consent.scope.offline_access.description" = "Den Zugriff auch in Ihrer Abwesenheit behalten, ohne Sie erneut zu fragen"
 "consent.scope.permission_template" = "Berechtigung {{.permission}} für Ressource {{.resource}}"
-"consent.scope.authserver_manage_account.description" = "Ihr Konto für Sie verwalten: Profil, Telefonnummer, Adresse und Bild ändern, Ihre Sitzungen anzeigen und beenden sowie die mit Ihrem Konto verbundenen Anwendungen anzeigen und trennen. Änderungen an Ihrer E-Mail-Adresse, Ihrem Passwort oder Ihrer Zwei-Faktor-Authentifizierung erfordern weiterhin Ihr Passwort."
+"consent.scope.authserver_manage_account.description" = "Ihr Konto für Sie verwalten: Profil, Telefonnummer, Adresse und Bild ändern, Ihre Sitzungen anzeigen und beenden, Ihre gemerkten Browser anzeigen und vergessen sowie die mit Ihrem Konto verbundenen Anwendungen anzeigen und trennen. Änderungen an Ihrer E-Mail-Adresse, Ihrem Passwort oder Ihrer Zwei-Faktor-Authentifizierung erfordern weiterhin Ihr Passwort."
 
 # --- Logout confirmation (auth/logout) --------------------------------------
 
@@ -1812,8 +1812,8 @@
 "adminconsole.admin_roles.new.preset.empty" = "Leere Rolle"
 "adminconsole.admin_roles.new.preset.empty_hint" = "Keine anfänglichen Berechtigungen. Fügen Sie sie auf dem Tab Berechtigungen hinzu."
 "adminconsole.admin_roles.new.preset.user_support" = "Benutzersupport"
-"adminconsole.admin_roles.new.preset.user_support_hint" = "Benutzer suchen, Passwörter zurücksetzen, Zwei-Faktor-Authentifizierung entfernen, Sitzungen beenden und Konten aktivieren oder deaktivieren."
-"adminconsole.admin_roles.new.preset.user_support_description" = "Benutzern bei Passwörtern, Zwei-Faktor-Authentifizierung und Sitzungen helfen."
+"adminconsole.admin_roles.new.preset.user_support_hint" = "Benutzer suchen, Passwörter zurücksetzen, Zwei-Faktor-Authentifizierung entfernen, Sitzungen beenden, gemerkte Browser vergessen und Konten aktivieren oder deaktivieren."
+"adminconsole.admin_roles.new.preset.user_support_description" = "Benutzern bei Passwörtern, Zwei-Faktor-Authentifizierung, Sitzungen und gemerkten Browsern helfen."
 "adminconsole.admin_roles.new.preset.access_manager" = "Zugriffsverwaltung"
 "adminconsole.admin_roles.new.preset.access_manager_hint" = "Benutzer lesen, Anwendungsberechtigungen und Rollen an Benutzer und an Gruppen ohne Clients vergeben und Benutzermitgliedschaften in Gruppen verwalten."
 "adminconsole.admin_roles.new.preset.access_manager_description" = "Benutzer lesen, Berechtigungen und Rollen vergeben, Benutzergruppenmitgliedschaft verwalten."

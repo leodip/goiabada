@@ -211,7 +211,7 @@
 "consent.scope.roles.description" = "あなたが持つロールのうち、このアプリケーションに閲覧が許可されているもの"
 "consent.scope.offline_access.description" = "あなたが利用していない間も、再確認せずにアクセスを維持"
 "consent.scope.permission_template" = "リソース {{.resource}} に対する権限 {{.permission}}"
-"consent.scope.authserver_manage_account.description" = "あなたに代わってアカウントを管理：プロフィール、電話番号、住所、画像の変更、セッションの確認とログアウト、アカウントに接続されたアプリケーションの確認と接続解除。メールアドレス、パスワード、二要素認証の変更には、引き続きパスワードが必要です。"
+"consent.scope.authserver_manage_account.description" = "あなたに代わってアカウントを管理：プロフィール、電話番号、住所、画像の変更、セッションの確認とログアウト、記憶されたブラウザーの確認と忘却、アカウントに接続されたアプリケーションの確認と接続解除。メールアドレス、パスワード、二要素認証の変更には、引き続きパスワードが必要です。"
 
 # --- Logout confirmation (auth/logout) --------------------------------------
 
@@ -1822,8 +1822,8 @@
 "adminconsole.admin_roles.new.preset.empty" = "空のロール"
 "adminconsole.admin_roles.new.preset.empty_hint" = "初期権限はありません。権限タブで追加してください。"
 "adminconsole.admin_roles.new.preset.user_support" = "ユーザーサポート"
-"adminconsole.admin_roles.new.preset.user_support_hint" = "ユーザーの検索、パスワードのリセット、二要素認証の解除、セッションの終了、アカウントの有効化・無効化を行います。"
-"adminconsole.admin_roles.new.preset.user_support_description" = "パスワード、二要素認証、セッションでユーザーを支援します。"
+"adminconsole.admin_roles.new.preset.user_support_hint" = "ユーザーの検索、パスワードのリセット、二要素認証の解除、セッションの終了、記憶されたブラウザーの忘却、アカウントの有効化・無効化を行います。"
+"adminconsole.admin_roles.new.preset.user_support_description" = "パスワード、二要素認証、セッション、記憶されたブラウザーでユーザーを支援します。"
 "adminconsole.admin_roles.new.preset.access_manager" = "アクセス管理者"
 "adminconsole.admin_roles.new.preset.access_manager_hint" = "ユーザーの閲覧、ユーザーやクライアントを含まないグループへのアプリケーション権限とロールの付与、ユーザーのグループ所属管理を行います。"
 "adminconsole.admin_roles.new.preset.access_manager_description" = "ユーザーの閲覧、権限とロールの付与、ユーザーのグループ所属管理を行います。"

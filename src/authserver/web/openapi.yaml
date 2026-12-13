@@ -1128,6 +1128,45 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/admin/users/{id}/remembered-browsers:
+    get:
+      tags: [User Sessions]
+      summary: List user remembered browsers
+      description: |
+        Get the user's currently active remembered browsers, ordered by creation time descending
+        and then internal entry order descending. Entries that are expired, capped past the
+        current deployment lifetime, or invalidated by a disabled policy, disabled account, missing
+        or locked-out authenticator, or credential change are left out. Individual client settings
+        do not hide entries here.
+
+        Each item carries only its opaque `managementId`, approximate browser and OS labels,
+        `createdAt`, nullable `lastUsedAt` (`null` when never used), and effective `expiresAt` in
+        UTC RFC 3339 format. No secret, digest, raw user agent, internal numeric key, or session
+        link is returned.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-users`,
+        `authserver:manage`, `authserver:read-users`, or `authserver:support-users`.
+      operationId: getUserRememberedBrowsers
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+      responses:
+        '200':
+          description: Active remembered browsers
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetRememberedBrowsersResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v1/admin/user-sessions/{id}:
     get:
       tags: [User Sessions]
@@ -8272,6 +8311,40 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/account/remembered-browsers:
+    get:
+      tags: [Account]
+      summary: List own remembered browsers
+      description: |
+        Get the authenticated user's currently active remembered browsers, ordered by creation time
+        descending and then internal entry order descending. Entries that are expired, capped past
+        the current deployment lifetime, or invalidated by a disabled policy, disabled account,
+        missing or locked-out authenticator, or credential change are left out. Individual client
+        settings do not hide entries here.
+
+        Each item carries only its opaque `managementId`, approximate browser and OS labels,
+        `createdAt`, nullable `lastUsedAt` (`null` when never used), and effective `expiresAt` in
+        UTC RFC 3339 format. No secret, digest, raw user agent, internal numeric key, or session
+        link is returned.
+
+        Requires a user-bound token with `authserver:manage-account`.
+      operationId: getAccountRememberedBrowsers
+      responses:
+        '200':
+          description: Active remembered browsers
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetRememberedBrowsersResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v1/account/sessions:
     get:
       tags: [Account]
@@ -9862,6 +9935,57 @@ components:
             $ref: '#/components/schemas/UserSessionDetailResponse'
       required:
         - sessions
+
+    RememberedBrowserResponse:
+      description: |
+        One currently active remembered browser returned by the Account and Admin list endpoints.
+        Exposes only the opaque management handle, approximate display labels, and UTC timestamps;
+        never exposes an internal numeric key, generation counter, session link, raw user agent,
+        secret, or digest.
+      type: object
+      properties:
+        managementId:
+          type: string
+          description: Opaque 32-character lowercase hexadecimal management identifier for forgetting this browser.
+          example: 0123456789abcdef0123456789abcdef
+        browserName:
+          type: string
+          description: Approximate browser label captured when the browser was remembered.
+          example: Chrome 131
+        browserOS:
+          type: string
+          description: Approximate operating system label captured when the browser was remembered.
+          example: macOS
+        createdAt:
+          type: string
+          format: date-time
+          description: UTC RFC 3339 instant when the browser was remembered.
+        lastUsedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: UTC RFC 3339 instant when the browser was last used to skip a one-time code, or null if never used.
+        expiresAt:
+          type: string
+          format: date-time
+          description: Effective UTC RFC 3339 expiry instant, capped by the current deployment policy lifetime.
+      required:
+        - managementId
+        - browserName
+        - browserOS
+        - createdAt
+        - lastUsedAt
+        - expiresAt
+
+    GetRememberedBrowsersResponse:
+      type: object
+      properties:
+        rememberedBrowsers:
+          type: array
+          items:
+            $ref: '#/components/schemas/RememberedBrowserResponse'
+      required:
+        - rememberedBrowsers
 
     SessionOwnerResponse:
       description: |

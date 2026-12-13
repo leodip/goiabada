@@ -1301,6 +1301,36 @@ func wireCharacterization() []wireCase {
 			successStatus: 200, reply: `{}`,
 		},
 
+		// --- remembered_browsers.go -------------------------------------------------------
+		{
+			name: "GetUserRememberedBrowsersByUserID",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				got, err := c.GetUserRememberedBrowsersByUserID(ctx, charAccessToken, 42)
+				if err != nil {
+					return nil, err
+				}
+				return got[0].ManagementID, nil
+			},
+			verb: "GET", path: "/api/v1/admin/users/42/remembered-browsers", contentType: charJSON,
+			successStatus: 200,
+			reply:         `{"rememberedBrowsers":[{"managementId":"0123456789abcdef0123456789abcdef"}]}`,
+			want:          "0123456789abcdef0123456789abcdef",
+		},
+		{
+			name: "GetAccountRememberedBrowsers",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				got, err := c.GetAccountRememberedBrowsers(ctx, charAccessToken)
+				if err != nil {
+					return nil, err
+				}
+				return got[0].ManagementID, nil
+			},
+			verb: "GET", path: "/api/v1/account/remembered-browsers", contentType: charJSON,
+			successStatus: 200,
+			reply:         `{"rememberedBrowsers":[{"managementId":"fedcba9876543210fedcba9876543210"}]}`,
+			want:          "fedcba9876543210fedcba9876543210",
+		},
+
 		// --- sessions.go ------------------------------------------------------------------
 		{
 			name: "GetUserSessionsByUserID",

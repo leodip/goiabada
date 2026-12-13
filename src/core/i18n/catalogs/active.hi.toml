@@ -246,7 +246,7 @@
 "consent.scope.roles.description" = "आपके पास मौजूद वे रोल जिन्हें यह ऐप्लिकेशन देख सकता है"
 "consent.scope.offline_access.description" = "आपकी अनुपस्थिति में भी, आपसे दोबारा पूछे बिना, पहुंच बनाए रखना"
 "consent.scope.permission_template" = "संसाधन {{.resource}} पर अनुमति {{.permission}}"
-"consent.scope.authserver_manage_account.description" = "आपकी ओर से आपका खाता मैनेज करना: आपकी प्रोफ़ाइल, फ़ोन, पता और फ़ोटो बदलना, आपके सेशन देखना और उनसे लॉग आउट करना, और आपके खाते से जुड़े ऐप्लिकेशन देखना और उन्हें डिस्कनेक्ट करना। ईमेल, पासवर्ड या टू-फ़ैक्टर ऑथेंटिकेशन बदलने के लिए अब भी आपका पासवर्ड ज़रूरी है।"
+"consent.scope.authserver_manage_account.description" = "आपकी ओर से आपका खाता मैनेज करना: आपकी प्रोफ़ाइल, फ़ोन, पता और फ़ोटो बदलना, आपके सेशन देखना और उनसे लॉग आउट करना, आपके याद रखे गए ब्राउज़र देखना और उन्हें भूलना, और आपके खाते से जुड़े ऐप्लिकेशन देखना और उन्हें डिस्कनेक्ट करना। ईमेल, पासवर्ड या टू-फ़ैक्टर ऑथेंटिकेशन बदलने के लिए अब भी आपका पासवर्ड ज़रूरी है।"
 
 # --- Logout confirmation (auth/logout) --------------------------------------
 
@@ -1860,8 +1860,8 @@
 "adminconsole.admin_roles.new.preset.empty" = "खाली रोल"
 "adminconsole.admin_roles.new.preset.empty_hint" = "कोई शुरुआती अनुमति नहीं। उन्हें अनुमतियां टैब से जोड़ें।"
 "adminconsole.admin_roles.new.preset.user_support" = "उपयोगकर्ता सहायता"
-"adminconsole.admin_roles.new.preset.user_support_hint" = "उपयोगकर्ता खोजें, पासवर्ड रीसेट करें, टू-फ़ैक्टर ऑथेंटिकेशन हटाएं, सेशन समाप्त करें और खाते चालू या बंद करें।"
-"adminconsole.admin_roles.new.preset.user_support_description" = "पासवर्ड, टू-फ़ैक्टर ऑथेंटिकेशन और सेशन में उपयोगकर्ताओं की सहायता।"
+"adminconsole.admin_roles.new.preset.user_support_hint" = "उपयोगकर्ता खोजें, पासवर्ड रीसेट करें, टू-फ़ैक्टर ऑथेंटिकेशन हटाएं, सेशन समाप्त करें, याद रखे गए ब्राउज़र भूलें और खाते चालू या बंद करें।"
+"adminconsole.admin_roles.new.preset.user_support_description" = "पासवर्ड, टू-फ़ैक्टर ऑथेंटिकेशन, सेशन और याद रखे गए ब्राउज़र में उपयोगकर्ताओं की सहायता।"
 "adminconsole.admin_roles.new.preset.access_manager" = "एक्सेस प्रबंधक"
 "adminconsole.admin_roles.new.preset.access_manager_hint" = "उपयोगकर्ता पढ़ें, उपयोगकर्ताओं और बिना क्लाइंट वाले ग्रुप को ऐप्लिकेशन अनुमतियां और रोल दें, और उपयोगकर्ताओं की ग्रुप सदस्यता प्रबंधित करें।"
 "adminconsole.admin_roles.new.preset.access_manager_description" = "उपयोगकर्ता पढ़ें, अनुमतियां और रोल दें, और उपयोगकर्ता ग्रुप सदस्यता प्रबंधित करें।"

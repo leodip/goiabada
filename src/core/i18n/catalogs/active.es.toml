@@ -198,7 +198,7 @@
 "consent.scope.roles.description" = "Los roles que tengas y que esta aplicación tenga permiso para ver"
 "consent.scope.offline_access.description" = "Mantener el acceso cuando no estés, sin volver a preguntarte"
 "consent.scope.permission_template" = "Permiso {{.permission}} sobre el recurso {{.resource}}"
-"consent.scope.authserver_manage_account.description" = "Gestionar tu cuenta por ti: cambiar tu perfil, teléfono, dirección y foto, ver y cerrar tus sesiones, y ver y desconectar las aplicaciones conectadas a tu cuenta. Para cambiar tu correo electrónico, contraseña o autenticación de dos factores seguirá haciendo falta tu contraseña."
+"consent.scope.authserver_manage_account.description" = "Gestionar tu cuenta por ti: cambiar tu perfil, teléfono, dirección y foto, ver y cerrar tus sesiones, ver y olvidar tus navegadores recordados, y ver y desconectar las aplicaciones conectadas a tu cuenta. Para cambiar tu correo electrónico, contraseña o autenticación de dos factores seguirá haciendo falta tu contraseña."
 
 # --- Logout confirmation (auth/logout) --------------------------------------
 
@@ -1812,8 +1812,8 @@
 "adminconsole.admin_roles.new.preset.empty" = "Rol vacío"
 "adminconsole.admin_roles.new.preset.empty_hint" = "Sin permisos iniciales. Añádelos en la pestaña Permisos."
 "adminconsole.admin_roles.new.preset.user_support" = "Soporte de usuarios"
-"adminconsole.admin_roles.new.preset.user_support_hint" = "Buscar usuarios, restablecer contraseñas, quitar la autenticación de dos factores, cerrar sesiones y activar o desactivar cuentas."
-"adminconsole.admin_roles.new.preset.user_support_description" = "Ayudar a usuarios con contraseñas, autenticación de dos factores y sesiones."
+"adminconsole.admin_roles.new.preset.user_support_hint" = "Buscar usuarios, restablecer contraseñas, quitar la autenticación de dos factores, cerrar sesiones, olvidar navegadores recordados y activar o desactivar cuentas."
+"adminconsole.admin_roles.new.preset.user_support_description" = "Ayudar con contraseñas, autenticación de dos factores, sesiones y navegadores recordados."
 "adminconsole.admin_roles.new.preset.access_manager" = "Gestión de acceso"
 "adminconsole.admin_roles.new.preset.access_manager_hint" = "Leer usuarios, otorgar permisos de aplicaciones y roles a usuarios y a grupos sin clientes, y gestionar la pertenencia de usuarios a grupos."
 "adminconsole.admin_roles.new.preset.access_manager_description" = "Leer usuarios, otorgar permisos y roles, y gestionar usuarios en grupos."
