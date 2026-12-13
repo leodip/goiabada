@@ -1589,7 +1589,9 @@ have plain names, which section 2.2.2 allows.
     never `max_age`, which would replace the session past the window (#782, #1171 decision 5). The
     ordinary sign-in omits `prompt`, `acr_values`, and `ExpectedSubject`. On return,
     `HandleAuthCallbackPost` rejects a missing or different verified subject with a localized 400
-    refusal leaving the console session untouched, clears confirmation drafts on completion, and
+    refusal leaving the console session untouched, keeps unrelated role-permission confirmation
+    drafts only when the prior session verifies as the same subject (clearing them otherwise, while
+    `HandlePermissionsConfirmPost` removes the challenged draft by ID before starting step-up), and
     falls back to `/` on any off-origin, unsafe, or oversize destination. A repeated automatic GET
     challenge (`?signed_in_again=1` already present) stops redirecting and renders a visible manual
     retry page. A step-up refusal that reaches `HandleAPIError`, `HandleAPIErrorWithCallback` or

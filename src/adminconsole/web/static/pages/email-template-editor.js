@@ -7,9 +7,10 @@
 //
 // The page has the console's one unsaved-changes guard, since another language is one click from the
 // text: while the form holds text that differs from the text as saved, which the page hands over in
-// the emailTemplateSaved data block, choosing another language asks first in the page's
-// discardChanges dialog, and leaving the page any other way lets the browser ask. Saving, or a Reset
-// once its own question is answered, leaves without asking.
+// the emailTemplateSaved data block, choosing another language or following a scripted step-up
+// challenge asks first in the page's discardChanges dialog (confirming suppresses the browser
+// prompt), and leaving the page any other way lets the browser ask. Saving, or a Reset once its own
+// question is answered, leaves without asking.
 
 // insertPlaceholder answers value with written put between start and end, and where the cursor goes
 // after it. ownLine puts it on a line of its own, breaking the line before and after it where it

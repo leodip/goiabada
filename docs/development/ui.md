@@ -594,8 +594,10 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   its row in `emailTemplateGroups` and its two messages. Its editor is one language of one email,
   opened from the list in the built-in language matching the console's catalog, and it is the
   console's one page that asks before discarding text not saved (`email-template-editor.js`):
-  another language asks in its `discardChanges` dialog, and leaving any other way lets the browser
-  ask, unless a save or a confirmed Reset is what leaves. Beside the form, `email-template-preview.js`
+  choosing another language or following a scripted step-up challenge asks first in its
+  `discardChanges` dialog (confirming suppresses the browser prompt), and leaving any other way
+  lets the browser ask, unless a save or a confirmed Reset is what leaves. Beside the form,
+  `email-template-preview.js`
   asks the console's JSON preview for the subject and the plain-text part as the text changes,
   saying a refusal where the preview is and keeping the last good preview; only after an answer
   does it load the email into a sandboxed frame through a hidden form posting the same text to
