@@ -7488,6 +7488,13 @@ paths:
         with either field `null`, or with `lifetimeDays` outside 1 to 90 inclusive (even when
         `enabled` is `false`) is refused with `400`.
 
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
         Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: updateSettingsRememberBrowser
       requestBody:
@@ -7506,7 +7513,7 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/Unauthorized'
+          $ref: '#/components/responses/UnauthorizedStepUp'
         '403':
           $ref: '#/components/responses/Forbidden'
         '500':

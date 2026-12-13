@@ -1049,7 +1049,7 @@ func TestAdminClientConsoleWrites_OmitAllowRememberedBrowser(t *testing.T) {
 				"allowRememberedBrowser":   {"off"},
 			}))
 		rec := httptest.NewRecorder()
-		HandleNewPost(&stubHTTPHelper{}, apiClient, consoleBaseURL).ServeHTTP(rec, req)
+		HandleNewPost(&stubHTTPHelper{}, apiClient, nil, consoleBaseURL).ServeHTTP(rec, req)
 
 		require.Equal(t, http.StatusFound, rec.Code)
 		require.NotNil(t, apiClient.sent)
