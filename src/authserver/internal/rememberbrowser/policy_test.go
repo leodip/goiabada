@@ -1749,6 +1749,7 @@ func TestPurposeAndReason_String(t *testing.T) {
 
 	assert.Equal(t, "unspecified", ReasonUnspecified.String())
 	assert.Equal(t, "allowed", ReasonAllowed.String())
+	assert.Equal(t, "gate_closed", ReasonGateClosed.String())
 	seen := map[string]Reason{}
 	for r := ReasonAllowed; r <= ReasonSessionBindingMismatch; r++ {
 		label := r.String()
@@ -1758,4 +1759,206 @@ func TestPurposeAndReason_String(t *testing.T) {
 		require.Falsef(t, dup, "duplicate reason label %q for %d and %d", label, prev, r)
 		seen[label] = r
 	}
+}
+
+func TestGate_ClosedDefaultAndEnabled(t *testing.T) {
+	t.Parallel()
+
+	purposes := []struct {
+		name  string
+		input func() EvaluationInput
+		want  Decision
+	}{
+		{
+			name:  "offer with saved positive authorization ceiling",
+			input: baseOfferInput,
+			want:  Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 30},
+		},
+		{
+			name:  "create with saved positive ceiling and verified TOTP",
+			input: baseCreateInput,
+			want:  Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 30},
+		},
+		{
+			name:  "new skip with saved positive ceiling and valid entry",
+			input: baseNewSkipInput,
+			want:  Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 0},
+		},
+		{
+			name:  "reuse with existing marked session and matching entry",
+			input: baseReuseInput,
+			want:  Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 0},
+		},
+	}
+
+	var zeroGate Gate
+	closedGate := ClosedGate()
+	enabledGate := EnabledGate()
+
+	assert.False(t, zeroGate.Enabled(), "zero-value Gate must be closed")
+	assert.False(t, closedGate.Enabled(), "ClosedGate must be closed")
+	assert.True(t, enabledGate.Enabled(), "EnabledGate must be open")
+
+	for _, tc := range purposes {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			wantClosed := Decision{Allowed: false, Reason: ReasonGateClosed, LifetimeDays: 0}
+			assert.Equal(t, wantClosed, zeroGate.Evaluate(tc.input()),
+				"zero-value gate must deny %s regardless of saved ceremony or session inputs", tc.name)
+			assert.Equal(t, wantClosed, closedGate.Evaluate(tc.input()),
+				"ClosedGate must deny %s regardless of saved ceremony or session inputs", tc.name)
+			assert.Equal(t, tc.want, enabledGate.Evaluate(tc.input()),
+				"EnabledGate must delegate valid %s to Evaluate", tc.name)
+		})
+	}
+
+	denied := baseOfferInput()
+	denied.Client.AllowRememberedBrowser = false
+	assert.Equal(t, Decision{Allowed: false, Reason: ReasonClientDisallowed, LifetimeDays: 0},
+		enabledGate.Evaluate(denied), "EnabledGate must preserve Evaluate's refusal reasons")
+}
+
+func TestTrustedInputs_DefaultAndCompose(t *testing.T) {
+	t.Parallel()
+
+	var zero TrustedInputs
+	assert.False(t, zero.CookieSecure)
+	assert.False(t, zero.Methods.AllowsPasswordAndTOTP())
+	assert.False(t, zero.ForcedStepUp)
+
+	httpsInputs := DefaultTrustedInputs(true)
+	assert.True(t, httpsInputs.CookieSecure)
+	assert.Equal(t, DefaultMethodAcceptance(), httpsInputs.Methods)
+	assert.False(t, httpsInputs.ForcedStepUp)
+
+	httpInputs := DefaultTrustedInputs(false)
+	assert.False(t, httpInputs.CookieSecure)
+	assert.Equal(t, DefaultMethodAcceptance(), httpInputs.Methods)
+	assert.False(t, httpInputs.ForcedStepUp)
+
+	t.Run("MethodAcceptance.Compose lets either side veto each flag", func(t *testing.T) {
+		t.Parallel()
+		all := DefaultMethodAcceptance()
+		assert.Equal(t, all, all.Compose(all))
+
+		vetoes := []struct {
+			name   string
+			mutate func(*MethodAcceptance)
+		}{
+			{"deployment password", func(m *MethodAcceptance) { m.DeploymentAcceptsPassword = false }},
+			{"deployment TOTP", func(m *MethodAcceptance) { m.DeploymentAcceptsTOTP = false }},
+			{"client password", func(m *MethodAcceptance) { m.ClientAcceptsPassword = false }},
+			{"client TOTP", func(m *MethodAcceptance) { m.ClientAcceptsTOTP = false }},
+		}
+		for _, tc := range vetoes {
+			restricted := DefaultMethodAcceptance()
+			tc.mutate(&restricted)
+			assert.False(t, all.Compose(restricted).AllowsPasswordAndTOTP(), "right veto: %s", tc.name)
+			assert.False(t, restricted.Compose(all).AllowsPasswordAndTOTP(), "left veto: %s", tc.name)
+		}
+	})
+
+	t.Run("TrustedInputs.Compose lets either side veto transport, methods, or forced step-up", func(t *testing.T) {
+		t.Parallel()
+		base := DefaultTrustedInputs(true)
+		assert.Equal(t, base, base.Compose(base))
+
+		insecure := DefaultTrustedInputs(false)
+		assert.False(t, base.Compose(insecure).CookieSecure)
+		assert.False(t, insecure.Compose(base).CookieSecure)
+
+		forced := DefaultTrustedInputs(true)
+		forced.ForcedStepUp = true
+		assert.True(t, base.Compose(forced).ForcedStepUp)
+		assert.True(t, forced.Compose(base).ForcedStepUp)
+
+		noTOTP := DefaultTrustedInputs(true)
+		noTOTP.Methods.ClientAcceptsTOTP = false
+		assert.False(t, base.Compose(noTOTP).Methods.AllowsPasswordAndTOTP())
+		assert.False(t, noTOTP.Compose(base).Methods.AllowsPasswordAndTOTP())
+	})
+}
+
+func TestSignInPolicy_GateTrustedInputsAndRestrictions(t *testing.T) {
+	t.Parallel()
+
+	settings := baseSettings()
+	client := baseClient()
+	req := baseAuthorizedRequest(client)
+	req.RememberBrowserMaxDays = 0
+
+	var zeroPolicy SignInPolicy
+	assert.False(t, zeroPolicy.Enabled())
+	assert.Equal(t, ClosedGate(), zeroPolicy.Gate())
+	assert.Equal(t, Decision{Allowed: false, Reason: ReasonInsecureTransport, LifetimeDays: 0},
+		zeroPolicy.FreezeMaxDays(settings, client, req))
+	assert.Equal(t, Decision{Allowed: false, Reason: ReasonGateClosed, LifetimeDays: 0},
+		zeroPolicy.Evaluate(baseOfferInput()))
+
+	closedHTTPS := ClosedSignInPolicy(true)
+	assert.False(t, closedHTTPS.Enabled())
+	assert.Equal(t, DefaultTrustedInputs(true), closedHTTPS.TrustedInputs())
+	assert.Equal(t, Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 30},
+		closedHTTPS.FreezeMaxDays(settings, client, req),
+		"closed composition gate must keep authorization ceiling freezing intact on HTTPS")
+	for _, in := range []EvaluationInput{baseOfferInput(), baseCreateInput(), baseNewSkipInput(), baseReuseInput()} {
+		assert.Equal(t, Decision{Allowed: false, Reason: ReasonGateClosed, LifetimeDays: 0},
+			closedHTTPS.Evaluate(in),
+			"closed SignInPolicy must deny %s even with saved ceremony or marked session", in.Purpose)
+	}
+
+	closedHTTP := ClosedSignInPolicy(false)
+	assert.False(t, closedHTTP.Enabled())
+	assert.Equal(t, Decision{Allowed: false, Reason: ReasonInsecureTransport, LifetimeDays: 0},
+		closedHTTP.FreezeMaxDays(settings, client, req))
+
+	enabledHTTPS := NewSignInPolicy(EnabledGate(), DefaultTrustedInputs(true))
+	assert.True(t, enabledHTTPS.Enabled())
+	assert.Equal(t, Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 30},
+		enabledHTTPS.FreezeMaxDays(settings, client, req))
+
+	// Callers using SignInPolicy.Evaluate rely on the policy's single source of trusted inputs
+	// rather than setting CookieSecure and Methods per call site.
+	for _, tc := range []struct {
+		in   EvaluationInput
+		want Decision
+	}{
+		{baseOfferInput(), Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 30}},
+		{baseCreateInput(), Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 30}},
+		{baseNewSkipInput(), Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 0}},
+		{baseReuseInput(), Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 0}},
+	} {
+		stripped := tc.in
+		stripped.CookieSecure = false
+		stripped.Methods = MethodAcceptance{}
+		assert.Equal(t, tc.want, enabledHTTPS.Evaluate(stripped),
+			"enabled SignInPolicy must supply trusted inputs for %s", tc.in.Purpose)
+	}
+
+	// A per-call ForcedStepUp veto still overrides default ForcedStepUp=false.
+	forcedCall := baseOfferInput()
+	forcedCall.ForcedStepUp = true
+	assert.Equal(t, Decision{Allowed: false, Reason: ReasonForcedStepUp, LifetimeDays: 0},
+		enabledHTTPS.Evaluate(forcedCall))
+
+	// Composed restrictions veto both FreezeMaxDays and Evaluate, and cannot open a closed gate.
+	noClientTOTP := DefaultTrustedInputs(true)
+	noClientTOTP.Methods.ClientAcceptsTOTP = false
+	restrictedEnabled := enabledHTTPS.WithRestrictions(noClientTOTP)
+	assert.Equal(t, Decision{Allowed: false, Reason: ReasonMethodsNotAccepted, LifetimeDays: 0},
+		restrictedEnabled.FreezeMaxDays(settings, client, req))
+	assert.Equal(t, Decision{Allowed: false, Reason: ReasonMethodsNotAccepted, LifetimeDays: 0},
+		restrictedEnabled.Evaluate(baseOfferInput()))
+
+	forcedRestriction := DefaultTrustedInputs(true)
+	forcedRestriction.ForcedStepUp = true
+	assert.Equal(t, Decision{Allowed: false, Reason: ReasonForcedStepUp, LifetimeDays: 0},
+		enabledHTTPS.WithRestrictions(forcedRestriction).FreezeMaxDays(settings, client, req))
+	assert.Equal(t, Decision{Allowed: false, Reason: ReasonForcedStepUp, LifetimeDays: 0},
+		enabledHTTPS.WithRestrictions(forcedRestriction).Evaluate(baseReuseInput()))
+
+	stillClosed := closedHTTPS.WithRestrictions(DefaultTrustedInputs(true))
+	assert.False(t, stillClosed.Enabled(), "WithRestrictions must never open a closed gate")
+	assert.Equal(t, Decision{Allowed: false, Reason: ReasonGateClosed, LifetimeDays: 0},
+		stillClosed.Evaluate(baseOfferInput()))
 }

@@ -1,0 +1,358 @@
+package integration
+
+import (
+	"context"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/leodip/goiabada/authserver/internal/ceremony"
+	"github.com/leodip/goiabada/authserver/internal/dpop"
+	"github.com/leodip/goiabada/authserver/internal/fake"
+	"github.com/leodip/goiabada/authserver/internal/handlers"
+	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
+	"github.com/leodip/goiabada/authserver/internal/server"
+	"github.com/leodip/goiabada/authserver/internal/sessionbackend"
+	"github.com/leodip/goiabada/authserver/internal/sessionkeys"
+	"github.com/leodip/goiabada/authserver/internal/signingkeys"
+	"github.com/leodip/goiabada/core/oauth"
+	"github.com/leodip/goiabada/core/sessionstore"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// httpsAuthServerFixture runs the real auth server middleware chain and route table over real TLS
+// (httptest.NewTLSServer) backed by the integration tier's real database and server-side session
+// store (#1172 decision 1). It lets integration tests exercise Secure cookies, __Host- cookies,
+// HSTS, real CSRF checks, and real token signature verification with either ClosedGate (normal
+// build behavior) or EnabledGate (isolated remembered-browser journeys).
+type httpsAuthServerFixture struct {
+	t            *testing.T
+	server       *httptest.Server
+	baseURL      string
+	sessionStore *sessionstore.ConditionalStore
+	tokenParser  *signingkeys.TokenParser
+}
+
+func newHTTPSAuthServerFixture(t *testing.T, gate rememberbrowser.Gate) *httpsAuthServerFixture {
+	t.Helper()
+
+	ts := httptest.NewUnstartedServer(nil)
+	baseURL := "https://" + ts.Listener.Addr().String()
+
+	cfg := *appConfig
+	cfg.AuthServer.BaseURL = baseURL
+	cfg.AuthServer.InternalBaseURL = ""
+	cfg.AuthServer.TrustProxyHeaders = false
+	cfg.AuthServer.LogHTTPRequests = false
+	cfg.AuthServer.LogSQL = false
+	cfg.AuthServer.MetricsEnabled = false
+	require.True(t, cfg.AuthServer.IsCookieSecure(), "HTTPS integration fixture must have IsCookieSecure() == true")
+
+	currentKeys, previousKeys, err := cfg.AuthServer.SessionKeys()
+	require.NoError(t, err)
+
+	backend := sessionbackend.NewAuthServerBackend(database)
+	baseStore, err := sessionstore.NewServerSideStore(
+		backend,
+		sessionkeys.SessionIdentifier,
+		cfg.AuthServer.IsCookieSecure(),
+		sessionstore.PersistentCookie(sessionbackend.NewKeepSignedIn(database)).
+			WithMaxLifetime(sessionbackend.NewMaxLifetime(database)),
+		currentKeys,
+		previousKeys,
+	)
+	require.NoError(t, err)
+	condStore, err := sessionstore.NewConditionalStore(baseStore, backend)
+	require.NoError(t, err)
+
+	proofChecker, err := dpop.NewChecker(baseURL)
+	require.NoError(t, err)
+	var prevAuthKey []byte
+	if previousKeys != nil {
+		prevAuthKey = previousKeys.AuthenticationKey
+	}
+	tokenProofs := handlers.TokenProofs{
+		Checker: proofChecker,
+		Nonces:  dpop.NewNonces(currentKeys.AuthenticationKey, prevAuthKey),
+		Replays: database,
+	}
+
+	var (
+		handler            http.Handler
+		stopBackgroundWork func() bool
+	)
+	func() {
+		// Server construction clones http.DefaultTransport.(*http.Transport) for its Turnstile and
+		// back-channel clients; temporarily unwrap the SQLite process-gate wrapper during this
+		// synchronous setup call so the in-process server clones the real *http.Transport.
+		if wrapped, ok := http.DefaultTransport.(integrationGateRoundTripper); ok {
+			http.DefaultTransport = wrapped.base
+			defer func() { http.DefaultTransport = wrapped }()
+		}
+		handler, stopBackgroundWork = server.NewTestHandler(database, condStore, dataCipher, &cfg, tokenProofs, gate)
+	}()
+	ts.Config.Handler = handler
+	ts.StartTLS()
+	require.Equal(t, baseURL, ts.URL)
+
+	t.Cleanup(func() {
+		ts.Close()
+		assert.True(t, stopBackgroundWork(), "isolated HTTPS auth server background work must drain cleanly")
+	})
+
+	return &httpsAuthServerFixture{
+		t:            t,
+		server:       ts,
+		baseURL:      baseURL,
+		sessionStore: condStore,
+		tokenParser:  signingkeys.NewTokenParser(database),
+	}
+}
+
+// newBrowser creates a real TLS HTTP client with a real cookie jar trusting the fixture's TLS
+// certificate and disabling automatic redirects so tests inspect every ceremony hop and cookie.
+// Its transport intentionally omits sqliteProcessGate's RLock because the in-process server writes
+// to database directly.
+func (f *httpsAuthServerFixture) newBrowser() *http.Client {
+	f.t.Helper()
+
+	jar, err := cookiejar.New(nil)
+	require.NoError(f.t, err)
+
+	baseTransport, ok := f.server.Client().Transport.(*http.Transport)
+	require.True(f.t, ok)
+	transport := baseTransport.Clone()
+	f.t.Cleanup(transport.CloseIdleConnections)
+
+	return &http.Client{
+		Jar:       jar,
+		Transport: transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
+
+func (f *httpsAuthServerFixture) authorizeURL(client *record.Client, redirectURI string, scope string,
+	codeChallenge string, state string, nonce string) string {
+	params := url.Values{
+		"client_id":             {client.ClientIdentifier},
+		"redirect_uri":          {redirectURI},
+		"response_type":         {"code"},
+		"code_challenge_method": {"S256"},
+		"code_challenge":        {codeChallenge},
+		"scope":                 {scope},
+		"state":                 {state},
+		"nonce":                 {nonce},
+	}
+	return f.baseURL + "/auth/authorize?" + params.Encode()
+}
+
+func (f *httpsAuthServerFixture) loadPageRaw(browser *http.Client, targetURL string) *http.Response {
+	f.t.Helper()
+	return loadPageRaw(f.t, browser, targetURL)
+}
+
+func (f *httpsAuthServerFixture) loadPage(browser *http.Client, targetURL string) *http.Response {
+	f.t.Helper()
+	resp := f.loadPageRaw(browser, targetURL)
+	if parsed, err := url.Parse(targetURL); err == nil && parsed.Path == "/auth/completed" {
+		return f.completeKeepSignedInNoIfAsked(browser, resp)
+	}
+	return resp
+}
+
+func (f *httpsAuthServerFixture) completeKeepSignedInNoIfAsked(browser *http.Client, completedResp *http.Response) *http.Response {
+	f.t.Helper()
+	if completedResp.StatusCode != http.StatusFound {
+		return completedResp
+	}
+	loc, err := url.Parse(completedResp.Header.Get("Location"))
+	if err != nil || loc.Path != "/auth/keep-signed-in" {
+		return completedResp
+	}
+
+	keepLoc := assertRedirect(f.t, completedResp, "/auth/keep-signed-in")
+	_ = completedResp.Body.Close()
+
+	keepPage := f.loadPageRaw(browser, keepLoc)
+	require.Equal(f.t, http.StatusOK, keepPage.StatusCode, "GET /auth/keep-signed-in must return 200")
+	postResp := f.submitKeepSignedIn(browser, keepLoc, keepPage, "no")
+	_ = keepPage.Body.Close()
+
+	completedLoc := assertRedirect(f.t, postResp, "/auth/completed")
+	_ = postResp.Body.Close()
+
+	return f.loadPageRaw(browser, completedLoc)
+}
+
+func (f *httpsAuthServerFixture) postForm(browser *http.Client, destURL string, formData url.Values) *http.Response {
+	f.t.Helper()
+	req, err := http.NewRequest(http.MethodPost, destURL, strings.NewReader(formData.Encode()))
+	require.NoError(f.t, err)
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Referer", destURL)
+	req.Header.Set("Origin", f.baseURL)
+
+	resp, err := browser.Do(req)
+	require.NoError(f.t, err)
+	return resp
+}
+
+func (f *httpsAuthServerFixture) submitPassword(browser *http.Client, destURL string, pwdPage *http.Response,
+	email string, password string) *http.Response {
+	f.t.Helper()
+	return f.postForm(browser, destURL, url.Values{
+		"email":      {email},
+		"password":   {password},
+		"ceremonyId": {getCeremonyIDFromPage(f.t, pwdPage)},
+	})
+}
+
+func (f *httpsAuthServerFixture) submitOTP(browser *http.Client, destURL string, otpPage *http.Response,
+	code string, extra url.Values) *http.Response {
+	f.t.Helper()
+	formData := url.Values{
+		"otp":        {code},
+		"ceremonyId": {getCeremonyIDFromPage(f.t, otpPage)},
+	}
+	for k, vals := range extra {
+		formData[k] = append([]string(nil), vals...)
+	}
+	return f.postForm(browser, destURL, formData)
+}
+
+func (f *httpsAuthServerFixture) submitKeepSignedIn(browser *http.Client, destURL string, page *http.Response,
+	answer string) *http.Response {
+	f.t.Helper()
+	formData := url.Values{
+		"ceremonyId": {getCeremonyIDFromPage(f.t, page)},
+	}
+	if answer != "" {
+		formData.Set("answer", answer)
+	}
+	return f.postForm(browser, destURL, formData)
+}
+
+func (f *httpsAuthServerFixture) exchangeCode(browser *http.Client, clientID, clientSecret, code, redirectURI,
+	codeVerifier string) map[string]interface{} {
+	f.t.Helper()
+	return doPostToTokenEndpoint(f.t, browser, f.baseURL+"/auth/token", url.Values{
+		"grant_type":    {"authorization_code"},
+		"client_id":     {clientID},
+		"client_secret": {clientSecret},
+		"code":          {code},
+		"redirect_uri":  {redirectURI},
+		"code_verifier": {codeVerifier},
+	}, func(req *http.Request) {
+		req.Header.Set("Origin", f.baseURL)
+	})
+}
+
+// verifyToken verifies the RS256 signature and expiration of an issued JWT against the real
+// signing keys in database.
+func (f *httpsAuthServerFixture) verifyToken(rawToken string) *oauth.JWTToken {
+	f.t.Helper()
+	parsed, err := f.tokenParser.DecodeAndValidateTokenString(context.Background(), rawToken, true)
+	require.NoError(f.t, err, "issued token must verify against stored signing keys")
+	require.NotNil(f.t, parsed)
+	return parsed
+}
+
+// loadStoredCeremony reads the real persisted AuthContext for the ceremony named in location from
+// the fixture's server-side session store using the browser's current HTTPS cookie jar.
+func (f *httpsAuthServerFixture) loadStoredCeremony(browser *http.Client, location string) *ceremony.AuthContext {
+	f.t.Helper()
+	return loadStoredCeremonyForStore(f.t, f.sessionStore, f.baseURL, browser, location)
+}
+
+func loadStoredCeremonyForStore(t *testing.T, store *sessionstore.ConditionalStore, baseURL string,
+	browser *http.Client, location string) *ceremony.AuthContext {
+	t.Helper()
+
+	parsedLoc, err := url.Parse(location)
+	require.NoError(t, err)
+	ceremonyID := parsedLoc.Query().Get(ceremony.QueryParameter)
+	require.NotEmpty(t, ceremonyID, "location %q must carry a ceremony query parameter", location)
+
+	parsedBase, err := url.Parse(baseURL)
+	require.NoError(t, err)
+	req := httptest.NewRequest(http.MethodGet, baseURL+"/auth/level1", nil)
+	for _, cookie := range browser.Jar.Cookies(parsedBase) {
+		req.AddCookie(cookie)
+	}
+
+	ceremonyStore := ceremony.NewStore(store, sessionkeys.AuthServerSessionName)
+	ac, err := ceremonyStore.HeldAuthContext(req, ceremonyID)
+	require.NoError(t, err)
+	require.NotNil(t, ac)
+	return ac
+}
+
+// createIsolatedOptionalClient creates an isolated confidential authorization-code client at
+// level2_optional with its own registered https redirect URI and cleanup.
+func createIsolatedOptionalClient(t *testing.T, allowRemembered bool) (*record.Client, string, *record.RedirectURI) {
+	t.Helper()
+
+	clientSecret := fake.Password(32)
+	clientSecretEncrypted, err := dataCipher.Encrypt(clientSecret)
+	require.NoError(t, err)
+
+	client := &record.Client{
+		ClientIdentifier:         "rb-client-" + fake.LetterN(8),
+		ClientSecretEncrypted:    clientSecretEncrypted,
+		Enabled:                  true,
+		AuthorizationCodeEnabled: true,
+		ConsentRequired:          false,
+		DefaultACRLevel:          record.ACRLevel2Optional,
+		AllowRememberedBrowser:   allowRemembered,
+	}
+	require.NoError(t, database.CreateClient(context.Background(), nil, client))
+
+	redirectURI := &record.RedirectURI{
+		ClientID: client.ID,
+		URI:      "https://" + strings.ToLower(fake.LetterN(10)) + ".example.com/callback",
+	}
+	require.NoError(t, database.CreateRedirectURI(context.Background(), nil, redirectURI))
+	return client, clientSecret, redirectURI
+}
+
+// createIsolatedOTPEnrolledUser creates an isolated enabled user with a hashed password and an
+// already enrolled TOTP authenticator.
+func createIsolatedOTPEnrolledUser(t *testing.T) (*record.User, string, string) {
+	t.Helper()
+
+	password := fake.Password(12)
+	email := fake.Email()
+	otpSecret := newOTPSecretForTest(t, email)
+
+	user := &record.User{
+		Subject:            fake.UUID(),
+		Enabled:            true,
+		Email:              email,
+		PasswordHash:       hashTestPassword(t, password),
+		OTPSecretEncrypted: encryptOTPSecretForTest(t, otpSecret),
+		OTPEnabled:         true,
+	}
+	require.NoError(t, database.CreateUser(context.Background(), nil, user))
+	return user, password, otpSecret
+}
+
+func cookiesByName(jar http.CookieJar, rawURL string, name string) []*http.Cookie {
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		return nil
+	}
+	var matched []*http.Cookie
+	for _, c := range jar.Cookies(parsed) {
+		if c.Name == name {
+			matched = append(matched, c)
+		}
+	}
+	return matched
+}

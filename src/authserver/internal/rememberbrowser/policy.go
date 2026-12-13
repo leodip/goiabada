@@ -64,6 +64,7 @@ const (
 	ReasonUnknownPurpose
 	ReasonMissingTime
 	ReasonMissingAuthContext
+	ReasonGateClosed
 
 	ReasonNotAllowedAtAuthorization
 	ReasonInvalidFrozenMaxDays
@@ -135,6 +136,8 @@ func (r Reason) String() string {
 		return "missing_time"
 	case ReasonMissingAuthContext:
 		return "missing_auth_context"
+	case ReasonGateClosed:
+		return "gate_closed"
 	case ReasonNotAllowedAtAuthorization:
 		return "not_allowed_at_authorization"
 	case ReasonInvalidFrozenMaxDays:
@@ -267,6 +270,166 @@ func (m MethodAcceptance) AllowsPasswordAndTOTP() bool {
 		m.DeploymentAcceptsTOTP &&
 		m.ClientAcceptsPassword &&
 		m.ClientAcceptsTOTP
+}
+
+// Compose combines m with additional trusted method restrictions so either vetoes (#1172
+// decision 11): a method stays accepted only when both allow it.
+func (m MethodAcceptance) Compose(other MethodAcceptance) MethodAcceptance {
+	return MethodAcceptance{
+		DeploymentAcceptsPassword: m.DeploymentAcceptsPassword && other.DeploymentAcceptsPassword,
+		DeploymentAcceptsTOTP:     m.DeploymentAcceptsTOTP && other.DeploymentAcceptsTOTP,
+		ClientAcceptsPassword:     m.ClientAcceptsPassword && other.ClientAcceptsPassword,
+		ClientAcceptsTOTP:         m.ClientAcceptsTOTP && other.ClientAcceptsTOTP,
+	}
+}
+
+// Gate is the internal composition gate that keeps live remembered-browser sign-in behavior
+// (offer, creation, skips, marked reuse, and marked issuance) off in every normal build until
+// #1173 lifts it on a verified combined build (#1172 decision 1).
+//
+// The zero value is closed. Authorization ceiling freezing (FreezeMaxDays) and the Admin policy
+// API remain intact regardless of this gate.
+type Gate struct {
+	enabled bool
+}
+
+// ClosedGate returns a closed composition gate, used by every normal auth server build (#1172
+// decision 1).
+func ClosedGate() Gate {
+	return Gate{enabled: false}
+}
+
+// Enabled reports whether the composition gate permits live remembered-browser sign-in behavior.
+func (g Gate) Enabled() bool {
+	return g.enabled
+}
+
+// Evaluate checks the composition gate before delegating to Evaluate (#1172 decision 1). When
+// closed, every purpose is denied with ReasonGateClosed even if the ceremony carries a positive
+// RememberBrowserMaxDays snapshot or an existing session is marked remembered_browser.
+func (g Gate) Evaluate(in EvaluationInput) Decision {
+	if !g.enabled {
+		return deny(ReasonGateClosed)
+	}
+	return Evaluate(in)
+}
+
+// TrustedInputs holds the trusted transport, method-acceptance, and forced-step-up facts shared
+// across authorization ceiling freezing, selection, offer, creation, reuse, and locked checks
+// (#1172 decision 11). The zero value fails closed.
+type TrustedInputs struct {
+	CookieSecure bool
+	Methods      MethodAcceptance
+	ForcedStepUp bool
+}
+
+// DefaultTrustedInputs returns the single source of trusted policy facts for the fixed-method
+// sign-in flow on this base (#1172 decision 11): cookieSecure from trusted server configuration
+// (AuthServerConfig.IsCookieSecure), DefaultMethodAcceptance, and ForcedStepUp false (no
+// invented risk signal).
+func DefaultTrustedInputs(cookieSecure bool) TrustedInputs {
+	return TrustedInputs{
+		CookieSecure: cookieSecure,
+		Methods:      DefaultMethodAcceptance(),
+		ForcedStepUp: false,
+	}
+}
+
+// Compose combines t with additional trusted restrictions so either vetoes (#1172 decision 11):
+// CookieSecure and each method flag stay true only when both allow them, and ForcedStepUp is
+// true if either requires step-up.
+func (t TrustedInputs) Compose(other TrustedInputs) TrustedInputs {
+	return TrustedInputs{
+		CookieSecure: t.CookieSecure && other.CookieSecure,
+		Methods:      t.Methods.Compose(other.Methods),
+		ForcedStepUp: t.ForcedStepUp || other.ForcedStepUp,
+	}
+}
+
+// AuthorizationCeiling builds AuthorizationCeilingInput from t and the validated request facts.
+func (t TrustedInputs) AuthorizationCeiling(settings *record.Settings, client *record.Client,
+	req ceremony.Request) AuthorizationCeilingInput {
+	return AuthorizationCeilingInput{
+		CookieSecure: t.CookieSecure,
+		Settings:     settings,
+		Client:       client,
+		Request:      req,
+		Methods:      t.Methods,
+		ForcedStepUp: t.ForcedStepUp,
+	}
+}
+
+// SignInPolicy combines the release composition gate and the trusted transport, method-acceptance,
+// and forced-step-up facts for a server's sign-in flow (#1172 decisions 1 and 11).
+//
+// The zero value fails closed (closed gate, insecure transport, no accepted methods). Normal
+// auth server builds construct it with ClosedSignInPolicy(cfg.AuthServer.IsCookieSecure()),
+// keeping authorization ceiling freezing intact while gating offer, creation, skips, marked
+// reuse, and marked issuance.
+type SignInPolicy struct {
+	gate   Gate
+	inputs TrustedInputs
+}
+
+// ClosedSignInPolicy returns the sign-in policy used by every normal auth server build (#1172
+// decisions 1 and 11): the composition gate is closed while trusted inputs remain intact for
+// authorization ceiling freezing.
+func ClosedSignInPolicy(cookieSecure bool) SignInPolicy {
+	return SignInPolicy{
+		gate:   ClosedGate(),
+		inputs: DefaultTrustedInputs(cookieSecure),
+	}
+}
+
+// NewSignInPolicy builds a SignInPolicy from an explicit composition gate and trusted inputs.
+func NewSignInPolicy(gate Gate, inputs TrustedInputs) SignInPolicy {
+	return SignInPolicy{
+		gate:   gate,
+		inputs: inputs,
+	}
+}
+
+// Gate returns the composition gate.
+func (p SignInPolicy) Gate() Gate {
+	return p.gate
+}
+
+// Enabled reports whether the composition gate is open.
+func (p SignInPolicy) Enabled() bool {
+	return p.gate.Enabled()
+}
+
+// TrustedInputs returns the trusted transport, method-acceptance, and forced-step-up facts.
+func (p SignInPolicy) TrustedInputs() TrustedInputs {
+	return p.inputs
+}
+
+// WithRestrictions returns a copy of p whose trusted inputs are composed with extra so either
+// vetoes (#1172 decision 11). It can only narrow restrictions and never opens a closed gate.
+func (p SignInPolicy) WithRestrictions(extra TrustedInputs) SignInPolicy {
+	return SignInPolicy{
+		gate:   p.gate,
+		inputs: p.inputs.Compose(extra),
+	}
+}
+
+// FreezeMaxDays freezes the authorization ceiling using p's trusted inputs. The composition gate
+// does not suppress ceiling freezing so authorization snapshots stay intact (#1172 decision 1).
+func (p SignInPolicy) FreezeMaxDays(settings *record.Settings, client *record.Client,
+	req ceremony.Request) Decision {
+	return FreezeMaxDays(p.inputs.AuthorizationCeiling(settings, client, req))
+}
+
+// Evaluate checks the composition gate and evaluates in using p's trusted transport,
+// method-acceptance, and forced-step-up facts (#1172 decisions 1 and 11). A caller-supplied
+// ForcedStepUp=true still vetoes; caller-supplied CookieSecure and Methods are replaced by p's
+// trusted inputs. When the gate is closed, every purpose returns ReasonGateClosed regardless of
+// saved ceremonies or existing marked sessions.
+func (p SignInPolicy) Evaluate(in EvaluationInput) Decision {
+	in.CookieSecure = p.inputs.CookieSecure
+	in.Methods = p.inputs.Methods
+	in.ForcedStepUp = p.inputs.ForcedStepUp || in.ForcedStepUp
+	return p.gate.Evaluate(in)
 }
 
 // SecondFactorProof names the trusted outcome of the second-factor step performed in this attempt

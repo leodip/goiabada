@@ -12,6 +12,7 @@ import (
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/legaldocuments"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/tokenmetrics"
 )
 
@@ -56,18 +57,23 @@ type authorizeGetDeps struct {
 	permissionChecker  PermissionChecker
 	tokenParser        TokenParser
 	// legalDocuments left out owes nothing.
-	legalDocuments legalDocumentsPort
-	cookieSecure   bool
+	legalDocuments  legalDocumentsPort
+	cookieSecure    bool
+	rememberBrowser *rememberbrowser.SignInPolicy
 }
 
 func buildAuthorizeGet(d authorizeGetDeps) http.HandlerFunc {
 	responder := testClientErrorResponder(d.database, d.pageRenderer, d.templateFS)
+	rememberBrowser := rememberbrowser.ClosedSignInPolicy(d.cookieSecure)
+	if d.rememberBrowser != nil {
+		rememberBrowser = *d.rememberBrowser
+	}
 	return HandleAuthorizeGet(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
 		responder, d.pageRenderer, d.ceremonyStore,
 		authflow.NewAuthorization(d.database, d.userSessionManager, d.authorizeValidator, d.tokenParser,
 			responder, d.auditLogger,
 			authflow.NewSilentAuthentication(d.database, d.userSessionManager, d.permissionChecker, d.auditLogger, legalDocumentsOrNone(d.legalDocuments)),
-			d.cookieSecure))
+			rememberBrowser))
 }
 
 type authorizePostDeps struct {

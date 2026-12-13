@@ -1266,11 +1266,39 @@ back together, and a stale or rejected bind promotes nothing). Both columns are 
 
 ## Remembered browser
 
-Live sign-in screens, session reuse, management routes, and issued tokens stay unchanged across
-#1168 and #1169: no checkbox, cookie issuance, skip, or `remembered_browser` claim is active yet.
-User management routes and audit events, sensitive-action protection, live sign-in wiring, and
-console UI belong to #1170–#1173. Below are the stored policy and side-effect-free decision (#1168)
-alongside the HTTPS cookie adapter and storage/revocation/confirmation operations (#1169).
+Normal builds keep live remembered-browser sign-in behavior off behind an internal composition gate
+(`rememberbrowser.Gate`, closed by default in `server.NewServer`; #1172 decision 1) until #1173
+lifts it on a verified combined build. User management routes and audit events, sensitive-action
+protection, and console UI belong to #1170, #1171, and #1173. Below are the composition gate and
+trusted policy inputs (#1172 decisions 1 and 11), the stored policy and side-effect-free decision
+(#1168), and the HTTPS cookie adapter and storage/revocation/confirmation operations (#1169).
+
+### Composition gate and trusted policy inputs (#1172 decisions 1 and 11)
+- **Closed default in every normal build (`rememberbrowser.Gate`):** `rememberbrowser.Gate`'s zero
+  value (`rememberbrowser.ClosedGate()`) is closed, and `server.NewServer` always leaves
+  `Server.rememberBrowserGate` closed with no environment variable, CLI flag, operator setting,
+  management endpoint, console control, or runtime override to open it. When the gate is closed,
+  `Gate.Evaluate` and `SignInPolicy.Evaluate` deny every live purpose (offer, creation, new skip,
+  marked reuse, and marked issuance) with `ReasonGateClosed` (`gate_closed`), even for saved
+  ceremonies carrying a positive `RememberBrowserMaxDays` snapshot or existing sessions marked
+  `remembered_browser`. Only #1173 lifts the gate on a verified combined build.
+- **Test-only enabling on the same routes:** `rememberbrowser.EnabledGate()` (`gate_dev.go`) and
+  `server.NewTestHandler` (`remembered_browser_fixture.go`) are tagged `//go:build !production` so
+  they are excluded from production builds (`-tags=production`). Isolated HTTPS integration tests
+  (`tests/integration/remember_browser_https_helpers_test.go`) mount `server.NewTestHandler` over
+  real TLS (`httptest.NewTLSServer`), real middleware, a real secure cookie jar, real database and
+  server-side session storage, and real RS256 token verification, exercising both `ClosedGate()`
+  and `EnabledGate()` through the exact production routes.
+- **Single source of trusted policy inputs (`rememberbrowser.TrustedInputs`, `SignInPolicy`):**
+  `server.Server.rememberBrowserPolicy()` constructs one `rememberbrowser.SignInPolicy` pairing
+  `Server.rememberBrowserGate` with `rememberbrowser.DefaultTrustedInputs(cfg.AuthServer.IsCookieSecure())`
+  (`DefaultMethodAcceptance()` and `ForcedStepUp: false`, with no invented risk signal).
+  `MethodAcceptance.Compose`, `TrustedInputs.Compose`, and `SignInPolicy.WithRestrictions` combine
+  equivalent framework restrictions so either vetoes without ever opening a closed gate or relaxing
+  a denied input. `SignInPolicy.FreezeMaxDays` keeps authorization ceiling freezing
+  (`ceremony.Request.RememberBrowserMaxDays`) and the Admin policy API intact while the gate is
+  closed, and `SignInPolicy.Evaluate` enforces the gate and supplies the policy's trusted transport,
+  method-acceptance, and forced-step-up facts consistently across sign-in steps.
 
 ### Policy, authorization ceiling, and eligibility (#1168)
 - **Stored policy and registration defaults:** `Settings.RememberBrowserEnabled` (default `true`,
@@ -1285,9 +1313,11 @@ alongside the HTTPS cookie adapter and storage/revocation/confirmation operation
   section 2). Turning the global switch off overrides every client without rewriting client rows.
 - **Authorization snapshot (`ceremony.Request.RememberBrowserMaxDays`):** an immutable integer
   tagged `json:"RememberBrowserMaxDays"` beside `TargetACRLevel`, preserved across storage and
-  `Restart()`. `authflow.Authorization.Run` freezes it once via `rememberbrowser.FreezeMaxDays`
-  only after validation succeeds (`refusal == nil`), before either interactive or silent handling,
-  including for resolved parked POST requests; deferred errors never reach that step and stay `0`.
+  `Restart()`. `authflow.Authorization.Run` freezes it once via
+  `rememberbrowser.SignInPolicy.FreezeMaxDays` (delegating to `rememberbrowser.FreezeMaxDays` with
+  the server's trusted policy inputs) only after validation succeeds (`refusal == nil`), before
+  either interactive or silent handling, including for resolved parked POST requests; deferred
+  errors never reach that step and stay `0`.
   A positive value (`Settings.RememberBrowserLifetimeDays`, 1–90) is recorded only when: the public
   auth server URL is HTTPS per `AuthServerConfig.IsCookieSecure()` (trusted configuration, never
   untrusted forwarding headers), both policy switches allow and the lifetime is 1–90, the client
