@@ -1468,10 +1468,21 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 			want: Decision{Allowed: false, Reason: ReasonSessionNotOptional, LifetimeDays: 0},
 		},
 		{
+			name: "Reuse allowed for exact canonical pwd remembered_browser session methods",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.AuthMethods = "pwd remembered_browser"
+				in.AuthContext.AdoptSession(in.Session)
+				return in
+			},
+			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 0},
+		},
+		{
 			name: "Reuse denied for genuine pwd+otp session (ordinary policy handles it)",
 			build: func() EvaluationInput {
 				in := baseReuseInput()
 				in.Session.AuthMethods = "pwd otp"
+				in.AuthContext.AdoptSession(in.Session)
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
@@ -1481,6 +1492,7 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 			build: func() EvaluationInput {
 				in := baseReuseInput()
 				in.Session.AuthMethods = "pwd"
+				in.AuthContext.AdoptSession(in.Session)
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
@@ -1490,6 +1502,47 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 			build: func() EvaluationInput {
 				in := baseReuseInput()
 				in.Session.AuthMethods = oidc.AMRRememberedBrowser
+				in.AuthContext.AdoptSession(in.Session)
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied for reversed remembered_browser pwd session methods",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.AuthMethods = "remembered_browser pwd"
+				in.AuthContext.AdoptSession(in.Session)
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied for duplicate pwd in session methods",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.AuthMethods = "pwd pwd remembered_browser"
+				in.AuthContext.AdoptSession(in.Session)
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied for trailing duplicate pwd in session methods",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.AuthMethods = "pwd remembered_browser pwd"
+				in.AuthContext.AdoptSession(in.Session)
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied for duplicate remembered_browser in session methods",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.AuthMethods = "pwd remembered_browser remembered_browser"
+				in.AuthContext.AdoptSession(in.Session)
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
@@ -1499,6 +1552,17 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 			build: func() EvaluationInput {
 				in := baseReuseInput()
 				in.Session.AuthMethods = "pwd otp " + oidc.AMRRememberedBrowser
+				in.AuthContext.AdoptSession(in.Session)
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied for mixed pwd+recovery_code+remembered_browser session",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.AuthMethods = "pwd recovery_code remembered_browser"
+				in.AuthContext.AdoptSession(in.Session)
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
@@ -1508,6 +1572,57 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 			build: func() EvaluationInput {
 				in := baseReuseInput()
 				in.Session.AuthMethods = "pwd\t" + oidc.AMRRememberedBrowser
+				in.AuthContext.AdoptSession(in.Session)
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied for double-spaced session methods",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.AuthMethods = "pwd  remembered_browser"
+				in.AuthContext.AdoptSession(in.Session)
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied for leading space in session methods",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.AuthMethods = " pwd remembered_browser"
+				in.AuthContext.AdoptSession(in.Session)
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied for trailing space in session methods",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.AuthMethods = "pwd remembered_browser "
+				in.AuthContext.AdoptSession(in.Session)
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied for wrong-case session methods",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.AuthMethods = "PWD remembered_browser"
+				in.AuthContext.AdoptSession(in.Session)
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied for empty session methods",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.AuthMethods = ""
+				in.AuthContext.AdoptSession(in.Session)
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},

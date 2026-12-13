@@ -648,25 +648,9 @@ func hasAMRToken(authMethods string, target string) bool {
 	return slices.Contains(strings.Fields(authMethods), target)
 }
 
-// isRememberedBrowserSessionMethods reports whether a session's stored auth_methods carries pwd
-// plus remembered_browser (single-space separated, exact case-sensitive tokens) and no other
-// method such as otp or recovery_code (#1168 decision 8).
+// isRememberedBrowserSessionMethods reports whether a session's stored auth_methods is the exact
+// canonical pair "pwd remembered_browser" in that order with one space (#1168 decision 8, #1172
+// decision 6). Repeated, reversed, mixed, or malformed values earn no credit.
 func isRememberedBrowserSessionMethods(authMethods string) bool {
-	if authMethods == "" {
-		return false
-	}
-	parts := strings.Split(authMethods, " ")
-	hasPwd := false
-	hasMarker := false
-	for _, part := range parts {
-		switch part {
-		case oidc.AuthMethodPassword.String():
-			hasPwd = true
-		case oidc.AMRRememberedBrowser:
-			hasMarker = true
-		default:
-			return false
-		}
-	}
-	return hasPwd && hasMarker
+	return authMethods == oidc.AuthMethodPassword.String()+" "+oidc.AMRRememberedBrowser
 }
