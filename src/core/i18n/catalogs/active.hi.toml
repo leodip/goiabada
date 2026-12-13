@@ -224,6 +224,7 @@
 "auth.otp_enrollment.copy_failed" = "कॉपी नहीं हो सका"
 "auth.otp_enrollment.copy_failed_status" = "कुंजी कॉपी नहीं हो सकी। यह चुनी हुई है, इसलिए इसे खुद कॉपी किया जा सकता है।"
 "auth.otp_enrollment.step3" = "ऑथेंटिकेटर ऐप में दिख रहा 6 अंकों का कोड दर्ज करें।"
+"auth.otp_enrollment.recovery_codes_hint" = "इस चरण के बाद रिकवरी कोड केवल एक बार दिखाए जाते हैं। अगर वे छूट जाएं, तो एडमिन कंसोल खोलें, खाता, टू-फ़ैक्टर ऑथेंटिकेशन पर जाएं और नए रिकवरी कोड लें चुनें।"
 
 # --- Consent screen (auth/consent) ------------------------------------------
 
@@ -666,6 +667,13 @@
 "adminconsole.sign_in_error.wrong_method.body" = "इस पते पर लॉग इन के लिए ऑथ सर्वर का जवाब पोस्ट किया जाता है, इसलिए इसे अलग से नहीं खोला जा सकता।"
 "adminconsole.sign_in_error.start_again" = "फिर से शुरू करें"
 "adminconsole.sign_in_error.log_line" = "सर्वर लॉग में कारण इस अनुरोध ID के साथ दर्ज है:"
+"adminconsole.sign_in_error.different_user.title" = "उसी खाते से लॉग इन करें"
+"adminconsole.sign_in_error.different_user.body" = "जारी रखने के लिए, उसी खाते से फिर से लॉग इन करें जो अभी खुला है। आपका वर्तमान सत्र बदला नहीं गया।"
+"adminconsole.sign_in_error.step_up_retry.title" = "जारी रखने के लिए फिर से लॉग इन करें"
+"adminconsole.sign_in_error.step_up_retry.body" = "इस पृष्ठ के लिए नए लॉग इन की आवश्यकता है, और लूप से बचने के लिए स्वचालित रीडायरेक्ट रोक दिया गया। फिर से लॉग इन करके देखें या मुख्य पृष्ठ पर लौटें।"
+"adminconsole.sign_in_error.try_again" = "फिर से लॉग इन करें"
+"adminconsole.step_up.signed_in_again" = "आपने फिर से लॉग इन कर लिया है। वर्तमान विवरण जांचें, कोई भी बदलाव फिर से दर्ज करें और कार्रवाई फिर से सबमिट करें।"
+"adminconsole.step_up.required" = "जारी रखने के लिए फिर से लॉग इन करें।"
 
 # The admin API refused the console's access token (#427 decision 17): the home page's one-time
 # notice, and the description an AJAX request is answered with.
@@ -991,7 +999,7 @@
 "adminconsole.account.data.lead" = "{{.appName}} में आपके डेटा की एक कॉपी, एक JSON फ़ाइल में।"
 "adminconsole.account.data.included_label" = "इसमें क्या है:"
 "adminconsole.account.data.included" = "आपकी प्रोफ़ाइल और संपर्क विवरण; आपके ग्रुप और अनुमतियां, और वे एट्रिब्यूट जो ऐप्लिकेशन को दिए जा सकते हैं; आपकी ओर से ऐप्लिकेशन को दी गई सहमतियां; आपके सेशन; वे ऐप्लिकेशन जो अब भी आपके खाते तक पहुंच पा सकते हैं, उस IP पते और ब्राउज़र के साथ जिनसे लॉग इन किया गया था; आपके स्वीकार किए गए कानूनी दस्तावेज़; आपकी फ़ोटो; और आपके खाते के बारे में ऑडिट लॉग की एंट्री। किसी एडमिन के किए बदलाव में यह बताया जाता है, पर उस एडमिन का नाम नहीं।"
-"adminconsole.account.data.sign_in_again" = "पिछले कुछ मिनटों में लॉग इन न किया गया हो, तो पहले फिर से लॉग इन करने को कहा जाता है।"
+"adminconsole.account.data.sign_in_again" = "पिछले कुछ मिनटों में लॉग इन न किया गया हो, या टू-फ़ैक्टर ऑथेंटिकेशन चालू होने पर उसके बिना लॉग इन किया गया हो, तो पहले फिर से लॉग इन करने को कहा जा सकता है।"
 "adminconsole.account.data.signed_in_again" = "फिर से लॉग इन हो गया है। अपनी फ़ाइल पाने के लिए मेरा डेटा डाउनलोड करें चुनें।"
 "adminconsole.account.data.button" = "मेरा डेटा डाउनलोड करें"
 

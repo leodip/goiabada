@@ -3,6 +3,7 @@ package adminresourcehandlers
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -221,6 +222,8 @@ func HandleGroupsWithPermissionGet(
 func HandleGroupsWithPermissionAddPermissionPost(
 	httpHelper HTTPHelper,
 	apiClient resourceGroupsWithPermissionMutateAPI,
+	signIn render.StepUpPreparer,
+	baseURL string,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -304,6 +307,10 @@ func HandleGroupsWithPermissionAddPermissionPost(
 
 		req := &api.UpdateGroupPermissionsRequest{PermissionIDs: newIDs, ExpectedPermissionIDs: permissionIDsOf(currentPerms)}
 		if err := apiClient.UpdateGroupPermissions(r.Context(), accessToken, group.ID, req); err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpJSON(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/resources/%d/groups-with-permission", loaded.resource.ID))
+				return
+			}
 			render.HandleAPIErrorJSON(httpHelper, w, r, err)
 			return
 		}
@@ -320,6 +327,8 @@ func HandleGroupsWithPermissionAddPermissionPost(
 func HandleGroupsWithPermissionRemovePermissionPost(
 	httpHelper HTTPHelper,
 	apiClient resourceGroupsWithPermissionMutateAPI,
+	signIn render.StepUpPreparer,
+	baseURL string,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -403,6 +412,10 @@ func HandleGroupsWithPermissionRemovePermissionPost(
 		}
 		req := &api.UpdateGroupPermissionsRequest{PermissionIDs: newIDs, ExpectedPermissionIDs: permissionIDsOf(currentPerms)}
 		if err := apiClient.UpdateGroupPermissions(r.Context(), accessToken, group.ID, req); err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpJSON(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/resources/%d/groups-with-permission", loaded.resource.ID))
+				return
+			}
 			render.HandleAPIErrorJSON(httpHelper, w, r, err)
 			return
 		}

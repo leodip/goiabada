@@ -103,6 +103,7 @@ func HandleDetailsPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient userDetailsPostAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -158,9 +159,15 @@ func HandleDetailsPost(
 			}
 		}
 
+		pagePath := fmt.Sprintf("/admin/users/%v/details", id)
+
 		enabled := r.FormValue("enabled") == "on"
 		_, err = apiClient.UpdateUserEnabled(r.Context(), jwtInfo.TokenResponse.AccessToken, id, enabled)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, pagePath)
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				errorField := "enabled"
 				if render.IsAccessRefused(err) {
@@ -177,7 +184,6 @@ func HandleDetailsPost(
 			return
 		}
 
-		pagePath := fmt.Sprintf("/admin/users/%v/details", id)
 		sess.SetFlash(pagePath, "savedSuccessfully", "true")
 		err = httpSession.Save(r, w, sess)
 		if err != nil {

@@ -108,6 +108,7 @@ func HandlePhonePost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient userPhonePostAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 	phoneCountries := phonecountries.All()
@@ -178,9 +179,15 @@ func HandlePhonePost(
 			}
 		}
 
+		pagePath := fmt.Sprintf("/admin/users/%v/phone", id)
+
 		// Update user phone via API
 		_, err = apiClient.UpdateUserPhone(r.Context(), jwtInfo.TokenResponse.AccessToken, id, updateReq)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, pagePath)
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				renderError(message, render.ErrorField(err, render.PhoneErrorFields))
 			})
@@ -193,7 +200,6 @@ func HandlePhonePost(
 			return
 		}
 
-		pagePath := fmt.Sprintf("/admin/users/%v/phone", id)
 		sess.SetFlash(pagePath, "savedSuccessfully", "true")
 		err = httpSession.Save(r, w, sess)
 		if err != nil {

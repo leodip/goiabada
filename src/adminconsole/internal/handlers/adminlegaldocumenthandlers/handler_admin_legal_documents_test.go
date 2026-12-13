@@ -217,7 +217,7 @@ func TestHandleNewPost_CreatesTheDocumentAndOpensItsDraft(t *testing.T) {
 	fake := &fakeLegalDocumentsAPI{}
 	rec := httptest.NewRecorder()
 
-	HandleNewPost(render.New(nil, nil), fake, consoleBaseURL).ServeHTTP(rec,
+	HandleNewPost(render.New(nil, nil), fake, nil, consoleBaseURL).ServeHTTP(rec,
 		handlertest.Request(http.MethodPost, "/admin/legal-documents/new", handlertest.WithAccessToken(),
 			handlertest.WithForm(url.Values{"kind": {"must_accept"}, "title": {"  Terms of use  "}, "shortName": {" terms-of-use "}})))
 
@@ -245,7 +245,7 @@ func TestHandleNewPost_ARefusalKeepsWhatWasTypedAndNamesItsField(t *testing.T) {
 			httpHelper := pageHelper(t, "/admin_legal_documents_new.html")
 			fake := &fakeLegalDocumentsAPI{writeErr: refusal(tc.code, "the API's sentence")}
 
-			HandleNewPost(httpHelper, fake, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
+			HandleNewPost(httpHelper, fake, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
 				handlertest.Request(http.MethodPost, "/admin/legal-documents/new", handlertest.WithAccessToken(),
 					handlertest.WithForm(url.Values{"kind": {"for_information"}, "title": {"Privacy"}, "shortName": {"Privacy!"}})))
 
@@ -332,7 +332,7 @@ func TestHandleDraftPost_SavesTheDraftAndSaysSo(t *testing.T) {
 	fake := &fakeLegalDocumentsAPI{detail: draftPrivacy()}
 	rec := httptest.NewRecorder()
 
-	HandleDraftPost(render.New(nil, nil), store, fake, consoleBaseURL).ServeHTTP(rec,
+	HandleDraftPost(render.New(nil, nil), store, fake, nil, consoleBaseURL).ServeHTTP(rec,
 		handlertest.Request(http.MethodPost, "/admin/legal-documents/7/draft", handlertest.WithAccessToken(),
 			handlertest.WithPathValue("legalDocumentId", "7"),
 			handlertest.WithForm(url.Values{"shortName": {" privacy-notice "}, "title": {" Privacy notice "},
@@ -357,7 +357,7 @@ func TestHandleDraftPost_APublishedDocumentsShortNameIsNotSent(t *testing.T) {
 	fake := &fakeLegalDocumentsAPI{detail: publishedTerms()}
 	rec := httptest.NewRecorder()
 
-	HandleDraftPost(render.New(nil, nil), newSessionStore(t), fake, consoleBaseURL).ServeHTTP(rec,
+	HandleDraftPost(render.New(nil, nil), newSessionStore(t), fake, nil, consoleBaseURL).ServeHTTP(rec,
 		handlertest.Request(http.MethodPost, "/admin/legal-documents/7/draft", handlertest.WithAccessToken(),
 			handlertest.WithPathValue("legalDocumentId", "7"),
 			handlertest.WithForm(url.Values{"shortName": {"another-name"}, "title": {"Terms"}, "markdown": {"Be kind."}})))
@@ -373,7 +373,7 @@ func TestHandleDraftPost_ARefusalKeepsTheTextAsTyped(t *testing.T) {
 	fake := &fakeLegalDocumentsAPI{detail: draftPrivacy(),
 		writeErr: refusal(i18n.ErrCodeLegalDocumentMarkdownTooLong, "The text is too long.")}
 
-	HandleDraftPost(httpHelper, newSessionStore(t), fake, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
+	HandleDraftPost(httpHelper, newSessionStore(t), fake, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
 		handlertest.Request(http.MethodPost, "/admin/legal-documents/7/draft", handlertest.WithAccessToken(),
 			handlertest.WithPathValue("legalDocumentId", "7"),
 			handlertest.WithForm(url.Values{"shortName": {"privacy"}, "title": {"Privacy"}, "markdown": {"Very long text"}})))
@@ -393,7 +393,7 @@ func TestHandlePublishPost_PublishesAndOpensTheVersions(t *testing.T) {
 	fake := &fakeLegalDocumentsAPI{detail: publishedTerms()}
 	rec := httptest.NewRecorder()
 
-	HandlePublishPost(render.New(nil, nil), store, fake, consoleBaseURL).ServeHTTP(rec,
+	HandlePublishPost(render.New(nil, nil), store, fake, nil, consoleBaseURL).ServeHTTP(rec,
 		handlertest.Request(http.MethodPost, "/admin/legal-documents/7/publish", handlertest.WithAccessToken(),
 			handlertest.WithPathValue("legalDocumentId", "7")))
 
@@ -416,7 +416,7 @@ func TestHandlePublishPost_ARefusalIsShownOnTheDraft(t *testing.T) {
 	fake := &fakeLegalDocumentsAPI{detail: draftPrivacy(),
 		writeErr: refusal(i18n.ErrCodeLegalDocumentDraftEmpty, "The draft has no text to publish.")}
 
-	HandlePublishPost(httpHelper, newSessionStore(t), fake, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
+	HandlePublishPost(httpHelper, newSessionStore(t), fake, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
 		handlertest.Request(http.MethodPost, "/admin/legal-documents/7/publish", handlertest.WithAccessToken(),
 			handlertest.WithPathValue("legalDocumentId", "7")))
 
@@ -468,10 +468,10 @@ func TestHandleRetireAndRestorePost_ActOnTheDocumentAndSaySo(t *testing.T) {
 		flash  string
 	}{
 		{"retire", func(s sessionstore.Store, f *fakeLegalDocumentsAPI) http.HandlerFunc {
-			return HandleRetirePost(render.New(nil, nil), s, f, consoleBaseURL)
+			return HandleRetirePost(render.New(nil, nil), s, f, nil, consoleBaseURL)
 		}, func(f *fakeLegalDocumentsAPI) []int64 { return f.retired }, "retired"},
 		{"restore", func(s sessionstore.Store, f *fakeLegalDocumentsAPI) http.HandlerFunc {
-			return HandleRestorePost(render.New(nil, nil), s, f, consoleBaseURL)
+			return HandleRestorePost(render.New(nil, nil), s, f, nil, consoleBaseURL)
 		}, func(f *fakeLegalDocumentsAPI) []int64 { return f.restored }, "restored"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -501,7 +501,7 @@ func TestHandleRetirePost_ARefusalIsShownOnTheVersions(t *testing.T) {
 	fake := &fakeLegalDocumentsAPI{detail: draftPrivacy(),
 		writeErr: refusal(i18n.ErrCodeLegalDocumentNotPublished, "Only a published document can be retired.")}
 
-	HandleRetirePost(httpHelper, newSessionStore(t), fake, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
+	HandleRetirePost(httpHelper, newSessionStore(t), fake, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
 		handlertest.Request(http.MethodPost, "/admin/legal-documents/7/retire", handlertest.WithAccessToken(),
 			handlertest.WithPathValue("legalDocumentId", "7")))
 
@@ -577,7 +577,7 @@ func TestHandleDeletePost_NeedsTheShortNameTyped(t *testing.T) {
 			httpHelper := pageHelper(t, "/admin_legal_documents_delete.html")
 			fake := &fakeLegalDocumentsAPI{detail: draftPrivacy()}
 
-			HandleDeletePost(httpHelper, fake, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
+			HandleDeletePost(httpHelper, fake, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
 				handlertest.Request(http.MethodPost, "/admin/legal-documents/7/delete", handlertest.WithAccessToken(),
 					handlertest.WithPathValue("legalDocumentId", "7"), handlertest.WithForm(url.Values{"shortName": {tc.typed}})))
 
@@ -596,7 +596,7 @@ func TestHandleDeletePost_NeedsTheShortNameTyped(t *testing.T) {
 			writeErr: &apiclient.APIError{Code: "INSUFFICIENT_SCOPE", Message: "Insufficient scope", StatusCode: http.StatusForbidden},
 		}
 
-		HandleDeletePost(httpHelper, fake, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
+		HandleDeletePost(httpHelper, fake, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
 			handlertest.Request(http.MethodPost, "/admin/legal-documents/7/delete", handlertest.WithAccessToken(),
 				handlertest.WithPathValue("legalDocumentId", "7"), handlertest.WithForm(url.Values{"shortName": {"privacy"}})))
 
@@ -610,7 +610,7 @@ func TestHandleDeletePost_NeedsTheShortNameTyped(t *testing.T) {
 		fake := &fakeLegalDocumentsAPI{detail: draftPrivacy()}
 		rec := httptest.NewRecorder()
 
-		HandleDeletePost(render.New(nil, nil), fake, consoleBaseURL).ServeHTTP(rec,
+		HandleDeletePost(render.New(nil, nil), fake, nil, consoleBaseURL).ServeHTTP(rec,
 			handlertest.Request(http.MethodPost, "/admin/legal-documents/7/delete", handlertest.WithAccessToken(),
 				handlertest.WithPathValue("legalDocumentId", "7"), handlertest.WithForm(url.Values{"shortName": {"privacy"}})))
 

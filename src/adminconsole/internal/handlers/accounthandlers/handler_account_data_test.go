@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -20,6 +21,8 @@ import (
 	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/errs"
+	"github.com/leodip/goiabada/core/logging/logtest"
+	"github.com/leodip/goiabada/core/oauth"
 )
 
 // The Your data page (#782 decision 6): Download my data posts to the page, whose POST passes the
@@ -49,9 +52,7 @@ func (a *accountExportAPI) GetAccountExport(_ context.Context, accessToken strin
 	return a.export, a.err
 }
 
-// signInRecorder records the sign-in the page sends the browser through, and answers with err.
-// Like the real helper it redirects when it succeeds, so a handler that wrote anything of its own
-// afterwards would show in the recorder.
+// signInRecorder records the step-up sign-in preparation, returning a PreparedSignIn or err.
 type signInRecorder struct {
 	err error
 
@@ -62,16 +63,18 @@ type signInRecorder struct {
 	options      oauthclient.SignInOptions
 }
 
-func (s *signInRecorder) RedirToAuthorizeWith(w http.ResponseWriter, r *http.Request, clientIdentifier string,
-	scope string, redirectBack string, options oauthclient.SignInOptions) error {
+func (s *signInRecorder) PrepareSignIn(_ context.Context, clientIdentifier string,
+	scope string, redirectBack string, options oauthclient.SignInOptions) (oauthclient.PreparedSignIn, error) {
 
 	s.calls++
 	s.client, s.scope, s.redirectBack, s.options = clientIdentifier, scope, redirectBack, options
 	if s.err != nil {
-		return s.err
+		return oauthclient.PreparedSignIn{}, s.err
 	}
-	http.Redirect(w, r, "https://auth.example.test/auth/authorize?from=the-helper", http.StatusFound)
-	return nil
+	return oauthclient.PreparedSignIn{
+		AuthorizeURL:    "https://auth.example.test/auth/authorize?from=the-helper",
+		HandshakeCookie: &http.Cookie{Name: oauthclient.SignInHandshakeCookie, Value: "sealed-handshake", Path: "/"},
+	}, nil
 }
 
 // bodyCloseRecorder is an export's body that records being closed.
@@ -85,8 +88,16 @@ func (b *bodyCloseRecorder) Close() error {
 	return nil
 }
 
+const dataUserSubject = "user-sub-data-1"
+
 func dataPostRequest(opts ...handlertest.Option) *http.Request {
-	return handlertest.Request(http.MethodPost, accountDataPath, append([]handlertest.Option{handlertest.WithAccessToken()}, opts...)...)
+	base := []handlertest.Option{
+		handlertest.WithJWTInfo(oauthclient.JWTInfo{
+			TokenResponse: oauth.TokenResponse{AccessToken: handlertest.AccessToken},
+			IDToken:       &oauth.JWTToken{Claims: jwt.MapClaims{"sub": dataUserSubject}},
+		}),
+	}
+	return handlertest.Request(http.MethodPost, accountDataPath, append(base, opts...)...)
 }
 
 func serveDataPost(httpHelper *handlersmocks.HTTPHelper, client *accountExportAPI, signIn *signInRecorder,
@@ -237,16 +248,45 @@ func TestHandleDataPost_TheStepUpRefusalSendsTheBrowserToSignInAgain(t *testing.
 			require.Equal(t, 1, signIn.calls, "one sign-in")
 			assert.Equal(t, "admin-console-client", signIn.client)
 			assert.Equal(t, tc.wantScope, signIn.scope)
-			assert.Equal(t, oauthclient.SignInOptions{Prompt: "login", ACRValues: "urn:goiabada:level2_optional"}, signIn.options)
+			assert.Equal(t, oauthclient.SignInOptions{
+				Prompt:          "login",
+				ACRValues:       "urn:goiabada:level2_optional",
+				ExpectedSubject: dataUserSubject,
+			}, signIn.options)
 			assert.Equal(t, consoleBaseURL+"/account/data?signed_in_again=1", signIn.redirectBack,
 				"back to the page, with its notice")
 
 			assert.Equal(t, http.StatusFound, rec.Code)
 			assert.Equal(t, "https://auth.example.test/auth/authorize?from=the-helper", rec.Header().Get("Location"),
 				"the sign-in's redirect, not the session-ended page")
+			cookies := rec.Result().Cookies()
+			require.Len(t, cookies, 1)
+			assert.Equal(t, oauthclient.SignInHandshakeCookie, cookies[0].Name)
 			assert.Empty(t, rec.Header().Get("Content-Disposition"), "no file is offered")
 		})
 	}
+}
+
+// If the verified subject is missing on the request, step-up refuses with a localized 400 page
+// rather than starting an unbound sign-in or answering 500 (#1171 decision 5).
+func TestHandleDataPost_StepUpWithoutVerifiedSubjectRefusesWithout500(t *testing.T) {
+	logtest.CaptureSlog(t)
+	httpHelper := handlersmocks.NewHTTPHelper(t)
+	handlertest.RefuseInternalServerError(t, httpHelper)
+	handlertest.ExpectRender(httpHelper, "/layouts/no_menu_layout.html", "/sign_in_error.html").Once()
+	client := &accountExportAPI{err: stepUpRefusal}
+	signIn := &signInRecorder{}
+
+	req := handlertest.Request(http.MethodPost, accountDataPath, handlertest.WithAccessToken())
+	rec := serveDataPost(httpHelper, client, signIn, req)
+
+	assert.Zero(t, signIn.calls, "no unbound step-up sign-in is started")
+	assert.Empty(t, rec.Header().Get("Location"))
+	assert.Empty(t, rec.Result().Cookies())
+	bind := handlertest.Bind(t, httpHelper)
+	assert.Equal(t, http.StatusBadRequest, bind["_httpStatus"])
+	assert.Equal(t, "adminconsole.sign_in_error.different_user.title", bind["titleKey"])
+	assert.Equal(t, "adminconsole.sign_in_error.different_user.body", bind["messageKey"])
 }
 
 // A sign-in redirect that cannot be made, as when the handshake cannot be sealed, is the error

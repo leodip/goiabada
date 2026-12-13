@@ -305,7 +305,7 @@ func TestAdminClientHandlers_TheMovedCallsCarryTheRequestsContext(t *testing.T) 
 		{
 			name: "HandleUserSessionsPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleUserSessionsPost(h, c)
+				return HandleUserSessionsPost(h, c, nil, "")
 			},
 			write: "DeleteUserSessionByID",
 			request: handlertest.Request(http.MethodPost, "/admin/clients/3/user-sessions",
@@ -316,7 +316,7 @@ func TestAdminClientHandlers_TheMovedCallsCarryTheRequestsContext(t *testing.T) 
 		{
 			name: "HandleNewPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleNewPost(h, c, consoleBaseURL)
+				return HandleNewPost(h, c, nil, consoleBaseURL)
 			},
 			write: "CreateClient",
 			request: handlertest.Request(http.MethodPost, "/admin/clients/new",
@@ -326,7 +326,7 @@ func TestAdminClientHandlers_TheMovedCallsCarryTheRequestsContext(t *testing.T) 
 		{
 			name: "HandleSettingsPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleSettingsPost(h, newTestSessionStore(), c, &invalidationRecorder{}, consoleBaseURL)
+				return HandleSettingsPost(h, newTestSessionStore(), c, &invalidationRecorder{}, nil, consoleBaseURL)
 			},
 			write: "UpdateClient",
 			request: handlertest.Request(http.MethodPost, "/admin/clients/3/settings",
@@ -336,7 +336,7 @@ func TestAdminClientHandlers_TheMovedCallsCarryTheRequestsContext(t *testing.T) 
 		{
 			name: "HandleAuthenticationPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleAuthenticationPost(h, newTestSessionStore(), c, consoleBaseURL)
+				return HandleAuthenticationPost(h, newTestSessionStore(), c, nil, consoleBaseURL)
 			},
 			write: "UpdateClientAuthentication",
 			request: handlertest.Request(http.MethodPost, "/admin/clients/3/authentication",
@@ -346,7 +346,7 @@ func TestAdminClientHandlers_TheMovedCallsCarryTheRequestsContext(t *testing.T) 
 		{
 			name: "HandleOAuth2FlowsPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleOAuth2FlowsPost(h, newTestSessionStore(), c, consoleBaseURL)
+				return HandleOAuth2FlowsPost(h, newTestSessionStore(), c, nil, consoleBaseURL)
 			},
 			write: "UpdateClientOAuth2Flows",
 			request: handlertest.Request(http.MethodPost, "/admin/clients/3/oauth2-flows",
@@ -356,7 +356,7 @@ func TestAdminClientHandlers_TheMovedCallsCarryTheRequestsContext(t *testing.T) 
 		{
 			name: "HandleRedirectURIsPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleRedirectURIsPost(h, newTestSessionStore(), c)
+				return HandleRedirectURIsPost(h, newTestSessionStore(), c, nil, "")
 			},
 			write: "UpdateClientRedirectURIs",
 			request: handlertest.Request(http.MethodPost, "/admin/clients/3/redirect-uris",
@@ -368,7 +368,7 @@ func TestAdminClientHandlers_TheMovedCallsCarryTheRequestsContext(t *testing.T) 
 		{
 			name: "HandleSignOutRedirectURIsPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleSignOutRedirectURIsPost(h, newTestSessionStore(), c)
+				return HandleSignOutRedirectURIsPost(h, newTestSessionStore(), c, nil, "")
 			},
 			write: "UpdateClientPostLogoutRedirectURIs",
 			request: handlertest.Request(http.MethodPost, "/admin/clients/3/sign-out-redirect-uris",
@@ -380,7 +380,7 @@ func TestAdminClientHandlers_TheMovedCallsCarryTheRequestsContext(t *testing.T) 
 		{
 			name: "HandleBackchannelLogoutPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleBackchannelLogoutPost(h, newTestSessionStore(), c, consoleBaseURL)
+				return HandleBackchannelLogoutPost(h, newTestSessionStore(), c, nil, consoleBaseURL)
 			},
 			write: "UpdateClientBackchannelLogout",
 			request: handlertest.Request(http.MethodPost, "/admin/clients/3/backchannel-logout",
@@ -390,7 +390,7 @@ func TestAdminClientHandlers_TheMovedCallsCarryTheRequestsContext(t *testing.T) 
 		{
 			name: "HandleWebOriginsPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleWebOriginsPost(h, newTestSessionStore(), c)
+				return HandleWebOriginsPost(h, newTestSessionStore(), c, nil, "")
 			},
 			write: "UpdateClientWebOrigins",
 			request: handlertest.Request(http.MethodPost, "/admin/clients/3/web-origins",
@@ -402,7 +402,7 @@ func TestAdminClientHandlers_TheMovedCallsCarryTheRequestsContext(t *testing.T) 
 		{
 			name: "HandleTokensPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleTokensPost(h, newTestSessionStore(), c, consoleBaseURL)
+				return HandleTokensPost(h, newTestSessionStore(), c, nil, consoleBaseURL)
 			},
 			write: "UpdateClientTokens",
 			request: handlertest.Request(http.MethodPost, "/admin/clients/3/tokens",
@@ -418,7 +418,7 @@ func TestAdminClientHandlers_TheMovedCallsCarryTheRequestsContext(t *testing.T) 
 		{
 			name: "HandlePermissionsPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandlePermissionsPost(h, newTestSessionStore(), c)
+				return HandlePermissionsPost(h, newTestSessionStore(), c, nil, "")
 			},
 			write: "UpdateClientPermissions",
 			request: handlertest.Request(http.MethodPost, "/admin/clients/3/permissions",
@@ -430,7 +430,7 @@ func TestAdminClientHandlers_TheMovedCallsCarryTheRequestsContext(t *testing.T) 
 		{
 			name: "HandleIntrospectionPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleIntrospectionPost(h, newTestSessionStore(), c)
+				return HandleIntrospectionPost(h, newTestSessionStore(), c, nil, "")
 			},
 			write: "UpdateClientIntrospectionResources",
 			request: handlertest.Request(http.MethodPost, "/admin/clients/3/introspection",
@@ -441,7 +441,7 @@ func TestAdminClientHandlers_TheMovedCallsCarryTheRequestsContext(t *testing.T) 
 		{
 			name: "HandleDeletePost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleDeletePost(h, c, consoleBaseURL)
+				return HandleDeletePost(h, c, nil, consoleBaseURL)
 			},
 			write: "DeleteClient",
 			request: handlertest.Request(http.MethodPost, "/admin/clients/3/delete",
@@ -451,7 +451,7 @@ func TestAdminClientHandlers_TheMovedCallsCarryTheRequestsContext(t *testing.T) 
 		{
 			name: "HandleLogoPost",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleLogoPost(h, c)
+				return HandleLogoPost(h, c, nil, "")
 			},
 			write:   "UploadClientLogo",
 			request: logoUpload("3"),
@@ -459,7 +459,7 @@ func TestAdminClientHandlers_TheMovedCallsCarryTheRequestsContext(t *testing.T) 
 		{
 			name: "HandleLogoDelete",
 			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
-				return HandleLogoDelete(h, c)
+				return HandleLogoDelete(h, c, nil, "")
 			},
 			write: "DeleteClientLogo",
 			request: handlertest.Request(http.MethodDelete, "/admin/clients/3/logo",
@@ -519,7 +519,7 @@ func TestAdminClientHandlers_TheAllowanceWriteCarriesTheRequestsContext(t *testi
 		handlertest.WithForm(url.Values{"clientIdentifier": {"a-client"}, "administrativeScopesAllowed": {"on"}}))
 	marked := request.WithContext(context.WithValue(request.Context(), clientCtxMarkerKey{}, "allowance"))
 
-	HandleSettingsPost(httpHelper, newTestSessionStore(), apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), marked)
+	HandleSettingsPost(httpHelper, newTestSessionStore(), apiClient, &invalidationRecorder{}, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), marked)
 
 	assert.Equal(t, []string{"UpdateClient", "UpdateClientAdministrativeScopes"}, apiClient.writes,
 		"the save must reach both of its writes")

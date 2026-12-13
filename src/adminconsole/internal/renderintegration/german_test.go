@@ -47,7 +47,7 @@ func TestGerman_ConsoleRefusalIsRenderedOnItsForm(t *testing.T) {
 		handlertest.WithLocale("de-AT"),
 		handlertest.WithForm(url.Values{"resourceIdentifier": {"shipping"}}))
 	w := httptest.NewRecorder()
-	adminresourcehandlers.HandleDeletePost(render.New(web.TemplateFS(), web.StaticFS()), resourceToDelete{}, "https://console.example.test").ServeHTTP(w, req)
+	adminresourcehandlers.HandleDeletePost(render.New(web.TemplateFS(), web.StaticFS()), resourceToDelete{}, nil, "https://console.example.test").ServeHTTP(w, req)
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.Contains(t, w.Body.String(), `lang="de"`)
 	assert.Contains(t, html.UnescapeString(w.Body.String()), "Das ist nicht die Kennung dieser Ressource. Geben Sie sie wie oben angezeigt ein.")

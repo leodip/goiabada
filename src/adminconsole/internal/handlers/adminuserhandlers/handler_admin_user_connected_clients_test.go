@@ -99,7 +99,7 @@ func disconnectClient(t *testing.T, apiClient *connectedClientsAPIClient, userID
 
 	// The real writer, because what is under test is the answer on the wire and the log it does
 	// or does not leave, and both are the writer's.
-	HandleConnectedClientsDisconnectPost(render.New(fstest.MapFS{}, nil), apiClient).ServeHTTP(recorder, req)
+	HandleConnectedClientsDisconnectPost(render.New(fstest.MapFS{}, nil), apiClient, nil, "").ServeHTTP(recorder, req)
 	return recorder
 }
 

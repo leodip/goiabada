@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/accountnotice"
@@ -54,10 +55,13 @@ const (
 
 // adminRouteCeilings declares how an admin route participates in the administrative policy (#402):
 // either the ceilings its handler applies (withCeilings), or, for a write route applying none, why
-// it needs none (noCeiling).
+// it needs none (noCeiling). Routes registered through adminRoutes.route also mount
+// RequireNoRememberedBrowser by default after RequireAbility unless marked with withoutStepUp,
+// which is reserved for the two pure preview endpoints (#1171 decision 4).
 type adminRouteCeilings struct {
-	ceilings []adminCeiling
-	outside  string
+	ceilings     []adminCeiling
+	outside      string
+	stepUpExempt string
 }
 
 // withCeilings declares the ceilings an admin route's handler applies.
@@ -69,6 +73,14 @@ func withCeilings(ceilings ...adminCeiling) adminRouteCeilings {
 // none.
 func noCeiling(why string) adminRouteCeilings {
 	return adminRouteCeilings{outside: why}
+}
+
+// withoutStepUp marks an admin route exempt from the default RequireNoRememberedBrowser step-up
+// guard, recording why the operation has no side effects (only the two pure preview endpoints,
+// #1171 decision 4).
+func (c adminRouteCeilings) withoutStepUp(why string) adminRouteCeilings {
+	c.stepUpExempt = why
+	return c
 }
 
 // adminRouteHandler wraps an Admin API route's handler with its declared ability and, when
@@ -107,7 +119,11 @@ func (a adminRoutes) readWith(pattern string, ability abilities.Ability, extra f
 }
 
 func (a adminRoutes) route(method, pattern string, ability abilities.Ability, class adminRouteCeilings, handler http.HandlerFunc) {
-	a.register(method, pattern, ability, true, class, handler)
+	var extra []func(http.Handler) http.Handler
+	if strings.TrimSpace(class.stepUpExempt) == "" {
+		extra = append(extra, a.bearer.RequireNoRememberedBrowser())
+	}
+	a.register(method, pattern, ability, true, class, handler, extra...)
 }
 
 func (a adminRoutes) register(method, pattern string, ability abilities.Ability, hasCeilings bool, class adminRouteCeilings, handler http.HandlerFunc, extra ...func(http.Handler) http.Handler) {
@@ -404,7 +420,11 @@ func (s *Server) initRoutes(branches appBranches) {
 			noCeiling("creates a user granted manage-account and the configured new-user default roles and groups, none of which can be administrative: a new user is never an administrator"),
 			apihandlers.HandleUserCreatePost(httpHelper, s.database, userCreator, emailValidator, profileValidator, passwordValidator, auditLogger, emailSender, s.dataCipher, baseURL))
 		admin.route(http.MethodDelete, "/users/{id}", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserDelete(s.database, auditLogger, notifier, logoutTokens))
-		admin.read("/users/{id}/export", abilities.UsersExport, apihandlers.HandleUserExportGet(s.database, auditLogger, baseURL))
+		// Exporting a user's full account data requires an unmarked grant after the ability check,
+		// matching GET /clients/{id}/secret (#1171 decision 4).
+		admin.readWith("/users/{id}/export", abilities.UsersExport,
+			apiBearer.RequireNoRememberedBrowser(),
+			apihandlers.HandleUserExportGet(s.database, auditLogger, baseURL))
 
 		// User attributes routes
 		admin.read("/users/{id}/attributes", abilities.UsersRecordsRead, apihandlers.HandleUserAttributesGet(s.database))
@@ -523,7 +543,7 @@ func (s *Server) initRoutes(branches appBranches) {
 			noCeiling("creates a legal document's draft, which applies to no one until it is published, and gives the caller no authority it lacks"),
 			apihandlers.HandleLegalDocumentCreatePost(s.database, auditLogger))
 		admin.route(http.MethodPost, "/legal-documents/preview", abilities.LegalDocumentsWrite,
-			noCeiling("renders Markdown and changes nothing"),
+			noCeiling("renders Markdown and changes nothing").withoutStepUp("pure preview: renders Markdown and changes nothing"),
 			apihandlers.HandleLegalDocumentPreviewPost())
 		admin.read("/legal-documents/{id}", abilities.LegalDocumentsRead, apihandlers.HandleLegalDocumentGet(s.database))
 		admin.route(http.MethodDelete, "/legal-documents/{id}", abilities.LegalDocumentsWrite,
@@ -549,8 +569,9 @@ func (s *Server) initRoutes(branches appBranches) {
 		// Client management routes
 		admin.read("/clients", abilities.ClientsRead, apihandlers.HandleClientsGet(s.database))
 		admin.read("/clients/{id}", abilities.ClientsRead, apihandlers.HandleClientGet(s.database))
-		// The secret is a credential, so admin-read does not reach it (#403), and reading it is
-		// the one read a ceiling guards (#402 decision 8).
+		// The secret is a credential, so admin-read does not reach it (#403), reading it is the
+		// one read a ceiling guards (#402 decision 8), and registering through admin.route also
+		// mounts RequireNoRememberedBrowser after the ability check (#1171 decision 4).
 		admin.route(http.MethodGet, "/clients/{id}/secret", abilities.ClientsSecret, withCeilings(ceilingTarget), apihandlers.HandleClientSecretGet(s.database, auditLogger, s.dataCipher))
 		admin.read("/clients/{id}/sessions", abilities.ClientsRead, apihandlers.HandleClientSessionsGet(s.database))
 		admin.route(http.MethodPost, "/clients", abilities.ClientsWrite,
@@ -612,7 +633,7 @@ func (s *Server) initRoutes(branches appBranches) {
 		// text nobody has saved, which its handler reserves to authserver:manage (#818 decisions 11
 		// and 12).
 		admin.route(http.MethodPost, "/email-templates/{email}/{language}/preview", abilities.SettingsRead,
-			noCeiling("draws an email with sample values and stores and sends nothing"),
+			noCeiling("draws an email with sample values and stores and sends nothing").withoutStepUp("pure preview: draws an email with sample values and stores and sends nothing"),
 			apihandlers.HandleEmailTemplatePreviewPost(s.database, httpHelper))
 		admin.route(http.MethodPost, "/email-templates/{email}/{language}/send-test", abilities.SettingsWrite, withCeilings(ceilingSettings), apihandlers.HandleEmailTemplateSendTestPost(s.database, emailValidator, emailSender, httpHelper, auditLogger))
 
@@ -722,18 +743,27 @@ func (s *Server) initRoutes(branches appBranches) {
 		// the password and OTP changes below (#404). Past the password it mails a verification code
 		// to whatever address the user asks for at once, whatever the resend cooldown, so every
 		// change counts on the account first, and a request that tier refuses never reaches the
-		// password check (#683, #947 decision 7).
-		r.With(rateLimiter.LimitAccountEmailChange, rateLimiter.LimitAccountPassword).Put("/email",
+		// password check (#683, #947 decision 7). RequireNoRememberedBrowser sits behind the
+		// limiters so 429 precedence stays intact while a marked grant is challenged before
+		// password checks, failure charges, pending changes or outgoing mail (#1171 decision 3).
+		r.With(rateLimiter.LimitAccountEmailChange, rateLimiter.LimitAccountPassword,
+			apiBearer.RequireNoRememberedBrowser()).Put("/email",
 			apihandlers.HandleAccountEmailPut(httpHelper, s.database, emailValidator, emailSender, auditLogger, rateLimiter, s.dataCipher, adminConsoleBaseURL))
 		// Cancelling a pending email change asks for no password, mails nothing and works even
-		// while email is off (#947 decisions 5 and 16).
-		r.Delete("/email/pending", apihandlers.HandleAccountEmailPendingDelete(s.database, auditLogger))
+		// while email is off (#947 decisions 5 and 16), but still requires an unmarked grant
+		// (#1171 decision 3).
+		r.With(apiBearer.RequireNoRememberedBrowser()).Delete("/email/pending",
+			apihandlers.HandleAccountEmailPendingDelete(s.database, auditLogger))
 		// The send counts every request on the account, beside its own five minute resend cooldown:
 		// the account chooses the address it mails, so each send is a mail to any address (#404).
-		r.With(rateLimiter.LimitEmailVerificationSend).Post("/email/verification/send",
+		// RequireNoRememberedBrowser sits behind the limiter so 429 precedence stays intact (#1171
+		// decision 3).
+		r.With(rateLimiter.LimitEmailVerificationSend, apiBearer.RequireNoRememberedBrowser()).Post("/email/verification/send",
 			apihandlers.HandleAccountEmailVerificationSendPost(httpHelper, s.database, emailSender, auditLogger, s.dataCipher, adminConsoleBaseURL))
-		// The verification check counts failures only, in a bucket of its own.
-		r.With(rateLimiter.LimitEmailVerification).Post("/email/verification",
+		// The verification check counts failures only, in a bucket of its own; step-up runs
+		// behind the limiter before checking codes, charging failures or moving the address (#1171
+		// decision 3).
+		r.With(rateLimiter.LimitEmailVerification, apiBearer.RequireNoRememberedBrowser()).Post("/email/verification",
 			apihandlers.HandleAccountEmailVerificationPost(s.database, auditLogger, rateLimiter, s.dataCipher, notifier))
 		r.Put("/phone", apihandlers.HandleAccountPhonePut(s.database, phoneValidator, auditLogger))
 		r.Put("/address", apihandlers.HandleAccountAddressPut(s.database, addressValidator, auditLogger))
@@ -743,30 +773,45 @@ func (s *Server) initRoutes(branches appBranches) {
 		// credential. Ahead of it, one more over these PUTs and the new set of recovery codes
 		// below counts every change, since each sends the user a notice: a request it refuses
 		// never reaches the password check, and one that check refuses is counted (#724).
-		r.With(rateLimiter.LimitAccountCredentialChange, rateLimiter.LimitAccountPassword).Put("/password",
+		// RequireNoRememberedBrowser sits behind the limiters (and behind the console-client
+		// checks) so 429 and client-not-allowed precedence stay intact while any remembered-browser
+		// or malformed-amr grant is challenged before reading or verifying credentials (#1171
+		// decision 3).
+		r.With(rateLimiter.LimitAccountCredentialChange, rateLimiter.LimitAccountPassword,
+			apiBearer.RequireNoRememberedBrowser()).Put("/password",
 			apihandlers.HandleAccountPasswordPut(s.database, passwordValidator, auditLogger, rateLimiter, notifier, logoutTokens))
 		// The setup key is the secret the user's authenticator will run on, so only the admin
 		// console's own client is handed it, as deletion and the download below (#943 decision 1).
-		// The guard comes before the handler, so another client's token reads and issues nothing.
-		r.With(apiBearer.RequireAdminConsoleClient()).Get("/otp/enrollment",
+		// The client guard comes first, then RequireNoRememberedBrowser, so another client's token
+		// and a marked grant both stop before reading the user or minting a pending seed (#1171
+		// decision 3).
+		r.With(apiBearer.RequireAdminConsoleClient(), apiBearer.RequireNoRememberedBrowser()).Get("/otp/enrollment",
 			apihandlers.HandleAccountOTPEnrollmentGet(s.database, otpSecretGenerator, s.dataCipher))
-		// The handler runs the console-client guard over an enable alone: turning two-factor
-		// authentication on is the console's, as the setup key is, and the disable stays open to any
-		// client that sends the password (#943 decision 2). The change limit counts a refused enable too.
+		// The handler runs the console-client guard over an enable alone once the body parses, then
+		// RequireNoRememberedBrowser over both enable and disable ahead of secretKey, user lookup
+		// and password verification (#943 decision 2, #1171 decision 3). The change limit counts a
+		// refused request too.
 		r.With(rateLimiter.LimitAccountCredentialChange, rateLimiter.LimitAccountPassword).Put("/otp",
 			apihandlers.HandleAccountOTPPut(s.database, auditLogger, rateLimiter, s.dataCipher, notifier,
-				apiBearer.RequireAdminConsoleClient()))
-		// The count of unused recovery codes checks no credential; a new set takes the password,
-		// so it spends the same bucket as the changes above (#257 decision 8).
+				apiBearer.RequireAdminConsoleClient(), apiBearer.RequireNoRememberedBrowser()))
+		// The count of unused recovery codes checks no credential and stays open under remembered
+		// grants; a new set takes the password and requires step-up on a marked grant (#257
+		// decision 8, #1171 decision 3).
 		r.Get("/otp/recovery-codes", apihandlers.HandleAccountRecoveryCodesGet(s.database))
-		r.With(rateLimiter.LimitAccountCredentialChange, rateLimiter.LimitAccountPassword).Post("/otp/recovery-codes",
+		r.With(rateLimiter.LimitAccountCredentialChange, rateLimiter.LimitAccountPassword,
+			apiBearer.RequireNoRememberedBrowser()).Post("/otp/recovery-codes",
 			apihandlers.HandleAccountRecoveryCodesPost(s.database, auditLogger, rateLimiter, notifier))
 		// Deleting the account answers only the admin console's own client, so an application the
 		// user granted manage-account cannot delete it (#783 decision 3). The client guard comes
 		// first, so another client's token spends nothing. The deletion checks the password and a
 		// code, so it spends the bucket the changes above share; it sends one notice, and only when
 		// it succeeds, so it takes no account_credential_change (decision 4).
-		r.With(apiBearer.RequireAdminConsoleClient(), rateLimiter.LimitAccountPassword).Post("/deletion",
+		// RequireNoRememberedBrowser sits behind the client guard and failure-bucket check so
+		// CLIENT_NOT_ALLOWED and 429 precedence stay intact while a marked grant is challenged
+		// before reading credentials, claiming recovery codes or deleting the account (#1171
+		// decision 3).
+		r.With(apiBearer.RequireAdminConsoleClient(), rateLimiter.LimitAccountPassword,
+			apiBearer.RequireNoRememberedBrowser()).Post("/deletion",
 			apihandlers.HandleAccountDeletionPost(s.database, auditLogger, rateLimiter, s.dataCipher, notifier, logoutTokens))
 		// The download of the account's own data answers only the admin console's own client, then
 		// only a sign-in within the last five minutes at urn:goiabada:level2_optional or above, with

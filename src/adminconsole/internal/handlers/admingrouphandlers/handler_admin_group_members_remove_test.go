@@ -37,7 +37,7 @@ func TestHandleMembersRemoveUserPost_RemovesTheUserItsPathNamesFromTheGroupItsPa
 	)
 	rec := httptest.NewRecorder()
 
-	HandleMembersRemoveUserPost(render.New(nil, nil), apiClient).ServeHTTP(rec, req)
+	HandleMembersRemoveUserPost(render.New(nil, nil), apiClient, nil, "").ServeHTTP(rec, req)
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Equal(t, 1, apiClient.calls)

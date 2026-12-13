@@ -147,6 +147,12 @@
               goToSessionEnded();
               return new Promise(function () {});
             }
+            if (isStepUpRequired(response.status, data)) {
+              if (goToStepUp(data)) {
+                return new Promise(function () {});
+              }
+              throw new Refusal(data.error_description || says.failed);
+            }
             // The console's JSON writers put the code in error and the sentence in
             // error_description (#279).
             if (!response.ok || !data.brandAsset) {

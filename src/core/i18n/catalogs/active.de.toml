@@ -176,6 +176,7 @@
 "auth.otp_enrollment.copy_failed" = "Kopieren fehlgeschlagen"
 "auth.otp_enrollment.copy_failed_status" = "Der Schlüssel konnte nicht kopiert werden. Er ist markiert, damit Sie ihn selbst kopieren können."
 "auth.otp_enrollment.step3" = "Geben Sie den 6-stelligen Code ein, den die App anzeigt."
+"auth.otp_enrollment.recovery_codes_hint" = "Wiederherstellungscodes werden nach diesem Schritt nur einmal angezeigt. Wenn Sie sie verpassen, öffnen Sie die Verwaltungskonsole, gehen Sie zu Konto, Zwei-Faktor-Authentifizierung und wählen Sie Neue Codes anfordern."
 
 # --- Consent screen (auth/consent) ------------------------------------------
 
@@ -618,6 +619,13 @@
 "adminconsole.sign_in_error.wrong_method.body" = "Diese Adresse empfängt die Antwort des Authentifizierungsservers auf eine Anmeldung per POST. Sie kann daher nicht direkt aufgerufen werden."
 "adminconsole.sign_in_error.start_again" = "Von vorn beginnen"
 "adminconsole.sign_in_error.log_line" = "Die Ursache steht im Serverprotokoll unter dieser Anfrage-ID:"
+"adminconsole.sign_in_error.different_user.title" = "Mit demselben Konto anmelden"
+"adminconsole.sign_in_error.different_user.body" = "Um fortzufahren, melden Sie sich erneut mit demselben Konto an, das derzeit geöffnet ist. Ihre aktuelle Sitzung wurde nicht geändert."
+"adminconsole.sign_in_error.step_up_retry.title" = "Erneut anmelden, um fortzufahren"
+"adminconsole.sign_in_error.step_up_retry.body" = "Diese Seite erfordert eine erneute Anmeldung, und die automatische Weiterleitung wurde beendet, um eine Schleife zu vermeiden. Melden Sie sich erneut an oder kehren Sie zur Startseite zurück."
+"adminconsole.sign_in_error.try_again" = "Erneut anmelden"
+"adminconsole.step_up.signed_in_again" = "Sie haben sich erneut angemeldet. Prüfen Sie die aktuellen Angaben, geben Sie eventuelle Änderungen erneut ein und senden Sie die Aktion erneut ab."
+"adminconsole.step_up.required" = "Melden Sie sich erneut an, um fortzufahren."
 
 # The admin API refused the console's access token (#427 decision 17): the home page's one-time
 # notice, and the description an AJAX request is answered with.
@@ -943,7 +951,7 @@
 "adminconsole.account.data.lead" = "Eine Kopie Ihrer Daten bei {{.appName}}, in einer JSON-Datei."
 "adminconsole.account.data.included_label" = "Was sie enthält:"
 "adminconsole.account.data.included" = "Ihr Profil und Ihre Kontaktdaten; Ihre Gruppen und Berechtigungen sowie die Attribute, die Apps erhalten können; die Zustimmungen, die Sie Apps gegeben haben; Ihre Sitzungen; die Apps, die noch auf Ihr Konto zugreifen können, mit der IP-Adresse und dem Browser, mit denen Sie sich angemeldet haben; die Rechtsdokumente, die Sie akzeptiert haben; Ihr Bild; und die Einträge des Audit-Protokolls zu Ihrem Konto. Änderungen durch einen Administrator sind als solche gekennzeichnet, ohne ihn zu nennen."
-"adminconsole.account.data.sign_in_again" = "Wenn Sie sich in den letzten Minuten nicht angemeldet haben, werden Sie zuerst gebeten, sich erneut anzumelden."
+"adminconsole.account.data.sign_in_again" = "Wenn Sie sich in den letzten Minuten nicht angemeldet haben oder sich bei aktivierter Zwei-Faktor-Authentifizierung ohne diese angemeldet haben, werden Sie möglicherweise zuerst gebeten, sich erneut anzumelden."
 "adminconsole.account.data.signed_in_again" = "Sie haben sich erneut angemeldet. Wählen Sie „Meine Daten herunterladen“, um Ihre Datei zu erhalten."
 "adminconsole.account.data.button" = "Meine Daten herunterladen"
 

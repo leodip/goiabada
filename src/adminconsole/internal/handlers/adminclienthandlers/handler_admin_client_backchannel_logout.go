@@ -166,6 +166,7 @@ func HandleBackchannelLogoutPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient clientBackchannelLogoutPostAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -252,8 +253,14 @@ func HandleBackchannelLogoutPost(
 			req.BackchannelLogoutURI = &uri
 		}
 
+		pagePath := fmt.Sprintf("/admin/clients/%v/backchannel-logout", id)
+
 		_, err = apiClient.UpdateClientBackchannelLogout(r.Context(), jwtInfo.TokenResponse.AccessToken, id, req)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, pagePath)
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				renderError(message, render.ErrorField(err, backchannelLogoutErrorFields))
 			})
@@ -266,7 +273,6 @@ func HandleBackchannelLogoutPost(
 			return
 		}
 
-		pagePath := fmt.Sprintf("/admin/clients/%v/backchannel-logout", id)
 		sess.TakeFlash(pagePath, "savedSuccessfully")
 		sess.TakeFlash(pagePath, "uriCleared")
 		if clearing {

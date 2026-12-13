@@ -132,7 +132,7 @@ func TestHandleEmailPost_AnswersAFailedWrite(t *testing.T) {
 			stored := &api.UserResponse{ID: 42, Email: "before@example.com", PendingEmail: "pending@example.com"}
 
 			// The session store is nil: every row fails before the success path reaches it.
-			HandleEmailPost(httpHelper, nil, &userEmailAPIClient{user: stored, updateErr: testCase.err}, consoleBaseURL).
+			HandleEmailPost(httpHelper, nil, &userEmailAPIClient{user: stored, updateErr: testCase.err}, nil, consoleBaseURL).
 				ServeHTTP(httptest.NewRecorder(), handlertest.Request(http.MethodPost,
 					"/admin/users/42/email?page=2&query=bob", handlertest.WithAccessToken(),
 					handlertest.WithPathValue("userId", "42"),

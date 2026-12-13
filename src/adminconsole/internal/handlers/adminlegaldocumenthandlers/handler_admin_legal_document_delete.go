@@ -59,6 +59,7 @@ func HandleDeleteGet(
 func HandleDeletePost(
 	httpHelper HTTPHelper,
 	apiClient legalDocumentDeleteAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -94,6 +95,10 @@ func HandleDeletePost(
 		}
 
 		if err := apiClient.DeleteLegalDocument(r.Context(), token, doc.ID); err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/legal-documents/%v/delete", doc.ID))
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				errorField := "shortName"
 				if render.IsAccessRefused(err) {

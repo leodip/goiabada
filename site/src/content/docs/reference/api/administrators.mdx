@@ -15,6 +15,8 @@ Use a token carrying `authserver:manage` for any change to an administrator, or 
 
 A service that only manages ordinary users, clients or settings should keep its narrower scope. When a request its scope otherwise allows would change an administrator, or read a protected client secret, it's refused with `403` and `MANAGE_SCOPE_REQUIRED`, and nothing changes. That refusal is the design working, not something to retry with a bigger scope.
 
+For which Admin API calls also refuse a user token marked `remembered_browser` or carrying a malformed `amr` claim, see [A recent sign-in](/reference/api/authentication/#a-recent-sign-in).
+
 ## Who is an administrator
 
 A user, group or client is an administrator if it holds any of the seventeen [administrative permissions](/concepts/resources-and-permissions/#the-authserver-resource) on `authserver`, directly or through a [role](/concepts/roles/). Users and clients also inherit these permissions from their groups. `manage-account` and custom permissions don't count.

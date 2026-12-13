@@ -95,7 +95,7 @@ func postTokens(t *testing.T, apiClient clientTokensPostAPI, httpHelper *stubHTT
 	req := handlertest.Request(http.MethodPost, target, handlertest.WithAccessToken(),
 		handlertest.WithPathValue("clientId", "7"), handlertest.WithForm(form))
 	rec := httptest.NewRecorder()
-	HandleTokensPost(httpHelper, newTestSessionStore(), apiClient, consoleBaseURL).ServeHTTP(rec, req)
+	HandleTokensPost(httpHelper, newTestSessionStore(), apiClient, nil, consoleBaseURL).ServeHTTP(rec, req)
 	return rec
 }
 

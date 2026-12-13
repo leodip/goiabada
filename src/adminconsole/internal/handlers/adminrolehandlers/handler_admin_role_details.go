@@ -334,6 +334,7 @@ func HandleDetailsPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient roleDetailsPostAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -523,8 +524,14 @@ func HandleDetailsPost(
 			updateReq.ExpectedClientIDs = &expectedClientIDs
 		}
 
+		pagePath := fmt.Sprintf("/admin/roles/%v/details", id)
+
 		_, err = apiClient.UpdateRole(r.Context(), jwtInfo.TokenResponse.AccessToken, id, updateReq)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, pagePath)
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				var apiErr *apiclient.APIError
 				if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusConflict && apiErr.Code == "CONCURRENT_UPDATE" {
@@ -553,7 +560,6 @@ func HandleDetailsPost(
 			return
 		}
 
-		pagePath := fmt.Sprintf("/admin/roles/%v/details", id)
 		sess.SetFlash(pagePath, "savedSuccessfully", "true")
 		err = httpSession.Save(r, w, sess)
 		if err != nil {

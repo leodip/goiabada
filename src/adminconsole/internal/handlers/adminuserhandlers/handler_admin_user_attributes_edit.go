@@ -106,6 +106,7 @@ func HandleAttributesEditGet(
 func HandleAttributesEditPost(
 	httpHelper HTTPHelper,
 	apiClient userAttributesEditPostAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -206,6 +207,10 @@ func HandleAttributesEditPost(
 
 		_, err = apiClient.UpdateUserAttribute(r.Context(), jwtInfo.TokenResponse.AccessToken, attributeID, request)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/users/%v/attributes/edit/%v", user.ID, attributeID))
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				renderError(message, render.ErrorField(err, render.AttributeErrorFields))
 			})

@@ -109,7 +109,7 @@ func TestHandleProfilePost_ARefusalRedrawsThePageWithTheSubmittedValues(t *testi
 	}
 
 	rr := httptest.NewRecorder()
-	HandleProfilePost(httpHelper, nil, apiClient, consoleBaseURL).ServeHTTP(rr, handlertest.Request(http.MethodPost,
+	HandleProfilePost(httpHelper, nil, apiClient, nil, consoleBaseURL).ServeHTTP(rr, handlertest.Request(http.MethodPost,
 		"/admin/users/7/profile?page=3&query=jane", handlertest.WithAccessToken(),
 		handlertest.WithPathValue("userId", "7"), handlertest.WithForm(form)))
 
@@ -174,7 +174,7 @@ func TestHandleProfilePost_AMalformedZoneAnswers500AndUpdatesNothing(t *testing.
 			form := url.Values{"username": {"jane-doe"}, "zoneInfo": {zoneInfo}}
 
 			rr := httptest.NewRecorder()
-			HandleProfilePost(httpHelper, nil, apiClient, consoleBaseURL).ServeHTTP(rr, handlertest.Request(http.MethodPost,
+			HandleProfilePost(httpHelper, nil, apiClient, nil, consoleBaseURL).ServeHTTP(rr, handlertest.Request(http.MethodPost,
 				"/admin/users/7/profile", handlertest.WithAccessToken(),
 				handlertest.WithPathValue("userId", "7"), handlertest.WithForm(form)))
 
@@ -258,7 +258,7 @@ func TestHandleProfilePost_SendsThePageLanguageTheFormPosted(t *testing.T) {
 			apiClient := &userProfileRecorder{pageLanguage: "it"}
 
 			rr := httptest.NewRecorder()
-			HandleProfilePost(httpHelper, store, apiClient, consoleBaseURL).ServeHTTP(rr, handlertest.Request(
+			HandleProfilePost(httpHelper, store, apiClient, nil, consoleBaseURL).ServeHTTP(rr, handlertest.Request(
 				http.MethodPost, tc.target, handlertest.WithAccessToken(),
 				handlertest.WithPathValue("userId", "7"), handlertest.WithForm(tc.form)))
 
@@ -308,7 +308,7 @@ func TestHandleProfilePost_AnAdministratorsOwnSaveRefreshesTheConsoleLanguage(t 
 				handlertest.WithPathValue("userId", "7"), handlertest.WithForm(tc.form))
 			req.AddCookie(cookie)
 			rr := httptest.NewRecorder()
-			HandleProfilePost(httpHelper, store, apiClient, consoleBaseURL).ServeHTTP(rr, req)
+			HandleProfilePost(httpHelper, store, apiClient, nil, consoleBaseURL).ServeHTTP(rr, req)
 
 			require.Equal(t, http.StatusFound, rr.Code)
 			next := httptest.NewRequest(http.MethodGet, "/admin/users/7/profile", nil)

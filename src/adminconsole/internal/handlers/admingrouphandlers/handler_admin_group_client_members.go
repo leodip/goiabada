@@ -3,6 +3,7 @@ package admingrouphandlers
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -203,6 +204,8 @@ func HandleClientMembersSearchGet(
 func HandleClientMembersAddPost(
 	httpHelper HTTPHelper,
 	apiClient groupClientMembersAddPostAPI,
+	signIn render.StepUpPreparer,
+	baseURL string,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -238,6 +241,10 @@ func HandleClientMembersAddPost(
 
 		err = apiClient.AddClientToGroup(r.Context(), jwtInfo.TokenResponse.AccessToken, id, clientID)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpJSON(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/groups/%d/members/clients/add", id))
+				return
+			}
 			render.HandleAPIErrorJSON(httpHelper, w, r, err)
 			return
 		}
@@ -254,6 +261,8 @@ func HandleClientMembersAddPost(
 func HandleClientMembersRemovePost(
 	httpHelper HTTPHelper,
 	apiClient groupClientMembersRemoveAPI,
+	signIn render.StepUpPreparer,
+	baseURL string,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -289,6 +298,10 @@ func HandleClientMembersRemovePost(
 
 		err = apiClient.RemoveClientFromGroup(r.Context(), jwtInfo.TokenResponse.AccessToken, id, clientID)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpJSON(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/groups/%d/members", id))
+				return
+			}
 			render.HandleAPIErrorJSON(httpHelper, w, r, err)
 			return
 		}

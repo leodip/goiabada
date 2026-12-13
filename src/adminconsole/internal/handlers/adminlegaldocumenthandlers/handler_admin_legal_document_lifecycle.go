@@ -29,9 +29,10 @@ func HandleRetirePost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient legalDocumentRetireAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
-	return lifecycleAction(httpHelper, httpSession, apiClient, baseURL, flashRetired, apiClient.RetireLegalDocument)
+	return lifecycleAction(httpHelper, httpSession, apiClient, signIn, baseURL, flashRetired, apiClient.RetireLegalDocument)
 }
 
 // HandleRestorePost restores a retired document as it was, its current version included.
@@ -39,9 +40,10 @@ func HandleRestorePost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient legalDocumentRestoreAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
-	return lifecycleAction(httpHelper, httpSession, apiClient, baseURL, flashRestored, apiClient.RestoreLegalDocument)
+	return lifecycleAction(httpHelper, httpSession, apiClient, signIn, baseURL, flashRestored, apiClient.RestoreLegalDocument)
 }
 
 // lifecycleAction asks the API to act on the document the path names and opens its versions,
@@ -50,6 +52,7 @@ func lifecycleAction(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient legalDocumentReader,
+	signIn render.StepUpPreparer,
 	baseURL string,
 	flash string,
 	act func(ctx context.Context, accessToken string, legalDocumentID int64) (*api.LegalDocumentDetailResponse, error),
@@ -66,14 +69,19 @@ func lifecycleAction(
 			return
 		}
 
+		pagePath := fmt.Sprintf("/admin/legal-documents/%v/versions", detail.LegalDocument.ID)
+
 		if _, err := act(r.Context(), token, detail.LegalDocument.ID); err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, pagePath)
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				renderVersions(httpHelper, w, r, detail, map[string]interface{}{"error": message})
 			})
 			return
 		}
 
-		pagePath := fmt.Sprintf("/admin/legal-documents/%v/versions", detail.LegalDocument.ID)
 		if !setFlash(httpHelper, httpSession, w, r, pagePath, flash, "true") {
 			return
 		}

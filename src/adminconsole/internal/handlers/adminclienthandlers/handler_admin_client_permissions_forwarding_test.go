@@ -116,7 +116,7 @@ func TestClientPermissionsPost_ForwardsTheAPIsAnswer(t *testing.T) {
 			)
 
 			handler := HandlePermissionsPost(httpHelper, nil,
-				&permissionsAPIClient{err: testCase.apiErr})
+				&permissionsAPIClient{err: testCase.apiErr}, nil, "")
 			handler.ServeHTTP(httptest.NewRecorder(), req)
 
 			httpHelper.AssertExpectations(t)
@@ -157,7 +157,7 @@ func TestClientPermissionsPost_MalformedBodyAnswers400(t *testing.T) {
 		handlertest.WithBody(strings.NewReader("{this is not json")),
 	)
 
-	handler := HandlePermissionsPost(httpHelper, nil, &permissionsAPIClient{})
+	handler := HandlePermissionsPost(httpHelper, nil, &permissionsAPIClient{}, nil, "")
 	handler.ServeHTTP(httptest.NewRecorder(), req)
 
 	httpHelper.AssertExpectations(t)

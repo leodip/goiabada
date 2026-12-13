@@ -594,8 +594,10 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   its row in `emailTemplateGroups` and its two messages. Its editor is one language of one email,
   opened from the list in the built-in language matching the console's catalog, and it is the
   console's one page that asks before discarding text not saved (`email-template-editor.js`):
-  another language asks in its `discardChanges` dialog, and leaving any other way lets the browser
-  ask, unless a save or a confirmed Reset is what leaves. Beside the form, `email-template-preview.js`
+  choosing another language or following a scripted step-up challenge asks first in its
+  `discardChanges` dialog (confirming suppresses the browser prompt), and leaving any other way
+  lets the browser ask, unless a save or a confirmed Reset is what leaves. Beside the form,
+  `email-template-preview.js`
   asks the console's JSON preview for the subject and the plain-text part as the text changes,
   saying a refusal where the preview is and keeping the last good preview; only after an answer
   does it load the email into a sandboxed frame through a hidden form posting the same text to
@@ -822,8 +824,9 @@ and the console read the single ability table in `src/core/abilities`.
 - **Sign-in scopes**: `oauthclient.SignInScope` computes the authorization scope from the
   request's cached `/api/public/settings` (`adminConsoleScopes` plus `openid`, `email`, `profile`,
   and `authserver:manage-account`, or `authserver:manage` plus those four when the auth server
-  lists none) and never adds route scopes. Both ordinary sign-in (`middleware.JWT`) and **Your
-  data** step-up (`accounthandlers.HandleDataPost`) call it per request.
+  lists none) and never adds route scopes. Both ordinary sign-in (`middleware.JWT`) and reactive
+  step-up (`render.PrepareStepUp`, shared by `render.HandleStepUpRedirect` and
+  `render.HandleStepUpJSON`) call it per request.
 - **API client annotations and guards**: every Admin API method on `apiclient.AuthServerClient`
   names its required ability(ies) in `src/adminconsole/internal/apiclient/abilities.go`; Account
   API methods name none. `TestAdminRoutes_EveryAdminRouteDeclaresAbilities` refuses any undeclared
@@ -904,11 +907,38 @@ ceiling). Both are answered as refusals rather than as server errors (#1127 deci
   use another account**. **Sign in again** posts `return_to` to `POST /auth/sign-in-again` under
   the origin check, drops only the console's own session, and re-authorizes with that validated
   path (or `/` when absent or invalid).
-- **Landing after sign-in and refused tokens**: `HandleAuthCallbackPost` checks the sealed return
-  target against the newly granted scope and `render.PageAccess.CanOpenPath`: when the target does
-  not open, the browser lands on `/admin` if some admin page opens, and on `/unauthorized`
-  otherwise, never looping. When a token is refused (`401 invalid_token`), the classifiers and
-  `utils.js`'s `goToSessionEnded` carry the console page path (the page itself, or the form's or
-  script's page) to `/auth/session-ended`, which saves it beside the one-time notice so the next
-  sign-in started from the home page returns there by `GET`, never resending a submit.
+- **Landing after sign-in, step-up returns, and refused tokens**: `HandleAuthCallbackPost` checks
+  the sealed return target's origin and bounds/safety (requiring `render.SafeStepUpReturnTarget`
+  for step-up handshakes, while ordinary handshakes keep same-origin paths within
+  `render.MaxReturnPathLen` including non-leading repeated slashes, falling back to `/` on any
+  unsafe or oversize target), then resolves it against the newly granted scope and
+  `render.PageAccess.CanOpenPath`: when the target does not
+  open, the browser lands on `/admin` if some admin page opens, and on `/unauthorized` otherwise,
+  never looping. Step-up handshakes seal `sessionkeys.ExpectedSubject` in the handshake cookie only
+  and verify the returned ID token's `sub`, rendering a localized 400 refusal without altering the
+  console session when the subject is missing or differs; cancellation and state mismatch also leave
+  the console session untouched (#1171 decision 5). On GET pages returning with `?signed_in_again=1`,
+  `menu_layout.html` draws a shared localized retry-guidance notice (`adminconsole.step_up.signed_in_again`)
+  unless the page binds its own `signedInAgain` notice (as **Your data** does), and
+  `render.HandleStepUpRedirect` stops repeated automatic GET challenges (such as `/account/otp` or
+  `/admin/clients/{id}/authentication`) with a visible manual retry page. Every protected admin
+  write and the two sensitive admin reads (`GetClientSecret`, `GetUserExport`) map to a canonical
+  local `GET` page derived from route parameters alone (action-only routes map to their owning `GET`
+  page, brand asset uploads to `/admin/settings/branding`, and `POST /admin/roles/{id}/permissions/confirm`
+  discards its session draft and returns to `/admin/roles/{id}/permissions`; `render.SafeStepUpReturnPath`
+  rejects all submission-only and confirmation paths). Multi-call form saves (`HandleSettingsPost`,
+  `HandleTokensPost`, `HandleAuthenticationPost`) return immediately on the first step-up refusal
+  without running follow-on writes or partial-success redraws, and holder-role saves handle step-up
+  before `render.HandleHolderRolesSaveError`. For scripted JSON and upload routes,
+  `render.HandleStepUpJSON` sets the same sealed handshake cookie
+  and answers `403` JSON with `error="step_up_required"`, localized `error_description`
+  (`adminconsole.step_up.required`) and `redirectUrl`; `utils.js`'s `sendAjaxRequest`,
+  `image-upload.js`, and `pages/brand-assets.js` recognize that exact status and code via
+  `isStepUpRequired`/`goToStepUp`, navigate the full page once to the validated `http(s)`
+  `redirectUrl` without firing success callbacks or replaying, and fail visibly if `redirectUrl` is
+  unusable (`pages/brand-palette.js` leaves the unsaved form untouched) (#1171 decision 6). When a
+  token is refused (`401 invalid_token`), the classifiers and `utils.js`'s
+  `goToSessionEnded` carry the console page path (the page itself, or the form's or script's page)
+  to `/auth/session-ended`, which saves it beside the one-time notice so the next sign-in started
+  from the home page returns there by `GET`, never resending a submit.
 

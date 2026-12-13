@@ -193,7 +193,7 @@ func TestHandleSignOutRedirectURIsPost_SendsTheLoadedList(t *testing.T) {
 			// The API refuses, so the handler returns before the nil session is touched; the
 			// request it sent is what is under test.
 			stub := &stubSignOutListAPI{updateErr: &apiclient.APIError{Code: "VALIDATION_ERROR", Message: "refused", StatusCode: http.StatusBadRequest}}
-			HandleSignOutRedirectURIsPost(render.New(nil, nil), nil, stub).ServeHTTP(httptest.NewRecorder(), req)
+			HandleSignOutRedirectURIsPost(render.New(nil, nil), nil, stub, nil, "").ServeHTTP(httptest.NewRecorder(), req)
 
 			require.NotNil(t, stub.sent, "the handler sent nothing")
 			assert.Equal(t, int64(9), stub.sentClientID)
@@ -220,7 +220,7 @@ func TestHandleSignOutRedirectURIsPost_ASavedListIsSaidOnTheReloadedTab(t *testi
 		handlertest.WithBody(bytes.NewBufferString(`{"clientId":9,"signOutRedirectURIs":["https://a.example/bye"],"expectedSignOutRedirectURIs":[]}`)),
 	)
 	rec := httptest.NewRecorder()
-	HandleSignOutRedirectURIsPost(render.New(nil, nil), sessions, stub).ServeHTTP(rec, req)
+	HandleSignOutRedirectURIsPost(render.New(nil, nil), sessions, stub, nil, "").ServeHTTP(rec, req)
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	assert.JSONEq(t, `{"Success":true}`, rec.Body.String())
@@ -292,7 +292,7 @@ func TestHandleSignOutRedirectURIsPost_APIErrorReachesTheBrowser(t *testing.T) {
 			rec := httptest.NewRecorder()
 
 			// httpSession is nil: every case here returns before the session is touched.
-			HandleSignOutRedirectURIsPost(render.New(nil, nil), nil, &stubSignOutListAPI{updateErr: tc.apiErr}).ServeHTTP(rec, req)
+			HandleSignOutRedirectURIsPost(render.New(nil, nil), nil, &stubSignOutListAPI{updateErr: tc.apiErr}, nil, "").ServeHTTP(rec, req)
 
 			assert.Equal(t, tc.wantStatus, rec.Code)
 			var response map[string]string

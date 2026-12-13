@@ -347,7 +347,7 @@ func TestAccountOTPRefusals_AreInTheRequestsLanguage(t *testing.T) {
 				func(t *testing.T, database *datamocks.Database) http.Handler {
 					auditLogger := handlersmocks.NewAuditLogger(t)
 					auditLogger.On("Log", mock.Anything, mock.Anything, mock.Anything).Return().Maybe()
-					return HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient)
+					return HandleAccountOTPPut(database, auditLogger, unlimitedCredentials{}, testDataCipher, heldNotifier(t, &heldJobs{}), admitEveryClient, admitEveryClient)
 				})(t, acceptLanguage)
 		}
 	}

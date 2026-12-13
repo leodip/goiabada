@@ -1,6 +1,7 @@
 package adminsettingshandlers
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -174,7 +175,7 @@ func TestHandleEmailTemplateSendTestPost_SendsTheTextAndSaysWhereItWent(t *testi
 			fake := &fakeEmailTemplatesAPI{email: passwordResetLink(), sendTestAnswer: &api.SendTestEmailResponse{Success: true, Encrypted: tc.encrypted}}
 			rec := httptest.NewRecorder()
 
-			HandleEmailTemplateSendTestPost(render.New(nil, nil), fake).ServeHTTP(rec, previewRequest(
+			HandleEmailTemplateSendTestPost(render.New(nil, nil), fake, nil, "").ServeHTTP(rec, previewRequest(
 				"/admin/settings/email/templates/password_reset_link/pt-BR/send-test", "password_reset_link", "pt-BR",
 				`{"to":" jane@example.com ","subject":" Senha ","buttonLabel":" Redefinir ","body":"Olá {{name}},\n\n{{link}}","brandId":4}`,
 				handlertest.WithLocale(tc.locale)))
@@ -198,7 +199,7 @@ func TestHandleEmailTemplateSendTestPost_ARefusalIsAnsweredAsJSON(t *testing.T) 
 		Code: "SEND_FAILED", Message: "The SMTP server refused the message.", StatusCode: http.StatusBadRequest}}
 	rec := httptest.NewRecorder()
 
-	HandleEmailTemplateSendTestPost(render.New(nil, nil), fake).ServeHTTP(rec, previewRequest(
+	HandleEmailTemplateSendTestPost(render.New(nil, nil), fake, nil, "").ServeHTTP(rec, previewRequest(
 		"/x", "password_reset_link", "fr", `{"to":"jane@example.com","subject":"S","body":"{{link}}"}`))
 
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
@@ -230,5 +231,85 @@ func TestHandleEmailTemplateGet_BindsThePreviewAndTheTestSend(t *testing.T) {
 		assert.Equal(t, "Goiabada", bind["defaultBrandName"])
 		assert.Equal(t, "admin@example.com", bind["testAddress"])
 		assert.Equal(t, smtpEnabled, bind["smtpEnabled"])
+	}
+}
+
+type recordingStepUpSignIn struct {
+	redirectBack string
+	calls        int
+}
+
+func (s *recordingStepUpSignIn) PrepareSignIn(_ context.Context, _ string, _ string, redirectBack string,
+	_ oauthclient.SignInOptions) (oauthclient.PreparedSignIn, error) {
+	s.calls++
+	s.redirectBack = redirectBack
+	return oauthclient.PreparedSignIn{
+		AuthorizeURL:    "https://auth.example.com/auth/authorize?prompt=login",
+		HandshakeCookie: &http.Cookie{Name: oauthclient.SignInHandshakeCookie, Value: "sealed", Path: "/auth/callback"},
+	}, nil
+}
+
+func TestHandleEmailTemplateSendTestPost_StepUpUsesCanonicalOrFallbackReturnPath(t *testing.T) {
+	stepUpErr := &apiclient.APIError{
+		Code:       "INSUFFICIENT_USER_AUTHENTICATION",
+		Message:    "Sign in again.",
+		StatusCode: http.StatusUnauthorized,
+	}
+
+	cases := []struct {
+		name             string
+		email            string
+		language         string
+		wantRedirectBack string
+	}{
+		{
+			name:             "valid email and language return to editor page",
+			email:            "verification_code",
+			language:         "pt-BR",
+			wantRedirectBack: "https://console.example.com/admin/settings/email/templates/verification_code/pt-BR?signed_in_again=1",
+		},
+		{
+			name:             "segment requiring percent-encoding falls back to templates list",
+			email:            "verification code",
+			language:         "pt-BR",
+			wantRedirectBack: "https://console.example.com/admin/settings/email/templates?signed_in_again=1",
+		},
+		{
+			name:             "encoded slash segment falls back to templates list",
+			email:            "verification%2Fcode",
+			language:         "en",
+			wantRedirectBack: "https://console.example.com/admin/settings/email/templates?signed_in_again=1",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := &fakeEmailTemplatesAPI{email: passwordResetLink(), writeErr: stepUpErr}
+			signIn := &recordingStepUpSignIn{}
+			rec := httptest.NewRecorder()
+
+			req := previewRequest(
+				"/admin/settings/email/templates/"+url.PathEscape(tc.email)+"/"+url.PathEscape(tc.language)+"/send-test",
+				tc.email, tc.language,
+				`{"to":"jane@example.com","subject":"S","body":"{{link}}"}`,
+				handlertest.WithJWTInfo(oauthclient.JWTInfo{
+					TokenResponse: oauth.TokenResponse{AccessToken: handlertest.AccessToken},
+					IDToken:       &oauth.JWTToken{Claims: jwt.MapClaims{"sub": "admin-sub-1"}},
+				}),
+				handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}),
+			)
+
+			HandleEmailTemplateSendTestPost(render.New(nil, nil), fake, signIn, "https://console.example.com").ServeHTTP(rec, req)
+
+			require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+			assert.Equal(t, 1, signIn.calls)
+			assert.Equal(t, tc.wantRedirectBack, signIn.redirectBack)
+
+			var body map[string]string
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+			assert.Equal(t, render.StepUpScriptErrorCode, body["error"])
+			assert.Equal(t, "https://auth.example.com/auth/authorize?prompt=login", body["redirectUrl"])
+			assert.NotEmpty(t, body["error_description"])
+		})
 	}
 }

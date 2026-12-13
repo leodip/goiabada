@@ -105,7 +105,7 @@ func TestHandleEmailSendTest_TheRedirectedPageSaysWhetherTheTestEmailWentUnencry
 			postHelper := handlersmocks.NewHTTPHelper(t)
 			handlertest.RefuseInternalServerError(t, postHelper)
 			sent := httptest.NewRecorder()
-			HandleEmailSendTestPost(postHelper, store, apiClient, consoleBaseURL).ServeHTTP(sent,
+			HandleEmailSendTestPost(postHelper, store, apiClient, nil, consoleBaseURL).ServeHTTP(sent,
 				handlertest.Request(http.MethodPost, "/admin/settings/email/send-test-email", handlertest.WithAccessToken(),
 					handlertest.WithForm(url.Values{"destinationEmail": {"ana@example.com"}})))
 			require.Equal(t, http.StatusFound, sent.Code)
@@ -160,7 +160,7 @@ func TestHandleEmailSendTest_AnEarlierUnshownSendIsNotSaidOfALaterOne(t *testing
 			req.AddCookie(c)
 		}
 		rec := httptest.NewRecorder()
-		HandleEmailSendTestPost(helper, store, &sendTestAnsweringAPI{encrypted: encrypted}, consoleBaseURL).ServeHTTP(rec, req)
+		HandleEmailSendTestPost(helper, store, &sendTestAnsweringAPI{encrypted: encrypted}, nil, consoleBaseURL).ServeHTTP(rec, req)
 		require.Equal(t, http.StatusFound, rec.Code)
 		for _, c := range rec.Result().Cookies() {
 			jar[c.Name] = c

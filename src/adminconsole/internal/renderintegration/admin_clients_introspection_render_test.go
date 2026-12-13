@@ -247,7 +247,7 @@ func clientTabs(t *testing.T, pages *clientPagesAPI) map[string]http.HandlerFunc
 		"settings":               adminclienthandlers.HandleSettingsGet(h, newRenderSessionStore(t), pages),
 		"logo":                   adminclienthandlers.HandleLogoGet(h, pages),
 		"tokens":                 adminclienthandlers.HandleTokensGet(h, newRenderSessionStore(t), pages),
-		"authentication":         adminclienthandlers.HandleAuthenticationGet(h, newRenderSessionStore(t), pages),
+		"authentication":         adminclienthandlers.HandleAuthenticationGet(h, newRenderSessionStore(t), pages, nil, ""),
 		"oauth2-flows":           adminclienthandlers.HandleOAuth2FlowsGet(h, newRenderSessionStore(t), pages),
 		"redirect-uris":          adminclienthandlers.HandleRedirectURIsGet(h, newRenderSessionStore(t), pages),
 		"sign-out-redirect-uris": adminclienthandlers.HandleSignOutRedirectURIsGet(h, newRenderSessionStore(t), pages),

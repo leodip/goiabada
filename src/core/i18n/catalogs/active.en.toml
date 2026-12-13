@@ -174,6 +174,7 @@
 "auth.otp_enrollment.copy_failed" = "Couldn't copy"
 "auth.otp_enrollment.copy_failed_status" = "Couldn't copy the key. It's selected, so you can copy it yourself."
 "auth.otp_enrollment.step3" = "Enter the 6-digit code the app shows."
+"auth.otp_enrollment.recovery_codes_hint" = "Recovery codes are shown once after this step. If you miss them, open the admin console, go to Account, Two-factor authentication, and choose Get new recovery codes."
 
 # --- Consent screen (auth/consent) ------------------------------------------
 
@@ -616,6 +617,13 @@
 "adminconsole.sign_in_error.wrong_method.body" = "This address receives the auth server's answer to a sign-in, posted to it, so it cannot be opened on its own."
 "adminconsole.sign_in_error.start_again" = "Start again"
 "adminconsole.sign_in_error.log_line" = "The server log records the cause under this request ID:"
+"adminconsole.sign_in_error.different_user.title" = "Sign in with the same account"
+"adminconsole.sign_in_error.different_user.body" = "To continue, sign in again with the same account that is currently open. Your current session was not changed."
+"adminconsole.sign_in_error.step_up_retry.title" = "Sign in again to continue"
+"adminconsole.sign_in_error.step_up_retry.body" = "This page needs a fresh sign-in, and the automatic redirect stopped to avoid a loop. Try signing in again, or go back to the home page."
+"adminconsole.sign_in_error.try_again" = "Sign in again"
+"adminconsole.step_up.signed_in_again" = "You've signed in again. Review the current details, re-enter any changes, and submit the action again."
+"adminconsole.step_up.required" = "Sign in again to continue."
 
 # The admin API refused the console's access token (#427 decision 17): the home page's one-time
 # notice, and the description an AJAX request is answered with.
@@ -941,7 +949,7 @@
 "adminconsole.account.data.lead" = "A copy of your data in {{.appName}}, in one JSON file."
 "adminconsole.account.data.included_label" = "What's in it:"
 "adminconsole.account.data.included" = "your profile and contact details; your groups and permissions, and the attributes apps can be given; the consents you gave apps; your sessions; the apps that can still get access to your account, with the IP address and browser you signed in from; the legal documents you accepted; your picture; and the audit log's entries about your account. Changes an administrator made say so, without naming them."
-"adminconsole.account.data.sign_in_again" = "If you haven't signed in during the last few minutes, you're asked to sign in again first."
+"adminconsole.account.data.sign_in_again" = "If you haven't signed in during the last few minutes, or if you signed in without two-factor authentication while it's on, you may be asked to sign in again first."
 "adminconsole.account.data.signed_in_again" = "You've signed in again. Select Download my data to get your file."
 "adminconsole.account.data.button" = "Download my data"
 

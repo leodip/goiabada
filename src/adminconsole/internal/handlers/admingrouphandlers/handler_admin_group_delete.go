@@ -81,6 +81,7 @@ func HandleDeleteGet(
 func HandleDeletePost(
 	httpHelper HTTPHelper,
 	apiClient groupDeletePostAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -152,6 +153,10 @@ func HandleDeletePost(
 		// is shown on this page rather than as the 500 page (#402 decision 12, #1127 decision 18).
 		err = apiClient.DeleteGroup(r.Context(), jwtInfo.TokenResponse.AccessToken, group.ID)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/groups/%v/delete", group.ID))
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				errorField := "groupIdentifier"
 				if render.IsAccessRefused(err) {

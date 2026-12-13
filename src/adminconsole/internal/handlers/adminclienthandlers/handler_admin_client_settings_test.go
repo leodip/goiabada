@@ -153,7 +153,7 @@ func postSettingsDropping(t *testing.T, apiClient clientSettingsPostAPI, httpHel
 		handlertest.WithJWTInfo(oauthclient.JWTInfo{TokenResponse: oauth.TokenResponse{AccessToken: handlertest.AccessToken, Scope: grant}}),
 		handlertest.WithPathValue("clientId", "7"), handlertest.WithForm(form))
 	rec := httptest.NewRecorder()
-	HandleSettingsPost(httpHelper, newTestSessionStore(), apiClient, cache, consoleBaseURL).ServeHTTP(rec, req)
+	HandleSettingsPost(httpHelper, newTestSessionStore(), apiClient, cache, nil, consoleBaseURL).ServeHTTP(rec, req)
 	return rec
 }
 
@@ -787,7 +787,7 @@ func TestHandleOAuth2FlowsPost_EnforcesPublicClientFlowsAndTriStateOverrides(t *
 				handlertest.WithForm(tc.form))
 			rec := httptest.NewRecorder()
 
-			HandleOAuth2FlowsPost(httpHelper, store, apiClient, consoleBaseURL).ServeHTTP(rec, req)
+			HandleOAuth2FlowsPost(httpHelper, store, apiClient, nil, consoleBaseURL).ServeHTTP(rec, req)
 
 			require.NoError(t, httpHelper.err)
 			require.NotNil(t, apiClient.sent)
@@ -919,7 +919,7 @@ func TestHandleOAuth2FlowsPost_KeepsStoredFlowsOnAdminConsoleClient(t *testing.T
 			}))
 		rec := httptest.NewRecorder()
 
-		HandleOAuth2FlowsPost(httpHelper, newTestSessionStore(), apiClient, consoleBaseURL).ServeHTTP(rec, req)
+		HandleOAuth2FlowsPost(httpHelper, newTestSessionStore(), apiClient, nil, consoleBaseURL).ServeHTTP(rec, req)
 
 		require.NoError(t, httpHelper.err)
 		require.NotNil(t, apiClient.sent)
@@ -989,7 +989,7 @@ func TestHandleOAuth2FlowsPost_KeepsStoredFlowsOnAdminConsoleClient(t *testing.T
 					}))
 				rec := httptest.NewRecorder()
 
-				HandleOAuth2FlowsPost(httpHelper, newTestSessionStore(), apiClient, consoleBaseURL).ServeHTTP(rec, req)
+				HandleOAuth2FlowsPost(httpHelper, newTestSessionStore(), apiClient, nil, consoleBaseURL).ServeHTTP(rec, req)
 
 				require.NoError(t, httpHelper.err, "a 400 refusal re-renders the form, not 500")
 				require.NotNil(t, apiClient.sent)
@@ -1049,7 +1049,7 @@ func TestAdminClientConsoleWrites_OmitAllowRememberedBrowser(t *testing.T) {
 				"allowRememberedBrowser":   {"off"},
 			}))
 		rec := httptest.NewRecorder()
-		HandleNewPost(&stubHTTPHelper{}, apiClient, consoleBaseURL).ServeHTTP(rec, req)
+		HandleNewPost(&stubHTTPHelper{}, apiClient, nil, consoleBaseURL).ServeHTTP(rec, req)
 
 		require.Equal(t, http.StatusFound, rec.Code)
 		require.NotNil(t, apiClient.sent)

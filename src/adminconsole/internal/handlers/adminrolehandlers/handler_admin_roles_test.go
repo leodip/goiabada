@@ -248,7 +248,7 @@ func TestHandleNewPost_SuccessRedirectsToPermissionsWithCreatedFlash(t *testing.
 		)
 		rec := httptest.NewRecorder()
 
-		HandleNewPost(httpHelper, sessStore, apiClient, "https://console.example.com").ServeHTTP(rec, req)
+		HandleNewPost(httpHelper, sessStore, apiClient, nil, "https://console.example.com").ServeHTTP(rec, req)
 
 		assert.Zero(t, apiClient.lookupResourcesCalls)
 		assert.Zero(t, apiClient.lookupPermsCalls)
@@ -314,7 +314,7 @@ func TestHandleNewPost_SuccessRedirectsToPermissionsWithCreatedFlash(t *testing.
 				)
 				rec := httptest.NewRecorder()
 
-				HandleNewPost(httpHelper, sessStore, apiClient, "https://console.example.com").ServeHTTP(rec, req)
+				HandleNewPost(httpHelper, sessStore, apiClient, nil, "https://console.example.com").ServeHTTP(rec, req)
 
 				assert.Zero(t, apiClient.lookupResourcesCalls)
 				assert.Zero(t, apiClient.lookupPermsCalls)
@@ -349,7 +349,7 @@ func TestHandleNewPost_SuccessRedirectsToPermissionsWithCreatedFlash(t *testing.
 		)
 		rec := httptest.NewRecorder()
 
-		HandleNewPost(httpHelper, sessStore, apiClient, "https://console.example.com").ServeHTTP(rec, req)
+		HandleNewPost(httpHelper, sessStore, apiClient, nil, "https://console.example.com").ServeHTTP(rec, req)
 
 		assert.Equal(t, 1, apiClient.lookupResourcesCalls)
 		assert.Equal(t, 1, apiClient.lookupPermsCalls)
@@ -388,7 +388,7 @@ func TestHandleNewPost_SuccessRedirectsToPermissionsWithCreatedFlash(t *testing.
 		)
 		rec := httptest.NewRecorder()
 
-		HandleNewPost(httpHelper, sessStore, apiClient, "https://console.example.com").ServeHTTP(rec, req)
+		HandleNewPost(httpHelper, sessStore, apiClient, nil, "https://console.example.com").ServeHTTP(rec, req)
 
 		assert.Equal(t, 1, apiClient.lookupResourcesCalls)
 		assert.Equal(t, 1, apiClient.lookupPermsCalls)
@@ -441,7 +441,7 @@ func TestHandleNewPost_RefusalsMapToFieldsAndKeepTypedValues(t *testing.T) {
 			)
 			rec := httptest.NewRecorder()
 
-			HandleNewPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(rec, req)
+			HandleNewPost(httpHelper, nil, apiClient, nil, "https://console.example.com").ServeHTTP(rec, req)
 
 			assert.Empty(t, rec.Header().Get("Location"))
 			bind := handlertest.Bind(t, httpHelper)
@@ -480,7 +480,7 @@ func TestHandleNewPost_RefusalsMapToFieldsAndKeepTypedValues(t *testing.T) {
 				)
 				rec := httptest.NewRecorder()
 
-				HandleNewPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(rec, req)
+				HandleNewPost(httpHelper, nil, apiClient, nil, "https://console.example.com").ServeHTTP(rec, req)
 
 				assert.Zero(t, apiClient.lookupResourcesCalls)
 				assert.Zero(t, apiClient.lookupPermsCalls)
@@ -526,7 +526,7 @@ func TestHandleNewPost_RefusalsMapToFieldsAndKeepTypedValues(t *testing.T) {
 				)
 				rec := httptest.NewRecorder()
 
-				HandleNewPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(rec, req)
+				HandleNewPost(httpHelper, nil, apiClient, nil, "https://console.example.com").ServeHTTP(rec, req)
 
 				assert.Zero(t, apiClient.lookupResourcesCalls)
 				assert.Zero(t, apiClient.lookupPermsCalls)
@@ -633,7 +633,7 @@ func TestHandleNewPost_RefusalsMapToFieldsAndKeepTypedValues(t *testing.T) {
 				)
 				rec := httptest.NewRecorder()
 
-				HandleNewPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(rec, req)
+				HandleNewPost(httpHelper, nil, apiClient, nil, "https://console.example.com").ServeHTTP(rec, req)
 
 				assert.Equal(t, 1, apiClient.lookupResourcesCalls)
 				assert.Equal(t, tc.wantPerms, apiClient.lookupPermsCalls)
@@ -666,7 +666,7 @@ func TestHandleNewPost_RefusalsMapToFieldsAndKeepTypedValues(t *testing.T) {
 					"description":    {"Helpdesk"},
 				}),
 			)
-			HandleNewPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
+			HandleNewPost(httpHelper, nil, apiClient, nil, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
 
 			assert.Zero(t, apiClient.lookupPermsCalls)
 			assert.Zero(t, apiClient.createCalls)
@@ -695,7 +695,7 @@ func TestHandleNewPost_RefusalsMapToFieldsAndKeepTypedValues(t *testing.T) {
 					"description":    {"Team access"},
 				}),
 			)
-			HandleNewPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
+			HandleNewPost(httpHelper, nil, apiClient, nil, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
 
 			assert.Equal(t, 1, apiClient.lookupResourcesCalls)
 			assert.Equal(t, 1, apiClient.lookupPermsCalls)
@@ -721,7 +721,7 @@ func TestHandleNewPost_RefusalsMapToFieldsAndKeepTypedValues(t *testing.T) {
 					"roleIdentifier": {"helpdesk"},
 				}),
 			)
-			HandleNewPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
+			HandleNewPost(httpHelper, nil, apiClient, nil, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
 
 			assert.Zero(t, apiClient.createCalls)
 		})
@@ -748,7 +748,7 @@ func TestHandleNewPost_RefusalsMapToFieldsAndKeepTypedValues(t *testing.T) {
 		)
 		rec := httptest.NewRecorder()
 
-		HandleNewPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(rec, req)
+		HandleNewPost(httpHelper, nil, apiClient, nil, "https://console.example.com").ServeHTTP(rec, req)
 
 		assert.Equal(t, 1, apiClient.createCalls, "must make only one CreateRole call with no fallback write")
 		assert.Equal(t, []int64{353, 341}, apiClient.gotReq.PermissionIDs)
@@ -1066,7 +1066,7 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 		)
 		rec := httptest.NewRecorder()
 
-		HandleDetailsPost(httpHelper, sessStore, apiClient, "https://console.example.com").ServeHTTP(rec, req)
+		HandleDetailsPost(httpHelper, sessStore, apiClient, nil, "https://console.example.com").ServeHTTP(rec, req)
 
 		assert.Equal(t, int64(7), apiClient.gotID)
 		require.NotNil(t, apiClient.gotUpdate)
@@ -1124,7 +1124,7 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 			}),
 		)
 		rec := httptest.NewRecorder()
-		HandleDetailsPost(httpHelper, sessStore, apiClient, "https://console.example.com").ServeHTTP(rec, req)
+		HandleDetailsPost(httpHelper, sessStore, apiClient, nil, "https://console.example.com").ServeHTTP(rec, req)
 
 		require.Equal(t, http.StatusFound, rec.Code)
 		require.NotNil(t, apiClient.gotUpdate)
@@ -1172,7 +1172,7 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 			}),
 		)
 		rec := httptest.NewRecorder()
-		HandleDetailsPost(httpHelper, sessStore, apiClient, "https://console.example.com").ServeHTTP(rec, req)
+		HandleDetailsPost(httpHelper, sessStore, apiClient, nil, "https://console.example.com").ServeHTTP(rec, req)
 
 		require.Equal(t, http.StatusFound, rec.Code)
 		require.NotNil(t, apiClient.gotUpdate)
@@ -1228,7 +1228,7 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 			}),
 		)
 		rec := httptest.NewRecorder()
-		HandleDetailsPost(httpHelper, sessStore, apiClient, "https://console.example.com").ServeHTTP(rec, req)
+		HandleDetailsPost(httpHelper, sessStore, apiClient, nil, "https://console.example.com").ServeHTTP(rec, req)
 
 		require.Equal(t, http.StatusFound, rec.Code)
 		require.NotNil(t, apiClient.gotUpdate)
@@ -1281,7 +1281,7 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 			}),
 		)
 		rec := httptest.NewRecorder()
-		HandleDetailsPost(httpHelper, sessStore, apiClient, "https://console.example.com").ServeHTTP(rec, req)
+		HandleDetailsPost(httpHelper, sessStore, apiClient, nil, "https://console.example.com").ServeHTTP(rec, req)
 
 		require.Equal(t, http.StatusFound, rec.Code)
 		require.NotNil(t, apiClient.gotUpdate)
@@ -1368,7 +1368,7 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 					}),
 				)
 				rec := httptest.NewRecorder()
-				HandleDetailsPost(httpHelper, sessStore, apiClient, "https://console.example.com").ServeHTTP(rec, req)
+				HandleDetailsPost(httpHelper, sessStore, apiClient, nil, "https://console.example.com").ServeHTTP(rec, req)
 
 				require.Equal(t, http.StatusFound, rec.Code)
 				require.NotNil(t, apiClient.gotUpdate)
@@ -1426,7 +1426,7 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 		)
 		rec := httptest.NewRecorder()
 
-		HandleDetailsPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(rec, req)
+		HandleDetailsPost(httpHelper, nil, apiClient, nil, "https://console.example.com").ServeHTTP(rec, req)
 
 		assert.Empty(t, rec.Header().Get("Location"))
 		require.NotNil(t, apiClient.gotUpdate)
@@ -1509,7 +1509,7 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 					handlertest.WithPathValue("roleId", "7"),
 					handlertest.WithForm(tc.form),
 				)
-				HandleDetailsPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
+				HandleDetailsPost(httpHelper, nil, apiClient, nil, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
 
 				assert.Zero(t, apiClient.updateCalls, "malformed form must not call UpdateRole")
 				bind := handlertest.Bind(t, httpHelper)
@@ -1588,7 +1588,7 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 						"expectedVisibility":           {tc.expectedVisibility},
 					}),
 				)
-				HandleDetailsPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
+				HandleDetailsPost(httpHelper, nil, apiClient, nil, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
 
 				assert.Zero(t, apiClient.updateCalls, "stale visibility mode must be refused before UpdateRole")
 				bind := handlertest.Bind(t, httpHelper)
@@ -1630,7 +1630,7 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 				"expectedClientId":             {"6"},
 			}),
 		)
-		HandleDetailsPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
+		HandleDetailsPost(httpHelper, nil, apiClient, nil, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
 
 		assert.Equal(t, 1, apiClient.lookupCalls)
 		httpHelper.AssertNotCalled(t, "RenderTemplate", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
@@ -1689,7 +1689,7 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 				"expectedClientId":             {"4"},
 			}),
 		)
-		HandleDetailsPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
+		HandleDetailsPost(httpHelper, nil, apiClient, nil, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
 
 		assert.Equal(t, 2, apiClient.getRoleCalls, "conflict must reload fresh stored role")
 		bind := handlertest.Bind(t, httpHelper)
@@ -1765,7 +1765,7 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 					handlertest.WithPathValue("roleId", "7"),
 					handlertest.WithForm(tc.form),
 				)
-				HandleDetailsPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
+				HandleDetailsPost(httpHelper, nil, apiClient, nil, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
 
 				assert.Zero(t, apiClient.updateCalls, "malformed or missing original must not call UpdateRole")
 				bind := handlertest.Bind(t, httpHelper)
@@ -1816,7 +1816,7 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 				"expectedVisibility":           {"all_clients"},
 			}),
 		)
-		HandleDetailsPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
+		HandleDetailsPost(httpHelper, nil, apiClient, nil, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
 
 		assert.Zero(t, apiClient.updateCalls, "already-renamed role must refuse locally before UpdateRole")
 		bind := handlertest.Bind(t, httpHelper)
@@ -1867,7 +1867,7 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 				"expectedVisibility":           {"all_clients"},
 			}),
 		)
-		HandleDetailsPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
+		HandleDetailsPost(httpHelper, nil, apiClient, nil, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
 
 		assert.Equal(t, 2, apiClient.getRoleCalls)
 		assert.Zero(t, apiClient.lookupCalls, "restricted role after conflict must not call GetLookupClients")
@@ -1909,7 +1909,7 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 				"expectedVisibility":           {"all_clients"},
 			}),
 		)
-		HandleDetailsPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
+		HandleDetailsPost(httpHelper, nil, apiClient, nil, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
 
 		assert.Equal(t, 2, apiClient.getRoleCalls)
 		httpHelper.AssertNotCalled(t, "RenderTemplate", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
@@ -1988,7 +1988,7 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 					handlertest.WithPathValue("roleId", "7"),
 					handlertest.WithForm(tc.form),
 				)
-				HandleDetailsPost(httpHelper, nil, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
+				HandleDetailsPost(httpHelper, nil, apiClient, nil, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
 
 				assert.Zero(t, apiClient.updateCalls, "malformed or missing description/original must not call UpdateRole")
 				bind := handlertest.Bind(t, httpHelper)
@@ -2095,7 +2095,7 @@ func TestHandleDeletePost_RefusesMissingOrMismatchedIdentifierWithoutCallingAPI(
 			)
 			rec := httptest.NewRecorder()
 
-			HandleDeletePost(httpHelper, apiClient, "https://console.example.com").ServeHTTP(rec, req)
+			HandleDeletePost(httpHelper, apiClient, nil, "https://console.example.com").ServeHTTP(rec, req)
 
 			assert.Empty(t, apiClient.deleteCalls, "DeleteRole must not be called when confirmation fails")
 			assert.Empty(t, rec.Header().Get("Location"))
@@ -2128,7 +2128,7 @@ func TestHandleDeletePost_SendsSubmittedCountsNotFreshCountsFromGet(t *testing.T
 	)
 	rec := httptest.NewRecorder()
 
-	HandleDeletePost(httpHelper, apiClient, "https://console.example.com").ServeHTTP(rec, req)
+	HandleDeletePost(httpHelper, apiClient, nil, "https://console.example.com").ServeHTTP(rec, req)
 
 	require.Len(t, apiClient.deleteCalls, 1)
 	assert.Equal(t, deleteRoleCall{
@@ -2176,7 +2176,7 @@ func TestHandleDeletePost_RoleHoldersChangedRedrawsWithAnswerCountsAndSecondDele
 		}),
 	)
 	rec1 := httptest.NewRecorder()
-	HandleDeletePost(httpHelper1, apiClient, "https://console.example.com").ServeHTTP(rec1, req1)
+	HandleDeletePost(httpHelper1, apiClient, nil, "https://console.example.com").ServeHTTP(rec1, req1)
 
 	assert.Empty(t, rec1.Header().Get("Location"))
 	bind1 := handlertest.Bind(t, httpHelper1)
@@ -2202,7 +2202,7 @@ func TestHandleDeletePost_RoleHoldersChangedRedrawsWithAnswerCountsAndSecondDele
 		}),
 	)
 	rec2 := httptest.NewRecorder()
-	HandleDeletePost(httpHelper2, apiClient, "https://console.example.com").ServeHTTP(rec2, req2)
+	HandleDeletePost(httpHelper2, apiClient, nil, "https://console.example.com").ServeHTTP(rec2, req2)
 
 	require.Len(t, apiClient.deleteCalls, 2)
 	assert.Equal(t, deleteRoleCall{RoleID: 9, ExpectedUserCount: 0, ExpectedGroupCount: 4, ExpectedClientCount: 0}, apiClient.deleteCalls[1])
@@ -2237,7 +2237,7 @@ func TestHandleDeletePost_LastAdministratorRefusalIsShownOnPage(t *testing.T) {
 	)
 	rec := httptest.NewRecorder()
 
-	HandleDeletePost(httpHelper, apiClient, "https://console.example.com").ServeHTTP(rec, req)
+	HandleDeletePost(httpHelper, apiClient, nil, "https://console.example.com").ServeHTTP(rec, req)
 
 	assert.Empty(t, rec.Header().Get("Location"))
 	bind := handlertest.Bind(t, httpHelper)

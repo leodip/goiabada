@@ -327,6 +327,7 @@ func HandleGeneralPost(
 	httpSession sessionstore.Store,
 	apiClient settingsGeneralAPI,
 	settingsCache SettingsInvalidator,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -401,6 +402,10 @@ func HandleGeneralPost(
 
 		updatedResp, err := apiClient.UpdateSettingsGeneral(r.Context(), jwtInfo.TokenResponse.AccessToken, updateReq)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, "/admin/settings/general")
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				renderError(message, render.ErrorField(err, generalErrorFields))
 			})
@@ -457,6 +462,7 @@ func HandleNewUserDefaultsPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient settingsNewUserDefaultsAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -522,6 +528,10 @@ func HandleNewUserDefaultsPost(
 		}
 
 		if _, err := apiClient.UpdateSettingsNewUserDefaults(r.Context(), jwtInfo.TokenResponse.AccessToken, updateReq); err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, "/admin/settings/general")
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				var apiErr *apiclient.APIError
 				if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusConflict && apiErr.Code == "CONCURRENT_UPDATE" {

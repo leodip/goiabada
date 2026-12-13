@@ -58,7 +58,7 @@ func TestHandleGeneralPost_AnAppNameRefusalMarksTheAppNameField(t *testing.T) {
 			req := handlertest.Request(http.MethodPost, "/admin/settings/general",
 				handlertest.WithAccessToken(),
 				handlertest.WithForm(url.Values{"appName": {" "}, "issuer": {"https://auth.example.test"}, "passwordPolicy": {"low"}}))
-			HandleGeneralPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, consoleBaseURL).
+			HandleGeneralPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, nil, consoleBaseURL).
 				ServeHTTP(httptest.NewRecorder(), req)
 
 			bind := handlertest.Bind(t, httpHelper)

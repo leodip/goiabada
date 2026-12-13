@@ -176,6 +176,7 @@
 "auth.otp_enrollment.copy_failed" = "No se pudo copiar"
 "auth.otp_enrollment.copy_failed_status" = "No se pudo copiar la clave. Está seleccionada para que puedas copiarla manualmente."
 "auth.otp_enrollment.step3" = "Escribe el código de 6 dígitos que muestra la aplicación."
+"auth.otp_enrollment.recovery_codes_hint" = "Los códigos de recuperación se muestran una sola vez después de este paso. Si te los pierdes, abre la consola de administración, ve a Cuenta, Autenticación de dos factores y elige Obtener códigos nuevos."
 
 # --- Consent screen (auth/consent) ------------------------------------------
 
@@ -618,6 +619,13 @@
 "adminconsole.sign_in_error.wrong_method.body" = "Esta dirección recibe la respuesta del servidor de autenticación mediante POST, por lo que no se puede abrir directamente."
 "adminconsole.sign_in_error.start_again" = "Empezar de nuevo"
 "adminconsole.sign_in_error.log_line" = "El registro del servidor recoge la causa con este ID de solicitud:"
+"adminconsole.sign_in_error.different_user.title" = "Inicia sesión con la misma cuenta"
+"adminconsole.sign_in_error.different_user.body" = "Para continuar, vuelve a iniciar sesión con la misma cuenta que tienes abierta. Tu sesión actual no se modificó."
+"adminconsole.sign_in_error.step_up_retry.title" = "Vuelve a iniciar sesión para continuar"
+"adminconsole.sign_in_error.step_up_retry.body" = "Esta página necesita un inicio de sesión reciente y la redirección automática se detuvo para evitar un bucle. Intenta volver a iniciar sesión o regresa a la página de inicio."
+"adminconsole.sign_in_error.try_again" = "Volver a iniciar sesión"
+"adminconsole.step_up.signed_in_again" = "Volviste a iniciar sesión. Revisa los datos actuales, vuelve a introducir cualquier cambio y envía la acción de nuevo."
+"adminconsole.step_up.required" = "Vuelve a iniciar sesión para continuar."
 
 # The admin API refused the console's access token (#427 decision 17): the home page's one-time
 # notice, and the description an AJAX request is answered with.
@@ -943,7 +951,7 @@
 "adminconsole.account.data.lead" = "Una copia de tus datos en {{.appName}}, en un solo archivo JSON."
 "adminconsole.account.data.included_label" = "Qué contiene:"
 "adminconsole.account.data.included" = "tu perfil y tus datos de contacto; tus grupos y permisos, y los atributos que pueden darse a las aplicaciones; los consentimientos que diste a las aplicaciones; tus sesiones; las aplicaciones que aún pueden acceder a tu cuenta, con la dirección IP y el navegador desde los que iniciaste sesión; los documentos legales que aceptaste; tu foto; y las entradas del registro de auditoría sobre tu cuenta. Los cambios que hizo un administrador lo indican, sin nombrarlo."
-"adminconsole.account.data.sign_in_again" = "Si no has iniciado sesión en los últimos minutos, primero se te pide que vuelvas a iniciar sesión."
+"adminconsole.account.data.sign_in_again" = "Si no has iniciado sesión en los últimos minutos, o si iniciaste sesión sin usar la autenticación de dos factores cuando está activada, es posible que primero se te pida volver a iniciar sesión."
 "adminconsole.account.data.signed_in_again" = "Has vuelto a iniciar sesión. Selecciona Descargar mis datos para obtener tu archivo."
 "adminconsole.account.data.button" = "Descargar mis datos"
 

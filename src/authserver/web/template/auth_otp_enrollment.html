@@ -38,6 +38,8 @@
     </li>
   </ol>
 
-  <button class="button button-primary button-block" type="submit">{{ T $.ctx "auth.otp.button" }}</button>
+  <p class="field-hint" id="recovery-codes-hint">{{ T $.ctx "auth.otp_enrollment.recovery_codes_hint" }}</p>
+
+  <button class="button button-primary button-block" type="submit" aria-describedby="recovery-codes-hint">{{ T $.ctx "auth.otp.button" }}</button>
 </form>
 {{end}}

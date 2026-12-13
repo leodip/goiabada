@@ -1655,13 +1655,32 @@ have plain names, which section 2.2.2 allows.
 - `/.well-known/openid-configuration` - OIDC discovery
 - `/connect/register` - Dynamic Client Registration
 - `/api/v1/admin/*` - Admin API; every route is registered under an ability from `core/abilities`
-  (`adminRoutes.read` for reads without a ceiling, `adminRoutes.readWith` when a read also mounts a
-  conditional gate, `adminRoutes.route` for writes and ceiling-guarded reads) in
+  (`adminRoutes.read` for reads without a ceiling, `adminRoutes.readWith` when a read also mounts an
+  extra route guard, `adminRoutes.route` for writes and ceiling-guarded reads) in
   `src/authserver/internal/server/routes.go`, mounting `apiBearer.RequireAbility` so the route's
   gate comes from that ability's scope sets (OR over sets, AND within each set).
   `TestAdminRoutes_EveryRouteDeclaresItsAbility` walks the router and fails any `/api/v1/admin`
   route registered without a valid ability. From #1127, the admin console's pages and controls will
   read the same table (#1131)
+  - **Admin step-up by default** (`routes.go`, `routes_admin_step_up_test.go`, #1171 decision 4):
+    `adminRoutes.route` mounts `apiBearer.RequireNoRememberedBrowser()` by default immediately
+    after `apiBearer.RequireAbility` and before the handler—covering every Admin API write (including
+    future writes such as #1168's `PUT /api/v1/admin/settings/remember-browser` and #1170's
+    administrator forget actions) and `GET /api/v1/admin/clients/{id}/secret`—unless explicitly
+    marked with `withoutStepUp(...)`, which is reserved for the two pure preview endpoints
+    (`POST /api/v1/admin/legal-documents/preview` and
+    `POST /api/v1/admin/email-templates/{email}/{language}/preview`; `validateAdminRouteCeilings`
+    refuses `withoutStepUp` on any ceiling-guarded route). `GET /api/v1/admin/users/{id}/export`
+    mounts `apiBearer.RequireNoRememberedBrowser()` through `adminRoutes.readWith`. Ordinary Admin
+    API reads stay open, and machine grants (`client_credentials`, carrying no `amr`) pass
+    untouched. Because the guard sits between `RequireAbility` and the handler, under-scoped tokens
+    keep `403 INSUFFICIENT_SCOPE` first, while scope-qualified callers with a marked or malformed
+    `amr` receive `401 INSUFFICIENT_USER_AUTHENTICATION` ahead of handler target/grant ceilings
+    (`403 MANAGE_SCOPE_REQUIRED`), including when acting on themselves; replacement grants enforce
+    all handler ceilings as before. `TestAdminRoutes_StepUpInventory` pairs an independent protected
+    route inventory with real router enumeration (96 on the pre-#1168 base; 97 when
+    `GET /api/v1/admin/settings/remember-browser` is registered), and
+    `TestOpenAPI_AdminStepUpMatchesRouter` keeps `web/openapi.yaml` in sync.
   - **User search marks** (`routes.go`, #1131 decision 8): `GET /api/v1/admin/users/search` is
     registered under `users.find`, and mounts `apiBearer.RequireAbilityWhen(abilities.UsersAccessRead, userSearchRequestsMarks)`
     ahead of `HandleUsersSearchGet`. A search carrying a non-empty `annotateGroupMembership` or
@@ -1793,30 +1812,78 @@ have plain names, which section 2.2.2 allows.
     credentials. The credentials are checked against the first read of the user, so the row read
     under the deletion's lock must still hold the same password hash and, while two-factor is on,
     the authenticator generation the code was accepted for; a recovery code is claimed in the
-    deletion's transaction (#783).
-  - `GET /api/v1/account/otp/enrollment` mounts `RequireAdminConsoleClient`, and
-    `PUT /api/v1/account/otp` runs it from its handler over an enable alone, once the body parses
-    and ahead of the `secretKey` refusal, the user read and the password check. A disable stays
-    open to any client that sends the password. Wrong enable codes stay uncounted, since only the
-    console's token, which is handed the setup key, reaches them (#943).
+    deletion's transaction (#783). `RequireNoRememberedBrowser` sits behind
+    `RequireAdminConsoleClient` and `LimitAccountPassword` so `CLIENT_NOT_ALLOWED` and 429
+    precedence stay intact while a remembered-browser or malformed-`amr` grant is challenged before
+    reading credentials, claiming recovery codes or deleting the account (#1171 decision 3).
+  - The account email lifecycle (`PUT /api/v1/account/email`, `DELETE /api/v1/account/email/pending`,
+    `POST /api/v1/account/email/verification/send`, and `POST /api/v1/account/email/verification`)
+    also mounts `RequireNoRememberedBrowser` behind each route's existing limiters
+    (`LimitAccountEmailChange` + `LimitAccountPassword`, `LimitEmailVerificationSend`,
+    `LimitEmailVerification`) so all-request charges and 429 precedence stay intact while marked
+    grants are challenged before verifying passwords or codes, charging failure buckets, writing
+    pending changes, sending mail or auditing (#1171 decision 3).
+  - `GET /api/v1/account/otp/enrollment` mounts `RequireAdminConsoleClient` then
+    `RequireNoRememberedBrowser`, and `PUT /api/v1/account/otp` runs `RequireAdminConsoleClient`
+    from its handler over an enable alone once the body parses, followed immediately by
+    `RequireNoRememberedBrowser` over every parsed request (enable or disable), ahead of the
+    `secretKey` refusal, the user read, the password check and password failure charges. A disable
+    stays open to any client that sends the password with an unmarked grant. Wrong enable codes stay
+    uncounted, since only the console's token, which is handed the setup key, reaches them (#943,
+    #1171 decision 3).
+  - `PUT /api/v1/account/password` and `POST /api/v1/account/otp/recovery-codes` mount
+    `RequireNoRememberedBrowser` behind `LimitAccountCredentialChange` and `LimitAccountPassword`,
+    so existing all-request charges and 429 precedence stay intact while a remembered-browser or
+    malformed-`amr` grant is challenged before body parsing, user lookup, password verification or
+    password failure charges. `GET /api/v1/account/otp/recovery-codes` stays open under existing
+    rules (#1171 decision 3).
+  - In the admin console, `HandleChangePasswordPost` (`/account/change-password`), `HandleOTPGet`
+    (on `GetAccountOTPEnrollment`), `HandleOTPPost` (on enable, disable, new recovery codes, and
+    blank-code enrollment redraws), `HandleEmailPost` (`/account/email`),
+    `HandleEmailPendingCancelPost` (`/account/email-cancel-pending`, returning to the originating
+    `/account/email-verification` while SMTP is on or `/account/email` otherwise),
+    `HandleEmailVerificationPost` (`/account/email-verification`), and `HandleDeleteAccountPost`
+    (`/account/delete`) check `render.IsStepUpRequired` before the API error classifier and hand
+    off to `render.HandleStepUpRedirect`, discarding submitted inputs and returning to the canonical
+    GET page with `?signed_in_again=1` so the user reviews the page and submits again with existing
+    confirmations intact (#1171 decisions 5 and 9). Scripted requests such as
+    `HandleEmailSendVerificationPost` (`/account/email-send-verification`) hand off to
+    `render.HandleStepUpJSON`, which sets the same sealed handshake cookie and answers 403 JSON
+    with `error="step_up_required"`, localized `error_description` (`adminconsole.step_up.required`)
+    and `redirectUrl` for full-page navigation (#1171 decision 6).
   - `GET /api/v1/account/export` mounts `RequireAdminConsoleClient`, then
     `RequireRecentAuthentication(300s, urn:goiabada:level2_optional)`, then the `account_export`
     tier (5 an hour per token user, every request counted), so a request either guard refuses
     spends nothing. The step-up guard is RFC 9470 section 3: it refuses a token whose `auth_time`
-    is older than the maximum age or whose `acr` ranks below the minimum, and fails closed on a
-    missing or non-integer `auth_time` or an unknown `acr`, answering 401
+    is older than the maximum age, whose `acr` ranks below the minimum, whose `amr` contains the
+    exact case-sensitive element `oidc.AMRRememberedBrowser` (`"remembered_browser"`, even beside
+    `otp` or `mfa`), or whose present `amr` is null, non-array, or contains any non-string member;
+    it fails closed on a missing or non-integer `auth_time` or an unknown `acr`, answering 401
     `INSUFFICIENT_USER_AUTHENTICATION` with `error="insufficient_user_authentication"`,
-    `acr_values` and `max_age` on every refusal, in the challenge of the scheme used. It takes the
-    age, the level and a clock, so it is the guard to reuse in front of another operation. A
-    refresh keeps `auth_time`, so a refreshed token is as old as its sign-in. The answer is the
-    admin export's builder and writer, and
+    `acr_values` and `max_age` on every refusal, in the challenge of the scheme used. The reusable
+    `RequireNoRememberedBrowser` middleware enforces the same `amr` rule alone (admitting absent
+    `amr`, machine grants, ordinary optional `pwd`, real `otp`, and `recovery_code` without
+    imposing an age limit or ACR floor) and emits the same 401 challenge with
+    `acr_values="urn:goiabada:level2_optional"` and `max_age="300"` (#1171 decision 2). A refresh
+    keeps the original grant's `auth_time`, `acr`, and `amr`, so refreshing a marked grant never
+    satisfies the challenge. The answer is the admin export's builder and writer, and
     `exported_own_user_data` is written after it (#782). In the console, `render.IsStepUpRequired`
-    recognises that 401 by its code and `render.IsSessionEnded` leaves it out, since the token and
-    its session are still good. A page in front of the guard checks `IsStepUpRequired` before the
-    API error classifier and sends the browser through the console's own sign-in with
-    `prompt=login` and the level the operation asks for, never `max_age`, which would replace the
-    session past the window: Your data asks for `urn:goiabada:level2_optional` and returns to
-    `/account/data?signed_in_again=1`. The ordinary sign-in sends neither parameter. A step-up
-    refusal that reaches `HandleAPIError`, `HandleAPIErrorWithCallback` or `HandleAPIErrorJSON` is
-    that page's fault: each answers it with the 500 writer, whose log names the missing check, and
-    leaves the user signed in.
+    recognises that 401 by its exact status and code and `render.IsSessionEnded` leaves it out,
+    since the token and its session are still good. A page in front of a guarded operation checks
+    `IsStepUpRequired` before the API error classifier and hands off to
+    `render.HandleStepUpRedirect` (`render.PrepareStepUp` + `oauthclient.AuthHelper.PrepareSignIn`),
+    which binds the sealed handshake cookie to the verified ID token's subject
+    (`sessionkeys.ExpectedSubject`), validates a canonical local GET destination within
+    `render.MaxReturnPathLen` (512 bytes) carrying `?signed_in_again=1`, and sends the browser
+    through the console's own sign-in with `prompt=login` and `acr_values=urn:goiabada:level2_optional`,
+    never `max_age`, which would replace the session past the window (#782, #1171 decision 5). The
+    ordinary sign-in omits `prompt`, `acr_values`, and `ExpectedSubject`. On return,
+    `HandleAuthCallbackPost` rejects a missing or different verified subject with a localized 400
+    refusal leaving the console session untouched, keeps unrelated role-permission confirmation
+    drafts only when the prior session verifies as the same subject (clearing them otherwise, while
+    `HandlePermissionsConfirmPost` removes the challenged draft by ID before starting step-up), and
+    falls back to `/` on any off-origin, unsafe, or oversize destination. A repeated automatic GET
+    challenge (`?signed_in_again=1` already present) stops redirecting and renders a visible manual
+    retry page. A step-up refusal that reaches `HandleAPIError`, `HandleAPIErrorWithCallback` or
+    `HandleAPIErrorJSON` is that page's fault: each answers it with the 500 writer, whose log names
+    the missing check, and leaves the user signed in.

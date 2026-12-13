@@ -142,7 +142,7 @@ func TestHandleEmailPost_TheFormBecomesKeepReplaceOrRemove(t *testing.T) {
 			apiClient := &emailSettingsAPI{}
 			w := httptest.NewRecorder()
 
-			HandleEmailPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, consoleBaseURL).
+			HandleEmailPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, nil, consoleBaseURL).
 				ServeHTTP(w, handlertest.Request(http.MethodPost, "/admin/settings/email",
 					handlertest.WithAccessToken(), handlertest.WithForm(emailForm(tc.edit))))
 
@@ -209,7 +209,7 @@ func TestHandleEmailPost_ARefusedSaveIsRedrawnWithThePasswordAndTheSavedState(t 
 				Code: "VALIDATION_ERROR", Message: "Enter the SMTP password again.", StatusCode: http.StatusBadRequest,
 			}}
 
-			HandleEmailPost(httpHelper, newSettingsTestStore(), apiClient, cache, consoleBaseURL).
+			HandleEmailPost(httpHelper, newSettingsTestStore(), apiClient, cache, nil, consoleBaseURL).
 				ServeHTTP(httptest.NewRecorder(), handlertest.Request(http.MethodPost, "/admin/settings/email",
 					handlertest.WithAccessToken(), handlertest.WithForm(emailForm(tc.edit))))
 
@@ -267,7 +267,7 @@ func TestHandleEmailPost_ANullCharacterRefusalMarksItsField(t *testing.T) {
 			}}
 			w := httptest.NewRecorder()
 
-			HandleEmailPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, consoleBaseURL).
+			HandleEmailPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, nil, consoleBaseURL).
 				ServeHTTP(w, handlertest.Request(http.MethodPost, "/admin/settings/email",
 					handlertest.WithAccessToken(), handlertest.WithForm(emailForm(func(f url.Values) {
 						f.Set("password", "typed-secret")

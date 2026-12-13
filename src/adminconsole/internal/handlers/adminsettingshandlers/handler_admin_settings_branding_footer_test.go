@@ -128,7 +128,7 @@ func TestHandleBrandNewPost_SendsTheRowsInOrderSkippingEmptyOnes(t *testing.T) {
 	handlertest.RefuseInternalServerError(t, httpHelper)
 	apiClient := newBrandingAPI()
 
-	HandleBrandNewPost(httpHelper, apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
+	HandleBrandNewPost(httpHelper, apiClient, &invalidationRecorder{}, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
 		handlertest.Request(http.MethodPost, "/admin/settings/branding/new", withScopeJWT("openid authserver:manage"),
 			handlertest.WithForm(footerForm(url.Values{
 				"footerLinks-0-label": {"  "}, "footerLinks-0-url": {""}, "footerLinks-0-labels-de": {" "},
@@ -155,7 +155,7 @@ func TestHandleBrandNewPost_ARowWithOnlyALanguageLabelIsALink(t *testing.T) {
 	handlertest.RefuseInternalServerError(t, httpHelper)
 	apiClient := newBrandingAPI()
 
-	HandleBrandNewPost(httpHelper, apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
+	HandleBrandNewPost(httpHelper, apiClient, &invalidationRecorder{}, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
 		handlertest.Request(http.MethodPost, "/admin/settings/branding/new", withScopeJWT("openid authserver:manage"),
 			handlertest.WithForm(footerForm(url.Values{"footerLinks-2-labels-pt-BR": {"Ajuda"}}))))
 
@@ -170,7 +170,7 @@ func TestHandleBrandPost_SendsTheFooterTheFormHolds(t *testing.T) {
 	handlertest.RefuseInternalServerError(t, httpHelper)
 	apiClient := newBrandingAPI()
 
-	HandleBrandPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(
+	HandleBrandPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, nil, consoleBaseURL).ServeHTTP(
 		httptest.NewRecorder(), handlertest.Request(http.MethodPost, "/admin/settings/branding/4/edit",
 			withScopeJWT("openid authserver:manage"), handlertest.WithPathValue("brandId", "4"),
 			handlertest.WithForm(footerForm(url.Values{
@@ -186,7 +186,7 @@ func TestHandleBrandPost_SendsTheFooterTheFormHolds(t *testing.T) {
 	assert.Equal(t, "+15550100199", apiClient.updated.SupportPhone)
 
 	apiClient = newBrandingAPI()
-	HandleBrandPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(
+	HandleBrandPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, nil, consoleBaseURL).ServeHTTP(
 		httptest.NewRecorder(), handlertest.Request(http.MethodPost, "/admin/settings/branding/4/edit",
 			withScopeJWT("openid authserver:manage"), handlertest.WithPathValue("brandId", "4"), handlertest.WithForm(footerForm(nil))))
 	require.NotNil(t, apiClient.updated)
@@ -202,7 +202,7 @@ func TestHandleBrandWrite_ARefusedFormDrawsItsLinksInTheOrderSent(t *testing.T) 
 	apiClient := newBrandingAPI()
 	apiClient.writeErr = refusalAt("handler.brand.footer_link_url_required", "Link 1 needs a URL.", "/footerLinks/0/url")
 
-	HandleBrandPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(
+	HandleBrandPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, nil, consoleBaseURL).ServeHTTP(
 		httptest.NewRecorder(), handlertest.Request(http.MethodPost, "/admin/settings/branding/4/edit",
 			withScopeJWT("openid authserver:manage"), handlertest.WithPathValue("brandId", "4"),
 			handlertest.WithForm(footerForm(url.Values{
@@ -255,12 +255,12 @@ func TestHandleBrandWrite_EachFooterRefusalIsShownOnItsInput(t *testing.T) {
 		t.Run(apiErr.Code+apiErr.Field, func(t *testing.T) {
 			for name, post := range map[string]func(httpHelper *handlersmocks.HTTPHelper, apiClient *brandingAPI){
 				"new form": func(httpHelper *handlersmocks.HTTPHelper, apiClient *brandingAPI) {
-					HandleBrandNewPost(httpHelper, apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
+					HandleBrandNewPost(httpHelper, apiClient, &invalidationRecorder{}, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(),
 						handlertest.Request(http.MethodPost, "/admin/settings/branding/new", withScopeJWT("openid authserver:manage"),
 							handlertest.WithForm(footerForm(nil))))
 				},
 				"brand's form": func(httpHelper *handlersmocks.HTTPHelper, apiClient *brandingAPI) {
-					HandleBrandPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(
+					HandleBrandPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, nil, consoleBaseURL).ServeHTTP(
 						httptest.NewRecorder(), handlertest.Request(http.MethodPost, "/admin/settings/branding/4/edit",
 							withScopeJWT("openid authserver:manage"), handlertest.WithPathValue("brandId", "4"), handlertest.WithForm(footerForm(nil))))
 				},
@@ -290,7 +290,7 @@ func TestHandleBrandWrite_ARefusedLanguageRowIsShownAndAbsentFromThePicker(t *te
 	apiClient := newBrandingAPI()
 	apiClient.writeErr = refusalAt("handler.brand.footer_link_language_label_too_long", "Too long.", "/footerLinks/1/labels/pt-BR")
 
-	HandleBrandPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, consoleBaseURL).ServeHTTP(
+	HandleBrandPost(httpHelper, newSettingsTestStore(), apiClient, &invalidationRecorder{}, nil, consoleBaseURL).ServeHTTP(
 		httptest.NewRecorder(), handlertest.Request(http.MethodPost, "/admin/settings/branding/4/edit",
 			withScopeJWT("openid authserver:manage"), handlertest.WithPathValue("brandId", "4"),
 			handlertest.WithForm(footerForm(url.Values{

@@ -85,7 +85,7 @@ func TestRender_AdminClientDelete_ARefusalDrawsTheDeletePageAgain(t *testing.T) 
 			renderer := render.New(web.TemplateFS(), web.StaticFS())
 
 			status, out := serveClientDelete(t,
-				adminclienthandlers.HandleDeletePost(renderer, apiClient, "https://console.example"),
+				adminclienthandlers.HandleDeletePost(renderer, apiClient, nil, "https://console.example"),
 				http.MethodPost, url.Values{"clientIdentifier": {tc.identifier}})
 
 			require.Equal(t, http.StatusOK, status, "the refusal is drawn on the delete page: %s", out)
@@ -125,7 +125,7 @@ func TestRender_AdminClientDelete_SystemClientRefusalStaysInTopNotice(t *testing
 	renderer := render.New(web.TemplateFS(), web.StaticFS())
 
 	status, out := serveClientDelete(t,
-		adminclienthandlers.HandleDeletePost(renderer, apiClient, "https://console.example"),
+		adminclienthandlers.HandleDeletePost(renderer, apiClient, nil, "https://console.example"),
 		http.MethodPost, url.Values{"clientIdentifier": {"admin-console-client"}})
 
 	require.Equal(t, http.StatusOK, status)

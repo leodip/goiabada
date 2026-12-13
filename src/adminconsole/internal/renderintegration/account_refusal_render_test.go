@@ -277,7 +277,7 @@ func TestRender_AccountEmail_RefusedFieldsSharedIDAndNoField(t *testing.T) {
 	post := func(t *testing.T, smtpEnabled bool, refusal error, form url.Values) string {
 		t.Helper()
 		return serveRefusal(t,
-			accounthandlers.HandleEmailPost(render.New(web.TemplateFS(), web.StaticFS()), &refusingEmailAPI{refusal: refusal}, "https://console.example"),
+			accounthandlers.HandleEmailPost(render.New(web.TemplateFS(), web.StaticFS()), &refusingEmailAPI{refusal: refusal}, nil, "https://console.example"),
 			"/account/email", form,
 			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: smtpEnabled}))
 	}
@@ -358,7 +358,7 @@ func TestRender_AccountEmailVerification_RefusedCodeAndNoField(t *testing.T) {
 			refusal: refusal,
 		}
 		return serveRefusal(t,
-			accounthandlers.HandleEmailVerificationPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, "https://console.example"),
+			accounthandlers.HandleEmailVerificationPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, nil, "https://console.example"),
 			"/account/email-verification", url.Values{"verificationCode": {"WRONG1"}},
 			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: smtpEnabled}))
 	}
@@ -407,7 +407,7 @@ func TestRender_AccountEmailVerification_RefusedCodeAndNoField(t *testing.T) {
 			},
 		}
 		out := serveRefusal(t,
-			accounthandlers.HandleEmailVerificationPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, "https://console.example"),
+			accounthandlers.HandleEmailVerificationPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, nil, "https://console.example"),
 			"/account/email-verification", url.Values{"verificationCode": {"GOOD1234"}},
 			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: true}))
 
@@ -427,7 +427,7 @@ func TestRender_AccountEmailVerification_RefusedCodeAndNoField(t *testing.T) {
 			},
 		}
 		out := serveRefusal(t,
-			accounthandlers.HandleEmailVerificationPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, "https://console.example"),
+			accounthandlers.HandleEmailVerificationPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, nil, "https://console.example"),
 			"/account/email-verification", url.Values{"verificationCode": {"GOOD1234"}},
 			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: true}))
 
@@ -449,7 +449,7 @@ func TestRender_AccountChangePassword_FocusesRefusedFieldAndKeepsNoFieldFocus(t 
 	post := func(t *testing.T, refusal error, form url.Values, opts ...handlertest.Option) string {
 		t.Helper()
 		return serveRefusal(t,
-			accounthandlers.HandleChangePasswordPost(render.New(web.TemplateFS(), web.StaticFS()), nil, &refusingPasswordAPI{refusal: refusal}, "https://console.example"),
+			accounthandlers.HandleChangePasswordPost(render.New(web.TemplateFS(), web.StaticFS()), nil, &refusingPasswordAPI{refusal: refusal}, nil, "https://console.example"),
 			"/account/change-password", form, opts...)
 	}
 
@@ -566,7 +566,7 @@ func TestRender_AccountOTP_RefusedFieldsSharedIDFocusAndRecoveryCodes(t *testing
 	post := func(t *testing.T, apiClient *accountOTPRefusalAPI, form url.Values) string {
 		t.Helper()
 		return serveRefusal(t,
-			accounthandlers.HandleOTPPost(render.New(web.TemplateFS(), web.StaticFS()), apiClient, "https://console.example"),
+			accounthandlers.HandleOTPPost(render.New(web.TemplateFS(), web.StaticFS()), apiClient, nil, "https://console.example"),
 			"/account/otp", form)
 	}
 
@@ -676,7 +676,7 @@ func TestRender_AccountDelete_FocusesRefusedFieldAndKeepsNoFieldFocus(t *testing
 		t.Helper()
 		return serveRefusal(t,
 			accounthandlers.HandleDeleteAccountPost(render.New(web.TemplateFS(), web.StaticFS()), nil,
-				&accountDeleteRefusalAPI{otpEnabled: otpEnabled, err: err}, "https://console.example"),
+				&accountDeleteRefusalAPI{otpEnabled: otpEnabled, err: err}, nil, "https://console.example"),
 			"/account/delete", form,
 			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test", AccountDeletionEnabled: true}))
 	}

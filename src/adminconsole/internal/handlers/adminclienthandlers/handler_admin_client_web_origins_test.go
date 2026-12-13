@@ -205,7 +205,7 @@ func TestHandleWebOriginsPost_APIRefusalReachesTheBrowser(t *testing.T) {
 
 			// httpSession is nil: both cases return before the session is touched.
 			handler := HandleWebOriginsPost(httpHelper, nil,
-				&stubAllClientsAPIClient{stubAPIClient: stubAPIClient{updateErr: tc.apiErr}})
+				&stubAllClientsAPIClient{stubAPIClient: stubAPIClient{updateErr: tc.apiErr}}, nil, "")
 			handler.ServeHTTP(rec, req)
 
 			assert.Equal(t, tc.wantStatus, rec.Code)
@@ -269,7 +269,7 @@ func TestHandleWebOriginsPost_SendsTheLoadedList(t *testing.T) {
 			// request it sent is what is under test.
 			stub := &stubAllClientsAPIClient{stubAPIClient: stubAPIClient{
 				updateErr: &apiclient.APIError{Code: "VALIDATION_ERROR", Message: "refused", StatusCode: http.StatusBadRequest}}}
-			HandleWebOriginsPost(httpHelper, nil, stub).ServeHTTP(rec, req)
+			HandleWebOriginsPost(httpHelper, nil, stub, nil, "").ServeHTTP(rec, req)
 
 			if !assert.NotNil(t, stub.sentWebOrigins) {
 				return

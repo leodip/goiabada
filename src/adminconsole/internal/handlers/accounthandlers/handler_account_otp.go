@@ -25,6 +25,8 @@ type accountOTPAPI interface {
 func HandleOTPGet(
 	httpHelper HTTPHelper,
 	apiClient accountOTPAPI,
+	signIn stepUpSignIn,
+	baseURL string,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -55,6 +57,10 @@ func HandleOTPGet(
 		// request enrollment secret and QR from API
 		enrollment, err := apiClient.GetAccountOTPEnrollment(r.Context(), jwtInfo.TokenResponse.AccessToken)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, "/account/otp")
+				return
+			}
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
@@ -73,6 +79,7 @@ func HandleOTPGet(
 func HandleOTPPost(
 	httpHelper HTTPHelper,
 	apiClient accountOTPAPI,
+	signIn stepUpSignIn,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -146,6 +153,10 @@ func HandleOTPPost(
 		renderEnrollmentError := func(message, errorField string) {
 			enrollment, err := apiClient.GetAccountOTPEnrollment(r.Context(), jwtInfo.TokenResponse.AccessToken)
 			if err != nil {
+				if render.IsStepUpRequired(err) {
+					render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, "/account/otp")
+					return
+				}
 				var apiErr *apiclient.APIError
 				if errors.As(err, &apiErr) && apiErr.Code == "OTP_ALREADY_ENABLED" {
 					http.Redirect(w, r, baseURL+"/account/otp", http.StatusFound)
@@ -178,6 +189,10 @@ func HandleOTPPost(
 			req := &api.CreateAccountRecoveryCodesRequest{Password: password}
 			created, err := apiClient.CreateAccountRecoveryCodes(r.Context(), jwtInfo.TokenResponse.AccessToken, req)
 			if err != nil {
+				if render.IsStepUpRequired(err) {
+					render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, "/account/otp")
+					return
+				}
 				if render.IsRateLimited(err) {
 					renderRecoveryCodesError(render.RateLimitedMessage(r.Context()))
 					return
@@ -215,6 +230,10 @@ func HandleOTPPost(
 				Password: password,
 			}
 			if _, err := apiClient.UpdateAccountOTP(r.Context(), jwtInfo.TokenResponse.AccessToken, req); err != nil {
+				if render.IsStepUpRequired(err) {
+					render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, "/account/otp")
+					return
+				}
 				if render.IsRateLimited(err) {
 					renderDisableError(render.RateLimitedMessage(r.Context()), "")
 					return
@@ -253,6 +272,10 @@ func HandleOTPPost(
 			}
 			enabled, err := apiClient.UpdateAccountOTP(r.Context(), jwtInfo.TokenResponse.AccessToken, req)
 			if err != nil {
+				if render.IsStepUpRequired(err) {
+					render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, "/account/otp")
+					return
+				}
 				if render.IsRateLimited(err) {
 					renderEnrollmentError(render.RateLimitedMessage(r.Context()), "")
 					return

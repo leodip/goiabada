@@ -6,8 +6,8 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// The sign-in refusal page through the real renderer, in pt-BR, with each of the five messages
-// the callback chooses (#427 decisions 10 and 11, seam 7). The callback's own tests assert which
+// The sign-in refusal page through the real renderer, in pt-BR, with each refusal message the
+// callback chooses (#427 decisions 10 and 11, seam 7). The callback's own tests assert which
 // keys it binds; this is what those keys render to. A 400 offers the way back to the console's
 // home, from which every card starts a sign-in; a 500 names the request id the log has the cause
 // under instead, since starting again cannot fix what an operator must.
@@ -73,6 +73,13 @@ func TestRender_SignInErrorPage(t *testing.T) {
 			wantTitle:   "Falha no acesso",
 			wantMessage: "Não foi possível verificar a resposta do servidor de autenticação.",
 		},
+		{
+			name:        "different account during step-up",
+			titleKey:    "adminconsole.sign_in_error.different_user.title",
+			messageKey:  "adminconsole.sign_in_error.different_user.body",
+			wantTitle:   "Entre com a mesma conta",
+			wantMessage: "Para continuar, entre novamente com a mesma conta que está aberta agora. Sua sessão atual não foi alterada.",
+		},
 	}
 
 	for _, tc := range testCases {
@@ -133,4 +140,22 @@ func TestRender_SignInErrorPage_StartsAgainInSafeMode(t *testing.T) {
 	})
 
 	assert.Contains(t, out, `href="/?goiabada_safe_mode=true"`)
+}
+
+// Repeated GET step-up refusal renders a visible manual retry button beside the home link (#1171
+// decision 5).
+func TestRender_SignInErrorPage_ManualRetryForRepeatedGETStepUp(t *testing.T) {
+	out := renderWithLayout(t, "/layouts/no_menu_layout.html", "/sign_in_error.html", map[string]interface{}{
+		"titleKey":       "adminconsole.sign_in_error.step_up_retry.title",
+		"messageKey":     "adminconsole.sign_in_error.step_up_retry.body",
+		"actionKey":      "adminconsole.sign_in_error.try_again",
+		"serverFault":    false,
+		"startAgainLink": "/account/otp",
+		"homeLink":       "/",
+	})
+
+	assert.Contains(t, out, "Entre novamente para continuar")
+	assert.Contains(t, out, `href="/account/otp"`)
+	assert.Contains(t, out, "Entrar novamente")
+	assert.Contains(t, out, `href="/"`)
 }

@@ -209,7 +209,7 @@ func TestRender_AdminClientTokens_ARefusedSaveKeepsWhatWasSubmitted(t *testing.T
 				code: tc.code}
 
 			out := serveClientTokens(t,
-				adminclienthandlers.HandleTokensPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, "https://console.example"),
+				adminclienthandlers.HandleTokensPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, nil, "https://console.example"),
 				http.MethodPost, url.Values{
 					"tokenExpirationInSeconds":                {tc.expiration},
 					"refreshTokenOfflineIdleTimeoutInSeconds": {tc.idle},
@@ -242,7 +242,7 @@ func TestRender_AdminClientTokens_ARefusedSaveKeepsWhatWasSubmitted(t *testing.T
 		apiClient := &tokensTabAPI{stored: storedTokensClient(), refusal: "Erro geral de tokens.", code: "VALIDATION_ERROR"}
 
 		out := serveClientTokens(t,
-			adminclienthandlers.HandleTokensPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, "https://console.example"),
+			adminclienthandlers.HandleTokensPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, nil, "https://console.example"),
 			http.MethodPost, url.Values{
 				"tokenExpirationInSeconds":                {"600"},
 				"refreshTokenOfflineIdleTimeoutInSeconds": {"7200"},
@@ -322,7 +322,7 @@ func TestRender_AdminClientTokens_ARefusedRequirementIsShownBesideTheSwitch(t *t
 	apiClient := &tokensTabAPI{stored: storedTokensClient(), dpopRefusal: refusal}
 
 	out := serveClientTokens(t,
-		adminclienthandlers.HandleTokensPost(render.New(web.TemplateFS(), web.StaticFS()), nil, &savingTokensTabAPI{apiClient}, "https://console.example"),
+		adminclienthandlers.HandleTokensPost(render.New(web.TemplateFS(), web.StaticFS()), nil, &savingTokensTabAPI{apiClient}, nil, "https://console.example"),
 		http.MethodPost, url.Values{
 			"tokenExpirationInSeconds":                {"300"},
 			"refreshTokenOfflineIdleTimeoutInSeconds": {"3600"},

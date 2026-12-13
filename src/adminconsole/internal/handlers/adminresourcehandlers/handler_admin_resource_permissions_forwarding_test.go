@@ -129,7 +129,7 @@ func TestResourcePermissionsPost_ForwardsTheAPIsStatus(t *testing.T) {
 				&savePermissionsAPIClient{
 					resource:  &api.ResourceResponse{ID: 3},
 					updateErr: testCase.updateErr,
-				}).ServeHTTP(rec, req)
+				}, nil, "").ServeHTTP(rec, req)
 
 			assert.Equal(t, testCase.wantStatus, rec.Code,
 				"the API's status is what the browser has to see; a 200 here reports a save that did not happen")

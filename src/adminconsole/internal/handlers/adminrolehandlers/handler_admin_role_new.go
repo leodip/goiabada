@@ -112,6 +112,7 @@ func HandleNewPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient roleNewAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -195,6 +196,10 @@ func HandleNewPost(
 
 		created, err := apiClient.CreateRole(r.Context(), jwtInfo.TokenResponse.AccessToken, createReq)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, "/admin/roles/new")
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				renderError(message, render.ErrorField(err, roleErrorFields), selectedPreset)
 			})

@@ -86,6 +86,8 @@ func HandleAttributesGet(
 func HandleAttributesRemovePost(
 	httpHelper HTTPHelper,
 	apiClient groupAttributesRemoveAPI,
+	signIn render.StepUpPreparer,
+	baseURL string,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -112,6 +114,10 @@ func HandleAttributesRemovePost(
 		// Delete group attribute via API (audit logging handled by AuthServer)
 		err = apiClient.DeleteGroupAttribute(r.Context(), jwtInfo.TokenResponse.AccessToken, attributeID)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpJSON(httpHelper, w, r, signIn, baseURL, groupTabReturnPath(r, "attributes"))
+				return
+			}
 			render.HandleAPIErrorJSON(httpHelper, w, r, err)
 			return
 		}

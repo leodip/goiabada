@@ -267,7 +267,7 @@ func TestHandlePermissionsConfirm_ReadsRoleForCallerCanAndGuardsReachOnAbility(t
 			}),
 		)
 
-		HandlePermissionsConfirmPost(httpHelper, seedSession(t, draft), apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
+		HandlePermissionsConfirmPost(httpHelper, seedSession(t, draft), apiClient, nil, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
 
 		assert.Equal(t, 1, apiClient.getRoleCalls)
 		assert.Zero(t, apiClient.reachCalls)
@@ -349,7 +349,7 @@ func TestHandleDeletePost_AccessRefusalKeepsTypedInputAndBindsCallerCan(t *testi
 		}),
 	)
 
-	HandleDeletePost(httpHelper, apiClient, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
+	HandleDeletePost(httpHelper, apiClient, nil, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
 
 	bind := handlertest.Bind(t, httpHelper)
 	assert.Equal(t, api.RoleCallerCanResponse{Change: false}, bind["callerCan"])

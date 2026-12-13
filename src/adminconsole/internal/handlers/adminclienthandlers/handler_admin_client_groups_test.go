@@ -319,7 +319,7 @@ func TestHandleGroupsPost_ForwardsRequestSetsFlashAndClassifiesRefusals(t *testi
 		store := newTestSessionStore()
 		rec := httptest.NewRecorder()
 
-		HandleGroupsPost(render.New(nil, nil), store, fakeAPI).ServeHTTP(rec, postReq("7", `{"groupIds":[5,8],"expectedGroupIds":[]}`))
+		HandleGroupsPost(render.New(nil, nil), store, fakeAPI, nil, "").ServeHTTP(rec, postReq("7", `{"groupIds":[5,8],"expectedGroupIds":[]}`))
 
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		assert.JSONEq(t, `{"Success":true}`, rec.Body.String())
@@ -359,7 +359,7 @@ func TestHandleGroupsPost_ForwardsRequestSetsFlashAndClassifiesRefusals(t *testi
 			t.Run(tc.name, func(t *testing.T) {
 				fakeAPI := &clientGroupsFakeAPI{updateErr: tc.apiErr}
 				rec := httptest.NewRecorder()
-				HandleGroupsPost(render.New(nil, nil), newTestSessionStore(), fakeAPI).ServeHTTP(rec, postReq("7", `{"groupIds":[5],"expectedGroupIds":[]}`))
+				HandleGroupsPost(render.New(nil, nil), newTestSessionStore(), fakeAPI, nil, "").ServeHTTP(rec, postReq("7", `{"groupIds":[5],"expectedGroupIds":[]}`))
 				assert.Equal(t, tc.wantStatus, rec.Code, rec.Body.String())
 			})
 		}
@@ -368,7 +368,7 @@ func TestHandleGroupsPost_ForwardsRequestSetsFlashAndClassifiesRefusals(t *testi
 	t.Run("malformed JSON answers 400", func(t *testing.T) {
 		fakeAPI := &clientGroupsFakeAPI{}
 		rec := httptest.NewRecorder()
-		HandleGroupsPost(render.New(nil, nil), newTestSessionStore(), fakeAPI).ServeHTTP(rec, postReq("7", `{not-json`))
+		HandleGroupsPost(render.New(nil, nil), newTestSessionStore(), fakeAPI, nil, "").ServeHTTP(rec, postReq("7", `{not-json`))
 		assert.Equal(t, http.StatusBadRequest, rec.Code)
 	})
 }

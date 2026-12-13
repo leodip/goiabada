@@ -98,7 +98,7 @@ func TestHandleIntrospectionPost_SendsTheLoadedList(t *testing.T) {
 			// The API refuses, so the handler returns before the nil session is touched; the
 			// request it sent is what is under test.
 			stub := &clientIntrospectionSaveAPIClient{err: &apiclient.APIError{Code: "VALIDATION_ERROR", Message: "refused", StatusCode: http.StatusBadRequest}}
-			HandleIntrospectionPost(render.New(nil, nil), nil, stub).ServeHTTP(httptest.NewRecorder(), postIntrospection("5", tc.body))
+			HandleIntrospectionPost(render.New(nil, nil), nil, stub, nil, "").ServeHTTP(httptest.NewRecorder(), postIntrospection("5", tc.body))
 
 			require.NotNil(t, stub.sent)
 			assert.Equal(t, int64(5), stub.clientID)
@@ -127,7 +127,7 @@ func TestHandleIntrospectionPost_ARefusalReachesTheBrowser(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			HandleIntrospectionPost(render.New(nil, nil), nil, &clientIntrospectionSaveAPIClient{err: tc.apiErr}).
+			HandleIntrospectionPost(render.New(nil, nil), nil, &clientIntrospectionSaveAPIClient{err: tc.apiErr}, nil, "").
 				ServeHTTP(rec, postIntrospection("5", `{"resourceIds":[6],"expectedResourceIds":[3]}`))
 
 			assert.Equal(t, tc.apiErr.StatusCode, rec.Code)
@@ -146,7 +146,7 @@ func TestHandleIntrospectionPost_ASavedListAnswersSuccess(t *testing.T) {
 	stub := &clientIntrospectionSaveAPIClient{}
 	rec := httptest.NewRecorder()
 
-	HandleIntrospectionPost(render.New(nil, nil), store, stub).
+	HandleIntrospectionPost(render.New(nil, nil), store, stub, nil, "").
 		ServeHTTP(rec, postIntrospection("5", `{"resourceIds":[6],"expectedResourceIds":[]}`))
 
 	assert.Equal(t, http.StatusOK, rec.Code)
@@ -181,7 +181,7 @@ func TestHandleIntrospectionPost_RefusesWhatItCannotRead(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			stub := &clientIntrospectionSaveAPIClient{}
 			rec := httptest.NewRecorder()
-			HandleIntrospectionPost(render.New(nil, nil), nil, stub).ServeHTTP(rec, tc.request)
+			HandleIntrospectionPost(render.New(nil, nil), nil, stub, nil, "").ServeHTTP(rec, tc.request)
 
 			assert.Nil(t, stub.sent, "nothing reaches the API")
 			assert.Equal(t, tc.wantStatus, rec.Code)

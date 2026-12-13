@@ -216,6 +216,7 @@
 "auth.otp_enrollment.copy_failed" = "Не удалось скопировать"
 "auth.otp_enrollment.copy_failed_status" = "Не удалось скопировать ключ. Он выделен, поэтому вы можете скопировать его сами."
 "auth.otp_enrollment.step3" = "Введите 6-значный код, который показывает приложение."
+"auth.otp_enrollment.recovery_codes_hint" = "Коды восстановления показываются только один раз после этого шага. Если вы их пропустите, откройте консоль администратора, перейдите в раздел «Аккаунт», «Двухфакторная аутентификация» и выберите «Получить новые коды восстановления»."
 
 # --- Consent screen (auth/consent) ------------------------------------------
 
@@ -658,6 +659,13 @@
 "adminconsole.sign_in_error.wrong_method.body" = "Этот адрес принимает ответ сервера аутентификации на вход, передаваемый методом POST, поэтому его нельзя открыть напрямую."
 "adminconsole.sign_in_error.start_again" = "Начать заново"
 "adminconsole.sign_in_error.log_line" = "Журнал сервера записывает причину под этим ID запроса:"
+"adminconsole.sign_in_error.different_user.title" = "Войдите в ту же учетную запись"
+"adminconsole.sign_in_error.different_user.body" = "Чтобы продолжить, войдите снова в ту же учетную запись, которая сейчас открыта. Ваш текущий сеанс не изменился."
+"adminconsole.sign_in_error.step_up_retry.title" = "Войдите снова, чтобы продолжить"
+"adminconsole.sign_in_error.step_up_retry.body" = "Этой странице нужен повторный вход, и автоматическое перенаправление остановлено, чтобы избежать цикла. Попробуйте войти снова или вернитесь на главную страницу."
+"adminconsole.sign_in_error.try_again" = "Войти снова"
+"adminconsole.step_up.signed_in_again" = "Вы вошли снова. Проверьте текущие данные, введите изменения заново и повторите действие."
+"adminconsole.step_up.required" = "Войдите снова, чтобы продолжить."
 
 # The admin API refused the console's access token (#427 decision 17): the home page's one-time
 # notice, and the description an AJAX request is answered with.
@@ -985,7 +993,7 @@
 "adminconsole.account.data.lead" = "Копия ваших данных в {{.appName}} в одном файле JSON."
 "adminconsole.account.data.included_label" = "Что в нем:"
 "adminconsole.account.data.included" = "ваш профиль и контактные данные; группы и разрешения, а также атрибуты, которые могут передаваться приложениям; согласия, которые вы дали приложениям; сеансы; приложения, которые еще могут получить доступ к вашему аккаунту, с IP-адресом и браузером, с которых вы вошли; принятые вами юридические документы; фото; и записи журнала аудита о вашем аккаунте. Для изменений, сделанных администратором, указано, что их внес администратор, без указания его имени."
-"adminconsole.account.data.sign_in_again" = "Если вы не входили в последние несколько минут, сначала нужно будет войти снова."
+"adminconsole.account.data.sign_in_again" = "Если вы не входили в последние несколько минут или вошли без двухфакторной аутентификации при ее включении, сначала может потребоваться войти снова."
 "adminconsole.account.data.signed_in_again" = "Вход выполнен снова. Выберите «Скачать мои данные», чтобы получить файл."
 "adminconsole.account.data.button" = "Скачать мои данные"
 

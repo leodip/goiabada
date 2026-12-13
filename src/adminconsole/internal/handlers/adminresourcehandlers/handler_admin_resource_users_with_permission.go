@@ -3,6 +3,7 @@ package adminresourcehandlers
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -179,6 +180,8 @@ func HandleUsersWithPermissionGet(
 func HandleUsersWithPermissionRemovePermissionPost(
 	httpHelper HTTPHelper,
 	apiClient resourceUsersWithPermissionMutateAPI,
+	signIn render.StepUpPreparer,
+	baseURL string,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		loaded, err := loadResourcePermissions(r, apiClient)
@@ -256,6 +259,10 @@ func HandleUsersWithPermissionRemovePermissionPost(
 		}
 		apiReq := &api.UpdateUserPermissionsRequest{PermissionIDs: newIDs, ExpectedPermissionIDs: permissionIDsOf(currentPerms)}
 		if err := apiClient.UpdateUserPermissions(r.Context(), accessToken, user.ID, apiReq); err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpJSON(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/resources/%d/users-with-permission", loaded.resource.ID))
+				return
+			}
 			render.HandleAPIErrorJSON(httpHelper, w, r, err)
 			return
 		}
@@ -433,6 +440,8 @@ func HandleUsersWithPermissionSearchGet(
 func HandleUsersWithPermissionAddPermissionPost(
 	httpHelper HTTPHelper,
 	apiClient resourceUsersWithPermissionMutateAPI,
+	signIn render.StepUpPreparer,
+	baseURL string,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		loaded, err := loadResourcePermissions(r, apiClient)
@@ -504,6 +513,10 @@ func HandleUsersWithPermissionAddPermissionPost(
 		newIDs = append(newIDs, permissionID)
 		apiReq := &api.UpdateUserPermissionsRequest{PermissionIDs: newIDs, ExpectedPermissionIDs: permissionIDsOf(currentPerms)}
 		if err := apiClient.UpdateUserPermissions(r.Context(), accessToken, user.ID, apiReq); err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpJSON(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/resources/%d/users-with-permission/add/%d", loaded.resource.ID, permissionID))
+				return
+			}
 			render.HandleAPIErrorJSON(httpHelper, w, r, err)
 			return
 		}

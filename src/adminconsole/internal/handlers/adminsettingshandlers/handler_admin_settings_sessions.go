@@ -88,6 +88,7 @@ func HandleSessionsPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient settingsSessionsWriteAPI,
+	signIn render.StepUpPreparer,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -164,6 +165,10 @@ func HandleSessionsPost(
 
 		_, err = apiClient.UpdateSettingsSessions(r.Context(), jwtInfo.TokenResponse.AccessToken, updateReq)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, "/admin/settings/sessions")
+				return
+			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
 				renderError(message, render.ErrorField(err, sessionsErrorFields))
 			})

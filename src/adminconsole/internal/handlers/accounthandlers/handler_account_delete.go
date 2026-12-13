@@ -102,6 +102,7 @@ func HandleDeleteAccountPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient accountDeleteAPI,
+	signIn stepUpSignIn,
 	baseURL string,
 ) http.HandlerFunc {
 
@@ -137,6 +138,10 @@ func HandleDeleteAccountPost(
 		}
 
 		if err := apiClient.DeleteAccount(r.Context(), accessToken, request); err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, "/account/delete")
+				return
+			}
 			if render.IsRateLimited(err) {
 				renderRefusal(render.RateLimitedMessage(r.Context()), "")
 				return

@@ -3,6 +3,7 @@ package adminuserhandlers
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"sort"
@@ -147,6 +148,8 @@ func HandleRolesPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient userRolesPostAPI,
+	signIn render.StepUpPreparer,
+	baseURL string,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -189,6 +192,10 @@ func HandleRolesPost(
 
 		err = apiClient.UpdateUserRoles(r.Context(), accessToken, id, request)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpJSON(httpHelper, w, r, signIn, baseURL, fmt.Sprintf("/admin/users/%d/roles", id))
+				return
+			}
 			render.HandleHolderRolesSaveError(httpHelper, w, r, err, data.RoleIDs, data.RoleIdentifiers,
 				func() (bool, error) {
 					user, _, getErr := apiClient.GetUserRoles(r.Context(), accessToken, id)

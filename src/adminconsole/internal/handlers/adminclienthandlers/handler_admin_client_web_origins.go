@@ -166,6 +166,8 @@ func HandleWebOriginsPost(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
 	apiClient clientWebOriginsPostAPI,
+	signIn render.StepUpPreparer,
+	baseURL string,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -197,6 +199,10 @@ func HandleWebOriginsPost(
 		}
 		_, err = apiClient.UpdateClientWebOrigins(r.Context(), jwtInfo.TokenResponse.AccessToken, data.ClientID, req)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpJSON(httpHelper, w, r, signIn, baseURL, clientTabReturnPath(r, "web-origins"))
+				return
+			}
 			// Not JSONError directly: the API refuses a web origin with a 400 whose description
 			// names the offending value and says what an origin should look like, and that
 			// sentence is the only thing telling the administrator what to type instead. Handed
