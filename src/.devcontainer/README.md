@@ -61,6 +61,16 @@ volumes (from VS Code, `docker compose -p goiabada down -v` in this directory, o
 writes `.env`, initialises new volumes with its passwords and lets the auth server seed a new
 dev database.
 
+A stack whose `mssql-data` volume was seeded before #952 still holds the old 50-character
+`GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET`, while rebuilding loads the new 66-character default;
+the auth server skips seeding an initialised database, so the admin console exits at startup with
+`invalid_client`. To keep the database and resume `make serve`, start the auth server, run
+`go run ./cmd/goiabada-authserver rotate-admin-console-secret prepare --from-config` from
+`src/authserver` inside the dev container, start or restart the admin console, and sign in as an
+administrator in a fresh private window. Then run `rotate-admin-console-secret status` the same
+way (without `--from-config`), and once it reports `ready to complete: yes`, run
+`rotate-admin-console-secret complete`.
+
 ## TLS from a test authority
 
 The three databases serve TLS with a certificate from a test authority, so the data tier can show a

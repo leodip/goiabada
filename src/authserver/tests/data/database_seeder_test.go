@@ -26,7 +26,7 @@ func seedConfig(adminEmail string) bootstrap.Config {
 		AppName:             "Goiabada",
 		AuthServerBaseURL:   "https://localhost:8080",
 		AdminConsoleBaseURL: "https://localhost:8081",
-		OAuthClientSecret:   "seed-test-client-secret",
+		OAuthClientSecret:   "seed-test-client-secret-abcdefghijklmnopqrstuvwxyz0123456789",
 	}
 }
 

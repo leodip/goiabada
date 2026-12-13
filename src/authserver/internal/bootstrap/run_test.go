@@ -100,6 +100,53 @@ func TestRun_RefusesAnOverlongAdminPasswordBeforeAnyWrite(t *testing.T) {
 	assert.Empty(t, entries, "refused before the bootstrap file is staged, so nothing is left to clean up")
 }
 
+// TestRun_RefusesAnUnusableClientSecretBeforeAnyWrite verifies that a configured admin console
+// client secret failing clientauth.ValidateSecret's permitted length and alphabet check (#952) is
+// refused before signing keys are generated or any database row is written. Setting keySizeBits to
+// 512 makes RSA signing-key generation fail if reached, and the mock holds only the emptiness check,
+// so any write the seed reached would panic the test. Ordinary client authentication saves in the
+// Admin API and staged rotation (`rotate-admin-console-secret prepare`) apply the same rule.
+func TestRun_RefusesAnUnusableClientSecretBeforeAnyWrite(t *testing.T) {
+	cases := []struct {
+		name       string
+		secret     string
+		wantReason string
+	}{
+		{
+			name:       "too short",
+			secret:     "too-short",
+			wantReason: "client secret must be between 60 and 255 characters",
+		},
+		{
+			name:       "invalid character",
+			secret:     strings.Repeat("a", 59) + " ",
+			wantReason: "client secret may contain only letters, digits, '-', '_' and '.'",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			database.On("IsEmpty", mock.Anything).Return(true, nil).Once()
+
+			r := newRunner(database, testDataCipher, Config{
+				AdminEmail:        "admin@example.com",
+				AdminPassword:     "SeedTest_p4ssword!",
+				OAuthClientSecret: tc.secret,
+			})
+			r.keySizeBits = 512 // crypto/rsa refuses anything under 1024
+
+			outcome, err := r.run(context.Background())
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET")
+			assert.Contains(t, err.Error(), tc.wantReason)
+			assert.NotContains(t, err.Error(), tc.secret)
+			assert.Equal(t, Refused, outcome)
+		})
+	}
+}
+
 // The production key size and the production rename, which the tests below replace: a runner built
 // any other way than through newRunner does not reach production.
 func TestNewRunner_ProductionDefaults(t *testing.T) {
