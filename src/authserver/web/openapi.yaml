@@ -6816,8 +6816,8 @@ paths:
       tags: [Settings]
       summary: Get remembered-browser settings
       description: |
-        Get the remembered-browser policy: whether remembering a browser is enabled for the
-        deployment and how many days a browser stays remembered.
+        Get the saved remembered-browser policy: the deployment switch and the configured maximum
+        lifetime in whole days. Saving this policy leaves sign-in prompts unchanged.
 
         Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
         `authserver:manage`, or `authserver:read-settings`.
@@ -6839,9 +6839,10 @@ paths:
       tags: [Settings]
       summary: Update remembered-browser settings
       description: |
-        Replace the remembered-browser policy. Both `enabled` and `lifetimeDays` are required.
-        A request without either field, with either field `null`, or with `lifetimeDays` outside
-        1 to 90 inclusive (even when `enabled` is `false`) is refused with `400`.
+        Replace the saved remembered-browser policy. Saving this policy leaves sign-in prompts
+        unchanged. Both `enabled` and `lifetimeDays` are required. A request without either field,
+        with either field `null`, or with `lifetimeDays` outside 1 to 90 inclusive (even when
+        `enabled` is `false`) is refused with `400`.
 
         Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: updateSettingsRememberBrowser
@@ -13414,10 +13415,10 @@ components:
       properties:
         enabled:
           type: boolean
-          description: Whether the deployment allows remembering a browser.
+          description: Saved deployment switch for the remembered-browser policy.
         lifetimeDays:
           type: integer
-          description: How many days a browser stays remembered, from 1 to 90 inclusive.
+          description: Configured maximum remembered-browser lifetime, from 1 to 90 whole days.
           minimum: 1
           maximum: 90
       required:
@@ -13429,12 +13430,12 @@ components:
       properties:
         enabled:
           type: boolean
-          description: Whether the deployment allows remembering a browser.
+          description: Saved deployment switch for the remembered-browser policy.
         lifetimeDays:
           type: integer
           description: >-
-            How many days a browser stays remembered, from 1 to 90 inclusive. Validated even when
-            `enabled` is `false`.
+            Configured maximum remembered-browser lifetime, from 1 to 90 whole days. Validated even
+            when `enabled` is `false`.
           minimum: 1
           maximum: 90
       required:

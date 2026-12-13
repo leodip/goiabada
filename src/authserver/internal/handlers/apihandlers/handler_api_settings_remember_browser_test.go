@@ -175,92 +175,80 @@ func TestSettingsRememberBrowserPut_SavesBoundariesExplicitFalseAndUnchanged(t *
 	}
 }
 
-// Missing or null fields and out-of-range lifetimes (including when disabled) get localized
-// field-specific 400 responses, write nothing, and emit no audit event.
+// Missing or null fields and out-of-range lifetimes (including when disabled) get field-specific
+// 400 error codes, write nothing, and emit no audit event. Localized wording and bounds are
+// checked by TestSettingsRememberBrowserPut_ValidationRefusalsLocalizedInAllBuiltInLanguages and
+// refusal_language_settings_test.go.
 func TestSettingsRememberBrowserPut_RefusesMissingNullAndOutOfRangeValues(t *testing.T) {
 	testCases := []struct {
-		name    string
-		body    string
-		code    string
-		message string
+		name string
+		body string
+		code string
 	}{
 		{
-			name:    "empty object",
-			body:    `{}`,
-			code:    "handler.settings_remember_browser.enabled_required",
-			message: "Choose whether to allow remembering a browser.",
+			name: "empty object",
+			body: `{}`,
+			code: "handler.settings_remember_browser.enabled_required",
 		},
 		{
-			name:    "enabled absent",
-			body:    `{"lifetimeDays":30}`,
-			code:    "handler.settings_remember_browser.enabled_required",
-			message: "Choose whether to allow remembering a browser.",
+			name: "enabled absent",
+			body: `{"lifetimeDays":30}`,
+			code: "handler.settings_remember_browser.enabled_required",
 		},
 		{
-			name:    "enabled null",
-			body:    `{"enabled":null,"lifetimeDays":30}`,
-			code:    "handler.settings_remember_browser.enabled_required",
-			message: "Choose whether to allow remembering a browser.",
+			name: "enabled null",
+			body: `{"enabled":null,"lifetimeDays":30}`,
+			code: "handler.settings_remember_browser.enabled_required",
 		},
 		{
-			name:    "lifetimeDays absent when enabled",
-			body:    `{"enabled":true}`,
-			code:    "handler.settings_remember_browser.lifetime_days_required",
-			message: "Enter how many days a browser stays remembered.",
+			name: "lifetimeDays absent when enabled",
+			body: `{"enabled":true}`,
+			code: "handler.settings_remember_browser.lifetime_days_required",
 		},
 		{
-			name:    "lifetimeDays absent when disabled",
-			body:    `{"enabled":false}`,
-			code:    "handler.settings_remember_browser.lifetime_days_required",
-			message: "Enter how many days a browser stays remembered.",
+			name: "lifetimeDays absent when disabled",
+			body: `{"enabled":false}`,
+			code: "handler.settings_remember_browser.lifetime_days_required",
 		},
 		{
-			name:    "lifetimeDays null when enabled",
-			body:    `{"enabled":true,"lifetimeDays":null}`,
-			code:    "handler.settings_remember_browser.lifetime_days_required",
-			message: "Enter how many days a browser stays remembered.",
+			name: "lifetimeDays null when enabled",
+			body: `{"enabled":true,"lifetimeDays":null}`,
+			code: "handler.settings_remember_browser.lifetime_days_required",
 		},
 		{
-			name:    "lifetimeDays null when disabled",
-			body:    `{"enabled":false,"lifetimeDays":null}`,
-			code:    "handler.settings_remember_browser.lifetime_days_required",
-			message: "Enter how many days a browser stays remembered.",
+			name: "lifetimeDays null when disabled",
+			body: `{"enabled":false,"lifetimeDays":null}`,
+			code: "handler.settings_remember_browser.lifetime_days_required",
 		},
 		{
-			name:    "lifetimeDays zero when enabled",
-			body:    `{"enabled":true,"lifetimeDays":0}`,
-			code:    "handler.settings_remember_browser.lifetime_days_out_of_range",
-			message: "The remembered-browser lifetime must be between 1 and 90 days.",
+			name: "lifetimeDays zero when enabled",
+			body: `{"enabled":true,"lifetimeDays":0}`,
+			code: "handler.settings_remember_browser.lifetime_days_out_of_range",
 		},
 		{
-			name:    "lifetimeDays zero when disabled",
-			body:    `{"enabled":false,"lifetimeDays":0}`,
-			code:    "handler.settings_remember_browser.lifetime_days_out_of_range",
-			message: "The remembered-browser lifetime must be between 1 and 90 days.",
+			name: "lifetimeDays zero when disabled",
+			body: `{"enabled":false,"lifetimeDays":0}`,
+			code: "handler.settings_remember_browser.lifetime_days_out_of_range",
 		},
 		{
-			name:    "lifetimeDays negative when enabled",
-			body:    `{"enabled":true,"lifetimeDays":-7}`,
-			code:    "handler.settings_remember_browser.lifetime_days_out_of_range",
-			message: "The remembered-browser lifetime must be between 1 and 90 days.",
+			name: "lifetimeDays negative when enabled",
+			body: `{"enabled":true,"lifetimeDays":-7}`,
+			code: "handler.settings_remember_browser.lifetime_days_out_of_range",
 		},
 		{
-			name:    "lifetimeDays negative when disabled",
-			body:    `{"enabled":false,"lifetimeDays":-1}`,
-			code:    "handler.settings_remember_browser.lifetime_days_out_of_range",
-			message: "The remembered-browser lifetime must be between 1 and 90 days.",
+			name: "lifetimeDays negative when disabled",
+			body: `{"enabled":false,"lifetimeDays":-1}`,
+			code: "handler.settings_remember_browser.lifetime_days_out_of_range",
 		},
 		{
-			name:    "lifetimeDays 91 when enabled",
-			body:    `{"enabled":true,"lifetimeDays":91}`,
-			code:    "handler.settings_remember_browser.lifetime_days_out_of_range",
-			message: "The remembered-browser lifetime must be between 1 and 90 days.",
+			name: "lifetimeDays 91 when enabled",
+			body: `{"enabled":true,"lifetimeDays":91}`,
+			code: "handler.settings_remember_browser.lifetime_days_out_of_range",
 		},
 		{
-			name:    "lifetimeDays 91 when disabled",
-			body:    `{"enabled":false,"lifetimeDays":91}`,
-			code:    "handler.settings_remember_browser.lifetime_days_out_of_range",
-			message: "The remembered-browser lifetime must be between 1 and 90 days.",
+			name: "lifetimeDays 91 when disabled",
+			body: `{"enabled":false,"lifetimeDays":91}`,
+			code: "handler.settings_remember_browser.lifetime_days_out_of_range",
 		},
 	}
 
@@ -275,7 +263,7 @@ func TestSettingsRememberBrowserPut_RefusesMissingNullAndOutOfRangeValues(t *tes
 			var refusal api.ErrorResponse
 			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &refusal))
 			assert.Equal(t, tc.code, refusal.ErrorCode)
-			assert.Equal(t, tc.message, refusal.ErrorDescription)
+			assert.NotEmpty(t, refusal.ErrorDescription)
 		})
 	}
 }
@@ -316,7 +304,7 @@ func TestSettingsRememberBrowserPut_RefusesMalformedAndWrongTypeBodies(t *testin
 			var refusal api.ErrorResponse
 			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &refusal))
 			assert.Equal(t, "INVALID_REQUEST_BODY", refusal.ErrorCode)
-			assert.Equal(t, "Invalid request body", refusal.ErrorDescription)
+			assert.NotEmpty(t, refusal.ErrorDescription)
 		})
 	}
 }
@@ -357,6 +345,10 @@ func TestSettingsRememberBrowserPut_ValidationRefusalsLocalizedInAllBuiltInLangu
 			assert.Equal(t, tc.code, enRefusal.ErrorCode)
 			assert.NotEmpty(t, enRefusal.ErrorDescription)
 			assert.NotEqual(t, tc.code, enRefusal.ErrorDescription)
+			if tc.code == "handler.settings_remember_browser.lifetime_days_out_of_range" {
+				assert.Contains(t, enRefusal.ErrorDescription, "1")
+				assert.Contains(t, enRefusal.ErrorDescription, "90")
+			}
 
 			for _, tag := range tags {
 				if tag == "en" {

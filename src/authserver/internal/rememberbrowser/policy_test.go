@@ -714,6 +714,16 @@ func TestEvaluate_PositiveAndCrossCuttingRules(t *testing.T) {
 				in.Session.Started = fixedNow.Add(-10 * 24 * time.Hour)
 				in.Session.LastAccessed = fixedNow.Add(-2 * 24 * time.Hour)
 				in.Session.AuthTime = in.Session.Started
+				in.AuthContext.AdoptSession(in.Session)
+				return in
+			},
+			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse allowed when adopted auth_time differs below microsecond precision",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.AuthTime = in.Session.AuthTime.Add(500 * time.Nanosecond)
 				return in
 			},
 			want: Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 0},
@@ -1486,6 +1496,69 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonSessionNotMarkedRememberedBrowser, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied when session auth_time moved after adoption",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				newer := fixedNow.Add(-1 * time.Minute)
+				in.Session.AuthTime = newer
+				in.Session.PasswordAuthTime = newer
+				in.Session.LastAccessed = newer
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonAdoptedSessionStale, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied when adopted auth_time differs by exact microsecond",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.Session.AuthTime = in.Session.AuthTime.Add(time.Microsecond)
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonAdoptedSessionStale, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied when ceremony adopted level1 pwd snapshot before session became optional",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				earlier := *in.Session
+				earlier.ACRLevel = record.ACRLevel1
+				earlier.AuthMethods = oidc.AuthMethodPassword.String()
+				in.AuthContext.AdoptSession(&earlier)
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonAdoptedSessionStale, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied when ceremony adopted unmarked optional session methods",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				earlier := *in.Session
+				earlier.AuthMethods = oidc.AuthMethodPassword.String()
+				in.AuthContext.AdoptSession(&earlier)
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonAdoptedSessionStale, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied when adopted ceremony is missing AdoptedSessionAuthTime",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				in.AuthContext.AdoptedSessionAuthTime = nil
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonAdoptedSessionStale, LifetimeDays: 0},
+		},
+		{
+			name: "Reuse denied when adopted ceremony has zero AdoptedSessionAuthTime",
+			build: func() EvaluationInput {
+				in := baseReuseInput()
+				zero := time.Time{}
+				in.AuthContext.AdoptedSessionAuthTime = &zero
+				return in
+			},
+			want: Decision{Allowed: false, Reason: ReasonAdoptedSessionStale, LifetimeDays: 0},
 		},
 		{
 			name: "Reuse denied when entry is missing",

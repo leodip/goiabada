@@ -26,12 +26,12 @@ import (
 	"github.com/leodip/goiabada/core/errs"
 )
 
-// The refusals of the settings endpoints: general, sessions, tokens, email, audit logs, signing keys
-// and the UI theme, served once with no language and once in pt-BR through assertRefusalLanguages
-// (#559 decisions 1 and 2). The SMTP connection and send failures are whole sentences, one per
-// cause, never an opening and a cause joined at run time. The body that does not parse and the
-// malformed key id are an integrator's, and stay English. Every other refusal answers its catalog
-// key as its error_code, which the console reads the field off (#617).
+// The refusals of the settings endpoints: general, sessions, remembered browser, tokens, email,
+// audit logs, signing keys and the UI theme, served once with no language and once in pt-BR through
+// assertRefusalLanguages (#559 decisions 1 and 2). The SMTP connection and send failures are whole
+// sentences, one per cause, never an opening and a cause joined at run time. The body that does not
+// parse and the malformed key id are an integrator's, and stay English. Every other refusal answers
+// its catalog key as its error_code, which the console reads the field off (#617).
 
 // settingsRefusal answers one request to the handler build makes over a database expecting what
 // expect registers, as an authserver:manage caller, under settings.
@@ -59,7 +59,7 @@ func settingsRefusal(method, target string, body any, settings *record.Settings,
 }
 
 // TestSettingsGeneralSessionsTokensRefusals_AreInTheRequestsLanguage covers the general, sessions,
-// tokens, audit log and UI theme saves.
+// remembered-browser, tokens, audit log and UI theme saves.
 func TestSettingsGeneralSessionsTokensRefusals_AreInTheRequestsLanguage(t *testing.T) {
 	general := func(body map[string]any) func(*testing.T, string) *httptest.ResponseRecorder {
 		full := map[string]any{"appName": "Goiabada", "issuer": "https://auth.example.com", "passwordPolicy": "low"}

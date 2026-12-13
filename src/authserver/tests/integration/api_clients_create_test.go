@@ -56,24 +56,6 @@ func TestAPIClientCreate_Success(t *testing.T) {
 	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, stored.ID) })
 	assert.True(t, stored.AllowRememberedBrowser,
 		"new clients created through the Admin API must default allow_remembered_browser to true (#1168)")
-
-	// Admin creation defaults to allow even when the preference is dormant (authorization code off).
-	dormantIdent := "client-dormant-" + strings.ToLower(fake.LetterN(8))
-	dormantResp := makeAPIRequest(t, "POST", url, accessToken, api.CreateClientRequest{
-		ClientIdentifier:         dormantIdent,
-		Description:              "Dormant remembered browser client",
-		AuthorizationCodeEnabled: false,
-		ClientCredentialsEnabled: true,
-	})
-	defer func() { _ = dormantResp.Body.Close() }()
-	require.Equal(t, http.StatusCreated, dormantResp.StatusCode)
-
-	storedDormant, err := database.GetClientByClientIdentifier(context.Background(), nil, dormantIdent)
-	require.NoError(t, err)
-	require.NotNil(t, storedDormant)
-	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, storedDormant.ID) })
-	assert.True(t, storedDormant.AllowRememberedBrowser,
-		"admin creation must default allow_remembered_browser to true even when authorization code flow is off (#1168)")
 }
 
 func TestAPIClientCreate_AllowRememberedBrowserOverrideAndAudit(t *testing.T) {

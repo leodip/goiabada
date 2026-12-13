@@ -116,6 +116,7 @@ const (
 	ReasonSessionInvalid
 	ReasonSessionNotOptional
 	ReasonSessionNotMarkedRememberedBrowser
+	ReasonAdoptedSessionStale
 
 	ReasonEntryMissing
 	ReasonEntryInvalid
@@ -224,6 +225,8 @@ func (r Reason) String() string {
 		return "session_not_optional"
 	case ReasonSessionNotMarkedRememberedBrowser:
 		return "session_not_marked_remembered_browser"
+	case ReasonAdoptedSessionStale:
+		return "adopted_session_stale"
 	case ReasonEntryMissing:
 		return "entry_missing"
 	case ReasonEntryInvalid:
@@ -541,7 +544,8 @@ func Evaluate(in EvaluationInput) Decision {
 		if in.Session.UserID == 0 || in.Session.UserID != in.User.ID {
 			return deny(ReasonSessionForeignOwner)
 		}
-		if in.AuthContext.UserID != 0 && !in.AuthContext.OwnsSession(in.Session) {
+		adopted := hasAdoptedSession(in.AuthContext)
+		if adopted && !in.AuthContext.OwnsSession(in.Session) {
 			return deny(ReasonSessionForeignOwner)
 		}
 		if in.Session.AuthTime.IsZero() {
@@ -557,7 +561,7 @@ func Evaluate(in EvaluationInput) Decision {
 		if in.Session.OTPConfigGeneration != in.User.OTPConfigGeneration {
 			return deny(ReasonOTPConfigGenerationMismatch)
 		}
-		if in.AuthContext.UserID != 0 {
+		if adopted {
 			if in.AuthContext.AuthStateGeneration != in.User.AuthStateGeneration {
 				return deny(ReasonAuthStateGenerationMismatch)
 			}
@@ -570,6 +574,16 @@ func Evaluate(in EvaluationInput) Decision {
 		}
 		if !isRememberedBrowserSessionMethods(in.Session.AuthMethods) {
 			return deny(ReasonSessionNotMarkedRememberedBrowser)
+		}
+		if adopted {
+			if in.AuthContext.AdoptedSessionAuthTime == nil ||
+				in.AuthContext.AdoptedSessionAuthTime.IsZero() ||
+				!sameAuthInstant(in.Session.AuthTime, *in.AuthContext.AdoptedSessionAuthTime) ||
+				in.AuthContext.ACRLevel != record.ACRLevel2Optional ||
+				!isRememberedBrowserSessionMethods(in.AuthContext.AuthMethods) ||
+				in.AuthContext.AuthMethods != in.Session.AuthMethods {
+				return deny(ReasonAdoptedSessionStale)
+			}
 		}
 		if reason := checkEntryOwnership(in.Entry, in.User.ID); reason != ReasonAllowed {
 			return deny(reason)
@@ -600,6 +614,21 @@ func checkAttemptPasswordProof(in EvaluationInput) Reason {
 		return ReasonPasswordProofExpired
 	}
 	return ReasonAllowed
+}
+
+// authTimePrecision matches the user_sessions.auth_time column precision across engines (#538).
+const authTimePrecision = time.Microsecond
+
+func sameAuthInstant(a, b time.Time) bool {
+	return a.Sub(b).Abs() < authTimePrecision
+}
+
+func hasAdoptedSession(ac *ceremony.AuthContext) bool {
+	return ac.UserID != 0 ||
+		ac.AdoptedSessionAuthTime != nil ||
+		ac.ACRLevel != "" ||
+		ac.AuthMethods != "" ||
+		ac.OTPClaimGeneration != nil
 }
 
 func checkEntryOwnership(entry EntryEvidence, userID int64) Reason {

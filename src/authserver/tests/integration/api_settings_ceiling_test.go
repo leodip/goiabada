@@ -170,6 +170,10 @@ func TestSettingsCeiling_ManageSettingsStillChangesTheOtherSettings(t *testing.T
 	_ = rbResp.Body.Close()
 
 	assert.Equal(t, http.StatusOK, rbResp.StatusCode, string(rbBody))
+	var rbGot api.SettingsRememberBrowserResponse
+	require.NoError(t, json.Unmarshal(rbBody, &rbGot))
+	assert.Equal(t, rbEnabled, rbGot.Enabled)
+	assert.Equal(t, rbLifetime, rbGot.LifetimeDays)
 	assert.Equal(t, rbEnabled, settingsRow(t).RememberBrowserEnabled)
 	assert.Equal(t, rbLifetime, settingsRow(t).RememberBrowserLifetimeDays)
 	assert.Empty(t, refusalRows(t, manageToken, rbRequestID))

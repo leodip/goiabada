@@ -434,7 +434,8 @@ without overwriting concurrent edits committed in other sections:
 - **Per-attempt build and field ownership:** Each attempt clones the locked row and applies only
   the section's immutable validated inputs (`clientSettingsSave` for identifier, description,
   website/privacy/terms URLs, display name, enabled, consent required, optional Remember consent,
-  four display switches and applicable `defaultAcrLevel`; `clientOAuth2FlowsSave` for authorization
+  four display switches, applicable `defaultAcrLevel` and optional `allowRememberedBrowser`, where
+  omitted or `null` preserves the locked row's choice; `clientOAuth2FlowsSave` for authorization
   code, client credentials and nullable PKCE, implicit and ROPC overrides; `clientTokensSave` for
   token lifetime, offline idle/max lifetimes and both claim-inclusion settings;
   `clientAuthenticationSave` for public/confidential mode and newly encrypted secret, or clearing

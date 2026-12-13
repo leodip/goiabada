@@ -96,9 +96,10 @@ func TestAPISettingsRememberBrowser_AuthorizationAndScopeBoundaries(t *testing.T
 			require.NoError(t, err)
 			defer func() { _ = resp.Body.Close() }()
 			assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
-			bodyBytes, _ := io.ReadAll(resp.Body)
 			assert.Equal(t, "application/json", resp.Header.Get("Content-Type"))
-			assert.Contains(t, string(bodyBytes), "Access token required.")
+			var refusal api.ErrorResponse
+			require.NoError(t, json.NewDecoder(resp.Body).Decode(&refusal))
+			assert.Equal(t, "ACCESS_TOKEN_REQUIRED", refusal.ErrorCode)
 		})
 	}
 
@@ -118,8 +119,9 @@ func TestAPISettingsRememberBrowser_AuthorizationAndScopeBoundaries(t *testing.T
 			resp := makeAPIRequest(t, method, endpoint, unrelatedToken, payload)
 			defer func() { _ = resp.Body.Close() }()
 			assert.Equal(t, http.StatusForbidden, resp.StatusCode)
-			bodyBytes, _ := io.ReadAll(resp.Body)
-			assert.Contains(t, string(bodyBytes), "Insufficient scope.")
+			var refusal api.ErrorResponse
+			require.NoError(t, json.NewDecoder(resp.Body).Decode(&refusal))
+			assert.Equal(t, "INSUFFICIENT_SCOPE", refusal.ErrorCode)
 		})
 	}
 
@@ -144,25 +146,14 @@ func TestAPISettingsRememberBrowser_AuthorizationAndScopeBoundaries(t *testing.T
 		})
 	}
 
-	// Settings administrator (manage-settings): GET 200 and PUT 200 with no ceiling refusal.
-	t.Run("manage-settings can read and write", func(t *testing.T) {
+	// Settings administrator (manage-settings): GET 200; PUT is exercised by
+	// TestSettingsCeiling_ManageSettingsStillChangesTheOtherSettings.
+	t.Run("manage-settings can read", func(t *testing.T) {
 		tok, caller := createClientWithGranularScope(t, builtin.ManageSettingsPermissionIdentifier)
 		t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, caller.ID) })
 
 		getResp := makeAPIRequest(t, http.MethodGet, endpoint, tok, nil)
 		defer func() { _ = getResp.Body.Close() }()
 		require.Equal(t, http.StatusOK, getResp.StatusCode)
-
-		putResp := makeAPIRequest(t, http.MethodPut, endpoint, tok, api.UpdateSettingsRememberBrowserRequest{
-			Enabled:      boolPtr(false),
-			LifetimeDays: intPtr(45),
-		})
-		defer func() { _ = putResp.Body.Close() }()
-		require.Equal(t, http.StatusOK, putResp.StatusCode)
-
-		var got api.SettingsRememberBrowserResponse
-		require.NoError(t, json.NewDecoder(putResp.Body).Decode(&got))
-		assert.False(t, got.Enabled)
-		assert.Equal(t, 45, got.LifetimeDays)
 	})
 }

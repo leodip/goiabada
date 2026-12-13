@@ -482,21 +482,21 @@ func TestHandleClientUpdatePut_AllowRememberedBrowser(t *testing.T) {
 				}).Once()
 
 				// Attempt 1: locked row has AllowRememberedBrowser = true, UpdateClient fails.
-				expectAdministratorsLock(database, attempt1Tx)
-				database.On("AcquireClientRow", mock.Anything, attempt1Tx, int64(7)).Return(nil).Once()
-				database.On("GetClientByID", mock.Anything, attempt1Tx, int64(7)).
+				database.On("AcquireManagePermissionRow", mock.Anything, sameClientTx(attempt1Tx)).Return(permManage, nil).Once()
+				database.On("AcquireClientRow", mock.Anything, sameClientTx(attempt1Tx), int64(7)).Return(nil).Once()
+				database.On("GetClientByID", mock.Anything, sameClientTx(attempt1Tx), int64(7)).
 					Return(&record.Client{ID: 7, ClientIdentifier: "portal", Enabled: true, AllowRememberedBrowser: true}, nil).Once()
-				database.On("SetClientIdentifier", mock.Anything, attempt1Tx, int64(7), "portal").Return(false, nil).Once()
-				database.On("UpdateClient", mock.Anything, attempt1Tx, mock.Anything).Return(errors.New("deadlock")).Once()
+				database.On("SetClientIdentifier", mock.Anything, sameClientTx(attempt1Tx), int64(7), "portal").Return(false, nil).Once()
+				database.On("UpdateClient", mock.Anything, sameClientTx(attempt1Tx), mock.Anything).Return(errors.New("deadlock")).Once()
 
 				// Attempt 2: locked row has AllowRememberedBrowser = false, UpdateClient succeeds.
-				expectAdministratorsLock(database, attempt2Tx)
-				database.On("AcquireClientRow", mock.Anything, attempt2Tx, int64(7)).Return(nil).Once()
-				database.On("GetClientByID", mock.Anything, attempt2Tx, int64(7)).
+				database.On("AcquireManagePermissionRow", mock.Anything, sameClientTx(attempt2Tx)).Return(permManage, nil).Once()
+				database.On("AcquireClientRow", mock.Anything, sameClientTx(attempt2Tx), int64(7)).Return(nil).Once()
+				database.On("GetClientByID", mock.Anything, sameClientTx(attempt2Tx), int64(7)).
 					Return(&record.Client{ID: 7, ClientIdentifier: "portal", Enabled: true, AllowRememberedBrowser: false}, nil).Once()
-				database.On("SetClientIdentifier", mock.Anything, attempt2Tx, int64(7), "portal").Return(false, nil).Once()
+				database.On("SetClientIdentifier", mock.Anything, sameClientTx(attempt2Tx), int64(7), "portal").Return(false, nil).Once()
 				var written record.Client
-				database.On("UpdateClient", mock.Anything, attempt2Tx, mock.Anything).
+				database.On("UpdateClient", mock.Anything, sameClientTx(attempt2Tx), mock.Anything).
 					Run(func(args mock.Arguments) {
 						written = *args.Get(2).(*record.Client)
 					}).Return(nil).Once()

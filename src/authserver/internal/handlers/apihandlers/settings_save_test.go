@@ -532,7 +532,10 @@ var settingsSectionReplaced = map[string]func(stored record.Settings) map[string
 		return map[string]interface{}{"old": sessionsSettingsAuditValues(&stored)}
 	},
 	"remember browser": func(stored record.Settings) map[string]interface{} {
-		return map[string]interface{}{"old": rememberBrowserSettingsAuditValues(&stored)}
+		return map[string]interface{}{"old": map[string]interface{}{
+			"enabled":       stored.RememberBrowserEnabled,
+			"lifetime_days": stored.RememberBrowserLifetimeDays,
+		}}
 	},
 	"tokens": func(stored record.Settings) map[string]interface{} {
 		return map[string]interface{}{"old": map[string]interface{}{

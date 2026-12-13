@@ -118,7 +118,7 @@ No entry records a user's email address. An entry about one records `email_diges
 | `added_groups` | The groups (`id` and `group_identifier`) added to new-user defaults by `updated_new_user_defaults`. |
 | `added_resource_ids` | The row ids of the resources a save of a client's introspection resources added. |
 | `added_roles` | The roles (`id` and `role_identifier`) added to new-user defaults by `updated_new_user_defaults`. |
-| `allow_remembered_browser` | Whether a client allows remembered browsers: directly on `created_client`, and under `old` and `new` on `updated_client_settings`. |
+| `allow_remembered_browser` | The client's saved remembered-browser participation choice: directly on `created_client`, and under `old` and `new` on `updated_client_settings`. |
 | `allowed` | Whether the client may now ask for the administrative scopes. |
 | `appearance` | A brand's appearance after the save: `auto`, `light` or `dark`. |
 | `applies_to` | A legal document's Applies to after the save: `all_apps`, or `selected_apps` for the apps it lists. |
@@ -152,7 +152,7 @@ No entry records a user's email address. An entry about one records `email_diges
 | `edited_fields` | Which fields of an email template the edit holds after the save, each of `subject`, `button_label` and `body` it changed from the built-in text. The text itself is not recorded. |
 | `email_digest` | The SHA-256 hex digest of the email address the entry is about, in lowercase and, except on a forgot-password request, trimmed: one typed into a form or named by a password grant, an account's current or pending address, or a test email's recipient. Left out on a `rate_limit_exceeded` entry with `reason` `limiter_full`, which reports the limiter as a whole rather than one address. |
 | `email_template` | The identifier of an email template, such as `password_reset_link`. |
-| `enabled` | Under `old` and `new`: whether the deployment allows remembering a browser. |
+| `enabled` | Under `old` and `new`: the saved deployment switch for the remembered-browser policy. |
 | `favicon_asset_id` | The row id of the brand asset in a brand's favicon slot after the save, left out when the slot is empty. |
 | `fields` | The reserved brand fields a refused brand create or update would have changed, from `footer_links`, `support_contact` and `custom_css`, in that order. The refused values are not recorded. |
 | `first_refresh_token_jti` | The `jti` of the first refresh token in a replayed token's family. |
@@ -184,7 +184,7 @@ No entry records a user's email address. An entry about one records `email_diges
 | `kind` | A legal document's kind: `must_accept` for terms users must accept, `for_information` for a privacy notice. On `uploaded_brand_asset`, the asset's kind: `logo`, `favicon`, `background` or `font`. |
 | `language` | The language of an email template: `en`, `ar`, `de`, `es`, `fr`, `hi`, `id`, `it`, `ja`, `ko`, `pl`, `pt-BR`, `ru` or `zh-Hans`. |
 | `legal_document_id` | The legal document's row id. |
-| `lifetime_days` | Under `old` and `new`: how many days a browser stays remembered, from 1 to 90. |
+| `lifetime_days` | Under `old` and `new`: the configured maximum remembered-browser lifetime, from 1 to 90 whole days. |
 | `limiter` | The name of the rate limiter that refused. |
 | `logged_in_user` | The subject of the token that made an Admin API or Account API request: a user's subject, or the client identifier for a token from the client credentials flow. Empty on the entries a sign-out or a sign-in writes, which no token makes, and on the `revoked_user_auth_state` a recovery writes, which names the `recover` command under `command`. A user's token also fills the entry's `logged_in_user_id` column with that user's row id. |
 | `logo_asset_id` | The row id of the brand asset in a brand's logo slot after the save, left out when the slot is empty. |

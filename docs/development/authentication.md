@@ -1307,7 +1307,10 @@ behavior below:
     fitting valid owned `level2_optional` session with non-zero `AuthTime` and matching
     `AuthStateGeneration`/`OTPConfigGeneration` already marked with exact single-space `pwd` and
     `remembered_browser` (no `otp` or `recovery_code`), plus the matching still-valid entry and
-    session binding (`MatchesSessionBinding`); the only purpose allowed under `prompt=none`;
+    session binding (`MatchesSessionBinding`); when the ceremony has already adopted a session,
+    the adopted snapshot must still match the current authentication (present non-zero
+    `AdoptedSessionAuthTime` within #538's microsecond precision, `level2_optional`, and matching
+    marked methods); the only purpose allowed under `prompt=none`;
     returns `LifetimeDays = 0` (no reuse extends an entry). Denial leaves ordinary policy in
     charge, including optional password-only sign-in without enrollment, reuse of genuine stronger
     sessions (`pwd otp` / `pwd recovery_code`), and ordinary silent outcomes (`login_required`,
