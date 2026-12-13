@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/accountnotice"
@@ -54,10 +55,13 @@ const (
 
 // adminRouteCeilings declares how an admin route participates in the administrative policy (#402):
 // either the ceilings its handler applies (withCeilings), or, for a write route applying none, why
-// it needs none (noCeiling).
+// it needs none (noCeiling). Routes registered through adminRoutes.route also mount
+// RequireNoRememberedBrowser by default after RequireAbility unless marked with withoutStepUp,
+// which is reserved for the two pure preview endpoints (#1171 decision 4).
 type adminRouteCeilings struct {
-	ceilings []adminCeiling
-	outside  string
+	ceilings     []adminCeiling
+	outside      string
+	stepUpExempt string
 }
 
 // withCeilings declares the ceilings an admin route's handler applies.
@@ -69,6 +73,14 @@ func withCeilings(ceilings ...adminCeiling) adminRouteCeilings {
 // none.
 func noCeiling(why string) adminRouteCeilings {
 	return adminRouteCeilings{outside: why}
+}
+
+// withoutStepUp marks an admin route exempt from the default RequireNoRememberedBrowser step-up
+// guard, recording why the operation has no side effects (only the two pure preview endpoints,
+// #1171 decision 4).
+func (c adminRouteCeilings) withoutStepUp(why string) adminRouteCeilings {
+	c.stepUpExempt = why
+	return c
 }
 
 // adminRouteHandler wraps an Admin API route's handler with its declared ability and, when
@@ -107,7 +119,11 @@ func (a adminRoutes) readWith(pattern string, ability abilities.Ability, extra f
 }
 
 func (a adminRoutes) route(method, pattern string, ability abilities.Ability, class adminRouteCeilings, handler http.HandlerFunc) {
-	a.register(method, pattern, ability, true, class, handler)
+	var extra []func(http.Handler) http.Handler
+	if strings.TrimSpace(class.stepUpExempt) == "" {
+		extra = append(extra, a.bearer.RequireNoRememberedBrowser())
+	}
+	a.register(method, pattern, ability, true, class, handler, extra...)
 }
 
 func (a adminRoutes) register(method, pattern string, ability abilities.Ability, hasCeilings bool, class adminRouteCeilings, handler http.HandlerFunc, extra ...func(http.Handler) http.Handler) {
@@ -404,7 +420,11 @@ func (s *Server) initRoutes(branches appBranches) {
 			noCeiling("creates a user granted manage-account and the configured new-user default roles and groups, none of which can be administrative: a new user is never an administrator"),
 			apihandlers.HandleUserCreatePost(httpHelper, s.database, userCreator, emailValidator, profileValidator, passwordValidator, auditLogger, emailSender, s.dataCipher, baseURL))
 		admin.route(http.MethodDelete, "/users/{id}", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserDelete(s.database, auditLogger, notifier, logoutTokens))
-		admin.read("/users/{id}/export", abilities.UsersExport, apihandlers.HandleUserExportGet(s.database, auditLogger, baseURL))
+		// Exporting a user's full account data requires an unmarked grant after the ability check,
+		// matching GET /clients/{id}/secret (#1171 decision 4).
+		admin.readWith("/users/{id}/export", abilities.UsersExport,
+			apiBearer.RequireNoRememberedBrowser(),
+			apihandlers.HandleUserExportGet(s.database, auditLogger, baseURL))
 
 		// User attributes routes
 		admin.read("/users/{id}/attributes", abilities.UsersRecordsRead, apihandlers.HandleUserAttributesGet(s.database))
@@ -523,7 +543,7 @@ func (s *Server) initRoutes(branches appBranches) {
 			noCeiling("creates a legal document's draft, which applies to no one until it is published, and gives the caller no authority it lacks"),
 			apihandlers.HandleLegalDocumentCreatePost(s.database, auditLogger))
 		admin.route(http.MethodPost, "/legal-documents/preview", abilities.LegalDocumentsWrite,
-			noCeiling("renders Markdown and changes nothing"),
+			noCeiling("renders Markdown and changes nothing").withoutStepUp("pure preview: renders Markdown and changes nothing"),
 			apihandlers.HandleLegalDocumentPreviewPost())
 		admin.read("/legal-documents/{id}", abilities.LegalDocumentsRead, apihandlers.HandleLegalDocumentGet(s.database))
 		admin.route(http.MethodDelete, "/legal-documents/{id}", abilities.LegalDocumentsWrite,
@@ -549,8 +569,9 @@ func (s *Server) initRoutes(branches appBranches) {
 		// Client management routes
 		admin.read("/clients", abilities.ClientsRead, apihandlers.HandleClientsGet(s.database))
 		admin.read("/clients/{id}", abilities.ClientsRead, apihandlers.HandleClientGet(s.database))
-		// The secret is a credential, so admin-read does not reach it (#403), and reading it is
-		// the one read a ceiling guards (#402 decision 8).
+		// The secret is a credential, so admin-read does not reach it (#403), reading it is the
+		// one read a ceiling guards (#402 decision 8), and registering through admin.route also
+		// mounts RequireNoRememberedBrowser after the ability check (#1171 decision 4).
 		admin.route(http.MethodGet, "/clients/{id}/secret", abilities.ClientsSecret, withCeilings(ceilingTarget), apihandlers.HandleClientSecretGet(s.database, auditLogger, s.dataCipher))
 		admin.read("/clients/{id}/sessions", abilities.ClientsRead, apihandlers.HandleClientSessionsGet(s.database))
 		admin.route(http.MethodPost, "/clients", abilities.ClientsWrite,
@@ -612,7 +633,7 @@ func (s *Server) initRoutes(branches appBranches) {
 		// text nobody has saved, which its handler reserves to authserver:manage (#818 decisions 11
 		// and 12).
 		admin.route(http.MethodPost, "/email-templates/{email}/{language}/preview", abilities.SettingsRead,
-			noCeiling("draws an email with sample values and stores and sends nothing"),
+			noCeiling("draws an email with sample values and stores and sends nothing").withoutStepUp("pure preview: draws an email with sample values and stores and sends nothing"),
 			apihandlers.HandleEmailTemplatePreviewPost(s.database, httpHelper))
 		admin.route(http.MethodPost, "/email-templates/{email}/{language}/send-test", abilities.SettingsWrite, withCeilings(ceilingSettings), apihandlers.HandleEmailTemplateSendTestPost(s.database, emailValidator, emailSender, httpHelper, auditLogger))
 

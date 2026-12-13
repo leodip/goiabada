@@ -1365,13 +1365,32 @@ have plain names, which section 2.2.2 allows.
 - `/.well-known/openid-configuration` - OIDC discovery
 - `/connect/register` - Dynamic Client Registration
 - `/api/v1/admin/*` - Admin API; every route is registered under an ability from `core/abilities`
-  (`adminRoutes.read` for reads without a ceiling, `adminRoutes.readWith` when a read also mounts a
-  conditional gate, `adminRoutes.route` for writes and ceiling-guarded reads) in
+  (`adminRoutes.read` for reads without a ceiling, `adminRoutes.readWith` when a read also mounts an
+  extra route guard, `adminRoutes.route` for writes and ceiling-guarded reads) in
   `src/authserver/internal/server/routes.go`, mounting `apiBearer.RequireAbility` so the route's
   gate comes from that ability's scope sets (OR over sets, AND within each set).
   `TestAdminRoutes_EveryRouteDeclaresItsAbility` walks the router and fails any `/api/v1/admin`
   route registered without a valid ability. From #1127, the admin console's pages and controls will
   read the same table (#1131)
+  - **Admin step-up by default** (`routes.go`, `routes_admin_step_up_test.go`, #1171 decision 4):
+    `adminRoutes.route` mounts `apiBearer.RequireNoRememberedBrowser()` by default immediately
+    after `apiBearer.RequireAbility` and before the handler—covering every Admin API write (including
+    future writes such as #1168's `PUT /api/v1/admin/settings/remember-browser` and #1170's
+    administrator forget actions) and `GET /api/v1/admin/clients/{id}/secret`—unless explicitly
+    marked with `withoutStepUp(...)`, which is reserved for the two pure preview endpoints
+    (`POST /api/v1/admin/legal-documents/preview` and
+    `POST /api/v1/admin/email-templates/{email}/{language}/preview`; `validateAdminRouteCeilings`
+    refuses `withoutStepUp` on any ceiling-guarded route). `GET /api/v1/admin/users/{id}/export`
+    mounts `apiBearer.RequireNoRememberedBrowser()` through `adminRoutes.readWith`. Ordinary Admin
+    API reads stay open, and machine grants (`client_credentials`, carrying no `amr`) pass
+    untouched. Because the guard sits between `RequireAbility` and the handler, under-scoped tokens
+    keep `403 INSUFFICIENT_SCOPE` first, while scope-qualified callers with a marked or malformed
+    `amr` receive `401 INSUFFICIENT_USER_AUTHENTICATION` ahead of handler target/grant ceilings
+    (`403 MANAGE_SCOPE_REQUIRED`), including when acting on themselves; replacement grants enforce
+    all handler ceilings as before. `TestAdminRoutes_StepUpInventory` pairs an independent protected
+    route inventory with real router enumeration (96 on the pre-#1168 base; 97 when
+    `GET /api/v1/admin/settings/remember-browser` is registered), and
+    `TestOpenAPI_AdminStepUpMatchesRouter` keeps `web/openapi.yaml` in sync.
   - **User search marks** (`routes.go`, #1131 decision 8): `GET /api/v1/admin/users/search` is
     registered under `users.find`, and mounts `apiBearer.RequireAbilityWhen(abilities.UsersAccessRead, userSearchRequestsMarks)`
     ahead of `HandleUsersSearchGet`. A search carrying a non-empty `annotateGroupMembership` or

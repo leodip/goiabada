@@ -147,6 +147,8 @@ Other sensitive Account API operations check only that `amr` does not carry `rem
 - email changes and verification: `PUT /api/v1/account/email`, `DELETE /api/v1/account/email/pending`, `POST /api/v1/account/email/verification/send`, and `POST /api/v1/account/email/verification`;
 - account deletion: `POST /api/v1/account/deletion`.
 
+The Admin API applies the same `amr` check—with no 300-second age limit on ordinary unmarked grants—to every write operation except the two preview endpoints (`POST /api/v1/admin/legal-documents/preview` and `POST /api/v1/admin/email-templates/{email}/{language}/preview`), and to the two sensitive reads (`GET /api/v1/admin/clients/{id}/secret` and `GET /api/v1/admin/users/{id}/export`). That includes changes an administrator makes to their own user record. Ordinary Admin API reads and client credentials tokens, which carry no `amr` claim, are unaffected.
+
 A token whose `amr` array carries `remembered_browser` means a remembered browser stood in for the authenticator on that grant. That marker earns zero factor credit, even alongside other methods, and triggers a step-up challenge even when the grant is brand new.
 
 A token that fails any of these checks is answered `401` with `INSUFFICIENT_USER_AUTHENTICATION` and the step-up challenge of [RFC 9470](https://www.rfc-editor.org/rfc/rfc9470), which names the level and the age a new sign-in must meet:
