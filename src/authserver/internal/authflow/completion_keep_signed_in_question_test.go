@@ -13,6 +13,8 @@ import (
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/legaldocuments"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
+	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/usersession"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/stretchr/testify/assert"
@@ -41,9 +43,19 @@ func (s *spyCompletionSessions) BindUserSession(context.Context, string, int64, 
 	return s.boundSession, nil
 }
 
+func (s *spyCompletionSessions) BindUserSessionWithOptIn(context.Context, string, int64, usersession.Authentication, bool, *int64, string, *usersession.RememberedBrowserOptIn) (*record.UserSession, rememberedbrowser.OptInResult, error) {
+	s.bindCalled = true
+	return s.boundSession, rememberedbrowser.OptInResult{}, nil
+}
+
 func (s *spyCompletionSessions) StartNewUserSession(context.Context, int64, usersession.Authentication, int64, *int64, usersession.Device, string, *record.UserSession, *record.Settings) (*record.UserSession, []usersession.Removal, error) {
 	s.startCalled = true
 	return s.startedSession, nil, nil
+}
+
+func (s *spyCompletionSessions) StartNewUserSessionWithOptIn(context.Context, int64, usersession.Authentication, int64, *int64, usersession.Device, string, *record.UserSession, *record.Settings, *usersession.RememberedBrowserOptIn) (*record.UserSession, []usersession.Removal, rememberedbrowser.OptInResult, error) {
+	s.startCalled = true
+	return s.startedSession, nil, rememberedbrowser.OptInResult{}, nil
 }
 
 func (s *spyCompletionSessions) AbandonUserSession(context.Context, *record.UserSession, error) error {
@@ -92,6 +104,12 @@ func (b *spyCompletionBrowser) Device() usersession.Device {
 }
 func (b *spyCompletionBrowser) WriteDeviceCookie(string, int) {
 	b.wroteDevice = true
+}
+func (*spyCompletionBrowser) ReadRememberedBrowserCookie() (rememberedbrowser.Secret, bool) {
+	return rememberedbrowser.Secret{}, false
+}
+func (*spyCompletionBrowser) PublishRememberedBrowserOptIn(context.Context, int64, rememberedbrowser.OptInResult, bool, error) (bool, error) {
+	return false, nil
 }
 
 type owedLegalDocs struct {
@@ -194,7 +212,7 @@ func TestCompletion_PausesForKeepSignedInQuestionBeforeBindingOrLegalOrConsent(t
 				builtin.AuthServerResourceIdentifier + ":" + builtin.ManageAccountPermissionIdentifier,
 			}, nil).Once()
 
-			op := NewCompletion(db, sessions, noopAuditLogger{}, passThroughScopes{}, legal, noopLogoutSender{}).
+			op := NewCompletion(db, sessions, noopAuditLogger{}, passThroughScopes{}, legal, noopLogoutSender{}, rememberbrowser.ClosedSignInPolicy(false)).
 				WithNow(func() time.Time { return now })
 			settings := &record.Settings{
 				KeepSignedIn:                     record.KeepSignedInAsk,
@@ -349,7 +367,7 @@ func TestCompletion_SkipsKeepSignedInQuestionWhenAnyConditionFails(t *testing.T)
 				db.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(10)).Return(tc.scopes, nil).Once()
 			}
 
-			op := NewCompletion(db, sessions, noopAuditLogger{}, passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{}).
+			op := NewCompletion(db, sessions, noopAuditLogger{}, passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{}, rememberbrowser.ClosedSignInPolicy(false)).
 				WithNow(func() time.Time { return now })
 			settings := &record.Settings{
 				KeepSignedIn:                     tc.mode,
@@ -412,7 +430,7 @@ func TestCompletion_PermissionLookupFailureAheadOfKeepSignedInQuestionReturnsErr
 	}, nil).Once()
 	db.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(10)).Return(nil, cause).Once()
 
-	op := NewCompletion(db, sessions, noopAuditLogger{}, passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{}).
+	op := NewCompletion(db, sessions, noopAuditLogger{}, passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{}, rememberbrowser.ClosedSignInPolicy(false)).
 		WithNow(func() time.Time { return now })
 	settings := &record.Settings{
 		KeepSignedIn:                     record.KeepSignedInAsk,
@@ -499,7 +517,7 @@ func TestCompletion_RefusalsAndRestartsRunAheadOfKeepSignedInQuestion(t *testing
 			}, nil).Once()
 			db.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(10)).Return(tc.user, nil).Once()
 
-			op := NewCompletion(db, sessions, noopAuditLogger{}, passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{}).
+			op := NewCompletion(db, sessions, noopAuditLogger{}, passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{}, rememberbrowser.ClosedSignInPolicy(false)).
 				WithNow(func() time.Time { return now })
 			settings := &record.Settings{
 				KeepSignedIn:                     record.KeepSignedInAsk,

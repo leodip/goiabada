@@ -21,6 +21,19 @@
     <input class="control control-mono" id="otp" type="text" dir="ltr" name="otp" inputmode="numeric" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" autofocus{{ if .error }} aria-invalid="true" aria-describedby="otp-error"{{ end }}>
   </div>
 
+  {{ if and .rememberBrowserOffer .rememberBrowserLabel }}
+  <input type="hidden" name="rememberBrowserOffer" value="{{ .rememberBrowserOffer }}">
+  <div class="check-list">
+    <label class="check-row" for="rememberBrowser">
+      <input type="checkbox" id="rememberBrowser" name="rememberBrowser" value="yes" aria-labelledby="rememberBrowserLabel" aria-describedby="rememberBrowserHint">
+      <span class="grid min-w-0 flex-1 gap-0.5">
+        <span class="choice-label" id="rememberBrowserLabel">{{ .rememberBrowserLabel }}</span>
+        <span class="field-hint" id="rememberBrowserHint">{{ T $.ctx "auth.otp.remember_browser_hint" }}</span>
+      </span>
+    </label>
+  </div>
+  {{ end }}
+
   <button class="button button-primary button-block" type="submit">{{ T $.ctx "auth.otp.button" }}</button>
 </form>
 

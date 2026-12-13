@@ -13,6 +13,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/otp"
 	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -188,7 +189,7 @@ func TestOTPSubmission_ChecksProofBeforeReadingSubmission(t *testing.T) {
 				return OTPFormSubmission{Kind: OTPFormCode, Code: "123456"}
 			}
 
-			op := NewOTPSubmission(db, fakeSessionValidity{valid: tc.sessionValid}, auditLogger, nil).
+			op := NewOTPSubmission(db, fakeSessionValidity{valid: tc.sessionValid}, auditLogger, nil, rememberbrowser.ClosedSignInPolicy(false)).
 				WithNow(func() time.Time { return now })
 			res, err := op.Run(context.Background(), browser, settings, ac, tc.sessionID, readSubmission)
 
@@ -255,7 +256,7 @@ func TestOTPSubmission_ReadsSubmissionOnceWhenProofStands(t *testing.T) {
 				return tc.submission
 			}
 
-			op := NewOTPSubmission(db, fakeSessionValidity{valid: true}, &fakeAuditLogger{}, nil).
+			op := NewOTPSubmission(db, fakeSessionValidity{valid: true}, &fakeAuditLogger{}, nil, rememberbrowser.ClosedSignInPolicy(false)).
 				WithNow(func() time.Time { return now })
 			res, err := op.Run(context.Background(), &fakeOTPSubmissionBrowser{}, settings, ac, "", readSubmission)
 
@@ -349,7 +350,7 @@ func TestOTPSubmission_NextStepCodeAgainstStoredAuthenticatorMatchesWrongCode(t 
 			ac.PasswordVerifiedAt = &recentPwd
 			ac.AuthStateGeneration = 3
 
-			op := NewOTPSubmission(db, fakeSessionValidity{valid: true}, auditLogger, cipher).
+			op := NewOTPSubmission(db, fakeSessionValidity{valid: true}, auditLogger, cipher, rememberbrowser.ClosedSignInPolicy(false)).
 				WithNow(func() time.Time { return now })
 			res, err := op.Run(context.Background(), browser, settings, ac, "", func() OTPFormSubmission {
 				return OTPFormSubmission{Kind: OTPFormCode, Code: tc.code}
@@ -409,7 +410,7 @@ func TestOTPSubmission_NextStepCodeAgainstStoredAuthenticatorMatchesWrongCode(t 
 		ac.PasswordVerifiedAt = &recentPwd
 		ac.AuthStateGeneration = 3
 
-		op := NewOTPSubmission(db, fakeSessionValidity{valid: true}, auditLogger, cipher).
+		op := NewOTPSubmission(db, fakeSessionValidity{valid: true}, auditLogger, cipher, rememberbrowser.ClosedSignInPolicy(false)).
 			WithNow(func() time.Time { return now })
 		res, err := op.Run(context.Background(), browser, settings, ac, "", func() OTPFormSubmission {
 			return OTPFormSubmission{Kind: OTPFormCode, Code: nextStepCode}
@@ -464,7 +465,7 @@ func TestOTPSubmission_NextStepCodeAgainstStoredAuthenticatorMatchesWrongCode(t 
 		ac.AuthStateGeneration = 3
 		ac.OTPKeyURL = "otpauth://totp/Goiabada:user@example.com?secret=" + seed + "&issuer=Goiabada"
 
-		op := NewOTPSubmission(db, fakeSessionValidity{valid: true}, auditLogger, cipher).
+		op := NewOTPSubmission(db, fakeSessionValidity{valid: true}, auditLogger, cipher, rememberbrowser.ClosedSignInPolicy(false)).
 			WithNow(func() time.Time { return now })
 		res, err := op.Run(context.Background(), browser, settings, ac, "", func() OTPFormSubmission {
 			return OTPFormSubmission{Kind: OTPFormCode, Code: nextStepCode}

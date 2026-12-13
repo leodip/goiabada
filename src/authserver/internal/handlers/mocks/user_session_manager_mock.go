@@ -13,6 +13,7 @@ import (
 	"context"
 
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/usersession"
 	mock "github.com/stretchr/testify/mock"
 )
@@ -282,6 +283,116 @@ func (_c *UserSessionManager_BindUserSession_Call) Return(userSession *record.Us
 }
 
 func (_c *UserSessionManager_BindUserSession_Call) RunAndReturn(run func(ctx context.Context, sessionIdentifier string, clientID int64, authentication usersession.Authentication, replace bool, otpConfigGeneration *int64, ipAddress string) (*record.UserSession, error)) *UserSessionManager_BindUserSession_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// BindUserSessionWithOptIn provides a mock function for the type UserSessionManager
+func (_mock *UserSessionManager) BindUserSessionWithOptIn(ctx context.Context, sessionIdentifier string, clientID int64, authentication usersession.Authentication, replace bool, otpConfigGeneration *int64, ipAddress string, optIn *usersession.RememberedBrowserOptIn) (*record.UserSession, rememberedbrowser.OptInResult, error) {
+	ret := _mock.Called(ctx, sessionIdentifier, clientID, authentication, replace, otpConfigGeneration, ipAddress, optIn)
+
+	if len(ret) == 0 {
+		panic("no return value specified for BindUserSessionWithOptIn")
+	}
+
+	var r0 *record.UserSession
+	var r1 rememberedbrowser.OptInResult
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int64, usersession.Authentication, bool, *int64, string, *usersession.RememberedBrowserOptIn) (*record.UserSession, rememberedbrowser.OptInResult, error)); ok {
+		return returnFunc(ctx, sessionIdentifier, clientID, authentication, replace, otpConfigGeneration, ipAddress, optIn)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, int64, usersession.Authentication, bool, *int64, string, *usersession.RememberedBrowserOptIn) *record.UserSession); ok {
+		r0 = returnFunc(ctx, sessionIdentifier, clientID, authentication, replace, otpConfigGeneration, ipAddress, optIn)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*record.UserSession)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, int64, usersession.Authentication, bool, *int64, string, *usersession.RememberedBrowserOptIn) rememberedbrowser.OptInResult); ok {
+		r1 = returnFunc(ctx, sessionIdentifier, clientID, authentication, replace, otpConfigGeneration, ipAddress, optIn)
+	} else {
+		r1 = ret.Get(1).(rememberedbrowser.OptInResult)
+	}
+	if returnFunc, ok := ret.Get(2).(func(context.Context, string, int64, usersession.Authentication, bool, *int64, string, *usersession.RememberedBrowserOptIn) error); ok {
+		r2 = returnFunc(ctx, sessionIdentifier, clientID, authentication, replace, otpConfigGeneration, ipAddress, optIn)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
+}
+
+// UserSessionManager_BindUserSessionWithOptIn_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'BindUserSessionWithOptIn'
+type UserSessionManager_BindUserSessionWithOptIn_Call struct {
+	*mock.Call
+}
+
+// BindUserSessionWithOptIn is a helper method to define mock.On call
+//   - ctx context.Context
+//   - sessionIdentifier string
+//   - clientID int64
+//   - authentication usersession.Authentication
+//   - replace bool
+//   - otpConfigGeneration *int64
+//   - ipAddress string
+//   - optIn *usersession.RememberedBrowserOptIn
+func (_e *UserSessionManager_Expecter) BindUserSessionWithOptIn(ctx any, sessionIdentifier any, clientID any, authentication any, replace any, otpConfigGeneration any, ipAddress any, optIn any) *UserSessionManager_BindUserSessionWithOptIn_Call {
+	return &UserSessionManager_BindUserSessionWithOptIn_Call{Call: _e.mock.On("BindUserSessionWithOptIn", ctx, sessionIdentifier, clientID, authentication, replace, otpConfigGeneration, ipAddress, optIn)}
+}
+
+func (_c *UserSessionManager_BindUserSessionWithOptIn_Call) Run(run func(ctx context.Context, sessionIdentifier string, clientID int64, authentication usersession.Authentication, replace bool, otpConfigGeneration *int64, ipAddress string, optIn *usersession.RememberedBrowserOptIn)) *UserSessionManager_BindUserSessionWithOptIn_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		var arg3 usersession.Authentication
+		if args[3] != nil {
+			arg3 = args[3].(usersession.Authentication)
+		}
+		var arg4 bool
+		if args[4] != nil {
+			arg4 = args[4].(bool)
+		}
+		var arg5 *int64
+		if args[5] != nil {
+			arg5 = args[5].(*int64)
+		}
+		var arg6 string
+		if args[6] != nil {
+			arg6 = args[6].(string)
+		}
+		var arg7 *usersession.RememberedBrowserOptIn
+		if args[7] != nil {
+			arg7 = args[7].(*usersession.RememberedBrowserOptIn)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+			arg5,
+			arg6,
+			arg7,
+		)
+	})
+	return _c
+}
+
+func (_c *UserSessionManager_BindUserSessionWithOptIn_Call) Return(userSession *record.UserSession, optInResult rememberedbrowser.OptInResult, err error) *UserSessionManager_BindUserSessionWithOptIn_Call {
+	_c.Call.Return(userSession, optInResult, err)
+	return _c
+}
+
+func (_c *UserSessionManager_BindUserSessionWithOptIn_Call) RunAndReturn(run func(ctx context.Context, sessionIdentifier string, clientID int64, authentication usersession.Authentication, replace bool, otpConfigGeneration *int64, ipAddress string, optIn *usersession.RememberedBrowserOptIn) (*record.UserSession, rememberedbrowser.OptInResult, error)) *UserSessionManager_BindUserSessionWithOptIn_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -561,6 +672,136 @@ func (_c *UserSessionManager_StartNewUserSession_Call) Return(userSession *recor
 }
 
 func (_c *UserSessionManager_StartNewUserSession_Call) RunAndReturn(run func(ctx context.Context, clientID int64, authentication usersession.Authentication, authStateGeneration int64, otpConfigGeneration *int64, device usersession.Device, ipAddress string, replacing *record.UserSession, settings *record.Settings) (*record.UserSession, []usersession.Removal, error)) *UserSessionManager_StartNewUserSession_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// StartNewUserSessionWithOptIn provides a mock function for the type UserSessionManager
+func (_mock *UserSessionManager) StartNewUserSessionWithOptIn(ctx context.Context, clientID int64, authentication usersession.Authentication, authStateGeneration int64, otpConfigGeneration *int64, device usersession.Device, ipAddress string, replacing *record.UserSession, settings *record.Settings, optIn *usersession.RememberedBrowserOptIn) (*record.UserSession, []usersession.Removal, rememberedbrowser.OptInResult, error) {
+	ret := _mock.Called(ctx, clientID, authentication, authStateGeneration, otpConfigGeneration, device, ipAddress, replacing, settings, optIn)
+
+	if len(ret) == 0 {
+		panic("no return value specified for StartNewUserSessionWithOptIn")
+	}
+
+	var r0 *record.UserSession
+	var r1 []usersession.Removal
+	var r2 rememberedbrowser.OptInResult
+	var r3 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, usersession.Authentication, int64, *int64, usersession.Device, string, *record.UserSession, *record.Settings, *usersession.RememberedBrowserOptIn) (*record.UserSession, []usersession.Removal, rememberedbrowser.OptInResult, error)); ok {
+		return returnFunc(ctx, clientID, authentication, authStateGeneration, otpConfigGeneration, device, ipAddress, replacing, settings, optIn)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, int64, usersession.Authentication, int64, *int64, usersession.Device, string, *record.UserSession, *record.Settings, *usersession.RememberedBrowserOptIn) *record.UserSession); ok {
+		r0 = returnFunc(ctx, clientID, authentication, authStateGeneration, otpConfigGeneration, device, ipAddress, replacing, settings, optIn)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*record.UserSession)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, int64, usersession.Authentication, int64, *int64, usersession.Device, string, *record.UserSession, *record.Settings, *usersession.RememberedBrowserOptIn) []usersession.Removal); ok {
+		r1 = returnFunc(ctx, clientID, authentication, authStateGeneration, otpConfigGeneration, device, ipAddress, replacing, settings, optIn)
+	} else {
+		if ret.Get(1) != nil {
+			r1 = ret.Get(1).([]usersession.Removal)
+		}
+	}
+	if returnFunc, ok := ret.Get(2).(func(context.Context, int64, usersession.Authentication, int64, *int64, usersession.Device, string, *record.UserSession, *record.Settings, *usersession.RememberedBrowserOptIn) rememberedbrowser.OptInResult); ok {
+		r2 = returnFunc(ctx, clientID, authentication, authStateGeneration, otpConfigGeneration, device, ipAddress, replacing, settings, optIn)
+	} else {
+		r2 = ret.Get(2).(rememberedbrowser.OptInResult)
+	}
+	if returnFunc, ok := ret.Get(3).(func(context.Context, int64, usersession.Authentication, int64, *int64, usersession.Device, string, *record.UserSession, *record.Settings, *usersession.RememberedBrowserOptIn) error); ok {
+		r3 = returnFunc(ctx, clientID, authentication, authStateGeneration, otpConfigGeneration, device, ipAddress, replacing, settings, optIn)
+	} else {
+		r3 = ret.Error(3)
+	}
+	return r0, r1, r2, r3
+}
+
+// UserSessionManager_StartNewUserSessionWithOptIn_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'StartNewUserSessionWithOptIn'
+type UserSessionManager_StartNewUserSessionWithOptIn_Call struct {
+	*mock.Call
+}
+
+// StartNewUserSessionWithOptIn is a helper method to define mock.On call
+//   - ctx context.Context
+//   - clientID int64
+//   - authentication usersession.Authentication
+//   - authStateGeneration int64
+//   - otpConfigGeneration *int64
+//   - device usersession.Device
+//   - ipAddress string
+//   - replacing *record.UserSession
+//   - settings *record.Settings
+//   - optIn *usersession.RememberedBrowserOptIn
+func (_e *UserSessionManager_Expecter) StartNewUserSessionWithOptIn(ctx any, clientID any, authentication any, authStateGeneration any, otpConfigGeneration any, device any, ipAddress any, replacing any, settings any, optIn any) *UserSessionManager_StartNewUserSessionWithOptIn_Call {
+	return &UserSessionManager_StartNewUserSessionWithOptIn_Call{Call: _e.mock.On("StartNewUserSessionWithOptIn", ctx, clientID, authentication, authStateGeneration, otpConfigGeneration, device, ipAddress, replacing, settings, optIn)}
+}
+
+func (_c *UserSessionManager_StartNewUserSessionWithOptIn_Call) Run(run func(ctx context.Context, clientID int64, authentication usersession.Authentication, authStateGeneration int64, otpConfigGeneration *int64, device usersession.Device, ipAddress string, replacing *record.UserSession, settings *record.Settings, optIn *usersession.RememberedBrowserOptIn)) *UserSessionManager_StartNewUserSessionWithOptIn_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 int64
+		if args[1] != nil {
+			arg1 = args[1].(int64)
+		}
+		var arg2 usersession.Authentication
+		if args[2] != nil {
+			arg2 = args[2].(usersession.Authentication)
+		}
+		var arg3 int64
+		if args[3] != nil {
+			arg3 = args[3].(int64)
+		}
+		var arg4 *int64
+		if args[4] != nil {
+			arg4 = args[4].(*int64)
+		}
+		var arg5 usersession.Device
+		if args[5] != nil {
+			arg5 = args[5].(usersession.Device)
+		}
+		var arg6 string
+		if args[6] != nil {
+			arg6 = args[6].(string)
+		}
+		var arg7 *record.UserSession
+		if args[7] != nil {
+			arg7 = args[7].(*record.UserSession)
+		}
+		var arg8 *record.Settings
+		if args[8] != nil {
+			arg8 = args[8].(*record.Settings)
+		}
+		var arg9 *usersession.RememberedBrowserOptIn
+		if args[9] != nil {
+			arg9 = args[9].(*usersession.RememberedBrowserOptIn)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+			arg4,
+			arg5,
+			arg6,
+			arg7,
+			arg8,
+			arg9,
+		)
+	})
+	return _c
+}
+
+func (_c *UserSessionManager_StartNewUserSessionWithOptIn_Call) Return(userSession *record.UserSession, removals []usersession.Removal, optInResult rememberedbrowser.OptInResult, err error) *UserSessionManager_StartNewUserSessionWithOptIn_Call {
+	_c.Call.Return(userSession, removals, optInResult, err)
+	return _c
+}
+
+func (_c *UserSessionManager_StartNewUserSessionWithOptIn_Call) RunAndReturn(run func(ctx context.Context, clientID int64, authentication usersession.Authentication, authStateGeneration int64, otpConfigGeneration *int64, device usersession.Device, ipAddress string, replacing *record.UserSession, settings *record.Settings, optIn *usersession.RememberedBrowserOptIn) (*record.UserSession, []usersession.Removal, rememberedbrowser.OptInResult, error)) *UserSessionManager_StartNewUserSessionWithOptIn_Call {
 	_c.Call.Return(run)
 	return _c
 }

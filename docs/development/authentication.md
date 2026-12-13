@@ -1575,6 +1575,47 @@ trusted policy inputs (#1172 decisions 1 and 11), the stored policy and side-eff
   inaccessible even if cleanup fails, and runs `rememberedbrowser.CleanupUnissuedEntry` under the
   owner's lock to delete only that exact unissued row while leaving previously committed
   replacements and evictions effective (#1169 decision 6).
+- **Live sign-in opt-in flow (`/auth/otp` and `/auth/completed`, #1172 decisions 2, 3, 5 and 9)**:
+  - *Offer rendering and refusal reassessment (`authflow.OTPPrompt`, `authflow.OTPSubmission.refuse`,
+    `handler_auth_otp.go`, `auth_otp.html`)*: On eligible enrolled code-form renders (never setup or
+    recovery-code forms), `OTPPrompt.Run` evaluates `SignInPolicy.Evaluate` with `PurposeOffer`,
+    mints a fresh random `RememberBrowserOffer` (`OfferID` + bounded `DisplayedDays`), saves it via
+    `SaveAuthContextIfExpected`, and renders an unchecked `rememberBrowser` checkbox (`value="yes"`)
+    with hidden `rememberBrowserOffer` inside `check-list`/`check-row` using CLDR-pluralized
+    `auth.otp.remember_browser` and `auth.otp.remember_browser_hint` in all 14 catalogs. Any
+    ineligible render or refusal clears an obsolete saved offer; eligible code-form refusals (empty,
+    wrong, or replayed codes) mint and save a fresh offer while lockout refusals clear any obsolete
+    offer against the locked post-failure user row and still deliver committed account notices.
+  - *Strict POST acceptance before leaving `level2_otp` (`authflow.OTPSubmission.runCode`)*: After
+    `checkStepProof` confirms level 1 proof and already-enrolled TOTP verification succeeds,
+    `parseRememberBrowserOptInSubmission` accepts an opt-in only when the POST body contains exactly
+    one `rememberBrowser` value equal to `"yes"` and exactly one `rememberBrowserOffer` value
+    matching the saved offer in constant time (query-string fallbacks, duplicates, unknown values,
+    and stale/forged offers are ignored, leaving the genuine OTP sign-in ordinary). Before
+    `RecordOTPVerified` leaves `level2_otp` and clears `RememberBrowserOffer`, `OTPSubmission`
+    evaluates `PurposeCreate` and records bounded `RememberBrowserOptIn` on the ceremony.
+  - *Stay signed in, locked session bind, publication, compensation, and audit
+    (`authflow.Completion`, `usersession.Manager.StartNewUserSessionWithOptIn`,
+    `BindUserSessionWithOptIn`)*: When `Settings.KeepSignedIn` is `ask` and a non-administrator has
+    not answered yet, `/auth/completed` pauses at `requires_keep_signed_in` with
+    `RememberBrowserOptIn` untouched; both `yes` and `no` answers (and administrators, who skip the
+    pause with `NeverOutlives`) then proceed to binding. Before binding, `Completion` consumes
+    pending work once via `ConsumeRememberedBrowserWork`, reads any presented cookie through
+    `RememberedBrowserCookie.Read`, and runs `DiscoverPredecessorHint` (logging a redacted warning
+    and finishing genuine OTP without remembering if lookup fails). On active opt-ins,
+    `StartNewUserSessionWithOptIn` and `BindUserSessionWithOptIn` compose `AcquireLocksTx` →
+    `AcquireOptInEntriesTx` → `AcquireUserSessionRow` → single post-wait clock sample →
+    `FreezeMaxDays`/`BoundedLifetimeDays`/`ConfirmOptInTx` → session write (and
+    `PromoteUserSessionOTPConfigGeneration` on reuse) in one transaction, discarding transient
+    candidates on retries, rollbacks, errors, or `data.ErrCommitOutcomeUnknown`. Committed
+    replacements and cap evictions are audited via `rememberedbrowser.LogSignInRemovals` immediately
+    after commit; `PublishRememberedBrowserOptIn` emits the cookie and `rememberedbrowser.LogCreated`
+    only after the final `SaveAuthContextIfExpected` leaving completion (`ready_to_issue_code`,
+    `requires_consent`, or `requires_legal_acceptance`) succeeds. Known post-commit failures
+    (rotation, `RecordKeepSignedIn`, routing, or final save failure) invoke `compensateUnissuedOptIn`
+    on a detached bounded context (`context.WithoutCancel` + 10s timeout), discarding the secret,
+    emitting no cookie, omitting `remembered_browser_created`, deleting only the unissued row, and
+    logging any cleanup error without secret or management ID.
 
 ### Skip selection, locked confirmation, reuse matching, and #1172 session-binding contract
 - **Read-only selection returning an opaque, non-authorizing reference**: After verifying the

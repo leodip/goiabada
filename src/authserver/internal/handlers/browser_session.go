@@ -1,9 +1,11 @@
 package handlers
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
+	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/usersession"
 )
 
@@ -21,6 +23,11 @@ type browserSession struct {
 	// deviceCookie is set only for /auth/completed, whose create arm records the browser's device on
 	// the session it starts and writes the device cookie (newSessionStartingBrowserSession).
 	deviceCookie *DeviceCookie
+	// rememberedBrowserCookie and rememberedBrowserCleanupDB are set only for /auth/completed to
+	// read any presented __Host-authserver_remembered cookie and publish or compensate a committed
+	// opt-in at the HTTP response boundary (#1169 decisions 2 and 6, #1172 decision 4).
+	rememberedBrowserCookie    *RememberedBrowserCookie
+	rememberedBrowserCleanupDB rememberedBrowserCleanupDatabase
 	// credentialFailures is set only for a step that checks a credential
 	// (newCredentialCheckingBrowserSession).
 	credentialFailures CredentialFailureRecorder
@@ -32,9 +39,17 @@ func newBrowserSession(w http.ResponseWriter, r *http.Request, ceremonyStore Cer
 
 // newSessionStartingBrowserSession is newBrowserSession for a step that also starts a user session.
 func newSessionStartingBrowserSession(w http.ResponseWriter, r *http.Request, ceremonyStore CeremonyStore,
-	deviceCookie *DeviceCookie) *browserSession {
+	deviceCookie *DeviceCookie, rememberedBrowserCookie *RememberedBrowserCookie,
+	rememberedBrowserCleanupDB rememberedBrowserCleanupDatabase) *browserSession {
 
-	return &browserSession{w: w, r: r, ceremonyStore: ceremonyStore, deviceCookie: deviceCookie}
+	return &browserSession{
+		w:                          w,
+		r:                          r,
+		ceremonyStore:              ceremonyStore,
+		deviceCookie:               deviceCookie,
+		rememberedBrowserCookie:    rememberedBrowserCookie,
+		rememberedBrowserCleanupDB: rememberedBrowserCleanupDB,
+	}
 }
 
 // newCredentialCheckingBrowserSession is newBrowserSession for a step that checks a credential, whose
@@ -115,6 +130,21 @@ func (b *browserSession) Device() usersession.Device {
 // maxLifetimeInSeconds up to 400 days.
 func (b *browserSession) WriteDeviceCookie(identifier string, maxLifetimeInSeconds int) {
 	b.deviceCookie.write(b.w, identifier, maxLifetimeInSeconds)
+}
+
+// ReadRememberedBrowserCookie reads any syntactically valid __Host-authserver_remembered secret
+// from this request without writing or clearing cookies (#1169 decision 2).
+func (b *browserSession) ReadRememberedBrowserCookie() (rememberedbrowser.Secret, bool) {
+	return b.rememberedBrowserCookie.Read(b.r)
+}
+
+// PublishRememberedBrowserOptIn publishes a committed opt-in cookie on this request's response
+// once after the final browser save leaving completion, or discards the candidate and runs
+// best-effort cleanup of the unissued row on a known post-commit failure (#1169 decision 6).
+func (b *browserSession) PublishRememberedBrowserOptIn(ctx context.Context, userID int64,
+	result rememberedbrowser.OptInResult, signInOK bool, browserSaveErr error) (bool, error) {
+	return b.rememberedBrowserCookie.PublishOptIn(ctx, b.w, b.rememberedBrowserCleanupDB,
+		userID, result, signInOK, browserSaveErr)
 }
 
 // RecordCredentialFailure is CredentialFailureRecorder.RecordCredentialFailure on this request, whose

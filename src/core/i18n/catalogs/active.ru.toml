@@ -172,6 +172,11 @@
 "auth.otp.code_label" = "Одноразовый код"
 "auth.otp.button" = "Подтвердить"
 "auth.otp.use_recovery_code" = "Использовать код восстановления"
+"auth.otp.remember_browser.one" = "Запомнить этот браузер на {{.count}} день"
+"auth.otp.remember_browser.few" = "Запомнить этот браузер на {{.count}} дня"
+"auth.otp.remember_browser.many" = "Запомнить этот браузер на {{.count}} дней"
+"auth.otp.remember_browser.other" = "Запомнить этот браузер на {{.count}} дня"
+"auth.otp.remember_browser_hint" = "Используйте этот параметр только в личном браузере. Поддерживающие приложения могут пропускать ввод кода даже после выхода из системы."
 
 # --- Recovery code (auth/otp, form=recovery-code) ---------------------------
 

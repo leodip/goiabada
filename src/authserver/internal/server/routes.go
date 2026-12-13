@@ -299,6 +299,7 @@ func (s *Server) initRoutes(branches appBranches) {
 		// POST arrives cross-site without the Lax session cookie and must not touch the browser's
 		// own session (#246).
 		rememberBrowserPolicy := s.rememberBrowserPolicy()
+		rememberedBrowserCookie := handlers.NewRememberedBrowserCookie(s.cfg.AuthServer.IsCookieSecure())
 		r.With(rateLimiter.LimitAuthorize).Get("/authorize", handlers.HandleAuthorizeGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, authflow.NewAuthorization(s.database, userSessionManager, authorizeValidator, tokenParser, clientErrorResponder, auditLogger, authflow.NewSilentAuthentication(s.database, userSessionManager, permissionChecker, auditLogger, legalDocuments), rememberBrowserPolicy)))
 		r.With(rateLimiter.LimitAuthorize).Post("/authorize", handlers.HandleAuthorizePost(httpHelper, authflow.NewAuthorizationParking(authorizeValidator, s.database), baseURL))
 		// The sign-in's steps are drawn in the brand of the client of the sign-in a request names,
@@ -308,7 +309,7 @@ func (s *Server) initRoutes(branches appBranches) {
 		steps.Get("/level1", handlers.HandleAuthLevel1Get(ceremonyBoundary, ceremonyStore))
 		steps.Get("/level1completed", handlers.HandleAuthLevel1CompletedGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, authflow.NewLevel1Completion(s.database, userSessionManager, auditLogger)))
 		steps.Get("/level2", handlers.HandleAuthLevel2Get(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, authflow.NewLevel2Selection(s.database, userSessionManager, auditLogger)))
-		steps.Get("/completed", handlers.HandleAuthCompletedGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, handlers.NewDeviceCookie(s.cfg.AuthServer.IsCookieSecure()), authflow.NewCompletion(s.database, userSessionManager, auditLogger, permissionChecker, legalDocuments, logoutTokens)))
+		steps.Get("/completed", handlers.HandleAuthCompletedGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, handlers.NewDeviceCookie(s.cfg.AuthServer.IsCookieSecure()), rememberedBrowserCookie, s.database, authflow.NewCompletion(s.database, userSessionManager, auditLogger, permissionChecker, legalDocuments, logoutTokens, rememberBrowserPolicy)))
 		steps.Get("/issue", handlers.HandleIssueGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, authflow.NewIssuance(s.database, codeIssuer, tokenIssuer, userSessionManager, permissionChecker, auditLogger, tokenMetrics)))
 		passwordPrompt := authflow.NewPasswordPrompt(s.database)
 		steps.Get("/pwd", handlers.HandleAuthPwdGet(ceremonyBoundary, httpHelper, passwordPrompt))
@@ -316,8 +317,8 @@ func (s *Server) initRoutes(branches appBranches) {
 		// verified token is refused before any tier counts it and before any password is compared
 		// (#642 decision 5).
 		steps.With(handlers.RequirePasswordChallenge(ceremonyBoundary, httpHelper, passwordPrompt, s.challengeVerifier), rateLimiter.LimitPwd).Post("/pwd", handlers.HandleAuthPwdPost(ceremonyBoundary, httpHelper, ceremonyStore, rateLimiter, passwordPrompt, authflow.NewPasswordSubmission(s.database, auditLogger)))
-		steps.Get("/otp", handlers.HandleAuthOTPGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, authflow.NewOTPPrompt(s.database, userSessionManager, auditLogger, otpSecretGenerator)))
-		steps.With(rateLimiter.LimitOTP).Post("/otp", handlers.HandleAuthOTPPost(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, rateLimiter, authflow.NewOTPSubmission(s.database, userSessionManager, auditLogger, s.dataCipher), notifier))
+		steps.Get("/otp", handlers.HandleAuthOTPGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, authflow.NewOTPPrompt(s.database, userSessionManager, auditLogger, otpSecretGenerator, rememberBrowserPolicy)))
+		steps.With(rateLimiter.LimitOTP).Post("/otp", handlers.HandleAuthOTPPost(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, rateLimiter, authflow.NewOTPSubmission(s.database, userSessionManager, auditLogger, s.dataCipher, rememberBrowserPolicy), notifier))
 		// The set of recovery codes an authenticator set up during this sign-in came with, shown once
 		// after the accepted setup code, and the Continue that goes on to /auth/completed (#257
 		// decision 14). It checks no credential, so neither method is behind a limiter.

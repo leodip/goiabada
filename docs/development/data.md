@@ -689,8 +689,14 @@ earlier migration added afterwards.
   `MaxActiveEntriesPerUser` (10) active rows), and deadlines against that post-wait instant before
   making any database mutation, declining with zero deletes and zero inserts if the predecessor
   disappeared, changed identity, or expired during a wait, and otherwise rotating, pruning,
-  evicting, and inserting atomically with the caller's session write
-  (`remembered_browser_optin_test.go`). If a post-commit browser save fails after the binding
+  evicting, and inserting atomically with the caller's session write (`remembered_browser_optin_test.go`).
+  `usersession.Manager.StartNewUserSessionWithOptIn` and `BindUserSessionWithOptIn` implement this
+  composition in `internal/usersession/remember_browser_optin.go`, acquiring `AcquireLocksTx` →
+  `AcquireOptInEntriesTx` → `AcquireUserSessionRow` before sampling time once and committing the
+  remembered-browser mutation alongside session creation or reuse (including
+  `PromoteUserSessionOTPConfigGeneration` on reuse), rolling back both on stale or failed binds and
+  discarding transient candidates on retries, errors, or uncertain commits
+  (`remembered_browser_session_bind_test.go`). If a post-commit browser save fails after the binding
   transaction committed, `rememberedbrowser.CleanupUnissuedEntry` runs a separate owner-locked
   transaction deleting only `(userID, newManagementID)` while leaving previously committed removals
   effective.

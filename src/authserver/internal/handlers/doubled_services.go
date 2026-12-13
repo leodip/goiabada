@@ -6,6 +6,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/issuance"
 	"github.com/leodip/goiabada/authserver/internal/protocolvalidation"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/usersession"
 )
 
@@ -57,6 +58,12 @@ type UserSessionManager interface {
 	StartNewUserSession(ctx context.Context, clientID int64, authentication usersession.Authentication,
 		authStateGeneration int64, otpConfigGeneration *int64, device usersession.Device, ipAddress string,
 		replacing *record.UserSession, settings *record.Settings) (*record.UserSession, []usersession.Removal, error)
+	// StartNewUserSessionWithOptIn composes StartNewUserSession with a locked remembered-browser
+	// opt-in inside the same database transaction (#1169 decisions 5, 7 and 10, #1172 decision 5).
+	StartNewUserSessionWithOptIn(ctx context.Context, clientID int64, authentication usersession.Authentication,
+		authStateGeneration int64, otpConfigGeneration *int64, device usersession.Device, ipAddress string,
+		replacing *record.UserSession, settings *record.Settings,
+		optIn *usersession.RememberedBrowserOptIn) (*record.UserSession, []usersession.Removal, rememberedbrowser.OptInResult, error)
 	// AbandonUserSession deletes a session StartNewUserSession committed when binding it to the
 	// browser session failed, and returns cause, joined with the delete's failure if it failed.
 	AbandonUserSession(ctx context.Context, userSession *record.UserSession, cause error) error
@@ -72,6 +79,11 @@ type UserSessionManager interface {
 	// decision 7).
 	BindUserSession(ctx context.Context, sessionIdentifier string, clientID int64,
 		authentication usersession.Authentication, replace bool, otpConfigGeneration *int64, ipAddress string) (*record.UserSession, error)
+	// BindUserSessionWithOptIn composes BindUserSession with a locked remembered-browser opt-in
+	// inside the same database transaction (#1169 decisions 5, 7 and 10, #1172 decision 5).
+	BindUserSessionWithOptIn(ctx context.Context, sessionIdentifier string, clientID int64,
+		authentication usersession.Authentication, replace bool, otpConfigGeneration *int64, ipAddress string,
+		optIn *usersession.RememberedBrowserOptIn) (*record.UserSession, rememberedbrowser.OptInResult, error)
 	// AuthenticationIsStale answers, without locking or writing, whether BindUserSession would
 	// refuse authentication as older than the session's (#538), so the reuse arm can refuse before
 	// it rotates the browser session's identifier rather than after.

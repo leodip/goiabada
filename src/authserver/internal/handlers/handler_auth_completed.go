@@ -23,6 +23,8 @@ func HandleAuthCompletedGet(
 	pageRenderer PageRenderer,
 	ceremonyStore CeremonyStore,
 	deviceCookie *DeviceCookie,
+	rememberedBrowserCookie *RememberedBrowserCookie,
+	rememberedBrowserCleanupDB rememberedBrowserCleanupDatabase,
 	completion *authflow.Completion,
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -33,7 +35,7 @@ func HandleAuthCompletedGet(
 
 		sessionIdentifier, _ := reqctx.SessionIdentifierFrom(r.Context())
 		result, err := completion.Run(r.Context(),
-			newSessionStartingBrowserSession(w, r, ceremonyStore, deviceCookie),
+			newSessionStartingBrowserSession(w, r, ceremonyStore, deviceCookie, rememberedBrowserCookie, rememberedBrowserCleanupDB),
 			settings, authContext, sessionIdentifier, middleware.ClientIP(r))
 		if err != nil {
 			pageRenderer.InternalServerError(w, r, err)

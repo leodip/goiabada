@@ -165,14 +165,19 @@ type authOTPGetDeps struct {
 	templateFS         fs.FS
 	otpSecretGenerator OTPSecretGenerator
 	auditLogger        AuditLogger
+	rememberBrowser    *rememberbrowser.SignInPolicy
 	now                func() time.Time
 }
 
 func buildAuthOTPGet(d authOTPGetDeps) http.HandlerFunc {
+	rememberBrowser := rememberbrowser.ClosedSignInPolicy(false)
+	if d.rememberBrowser != nil {
+		rememberBrowser = *d.rememberBrowser
+	}
 	return HandleAuthOTPGet(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
 		testClientErrorResponder(d.database, d.pageRenderer, d.templateFS),
 		d.pageRenderer, d.ceremonyStore,
-		authflow.NewOTPPrompt(d.database, d.userSessionManager, d.auditLogger, d.otpSecretGenerator).WithNow(d.now))
+		authflow.NewOTPPrompt(d.database, d.userSessionManager, d.auditLogger, d.otpSecretGenerator, rememberBrowser).WithNow(d.now))
 }
 
 // authOTPPostDeps.credentialFailures left out records nothing (noCredentialFailures), and
@@ -186,14 +191,19 @@ type authOTPPostDeps struct {
 	auditLogger        AuditLogger
 	credentialFailures CredentialFailureRecorder
 	notifier           AccountNotifier
+	rememberBrowser    *rememberbrowser.SignInPolicy
 	now                func() time.Time
 }
 
 func buildAuthOTPPost(d authOTPPostDeps) http.HandlerFunc {
+	rememberBrowser := rememberbrowser.ClosedSignInPolicy(false)
+	if d.rememberBrowser != nil {
+		rememberBrowser = *d.rememberBrowser
+	}
 	return HandleAuthOTPPost(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
 		testClientErrorResponder(d.database, d.pageRenderer, d.templateFS),
 		d.pageRenderer, d.ceremonyStore, credentialFailuresOrNone(d.credentialFailures),
-		authflow.NewOTPSubmission(d.database, d.userSessionManager, d.auditLogger, testDataCipher).WithNow(d.now),
+		authflow.NewOTPSubmission(d.database, d.userSessionManager, d.auditLogger, testDataCipher, rememberBrowser).WithNow(d.now),
 		notifierOrNone(d.notifier))
 }
 
@@ -266,8 +276,10 @@ type authCompletedGetDeps struct {
 	// legalDocuments left out owes nothing.
 	legalDocuments legalDocumentsPort
 	// logoutTokens left out keeps what it is handed and sends nothing.
-	logoutTokens *recordingLogoutTokens
-	now          func() time.Time
+	logoutTokens            *recordingLogoutTokens
+	rememberBrowser         *rememberbrowser.SignInPolicy
+	rememberedBrowserCookie *RememberedBrowserCookie
+	now                     func() time.Time
 }
 
 // recordingLogoutTokens keeps every set of logout tokens a handover hands to the sender.
@@ -287,11 +299,19 @@ func buildAuthCompletedGet(d authCompletedGetDeps) http.HandlerFunc {
 	if d.logoutTokens == nil {
 		d.logoutTokens = &recordingLogoutTokens{}
 	}
+	rememberBrowser := rememberbrowser.ClosedSignInPolicy(false)
+	if d.rememberBrowser != nil {
+		rememberBrowser = *d.rememberBrowser
+	}
+	rbCookie := d.rememberedBrowserCookie
+	if rbCookie == nil {
+		rbCookie = NewRememberedBrowserCookie(rememberBrowser.TrustedInputs().CookieSecure).WithClock(d.now)
+	}
 	return HandleAuthCompletedGet(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
 		testClientErrorResponder(d.database, d.pageRenderer, d.templateFS),
-		d.pageRenderer, d.ceremonyStore, NewDeviceCookie(false),
+		d.pageRenderer, d.ceremonyStore, NewDeviceCookie(false), rbCookie, d.database,
 		authflow.NewCompletion(d.database, d.userSessionManager, d.auditLogger, d.permissionChecker,
-			legalDocumentsOrNone(d.legalDocuments), d.logoutTokens).WithNow(d.now))
+			legalDocumentsOrNone(d.legalDocuments), d.logoutTokens, rememberBrowser).WithNow(d.now))
 }
 
 type consentGetDeps struct {

@@ -11,6 +11,8 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
+	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/sessionkeys"
 	"github.com/leodip/goiabada/authserver/internal/usersession"
@@ -56,6 +58,12 @@ func (b *orderBrowser) RecordKeepSignedIn(id string, keep ceremony.KeepSignedIn)
 }
 func (*orderBrowser) Device() usersession.Device    { return usersession.Device{} }
 func (*orderBrowser) WriteDeviceCookie(string, int) {}
+func (*orderBrowser) ReadRememberedBrowserCookie() (rememberedbrowser.Secret, bool) {
+	return rememberedbrowser.Secret{}, false
+}
+func (*orderBrowser) PublishRememberedBrowserOptIn(context.Context, int64, rememberedbrowser.OptInResult, bool, error) (bool, error) {
+	return false, nil
+}
 
 // afterBindAudit runs afterBind once, at the first audit event: the reuse arm's bump, which it logs
 // after its bind has committed and before it records the answer.
@@ -264,7 +272,7 @@ func TestBindReusedSession_AnOlderCompletionLeavesTheNewerPasswordEntrysAnswer(t
 			// bind newer, record newer, record older.
 			audit := &afterBindAudit{}
 			op := NewCompletion(database, usersession.NewManager(database), audit,
-				passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{})
+				passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{}, rememberbrowser.ClosedSignInPolicy(false))
 			newerReq, newerBrowser := browserFor(newer.Request().CeremonyID, newerSettings)
 			audit.afterBind = func() {
 				res, bindErr := op.Run(newerReq.Context(), newerBrowser, newerSettings, newer, "the-user-session", "")
@@ -426,7 +434,7 @@ func TestBindReusedSession_AnOlderPasswordEntryArrivingAfterANewerOneIsRefusedAn
 			database.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(1)).Return(nil, nil)
 
 			op := NewCompletion(database, usersession.NewManager(database), &afterBindAudit{},
-				passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{})
+				passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{}, rememberbrowser.ClosedSignInPolicy(false))
 
 			// Newer binds first, then older arrives and is refused as stale.
 			newerReq, newerBrowser := browserFor(newer.Request().CeremonyID, newerSettings)
@@ -595,7 +603,7 @@ func TestCompletion_OlderUntickedEntryDoesNotReplaceKeptSessionReusedByNewerTick
 
 			logoutSender := &recordingLogoutSender{}
 			op := NewCompletion(database, usersession.NewManager(database), &afterBindAudit{},
-				passThroughScopes{}, noLegalDocuments{}, logoutSender)
+				passThroughScopes{}, noLegalDocuments{}, logoutSender, rememberbrowser.ClosedSignInPolicy(false))
 
 			makeBrowser := func(cid string) (*http.Request, *adminTestBrowser) {
 				r := httptest.NewRequest(http.MethodGet, "/auth/completed?ceremony="+cid, nil)

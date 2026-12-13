@@ -14,6 +14,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/useragent"
 	"github.com/leodip/goiabada/authserver/internal/uuid"
 	"github.com/leodip/goiabada/core/errs"
@@ -28,10 +29,17 @@ type userSessionManagerDatabase interface {
 
 	AcquireUserRow(ctx context.Context, tx *sql.Tx, userID int64) error
 	AcquireUserSessionRow(ctx context.Context, tx *sql.Tx, sessionIdentifier string) (bool, error)
+	CreateRememberedBrowser(ctx context.Context, tx *sql.Tx, entry *record.RememberedBrowser, secretHash record.RememberedBrowserSecretHash) error
 	CreateUserSession(ctx context.Context, tx *sql.Tx, userSession *record.UserSession) error
 	CreateUserSessionClient(ctx context.Context, tx *sql.Tx, userSessionClient *record.UserSessionClient) error
+	DeleteRememberedBrowserByUserIDAndManagementID(ctx context.Context, tx *sql.Tx, userID int64, managementID string) (bool, error)
 	DeleteUserSession(ctx context.Context, tx *sql.Tx, userSessionID int64) error
+	GetClientByIDForPolicyShare(ctx context.Context, tx *sql.Tx, clientID int64) (*record.Client, error)
+	GetRememberedBrowserBySecretHashForUpdate(ctx context.Context, tx *sql.Tx, secretHash record.RememberedBrowserSecretHash) (*record.RememberedBrowser, error)
+	GetRememberedBrowsersByUserIDForUpdate(ctx context.Context, tx *sql.Tx, userID int64) ([]record.RememberedBrowser, error)
+	GetSettingsByIDForShare(ctx context.Context, tx *sql.Tx, settingsID int64) (*record.Settings, error)
 	GetUserByID(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
+	GetUserByIDForUpdate(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
 	GetUserSessionBySessionIdentifier(ctx context.Context, tx *sql.Tx, sessionIdentifier string) (*record.UserSession, error)
 	GetUserSessionsByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]record.UserSession, error)
 	PromoteUserSessionOTPConfigGeneration(ctx context.Context, tx *sql.Tx, userSessionID int64, generation int64) error
@@ -213,24 +221,34 @@ func (u *Manager) StartNewUserSession(ctx context.Context, clientID int64, authe
 	authStateGeneration int64, otpConfigGeneration *int64, device Device, ipAddress string,
 	replacing *record.UserSession, settings *record.Settings) (*record.UserSession, []Removal, error) {
 
+	sess, removed, _, err := u.startNewUserSession(ctx, clientID, authentication, authStateGeneration,
+		otpConfigGeneration, device, ipAddress, replacing, settings, nil)
+	return sess, removed, err
+}
+
+func (u *Manager) startNewUserSession(ctx context.Context, clientID int64, authentication Authentication,
+	authStateGeneration int64, otpConfigGeneration *int64, device Device, ipAddress string,
+	replacing *record.UserSession, settings *record.Settings,
+	optIn *RememberedBrowserOptIn) (*record.UserSession, []Removal, rememberedbrowser.OptInResult, error) {
+
 	userID := authentication.UserID
 	if authentication.AuthTime == nil || authentication.AuthTime.IsZero() {
-		return nil, nil, errs.New("no credential instant captured; refusing to mint a session whose auth_time would be invented")
+		return nil, nil, rememberedbrowser.OptInResult{}, errs.New("no credential instant captured; refusing to mint a session whose auth_time would be invented")
 	}
 	if authentication.PasswordAuthTime == nil || authentication.PasswordAuthTime.IsZero() {
-		return nil, nil, errs.New("no password instant captured; refusing to mint a session whose password_auth_time would be invented")
+		return nil, nil, rememberedbrowser.OptInResult{}, errs.New("no password instant captured; refusing to mint a session whose password_auth_time would be invented")
 	}
 	if device.Identifier == "" {
-		return nil, nil, errs.New("no device identifier given; refusing to record a device every such browser would share")
+		return nil, nil, rememberedbrowser.OptInResult{}, errs.New("no device identifier given; refusing to record a device every such browser would share")
 	}
 	if replacing != nil && replacing.UserID != userID {
-		return nil, nil, errs.Errorf("refusing to replace user session %v: it belongs to user %v, not %v",
+		return nil, nil, rememberedbrowser.OptInResult{}, errs.Errorf("refusing to replace user session %v: it belongs to user %v, not %v",
 			replacing.ID, replacing.UserID, userID)
 	}
 
 	user, err := u.database.GetUserByID(ctx, nil, userID)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, rememberedbrowser.OptInResult{}, err
 	}
 	// No user is one deleted meanwhile, whose sessions went with the user: nothing to tell.
 	subject := ""
@@ -238,7 +256,11 @@ func (u *Manager) StartNewUserSession(ctx context.Context, clientID int64, authe
 		subject = user.Subject
 	}
 
-	utcNow := u.currentTime()
+	optInActive := optIn.active()
+	var initialNow time.Time
+	if !optInActive {
+		initialNow = u.currentTime()
+	}
 
 	observedOTPConfigGeneration := int64(0)
 	if otpConfigGeneration != nil {
@@ -249,8 +271,8 @@ func (u *Manager) StartNewUserSession(ctx context.Context, clientID int64, authe
 	// the sweep.
 	userSession := &record.UserSession{
 		SessionIdentifier: uuid.New(),
-		Started:           utcNow,
-		LastAccessed:      utcNow,
+		Started:           initialNow,
+		LastAccessed:      initialNow,
 		IPAddress:         ipAddress,
 		AuthMethods:       authentication.AuthMethods,
 		ACRLevel:          authentication.ACRLevel,
@@ -269,19 +291,98 @@ func (u *Manager) StartNewUserSession(ctx context.Context, clientID int64, authe
 	}
 
 	userSession.Clients = append(userSession.Clients, record.UserSessionClient{
-		Started:      utcNow,
-		LastAccessed: utcNow,
+		Started:      initialNow,
+		LastAccessed: initialNow,
 		ClientID:     clientID,
 	})
 
 	// One transaction, opened through RunInTransaction, which reruns the body after a deadlock
-	// abort (#301). Each attempt collects its removals afresh and they are copied out only once the
-	// transaction answered nil, so an aborted attempt's deletions, which never happened, are not
-	// reported (#198).
+	// abort (#301). Each attempt collects its removals and opt-in outcome afresh and copies them
+	// out only once the transaction answered nil, discarding any transient opt-in secret on every
+	// retry, rollback, failed commit, or uncertain commit (#198, #1169 decision 6, #1172 decision 4).
 	var removed []Removal
+	var committedOptIn rememberedbrowser.OptInResult
 	err = u.database.RunInTransaction(ctx, func(tx *sql.Tx) error {
+		committedOptIn.Discard()
+		committedOptIn = rememberedbrowser.OptInResult{}
+
 		var removedThisAttempt []Removal
 		var replacingLocked bool
+		var attemptOptIn rememberedbrowser.OptInResult
+		attemptSucceeded := false
+		defer func() {
+			if !attemptSucceeded {
+				attemptOptIn.Discard()
+			}
+		}()
+
+		var (
+			locks         rememberedbrowser.AcquiredLocks
+			lockedEntries rememberedbrowser.LockedOptInEntries
+		)
+		if optInActive {
+			// Participating opt-in lock order (#1169 decisions 7 and 10, #1172 decision 5):
+			// involved users ascending (with OTPClaim recheck) -> settings -> client ->
+			// predecessor and owner entries -> any replaced session lock.
+			var lockErr error
+			locks, lockErr = rememberedbrowser.AcquireLocksTx(ctx, u.database, tx, rememberedbrowser.LockRequest{
+				UserIDs:        optIn.Predecessor.LockUserIDs(userID),
+				SettingsID:     optIn.SettingsID,
+				ClientID:       clientID,
+				OTPClaimUserID: userID,
+				OTPClaim:       authentication.OTPClaim,
+			})
+			if lockErr != nil {
+				return lockErr
+			}
+			lockedEntries, lockErr = rememberedbrowser.AcquireOptInEntriesTx(ctx, u.database, tx, locks, userID, optIn.Predecessor)
+			if lockErr != nil {
+				return lockErr
+			}
+		} else {
+			if claimErr := authentication.OTPClaim.Recheck(ctx, u.database, tx, userID); claimErr != nil {
+				return claimErr
+			}
+		}
+
+		// When replacing the browser's own session, apply the authentication ordering rule (#538)
+		// against the committed row under its lock before creating or deleting anything: a newer
+		// password entry may have reused and updated that session while this older entry was held
+		// in the browser (for example, a kept session past the regular maximum reused by a newer
+		// Yes entry, then reached by an older No entry).
+		if replacing != nil {
+			held, acquireErr := u.database.AcquireUserSessionRow(ctx, tx, replacing.SessionIdentifier)
+			if acquireErr != nil {
+				return acquireErr
+			}
+			if held {
+				replacingLocked = true
+				committed, getErr := u.database.GetUserSessionBySessionIdentifier(ctx, tx, replacing.SessionIdentifier)
+				if getErr != nil {
+					return getErr
+				}
+				if committed != nil && staleAuthentication(committed, authentication) {
+					return errs.WithStack(ErrStaleAuthentication)
+				}
+			}
+		}
+
+		utcNow := initialNow
+		if optInActive {
+			// Sample time once after all lock waits (including any replaced session wait) have
+			// passed (#1169 decision 10, #1172 decision 5).
+			utcNow = u.currentTime()
+			userSession.Started = utcNow
+			userSession.LastAccessed = utcNow
+			userSession.Clients[0].Started = utcNow
+			userSession.Clients[0].LastAccessed = utcNow
+
+			var optInErr error
+			attemptOptIn, optInErr = confirmRememberedBrowserOptInTx(ctx, u.database, tx, locks, lockedEntries, userID, optIn, utcNow)
+			if optInErr != nil {
+				return optInErr
+			}
+		}
 
 		// remove deletes us, reading first the apps to tell when it is still valid: under its row, so
 		// an app a ceremony adds to it at the same moment is either read or finds the session gone.
@@ -310,32 +411,6 @@ func (u *Manager) StartNewUserSession(ctx context.Context, clientID int64, authe
 			}
 			removedThisAttempt = append(removedThisAttempt, removal)
 			return nil
-		}
-
-		if claimErr := authentication.OTPClaim.Recheck(ctx, u.database, tx, userID); claimErr != nil {
-			return claimErr
-		}
-
-		// When replacing the browser's own session, apply the authentication ordering rule (#538)
-		// against the committed row under its lock before creating or deleting anything: a newer
-		// password entry may have reused and updated that session while this older entry was held
-		// in the browser (for example, a kept session past the regular maximum reused by a newer
-		// Yes entry, then reached by an older No entry).
-		if replacing != nil {
-			held, acquireErr := u.database.AcquireUserSessionRow(ctx, tx, replacing.SessionIdentifier)
-			if acquireErr != nil {
-				return acquireErr
-			}
-			if held {
-				replacingLocked = true
-				committed, getErr := u.database.GetUserSessionBySessionIdentifier(ctx, tx, replacing.SessionIdentifier)
-				if getErr != nil {
-					return getErr
-				}
-				if committed != nil && staleAuthentication(committed, authentication) {
-					return errs.WithStack(ErrStaleAuthentication)
-				}
-			}
 		}
 
 		if createUserSessionErr := u.database.CreateUserSession(ctx, tx, userSession); createUserSessionErr != nil {
@@ -389,18 +464,21 @@ func (u *Manager) StartNewUserSession(ctx context.Context, clientID int64, authe
 			}
 		}
 		removed = removedThisAttempt
+		committedOptIn = attemptOptIn
+		attemptSucceeded = true
 		return nil
 	})
 	if err != nil {
+		committedOptIn.Discard()
 		// ceiling: RunInTransaction cannot always tell whether a failed commit landed. When it did,
 		// the row exists with no cookie naming it until the background worker's idle sweep removes
 		// it, and the rows it swept are gone without their audit events; reporting them here would
 		// audit deletions that may have rolled back. Revisit if the row ever becomes reachable by
 		// something other than the cookie (#198).
-		return nil, nil, err
+		return nil, nil, rememberedbrowser.OptInResult{}, err
 	}
 
-	return userSession, removed, nil
+	return userSession, removed, committedOptIn, nil
 }
 
 // sessionsOverCap is which of others, the user's sessions besides the one a sign-in just created,
@@ -529,8 +607,9 @@ func deviceDigest(identifier string) string {
 // the time the read runs, and one that arrives later waits for this write and then lowers it.
 func (u *Manager) BumpUserSession(ctx context.Context, sessionIdentifier string, clientID int64,
 	authMethods string, acrLevel record.ACRLevel, ipAddress string) (*record.UserSession, error) {
-	return u.bindUserSession(ctx, sessionIdentifier, clientID,
-		Authentication{AuthMethods: authMethods, ACRLevel: acrLevel}, false, nil, ipAddress)
+	sess, _, err := u.bindUserSession(ctx, sessionIdentifier, clientID,
+		Authentication{AuthMethods: authMethods, ACRLevel: acrLevel}, false, nil, ipAddress, nil)
+	return sess, err
 }
 
 // BindUserSession binds a completed sign-in to the session the browser arrived with, which is
@@ -560,7 +639,8 @@ func (u *Manager) BindUserSession(ctx context.Context, sessionIdentifier string,
 	if replace && (authentication.PasswordAuthTime == nil || authentication.PasswordAuthTime.IsZero()) {
 		return nil, errs.New("no password instant captured; refusing to replace a session's authentication with a password_auth_time that would be invented")
 	}
-	return u.bindUserSession(ctx, sessionIdentifier, clientID, authentication, replace, otpConfigGeneration, ipAddress)
+	sess, _, err := u.bindUserSession(ctx, sessionIdentifier, clientID, authentication, replace, otpConfigGeneration, ipAddress, nil)
+	return sess, err
 }
 
 // AuthenticationIsStale answers, from the session row as it is now, whether the ordering rule would
@@ -583,15 +663,54 @@ func (u *Manager) AuthenticationIsStale(ctx context.Context, sessionIdentifier s
 }
 
 func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string, clientID int64,
-	authentication Authentication, replace bool, otpConfigGeneration *int64, ipAddress string) (*record.UserSession, error) {
+	authentication Authentication, replace bool, otpConfigGeneration *int64, ipAddress string,
+	optIn *RememberedBrowserOptIn) (*record.UserSession, rememberedbrowser.OptInResult, error) {
 
 	authMethods := authentication.AuthMethods
 	acrLevel := authentication.ACRLevel
+	optInActive := optIn.active()
 
 	var bumped *record.UserSession
+	var committedOptIn rememberedbrowser.OptInResult
 	err := data.RunInTransactionRetryingConflict(ctx, u.database, func(tx *sql.Tx) error {
-		if claimErr := authentication.OTPClaim.Recheck(ctx, u.database, tx, authentication.UserID); claimErr != nil {
-			return claimErr
+		committedOptIn.Discard()
+		committedOptIn = rememberedbrowser.OptInResult{}
+
+		var attemptOptIn rememberedbrowser.OptInResult
+		attemptSucceeded := false
+		defer func() {
+			if !attemptSucceeded {
+				attemptOptIn.Discard()
+			}
+		}()
+
+		var (
+			locks         rememberedbrowser.AcquiredLocks
+			lockedEntries rememberedbrowser.LockedOptInEntries
+		)
+		if optInActive {
+			// Participating opt-in lock order (#1169 decisions 7 and 10, #1172 decision 5):
+			// involved users ascending (with OTPClaim recheck) -> settings -> client ->
+			// predecessor and owner entries -> reused session lock.
+			var lockErr error
+			locks, lockErr = rememberedbrowser.AcquireLocksTx(ctx, u.database, tx, rememberedbrowser.LockRequest{
+				UserIDs:        optIn.Predecessor.LockUserIDs(authentication.UserID),
+				SettingsID:     optIn.SettingsID,
+				ClientID:       clientID,
+				OTPClaimUserID: authentication.UserID,
+				OTPClaim:       authentication.OTPClaim,
+			})
+			if lockErr != nil {
+				return lockErr
+			}
+			lockedEntries, lockErr = rememberedbrowser.AcquireOptInEntriesTx(ctx, u.database, tx, locks, authentication.UserID, optIn.Predecessor)
+			if lockErr != nil {
+				return lockErr
+			}
+		} else {
+			if claimErr := authentication.OTPClaim.Recheck(ctx, u.database, tx, authentication.UserID); claimErr != nil {
+				return claimErr
+			}
 		}
 
 		live, err := u.database.AcquireUserSessionRow(ctx, tx, sessionIdentifier)
@@ -633,7 +752,16 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 			return err
 		}
 
+		// Sample once after all lock waits (including AcquireUserSessionRow) have passed.
 		utcNow := u.currentTime()
+		if optInActive {
+			var optInErr error
+			attemptOptIn, optInErr = confirmRememberedBrowserOptInTx(ctx, u.database, tx, locks, lockedEntries, authentication.UserID, optIn, utcNow)
+			if optInErr != nil {
+				return optInErr
+			}
+		}
+
 		userSession.LastAccessed = utcNow
 
 		// The latest address the browser was seen from, not a history. Appending every new one
@@ -734,13 +862,16 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 		// Set by the attempt that wrote, so a rerun's session replaces a first attempt's and a
 		// failed commit returns nothing at all.
 		bumped = userSession
+		committedOptIn = attemptOptIn
+		attemptSucceeded = true
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		committedOptIn.Discard()
+		return nil, rememberedbrowser.OptInResult{}, err
 	}
 
-	return bumped, nil
+	return bumped, committedOptIn, nil
 }
 
 // staleAuthentication answers whether authentication is an older authentication than the one

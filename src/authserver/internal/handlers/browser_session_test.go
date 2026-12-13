@@ -286,7 +286,7 @@ func TestBrowserSession_RegenerateSessionAndBindCarriesTheHandlersWriterAndReque
 			assert.Equal(t, "this request", requestKeyValue(args.Get(1).(*http.Request)))
 		}).Return(ceremony.ErrCeremonyReplaced).Once()
 
-	err := newSessionStartingBrowserSession(rr, req, ceremonyStore, NewDeviceCookie(false)).
+	err := newSessionStartingBrowserSession(rr, req, ceremonyStore, NewDeviceCookie(false), nil, nil).
 		RegenerateSessionAndBind(testCeremonyID, 42, "the-new-user-session", keepSignedIn)
 
 	require.ErrorIs(t, err, ceremony.ErrCeremonyReplaced)
@@ -307,7 +307,7 @@ func TestBrowserSession_RecordKeepSignedInCarriesTheHandlersWriterAndRequest(t *
 			assert.Equal(t, "this request", requestKeyValue(args.Get(1).(*http.Request)))
 		}).Return(ceremony.ErrCeremonyReplaced).Once()
 
-	err := newSessionStartingBrowserSession(rr, req, ceremonyStore, NewDeviceCookie(false)).
+	err := newSessionStartingBrowserSession(rr, req, ceremonyStore, NewDeviceCookie(false), nil, nil).
 		RecordKeepSignedIn(testCeremonyID, keepSignedIn)
 
 	require.ErrorIs(t, err, ceremony.ErrCeremonyReplaced)
@@ -321,7 +321,7 @@ func TestBrowserSession_DeviceIsTheHandlersRequests(t *testing.T) {
 	req.AddCookie(&http.Cookie{Name: "authserver_device", Value: thisDevice})
 
 	device := newSessionStartingBrowserSession(httptest.NewRecorder(), req, handlersmocks.NewCeremonyStore(t),
-		NewDeviceCookie(false)).Device()
+		NewDeviceCookie(false), nil, nil).Device()
 
 	assert.Equal(t, thisDevice, device.Identifier)
 	assert.False(t, device.New)
@@ -332,7 +332,7 @@ func TestBrowserSession_DeviceIsTheHandlersRequests(t *testing.T) {
 func TestBrowserSession_WriteDeviceCookieLandsOnTheHandlersWriter(t *testing.T) {
 	rr := httptest.NewRecorder()
 
-	newSessionStartingBrowserSession(rr, adapterRequest(), handlersmocks.NewCeremonyStore(t), NewDeviceCookie(false)).
+	newSessionStartingBrowserSession(rr, adapterRequest(), handlersmocks.NewCeremonyStore(t), NewDeviceCookie(false), nil, nil).
 		WriteDeviceCookie(thisDevice, 7200)
 
 	assert.Equal(t, thisDevice, deviceCookieOf(t, rr).Value)

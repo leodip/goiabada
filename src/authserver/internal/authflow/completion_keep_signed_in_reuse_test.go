@@ -12,6 +12,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/sessionkeys"
 	"github.com/leodip/goiabada/authserver/internal/usersession"
@@ -439,7 +440,7 @@ func TestCompletion_KeepSignedInReuseOrReplaceAtPasswordEntry(t *testing.T) {
 			mgr := usersession.NewManager(database)
 			logoutSender := &recordingLogoutSender{}
 			op := NewCompletion(database, mgr, &afterBindAudit{},
-				passThroughScopes{}, noLegalDocuments{}, logoutSender)
+				passThroughScopes{}, noLegalDocuments{}, logoutSender, rememberbrowser.ClosedSignInPolicy(false))
 
 			browser := &adminTestBrowser{
 				store:  ceremonies,

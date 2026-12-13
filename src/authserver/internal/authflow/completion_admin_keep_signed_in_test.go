@@ -14,6 +14,8 @@ import (
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/legaldocuments"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
+	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/sessionbackend"
 	"github.com/leodip/goiabada/authserver/internal/sessionkeys"
@@ -85,6 +87,12 @@ func (b *adminTestBrowser) RecordKeepSignedIn(id string, keep ceremony.KeepSigne
 func (b *adminTestBrowser) Device() usersession.Device { return b.device }
 func (b *adminTestBrowser) WriteDeviceCookie(_ string, maxLifetime int) {
 	b.deviceMaxLifetime = maxLifetime
+}
+func (*adminTestBrowser) ReadRememberedBrowserCookie() (rememberedbrowser.Secret, bool) {
+	return rememberedbrowser.Secret{}, false
+}
+func (*adminTestBrowser) PublishRememberedBrowserOptIn(context.Context, int64, rememberedbrowser.OptInResult, bool, error) (bool, error) {
+	return false, nil
 }
 
 func newRealAuthServerSessionStore(t *testing.T, database sessionbackend.KeepSignedInDatabase) (*ceremony.Store, *sessionstore.ConditionalStore) {
@@ -362,7 +370,7 @@ func TestCompletion_AdministratorPasswordEntryOnNewSessionIsNeverKeptSignedIn(t 
 			database.On("GetUserSessionsByUserID", mock.Anything, tx, int64(10)).Return(nil, nil)
 
 			op := NewCompletion(database, usersession.NewManager(database), &afterBindAudit{},
-				passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{})
+				passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{}, rememberbrowser.ClosedSignInPolicy(false))
 			browser := &adminTestBrowser{
 				store:  ceremonies,
 				w:      rr,
@@ -519,7 +527,7 @@ func TestCompletion_ReusedSessionSetsOrClearsAdminMarkAtPasswordEntryAndLeavesIt
 		database.On("UpdateUserSessionClient", mock.Anything, tx, mock.Anything).Return(nil)
 
 		op := NewCompletion(database, usersession.NewManager(database), &afterBindAudit{},
-			passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{})
+			passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{}, rememberbrowser.ClosedSignInPolicy(false))
 		browser := &adminTestBrowser{store: ceremonies, w: rr, r: req}
 
 		res, err := op.Run(req.Context(), browser, settings, ac, "reused-sid", "127.0.0.1")
@@ -603,7 +611,7 @@ func TestCompletion_ReusedSessionSetsOrClearsAdminMarkAtPasswordEntryAndLeavesIt
 		database.On("UpdateUserSessionClient", mock.Anything, tx, mock.Anything).Return(nil)
 
 		op := NewCompletion(database, usersession.NewManager(database), &afterBindAudit{},
-			passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{})
+			passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{}, rememberbrowser.ClosedSignInPolicy(false))
 		browser := &adminTestBrowser{store: ceremonies, w: rr, r: req}
 
 		res, err := op.Run(req.Context(), browser, settings, ac, "reused-sid", "127.0.0.1")
@@ -681,7 +689,7 @@ func TestCompletion_ReusedSessionSetsOrClearsAdminMarkAtPasswordEntryAndLeavesIt
 		database.On("UpdateUserSessionClient", mock.Anything, tx, mock.Anything).Return(nil)
 
 		op := NewCompletion(database, usersession.NewManager(database), &afterBindAudit{},
-			passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{})
+			passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{}, rememberbrowser.ClosedSignInPolicy(false))
 		browser := &adminTestBrowser{store: ceremonies, w: rr, r: req}
 
 		res, err := op.Run(req.Context(), browser, settings, ac, "reused-sid", "127.0.0.1")
@@ -739,7 +747,7 @@ func TestCompletion_ReusedSessionSetsOrClearsAdminMarkAtPasswordEntryAndLeavesIt
 			Return(nil, cause).Maybe()
 
 		op := NewCompletion(database, usersession.NewManager(database), &afterBindAudit{},
-			passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{})
+			passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{}, rememberbrowser.ClosedSignInPolicy(false))
 		browser := &adminTestBrowser{
 			store:  ceremonies,
 			w:      httptest.NewRecorder(),
@@ -857,7 +865,7 @@ func TestCompletion_ReusedSessionSetsOrClearsAdminMarkAtPasswordEntryAndLeavesIt
 				database.On("UpdateUserSessionClient", mock.Anything, tx, mock.Anything).Return(nil)
 
 				op := NewCompletion(database, usersession.NewManager(database), &afterBindAudit{},
-					passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{})
+					passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{}, rememberbrowser.ClosedSignInPolicy(false))
 				browser := &adminTestBrowser{store: ceremonies, w: rr, r: req}
 
 				res, err := op.Run(req.Context(), browser, settings, ac, "reused-sid", "127.0.0.1")
@@ -960,7 +968,7 @@ func TestCompletion_ReusedSessionSetsOrClearsAdminMarkAtPasswordEntryAndLeavesIt
 		database.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(10)).Return(nil, cause).Once()
 
 		op := NewCompletion(database, usersession.NewManager(database), &afterBindAudit{},
-			passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{})
+			passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{}, rememberbrowser.ClosedSignInPolicy(false))
 		browser := &adminTestBrowser{store: ceremonies, w: httptest.NewRecorder(), r: req}
 
 		_, err = op.Run(req.Context(), browser, settings, ac, "reused-sid", "127.0.0.1")
