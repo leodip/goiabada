@@ -1247,6 +1247,47 @@ columns are `dont-update` (#242).
 - The session then holds this sign-in's ACR, AMR and auth time; its ACR can be lower than before
   when the new target is lower.
 
+## Remembered browser
+
+The remembered-browser cookie adapter (`handlers.RememberedBrowserCookie`) and its transient secret
+types (`rememberedbrowser.Secret`, `rememberedbrowser.IssuedCookie`) are currently dormant — no
+route mounts or reads them yet (#1169).
+
+### Cookie adapter and HTTPS trust boundary
+- **Public HTTPS boundary**: `handlers.NewRememberedBrowserCookie(secure)` takes the configured
+  public HTTPS boundary from `AuthServerConfig.IsCookieSecure()` (`https://` public base URL),
+  including deployments where a trusted reverse proxy terminates TLS and forwards plain HTTP to
+  the auth server backend. When `secure` is false (plain public HTTP), `Read`, `Issue` and `Clear`
+  do nothing regardless of `X-Forwarded-Proto`, `Forwarded`, `r.TLS` or `r.URL.Scheme` (#1169
+  decision 2).
+- **Protected backend and dedicated hostname**: because TLS termination may sit at a reverse proxy,
+  the plain-HTTP hop between the proxy and the auth server must remain on a protected private
+  network that untrusted callers cannot reach directly. Deploy the auth server on a dedicated
+  trusted hostname: the `__Host-` prefix binds the cookie to one host with `Path=/`, `Secure` and
+  no `Domain`, preventing sibling subdomains from planting or reading it, but HTTP cookies do not
+  isolate ports or separate applications sharing the same hostname (RFC 6265 section 8.5).
+- **Strict wire parsing**: `Read` scans every `Cookie` header field on the request (splitting on
+  `;` without Go's `net/http` quote-stripping or invalid-octet dropping) for exactly one
+  case-sensitive `__Host-authserver_remembered` entry holding 64 unquoted lowercase hex characters
+  encoding 32 random bytes (`rememberedbrowser.ParseSecret`). Unrelated cookie names (including
+  bare `authserver_remembered` and wrong-case spellings) are ignored, while malformed attempts at
+  `__Host-authserver_remembered` (including missing `=`, padded names/values, quoted values, and
+  invalid octets) count toward the occurrence total so a malformed duplicate beside a valid value
+  in either order is refused (RFC 6265 section 4.2.2). Missing, malformed, and duplicate (even
+  identical) values return no secret; `Read` takes no response writer and never mints, writes, or
+  clears a cookie. Interpretation of a syntactically valid token belongs to storage.
+- **Transient secrets, deadline-bound issue, and explicit clear**: `rememberedbrowser.Secret` and
+  `rememberedbrowser.IssuedCookie` keep raw secret text inside unexported closures, redact to
+  `[redacted]` across formatting and `slog`, and fail closed (`ErrSecretNotSerializable`) on text,
+  JSON, and gob marshaling. `MintIssuedCookie` mints a fresh independent 32-byte secret bound to a
+  UTC deadline; `Issue` consumes the candidate once (`TakeForHeader`), emits one `Set-Cookie` with
+  `Path=/`, `Secure`, `HttpOnly`, `SameSite=Lax`, no `Domain`, and positive `Max-Age` in whole
+  seconds remaining to the committed deadline (truncated down, e.g. `2592000` for 30 full days),
+  and emits nothing (discarding the candidate) when `secure` is false or less than one second
+  remains. `Clear` alone removes the cookie on configured HTTPS deployments, sending an empty value
+  with matching scope and flags and `Expires=Thu, 01 Jan 1970 00:00:00 GMT`, omitting `Max-Age`
+  (RFC 6265 sections 4.1.1–4.1.2).
+
 ## Rate limiting
 
 Applied to credential checks and unauthenticated endpoints (login, OTP, ROPC, account password, OTP
