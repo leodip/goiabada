@@ -153,3 +153,32 @@ func ConnectedClientInfos(clients []api.ConnectedClientResponse) []ConnectedClie
 
 	return infos
 }
+
+// RememberedBrowserInfo is one row of the Remembered browsers section shared by the Account
+// Sessions page and a selected user's Sessions tab (#1170 decisions 6 and 7). Instants stay as
+// time.Time values so templates format them with the viewer's localized DateTime and Since helpers.
+type RememberedBrowserInfo struct {
+	ManagementID string
+	BrowserName  string
+	BrowserOS    string
+	CreatedAt    time.Time
+	LastUsedAt   *time.Time
+	ExpiresAt    time.Time
+}
+
+// RememberedBrowserInfos maps the API's active remembered browsers into the shared view model,
+// preserving the API's newest-first ordering.
+func RememberedBrowserInfos(browsers []api.RememberedBrowserResponse) []RememberedBrowserInfo {
+	infos := make([]RememberedBrowserInfo, 0, len(browsers))
+	for _, b := range browsers {
+		infos = append(infos, RememberedBrowserInfo{
+			ManagementID: b.ManagementID,
+			BrowserName:  b.BrowserName,
+			BrowserOS:    b.BrowserOS,
+			CreatedAt:    b.CreatedAt,
+			LastUsedAt:   b.LastUsedAt,
+			ExpiresAt:    b.ExpiresAt,
+		})
+	}
+	return infos
+}

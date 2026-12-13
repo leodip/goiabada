@@ -188,6 +188,8 @@ func isDisallowedStepUpReturnPath(path string) bool {
 		"/rotate",
 		"/revoke",
 		"/send-test",
+		"/remembered-browsers/forget",
+		"/remembered-browsers/forget-all",
 		"/user-sessions/delete",
 		"/publish",
 		"/retire",

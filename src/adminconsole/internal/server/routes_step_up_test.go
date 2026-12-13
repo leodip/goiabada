@@ -667,6 +667,15 @@ func TestAdminRoutes_ProtectedActionsHandleStepUpBeforeClassification(t *testing
 			wantJSON: true, wantReturnPath: "/admin/users/9/sessions", wantAPIMethod: http.MethodDelete, wantAPIPath: "/api/v1/admin/user-sessions/55",
 		},
 		{
+			name: "user sessions forget remembered browser POST", method: http.MethodPost, path: "/admin/users/9/sessions/remembered-browsers/forget",
+			jsonBody: `{"managementId":"0123456789abcdef0123456789abcdef"}`,
+			wantJSON: true, wantReturnPath: "/admin/users/9/sessions", wantAPIMethod: http.MethodDelete, wantAPIPath: "/api/v1/admin/users/9/remembered-browsers/0123456789abcdef0123456789abcdef",
+		},
+		{
+			name: "user sessions forget all remembered browsers POST", method: http.MethodPost, path: "/admin/users/9/sessions/remembered-browsers/forget-all",
+			wantJSON: true, wantReturnPath: "/admin/users/9/sessions", wantAPIMethod: http.MethodPost, wantAPIPath: "/api/v1/admin/users/9/remembered-browsers/forget-all",
+		},
+		{
 			name: "user attribute add POST", method: http.MethodPost, path: "/admin/users/9/attributes/add?page=2",
 			form:           url.Values{"attributeKey": {"tier"}, "attributeValue": {"gold"}},
 			wantReturnPath: "/admin/users/9/attributes/add", wantAPIMethod: http.MethodPost, wantAPIPath: "/api/v1/admin/user-attributes",

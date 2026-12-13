@@ -30,6 +30,11 @@ const (
 	maxLoggedDepth = 32
 
 	redactedValue = "[redacted]"
+
+	// omittedRememberedBrowserBody replaces request_body and response_body for
+	// remembered-browser management calls so browser metadata, management IDs,
+	// or accidentally sent cookies never reach verbose API debug logs.
+	omittedRememberedBrowserBody = "not logged (remembered-browser payload omitted)"
 )
 
 // Keys whose values are credentials, written in their struct-tag spelling and
@@ -39,13 +44,15 @@ const (
 // clear (#145). recoveryCodes is PUT /api/v1/account/otp's set of recovery codes, each a second
 // factor that signs in once, whose name the substring net below does not catch (#257).
 // recoveryCode is one of them, sent up by POST /api/v1/account/deletion: a refused deletion
-// leaves it unspent, so it still signs in (#783).
+// leaves it unspent, so it still signs in (#783). rememberedBrowsers is the array of active
+// remembered browsers included in personal-data exports, which verbose API logging suppresses
+// while keeping the rest of the export debuggable (#1170).
 var sensitiveKeys = foldKeySet(
 	"password", "currentPassword", "newPassword",
 	"otpCode", "secretKey", "base64Image",
 	"smtpPassword", "clientSecret", "client_secret",
 	"verificationCode", "logoutUrl", "recoveryCodes",
-	"recoveryCode",
+	"recoveryCode", "rememberedBrowsers",
 )
 
 // The backstop for credential fields nobody remembers to add above. It over-redacts
@@ -160,6 +167,8 @@ type capturedBody struct {
 	size int64
 	// err is the read error that ended the capture before the body did, if one did.
 	err error
+	// omitted is true when the route suppresses payload logging altogether.
+	omitted bool
 }
 
 // wholeBody is a body captured in full.
@@ -172,6 +181,9 @@ func wholeBody(body []byte) capturedBody {
 // byte count and the reason. No part of a body that could not be parsed, that is too
 // large, that is nested too deeply, or whose read failed is ever returned.
 func bodyForLog(body capturedBody) string {
+	if body.omitted {
+		return omittedRememberedBrowserBody
+	}
 	// A read that failed leaves a prefix, and a prefix can be valid JSON on its own:
 	// {"a":1} followed by padding a limit cut off parses, and logging it would present
 	// a cut body as the whole one (#426).
@@ -238,6 +250,8 @@ type responseWriter struct {
 	// would only hold memory for the length of the request (#426).
 	body *bytes.Buffer
 	size int64
+	// omitBody suppresses response capture on routes whose payloads are not logged.
+	omitBody bool
 }
 
 func (rw *responseWriter) WriteHeader(code int) {
@@ -247,6 +261,9 @@ func (rw *responseWriter) WriteHeader(code int) {
 
 func (rw *responseWriter) Write(b []byte) (int, error) {
 	n, err := rw.ResponseWriter.Write(b)
+	if rw.omitBody {
+		return n, err
+	}
 	if room := maxLoggedBody + 1 - rw.body.Len(); room > 0 {
 		rw.body.Write(b[:min(n, room)])
 	}
@@ -262,6 +279,9 @@ func (rw *responseWriter) Unwrap() http.ResponseWriter {
 
 // captured is the response as the log sees it.
 func (rw *responseWriter) captured() capturedBody {
+	if rw.omitBody {
+		return capturedBody{omitted: true}
+	}
 	return capturedBody{head: rw.body.Bytes(), size: rw.size}
 }
 
@@ -328,14 +348,22 @@ func APIDebug(enabled bool) func(http.Handler) http.Handler {
 		}
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
+			// Render the target and check payload omission before downstream runs,
+			// so path masking and omission observe the exact URL that arrived.
+			target := logging.RequestTargetForLog(r.URL)
+			omitBodies := logging.IsRememberedBrowserAPIPath(r.URL)
 
-			reqBody := captureRequestBody(r)
-
-			// Wrap the response writer to capture response
+			var reqBody capturedBody
 			rw := &responseWriter{
 				ResponseWriter: w,
 				statusCode:     http.StatusOK,
-				body:           &bytes.Buffer{},
+				omitBody:       omitBodies,
+			}
+			if omitBodies {
+				reqBody = capturedBody{omitted: true}
+			} else {
+				reqBody = captureRequestBody(r)
+				rw.body = &bytes.Buffer{}
 			}
 
 			// Process the request
@@ -345,9 +373,8 @@ func APIDebug(enabled bool) func(http.Handler) http.Handler {
 
 			// Log the request and response. The target goes through the same
 			// redaction the HTTP request log uses: r.URL.String() carries the query
-			// string verbatim, which is the same defect under a second flag, and
-			// these routes carry a user search string in `query` (#159).
-			debugLog(r.Method, logging.RequestTargetForLog(r.URL), reqBody, rw.statusCode, rw.captured(), duration, r)
+			// string verbatim and unmasked remembered-browser item segments (#159, #1170).
+			debugLog(r.Method, target, reqBody, rw.statusCode, rw.captured(), duration, r)
 		})
 	}
 }
@@ -397,6 +424,9 @@ func debugLog(method, url string, reqBody capturedBody, statusCode int, respBody
 // could not be shown. The attribute is always written, so this is what keeps a
 // bodyless request distinguishable from a refused body (#320).
 func bodyAttrForLog(body capturedBody) string {
+	if body.omitted {
+		return omittedRememberedBrowserBody
+	}
 	if len(body.head) == 0 && body.err == nil {
 		return ""
 	}

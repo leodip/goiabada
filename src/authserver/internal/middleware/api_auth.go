@@ -44,7 +44,7 @@ func (m *BearerToken) RequireBearerTokenScopeAnyOf(requiredScopes []string) func
 			}
 
 			if !hasRequiredScope {
-				m.refusals.forbidden(w, r, "INSUFFICIENT_SCOPE", "Insufficient scope.", schemesOf(r.Context()))
+				refuseInsufficientScope(w, r, m.refusals)
 				return
 			}
 
@@ -99,16 +99,8 @@ func (m *BearerToken) RequireUserBoundToken() func(http.Handler) http.Handler {
 				return
 			}
 
-			if _, hasAuthTime := jwtToken.Claims["auth_time"]; !hasAuthTime {
-				slog.WarnContext(r.Context(), "rejecting bearer token on a user-context endpoint: no auth_time claim, so the token was not issued for a user",
-					"sub", jwtToken.StringClaim("sub"))
-				// RFC 6750 §3.1 defines only invalid_request, invalid_token and
-				// insufficient_scope, none of which means "wrong token type". forbidden
-				// maps every bearer 403 to insufficient_scope, which keeps the
-				// WWW-Authenticate header conformant; on the API the JSON ErrorCode carries the
-				// precise reason, which is how every other guard in this file distinguishes its cases.
-				m.refusals.forbidden(w, r, "USER_CONTEXT_REQUIRED",
-					"This endpoint requires an access token issued for a user. Tokens obtained through the client credentials grant are not accepted.", schemesOf(r.Context()))
+			if !liveness.IsUserBoundToken(jwtToken) {
+				refuseUserContextRequired(w, r, m.refusals, jwtToken)
 				return
 			}
 
@@ -175,13 +167,7 @@ func (m *BearerToken) RequireValidSession(database liveness.Database) func(http.
 				return
 			}
 
-			// Each refusal is logged here. Token, client, grant, jti, flow and permission refusals
-			// answer invalidTokenDescription directly, and BlankSubject and SessionExpired answer
-			// their own descriptions; the remaining user and session refusals share "Session has
-			// been terminated" below the switch.
-			sid := verdict.SessionIdentifier
-			switch verdict.Refusal {
-			case liveness.Live:
+			if verdict.Live() {
 				// The user and client the check found are the ones whose token made the request:
 				// the audit logger records the user as logged_in_user_id (a client credentials
 				// token has none; #780 decision 2), and /userinfo filters role claims against the
@@ -195,103 +181,8 @@ func (m *BearerToken) RequireValidSession(database liveness.Database) func(http.
 				}
 				next.ServeHTTP(w, r.WithContext(ctx))
 				return
-			case liveness.NotAnAccessTokenHeader:
-				slog.WarnContext(r.Context(), "rejecting bearer token: the header's typ is not at+jwt",
-					"typ", jwtToken.Header["typ"])
-				m.refusals.invalidToken(w, r, invalidTokenDescription, schemesOf(r.Context()))
-				return
-			case liveness.ForeignIssuer:
-				slog.WarnContext(r.Context(), "rejecting bearer token: iss is not the configured issuer",
-					"iss", jwtToken.StringClaim("iss"))
-				m.refusals.invalidToken(w, r, invalidTokenDescription, schemesOf(r.Context()))
-				return
-			case liveness.ClientNotFound:
-				slog.WarnContext(r.Context(), "rejecting bearer token: client_id does not resolve to a client",
-					"client_id", jwtToken.StringClaim("client_id"))
-				m.refusals.invalidToken(w, r, invalidTokenDescription, schemesOf(r.Context()))
-				return
-			case liveness.ClientDisabled:
-				slog.WarnContext(r.Context(), "rejecting bearer token: client is disabled",
-					"client_id", verdict.Client.ClientIdentifier)
-				m.refusals.invalidToken(w, r, invalidTokenDescription, schemesOf(r.Context()))
-				return
-			case liveness.GrantRevoked:
-				slog.WarnContext(r.Context(), "rejecting bearer token: its grant has been revoked",
-					"grant_id", jwtToken.StringClaim("grant_id"))
-				m.refusals.invalidToken(w, r, invalidTokenDescription, schemesOf(r.Context()))
-				return
-			case liveness.AccessTokenRevoked:
-				slog.WarnContext(r.Context(), "rejecting bearer token: it has been revoked",
-					"jti", jwtToken.StringClaim("jti"))
-				m.refusals.invalidToken(w, r, invalidTokenDescription, schemesOf(r.Context()))
-				return
-			case liveness.PermissionRenamed:
-				if verdict.User != nil {
-					slog.WarnContext(r.Context(), "rejecting bearer token: carries a renamed authserver permission from before the rename",
-						"user_id", verdict.User.ID,
-						"scope", verdict.Scope)
-				} else {
-					slog.WarnContext(r.Context(), "rejecting bearer token: carries a renamed authserver permission from before the rename",
-						"client_identifier", verdict.Client.ClientIdentifier,
-						"scope", verdict.Scope)
-				}
-				m.refusals.invalidToken(w, r, invalidTokenDescription, schemesOf(r.Context()))
-				return
-			case liveness.FlowDisabled:
-				slog.WarnContext(r.Context(), "rejecting bearer token: issuing flow is disabled for client",
-					"client_identifier", verdict.Client.ClientIdentifier,
-					"flow", verdict.Flow)
-				m.refusals.invalidToken(w, r, invalidTokenDescription, schemesOf(r.Context()))
-				return
-			case liveness.AdministrativeScopeNotAllowed:
-				slog.WarnContext(r.Context(), "rejecting bearer token: client is no longer allowed to request administrative scopes",
-					"client_id", verdict.Client.ClientIdentifier,
-					"user_id", verdict.User.ID,
-					"scope", verdict.Scope)
-				m.refusals.invalidToken(w, r, invalidTokenDescription, schemesOf(r.Context()))
-				return
-			case liveness.PermissionNotHeld:
-				if verdict.User != nil {
-					slog.WarnContext(r.Context(), "rejecting bearer token: user no longer holds permission",
-						"user_id", verdict.User.ID,
-						"scope", verdict.Scope)
-				} else {
-					slog.WarnContext(r.Context(), "rejecting bearer token: client no longer holds permission",
-						"client_identifier", verdict.Client.ClientIdentifier,
-						"scope", verdict.Scope)
-				}
-				m.refusals.invalidToken(w, r, invalidTokenDescription, schemesOf(r.Context()))
-				return
-			case liveness.BlankSubject:
-				slog.WarnContext(r.Context(), "rejecting bearer token: user token has no sub claim")
-				m.refusals.invalidToken(w, r, "Invalid token subject", schemesOf(r.Context()))
-				return
-			case liveness.UserNotFound:
-				slog.WarnContext(r.Context(), "rejecting bearer token: subject does not resolve to a user")
-			case liveness.UserDisabled:
-				slog.WarnContext(r.Context(), "rejecting bearer token: user account is disabled", "user_id", verdict.User.ID)
-			case liveness.TokenGenerationSuperseded:
-				slog.WarnContext(r.Context(), "rejecting bearer token: superseded authentication generation",
-					"user_id", verdict.User.ID)
-			case liveness.SessionNotFound:
-				slog.WarnContext(r.Context(), "rejecting bearer token: underlying user session has been terminated",
-					"session_identifier", sid)
-			case liveness.SessionOfAnotherUser:
-				slog.WarnContext(r.Context(), "rejecting bearer token: session belongs to a different user",
-					"session_identifier", sid, "session_id", verdict.Session.ID,
-					"session_user_id", verdict.Session.UserID, "user_id", verdict.User.ID)
-			case liveness.SessionExpired:
-				slog.WarnContext(r.Context(), "rejecting bearer token: underlying user session has expired",
-					"session_identifier", sid, "session_id", verdict.Session.ID)
-				m.refusals.invalidToken(w, r, "Session has expired", schemesOf(r.Context()))
-				return
-			case liveness.SessionGenerationSuperseded:
-				slog.WarnContext(r.Context(), "rejecting bearer token: session is on a superseded authentication generation",
-					"session_identifier", sid, "session_id", verdict.Session.ID, "user_id", verdict.User.ID)
-			default:
-				slog.WarnContext(r.Context(), "rejecting bearer token: liveness check refused it", "refusal", int(verdict.Refusal))
 			}
-			m.refusals.invalidToken(w, r, "Session has been terminated", schemesOf(r.Context()))
+			refuseAccessTokenVerdict(w, r, m.refusals, jwtToken, verdict)
 		})
 	}
 }
@@ -411,7 +302,7 @@ func (m *BearerToken) RequireBearerTokenScopeSetAnyOf(requiredScopeSets [][]stri
 			}
 
 			if !holdsEveryScopeOfASet(jwtToken, requiredScopeSets) {
-				m.refusals.forbidden(w, r, "INSUFFICIENT_SCOPE", "Insufficient scope.", schemesOf(r.Context()))
+				refuseInsufficientScope(w, r, m.refusals)
 				return
 			}
 
@@ -435,4 +326,186 @@ func holdsEveryScopeOfASet(jwtToken oauth.JWTToken, sets [][]string) bool {
 		}
 	}
 	return false
+}
+
+// RefuseAPIInvalidToken logs and answers a 401 INVALID_TOKEN refusal on /api/v1/* with the same
+// envelope, WWW-Authenticate Bearer/DPoP challenge and Warn record JWTAuthorizationHeaderToContext
+// writes for an expired or otherwise invalid token (#1170 decision 3).
+func RefuseAPIInvalidToken(w http.ResponseWriter, r *http.Request, err error) {
+	slog.WarnContext(r.Context(), "rejecting bearer token: the token did not validate", "error", err)
+	apiBearerRefusals{}.invalidToken(w, r, invalidTokenDescription, schemesOf(r.Context()))
+}
+
+// RefuseAPIAccessTokenVerdict logs and answers a non-live liveness.Verdict on /api/v1/* with the
+// same 401 INVALID_TOKEN envelope, WWW-Authenticate Bearer/DPoP challenges and Warn record
+// RequireValidSession writes (#1170 decision 3). Callers that re-evaluate live token authority
+// inside a write transaction via liveness.AccessTokenTx call this after the transaction rolls back
+// so no response or log is emitted inside a retryable transaction body.
+func RefuseAPIAccessTokenVerdict(w http.ResponseWriter, r *http.Request, jwtToken oauth.JWTToken, verdict liveness.Verdict) {
+	refuseAccessTokenVerdict(w, r, apiBearerRefusals{}, jwtToken, verdict)
+}
+
+// RefuseAPIUserContextRequired logs and answers a 403 USER_CONTEXT_REQUIRED refusal on /api/v1/*
+// with the same envelope, WWW-Authenticate Bearer/DPoP challenge and Warn record
+// RequireUserBoundToken writes (#1170 decision 3).
+func RefuseAPIUserContextRequired(w http.ResponseWriter, r *http.Request, jwtToken oauth.JWTToken) {
+	refuseUserContextRequired(w, r, apiBearerRefusals{}, jwtToken)
+}
+
+// RefuseAPIInsufficientScope answers a 403 INSUFFICIENT_SCOPE refusal on /api/v1/* with the same
+// envelope and WWW-Authenticate Bearer/DPoP challenge RequireBearerTokenScope and RequireAbility
+// write (#1170 decision 3).
+func RefuseAPIInsufficientScope(w http.ResponseWriter, r *http.Request) {
+	refuseInsufficientScope(w, r, apiBearerRefusals{})
+}
+
+func refuseInsufficientScope(w http.ResponseWriter, r *http.Request, refusals bearerRefusals) {
+	refusals.forbidden(w, r, "INSUFFICIENT_SCOPE", "Insufficient scope.", schemesOf(r.Context()))
+}
+
+func refuseUserContextRequired(w http.ResponseWriter, r *http.Request, refusals bearerRefusals, jwtToken oauth.JWTToken) {
+	slog.WarnContext(r.Context(), "rejecting bearer token on a user-context endpoint: no auth_time claim, so the token was not issued for a user",
+		"sub", jwtToken.StringClaim("sub"))
+	// RFC 6750 §3.1 defines only invalid_request, invalid_token and
+	// insufficient_scope, none of which means "wrong token type". forbidden
+	// maps every bearer 403 to insufficient_scope, which keeps the
+	// WWW-Authenticate header conformant; on the API the JSON ErrorCode carries the
+	// precise reason, which is how every other guard in this file distinguishes its cases.
+	refusals.forbidden(w, r, "USER_CONTEXT_REQUIRED",
+		"This endpoint requires an access token issued for a user. Tokens obtained through the client credentials grant are not accepted.", schemesOf(r.Context()))
+}
+
+// refuseAccessTokenVerdict logs and answers every non-live liveness.Verdict for RequireValidSession
+// and RefuseAPIAccessTokenVerdict alike. Token, client, grant, jti, renamed-permission, flow and
+// permission refusals answer invalidTokenDescription directly, and BlankSubject and SessionExpired
+// answer their own descriptions; the remaining user and session refusals (and any unexpected
+// refusal value, failing closed) share "Session has been terminated".
+func refuseAccessTokenVerdict(w http.ResponseWriter, r *http.Request, refusals bearerRefusals, jwtToken oauth.JWTToken, verdict liveness.Verdict) {
+	sid := verdict.SessionIdentifier
+	clientIdentifier := jwtToken.StringClaim("client_id")
+	if verdict.Client != nil {
+		clientIdentifier = verdict.Client.ClientIdentifier
+	}
+	switch verdict.Refusal {
+	case liveness.NotAnAccessTokenHeader:
+		slog.WarnContext(r.Context(), "rejecting bearer token: the header's typ is not at+jwt",
+			"typ", jwtToken.Header["typ"])
+		refusals.invalidToken(w, r, invalidTokenDescription, schemesOf(r.Context()))
+		return
+	case liveness.ForeignIssuer:
+		slog.WarnContext(r.Context(), "rejecting bearer token: iss is not the configured issuer",
+			"iss", jwtToken.StringClaim("iss"))
+		refusals.invalidToken(w, r, invalidTokenDescription, schemesOf(r.Context()))
+		return
+	case liveness.ClientNotFound:
+		slog.WarnContext(r.Context(), "rejecting bearer token: client_id does not resolve to a client",
+			"client_id", jwtToken.StringClaim("client_id"))
+		refusals.invalidToken(w, r, invalidTokenDescription, schemesOf(r.Context()))
+		return
+	case liveness.ClientDisabled:
+		slog.WarnContext(r.Context(), "rejecting bearer token: client is disabled",
+			"client_id", clientIdentifier)
+		refusals.invalidToken(w, r, invalidTokenDescription, schemesOf(r.Context()))
+		return
+	case liveness.GrantRevoked:
+		slog.WarnContext(r.Context(), "rejecting bearer token: its grant has been revoked",
+			"grant_id", jwtToken.StringClaim("grant_id"))
+		refusals.invalidToken(w, r, invalidTokenDescription, schemesOf(r.Context()))
+		return
+	case liveness.AccessTokenRevoked:
+		slog.WarnContext(r.Context(), "rejecting bearer token: it has been revoked",
+			"jti", jwtToken.StringClaim("jti"))
+		refusals.invalidToken(w, r, invalidTokenDescription, schemesOf(r.Context()))
+		return
+	case liveness.PermissionRenamed:
+		if verdict.User != nil {
+			slog.WarnContext(r.Context(), "rejecting bearer token: carries a renamed authserver permission from before the rename",
+				"user_id", verdict.User.ID,
+				"scope", verdict.Scope)
+		} else {
+			slog.WarnContext(r.Context(), "rejecting bearer token: carries a renamed authserver permission from before the rename",
+				"client_identifier", clientIdentifier,
+				"scope", verdict.Scope)
+		}
+		refusals.invalidToken(w, r, invalidTokenDescription, schemesOf(r.Context()))
+		return
+	case liveness.FlowDisabled:
+		slog.WarnContext(r.Context(), "rejecting bearer token: issuing flow is disabled for client",
+			"client_identifier", clientIdentifier,
+			"flow", verdict.Flow)
+		refusals.invalidToken(w, r, invalidTokenDescription, schemesOf(r.Context()))
+		return
+	case liveness.AdministrativeScopeNotAllowed:
+		attrs := []any{"client_id", clientIdentifier}
+		if verdict.User != nil {
+			attrs = append(attrs, "user_id", verdict.User.ID)
+		}
+		attrs = append(attrs, "scope", verdict.Scope)
+		slog.WarnContext(r.Context(), "rejecting bearer token: client is no longer allowed to request administrative scopes", attrs...)
+		refusals.invalidToken(w, r, invalidTokenDescription, schemesOf(r.Context()))
+		return
+	case liveness.PermissionNotHeld:
+		if verdict.User != nil {
+			slog.WarnContext(r.Context(), "rejecting bearer token: user no longer holds permission",
+				"user_id", verdict.User.ID,
+				"scope", verdict.Scope)
+		} else {
+			slog.WarnContext(r.Context(), "rejecting bearer token: client no longer holds permission",
+				"client_identifier", clientIdentifier,
+				"scope", verdict.Scope)
+		}
+		refusals.invalidToken(w, r, invalidTokenDescription, schemesOf(r.Context()))
+		return
+	case liveness.BlankSubject:
+		slog.WarnContext(r.Context(), "rejecting bearer token: user token has no sub claim")
+		refusals.invalidToken(w, r, "Invalid token subject", schemesOf(r.Context()))
+		return
+	case liveness.UserNotFound:
+		slog.WarnContext(r.Context(), "rejecting bearer token: subject does not resolve to a user")
+	case liveness.UserDisabled:
+		if verdict.User != nil {
+			slog.WarnContext(r.Context(), "rejecting bearer token: user account is disabled", "user_id", verdict.User.ID)
+		} else {
+			slog.WarnContext(r.Context(), "rejecting bearer token: user account is disabled")
+		}
+	case liveness.TokenGenerationSuperseded:
+		if verdict.User != nil {
+			slog.WarnContext(r.Context(), "rejecting bearer token: superseded authentication generation",
+				"user_id", verdict.User.ID)
+		} else {
+			slog.WarnContext(r.Context(), "rejecting bearer token: superseded authentication generation")
+		}
+	case liveness.SessionNotFound:
+		slog.WarnContext(r.Context(), "rejecting bearer token: underlying user session has been terminated",
+			"session_identifier", sid)
+	case liveness.SessionOfAnotherUser:
+		attrs := []any{"session_identifier", sid}
+		if verdict.Session != nil {
+			attrs = append(attrs, "session_id", verdict.Session.ID, "session_user_id", verdict.Session.UserID)
+		}
+		if verdict.User != nil {
+			attrs = append(attrs, "user_id", verdict.User.ID)
+		}
+		slog.WarnContext(r.Context(), "rejecting bearer token: session belongs to a different user", attrs...)
+	case liveness.SessionExpired:
+		attrs := []any{"session_identifier", sid}
+		if verdict.Session != nil {
+			attrs = append(attrs, "session_id", verdict.Session.ID)
+		}
+		slog.WarnContext(r.Context(), "rejecting bearer token: underlying user session has expired", attrs...)
+		refusals.invalidToken(w, r, "Session has expired", schemesOf(r.Context()))
+		return
+	case liveness.SessionGenerationSuperseded:
+		attrs := []any{"session_identifier", sid}
+		if verdict.Session != nil {
+			attrs = append(attrs, "session_id", verdict.Session.ID)
+		}
+		if verdict.User != nil {
+			attrs = append(attrs, "user_id", verdict.User.ID)
+		}
+		slog.WarnContext(r.Context(), "rejecting bearer token: session is on a superseded authentication generation", attrs...)
+	default:
+		slog.WarnContext(r.Context(), "rejecting bearer token: liveness check refused it", "refusal", int(verdict.Refusal))
+	}
+	refusals.invalidToken(w, r, "Session has been terminated", schemesOf(r.Context()))
 }

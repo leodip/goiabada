@@ -19,6 +19,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/revocation"
 	"github.com/leodip/goiabada/authserver/internal/typedcode"
@@ -557,20 +558,27 @@ func HandleAccountOTPPut(
 				return
 			}
 
-			current, removed, removeErr := otpcredential.Remove(r.Context(), database, user)
+			removed, removeErr := otpcredential.Remove(r.Context(), database, user)
 			if removeErr != nil {
 				writeInternalServerError(w, r, removeErr)
 				return
 			}
-			if !removed {
+			if !removed.Removed {
 				writeLostOTPChange(w, r, database, user.ID, false)
 				return
 			}
-			defer notifier.Send(r, accountnotice.OTPDisabled, accountnotice.To(current))
+			defer notifier.Send(r, accountnotice.OTPDisabled, accountnotice.To(removed.Current))
 
 			auditLogger.Log(r.Context(), audit.EventDisabledOTP, map[string]interface{}{
 				"user_id":        user.ID,
 				"logged_in_user": subject,
+			})
+			rememberedbrowser.LogOwnerForgotten(r.Context(), auditLogger, rememberedbrowser.OwnerForgottenAudit{
+				UserID:        user.ID,
+				Reason:        audit.RememberedBrowserReasonAuthenticatorRemoved,
+				AffectedCount: removed.ForgottenRememberedBrowserCount,
+				ActorSource:   audit.RememberedBrowserActorSourceSelf,
+				LoggedInUser:  subject,
 			})
 		}
 

@@ -1247,6 +1247,140 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/admin/users/{id}/remembered-browsers:
+    get:
+      tags: [User Sessions]
+      summary: List user remembered browsers
+      description: |
+        Get the user's currently active remembered browsers, ordered by creation time descending
+        and then internal entry order descending. Entries that are expired, capped past the
+        current deployment lifetime, or invalidated by a disabled policy, disabled account, missing
+        or locked-out authenticator, or credential change are left out. Individual client settings
+        do not hide entries here.
+
+        Each item carries only its opaque `managementId`, approximate browser and OS labels,
+        `createdAt`, nullable `lastUsedAt` (`null` when never used), and effective `expiresAt` in
+        UTC RFC 3339 format. No secret, digest, raw user agent, internal numeric key, or session
+        link is returned.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-users`,
+        `authserver:manage`, `authserver:read-users`, or `authserver:support-users`.
+      operationId: getUserRememberedBrowsers
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+      responses:
+        '200':
+          description: Active remembered browsers
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetRememberedBrowsersResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/admin/users/{id}/remembered-browsers/{managementId}:
+    delete:
+      tags: [User Sessions]
+      summary: Forget user remembered browser
+      description: |
+        Forget one remembered browser for the selected user by its opaque 32-character lowercase
+        hexadecimal `managementId`. Does not end live sessions or revoke tokens, and accepts no
+        request body.
+
+        After verifying live authorization, owner existence, and administrator-target restrictions,
+        returns `200` with `{"success": true}` whether an entry was deleted or the supplied
+        `managementId` was malformed, matched no entry, was already forgotten, or belonged to
+        another user. Only a token with `authserver:manage` can forget remembered browsers for an
+        administrator account, including the caller's own account.
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
+        Requires a token with `authserver:manage-users`, `authserver:manage`, or
+        `authserver:support-users`.
+      operationId: forgetUserRememberedBrowser
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+        - name: managementId
+          in: path
+          required: true
+          description: Opaque 32-character lowercase hexadecimal remembered-browser management identifier
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Remembered browser forgotten or no matching entry existed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/UnauthorizedStepUp'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/admin/users/{id}/remembered-browsers/forget-all:
+    post:
+      tags: [User Sessions]
+      summary: Forget all user remembered browsers
+      description: |
+        Forget every remembered browser stored for the selected user, including expired or
+        invalidated entries. Does not end live sessions or revoke tokens, and accepts no request
+        body.
+
+        After verifying live authorization, owner existence, and administrator-target restrictions,
+        returns `200` with `{"success": true}` even when the user has no remembered browsers. Only
+        a token with `authserver:manage` can forget remembered browsers for an administrator
+        account, including the caller's own account.
+
+        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
+        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
+        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
+        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
+        grant does not satisfy the challenge). This check imposes no age limit on ordinary
+        unmarked grants and does not affect client credentials tokens.
+
+        Requires a token with `authserver:manage-users`, `authserver:manage`, or
+        `authserver:support-users`.
+      operationId: forgetAllUserRememberedBrowsers
+      parameters:
+        - $ref: '#/components/parameters/UserIdParam'
+      responses:
+        '200':
+          description: All remembered browsers forgotten for the user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/UnauthorizedStepUp'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v1/admin/user-sessions/{id}:
     get:
       tags: [User Sessions]
@@ -1566,13 +1700,19 @@ paths:
         One JSON document holding what the auth server holds about the user, to answer their
         request for a copy of their data: the identifiers to search the logs with, and the audit
         entries that name the user only by subject, email address or its digest; the profile; and
-        the user's other data as the matching Admin API reads answer it.
-        Nothing secret is in it: no password hash, two-factor secret, recovery code, pending code
-        or token. It leaves out every attribute, the user's own or a group's, whose
-        `includeInIdToken` and `includeInAccessToken` are both false, since no app receives it;
-        groups, permissions and roles are kept in full. Every list is in id order, oldest first, and is `[]` when empty,
-        never null. `formatVersion` goes up only for a change that breaks a reader; a field added
-        to an entry is additive.
+        the user's other data as the matching Admin API reads answer it, with two exceptions: roles
+        carry only their identifier, description and permissions, and active remembered browsers
+        under `rememberedBrowsers` carry only the five display fields (`browserName`, `browserOS`,
+        `createdAt`, `lastUsedAt` and `expiresAt`) — omitting `managementId` and the internal
+        numeric row id — unlike `GET /api/v1/admin/users/{id}/remembered-browsers`.
+        Nothing secret is in it: no password hash, two-factor secret, recovery code, pending code,
+        remembered-browser secret or management identifier, or token. It leaves out every
+        attribute, the user's own or a group's, whose `includeInIdToken` and `includeInAccessToken`
+        are both false, since no app receives it; groups, permissions and roles are kept in full.
+        Every list is in ascending numeric row id order, oldest first (including
+        `rememberedBrowsers`, ordered by internal numeric row id before discarding the key), and
+        is `[]` when empty, never null. `formatVersion` goes up only for a change that breaks a
+        reader; a field added to an entry or an additive top-level list leaves it at 1.
 
         The answer is a file to save, named `user-<id>-<date>.json` in `Content-Disposition`,
         the date being `exportedAt`'s in UTC. It is gzip-compressed (`Content-Encoding: gzip`)
@@ -1581,7 +1721,8 @@ paths:
 
         The audit events in the document don't name the other people who acted on the user: an
         event an administrator made about the user says an administrator made it, without saying
-        who, so the file can be handed to the user as it is. The audit log still names them.
+        who, and cross-user session or remembered-browser replacement events leave out the other
+        user's id, so the file can be handed to the user as it is. The audit log still names them.
 
         The document holds the user's audit events, so the route needs a token that reads both
         users and the audit log.
@@ -8687,10 +8828,10 @@ paths:
         authenticator (`otpCode`) or one of the user's recovery codes (`recoveryCode`), not both.
 
         The deletion removes the user's profile, password, authenticator, recovery codes, picture,
-        groups, permissions, attributes and consents, and every session they have, so their refresh
-        tokens are revoked and their access tokens are refused from then on. The user is emailed
-        that their account was deleted, when SMTP
-        is configured and their address is verified.
+        groups, permissions, attributes, consents, remembered browsers and every session they have,
+        so their refresh tokens are revoked and their access tokens are refused from then on. The
+        user is emailed that their account was deleted, when SMTP is configured and their address
+        is verified.
 
         Only a token issued to the admin console's own client may call this. Any other client's
         token is refused with 403 (`CLIENT_NOT_ALLOWED`), whatever its scopes, and the
@@ -8760,7 +8901,11 @@ paths:
       description: |
         The authenticated user's own data, as one JSON document: the same document, headers and
         file name as an administrator's export of that user,
-        `GET /api/v1/admin/users/{id}/export`.
+        `GET /api/v1/admin/users/{id}/export`. Active remembered browsers appear under
+        `rememberedBrowsers` in ascending internal numeric row id order with only the five display
+        fields (`browserName`, `browserOS`, `createdAt`, `lastUsedAt` and `expiresAt`), omitting
+        `managementId` and the internal numeric row id (unlike
+        `GET /api/v1/account/remembered-browsers`).
 
         Only a token issued to the admin console's own client may call this. Any other client's
         token is refused with 403 (`CLIENT_NOT_ALLOWED`), whatever its scopes and however recent
@@ -9012,6 +9157,108 @@ paths:
                 $ref: '#/components/schemas/GetLegalDocumentAcceptancesResponse'
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/account/remembered-browsers:
+    get:
+      tags: [Account]
+      summary: List own remembered browsers
+      description: |
+        Get the authenticated user's currently active remembered browsers, ordered by creation time
+        descending and then internal entry order descending. Entries that are expired, capped past
+        the current deployment lifetime, or invalidated by a disabled policy, disabled account,
+        missing or locked-out authenticator, or credential change are left out. Individual client
+        settings do not hide entries here.
+
+        Each item carries only its opaque `managementId`, approximate browser and OS labels,
+        `createdAt`, nullable `lastUsedAt` (`null` when never used), and effective `expiresAt` in
+        UTC RFC 3339 format. No secret, digest, raw user agent, internal numeric key, or session
+        link is returned.
+
+        Requires a user-bound token with `authserver:manage-account`.
+      operationId: getAccountRememberedBrowsers
+      responses:
+        '200':
+          description: Active remembered browsers
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetRememberedBrowsersResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/account/remembered-browsers/{managementId}:
+    delete:
+      tags: [Account]
+      summary: Forget own remembered browser
+      description: |
+        Forget one of the authenticated user's remembered browsers by its opaque 32-character
+        lowercase hexadecimal `managementId`. Does not end live sessions or revoke tokens, and
+        accepts no request body.
+
+        After verifying live authorization and owner existence, returns `200` with
+        `{"success": true}` whether an entry was deleted or the supplied `managementId` was
+        malformed, matched no entry, was already forgotten, or belonged to another user.
+
+        Requires a user-bound token with `authserver:manage-account`.
+      operationId: forgetAccountRememberedBrowser
+      parameters:
+        - name: managementId
+          in: path
+          required: true
+          description: Opaque 32-character lowercase hexadecimal remembered-browser management identifier
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Remembered browser forgotten or no matching entry existed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/account/remembered-browsers/forget-all:
+    post:
+      tags: [Account]
+      summary: Forget all own remembered browsers
+      description: |
+        Forget every remembered browser stored for the authenticated user, including expired or
+        invalidated entries. Does not end live sessions or revoke tokens, and accepts no request
+        body.
+
+        After verifying live authorization and owner existence, returns `200` with
+        `{"success": true}` even when the user has no remembered browsers.
+
+        Requires a user-bound token with `authserver:manage-account`.
+      operationId: forgetAllAccountRememberedBrowsers
+      responses:
+        '200':
+          description: All remembered browsers forgotten for the authenticated user
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SuccessResponse'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -10631,6 +10878,57 @@ components:
       required:
         - sessions
 
+    RememberedBrowserResponse:
+      description: |
+        One currently active remembered browser returned by the Account and Admin list endpoints.
+        Exposes only the opaque management handle, approximate display labels, and UTC timestamps;
+        never exposes an internal numeric key, generation counter, session link, raw user agent,
+        secret, or digest.
+      type: object
+      properties:
+        managementId:
+          type: string
+          description: Opaque 32-character lowercase hexadecimal management identifier for forgetting this browser.
+          example: 0123456789abcdef0123456789abcdef
+        browserName:
+          type: string
+          description: Approximate browser label captured when the browser was remembered.
+          example: Chrome 131
+        browserOS:
+          type: string
+          description: Approximate operating system label captured when the browser was remembered.
+          example: macOS
+        createdAt:
+          type: string
+          format: date-time
+          description: UTC RFC 3339 instant when the browser was remembered.
+        lastUsedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: UTC RFC 3339 instant when the browser was last used to skip a one-time code, or null if never used.
+        expiresAt:
+          type: string
+          format: date-time
+          description: Effective UTC RFC 3339 expiry instant, capped by the current deployment policy lifetime.
+      required:
+        - managementId
+        - browserName
+        - browserOS
+        - createdAt
+        - lastUsedAt
+        - expiresAt
+
+    GetRememberedBrowsersResponse:
+      type: object
+      properties:
+        rememberedBrowsers:
+          type: array
+          items:
+            $ref: '#/components/schemas/RememberedBrowserResponse'
+      required:
+        - rememberedBrowsers
+
     SessionOwnerResponse:
       description: |
         Who a listed session belongs to: the user ID, the name parts, the email, and whether the
@@ -10835,8 +11133,12 @@ components:
     UserExportResponse:
       description: |
         What the auth server holds about one user, but for the attributes no app receives. Each
-        entry is the one the matching Admin API read answers (roles carry only their identifier,
-        description and permissions), and every list is in id order, oldest first.
+        entry is the one the matching Admin API read answers, with two exceptions: roles carry only
+        their identifier, description and permissions, and active remembered browsers carry only
+        the five display fields (`browserName`, `browserOS`, `createdAt`, `lastUsedAt` and
+        `expiresAt`), omitting `managementId` and any internal numeric key. Every list is in
+        ascending numeric row id order, oldest first (`rememberedBrowsers` keeps that same
+        ascending numeric row id order even though the identifier is omitted from each entry).
       type: object
       properties:
         formatVersion:
@@ -10891,6 +11193,16 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/UserSessionDetailResponse'
+        rememberedBrowsers:
+          description: |
+            The user's currently active remembered browsers, applying the same active eligibility
+            and policy rules as `GET /api/v1/admin/users/{id}/remembered-browsers` and
+            `GET /api/v1/account/remembered-browsers`, but carrying only the five display fields
+            (omitting `managementId` and any internal numeric row id) in ascending internal numeric
+            row id order. Empty array when none are active or the policy is disabled.
+          type: array
+          items:
+            $ref: '#/components/schemas/UserExportRememberedBrowserResponse'
         refreshTokens:
           description: |
             Every refresh token the auth server holds for the user, from a sign-in to an app or a
@@ -10927,10 +11239,48 @@ components:
         - roles
         - consents
         - sessions
+        - rememberedBrowsers
         - refreshTokens
         - legalDocumentAcceptances
         - profilePicture
         - auditEvents
+
+    UserExportRememberedBrowserResponse:
+      description: |
+        One currently active remembered browser in the user export. Unlike
+        `RememberedBrowserResponse` returned by the management list endpoints, it carries only the
+        five display fields and omits `managementId` (a saved copy needs no revocation handle) as
+        well as any internal numeric row id, generation counter, session link, raw user agent,
+        secret, or digest. Entries appear in ascending internal numeric row id order.
+      type: object
+      properties:
+        browserName:
+          type: string
+          description: Approximate browser label captured when the browser was remembered.
+          example: Chrome 131
+        browserOS:
+          type: string
+          description: Approximate operating system label captured when the browser was remembered.
+          example: macOS
+        createdAt:
+          type: string
+          format: date-time
+          description: UTC RFC 3339 instant when the browser was remembered.
+        lastUsedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: UTC RFC 3339 instant when the browser was last used to skip a one-time code, or null if never used.
+        expiresAt:
+          type: string
+          format: date-time
+          description: Effective UTC RFC 3339 expiry instant, capped by the current deployment policy lifetime.
+      required:
+        - browserName
+        - browserOS
+        - createdAt
+        - lastUsedAt
+        - expiresAt
 
     UserExportAuditEventResponse:
       description: |
@@ -10938,8 +11288,9 @@ components:
         `actedByAdministrator`. When another user's token made the event about the user, as an
         administrator's does on the Admin API, `actedByAdministrator` is true, `loggedInUserId` is
         null and `details` carries no `logged_in_user`. A `cross_user_session_replaced` event
-        carries no `previous_user_id`. An event the user made keeps the users, groups and clients
-        it names, and an event made by a client credentials token keeps the client.
+        carries no `previous_user_id`, and a `remembered_browser_forgotten` event carries no
+        `initiating_user_id`. An event the user made keeps the users, groups and clients it names,
+        and an event made by a client credentials token keeps the client.
       allOf:
         - $ref: '#/components/schemas/AuditLogResponse'
         - type: object

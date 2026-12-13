@@ -11,6 +11,8 @@ When a user signs in, the auth server starts a session for their browser and nam
 
 Each user can see their sessions under **Account**, **Sessions** in the admin console, and an administrator sees them on the user's **Sessions** tab and on a client's **Sessions** tab. Each session lists the clients the user signed in to with it, and sessions using the kept-signed-in lifetimes are marked **Kept signed in**. A client [disconnected](/concepts/ending-sessions/#disconnect-a-client) from the user stays listed until the session ends, since a disconnect revokes the client's tokens and leaves the session alone.
 
+**Account**, **Sessions** and a user's **Sessions** tab also include a separate **Remembered browsers** section (a client's **Sessions** tab lists live sessions only). It shows the user's active remembered browsers with approximate browser and operating system labels, when each was remembered, when it was last used, and when it expires, and lets the user or an authorized administrator [forget one or all of them](/concepts/ending-sessions/#forget-a-remembered-browser) without ending live sessions.
+
 ## Ask for a recent sign-in
 
 A session can be hours old. When an operation needs the user to have signed in recently, such as changing their payment details, ask for it.

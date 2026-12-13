@@ -37,6 +37,7 @@
 "common.button.cancel" = "Anuluj"
 "common.button.ok" = "OK"
 "common.button.home" = "Przejdź do strony głównej"
+"common.button.retry" = "Spróbuj ponownie"
 "common.field.email" = "Adres e-mail"
 "common.field.password" = "Hasło"
 "common.field.password_confirmation" = "Potwierdź hasło"
@@ -118,6 +119,27 @@
 "common.since.day.few" = "{{.count}} dni temu"
 "common.since.day.many" = "{{.count}} dni temu"
 "common.since.day.other" = "{{.count}} dnia temu"
+
+# --- Session device categories -----------------------------------------------
+"common.device.desktop" = "Komputer"
+"common.device.mobile" = "Urządzenie mobilne"
+"common.device.tablet" = "Tablet"
+"common.device.unknown" = "Nieznane"
+
+# --- Remembered browsers -----------------------------------------------------
+
+"common.remembered_browser.heading" = "Zapamiętane przeglądarki"
+"common.remembered_browser.unknown_browser" = "Nieznana przeglądarka"
+"common.remembered_browser.unknown_os" = "Nieznany system operacyjny"
+"common.remembered_browser.label" = "{{.browser}} ({{.os}})"
+"common.remembered_browser.action_target" = "{{.browser}}, {{.date}}"
+"common.remembered_browser.never" = "Nigdy"
+"common.remembered_browser.col_browser" = "Przeglądarka"
+"common.remembered_browser.col_remembered" = "Zapamiętano"
+"common.remembered_browser.col_last_used" = "Ostatnio użyto"
+"common.remembered_browser.col_expires" = "Wygasa"
+"common.remembered_browser.forget_button" = "Zapomnij"
+"common.remembered_browser.forget_all_button" = "Zapomnij wszystkie"
 
 # --- Login page (auth/pwd) ---------------------------------------------------
 
@@ -231,7 +253,7 @@
 "consent.scope.roles.description" = "Role, które posiadasz i które ta aplikacja może zobaczyć"
 "consent.scope.offline_access.description" = "Utrzymywanie dostępu pod twoją nieobecność, bez ponownego pytania"
 "consent.scope.permission_template" = "Uprawnienie {{.permission}} do zasobu {{.resource}}"
-"consent.scope.authserver_manage_account.description" = "Zarządzanie twoim kontem w twoim imieniu: zmiana profilu, telefonu, adresu i zdjęcia, przeglądanie i wylogowywanie sesji oraz przeglądanie i odłączanie aplikacji połączonych z twoim kontem. Zmiana adresu e-mail, hasła lub uwierzytelniania dwuskładnikowego nadal wymaga twojego hasła."
+"consent.scope.authserver_manage_account.description" = "Zarządzanie twoim kontem w twoim imieniu: zmiana profilu, telefonu, adresu i zdjęcia, przeglądanie i wylogowywanie sesji, przeglądanie i usuwanie zapamiętanych przeglądarek oraz przeglądanie i odłączanie aplikacji połączonych z twoim kontem. Zmiana adresu e-mail, hasła lub uwierzytelniania dwuskładnikowego nadal wymaga twojego hasła."
 
 # --- Logout confirmation (auth/logout) --------------------------------------
 
@@ -959,13 +981,25 @@
 "adminconsole.account.sessions.modal_confirm_title" = "Zakończyć tę sesję?"
 "adminconsole.account.sessions.end_confirm" = "Zakończyć sesję na urządzeniu {{.device}}? Aplikacje, do których zalogowano się z niego, w tym te działające w tle, będą wymagać ponownego zalogowania."
 "adminconsole.account.sessions.end_current_confirm" = "Zakończyć sesję na urządzeniu {{.device}}? To urządzenie, którego używasz, więc nastąpi wylogowanie. Aplikacje, do których zalogowano się z niego, będą wymagać ponownego zalogowania."
+"adminconsole.account.sessions.live_heading" = "Aktywne sesje"
+"adminconsole.account.sessions.jump_to_remembered_browsers" = "Zobacz zapamiętane przeglądarki"
+"adminconsole.account.sessions.remembered_browsers.lead" = "Nazwy przeglądarki i systemu operacyjnego są przybliżone, a wylogowanie może pozostawić przeglądarkę zapamiętaną. Zapomnienie przeglądarki usuwa ją jako podstawę do przyszłego pomijania kodów jednorazowych oraz jednokrotnego logowania w aplikacjach i nie zmienia istniejących sesji. Jeśli utracisz urządzenie, zakończ jego sesję osobno."
+"adminconsole.account.sessions.remembered_browsers.back_to_sessions_link" = "Przejdź do aktywnych sesji"
+"adminconsole.account.sessions.remembered_browsers.empty" = "Nie masz żadnych zapamiętanych przeglądarek."
+"adminconsole.account.sessions.remembered_browsers.load_error" = "Nie udało się teraz wczytać zapamiętanych przeglądarek. Twoje aktywne sesje nadal są dostępne powyżej."
+"adminconsole.account.sessions.remembered_browsers.modal_confirm_title" = "Zapomnieć tę przeglądarkę?"
+"adminconsole.account.sessions.remembered_browsers.modal_confirm_all_title" = "Zapomnieć wszystkie zapamiętane przeglądarki?"
+"adminconsole.account.sessions.remembered_browsers.forget_confirm" = "Zapomnieć przeglądarkę {{.browser}} zapamiętaną {{.date}}? Kolejne logowania nie będą korzystać z tego wpisu do pomijania jednorazowego kodu ani do jednokrotnego logowania w aplikacjach. Istniejące sesje pozostają bez zmian; jeśli utracisz to urządzenie, zakończ jego sesję osobno."
+"adminconsole.account.sessions.remembered_browsers.forget_all_confirm" = "Zapomnieć wszystkie twoje zapamiętane przeglądarki? Kolejne logowania nie będą korzystać z tych wpisów do pomijania jednorazowego kodu ani do jednokrotnego logowania w aplikacjach. Istniejące sesje pozostają bez zmian; jeśli utracisz urządzenie, zakończ jego sesję osobno."
+"adminconsole.account.sessions.remembered_browsers.forgotten" = "Zapamiętana przeglądarka została zapomniana."
+"adminconsole.account.sessions.remembered_browsers.forgotten_all" = "Wszystkie zapamiętane przeglądarki zostały zapomniane."
 
 # --- Account deletion (#783) ------------------------------------------------
 
 "adminconsole.account.delete.page_title" = "Usuń konto"
 "adminconsole.account.delete.lead" = "Twoje konto {{.appName}} zostanie usunięte od razu. Tej operacji nie można cofnąć."
 "adminconsole.account.delete.deleted_label" = "Co zostanie usunięte:"
-"adminconsole.account.delete.deleted" = "twój profil, adres e-mail, telefon i adres; hasło, aplikacja uwierzytelniająca i kody odzyskiwania; zdjęcie; grupy, uprawnienia i atrybuty; zgody udzielone aplikacjom; oraz sesje, więc nastąpi wylogowanie wszędzie, a aplikacje nie będą już mogły uzyskać dostępu do twojego konta."
+"adminconsole.account.delete.deleted" = "twój profil, adres e-mail, telefon i adres; hasło, aplikacja uwierzytelniająca i kody odzyskiwania; zdjęcie; grupy, uprawnienia i atrybuty; zgody udzielone aplikacjom; zapamiętane przeglądarki; oraz sesje, więc nastąpi wylogowanie wszędzie, a aplikacje nie będą już mogły uzyskać dostępu do twojego konta."
 "adminconsole.account.delete.kept_label" = "Co nie zostanie usunięte:"
 "adminconsole.account.delete.kept" = "wpisy dziennika audytu dotyczące twojego konta, które wskazują je identyfikatorem, a nie adresem e-mail, dopóki nie usunie ich okres przechowywania przyjęty w twojej organizacji; dzienniki serwera, które mogą zawierać twój adres IP; kopie zapasowe sprzed dzisiejszego dnia, dopóki nie zostaną zastąpione; oraz to, co aplikacje już o tobie otrzymały, na przykład imię i nazwisko oraz adres e-mail. Poproś każdą aplikację o usunięcie przechowywanych danych."
 "adminconsole.account.delete.field.password" = "Hasło"
@@ -984,7 +1018,7 @@
 "adminconsole.account.data.page_title" = "Pobierz swoje dane"
 "adminconsole.account.data.lead" = "Kopia twoich danych w {{.appName}} w jednym pliku JSON."
 "adminconsole.account.data.included_label" = "Co zawiera:"
-"adminconsole.account.data.included" = "twój profil i dane kontaktowe; grupy i uprawnienia oraz atrybuty, które mogą otrzymać aplikacje; zgody udzielone aplikacjom; sesje; aplikacje, które nadal mogą uzyskać dostęp do twojego konta, wraz z adresem IP i przeglądarką, z których się logowano; zaakceptowane dokumenty prawne; zdjęcie; oraz wpisy dziennika audytu dotyczące twojego konta. Zmiany wprowadzone przez administratora są tak oznaczone, bez wskazywania, kto je wprowadził."
+"adminconsole.account.data.included" = "twój profil i dane kontaktowe; grupy i uprawnienia oraz atrybuty, które mogą otrzymać aplikacje; zgody udzielone aplikacjom; sesje; zapamiętane przeglądarki; aplikacje, które nadal mogą uzyskać dostęp do twojego konta, wraz z adresem IP i przeglądarką, z których się logowano; zaakceptowane dokumenty prawne; zdjęcie; oraz wpisy dziennika audytu dotyczące twojego konta. Zmiany wprowadzone przez administratora są tak oznaczone, bez wskazywania, kto je wprowadził."
 "adminconsole.account.data.sign_in_again" = "Jeśli w ciągu ostatnich kilku minut nie było logowania lub zalogowano się bez uwierzytelniania dwuskładnikowego, gdy jest ono włączone, najpierw może pojawić się prośba o ponowne zalogowanie."
 "adminconsole.account.data.signed_in_again" = "Zalogowano ponownie. Wybierz „Pobierz moje dane”, aby otrzymać plik."
 "adminconsole.account.data.button" = "Pobierz moje dane"
@@ -1428,7 +1462,7 @@
 "adminconsole.admin_users.new.create_button" = "Utwórz użytkownika"
 
 "adminconsole.admin_users.delete.page_title_prefix" = "Usuń użytkownika"
-"adminconsole.admin_users.delete.lead" = "Usunięcie tego użytkownika usunie też wszystko, co jest z nim powiązane, w tym jego uprawnienia, członkostwa w grupach, atrybuty, zgody i sesje. Logowanie na to konto nie będzie już możliwe."
+"adminconsole.admin_users.delete.lead" = "Usunięcie tego użytkownika usunie też wszystko, co jest z nim powiązane, w tym jego uprawnienia, członkostwa w grupach, atrybuty, zgody, sesje i zapamiętane przeglądarki. Logowanie na to konto nie będzie już możliwe."
 "adminconsole.admin_users.delete.field.subject" = "Subject"
 "adminconsole.admin_users.delete.field.full_name" = "Imię i nazwisko"
 "adminconsole.admin_users.delete.field.email" = "Adres e-mail"
@@ -1563,6 +1597,18 @@
 "adminconsole.admin_users.sessions.ended" = "Zakończono sesję."
 "adminconsole.admin_users.sessions.ended_label" = "Zakończona"
 "adminconsole.admin_users.sessions.empty" = "Ten użytkownik nie jest nigdzie zalogowany."
+"adminconsole.admin_users.sessions.live_heading" = "Aktywne sesje"
+"adminconsole.admin_users.sessions.jump_to_remembered_browsers" = "Zobacz zapamiętane przeglądarki"
+"adminconsole.admin_users.sessions.remembered_browsers.lead" = "Nazwy przeglądarki i systemu operacyjnego są przybliżone, a wylogowanie może pozostawić przeglądarkę zapamiętaną. Zapomnienie przeglądarki usuwa ją jako podstawę do przyszłego pomijania kodów jednorazowych oraz jednokrotnego logowania między klientami i nie zmienia istniejących sesji. W przypadku utraty urządzenia zakończ jego sesję osobno."
+"adminconsole.admin_users.sessions.remembered_browsers.back_to_sessions_link" = "Przejdź do aktywnych sesji"
+"adminconsole.admin_users.sessions.remembered_browsers.empty" = "Ten użytkownik nie ma żadnych zapamiętanych przeglądarek."
+"adminconsole.admin_users.sessions.remembered_browsers.load_error" = "Nie udało się teraz wczytać zapamiętanych przeglądarek tego użytkownika. Aktywne sesje nadal są dostępne powyżej."
+"adminconsole.admin_users.sessions.remembered_browsers.modal_confirm_title" = "Zapomnieć tę przeglądarkę?"
+"adminconsole.admin_users.sessions.remembered_browsers.modal_confirm_all_title" = "Zapomnieć wszystkie zapamiętane przeglądarki?"
+"adminconsole.admin_users.sessions.remembered_browsers.forget_confirm" = "Zapomnieć przeglądarkę {{.browser}} zapamiętaną {{.date}}? Kolejne logowania nie będą korzystać z tego wpisu do pomijania jednorazowego kodu ani do jednokrotnego logowania między klientami. Istniejące sesje pozostają bez zmian; w przypadku utraty urządzenia zakończ jego sesję osobno."
+"adminconsole.admin_users.sessions.remembered_browsers.forget_all_confirm" = "Zapomnieć wszystkie zapamiętane przeglądarki tego użytkownika? Kolejne logowania nie będą korzystać z tych wpisów do pomijania jednorazowego kodu ani do jednokrotnego logowania między klientami. Istniejące sesje pozostają bez zmian; w przypadku utraty urządzenia zakończ jego sesję osobno."
+"adminconsole.admin_users.sessions.remembered_browsers.forgotten" = "Zapamiętana przeglądarka została zapomniana."
+"adminconsole.admin_users.sessions.remembered_browsers.forgotten_all" = "Wszystkie zapamiętane przeglądarki zostały zapomniane."
 
 # --- Admin users (attributes, permissions, groups) --------------------------
 
@@ -1856,8 +1902,8 @@
 "adminconsole.admin_roles.new.preset.empty" = "Pusta rola"
 "adminconsole.admin_roles.new.preset.empty_hint" = "Bez początkowych uprawnień. Dodaj je w zakładce Uprawnienia."
 "adminconsole.admin_roles.new.preset.user_support" = "Wsparcie użytkowników"
-"adminconsole.admin_roles.new.preset.user_support_hint" = "Wyszukiwanie użytkowników, resetowanie haseł, usuwanie uwierzytelniania dwuskładnikowego, kończenie sesji oraz włączanie i wyłączanie kont."
-"adminconsole.admin_roles.new.preset.user_support_description" = "Pomoc użytkownikom z hasłami, uwierzytelnianiem dwuskładnikowym i sesjami."
+"adminconsole.admin_roles.new.preset.user_support_hint" = "Wyszukiwanie użytkowników, resetowanie haseł, usuwanie uwierzytelniania dwuskładnikowego, kończenie sesji, zapominanie zapamiętanych przeglądarek oraz włączanie i wyłączanie kont."
+"adminconsole.admin_roles.new.preset.user_support_description" = "Pomoc z hasłami, uwierzytelnianiem dwuskładnikowym, sesjami i zapamiętanymi przeglądarkami."
 "adminconsole.admin_roles.new.preset.access_manager" = "Menedżer dostępu"
 "adminconsole.admin_roles.new.preset.access_manager_hint" = "Odczyt użytkowników, przyznawanie uprawnień aplikacji i ról użytkownikom oraz grupom bez klientów, a także zarządzanie członkostwem użytkowników w grupach."
 "adminconsole.admin_roles.new.preset.access_manager_description" = "Odczyt użytkowników, przyznawanie uprawnień i ról oraz zarządzanie użytkownikami w grupach."

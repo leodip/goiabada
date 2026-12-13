@@ -192,6 +192,8 @@ func (s *Server) initRoutes(root *routing.Router) http.Handler {
 		r.Get("/legal-documents", accounthandlers.HandleLegalDocumentsGet(httpHelper, apiClient))
 		r.Get("/sessions", accounthandlers.HandleSessionsGet(httpHelper, apiClient))
 		r.Post("/sessions", accounthandlers.HandleSessionsEndSessionPost(httpHelper, apiClient))
+		r.Post("/sessions/remembered-browsers/forget", accounthandlers.HandleSessionsForgetRememberedBrowserPost(httpHelper, apiClient))
+		r.Post("/sessions/remembered-browsers/forget-all", accounthandlers.HandleSessionsForgetAllRememberedBrowsersPost(httpHelper, apiClient))
 		// Your data's download sends a sign-in too old or too weak for it through the console's
 		// sign-in again, computing scopes from the request's public settings (#782 decision 1).
 		r.Get("/data", accounthandlers.HandleDataGet(httpHelper))
@@ -374,6 +376,8 @@ func (s *Server) initRoutes(root *routing.Router) http.Handler {
 		admin.require(needs(abilities.UsersExport)).Post("/users/{userId}/export", adminuserhandlers.HandleExportPost(httpHelper, apiClient, authHelper, baseURL))
 		admin.require(needs(abilities.UsersFind, abilities.UsersSessionsRead)).Get("/users/{userId}/sessions", adminuserhandlers.HandleSessionsGet(httpHelper, apiClient))
 		admin.require(needs(abilities.UsersFind, abilities.UsersSessionsRead, abilities.UsersSupport)).Post("/users/{userId}/sessions", adminuserhandlers.HandleSessionsPost(httpHelper, apiClient, authHelper, baseURL))
+		admin.require(needs(abilities.UsersFind, abilities.UsersSessionsRead, abilities.UsersSupport)).Post("/users/{userId}/sessions/remembered-browsers/forget", adminuserhandlers.HandleSessionsForgetRememberedBrowserPost(httpHelper, apiClient, authHelper, baseURL))
+		admin.require(needs(abilities.UsersFind, abilities.UsersSessionsRead, abilities.UsersSupport)).Post("/users/{userId}/sessions/remembered-browsers/forget-all", adminuserhandlers.HandleSessionsForgetAllRememberedBrowsersPost(httpHelper, apiClient, authHelper, baseURL))
 		admin.require(needs(abilities.UsersFind, abilities.UsersRecordsRead)).Get("/users/{userId}/attributes", adminuserhandlers.HandleAttributesGet(httpHelper, apiClient))
 		admin.require(needs(abilities.UsersFind, abilities.UsersRecordsRead, abilities.UsersWrite)).Get("/users/{userId}/attributes/add", adminuserhandlers.HandleAttributesAddGet(httpHelper, apiClient))
 		admin.require(needs(abilities.UsersFind, abilities.UsersRecordsRead, abilities.UsersWrite)).Post("/users/{userId}/attributes/add", adminuserhandlers.HandleAttributesAddPost(httpHelper, apiClient, authHelper, baseURL))

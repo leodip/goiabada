@@ -3,6 +3,7 @@ package accounthandlers
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 
 	"github.com/leodip/goiabada/adminconsole/internal/render"
@@ -10,15 +11,32 @@ import (
 	"github.com/leodip/goiabada/core/api"
 )
 
-// accountSessionsAPI is what the account sessions page needs: the list, and the revoke of one.
-type accountSessionsAPI interface {
+// accountSessionsGetAPI is what the account sessions page GET needs: the live sessions list and
+// the active remembered browsers list.
+type accountSessionsGetAPI interface {
+	GetAccountSessions(ctx context.Context, accessToken string) ([]api.UserSessionDetailResponse, error)
+	GetAccountRememberedBrowsers(ctx context.Context, accessToken string) ([]api.RememberedBrowserResponse, error)
+}
+
+// accountSessionsEndAPI is what ending a session from the account sessions page needs.
+type accountSessionsEndAPI interface {
 	DeleteAccountSession(ctx context.Context, accessToken string, sessionID int64) error
 	GetAccountSessions(ctx context.Context, accessToken string) ([]api.UserSessionDetailResponse, error)
 }
 
+// accountRememberedBrowserForgetAPI is what forgetting one remembered browser needs.
+type accountRememberedBrowserForgetAPI interface {
+	ForgetAccountRememberedBrowser(ctx context.Context, accessToken string, managementID string) error
+}
+
+// accountRememberedBrowserForgetAllAPI is what forgetting all remembered browsers needs.
+type accountRememberedBrowserForgetAllAPI interface {
+	ForgetAllAccountRememberedBrowsers(ctx context.Context, accessToken string) error
+}
+
 func HandleSessionsGet(
 	httpHelper HTTPHelper,
-	apiClient accountSessionsAPI,
+	apiClient accountSessionsGetAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -39,8 +57,27 @@ func HandleSessionsGet(
 
 		sessionInfoArr := render.SessionInfos(sessions)
 
+		// Fetch active remembered browsers independently so a transient failure keeps live
+		// sessions usable, while authentication, authorization and missing-resource responses
+		// still route through the page classifier (#1170 decision 7).
+		var rememberedBrowsers []render.RememberedBrowserInfo
+		rememberedBrowsersLoadError := false
+		rawBrowsers, err := apiClient.GetAccountRememberedBrowsers(r.Context(), jwtInfo.TokenResponse.AccessToken)
+		if err != nil {
+			if render.IsPageStopAPIError(err) {
+				render.HandleAPIError(httpHelper, w, r, err)
+				return
+			}
+			slog.WarnContext(r.Context(), "unable to fetch account remembered browsers", "error", err)
+			rememberedBrowsersLoadError = true
+		} else {
+			rememberedBrowsers = render.RememberedBrowserInfos(rawBrowsers)
+		}
+
 		bind := map[string]interface{}{
-			"sessions": sessionInfoArr,
+			"sessions":                    sessionInfoArr,
+			"rememberedBrowsers":          rememberedBrowsers,
+			"rememberedBrowsersLoadError": rememberedBrowsersLoadError,
 		}
 
 		err = httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/account_user_sessions.html", bind)
@@ -53,7 +90,7 @@ func HandleSessionsGet(
 
 func HandleSessionsEndSessionPost(
 	httpHelper HTTPHelper,
-	apiClient accountSessionsAPI,
+	apiClient accountSessionsEndAPI,
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -116,5 +153,64 @@ func HandleSessionsEndSessionPost(
 
 		result := struct{ Success bool }{Success: true}
 		httpHelper.EncodeJSON(w, r, result)
+	}
+}
+
+// HandleSessionsForgetRememberedBrowserPost forgets one remembered browser for the signed-in user,
+// reading the canonical 32-character lowercase hex managementId from the POST body so it never
+// enters console paths or queries (#1170 decision 7).
+func HandleSessionsForgetRememberedBrowserPost(
+	httpHelper HTTPHelper,
+	apiClient accountRememberedBrowserForgetAPI,
+) http.HandlerFunc {
+
+	return func(w http.ResponseWriter, r *http.Request) {
+		jwtInfo, ok := reqctx.JWTInfoFrom(r.Context())
+		if !ok {
+			httpHelper.JSONError(w, r, reqctx.ErrNoJWTInfo)
+			return
+		}
+
+		var body struct {
+			ManagementID string `json:"managementId"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			render.JSONBadRequestBody(httpHelper, w, r)
+			return
+		}
+		if !render.IsCanonicalRememberedBrowserManagementID(body.ManagementID) {
+			render.JSONBadRequestBody(httpHelper, w, r)
+			return
+		}
+
+		if err := apiClient.ForgetAccountRememberedBrowser(r.Context(), jwtInfo.TokenResponse.AccessToken, body.ManagementID); err != nil {
+			render.HandleAPIErrorJSON(httpHelper, w, r, err)
+			return
+		}
+
+		httpHelper.EncodeJSON(w, r, struct{ Success bool }{Success: true})
+	}
+}
+
+// HandleSessionsForgetAllRememberedBrowsersPost forgets all remembered browsers for the signed-in
+// user via a distinct explicit action (#1170 decision 7).
+func HandleSessionsForgetAllRememberedBrowsersPost(
+	httpHelper HTTPHelper,
+	apiClient accountRememberedBrowserForgetAllAPI,
+) http.HandlerFunc {
+
+	return func(w http.ResponseWriter, r *http.Request) {
+		jwtInfo, ok := reqctx.JWTInfoFrom(r.Context())
+		if !ok {
+			httpHelper.JSONError(w, r, reqctx.ErrNoJWTInfo)
+			return
+		}
+
+		if err := apiClient.ForgetAllAccountRememberedBrowsers(r.Context(), jwtInfo.TokenResponse.AccessToken); err != nil {
+			render.HandleAPIErrorJSON(httpHelper, w, r, err)
+			return
+		}
+
+		httpHelper.EncodeJSON(w, r, struct{ Success bool }{Success: true})
 	}
 }

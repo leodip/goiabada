@@ -340,28 +340,49 @@ type GetConnectedClientsResponse struct {
 // UserExportResponse is what the auth server holds about one user, in one document, as GET
 // /api/v1/admin/users/{id}/export answers it: what an operator hands a person who asked for their
 // data (#781). It leaves out every attribute, the user's own or a group's, that no app receives,
-// with both include-in-token flags off (#782 decision 8). Each part is the entry the matching admin API read answers (roles carry only their identifier, description and permissions; #1116 decision 24), inside this versioned
-// wrapper, and every list is in id order, oldest first, so two exports of one person compare line
-// by line (decision 3). FormatVersion goes up only for a change that breaks a reader; a field added
-// to a reused entry appears here too, and is additive.
+// with both include-in-token flags off (#782 decision 8). Each part is the entry the matching
+// admin API read answers, with two intentional exceptions: roles carry only their identifier,
+// description and permissions (#1116 decision 24), and active remembered browsers carry only their
+// five display fields — browserName, browserOS, createdAt, lastUsedAt and expiresAt — omitting
+// managementId and any internal numeric key (#1170 decisions 6 and 13). Every list is in ascending
+// numeric row id order, oldest first (rememberedBrowsers is sorted by internal numeric row id
+// inside the trusted projection before the key is discarded), so two exports of one person compare
+// line by line (#781 decision 3, #1170 decision 13). FormatVersion goes up only for a change that
+// breaks a reader; a field added to a reused entry or an additive top-level list leaves it at 1.
 type UserExportResponse struct {
 	FormatVersion int       `json:"formatVersion"`
 	ExportedAt    time.Time `json:"exportedAt"`
 	// Issuer is the auth server's issuer, since a subject is a stable identifier only together
 	// with its issuer (OpenID Connect Core 1.0 section 5.7).
-	Issuer                   string                            `json:"issuer"`
-	Identifiers              UserExportIdentifiersResponse     `json:"identifiers"`
-	User                     UserResponse                      `json:"user"`
-	Attributes               []UserAttributeResponse           `json:"attributes"`
-	Groups                   []UserExportGroupResponse         `json:"groups"`
-	Permissions              []PermissionResponse              `json:"permissions"`
-	Roles                    []UserExportRoleResponse          `json:"roles"`
-	Consents                 []UserConsentResponse             `json:"consents"`
-	Sessions                 []UserSessionDetailResponse       `json:"sessions"`
-	RefreshTokens            []UserExportRefreshTokenResponse  `json:"refreshTokens"`
-	LegalDocumentAcceptances []LegalDocumentAcceptanceResponse `json:"legalDocumentAcceptances"`
-	ProfilePicture           *UserExportProfilePictureResponse `json:"profilePicture"`
-	AuditEvents              []UserExportAuditEventResponse    `json:"auditEvents"`
+	Issuer                   string                                `json:"issuer"`
+	Identifiers              UserExportIdentifiersResponse         `json:"identifiers"`
+	User                     UserResponse                          `json:"user"`
+	Attributes               []UserAttributeResponse               `json:"attributes"`
+	Groups                   []UserExportGroupResponse             `json:"groups"`
+	Permissions              []PermissionResponse                  `json:"permissions"`
+	Roles                    []UserExportRoleResponse              `json:"roles"`
+	Consents                 []UserConsentResponse                 `json:"consents"`
+	Sessions                 []UserSessionDetailResponse           `json:"sessions"`
+	RememberedBrowsers       []UserExportRememberedBrowserResponse `json:"rememberedBrowsers"`
+	RefreshTokens            []UserExportRefreshTokenResponse      `json:"refreshTokens"`
+	LegalDocumentAcceptances []LegalDocumentAcceptanceResponse     `json:"legalDocumentAcceptances"`
+	ProfilePicture           *UserExportProfilePictureResponse     `json:"profilePicture"`
+	AuditEvents              []UserExportAuditEventResponse        `json:"auditEvents"`
+}
+
+// UserExportRememberedBrowserResponse is one active remembered browser in the user export (#1170
+// decisions 6 and 13). Unlike RememberedBrowserResponse returned by
+// GET /api/v1/admin/users/{id}/remembered-browsers and GET /api/v1/account/remembered-browsers, it
+// carries only the five display fields and omits managementId (a saved copy needs no revocation
+// handle) as well as any internal numeric row id, generation counter, session link, raw user
+// agent, secret or digest. Entries appear in ascending internal numeric row id order, sorted
+// inside the trusted projection before the key is discarded.
+type UserExportRememberedBrowserResponse struct {
+	BrowserName string     `json:"browserName"`
+	BrowserOS   string     `json:"browserOS"`
+	CreatedAt   time.Time  `json:"createdAt"`
+	LastUsedAt  *time.Time `json:"lastUsedAt"`
+	ExpiresAt   time.Time  `json:"expiresAt"`
 }
 
 // UserExportAuditEventResponse is one audit event about the user or made by them in the user
@@ -369,9 +390,10 @@ type UserExportResponse struct {
 // ActedByAdministrator (#781 decision 2). An event another user's token made about the user, an
 // administrator's on the admin API, does not name them: ActedByAdministrator is true, LoggedInUserID
 // is nil and the details carry no logged_in_user. The other user a sign-in on a shared browser
-// ended is not named either: cross_user_session_replaced carries no previous_user_id. An event the
-// user made keeps whom it acted on, and a client or the recover command named as the actor stays,
-// since neither is a person.
+// ended or replaced is not named either: cross_user_session_replaced carries no previous_user_id
+// and remembered_browser_forgotten carries no initiating_user_id (#1170 decisions 5 and 12). An
+// event the user made keeps whom it acted on, and a client or the recover command named as the
+// actor stays, since neither is a person.
 type UserExportAuditEventResponse struct {
 	AuditLogResponse
 	ActedByAdministrator bool `json:"actedByAdministrator"`

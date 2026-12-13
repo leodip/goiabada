@@ -26,6 +26,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/revocation"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
@@ -252,10 +253,12 @@ func Run(ctx context.Context, database Database, auditLogger AuditLogger, req Re
 	}
 	var turnstile turnstileChange
 	var consoleURIs adminConsoleURIsChange
+	var prePurgedBrowsers int64
 	result, err := revocation.RevokeUserAuthStateTx(ctx, database, user.ID, "", notice, func(tx *sql.Tx) error {
 		outcome.PasswordSet, outcome.OTPRemoved, outcome.ManageGranted = false, false, false
 		outcome.TurnstileDisabled, turnstile = false, turnstileChange{}
 		outcome.AdminConsoleURIs, consoleURIs = AdminConsoleURIsOutcome{}, adminConsoleURIsChange{}
+		prePurgedBrowsers = 0
 
 		if acquireErr := database.AcquireUserRow(ctx, tx, user.ID); acquireErr != nil {
 			return acquireErr
@@ -294,19 +297,24 @@ func Run(ctx context.Context, database Database, auditLogger AuditLogger, req Re
 			outcome.PasswordSet = true
 		}
 		if req.RemoveOTP {
+			// RemoveTx purges remembered browsers under the held user row lock before lowering
+			// user_sessions (#1170 decision 4). Carry its deleted count into the single
+			// recovery_command summary emitted after commit; RevokeUserAuthState's own purge below
+			// then sees zero remaining rows and never double-counts or emits a second event.
 			removed, removeErr := otpcredential.RemoveTx(ctx, database, tx, current)
 			if removeErr != nil {
 				return removeErr
 			}
-			// RemoveTx answers false both when nothing was enrolled and when its compare-and-set
-			// lost to a concurrent change of the authenticator. Only the first is a removal with
-			// nothing to remove; the second would leave an authenticator the operator asked to
-			// remove, so the whole recovery is refused and nothing commits.
-			if !removed && current.OTPEnabled {
+			// RemoveTx answers Removed == false both when nothing was enrolled and when its
+			// compare-and-set lost to a concurrent change of the authenticator. Only the first is a
+			// removal with nothing to remove; the second would leave an authenticator the operator
+			// asked to remove, so the whole recovery is refused and nothing commits.
+			if !removed.Removed && current.OTPEnabled {
 				return refused("the OTP authenticator of the user holding %s changed while the "+
 					"command ran, so nothing was written; run the command again", email)
 			}
-			outcome.OTPRemoved = removed
+			outcome.OTPRemoved = removed.Removed
+			prePurgedBrowsers = removed.ForgottenRememberedBrowserCount
 		}
 		if req.GrantManage {
 			grants, grantsErr := database.GetUserPermissionsByUserID(ctx, tx, current.ID)
@@ -342,6 +350,7 @@ func Run(ctx context.Context, database Database, auditLogger AuditLogger, req Re
 	if err != nil {
 		return Outcome{}, err
 	}
+	result.ForgottenRememberedBrowserCount += prePurgedBrowsers
 	outcome.Revocation = result
 
 	// The audit events, after the commit, as every revocation site writes them: a record of a
@@ -383,6 +392,13 @@ func Run(ctx context.Context, database Database, auditLogger AuditLogger, req Re
 	logAdminConsoleURIsChange(ctx, auditLogger, consoleURIs)
 	revocation.LogRevokedUserAuthStateByCommand(ctx, auditLogger, user.ID, revocation.ReasonRecoveryCommand,
 		Actor, result)
+	rememberedbrowser.LogOwnerForgotten(ctx, auditLogger, rememberedbrowser.OwnerForgottenAudit{
+		UserID:        user.ID,
+		Reason:        audit.RememberedBrowserReasonRecoveryCommand,
+		AffectedCount: outcome.Revocation.ForgottenRememberedBrowserCount,
+		ActorSource:   audit.RememberedBrowserActorSourceRecoveryCommand,
+		Command:       Actor,
+	})
 
 	return outcome, nil
 }

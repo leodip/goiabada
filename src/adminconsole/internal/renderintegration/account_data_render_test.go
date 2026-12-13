@@ -15,7 +15,7 @@ import (
 const (
 	dataPageLead     = "A copy of your data in Test, in one JSON file."
 	dataPageContents = "your profile and contact details; your groups and permissions, and the attributes apps can be " +
-		"given; the consents you gave apps; your sessions; the apps that can still get access to your account, with the " +
+		"given; the consents you gave apps; your sessions; your remembered browsers; the apps that can still get access to your account, with the " +
 		"IP address and browser you signed in from; the legal documents you accepted; your picture; and the audit log's " +
 		"entries about your account. Changes an administrator made say so, without naming them."
 	dataPageSignIn       = "If you haven't signed in during the last few minutes, or if you signed in without two-factor authentication while it's on, you may be asked to sign in again first."

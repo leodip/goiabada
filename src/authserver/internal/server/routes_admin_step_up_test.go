@@ -47,11 +47,12 @@ var expectedAdminStepUpSensitiveReads = []string{
 	"GET /api/v1/admin/users/{id}/export",
 }
 
-// expectedProtectedAdminRoutesBase is the independent inventory of the 96 protected Admin API
-// operations on the pre-#1168 base (94 writes with side effects + 2 sensitive reads). When
-// #1168's policy routes are registered (detected independently via rememberBrowserPolicyGetRoute
-// and expectedAdminRouteScopes), PUT /api/v1/admin/settings/remember-browser makes 97 (#1171
-// decision 4).
+// expectedProtectedAdminRoutesBase is the independent inventory of the 98 protected Admin API
+// operations outside #1168's policy route (96 writes with side effects, including #1170's two
+// user remembered-browser forget writes, + 2 sensitive reads). With #1168's policy routes
+// registered (detected independently via rememberBrowserPolicyGetRoute and
+// expectedAdminRouteScopes), PUT /api/v1/admin/settings/remember-browser makes 99 (#1171
+// decision 4, #1170 decision 11).
 var expectedProtectedAdminRoutesBase = []string{
 	// Sensitive GETs (2)
 	"GET /api/v1/admin/clients/{id}/secret",
@@ -104,7 +105,8 @@ var expectedProtectedAdminRoutesBase = []string{
 	"PUT /api/v1/admin/settings/tokens",
 	"PUT /api/v1/admin/settings/audit-logs",
 
-	// POSTs (28)
+	// POSTs (29)
+	"POST /api/v1/admin/users/{id}/remembered-browsers/forget-all",
 	"POST /api/v1/admin/users/{id}/email/verification-code",
 	"POST /api/v1/admin/users/{id}/profile-picture",
 	"POST /api/v1/admin/users/create",
@@ -134,11 +136,12 @@ var expectedProtectedAdminRoutesBase = []string{
 	"POST /api/v1/admin/brand-assets/font",
 	"POST /api/v1/admin/settings/keys/rotate",
 
-	// DELETEs (21)
+	// DELETEs (22)
 	"DELETE /api/v1/admin/users/{id}/profile-picture",
 	"DELETE /api/v1/admin/users/{id}",
 	"DELETE /api/v1/admin/user-attributes/{id}",
 	"DELETE /api/v1/admin/user-sessions/{id}",
+	"DELETE /api/v1/admin/users/{id}/remembered-browsers/{managementId}",
 	"DELETE /api/v1/admin/user-consents/{id}",
 	"DELETE /api/v1/admin/users/{id}/connected-clients/{clientId}",
 	"DELETE /api/v1/admin/groups/{id}",
@@ -181,7 +184,8 @@ func (d *adminStepUpStubDB) GetUserPermissionScopes(_ context.Context, _ *sql.Tx
 // expectedProtectedAdminRoutes builds the expected protected Admin API route inventory from the
 // independent base table plus independent route evidence for #1168's remember-browser policy
 // endpoints. If either policy route exists on the router (or in expectedAdminRouteScopes), both
-// MUST exist and the expected protected count is 97; otherwise it is 96 (#1171 decision 4).
+// MUST exist and the expected protected count is 99; otherwise it is 98 (#1171 decision 4,
+// #1170 decision 11).
 func expectedProtectedAdminRoutes(t *testing.T, walkedKeys map[string]bool) []string {
 	t.Helper()
 
@@ -208,9 +212,9 @@ func expectedProtectedAdminRoutes(t *testing.T, walkedKeys map[string]bool) []st
 	expected := append([]string(nil), expectedProtectedAdminRoutesBase...)
 	if routerHasGet {
 		expected = append(expected, rememberBrowserPolicyPutRoute)
-		require.Len(t, expected, 97, "combined build with #1168 must protect all 97 admin operations")
+		require.Len(t, expected, 99, "combined build with #1168 and #1170 must protect all 99 admin operations")
 	} else {
-		require.Len(t, expected, 96, "pre-#1168 base must protect all 96 admin operations")
+		require.Len(t, expected, 98, "pre-#1168 base with #1170 must protect all 98 admin operations")
 	}
 	return expected
 }
@@ -218,7 +222,8 @@ func expectedProtectedAdminRoutes(t *testing.T, walkedKeys map[string]bool) []st
 // TestAdminRoutes_StepUpInventory pairs the independent protected Admin API inventory with real
 // router enumeration and tests every walked /api/v1/admin route's real middleware chain for:
 //   - parity between every non-preview admin write + the 2 sensitive reads and the independent
-//     inventory (96 on base, 97 when #1168's policy routes exist), so a new write cannot be missed;
+//     inventory (98 without #1168's policy route, 99 when #1168's policy routes exist), so a new
+//     write cannot be missed;
 //   - 401 INSUFFICIENT_USER_AUTHENTICATION with RFC 9470's challenge on every protected route for
 //     a scoped remembered_browser or malformed-amr user token (handler never runs);
 //   - 403 INSUFFICIENT_SCOPE before step-up for an under-scoped remembered_browser token;
@@ -486,9 +491,9 @@ func TestAdminRoutes_StepUpInventory(t *testing.T) {
 }
 
 // TestOpenAPI_AdminStepUpMatchesRouter holds web/openapi.yaml to documenting the 401 step-up
-// response and description on every protected Admin API operation (96 on base, 97 when #1168's
-// policy routes exist) without suggesting an unguarded read or pure preview can challenge (#1171
-// decision 4).
+// response and description on every protected Admin API operation (98 without #1168's policy route,
+// 99 when #1168's policy routes exist) without suggesting an unguarded read or pure preview can
+// challenge (#1171 decision 4, #1170 decision 11).
 func TestOpenAPI_AdminStepUpMatchesRouter(t *testing.T) {
 	s := newRoutingTestServer(t, newRoutingDatabase(t))
 	walkedKeys := make(map[string]bool)

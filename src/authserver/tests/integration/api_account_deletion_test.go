@@ -2,12 +2,14 @@ package integration
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
 	"testing"
 	"time"
 
+	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
 	"github.com/leodip/goiabada/authserver/internal/record"
@@ -98,7 +100,23 @@ func TestAPIAccountDeletion_DeletesTheAccountWithThePassword(t *testing.T) {
 	useMailpitSMTP(t)
 	readerToken, _ := createAdminClientWithToken(t)
 	user := consoleSignInUser(t, "en")
+	bystander := consoleSignInUser(t, "en")
 	accessToken := consoleAccessToken(t, user, deletionUserPassword)
+
+	// Seed active, expired, and stale-generation remembered browsers for user plus one for bystander.
+	now := time.Now().UTC()
+	seedRememberedBrowserEntry(t, user, "Chrome 131", "Linux",
+		now.Add(-2*time.Hour), now.Add(14*24*time.Hour), sql.NullTime{},
+		user.AuthStateGeneration, user.OTPConfigGeneration)
+	seedRememberedBrowserEntry(t, user, "Firefox 132", "macOS",
+		now.Add(-48*time.Hour), now.Add(-time.Hour), sql.NullTime{},
+		user.AuthStateGeneration, user.OTPConfigGeneration)
+	seedRememberedBrowserEntry(t, user, "Safari 18", "iOS",
+		now.Add(-3*time.Hour), now.Add(14*24*time.Hour), sql.NullTime{},
+		user.AuthStateGeneration-1, user.OTPConfigGeneration)
+	bystanderBrowser := seedRememberedBrowserEntry(t, bystander, "Edge 130", "Windows",
+		now.Add(-time.Hour), now.Add(14*24*time.Hour), sql.NullTime{},
+		bystander.AuthStateGeneration, bystander.OTPConfigGeneration)
 
 	status, body, requestID := deleteAccount(t, accessToken, api.DeleteAccountRequest{Password: deletionUserPassword})
 
@@ -108,9 +126,24 @@ func TestAPIAccountDeletion_DeletesTheAccountWithThePassword(t *testing.T) {
 	sessions, err := database.GetUserSessionsByUserID(context.Background(), nil, user.ID)
 	require.NoError(t, err)
 	assert.Empty(t, sessions, "the user is signed out everywhere")
+	browsers, err := database.GetRememberedBrowsersByUserID(context.Background(), nil, user.ID)
+	require.NoError(t, err)
+	assert.Empty(t, browsers, "all remembered browsers for the deleted user are removed")
+	bystanderBrowsers, err := database.GetRememberedBrowsersByUserID(context.Background(), nil, bystander.ID)
+	require.NoError(t, err)
+	require.Len(t, bystanderBrowsers, 1, "bystander's remembered browser must survive")
+	assert.Equal(t, bystanderBrowser.ManagementID, bystanderBrowsers[0].ManagementID)
+
 	assertTokenRefused(t, accessToken)
 	assert.Equal(t, []map[string]any{{"user_id": float64(user.ID), "logged_in_user": user.Subject}},
 		auditRows(t, readerToken, "deleted_own_account", requestID))
+	assert.Equal(t, []map[string]any{{
+		"user_id":        float64(user.ID),
+		"reason":         audit.RememberedBrowserReasonAccountDeleted,
+		"affected_count": float64(3),
+		"actor_source":   audit.RememberedBrowserActorSourceSelf,
+		"logged_in_user": user.Subject,
+	}}, auditRows(t, readerToken, audit.EventRememberedBrowserForgotten, requestID))
 
 	messages := awaitMailTo(t, user.Email)
 	require.Len(t, messages, 1, "the account's address is told exactly once")
@@ -133,6 +166,8 @@ func TestAPIAccountDeletion_TellsTheUserInTheirLanguage(t *testing.T) {
 }
 
 func TestAPIAccountDeletion_DeletesWithAnAuthenticatorCode(t *testing.T) {
+	requireDatabaseAuditLogs(t)
+	readerToken, _ := createAdminClientWithToken(t)
 	user := consoleSignInUser(t, "en")
 	accessToken := consoleAccessToken(t, user, deletionUserPassword)
 	secret, _ := enableAuthenticatorOverAPI(t, accessToken)
@@ -144,11 +179,13 @@ func TestAPIAccountDeletion_DeletesWithAnAuthenticatorCode(t *testing.T) {
 	require.True(t, userExists(t, user.ID))
 
 	code := otptest.Code(t, secret, time.Now())
-	status, body, _ = deleteAccount(t, accessToken, api.DeleteAccountRequest{Password: deletionUserPassword, OTPCode: code})
+	status, body, requestID := deleteAccount(t, accessToken, api.DeleteAccountRequest{Password: deletionUserPassword, OTPCode: code})
 
 	require.Equal(t, http.StatusOK, status, "body: %v", body)
 	assert.False(t, userExists(t, user.ID))
 	assertTokenRefused(t, accessToken)
+	assert.Empty(t, auditRows(t, readerToken, audit.EventRememberedBrowserForgotten, requestID),
+		"deleting an account with no remembered browsers must not emit remembered_browser_forgotten")
 }
 
 // A recovery code stands in for the authenticator code, and the user is sent one email, the deletion's, and no recovery-code notice beside it.
@@ -315,24 +352,42 @@ func TestAPIAccountDeletion_TheLastAdministratorIsRefused(t *testing.T) {
 
 	for _, route := range routes {
 		t.Run(route.name, func(t *testing.T) {
+			requireDatabaseAuditLogs(t)
+			readerToken, _ := createAdminClientWithToken(t)
 			disableOtherAdministrators(t)
 			user := consoleSignInUser(t, "en")
 			route.grant(t, user.ID)
 			accessToken := consoleAccessToken(t, user, deletionUserPassword)
+			now := time.Now().UTC()
+			adminBrowser := seedRememberedBrowserEntry(t, user, "Chrome 131", "Linux",
+				now.Add(-time.Hour), now.Add(14*24*time.Hour), sql.NullTime{},
+				user.AuthStateGeneration, user.OTPConfigGeneration)
 
 			for i := 0; i < 6; i++ {
-				status, body, _ := deleteAccount(t, accessToken, api.DeleteAccountRequest{Password: "Wr0ng!pass"})
+				status, body, refusedReqID := deleteAccount(t, accessToken, api.DeleteAccountRequest{Password: "Wr0ng!pass"})
 				require.Equal(t, http.StatusConflict, status, "attempt %d: %v", i+1, body)
 				assert.Equal(t, "LAST_ADMINISTRATOR", body["error_code"])
 				assert.Equal(t, "You're the last administrator, so you can't delete your account. Give another user authserver:manage first.",
 					body["error_description"])
+				assert.Empty(t, auditRows(t, readerToken, audit.EventRememberedBrowserForgotten, refusedReqID))
 			}
 			assert.True(t, userExists(t, user.ID))
+			survivingBrowsers, err := database.GetRememberedBrowsersByUserID(context.Background(), nil, user.ID)
+			require.NoError(t, err)
+			require.Len(t, survivingBrowsers, 1, "last-administrator refusal must preserve remembered browsers")
+			assert.Equal(t, adminBrowser.ManagementID, survivingBrowsers[0].ManagementID)
 
 			route.other(t)
-			status, body, _ := deleteAccount(t, accessToken, api.DeleteAccountRequest{Password: deletionUserPassword})
+			status, body, deletedReqID := deleteAccount(t, accessToken, api.DeleteAccountRequest{Password: deletionUserPassword})
 			require.Equal(t, http.StatusOK, status, "no password attempt was spent on the refusals: %v", body)
 			assert.False(t, userExists(t, user.ID))
+			assert.Equal(t, []map[string]any{{
+				"user_id":        float64(user.ID),
+				"reason":         audit.RememberedBrowserReasonAccountDeleted,
+				"affected_count": float64(1),
+				"actor_source":   audit.RememberedBrowserActorSourceSelf,
+				"logged_in_user": user.Subject,
+			}}, auditRows(t, readerToken, audit.EventRememberedBrowserForgotten, deletedReqID))
 		})
 	}
 }

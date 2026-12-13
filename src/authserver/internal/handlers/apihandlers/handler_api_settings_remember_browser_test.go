@@ -34,6 +34,21 @@ func serveRememberBrowserPut(database *datamocks.Database, auditLogger *handlers
 	return serveRememberBrowserPutWithLang(database, auditLogger, body, "")
 }
 
+func serveRememberBrowserPutAsAdminUser(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, body string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings/remember-browser", strings.NewReader(body))
+	ctx := reqctx.WithSettings(r.Context(), storedRememberBrowserSettings())
+	ctx = reqctx.WithActingUserID(ctx, 7)
+	r = r.WithContext(ctx)
+	r = setTokenContextWithClaims(r, map[string]interface{}{
+		"scope":     "authserver:manage",
+		"sub":       "admin-user-subject",
+		"auth_time": float64(1700000000),
+	})
+	rr := httptest.NewRecorder()
+	HandleSettingsRememberBrowserPut(database, auditLogger).ServeHTTP(rr, r)
+	return rr
+}
+
 func serveRememberBrowserPutWithLang(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, body, acceptLanguage string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings/remember-browser", strings.NewReader(body))
 	r = r.WithContext(reqctx.WithSettings(r.Context(), storedRememberBrowserSettings()))
@@ -93,24 +108,61 @@ func TestSettingsRememberBrowserGet_MissingSettingsAnswers500(t *testing.T) {
 }
 
 // PUT requires both enabled and lifetimeDays, and accepts 1..90 inclusive whether enabled is true
-// or false. Explicit false is preserved, and unchanged saves still write and audit once.
+// or false. Explicit false is preserved, unchanged saves still write and audit once, and committed
+// disable/shorten policy effects emit one global summary without a user_id only when at least one
+// row was affected (#1170 decisions 5 and 12).
 func TestSettingsRememberBrowserPut_SavesBoundariesExplicitFalseAndUnchanged(t *testing.T) {
 	testCases := []struct {
-		name          string
-		body          string
-		wantEnabled   bool
-		wantLifetime  int
-		wantDeleteAll bool
-		wantCapDays   int
-		wantJSON      string
+		name               string
+		body               string
+		asAdminUser        bool
+		wantEnabled        bool
+		wantLifetime       int
+		wantDeleteAll      bool
+		deleteCount        int64
+		wantCapDays        int
+		capCount           int64
+		wantEffectEvent    string
+		wantEffectReason   string
+		wantEffectCount    int64
+		wantEffectActorSrc string
+		wantJSON           string
 	}{
 		{
-			name:         "enabled at lower boundary 1",
-			body:         `{"enabled":true,"lifetimeDays":1}`,
+			name:               "enabled at lower boundary 1 caps rows for client grant",
+			body:               `{"enabled":true,"lifetimeDays":1}`,
+			wantEnabled:        true,
+			wantLifetime:       1,
+			wantCapDays:        1,
+			capCount:           1,
+			wantEffectEvent:    "remembered_browser_expiry_shortened",
+			wantEffectReason:   "policy_shortened",
+			wantEffectCount:    1,
+			wantEffectActorSrc: "client",
+			wantJSON:           `{"enabled":true,"lifetimeDays":1}`,
+		},
+		{
+			name:               "enabled at lower boundary 1 caps rows for user-bound administrator",
+			body:               `{"enabled":true,"lifetimeDays":1}`,
+			asAdminUser:        true,
+			wantEnabled:        true,
+			wantLifetime:       1,
+			wantCapDays:        1,
+			capCount:           3,
+			wantEffectEvent:    "remembered_browser_expiry_shortened",
+			wantEffectReason:   "policy_shortened",
+			wantEffectCount:    3,
+			wantEffectActorSrc: "administrator",
+			wantJSON:           `{"enabled":true,"lifetimeDays":1}`,
+		},
+		{
+			name:         "shorten affecting zero rows emits only settings event",
+			body:         `{"enabled":true,"lifetimeDays":7}`,
 			wantEnabled:  true,
-			wantLifetime: 1,
-			wantCapDays:  1,
-			wantJSON:     `{"enabled":true,"lifetimeDays":1}`,
+			wantLifetime: 7,
+			wantCapDays:  7,
+			capCount:     0,
+			wantJSON:     `{"enabled":true,"lifetimeDays":7}`,
 		},
 		{
 			name:         "enabled at upper boundary 90",
@@ -120,27 +172,39 @@ func TestSettingsRememberBrowserPut_SavesBoundariesExplicitFalseAndUnchanged(t *
 			wantJSON:     `{"enabled":true,"lifetimeDays":90}`,
 		},
 		{
-			name:          "explicit false at lower boundary 1",
-			body:          `{"enabled":false,"lifetimeDays":1}`,
-			wantEnabled:   false,
-			wantLifetime:  1,
-			wantDeleteAll: true,
-			wantJSON:      `{"enabled":false,"lifetimeDays":1}`,
+			name:               "explicit false at lower boundary 1 deletes rows for client grant",
+			body:               `{"enabled":false,"lifetimeDays":1}`,
+			wantEnabled:        false,
+			wantLifetime:       1,
+			wantDeleteAll:      true,
+			deleteCount:        2,
+			wantEffectEvent:    "remembered_browser_forgotten",
+			wantEffectReason:   "policy_disabled",
+			wantEffectCount:    2,
+			wantEffectActorSrc: "client",
+			wantJSON:           `{"enabled":false,"lifetimeDays":1}`,
 		},
 		{
-			name:          "explicit false with 30 days",
-			body:          `{"enabled":false,"lifetimeDays":30}`,
-			wantEnabled:   false,
-			wantLifetime:  30,
-			wantDeleteAll: true,
-			wantJSON:      `{"enabled":false,"lifetimeDays":30}`,
+			name:               "explicit false with 30 days deletes rows for user-bound administrator",
+			body:               `{"enabled":false,"lifetimeDays":30}`,
+			asAdminUser:        true,
+			wantEnabled:        false,
+			wantLifetime:       30,
+			wantDeleteAll:      true,
+			deleteCount:        5,
+			wantEffectEvent:    "remembered_browser_forgotten",
+			wantEffectReason:   "policy_disabled",
+			wantEffectCount:    5,
+			wantEffectActorSrc: "administrator",
+			wantJSON:           `{"enabled":false,"lifetimeDays":30}`,
 		},
 		{
-			name:          "explicit false at upper boundary 90",
+			name:          "explicit false at upper boundary 90 deleting zero rows emits only settings event",
 			body:          `{"enabled":false,"lifetimeDays":90}`,
 			wantEnabled:   false,
 			wantLifetime:  90,
 			wantDeleteAll: true,
+			deleteCount:   0,
 			wantJSON:      `{"enabled":false,"lifetimeDays":90}`,
 		},
 		{
@@ -162,13 +226,17 @@ func TestSettingsRememberBrowserPut_SavesBoundariesExplicitFalseAndUnchanged(t *
 				Run(func(args mock.Arguments) { saved = *args.Get(2).(*record.Settings) }).
 				Return(nil).Once()
 			if tc.wantDeleteAll {
-				database.EXPECT().DeleteAllRememberedBrowsers(mock.Anything, settingsSaveTx).Return(int64(2), nil).Once()
+				database.EXPECT().DeleteAllRememberedBrowsers(mock.Anything, settingsSaveTx).Return(tc.deleteCount, nil).Once()
 			}
 			if tc.wantCapDays > 0 {
-				database.EXPECT().CapRememberedBrowserExpiries(mock.Anything, settingsSaveTx, tc.wantCapDays).Return(int64(1), nil).Once()
+				database.EXPECT().CapRememberedBrowserExpiries(mock.Anything, settingsSaveTx, tc.wantCapDays).Return(tc.capCount, nil).Once()
+			}
+			wantCaller := grantCaller
+			if tc.asAdminUser {
+				wantCaller = "admin-user-subject"
 			}
 			auditLogger.On("Log", mock.Anything, audit.EventUpdatedRememberBrowserSettings, map[string]interface{}{
-				"logged_in_user": grantCaller,
+				"logged_in_user": wantCaller,
 				"old": map[string]interface{}{
 					"enabled":       true,
 					"lifetime_days": 30,
@@ -178,14 +246,29 @@ func TestSettingsRememberBrowserPut_SavesBoundariesExplicitFalseAndUnchanged(t *
 					"lifetime_days": tc.wantLifetime,
 				},
 			}).Return().Once()
+			wantCalls := 1
+			if tc.wantEffectEvent != "" {
+				wantCalls = 2
+				auditLogger.On("Log", mock.Anything, tc.wantEffectEvent, map[string]interface{}{
+					"logged_in_user": wantCaller,
+					"actor_source":   tc.wantEffectActorSrc,
+					"reason":         tc.wantEffectReason,
+					"affected_count": tc.wantEffectCount,
+				}).Return().Once()
+			}
 
-			rr := serveRememberBrowserPut(database, auditLogger, tc.body)
+			var rr *httptest.ResponseRecorder
+			if tc.asAdminUser {
+				rr = serveRememberBrowserPutAsAdminUser(database, auditLogger, tc.body)
+			} else {
+				rr = serveRememberBrowserPut(database, auditLogger, tc.body)
+			}
 
 			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 			assert.Equal(t, tc.wantEnabled, saved.RememberBrowserEnabled)
 			assert.Equal(t, tc.wantLifetime, saved.RememberBrowserLifetimeDays)
 			assert.JSONEq(t, tc.wantJSON, rr.Body.String())
-			auditLogger.AssertNumberOfCalls(t, "Log", 1)
+			auditLogger.AssertNumberOfCalls(t, "Log", wantCalls)
 		})
 	}
 }
@@ -254,6 +337,62 @@ func TestSettingsRememberBrowserPut_PolicyTransitionErrorsFailWithoutAuditAndRer
 		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 		assert.JSONEq(t, `{"enabled":true,"lifetimeDays":14}`, rr.Body.String())
 		auditLogger.AssertNumberOfCalls(t, "Log", 1)
+	})
+
+	t.Run("deadlock retry publishes only the committing attempt's positive effect count", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		datamocks.ExpectRunInTransactionRerun(database, settingsSaveTx)
+		database.EXPECT().AcquireSettingsRow(mock.Anything, settingsSaveTx, int64(1)).Return(nil).Times(2)
+		database.EXPECT().GetSettingsByID(mock.Anything, settingsSaveTx, int64(1)).
+			RunAndReturn(func(context.Context, *sql.Tx, int64) (*record.Settings, error) {
+				return storedRememberBrowserSettings(), nil
+			}).Times(2)
+		database.On("UpdateSettings", mock.Anything, settingsSaveTx, mock.AnythingOfType("*record.Settings")).Return(nil).Times(2)
+		attempt := 0
+		database.EXPECT().DeleteAllRememberedBrowsers(mock.Anything, settingsSaveTx).
+			RunAndReturn(func(context.Context, *sql.Tx) (int64, error) {
+				attempt++
+				if attempt == 1 {
+					return 2, nil
+				}
+				return 4, nil
+			}).Times(2)
+		auditLogger.On("Log", mock.Anything, audit.EventUpdatedRememberBrowserSettings, map[string]interface{}{
+			"logged_in_user": "admin-user-subject",
+			"old": map[string]interface{}{
+				"enabled":       true,
+				"lifetime_days": 30,
+			},
+			"new": map[string]interface{}{
+				"enabled":       false,
+				"lifetime_days": 30,
+			},
+		}).Return().Once()
+		auditLogger.On("Log", mock.Anything, "remembered_browser_forgotten", map[string]interface{}{
+			"logged_in_user": "admin-user-subject",
+			"actor_source":   "administrator",
+			"reason":         "policy_disabled",
+			"affected_count": int64(4),
+		}).Return().Once()
+
+		rr := serveRememberBrowserPutAsAdminUser(database, auditLogger, `{"enabled":false,"lifetimeDays":30}`)
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		assert.JSONEq(t, `{"enabled":false,"lifetimeDays":30}`, rr.Body.String())
+		auditLogger.AssertNumberOfCalls(t, "Log", 2)
+	})
+
+	t.Run("uncertain commit answers 500 and emits no settings or policy effect audit event", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		database.On("RunInTransaction", mock.Anything, mock.AnythingOfType("func(*sql.Tx) error")).
+			Return(errors.New("commit outcome unknown")).Once()
+
+		rr := serveRememberBrowserPut(database, auditLogger, `{"enabled":false,"lifetimeDays":30}`)
+
+		assert.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 	})
 }
 

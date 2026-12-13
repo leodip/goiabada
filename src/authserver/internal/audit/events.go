@@ -288,8 +288,35 @@ const (
 	EventUpdatedNewUserDefaults         = "updated_new_user_defaults"
 	EventUpdatedSessionsSettings        = "updated_sessions_settings"
 	EventUpdatedRememberBrowserSettings = "updated_remember_browser_settings"
-	EventUpdatedTokensSettings          = "updated_tokens_settings"
-	EventUpdatedTurnstileSettings       = "updated_turnstile_settings"
+	// Remembered-browser lifecycle and policy effect events (#1170 decisions 5 and 12, #1172
+	// decision 9). Never carry management IDs, display labels, session identifiers, cookies,
+	// digests, or raw user agents. Every entry carries reason, a positive affected_count, and
+	// actor_source, plus user_id for owner-scoped events, logged_in_user for API callers, client_id
+	// for sign-in events, and command for operator recovery.
+	//
+	// EventRememberedBrowserCreated records a remembered browser minted by an explicit opt-in
+	// sign-in after both the binding transaction committed and browser save and cookie publication
+	// succeeded (reason: opt_in, actor_source: sign_in, user_id, client_id, affected_count: 1).
+	// Creation stays free of cross-account links.
+	EventRememberedBrowserCreated = "remembered_browser_created"
+	// EventRememberedBrowserUsed records a confirmed new TOTP skip at sign-in after browser save
+	// succeeded, even if post-save last-use bookkeeping fails (reason: code_skipped, actor_source:
+	// sign_in, user_id, client_id, affected_count: 1). SSO reuse emits no event.
+	EventRememberedBrowserUsed = "remembered_browser_used"
+	// EventRememberedBrowserForgotten records committed removal of one or more remembered browsers:
+	// individually (forgotten), all for one owner (forgotten_all), globally on policy disable
+	// (policy_disabled, with no user_id), on sign-in replacement or cap eviction (replaced or
+	// evicted, standing even when browser save fails), or on user-wide security changes
+	// (password_change, password_reset, admin_password_set, account_disabled, recovery_command,
+	// authenticator_removed, account_deleted, or user_revoked). Only a cross-account replacement
+	// may carry initiating_user_id in details, which both personal-data downloads strip.
+	EventRememberedBrowserForgotten = "remembered_browser_forgotten"
+	// EventRememberedBrowserExpiryShortened records a committed global remembered-browser lifetime
+	// shortening that capped at least one row's deadline (reason: policy_shortened, positive
+	// affected_count, actor_source, logged_in_user, with no user_id).
+	EventRememberedBrowserExpiryShortened = "remembered_browser_expiry_shortened"
+	EventUpdatedTokensSettings            = "updated_tokens_settings"
+	EventUpdatedTurnstileSettings         = "updated_turnstile_settings"
 	// The brands (#810 decision 5), written by the admin API after each committed change, every
 	// row with brand_id, brand_name and logged_in_user. updated_brand adds the appearance and the
 	// theme it saved. updated_default_brand names the new default as brand_id and brand_name and
@@ -852,6 +879,52 @@ const (
 	RateLimitExceededLimiterFull = "limiter_full"
 )
 
+// The actor_source field of remembered-browser audit events (#1170 decision 12). Stored data like
+// the event names: consumers filter on these exact strings, so values here cannot change.
+const (
+	// RememberedBrowserActorSourceSelf identifies a user-bound Account API action.
+	RememberedBrowserActorSourceSelf = "self"
+	// RememberedBrowserActorSourceAdministrator identifies a user-bound Admin API action, even
+	// when the administrator acts on their own account.
+	RememberedBrowserActorSourceAdministrator = "administrator"
+	// RememberedBrowserActorSourceClient identifies a machine grant (client credentials token).
+	RememberedBrowserActorSourceClient = "client"
+	// RememberedBrowserActorSourceRecoveryCommand identifies the `recover` CLI subcommand.
+	RememberedBrowserActorSourceRecoveryCommand = "recovery_command"
+	// RememberedBrowserActorSourcePasswordReset identifies a tokenless password reset flow.
+	RememberedBrowserActorSourcePasswordReset = "password_reset"
+	// RememberedBrowserActorSourceSignIn identifies a browser sign-in flow, including opt-in
+	// creation, new skip use, replacement, and cap eviction.
+	RememberedBrowserActorSourceSignIn = "sign_in"
+)
+
+// The reason field of remembered-browser audit events (#1170 decisions 5 and 12, #1172 decision 9).
+// Stored data like the event names: consumers filter on these exact strings, so values here cannot
+// change.
+const (
+	// RememberedBrowserReasonOptIn is the reason for EventRememberedBrowserCreated.
+	RememberedBrowserReasonOptIn = "opt_in"
+	// RememberedBrowserReasonCodeSkipped is the reason for EventRememberedBrowserUsed.
+	RememberedBrowserReasonCodeSkipped = "code_skipped"
+	// RememberedBrowserReasonPolicyShortened is the reason for EventRememberedBrowserExpiryShortened.
+	RememberedBrowserReasonPolicyShortened = "policy_shortened"
+
+	// Reasons for EventRememberedBrowserForgotten:
+	RememberedBrowserReasonForgotten            = "forgotten"
+	RememberedBrowserReasonForgottenAll         = "forgotten_all"
+	RememberedBrowserReasonReplaced             = "replaced"
+	RememberedBrowserReasonEvicted              = "evicted"
+	RememberedBrowserReasonPolicyDisabled       = "policy_disabled"
+	RememberedBrowserReasonPasswordChange       = "password_change"
+	RememberedBrowserReasonPasswordReset        = "password_reset"
+	RememberedBrowserReasonAdminPasswordSet     = "admin_password_set"
+	RememberedBrowserReasonAccountDisabled      = "account_disabled"
+	RememberedBrowserReasonRecoveryCommand      = "recovery_command"
+	RememberedBrowserReasonAuthenticatorRemoved = "authenticator_removed"
+	RememberedBrowserReasonAccountDeleted       = "account_deleted"
+	RememberedBrowserReasonUserRevoked          = "user_revoked"
+)
+
 // EventTypes returns the canonical list of audit event names, which the admin console's
 // filter dropdown is built from. It returns a copy, so a caller changing the slice it got changes
 // no later answer (#433).
@@ -949,6 +1022,10 @@ var auditEventTypes = []string{
 	EventRedemptionRefusedRedirectURI,
 	EventReencryptedStoredSecrets,
 	EventRefreshTokenReplayDetected,
+	EventRememberedBrowserCreated,
+	EventRememberedBrowserExpiryShortened,
+	EventRememberedBrowserForgotten,
+	EventRememberedBrowserUsed,
 	EventRequestedOwnEmailChange,
 	EventRequestedPasswordReset,
 	EventRequestedRegistration,

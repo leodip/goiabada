@@ -237,20 +237,33 @@ func TestRender_EveryValueAConsolePageShowsOrTakesIsMarkedByItsDirection(t *test
 				shownLike: []string{`<td class="sm:whitespace-nowrap" data-label="[^"]+"><bdi dir="ltr">[^<]+</bdi></td>`},
 			}},
 		{"the sessions page", "/account/sessions", "/layouts/menu_layout.html", "/account_user_sessions.html",
-			map[string]interface{}{"sessions": []render.SessionInfo{{
-				UserSessionID: 1, Started: &started, LastAccessed: &started, IPAddress: "203.0.113.7",
-				DeviceName: "Chrome 120", DeviceType: "Desktop", DeviceOS: "Linux", UserAgent: "Mozilla/5.0",
-				ClientNames: []render.ClientName{{Name: "Shop App"}},
-			}}},
+			map[string]interface{}{
+				"sessions": []render.SessionInfo{{
+					UserSessionID: 1, Started: &started, LastAccessed: &started, IPAddress: "203.0.113.7",
+					DeviceName: "Chrome 120", DeviceType: "Desktop", DeviceOS: "Linux", UserAgent: "Mozilla/5.0",
+					ClientNames: []render.ClientName{{Name: "Shop App"}},
+				}},
+				"rememberedBrowsers": []render.RememberedBrowserInfo{{
+					ManagementID: "0123456789abcdef0123456789abcdef",
+					BrowserName:  "Chrome 131",
+					BrowserOS:    "macOS",
+					CreatedAt:    started,
+					LastUsedAt:   &started,
+					ExpiresAt:    started.Add(24 * time.Hour),
+				}},
+			},
 			nil,
 			valueMarks{
 				shown: []string{
-					`<bdi>Chrome 120 Desktop Linux</bdi>`,
 					`<li><bdi>Shop App</bdi></li>`,
+					`<bdi>Chrome 131</bdi>`,
+					`<span class="cell-secondary"><bdi>macOS</bdi></span>`,
 				},
 				shownLike: []string{
+					`<bdi(?: dir="rtl")?>[^<]*Chrome 120[^<]*Linux[^<]*</bdi>`,
 					`<td class="cell-mono" data-label="[^"]+"><bdi dir="ltr">203.0.113.7</bdi></td>`,
 					`<td data-label="[^"]+"><bdi dir="ltr">[^<]+</bdi><span class="cell-secondary cell-since">`,
+					`<td class="sm:whitespace-nowrap" data-label="[^"]+"><bdi dir="ltr">[^<]+</bdi></td>`,
 				},
 			}},
 	} {
@@ -469,13 +482,20 @@ func TestRender_TheProfileAndPhoneOptionsIsolateTheirIdentifiers(t *testing.T) {
 	assert.NotContains(t, ltrProfile, consoleLRI)
 }
 
-// The sessions page's device tooltip holds the raw user agent, isolated in a right-to-left page.
+// The sessions page's device tooltip holds the raw user agent, isolated in a right-to-left page,
+// and its device cell isolates raw browser and OS names around the localized Arabic category.
 func TestRender_TheSessionsTooltipIsolatesTheUserAgent(t *testing.T) {
 	bind := func() map[string]interface{} {
-		return map[string]interface{}{"sessions": []render.SessionInfo{{UserSessionID: 1, DeviceName: "Chrome 120", UserAgent: "Mozilla/5.0 (X11)"}}}
+		return map[string]interface{}{"sessions": []render.SessionInfo{{
+			UserSessionID: 1, DeviceName: "Chrome 120", DeviceType: "Desktop", DeviceOS: "Linux (x64)",
+			UserAgent: "Mozilla/5.0 (X11)",
+		}}}
 	}
 	rtl := drawConsoleValues(t, inLanguage("ar"), "/account/sessions", "/layouts/menu_layout.html", "/account_user_sessions.html", bind(), nil, acmeSettings(nil))
 	assert.Contains(t, rtl, `title="`+consoleLRI+`Mozilla/5.0 (X11)`+consolePDI+`"`)
+	assert.Contains(t, rtl, `<bdi dir="rtl">`+consoleLRI+`Chrome 120`+consolePDI+` سطح المكتب `+consoleLRI+`Linux (x64)`+consolePDI+`</bdi>`)
 	ltr := drawConsoleValues(t, inLanguage("en"), "/account/sessions", "/layouts/menu_layout.html", "/account_user_sessions.html", bind(), nil, acmeSettings(nil))
 	assert.Contains(t, ltr, `title="Mozilla/5.0 (X11)"`)
+	assert.Contains(t, ltr, `<bdi>Chrome 120 Desktop Linux (x64)</bdi>`)
+	assert.NotContains(t, ltr, consoleLRI)
 }

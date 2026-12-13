@@ -9,7 +9,9 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/errcode"
 
 	"github.com/leodip/goiabada/authserver/internal/apiresponse"
+	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/data"
+	"github.com/leodip/goiabada/authserver/internal/liveness"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
@@ -232,6 +234,19 @@ func refusalAt(refusal *i18n.LocalizedError, tokens ...string) error {
 func callerSubject(r *http.Request) string {
 	subject, _ := reqctx.ValidatedSubject(r.Context())
 	return subject
+}
+
+// adminActorSource returns the remembered-browser audit actor_source for an Admin API request
+// (#1170 decision 12): "administrator" for a user-bound token (even when acting on oneself) and
+// "client" for a machine grant (client credentials token).
+func adminActorSource(r *http.Request) string {
+	if _, hasActingUser := reqctx.ActingUserIDFrom(r.Context()); hasActingUser {
+		return audit.RememberedBrowserActorSourceAdministrator
+	}
+	if token, ok := reqctx.ValidatedTokenFrom(r.Context()); ok && liveness.IsUserBoundToken(token) {
+		return audit.RememberedBrowserActorSourceAdministrator
+	}
+	return audit.RememberedBrowserActorSourceClient
 }
 
 // accountCaller is the validated access token of an account API request and its subject, the

@@ -25,6 +25,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/revocation"
 	"github.com/leodip/goiabada/authserver/internal/usercreation"
@@ -257,13 +258,20 @@ func HandleUserPasswordPut(
 			loggedInUser = jwtToken.StringClaim("sub")
 		}
 
-		// Both events, after commit. The pre-existing one is unchanged (decision 7).
+		// Emit the post-commit audit events. The pre-existing one is unchanged (decision 7).
 		auditLogger.Log(r.Context(), audit.EventUpdatedUserAuthentication, map[string]interface{}{
 			"user_id":        user.ID,
 			"logged_in_user": loggedInUser,
 		})
 		revocation.LogRevokedUserAuthState(r.Context(), auditLogger, user.ID,
 			revocation.ReasonAdminPasswordSet, loggedInUser, result)
+		rememberedbrowser.LogOwnerForgotten(r.Context(), auditLogger, rememberedbrowser.OwnerForgottenAudit{
+			UserID:        user.ID,
+			Reason:        audit.RememberedBrowserReasonAdminPasswordSet,
+			AffectedCount: result.ForgottenRememberedBrowserCount,
+			ActorSource:   adminActorSource(r),
+			LoggedInUser:  loggedInUser,
+		})
 		logoutTokens.Send(r.Context(), settings.Issuer, result.LogoutDeliveries)
 
 		// Get the updated user to return
@@ -348,20 +356,19 @@ func HandleUserOTPPut(
 		}
 		holdsManage := callerHoldsManage(r)
 
-		// Disable OTP. Clearing the secret, turning otp_enabled off and resetting the
-		// consumed-step marker are one atomic operation, shared with the account API's disable
-		// branch (#111 decisions 4 and 13); otpcredential.Remove carries the reasoning.
-		// For callers below authserver:manage, the removal runs in a transaction taking
-		// AcquireManagePermissionRow first, then GetUserByIDForUpdate, and re-checking the target
-		// ceiling before RemoveTx writes (#1116 decision 15).
-		var current *record.User
-		var removed bool
+		// Disable OTP. Clearing the secret, turning otp_enabled off, resetting the consumed-step
+		// marker, deleting recovery codes, advancing otp_config_generation, purging remembered
+		// browsers, and lowering sessions are one atomic operation, shared with the account API's
+		// disable branch (#111 decisions 4 and 13, #1170 decision 4); otpcredential.Remove carries
+		// the reasoning. For callers below authserver:manage, the removal runs in a transaction
+		// taking AcquireManagePermissionRow first, then GetUserByIDForUpdate, and re-checking the
+		// target ceiling before RemoveTx writes (#1116 decision 15).
+		var removed otpcredential.RemoveResult
 		if holdsManage {
-			current, removed, err = otpcredential.Remove(r.Context(), database, user)
+			removed, err = otpcredential.Remove(r.Context(), database, user)
 		} else {
 			err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
-				current = nil
-				removed = false
+				removed = otpcredential.RemoveResult{}
 				if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
 					return errs.Wrap(lockErr, "unable to take the administrators' lock")
 				}
@@ -375,14 +382,17 @@ func HandleUserOTPPut(
 				if ceilingErr := checkUserTargetCeilingTx(r.Context(), database, tx, user.ID); ceilingErr != nil {
 					return ceilingErr
 				}
-				var writeErr error
-				removed, writeErr = otpcredential.RemoveTx(r.Context(), database, tx, user)
-				if writeErr != nil || !removed {
+				writeResult, writeErr := otpcredential.RemoveTx(r.Context(), database, tx, user)
+				if writeErr != nil || !writeResult.Removed {
 					return writeErr
 				}
-				current = locked
+				writeResult.Current = locked
+				removed = writeResult
 				return nil
 			})
+			if err != nil {
+				removed = otpcredential.RemoveResult{}
+			}
 		}
 		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
 			return
@@ -391,7 +401,7 @@ func HandleUserOTPPut(
 			writeInternalServerError(w, r, err)
 			return
 		}
-		if !removed {
+		if !removed.Removed {
 			// The authenticator is no longer as this request read it, or the user is gone: answered
 			// from a re-read, with nothing written and nothing audited (#471 decision 2).
 			writeLostOTPChange(w, r, database, user.ID, false)
@@ -403,12 +413,20 @@ func HandleUserOTPPut(
 		// removal has committed, so a failed read for the response below loses no notice (#724).
 		// It goes to the user's row as the removal's transaction read it under its lock. A removal
 		// refused or lost to a concurrent change above returned before this, and tells nobody.
-		defer notifier.Send(r, accountnotice.OTPDisabledByAdministrator, accountnotice.To(current))
+		defer notifier.Send(r, accountnotice.OTPDisabledByAdministrator, accountnotice.To(removed.Current))
 
-		// Log audit event
+		// Log audit events
+		loggedInUser := callerSubject(r)
 		auditLogger.Log(r.Context(), audit.EventDisabledOTP, map[string]interface{}{
 			"user_id":        user.ID,
-			"logged_in_user": callerSubject(r),
+			"logged_in_user": loggedInUser,
+		})
+		rememberedbrowser.LogOwnerForgotten(r.Context(), auditLogger, rememberedbrowser.OwnerForgottenAudit{
+			UserID:        user.ID,
+			Reason:        audit.RememberedBrowserReasonAuthenticatorRemoved,
+			AffectedCount: removed.ForgottenRememberedBrowserCount,
+			ActorSource:   adminActorSource(r),
+			LoggedInUser:  loggedInUser,
 		})
 
 		// Get the updated user to return
@@ -917,6 +935,13 @@ func HandleUserEnabledPut(
 		if transitioned {
 			revocation.LogRevokedUserAuthState(r.Context(), auditLogger, userID,
 				revocation.ReasonAccountDisabled, loggedInUser, result)
+			rememberedbrowser.LogOwnerForgotten(r.Context(), auditLogger, rememberedbrowser.OwnerForgottenAudit{
+				UserID:        userID,
+				Reason:        audit.RememberedBrowserReasonAccountDisabled,
+				AffectedCount: result.ForgottenRememberedBrowserCount,
+				ActorSource:   adminActorSource(r),
+				LoggedInUser:  loggedInUser,
+			})
 			logoutTokens.Send(r.Context(), settings.Issuer, result.LogoutDeliveries)
 		}
 
@@ -999,16 +1024,22 @@ func HandleUserDelete(
 		//
 		// The user's row is read under its lock after the administrators' lock, the order the
 		// user's own deletion takes them in, for the notice below: it goes to the address the row
-		// had when the deletion committed (#783 decision 10). The deletion ends every session of the
-		// user, so every app that knew the user is told (#784 decision 3): the apps are read under
-		// the user's row, as a credential change takes it before the sessions' rows, and before the
-		// deletion's cascade takes the sessions and grants they are read from. Safe to rerun: deleted
-		// and deliveries are the committing attempt's.
+		// had when the deletion committed (#783 decision 10). Before reading sessions and deleting
+		// the user, the transaction purges the owner's remembered browsers (active and stale alike)
+		// under the held owner row lock so the actual removed count is captured before DeleteUser's
+		// cascade and rolls back atomically on any refusal or fault (#1170 decisions 4 and 12). The
+		// deletion ends every session of the user, so every app that knew the user is told (#784
+		// decision 3): the apps are read under the user's row, as a credential change takes it
+		// before the sessions' rows, and before the deletion's cascade takes the sessions and grants
+		// they are read from. Safe to rerun: deleted, deliveries, and forgottenRememberedBrowsers
+		// are the committing attempt's.
 		var deleted *record.User
 		var deliveries []backchannel.Delivery
+		var forgottenRememberedBrowsers int64
 		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
 			deleted = nil
 			deliveries = nil
+			forgottenRememberedBrowsers = 0
 			administrators, lockErr := lockAdministrators(r.Context(), database, tx)
 			if lockErr != nil {
 				return lockErr
@@ -1033,6 +1064,10 @@ func HandleUserDelete(
 					return decideErr
 				}
 			}
+			forgotten, purgeErr := database.DeleteRememberedBrowsersByUserID(r.Context(), tx, userID)
+			if purgeErr != nil {
+				return errs.Wrap(purgeErr, "unable to purge remembered browsers before user deletion")
+			}
 			told, collectErr := revocation.UserWideDeliveries(r.Context(), database, tx, userID, locked.Subject,
 				sessionLive(settings))
 			if collectErr != nil {
@@ -1048,6 +1083,7 @@ func HandleUserDelete(
 			}
 			deleted = locked
 			deliveries = told
+			forgottenRememberedBrowsers = forgotten
 			return nil
 		})
 		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
@@ -1085,6 +1121,13 @@ func HandleUserDelete(
 		auditLogger.Log(r.Context(), audit.EventDeletedUser, map[string]interface{}{
 			"user_id":        userID,
 			"logged_in_user": loggedInUser,
+		})
+		rememberedbrowser.LogOwnerForgotten(r.Context(), auditLogger, rememberedbrowser.OwnerForgottenAudit{
+			UserID:        userID,
+			Reason:        audit.RememberedBrowserReasonAccountDeleted,
+			AffectedCount: forgottenRememberedBrowsers,
+			ActorSource:   adminActorSource(r),
+			LoggedInUser:  loggedInUser,
 		})
 		logoutTokens.Send(r.Context(), settings.Issuer, deliveries)
 

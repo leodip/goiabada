@@ -560,13 +560,13 @@ func TestJapanese_ColonEndedLabelsLeaveNoGapAfterColon(t *testing.T) {
 	t.Run("account data included label", func(t *testing.T) {
 		out := renderMenuPageIn(t, "/account_data.html", map[string]interface{}{}, "ja", true)
 		assert.Contains(t, out,
-			`<p><strong>含まれるもの：</strong>プロフィールと連絡先。グループと権限、およびアプリケーションに提供できる属性。アプリケーションに与えた同意。セッション。アカウントに引き続きアクセスできるアプリケーション（ログイン時の IP アドレスとブラウザーを含む）。同意した法的文書。プロフィール画像。アカウントに関する監査ログのエントリー。管理者が行った変更は、管理者の名前を伏せてその旨が記載されます。</p>`)
+			`<p><strong>含まれるもの：</strong>プロフィールと連絡先。グループと権限、およびアプリケーションに提供できる属性。アプリケーションに与えた同意。セッション。記憶されたブラウザー。アカウントに引き続きアクセスできるアプリケーション（ログイン時の IP アドレスとブラウザーを含む）。同意した法的文書。プロフィール画像。アカウントに関する監査ログのエントリー。管理者が行った変更は、管理者の名前を伏せてその旨が記載されます。</p>`)
 	})
 
 	t.Run("account delete deleted and kept labels", func(t *testing.T) {
 		out := renderMenuPageIn(t, "/account_delete.html", map[string]interface{}{}, "ja", true)
 		assert.Contains(t, out,
-			`<p><strong>削除されるもの：</strong>プロフィール、メールアドレス、電話番号、住所。パスワード、認証アプリの設定、リカバリーコード。プロフィール画像。グループ、権限、属性。アプリケーションに与えた同意。セッション（すべての場所でログアウトされ、アプリケーションはアカウントにアクセスできなくなります）。</p>`)
+			`<p><strong>削除されるもの：</strong>プロフィール、メールアドレス、電話番号、住所。パスワード、認証アプリの設定、リカバリーコード。プロフィール画像。グループ、権限、属性。アプリケーションに与えた同意。記憶されたブラウザー。セッション（すべての場所でログアウトされ、アプリケーションはアカウントにアクセスできなくなります）。</p>`)
 		assert.Contains(t, out,
 			`<p><strong>削除されないもの：</strong>アカウントに関する監査ログのエントリー（メールアドレスではなく ID でアカウントを示し、組織の保持期間が過ぎると削除されます）。サーバーログ（IP アドレスが含まれる場合があります）。本日より前に作成されたバックアップ（置き換えられるまで）。アプリケーションがすでに受け取ったあなたの情報（名前やメールアドレスなど）。保持している情報の削除は、各アプリケーションに依頼してください。</p>`)
 	})
@@ -634,9 +634,9 @@ func TestJapanese_ScreenReaderButtonNamesUseIdeographicComma(t *testing.T) {
 		}, "ja", true)
 
 		assert.Contains(t, out, `data-dialog="endCurrentSession"`)
-		assert.Contains(t, out, `>セッションを終了<span class="sr-only"> alice@example.com、Firefox Desktop Linux</span></button>`)
+		assert.Contains(t, out, `>セッションを終了<span class="sr-only"> alice@example.com、Firefox デスクトップ Linux</span></button>`)
 		assert.Contains(t, out, `data-dialog="endSession"`)
-		assert.Contains(t, out, `>セッションを終了<span class="sr-only"> bob@example.com、Safari Mobile iOS</span></button>`)
+		assert.Contains(t, out, `>セッションを終了<span class="sr-only"> bob@example.com、Safari モバイル iOS</span></button>`)
 	})
 
 	t.Run("user legal documents view text link", func(t *testing.T) {

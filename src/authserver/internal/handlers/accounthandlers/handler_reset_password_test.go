@@ -1317,6 +1317,8 @@ func TestHandleResetPasswordPost_TransactionFailureHandling(t *testing.T) {
 			arrange: func(database *datamocks.Database) {
 				database.On("IncrementUserAuthStateGeneration", mock.Anything, revokeTx, int64(1)).
 					Return(int64(4), nil).Once()
+				database.On("DeleteRememberedBrowsersByUserID", mock.Anything, revokeTx, int64(1)).
+					Return(int64(0), nil).Once()
 				database.On("GetUserSessionsByUserID", mock.Anything, revokeTx, int64(1)).
 					Return([]record.UserSession{}, nil).Once()
 				database.On("GetRefreshTokensByUserID", mock.Anything, revokeTx, int64(1)).
@@ -1332,6 +1334,8 @@ func TestHandleResetPasswordPost_TransactionFailureHandling(t *testing.T) {
 				second := &record.RefreshToken{ID: 2, RefreshTokenJTI: "rt-2"}
 				database.On("IncrementUserAuthStateGeneration", mock.Anything, revokeTx, int64(1)).
 					Return(int64(4), nil).Once()
+				database.On("DeleteRememberedBrowsersByUserID", mock.Anything, revokeTx, int64(1)).
+					Return(int64(0), nil).Once()
 				database.On("GetUserSessionsByUserID", mock.Anything, revokeTx, int64(1)).
 					Return([]record.UserSession{}, nil).Once()
 				database.On("GetRefreshTokensByUserID", mock.Anything, revokeTx, int64(1)).
@@ -1350,6 +1354,8 @@ func TestHandleResetPasswordPost_TransactionFailureHandling(t *testing.T) {
 			arrange: func(database *datamocks.Database) {
 				database.On("IncrementUserAuthStateGeneration", mock.Anything, revokeTx, int64(1)).
 					Return(int64(4), nil).Once()
+				database.On("DeleteRememberedBrowsersByUserID", mock.Anything, revokeTx, int64(1)).
+					Return(int64(2), nil).Once()
 				database.On("GetUserSessionsByUserID", mock.Anything, revokeTx, int64(1)).
 					Return([]record.UserSession{}, nil).Once()
 				database.On("GetRefreshTokensByUserID", mock.Anything, revokeTx, int64(1)).
@@ -1998,4 +2004,138 @@ type recordingLogoutTokens struct {
 
 func (r *recordingLogoutTokens) Send(_ context.Context, _ string, deliveries []backchannel.Delivery) {
 	r.sent = append(r.sent, deliveries)
+}
+
+func TestHandleResetPasswordPost_RememberedBrowserPurgeAndAudit(t *testing.T) {
+	const codeHash = "the-code-hash"
+	const newPassword = "Str0ngP4ss!"
+
+	t.Run("positive purged count emits one tokenless password_reset summary", func(t *testing.T) {
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		database := datamocks.NewDatabase(t)
+		passwordValidator := accounthandlersmocks.NewPasswordValidator(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		store := newMarkerTestStore()
+
+		user := &record.User{ID: 1, Enabled: true, Email: "test@example.com", Username: "janedoe", EmailVerified: true, PasswordHash: "old"}
+		passwordValidator.On("ValidatePassword", resetPasswordSettings.PasswordPolicy, newPassword, mock.Anything).Return(nil).Once()
+		database.On("GetUserByForgotPasswordCodeHash", mock.Anything, (*sql.Tx)(nil), codeHash).Return(user, nil).Once()
+		datamocks.ExpectRunInTransaction(database, revokeTx)
+		stubResetRowRead(database, 1, true)
+		database.On("TryConsumeForgotPasswordCode", mock.Anything, revokeTx, int64(1), codeHash, mock.Anything).Return(true, nil).Once()
+		database.On("IncrementUserAuthStateGeneration", mock.Anything, revokeTx, int64(1)).Return(int64(4), nil).Once()
+		database.On("DeleteRememberedBrowsersByUserID", mock.Anything, revokeTx, int64(1)).Return(int64(3), nil).Once()
+		database.On("GetUserSessionsByUserID", mock.Anything, revokeTx, int64(1)).Return([]record.UserSession{}, nil).Once()
+		database.On("GetRefreshTokensByUserID", mock.Anything, revokeTx, int64(1)).Return([]*record.RefreshToken{}, nil).Once()
+		database.On("PromoteRefreshTokenGenerations", mock.Anything, revokeTx, []int64{}, int64(4)).Return(nil).Once()
+
+		auditLogger.On("Log", mock.Anything, audit.EventRevokedUserAuthState, mock.Anything).Return().Once()
+		var forgottenDetails map[string]interface{}
+		auditLogger.On("Log", mock.Anything, audit.EventRememberedBrowserForgotten, mock.Anything).
+			Run(func(args mock.Arguments) { forgottenDetails = args.Get(2).(map[string]interface{}) }).Return().Once()
+
+		pageRenderer.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/auth_layout.html", "/reset_password.html", mock.Anything).Return(nil).Once()
+
+		handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, testAdminConsoleBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
+		rr := httptest.NewRecorder()
+		req := postWithMarker(t, store, newPassword, newPassword, emaillinks.LinkMarkerFlowResetPassword, 1, codeHash)
+		handler.ServeHTTP(rr, req)
+
+		database.AssertExpectations(t)
+		auditLogger.AssertExpectations(t)
+		assert.Equal(t, map[string]interface{}{
+			"user_id":        int64(1),
+			"reason":         audit.RememberedBrowserReasonPasswordReset,
+			"affected_count": int64(3),
+			"actor_source":   audit.RememberedBrowserActorSourcePasswordReset,
+		}, forgottenDetails)
+	})
+
+	t.Run("zero purged count emits no remembered_browser_forgotten event", func(t *testing.T) {
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		database := datamocks.NewDatabase(t)
+		passwordValidator := accounthandlersmocks.NewPasswordValidator(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		store := newMarkerTestStore()
+
+		user := &record.User{ID: 1, Enabled: true, Email: "test@example.com", Username: "janedoe", EmailVerified: true, PasswordHash: "old"}
+		passwordValidator.On("ValidatePassword", resetPasswordSettings.PasswordPolicy, newPassword, mock.Anything).Return(nil).Once()
+		database.On("GetUserByForgotPasswordCodeHash", mock.Anything, (*sql.Tx)(nil), codeHash).Return(user, nil).Once()
+		datamocks.ExpectRunInTransaction(database, revokeTx)
+		stubResetRowRead(database, 1, true)
+		database.On("TryConsumeForgotPasswordCode", mock.Anything, revokeTx, int64(1), codeHash, mock.Anything).Return(true, nil).Once()
+		database.On("IncrementUserAuthStateGeneration", mock.Anything, revokeTx, int64(1)).Return(int64(4), nil).Once()
+		database.On("DeleteRememberedBrowsersByUserID", mock.Anything, revokeTx, int64(1)).Return(int64(0), nil).Once()
+		database.On("GetUserSessionsByUserID", mock.Anything, revokeTx, int64(1)).Return([]record.UserSession{}, nil).Once()
+		database.On("GetRefreshTokensByUserID", mock.Anything, revokeTx, int64(1)).Return([]*record.RefreshToken{}, nil).Once()
+		database.On("PromoteRefreshTokenGenerations", mock.Anything, revokeTx, []int64{}, int64(4)).Return(nil).Once()
+
+		auditLogger.On("Log", mock.Anything, audit.EventRevokedUserAuthState, mock.Anything).Return().Once()
+		pageRenderer.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/auth_layout.html", "/reset_password.html", mock.Anything).Return(nil).Once()
+
+		handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, testAdminConsoleBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
+		rr := httptest.NewRecorder()
+		req := postWithMarker(t, store, newPassword, newPassword, emaillinks.LinkMarkerFlowResetPassword, 1, codeHash)
+		handler.ServeHTTP(rr, req)
+
+		database.AssertExpectations(t)
+		auditLogger.AssertExpectations(t)
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, audit.EventRememberedBrowserForgotten, mock.Anything)
+	})
+
+	t.Run("purge failure rolls back and emits no success audit", func(t *testing.T) {
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		database := datamocks.NewDatabase(t)
+		passwordValidator := accounthandlersmocks.NewPasswordValidator(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		store := newMarkerTestStore()
+		purgeErr := errors.New("purge failed")
+
+		user := &record.User{ID: 1, Enabled: true, Email: "test@example.com", Username: "janedoe", EmailVerified: true, PasswordHash: "old"}
+		passwordValidator.On("ValidatePassword", resetPasswordSettings.PasswordPolicy, newPassword, mock.Anything).Return(nil).Once()
+		database.On("GetUserByForgotPasswordCodeHash", mock.Anything, (*sql.Tx)(nil), codeHash).Return(user, nil).Once()
+		stub := datamocks.ExpectRunInTransaction(database, revokeTx)
+		stubResetRowRead(database, 1, true)
+		database.On("TryConsumeForgotPasswordCode", mock.Anything, revokeTx, int64(1), codeHash, mock.Anything).Return(true, nil).Once()
+		database.On("IncrementUserAuthStateGeneration", mock.Anything, revokeTx, int64(1)).Return(int64(4), nil).Once()
+		database.On("DeleteRememberedBrowsersByUserID", mock.Anything, revokeTx, int64(1)).Return(int64(0), purgeErr).Once()
+		pageRenderer.On("InternalServerError", mock.Anything, mock.Anything, mock.MatchedBy(func(err error) bool {
+			return errors.Is(err, purgeErr)
+		})).Return().Once()
+
+		handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, testAdminConsoleBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
+		rr := httptest.NewRecorder()
+		req := postWithMarker(t, store, newPassword, newPassword, emaillinks.LinkMarkerFlowResetPassword, 1, codeHash)
+		handler.ServeHTTP(rr, req)
+
+		require.ErrorIs(t, stub.BodyErr, purgeErr)
+		database.AssertExpectations(t)
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("lost claim does not purge remembered browsers", func(t *testing.T) {
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		database := datamocks.NewDatabase(t)
+		passwordValidator := accounthandlersmocks.NewPasswordValidator(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		store := newMarkerTestStore()
+
+		user := &record.User{ID: 1, Enabled: true, Email: "test@example.com", Username: "janedoe", EmailVerified: true, PasswordHash: "old"}
+		passwordValidator.On("ValidatePassword", resetPasswordSettings.PasswordPolicy, newPassword, mock.Anything).Return(nil).Once()
+		database.On("GetUserByForgotPasswordCodeHash", mock.Anything, (*sql.Tx)(nil), codeHash).Return(user, nil).Once()
+		stub := datamocks.ExpectRunInTransaction(database, revokeTx)
+		stubResetRowRead(database, 1, true)
+		database.On("TryConsumeForgotPasswordCode", mock.Anything, revokeTx, int64(1), codeHash, mock.Anything).Return(false, nil).Once()
+		auditLogger.On("Log", mock.Anything, audit.EventFailedResetPasswordCode, mock.Anything).Return().Once()
+		expectRenderedCodeInvalid(pageRenderer, http.StatusBadRequest)
+
+		handler := HandleResetPasswordPost(pageRenderer, store, heldCeremonies{}, database, passwordValidator, auditLogger, testBaseURL, testAdminConsoleBaseURL, heldResetNotifier(t, pageRenderer), &recordingLogoutTokens{})
+		rr := httptest.NewRecorder()
+		req := postWithMarker(t, store, newPassword, newPassword, emaillinks.LinkMarkerFlowResetPassword, 1, codeHash)
+		handler.ServeHTTP(rr, req)
+
+		require.ErrorIs(t, stub.BodyErr, errResetPasswordClaimLost)
+		database.AssertNotCalled(t, "DeleteRememberedBrowsersByUserID", mock.Anything, mock.Anything, mock.Anything)
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, audit.EventRememberedBrowserForgotten, mock.Anything)
+	})
 }

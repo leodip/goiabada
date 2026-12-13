@@ -208,7 +208,8 @@ func TestMigration000106_AddsPermissionsAndStandardRolesAndSkipsTakenRoles(t *te
 
 	migrateToHead000063(t, h)
 
-	// All 18 built-in permissions exist with the exact shared descriptions.
+	// All 18 built-in permissions exist with the exact shared descriptions at head (after
+	// 000106, 000109 and 000112).
 	perms, err := h.DB.GetPermissionsByResourceID(ctx, nil, authServerID)
 	require.NoError(t, err)
 	descriptions := make(map[string]string, len(perms))
@@ -218,7 +219,7 @@ func TestMigration000106_AddsPermissionsAndStandardRolesAndSkipsTakenRoles(t *te
 		permByID[p.ID] = p
 	}
 	assert.Equalf(t, authServerPermissionDescriptions, descriptions,
-		"000106 must add the eleven permissions with the shared descriptions on %s", dbType())
+		"migrating through 000106 to head must end with the shared built-in descriptions on %s", dbType())
 
 	// Pre-existing role received no administrative permission and kept its holder.
 	takenPerms, err := h.DB.GetRolePermissionsByRoleID(ctx, nil, takenRoleID)
@@ -384,7 +385,8 @@ func TestMigration000106_RenamesCollidingPermissionsAndClearsArtifacts(t *testin
 	require.NoError(t, err)
 	assert.Equal(t, []string{"authserver:read-users-custom"}, clientScopes)
 
-	// 3. New built-in permissions exist.
+	// 3. New built-in permissions exist with the exact shared descriptions at head (after
+	// 000106, 000109 and 000112).
 	authPerms, err := h.DB.GetPermissionsByResourceID(ctx, nil, authServerID)
 	require.NoError(t, err)
 	authPermDesc := make(map[string]string, len(authPerms))

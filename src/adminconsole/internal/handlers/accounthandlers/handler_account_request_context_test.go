@@ -135,6 +135,19 @@ func (s *ctxRecordingAPIClient) DeleteAccountSession(ctx context.Context, _ stri
 	return s.record(ctx)
 }
 
+func (s *ctxRecordingAPIClient) GetAccountRememberedBrowsers(ctx context.Context, _ string) ([]api.RememberedBrowserResponse, error) {
+	s.seen = append(s.seen, ctx)
+	return []api.RememberedBrowserResponse{}, nil
+}
+
+func (s *ctxRecordingAPIClient) ForgetAccountRememberedBrowser(ctx context.Context, _ string, _ string) error {
+	return s.record(ctx)
+}
+
+func (s *ctxRecordingAPIClient) ForgetAllAccountRememberedBrowsers(ctx context.Context, _ string) error {
+	return s.record(ctx)
+}
+
 // accountAPI is the union of the ports the account handlers declare. The recording fake above
 // satisfies it, and so does the real *apiclient.AuthServerClient, which is what lets the table
 // below drive every handler through either: this test through the fake, and
@@ -153,7 +166,10 @@ type accountAPI interface {
 	accountPictureAPI
 	accountProfilePictureAPI
 	accountProfileAPI
-	accountSessionsAPI
+	accountSessionsGetAPI
+	accountSessionsEndAPI
+	accountRememberedBrowserForgetAPI
+	accountRememberedBrowserForgetAllAPI
 }
 
 // accountHandlerCase is one account handler and a request that reaches its API calls. request is
@@ -402,6 +418,29 @@ func accountHandlerCases() []accountHandlerCase {
 				return handlertest.Request(http.MethodPost, "/account/sessions",
 					handlertest.WithAccessToken(),
 					handlertest.WithBody(strings.NewReader(`{"userSessionId":31}`)),
+					handlertest.WithContentType("application/json"))
+			},
+		},
+		{
+			name: "HandleSessionsForgetRememberedBrowserPost",
+			build: func(h *handlersmocks.HTTPHelper, c accountAPI) http.HandlerFunc {
+				return HandleSessionsForgetRememberedBrowserPost(h, c)
+			},
+			request: func() *http.Request {
+				return handlertest.Request(http.MethodPost, "/account/sessions/remembered-browsers/forget",
+					handlertest.WithAccessToken(),
+					handlertest.WithBody(strings.NewReader(`{"managementId":"0123456789abcdef0123456789abcdef"}`)),
+					handlertest.WithContentType("application/json"))
+			},
+		},
+		{
+			name: "HandleSessionsForgetAllRememberedBrowsersPost",
+			build: func(h *handlersmocks.HTTPHelper, c accountAPI) http.HandlerFunc {
+				return HandleSessionsForgetAllRememberedBrowsersPost(h, c)
+			},
+			request: func() *http.Request {
+				return handlertest.Request(http.MethodPost, "/account/sessions/remembered-browsers/forget-all",
+					handlertest.WithAccessToken(),
 					handlertest.WithContentType("application/json"))
 			},
 		},

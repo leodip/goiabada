@@ -59,6 +59,10 @@ func TestEventTypes_ContainsCriticalEvents(t *testing.T) {
 		EventUpdatedGeneralSettings,
 		EventUpdatedSessionsSettings,
 		EventUpdatedRememberBrowserSettings,
+		EventRememberedBrowserCreated,
+		EventRememberedBrowserUsed,
+		EventRememberedBrowserForgotten,
+		EventRememberedBrowserExpiryShortened,
 		EventUpdatedTokensSettings,
 		EventUpdatedAuditLogsSettings,
 		EventRotatedKeys,
@@ -182,10 +186,67 @@ func TestEventTypes_CriticalEventValuesAreWireValues(t *testing.T) {
 		// exported_user_data: an alert on downloads of a person's data watches both.
 		{"EventExportedOwnUserData", EventExportedOwnUserData, "exported_own_user_data"},
 		{"EventExportedUserData", EventExportedUserData, "exported_user_data"},
+		// Remembered-browser lifecycle and policy effect events (#1170 decisions 5 and 12).
+		{"EventRememberedBrowserCreated", EventRememberedBrowserCreated, "remembered_browser_created"},
+		{"EventRememberedBrowserUsed", EventRememberedBrowserUsed, "remembered_browser_used"},
+		{"EventRememberedBrowserForgotten", EventRememberedBrowserForgotten, "remembered_browser_forgotten"},
+		{"EventRememberedBrowserExpiryShortened", EventRememberedBrowserExpiryShortened, "remembered_browser_expiry_shortened"},
 	} {
 		assert.Equal(t, tc.want, tc.constant,
 			"%s is stored data; changing it orphans every audit_logs row carrying it", tc.name)
 		assert.Contains(t, EventTypes(), tc.want,
 			"%s is not in the catalog, so the filter dropdown cannot offer it", tc.name)
+	}
+}
+
+// TestRememberedBrowserAuditVocabulary_StoredValues pins the exact actor_source and reason wire
+// values agreed across #1170 decisions 5 and 12 and #1172 decision 9.
+func TestRememberedBrowserAuditVocabulary_StoredValues(t *testing.T) {
+	actorSources := []struct {
+		name     string
+		constant string
+		want     string
+	}{
+		{"Self", RememberedBrowserActorSourceSelf, "self"},
+		{"Administrator", RememberedBrowserActorSourceAdministrator, "administrator"},
+		{"Client", RememberedBrowserActorSourceClient, "client"},
+		{"RecoveryCommand", RememberedBrowserActorSourceRecoveryCommand, "recovery_command"},
+		{"PasswordReset", RememberedBrowserActorSourcePasswordReset, "password_reset"},
+		{"SignIn", RememberedBrowserActorSourceSignIn, "sign_in"},
+	}
+	seenActors := make(map[string]bool, len(actorSources))
+	for _, tc := range actorSources {
+		assert.Equal(t, tc.want, tc.constant, "actor_source %s is stored data", tc.name)
+		assert.False(t, seenActors[tc.constant], "duplicate actor_source %s", tc.constant)
+		seenActors[tc.constant] = true
+	}
+
+	reasons := []struct {
+		name     string
+		constant string
+		want     string
+	}{
+		{"OptIn", RememberedBrowserReasonOptIn, "opt_in"},
+		{"CodeSkipped", RememberedBrowserReasonCodeSkipped, "code_skipped"},
+		{"PolicyShortened", RememberedBrowserReasonPolicyShortened, "policy_shortened"},
+		{"Forgotten", RememberedBrowserReasonForgotten, "forgotten"},
+		{"ForgottenAll", RememberedBrowserReasonForgottenAll, "forgotten_all"},
+		{"Replaced", RememberedBrowserReasonReplaced, "replaced"},
+		{"Evicted", RememberedBrowserReasonEvicted, "evicted"},
+		{"PolicyDisabled", RememberedBrowserReasonPolicyDisabled, "policy_disabled"},
+		{"PasswordChange", RememberedBrowserReasonPasswordChange, "password_change"},
+		{"PasswordReset", RememberedBrowserReasonPasswordReset, "password_reset"},
+		{"AdminPasswordSet", RememberedBrowserReasonAdminPasswordSet, "admin_password_set"},
+		{"AccountDisabled", RememberedBrowserReasonAccountDisabled, "account_disabled"},
+		{"RecoveryCommand", RememberedBrowserReasonRecoveryCommand, "recovery_command"},
+		{"AuthenticatorRemoved", RememberedBrowserReasonAuthenticatorRemoved, "authenticator_removed"},
+		{"AccountDeleted", RememberedBrowserReasonAccountDeleted, "account_deleted"},
+		{"UserRevoked", RememberedBrowserReasonUserRevoked, "user_revoked"},
+	}
+	seenReasons := make(map[string]bool, len(reasons))
+	for _, tc := range reasons {
+		assert.Equal(t, tc.want, tc.constant, "reason %s is stored data", tc.name)
+		assert.False(t, seenReasons[tc.constant], "duplicate reason %s", tc.constant)
+		seenReasons[tc.constant] = true
 	}
 }

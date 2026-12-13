@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
+	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/leodip/goiabada/authserver/internal/record"
@@ -72,6 +73,22 @@ func (r *refusal) Is(target error) bool {
 
 func refused(err error) error {
 	return errs.WithStack(&refusal{err: err})
+}
+
+// ValidateTokenExpirationAt re-applies the parser's expiration policy to an already-verified
+// token's claims at now. A caller that re-evaluates live authority after waiting for locks uses it
+// so a token that expired during the wait is refused under the same RFC 7519 §4.1.4 rule as
+// DecodeAndValidateTokenString (#1170 decision 3). A failing token returns an error carrying
+// ErrTokenRefused (and ErrTokenExpired when exp is at or before now).
+func ValidateTokenExpirationAt(token oauth.JWTToken, now time.Time) error {
+	validator := jwt.NewValidator(
+		jwt.WithExpirationRequired(),
+		jwt.WithTimeFunc(func() time.Time { return now }),
+	)
+	if err := validator.Validate(token.Claims); err != nil {
+		return refused(err)
+	}
+	return nil
 }
 
 // DecodeAndValidateTokenString verifies an RS256 token against the current signing key, then, when

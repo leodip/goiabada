@@ -11,7 +11,7 @@ import (
 )
 
 // RequestLogger writes one log record per request when enabled, with the
-// query string redacted by logging.RequestTargetForLog.
+// request target redacted by logging.RequestTargetForLog.
 //
 // It replaces chi's middleware.Logger, which writes scheme://Host + r.RequestURI
 // through the standard library log package to stdout: the raw request target,

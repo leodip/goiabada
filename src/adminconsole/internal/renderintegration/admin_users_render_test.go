@@ -2,6 +2,7 @@ package renderintegration
 
 import (
 	"context"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -213,6 +214,20 @@ func TestRender_AdminUserDelete(t *testing.T) {
 	assert.Contains(t, out, "admins", "the memberships the deletion discards have to be on the page")
 	assert.Contains(t, out, "site-viewers")
 	assert.NotContains(t, out, ">Nenhum<", "with two groups listed, the none arm must not also render")
+	assert.Contains(t, out, "navegadores lembrados", "the deletion summary names remembered browsers in Portuguese")
+
+	enOut := html.UnescapeString(renderMenuPageIn(t, "/admin_users_delete.html", map[string]interface{}{
+		"user": &api.UserResponse{
+			ID: 7, Subject: "3f2a1c4e-5b6d-4e8f-9a0b-1c2d3e4f5a6b", Username: "jdoe",
+			Email: "jane@example.com", CreatedAt: &createdAt,
+		},
+		"userFullName": "Jane Q Doe",
+		"groups":       []api.GroupResponse{},
+		"page":         "1",
+		"query":        "",
+	}, "en", true))
+	assert.Contains(t, enOut,
+		"Deleting this user will also delete everything linked to them, including their permissions, group memberships, attributes, consents, sessions and remembered browsers. They'll no longer be able to sign in.")
 }
 
 // The none arm, which is what every user saw before the fix and what a user in no groups sees now.

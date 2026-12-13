@@ -21,8 +21,8 @@ import (
 const (
 	deletePageLead    = "Your Test account is deleted at once. This can't be undone."
 	deletePageDeleted = "your profile, email address, phone and address; your password, authenticator and recovery codes; " +
-		"your picture; your groups, permissions and attributes; the consents you gave apps; and your sessions, so you're " +
-		"signed out everywhere and apps can no longer get access to your account."
+		"your picture; your groups, permissions and attributes; the consents you gave apps; your remembered browsers; " +
+		"and your sessions, so you're signed out everywhere and apps can no longer get access to your account."
 	deletePageKept = "the audit log's entries about your account, which name it by an ID, not your email address, until " +
 		"your organization's retention period removes them; server logs, which can include your IP address; backups made " +
 		"before today, until they're replaced; and what apps already received about you, such as your name and email " +
@@ -140,7 +140,7 @@ func TestRender_AccountDelete_IsTranslated(t *testing.T) {
 			out := html.UnescapeString(renderPageWith(t, "/account/delete", "/layouts/menu_layout.html", "/account_delete.html",
 				bind, nil, locale, deletionOn(true)))
 			for _, english := range []string{"Delete your account", deletePageLead, "What's deleted:", "What isn't:",
-				"Delete my account", "Use a recovery code instead", "One-time code"} {
+				"your remembered browsers", "Delete my account", "Use a recovery code instead", "One-time code"} {
 				assert.NotContains(t, out, english)
 			}
 			deleted := html.UnescapeString(renderPageWith(t, "/account/deleted", "/layouts/no_menu_layout.html", "/account_deleted.html",

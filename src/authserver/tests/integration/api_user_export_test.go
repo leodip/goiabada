@@ -19,6 +19,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/hashutil"
@@ -186,6 +187,7 @@ func expectedExport(user *record.User, issuer string) string {
 		"roles": [],
 		"consents": [],
 		"sessions": [],
+		"rememberedBrowsers": [],
 		"refreshTokens": [],
 		"legalDocumentAcceptances": [],
 		"profilePicture": null
@@ -288,31 +290,138 @@ func TestAPIUserExport_GzipForACallerThatAcceptsIt(t *testing.T) {
 	}
 }
 
+// assertExactExportedRememberedBrowserKeys checks that an exported rememberedBrowsers entry
+// carries only the five safe display fields and omits managementId, internal row ID, generations,
+// session link, user agent, secret and digest (#1170 decisions 6 and 13).
+func assertExactExportedRememberedBrowserKeys(t *testing.T, item map[string]any) {
+	t.Helper()
+	wantKeys := []string{"browserName", "browserOS", "createdAt", "lastUsedAt", "expiresAt"}
+	gotKeys := make([]string, 0, len(item))
+	for k := range item {
+		gotKeys = append(gotKeys, k)
+	}
+	assert.ElementsMatch(t, wantKeys, gotKeys, "exported remembered browser must carry only the 5 display fields")
+}
+
 // Nothing secret is in the document: the raw body holds none of the secrets seeded on the user,
-// and no field that would carry one.
+// remembered-browser secrets/digests/management IDs, non-active or foreign browser labels, or
+// stripped replacement initiating_user_id, and every exported remembered browser and audit entry
+// conforms to its field allowlist.
 func TestAPIUserExport_HoldsNoSecret(t *testing.T) {
+	requireDatabaseAuditLogs(t)
+	changeSettings(t, func(settings *record.Settings) {
+		settings.RememberBrowserEnabled = true
+		settings.RememberBrowserLifetimeDays = 30
+	})
+	ctx := context.Background()
 	adminToken, _ := createAdminClientWithToken(t)
 	user, secrets := newExportedUser(t)
+	otherUser, _ := newExportedUser(t)
+
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	activeSecretRaw := strings.ReplaceAll(fake.UUID(), "-", "") + strings.ReplaceAll(fake.UUID(), "-", "")
+	activeSecret, ok := rememberedbrowser.ParseSecret(activeSecretRaw)
+	require.True(t, ok)
+	activeDigest := activeSecret.Digest()
+	activeDigestHex := hashutil.HashString(activeSecretRaw)
+	activeEntry := &record.RememberedBrowser{
+		UserID:              user.ID,
+		ManagementID:        strings.ReplaceAll(fake.UUID(), "-", ""),
+		BrowserName:         "SecretCheckActive",
+		BrowserOS:           "Linux",
+		CreatedAt:           now.Add(-2 * time.Hour),
+		LastUsedAt:          sql.NullTime{Time: now.Add(-time.Hour), Valid: true},
+		ExpiresAt:           now.Add(15 * 24 * time.Hour),
+		AuthStateGeneration: user.AuthStateGeneration,
+		OTPConfigGeneration: user.OTPConfigGeneration,
+	}
+	require.NoError(t, database.CreateRememberedBrowser(ctx, nil, activeEntry, activeDigest))
+
+	expiredEntry := seedRememberedBrowserEntry(t, user, "SecretCheckExpired", "Windows", now.Add(-5*time.Hour), now.Add(-time.Minute), sql.NullTime{}, user.AuthStateGeneration, user.OTPConfigGeneration)
+	staleAuthEntry := seedRememberedBrowserEntry(t, user, "SecretCheckStaleAuth", "macOS", now.Add(-3*time.Hour), now.Add(10*24*time.Hour), sql.NullTime{}, user.AuthStateGeneration+1, user.OTPConfigGeneration)
+	staleOTPEntry := seedRememberedBrowserEntry(t, user, "SecretCheckStaleOTP", "iOS", now.Add(-3*time.Hour), now.Add(10*24*time.Hour), sql.NullTime{}, user.AuthStateGeneration, user.OTPConfigGeneration+1)
+	foreignEntry := seedRememberedBrowserEntry(t, otherUser, "SecretCheckForeign", "Android", now.Add(-2*time.Hour), now.Add(10*24*time.Hour), sql.NullTime{}, otherUser.AuthStateGeneration, otherUser.OTPConfigGeneration)
+	deletedEntry := seedRememberedBrowserEntry(t, user, "SecretCheckDeleted", "FreeBSD", now.Add(-2*time.Hour), now.Add(10*24*time.Hour), sql.NullTime{}, user.AuthStateGeneration, user.OTPConfigGeneration)
+	deletedOK, err := database.DeleteRememberedBrowserByUserIDAndManagementID(ctx, nil, user.ID, deletedEntry.ManagementID)
+	require.NoError(t, err)
+	require.True(t, deletedOK)
+
+	const initiatingUserIDSentinel = int64(987654321)
+	replacementAudit := &record.AuditLog{
+		AuditEvent: audit.EventRememberedBrowserForgotten,
+		RequestID:  "export-rb-replace-" + fake.LetterN(8),
+		Details: fmt.Sprintf(
+			`{"actor_source":"sign_in","affected_count":1,"client_id":100,"initiating_user_id":%d,"reason":"replaced","user_id":%d}`,
+			initiatingUserIDSentinel, user.ID,
+		),
+		UserID: sql.NullInt64{Int64: user.ID, Valid: true},
+	}
+	require.NoError(t, database.CreateAuditLog(ctx, nil, replacementAudit))
 
 	answer := getUserExport(t, adminToken, user.ID, "")
 
-	require.Equal(t, http.StatusOK, answer.status)
+	require.Equal(t, http.StatusOK, answer.status, "%s", answer.raw)
 	body := string(answer.raw)
 	for name, secret := range map[string]string{
-		"the password":                  secrets.password,
-		"the password hash":             secrets.passwordHash,
-		"the OTP secret":                secrets.otpSecret,
-		"the email verification code":   secrets.emailCode,
-		"the password reset code hash":  secrets.resetCodeHash,
-		"the recovery code's hash":      secrets.recoveryCodeHash,
-		"the sealed OTP secret, base64": base64.StdEncoding.EncodeToString(user.OTPSecretEncrypted),
+		"the password":                       secrets.password,
+		"the password hash":                  secrets.passwordHash,
+		"the OTP secret":                     secrets.otpSecret,
+		"the email verification code":        secrets.emailCode,
+		"the password reset code hash":       secrets.resetCodeHash,
+		"the recovery code's hash":           secrets.recoveryCodeHash,
+		"the sealed OTP secret, base64":      base64.StdEncoding.EncodeToString(user.OTPSecretEncrypted),
+		"the remembered-browser raw secret":  activeSecretRaw,
+		"the remembered-browser digest":      activeDigestHex,
+		"the active management ID":           activeEntry.ManagementID,
+		"the expired management ID":          expiredEntry.ManagementID,
+		"the stale auth management ID":       staleAuthEntry.ManagementID,
+		"the stale OTP management ID":        staleOTPEntry.ManagementID,
+		"the foreign management ID":          foreignEntry.ManagementID,
+		"the deleted management ID":          deletedEntry.ManagementID,
+		"the expired browser label":          "SecretCheckExpired",
+		"the stale auth browser label":       "SecretCheckStaleAuth",
+		"the stale OTP browser label":        "SecretCheckStaleOTP",
+		"the foreign browser label":          "SecretCheckForeign",
+		"the deleted browser label":          "SecretCheckDeleted",
+		"the initiating user ID sentinel":    fmt.Sprint(initiatingUserIDSentinel),
+		"the initiating_user_id details key": "initiating_user_id",
 	} {
 		assert.NotContains(t, body, secret, name)
 	}
 	lowered := strings.ToLower(body)
-	for _, key := range []string{"password", "otpsecret", "recoverycode", "verificationcode"} {
+	for _, key := range []string{"password", "otpsecret", "recoverycode", "verificationcode", "managementid", "secrethash", "authstategeneration", "otpconfiggeneration"} {
 		assert.NotContains(t, lowered, key)
 	}
+
+	var doc struct {
+		RememberedBrowsers []map[string]any                   `json:"rememberedBrowsers"`
+		AuditEvents        []api.UserExportAuditEventResponse `json:"auditEvents"`
+	}
+	require.NoError(t, json.Unmarshal(answer.raw, &doc))
+	require.Len(t, doc.RememberedBrowsers, 1)
+	assertExactExportedRememberedBrowserKeys(t, doc.RememberedBrowsers[0])
+	assert.Equal(t, "SecretCheckActive", doc.RememberedBrowsers[0]["browserName"])
+	assert.Equal(t, "Linux", doc.RememberedBrowsers[0]["browserOS"])
+
+	var foundReplacement bool
+	for _, ev := range doc.AuditEvents {
+		if ev.RequestID == replacementAudit.RequestID {
+			foundReplacement = true
+			var details map[string]any
+			dec := json.NewDecoder(strings.NewReader(ev.Details))
+			dec.UseNumber()
+			require.NoError(t, dec.Decode(&details))
+			gotDetailKeys := make([]string, 0, len(details))
+			for k := range details {
+				gotDetailKeys = append(gotDetailKeys, k)
+			}
+			assert.ElementsMatch(t, []string{"actor_source", "affected_count", "client_id", "reason", "user_id"}, gotDetailKeys)
+			assert.Equal(t, "sign_in", details["actor_source"])
+			assert.Equal(t, "replaced", details["reason"])
+			assert.Equal(t, json.Number("1"), details["affected_count"])
+		}
+	}
+	assert.True(t, foundReplacement, "replacement audit event must be present with initiating_user_id stripped")
 }
 
 // The export answers only a token that reads both the users and the audit log: admin-read, manage,
@@ -714,15 +823,69 @@ func expectedExportParts(user *record.User, p exportedUserParts) string {
 
 // The document holds what the admin API reads about the user: attributes, groups with the
 // attributes, permissions and roles the user gets through them, the permissions and roles granted
-// directly, consents, live sessions with the apps they served, legal document acceptances and the
-// profile picture, each entry as the matching read answers it (roles with identifier, description
-// and permissions only) and every list in id order (#781 decision 3, #1116 decision 24). It leaves
-// out the user's and the group's attributes no app receives (#782 decision 8). Nothing secret comes
-// with them.
+// directly, consents, live sessions with the apps they served, active remembered browsers (five
+// display fields only, omitting managementId, in ascending numeric row ID order while the
+// management API keeps six-field newest-first order), legal document acceptances and the profile
+// picture, each entry as the matching read answers it and every list in id order (#781 decision 3,
+// #1116 decision 24, #1170 decisions 6 and 13). It leaves out the user's and the group's
+// attributes no app receives (#782 decision 8). Nothing secret comes with them.
 func TestAPIUserExport_HoldsWhatTheAdminAPIReadsAboutTheUser(t *testing.T) {
+	changeSettings(t, func(settings *record.Settings) {
+		settings.RememberBrowserEnabled = true
+		settings.RememberBrowserLifetimeDays = 14
+	})
+	ctx := context.Background()
 	adminToken, _ := createAdminClientWithToken(t)
 	user, secrets := newExportedUser(t)
+	foreignUser, _ := newExportedUser(t)
 	p := newExportedUserParts(t, user)
+
+	// Seed four active remembered browsers with creation times deliberately out of insertion order
+	// and a tie (row2 and row4), plus expired, invalidated, foreign and deleted rows (#1170
+	// decisions 6 and 13).
+	// Insertion (ascending numeric ID) order: row1, row2, row3, row4.
+	// Management API (created_at DESC, id DESC) order: row1 (3h), row4 (2h, higher ID), row2 (2h, lower ID), row3 (1h).
+	// Neither newest-first nor its reverse (row3, row2, row4, row1) matches ascending ID order.
+	baseTime := time.Now().UTC().Truncate(time.Second).Add(-10 * time.Hour)
+	row1 := seedRememberedBrowserEntry(t, user, "ExportRowOne", "Linux",
+		baseTime.Add(3*time.Hour), baseTime.Add(3*time.Hour).Add(20*24*time.Hour),
+		sql.NullTime{Time: baseTime.Add(4 * time.Hour), Valid: true},
+		user.AuthStateGeneration, user.OTPConfigGeneration)
+	row2 := seedRememberedBrowserEntry(t, user, "ExportRowTwoTieLow", "macOS",
+		baseTime.Add(2*time.Hour), baseTime.Add(2*time.Hour).Add(10*24*time.Hour),
+		sql.NullTime{},
+		user.AuthStateGeneration, user.OTPConfigGeneration)
+	row3 := seedRememberedBrowserEntry(t, user, "ExportRowThreeOldest", "Windows",
+		baseTime.Add(1*time.Hour), baseTime.Add(1*time.Hour).Add(12*24*time.Hour),
+		sql.NullTime{Time: baseTime.Add(90 * time.Minute), Valid: true},
+		user.AuthStateGeneration, user.OTPConfigGeneration)
+	row4 := seedRememberedBrowserEntry(t, user, "ExportRowFourTieHigh", "iOS",
+		baseTime.Add(2*time.Hour), baseTime.Add(2*time.Hour).Add(11*24*time.Hour),
+		sql.NullTime{},
+		user.AuthStateGeneration, user.OTPConfigGeneration)
+	require.Less(t, row1.ID, row2.ID)
+	require.Less(t, row2.ID, row3.ID)
+	require.Less(t, row3.ID, row4.ID)
+
+	// Non-active and foreign rows that must be excluded from both export and management list.
+	seedRememberedBrowserEntry(t, user, "ExportExpired", "Linux",
+		baseTime, time.Now().UTC().Add(-time.Minute), sql.NullTime{},
+		user.AuthStateGeneration, user.OTPConfigGeneration)
+	seedRememberedBrowserEntry(t, user, "ExportStaleAuth", "Linux",
+		baseTime.Add(time.Hour), baseTime.Add(10*24*time.Hour), sql.NullTime{},
+		user.AuthStateGeneration+1, user.OTPConfigGeneration)
+	seedRememberedBrowserEntry(t, user, "ExportStaleOTP", "Linux",
+		baseTime.Add(time.Hour), baseTime.Add(10*24*time.Hour), sql.NullTime{},
+		user.AuthStateGeneration, user.OTPConfigGeneration+1)
+	seedRememberedBrowserEntry(t, foreignUser, "ExportForeign", "macOS",
+		baseTime.Add(time.Hour), baseTime.Add(10*24*time.Hour), sql.NullTime{},
+		foreignUser.AuthStateGeneration, foreignUser.OTPConfigGeneration)
+	deletedRow := seedRememberedBrowserEntry(t, user, "ExportDeleted", "Android",
+		baseTime.Add(time.Hour), baseTime.Add(10*24*time.Hour), sql.NullTime{},
+		user.AuthStateGeneration, user.OTPConfigGeneration)
+	deletedOK, err := database.DeleteRememberedBrowserByUserIDAndManagementID(ctx, nil, user.ID, deletedRow.ManagementID)
+	require.NoError(t, err)
+	require.True(t, deletedOK)
 
 	answer := getUserExport(t, adminToken, user.ID, "gzip")
 
@@ -736,6 +899,41 @@ func TestAPIUserExport_HoldsWhatTheAdminAPIReadsAboutTheUser(t *testing.T) {
 	got, err := json.Marshal(picked)
 	require.NoError(t, err)
 	assert.JSONEq(t, expectedExportParts(user, p), string(got))
+
+	// Independently expected 5-field remembered browsers in ascending numeric row ID order
+	// (row1's 20-day stored expiry is capped by the 14-day deployment policy).
+	var exportedBrowsers []map[string]any
+	require.NoError(t, json.Unmarshal(document["rememberedBrowsers"], &exportedBrowsers))
+	require.Len(t, exportedBrowsers, 4)
+	for _, item := range exportedBrowsers {
+		assertExactExportedRememberedBrowserKeys(t, item)
+	}
+	assert.JSONEq(t, fmt.Sprintf(`[
+		{"browserName": "ExportRowOne", "browserOS": "Linux", "createdAt": %s, "lastUsedAt": %s, "expiresAt": %s},
+		{"browserName": "ExportRowTwoTieLow", "browserOS": "macOS", "createdAt": %s, "lastUsedAt": null, "expiresAt": %s},
+		{"browserName": "ExportRowThreeOldest", "browserOS": "Windows", "createdAt": %s, "lastUsedAt": %s, "expiresAt": %s},
+		{"browserName": "ExportRowFourTieHigh", "browserOS": "iOS", "createdAt": %s, "lastUsedAt": null, "expiresAt": %s}
+	]`,
+		jsonInstant(baseTime.Add(3*time.Hour)), jsonInstant(baseTime.Add(4*time.Hour)), jsonInstant(baseTime.Add(3*time.Hour).Add(14*24*time.Hour)),
+		jsonInstant(baseTime.Add(2*time.Hour)), jsonInstant(baseTime.Add(2*time.Hour).Add(10*24*time.Hour)),
+		jsonInstant(baseTime.Add(1*time.Hour)), jsonInstant(baseTime.Add(90*time.Minute)), jsonInstant(baseTime.Add(1*time.Hour).Add(12*24*time.Hour)),
+		jsonInstant(baseTime.Add(2*time.Hour)), jsonInstant(baseTime.Add(2*time.Hour).Add(11*24*time.Hour)),
+	), string(document["rememberedBrowsers"]))
+
+	// Verify the Admin management list endpoint returns the same four active entries in 6-field
+	// newest-first then highest-ID order: row1, row4, row2, row3.
+	mgmtResp := makeAPIRequest(t, http.MethodGet, fmt.Sprintf("%s/api/v1/admin/users/%d/remembered-browsers", appConfig.AuthServer.BaseURL, user.ID), adminToken, nil)
+	defer func() { _ = mgmtResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, mgmtResp.StatusCode)
+	mgmtItems := decodeRememberedBrowsersWire(t, mgmtResp)
+	require.Len(t, mgmtItems, 4)
+	for _, item := range mgmtItems {
+		assertExactRememberedBrowserKeys(t, item)
+	}
+	assert.Equal(t, []any{"ExportRowOne", "ExportRowFourTieHigh", "ExportRowTwoTieLow", "ExportRowThreeOldest"},
+		[]any{mgmtItems[0]["browserName"], mgmtItems[1]["browserName"], mgmtItems[2]["browserName"], mgmtItems[3]["browserName"]})
+	assert.Equal(t, []any{row1.ManagementID, row4.ManagementID, row2.ManagementID, row3.ManagementID},
+		[]any{mgmtItems[0]["managementId"], mgmtItems[1]["managementId"], mgmtItems[2]["managementId"], mgmtItems[3]["managementId"]})
 
 	// The acceptances in id order are the order they were made in, so reversed they are the
 	// latest first, as the fixture's own expectation reads them.
@@ -756,11 +954,20 @@ func TestAPIUserExport_HoldsWhatTheAdminAPIReadsAboutTheUser(t *testing.T) {
 		"the password hash":                     secrets.passwordHash,
 		"the OTP secret":                        secrets.otpSecret,
 		"the recovery code's hash":              secrets.recoveryCodeHash,
+		"row1 managementId":                     row1.ManagementID,
+		"row2 managementId":                     row2.ManagementID,
+		"row3 managementId":                     row3.ManagementID,
+		"row4 managementId":                     row4.ManagementID,
+		"expired browser label":                 "ExportExpired",
+		"stale auth browser label":              "ExportStaleAuth",
+		"stale OTP browser label":               "ExportStaleOTP",
+		"foreign browser label":                 "ExportForeign",
+		"deleted browser label":                 "ExportDeleted",
 	} {
 		assert.NotContains(t, body, secret, name)
 	}
 	lowered := strings.ToLower(body)
-	for _, key := range []string{"password", "otpsecret", "recoverycode", "verificationcode", "clientsecret"} {
+	for _, key := range []string{"password", "otpsecret", "recoverycode", "verificationcode", "clientsecret", "managementid"} {
 		assert.NotContains(t, lowered, key)
 	}
 }

@@ -92,6 +92,17 @@ func IsAccessRefused(err error) bool {
 	return IsInsufficientScope(err) || IsManageScopeRequired(err)
 }
 
+// IsPageStopAPIError reports whether err is an authentication, authorization, or missing-resource
+// API error that must stop page rendering through HandleAPIError rather than degrading an optional
+// or independent page section (#1170 decision 7).
+func IsPageStopAPIError(err error) bool {
+	if IsStepUpRequired(err) || IsSessionEnded(err) || IsAccessRefused(err) {
+		return true
+	}
+	var apiErr *apiclient.APIError
+	return errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusNotFound
+}
+
 func accessRefusedDetail(ctx context.Context, err error) (code string, message string) {
 	if IsManageScopeRequired(err) {
 		return "manage_scope_required", i18n.T(ctx, "adminconsole.refusal.manage_scope_required")

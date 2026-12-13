@@ -376,9 +376,9 @@ func TestPasswordGrant_RefusedAfterInterveningOTPEnrolmentAndRemoval(t *testing.
 	require.NoError(t, err)
 	require.True(t, established.Established)
 
-	_, removed, err := otpcredential.Remove(ctx, database, user)
+	removed, err := otpcredential.Remove(ctx, database, user)
 	require.NoError(t, err)
-	require.True(t, removed)
+	require.True(t, removed.Removed)
 
 	response, err := passwordGrantIssuerOn(database).IssuePasswordGrant(ctx, rotationSettings(), staleInput)
 	require.ErrorIs(t, err, issuance.ErrPasswordGrantTwoFactorEnabled)

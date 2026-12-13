@@ -42,6 +42,7 @@
 "common.button.cancel" = "キャンセル"
 "common.button.ok" = "OK"
 "common.button.home" = "ホームページへ移動"
+"common.button.retry" = "再試行"
 "common.field.email" = "メールアドレス"
 "common.field.password" = "パスワード"
 "common.field.password_confirmation" = "パスワード（確認）"
@@ -111,6 +112,27 @@
 "common.since.minute.other" = "{{.count}} 分前"
 "common.since.hour.other" = "{{.count}} 時間前"
 "common.since.day.other" = "{{.count}} 日前"
+
+# --- Session device categories -----------------------------------------------
+"common.device.desktop" = "デスクトップ"
+"common.device.mobile" = "モバイル"
+"common.device.tablet" = "タブレット"
+"common.device.unknown" = "不明"
+
+# --- Remembered browsers -----------------------------------------------------
+
+"common.remembered_browser.heading" = "記憶されたブラウザー"
+"common.remembered_browser.unknown_browser" = "不明なブラウザー"
+"common.remembered_browser.unknown_os" = "不明な OS"
+"common.remembered_browser.label" = "{{.browser}}（{{.os}}）"
+"common.remembered_browser.action_target" = "{{.browser}}、{{.date}}"
+"common.remembered_browser.never" = "未使用"
+"common.remembered_browser.col_browser" = "ブラウザー"
+"common.remembered_browser.col_remembered" = "記憶日時"
+"common.remembered_browser.col_last_used" = "最終使用"
+"common.remembered_browser.col_expires" = "有効期限"
+"common.remembered_browser.forget_button" = "忘却"
+"common.remembered_browser.forget_all_button" = "すべて忘却"
 
 # --- Login page (auth/pwd) ---------------------------------------------------
 
@@ -212,7 +234,7 @@
 "consent.scope.roles.description" = "あなたが持つロールのうち、このアプリケーションに閲覧が許可されているもの"
 "consent.scope.offline_access.description" = "あなたが利用していない間も、再確認せずにアクセスを維持"
 "consent.scope.permission_template" = "リソース {{.resource}} に対する権限 {{.permission}}"
-"consent.scope.authserver_manage_account.description" = "あなたに代わってアカウントを管理：プロフィール、電話番号、住所、画像の変更、セッションの確認とログアウト、アカウントに接続されたアプリケーションの確認と接続解除。メールアドレス、パスワード、二要素認証の変更には、引き続きパスワードが必要です。"
+"consent.scope.authserver_manage_account.description" = "あなたに代わってアカウントを管理：プロフィール、電話番号、住所、画像の変更、セッションの確認とログアウト、記憶されたブラウザーの確認と忘却、アカウントに接続されたアプリケーションの確認と接続解除。メールアドレス、パスワード、二要素認証の変更には、引き続きパスワードが必要です。"
 
 # --- Logout confirmation (auth/logout) --------------------------------------
 
@@ -936,13 +958,25 @@
 "adminconsole.account.sessions.modal_confirm_title" = "このセッションを終了しますか？"
 "adminconsole.account.sessions.end_confirm" = "{{.device}} のセッションを終了しますか？このデバイスからログインしたアプリケーション（バックグラウンドで動作し続けるものを含む）では、再度ログインが必要になります。"
 "adminconsole.account.sessions.end_current_confirm" = "{{.device}} のセッションを終了しますか？現在使用中のデバイスのため、ログアウトされます。このデバイスからログインしたアプリケーションでは、再度ログインが必要になります。"
+"adminconsole.account.sessions.live_heading" = "現在のセッション"
+"adminconsole.account.sessions.jump_to_remembered_browsers" = "記憶されたブラウザーを表示"
+"adminconsole.account.sessions.remembered_browsers.lead" = "ブラウザー名と OS 名はおおよその表示であり、ログアウトしても記憶が残る場合があります。ブラウザーを忘却すると、以降のログインでのワンタイムコード省略やアプリケーション間のシングルサインオンの根拠から除外され、既存のセッションには影響しません。端末を紛失した場合は、セッションも別途終了してください。"
+"adminconsole.account.sessions.remembered_browsers.back_to_sessions_link" = "現在のセッションへ移動"
+"adminconsole.account.sessions.remembered_browsers.empty" = "記憶されたブラウザーはありません。"
+"adminconsole.account.sessions.remembered_browsers.load_error" = "記憶されたブラウザーを読み込めませんでした。上の現在のセッションは引き続き操作できます。"
+"adminconsole.account.sessions.remembered_browsers.modal_confirm_title" = "このブラウザーを忘却しますか？"
+"adminconsole.account.sessions.remembered_browsers.modal_confirm_all_title" = "すべての記憶されたブラウザーを忘却しますか？"
+"adminconsole.account.sessions.remembered_browsers.forget_confirm" = "{{.date}} に記憶された {{.browser}} を忘却しますか？以降のログインでは、ワンタイムコードの省略やアプリケーション間のシングルサインオンにこの項目は使用されなくなります。既存のセッションには影響しません。この端末を紛失した場合は、セッションも別途終了してください。"
+"adminconsole.account.sessions.remembered_browsers.forget_all_confirm" = "記憶されたブラウザーをすべて忘却しますか？以降のログインでは、ワンタイムコードの省略やアプリケーション間のシングルサインオンにこれらの項目は使用されなくなります。既存のセッションには影響しません。端末を紛失した場合は、セッションも別途終了してください。"
+"adminconsole.account.sessions.remembered_browsers.forgotten" = "記憶されたブラウザーを忘却しました。"
+"adminconsole.account.sessions.remembered_browsers.forgotten_all" = "記憶されたブラウザーをすべて忘却しました。"
 
 # --- Account deletion (#783) ------------------------------------------------
 
 "adminconsole.account.delete.page_title" = "アカウントの削除"
 "adminconsole.account.delete.lead" = "{{.appName}} アカウントはただちに削除されます。この操作は元に戻せません。"
 "adminconsole.account.delete.deleted_label" = "削除されるもの："
-"adminconsole.account.delete.deleted" = "プロフィール、メールアドレス、電話番号、住所。パスワード、認証アプリの設定、リカバリーコード。プロフィール画像。グループ、権限、属性。アプリケーションに与えた同意。セッション（すべての場所でログアウトされ、アプリケーションはアカウントにアクセスできなくなります）。"
+"adminconsole.account.delete.deleted" = "プロフィール、メールアドレス、電話番号、住所。パスワード、認証アプリの設定、リカバリーコード。プロフィール画像。グループ、権限、属性。アプリケーションに与えた同意。記憶されたブラウザー。セッション（すべての場所でログアウトされ、アプリケーションはアカウントにアクセスできなくなります）。"
 "adminconsole.account.delete.kept_label" = "削除されないもの："
 "adminconsole.account.delete.kept" = "アカウントに関する監査ログのエントリー（メールアドレスではなく ID でアカウントを示し、組織の保持期間が過ぎると削除されます）。サーバーログ（IP アドレスが含まれる場合があります）。本日より前に作成されたバックアップ（置き換えられるまで）。アプリケーションがすでに受け取ったあなたの情報（名前やメールアドレスなど）。保持している情報の削除は、各アプリケーションに依頼してください。"
 "adminconsole.account.delete.field.password" = "パスワード"
@@ -961,7 +995,7 @@
 "adminconsole.account.data.page_title" = "データのダウンロード"
 "adminconsole.account.data.lead" = "{{.appName}} にあるあなたのデータのコピーを、1 つの JSON ファイルで取得できます。"
 "adminconsole.account.data.included_label" = "含まれるもの："
-"adminconsole.account.data.included" = "プロフィールと連絡先。グループと権限、およびアプリケーションに提供できる属性。アプリケーションに与えた同意。セッション。アカウントに引き続きアクセスできるアプリケーション（ログイン時の IP アドレスとブラウザーを含む）。同意した法的文書。プロフィール画像。アカウントに関する監査ログのエントリー。管理者が行った変更は、管理者の名前を伏せてその旨が記載されます。"
+"adminconsole.account.data.included" = "プロフィールと連絡先。グループと権限、およびアプリケーションに提供できる属性。アプリケーションに与えた同意。セッション。記憶されたブラウザー。アカウントに引き続きアクセスできるアプリケーション（ログイン時の IP アドレスとブラウザーを含む）。同意した法的文書。プロフィール画像。アカウントに関する監査ログのエントリー。管理者が行った変更は、管理者の名前を伏せてその旨が記載されます。"
 "adminconsole.account.data.sign_in_again" = "数分以内にログインしていない場合、または二要素認証が有効な状態でそれを使わずにログインした場合は、先に再度ログインするよう求められることがあります。"
 "adminconsole.account.data.signed_in_again" = "再度ログインしました。「データをダウンロード」を選択して、ファイルを取得してください。"
 "adminconsole.account.data.button" = "データをダウンロード"
@@ -1405,7 +1439,7 @@
 "adminconsole.admin_users.new.create_button" = "ユーザーを作成"
 
 "adminconsole.admin_users.delete.page_title_prefix" = "ユーザーを削除"
-"adminconsole.admin_users.delete.lead" = "このユーザーを削除すると、権限、グループのメンバーシップ、属性、同意、セッションなど、このユーザーに関連するものもすべて削除されます。このユーザーはログインできなくなります。"
+"adminconsole.admin_users.delete.lead" = "このユーザーを削除すると、権限、グループのメンバーシップ、属性、同意、セッション、記憶されたブラウザーなど、このユーザーに関連するものもすべて削除されます。このユーザーはログインできなくなります。"
 "adminconsole.admin_users.delete.field.subject" = "Subject"
 "adminconsole.admin_users.delete.field.full_name" = "名前"
 "adminconsole.admin_users.delete.field.email" = "メールアドレス"
@@ -1540,6 +1574,18 @@
 "adminconsole.admin_users.sessions.ended" = "セッションを終了しました。"
 "adminconsole.admin_users.sessions.ended_label" = "終了済み"
 "adminconsole.admin_users.sessions.empty" = "このユーザーはどこにもログインしていません。"
+"adminconsole.admin_users.sessions.live_heading" = "現在のセッション"
+"adminconsole.admin_users.sessions.jump_to_remembered_browsers" = "記憶されたブラウザーを表示"
+"adminconsole.admin_users.sessions.remembered_browsers.lead" = "ブラウザー名と OS 名はおおよその表示であり、ログアウトしても記憶が残る場合があります。ブラウザーを忘却すると、以降のログインでのワンタイムコード省略やクライアント間のシングルサインオンの根拠から除外され、既存のセッションには影響しません。端末を紛失した場合は、セッションも別途終了してください。"
+"adminconsole.admin_users.sessions.remembered_browsers.back_to_sessions_link" = "現在のセッションへ移動"
+"adminconsole.admin_users.sessions.remembered_browsers.empty" = "このユーザーに記憶されたブラウザーはありません。"
+"adminconsole.admin_users.sessions.remembered_browsers.load_error" = "このユーザーの記憶されたブラウザーを読み込めませんでした。上の現在のセッションは引き続き操作できます。"
+"adminconsole.admin_users.sessions.remembered_browsers.modal_confirm_title" = "このブラウザーを忘却しますか？"
+"adminconsole.admin_users.sessions.remembered_browsers.modal_confirm_all_title" = "すべての記憶されたブラウザーを忘却しますか？"
+"adminconsole.admin_users.sessions.remembered_browsers.forget_confirm" = "{{.date}} に記憶された {{.browser}} を忘却しますか？以降のログインでは、ワンタイムコードの省略やクライアント間のシングルサインオンにこの項目は使用されなくなります。既存のセッションには影響しません。端末を紛失した場合は、セッションも別途終了してください。"
+"adminconsole.admin_users.sessions.remembered_browsers.forget_all_confirm" = "このユーザーの記憶されたブラウザーをすべて忘却しますか？以降のログインでは、ワンタイムコードの省略やクライアント間のシングルサインオンにこれらの項目は使用されなくなります。既存のセッションには影響しません。端末を紛失した場合は、セッションも別途終了してください。"
+"adminconsole.admin_users.sessions.remembered_browsers.forgotten" = "記憶されたブラウザーを忘却しました。"
+"adminconsole.admin_users.sessions.remembered_browsers.forgotten_all" = "記憶されたブラウザーをすべて忘却しました。"
 
 # --- Admin users (attributes, permissions, groups) --------------------------
 
@@ -1830,8 +1876,8 @@
 "adminconsole.admin_roles.new.preset.empty" = "空のロール"
 "adminconsole.admin_roles.new.preset.empty_hint" = "初期権限はありません。権限タブで追加してください。"
 "adminconsole.admin_roles.new.preset.user_support" = "ユーザーサポート"
-"adminconsole.admin_roles.new.preset.user_support_hint" = "ユーザーの検索、パスワードのリセット、二要素認証の解除、セッションの終了、アカウントの有効化・無効化を行います。"
-"adminconsole.admin_roles.new.preset.user_support_description" = "パスワード、二要素認証、セッションでユーザーを支援します。"
+"adminconsole.admin_roles.new.preset.user_support_hint" = "ユーザーの検索、パスワードのリセット、二要素認証の解除、セッションの終了、記憶されたブラウザーの忘却、アカウントの有効化・無効化を行います。"
+"adminconsole.admin_roles.new.preset.user_support_description" = "パスワード、二要素認証、セッション、記憶されたブラウザーでユーザーを支援します。"
 "adminconsole.admin_roles.new.preset.access_manager" = "アクセス管理者"
 "adminconsole.admin_roles.new.preset.access_manager_hint" = "ユーザーの閲覧、ユーザーやクライアントを含まないグループへのアプリケーション権限とロールの付与、ユーザーのグループ所属管理を行います。"
 "adminconsole.admin_roles.new.preset.access_manager_description" = "ユーザーの閲覧、権限とロールの付与、ユーザーのグループ所属管理を行います。"

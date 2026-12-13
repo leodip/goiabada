@@ -26,6 +26,7 @@ type Database interface {
 	backchannel.SessionDatabase
 
 	AcquireUserSessionRow(ctx context.Context, tx *sql.Tx, sessionIdentifier string) (bool, error)
+	DeleteRememberedBrowsersByUserID(ctx context.Context, tx *sql.Tx, userID int64) (int64, error)
 	DeleteUserSession(ctx context.Context, tx *sql.Tx, userSessionID int64) error
 	GetRefreshTokensByClientID(ctx context.Context, tx *sql.Tx, clientID int64) ([]*record.RefreshToken, error)
 	GetRefreshTokensByCodeID(ctx context.Context, tx *sql.Tx, codeID int64) ([]*record.RefreshToken, error)
@@ -145,6 +146,11 @@ type UserAuthStateResult struct {
 	// audit reader needs to know which generation was invalidated, not only the new one.
 	OldGeneration int64
 	NewGeneration int64
+	// ForgottenRememberedBrowserCount is the number of remembered_browsers rows (active and stale
+	// alike) physically deleted for the user in the committing transaction (#1170 decision 4).
+	// Callers pass it to rememberedbrowser.LogOwnerForgotten after commit so a summary event is
+	// emitted only when rows were actually removed. It is no part of EventRevokedUserAuthState.
+	ForgottenRememberedBrowserCount int64
 	// LogoutDeliveries is the logout tokens the revocation's LogoutNotice asked for, collected inside
 	// its transaction before the sweep deleted the sessions and revoked the grants they are read
 	// from; nil when there is nobody to tell. The caller hands it to the back-channel sender after
@@ -227,6 +233,16 @@ func RevokeUserAuthState(ctx context.Context, db Database, tx *sql.Tx, userID in
 	}
 	result.NewGeneration = newGeneration
 	result.OldGeneration = newGeneration - 1
+
+	// Purge the user's remembered browsers inside the same transaction, under the owner row lock
+	// taken above and before any session or token work (#1170 decision 4). Generation checks remain
+	// authoritative; immediate deletion prevents stale rows from being recounted later and ensures
+	// a purge failure rolls the whole credential change and generation advance back.
+	forgottenBrowsers, err := db.DeleteRememberedBrowsersByUserID(ctx, tx, userID)
+	if err != nil {
+		return result, err
+	}
+	result.ForgottenRememberedBrowserCount = forgottenBrowsers
 
 	// THE SESSION ROWS BEFORE THE TOKEN SWEEP, so that this transaction and a termination of
 	// one of these sessions, which deletes the session row as its first statement, serialize
@@ -450,6 +466,7 @@ func RevokeUserAuthStateTx(ctx context.Context, db Database, userID int64, excep
 	// afresh on each attempt, and result is whatever the attempt that committed produced.
 	var result UserAuthStateResult
 	err := db.RunInTransaction(ctx, func(tx *sql.Tx) error {
+		result = UserAuthStateResult{}
 		if err := write(tx); err != nil {
 			return err
 		}

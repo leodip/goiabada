@@ -741,7 +741,24 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   row's own sentence in `data-confirm`, and on success gives way to a `tag` saying so, which takes
   its focus unless the person moved it elsewhere meanwhile, while the page's live region says it
   too; a row added the same way from a search (`admin_groups_members_add.html`) acts at once, with
-  no dialog, since one Remove undoes it. A home of destinations (the console's `index.html`): a
+  no dialog, since one Remove undoes it. `account_user_sessions.html` and `admin_users_sessions.html`
+  (not `admin_clients_usersessions.html`) also draw the shared `partials/remembered_browsers_section.html`
+  beside `#live-sessions`, linked near the top to `#remembered-browsers` and back to `#live-sessions`
+  (#1170 decision 7): `SessionDevice` localizes synthesized session categories across all three
+  sessions pages (#1048, #1170 decision 8), while `RememberedBrowserName`, `RememberedBrowserOS` and
+  `RememberedBrowserLabel` format approximate browser and OS labels with localized unknown fallbacks
+  and `<bdi>` / RTL isolation. A transient remembered-browser read failure degrades only that section
+  to a localized `notice-danger` with a Retry button (`data-remembered-browsers-retry`) while keeping
+  live-session actions available, whereas authentication, authorization and missing-resource responses
+  (`render.IsPageStopAPIError`) route through `render.HandleAPIError`. Forget and Forget all controls,
+  the Actions column, status region and dialogs are omitted when empty, read-only or blocked by
+  `callerCan.change`; separate CSRF-protected POST routes take the canonical 32-character lowercase
+  hex `managementId` in the JSON body (rejected before calling the API client) or invoke bulk
+  `forget-all` explicitly. `static/pages/remembered-browsers.js` confirms each action in a `confirm`
+  dialog naming the browser label and remembered date (or all), prevents double submission while a
+  request is in flight, removes affected rows and unhides the server-rendered empty state after the
+  last row or bulk removal, manages focus without stealing it when moved elsewhere, preserves controls
+  for retry on failure, and announces status in `#remembered-browsers-status`. A home of destinations (the console's `index.html`): a
   `link-list`. A record with tabs (`admin_clients_settings.html`): a header linking back to the list
   in the eyebrow, the record's identifier as the title, the `tab-bar`, one partial per kind of
   record (`client_header`, `user_header`, `group_header`, `resource_header`), then each tab one
@@ -922,14 +939,18 @@ ceiling). Both are answered as refusals rather than as server errors (#1127 deci
   unless the page binds its own `signedInAgain` notice (as **Your data** does), and
   `render.HandleStepUpRedirect` stops repeated automatic GET challenges (such as `/account/otp` or
   `/admin/clients/{id}/authentication`) with a visible manual retry page. Every protected admin
-  write and the two sensitive admin reads (`GetClientSecret`, `GetUserExport`) map to a canonical
-  local `GET` page derived from route parameters alone (action-only routes map to their owning `GET`
-  page, brand asset uploads to `/admin/settings/branding`, and `POST /admin/roles/{id}/permissions/confirm`
-  discards its session draft and returns to `/admin/roles/{id}/permissions`; `render.SafeStepUpReturnPath`
-  rejects all submission-only and confirmation paths). Multi-call form saves (`HandleSettingsPost`,
-  `HandleTokensPost`, `HandleAuthenticationPost`) return immediately on the first step-up refusal
-  without running follow-on writes or partial-success redraws, and holder-role saves handle step-up
-  before `render.HandleHolderRolesSaveError`. For scripted JSON and upload routes,
+  write (including `adminuserhandlers.HandleSessionsForgetRememberedBrowserPost` and
+  `HandleSessionsForgetAllRememberedBrowsersPost`, which check `render.IsStepUpRequired(err)` ahead
+  of `render.HandleAPIErrorJSON` and return to `/admin/users/{userId}/sessions` without replaying
+  the POST; #1170 decision 11) and the two sensitive admin reads (`GetClientSecret`, `GetUserExport`)
+  map to a canonical local `GET` page derived from route parameters alone (action-only routes map to
+  their owning `GET` page, brand asset uploads to `/admin/settings/branding`, and
+  `POST /admin/roles/{id}/permissions/confirm` discards its session draft and returns to
+  `/admin/roles/{id}/permissions`; `render.SafeStepUpReturnPath` rejects all submission-only and
+  confirmation paths). Multi-call form saves (`HandleSettingsPost`, `HandleTokensPost`,
+  `HandleAuthenticationPost`) return immediately on the first step-up refusal without running
+  follow-on writes or partial-success redraws, and holder-role saves handle step-up before
+  `render.HandleHolderRolesSaveError`. For scripted JSON and upload routes,
   `render.HandleStepUpJSON` sets the same sealed handshake cookie
   and answers `403` JSON with `error="step_up_required"`, localized `error_description`
   (`adminconsole.step_up.required`) and `redirectUrl`; `utils.js`'s `sendAjaxRequest`,

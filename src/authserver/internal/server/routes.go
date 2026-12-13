@@ -438,6 +438,11 @@ func (s *Server) initRoutes(branches appBranches) {
 		admin.read("/user-sessions/{id}", abilities.UsersSessionsRead, apihandlers.HandleUserSessionGet(s.database))
 		admin.route(http.MethodDelete, "/user-sessions/{id}", abilities.UsersSupport, withCeilings(ceilingTarget), apihandlers.HandleUserSessionDelete(s.database, auditLogger, logoutTokens))
 
+		// User remembered-browser routes (#1170 decisions 2 and 3)
+		admin.read("/users/{id}/remembered-browsers", abilities.UsersSessionsRead, apihandlers.HandleUserRememberedBrowsersGet(s.database))
+		admin.route(http.MethodDelete, "/users/{id}/remembered-browsers/{managementId}", abilities.UsersSupport, withCeilings(ceilingTarget), apihandlers.HandleUserRememberedBrowserDelete(s.database, auditLogger))
+		admin.route(http.MethodPost, "/users/{id}/remembered-browsers/forget-all", abilities.UsersSupport, withCeilings(ceilingTarget), apihandlers.HandleUserRememberedBrowsersForgetAllPost(s.database, auditLogger))
+
 		// User consent routes
 		admin.read("/users/{id}/consents", abilities.UsersRecordsRead, apihandlers.HandleUserConsentsGet(s.database))
 		admin.route(http.MethodDelete, "/user-consents/{id}", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserConsentDelete(s.database, auditLogger, logoutTokens))
@@ -835,6 +840,11 @@ func (s *Server) initRoutes(branches appBranches) {
 		// Sessions (self-service)
 		r.Get("/sessions", apihandlers.HandleAccountSessionsGet(s.database))
 		r.Delete("/sessions/{id}", apihandlers.HandleAccountSessionDelete(s.database, auditLogger, logoutTokens))
+
+		// Remembered browsers (self-service, #1170 decisions 2 and 3)
+		r.Get("/remembered-browsers", apihandlers.HandleAccountRememberedBrowsersGet(s.database))
+		r.Delete("/remembered-browsers/{managementId}", apihandlers.HandleAccountRememberedBrowserDelete(s.database, auditLogger))
+		r.Post("/remembered-browsers/forget-all", apihandlers.HandleAccountRememberedBrowsersForgetAllPost(s.database, auditLogger))
 
 		// Logout request (self-service)
 		r.Post("/logout-request", apihandlers.HandleAccountLogoutRequestPost(s.database, s.dataCipher, baseURL))

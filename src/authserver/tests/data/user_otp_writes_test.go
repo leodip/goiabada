@@ -329,11 +329,11 @@ func TestOTPCredential_ALostCompareAndSetWritesNothing(t *testing.T) {
 		advanceGenerationUnder(t, read.ID)
 		moved := reloadUser(t, read.ID)
 
-		_, removed, err := otpcredential.Remove(ctx, database, read)
+		removed, err := otpcredential.Remove(ctx, database, read)
 		if err != nil {
 			t.Fatalf("Remove failed: %v", err)
 		}
-		if removed {
+		if removed.Removed {
 			t.Error("a removal read before the authenticator changed reported success")
 		}
 		after := reloadUser(t, read.ID)

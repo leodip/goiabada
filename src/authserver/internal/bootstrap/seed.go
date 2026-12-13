@@ -325,12 +325,14 @@ func (r *runner) writeSeedRows(ctx context.Context, tx *sql.Tx, values seedValue
 		{builtin.ManageSettingsPermissionIdentifier, "Manage system settings and signing keys, except email, audit logging and new-user defaults"},
 		{builtin.BrowserSessionsPermissionIdentifier, "Read and write admin console browser sessions"},
 		// Narrower administrative permissions (#1126 decisions 2 and 6), each description at most
-		// 100 characters so saving the authserver resource's permissions back unchanged passes.
-		{builtin.ReadUsersPermissionIdentifier, "Read users, groups, memberships, attributes, sessions and consents"},
+		// 100 characters so saving the authserver resource's permissions back unchanged passes;
+		// migration 000112 writes the same read-users and support-users wording on upgraded
+		// installations (#1170 decision 14).
+		{builtin.ReadUsersPermissionIdentifier, "Read users, groups, memberships, attributes, sessions, remembered browsers and consents"},
 		{builtin.ReadClientsPermissionIdentifier, "Read clients, without their secrets"},
 		{builtin.ReadSettingsPermissionIdentifier, "Read settings, brands, legal documents, resources and permissions, and signing keys' public parts"},
 		{builtin.ReadAuditLogPermissionIdentifier, "Read the audit log"},
-		{builtin.SupportUsersPermissionIdentifier, "Find users, set new passwords, remove two-factor, end sessions, and enable and disable users"},
+		{builtin.SupportUsersPermissionIdentifier, "Find, enable or disable users, set passwords, remove two-factor, end sessions and forget browsers"},
 		{builtin.GrantPermissionsPermissionIdentifier, "Give and take away non-administrative permissions and roles of users and groups, and users in groups"},
 		{builtin.ManageBrandingPermissionIdentifier, "Manage brands, their themes and assets, except the fields only authserver:manage changes"},
 		{builtin.ManageLegalDocumentsPermissionIdentifier, "Manage legal documents"},

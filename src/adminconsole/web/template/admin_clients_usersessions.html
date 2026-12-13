@@ -37,7 +37,7 @@
     </thead>
     <tbody>
       {{ range .sessions }}
-      {{ $device := print .DeviceName " " .DeviceType " " .DeviceOS }}
+      {{ $device := SessionDevice $.ctx .DeviceName .DeviceType .DeviceOS }}
       <tr>
         <td class="cell-wrap sm:whitespace-nowrap">
           {{- if $canFindUsers }}
@@ -48,7 +48,7 @@
           {{ if .UserFullName }}<span class="cell-secondary"><bdi>{{ .UserFullName }}</bdi></span>{{ end }}
         </td>
         <td class="cell-wrap sm:min-w-40" data-label="{{ T $.ctx "adminconsole.admin_clients.usersessions.col_device" }}" title="{{ Isolate $.ctx .UserAgent }}">
-          <bdi>{{ $device }}</bdi>
+          <bdi{{ if eq (Dir $.ctx) "rtl" }} dir="rtl"{{ end }}>{{ $device }}</bdi>
           {{ if .IsCurrent }}<span class="tag tag-note ms-1">{{ T $.ctx "adminconsole.admin_clients.usersessions.current_label" }}</span>{{ end }}
           {{ if .KeptSignedIn }}<span class="tag ms-1">{{ T $.ctx "adminconsole.admin_clients.usersessions.kept_signed_in_label" }}</span>{{ end }}
         </td>
@@ -64,9 +64,9 @@
         <td class="cell-actions">
           {{- if .OwnerCanChange }}
           {{ if .IsCurrent }}
-          <button class="button button-sm" type="button" data-end-session="{{ .UserSessionID }}" data-dialog="endCurrentSession" data-confirm="{{ T $.ctx "adminconsole.admin_clients.usersessions.end_current_confirm" "device" $device }}">{{ T $.ctx "adminconsole.admin_clients.usersessions.end_button" }}<span class="sr-only"> {{ .UserEmail }}{{ T $.ctx "common.list_separator" }}{{ $device }}</span></button>
+          <button class="button button-sm" type="button" data-end-session="{{ .UserSessionID }}" data-dialog="endCurrentSession" data-confirm="{{ T $.ctx "adminconsole.admin_clients.usersessions.end_current_confirm" "device" $device }}">{{ T $.ctx "adminconsole.admin_clients.usersessions.end_button" }}<span class="sr-only"> {{ Isolate $.ctx .UserEmail }}{{ T $.ctx "common.list_separator" }}{{ $device }}</span></button>
           {{ else }}
-          <button class="button button-sm" type="button" data-end-session="{{ .UserSessionID }}" data-dialog="endSession" data-confirm="{{ T $.ctx "adminconsole.admin_clients.usersessions.end_confirm" "user" .UserEmail "device" $device }}">{{ T $.ctx "adminconsole.admin_clients.usersessions.end_button" }}<span class="sr-only"> {{ .UserEmail }}{{ T $.ctx "common.list_separator" }}{{ $device }}</span></button>
+          <button class="button button-sm" type="button" data-end-session="{{ .UserSessionID }}" data-dialog="endSession" data-confirm="{{ T $.ctx "adminconsole.admin_clients.usersessions.end_confirm" "user" .UserEmail "device" $device }}">{{ T $.ctx "adminconsole.admin_clients.usersessions.end_button" }}<span class="sr-only"> {{ Isolate $.ctx .UserEmail }}{{ T $.ctx "common.list_separator" }}{{ $device }}</span></button>
           {{ end }}
           {{- end }}
         </td>

@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
+	"github.com/leodip/goiabada/authserver/internal/dpop"
+	"github.com/leodip/goiabada/authserver/internal/liveness"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
@@ -1536,4 +1538,339 @@ func TestRequireValidSession_ReadsTheUserUnderTheRequestsContext(t *testing.T) {
 		assert.Equal(t, http.StatusOK, rr.Code)
 		mockDB.AssertNotCalled(t, "GetUserBySubject", mock.Anything, mock.Anything, mock.Anything)
 	})
+}
+
+func TestRefuseAPIAccessTokenVerdict(t *testing.T) {
+	client := &record.Client{ID: 7, ClientIdentifier: guardClientIdentifier}
+	user := &record.User{ID: 42, Subject: "user-42"}
+	session := &record.UserSession{ID: 99, SessionIdentifier: "sid-99", UserID: 42}
+	foreignSession := &record.UserSession{ID: 100, SessionIdentifier: "sid-100", UserID: 77}
+
+	token := oauth.JWTToken{
+		Header: map[string]interface{}{"alg": "RS256", "typ": "JWT"},
+		Claims: map[string]interface{}{
+			"iss":       "https://other.example.com",
+			"client_id": guardClientIdentifier,
+			"grant_id":  "grant-1",
+			"jti":       "jti-1",
+			"sub":       "user-42",
+		},
+	}
+
+	cases := []struct {
+		name            string
+		verdict         liveness.Verdict
+		wantDescription string
+		wantLog         string
+		wantAttrs       map[string]any
+	}{
+		{
+			name:            "not an access token header",
+			verdict:         liveness.Verdict{Refusal: liveness.NotAnAccessTokenHeader},
+			wantDescription: "The access token is invalid.",
+			wantLog:         "rejecting bearer token: the header's typ is not at+jwt",
+			wantAttrs:       map[string]any{"typ": "JWT"},
+		},
+		{
+			name:            "foreign issuer",
+			verdict:         liveness.Verdict{Refusal: liveness.ForeignIssuer},
+			wantDescription: "The access token is invalid.",
+			wantLog:         "rejecting bearer token: iss is not the configured issuer",
+			wantAttrs:       map[string]any{"iss": "https://other.example.com"},
+		},
+		{
+			name:            "client not found",
+			verdict:         liveness.Verdict{Refusal: liveness.ClientNotFound},
+			wantDescription: "The access token is invalid.",
+			wantLog:         "rejecting bearer token: client_id does not resolve to a client",
+			wantAttrs:       map[string]any{"client_id": guardClientIdentifier},
+		},
+		{
+			name:            "client disabled",
+			verdict:         liveness.Verdict{Refusal: liveness.ClientDisabled, Client: client},
+			wantDescription: "The access token is invalid.",
+			wantLog:         "rejecting bearer token: client is disabled",
+			wantAttrs:       map[string]any{"client_id": guardClientIdentifier},
+		},
+		{
+			name:            "grant revoked",
+			verdict:         liveness.Verdict{Refusal: liveness.GrantRevoked},
+			wantDescription: "The access token is invalid.",
+			wantLog:         "rejecting bearer token: its grant has been revoked",
+			wantAttrs:       map[string]any{"grant_id": "grant-1"},
+		},
+		{
+			name:            "access token revoked",
+			verdict:         liveness.Verdict{Refusal: liveness.AccessTokenRevoked},
+			wantDescription: "The access token is invalid.",
+			wantLog:         "rejecting bearer token: it has been revoked",
+			wantAttrs:       map[string]any{"jti": "jti-1"},
+		},
+		{
+			name:            "permission renamed for user",
+			verdict:         liveness.Verdict{Refusal: liveness.PermissionRenamed, Client: client, User: user, Scope: "authserver:support-users"},
+			wantDescription: "The access token is invalid.",
+			wantLog:         "rejecting bearer token: carries a renamed authserver permission from before the rename",
+			wantAttrs:       map[string]any{"user_id": int64(42), "scope": "authserver:support-users"},
+		},
+		{
+			name:            "permission renamed for client",
+			verdict:         liveness.Verdict{Refusal: liveness.PermissionRenamed, Client: client, Scope: "authserver:support-users"},
+			wantDescription: "The access token is invalid.",
+			wantLog:         "rejecting bearer token: carries a renamed authserver permission from before the rename",
+			wantAttrs:       map[string]any{"client_identifier": guardClientIdentifier, "scope": "authserver:support-users"},
+		},
+		{
+			name:            "flow disabled",
+			verdict:         liveness.Verdict{Refusal: liveness.FlowDisabled, Client: client, Flow: liveness.FlowAuthorizationCode},
+			wantDescription: "The access token is invalid.",
+			wantLog:         "rejecting bearer token: issuing flow is disabled for client",
+			wantAttrs:       map[string]any{"client_identifier": guardClientIdentifier, "flow": "authorization_code"},
+		},
+		{
+			name:            "administrative scope not allowed",
+			verdict:         liveness.Verdict{Refusal: liveness.AdministrativeScopeNotAllowed, Client: client, User: user, Scope: "authserver:manage-users"},
+			wantDescription: "The access token is invalid.",
+			wantLog:         "rejecting bearer token: client is no longer allowed to request administrative scopes",
+			wantAttrs:       map[string]any{"client_id": guardClientIdentifier, "user_id": int64(42), "scope": "authserver:manage-users"},
+		},
+		{
+			name:            "permission not held by user",
+			verdict:         liveness.Verdict{Refusal: liveness.PermissionNotHeld, Client: client, User: user, Scope: "authserver:manage-account"},
+			wantDescription: "The access token is invalid.",
+			wantLog:         "rejecting bearer token: user no longer holds permission",
+			wantAttrs:       map[string]any{"user_id": int64(42), "scope": "authserver:manage-account"},
+		},
+		{
+			name:            "permission not held by client",
+			verdict:         liveness.Verdict{Refusal: liveness.PermissionNotHeld, Client: client, Scope: "authserver:manage"},
+			wantDescription: "The access token is invalid.",
+			wantLog:         "rejecting bearer token: client no longer holds permission",
+			wantAttrs:       map[string]any{"client_identifier": guardClientIdentifier, "scope": "authserver:manage"},
+		},
+		{
+			name:            "blank subject",
+			verdict:         liveness.Verdict{Refusal: liveness.BlankSubject},
+			wantDescription: "Invalid token subject",
+			wantLog:         "rejecting bearer token: user token has no sub claim",
+		},
+		{
+			name:            "user not found",
+			verdict:         liveness.Verdict{Refusal: liveness.UserNotFound},
+			wantDescription: "Session has been terminated",
+			wantLog:         "rejecting bearer token: subject does not resolve to a user",
+		},
+		{
+			name:            "user disabled",
+			verdict:         liveness.Verdict{Refusal: liveness.UserDisabled, User: user},
+			wantDescription: "Session has been terminated",
+			wantLog:         "rejecting bearer token: user account is disabled",
+			wantAttrs:       map[string]any{"user_id": int64(42)},
+		},
+		{
+			name:            "token generation superseded",
+			verdict:         liveness.Verdict{Refusal: liveness.TokenGenerationSuperseded, User: user},
+			wantDescription: "Session has been terminated",
+			wantLog:         "rejecting bearer token: superseded authentication generation",
+			wantAttrs:       map[string]any{"user_id": int64(42)},
+		},
+		{
+			name:            "session not found",
+			verdict:         liveness.Verdict{Refusal: liveness.SessionNotFound, User: user, SessionIdentifier: "sid-99"},
+			wantDescription: "Session has been terminated",
+			wantLog:         "rejecting bearer token: underlying user session has been terminated",
+			wantAttrs:       map[string]any{"session_identifier": "sid-99"},
+		},
+		{
+			name:            "session of another user",
+			verdict:         liveness.Verdict{Refusal: liveness.SessionOfAnotherUser, User: user, SessionIdentifier: "sid-100", Session: foreignSession},
+			wantDescription: "Session has been terminated",
+			wantLog:         "rejecting bearer token: session belongs to a different user",
+			wantAttrs: map[string]any{
+				"session_identifier": "sid-100",
+				"session_id":         int64(100),
+				"session_user_id":    int64(77),
+				"user_id":            int64(42),
+			},
+		},
+		{
+			name:            "session expired",
+			verdict:         liveness.Verdict{Refusal: liveness.SessionExpired, User: user, SessionIdentifier: "sid-99", Session: session},
+			wantDescription: "Session has expired",
+			wantLog:         "rejecting bearer token: underlying user session has expired",
+			wantAttrs:       map[string]any{"session_identifier": "sid-99", "session_id": int64(99)},
+		},
+		{
+			name:            "session generation superseded",
+			verdict:         liveness.Verdict{Refusal: liveness.SessionGenerationSuperseded, User: user, SessionIdentifier: "sid-99", Session: session},
+			wantDescription: "Session has been terminated",
+			wantLog:         "rejecting bearer token: session is on a superseded authentication generation",
+			wantAttrs:       map[string]any{"session_identifier": "sid-99", "session_id": int64(99), "user_id": int64(42)},
+		},
+		{
+			name:            "unexpected refusal fails closed",
+			verdict:         liveness.Verdict{Refusal: liveness.Refusal(999)},
+			wantDescription: "Session has been terminated",
+			wantLog:         "rejecting bearer token: liveness check refused it",
+			wantAttrs:       map[string]any{"refusal": int64(999)},
+		},
+		{
+			name:            "partial verdict without client or user does not panic",
+			verdict:         liveness.Verdict{Refusal: liveness.AdministrativeScopeNotAllowed, Scope: "authserver:manage"},
+			wantDescription: "The access token is invalid.",
+			wantLog:         "rejecting bearer token: client is no longer allowed to request administrative scopes",
+			wantAttrs:       map[string]any{"client_id": guardClientIdentifier, "scope": "authserver:manage"},
+		},
+	}
+
+	schemes := []struct {
+		name        string
+		withDPoP    bool
+		challengeOf func(desc string) string
+	}{
+		{
+			name:     "bearer",
+			withDPoP: false,
+			challengeOf: func(desc string) string {
+				return fmt.Sprintf(`Bearer realm="goiabada", error="invalid_token", error_description=%q, %s`, desc, dpopChallengeBare)
+			},
+		},
+		{
+			name:     "dpop",
+			withDPoP: true,
+			challengeOf: func(desc string) string {
+				return fmt.Sprintf(`Bearer realm="goiabada", %s, error="invalid_token", error_description=%q`, dpopChallengeBare, desc)
+			},
+		},
+	}
+
+	for _, scheme := range schemes {
+		for _, tc := range cases {
+			t.Run(scheme.name+"/"+tc.name, func(t *testing.T) {
+				logs := logtest.CaptureSlog(t)
+
+				req := httptest.NewRequest(http.MethodDelete, "/api/v1/account/remembered-browsers/abc", nil)
+				if scheme.withDPoP {
+					req = req.WithContext(reqctx.WithDPoPProof(req.Context(), &dpop.Proof{Thumbprint: "jkt"}))
+				}
+				rr := httptest.NewRecorder()
+
+				RefuseAPIAccessTokenVerdict(rr, req, token, tc.verdict)
+
+				assert.Equal(t, http.StatusUnauthorized, rr.Code)
+				assert.Equal(t, scheme.challengeOf(tc.wantDescription), rr.Header().Get("WWW-Authenticate"))
+
+				var body api.ErrorResponse
+				require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+				assert.Equal(t, api.ErrorResponse{
+					ErrorCode:        "INVALID_TOKEN",
+					ErrorDescription: tc.wantDescription,
+				}, body)
+
+				records := logs.Records()
+				require.Len(t, records, 1)
+				assert.Equal(t, slog.LevelWarn, records[0].Level)
+				assert.Equal(t, tc.wantLog, records[0].Message)
+				for key, want := range tc.wantAttrs {
+					assert.Equal(t, want, records[0].Attrs[key], "attr %s", key)
+				}
+			})
+		}
+	}
+}
+
+func TestRefuseAPIUserContextRequired(t *testing.T) {
+	const wantDescription = "This endpoint requires an access token issued for a user. Tokens obtained through the client credentials grant are not accepted."
+	token := oauth.JWTToken{Claims: map[string]interface{}{"sub": "service-client"}}
+
+	cases := []struct {
+		name          string
+		withDPoP      bool
+		wantChallenge string
+	}{
+		{
+			name:          "bearer",
+			withDPoP:      false,
+			wantChallenge: fmt.Sprintf(`Bearer realm="goiabada", error="insufficient_scope", error_description=%q`, wantDescription),
+		},
+		{
+			name:          "dpop",
+			withDPoP:      true,
+			wantChallenge: fmt.Sprintf(`%s, error="insufficient_scope", error_description=%q`, dpopChallengeBare, wantDescription),
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			logs := logtest.CaptureSlog(t)
+
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/account/remembered-browsers/forget-all", nil)
+			if tc.withDPoP {
+				req = req.WithContext(reqctx.WithDPoPProof(req.Context(), &dpop.Proof{Thumbprint: "jkt"}))
+			}
+			rr := httptest.NewRecorder()
+
+			RefuseAPIUserContextRequired(rr, req, token)
+
+			assert.Equal(t, http.StatusForbidden, rr.Code)
+			assert.Equal(t, tc.wantChallenge, rr.Header().Get("WWW-Authenticate"))
+
+			var body api.ErrorResponse
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+			assert.Equal(t, api.ErrorResponse{
+				ErrorCode:        "USER_CONTEXT_REQUIRED",
+				ErrorDescription: wantDescription,
+			}, body)
+
+			records := logs.Records()
+			require.Len(t, records, 1)
+			assert.Equal(t, slog.LevelWarn, records[0].Level)
+			assert.Equal(t, "rejecting bearer token on a user-context endpoint: no auth_time claim, so the token was not issued for a user", records[0].Message)
+			assert.Equal(t, "service-client", records[0].Attrs["sub"])
+		})
+	}
+}
+
+func TestRefuseAPIInsufficientScope(t *testing.T) {
+	cases := []struct {
+		name          string
+		withDPoP      bool
+		wantChallenge string
+	}{
+		{
+			name:          "bearer",
+			withDPoP:      false,
+			wantChallenge: `Bearer realm="goiabada", error="insufficient_scope", error_description="Insufficient scope."`,
+		},
+		{
+			name:          "dpop",
+			withDPoP:      true,
+			wantChallenge: dpopChallengeBare + `, error="insufficient_scope", error_description="Insufficient scope."`,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			logs := logtest.CaptureSlog(t)
+
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/users/42/remembered-browsers/forget-all", nil)
+			if tc.withDPoP {
+				req = req.WithContext(reqctx.WithDPoPProof(req.Context(), &dpop.Proof{Thumbprint: "jkt"}))
+			}
+			rr := httptest.NewRecorder()
+
+			RefuseAPIInsufficientScope(rr, req)
+
+			assert.Equal(t, http.StatusForbidden, rr.Code)
+			assert.Equal(t, tc.wantChallenge, rr.Header().Get("WWW-Authenticate"))
+
+			var body api.ErrorResponse
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+			assert.Equal(t, api.ErrorResponse{
+				ErrorCode:        "INSUFFICIENT_SCOPE",
+				ErrorDescription: "Insufficient scope.",
+			}, body)
+			assert.Empty(t, logs.Records())
+		})
+	}
 }

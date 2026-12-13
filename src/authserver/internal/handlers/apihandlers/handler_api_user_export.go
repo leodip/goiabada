@@ -19,6 +19,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/legaldocuments"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/userexport"
 	"github.com/leodip/goiabada/core/api"
@@ -43,6 +44,7 @@ type userExportDatabase interface {
 	sessionDetailsDatabase
 	groupMemberCounter
 	legaldocuments.AcceptedDatabase
+	rememberedBrowsersListDatabase
 
 	GetUserByID(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
 	GetUserAttributesByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]record.UserAttribute, error)
@@ -97,6 +99,10 @@ func HandleUserExportGet(database userExportDatabase, auditLogger AuditLogger, b
 
 		document, err := buildUserExport(r.Context(), database, user, settings, baseURL, time.Now())
 		if err != nil {
+			if errors.Is(err, rememberedbrowser.ErrOwnerNotFound) {
+				writeJSONError(w, "User not found", "NOT_FOUND", http.StatusNotFound)
+				return
+			}
 			writeInternalServerError(w, r, err, "user_id", user.ID)
 			return
 		}
@@ -119,10 +125,14 @@ func HandleUserExportGet(database userExportDatabase, auditLogger AuditLogger, b
 // API's own copy, GET /api/v1/account/export (#782 decision 3).
 //
 // Each part is read as the matching admin API endpoint reads it: the live sessions by the rule
-// GET /users/{id}/sessions applies, and a legal document acceptance with its address built from
-// baseURL. No session is marked current, the caller's own included, since the document is the
-// same whoever asks. The audit events are every row about the user or made by them, read whole in
-// id order, which Build strips of the other people who acted on the user (decision 2).
+// GET /users/{id}/sessions applies, the active remembered browsers through the same locked active
+// read GET /users/{id}/remembered-browsers uses — ordered by ascending internal numeric row id
+// before discarding that key and projected to only the five display fields (omitting managementId;
+// #1170 decisions 6 and 13) — and a legal document acceptance with its address built from baseURL.
+// No session is marked current, the caller's own included, since the document is the same whoever
+// asks. The audit events are every row about the user or made by them, read whole in id order,
+// which Build strips of the other people who acted on the user (decision 2, #1170 decisions 5 and
+// 12).
 func buildUserExport(ctx context.Context, database userExportDatabase, user *record.User,
 	settings *record.Settings, baseURL string, exportedAt time.Time) (api.UserExportResponse, error) {
 
@@ -169,6 +179,17 @@ func buildUserExport(ctx context.Context, database userExportDatabase, user *rec
 		return api.UserExportResponse{}, err
 	}
 
+	rememberedBrowsers, err := rememberedbrowser.ListActiveEntries(ctx, database, rememberedbrowser.ListRequest{
+		UserID:       user.ID,
+		SettingsID:   settings.ID,
+		RequireOwner: true,
+		Order:        rememberedbrowser.ListOrderByIDAsc,
+		Now:          time.Now,
+	})
+	if err != nil {
+		return api.UserExportResponse{}, errs.Wrap(err, "unable to read the user's remembered browsers for the export")
+	}
+
 	accepted, err := legaldocuments.AcceptedBy(ctx, database, user.ID)
 	if err != nil {
 		return api.UserExportResponse{}, err
@@ -201,6 +222,7 @@ func buildUserExport(ctx context.Context, database userExportDatabase, user *rec
 		Roles:                    roles,
 		Consents:                 apimapping.ToUserConsentResponses(consents),
 		Sessions:                 sessions,
+		RememberedBrowsers:       rememberedBrowsers,
 		LegalDocumentAcceptances: acceptances,
 		ProfilePicture:           picture,
 		RefreshTokens:            refreshTokens,

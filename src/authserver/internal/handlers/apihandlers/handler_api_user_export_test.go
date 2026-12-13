@@ -57,6 +57,8 @@ type userExportStore struct {
 	codes              map[int64]record.Code
 	revokedFamilies    map[string]bool
 	auditLogs          []record.AuditLog
+	settings           *record.Settings
+	rememberedBrowsers []record.RememberedBrowser
 
 	// failing names the one read that answers err; "" for none, "*" for every read.
 	failing string
@@ -316,6 +318,52 @@ func (d *userExportStore) GetAuditLogsByUserID(_ context.Context, _ *sql.Tx, use
 	return slices.Clone(d.auditLogs), nil
 }
 
+func (d *userExportStore) RunInTransaction(_ context.Context, fn func(tx *sql.Tx) error) error {
+	if err := d.read("RunInTransaction", 0); err != nil {
+		return err
+	}
+	return fn(new(sql.Tx))
+}
+
+func (d *userExportStore) GetUserByIDForUpdate(_ context.Context, tx *sql.Tx, userID int64) (*record.User, error) {
+	if tx == nil {
+		return nil, errs.New("GetUserByIDForUpdate requires a transaction")
+	}
+	if err := d.read("GetUserByIDForUpdate", userID); err != nil {
+		return nil, err
+	}
+	user, ok := d.users[userID]
+	if !ok {
+		return nil, nil
+	}
+	copied := *user
+	return &copied, nil
+}
+
+func (d *userExportStore) GetSettingsByIDForShare(_ context.Context, tx *sql.Tx, settingsID int64) (*record.Settings, error) {
+	if tx == nil {
+		return nil, errs.New("GetSettingsByIDForShare requires a transaction")
+	}
+	if err := d.read("GetSettingsByIDForShare", settingsID); err != nil {
+		return nil, err
+	}
+	if d.settings == nil || d.settings.ID != settingsID {
+		return nil, nil
+	}
+	copied := *d.settings
+	return &copied, nil
+}
+
+func (d *userExportStore) GetRememberedBrowsersByUserIDForUpdate(_ context.Context, tx *sql.Tx, userID int64) ([]record.RememberedBrowser, error) {
+	if tx == nil {
+		return nil, errs.New("GetRememberedBrowsersByUserIDForUpdate requires a transaction")
+	}
+	if err := d.read("GetRememberedBrowsersByUserIDForUpdate", userID); err != nil {
+		return nil, err
+	}
+	return slices.Clone(d.rememberedBrowsers), nil
+}
+
 // exportAudit records each event the handler logs, with what the response held at that moment.
 type exportAudit struct {
 	recorder *httptest.ResponseRecorder
@@ -389,6 +437,7 @@ const exportFixtureDocument = `{
 	"roles": [],
 	"consents": [],
 	"sessions": [],
+	"rememberedBrowsers": [],
 	"refreshTokens": [],
 	"legalDocumentAcceptances": [],
 	"profilePicture": null,
@@ -403,9 +452,12 @@ func exportRequest(id string, acceptEncoding ...string) *http.Request {
 		r.Header.Add("Accept-Encoding", value)
 	}
 	r = r.WithContext(reqctx.WithSettings(r.Context(), &record.Settings{
+		ID:                              1,
 		Issuer:                          "https://auth.example.com",
 		UserSessionIdleTimeoutInSeconds: 7200,
 		UserSessionMaxLifetimeInSeconds: 86400,
+		RememberBrowserEnabled:          true,
+		RememberBrowserLifetimeDays:     30,
 	}))
 	r = setTokenContextWithClaims(r, map[string]interface{}{"scope": "authserver:manage", "sub": "the-administrator"})
 	return withPathValue(r, "id", id)
@@ -421,7 +473,15 @@ func serveExport(t *testing.T, database *userExportStore, r *http.Request) (*dea
 
 // exportDatabase holds the fixture user and nothing else about them.
 func exportDatabase() *userExportStore {
-	return &userExportStore{users: map[int64]*record.User{42: exportFixtureUser()}}
+	return &userExportStore{
+		users: map[int64]*record.User{42: exportFixtureUser()},
+		settings: &record.Settings{
+			ID:                          1,
+			Issuer:                      "https://auth.example.com",
+			RememberBrowserEnabled:      true,
+			RememberBrowserLifetimeDays: 30,
+		},
+	}
 }
 
 // assertTheFixtureDocument holds a plain JSON body to the fixture's document, and exportedAt to an
@@ -772,15 +832,67 @@ func exportEverythingDatabase(now time.Time) *userExportStore {
 
 	// The first four bytes of a PNG: 89 50 4e 47, which is iVBORw== in base64.
 	store.picture = &record.UserProfilePicture{ID: 3, UserID: 42, ContentType: "image/png", Picture: []byte{0x89, 'P', 'N', 'G'}}
+
+	// Remembered browsers returned in newest-first SQL order (91, 93, 92) with creation times out
+	// of insertion order and a tie (92 and 93), plus expired, invalidated and foreign rows. The
+	// export orders active entries by ascending numeric ID (91, 92, 93) and drops both IDs.
+	store.rememberedBrowsers = []record.RememberedBrowser{
+		{
+			ID: 91, UserID: 42, ManagementID: "11111111111111111111111111111111",
+			BrowserName: "Chrome 131", BrowserOS: "macOS",
+			CreatedAt:  now.Add(-time.Hour),
+			LastUsedAt: sql.NullTime{Time: now.Add(-15 * time.Minute), Valid: true},
+			ExpiresAt:  now.Add(45 * 24 * time.Hour),
+		},
+		{
+			ID: 93, UserID: 42, ManagementID: "33333333333333333333333333333333",
+			BrowserName: "Safari 18", BrowserOS: "iOS",
+			CreatedAt: now.Add(-2 * time.Hour),
+			ExpiresAt: now.Add(10 * 24 * time.Hour),
+		},
+		{
+			ID: 92, UserID: 42, ManagementID: "22222222222222222222222222222222",
+			BrowserName: "Firefox 132", BrowserOS: "Linux",
+			CreatedAt: now.Add(-2 * time.Hour),
+			ExpiresAt: now.Add(20 * 24 * time.Hour),
+		},
+		{
+			ID: 94, UserID: 42, ManagementID: "44444444444444444444444444444444",
+			BrowserName: "ExpiredBrowser", BrowserOS: "Windows",
+			CreatedAt: now.Add(-5 * time.Hour),
+			ExpiresAt: now.Add(-time.Minute),
+		},
+		{
+			ID: 95, UserID: 42, ManagementID: "55555555555555555555555555555555",
+			BrowserName: "StaleAuthGenBrowser", BrowserOS: "Linux",
+			CreatedAt: now.Add(-3 * time.Hour),
+			ExpiresAt: now.Add(10 * 24 * time.Hour), AuthStateGeneration: 99,
+		},
+		{
+			ID: 96, UserID: 42, ManagementID: "66666666666666666666666666666666",
+			BrowserName: "StaleOTPGenBrowser", BrowserOS: "Linux",
+			CreatedAt: now.Add(-3 * time.Hour),
+			ExpiresAt: now.Add(10 * 24 * time.Hour), OTPConfigGeneration: 99,
+		},
+		{
+			ID: 97, UserID: 999, ManagementID: "77777777777777777777777777777777",
+			BrowserName: "ForeignOwnerBrowser", BrowserOS: "Windows",
+			CreatedAt: now.Add(-3 * time.Hour),
+			ExpiresAt: now.Add(10 * 24 * time.Hour),
+		},
+	}
 	return store
 }
 
 // exportEverythingParts is what the document holds for exportEverythingDatabase beside the user,
-// written out by hand: each entry as the matching admin API read answers it, every list in id
-// order, the group attribute no app receives (floor) left out (#782 decision 8), a session's apps
-// by their association's, the expired session left out, and the picture as its content type and
-// base64 bytes. The four %s are the live sessions' times: session 60's start and last access,
-// then session 61's.
+// written out by hand: each entry as the matching admin API read answers it (roles with
+// identifier, description and permissions only; active remembered browsers with only the five
+// display fields in ascending numeric ID order, omitting managementId), every list in ascending
+// id order, the group attribute no app receives (floor) left out (#782 decision 8), a session's
+// apps by their association's, the expired session and non-active/foreign remembered browsers
+// left out, and the picture as its content type and base64 bytes. The eight %s are session 60's
+// start and last access, session 61's start and last access, then remembered browser 91's last
+// use and policy-capped expiry, browser 92's expiry, and browser 93's expiry.
 const exportEverythingParts = `{
 	"attributes": [
 		{"id": 11, "createdAt": "2025-02-01T10:00:00Z", "updatedAt": null, "key": "employee_number",
@@ -854,6 +966,11 @@ const exportEverythingParts = `{
 				{"clientIdentifier": "shop", "name": "Shop", "nameUnverified": false},
 				{"clientIdentifier": "forum", "name": "forum", "nameUnverified": false}]}
 	],
+	"rememberedBrowsers": [
+		{"browserName": "Chrome 131", "browserOS": "macOS", "createdAt": %[3]s, "lastUsedAt": %[5]s, "expiresAt": %[6]s},
+		{"browserName": "Firefox 132", "browserOS": "Linux", "createdAt": %[1]s, "lastUsedAt": null, "expiresAt": %[7]s},
+		{"browserName": "Safari 18", "browserOS": "iOS", "createdAt": %[1]s, "lastUsedAt": null, "expiresAt": %[8]s}
+	],
 	"legalDocumentAcceptances": [
 		{"id": 70, "acceptedAt": "2025-01-02T00:00:00Z", "legalDocumentId": 90, "shortName": "terms", "version": 1,
 			"title": "Terms of use", "publishedAt": "2025-01-01T00:00:00Z", "retired": false,
@@ -873,7 +990,7 @@ func exportedParts(t *testing.T, body []byte) string {
 	var parts map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal(body, &parts), "%q", body)
 	picked := map[string]json.RawMessage{}
-	for _, key := range []string{"attributes", "groups", "permissions", "roles", "consents", "sessions", "legalDocumentAcceptances", "profilePicture"} {
+	for _, key := range []string{"attributes", "groups", "permissions", "roles", "consents", "sessions", "rememberedBrowsers", "legalDocumentAcceptances", "profilePicture"} {
 		picked[key] = parts[key]
 	}
 	out, err := json.Marshal(picked)
@@ -898,14 +1015,18 @@ func TestHandleUserExportGet_HoldsWhatTheAdminAPIReadsAboutTheUser(t *testing.T)
 	quoted := func(at time.Time) string { return `"` + at.Format(time.RFC3339) + `"` }
 	assert.JSONEq(t, fmt.Sprintf(exportEverythingParts,
 		quoted(now.Add(-2*time.Hour)), quoted(now.Add(-20*time.Minute)),
-		quoted(now.Add(-time.Hour)), quoted(now.Add(-10*time.Minute))),
+		quoted(now.Add(-time.Hour)), quoted(now.Add(-10*time.Minute)),
+		quoted(now.Add(-15*time.Minute)), quoted(now.Add(-time.Hour).Add(30*24*time.Hour)),
+		quoted(now.Add(20*24*time.Hour)), quoted(now.Add(10*24*time.Hour))),
 		exportedParts(t, rr.Body.Bytes()))
 
 	// Every read about the user named this user.
 	for _, name := range []string{"GetUserAttributesByUserID", "UserLoadGroups", "UserLoadPermissions", "GetUserRolesByUserID",
-		"GetConsentsByUserID", "GetUserSessionsByUserID", "GetLegalDocumentAcceptancesByUserID", "GetUserProfilePictureByUserID"} {
+		"GetConsentsByUserID", "GetUserSessionsByUserID", "GetUserByIDForUpdate", "GetRememberedBrowsersByUserIDForUpdate",
+		"GetLegalDocumentAcceptancesByUserID", "GetUserProfilePictureByUserID"} {
 		assert.Equal(t, []int64{42}, database.reads[name], name)
 	}
+	assert.Equal(t, []int64{1}, database.reads["GetSettingsByIDForShare"])
 	assert.Len(t, database.reads["GetGroupRolesByGroupIDs"], 1, "group roles are read in one batched call")
 	assert.Len(t, database.reads["GetRolesByIDs"], 1, "direct and group roles are read in one batched call")
 	assert.Len(t, database.reads["RolesLoadPermissions"], 1, "role permissions are loaded in one batched call")
@@ -922,6 +1043,18 @@ func TestHandleUserExportGet_ThePartsHoldNoSecret(t *testing.T) {
 	assert.NotContains(t, rr.Body.String(), base64.StdEncoding.EncodeToString([]byte(exportSeededClientSecret)))
 	assert.NotContains(t, rr.Body.String(), "$2a$10$theseededpasswordhashofana")
 	assert.NotContains(t, rr.Body.String(), "the-seeded-otp-secret")
+	for _, forbidden := range []string{
+		"managementId",
+		"11111111111111111111111111111111",
+		"22222222222222222222222222222222",
+		"33333333333333333333333333333333",
+		"ExpiredBrowser",
+		"StaleAuthGenBrowser",
+		"StaleOTPGenBrowser",
+		"ForeignOwnerBrowser",
+	} {
+		assert.NotContains(t, rr.Body.String(), forbidden)
+	}
 }
 
 // The handler reads every part before it answers, so a read that fails is the API's clean 500,
@@ -934,6 +1067,7 @@ func TestHandleUserExportGet_AFailedReadOfAnyPartIsAFiveHundred(t *testing.T) {
 		"UserConsentsLoadClients", "GetUserSessionsByUserID", "UserSessionsLoadClients", "GetClientsByIDs",
 		"GetLegalDocumentAcceptancesByUserID", "GetLegalDocumentVersionsByIDs", "GetAllLegalDocuments",
 		"GetUserProfilePictureByUserID", "GetRefreshTokensByUserID", "GetCodeByID", "IsRefreshTokenFamilyRevoked",
+		"RunInTransaction", "GetUserByIDForUpdate", "GetSettingsByIDForShare", "GetRememberedBrowsersByUserIDForUpdate",
 		"GetAuditLogsByUserID",
 	} {
 		t.Run(read, func(t *testing.T) {
@@ -964,7 +1098,7 @@ func TestHandleUserExportGet_AUserWithNothingElseHasEmptyListsAndNoPicture(t *te
 
 	require.Equal(t, http.StatusOK, rr.Code)
 	assert.JSONEq(t, `{"attributes": [], "groups": [], "permissions": [], "roles": [], "consents": [], "sessions": [],
-		"legalDocumentAcceptances": [], "profilePicture": null}`, exportedParts(t, rr.Body.Bytes()))
+		"rememberedBrowsers": [], "legalDocumentAcceptances": [], "profilePicture": null}`, exportedParts(t, rr.Body.Bytes()))
 	assert.JSONEq(t, `[]`, exportedPart(t, rr.Body.Bytes(), "refreshTokens"))
 }
 
@@ -1134,12 +1268,12 @@ func TestHandleUserExportGet_TheRefreshTokensHoldNoSecret(t *testing.T) {
 // document may carry it.
 const exportAdministratorSubject = "5d1c9e7a-3b2f-4c6d-8e9f-0a1b2c3d4e5f"
 
-// exportAuditEventsDatabase holds the fixture user, Ana (user 42), with eight audit rows, answered
+// exportAuditEventsDatabase holds the fixture user, Ana (user 42), with nine audit rows, answered
 // out of id order: an earlier export by the administrator (user 7); the administrator's change to
 // Ana; Ana's change to herself; Ana, as an administrator, changing user 9; a sign-in of Ana's on a
 // browser that still carried user 77's session; a change by a client credentials token; a grant by
-// the recover command; and the administrator ending one of Ana's sessions, whose session id is
-// past what a float64 holds exactly.
+// the recover command; the administrator ending one of Ana's sessions, whose session id is past
+// what a float64 holds exactly; and user 88's sign-in replacing Ana's remembered browser.
 func exportAuditEventsDatabase() *userExportStore {
 	at := func(s string) time.Time {
 		parsed, err := time.Parse(time.RFC3339, s)
@@ -1151,6 +1285,9 @@ func exportAuditEventsDatabase() *userExportStore {
 	id := func(n int64) sql.NullInt64 { return sql.NullInt64{Int64: n, Valid: true} }
 	store := exportDatabase()
 	store.auditLogs = []record.AuditLog{
+		{ID: 308, CreatedAt: at("2026-10-08T08:00:00Z"), AuditEvent: "remembered_browser_forgotten", RequestID: "req-308",
+			Details: `{"actor_source":"sign_in","affected_count":1,"client_id":100,"initiating_user_id":88,"reason":"replaced","user_id":42}`,
+			UserID:  id(42)},
 		{ID: 304, CreatedAt: at("2026-10-04T08:00:00Z"), AuditEvent: "cross_user_session_replaced", RequestID: "req-304",
 			Details: `{"client_id":100,"previous_session_identifier":"sid-77","previous_user_id":77,"user_id":42}`,
 			UserID:  id(42)},
@@ -1210,7 +1347,10 @@ const exportAuditEvents = `[
 		"userId": 42, "loggedInUserId": null, "actedByAdministrator": false},
 	{"id": 307, "createdAt": "2026-10-07T08:00:00Z", "auditEvent": "deleted_user_session",
 		"details": "{\"reason\":\"admin_deleted\",\"user_id\":42,\"user_session_id\":9007199254740993}", "requestId": "req-307",
-		"userId": 42, "loggedInUserId": null, "actedByAdministrator": true}
+		"userId": 42, "loggedInUserId": null, "actedByAdministrator": true},
+	{"id": 308, "createdAt": "2026-10-08T08:00:00Z", "auditEvent": "remembered_browser_forgotten",
+		"details": "{\"actor_source\":\"sign_in\",\"affected_count\":1,\"client_id\":100,\"reason\":\"replaced\",\"user_id\":42}", "requestId": "req-308",
+		"userId": 42, "loggedInUserId": null, "actedByAdministrator": false}
 ]`
 
 // The document lists every audit event about the user or made by them, in id order, each the audit
@@ -1230,11 +1370,13 @@ func TestHandleUserExportGet_ListsTheAuditEventsWithoutTheAdministratorsWhoActed
 	assert.JSONEq(t, exportAuditEvents, exportedPart(t, body, "auditEvents"))
 	assert.Equal(t, []int64{42}, database.reads["GetAuditLogsByUserID"])
 
-	// Nothing anywhere in the document names the administrator or the other user of the browser.
+	// Nothing anywhere in the document names the administrator or the other users of the browser.
 	assert.NotContains(t, string(body), exportAdministratorSubject)
 	assert.NotContains(t, string(body), `"loggedInUserId":7`)
 	assert.NotContains(t, string(body), "previous_user_id")
 	assert.NotContains(t, string(body), "77,")
+	assert.NotContains(t, string(body), "initiating_user_id")
+	assert.NotContains(t, string(body), "88,")
 }
 
 // A row the export must strip but cannot read as a JSON object is never sent as it is: the export
@@ -1244,6 +1386,8 @@ func TestHandleUserExportGet_AnAuditRowItCannotStripIsAFiveHundred(t *testing.T)
 		"an administrator's": {ID: 1, AuditEvent: "updated_user_details", Details: `not json, ` + exportAdministratorSubject,
 			UserID: sql.NullInt64{Int64: 42, Valid: true}, LoggedInUserID: sql.NullInt64{Int64: 7, Valid: true}},
 		"a shared browser's": {ID: 1, AuditEvent: "cross_user_session_replaced", Details: `["previous_user_id", 77]`,
+			UserID: sql.NullInt64{Int64: 42, Valid: true}},
+		"a remembered browser replacement's": {ID: 1, AuditEvent: "remembered_browser_forgotten", Details: `["initiating_user_id", 88]`,
 			UserID: sql.NullInt64{Int64: 42, Valid: true}},
 	} {
 		t.Run(name, func(t *testing.T) {

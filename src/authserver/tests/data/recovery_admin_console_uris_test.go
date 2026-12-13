@@ -322,6 +322,7 @@ func TestRecovery_RegisterAdminConsoleURIs_CombinesWithOtherActions(t *testing.T
 			audit.EventUpdatedRedirectURIs,
 			audit.EventUpdatedPostLogoutRedirectURIs,
 			audit.EventRevokedUserAuthState,
+			audit.EventRememberedBrowserForgotten,
 		}, recorder.events)
 	})
 
@@ -353,6 +354,7 @@ func TestRecovery_RegisterAdminConsoleURIs_CombinesWithOtherActions(t *testing.T
 			audit.EventAddedUserPermission,
 			audit.EventAdministrativePermissionChanged,
 			audit.EventRevokedUserAuthState,
+			audit.EventRememberedBrowserForgotten,
 		}, recorder.events)
 	})
 
@@ -382,6 +384,7 @@ func TestRecovery_RegisterAdminConsoleURIs_CombinesWithOtherActions(t *testing.T
 			audit.EventUpdatedRedirectURIs,
 			audit.EventUpdatedPostLogoutRedirectURIs,
 			audit.EventRevokedUserAuthState,
+			audit.EventRememberedBrowserForgotten,
 		}, recorder.events)
 	})
 }

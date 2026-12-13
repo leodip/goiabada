@@ -1084,3 +1084,305 @@ func TestAccessTokenOwner(t *testing.T) {
 		})
 	})
 }
+
+func TestIsUserBoundToken(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		token oauth.JWTToken
+		want  bool
+	}{
+		{
+			name:  "token with auth_time is user-bound",
+			token: oauth.JWTToken{Claims: map[string]interface{}{"sub": "user-1", "auth_time": float64(1700000000)}},
+			want:  true,
+		},
+		{
+			name:  "token with zero auth_time is still user-bound",
+			token: oauth.JWTToken{Claims: map[string]interface{}{"sub": "user-1", "auth_time": float64(0)}},
+			want:  true,
+		},
+		{
+			name:  "client credentials token without auth_time is not user-bound",
+			token: oauth.JWTToken{Claims: map[string]interface{}{"sub": "client-1", "scope": "authserver:manage"}},
+			want:  false,
+		},
+		{
+			name:  "token with nil claims is not user-bound",
+			token: oauth.JWTToken{},
+			want:  false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, IsUserBoundToken(tc.token))
+		})
+	}
+}
+
+func sameTx(want *sql.Tx) interface{} {
+	return mock.MatchedBy(func(got *sql.Tx) bool { return got == want })
+}
+
+func TestAccessTokenTx_PropagatesTransactionIdentityAcrossAllReads(t *testing.T) {
+	t.Parallel()
+
+	createdAt := time.Date(2026, 10, 29, 10, 0, 0, 500_000_000, time.UTC)
+	createdSecond := float64(createdAt.Unix())
+
+	t.Run("user token with grant, session, same-second creation, rename candidate and permission reads on tx", func(t *testing.T) {
+		t.Parallel()
+		wantTx := &sql.Tx{}
+		database := datamocks.NewDatabase(t)
+		client := &record.Client{
+			ID:                          7,
+			ClientIdentifier:            clientIdentifier,
+			Enabled:                     true,
+			AuthorizationCodeEnabled:    true,
+			AdministrativeScopesAllowed: true,
+			CreatedAt:                   sql.NullTime{Time: createdAt, Valid: true},
+		}
+		user := &record.User{ID: 42, Subject: "user-42", Enabled: true, AuthStateGeneration: 2}
+		session := &record.UserSession{
+			ID:                  99,
+			SessionIdentifier:   sid,
+			UserID:              42,
+			Started:             checkedAt.Add(-1 * time.Hour),
+			LastAccessed:        checkedAt.Add(-5 * time.Minute),
+			AuthStateGeneration: 2,
+		}
+
+		database.On("GetClientByClientIdentifier", mock.Anything, sameTx(wantTx), clientIdentifier).Return(client, nil).Once()
+		database.On("GetDeletedClientByClientIdentifier", mock.Anything, sameTx(wantTx), clientIdentifier).Return(nil, nil).Once()
+		database.On("GetUserBySubject", mock.Anything, sameTx(wantTx), "user-42").Return(user, nil).Once()
+		database.On("GetUserSessionBySessionIdentifier", mock.Anything, sameTx(wantTx), sid).Return(session, nil).Once()
+		database.On("GetRefreshTokenFamilyLiveness", mock.Anything, sameTx(wantTx), "grant-1").
+			Return(record.RefreshTokenFamilyLiveness{Live: true, IsROPC: false}, nil).Once()
+		database.On("GetPermissionRenamesByOldIdentifiers", mock.Anything, sameTx(wantTx), []string{"support-users"}).
+			Return(nil, nil).Once()
+		database.On("GetUserPermissionScopes", mock.Anything, sameTx(wantTx), int64(42)).
+			Return([]string{"authserver:support-users"}, nil).Once()
+
+		token := accessToken(map[string]interface{}{
+			"iat":       createdSecond,
+			"auth_time": float64(1),
+			"sub":       "user-42",
+			"sid":       sid,
+			"grant_id":  "grant-1",
+			"scope":     "openid authserver:support-users",
+		})
+
+		verdict, err := AccessTokenTx(context.Background(), database, wantTx, token, settings, checkedAt)
+
+		require.NoError(t, err)
+		assert.True(t, verdict.Live())
+		assert.Equal(t, Live, verdict.Refusal)
+		assert.Equal(t, client, verdict.Client)
+		assert.Equal(t, user, verdict.User)
+		assert.Equal(t, sid, verdict.SessionIdentifier)
+		assert.Equal(t, session, verdict.Session)
+	})
+
+	t.Run("client credentials token checks client, revoked jti and client permissions on tx", func(t *testing.T) {
+		t.Parallel()
+		wantTx := &sql.Tx{}
+		database := datamocks.NewDatabase(t)
+		client := &record.Client{
+			ID:                       7,
+			ClientIdentifier:         clientIdentifier,
+			Enabled:                  true,
+			ClientCredentialsEnabled: true,
+		}
+
+		database.On("GetClientByClientIdentifier", mock.Anything, sameTx(wantTx), clientIdentifier).Return(client, nil).Once()
+		database.On("IsAccessTokenRevoked", mock.Anything, sameTx(wantTx), testJTI).Return(false, nil).Once()
+		database.On("GetClientPermissionScopes", mock.Anything, sameTx(wantTx), int64(7)).
+			Return([]string{"authserver:manage"}, nil).Once()
+
+		token := accessToken(map[string]interface{}{
+			"sub":   clientIdentifier,
+			"scope": "authserver:manage",
+		})
+
+		verdict, err := AccessTokenTx(context.Background(), database, wantTx, token, settings, checkedAt)
+
+		require.NoError(t, err)
+		assert.True(t, verdict.Live())
+		assert.Equal(t, client, verdict.Client)
+		assert.Nil(t, verdict.User)
+	})
+
+	t.Run("nil tx passes nil transaction identically to AccessToken", func(t *testing.T) {
+		t.Parallel()
+		database := datamocks.NewDatabase(t)
+		client := &record.Client{
+			ID:                       7,
+			ClientIdentifier:         clientIdentifier,
+			Enabled:                  true,
+			ClientCredentialsEnabled: true,
+		}
+
+		database.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), clientIdentifier).Return(client, nil).Once()
+		database.On("IsAccessTokenRevoked", mock.Anything, (*sql.Tx)(nil), testJTI).Return(false, nil).Once()
+		database.On("GetClientPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(7)).
+			Return([]string{"authserver:manage"}, nil).Once()
+
+		token := accessToken(map[string]interface{}{
+			"sub":   clientIdentifier,
+			"scope": "authserver:manage",
+		})
+
+		verdict, err := AccessTokenTx(context.Background(), database, nil, token, settings, checkedAt)
+
+		require.NoError(t, err)
+		assert.True(t, verdict.Live())
+		assert.Equal(t, client, verdict.Client)
+	})
+
+	t.Run("refusals on tx preserve verdicts and fields", func(t *testing.T) {
+		t.Parallel()
+
+		t.Run("user permission revoked on tx", func(t *testing.T) {
+			t.Parallel()
+			wantTx := &sql.Tx{}
+			database := datamocks.NewDatabase(t)
+			client := &record.Client{
+				ID:                          7,
+				ClientIdentifier:            clientIdentifier,
+				Enabled:                     true,
+				AuthorizationCodeEnabled:    true,
+				AdministrativeScopesAllowed: true,
+			}
+			user := &record.User{ID: 42, Subject: "user-42", Enabled: true}
+
+			database.On("GetClientByClientIdentifier", mock.Anything, sameTx(wantTx), clientIdentifier).Return(client, nil).Once()
+			database.On("GetUserBySubject", mock.Anything, sameTx(wantTx), "user-42").Return(user, nil).Once()
+			database.On("GetRefreshTokenFamilyLiveness", mock.Anything, sameTx(wantTx), "grant-1").
+				Return(record.RefreshTokenFamilyLiveness{Live: true}, nil).Once()
+			database.On("GetUserPermissionScopes", mock.Anything, sameTx(wantTx), int64(42)).
+				Return([]string{}, nil).Once()
+
+			token := accessToken(map[string]interface{}{
+				"auth_time": float64(1),
+				"sub":       "user-42",
+				"grant_id":  "grant-1",
+				"scope":     "authserver:manage-account",
+			})
+
+			verdict, err := AccessTokenTx(context.Background(), database, wantTx, token, settings, checkedAt)
+
+			require.NoError(t, err)
+			assert.False(t, verdict.Live())
+			assert.Equal(t, PermissionNotHeld, verdict.Refusal)
+			assert.Equal(t, "authserver:manage-account", verdict.Scope)
+			assert.Equal(t, user, verdict.User)
+			assert.Equal(t, client, verdict.Client)
+		})
+
+		t.Run("client permission revoked on tx", func(t *testing.T) {
+			t.Parallel()
+			wantTx := &sql.Tx{}
+			database := datamocks.NewDatabase(t)
+			client := &record.Client{
+				ID:                       7,
+				ClientIdentifier:         clientIdentifier,
+				Enabled:                  true,
+				ClientCredentialsEnabled: true,
+			}
+
+			database.On("GetClientByClientIdentifier", mock.Anything, sameTx(wantTx), clientIdentifier).Return(client, nil).Once()
+			database.On("IsAccessTokenRevoked", mock.Anything, sameTx(wantTx), testJTI).Return(false, nil).Once()
+			database.On("GetClientPermissionScopes", mock.Anything, sameTx(wantTx), int64(7)).
+				Return([]string{}, nil).Once()
+
+			token := accessToken(map[string]interface{}{
+				"sub":   clientIdentifier,
+				"scope": "authserver:manage",
+			})
+
+			verdict, err := AccessTokenTx(context.Background(), database, wantTx, token, settings, checkedAt)
+
+			require.NoError(t, err)
+			assert.False(t, verdict.Live())
+			assert.Equal(t, PermissionNotHeld, verdict.Refusal)
+			assert.Equal(t, "authserver:manage", verdict.Scope)
+			assert.Equal(t, client, verdict.Client)
+		})
+
+		t.Run("deleted client in same second refused on tx", func(t *testing.T) {
+			t.Parallel()
+			wantTx := &sql.Tx{}
+			database := datamocks.NewDatabase(t)
+			client := &record.Client{
+				ID:               7,
+				ClientIdentifier: clientIdentifier,
+				Enabled:          true,
+				CreatedAt:        sql.NullTime{Time: createdAt, Valid: true},
+			}
+
+			database.On("GetClientByClientIdentifier", mock.Anything, sameTx(wantTx), clientIdentifier).Return(client, nil).Once()
+			database.On("GetDeletedClientByClientIdentifier", mock.Anything, sameTx(wantTx), clientIdentifier).
+				Return(&record.DeletedClient{ClientIdentifier: clientIdentifier, DeletedAt: createdAt}, nil).Once()
+
+			token := accessToken(map[string]interface{}{
+				"iat": createdSecond,
+				"sub": clientIdentifier,
+			})
+
+			verdict, err := AccessTokenTx(context.Background(), database, wantTx, token, settings, checkedAt)
+
+			require.NoError(t, err)
+			assert.False(t, verdict.Live())
+			assert.Equal(t, ClientNotFound, verdict.Refusal)
+		})
+
+		t.Run("renamed permission refused on tx", func(t *testing.T) {
+			t.Parallel()
+			wantTx := &sql.Tx{}
+			database := datamocks.NewDatabase(t)
+			client := &record.Client{
+				ID:                       7,
+				ClientIdentifier:         clientIdentifier,
+				Enabled:                  true,
+				ClientCredentialsEnabled: true,
+			}
+
+			database.On("GetClientByClientIdentifier", mock.Anything, sameTx(wantTx), clientIdentifier).Return(client, nil).Once()
+			database.On("IsAccessTokenRevoked", mock.Anything, sameTx(wantTx), testJTI).Return(false, nil).Once()
+			database.On("GetPermissionRenamesByOldIdentifiers", mock.Anything, sameTx(wantTx), []string{"support-users"}).
+				Return([]record.PermissionRename{{OldPermissionIdentifier: "support-users", RenamedAt: createdAt}}, nil).Once()
+
+			token := accessToken(map[string]interface{}{
+				"iat":   createdSecond,
+				"sub":   clientIdentifier,
+				"scope": "authserver:support-users",
+			})
+
+			verdict, err := AccessTokenTx(context.Background(), database, wantTx, token, settings, checkedAt)
+
+			require.NoError(t, err)
+			assert.False(t, verdict.Live())
+			assert.Equal(t, PermissionRenamed, verdict.Refusal)
+			assert.Equal(t, "authserver:support-users", verdict.Scope)
+		})
+	})
+
+	t.Run("database fault on tx propagates as error with zero refusal", func(t *testing.T) {
+		t.Parallel()
+		wantTx := &sql.Tx{}
+		boom := errors.New("tx connection reset")
+		database := datamocks.NewDatabase(t)
+		database.On("GetClientByClientIdentifier", mock.Anything, sameTx(wantTx), clientIdentifier).Return(nil, boom).Once()
+
+		token := accessToken(map[string]interface{}{"sub": clientIdentifier})
+
+		verdict, err := AccessTokenTx(context.Background(), database, wantTx, token, settings, checkedAt)
+
+		require.ErrorIs(t, err, boom)
+		assert.False(t, verdict.Live())
+		assert.Equal(t, Refusal(0), verdict.Refusal)
+	})
+}

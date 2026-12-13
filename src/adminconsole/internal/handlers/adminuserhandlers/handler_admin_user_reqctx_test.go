@@ -143,6 +143,13 @@ func TestAdminUserHandlers_AnAbsentTokenSetIsAnsweredWithTheSentinel(t *testing.
 			return HandleSessionsPost(h, c, nil, "")
 		}, request(http.MethodPost, "/admin/users/42/sessions",
 			append([]handlertest.Option{routed}, jsonBody(`{"userSessionId":31}`)...)...)},
+		{"HandleSessionsForgetRememberedBrowserPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
+			return HandleSessionsForgetRememberedBrowserPost(h, c, nil, "")
+		}, request(http.MethodPost, "/admin/users/42/sessions/remembered-browsers/forget",
+			append([]handlertest.Option{routed}, jsonBody(`{"managementId":"0123456789abcdef0123456789abcdef"}`)...)...)},
+		{"HandleSessionsForgetAllRememberedBrowsersPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
+			return HandleSessionsForgetAllRememberedBrowsersPost(h, c, nil, "")
+		}, request(http.MethodPost, "/admin/users/42/sessions/remembered-browsers/forget-all", routed)},
 		{"HandleDeleteGet", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
 			return HandleDeleteGet(h, c)
 		}, request(http.MethodGet, "/admin/users/42/delete", routed)},

@@ -108,8 +108,8 @@ Preserve the row locks that make security decisions atomic:
   creation, update and deletion, giving or taking roles, changing or deleting a role, moving user
   or client group members (both routes), deleting a group, a user's password, OTP removal, email,
   enabled switch, deletion, profile, address, phone, email verification code issuance, attribute
-  creation, update and deletion, profile picture upload and removal, session termination, consent
-  withdrawal and connected-client removal, and a client's
+  creation, update and deletion, profile picture upload and removal, session termination,
+  remembered-browser forgetting, consent withdrawal and connected-client removal, and a client's
   settings, token settings, brand, DPoP, back-channel logout, logo upload and removal, permissions,
   redirect URIs, sign-out redirect URIs, web origins, introspection resources, authentication,
   OAuth2 flows and deletion — take
@@ -467,14 +467,18 @@ without overwriting concurrent edits committed in other sections:
   sections and the locked ACR refusal on all four engines, beside `client_test.go`'s
   `TestAcquireClientRow_MakesALaterReadSeeAConcurrentCommit`.
 
-**Remembered-browser policy saves and atomic entry effects (#1168, #1169).**
+**Remembered-browser policy saves and atomic entry effects (#1168, #1169, #1170).**
 `HandleSettingsRememberBrowserPut` persists `remember_browser_enabled` and
 `remember_browser_lifetime_days` through `apihandlers.saveSettingsSectionInTx`, taking
 `AcquireSettingsRow` before reading and updating the row so concurrent saves of other sections
 survive, running `rememberedbrowser.ApplyPolicyTransitionTx` in that same database transaction so
 policy writes and remembered-browser storage effects commit or roll back together (with no
-after-commit revocation window), and emitting `updated_remember_browser_settings` once after commit
-with the committed attempt's locked `old` and `new` values:
+after-commit revocation window), resetting captured transition state on every deadlock retry, and
+emitting `updated_remember_browser_settings` once after commit with the committed attempt's locked
+`old` and `new` values plus, via `rememberedbrowser.LogPolicyTransition`, one global
+`remembered_browser_forgotten` (`policy_disabled`) or `remembered_browser_expiry_shortened`
+(`policy_shortened`) summary (with no `user_id`) only when the committed attempt actually deleted
+rows or capped deadlines:
 
 - Switching `remember_browser_enabled` off physically deletes all `remembered_browsers` rows
   (leaving `user_sessions` untouched) so a later re-enable cannot revive them.
@@ -611,7 +615,9 @@ single-version endpoint (`HandleLegalDocumentVersionGet`) — load it through
 
 ## Remembered browsers
 
-Remembered-browser persistence is currently dormant (#1169 decisions 1, 3 and 7). Migration
+Remembered-browser sign-in opt-in and skip stay dormant until #1172, while management APIs, console
+management UI, policy transitions, personal-data downloads, and user-wide revocation purges are
+active (#1169 decisions 1, 3 and 7, #1170). Migration
 `000111` adds `remembered_browsers` and the nullable `user_sessions.remembered_browser_management_id`
 column on all four engines with a paired `.down.sql` that removes only the table and column while
 preserving existing `user_sessions` rows. Version `000110` is reserved for #1168's policy
@@ -644,7 +650,9 @@ earlier migration added afterwards.
   padding.
 - **Lock order and shared policy reads:** Participating remembered-browser operations take only the
   locks they need in one order (#1169 decisions 7 and 10): existing administrator permission lock
-  when applicable (`AcquireManagePermissionRow`) → involved users in ascending ID order
+  when applicable (`AcquireManagePermissionRow` for Admin writes, or
+  `AcquireManagePermissionRowForShare` for self-service Account forget writes) → involved users in
+  ascending ID order
   (`GetUserByIDForUpdate`, even when no OTP claim is carried) → settings
   (`GetSettingsByIDForShare`) → client (`GetClientByIDForPolicyShare`) → exact entry or owner set
   (`GetRememberedBrowserBySecretHashForUpdate`, `GetRememberedBrowsersByUserIDForUpdate`, or
@@ -717,13 +725,49 @@ earlier migration added afterwards.
   in-transaction read-then-update at UTC microsecond precision on SQLite. Because `last_used_at`
   advances only monotonically without touching `expires_at` or inserting rows, out-of-order reports
   never regress it and a concurrent or earlier forget never resurrects the row.
-- **Owner-scoped revocation:** `DeleteRememberedBrowserByUserIDAndManagementID` rejects
-  noncanonical management IDs before touching the database, compares `DATALENGTH` on SQL Server,
-  and reports whether a row was deleted; `DeleteRememberedBrowsersByUserID` deletes every row for
-  the owner and returns the deleted count. `rememberedbrowser.ForgetOne`/`ForgetOneTx` and
-  `ForgetAll`/`ForgetAllTx` lock the owner (`GetUserByIDForUpdate`) and physically delete matching
-  rows (active and stale alike) without locking or terminating `user_sessions`, returning safe
-  committed change outcomes (`remembered_browser_manage_test.go`).
+- **Owner-scoped revocation and management API locking (#1169 decision 7, #1170 decision 3):**
+  `DeleteRememberedBrowserByUserIDAndManagementID` rejects noncanonical management IDs before
+  touching the database, compares `DATALENGTH` on SQL Server, and reports whether a row was
+  deleted; `DeleteRememberedBrowsersByUserID` deletes every row for the owner and returns the
+  deleted count. `rememberedbrowser.ForgetOne`/`ForgetOneTx` and `ForgetAll`/`ForgetAllTx` lock
+  the owner (`GetUserByIDForUpdate`) and physically delete matching rows (active and stale alike)
+  without locking or terminating `user_sessions`, returning safe committed change outcomes
+  (`remembered_browser_manage_test.go`). The Account and Admin forget handlers
+  (`handler_api_remembered_browsers.go`) take the administrators' permission lock first on every
+  attempt — `AcquireManagePermissionRowForShare` for self-service Account writes (serializing
+  against concurrent permission/role/group edits while allowing unrelated account callers to run
+  concurrently) and `AcquireManagePermissionRow` for Admin writes (even for `authserver:manage`) —
+  followed by `rememberedbrowser.AcquireLocksTx` (involved users in ascending ID order, shared
+  `settings`, and shared `client`) before any ordinary read, so MySQL `REPEATABLE READ` and SQL
+  Server `READ_COMMITTED_SNAPSHOT` see commits made during waits; inside the same transaction they
+  re-evaluate live token authority via `liveness.AccessTokenTx`, verify owner existence and match,
+  recheck `checkUserTargetCeilingTx` for Admin callers below `authserver:manage`, and only then
+  delete matching owner rows without touching sessions (`remembered_browser_forget_race_test.go`).
+- **User-wide revocation, authenticator removal, account deletion, and operator recovery purges (#1170 decision 4):**
+  `revocation.RevokeUserAuthState` calls `DeleteRememberedBrowsersByUserID` in the same transaction
+  immediately after `IncrementUserAuthStateGeneration` and before reading or mutating `user_sessions`
+  and `refresh_tokens`, preserving the `users` → `remembered_browsers` → `user_sessions` →
+  `refresh_tokens` lock order across password change, password reset, admin password set, account
+  disable, general user-wide revocation, and operator recovery. Likewise, `otpcredential.Remove` and
+  `otpcredential.RemoveTx` call `DeleteRememberedBrowsersByUserID` in the same transaction right
+  after `IncrementUserOTPConfigGeneration` and before `LowerUserSessionsToPassword`, preserving
+  `users` → `remembered_browsers` → `user_sessions` (and `manage permission` → `users` →
+  `remembered_browsers` → `user_sessions` for non-manage Admin removals) and returning the deleted
+  count in `RemoveResult.ForgottenRememberedBrowserCount`. `HandleAccountDeletionPost` and
+  `HandleUserDelete` likewise call `DeleteRememberedBrowsersByUserID` inside their deletion
+  transaction under the held `manage permission` → `users` locks, before `revocation.UserWideDeliveries`
+  reads `user_sessions` and before `DeleteUser` deletes sessions, refresh tokens, and cascades
+  remaining children, preserving `DeleteUser`'s `ON DELETE CASCADE` and rolling back both the purge
+  and `DeleteUser` atomically on purge failure, `DeleteUser` failure, or `errLastAdministrator`.
+  When `recovery.Run` combines `RemoveOTP` on an enrolled user, `otpcredential.RemoveTx` performs
+  that pre-lowering purge under the held user row lock and `recovery.Run` sums its deleted count
+  with `RevokeUserAuthState`'s into one `recovery_command` summary, resetting captured state on
+  every deadlock retry. A purge failure rolls back the credential write, generation advance,
+  recovery-code deletion, session changes, or user deletion atomically; generation checks remain
+  authoritative, `otpcredential.Establish` and automatic authenticator lockout
+  (`otpcredential.VerifyStored`) never purge `remembered_browsers`, and the 12-hour cleanup sweep
+  remains as a safety net for natural expiry, automatic authenticator lockout, and rows invalidated
+  out of band.
 - **Atomic policy transitions:** `DeleteAllRememberedBrowsers`
   and `CapRememberedBrowserExpiries` require a caller-owned transaction and run under the exclusive
   settings row lock (`AcquireSettingsRow`) without taking user locks (#1169 decisions 1, 4 and 7).
@@ -741,8 +785,10 @@ earlier migration added afterwards.
   `min(expires_at, created_at + newDays*24h)` without ever increasing an earlier deadline;
   increasing, re-enabling, saving while already disabled, and unrelated settings saves issue no
   write and cannot revive entries; and only effective row changes populate a non-empty
-  `ChangeReason` and count in `PolicyTransitionResult` (`remembered_browser_policy_test.go`,
-  `handler_api_settings_remember_browser_test.go`, `api_settings_remember_browser_test.go`).
+  `ChangeReason` and count in `PolicyTransitionResult`, which `HandleSettingsRememberBrowserPut`
+  resets per retry attempt and publishes after commit through `rememberedbrowser.LogPolicyTransition`
+  (`remembered_browser_policy_test.go`, `handler_api_settings_remember_browser_test.go`,
+  `api_settings_remember_browser_test.go`).
 - **Sanitized database errors:** Remembered-browser writes, reads, and session-association writes
   pass SQL failures through `sanitizeRememberedBrowserError`, stripping raw driver text (including
   duplicate-key values echoed by MySQL and SQL Server and PostgreSQL `PgError.Detail`) while
