@@ -6805,6 +6805,62 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /api/v1/admin/settings/remember-browser:
+    get:
+      tags: [Settings]
+      summary: Get remembered-browser settings
+      description: |
+        Get the remembered-browser policy: whether remembering a browser is enabled for the
+        deployment and how many days a browser stays remembered.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
+        `authserver:manage`, or `authserver:read-settings`.
+      operationId: getSettingsRememberBrowser
+      responses:
+        '200':
+          description: Remembered-browser settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettingsRememberBrowserResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    put:
+      tags: [Settings]
+      summary: Update remembered-browser settings
+      description: |
+        Replace the remembered-browser policy. Both `enabled` and `lifetimeDays` are required.
+        A request without either field, with either field `null`, or with `lifetimeDays` outside
+        1 to 90 inclusive (even when `enabled` is `false`) is refused with `400`.
+
+        Requires a token with `authserver:manage-settings` or `authserver:manage`.
+      operationId: updateSettingsRememberBrowser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateSettingsRememberBrowserRequest'
+      responses:
+        '200':
+          description: Settings updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettingsRememberBrowserResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /api/v1/admin/settings/tokens:
     get:
       tags: [Settings]
@@ -13321,6 +13377,38 @@ components:
         - keepSignedIn
         - keepSignedInIdleTimeoutInSeconds
         - keepSignedInMaxLifetimeInSeconds
+
+    SettingsRememberBrowserResponse:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+          description: Whether the deployment allows remembering a browser.
+        lifetimeDays:
+          type: integer
+          description: How many days a browser stays remembered, from 1 to 90 inclusive.
+          minimum: 1
+          maximum: 90
+      required:
+        - enabled
+        - lifetimeDays
+
+    UpdateSettingsRememberBrowserRequest:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+          description: Whether the deployment allows remembering a browser.
+        lifetimeDays:
+          type: integer
+          description: >-
+            How many days a browser stays remembered, from 1 to 90 inclusive. Validated even when
+            `enabled` is `false`.
+          minimum: 1
+          maximum: 90
+      required:
+        - enabled
+        - lifetimeDays
 
     GetEmailTemplatesResponse:
       type: object

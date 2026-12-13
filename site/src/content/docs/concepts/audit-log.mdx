@@ -151,6 +151,7 @@ No entry records a user's email address. An entry about one records `email_diges
 | `edited_fields` | Which fields of an email template the edit holds after the save, each of `subject`, `button_label` and `body` it changed from the built-in text. The text itself is not recorded. |
 | `email_digest` | The SHA-256 hex digest of the email address the entry is about, in lowercase and, except on a forgot-password request, trimmed: one typed into a form or named by a password grant, an account's current or pending address, or a test email's recipient. Left out on a `rate_limit_exceeded` entry with `reason` `limiter_full`, which reports the limiter as a whole rather than one address. |
 | `email_template` | The identifier of an email template, such as `password_reset_link`. |
+| `enabled` | Under `old` and `new`: whether the deployment allows remembering a browser. |
 | `favicon_asset_id` | The row id of the brand asset in a brand's favicon slot after the save, left out when the slot is empty. |
 | `fields` | The reserved brand fields a refused brand create or update would have changed, from `footer_links`, `support_contact` and `custom_css`, in that order. The refused values are not recorded. |
 | `first_refresh_token_jti` | The `jti` of the first refresh token in a replayed token's family. |
@@ -182,14 +183,15 @@ No entry records a user's email address. An entry about one records `email_diges
 | `kind` | A legal document's kind: `must_accept` for terms users must accept, `for_information` for a privacy notice. On `uploaded_brand_asset`, the asset's kind: `logo`, `favicon`, `background` or `font`. |
 | `language` | The language of an email template: `en`, `ar`, `de`, `es`, `fr`, `hi`, `id`, `it`, `ja`, `ko`, `pl`, `pt-BR`, `ru` or `zh-Hans`. |
 | `legal_document_id` | The legal document's row id. |
+| `lifetime_days` | Under `old` and `new`: how many days a browser stays remembered, from 1 to 90. |
 | `limiter` | The name of the rate limiter that refused. |
 | `logged_in_user` | The subject of the token that made an Admin API or Account API request: a user's subject, or the client identifier for a token from the client credentials flow. Empty on the entries a sign-out or a sign-in writes, which no token makes, and on the `revoked_user_auth_state` a recovery writes, which names the `recover` command under `command`. A user's token also fills the entry's `logged_in_user_id` column with that user's row id. |
 | `logo_asset_id` | The row id of the brand asset in a brand's logo slot after the save, left out when the slot is empty. |
 | `max_user_sessions_per_user` | Under `old` and `new`: the most sessions one user can hold, 0 for no limit. |
 | `method` | The HTTP method of a refused Admin API request. |
-| `new` | The default token settings, the session settings, or the Turnstile settings, after the change, keyed as below. |
+| `new` | The default token settings, the session settings, the remembered-browser settings, or the Turnstile settings, after the save, keyed as below. |
 | `new_generation` | The user's authentication generation after their sessions and tokens were revoked. |
-| `old` | The default token settings, the session settings, or the Turnstile settings, before the change, keyed as below. |
+| `old` | The default token settings, the session settings, the remembered-browser settings, or the Turnstile settings, before the save, keyed as below. |
 | `old_brand_id` | The row id of the brand that was the default before `updated_default_brand`. |
 | `old_brand_name` | The name of the brand that was the default before `updated_default_brand`. |
 | `old_generation` | The user's authentication generation before their sessions and tokens were revoked. |
@@ -507,6 +509,7 @@ These come from the Account API, which users reach through the admin console's a
 | `updated_general_settings` | An administrator saved the **General** settings. |
 | `updated_new_user_defaults` | An administrator saved the new-user default roles and groups. `added_roles`, `removed_roles`, `added_groups` and `removed_groups` list the IDs and identifiers of what was added and removed. |
 | `updated_sessions_settings` | An administrator changed the session settings: the idle timeout, the maximum lifetime, the most sessions one user can hold, whether users stay signed in after the browser closes, or the kept-signed-in lifetimes. The entry holds the old and the new values. |
+| `updated_remember_browser_settings` | An administrator saved the remembered-browser settings (`enabled` and `lifetime_days`). The entry holds the old and the new values. |
 | `updated_tokens_settings` | An administrator changed the default token settings. The entry holds the old and the new values. |
 | `updated_smtp_settings` | An administrator changed the **Email** settings, including turning email on or off. |
 | `sent_test_email` | An administrator sent a test email, from the **Email** settings or of an email template, and the mail server accepted it. The entry names the email template, `test` for the settings' test email, and the language it was sent in. |

@@ -466,6 +466,25 @@ without overwriting concurrent edits committed in other sections:
   sections and the locked ACR refusal on all four engines, beside `client_test.go`'s
   `TestAcquireClientRow_MakesALaterReadSeeAConcurrentCommit`.
 
+**Remembered-browser policy saves and the #1169 transaction boundary (#1168).**
+`HandleSettingsRememberBrowserPut` persists `remember_browser_enabled` and
+`remember_browser_lifetime_days` through `apihandlers.saveSettingsSection`, taking
+`AcquireSettingsRow` before reading and updating the row so concurrent saves of other sections
+survive, and emitting `updated_remember_browser_settings` once after commit with the committed
+attempt's locked `old` and `new` values. Once #1169 adds remembered-browser entry storage, policy
+writes must integrate entry effects in that same database transaction — failing the policy save
+together with them, with no after-commit revocation window:
+
+- Switching `remember_browser_enabled` off must durably invalidate all existing entries so a later
+  re-enable does not revive them.
+- Shortening `remember_browser_lifetime_days` must cap every surviving entry's deadline to the
+  lesser of its existing deadline and its original creation time plus the new lifetime in elapsed
+  24-hour days.
+- Increasing `remember_browser_lifetime_days` must never extend a surviving entry's deadline or
+  revive an expired or invalidated entry.
+- A client-level `allow_remembered_browser` change on `HandleClientUpdatePut` (under
+  `AcquireManagePermissionRow` then `AcquireClientRow`) must affect only that client's entries.
+
 ## Stored secrets and the re-encryption sweep
 
 Every stored secret is ciphertext under the data key: the columns in `commondb`'s

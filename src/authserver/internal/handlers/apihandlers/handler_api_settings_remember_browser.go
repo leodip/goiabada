@@ -1,0 +1,123 @@
+package apihandlers
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+
+	"github.com/leodip/goiabada/authserver/internal/audit"
+	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/i18n"
+)
+
+const (
+	minRememberBrowserLifetimeDays = 1
+	maxRememberBrowserLifetimeDays = 90
+)
+
+// HandleSettingsRememberBrowserGet - GET /api/v1/admin/settings/remember-browser
+func HandleSettingsRememberBrowserGet() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		settings, ok := reqctx.SettingsFrom(r.Context())
+		if !ok {
+			writeInternalServerError(w, r, reqctx.ErrNoSettings)
+			return
+		}
+
+		resp := api.SettingsRememberBrowserResponse{
+			Enabled:      settings.RememberBrowserEnabled,
+			LifetimeDays: settings.RememberBrowserLifetimeDays,
+		}
+
+		writeJSON(w, r, http.StatusOK, resp)
+	}
+}
+
+// settingsRememberBrowserDatabase is what the remembered-browser settings endpoint needs: the
+// settings save.
+type settingsRememberBrowserDatabase interface {
+	settingsSaveDatabase
+}
+
+// HandleSettingsRememberBrowserPut - PUT /api/v1/admin/settings/remember-browser
+func HandleSettingsRememberBrowserPut(
+	database settingsRememberBrowserDatabase,
+	auditLogger AuditLogger,
+) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		currentSettings, ok := reqctx.SettingsFrom(r.Context())
+		if !ok {
+			writeInternalServerError(w, r, reqctx.ErrNoSettings)
+			return
+		}
+
+		dec := json.NewDecoder(r.Body)
+		var req *api.UpdateSettingsRememberBrowserRequest
+		if err := dec.Decode(&req); err != nil || req == nil {
+			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+			return
+		}
+		if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+			return
+		}
+
+		// Both fields are required: a PUT replaces the whole resource (RFC 9110 section 9.3.4),
+		// and lifetimeDays stays bounded to 1..90 inclusive even when enabled is false.
+		if req.Enabled == nil {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsRememberBrowserEnabledRequired, nil))
+			return
+		}
+		if req.LifetimeDays == nil {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsRememberBrowserLifetimeDaysRequired, nil))
+			return
+		}
+		enabled := *req.Enabled
+		lifetimeDays := *req.LifetimeDays
+		if lifetimeDays < minRememberBrowserLifetimeDays || lifetimeDays > maxRememberBrowserLifetimeDays {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsRememberBrowserLifetimeDaysOutOfRange, map[string]any{
+				"min": minRememberBrowserLifetimeDays,
+				"max": maxRememberBrowserLifetimeDays,
+			}))
+			return
+		}
+
+		// Apply updates onto the row as stored when the save runs (#407). The old values are that
+		// row's, read under the save's lock, which is what the save replaced.
+		var oldVals map[string]interface{}
+		saved, err := saveSettingsSection(r.Context(), database, currentSettings.ID, func(stored *record.Settings) {
+			oldVals = rememberBrowserSettingsAuditValues(stored)
+			stored.RememberBrowserEnabled = enabled
+			stored.RememberBrowserLifetimeDays = lifetimeDays
+		})
+		if err != nil {
+			writeInternalServerError(w, r, err)
+			return
+		}
+
+		auditLogger.Log(r.Context(), audit.EventUpdatedRememberBrowserSettings, map[string]interface{}{
+			"logged_in_user": callerSubject(r),
+			"old":            oldVals,
+			"new":            rememberBrowserSettingsAuditValues(saved),
+		})
+
+		resp := api.SettingsRememberBrowserResponse{
+			Enabled:      saved.RememberBrowserEnabled,
+			LifetimeDays: saved.RememberBrowserLifetimeDays,
+		}
+
+		writeJSON(w, r, http.StatusOK, resp)
+	}
+}
+
+// rememberBrowserSettingsAuditValues is the two remembered-browser policy settings as
+// updated_remember_browser_settings records them under old and new.
+func rememberBrowserSettingsAuditValues(settings *record.Settings) map[string]interface{} {
+	return map[string]interface{}{
+		"enabled":       settings.RememberBrowserEnabled,
+		"lifetime_days": settings.RememberBrowserLifetimeDays,
+	}
+}

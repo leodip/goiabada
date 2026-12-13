@@ -623,6 +623,12 @@ func (s *Server) initRoutes(branches appBranches) {
 			noCeiling("changes posture and gives the caller no authority it lacks (#402 decision 7)"),
 			apihandlers.HandleSettingsSessionsPut(s.database, auditLogger))
 
+		// Settings - Remember browser
+		admin.read("/settings/remember-browser", abilities.SettingsRead, apihandlers.HandleSettingsRememberBrowserGet())
+		admin.route(http.MethodPut, "/settings/remember-browser", abilities.SettingsWrite,
+			noCeiling("changes posture and gives the caller no authority it lacks (#402 decision 7)"),
+			apihandlers.HandleSettingsRememberBrowserPut(s.database, auditLogger))
+
 		// Brands (#810): the looks the pages are drawn in, the default among them.
 		// What a brand says — its footer links, support contact and custom CSS — is reserved to
 		// authserver:manage (#946 decision 1).

@@ -3005,6 +3005,9 @@
 "handler.settings_sessions.keep_signed_in_idle_timeout_above_max_lifetime" = "ログイン状態維持時のアイドルタイムアウトをログイン状態維持時の最大有効期間より長くすることはできません。"
 "handler.settings_sessions.keep_signed_in_idle_timeout_below_regular" = "ログイン状態維持時のアイドルタイムアウトをアイドルタイムアウトより短くすることはできません。"
 "handler.settings_sessions.keep_signed_in_max_lifetime_below_regular" = "ログイン状態維持時の最大有効期間を最大有効期間より短くすることはできません。"
+"handler.settings_remember_browser.enabled_required" = "ブラウザーの記憶を許可するかどうかを選択してください。"
+"handler.settings_remember_browser.lifetime_days_required" = "ブラウザーを記憶する日数を入力してください。"
+"handler.settings_remember_browser.lifetime_days_out_of_range" = "ブラウザーを記憶する日数は {{.min}} から {{.max}} 日の範囲で指定してください。"
 
 "handler.settings_tokens.token_expiration_not_positive" = "トークンの有効期間は 0 より大きい値にしてください。"
 "handler.settings_tokens.token_expiration_too_large" = "トークンの有効期間は {{.max}} 秒以下にしてください。"

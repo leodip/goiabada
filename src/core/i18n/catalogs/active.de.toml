@@ -3010,6 +3010,9 @@
 "handler.settings_sessions.keep_signed_in_idle_timeout_above_max_lifetime" = "Das Inaktivitätslimit bei dauerhafter Anmeldung darf nicht länger als die maximale Gültigkeitsdauer bei dauerhafter Anmeldung sein."
 "handler.settings_sessions.keep_signed_in_idle_timeout_below_regular" = "Das Inaktivitätslimit bei dauerhafter Anmeldung darf nicht kürzer als das Inaktivitätslimit sein."
 "handler.settings_sessions.keep_signed_in_max_lifetime_below_regular" = "Die maximale Gültigkeitsdauer bei dauerhafter Anmeldung darf nicht kürzer als die maximale Gültigkeitsdauer sein."
+"handler.settings_remember_browser.enabled_required" = "Wählen Sie, ob das Merken eines Browsers erlaubt ist."
+"handler.settings_remember_browser.lifetime_days_required" = "Geben Sie an, wie viele Tage ein Browser gemerkt bleibt."
+"handler.settings_remember_browser.lifetime_days_out_of_range" = "Die Dauer zum Merken eines Browsers muss zwischen {{.min}} und {{.max}} Tagen liegen."
 
 "handler.settings_tokens.token_expiration_not_positive" = "Die Token-Gültigkeitsdauer muss größer als null sein."
 "handler.settings_tokens.token_expiration_too_large" = "Die Token-Gültigkeitsdauer darf höchstens {{.max}} Sekunden betragen."

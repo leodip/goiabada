@@ -3156,6 +3156,9 @@
 "handler.settings_sessions.keep_signed_in_idle_timeout_above_max_lifetime" = "لا يمكن أن تكون مهلة الخمول عند إبقاء تسجيل الدخول أطول من المدة القصوى عند إبقاء تسجيل الدخول."
 "handler.settings_sessions.keep_signed_in_idle_timeout_below_regular" = "لا يمكن أن تكون مهلة الخمول عند إبقاء تسجيل الدخول أقصر من مهلة الخمول."
 "handler.settings_sessions.keep_signed_in_max_lifetime_below_regular" = "لا يمكن أن تكون المدة القصوى عند إبقاء تسجيل الدخول أقصر من المدة القصوى."
+"handler.settings_remember_browser.enabled_required" = "يرجى اختيار ما إذا كان يسمح بتذكر المتصفح."
+"handler.settings_remember_browser.lifetime_days_required" = "يرجى إدخال عدد الأيام التي يبقى فيها المتصفح محفوظًا."
+"handler.settings_remember_browser.lifetime_days_out_of_range" = "يجب أن تكون مدة تذكر المتصفح بين {{.min}} و{{.max}} يومًا."
 
 "handler.settings_tokens.token_expiration_not_positive" = "يجب أن تكون مدة صلاحية الـ token أكبر من صفر."
 "handler.settings_tokens.token_expiration_too_large" = "لا يمكن أن تتجاوز مدة صلاحية الـ token {{.max}} ثانية."

@@ -283,10 +283,11 @@ const (
 	// Payload: logged_in_user, added_roles, removed_roles (each {id, role_identifier}),
 	// added_groups and removed_groups (each {id, group_identifier}), always non-nil arrays sorted
 	// by identifier ascending.
-	EventUpdatedNewUserDefaults   = "updated_new_user_defaults"
-	EventUpdatedSessionsSettings  = "updated_sessions_settings"
-	EventUpdatedTokensSettings    = "updated_tokens_settings"
-	EventUpdatedTurnstileSettings = "updated_turnstile_settings"
+	EventUpdatedNewUserDefaults         = "updated_new_user_defaults"
+	EventUpdatedSessionsSettings        = "updated_sessions_settings"
+	EventUpdatedRememberBrowserSettings = "updated_remember_browser_settings"
+	EventUpdatedTokensSettings          = "updated_tokens_settings"
+	EventUpdatedTurnstileSettings       = "updated_turnstile_settings"
 	// The brands (#810 decision 5), written by the admin API after each committed change, every
 	// row with brand_id, brand_name and logged_in_user. updated_brand adds the appearance and the
 	// theme it saved. updated_default_brand names the new default as brand_id and brand_name and
@@ -999,6 +1000,7 @@ var auditEventTypes = []string{
 	EventUpdatedOwnProfilePicture,
 	EventUpdatedPostLogoutRedirectURIs,
 	EventUpdatedRedirectURIs,
+	EventUpdatedRememberBrowserSettings,
 	EventUpdatedResource,
 	EventUpdatedResourcePermissions,
 	EventUpdatedRole,

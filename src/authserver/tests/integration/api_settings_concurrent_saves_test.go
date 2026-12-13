@@ -101,6 +101,8 @@ func TestAPISettingsSections_ConcurrentSavesOfDifferentSectionsAllSurvive(t *tes
 		idleTimeout := 3000 + round
 		tokenExpiration := 600 + round
 		retentionDays := 30 + round
+		rememberDays := 10 + round
+		rememberEnabled := round%2 == 0
 		fromName := fmt.Sprintf("Concurrent saves %d", round)
 
 		saves := []settingsSectionPut{
@@ -132,6 +134,10 @@ func TestAPISettingsSections_ConcurrentSavesOfDifferentSectionsAllSurvive(t *tes
 				KeepSignedInIdleTimeoutInSeconds: &start.KeepSignedInIdleTimeoutInSeconds,
 				KeepSignedInMaxLifetimeInSeconds: &start.KeepSignedInMaxLifetimeInSeconds,
 			}},
+			{section: "remember browser", route: "/api/v1/admin/settings/remember-browser", body: api.UpdateSettingsRememberBrowserRequest{
+				Enabled:      &rememberEnabled,
+				LifetimeDays: &rememberDays,
+			}},
 			{section: "tokens", route: "/api/v1/admin/settings/tokens", body: api.UpdateSettingsTokensRequest{
 				TokenExpirationInSeconds:                tokenExpiration,
 				RefreshTokenOfflineIdleTimeoutInSeconds: start.RefreshTokenOfflineIdleTimeoutInSeconds,
@@ -156,6 +162,8 @@ func TestAPISettingsSections_ConcurrentSavesOfDifferentSectionsAllSurvive(t *tes
 		assert.Equal(t, appName, row.AppName, "round %d: the general save was lost", round)
 		assert.Equal(t, fromName, row.SMTPFromName, "round %d: the email save was lost", round)
 		assert.Equal(t, idleTimeout, row.UserSessionIdleTimeoutInSeconds, "round %d: the sessions save was lost", round)
+		assert.Equal(t, rememberEnabled, row.RememberBrowserEnabled, "round %d: the remember browser save was lost", round)
+		assert.Equal(t, rememberDays, row.RememberBrowserLifetimeDays, "round %d: the remember browser save was lost", round)
 		assert.Equal(t, tokenExpiration, row.TokenExpirationInSeconds, "round %d: the tokens save was lost", round)
 		assert.Equal(t, retentionDays, row.AuditLogRetentionDays, "round %d: the audit logs save was lost", round)
 		assert.Equal(t, start.Issuer, row.Issuer, "round %d: a save moved the issuer", round)

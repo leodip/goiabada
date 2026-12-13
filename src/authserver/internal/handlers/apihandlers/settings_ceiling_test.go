@@ -247,21 +247,43 @@ func TestSettingsCeiling_AManageTokenChangesTheReservedSettings(t *testing.T) {
 
 // The settings that stay with manage-settings are not under the ceiling: it still changes them.
 func TestSettingsCeiling_ManageSettingsKeepsTheOtherSettings(t *testing.T) {
-	database := datamocks.NewDatabase(t)
-	auditLogger := handlersmocks.NewAuditLogger(t)
-	expectSettingsSave(database)
-	database.On("UpdateSettings", mock.Anything, settingsSaveTx, mock.AnythingOfType("*record.Settings")).Return(nil).Once()
-	records := recordLoggedEvents(auditLogger)
+	t.Run("sessions", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		expectSettingsSave(database)
+		database.On("UpdateSettings", mock.Anything, settingsSaveTx, mock.AnythingOfType("*record.Settings")).Return(nil).Once()
+		records := recordLoggedEvents(auditLogger)
 
-	body := `{"userSessionIdleTimeoutInSeconds":3600,"userSessionMaxLifetimeInSeconds":86400,"maxUserSessionsPerUser":20,"keepSignedIn":"ask","keepSignedInIdleTimeoutInSeconds":604800,"keepSignedInMaxLifetimeInSeconds":2592000}`
-	r := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings/sessions", strings.NewReader(body))
-	r = r.WithContext(reqctx.WithSettings(r.Context(), &record.Settings{}))
-	r = setTokenContextWithClaims(r, map[string]interface{}{"scope": "authserver:manage-settings", "sub": grantCaller})
-	rr := httptest.NewRecorder()
-	HandleSettingsSessionsPut(database, auditLogger).ServeHTTP(rr, r)
+		body := `{"userSessionIdleTimeoutInSeconds":3600,"userSessionMaxLifetimeInSeconds":86400,"maxUserSessionsPerUser":20,"keepSignedIn":"ask","keepSignedInIdleTimeoutInSeconds":604800,"keepSignedInMaxLifetimeInSeconds":2592000}`
+		r := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings/sessions", strings.NewReader(body))
+		r = r.WithContext(reqctx.WithSettings(r.Context(), &record.Settings{}))
+		r = setTokenContextWithClaims(r, map[string]interface{}{"scope": "authserver:manage-settings", "sub": grantCaller})
+		rr := httptest.NewRecorder()
+		HandleSettingsSessionsPut(database, auditLogger).ServeHTTP(rr, r)
 
-	assert.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
-	database.AssertExpectations(t)
-	require.Len(t, *records, 1)
-	assert.NotEqual(t, "administrator_change_refused", (*records)[0].event)
+		assert.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		database.AssertExpectations(t)
+		require.Len(t, *records, 1)
+		assert.NotEqual(t, "administrator_change_refused", (*records)[0].event)
+	})
+
+	t.Run("remember browser", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		expectSettingsSave(database)
+		database.On("UpdateSettings", mock.Anything, settingsSaveTx, mock.AnythingOfType("*record.Settings")).Return(nil).Once()
+		records := recordLoggedEvents(auditLogger)
+
+		body := `{"enabled":false,"lifetimeDays":14}`
+		r := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings/remember-browser", strings.NewReader(body))
+		r = r.WithContext(reqctx.WithSettings(r.Context(), &record.Settings{}))
+		r = setTokenContextWithClaims(r, map[string]interface{}{"scope": "authserver:manage-settings", "sub": grantCaller})
+		rr := httptest.NewRecorder()
+		HandleSettingsRememberBrowserPut(database, auditLogger).ServeHTTP(rr, r)
+
+		assert.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		database.AssertExpectations(t)
+		require.Len(t, *records, 1)
+		assert.Equal(t, "updated_remember_browser_settings", (*records)[0].event)
+	})
 }

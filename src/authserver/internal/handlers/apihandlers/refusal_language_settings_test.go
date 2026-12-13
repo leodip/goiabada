@@ -120,6 +120,12 @@ func TestSettingsGeneralSessionsTokensRefusals_AreInTheRequestsLanguage(t *testi
 				return HandleSettingsSessionsPut(database, handlersmocks.NewAuditLogger(t))
 			})
 	}
+	rememberBrowser := func(body map[string]any) func(*testing.T, string) *httptest.ResponseRecorder {
+		return settingsRefusal(http.MethodPut, "/api/v1/admin/settings/remember-browser", body, &record.Settings{}, nil,
+			func(t *testing.T, database *datamocks.Database) http.Handler {
+				return HandleSettingsRememberBrowserPut(database, handlersmocks.NewAuditLogger(t))
+			})
+	}
 	tokens := func(expiration, idle, lifetime int) func(*testing.T, string) *httptest.ResponseRecorder {
 		body := map[string]any{
 			"tokenExpirationInSeconds":                expiration,
@@ -331,6 +337,30 @@ func TestSettingsGeneralSessionsTokensRefusals_AreInTheRequestsLanguage(t *testi
 			code:       "handler.settings_sessions.keep_signed_in_max_lifetime_below_regular",
 			english:    "The maximum lifetime when kept signed in can't be shorter than the maximum lifetime.",
 			portuguese: "A duração máxima quando mantido conectado não pode ser menor que a duração máxima.",
+		},
+		{
+			name:       "no remembered-browser enabled choice",
+			serve:      rememberBrowser(map[string]any{"lifetimeDays": 30}),
+			status:     http.StatusBadRequest,
+			code:       "handler.settings_remember_browser.enabled_required",
+			english:    "Choose whether to allow remembering a browser.",
+			portuguese: "Escolha se é permitido lembrar um navegador.",
+		},
+		{
+			name:       "no remembered-browser lifetime days",
+			serve:      rememberBrowser(map[string]any{"enabled": false}),
+			status:     http.StatusBadRequest,
+			code:       "handler.settings_remember_browser.lifetime_days_required",
+			english:    "Enter how many days a browser stays remembered.",
+			portuguese: "Informe por quantos dias um navegador permanece lembrado.",
+		},
+		{
+			name:       "remembered-browser lifetime days out of range",
+			serve:      rememberBrowser(map[string]any{"enabled": false, "lifetimeDays": 91}),
+			status:     http.StatusBadRequest,
+			code:       "handler.settings_remember_browser.lifetime_days_out_of_range",
+			english:    "The remembered-browser lifetime must be between 1 and 90 days.",
+			portuguese: "A duração para lembrar o navegador precisa estar entre 1 e 90 dias.",
 		},
 		{
 			name:       "a token expiration of zero",

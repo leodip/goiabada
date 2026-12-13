@@ -3008,6 +3008,9 @@
 "handler.settings_sessions.keep_signed_in_idle_timeout_above_max_lifetime" = "The idle timeout when kept signed in can't be longer than the maximum lifetime when kept signed in."
 "handler.settings_sessions.keep_signed_in_idle_timeout_below_regular" = "The idle timeout when kept signed in can't be shorter than the idle timeout."
 "handler.settings_sessions.keep_signed_in_max_lifetime_below_regular" = "The maximum lifetime when kept signed in can't be shorter than the maximum lifetime."
+"handler.settings_remember_browser.enabled_required" = "Choose whether to allow remembering a browser."
+"handler.settings_remember_browser.lifetime_days_required" = "Enter how many days a browser stays remembered."
+"handler.settings_remember_browser.lifetime_days_out_of_range" = "The remembered-browser lifetime must be between {{.min}} and {{.max}} days."
 
 "handler.settings_tokens.token_expiration_not_positive" = "The token lifetime must be greater than zero."
 "handler.settings_tokens.token_expiration_too_large" = "The token lifetime can't be more than {{.max}} seconds."
