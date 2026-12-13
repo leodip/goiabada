@@ -65,7 +65,9 @@ A session can be used only while all of these hold:
 
 Each bound includes its last second: a session idle for exactly its idle timeout still counts, and so does a sign-in exactly `max_age` seconds ago, as [OpenID Connect Core 1.0 section 3.1.2.1](https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest) describes. Neither idle timeout can be longer than its maximum lifetime, and neither kept-signed-in lifetime can be shorter than its regular counterpart.
 
-A changed lifetime or **Keep users signed in after the browser closes** mode applies to every check of a live session at once. Switching away from **Let each user choose** puts ticked sessions on the regular lifetimes right away; switching back puts still-stored ones on the kept lifetimes again. What was already issued keeps the expiry it was given until its next write: a browser's sign-in cookie and browser session get the new deadline the next time the auth server writes them—on an auth server page, at the next sign-in at the latest—and a normal refresh token at its next refresh, each only while it's still usable. A cookie, browser session or refresh token that has already expired isn't brought back: the user signs in again, or the app asks for authorization again.
+Changes apply the next time Goiabada checks a session. Switching away from **Let each user choose** applies the regular lifetimes to everyone. Switch back and any remaining sessions whose users ticked **Keep me signed in** use the longer lifetimes again.
+
+The auth server updates the cookie and browser session deadlines when it next saves them, and a normal refresh token's deadline when your app refreshes it. Longer settings can't bring back an expired cookie, browser session or refresh token.
 
 When a sign-in requires a newer `auth_time` than the session has, the user signs in again. [Expiration alone](/concepts/ending-sessions/#a-session-that-has-expired) leaves offline refresh tokens working and sends no [logout token](/reference/endpoints/back-channel-logout/). Goiabada removes idle and expired sessions every 12 hours.
 
