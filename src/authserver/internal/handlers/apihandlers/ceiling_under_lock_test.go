@@ -557,7 +557,7 @@ func TestCeilingUnderLock_UserWritesRefusedWhenUserBecomesAdministratorUnderLock
 			},
 			expectPreReads: func(database *datamocks.Database) { expectTargetUser(database, nil) },
 			lockedUser:     &record.User{ID: targetUserID, Subject: "sub-52", Enabled: true},
-			forbiddenCalls: []string{"DeleteUser"},
+			forbiddenCalls: []string{"DeleteRememberedBrowsersByUserID", "DeleteUser"},
 		},
 		{
 			name: "PUT /users/{id}/profile",

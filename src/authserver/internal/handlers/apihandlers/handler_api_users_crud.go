@@ -1024,16 +1024,22 @@ func HandleUserDelete(
 		//
 		// The user's row is read under its lock after the administrators' lock, the order the
 		// user's own deletion takes them in, for the notice below: it goes to the address the row
-		// had when the deletion committed (#783 decision 10). The deletion ends every session of the
-		// user, so every app that knew the user is told (#784 decision 3): the apps are read under
-		// the user's row, as a credential change takes it before the sessions' rows, and before the
-		// deletion's cascade takes the sessions and grants they are read from. Safe to rerun: deleted
-		// and deliveries are the committing attempt's.
+		// had when the deletion committed (#783 decision 10). Before reading sessions and deleting
+		// the user, the transaction purges the owner's remembered browsers (active and stale alike)
+		// under the held owner row lock so the actual removed count is captured before DeleteUser's
+		// cascade and rolls back atomically on any refusal or fault (#1170 decisions 4 and 12). The
+		// deletion ends every session of the user, so every app that knew the user is told (#784
+		// decision 3): the apps are read under the user's row, as a credential change takes it
+		// before the sessions' rows, and before the deletion's cascade takes the sessions and grants
+		// they are read from. Safe to rerun: deleted, deliveries, and forgottenRememberedBrowsers
+		// are the committing attempt's.
 		var deleted *record.User
 		var deliveries []backchannel.Delivery
+		var forgottenRememberedBrowsers int64
 		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
 			deleted = nil
 			deliveries = nil
+			forgottenRememberedBrowsers = 0
 			administrators, lockErr := lockAdministrators(r.Context(), database, tx)
 			if lockErr != nil {
 				return lockErr
@@ -1058,6 +1064,10 @@ func HandleUserDelete(
 					return decideErr
 				}
 			}
+			forgotten, purgeErr := database.DeleteRememberedBrowsersByUserID(r.Context(), tx, userID)
+			if purgeErr != nil {
+				return errs.Wrap(purgeErr, "unable to purge remembered browsers before user deletion")
+			}
 			told, collectErr := revocation.UserWideDeliveries(r.Context(), database, tx, userID, locked.Subject,
 				sessionLive(settings))
 			if collectErr != nil {
@@ -1073,6 +1083,7 @@ func HandleUserDelete(
 			}
 			deleted = locked
 			deliveries = told
+			forgottenRememberedBrowsers = forgotten
 			return nil
 		})
 		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
@@ -1110,6 +1121,13 @@ func HandleUserDelete(
 		auditLogger.Log(r.Context(), audit.EventDeletedUser, map[string]interface{}{
 			"user_id":        userID,
 			"logged_in_user": loggedInUser,
+		})
+		rememberedbrowser.LogOwnerForgotten(r.Context(), auditLogger, rememberedbrowser.OwnerForgottenAudit{
+			UserID:        userID,
+			Reason:        audit.RememberedBrowserReasonAccountDeleted,
+			AffectedCount: forgottenRememberedBrowsers,
+			ActorSource:   adminActorSource(r),
+			LoggedInUser:  loggedInUser,
 		})
 		logoutTokens.Send(r.Context(), settings.Issuer, deliveries)
 

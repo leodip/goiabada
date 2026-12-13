@@ -99,6 +99,7 @@ func stubAdminDeletionTellsNoApp(database *datamocks.Database) {
 func stubAdminDeletion(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger,
 	before *record.User, locked *record.User) {
 	stubAdminDeletionUpToTheWrite(database, before, locked)
+	database.On("DeleteRememberedBrowsersByUserID", mock.Anything, guardTx, adminDeletionNoticeUserID).Return(int64(0), nil).Once()
 	stubAdminDeletionTellsNoApp(database)
 	database.On("DeleteUser", mock.Anything, guardTx, adminDeletionNoticeUserID).Return(nil).Once()
 	auditLogger.On("Log", mock.Anything, audit.EventDeletedUser, mock.Anything).Return().Once()
@@ -232,12 +233,14 @@ func TestHandleUserDelete_SendsNoNoticeWhereNoneMayGo(t *testing.T) {
 				database.On("GetUserPermissionByUserIDAndPermissionID", mock.Anything, guardTx, adminDeletionNoticeUserID, permManage).
 					Return(&record.UserPermission{ID: 9, UserID: adminDeletionNoticeUserID, PermissionID: permManage}, nil).Once()
 				expectHoldersCounted(database, guardTx, 1, 0)
+				database.On("DeleteRememberedBrowsersByUserID", mock.Anything, guardTx, adminDeletionNoticeUserID).Return(int64(2), nil).Once()
 				stubAdminDeletionTellsNoApp(database)
 				database.On("DeleteUser", mock.Anything, guardTx, adminDeletionNoticeUserID).Return(nil).Once()
 			}},
 		{"the deletion rolls back", http.StatusInternalServerError,
 			func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, settings *record.Settings) {
 				stubAdminDeletionUpToTheWrite(database, adminDeletionNoticeRow(), adminDeletionNoticeRow())
+				database.On("DeleteRememberedBrowsersByUserID", mock.Anything, guardTx, adminDeletionNoticeUserID).Return(int64(2), nil).Once()
 				stubAdminDeletionTellsNoApp(database)
 				database.On("DeleteUser", mock.Anything, guardTx, adminDeletionNoticeUserID).
 					Return(errors.New("delete failed")).Once()

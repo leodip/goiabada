@@ -924,7 +924,7 @@
 "adminconsole.account.delete.page_title" = "Supprimer votre compte"
 "adminconsole.account.delete.lead" = "Votre compte {{.appName}} est supprimé immédiatement. Cette action est irréversible."
 "adminconsole.account.delete.deleted_label" = "Ce qui est supprimé :"
-"adminconsole.account.delete.deleted" = "votre profil, votre adresse e-mail, votre téléphone et votre adresse ; votre mot de passe, votre authentificateur et vos codes de récupération ; votre photo ; vos groupes, permissions et attributs ; les consentements que vous avez donnés aux applications ; et vos sessions, si bien que vous êtes déconnecté partout et que les applications ne peuvent plus accéder à votre compte."
+"adminconsole.account.delete.deleted" = "votre profil, votre adresse e-mail, votre téléphone et votre adresse ; votre mot de passe, votre authentificateur et vos codes de récupération ; votre photo ; vos groupes, permissions et attributs ; les consentements que vous avez donnés aux applications ; vos navigateurs mémorisés ; et vos sessions, si bien que vous êtes déconnecté partout et que les applications ne peuvent plus accéder à votre compte."
 "adminconsole.account.delete.kept_label" = "Ce qui ne l’est pas :"
 "adminconsole.account.delete.kept" = "les entrées du journal d’audit concernant votre compte, qui le désignent par un identifiant et non par votre adresse e-mail, jusqu’à ce que la durée de conservation de votre organisation les supprime ; les journaux du serveur, qui peuvent contenir votre adresse IP ; les sauvegardes faites avant aujourd’hui, jusqu’à leur remplacement ; et ce que les applications ont déjà reçu à votre sujet, comme votre nom et votre adresse e-mail. Demandez à chaque application de supprimer ce qu’elle détient."
 "adminconsole.account.delete.field.password" = "Mot de passe"
@@ -1387,7 +1387,7 @@
 "adminconsole.admin_users.new.create_button" = "Créer l’utilisateur"
 
 "adminconsole.admin_users.delete.page_title_prefix" = "Supprimer l’utilisateur"
-"adminconsole.admin_users.delete.lead" = "La suppression de cet utilisateur supprimera aussi tout ce qui lui est lié, dont ses permissions, ses appartenances aux groupes, ses attributs, ses consentements et ses sessions. Il ne pourra plus se connecter."
+"adminconsole.admin_users.delete.lead" = "La suppression de cet utilisateur supprimera aussi tout ce qui lui est lié, dont ses permissions, ses appartenances aux groupes, ses attributs, ses consentements, ses sessions et ses navigateurs mémorisés. Il ne pourra plus se connecter."
 "adminconsole.admin_users.delete.field.subject" = "Subject"
 "adminconsole.admin_users.delete.field.full_name" = "Nom"
 "adminconsole.admin_users.delete.field.email" = "Adresse e-mail"

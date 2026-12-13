@@ -923,7 +923,7 @@
 "adminconsole.account.delete.page_title" = "Ihr Konto löschen"
 "adminconsole.account.delete.lead" = "Ihr Konto bei {{.appName}} wird sofort gelöscht. Das lässt sich nicht rückgängig machen."
 "adminconsole.account.delete.deleted_label" = "Was gelöscht wird:"
-"adminconsole.account.delete.deleted" = "Ihr Profil, Ihre E-Mail-Adresse, Telefonnummer und Anschrift; Ihr Passwort, Ihr Authenticator und Ihre Wiederherstellungscodes; Ihr Bild; Ihre Gruppen, Berechtigungen und Attribute; die Zustimmungen, die Sie Apps gegeben haben; und Ihre Sitzungen, sodass Sie überall abgemeldet sind und Apps keinen Zugriff mehr auf Ihr Konto erhalten."
+"adminconsole.account.delete.deleted" = "Ihr Profil, Ihre E-Mail-Adresse, Telefonnummer und Anschrift; Ihr Passwort, Ihr Authenticator und Ihre Wiederherstellungscodes; Ihr Bild; Ihre Gruppen, Berechtigungen und Attribute; die Zustimmungen, die Sie Apps gegeben haben; Ihre gemerkten Browser; und Ihre Sitzungen, sodass Sie überall abgemeldet sind und Apps keinen Zugriff mehr auf Ihr Konto erhalten."
 "adminconsole.account.delete.kept_label" = "Was nicht:"
 "adminconsole.account.delete.kept" = "die Einträge des Audit-Protokolls zu Ihrem Konto, die es mit einer ID statt mit Ihrer E-Mail-Adresse nennen, bis die Aufbewahrungsfrist Ihrer Organisation sie entfernt; Serverprotokolle, die Ihre IP-Adresse enthalten können; Sicherungen von vor heute, bis sie ersetzt werden; und was Apps bereits über Sie erhalten haben, etwa Ihren Namen und Ihre E-Mail-Adresse. Bitten Sie jede App, zu löschen, was sie speichert."
 "adminconsole.account.delete.field.password" = "Passwort"
@@ -1386,7 +1386,7 @@
 "adminconsole.admin_users.new.create_button" = "Konto erstellen"
 
 "adminconsole.admin_users.delete.page_title_prefix" = "Konto löschen"
-"adminconsole.admin_users.delete.lead" = "Beim Löschen dieses Kontos werden auch alle zugehörigen Daten gelöscht, einschließlich Berechtigungen, Gruppenmitgliedschaften, Attributen, Zustimmungen und Sitzungen. Eine Anmeldung ist danach nicht mehr möglich."
+"adminconsole.admin_users.delete.lead" = "Beim Löschen dieses Kontos werden auch alle zugehörigen Daten gelöscht, einschließlich Berechtigungen, Gruppenmitgliedschaften, Attributen, Zustimmungen, Sitzungen und gemerkten Browsern. Eine Anmeldung ist danach nicht mehr möglich."
 "adminconsole.admin_users.delete.field.subject" = "Subject"
 "adminconsole.admin_users.delete.field.full_name" = "Name"
 "adminconsole.admin_users.delete.field.email" = "E-Mail-Adresse"

@@ -791,3 +791,89 @@ func TestOTPCredentialRemove_PurgesRememberedBrowsersAtomicallyWithGenerationAnd
 		assert.Equal(t, entry.ManagementID, rows[0].ManagementID)
 	})
 }
+
+func TestAccountDeletion_PreCascadeRememberedBrowserPurgeAndRollback(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 10, 7, 12, 0, 0, 0, time.UTC)
+
+	t.Run("counts active, expired, and stale rows before DeleteUser while preserving bystander rows", func(t *testing.T) {
+		owner := createEligibleOTPUserOn(t, database)
+		bystander := createEligibleOTPUserOn(t, database)
+
+		_, _ = seedRememberedBrowserOn(t, database, owner, now.Add(-time.Hour), now.Add(24*time.Hour), sql.NullTime{}, "Chrome", "Linux")
+		_, _ = seedRememberedBrowserOn(t, database, owner, now.Add(-48*time.Hour), now.Add(-time.Hour), sql.NullTime{}, "Firefox", "macOS")
+		staleEntry, _ := newTestRememberedBrowser(owner.ID, now.Add(-2*time.Hour))
+		staleEntry.AuthStateGeneration = owner.AuthStateGeneration - 1
+		staleEntry.OTPConfigGeneration = owner.OTPConfigGeneration
+		staleEntry.ExpiresAt = now.Add(24 * time.Hour)
+		require.NoError(t, database.CreateRememberedBrowser(ctx, nil, staleEntry, rememberedbrowser.MintSecret().Digest()))
+		bystanderEntry, _ := seedRememberedBrowserOn(t, database, bystander, now.Add(-time.Hour), now.Add(24*time.Hour), sql.NullTime{}, "Safari", "macOS")
+
+		var counted int64
+		err := database.RunInTransaction(ctx, func(tx *sql.Tx) error {
+			counted = 0
+			locked, err := database.GetUserByIDForUpdate(ctx, tx, owner.ID)
+			if err != nil {
+				return err
+			}
+			require.NotNil(t, locked)
+			n, err := database.DeleteRememberedBrowsersByUserID(ctx, tx, owner.ID)
+			if err != nil {
+				return err
+			}
+			if err := database.DeleteUser(ctx, tx, owner.ID); err != nil {
+				return err
+			}
+			counted = n
+			return nil
+		})
+		require.NoError(t, err)
+		assert.Equal(t, int64(3), counted, "pre-cascade purge must count active, expired, and stale rows")
+
+		deletedOwner, err := database.GetUserByID(ctx, nil, owner.ID)
+		require.NoError(t, err)
+		assert.Nil(t, deletedOwner)
+
+		ownerRows, err := database.GetRememberedBrowsersByUserID(ctx, nil, owner.ID)
+		require.NoError(t, err)
+		assert.Empty(t, ownerRows)
+
+		bystanderRows, err := database.GetRememberedBrowsersByUserID(ctx, nil, bystander.ID)
+		require.NoError(t, err)
+		require.Len(t, bystanderRows, 1)
+		assert.Equal(t, bystanderEntry.ManagementID, bystanderRows[0].ManagementID)
+	})
+
+	t.Run("rollback after pre-cascade purge and DeleteUser restores user and remembered browsers", func(t *testing.T) {
+		owner := createEligibleOTPUserOn(t, database)
+		entry, _ := seedRememberedBrowserOn(t, database, owner, now.Add(-time.Hour), now.Add(24*time.Hour), sql.NullTime{}, "Edge", "Windows")
+
+		rollbackErr := assert.AnError
+		err := database.RunInTransaction(ctx, func(tx *sql.Tx) error {
+			locked, err := database.GetUserByIDForUpdate(ctx, tx, owner.ID)
+			if err != nil {
+				return err
+			}
+			require.NotNil(t, locked)
+			n, err := database.DeleteRememberedBrowsersByUserID(ctx, tx, owner.ID)
+			if err != nil {
+				return err
+			}
+			assert.Equal(t, int64(1), n)
+			if err := database.DeleteUser(ctx, tx, owner.ID); err != nil {
+				return err
+			}
+			return rollbackErr
+		})
+		require.ErrorIs(t, err, rollbackErr)
+
+		stillThere, err := database.GetUserByID(ctx, nil, owner.ID)
+		require.NoError(t, err)
+		require.NotNil(t, stillThere, "user must survive rollback")
+
+		rows, err := database.GetRememberedBrowsersByUserID(ctx, nil, owner.ID)
+		require.NoError(t, err)
+		require.Len(t, rows, 1, "remembered browsers must survive rollback")
+		assert.Equal(t, entry.ManagementID, rows[0].ManagementID)
+	})
+}

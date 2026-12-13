@@ -920,7 +920,7 @@
 "adminconsole.account.delete.page_title" = "Hapus akun Anda"
 "adminconsole.account.delete.lead" = "Akun {{.appName}} Anda langsung dihapus. Tindakan ini tidak dapat dibatalkan."
 "adminconsole.account.delete.deleted_label" = "Yang dihapus:"
-"adminconsole.account.delete.deleted" = "profil, alamat email, telepon, dan alamat Anda; kata sandi, aplikasi autentikator, dan kode pemulihan Anda; foto Anda; grup, izin, dan atribut Anda; persetujuan yang Anda berikan kepada aplikasi; dan sesi Anda, sehingga Anda keluar dari semua perangkat dan aplikasi tidak dapat lagi mengakses akun Anda."
+"adminconsole.account.delete.deleted" = "profil, alamat email, telepon, dan alamat Anda; kata sandi, aplikasi autentikator, dan kode pemulihan Anda; foto Anda; grup, izin, dan atribut Anda; persetujuan yang Anda berikan kepada aplikasi; browser Anda yang diingat; dan sesi Anda, sehingga Anda keluar dari semua perangkat dan aplikasi tidak dapat lagi mengakses akun Anda."
 "adminconsole.account.delete.kept_label" = "Yang tidak dihapus:"
 "adminconsole.account.delete.kept" = "entri log audit tentang akun Anda, yang menyebutnya dengan ID, bukan alamat email Anda, sampai masa simpan organisasi Anda menghapusnya; log server, yang dapat memuat alamat IP Anda; cadangan yang dibuat sebelum hari ini, sampai cadangan itu diganti; dan data tentang Anda yang sudah diterima aplikasi, seperti nama dan alamat email Anda. Minta setiap aplikasi untuk menghapus data yang dimilikinya."
 "adminconsole.account.delete.field.password" = "Kata sandi"
@@ -1383,7 +1383,7 @@
 "adminconsole.admin_users.new.create_button" = "Buat pengguna"
 
 "adminconsole.admin_users.delete.page_title_prefix" = "Hapus pengguna"
-"adminconsole.admin_users.delete.lead" = "Menghapus pengguna ini juga akan menghapus semua yang terkait dengannya, termasuk izin, keanggotaan grup, atribut, persetujuan, dan sesinya. Pengguna ini tidak akan dapat masuk lagi."
+"adminconsole.admin_users.delete.lead" = "Menghapus pengguna ini juga akan menghapus semua yang terkait dengannya, termasuk izin, keanggotaan grup, atribut, persetujuan, sesi, dan browser yang diingatnya. Pengguna ini tidak akan dapat masuk lagi."
 "adminconsole.admin_users.delete.field.subject" = "Subject"
 "adminconsole.admin_users.delete.field.full_name" = "Nama"
 "adminconsole.admin_users.delete.field.email" = "Email"

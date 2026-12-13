@@ -8078,10 +8078,10 @@ paths:
         authenticator (`otpCode`) or one of the user's recovery codes (`recoveryCode`), not both.
 
         The deletion removes the user's profile, password, authenticator, recovery codes, picture,
-        groups, permissions, attributes and consents, and every session they have, so their refresh
-        tokens are revoked and their access tokens are refused from then on. The user is emailed
-        that their account was deleted, when SMTP
-        is configured and their address is verified.
+        groups, permissions, attributes, consents, remembered browsers and every session they have,
+        so their refresh tokens are revoked and their access tokens are refused from then on. The
+        user is emailed that their account was deleted, when SMTP is configured and their address
+        is verified.
 
         Only a token issued to the admin console's own client may call this. Any other client's
         token is refused with 403 (`CLIENT_NOT_ALLOWED`), whatever its scopes, and the

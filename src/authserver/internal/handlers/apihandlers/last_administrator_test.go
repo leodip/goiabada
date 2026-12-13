@@ -211,6 +211,7 @@ var lastAdministratorRemovals = []lastAdministratorRemoval{
 			expectUserHoldsManageDirectly(guardTx)(database)
 		},
 		expectWrite: func(database *datamocks.Database) {
+			database.On("DeleteRememberedBrowsersByUserID", mock.Anything, guardTx, adminHoldingManageID).Return(int64(0), nil).Once()
 			database.On("DeleteUser", mock.Anything, guardTx, adminHoldingManageID).Return(nil).Once()
 		},
 		serve: func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
@@ -255,6 +256,7 @@ var lastAdministratorRemovals = []lastAdministratorRemoval{
 			expectUserHoldsManageThroughRole(guardTx)(database)
 		},
 		expectWrite: func(database *datamocks.Database) {
+			database.On("DeleteRememberedBrowsersByUserID", mock.Anything, guardTx, adminHoldingManageID).Return(int64(0), nil).Once()
 			database.On("DeleteUser", mock.Anything, guardTx, adminHoldingManageID).Return(nil).Once()
 		},
 		serve: func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
@@ -299,6 +301,7 @@ var lastAdministratorRemovals = []lastAdministratorRemoval{
 			expectUserHoldsManageThroughGroupRole(guardTx)(database)
 		},
 		expectWrite: func(database *datamocks.Database) {
+			database.On("DeleteRememberedBrowsersByUserID", mock.Anything, guardTx, adminHoldingManageID).Return(int64(0), nil).Once()
 			database.On("DeleteUser", mock.Anything, guardTx, adminHoldingManageID).Return(nil).Once()
 		},
 		serve: func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {

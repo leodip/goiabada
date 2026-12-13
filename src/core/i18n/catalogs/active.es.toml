@@ -923,7 +923,7 @@
 "adminconsole.account.delete.page_title" = "Eliminar tu cuenta"
 "adminconsole.account.delete.lead" = "Tu cuenta de {{.appName}} se elimina al instante. No se puede deshacer."
 "adminconsole.account.delete.deleted_label" = "Qué se elimina:"
-"adminconsole.account.delete.deleted" = "tu perfil, tu dirección de correo electrónico, tu teléfono y tu dirección; tu contraseña, tu autenticador y tus códigos de recuperación; tu foto; tus grupos, permisos y atributos; los consentimientos que diste a las aplicaciones; y tus sesiones, así que se cierra tu sesión en todas partes y las aplicaciones ya no pueden acceder a tu cuenta."
+"adminconsole.account.delete.deleted" = "tu perfil, tu dirección de correo electrónico, tu teléfono y tu dirección; tu contraseña, tu autenticador y tus códigos de recuperación; tu foto; tus grupos, permisos y atributos; los consentimientos que diste a las aplicaciones; tus navegadores recordados; y tus sesiones, así que se cierra tu sesión en todas partes y las aplicaciones ya no pueden acceder a tu cuenta."
 "adminconsole.account.delete.kept_label" = "Qué no:"
 "adminconsole.account.delete.kept" = "las entradas del registro de auditoría sobre tu cuenta, que la identifican por un ID y no por tu dirección de correo electrónico, hasta que el período de retención de tu organización las elimine; los registros del servidor, que pueden incluir tu dirección IP; las copias de seguridad hechas antes de hoy, hasta que se sustituyan; y lo que las aplicaciones ya recibieron sobre ti, como tu nombre y tu dirección de correo electrónico. Pide a cada aplicación que elimine lo que guarda."
 "adminconsole.account.delete.field.password" = "Contraseña"
@@ -1386,7 +1386,7 @@
 "adminconsole.admin_users.new.create_button" = "Crear usuario"
 
 "adminconsole.admin_users.delete.page_title_prefix" = "Eliminar usuario"
-"adminconsole.admin_users.delete.lead" = "Al eliminar este usuario también se eliminará todo lo vinculado a él, incluidos sus permisos, pertenencias a grupos, atributos, consentimientos y sesiones. Ya no podrá iniciar sesión."
+"adminconsole.admin_users.delete.lead" = "Al eliminar este usuario también se eliminará todo lo vinculado a él, incluidos sus permisos, pertenencias a grupos, atributos, consentimientos, sesiones y navegadores recordados. Ya no podrá iniciar sesión."
 "adminconsole.admin_users.delete.field.subject" = "Subject"
 "adminconsole.admin_users.delete.field.full_name" = "Nombre"
 "adminconsole.admin_users.delete.field.email" = "Correo electrónico"

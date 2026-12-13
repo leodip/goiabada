@@ -1640,8 +1640,8 @@ vocabulary, policy-effect summaries, and shared `#1172` sign-in audit contract (
     (Account), `administrator` (user-bound Admin, even on oneself), or `client` (machine Admin)
     only when the committing attempt deleted at least one row.
 
-### User-wide revocation, authenticator removal, and operator recovery purges (#1170 decisions 4 and 12)
-- **Atomic purge before session work (`internal/revocation`, `internal/otpcredential`, `internal/recovery`):**
+### User-wide revocation, authenticator removal, account deletion, and operator recovery purges (#1170 decisions 4 and 12)
+- **Atomic purge before session work (`internal/revocation`, `internal/otpcredential`, `internal/recovery`, `apihandlers`):**
   `revocation.RevokeUserAuthState` (and `RevokeUserAuthStateTx`) advances `auth_state_generation`
   and immediately calls `DeleteRememberedBrowsersByUserID` inside the same transaction under the
   owner's row lock, before reading or deleting `user_sessions` and `refresh_tokens`, reporting the
@@ -1650,9 +1650,13 @@ vocabulary, policy-effect summaries, and shared `#1172` sign-in audit contract (
   `otpcredential.RemoveTx` call `DeleteRememberedBrowsersByUserID` in the same transaction right
   after `IncrementUserOTPConfigGeneration` and before `LowerUserSessionsToPassword`, reporting the
   deleted row count in `RemoveResult.ForgottenRememberedBrowserCount` without ending live sessions.
+  Account deletion (`HandleAccountDeletionPost`) and admin user deletion (`HandleUserDelete`) call
+  `DeleteRememberedBrowsersByUserID` inside their deletion transaction under the held
+  administrators' and owner row locks, after credential, target-ceiling, and pre-delete guard checks
+  and before reading sessions (`revocation.UserWideDeliveries`) and `DeleteUser`'s cascade.
   Generation checks remain authoritative; immediate deletion prevents stale rows from being
-  recounted later and ensures a purge failure rolls the entire credential change, generation
-  advance, and session/token work back.
+  recounted later, captures the pre-cascade removal count on deletion, and ensures a purge failure
+  rolls the entire credential change, generation advance, session/token work, or user deletion back.
 - **Covered sites and audit attribution:**
   - Account password change (`HandleAccountPasswordPut`): keeps `exceptSid` session and refresh-token
     preservation while purging all of the owner's remembered browsers, emitting
@@ -1679,6 +1683,16 @@ vocabulary, policy-effect summaries, and shared `#1172` sign-in audit contract (
     lowering sessions, emitting `reason: "authenticator_removed"`, `actor_source: "administrator"`
     (user-bound, even on self) or `"client"` (machine grant), and `logged_in_user`. Target-ceiling
     refusals and lost compare-and-sets never purge.
+  - Account deletion (`HandleAccountDeletionPost`) and admin user deletion (`HandleUserDelete`):
+    purge active and stale remembered browsers under the held `manage permission` → `users` row
+    locks before `revocation.UserWideDeliveries` and `DeleteUser`, preserving `DeleteUser`'s
+    `ON DELETE CASCADE` and last-administrator rollback (`errLastAdministrator` rolls back both the
+    purge and `DeleteUser` with no audit event). After commit, a positive count publishes one
+    `remembered_browser_forgotten` summary (`reason: "account_deleted"`, `actor_source: "self"` for
+    Account deletion, `"administrator"` for user-bound Admin deletion even on self, or `"client"`
+    for machine Admin deletion, plus `logged_in_user`). Refusals before the purge (wrong password,
+    wrong/used OTP or recovery code, replaced credentials, missing user, or target-ceiling refusal)
+    never touch `remembered_browsers`.
   - Operator recovery (`recovery.Run`): purges on every user-scoped recovery. When `RemoveOTP` is
     asked for a user with an enrolled authenticator, `otpcredential.RemoveTx` purges remembered
     browsers under the held user row lock before lowering `user_sessions`, and `recovery.Run`

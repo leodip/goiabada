@@ -934,7 +934,7 @@
 "adminconsole.account.delete.page_title" = "アカウントの削除"
 "adminconsole.account.delete.lead" = "{{.appName}} アカウントはただちに削除されます。この操作は元に戻せません。"
 "adminconsole.account.delete.deleted_label" = "削除されるもの："
-"adminconsole.account.delete.deleted" = "プロフィール、メールアドレス、電話番号、住所。パスワード、認証アプリの設定、リカバリーコード。プロフィール画像。グループ、権限、属性。アプリケーションに与えた同意。セッション（すべての場所でログアウトされ、アプリケーションはアカウントにアクセスできなくなります）。"
+"adminconsole.account.delete.deleted" = "プロフィール、メールアドレス、電話番号、住所。パスワード、認証アプリの設定、リカバリーコード。プロフィール画像。グループ、権限、属性。アプリケーションに与えた同意。記憶されたブラウザー。セッション（すべての場所でログアウトされ、アプリケーションはアカウントにアクセスできなくなります）。"
 "adminconsole.account.delete.kept_label" = "削除されないもの："
 "adminconsole.account.delete.kept" = "アカウントに関する監査ログのエントリー（メールアドレスではなく ID でアカウントを示し、組織の保持期間が過ぎると削除されます）。サーバーログ（IP アドレスが含まれる場合があります）。本日より前に作成されたバックアップ（置き換えられるまで）。アプリケーションがすでに受け取ったあなたの情報（名前やメールアドレスなど）。保持している情報の削除は、各アプリケーションに依頼してください。"
 "adminconsole.account.delete.field.password" = "パスワード"
@@ -1397,7 +1397,7 @@
 "adminconsole.admin_users.new.create_button" = "ユーザーを作成"
 
 "adminconsole.admin_users.delete.page_title_prefix" = "ユーザーを削除"
-"adminconsole.admin_users.delete.lead" = "このユーザーを削除すると、権限、グループのメンバーシップ、属性、同意、セッションなど、このユーザーに関連するものもすべて削除されます。このユーザーはログインできなくなります。"
+"adminconsole.admin_users.delete.lead" = "このユーザーを削除すると、権限、グループのメンバーシップ、属性、同意、セッション、記憶されたブラウザーなど、このユーザーに関連するものもすべて削除されます。このユーザーはログインできなくなります。"
 "adminconsole.admin_users.delete.field.subject" = "Subject"
 "adminconsole.admin_users.delete.field.full_name" = "名前"
 "adminconsole.admin_users.delete.field.email" = "メールアドレス"

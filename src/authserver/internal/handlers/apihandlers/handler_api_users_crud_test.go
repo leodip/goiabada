@@ -1805,3 +1805,291 @@ func TestHandleUserOTPPut_RememberedBrowserPurgeAndAudit(t *testing.T) {
 		assert.Empty(t, jobs.jobs)
 	})
 }
+
+func TestHandleUserDelete_RememberedBrowserPurgeAndAudit(t *testing.T) {
+	const userID = int64(42)
+
+	makeAdminDeleteReq := func(claims map[string]interface{}) *http.Request {
+		req := httptest.NewRequest(http.MethodDelete, "/api/v1/admin/users/42", nil)
+		req.SetPathValue("id", "42")
+		req = setTokenContextWithClaims(req, claims)
+		return withSessionSettings(req)
+	}
+
+	expectOrdinaryTargetChecks := func(database *datamocks.Database, tx *sql.Tx) {
+		database.On("GetUserPermissionsByUserID", mock.Anything, tx, userID).Return([]record.UserPermission{}, nil).Once()
+		database.On("GetUserRolesByUserID", mock.Anything, tx, userID).Return([]record.UserRole{}, nil).Once()
+		database.On("GetUserGroupsByUserID", mock.Anything, tx, userID).Return([]record.UserGroup{}, nil).Once()
+	}
+
+	expectManageNotHolder := func(database *datamocks.Database, tx *sql.Tx) {
+		database.On("GetUserPermissionByUserIDAndPermissionID", mock.Anything, tx, userID, permManage).Return(nil, nil).Once()
+		database.On("GetUserRolesByUserID", mock.Anything, tx, userID).Return([]record.UserRole{}, nil).Once()
+		database.On("GetUserGroupsByUserID", mock.Anything, tx, userID).Return([]record.UserGroup{}, nil).Once()
+	}
+
+	for _, tc := range []struct {
+		name            string
+		holdsManage     bool
+		targetSubject   string
+		claims          map[string]interface{}
+		wantActorSource string
+		wantLoggedIn    string
+	}{
+		{
+			name:            "user-bound manage token deleting another user",
+			holdsManage:     true,
+			targetSubject:   "target-user-sub",
+			claims:          map[string]interface{}{"scope": "authserver:manage", "sub": adminSubject, "auth_time": float64(1)},
+			wantActorSource: audit.RememberedBrowserActorSourceAdministrator,
+			wantLoggedIn:    adminSubject,
+		},
+		{
+			name:            "user-bound manage token deleting self uses administrator actor_source",
+			holdsManage:     true,
+			targetSubject:   adminSubject,
+			claims:          map[string]interface{}{"scope": "authserver:manage", "sub": adminSubject, "auth_time": float64(1)},
+			wantActorSource: audit.RememberedBrowserActorSourceAdministrator,
+			wantLoggedIn:    adminSubject,
+		},
+		{
+			name:            "machine manage token uses client actor_source",
+			holdsManage:     true,
+			targetSubject:   "target-user-sub",
+			claims:          map[string]interface{}{"scope": "authserver:manage", "sub": "admin-client"},
+			wantActorSource: audit.RememberedBrowserActorSourceClient,
+			wantLoggedIn:    "admin-client",
+		},
+		{
+			name:            "user-bound manage-users grant below manage",
+			holdsManage:     false,
+			targetSubject:   "target-user-sub",
+			claims:          map[string]interface{}{"scope": "authserver:manage-users", "sub": adminSubject, "auth_time": float64(1)},
+			wantActorSource: audit.RememberedBrowserActorSourceAdministrator,
+			wantLoggedIn:    adminSubject,
+		},
+		{
+			name:            "machine manage-users grant below manage",
+			holdsManage:     false,
+			targetSubject:   "target-user-sub",
+			claims:          map[string]interface{}{"scope": "authserver:manage-users", "sub": "users-client"},
+			wantActorSource: audit.RememberedBrowserActorSourceClient,
+			wantLoggedIn:    "users-client",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			user := &record.User{ID: userID, Subject: tc.targetSubject, Enabled: true}
+
+			database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), userID).Return(user, nil).Once()
+			if !tc.holdsManage {
+				expectOrdinaryTargetChecks(database, nil)
+			}
+
+			var calls []string
+			datamocks.ExpectRunInTransaction(database, guardTx, func(edge string) { calls = append(calls, edge) })
+			expectAdministratorsLock(database, guardTx)
+			database.On("GetUserByIDForUpdate", mock.Anything, guardTx, userID).Return(user, nil).
+				Run(func(mock.Arguments) { calls = append(calls, "lock-user") }).Once()
+			if tc.holdsManage {
+				expectManageNotHolder(database, guardTx)
+			} else {
+				expectOrdinaryTargetChecks(database, guardTx)
+			}
+			database.On("DeleteRememberedBrowsersByUserID", mock.Anything, guardTx, userID).Return(int64(3), nil).
+				Run(func(mock.Arguments) { calls = append(calls, "purge-browsers") }).Once()
+			database.On("GetUserSessionsByUserID", mock.Anything, guardTx, userID).Return([]record.UserSession{}, nil).
+				Run(func(mock.Arguments) { calls = append(calls, "read-sessions") }).Once()
+			database.On("GetUsableRefreshTokenClientIDsByUserID", mock.Anything, guardTx, userID, mock.Anything).Return([]int64{}, nil).Once()
+			database.On("DeleteUser", mock.Anything, guardTx, userID).Return(nil).
+				Run(func(mock.Arguments) { calls = append(calls, "delete-user") }).Once()
+
+			auditLogger.On("Log", mock.Anything, audit.EventDeletedUser, map[string]interface{}{
+				"user_id":        userID,
+				"logged_in_user": tc.wantLoggedIn,
+			}).Return().Run(func(mock.Arguments) { calls = append(calls, "audit-deleted") }).Once()
+			var forgottenDetails map[string]interface{}
+			auditLogger.On("Log", mock.Anything, audit.EventRememberedBrowserForgotten, mock.Anything).
+				Run(func(args mock.Arguments) {
+					calls = append(calls, "audit-browsers")
+					forgottenDetails = args.Get(2).(map[string]interface{})
+				}).Return().Once()
+
+			rr := httptest.NewRecorder()
+			HandleUserDelete(database, auditLogger, discardNotices{}, &recordingLogoutTokens{}).
+				ServeHTTP(rr, makeAdminDeleteReq(tc.claims))
+
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+			assert.Equal(t, []string{
+				"begin", "lock-user", "purge-browsers", "read-sessions", "delete-user", "commit",
+				"audit-deleted", "audit-browsers",
+			}, calls)
+			database.AssertExpectations(t)
+			auditLogger.AssertExpectations(t)
+			assert.Equal(t, map[string]interface{}{
+				"user_id":        userID,
+				"reason":         audit.RememberedBrowserReasonAccountDeleted,
+				"affected_count": int64(3),
+				"actor_source":   tc.wantActorSource,
+				"logged_in_user": tc.wantLoggedIn,
+			}, forgottenDetails)
+		})
+	}
+
+	t.Run("zero remembered browsers emits deleted_user only", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		user := &record.User{ID: userID, Subject: "target-user-sub", Enabled: true}
+
+		database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), userID).Return(user, nil).Once()
+		datamocks.ExpectRunInTransaction(database, guardTx)
+		expectAdministratorsLock(database, guardTx)
+		database.On("GetUserByIDForUpdate", mock.Anything, guardTx, userID).Return(user, nil).Once()
+		expectManageNotHolder(database, guardTx)
+		database.On("DeleteRememberedBrowsersByUserID", mock.Anything, guardTx, userID).Return(int64(0), nil).Once()
+		database.On("GetUserSessionsByUserID", mock.Anything, guardTx, userID).Return([]record.UserSession{}, nil).Once()
+		database.On("GetUsableRefreshTokenClientIDsByUserID", mock.Anything, guardTx, userID, mock.Anything).Return([]int64{}, nil).Once()
+		database.On("DeleteUser", mock.Anything, guardTx, userID).Return(nil).Once()
+		auditLogger.On("Log", mock.Anything, audit.EventDeletedUser, mock.Anything).Return().Once()
+
+		rr := httptest.NewRecorder()
+		HandleUserDelete(database, auditLogger, discardNotices{}, &recordingLogoutTokens{}).
+			ServeHTTP(rr, makeAdminDeleteReq(map[string]interface{}{
+				"scope": "authserver:manage", "sub": adminSubject, "auth_time": float64(1),
+			}))
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		auditLogger.AssertExpectations(t)
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, audit.EventRememberedBrowserForgotten, mock.Anything)
+	})
+
+	t.Run("purge failure rolls back before session reads or DeleteUser without audit, logout tokens, or notice", func(t *testing.T) {
+		for _, holdsManage := range []bool{true, false} {
+			name := "manage"
+			scope := "authserver:manage"
+			if !holdsManage {
+				name = "manage-users"
+				scope = "authserver:manage-users"
+			}
+			t.Run(name, func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+				jobs := &heldJobs{}
+				logoutTokens := &recordingLogoutTokens{}
+				purgeErr := errors.New("purge failed")
+				user := &record.User{ID: userID, Subject: "target-user-sub", Email: "u@example.com", EmailVerified: true, Enabled: true}
+
+				database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), userID).Return(user, nil).Once()
+				if !holdsManage {
+					expectOrdinaryTargetChecks(database, nil)
+				}
+				stub := datamocks.ExpectRunInTransaction(database, guardTx)
+				expectAdministratorsLock(database, guardTx)
+				database.On("GetUserByIDForUpdate", mock.Anything, guardTx, userID).Return(user, nil).Once()
+				if holdsManage {
+					expectManageNotHolder(database, guardTx)
+				} else {
+					expectOrdinaryTargetChecks(database, guardTx)
+				}
+				database.On("DeleteRememberedBrowsersByUserID", mock.Anything, guardTx, userID).Return(int64(0), purgeErr).Once()
+
+				rr := httptest.NewRecorder()
+				HandleUserDelete(database, auditLogger, heldNotifier(t, jobs), logoutTokens).
+					ServeHTTP(rr, makeAdminDeleteReq(map[string]interface{}{
+						"scope": scope, "sub": adminSubject, "auth_time": float64(1),
+					}))
+
+				require.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
+				require.ErrorIs(t, stub.BodyErr, purgeErr)
+				database.AssertNotCalled(t, "GetUserSessionsByUserID", mock.Anything, mock.Anything, mock.Anything)
+				database.AssertNotCalled(t, "DeleteUser", mock.Anything, mock.Anything, mock.Anything)
+				auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+				assert.Empty(t, jobs.jobs)
+				assert.Empty(t, logoutTokens.sent)
+			})
+		}
+	})
+
+	t.Run("deadlock rerun resets remembered-browser count so only committing attempt is reported", func(t *testing.T) {
+		for _, tc := range []struct {
+			name        string
+			secondCount int64
+		}{
+			{"second attempt deletes zero", 0},
+			{"second attempt deletes one", 1},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+				user := &record.User{ID: userID, Subject: "target-user-sub", Enabled: true}
+
+				database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), userID).Return(user, nil).Once()
+				datamocks.ExpectRunInTransactionRerun(database, guardTx)
+				expectAdministratorsLock(database, guardTx)
+				expectAdministratorsLock(database, guardTx)
+				database.On("GetUserByIDForUpdate", mock.Anything, guardTx, userID).Return(user, nil).Twice()
+				expectManageNotHolder(database, guardTx)
+				expectManageNotHolder(database, guardTx)
+				database.On("DeleteRememberedBrowsersByUserID", mock.Anything, guardTx, userID).Return(int64(3), nil).Once()
+				database.On("DeleteRememberedBrowsersByUserID", mock.Anything, guardTx, userID).Return(tc.secondCount, nil).Once()
+				database.On("GetUserSessionsByUserID", mock.Anything, guardTx, userID).Return([]record.UserSession{}, nil).Twice()
+				database.On("GetUsableRefreshTokenClientIDsByUserID", mock.Anything, guardTx, userID, mock.Anything).Return([]int64{}, nil).Twice()
+				database.On("DeleteUser", mock.Anything, guardTx, userID).Return(nil).Twice()
+
+				auditLogger.On("Log", mock.Anything, audit.EventDeletedUser, mock.Anything).Return().Once()
+				if tc.secondCount > 0 {
+					auditLogger.On("Log", mock.Anything, audit.EventRememberedBrowserForgotten, map[string]interface{}{
+						"user_id":        userID,
+						"reason":         audit.RememberedBrowserReasonAccountDeleted,
+						"affected_count": tc.secondCount,
+						"actor_source":   audit.RememberedBrowserActorSourceAdministrator,
+						"logged_in_user": adminSubject,
+					}).Return().Once()
+				}
+
+				rr := httptest.NewRecorder()
+				HandleUserDelete(database, auditLogger, discardNotices{}, &recordingLogoutTokens{}).
+					ServeHTTP(rr, makeAdminDeleteReq(map[string]interface{}{
+						"scope": "authserver:manage", "sub": adminSubject, "auth_time": float64(1),
+					}))
+
+				require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+				auditLogger.AssertExpectations(t)
+				if tc.secondCount == 0 {
+					auditLogger.AssertNotCalled(t, "Log", mock.Anything, audit.EventRememberedBrowserForgotten, mock.Anything)
+				}
+			})
+		}
+	})
+
+	t.Run("commit failure emits no audit events, logout tokens, or notice", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		jobs := &heldJobs{}
+		logoutTokens := &recordingLogoutTokens{}
+		commitErr := errors.New("commit failed")
+		user := &record.User{ID: userID, Subject: "target-user-sub", Email: "u@example.com", EmailVerified: true, Enabled: true}
+
+		database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), userID).Return(user, nil).Once()
+		datamocks.ExpectRunInTransactionThenFail(database, guardTx, commitErr)
+		expectAdministratorsLock(database, guardTx)
+		database.On("GetUserByIDForUpdate", mock.Anything, guardTx, userID).Return(user, nil).Once()
+		expectManageNotHolder(database, guardTx)
+		database.On("DeleteRememberedBrowsersByUserID", mock.Anything, guardTx, userID).Return(int64(2), nil).Once()
+		database.On("GetUserSessionsByUserID", mock.Anything, guardTx, userID).Return([]record.UserSession{}, nil).Once()
+		database.On("GetUsableRefreshTokenClientIDsByUserID", mock.Anything, guardTx, userID, mock.Anything).Return([]int64{}, nil).Once()
+		database.On("DeleteUser", mock.Anything, guardTx, userID).Return(nil).Once()
+
+		rr := httptest.NewRecorder()
+		HandleUserDelete(database, auditLogger, heldNotifier(t, jobs), logoutTokens).
+			ServeHTTP(rr, makeAdminDeleteReq(map[string]interface{}{
+				"scope": "authserver:manage", "sub": adminSubject, "auth_time": float64(1),
+			}))
+
+		require.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		assert.Empty(t, jobs.jobs)
+		assert.Empty(t, logoutTokens.sent)
+	})
+}

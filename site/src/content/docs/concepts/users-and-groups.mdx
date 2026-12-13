@@ -89,6 +89,7 @@ Either way, the deletion removes:
 - their picture;
 - their group memberships, permissions, roles and attributes;
 - the consents they gave clients, and their acceptances of legal documents;
+- their remembered browsers;
 - their sessions, authorization codes and refresh tokens, with the IP address and browser each sign-in recorded, so they're signed out everywhere, no client can get a new token for them, and the [apps that knew them are told](/concepts/ending-sessions/#telling-the-apps-that-knew-the-user). The auth server refuses their access tokens from then on. An API that checks an access token without asking the auth server accepts it until it expires.
 
 It leaves:

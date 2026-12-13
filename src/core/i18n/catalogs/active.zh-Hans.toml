@@ -939,7 +939,7 @@
 "adminconsole.account.delete.page_title" = "删除您的账户"
 "adminconsole.account.delete.lead" = "您的 {{.appName}} 账户将被立即删除。此操作无法撤销。"
 "adminconsole.account.delete.deleted_label" = "将被删除的内容："
-"adminconsole.account.delete.deleted" = "您的个人资料、电子邮件地址、电话和地址；您的密码、身份验证器应用和恢复代码；您的头像；您的群组、权限和属性；您给予应用的同意；以及您的会话，因此您将在所有地方退出登录，应用也无法再访问您的账户。"
+"adminconsole.account.delete.deleted" = "您的个人资料、电子邮件地址、电话和地址；您的密码、身份验证器应用和恢复代码；您的头像；您的群组、权限和属性；您给予应用的同意；您已记住的浏览器；以及您的会话，因此您将在所有地方退出登录，应用也无法再访问您的账户。"
 "adminconsole.account.delete.kept_label" = "不会被删除的内容："
 "adminconsole.account.delete.kept" = "审计日志中关于您账户的条目，它们以 ID 而非您的电子邮件地址标识您的账户，并保留到您所在组织的保留期限将其删除为止；可能包含您 IP 地址的服务器日志；今天之前制作的备份，直到它们被替换为止；以及应用已经收到的关于您的信息，例如您的姓名和电子邮件地址。请要求每个应用删除其所持有的信息。"
 "adminconsole.account.delete.field.password" = "密码"
@@ -1402,7 +1402,7 @@
 "adminconsole.admin_users.new.create_button" = "创建用户"
 
 "adminconsole.admin_users.delete.page_title_prefix" = "删除用户"
-"adminconsole.admin_users.delete.lead" = "删除此用户也会删除与其关联的所有内容，包括其权限、群组成员身份、属性、同意和会话。该用户将无法再登录。"
+"adminconsole.admin_users.delete.lead" = "删除此用户也会删除与其关联的所有内容，包括其权限、群组成员身份、属性、同意、会话和已记住的浏览器。该用户将无法再登录。"
 "adminconsole.admin_users.delete.field.subject" = "Subject"
 "adminconsole.admin_users.delete.field.full_name" = "姓名"
 "adminconsole.admin_users.delete.field.email" = "电子邮件地址"

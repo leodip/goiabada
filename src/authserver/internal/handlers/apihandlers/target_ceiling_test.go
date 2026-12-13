@@ -448,7 +448,7 @@ var userTargetWrites = []targetWrite{
 			return rr
 		},
 		expectReads:      func(database *datamocks.Database, _ bool) { expectTargetUser(database, nil) },
-		writes:           []string{"RunInTransaction", "DeleteUser"},
+		writes:           []string{"RunInTransaction", "DeleteRememberedBrowsersByUserID", "DeleteUser"},
 		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
 	},
 	{

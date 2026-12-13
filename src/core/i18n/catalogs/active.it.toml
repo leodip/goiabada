@@ -927,7 +927,7 @@
 "adminconsole.account.delete.page_title" = "Elimina il tuo account"
 "adminconsole.account.delete.lead" = "Il tuo account {{.appName}} viene eliminato subito. L'operazione non si può annullare."
 "adminconsole.account.delete.deleted_label" = "Cosa viene eliminato:"
-"adminconsole.account.delete.deleted" = "il tuo profilo, l'indirizzo email, il telefono e l'indirizzo; la password, l'autenticatore e i codici di recupero; la tua immagine; i tuoi gruppi, permessi e attributi; i consensi che hai dato alle app; e le tue sessioni, quindi esci ovunque e le app non possono più accedere al tuo account."
+"adminconsole.account.delete.deleted" = "il tuo profilo, l'indirizzo email, il telefono e l'indirizzo; la password, l'autenticatore e i codici di recupero; la tua immagine; i tuoi gruppi, permessi e attributi; i consensi che hai dato alle app; i tuoi browser ricordati; e le tue sessioni, quindi esci ovunque e le app non possono più accedere al tuo account."
 "adminconsole.account.delete.kept_label" = "Cosa no:"
 "adminconsole.account.delete.kept" = "le voci del registro di audit sul tuo account, che lo indicano con un ID e non con il tuo indirizzo email, finché il periodo di conservazione della tua organizzazione non le rimuove; i log del server, che possono includere il tuo indirizzo IP; i backup fatti prima di oggi, finché non vengono sostituiti; e ciò che le app hanno già ricevuto su di te, come il tuo nome e il tuo indirizzo email. Chiedi a ogni app di eliminare ciò che conserva."
 "adminconsole.account.delete.field.password" = "Password"
@@ -1390,7 +1390,7 @@
 "adminconsole.admin_users.new.create_button" = "Crea utente"
 
 "adminconsole.admin_users.delete.page_title_prefix" = "Elimina utente"
-"adminconsole.admin_users.delete.lead" = "Eliminando questo utente verrà eliminato anche tutto ciò che vi è collegato, compresi permessi, appartenenze ai gruppi, attributi, consensi e sessioni. Non potrà più accedere."
+"adminconsole.admin_users.delete.lead" = "Eliminando questo utente verrà eliminato anche tutto ciò che vi è collegato, compresi permessi, appartenenze ai gruppi, attributi, consensi, sessioni e browser ricordati. Non potrà più accedere."
 "adminconsole.admin_users.delete.field.subject" = "Subject"
 "adminconsole.admin_users.delete.field.full_name" = "Nome"
 "adminconsole.admin_users.delete.field.email" = "Email"
