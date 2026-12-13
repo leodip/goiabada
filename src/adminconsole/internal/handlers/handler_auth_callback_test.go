@@ -955,6 +955,7 @@ func TestHandleAuthCallbackPost_UnsafeOrOversizeRedirectBackFallsBackHome(t *tes
 	}{
 		{"external host", "https://evil.example/account/data"},
 		{"protocol-relative", "//evil.example/account/data"},
+		{"encoded leading double slash", "https://adminconsole.example/%2f/evil.example"},
 		{"dot-dot traversal", "https://adminconsole.example/admin/../account/data"},
 		{"auth logout path", "https://adminconsole.example/auth/logout"},
 		{"unauthorized path", "https://adminconsole.example/unauthorized"},
@@ -978,6 +979,26 @@ func TestHandleAuthCallbackPost_UnsafeOrOversizeRedirectBackFallsBackHome(t *tes
 			assert.Equal(t, h.baseURL+"/", w.Header().Get("Location"))
 		})
 	}
+}
+
+// Ordinary sign-in keeps a console-sealed same-origin path with non-leading repeated slashes
+// (such as /account//evil.example?next=...) on the console's own origin (RFC 9700 section 4.11.1),
+// while step-up continues to require canonical paths via render.SafeStepUpReturnTarget.
+func TestHandleAuthCallbackPost_OrdinarySignInPreservesSameOriginRepeatedSlashPath(t *testing.T) {
+	h := newCallbackHarness(t)
+	handlertest.RefuseInternalServerError(t, h.httpHelper)
+
+	const target = "https://adminconsole.example/account//evil.example?next=https%3A%2F%2Fevil.example%2Flanding"
+	hs := handshake()
+	hs[sessionkeys.RedirectBack] = target
+	resp := h.tokenResponse()
+	resp.Scope = "openid authserver:manage-account"
+	exchanger := &recordingExchanger{response: resp}
+
+	w := h.serve(exchanger, []*http.Cookie{h.handshakeCookie(hs)}, callbackForm())
+
+	require.Equal(t, http.StatusFound, w.Code)
+	assert.Equal(t, target, w.Header().Get("Location"))
 }
 
 // #1171 decision 5: step-up handshakes carry ExpectedSubject so only the same verified subject can
@@ -1306,6 +1327,7 @@ func TestHandleAuthCallbackPost_StepUpSubjectBindingCancellationAndSafeReturn(t 
 	t.Run("step-up rejects arbitrary query or confirmation destination and falls back home", func(t *testing.T) {
 		for _, bad := range []string{
 			"https://adminconsole.example/account/data?signed_in_again=1&extra=1",
+			"https://adminconsole.example/account//evil.example?signed_in_again=1",
 			"https://adminconsole.example/admin/roles/5/permissions/confirm?signed_in_again=1",
 			"https://adminconsole.example/account/email-cancel-pending?signed_in_again=1",
 		} {

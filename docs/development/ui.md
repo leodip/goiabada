@@ -908,9 +908,11 @@ ceiling). Both are answered as refusals rather than as server errors (#1127 deci
   the origin check, drops only the console's own session, and re-authorizes with that validated
   path (or `/` when absent or invalid).
 - **Landing after sign-in, step-up returns, and refused tokens**: `HandleAuthCallbackPost` checks
-  the sealed return target's origin and `render.SafeReturnPath` (and `render.SafeStepUpReturnTarget`
-  for step-up handshakes, falling back to `/` on any unsafe or oversize target), then resolves it
-  against the newly granted scope and `render.PageAccess.CanOpenPath`: when the target does not
+  the sealed return target's origin and bounds/safety (requiring `render.SafeStepUpReturnTarget`
+  for step-up handshakes, while ordinary handshakes keep same-origin paths within
+  `render.MaxReturnPathLen` including non-leading repeated slashes, falling back to `/` on any
+  unsafe or oversize target), then resolves it against the newly granted scope and
+  `render.PageAccess.CanOpenPath`: when the target does not
   open, the browser lands on `/admin` if some admin page opens, and on `/unauthorized` otherwise,
   never looping. Step-up handshakes seal `sessionkeys.ExpectedSubject` in the handshake cookie only
   and verify the returned ID token's `sub`, rendering a localized 400 refusal without altering the

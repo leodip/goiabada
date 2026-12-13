@@ -377,10 +377,11 @@ func resolvePostSignInRedirect(baseURL, redirectBack string, stepUp bool, jwtInf
 	}
 
 	targetRequestURI := u.RequestURI()
-	if render.SafeReturnPath(targetRequestURI) == "" {
-		return base + "/"
-	}
-	if stepUp && render.SafeStepUpReturnTarget(targetRequestURI) == "" {
+	if stepUp {
+		if render.SafeStepUpReturnTarget(targetRequestURI) == "" {
+			return base + "/"
+		}
+	} else if !isSafeOrdinarySignInPath(targetRequestURI) {
 		return base + "/"
 	}
 
@@ -421,6 +422,58 @@ func resolvePostSignInRedirect(baseURL, redirectBack string, stepUp bool, jwtInf
 	default:
 		return safeDest
 	}
+}
+
+// isSafeOrdinarySignInPath validates the path and query of a console-sealed ordinary sign-in
+// redirectBack. Like render.SafeReturnPath it enforces the 512-byte bound, a single leading slash,
+// no control bytes, backslashes, fragments, dot segments, or auth/unauthorized loops, while
+// permitting non-leading repeated slashes (such as /account//evil.example) that middleware.JWT
+// seals from the requested path and returns on the console's own origin (RFC 9700 section 4.11.1).
+func isSafeOrdinarySignInPath(raw string) bool {
+	if raw == "" || len(raw) > render.MaxReturnPathLen {
+		return false
+	}
+	if !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") {
+		return false
+	}
+	for i := 0; i < len(raw); i++ {
+		b := raw[i]
+		if b < 0x20 || b == 0x7f || b == '\\' || b == '#' {
+			return false
+		}
+	}
+	u, err := url.ParseRequestURI(raw)
+	if err != nil {
+		return false
+	}
+	if u.Scheme != "" || u.Host != "" || u.Opaque != "" || u.User != nil || u.Fragment != "" {
+		return false
+	}
+	if !hasSafeOrdinaryPathSegments(u.Path) || !hasSafeOrdinaryPathSegments(u.EscapedPath()) {
+		return false
+	}
+	if u.Path == render.UnauthorizedPath ||
+		strings.HasPrefix(u.Path, render.UnauthorizedPath+"/") ||
+		u.Path == "/auth" ||
+		strings.HasPrefix(u.Path, "/auth/") {
+		return false
+	}
+	return true
+}
+
+func hasSafeOrdinaryPathSegments(path string) bool {
+	if !strings.HasPrefix(path, "/") || strings.HasPrefix(path, "//") {
+		return false
+	}
+	if path == "/" {
+		return true
+	}
+	for _, seg := range strings.Split(path[1:], "/") {
+		if seg == "." || seg == ".." {
+			return false
+		}
+	}
+	return true
 }
 
 // signedInPageLanguage is the page language the new session starts with, read from the Account API
