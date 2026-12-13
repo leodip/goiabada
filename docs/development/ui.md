@@ -739,7 +739,24 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   row's own sentence in `data-confirm`, and on success gives way to a `tag` saying so, which takes
   its focus unless the person moved it elsewhere meanwhile, while the page's live region says it
   too; a row added the same way from a search (`admin_groups_members_add.html`) acts at once, with
-  no dialog, since one Remove undoes it. A home of destinations (the console's `index.html`): a
+  no dialog, since one Remove undoes it. `account_user_sessions.html` and `admin_users_sessions.html`
+  (not `admin_clients_usersessions.html`) also draw the shared `partials/remembered_browsers_section.html`
+  beside `#live-sessions`, linked near the top to `#remembered-browsers` and back to `#live-sessions`
+  (#1170 decision 7): `SessionDevice` localizes synthesized session categories across all three
+  sessions pages (#1048, #1170 decision 8), while `RememberedBrowserName`, `RememberedBrowserOS` and
+  `RememberedBrowserLabel` format approximate browser and OS labels with localized unknown fallbacks
+  and `<bdi>` / RTL isolation. A transient remembered-browser read failure degrades only that section
+  to a localized `notice-danger` with a Retry button (`data-remembered-browsers-retry`) while keeping
+  live-session actions available, whereas authentication, authorization and missing-resource responses
+  (`render.IsPageStopAPIError`) route through `render.HandleAPIError`. Forget and Forget all controls,
+  the Actions column, status region and dialogs are omitted when empty, read-only or blocked by
+  `callerCan.change`; separate CSRF-protected POST routes take the canonical 32-character lowercase
+  hex `managementId` in the JSON body (rejected before calling the API client) or invoke bulk
+  `forget-all` explicitly. `static/pages/remembered-browsers.js` confirms each action in a `confirm`
+  dialog naming the browser label and remembered date (or all), prevents double submission while a
+  request is in flight, removes affected rows and unhides the server-rendered empty state after the
+  last row or bulk removal, manages focus without stealing it when moved elsewhere, preserves controls
+  for retry on failure, and announces status in `#remembered-browsers-status`. A home of destinations (the console's `index.html`): a
   `link-list`. A record with tabs (`admin_clients_settings.html`): a header linking back to the list
   in the eyebrow, the record's identifier as the title, the `tab-bar`, one partial per kind of
   record (`client_header`, `user_header`, `group_header`, `resource_header`), then each tab one
@@ -911,4 +928,13 @@ ceiling). Both are answered as refusals rather than as server errors (#1127 deci
   `utils.js`'s `goToSessionEnded` carry the console page path (the page itself, or the form's or
   script's page) to `/auth/session-ended`, which saves it beside the one-time notice so the next
   sign-in started from the home page returns there by `GET`, never resending a submit.
+- **Step-up integration handoff for admin remembered-browser forgets (#1170 decision 11, #1171)**:
+  on the combined build with `#1171`, both admin forget writes (`DELETE
+  /api/v1/admin/users/{id}/remembered-browsers/{managementId}` and `POST
+  /api/v1/admin/users/{id}/remembered-browsers/forget-all`) and both personal-data exports carry
+  step-up protection (while both list reads and both own-account forget writes remain on normal
+  guards). `adminuserhandlers.HandleSessionsForgetRememberedBrowserPost` and
+  `HandleSessionsForgetAllRememberedBrowsersPost` must then check `render.IsStepUpRequired(err)`
+  ahead of `render.HandleAPIErrorJSON` and return the browser safely to
+  `/admin/users/{userId}/sessions` without replaying the POST.
 

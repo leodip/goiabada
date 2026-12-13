@@ -37,6 +37,7 @@
 "common.button.cancel" = "Anuluj"
 "common.button.ok" = "OK"
 "common.button.home" = "Przejdź do strony głównej"
+"common.button.retry" = "Spróbuj ponownie"
 "common.field.email" = "Adres e-mail"
 "common.field.password" = "Hasło"
 "common.field.password_confirmation" = "Potwierdź hasło"
@@ -124,6 +125,21 @@
 "common.device.mobile" = "Urządzenie mobilne"
 "common.device.tablet" = "Tablet"
 "common.device.unknown" = "Nieznane"
+
+# --- Remembered browsers -----------------------------------------------------
+
+"common.remembered_browser.heading" = "Zapamiętane przeglądarki"
+"common.remembered_browser.unknown_browser" = "Nieznana przeglądarka"
+"common.remembered_browser.unknown_os" = "Nieznany system operacyjny"
+"common.remembered_browser.label" = "{{.browser}} ({{.os}})"
+"common.remembered_browser.action_target" = "{{.browser}}, {{.date}}"
+"common.remembered_browser.never" = "Nigdy"
+"common.remembered_browser.col_browser" = "Przeglądarka"
+"common.remembered_browser.col_remembered" = "Zapamiętano"
+"common.remembered_browser.col_last_used" = "Ostatnio użyto"
+"common.remembered_browser.col_expires" = "Wygasa"
+"common.remembered_browser.forget_button" = "Zapomnij"
+"common.remembered_browser.forget_all_button" = "Zapomnij wszystkie"
 
 # --- Login page (auth/pwd) ---------------------------------------------------
 
@@ -957,6 +973,18 @@
 "adminconsole.account.sessions.modal_confirm_title" = "Zakończyć tę sesję?"
 "adminconsole.account.sessions.end_confirm" = "Zakończyć sesję na urządzeniu {{.device}}? Aplikacje, do których zalogowano się z niego, w tym te działające w tle, będą wymagać ponownego zalogowania."
 "adminconsole.account.sessions.end_current_confirm" = "Zakończyć sesję na urządzeniu {{.device}}? To urządzenie, którego używasz, więc nastąpi wylogowanie. Aplikacje, do których zalogowano się z niego, będą wymagać ponownego zalogowania."
+"adminconsole.account.sessions.live_heading" = "Aktywne sesje"
+"adminconsole.account.sessions.jump_to_remembered_browsers" = "Zobacz zapamiętane przeglądarki"
+"adminconsole.account.sessions.remembered_browsers.lead" = "Przeglądarki, które mogą pomijać jednorazowy kod. Nazwy przeglądarki i systemu operacyjnego są przybliżone, a wylogowanie może pozostawić przeglądarkę zapamiętaną. Zapomnienie przeglądarki usuwa jej przyszłe użycie do pomijania kodów jednorazowych oraz jednokrotnego logowania w aplikacjach, lecz aktywna sesja może nadal trwać. Jeśli utracisz urządzenie, zakończ jego sesję osobno."
+"adminconsole.account.sessions.remembered_browsers.back_to_sessions_link" = "Przejdź do aktywnych sesji"
+"adminconsole.account.sessions.remembered_browsers.empty" = "Nie masz żadnych zapamiętanych przeglądarek."
+"adminconsole.account.sessions.remembered_browsers.load_error" = "Nie udało się teraz wczytać zapamiętanych przeglądarek. Twoje aktywne sesje nadal są dostępne powyżej."
+"adminconsole.account.sessions.remembered_browsers.modal_confirm_title" = "Zapomnieć tę przeglądarkę?"
+"adminconsole.account.sessions.remembered_browsers.modal_confirm_all_title" = "Zapomnieć wszystkie zapamiętane przeglądarki?"
+"adminconsole.account.sessions.remembered_browsers.forget_confirm" = "Zapomnieć przeglądarkę {{.browser}} zapamiętaną {{.date}}? Kolejne logowania z niej poproszą o jednorazowy kod i nie użyją jej do jednokrotnego logowania w aplikacjach. Aktywna sesja pozostanie ważna, dopóki jej nie zakończysz."
+"adminconsole.account.sessions.remembered_browsers.forget_all_confirm" = "Zapomnieć wszystkie twoje zapamiętane przeglądarki? Kolejne logowania z którejkolwiek z nich poproszą o jednorazowy kod i nie użyją ich do jednokrotnego logowania w aplikacjach. Aktywne sesje pozostaną ważne, dopóki ich nie zakończysz."
+"adminconsole.account.sessions.remembered_browsers.forgotten" = "Zapamiętana przeglądarka została zapomniana."
+"adminconsole.account.sessions.remembered_browsers.forgotten_all" = "Wszystkie zapamiętane przeglądarki zostały zapomniane."
 
 # --- Account deletion (#783) ------------------------------------------------
 
@@ -1561,6 +1589,18 @@
 "adminconsole.admin_users.sessions.ended" = "Zakończono sesję."
 "adminconsole.admin_users.sessions.ended_label" = "Zakończona"
 "adminconsole.admin_users.sessions.empty" = "Ten użytkownik nie jest nigdzie zalogowany."
+"adminconsole.admin_users.sessions.live_heading" = "Aktywne sesje"
+"adminconsole.admin_users.sessions.jump_to_remembered_browsers" = "Zobacz zapamiętane przeglądarki"
+"adminconsole.admin_users.sessions.remembered_browsers.lead" = "Przeglądarki, które mogą pomijać jednorazowy kod tego użytkownika. Nazwy przeglądarki i systemu operacyjnego są przybliżone, a wylogowanie może pozostawić przeglądarkę zapamiętaną. Zapomnienie przeglądarki usuwa jej przyszłe użycie do pomijania kodów jednorazowych oraz jednokrotnego logowania między klientami, lecz aktywna sesja może nadal trwać. W przypadku utraty urządzenia zakończ jego sesję osobno."
+"adminconsole.admin_users.sessions.remembered_browsers.back_to_sessions_link" = "Przejdź do aktywnych sesji"
+"adminconsole.admin_users.sessions.remembered_browsers.empty" = "Ten użytkownik nie ma żadnych zapamiętanych przeglądarek."
+"adminconsole.admin_users.sessions.remembered_browsers.load_error" = "Nie udało się teraz wczytać zapamiętanych przeglądarek tego użytkownika. Aktywne sesje nadal są dostępne powyżej."
+"adminconsole.admin_users.sessions.remembered_browsers.modal_confirm_title" = "Zapomnieć tę przeglądarkę?"
+"adminconsole.admin_users.sessions.remembered_browsers.modal_confirm_all_title" = "Zapomnieć wszystkie zapamiętane przeglądarki?"
+"adminconsole.admin_users.sessions.remembered_browsers.forget_confirm" = "Zapomnieć przeglądarkę {{.browser}} zapamiętaną {{.date}}? Kolejne logowania z niej poproszą tego użytkownika o jednorazowy kod i nie użyją jej do jednokrotnego logowania między klientami. Aktywna sesja pozostanie ważna, dopóki nie zostanie zakończona."
+"adminconsole.admin_users.sessions.remembered_browsers.forget_all_confirm" = "Zapomnieć wszystkie zapamiętane przeglądarki tego użytkownika? Kolejne logowania z którejkolwiek z nich poproszą o jednorazowy kod i nie użyją ich do jednokrotnego logowania między klientami. Aktywne sesje pozostaną ważne, dopóki nie zostaną zakończone."
+"adminconsole.admin_users.sessions.remembered_browsers.forgotten" = "Zapamiętana przeglądarka została zapomniana."
+"adminconsole.admin_users.sessions.remembered_browsers.forgotten_all" = "Wszystkie zapamiętane przeglądarki zostały zapomniane."
 
 # --- Admin users (attributes, permissions, groups) --------------------------
 

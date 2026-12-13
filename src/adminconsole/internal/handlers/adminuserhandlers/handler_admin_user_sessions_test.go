@@ -30,7 +30,16 @@ type userSessionsAPIClient struct {
 	sessions    []api.UserSessionDetailResponse
 	sessionsErr error
 
-	deleted []int64
+	browsers    []api.RememberedBrowserResponse
+	browsersErr error
+
+	forgetErr    error
+	forgetAllErr error
+
+	deleted      []int64
+	forgotten    []string
+	forgotUserID []int64
+	forgotAllIDs []int64
 }
 
 func (c *userSessionsAPIClient) GetUser(_ context.Context, accessToken string, userID int64) (*api.GetUserResponse, error) {
@@ -52,6 +61,21 @@ func (c *userSessionsAPIClient) GetUserSessionsByUserID(_ context.Context, acces
 func (c *userSessionsAPIClient) DeleteUserSessionByID(_ context.Context, accessToken string, sessionID int64) error {
 	c.deleted = append(c.deleted, sessionID)
 	return nil
+}
+
+func (c *userSessionsAPIClient) GetUserRememberedBrowsersByUserID(_ context.Context, accessToken string, userID int64) ([]api.RememberedBrowserResponse, error) {
+	return c.browsers, c.browsersErr
+}
+
+func (c *userSessionsAPIClient) ForgetUserRememberedBrowser(_ context.Context, accessToken string, userID int64, managementID string) error {
+	c.forgotUserID = append(c.forgotUserID, userID)
+	c.forgotten = append(c.forgotten, managementID)
+	return c.forgetErr
+}
+
+func (c *userSessionsAPIClient) ForgetAllUserRememberedBrowsers(_ context.Context, accessToken string, userID int64) error {
+	c.forgotAllIDs = append(c.forgotAllIDs, userID)
+	return c.forgetAllErr
 }
 
 // The admin-side twin of the account page's case. The mapping is render.SessionInfos,
@@ -286,4 +310,242 @@ func TestHandleSessionsPost_AListTheAPICannotReadStopsTheDelete(t *testing.T) {
 	httpHelper.AssertExpectations(t)
 	require.Error(t, captured, "the handler answered nothing")
 	assert.Empty(t, apiClient.deleted, "nothing may be deleted on an answer the handler cannot make")
+}
+
+func TestHandleSessionsGet_RememberedBrowsersAndIndependentFailures(t *testing.T) {
+	created := time.Date(2026, 9, 16, 10, 0, 0, 0, time.UTC)
+	expires := time.Date(2026, 10, 16, 10, 0, 0, 0, time.UTC)
+
+	t.Run("binds active remembered browsers", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_users_sessions.html").Once()
+
+		apiClient := &userSessionsAPIClient{
+			user:     &api.UserResponse{ID: 7},
+			sessions: []api.UserSessionDetailResponse{{ID: 1}},
+			browsers: []api.RememberedBrowserResponse{
+				{ManagementID: "0123456789abcdef0123456789abcdef", BrowserName: "Chrome 131", BrowserOS: "macOS", CreatedAt: created, ExpiresAt: expires},
+			},
+		}
+
+		req := handlertest.Request(http.MethodGet, "/admin/users/7/sessions",
+			handlertest.WithAccessToken(), handlertest.WithPathValue("userId", "7"))
+		HandleSessionsGet(httpHelper, apiClient).ServeHTTP(httptest.NewRecorder(), req)
+
+		bind := handlertest.Bind(t, httpHelper)
+		assert.Equal(t, false, bind["rememberedBrowsersLoadError"])
+		browsers, ok := bind["rememberedBrowsers"].([]render.RememberedBrowserInfo)
+		require.True(t, ok)
+		require.Len(t, browsers, 1)
+		assert.Equal(t, "0123456789abcdef0123456789abcdef", browsers[0].ManagementID)
+	})
+
+	t.Run("transient browser-list failure keeps live sessions available", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_users_sessions.html").Once()
+
+		apiClient := &userSessionsAPIClient{
+			user:        &api.UserResponse{ID: 7},
+			sessions:    []api.UserSessionDetailResponse{{ID: 4}},
+			browsersErr: &apiclient.APIError{Code: "INTERNAL_SERVER_ERROR", Message: "boom", StatusCode: http.StatusInternalServerError},
+		}
+
+		req := handlertest.Request(http.MethodGet, "/admin/users/7/sessions",
+			handlertest.WithAccessToken(), handlertest.WithPathValue("userId", "7"))
+		HandleSessionsGet(httpHelper, apiClient).ServeHTTP(httptest.NewRecorder(), req)
+
+		bind := handlertest.Bind(t, httpHelper)
+		assert.Equal(t, true, bind["rememberedBrowsersLoadError"])
+		sessions, ok := bind["sessions"].([]render.SessionInfo)
+		require.True(t, ok)
+		require.Len(t, sessions, 1)
+		assert.Equal(t, int64(4), sessions[0].UserSessionID)
+	})
+
+	t.Run("authentication, authorization and not-found route through the page classifier", func(t *testing.T) {
+		cases := []struct {
+			name         string
+			err          error
+			wantRedirect string
+			wantNotFound bool
+		}{
+			{"401 invalid token", &apiclient.APIError{Code: "INVALID_TOKEN", StatusCode: http.StatusUnauthorized}, "/auth/session-ended", false},
+			{"403 insufficient scope", &apiclient.APIError{Code: "INSUFFICIENT_SCOPE", StatusCode: http.StatusForbidden}, "/unauthorized", false},
+			{"403 manage scope required", &apiclient.APIError{Code: "MANAGE_SCOPE_REQUIRED", StatusCode: http.StatusForbidden}, "/unauthorized", false},
+			{"404 not found", &apiclient.APIError{Code: "NOT_FOUND", StatusCode: http.StatusNotFound}, "", true},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				httpHelper := handlersmocks.NewHTTPHelper(t)
+				handlertest.RefuseInternalServerError(t, httpHelper)
+				if tc.wantNotFound {
+					httpHelper.On("NotFound", mock.Anything, mock.Anything).Return().Once()
+				}
+				apiClient := &userSessionsAPIClient{
+					user:        &api.UserResponse{ID: 7},
+					sessions:    []api.UserSessionDetailResponse{{ID: 1}},
+					browsersErr: tc.err,
+				}
+				rec := httptest.NewRecorder()
+				req := handlertest.Request(http.MethodGet, "/admin/users/7/sessions",
+					handlertest.WithAccessToken(), handlertest.WithPathValue("userId", "7"))
+				HandleSessionsGet(httpHelper, apiClient).ServeHTTP(rec, req)
+
+				httpHelper.AssertExpectations(t)
+				if tc.wantRedirect != "" {
+					assert.Equal(t, http.StatusFound, rec.Code)
+					assert.True(t, strings.HasPrefix(rec.Header().Get("Location"), tc.wantRedirect), "got %q", rec.Header().Get("Location"))
+				}
+			})
+		}
+	})
+}
+
+func TestHandleSessionsForgetRememberedBrowserPost(t *testing.T) {
+	const validID = "0123456789abcdef0123456789abcdef"
+
+	t.Run("valid userId and canonical managementId forgets via Admin API", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.ExpectEncodeJSON(httpHelper).Once()
+		apiClient := &userSessionsAPIClient{}
+
+		req := handlertest.Request(http.MethodPost, "/admin/users/7/sessions/remembered-browsers/forget",
+			handlertest.WithAccessToken(),
+			handlertest.WithPathValue("userId", "7"),
+			handlertest.WithBody(strings.NewReader(`{"managementId":"`+validID+`"}`)),
+		)
+		HandleSessionsForgetRememberedBrowserPost(httpHelper, apiClient).ServeHTTP(httptest.NewRecorder(), req)
+
+		assert.Equal(t, []int64{7}, apiClient.forgotUserID)
+		assert.Equal(t, []string{validID}, apiClient.forgotten)
+		assert.Equal(t, true, handlertest.Encoded(t, httpHelper)["Success"])
+	})
+
+	t.Run("invalid userId returns 404 before calling API", func(t *testing.T) {
+		for _, raw := range []string{"", "abc", "0", "-5"} {
+			httpHelper := handlersmocks.NewHTTPHelper(t)
+			var captured error
+			httpHelper.On("JSONError", mock.Anything, mock.Anything, mock.Anything).
+				Run(func(args mock.Arguments) { captured, _ = args.Get(2).(error) }).Return().Once()
+			apiClient := &userSessionsAPIClient{}
+
+			opts := []handlertest.Option{
+				handlertest.WithAccessToken(),
+				handlertest.WithBody(strings.NewReader(`{"managementId":"` + validID + `"}`)),
+			}
+			if raw != "" {
+				opts = append(opts, handlertest.WithPathValue("userId", raw))
+			}
+			req := handlertest.Request(http.MethodPost, "/admin/users/x/sessions/remembered-browsers/forget", opts...)
+			HandleSessionsForgetRememberedBrowserPost(httpHelper, apiClient).ServeHTTP(httptest.NewRecorder(), req)
+
+			assert.Empty(t, apiClient.forgotten)
+			var detail *oauth.ErrorDetail
+			require.ErrorAs(t, captured, &detail)
+			assert.Equal(t, http.StatusNotFound, detail.HTTPStatus())
+		}
+	})
+
+	t.Run("malformed managementId returns 400 before calling API", func(t *testing.T) {
+		for _, body := range []string{`not-json`, `{}`, `{"managementId":"../forget-all"}`, `{"managementId":"0123456789ABCDEF0123456789ABCDEF"}`} {
+			httpHelper := handlersmocks.NewHTTPHelper(t)
+			var captured error
+			httpHelper.On("JSONError", mock.Anything, mock.Anything, mock.Anything).
+				Run(func(args mock.Arguments) { captured, _ = args.Get(2).(error) }).Return().Once()
+			apiClient := &userSessionsAPIClient{}
+
+			req := handlertest.Request(http.MethodPost, "/admin/users/7/sessions/remembered-browsers/forget",
+				handlertest.WithAccessToken(),
+				handlertest.WithPathValue("userId", "7"),
+				handlertest.WithBody(strings.NewReader(body)),
+			)
+			HandleSessionsForgetRememberedBrowserPost(httpHelper, apiClient).ServeHTTP(httptest.NewRecorder(), req)
+
+			assert.Empty(t, apiClient.forgotten)
+			var detail *oauth.ErrorDetail
+			require.ErrorAs(t, captured, &detail)
+			assert.Equal(t, http.StatusBadRequest, detail.HTTPStatus())
+		}
+	})
+
+	t.Run("API ceiling refusal routes through HandleAPIErrorJSON", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		var captured error
+		httpHelper.On("JSONError", mock.Anything, mock.Anything, mock.Anything).
+			Run(func(args mock.Arguments) { captured, _ = args.Get(2).(error) }).Return().Once()
+		apiClient := &userSessionsAPIClient{
+			forgetErr: &apiclient.APIError{Code: "MANAGE_SCOPE_REQUIRED", StatusCode: http.StatusForbidden},
+		}
+
+		req := handlertest.Request(http.MethodPost, "/admin/users/7/sessions/remembered-browsers/forget",
+			handlertest.WithAccessToken(),
+			handlertest.WithPathValue("userId", "7"),
+			handlertest.WithBody(strings.NewReader(`{"managementId":"`+validID+`"}`)),
+		)
+		HandleSessionsForgetRememberedBrowserPost(httpHelper, apiClient).ServeHTTP(httptest.NewRecorder(), req)
+
+		var detail *oauth.ErrorDetail
+		require.ErrorAs(t, captured, &detail)
+		assert.Equal(t, "manage_scope_required", detail.Code())
+		assert.Equal(t, http.StatusForbidden, detail.HTTPStatus())
+	})
+}
+
+func TestHandleSessionsForgetAllRememberedBrowsersPost(t *testing.T) {
+	t.Run("valid userId forgets all via Admin API", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.ExpectEncodeJSON(httpHelper).Once()
+		apiClient := &userSessionsAPIClient{}
+
+		req := handlertest.Request(http.MethodPost, "/admin/users/7/sessions/remembered-browsers/forget-all",
+			handlertest.WithAccessToken(),
+			handlertest.WithPathValue("userId", "7"),
+		)
+		HandleSessionsForgetAllRememberedBrowsersPost(httpHelper, apiClient).ServeHTTP(httptest.NewRecorder(), req)
+
+		assert.Equal(t, []int64{7}, apiClient.forgotAllIDs)
+		assert.Equal(t, true, handlertest.Encoded(t, httpHelper)["Success"])
+	})
+
+	t.Run("invalid userId returns 404 before calling API", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		var captured error
+		httpHelper.On("JSONError", mock.Anything, mock.Anything, mock.Anything).
+			Run(func(args mock.Arguments) { captured, _ = args.Get(2).(error) }).Return().Once()
+		apiClient := &userSessionsAPIClient{}
+
+		req := handlertest.Request(http.MethodPost, "/admin/users/0/sessions/remembered-browsers/forget-all",
+			handlertest.WithAccessToken(),
+			handlertest.WithPathValue("userId", "0"),
+		)
+		HandleSessionsForgetAllRememberedBrowsersPost(httpHelper, apiClient).ServeHTTP(httptest.NewRecorder(), req)
+
+		assert.Empty(t, apiClient.forgotAllIDs)
+		var detail *oauth.ErrorDetail
+		require.ErrorAs(t, captured, &detail)
+		assert.Equal(t, http.StatusNotFound, detail.HTTPStatus())
+	})
+
+	t.Run("API not-found routes through HandleAPIErrorJSON", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		var captured error
+		httpHelper.On("JSONError", mock.Anything, mock.Anything, mock.Anything).
+			Run(func(args mock.Arguments) { captured, _ = args.Get(2).(error) }).Return().Once()
+		apiClient := &userSessionsAPIClient{
+			forgetAllErr: &apiclient.APIError{Code: "NOT_FOUND", StatusCode: http.StatusNotFound},
+		}
+
+		req := handlertest.Request(http.MethodPost, "/admin/users/7/sessions/remembered-browsers/forget-all",
+			handlertest.WithAccessToken(),
+			handlertest.WithPathValue("userId", "7"),
+		)
+		HandleSessionsForgetAllRememberedBrowsersPost(httpHelper, apiClient).ServeHTTP(httptest.NewRecorder(), req)
+
+		var detail *oauth.ErrorDetail
+		require.ErrorAs(t, captured, &detail)
+		assert.Equal(t, "not_found", detail.Code())
+		assert.Equal(t, http.StatusNotFound, detail.HTTPStatus())
+	})
 }

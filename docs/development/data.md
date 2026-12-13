@@ -615,9 +615,9 @@ single-version endpoint (`HandleLegalDocumentVersionGet`) — load it through
 
 ## Remembered browsers
 
-Remembered-browser sign-in opt-in and skip stay dormant until #1172, while management APIs, policy
-transitions, personal-data downloads, and user-wide revocation purges are active (#1169 decisions 1,
-3 and 7, #1170). Migration
+Remembered-browser sign-in opt-in and skip stay dormant until #1172, while management APIs, console
+management UI, policy transitions, personal-data downloads, and user-wide revocation purges are
+active (#1169 decisions 1, 3 and 7, #1170). Migration
 `000111` adds `remembered_browsers` and the nullable `user_sessions.remembered_browser_management_id`
 column on all four engines with a paired `.down.sql` that removes only the table and column while
 preserving existing `user_sessions` rows. Version `000110` is reserved for #1168's policy

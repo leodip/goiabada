@@ -62,6 +62,12 @@ func TestInitRoutes_UsersRoutesOpenForDeclaredAbilities(t *testing.T) {
 			_, _ = w.Write([]byte(`{"sessions":[]}`))
 		case r.Method == http.MethodDelete && r.URL.Path == "/api/v1/admin/user-sessions/99":
 			_, _ = w.Write([]byte(`{"success":true}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/users/7/remembered-browsers":
+			_, _ = w.Write([]byte(`{"rememberedBrowsers":[]}`))
+		case r.Method == http.MethodDelete && r.URL.Path == "/api/v1/admin/users/7/remembered-browsers/0123456789abcdef0123456789abcdef":
+			_, _ = w.Write([]byte(`{"success":true}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/admin/users/7/remembered-browsers/forget-all":
+			_, _ = w.Write([]byte(`{"success":true}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/users/7/connected-clients":
 			_, _ = w.Write([]byte(`{"connectedClients":[]}`))
 		case r.Method == http.MethodDelete && r.URL.Path == "/api/v1/admin/users/7/connected-clients/3":
@@ -141,6 +147,8 @@ func TestInitRoutes_UsersRoutesOpenForDeclaredAbilities(t *testing.T) {
 		{"authentication post", http.MethodPost, "/admin/users/7/authentication", "formAction=password&newPassword=Password123!", "application/x-www-form-urlencoded", "openid authserver:support-users", "openid authserver:read-users", http.StatusFound, false},
 		{"sessions get", http.MethodGet, "/admin/users/7/sessions", "", "", "openid authserver:support-users", "openid authserver:grant-permissions", http.StatusOK, false},
 		{"sessions post", http.MethodPost, "/admin/users/7/sessions", `{"userSessionId":99}`, "application/json", "openid authserver:support-users", "openid authserver:read-users", http.StatusOK, true},
+		{"sessions forget remembered browser post", http.MethodPost, "/admin/users/7/sessions/remembered-browsers/forget", `{"managementId":"0123456789abcdef0123456789abcdef"}`, "application/json", "openid authserver:support-users", "openid authserver:read-users", http.StatusOK, true},
+		{"sessions forget all remembered browsers post", http.MethodPost, "/admin/users/7/sessions/remembered-browsers/forget-all", "", "application/json", "openid authserver:support-users", "openid authserver:read-users", http.StatusOK, true},
 		{"connected clients get", http.MethodGet, "/admin/users/7/connected-clients", "", "", "openid authserver:read-users", "openid authserver:support-users", http.StatusOK, false},
 		{"connected clients post", http.MethodPost, "/admin/users/7/connected-clients", `{"clientId":3}`, "application/json", "openid authserver:manage-users", "openid authserver:read-users", http.StatusOK, true},
 		{"legal documents get", http.MethodGet, "/admin/users/7/legal-documents", "", "", "openid authserver:read-users", "openid authserver:support-users", http.StatusOK, false},

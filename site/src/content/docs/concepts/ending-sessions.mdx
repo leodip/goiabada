@@ -1,6 +1,6 @@
 ---
 title: Ending sessions
-description: End a user's session or disconnect a client from them, and know what each, signing out, a credential change or another user signing in revokes.
+description: End a user's session, forget a remembered browser, or disconnect a client, and know what each, signing out, a credential change or another user signing in revokes.
 ---
 
 import { Aside, CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
@@ -31,11 +31,29 @@ A [session](/concepts/sessions/) can end before it expires — for example, when
 | Refresh tokens from it | Revoked, offline ones included |
 | Authorization codes from it | Revoked, so a code that was issued but not redeemed yet can't be exchanged |
 | The user's other sessions | Untouched |
-| Remembered browsers | Untouched. Ending a session doesn't remove a remembered browser |
+| Remembered browsers | Untouched. Ending a session doesn't remove a remembered browser; [forget it separately](#forget-a-remembered-browser) |
 
 That's what sets ending a session apart from one expiring. An [offline refresh token](/concepts/refresh-tokens/) is meant to outlive the session it came from, so it keeps working when that session times out. Ending the session revokes it on purpose.
 
 Each one leaves two entries in the [audit log](/concepts/audit-log/): `terminated_user_session`, which records what was revoked, and `deleted_user_session`, the record that the session is gone. Count `terminated_user_session` to know how many sessions were ended.
+
+## Forget a remembered browser
+
+Forgetting a remembered browser withdraws its future permission to skip a one-time code and to rely on it for single sign-on across clients. It doesn't end live sessions or revoke tokens.
+
+<Steps>
+
+1. Open **Account**, **Sessions** (or the user's **Sessions** tab in the admin console) and go to **Remembered browsers**. A client's **Sessions** tab lists live sessions only.
+
+2. Choose **Forget** beside one browser, or **Forget all**, and confirm. Browser and operating system labels are approximate, so use the remembered date to tell similar entries apart.
+
+   The same goes through the API: a user lists and forgets their own with [`GET /api/v1/account/remembered-browsers`](/reference/api/account/operations/getaccountrememberedbrowsers/), [`DELETE /api/v1/account/remembered-browsers/{managementId}`](/reference/api/account/operations/forgetaccountrememberedbrowser/) and [`POST /api/v1/account/remembered-browsers/forget-all`](/reference/api/account/operations/forgetallaccountrememberedbrowsers/). An administrator with read or support access uses [`GET /api/v1/admin/users/{id}/remembered-browsers`](/reference/api/admin/operations/getuserrememberedbrowsers/), [`DELETE /api/v1/admin/users/{id}/remembered-browsers/{managementId}`](/reference/api/admin/operations/forgetuserrememberedbrowser/) and [`POST /api/v1/admin/users/{id}/remembered-browsers/forget-all`](/reference/api/admin/operations/forgetalluserrememberedbrowsers/).
+
+3. Future sign-ins from the forgotten browser won't skip a one-time code or rely on it for single sign-on. Any live session, refresh token or consent remains active, so on a lost or stolen device [end its session](#end-a-session) as well.
+
+</Steps>
+
+Signing out can leave a browser remembered. Each committed removal writes a `remembered_browser_forgotten` entry in the [audit log](/concepts/audit-log/#remembered-browsers) (`forgotten` for one, `forgotten_all` for all).
 
 ## Disconnect a client
 

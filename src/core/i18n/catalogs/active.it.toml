@@ -25,6 +25,7 @@
 "common.button.cancel" = "Annulla"
 "common.button.ok" = "OK"
 "common.button.home" = "Vai alla pagina iniziale"
+"common.button.retry" = "Riprova"
 "common.field.email" = "Email"
 "common.field.password" = "Password"
 "common.field.password_confirmation" = "Conferma password"
@@ -104,6 +105,21 @@
 "common.device.mobile" = "Mobile"
 "common.device.tablet" = "Tablet"
 "common.device.unknown" = "Sconosciuto"
+
+# --- Remembered browsers -----------------------------------------------------
+
+"common.remembered_browser.heading" = "Browser ricordati"
+"common.remembered_browser.unknown_browser" = "Browser sconosciuto"
+"common.remembered_browser.unknown_os" = "Sistema operativo sconosciuto"
+"common.remembered_browser.label" = "{{.browser}} ({{.os}})"
+"common.remembered_browser.action_target" = "{{.browser}}, {{.date}}"
+"common.remembered_browser.never" = "Mai"
+"common.remembered_browser.col_browser" = "Browser"
+"common.remembered_browser.col_remembered" = "Ricordato"
+"common.remembered_browser.col_last_used" = "Ultimo utilizzo"
+"common.remembered_browser.col_expires" = "Scadenza"
+"common.remembered_browser.forget_button" = "Dimentica"
+"common.remembered_browser.forget_all_button" = "Dimentica tutti"
 
 # --- Login page (auth/pwd) ---------------------------------------------------
 
@@ -927,6 +943,18 @@
 "adminconsole.account.sessions.modal_confirm_title" = "Chiudere questa sessione?"
 "adminconsole.account.sessions.end_confirm" = "Vuoi chiudere la sessione su {{.device}}? Le applicazioni a cui hai effettuato l'accesso da lì, comprese quelle che continuano a funzionare in background, ti chiederanno di accedere di nuovo."
 "adminconsole.account.sessions.end_current_confirm" = "Vuoi chiudere la sessione su {{.device}}? È il dispositivo che stai usando, quindi verrai disconnesso. Le applicazioni a cui hai effettuato l'accesso da lì ti chiederanno di accedere di nuovo."
+"adminconsole.account.sessions.live_heading" = "Sessioni attive"
+"adminconsole.account.sessions.jump_to_remembered_browsers" = "Vai ai browser ricordati"
+"adminconsole.account.sessions.remembered_browsers.lead" = "Browser che possono saltare il tuo codice monouso. Le etichette di browser e sistema operativo sono approssimative e uscire può lasciare un browser ricordato. Dimenticare un browser ne rimuove l'uso futuro per saltare i codici monouso e per l'accesso unico tra le applicazioni, mentre una sessione attiva può rimanere aperta. Se hai perso un dispositivo, chiudi la sua sessione separatamente."
+"adminconsole.account.sessions.remembered_browsers.back_to_sessions_link" = "Vai alle sessioni attive"
+"adminconsole.account.sessions.remembered_browsers.empty" = "Non hai browser ricordati."
+"adminconsole.account.sessions.remembered_browsers.load_error" = "Al momento non è stato possibile caricare i tuoi browser ricordati. Le tue sessioni attive restano disponibili qui sopra."
+"adminconsole.account.sessions.remembered_browsers.modal_confirm_title" = "Dimenticare questo browser?"
+"adminconsole.account.sessions.remembered_browsers.modal_confirm_all_title" = "Dimenticare tutti i browser ricordati?"
+"adminconsole.account.sessions.remembered_browsers.forget_confirm" = "Dimenticare {{.browser}} ricordato il {{.date}}? I futuri accessi da questo browser chiederanno il codice monouso e non vi faranno affidamento per l'accesso unico tra le applicazioni. Eventuali sessioni attive resteranno aperte finché non le chiudi."
+"adminconsole.account.sessions.remembered_browsers.forget_all_confirm" = "Dimenticare tutti i tuoi browser ricordati? I futuri accessi da ciascuno di essi chiederanno il codice monouso e non vi faranno affidamento per l'accesso unico tra le applicazioni. Eventuali sessioni attive resteranno aperte finché non le chiudi."
+"adminconsole.account.sessions.remembered_browsers.forgotten" = "Browser ricordato dimenticato."
+"adminconsole.account.sessions.remembered_browsers.forgotten_all" = "Tutti i browser ricordati sono stati dimenticati."
 
 # --- Account deletion (#783) ------------------------------------------------
 
@@ -1531,6 +1559,18 @@
 "adminconsole.admin_users.sessions.ended" = "Sessione chiusa."
 "adminconsole.admin_users.sessions.ended_label" = "Chiusa"
 "adminconsole.admin_users.sessions.empty" = "Questo utente non ha accessi attivi."
+"adminconsole.admin_users.sessions.live_heading" = "Sessioni attive"
+"adminconsole.admin_users.sessions.jump_to_remembered_browsers" = "Vai ai browser ricordati"
+"adminconsole.admin_users.sessions.remembered_browsers.lead" = "Browser che possono saltare il codice monouso di questo utente. Le etichette di browser e sistema operativo sono approssimative e uscire può lasciare un browser ricordato. Dimenticare un browser ne rimuove l'uso futuro per saltare i codici monouso e per l'accesso unico tra i client, mentre una sessione attiva può rimanere aperta. Per un dispositivo perso, chiudi la sua sessione separatamente."
+"adminconsole.admin_users.sessions.remembered_browsers.back_to_sessions_link" = "Vai alle sessioni attive"
+"adminconsole.admin_users.sessions.remembered_browsers.empty" = "Questo utente non ha browser ricordati."
+"adminconsole.admin_users.sessions.remembered_browsers.load_error" = "Al momento non è stato possibile caricare i browser ricordati di questo utente. Le sessioni attive restano disponibili qui sopra."
+"adminconsole.admin_users.sessions.remembered_browsers.modal_confirm_title" = "Dimenticare questo browser?"
+"adminconsole.admin_users.sessions.remembered_browsers.modal_confirm_all_title" = "Dimenticare tutti i browser ricordati?"
+"adminconsole.admin_users.sessions.remembered_browsers.forget_confirm" = "Dimenticare {{.browser}} ricordato il {{.date}}? I futuri accessi da questo browser chiederanno un codice monouso a questo utente e non vi faranno affidamento per l'accesso unico tra i client. Eventuali sessioni attive resteranno aperte finché non vengono chiuse."
+"adminconsole.admin_users.sessions.remembered_browsers.forget_all_confirm" = "Dimenticare tutti i browser ricordati per questo utente? I futuri accessi da ciascuno di essi chiederanno un codice monouso e non vi faranno affidamento per l'accesso unico tra i client. Eventuali sessioni attive resteranno aperte finché non vengono chiuse."
+"adminconsole.admin_users.sessions.remembered_browsers.forgotten" = "Browser ricordato dimenticato."
+"adminconsole.admin_users.sessions.remembered_browsers.forgotten_all" = "Tutti i browser ricordati sono stati dimenticati."
 
 # --- Admin users (attributes, permissions, groups) --------------------------
 

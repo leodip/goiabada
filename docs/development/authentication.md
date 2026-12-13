@@ -1404,11 +1404,13 @@ vocabulary, policy-effect summaries, and shared `#1172` sign-in audit contract (
   enabled account, an enrolled TOTP authenticator (`OTPEnabled`) with a non-empty
   `OTPSecretEncrypted`, no consecutive-failure lockout (`!user.OTPAuthenticatorDisabled()`, because
   `OTPEnabled` remains true while an authenticator is locked out), and exact matches on both
-  `AuthStateGeneration` and `OTPConfigGeneration`. Password changes and resets, account disable,
-  user-wide revocation, and authenticator removal or replacement invalidate existing entries
-  through the existing generation writers without modifying those writers; account deletion
-  cascades rows immediately; logout and ending a single session leave entries intact (#1169
-  decision 4).
+  `AuthStateGeneration` and `OTPConfigGeneration`. Generation checks remain authoritative, and
+  password changes and resets, account disable, user-wide revocation, operator recovery,
+  authenticator removal or replacement, and account deletion also physically purge the owner's
+  `remembered_browsers` rows in the same transaction under the owner lock before session or cascade
+  work (see the revocation section below), with the 12-hour cleanup sweep remaining as a safety net
+  for natural expiry, automatic authenticator lockout, and out-of-band invalidations; logout and
+  ending a single session leave entries intact (#1169 decision 4, #1170 decision 4).
 - **Ordered lock acquisition**: Participating caller-owned transactions take only needed locks in
   this order (#1169 decisions 7 and 10): existing administrator permission lock when applicable
   (`AcquireManagePermissionRow`) → involved users in ascending ID order (`GetUserByIDForUpdate`) →
@@ -1639,6 +1641,16 @@ vocabulary, policy-effect summaries, and shared `#1172` sign-in audit contract (
     `forgotten_all`) via `rememberedbrowser.LogOwnerForgotten` with `actor_source` set to `self`
     (Account), `administrator` (user-bound Admin, even on oneself), or `client` (machine Admin)
     only when the committing attempt deleted at least one row.
+- **#1171 step-up integration handoff (#1170 decisions 1 and 11):** On the combined build with
+  `#1171`, protect both Admin forget writes (`DELETE /api/v1/admin/users/{id}/remembered-browsers/{managementId}`
+  and `POST /api/v1/admin/users/{id}/remembered-browsers/forget-all`) and both personal-data exports
+  under `#1171`'s step-up guard and include the two writes in the protected route inventory and
+  OpenAPI (RFC 9470 section 3). Leave both list reads (`GET /api/v1/account/remembered-browsers`,
+  `GET /api/v1/admin/users/{id}/remembered-browsers`) and both own-account forget writes (`DELETE
+  /api/v1/account/remembered-browsers/{managementId}`, `POST /api/v1/account/remembered-browsers/forget-all`)
+  available under normal guards without step-up. In the admin console, handle `render.IsStepUpRequired`
+  ahead of `render.HandleAPIErrorJSON` on both admin forget POST handlers and return safely to
+  `/admin/users/{userId}/sessions` without replaying the POST.
 
 ### User-wide revocation, authenticator removal, account deletion, and operator recovery purges (#1170 decisions 4 and 12)
 - **Atomic purge before session work (`internal/revocation`, `internal/otpcredential`, `internal/recovery`, `apihandlers`):**

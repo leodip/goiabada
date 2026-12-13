@@ -10,10 +10,10 @@ import (
 	"github.com/leodip/goiabada/core/errs"
 )
 
-// isCanonicalRememberedBrowserManagementID reports whether id is exactly 32 lowercase ASCII hex
+// IsCanonicalRememberedBrowserManagementID reports whether id is exactly 32 lowercase ASCII hex
 // characters, rejecting invalid or path-altering values before building an API URL (#1170
 // decisions 2 and 7).
-func isCanonicalRememberedBrowserManagementID(id string) bool {
+func IsCanonicalRememberedBrowserManagementID(id string) bool {
 	if len(id) != 32 {
 		return false
 	}
@@ -45,7 +45,7 @@ func (c *AuthServerClient) GetUserRememberedBrowsersByUserID(ctx context.Context
 // ForgetUserRememberedBrowser forgets one remembered browser for a selected user through the Admin
 // API (#1170 decisions 2, 3 and 7).
 func (c *AuthServerClient) ForgetUserRememberedBrowser(ctx context.Context, accessToken string, userID int64, managementID string) error {
-	if !isCanonicalRememberedBrowserManagementID(managementID) {
+	if !IsCanonicalRememberedBrowserManagementID(managementID) {
 		return errs.New("invalid remembered browser management ID")
 	}
 	response, err := execute[api.SuccessResponse](ctx, c, accessToken, apiRequest{
@@ -101,7 +101,7 @@ func (c *AuthServerClient) GetAccountRememberedBrowsers(ctx context.Context, acc
 // ForgetAccountRememberedBrowser forgets one remembered browser for the authenticated user through
 // the Account API (#1170 decisions 2, 3 and 7).
 func (c *AuthServerClient) ForgetAccountRememberedBrowser(ctx context.Context, accessToken string, managementID string) error {
-	if !isCanonicalRememberedBrowserManagementID(managementID) {
+	if !IsCanonicalRememberedBrowserManagementID(managementID) {
 		return errs.New("invalid remembered browser management ID")
 	}
 	response, err := execute[api.SuccessResponse](ctx, c, accessToken, apiRequest{

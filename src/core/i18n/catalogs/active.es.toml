@@ -21,6 +21,7 @@
 "common.button.cancel" = "Cancelar"
 "common.button.ok" = "Aceptar"
 "common.button.home" = "Ir a la página de inicio"
+"common.button.retry" = "Reintentar"
 "common.field.email" = "Correo electrónico"
 "common.field.password" = "Contraseña"
 "common.field.password_confirmation" = "Confirmar contraseña"
@@ -100,6 +101,21 @@
 "common.device.mobile" = "Móvil"
 "common.device.tablet" = "Tableta"
 "common.device.unknown" = "Desconocido"
+
+# --- Remembered browsers -----------------------------------------------------
+
+"common.remembered_browser.heading" = "Navegadores recordados"
+"common.remembered_browser.unknown_browser" = "Navegador desconocido"
+"common.remembered_browser.unknown_os" = "Sistema operativo desconocido"
+"common.remembered_browser.label" = "{{.browser}} ({{.os}})"
+"common.remembered_browser.action_target" = "{{.browser}}, {{.date}}"
+"common.remembered_browser.never" = "Nunca"
+"common.remembered_browser.col_browser" = "Navegador"
+"common.remembered_browser.col_remembered" = "Recordado"
+"common.remembered_browser.col_last_used" = "Último uso"
+"common.remembered_browser.col_expires" = "Caduca"
+"common.remembered_browser.forget_button" = "Olvidar"
+"common.remembered_browser.forget_all_button" = "Olvidar todos"
 
 # --- Login page (auth/pwd) ---------------------------------------------------
 
@@ -923,6 +939,18 @@
 "adminconsole.account.sessions.modal_confirm_title" = "¿Cerrar esta sesión?"
 "adminconsole.account.sessions.end_confirm" = "¿Quieres cerrar la sesión en {{.device}}? Las aplicaciones que usaste desde ese dispositivo, incluidas las que funcionan en segundo plano, necesitarán que vuelvas a iniciar sesión."
 "adminconsole.account.sessions.end_current_confirm" = "¿Quieres cerrar la sesión en {{.device}}? Es el dispositivo que estás usando, así que se cerrará tu sesión. Las aplicaciones que usaste desde él necesitarán que vuelvas a iniciar sesión."
+"adminconsole.account.sessions.live_heading" = "Sesiones activas"
+"adminconsole.account.sessions.jump_to_remembered_browsers" = "Ver navegadores recordados"
+"adminconsole.account.sessions.remembered_browsers.lead" = "Navegadores que pueden omitir tu código de un solo uso. Las etiquetas del navegador y del sistema operativo son aproximadas, y cerrar sesión puede dejar un navegador recordado. Olvidar un navegador elimina su uso futuro para omitir códigos de un solo uso y para el inicio de sesión único entre aplicaciones, pero cualquier sesión activa puede seguir abierta. Si perdiste un dispositivo, cierra su sesión por separado."
+"adminconsole.account.sessions.remembered_browsers.back_to_sessions_link" = "Ir a las sesiones activas"
+"adminconsole.account.sessions.remembered_browsers.empty" = "No tienes navegadores recordados."
+"adminconsole.account.sessions.remembered_browsers.load_error" = "No se pudieron cargar tus navegadores recordados en este momento. Tus sesiones activas siguen disponibles arriba."
+"adminconsole.account.sessions.remembered_browsers.modal_confirm_title" = "¿Olvidar este navegador?"
+"adminconsole.account.sessions.remembered_browsers.modal_confirm_all_title" = "¿Olvidar todos los navegadores recordados?"
+"adminconsole.account.sessions.remembered_browsers.forget_confirm" = "¿Olvidar {{.browser}} recordado el {{.date}}? Los próximos inicios de sesión desde él te pedirán tu código de un solo uso y no lo usarán para el inicio de sesión único entre aplicaciones. Cualquier sesión activa seguirá abierta hasta que la cierres."
+"adminconsole.account.sessions.remembered_browsers.forget_all_confirm" = "¿Olvidar todos tus navegadores recordados? Los próximos inicios de sesión desde cualquiera de ellos te pedirán tu código de un solo uso y no los usarán para el inicio de sesión único entre aplicaciones. Las sesiones activas seguirán abiertas hasta que las cierres."
+"adminconsole.account.sessions.remembered_browsers.forgotten" = "Navegador recordado olvidado."
+"adminconsole.account.sessions.remembered_browsers.forgotten_all" = "Todos los navegadores recordados olvidados."
 
 # --- Account deletion (#783) ------------------------------------------------
 
@@ -1527,6 +1555,18 @@
 "adminconsole.admin_users.sessions.ended" = "Sesión cerrada."
 "adminconsole.admin_users.sessions.ended_label" = "Cerrada"
 "adminconsole.admin_users.sessions.empty" = "Este usuario no tiene ninguna sesión abierta."
+"adminconsole.admin_users.sessions.live_heading" = "Sesiones activas"
+"adminconsole.admin_users.sessions.jump_to_remembered_browsers" = "Ver navegadores recordados"
+"adminconsole.admin_users.sessions.remembered_browsers.lead" = "Navegadores que pueden omitir el código de un solo uso de este usuario. Las etiquetas del navegador y del sistema operativo son aproximadas, y cerrar sesión puede dejar un navegador recordado. Olvidar un navegador elimina su uso futuro para omitir códigos de un solo uso y para el inicio de sesión único entre clientes, pero cualquier sesión activa puede seguir abierta. En caso de un dispositivo perdido, cierra su sesión por separado."
+"adminconsole.admin_users.sessions.remembered_browsers.back_to_sessions_link" = "Ir a las sesiones activas"
+"adminconsole.admin_users.sessions.remembered_browsers.empty" = "Este usuario no tiene navegadores recordados."
+"adminconsole.admin_users.sessions.remembered_browsers.load_error" = "No se pudieron cargar los navegadores recordados de este usuario en este momento. Las sesiones activas siguen disponibles arriba."
+"adminconsole.admin_users.sessions.remembered_browsers.modal_confirm_title" = "¿Olvidar este navegador?"
+"adminconsole.admin_users.sessions.remembered_browsers.modal_confirm_all_title" = "¿Olvidar todos los navegadores recordados?"
+"adminconsole.admin_users.sessions.remembered_browsers.forget_confirm" = "¿Olvidar {{.browser}} recordado el {{.date}}? Los próximos inicios de sesión desde él le pedirán un código de un solo uso a este usuario y no lo usarán para el inicio de sesión único entre clientes. Cualquier sesión activa seguirá abierta hasta que se cierre."
+"adminconsole.admin_users.sessions.remembered_browsers.forget_all_confirm" = "¿Olvidar todos los navegadores recordados de este usuario? Los próximos inicios de sesión desde cualquiera de ellos pedirán un código de un solo uso y no los usarán para el inicio de sesión único entre clientes. Las sesiones activas seguirán abiertas hasta que se cierren."
+"adminconsole.admin_users.sessions.remembered_browsers.forgotten" = "Navegador recordado olvidado."
+"adminconsole.admin_users.sessions.remembered_browsers.forgotten_all" = "Todos los navegadores recordados olvidados."
 
 # --- Admin users (attributes, permissions, groups) --------------------------
 

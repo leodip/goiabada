@@ -23,6 +23,7 @@
 "common.button.cancel" = "Annuler"
 "common.button.ok" = "OK"
 "common.button.home" = "Aller à l’accueil"
+"common.button.retry" = "Réessayer"
 "common.field.email" = "Adresse e-mail"
 "common.field.password" = "Mot de passe"
 "common.field.password_confirmation" = "Confirmer le mot de passe"
@@ -102,6 +103,21 @@
 "common.device.mobile" = "Mobile"
 "common.device.tablet" = "Tablette"
 "common.device.unknown" = "Inconnu"
+
+# --- Remembered browsers -----------------------------------------------------
+
+"common.remembered_browser.heading" = "Navigateurs mémorisés"
+"common.remembered_browser.unknown_browser" = "Navigateur inconnu"
+"common.remembered_browser.unknown_os" = "Système d’exploitation inconnu"
+"common.remembered_browser.label" = "{{.browser}} ({{.os}})"
+"common.remembered_browser.action_target" = "{{.browser}}, {{.date}}"
+"common.remembered_browser.never" = "Jamais"
+"common.remembered_browser.col_browser" = "Navigateur"
+"common.remembered_browser.col_remembered" = "Mémorisé"
+"common.remembered_browser.col_last_used" = "Dernière utilisation"
+"common.remembered_browser.col_expires" = "Expire le"
+"common.remembered_browser.forget_button" = "Oublier"
+"common.remembered_browser.forget_all_button" = "Tout oublier"
 
 # --- Login page (auth/pwd) ---------------------------------------------------
 
@@ -924,6 +940,18 @@
 "adminconsole.account.sessions.modal_confirm_title" = "Fermer cette session ?"
 "adminconsole.account.sessions.end_confirm" = "Fermer la session sur {{.device}} ? Les applications auxquelles vous vous êtes connecté depuis cet appareil, y compris celles qui fonctionnent en arrière-plan, vous demanderont de vous reconnecter."
 "adminconsole.account.sessions.end_current_confirm" = "Fermer la session sur {{.device}} ? C’est l’appareil que vous utilisez : vous serez donc déconnecté. Les applications auxquelles vous vous êtes connecté depuis cet appareil vous demanderont de vous reconnecter."
+"adminconsole.account.sessions.live_heading" = "Sessions actives"
+"adminconsole.account.sessions.jump_to_remembered_browsers" = "Voir les navigateurs mémorisés"
+"adminconsole.account.sessions.remembered_browsers.lead" = "Navigateurs pouvant ignorer votre code à usage unique. Les noms du navigateur et du système d’exploitation sont approximatifs, et une déconnexion peut laisser un navigateur mémorisé. Oublier un navigateur supprime son utilisation future pour ignorer les codes à usage unique et pour l’authentification unique entre applications, mais une session active peut rester ouverte. Si vous avez perdu un appareil, fermez sa session séparément."
+"adminconsole.account.sessions.remembered_browsers.back_to_sessions_link" = "Aller aux sessions actives"
+"adminconsole.account.sessions.remembered_browsers.empty" = "Vous n’avez aucun navigateur mémorisé."
+"adminconsole.account.sessions.remembered_browsers.load_error" = "Impossible de charger vos navigateurs mémorisés pour le moment. Vos sessions actives restent disponibles ci-dessus."
+"adminconsole.account.sessions.remembered_browsers.modal_confirm_title" = "Oublier ce navigateur ?"
+"adminconsole.account.sessions.remembered_browsers.modal_confirm_all_title" = "Oublier tous les navigateurs mémorisés ?"
+"adminconsole.account.sessions.remembered_browsers.forget_confirm" = "Oublier {{.browser}} mémorisé le {{.date}} ? Les prochaines connexions depuis ce navigateur demanderont votre code à usage unique et ne s’appuieront plus sur lui pour l’authentification unique entre applications. Toute session active restera ouverte jusqu’à sa fermeture."
+"adminconsole.account.sessions.remembered_browsers.forget_all_confirm" = "Oublier tous vos navigateurs mémorisés ? Les prochaines connexions depuis chacun d’eux demanderont votre code à usage unique et ne s’appuieront plus sur eux pour l’authentification unique entre applications. Les sessions actives resteront ouvertes jusqu’à leur fermeture."
+"adminconsole.account.sessions.remembered_browsers.forgotten" = "Navigateur mémorisé oublié."
+"adminconsole.account.sessions.remembered_browsers.forgotten_all" = "Tous les navigateurs mémorisés ont été oubliés."
 
 # --- Account deletion (#783) ------------------------------------------------
 
@@ -1528,6 +1556,18 @@
 "adminconsole.admin_users.sessions.ended" = "Session fermée."
 "adminconsole.admin_users.sessions.ended_label" = "Fermée"
 "adminconsole.admin_users.sessions.empty" = "Cet utilisateur n’est connecté sur aucun appareil."
+"adminconsole.admin_users.sessions.live_heading" = "Sessions actives"
+"adminconsole.admin_users.sessions.jump_to_remembered_browsers" = "Voir les navigateurs mémorisés"
+"adminconsole.admin_users.sessions.remembered_browsers.lead" = "Navigateurs pouvant ignorer le code à usage unique de cet utilisateur. Les noms du navigateur et du système d’exploitation sont approximatifs, et une déconnexion peut laisser un navigateur mémorisé. Oublier un navigateur supprime son utilisation future pour ignorer les codes à usage unique et pour l’authentification unique entre clients, mais une session active peut rester ouverte. En cas d’appareil perdu, fermez sa session séparément."
+"adminconsole.admin_users.sessions.remembered_browsers.back_to_sessions_link" = "Aller aux sessions actives"
+"adminconsole.admin_users.sessions.remembered_browsers.empty" = "Cet utilisateur n’a aucun navigateur mémorisé."
+"adminconsole.admin_users.sessions.remembered_browsers.load_error" = "Impossible de charger les navigateurs mémorisés de cet utilisateur pour le moment. Les sessions actives restent disponibles ci-dessus."
+"adminconsole.admin_users.sessions.remembered_browsers.modal_confirm_title" = "Oublier ce navigateur ?"
+"adminconsole.admin_users.sessions.remembered_browsers.modal_confirm_all_title" = "Oublier tous les navigateurs mémorisés ?"
+"adminconsole.admin_users.sessions.remembered_browsers.forget_confirm" = "Oublier {{.browser}} mémorisé le {{.date}} ? Les prochaines connexions depuis ce navigateur demanderont un code à usage unique à cet utilisateur et ne s’appuieront plus sur lui pour l’authentification unique entre clients. Toute session active restera ouverte jusqu’à sa fermeture."
+"adminconsole.admin_users.sessions.remembered_browsers.forget_all_confirm" = "Oublier tous les navigateurs mémorisés de cet utilisateur ? Les prochaines connexions depuis chacun d’eux demanderont un code à usage unique et ne s’appuieront plus sur eux pour l’authentification unique entre clients. Les sessions actives resteront ouvertes jusqu’à leur fermeture."
+"adminconsole.admin_users.sessions.remembered_browsers.forgotten" = "Navigateur mémorisé oublié."
+"adminconsole.admin_users.sessions.remembered_browsers.forgotten_all" = "Tous les navigateurs mémorisés ont été oubliés."
 
 # --- Admin users (attributes, permissions, groups) --------------------------
 

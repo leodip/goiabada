@@ -556,6 +556,226 @@ func TestRender_SessionListsAskWithTheirOwnSentence(t *testing.T) {
 		"the session is ended through the route the page names")
 }
 
+// Decision 7 (#1170): Account → Sessions and a selected user's Sessions tab share one server-rendered
+// Remembered browsers section beside live sessions, with top/back links, independent load-error retry
+// leaving live sessions intact, and no remembered-browser list on client pages.
+func TestRender_RememberedBrowsersSectionBasics(t *testing.T) {
+	t.Run("account empty and jump links", func(t *testing.T) {
+		out := renderMenuPageIn(t, "/account_user_sessions.html", map[string]interface{}{
+			"sessions": []render.SessionInfo{
+				{UserSessionID: 1, DeviceName: "Chrome 131", DeviceType: "Desktop", DeviceOS: "Linux"},
+			},
+		}, "en", false)
+
+		assert.Contains(t, out, `href="#remembered-browsers"`)
+		assert.Contains(t, out, `id="live-sessions"`)
+		assert.Contains(t, out, `id="remembered-browsers"`)
+		assert.Contains(t, out, `href="#live-sessions"`)
+		assert.Contains(t, out, `You have no remembered browsers.`)
+		assert.NotContains(t, out, `data-forget-all-remembered-browsers`)
+		assert.NotContains(t, out, `id="rememberedBrowsersTable"`)
+	})
+
+	t.Run("admin user empty and jump links", func(t *testing.T) {
+		out := renderMenuPageIn(t, "/admin_users_sessions.html", map[string]interface{}{
+			"user":      &api.UserResponse{ID: 7, Email: "alice@example.com"},
+			"callerCan": api.UserCallerCanResponse{Change: true},
+			"sessions": []render.SessionInfo{
+				{UserSessionID: 1, DeviceName: "Chrome 131", DeviceType: "Desktop", DeviceOS: "Linux"},
+			},
+			"page":  "1",
+			"query": "",
+		}, "en", true)
+
+		assert.Contains(t, out, `href="#remembered-browsers"`)
+		assert.Contains(t, out, `id="live-sessions"`)
+		assert.Contains(t, out, `id="remembered-browsers"`)
+		assert.Contains(t, out, `href="#live-sessions"`)
+		assert.Contains(t, out, `This user has no remembered browsers.`)
+		assert.NotContains(t, out, `data-forget-all-remembered-browsers`)
+		assert.NotContains(t, out, `id="rememberedBrowsersTable"`)
+	})
+
+	t.Run("load error keeps live sessions and offers retry", func(t *testing.T) {
+		out := renderMenuPageIn(t, "/account_user_sessions.html", map[string]interface{}{
+			"sessions": []render.SessionInfo{
+				{UserSessionID: 1, DeviceName: "Chrome 131", DeviceType: "Desktop", DeviceOS: "Linux"},
+			},
+			"rememberedBrowsersLoadError": true,
+		}, "en", false)
+
+		assert.Contains(t, out, `data-end-session="1"`)
+		assert.Contains(t, out, `id="remembered-browsers-error"`)
+		assert.Contains(t, out, `data-remembered-browsers-retry`)
+		assert.NotContains(t, out, `data-forget-all-remembered-browsers`)
+	})
+
+	t.Run("client sessions page has no remembered browsers section", func(t *testing.T) {
+		out := renderMenuPageIn(t, "/admin_clients_usersessions.html", map[string]interface{}{
+			"client": &api.ClientResponse{ID: 3, ClientIdentifier: "web-app"},
+		}, "en", true)
+
+		assert.NotContains(t, out, `remembered-browsers`)
+		assert.NotContains(t, out, `remembered-browsers.js`)
+	})
+
+	t.Run("populated lists escape hostile labels, distinguish duplicates by date, show Never and localized timestamps", func(t *testing.T) {
+		const (
+			markup = `<script>alert(1)</script>`
+			id1    = "0123456789abcdef0123456789abcdef"
+			id2    = "fedcba9876543210fedcba9876543210"
+			id3    = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		)
+		now := time.Now().UTC()
+		created1 := now.Add(-48*time.Hour - 15*time.Minute)
+		created2 := now.Add(-24*time.Hour - 15*time.Minute)
+		lastUsed := now.Add(-10*time.Minute - 30*time.Second)
+		expires := now.Add(28 * 24 * time.Hour)
+
+		browsers := []render.RememberedBrowserInfo{
+			{ManagementID: id1, BrowserName: markup, BrowserOS: "Linux", CreatedAt: created1, LastUsedAt: &lastUsed, ExpiresAt: expires},
+			{ManagementID: id2, BrowserName: "Chrome 131", BrowserOS: "macOS", CreatedAt: created1, LastUsedAt: nil, ExpiresAt: expires},
+			{ManagementID: id3, BrowserName: "Chrome 131", BrowserOS: "macOS", CreatedAt: created2, LastUsedAt: nil, ExpiresAt: expires},
+		}
+
+		for _, tc := range []struct {
+			name         string
+			page         string
+			admin        bool
+			forgetURL    string
+			forgetAllURL string
+			bind         map[string]interface{}
+		}{
+			{
+				name:         "account",
+				page:         "/account_user_sessions.html",
+				admin:        false,
+				forgetURL:    "/account/sessions/remembered-browsers/forget",
+				forgetAllURL: "/account/sessions/remembered-browsers/forget-all",
+				bind:         map[string]interface{}{"rememberedBrowsers": browsers},
+			},
+			{
+				name:         "admin user",
+				page:         "/admin_users_sessions.html",
+				admin:        true,
+				forgetURL:    "/admin/users/7/sessions/remembered-browsers/forget",
+				forgetAllURL: "/admin/users/7/sessions/remembered-browsers/forget-all",
+				bind: map[string]interface{}{
+					"user":               &api.UserResponse{ID: 7, Email: "alice@example.com"},
+					"callerCan":          api.UserCallerCanResponse{Change: true},
+					"rememberedBrowsers": browsers,
+					"page":               "1",
+					"query":              "",
+				},
+			},
+		} {
+			t.Run(tc.name+" (en)", func(t *testing.T) {
+				out := renderMenuPageIn(t, tc.page, tc.bind, "en", tc.admin)
+
+				assert.NotContains(t, out, markup, "hostile browser label must never render unescaped")
+				assert.Contains(t, out, `<bdi>&lt;script&gt;alert(1)&lt;/script&gt;</bdi>`)
+				assert.Contains(t, out, `data-forget-url="`+tc.forgetURL+`"`)
+				assert.Contains(t, out, `data-forget-all-url="`+tc.forgetAllURL+`"`)
+				assert.Contains(t, out, `id="forget-all-remembered-browsers"`)
+				assert.Contains(t, out, `id="forgetRememberedBrowser_modalDialog"`)
+				assert.Contains(t, out, `id="forgetAllRememberedBrowsers_modalDialog"`)
+				assert.Contains(t, out, `Never</td>`, "nil LastUsedAt renders Never")
+
+				// Duplicate labels ("Chrome 131 (macOS)") carry their distinct remembered dates in
+				// both confirmation messages and accessible button names.
+				date1 := created1.Format("01/02/2006 3:04 PM")
+				date2 := created2.Format("01/02/2006 3:04 PM")
+				assert.Contains(t, out, `data-forget-remembered-browser="`+id2+`" data-dialog="forgetRememberedBrowser" data-confirm="Forget Chrome 131 (macOS) remembered on `+date1+`?`)
+				assert.Contains(t, out, `data-forget-remembered-browser="`+id3+`" data-dialog="forgetRememberedBrowser" data-confirm="Forget Chrome 131 (macOS) remembered on `+date2+`?`)
+				assert.Contains(t, out, `Forget<span class="sr-only"> Chrome 131 (macOS), `+date1+`</span></button>`)
+				assert.Contains(t, out, `Forget<span class="sr-only"> Chrome 131 (macOS), `+date2+`</span></button>`)
+				assert.Contains(t, out, `<div class="panel" id="remembered-browsers-empty" hidden>`)
+			})
+
+			t.Run(tc.name+" (pt-BR timestamps)", func(t *testing.T) {
+				out := renderMenuPage(t, tc.page, tc.bind)
+				const layout = "02/01/2006 15:04"
+				assert.Contains(t, out, `<bdi dir="ltr">`+created1.Format(layout)+`</bdi><span class="cell-secondary cell-since">há`+"\u00a0"+`2`+"\u00a0"+`dias</span></td>`)
+				assert.Contains(t, out, `<bdi dir="ltr">`+lastUsed.Format(layout)+`</bdi><span class="cell-secondary cell-since">há`+"\u00a0"+`10`+"\u00a0"+`minutos</span></td>`)
+				assert.Contains(t, out, `<bdi dir="ltr">`+expires.Format(layout)+`</bdi></td>`)
+				assert.Contains(t, out, `Nunca</td>`)
+			})
+		}
+	})
+
+	t.Run("unknown fallbacks in ja and ar", func(t *testing.T) {
+		created := time.Date(2026, 9, 16, 10, 0, 0, 0, time.UTC)
+		expires := time.Date(2026, 10, 16, 10, 0, 0, 0, time.UTC)
+		bind := map[string]interface{}{
+			"rememberedBrowsers": []render.RememberedBrowserInfo{
+				{ManagementID: "0123456789abcdef0123456789abcdef", BrowserName: "", BrowserOS: "Unknown", CreatedAt: created, ExpiresAt: expires},
+				{ManagementID: "fedcba9876543210fedcba9876543210", BrowserName: "Unknown Browser", BrowserOS: "SmartOS", CreatedAt: created, ExpiresAt: expires},
+			},
+		}
+
+		ja := renderMenuPageIn(t, "/account_user_sessions.html", bind, "ja", false)
+		assert.Contains(t, ja, `<bdi>不明なブラウザー</bdi>`)
+		assert.Contains(t, ja, `<span class="cell-secondary"><bdi>不明な OS</bdi></span>`)
+		assert.Contains(t, ja, `<bdi>Unknown Browser</bdi>`)
+		assert.Contains(t, ja, `<span class="cell-secondary"><bdi>SmartOS</bdi></span>`)
+		assert.Contains(t, ja, `忘却<span class="sr-only"> 不明なブラウザー（不明な OS）、2026/09/16 10:00</span></button>`)
+
+		ar := renderMenuPageIn(t, "/account_user_sessions.html", bind, "ar", false)
+		assert.Contains(t, ar, `<bdi>متصفح غير معروف</bdi>`)
+		assert.Contains(t, ar, `<span class="cell-secondary"><bdi>نظام تشغيل غير معروف</bdi></span>`)
+		assert.Contains(t, ar, `أبدًا</td>`)
+	})
+
+	t.Run("admin reader and target-ceiling restrictions omit forget controls", func(t *testing.T) {
+		created := time.Date(2026, 9, 16, 10, 0, 0, 0, time.UTC)
+		expires := time.Date(2026, 10, 16, 10, 0, 0, 0, time.UTC)
+		browsers := []render.RememberedBrowserInfo{
+			{ManagementID: "0123456789abcdef0123456789abcdef", BrowserName: "Chrome 131", BrowserOS: "macOS", CreatedAt: created, ExpiresAt: expires},
+		}
+
+		// Blocked by target ceiling: holds users.support (support-users) but callerCan.Change=false.
+		settings := &api.PublicSettingsResponse{AppName: "Test"}
+		ceiling := renderPageWithScope(t, sharedRenderer, "/admin/users/7/sessions", "/layouts/menu_layout.html", "/admin_users_sessions.html", map[string]interface{}{
+			"user":               &api.UserResponse{ID: 7, Email: "admin2@example.com"},
+			"callerCan":          api.UserCallerCanResponse{Change: false},
+			"rememberedBrowsers": browsers,
+			"page":               "1",
+			"query":              "",
+		}, nil, "openid authserver:support-users", "en", settings)
+		assert.Contains(t, ceiling, `id="rememberedBrowsersTable"`)
+		assert.Contains(t, ceiling, `<bdi>Chrome 131</bdi>`)
+		assert.NotContains(t, ceiling, `data-forget-remembered-browser`)
+		assert.NotContains(t, ceiling, `data-forget-all-remembered-browsers`)
+		assert.NotContains(t, ceiling, `id="remembered-browsers-status"`)
+		assert.NotContains(t, ceiling, `id="forgetRememberedBrowser_modalDialog"`)
+		assert.NotContains(t, ceiling, `remembered-browsers.js`)
+
+		// Read-only administrator: read-users lacks users.support even with callerCan.Change=true.
+		readOnly := renderPageWithScope(t, sharedRenderer, "/admin/users/7/sessions", "/layouts/menu_layout.html", "/admin_users_sessions.html", map[string]interface{}{
+			"user":               &api.UserResponse{ID: 7, Email: "alice@example.com"},
+			"callerCan":          api.UserCallerCanResponse{Change: true},
+			"rememberedBrowsers": browsers,
+			"page":               "1",
+			"query":              "",
+		}, nil, "openid authserver:read-users", "en", settings)
+		assert.Contains(t, readOnly, `id="rememberedBrowsersTable"`)
+		assert.NotContains(t, readOnly, `data-forget-remembered-browser`)
+		assert.NotContains(t, readOnly, `data-forget-all-remembered-browsers`)
+		assert.NotContains(t, readOnly, `remembered-browsers.js`)
+
+		// Read-only administrator still gets remembered-browsers.js when load fails so Retry works.
+		readOnlyErr := renderPageWithScope(t, sharedRenderer, "/admin/users/7/sessions", "/layouts/menu_layout.html", "/admin_users_sessions.html", map[string]interface{}{
+			"user":                        &api.UserResponse{ID: 7, Email: "alice@example.com"},
+			"callerCan":                   api.UserCallerCanResponse{Change: true},
+			"rememberedBrowsersLoadError": true,
+			"page":                        "1",
+			"query":                       "",
+		}, nil, "openid authserver:read-users", "en", settings)
+		assert.Contains(t, readOnlyErr, `data-remembered-browsers-retry`)
+		assert.Contains(t, readOnlyErr, `remembered-browsers.js`)
+	})
+}
+
 // Decision 8 (#1107): all three sessions pages mark a kept session with a discreet "Kept signed
 // in" label beside its device, as text and not color alone, following the "This device" marker.
 // An unticked session carries no such label, and a session that is both current and kept carries

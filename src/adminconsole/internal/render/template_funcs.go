@@ -20,7 +20,7 @@ import (
 )
 
 // This file is one of two. The auth server's copy declares the seven entries its templates call --
-// T, Lang, Dir, Isolate, SentenceSeparator, args and versionComment -- and the thirty-five below include those seven. The one map
+// T, Lang, Dir, Isolate, SentenceSeparator, args and versionComment -- and the map below includes those seven. The one map
 // both binaries parsed with lived in core until #385, so every page this server renders parsed
 // eighteen functions it could not reach, five of them predicates over this console's own URL
 // paths (#385).
@@ -296,6 +296,11 @@ var templateFuncMap = template.FuncMap{
 	// SessionDevice formats a session's stored device fields with localized categories and
 	// unknown fallbacks for the Account, Users and Clients sessions pages (#1048, #1170).
 	"SessionDevice": SessionDevice,
+	// RememberedBrowserName, RememberedBrowserOS and RememberedBrowserLabel format a remembered
+	// browser's approximate browser and OS labels with localized unknown fallbacks (#1170).
+	"RememberedBrowserName":  RememberedBrowserName,
+	"RememberedBrowserOS":    RememberedBrowserOS,
+	"RememberedBrowserLabel": RememberedBrowserLabel,
 
 	// https://dev.to/moniquelive/passing-multiple-arguments-to-golang-templates-16h8
 	"args": func(els ...any) []any {

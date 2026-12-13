@@ -237,20 +237,33 @@ func TestRender_EveryValueAConsolePageShowsOrTakesIsMarkedByItsDirection(t *test
 				shownLike: []string{`<td class="sm:whitespace-nowrap" data-label="[^"]+"><bdi dir="ltr">[^<]+</bdi></td>`},
 			}},
 		{"the sessions page", "/account/sessions", "/layouts/menu_layout.html", "/account_user_sessions.html",
-			map[string]interface{}{"sessions": []render.SessionInfo{{
-				UserSessionID: 1, Started: &started, LastAccessed: &started, IPAddress: "203.0.113.7",
-				DeviceName: "Chrome 120", DeviceType: "Desktop", DeviceOS: "Linux", UserAgent: "Mozilla/5.0",
-				ClientNames: []render.ClientName{{Name: "Shop App"}},
-			}}},
+			map[string]interface{}{
+				"sessions": []render.SessionInfo{{
+					UserSessionID: 1, Started: &started, LastAccessed: &started, IPAddress: "203.0.113.7",
+					DeviceName: "Chrome 120", DeviceType: "Desktop", DeviceOS: "Linux", UserAgent: "Mozilla/5.0",
+					ClientNames: []render.ClientName{{Name: "Shop App"}},
+				}},
+				"rememberedBrowsers": []render.RememberedBrowserInfo{{
+					ManagementID: "0123456789abcdef0123456789abcdef",
+					BrowserName:  "Chrome 131",
+					BrowserOS:    "macOS",
+					CreatedAt:    started,
+					LastUsedAt:   &started,
+					ExpiresAt:    started.Add(24 * time.Hour),
+				}},
+			},
 			nil,
 			valueMarks{
 				shown: []string{
 					`<li><bdi>Shop App</bdi></li>`,
+					`<bdi>Chrome 131</bdi>`,
+					`<span class="cell-secondary"><bdi>macOS</bdi></span>`,
 				},
 				shownLike: []string{
 					`<bdi(?: dir="rtl")?>[^<]*Chrome 120[^<]*Linux[^<]*</bdi>`,
 					`<td class="cell-mono" data-label="[^"]+"><bdi dir="ltr">203.0.113.7</bdi></td>`,
 					`<td data-label="[^"]+"><bdi dir="ltr">[^<]+</bdi><span class="cell-secondary cell-since">`,
+					`<td class="sm:whitespace-nowrap" data-label="[^"]+"><bdi dir="ltr">[^<]+</bdi></td>`,
 				},
 			}},
 	} {

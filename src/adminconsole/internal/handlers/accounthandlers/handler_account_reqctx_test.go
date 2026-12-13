@@ -103,6 +103,14 @@ func TestAccountHandlers_AnAbsentTokenSetIsAnsweredWithTheSentinel(t *testing.T)
 			return HandleSessionsEndSessionPost(h, c)
 		}, handlertest.Request(http.MethodPost, "/account/sessions",
 			handlertest.WithBody(strings.NewReader(`{"userSessionId":31}`)), handlertest.WithContentType("application/json"))},
+		{"HandleSessionsForgetRememberedBrowserPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
+			return HandleSessionsForgetRememberedBrowserPost(h, c)
+		}, handlertest.Request(http.MethodPost, "/account/sessions/remembered-browsers/forget",
+			handlertest.WithBody(strings.NewReader(`{"managementId":"0123456789abcdef0123456789abcdef"}`)), handlertest.WithContentType("application/json"))},
+		{"HandleSessionsForgetAllRememberedBrowsersPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
+			return HandleSessionsForgetAllRememberedBrowsersPost(h, c)
+		}, handlertest.Request(http.MethodPost, "/account/sessions/remembered-browsers/forget-all",
+			handlertest.WithContentType("application/json"))},
 	}
 
 	for _, tc := range testCases {

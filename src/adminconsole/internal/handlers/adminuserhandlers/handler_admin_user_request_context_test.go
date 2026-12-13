@@ -151,6 +151,18 @@ func (s *ctxRecordingAPIClient) GetUserSessionsByUserID(ctx context.Context, _ s
 	return nil, s.record(ctx)
 }
 
+func (s *ctxRecordingAPIClient) GetUserRememberedBrowsersByUserID(ctx context.Context, _ string, _ int64) ([]api.RememberedBrowserResponse, error) {
+	return nil, s.record(ctx)
+}
+
+func (s *ctxRecordingAPIClient) ForgetUserRememberedBrowser(ctx context.Context, _ string, _ int64, _ string) error {
+	return s.record(ctx)
+}
+
+func (s *ctxRecordingAPIClient) ForgetAllUserRememberedBrowsers(ctx context.Context, _ string, _ int64) error {
+	return s.record(ctx)
+}
+
 func (s *ctxRecordingAPIClient) UpdateUserAttribute(ctx context.Context, _ string, _ int64, _ *api.UpdateUserAttributeRequest) (*api.UserAttributeResponse, error) {
 	return nil, s.record(ctx)
 }
@@ -420,6 +432,25 @@ func TestAdminUserHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsContex
 			request: handlertest.Request(http.MethodPost, "/admin/users/42/sessions",
 				handlertest.WithAccessToken(), handlertest.WithPathValue("userId", userID),
 				handlertest.WithBody(strings.NewReader(`{"userSessionId":31}`)),
+				handlertest.WithContentType("application/json")),
+		},
+		{
+			name: "HandleSessionsForgetRememberedBrowserPost",
+			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
+				return HandleSessionsForgetRememberedBrowserPost(h, c)
+			},
+			request: handlertest.Request(http.MethodPost, "/admin/users/42/sessions/remembered-browsers/forget",
+				handlertest.WithAccessToken(), handlertest.WithPathValue("userId", userID),
+				handlertest.WithBody(strings.NewReader(`{"managementId":"0123456789abcdef0123456789abcdef"}`)),
+				handlertest.WithContentType("application/json")),
+		},
+		{
+			name: "HandleSessionsForgetAllRememberedBrowsersPost",
+			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
+				return HandleSessionsForgetAllRememberedBrowsersPost(h, c)
+			},
+			request: handlertest.Request(http.MethodPost, "/admin/users/42/sessions/remembered-browsers/forget-all",
+				handlertest.WithAccessToken(), handlertest.WithPathValue("userId", userID),
 				handlertest.WithContentType("application/json")),
 		},
 		{

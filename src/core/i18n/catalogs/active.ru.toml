@@ -45,6 +45,7 @@
 "common.button.cancel" = "Отмена"
 "common.button.ok" = "ОК"
 "common.button.home" = "Перейти на главную страницу"
+"common.button.retry" = "Повторить"
 "common.field.email" = "Электронная почта"
 "common.field.password" = "Пароль"
 "common.field.password_confirmation" = "Подтверждение пароля"
@@ -132,6 +133,21 @@
 "common.device.mobile" = "Мобильное устройство"
 "common.device.tablet" = "Планшет"
 "common.device.unknown" = "Неизвестно"
+
+# --- Remembered browsers -----------------------------------------------------
+
+"common.remembered_browser.heading" = "Запомненные браузеры"
+"common.remembered_browser.unknown_browser" = "Неизвестный браузер"
+"common.remembered_browser.unknown_os" = "Неизвестная ОС"
+"common.remembered_browser.label" = "{{.browser}} ({{.os}})"
+"common.remembered_browser.action_target" = "{{.browser}}, {{.date}}"
+"common.remembered_browser.never" = "Никогда"
+"common.remembered_browser.col_browser" = "Браузер"
+"common.remembered_browser.col_remembered" = "Запомнен"
+"common.remembered_browser.col_last_used" = "Последнее использование"
+"common.remembered_browser.col_expires" = "Истекает"
+"common.remembered_browser.forget_button" = "Забыть"
+"common.remembered_browser.forget_all_button" = "Забыть все"
 
 # --- Login page (auth/pwd) ---------------------------------------------------
 
@@ -965,6 +981,18 @@
 "adminconsole.account.sessions.modal_confirm_title" = "Завершить этот сеанс?"
 "adminconsole.account.sessions.end_confirm" = "Завершить сеанс на устройстве {{.device}}? Приложения, в которые вы вошли с него, включая работающие в фоне, попросят вас войти снова."
 "adminconsole.account.sessions.end_current_confirm" = "Завершить сеанс на устройстве {{.device}}? Это устройство, которым вы пользуетесь, поэтому будет выполнен выход. Приложения, в которые вы вошли с него, попросят вас войти снова."
+"adminconsole.account.sessions.live_heading" = "Активные сеансы"
+"adminconsole.account.sessions.jump_to_remembered_browsers" = "Перейти к запомненным браузерам"
+"adminconsole.account.sessions.remembered_browsers.lead" = "Браузеры, которые могут пропускать одноразовый код. Названия браузера и операционной системы приблизительны, а выход из аккаунта может оставить браузер запомненным. Если забыть браузер, он больше не будет использоваться для пропуска одноразовых кодов и единого входа в приложения, но активный сеанс может сохраниться. Если устройство утеряно, завершите его сеанс отдельно."
+"adminconsole.account.sessions.remembered_browsers.back_to_sessions_link" = "Перейти к активным сеансам"
+"adminconsole.account.sessions.remembered_browsers.empty" = "У вас нет запомненных браузеров."
+"adminconsole.account.sessions.remembered_browsers.load_error" = "Сейчас не удалось загрузить запомненные браузеры. Ваши активные сеансы по-прежнему доступны выше."
+"adminconsole.account.sessions.remembered_browsers.modal_confirm_title" = "Забыть этот браузер?"
+"adminconsole.account.sessions.remembered_browsers.modal_confirm_all_title" = "Забыть все запомненные браузеры?"
+"adminconsole.account.sessions.remembered_browsers.forget_confirm" = "Забыть браузер {{.browser}}, запомненный {{.date}}? При следующих входах с него потребуется одноразовый код, и он не будет использоваться для единого входа в приложения. Активный сеанс останется открытым, пока вы его не завершите."
+"adminconsole.account.sessions.remembered_browsers.forget_all_confirm" = "Забыть все ваши запомненные браузеры? При следующих входах с любого из них потребуется одноразовый код, и они не будут использоваться для единого входа в приложения. Активные сеансы останутся открытыми, пока вы их не завершите."
+"adminconsole.account.sessions.remembered_browsers.forgotten" = "Запомненный браузер забыт."
+"adminconsole.account.sessions.remembered_browsers.forgotten_all" = "Все запомненные браузеры забыты."
 
 # --- Account deletion (#783) ------------------------------------------------
 
@@ -1569,6 +1597,18 @@
 "adminconsole.admin_users.sessions.ended" = "Сеанс завершен."
 "adminconsole.admin_users.sessions.ended_label" = "Завершен"
 "adminconsole.admin_users.sessions.empty" = "Этот пользователь нигде не выполнил вход."
+"adminconsole.admin_users.sessions.live_heading" = "Активные сеансы"
+"adminconsole.admin_users.sessions.jump_to_remembered_browsers" = "Перейти к запомненным браузерам"
+"adminconsole.admin_users.sessions.remembered_browsers.lead" = "Браузеры, которые могут пропускать одноразовый код этого пользователя. Названия браузера и операционной системы приблизительны, а выход из аккаунта может оставить браузер запомненным. Если забыть браузер, он больше не будет использоваться для пропуска одноразовых кодов и единого входа между клиентами, но активный сеанс может сохраниться. Если устройство утеряно, завершите его сеанс отдельно."
+"adminconsole.admin_users.sessions.remembered_browsers.back_to_sessions_link" = "Перейти к активным сеансам"
+"adminconsole.admin_users.sessions.remembered_browsers.empty" = "У этого пользователя нет запомненных браузеров."
+"adminconsole.admin_users.sessions.remembered_browsers.load_error" = "Сейчас не удалось загрузить запомненные браузеры этого пользователя. Активные сеансы по-прежнему доступны выше."
+"adminconsole.admin_users.sessions.remembered_browsers.modal_confirm_title" = "Забыть этот браузер?"
+"adminconsole.admin_users.sessions.remembered_browsers.modal_confirm_all_title" = "Забыть все запомненные браузеры?"
+"adminconsole.admin_users.sessions.remembered_browsers.forget_confirm" = "Забыть браузер {{.browser}}, запомненный {{.date}}? При следующих входах с него у этого пользователя потребуется одноразовый код, и браузер не будет использоваться для единого входа между клиентами. Активный сеанс останется открытым, пока не будет завершен."
+"adminconsole.admin_users.sessions.remembered_browsers.forget_all_confirm" = "Забыть все запомненные браузеры этого пользователя? При следующих входах с любого из них потребуется одноразовый код, и они не будут использоваться для единого входа между клиентами. Активные сеансы останутся открытыми, пока не будут завершены."
+"adminconsole.admin_users.sessions.remembered_browsers.forgotten" = "Запомненный браузер забыт."
+"adminconsole.admin_users.sessions.remembered_browsers.forgotten_all" = "Все запомненные браузеры забыты."
 
 # --- Admin users (attributes, permissions, groups) --------------------------
 
