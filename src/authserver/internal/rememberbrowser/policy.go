@@ -1,0 +1,672 @@
+// Package rememberbrowser holds the side-effect-free remembered-browser sign-in policy (#1168
+// decisions 6-8): freezing the immutable authorization ceiling (RememberBrowserMaxDays) after
+// request validation and evaluating eligibility with typed reasons across the four purposes
+// (offer, create, new skip, and reuse).
+package rememberbrowser
+
+import (
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/leodip/goiabada/authserver/internal/ceremony"
+	"github.com/leodip/goiabada/authserver/internal/oidc"
+	"github.com/leodip/goiabada/authserver/internal/protocolvalidation"
+	"github.com/leodip/goiabada/authserver/internal/record"
+)
+
+const (
+	// MinLifetimeDays and MaxLifetimeDays are the valid inclusive bounds for a deployment's
+	// remembered-browser lifetime and an authorization request's frozen ceiling (#1168 decisions 2, 3 and 6).
+	MinLifetimeDays = 1
+	MaxLifetimeDays = 90
+)
+
+// IsValidLifetimeDays reports whether days lies within the permitted 1-90 whole-day range.
+func IsValidLifetimeDays(days int) bool {
+	return days >= MinLifetimeDays && days <= MaxLifetimeDays
+}
+
+// Purpose names which remembered-browser decision a caller is evaluating (#1168 decision 8).
+// The zero value is intentionally unknown so an omitted purpose fails closed.
+type Purpose int
+
+const (
+	PurposeOffer Purpose = iota + 1
+	PurposeCreate
+	PurposeNewSkip
+	PurposeReuse
+)
+
+// String returns a stable label for the purpose, or "" for an unknown value.
+func (p Purpose) String() string {
+	switch p {
+	case PurposeOffer:
+		return "offer"
+	case PurposeCreate:
+		return "create"
+	case PurposeNewSkip:
+		return "new_skip"
+	case PurposeReuse:
+		return "reuse"
+	default:
+		return ""
+	}
+}
+
+// Reason is the typed outcome of a remembered-browser ceiling or eligibility decision.
+type Reason int
+
+const (
+	ReasonUnspecified Reason = iota
+	ReasonAllowed
+
+	ReasonUnknownPurpose
+	ReasonMissingTime
+	ReasonMissingAuthContext
+
+	ReasonNotAllowedAtAuthorization
+	ReasonInvalidFrozenMaxDays
+
+	ReasonInsecureTransport
+	ReasonDeploymentDisabled
+	ReasonInvalidLifetime
+	ReasonClientDisabled
+	ReasonClientMismatch
+	ReasonAuthorizationCodeDisabled
+	ReasonClientDisallowed
+	ReasonMethodsNotAccepted
+	ReasonForcedStepUp
+
+	ReasonDeferredError
+	ReasonResponseTypeNotCodeOnly
+	ReasonTargetSnapshotInvalid
+	ReasonTargetNotOptional
+	ReasonClientDefaultNotOptional
+	ReasonExplicitLevel2Requested
+	ReasonPromptLogin
+	ReasonMaxAgeRequested
+	ReasonPromptNone
+
+	ReasonUserMissing
+	ReasonUserDisabled
+	ReasonUserMismatch
+	ReasonIDTokenHintMismatch
+	ReasonOTPNotEnabled
+	ReasonOTPSecretMissing
+	ReasonOTPAuthenticatorDisabled
+	ReasonOTPSetupRequired
+
+	ReasonInvalidAuthState
+	ReasonPasswordNotVerifiedInAttempt
+	ReasonPasswordProofExpired
+	ReasonAuthStateGenerationMismatch
+	ReasonOTPConfigGenerationMismatch
+
+	ReasonNotOptedIn
+	ReasonTOTPNotVerified
+	ReasonTOTPNotAfterPassword
+	ReasonEnrollmentNotEligible
+	ReasonRecoveryCodeNotEligible
+	ReasonPreviousSkipNotEligible
+
+	ReasonFreshPasswordAttempt
+	ReasonSessionMissing
+	ReasonSessionForeignOwner
+	ReasonSessionInvalid
+	ReasonSessionNotOptional
+	ReasonSessionNotMarkedRememberedBrowser
+	ReasonAdoptedSessionStale
+
+	ReasonEntryMissing
+	ReasonEntryInvalid
+	ReasonEntryUserMismatch
+	ReasonSessionBindingMismatch
+)
+
+// String returns a stable snake_case name for the reason.
+func (r Reason) String() string {
+	switch r {
+	case ReasonAllowed:
+		return "allowed"
+	case ReasonUnknownPurpose:
+		return "unknown_purpose"
+	case ReasonMissingTime:
+		return "missing_time"
+	case ReasonMissingAuthContext:
+		return "missing_auth_context"
+	case ReasonNotAllowedAtAuthorization:
+		return "not_allowed_at_authorization"
+	case ReasonInvalidFrozenMaxDays:
+		return "invalid_frozen_max_days"
+	case ReasonInsecureTransport:
+		return "insecure_transport"
+	case ReasonDeploymentDisabled:
+		return "deployment_disabled"
+	case ReasonInvalidLifetime:
+		return "invalid_lifetime"
+	case ReasonClientDisabled:
+		return "client_disabled"
+	case ReasonClientMismatch:
+		return "client_mismatch"
+	case ReasonAuthorizationCodeDisabled:
+		return "authorization_code_disabled"
+	case ReasonClientDisallowed:
+		return "client_disallowed"
+	case ReasonMethodsNotAccepted:
+		return "methods_not_accepted"
+	case ReasonForcedStepUp:
+		return "forced_step_up"
+	case ReasonDeferredError:
+		return "deferred_error"
+	case ReasonResponseTypeNotCodeOnly:
+		return "response_type_not_code_only"
+	case ReasonTargetSnapshotInvalid:
+		return "target_snapshot_invalid"
+	case ReasonTargetNotOptional:
+		return "target_not_optional"
+	case ReasonClientDefaultNotOptional:
+		return "client_default_not_optional"
+	case ReasonExplicitLevel2Requested:
+		return "explicit_level2_requested"
+	case ReasonPromptLogin:
+		return "prompt_login"
+	case ReasonMaxAgeRequested:
+		return "max_age_requested"
+	case ReasonPromptNone:
+		return "prompt_none"
+	case ReasonUserMissing:
+		return "user_missing"
+	case ReasonUserDisabled:
+		return "user_disabled"
+	case ReasonUserMismatch:
+		return "user_mismatch"
+	case ReasonIDTokenHintMismatch:
+		return "id_token_hint_mismatch"
+	case ReasonOTPNotEnabled:
+		return "otp_not_enabled"
+	case ReasonOTPSecretMissing:
+		return "otp_secret_missing"
+	case ReasonOTPAuthenticatorDisabled:
+		return "otp_authenticator_disabled"
+	case ReasonOTPSetupRequired:
+		return "otp_setup_required"
+	case ReasonInvalidAuthState:
+		return "invalid_auth_state"
+	case ReasonPasswordNotVerifiedInAttempt:
+		return "password_not_verified_in_attempt"
+	case ReasonPasswordProofExpired:
+		return "password_proof_expired"
+	case ReasonAuthStateGenerationMismatch:
+		return "auth_state_generation_mismatch"
+	case ReasonOTPConfigGenerationMismatch:
+		return "otp_config_generation_mismatch"
+	case ReasonNotOptedIn:
+		return "not_opted_in"
+	case ReasonTOTPNotVerified:
+		return "totp_not_verified"
+	case ReasonTOTPNotAfterPassword:
+		return "totp_not_after_password"
+	case ReasonEnrollmentNotEligible:
+		return "enrollment_not_eligible"
+	case ReasonRecoveryCodeNotEligible:
+		return "recovery_code_not_eligible"
+	case ReasonPreviousSkipNotEligible:
+		return "previous_skip_not_eligible"
+	case ReasonFreshPasswordAttempt:
+		return "fresh_password_attempt"
+	case ReasonSessionMissing:
+		return "session_missing"
+	case ReasonSessionForeignOwner:
+		return "session_foreign_owner"
+	case ReasonSessionInvalid:
+		return "session_invalid"
+	case ReasonSessionNotOptional:
+		return "session_not_optional"
+	case ReasonSessionNotMarkedRememberedBrowser:
+		return "session_not_marked_remembered_browser"
+	case ReasonAdoptedSessionStale:
+		return "adopted_session_stale"
+	case ReasonEntryMissing:
+		return "entry_missing"
+	case ReasonEntryInvalid:
+		return "entry_invalid"
+	case ReasonEntryUserMismatch:
+		return "entry_user_mismatch"
+	case ReasonSessionBindingMismatch:
+		return "session_binding_mismatch"
+	default:
+		return "unspecified"
+	}
+}
+
+// MethodAcceptance reports whether the deployment and client currently accept password and TOTP
+// for sign-in (#1168 decisions 1, 6 and 8). The zero value fails closed; callers using today's
+// fixed method availability pass DefaultMethodAcceptance().
+type MethodAcceptance struct {
+	DeploymentAcceptsPassword bool
+	DeploymentAcceptsTOTP     bool
+	ClientAcceptsPassword     bool
+	ClientAcceptsTOTP         bool
+}
+
+// DefaultMethodAcceptance returns the fixed method availability before #828: password and TOTP
+// are accepted by both the deployment and the client.
+func DefaultMethodAcceptance() MethodAcceptance {
+	return MethodAcceptance{
+		DeploymentAcceptsPassword: true,
+		DeploymentAcceptsTOTP:     true,
+		ClientAcceptsPassword:     true,
+		ClientAcceptsTOTP:         true,
+	}
+}
+
+// AllowsPasswordAndTOTP reports whether both deployment and client accept password and TOTP.
+func (m MethodAcceptance) AllowsPasswordAndTOTP() bool {
+	return m.DeploymentAcceptsPassword &&
+		m.DeploymentAcceptsTOTP &&
+		m.ClientAcceptsPassword &&
+		m.ClientAcceptsTOTP
+}
+
+// SecondFactorProof names the trusted outcome of the second-factor step performed in this attempt
+// after password verification (#1168 decision 8). The zero value fails closed.
+type SecondFactorProof int
+
+const (
+	// SecondFactorProofNone means no second factor was successfully verified in this attempt
+	// (including missing, wrong, replayed, or clock-ahead codes).
+	SecondFactorProofNone SecondFactorProof = iota
+	// SecondFactorProofEnrolledTOTP means an already enrolled TOTP code was verified in this
+	// attempt after this attempt's password.
+	SecondFactorProofEnrolledTOTP
+	// SecondFactorProofEnrollment means a new TOTP authenticator was enrolled in this attempt.
+	SecondFactorProofEnrollment
+	// SecondFactorProofRecoveryCode means a recovery code was verified in place of TOTP.
+	SecondFactorProofRecoveryCode
+	// SecondFactorProofPreviousSkip means this attempt skipped level 2 via a remembered browser.
+	SecondFactorProofPreviousSkip
+)
+
+// EntryEvidence carries trusted facts about a presented remembered-browser entry, supplied by
+// entry storage and session binding verification (#1169 and #1172). The zero value fails closed.
+type EntryEvidence struct {
+	Present               bool
+	Valid                 bool
+	UserID                int64
+	MatchesSessionBinding bool
+}
+
+// Decision is the result of FreezeMaxDays or Evaluate.
+type Decision struct {
+	Allowed      bool
+	Reason       Reason
+	LifetimeDays int
+}
+
+// AuthorizationCeilingInput holds the trusted inputs evaluated once at /auth/authorize after
+// request validation succeeds to freeze ceremony.Request.RememberBrowserMaxDays (#1168 decisions 6-7).
+type AuthorizationCeilingInput struct {
+	CookieSecure bool
+	Settings     *record.Settings
+	Client       *record.Client
+	Request      ceremony.Request
+	Methods      MethodAcceptance
+	ForcedStepUp bool
+}
+
+// EvaluationInput holds the trusted inputs for the shared side-effect-free remembered-browser
+// policy decision (#1168 decisions 6-8).
+type EvaluationInput struct {
+	Purpose      Purpose
+	Now          time.Time
+	CookieSecure bool
+	Settings     *record.Settings
+	Client       *record.Client
+	AuthContext  *ceremony.AuthContext
+	User         *record.User
+	Session      *record.UserSession
+	Methods      MethodAcceptance
+	ForcedStepUp bool
+
+	OTPSetupRequired       bool
+	OptIn                  bool
+	SecondFactorProof      SecondFactorProof
+	SecondFactorVerifiedAt time.Time
+	Entry                  EntryEvidence
+}
+
+func deny(reason Reason) Decision {
+	return Decision{Allowed: false, Reason: reason, LifetimeDays: 0}
+}
+
+// FreezeMaxDays computes the immutable RememberBrowserMaxDays ceiling for an accepted
+// authorization request (#1168 decisions 6-7). It returns LifetimeDays in 1-90 when every
+// deployment, transport, client, method-acceptance, and request condition holds, or 0 with a
+// typed refusal reason otherwise.
+func FreezeMaxDays(in AuthorizationCeilingInput) Decision {
+	if !in.CookieSecure {
+		return deny(ReasonInsecureTransport)
+	}
+	if in.Settings == nil || !in.Settings.RememberBrowserEnabled {
+		return deny(ReasonDeploymentDisabled)
+	}
+	if !IsValidLifetimeDays(in.Settings.RememberBrowserLifetimeDays) {
+		return deny(ReasonInvalidLifetime)
+	}
+	if in.Client == nil || !in.Client.Enabled {
+		return deny(ReasonClientDisabled)
+	}
+	if in.Request.ClientID == "" || in.Request.ClientID != in.Client.ClientIdentifier {
+		return deny(ReasonClientMismatch)
+	}
+	if !in.Client.AuthorizationCodeEnabled {
+		return deny(ReasonAuthorizationCodeDisabled)
+	}
+	if !in.Client.AllowRememberedBrowser {
+		return deny(ReasonClientDisallowed)
+	}
+	if !in.Methods.AllowsPasswordAndTOTP() {
+		return deny(ReasonMethodsNotAccepted)
+	}
+	if in.ForcedStepUp {
+		return deny(ReasonForcedStepUp)
+	}
+	if in.Request.DeferredErrorCode != "" {
+		return deny(ReasonDeferredError)
+	}
+	if !protocolvalidation.ParseResponseType(in.Request.ResponseType).IsCodeOnly() {
+		return deny(ReasonResponseTypeNotCodeOnly)
+	}
+
+	targetACR, err := record.ACRLevelFromString(in.Request.TargetACRLevel)
+	if err != nil {
+		return deny(ReasonTargetSnapshotInvalid)
+	}
+	if targetACR != record.ACRLevel2Optional {
+		return deny(ReasonTargetNotOptional)
+	}
+	if in.Client.DefaultACRLevel != record.ACRLevel2Optional {
+		return deny(ReasonClientDefaultNotOptional)
+	}
+	if in.Request.RequestsExplicitLevel2ACR() {
+		return deny(ReasonExplicitLevel2Requested)
+	}
+	if in.Request.HasPromptValue("login") {
+		return deny(ReasonPromptLogin)
+	}
+	if in.Request.MaxAge != "" {
+		return deny(ReasonMaxAgeRequested)
+	}
+
+	return Decision{
+		Allowed:      true,
+		Reason:       ReasonAllowed,
+		LifetimeDays: in.Settings.RememberBrowserLifetimeDays,
+	}
+}
+
+// Evaluate decides whether the named remembered-browser purpose is allowed from trusted current
+// facts and the frozen authorization request (#1168 decisions 6-8). It performs no I/O and
+// mutates no state; callers receive a typed reason and, for PurposeOffer and PurposeCreate, the
+// bounded lifetime min(frozen, current) in whole days. PurposeNewSkip and PurposeReuse always
+// return LifetimeDays 0 because neither creates nor extends an entry.
+func Evaluate(in EvaluationInput) Decision {
+	switch in.Purpose {
+	case PurposeOffer, PurposeCreate, PurposeNewSkip, PurposeReuse:
+	default:
+		return deny(ReasonUnknownPurpose)
+	}
+
+	if in.Now.IsZero() {
+		return deny(ReasonMissingTime)
+	}
+	if in.AuthContext == nil {
+		return deny(ReasonMissingAuthContext)
+	}
+
+	req := in.AuthContext.Request()
+	if req.RememberBrowserMaxDays <= 0 {
+		return deny(ReasonNotAllowedAtAuthorization)
+	}
+	if req.RememberBrowserMaxDays > MaxLifetimeDays {
+		return deny(ReasonInvalidFrozenMaxDays)
+	}
+
+	base := FreezeMaxDays(AuthorizationCeilingInput{
+		CookieSecure: in.CookieSecure,
+		Settings:     in.Settings,
+		Client:       in.Client,
+		Request:      req,
+		Methods:      in.Methods,
+		ForcedStepUp: in.ForcedStepUp,
+	})
+	if !base.Allowed {
+		return base
+	}
+
+	if req.HasPromptValue("none") && in.Purpose != PurposeReuse {
+		return deny(ReasonPromptNone)
+	}
+
+	if in.User == nil || in.User.ID == 0 {
+		return deny(ReasonUserMissing)
+	}
+	if !in.User.Enabled {
+		return deny(ReasonUserDisabled)
+	}
+	if req.IDTokenHintSub != "" && in.User.Subject != req.IDTokenHintSub {
+		return deny(ReasonIDTokenHintMismatch)
+	}
+	if !in.User.OTPEnabled {
+		return deny(ReasonOTPNotEnabled)
+	}
+	if len(in.User.OTPSecretEncrypted) == 0 {
+		return deny(ReasonOTPSecretMissing)
+	}
+	if in.User.OTPAuthenticatorDisabled() {
+		return deny(ReasonOTPAuthenticatorDisabled)
+	}
+	if in.OTPSetupRequired || in.AuthContext.OTPKeyURL != "" {
+		return deny(ReasonOTPSetupRequired)
+	}
+
+	boundedDays := min(req.RememberBrowserMaxDays, in.Settings.RememberBrowserLifetimeDays)
+
+	switch in.Purpose {
+	case PurposeOffer:
+		if in.AuthContext.AuthState != ceremony.AuthStateLevel2OTP {
+			return deny(ReasonInvalidAuthState)
+		}
+		if reason := checkAttemptPasswordProof(in); reason != ReasonAllowed {
+			return deny(reason)
+		}
+		if in.SecondFactorProof == SecondFactorProofPreviousSkip || hasAMRToken(in.AuthContext.AuthMethods, oidc.AMRRememberedBrowser) {
+			return deny(ReasonPreviousSkipNotEligible)
+		}
+		return Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: boundedDays}
+
+	case PurposeCreate:
+		if in.AuthContext.AuthState != ceremony.AuthStateLevel2OTP {
+			return deny(ReasonInvalidAuthState)
+		}
+		if reason := checkAttemptPasswordProof(in); reason != ReasonAllowed {
+			return deny(reason)
+		}
+		if hasAMRToken(in.AuthContext.AuthMethods, oidc.AMRRememberedBrowser) {
+			return deny(ReasonPreviousSkipNotEligible)
+		}
+		if hasAMRToken(in.AuthContext.AuthMethods, oidc.AuthMethodRecoveryCode.String()) {
+			return deny(ReasonRecoveryCodeNotEligible)
+		}
+		switch in.SecondFactorProof {
+		case SecondFactorProofEnrolledTOTP:
+		case SecondFactorProofEnrollment:
+			return deny(ReasonEnrollmentNotEligible)
+		case SecondFactorProofRecoveryCode:
+			return deny(ReasonRecoveryCodeNotEligible)
+		case SecondFactorProofPreviousSkip:
+			return deny(ReasonPreviousSkipNotEligible)
+		default:
+			return deny(ReasonTOTPNotVerified)
+		}
+		if in.SecondFactorVerifiedAt.IsZero() || in.SecondFactorVerifiedAt.UTC().Before(in.AuthContext.PasswordVerifiedAt.UTC()) {
+			return deny(ReasonTOTPNotAfterPassword)
+		}
+		if !in.OptIn {
+			return deny(ReasonNotOptedIn)
+		}
+		return Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: boundedDays}
+
+	case PurposeNewSkip:
+		if !in.AuthContext.InState(
+			ceremony.AuthStateLevel1PasswordCompleted,
+			ceremony.AuthStateRequiresLevel2,
+			ceremony.AuthStateAuthenticationCompleted,
+		) {
+			return deny(ReasonInvalidAuthState)
+		}
+		if reason := checkAttemptPasswordProof(in); reason != ReasonAllowed {
+			return deny(reason)
+		}
+		if reason := checkEntryOwnership(in.Entry, in.User.ID); reason != ReasonAllowed {
+			return deny(reason)
+		}
+		return Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 0}
+
+	case PurposeReuse:
+		if in.AuthContext.Level1AuthCompleted {
+			return deny(ReasonFreshPasswordAttempt)
+		}
+		if in.Session == nil {
+			return deny(ReasonSessionMissing)
+		}
+		if in.Session.UserID == 0 || in.Session.UserID != in.User.ID {
+			return deny(ReasonSessionForeignOwner)
+		}
+		adopted := hasAdoptedSession(in.AuthContext)
+		if adopted && !in.AuthContext.OwnsSession(in.Session) {
+			return deny(ReasonSessionForeignOwner)
+		}
+		if in.Session.AuthTime.IsZero() {
+			return deny(ReasonSessionInvalid)
+		}
+		idleTimeout, maxLifetime := in.Settings.UserSessionLifetimes(in.Session)
+		if !in.Session.IsValid(in.Now, idleTimeout, maxLifetime, nil) {
+			return deny(ReasonSessionInvalid)
+		}
+		if in.Session.AuthStateGeneration != in.User.AuthStateGeneration {
+			return deny(ReasonAuthStateGenerationMismatch)
+		}
+		if in.Session.OTPConfigGeneration != in.User.OTPConfigGeneration {
+			return deny(ReasonOTPConfigGenerationMismatch)
+		}
+		if adopted {
+			if in.AuthContext.AuthStateGeneration != in.User.AuthStateGeneration {
+				return deny(ReasonAuthStateGenerationMismatch)
+			}
+			if in.AuthContext.OTPClaimGeneration == nil || *in.AuthContext.OTPClaimGeneration != in.User.OTPConfigGeneration {
+				return deny(ReasonOTPConfigGenerationMismatch)
+			}
+		}
+		if in.Session.ACRLevel != record.ACRLevel2Optional {
+			return deny(ReasonSessionNotOptional)
+		}
+		if !isRememberedBrowserSessionMethods(in.Session.AuthMethods) {
+			return deny(ReasonSessionNotMarkedRememberedBrowser)
+		}
+		if adopted {
+			if in.AuthContext.AdoptedSessionAuthTime == nil ||
+				in.AuthContext.AdoptedSessionAuthTime.IsZero() ||
+				!sameAuthInstant(in.Session.AuthTime, *in.AuthContext.AdoptedSessionAuthTime) ||
+				in.AuthContext.ACRLevel != record.ACRLevel2Optional ||
+				!isRememberedBrowserSessionMethods(in.AuthContext.AuthMethods) ||
+				in.AuthContext.AuthMethods != in.Session.AuthMethods {
+				return deny(ReasonAdoptedSessionStale)
+			}
+		}
+		if reason := checkEntryOwnership(in.Entry, in.User.ID); reason != ReasonAllowed {
+			return deny(reason)
+		}
+		if !in.Entry.MatchesSessionBinding {
+			return deny(ReasonSessionBindingMismatch)
+		}
+		return Decision{Allowed: true, Reason: ReasonAllowed, LifetimeDays: 0}
+	}
+
+	return deny(ReasonUnknownPurpose)
+}
+
+func checkAttemptPasswordProof(in EvaluationInput) Reason {
+	if in.AuthContext.UserID == 0 || in.AuthContext.UserID != in.User.ID {
+		return ReasonUserMismatch
+	}
+	if !in.AuthContext.Level1AuthCompleted {
+		return ReasonPasswordNotVerifiedInAttempt
+	}
+	if in.AuthContext.AuthStateGeneration != in.User.AuthStateGeneration {
+		return ReasonAuthStateGenerationMismatch
+	}
+	if in.AuthContext.OTPConfigGeneration == nil || *in.AuthContext.OTPConfigGeneration != in.User.OTPConfigGeneration {
+		return ReasonOTPConfigGenerationMismatch
+	}
+	if in.AuthContext.PasswordProofExpired(in.Now) {
+		return ReasonPasswordProofExpired
+	}
+	return ReasonAllowed
+}
+
+// authTimePrecision matches the user_sessions.auth_time column precision across engines (#538).
+const authTimePrecision = time.Microsecond
+
+func sameAuthInstant(a, b time.Time) bool {
+	return a.Sub(b).Abs() < authTimePrecision
+}
+
+func hasAdoptedSession(ac *ceremony.AuthContext) bool {
+	return ac.UserID != 0 ||
+		ac.AdoptedSessionAuthTime != nil ||
+		ac.ACRLevel != "" ||
+		ac.AuthMethods != "" ||
+		ac.OTPClaimGeneration != nil
+}
+
+func checkEntryOwnership(entry EntryEvidence, userID int64) Reason {
+	if !entry.Present {
+		return ReasonEntryMissing
+	}
+	if !entry.Valid {
+		return ReasonEntryInvalid
+	}
+	if entry.UserID == 0 || entry.UserID != userID {
+		return ReasonEntryUserMismatch
+	}
+	return ReasonAllowed
+}
+
+func hasAMRToken(authMethods string, target string) bool {
+	return slices.Contains(strings.Fields(authMethods), target)
+}
+
+// isRememberedBrowserSessionMethods reports whether a session's stored auth_methods carries pwd
+// plus remembered_browser (single-space separated, exact case-sensitive tokens) and no other
+// method such as otp or recovery_code (#1168 decision 8).
+func isRememberedBrowserSessionMethods(authMethods string) bool {
+	if authMethods == "" {
+		return false
+	}
+	parts := strings.Split(authMethods, " ")
+	hasPwd := false
+	hasMarker := false
+	for _, part := range parts {
+		switch part {
+		case oidc.AuthMethodPassword.String():
+			hasPwd = true
+		case oidc.AMRRememberedBrowser:
+			hasMarker = true
+		default:
+			return false
+		}
+	}
+	return hasPwd && hasMarker
+}

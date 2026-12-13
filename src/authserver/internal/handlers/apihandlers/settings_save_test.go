@@ -61,7 +61,7 @@ func allowSettingsSave(database *datamocks.Database) {
 		RunAndReturn(settingsRowAsTheRequestLoadedIt).Maybe()
 }
 
-// settingsSectionSave is one of the seven settings writes, with a body its handler accepts and the
+// settingsSectionSave is one of the eight settings writes, with a body its handler accepts and the
 // columns that section owns.
 type settingsSectionSave struct {
 	name    string
@@ -116,6 +116,17 @@ func settingsSectionSaves() []settingsSectionSave {
 			},
 			owns: []string{"UserSessionIdleTimeoutInSeconds", "UserSessionMaxLifetimeInSeconds", "MaxUserSessionsPerUser",
 				"KeepSignedIn", "KeepSignedInIdleTimeoutInSeconds", "KeepSignedInMaxLifetimeInSeconds"},
+		},
+		{
+			name: "remember browser",
+			path: "/api/v1/admin/settings/remember-browser",
+			body: func(*testing.T) string {
+				return `{"enabled":true,"lifetimeDays":60}`
+			},
+			handler: func(database settingsSaveDatabase, auditLogger AuditLogger) http.Handler {
+				return HandleSettingsRememberBrowserPut(database, auditLogger)
+			},
+			owns: []string{"RememberBrowserEnabled", "RememberBrowserLifetimeDays"},
 		},
 		{
 			name: "tokens",
@@ -179,6 +190,8 @@ func settingsAsTheRequestLoadedThem() record.Settings {
 		KeepSignedIn:                            record.KeepSignedInAsk,
 		KeepSignedInIdleTimeoutInSeconds:        7200,
 		KeepSignedInMaxLifetimeInSeconds:        86400,
+		RememberBrowserEnabled:                  false,
+		RememberBrowserLifetimeDays:             14,
 		SMTPHost:                                "before.example.test",
 		SMTPPort:                                25,
 		SMTPUsername:                            "before",
@@ -215,6 +228,8 @@ func settingsSavedMeanwhile() record.Settings {
 		KeepSignedIn:                              record.KeepSignedInNever,
 		KeepSignedInIdleTimeoutInSeconds:          7201,
 		KeepSignedInMaxLifetimeInSeconds:          86401,
+		RememberBrowserEnabled:                    true,
+		RememberBrowserLifetimeDays:               45,
 		AESEncryptionKeyLegacy:                    []byte("legacy"),
 		SMTPHost:                                  "meanwhile.example.test",
 		SMTPPort:                                  2525,
@@ -471,7 +486,7 @@ func (s *lockingSettingsStore) UpdateSettings(_ context.Context, _ *sql.Tx, sett
 // nothing but the row's lock (#407).
 func TestSettingsSectionSaves_ConcurrentSavesOfDifferentSectionsAllSurvive(t *testing.T) {
 	saves := settingsSectionSaves()
-	concurrent := []settingsSectionSave{saves[0], saves[3], saves[4], saves[5], saves[6]}
+	concurrent := []settingsSectionSave{saves[0], saves[3], saves[4], saves[5], saves[6], saves[7]}
 
 	for round := 0; round < 10; round++ {
 		store := &lockingSettingsStore{row: settingsAsTheRequestLoadedThem(), holders: map[*sql.Tx]bool{}}
@@ -502,6 +517,8 @@ func TestSettingsSectionSaves_ConcurrentSavesOfDifferentSectionsAllSurvive(t *te
 		assert.Equal(t, 7, row.MaxUserSessionsPerUser, "round %d: the sessions save was lost", round)
 		assert.Equal(t, record.KeepSignedInAlways, row.KeepSignedIn, "round %d: the sessions save was lost", round)
 		assert.Equal(t, 3000, row.UserSessionIdleTimeoutInSeconds, "round %d: the sessions save was lost", round)
+		assert.True(t, row.RememberBrowserEnabled, "round %d: the remember browser save was lost", round)
+		assert.Equal(t, 60, row.RememberBrowserLifetimeDays, "round %d: the remember browser save was lost", round)
 		assert.Equal(t, 900, row.TokenExpirationInSeconds, "round %d: the tokens save was lost", round)
 		assert.Equal(t, 12, row.AuditLogRetentionDays, "round %d: the audit log save was lost", round)
 		assert.Equal(t, "saved-site-key", row.TurnstileSiteKey, "round %d: the turnstile save was lost", round)
@@ -513,6 +530,12 @@ func TestSettingsSectionSaves_ConcurrentSavesOfDifferentSectionsAllSurvive(t *te
 var settingsSectionReplaced = map[string]func(stored record.Settings) map[string]interface{}{
 	"sessions": func(stored record.Settings) map[string]interface{} {
 		return map[string]interface{}{"old": sessionsSettingsAuditValues(&stored)}
+	},
+	"remember browser": func(stored record.Settings) map[string]interface{} {
+		return map[string]interface{}{"old": map[string]interface{}{
+			"enabled":       stored.RememberBrowserEnabled,
+			"lifetime_days": stored.RememberBrowserLifetimeDays,
+		}}
 	},
 	"tokens": func(stored record.Settings) map[string]interface{} {
 		return map[string]interface{}{"old": map[string]interface{}{

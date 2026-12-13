@@ -11,6 +11,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/builtin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -684,4 +685,144 @@ func TestAPIClientUpdatePut_AmpersandsAndQuotesStoredVerbatim(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, `R&D "phase 2"`, stored.Description)
 	assert.Equal(t, `Tom & Jerry`, stored.DisplayName)
+}
+
+// TestAPIClientUpdatePut_SelfRegisteredClientCanEnableAllowRememberedBrowser verifies that a
+// dynamically registered client starts with allowRememberedBrowser=false and an administrator can
+// enable it, preserve it when omitting the field, and see the committed values in responses and
+// updated_client_settings audit logs (#1168 decisions 4 and 5).
+func TestAPIClientUpdatePut_SelfRegisteredClientCanEnableAllowRememberedBrowser(t *testing.T) {
+	enableDCR(t)
+	requireDatabaseAuditLogs(t)
+
+	accessToken, adminClient := createAdminClientWithToken(t)
+	client := registerDCRClient(t, "DCR Remember Browser App", "https://dcr-rb.example.com/callback")
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, client.ID) })
+	require.False(t, client.AllowRememberedBrowser, "DCR clients must start with allowRememberedBrowser=false")
+
+	path := "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10)
+
+	// Enable allowRememberedBrowser on the DCR client.
+	putResp, requestID := sendAdmin(t, accessToken, http.MethodPut, path, map[string]any{
+		"clientIdentifier":       client.ClientIdentifier,
+		"description":            "Reviewed for remembered browser",
+		"enabled":                true,
+		"consentRequired":        true,
+		"allowRememberedBrowser": true,
+	})
+	defer func() { _ = putResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, putResp.StatusCode)
+
+	var updated struct {
+		Client map[string]any `json:"client"`
+	}
+	require.NoError(t, json.NewDecoder(putResp.Body).Decode(&updated))
+	assert.Equal(t, true, updated.Client["allowRememberedBrowser"])
+
+	stored, err := database.GetClientByID(context.Background(), nil, client.ID)
+	require.NoError(t, err)
+	assert.True(t, stored.AllowRememberedBrowser)
+
+	assert.Equal(t, []map[string]any{{
+		"client_id":      float64(client.ID),
+		"logged_in_user": adminClient.ClientIdentifier,
+		"old":            map[string]any{"allow_remembered_browser": false},
+		"new":            map[string]any{"allow_remembered_browser": true},
+	}}, auditRows(t, accessToken, "updated_client_settings", requestID))
+
+	// Omitting allowRememberedBrowser on a subsequent edit preserves true.
+	omitResp, omitReqID := sendAdmin(t, accessToken, http.MethodPut, path, map[string]any{
+		"clientIdentifier": client.ClientIdentifier,
+		"description":      "Edited without allowRememberedBrowser",
+		"enabled":          true,
+		"consentRequired":  true,
+	})
+	defer func() { _ = omitResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, omitResp.StatusCode)
+
+	var preserved struct {
+		Client map[string]any `json:"client"`
+	}
+	require.NoError(t, json.NewDecoder(omitResp.Body).Decode(&preserved))
+	assert.Equal(t, true, preserved.Client["allowRememberedBrowser"])
+
+	storedAfterOmit, err := database.GetClientByID(context.Background(), nil, client.ID)
+	require.NoError(t, err)
+	assert.True(t, storedAfterOmit.AllowRememberedBrowser)
+
+	assert.Equal(t, []map[string]any{{
+		"client_id":      float64(client.ID),
+		"logged_in_user": adminClient.ClientIdentifier,
+		"old":            map[string]any{"allow_remembered_browser": true},
+		"new":            map[string]any{"allow_remembered_browser": true},
+	}}, auditRows(t, accessToken, "updated_client_settings", omitReqID))
+}
+
+// TestAPIClientGet_SavedChoiceAndGlobalRememberBrowserSwitch verifies that client detail exposes
+// client.allowRememberedBrowser separately from globalSettings.rememberBrowserEnabled to client
+// readers, and that toggling the deployment switch off and back on preserves the client's saved
+// choice (#1168 decisions 2 and 4).
+func TestAPIClientGet_SavedChoiceAndGlobalRememberBrowserSwitch(t *testing.T) {
+	restoreSettings(t)
+
+	manageToken, _ := createAdminClientWithToken(t)
+	readerToken, readerClient := createClientWithGranularScope(t, builtin.ReadClientsPermissionIdentifier)
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, readerClient.ID) })
+
+	// Create a client via Admin API (defaults to allowRememberedBrowser=true).
+	ident := "client-rb-global-" + strings.ToLower(fake.LetterN(8))
+	createResp := makeAPIRequest(t, http.MethodPost, appConfig.AuthServer.BaseURL+"/api/v1/admin/clients", manageToken, map[string]any{
+		"clientIdentifier":         ident,
+		"authorizationCodeEnabled": true,
+	})
+	defer func() { _ = createResp.Body.Close() }()
+	require.Equal(t, http.StatusCreated, createResp.StatusCode)
+
+	stored, err := database.GetClientByClientIdentifier(context.Background(), nil, ident)
+	require.NoError(t, err)
+	require.NotNil(t, stored)
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, stored.ID) })
+
+	readDetail := func(t *testing.T) (clientAllow bool, globalEnabled bool) {
+		t.Helper()
+		url := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(stored.ID, 10)
+		resp := makeAPIRequest(t, http.MethodGet, url, readerToken, nil)
+		defer func() { _ = resp.Body.Close() }()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+
+		var detail struct {
+			Client         map[string]any `json:"client"`
+			GlobalSettings map[string]any `json:"globalSettings"`
+		}
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&detail))
+		cVal, ok := detail.Client["allowRememberedBrowser"].(bool)
+		require.True(t, ok, "client.allowRememberedBrowser must be a boolean")
+		gVal, ok := detail.GlobalSettings["rememberBrowserEnabled"].(bool)
+		require.True(t, ok, "globalSettings.rememberBrowserEnabled must be a boolean")
+		return cVal, gVal
+	}
+
+	// Disable the deployment switch through the Admin API.
+	disableResp := makeAPIRequest(t, http.MethodPut, appConfig.AuthServer.BaseURL+"/api/v1/admin/settings/remember-browser", manageToken, api.UpdateSettingsRememberBrowserRequest{
+		Enabled:      boolPtr(false),
+		LifetimeDays: intPtr(30),
+	})
+	defer func() { _ = disableResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, disableResp.StatusCode)
+
+	clientAllow, globalEnabled := readDetail(t)
+	assert.True(t, clientAllow, "disabling global switch must preserve the client's saved allowance")
+	assert.False(t, globalEnabled, "globalSettings.rememberBrowserEnabled must reflect disabled global switch")
+
+	// Re-enable the deployment switch through the Admin API.
+	enableResp := makeAPIRequest(t, http.MethodPut, appConfig.AuthServer.BaseURL+"/api/v1/admin/settings/remember-browser", manageToken, api.UpdateSettingsRememberBrowserRequest{
+		Enabled:      boolPtr(true),
+		LifetimeDays: intPtr(30),
+	})
+	defer func() { _ = enableResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, enableResp.StatusCode)
+
+	clientAllow, globalEnabled = readDetail(t)
+	assert.True(t, clientAllow, "re-enabling global switch must keep the client's saved allowance")
+	assert.True(t, globalEnabled, "globalSettings.rememberBrowserEnabled must reflect re-enabled global switch")
 }

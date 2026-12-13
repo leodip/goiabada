@@ -39,6 +39,8 @@ func fillStructFields(t *testing.T, ptr any, skipField string) {
 		switch {
 		case field.Kind() == reflect.String:
 			field.SetString(name + "-value")
+		case field.Kind() == reflect.Int:
+			field.SetInt(int64(i + 1))
 		case field.Kind() == reflect.Int64:
 			field.SetInt(int64(i + 1))
 		case field.Kind() == reflect.Bool:

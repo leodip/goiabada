@@ -378,6 +378,93 @@ func TestHandleAuthorizeGet_ARequestHandleRunsTheCeremonyFromTheParkedRequest(t 
 	assert.Equal(t, []string{"pt-BR"}, replayedReq.UILocales)
 }
 
+// TestHandleAuthorizeGet_ARequestHandleCapturesRememberBrowserMaxDays pins that a resolved parked
+// POST request freezes RememberBrowserMaxDays identically to a direct GET under HTTPS and leaves
+// it 0 under HTTP (#1168 decision 6).
+func TestHandleAuthorizeGet_ARequestHandleCapturesRememberBrowserMaxDays(t *testing.T) {
+	parked := url.Values{
+		"client_id":     {"test-client"},
+		"redirect_uri":  {"https://example.com"},
+		"response_type": {"code"},
+		"scope":         {"openid"},
+		"state":         {"s"},
+		"nonce":         {"n"},
+	}
+
+	run := func(t *testing.T, cookieSecure bool, useHandle bool) ceremony.Request {
+		t.Helper()
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		userSessionManager := handlersmocks.NewUserSessionManager(t)
+		database := datamocks.NewDatabase(t)
+		handler := buildAuthorizeGet(authorizeGetDeps{
+			pageRenderer:       pageRenderer,
+			ceremonyStore:      ceremonyStore,
+			userSessionManager: userSessionManager,
+			database:           database,
+			authorizeValidator: protocolvalidation.NewAuthorizeValidator(database),
+			auditLogger:        handlersmocks.NewAuditLogger(t),
+			permissionChecker:  handlersmocks.NewPermissionChecker(t),
+			tokenParser:        handlersmocks.NewTokenParser(t),
+			cookieSecure:       cookieSecure,
+		})
+
+		client := &record.Client{
+			ID: 1, ClientIdentifier: "test-client", Enabled: true,
+			AuthorizationCodeEnabled: true, DefaultACRLevel: record.ACRLevel2Optional,
+			AllowRememberedBrowser: true,
+		}
+		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
+		database.On("ClientLoadRedirectURIs", mock.Anything, mock.Anything, mock.Anything).
+			Run(func(args mock.Arguments) {
+				args.Get(2).(*record.Client).RedirectURIs = []record.RedirectURI{{URI: "https://example.com"}}
+			}).Return(nil)
+		stubRegisteredRedirectURI(database, "https://example.com")
+		database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, mock.Anything).Return(nil, nil)
+		database.On("UserSessionLoadUser", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+		userSessionManager.On("HasValidUserSession", mock.Anything, mock.AnythingOfType("int"), mock.AnythingOfType("int"), mock.Anything).Return(false)
+
+		query := parked.Encode()
+		if useHandle {
+			tx := &sql.Tx{}
+			datamocks.ExpectRunInTransaction(database, tx)
+			database.On("GetParkedRequestByEndpointAndHandleHash", mock.Anything, tx, string(parkedrequest.EndpointAuthorize), hashutil.HashString(parkedHandle), mock.Anything).
+				Return(&record.ParkedRequest{
+					ID: 41, Endpoint: string(parkedrequest.EndpointAuthorize),
+					HandleHash: hashutil.HashString(parkedHandle), RequestForm: parked.Encode(),
+					ExpiresAt: time.Now().UTC().Add(time.Minute),
+				}, nil).Once()
+			database.On("ClaimParkedRequest", mock.Anything, tx, int64(41)).Return(true, nil).Once()
+			query = handleQuery(parkedHandle)
+		}
+
+		var captured ceremony.Request
+		ceremonyStore.On("AddAuthContext", mock.Anything, mock.Anything, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
+			captured = ac.Request()
+			return true
+		})).Return(nil).Once()
+
+		req := httptest.NewRequest(http.MethodGet, "/authorize?"+query, nil)
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{
+			RememberBrowserEnabled:      true,
+			RememberBrowserLifetimeDays: 21,
+		}))
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+		assertStepLocation(t, rr.Header().Get("Location"), "/auth/level1")
+		return captured
+	}
+
+	directHTTPS := run(t, true, false)
+	parkedHTTPS := run(t, true, true)
+	assert.Equal(t, 21, directHTTPS.RememberBrowserMaxDays)
+	assert.Equal(t, 21, parkedHTTPS.RememberBrowserMaxDays)
+	assert.Equal(t, record.ACRLevel2Optional.String(), parkedHTTPS.TargetACRLevel)
+
+	parkedHTTP := run(t, false, true)
+	assert.Equal(t, 0, parkedHTTP.RememberBrowserMaxDays)
+}
+
 // A handle beside any other authorization parameter is refused and never merged: which of the two
 // a parameter came from would decide what the ceremony did. Each case varies one thing from the
 // request that runs (the handle alone), and the strict database registered no read, so a refusal

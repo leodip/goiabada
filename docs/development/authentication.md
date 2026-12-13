@@ -1257,6 +1257,87 @@ columns are `dont-update` (#242).
 - The session then holds this sign-in's ACR, AMR and auth time; its ACR can be lower than before
   when the new target is lower.
 
+### Remembered-browser policy (dormant, #1168)
+Live sign-in screens, session reuse and issued tokens stay unchanged in #1168: no checkbox, cookie,
+skip or `remembered_browser` claim is active yet. Entry storage, revocation, sensitive-action
+protection, active skips and console UI belong to #1169–#1173. The stored policy, authorization
+ceiling, shared eligibility decision and private AMR marker are separated from current live
+behavior below:
+
+- **Stored policy and registration defaults:** `Settings.RememberBrowserEnabled` (default `true`,
+  backfilled on migration 000110) and `Settings.RememberBrowserLifetimeDays` (default `30`, valid
+  inclusive range 1–90 whole days even while disabled) govern the deployment via `GET`/`PUT
+  /api/v1/admin/settings/remember-browser`. `Client.AllowRememberedBrowser` defaults to `false` on
+  upgrade (including the admin console), `true` on fresh bootstrap for the admin console and on
+  Admin API client creation unless explicitly `false`, and always `false` on Dynamic Client
+  Registration (unsupported opt-in metadata is ignored and the choice is never advertised, RFC 7591
+  section 2). Turning the global switch off overrides every client without rewriting client rows.
+- **Authorization snapshot (`ceremony.Request.RememberBrowserMaxDays`):** an immutable integer
+  tagged `json:"RememberBrowserMaxDays"` beside `TargetACRLevel`, preserved across storage and
+  `Restart()`. `authflow.Authorization.Run` freezes it once via `rememberbrowser.FreezeMaxDays`
+  only after validation succeeds (`refusal == nil`), before either interactive or silent handling,
+  including for resolved parked POST requests; deferred errors never reach that step and stay `0`.
+  A positive value (`Settings.RememberBrowserLifetimeDays`, 1–90) is recorded only when: the public
+  auth server URL is HTTPS per `AuthServerConfig.IsCookieSecure()` (trusted configuration, never
+  untrusted forwarding headers), both policy switches allow and the lifetime is 1–90, the client
+  is enabled with `AuthorizationCodeEnabled`, deployment and client accept password and TOTP
+  (`rememberbrowser.DefaultMethodAcceptance()` today), no forced step-up applies, `response_type`
+  is exact code-only (`protocolvalidation.ParseResponseType.IsCodeOnly()`, regardless of `openid`
+  scope or `response_mode`), both frozen `TargetACRLevel` and current `Client.DefaultACRLevel` are
+  `urn:goiabada:level2_optional`, neither recognized level 2 URN (`level2_optional` or
+  `level2_mandatory`) appears anywhere in `acr_values` (`Request.RequestsExplicitLevel2ACR()`,
+  using the existing ACR parser — level 1 alone, ignored unknowns and malformed lists treated as
+  absent add no veto), normalized `prompt` does not contain `login` (`consent` alone is allowed),
+  and `max_age` is empty (`""`; any non-empty value including `"0"` excludes). Zero, absent legacy
+  fields, invalid days (> 90 or <= 0), and missing or invalid `TargetACRLevel` snapshots confer no
+  permission (ordinary `GetTargetACRLevel` fallback stays unchanged).
+- **Shared decision and reuse distinction (`rememberbrowser.Evaluate`):** one side-effect-free
+  decision with explicit `Purpose` (`PurposeOffer`, `PurposeCreate`, `PurposeNewSkip`,
+  `PurposeReuse`) and typed `Reason`, applying the same rules to administrators and ordinary users
+  alike. Every purpose rechecks the frozen ceiling (1–90) and current transport, deployment,
+  client, method-acceptance, forced-step-up and request conditions (so an in-flight disable or
+  client-default change suppresses eligibility without retargeting the ceremony, and a later enable
+  cannot open a closed request), plus a matching enabled account, `id_token_hint` subject match
+  when present, and an already enrolled usable TOTP (`OTPEnabled`, non-empty `OTPSecretEncrypted`,
+  `!OTPAuthenticatorDisabled()`, and no required setup or pending `OTPKeyURL`):
+  - `PurposeOffer`: at `level2_otp` after this attempt verified the user's password
+    (`Level1AuthCompleted`, matching `UserID`, `AuthStateGeneration` and `OTPConfigGeneration`,
+    within the 30-minute `PasswordProofMaxAge`, and no prior skip); returns
+    `LifetimeDays = min(frozen, current)`.
+  - `PurposeCreate`: that eligible path, deliberate `OptIn` (initially `false`), and trusted
+    verification of the already enrolled TOTP (`SecondFactorProofEnrolledTOTP`) at or after
+    `PasswordVerifiedAt` (wrong/replayed codes, recovery codes, enrollment, SSO-only step-up,
+    prior skips and forged choices deny; AMR strings alone grant nothing); returns
+    `LifetimeDays = min(frozen, current)`.
+  - `PurposeNewSkip`: post-password attempt state (`level1_password_completed`, `requires_level_2`
+    or `authentication_completed`), this attempt's own valid password and matching generations, and
+    a currently valid trusted entry owned by that user (no checkbox required; a cookie alone cannot
+    sign in or upgrade a `level1` session); returns `LifetimeDays = 0` (no skip renews an entry).
+  - `PurposeReuse`: no fresh password in this attempt (`!Level1AuthCompleted`), an otherwise
+    fitting valid owned `level2_optional` session with non-zero `AuthTime` and matching
+    `AuthStateGeneration`/`OTPConfigGeneration` already marked with exact single-space `pwd` and
+    `remembered_browser` (no `otp` or `recovery_code`), plus the matching still-valid entry and
+    session binding (`MatchesSessionBinding`); when the ceremony has already adopted a session,
+    the adopted snapshot must still match the current authentication (present non-zero
+    `AdoptedSessionAuthTime` within #538's microsecond precision, `level2_optional`, and matching
+    marked methods); the only purpose allowed under `prompt=none`;
+    returns `LifetimeDays = 0` (no reuse extends an entry). Denial leaves ordinary policy in
+    charge, including optional password-only sign-in without enrollment, reuse of genuine stronger
+    sessions (`pwd otp` / `pwd recovery_code`), and ordinary silent outcomes (`login_required`,
+    `interaction_required`).
+- **Future private marker (`oidc.AMRRememberedBrowser = "remembered_browser"`):** declared
+  separately from `oidc.AuthMethod`, outside selectable or proof-bearing methods. It contributes
+  zero factor kinds, supplies no enrollment or last allowed method for lockout checks, earns no
+  `otp`, `mfa` or `level2_mandatory` credit (`ClaimsOTP` returns `false`;
+  `LevelClaimsUnnamedFactor` still refuses `level2_mandatory` without `otp` or `recovery_code`
+  while allowing `level2_optional` with one factor), and cannot make a password grant eligible.
+  Discovery, the three ACR levels and all live claims stay unchanged. When #1172 activates skips,
+  skipped ID tokens and user access tokens will carry `acr: "urn:goiabada:level2_optional"`,
+  `amr: ["pwd", "remembered_browser"]`, and `auth_time` set to password verification time
+  (documented as a private value despite OIDC Core 1.0 section 2's registered-value recommendation,
+  because the IANA AMR registry has no exact marker and RFC 8176 sections 2–3 distinguish policy
+  satisfied from methods used).
+
 ## Rate limiting
 
 Applied to credential checks and unauthenticated endpoints (login, OTP, ROPC, account password, OTP

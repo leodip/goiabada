@@ -3066,6 +3066,9 @@
 "handler.settings_sessions.keep_signed_in_idle_timeout_above_max_lifetime" = "लॉग इन रहने पर निष्क्रियता टाइमआउट लॉग इन रहने पर अधिकतम अवधि से लंबा नहीं हो सकता।"
 "handler.settings_sessions.keep_signed_in_idle_timeout_below_regular" = "लॉग इन रहने पर निष्क्रियता टाइमआउट निष्क्रियता टाइमआउट से कम नहीं हो सकता।"
 "handler.settings_sessions.keep_signed_in_max_lifetime_below_regular" = "लॉग इन रहने पर अधिकतम अवधि अधिकतम अवधि से कम नहीं हो सकती।"
+"handler.settings_remember_browser.enabled_required" = "चुनें कि ब्राउज़र याद रखने की अनुमति है या नहीं।"
+"handler.settings_remember_browser.lifetime_days_required" = "दर्ज करें कि ब्राउज़र कितने दिनों तक याद रखा जाए।"
+"handler.settings_remember_browser.lifetime_days_out_of_range" = "ब्राउज़र याद रखने की अवधि {{.min}} से {{.max}} दिनों के बीच होनी चाहिए।"
 
 "handler.settings_tokens.token_expiration_not_positive" = "टोकन की अवधि शून्य से ज़्यादा होनी चाहिए।"
 "handler.settings_tokens.token_expiration_too_large" = "टोकन की अवधि {{.max}} सेकंड से ज़्यादा नहीं हो सकती।"

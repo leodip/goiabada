@@ -3084,6 +3084,9 @@
 "handler.settings_sessions.keep_signed_in_idle_timeout_above_max_lifetime" = "Тайм-аут бездействия при сохранении входа не может быть больше максимального времени жизни при сохранении входа."
 "handler.settings_sessions.keep_signed_in_idle_timeout_below_regular" = "Тайм-аут бездействия при сохранении входа не может быть меньше тайм-аута бездействия."
 "handler.settings_sessions.keep_signed_in_max_lifetime_below_regular" = "Максимальное время жизни при сохранении входа не может быть меньше максимального времени жизни."
+"handler.settings_remember_browser.enabled_required" = "Укажите, разрешено ли запоминать браузер."
+"handler.settings_remember_browser.lifetime_days_required" = "Укажите, на сколько дней запоминать браузер."
+"handler.settings_remember_browser.lifetime_days_out_of_range" = "Срок запоминания браузера должен быть от {{.min}} до {{.max}} дней."
 
 "handler.settings_tokens.token_expiration_not_positive" = "Время жизни токена должно быть больше нуля."
 "handler.settings_tokens.token_expiration_too_large" = "Максимальное время жизни токена в секундах: {{.max}}."

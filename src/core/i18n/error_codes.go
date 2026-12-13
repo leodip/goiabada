@@ -409,6 +409,10 @@ const (
 	ErrCodeSettingsSessionsKeepSignedInIdleTimeoutBelowRegular     = "handler.settings_sessions.keep_signed_in_idle_timeout_below_regular"
 	ErrCodeSettingsSessionsKeepSignedInMaxLifetimeBelowRegular     = "handler.settings_sessions.keep_signed_in_max_lifetime_below_regular"
 
+	ErrCodeSettingsRememberBrowserEnabledRequired        = "handler.settings_remember_browser.enabled_required"
+	ErrCodeSettingsRememberBrowserLifetimeDaysRequired   = "handler.settings_remember_browser.lifetime_days_required"
+	ErrCodeSettingsRememberBrowserLifetimeDaysOutOfRange = "handler.settings_remember_browser.lifetime_days_out_of_range" // Args: {"min": int, "max": int}
+
 	ErrCodeSettingsTokensTokenExpirationNotPositive    = "handler.settings_tokens.token_expiration_not_positive"
 	ErrCodeSettingsTokensTokenExpirationTooLarge       = "handler.settings_tokens.token_expiration_too_large" // Args: {"max": int}
 	ErrCodeSettingsTokensOfflineIdleTimeoutNotPositive = "handler.settings_tokens.offline_idle_timeout_not_positive"

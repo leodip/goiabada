@@ -156,6 +156,27 @@ func TestSettingsCeiling_ManageSettingsStillChangesTheOtherSettings(t *testing.T
 	assert.Equal(t, http.StatusOK, resp.StatusCode, string(body))
 	assert.Equal(t, before.UserSessionIdleTimeoutInSeconds+60, settingsRow(t).UserSessionIdleTimeoutInSeconds)
 	assert.Empty(t, refusalRows(t, manageToken, requestID))
+
+	rbEnabled := !before.RememberBrowserEnabled
+	rbLifetime := 21
+	if before.RememberBrowserLifetimeDays == rbLifetime {
+		rbLifetime = 22
+	}
+	rbResp, rbRequestID := sendAdmin(t, granularToken, http.MethodPut, "/api/v1/admin/settings/remember-browser", api.UpdateSettingsRememberBrowserRequest{
+		Enabled:      &rbEnabled,
+		LifetimeDays: &rbLifetime,
+	})
+	rbBody, _ := io.ReadAll(rbResp.Body)
+	_ = rbResp.Body.Close()
+
+	assert.Equal(t, http.StatusOK, rbResp.StatusCode, string(rbBody))
+	var rbGot api.SettingsRememberBrowserResponse
+	require.NoError(t, json.Unmarshal(rbBody, &rbGot))
+	assert.Equal(t, rbEnabled, rbGot.Enabled)
+	assert.Equal(t, rbLifetime, rbGot.LifetimeDays)
+	assert.Equal(t, rbEnabled, settingsRow(t).RememberBrowserEnabled)
+	assert.Equal(t, rbLifetime, settingsRow(t).RememberBrowserLifetimeDays)
+	assert.Empty(t, refusalRows(t, manageToken, rbRequestID))
 }
 
 func TestSettingsCeiling_AManageTokenChangesTheReservedSettings(t *testing.T) {

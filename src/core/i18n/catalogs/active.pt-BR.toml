@@ -2930,6 +2930,9 @@
 "handler.settings_sessions.keep_signed_in_idle_timeout_above_max_lifetime" = "O tempo limite de inatividade quando mantido conectado não pode ser maior que a duração máxima quando mantido conectado."
 "handler.settings_sessions.keep_signed_in_idle_timeout_below_regular" = "O tempo limite de inatividade quando mantido conectado não pode ser menor que o tempo limite de inatividade."
 "handler.settings_sessions.keep_signed_in_max_lifetime_below_regular" = "A duração máxima quando mantido conectado não pode ser menor que a duração máxima."
+"handler.settings_remember_browser.enabled_required" = "Escolha se é permitido lembrar um navegador."
+"handler.settings_remember_browser.lifetime_days_required" = "Informe por quantos dias um navegador permanece lembrado."
+"handler.settings_remember_browser.lifetime_days_out_of_range" = "A duração para lembrar o navegador precisa estar entre {{.min}} e {{.max}} dias."
 
 "handler.settings_tokens.token_expiration_not_positive" = "A duração do token precisa ser maior que zero."
 "handler.settings_tokens.token_expiration_too_large" = "A duração do token não pode passar de {{.max}} segundos."

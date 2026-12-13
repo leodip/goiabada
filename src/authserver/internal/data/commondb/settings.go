@@ -23,7 +23,7 @@ var settingsColumns = columnList{
 		"dynamic_client_registration_enabled, pkce_required, " +
 		"implicit_flow_enabled, resource_owner_password_credentials_enabled, " +
 		"audit_logs_in_console_enabled, audit_logs_in_database_enabled, audit_log_retention_days, last_cleanup_at, " +
-		"account_deletion_enabled, default_brand_id",
+		"account_deletion_enabled, default_brand_id, remember_browser_enabled, remember_browser_lifetime_days",
 	mysql: "id, created_at, updated_at, app_name, issuer, password_policy, " +
 		"self_registration_enabled, self_registration_requires_email_verification, " +
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
@@ -36,7 +36,7 @@ var settingsColumns = columnList{
 		"dynamic_client_registration_enabled, pkce_required, " +
 		"implicit_flow_enabled, resource_owner_password_credentials_enabled, " +
 		"audit_logs_in_console_enabled, audit_logs_in_database_enabled, audit_log_retention_days, last_cleanup_at, " +
-		"account_deletion_enabled, default_brand_id",
+		"account_deletion_enabled, default_brand_id, remember_browser_enabled, remember_browser_lifetime_days",
 	postgres: "id, created_at, updated_at, app_name, issuer, password_policy, " +
 		"self_registration_enabled, self_registration_requires_email_verification, " +
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
@@ -49,7 +49,7 @@ var settingsColumns = columnList{
 		"dynamic_client_registration_enabled, pkce_required, " +
 		"implicit_flow_enabled, resource_owner_password_credentials_enabled, " +
 		"audit_logs_in_console_enabled, audit_logs_in_database_enabled, audit_log_retention_days, last_cleanup_at, " +
-		"account_deletion_enabled, default_brand_id",
+		"account_deletion_enabled, default_brand_id, remember_browser_enabled, remember_browser_lifetime_days",
 	mssql: "id, created_at, updated_at, app_name, issuer, password_policy, " +
 		"self_registration_enabled, self_registration_requires_email_verification, " +
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
@@ -62,7 +62,7 @@ var settingsColumns = columnList{
 		"dynamic_client_registration_enabled, pkce_required, " +
 		"implicit_flow_enabled, resource_owner_password_credentials_enabled, " +
 		"audit_logs_in_console_enabled, audit_logs_in_database_enabled, audit_log_retention_days, last_cleanup_at, " +
-		"account_deletion_enabled, default_brand_id",
+		"account_deletion_enabled, default_brand_id, remember_browser_enabled, remember_browser_lifetime_days",
 }
 
 // scanSettings reads one row selected with settingsColumns.
@@ -109,6 +109,8 @@ func scanSettings(row rowScanner, settings *record.Settings) error {
 		&settings.LastCleanupAt,
 		&settings.AccountDeletionEnabled,
 		&settings.DefaultBrandID,
+		&settings.RememberBrowserEnabled,
+		&settings.RememberBrowserLifetimeDays,
 	)
 }
 
@@ -130,9 +132,9 @@ var insertSettings = statement{
 		"dynamic_client_registration_enabled, pkce_required, " +
 		"implicit_flow_enabled, resource_owner_password_credentials_enabled, " +
 		"audit_logs_in_console_enabled, audit_logs_in_database_enabled, audit_log_retention_days, " +
-		"last_cleanup_at, account_deletion_enabled, default_brand_id) VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
+		"last_cleanup_at, account_deletion_enabled, default_brand_id, remember_browser_enabled, remember_browser_lifetime_days) VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
 		"?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
-		"?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		"?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 	mysql: "INSERT INTO settings (created_at, updated_at, app_name, issuer, ui_theme, password_policy, " +
 		"self_registration_enabled, self_registration_requires_email_verification, " +
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
@@ -145,9 +147,9 @@ var insertSettings = statement{
 		"dynamic_client_registration_enabled, pkce_required, " +
 		"implicit_flow_enabled, resource_owner_password_credentials_enabled, " +
 		"audit_logs_in_console_enabled, audit_logs_in_database_enabled, audit_log_retention_days, " +
-		"last_cleanup_at, account_deletion_enabled, default_brand_id) VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
+		"last_cleanup_at, account_deletion_enabled, default_brand_id, remember_browser_enabled, remember_browser_lifetime_days) VALUES (?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
 		"?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
-		"?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		"?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 	postgres: "INSERT INTO settings (created_at, updated_at, app_name, issuer, ui_theme, password_policy, " +
 		"self_registration_enabled, self_registration_requires_email_verification, " +
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
@@ -160,9 +162,9 @@ var insertSettings = statement{
 		"dynamic_client_registration_enabled, pkce_required, " +
 		"implicit_flow_enabled, resource_owner_password_credentials_enabled, " +
 		"audit_logs_in_console_enabled, audit_logs_in_database_enabled, audit_log_retention_days, " +
-		"last_cleanup_at, account_deletion_enabled, default_brand_id) VALUES ($1, $2, $3, $4, '', $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, " +
+		"last_cleanup_at, account_deletion_enabled, default_brand_id, remember_browser_enabled, remember_browser_lifetime_days) VALUES ($1, $2, $3, $4, '', $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, " +
 		"$16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, " +
-		"$32, $33, $34, $35, $36, $37, $38, $39, $40) RETURNING id",
+		"$32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42) RETURNING id",
 	mssql: "INSERT INTO settings (created_at, updated_at, app_name, issuer, ui_theme, password_policy, " +
 		"self_registration_enabled, self_registration_requires_email_verification, " +
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
@@ -175,9 +177,9 @@ var insertSettings = statement{
 		"dynamic_client_registration_enabled, pkce_required, " +
 		"implicit_flow_enabled, resource_owner_password_credentials_enabled, " +
 		"audit_logs_in_console_enabled, audit_logs_in_database_enabled, audit_log_retention_days, " +
-		"last_cleanup_at, account_deletion_enabled, default_brand_id) OUTPUT INSERTED.id VALUES (@p1, @p2, @p3, @p4, '', @p5, @p6, @p7, @p8, @p9, @p10, @p11, @p12, @p13, @p14, @p15, " +
+		"last_cleanup_at, account_deletion_enabled, default_brand_id, remember_browser_enabled, remember_browser_lifetime_days) OUTPUT INSERTED.id VALUES (@p1, @p2, @p3, @p4, '', @p5, @p6, @p7, @p8, @p9, @p10, @p11, @p12, @p13, @p14, @p15, " +
 		"@p16, @p17, @p18, @p19, @p20, @p21, @p22, @p23, @p24, @p25, @p26, @p27, @p28, @p29, @p30, @p31, " +
-		"@p32, @p33, @p34, @p35, @p36, @p37, @p38, @p39, @p40)",
+		"@p32, @p33, @p34, @p35, @p36, @p37, @p38, @p39, @p40, @p41, @p42)",
 }
 
 // insertInitialSettings is the settings row with its id named, written once, by
@@ -195,9 +197,9 @@ var insertInitialSettings = statement{
 		"dynamic_client_registration_enabled, pkce_required, " +
 		"implicit_flow_enabled, resource_owner_password_credentials_enabled, " +
 		"audit_logs_in_console_enabled, audit_logs_in_database_enabled, audit_log_retention_days, " +
-		"last_cleanup_at, account_deletion_enabled, default_brand_id) VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
+		"last_cleanup_at, account_deletion_enabled, default_brand_id, remember_browser_enabled, remember_browser_lifetime_days) VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
 		"?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
-		"?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		"?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 	mysql: "INSERT INTO settings (id, created_at, updated_at, app_name, issuer, ui_theme, password_policy, " +
 		"self_registration_enabled, self_registration_requires_email_verification, " +
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
@@ -210,9 +212,9 @@ var insertInitialSettings = statement{
 		"dynamic_client_registration_enabled, pkce_required, " +
 		"implicit_flow_enabled, resource_owner_password_credentials_enabled, " +
 		"audit_logs_in_console_enabled, audit_logs_in_database_enabled, audit_log_retention_days, " +
-		"last_cleanup_at, account_deletion_enabled, default_brand_id) VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
+		"last_cleanup_at, account_deletion_enabled, default_brand_id, remember_browser_enabled, remember_browser_lifetime_days) VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
 		"?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
-		"?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		"?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 	postgres: "INSERT INTO settings (id, created_at, updated_at, app_name, issuer, ui_theme, password_policy, " +
 		"self_registration_enabled, self_registration_requires_email_verification, " +
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
@@ -225,9 +227,9 @@ var insertInitialSettings = statement{
 		"dynamic_client_registration_enabled, pkce_required, " +
 		"implicit_flow_enabled, resource_owner_password_credentials_enabled, " +
 		"audit_logs_in_console_enabled, audit_logs_in_database_enabled, audit_log_retention_days, " +
-		"last_cleanup_at, account_deletion_enabled, default_brand_id) VALUES ($1, $2, $3, $4, $5, '', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, " +
+		"last_cleanup_at, account_deletion_enabled, default_brand_id, remember_browser_enabled, remember_browser_lifetime_days) VALUES ($1, $2, $3, $4, $5, '', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, " +
 		"$16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, " +
-		"$32, $33, $34, $35, $36, $37, $38, $39, $40, $41)",
+		"$32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43)",
 	mssql: "INSERT INTO settings (id, created_at, updated_at, app_name, issuer, ui_theme, password_policy, " +
 		"self_registration_enabled, self_registration_requires_email_verification, " +
 		"token_expiration_in_seconds, refresh_token_offline_idle_timeout_in_seconds, " +
@@ -240,9 +242,9 @@ var insertInitialSettings = statement{
 		"dynamic_client_registration_enabled, pkce_required, " +
 		"implicit_flow_enabled, resource_owner_password_credentials_enabled, " +
 		"audit_logs_in_console_enabled, audit_logs_in_database_enabled, audit_log_retention_days, " +
-		"last_cleanup_at, account_deletion_enabled, default_brand_id) VALUES (@p1, @p2, @p3, @p4, @p5, '', @p6, @p7, @p8, @p9, @p10, @p11, @p12, @p13, @p14, @p15, " +
+		"last_cleanup_at, account_deletion_enabled, default_brand_id, remember_browser_enabled, remember_browser_lifetime_days) VALUES (@p1, @p2, @p3, @p4, @p5, '', @p6, @p7, @p8, @p9, @p10, @p11, @p12, @p13, @p14, @p15, " +
 		"@p16, @p17, @p18, @p19, @p20, @p21, @p22, @p23, @p24, @p25, @p26, @p27, @p28, @p29, @p30, @p31, " +
-		"@p32, @p33, @p34, @p35, @p36, @p37, @p38, @p39, @p40, @p41)",
+		"@p32, @p33, @p34, @p35, @p36, @p37, @p38, @p39, @p40, @p41, @p42, @p43)",
 }
 
 // updateSettings writes the whole row but created_at, aes_encryption_key, last_cleanup_at and
@@ -261,7 +263,8 @@ var updateSettings = statement{
 		"turnstile_site_key = ?, turnstile_secret_key_encrypted = ?, " +
 		"dynamic_client_registration_enabled = ?, pkce_required = ?, implicit_flow_enabled = ?, " +
 		"resource_owner_password_credentials_enabled = ?, audit_logs_in_console_enabled = ?, " +
-		"audit_logs_in_database_enabled = ?, audit_log_retention_days = ?, account_deletion_enabled = ? WHERE id = ?",
+		"audit_logs_in_database_enabled = ?, audit_log_retention_days = ?, account_deletion_enabled = ?, " +
+		"remember_browser_enabled = ?, remember_browser_lifetime_days = ? WHERE id = ?",
 	mysql: "UPDATE settings SET updated_at = ?, app_name = ?, issuer = ?, " +
 		"password_policy = ?, self_registration_enabled = ?, " +
 		"self_registration_requires_email_verification = ?, token_expiration_in_seconds = ?, " +
@@ -275,7 +278,8 @@ var updateSettings = statement{
 		"turnstile_site_key = ?, turnstile_secret_key_encrypted = ?, " +
 		"dynamic_client_registration_enabled = ?, pkce_required = ?, implicit_flow_enabled = ?, " +
 		"resource_owner_password_credentials_enabled = ?, audit_logs_in_console_enabled = ?, " +
-		"audit_logs_in_database_enabled = ?, audit_log_retention_days = ?, account_deletion_enabled = ? WHERE id = ?",
+		"audit_logs_in_database_enabled = ?, audit_log_retention_days = ?, account_deletion_enabled = ?, " +
+		"remember_browser_enabled = ?, remember_browser_lifetime_days = ? WHERE id = ?",
 	postgres: "UPDATE settings SET updated_at = $1, app_name = $2, issuer = $3, " +
 		"password_policy = $4, self_registration_enabled = $5, " +
 		"self_registration_requires_email_verification = $6, token_expiration_in_seconds = $7, " +
@@ -290,8 +294,9 @@ var updateSettings = statement{
 		"turnstile_enabled = $26, turnstile_site_key = $27, turnstile_secret_key_encrypted = $28, " +
 		"dynamic_client_registration_enabled = $29, pkce_required = $30, implicit_flow_enabled = $31, " +
 		"resource_owner_password_credentials_enabled = $32, audit_logs_in_console_enabled = $33, " +
-		"audit_logs_in_database_enabled = $34, audit_log_retention_days = $35, account_deletion_enabled = $36 " +
-		"WHERE id = $37",
+		"audit_logs_in_database_enabled = $34, audit_log_retention_days = $35, account_deletion_enabled = $36, " +
+		"remember_browser_enabled = $37, remember_browser_lifetime_days = $38 " +
+		"WHERE id = $39",
 	mssql: "UPDATE settings SET updated_at = @p1, app_name = @p2, issuer = @p3, " +
 		"password_policy = @p4, self_registration_enabled = @p5, " +
 		"self_registration_requires_email_verification = @p6, token_expiration_in_seconds = @p7, " +
@@ -306,8 +311,9 @@ var updateSettings = statement{
 		"turnstile_enabled = @p26, turnstile_site_key = @p27, turnstile_secret_key_encrypted = @p28, " +
 		"dynamic_client_registration_enabled = @p29, pkce_required = @p30, implicit_flow_enabled = @p31, " +
 		"resource_owner_password_credentials_enabled = @p32, audit_logs_in_console_enabled = @p33, " +
-		"audit_logs_in_database_enabled = @p34, audit_log_retention_days = @p35, account_deletion_enabled = @p36 " +
-		"WHERE id = @p37",
+		"audit_logs_in_database_enabled = @p34, audit_log_retention_days = @p35, account_deletion_enabled = @p36, " +
+		"remember_browser_enabled = @p37, remember_browser_lifetime_days = @p38 " +
+		"WHERE id = @p39",
 }
 
 var selectSettingsByID = statement{
@@ -362,7 +368,8 @@ func (d *Database) CreateSettings(ctx context.Context, tx *sql.Tx, settings *rec
 		settings.DynamicClientRegistrationEnabled, settings.PKCERequired, settings.ImplicitFlowEnabled,
 		settings.ResourceOwnerPasswordCredentialsEnabled, settings.AuditLogsInConsoleEnabled,
 		settings.AuditLogsInDatabaseEnabled, settings.AuditLogRetentionDays, settings.LastCleanupAt,
-		settings.AccountDeletionEnabled, settings.DefaultBrandID)
+		settings.AccountDeletionEnabled, settings.DefaultBrandID,
+		settings.RememberBrowserEnabled, settings.RememberBrowserLifetimeDays)
 	if err != nil {
 		settings.CreatedAt = originalCreatedAt
 		settings.UpdatedAt = originalUpdatedAt
@@ -434,7 +441,8 @@ func (d *Database) CreateInitialSettings(ctx context.Context, tx *sql.Tx, settin
 		settings.DynamicClientRegistrationEnabled, settings.PKCERequired, settings.ImplicitFlowEnabled,
 		settings.ResourceOwnerPasswordCredentialsEnabled, settings.AuditLogsInConsoleEnabled,
 		settings.AuditLogsInDatabaseEnabled, settings.AuditLogRetentionDays, settings.LastCleanupAt,
-		settings.AccountDeletionEnabled, settings.DefaultBrandID); err != nil {
+		settings.AccountDeletionEnabled, settings.DefaultBrandID,
+		settings.RememberBrowserEnabled, settings.RememberBrowserLifetimeDays); err != nil {
 		restore()
 		return d.wrapSQLError(err, "unable to insert the initial settings")
 	}
@@ -473,6 +481,7 @@ func (d *Database) UpdateSettings(ctx context.Context, tx *sql.Tx, settings *rec
 		settings.DynamicClientRegistrationEnabled, settings.PKCERequired, settings.ImplicitFlowEnabled,
 		settings.ResourceOwnerPasswordCredentialsEnabled, settings.AuditLogsInConsoleEnabled,
 		settings.AuditLogsInDatabaseEnabled, settings.AuditLogRetentionDays, settings.AccountDeletionEnabled,
+		settings.RememberBrowserEnabled, settings.RememberBrowserLifetimeDays,
 		settings.ID)
 	if err != nil {
 		settings.UpdatedAt = originalUpdatedAt

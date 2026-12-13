@@ -3022,6 +3022,9 @@
 "handler.settings_sessions.keep_signed_in_idle_timeout_above_max_lifetime" = "保持登录时的空闲超时不能长于保持登录时的最长有效期。"
 "handler.settings_sessions.keep_signed_in_idle_timeout_below_regular" = "保持登录时的空闲超时不能短于空闲超时。"
 "handler.settings_sessions.keep_signed_in_max_lifetime_below_regular" = "保持登录时的最长有效期不能短于最长有效期。"
+"handler.settings_remember_browser.enabled_required" = "请选择是否允许记住浏览器。"
+"handler.settings_remember_browser.lifetime_days_required" = "请输入记住浏览器的天数。"
+"handler.settings_remember_browser.lifetime_days_out_of_range" = "记住浏览器的有效天数必须介于{{.min}}到{{.max}}天之间。"
 
 "handler.settings_tokens.token_expiration_not_positive" = "Token 有效期必须大于零。"
 "handler.settings_tokens.token_expiration_too_large" = "Token 有效期不能超过{{.max}}秒。"

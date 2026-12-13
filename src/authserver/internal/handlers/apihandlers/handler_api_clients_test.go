@@ -1142,6 +1142,7 @@ func TestHandleClientAuthenticationPut_PreservesUnownedLockedFields(t *testing.T
 			ShowDescription:                         false,
 			ShowWebsiteURL:                          false,
 			DefaultACRLevel:                         record.ACRLevel1,
+			AllowRememberedBrowser:                  false,
 			AuthorizationCodeEnabled:                true,
 			ClientCredentialsEnabled:                false,
 			PKCERequired:                            boolPtr(true),
@@ -1201,6 +1202,7 @@ func TestHandleClientAuthenticationPut_PreservesUnownedLockedFields(t *testing.T
 			ShowDescription:                         true,
 			ShowWebsiteURL:                          true,
 			DefaultACRLevel:                         record.ACRLevel2Mandatory,
+			AllowRememberedBrowser:                  true,
 			AuthorizationCodeEnabled:                false,
 			ClientCredentialsEnabled:                true,
 			PKCERequired:                            boolPtr(false),
@@ -1269,6 +1271,7 @@ func TestHandleClientAuthenticationPut_PreservesUnownedLockedFields(t *testing.T
 		assert.True(t, written.ShowDescription)
 		assert.True(t, written.ShowWebsiteURL)
 		assert.Equal(t, record.ACRLevel2Mandatory, written.DefaultACRLevel)
+		assert.True(t, written.AllowRememberedBrowser, "authentication save must preserve the locked row's allowRememberedBrowser")
 		assert.False(t, written.AuthorizationCodeEnabled)
 		require.NotNil(t, written.ImplicitGrantEnabled)
 		assert.True(t, *written.ImplicitGrantEnabled)
@@ -1447,6 +1450,7 @@ func TestHandleClientAuthenticationPut_PreservesUnownedLockedFields(t *testing.T
 			ShowDescription:                         true,
 			ShowWebsiteURL:                          true,
 			DefaultACRLevel:                         record.ACRLevel2Mandatory,
+			AllowRememberedBrowser:                  true,
 			AuthorizationCodeEnabled:                false,
 			ClientCredentialsEnabled:                true,
 			PKCERequired:                            boolPtr(false),
@@ -1509,6 +1513,7 @@ func TestHandleClientAuthenticationPut_PreservesUnownedLockedFields(t *testing.T
 		assert.True(t, written.ShowDescription)
 		assert.True(t, written.ShowWebsiteURL)
 		assert.Equal(t, record.ACRLevel2Mandatory, written.DefaultACRLevel)
+		assert.True(t, written.AllowRememberedBrowser, "authentication save must preserve the locked row's allowRememberedBrowser")
 		assert.False(t, written.AuthorizationCodeEnabled)
 		assert.True(t, written.ClientCredentialsEnabled)
 		require.NotNil(t, written.PKCERequired)
@@ -1807,6 +1812,7 @@ func TestClientSectionSaves_PreserveUnownedLockedFields(t *testing.T) {
 			ShowDescription:                         true,
 			ShowWebsiteURL:                          true,
 			DefaultACRLevel:                         record.ACRLevel1,
+			AllowRememberedBrowser:                  false,
 			AuthorizationCodeEnabled:                true,
 			ClientCredentialsEnabled:                true,
 			PKCERequired:                            boolPtr(false),
@@ -1843,6 +1849,7 @@ func TestClientSectionSaves_PreserveUnownedLockedFields(t *testing.T) {
 			ShowDescription:                         true,
 			ShowWebsiteURL:                          true,
 			DefaultACRLevel:                         record.ACRLevel2Optional,
+			AllowRememberedBrowser:                  true,
 			AuthorizationCodeEnabled:                true,
 			ClientCredentialsEnabled:                false,
 			PKCERequired:                            nil,
@@ -1913,6 +1920,7 @@ func TestClientSectionSaves_PreserveUnownedLockedFields(t *testing.T) {
 		assert.False(t, written.ShowDescription)
 		assert.False(t, written.ShowWebsiteURL)
 		assert.Equal(t, record.ACRLevel2Mandatory, written.DefaultACRLevel)
+		assert.True(t, written.AllowRememberedBrowser, "omitted allowRememberedBrowser must preserve the locked row's value")
 
 		// Unowned flows, tokens and authentication preserved from the locked row.
 		assert.Equal(t, []byte("locked-secret"), written.ClientSecretEncrypted)
@@ -1952,6 +1960,11 @@ func TestClientSectionSaves_PreserveUnownedLockedFields(t *testing.T) {
 		assert.True(t, resp.Client.BackchannelLogoutSessionRequired)
 		assert.True(t, resp.Client.AdministrativeScopesAllowed)
 		assert.Equal(t, "client_secret_basic", resp.Client.TokenEndpointAuthMethod)
+		var rawResp struct {
+			Client map[string]any `json:"client"`
+		}
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &rawResp))
+		assert.Equal(t, true, rawResp.Client["allowRememberedBrowser"])
 		database.AssertExpectations(t)
 	})
 
@@ -1972,6 +1985,7 @@ func TestClientSectionSaves_PreserveUnownedLockedFields(t *testing.T) {
 			Enabled:                                 true,
 			ConsentRequired:                         false,
 			DefaultACRLevel:                         record.ACRLevel1,
+			AllowRememberedBrowser:                  false,
 			AuthorizationCodeEnabled:                true,
 			ClientCredentialsEnabled:                true,
 			PKCERequired:                            boolPtr(true),
@@ -2003,6 +2017,7 @@ func TestClientSectionSaves_PreserveUnownedLockedFields(t *testing.T) {
 			ShowDescription:                         true,
 			ShowWebsiteURL:                          true,
 			DefaultACRLevel:                         record.ACRLevel2Mandatory,
+			AllowRememberedBrowser:                  true,
 			AuthorizationCodeEnabled:                true,
 			ClientCredentialsEnabled:                true,
 			PKCERequired:                            boolPtr(true),
@@ -2072,6 +2087,7 @@ func TestClientSectionSaves_PreserveUnownedLockedFields(t *testing.T) {
 		assert.True(t, written.ShowDescription)
 		assert.True(t, written.ShowWebsiteURL)
 		assert.Equal(t, record.ACRLevel2Mandatory, written.DefaultACRLevel)
+		assert.True(t, written.AllowRememberedBrowser, "oauth2 flows save must preserve the locked row's allowRememberedBrowser")
 		assert.Equal(t, 600, written.TokenExpirationInSeconds)
 		assert.Equal(t, 3600, written.RefreshTokenOfflineIdleTimeoutInSeconds)
 		assert.Equal(t, 86400, written.RefreshTokenOfflineMaxLifetimeInSeconds)
@@ -2096,6 +2112,11 @@ func TestClientSectionSaves_PreserveUnownedLockedFields(t *testing.T) {
 		assert.Equal(t, "https://locked.example/bcl", resp.Client.BackchannelLogoutURI)
 		assert.True(t, resp.Client.BackchannelLogoutSessionRequired)
 		assert.True(t, resp.Client.AdministrativeScopesAllowed)
+		var rawResp struct {
+			Client map[string]any `json:"client"`
+		}
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &rawResp))
+		assert.Equal(t, true, rawResp.Client["allowRememberedBrowser"])
 		database.AssertExpectations(t)
 	})
 
@@ -2139,6 +2160,7 @@ func TestClientSectionSaves_PreserveUnownedLockedFields(t *testing.T) {
 			RememberConsent:                         true,
 			ShowLogo:                                true,
 			DefaultACRLevel:                         record.ACRLevel2Mandatory,
+			AllowRememberedBrowser:                  true,
 			AuthorizationCodeEnabled:                true,
 			ClientCredentialsEnabled:                false,
 			PKCERequired:                            nil,
@@ -2202,6 +2224,7 @@ func TestClientSectionSaves_PreserveUnownedLockedFields(t *testing.T) {
 		assert.True(t, written.ConsentRequired)
 		assert.True(t, written.ShowLogo)
 		assert.Equal(t, record.ACRLevel2Mandatory, written.DefaultACRLevel)
+		assert.True(t, written.AllowRememberedBrowser, "tokens save must preserve the locked row's allowRememberedBrowser")
 		assert.True(t, written.AuthorizationCodeEnabled)
 		assert.False(t, written.ClientCredentialsEnabled)
 		assert.Nil(t, written.PKCERequired)
@@ -2228,6 +2251,11 @@ func TestClientSectionSaves_PreserveUnownedLockedFields(t *testing.T) {
 		assert.True(t, resp.Client.DPoPBoundAccessTokens)
 		assert.Equal(t, "https://locked.example/bcl", resp.Client.BackchannelLogoutURI)
 		assert.True(t, resp.Client.BackchannelLogoutSessionRequired)
+		var rawResp struct {
+			Client map[string]any `json:"client"`
+		}
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &rawResp))
+		assert.Equal(t, true, rawResp.Client["allowRememberedBrowser"])
 		database.AssertExpectations(t)
 	})
 }
@@ -4067,9 +4095,9 @@ func TestHandleClientRedirectURIsPut_StoredPortOnlyURIResolvedByRemovalOrReplace
 }
 
 // TestHandleClientGet_IncludesGlobalSettings pins GET /api/v1/admin/clients/{id}'s globalSettings
-// object beside client (#1131 decision 7, assumption 6). Distinct positive integers tell the three
-// durations apart, and the three cases give each of the five flags a unique boolean pattern taking
-// both values, so any swapped or hardcoded field fails.
+// object beside client (#1131 decision 7, assumption 6; #1168 decision 4). Distinct positive
+// integers tell the three durations apart, and the three cases give each of the six flags a unique
+// boolean pattern taking both values, so any swapped or hardcoded field fails.
 func TestHandleClientGet_IncludesGlobalSettings(t *testing.T) {
 	t.Parallel()
 
@@ -4082,6 +4110,7 @@ func TestHandleClientGet_IncludesGlobalSettings(t *testing.T) {
 		RefreshTokenOfflineMaxLifetimeInSeconds int  `json:"refreshTokenOfflineMaxLifetimeInSeconds"`
 		IncludeOpenIDConnectClaimsInAccessToken bool `json:"includeOpenIDConnectClaimsInAccessToken"`
 		IncludeOpenIDConnectClaimsInIDToken     bool `json:"includeOpenIDConnectClaimsInIdToken"`
+		RememberBrowserEnabled                  bool `json:"rememberBrowserEnabled"`
 	}
 
 	wantKeys := []string{
@@ -4091,6 +4120,7 @@ func TestHandleClientGet_IncludesGlobalSettings(t *testing.T) {
 		"pkceRequired",
 		"refreshTokenOfflineIdleTimeoutInSeconds",
 		"refreshTokenOfflineMaxLifetimeInSeconds",
+		"rememberBrowserEnabled",
 		"resourceOwnerPasswordCredentialsEnabled",
 		"tokenExpirationInSeconds",
 	}
@@ -4101,7 +4131,7 @@ func TestHandleClientGet_IncludesGlobalSettings(t *testing.T) {
 		want     wireGlobalSettings
 	}{
 		{
-			name: "pkce and access-token claims on",
+			name: "pkce, access-token claims and remember browser on",
 			settings: &record.Settings{
 				PKCERequired:                            true,
 				ImplicitFlowEnabled:                     false,
@@ -4111,6 +4141,7 @@ func TestHandleClientGet_IncludesGlobalSettings(t *testing.T) {
 				RefreshTokenOfflineMaxLifetimeInSeconds: 86400,
 				IncludeOpenIDConnectClaimsInAccessToken: true,
 				IncludeOpenIDConnectClaimsInIDToken:     false,
+				RememberBrowserEnabled:                  true,
 			},
 			want: wireGlobalSettings{
 				PKCERequired:                            true,
@@ -4121,10 +4152,11 @@ func TestHandleClientGet_IncludesGlobalSettings(t *testing.T) {
 				RefreshTokenOfflineMaxLifetimeInSeconds: 86400,
 				IncludeOpenIDConnectClaimsInAccessToken: true,
 				IncludeOpenIDConnectClaimsInIDToken:     false,
+				RememberBrowserEnabled:                  true,
 			},
 		},
 		{
-			name: "implicit and both OIDC claims on",
+			name: "implicit and both OIDC claims on, remember browser off",
 			settings: &record.Settings{
 				PKCERequired:                            false,
 				ImplicitFlowEnabled:                     true,
@@ -4134,6 +4166,7 @@ func TestHandleClientGet_IncludesGlobalSettings(t *testing.T) {
 				RefreshTokenOfflineMaxLifetimeInSeconds: 172800,
 				IncludeOpenIDConnectClaimsInAccessToken: true,
 				IncludeOpenIDConnectClaimsInIDToken:     true,
+				RememberBrowserEnabled:                  false,
 			},
 			want: wireGlobalSettings{
 				PKCERequired:                            false,
@@ -4144,10 +4177,11 @@ func TestHandleClientGet_IncludesGlobalSettings(t *testing.T) {
 				RefreshTokenOfflineMaxLifetimeInSeconds: 172800,
 				IncludeOpenIDConnectClaimsInAccessToken: true,
 				IncludeOpenIDConnectClaimsInIDToken:     true,
+				RememberBrowserEnabled:                  false,
 			},
 		},
 		{
-			name: "ROPC and ID-token claims on",
+			name: "ROPC, ID-token claims and remember browser on",
 			settings: &record.Settings{
 				PKCERequired:                            false,
 				ImplicitFlowEnabled:                     false,
@@ -4157,6 +4191,7 @@ func TestHandleClientGet_IncludesGlobalSettings(t *testing.T) {
 				RefreshTokenOfflineMaxLifetimeInSeconds: 604800,
 				IncludeOpenIDConnectClaimsInAccessToken: false,
 				IncludeOpenIDConnectClaimsInIDToken:     true,
+				RememberBrowserEnabled:                  true,
 			},
 			want: wireGlobalSettings{
 				PKCERequired:                            false,
@@ -4167,6 +4202,7 @@ func TestHandleClientGet_IncludesGlobalSettings(t *testing.T) {
 				RefreshTokenOfflineMaxLifetimeInSeconds: 604800,
 				IncludeOpenIDConnectClaimsInAccessToken: false,
 				IncludeOpenIDConnectClaimsInIDToken:     true,
+				RememberBrowserEnabled:                  true,
 			},
 		},
 	}

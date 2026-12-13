@@ -298,7 +298,7 @@ func (s *Server) initRoutes(branches appBranches) {
 		// A POST is parked and answered with a 303 to a GET, which runs the ceremony from it: the
 		// POST arrives cross-site without the Lax session cookie and must not touch the browser's
 		// own session (#246).
-		r.With(rateLimiter.LimitAuthorize).Get("/authorize", handlers.HandleAuthorizeGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, authflow.NewAuthorization(s.database, userSessionManager, authorizeValidator, tokenParser, clientErrorResponder, auditLogger, authflow.NewSilentAuthentication(s.database, userSessionManager, permissionChecker, auditLogger, legalDocuments))))
+		r.With(rateLimiter.LimitAuthorize).Get("/authorize", handlers.HandleAuthorizeGet(ceremonyBoundary, clientErrorResponder, httpHelper, ceremonyStore, authflow.NewAuthorization(s.database, userSessionManager, authorizeValidator, tokenParser, clientErrorResponder, auditLogger, authflow.NewSilentAuthentication(s.database, userSessionManager, permissionChecker, auditLogger, legalDocuments), s.cfg.AuthServer.IsCookieSecure())))
 		r.With(rateLimiter.LimitAuthorize).Post("/authorize", handlers.HandleAuthorizePost(httpHelper, authflow.NewAuthorizationParking(authorizeValidator, s.database), baseURL))
 		// The sign-in's steps are drawn in the brand of the client of the sign-in a request names,
 		// which the browser holds, from ahead of every guard and limiter on them, so a refusal those
@@ -627,6 +627,12 @@ func (s *Server) initRoutes(branches appBranches) {
 		admin.route(http.MethodPut, "/settings/sessions", abilities.SettingsWrite,
 			noCeiling("changes posture and gives the caller no authority it lacks (#402 decision 7)"),
 			apihandlers.HandleSettingsSessionsPut(s.database, auditLogger))
+
+		// Settings - Remember browser
+		admin.read("/settings/remember-browser", abilities.SettingsRead, apihandlers.HandleSettingsRememberBrowserGet())
+		admin.route(http.MethodPut, "/settings/remember-browser", abilities.SettingsWrite,
+			noCeiling("changes posture and gives the caller no authority it lacks (#402 decision 7)"),
+			apihandlers.HandleSettingsRememberBrowserPut(s.database, auditLogger))
 
 		// Brands (#810): the looks the pages are drawn in, the default among them.
 		// What a brand says — its footer links, support contact and custom CSS — is reserved to
