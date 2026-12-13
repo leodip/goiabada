@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/leodip/goiabada/authserver/internal/accountvalidation"
+	"github.com/leodip/goiabada/authserver/internal/clientauth"
 	"github.com/leodip/goiabada/authserver/internal/encryption"
 	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
@@ -112,6 +113,19 @@ func (r *runner) seed(ctx context.Context, bootstrapFile string) error {
 	adminPassword := r.cfg.AdminPassword
 	if err := checkAdminPassword(adminPassword, adminEmail, appName); err != nil {
 		return err
+	}
+
+	// The admin console's client secret is held to the rule the Admin API's client authentication
+	// save and the recover action already apply (#952, #1033), so a hand-configured deployment
+	// cannot seed a secret the token endpoint's deliberately unlimited client authentication would
+	// let an attacker guess (#707). A generated secret is this package's own sixty characters, so
+	// only one configured from the environment is checked. Checked here, before any key is
+	// generated or row written, as the password is, so a refused secret leaves the database empty
+	// for the next start with the variable fixed.
+	if r.cfg.OAuthClientSecret != "" {
+		if err := checkAdminConsoleClientSecret(r.cfg.OAuthClientSecret); err != nil {
+			return err
+		}
 	}
 
 	// Generate session keys for both auth server and admin console
@@ -572,6 +586,19 @@ func checkAppName(appName string) error {
 func checkAdminPassword(password, adminEmail, appName string) error {
 	if err := adminpassword.Check(password, adminEmail, appName); err != nil {
 		return errs.Wrap(err, "GOIABADA_ADMIN_PASSWORD cannot be the first administrator's password")
+	}
+	return nil
+}
+
+// checkAdminConsoleClientSecret refuses a GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET the client
+// secret rule would refuse, naming the variable an operator reading the startup log has only. The
+// seed used to store whatever non-empty value the variable held, while the Admin API's client
+// authentication save and the recover action already applied clientauth.ValidateSecret (#952,
+// #1033). The token endpoint's client authentication is deliberately unlimited, on the argument
+// that every secret is sixty random characters (#707), which a hand-configured short one is not.
+func checkAdminConsoleClientSecret(secret string) error {
+	if err := clientauth.ValidateSecret(secret); err != nil {
+		return errs.Wrap(err, "GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET cannot be the admin console's client secret")
 	}
 	return nil
 }

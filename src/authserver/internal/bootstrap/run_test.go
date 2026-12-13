@@ -100,6 +100,35 @@ func TestRun_RefusesAnOverlongAdminPasswordBeforeAnyWrite(t *testing.T) {
 	assert.Empty(t, entries, "refused before the bootstrap file is staged, so nothing is left to clean up")
 }
 
+// TestRun_RefusesAnUnusableClientSecretBeforeAnyWrite: a configured admin console client secret
+// the shared client secret rule refuses (#952) is refused before any key is generated or row
+// written, so a deployment never seeds a secret the token endpoint's unlimited client
+// authentication would take a guess at (#707). The mock holds only the emptiness check, so a write
+// the seed reached would panic the test. Before this, first start stored whatever non-empty value
+// the variable held, while the Admin API and recover already refused the same value.
+func TestRun_RefusesAnUnusableClientSecretBeforeAnyWrite(t *testing.T) {
+	for name, secret := range map[string]string{
+		"too short":         "too-short",
+		"invalid character": strings.Repeat("a", 59) + " ",
+	} {
+		t.Run(name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			database.On("IsEmpty", mock.Anything).Return(true, nil).Once()
+
+			outcome, err := Run(context.Background(), database, testDataCipher, Config{
+				AdminEmail:        "admin@example.com",
+				AdminPassword:     "SeedTest_p4ssword!",
+				OAuthClientSecret: secret,
+			})
+
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "unable to seed the database")
+			assert.Contains(t, err.Error(), "GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET")
+			assert.Equal(t, Refused, outcome)
+		})
+	}
+}
+
 // The production key size and the production rename, which the tests below replace: a runner built
 // any other way than through newRunner does not reach production.
 func TestNewRunner_ProductionDefaults(t *testing.T) {
