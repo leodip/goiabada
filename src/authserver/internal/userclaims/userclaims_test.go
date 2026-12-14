@@ -95,6 +95,7 @@ func TestAddOpenIDConnectClaims(t *testing.T) {
 			name: "Minimal scope",
 			user: &record.User{
 				Email:     "minimal@example.com",
+				Locale:    "sw-CD",
 				UpdatedAt: sql.NullTime{Time: now.Add(-1 * time.Hour), Valid: true},
 			},
 			scopes:   []string{"openid"},

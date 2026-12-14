@@ -43,15 +43,9 @@ func localeOwnName(id, englishName string) string {
 }
 
 // nativeLocaleName returns the endonym for a locale id: the language's name
-// written in that language, from CLDR (golang.org/x/text/language/display).
-//
-// display.Self renders a specialized endonym for some tags ("American
-// English", "português europeu", "español latinoamericano", "简体中文");
-// for those we take it as-is. For the common case where Self yields only
-// the base-language name ("português" for pt-BR), we append the region
-// endonym in the native language ("português (Brasil)") — but only when
-// the region was explicit in the id, not inferred (so bare "pt" stays
-// "português"). Returns "" when the id is unparseable or CLDR is silent.
+// written in that language. It delegates to cldrNativeLocaleName except for
+// sw-CD, whose pinned CLDR 32 display name is overridden below. Returns ""
+// when the id is unparseable or CLDR is silent.
 func nativeLocaleName(id string) string {
 	// The pinned CLDR 32 display tables in golang.org/x/text render sw-CD as "Kingwana", which
 	// names Congo Swahili / northern varieties rather than Swahili in DR Congo generally, and its
@@ -64,6 +58,16 @@ func nativeLocaleName(id string) string {
 	return cldrNativeLocaleName(id)
 }
 
+// cldrNativeLocaleName returns the unmodified CLDR endonym for a locale id
+// from golang.org/x/text/language/display.
+//
+// display.Self renders a specialized endonym for some tags ("American
+// English", "português europeu", "español latinoamericano", "简体中文");
+// for those we take it as-is. For the common case where Self yields only
+// the base-language name ("português" for pt-BR), we append the region
+// endonym in the native language ("português (Brasil)") — but only when
+// the region was explicit in the id, not inferred (so bare "pt" stays
+// "português"). Returns "" when the id is unparseable or CLDR is silent.
 func cldrNativeLocaleName(id string) string {
 	tag, err := language.Parse(id)
 	if err != nil {
