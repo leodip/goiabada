@@ -202,7 +202,7 @@ Atenciosamente,
 			Body: "Habari {{name}},\n\n" +
 				"Huu ni msimbo wako wa uthibitishaji wa barua pepe:\n\n" +
 				"{{code}}\n\n" +
-				"Msimbo huu utakoma kufanya kazi baada ya muda wa {{expiry}}.\n\n" +
+				"Muda wa kutumia msimbo huu utaisha ndani ya {{expiry}}.\n\n" +
 				"Unaweza kuingiza msimbo wako hapa: {{link}}\n\n" +
 				"Kwa heshima,\n{{app_name}}",
 		},

@@ -103,7 +103,7 @@ func TestActivationLink_InEachLanguage(t *testing.T) {
 			"Срок действия ссылки истечет через 10 минут. Если ссылка не открывается, скопируйте ее и вставьте в адресную строку браузера."},
 		{"sw", "Wezesha akaunti yako", "Wezesha akaunti", "Habari,",
 			"Ili kukamilisha kufungua akaunti yako ya Acme Portal, bofya kiungo kilicho hapa chini na uchague nenosiri:",
-			"Kiungo hiki kitakoma kufanya kazi baada ya muda wa dakika 10. Ikiwa unapata shida kukibofya, kinakili na ukibandike kwenye kivinjari chako cha wavuti."},
+			"Muda wa kutumia kiungo hiki utaisha ndani ya dakika 10. Ikiwa unapata shida kukibofya, kinakili na ukibandike kwenye kivinjari chako cha wavuti."},
 		// Korean opens "안녕하세요." where English opens "Hello," (#664 decision 3).
 		{"ko", "계정을 활성화하세요", "계정 활성화", "안녕하세요.",
 			"Acme Portal 계정 만들기를 완료하려면 아래 링크를 클릭하고 비밀번호를 설정하세요.",
@@ -321,7 +321,7 @@ func TestVerificationCode_InEachLanguage(t *testing.T) {
 		{"ru", "Подтверждение адреса электронной почты — код 482915", "Здравствуйте, Ana!", "Ваш код подтверждения адреса электронной почты:",
 			"Срок действия кода истечет через 10 минут.", "Ввести код можно здесь: "},
 		{"sw", "Uthibitishaji wa barua pepe - msimbo 482915", "Habari Ana,", "Huu ni msimbo wako wa uthibitishaji wa barua pepe:",
-			"Msimbo huu utakoma kufanya kazi baada ya muda wa dakika 10.", "Unaweza kuingiza msimbo wako hapa: "},
+			"Muda wa kutumia msimbo huu utaisha ndani ya dakika 10.", "Unaweza kuingiza msimbo wako hapa: "},
 		{"ko", "이메일 주소 확인 - 코드 482915", "Ana 님, 안녕하세요.", "이메일 주소 확인 코드는 다음과 같습니다.",
 			"이 코드는 10분 후에 만료됩니다.", "여기에서 코드를 입력할 수 있습니다: "},
 		{"hi", "ईमेल पते की पुष्टि - कोड 482915", "नमस्ते Ana,", "यह आपके ईमेल पते का पुष्टि कोड है:",

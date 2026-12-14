@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -113,8 +114,9 @@ func TestSwahili_TheRecipientReadsSwahili(t *testing.T) {
 }
 
 // Generic admin nouns use Swahili's own words (mteja/wateja and tokeni), introspection and the
-// audit log keep distinct names, and the three kinds of code stay distinct on pages (#1182
-// decision 3).
+// audit log keep distinct names, the three kinds of code stay distinct on pages, and the reviewed
+// expiry, one-time code, protocol and introspection wording holds across affected messages (#1182
+// decision 3, #1194).
 func TestSwahili_TerminologyAndDistinctConcepts(t *testing.T) {
 	ctx := WithLocale(context.Background(), true, "sw-KE", "en")
 
@@ -126,23 +128,75 @@ func TestSwahili_TerminologyAndDistinctConcepts(t *testing.T) {
 	assert.Equal(t, "Hakuna wateja bado.", T(ctx, "adminconsole.admin_clients.list.empty"))
 	assert.Equal(t, "Mteja mpya", T(ctx, "adminconsole.admin_clients.list.create_button"))
 
-	// Distinct introspection and audit log labels.
+	// Distinct introspection and audit log labels, and streamlined introspection opening.
 	introspection := T(ctx, "adminconsole.client_tabs.introspection")
 	auditLog := T(ctx, "adminconsole.admin_menu.audit_log_viewer")
 	assert.Equal(t, "Ukaguzi wa tokeni", introspection)
 	assert.Equal(t, "Kumbukumbu ya ukaguzi", auditLog)
 	assert.NotEqual(t, introspection, auditLog)
+	assert.True(t, strings.HasPrefix(T(ctx, "adminconsole.admin_clients.introspection.lead"),
+		"Rasilimali ambazo mteja huyu anaweza kukagua tokeni zake."))
 
 	// Distinct names for the three kinds of code across pages.
 	oneTime := T(ctx, "auth.otp.code_label")
 	emailVerification := T(ctx, "adminconsole.account.email_verification.field.code")
 	recovery := T(ctx, "adminconsole.account.delete.field.recovery_code")
-	assert.Equal(t, "Msimbo wa matumizi moja", oneTime)
+	assert.Equal(t, "Msimbo wa mara moja", oneTime)
 	assert.Equal(t, "Msimbo wa uthibitishaji wa barua pepe", emailVerification)
 	assert.Equal(t, "Msimbo wa kurejesha akaunti", recovery)
 	assert.NotEqual(t, oneTime, emailVerification)
 	assert.NotEqual(t, oneTime, recovery)
 	assert.NotEqual(t, emailVerification, recovery)
+
+	// Consistent one-time code wording across all 19 affected catalog messages, including singular,
+	// plural and numbered uses.
+	for _, tc := range []struct{ key, want string }{
+		{"auth.otp.code_label", "Msimbo wa mara moja"},
+		{"auth.otp_enrollment.intro", "msimbo wa mara moja"},
+		{"adminconsole.account.sessions.remembered_browsers.lead", "msimbo wa mara moja"},
+		{"adminconsole.account.sessions.remembered_browsers.forget_confirm", "msimbo wa mara moja"},
+		{"adminconsole.account.sessions.remembered_browsers.forget_all_confirm", "msimbo wa mara moja"},
+		{"adminconsole.account.delete.field.otp", "Msimbo wa mara moja"},
+		{"adminconsole.admin_clients.settings.acr_level2_optional", "msimbo wa mara moja"},
+		{"adminconsole.admin_clients.settings.acr_level2_mandatory", "msimbo wa mara moja"},
+		{"adminconsole.admin_clients.settings.remember_browser_blocker.acr_level1", "msimbo wa mara moja"},
+		{"adminconsole.admin_clients.settings.remember_browser_blocker.acr_mandatory", "msimbo wa mara moja"},
+		{"adminconsole.admin_clients.oauth2_flows.ropc_warning", "msimbo wa mara moja"},
+		{"adminconsole.admin_users.authentication.otp_authenticator_disabled", "misimbo 100 ya mara moja isiyo sahihi"},
+		{"adminconsole.admin_users.sessions.remembered_browsers.lead", "msimbo wa mara moja"},
+		{"adminconsole.admin_users.sessions.remembered_browsers.forget_confirm", "msimbo wa mara moja"},
+		{"adminconsole.admin_users.sessions.remembered_browsers.forget_all_confirm", "msimbo wa mara moja"},
+		{"adminconsole.remember_browser.security_warning", "msimbo wa mara moja"},
+		{"adminconsole.admin_settings.remember_browser.lead", "misimbo ya mara moja"},
+		{"adminconsole.admin_settings.remember_browser.stay_signed_in_note", "msimbo wa mara moja"},
+		{"handler.account_deletion.one_second_factor", "msimbo wa mara moja"},
+	} {
+		got := T(ctx, tc.key)
+		assert.Contains(t, got, tc.want, tc.key)
+		assert.NotContains(t, got, "matumizi moja", tc.key)
+	}
+
+	// Revised page expiry clauses framed as elapsed time.
+	assert.Contains(t, T(ctx, "forgot_password.modal_detail"),
+		"Muda wa kutumia kiungo hicho huisha ndani ya dakika 5.")
+	assert.Contains(t, T(ctx, "account.activation_result.expired_body"),
+		"hufanya kazi mara moja, na muda wake huisha ndani ya dakika 5,")
+
+	// Protocol terms kept in English with matching Swahili grammar.
+	assert.Equal(t, "PKCE huzuia authorization code iliyonaswa isitumiwe na mtu mwingine yeyote.",
+		T(ctx, "adminconsole.admin_clients.oauth2_flows.pkce_hint"))
+	assert.Contains(t, T(ctx, "adminconsole.admin_clients.oauth2_flows.pkce_warning_confidential"),
+		"authorization code iliyonaswa inaweza")
+	assert.Contains(t, T(ctx, "adminconsole.admin_settings.general.pkce_warning"),
+		"authorization code iliyonaswa inaweza")
+	assert.Contains(t, T(ctx, "adminconsole.admin_clients.authentication.modal.confidential_to_public"),
+		"Refresh tokens zake na authorization codes zitabatilishwa")
+	assert.Contains(t, T(ctx, "adminconsole.admin_clients.authentication.secret_manage_only"),
+		"client secret ya mteja huyu")
+	assert.Contains(t, T(ctx, "adminconsole.admin_clients.tokens.include_oidc_in_access_tooltip"),
+		"email au profile")
+	assert.Contains(t, T(ctx, "adminconsole.admin_settings.tokens.include_oidc_in_access_token_tooltip"),
+		"email au profile")
 }
 
 // Swahili counted phrases take one for 1 and other for 0 and counts above 1 (#1182 decision 3).

@@ -1695,9 +1695,10 @@ func compileTier1Phrases(phrases []string) []tier1PhraseMatcher {
 	return out
 }
 
-// tier1Phrases is the locked list of OAuth2/OIDC protocol phrases kept in English across all 13
-// translations (#1106 decision 2).
+// tier1Phrases is the locked list of OAuth2/OIDC protocol phrases kept in English across all 14
+// translations (#1106 decision 2, #1194).
 var tier1Phrases = compileTier1Phrases([]string{
+	"authorization code",
 	"authorization code flow",
 	"authorization code with PKCE",
 	"client credentials",
@@ -1964,6 +1965,9 @@ func TestMissingTier1Terms(t *testing.T) {
 			{"German hyphenated plural", "k", "Offline refresh tokens are revoked.", "Offline-Refresh-Tokens werden widerrufen."},
 			{"German hyphenated flow", "k", "Enable the authorization code flow.", "Aktivieren Sie den Authorization-Code-Flow."},
 			{"German Title Case flow with PKCE", "adminconsole.admin_clients.oauth2_flows.auth_code_label", "Authorization code with PKCE", "Authorization Code with PKCE"},
+			{"Swahili bare authorization code", "adminconsole.admin_clients.oauth2_flows.pkce_hint", "PKCE stops an intercepted authorization code from being redeemed by anyone else.", "PKCE huzuia authorization code iliyonaswa isitumiwe na mtu mwingine yeyote."},
+			{"Swahili plural authorization codes", "adminconsole.admin_clients.authentication.modal.confidential_to_public", "Its refresh tokens and authorization codes will be revoked.", "Refresh tokens zake na authorization codes zitabatilishwa."},
+			{"Swahili one-time code stays localizable", "auth.otp.code_label", "One-time code", "Msimbo wa mara moja"},
 			{"German hyphenated logout tokens", "adminconsole.admin_clients.backchannel_logout.clear_only_notice", "Can send back-channel logout tokens.", "Kann Back-Channel-Logout-Tokens senden."},
 			{"Polish plural logout tokens", "adminconsole.admin_clients.backchannel_logout.clear_only_notice", "Can send back-channel logout tokens.", "Może wysyłać back-channel logout tokeny."},
 			{"Polish apostrophe plural", "k", "Requested scopes are shown.", "Żądane scope'y są widoczne."},
@@ -2006,6 +2010,9 @@ func TestMissingTier1Terms(t *testing.T) {
 			{"French localized preposition in flow label", "adminconsole.admin_clients.oauth2_flows.auth_code_label", "Authorization code with PKCE", "Authorization code avec PKCE", "authorization code with PKCE"},
 			{"Korean reordered flow label", "adminconsole.admin_clients.oauth2_flows.auth_code_label", "Authorization code with PKCE", "PKCE를 사용하는 authorization code", "authorization code with PKCE"},
 			{"Arabic localized preposition in flow label", "adminconsole.admin_clients.oauth2_flows.auth_code_label", "Authorization code with PKCE", "Authorization code مع PKCE", "authorization code with PKCE"},
+			{"Swahili localized bare authorization code", "adminconsole.admin_clients.oauth2_flows.pkce_hint", "PKCE stops an intercepted authorization code from being redeemed by anyone else.", "PKCE huzuia msimbo wa uidhinishaji ulionaswa usitumiwe na mtu mwingine yeyote.", "authorization code"},
+			{"Swahili localized plural authorization codes", "adminconsole.admin_clients.authentication.modal.confidential_to_public", "Its refresh tokens and authorization codes will be revoked.", "Refresh tokens zake na misimbo ya uidhinishaji vitabatilishwa.", "authorization code"},
+			{"Swahili split authorization code flow", "adminconsole.admin_clients.oauth2_flows.auth_code_required", "The admin console's client needs the authorization code flow.", "Mteja wa dashibodi ya usimamizi anahitaji mtiririko wa authorization code.", "authorization code flow"},
 			{"Indonesian split logout token", "adminconsole.admin_clients.backchannel_logout.clear_confirm_body", "No back-channel logout token will be sent.", "Tidak ada token back-channel logout yang akan dikirim.", "logout token"},
 			{"Polish split logout token", "adminconsole.admin_clients.backchannel_logout.clear_only_notice", "Can still send back-channel logout tokens.", "Nadal może wysyłać tokeny back-channel logout.", "logout token"},
 			{"French jeton instead of access token", "k", "Revokes access tokens.", "Révoque les jetons d’accès.", "access token"},
