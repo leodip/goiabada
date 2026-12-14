@@ -93,6 +93,7 @@ A row whose owner is not `kernel` names the issue that moves it. A `kernel` row 
 | `core/brandkit` | kernel | — |
 | `core/buildinfo` | kernel | — |
 | `core/builtin` | kernel | — |
+| `core/clientsecret` | kernel | — |
 | `core/cmd` | kernel | — |
 | `core/countries` | kernel | — |
 | `core/dnslabel` | kernel | — |
@@ -212,6 +213,12 @@ Notes on rows that are not self-evident:
   `authserver/internal/record` and the other setup-wizard leaves. Because `go mod tidy` reads the
   tests of every package the wizard imports, a test in `core/adminpassword` importing `core/guard`
   would put `core/guard`'s own dependencies in the wizard's `go.sum` (#500).
+- `core/clientsecret` is kernel for `core/adminpassword`'s reason: the auth server's first start,
+  its Admin API client authentication save and its `rotate-admin-console-secret` recovery action,
+  and the admin console's startup check, all apply the one 60 to 255 character rule, and the
+  console is a separate Go module that cannot import the auth server's internal packages.
+  `depguard` in `.golangci.yml` (list `clientsecret`) holds it to `core/errs` and the standard
+  library (#952, #1033).
 - `core/issuerlength` is kernel for `core/adminpassword`'s reason: the auth server's start holds the
   base URL to the issuer's length, since the first start seeds it as the issuer, the general settings
   save holds every issuer to it, and the setup wizard holds the auth server URL it writes to it, so a

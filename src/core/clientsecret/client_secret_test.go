@@ -1,4 +1,4 @@
-package clientauth_test
+package clientsecret_test
 
 import (
 	"strings"
@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/leodip/goiabada/authserver/internal/clientauth"
+	"github.com/leodip/goiabada/core/clientsecret"
 )
 
 func TestValidateSecret(t *testing.T) {
@@ -25,7 +25,7 @@ func TestValidateSecret(t *testing.T) {
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
-				require.NoError(t, clientauth.ValidateSecret(tc.secret))
+				require.NoError(t, clientsecret.ValidateSecret(tc.secret))
 			})
 		}
 	})
@@ -42,8 +42,11 @@ func TestValidateSecret(t *testing.T) {
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
-				err := clientauth.ValidateSecret(tc.secret)
+				err := clientsecret.ValidateSecret(tc.secret)
 				require.Error(t, err)
+				if tc.secret != "" {
+					assert.NotContains(t, err.Error(), tc.secret)
+				}
 			})
 		}
 	})
@@ -66,7 +69,7 @@ func TestValidateSecret(t *testing.T) {
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
-				err := clientauth.ValidateSecret(prefix + tc.bad)
+				err := clientsecret.ValidateSecret(prefix + tc.bad)
 				require.Error(t, err)
 				assert.NotContains(t, err.Error(), prefix)
 			})

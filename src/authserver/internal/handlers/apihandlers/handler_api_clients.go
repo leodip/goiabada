@@ -14,7 +14,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/accountvalidation"
 	"github.com/leodip/goiabada/authserver/internal/apimapping"
 	"github.com/leodip/goiabada/authserver/internal/audit"
-	"github.com/leodip/goiabada/authserver/internal/clientauth"
 	"github.com/leodip/goiabada/authserver/internal/encryption"
 	"github.com/leodip/goiabada/authserver/internal/errcode"
 	"github.com/leodip/goiabada/authserver/internal/record"
@@ -22,6 +21,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/revocation"
 	"github.com/leodip/goiabada/authserver/internal/urlmatch"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/clientsecret"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/inputvalidation"
@@ -1355,7 +1355,7 @@ func HandleClientAuthenticationPut(
 				return
 			}
 			// Confidential: require strong secret
-			if validateErr := clientauth.ValidateSecret(req.ClientSecret); validateErr != nil {
+			if validateErr := clientsecret.ValidateSecret(req.ClientSecret); validateErr != nil {
 				writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientSecretInvalid, nil))
 				return
 			}

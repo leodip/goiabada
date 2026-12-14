@@ -13,10 +13,10 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/audit"
-	"github.com/leodip/goiabada/authserver/internal/clientauth"
 	"github.com/leodip/goiabada/authserver/internal/encryption"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/builtin"
+	"github.com/leodip/goiabada/core/clientsecret"
 	"github.com/leodip/goiabada/core/errs"
 )
 
@@ -87,7 +87,7 @@ func Prepare(ctx context.Context, database Database, auditLogger AuditLogger, da
 	if dataCipher == nil {
 		return PrepareOutcome{}, refused("a valid data encryption key (GOIABADA_AES_ENCRYPTION_KEY) is required to stage a replacement secret")
 	}
-	if err := clientauth.ValidateSecret(replacementSecret); err != nil {
+	if err := clientsecret.ValidateSecret(replacementSecret); err != nil {
 		return PrepareOutcome{}, refused("invalid replacement secret: %s", err.Error())
 	}
 

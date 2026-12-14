@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -13,6 +14,58 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// A blank secret stops with first-deployment bootstrap guidance rather than the
+// client secret format refusal and its rotation steps (#285, #952).
+func TestMain_ABlankClientSecretStopsWithBootstrapGuidance(t *testing.T) {
+	code, stderr := runMainProcess(t, []string{
+		"GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET=",
+		"GOIABADA_ADMINCONSOLE_LISTEN_PORT_HTTP=0",
+	})
+
+	require.Equal(t, 1, code, "stderr: %s", stderr)
+	assert.Contains(t, stderr, "required=")
+	assert.NotContains(t, stderr, "rotate-admin-console-secret")
+}
+
+// A configured secret the shared client secret rule refuses stops the console
+// before it asks the auth server or listens, with a record naming the variable
+// (#952).
+func TestMain_AShortClientSecretStopsTheStart(t *testing.T) {
+	var requests atomic.Int32
+	authServer := tokenEndpoint(t, &requests, http.StatusOK)
+	shortSecret := strings.Repeat("s", 59)
+
+	code, stderr := runMainProcess(t, []string{
+		"GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET=" + shortSecret,
+		"GOIABADA_AUTHSERVER_BASEURL=" + authServer.URL,
+		"GOIABADA_ADMINCONSOLE_LISTEN_PORT_HTTP=" + strconv.Itoa(freePort(t)),
+	})
+
+	require.Equal(t, 1, code, "stderr: %s", stderr)
+	var refusal string
+	for line := range strings.SplitSeq(stderr, "\n") {
+		if strings.Contains(line, "remedy=") {
+			refusal = line
+			break
+		}
+	}
+	require.NotEmpty(t, refusal, "stderr: %s", stderr)
+	assert.Contains(t, refusal, "level=ERROR")
+	assert.Contains(t, refusal, "GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET")
+	assert.Contains(t, refusal, "client secret must be between 60 and 255 characters")
+	_, remedy, _ := strings.Cut(refusal, "remedy=")
+	statusIdx := strings.Index(remedy, "goiabada-authserver rotate-admin-console-secret status")
+	prepareIdx := strings.Index(remedy, "prepare --secret-stdin")
+	completeIdx := strings.Index(remedy, "rotate-admin-console-secret complete")
+	assert.GreaterOrEqual(t, statusIdx, 0, "remedy: %s", remedy)
+	assert.Greater(t, prepareIdx, statusIdx, "remedy: %s", remedy)
+	assert.Greater(t, completeIdx, prepareIdx, "remedy: %s", remedy)
+	assert.Contains(t, remedy, "restart every admin console instance")
+	assert.NotContains(t, stderr, shortSecret)
+	assert.NotContains(t, stderr, "starting the http listener", "it stops before it listens")
+	assert.Equal(t, int32(0), requests.Load(), "it stops before asking the auth server")
+}
 
 // The start-up check of the console's own client at the process (#542): main asks before it
 // listens, stops on a refusal with the record that names the secret, and while the auth server is
@@ -25,6 +78,7 @@ func TestMain_AClientSecretTheAuthServerRefusesStopsTheStart(t *testing.T) {
 	authServer := tokenEndpoint(t, &requests, http.StatusUnauthorized)
 
 	code, stderr := runMainProcess(t, []string{
+		"GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET=" + strings.Repeat("s", 64),
 		"GOIABADA_AUTHSERVER_BASEURL=" + authServer.URL,
 		"GOIABADA_ADMINCONSOLE_LISTEN_HOST_HTTP=127.0.0.1",
 		"GOIABADA_ADMINCONSOLE_LISTEN_PORT_HTTP=" + strconv.Itoa(freePort(t)),

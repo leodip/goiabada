@@ -101,7 +101,7 @@ func TestRun_RefusesAnOverlongAdminPasswordBeforeAnyWrite(t *testing.T) {
 }
 
 // TestRun_RefusesAnUnusableClientSecretBeforeAnyWrite verifies that a configured admin console
-// client secret failing clientauth.ValidateSecret's permitted length and alphabet check (#952) is
+// client secret failing clientsecret.ValidateSecret's permitted length and alphabet check (#952) is
 // refused before signing keys are generated or any database row is written. Setting keySizeBits to
 // 512 makes RSA signing-key generation fail if reached, and the mock holds only the emptiness check,
 // so any write the seed reached would panic the test. Ordinary client authentication saves in the
