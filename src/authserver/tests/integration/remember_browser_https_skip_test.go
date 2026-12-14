@@ -105,10 +105,17 @@ func createClientScopedLegalDocument(t *testing.T, clientID int64) *record.Legal
 func (f *httpsAuthServerFixture) optInRememberedBrowserOverHTTPS(browser *http.Client, client *record.Client,
 	clientSecret, redirectURI string, user *record.User, password, otpSecret, stayAnswer string) (idToken string, cookie *http.Cookie) {
 	f.t.Helper()
+	return f.optInRememberedBrowserOverHTTPSWithScope(browser, client, clientSecret, redirectURI, "openid profile",
+		user, password, otpSecret, stayAnswer)
+}
+
+func (f *httpsAuthServerFixture) optInRememberedBrowserOverHTTPSWithScope(browser *http.Client, client *record.Client,
+	clientSecret, redirectURI, scope string, user *record.User, password, otpSecret, stayAnswer string) (idToken string, cookie *http.Cookie) {
+	f.t.Helper()
 
 	codeVerifier := testCodeVerifier + "-optin-" + fake.LetterN(10)
 	authResp := f.loadPageRaw(browser, f.authorizeURL(
-		client, redirectURI, "openid profile", oauth.GeneratePKCECodeChallenge(codeVerifier), fake.LetterN(8), fake.LetterN(8)))
+		client, redirectURI, scope, oauth.GeneratePKCECodeChallenge(codeVerifier), fake.LetterN(8), fake.LetterN(8)))
 	level1Loc := assertRedirect(f.t, authResp, "/auth/level1")
 	_ = authResp.Body.Close()
 
@@ -158,9 +165,22 @@ func (f *httpsAuthServerFixture) optInRememberedBrowserOverHTTPS(browser *http.C
 		resp = f.loadPageRaw(browser, completedLoc)
 	}
 
-	issueLoc := assertRedirect(f.t, resp, "/auth/issue")
-	cookie = assertRememberedCookieWireAttributes(f.t, resp, 30*24*3600-60, 30*24*3600)
-	_ = resp.Body.Close()
+	var issueLoc string
+	if resp.StatusCode == http.StatusFound && strings.HasPrefix(resp.Header.Get("Location"), f.baseURL+"/auth/consent") {
+		consentLoc := assertRedirect(f.t, resp, "/auth/consent")
+		cookie = assertRememberedCookieWireAttributes(f.t, resp, 30*24*3600-60, 30*24*3600)
+		_ = resp.Body.Close()
+		consentPage := f.loadPageRaw(browser, consentLoc)
+		require.Equal(f.t, http.StatusOK, consentPage.StatusCode)
+		consentResp := f.submitConsentAll(browser, consentLoc, consentPage)
+		_ = consentPage.Body.Close()
+		issueLoc = assertRedirect(f.t, consentResp, "/auth/issue")
+		_ = consentResp.Body.Close()
+	} else {
+		issueLoc = assertRedirect(f.t, resp, "/auth/issue")
+		cookie = assertRememberedCookieWireAttributes(f.t, resp, 30*24*3600-60, 30*24*3600)
+		_ = resp.Body.Close()
+	}
 
 	issueResp := f.loadPage(browser, issueLoc)
 	codeVal, _ := getCodeAndStateFromURL(f.t, issueResp)

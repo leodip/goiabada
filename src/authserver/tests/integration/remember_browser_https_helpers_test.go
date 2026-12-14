@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/PuerkitoBio/goquery"
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/dpop"
 	"github.com/leodip/goiabada/authserver/internal/fake"
@@ -144,6 +145,11 @@ func (f *httpsAuthServerFixture) newBrowser() *http.Client {
 
 func (f *httpsAuthServerFixture) authorizeURL(client *record.Client, redirectURI string, scope string,
 	codeChallenge string, state string, nonce string) string {
+	return f.authorizeURLWithExtra(client, redirectURI, scope, codeChallenge, state, nonce, nil)
+}
+
+func (f *httpsAuthServerFixture) authorizeURLWithExtra(client *record.Client, redirectURI string, scope string,
+	codeChallenge string, state string, nonce string, extra url.Values) string {
 	params := url.Values{
 		"client_id":             {client.ClientIdentifier},
 		"redirect_uri":          {redirectURI},
@@ -154,7 +160,142 @@ func (f *httpsAuthServerFixture) authorizeURL(client *record.Client, redirectURI
 		"state":                 {state},
 		"nonce":                 {nonce},
 	}
+	for k, vals := range extra {
+		params[k] = append([]string(nil), vals...)
+	}
 	return f.baseURL + "/auth/authorize?" + params.Encode()
+}
+
+// consoleClient returns the seeded admin-console-client, its decrypted secret, and its registered
+// callback redirect URI for HTTPS integration flows that exercise Admin and console-only Account
+// endpoints with real remembered-browser grants.
+func (f *httpsAuthServerFixture) consoleClient() (*record.Client, string, string) {
+	f.t.Helper()
+	console, err := database.GetClientByClientIdentifier(context.Background(), nil, builtin.AdminConsoleClientIdentifier)
+	require.NoError(f.t, err)
+	require.NotNil(f.t, console)
+	require.True(f.t, console.AllowRememberedBrowser, "seeded admin console client must allow remembered browsers")
+	secret, err := dataCipher.Decrypt(console.ClientSecretEncrypted)
+	require.NoError(f.t, err)
+	return console, secret, appConfig.AdminConsole.BaseURL + "/auth/callback"
+}
+
+// startStepUpToOTP initiates a prompt=login acr_values=urn:goiabada:level2_optional authorization
+// on browser, submits user's password, and stops on GET /auth/otp returning the rendered OTP page,
+// its URL, the PKCE verifier, and state.
+func (f *httpsAuthServerFixture) startStepUpToOTP(browser *http.Client, client *record.Client,
+	redirectURI, scope string, user *record.User, password string) (otpPage *http.Response, otpLoc, codeVerifier, state string) {
+	f.t.Helper()
+
+	codeVerifier = testCodeVerifier + "-stepup-" + fake.LetterN(10)
+	state = fake.LetterN(10)
+	authURL := f.authorizeURLWithExtra(
+		client, redirectURI, scope, oauth.GeneratePKCECodeChallenge(codeVerifier), state, fake.LetterN(10),
+		url.Values{
+			"prompt":     {"login"},
+			"acr_values": {record.ACRLevel2Optional.String()},
+		})
+	authResp := f.loadPageRaw(browser, authURL)
+	level1Loc := assertRedirect(f.t, authResp, "/auth/level1")
+	_ = authResp.Body.Close()
+
+	resp := f.loadPage(browser, level1Loc)
+	pwdLoc := assertRedirect(f.t, resp, "/auth/pwd")
+	_ = resp.Body.Close()
+
+	pwdPage := f.loadPage(browser, pwdLoc)
+	require.Equal(f.t, http.StatusOK, pwdPage.StatusCode)
+	resp = f.submitPassword(browser, pwdLoc, pwdPage, user.Email, password)
+	_ = pwdPage.Body.Close()
+
+	level1DoneLoc := assertRedirect(f.t, resp, "/auth/level1completed")
+	_ = resp.Body.Close()
+	resp = f.loadPage(browser, level1DoneLoc)
+	level2Loc := assertRedirect(f.t, resp, "/auth/level2")
+	_ = resp.Body.Close()
+	resp = f.loadPage(browser, level2Loc)
+	otpLoc = assertRedirect(f.t, resp, "/auth/otp")
+	_ = resp.Body.Close()
+
+	otpPage = f.loadPageRaw(browser, otpLoc)
+	require.Equal(f.t, http.StatusOK, otpPage.StatusCode)
+	return otpPage, otpLoc, codeVerifier, state
+}
+
+// openRecoveryCodeForm follows the OTP form's "Use a recovery code instead" link over the isolated
+// HTTPS fixture and returns the rendered recovery-code form. codePage is closed.
+func (f *httpsAuthServerFixture) openRecoveryCodeForm(browser *http.Client, codePage *http.Response) *http.Response {
+	f.t.Helper()
+
+	body := readBodyString(f.t, codePage)
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(body))
+	require.NoError(f.t, err)
+	require.Equal(f.t, 1, doc.Find(`input[name="otp"]`).Length(), "expected OTP form")
+	assert.Zero(f.t, doc.Find(`input[type="checkbox"][name="rememberBrowser"]`).Length(),
+		"step-up OTP form must never offer rememberBrowser")
+	link := doc.Find(`a[href*="form=recovery-code"]`)
+	require.Equal(f.t, 1, link.Length(), "OTP form must link to the recovery-code form")
+	href, _ := link.Attr("href")
+
+	form := f.loadPageRaw(browser, f.baseURL+href)
+	require.Equal(f.t, http.StatusOK, form.StatusCode)
+	return form
+}
+
+// submitRecoveryCode posts recoveryCode from formPage to otpURL over HTTPS with matching Origin
+// and Referer headers and verifies that no rememberBrowser checkbox is offered on recovery.
+func (f *httpsAuthServerFixture) submitRecoveryCode(browser *http.Client, otpURL string,
+	formPage *http.Response, recoveryCode string) *http.Response {
+	f.t.Helper()
+
+	body := readBodyString(f.t, formPage)
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(body))
+	require.NoError(f.t, err)
+	require.Equal(f.t, 1, doc.Find(`input[name="recoveryCode"]`).Length(), "expected recovery-code form")
+	assert.Zero(f.t, doc.Find(`input[type="checkbox"][name="rememberBrowser"]`).Length(),
+		"recovery-code form must never offer rememberBrowser")
+	ceremonyID := doc.Find(`input[name="ceremonyId"]`).AttrOr("value", "")
+	require.NotEmpty(f.t, ceremonyID)
+
+	return f.postForm(browser, otpURL, url.Values{
+		"recoveryCode": {recoveryCode},
+		"ceremonyId":   {ceremonyID},
+	})
+}
+
+// finishCeremonyFromOTPPost follows an accepted /auth/otp POST redirect through /auth/completed
+// (and /auth/keep-signed-in or /auth/consent if shown) to /auth/issue, verifies state, and
+// exchanges the authorization code for tokens.
+func (f *httpsAuthServerFixture) finishCeremonyFromOTPPost(browser *http.Client, client *record.Client,
+	clientSecret, redirectURI string, otpPostResp *http.Response, codeVerifier, wantState string) map[string]interface{} {
+	f.t.Helper()
+
+	completedLoc := assertRedirect(f.t, otpPostResp, "/auth/completed")
+	_ = otpPostResp.Body.Close()
+	resp := f.loadPage(browser, completedLoc)
+
+	var issueLoc string
+	if resp.StatusCode == http.StatusFound && urlPath(f.t, resp.Header.Get("Location")) == "/auth/consent" {
+		consentLoc := assertRedirect(f.t, resp, "/auth/consent")
+		_ = resp.Body.Close()
+		consentPage := f.loadPageRaw(browser, consentLoc)
+		require.Equal(f.t, http.StatusOK, consentPage.StatusCode)
+		consentResp := f.submitConsentAll(browser, consentLoc, consentPage)
+		_ = consentPage.Body.Close()
+		issueLoc = assertRedirect(f.t, consentResp, "/auth/issue")
+		_ = consentResp.Body.Close()
+	} else {
+		issueLoc = assertRedirect(f.t, resp, "/auth/issue")
+		_ = resp.Body.Close()
+	}
+
+	issueResp := f.loadPageRaw(browser, issueLoc)
+	codeVal, returnedState := getCodeAndStateFromURL(f.t, issueResp)
+	_ = issueResp.Body.Close()
+	if wantState != "" {
+		assert.Equal(f.t, wantState, returnedState)
+	}
+	return f.exchangeCode(browser, client.ClientIdentifier, clientSecret, codeVal, redirectURI, codeVerifier)
 }
 
 func (f *httpsAuthServerFixture) loadPageRaw(browser *http.Client, targetURL string) *http.Response {
