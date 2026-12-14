@@ -185,7 +185,7 @@ func TestIsAdministrativePermission(t *testing.T) {
 
 // TestStandardAdministratorRoles_EachCallIsItsOwnCopy is why the list is a function rather than an
 // exported slice: a caller that sorts, appends to or overwrites what it was handed cannot change
-// what fresh setup or the admin console reads next (#1163 decision 8).
+// what fresh setup or the next caller reads (#1192 decision 2).
 func TestStandardAdministratorRoles_EachCallIsItsOwnCopy(t *testing.T) {
 	first := StandardAdministratorRoles()
 	require.Len(t, first, 5)

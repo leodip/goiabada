@@ -1,6 +1,8 @@
 package renderintegration
 
 import (
+	"context"
+	"encoding/json"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +17,7 @@ import (
 	web "github.com/leodip/goiabada/adminconsole/web"
 	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/oauth"
 
@@ -161,4 +164,44 @@ func assertListScriptSendsTheLoadedList(t *testing.T, script, loaded, read strin
 		"%s sends that copy as the list it loaded", script)
 	assert.NotRegexp(t, loaded+`\.(push|splice|pop|shift|unshift|sort|reverse|fill|copyWithin)\(`, source)
 	assert.NotRegexp(t, loaded+`\s*=[^=]`, strings.Replace(source, copyTaken, "", 1))
+}
+
+// assertBuiltInPermissionHelpBlock verifies that an editable permission picker page embeds the
+// local presentation JSON block built from the single exact-pair rule (authserver and
+// builtin.AuthServerPermissionIdentifiers) in lang (#1192 decision 1).
+func assertBuiltInPermissionHelpBlock(t *testing.T, out, lang string) {
+	t.Helper()
+	const startTag = `<script type="application/json" id="builtInPermissionHelp">`
+	start := strings.Index(out, startTag)
+	require.NotEqual(t, -1, start, "editable permission picker must embed #builtInPermissionHelp JSON block")
+	rest := out[start+len(startTag):]
+	end := strings.Index(rest, `</script>`)
+	require.NotEqual(t, -1, end, "#builtInPermissionHelp script block must close cleanly")
+
+	var got struct {
+		Resource    string            `json:"resource"`
+		Label       string            `json:"label"`
+		Permissions map[string]string `json:"permissions"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(rest[:end]), &got))
+
+	ctx := i18n.WithPageLanguage(context.Background(), lang)
+	const labelKey = "adminconsole.admin_common.builtin_permission_help.label"
+	wantLabel := i18n.T(ctx, labelKey)
+	require.NotEmpty(t, wantLabel)
+	require.NotEqual(t, labelKey, wantLabel)
+
+	assert.Equal(t, builtin.AuthServerResourceIdentifier, got.Resource)
+	assert.Equal(t, wantLabel, got.Label)
+
+	identifiers := builtin.AuthServerPermissionIdentifiers()
+	assert.Len(t, got.Permissions, len(identifiers))
+	assert.Contains(t, got.Permissions, builtin.ManageAccountPermissionIdentifier)
+	assert.Contains(t, got.Permissions, builtin.BrowserSessionsPermissionIdentifier)
+	assert.Contains(t, got.Permissions, builtin.AdminReadPermissionIdentifier)
+	for _, id := range identifiers {
+		wantHelp := render.BuiltInPermissionHelp(ctx, builtin.AuthServerResourceIdentifier, id)
+		require.NotEmptyf(t, wantHelp, "%s: missing BuiltInPermissionHelp for %s", lang, id)
+		assert.Equalf(t, wantHelp, got.Permissions[id], "%s: embedded help mismatch for %s", lang, id)
+	}
 }

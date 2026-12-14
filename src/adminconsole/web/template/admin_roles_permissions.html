@@ -97,6 +97,7 @@
     <button id="btnSave" class="button button-primary" type="submit">{{ T $.ctx "adminconsole.admin_roles.save_button" }}</button>
   </div>
 </form>
+{{ if $canChoose }}<script type="application/json" id="builtInPermissionHelp">{{ BuiltInPermissionHelpData $.ctx }}</script>{{ end }}
 {{ else }}
 <div class="panel">
   <div class="panel-body stacked">

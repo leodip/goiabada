@@ -59,13 +59,19 @@ func TestPermissionChoices_NameEachByItsPermissionIdentifier(t *testing.T) {
 
 func TestRoleChoices_LabelEachWithItsShortenedDescription(t *testing.T) {
 	choices := RoleChoices([]api.RoleResponse{
+		{ID: 1, RoleIdentifier: "authserver-administrator", Description: "Holds authserver:manage"},
+		{ID: 3, RoleIdentifier: "authserver-user-administrator", Description: "Holds authserver:manage-users"},
 		{ID: 8, RoleIdentifier: "order-managers", Description: " Manage customer orders "},
 		{ID: 9, RoleIdentifier: "bare"},
+		{ID: 10, RoleIdentifier: "billing-auditor", Description: "Holds internal reporting, dashboards and scheduled exports for finance"},
 	})
 
 	assert.Equal(t, []Choice{
+		{ID: 1, Identifier: "authserver-administrator", Label: "authserver-administrator – Holds authserver:manage", Description: "Holds authserver:manage"},
+		{ID: 3, Identifier: "authserver-user-administrator", Label: "authserver-user-administrator – Holds authserver:manage-users", Description: "Holds authserver:manage-users"},
 		{ID: 8, Identifier: "order-managers", Label: "order-managers – Manage customer orders", Description: "Manage customer orders"},
 		{ID: 9, Identifier: "bare", Label: "bare"},
+		{ID: 10, Identifier: "billing-auditor", Label: "billing-auditor – Holds internal reporting, dashboards and schedule…", Description: "Holds internal reporting, dashboards and scheduled exports for finance"},
 	}, choices)
 }
 

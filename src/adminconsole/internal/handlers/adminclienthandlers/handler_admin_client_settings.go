@@ -258,11 +258,12 @@ func HandleSettingsGet(
 		}
 
 		renderSettings(httpHelper, w, r, apiClient, jwtInfo.TokenResponse.AccessToken, map[string]interface{}{
-			"client":            adminClientSettings,
-			"storedClient":      adminClientSettings,
-			"global":            clientEnvelope.GlobalSettings,
-			"callerCan":         clientEnvelope.CallerCan,
-			"savedSuccessfully": savedSuccessfully,
+			"client":               adminClientSettings,
+			"storedClient":         adminClientSettings,
+			"multilineDescription": render.UseMultilineDescription(adminClientSettings.Description, adminClientSettings.Description),
+			"global":               clientEnvelope.GlobalSettings,
+			"callerCan":            clientEnvelope.CallerCan,
+			"savedSuccessfully":    savedSuccessfully,
 		})
 	}
 }
@@ -371,10 +372,13 @@ func HandleSettingsPost(
 
 		brandID := submittedBrand(r, clientResp.BrandID)
 
+		rawDescription := r.FormValue("description")
+		resolvedDescription, _ := render.ResolveSubmittedDescription(clientResp.Description, rawDescription)
+
 		adminClientSettings := ClientSettings{
 			ClientID:                    id,
 			ClientIdentifier:            r.FormValue("clientIdentifier"),
-			Description:                 r.FormValue("description"),
+			Description:                 render.NormalizeDescriptionLineEndings(rawDescription),
 			WebsiteURL:                  r.FormValue("websiteUrl"),
 			PrivacyPolicyURL:            r.PostFormValue("privacyPolicyUrl"),
 			TermsOfServiceURL:           r.PostFormValue("termsOfServiceUrl"),
@@ -402,19 +406,20 @@ func HandleSettingsPost(
 		// disable still asks first.
 		renderError := func(message, errorField string) {
 			renderSettings(httpHelper, w, r, apiClient, accessToken, map[string]interface{}{
-				"client":       adminClientSettings,
-				"storedClient": clientSettingsFrom(clientResp),
-				"global":       clientEnvelope.GlobalSettings,
-				"callerCan":    clientEnvelope.CallerCan,
-				"error":        message,
-				"errorField":   errorField,
+				"client":               adminClientSettings,
+				"storedClient":         clientSettingsFrom(clientResp),
+				"multilineDescription": render.UseMultilineDescription(clientResp.Description, adminClientSettings.Description),
+				"global":               clientEnvelope.GlobalSettings,
+				"callerCan":            clientEnvelope.CallerCan,
+				"error":                message,
+				"errorField":           errorField,
 			})
 		}
 
 		// Build API request
 		updateReq := &api.UpdateClientSettingsRequest{
 			ClientIdentifier:       strings.TrimSpace(adminClientSettings.ClientIdentifier),
-			Description:            strings.TrimSpace(adminClientSettings.Description),
+			Description:            resolvedDescription,
 			WebsiteURL:             strings.TrimSpace(adminClientSettings.WebsiteURL),
 			PrivacyPolicyURL:       strings.TrimSpace(adminClientSettings.PrivacyPolicyURL),
 			TermsOfServiceURL:      strings.TrimSpace(adminClientSettings.TermsOfServiceURL),
@@ -456,12 +461,13 @@ func HandleSettingsPost(
 			return func(message string) {
 				saved := clientSettingsFrom(stored)
 				renderSettings(httpHelper, w, r, apiClient, accessToken, map[string]interface{}{
-					"client":            saved,
-					"storedClient":      saved,
-					"global":            clientEnvelope.GlobalSettings,
-					"callerCan":         clientEnvelope.CallerCan,
-					"savedSuccessfully": true,
-					errorKey:            message,
+					"client":               saved,
+					"storedClient":         saved,
+					"multilineDescription": render.UseMultilineDescription(saved.Description, saved.Description),
+					"global":               clientEnvelope.GlobalSettings,
+					"callerCan":            clientEnvelope.CallerCan,
+					"savedSuccessfully":    true,
+					errorKey:               message,
 				})
 			}
 		}

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -17,6 +18,8 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
+	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/inputvalidation"
 	"github.com/leodip/goiabada/core/oauth"
 )
 
@@ -1481,5 +1484,218 @@ func TestHandleSettingsPost_AllowRememberedBrowser(t *testing.T) {
 		assert.False(t, httpHelper.bind["client"].(ClientSettings).AllowRememberedBrowser)
 		assert.False(t, httpHelper.bind["storedClient"].(ClientSettings).AllowRememberedBrowser)
 		assert.True(t, httpHelper.bind["global"].(api.ClientGlobalSettingsResponse).RememberBrowserEnabled)
+	})
+}
+
+func TestHandleSettingsGetAndPost_PreservesAndUpdatesStoredDescription(t *testing.T) {
+	stored := &api.ClientResponse{
+		ID:                  7,
+		ClientIdentifier:    "admin-console-client",
+		Description:         "Admin console client (system-level)",
+		DisplayName:         "Admin console",
+		Enabled:             true,
+		IsSystemLevelClient: true,
+	}
+
+	t.Run("GET binds stored setup description verbatim", func(t *testing.T) {
+		httpHelper := &stubHTTPHelper{}
+		req := handlertest.Request(http.MethodGet, "/admin/clients/7/settings",
+			handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "7"))
+		HandleSettingsGet(httpHelper, newTestSessionStore(), &stubAdministrativeScopesAPIClient{client: stored}).
+			ServeHTTP(httptest.NewRecorder(), req)
+
+		require.NoError(t, httpHelper.err)
+		require.NotNil(t, httpHelper.bind)
+		assert.Equal(t, "Admin console client (system-level)", httpHelper.bind["client"].(ClientSettings).Description)
+	})
+
+	t.Run("unrelated save preserves stored description and edit sends updated description", func(t *testing.T) {
+		unrelatedAPI := &stubAdministrativeScopesAPIClient{client: stored}
+		rec := postSettings(t, unrelatedAPI, &stubHTTPHelper{}, url.Values{
+			"clientIdentifier": {"admin-console-client"},
+			"description":      {"Admin console client (system-level)"},
+			"displayName":      {"Renamed console"},
+		}, "")
+		require.Equal(t, http.StatusFound, rec.Code)
+		require.NotNil(t, unrelatedAPI.sentSettings)
+		assert.Equal(t, "Admin console client (system-level)", unrelatedAPI.sentSettings.Description)
+		assert.Equal(t, "Renamed console", unrelatedAPI.sentSettings.DisplayName)
+
+		editAPI := &stubAdministrativeScopesAPIClient{client: stored}
+		rec = postSettings(t, editAPI, &stubHTTPHelper{}, url.Values{
+			"clientIdentifier": {"admin-console-client"},
+			"description":      {"  Updated console note  "},
+			"displayName":      {"Admin console"},
+		}, "")
+		require.Equal(t, http.StatusFound, rec.Code)
+		require.NotNil(t, editAPI.sentSettings)
+		assert.Equal(t, "Updated console note", editAPI.sentSettings.Description)
+	})
+}
+
+func TestHandleSettingsGetAndPost_MultilineDescription(t *testing.T) {
+	t.Run("GET sets multilineDescription only when stored description has a line break", func(t *testing.T) {
+		cases := []struct {
+			name          string
+			storedDesc    string
+			wantMultiline bool
+		}{
+			{"single line", "Portal app", false},
+			{"internal LF", "Line 1\nLine 2", true},
+			{"internal CRLF", "Line 1\r\nLine 2", true},
+			{"internal lone CR", "Line 1\rLine 2", true},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				httpHelper := &stubHTTPHelper{}
+				req := handlertest.Request(http.MethodGet, "/admin/clients/7/settings",
+					handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "7"))
+				stored := &api.ClientResponse{ID: 7, ClientIdentifier: "portal", Description: tc.storedDesc}
+
+				HandleSettingsGet(httpHelper, newTestSessionStore(), &stubAdministrativeScopesAPIClient{client: stored}).
+					ServeHTTP(httptest.NewRecorder(), req)
+
+				require.NoError(t, httpHelper.err)
+				require.NotNil(t, httpHelper.bind)
+				assert.Equal(t, tc.wantMultiline, httpHelper.bind["multilineDescription"])
+				assert.Equal(t, tc.storedDesc, httpHelper.bind["client"].(ClientSettings).Description)
+			})
+		}
+	})
+
+	t.Run("unrelated save preserves exact internal LF, CRLF and lone CR", func(t *testing.T) {
+		cases := []struct {
+			name       string
+			storedDesc string
+			postedDesc string
+		}{
+			{"internal LF submitted as browser CRLF", "Line 1\nLine 2", "Line 1\r\nLine 2"},
+			{"internal CRLF submitted as browser CRLF", "Line 1\r\nLine 2", "Line 1\r\nLine 2"},
+			{"internal lone CR submitted as browser CRLF", "Line 1\rLine 2", "Line 1\r\nLine 2"},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				apiClient := &stubAdministrativeScopesAPIClient{
+					client: &api.ClientResponse{ID: 7, ClientIdentifier: "portal", Description: tc.storedDesc, DisplayName: "Portal"},
+				}
+				rec := postSettings(t, apiClient, &stubHTTPHelper{}, url.Values{
+					"clientIdentifier": {"portal"},
+					"description":      {tc.postedDesc},
+					"displayName":      {"Portal Renamed"},
+				}, "")
+
+				require.Equal(t, http.StatusFound, rec.Code)
+				require.NotNil(t, apiClient.sentSettings)
+				assert.Equal(t, tc.storedDesc, apiClient.sentSettings.Description)
+				assert.Equal(t, "Portal Renamed", apiClient.sentSettings.DisplayName)
+			})
+		}
+	})
+
+	t.Run("genuine edit normalizes line breaks to LF with outer trimming and respects 100 UTF-16 unit boundary", func(t *testing.T) {
+		hundredLF := strings.Repeat("a", 98) + "\nb"
+		hundredCRLF := strings.Repeat("a", 98) + "\r\nb"
+		require.Equal(t, 100, inputvalidation.TextLength(hundredLF))
+		require.Equal(t, 101, inputvalidation.TextLength(hundredCRLF))
+
+		cases := []struct {
+			name       string
+			storedDesc string
+			postedDesc string
+			wantDesc   string
+		}{
+			{"multiline edit trims outer whitespace and stores LF", "Line 1\r\nLine 2", "  First\r\nSecond\rThird  ", "First\nSecond\nThird"},
+			{"removing line break is a real edit", "a\nb", "ab", "ab"},
+			{"100 UTF-16 unit edit with internal LF submitted as 101-unit CRLF sends 100 units", "a\nb", hundredCRLF, hundredLF},
+			{"unchanged 100 UTF-16 unit LF original submitted as 101-unit CRLF stays 100 units", hundredLF, hundredCRLF, hundredLF},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				apiClient := &stubAdministrativeScopesAPIClient{
+					client: &api.ClientResponse{ID: 7, ClientIdentifier: "portal", Description: tc.storedDesc},
+				}
+				rec := postSettings(t, apiClient, &stubHTTPHelper{}, url.Values{
+					"clientIdentifier": {"portal"},
+					"description":      {tc.postedDesc},
+				}, "")
+
+				require.Equal(t, http.StatusFound, rec.Code)
+				require.NotNil(t, apiClient.sentSettings)
+				assert.Equal(t, tc.wantDesc, apiClient.sentSettings.Description)
+				assert.LessOrEqual(t, inputvalidation.TextLength(apiClient.sentSettings.Description), 100)
+			})
+		}
+	})
+
+	t.Run("refused edit keeps multiline editor and typed draft including draft reduced to one line", func(t *testing.T) {
+		overLimitCRLF := strings.Repeat("a", 99) + "\r\nb"
+		overLimitLF := strings.Repeat("a", 99) + "\nb"
+		require.Equal(t, 101, inputvalidation.TextLength(overLimitLF))
+
+		cases := []struct {
+			name          string
+			storedDesc    string
+			postedDesc    string
+			wantSent      string
+			wantDraft     string
+			wantMultiline bool
+			errCode       string
+			errMsg        string
+		}{
+			{
+				name:          "over-limit multiline edit",
+				storedDesc:    "Line 1\nLine 2",
+				postedDesc:    overLimitCRLF,
+				wantSent:      overLimitLF,
+				wantDraft:     overLimitLF,
+				wantMultiline: true,
+				errCode:       i18n.ErrCodeClientDescriptionTooLong,
+				errMsg:        "The description cannot exceed a maximum length of 100 characters.",
+			},
+			{
+				name:          "angle brackets reduced to one line keeps multiline editor",
+				storedDesc:    "Line 1\nLine 2",
+				postedDesc:    "<b>Single line draft</b>",
+				wantSent:      "<b>Single line draft</b>",
+				wantDraft:     "<b>Single line draft</b>",
+				wantMultiline: true,
+				errCode:       i18n.ErrCodeDescriptionAngleBrackets,
+				errMsg:        "The description cannot contain the characters < or >.",
+			},
+			{
+				name:          "ordinary single-line refusal stays single-line",
+				storedDesc:    "Single line",
+				postedDesc:    "<b>bad</b>",
+				wantSent:      "<b>bad</b>",
+				wantDraft:     "<b>bad</b>",
+				wantMultiline: false,
+				errCode:       i18n.ErrCodeDescriptionAngleBrackets,
+				errMsg:        "The description cannot contain the characters < or >.",
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				apiClient := &stubAdministrativeScopesAPIClient{
+					client:      &api.ClientResponse{ID: 7, ClientIdentifier: "portal", Description: tc.storedDesc},
+					settingsErr: &apiclient.APIError{Code: tc.errCode, Message: tc.errMsg, StatusCode: http.StatusBadRequest},
+				}
+				httpHelper := &stubHTTPHelper{}
+
+				postSettings(t, apiClient, httpHelper, url.Values{
+					"clientIdentifier": {"portal"},
+					"description":      {tc.postedDesc},
+				}, "")
+
+				require.NoError(t, httpHelper.err)
+				require.NotNil(t, apiClient.sentSettings)
+				assert.Equal(t, tc.wantSent, apiClient.sentSettings.Description)
+				require.NotNil(t, httpHelper.bind)
+				assert.Equal(t, tc.wantMultiline, httpHelper.bind["multilineDescription"])
+				assert.Equal(t, tc.wantDraft, httpHelper.bind["client"].(ClientSettings).Description)
+				assert.Equal(t, tc.storedDesc, httpHelper.bind["storedClient"].(ClientSettings).Description)
+				assert.Equal(t, "description", httpHelper.bind["errorField"])
+				assert.Equal(t, tc.errMsg, httpHelper.bind["error"])
+			})
+		}
 	})
 }

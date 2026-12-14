@@ -254,6 +254,7 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 		assert.NotContains(t, rolesBlocked, `confirmSave_modalDialog`)
 		assert.Contains(t, rolesBlocked, `<bdi dir="ltr">admin-console-client</bdi>`)
 		assert.Contains(t, rolesBlocked, `<bdi dir="ltr">payroll</bdi>`)
+		assert.Contains(t, rolesBlocked, `<dd><bdi>Edit content</bdi></dd>`)
 		assert.Contains(t, rolesBlocked, visibilityHint)
 
 		// read-users sees Details, Permissions, Users, Groups (not Clients) and read-only details
@@ -276,6 +277,7 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 		assert.NotContains(t, userReader, manageOnlySentence)
 		assert.Contains(t, userReader, `<bdi dir="ltr">admin-console-client</bdi>`)
 		assert.Contains(t, userReader, `<bdi dir="ltr">payroll</bdi>`)
+		assert.Contains(t, userReader, `<dd><bdi>Edit content</bdi></dd>`)
 		assert.Contains(t, userReader, visibilityHint)
 
 		// read-users on a restricted role with no selected clients sees the empty-visibility notice.
@@ -306,18 +308,39 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 		assert.NotContains(t, clientReader, `data-stored-value=`)
 		assert.NotContains(t, clientReader, `expectedRoleIdentifier`)
 		assert.NotContains(t, clientReader, `confirmSave_modalDialog`)
+
+		// Read-only Details in pt-BR shows a standard administrator role's stored description verbatim.
+		stdRole := &api.RoleResponse{
+			ID:                  3,
+			RoleIdentifier:      "authserver-user-administrator",
+			Description:         "Holds authserver:manage-users",
+			VisibleToAllClients: true,
+			ClientIDs:           []int64{},
+		}
+		stdBlocked := renderPageWithScope(t, renderer, "/admin/roles/3/details", "/layouts/menu_layout.html", "/admin_roles_details.html",
+			map[string]interface{}{
+				"roleId":              stdRole.ID,
+				"storedRole":          stdRole,
+				"callerCan":           api.RoleCallerCanResponse{Change: false},
+				"roleIdentifier":      stdRole.RoleIdentifier,
+				"description":         stdRole.Description,
+				"visibleToAllClients": true,
+			}, nil, "openid authserver:manage-roles", "pt-BR", settings)
+		assert.Contains(t, stdBlocked, `<bdi dir="ltr">authserver-user-administrator</bdi>`)
+		assert.Contains(t, stdBlocked, `<dd><bdi>Holds authserver:manage-users</bdi></dd>`)
 	})
 
 	t.Run("delete page shows manage-only sentence and no Delete button when callerCan.change is false", func(t *testing.T) {
 		blocked := renderPageWithScope(t, renderer, "/admin/roles/4/delete", "/layouts/menu_layout.html", "/admin_roles_delete.html",
 			map[string]interface{}{
-				"role":        &api.RoleResponse{ID: 4, RoleIdentifier: "admins", Description: "Administrators"},
+				"role":        &api.RoleResponse{ID: 4, RoleIdentifier: "authserver-user-administrator", Description: "Holds authserver:manage-users"},
 				"callerCan":   api.RoleCallerCanResponse{Change: false},
 				"userCount":   1,
 				"groupCount":  0,
 				"clientCount": 0,
 			}, nil, "openid authserver:manage-roles", "en", settings)
 		assert.Contains(t, blocked, manageOnlySentence)
+		assert.Contains(t, blocked, `<dd><bdi>Holds authserver:manage-users</bdi></dd>`)
 		assert.NotContains(t, blocked, `id="btnDelete"`)
 		assert.NotContains(t, blocked, `id="roleIdentifier"`)
 	})
@@ -360,12 +383,14 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 		assert.Contains(t, blocked, manageOnlySentence)
 		assert.NotContains(t, blocked, `id="btnSave"`)
 		assert.NotContains(t, blocked, `id="resourcesSelect"`)
+		assert.NotContains(t, blocked, `id="builtInPermissionHelp"`)
 		assert.NotContains(t, blocked, `Save opens a confirmation page`)
 
 		reader := renderPageWithScope(t, renderer, "/admin/roles/4/permissions", "/layouts/menu_layout.html", "/admin_roles_permissions.html",
 			bind(true), nil, "openid authserver:read-users", "en", settings)
 		assert.NotContains(t, reader, `id="btnSave"`)
 		assert.NotContains(t, reader, `id="resourcesSelect"`)
+		assert.NotContains(t, reader, `id="builtInPermissionHelp"`)
 		assert.NotContains(t, reader, `data-list-remove`)
 		assert.NotContains(t, reader, manageOnlySentence)
 		assert.NotContains(t, reader, `Save opens a confirmation page`)

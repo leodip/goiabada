@@ -142,17 +142,27 @@ process.stdin.on("end", function () {
   const addBtn = form.querySelector("[data-role-add]");
   const select = form.querySelector("[data-role-select]");
   const errEl = form.querySelector("[data-role-error]");
+  const descEl = form.querySelector("[data-role-description]");
   select.selectedOptions = [{ value: "", dataset: {} }];
   addBtn.fire("click");
   const unchosenError = errEl.textContent;
 
+  // Selecting a role shows its full stored description isolated in a <bdi>, and clearing empties it.
+  select.selectedOptions = [{ value: "3", dataset: { roleIdentifier: "authserver-user-administrator", description: "Holds authserver:manage-users" } }];
+  select.fire("change");
+  const selectedHintTag = descEl.children[0] ? descEl.children[0].tagName : "";
+  const selectedHintText = descEl.textContent;
+  select.selectedOptions = [{ value: "", dataset: {} }];
+  select.fire("change");
+  const clearedHintText = descEl.textContent;
+
   // Add duplicate is refused.
-  select.selectedOptions = [{ value: "4", dataset: { roleIdentifier: "billing-viewer" } }];
+  select.selectedOptions = [{ value: "4", dataset: { roleIdentifier: "billing-viewer", description: "View invoices" } }];
   addBtn.fire("click");
   const duplicateError = errEl.textContent;
 
   // Add a new role and save.
-  select.selectedOptions = [{ value: "9", dataset: { roleIdentifier: "order-manager" } }];
+  select.selectedOptions = [{ value: "9", dataset: { roleIdentifier: "order-manager", description: "Manage orders" } }];
   addBtn.fire("click");
   form.fire("submit");
 
@@ -164,6 +174,9 @@ process.stdin.on("end", function () {
   process.stdout.write(JSON.stringify({
     unchosenError,
     duplicateError,
+    selectedHintTag,
+    selectedHintText,
+    clearedHintText,
     sent,
     reloadedTo,
     remainingIds
@@ -197,11 +210,14 @@ func TestHolderRolesJS_AddsRemovesAndSavesWithLoadedSetAndIdentifiers(t *testing
 	require.NoError(t, cmd.Run(), "running holder-roles.js under Node: %s", strings.TrimSpace(stderr.String()))
 
 	var got struct {
-		UnchosenError  string   `json:"unchosenError"`
-		DuplicateError string   `json:"duplicateError"`
-		ReloadedTo     string   `json:"reloadedTo"`
-		RemainingIds   []string `json:"remainingIds"`
-		Sent           []struct {
+		UnchosenError    string   `json:"unchosenError"`
+		DuplicateError   string   `json:"duplicateError"`
+		SelectedHintTag  string   `json:"selectedHintTag"`
+		SelectedHintText string   `json:"selectedHintText"`
+		ClearedHintText  string   `json:"clearedHintText"`
+		ReloadedTo       string   `json:"reloadedTo"`
+		RemainingIds     []string `json:"remainingIds"`
+		Sent             []struct {
 			URL    string `json:"url"`
 			Method string `json:"method"`
 			Body   struct {
@@ -215,6 +231,9 @@ func TestHolderRolesJS_AddsRemovesAndSavesWithLoadedSetAndIdentifiers(t *testing
 
 	assert.Equal(t, "Choose a role.", got.UnchosenError)
 	assert.Equal(t, "Already holds that role.", got.DuplicateError)
+	assert.Equal(t, "BDI", got.SelectedHintTag)
+	assert.Equal(t, "Holds authserver:manage-users", got.SelectedHintText)
+	assert.Empty(t, got.ClearedHintText)
 	assert.Equal(t, "/admin/users/5/roles?page=2&query=ana", got.ReloadedTo)
 	require.Len(t, got.Sent, 2)
 
