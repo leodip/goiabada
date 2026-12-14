@@ -368,28 +368,19 @@ func (r *runner) writeSeedRows(ctx context.Context, tx *sql.Tx, values seedValue
 		return err
 	}
 
-	// Five standard administrator roles (#1126 decision 7, #1119 decision 10), created with both
-	// token switches off and visible to all clients, matching an upgraded installation (migrations
-	// 000106 and 000107), so they are not named in tokens until an administrator turns a switch on.
-	// Each holds one of the five wide administrative permissions, and the first administrator
-	// receives authserver-administrator in place of a direct authserver:manage grant (#1126
-	// decision 8). Migration 000106 creates the same roles on an upgraded installation where each
-	// identifier is free.
+	// Five standard administrator roles (#1126 decision 7, #1119 decision 10), read from
+	// core/builtin so fresh setup and the admin console share one definition (#1163 decision 8).
+	// Created with both token switches off and visible to all clients, matching an upgraded
+	// installation (migrations 000106 and 000107), so they are not named in tokens until an
+	// administrator turns a switch on. Each holds one of the five wide administrative permissions,
+	// and the first administrator receives authserver-administrator in place of a direct
+	// authserver:manage grant (#1126 decision 8). Migration 000106 creates the same roles on an
+	// upgraded installation where each identifier is free.
 	var adminRole *record.Role
-	for _, sr := range []struct {
-		identifier  string
-		description string
-		permission  string
-	}{
-		{"authserver-administrator", "Holds authserver:manage", builtin.ManagePermissionIdentifier},
-		{"authserver-read-only-administrator", "Holds authserver:admin-read", builtin.AdminReadPermissionIdentifier},
-		{"authserver-user-administrator", "Holds authserver:manage-users", builtin.ManageUsersPermissionIdentifier},
-		{"authserver-client-administrator", "Holds authserver:manage-clients", builtin.ManageClientsPermissionIdentifier},
-		{"authserver-settings-administrator", "Holds authserver:manage-settings", builtin.ManageSettingsPermissionIdentifier},
-	} {
+	for _, sr := range builtin.StandardAdministratorRoles() {
 		role := &record.Role{
-			RoleIdentifier:       sr.identifier,
-			Description:          sr.description,
+			RoleIdentifier:       sr.RoleIdentifier,
+			Description:          sr.Description,
 			IncludeInIDToken:     false,
 			IncludeInAccessToken: false,
 			VisibleToAllClients:  true,
@@ -399,11 +390,11 @@ func (r *runner) writeSeedRows(ctx context.Context, tx *sql.Tx, values seedValue
 		}
 		if err := r.db.CreateRolePermission(ctx, tx, &record.RolePermission{
 			RoleID:       role.ID,
-			PermissionID: permissions[sr.permission].ID,
+			PermissionID: permissions[sr.PermissionIdentifier].ID,
 		}); err != nil {
 			return err
 		}
-		if sr.identifier == "authserver-administrator" {
+		if sr.RoleIdentifier == "authserver-administrator" {
 			adminRole = role
 		}
 	}

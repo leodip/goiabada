@@ -285,3 +285,119 @@ func TestRender_FoldedLeadsNameRoles(t *testing.T) {
 		assert.Contains(t, html.UnescapeString(out), "roles")
 	})
 }
+
+func rolesSelectHTML(t *testing.T, page string) string {
+	t.Helper()
+	assert.Contains(t, openingTagOf(t, page, "rolesSelect"), `aria-describedby="rolesSelect-error rolesSelect-description"`)
+	hint := openingTagOf(t, page, "rolesSelect-description")
+	assert.Contains(t, hint, `data-role-description`)
+	assert.Contains(t, hint, `aria-live="polite"`)
+
+	sel := regexp.MustCompile(`(?s)<select[^>]*id="rolesSelect"[^>]*>.*?</select>`).FindString(page)
+	require.NotEmpty(t, sel, "expected #rolesSelect in rendered page")
+	return sel
+}
+
+// Each editable Roles tab (user, group and client) renders the five exact default administrator
+// role pairs as "role (permission)" with only the permission in data-description, across languages,
+// while preserving custom wording (including "Holds"), shortening previews, and directional
+// isolation on Arabic pages (#1163 decisions 3-8).
+func TestRender_HolderRolesTabs_FormatStandardAndCustomRoleChoices(t *testing.T) {
+	t.Run("user Roles tab in pt-BR formats standard roles and keeps custom and long wording", func(t *testing.T) {
+		apiClient := &renderUserRolesAPI{
+			user: &api.UserResponse{ID: 5, Email: "ana@example.com"},
+			allRoles: []api.RoleResponse{
+				{ID: 1, RoleIdentifier: "authserver-administrator", Description: "Holds authserver:manage"},
+				{ID: 3, RoleIdentifier: "authserver-user-administrator", Description: "Holds authserver:manage-users"},
+				{ID: 10, RoleIdentifier: "custom-user-admin", Description: "Holds authserver:manage-users"},
+				{ID: 11, RoleIdentifier: "authserver-user-administrator", Description: "Holds user admin access for support"},
+				{ID: 12, RoleIdentifier: "billing-auditor", Description: "Holds internal reporting, dashboards and scheduled exports for finance"},
+			},
+		}
+		req := handlertest.Request(http.MethodGet, "/admin/users/5/roles",
+			handlertest.WithJWTInfo(oauthclient.JWTInfo{
+				TokenResponse: oauth.TokenResponse{
+					AccessToken: handlertest.AccessToken,
+					Scope:       "openid authserver:manage",
+				},
+			}),
+			handlertest.WithPathValue("userId", "5"),
+			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}))
+		req = req.WithContext(i18n.WithLocale(req.Context(), true, "pt-BR"))
+		rec := httptest.NewRecorder()
+
+		adminuserhandlers.HandleRolesGet(render.New(web.TemplateFS(), web.StaticFS()), newRenderSessionStore(t), apiClient).ServeHTTP(rec, req)
+
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		out := rec.Body.String()
+		assert.Contains(t, out, `<html lang="pt-BR" dir="ltr"`)
+
+		sel := rolesSelectHTML(t, out)
+		assert.Contains(t, sel, `<option value="1" data-role-identifier="authserver-administrator" data-description="authserver:manage">authserver-administrator (authserver:manage)</option>`)
+		assert.Contains(t, sel, `<option value="3" data-role-identifier="authserver-user-administrator" data-description="authserver:manage-users">authserver-user-administrator (authserver:manage-users)</option>`)
+		assert.Contains(t, sel, `<option value="10" data-role-identifier="custom-user-admin" data-description="Holds authserver:manage-users">custom-user-admin – Holds authserver:manage-users</option>`)
+		assert.Contains(t, sel, `<option value="11" data-role-identifier="authserver-user-administrator" data-description="Holds user admin access for support">authserver-user-administrator – Holds user admin access for support</option>`)
+		assert.Contains(t, sel, `<option value="12" data-role-identifier="billing-auditor" data-description="Holds internal reporting, dashboards and scheduled exports for finance">billing-auditor – Holds internal reporting, dashboards and schedule…</option>`)
+	})
+
+	t.Run("group Roles tab in English requires exact identifier, description, case and whitespace", func(t *testing.T) {
+		apiClient := &renderGroupRolesAPI{
+			group: &api.GroupResponse{ID: 11, GroupIdentifier: "finance"},
+			allRoles: []api.RoleResponse{
+				{ID: 2, RoleIdentifier: "authserver-read-only-administrator", Description: "Holds authserver:admin-read"},
+				{ID: 4, RoleIdentifier: "authserver-client-administrator", Description: "Holds authserver:manage-clients"},
+				{ID: 13, RoleIdentifier: "authserver-client-administrator", Description: "Holds authserver:manage-users"},
+				{ID: 14, RoleIdentifier: "authserver-client-administrator", Description: "holds authserver:manage-clients"},
+				{ID: 15, RoleIdentifier: "Authserver-Client-Administrator", Description: "Holds authserver:manage-clients"},
+				{ID: 16, RoleIdentifier: "authserver-client-administrator", Description: " Holds authserver:manage-clients "},
+				{ID: 17, RoleIdentifier: " authserver-client-administrator ", Description: "Holds authserver:manage-clients"},
+			},
+		}
+		req := handlertest.Request(http.MethodGet, "/admin/groups/11/roles",
+			handlertest.WithJWTInfo(oauthclient.JWTInfo{
+				TokenResponse: oauth.TokenResponse{
+					AccessToken: handlertest.AccessToken,
+					Scope:       "openid authserver:manage",
+				},
+			}),
+			handlertest.WithPathValue("groupId", "11"),
+			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}))
+		req = req.WithContext(i18n.WithLocale(req.Context(), true, "en"))
+		rec := httptest.NewRecorder()
+
+		admingrouphandlers.HandleRolesGet(render.New(web.TemplateFS(), web.StaticFS()), newRenderSessionStore(t), apiClient).ServeHTTP(rec, req)
+
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		out := rec.Body.String()
+		assert.Contains(t, out, `<html lang="en" dir="ltr"`)
+
+		sel := rolesSelectHTML(t, out)
+		assert.Contains(t, sel, `<option value="2" data-role-identifier="authserver-read-only-administrator" data-description="authserver:admin-read">authserver-read-only-administrator (authserver:admin-read)</option>`)
+		assert.Contains(t, sel, `<option value="4" data-role-identifier="authserver-client-administrator" data-description="authserver:manage-clients">authserver-client-administrator (authserver:manage-clients)</option>`)
+		assert.Contains(t, sel, `<option value="13" data-role-identifier="authserver-client-administrator" data-description="Holds authserver:manage-users">authserver-client-administrator – Holds authserver:manage-users</option>`)
+		assert.Contains(t, sel, `<option value="14" data-role-identifier="authserver-client-administrator" data-description="holds authserver:manage-clients">authserver-client-administrator – holds authserver:manage-clients</option>`)
+		assert.Contains(t, sel, `<option value="15" data-role-identifier="Authserver-Client-Administrator" data-description="Holds authserver:manage-clients">Authserver-Client-Administrator – Holds authserver:manage-clients</option>`)
+		assert.Contains(t, sel, `<option value="16" data-role-identifier="authserver-client-administrator" data-description="Holds authserver:manage-clients">authserver-client-administrator – Holds authserver:manage-clients</option>`)
+		assert.Contains(t, sel, `<option value="17" data-role-identifier=" authserver-client-administrator " data-description="Holds authserver:manage-clients"> authserver-client-administrator  – Holds authserver:manage-clients</option>`)
+	})
+
+	t.Run("client Roles tab in Arabic isolates the complete label and keeps underlying values unchanged", func(t *testing.T) {
+		client := ordinaryConfidentialClient()
+		pages := &clientPagesAPI{
+			client: client,
+			allRoles: []api.RoleResponse{
+				{ID: 5, RoleIdentifier: "authserver-settings-administrator", Description: "Holds authserver:manage-settings"},
+				{ID: 18, RoleIdentifier: "order-manager", Description: "Manage customer orders"},
+				{ID: 19, RoleIdentifier: "bare-role", Description: "   "},
+			},
+		}
+		out := serveClientTab(t, clientTabs(t, pages)["roles"], "roles", "ar")
+
+		assert.Contains(t, out, `<html lang="ar" dir="rtl"`)
+
+		sel := rolesSelectHTML(t, out)
+		assert.Contains(t, sel, `<option value="5" data-role-identifier="authserver-settings-administrator" data-description="authserver:manage-settings">`+consoleLRI+`authserver-settings-administrator (authserver:manage-settings)`+consolePDI+`</option>`)
+		assert.Contains(t, sel, `<option value="18" data-role-identifier="order-manager" data-description="Manage customer orders">`+consoleLRI+`order-manager – Manage customer orders`+consolePDI+`</option>`)
+		assert.Contains(t, sel, `<option value="19" data-role-identifier="bare-role" data-description="">`+consoleLRI+`bare-role`+consolePDI+`</option>`)
+	})
+}
