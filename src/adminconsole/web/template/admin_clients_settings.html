@@ -9,6 +9,16 @@
 {{- $canEdit := and $hasWrite .callerCan.Change }}
 {{- $blockedByManage := and $hasWrite (not .callerCan.Change) }}
 {{- $canSwitchAdminScopes := and (Can $.ctx "full-administrator") .callerCan.SwitchAdministrativeScopes (not .client.IsSystemLevelClient) }}
+{{- $canReadSettings := Can $.ctx "settings.read" }}
+{{- $globalRememberBrowser := false }}
+{{- if .global }}{{- $globalRememberBrowser = .global.RememberBrowserEnabled }}{{- end }}
+{{- $blockGlobalOff := not $globalRememberBrowser }}
+{{- $blockClientDisabled := not .storedClient.Enabled }}
+{{- $blockParticipationOff := not .storedClient.AllowRememberedBrowser }}
+{{- $blockAuthCodeOff := not .storedClient.AuthorizationCodeEnabled }}
+{{- $blockLevel1 := eq .storedClient.DefaultACRLevel "urn:goiabada:level1" }}
+{{- $blockMandatory := eq .storedClient.DefaultACRLevel "urn:goiabada:level2_mandatory" }}
+{{- $hasRememberBrowserBlocker := or $blockGlobalOff $blockClientDisabled $blockParticipationOff $blockAuthCodeOff $blockLevel1 $blockMandatory }}
 
 {{ if $canEdit }}
 {{/* errorField names the field a refusal is about: each refusal about a field is drawn as a
@@ -148,6 +158,36 @@
       <p class="field-hint" id="defaultAcrLevelHint">{{ T $.ctx "adminconsole.admin_clients.settings.field.default_acr_tooltip" }}</p>
     </div>
     {{ end }}
+    <input type="hidden" name="allowRememberedBrowserPresent" value="1">
+    <div class="check-list">
+      <label class="check-row" for="allowRememberedBrowser">
+        <input type="checkbox" id="allowRememberedBrowser" name="allowRememberedBrowser" aria-labelledby="allowRememberedBrowserLabel" aria-describedby="allowRememberedBrowserHint allowRememberedBrowserSecurityWarning"{{ if .client.AllowRememberedBrowser }} checked{{ end }}>
+        <span class="grid min-w-0 flex-1 gap-0.5">
+          <span class="choice-label" id="allowRememberedBrowserLabel">{{ T $.ctx "adminconsole.admin_clients.settings.field.allow_remembered_browser" }}</span>
+          <span class="field-hint" id="allowRememberedBrowserHint">{{ T $.ctx "adminconsole.admin_clients.settings.field.allow_remembered_browser_hint" }}</span>
+          <span class="field-hint" id="allowRememberedBrowserSecurityWarning">{{ T $.ctx "adminconsole.remember_browser.security_warning" }}</span>
+        </span>
+      </label>
+    </div>
+    <div class="grid gap-1 text-sm text-ink-muted" id="rememberBrowserSavedSummary">
+      {{ if $hasRememberBrowserBlocker }}
+      <p>{{ T $.ctx "adminconsole.admin_clients.settings.remember_browser_summary.blocked" }}</p>
+      <ul class="list-disc ps-5 grid gap-0.5">
+        {{ if $blockGlobalOff }}<li>{{ T $.ctx "adminconsole.admin_clients.settings.remember_browser_blocker.global_off" }}</li>{{ end }}
+        {{ if $blockClientDisabled }}<li>{{ T $.ctx "adminconsole.admin_clients.settings.remember_browser_blocker.client_disabled" }}</li>{{ end }}
+        {{ if $blockParticipationOff }}<li>{{ T $.ctx "adminconsole.admin_clients.settings.remember_browser_blocker.participation_off" }}</li>{{ end }}
+        {{ if $blockAuthCodeOff }}<li>{{ T $.ctx "adminconsole.admin_clients.settings.remember_browser_blocker.auth_code_off" }}</li>{{ end }}
+        {{ if $blockLevel1 }}<li>{{ T $.ctx "adminconsole.admin_clients.settings.remember_browser_blocker.acr_level1" }}</li>{{ end }}
+        {{ if $blockMandatory }}<li>{{ T $.ctx "adminconsole.admin_clients.settings.remember_browser_blocker.acr_mandatory" }}</li>{{ end }}
+      </ul>
+      {{ else }}
+      <p>{{ T $.ctx "adminconsole.admin_clients.settings.remember_browser_summary.permitted" }}</p>
+      {{ end }}
+      <p id="rememberBrowserGlobalState">
+        {{- if $globalRememberBrowser }}{{ T $.ctx "adminconsole.admin_clients.settings.remember_browser_global_enabled" }}{{ else }}{{ T $.ctx "adminconsole.admin_clients.settings.remember_browser_global_disabled" }}{{ end -}}
+        {{- if $canReadSettings }}{{ SentenceSeparator $.ctx }}<a class="text-link" href="/admin/settings/remember-browser">{{ T $.ctx "adminconsole.admin_clients.settings.remember_browser_global_link" }}</a>{{ end -}}
+      </p>
+    </div>
     <div class="check-list">
       <label class="check-row" for="enabledDisabled">
         <input type="checkbox" id="enabledDisabled" name="enabled" aria-labelledby="enabledDisabledLabel" aria-describedby="enabledHint"{{ if .client.Enabled }} checked{{ end }}{{ if .client.IsSystemLevelClient }} disabled{{ end }}
@@ -276,6 +316,28 @@
         {{- else }}<bdi dir="ltr">{{ .client.DefaultACRLevel }}</bdi>{{ end -}}
       </dd>
       {{ end }}
+      <dt>{{ T $.ctx "adminconsole.admin_clients.settings.field.allow_remembered_browser" }}</dt>
+      <dd>{{ if .storedClient.AllowRememberedBrowser }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_clients.settings.remember_browser_summary.label" }}</dt>
+      <dd id="rememberBrowserSavedSummary">
+        {{ if $hasRememberBrowserBlocker }}
+        <p>{{ T $.ctx "adminconsole.admin_clients.settings.remember_browser_summary.blocked" }}</p>
+        <ul class="list-disc ps-5 grid gap-0.5 mt-1">
+          {{ if $blockGlobalOff }}<li>{{ T $.ctx "adminconsole.admin_clients.settings.remember_browser_blocker.global_off" }}</li>{{ end }}
+          {{ if $blockClientDisabled }}<li>{{ T $.ctx "adminconsole.admin_clients.settings.remember_browser_blocker.client_disabled" }}</li>{{ end }}
+          {{ if $blockParticipationOff }}<li>{{ T $.ctx "adminconsole.admin_clients.settings.remember_browser_blocker.participation_off" }}</li>{{ end }}
+          {{ if $blockAuthCodeOff }}<li>{{ T $.ctx "adminconsole.admin_clients.settings.remember_browser_blocker.auth_code_off" }}</li>{{ end }}
+          {{ if $blockLevel1 }}<li>{{ T $.ctx "adminconsole.admin_clients.settings.remember_browser_blocker.acr_level1" }}</li>{{ end }}
+          {{ if $blockMandatory }}<li>{{ T $.ctx "adminconsole.admin_clients.settings.remember_browser_blocker.acr_mandatory" }}</li>{{ end }}
+        </ul>
+        {{ else }}
+        <p>{{ T $.ctx "adminconsole.admin_clients.settings.remember_browser_summary.permitted" }}</p>
+        {{ end }}
+        <p class="field-hint mt-1" id="rememberBrowserGlobalState">
+          {{- if $globalRememberBrowser }}{{ T $.ctx "adminconsole.admin_clients.settings.remember_browser_global_enabled" }}{{ else }}{{ T $.ctx "adminconsole.admin_clients.settings.remember_browser_global_disabled" }}{{ end -}}
+          {{- if $canReadSettings }}{{ SentenceSeparator $.ctx }}<a class="text-link" href="/admin/settings/remember-browser">{{ T $.ctx "adminconsole.admin_clients.settings.remember_browser_global_link" }}</a>{{ end -}}
+        </p>
+      </dd>
       <dt>{{ T $.ctx "adminconsole.admin_clients.settings.field.enabled" }}</dt>
       <dd>{{ if .client.Enabled }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>
       <dt>{{ T $.ctx "adminconsole.admin_clients.settings.field.consent_required" }}</dt>
@@ -287,6 +349,7 @@
       <dt>{{ T $.ctx "adminconsole.admin_clients.settings.field.administrative_scopes_allowed" }}</dt>
       <dd>{{ if .client.AdministrativeScopesAllowed }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>
     </dl>
+    <p class="field-hint" id="allowRememberedBrowserSecurityWarning">{{ T $.ctx "adminconsole.remember_browser.security_warning" }}</p>
   </div>
 </div>
 {{ end }}

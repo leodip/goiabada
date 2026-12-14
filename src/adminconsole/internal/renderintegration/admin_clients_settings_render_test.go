@@ -697,3 +697,254 @@ func TestRender_AdminClientSettings_CheckboxRowsNameOnlyTheirVisibleLabels(t *te
 		})
 	})
 }
+
+func TestRender_AdminClientSettings_OptionalACRLabelIsUpdatedAndLocalized(t *testing.T) {
+	const wantEnglish = "Level 2: password and, when required, a one-time code"
+
+	client := adminclienthandlers.ClientSettings{
+		ClientID:                 7,
+		ClientIdentifier:         "portal",
+		Enabled:                  true,
+		AuthorizationCodeEnabled: true,
+		DefaultACRLevel:          "urn:goiabada:level2_optional",
+	}
+
+	editable := renderClientSettingsIn(t, "en", client, client)
+	assert.Contains(t, editable, wantEnglish)
+
+	reader := renderPageWithScope(t, partialAccessRenderer(), "/admin/clients/7/settings", "/layouts/menu_layout.html", "/admin_clients_settings.html",
+		map[string]interface{}{
+			"client":           client,
+			"storedClient":     client,
+			"callerCan":        api.ClientCallerCanResponse{Change: true},
+			"brands":           []adminclienthandlers.BrandOption{{ID: 1, Name: "Default"}},
+			"defaultBrandName": "Default",
+		}, nil, "openid authserver:read-clients", "en", &api.PublicSettingsResponse{AppName: "Test"})
+	assert.Contains(t, reader, wantEnglish)
+
+	for _, locale := range []string{"de", "es", "fr", "it", "pt-BR", "id", "pl", "ru", "hi", "ar", "ja", "ko", "zh-Hans"} {
+		out := html.UnescapeString(renderClientSettingsIn(t, locale, client, client))
+		assert.NotContains(t, out, wantEnglish, "locale %s must translate optional ACR label", locale)
+	}
+}
+
+func TestRender_AdminClientSettings_AllowRememberedBrowserAndSavedSummary(t *testing.T) {
+	const (
+		rememberLabel   = "Allow remembering a browser"
+		rememberHint    = "Lets eligible users choose to remember their browser over HTTPS when signing in to this client with optional two-factor authentication, when the global setting is on. Saving this preference works even while another setting overrides it."
+		securityWarning = "A password plus a copied cookie can skip the one-time code in participating clients, so an enrolled user can get a token without entering a new code. An external API that checks only optional ACR and authentication age will accept it. Turn off client participation to prevent this exception for a client, or choose Level 3 to require two-factor authentication."
+		permittedText   = "Based on saved settings, this client can offer to remember a browser when sign-in conditions are met (such as over HTTPS for an enrolled user without a stricter request)."
+		blockedLead     = "Based on saved settings, this client cannot offer to remember a browser:"
+		blockerGlobal   = "Remembered browsers are turned off in global settings."
+		blockerDisabled = "This client is disabled."
+		blockerClient   = "Allow remembering a browser is off for this client."
+		blockerAuthCode = "The authorization code flow is off for this client."
+		blockerLevel1   = "Default ACR level is Level 1, which does not ask for a one-time code."
+		blockerLevel3   = "Default ACR level is Level 3, which always requires a one-time code."
+		globalOnText    = "Global remembered-browser setting: Enabled."
+		globalOffText   = "Global remembered-browser setting: Disabled."
+	)
+
+	renderWith := func(client, stored adminclienthandlers.ClientSettings, globalEnabled bool, scope string, callerCan api.ClientCallerCanResponse) string {
+		return renderPageWithScope(t, partialAccessRenderer(), "/admin/clients/7/settings", "/layouts/menu_layout.html", "/admin_clients_settings.html",
+			map[string]interface{}{
+				"client":           client,
+				"storedClient":     stored,
+				"global":           api.ClientGlobalSettingsResponse{RememberBrowserEnabled: globalEnabled},
+				"callerCan":        callerCan,
+				"brands":           []adminclienthandlers.BrandOption{{ID: 1, Name: "Default"}},
+				"defaultBrandName": "Default",
+			}, nil, scope, "en", &api.PublicSettingsResponse{AppName: "Test"})
+	}
+
+	permittedClient := adminclienthandlers.ClientSettings{
+		ClientID:                 7,
+		ClientIdentifier:         "portal",
+		Enabled:                  true,
+		AuthorizationCodeEnabled: true,
+		DefaultACRLevel:          "urn:goiabada:level2_optional",
+		AllowRememberedBrowser:   true,
+	}
+
+	t.Run("editable checkbox row, hidden presence marker, and permitted summary", func(t *testing.T) {
+		out := renderWith(permittedClient, permittedClient, true, "openid authserver:manage", api.ClientCallerCanResponse{Change: true, SwitchAdministrativeScopes: true})
+
+		assert.Contains(t, out, `<input type="hidden" name="allowRememberedBrowserPresent" value="1">`)
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "allowRememberedBrowser",
+			name:      "allowRememberedBrowser",
+			checked:   true,
+			labelID:   "allowRememberedBrowserLabel",
+			labelText: rememberLabel,
+			describedBy: []checkRowDescription{
+				{id: "allowRememberedBrowserHint", class: "field-hint", text: rememberHint},
+				{id: "allowRememberedBrowserSecurityWarning", class: "field-hint", text: securityWarning},
+			},
+		})
+		assert.Contains(t, out, `id="rememberBrowserSavedSummary"`)
+		assert.Contains(t, out, permittedText)
+		assert.NotContains(t, out, blockedLead)
+		assert.Contains(t, out, globalOnText)
+		assert.Contains(t, out, `href="/admin/settings/remember-browser"`)
+	})
+
+	t.Run("every single blocker and multi-blocker combination appear in the saved summary", func(t *testing.T) {
+		cases := []struct {
+			name          string
+			modify        func(*adminclienthandlers.ClientSettings)
+			globalEnabled bool
+			wantBlockers  []string
+			omitBlockers  []string
+		}{
+			{
+				name:          "global off alone",
+				globalEnabled: false,
+				wantBlockers:  []string{blockerGlobal},
+				omitBlockers:  []string{blockerDisabled, blockerClient, blockerAuthCode, blockerLevel1, blockerLevel3},
+			},
+			{
+				name:          "client disabled alone",
+				modify:        func(c *adminclienthandlers.ClientSettings) { c.Enabled = false },
+				globalEnabled: true,
+				wantBlockers:  []string{blockerDisabled},
+				omitBlockers:  []string{blockerGlobal, blockerClient, blockerAuthCode, blockerLevel1, blockerLevel3},
+			},
+			{
+				name:          "participation off alone",
+				modify:        func(c *adminclienthandlers.ClientSettings) { c.AllowRememberedBrowser = false },
+				globalEnabled: true,
+				wantBlockers:  []string{blockerClient},
+				omitBlockers:  []string{blockerGlobal, blockerDisabled, blockerAuthCode, blockerLevel1, blockerLevel3},
+			},
+			{
+				name:          "authorization code off alone",
+				modify:        func(c *adminclienthandlers.ClientSettings) { c.AuthorizationCodeEnabled = false },
+				globalEnabled: true,
+				wantBlockers:  []string{blockerAuthCode},
+				omitBlockers:  []string{blockerGlobal, blockerDisabled, blockerClient, blockerLevel1, blockerLevel3},
+			},
+			{
+				name:          "level 1 alone",
+				modify:        func(c *adminclienthandlers.ClientSettings) { c.DefaultACRLevel = "urn:goiabada:level1" },
+				globalEnabled: true,
+				wantBlockers:  []string{blockerLevel1},
+				omitBlockers:  []string{blockerGlobal, blockerDisabled, blockerClient, blockerAuthCode, blockerLevel3},
+			},
+			{
+				name:          "mandatory level 3 alone",
+				modify:        func(c *adminclienthandlers.ClientSettings) { c.DefaultACRLevel = "urn:goiabada:level2_mandatory" },
+				globalEnabled: true,
+				wantBlockers:  []string{blockerLevel3},
+				omitBlockers:  []string{blockerGlobal, blockerDisabled, blockerClient, blockerAuthCode, blockerLevel1},
+			},
+			{
+				name: "combination of all applicable blockers",
+				modify: func(c *adminclienthandlers.ClientSettings) {
+					c.Enabled = false
+					c.AllowRememberedBrowser = false
+					c.AuthorizationCodeEnabled = false
+					c.DefaultACRLevel = "urn:goiabada:level2_mandatory"
+				},
+				globalEnabled: false,
+				wantBlockers:  []string{blockerGlobal, blockerDisabled, blockerClient, blockerAuthCode, blockerLevel3},
+				omitBlockers:  []string{blockerLevel1},
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				c := permittedClient
+				if tc.modify != nil {
+					tc.modify(&c)
+				}
+				out := renderWith(c, c, tc.globalEnabled, "openid authserver:manage", api.ClientCallerCanResponse{Change: true, SwitchAdministrativeScopes: true})
+				assert.Contains(t, out, blockedLead)
+				assert.NotContains(t, out, permittedText)
+				for _, b := range tc.wantBlockers {
+					assert.Contains(t, out, b)
+				}
+				for _, b := range tc.omitBlockers {
+					assert.NotContains(t, out, b)
+				}
+				if tc.globalEnabled {
+					assert.Contains(t, out, globalOnText)
+				} else {
+					assert.Contains(t, out, globalOffText)
+				}
+			})
+		}
+	})
+
+	t.Run("choice stays editable on system, DCR and non-auth-code clients", func(t *testing.T) {
+		for _, c := range []adminclienthandlers.ClientSettings{
+			{ClientID: 1, ClientIdentifier: "admin-console-client", Enabled: true, AuthorizationCodeEnabled: true, DefaultACRLevel: "urn:goiabada:level2_optional", AllowRememberedBrowser: true, IsSystemLevelClient: true},
+			{ClientID: 8, ClientIdentifier: "dcr_1234", Enabled: true, AuthorizationCodeEnabled: true, DefaultACRLevel: "urn:goiabada:level2_optional", AllowRememberedBrowser: false, CreatedViaDCR: true},
+			{ClientID: 9, ClientIdentifier: "m2m", Enabled: true, AuthorizationCodeEnabled: false, DefaultACRLevel: "urn:goiabada:level2_optional", AllowRememberedBrowser: true},
+		} {
+			out := renderWith(c, c, true, "openid authserver:manage", api.ClientCallerCanResponse{Change: true, SwitchAdministrativeScopes: true})
+			assertCheckRow(t, out, checkRowWant{
+				inputID:   "allowRememberedBrowser",
+				name:      "allowRememberedBrowser",
+				checked:   c.AllowRememberedBrowser,
+				disabled:  false,
+				labelID:   "allowRememberedBrowserLabel",
+				labelText: rememberLabel,
+				describedBy: []checkRowDescription{
+					{id: "allowRememberedBrowserHint", class: "field-hint", text: rememberHint},
+					{id: "allowRememberedBrowserSecurityWarning", class: "field-hint", text: securityWarning},
+				},
+			})
+		}
+	})
+
+	t.Run("pending edits on a refused save do not alter the saved-state summary", func(t *testing.T) {
+		pending := permittedClient
+		pending.AllowRememberedBrowser = false
+		pending.Enabled = false
+		pending.DefaultACRLevel = "urn:goiabada:level2_mandatory"
+
+		out := renderWith(pending, permittedClient, true, "openid authserver:manage", api.ClientCallerCanResponse{Change: true, SwitchAdministrativeScopes: true})
+
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "allowRememberedBrowser",
+			name:      "allowRememberedBrowser",
+			checked:   false,
+			labelID:   "allowRememberedBrowserLabel",
+			labelText: rememberLabel,
+			describedBy: []checkRowDescription{
+				{id: "allowRememberedBrowserHint", class: "field-hint", text: rememberHint},
+				{id: "allowRememberedBrowserSecurityWarning", class: "field-hint", text: securityWarning},
+			},
+		})
+		assert.Contains(t, out, permittedText, "saved summary still describes storedClient")
+		assert.NotContains(t, out, blockerClient)
+		assert.NotContains(t, out, blockerDisabled)
+		assert.NotContains(t, out, blockerLevel3)
+	})
+
+	t.Run("settings link is gated by settings.read and reader sees plain detail list and security warning", func(t *testing.T) {
+		clientOnlyWriter := renderWith(permittedClient, permittedClient, false, "openid authserver:manage-clients", api.ClientCallerCanResponse{Change: true})
+		assert.Contains(t, clientOnlyWriter, blockerGlobal)
+		assert.NotContains(t, clientOnlyWriter, `href="/admin/settings/remember-browser"`)
+
+		clientOnlyReader := renderWith(permittedClient, permittedClient, false, "openid authserver:read-clients", api.ClientCallerCanResponse{Change: true})
+		assert.NotContains(t, clientOnlyReader, `<form `)
+		assert.NotContains(t, clientOnlyReader, `id="allowRememberedBrowser"`)
+		assert.Contains(t, clientOnlyReader, rememberLabel)
+		assert.Contains(t, clientOnlyReader, blockerGlobal)
+		assert.Contains(t, clientOnlyReader, globalOffText)
+		assert.Contains(t, clientOnlyReader, securityWarning)
+		assert.NotContains(t, clientOnlyReader, `href="/admin/settings/remember-browser"`)
+
+		readerWithSettings := renderWith(permittedClient, permittedClient, true, "openid authserver:read-clients authserver:read-settings", api.ClientCallerCanResponse{Change: true})
+		assert.Contains(t, readerWithSettings, permittedText)
+		assert.Contains(t, readerWithSettings, `href="/admin/settings/remember-browser"`)
+		assert.Contains(t, readerWithSettings, securityWarning)
+
+		blockedWriter := renderWith(permittedClient, permittedClient, true, "openid authserver:manage-clients", api.ClientCallerCanResponse{Change: false})
+		assert.NotContains(t, blockedWriter, `<form `)
+		assert.Contains(t, blockedWriter, permittedText)
+		assert.Contains(t, blockedWriter, securityWarning)
+		assert.NotContains(t, blockedWriter, `href="/admin/settings/remember-browser"`)
+	})
+}

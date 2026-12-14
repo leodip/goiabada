@@ -28,8 +28,8 @@ var (
 	charAccountLogout       = &api.AccountLogoutRequest{PostLogoutRedirectURI: "https://console.example.com/"}
 	charUpdateAuditSettings = &api.UpdateSettingsAuditLogsRequest{AuditLogRetentionDays: 30}
 
-	charCreateClient      = &api.CreateClientRequest{ClientIdentifier: "a-new-client"}
-	charUpdateClient      = &api.UpdateClientSettingsRequest{ClientIdentifier: "a-client"}
+	charCreateClient      = &api.CreateClientRequest{ClientIdentifier: "a-new-client", AllowRememberedBrowser: &charBoolFalse}
+	charUpdateClient      = &api.UpdateClientSettingsRequest{ClientIdentifier: "a-client", AllowRememberedBrowser: &charBoolFalse}
 	charUpdateClientAuth  = &api.UpdateClientAuthenticationRequest{IsPublic: true}
 	charUpdateClientFlows = &api.UpdateClientOAuth2FlowsRequest{AuthorizationCodeEnabled: true}
 	charUpdateClientRedir = &api.UpdateClientRedirectURIsRequest{RedirectURIs: []string{"https://app.example.com/cb"},
@@ -2562,8 +2562,10 @@ func wireCharacterization() []wireCase {
 				}
 				return []any{
 					got.Client.ID,
+					got.Client.AllowRememberedBrowser,
 					got.GlobalSettings.TokenExpirationInSeconds,
 					got.GlobalSettings.PKCERequired,
+					got.GlobalSettings.RememberBrowserEnabled,
 					got.CallerCan.Change,
 					got.CallerCan.ReadOrReplaceSecret,
 					got.CallerCan.SwitchAdministrativeScopes,
@@ -2572,10 +2574,10 @@ func wireCharacterization() []wireCase {
 				}, nil
 			},
 			verb: "GET", path: "/api/v1/admin/clients/3", contentType: charJSON, anySuccess2xx: true,
-			reply: `{"client":{"id":3},"globalSettings":{"tokenExpirationInSeconds":300,"pkceRequired":true},` +
+			reply: `{"client":{"id":3,"allowRememberedBrowser":true},"globalSettings":{"tokenExpirationInSeconds":300,"pkceRequired":true,"rememberBrowserEnabled":true},` +
 				`"callerCan":{"change":true,"readOrReplaceSecret":false,"switchAdministrativeScopes":false,` +
 				`"setBackchannelLogoutUri":true,"addAuthServerToIntrospection":false}}`,
-			want: []any{int64(3), 300, true, true, false, false, true, false},
+			want: []any{int64(3), true, 300, true, true, true, false, false, true, false},
 		},
 		{
 			name: "GetBrand",

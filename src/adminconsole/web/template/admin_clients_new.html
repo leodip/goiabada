@@ -60,6 +60,21 @@
         </label>
       </div>
     </fieldset>
+
+    <fieldset>
+      <legend class="field-label mb-2">{{ T $.ctx "adminconsole.admin_clients.new.remember_browser_legend" }}</legend>
+      <input type="hidden" name="allowRememberedBrowserPresent" value="1">
+      <div class="check-list">
+        <label class="check-row" for="allowRememberedBrowser">
+          <input type="checkbox" id="allowRememberedBrowser" name="allowRememberedBrowser" aria-labelledby="allowRememberedBrowserLabel" aria-describedby="allowRememberedBrowserHint allowRememberedBrowserSecurityWarning"{{ if .allowRememberedBrowser }} checked{{ end }}>
+          <span class="grid min-w-0 flex-1 gap-0.5">
+            <span class="choice-label" id="allowRememberedBrowserLabel">{{ T $.ctx "adminconsole.admin_clients.settings.field.allow_remembered_browser" }}</span>
+            <span class="field-hint" id="allowRememberedBrowserHint">{{ T $.ctx "adminconsole.admin_clients.new.toggle.allow_remembered_browser_hint" }}</span>
+            <span class="field-hint" id="allowRememberedBrowserSecurityWarning">{{ T $.ctx "adminconsole.remember_browser.security_warning" }}</span>
+          </span>
+        </label>
+      </div>
+    </fieldset>
   </div>
   <div class="panel-footer">
     <a class="button button-quiet" href="/admin/clients">{{ T $.ctx "common.button.cancel" }}</a>
