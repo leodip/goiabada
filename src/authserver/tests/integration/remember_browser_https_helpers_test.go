@@ -1,7 +1,10 @@
 package integration
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -19,6 +22,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/sessionbackend"
 	"github.com/leodip/goiabada/authserver/internal/sessionkeys"
 	"github.com/leodip/goiabada/authserver/internal/signingkeys"
+	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/leodip/goiabada/core/sessionstore"
 	"github.com/stretchr/testify/assert"
@@ -252,6 +256,95 @@ func (f *httpsAuthServerFixture) exchangeCode(browser *http.Client, clientID, cl
 	}, func(req *http.Request) {
 		req.Header.Set("Origin", f.baseURL)
 	})
+}
+
+// apiRequest sends an authenticated JSON/empty API request over real TLS to the isolated HTTPS
+// auth server using client, tagging it with a unique X-Request-Id for audit correlation.
+func (f *httpsAuthServerFixture) apiRequest(client *http.Client, method, path, accessToken string, body any) (*http.Response, string) {
+	f.t.Helper()
+
+	var reader io.Reader
+	if body != nil {
+		encoded, err := json.Marshal(body)
+		require.NoError(f.t, err)
+		reader = bytes.NewReader(encoded)
+	}
+
+	req, err := http.NewRequest(method, f.baseURL+path, reader)
+	require.NoError(f.t, err)
+	if accessToken != "" {
+		req.Header.Set("Authorization", "Bearer "+accessToken)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	requestID := "rb-https-" + fake.LetterN(16)
+	req.Header.Set("X-Request-Id", requestID)
+
+	resp, err := client.Do(req)
+	require.NoError(f.t, err)
+	return resp, requestID
+}
+
+// createAdminToken creates an isolated confidential client_credentials client holding the named
+// authserver permission and exchanges its credentials over the isolated HTTPS token endpoint.
+func (f *httpsAuthServerFixture) createAdminToken(permissionIdentifier string) (string, *record.Client) {
+	f.t.Helper()
+
+	ctx := context.Background()
+	clientSecret := fake.Password(32)
+	clientSecretEncrypted, err := dataCipher.Encrypt(clientSecret)
+	require.NoError(f.t, err)
+
+	client := &record.Client{
+		ClientIdentifier:         "rb-admin-client-" + fake.LetterN(8),
+		Enabled:                  true,
+		ClientCredentialsEnabled: true,
+		IsPublic:                 false,
+		ClientSecretEncrypted:    clientSecretEncrypted,
+	}
+	require.NoError(f.t, database.CreateClient(ctx, nil, client))
+	f.t.Cleanup(func() {
+		_ = database.DeleteClient(context.Background(), nil, client.ID)
+	})
+
+	permID := authServerPermissionID(f.t, permissionIdentifier)
+	require.NoError(f.t, database.CreateClientPermission(ctx, nil, &record.ClientPermission{
+		ClientID:     client.ID,
+		PermissionID: permID,
+	}))
+
+	scope := builtin.AuthServerResourceIdentifier + ":" + permissionIdentifier
+	tokens := doPostToTokenEndpoint(f.t, f.newBrowser(), f.baseURL+"/auth/token", url.Values{
+		"grant_type":    {"client_credentials"},
+		"client_id":     {client.ClientIdentifier},
+		"client_secret": {clientSecret},
+		"scope":         {scope},
+	}, func(req *http.Request) {
+		req.Header.Set("Origin", f.baseURL)
+	})
+	accessToken, ok := tokens["access_token"].(string)
+	require.True(f.t, ok, "client_credentials token response must include access_token: %v", tokens)
+	require.NotEmpty(f.t, accessToken)
+	return accessToken, client
+}
+
+// auditDetailsByRequestID reads persisted database audit rows for event and requestID and decodes
+// each row's JSON details object.
+func auditDetailsByRequestID(t *testing.T, event, requestID string) []map[string]any {
+	t.Helper()
+	logs, _, err := database.GetAuditLogsPaginated(context.Background(), nil, 1, 20, record.AuditLogFilter{
+		AuditEvent: event,
+		RequestID:  requestID,
+	})
+	require.NoError(t, err)
+	rows := make([]map[string]any, 0, len(logs))
+	for _, entry := range logs {
+		var details map[string]any
+		require.NoError(t, json.Unmarshal([]byte(entry.Details), &details))
+		rows = append(rows, details)
+	}
+	return rows
 }
 
 // verifyToken verifies the RS256 signature and expiration of an issued JWT against the real

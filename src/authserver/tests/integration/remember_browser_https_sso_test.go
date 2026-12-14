@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"testing"
@@ -13,7 +14,8 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
-	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
+	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -111,21 +113,92 @@ func urlPath(t *testing.T, rawURL string) string {
 	return parsed.Path
 }
 
-// TestRememberBrowser_HTTPSSSOAndDestinationPolicy verifies Slice 11 end to end over real HTTPS
-// with real middleware, secure cookie jar, storage, audit capture, and RS256 token verification
-// (#1172 decisions 6, 7, 8, 9 and 10):
+// signInWithPasswordAndOTP completes a genuine password+OTP authorization-code sign-in on browser
+// without opting in to remember the browser, approving consent when required, and returns the
+// redeemed token response map.
+func (f *httpsAuthServerFixture) signInWithPasswordAndOTP(browser *http.Client, client *record.Client,
+	clientSecret, redirectURI, scope string, user *record.User, password, otpCode string) map[string]interface{} {
+	f.t.Helper()
+
+	codeVerifier := testCodeVerifier + "-otp-" + fake.LetterN(10)
+	authResp := f.loadPageRaw(browser, f.authorizeURL(
+		client, redirectURI, scope, oauth.GeneratePKCECodeChallenge(codeVerifier), fake.LetterN(8), fake.LetterN(8)))
+	level1Loc := assertRedirect(f.t, authResp, "/auth/level1")
+	_ = authResp.Body.Close()
+
+	resp := f.loadPage(browser, level1Loc)
+	pwdLoc := assertRedirect(f.t, resp, "/auth/pwd")
+	_ = resp.Body.Close()
+
+	pwdPage := f.loadPage(browser, pwdLoc)
+	resp = f.submitPassword(browser, pwdLoc, pwdPage, user.Email, password)
+	_ = pwdPage.Body.Close()
+
+	level1DoneLoc := assertRedirect(f.t, resp, "/auth/level1completed")
+	_ = resp.Body.Close()
+	resp = f.loadPage(browser, level1DoneLoc)
+	level2Loc := assertRedirect(f.t, resp, "/auth/level2")
+	_ = resp.Body.Close()
+	resp = f.loadPage(browser, level2Loc)
+	otpLoc := assertRedirect(f.t, resp, "/auth/otp")
+	_ = resp.Body.Close()
+
+	otpPage := f.loadPage(browser, otpLoc)
+	require.Equal(f.t, http.StatusOK, otpPage.StatusCode)
+	resp = f.submitOTP(browser, otpLoc, otpPage, otpCode, nil)
+	_ = otpPage.Body.Close()
+
+	completedLoc := assertRedirect(f.t, resp, "/auth/completed")
+	_ = resp.Body.Close()
+	resp = f.loadPage(browser, completedLoc)
+
+	var issueLoc string
+	if resp.StatusCode == http.StatusFound && urlPath(f.t, resp.Header.Get("Location")) == "/auth/consent" {
+		consentLoc := assertRedirect(f.t, resp, "/auth/consent")
+		_ = resp.Body.Close()
+		consentPage := f.loadPageRaw(browser, consentLoc)
+		require.Equal(f.t, http.StatusOK, consentPage.StatusCode)
+		consentResp := f.submitConsentAll(browser, consentLoc, consentPage)
+		_ = consentPage.Body.Close()
+		issueLoc = assertRedirect(f.t, consentResp, "/auth/issue")
+		_ = consentResp.Body.Close()
+	} else {
+		issueLoc = assertRedirect(f.t, resp, "/auth/issue")
+		_ = resp.Body.Close()
+	}
+
+	issueResp := f.loadPageRaw(browser, issueLoc)
+	codeVal, _ := getCodeAndStateFromURL(f.t, issueResp)
+	_ = issueResp.Body.Close()
+
+	return f.exchangeCode(browser, client.ClientIdentifier, clientSecret, codeVal, redirectURI, codeVerifier)
+}
+
+// TestRememberBrowser_HTTPSSSOAndDestinationPolicy verifies SSO, destination policy, remote
+// forgetting, and permanent disable end to end over real HTTPS with real middleware, secure cookie
+// jar, storage, audit capture, and RS256 token verification (#1172 decisions 6, 7, 8, 9 and 10;
+// #1173 decision 1):
 //   - Two-client optional SSO (permitted interactive & silent reuse at a participating optional
 //     client without renewing trust or touching last_used_at), level 1 projection without requiring
 //     an entry, strict optional silent refusal (query & form_post), interactive abandonment leaving
 //     the marked session intact, completed genuine OTP step-up replacing the session proof and
 //     clearing the association, and session-bound + offline refresh of the original marked grants
 //     after step-up;
-//   - Remote forgetting from a second actor without the browser cookie (ForgetOne) refusing both
-//     marked SSO (silent & interactive) and a later fresh password return while retaining the
-//     cookie, keeping level 1 SSO and existing marked refreshes working;
+//   - Remote forgetting from a second browser without the original cookie through the real
+//     owner-authorized Account API (GET /api/v1/account/remembered-browsers and DELETE
+//     /api/v1/account/remembered-browsers/{managementId}) refusing both marked SSO (silent &
+//     interactive) and a later fresh password return while retaining the cookie, keeping level 1
+//     SSO and existing marked refreshes working;
+//   - Disabling and re-enabling the deployment policy via the real Admin settings API (PUT
+//     /api/v1/admin/settings/remember-browser off and on) with a real opted-in entry permanently
+//     deleting it while preserving live sessions, refusing marked SSO (while disabled and after
+//     re-enabling) and refusing the old retained cookie on fresh password return after re-enabling,
+//     keeping level 1 SSO and existing marked refreshes working, while allowing fresh opt-in offers
+//     once re-enabled;
 //   - Recovery-code step-up while the TOTP authenticator is locked out without renewing trust, and
 //     genuine stronger (level2_mandatory) session reuse at a strict optional client.
 func TestRememberBrowser_HTTPSSSOAndDestinationPolicy(t *testing.T) {
+	holdOffCleanupSweep(t)
 	requireDatabaseAuditLogs(t)
 
 	changeSettings(t, func(settings *record.Settings) {
@@ -371,14 +444,16 @@ func TestRememberBrowser_HTTPSSSOAndDestinationPolicy(t *testing.T) {
 		}
 	})
 
-	t.Run("remote forget from second actor refuses marked SSO and password return while preserving level 1 SSO and refreshes", func(t *testing.T) {
+	t.Run("remote forget from second browser via real Account API refuses marked SSO and password return while preserving level 1 SSO and refreshes", func(t *testing.T) {
 		fx := newHTTPSAuthServerFixture(t, rememberbrowser.EnabledGate())
 
 		clientA, secretA, redirectA := createIsolatedOptionalClient(t, true)
 		clientB, secretB, redirectB := createIsolatedOptionalClient(t, true)
+		accountClient, accountSecret, accountRedirect := createIsolatedOptionalClient(t, false)
 		level1Client, level1Secret, level1Redirect := createIsolatedClientAtACR(t, record.ACRLevel1, false)
 
 		user, password, otpSecret := createIsolatedOTPEnrolledUser(t)
+		assignPermissionToUser(t, user.ID, authServerPermissionID(t, builtin.ManageAccountPermissionIdentifier))
 		browser := fx.newBrowser()
 
 		idTokenOptIn, rememberedCookie := fx.optInRememberedBrowserOverHTTPS(
@@ -405,15 +480,53 @@ func TestRememberBrowser_HTTPSSSOAndDestinationPolicy(t *testing.T) {
 		tokensB := fx.exchangeCode(browser, clientB.ClientIdentifier, secretB, codeB, redirectB.URI, verifierB)
 		sessionRefreshB := tokensB["refresh_token"].(string)
 
-		// Second actor without the cookie remotely forgets the remembered browser entry.
-		entries, err := database.GetRememberedBrowsersByUserID(context.Background(), nil, user.ID)
-		require.NoError(t, err)
-		require.Len(t, entries, 1)
-		forgetRes, err := rememberedbrowser.ForgetOne(context.Background(), database, user.ID, entries[0].ManagementID)
-		require.NoError(t, err)
-		require.True(t, forgetRes.Changed)
+		// Second browser without the original remembered-browser cookie signs in as the owner with
+		// genuine OTP to obtain an Account API token, lists active remembered browsers, and
+		// remotely forgets the entry via DELETE /api/v1/account/remembered-browsers/{managementId}.
+		remoteBrowser := fx.newBrowser()
+		accountScope := "openid " + builtin.AuthServerResourceIdentifier + ":" + builtin.ManageAccountPermissionIdentifier
+		remoteTokens := fx.signInWithPasswordAndOTP(
+			remoteBrowser, accountClient, accountSecret, accountRedirect.URI, accountScope,
+			user, password, otptest.Code(t, otpSecret, time.Now()))
+		require.Empty(t, cookiesByName(remoteBrowser.Jar, fx.baseURL, "__Host-authserver_remembered"),
+			"second browser must not hold the original remembered-browser cookie")
+		ownerToken, ok := remoteTokens["access_token"].(string)
+		require.True(t, ok)
+		require.NotEmpty(t, ownerToken)
+		parsedOwnerAT := fx.verifyToken(ownerToken)
+		assert.Equal(t, []interface{}{"pwd", "otp"}, parsedOwnerAT.Claims["amr"])
 
-		// Browser still holds the retained cookie.
+		listResp, _ := fx.apiRequest(remoteBrowser, http.MethodGet, "/api/v1/account/remembered-browsers", ownerToken, nil)
+		require.Equal(t, http.StatusOK, listResp.StatusCode)
+		assert.Contains(t, listResp.Header.Get("Cache-Control"), "no-store")
+		listedItems := decodeRememberedBrowsersWire(t, listResp)
+		_ = listResp.Body.Close()
+		require.Len(t, listedItems, 1, "Account API list must return the owner's single active entry")
+		assertExactRememberedBrowserKeys(t, listedItems[0])
+		managementID, ok := listedItems[0]["managementId"].(string)
+		require.True(t, ok)
+		require.NotEmpty(t, managementID)
+
+		delResp, delRequestID := fx.apiRequest(remoteBrowser, http.MethodDelete,
+			"/api/v1/account/remembered-browsers/"+managementID, ownerToken, nil)
+		assertSuccessWireResponse(t, delResp)
+		_ = delResp.Body.Close()
+
+		listAfterDel, _ := fx.apiRequest(remoteBrowser, http.MethodGet, "/api/v1/account/remembered-browsers", ownerToken, nil)
+		require.Equal(t, http.StatusOK, listAfterDel.StatusCode)
+		assert.Empty(t, decodeRememberedBrowsersWire(t, listAfterDel),
+			"Account API list must be empty after remote DELETE")
+		_ = listAfterDel.Body.Close()
+
+		assert.Equal(t, []map[string]any{{
+			"user_id":        float64(user.ID),
+			"reason":         audit.RememberedBrowserReasonForgotten,
+			"affected_count": float64(1),
+			"actor_source":   audit.RememberedBrowserActorSourceSelf,
+			"logged_in_user": user.Subject,
+		}}, auditDetailsByRequestID(t, audit.EventRememberedBrowserForgotten, delRequestID))
+
+		// Original browser still holds the retained cookie.
 		retained := cookiesByName(browser.Jar, fx.baseURL, "__Host-authserver_remembered")
 		require.Len(t, retained, 1)
 		assert.Equal(t, rememberedCookie.Value, retained[0].Value)
@@ -493,6 +606,257 @@ func TestRememberBrowser_HTTPSSSOAndDestinationPolicy(t *testing.T) {
 		stillRetained := cookiesByName(browser.Jar, fx.baseURL, "__Host-authserver_remembered")
 		require.Len(t, stillRetained, 1, "refusal must never clear __Host-authserver_remembered")
 		assert.Equal(t, rememberedCookie.Value, stillRetained[0].Value)
+	})
+
+	t.Run("Admin settings API disable and re-enable over HTTPS permanently deletes opted-in entry and refuses old cookie", func(t *testing.T) {
+		changeSettings(t, func(settings *record.Settings) {
+			settings.RememberBrowserEnabled = true
+			settings.RememberBrowserLifetimeDays = 30
+			settings.KeepSignedIn = record.KeepSignedInNever
+		})
+
+		fx := newHTTPSAuthServerFixture(t, rememberbrowser.EnabledGate())
+
+		clientA, secretA, redirectA := createIsolatedOptionalClient(t, true)
+		clientB, secretB, redirectB := createIsolatedOptionalClient(t, true)
+		level1Client, level1Secret, level1Redirect := createIsolatedClientAtACR(t, record.ACRLevel1, false)
+
+		user, password, otpSecret := createIsolatedOTPEnrolledUser(t)
+		browser := fx.newBrowser()
+
+		// 1. Opt in on clientA with genuine TOTP, sign out, and establish a live marked session
+		//    plus offline and session-bound marked grants.
+		idTokenOptIn, rememberedCookie := fx.optInRememberedBrowserOverHTTPS(
+			browser, clientA, secretA, redirectA.URI, user, password, otpSecret, "no")
+
+		logoutResp := fx.loadPageRaw(browser, fx.baseURL+"/auth/logout?id_token_hint="+url.QueryEscape(idTokenOptIn))
+		_ = logoutResp.Body.Close()
+		require.Equal(t, http.StatusOK, logoutResp.StatusCode)
+
+		tokensA, markedSession := fx.signInAfterSignOutWithSkip(
+			browser, clientA, secretA, redirectA.URI, "openid profile offline_access", user, password)
+		offlineRefreshA := tokensA["refresh_token"].(string)
+		require.NotEmpty(t, offlineRefreshA)
+		pwdTimeUnix := markedSession.PasswordAuthTime.UTC().Unix()
+
+		verifierB := testCodeVerifier + "-pol-b-" + fake.LetterN(8)
+		resp := fx.loadPageRaw(browser, fx.silentAuthorizeURL(
+			clientB, redirectB.URI, "openid profile", oauth.GeneratePKCECodeChallenge(verifierB), fake.LetterN(8), fake.LetterN(8), ""))
+		issueBLoc := assertRedirect(t, resp, "/auth/issue")
+		_ = resp.Body.Close()
+		resp = fx.loadPageRaw(browser, issueBLoc)
+		codeB, _ := getCodeAndStateFromURL(t, resp)
+		_ = resp.Body.Close()
+		tokensB := fx.exchangeCode(browser, clientB.ClientIdentifier, secretB, codeB, redirectB.URI, verifierB)
+		sessionRefreshB := tokensB["refresh_token"].(string)
+		require.NotEmpty(t, sessionRefreshB)
+
+		// 2. Confirm initial policy via real Admin settings GET over HTTPS.
+		adminToken, adminClient := fx.createAdminToken(builtin.ManageSettingsPermissionIdentifier)
+		adminHTTP := fx.newBrowser()
+
+		getInitial, _ := fx.apiRequest(adminHTTP, http.MethodGet, "/api/v1/admin/settings/remember-browser", adminToken, nil)
+		require.Equal(t, http.StatusOK, getInitial.StatusCode)
+		var initialSettings api.SettingsRememberBrowserResponse
+		require.NoError(t, json.NewDecoder(getInitial.Body).Decode(&initialSettings))
+		_ = getInitial.Body.Close()
+		assert.True(t, initialSettings.Enabled)
+		assert.Equal(t, 30, initialSettings.LifetimeDays)
+
+		// 3. Disable policy via real Admin settings PUT over HTTPS: permanently deletes the entry
+		//    while preserving the live session and auditing both policy change and deletion.
+		putOff, offRequestID := fx.apiRequest(adminHTTP, http.MethodPut, "/api/v1/admin/settings/remember-browser", adminToken,
+			api.UpdateSettingsRememberBrowserRequest{
+				Enabled:      boolPtr(false),
+				LifetimeDays: intPtr(30),
+			})
+		require.Equal(t, http.StatusOK, putOff.StatusCode)
+		var afterOff api.SettingsRememberBrowserResponse
+		require.NoError(t, json.NewDecoder(putOff.Body).Decode(&afterOff))
+		_ = putOff.Body.Close()
+		assert.False(t, afterOff.Enabled)
+		assert.Equal(t, 30, afterOff.LifetimeDays)
+
+		getAfterOff, _ := fx.apiRequest(adminHTTP, http.MethodGet, "/api/v1/admin/settings/remember-browser", adminToken, nil)
+		require.Equal(t, http.StatusOK, getAfterOff.StatusCode)
+		var readBackOff api.SettingsRememberBrowserResponse
+		require.NoError(t, json.NewDecoder(getAfterOff.Body).Decode(&readBackOff))
+		_ = getAfterOff.Body.Close()
+		assert.False(t, readBackOff.Enabled)
+		assert.Equal(t, 30, readBackOff.LifetimeDays)
+
+		remainingAfterOff, err := database.GetRememberedBrowsersByUserID(context.Background(), nil, user.ID)
+		require.NoError(t, err)
+		assert.Empty(t, remainingAfterOff, "disabling via Admin settings PUT must delete the user's opted-in entry")
+
+		sessionAfterOff, err := database.GetUserSessionByID(context.Background(), nil, markedSession.ID)
+		require.NoError(t, err)
+		require.NotNil(t, sessionAfterOff, "disabling via Admin settings PUT must preserve live user sessions")
+
+		assert.Equal(t, []map[string]any{{
+			"logged_in_user": adminClient.ClientIdentifier,
+			"old":            map[string]any{"enabled": true, "lifetime_days": float64(30)},
+			"new":            map[string]any{"enabled": false, "lifetime_days": float64(30)},
+		}}, auditDetailsByRequestID(t, audit.EventUpdatedRememberBrowserSettings, offRequestID))
+
+		forgottenOnOff := auditDetailsByRequestID(t, audit.EventRememberedBrowserForgotten, offRequestID)
+		require.Len(t, forgottenOnOff, 1, "disabling with an active entry must emit remembered_browser_forgotten")
+		assert.Equal(t, audit.RememberedBrowserReasonPolicyDisabled, forgottenOnOff[0]["reason"])
+		assert.Equal(t, audit.RememberedBrowserActorSourceClient, forgottenOnOff[0]["actor_source"])
+		assert.Equal(t, adminClient.ClientIdentifier, forgottenOnOff[0]["logged_in_user"])
+		assert.NotContains(t, forgottenOnOff[0], "user_id")
+		assert.GreaterOrEqual(t, forgottenOnOff[0]["affected_count"], float64(1))
+
+		// 4. While disabled: silent and interactive marked SSO are refused (no checkbox offered),
+		//    while level 1 SSO and existing marked refreshes still succeed.
+		verifierOff := testCodeVerifier + "-pol-off-" + fake.LetterN(8)
+		refusedOffSilent := fx.loadPageRaw(browser, fx.silentAuthorizeURL(
+			clientB, redirectB.URI, "openid", oauth.GeneratePKCECodeChallenge(verifierOff), "st-off", fake.LetterN(8), ""))
+		require.Equal(t, http.StatusFound, refusedOffSilent.StatusCode)
+		refusedOffLoc, err := url.Parse(refusedOffSilent.Header.Get("Location"))
+		require.NoError(t, err)
+		_ = refusedOffSilent.Body.Close()
+		assert.Equal(t, oidc.ErrorInteractionRequired, refusedOffLoc.Query().Get("error"))
+		assert.Equal(t, "Higher authentication level required", refusedOffLoc.Query().Get("error_description"))
+
+		resp = fx.loadPageRaw(browser, fx.authorizeURL(
+			clientB, redirectB.URI, "openid", oauth.GeneratePKCECodeChallenge(verifierOff), fake.LetterN(8), fake.LetterN(8)))
+		l1cOffLoc := assertRedirect(t, resp, "/auth/level1completed")
+		_ = resp.Body.Close()
+		resp = fx.loadPageRaw(browser, l1cOffLoc)
+		l2OffLoc := assertRedirect(t, resp, "/auth/level2")
+		_ = resp.Body.Close()
+		resp = fx.loadPageRaw(browser, l2OffLoc)
+		otpOffLoc := assertRedirect(t, resp, "/auth/otp")
+		_ = resp.Body.Close()
+		otpOffPage := fx.loadPageRaw(browser, otpOffLoc)
+		require.Equal(t, http.StatusOK, otpOffPage.StatusCode)
+		_, _, _, hasCheckboxWhileOff := parseRememberBrowserOfferFromHTML(t, readBodyString(t, otpOffPage))
+		assert.False(t, hasCheckboxWhileOff, "disabled policy must not offer rememberBrowser on /auth/otp")
+
+		verifierL1Off := testCodeVerifier + "-pol-l1-" + fake.LetterN(8)
+		resp = fx.loadPageRaw(browser, fx.silentAuthorizeURL(
+			level1Client, level1Redirect.URI, "openid", oauth.GeneratePKCECodeChallenge(verifierL1Off), fake.LetterN(8), fake.LetterN(8), ""))
+		l1OffIssue := assertRedirect(t, resp, "/auth/issue")
+		_ = resp.Body.Close()
+		resp = fx.loadPageRaw(browser, l1OffIssue)
+		codeL1Off, _ := getCodeAndStateFromURL(t, resp)
+		_ = resp.Body.Close()
+		tokensL1Off := fx.exchangeCode(browser, level1Client.ClientIdentifier, level1Secret, codeL1Off, level1Redirect.URI, verifierL1Off)
+		parsedL1Off := fx.verifyToken(tokensL1Off["id_token"].(string))
+		assert.Equal(t, record.ACRLevel1.String(), parsedL1Off.StringClaim("acr"))
+		assert.Equal(t, []interface{}{"pwd", oidc.AMRRememberedBrowser}, parsedL1Off.Claims["amr"])
+		assert.EqualValues(t, pwdTimeUnix, parsedL1Off.Claims["auth_time"])
+
+		refreshedBOff := fx.refreshToken(browser, clientB.ClientIdentifier, secretB, sessionRefreshB)
+		parsedRefBOff := fx.verifyToken(refreshedBOff["id_token"].(string))
+		assert.Equal(t, []interface{}{"pwd", oidc.AMRRememberedBrowser}, parsedRefBOff.Claims["amr"])
+		assert.EqualValues(t, pwdTimeUnix, parsedRefBOff.Claims["auth_time"])
+
+		refreshedAOff := fx.refreshToken(browser, clientA.ClientIdentifier, secretA, offlineRefreshA)
+		parsedRefAOff := fx.verifyToken(refreshedAOff["id_token"].(string))
+		assert.Equal(t, []interface{}{"pwd", oidc.AMRRememberedBrowser}, parsedRefAOff.Claims["amr"])
+		assert.EqualValues(t, pwdTimeUnix, parsedRefAOff.Claims["auth_time"])
+
+		// 5. Re-enable policy via real Admin settings PUT over HTTPS: never revives the deleted entry.
+		putOn, onRequestID := fx.apiRequest(adminHTTP, http.MethodPut, "/api/v1/admin/settings/remember-browser", adminToken,
+			api.UpdateSettingsRememberBrowserRequest{
+				Enabled:      boolPtr(true),
+				LifetimeDays: intPtr(30),
+			})
+		require.Equal(t, http.StatusOK, putOn.StatusCode)
+		var afterOn api.SettingsRememberBrowserResponse
+		require.NoError(t, json.NewDecoder(putOn.Body).Decode(&afterOn))
+		_ = putOn.Body.Close()
+		assert.True(t, afterOn.Enabled)
+		assert.Equal(t, 30, afterOn.LifetimeDays)
+
+		getAfterOn, _ := fx.apiRequest(adminHTTP, http.MethodGet, "/api/v1/admin/settings/remember-browser", adminToken, nil)
+		require.Equal(t, http.StatusOK, getAfterOn.StatusCode)
+		var readBackOn api.SettingsRememberBrowserResponse
+		require.NoError(t, json.NewDecoder(getAfterOn.Body).Decode(&readBackOn))
+		_ = getAfterOn.Body.Close()
+		assert.True(t, readBackOn.Enabled)
+		assert.Equal(t, 30, readBackOn.LifetimeDays)
+
+		remainingAfterOn, err := database.GetRememberedBrowsersByUserID(context.Background(), nil, user.ID)
+		require.NoError(t, err)
+		assert.Empty(t, remainingAfterOn, "re-enabling via Admin settings PUT must never revive deleted entries")
+
+		assert.Equal(t, []map[string]any{{
+			"logged_in_user": adminClient.ClientIdentifier,
+			"old":            map[string]any{"enabled": false, "lifetime_days": float64(30)},
+			"new":            map[string]any{"enabled": true, "lifetime_days": float64(30)},
+		}}, auditDetailsByRequestID(t, audit.EventUpdatedRememberBrowserSettings, onRequestID))
+		assert.Empty(t, auditDetailsByRequestID(t, audit.EventRememberedBrowserForgotten, onRequestID),
+			"re-enabling must not emit remembered_browser_forgotten")
+
+		// 6. After re-enabling, the old entry stays dead: marked SSO is still refused, existing
+		//    refreshes still work, and a fresh password return with the old retained cookie is
+		//    refused as a skip (takes OTP, retains the cookie, and now offers a fresh opt-in).
+		verifierOn := testCodeVerifier + "-pol-on-" + fake.LetterN(8)
+		refusedOnSilent := fx.loadPageRaw(browser, fx.silentAuthorizeURL(
+			clientB, redirectB.URI, "openid", oauth.GeneratePKCECodeChallenge(verifierOn), "st-on", fake.LetterN(8), ""))
+		require.Equal(t, http.StatusFound, refusedOnSilent.StatusCode)
+		refusedOnLoc, err := url.Parse(refusedOnSilent.Header.Get("Location"))
+		require.NoError(t, err)
+		_ = refusedOnSilent.Body.Close()
+		assert.Equal(t, oidc.ErrorInteractionRequired, refusedOnLoc.Query().Get("error"))
+		assert.Equal(t, "Higher authentication level required", refusedOnLoc.Query().Get("error_description"))
+
+		resp = fx.loadPageRaw(browser, fx.authorizeURL(
+			clientB, redirectB.URI, "openid", oauth.GeneratePKCECodeChallenge(verifierOn), fake.LetterN(8), fake.LetterN(8)))
+		l1cOnLoc := assertRedirect(t, resp, "/auth/level1completed")
+		_ = resp.Body.Close()
+		resp = fx.loadPageRaw(browser, l1cOnLoc)
+		l2OnLoc := assertRedirect(t, resp, "/auth/level2")
+		_ = resp.Body.Close()
+		resp = fx.loadPageRaw(browser, l2OnLoc)
+		_ = assertRedirect(t, resp, "/auth/otp")
+		_ = resp.Body.Close()
+
+		refreshedBOn := fx.refreshToken(browser, clientB.ClientIdentifier, secretB, refreshedBOff["refresh_token"].(string))
+		parsedRefBOn := fx.verifyToken(refreshedBOn["id_token"].(string))
+		assert.Equal(t, []interface{}{"pwd", oidc.AMRRememberedBrowser}, parsedRefBOn.Claims["amr"])
+
+		refreshedAOn := fx.refreshToken(browser, clientA.ClientIdentifier, secretA, refreshedAOff["refresh_token"].(string))
+		parsedRefAOn := fx.verifyToken(refreshedAOn["id_token"].(string))
+		assert.Equal(t, []interface{}{"pwd", oidc.AMRRememberedBrowser}, parsedRefAOn.Claims["amr"])
+
+		logout2 := fx.loadPageRaw(browser, fx.baseURL+"/auth/logout?id_token_hint="+url.QueryEscape(tokensA["id_token"].(string)))
+		_ = logout2.Body.Close()
+		require.Equal(t, http.StatusOK, logout2.StatusCode)
+
+		verifierRetOn := testCodeVerifier + "-pol-ret-" + fake.LetterN(8)
+		resp = fx.loadPageRaw(browser, fx.authorizeURL(
+			clientA, redirectA.URI, "openid", oauth.GeneratePKCECodeChallenge(verifierRetOn), fake.LetterN(8), fake.LetterN(8)))
+		l1Loc := assertRedirect(t, resp, "/auth/level1")
+		_ = resp.Body.Close()
+		resp = fx.loadPage(browser, l1Loc)
+		pwdLoc := assertRedirect(t, resp, "/auth/pwd")
+		_ = resp.Body.Close()
+		pwdPage := fx.loadPage(browser, pwdLoc)
+		resp = fx.submitPassword(browser, pwdLoc, pwdPage, user.Email, password)
+		_ = pwdPage.Body.Close()
+		l1Done := assertRedirect(t, resp, "/auth/level1completed")
+		_ = resp.Body.Close()
+		resp = fx.loadPage(browser, l1Done)
+		l2Loc2 := assertRedirect(t, resp, "/auth/level2")
+		_ = resp.Body.Close()
+		resp = fx.loadPageRaw(browser, l2Loc2)
+		otpAfterReenableLoc := assertRedirect(t, resp, "/auth/otp")
+		_ = resp.Body.Close()
+
+		stillRetained := cookiesByName(browser.Jar, fx.baseURL, "__Host-authserver_remembered")
+		require.Len(t, stillRetained, 1, "refusal after permanent disable must never clear __Host-authserver_remembered")
+		assert.Equal(t, rememberedCookie.Value, stillRetained[0].Value)
+
+		otpAfterReenablePage := fx.loadPageRaw(browser, otpAfterReenableLoc)
+		require.Equal(t, http.StatusOK, otpAfterReenablePage.StatusCode)
+		_, freshOfferID, freshLabel, hasFreshCheckbox := parseRememberBrowserOfferFromHTML(t, readBodyString(t, otpAfterReenablePage))
+		assert.True(t, hasFreshCheckbox, "re-enabled policy must offer a fresh rememberBrowser opt-in on /auth/otp")
+		assert.NotEmpty(t, freshOfferID)
+		assert.Equal(t, "Remember this browser for 30 days", freshLabel)
 	})
 
 	t.Run("recovery-code step-up while TOTP is locked out and genuine stronger session reuse at strict optional client", func(t *testing.T) {
