@@ -330,8 +330,9 @@ func TestRender_AdminResourceDelete_Refusals(t *testing.T) {
 
 // ---- Resources > Permissions ----
 
-// Both permission fields draw their script's message directly under the input and before the help,
-// naming the message first in aria-describedby (#845 decision 4).
+// Both permission fields draw their script's message directly under the control and before the
+// help, naming the message first in aria-describedby (#845 decision 4). Permission description is
+// a native textarea starting at one row (#1197).
 func TestRender_AdminResourcePermissions_ErrorBeforeHelp(t *testing.T) {
 	out := renderMenuPage(t, "/admin_resources_permissions.html", map[string]interface{}{
 		"resourceId":            2,
@@ -341,8 +342,9 @@ func TestRender_AdminResourcePermissions_ErrorBeforeHelp(t *testing.T) {
 		"entries":               nil,
 	})
 
+	assert.Contains(t, out, `<label class="field-label" for="permissionDescription">`)
 	assert.Regexp(t, `<input [^>]*id="permissionIdentifier"[^>]* aria-describedby="permissionIdentifier-error permissionIdentifierHint">\s*<p class="field-error" id="permissionIdentifier-error" hidden></p>\s*<p class="field-hint" id="permissionIdentifierHint">`, out)
-	assert.Regexp(t, `<input [^>]*id="permissionDescription"[^>]* aria-describedby="permissionDescription-error permissionDescriptionHint">\s*<p class="field-error" id="permissionDescription-error" hidden></p>\s*<p class="field-hint" id="permissionDescriptionHint">`, out)
+	assert.Regexp(t, `<textarea class="control min-h-10" id="permissionDescription" rows="1" autocomplete="off" aria-describedby="permissionDescription-error permissionDescriptionHint"></textarea>\s*<p class="field-error" id="permissionDescription-error" hidden></p>\s*<p class="field-hint" id="permissionDescriptionHint">`, out)
 }
 
 // ---- Groups > New ----

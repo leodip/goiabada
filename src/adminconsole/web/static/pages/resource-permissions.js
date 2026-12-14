@@ -4,16 +4,17 @@
 // (#428). The form names the save's route and fields, and the validation's route, in its data set.
 //
 // An identifier the list holds already is refused at its field; the rest the console's validation
-// answers, naming the field it refuses, which says why. That answer applies the values it was asked
-// about, never the fields as they are when it arrives, and is dropped once anything it was asked
-// about has changed: a field typed in, Cancel, another row's Edit, the edit's end, or another ask,
-// so a slow answer never adds or changes a permission no one asked for. The row the fields edit is
-// marked while the edit lasts, its Edit giving way to a tag saying so. An entry added, updated or
-// removed is announced, since the change shows only in the list. Save asks first where the form
-// says so, through confirmChanges, then reloads the tab, which says the permissions were saved; a
-// refusal is said in the tab's status region. On the auth server's own resource, there is no add
-// form or identifier editor: built-in permissions are read-only, while operator-owned permissions
-// keep an inline description field and Remove (#1126).
+// answers, naming the field it refuses, which says why, and returning the resolved description on
+// success so unchanged edits preserve exact stored line endings (#1197). That answer applies the
+// values it was asked about, never the fields as they are when it arrives, and is dropped once
+// anything it was asked about has changed: a field typed in, Cancel, another row's Edit, the
+// edit's end, or another ask, so a slow answer never adds or changes a permission no one asked
+// for. The row the fields edit is marked while the edit lasts, its Edit giving way to a tag saying
+// so. An entry added, updated or removed is announced, since the change shows only in the list.
+// Save asks first where the form says so, through confirmChanges, then reloads the tab, which says
+// the permissions were saved; a refusal is said in the tab's status region. On the auth server's
+// own resource, there is no add form or identifier editor: built-in permissions are read-only,
+// while operator-owned permissions keep an inline description field and Remove (#1126).
 
 const permissionsForm = document.getElementById("resourcePermissionsForm");
 const identifierInput = document.getElementById("permissionIdentifier");
@@ -88,6 +89,16 @@ let editingRow = null;
 // Advanced by every validation asked for and by every change to what the fields hold or edit; an
 // answer to a validation asked before the latest advance is dropped.
 let validation = 0;
+
+function sizeDescriptionField(field) {
+  if (!field) {
+    return;
+  }
+  const lines = field.value.replace(/\r\n?/g, "\n").split("\n").length;
+  field.rows = Math.max(1, Math.min(lines, 4));
+}
+
+sizeDescriptionField(descriptionInput);
 
 function showEntriesEmpty() {
   const empty = entryRows.querySelector("tr") === null;
@@ -164,24 +175,37 @@ function takenByAnother(identifier) {
   });
 }
 
-// validate asks the console whether identifier and description may be saved, and runs apply with
-// them when they may, unless validation has advanced since.
-function validate(identifier, description, apply) {
+// validate asks the console whether identifier and description may be saved, sending any page-load
+// originalDescription for a saved row so the server resolves line endings, and runs apply with
+// the identifier and resolved Description string when valid, unless validation has advanced since.
+function validate(identifier, description, originalDescription, apply) {
   const request = ++validation;
+  const payload = { permissionIdentifier: identifier, description: description };
+  if (typeof originalDescription === "string") {
+    payload.originalDescription = originalDescription;
+  }
   sendAjaxRequest({
     url: permissionsForm.dataset.validateUrl,
     method: "POST",
-    bodyData: JSON.stringify({ permissionIdentifier: identifier, description: description }),
+    bodyData: JSON.stringify(payload),
     statusRegion: entryStatus,
     current: function () {
       return request === validation;
     },
     callback: function (result) {
+      if (request !== validation) {
+        return;
+      }
       if (!result.Valid) {
         refuse(result.Field, result.Error);
         return;
       }
-      apply(identifier, description);
+      if (typeof result.Description !== "string") {
+        clearRefusals();
+        showNotice(entryStatus, "danger", permissionsForm.dataset.reloadRequired);
+        return;
+      }
+      apply(identifier, result.Description);
     }
   });
 }
@@ -216,6 +240,7 @@ function startAdding() {
   editingRow = null;
   identifierInput.value = "";
   descriptionInput.value = "";
+  sizeDescriptionField(descriptionInput);
   addButton.hidden = false;
   updateButton.hidden = true;
   cancelButton.hidden = true;
@@ -224,12 +249,12 @@ function startAdding() {
 
 function addEntry() {
   const identifier = identifierInput.value.trim();
-  const description = descriptionInput.value.trim();
+  const description = descriptionInput.value;
   if (identifier !== "" && takenByAnother(identifier)) {
     refuse("permissionIdentifier", permissionsForm.dataset.duplicate);
     return;
   }
-  validate(identifier, description, function (validIdentifier, validDescription) {
+  validate(identifier, description, null, function (validIdentifier, validDescription) {
     nextNewId--;
     entryRows.appendChild(entryRow(nextNewId, validIdentifier, validDescription));
     showEntriesEmpty();
@@ -248,6 +273,7 @@ function editEntry(row) {
   markEditing(row, true);
   identifierInput.value = row.dataset.identifier;
   descriptionInput.value = row.dataset.description;
+  sizeDescriptionField(descriptionInput);
   addButton.hidden = true;
   updateButton.hidden = false;
   cancelButton.hidden = false;
@@ -258,12 +284,15 @@ function editEntry(row) {
 function updateEntry() {
   const row = editingRow;
   const identifier = identifierInput.value.trim();
-  const description = descriptionInput.value.trim();
+  const description = descriptionInput.value;
   if (identifier !== "" && takenByAnother(identifier)) {
     refuse("permissionIdentifier", permissionsForm.dataset.duplicate);
     return;
   }
-  validate(identifier, description, function (validIdentifier, validDescription) {
+  const originalDescription = Object.prototype.hasOwnProperty.call(loadedDescriptions, row.dataset.id)
+    ? loadedDescriptions[row.dataset.id]
+    : null;
+  validate(identifier, description, originalDescription, function (validIdentifier, validDescription) {
     fillRow(row, Number(row.dataset.id), validIdentifier, validDescription);
     startAdding();
     row.querySelector("[data-entry-edit]").focus();
@@ -329,15 +358,12 @@ if (updateButton) {
 if (cancelButton) {
   cancelButton.addEventListener("click", cancelEdit);
 }
-[identifierInput, descriptionInput].forEach(function (input) {
-  if (!input) {
-    return;
-  }
-  input.addEventListener("input", function () {
+if (identifierInput) {
+  identifierInput.addEventListener("input", function () {
     validation++;
     clearRefusals();
   });
-  input.addEventListener("keydown", function (event) {
+  identifierInput.addEventListener("keydown", function (event) {
     if (event.key === "Enter" && !isCompositionKey(event)) {
       event.preventDefault();
       if (editingRow) {
@@ -347,7 +373,14 @@ if (cancelButton) {
       }
     }
   });
-});
+}
+if (descriptionInput) {
+  descriptionInput.addEventListener("input", function () {
+    validation++;
+    clearRefusals();
+    sizeDescriptionField(descriptionInput);
+  });
+}
 entryRows.addEventListener("click", function (event) {
   const edit = event.target.closest("[data-entry-edit]");
   if (edit) {

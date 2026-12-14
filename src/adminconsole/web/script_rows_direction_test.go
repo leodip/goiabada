@@ -249,7 +249,10 @@ snap(f.querySelector("[data-list-rows]"));`},
 		{Name: "resource-permissions.js",
 			forms: map[string]map[string]string{"resourcePermissionsForm": {"editLabel": "Edit", "removeLabel": "Remove",
 				"descriptionLabel": "Description", "added": "Added", "updated": "Updated", "editingLabel": "Editing"}},
-			Answers: []map[string]any{{"Valid": true}, {"Valid": true}},
+			Answers: []map[string]any{
+				{"Valid": true, "Description": "قراءة الطلبات (v2)"},
+				{"Valid": true, "Description": "Write orders (v2)"},
+			},
 			Steps: `const f = document.getElementById("resourcePermissionsForm");
 const rows = f.querySelector("[data-list-rows]");
 document.getElementById("permissionIdentifier").value = "read-orders";

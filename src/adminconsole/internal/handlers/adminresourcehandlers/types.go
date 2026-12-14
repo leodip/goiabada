@@ -54,13 +54,25 @@ type SavePermissionsResult struct {
 	Error   string
 }
 
-// ValidatePermissionResult answers whether a permission the page adds or edits may be saved, and,
-// when it may not, why and which of its two fields, permissionIdentifier or description, the page
-// marks.
+// ValidatePermissionInput is the JSON body the resource permissions tab posts to
+// HandleValidatePermissionPost. OriginalDescription is optional: present when editing a saved
+// permission so unchanged descriptions preserve their stored line endings, and omitted when
+// adding, editing an unsaved addition, or posting from an older page (#1197).
+type ValidatePermissionInput struct {
+	PermissionIdentifier string  `json:"permissionIdentifier"`
+	Description          string  `json:"description"`
+	OriginalDescription  *string `json:"originalDescription,omitempty"`
+}
+
+// ValidatePermissionResult answers whether a permission the page adds or edits may be saved,
+// carrying the resolved Description string on success (including empty string) and, when refused,
+// why and which of its two fields, permissionIdentifier or description, the page marks (#617,
+// #1197).
 type ValidatePermissionResult struct {
-	Valid bool
-	Error string
-	Field string
+	Valid       bool
+	Error       string
+	Field       string
+	Description string
 }
 
 // UserResult is one user the user search found, as the grant-permission script reads it. Each field

@@ -243,12 +243,11 @@ type IdentifierValidator interface {
 // has to agree with the API's own refusal at PUT .../permissions: whatever this accepts, the save
 // that follows must accept too.
 //
-// It used to detect markup by sanitizing the description and seeing whether the value changed,
-// which disagreed on everything the sanitizer's allowlist let through: "<b>x</b>" survived
-// unchanged, so this said valid and the API then refused the save. Asking the same validator both
-// sites ask is what makes the two agree (#275). The identifier is checked raw for the same reason:
-// sanitizing it first turned "valid<b" into "valid" and reported a name the API would reject as
-// available.
+// It resolves the submitted description through render.ResolveSubmittedDescription against any
+// page-load originalDescription so an unchanged edit preserves exact stored line endings while a
+// genuine edit normalizes to LF with outer trimming, validates the resolved string under the same
+// angle-bracket and 100 UTF-16 code unit rules as the API (#275, #1197), and returns it on
+// success. The identifier is checked raw so invalid characters are refused rather than stripped.
 func HandleValidatePermissionPost(
 	httpHelper HTTPHelper,
 	identifierValidator IdentifierValidator,
@@ -258,15 +257,19 @@ func HandleValidatePermissionPost(
 
 		result := ValidatePermissionResult{}
 
-		var data map[string]string
+		var data ValidatePermissionInput
 		err := json.NewDecoder(r.Body).Decode(&data)
 		if err != nil {
 			render.JSONBadRequestBody(httpHelper, w, r)
 			return
 		}
 
-		permissionIdentifier := strings.TrimSpace(data["permissionIdentifier"])
-		description := strings.TrimSpace(data["description"])
+		permissionIdentifier := strings.TrimSpace(data.PermissionIdentifier)
+		originalDescription := ""
+		if data.OriginalDescription != nil {
+			originalDescription = *data.OriginalDescription
+		}
+		description, _ := render.ResolveSubmittedDescription(originalDescription, data.Description)
 
 		// i18n surface: A — admin browser-flow, JSON to in-page handler.
 		if inputvalidation.ContainsAngleBrackets(description) {
@@ -317,6 +320,7 @@ func HandleValidatePermissionPost(
 		}
 
 		result.Valid = true
+		result.Description = description
 		httpHelper.EncodeJSON(w, r, result)
 	}
 }

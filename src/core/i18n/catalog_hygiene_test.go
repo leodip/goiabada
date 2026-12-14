@@ -171,6 +171,25 @@ func TestCatalog_TranslationsMatchEnglish(t *testing.T) {
 	}
 }
 
+// TestCatalog_PermissionDescriptionTooltipNamesActionButtons holds every built-in catalog's
+// permission description hint to the appended newline-and-button sentence using the exact local
+// labels of the Add permission and Update permission buttons (#1197 decision 2).
+func TestCatalog_PermissionDescriptionTooltipNamesActionButtons(t *testing.T) {
+	const (
+		tooltipKey = "adminconsole.admin_resources.permissions.permission_description_tooltip"
+		createKey  = "adminconsole.admin_resources.permissions.create_button"
+		updateKey  = "adminconsole.admin_resources.permissions.update_button"
+	)
+	for _, name := range catalogNames(t) {
+		t.Run(name, func(t *testing.T) {
+			m := loadCatalogFlat(t, name)
+			tooltip := m[tooltipKey]
+			assert.Containsf(t, tooltip, m[createKey], "%s: %s must name the exact local create_button label %q", name, tooltipKey, m[createKey])
+			assert.Containsf(t, tooltip, m[updateKey], "%s: %s must name the exact local update_button label %q", name, tooltipKey, m[updateKey])
+		})
+	}
+}
+
 // pluralCategories is the roster of CLDR cardinal categories each built-in language's counted keys
 // carry, one key per category: the categories the pinned golang.org/x/text's rules (CLDR 32) give
 // the language's whole counts, with other, the form a category without its own key renders. A
