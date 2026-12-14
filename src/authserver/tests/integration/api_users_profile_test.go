@@ -47,7 +47,7 @@ func TestAPIUserProfilePut_Success(t *testing.T) {
 		DateOfBirth:         "1990-01-01",
 		ZoneInfoCountryName: "United States",
 		ZoneInfo:            "America/New_York",
-		Locale:              "en-US",
+		Locale:              "sw-CD",
 	}
 
 	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/users/" + strconv.FormatInt(testUser.ID, 10) + "/profile"
@@ -73,7 +73,7 @@ func TestAPIUserProfilePut_Success(t *testing.T) {
 	assert.Equal(t, "male", updateResponse.User.Gender) // Should be converted to string
 	assert.Equal(t, updateReq.ZoneInfoCountryName, updateResponse.User.ZoneInfoCountryName)
 	assert.Equal(t, updateReq.ZoneInfo, updateResponse.User.ZoneInfo)
-	assert.Equal(t, updateReq.Locale, updateResponse.User.Locale)
+	assert.Equal(t, "sw-CD", updateResponse.User.Locale)
 
 	// Verify changes were persisted to database
 	updatedUser, err := database.GetUserByID(context.Background(), nil, testUser.ID)
@@ -83,6 +83,7 @@ func TestAPIUserProfilePut_Success(t *testing.T) {
 	assert.Equal(t, updateReq.GivenName, updatedUser.GivenName)
 	assert.Equal(t, updateReq.MiddleName, updatedUser.MiddleName)
 	assert.Equal(t, updateReq.FamilyName, updatedUser.FamilyName)
+	assert.Equal(t, "sw-CD", updatedUser.Locale)
 }
 
 func TestAPIUserProfilePut_PartialUpdate(t *testing.T) {
