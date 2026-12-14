@@ -108,7 +108,6 @@ func buildMarkedCodeInput(t *testing.T, freshBound bool, user *record.User, sett
 		RememberedBrowser: &issuance.RememberedBrowserIssuanceCheck{
 			SettingsID:      settings.ID,
 			ClientRowID:     client.ID,
-			GateEnabled:     true,
 			PresentedSecret: secret,
 			EvaluatePolicy: func(now time.Time, lockedSettings *record.Settings, lockedClient *record.Client,
 				lockedUser *record.User, lockedSession *record.UserSession, entryConfirmed bool) bool {

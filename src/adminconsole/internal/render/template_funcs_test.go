@@ -174,7 +174,7 @@ func TestInstantOf(t *testing.T) {
 	}
 }
 
-// TestTemplateFuncMap_IsThisApplicationsThirtyEight pins the split #385 made. The one map in core
+// TestTemplateFuncMap_IsThisApplicationsThirtyNine pins the split #385 made. The one map in core
 // held twenty-two and the auth server parsed every template with all of them, though its pages
 // call seven: T, Lang, Dir, Isolate, SentenceSeparator, args and versionComment, which are also here. The other twenty-five -- the
 // page predicates over this console's own URL paths, the JS bootstrap catalog, the
@@ -197,8 +197,9 @@ func TestInstantOf(t *testing.T) {
 // categories and unknown fallbacks across all three sessions pages.
 // RememberedBrowserLabel, RememberedBrowserName and RememberedBrowserOS came in #1170, formatting
 // remembered-browser labels and approximate browser/OS cells with localized unknown fallbacks on
-// the Account and Users sessions pages.
-func TestTemplateFuncMap_IsThisApplicationsThirtyEight(t *testing.T) {
+// the Account and Users sessions pages. isAdminSettingsRememberBrowserPage came in #1173, marking
+// the sidebar's Remembered browsers settings page and its confirmation view.
+func TestTemplateFuncMap_IsThisApplicationsThirtyNine(t *testing.T) {
 	keys := make([]string, 0, len(templateFuncMap))
 	for k := range templateFuncMap {
 		keys = append(keys, k)
@@ -208,7 +209,7 @@ func TestTemplateFuncMap_IsThisApplicationsThirtyEight(t *testing.T) {
 	want := []string{
 		"Can", "DateTime", "Dir", "DirectionOf", "FullName", "Isolate", "JSBootstrap", "Lang", "LocaleLabel", "LocaleOwnName", "LongDate", "RefCountry", "RefPhoneCountry",
 		"RefTimezone", "RememberedBrowserLabel", "RememberedBrowserName", "RememberedBrowserOS", "ScopeList", "SentenceSeparator", "SessionDevice", "Since", "T", "TCount", "add", "addURLParam", "args", "concat", "deref",
-		"isAdminBrandingPage", "isAdminClientPage", "isAdminGroupPage", "isAdminLegalDocumentPage", "isAdminResourcePage", "isAdminRolePage", "isAdminSettingsEmailPage",
+		"isAdminBrandingPage", "isAdminClientPage", "isAdminGroupPage", "isAdminLegalDocumentPage", "isAdminResourcePage", "isAdminRolePage", "isAdminSettingsEmailPage", "isAdminSettingsRememberBrowserPage",
 		"isAdminUserPage", "isLast", "versionComment",
 	}
 	if !reflect.DeepEqual(keys, want) {

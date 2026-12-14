@@ -38,7 +38,7 @@ Four things are easy to mix up, and each is a different job:
 
 ## Cookies
 
-A stock deployment sets four core cookies, two on each server, plus an optional fifth cookie (`__Host-authserver_remembered`) on the auth server over HTTPS when a user explicitly opts in to remember a browser. All of them are first-party, set by the server's own host, and used only for sign-in and session management. Neither server keeps anything else in the browser, and while Turnstile is off, no page loads anything from another site. On a plain `http` base URL, the four session and device cookies drop the `__Host-` prefix; `__Host-authserver_remembered` is HTTPS-only and is never set, read or given a plain-HTTP fallback. Sign-in pages do not yet set or read `__Host-authserver_remembered` ahead of sign-in activation.
+A stock deployment sets four core cookies, two on each server, plus an optional fifth cookie (`__Host-authserver_remembered`) on the auth server over HTTPS when a user explicitly opts in to remember a browser. All of them are first-party, set by the server's own host, and used only for sign-in and session management. Neither server keeps anything else in the browser, and while Turnstile is off, no page loads anything from another site. On a plain `http` base URL, the four session and device cookies drop the `__Host-` prefix; `__Host-authserver_remembered` is HTTPS-only and is never set, read or given a plain-HTTP fallback.
 
 ### On the auth server
 

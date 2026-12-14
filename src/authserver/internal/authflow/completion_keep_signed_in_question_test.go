@@ -227,7 +227,7 @@ func TestCompletion_PausesForKeepSignedInQuestionBeforeBindingOrLegalOrConsent(t
 				builtin.AuthServerResourceIdentifier + ":" + builtin.ManageAccountPermissionIdentifier,
 			}, nil).Once()
 
-			op := NewCompletion(db, sessions, noopAuditLogger{}, passThroughScopes{}, legal, noopLogoutSender{}, rememberbrowser.ClosedSignInPolicy(false)).
+			op := NewCompletion(db, sessions, noopAuditLogger{}, passThroughScopes{}, legal, noopLogoutSender{}, rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))).
 				WithNow(func() time.Time { return now })
 			settings := &record.Settings{
 				KeepSignedIn:                     record.KeepSignedInAsk,
@@ -382,7 +382,7 @@ func TestCompletion_SkipsKeepSignedInQuestionWhenAnyConditionFails(t *testing.T)
 				db.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(10)).Return(tc.scopes, nil).Once()
 			}
 
-			op := NewCompletion(db, sessions, noopAuditLogger{}, passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{}, rememberbrowser.ClosedSignInPolicy(false)).
+			op := NewCompletion(db, sessions, noopAuditLogger{}, passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{}, rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))).
 				WithNow(func() time.Time { return now })
 			settings := &record.Settings{
 				KeepSignedIn:                     tc.mode,
@@ -445,7 +445,7 @@ func TestCompletion_PermissionLookupFailureAheadOfKeepSignedInQuestionReturnsErr
 	}, nil).Once()
 	db.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(10)).Return(nil, cause).Once()
 
-	op := NewCompletion(db, sessions, noopAuditLogger{}, passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{}, rememberbrowser.ClosedSignInPolicy(false)).
+	op := NewCompletion(db, sessions, noopAuditLogger{}, passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{}, rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))).
 		WithNow(func() time.Time { return now })
 	settings := &record.Settings{
 		KeepSignedIn:                     record.KeepSignedInAsk,
@@ -532,7 +532,7 @@ func TestCompletion_RefusalsAndRestartsRunAheadOfKeepSignedInQuestion(t *testing
 			}, nil).Once()
 			db.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(10)).Return(tc.user, nil).Once()
 
-			op := NewCompletion(db, sessions, noopAuditLogger{}, passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{}, rememberbrowser.ClosedSignInPolicy(false)).
+			op := NewCompletion(db, sessions, noopAuditLogger{}, passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{}, rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))).
 				WithNow(func() time.Time { return now })
 			settings := &record.Settings{
 				KeepSignedIn:                     record.KeepSignedInAsk,

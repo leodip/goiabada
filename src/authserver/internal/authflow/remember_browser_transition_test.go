@@ -200,7 +200,7 @@ func TestRememberedBrowserTransitions_RejectStaleSelectionStayAndRestartSaves(t 
 		db.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Twice()
 		db.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), client.ClientIdentifier).Return(client, nil).Twice()
 
-		op := NewLevel2Selection(db, &spyCompletionSessions{}, noopAuditLogger{}, rememberbrowser.ClosedSignInPolicy(false)).WithNow(func() time.Time { return now })
+		op := NewLevel2Selection(db, &spyCompletionSessions{}, noopAuditLogger{}, rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))).WithNow(func() time.Time { return now })
 
 		res1, err := op.Run(context.Background(), &orderBrowser{store: store, w: httptest.NewRecorder(), r: ceremonyRequestWithCookies(cookies, "cer-sel-race")}, &record.Settings{}, loaded1, "")
 		require.NoError(t, err)

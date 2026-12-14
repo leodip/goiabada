@@ -326,8 +326,10 @@ vs 1.0/1.1, HSTS on HTTPS CORS preflights, forwarded-address headers, Basic auth
 address, with proofs signed by `lib/dpop.ts` using Node's built-in crypto), the auth server's pages
 in a browser (`auth-pages/`: framing and subresource checks across sign-in and error pages, the
 `form_post` page without JavaScript, the post-sign-in `Stay signed in on this browser?` question,
-its single-submission guard and the `__Host-` sign-in cookie in the browser's jar, and the admin console returning a user only to its
-own pages after sign-in), the Turnstile challenge on the auth server's forms with
+its single-submission guard and the `__Host-` sign-in cookie in the browser's jar, the persistent
+script-off remembered-browser sign-in and browser-restart journeys with `__Host-authserver_remembered`,
+and the admin console returning a user only to its own pages after sign-in), the Turnstile challenge
+on the auth server's forms with
 Cloudflare's test keys (`turnstile/`), and accessibility (`accessibility/`: axe over every page and
 state of both applications in the light and the dark scheme, the layout at phone and tablet widths,
 every page in every translation, Arabic's [right to left](#right-to-left), the main journeys by keyboard,
@@ -336,12 +338,15 @@ and the focused field kept clear of the console's header). Every spec runs in Ch
 `tests/admin-console/branding/preview.spec.ts` (except its 56 per-language Custom and full-footer fits,
 tagged `@chromium-only`, while every engine still checks all 14 languages in the four all-language fits),
 `tests/admin-console/branding/font-and-logo.spec.ts`, `tests/admin-console/branding/footer-languages.spec.ts`,
-`tests/admin-console/early-submit.spec.ts`, and the password sign-in journey in
+`tests/admin-console/early-submit.spec.ts`, the persistent script-off remembered-browser restart journeys
+in `tests/auth-pages/remember-browser.spec.ts` (its unchecked/setup/recovery matrix tagged `@chromium-only`),
+and the password sign-in journey in
 `tests/testapp/web-sign-in.spec.ts` (its other two tests tagged `@chromium-only`) run in Firefox and
-WebKit too, as the `firefox` and `webkit` projects (51 tests each). How a browser scrolls a focused
+WebKit too, as the `firefox` and `webkit` projects (53 tests each). How a browser scrolls a focused
 field into view, where focus lands after showing or hiding a control, how it restores a form after
 Back, how it parses scripts and fires submit events before deferred scripts run, how it reads a font
-and picks a picture's source, how it lays a page out right to left, and how a user signs in to a
+and picks a picture's source, how it lays a page out right to left, how it persists a `__Host-`
+cookie across a real profile restart without JavaScript, and how a user signs in to a
 client app with a password, is its engine's own code. `playwright.config.ts` lists `firefox` and
 `webkit` before `chromium`, on one worker each, so both start at once beside six Chromium workers
 (and Chromium takes all eight slots once they finish) rather than waiting behind Chromium. They run

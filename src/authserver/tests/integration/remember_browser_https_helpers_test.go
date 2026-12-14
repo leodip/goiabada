@@ -18,7 +18,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/handlers"
 	"github.com/leodip/goiabada/authserver/internal/record"
-	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/server"
 	"github.com/leodip/goiabada/authserver/internal/sessionbackend"
 	"github.com/leodip/goiabada/authserver/internal/sessionkeys"
@@ -32,9 +31,8 @@ import (
 
 // httpsAuthServerFixture runs the real auth server middleware chain and route table over real TLS
 // (httptest.NewTLSServer) backed by the integration tier's real database and server-side session
-// store (#1172 decision 1). It lets integration tests exercise Secure cookies, __Host- cookies,
-// HSTS, real CSRF checks, and real token signature verification with either ClosedGate (normal
-// build behavior) or EnabledGate (isolated remembered-browser journeys).
+// store (#1173 decision 1). It lets integration tests exercise Secure cookies, __Host- cookies,
+// HSTS, real CSRF checks, and real token signature verification on normal NewServer wiring.
 type httpsAuthServerFixture struct {
 	t            *testing.T
 	server       *httptest.Server
@@ -43,7 +41,7 @@ type httpsAuthServerFixture struct {
 	tokenParser  *signingkeys.TokenParser
 }
 
-func newHTTPSAuthServerFixture(t *testing.T, gate rememberbrowser.Gate) *httpsAuthServerFixture {
+func newHTTPSAuthServerFixture(t *testing.T) *httpsAuthServerFixture {
 	t.Helper()
 
 	ts := httptest.NewUnstartedServer(nil)
@@ -99,7 +97,7 @@ func newHTTPSAuthServerFixture(t *testing.T, gate rememberbrowser.Gate) *httpsAu
 			http.DefaultTransport = wrapped.base
 			defer func() { http.DefaultTransport = wrapped }()
 		}
-		handler, stopBackgroundWork = server.NewTestHandler(database, condStore, dataCipher, &cfg, tokenProofs, gate)
+		handler, stopBackgroundWork = server.NewTestHandler(database, condStore, dataCipher, &cfg, tokenProofs)
 	}()
 	ts.Config.Handler = handler
 	ts.StartTLS()

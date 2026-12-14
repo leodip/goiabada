@@ -149,7 +149,7 @@ func newMarkedIssueFixture(t *testing.T, freshBound bool, prompt string) *marked
 		user:           user,
 		session:        session,
 		authContext:    ac,
-		policy:         rememberbrowser.NewSignInPolicy(rememberbrowser.EnabledGate(), rememberbrowser.DefaultTrustedInputs(true)),
+		policy:         rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(true)),
 		now:            now,
 		cookieValue:    cookieVal,
 		rr:             httptest.NewRecorder(),
@@ -236,7 +236,6 @@ func TestHandleIssueGet_MarkedOptionalPreparedCeremoniesBeyondPreBindCap(t *test
 			require.NotNil(t, captured.RememberedBrowser)
 			assert.Equal(t, f.settings.ID, captured.RememberedBrowser.SettingsID)
 			assert.Equal(t, f.client.ID, captured.RememberedBrowser.ClientRowID)
-			assert.True(t, captured.RememberedBrowser.GateEnabled)
 			assert.False(t, captured.RememberedBrowser.PresentedSecret.IsZero())
 
 			// Verify EvaluatePolicy closure uses PurposeIssueBoundSkip (for fresh) or PurposeReuse (for adopted).
@@ -250,7 +249,7 @@ func TestHandleIssueGet_MarkedOptionalPreparedCeremoniesBeyondPreBindCap(t *test
 }
 
 func TestHandleIssueGet_MarkedOptionalPreTransactionDenials(t *testing.T) {
-	t.Run("closed gate denies fresh-bound and adopted ceremonies without calling IssueAuthCodeTx", func(t *testing.T) {
+	t.Run("plain HTTP denies fresh-bound and adopted ceremonies without calling IssueAuthCodeTx", func(t *testing.T) {
 		for _, tc := range []struct {
 			name       string
 			freshBound bool
@@ -262,7 +261,7 @@ func TestHandleIssueGet_MarkedOptionalPreTransactionDenials(t *testing.T) {
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				f := newMarkedIssueFixture(t, tc.freshBound, tc.prompt)
-				f.policy = rememberbrowser.ClosedSignInPolicy(true)
+				f.policy = rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))
 
 				switch {
 				case tc.prompt == "none":
@@ -437,10 +436,10 @@ func TestHandleIssueGet_ImplicitMarkedOptionalShortcutRefused(t *testing.T) {
 	}
 }
 
-func TestHandleIssueGet_Level1ProjectionIndependentOfEntryAndGate(t *testing.T) {
+func TestHandleIssueGet_Level1ProjectionIndependentOfEntryAndPolicy(t *testing.T) {
 	f := newMarkedIssueFixture(t, false, "")
-	f.policy = rememberbrowser.ClosedSignInPolicy(false) // closed gate, plain HTTP
-	f.cookieValue = ""                                   // no remembered-browser cookie
+	f.policy = rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false)) // plain HTTP
+	f.cookieValue = ""                                                                      // no remembered-browser cookie
 	f.settings.RememberBrowserEnabled = false
 	f.client.AllowRememberedBrowser = false
 	f.authContext.ACRLevel = record.ACRLevel1

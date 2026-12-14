@@ -444,7 +444,7 @@ func TestCompletion_KeepSignedInReuseOrReplaceAtPasswordEntry(t *testing.T) {
 			mgr := usersession.NewManager(database)
 			logoutSender := &recordingLogoutSender{}
 			op := NewCompletion(database, mgr, &afterBindAudit{},
-				passThroughScopes{}, noLegalDocuments{}, logoutSender, rememberbrowser.ClosedSignInPolicy(false))
+				passThroughScopes{}, noLegalDocuments{}, logoutSender, rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false)))
 
 			browser := &adminTestBrowser{
 				store:  ceremonies,

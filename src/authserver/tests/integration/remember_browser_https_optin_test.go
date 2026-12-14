@@ -15,7 +15,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
 	"github.com/leodip/goiabada/authserver/internal/record"
-	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
@@ -80,7 +79,7 @@ func assertRememberedCookieWireAttributes(t *testing.T, resp *http.Response, min
 // TestRememberBrowser_HTTPSOptInFlowAndPredecessorRotation verifies the end-to-end Slice 7
 // opt-in journey over real HTTPS with real middleware, cookie jar, storage, audit capture, and
 // RS256 token verification:
-//   - closed gate omits the checkbox and ignores forged rememberBrowser POST fields;
+//   - a nonparticipating client omits the checkbox and ignores forged rememberBrowser POST fields;
 //   - eligible HTTPS OTP form shows the unchecked checkbox and fresh hidden offer;
 //   - wrong code refusal resets the checkbox and mints a new offer ID, rejecting the old offer;
 //   - Stay signed in pause ("yes" and "no") preserves pending opt-in without publishing early;
@@ -99,9 +98,9 @@ func TestRememberBrowser_HTTPSOptInFlowAndPredecessorRotation(t *testing.T) {
 		settings.KeepSignedIn = record.KeepSignedInAsk
 	})
 
-	t.Run("closed gate omits checkbox and ignores forged opt-in", func(t *testing.T) {
-		fx := newHTTPSAuthServerFixture(t, rememberbrowser.ClosedGate())
-		client, _, redirectURI := createIsolatedOptionalClient(t, true)
+	t.Run("nonparticipating client omits checkbox and ignores forged opt-in", func(t *testing.T) {
+		fx := newHTTPSAuthServerFixture(t)
+		client, _, redirectURI := createIsolatedOptionalClient(t, false)
 		user, password, otpSecret := createIsolatedOTPEnrolledUser(t)
 
 		browser := fx.newBrowser()
@@ -130,8 +129,8 @@ func TestRememberBrowser_HTTPSOptInFlowAndPredecessorRotation(t *testing.T) {
 		otpPage := fx.loadPage(browser, otpLoc)
 		otpHTML := readBodyString(t, otpPage)
 		ceremonyID, offerID, _, hasCheckbox := parseRememberBrowserOfferFromHTML(t, otpHTML)
-		assert.False(t, hasCheckbox, "closed gate must not render rememberBrowser checkbox")
-		assert.Empty(t, offerID, "closed gate must not render rememberBrowserOffer")
+		assert.False(t, hasCheckbox, "nonparticipating client must not render rememberBrowser checkbox")
+		assert.Empty(t, offerID, "nonparticipating client must not render rememberBrowserOffer")
 
 		otpCode := otptest.Code(t, otpSecret, time.Now())
 		resp = fx.postForm(browser, otpLoc, url.Values{
@@ -159,7 +158,7 @@ func TestRememberBrowser_HTTPSOptInFlowAndPredecessorRotation(t *testing.T) {
 
 	for _, stayAnswer := range []string{"yes", "no"} {
 		t.Run("eligible HTTPS opt-in through Stay signed in "+stayAnswer+" and cross-account replacement", func(t *testing.T) {
-			fx := newHTTPSAuthServerFixture(t, rememberbrowser.EnabledGate())
+			fx := newHTTPSAuthServerFixture(t)
 			client, clientSecret, redirectURI := createIsolatedOptionalClient(t, true)
 			userA, passwordA, otpSecretA := createIsolatedOTPEnrolledUser(t)
 			userB, passwordB, otpSecretB := createIsolatedOTPEnrolledUser(t)

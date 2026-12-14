@@ -53,7 +53,7 @@ Forgetting a remembered browser removes it as a basis for future one-time code s
 
 </Steps>
 
-Signing out can leave a browser remembered. Sign-in does not yet create or consume remembered-browser entries; these controls manage stored entries ahead of sign-in activation. When [audit logging](/concepts/audit-log/#remembered-browsers) is enabled, each committed removal records a `remembered_browser_forgotten` event (`forgotten` for one, `forgotten_all` for all).
+Signing out can leave a browser remembered. When [audit logging](/concepts/audit-log/#remembered-browsers) is enabled, each committed removal records a `remembered_browser_forgotten` event (`forgotten` for one, `forgotten_all` for all).
 
 ## Disconnect a client
 

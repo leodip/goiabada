@@ -13,7 +13,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
 	"github.com/leodip/goiabada/authserver/internal/record"
-	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/oauth"
@@ -208,7 +207,7 @@ func TestRememberBrowser_HTTPSSSOAndDestinationPolicy(t *testing.T) {
 	})
 
 	t.Run("two-client marked SSO, level 1 projection, strict silent refusal, abandonment, genuine step-up and post-step-up refreshes", func(t *testing.T) {
-		fx := newHTTPSAuthServerFixture(t, rememberbrowser.EnabledGate())
+		fx := newHTTPSAuthServerFixture(t)
 
 		clientA, secretA, redirectA := createIsolatedOptionalClient(t, true)
 		clientB, secretB, redirectB := createIsolatedOptionalClient(t, true)
@@ -445,7 +444,7 @@ func TestRememberBrowser_HTTPSSSOAndDestinationPolicy(t *testing.T) {
 	})
 
 	t.Run("remote forget from second browser via real Account API refuses marked SSO and password return while preserving level 1 SSO and refreshes", func(t *testing.T) {
-		fx := newHTTPSAuthServerFixture(t, rememberbrowser.EnabledGate())
+		fx := newHTTPSAuthServerFixture(t)
 
 		clientA, secretA, redirectA := createIsolatedOptionalClient(t, true)
 		clientB, secretB, redirectB := createIsolatedOptionalClient(t, true)
@@ -615,7 +614,7 @@ func TestRememberBrowser_HTTPSSSOAndDestinationPolicy(t *testing.T) {
 			settings.KeepSignedIn = record.KeepSignedInNever
 		})
 
-		fx := newHTTPSAuthServerFixture(t, rememberbrowser.EnabledGate())
+		fx := newHTTPSAuthServerFixture(t)
 
 		clientA, secretA, redirectA := createIsolatedOptionalClient(t, true)
 		clientB, secretB, redirectB := createIsolatedOptionalClient(t, true)
@@ -860,7 +859,7 @@ func TestRememberBrowser_HTTPSSSOAndDestinationPolicy(t *testing.T) {
 	})
 
 	t.Run("recovery-code step-up while TOTP is locked out and genuine stronger session reuse at strict optional client", func(t *testing.T) {
-		fx := newHTTPSAuthServerFixture(t, rememberbrowser.EnabledGate())
+		fx := newHTTPSAuthServerFixture(t)
 
 		clientA, secretA, redirectA := createIsolatedOptionalClient(t, true)
 		strictClient, strictSecret, strictRedirect := createIsolatedOptionalClient(t, false)

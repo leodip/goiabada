@@ -87,13 +87,12 @@ func TestNewCreateCodeInput_CopiesEveryFieldTheCodeIsWrittenFrom(t *testing.T) {
 	// Marked optional code attaches the locked remembered-browser check.
 	secret := rememberedbrowser.MintSecret()
 	op := &Issuance{
-		rememberBrowser: rememberbrowser.NewSignInPolicy(rememberbrowser.EnabledGate(), rememberbrowser.DefaultTrustedInputs(true)),
+		rememberBrowser: rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(true)),
 	}
 	got.RememberedBrowser = op.newRememberedBrowserIssuanceCheck(&record.Settings{ID: 7}, &record.Client{ID: 11}, authContext, secret)
 	require.NotNil(t, got.RememberedBrowser)
 	assert.Equal(t, int64(7), got.RememberedBrowser.SettingsID)
 	assert.Equal(t, int64(11), got.RememberedBrowser.ClientRowID)
-	assert.True(t, got.RememberedBrowser.GateEnabled)
 	assert.True(t, got.RememberedBrowser.PresentedSecret.Equal(secret))
 	assert.NotNil(t, got.RememberedBrowser.EvaluatePolicy)
 }

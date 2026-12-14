@@ -7606,8 +7606,7 @@ paths:
       description: |
         Get the deployment's remembered-browser policy: the deployment switch (`enabled`, true on a
         fresh deployment) and the maximum lifetime in whole 24-hour days (`lifetimeDays`, 1 to 90,
-        30 on a fresh deployment). Sign-in prompts do not yet offer or apply remembered browsers
-        ahead of sign-in activation.
+        30 on a fresh deployment).
 
         Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
         `authserver:manage`, or `authserver:read-settings`.
@@ -7641,8 +7640,7 @@ paths:
         immediately (recording `remembered_browser_expiry_shortened` with reason
         `policy_shortened` when rows are capped). Neither transition rewrites client preferences,
         ends active sessions, or revokes grants. Re-enabling or increasing `lifetimeDays` never
-        restores deleted entries or extends earlier deadlines. Sign-in prompts do not yet offer or
-        apply remembered browsers ahead of sign-in activation.
+        restores deleted entries or extends earlier deadlines.
 
         A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
         401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming

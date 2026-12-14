@@ -66,7 +66,7 @@ type authorizeGetDeps struct {
 
 func buildAuthorizeGet(d authorizeGetDeps) http.HandlerFunc {
 	responder := testClientErrorResponder(d.database, d.pageRenderer, d.templateFS)
-	rememberBrowser := rememberbrowser.ClosedSignInPolicy(d.cookieSecure)
+	rememberBrowser := rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(d.cookieSecure))
 	if d.rememberBrowser != nil {
 		rememberBrowser = *d.rememberBrowser
 	}
@@ -115,7 +115,7 @@ type authLevel1CompletedGetDeps struct {
 }
 
 func buildAuthLevel1CompletedGet(d authLevel1CompletedGetDeps) http.HandlerFunc {
-	rememberBrowser := rememberbrowser.ClosedSignInPolicy(false)
+	rememberBrowser := rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))
 	if d.rememberBrowser != nil {
 		rememberBrowser = *d.rememberBrowser
 	}
@@ -169,7 +169,7 @@ type authLevel2GetDeps struct {
 }
 
 func buildAuthLevel2Get(d authLevel2GetDeps) http.HandlerFunc {
-	rememberBrowser := rememberbrowser.ClosedSignInPolicy(false)
+	rememberBrowser := rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))
 	if d.rememberBrowser != nil {
 		rememberBrowser = *d.rememberBrowser
 	}
@@ -196,7 +196,7 @@ type authOTPGetDeps struct {
 }
 
 func buildAuthOTPGet(d authOTPGetDeps) http.HandlerFunc {
-	rememberBrowser := rememberbrowser.ClosedSignInPolicy(false)
+	rememberBrowser := rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))
 	if d.rememberBrowser != nil {
 		rememberBrowser = *d.rememberBrowser
 	}
@@ -222,7 +222,7 @@ type authOTPPostDeps struct {
 }
 
 func buildAuthOTPPost(d authOTPPostDeps) http.HandlerFunc {
-	rememberBrowser := rememberbrowser.ClosedSignInPolicy(false)
+	rememberBrowser := rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))
 	if d.rememberBrowser != nil {
 		rememberBrowser = *d.rememberBrowser
 	}
@@ -325,7 +325,7 @@ func buildAuthCompletedGet(d authCompletedGetDeps) http.HandlerFunc {
 	if d.logoutTokens == nil {
 		d.logoutTokens = &recordingLogoutTokens{}
 	}
-	rememberBrowser := rememberbrowser.ClosedSignInPolicy(false)
+	rememberBrowser := rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))
 	if d.rememberBrowser != nil {
 		rememberBrowser = *d.rememberBrowser
 	}
@@ -395,7 +395,7 @@ func buildIssueGet(d issueGetDeps) http.HandlerFunc {
 	if tokenMetrics == nil {
 		tokenMetrics = testTokenMetrics()
 	}
-	rememberBrowser := rememberbrowser.ClosedSignInPolicy(false)
+	rememberBrowser := rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))
 	if d.rememberBrowser != nil {
 		rememberBrowser = *d.rememberBrowser
 	}

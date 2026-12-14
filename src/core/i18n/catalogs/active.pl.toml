@@ -190,7 +190,7 @@
 "auth.otp.remember_browser.few" = "Zapamiętaj tę przeglądarkę na {{.count}} dni"
 "auth.otp.remember_browser.many" = "Zapamiętaj tę przeglądarkę na {{.count}} dni"
 "auth.otp.remember_browser.other" = "Zapamiętaj tę przeglądarkę na {{.count}} dnia"
-"auth.otp.remember_browser_hint" = "Używaj tej opcji tylko w prywatnej przeglądarce. Uczestniczące aplikacje mogą pominąć kod nawet po wylogowaniu."
+"auth.otp.remember_browser_hint" = "Używaj tej opcji tylko w prywatnej przeglądarce. Uczestniczące aplikacje mogą pominąć kod nawet po wylogowaniu. Używa to pliku cookie w tej przeglądarce."
 
 # --- Recovery code (auth/otp, form=recovery-code) ---------------------------
 

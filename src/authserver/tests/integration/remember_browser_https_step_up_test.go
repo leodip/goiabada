@@ -17,7 +17,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
 	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
-	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/oauth"
@@ -42,7 +41,7 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 			settings.KeepSignedIn = record.KeepSignedInNever
 		})
 
-		fx := newHTTPSAuthServerFixture(t, rememberbrowser.EnabledGate())
+		fx := newHTTPSAuthServerFixture(t)
 		consoleClient, consoleSecret, consoleRedirect := fx.consoleClient()
 
 		adminUser, password, otpSecret := createIsolatedOTPEnrolledUser(t)
@@ -219,7 +218,7 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 			settings.KeepSignedIn = record.KeepSignedInNever
 		})
 
-		fx := newHTTPSAuthServerFixture(t, rememberbrowser.EnabledGate())
+		fx := newHTTPSAuthServerFixture(t)
 		consoleClient, consoleSecret, consoleRedirect := fx.consoleClient()
 
 		user, password, otpSecret := createIsolatedOTPEnrolledUser(t)
@@ -417,7 +416,7 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 			settings.KeepSignedIn = record.KeepSignedInNever
 		})
 
-		fx := newHTTPSAuthServerFixture(t, rememberbrowser.EnabledGate())
+		fx := newHTTPSAuthServerFixture(t)
 		consoleClient, consoleSecret, consoleRedirect := fx.consoleClient()
 
 		user, password, oldOTPSecret := createIsolatedOTPEnrolledUser(t)

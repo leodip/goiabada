@@ -31,7 +31,7 @@ func evaluateRememberedBrowserReuseReadOnly(ctx context.Context, db rememberedBr
 	authContext *ceremony.AuthContext, user *record.User, session *record.UserSession,
 	presentedSecret rememberedbrowser.Secret, hasCookie bool, now time.Time) bool {
 
-	if !policy.Enabled() || !hasCookie || presentedSecret.IsZero() ||
+	if !hasCookie || presentedSecret.IsZero() ||
 		settings == nil || client == nil || authContext == nil || user == nil || session == nil {
 		return false
 	}

@@ -10,7 +10,8 @@ import { defineConfig, devices } from "@playwright/test";
 // the suite runs again and again without e2e/reset.sh.
 
 // The specs the Firefox and WebKit projects run (excluding tests tagged @chromium-only): the six
-// engine-sensitive files plus the password sign-in journey in testapp/web-sign-in.spec.ts.
+// engine-sensitive files, the persistent script-off remembered-browser journeys in
+// auth-pages/remember-browser.spec.ts, and the password sign-in journey in testapp/web-sign-in.spec.ts.
 const inEveryEngine = [
   /accessibility\/focus-not-obscured\.spec\.ts$/,
   /accessibility\/right-to-left-components\.spec\.ts$/,
@@ -18,6 +19,7 @@ const inEveryEngine = [
   /admin-console\/branding\/font-and-logo\.spec\.ts$/,
   /admin-console\/branding\/footer-languages\.spec\.ts$/,
   /admin-console\/early-submit\.spec\.ts$/,
+  /auth-pages\/remember-browser\.spec\.ts$/,
   /testapp\/web-sign-in\.spec\.ts$/,
 ];
 

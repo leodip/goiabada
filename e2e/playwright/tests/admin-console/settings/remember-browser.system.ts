@@ -1,8 +1,12 @@
 // Settings - Remembered browsers. Runs alone, and every test puts the settings back.
 import { expect, test } from "../../../lib/fixtures";
-import { expectFieldRefusal } from "../../../lib/admin-console";
+import { expectFieldRefusal, grantUserPermission, signOutOfConsole } from "../../../lib/admin-console";
+import { submitPassword } from "../../../lib/browser-sign-in";
+import { turnOnTwoFactor } from "../../../lib/console-user";
 import { env } from "../../../lib/environment";
+import { emptyBrowser } from "../../../lib/rfc6749";
 import { fillSettingsForm, readSettingsForm, saveSettings, withSettingsRestored } from "../../../lib/settings";
+import { freshTotp } from "../../../lib/totp";
 
 const rememberBrowserPath = "/admin/settings/remember-browser";
 
@@ -107,6 +111,85 @@ test("disabling and re-enabling remembered browsers works with scripts disabled"
       await expect(noJsPage.getByLabel("Remembered-browser lifetime, in days")).toHaveValue("30");
     } finally {
       await noJsContext.close();
+    }
+  });
+});
+
+test("skipped administrator session triggers step-up on settings save, discards unsaved changes on return, and succeeds on explicit retry", async ({
+  page,
+  browser,
+  users,
+}) => {
+  test.setTimeout(120_000);
+  await withSettingsRestored(page, rememberBrowserPath, async () => {
+    const adminUser = await users.create();
+    await grantUserPermission(page, adminUser.id, "authserver", "read-settings");
+    await grantUserPermission(page, adminUser.id, "authserver", "manage-settings");
+    const { secret } = await turnOnTwoFactor(browser, adminUser);
+
+    const adminCtx = await emptyBrowser(browser);
+    try {
+      const adminTab = await adminCtx.newPage();
+
+      // 1. Opt in as the disposable administrator on the console over HTTPS, then sign out.
+      await adminTab.goto(`${env.adminUrl}${rememberBrowserPath}`);
+      await submitPassword(adminTab, adminUser.email, adminUser.password);
+      await expect(adminTab).toHaveURL(/\/auth\/otp/);
+      await adminTab.getByRole("checkbox", { name: "Remember this browser for 30 days", exact: true }).check();
+      await adminTab.locator('input[name="otp"]').fill(await freshTotp(secret));
+      await adminTab.getByRole("button", { name: "Verify" }).click();
+      await expect(adminTab).toHaveURL(`${env.adminUrl}${rememberBrowserPath}`);
+      await signOutOfConsole(adminTab);
+
+      // 2. Return with password only: OTP is skipped, giving the console a live remembered-browser grant.
+      await adminTab.goto(`${env.adminUrl}${rememberBrowserPath}`);
+      await expect(adminTab).toHaveURL(/\/auth\/pwd/);
+      await submitPassword(adminTab, adminUser.email, adminUser.password);
+      await expect(adminTab).toHaveURL(`${env.adminUrl}${rememberBrowserPath}`);
+
+      // 3. Attempt a protected settings save (increasing lifetime to 45 -> direct PUT) and cancel step-up:
+      //    redirected to /auth/pwd; leaving without signing in mutates nothing.
+      await fillSettingsForm(adminTab, { rememberBrowserEnabled: "true", lifetimeDays: "45" });
+      await adminTab.locator("#btnSave").click();
+      await expect(adminTab).toHaveURL(/\/auth\/pwd/);
+
+      await adminTab.goto(`${env.adminUrl}${rememberBrowserPath}`);
+      await expect(adminTab.getByLabel("Remembered-browser lifetime, in days")).toHaveValue("30");
+
+      // 4. Attempt again and complete fresh same-account password + OTP proof (prompt=login excludes skip):
+      //    returns to the canonical GET with unsaved changes discarded and no automatic write.
+      await fillSettingsForm(adminTab, { rememberBrowserEnabled: "true", lifetimeDays: "45" });
+      await adminTab.locator("#btnSave").click();
+      await expect(adminTab).toHaveURL(/\/auth\/pwd/);
+      await submitPassword(adminTab, adminUser.email, adminUser.password);
+      await expect(adminTab).toHaveURL(/\/auth\/otp/);
+      await expect(adminTab.locator('input[name="rememberBrowser"]')).toHaveCount(0);
+      await adminTab.locator('input[name="otp"]').fill(await freshTotp(secret));
+      await adminTab.getByRole("button", { name: "Verify" }).click();
+
+      await expect(adminTab).toHaveURL(`${env.adminUrl}${rememberBrowserPath}?signed_in_again=1`);
+      await expect(
+        adminTab.getByText("You've signed in again. Review the current details, re-enter any changes, and submit the action again.", {
+          exact: true,
+        }),
+      ).toBeVisible();
+      await expect(adminTab.getByText("Settings saved.", { exact: true })).toHaveCount(0);
+      await expect(adminTab.getByLabel("Remembered-browser lifetime, in days")).toHaveValue("30");
+      expect(await readSettingsForm(page, rememberBrowserPath)).toMatchObject({
+        rememberBrowserEnabled: "true",
+        lifetimeDays: "30",
+      });
+
+      // 5. Deliberate retry after fresh proof succeeds and persists the updated lifetime.
+      await fillSettingsForm(adminTab, { rememberBrowserEnabled: "true", lifetimeDays: "45" });
+      await adminTab.locator("#btnSave").click();
+      await expect(adminTab.getByText("Settings saved.", { exact: true })).toBeVisible();
+      expect(await readSettingsForm(page, rememberBrowserPath)).toMatchObject({
+        rememberBrowserEnabled: "true",
+        lifetimeDays: "45",
+      });
+    } finally {
+      await adminCtx.close();
     }
   });
 });

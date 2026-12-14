@@ -16,11 +16,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestNewServer_RememberBrowserGateIsClosedByDefault proves that normal builds constructed via
-// NewServer keep the remembered-browser composition gate closed on both HTTP and HTTPS base URLs,
-// denying every live purpose even for saved ceremonies and existing marked sessions while keeping
-// authorization ceiling freezing intact (#1172 decisions 1 and 11).
-func TestNewServer_RememberBrowserGateIsClosedByDefault(t *testing.T) {
+// TestNewServer_RememberBrowserPolicyFollowsTransport proves that normal builds constructed via
+// NewServer wire the live remembered-browser sign-in policy on HTTPS base URLs and fail closed on
+// plain-HTTP base URLs (#1172 decision 11, #1173 decision 1).
+func TestNewServer_RememberBrowserPolicyFollowsTransport(t *testing.T) {
 	now := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
 	settings := &record.Settings{
 		RememberBrowserEnabled:           true,
@@ -57,14 +56,14 @@ func TestNewServer_RememberBrowserGateIsClosedByDefault(t *testing.T) {
 		wantCeilReason rememberbrowser.Reason
 	}{
 		{
-			name:           "HTTPS normal build keeps gate closed and retains ceiling",
+			name:           "HTTPS normal build enables policy and retains ceiling",
 			baseURL:        "https://auth.example.com",
 			wantSecure:     true,
 			wantCeiling:    30,
 			wantCeilReason: rememberbrowser.ReasonAllowed,
 		},
 		{
-			name:           "HTTP normal build keeps gate closed and freezes zero",
+			name:           "HTTP normal build fails closed and freezes zero",
 			baseURL:        "http://localhost:9090",
 			wantSecure:     false,
 			wantCeiling:    0,
@@ -80,8 +79,6 @@ func TestNewServer_RememberBrowserGateIsClosedByDefault(t *testing.T) {
 			s := NewServer(routing.New(), database, newTestSessionStore(), nil, nil, cfg, testTokenProofs(t))
 			policy := s.rememberBrowserPolicy()
 
-			assert.False(t, s.rememberBrowserGate.Enabled(), "NewServer must default to a closed composition gate")
-			assert.False(t, policy.Enabled(), "normal build SignInPolicy must have gate closed")
 			assert.Equal(t, rememberbrowser.DefaultTrustedInputs(tc.wantSecure), policy.TrustedInputs())
 
 			req := ceremony.Request{
@@ -97,8 +94,9 @@ func TestNewServer_RememberBrowserGateIsClosedByDefault(t *testing.T) {
 			assert.Equal(t, tc.wantCeilReason, ceiling.Reason)
 			assert.Equal(t, tc.wantCeiling, ceiling.LifetimeDays)
 
-			// Even with a saved positive ceiling on a fresh password ceremony or an existing
-			// marked session, a closed gate denies every live purpose.
+			// On HTTPS, eligible ceremonies and marked sessions are allowed; on plain HTTP,
+			// every live purpose still fails closed with ReasonInsecureTransport even if a
+			// saved ceremony carries a positive ceiling.
 			savedReq := req
 			savedReq.RememberBrowserMaxDays = 30
 			offerAC := ceremony.NewAuthContext(savedReq)
@@ -159,44 +157,46 @@ func TestNewServer_RememberBrowserGateIsClosedByDefault(t *testing.T) {
 				},
 			} {
 				got := policy.Evaluate(in)
-				assert.Equal(t, rememberbrowser.Decision{
-					Allowed:      false,
-					Reason:       rememberbrowser.ReasonGateClosed,
-					LifetimeDays: 0,
-				}, got, "closed server gate must deny %s", in.Purpose)
+				if tc.wantSecure {
+					wantDays := 30
+					if in.Purpose == rememberbrowser.PurposeReuse {
+						wantDays = 0
+					}
+					assert.Equal(t, rememberbrowser.Decision{
+						Allowed:      true,
+						Reason:       rememberbrowser.ReasonAllowed,
+						LifetimeDays: wantDays,
+					}, got, "HTTPS NewServer policy must allow %s", in.Purpose)
+				} else {
+					assert.Equal(t, rememberbrowser.Decision{
+						Allowed:      false,
+						Reason:       rememberbrowser.ReasonInsecureTransport,
+						LifetimeDays: 0,
+					}, got, "HTTP NewServer policy must deny %s with ReasonInsecureTransport", in.Purpose)
+				}
 			}
 		})
 	}
 }
 
-// TestNewTestHandler_WiresRequestedRememberBrowserGate checks that the test-only handler builder
-// mounts the full production route table and middleware chain with the caller-selected gate and
-// drains background work cleanly (#1172 decision 1).
-func TestNewTestHandler_WiresRequestedRememberBrowserGate(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		gate rememberbrowser.Gate
-	}{
-		{"closed gate", rememberbrowser.ClosedGate()},
-		{"enabled gate", rememberbrowser.EnabledGate()},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			database := newRoutingDatabase(t)
-			cfg := &config.Config{}
-			cfg.AuthServer.BaseURL = "https://auth.example.com"
-			cfg.AuthServer.ProfilePictureMaxSizeBytes = testProfilePictureMaxSizeBytes
+// TestNewTestHandler_WiresNormalProductionRoutes checks that the test-only handler builder mounts
+// the full production route table and middleware chain on normal NewServer wiring and drains
+// background work cleanly (#1173 decision 1).
+func TestNewTestHandler_WiresNormalProductionRoutes(t *testing.T) {
+	database := newRoutingDatabase(t)
+	cfg := &config.Config{}
+	cfg.AuthServer.BaseURL = "https://auth.example.com"
+	cfg.AuthServer.ProfilePictureMaxSizeBytes = testProfilePictureMaxSizeBytes
 
-			handler, stop := NewTestHandler(database, newTestSessionStore(), nil, cfg, testTokenProofs(t), tc.gate)
-			require.NotNil(t, handler)
-			require.NotNil(t, stop)
-			defer func() { assert.True(t, stop()) }()
+	handler, stop := NewTestHandler(database, newTestSessionStore(), nil, cfg, testTokenProofs(t))
+	require.NotNil(t, handler)
+	require.NotNil(t, stop)
+	defer func() { assert.True(t, stop()) }()
 
-			rr := httptest.NewRecorder()
-			handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/health", nil))
-			assert.Equal(t, http.StatusOK, rr.Code)
-			assert.Equal(t, "healthy", rr.Body.String())
-			assert.Equal(t, "max-age=31536000; includeSubDomains", rr.Header().Get("Strict-Transport-Security"),
-				"HTTPS test handler must mount the real security-headers middleware")
-		})
-	}
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/health", nil))
+	assert.Equal(t, http.StatusOK, rr.Code)
+	assert.Equal(t, "healthy", rr.Body.String())
+	assert.Equal(t, "max-age=31536000; includeSubDomains", rr.Header().Get("Strict-Transport-Security"),
+		"HTTPS test handler must mount the real security-headers middleware")
 }

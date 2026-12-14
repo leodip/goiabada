@@ -34,7 +34,7 @@ func TestAuthOTPPage_RememberBrowserCheckRowAndAccessibility(t *testing.T) {
 			days:      1,
 			offerID:   "offer-1-day",
 			wantLabel: "Remember this browser for 1 day",
-			wantHint:  "Only use this on a private browser. Participating apps can skip the code even after you sign out.",
+			wantHint:  "Only use this on a private browser. Participating apps can skip the code even after you sign out. This uses a cookie on this browser.",
 		},
 		{
 			name:      "English 30 days",
@@ -42,7 +42,7 @@ func TestAuthOTPPage_RememberBrowserCheckRowAndAccessibility(t *testing.T) {
 			days:      30,
 			offerID:   "offer-30-days",
 			wantLabel: "Remember this browser for 30 days",
-			wantHint:  "Only use this on a private browser. Participating apps can skip the code even after you sign out.",
+			wantHint:  "Only use this on a private browser. Participating apps can skip the code even after you sign out. This uses a cookie on this browser.",
 		},
 		{
 			name:      "English refusal re-render stays unchecked with fresh offer",
@@ -51,7 +51,7 @@ func TestAuthOTPPage_RememberBrowserCheckRowAndAccessibility(t *testing.T) {
 			offerID:   "offer-after-error",
 			errorMsg:  "Incorrect code.",
 			wantLabel: "Remember this browser for 14 days",
-			wantHint:  "Only use this on a private browser. Participating apps can skip the code even after you sign out.",
+			wantHint:  "Only use this on a private browser. Participating apps can skip the code even after you sign out. This uses a cookie on this browser.",
 		},
 		{
 			name:     "Arabic 1 day RTL",

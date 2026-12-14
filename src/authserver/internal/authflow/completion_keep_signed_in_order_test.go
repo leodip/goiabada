@@ -274,7 +274,7 @@ func TestBindReusedSession_AnOlderCompletionLeavesTheNewerPasswordEntrysAnswer(t
 			// bind newer, record newer, record older.
 			audit := &afterBindAudit{}
 			op := NewCompletion(database, usersession.NewManager(database), audit,
-				passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{}, rememberbrowser.ClosedSignInPolicy(false))
+				passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{}, rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false)))
 			newerReq, newerBrowser := browserFor(newer.Request().CeremonyID, newerSettings)
 			audit.afterBind = func() {
 				res, bindErr := op.Run(newerReq.Context(), newerBrowser, newerSettings, newer, "the-user-session", "")
@@ -438,7 +438,7 @@ func TestBindReusedSession_AnOlderPasswordEntryArrivingAfterANewerOneIsRefusedAn
 			database.On("GetUserPermissionScopes", mock.Anything, (*sql.Tx)(nil), int64(1)).Return(nil, nil)
 
 			op := NewCompletion(database, usersession.NewManager(database), &afterBindAudit{},
-				passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{}, rememberbrowser.ClosedSignInPolicy(false))
+				passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{}, rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false)))
 
 			// Newer binds first, then older arrives and is refused as stale.
 			newerReq, newerBrowser := browserFor(newer.Request().CeremonyID, newerSettings)
@@ -608,7 +608,7 @@ func TestCompletion_OlderUntickedEntryDoesNotReplaceKeptSessionReusedByNewerTick
 
 			logoutSender := &recordingLogoutSender{}
 			op := NewCompletion(database, usersession.NewManager(database), &afterBindAudit{},
-				passThroughScopes{}, noLegalDocuments{}, logoutSender, rememberbrowser.ClosedSignInPolicy(false))
+				passThroughScopes{}, noLegalDocuments{}, logoutSender, rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false)))
 
 			makeBrowser := func(cid string) (*http.Request, *adminTestBrowser) {
 				r := httptest.NewRequest(http.MethodGet, "/auth/completed?ceremony="+cid, nil)

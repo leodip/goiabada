@@ -155,7 +155,7 @@
 "auth.otp.use_recovery_code" = "Usar um código de recuperação"
 "auth.otp.remember_browser.one" = "Lembrar este navegador por {{.count}} dia"
 "auth.otp.remember_browser.other" = "Lembrar este navegador por {{.count}} dias"
-"auth.otp.remember_browser_hint" = "Use esta opção apenas em um navegador privado. Os aplicativos participantes podem pular o código mesmo depois que você sair."
+"auth.otp.remember_browser_hint" = "Use esta opção apenas em um navegador privado. Os aplicativos participantes podem pular o código mesmo depois que você sair. Isso usa um cookie neste navegador."
 
 # --- Recovery code (auth/otp, form=recovery-code) ---------------------------
 

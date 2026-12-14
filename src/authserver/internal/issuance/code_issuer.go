@@ -55,7 +55,7 @@ var ErrIssuingSessionInvalid = errors.New("the session this ceremony is issuing 
 var ErrIssuingUserDisabled = errors.New("the user this ceremony is issuing for is disabled")
 
 // ErrIssuingRememberedBrowserDenied is returned by IssueAuthCode when a locked recheck for a
-// marked optional code finds that remembered-browser skip permission no longer holds (closed gate,
+// marked optional code finds that remembered-browser skip permission no longer holds (policy,
 // policy/client/authenticator/entry/binding/snapshot denial) while the user and session remain
 // otherwise valid (#1172 decision 8). Interactive callers restart at level 1 and silent callers
 // return interaction_required ("Higher authentication level required").
@@ -96,7 +96,6 @@ type CodeIssuer struct {
 type RememberedBrowserIssuanceCheck struct {
 	SettingsID       int64
 	ClientRowID      int64
-	GateEnabled      bool
 	OTPSetupRequired bool
 	PresentedSecret  rememberedbrowser.Secret
 	// EvaluatePolicy evaluates the shared sign-in policy (PurposeIssueBoundSkip for a fresh bound
@@ -331,7 +330,7 @@ func (ci *CodeIssuer) createAuthCode(ctx context.Context, tx *sql.Tx, input *Cre
 //  6. Insert the authorization code row using the already-locked client row.
 func (ci *CodeIssuer) issueMarkedOptionalAuthCode(ctx context.Context, tx *sql.Tx, input *CreateCodeInput) (*record.Code, error) {
 	rb := input.RememberedBrowser
-	if rb == nil || rb.SettingsID <= 0 || rb.ClientRowID <= 0 || rb.EvaluatePolicy == nil || !rb.GateEnabled {
+	if rb == nil || rb.SettingsID <= 0 || rb.ClientRowID <= 0 || rb.EvaluatePolicy == nil {
 		return nil, errs.WithStack(ErrIssuingRememberedBrowserDenied)
 	}
 	if input.UserID <= 0 ||
@@ -413,7 +412,7 @@ func (ci *CodeIssuer) issueMarkedOptionalAuthCode(ctx context.Context, tx *sql.T
 		UserID:           input.UserID,
 		Policy:           lockedPolicy,
 		ClientAllowed:    locks.Client.AllowRememberedBrowser,
-		ReuseAllowed:     rb.GateEnabled,
+		ReuseAllowed:     true,
 		Purpose:          rememberedbrowser.SkipPurposeOptionalTOTPSignIn,
 		Ceremony:         rememberedbrowser.CeremonyActive,
 		OTPSetupRequired: rb.OTPSetupRequired,

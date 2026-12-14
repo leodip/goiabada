@@ -539,13 +539,14 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   endpoint. The POST touches nothing of the browser's own session, because a cross-site POST
   arrives without the Lax cookie (#246, #437, #948)
 - `internal/rememberbrowser/` - The side-effect-free remembered-browser sign-in policy (#1168
-  decisions 6–8, #1172 decisions 1 and 11): `Gate`, `TrustedInputs` and `SignInPolicy` supply the
-  closed-by-default release composition gate and single source of trusted transport,
-  method-acceptance and forced-step-up inputs; `FreezeMaxDays` computes the immutable
-  `ceremony.Request.RememberBrowserMaxDays` ceiling once after authorization validation, and
-  `Evaluate` decides eligibility with typed reasons and bounded duration across `PurposeOffer`,
-  `PurposeCreate`, `PurposeNewSkip` and `PurposeReuse` over trusted current facts and the frozen
-  request, without HTTP or database I/O
+  decisions 6–8, #1172 decision 11, #1173 decision 1): `TrustedInputs` and `SignInPolicy` supply
+  the single source of trusted transport, method-acceptance and forced-step-up inputs (failing
+  closed on zero values or plain HTTP, and composing future restrictions via `WithRestrictions`);
+  `FreezeMaxDays` computes the immutable `ceremony.Request.RememberBrowserMaxDays` ceiling once
+  after authorization validation, and `Evaluate` decides eligibility with typed reasons and bounded
+  duration across `PurposeOffer`, `PurposeCreate`, `PurposeNewSkip`, `PurposeReuse` and
+  `PurposeIssueBoundSkip` over trusted current facts and the frozen request, without HTTP or
+  database I/O
 - `internal/afterresponse/` - The work a handler hands off so its response does not wait for it:
   `Go` runs a job under the request's context detached from its cancellation, so its records keep
   the request id, and `Wait`, called by the server once the listeners have drained, waits for the

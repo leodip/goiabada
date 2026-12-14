@@ -159,15 +159,15 @@ func (o *Level2Selection) Run(ctx context.Context, browser level2SelectionBrowse
 }
 
 // selectRememberedBrowserSkip performs read-only remembered-browser skip selection after this
-// attempt's fresh password proof (#1169 decision 6, #1172 decisions 1, 3, 4 and 5). It writes
+// attempt's fresh password proof (#1169 decision 6, #1172 decisions 3, 4 and 5). It writes
 // nothing to remembered_browsers, never touches last_used_at, and falls back to ordinary level 2
-// on closed gate, non-fresh-password step-up, prior skip attempt in this attempt, absent/malformed/
+// on non-fresh-password step-up, prior skip attempt in this attempt, absent/malformed/
 // foreign/stale/expired/revoked cookies, policy refusals, or lookup errors (logged redacted).
 func (o *Level2Selection) selectRememberedBrowserSkip(ctx context.Context, browser level2SelectionBrowser,
 	settings *record.Settings, client *record.Client, authContext *ceremony.AuthContext,
 	user *record.User, now time.Time) *ceremony.RememberBrowserSkip {
 
-	if !o.rememberBrowser.Enabled() || settings == nil || authContext == nil || user == nil || client == nil {
+	if settings == nil || authContext == nil || user == nil || client == nil {
 		return nil
 	}
 	if !authContext.Level1AuthCompleted || authContext.RememberBrowserRevision == "" ||

@@ -31,8 +31,8 @@ func TestHandleAuthLevel1CompletedGet_RememberBrowserSSO(t *testing.T) {
 	require.True(t, ok)
 	const mgmtID = "0123456789abcdef0123456789abcdef"
 
-	enabledPolicy := rememberbrowser.NewSignInPolicy(rememberbrowser.EnabledGate(), rememberbrowser.DefaultTrustedInputs(true))
-	closedPolicy := rememberbrowser.ClosedSignInPolicy(true)
+	enabledPolicy := rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(true))
+	httpPolicy := rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))
 
 	newFixture := func(t *testing.T, policy rememberbrowser.SignInPolicy, client *record.Client,
 		reqSpec ceremony.Request, session *record.UserSession, user *record.User, rawCookies ...string) (
@@ -180,12 +180,12 @@ func TestHandleAuthLevel1CompletedGet_RememberBrowserSSO(t *testing.T) {
 		db.AssertNotCalled(t, "GetRememberedBrowserBySecretHash", mock.Anything, mock.Anything, mock.Anything)
 	})
 
-	t.Run("closed gate denies marked optional SSO even with valid cookie and positive snapshot", func(t *testing.T) {
+	t.Run("plain HTTP denies marked optional SSO even with valid cookie and positive snapshot", func(t *testing.T) {
 		t.Parallel()
 		user := makeUser()
 		session := makeMarkedSession(user)
 		client := makeParticipatingClient()
-		handler, rr, httpReq, db, cs, usm, _, ac := newFixture(t, closedPolicy, client,
+		handler, rr, httpReq, db, cs, usm, _, ac := newFixture(t, httpPolicy, client,
 			makeReq(client.ClientIdentifier, record.ACRLevel2Optional, 30), session, user, validRawSecret)
 
 		cs.On("GetAuthContext", httpReq).Return(ac, nil).Once()
@@ -383,7 +383,7 @@ func TestHandleAuthLevel1CompletedGet_RememberBrowserSSO(t *testing.T) {
 	t.Run("level 1 target over marked session and genuine stronger session route to /auth/completed without lookup", func(t *testing.T) {
 		t.Parallel()
 
-		t.Run("level 1 target requires no cookie or open gate", func(t *testing.T) {
+		t.Run("level 1 target requires no cookie or HTTPS policy", func(t *testing.T) {
 			t.Parallel()
 			user := makeUser()
 			session := makeMarkedSession(user)
@@ -395,7 +395,7 @@ func TestHandleAuthLevel1CompletedGet_RememberBrowserSSO(t *testing.T) {
 				DefaultACRLevel:          record.ACRLevel1,
 				AllowRememberedBrowser:   false,
 			}
-			handler, rr, httpReq, db, cs, usm, _, ac := newFixture(t, closedPolicy, client,
+			handler, rr, httpReq, db, cs, usm, _, ac := newFixture(t, httpPolicy, client,
 				makeReq(client.ClientIdentifier, record.ACRLevel1, 0), session, user)
 
 			cs.On("GetAuthContext", httpReq).Return(ac, nil).Once()

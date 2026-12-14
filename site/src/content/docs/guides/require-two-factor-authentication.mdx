@@ -118,8 +118,6 @@ A user who still has their authenticator can turn it off themselves, with their 
 
 Remembered browsers let a user who has an authenticator app skip the one-time code on a private browser for a fixed number of days during optional (`urn:goiabada:level2_optional`) sign-ins over HTTPS. Clients set to **Level 3** (`urn:goiabada:level2_mandatory`) always require a one-time code or recovery code and never allow a remembered-browser skip.
 
-Sign-in pages do not yet offer or apply remembered browsers ahead of sign-in activation; the policy settings and management controls below configure and manage stored policy and entries.
-
 ### Choose the deployment policy
 
 Open **Admin**, **Settings**, **Remembered browsers** (`/admin/settings/remember-browser`), or call [`GET`](/reference/api/admin/operations/getsettingsrememberbrowser/) and [`PUT /api/v1/admin/settings/remember-browser`](/reference/api/admin/operations/updatesettingsrememberbrowser/) in the Admin API. A new installation starts **Enabled** with a **30-day** lifetime.
