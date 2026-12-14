@@ -1686,7 +1686,7 @@
 
 "adminconsole.admin_users.attributes_form.field.key" = "कुंजी"
 "adminconsole.admin_users.attributes_form.add_title" = "नया एट्रिब्यूट"
-"adminconsole.admin_users.attributes_form.edit_title" = "एट्रिब्यूट बदलें"
+"adminconsole.admin_users.attributes_form.edit_title" = "एट्रिब्यूट {{.key}} बदलें"
 "adminconsole.admin_users.attributes_form.add_button" = "एट्रिब्यूट जोड़ें"
 "adminconsole.admin_users.attributes_form.edit_button" = "सेव करें"
 "adminconsole.admin_users.attributes_form.field.value" = "मान"
@@ -1846,7 +1846,7 @@
 
 "adminconsole.admin_groups.attributes_form.field.key" = "कुंजी"
 "adminconsole.admin_groups.attributes_form.add_title" = "नया एट्रिब्यूट"
-"adminconsole.admin_groups.attributes_form.edit_title" = "एट्रिब्यूट बदलें"
+"adminconsole.admin_groups.attributes_form.edit_title" = "एट्रिब्यूट {{.key}} बदलें"
 "adminconsole.admin_groups.attributes_form.add_button" = "एट्रिब्यूट जोड़ें"
 "adminconsole.admin_groups.attributes_form.edit_button" = "सेव करें"
 "adminconsole.admin_groups.attributes_form.field.value" = "मान"

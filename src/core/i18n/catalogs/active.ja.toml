@@ -1648,7 +1648,7 @@
 
 "adminconsole.admin_users.attributes_form.field.key" = "キー"
 "adminconsole.admin_users.attributes_form.add_title" = "新しい属性"
-"adminconsole.admin_users.attributes_form.edit_title" = "属性を編集"
+"adminconsole.admin_users.attributes_form.edit_title" = "属性 {{.key}} を編集"
 "adminconsole.admin_users.attributes_form.add_button" = "属性を追加"
 "adminconsole.admin_users.attributes_form.edit_button" = "保存"
 "adminconsole.admin_users.attributes_form.field.value" = "値"
@@ -1808,7 +1808,7 @@
 
 "adminconsole.admin_groups.attributes_form.field.key" = "キー"
 "adminconsole.admin_groups.attributes_form.add_title" = "新しい属性"
-"adminconsole.admin_groups.attributes_form.edit_title" = "属性を編集"
+"adminconsole.admin_groups.attributes_form.edit_title" = "属性 {{.key}} を編集"
 "adminconsole.admin_groups.attributes_form.add_button" = "属性を追加"
 "adminconsole.admin_groups.attributes_form.edit_button" = "保存"
 "adminconsole.admin_groups.attributes_form.field.value" = "値"

@@ -201,7 +201,8 @@ func TestInstantOf(t *testing.T) {
 // the sidebar's Remembered browsers settings page and its confirmation view. BuiltInPermissionHelp
 // and BuiltInPermissionHelpData came in #1192, resolving localized explanations for exact built-in
 // authserver permission pairs on the fixed Grant to user page and in the shared permission picker.
-func TestTemplateFuncMap_IsThisApplicationsFortyOne(t *testing.T) {
+// TMono came in #1005, placing a monospace left-to-right key inside a localized sentence.
+func TestTemplateFuncMap_IsThisApplicationsFortyTwo(t *testing.T) {
 	keys := make([]string, 0, len(templateFuncMap))
 	for k := range templateFuncMap {
 		keys = append(keys, k)
@@ -210,7 +211,7 @@ func TestTemplateFuncMap_IsThisApplicationsFortyOne(t *testing.T) {
 
 	want := []string{
 		"BuiltInPermissionHelp", "BuiltInPermissionHelpData", "Can", "DateTime", "Dir", "DirectionOf", "FullName", "Isolate", "JSBootstrap", "Lang", "LocaleLabel", "LocaleOwnName", "LongDate", "RefCountry", "RefPhoneCountry",
-		"RefTimezone", "RememberedBrowserLabel", "RememberedBrowserName", "RememberedBrowserOS", "ScopeList", "SentenceSeparator", "SessionDevice", "Since", "T", "TCount", "add", "addURLParam", "args", "concat", "deref",
+		"RefTimezone", "RememberedBrowserLabel", "RememberedBrowserName", "RememberedBrowserOS", "ScopeList", "SentenceSeparator", "SessionDevice", "Since", "T", "TCount", "TMono", "add", "addURLParam", "args", "concat", "deref",
 		"isAdminBrandingPage", "isAdminClientPage", "isAdminGroupPage", "isAdminLegalDocumentPage", "isAdminResourcePage", "isAdminRolePage", "isAdminSettingsEmailPage", "isAdminSettingsRememberBrowserPage",
 		"isAdminUserPage", "isLast", "versionComment",
 	}

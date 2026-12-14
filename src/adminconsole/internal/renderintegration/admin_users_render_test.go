@@ -567,3 +567,76 @@ func TestRender_AdminUserAttributes(t *testing.T) {
 		assert.NotContains(t, out, `id="attributesTable"`)
 	})
 }
+
+func TestAdminAttributesEdit_LocalizedKeyPlacement(t *testing.T) {
+	for _, page := range []struct {
+		name     string
+		template string
+		data     func(key string) map[string]interface{}
+	}{
+		{
+			name:     "user attribute",
+			template: "/admin_users_attributes_edit.html",
+			data: func(key string) map[string]interface{} {
+				attr := api.UserAttributeResponse{ID: 7, Key: key, Value: "engineering"}
+				return map[string]interface{}{
+					"user":            &api.UserResponse{ID: 5, Email: "jane@example.com"},
+					"callerCan":       api.UserCallerCanResponse{Change: true},
+					"storedAttribute": attr,
+					"attribute":       attr,
+					"page":            "1",
+					"query":           "",
+					"appName":         "Goiabada",
+				}
+			},
+		},
+		{
+			name:     "group attribute",
+			template: "/admin_groups_attributes_edit.html",
+			data: func(key string) map[string]interface{} {
+				attr := api.GroupAttributeResponse{ID: 7, Key: key, Value: "engineering"}
+				return map[string]interface{}{
+					"group":           &api.GroupResponse{ID: 3, GroupIdentifier: "admins"},
+					"callerCan":       api.GroupCallerCanResponse{Change: true},
+					"storedAttribute": attr,
+					"attribute":       attr,
+					"appName":         "Goiabada",
+				}
+			},
+		},
+	} {
+		for _, tc := range []struct {
+			lang        string
+			wantHeading string
+			wantTitle   string
+		}{
+			{"en", `Edit attribute <span class="font-mono"><bdi dir="ltr">department</bdi></span>`, "Edit attribute department"},
+			{"de", `Attribut <span class="font-mono"><bdi dir="ltr">department</bdi></span> bearbeiten`, "Attribut department bearbeiten"},
+			{"ja", `属性 <span class="font-mono"><bdi dir="ltr">department</bdi></span> を編集`, "属性 department を編集"},
+			{"ko", `<span class="font-mono"><bdi dir="ltr">department</bdi></span> 속성 편집`, "department 속성 편집"},
+			{"hi", `एट्रिब्यूट <span class="font-mono"><bdi dir="ltr">department</bdi></span> बदलें`, "एट्रिब्यूट department बदलें"},
+			{"sw", `Hariri sifa <span class="font-mono"><bdi dir="ltr">department</bdi></span>`, "Hariri sifa department"},
+			{"ar", `تعديل السمة <span class="font-mono"><bdi dir="ltr">department</bdi></span>`, "تعديل السمة \u2066department\u2069"},
+		} {
+			t.Run(page.name+"/"+tc.lang, func(t *testing.T) {
+				out := renderMenuPageIn(t, page.template, page.data("department"), tc.lang, true)
+				if !strings.Contains(out, `<h2 class="panel-title">`+tc.wantHeading+`</h2>`) {
+					t.Errorf("heading mismatch for %s in %s:\nwant %q", page.template, tc.lang, tc.wantHeading)
+				}
+				if !strings.Contains(out, "<title>"+tc.wantTitle) {
+					t.Errorf("title mismatch for %s in %s: want %q", page.template, tc.lang, tc.wantTitle)
+				}
+			})
+		}
+
+		t.Run(page.name+"/escapes_html", func(t *testing.T) {
+			out := renderMenuPageIn(t, page.template, page.data(`<script>x</script>`), "de", true)
+			if strings.Contains(out, `<script>x</script>`) {
+				t.Fatalf("unescaped key rendered in %s", page.template)
+			}
+			if !strings.Contains(out, `<span class="font-mono"><bdi dir="ltr">&lt;script&gt;x&lt;/script&gt;</bdi></span>`) {
+				t.Fatalf("escaped key span missing in %s", page.template)
+			}
+		})
+	}
+}

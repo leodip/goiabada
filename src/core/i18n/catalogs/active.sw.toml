@@ -1667,7 +1667,7 @@
 
 "adminconsole.admin_users.attributes_form.field.key" = "Ufunguo"
 "adminconsole.admin_users.attributes_form.add_title" = "Sifa mpya"
-"adminconsole.admin_users.attributes_form.edit_title" = "Hariri sifa"
+"adminconsole.admin_users.attributes_form.edit_title" = "Hariri sifa {{.key}}"
 "adminconsole.admin_users.attributes_form.add_button" = "Ongeza sifa"
 "adminconsole.admin_users.attributes_form.edit_button" = "Hifadhi"
 "adminconsole.admin_users.attributes_form.field.value" = "Thamani"
@@ -1827,7 +1827,7 @@
 
 "adminconsole.admin_groups.attributes_form.field.key" = "Ufunguo"
 "adminconsole.admin_groups.attributes_form.add_title" = "Sifa mpya"
-"adminconsole.admin_groups.attributes_form.edit_title" = "Hariri sifa"
+"adminconsole.admin_groups.attributes_form.edit_title" = "Hariri sifa {{.key}}"
 "adminconsole.admin_groups.attributes_form.add_button" = "Ongeza sifa"
 "adminconsole.admin_groups.attributes_form.edit_button" = "Hifadhi"
 "adminconsole.admin_groups.attributes_form.field.value" = "Thamani"

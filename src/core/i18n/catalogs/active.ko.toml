@@ -1667,7 +1667,7 @@
 
 "adminconsole.admin_users.attributes_form.field.key" = "키"
 "adminconsole.admin_users.attributes_form.add_title" = "새 속성"
-"adminconsole.admin_users.attributes_form.edit_title" = "속성 편집"
+"adminconsole.admin_users.attributes_form.edit_title" = "{{.key}} 속성 편집"
 "adminconsole.admin_users.attributes_form.add_button" = "속성 추가"
 "adminconsole.admin_users.attributes_form.edit_button" = "저장"
 "adminconsole.admin_users.attributes_form.field.value" = "값"
@@ -1827,7 +1827,7 @@
 
 "adminconsole.admin_groups.attributes_form.field.key" = "키"
 "adminconsole.admin_groups.attributes_form.add_title" = "새 속성"
-"adminconsole.admin_groups.attributes_form.edit_title" = "속성 편집"
+"adminconsole.admin_groups.attributes_form.edit_title" = "{{.key}} 속성 편집"
 "adminconsole.admin_groups.attributes_form.add_button" = "속성 추가"
 "adminconsole.admin_groups.attributes_form.edit_button" = "저장"
 "adminconsole.admin_groups.attributes_form.field.value" = "값"

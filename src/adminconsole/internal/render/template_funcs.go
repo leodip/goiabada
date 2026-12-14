@@ -174,6 +174,11 @@ var templateFuncMap = template.FuncMap{
 		}
 		return i18n.TCount(ctx, key, count, args)
 	},
+	// TMono translates key by interpolating param with value inside a monospace left-to-right
+	// <bdi> span so each language places the identifier in its own word order (#1005).
+	"TMono": func(ctx context.Context, key, param, value string) template.HTML {
+		return renderTranslatedMono(ctx, key, param, value)
+	},
 	// Lang is the tag of the catalog the page rendered from, for the <html lang="..."> attribute,
 	// so the document advertises the language it is written in (screen readers, hyphenation,
 	// translation tools): a browser asking for sv-SE, with no Swedish catalog, reads an English page
@@ -370,4 +375,20 @@ var templateFuncMap = template.FuncMap{
 // its section current on every page of one record, a tab added later included.
 func inSection(urlPath, base string) bool {
 	return urlPath == base || strings.HasPrefix(urlPath, base+"/")
+}
+
+func renderTranslatedMono(ctx context.Context, key, param, value string) template.HTML {
+	raw := i18n.Raw(ctx, key)
+	placeholder := "{{." + param + "}}"
+	before, after, ok := strings.Cut(raw, placeholder)
+	if !ok {
+		return template.HTML(template.HTMLEscapeString(i18n.T(ctx, key, map[string]any{param: value}))) //nolint:gosec // All pieces escaped cleanly
+	}
+	return template.HTML(
+		template.HTMLEscapeString(before) +
+			`<span class="font-mono"><bdi dir="ltr">` +
+			template.HTMLEscapeString(value) +
+			`</bdi></span>` +
+			template.HTMLEscapeString(after),
+	) //nolint:gosec // All fragments and value are HTML-escaped.
 }
