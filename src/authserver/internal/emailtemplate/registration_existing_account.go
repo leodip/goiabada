@@ -174,6 +174,14 @@ Atenciosamente,
 С уважением,
 {{app_name}}`,
 		},
+		"sw": {
+			Subject: "Tayari una akaunti",
+			Body: "Habari,\n\n" +
+				"Mtu fulani, pengine wewe, alijaribu kufungua akaunti mpya ya {{app_name}} kwa kutumia anwani hii ya barua pepe. Anwani hii tayari ina akaunti, kwa hivyo hakuna akaunti mpya iliyofunguliwa.\n\n" +
+				"Ikiwa ni wewe, ingia kwa kutumia akaunti yako iliyopo. Ikiwa hukumbuki nenosiri lako, unaweza kuliweka upya hapa: {{link}}\n\n" +
+				"Ikiwa hukuwa wewe, unaweza kupuuza ujumbe huu. Akaunti yako haijabadilishwa.\n\n" +
+				"Kwa heshima,\n{{app_name}}",
+		},
 		"zh-Hans": {
 			Subject: "您已有账户",
 			Body: `您好：

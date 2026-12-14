@@ -51,7 +51,9 @@ type expiryNames struct {
 // صلاحية الرابط خلال 24 ساعة."), one for each of its six categories: one and two are whole phrases,
 // with no digit, the dual in the form after a preposition (دقيقتين, ساعتين); few takes the plural
 // after its digit (5 دقائق, 3 ساعات), and many, other and zero the singular (30 دقيقة, 24 ساعة)
-// (#667 decision 8).
+// (#667 decision 8). Swahili puts the unit before the number with a space ("dakika 5", "saa 24"),
+// using one for 1 and other for 0 and all counts above 1, and frames every expiry sentence as a
+// length of time ("muda wa {{expiry}}") so "saa 1" is not read as a clock hour (#1182 decision 4).
 var expiryLanguages = map[string]expiryNames{
 	"en": {expiryNumberFirst, " ", map[string]expiryUnit{"one": {"minute", "hour"}, "other": {"minutes", "hours"}}},
 	"ar": {expiryNumberFirst, " ", map[string]expiryUnit{
@@ -69,6 +71,7 @@ var expiryLanguages = map[string]expiryNames{
 	"pl":      {expiryNumberFirst, " ", map[string]expiryUnit{"one": {"minutę", "godzinę"}, "few": {"minuty", "godziny"}, "many": {"minut", "godzin"}}},
 	"pt-BR":   {expiryNumberFirst, " ", map[string]expiryUnit{"one": {"minuto", "hora"}, "other": {"minutos", "horas"}}},
 	"ru":      {expiryNumberFirst, " ", map[string]expiryUnit{"one": {"минуту", "час"}, "few": {"минуты", "часа"}, "many": {"минут", "часов"}}},
+	"sw":      {expiryUnitFirst, " ", map[string]expiryUnit{"one": {"dakika", "saa"}, "other": {"dakika", "saa"}}},
 	"zh-Hans": {expiryNumberFirst, "", map[string]expiryUnit{"other": {"分钟", "小时"}}},
 }
 

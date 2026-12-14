@@ -89,6 +89,12 @@ func TestCatalog_SessionDeviceCategoriesInEveryBuiltInLanguage(t *testing.T) {
 			"common.device.tablet":  "Планшет",
 			"common.device.unknown": "Неизвестно",
 		},
+		"active.sw.toml": {
+			"common.device.desktop": "Kompyuta",
+			"common.device.mobile":  "Simu",
+			"common.device.tablet":  "Kompyuta kibao",
+			"common.device.unknown": "Haijulikani",
+		},
 		"active.zh-Hans.toml": {
 			"common.device.desktop": "桌面设备",
 			"common.device.mobile":  "移动设备",

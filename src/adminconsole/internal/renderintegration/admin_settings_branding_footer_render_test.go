@@ -22,7 +22,7 @@ var renderFooterLanguages = []adminsettingshandlers.FooterLanguage{
 	{Tag: "en", Name: "English"}, {Tag: "ar", Name: "Arabic"}, {Tag: "de", Name: "German"}, {Tag: "es", Name: "Spanish"},
 	{Tag: "fr", Name: "French"}, {Tag: "hi", Name: "Hindi"}, {Tag: "id", Name: "Indonesian"}, {Tag: "it", Name: "Italian"},
 	{Tag: "ja", Name: "Japanese"}, {Tag: "ko", Name: "Korean"}, {Tag: "pl", Name: "Polish"},
-	{Tag: "pt-BR", Name: "Portuguese (Brazil)"}, {Tag: "ru", Name: "Russian"}, {Tag: "zh-Hans", Name: "Chinese (Simplified)"},
+	{Tag: "pt-BR", Name: "Portuguese (Brazil)"}, {Tag: "ru", Name: "Russian"}, {Tag: "sw", Name: "Swahili"}, {Tag: "zh-Hans", Name: "Chinese (Simplified)"},
 }
 
 var defaultRenderFooterLinks = [3]adminsettingshandlers.BrandFooterLinkRow{
@@ -182,14 +182,14 @@ func TestRender_AdminSettingsBrandingFormDrawsTheFooterSectionsAfterTheKit(t *te
 	assert.Contains(t, inputTag(t, form, "footerLinks-2-url"), `value=""`)
 
 	// Link 1 holds labels for German and Brazilian Portuguese: those two rows are on view, every
-	// other built-in language's row is hidden, and the picker offers the 12 hidden languages in the
+	// other built-in language's row is hidden, and the picker offers the 13 hidden languages in the
 	// built-in order after its first entry.
 	row0 := footerRow(t, form, 0)
 	assert.Contains(t, row0, `<h3 class="field-label" id="footerLinks-0-labelsTitle">Rótulos em outros idiomas</h3>`)
 	assert.Contains(t, row0, `<p class="field-hint mt-1" id="footerLinks-0-labelsHint">Uma página em um idioma sem rótulo aqui mostra o rótulo acima.</p>`)
 	shown0, hidden0 := shownAndHiddenLanguageRows(row0)
 	assert.Equal(t, []string{"de", "pt-BR"}, shown0)
-	assert.Equal(t, []string{"en", "ar", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "ru", "zh-Hans"}, hidden0)
+	assert.Equal(t, []string{"en", "ar", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "ru", "sw", "zh-Hans"}, hidden0)
 
 	for _, language := range renderFooterLanguages {
 		id := "footerLinks-0-labels-" + language.Tag
@@ -212,7 +212,7 @@ func TestRender_AdminSettingsBrandingFormDrawsTheFooterSectionsAfterTheKit(t *te
 	assert.Contains(t, row0, `<label class="field-label" for="footerLinks-0-addLanguage">Idioma a adicionar</label>`)
 	sel0 := pickerSelect(t, row0, 0)
 	assert.Contains(t, sel0, `<option value="">Escolher um idioma</option>`)
-	assert.Equal(t, []string{"en", "ar", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "ru", "zh-Hans"}, pickerOptionValues(sel0))
+	assert.Equal(t, []string{"en", "ar", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "ru", "sw", "zh-Hans"}, pickerOptionValues(sel0))
 	assert.Contains(t, sel0, `<option value="en" lang="en">English</option>`)
 	assert.Contains(t, sel0, `<option value="ar" lang="ar">العربية (Arabic)</option>`)
 	assert.Contains(t, sel0, `<option value="fr" lang="fr">français (French)</option>`)
@@ -223,8 +223,8 @@ func TestRender_AdminSettingsBrandingFormDrawsTheFooterSectionsAfterTheKit(t *te
 	assert.Contains(t, row0, `<p class="sr-only" id="footerLinks-0-labelsStatus" role="status" data-footer-language-status data-removed="Rótulo removido."></p>`)
 
 	// Link 2 and Link 3 have no language labels: every language row is hidden and the picker offers
-	// all 14 built-in languages in order.
-	allBuiltIn := []string{"en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"}
+	// all 15 built-in languages in order.
+	allBuiltIn := []string{"en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "sw", "zh-Hans"}
 	for _, idx := range []int{1, 2} {
 		row := footerRow(t, form, idx)
 		shown, hidden := shownAndHiddenLanguageRows(row)
@@ -260,7 +260,7 @@ func TestRender_AdminSettingsBrandingFormHidesPickerWhenEveryLanguageIsShown(t *
 		"en": "Privacy", "ar": "الخصوصية", "de": "Datenschutz", "es": "Privacidad",
 		"fr": "Confidentialité", "hi": "गोपनीयता", "id": "Privasi", "it": "Privacy",
 		"ja": "プライバシー", "ko": "개인정보", "pl": "Prywatność", "pt-BR": "Privacidade",
-		"ru": "Конфиденциальность", "zh-Hans": "隐私",
+		"ru": "Конфиденциальность", "sw": "Faragha", "zh-Hans": "隐私",
 	}
 	links := [3]adminsettingshandlers.BrandFooterLinkRow{
 		{Label: "Privacy", URL: "https://autumn.example/privacy", Labels: allLabels},
@@ -270,7 +270,7 @@ func TestRender_AdminSettingsBrandingFormHidesPickerWhenEveryLanguageIsShown(t *
 
 	row0 := footerRow(t, form, 0)
 	shown0, hidden0 := shownAndHiddenLanguageRows(row0)
-	assert.Equal(t, []string{"en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"}, shown0)
+	assert.Equal(t, []string{"en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "sw", "zh-Hans"}, shown0)
 	assert.Empty(t, hidden0)
 	assert.Contains(t, pickerDivTag(t, row0), " hidden", "picker is drawn hidden when no language is left to add")
 	sel0 := pickerSelect(t, row0, 0)
@@ -331,8 +331,8 @@ func TestRender_AdminSettingsBrandingFormMarksTheRefusedFooterInput(t *testing.T
 		row1 := footerRow(t, form, 1)
 		shown1, hidden1 := shownAndHiddenLanguageRows(row1)
 		assert.Equal(t, []string{"pt-BR"}, shown1, "the refused empty row is on view")
-		assert.Equal(t, []string{"en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "ru", "zh-Hans"}, hidden1)
-		assert.Equal(t, []string{"en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "ru", "zh-Hans"},
+		assert.Equal(t, []string{"en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "ru", "sw", "zh-Hans"}, hidden1)
+		assert.Equal(t, []string{"en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "ru", "sw", "zh-Hans"},
 			pickerOptionValues(pickerSelect(t, row1, 1)), "the refused empty language is absent from the picker")
 
 		shown0, _ := shownAndHiddenLanguageRows(footerRow(t, form, 0))
@@ -349,7 +349,7 @@ func TestRender_AdminSettingsBrandingFormMarksTheRefusedFooterInput(t *testing.T
 		row0 := footerRow(t, form, 0)
 		shown0, _ := shownAndHiddenLanguageRows(row0)
 		assert.Equal(t, []string{"de", "pt-BR"}, shown0)
-		assert.Equal(t, []string{"en", "ar", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "ru", "zh-Hans"},
+		assert.Equal(t, []string{"en", "ar", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "ru", "sw", "zh-Hans"},
 			pickerOptionValues(pickerSelect(t, row0, 0)))
 	})
 

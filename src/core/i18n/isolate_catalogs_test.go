@@ -20,8 +20,8 @@ func TestT_EveryBuiltInCatalogSubstitutesValuesAsGiven(t *testing.T) {
 	values := []string{"user@example.com", "ليلى", "+1 555 0100"}
 	english := builtIn().messages[builtIn().tags[0]]
 	tags := CatalogTags()
-	if len(tags) < 14 {
-		t.Fatalf("CatalogTags() = %v, want the fourteen built-in catalogs", tags)
+	if len(tags) < 15 {
+		t.Fatalf("CatalogTags() = %v, want the fifteen built-in catalogs", tags)
 	}
 	checked := 0
 	for _, tag := range tags {

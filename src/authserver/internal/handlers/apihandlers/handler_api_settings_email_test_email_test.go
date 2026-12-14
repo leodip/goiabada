@@ -72,6 +72,7 @@ func TestHandleSettingsEmailSendTestPost_TheTestEmailIsDrawnInTheDefaultBrandInT
 		{"ko-KR", "ko", "Acme Portal - 테스트 이메일", "Acme Portal에서 보낸 테스트 이메일입니다."},
 		{"hi-IN", "hi", "Acme Portal - टेस्ट ईमेल", "यह Acme Portal से भेजा गया एक टेस्ट ईमेल है।"},
 		{"zh-CN", "zh-Hans", "【Acme Portal】测试邮件", "这是一封来自 Acme Portal 的测试邮件。"},
+		{"sw-KE", "sw", "Acme Portal - barua pepe ya majaribio", "Hii ni barua pepe ya majaribio kutoka Acme Portal."},
 	} {
 		t.Run(tc.lang, func(t *testing.T) {
 			plum := record.NewBrand("Default", record.BrandAppearanceLight, "plum")

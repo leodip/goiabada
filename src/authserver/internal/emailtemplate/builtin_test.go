@@ -17,7 +17,7 @@ import (
 )
 
 // The built-in languages, as the catalogs built into Goiabada are tagged.
-var builtInLanguages = []string{"en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"}
+var builtInLanguages = []string{"en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "sw", "zh-Hans"}
 
 func TestLanguages_AreTheBuiltInOnes(t *testing.T) {
 	assert.Equal(t, builtInLanguages, Languages)
@@ -81,6 +81,8 @@ func TestPasswordResetLink_InEachLanguage(t *testing.T) {
 			"Você pode redefinir sua senha clicando no link abaixo:", "O link expira em 5 minutos."},
 		{"ru", "Сброс пароля", "Сбросить пароль", "Здравствуйте, Ana!",
 			"Чтобы сбросить пароль, перейдите по ссылке ниже:", "Срок действия ссылки истечет через 5 минут."},
+		{"sw", "Weka upya nenosiri", "Weka upya nenosiri", "Habari Ana,",
+			"Unaweza kuweka upya nenosiri lako kwa kubofya kiungo kilicho hapa chini:", "Kiungo hiki kitakoma kufanya kazi baada ya muda wa dakika 5."},
 		{"ko", "비밀번호 재설정", "비밀번호 재설정", "Ana 님, 안녕하세요.",
 			"아래 링크를 클릭하여 비밀번호를 재설정할 수 있습니다.", "이 링크는 5분 후에 만료됩니다."},
 		{"hi", "पासवर्ड रीसेट", "पासवर्ड रीसेट करें", "नमस्ते Ana,",
@@ -265,6 +267,19 @@ func TestRender_TheExpiryInEachLanguage(t *testing.T) {
 		{"ar", 24 * time.Hour, "24 ساعة"},
 		{"ar", 48 * time.Hour, "48 ساعة"},
 		{"ar", 102 * time.Hour, "102 ساعة"},
+		// Swahili writes the unit before the number with a space ("dakika 5", "saa 24"), using one
+		// for 1 and other for 0 and all counts above 1 (#1182 decision 4).
+		{"sw", time.Minute, "dakika 1"},
+		{"sw", 5 * time.Minute, "dakika 5"},
+		{"sw", 24 * time.Minute, "dakika 24"},
+		{"sw", 30 * time.Minute, "dakika 30"},
+		{"sw", 0, "dakika 0"},
+		{"sw", 61 * time.Second, "dakika 2"},
+		{"sw", 90 * time.Minute, "dakika 90"},
+		{"sw", time.Hour, "saa 1"},
+		{"sw", 5 * time.Hour, "saa 5"},
+		{"sw", 24 * time.Hour, "saa 24"},
+		{"sw", 48 * time.Hour, "saa 48"},
 		// A language with no unit names reads English's, by English's rule, even where its own
 		// rule differs: French Canadian's 0 is one, English's other.
 		{"nl", time.Minute, "1 minute"},
@@ -417,6 +432,7 @@ func TestLanguage_MatchesTheRecipientsLanguage(t *testing.T) {
 		"zh": "zh-Hans", "zh-CN": "zh-Hans", "zh-SG": "zh-Hans", "zh-Hans": "zh-Hans", "zh-Hans-HK": "zh-Hans",
 		"ko": "ko", "ko-KR": "ko", "ko-KP": "ko",
 		"hi": "hi", "hi-IN": "hi",
+		"sw": "sw", "sw-KE": "sw", "sw-TZ": "sw", "sw-UG": "sw", "sw-CD": "sw",
 		"ar": "ar", "ar-EG": "ar",
 		// Marathi, Gujarati, Sanskrit, Nepali, Bhojpuri and romanized Hindi read English, not Hindi.
 		"mr": "en", "gu": "en", "sa": "en", "ne": "en", "bho": "en", "hi-Latn": "en",

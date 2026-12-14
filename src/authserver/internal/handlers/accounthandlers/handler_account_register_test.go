@@ -947,6 +947,8 @@ func TestHandleRegisterPost_TheWelcomeMailTakesThePageLanguage(t *testing.T) {
 		{name: "a regional Spanish recipient", accept: "es-MX", wantTag: "es"},
 		{name: "ui_locales, the ceremony's explicit intent, also follows the page",
 			uiLocales: "nl pt-BR", wantTag: "pt-BR"},
+		{name: "regional Swahili (DR Congo) browser preference", accept: "sw-CD", wantTag: "sw"},
+		{name: "Swahili ui_locales preference", uiLocales: "sv sw-CD", wantTag: "sw"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			pageRenderer := handlersmocks.NewPageRenderer(t)

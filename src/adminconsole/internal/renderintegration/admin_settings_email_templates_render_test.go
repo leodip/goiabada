@@ -71,7 +71,7 @@ func emailTemplatesStore(t *testing.T) sessionstore.Store {
 // summary is one email as the list gives it, every language at the built-in text but those named.
 func summary(id string, statuses map[string]string) api.EmailTemplateSummaryResponse {
 	s := api.EmailTemplateSummaryResponse{ID: id}
-	for _, tag := range []string{"en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"} {
+	for _, tag := range []string{"en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "sw", "zh-Hans"} {
 		status := "default"
 		if named, ok := statuses[tag]; ok {
 			status = named
@@ -175,7 +175,7 @@ func emailTemplate() *api.EmailTemplateResponse {
 		Languages: []api.EmailTemplateLanguageResponse{
 			language("en", "default"), language("ar", "default"), language("de", "default"), language("es", "default"),
 			language("fr", "edited"), language("id", "default"), language("it", "default"), language("pl", "default"), ptBR, language("ru", "default"), language("ja", "default"),
-			language("ko", "default"), language("hi", "default"), language("zh-Hans", "default"),
+			language("ko", "default"), language("hi", "default"), language("sw", "default"), language("zh-Hans", "default"),
 		},
 	}
 }
@@ -220,10 +220,11 @@ func TestRender_AdminSettingsEmailTemplate(t *testing.T) {
 	nav := regexp.MustCompile(`(?s)<nav class="tab-bar" id="emailTemplateLanguages".*?</nav>`).FindString(out)
 	require.NotEmpty(t, nav, "the language selector is drawn")
 	assert.Contains(t, nav, `aria-label="Idioma"`)
-	assert.Equal(t, 14, strings.Count(nav, `class="tab-item"`))
+	assert.Equal(t, 15, strings.Count(nav, `class="tab-item"`))
 	assert.Contains(t, nav, `href="/admin/settings/email/templates/password_reset_link/id"><span lang="id" dir="ltr">Indonesia</span> <bdi>(Indonesian)</bdi></a>`)
 	assert.Contains(t, nav, `href="/admin/settings/email/templates/password_reset_link/pl"><span lang="pl" dir="ltr">polski</span> <bdi>(Polish)</bdi></a>`)
 	assert.Contains(t, nav, `href="/admin/settings/email/templates/password_reset_link/ru"><span lang="ru" dir="ltr">русский</span> <bdi>(Russian)</bdi></a>`)
+	assert.Contains(t, nav, `href="/admin/settings/email/templates/password_reset_link/sw"><span lang="sw" dir="ltr">Kiswahili</span> <bdi>(Swahili)</bdi></a>`)
 	assert.Contains(t, nav, `href="/admin/settings/email/templates/password_reset_link/ja"><span lang="ja" dir="ltr">日本語</span> <bdi>(Japanese)</bdi></a>`)
 	assert.Contains(t, nav, `href="/admin/settings/email/templates/password_reset_link/ko"><span lang="ko" dir="ltr">한국어</span> <bdi>(Korean)</bdi></a>`)
 	assert.Contains(t, nav, `href="/admin/settings/email/templates/password_reset_link/hi"><span lang="hi" dir="ltr">हिन्दी</span> <bdi>(Hindi)</bdi></a>`)

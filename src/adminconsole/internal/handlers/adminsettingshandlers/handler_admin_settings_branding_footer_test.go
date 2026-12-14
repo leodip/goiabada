@@ -57,7 +57,7 @@ func TestHandleBrandGet_DrawsTheStoredFooterInItsRows(t *testing.T) {
 
 	views, ok := bind["footerLinkLanguages"].([brandFooterRows]BrandFooterLinkLanguages)
 	require.True(t, ok, "footerLinkLanguages bound")
-	allBuiltIn := []string{"en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"}
+	allBuiltIn := []string{"en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "sw", "zh-Hans"}
 	for i := range brandFooterRows {
 		var rowTags []string
 		for _, row := range views[i].Rows {
@@ -75,7 +75,7 @@ func TestHandleBrandGet_DrawsTheStoredFooterInItsRows(t *testing.T) {
 		link0Available = append(link0Available, lang.Tag)
 	}
 	assert.Equal(t, []string{"de", "pt-BR"}, link0Shown)
-	assert.Equal(t, []string{"en", "ar", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "ru", "zh-Hans"}, link0Available)
+	assert.Equal(t, []string{"en", "ar", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "ru", "sw", "zh-Hans"}, link0Available)
 	for _, i := range []int{1, 2} {
 		for _, row := range views[i].Rows {
 			assert.False(t, row.Shown, "link %d %s hidden", i, row.Tag)
@@ -104,7 +104,7 @@ func TestHandleBrandNewGet_StartsWithNoFooter(t *testing.T) {
 	assert.Empty(t, form.SupportEmail+form.SupportURL+form.SupportPhone)
 	views, ok := bind["footerLinkLanguages"].([brandFooterRows]BrandFooterLinkLanguages)
 	require.True(t, ok, "footerLinkLanguages bound")
-	allBuiltIn := []string{"en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"}
+	allBuiltIn := []string{"en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "sw", "zh-Hans"}
 	assert.Len(t, allBuiltIn, len(i18n.CatalogTags()))
 	for i := range brandFooterRows {
 		for _, row := range views[i].Rows {
@@ -316,7 +316,7 @@ func TestHandleBrandWrite_ARefusedLanguageRowIsShownAndAbsentFromThePicker(t *te
 	}
 	assert.Equal(t, []string{"pt-BR"}, link1Shown)
 	assert.Equal(t, []string{"pt-BR"}, link1Refused)
-	assert.Equal(t, []string{"en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "ru", "zh-Hans"}, link1Available)
+	assert.Equal(t, []string{"en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "ru", "sw", "zh-Hans"}, link1Available)
 }
 
 // NewBrandFooterLanguagesView treats blank-once-trimmed labels as absent, shows a refused row even

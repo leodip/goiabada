@@ -202,6 +202,15 @@ func TestCatalog_KeepMeSignedInDurationPlurals(t *testing.T) {
 		{"ru", "second", 1, "1 секунды"},
 		{"ru", "second", 2, "2 секунд"},
 		{"ru", "second", 86401, "86401 секунды"},
+		// Swahili: one / other (unit before number)
+		{"sw", "day", 1, "siku 1"},
+		{"sw", "day", 7, "siku 7"},
+		{"sw", "hour", 1, "saa 1"},
+		{"sw", "hour", 2, "saa 2"},
+		{"sw", "minute", 1, "dakika 1"},
+		{"sw", "minute", 90, "dakika 90"},
+		{"sw", "second", 1, "sekunde 1"},
+		{"sw", "second", 86401, "sekunde 86401"},
 		// Simplified Chinese: other (no space between digits and measure word)
 		{"zh-Hans", "day", 7, "7天"},
 		{"zh-Hans", "hour", 2, "2小时"},

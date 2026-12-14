@@ -31,7 +31,7 @@ func renderAuthTemplateWithLang(t *testing.T, lang, path, templateName string, b
 
 // The sign-in authenticator setup page tells users before submission where to get a new set of
 // recovery codes if they miss the one-time display, accessible on the submit button and localized
-// across all 14 built-in languages (#985, #1171 decision 8).
+// across all 15 built-in languages (#985, #1171 decision 8).
 func TestOTPEnrollmentPage_ShowsRecoveryCodesReplacementHintBeforeSubmit(t *testing.T) {
 	const wantEnglishHint = "Recovery codes are shown once after this step. If you miss them, open the admin console, go to Account, Two-factor authentication, and choose Get new recovery codes."
 
@@ -111,9 +111,9 @@ func TestOTPEnrollmentPage_ShowsRecoveryCodesReplacementHintBeforeSubmit(t *test
 		assert.Equal(t, "otp-error", attrVal(otpInput, "aria-describedby"))
 	})
 
-	t.Run("all 14 built-in languages render localized replacement path before submit", func(t *testing.T) {
+	t.Run("all 15 built-in languages render localized replacement path before submit", func(t *testing.T) {
 		tags := i18n.CatalogTags()
-		require.Len(t, tags, 14)
+		require.Len(t, tags, 15)
 
 		for _, tag := range tags {
 			t.Run(tag, func(t *testing.T) {

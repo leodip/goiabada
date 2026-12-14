@@ -176,6 +176,14 @@ Atenciosamente,
 С уважением,
 {{app_name}}`,
 		},
+		"sw": {
+			Subject: "Akaunti yako imefutwa",
+			Body: "Habari {{name}},\n\n" +
+				"Akaunti yako ya {{app_name}} imefutwa kutoka kwenye mipangilio ya akaunti yako. Huwezi tena kuingia nayo, na programu haziwezi tena kupata ufikiaji wake.\n\n" +
+				"Ikiwa ulifanya mabadiliko haya, huhitaji kufanya chochote.\n\n" +
+				"**Ikiwa hukufanya hivyo, mtu mwingine alijua nenosiri lako.** Wasiliana na msimamizi wako.\n\n" +
+				"Kwa heshima,\n{{app_name}}",
+		},
 		"zh-Hans": {
 			Subject: "您的账户已被删除",
 			Body: `{{name}}，您好：

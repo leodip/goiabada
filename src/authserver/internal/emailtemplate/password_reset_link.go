@@ -261,6 +261,18 @@ Atenciosamente,
 С уважением,
 {{app_name}}`,
 		},
+		"sw": {
+			Subject:     "Weka upya nenosiri",
+			ButtonLabel: "Weka upya nenosiri",
+			Body: "Habari {{name}},\n\n" +
+				"Unaweza kuweka upya nenosiri lako kwa kubofya kiungo kilicho hapa chini:\n\n" +
+				"{{button}}\n\n" +
+				"{{link}}\n\n" +
+				"Kiungo hiki kitakoma kufanya kazi baada ya muda wa {{expiry}}.\n\n" +
+				"Ikiwa unapata shida kubofya kiungo hiki, unaweza kukinakili na kukibandika kwenye kivinjari chako cha wavuti.\n\n" +
+				"**Ikiwa hukuomba kuweka upya nenosiri, puuza ujumbe huu.**\n\n" +
+				"Kwa heshima,\n{{app_name}}",
+		},
 		"zh-Hans": {
 			Subject:     "重置密码",
 			ButtonLabel: "重置密码",

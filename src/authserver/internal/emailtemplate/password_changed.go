@@ -177,6 +177,14 @@ Atenciosamente,
 С уважением,
 {{app_name}}`,
 		},
+		"sw": {
+			Subject: "Nenosiri lako limebadilishwa",
+			Body: "Habari {{name}},\n\n" +
+				"Nenosiri la akaunti yako ya {{app_name}} limebadilishwa kutoka kwenye mipangilio ya akaunti yako.\n\n" +
+				"Ikiwa ulifanya mabadiliko haya, huhitaji kufanya chochote.\n\n" +
+				"**Ikiwa hukufanya hivyo, huenda mtu mwingine anatumia akaunti yako.** Chagua nenosiri jipya kupitia \"Umesahau nenosiri?\" kwenye ukurasa wa kuingia, kisha ingia na ukague mipangilio yako ya uthibitishaji wa hatua mbili, au wasiliana na msimamizi wako.\n\n" +
+				"Kwa heshima,\n{{app_name}}",
+		},
 		"zh-Hans": {
 			Subject: "您的密码已更改",
 			Body: `{{name}}，您好：
