@@ -145,16 +145,18 @@ func TestRender_AdminRoleNew_RefusedFieldsKeepTypedValues(t *testing.T) {
 
 		assert.NotContains(t, out, `id="role-error"`)
 		assert.Regexp(t, `<input [^>]*id="roleIdentifier"[^>]* value="editors"[^>]* aria-describedby="roleIdentifier-error roleIdentifierHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="roleIdentifier-error">The role identifier is already in use\.</p>`, out)
-		assert.Contains(t, out, `name="description" value="Edit content"`)
+		assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]*>\nEdit content</textarea>`, out)
+		assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 	})
 
 	t.Run("description refused under its field", func(t *testing.T) {
 		out := post(&roleNewRefusalAPI{err: &apiclient.APIError{
 			Code: i18n.ErrCodeRoleDescriptionTooLong, Message: "The description is too long.", StatusCode: http.StatusBadRequest,
-		}}, url.Values{"roleIdentifier": {"editors"}, "description": {"Too long"}})
+		}}, url.Values{"roleIdentifier": {"editors"}, "description": {"\r\n  Too long\r\nLine 2  "}})
 
 		assert.NotContains(t, out, `id="role-error"`)
-		assert.Regexp(t, `<input [^>]*id="description"[^>]* value="Too long"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="description-error">The description is too long\.</p>`, out)
+		assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\n\n  Too long\nLine 2  </textarea>\s*<p class="field-error" id="description-error">The description is too long\.</p>`, out)
+		assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 		assert.Contains(t, out, `name="roleIdentifier" value="editors"`)
 	})
 
@@ -179,7 +181,8 @@ func TestRender_AdminRoleNew_RefusedFieldsKeepTypedValues(t *testing.T) {
 
 		assert.NotContains(t, out, `id="role-error"`)
 		assert.Regexp(t, `<input [^>]*id="roleIdentifier"[^>]* value="access-manager-emea"[^>]* aria-describedby="roleIdentifier-error roleIdentifierHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="roleIdentifier-error">The role identifier is already in use\.</p>`, out)
-		assert.Contains(t, out, `name="description" value="Custom EMEA description"`)
+		assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]*>\nCustom EMEA description</textarea>`, out)
+		assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 		assert.Contains(t, out, `name="preset" value="access-manager" checked`)
 		assert.NotContains(t, out, `name="preset" value="" checked`)
 		assert.NotContains(t, out, `id="presetPermissions" aria-live="polite" hidden`)
@@ -207,7 +210,8 @@ func TestRender_AdminRoleNew_RefusedFieldsKeepTypedValues(t *testing.T) {
 		assert.NotContains(t, out, " autofocus", "form-level refusal on full-administrator form must not autofocus past #role-error")
 		assert.Contains(t, out, `name="preset" value="access-manager" checked`)
 		assert.Contains(t, out, `name="roleIdentifier" value="access-manager-emea"`)
-		assert.Contains(t, out, `name="description" value="Custom EMEA description"`)
+		assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]*>\nCustom EMEA description</textarea>`, out)
+		assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 	})
 
 	t.Run("unknown preset refusal focuses the first preset option and marks the group invalid", func(t *testing.T) {
@@ -238,7 +242,8 @@ func TestRender_AdminRoleNew_RefusedFieldsKeepTypedValues(t *testing.T) {
 
 		assert.Contains(t, out, `id="role-error"`)
 		assert.Regexp(t, `<input [^>]*id="roleIdentifier"[^>]* value="editors"[^>]* autofocus>`, out)
-		assert.Contains(t, out, `name="description" value="Edit content"`)
+		assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]*>\nEdit content</textarea>`, out)
+		assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 		assert.NotContains(t, out, `name="preset"`)
 		assert.NotContains(t, out, `role-new.js`)
 	})
@@ -613,7 +618,8 @@ func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFiel
 		require.NotEmpty(t, roleIdentInput)
 		assert.Regexp(t, `\svalue="editors-fresh"`, roleIdentInput)
 		assert.Contains(t, roleIdentInput, `data-stored-value="editors-fresh"`, "conflict redraw must update the rename baseline to the fresh stored identifier")
-		assert.Contains(t, out, `name="description" value="Fresh description"`)
+		assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]*>\nFresh description</textarea>`, out)
+		assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 		assert.False(t, hasAttr(inputRe("includeInAccessToken").FindString(out), "checked"))
 		assert.True(t, hasAttr(inputRe("includeInIdToken").FindString(out), "checked"))
 		client1 := inputRe("visible-client-1").FindString(out)
@@ -815,18 +821,20 @@ func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFiel
 		assert.Regexp(t, `<textarea class="control" id="description" name="description"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\n&lt;b&gt;One line&lt;/b&gt;</textarea>\s*<p class="field-error" id="description-error">The description cannot contain the characters &lt; or &gt;\.</p>\s*<p class="field-hint" id="descriptionHint">`, angleOut)
 		assert.NotRegexp(t, `<input [^>]*id="description"`, angleOut)
 
-		// Ordinary single-line role keeps the single-line input on GET and refusal.
-		singleLineRole := &api.RoleResponse{ID: 4, RoleIdentifier: "editors", Description: "Edit content", VisibleToAllClients: true, ClientIDs: []int64{}}
-		singleGet := servePage(t,
-			adminrolehandlers.HandleDetailsGet(renderer, store, &roleDetailsRefusalAPI{stored: singleLineRole, lookupClients: lookupClients}),
-			http.MethodGet, "/admin/roles/4/details",
-			handlertest.WithPathValue("roleId", "4"),
-		)
-		assert.Regexp(t, `<input class="control" id="description" type="text" name="description" value="Edit content"[^>]* aria-describedby="descriptionHint">`, singleGet)
-		assert.NotRegexp(t, `<textarea [^>]*id="description"`, singleGet)
+		// Ordinary single-line and empty roles also render the three-row textarea.
+		for _, storedDesc := range []string{"", "Edit content"} {
+			role := &api.RoleResponse{ID: 4, RoleIdentifier: "editors", Description: storedDesc, VisibleToAllClients: true, ClientIDs: []int64{}}
+			singleGet := servePage(t,
+				adminrolehandlers.HandleDetailsGet(renderer, store, &roleDetailsRefusalAPI{stored: role, lookupClients: lookupClients}),
+				http.MethodGet, "/admin/roles/4/details",
+				handlertest.WithPathValue("roleId", "4"),
+			)
+			assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]* aria-describedby="descriptionHint">\n`+regexp.QuoteMeta(storedDesc)+`</textarea>`, singleGet)
+			assert.NotRegexp(t, `<input [^>]*id="description"`, singleGet)
+		}
 	})
 
-	t.Run("editable Details in pt-BR displays stored copied description in input and hidden expectation", func(t *testing.T) {
+	t.Run("editable Details in pt-BR displays stored copied description in textarea and hidden expectation", func(t *testing.T) {
 		copiedRole := &api.RoleResponse{
 			ID:                  10,
 			RoleIdentifier:      "custom-support",
@@ -846,7 +854,8 @@ func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFiel
 			"expectedClientIds":      []int64{},
 		}, "pt-BR", true)
 
-		assert.Contains(t, out, `name="description" value="Holds authserver:manage-users"`)
+		assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]*>\nHolds authserver:manage-users</textarea>`, out)
+		assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 		assert.Contains(t, out, `<input type="hidden" name="expectedDescription" value="SG9sZHMgYXV0aHNlcnZlcjptYW5hZ2UtdXNlcnM">`)
 	})
 }

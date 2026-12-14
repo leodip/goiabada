@@ -209,15 +209,16 @@ func (s *groupSettingsTabAPI) UpdateGroup(_ context.Context, _ string, _ int64,
 }
 
 // A refused group save draws the title and the original identifier the rename question compares
-// against from the stored group, so a second attempt at the same rename is asked again.
+// against from the stored group, so a second attempt at the same rename is asked again, while
+// preserving a multiline description draft in the textarea.
 func TestRender_AdminGroupSettings_ARefusedSaveKeepsTheStoredGroup(t *testing.T) {
 	apiClient := &groupSettingsTabAPI{stored: &api.GroupResponse{ID: 4, GroupIdentifier: "sales",
-		Description: "Sales team", IncludeInIDToken: true, IncludeInAccessToken: true}}
+		Description: "Sales\r\nSupport", IncludeInIDToken: true, IncludeInAccessToken: true}}
 
 	out := serveRefusal(t,
 		admingrouphandlers.HandleSettingsPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, nil, "https://console.example"),
 		"/admin/groups/4/settings",
-		url.Values{"groupIdentifier": {"marketing"}, "description": {"Marketing team"}, "includeInIdToken": {"on"}},
+		url.Values{"groupIdentifier": {"marketing"}, "description": {"\r\n  Marketing\r\nTeam  "}, "includeInIdToken": {"on"}},
 		handlertest.WithPathValue("groupId", "4"))
 
 	assert.Contains(t, out, "The group identifier is already in use.")
@@ -229,7 +230,8 @@ func TestRender_AdminGroupSettings_ARefusedSaveKeepsTheStoredGroup(t *testing.T)
 	identifier := inputRe("groupIdentifier").FindString(out)
 	require.NotEmpty(t, identifier)
 	assert.Contains(t, identifier, `value="marketing"`, "the input keeps what was typed")
-	assert.Contains(t, out, `value="Marketing team"`)
+	assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]*>\n\n  Marketing\nTeam  </textarea>`, out)
+	assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 }
 
 // ---- Resource > Settings ----
@@ -269,7 +271,8 @@ func TestRender_AdminResourceSettings_ARefusedSaveKeepsTheStoredResource(t *test
 	identifier := inputRe("resourceIdentifier").FindString(out)
 	require.NotEmpty(t, identifier)
 	assert.Contains(t, identifier, `value="invoices-api"`, "the input keeps what was typed")
-	assert.Contains(t, out, `value="Invoices"`)
+	assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]*>\nInvoices</textarea>`, out)
+	assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 }
 
 // ---- Settings > General ----

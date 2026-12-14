@@ -59,11 +59,11 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 		// Fresh full-administrator form starts at the top with no autofocus so Start from stays in view on phones.
 		assert.NotContains(t, fullAdmin, " autofocus", "fresh full-administrator form must not autofocus past Start from")
 
-		// Both non-credential text inputs allow browser history restoration on Back.
+		// Both non-credential text controls allow browser history restoration on Back.
 		roleIdentTag := regexp.MustCompile(`<input [^>]*id="roleIdentifier"[^>]*>`).FindString(fullAdmin)
 		require.NotEmpty(t, roleIdentTag)
 		assert.NotContains(t, roleIdentTag, `autocomplete="off"`)
-		descTag := regexp.MustCompile(`<input [^>]*id="description"[^>]*>`).FindString(fullAdmin)
+		descTag := regexp.MustCompile(`<textarea [^>]*id="description"[^>]*>`).FindString(fullAdmin)
 		require.NotEmpty(t, descTag)
 		assert.NotContains(t, descTag, `autocomplete="off"`)
 

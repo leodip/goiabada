@@ -77,7 +77,8 @@ func TestRender_AdminGroupNew_ARefusalKeepsTheSwitchesAsSubmitted(t *testing.T) 
 
 			assert.Contains(t, out, `<p>`+refusal+`</p>`)
 			assert.Contains(t, out, `name="groupIdentifier" value="sales"`)
-			assert.Contains(t, out, `name="description" value="Sales team"`)
+			assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]*>\nSales team</textarea>`, out)
+			assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 
 			access := groupSwitchRe("includeInAccessToken").FindString(out)
 			require.NotEmpty(t, access)

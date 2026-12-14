@@ -131,7 +131,8 @@ func TestRender_AdminResources_Abilities(t *testing.T) {
 			bind(), nil, "openid authserver:manage-resources", "en", settings)
 		assert.Contains(t, writer, `id="btnSave"`)
 		assert.Contains(t, writer, `id="resourceIdentifier"`)
-		assert.Contains(t, writer, `name="description" value="Orders API"`)
+		assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]*>\nOrders API</textarea>`, writer)
+		assert.NotRegexp(t, `<input [^>]*id="description"`, writer)
 		assert.NotContains(t, writer, `/admin/resources/2/users-with-permission`)
 		assert.NotContains(t, writer, `/admin/resources/2/everyone-with-permission`)
 
@@ -151,7 +152,8 @@ func TestRender_AdminResources_Abilities(t *testing.T) {
 		assert.Contains(t, authReader, `<dd><bdi>Authorization server (system-level)</bdi></dd>`)
 		authWriter := renderPageWithScope(t, renderer, "/admin/resources/1/settings", "/layouts/menu_layout.html", "/admin_resources_settings.html",
 			authBind(), nil, "openid authserver:manage-resources", "pt-BR", settings)
-		assert.Contains(t, authWriter, `name="description" value="Authorization server (system-level)"`)
+		assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]*>\nAuthorization server \(system-level\)</textarea>`, authWriter)
+		assert.NotRegexp(t, `<input [^>]*id="description"`, authWriter)
 	})
 
 	t.Run("custom resource Permissions tab is read-only without resources.write", func(t *testing.T) {

@@ -37,7 +37,7 @@ test("the consent screen shows the client's logo, name, description and website 
 
   await saveClientSettings(page, client.id, async () => {
     await page.locator('input[name="displayName"]').fill("Acme Reports");
-    await page.locator('input[name="description"]').fill("Monthly sales reports");
+    await page.locator('textarea[name="description"]').fill("Monthly sales reports");
     await page.locator('input[name="websiteUrl"]').fill("https://reports.example.com");
     for (const name of shown) await page.locator(`input[name="${name}"]`).check();
   });

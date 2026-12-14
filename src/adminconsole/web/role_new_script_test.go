@@ -90,7 +90,7 @@ process.stdin.on("end", function () {
       })
     ];
     const identifier = Object.assign(makeEl("input"), { id: "roleIdentifier", value: c.initialIdentifier || "" });
-    const description = Object.assign(makeEl("input"), { id: "description", value: c.initialDescription || "" });
+    const description = Object.assign(makeEl("textarea"), { id: "description", value: c.initialDescription || "" });
     const permBox = Object.assign(makeEl("div"), { id: "presetPermissions", hidden: true });
     const permList = Object.assign(makeEl("ul"), { id: "presetPermissionsList" });
     const byId = {
@@ -247,6 +247,20 @@ snap();
 			"initialDescription": "",
 			"steps":              "snap();",
 		},
+		{
+			"name":               "multiline custom description in textarea survives preset switches and clearing",
+			"initialPreset":      "",
+			"initialIdentifier":  "",
+			"initialDescription": "",
+			"steps": `
+selectPreset("user-support");
+description.value = "Tier 1\nTier 2";
+selectPreset("access-manager");
+snap();
+selectPreset("");
+snap();
+`,
+		},
 	}
 
 	program := filepath.Join(t.TempDir(), "role-new-test.js")
@@ -387,4 +401,24 @@ snap();
 			`<li><bdi dir="ltr">authserver:support-users</bdi></li>`,
 		},
 	}, answers[5].Snaps[0])
+
+	// Case 6: multiline custom description in textarea survives preset switches and clearing while untouched identifier follows.
+	require.Len(t, answers[6].Snaps, 2)
+	assert.Equal(t, roleNewSnap{
+		Preset:            "access-manager",
+		Identifier:        "access-manager",
+		Description:       "Tier 1\nTier 2",
+		PermissionsHidden: false,
+		PermissionsMarkup: []string{
+			`<li><bdi dir="ltr">authserver:grant-permissions</bdi></li>`,
+			`<li><bdi dir="ltr">authserver:read-users</bdi></li>`,
+		},
+	}, answers[6].Snaps[0])
+	assert.Equal(t, roleNewSnap{
+		Preset:            "",
+		Identifier:        "",
+		Description:       "Tier 1\nTier 2",
+		PermissionsHidden: true,
+		PermissionsMarkup: []string{},
+	}, answers[6].Snaps[1])
 }

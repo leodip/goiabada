@@ -56,11 +56,12 @@ func TestRender_AdminResourceNew_RefusedFieldsAndNoField(t *testing.T) {
 	t.Run("description refused", func(t *testing.T) {
 		out := post(&apiclient.APIError{
 			Code: i18n.ErrCodeDescriptionAngleBrackets, Message: "The description cannot contain the characters < or >.", StatusCode: http.StatusBadRequest,
-		}, url.Values{"resourceIdentifier": {"billing"}, "description": {"<b>Billing</b>"}})
+		}, url.Values{"resourceIdentifier": {"billing"}, "description": {"\r\n  <b>Billing</b>  \r\n"}})
 
 		assert.NotContains(t, out, `id="resource-error"`)
 		assert.NotContains(t, out, `notice-danger`)
-		assert.Regexp(t, `<input [^>]*id="description"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="description-error">The description cannot contain the characters &lt; or &gt;\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
+		assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\n\n  &lt;b&gt;Billing&lt;/b&gt;  \n</textarea>\s*<p class="field-error" id="description-error">The description cannot contain the characters &lt; or &gt;\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
+		assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 		assert.NotContains(t, inputRe("resourceIdentifier").FindString(out), `autofocus`)
 		assert.Equal(t, 1, strings.Count(out, "The description cannot contain the characters &lt; or &gt;."))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
@@ -140,7 +141,8 @@ func TestRender_AdminResourceSettings_RefusedFieldsAndNoField(t *testing.T) {
 
 		assert.NotContains(t, out, `id="resource-error"`)
 		assert.NotContains(t, out, `notice-danger`)
-		assert.Regexp(t, `<input [^>]*id="description"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="description-error">The description cannot contain the characters &lt; or &gt;\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
+		assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\n&lt;b&gt;bad&lt;/b&gt;</textarea>\s*<p class="field-error" id="description-error">The description cannot contain the characters &lt; or &gt;\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
+		assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 		assert.NotContains(t, inputRe("resourceIdentifier").FindString(out), `autofocus`)
 		assert.Equal(t, 1, strings.Count(out, "The description cannot contain the characters &lt; or &gt;."))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
@@ -162,16 +164,17 @@ func TestRender_AdminResourceSettings_MultilineDescription(t *testing.T) {
 	renderer := render.New(web.TemplateFS(), web.StaticFS())
 	store := newRenderSessionStore(t)
 
-	t.Run("GET uses textarea for stored LF, CRLF and lone CR and input for ordinary text", func(t *testing.T) {
+	t.Run("GET always uses three-row textarea for empty, single-line and multiline descriptions", func(t *testing.T) {
 		for _, tc := range []struct {
-			name          string
-			storedDesc    string
-			wantMultiline bool
+			name       string
+			storedDesc string
 		}{
-			{"single line", "Billing API", false},
-			{"internal LF", "Line 1\nLine 2", true},
-			{"internal CRLF", "Line 1\r\nLine 2", true},
-			{"internal lone CR", "Line 1\rLine 2", true},
+			{"empty", ""},
+			{"single line", "Billing API"},
+			{"internal LF", "Line 1\nLine 2"},
+			{"internal CRLF", "Line 1\r\nLine 2"},
+			{"internal lone CR", "Line 1\rLine 2"},
+			{"leading blank line", "\nLine 1\nLine 2"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				apiClient := &resourceSettingsRefusalAPI{
@@ -184,18 +187,14 @@ func TestRender_AdminResourceSettings_MultilineDescription(t *testing.T) {
 				)
 				assert.Contains(t, out, `<label class="field-label" for="description">`)
 				assert.Contains(t, out, `id="descriptionHint"`)
-				if tc.wantMultiline {
-					assert.Regexp(t, `<textarea class="control" id="description" name="description"[^>]* aria-describedby="descriptionHint">\n`+regexp.QuoteMeta(tc.storedDesc)+`</textarea>`, out)
-					assert.NotRegexp(t, `<input [^>]*id="description"`, out)
-				} else {
-					assert.Regexp(t, `<input class="control" id="description" type="text" name="description" value="`+regexp.QuoteMeta(tc.storedDesc)+`"[^>]* aria-describedby="descriptionHint">`, out)
-					assert.NotRegexp(t, `<textarea [^>]*id="description"`, out)
-				}
+				assert.Equal(t, 1, strings.Count(out, `id="description"`))
+				assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]* aria-describedby="descriptionHint">\n`+regexp.QuoteMeta(tc.storedDesc)+`</textarea>`, out)
+				assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 			})
 		}
 	})
 
-	t.Run("refused edit keeps textarea and typed draft including draft reduced to one line while single-line stays input", func(t *testing.T) {
+	t.Run("refused edit always keeps textarea and untrimmed LF draft including leading blank line, reduced to one line or cleared", func(t *testing.T) {
 		overLimitCRLF := strings.Repeat("a", 99) + "\r\nb"
 		overLimitLF := strings.Repeat("a", 99) + "\nb"
 
@@ -214,12 +213,12 @@ func TestRender_AdminResourceSettings_MultilineDescription(t *testing.T) {
 			)
 			require.NotNil(t, apiClient.gotReq)
 			assert.Equal(t, overLimitLF, apiClient.gotReq.Description)
-			assert.Regexp(t, `<textarea class="control" id="description" name="description"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\n`+regexp.QuoteMeta(overLimitLF)+`</textarea>\s*<p class="field-error" id="description-error">The description cannot exceed a maximum length of 100 characters\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
+			assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\n`+regexp.QuoteMeta(overLimitLF)+`</textarea>\s*<p class="field-error" id="description-error">The description cannot exceed a maximum length of 100 characters\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
 			assert.NotContains(t, inputRe("resourceIdentifier").FindString(out), `autofocus`)
 			assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 		})
 
-		t.Run("angle brackets draft reduced to one line keeps textarea", func(t *testing.T) {
+		t.Run("angle brackets draft with leading blank line keeps textarea and escapes markup", func(t *testing.T) {
 			apiClient := &resourceSettingsRefusalAPI{
 				stored: &api.ResourceResponse{ID: 7, ResourceIdentifier: "billing", Description: "Line 1\r\nLine 2"},
 				err: &apiclient.APIError{
@@ -229,30 +228,30 @@ func TestRender_AdminResourceSettings_MultilineDescription(t *testing.T) {
 			out := serveRefusal(t,
 				adminresourcehandlers.HandleSettingsPost(renderer, nil, apiClient, nil, "https://console.example"),
 				"/admin/resources/7/settings",
-				url.Values{"resourceIdentifier": {"billing"}, "description": {"<b>Reduced</b>"}},
+				url.Values{"resourceIdentifier": {"billing"}, "description": {"\r\n  <b>Reduced</b>  "}},
 				handlertest.WithPathValue("resourceId", "7"),
 			)
 			require.NotNil(t, apiClient.gotReq)
 			assert.Equal(t, "<b>Reduced</b>", apiClient.gotReq.Description)
-			assert.Regexp(t, `<textarea class="control" id="description" name="description"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\n&lt;b&gt;Reduced&lt;/b&gt;</textarea>\s*<p class="field-error" id="description-error">The description cannot contain the characters &lt; or &gt;\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
+			assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\n\n  &lt;b&gt;Reduced&lt;/b&gt;  </textarea>\s*<p class="field-error" id="description-error">The description cannot contain the characters &lt; or &gt;\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
 			assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 		})
 
-		t.Run("ordinary single-line refusal stays input", func(t *testing.T) {
+		t.Run("unrelated refusal keeps cleared draft in textarea", func(t *testing.T) {
 			apiClient := &resourceSettingsRefusalAPI{
-				stored: &api.ResourceResponse{ID: 7, ResourceIdentifier: "billing", Description: "Billing"},
+				stored: &api.ResourceResponse{ID: 7, ResourceIdentifier: "billing", Description: "Line 1\nLine 2"},
 				err: &apiclient.APIError{
-					Code: i18n.ErrCodeDescriptionAngleBrackets, Message: "The description cannot contain the characters < or >.", StatusCode: http.StatusBadRequest,
+					Code: i18n.ErrCodeResourceIdentifierInUse, Message: "The resource identifier is already in use.", StatusCode: http.StatusBadRequest,
 				},
 			}
 			out := serveRefusal(t,
 				adminresourcehandlers.HandleSettingsPost(renderer, nil, apiClient, nil, "https://console.example"),
 				"/admin/resources/7/settings",
-				url.Values{"resourceIdentifier": {"billing"}, "description": {"<b>bad</b>"}},
+				url.Values{"resourceIdentifier": {"orders"}, "description": {""}},
 				handlertest.WithPathValue("resourceId", "7"),
 			)
-			assert.Regexp(t, `<input [^>]*id="description"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>`, out)
-			assert.NotRegexp(t, `<textarea [^>]*id="description"`, out)
+			assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]* aria-describedby="descriptionHint">\n</textarea>`, out)
+			assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 		})
 	})
 }
@@ -381,11 +380,12 @@ func TestRender_AdminGroupNew_RefusedFieldsAndNoField(t *testing.T) {
 	t.Run("description refused", func(t *testing.T) {
 		out := post(&apiclient.APIError{
 			Code: i18n.ErrCodeGroupDescriptionTooLong, Message: "The description is too long.", StatusCode: http.StatusBadRequest,
-		}, url.Values{"groupIdentifier": {"sales"}, "description": {"Too long"}})
+		}, url.Values{"groupIdentifier": {"sales"}, "description": {"\r\n  Too long\r\nLine 2  "}})
 
 		assert.NotContains(t, out, `id="group-error"`)
 		assert.NotContains(t, out, `notice-danger`)
-		assert.Regexp(t, `<input [^>]*id="description"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="description-error">The description is too long\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
+		assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\n\n  Too long\nLine 2  </textarea>\s*<p class="field-error" id="description-error">The description is too long\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
+		assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 		assert.NotContains(t, inputRe("groupIdentifier").FindString(out), `autofocus`)
 		assert.Equal(t, 1, strings.Count(out, "The description is too long."))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
@@ -408,6 +408,7 @@ func TestRender_AdminGroupNew_RefusedFieldsAndNoField(t *testing.T) {
 type groupSettingsRefusalAPI struct {
 	stored *api.GroupResponse
 	err    error
+	gotReq *api.UpdateGroupRequest
 }
 
 func (a *groupSettingsRefusalAPI) GetGroup(_ context.Context, _ string, _ int64) (*api.GetGroupResponse, error) {
@@ -415,14 +416,15 @@ func (a *groupSettingsRefusalAPI) GetGroup(_ context.Context, _ string, _ int64)
 	return &api.GetGroupResponse{Group: stored, CallerCan: api.GroupCallerCanResponse{Change: true}}, nil
 }
 
-func (a *groupSettingsRefusalAPI) UpdateGroup(_ context.Context, _ string, _ int64, _ *api.UpdateGroupRequest) (*api.GroupResponse, error) {
+func (a *groupSettingsRefusalAPI) UpdateGroup(_ context.Context, _ string, _ int64, req *api.UpdateGroupRequest) (*api.GroupResponse, error) {
+	a.gotReq = req
 	return nil, a.err
 }
 
 // A refusal about a field on Group settings draws its message directly under that field and before
 // its help, with no top notice; a refusal naming no field stays in #group-error (#845).
 func TestRender_AdminGroupSettings_RefusedFieldsAndNoField(t *testing.T) {
-	sales := &api.GroupResponse{ID: 4, GroupIdentifier: "sales", Description: "Sales"}
+	sales := &api.GroupResponse{ID: 4, GroupIdentifier: "sales", Description: "Sales\nSupport"}
 	post := func(err error, form url.Values) string {
 		t.Helper()
 		return serveRefusal(t,
@@ -431,40 +433,100 @@ func TestRender_AdminGroupSettings_RefusedFieldsAndNoField(t *testing.T) {
 			"/admin/groups/4/settings", form, handlertest.WithPathValue("groupId", "4"))
 	}
 
-	t.Run("identifier refused", func(t *testing.T) {
+	t.Run("identifier refused keeps untrimmed multiline draft in textarea", func(t *testing.T) {
 		out := post(&apiclient.APIError{
 			Code: i18n.ErrCodeGroupIdentifierInUse, Message: "The group identifier is already in use.", StatusCode: http.StatusBadRequest,
-		}, url.Values{"groupIdentifier": {"admins"}, "description": {"Sales"}})
+		}, url.Values{"groupIdentifier": {"admins"}, "description": {"\r\n  Sales\r\nSupport  "}})
 
 		assert.NotContains(t, out, `id="group-error"`)
 		assert.NotContains(t, out, `notice-danger`)
 		assert.Regexp(t, `<input [^>]*id="groupIdentifier"[^>]* aria-describedby="groupIdentifier-error groupIdentifierHint"[^>]* aria-invalid="true" autofocus>\s*<p class="field-error" id="groupIdentifier-error">The group identifier is already in use\.</p>\s*<p class="field-hint" id="groupIdentifierHint">`, out)
+		assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]* aria-describedby="descriptionHint">\n\n  Sales\nSupport  </textarea>`, out)
+		assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 		assert.Equal(t, 1, strings.Count(out, "The group identifier is already in use."))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 
-	t.Run("description refused", func(t *testing.T) {
+	t.Run("description refused escapes angle brackets and keeps leading blank line", func(t *testing.T) {
 		out := post(&apiclient.APIError{
 			Code: i18n.ErrCodeDescriptionAngleBrackets, Message: "The description cannot contain the characters < or >.", StatusCode: http.StatusBadRequest,
-		}, url.Values{"groupIdentifier": {"sales"}, "description": {"<b>bad</b>"}})
+		}, url.Values{"groupIdentifier": {"sales"}, "description": {"\r\n<b>bad</b>"}})
 
 		assert.NotContains(t, out, `id="group-error"`)
 		assert.NotContains(t, out, `notice-danger`)
-		assert.Regexp(t, `<input [^>]*id="description"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="description-error">The description cannot contain the characters &lt; or &gt;\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
+		assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\n\n&lt;b&gt;bad&lt;/b&gt;</textarea>\s*<p class="field-error" id="description-error">The description cannot contain the characters &lt; or &gt;\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
+		assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 		assert.NotContains(t, inputRe("groupIdentifier").FindString(out), `autofocus`)
 		assert.Equal(t, 1, strings.Count(out, "The description cannot contain the characters &lt; or &gt;."))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 
 	t.Run("no field", func(t *testing.T) {
-		out := post(refusedSave("Erro geral."), url.Values{"groupIdentifier": {"sales"}, "description": {"Sales"}})
+		out := post(refusedSave("Erro geral."), url.Values{"groupIdentifier": {"sales"}, "description": {"Sales\r\nSupport"}})
 
 		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="group-error">`)
 		assert.Contains(t, out, `<p>Erro geral.</p>`)
 		assert.NotContains(t, out, `class="field-error"`)
 		assert.NotContains(t, out, `aria-invalid="true"`)
 		assert.Contains(t, inputRe("groupIdentifier").FindString(out), `autofocus`)
+		assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]* aria-describedby="descriptionHint">\nSales\nSupport</textarea>`, out)
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
+	})
+}
+
+func TestRender_AdminGroupSettings_MultilineDescription(t *testing.T) {
+	renderer := render.New(web.TemplateFS(), web.StaticFS())
+	store := newRenderSessionStore(t)
+
+	t.Run("GET always uses three-row textarea for empty, single-line and multiline descriptions", func(t *testing.T) {
+		for _, tc := range []struct {
+			name       string
+			storedDesc string
+		}{
+			{"empty", ""},
+			{"single line", "Sales"},
+			{"internal LF", "Sales\nSupport"},
+			{"internal CRLF", "Sales\r\nSupport"},
+			{"internal lone CR", "Sales\rSupport"},
+			{"leading blank line", "\nSales\nSupport"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				apiClient := &groupSettingsRefusalAPI{
+					stored: &api.GroupResponse{ID: 4, GroupIdentifier: "sales", Description: tc.storedDesc},
+				}
+				out := servePage(t,
+					admingrouphandlers.HandleSettingsGet(renderer, store, apiClient),
+					http.MethodGet, "/admin/groups/4/settings",
+					handlertest.WithPathValue("groupId", "4"),
+				)
+				assert.Contains(t, out, `<label class="field-label" for="description">`)
+				assert.Contains(t, out, `id="descriptionHint"`)
+				assert.Equal(t, 1, strings.Count(out, `id="description"`))
+				assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]* aria-describedby="descriptionHint">\n`+regexp.QuoteMeta(tc.storedDesc)+`</textarea>`, out)
+				assert.NotRegexp(t, `<input [^>]*id="description"`, out)
+			})
+		}
+	})
+
+	t.Run("over-limit refusal normalizes sent and rendered draft to LF", func(t *testing.T) {
+		overLimitCRLF := strings.Repeat("a", 99) + "\r\nb"
+		overLimitLF := strings.Repeat("a", 99) + "\nb"
+		apiClient := &groupSettingsRefusalAPI{
+			stored: &api.GroupResponse{ID: 4, GroupIdentifier: "sales", Description: "Sales\nSupport"},
+			err: &apiclient.APIError{
+				Code: i18n.ErrCodeGroupDescriptionTooLong, Message: "The description cannot exceed a maximum length of 100 characters.", StatusCode: http.StatusBadRequest,
+			},
+		}
+		out := serveRefusal(t,
+			admingrouphandlers.HandleSettingsPost(renderer, nil, apiClient, nil, "https://console.example"),
+			"/admin/groups/4/settings",
+			url.Values{"groupIdentifier": {"sales"}, "description": {overLimitCRLF}},
+			handlertest.WithPathValue("groupId", "4"),
+		)
+		require.NotNil(t, apiClient.gotReq)
+		assert.Equal(t, overLimitLF, apiClient.gotReq.Description)
+		assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\n`+regexp.QuoteMeta(overLimitLF)+`</textarea>\s*<p class="field-error" id="description-error">The description cannot exceed a maximum length of 100 characters\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
+		assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 	})
 }
 

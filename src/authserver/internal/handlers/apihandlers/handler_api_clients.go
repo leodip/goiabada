@@ -99,7 +99,7 @@ type clientSettingsSave struct {
 }
 
 func (s *clientSettingsSave) apply(target *record.Client) {
-	target.Description = s.description
+	target.Description = resolveUpdatedDescription(target.Description, s.description)
 	target.WebsiteURL = s.websiteURL
 	target.PrivacyPolicyURL = s.privacyPolicyURL
 	target.TermsOfServiceURL = s.termsOfServiceURL
@@ -1186,7 +1186,7 @@ func HandleClientUpdatePut(
 			return
 		}
 
-		description := strings.TrimSpace(updateReq.Description)
+		description := updateReq.Description
 		displayName := strings.TrimSpace(updateReq.DisplayName)
 
 		// Validate display name length

@@ -46,7 +46,7 @@ test("an invalid identifier is refused, and the form keeps what was typed", asyn
   await expect(page).toHaveURL(`${list}/new`);
   await expectFieldRefusal(page, "resourceIdentifier", /^Invalid identifier format\./);
   await expect(page.locator("#resourceIdentifier")).toHaveValue("has space");
-  await expect(page.locator('input[name="description"]')).toHaveValue("kept");
+  await expect(page.locator('textarea[name="description"]')).toHaveValue("kept");
 });
 
 test("an identifier already in use is refused", async ({ page, resources }) => {
@@ -65,4 +65,27 @@ test("a description with angle brackets is refused", async ({ page }) => {
   await expectFieldRefusal(page, "description", "The description cannot contain the characters < or >.");
   await page.goto(list);
   await expect(rowWithCell(page, identifier)).toHaveCount(0);
+});
+
+test("Enter in the new resource description textarea inserts a line break and creates a multiline resource", async ({ page }) => {
+  const identifier = uniqueIdentifier("r");
+  await page.goto(`${list}/new`);
+  await page.locator("#resourceIdentifier").fill(identifier);
+  const description = page.locator('textarea[name="description"]');
+  await description.click();
+  await page.keyboard.type("Orders API");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Internal only");
+  await expect(page).toHaveURL(`${list}/new`);
+  await expect(description).toHaveValue("Orders API\nInternal only");
+
+  await page.locator("#btnCreate").click();
+  await expect(page).toHaveURL(list);
+  const id = await idFromListLink(page, list, identifier);
+  try {
+    await page.goto(resourceUrl(id, "settings"));
+    await expect(page.locator('textarea[name="description"]')).toHaveValue("Orders API\nInternal only");
+  } finally {
+    await deleteResource(page, id);
+  }
 });

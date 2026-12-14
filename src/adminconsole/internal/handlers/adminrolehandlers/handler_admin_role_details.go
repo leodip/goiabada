@@ -241,7 +241,6 @@ func renderRoleDetails(
 		"roleIdentifier":               form.roleIdentifier,
 		"expectedRoleIdentifier":       form.expectedRoleIdentifier,
 		"description":                  form.description,
-		"multilineDescription":         render.UseMultilineDescription(form.expectedDescription, form.description),
 		"expectedDescription":          encodeExpectedRoleDescription(form.expectedDescription),
 		"includeInAccessToken":         form.includeInAccessToken,
 		"includeInIdToken":             form.includeInIDToken,

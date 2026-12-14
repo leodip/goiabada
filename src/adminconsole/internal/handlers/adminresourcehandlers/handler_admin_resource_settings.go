@@ -78,7 +78,6 @@ func HandleSettingsGet(
 			"storedResource":        resource,
 			"resourceIdentifier":    resource.ResourceIdentifier,
 			"description":           resource.Description,
-			"multilineDescription":  render.UseMultilineDescription(resource.Description, resource.Description),
 			"isSystemLevelResource": resource.IsSystemLevelResource,
 			"savedSuccessfully":     savedSuccessfully,
 		}
@@ -141,7 +140,6 @@ func HandleSettingsPost(
 				"storedResource":        resource,
 				"resourceIdentifier":    resourceIdentifier,
 				"description":           draftDescription,
-				"multilineDescription":  render.UseMultilineDescription(resource.Description, draftDescription),
 				"isSystemLevelResource": isSystemLevelResource,
 				"error":                 message,
 				"errorField":            errorField,

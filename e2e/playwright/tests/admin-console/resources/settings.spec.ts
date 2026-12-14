@@ -23,13 +23,13 @@ test("the description is saved, and shows on the list", async ({ page, resources
   const resource = await resources.create({ description: "before" });
   await page.goto(resourceUrl(resource.id, "settings"));
   await expect(page).toHaveTitle(new RegExp(`^Settings – ${resource.identifier} – `));
-  await expect(page.locator('input[name="description"]')).toHaveValue("before");
-  await page.locator('input[name="description"]').fill("after");
+  await expect(page.locator('textarea[name="description"]')).toHaveValue("before");
+  await page.locator('textarea[name="description"]').fill("after");
   // Nothing renamed, so nothing to ask.
   await saveAndExpectSaved(page, saved);
 
   await page.reload();
-  await expect(page.locator('input[name="description"]')).toHaveValue("after");
+  await expect(page.locator('textarea[name="description"]')).toHaveValue("after");
   // The one-time message is gone once read.
   await expect(page.getByText(saved)).toHaveCount(0);
   await page.goto(list);
@@ -78,7 +78,7 @@ test("a refused rename is drawn with the stored identifier, and the same rename 
   const renamed = uniqueIdentifier("r");
   await page.goto(resourceUrl(resource.id, "settings"));
   await page.locator("#resourceIdentifier").fill(renamed);
-  await page.locator('input[name="description"]').fill("a <script> tag");
+  await page.locator('textarea[name="description"]').fill("a <script> tag");
   await page.locator("#btnSave").click();
   await confirmDialog(page, renaming);
   await expectFieldRefusal(page, "description", "The description cannot contain the characters < or >.");

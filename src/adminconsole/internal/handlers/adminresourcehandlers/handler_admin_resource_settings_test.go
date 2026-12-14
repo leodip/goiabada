@@ -106,16 +106,17 @@ func TestHandleSettingsGetAndPost_PreservesAndUpdatesStoredDescription(t *testin
 }
 
 func TestHandleSettingsGetAndPost_MultilineDescription(t *testing.T) {
-	t.Run("GET sets multilineDescription only when stored description has a line break", func(t *testing.T) {
+	t.Run("GET binds stored description verbatim without conditional multiline flag", func(t *testing.T) {
 		cases := []struct {
-			name          string
-			storedDesc    string
-			wantMultiline bool
+			name       string
+			storedDesc string
 		}{
-			{"single line", "Billing API", false},
-			{"internal LF", "Line 1\nLine 2", true},
-			{"internal CRLF", "Line 1\r\nLine 2", true},
-			{"internal lone CR", "Line 1\rLine 2", true},
+			{"empty", ""},
+			{"single line", "Billing API"},
+			{"internal LF", "Line 1\nLine 2"},
+			{"internal CRLF", "Line 1\r\nLine 2"},
+			{"internal lone CR", "Line 1\rLine 2"},
+			{"mixed endings and outer blank lines", "\nLine 1\r\nLine 2\rLine 3\n"},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
@@ -131,13 +132,14 @@ func TestHandleSettingsGetAndPost_MultilineDescription(t *testing.T) {
 				HandleSettingsGet(httpHelper, testStore(), apiClient).ServeHTTP(httptest.NewRecorder(), req)
 
 				bind := handlertest.Bind(t, httpHelper)
-				assert.Equal(t, tc.wantMultiline, bind["multilineDescription"])
+				_, hasMultilineKey := bind["multilineDescription"]
+				assert.False(t, hasMultilineKey)
 				assert.Equal(t, tc.storedDesc, bind["description"])
 			})
 		}
 	})
 
-	t.Run("unrelated save preserves exact internal LF, CRLF and lone CR", func(t *testing.T) {
+	t.Run("unrelated save preserves exact LF, CRLF, lone CR, mixed endings and outer blank lines", func(t *testing.T) {
 		cases := []struct {
 			name       string
 			storedDesc string
@@ -146,6 +148,8 @@ func TestHandleSettingsGetAndPost_MultilineDescription(t *testing.T) {
 			{"internal LF submitted as browser CRLF", "Line 1\nLine 2", "Line 1\r\nLine 2"},
 			{"internal CRLF submitted as browser CRLF", "Line 1\r\nLine 2", "Line 1\r\nLine 2"},
 			{"internal lone CR submitted as browser CRLF", "Line 1\rLine 2", "Line 1\r\nLine 2"},
+			{"mixed endings submitted as browser CRLF", "Line 1\nLine 2\r\nLine 3\rLine 4", "Line 1\r\nLine 2\r\nLine 3\r\nLine 4"},
+			{"outer blank lines submitted as browser CRLF", "\n  Line 1\r\nLine 2  \n", "\r\n  Line 1\r\nLine 2  \r\n"},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
@@ -212,50 +216,46 @@ func TestHandleSettingsGetAndPost_MultilineDescription(t *testing.T) {
 		}
 	})
 
-	t.Run("refused edit keeps multiline editor and typed draft including draft reduced to one line", func(t *testing.T) {
+	t.Run("refused edit keeps normalized untrimmed draft without conditional multiline flag", func(t *testing.T) {
 		overLimitCRLF := strings.Repeat("a", 99) + "\r\nb"
 		overLimitLF := strings.Repeat("a", 99) + "\nb"
 		require.Equal(t, 101, inputvalidation.TextLength(overLimitLF))
 
 		cases := []struct {
-			name          string
-			storedDesc    string
-			postedDesc    string
-			wantSent      string
-			wantDraft     string
-			wantMultiline bool
-			errCode       string
-			errMsg        string
+			name       string
+			storedDesc string
+			postedDesc string
+			wantSent   string
+			wantDraft  string
+			errCode    string
+			errMsg     string
 		}{
 			{
-				name:          "over-limit multiline edit",
-				storedDesc:    "Line 1\nLine 2",
-				postedDesc:    overLimitCRLF,
-				wantSent:      overLimitLF,
-				wantDraft:     overLimitLF,
-				wantMultiline: true,
-				errCode:       i18n.ErrCodeResourceDescriptionTooLong,
-				errMsg:        "The description cannot exceed a maximum length of 100 characters.",
+				name:       "over-limit multiline edit",
+				storedDesc: "Line 1\nLine 2",
+				postedDesc: overLimitCRLF,
+				wantSent:   overLimitLF,
+				wantDraft:  overLimitLF,
+				errCode:    i18n.ErrCodeResourceDescriptionTooLong,
+				errMsg:     "The description cannot exceed a maximum length of 100 characters.",
 			},
 			{
-				name:          "angle brackets reduced to one line keeps multiline editor",
-				storedDesc:    "Line 1\nLine 2",
-				postedDesc:    "<b>Single line draft</b>",
-				wantSent:      "<b>Single line draft</b>",
-				wantDraft:     "<b>Single line draft</b>",
-				wantMultiline: true,
-				errCode:       i18n.ErrCodeDescriptionAngleBrackets,
-				errMsg:        "The description cannot contain the characters < or >.",
+				name:       "angle brackets reduced to one line keeps untrimmed draft",
+				storedDesc: "Line 1\nLine 2",
+				postedDesc: "\r\n  <b>Single line draft</b>  \r\n",
+				wantSent:   "<b>Single line draft</b>",
+				wantDraft:  "\n  <b>Single line draft</b>  \n",
+				errCode:    i18n.ErrCodeDescriptionAngleBrackets,
+				errMsg:     "The description cannot contain the characters < or >.",
 			},
 			{
-				name:          "ordinary single-line refusal stays single-line",
-				storedDesc:    "Single line",
-				postedDesc:    "<b>bad</b>",
-				wantSent:      "<b>bad</b>",
-				wantDraft:     "<b>bad</b>",
-				wantMultiline: false,
-				errCode:       i18n.ErrCodeDescriptionAngleBrackets,
-				errMsg:        "The description cannot contain the characters < or >.",
+				name:       "ordinary single-line refusal keeps typed draft",
+				storedDesc: "Single line",
+				postedDesc: "<b>bad</b>",
+				wantSent:   "<b>bad</b>",
+				wantDraft:  "<b>bad</b>",
+				errCode:    i18n.ErrCodeDescriptionAngleBrackets,
+				errMsg:     "The description cannot contain the characters < or >.",
 			},
 		}
 		for _, tc := range cases {
@@ -281,11 +281,74 @@ func TestHandleSettingsGetAndPost_MultilineDescription(t *testing.T) {
 				require.NotNil(t, apiClient.gotReq)
 				assert.Equal(t, tc.wantSent, apiClient.gotReq.Description)
 				bind := handlertest.Bind(t, httpHelper)
-				assert.Equal(t, tc.wantMultiline, bind["multilineDescription"])
+				_, hasMultilineKey := bind["multilineDescription"]
+				assert.False(t, hasMultilineKey)
 				assert.Equal(t, tc.wantDraft, bind["description"])
 				assert.Equal(t, "description", bind["errorField"])
 				assert.Equal(t, tc.errMsg, bind["error"])
 			})
 		}
+	})
+}
+
+type resourceNewFakeAPI struct {
+	createErr error
+	gotReq    *api.CreateResourceRequest
+}
+
+func (f *resourceNewFakeAPI) CreateResource(_ context.Context, _ string, req *api.CreateResourceRequest) (*api.ResourceResponse, error) {
+	f.gotReq = req
+	if f.createErr != nil {
+		return nil, f.createErr
+	}
+	return &api.ResourceResponse{ID: 11, ResourceIdentifier: req.ResourceIdentifier, Description: req.Description}, nil
+}
+
+func TestHandleNewPost_MultilineDescription(t *testing.T) {
+	hundredLF := strings.Repeat("a", 98) + "\nb"
+	hundredCRLF := strings.Repeat("a", 98) + "\r\nb"
+
+	t.Run("normalizes CRLF and lone CR to LF with outer trimming and respects 100-unit boundary", func(t *testing.T) {
+		apiClient := &resourceNewFakeAPI{}
+		req := handlertest.Request(http.MethodPost, "/admin/resources/new",
+			handlertest.WithAccessToken(),
+			handlertest.WithForm(url.Values{
+				"resourceIdentifier": {"billing-api"},
+				"description":        {hundredCRLF},
+			}),
+		)
+		rec := httptest.NewRecorder()
+		HandleNewPost(handlersmocks.NewHTTPHelper(t), apiClient, nil, consoleBaseURL).ServeHTTP(rec, req)
+
+		require.Equal(t, http.StatusFound, rec.Code)
+		require.NotNil(t, apiClient.gotReq)
+		assert.Equal(t, hundredLF, apiClient.gotReq.Description)
+	})
+
+	t.Run("refusal normalizes browser CRLF to LF while keeping outer spaces and leading blank lines", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_resources_new.html").Once()
+
+		apiClient := &resourceNewFakeAPI{
+			createErr: &apiclient.APIError{
+				Code:       i18n.ErrCodeResourceIdentifierInUse,
+				Message:    "The resource identifier is already in use.",
+				StatusCode: http.StatusBadRequest,
+			},
+		}
+		req := handlertest.Request(http.MethodPost, "/admin/resources/new",
+			handlertest.WithAccessToken(),
+			handlertest.WithForm(url.Values{
+				"resourceIdentifier": {"billing-api"},
+				"description":        {"\r\n  Line 1\r\nLine 2  \r\n"},
+			}),
+		)
+		HandleNewPost(httpHelper, apiClient, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+
+		require.NotNil(t, apiClient.gotReq)
+		assert.Equal(t, "Line 1\nLine 2", apiClient.gotReq.Description)
+		bind := handlertest.Bind(t, httpHelper)
+		assert.Equal(t, "\n  Line 1\nLine 2  \n", bind["description"])
 	})
 }

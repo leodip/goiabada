@@ -143,7 +143,9 @@ func HandleSettingsPost(
 
 		// Parse form data
 		groupIdentifier := strings.TrimSpace(r.FormValue("groupIdentifier"))
-		description := strings.TrimSpace(r.FormValue("description"))
+		rawDescription := r.FormValue("description")
+		resolvedDescription, _ := render.ResolveSubmittedDescription(group.Description, rawDescription)
+		draftDescription := render.NormalizeDescriptionLineEndings(rawDescription)
 		includeInIDToken := r.FormValue("includeInIdToken") == "on"
 		includeInAccessToken := r.FormValue("includeInAccessToken") == "on"
 
@@ -153,7 +155,7 @@ func HandleSettingsPost(
 				"storedGroup":          group,
 				"callerCan":            groupResp.CallerCan,
 				"groupIdentifier":      groupIdentifier,
-				"description":          description,
+				"description":          draftDescription,
 				"includeInIdToken":     includeInIDToken,
 				"includeInAccessToken": includeInAccessToken,
 				"error":                message,
@@ -169,7 +171,7 @@ func HandleSettingsPost(
 		// Create API request
 		updateReq := &api.UpdateGroupRequest{
 			GroupIdentifier:      groupIdentifier,
-			Description:          description,
+			Description:          resolvedDescription,
 			IncludeInIDToken:     includeInIDToken,
 			IncludeInAccessToken: includeInAccessToken,
 		}

@@ -19,11 +19,16 @@ func TestResolveSubmittedDescription(t *testing.T) {
 		wantChanged bool
 	}{
 		{"unchanged single line", "Billing API", "Billing API", "Billing API", false},
+		{"unchanged empty creation", "", "", "", false},
+		{"creation normalizes CRLF and trims outer whitespace", "", "  line 1\r\n\r\n  line 2  ", "line 1\n\n  line 2", true},
 		{"unchanged internal LF submitted as CRLF", "a\nb", "a\r\nb", "a\nb", false},
 		{"unchanged internal CRLF submitted as CRLF", "a\r\nb", "a\r\nb", "a\r\nb", false},
 		{"unchanged internal lone CR submitted as CRLF", "a\rb", "a\r\nb", "a\rb", false},
+		{"unchanged mixed LF CRLF lone CR submitted as CRLF", "a\nb\r\nc\rd", "a\r\nb\r\nc\r\nd", "a\nb\r\nc\rd", false},
+		{"unchanged outer spaces and blank lines submitted as CRLF", "\n  a\r\nb  \n", "\r\n  a\r\nb  \r\n", "\n  a\r\nb  \n", false},
+		{"removing outer whitespace is a real edit", "  a\nb  ", "a\r\nb", "a\nb", true},
 		{"removing line break is a real edit", "a\nb", "ab", "ab", true},
-		{"multiline edit normalizes CRLF and lone CR to LF with outer trimming", "a\r\nb", "  line 1\r\nline 2\rline 3  ", "line 1\nline 2\nline 3", true},
+		{"multiline edit normalizes CRLF and lone CR to LF with outer trimming and keeps internal spaces and blank lines", "a\r\nb", "  line 1\r\n\r\n  line 2\rline 3  ", "line 1\n\n  line 2\nline 3", true},
 		{"LF-CR pair normalizes to two LFs", "old", "a\n\rb", "a\n\nb", true},
 		{"clearing multiline description", "a\nb", "", "", true},
 		{"whitespace-only clears to empty", "a\nb", " \r\n ", "", true},
@@ -38,14 +43,4 @@ func TestResolveSubmittedDescription(t *testing.T) {
 			assert.Equal(t, tc.wantChanged, gotChanged)
 		})
 	}
-}
-
-func TestUseMultilineDescription(t *testing.T) {
-	assert.False(t, UseMultilineDescription("", ""))
-	assert.False(t, UseMultilineDescription("Single line", "Edited single line"))
-	assert.True(t, UseMultilineDescription("a\nb", "one line"))
-	assert.True(t, UseMultilineDescription("a\r\nb", ""))
-	assert.True(t, UseMultilineDescription("a\rb", "ab"))
-	assert.True(t, UseMultilineDescription("Single line", "line 1\nline 2"))
-	assert.True(t, UseMultilineDescription("Single line", "line 1\rline 2"))
 }

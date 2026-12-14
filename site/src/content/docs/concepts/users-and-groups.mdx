@@ -149,7 +149,7 @@ The **Authentication** tab also shows whether the user has two-factor authentica
 
 ## Groups
 
-A group identifier is 3 to 38 characters long. It starts with a letter, ends with a letter or digit, and uses only letters, digits, `-` and `_`, with no `--` or `__`. A description is at most 100 characters.
+A group identifier is 3 to 38 characters long. It starts with a letter, ends with a letter or digit, and uses only letters, digits, `-` and `_`, with no `--` or `__`. A description can span multiple lines, is at most 100 UTF-16 code units, and can't contain `<` or `>`.
 
 A user or client can be in any number of groups. Each holds every permission of its groups—directly or through a group's [roles](/concepts/roles/)—as well as its own permissions and roles. For a client, those permissions apply to its own tokens from the client credentials flow; see [Clients](/concepts/clients/#permissions). Deleting a group leaves its users and clients in place: they just lose what the group gave them.
 

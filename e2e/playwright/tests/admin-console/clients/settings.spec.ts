@@ -12,19 +12,34 @@ const saved = "Settings saved.";
 test("description, website and display name are saved and shown again", async ({ page, clients }) => {
   const client = await clients.create();
   await page.goto(clientUrl(client.id, "settings"));
-  await page.locator('input[name="description"]').fill("Made by the e2e suite");
+  const description = page.locator('textarea[name="description"]');
+  await description.fill("Made by the e2e suite");
   await page.locator('input[name="websiteUrl"]').fill("https://example.com/app");
   await page.locator('input[name="displayName"]').fill("E2E app");
-  await saveAndExpectSaved(page, saved);
+  // Pressing Enter in a one-line field still submits the form.
+  await page.locator('input[name="displayName"]').press("Enter");
+  await expect(page.getByText(saved)).toBeVisible();
 
   await page.reload();
-  await expect(page.locator('input[name="description"]')).toHaveValue("Made by the e2e suite");
+  await expect(description).toHaveValue("Made by the e2e suite");
   await expect(page.locator('input[name="websiteUrl"]')).toHaveValue("https://example.com/app");
   await expect(page.locator('input[name="displayName"]')).toHaveValue("E2E app");
 
   // The list shows the description beneath the identifier.
   await page.goto(`${env.adminUrl}/admin/clients`);
   await expect(clientRow(page, client.identifier).getByText("Made by the e2e suite", { exact: true })).toBeVisible();
+
+  // Enter in the description textarea inserts a line break without submitting, and Save stores it.
+  await page.goto(clientUrl(client.id, "settings"));
+  await description.click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Second line");
+  await expect(page.getByText(saved)).toHaveCount(0);
+  await expect(description).toHaveValue("Made by the e2e suite\nSecond line");
+  await saveAndExpectSaved(page, saved);
+  await page.reload();
+  await expect(description).toHaveValue("Made by the e2e suite\nSecond line");
 });
 
 test("a website URL that is not http or https is refused at its field, and nothing changes", async ({ page, clients }) => {

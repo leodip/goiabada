@@ -804,7 +804,7 @@ func HandleRoleUpdatePut(
 
 			current.RoleIdentifier = targetIdentifier
 			if replaceDescription {
-				current.Description = strings.TrimSpace(desiredDescription)
+				current.Description = resolveUpdatedDescription(current.Description, desiredDescription)
 			}
 			if updateReq.IncludeInIDToken != nil {
 				current.IncludeInIDToken = *updateReq.IncludeInIDToken

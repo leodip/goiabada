@@ -1534,16 +1534,17 @@ func TestHandleSettingsGetAndPost_PreservesAndUpdatesStoredDescription(t *testin
 }
 
 func TestHandleSettingsGetAndPost_MultilineDescription(t *testing.T) {
-	t.Run("GET sets multilineDescription only when stored description has a line break", func(t *testing.T) {
+	t.Run("GET binds stored description verbatim without conditional multiline flag", func(t *testing.T) {
 		cases := []struct {
-			name          string
-			storedDesc    string
-			wantMultiline bool
+			name       string
+			storedDesc string
 		}{
-			{"single line", "Portal app", false},
-			{"internal LF", "Line 1\nLine 2", true},
-			{"internal CRLF", "Line 1\r\nLine 2", true},
-			{"internal lone CR", "Line 1\rLine 2", true},
+			{"empty", ""},
+			{"single line", "Portal app"},
+			{"internal LF", "Line 1\nLine 2"},
+			{"internal CRLF", "Line 1\r\nLine 2"},
+			{"internal lone CR", "Line 1\rLine 2"},
+			{"self-registered outer blank lines and mixed endings", "\n  Line 1\r\nLine 2\rLine 3  \n"},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
@@ -1557,13 +1558,14 @@ func TestHandleSettingsGetAndPost_MultilineDescription(t *testing.T) {
 
 				require.NoError(t, httpHelper.err)
 				require.NotNil(t, httpHelper.bind)
-				assert.Equal(t, tc.wantMultiline, httpHelper.bind["multilineDescription"])
+				_, hasMultilineKey := httpHelper.bind["multilineDescription"]
+				assert.False(t, hasMultilineKey)
 				assert.Equal(t, tc.storedDesc, httpHelper.bind["client"].(ClientSettings).Description)
 			})
 		}
 	})
 
-	t.Run("unrelated save preserves exact internal LF, CRLF and lone CR", func(t *testing.T) {
+	t.Run("unrelated save preserves exact LF, CRLF, lone CR, mixed endings and outer blank lines", func(t *testing.T) {
 		cases := []struct {
 			name       string
 			storedDesc string
@@ -1572,6 +1574,8 @@ func TestHandleSettingsGetAndPost_MultilineDescription(t *testing.T) {
 			{"internal LF submitted as browser CRLF", "Line 1\nLine 2", "Line 1\r\nLine 2"},
 			{"internal CRLF submitted as browser CRLF", "Line 1\r\nLine 2", "Line 1\r\nLine 2"},
 			{"internal lone CR submitted as browser CRLF", "Line 1\rLine 2", "Line 1\r\nLine 2"},
+			{"mixed endings submitted as browser CRLF", "Line 1\nLine 2\r\nLine 3\rLine 4", "Line 1\r\nLine 2\r\nLine 3\r\nLine 4"},
+			{"self-registered outer blank lines submitted as browser CRLF", "\n  MCP App\r\nTeam A  \n", "\r\n  MCP App\r\nTeam A  \r\n"},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
@@ -1627,50 +1631,46 @@ func TestHandleSettingsGetAndPost_MultilineDescription(t *testing.T) {
 		}
 	})
 
-	t.Run("refused edit keeps multiline editor and typed draft including draft reduced to one line", func(t *testing.T) {
+	t.Run("refused edit keeps normalized untrimmed draft without conditional multiline flag", func(t *testing.T) {
 		overLimitCRLF := strings.Repeat("a", 99) + "\r\nb"
 		overLimitLF := strings.Repeat("a", 99) + "\nb"
 		require.Equal(t, 101, inputvalidation.TextLength(overLimitLF))
 
 		cases := []struct {
-			name          string
-			storedDesc    string
-			postedDesc    string
-			wantSent      string
-			wantDraft     string
-			wantMultiline bool
-			errCode       string
-			errMsg        string
+			name       string
+			storedDesc string
+			postedDesc string
+			wantSent   string
+			wantDraft  string
+			errCode    string
+			errMsg     string
 		}{
 			{
-				name:          "over-limit multiline edit",
-				storedDesc:    "Line 1\nLine 2",
-				postedDesc:    overLimitCRLF,
-				wantSent:      overLimitLF,
-				wantDraft:     overLimitLF,
-				wantMultiline: true,
-				errCode:       i18n.ErrCodeClientDescriptionTooLong,
-				errMsg:        "The description cannot exceed a maximum length of 100 characters.",
+				name:       "over-limit multiline edit",
+				storedDesc: "Line 1\nLine 2",
+				postedDesc: overLimitCRLF,
+				wantSent:   overLimitLF,
+				wantDraft:  overLimitLF,
+				errCode:    i18n.ErrCodeClientDescriptionTooLong,
+				errMsg:     "The description cannot exceed a maximum length of 100 characters.",
 			},
 			{
-				name:          "angle brackets reduced to one line keeps multiline editor",
-				storedDesc:    "Line 1\nLine 2",
-				postedDesc:    "<b>Single line draft</b>",
-				wantSent:      "<b>Single line draft</b>",
-				wantDraft:     "<b>Single line draft</b>",
-				wantMultiline: true,
-				errCode:       i18n.ErrCodeDescriptionAngleBrackets,
-				errMsg:        "The description cannot contain the characters < or >.",
+				name:       "angle brackets with leading blank line keeps untrimmed draft",
+				storedDesc: "Line 1\nLine 2",
+				postedDesc: "\r\n  <b>Single line draft</b>  \r\n",
+				wantSent:   "<b>Single line draft</b>",
+				wantDraft:  "\n  <b>Single line draft</b>  \n",
+				errCode:    i18n.ErrCodeDescriptionAngleBrackets,
+				errMsg:     "The description cannot contain the characters < or >.",
 			},
 			{
-				name:          "ordinary single-line refusal stays single-line",
-				storedDesc:    "Single line",
-				postedDesc:    "<b>bad</b>",
-				wantSent:      "<b>bad</b>",
-				wantDraft:     "<b>bad</b>",
-				wantMultiline: false,
-				errCode:       i18n.ErrCodeDescriptionAngleBrackets,
-				errMsg:        "The description cannot contain the characters < or >.",
+				name:       "ordinary single-line refusal keeps typed draft",
+				storedDesc: "Single line",
+				postedDesc: "<b>bad</b>",
+				wantSent:   "<b>bad</b>",
+				wantDraft:  "<b>bad</b>",
+				errCode:    i18n.ErrCodeDescriptionAngleBrackets,
+				errMsg:     "The description cannot contain the characters < or >.",
 			},
 		}
 		for _, tc := range cases {
@@ -1690,7 +1690,8 @@ func TestHandleSettingsGetAndPost_MultilineDescription(t *testing.T) {
 				require.NotNil(t, apiClient.sentSettings)
 				assert.Equal(t, tc.wantSent, apiClient.sentSettings.Description)
 				require.NotNil(t, httpHelper.bind)
-				assert.Equal(t, tc.wantMultiline, httpHelper.bind["multilineDescription"])
+				_, hasMultilineKey := httpHelper.bind["multilineDescription"]
+				assert.False(t, hasMultilineKey)
 				assert.Equal(t, tc.wantDraft, httpHelper.bind["client"].(ClientSettings).Description)
 				assert.Equal(t, tc.storedDesc, httpHelper.bind["storedClient"].(ClientSettings).Description)
 				assert.Equal(t, "description", httpHelper.bind["errorField"])

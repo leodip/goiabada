@@ -220,21 +220,28 @@ test("a person given an Access manager role can grant an application permission 
     // Create the Access manager role from Start from on New role, editing both suggested fields
     // and verifying a Roles link + Back round trip preserves selection, permissions and edits.
     await page.goto(`${env.adminUrl}/admin/roles/new`);
+    const roleDescription = page.locator('textarea[name="description"]');
     await page.locator('input[name="preset"][value="access-manager"]').check();
     await expect(page.locator("#roleIdentifier")).toHaveValue("access-manager");
-    await expect(page.locator("#description")).not.toHaveValue("");
+    await expect(roleDescription).not.toHaveValue("");
     await expect(page.locator("#presetPermissionsList")).toContainText("authserver:grant-permissions");
     await expect(page.locator("#presetPermissionsList")).toContainText("authserver:read-users");
-    const customDescription = "App access managers";
+    const customDescription = "App access managers\nEMEA team";
     await page.locator("#roleIdentifier").fill(roleIdentifier);
-    await page.locator("#description").fill(customDescription);
+    await roleDescription.fill("App access managers");
+    await roleDescription.click();
+    await page.keyboard.press("End");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("EMEA team");
+    await expect(page).toHaveURL(`${env.adminUrl}/admin/roles/new`);
+    await expect(roleDescription).toHaveValue(customDescription);
     await page.locator(".page-eyebrow").getByRole("link", { name: "Roles", exact: true }).click();
     await expect(page).toHaveURL(`${env.adminUrl}/admin/roles`);
     await page.goBack();
     await expect(page).toHaveURL(`${env.adminUrl}/admin/roles/new`);
     await expect(page.locator('input[name="preset"][value="access-manager"]')).toBeChecked();
     await expect(page.locator("#roleIdentifier")).toHaveValue(roleIdentifier);
-    await expect(page.locator("#description")).toHaveValue(customDescription);
+    await expect(roleDescription).toHaveValue(customDescription);
     await expect(page.locator("#presetPermissionsList")).toContainText("authserver:grant-permissions");
     await expect(page.locator("#presetPermissionsList")).toContainText("authserver:read-users");
     await page.locator("#btnCreate").click();
@@ -282,7 +289,7 @@ test("renaming a role on Details asks to confirm, keeps drafts on cancel and ret
 
   await page.goto(roleUrl(role.id, "details"));
   await expect(page.locator("#roleIdentifier")).toHaveValue(role.identifier);
-  await expect(page.locator("#description")).toHaveValue("Initial role description");
+  await expect(page.locator('textarea[name="description"]')).toHaveValue("Initial role description");
   await expect(page.locator("#includeInAccessToken")).toBeChecked();
   await expect(page.locator("#includeInIdToken")).toBeChecked();
   await expect(page.locator("#visibilityAllClients")).toBeChecked();

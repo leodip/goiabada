@@ -273,7 +273,7 @@ func HandleResourceUpdatePut(
 		}
 
 		resource.ResourceIdentifier = trimmedResourceIdentifier
-		resource.Description = strings.TrimSpace(updateReq.Description)
+		resource.Description = resolveUpdatedDescription(resource.Description, updateReq.Description)
 
 		if err := database.UpdateResource(r.Context(), nil, resource); err != nil {
 			writeInternalServerError(w, r, errs.Wrap(err, "database error updating resource"), "resource_id", resource.ID, "resource_identifier", resource.ResourceIdentifier)

@@ -298,7 +298,7 @@ func HandleGroupUpdatePut(
 		holdsManage := callerHoldsManage(r)
 
 		trimmedIdentifier := strings.TrimSpace(updateReq.GroupIdentifier)
-		trimmedDescription := strings.TrimSpace(updateReq.Description)
+		resolvedDescription := resolveUpdatedDescription(group.Description, updateReq.Description)
 		var updatedGroup *record.Group
 		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
 			updatedGroup = nil
@@ -313,7 +313,7 @@ func HandleGroupUpdatePut(
 
 			updated := *group
 			updated.GroupIdentifier = trimmedIdentifier
-			updated.Description = trimmedDescription
+			updated.Description = resolvedDescription
 			updated.IncludeInIDToken = updateReq.IncludeInIDToken
 			updated.IncludeInAccessToken = updateReq.IncludeInAccessToken
 			if writeErr := database.UpdateGroup(r.Context(), tx, &updated); writeErr != nil {
