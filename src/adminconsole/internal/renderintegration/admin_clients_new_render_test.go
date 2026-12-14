@@ -149,6 +149,26 @@ func TestRender_AdminClientNew_CheckboxRowsNameOnlyTheirVisibleLabels(t *testing
 				text:  "For machine-to-machine calls, such as a backend service calling an API as itself with no user signed in.",
 			}},
 		})
+		assert.Contains(t, out, `<input type="hidden" name="allowRememberedBrowserPresent" value="1">`)
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "allowRememberedBrowser",
+			name:      "allowRememberedBrowser",
+			checked:   true,
+			labelID:   "allowRememberedBrowserLabel",
+			labelText: "Allow remembering a browser",
+			describedBy: []checkRowDescription{
+				{
+					id:    "allowRememberedBrowserHint",
+					class: "field-hint",
+					text:  "If remembered browsers are enabled in global settings, and this client uses the authorization code flow with Level 2 optional two-factor authentication, eligible users can choose to remember their browser over HTTPS. You can change this later on the client's Settings tab.",
+				},
+				{
+					id:    "allowRememberedBrowserSecurityWarning",
+					class: "field-hint",
+					text:  "A password plus a copied cookie can skip the one-time code in participating clients, so an enrolled user can get a token without entering a new code. An external API that checks only optional ACR and authentication age will accept it. Turn off client participation to prevent this exception for a client, or choose Level 3 to require two-factor authentication.",
+				},
+			},
+		})
 	})
 
 	t.Run("refused submission preserves submitted checkbox state", func(t *testing.T) {
@@ -156,8 +176,9 @@ func TestRender_AdminClientNew_CheckboxRowsNameOnlyTheirVisibleLabels(t *testing
 			handlertest.WithAccessToken(),
 			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}),
 			handlertest.WithForm(url.Values{
-				"clientIdentifier":         {""},
-				"clientCredentialsEnabled": {"on"},
+				"clientIdentifier":              {""},
+				"clientCredentialsEnabled":      {"on"},
+				"allowRememberedBrowserPresent": {"1"},
 			}))
 		req = req.WithContext(i18n.WithLocale(req.Context(), true, "en"))
 		rec := httptest.NewRecorder()
@@ -190,6 +211,25 @@ func TestRender_AdminClientNew_CheckboxRowsNameOnlyTheirVisibleLabels(t *testing
 				class: "field-hint",
 				text:  "For machine-to-machine calls, such as a backend service calling an API as itself with no user signed in.",
 			}},
+		})
+		assertCheckRow(t, out, checkRowWant{
+			inputID:   "allowRememberedBrowser",
+			name:      "allowRememberedBrowser",
+			checked:   false,
+			labelID:   "allowRememberedBrowserLabel",
+			labelText: "Allow remembering a browser",
+			describedBy: []checkRowDescription{
+				{
+					id:    "allowRememberedBrowserHint",
+					class: "field-hint",
+					text:  "If remembered browsers are enabled in global settings, and this client uses the authorization code flow with Level 2 optional two-factor authentication, eligible users can choose to remember their browser over HTTPS. You can change this later on the client's Settings tab.",
+				},
+				{
+					id:    "allowRememberedBrowserSecurityWarning",
+					class: "field-hint",
+					text:  "A password plus a copied cookie can skip the one-time code in participating clients, so an enrolled user can get a token without entering a new code. An external API that checks only optional ACR and authentication age will accept it. Turn off client participation to prevent this exception for a client, or choose Level 3 to require two-factor authentication.",
+				},
+			},
 		})
 	})
 }

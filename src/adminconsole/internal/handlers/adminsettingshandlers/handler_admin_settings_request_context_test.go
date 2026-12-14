@@ -2,11 +2,13 @@ package adminsettingshandlers
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -16,6 +18,7 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
 	"github.com/leodip/goiabada/adminconsole/internal/sessionkeys"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/sessionstore"
 	"github.com/leodip/goiabada/core/sessionstore/sessiontest"
@@ -88,6 +91,14 @@ func (s *ctxRecordingAPIClient) GetGroups(ctx context.Context, _ string) ([]api.
 }
 
 func (s *ctxRecordingAPIClient) UpdateSettingsGeneral(ctx context.Context, _ string, _ *api.UpdateSettingsGeneralRequest) (*api.SettingsGeneralResponse, error) {
+	return nil, s.record(ctx)
+}
+
+func (s *ctxRecordingAPIClient) GetSettingsRememberBrowser(ctx context.Context, _ string) (*api.SettingsRememberBrowserResponse, error) {
+	return nil, s.record(ctx)
+}
+
+func (s *ctxRecordingAPIClient) UpdateSettingsRememberBrowser(ctx context.Context, _ string, _ *api.UpdateSettingsRememberBrowserRequest) (*api.SettingsRememberBrowserResponse, error) {
 	return nil, s.record(ctx)
 }
 
@@ -193,6 +204,36 @@ func TestAdminSettingsHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsCo
 	// invalidate it only after a successful save.
 	settingsCache := &invalidationRecorder{}
 
+	confirmStore := newSettingsTestStore()
+	confirmSeedReq := httptest.NewRequest(http.MethodGet, rememberBrowserSettingsPath, nil)
+	confirmSeedRec := httptest.NewRecorder()
+	confirmSess, err := confirmStore.Get(confirmSeedReq, builtin.AdminConsoleSessionName)
+	require.NoError(t, err)
+	draftJSON, err := json.Marshal([]rememberBrowserDraft{{
+		ID:                   "ctx-draft-1",
+		Subject:              "ctx-admin-sub",
+		CurrentEnabled:       true,
+		CurrentLifetimeDays:  30,
+		ProposedEnabled:      false,
+		ProposedLifetimeDays: 30,
+		ExpiresAt:            time.Now().UTC().Add(10 * time.Minute).Unix(),
+	}})
+	require.NoError(t, err)
+	confirmSess.Values[sessionkeys.RememberBrowserSettingsDrafts] = string(draftJSON)
+	require.NoError(t, confirmStore.Save(confirmSeedReq, confirmSeedRec, confirmSess))
+	confirmReq := handlertest.Request(http.MethodPost, "/admin/settings/remember-browser/confirm",
+		jwtWithSubject("ctx-admin-sub"),
+		handlertest.WithForm(url.Values{
+			"draft":                       {"ctx-draft-1"},
+			"expectedCurrentEnabled":      {"true"},
+			"expectedCurrentLifetimeDays": {"30"},
+			"proposedEnabled":             {"false"},
+			"proposedLifetimeDays":        {"30"},
+		}))
+	for _, c := range confirmSeedRec.Result().Cookies() {
+		confirmReq.AddCookie(c)
+	}
+
 	testCases := []struct {
 		name    string
 		build   func(httpHelper *handlersmocks.HTTPHelper, apiClient *ctxRecordingAPIClient) http.HandlerFunc
@@ -275,6 +316,31 @@ func TestAdminSettingsHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsCo
 				handlertest.WithAccessToken(), handlertest.WithForm(url.Values{
 					"roleId": {"1"},
 				})),
+		},
+		{
+			name: "HandleRememberBrowserGet",
+			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
+				return HandleRememberBrowserGet(h, newSettingsTestStore(), c)
+			},
+			request: handlertest.Request(http.MethodGet, "/admin/settings/remember-browser", handlertest.WithAccessToken()),
+		},
+		{
+			name: "HandleRememberBrowserPost",
+			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
+				return HandleRememberBrowserPost(h, newSettingsTestStore(), c, nil, consoleBaseURL)
+			},
+			request: handlertest.Request(http.MethodPost, "/admin/settings/remember-browser",
+				handlertest.WithAccessToken(), handlertest.WithForm(url.Values{
+					"rememberBrowserEnabled": {"true"},
+					"lifetimeDays":           {"30"},
+				})),
+		},
+		{
+			name: "HandleRememberBrowserConfirmPost",
+			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
+				return HandleRememberBrowserConfirmPost(h, confirmStore, c, nil, consoleBaseURL)
+			},
+			request: confirmReq,
 		},
 		{
 			name: "HandleKeysGet",

@@ -348,6 +348,9 @@ var templateFuncMap = template.FuncMap{
 	"isAdminBrandingPage": func(urlPath string) bool {
 		return inSection(urlPath, "/admin/settings/branding")
 	},
+	"isAdminSettingsRememberBrowserPage": func(urlPath string) bool {
+		return inSection(urlPath, "/admin/settings/remember-browser")
+	},
 	// The Email entry is current on its three tabs and on an email template's editor (#818 decision
 	// 14).
 	"isAdminSettingsEmailPage": func(urlPath string) bool {

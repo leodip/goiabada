@@ -1089,7 +1089,8 @@ func TestRender_AdminRolePermissionsConfirm_DrawsChangesHoldersAdminListAndHidde
 		assert.Contains(t, out, `<bdi dir="ltr">orders-api:read</bdi>`)
 		assert.Contains(t, out, "Every member of those groups is reached too.")
 		assert.Contains(t, out, `href="/admin/roles/4/permissions"`)
-		assert.Contains(t, out, `id="btnConfirm"`)
+		assert.Contains(t, out, `<button id="btnConfirm" class="button button-primary" type="submit">`)
+		assert.NotContains(t, out, `button-danger`)
 		assert.NotContains(t, out, `id="newAdminsNotice"`)
 	})
 

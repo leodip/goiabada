@@ -79,7 +79,6 @@ func markedOptionalCodeFixture(now time.Time) (
 	input.RememberedBrowser = &RememberedBrowserIssuanceCheck{
 		SettingsID:      settings.ID,
 		ClientRowID:     client.ID,
-		GateEnabled:     true,
 		PresentedSecret: secret,
 		EvaluatePolicy: func(time.Time, *record.Settings, *record.Client, *record.User, *record.UserSession, bool) bool {
 			return true

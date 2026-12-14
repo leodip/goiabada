@@ -41,15 +41,15 @@ func (o *RememberedBrowserOptIn) active() bool {
 // rememberedbrowser.ConfirmOptInTx inside the caller's locked binding transaction (#1172 decisions
 // 3 and 5).
 //
-// Declined opt-ins (closed gate, suppressed creation, disallowed client/settings, expired password
-// proof, moved generations, or a predecessor that disappeared/changed/expired before now) return
-// (OptInResult{Created: false}, nil) with zero remembered-browser writes so genuine OTP sign-in
-// completes normally.
+// Declined opt-ins (suppressed creation, disallowed client/settings, insecure transport, expired
+// password proof, moved generations, or a predecessor that disappeared/changed/expired before now)
+// return (OptInResult{Created: false}, nil) with zero remembered-browser writes so genuine OTP
+// sign-in completes normally.
 func confirmRememberedBrowserOptInTx(ctx context.Context, db userSessionManagerDatabase, tx *sql.Tx,
 	locks rememberedbrowser.AcquiredLocks, lockedEntries rememberedbrowser.LockedOptInEntries,
 	userID int64, optIn *RememberedBrowserOptIn, now time.Time) (rememberedbrowser.OptInResult, error) {
 
-	if !optIn.active() || optIn.SuppressCreation || !optIn.Policy.Enabled() {
+	if !optIn.active() || optIn.SuppressCreation {
 		return rememberedbrowser.OptInResult{}, nil
 	}
 	if optIn.Request.HasPromptValue("none") {

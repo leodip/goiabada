@@ -978,7 +978,7 @@ same way. `refuseUnaddressableAuthorizeRequest` refuses it after the unsupported
 
 ### Key Logic in Level2
 `authflow/level2_selection.go:Level2Selection.Run`, its arm decided by `decideLevel2Arm`:
-- If `level2_optional` + `user.OTPEnabled` → when the composition gate is open on a fresh password
+- If `level2_optional` + `user.OTPEnabled` → on a fresh password
   attempt (`Level1AuthCompleted`) with a revision and no prior failed skip, evaluates
   `PurposeNewSkip` and `SelectSkipCandidate` against the presented cookie; a match stores
   provisional `RememberBrowserSkip` and redirects to `/auth/completed`, otherwise `/auth/otp`, the
@@ -1314,41 +1314,33 @@ back together, and a stale or rejected bind promotes nothing). Both columns are 
 
 ## Remembered browser
 
-Normal builds keep live remembered-browser sign-in behavior off behind an internal composition gate
-(`rememberbrowser.Gate`, closed by default in `server.NewServer`; #1172 decision 1) until #1173
-lifts it on a verified combined build; settings controls and enablement belong to #1173. Below are
-the composition gate and trusted policy inputs (#1172 decisions 1 and 11), the stored policy and
-side-effect-free decision (#1168), the HTTPS cookie adapter and storage/revocation/confirmation
-operations (#1169), the remembered-browser management APIs, user-wide revocation purges, audit
-vocabulary, policy-effect summaries, and shared `#1172` sign-in audit contract (#1170), and
-sensitive-action step-up protection (#1171).
+Remembered-browser sign-in is active on normal HTTPS builds through a single production
+`rememberbrowser.SignInPolicy` wired by `server.NewServer` (#1173 decision 1). Below are the
+trusted policy inputs and restriction composition (#1172 decision 11, #1173 decision 1), the stored
+policy and side-effect-free decision (#1168), the HTTPS cookie adapter and
+storage/revocation/confirmation operations (#1169), the remembered-browser management APIs,
+user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign-in audit contract
+(#1170), and sensitive-action step-up protection (#1171).
 
-### Composition gate and trusted policy inputs (#1172 decisions 1 and 11)
-- **Closed default in every normal build (`rememberbrowser.Gate`):** `rememberbrowser.Gate`'s zero
-  value (`rememberbrowser.ClosedGate()`) is closed, and `server.NewServer` always leaves
-  `Server.rememberBrowserGate` closed with no environment variable, CLI flag, operator setting,
-  management endpoint, console control, or runtime override to open it. When the gate is closed,
-  `Gate.Evaluate` and `SignInPolicy.Evaluate` deny every live purpose (offer, creation, new skip,
-  marked reuse, and marked issuance) with `ReasonGateClosed` (`gate_closed`), even for saved
-  ceremonies carrying a positive `RememberBrowserMaxDays` snapshot or existing sessions marked
-  `remembered_browser`. Only #1173 lifts the gate on a verified combined build.
-- **Test-only enabling on the same routes:** `rememberbrowser.EnabledGate()` (`gate_dev.go`) and
-  `server.NewTestHandler` (`remembered_browser_fixture.go`) are tagged `//go:build !production` so
-  they are excluded from production builds (`-tags=production`). Isolated HTTPS integration tests
-  (`tests/integration/remember_browser_https_helpers_test.go`) mount `server.NewTestHandler` over
-  real TLS (`httptest.NewTLSServer`), real middleware, a real secure cookie jar, real database and
-  server-side session storage, and real RS256 token verification, exercising both `ClosedGate()`
-  and `EnabledGate()` through the exact production routes.
+### Trusted policy inputs and restriction composition (#1172 decision 11, #1173 decision 1)
 - **Single source of trusted policy inputs (`rememberbrowser.TrustedInputs`, `SignInPolicy`):**
-  `server.Server.rememberBrowserPolicy()` constructs one `rememberbrowser.SignInPolicy` pairing
-  `Server.rememberBrowserGate` with `rememberbrowser.DefaultTrustedInputs(cfg.AuthServer.IsCookieSecure())`
-  (`DefaultMethodAcceptance()` and `ForcedStepUp: false`, with no invented risk signal).
-  `MethodAcceptance.Compose`, `TrustedInputs.Compose`, and `SignInPolicy.WithRestrictions` combine
-  equivalent framework restrictions so either vetoes without ever opening a closed gate or relaxing
-  a denied input. `SignInPolicy.FreezeMaxDays` keeps authorization ceiling freezing
-  (`ceremony.Request.RememberBrowserMaxDays`) and the Admin policy API intact while the gate is
-  closed, and `SignInPolicy.Evaluate` enforces the gate and supplies the policy's trusted transport,
-  method-acceptance, and forced-step-up facts consistently across sign-in steps.
+  `server.Server.rememberBrowserPolicy()` constructs one `rememberbrowser.SignInPolicy` from
+  `rememberbrowser.DefaultTrustedInputs(cfg.AuthServer.IsCookieSecure())` (`DefaultMethodAcceptance()`
+  and `ForcedStepUp: false`, with no invented risk signal). The zero value of `SignInPolicy` fails
+  closed (`CookieSecure: false`, no accepted methods), and plain-HTTP builds (`IsCookieSecure() ==
+  false`) freeze `RememberBrowserMaxDays = 0` and deny every live purpose with
+  `ReasonInsecureTransport`. `MethodAcceptance.Compose`, `TrustedInputs.Compose`, and
+  `SignInPolicy.WithRestrictions` combine future framework or method-selection restrictions so
+  either side vetoes without ever widening transport or relaxing a denied input.
+  `SignInPolicy.FreezeMaxDays` computes `ceremony.Request.RememberBrowserMaxDays`, and
+  `SignInPolicy.Evaluate` supplies the policy's trusted transport, method-acceptance, and
+  forced-step-up facts consistently across sign-in steps.
+- **Isolated TLS integration harness on normal wiring:** `server.NewTestHandler`
+  (`remembered_browser_fixture.go`, tagged `//go:build !production`) wraps `server.NewServer` with
+  its normal route table and middleware chain so isolated HTTPS integration tests
+  (`tests/integration/remember_browser_https_helpers_test.go`) exercise real TLS
+  (`httptest.NewTLSServer`), Secure and `__Host-` cookies, HSTS, real CSRF checks, server-side
+  session storage, and real RS256 token verification on the exact production wiring.
 
 ### Policy, authorization ceiling, and eligibility (#1168)
 - **Stored policy and registration defaults:** `Settings.RememberBrowserEnabled` (default `true`,
@@ -1436,8 +1428,7 @@ sensitive-action step-up protection (#1171).
   `otp`, `mfa` or `level2_mandatory` credit (`ClaimsOTP` returns `false`;
   `LevelClaimsUnnamedFactor` still refuses `level2_mandatory` without `otp` or `recovery_code`
   while allowing `level2_optional` with one factor), and cannot make a password grant eligible.
-  Discovery, the three ACR levels and normal-build live claims stay unchanged while the gate is
-  closed. When the composition gate is lifted (#1173), skipped ID tokens and user access tokens
+  Discovery and the three ACR levels stay unchanged. Skipped ID tokens and user access tokens
   carry `acr: "urn:goiabada:level2_optional"`, `amr: ["pwd", "remembered_browser"]`, and
   `auth_time` set to password verification time (and `level1` targets reusing a marked session
   project `urn:goiabada:level1`, `["pwd", "remembered_browser"]`, and `PasswordAuthTime`),
@@ -1783,11 +1774,11 @@ sensitive-action step-up protection (#1171).
   presented cookie, current user and session generations, enabled policy, allowed client, and reuse
   permission (`ReuseAllowed`); unmarked, mismatched, and dangling associations fail closed without
   terminating or modifying the session (#1169 decisions 3 and 6).
-- **Live sign-in new-skip flow (`/auth/level2` and `/auth/completed`, #1172 decisions 1, 3, 4, 5, 8 and 9)**:
+- **Live sign-in new-skip flow (`/auth/level2` and `/auth/completed`, #1172 decisions 3, 4, 5, 8 and 9)**:
   - *Provisional selection (`authflow.Level2Selection`, `handler_auth_level2.go`)*: Runs
     `checkStepProof` first, loads the client, captures `OTPConfigGeneration`, and checks
     `decideLevel2Arm`. Only when `targetACRLevel == level2_optional`, `user.OTPEnabled` is true,
-    the composition gate is open, `Level1AuthCompleted` is true (never on SSO-only step-up),
+    `Level1AuthCompleted` is true (never on SSO-only step-up),
     `RememberBrowserRevision` is set, and no prior skip failed (`!RememberBrowserSkipAttempted`),
     does `Level2Selection` read any presented `__Host-authserver_remembered` cookie through
     `RememberedBrowserCookie.Read`, evaluate `SignInPolicy.Evaluate(PurposeNewSkip)`, and run
@@ -1805,7 +1796,7 @@ sensitive-action step-up protection (#1171).
     `/auth/completed` pauses at `requires_keep_signed_in` with `RememberBrowserSkip` untouched;
     both `yes` and `no` answers (and administrators, who skip the pause with `NeverOutlives`) then
     proceed to binding. Before binding, `Completion` consumes `RememberBrowserSkip` once via
-    `ConsumeRememberedBrowserWork`, checks the gate, decoded `SkipReference`, freshly presented
+    `ConsumeRememberedBrowserWork`, checks the decoded `SkipReference`, freshly presented
     cookie, and `PurposeNewSkip`, and composes `StartNewUserSessionWithSkip` or
     `BindUserSessionWithSkip` (`replace = true`, acquiring `AcquireLocksTx` → `AcquireEntryLockTx`
     → `AcquireUserSessionRow`, checking `staleAuthentication`, sampling the clock once after waits,
@@ -1878,7 +1869,7 @@ sensitive-action step-up protection (#1171).
   - *Level 1 projection*: When a level 1 target reuses a valid marked session, `AuthContext.SetACRLevel`
     and `ceremony.ProjectedAuthTime` project `urn:goiabada:level1`, the session's password instant,
     and `pwd remembered_browser` onto the grant without altering the session proof or requiring a
-    remembered-browser cookie, active entry, or open gate.
+    remembered-browser cookie or active entry.
   - *Marked optional issuance protection*: At `/auth/issue`, any `level2_optional` ceremony carrying
     `oidc.AMRRememberedBrowser` is denied immediately for implicit response types (no implicit
     optional shortcut). For authorization code requests, `authflow.Issuance` reads any presented

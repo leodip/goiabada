@@ -14,7 +14,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/record"
-	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/sessionkeys"
 	"github.com/leodip/goiabada/authserver/internal/usersession"
@@ -194,7 +193,7 @@ func assertAuthTimeClaim(t *testing.T, claims map[string]interface{}, wantUnix i
 //     and entry forgetting (and after session termination for offline);
 //   - late revocation refuses interactively (restarting at /auth/level1) and silently
 //     (interaction_required for valid session owing a factor, login_required for invalid session);
-//   - level 1 projection works with no cookie, no entry, and closed gate, projecting urn:goiabada:level1,
+//   - level 1 projection works with no cookie, no entry, and a nonparticipating client, projecting urn:goiabada:level1,
 //     ["pwd","remembered_browser"], and the password instant without altering the session proof.
 func TestRememberBrowser_HTTPSCodeIssuanceRedemptionAndRefresh(t *testing.T) {
 	changeSettings(t, func(settings *record.Settings) {
@@ -205,7 +204,7 @@ func TestRememberBrowser_HTTPSCodeIssuanceRedemptionAndRefresh(t *testing.T) {
 	})
 
 	t.Run("fresh-bound and adopted ceremonies beyond 30m cap, redemption, and both refresh paths after step-up and forget", func(t *testing.T) {
-		fx := newHTTPSAuthServerFixture(t, rememberbrowser.EnabledGate())
+		fx := newHTTPSAuthServerFixture(t)
 
 		for _, tc := range []struct {
 			name       string
@@ -355,7 +354,7 @@ func TestRememberBrowser_HTTPSCodeIssuanceRedemptionAndRefresh(t *testing.T) {
 
 	t.Run("late refusal over HTTPS: interactive restarts at level 1, silent answers interaction_required or login_required", func(t *testing.T) {
 		ctx := context.Background()
-		fx := newHTTPSAuthServerFixture(t, rememberbrowser.EnabledGate())
+		fx := newHTTPSAuthServerFixture(t)
 
 		t.Run("interactive fresh-bound late forget restarts at /auth/level1", func(t *testing.T) {
 			client, _, redirectURI := createIsolatedOptionalClient(t, true)
@@ -428,9 +427,9 @@ func TestRememberBrowser_HTTPSCodeIssuanceRedemptionAndRefresh(t *testing.T) {
 		})
 	})
 
-	t.Run("level 1 projection over HTTPS requires no cookie, no entry, and works under closed gate without mutating session proof", func(t *testing.T) {
+	t.Run("level 1 projection over HTTPS requires no cookie or entry and works for a nonparticipating client without mutating session proof", func(t *testing.T) {
 		ctx := context.Background()
-		fx := newHTTPSAuthServerFixture(t, rememberbrowser.ClosedGate())
+		fx := newHTTPSAuthServerFixture(t)
 		client, clientSecret, redirectURI := createIsolatedOptionalClient(t, false)
 		client.DefaultACRLevel = record.ACRLevel1
 		require.NoError(t, database.UpdateClient(ctx, nil, client))

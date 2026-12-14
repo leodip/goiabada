@@ -591,7 +591,6 @@ func (o *Issuance) newRememberedBrowserIssuanceCheck(settings *record.Settings, 
 	return &issuance.RememberedBrowserIssuanceCheck{
 		SettingsID:       settings.ID,
 		ClientRowID:      client.ID,
-		GateEnabled:      o.rememberBrowser.Enabled(),
 		OTPSetupRequired: acSnapshot.OTPKeyURL != "",
 		PresentedSecret:  presentedSecret,
 		EvaluatePolicy: func(now time.Time, lockedSettings *record.Settings, lockedClient *record.Client,

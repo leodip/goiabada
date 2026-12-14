@@ -80,6 +80,7 @@ type ClientSettings struct {
 	ShowWebsiteURL              bool
 	AuthorizationCodeEnabled    bool
 	DefaultACRLevel             string
+	AllowRememberedBrowser      bool
 	IsSystemLevelClient         bool
 	CreatedViaDCR               bool
 	// BrandID is the client's own brand, or 0 for a client with none, drawn in the default brand.
@@ -109,6 +110,7 @@ func clientSettingsFrom(c *api.ClientResponse) ClientSettings {
 		ShowWebsiteURL:              c.ShowWebsiteURL,
 		AuthorizationCodeEnabled:    c.AuthorizationCodeEnabled,
 		DefaultACRLevel:             c.DefaultACRLevel,
+		AllowRememberedBrowser:      c.AllowRememberedBrowser,
 		IsSystemLevelClient:         c.IsSystemLevelClient,
 		CreatedViaDCR:               c.CreatedViaDCR,
 		BrandID:                     brandIDOf(c.BrandID),
@@ -146,6 +148,23 @@ func submittedBrand(r *http.Request, stored *int64) *int64 {
 
 func sameBrand(a, b *int64) bool {
 	return brandIDOf(a) == brandIDOf(b)
+}
+
+// submittedAllowRememberedBrowser reads the remembered-browser participation choice from the
+// request body alone. Forms draw a hidden allowRememberedBrowserPresent=1 marker so an intentional
+// unchecked submission sends explicit false while an undrawn or legacy submission omits
+// allowRememberedBrowser (nil), keeping the creation default or stored client value. When the
+// presence marker is valid, only a single "on" value opts in; malformed or duplicate checkbox
+// values fail closed to false.
+func submittedAllowRememberedBrowser(r *http.Request, fallback bool) (bool, *bool) {
+	_ = r.PostFormValue("allowRememberedBrowserPresent") // parses the body
+	presentVals := r.PostForm["allowRememberedBrowserPresent"]
+	if len(presentVals) != 1 || presentVals[0] != "1" {
+		return fallback, nil
+	}
+	vals := r.PostForm["allowRememberedBrowser"]
+	allowed := len(vals) == 1 && vals[0] == "on"
+	return allowed, &allowed
 }
 
 // bindBrands adds what the Brand select is drawn from to bind: every brand by name from the
@@ -241,6 +260,7 @@ func HandleSettingsGet(
 		renderSettings(httpHelper, w, r, apiClient, jwtInfo.TokenResponse.AccessToken, map[string]interface{}{
 			"client":            adminClientSettings,
 			"storedClient":      adminClientSettings,
+			"global":            clientEnvelope.GlobalSettings,
 			"callerCan":         clientEnvelope.CallerCan,
 			"savedSuccessfully": savedSuccessfully,
 		})
@@ -347,6 +367,8 @@ func HandleSettingsPost(
 			sentRememberConsent = &rememberConsent
 		}
 
+		allowRememberedBrowser, sentAllowRememberedBrowser := submittedAllowRememberedBrowser(r, clientResp.AllowRememberedBrowser)
+
 		brandID := submittedBrand(r, clientResp.BrandID)
 
 		adminClientSettings := ClientSettings{
@@ -367,6 +389,7 @@ func HandleSettingsPost(
 			ShowWebsiteURL:              showWebsiteURL,
 			AuthorizationCodeEnabled:    clientResp.AuthorizationCodeEnabled,
 			DefaultACRLevel:             r.FormValue("defaultAcrLevel"),
+			AllowRememberedBrowser:      allowRememberedBrowser,
 			IsSystemLevelClient:         isSystemLevelClient,
 			CreatedViaDCR:               clientResp.CreatedViaDCR,
 			BrandID:                     brandIDOf(brandID),
@@ -381,6 +404,7 @@ func HandleSettingsPost(
 			renderSettings(httpHelper, w, r, apiClient, accessToken, map[string]interface{}{
 				"client":       adminClientSettings,
 				"storedClient": clientSettingsFrom(clientResp),
+				"global":       clientEnvelope.GlobalSettings,
 				"callerCan":    clientEnvelope.CallerCan,
 				"error":        message,
 				"errorField":   errorField,
@@ -389,19 +413,20 @@ func HandleSettingsPost(
 
 		// Build API request
 		updateReq := &api.UpdateClientSettingsRequest{
-			ClientIdentifier:  strings.TrimSpace(adminClientSettings.ClientIdentifier),
-			Description:       strings.TrimSpace(adminClientSettings.Description),
-			WebsiteURL:        strings.TrimSpace(adminClientSettings.WebsiteURL),
-			PrivacyPolicyURL:  strings.TrimSpace(adminClientSettings.PrivacyPolicyURL),
-			TermsOfServiceURL: strings.TrimSpace(adminClientSettings.TermsOfServiceURL),
-			DisplayName:       strings.TrimSpace(adminClientSettings.DisplayName),
-			Enabled:           adminClientSettings.Enabled,
-			ConsentRequired:   adminClientSettings.ConsentRequired,
-			RememberConsent:   sentRememberConsent,
-			ShowLogo:          adminClientSettings.ShowLogo,
-			ShowDisplayName:   adminClientSettings.ShowDisplayName,
-			ShowDescription:   adminClientSettings.ShowDescription,
-			ShowWebsiteURL:    adminClientSettings.ShowWebsiteURL,
+			ClientIdentifier:       strings.TrimSpace(adminClientSettings.ClientIdentifier),
+			Description:            strings.TrimSpace(adminClientSettings.Description),
+			WebsiteURL:             strings.TrimSpace(adminClientSettings.WebsiteURL),
+			PrivacyPolicyURL:       strings.TrimSpace(adminClientSettings.PrivacyPolicyURL),
+			TermsOfServiceURL:      strings.TrimSpace(adminClientSettings.TermsOfServiceURL),
+			DisplayName:            strings.TrimSpace(adminClientSettings.DisplayName),
+			Enabled:                adminClientSettings.Enabled,
+			ConsentRequired:        adminClientSettings.ConsentRequired,
+			RememberConsent:        sentRememberConsent,
+			ShowLogo:               adminClientSettings.ShowLogo,
+			ShowDisplayName:        adminClientSettings.ShowDisplayName,
+			ShowDescription:        adminClientSettings.ShowDescription,
+			ShowWebsiteURL:         adminClientSettings.ShowWebsiteURL,
+			AllowRememberedBrowser: sentAllowRememberedBrowser,
 		}
 		if clientResp.AuthorizationCodeEnabled {
 			updateReq.DefaultACRLevel = r.FormValue("defaultAcrLevel")
@@ -433,6 +458,7 @@ func HandleSettingsPost(
 				renderSettings(httpHelper, w, r, apiClient, accessToken, map[string]interface{}{
 					"client":            saved,
 					"storedClient":      saved,
+					"global":            clientEnvelope.GlobalSettings,
 					"callerCan":         clientEnvelope.CallerCan,
 					"savedSuccessfully": true,
 					errorKey:            message,

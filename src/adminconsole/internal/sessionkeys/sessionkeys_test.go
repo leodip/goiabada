@@ -35,6 +35,17 @@ func TestSessionKeys_AreStoredData(t *testing.T) {
 	assert.Equal(t, "PageLanguage", PageLanguage)
 	assert.Equal(t, "SafeMode", SafeMode)
 	assert.Equal(t, "RolePermissionsDrafts", RolePermissionsDrafts)
+	assert.Equal(t, "RememberBrowserSettingsDrafts", RememberBrowserSettingsDrafts)
 	assert.Equal(t, "SessionEndedReturnTo", SessionEndedReturnTo)
 	assert.Equal(t, "ExpectedSubject", ExpectedSubject)
+}
+
+func TestConfirmationDraftKeys_ListsRolePermissionsAndRememberBrowserAndReturnsFreshCopy(t *testing.T) {
+	keys := ConfirmationDraftKeys()
+	assert.Equal(t, []string{"RolePermissionsDrafts", "RememberBrowserSettingsDrafts"}, keys)
+
+	if len(keys) > 0 {
+		keys[0] = "mutated"
+		assert.Equal(t, []string{"RolePermissionsDrafts", "RememberBrowserSettingsDrafts"}, ConfirmationDraftKeys())
+	}
 }

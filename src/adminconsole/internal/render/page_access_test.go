@@ -18,6 +18,7 @@ func fullTargetPageAccess() *PageAccess {
 		"/admin/legal-documents":           {abilities.LegalDocumentsRead},
 		"/admin/settings/audit-log-viewer": {abilities.AuditLogRead},
 		"/admin/settings/general":          {abilities.SettingsRead},
+		"/admin/settings/remember-browser": {abilities.SettingsRead},
 		"/admin/settings/branding":         {abilities.BrandsRead},
 		"/admin/settings/sessions":         {abilities.SettingsRead},
 		"/admin/settings/tokens":           {abilities.SettingsRead},
@@ -31,6 +32,18 @@ func fullTargetPageAccess() *PageAccess {
 }
 
 func TestPageAccess_MenuAndLandingFollowDeclaredAbilities(t *testing.T) {
+	assert.Equal(t, []string{
+		"/admin/settings/general",
+		"/admin/settings/remember-browser",
+		"/admin/settings/branding",
+		"/admin/settings/sessions",
+		"/admin/settings/tokens",
+		"/admin/settings/keys",
+		"/admin/settings/email",
+		"/admin/settings/turnstile",
+		"/admin/settings/audit-logs",
+	}, AdminMenuSettingsPaths)
+
 	pa := fullTargetPageAccess()
 
 	tests := []struct {

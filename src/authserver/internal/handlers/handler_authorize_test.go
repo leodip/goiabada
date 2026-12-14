@@ -4531,8 +4531,7 @@ func TestHandleAuthorizeGet_RememberBrowserMaxDays(t *testing.T) {
 
 // TestHandleAuthorizeGet_RememberBrowserTrustedPolicyInputs verifies that GET /auth/authorize
 // reads method-acceptance and forced-step-up restrictions from its injected rememberbrowser
-// SignInPolicy while retaining the frozen authorization ceiling when the composition gate is
-// closed (#1172 decisions 1 and 11).
+// SignInPolicy when freezing the authorization ceiling (#1172 decision 11).
 func TestHandleAuthorizeGet_RememberBrowserTrustedPolicyInputs(t *testing.T) {
 	noClientTOTP := rememberbrowser.DefaultTrustedInputs(true)
 	noClientTOTP.Methods.ClientAcceptsTOTP = false
@@ -4546,18 +4545,18 @@ func TestHandleAuthorizeGet_RememberBrowserTrustedPolicyInputs(t *testing.T) {
 		wantMaxDays int
 	}{
 		{
-			name:        "closed HTTPS policy retains frozen authorization ceiling",
-			policy:      rememberbrowser.ClosedSignInPolicy(true),
+			name:        "HTTPS policy freezes authorization ceiling",
+			policy:      rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(true)),
 			wantMaxDays: 30,
 		},
 		{
 			name:        "composed client TOTP veto freezes 0",
-			policy:      rememberbrowser.ClosedSignInPolicy(true).WithRestrictions(noClientTOTP),
+			policy:      rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(true)).WithRestrictions(noClientTOTP),
 			wantMaxDays: 0,
 		},
 		{
 			name:        "composed forced step-up veto freezes 0",
-			policy:      rememberbrowser.ClosedSignInPolicy(true).WithRestrictions(forcedStepUp),
+			policy:      rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(true)).WithRestrictions(forcedStepUp),
 			wantMaxDays: 0,
 		},
 	}

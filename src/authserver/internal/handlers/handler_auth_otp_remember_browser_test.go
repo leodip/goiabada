@@ -26,12 +26,12 @@ import (
 )
 
 func enabledRememberBrowserHTTPSPolicy() *rememberbrowser.SignInPolicy {
-	p := rememberbrowser.NewSignInPolicy(rememberbrowser.EnabledGate(), rememberbrowser.DefaultTrustedInputs(true))
+	p := rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(true))
 	return &p
 }
 
-func closedRememberBrowserHTTPSPolicy() *rememberbrowser.SignInPolicy {
-	p := rememberbrowser.ClosedSignInPolicy(true)
+func insecureRememberBrowserHTTPPolicy() *rememberbrowser.SignInPolicy {
+	p := rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))
 	return &p
 }
 
@@ -171,8 +171,8 @@ func TestHandleAuthOTPGet_RememberBrowserOffer(t *testing.T) {
 			wantTpl     string
 		}{
 			{
-				name:        "closed gate",
-				policy:      closedRememberBrowserHTTPSPolicy(),
+				name:        "plain HTTP transport",
+				policy:      insecureRememberBrowserHTTPPolicy(),
 				settings:    newEligibleRememberBrowserSettings(true, 30),
 				clientAllow: true,
 				wantTpl:     "/auth_otp.html",
@@ -438,10 +438,10 @@ func TestHandleAuthOTPPost_RememberBrowserOptInAndRefusals(t *testing.T) {
 				policy:     enabledRememberBrowserHTTPSPolicy(),
 			},
 			{
-				name:       "closed gate ignores matching offer",
+				name:       "plain HTTP transport ignores matching offer",
 				body:       "rememberBrowser=yes&rememberBrowserOffer=offer-current",
 				savedOffer: &ceremony.RememberBrowserOffer{OfferID: "offer-current", DisplayedDays: 30},
-				policy:     closedRememberBrowserHTTPSPolicy(),
+				policy:     insecureRememberBrowserHTTPPolicy(),
 			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
@@ -461,6 +461,9 @@ func TestHandleAuthOTPPost_RememberBrowserOptInAndRefusals(t *testing.T) {
 				store.EXPECT().GetAuthContext(mock.Anything).Return(ac, nil).Once()
 				db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
 				db.EXPECT().TryConsumeEnrolledUserOTPStep(mock.Anything, (*sql.Tx)(nil), user.ID, mock.Anything, user.OTPConfigGeneration).Return(true, nil).Once()
+				if tc.policy != nil && !tc.policy.TrustedInputs().CookieSecure {
+					db.EXPECT().GetClientByClientIdentifier(mock.Anything, (*sql.Tx)(nil), "app-1").Return(newEligibleRememberBrowserClient(true), nil).Once()
+				}
 				auditLog.EXPECT().Log(mock.Anything, "auth_success_otp", mock.Anything).Once()
 				store.EXPECT().RegenerateSession(mock.Anything, mock.Anything, ac.Request().CeremonyID, user.ID).Return(nil).Once()
 				store.EXPECT().SaveAuthContextIfExpected(mock.Anything, mock.Anything, expectedBefore, mock.MatchedBy(func(got *ceremony.AuthContext) bool {

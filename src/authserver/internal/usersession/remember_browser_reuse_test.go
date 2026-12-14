@@ -88,7 +88,7 @@ func newReuseUnitFixture(t *testing.T, now time.Time) (
 	ac.AdoptSession(session)
 	ac.AuthState = ceremony.AuthStateAuthenticationCompleted
 
-	policy := rememberbrowser.NewSignInPolicy(rememberbrowser.EnabledGate(), rememberbrowser.DefaultTrustedInputs(true))
+	policy := rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(true))
 	return user, settings, client, session, entry, secret, ac, policy
 }
 
@@ -229,10 +229,10 @@ func TestBindUserSessionWithReuse_RefusalsWriteNothing(t *testing.T) {
 			wantErr: ErrStaleAuthentication,
 		},
 		{
-			name:      "closed composition gate",
+			name:      "plain HTTP transport",
 			sessionOK: true,
 			mutate: func(_ *record.User, _ *record.Settings, _ *record.Client, _ *record.UserSession, _ **record.RememberedBrowser, _ *rememberedbrowser.Secret, _ *ceremony.AuthContext, policy *rememberbrowser.SignInPolicy, _ *Authentication) {
-				*policy = rememberbrowser.ClosedSignInPolicy(true)
+				*policy = rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))
 			},
 			wantErr: ErrRememberedBrowserReuseDeclined,
 		},

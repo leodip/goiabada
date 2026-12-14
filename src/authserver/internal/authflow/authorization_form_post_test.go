@@ -65,7 +65,7 @@ func TestAuthorization_FormPostToAPrivateUseSchemeIsRefusedOnThePage(t *testing.
 		params := formPostParams(tc.responseType, "form_post", tc.redirectURI)
 
 		t.Run("GET "+tc.responseType+" "+tc.redirectURI, func(t *testing.T) {
-			authorization := NewAuthorization(datamocks.NewDatabase(t), nil, acceptingAddressValidator(t), nil, nil, nil, nil, rememberbrowser.ClosedSignInPolicy(false))
+			authorization := NewAuthorization(datamocks.NewDatabase(t), nil, acceptingAddressValidator(t), nil, nil, nil, nil, rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false)))
 
 			result, err := authorization.Run(context.Background(), nil, &record.Settings{}, params, AuthorizeArrival{})
 

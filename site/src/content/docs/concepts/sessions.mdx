@@ -115,7 +115,7 @@ A page that keeps sending a window it opened to sign in can push the user's sign
 
 ## How the auth server recognizes a browser
 
-The auth server gives each browser a cookie of its own, `__Host-authserver_device`, or `authserver_device` when its base URL is plain `http`, so a sign-in can tell which of the user's sessions came from that browser. It holds a random identifier that only the auth server reads, and it's used for nothing else: a first-party cookie the auth server needs to work, not a tracker.
+The auth server gives each browser a cookie of its own, `__Host-authserver_device`, or `authserver_device` when its base URL is plain `http`, so a sign-in can tell which of the user's sessions came from that browser. It holds a random identifier that only the auth server reads, and it's used for nothing else: a first-party cookie the auth server needs to work, not a tracker. It's separate from the optional `__Host-authserver_remembered` cookie, which skips only the one-time code on eligible optional sign-ins over HTTPS (see [Remembering a browser](/guides/require-two-factor-authentication/#remembering-a-browser)).
 
 - **The auth server sets the device cookie when it starts a new session.** It keeps an existing identifier and requests the session's initial maximum lifetime, up to 400 days. If the user later chooses **Yes** to stay signed in while reusing that session, the session can outlast the device cookie.
 - **Signing out doesn't clear it,** and neither does an administrator ending a session: it names the browser, not a session.
@@ -162,6 +162,8 @@ While a browser isn't signed in yet, the cookie of its sign-in in progress lasts
 An [administrator](/reference/api/administrators/#who-is-an-administrator) is never asked **Stay signed in on this browser?**. When an administrator enters a password, the session uses the regular lifetimes, and the auth server's sign-in cookie ends when the browser closes, even under **Always**. If an administrative permission is granted while the question is open, choosing **Yes** still records a regular session whose cookie ends with the browser. The admin console's own session cookie also ends when the browser closes.
 
 Granting or removing an administrative permission changes whether the user is asked and can stay signed in at their next password entry. Single sign-on keeps the previous choice.
+
+**Remembering a browser is separate.** Unlike **Stay signed in**, which keeps a browser session open across restarts and excludes administrators, [remembering a browser](/guides/require-two-factor-authentication/#remembering-a-browser) still asks for the user's password on a new sign-in, skips only the one-time code on participating clients over HTTPS, and is available to administrators. Sensitive Admin and Account API operations challenge a skipped sign-in for a fresh sign-in: see [API Authentication](/reference/api/authentication/#a-recent-sign-in) for the covered operations and where a sign-in age limit also applies.
 
 <Aside>
 To end a session rather than leave it to expire, end it from the sessions page. See [Ending sessions](/concepts/ending-sessions/).

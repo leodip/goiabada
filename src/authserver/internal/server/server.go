@@ -116,21 +116,14 @@ type Server struct {
 	// decoded key.
 	tokenProofs handlers.TokenProofs
 
-	// rememberBrowserGate keeps live remembered-browser sign-in behavior off in every normal
-	// build until #1173 lifts the release gate (#1172 decision 1). NewServer always leaves it
-	// closed; only isolated tests open it via NewTestHandler.
-	rememberBrowserGate rememberbrowser.Gate
-
 	// Clock for response timestamps such as static file Expires headers; defaults to time.Now.
 	now func() time.Time
 }
 
-// rememberBrowserPolicy returns the server's remembered-browser sign-in policy (#1172 decisions 1
-// and 11). Normal builds keep the composition gate closed while retaining trusted policy inputs
-// for authorization ceiling freezing.
+// rememberBrowserPolicy returns the server's remembered-browser sign-in policy (#1172 decision 11,
+// #1173 decision 1) using trusted inputs derived from the server configuration.
 func (s *Server) rememberBrowserPolicy() rememberbrowser.SignInPolicy {
 	return rememberbrowser.NewSignInPolicy(
-		s.rememberBrowserGate,
 		rememberbrowser.DefaultTrustedInputs(s.cfg.AuthServer.IsCookieSecure()),
 	)
 }

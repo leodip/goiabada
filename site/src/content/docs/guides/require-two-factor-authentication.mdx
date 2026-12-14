@@ -54,7 +54,7 @@ The admin console signs administrators in through its own client, `admin-console
 
 ## Setting up an authenticator
 
-A user can set up an authenticator before any client requires one, in the admin console under **Account**, **Two-factor authentication**: they scan the QR code, enter their password and the code the app shows, and click **Turn on two-factor authentication**. The page then shows ten [recovery codes](#recovery-codes), once: they save them somewhere safe, such as a password manager. A client at level 2, the level new clients start with, then asks them for a code too.
+A user can set up an authenticator before any client requires one, in the admin console under **Account**, **Two-factor authentication**: they scan the QR code, enter their password and the code the app shows, and click **Turn on two-factor authentication**. The page then shows ten [recovery codes](#recovery-codes), once: they save them somewhere safe, such as a password manager. A client at level 2 (**Level 2: password and, when required, a one-time code**), the level new clients start with, then asks them for a code too unless a remembered-browser skip applies.
 
 At level 3, a user with no authenticator sets one up during the sign-in, on the page that asks for the code. Nothing is stored if their two-factor settings changed while they were doing it, for example in another tab: the sign-in ends, and they sign in again. See [ACR and AMR](/concepts/acr-and-amr/#setting-up-two-factor-authentication-during-a-sign-in).
 
@@ -113,6 +113,41 @@ The same steps bring back a user whose authenticator was disabled after 100 wron
 Turning it off deletes every remembered browser stored for the user and lowers each of the user's sessions to what a password alone reaches, so no token issued from them afterwards claims a code. Nobody is signed out, though, and apps the user was already signed in to keep refreshing their tokens with the claims they had. If the device could be in someone else's hands, also end the user's sessions: on their **Sessions** tab, choose **End session** beside each one, and confirm. That signs every browser out and revokes the refresh tokens each session gave out. A session left open is enough to set up a new authenticator at a level 3 sign-in, since that asks only for what the session doesn't already have. See [Ending sessions](/concepts/ending-sessions/).
 
 A user who still has their authenticator can turn it off themselves, with their password, under **Account**, **Two-factor authentication** and **Turn off two-factor authentication**. At level 3, they then set up a new one at their next sign-in to your app.
+
+## Remembering a browser
+
+Remembered browsers let a user who has an authenticator app skip the one-time code on a private browser for a fixed number of days during optional (`urn:goiabada:level2_optional`) sign-ins over HTTPS. Clients set to **Level 3** (`urn:goiabada:level2_mandatory`) always require a one-time code or recovery code and never allow a remembered-browser skip.
+
+### Choose the deployment policy
+
+Open **Admin**, **Settings**, **Remembered browsers** (`/admin/settings/remember-browser`), or call [`GET`](/reference/api/admin/operations/getsettingsrememberbrowser/) and [`PUT /api/v1/admin/settings/remember-browser`](/reference/api/admin/operations/updatesettingsrememberbrowser/) in the Admin API. A new installation starts **Enabled** with a **30-day** lifetime.
+
+- **Allow remembering a browser** turns the feature on or off across the deployment.
+- **Remembered-browser lifetime, in days** takes 1 to 90 whole 24-hour days, measured from when the browser was remembered, and is validated even while the switch is off.
+- **Per-client participation** is chosen separately on **New client** and each client's **Settings** tab: see [Clients](/concepts/clients/#remembered-browsers).
+
+Turning off **Allow remembering a browser** or shortening the lifetime while enabled has permanent effects, so the admin console shows a server-rendered confirmation page (usable without JavaScript) before writing:
+
+- **Disabling** permanently forgets every remembered browser stored in the deployment.
+- **Shortening the lifetime while enabled** permanently caps each existing entry at the earlier of its current expiry and its creation time plus the new number of 24-hour days, which can expire entries immediately.
+- Neither changes any client's saved participation preference, ends active sessions or revokes grants.
+- Re-enabling or increasing the lifetime later never restores deleted entries or extends earlier deadlines.
+
+### How user opt-in and skipping work
+
+When both the deployment policy and the client allow remembered browsers and the auth server's public URL is `https://`, an eligible optional (`urn:goiabada:level2_optional`) authorization-code sign-in after a password check offers an unchecked **Remember this browser for N days** box on the one-time code page, to administrators as well as ordinary users.
+
+- **Explicit opt-in only.** A browser is remembered only when the user checks the box and completes a valid code from their enrolled authenticator app. The box is never offered during authenticator setup, recovery-code sign-in, `prompt=login`, a request with `max_age`, an explicit level 2 `acr_values` request, a Level 1 or Level 3 sign-in, or the implicit flow.
+- **Password still required.** On a later sign-in from that browser, the user still enters their password; only the one-time code is skipped. The original fixed deadline stands through sign-out, browser restarts and daily use and is never extended by use.
+- **Separate from Stay signed in.** **Stay signed in** keeps a browser session open across restarts and excludes administrators; remembering a browser skips only the one-time code on a new password sign-in and is available to administrators. See [Closing the browser](/concepts/sessions/#closing-the-browser).
+- **One remembered account per browser profile.** A browser profile on the auth server's host holds at most one remembered account at a time. Another user signing in without opting in leaves the existing entry intact; a new successful opt-in replaces the previous remembered browser on that profile.
+- **Up to ten active entries per account.** Opting in an eleventh browser evicts the oldest entry first.
+- **No scripts, trackers or SDK needed.** Remembering a browser uses only a first-party HTTPS host cookie on the auth server's origin. It doesn't depend on JavaScript (apart from an independent Turnstile challenge when enabled), third-party cookies, browser fingerprinting, IP address matching, `localStorage` or a client SDK. Separate browser profiles, private windows and isolated native app browser stores keep separate cookie stores, so remembering one doesn't remember another.
+- **Forgetting.** Users can forget one or all of their remembered browsers under **Account**, **Sessions**, and administrators on the user's **Sessions** tab: see [Forget a remembered browser](/concepts/ending-sessions/#forget-a-remembered-browser).
+
+<Aside type="caution">
+A remembered-browser skip carries `["pwd", "remembered_browser"]` and earns zero second-factor credit. Someone who steals a password and copies the cookie can skip the one-time code on participating clients. Sensitive Admin and Account API operations challenge a skipped sign-in for a fresh sign-in; see [API Authentication](/reference/api/authentication/#a-recent-sign-in) for the covered operations and where a sign-in age limit also applies, plus [ACR and AMR](/concepts/acr-and-amr/#methods) and [Security](/reference/security/#remembered-browsers).
+</Aside>
 
 ## What a code can't protect
 

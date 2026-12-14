@@ -41,7 +41,7 @@ func (s *RememberedBrowserSkip) active() bool {
 // the caller's transaction after all lock waits have passed and now has been sampled (#1169
 // decisions 6, 7 and 10, #1172 decision 5).
 //
-// Any refusal (closed gate, policy or client change, moved generations, disabled or locked
+// Any refusal (policy or client change, insecure transport, moved generations, disabled or locked
 // authenticator, expired 30-minute password cap, revoked/expired/mismatched entry, or cookie
 // mismatch) returns (NewSkipResult{Confirmed: false}, nil) with zero writes so the caller rolls
 // back the binding transaction and falls back to ordinary factor selection.
@@ -49,7 +49,7 @@ func confirmRememberedBrowserSkipTx(tx *sql.Tx, locks rememberedbrowser.Acquired
 	lockedEntry rememberedbrowser.LockedEntry, userID int64, skip *RememberedBrowserSkip,
 	now time.Time) (rememberedbrowser.NewSkipResult, error) {
 
-	if !skip.active() || !skip.Policy.Enabled() {
+	if !skip.active() {
 		return rememberedbrowser.NewSkipResult{}, nil
 	}
 	signingInUser := locks.User(userID)

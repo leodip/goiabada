@@ -21,6 +21,7 @@ var AdminMenuMainPaths = []string{
 // AdminMenuSettingsPaths lists the Settings-section admin menu entries in menu order.
 var AdminMenuSettingsPaths = []string{
 	"/admin/settings/general",
+	"/admin/settings/remember-browser",
 	"/admin/settings/branding",
 	"/admin/settings/sessions",
 	"/admin/settings/tokens",
@@ -47,14 +48,15 @@ type AdminMenu struct {
 	LegalDocuments bool
 	AuditLogViewer bool
 
-	SettingsGeneral   bool
-	SettingsBranding  bool
-	SettingsSessions  bool
-	SettingsTokens    bool
-	SettingsKeys      bool
-	SettingsEmail     bool
-	SettingsTurnstile bool
-	SettingsAuditLogs bool
+	SettingsGeneral         bool
+	SettingsRememberBrowser bool
+	SettingsBranding        bool
+	SettingsSessions        bool
+	SettingsTokens          bool
+	SettingsKeys            bool
+	SettingsEmail           bool
+	SettingsTurnstile       bool
+	SettingsAuditLogs       bool
 }
 
 // PageAccess maps admin GET page paths to the abilities declared on their routes, so the admin
@@ -175,24 +177,25 @@ func (p *PageAccess) MenuFor(held abilities.Set) AdminMenu {
 		return AdminMenu{}
 	}
 	m := AdminMenu{
-		Clients:           p.CanOpen("/admin/clients", held),
-		Resources:         p.CanOpen("/admin/resources", held),
-		Groups:            p.CanOpen("/admin/groups", held),
-		Roles:             p.CanOpen("/admin/roles", held),
-		Users:             p.CanOpen("/admin/users", held),
-		LegalDocuments:    p.CanOpen("/admin/legal-documents", held),
-		AuditLogViewer:    p.CanOpen("/admin/settings/audit-log-viewer", held),
-		SettingsGeneral:   p.CanOpen("/admin/settings/general", held),
-		SettingsBranding:  p.CanOpen("/admin/settings/branding", held),
-		SettingsSessions:  p.CanOpen("/admin/settings/sessions", held),
-		SettingsTokens:    p.CanOpen("/admin/settings/tokens", held),
-		SettingsKeys:      p.CanOpen("/admin/settings/keys", held),
-		SettingsEmail:     p.CanOpen("/admin/settings/email", held),
-		SettingsTurnstile: p.CanOpen("/admin/settings/turnstile", held),
-		SettingsAuditLogs: p.CanOpen("/admin/settings/audit-logs", held),
+		Clients:                 p.CanOpen("/admin/clients", held),
+		Resources:               p.CanOpen("/admin/resources", held),
+		Groups:                  p.CanOpen("/admin/groups", held),
+		Roles:                   p.CanOpen("/admin/roles", held),
+		Users:                   p.CanOpen("/admin/users", held),
+		LegalDocuments:          p.CanOpen("/admin/legal-documents", held),
+		AuditLogViewer:          p.CanOpen("/admin/settings/audit-log-viewer", held),
+		SettingsGeneral:         p.CanOpen("/admin/settings/general", held),
+		SettingsRememberBrowser: p.CanOpen("/admin/settings/remember-browser", held),
+		SettingsBranding:        p.CanOpen("/admin/settings/branding", held),
+		SettingsSessions:        p.CanOpen("/admin/settings/sessions", held),
+		SettingsTokens:          p.CanOpen("/admin/settings/tokens", held),
+		SettingsKeys:            p.CanOpen("/admin/settings/keys", held),
+		SettingsEmail:           p.CanOpen("/admin/settings/email", held),
+		SettingsTurnstile:       p.CanOpen("/admin/settings/turnstile", held),
+		SettingsAuditLogs:       p.CanOpen("/admin/settings/audit-logs", held),
 	}
 	m.HasMain = m.Clients || m.Resources || m.Groups || m.Roles || m.Users || m.LegalDocuments || m.AuditLogViewer
-	m.HasSettings = m.SettingsGeneral || m.SettingsBranding || m.SettingsSessions || m.SettingsTokens ||
+	m.HasSettings = m.SettingsGeneral || m.SettingsRememberBrowser || m.SettingsBranding || m.SettingsSessions || m.SettingsTokens ||
 		m.SettingsKeys || m.SettingsEmail || m.SettingsTurnstile || m.SettingsAuditLogs
 	return m
 }

@@ -20,6 +20,7 @@ func HandleNewGet(
 
 		bind := map[string]interface{}{
 			"authorizationCodeEnabled": true,
+			"allowRememberedBrowser":   true,
 		}
 
 		err := httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_clients_new.html", bind)
@@ -43,6 +44,7 @@ func HandleNewPost(
 ) http.HandlerFunc {
 
 	return func(w http.ResponseWriter, r *http.Request) {
+		allowRememberedBrowser, sentAllowRememberedBrowser := submittedAllowRememberedBrowser(r, true)
 
 		renderError := func(message, errorField string) {
 			bind := map[string]interface{}{
@@ -52,6 +54,7 @@ func HandleNewPost(
 				"displayName":              r.FormValue("displayName"),
 				"authorizationCodeEnabled": r.FormValue("authorizationCodeEnabled") == "on",
 				"clientCredentialsEnabled": r.FormValue("clientCredentialsEnabled") == "on",
+				"allowRememberedBrowser":   allowRememberedBrowser,
 			}
 
 			err := httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_clients_new.html", bind)
@@ -84,6 +87,7 @@ func HandleNewPost(
 			DisplayName:              strings.TrimSpace(displayName),
 			AuthorizationCodeEnabled: authorizationCodeEnabled,
 			ClientCredentialsEnabled: clientCredentialsEnabled,
+			AllowRememberedBrowser:   sentAllowRememberedBrowser,
 		})
 		if err != nil {
 			if render.IsStepUpRequired(err) {

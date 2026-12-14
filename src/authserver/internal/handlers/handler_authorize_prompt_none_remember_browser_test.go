@@ -32,8 +32,8 @@ func TestHandlePromptNone_RememberBrowser(t *testing.T) {
 	require.True(t, ok)
 	const mgmtID = "0123456789abcdef0123456789abcdef"
 
-	enabledPolicy := rememberbrowser.NewSignInPolicy(rememberbrowser.EnabledGate(), rememberbrowser.DefaultTrustedInputs(true))
-	closedPolicy := rememberbrowser.ClosedSignInPolicy(true)
+	enabledPolicy := rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(true))
+	httpPolicy := rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))
 
 	newSilentRB := func(t *testing.T, policy rememberbrowser.SignInPolicy, query url.Values, client *record.Client,
 		session *record.UserSession, rawCookies ...string) (
@@ -183,7 +183,7 @@ func TestHandlePromptNone_RememberBrowser(t *testing.T) {
 		usm.AssertNotCalled(t, "BumpUserSession", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	})
 
-	t.Run("strict optional client, closed gate, missing cookie, and lookup failure refuse with interaction_required without bumping", func(t *testing.T) {
+	t.Run("strict optional client, plain HTTP, missing cookie, and lookup failure refuse with interaction_required without bumping", func(t *testing.T) {
 		t.Run("strict optional client in query mode", func(t *testing.T) {
 			t.Parallel()
 			session := makeMarkedSession()
@@ -223,11 +223,11 @@ func TestHandlePromptNone_RememberBrowser(t *testing.T) {
 			cs.AssertNotCalled(t, "AddAuthContext", mock.Anything, mock.Anything, mock.Anything)
 		})
 
-		t.Run("closed gate refuses marked optional silent SSO", func(t *testing.T) {
+		t.Run("plain HTTP refuses marked optional silent SSO", func(t *testing.T) {
 			t.Parallel()
 			session := makeMarkedSession()
 			client := makeOptionalClient(true)
-			handler, rr, req, db, _, usm, _, _, _ := newSilentRB(t, closedPolicy, baseQuery(client.ClientIdentifier), client, session, validRawSecret)
+			handler, rr, req, db, _, usm, _, _, _ := newSilentRB(t, httpPolicy, baseQuery(client.ClientIdentifier), client, session, validRawSecret)
 			stubRegisteredRedirectURI(db, "https://example.com/cb")
 			usm.On("HasValidUserSession", session, mock.Anything, mock.Anything, (*int64)(nil)).Return(true).Once()
 
@@ -353,7 +353,7 @@ func TestHandlePromptNone_RememberBrowser(t *testing.T) {
 			DefaultACRLevel:          record.ACRLevel1,
 			AllowRememberedBrowser:   false,
 		}
-		handler, rr, req, db, cs, usm, pc, al, _ := newSilentRB(t, closedPolicy, baseQuery(client.ClientIdentifier), client, session)
+		handler, rr, req, db, cs, usm, pc, al, _ := newSilentRB(t, httpPolicy, baseQuery(client.ClientIdentifier), client, session)
 
 		usm.On("HasValidUserSession", session, mock.Anything, mock.Anything, (*int64)(nil)).Return(true).Once()
 		pc.On("FilterOutScopesWhereUserIsNotAuthorized", mock.Anything, "openid", &session.User).Return("openid", nil).Once()

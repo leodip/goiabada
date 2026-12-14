@@ -24,7 +24,8 @@ import (
 // from, the brands its Brand select offers, and the settings', the allowance's and the brand's
 // writes, each recording what it was sent and in which order.
 type stubAdministrativeScopesAPIClient struct {
-	client *api.ClientResponse
+	client         *api.ClientResponse
+	globalSettings api.ClientGlobalSettingsResponse
 	// brands is what the brands' read answers.
 	brands []api.BrandResponse
 	// brandErr is what the brand's write answers; brandAnswer the client it answers otherwise.
@@ -56,7 +57,8 @@ func (s *stubAdministrativeScopesAPIClient) GetClient(_ context.Context, _ strin
 		return nil, nil
 	}
 	return &api.GetClientResponse{
-		Client: *s.client,
+		Client:         *s.client,
+		GlobalSettings: s.globalSettings,
 		CallerCan: api.ClientCallerCanResponse{
 			Change:                     true,
 			SwitchAdministrativeScopes: true,
@@ -1009,55 +1011,475 @@ func TestHandleOAuth2FlowsPost_KeepsStoredFlowsOnAdminConsoleClient(t *testing.T
 
 type stubCreateClientAPIClient struct {
 	sent *api.CreateClientRequest
+	err  error
 }
 
 func (s *stubCreateClientAPIClient) CreateClient(_ context.Context, _ string, request *api.CreateClientRequest) (*api.ClientResponse, error) {
 	s.sent = request
+	if s.err != nil {
+		return nil, s.err
+	}
 	return &api.ClientResponse{ID: 9, ClientIdentifier: request.ClientIdentifier}, nil
 }
 
-// Console requests omit allowRememberedBrowser until a dedicated UI ships (#1168 decision 4), so
-// creating a client keeps the server default and editing one preserves its stored choice.
-func TestAdminClientConsoleWrites_OmitAllowRememberedBrowser(t *testing.T) {
-	t.Run("settings save omits allowRememberedBrowser from JSON wire body", func(t *testing.T) {
-		apiClient := &stubAdministrativeScopesAPIClient{
-			client: &api.ClientResponse{ID: 7, ClientIdentifier: "portal", Enabled: true},
-		}
-		rec := postSettings(t, apiClient, &stubHTTPHelper{}, url.Values{
-			"clientIdentifier":       {"portal"},
-			"enabled":                {"on"},
-			"allowRememberedBrowser": {"on"},
-		}, "")
+func TestHandleNewGet_DefaultsAllowRememberedBrowserChecked(t *testing.T) {
+	httpHelper := &stubHTTPHelper{}
+	req := handlertest.Request(http.MethodGet, "/admin/clients/new", handlertest.WithAccessToken())
 
-		require.Equal(t, http.StatusFound, rec.Code)
-		require.NotNil(t, apiClient.sentSettings)
-		raw, err := json.Marshal(apiClient.sentSettings)
-		require.NoError(t, err)
-		var decoded map[string]any
-		require.NoError(t, json.Unmarshal(raw, &decoded))
-		_, present := decoded["allowRememberedBrowser"]
-		assert.False(t, present, "console settings save must omit allowRememberedBrowser: %s", raw)
+	HandleNewGet(httpHelper).ServeHTTP(httptest.NewRecorder(), req)
+
+	require.NoError(t, httpHelper.err)
+	require.NotNil(t, httpHelper.bind)
+	assert.Equal(t, true, httpHelper.bind["authorizationCodeEnabled"])
+	assert.Equal(t, true, httpHelper.bind["allowRememberedBrowser"])
+}
+
+func TestHandleNewPost_AllowRememberedBrowser(t *testing.T) {
+	t.Run("wire JSON sends intentional true, false, or omits when presence marker is absent or invalid", func(t *testing.T) {
+		cases := []struct {
+			name        string
+			form        url.Values
+			query       string
+			wantPresent bool
+			wantVal     *bool
+		}{
+			{
+				name: "checked with presence marker sends true",
+				form: url.Values{
+					"clientIdentifier":              {"new-portal"},
+					"authorizationCodeEnabled":      {"on"},
+					"allowRememberedBrowserPresent": {"1"},
+					"allowRememberedBrowser":        {"on"},
+				},
+				wantPresent: true,
+				wantVal:     boolPtr(true),
+			},
+			{
+				name: "unchecked with presence marker sends explicit false",
+				form: url.Values{
+					"clientIdentifier":              {"new-portal"},
+					"authorizationCodeEnabled":      {"on"},
+					"allowRememberedBrowserPresent": {"1"},
+				},
+				wantPresent: true,
+				wantVal:     boolPtr(false),
+			},
+			{
+				name: "legacy submission without presence marker omits field",
+				form: url.Values{
+					"clientIdentifier":         {"new-portal"},
+					"authorizationCodeEnabled": {"on"},
+				},
+				wantPresent: false,
+			},
+			{
+				name: "legacy submission carrying raw checkbox without presence marker omits field",
+				form: url.Values{
+					"clientIdentifier":         {"new-portal"},
+					"authorizationCodeEnabled": {"on"},
+					"allowRememberedBrowser":   {"off"},
+				},
+				wantPresent: false,
+			},
+			{
+				name: "query-only presence and value are ignored and field is omitted",
+				form: url.Values{
+					"clientIdentifier":         {"new-portal"},
+					"authorizationCodeEnabled": {"on"},
+				},
+				query:       "allowRememberedBrowserPresent=1&allowRememberedBrowser=on",
+				wantPresent: false,
+			},
+			{
+				name: "body presence with query-only checkbox sends explicit false",
+				form: url.Values{
+					"clientIdentifier":              {"new-portal"},
+					"authorizationCodeEnabled":      {"on"},
+					"allowRememberedBrowserPresent": {"1"},
+				},
+				query:       "allowRememberedBrowser=on",
+				wantPresent: true,
+				wantVal:     boolPtr(false),
+			},
+			{
+				name: "malformed checkbox value with presence marker fails closed to false",
+				form: url.Values{
+					"clientIdentifier":              {"new-portal"},
+					"authorizationCodeEnabled":      {"on"},
+					"allowRememberedBrowserPresent": {"1"},
+					"allowRememberedBrowser":        {"true"},
+				},
+				wantPresent: true,
+				wantVal:     boolPtr(false),
+			},
+			{
+				name: "duplicate checkbox values with presence marker fail closed to false",
+				form: url.Values{
+					"clientIdentifier":              {"new-portal"},
+					"authorizationCodeEnabled":      {"on"},
+					"allowRememberedBrowserPresent": {"1"},
+					"allowRememberedBrowser":        {"on", "on"},
+				},
+				wantPresent: true,
+				wantVal:     boolPtr(false),
+			},
+			{
+				name: "malformed presence marker omits field",
+				form: url.Values{
+					"clientIdentifier":              {"new-portal"},
+					"authorizationCodeEnabled":      {"on"},
+					"allowRememberedBrowserPresent": {"0"},
+					"allowRememberedBrowser":        {"on"},
+				},
+				wantPresent: false,
+			},
+			{
+				name: "duplicate presence marker omits field",
+				form: url.Values{
+					"clientIdentifier":              {"new-portal"},
+					"authorizationCodeEnabled":      {"on"},
+					"allowRememberedBrowserPresent": {"1", "1"},
+				},
+				wantPresent: false,
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				target := "/admin/clients/new"
+				if tc.query != "" {
+					target += "?" + tc.query
+				}
+				apiClient := &stubCreateClientAPIClient{}
+				req := handlertest.Request(http.MethodPost, target,
+					handlertest.WithAccessToken(),
+					handlertest.WithForm(tc.form))
+				rec := httptest.NewRecorder()
+				HandleNewPost(&stubHTTPHelper{}, apiClient, nil, consoleBaseURL).ServeHTTP(rec, req)
+
+				require.Equal(t, http.StatusFound, rec.Code)
+				require.NotNil(t, apiClient.sent)
+				raw, err := json.Marshal(apiClient.sent)
+				require.NoError(t, err)
+				var decoded map[string]any
+				require.NoError(t, json.Unmarshal(raw, &decoded))
+				val, present := decoded["allowRememberedBrowser"]
+				assert.Equal(t, tc.wantPresent, present, "wire JSON: %s", raw)
+				if tc.wantPresent {
+					require.NotNil(t, tc.wantVal)
+					assert.Equal(t, *tc.wantVal, val, "wire JSON: %s", raw)
+				}
+			})
+		}
 	})
 
-	t.Run("client create omits allowRememberedBrowser from JSON wire body", func(t *testing.T) {
-		apiClient := &stubCreateClientAPIClient{}
-		req := handlertest.Request(http.MethodPost, "/admin/clients/new",
-			handlertest.WithAccessToken(),
-			handlertest.WithForm(url.Values{
-				"clientIdentifier":         {"new-portal"},
-				"authorizationCodeEnabled": {"on"},
-				"allowRememberedBrowser":   {"off"},
-			}))
-		rec := httptest.NewRecorder()
-		HandleNewPost(&stubHTTPHelper{}, apiClient, nil, consoleBaseURL).ServeHTTP(rec, req)
+	t.Run("refusal preserves submitted unchecked choice", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			form url.Values
+			err  error
+			want bool
+		}{
+			{
+				name: "blank identifier keeps unchecked",
+				form: url.Values{
+					"clientIdentifier":              {""},
+					"allowRememberedBrowserPresent": {"1"},
+				},
+				want: false,
+			},
+			{
+				name: "API refusal keeps unchecked",
+				form: url.Values{
+					"clientIdentifier":              {"bad id"},
+					"allowRememberedBrowserPresent": {"1"},
+				},
+				err:  &apiclient.APIError{Code: "validator.identifier.invalid_format", Message: "Invalid identifier format.", StatusCode: http.StatusBadRequest},
+				want: false,
+			},
+			{
+				name: "API refusal keeps checked",
+				form: url.Values{
+					"clientIdentifier":              {"bad id"},
+					"allowRememberedBrowserPresent": {"1"},
+					"allowRememberedBrowser":        {"on"},
+				},
+				err:  &apiclient.APIError{Code: "validator.identifier.invalid_format", Message: "Invalid identifier format.", StatusCode: http.StatusBadRequest},
+				want: true,
+			},
+			{
+				name: "legacy refusal without presence defaults checked",
+				form: url.Values{
+					"clientIdentifier": {""},
+				},
+				want: true,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				httpHelper := &stubHTTPHelper{}
+				apiClient := &stubCreateClientAPIClient{err: tc.err}
+				req := handlertest.Request(http.MethodPost, "/admin/clients/new",
+					handlertest.WithAccessToken(),
+					handlertest.WithForm(tc.form))
+				rec := httptest.NewRecorder()
+				HandleNewPost(httpHelper, apiClient, nil, consoleBaseURL).ServeHTTP(rec, req)
 
-		require.Equal(t, http.StatusFound, rec.Code)
-		require.NotNil(t, apiClient.sent)
-		raw, err := json.Marshal(apiClient.sent)
-		require.NoError(t, err)
-		var decoded map[string]any
-		require.NoError(t, json.Unmarshal(raw, &decoded))
-		_, present := decoded["allowRememberedBrowser"]
-		assert.False(t, present, "console client create must omit allowRememberedBrowser: %s", raw)
+				require.NoError(t, httpHelper.err)
+				require.NotNil(t, httpHelper.bind)
+				assert.Equal(t, tc.want, httpHelper.bind["allowRememberedBrowser"])
+			})
+		}
+	})
+}
+
+func TestHandleSettingsGet_BindsAllowRememberedBrowserAndGlobalSetting(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		client        *api.ClientResponse
+		globalEnabled bool
+	}{
+		{
+			name:          "ordinary participating client with global enabled",
+			client:        &api.ClientResponse{ID: 7, ClientIdentifier: "portal", Enabled: true, AuthorizationCodeEnabled: true, DefaultACRLevel: "urn:goiabada:level2_optional", AllowRememberedBrowser: true},
+			globalEnabled: true,
+		},
+		{
+			name:          "DCR non-participating client with global disabled",
+			client:        &api.ClientResponse{ID: 8, ClientIdentifier: "dcr_1234", Enabled: true, CreatedViaDCR: true, AuthorizationCodeEnabled: true, AllowRememberedBrowser: false},
+			globalEnabled: false,
+		},
+		{
+			name:          "system client with global enabled",
+			client:        &api.ClientResponse{ID: 1, ClientIdentifier: "admin-console-client", Enabled: true, IsSystemLevelClient: true, AuthorizationCodeEnabled: true, AllowRememberedBrowser: true},
+			globalEnabled: true,
+		},
+		{
+			name:          "client without authorization code flow",
+			client:        &api.ClientResponse{ID: 9, ClientIdentifier: "m2m", Enabled: true, AuthorizationCodeEnabled: false, AllowRememberedBrowser: true},
+			globalEnabled: true,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			httpHelper := &stubHTTPHelper{}
+			req := handlertest.Request(http.MethodGet, "/admin/clients/7/settings",
+				handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "7"))
+			apiClient := &stubAdministrativeScopesAPIClient{
+				client:         tc.client,
+				globalSettings: api.ClientGlobalSettingsResponse{RememberBrowserEnabled: tc.globalEnabled},
+			}
+
+			HandleSettingsGet(httpHelper, newTestSessionStore(), apiClient).ServeHTTP(httptest.NewRecorder(), req)
+
+			require.NoError(t, httpHelper.err)
+			require.NotNil(t, httpHelper.bind)
+			client := httpHelper.bind["client"].(ClientSettings)
+			stored := httpHelper.bind["storedClient"].(ClientSettings)
+			global := httpHelper.bind["global"].(api.ClientGlobalSettingsResponse)
+			assert.Equal(t, tc.client.AllowRememberedBrowser, client.AllowRememberedBrowser)
+			assert.Equal(t, tc.client.AllowRememberedBrowser, stored.AllowRememberedBrowser)
+			assert.Equal(t, tc.globalEnabled, global.RememberBrowserEnabled)
+		})
+	}
+}
+
+func TestHandleSettingsPost_AllowRememberedBrowser(t *testing.T) {
+	t.Run("wire JSON sends intentional true, false, or omits when presence marker is absent or invalid", func(t *testing.T) {
+		cases := []struct {
+			name        string
+			client      *api.ClientResponse
+			form        url.Values
+			query       string
+			wantPresent bool
+			wantVal     *bool
+		}{
+			{
+				name:   "checked with presence marker sends true",
+				client: &api.ClientResponse{ID: 7, ClientIdentifier: "portal", Enabled: true, AllowRememberedBrowser: false},
+				form: url.Values{
+					"clientIdentifier":              {"portal"},
+					"enabled":                       {"on"},
+					"allowRememberedBrowserPresent": {"1"},
+					"allowRememberedBrowser":        {"on"},
+				},
+				wantPresent: true,
+				wantVal:     boolPtr(true),
+			},
+			{
+				name:   "unchecked with presence marker sends explicit false",
+				client: &api.ClientResponse{ID: 7, ClientIdentifier: "portal", Enabled: true, AllowRememberedBrowser: true},
+				form: url.Values{
+					"clientIdentifier":              {"portal"},
+					"enabled":                       {"on"},
+					"allowRememberedBrowserPresent": {"1"},
+				},
+				wantPresent: true,
+				wantVal:     boolPtr(false),
+			},
+			{
+				name:   "DCR client can enable participation",
+				client: &api.ClientResponse{ID: 7, ClientIdentifier: "dcr_1234", Enabled: true, CreatedViaDCR: true, AllowRememberedBrowser: false},
+				form: url.Values{
+					"clientIdentifier":              {"dcr_1234"},
+					"enabled":                       {"on"},
+					"allowRememberedBrowserPresent": {"1"},
+					"allowRememberedBrowser":        {"on"},
+				},
+				wantPresent: true,
+				wantVal:     boolPtr(true),
+			},
+			{
+				name:   "system client can opt out",
+				client: &api.ClientResponse{ID: 1, ClientIdentifier: "admin-console-client", Enabled: true, IsSystemLevelClient: true, AdministrativeScopesAllowed: true, AllowRememberedBrowser: true},
+				form: url.Values{
+					"clientIdentifier":              {"admin-console-client"},
+					"allowRememberedBrowserPresent": {"1"},
+				},
+				wantPresent: true,
+				wantVal:     boolPtr(false),
+			},
+			{
+				name:   "non-auth-code client can save participation",
+				client: &api.ClientResponse{ID: 7, ClientIdentifier: "m2m", Enabled: true, AuthorizationCodeEnabled: false, AllowRememberedBrowser: true},
+				form: url.Values{
+					"clientIdentifier":              {"m2m"},
+					"enabled":                       {"on"},
+					"allowRememberedBrowserPresent": {"1"},
+				},
+				wantPresent: true,
+				wantVal:     boolPtr(false),
+			},
+			{
+				name:   "legacy submission without presence marker omits field to preserve stored choice",
+				client: &api.ClientResponse{ID: 7, ClientIdentifier: "portal", Enabled: true, AllowRememberedBrowser: true},
+				form: url.Values{
+					"clientIdentifier":       {"portal"},
+					"enabled":                {"on"},
+					"allowRememberedBrowser": {"on"},
+				},
+				wantPresent: false,
+			},
+			{
+				name:   "query-only presence and value are ignored and field is omitted",
+				client: &api.ClientResponse{ID: 7, ClientIdentifier: "portal", Enabled: true, AllowRememberedBrowser: false},
+				form: url.Values{
+					"clientIdentifier": {"portal"},
+					"enabled":          {"on"},
+				},
+				query:       "allowRememberedBrowserPresent=1&allowRememberedBrowser=on",
+				wantPresent: false,
+			},
+			{
+				name:   "body presence with query-only checkbox sends explicit false",
+				client: &api.ClientResponse{ID: 7, ClientIdentifier: "portal", Enabled: true, AllowRememberedBrowser: true},
+				form: url.Values{
+					"clientIdentifier":              {"portal"},
+					"enabled":                       {"on"},
+					"allowRememberedBrowserPresent": {"1"},
+				},
+				query:       "allowRememberedBrowser=on",
+				wantPresent: true,
+				wantVal:     boolPtr(false),
+			},
+			{
+				name:   "malformed checkbox value with presence marker fails closed to false",
+				client: &api.ClientResponse{ID: 7, ClientIdentifier: "portal", Enabled: true, AllowRememberedBrowser: true},
+				form: url.Values{
+					"clientIdentifier":              {"portal"},
+					"enabled":                       {"on"},
+					"allowRememberedBrowserPresent": {"1"},
+					"allowRememberedBrowser":        {"true"},
+				},
+				wantPresent: true,
+				wantVal:     boolPtr(false),
+			},
+			{
+				name:   "duplicate checkbox values with presence marker fail closed to false",
+				client: &api.ClientResponse{ID: 7, ClientIdentifier: "portal", Enabled: true, AllowRememberedBrowser: true},
+				form: url.Values{
+					"clientIdentifier":              {"portal"},
+					"enabled":                       {"on"},
+					"allowRememberedBrowserPresent": {"1"},
+					"allowRememberedBrowser":        {"on", "off"},
+				},
+				wantPresent: true,
+				wantVal:     boolPtr(false),
+			},
+			{
+				name:   "malformed or duplicate presence marker omits field",
+				client: &api.ClientResponse{ID: 7, ClientIdentifier: "portal", Enabled: true, AllowRememberedBrowser: true},
+				form: url.Values{
+					"clientIdentifier":              {"portal"},
+					"enabled":                       {"on"},
+					"allowRememberedBrowserPresent": {"1", "1"},
+				},
+				wantPresent: false,
+			},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				apiClient := &stubAdministrativeScopesAPIClient{client: tc.client}
+				rec := postSettings(t, apiClient, &stubHTTPHelper{}, tc.form, tc.query)
+
+				require.Equal(t, http.StatusFound, rec.Code)
+				require.NotNil(t, apiClient.sentSettings)
+				raw, err := json.Marshal(apiClient.sentSettings)
+				require.NoError(t, err)
+				var decoded map[string]any
+				require.NoError(t, json.Unmarshal(raw, &decoded))
+				val, present := decoded["allowRememberedBrowser"]
+				assert.Equal(t, tc.wantPresent, present, "wire JSON: %s", raw)
+				if tc.wantPresent {
+					require.NotNil(t, tc.wantVal)
+					assert.Equal(t, *tc.wantVal, val, "wire JSON: %s", raw)
+				}
+			})
+		}
+	})
+
+	t.Run("refused settings save keeps pending choice in client and stored choice in storedClient", func(t *testing.T) {
+		apiClient := &stubAdministrativeScopesAPIClient{
+			client:         &api.ClientResponse{ID: 7, ClientIdentifier: "portal", Enabled: true, AllowRememberedBrowser: true},
+			globalSettings: api.ClientGlobalSettingsResponse{RememberBrowserEnabled: true},
+			settingsErr:    &apiclient.APIError{Code: "handler.client.website_url_invalid", Message: "Invalid website URL.", StatusCode: http.StatusBadRequest},
+		}
+		httpHelper := &stubHTTPHelper{}
+
+		postSettings(t, apiClient, httpHelper, url.Values{
+			"clientIdentifier":              {"portal"},
+			"enabled":                       {"on"},
+			"websiteUrl":                    {"not-a-url"},
+			"allowRememberedBrowserPresent": {"1"},
+		}, "")
+
+		require.NoError(t, httpHelper.err)
+		require.NotNil(t, httpHelper.bind)
+		assert.False(t, httpHelper.bind["client"].(ClientSettings).AllowRememberedBrowser, "pending unchecked choice is kept")
+		assert.True(t, httpHelper.bind["storedClient"].(ClientSettings).AllowRememberedBrowser, "storedClient keeps saved choice")
+		assert.True(t, httpHelper.bind["global"].(api.ClientGlobalSettingsResponse).RememberBrowserEnabled)
+	})
+
+	t.Run("partial-save redraw binds newly saved allowRememberedBrowser and global settings", func(t *testing.T) {
+		apiClient := &stubAdministrativeScopesAPIClient{
+			client:         &api.ClientResponse{ID: 7, ClientIdentifier: "portal", Enabled: true, AllowRememberedBrowser: true},
+			updated:        &api.ClientResponse{ID: 7, ClientIdentifier: "portal", Enabled: true, AllowRememberedBrowser: false},
+			globalSettings: api.ClientGlobalSettingsResponse{RememberBrowserEnabled: true},
+			updateErr:      &apiclient.APIError{Code: "VALIDATION_ERROR", Message: "Only authserver:manage may switch this.", StatusCode: http.StatusBadRequest},
+		}
+		httpHelper := &stubHTTPHelper{}
+
+		postSettings(t, apiClient, httpHelper, url.Values{
+			"clientIdentifier":              {"portal"},
+			"enabled":                       {"on"},
+			"allowRememberedBrowserPresent": {"1"},
+			"administrativeScopesAllowed":   {"on"},
+		}, "")
+
+		require.NoError(t, httpHelper.err)
+		require.NotNil(t, httpHelper.bind)
+		assert.Equal(t, true, httpHelper.bind["savedSuccessfully"])
+		assert.False(t, httpHelper.bind["client"].(ClientSettings).AllowRememberedBrowser)
+		assert.False(t, httpHelper.bind["storedClient"].(ClientSettings).AllowRememberedBrowser)
+		assert.True(t, httpHelper.bind["global"].(api.ClientGlobalSettingsResponse).RememberBrowserEnabled)
 	})
 }

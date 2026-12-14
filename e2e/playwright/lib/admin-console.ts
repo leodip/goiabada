@@ -146,6 +146,7 @@ export interface NewClient {
   identifier: string;
   authorizationCode?: boolean;
   clientCredentials?: boolean;
+  allowRememberedBrowser?: boolean;
   displayName?: string;
 }
 
@@ -156,6 +157,9 @@ export async function submitNewClient(page: Page, client: NewClient) {
   if (client.displayName) await page.locator('input[name="displayName"]').fill(client.displayName);
   await page.locator('input[name="authorizationCodeEnabled"]').setChecked(client.authorizationCode ?? true);
   await page.locator('input[name="clientCredentialsEnabled"]').setChecked(client.clientCredentials ?? false);
+  if (client.allowRememberedBrowser !== undefined) {
+    await page.locator('input[name="allowRememberedBrowser"]').setChecked(client.allowRememberedBrowser);
+  }
   await page.locator("#btnCreate").click();
 }
 

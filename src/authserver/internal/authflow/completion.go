@@ -384,8 +384,7 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 
 	// Atomically consume any single-use pending remembered-browser opt-in or provisional skip
 	// before binding so only one concurrent completion can win, bind, and advance or fall back
-	// (#1172 decision 4). Even when the composition gate is closed, pending work is still consumed
-	// and never creates an entry or grants a skip (#1172 decision 1).
+	// (#1172 decision 4).
 	var (
 		pendingOptIn *usersession.RememberedBrowserOptIn
 		pendingSkip  *usersession.RememberedBrowserSkip
@@ -405,7 +404,7 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 		authContext.ApplyConsumedRememberedBrowserWork(consumed)
 		switch consumed.Kind {
 		case ceremony.RememberBrowserWorkOptIn:
-			if o.rememberBrowser.Enabled() && settings != nil && consumed.OptIn != nil {
+			if settings != nil && consumed.OptIn != nil {
 				pendingOptIn = o.prepareRememberedBrowserOptIn(ctx, browser, settings, authContext, consumed.OptIn)
 			}
 		case ceremony.RememberBrowserWorkSkip:
@@ -947,15 +946,15 @@ func (o *Completion) prepareRememberedBrowserOptIn(ctx context.Context, browser 
 }
 
 // prepareRememberedBrowserSkip builds the pre-transaction skip bundle for a consumed single-use
-// provisional skip, verifying the composition gate, opaque skip reference, freshly presented
+// provisional skip, verifying the opaque skip reference, freshly presented
 // __Host-authserver_remembered cookie, and PurposeNewSkip policy before entering session binding
-// (#1169 decision 6, #1172 decisions 1, 4 and 5). Any refusal returns nil so the caller falls back
+// (#1169 decision 6, #1172 decisions 4 and 5). Any refusal returns nil so the caller falls back
 // to ordinary factor selection without modifying any session.
 func (o *Completion) prepareRememberedBrowserSkip(settings *record.Settings, client *record.Client,
 	authContext *ceremony.AuthContext, user *record.User, consumed *ceremony.RememberBrowserSkip,
 	browser completionBrowser, now time.Time) *usersession.RememberedBrowserSkip {
 
-	if !o.rememberBrowser.Enabled() || settings == nil || client == nil || user == nil ||
+	if settings == nil || client == nil || user == nil ||
 		consumed == nil || !consumed.ValidForContext(authContext) {
 		return nil
 	}

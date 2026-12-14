@@ -16,7 +16,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
 	"github.com/leodip/goiabada/authserver/internal/record"
-	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
@@ -105,10 +104,17 @@ func createClientScopedLegalDocument(t *testing.T, clientID int64) *record.Legal
 func (f *httpsAuthServerFixture) optInRememberedBrowserOverHTTPS(browser *http.Client, client *record.Client,
 	clientSecret, redirectURI string, user *record.User, password, otpSecret, stayAnswer string) (idToken string, cookie *http.Cookie) {
 	f.t.Helper()
+	return f.optInRememberedBrowserOverHTTPSWithScope(browser, client, clientSecret, redirectURI, "openid profile",
+		user, password, otpSecret, stayAnswer)
+}
+
+func (f *httpsAuthServerFixture) optInRememberedBrowserOverHTTPSWithScope(browser *http.Client, client *record.Client,
+	clientSecret, redirectURI, scope string, user *record.User, password, otpSecret, stayAnswer string) (idToken string, cookie *http.Cookie) {
+	f.t.Helper()
 
 	codeVerifier := testCodeVerifier + "-optin-" + fake.LetterN(10)
 	authResp := f.loadPageRaw(browser, f.authorizeURL(
-		client, redirectURI, "openid profile", oauth.GeneratePKCECodeChallenge(codeVerifier), fake.LetterN(8), fake.LetterN(8)))
+		client, redirectURI, scope, oauth.GeneratePKCECodeChallenge(codeVerifier), fake.LetterN(8), fake.LetterN(8)))
 	level1Loc := assertRedirect(f.t, authResp, "/auth/level1")
 	_ = authResp.Body.Close()
 
@@ -158,9 +164,22 @@ func (f *httpsAuthServerFixture) optInRememberedBrowserOverHTTPS(browser *http.C
 		resp = f.loadPageRaw(browser, completedLoc)
 	}
 
-	issueLoc := assertRedirect(f.t, resp, "/auth/issue")
-	cookie = assertRememberedCookieWireAttributes(f.t, resp, 30*24*3600-60, 30*24*3600)
-	_ = resp.Body.Close()
+	var issueLoc string
+	if resp.StatusCode == http.StatusFound && strings.HasPrefix(resp.Header.Get("Location"), f.baseURL+"/auth/consent") {
+		consentLoc := assertRedirect(f.t, resp, "/auth/consent")
+		cookie = assertRememberedCookieWireAttributes(f.t, resp, 30*24*3600-60, 30*24*3600)
+		_ = resp.Body.Close()
+		consentPage := f.loadPageRaw(browser, consentLoc)
+		require.Equal(f.t, http.StatusOK, consentPage.StatusCode)
+		consentResp := f.submitConsentAll(browser, consentLoc, consentPage)
+		_ = consentPage.Body.Close()
+		issueLoc = assertRedirect(f.t, consentResp, "/auth/issue")
+		_ = consentResp.Body.Close()
+	} else {
+		issueLoc = assertRedirect(f.t, resp, "/auth/issue")
+		cookie = assertRememberedCookieWireAttributes(f.t, resp, 30*24*3600-60, 30*24*3600)
+		_ = resp.Body.Close()
+	}
 
 	issueResp := f.loadPage(browser, issueLoc)
 	codeVal, _ := getCodeAndStateFromURL(f.t, issueResp)
@@ -186,7 +205,7 @@ func (f *httpsAuthServerFixture) optInRememberedBrowserOverHTTPS(browser *http.C
 //     bind decline and clean fallback to /auth/level2 -> /auth/otp keeping password and Stay answer;
 //   - retained cookie after remote forget causes subsequent password return to take ordinary OTP
 //     without clearing the cookie;
-//   - closed gate ignores an active remembered-browser cookie on password return (#1172 decisions
+//   - a nonparticipating client ignores an active remembered-browser cookie on password return (#1172 decisions
 //     1, 3, 4, 5, 8 and 9).
 func TestRememberBrowser_HTTPSSkipAfterFreshPassword(t *testing.T) {
 	requireDatabaseAuditLogs(t)
@@ -198,7 +217,7 @@ func TestRememberBrowser_HTTPSSkipAfterFreshPassword(t *testing.T) {
 	})
 
 	t.Run("opt-in, sign-out, cross-site parked POST password return through Stay, legal and consent skips OTP", func(t *testing.T) {
-		fx := newHTTPSAuthServerFixture(t, rememberbrowser.EnabledGate())
+		fx := newHTTPSAuthServerFixture(t)
 		client1, client1Secret, redirectURI1 := createIsolatedOptionalClient(t, true)
 		client2, client2Secret, redirectURI2 := createIsolatedOptionalClient(t, true)
 		client2.ConsentRequired = true
@@ -403,7 +422,7 @@ func TestRememberBrowser_HTTPSSkipAfterFreshPassword(t *testing.T) {
 	})
 
 	t.Run("remote revocation before bind falls back to OTP keeping password and Stay answer, and retained cookie stays refused", func(t *testing.T) {
-		fx := newHTTPSAuthServerFixture(t, rememberbrowser.EnabledGate())
+		fx := newHTTPSAuthServerFixture(t)
 		client, clientSecret, redirectURI := createIsolatedOptionalClient(t, true)
 		user, password, otpSecret := createIsolatedOTPEnrolledUser(t)
 		browser := fx.newBrowser()
@@ -535,16 +554,16 @@ func TestRememberBrowser_HTTPSSkipAfterFreshPassword(t *testing.T) {
 		_ = resp.Body.Close()
 	})
 
-	t.Run("closed gate ignores an active remembered-browser cookie on password return", func(t *testing.T) {
-		client, _, redirectURI := createIsolatedOptionalClient(t, true)
+	t.Run("nonparticipating client ignores an active remembered-browser cookie on password return", func(t *testing.T) {
+		client, _, redirectURI := createIsolatedOptionalClient(t, false)
 		user, password, _ := createIsolatedOTPEnrolledUser(t)
 
-		// Seed an active remembered-browser entry and place its cookie on the closed-gate fixture.
+		// Seed an active remembered-browser entry and place its cookie on the HTTPS fixture.
 		_, rawSecret := seedRememberedEntryForHTTPS(t, user, time.Now().UTC().Truncate(time.Microsecond))
 
-		fxClosed := newHTTPSAuthServerFixture(t, rememberbrowser.ClosedGate())
-		browser := fxClosed.newBrowser()
-		parsedBase, err := url.Parse(fxClosed.baseURL)
+		fx := newHTTPSAuthServerFixture(t)
+		browser := fx.newBrowser()
+		parsedBase, err := url.Parse(fx.baseURL)
 		require.NoError(t, err)
 		browser.Jar.SetCookies(parsedBase, []*http.Cookie{{
 			Name:     "__Host-authserver_remembered",
@@ -555,22 +574,22 @@ func TestRememberBrowser_HTTPSSkipAfterFreshPassword(t *testing.T) {
 			SameSite: http.SameSiteLaxMode,
 		}})
 
-		authResp := fxClosed.loadPageRaw(browser, fxClosed.authorizeURL(
-			client, redirectURI.URI, "openid", oauth.GeneratePKCECodeChallenge(testCodeVerifier+"-closed-skip"), fake.LetterN(8), fake.LetterN(8)))
+		authResp := fx.loadPageRaw(browser, fx.authorizeURL(
+			client, redirectURI.URI, "openid", oauth.GeneratePKCECodeChallenge(testCodeVerifier+"-disallowed-skip"), fake.LetterN(8), fake.LetterN(8)))
 		level1Loc := assertRedirect(t, authResp, "/auth/level1")
 		_ = authResp.Body.Close()
-		resp := fxClosed.loadPage(browser, level1Loc)
+		resp := fx.loadPage(browser, level1Loc)
 		pwdLoc := assertRedirect(t, resp, "/auth/pwd")
 		_ = resp.Body.Close()
-		pwdPage := fxClosed.loadPage(browser, pwdLoc)
-		resp = fxClosed.submitPassword(browser, pwdLoc, pwdPage, user.Email, password)
+		pwdPage := fx.loadPage(browser, pwdLoc)
+		resp = fx.submitPassword(browser, pwdLoc, pwdPage, user.Email, password)
 		_ = pwdPage.Body.Close()
 		level1DoneLoc := assertRedirect(t, resp, "/auth/level1completed")
 		_ = resp.Body.Close()
-		resp = fxClosed.loadPage(browser, level1DoneLoc)
+		resp = fx.loadPage(browser, level1DoneLoc)
 		level2Loc := assertRedirect(t, resp, "/auth/level2")
 		_ = resp.Body.Close()
-		resp = fxClosed.loadPageRaw(browser, level2Loc)
+		resp = fx.loadPageRaw(browser, level2Loc)
 		assertRedirect(t, resp, "/auth/otp")
 		_ = resp.Body.Close()
 	})

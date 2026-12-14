@@ -163,7 +163,7 @@ func TestHandleAuthLevel2Get_RememberBrowserSkipSelection(t *testing.T) {
 		assert.Contains(t, rr.Header().Get("Location"), "/auth/level1")
 	})
 
-	t.Run("closed gate ignores valid cookie and routes to /auth/otp without querying remembered_browsers", func(t *testing.T) {
+	t.Run("plain HTTP ignores valid cookie and routes to /auth/otp without querying remembered_browsers", func(t *testing.T) {
 		t.Parallel()
 		user, _ := newEnrolledOTPUserForRememberBrowser(t)
 		ac := newLevel2ParticipatingAuthContext(now, user, 30)
@@ -183,14 +183,14 @@ func TestHandleAuthLevel2Get_RememberBrowserSkipSelection(t *testing.T) {
 			return got.AuthState == ceremony.AuthStateLevel2OTP && got.RememberBrowserSkip == nil
 		})).Return(nil).Once()
 
-		closedHTTPS := rememberbrowser.ClosedSignInPolicy(true)
+		httpPolicy := rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))
 		handler := buildAuthLevel2Get(authLevel2GetDeps{
 			pageRenderer:       renderer,
 			ceremonyStore:      store,
 			userSessionManager: sessions,
 			database:           db,
 			auditLogger:        auditLog,
-			rememberBrowser:    &closedHTTPS,
+			rememberBrowser:    &httpPolicy,
 			now:                func() time.Time { return now },
 		})
 

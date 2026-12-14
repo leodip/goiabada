@@ -47,7 +47,7 @@ Sign in with the password the administrator had, and change it under **Account**
 
 ## The last administrator can't sign in
 
-The auth server never lets a change leave no enabled user holding `authserver:manage`: it refuses it with `LAST_ADMINISTRATOR`. That keeps the permission alive, but not a person able to use it. A user who set up two-factor authentication is always asked for a code when signing in to the admin console.
+The auth server never lets a change leave no enabled user holding `authserver:manage`: it refuses it with `LAST_ADMINISTRATOR`. That keeps the permission alive, but not a person able to use it. On a client that requires two-factor authentication—or without an active remembered browser—a user who set up two-factor authentication is asked for a code when signing in to the admin console, and sensitive administrative and account changes always require a non-skipped sign-in.
 
 **An administrator who lost their authenticator signs in with a recovery code**, even if only one unused code remains, through **Use a recovery code instead** on the page that asks for the code. One recovery code is enough to pass step-up, turn two-factor authentication off under **Account**, **Two-factor authentication** with their password, and set up a replacement authenticator with ten new codes. Wrong recovery codes share the 5-wrong-codes-in-15-minutes limit, and an accepted code stays spent even if they leave before removing the old authenticator. See [Recovery codes](/guides/require-two-factor-authentication/#recovery-codes).
 
@@ -63,7 +63,7 @@ An authenticator that refuses every code, the right one included, was disabled a
 
 ### Recover the user with the auth server
 
-When none of these is left, the auth server's `recover` subcommand restores sign-in for one named user. It needs the auth server's database credentials, so you run it where the auth server runs: on its host, in its Compose service or in its pod. It does only what its flags ask. When you name a user with `--email`, it ends all of that user's sessions and revokes their refresh tokens. When audit logging is enabled, the [audit log](/concepts/audit-log/) records each change with the command as the actor.
+When none of these is left, the auth server's `recover` subcommand restores sign-in for one named user. It needs the auth server's database credentials, so you run it where the auth server runs: on its host, in its Compose service or in its pod. It does only what its flags ask. When you name a user with `--email`, it ends all of that user's sessions, removes their remembered browsers and revokes their refresh tokens. When audit logging is enabled, the [audit log](/concepts/audit-log/) records each change with the command as the actor.
 
 | Flag | What it does |
 |---|---|

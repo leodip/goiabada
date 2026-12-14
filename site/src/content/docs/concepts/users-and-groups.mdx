@@ -68,7 +68,7 @@ Removing a role or group from **New users** doesn't take it away from users who 
 
 ## Enabled and disabled
 
-A disabled user can't sign in. Turning off **Enabled** on the **Details** tab also ends every session the user has and revokes their refresh tokens, so no client can get a new token for them, and [tells the apps that knew them](/concepts/ending-sessions/#telling-the-apps-that-knew-the-user). Turning it back on lets them sign in again, and gives back nothing that was revoked.
+A disabled user can't sign in. Turning off **Enabled** on the **Details** tab also ends every session the user has, removes their remembered browsers and revokes their refresh tokens, so no client can get a new token for them, and [tells the apps that knew them](/concepts/ending-sessions/#telling-the-apps-that-knew-the-user). Turning it back on lets them sign in again, and gives back nothing that was revoked.
 
 To remove a user for good, delete them: see [Deleting users](#deleting-users).
 
@@ -126,7 +126,7 @@ An entry an administrator made about the person says an administrator did it, wi
 
 Each download is recorded in the audit log as `exported_user_data`, under the user and under you.
 
-People can also download the same file themselves, with **Download my data** under **Your data** in the admin console's **Account** pages. If they signed in more than five minutes ago, or without completing two-factor authentication while it's on, they may be asked to sign in again with the same account first. See [Authentication](/reference/api/authentication/#a-recent-sign-in). Their own download is recorded as `exported_own_user_data`.
+People can also download the same file themselves, with **Download my data** under **Your data** in the admin console's **Account** pages. If they signed in more than five minutes ago, without completing two-factor authentication while it's on, or on a remembered-browser sign-in, they may be asked to sign in again with the same account first. See [Authentication](/reference/api/authentication/#a-recent-sign-in). Their own download is recorded as `exported_own_user_data`.
 
 The file doesn't hold:
 
@@ -141,7 +141,7 @@ Scripts get the same file from `GET /api/v1/admin/users/{id}/export`, with a tok
 
 Every password set here, by you or by the user, must meet the [password policy](/concepts/password-policy/), which the page shows under the field.
 
-**New password** on the **Authentication** tab gives the user a new password. It signs them out of every session and revokes their refresh tokens. A password the user changes themselves does the same, except for the session they change it from. See [credential changes](/concepts/ending-sessions/#credential-changes). Either way, the user is emailed about the change, while **Send email** is on and their address is verified: see [emails about account changes](/reference/security/#emails-about-account-changes).
+**New password** on the **Authentication** tab gives the user a new password. It signs them out of every session, removes their remembered browsers and revokes their refresh tokens. A password the user changes themselves does the same, except for the session they change it from. See [credential changes](/concepts/ending-sessions/#credential-changes). Either way, the user is emailed about the change, while **Send email** is on and their address is verified: see [emails about account changes](/reference/security/#emails-about-account-changes).
 
 A user who forgot their password can ask for a reset link from the sign-in page: see [Password recovery](/concepts/password-recovery/). The link you email a new user to set up their password is the same kind of link.
 

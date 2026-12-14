@@ -613,7 +613,7 @@ func (o *OTPSubmission) runCode(ctx context.Context, browser otpSubmissionBrowse
 	// RememberBrowserOffer (#1172 decision 3). Only verified, already-enrolled TOTP with an exact
 	// matching body choice and current saved offer can record pending opt-in work; any refusal or
 	// client lookup failure leaves the genuine OTP sign-in intact (#1172 decisions 2, 3 and 5).
-	if !enrolled && o.rememberBrowser.Enabled() && parseRememberBrowserOptInSubmission(authContext, submitted) {
+	if !enrolled && parseRememberBrowserOptInSubmission(authContext, submitted) {
 		pendingOptIn = o.evaluateRememberBrowserOptIn(ctx, settings, authContext, user, otpVerifiedAt)
 	}
 

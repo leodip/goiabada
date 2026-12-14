@@ -17,9 +17,10 @@ import (
 var (
 	// ErrRememberedBrowserReuseDeclined is returned by BindUserSessionWithReuse when the user and
 	// session remain valid and current, but locked remembered-browser optional reuse is denied
-	// (closed gate, strict client, policy disabled or shortened, entry forgotten/expired/mismatched,
-	// missing cookie, moved OTP configuration generation, locked authenticator, or invalid adopted
-	// snapshot). No session or remembered-browser writes commit (#1172 decision 6).
+	// (strict client, policy disabled or shortened, insecure transport, entry
+	// forgotten/expired/mismatched, missing cookie, moved OTP configuration generation, locked
+	// authenticator, or invalid adopted snapshot). No session or remembered-browser writes commit
+	// (#1172 decision 6).
 	ErrRememberedBrowserReuseDeclined = errors.New("remembered-browser optional reuse declined under lock")
 
 	// ErrRememberedBrowserUserDisabled is returned by BindUserSessionWithReuse when the locked
@@ -58,7 +59,7 @@ func confirmRememberedBrowserReuseTx(tx *sql.Tx, locks rememberedbrowser.Acquire
 	lockedEntry rememberedbrowser.LockedEntry, userID int64, userSession *record.UserSession,
 	reuse *RememberedBrowserReuse, now time.Time) (bool, error) {
 
-	if !reuse.active() || !reuse.Policy.Enabled() {
+	if !reuse.active() {
 		return false, nil
 	}
 	user := locks.User(userID)

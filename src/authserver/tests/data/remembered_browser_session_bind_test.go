@@ -23,7 +23,7 @@ import (
 func timePtr(t time.Time) *time.Time { return &t }
 
 func enabledSignInPolicyForDataTest() rememberbrowser.SignInPolicy {
-	return rememberbrowser.NewSignInPolicy(rememberbrowser.EnabledGate(), rememberbrowser.DefaultTrustedInputs(true))
+	return rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(true))
 }
 
 func createEligibleAuthCodeRememberedBrowserClient(t *testing.T, allowed bool) *record.Client {

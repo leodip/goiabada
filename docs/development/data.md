@@ -618,15 +618,14 @@ single-version endpoint (`HandleLegalDocumentVersionGet`) — load it through
 
 ## Remembered browsers
 
-Remembered-browser sign-in opt-in, skip, and reuse stay gated behind `rememberbrowser.Gate`
-(closed in every normal build until #1173 lifts it; #1172 decision 1), while management APIs,
-console management UI, policy transitions, personal-data downloads, and user-wide revocation purges
-are active (#1169 decisions 1, 3 and 7, #1170). Migration
+Remembered-browser sign-in opt-in, skip, and reuse, along with management APIs, console management
+UI, policy transitions, personal-data downloads, and user-wide revocation purges, are all active
+over HTTPS (#1169 decisions 1, 3 and 7, #1170, #1173 decision 1). Migration
 `000111` adds `remembered_browsers` and the nullable `user_sessions.remembered_browser_management_id`
 column on all four engines with a paired `.down.sql` that removes only the table and column while
-preserving existing `user_sessions` rows. Version `000110` is reserved for #1168's policy
-migration: never deploy `000111` without `000110`, because a database already at `000111` skips an
-earlier migration added afterwards.
+preserving existing `user_sessions` rows. Version `000110` holds #1168's policy migration: never
+deploy `000111` without `000110`, because a database already at `000111` skips an earlier migration
+added afterwards.
 
 - **Table shape and cascade:** `remembered_browsers` holds a numeric primary key (`id`), an owning
   `user_id` foreign key with `ON DELETE CASCADE`, a globally unique `secret_hash` (64 lowercase

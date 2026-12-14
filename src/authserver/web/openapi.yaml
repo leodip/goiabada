@@ -5471,7 +5471,9 @@ paths:
         Create a new OAuth2/OIDC client.
 
         `allowRememberedBrowser` is optional and defaults to `true` when omitted or null; send
-        `false` to opt the client out.
+        `false` to opt the client out. The stored preference applies to eligible optional
+        (`urn:goiabada:level2_optional`) authorization-code sign-ins over HTTPS while the client is
+        enabled and the deployment's remembered-browser switch is on.
 
         A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
         401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
@@ -5555,7 +5557,8 @@ paths:
         saved. Redirect URIs, sign-out redirect URIs, and web origins are read separately and may
         reflect later changes. Two overlapping saves to the same general settings field leave the
         last write committed. Omitting `allowRememberedBrowser` or sending null preserves the
-        stored value.
+        stored value; turning it off prevents remembered-browser skips on this client without
+        deleting stored remembered browsers or ending sessions.
 
         A nonblank `defaultAcrLevel` requires the authorization code flow to be enabled on the
         client when this save writes. If the flow is off — including when another save turned it off
@@ -7601,8 +7604,9 @@ paths:
       tags: [Settings]
       summary: Get remembered-browser settings
       description: |
-        Get the saved remembered-browser policy: the deployment switch and the configured maximum
-        lifetime in whole days. Saving this policy leaves sign-in prompts unchanged.
+        Get the deployment's remembered-browser policy: the deployment switch (`enabled`, true on a
+        fresh deployment) and the maximum lifetime in whole 24-hour days (`lifetimeDays`, 1 to 90,
+        30 on a fresh deployment).
 
         Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
         `authserver:manage`, or `authserver:read-settings`.
@@ -7624,10 +7628,19 @@ paths:
       tags: [Settings]
       summary: Update remembered-browser settings
       description: |
-        Replace the saved remembered-browser policy. Saving this policy leaves sign-in prompts
-        unchanged. Both `enabled` and `lifetimeDays` are required. A request without either field,
-        with either field `null`, or with `lifetimeDays` outside 1 to 90 inclusive (even when
-        `enabled` is `false`) is refused with `400`.
+        Replace the deployment's remembered-browser policy. Both `enabled` and `lifetimeDays` are
+        required: a request without either field, with either field `null`, or with `lifetimeDays`
+        outside 1 to 90 inclusive (even when `enabled` is `false`) is refused with `400`.
+
+        Disabling (`enabled: false`) atomically and permanently deletes all stored remembered
+        browsers across the deployment (recording `remembered_browser_forgotten` with reason
+        `policy_disabled` when rows are removed). Shortening `lifetimeDays` while enabled
+        atomically and permanently caps each stored entry's expiry at the earlier of its current
+        expiry and its creation time plus the new number of 24-hour days, which can expire entries
+        immediately (recording `remembered_browser_expiry_shortened` with reason
+        `policy_shortened` when rows are capped). Neither transition rewrites client preferences,
+        ends active sessions, or revokes grants. Re-enabling or increasing `lifetimeDays` never
+        restores deleted entries or extends earlier deadlines.
 
         A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
         401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
@@ -13333,10 +13346,16 @@ components:
             "default" follows the global setting of the same name.
         defaultAcrLevel:
           type: string
+          description: >-
+            Minimum authentication level (`urn:goiabada:level1`, `urn:goiabada:level2_optional`, or
+            `urn:goiabada:level2_mandatory`). `urn:goiabada:level2_optional` alone does not prove a
+            second factor was entered; choose `urn:goiabada:level2_mandatory` to require two-factor
+            authentication.
         allowRememberedBrowser:
           type: boolean
           description: >-
-            The client's stored participation choice in the deployment's remembered-browser policy.
+            Whether this client participates in the deployment's remembered-browser policy for
+            eligible optional (`urn:goiabada:level2_optional`) authorization-code sign-ins over HTTPS.
             Clients created through the Admin API default to true unless opted out at creation;
             clients created through dynamic client registration start at false. Changing the global
             remembered-browser switch does not change this stored choice.
@@ -13648,13 +13667,21 @@ components:
           description: When true, the client website URL is displayed on sign-in and consent screens
         defaultAcrLevel:
           type: string
+          description: >-
+            Optional minimum authentication level (`urn:goiabada:level1`,
+            `urn:goiabada:level2_optional`, or `urn:goiabada:level2_mandatory`). Requires the
+            authorization code flow to be enabled when nonblank; omit or leave blank to keep the
+            stored level. Choose `urn:goiabada:level2_mandatory` to require two-factor
+            authentication.
         allowRememberedBrowser:
           type: boolean
           nullable: true
           description: >-
             Optional. Whether this client allows remembered browsers. Omitting the field or sending
             null keeps the stored value. Can be updated regardless of client type, enabled flows,
-            default ACR level, or the global remembered-browser switch.
+            default ACR level, or the global remembered-browser switch; turning it off prevents
+            remembered-browser skips on this client without deleting stored entries or ending
+            sessions.
 
     UpdateClientAuthenticationRequest:
       type: object
@@ -14537,10 +14564,10 @@ components:
       properties:
         enabled:
           type: boolean
-          description: Saved deployment switch for the remembered-browser policy.
+          description: Whether remembering a browser is enabled globally for the deployment.
         lifetimeDays:
           type: integer
-          description: Configured maximum remembered-browser lifetime, from 1 to 90 whole days.
+          description: Maximum remembered-browser lifetime in whole 24-hour days, from 1 to 90.
           minimum: 1
           maximum: 90
       required:
@@ -14552,12 +14579,16 @@ components:
       properties:
         enabled:
           type: boolean
-          description: Saved deployment switch for the remembered-browser policy.
+          description: >-
+            Whether remembering a browser is enabled globally for the deployment. Switching to false
+            permanently deletes all stored remembered browsers without changing client preferences,
+            sessions, or grants.
         lifetimeDays:
           type: integer
           description: >-
-            Configured maximum remembered-browser lifetime, from 1 to 90 whole days. Validated even
-            when `enabled` is `false`.
+            Maximum remembered-browser lifetime in whole 24-hour days, from 1 to 90. Validated even
+            when `enabled` is `false`. Shortening while enabled permanently caps existing entries at
+            the earlier of their current expiry and creation plus the new number of 24-hour days.
           minimum: 1
           maximum: 90
       required:

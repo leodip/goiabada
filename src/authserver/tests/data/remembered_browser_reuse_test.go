@@ -230,10 +230,10 @@ func TestRememberedBrowser_SessionReuse_Serial(t *testing.T) {
 			assertUnchanged(t, sess.ID)
 		})
 
-		t.Run("closed gate declines without writing", func(t *testing.T) {
+		t.Run("plain HTTP policy declines without writing", func(t *testing.T) {
 			_, settings, client, _, secret, sess := setup(t)
 			auth, reuse := buildMarkedReuseInputs(t, client, sess, settings, secret, true)
-			reuse.Policy = rememberbrowser.ClosedSignInPolicy(true)
+			reuse.Policy = rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))
 
 			bumped, err := usersession.NewManager(database).WithNow(func() time.Time { return now }).
 				BindUserSessionWithReuse(ctx, sess.SessionIdentifier, client.ID, auth, "198.51.100.77", reuse)

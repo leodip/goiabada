@@ -20,7 +20,7 @@ import (
 )
 
 func enabledOptInPolicy() rememberbrowser.SignInPolicy {
-	return rememberbrowser.NewSignInPolicy(rememberbrowser.EnabledGate(), rememberbrowser.DefaultTrustedInputs(true))
+	return rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(true))
 }
 
 func makeOptInEvidence(now time.Time, frozen, displayed, accepted int, authGen, otpGen int64) (*ceremony.Request, *ceremony.RememberBrowserOptIn) {
@@ -299,7 +299,7 @@ func TestStartNewUserSessionWithOptIn_LockOrderPredecessorAndBoundedDays(t *test
 		assert.Empty(t, optInRes.AuditRemovals)
 	})
 
-	t.Run("closed gate declines opt-in with zero remembered-browser writes while committing genuine OTP session", func(t *testing.T) {
+	t.Run("plain HTTP declines opt-in with zero remembered-browser writes while committing genuine OTP session", func(t *testing.T) {
 		t.Parallel()
 
 		signingUser := &record.User{
@@ -328,7 +328,7 @@ func TestStartNewUserSessionWithOptIn_LockOrderPredecessorAndBoundedDays(t *test
 			AllowRememberedBrowser:   true,
 		}, nil).Once()
 		db.EXPECT().GetRememberedBrowsersByUserIDForUpdate(mock.Anything, tx, signingUser.ID).Return(nil, nil).Once()
-		// CreateRememberedBrowser MUST NOT be called when the gate is closed.
+		// CreateRememberedBrowser MUST NOT be called on plain HTTP.
 		db.EXPECT().CreateUserSession(mock.Anything, tx, mock.Anything).Return(nil).Once()
 		db.EXPECT().CreateUserSessionClient(mock.Anything, tx, mock.Anything).Return(nil).Once()
 		db.EXPECT().GetUserSessionsByUserID(mock.Anything, tx, signingUser.ID).Return(nil, nil).Once()
@@ -352,7 +352,7 @@ func TestStartNewUserSessionWithOptIn_LockOrderPredecessorAndBoundedDays(t *test
 			&record.Settings{ID: 1},
 			&RememberedBrowserOptIn{
 				SettingsID: 1,
-				Policy:     rememberbrowser.ClosedSignInPolicy(true),
+				Policy:     rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false)),
 				Request:    *req,
 				OptIn:      optInEvidence,
 			},
@@ -741,7 +741,7 @@ func TestRememberedBrowserOptIn_PostWaitPasswordCapAndSessionLifetimes(t *testin
 		}
 	}
 
-	t.Run("StartNewUserSessionWithOptIn rejects expired password at post-wait sample even when gate is closed", func(t *testing.T) {
+	t.Run("StartNewUserSessionWithOptIn rejects expired password at post-wait sample even over insecure transport", func(t *testing.T) {
 		t.Parallel()
 		pwdAt := now.Add(-ceremony.PasswordProofMaxAge - time.Second)
 		req, optInEvidence := makeOptInEvidence(now, 30, 30, 30, signingUser.AuthStateGeneration, signingUser.OTPConfigGeneration)
@@ -773,7 +773,7 @@ func TestRememberedBrowserOptIn_PostWaitPasswordCapAndSessionLifetimes(t *testin
 			Device{Identifier: "dev-1"}, "127.0.0.1", nil, baseSettings(),
 			&RememberedBrowserOptIn{
 				SettingsID: 1,
-				Policy:     rememberbrowser.ClosedSignInPolicy(true),
+				Policy:     rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false)),
 				Request:    *req,
 				OptIn:      optInEvidence,
 			},

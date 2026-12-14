@@ -18,16 +18,17 @@ test("a person with authserver:read-settings reads every Settings page without w
     const sidebar = readerPage.locator("#app-sidebar");
 
     // Sidebar opens Settings pages that read-settings allows, and hides Audit log viewer and Users/Clients.
-    for (const label of ["General", "Branding", "Sessions", "Tokens", "Signing keys", "Email", "Turnstile", "Audit logging"]) {
+    for (const label of ["General", "Remembered browsers", "Branding", "Sessions", "Tokens", "Signing keys", "Email", "Turnstile", "Audit logging"]) {
       await expect(sidebar.getByRole("link", { name: label, exact: true })).toBeVisible();
     }
     await expect(sidebar.getByRole("link", { name: "Audit log", exact: true })).toHaveCount(0);
     await expect(sidebar.getByRole("link", { name: "Clients", exact: true })).toHaveCount(0);
     await expect(sidebar.getByRole("link", { name: "Users", exact: true })).toHaveCount(0);
 
-    // General, Sessions, Tokens, Turnstile, Audit logging render read-only detail lists with no Save button.
+    // General, Remembered browsers, Sessions, Tokens, Turnstile, Audit logging render read-only detail lists with no Save button.
     for (const path of [
       "/admin/settings/general",
+      "/admin/settings/remember-browser",
       "/admin/settings/sessions",
       "/admin/settings/tokens",
       "/admin/settings/turnstile",
@@ -38,6 +39,14 @@ test("a person with authserver:read-settings reads every Settings page without w
       await expect(readerPage.locator("dl.detail-list").first()).toBeVisible();
       await expect(readerPage.locator("#btnSave")).toHaveCount(0);
     }
+
+    // Remembered browsers reader view shows the shared warning and discreet Sessions link.
+    await readerPage.goto(`${env.adminUrl}/admin/settings/remember-browser`);
+    await expect(readerPage.locator("#rememberBrowserSecurityWarning")).toContainText("copied cookie");
+    await expect(readerPage.locator("#rememberBrowserStaySignedInNote").getByRole("link", { name: "Sessions", exact: true })).toHaveAttribute(
+      "href",
+      "/admin/settings/sessions",
+    );
 
     // Keys: hides Rotate and Revoke, keeps public-key PEM/JWK inspection open.
     await readerPage.goto(`${env.adminUrl}/admin/settings/keys`);

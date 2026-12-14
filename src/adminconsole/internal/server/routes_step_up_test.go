@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -273,6 +274,12 @@ func defaultAdminReadFixture(w http.ResponseWriter, r *http.Request) bool {
 		writeTestJSON(w, api.SettingsGeneralResponse{
 			AppName: "Goiabada",
 			Issuer:  "https://auth.example.test",
+		})
+		return true
+	case "/api/v1/admin/settings/remember-browser":
+		writeTestJSON(w, api.SettingsRememberBrowserResponse{
+			Enabled:      true,
+			LifetimeDays: 30,
 		})
 		return true
 	case "/api/v1/admin/brand-themes":
@@ -783,6 +790,14 @@ func TestAdminRoutes_ProtectedActionsHandleStepUpBeforeClassification(t *testing
 			wantReturnPath: "/admin/settings/sessions", wantAPIMethod: http.MethodPut, wantAPIPath: "/api/v1/admin/settings/sessions",
 		},
 		{
+			name: "settings remember-browser POST", method: http.MethodPost, path: "/admin/settings/remember-browser",
+			form: url.Values{
+				"rememberBrowserEnabled": {"true"},
+				"lifetimeDays":           {"60"},
+			},
+			wantReturnPath: "/admin/settings/remember-browser", wantAPIMethod: http.MethodPut, wantAPIPath: "/api/v1/admin/settings/remember-browser",
+		},
+		{
 			name: "settings tokens POST", method: http.MethodPost, path: "/admin/settings/tokens",
 			form: url.Values{
 				"tokenExpirationInSeconds":                {"300"},
@@ -1081,6 +1096,62 @@ func TestAdminRoutes_StepUpEdgeCases(t *testing.T) {
 		getConfirmRec := serveConsoleRequest(t, s, http.MethodGet, "/admin/roles/5/permissions/confirm?draft="+url.QueryEscape(draftID), afterCookies, "", nil, nil)
 		require.Equal(t, http.StatusFound, getConfirmRec.Code)
 		assert.Equal(t, "https://console.example.test/admin/roles/5/permissions", getConfirmRec.Header().Get("Location"))
+	})
+
+	t.Run("remember-browser confirm discards draft and returns to remember-browser settings, never confirm", func(t *testing.T) {
+		var mu sync.Mutex
+		putCount := 0
+		s, cookies := newSignedInConsole(t, adminStepUpScope, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/settings/remember-browser" {
+				mu.Lock()
+				putCount++
+				mu.Unlock()
+				writeStepUpChallenge(w)
+				return
+			}
+			if defaultAdminReadFixture(w, r) {
+				return
+			}
+			http.NotFound(w, r)
+		})
+
+		// Initial Save POST disabling remembered browsers renders review directly with hidden body draft ID.
+		saveForm := url.Values{
+			"rememberBrowserEnabled": {"false"},
+			"lifetimeDays":           {"30"},
+		}
+		reviewRec := serveConsoleRequest(t, s, http.MethodPost, "/admin/settings/remember-browser", cookies,
+			"application/x-www-form-urlencoded", bytes.NewBufferString(saveForm.Encode()), nil)
+		require.Equal(t, http.StatusOK, reviewRec.Code, reviewRec.Body.String())
+		draftMatch := regexp.MustCompile(`<input[^>]*name="draft"[^>]*value="([^"]+)"`).FindStringSubmatch(reviewRec.Body.String())
+		require.Len(t, draftMatch, 2, "review page must render hidden draft input")
+		draftID := draftMatch[1]
+		require.NotEmpty(t, draftID)
+
+		sessionCookies := mergeCookies(cookies, reviewRec.Result().Cookies())
+
+		// Confirm POST hits step-up on PUT /api/v1/admin/settings/remember-browser.
+		confirmForm := url.Values{
+			"draft":                       {draftID},
+			"expectedCurrentEnabled":      {"true"},
+			"expectedCurrentLifetimeDays": {"30"},
+			"proposedEnabled":             {"false"},
+			"proposedLifetimeDays":        {"30"},
+		}
+		confirmRec := serveConsoleRequest(t, s, http.MethodPost, "/admin/settings/remember-browser/confirm", sessionCookies,
+			"application/x-www-form-urlencoded", bytes.NewBufferString(confirmForm.Encode()), nil)
+		assertStepUpRedirectResponse(t, s, confirmRec, "/admin/settings/remember-browser")
+
+		// Replaying the same draft after step-up must fail without another PUT.
+		afterCookies := mergeCookies(sessionCookies, confirmRec.Result().Cookies())
+		replayRec := serveConsoleRequest(t, s, http.MethodPost, "/admin/settings/remember-browser/confirm", afterCookies,
+			"application/x-www-form-urlencoded", bytes.NewBufferString(confirmForm.Encode()), nil)
+		require.Equal(t, http.StatusFound, replayRec.Code)
+		assert.Equal(t, "https://console.example.test/admin/settings/remember-browser", replayRec.Header().Get("Location"))
+		mu.Lock()
+		gotPuts := putCount
+		mu.Unlock()
+		assert.Equal(t, 1, gotPuts, "replaying consumed/discarded draft must not send another PUT")
 	})
 
 	t.Run("scripted JSON saves ignore forged body entity IDs and return to route entity", func(t *testing.T) {

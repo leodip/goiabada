@@ -1,6 +1,8 @@
-import { clientRow, clientUrl, expectFieldRefusal, submitNewClient } from "../../../lib/admin-console";
+import { clientIdFromList, clientRow, clientUrl, deleteClient, expectFieldRefusal, submitNewClient } from "../../../lib/admin-console";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
+import { expectFocused } from "../../../lib/focus";
+import { uniqueIdentifier } from "../../../lib/unique";
 
 test("the list shows the seeded admin console client as the system's, and its identifier opens it", async ({ page }) => {
   await page.goto(`${env.adminUrl}/admin/clients`);
@@ -24,6 +26,9 @@ test("New client opens the form with the authorization code flow ticked, and Can
   await expect(page.getByRole("heading", { level: 1, name: "New client" })).toBeVisible();
   await expect(page.getByRole("checkbox", { name: /^Authorization code with PKCE/ })).toBeChecked();
   await expect(page.getByRole("checkbox", { name: /^Client credentials/ })).not.toBeChecked();
+  const rememberBox = page.getByRole("checkbox", { name: "Allow remembering a browser", exact: true });
+  await expect(rememberBox).toBeChecked();
+  await expect(rememberBox).toHaveAccessibleDescription(/If remembered browsers are enabled in global settings.*copied cookie/);
 
   await page.getByRole("link", { name: "Cancel", exact: true }).click();
   await expect(page).toHaveURL(`${env.adminUrl}/admin/clients`);
@@ -70,4 +75,36 @@ test("creating a client is refused when the identifier is taken", async ({ page,
   // Still exactly one client by that name.
   await page.goto(`${env.adminUrl}/admin/clients`);
   await expect(clientRow(page, existing.identifier)).toHaveCount(1);
+});
+
+test("a new client can opt out of remembered browsers by keyboard, and refusal keeps the unchecked state", async ({ page }) => {
+  const identifier = uniqueIdentifier("e2e-rb");
+  let createdId: number | undefined;
+  try {
+    await page.goto(`${env.adminUrl}/admin/clients/new`);
+    await page.locator('input[name="clientIdentifier"]').fill("has space");
+    const rememberBox = page.getByRole("checkbox", { name: "Allow remembering a browser", exact: true });
+    await expect(rememberBox).toBeChecked();
+
+    await rememberBox.focus();
+    await expectFocused(rememberBox);
+    await page.keyboard.press("Space");
+    await expect(rememberBox).not.toBeChecked();
+
+    await page.locator("#btnCreate").click();
+    await expect(page).toHaveURL(`${env.adminUrl}/admin/clients/new`);
+    await expectFieldRefusal(page, "clientIdentifier", /Invalid identifier format\./);
+    await expect(rememberBox).not.toBeChecked();
+
+    await page.locator('input[name="clientIdentifier"]').fill(identifier);
+    await page.locator("#btnCreate").click();
+    await expect(page).toHaveURL(`${env.adminUrl}/admin/clients`);
+
+    createdId = await clientIdFromList(page, identifier);
+    await page.goto(clientUrl(createdId, "settings"));
+    await expect(page.getByRole("checkbox", { name: "Allow remembering a browser", exact: true })).not.toBeChecked();
+    await expect(page.locator("#rememberBrowserSavedSummary")).toContainText("Allow remembering a browser is off for this client.");
+  } finally {
+    if (createdId !== undefined) await deleteClient(page, createdId);
+  }
 });

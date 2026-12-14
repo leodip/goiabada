@@ -1,8 +1,10 @@
 import type { Page } from "@playwright/test";
-import { cancelDialog, clientRow, clientUrl, confirmDialog, expectFieldRefusal, saveAndExpectSaved } from "../../../lib/admin-console";
+import { cancelDialog, clientRow, clientUrl, confirmDialog, detail, expectFieldRefusal, grantUserPermission, saveAndExpectSaved } from "../../../lib/admin-console";
 import { declineKeepSignedInIfShown, openSignIn, submitPassword } from "../../../lib/browser-sign-in";
+import { signInToConsole } from "../../../lib/console-user";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
+import { expectFocused } from "../../../lib/focus";
 import { browserSignInClient, publicSignInClient } from "../../../lib/test-clients";
 
 const saved = "Settings saved.";
@@ -103,6 +105,7 @@ test("a disabled client shows as disabled in the list, and can be enabled again"
 test("the default ACR level and consent are saved", async ({ page, clients }) => {
   const client = await clients.create();
   await page.goto(clientUrl(client.id, "settings"));
+  await expect(page.locator('select[name="defaultAcrLevel"] option:checked')).toHaveText("Level 2: password and, when required, a one-time code");
   await page.locator('select[name="defaultAcrLevel"]').selectOption({ label: "Level 3: password and a one-time code, always" });
   await page.getByRole("checkbox", { name: /^Ask users for consent/ }).check();
   await saveAndExpectSaved(page, saved);
@@ -228,4 +231,86 @@ test("Remember consent asks first, Cancel saves nothing, confirming saves it, an
   await saveAndExpectSaved(page, saved);
   await page.goto(clientUrl(client.id, "settings"));
   await expect(page.locator("#rememberConsent")).not.toBeChecked();
+});
+
+test("remembered-browser participation can be changed by keyboard and saved under Level 3 and non-code overrides", async ({
+  page,
+  clients,
+}) => {
+  // Client without authorization code flow keeps the preference editable and reports the flow blocker.
+  const m2m = await clients.create({ authorizationCode: false, clientCredentials: true });
+  await page.goto(clientUrl(m2m.id, "settings"));
+  const m2mBox = page.getByRole("checkbox", { name: "Allow remembering a browser", exact: true });
+  await expect(m2mBox).toBeChecked();
+  await expect(m2mBox).toHaveAccessibleDescription(/copied cookie/);
+  await expect(page.locator("#rememberBrowserSavedSummary")).toContainText("The authorization code flow is off for this client.");
+
+  await m2mBox.focus();
+  await expectFocused(m2mBox);
+  await page.keyboard.press("Space");
+  await expect(m2mBox).not.toBeChecked();
+  await saveAndExpectSaved(page, saved);
+
+  await page.goto(clientUrl(m2m.id, "settings"));
+  await expect(m2mBox).not.toBeChecked();
+  await expect(page.locator("#rememberBrowserSavedSummary")).toContainText("Allow remembering a browser is off for this client.");
+  await expect(page.locator("#rememberBrowserSavedSummary")).toContainText("The authorization code flow is off for this client.");
+
+  // Authorization-code client under Level 3 still saves its participation choice, and returning to Level 2 clears the blockers.
+  const web = await clients.create();
+  await page.goto(clientUrl(web.id, "settings"));
+  const webBox = page.getByRole("checkbox", { name: "Allow remembering a browser", exact: true });
+  await expect(webBox).toBeChecked();
+  await expect(page.locator("#rememberBrowserSavedSummary")).toContainText(
+    "Based on saved settings, this client can offer to remember a browser when sign-in conditions are met",
+  );
+  await expect(page.locator("#rememberBrowserGlobalState").getByRole("link", { name: "Global remembered-browser settings", exact: true })).toHaveAttribute(
+    "href",
+    "/admin/settings/remember-browser",
+  );
+
+  await page.locator('select[name="defaultAcrLevel"]').selectOption({ label: "Level 3: password and a one-time code, always" });
+  await webBox.focus();
+  await expectFocused(webBox);
+  await page.keyboard.press("Space");
+  await expect(webBox).not.toBeChecked();
+  await saveAndExpectSaved(page, saved);
+
+  await page.goto(clientUrl(web.id, "settings"));
+  await expect(webBox).not.toBeChecked();
+  await expect(page.locator("#rememberBrowserSavedSummary")).toContainText("Allow remembering a browser is off for this client.");
+  await expect(page.locator("#rememberBrowserSavedSummary")).toContainText("Default ACR level is Level 3, which always requires a one-time code.");
+
+  await page.locator('select[name="defaultAcrLevel"]').selectOption({ label: "Level 2: password and, when required, a one-time code" });
+  await webBox.check();
+  await saveAndExpectSaved(page, saved);
+  await page.goto(clientUrl(web.id, "settings"));
+  await expect(webBox).toBeChecked();
+  await expect(page.locator("#rememberBrowserSavedSummary")).toContainText(
+    "Based on saved settings, this client can offer to remember a browser when sign-in conditions are met",
+  );
+});
+
+test("a read-only client viewer sees the saved remembered-browser summary and warning without the settings link", async ({
+  page,
+  browser,
+  clients,
+  users,
+}) => {
+  const client = await clients.create({ allowRememberedBrowser: false });
+  const reader = await users.create();
+  await grantUserPermission(page, reader.id, "authserver", "read-clients");
+
+  const session = await signInToConsole(browser, reader, `/admin/clients/${client.id}/settings`);
+  try {
+    const readerPage = session.page;
+    await expect(readerPage.locator("#btnSave")).toHaveCount(0);
+    await expect(readerPage.locator("#allowRememberedBrowser")).toHaveCount(0);
+    await expect(detail(readerPage, "Allow remembering a browser")).toHaveText("No");
+    await expect(readerPage.locator("#rememberBrowserSavedSummary")).toContainText("Allow remembering a browser is off for this client.");
+    await expect(readerPage.locator("#rememberBrowserGlobalState").getByRole("link")).toHaveCount(0);
+    await expect(readerPage.locator("#allowRememberedBrowserSecurityWarning")).toContainText("copied cookie");
+  } finally {
+    await session.context.close();
+  }
 });
