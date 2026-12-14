@@ -5,13 +5,13 @@
 {{define "page"}}
 <div class="page-header">
   <div>
-    <p class="page-eyebrow"><a class="text-link inline-flex items-center gap-1" href="/admin/settings/remember-browser"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="h-4 w-4 flip-in-rtl" aria-hidden="true"><path fill-rule="evenodd" d="M11.78 5.22a.75.75 0 0 1 0 1.06L8.06 10l3.72 3.72a.75.75 0 1 1-1.06 1.06l-4.25-4.25a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0Z" clip-rule="evenodd"/></svg>{{ T $.ctx "adminconsole.admin_settings.remember_browser.confirm.back_link" }}</a></p>
+    <p class="page-eyebrow"><a class="text-link inline-flex items-center gap-1" href="{{ if .backHref }}{{ .backHref }}{{ else }}/admin/settings/remember-browser{{ end }}"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="h-4 w-4 flip-in-rtl" aria-hidden="true"><path fill-rule="evenodd" d="M11.78 5.22a.75.75 0 0 1 0 1.06L8.06 10l3.72 3.72a.75.75 0 1 1-1.06 1.06l-4.25-4.25a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0Z" clip-rule="evenodd"/></svg>{{ T $.ctx "adminconsole.admin_settings.remember_browser.confirm.back_link" }}</a></p>
     <h1 class="page-title">{{ T $.ctx "adminconsole.admin_settings.remember_browser.confirm.title" }}</h1>
     <p class="page-lead">{{ if .isDisabling }}{{ T $.ctx "adminconsole.admin_settings.remember_browser.confirm.lead_disable" }}{{ else }}{{ T $.ctx "adminconsole.admin_settings.remember_browser.confirm.lead_shorten" }}{{ end }}</p>
   </div>
 </div>
 
-<form class="panel" method="post" action="/admin/settings/remember-browser/confirm" novalidate>
+<form class="panel" method="post" action="{{ if .formAction }}{{ .formAction }}{{ else }}/admin/settings/remember-browser/confirm{{ end }}" novalidate>
   <input type="hidden" name="draft" value="{{ .draftId }}">
   <input type="hidden" name="expectedCurrentEnabled" value="{{ .currentEnabled }}">
   <input type="hidden" name="expectedCurrentLifetimeDays" value="{{ .currentLifetimeDays }}">
@@ -43,7 +43,7 @@
     </dl>
   </div>
   <div class="panel-footer">
-    <a class="button button-quiet" href="/admin/settings/remember-browser">{{ T $.ctx "common.button.cancel" }}</a>
+    <a class="button button-quiet" href="{{ if .backHref }}{{ .backHref }}{{ else }}/admin/settings/remember-browser{{ end }}">{{ T $.ctx "common.button.cancel" }}</a>
     <button id="btnConfirm" class="button button-danger" type="submit">{{ if .isDisabling }}{{ T $.ctx "adminconsole.admin_settings.remember_browser.confirm.button_disable" }}{{ else }}{{ T $.ctx "adminconsole.admin_settings.remember_browser.confirm.button_shorten" }}{{ end }}</button>
   </div>
 </form>

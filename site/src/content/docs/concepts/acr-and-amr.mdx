@@ -89,7 +89,8 @@ When the browser has no session with the auth server, the level and the user's t
 | `urn:goiabada:level1` | No | A password | `urn:goiabada:level1` | `["pwd"]` |
 | `urn:goiabada:level1` | Yes | A password | `urn:goiabada:level1` | `["pwd"]` |
 | `urn:goiabada:level2_optional` | No | A password | `urn:goiabada:level2_optional` | `["pwd"]` |
-| `urn:goiabada:level2_optional` | Yes | A password and a code | `urn:goiabada:level2_optional` | `["pwd", "otp"]` |
+| `urn:goiabada:level2_optional` | Yes (no eligible remembered-browser skip) | A password and a code | `urn:goiabada:level2_optional` | `["pwd", "otp"]` |
+| `urn:goiabada:level2_optional` | Yes (eligible remembered-browser skip) | A password | `urn:goiabada:level2_optional` | `["pwd", "remembered_browser"]` |
 | `urn:goiabada:level2_mandatory` | No | A password, then sets up two-factor authentication and enters a code | `urn:goiabada:level2_mandatory` | `["pwd", "otp"]` |
 | `urn:goiabada:level2_mandatory` | Yes | A password and a code | `urn:goiabada:level2_mandatory` | `["pwd", "otp"]` |
 

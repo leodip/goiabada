@@ -1,19 +1,32 @@
 package renderintegration
 
 import (
+	"context"
 	"html"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminsettingshandlers"
+	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
+	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/oauth"
 )
 
-var rememberBrowserRadioRe = regexp.MustCompile(`<input[^>]* name="rememberBrowserEnabled"[^>]*>`)
+var (
+	rememberBrowserRadioRe  = regexp.MustCompile(`<input[^>]* name="rememberBrowserEnabled"[^>]*>`)
+	rememberBrowserActionRe = regexp.MustCompile(`<form[^>]* action="([^"]+)"`)
+	rememberBrowserHiddenRe = regexp.MustCompile(`<input type="hidden" name="([^"]+)" value="([^"]*)">`)
+)
 
 func TestRender_AdminSettingsRememberBrowser_EditAndReaderViews(t *testing.T) {
 	settings := &api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: true}
@@ -186,4 +199,157 @@ func TestRender_AdminSettingsRememberBrowserConfirm_BodyOnlyDraftAndDangerAction
 			assert.Contains(t, out, `href="/admin/settings/remember-browser" aria-current="page"`)
 		})
 	}
+}
+
+type fakeRememberBrowserRenderAPI struct {
+	current api.SettingsRememberBrowserResponse
+}
+
+func (f *fakeRememberBrowserRenderAPI) GetSettingsRememberBrowser(_ context.Context, _ string) (*api.SettingsRememberBrowserResponse, error) {
+	cp := f.current
+	return &cp, nil
+}
+
+func (f *fakeRememberBrowserRenderAPI) UpdateSettingsRememberBrowser(_ context.Context, _ string, req *api.UpdateSettingsRememberBrowserRequest) (*api.SettingsRememberBrowserResponse, error) {
+	if req != nil && req.Enabled != nil {
+		f.current.Enabled = *req.Enabled
+	}
+	if req != nil && req.LifetimeDays != nil {
+		f.current.LifetimeDays = *req.LifetimeDays
+	}
+	cp := f.current
+	return &cp, nil
+}
+
+func TestRender_AdminSettingsRememberBrowser_PreservesSelectedLocaleAcrossSaveAndConfirm(t *testing.T) {
+	const baseURL = "https://console.example.test"
+	store := newPageLanguageStore(t)
+	apiClient := &fakeRememberBrowserRenderAPI{
+		current: api.SettingsRememberBrowserResponse{Enabled: true, LifetimeDays: 30},
+	}
+
+	getHandler := i18n.Locale(nil)(adminsettingshandlers.HandleRememberBrowserGet(sharedRenderer, store, apiClient))
+	postHandler := i18n.Locale(nil)(adminsettingshandlers.HandleRememberBrowserPost(sharedRenderer, store, apiClient, nil, baseURL))
+	confirmHandler := i18n.Locale(nil)(adminsettingshandlers.HandleRememberBrowserConfirmPost(sharedRenderer, store, apiClient, nil, baseURL))
+
+	cookies := map[string]*http.Cookie{}
+	send := func(h http.Handler, method, target string, form url.Values) *httptest.ResponseRecorder {
+		t.Helper()
+		opts := []handlertest.Option{
+			handlertest.WithJWTInfo(oauthclient.JWTInfo{
+				TokenResponse: oauth.TokenResponse{
+					AccessToken: handlertest.AccessToken,
+					Scope:       "openid authserver:manage-settings",
+				},
+				IDToken: &oauth.JWTToken{
+					Claims: jwt.MapClaims{"sub": "admin-sub-1"},
+				},
+			}),
+			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}),
+		}
+		if form != nil {
+			opts = append(opts, handlertest.WithForm(form))
+		}
+		req := handlertest.Request(method, target, opts...)
+		// Browser prefers English while the page URL explicitly selects Arabic.
+		req.Header.Set("Accept-Language", "en-US,en;q=0.9")
+		for _, c := range cookies {
+			req.AddCookie(c)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		for _, c := range rec.Result().Cookies() {
+			cookies[c.Name] = c
+		}
+		return rec
+	}
+
+	extractAction := func(body string) string {
+		t.Helper()
+		m := rememberBrowserActionRe.FindStringSubmatch(body)
+		require.Len(t, m, 2, "rendered page must contain a form action")
+		return html.UnescapeString(m[1])
+	}
+
+	extractHidden := func(body string) url.Values {
+		t.Helper()
+		vals := url.Values{}
+		for _, m := range rememberBrowserHiddenRe.FindAllStringSubmatch(body, -1) {
+			vals.Set(m[1], html.UnescapeString(m[2]))
+		}
+		return vals
+	}
+
+	// 1. GET with ?ui_locales=ar renders Arabic RTL and carries ui_locales in the form action.
+	getRec := send(getHandler, http.MethodGet, "/admin/settings/remember-browser?ui_locales=ar", nil)
+	require.Equal(t, http.StatusOK, getRec.Code)
+	getBody := getRec.Body.String()
+	assert.Contains(t, getBody, `<html lang="ar" dir="rtl" data-catalog-lang="ar">`)
+	saveAction := extractAction(getBody)
+	assert.Equal(t, "/admin/settings/remember-browser?ui_locales=ar", saveAction)
+
+	// 2. Submitting an invalid lifetime to the rendered action keeps Arabic RTL for the error.
+	errRec := send(postHandler, http.MethodPost, saveAction, url.Values{
+		"rememberBrowserEnabled": {"false"},
+		"lifetimeDays":           {"91"},
+	})
+	require.Equal(t, http.StatusOK, errRec.Code)
+	errBody := errRec.Body.String()
+	assert.Contains(t, errBody, `<html lang="ar" dir="rtl" data-catalog-lang="ar">`)
+	assert.NotContains(t, html.UnescapeString(errBody), "The remembered-browser lifetime must be between 1 and 90 days.")
+	assert.Equal(t, "/admin/settings/remember-browser?ui_locales=ar", extractAction(errBody))
+
+	// 3. Submitting a shortening to the rendered action renders the review in Arabic RTL,
+	//    keeping draft and settings strictly in the body.
+	reviewRec := send(postHandler, http.MethodPost, extractAction(errBody), url.Values{
+		"rememberBrowserEnabled": {"true"},
+		"lifetimeDays":           {"14"},
+	})
+	require.Equal(t, http.StatusOK, reviewRec.Code)
+	reviewBody := reviewRec.Body.String()
+	assert.Contains(t, reviewBody, `<html lang="ar" dir="rtl" data-catalog-lang="ar">`)
+	assert.Contains(t, reviewBody, "تأكيد وتقصير")
+	assert.NotContains(t, reviewBody, "Confirm and shorten")
+	confirmAction := extractAction(reviewBody)
+	assert.Equal(t, "/admin/settings/remember-browser/confirm?ui_locales=ar", confirmAction)
+	assert.Contains(t, reviewBody, `href="/admin/settings/remember-browser?ui_locales=ar"`)
+	hidden := extractHidden(reviewBody)
+	require.NotEmpty(t, hidden.Get("draft"))
+	assert.NotContains(t, confirmAction, hidden.Get("draft"))
+
+	// 4. Confirm with drift still requiring confirmation keeps Arabic RTL and Confirm action.
+	apiClient.current.LifetimeDays = 45
+	revisedRec := send(confirmHandler, http.MethodPost, confirmAction, hidden)
+	require.Equal(t, http.StatusOK, revisedRec.Code)
+	revisedBody := revisedRec.Body.String()
+	assert.Contains(t, revisedBody, `<html lang="ar" dir="rtl" data-catalog-lang="ar">`)
+	assert.NotContains(t, revisedBody, "Confirm and shorten")
+	assert.Equal(t, "/admin/settings/remember-browser/confirm?ui_locales=ar", extractAction(revisedBody))
+	revisedHidden := extractHidden(revisedBody)
+	require.NotEmpty(t, revisedHidden.Get("draft"))
+
+	// 5. Confirm with drift no longer requiring confirmation redraws the settings form in Arabic RTL
+	//    with the canonical Save action (not /confirm).
+	apiClient.current.Enabled = false
+	redrawRec := send(confirmHandler, http.MethodPost, extractAction(revisedBody), revisedHidden)
+	require.Equal(t, http.StatusOK, redrawRec.Code)
+	redrawBody := redrawRec.Body.String()
+	assert.Contains(t, redrawBody, `<html lang="ar" dir="rtl" data-catalog-lang="ar">`)
+	assert.Equal(t, "/admin/settings/remember-browser?ui_locales=ar", extractAction(redrawBody))
+
+	// 6. Successful Confirm redirects to the settings page preserving ?ui_locales=ar.
+	apiClient.current = api.SettingsRememberBrowserResponse{Enabled: true, LifetimeDays: 30}
+	review2Rec := send(postHandler, http.MethodPost, extractAction(redrawBody), url.Values{
+		"rememberBrowserEnabled": {"true"},
+		"lifetimeDays":           {"14"},
+	})
+	require.Equal(t, http.StatusOK, review2Rec.Code)
+	okRec := send(confirmHandler, http.MethodPost, extractAction(review2Rec.Body.String()), extractHidden(review2Rec.Body.String()))
+	require.Equal(t, http.StatusFound, okRec.Code)
+	assert.Equal(t, baseURL+"/admin/settings/remember-browser?ui_locales=ar", okRec.Header().Get("Location"))
+
+	// 7. Without ?ui_locales, canonical paths stay free of query parameters.
+	plainRec := send(getHandler, http.MethodGet, "/admin/settings/remember-browser", nil)
+	require.Equal(t, http.StatusOK, plainRec.Code)
+	assert.Equal(t, "/admin/settings/remember-browser", extractAction(plainRec.Body.String()))
 }

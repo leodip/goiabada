@@ -156,6 +156,11 @@
       </select>
       {{ if .error }}{{ if eq .errorField "defaultAcrLevel" }}<p class="field-error" id="defaultAcrLevel-error">{{ .error }}</p>{{ end }}{{ end }}
       <p class="field-hint" id="defaultAcrLevelHint">{{ T $.ctx "adminconsole.admin_clients.settings.field.default_acr_tooltip" }}</p>
+      <ul class="field-hint list-disc ps-5 grid gap-0.5" id="defaultAcrLevelOptions">
+        <li>{{ T $.ctx "adminconsole.admin_clients.settings.acr_level1" }}</li>
+        <li>{{ T $.ctx "adminconsole.admin_clients.settings.acr_level2_optional" }}</li>
+        <li>{{ T $.ctx "adminconsole.admin_clients.settings.acr_level2_mandatory" }}</li>
+      </ul>
     </div>
     {{ end }}
     <input type="hidden" name="allowRememberedBrowserPresent" value="1">

@@ -146,7 +146,7 @@ When both the deployment policy and the client allow remembered browsers and the
 - **Forgetting.** Users can forget one or all of their remembered browsers under **Account**, **Sessions**, and administrators on the user's **Sessions** tab: see [Forget a remembered browser](/concepts/ending-sessions/#forget-a-remembered-browser).
 
 <Aside type="caution">
-A remembered-browser skip carries `["pwd", "remembered_browser"]` and earns zero second-factor credit. Someone who steals a password and copies the cookie can skip the one-time code on participating clients, and sensitive Admin and Account API operations still require fresh non-skipped authentication. See [ACR and AMR](/concepts/acr-and-amr/#methods) and [Security](/reference/security/#remembered-browsers).
+A remembered-browser skip carries `["pwd", "remembered_browser"]` and earns zero second-factor credit. Someone who steals a password and copies the cookie can skip the one-time code on participating clients. Sensitive Admin and Account API operations challenge a skipped sign-in for a fresh sign-in; see [API Authentication](/reference/api/authentication/#a-recent-sign-in) for the covered operations and where a sign-in age limit also applies, plus [ACR and AMR](/concepts/acr-and-amr/#methods) and [Security](/reference/security/#remembered-browsers).
 </Aside>
 
 ## What a code can't protect

@@ -741,7 +741,7 @@ func TestRememberedBrowserOptIn_PostWaitPasswordCapAndSessionLifetimes(t *testin
 		}
 	}
 
-	t.Run("StartNewUserSessionWithOptIn rejects expired password at post-wait sample even when gate is closed", func(t *testing.T) {
+	t.Run("StartNewUserSessionWithOptIn rejects expired password at post-wait sample even over insecure transport", func(t *testing.T) {
 		t.Parallel()
 		pwdAt := now.Add(-ceremony.PasswordProofMaxAge - time.Second)
 		req, optInEvidence := makeOptInEvidence(now, 30, 30, 30, signingUser.AuthStateGeneration, signingUser.OTPConfigGeneration)

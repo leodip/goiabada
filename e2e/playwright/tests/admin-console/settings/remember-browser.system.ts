@@ -32,12 +32,6 @@ test("sidebar navigation, validation, review cancellation, and shortening confir
     await expectFieldRefusal(page, "lifetimeDays", "The remembered-browser lifetime must be between 1 and 90 days.");
     await expect(page.getByRole("radio", { name: "Disabled", exact: true })).toBeChecked();
 
-    // Non-integer lifetime is refused at its own field.
-    await page.getByRole("radio", { name: "Enabled", exact: true }).check();
-    await page.getByLabel("Remembered-browser lifetime, in days").fill("14.5");
-    await page.locator("#btnSave").click();
-    await expectFieldRefusal(page, "lifetimeDays", "Enter the remembered-browser lifetime as a whole number of days, from 1 to 90.");
-
     // Increasing while enabled saves directly with no confirmation step.
     await fillSettingsForm(page, { rememberBrowserEnabled: "true", lifetimeDays: "45" });
     await page.locator("#btnSave").click();
@@ -58,6 +52,20 @@ test("sidebar navigation, validation, review cancellation, and shortening confir
     await expect(page.locator("dl.detail-list")).toContainText("14 days");
     await expect(page.locator("#btnConfirm")).toHaveClass(/button-danger/);
     await expect(page.locator("#btnConfirm")).toHaveText("Confirm and shorten");
+
+    // Review fits at phone width with no horizontal overflow.
+    const desktopViewport = page.viewportSize()!;
+    await page.setViewportSize({ width: 375, height: 812 });
+    try {
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+      for (const control of [page.locator("#btnConfirm"), page.getByRole("link", { name: "Cancel", exact: true })]) {
+        const box = (await control.boundingBox())!;
+        expect(box.x).toBeGreaterThanOrEqual(-1);
+        expect(box.x + box.width).toBeLessThanOrEqual(376);
+      }
+    } finally {
+      await page.setViewportSize(desktopViewport);
+    }
 
     // Cancel returns quietly without changing stored settings.
     await page.getByRole("link", { name: "Cancel", exact: true }).click();

@@ -711,6 +711,10 @@ func TestRender_AdminClientSettings_OptionalACRLabelIsUpdatedAndLocalized(t *tes
 
 	editable := renderClientSettingsIn(t, "en", client, client)
 	assert.Contains(t, editable, wantEnglish)
+	assert.Contains(t, editable, `<ul class="field-hint list-disc ps-5 grid gap-0.5" id="defaultAcrLevelOptions">`)
+	assert.Contains(t, editable, `<li>Level 1: password only</li>`)
+	assert.Contains(t, editable, `<li>`+wantEnglish+`</li>`)
+	assert.Contains(t, editable, `<li>Level 3: password and a one-time code, always</li>`)
 
 	reader := renderPageWithScope(t, partialAccessRenderer(), "/admin/clients/7/settings", "/layouts/menu_layout.html", "/admin_clients_settings.html",
 		map[string]interface{}{

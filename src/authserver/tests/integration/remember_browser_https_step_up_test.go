@@ -27,8 +27,7 @@ import (
 // TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery verifies live genuinely skipped
 // remembered-browser grants across protected Admin settings writes, sensitive Account operations,
 // abandoned step-up, renewed proof with deliberate retry, and last-recovery-code authenticator
-// replacement with rejection of the old entry over the real HTTPS stack while normal builds remain
-// gated closed (#1173 decision 1, slice 5).
+// replacement with rejection of the old entry over the normal HTTPS server wiring (#1173 decision 1).
 func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 	holdOffCleanupSweep(t)
 	requireDatabaseAuditLogs(t)

@@ -54,9 +54,11 @@ export default defineConfig({
     // 5; its 56 per-language Custom and full-footer fits carry @chromium-only while the four
     // all-language fits stay in every engine), the brand's uploaded font and logos (#813), the
     // footer links' on-demand language labels (#956), the console's components drawn right to left
-    // (#936 decision 10), the early form submission guard (#995), and one user password sign-in to
-    // the test app's web app (testapp/web-sign-in.spec.ts, its other tests tagged @chromium-only)
-    // run in Firefox and WebKit too. Every other spec runs in Chromium alone. Both projects stay on
+    // (#936 decision 10), the early form submission guard (#995), the persistent script-off
+    // remembered-browser journeys (auth-pages/remember-browser.spec.ts), and one user password
+    // sign-in to the test app's web app (testapp/web-sign-in.spec.ts, its other tests tagged
+    // @chromium-only) run in Firefox and WebKit too (inEveryEngine above). Every other spec runs in
+    // Chromium alone. Both projects stay on
     // one worker each: every worker signs the administrator in, and a worker slot Firefox or WebKit
     // frees goes to Chromium, which would have used it anyway, so the count does not grow under the
     // seeded cap of 20 sessions per user (e2e/README.md).

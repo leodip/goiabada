@@ -18,7 +18,7 @@
      drawn as a field-error directly under that field or its options and named first in its
      aria-describedby, with the field (or the group's first option) focused (#845). A refusal
      naming no field stays in #remember-browser-error at the top. */}}
-<form class="panel" method="post" action="/admin/settings/remember-browser" novalidate>
+<form class="panel" method="post" action="{{ if .formAction }}{{ .formAction }}{{ else }}/admin/settings/remember-browser{{ end }}" novalidate>
   <div class="panel-body stacked">
     {{ if .error }}{{ if not .errorField }}
     <div class="notice notice-danger" role="alert" id="remember-browser-error" tabindex="-1" autofocus>

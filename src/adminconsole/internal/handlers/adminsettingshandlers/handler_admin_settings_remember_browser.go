@@ -24,6 +24,7 @@ import (
 
 const (
 	rememberBrowserSettingsPath    = "/admin/settings/remember-browser"
+	rememberBrowserConfirmPath     = "/admin/settings/remember-browser/confirm"
 	minRememberBrowserLifetimeDays = 1
 	maxRememberBrowserLifetimeDays = 90
 	rememberBrowserDraftTTL        = 30 * time.Minute
@@ -93,6 +94,7 @@ func HandleRememberBrowserGet(
 			"settings":          settingsRememberBrowserFromAPI(apiResp),
 			"savedSuccessfully": savedSuccessfully,
 			"draftExpired":      draftExpired,
+			"formAction":        rememberBrowserPathWithUILocales(r, rememberBrowserSettingsPath),
 		}
 
 		if err = httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_settings_remember_browser.html", bind); err != nil {
@@ -135,6 +137,7 @@ func handleRememberBrowserPost(
 				"settings":   form,
 				"error":      message,
 				"errorField": field,
+				"formAction": rememberBrowserPathWithUILocales(r, rememberBrowserSettingsPath),
 			}
 			if err := httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_settings_remember_browser.html", bind); err != nil {
 				httpHelper.InternalServerError(w, r, err)
@@ -216,7 +219,7 @@ func handleRememberBrowserPost(
 			return
 		}
 
-		http.Redirect(w, r, baseURL+rememberBrowserSettingsPath, http.StatusFound)
+		http.Redirect(w, r, baseURL+rememberBrowserPathWithUILocales(r, rememberBrowserSettingsPath), http.StatusFound)
 	}
 }
 
@@ -260,7 +263,7 @@ func handleRememberBrowserConfirmPost(
 				httpHelper.InternalServerError(w, r, saveErr)
 				return
 			}
-			http.Redirect(w, r, baseURL+rememberBrowserSettingsPath, http.StatusFound)
+			http.Redirect(w, r, baseURL+rememberBrowserPathWithUILocales(r, rememberBrowserSettingsPath), http.StatusFound)
 		}
 
 		now := nowFunc()
@@ -313,6 +316,7 @@ func handleRememberBrowserConfirmPost(
 				"settings":   form,
 				"error":      message,
 				"errorField": field,
+				"formAction": rememberBrowserPathWithUILocales(r, rememberBrowserSettingsPath),
 			}
 			if renderErr := httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_settings_remember_browser.html", bind); renderErr != nil {
 				httpHelper.InternalServerError(w, r, renderErr)
@@ -392,7 +396,7 @@ func handleRememberBrowserConfirmPost(
 			return
 		}
 
-		http.Redirect(w, r, baseURL+rememberBrowserSettingsPath, http.StatusFound)
+		http.Redirect(w, r, baseURL+rememberBrowserPathWithUILocales(r, rememberBrowserSettingsPath), http.StatusFound)
 	}
 }
 
@@ -587,10 +591,25 @@ func renderRememberBrowserConfirmPage(
 		"proposedLifetimeDaysInt": draft.ProposedLifetimeDays,
 		"isDisabling":             isDisabling,
 		"error":                   errorMsg,
+		"formAction":              rememberBrowserPathWithUILocales(r, rememberBrowserConfirmPath),
+		"backHref":                rememberBrowserPathWithUILocales(r, rememberBrowserSettingsPath),
 	}
 	if err := httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_settings_remember_browser_confirm.html", bind); err != nil {
 		httpHelper.InternalServerError(w, r, err)
 	}
+}
+
+func rememberBrowserPathWithUILocales(r *http.Request, path string) string {
+	if r == nil || r.URL == nil {
+		return path
+	}
+	tags := i18n.SanitizeUILocales(r.URL.Query().Get("ui_locales"))
+	if len(tags) == 0 {
+		return path
+	}
+	q := url.Values{}
+	q.Set("ui_locales", strings.Join(tags, " "))
+	return path + "?" + q.Encode()
 }
 
 func clearRememberBrowserDraftsOnStepUp(
