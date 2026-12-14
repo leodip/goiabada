@@ -43,11 +43,19 @@ func TestMain_AShortClientSecretStopsTheStart(t *testing.T) {
 	})
 
 	require.Equal(t, 1, code, "stderr: %s", stderr)
-	assert.Contains(t, stderr, "GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET")
-	assert.Contains(t, stderr, "client secret must be between 60 and 255 characters")
-	_, remedy, hasRemedy := strings.Cut(stderr, "remedy=")
-	require.True(t, hasRemedy, "stderr: %s", stderr)
-	statusIdx := strings.Index(remedy, "rotate-admin-console-secret status")
+	var refusal string
+	for line := range strings.SplitSeq(stderr, "\n") {
+		if strings.Contains(line, "remedy=") {
+			refusal = line
+			break
+		}
+	}
+	require.NotEmpty(t, refusal, "stderr: %s", stderr)
+	assert.Contains(t, refusal, "level=ERROR")
+	assert.Contains(t, refusal, "GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET")
+	assert.Contains(t, refusal, "client secret must be between 60 and 255 characters")
+	_, remedy, _ := strings.Cut(refusal, "remedy=")
+	statusIdx := strings.Index(remedy, "goiabada-authserver rotate-admin-console-secret status")
 	prepareIdx := strings.Index(remedy, "prepare --secret-stdin")
 	completeIdx := strings.Index(remedy, "rotate-admin-console-secret complete")
 	assert.GreaterOrEqual(t, statusIdx, 0, "remedy: %s", remedy)
