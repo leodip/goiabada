@@ -69,6 +69,14 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   admin console alike their context keys in `internal/reqctx` and their session keys in
   `internal/sessionkeys`. It was `core/constants` until #442 moved the build stamp to `buildinfo/`
   (#351, #385, #433, #440, #442, #1117, #1126, #1163)
+- `clientsecret/` - The one rule for a confidential client's secret, `ValidateSecret`: 60 to 255
+  characters, each an ASCII letter, digit, `-`, `_` or `.` (`MinLength`, `MaxLength`). The auth
+  server's first start, its Admin API client authentication save and its
+  `rotate-admin-console-secret` recovery action, and the admin console's startup check all apply
+  it, so none of them can disagree on which secrets are accepted (#952, #1033). A leaf of
+  `core/errs` and the standard library because the admin console is a separate Go module and
+  cannot import the auth server's internal packages; `depguard` in `.golangci.yml` (list
+  `clientsecret`) holds it there.
 - `cmd/` - `imagescanreport`, which the weekly Image scan workflow runs over Trivy's, Grype's and
   govulncheck's JSON for each published image to write the one `security` issue: a finding with a
   fixed version, or a Go finding whose vulnerable symbol govulncheck detects in the binary, which

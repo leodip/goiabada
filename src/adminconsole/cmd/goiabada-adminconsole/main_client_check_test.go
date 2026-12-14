@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -13,6 +14,21 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// A configured secret the shared client secret rule refuses stops the console
+// before it asks the auth server or listens, with a record naming the variable
+// (#952).
+func TestMain_AShortClientSecretStopsTheStart(t *testing.T) {
+	code, stderr := runMainProcess(t, []string{
+		"GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET=" + strings.Repeat("s", 59),
+		"GOIABADA_ADMINCONSOLE_LISTEN_PORT_HTTP=" + strconv.Itoa(freePort(t)),
+	})
+
+	require.Equal(t, 1, code, "stderr: %s", stderr)
+	assert.Contains(t, stderr, "does not meet the client secret rule")
+	assert.Contains(t, stderr, "GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET")
+	assert.NotContains(t, stderr, "starting the http listener", "it stops before it listens")
+}
 
 // The start-up check of the console's own client at the process (#542): main asks before it
 // listens, stops on a refusal with the record that names the secret, and while the auth server is

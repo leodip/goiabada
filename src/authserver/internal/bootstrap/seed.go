@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/leodip/goiabada/authserver/internal/accountvalidation"
-	"github.com/leodip/goiabada/authserver/internal/clientauth"
 	"github.com/leodip/goiabada/authserver/internal/encryption"
 	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
@@ -20,6 +19,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/uuid"
 	"github.com/leodip/goiabada/core/adminpassword"
 	"github.com/leodip/goiabada/core/builtin"
+	"github.com/leodip/goiabada/core/clientsecret"
 	"github.com/leodip/goiabada/core/emailaddress"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/inputvalidation"
@@ -591,12 +591,12 @@ func checkAdminPassword(password, adminEmail, appName string) error {
 }
 
 // checkAdminConsoleClientSecret refuses a GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET that fails
-// clientauth.ValidateSecret's permitted length and alphabet check, naming the variable for an
+// clientsecret.ValidateSecret's permitted length and alphabet check, naming the variable for an
 // operator reading the startup log. Ordinary client authentication saves in the Admin API and
 // staged rotation (`rotate-admin-console-secret prepare`) apply the same format rule (#952,
 // #1033).
 func checkAdminConsoleClientSecret(secret string) error {
-	if err := clientauth.ValidateSecret(secret); err != nil {
+	if err := clientsecret.ValidateSecret(secret); err != nil {
 		return errs.Wrap(err, "GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET cannot be the admin console's client secret")
 	}
 	return nil

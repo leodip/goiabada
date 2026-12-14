@@ -1,4 +1,4 @@
-package clientauth_test
+package clientsecret_test
 
 import (
 	"strings"
@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/leodip/goiabada/authserver/internal/clientauth"
+	"github.com/leodip/goiabada/core/clientsecret"
 )
 
 func TestValidateSecret(t *testing.T) {
@@ -19,13 +19,13 @@ func TestValidateSecret(t *testing.T) {
 			name   string
 			secret string
 		}{
-			{"60 chars (minimum)", strings.Repeat("a", 60)},
-			{"255 chars (maximum)", strings.Repeat("Z", 255)},
+			{"60 chars (minimum)", strings.Repeat("a", clientsecret.MinLength)},
+			{"255 chars (maximum)", strings.Repeat("Z", clientsecret.MaxLength)},
 			{"all allowed character classes", "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_."},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
-				require.NoError(t, clientauth.ValidateSecret(tc.secret))
+				require.NoError(t, clientsecret.ValidateSecret(tc.secret))
 			})
 		}
 	})
@@ -37,12 +37,12 @@ func TestValidateSecret(t *testing.T) {
 			secret string
 		}{
 			{"empty", ""},
-			{"59 chars (one below minimum)", strings.Repeat("a", 59)},
-			{"256 chars (one above maximum)", strings.Repeat("a", 256)},
+			{"59 chars (one below minimum)", strings.Repeat("a", clientsecret.MinLength-1)},
+			{"256 chars (one above maximum)", strings.Repeat("a", clientsecret.MaxLength+1)},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
-				err := clientauth.ValidateSecret(tc.secret)
+				err := clientsecret.ValidateSecret(tc.secret)
 				require.Error(t, err)
 			})
 		}
@@ -50,7 +50,7 @@ func TestValidateSecret(t *testing.T) {
 
 	t.Run("refuses characters outside the allowed alphabet", func(t *testing.T) {
 		t.Parallel()
-		prefix := strings.Repeat("a", 59)
+		prefix := strings.Repeat("a", clientsecret.MinLength-1)
 		for _, tc := range []struct {
 			name string
 			bad  string
@@ -66,7 +66,7 @@ func TestValidateSecret(t *testing.T) {
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
-				err := clientauth.ValidateSecret(prefix + tc.bad)
+				err := clientsecret.ValidateSecret(prefix + tc.bad)
 				require.Error(t, err)
 				assert.NotContains(t, err.Error(), prefix)
 			})

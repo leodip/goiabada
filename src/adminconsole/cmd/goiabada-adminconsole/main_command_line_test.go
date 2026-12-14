@@ -301,7 +301,7 @@ func TestMain_RefusesAWordThatNamesNoCommand(t *testing.T) {
 			run := runMainExactly(t, []string{
 				"GOIABADA_ADMINCONSOLE_SESSION_AUTHENTICATION_KEY=" + strings.Repeat("b1", 64),
 				"GOIABADA_ADMINCONSOLE_SESSION_ENCRYPTION_KEY=" + strings.Repeat("b2", 32),
-				"GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET=process-test-secret",
+				"GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET=" + strings.Repeat("s", 60),
 				"GOIABADA_AUTHSERVER_BASEURL=" + authServer.url,
 				"GOIABADA_ADMINCONSOLE_LISTEN_PORT_HTTP=0",
 			}, tc.args...)

@@ -175,6 +175,18 @@ func run() int {
 		logBootstrapCredentialsNotConfigured()
 		return 1
 	}
+	// The same rule the auth server applies to its Admin API's client authentication save, its
+	// recovery action and its first start (#952, #1033). A secret that does not meet it once
+	// signed no client out, but left a weak credential in place; catching it here names the
+	// variable at startup instead of at the token endpoint.
+	if secretErr := validateConfiguredClientSecret(cfg.AdminConsole.OAuthClientSecret); secretErr != nil {
+		slog.Error("the configured admin console client secret does not meet the client secret rule, so the admin console cannot start",
+			"error", secretErr,
+			"remedy", "set GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET to the 60-character secret admin-console-client holds in the auth server's database; "+
+				"if the stored secret predates this rule, stage a replacement with goiabada-authserver rotate-admin-console-secret prepare --secret-stdin, "+
+				"set this variable to it, then run rotate-admin-console-secret complete after a fresh administrator sign-in")
+		return 1
+	}
 	slog.Info("oauth credentials validated")
 
 	slog.Info("using configuration",
