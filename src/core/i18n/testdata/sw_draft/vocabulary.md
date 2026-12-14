@@ -97,6 +97,12 @@ protocol nouns and verbatim literals (`authorization code flow`, `Authorization 
 | Applies to (legal documents tab/heading) | `Inatumika kwa` |
 | Rotate secrets guide | `Mwongozo wa kuzungusha siri` |
 | Self-registered client | `mteja aliyejisajili mwenyewe` (tag: `Alijisajili mwenyewe`) |
+| Holder (table column / prose) | `Mmiliki` (pl. `wamiliki`) |
+| Direct (permission route / holder) | `Moja kwa moja` |
+| Attribute key / Value | `Ufunguo` / `Thamani` |
+| Edit attribute (Decision 6 heading/title) | `Hariri sifa` (followed by attribute key) |
+| New-user defaults | `chaguo-msingi za watumiaji wapya` |
+| Built-in (permission tag) / System (tag) | `Iliyojengwa ndani` / `Mfumo` |
 
 ### Tier 4 — Surface A (Public / End-User & all 19 emails)
 

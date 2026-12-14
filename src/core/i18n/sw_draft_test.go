@@ -544,3 +544,120 @@ func TestSwDraft_Batch4ConsoleClientsEmail(t *testing.T) {
 		}
 	})
 }
+
+// TestSwDraft_Batch5UsersGroupsRolesResources checks slice 5's catalog draft against English,
+// Tier 1/2/3 terminology, Decision 6 attribute edit headings, Batch 3/4 cross-reference alignment,
+// counted forms, colon typography and batch disjointness.
+func TestSwDraft_Batch5UsersGroupsRolesResources(t *testing.T) {
+	allowedIdentical := map[string]bool{
+		"adminconsole.admin_users.list.col_subject":                          true,
+		"adminconsole.admin_users.delete.field.subject":                      true,
+		"adminconsole.admin_users.details.field.subject":                     true,
+		"adminconsole.admin_users.connected_clients.col_scopes":              true,
+		"adminconsole.admin_users.attributes.access_token":                   true,
+		"adminconsole.admin_users.attributes.id_token":                       true,
+		"adminconsole.admin_groups.list.access_token":                        true,
+		"adminconsole.admin_groups.list.id_token":                            true,
+		"adminconsole.admin_groups.attributes.access_token":                  true,
+		"adminconsole.admin_groups.attributes.id_token":                      true,
+		"adminconsole.admin_groups.members.col_subject":                      true,
+		"adminconsole.admin_groups.members_add.col_subject":                  true,
+		"adminconsole.admin_roles.users.col_subject":                         true,
+		"adminconsole.admin_roles.users_add.col_subject":                     true,
+		"adminconsole.admin_resources.users_with_permission.col_subject":     true,
+		"adminconsole.admin_resources.users_with_permission_add.col_subject": true,
+	}
+
+	sw := checkSwDraftBatch(t, "batch5_users_groups_roles_resources.toml", swDraftBatch5Prefixes, allowedIdentical)
+
+	t.Run("standalone token uses Swahili tokeni", func(t *testing.T) {
+		for k, v := range sw {
+			if bad := swStandaloneEnglishTokenError(k, v); bad != "" {
+				assert.Emptyf(t, bad, "batch5_users_groups_roles_resources.toml: %q writes standalone English %q instead of Swahili tokeni (%q)", k, bad, v)
+			}
+		}
+	})
+
+	t.Run("shared vocabulary anchors and Decision 6 attribute edit titles", func(t *testing.T) {
+		assert.Equal(t, "Watumiaji", sw["adminconsole.admin_users.list.page_title"])
+		assert.Equal(t, "Vikundi", sw["adminconsole.admin_groups.list.page_title"])
+		assert.Equal(t, "Majukumu", sw["adminconsole.admin_roles.list.page_title"])
+		assert.Equal(t, "Rasilimali", sw["adminconsole.admin_resources.list.page_title"])
+		assert.Equal(t, "Subject", sw["adminconsole.admin_users.details.field.subject"])
+		assert.Equal(t, "Scopes", sw["adminconsole.admin_users.connected_clients.col_scopes"])
+		assert.Equal(t, "Access token", sw["adminconsole.admin_users.attributes.access_token"])
+		assert.Equal(t, "ID token", sw["adminconsole.admin_users.attributes.id_token"])
+
+		// Decision 6: keep the existing phrase followed by the attribute key in both edit titles.
+		assert.Equal(t, "Hariri sifa", sw["adminconsole.admin_users.attributes_form.edit_title"])
+		assert.Equal(t, "Hariri sifa", sw["adminconsole.admin_groups.attributes_form.edit_title"])
+
+		// Holders and permission routes.
+		assert.Equal(t, "Moja kwa moja", sw["adminconsole.permission_routes.direct"])
+		assert.Equal(t, "Jukumu", sw["adminconsole.permission_routes.role"])
+		assert.Equal(t, "Kikundi", sw["adminconsole.permission_routes.group"])
+		assert.Equal(t, "Mmiliki", sw["adminconsole.holders.col_holder"])
+		assert.Equal(t, "Mteja", sw["adminconsole.holders.col_client"])
+		assert.Equal(t, "Mteja wa umma", sw["adminconsole.holders.status.public"])
+
+		// Counted forms keep Swahili noun-before-count order.
+		assert.Equal(t, "mtumiaji {{.count}}", sw["adminconsole.admin_roles.permissions_confirm.count_user.one"])
+		assert.Equal(t, "watumiaji {{.count}}", sw["adminconsole.admin_roles.permissions_confirm.count_user.other"])
+		assert.Equal(t, "kikundi {{.count}}", sw["adminconsole.admin_roles.permissions_confirm.count_group.one"])
+		assert.Equal(t, "vikundi {{.count}}", sw["adminconsole.admin_roles.permissions_confirm.count_group.other"])
+		assert.Equal(t, "mteja {{.count}}", sw["adminconsole.admin_roles.permissions_confirm.count_client.one"])
+		assert.Equal(t, "wateja {{.count}}", sw["adminconsole.admin_roles.permissions_confirm.count_client.other"])
+	})
+
+	t.Run("cross-batch alignment with Batch 3 and Batch 4", func(t *testing.T) {
+		b3 := loadSwDraftBatch(t, "batch3_public_account.toml")
+		b4 := loadSwDraftBatch(t, "batch4_console_clients_email.toml")
+
+		// Phone refusal names the blank country option on both account and admin user Phone pages.
+		blank := sw["adminconsole.admin_users.phone.country_blank"]
+		require.NotEmpty(t, blank)
+		assert.Equal(t, b3["adminconsole.account.phone.country_blank"], blank)
+		assert.Contains(t, b3["validator.phone.number_required"], blank)
+
+		// Forgot-password hint quotes the exact sign-in link label from Batch 3.
+		assert.Contains(t, sw["adminconsole.admin_users.details.setup_email_forgot_password"], b3["auth.pwd.forgot_password"])
+
+		// Profile Automatic label matches Account profile.
+		assert.Equal(t, b3["adminconsole.account.profile.page_language_automatic"], sw["adminconsole.admin_users.profile.page_language_automatic"])
+
+		// Admin menu labels match list page titles.
+		assert.Equal(t, b4["adminconsole.admin_menu.users"], sw["adminconsole.admin_users.list.page_title"])
+		assert.Equal(t, b4["adminconsole.admin_menu.groups"], sw["adminconsole.admin_groups.list.page_title"])
+		assert.Equal(t, b4["adminconsole.admin_menu.roles"], sw["adminconsole.admin_roles.list.page_title"])
+
+		// Role presets match Batch 4's preset_invalid refusal wording.
+		assert.Contains(t, b4["adminconsole.refusal.role_new.preset_invalid"], sw["adminconsole.admin_roles.new.preset.user_support"])
+		assert.Contains(t, b4["adminconsole.refusal.role_new.preset_invalid"], sw["adminconsole.admin_roles.new.preset.access_manager"])
+	})
+
+	t.Run("colon typography matches English endings with no preceding space", func(t *testing.T) {
+		enSub := swDraftEnglishSubset(t, swDraftBatch5Prefixes)
+		for k, enVal := range enSub {
+			got := sw[k]
+			if strings.HasSuffix(enVal, ":") {
+				assert.Truef(t, strings.HasSuffix(got, ":"), "%q = %q should end with ':' like English %q", k, got, enVal)
+			}
+			if strings.HasSuffix(got, ":") {
+				stem := strings.TrimSuffix(got, ":")
+				assert.Falsef(t, strings.HasSuffix(stem, " ") || strings.HasSuffix(stem, "\u00a0"),
+					"%q = %q should not put a space before its colon", k, got)
+			}
+		}
+	})
+
+	t.Run("batch 5 is disjoint from batches 3 and 4", func(t *testing.T) {
+		b3 := loadSwDraftBatch(t, "batch3_public_account.toml")
+		b4 := loadSwDraftBatch(t, "batch4_console_clients_email.toml")
+		for k := range sw {
+			_, dup3 := b3[k]
+			assert.Falsef(t, dup3, "key %q appears in both batch 3 and batch 5", k)
+			_, dup4 := b4[k]
+			assert.Falsef(t, dup4, "key %q appears in both batch 4 and batch 5", k)
+		}
+	})
+}
