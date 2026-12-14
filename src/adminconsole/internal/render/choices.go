@@ -5,6 +5,7 @@ import (
 	"unicode"
 
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/builtin"
 )
 
 // choiceDescriptionMax is the longest description a choice in a list carries whole. A longer one is
@@ -88,10 +89,35 @@ func PermissionChoices(permissions []api.ResourcePermissionResponse) []Choice {
 	return choices
 }
 
-// RoleChoices maps roles to the choices a list shows, in their order.
+// standardAdministratorPermission returns the qualified permission identifier ("authserver:...")
+// when roleIdentifier and description match one of the five original standard administrator role
+// defaults exactly, including case and whitespace before display trimming (#1163 decisions 4-6).
+func standardAdministratorPermission(roleIdentifier, description string, defaults []builtin.StandardAdministratorRole) (string, bool) {
+	for _, d := range defaults {
+		if roleIdentifier == d.RoleIdentifier && description == d.Description {
+			return builtin.AuthServerResourceIdentifier + ":" + d.PermissionIdentifier, true
+		}
+	}
+	return "", false
+}
+
+// RoleChoices maps roles to the choices a list shows, in their order. A role whose identifier and
+// original description match one of the five original standard administrator defaults exactly is
+// labeled "role (permission)" with just the permission as its hint, so the English "Holds" prefix
+// does not appear in other languages (#1163 decisions 4-8).
 func RoleChoices(roles []api.RoleResponse) []Choice {
+	defaults := builtin.StandardAdministratorRoles()
 	choices := make([]Choice, 0, len(roles))
 	for _, r := range roles {
+		if perm, ok := standardAdministratorPermission(r.RoleIdentifier, r.Description, defaults); ok {
+			choices = append(choices, Choice{
+				ID:          r.ID,
+				Identifier:  r.RoleIdentifier,
+				Label:       r.RoleIdentifier + " (" + perm + ")",
+				Description: perm,
+			})
+			continue
+		}
 		choices = append(choices, choiceOf(r.ID, r.RoleIdentifier, r.Description))
 	}
 	return choices

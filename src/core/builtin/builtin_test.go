@@ -182,3 +182,34 @@ func TestIsAdministrativePermission(t *testing.T) {
 			"%q:%q", tc.resource, tc.permission)
 	}
 }
+
+// TestStandardAdministratorRoles_EachCallIsItsOwnCopy is why the list is a function rather than an
+// exported slice: a caller that sorts, appends to or overwrites what it was handed cannot change
+// what fresh setup or the admin console reads next (#1163 decision 8).
+func TestStandardAdministratorRoles_EachCallIsItsOwnCopy(t *testing.T) {
+	first := StandardAdministratorRoles()
+	require.Len(t, first, 5)
+	first[0] = StandardAdministratorRole{
+		RoleIdentifier:       "overwritten-role",
+		Description:          "overwritten description",
+		PermissionIdentifier: "overwritten-permission",
+	}
+	_ = append(first[:1], StandardAdministratorRole{
+		RoleIdentifier:       "appended-role",
+		Description:          "appended description",
+		PermissionIdentifier: "appended-permission",
+	})
+
+	second := StandardAdministratorRoles()
+	require.Len(t, second, 5)
+	assert.Equal(t, StandardAdministratorRole{
+		RoleIdentifier:       "authserver-administrator",
+		Description:          "Holds authserver:manage",
+		PermissionIdentifier: "manage",
+	}, second[0])
+	assert.Equal(t, StandardAdministratorRole{
+		RoleIdentifier:       "authserver-read-only-administrator",
+		Description:          "Holds authserver:admin-read",
+		PermissionIdentifier: "admin-read",
+	}, second[1])
+}
