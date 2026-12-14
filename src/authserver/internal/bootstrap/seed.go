@@ -369,7 +369,7 @@ func (r *runner) writeSeedRows(ctx context.Context, tx *sql.Tx, values seedValue
 	}
 
 	// Five standard administrator roles (#1126 decision 7, #1119 decision 10), read from
-	// core/builtin so fresh setup and the admin console share one definition (#1163 decision 8).
+	// core/builtin's setup defaults.
 	// Created with both token switches off and visible to all clients, matching an upgraded
 	// installation (migrations 000106 and 000107), so they are not named in tokens until an
 	// administrator turns a switch on. Each holds one of the five wide administrative permissions,

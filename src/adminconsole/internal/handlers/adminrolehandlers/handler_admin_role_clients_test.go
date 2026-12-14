@@ -368,6 +368,25 @@ func TestHandleClientsSearchGet_SearchesFullListAndMarksHoldersPastFirstPage(t *
 		assert.Equal(t, wantJSON, rec.Body.String())
 	})
 
+	t.Run("matches setup and copied client descriptions by words absent from identifier and returns stored descriptions", func(t *testing.T) {
+		apiClient := &roleClientsAddFakeAPI{
+			allClients: []api.ClientResponse{
+				{ID: 1, ClientIdentifier: "admin-console-client", Description: "Admin console client (system-level)", IsSystemLevelClient: true},
+				{ID: 2, ClientIdentifier: "partner-portal", Description: "Admin console client (system-level)"},
+				{ID: 3, ClientIdentifier: "worker-svc", Description: "Nightly ledger sync"},
+			},
+		}
+
+		req := handlertest.Request(http.MethodGet, "/admin/roles/4/clients/search?query=system-level",
+			handlertest.WithAccessToken(), handlertest.WithPathValue("roleId", "4"))
+		rec := httptest.NewRecorder()
+		HandleClientsSearchGet(render.New(fstest.MapFS{}, nil), apiClient).ServeHTTP(rec, req)
+
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		const wantJSON = `{"Holders":[{"Id":1,"Identifier":"admin-console-client","Description":"Admin console client (system-level)","HoldsRole":false,"CanChange":true},{"Id":2,"Identifier":"partner-portal","Description":"Admin console client (system-level)","HoldsRole":false,"CanChange":true}]}` + "\n"
+		assert.Equal(t, wantJSON, rec.Body.String())
+	})
+
 	t.Run("marks ordinary client changeable and protected client non-changeable for manage-clients", func(t *testing.T) {
 		apiClient := &roleClientsAddFakeAPI{
 			allClients: []api.ClientResponse{

@@ -25,8 +25,9 @@ import (
 func TestRender_AdminClients(t *testing.T) {
 	bind := map[string]interface{}{
 		"clients": []api.ClientResponse{
-			{ID: 1, ClientIdentifier: "dcr_a3f9e1b2", Enabled: true, CreatedViaDCR: true},
-			{ID: 2, ClientIdentifier: "web-app", Enabled: true, CreatedViaDCR: false},
+			{ID: 1, ClientIdentifier: "admin-console-client", Description: "Admin console client (system-level)", Enabled: true, IsSystemLevelClient: true},
+			{ID: 2, ClientIdentifier: "dcr_a3f9e1b2", Description: "Partner onboarding app", Enabled: true, CreatedViaDCR: true},
+			{ID: 3, ClientIdentifier: "web-app", Enabled: true, CreatedViaDCR: false},
 		},
 	}
 	out := renderMenuPage(t, "/admin_clients.html", bind)
@@ -34,7 +35,10 @@ func TestRender_AdminClients(t *testing.T) {
 	// Both clients render, so the count is what carries the claim: one badge, not two and not zero.
 	assert.Equal(t, 1, strings.Count(out, "Autorregistrado"),
 		"the self-registered badge must appear for the DCR client and only for it")
+	assert.Contains(t, out, "admin-console-client")
+	assert.Contains(t, out, `<span class="cell-secondary"><bdi>Admin console client (system-level)</bdi></span>`)
 	assert.Contains(t, out, "dcr_a3f9e1b2")
+	assert.Contains(t, out, `<span class="cell-secondary"><bdi>Partner onboarding app</bdi></span>`)
 	assert.Contains(t, out, "web-app")
 }
 

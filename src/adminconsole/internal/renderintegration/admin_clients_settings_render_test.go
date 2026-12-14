@@ -952,3 +952,19 @@ func TestRender_AdminClientSettings_AllowRememberedBrowserAndSavedSummary(t *tes
 		assert.NotContains(t, blockedWriter, `href="/admin/settings/remember-browser"`)
 	})
 }
+
+func TestRender_AdminClientSettings_ShowsStoredDescriptionVerbatimInPtBR(t *testing.T) {
+	consoleClient := adminclienthandlers.ClientSettings{
+		ClientID:            1,
+		ClientIdentifier:    "admin-console-client",
+		Description:         "Admin console client (system-level)",
+		Enabled:             true,
+		IsSystemLevelClient: true,
+	}
+
+	editable := renderClientSettings(t, consoleClient, nil)
+	assert.Contains(t, editable, `name="description" value="Admin console client (system-level)"`)
+
+	readOnly := renderClientSettingsWithScope(t, consoleClient, nil, "openid authserver:read-clients")
+	assert.Contains(t, readOnly, `<dd><bdi>Admin console client (system-level)</bdi></dd>`)
+}

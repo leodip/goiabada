@@ -1483,3 +1483,49 @@ func TestHandleSettingsPost_AllowRememberedBrowser(t *testing.T) {
 		assert.True(t, httpHelper.bind["global"].(api.ClientGlobalSettingsResponse).RememberBrowserEnabled)
 	})
 }
+
+func TestHandleSettingsGetAndPost_PreservesAndUpdatesStoredDescription(t *testing.T) {
+	stored := &api.ClientResponse{
+		ID:                  7,
+		ClientIdentifier:    "admin-console-client",
+		Description:         "Admin console client (system-level)",
+		DisplayName:         "Admin console",
+		Enabled:             true,
+		IsSystemLevelClient: true,
+	}
+
+	t.Run("GET binds stored setup description verbatim", func(t *testing.T) {
+		httpHelper := &stubHTTPHelper{}
+		req := handlertest.Request(http.MethodGet, "/admin/clients/7/settings",
+			handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "7"))
+		HandleSettingsGet(httpHelper, newTestSessionStore(), &stubAdministrativeScopesAPIClient{client: stored}).
+			ServeHTTP(httptest.NewRecorder(), req)
+
+		require.NoError(t, httpHelper.err)
+		require.NotNil(t, httpHelper.bind)
+		assert.Equal(t, "Admin console client (system-level)", httpHelper.bind["client"].(ClientSettings).Description)
+	})
+
+	t.Run("unrelated save preserves stored description and edit sends updated description", func(t *testing.T) {
+		unrelatedAPI := &stubAdministrativeScopesAPIClient{client: stored}
+		rec := postSettings(t, unrelatedAPI, &stubHTTPHelper{}, url.Values{
+			"clientIdentifier": {"admin-console-client"},
+			"description":      {"Admin console client (system-level)"},
+			"displayName":      {"Renamed console"},
+		}, "")
+		require.Equal(t, http.StatusFound, rec.Code)
+		require.NotNil(t, unrelatedAPI.sentSettings)
+		assert.Equal(t, "Admin console client (system-level)", unrelatedAPI.sentSettings.Description)
+		assert.Equal(t, "Renamed console", unrelatedAPI.sentSettings.DisplayName)
+
+		editAPI := &stubAdministrativeScopesAPIClient{client: stored}
+		rec = postSettings(t, editAPI, &stubHTTPHelper{}, url.Values{
+			"clientIdentifier": {"admin-console-client"},
+			"description":      {"  Updated console note  "},
+			"displayName":      {"Admin console"},
+		}, "")
+		require.Equal(t, http.StatusFound, rec.Code)
+		require.NotNil(t, editAPI.sentSettings)
+		assert.Equal(t, "Updated console note", editAPI.sentSettings.Description)
+	})
+}

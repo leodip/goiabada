@@ -147,6 +147,38 @@ func TestHandleListGet_SearchMatchesIdentifierAndDescription(t *testing.T) {
 		assert.Equal(t, 0, pr.Total)
 		assert.Empty(t, pr.Roles)
 	})
+
+	t.Run("matches stored original, edited and copied role descriptions by words absent from identifier and ignores help prose", func(t *testing.T) {
+		storedRoles := []api.RoleResponse{
+			{ID: 2, RoleIdentifier: "authserver-read-only-administrator", Description: "Holds authserver:admin-read"},
+			{ID: 10, RoleIdentifier: "custom-support", Description: "Holds authserver:manage-users"},
+			{ID: 11, RoleIdentifier: "authserver-user-administrator", Description: "Support desk triage"},
+		}
+		search := func(query string) []string {
+			t.Helper()
+			httpHelper := handlersmocks.NewHTTPHelper(t)
+			handlertest.RefuseInternalServerError(t, httpHelper)
+			handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_roles.html").Once()
+
+			req := handlertest.Request(http.MethodGet, "/admin/roles?query="+url.QueryEscape(query), handlertest.WithAccessToken())
+			HandleListGet(httpHelper, &listRolesFakeAPI{roles: storedRoles}).ServeHTTP(httptest.NewRecorder(), req)
+
+			bind := handlertest.Bind(t, httpHelper)
+			pr, ok := bind["pageResult"].(PageResult)
+			require.True(t, ok)
+			ids := make([]string, 0, len(pr.Roles))
+			for _, r := range pr.Roles {
+				ids = append(ids, r.RoleIdentifier)
+			}
+			return ids
+		}
+
+		assert.Equal(t, []string{"authserver-read-only-administrator", "custom-support"}, search("holds"))
+		assert.Equal(t, []string{"custom-support"}, search("manage-users"), "copied description matches by words absent from identifier")
+		assert.Equal(t, []string{"authserver-user-administrator"}, search("triage"), "edited description matches by words absent from identifier")
+		assert.Empty(t, search("client secrets"), "English built-in permission help prose alone must not produce a match")
+		assert.Empty(t, search("segredos de cliente"), "Portuguese built-in permission help prose alone must not produce a match")
+	})
 }
 
 // ---- New role ----
@@ -1295,6 +1327,67 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 		assert.Nil(t, apiClient.gotUpdate.ClientIDs)
 		assert.Nil(t, apiClient.gotUpdate.ExpectedVisibleToAllClients)
 		assert.Nil(t, apiClient.gotUpdate.ExpectedClientIDs)
+	})
+
+	t.Run("unrelated save omits unchanged copied or edited description while real edit sends stored expectedDescription", func(t *testing.T) {
+		const copiedDesc = "Holds authserver:manage-users"
+		copiedEncoded := base64.RawURLEncoding.EncodeToString([]byte(copiedDesc))
+		role := &api.RoleResponse{
+			ID:                   10,
+			RoleIdentifier:       "custom-support",
+			Description:          copiedDesc,
+			IncludeInAccessToken: false,
+			IncludeInIDToken:     false,
+			VisibleToAllClients:  true,
+			ClientIDs:            []int64{},
+		}
+
+		post := func(postedDesc string, includeAccess bool) *api.UpdateRoleRequest {
+			t.Helper()
+			httpHelper := handlersmocks.NewHTTPHelper(t)
+			handlertest.RefuseInternalServerError(t, httpHelper)
+			sess := sessionstore.NewSession(nil, builtin.AdminConsoleSessionName)
+			sessStore := sessionstoremocks.NewStore(t)
+			sessStore.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
+			sessStore.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
+
+			form := url.Values{
+				"roleIdentifier":               {"custom-support"},
+				"expectedRoleIdentifier":       {"custom-support"},
+				"description":                  {postedDesc},
+				"expectedDescription":          {copiedEncoded},
+				"visibility":                   {"all_clients"},
+				"expectedIncludeInAccessToken": {"false"},
+				"expectedIncludeInIdToken":     {"false"},
+				"expectedVisibility":           {"all_clients"},
+			}
+			if includeAccess {
+				form.Set("includeInAccessToken", "on")
+			}
+			apiClient := &roleDetailsFakeAPI{stored: role}
+			req := handlertest.Request(http.MethodPost, "/admin/roles/10/details",
+				jwtWithScope("openid authserver:manage-roles"),
+				handlertest.WithPathValue("roleId", "10"),
+				handlertest.WithForm(form),
+			)
+			rec := httptest.NewRecorder()
+			HandleDetailsPost(httpHelper, sessStore, apiClient, nil, "https://console.example.com").ServeHTTP(rec, req)
+			require.Equal(t, http.StatusFound, rec.Code)
+			require.NotNil(t, apiClient.gotUpdate)
+			return apiClient.gotUpdate
+		}
+
+		unrelated := post(copiedDesc, true)
+		assert.Nil(t, unrelated.Description, "unrelated save must omit unchanged stored description")
+		assert.Nil(t, unrelated.ExpectedDescription, "unrelated save must omit expectedDescription")
+		require.NotNil(t, unrelated.IncludeInAccessToken)
+		assert.True(t, *unrelated.IncludeInAccessToken)
+
+		edited := post("Support desk triage", false)
+		require.NotNil(t, edited.Description)
+		assert.Equal(t, "Support desk triage", *edited.Description)
+		require.NotNil(t, edited.ExpectedDescription)
+		assert.Equal(t, copiedDesc, *edited.ExpectedDescription)
 	})
 
 	t.Run("bare LF original omits unchanged single-line display, sends exact LF on edit or clear, and accepts 100-unit original", func(t *testing.T) {

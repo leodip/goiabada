@@ -86,6 +86,30 @@ func TestRender_AdminRoles_ListAndEmptyStates(t *testing.T) {
 		assert.Contains(t, out, "No roles found.")
 		assert.Contains(t, out, `href="/admin/roles"`)
 	})
+
+	t.Run("lists original, edited and copied role descriptions verbatim in pt-BR", func(t *testing.T) {
+		out := renderMenuPageIn(t, "/admin_roles.html", map[string]interface{}{
+			"pageResult": adminrolehandlers.PageResult{
+				Page:     1,
+				PageSize: 10,
+				Total:    3,
+				Roles: []api.RoleResponse{
+					{ID: 3, RoleIdentifier: "authserver-user-administrator", Description: "Holds authserver:manage-users"},
+					{ID: 4, RoleIdentifier: "authserver-client-administrator", Description: "Support desk triage"},
+					{ID: 10, RoleIdentifier: "custom-support", Description: "Holds authserver:manage-users"},
+				},
+			},
+			"paginator":     pagination.New(3, 10, 1, 5),
+			"paginatorLink": "/admin/roles",
+		}, "pt-BR", true)
+
+		assert.Contains(t, out, `<bdi dir="ltr">authserver-user-administrator</bdi>`)
+		assert.Contains(t, out, `<bdi>Holds authserver:manage-users</bdi>`)
+		assert.Contains(t, out, `<bdi dir="ltr">authserver-client-administrator</bdi>`)
+		assert.Contains(t, out, `<bdi>Support desk triage</bdi>`)
+		assert.Contains(t, out, `<bdi dir="ltr">custom-support</bdi>`)
+		assert.NotContains(t, out, `authserver-user-administrator (authserver:manage-users)`)
+	})
 }
 
 type roleNewRefusalAPI struct {
@@ -726,6 +750,30 @@ func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFiel
 		assert.Nil(t, unchanged.Description)
 		assert.Nil(t, unchanged.ExpectedDescription)
 	})
+
+	t.Run("editable Details in pt-BR displays stored copied description in input and hidden expectation", func(t *testing.T) {
+		copiedRole := &api.RoleResponse{
+			ID:                  10,
+			RoleIdentifier:      "custom-support",
+			Description:         "Holds authserver:manage-users",
+			VisibleToAllClients: true,
+			ClientIDs:           []int64{},
+		}
+		out := renderMenuPageIn(t, "/admin_roles_details.html", map[string]interface{}{
+			"roleId":                 copiedRole.ID,
+			"storedRole":             copiedRole,
+			"callerCan":              api.RoleCallerCanResponse{Change: true},
+			"roleIdentifier":         copiedRole.RoleIdentifier,
+			"expectedRoleIdentifier": copiedRole.RoleIdentifier,
+			"description":            copiedRole.Description,
+			"expectedDescription":    "SG9sZHMgYXV0aHNlcnZlcjptYW5hZ2UtdXNlcnM",
+			"visibleToAllClients":    true,
+			"expectedClientIds":      []int64{},
+		}, "pt-BR", true)
+
+		assert.Contains(t, out, `name="description" value="Holds authserver:manage-users"`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedDescription" value="SG9sZHMgYXV0aHNlcnZlcjptYW5hZ2UtdXNlcnM">`)
+	})
 }
 
 type roleDeleteRefusalRenderAPI struct {
@@ -772,6 +820,7 @@ func TestRender_AdminRoleDelete_DrawsCountsHiddenInputsAndRedrawsOnHoldersChange
 		)
 
 		assert.Contains(t, out, `id="delete-error"`)
+		assert.Contains(t, out, `<dd><bdi>Edit content</bdi></dd>`)
 		assert.Contains(t, out, `<input type="hidden" name="expectedUserCount" value="0">`)
 		assert.Contains(t, out, `<input type="hidden" name="expectedGroupCount" value="5">`)
 		assert.Contains(t, out, `<input type="hidden" name="expectedClientCount" value="0">`)

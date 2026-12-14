@@ -227,6 +227,37 @@ func TestHandleGeneralGet_NewUserDefaultsWriterGetsEligibleChoicesIndependentOfC
 			assert.Equal(t, []int64{40}, bind["expectedDefaultGroupIds"])
 		})
 	}
+
+	t.Run("eligible role carrying setup-style or copied description preserves stored description verbatim", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_settings_general.html").Once()
+
+		apiClient := &newUserDefaultsTestAPI{
+			defaults: &api.SettingsNewUserDefaultsResponse{
+				Roles:  []api.NewUserDefaultRoleResponse{},
+				Groups: []api.NewUserDefaultGroupResponse{},
+			},
+			roles: []api.RoleListItemResponse{
+				{
+					RoleResponse:               api.RoleResponse{ID: 3, RoleIdentifier: "authserver-user-administrator", Description: "Holds authserver:manage-users"},
+					EligibleForNewUserDefaults: true,
+				},
+				{
+					RoleResponse:               api.RoleResponse{ID: 10, RoleIdentifier: "custom-support", Description: "Holds authserver:manage-users"},
+					EligibleForNewUserDefaults: true,
+				},
+			},
+		}
+		req := handlertest.Request(http.MethodGet, "/admin/settings/general", withScopeJWT("openid authserver:manage"))
+		HandleGeneralGet(httpHelper, newSettingsTestStore(), apiClient).ServeHTTP(httptest.NewRecorder(), req)
+
+		bind := handlertest.Bind(t, httpHelper)
+		assert.Equal(t, []NewUserDefaultChoice{
+			{ID: 3, Identifier: "authserver-user-administrator", Description: "Holds authserver:manage-users", Selected: false},
+			{ID: 10, Identifier: "custom-support", Description: "Holds authserver:manage-users", Selected: false},
+		}, bind["newUserDefaultRoleChoices"])
+	})
 }
 
 // Ordinary General saves with manage-settings alone never fetch role/group pickers, even on an
