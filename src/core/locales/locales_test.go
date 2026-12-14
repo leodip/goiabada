@@ -16,6 +16,7 @@ func TestAll_SpotChecks(t *testing.T) {
 		"fr":    "French",
 		"zh-CN": "Chinese (China)",
 		"pt-BR": "Portuguese (Brazil)",
+		"sw-CD": "Swahili (Congo - Kinshasa)",
 	} {
 		t.Run(id, func(t *testing.T) {
 			assert.Contains(t, all, Locale{ID: id, Name: name})
@@ -26,7 +27,7 @@ func TestAll_SpotChecks(t *testing.T) {
 // TestAll_Count pins the table's size, so a row lost in an edit shows here rather than as a
 // user whose stored locale the validator stops accepting.
 func TestAll_Count(t *testing.T) {
-	assert.Len(t, All(), 563)
+	assert.Len(t, All(), 564)
 }
 
 func TestAll_UniqueIDs(t *testing.T) {

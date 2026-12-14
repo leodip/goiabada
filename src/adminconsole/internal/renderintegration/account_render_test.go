@@ -128,13 +128,17 @@ func TestRender_AccountProfile(t *testing.T) {
 	assert.Contains(t, out, "Estados Unidos")                           // RefTimezone country portion localized
 }
 
+// localeSelectRe captures the Language and region select's body on both editable profile pages.
+var localeSelectRe = regexp.MustCompile(`(?s)<select[^>]*\bid="locale"[^>]*>(.*?)</select>`)
+
 // Both profile pages label each locale from locales.Locale.Name, so a template left on a removed
 // field fails here on either page rather than on the one TestRender_AccountProfile reads (#432).
+// A stored sw-CD selects the exact bilingual option in Language and region (#1195).
 func TestRender_ProfilePagesLabelLocalesByName(t *testing.T) {
 	for _, page := range []string{"/account_profile.html", "/admin_users_profile.html"} {
 		t.Run(page, func(t *testing.T) {
 			out := renderMenuPage(t, page, map[string]interface{}{
-				"user":              &api.UserResponse{ID: 7},
+				"user":              &api.UserResponse{ID: 7, Locale: "sw-CD"},
 				"callerCan":         api.UserCallerCanResponse{Change: true},
 				"timezones":         timezones.All(),
 				"locales":           locales.All(),
@@ -144,6 +148,9 @@ func TestRender_ProfilePagesLabelLocalesByName(t *testing.T) {
 			})
 
 			assert.Contains(t, out, "português (Brasil) (Portuguese (Brazil))")
+			m := localeSelectRe.FindStringSubmatch(out)
+			require.NotNil(t, m, "the Language and region select is drawn")
+			assert.Contains(t, m[1], `<option value="sw-CD" selected>sw-CD – Kiswahili (Kongo - Kinshasa) (Swahili (Congo - Kinshasa))</option>`)
 		})
 	}
 }

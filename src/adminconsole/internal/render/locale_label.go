@@ -53,6 +53,18 @@ func localeOwnName(id, englishName string) string {
 // the region was explicit in the id, not inferred (so bare "pt" stays
 // "português"). Returns "" when the id is unparseable or CLDR is silent.
 func nativeLocaleName(id string) string {
+	// The pinned CLDR 32 display tables in golang.org/x/text render sw-CD as "Kingwana", which
+	// names Congo Swahili / northern varieties rather than Swahili in DR Congo generally, and its
+	// full territory name ("Jamhuri ya Kidemokrasia ya Kongo") makes the option hard to scan on a
+	// phone. Use CLDR 49 Swahili's language name for sw and territory name for CD instead
+	// (https://github.com/unicode-org/cldr/blob/release-49/common/main/sw.xml, #1195 decision 2).
+	if id == "sw-CD" {
+		return "Kiswahili (Kongo - Kinshasa)"
+	}
+	return cldrNativeLocaleName(id)
+}
+
+func cldrNativeLocaleName(id string) string {
 	tag, err := language.Parse(id)
 	if err != nil {
 		return ""

@@ -51,23 +51,29 @@ test("the user picks a time zone and a language by searching their lists, and th
   const zone = own.page.getByRole("combobox", { name: "Time zone" });
   const language = own.page.getByRole("combobox", { name: "Language and region" });
   const lisbon = "Portugal - Europe/Lisbon - Portugal (mainland)";
+  const swCD = "sw-CD – Kiswahili (Kongo - Kinshasa) (Swahili (Congo - Kinshasa))";
+  const localeOptions = own.page.locator("#locale-options");
 
   await zone.fill("lisbon");
   await expect(own.page.locator("#zoneInfo-options").getByRole("option", { name: lisbon })).toBeVisible();
   await zone.press("Enter");
   await expect(zone).toHaveValue(lisbon);
-  await language.fill("en-GB");
+  for (const query of ["Kiswahili", "Swahili", "Congo"]) {
+    await language.fill(query);
+    await expect(localeOptions.getByRole("option", { name: swCD, exact: true })).toBeVisible();
+  }
+  await language.fill("sw-CD");
   await language.press("Enter");
-  await expect(language).toHaveValue(/^en-GB – /);
+  await expect(language).toHaveValue(swCD);
   await own.page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(own.page.getByText("Profile saved.", { exact: true })).toBeVisible();
   await expect(zone).toHaveValue(lisbon);
-  await expect(language).toHaveValue(/^en-GB – /);
+  await expect(language).toHaveValue(swCD);
   await own.context.close();
 
   await page.goto(userUrl(user.id, "profile"));
   await expect(page.locator('select[name="zoneInfo"]')).toHaveValue("Portugal___Europe/Lisbon");
-  await expect(page.locator('select[name="locale"]')).toHaveValue("en-GB");
+  await expect(page.locator('select[name="locale"]')).toHaveValue("sw-CD");
 });
 
 // The Page language is the language Goiabada's own pages use for the user, chosen in My Account's

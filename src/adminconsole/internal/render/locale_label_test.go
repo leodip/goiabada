@@ -26,6 +26,7 @@ func TestLocaleLabel(t *testing.T) {
 	assert.Equal(t, "हिन्दी (भारत) (Hindi (India))", localeLabel("hi-IN", "Hindi (India)"))
 	assert.Equal(t, "العربية (Arabic)", localeLabel("ar", "Arabic"))
 	assert.Equal(t, "Kiswahili (Swahili)", localeLabel("sw", "Swahili"))
+	assert.Equal(t, "Kiswahili (Kongo - Kinshasa) (Swahili (Congo - Kinshasa))", localeLabel("sw-CD", "Swahili (Congo - Kinshasa)"))
 	assert.Equal(t, "Kiswahili (Kenya) (Swahili (Kenya))", localeLabel("sw-KE", "Swahili (Kenya)"))
 	assert.Equal(t, "简体中文 (Chinese (Simplified))", localeLabel("zh-Hans", "Chinese (Simplified)"))
 
@@ -42,7 +43,13 @@ func TestLocaleOwnName(t *testing.T) {
 	assert.Equal(t, "Deutsch", localeOwnName("de", "German"))
 	assert.Equal(t, "العربية", localeOwnName("ar", "Arabic"))
 	assert.Equal(t, "Kiswahili", localeOwnName("sw", "Swahili"))
+	assert.Equal(t, "Kiswahili (Kongo - Kinshasa)", localeOwnName("sw-CD", "Swahili (Congo - Kinshasa)"))
 	assert.Equal(t, "português (Brasil)", localeOwnName("pt-BR", "Portuguese (Brazil)"))
 	assert.Empty(t, localeOwnName("en", "English"))
 	assert.Empty(t, localeOwnName("not-a-locale", "Klingon"))
+
+	// Compare the unmodified CLDR display result (including region handling) against the sw-CD
+	// exception so a golang.org/x/text update that produces the same label retires the exception.
+	assert.NotEqual(t, "Kiswahili (Kongo - Kinshasa)", cldrNativeLocaleName("sw-CD"),
+		"CLDR display data now formats sw-CD as Kiswahili (Kongo - Kinshasa); delete the sw-CD exception in nativeLocaleName")
 }

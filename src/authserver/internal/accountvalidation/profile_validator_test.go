@@ -932,9 +932,13 @@ func TestValidateProfile_Locale(t *testing.T) {
 	validator := NewProfileValidator(datamocks.NewDatabase(t))
 
 	t.Run("a locale from the catalog is accepted", func(t *testing.T) {
-		err := validator.ValidateProfile(context.Background(), &ValidateProfileInput{Locale: "pt-BR"})
+		for _, locale := range []string{"pt-BR", "sw-CD"} {
+			t.Run(locale, func(t *testing.T) {
+				err := validator.ValidateProfile(context.Background(), &ValidateProfileInput{Locale: locale})
 
-		assert.NoError(t, err)
+				assert.NoError(t, err)
+			})
+		}
 	})
 
 	t.Run("empty is allowed", func(t *testing.T) {
@@ -944,7 +948,7 @@ func TestValidateProfile_Locale(t *testing.T) {
 	})
 
 	t.Run("rejections", func(t *testing.T) {
-		for _, locale := range []string{"xx-XX", "not-a-locale", "PT-br", "pt_BR"} {
+		for _, locale := range []string{"xx-XX", "not-a-locale", "PT-br", "pt_BR", "swc"} {
 			t.Run(locale, func(t *testing.T) {
 				err := validator.ValidateProfile(context.Background(), &ValidateProfileInput{Locale: locale})
 
