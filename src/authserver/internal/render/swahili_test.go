@@ -73,7 +73,7 @@ func TestSwahili_SignInPageUsesQueryOrSwahiliHeader(t *testing.T) {
 // phrased as a length of time, distinct code names and recovery count wording (#1182 decisions 2–4).
 func TestSwahili_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 	assertDefinedEmailsFollowTheRecipient(t, []string{"sw", "sw-KE", "sw-TZ", "sw-UG", "sw-CD"}, "sw", []definedEmail{
-		{emailtemplate.ActivationLink, "Wezesha akaunti yako", "Kiungo hiki kitakoma kufanya kazi baada ya muda wa dakika 5."},
+		{emailtemplate.ActivationLink, "Wezesha akaunti yako", "Muda wa kutumia kiungo hiki utaisha ndani ya dakika 5."},
 		{emailtemplate.RegistrationExistingAccount, "Tayari una akaunti", "Anwani hii tayari ina akaunti, kwa hivyo hakuna akaunti mpya iliyofunguliwa."},
 		{emailtemplate.Welcome, "Karibu!", "Hongera! Akaunti yako imefunguliwa."},
 		{emailtemplate.VerificationCode, "Uthibitishaji wa barua pepe - msimbo 482915", "Huu ni msimbo wako wa uthibitishaji wa barua pepe:"},
@@ -83,7 +83,7 @@ func TestSwahili_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 		{emailtemplate.PasswordChanged, "Nenosiri lako limebadilishwa", "Nenosiri la akaunti yako ya Acme Portal limebadilishwa kutoka kwenye mipangilio ya akaunti yako."},
 		{emailtemplate.PasswordChangedByAdministrator, "Msimamizi amebadilisha nenosiri lako", "Msimamizi amebadilisha nenosiri la akaunti yako ya Acme Portal."},
 		{emailtemplate.PasswordReset, "Nenosiri lako limewekwa upya", "Nenosiri la akaunti yako ya Acme Portal limewekwa upya kwa kutumia kiungo kilichotumwa kwenye anwani hii ya barua pepe."},
-		{emailtemplate.OTPEnabled, "Uthibitishaji wa hatua mbili umewekwa", "msimbo wa matumizi moja kutoka kwenye programu ya uthibitishaji iliyowekwa"},
+		{emailtemplate.OTPEnabled, "Uthibitishaji wa hatua mbili umewekwa", "msimbo wa mara moja kutoka kwenye programu ya uthibitishaji iliyowekwa"},
 		{emailtemplate.OTPDisabled, "Uthibitishaji wa hatua mbili umezimwa", "Programu yako ya uthibitishaji na misimbo yako ya kurejesha akaunti havifanyi kazi tena kwa kuingia."},
 		{emailtemplate.OTPDisabledByAdministrator, "Msimamizi amezima uthibitishaji wako wa hatua mbili", "Unaweza kuweka programu mpya ya uthibitishaji katika mipangilio ya akaunti yako."},
 		{emailtemplate.RecoveryCodeUsed, "Msimbo wa kurejesha akaunti umetumika kuingia", "Misimbo ya kurejesha akaunti ambayo haijatumika iliyobaki: 3."},
@@ -96,8 +96,9 @@ func TestSwahili_EveryDefinedEmailFollowsTheRecipient(t *testing.T) {
 }
 
 // A Swahili recipient receives unit-first durations ("dakika 1", "dakika 5", "dakika 24", "saa 1",
-// "saa 5", "saa 24") framed as a length of time ("muda wa ...") across all four expiry emails,
-// greeted given name first and signed "Kwa heshima,\nAcme Portal" (#1182 decisions 3 and 4).
+// "saa 5", "saa 24") framed as elapsed time ("ndani ya ..." in activation, password reset and
+// verification emails, and "kwa muda wa ..." in the new-user setup email), greeted given name first
+// and signed "Kwa heshima,\nAcme Portal" (#1182 decisions 3 and 4, #1194).
 func TestSwahili_ARecipientGetsUnitFirstDurationsFramedAsLengthOfTime(t *testing.T) {
 	recipients := []struct{ name, greeting string }{
 		{personname.FullName("Amina", "", "Hassan"), "Habari Amina Hassan,"},
@@ -121,9 +122,9 @@ func TestSwahili_ARecipientGetsUnitFirstDurationsFramedAsLengthOfTime(t *testing
 					subject, greeting string
 					sentence          string
 				}{
-					{emailtemplate.ActivationLink, "Wezesha akaunti yako", "Habari,", "Kiungo hiki kitakoma kufanya kazi baada ya muda wa " + tc.unit + "."},
-					{emailtemplate.PasswordResetLink, "Weka upya nenosiri", recipient.greeting, "Kiungo hiki kitakoma kufanya kazi baada ya muda wa " + tc.unit + "."},
-					{emailtemplate.VerificationCode, "Uthibitishaji wa barua pepe - msimbo 482915", recipient.greeting, "Msimbo huu utakoma kufanya kazi baada ya muda wa " + tc.unit + "."},
+					{emailtemplate.ActivationLink, "Wezesha akaunti yako", "Habari,", "Muda wa kutumia kiungo hiki utaisha ndani ya " + tc.unit + "."},
+					{emailtemplate.PasswordResetLink, "Weka upya nenosiri", recipient.greeting, "Muda wa kutumia kiungo hiki utaisha ndani ya " + tc.unit + "."},
+					{emailtemplate.VerificationCode, "Uthibitishaji wa barua pepe - msimbo 482915", recipient.greeting, "Muda wa kutumia msimbo huu utaisha ndani ya " + tc.unit + "."},
 					{emailtemplate.NewUserSetup, "Acme Portal - tengeneza nenosiri la akaunti yako mpya", recipient.greeting, "Kiungo hiki kinatumika kwa muda wa " + tc.unit + "."},
 				} {
 					t.Run(locale+"/"+recipient.greeting+"/"+email.email.ID+"/"+tc.expiry.String(), func(t *testing.T) {

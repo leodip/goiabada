@@ -244,7 +244,7 @@ func TestRenderEmail_SwahiliEditPrecedenceAndReset(t *testing.T) {
 	swBuiltIn := renderWithEdits(t, edits, emailtemplate.PasswordResetLink, "sw-KE")
 	assert.Equal(t, "sw", swBuiltIn.lang)
 	assert.Equal(t, "Weka upya nenosiri", swBuiltIn.subject)
-	assert.Contains(t, swBuiltIn.main, "Kiungo hiki kitakoma kufanya kazi baada ya muda wa dakika 5.")
+	assert.Contains(t, swBuiltIn.main, "Muda wa kutumia kiungo hiki utaisha ndani ya dakika 5.")
 	assert.Equal(t, []string{"Weka upya nenosiri"}, swBuiltIn.buttons)
 
 	// Adding a Swahili edit overrides Swahili while keeping the English edit available.

@@ -242,7 +242,7 @@ Atenciosamente,
 				"Ili kukamilisha kufungua akaunti yako ya {{app_name}}, bofya kiungo kilicho hapa chini na uchague nenosiri:\n\n" +
 				"{{button}}\n\n" +
 				"{{link}}\n\n" +
-				"Kiungo hiki kitakoma kufanya kazi baada ya muda wa {{expiry}}. Ikiwa unapata shida kukibofya, kinakili na ukibandike kwenye kivinjari chako cha wavuti.\n\n" +
+				"Muda wa kutumia kiungo hiki utaisha ndani ya {{expiry}}. Ikiwa unapata shida kukibofya, kinakili na ukibandike kwenye kivinjari chako cha wavuti.\n\n" +
 				"Ikiwa hukuomba kufungua akaunti, puuza ujumbe huu: hakuna akaunti inayofunguliwa isipokuwa kiungo hiki kitumike.\n\n" +
 				"Kwa heshima,\n{{app_name}}",
 		},

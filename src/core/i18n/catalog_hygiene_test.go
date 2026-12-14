@@ -1726,9 +1726,10 @@ func compileTier1Phrases(phrases []string) []tier1PhraseMatcher {
 	return out
 }
 
-// tier1Phrases is the locked list of OAuth2/OIDC protocol phrases kept in English across all 13
-// translations (#1106 decision 2).
+// tier1Phrases is the locked list of OAuth2/OIDC protocol phrases kept in English across all 14
+// translations (#1106 decision 2, #1194).
 var tier1Phrases = compileTier1Phrases([]string{
+	"authorization code",
 	"authorization code flow",
 	"authorization code with PKCE",
 	"client credentials",
@@ -1786,9 +1787,9 @@ func compileTier1Literals(literals []string) []tier1LiteralMatcher {
 
 // tier1Literals holds protocol identifiers, standards references and technical literals that
 // cannot be read as ordinary English words and must stay verbatim in every translation. One-word
-// literals that are also ordinary words (query, fragment, code, token, state, error, picture) are
-// not held in prose, only in protocol parameter assignments and enumerated protocol value lists;
-// authserver:* scopes are held separately by
+// literals that are also ordinary words (query, fragment, code, token, state, error, picture,
+// email, profile) are not held in prose, only in protocol parameter assignments and contextual
+// protocol rules (tier1ContextualRules); authserver:* scopes are held separately by
 // TestCatalog_TranslationsNameTheAuthServerScopesEnglishNames.
 var tier1Literals = compileTier1Literals([]string{
 	"client_id",
@@ -1863,9 +1864,11 @@ var (
 	tier1CamelCaseIdent  = regexp.MustCompile(`\b[a-z]+[A-Z][A-Za-z0-9]*\b`)
 	tier1URLStrip        = regexp.MustCompile(`https?://[^\s\p{Z}<>«»"'()\[\]]+`)
 
-	// tier1ContextualRules holds one-word literals (query, fragment, code, state, error, token,
-	// now, email) verbatim when English enumerates them as protocol or API values rather than
-	// ordinary prose.
+	// tier1ContextualRules holds contextual Tier 1 requirements recognized from the English source
+	// when the global phrase or literal lists cannot apply: one-word literals (query, fragment,
+	// code, state, error, token, now, email, profile) when English uses them as protocol or API
+	// values rather than ordinary prose, and English's possessive "client's secret" form of
+	// "client secret" (#1106, #1194).
 	tier1ContextualRules = []tier1ContextualRule{
 		{
 			en:      regexp.MustCompile(`\bquery,\s*fragment,\s*form_post\b`),
@@ -1884,6 +1887,19 @@ var (
 			en:      regexp.MustCompile(`must be "now" or "email"`),
 			require: compileTier1Literals([]string{"now", "email"}),
 		},
+		{
+			en:      regexp.MustCompile(`\b[Cc]laims\s+such\s+as\s+email\s+or\s+profile\b`),
+			require: compileTier1Literals([]string{"email", "profile"}),
+		},
+		{
+			en: regexp.MustCompile(`(?i)\bclient['’]s\s+secrets?\b`),
+			require: []tier1LiteralMatcher{
+				{
+					literal: "client secret",
+					re:      regexp.MustCompile(`(?i)\bclient(?:[ -]+|['’]s\s+)secret(?:['’-]?\p{Latin}+)?(?:$|[^A-Za-z0-9_])`),
+				},
+			},
+		},
 	}
 )
 
@@ -1897,7 +1913,7 @@ func matchExactProtocolToken(text, tok string, forbidTrailingHyphen bool) bool {
 }
 
 // missingTier1Terms returns the Tier 1 phrases, protocol literals, parameter assignments, JSON
-// field names and contextual enumerated values present in english that are missing from translated
+// field names and contextual protocol terms present in english that are missing from translated
 // for key.
 func missingTier1Terms(key, english, translated string) []string {
 	cleanEn := catalogPlaceholder.ReplaceAllString(english, " ")
@@ -1958,6 +1974,7 @@ func missingTier1Terms(key, english, translated string) []string {
 func TestCatalog_Tier1TermsPreserved(t *testing.T) {
 	en := loadCatalogFlat(t, "active.en.toml")
 	var enTerms int
+	matchedContextual := make([]bool, len(tier1ContextualRules))
 	for key, val := range en {
 		clean := catalogPlaceholder.ReplaceAllString(val, " ")
 		for _, p := range tier1Phrases {
@@ -1970,8 +1987,16 @@ func TestCatalog_Tier1TermsPreserved(t *testing.T) {
 				enTerms++
 			}
 		}
+		for i, rule := range tier1ContextualRules {
+			if rule.en.MatchString(clean) {
+				matchedContextual[i] = true
+			}
+		}
 	}
 	require.NotZero(t, enTerms, "active.en.toml holds no Tier 1 term, so this check held nothing")
+	for i, matched := range matchedContextual {
+		require.Truef(t, matched, "tier1ContextualRules[%d] (%s) matched no entry in active.en.toml", i, tier1ContextualRules[i].en)
+	}
 
 	for _, name := range catalogNames(t) {
 		t.Run(name, func(t *testing.T) {
@@ -1995,6 +2020,36 @@ func TestMissingTier1Terms(t *testing.T) {
 			{"German hyphenated plural", "k", "Offline refresh tokens are revoked.", "Offline-Refresh-Tokens werden widerrufen."},
 			{"German hyphenated flow", "k", "Enable the authorization code flow.", "Aktivieren Sie den Authorization-Code-Flow."},
 			{"German Title Case flow with PKCE", "adminconsole.admin_clients.oauth2_flows.auth_code_label", "Authorization code with PKCE", "Authorization Code with PKCE"},
+			{"Swahili bare authorization code", "adminconsole.admin_clients.oauth2_flows.pkce_hint", "PKCE stops an intercepted authorization code from being redeemed by anyone else.", "PKCE huzuia authorization code iliyonaswa isitumiwe na mtu mwingine yeyote."},
+			{"Swahili plural authorization codes", "adminconsole.admin_clients.authentication.modal.confidential_to_public", "Its refresh tokens and authorization codes will be revoked.", "Refresh tokens zake na authorization codes zitabatilishwa."},
+			{"Swahili one-time code stays localizable", "auth.otp.code_label", "One-time code", "Msimbo wa mara moja"},
+			{"English possessive client secret notice", "adminconsole.admin_clients.authentication.secret_manage_only",
+				"Only an administrator holding authserver:manage can read or replace this client's secret.",
+				"Only an administrator holding authserver:manage can read or replace this client's secret."},
+			{"German Client-Secret in possessive notice", "adminconsole.admin_clients.authentication.secret_manage_only",
+				"Only an administrator holding authserver:manage can read or replace this client's secret.",
+				"Nur die Administration mit authserver:manage kann das Client-Secret dieses Clients lesen oder ersetzen."},
+			{"Swahili client secret in possessive notice", "adminconsole.admin_clients.authentication.secret_manage_only",
+				"Only an administrator holding authserver:manage can read or replace this client's secret.",
+				"Ni msimamizi mwenye authserver:manage pekee anayeweza kusoma au kubadilisha client secret ya mteja huyu."},
+			{"Korean client secret with attached particle", "adminconsole.admin_clients.authentication.secret_manage_only",
+				"Only an administrator holding authserver:manage can read or replace this client's secret.",
+				"authserver:manage 권한이 있는 관리자만 이 클라이언트의 client secret을 확인하거나 교체할 수 있습니다."},
+			{"Swahili email au profile in client token tooltip", "adminconsole.admin_clients.tokens.include_oidc_in_access_tooltip",
+				"Claims such as email or profile, from the scopes the token was granted. Without them, a resource server reads them from /userinfo.",
+				"Claims kama vile email au profile, kutoka kwenye scopes ambazo tokeni ilipewa. Bila hizo, seva ya rasilimali huzisoma kutoka /userinfo."},
+			{"Korean email and profile with attached particle", "adminconsole.admin_clients.tokens.include_oidc_in_access_tooltip",
+				"Claims such as email or profile, from the scopes the token was granted. Without them, a resource server reads them from /userinfo.",
+				"토큰에 부여된 scope에 따른 email이나 profile 같은 claim입니다. 포함하지 않으면 리소스 서버가 /userinfo에서 읽습니다."},
+			{"Reordered profile and email in global token tooltip", "adminconsole.admin_settings.tokens.include_oidc_in_access_token_tooltip",
+				"Claims such as email or profile, from the scopes the token was granted. Without them, a resource server reads them from /userinfo.",
+				"Claims kama vile profile au email, kutoka kwenye scopes ambazo tokeni ilipewa. Bila hizo, seva ya rasilimali huzisoma kutoka /userinfo."},
+			{"Ordinary profile and email prose stays localizable", "adminconsole.welcome.account_card_body",
+				"Change your profile, email, password and two-factor authentication.",
+				"Badilisha wasifu wako, barua pepe, nenosiri na uthibitishaji wa hatua mbili."},
+			{"Ordinary secret prose stays localizable", "adminconsole.admin_clients.authentication.generate_link",
+				"Generate a new secret",
+				"Tengeneza siri mpya"},
 			{"German hyphenated logout tokens", "adminconsole.admin_clients.backchannel_logout.clear_only_notice", "Can send back-channel logout tokens.", "Kann Back-Channel-Logout-Tokens senden."},
 			{"Polish plural logout tokens", "adminconsole.admin_clients.backchannel_logout.clear_only_notice", "Can send back-channel logout tokens.", "Może wysyłać back-channel logout tokeny."},
 			{"Polish apostrophe plural", "k", "Requested scopes are shown.", "Żądane scope'y są widoczne."},
@@ -2037,6 +2092,30 @@ func TestMissingTier1Terms(t *testing.T) {
 			{"French localized preposition in flow label", "adminconsole.admin_clients.oauth2_flows.auth_code_label", "Authorization code with PKCE", "Authorization code avec PKCE", "authorization code with PKCE"},
 			{"Korean reordered flow label", "adminconsole.admin_clients.oauth2_flows.auth_code_label", "Authorization code with PKCE", "PKCE를 사용하는 authorization code", "authorization code with PKCE"},
 			{"Arabic localized preposition in flow label", "adminconsole.admin_clients.oauth2_flows.auth_code_label", "Authorization code with PKCE", "Authorization code مع PKCE", "authorization code with PKCE"},
+			{"Swahili localized bare authorization code", "adminconsole.admin_clients.oauth2_flows.pkce_hint", "PKCE stops an intercepted authorization code from being redeemed by anyone else.", "PKCE huzuia msimbo wa uidhinishaji ulionaswa usitumiwe na mtu mwingine yeyote.", "authorization code"},
+			{"Swahili localized plural authorization codes", "adminconsole.admin_clients.authentication.modal.confidential_to_public", "Its refresh tokens and authorization codes will be revoked.", "Refresh tokens zake na misimbo ya uidhinishaji vitabatilishwa.", "authorization code"},
+			{"Swahili split authorization code flow", "adminconsole.admin_clients.oauth2_flows.auth_code_required", "The admin console's client needs the authorization code flow.", "Mteja wa dashibodi ya usimamizi anahitaji mtiririko wa authorization code.", "authorization code flow"},
+			{"Swahili localized client secret in possessive notice", "adminconsole.admin_clients.authentication.secret_manage_only",
+				"Only an administrator holding authserver:manage can read or replace this client's secret.",
+				"Ni msimamizi mwenye authserver:manage pekee anayeweza kusoma au kubadilisha siri ya mteja huyu.", "client secret"},
+			{"Swahili localized barua pepe au wasifu misses email", "adminconsole.admin_clients.tokens.include_oidc_in_access_tooltip",
+				"Claims such as email or profile, from the scopes the token was granted. Without them, a resource server reads them from /userinfo.",
+				"Claims kama vile barua pepe au wasifu, kutoka kwenye scopes ambazo tokeni ilipewa. Bila hizo, seva ya rasilimali huzisoma kutoka /userinfo.", "email"},
+			{"Swahili localized barua pepe au wasifu misses profile", "adminconsole.admin_settings.tokens.include_oidc_in_access_token_tooltip",
+				"Claims such as email or profile, from the scopes the token was granted. Without them, a resource server reads them from /userinfo.",
+				"Claims kama vile barua pepe au wasifu, kutoka kwenye scopes ambazo tokeni ilipewa. Bila hizo, seva ya rasilimali huzisoma kutoka /userinfo.", "profile"},
+			{"Missing email identifier alone in token tooltip", "adminconsole.admin_clients.tokens.include_oidc_in_access_tooltip",
+				"Claims such as email or profile, from the scopes the token was granted. Without them, a resource server reads them from /userinfo.",
+				"Claims kama vile barua pepe au profile, kutoka kwenye scopes ambazo tokeni ilipewa. Bila hizo, seva ya rasilimali huzisoma kutoka /userinfo.", "email"},
+			{"Missing profile identifier alone in token tooltip", "adminconsole.admin_settings.tokens.include_oidc_in_access_token_tooltip",
+				"Claims such as email or profile, from the scopes the token was granted. Without them, a resource server reads them from /userinfo.",
+				"Claims kama vile email au wasifu, kutoka kwenye scopes ambazo tokeni ilipewa. Bila hizo, seva ya rasilimali huzisoma kutoka /userinfo.", "profile"},
+			{"Capitalized Email refused in token tooltip", "adminconsole.admin_clients.tokens.include_oidc_in_access_tooltip",
+				"Claims such as email or profile, from the scopes the token was granted. Without them, a resource server reads them from /userinfo.",
+				"Claims kama vile Email au profile, kutoka kwenye scopes ambazo tokeni ilipewa. Bila hizo, seva ya rasilimali huzisoma kutoka /userinfo.", "email"},
+			{"Capitalized Profile refused in token tooltip", "adminconsole.admin_settings.tokens.include_oidc_in_access_token_tooltip",
+				"Claims such as email or profile, from the scopes the token was granted. Without them, a resource server reads them from /userinfo.",
+				"Claims kama vile email au Profile, kutoka kwenye scopes ambazo tokeni ilipewa. Bila hizo, seva ya rasilimali huzisoma kutoka /userinfo.", "profile"},
 			{"Indonesian split logout token", "adminconsole.admin_clients.backchannel_logout.clear_confirm_body", "No back-channel logout token will be sent.", "Tidak ada token back-channel logout yang akan dikirim.", "logout token"},
 			{"Polish split logout token", "adminconsole.admin_clients.backchannel_logout.clear_only_notice", "Can still send back-channel logout tokens.", "Nadal może wysyłać tokeny back-channel logout.", "logout token"},
 			{"French jeton instead of access token", "k", "Revokes access tokens.", "Révoque les jetons d’accès.", "access token"},
