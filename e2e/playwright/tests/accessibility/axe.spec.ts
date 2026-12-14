@@ -988,6 +988,23 @@ test("the resources' pages", async ({ page, resources, groups, roles, users }) =
     }),
     at(page, "a resource's permissions, none yet", resourceUrl(bare.id, "permissions")),
     at(page, "the auth server's resource's permissions", resourceUrl(system, "permissions")),
+    {
+      name: "granting a built-in authserver permission to a user",
+      reach: async () => {
+        await page.goto(resourceUrl(system, "users-with-permission"));
+        const adminReadValue = await page.locator("#permissionSelect option").evaluateAll((options) => {
+          const match = options.find((opt) => (opt.textContent ?? "").startsWith("admin-read"));
+          return match ? (match as HTMLOptionElement).value : "";
+        });
+        expect(adminReadValue).not.toBe("");
+        await page.locator("#permissionSelect").selectOption(adminReadValue);
+        await page.getByRole("button", { name: "Show", exact: true }).click();
+        await page.getByRole("link", { name: "Grant to a user", exact: true }).click();
+        await expect(page.locator("[data-builtin-permission-help]")).toBeVisible();
+        await expect(page.locator("[data-builtin-permission-help-label]")).toHaveText("What this permission allows");
+        await expect(page.locator("[data-builtin-permission-help-text]")).toBeVisible();
+      },
+    },
     at(page, "the users holding a permission, none yet", tab("users-with-permission")),
     ...searchFinds(
       page,

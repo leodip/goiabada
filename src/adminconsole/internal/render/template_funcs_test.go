@@ -198,8 +198,9 @@ func TestInstantOf(t *testing.T) {
 // RememberedBrowserLabel, RememberedBrowserName and RememberedBrowserOS came in #1170, formatting
 // remembered-browser labels and approximate browser/OS cells with localized unknown fallbacks on
 // the Account and Users sessions pages. isAdminSettingsRememberBrowserPage came in #1173, marking
-// the sidebar's Remembered browsers settings page and its confirmation view.
-func TestTemplateFuncMap_IsThisApplicationsThirtyNine(t *testing.T) {
+// the sidebar's Remembered browsers settings page and its confirmation view. BuiltInPermissionHelp
+// came in #1192, resolving localized explanations for exact built-in authserver permission pairs.
+func TestTemplateFuncMap_IsThisApplicationsForty(t *testing.T) {
 	keys := make([]string, 0, len(templateFuncMap))
 	for k := range templateFuncMap {
 		keys = append(keys, k)
@@ -207,7 +208,7 @@ func TestTemplateFuncMap_IsThisApplicationsThirtyNine(t *testing.T) {
 	sort.Strings(keys)
 
 	want := []string{
-		"Can", "DateTime", "Dir", "DirectionOf", "FullName", "Isolate", "JSBootstrap", "Lang", "LocaleLabel", "LocaleOwnName", "LongDate", "RefCountry", "RefPhoneCountry",
+		"BuiltInPermissionHelp", "Can", "DateTime", "Dir", "DirectionOf", "FullName", "Isolate", "JSBootstrap", "Lang", "LocaleLabel", "LocaleOwnName", "LongDate", "RefCountry", "RefPhoneCountry",
 		"RefTimezone", "RememberedBrowserLabel", "RememberedBrowserName", "RememberedBrowserOS", "ScopeList", "SentenceSeparator", "SessionDevice", "Since", "T", "TCount", "add", "addURLParam", "args", "concat", "deref",
 		"isAdminBrandingPage", "isAdminClientPage", "isAdminGroupPage", "isAdminLegalDocumentPage", "isAdminResourcePage", "isAdminRolePage", "isAdminSettingsEmailPage", "isAdminSettingsRememberBrowserPage",
 		"isAdminUserPage", "isLast", "versionComment",

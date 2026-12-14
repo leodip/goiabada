@@ -293,6 +293,10 @@ var templateFuncMap = template.FuncMap{
 	// ScopeList words each scope of a consent as the consent screen does (scopeList).
 	"ScopeList": scopeList,
 
+	// BuiltInPermissionHelp returns the localized explanation for an exact built-in authserver
+	// permission pair, or "" for any other resource or permission (#1192 decision 1).
+	"BuiltInPermissionHelp": BuiltInPermissionHelp,
+
 	// SessionDevice formats a session's stored device fields with localized categories and
 	// unknown fallbacks for the Account, Users and Clients sessions pages (#1048, #1170).
 	"SessionDevice": SessionDevice,
