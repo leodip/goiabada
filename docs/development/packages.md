@@ -52,16 +52,23 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   the release builds set with `-ldflags -X` and which read `development` in any other build. It left
   `core/constants` beside `builtin/` when that package split, because the linker writes these values
   rather than the two processes agreeing on them (#442)
-- `builtin/` - The identifiers both processes must agree on: the `authserver` resource, the eighteen
-  built-in permissions on it, listed by `AuthServerPermissionIdentifiers()`, the seventeen of them
-  that confer administrative authority, listed by `AdministrativePermissionIdentifiers()` and checked
-  by `IsAdministrativePermission` (both list functions return a fresh copy on every call, so both
-  processes share one definition of which permissions are built in and which are administrative), the
-  admin console's client identifier, and its session name in `session_name.go`. No context key and no
-  other session key: each process declares its own, the auth server and the admin console alike their
-  context keys in `internal/reqctx` and their session keys in `internal/sessionkeys`. It was
-  `core/constants` until #442 moved the build stamp to `buildinfo/` (#351, #385, #433, #440, #442,
-  #1117, #1126)
+- `builtin/` - The built-in vocabulary both processes must agree on: the `authserver` resource, the
+  eighteen built-in permissions on it, listed by `AuthServerPermissionIdentifiers()`, the seventeen
+  of them that confer administrative authority, listed by `AdministrativePermissionIdentifiers()`
+  and checked by `IsAdministrativePermission`, the five original standard administrator role
+  defaults, listed by `StandardAdministratorRoles()` as `StandardAdministratorRole` values (each
+  list function returns a fresh copy on every call, so both processes share one definition of which
+  permissions are built in and administrative and of the five original role defaults), the admin
+  console's client identifier, and its session name in `session_name.go`. Unlike the `authserver`
+  resource and its built-in permissions, the five standard administrator roles remain ordinary
+  editable rows whose identifiers are not reserved; existing installations store these exact role
+  identifier and original description pairs (written on fresh setup and by migration 000106), so
+  fresh setup and the admin console share the definitions here while presentation stays in the
+  console, and any future change to fresh defaults must preserve recognition of the original pairs.
+  No context key and no other session key: each process declares its own, the auth server and the
+  admin console alike their context keys in `internal/reqctx` and their session keys in
+  `internal/sessionkeys`. It was `core/constants` until #442 moved the build stamp to `buildinfo/`
+  (#351, #385, #433, #440, #442, #1117, #1126, #1163)
 - `cmd/` - `imagescanreport`, which the weekly Image scan workflow runs over Trivy's, Grype's and
   govulncheck's JSON for each published image to write the one `security` issue: a finding with a
   fixed version, or a Go finding whose vulnerable symbol govulncheck detects in the binary, which

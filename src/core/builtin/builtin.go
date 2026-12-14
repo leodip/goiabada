@@ -1,9 +1,17 @@
-// Package builtin holds the identifiers both processes must agree on: the auth server's resource,
-// the eighteen permissions on it that cannot be renamed or deleted, the seventeen of them that
-// confer administrative authority, and the admin console's client and session name. Each is stored
-// data or wire format, a row the seeder writes, a scope a token carries or a session name both
-// processes read, so its spelling is a contract between the two binaries rather than a choice
-// either makes alone (#351, #442, #1117, #1126).
+// Package builtin holds the built-in vocabulary both processes must agree on: the auth server's
+// resource, the eighteen permissions on it that cannot be renamed or deleted, the seventeen of
+// them that confer administrative authority, the five original standard administrator role
+// defaults, and the admin console's client and session name. Each is stored data or wire format, a
+// row the seeder writes, a scope a token carries or a session name both processes read, so its
+// spelling is a contract between the two binaries rather than a choice either makes alone (#351,
+// #442, #1117, #1126, #1163).
+//
+// Unlike the authserver resource and its built-in permissions, the five standard administrator
+// roles are ordinary editable rows whose identifiers are not reserved. Existing installations
+// store these exact role identifier and original description pairs (written on fresh setup and by
+// migration 000106); fresh setup and the admin console share these definitions here while
+// presentation stays in the console, and any future change to fresh defaults must preserve
+// recognition of the original pairs (#1163 decision 8).
 package builtin
 
 import "slices"
@@ -111,4 +119,61 @@ func AdministrativePermissionIdentifiers() []string {
 func IsAdministrativePermission(resourceIdentifier, permissionIdentifier string) bool {
 	return resourceIdentifier == AuthServerResourceIdentifier &&
 		slices.Contains(administrativePermissionIdentifiers, permissionIdentifier)
+}
+
+// StandardAdministratorRole is one of the five original standard administrator role defaults
+// written on fresh setup and by migration 000106 (#1126 decision 7, #1163 decision 8).
+//
+// Unlike the authserver resource and its built-in permissions, these roles are ordinary editable
+// rows whose identifiers are not reserved. Existing installations store these exact RoleIdentifier
+// and Description pairs, so future changes to fresh defaults must preserve recognition of the
+// original pairs. How the admin console presents a recognized pair belongs to the console.
+type StandardAdministratorRole struct {
+	RoleIdentifier       string
+	Description          string
+	PermissionIdentifier string
+}
+
+var standardAdministratorRoles = []StandardAdministratorRole{
+	{
+		RoleIdentifier:       "authserver-administrator",
+		Description:          "Holds " + AuthServerResourceIdentifier + ":" + ManagePermissionIdentifier,
+		PermissionIdentifier: ManagePermissionIdentifier,
+	},
+	{
+		RoleIdentifier:       "authserver-read-only-administrator",
+		Description:          "Holds " + AuthServerResourceIdentifier + ":" + AdminReadPermissionIdentifier,
+		PermissionIdentifier: AdminReadPermissionIdentifier,
+	},
+	{
+		RoleIdentifier:       "authserver-user-administrator",
+		Description:          "Holds " + AuthServerResourceIdentifier + ":" + ManageUsersPermissionIdentifier,
+		PermissionIdentifier: ManageUsersPermissionIdentifier,
+	},
+	{
+		RoleIdentifier:       "authserver-client-administrator",
+		Description:          "Holds " + AuthServerResourceIdentifier + ":" + ManageClientsPermissionIdentifier,
+		PermissionIdentifier: ManageClientsPermissionIdentifier,
+	},
+	{
+		RoleIdentifier:       "authserver-settings-administrator",
+		Description:          "Holds " + AuthServerResourceIdentifier + ":" + ManageSettingsPermissionIdentifier,
+		PermissionIdentifier: ManageSettingsPermissionIdentifier,
+	},
+}
+
+// StandardAdministratorRoles lists the five original standard administrator role defaults in
+// seeding order: each role's identifier, original description, and authserver permission
+// identifier (#1126 decision 7, #1163 decision 8).
+//
+// Fresh setup and the admin console share this list so their definitions cannot drift; presentation
+// stays in the console. Because existing installations already store these exact identifier and
+// description pairs (from fresh setup or migration 000106), any future change to fresh defaults
+// must preserve recognition of these original pairs. Role identifiers remain editable and
+// unreserved.
+//
+// It returns a new slice on every call, so a caller that sorts or overwrites what it was handed
+// cannot change what the next caller reads.
+func StandardAdministratorRoles() []StandardAdministratorRole {
+	return slices.Clone(standardAdministratorRoles)
 }
