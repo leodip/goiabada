@@ -55,13 +55,16 @@ export async function fillSettingsForm(page: Page, values: FormValues) {
 }
 
 // Saves a settings page and waits for "Settings saved.", answering Save when the page first asks
-// (an issuer change, email turned off).
+// (an issuer change, email turned off) or confirming a server-rendered review page (remembered
+// browsers disabled or shortened).
 export async function saveSettings(page: Page) {
   await page.locator("#btnSave").click();
   const saved = page.getByText("Settings saved.", { exact: true });
   const asked = page.locator("dialog[open]");
-  await expect(saved.or(asked).first()).toBeVisible();
+  const reviewConfirm = page.locator("#btnConfirm");
+  await expect(saved.or(asked).or(reviewConfirm).first()).toBeVisible();
   if (await asked.isVisible()) await confirmDialog(page);
+  else if (await reviewConfirm.isVisible()) await reviewConfirm.click();
   await expect(saved).toBeVisible();
 }
 
@@ -96,6 +99,10 @@ const baseline: Record<string, FormValues> = {
     implicitFlowEnabled: false,
     ropcFlowEnabled: false,
     accountDeletionEnabled: true,
+  },
+  "/admin/settings/remember-browser": {
+    rememberBrowserEnabled: "true",
+    lifetimeDays: "30",
   },
   "/admin/settings/sessions": {
     userSessionIdleTimeoutInSeconds: "7200",

@@ -66,13 +66,15 @@ var (
 	charCreateResource  = &api.CreateResourceRequest{ResourceIdentifier: "a-new-resource"}
 	charUpdateResource  = &api.UpdateResourceRequest{ResourceIdentifier: "a-resource"}
 
-	charUpdateEmailSettings    = &api.UpdateSettingsEmailRequest{SMTPHost: "smtp.example.com"}
-	charSendTestEmail          = &api.SendTestEmailRequest{To: "jane@example.com"}
-	charUpdateGeneralSettings  = &api.UpdateSettingsGeneralRequest{AppName: "Goiabada"}
-	charUpdateNewUserDefaults  = &api.UpdateSettingsNewUserDefaultsRequest{RoleIDs: []int64{4}, GroupIDs: []int64{7}, ExpectedRoleIDs: []int64{}, ExpectedGroupIDs: []int64{2}}
-	charUpdateSessionsSettings = &api.UpdateSettingsSessionsRequest{UserSessionIdleTimeoutInSeconds: 900}
-	charUpdateTokensSettings   = &api.UpdateSettingsTokensRequest{TokenExpirationInSeconds: 300}
-	charUpdateTurnstile        = &api.UpdateSettingsTurnstileRequest{TurnstileSiteKey: "1x00000000000000000000AA"}
+	charUpdateEmailSettings           = &api.UpdateSettingsEmailRequest{SMTPHost: "smtp.example.com"}
+	charSendTestEmail                 = &api.SendTestEmailRequest{To: "jane@example.com"}
+	charUpdateGeneralSettings         = &api.UpdateSettingsGeneralRequest{AppName: "Goiabada"}
+	charRememberBrowserDays           = 30
+	charUpdateRememberBrowserSettings = &api.UpdateSettingsRememberBrowserRequest{Enabled: &charBoolFalse, LifetimeDays: &charRememberBrowserDays}
+	charUpdateNewUserDefaults         = &api.UpdateSettingsNewUserDefaultsRequest{RoleIDs: []int64{4}, GroupIDs: []int64{7}, ExpectedRoleIDs: []int64{}, ExpectedGroupIDs: []int64{2}}
+	charUpdateSessionsSettings        = &api.UpdateSettingsSessionsRequest{UserSessionIdleTimeoutInSeconds: 900}
+	charUpdateTokensSettings          = &api.UpdateSettingsTokensRequest{TokenExpirationInSeconds: 300}
+	charUpdateTurnstile               = &api.UpdateSettingsTurnstileRequest{TurnstileSiteKey: "1x00000000000000000000AA"}
 
 	charCreateUserAttr = &api.CreateUserAttributeRequest{Key: "team", Value: "green"}
 	charUpdateUserAttr = &api.UpdateUserAttributeRequest{Key: "team", Value: "blue"}
@@ -1484,6 +1486,35 @@ func wireCharacterization() []wireCase {
 			verb: "PUT", path: "/api/v1/admin/settings/general", contentType: charJSON,
 			bodyOf:        charUpdateGeneralSettings,
 			successStatus: 200, reply: `{"appName":"Goiabada"}`, want: "Goiabada",
+		},
+
+		// --- settings_remember_browser.go -------------------------------------------------
+		{
+			name: "GetSettingsRememberBrowser",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				got, err := c.GetSettingsRememberBrowser(ctx, charAccessToken)
+				if err != nil {
+					return nil, err
+				}
+				return *got, nil
+			},
+			verb: "GET", path: "/api/v1/admin/settings/remember-browser", contentType: charJSON,
+			successStatus: 200, reply: `{"enabled":true,"lifetimeDays":30}`,
+			want: api.SettingsRememberBrowserResponse{Enabled: true, LifetimeDays: 30},
+		},
+		{
+			name: "UpdateSettingsRememberBrowser",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				got, err := c.UpdateSettingsRememberBrowser(ctx, charAccessToken, charUpdateRememberBrowserSettings)
+				if err != nil {
+					return nil, err
+				}
+				return *got, nil
+			},
+			verb: "PUT", path: "/api/v1/admin/settings/remember-browser", contentType: charJSON,
+			bodyOf:        charUpdateRememberBrowserSettings,
+			successStatus: 200, reply: `{"enabled":false,"lifetimeDays":30}`,
+			want: api.SettingsRememberBrowserResponse{Enabled: false, LifetimeDays: 30},
 		},
 
 		// --- settings_new_user_defaults.go ------------------------------------------------

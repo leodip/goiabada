@@ -51,6 +51,10 @@ func TestInitRoutes_SettingsRoutesOpenForDeclaredAbilities(t *testing.T) {
 			_, _ = w.Write([]byte(`{"appName":"Goiabada","issuer":"https://auth.example.test","passwordPolicy":"nist","pkceRequired":true}`))
 		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/settings/general":
 			_, _ = w.Write([]byte(`{"appName":"Goiabada","issuer":"https://auth.example.test","passwordPolicy":"nist","pkceRequired":true}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/settings/remember-browser":
+			_, _ = w.Write([]byte(`{"enabled":true,"lifetimeDays":30}`))
+		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/settings/remember-browser":
+			_, _ = w.Write([]byte(`{"enabled":true,"lifetimeDays":60}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/settings/new-user-defaults":
 			_, _ = w.Write([]byte(`{"roles":[],"groups":[]}`))
 		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/settings/new-user-defaults":
@@ -156,6 +160,9 @@ func TestInitRoutes_SettingsRoutesOpenForDeclaredAbilities(t *testing.T) {
 	}{
 		{"general get", http.MethodGet, "/admin/settings/general", nil, "", "openid authserver:read-settings", "openid authserver:read-users", http.StatusOK, false},
 		{"general post", http.MethodPost, "/admin/settings/general", []byte("appName=Goiabada&issuer=https%3A%2F%2Fauth.example.test&passwordPolicy=nist&pkceRequired=on"), "application/x-www-form-urlencoded", "openid authserver:manage-settings", "openid authserver:read-settings", http.StatusFound, false},
+		{"remember-browser get", http.MethodGet, "/admin/settings/remember-browser", nil, "", "openid authserver:read-settings", "openid authserver:read-users", http.StatusOK, false},
+		{"remember-browser post", http.MethodPost, "/admin/settings/remember-browser", []byte("rememberBrowserEnabled=true&lifetimeDays=60"), "application/x-www-form-urlencoded", "openid authserver:manage-settings", "openid authserver:read-settings", http.StatusFound, false},
+		{"remember-browser confirm post", http.MethodPost, "/admin/settings/remember-browser/confirm", []byte("draft=missing"), "application/x-www-form-urlencoded", "openid authserver:manage-settings", "openid authserver:read-settings", http.StatusFound, false},
 		{"new-user-defaults post (manage-settings + manage-users)", http.MethodPost, "/admin/settings/new-user-defaults", []byte(""), "application/x-www-form-urlencoded", "openid authserver:manage-settings authserver:manage-users", "openid authserver:manage-settings", http.StatusFound, false},
 		{"new-user-defaults post (manage-settings + grant-permissions)", http.MethodPost, "/admin/settings/new-user-defaults", []byte(""), "application/x-www-form-urlencoded", "openid authserver:manage-settings authserver:grant-permissions", "openid authserver:read-settings authserver:manage-users", http.StatusFound, false},
 		{"new-user-defaults post (manage)", http.MethodPost, "/admin/settings/new-user-defaults", []byte(""), "application/x-www-form-urlencoded", "openid authserver:manage", "openid authserver:grant-permissions", http.StatusFound, false},

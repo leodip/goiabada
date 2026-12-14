@@ -790,13 +790,23 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   editing form is off while a stored value remains (`admin_clients_backchannel_logout.html`): one
   `panel` holding a `notice-caution`, the stored value as read-only text in a `detail-list`, and one
   removal action in `button-danger` in the `panel-footer`, asked first in a `confirm` dialog. A
-  confirmation-before-a-save page (`admin_roles_permissions_confirm.html`): a back link to the tab,
-  title and lead, one `panel` in `panel-body` sections holding any refusal `notice-danger` at the
-  top, the planned changes, the affected facts in a `detail-list` (with any paged impact list under
-  its own section and paginator), hidden inputs carrying the draft identifier and concurrency tokens
-  checked on submit, and Cancel (returning to the tab as stored) beside Confirm in `button-primary`
-  in the `panel-footer`; the choice rides in a bounded, expiring draft in the signed-in session so
-  the page's address carries only the draft identifier and page number. A new
+  confirmation-before-a-save page (`admin_roles_permissions_confirm.html` and
+  `admin_settings_remember_browser_confirm.html`): a back link to the settings page or tab, title
+  and lead, one `panel` in `panel-body` sections holding any refusal `notice-danger` at the top,
+  the planned changes and affected facts in a `detail-list` (with any paged impact list under its
+  own section and paginator), hidden inputs carrying the draft identifier and expected values
+  checked on submit, and a quiet Cancel link returning to the page as stored beside Confirm in the
+  `panel-footer`. Both features share opaque draft ID generation, expiry pruning, newest-N bounding
+  and verified-subject change cleanup through `adminconsole/internal/confirmationdraft` and
+  `sessionkeys.ConfirmationDraftKeys`, while keeping separate session keys and budgets: role
+  permissions keeps its scripted redirect to a GET confirmation route carrying `draft` in the query
+  string with `button-primary` on Confirm, whereas Remembered browsers renders its review directly
+  in the response to `POST /admin/settings/remember-browser` with no script or redirect, submits the
+  draft ID only in the `POST /admin/settings/remember-browser/confirm` body (never in URLs or logs),
+  uses `button-danger` on Confirm for irreversible disable or shorten transitions, consumes the
+  draft before use, re-reads stored settings before writing to catch drift and offer a fresh review,
+  and redirects back with the `role="status"` expired-draft notice when a 30-minute draft expires
+  or is unavailable (#1173 decisions 3 and 5). A new
   shape gets its reference page and a line here when its first page is built.
 - **Wording**: the glossary's terms (`site/src/content/docs/concepts/glossary.mdx`): sign in and
   sign out, client, one-time code, two-factor authentication, auth server. Client and application
@@ -909,7 +919,9 @@ ceiling). Both are answered as refusals rather than as server errors (#1127 deci
   - on a form submission (`HandleAPIErrorWithCallback`), the form is redrawn with the console's
     localized refusal sentence (`adminconsole.refusal.insufficient_scope` or
     `adminconsole.refusal.manage_scope_required`) while keeping what was typed (except passwords,
-    which are never written back, and a user's Enabled switch, which shows the stored state);
+    which are never written back, a user's Enabled switch, which shows the stored state, and
+    Remembered browsers when a confirmation detects concurrent drift that no longer needs review,
+    which shows the fresh stored settings);
   - on a script request (`HandleAPIErrorJSON`), the console answers `403` JSON with
     `insufficient_scope` or `manage_scope_required` and the localized sentence.
 - **Route-declaration refusals**: `middleware.JWT.RequiresAbilities` and `RequiresScope` answer
@@ -945,8 +957,11 @@ ceiling). Both are answered as refusals rather than as server errors (#1127 deci
   the POST; #1170 decision 11) and the two sensitive admin reads (`GetClientSecret`, `GetUserExport`)
   map to a canonical local `GET` page derived from route parameters alone (action-only routes map to
   their owning `GET` page, brand asset uploads to `/admin/settings/branding`, and
-  `POST /admin/roles/{id}/permissions/confirm` discards its session draft and returns to
-  `/admin/roles/{id}/permissions`; `render.SafeStepUpReturnPath` rejects all submission-only and
+  `POST /admin/roles/{id}/permissions/confirm` and `POST /admin/settings/remember-browser/confirm`
+  (as well as `POST /admin/settings/remember-browser` on step-up) discard pending confirmation
+  drafts and unsaved inputs and return to `/admin/roles/{id}/permissions` or
+  `/admin/settings/remember-browser` so the administrator deliberately retries after signing in
+  again; `render.SafeStepUpReturnPath` rejects all submission-only and
   confirmation paths). Multi-call form saves (`HandleSettingsPost`, `HandleTokensPost`,
   `HandleAuthenticationPost`) return immediately on the first step-up refusal without running
   follow-on writes or partial-success redraws, and holder-role saves handle step-up before

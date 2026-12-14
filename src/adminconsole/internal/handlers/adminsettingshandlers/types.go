@@ -220,6 +220,24 @@ type SettingsKey struct {
 	PublicKeyJWK     string     `json:"PublicKeyJWK"`
 }
 
+// rememberBrowserErrorFields maps the remembered-browser policy's refusals to the field each is
+// about.
+var rememberBrowserErrorFields = map[string]string{
+	i18n.ErrCodeSettingsRememberBrowserEnabledRequired:        "rememberBrowserEnabled",
+	i18n.ErrCodeSettingsRememberBrowserLifetimeDaysRequired:   "lifetimeDays",
+	i18n.ErrCodeSettingsRememberBrowserLifetimeDaysOutOfRange: "lifetimeDays",
+}
+
+// SettingsRememberBrowser holds the remembered-browser settings form as loaded or redrawn after a
+// refusal. Enabled carries "true" or "false" (or "" when missing/malformed) and LifetimeDays
+// preserves the typed string on refusal.
+type SettingsRememberBrowser struct {
+	Enabled         string
+	LifetimeDays    string
+	EnabledBool     bool
+	LifetimeDaysInt int
+}
+
 type SettingsSessionGet struct {
 	UserSessionIdleTimeoutInSeconds  int
 	UserSessionMaxLifetimeInSeconds  int

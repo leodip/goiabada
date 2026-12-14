@@ -1,0 +1,113 @@
+{{define "title"}}{{ T $.ctx "adminconsole.admin_settings.remember_browser.page_title" }} – {{ Isolate $.ctx .appName }}{{end}}
+{{define "menu"}}{{ template "admin_menu" . }}{{end}}
+{{define "head"}}{{end}}
+
+{{define "page"}}
+{{- $canWrite := Can $.ctx "settings.write" }}
+{{- $canReadSettings := Can $.ctx "settings.read" }}
+<div class="page-header">
+  <div>
+    <p class="page-eyebrow">{{ T $.ctx "adminconsole.admin_settings.common.page_title_root" }}</p>
+    <h1 class="page-title">{{ T $.ctx "adminconsole.admin_settings.remember_browser.subtitle" }}</h1>
+    <p class="page-lead">{{ T $.ctx "adminconsole.admin_settings.remember_browser.lead" }}</p>
+  </div>
+</div>
+
+{{ if $canWrite }}
+{{/* errorField names the field or group a refusal is about: each refusal about a field or group is
+     drawn as a field-error directly under that field or its options and named first in its
+     aria-describedby, with the field (or the group's first option) focused (#845). A refusal
+     naming no field stays in #remember-browser-error at the top. */}}
+<form class="panel" method="post" action="/admin/settings/remember-browser" novalidate>
+  <div class="panel-body stacked">
+    {{ if .error }}{{ if not .errorField }}
+    <div class="notice notice-danger" role="alert" id="remember-browser-error" tabindex="-1" autofocus>
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ .error }}</p>
+    </div>
+    {{ end }}{{ end }}
+    {{ if .savedSuccessfully }}
+    <div class="notice notice-positive" role="status">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_settings.common.saved_successfully" }}</p>
+    </div>
+    {{ end }}
+    {{ if .draftExpired }}
+    <div class="notice notice-caution" role="status" id="remember-browser-draft-expired">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_settings.remember_browser.draft_expired" }}</p>
+    </div>
+    {{ end }}
+
+    <p class="field-hint" id="rememberBrowserStaySignedInNote">{{ T $.ctx "adminconsole.admin_settings.remember_browser.stay_signed_in_note" }}{{ if $canReadSettings }}{{ SentenceSeparator $.ctx }}<a class="text-link" href="/admin/settings/sessions">{{ T $.ctx "adminconsole.admin_menu.settings_sessions" }}</a>{{ end }}</p>
+
+    {{ $enabled := .settings.Enabled }}
+    <fieldset aria-describedby="{{ if .error }}{{ if eq .errorField "rememberBrowserEnabled" }}rememberBrowserEnabled-error {{ end }}{{ end }}rememberBrowserEnabledHint rememberBrowserSecurityWarning">
+      <legend class="field-label mb-1">{{ T $.ctx "adminconsole.admin_settings.remember_browser.field.enabled" }}</legend>
+      <p class="field-hint mb-3" id="rememberBrowserEnabledHint">{{ T $.ctx "adminconsole.admin_settings.remember_browser.enabled_hint" }}</p>
+      <div class="grid gap-3">
+        <label class="option-card">
+          <input type="radio" id="rememberBrowserEnabledTrue" name="rememberBrowserEnabled" value="true"{{ if eq $enabled "true" }} checked{{ end }} aria-labelledby="remember-browser-enabled-name-true" aria-describedby="remember-browser-enabled-hint-true"
+            {{- if .error }}{{ if eq .errorField "rememberBrowserEnabled" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
+          <span class="grid min-w-0 flex-1 gap-0.5">
+            <span class="choice-label" id="remember-browser-enabled-name-true">{{ T $.ctx "adminconsole.admin_settings.remember_browser.enabled_on" }}</span>
+            <span class="field-hint" id="remember-browser-enabled-hint-true">{{ T $.ctx "adminconsole.admin_settings.remember_browser.enabled_on_hint" }}</span>
+          </span>
+        </label>
+        <label class="option-card">
+          <input type="radio" id="rememberBrowserEnabledFalse" name="rememberBrowserEnabled" value="false"{{ if eq $enabled "false" }} checked{{ end }} aria-labelledby="remember-browser-enabled-name-false" aria-describedby="remember-browser-enabled-hint-false"
+            {{- if .error }}{{ if eq .errorField "rememberBrowserEnabled" }} aria-invalid="true"{{ end }}{{ end }}>
+          <span class="grid min-w-0 flex-1 gap-0.5">
+            <span class="choice-label" id="remember-browser-enabled-name-false">{{ T $.ctx "adminconsole.admin_settings.remember_browser.enabled_off" }}</span>
+            <span class="field-hint" id="remember-browser-enabled-hint-false">{{ T $.ctx "adminconsole.admin_settings.remember_browser.enabled_off_hint" }}</span>
+          </span>
+        </label>
+      </div>
+      {{ if .error }}{{ if eq .errorField "rememberBrowserEnabled" }}<p class="field-error mt-2" id="rememberBrowserEnabled-error">{{ .error }}</p>{{ end }}{{ end }}
+      <p class="field-hint mt-2" id="rememberBrowserSecurityWarning">{{ T $.ctx "adminconsole.remember_browser.security_warning" }}</p>
+    </fieldset>
+
+    <div class="form-grid">
+      <div class="field">
+        <label class="field-label" for="lifetimeDays">{{ T $.ctx "adminconsole.admin_settings.remember_browser.field.lifetime_days" }}</label>
+        <input class="control" id="lifetimeDays" type="text" inputmode="numeric" name="lifetimeDays" value="{{ .settings.LifetimeDays }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "lifetimeDays" }}lifetimeDays-error {{ end }}{{ end }}lifetimeDaysHint lifetimeDaysEffectsHint"
+          {{- if .error }}{{ if eq .errorField "lifetimeDays" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
+        {{ if .error }}{{ if eq .errorField "lifetimeDays" }}<p class="field-error" id="lifetimeDays-error">{{ .error }}</p>{{ end }}{{ end }}
+        <p class="field-hint" id="lifetimeDaysHint">{{ T $.ctx "adminconsole.admin_settings.remember_browser.lifetime_days_hint" }}</p>
+        <p class="field-hint" id="lifetimeDaysEffectsHint">{{ T $.ctx "adminconsole.admin_settings.remember_browser.permanent_effects_hint" }}</p>
+      </div>
+    </div>
+  </div>
+  <div class="panel-footer">
+    <button id="btnSave" class="button button-primary" type="submit">{{ T $.ctx "adminconsole.admin_settings.common.save_button" }}</button>
+  </div>
+</form>
+{{ else }}
+<div class="panel">
+  <div class="panel-body stacked">
+    {{ if .savedSuccessfully }}
+    <div class="notice notice-positive" role="status">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_settings.common.saved_successfully" }}</p>
+    </div>
+    {{ end }}
+    {{ if .draftExpired }}
+    <div class="notice notice-caution" role="status" id="remember-browser-draft-expired">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_settings.remember_browser.draft_expired" }}</p>
+    </div>
+    {{ end }}
+
+    <dl class="detail-list">
+      <dt>{{ T $.ctx "adminconsole.admin_settings.remember_browser.field.enabled" }}</dt>
+      <dd>{{ if .settings.EnabledBool }}{{ T $.ctx "adminconsole.admin_settings.remember_browser.enabled_on" }}{{ else }}{{ T $.ctx "adminconsole.admin_settings.remember_browser.enabled_off" }}{{ end }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_settings.remember_browser.field.lifetime_days" }}</dt>
+      <dd>{{ TCount $.ctx "adminconsole.admin_settings.remember_browser.days_value" .settings.LifetimeDaysInt }}</dd>
+    </dl>
+    <p class="field-hint" id="rememberBrowserStaySignedInNote">{{ T $.ctx "adminconsole.admin_settings.remember_browser.stay_signed_in_note" }}{{ if $canReadSettings }}{{ SentenceSeparator $.ctx }}<a class="text-link" href="/admin/settings/sessions">{{ T $.ctx "adminconsole.admin_menu.settings_sessions" }}</a>{{ end }}</p>
+    <p class="field-hint" id="rememberBrowserSecurityWarning">{{ T $.ctx "adminconsole.remember_browser.security_warning" }}</p>
+    <p class="field-hint" id="lifetimeDaysEffectsHint">{{ T $.ctx "adminconsole.admin_settings.remember_browser.permanent_effects_hint" }}</p>
+  </div>
+</div>
+{{ end }}
+{{end}}

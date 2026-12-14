@@ -66,12 +66,19 @@ const SafeMode string = "SafeMode"
 // and stay within a bounded budget.
 const RolePermissionsDrafts string = "RolePermissionsDrafts"
 
+// RememberBrowserSettingsDrafts holds the signed-in administrator's pending remembered-browser
+// policy confirmation drafts as a JSON string, bounded to five short-lived session- and
+// subject-bound drafts (#1173 decision 5). Stored as a plain string so gob needs no type
+// registration.
+const RememberBrowserSettingsDrafts string = "RememberBrowserSettingsDrafts"
+
 // ConfirmationDraftKeys returns the session keys holding pending confirmation drafts. Every key
 // returned here is cleared during sign-in when the browser session does not already belong to the
 // same verified subject, so confirmation drafts never transfer across identities.
 func ConfirmationDraftKeys() []string {
 	return []string{
 		RolePermissionsDrafts,
+		RememberBrowserSettingsDrafts,
 	}
 }
 

@@ -1025,8 +1025,9 @@ func TestHandleAuthCallbackPost_StepUpSubjectBindingCancellationAndSafeReturn(t 
 			Scope:       "openid authserver:manage-account",
 		})
 		existingCookie := h.seedSession(map[string]any{
-			sessionkeys.JWT:                   sameUserStored,
-			sessionkeys.RolePermissionsDrafts: `[{"id":"draft-2"}]`,
+			sessionkeys.JWT:                           sameUserStored,
+			sessionkeys.RolePermissionsDrafts:         `[{"id":"draft-2"}]`,
+			sessionkeys.RememberBrowserSettingsDrafts: `[{"id":"rb-draft-2"}]`,
 		})
 		hs := handshake()
 		hs[sessionkeys.ExpectedSubject] = originalSub
@@ -1046,6 +1047,8 @@ func TestHandleAuthCallbackPost_StepUpSubjectBindingCancellationAndSafeReturn(t 
 		assert.NotEqual(t, existingCookie.Value, others[0].Value, "session identifier rotated")
 		assert.Equal(t, `[{"id":"draft-2"}]`, sess.Values[sessionkeys.RolePermissionsDrafts],
 			"unrelated valid draft for the same user survives step-up")
+		assert.Equal(t, `[{"id":"rb-draft-2"}]`, sess.Values[sessionkeys.RememberBrowserSettingsDrafts],
+			"unrelated valid remember-browser draft for the same user survives step-up")
 		stored, ok := sess.Values[sessionkeys.JWT].(sessionkeys.StoredTokenResponse)
 		require.True(t, ok)
 		assert.Equal(t, "the-access-token", stored.AccessToken)
@@ -1060,8 +1063,9 @@ func TestHandleAuthCallbackPost_StepUpSubjectBindingCancellationAndSafeReturn(t 
 			Scope:       "openid authserver:manage",
 		})
 		existingCookie := h.seedSession(map[string]any{
-			sessionkeys.JWT:                   priorUserStored,
-			sessionkeys.RolePermissionsDrafts: `[{"id":"draft-1"}]`,
+			sessionkeys.JWT:                           priorUserStored,
+			sessionkeys.RolePermissionsDrafts:         `[{"id":"draft-1"}]`,
+			sessionkeys.RememberBrowserSettingsDrafts: `[{"id":"rb-draft-1"}]`,
 		})
 		hs := handshake()
 
@@ -1076,6 +1080,8 @@ func TestHandleAuthCallbackPost_StepUpSubjectBindingCancellationAndSafeReturn(t 
 		sess := h.readBack(others)
 		assert.Nil(t, sess.Values[sessionkeys.RolePermissionsDrafts],
 			"drafts must never transfer between identities")
+		assert.Nil(t, sess.Values[sessionkeys.RememberBrowserSettingsDrafts],
+			"remember-browser drafts must never transfer between identities")
 	})
 
 	t.Run("step-up discards confirmation drafts when existing session belongs to another user", func(t *testing.T) {
@@ -1087,8 +1093,9 @@ func TestHandleAuthCallbackPost_StepUpSubjectBindingCancellationAndSafeReturn(t 
 			Scope:       "openid authserver:manage",
 		})
 		existingCookie := h.seedSession(map[string]any{
-			sessionkeys.JWT:                   otherUserStored,
-			sessionkeys.RolePermissionsDrafts: `[{"id":"other-users-draft"}]`,
+			sessionkeys.JWT:                           otherUserStored,
+			sessionkeys.RolePermissionsDrafts:         `[{"id":"other-users-draft"}]`,
+			sessionkeys.RememberBrowserSettingsDrafts: `[{"id":"other-users-rb-draft"}]`,
 		})
 		hs := handshake()
 		hs[sessionkeys.ExpectedSubject] = originalSub
@@ -1106,13 +1113,16 @@ func TestHandleAuthCallbackPost_StepUpSubjectBindingCancellationAndSafeReturn(t 
 		sess := h.readBack(others)
 		assert.Nil(t, sess.Values[sessionkeys.RolePermissionsDrafts],
 			"another user's drafts in the browser session must be discarded")
+		assert.Nil(t, sess.Values[sessionkeys.RememberBrowserSettingsDrafts],
+			"another user's remember-browser drafts in the browser session must be discarded")
 	})
 
 	t.Run("sign-in discards confirmation drafts from an unauthenticated prior session", func(t *testing.T) {
 		h := newCallbackHarness(t)
 		handlertest.RefuseInternalServerError(t, h.httpHelper)
 		existingCookie := h.seedSession(map[string]any{
-			sessionkeys.RolePermissionsDrafts: `[{"id":"stale-draft"}]`,
+			sessionkeys.RolePermissionsDrafts:         `[{"id":"stale-draft"}]`,
+			sessionkeys.RememberBrowserSettingsDrafts: `[{"id":"stale-rb-draft"}]`,
 		})
 		hs := handshake()
 
@@ -1127,6 +1137,8 @@ func TestHandleAuthCallbackPost_StepUpSubjectBindingCancellationAndSafeReturn(t 
 		sess := h.readBack(others)
 		assert.Nil(t, sess.Values[sessionkeys.RolePermissionsDrafts],
 			"drafts from an unauthenticated prior session must be discarded on sign-in")
+		assert.Nil(t, sess.Values[sessionkeys.RememberBrowserSettingsDrafts],
+			"remember-browser drafts from an unauthenticated prior session must be discarded on sign-in")
 	})
 
 	t.Run("different verified subject renders localized 400 refusal and leaves console session untouched", func(t *testing.T) {

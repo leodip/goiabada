@@ -135,6 +135,30 @@ func TestRender_AdminSettings_Abilities(t *testing.T) {
 			turnstileBind(), nil, "openid authserver:manage-settings", "en", settings)
 		assert.Contains(t, writerTurn, `id="btnSave"`)
 		assert.Contains(t, writerTurn, `admin-settings-turnstile.js`)
+
+		rememberBrowserBind := func() map[string]interface{} {
+			return map[string]interface{}{
+				"settings": adminsettingshandlers.SettingsRememberBrowser{
+					Enabled:         "true",
+					LifetimeDays:    "30",
+					EnabledBool:     true,
+					LifetimeDaysInt: 30,
+				},
+			}
+		}
+		readerRB := renderPageWithScope(t, renderer, "/admin/settings/remember-browser", "/layouts/menu_layout.html", "/admin_settings_remember_browser.html",
+			rememberBrowserBind(), nil, "openid authserver:read-settings", "en", settings)
+		assert.Contains(t, readerRB, "30 days")
+		assert.Contains(t, readerRB, "Enabled")
+		assert.Contains(t, readerRB, `href="/admin/settings/sessions"`)
+		assert.Contains(t, readerRB, "A password plus a copied cookie can skip the one-time code")
+		assert.NotContains(t, readerRB, `<form`)
+		assert.NotContains(t, readerRB, `id="btnSave"`)
+
+		writerRB := renderPageWithScope(t, renderer, "/admin/settings/remember-browser", "/layouts/menu_layout.html", "/admin_settings_remember_browser.html",
+			rememberBrowserBind(), nil, "openid authserver:manage-settings", "en", settings)
+		assert.Contains(t, writerRB, `<form`)
+		assert.Contains(t, writerRB, `id="btnSave"`)
 	})
 
 	t.Run("Keys gates Rotate and Revoke on keys.write while keeping public key viewers for keys.read", func(t *testing.T) {

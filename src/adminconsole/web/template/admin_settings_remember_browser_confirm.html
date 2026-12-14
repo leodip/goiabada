@@ -1,0 +1,50 @@
+{{define "title"}}{{ T $.ctx "adminconsole.admin_settings.remember_browser.confirm.page_title" }} – {{ Isolate $.ctx .appName }}{{end}}
+{{define "menu"}}{{ template "admin_menu" . }}{{end}}
+{{define "head"}}{{end}}
+
+{{define "page"}}
+<div class="page-header">
+  <div>
+    <p class="page-eyebrow"><a class="text-link inline-flex items-center gap-1" href="/admin/settings/remember-browser"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="h-4 w-4 flip-in-rtl" aria-hidden="true"><path fill-rule="evenodd" d="M11.78 5.22a.75.75 0 0 1 0 1.06L8.06 10l3.72 3.72a.75.75 0 1 1-1.06 1.06l-4.25-4.25a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0Z" clip-rule="evenodd"/></svg>{{ T $.ctx "adminconsole.admin_settings.remember_browser.confirm.back_link" }}</a></p>
+    <h1 class="page-title">{{ T $.ctx "adminconsole.admin_settings.remember_browser.confirm.title" }}</h1>
+    <p class="page-lead">{{ if .isDisabling }}{{ T $.ctx "adminconsole.admin_settings.remember_browser.confirm.lead_disable" }}{{ else }}{{ T $.ctx "adminconsole.admin_settings.remember_browser.confirm.lead_shorten" }}{{ end }}</p>
+  </div>
+</div>
+
+<form class="panel" method="post" action="/admin/settings/remember-browser/confirm" novalidate>
+  <input type="hidden" name="draft" value="{{ .draftId }}">
+  <input type="hidden" name="expectedCurrentEnabled" value="{{ .currentEnabled }}">
+  <input type="hidden" name="expectedCurrentLifetimeDays" value="{{ .currentLifetimeDays }}">
+  <input type="hidden" name="proposedEnabled" value="{{ .proposedEnabled }}">
+  <input type="hidden" name="proposedLifetimeDays" value="{{ .proposedLifetimeDays }}">
+  <div class="panel-body stacked">
+    {{ if .error }}
+    <div class="notice notice-danger" role="alert" id="confirm-error" tabindex="-1" autofocus>
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ .error }}</p>
+    </div>
+    {{ end }}
+
+    <div class="notice notice-caution" id="confirm-effect-notice">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_settings.remember_browser.permanent_effects_hint" }}</p>
+    </div>
+
+    <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_settings.remember_browser.confirm.section_changes" }}</h2>
+    <dl class="detail-list">
+      <dt>{{ T $.ctx "adminconsole.admin_settings.remember_browser.confirm.field.current_status" }}</dt>
+      <dd>{{ if .currentEnabledBool }}{{ T $.ctx "adminconsole.admin_settings.remember_browser.enabled_on" }}{{ else }}{{ T $.ctx "adminconsole.admin_settings.remember_browser.enabled_off" }}{{ end }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_settings.remember_browser.confirm.field.proposed_status" }}</dt>
+      <dd>{{ if .proposedEnabledBool }}{{ T $.ctx "adminconsole.admin_settings.remember_browser.enabled_on" }}{{ else }}{{ T $.ctx "adminconsole.admin_settings.remember_browser.enabled_off" }}{{ end }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_settings.remember_browser.confirm.field.current_lifetime" }}</dt>
+      <dd>{{ TCount $.ctx "adminconsole.admin_settings.remember_browser.days_value" .currentLifetimeDaysInt }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_settings.remember_browser.confirm.field.proposed_lifetime" }}</dt>
+      <dd>{{ TCount $.ctx "adminconsole.admin_settings.remember_browser.days_value" .proposedLifetimeDaysInt }}</dd>
+    </dl>
+  </div>
+  <div class="panel-footer">
+    <a class="button button-quiet" href="/admin/settings/remember-browser">{{ T $.ctx "common.button.cancel" }}</a>
+    <button id="btnConfirm" class="button button-danger" type="submit">{{ if .isDisabling }}{{ T $.ctx "adminconsole.admin_settings.remember_browser.confirm.button_disable" }}{{ else }}{{ T $.ctx "adminconsole.admin_settings.remember_browser.confirm.button_shorten" }}{{ end }}</button>
+  </div>
+</form>
+{{end}}

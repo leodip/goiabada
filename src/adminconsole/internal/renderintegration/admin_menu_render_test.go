@@ -1,6 +1,7 @@
 package renderintegration
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -21,6 +22,7 @@ func partialAccessRenderer() *render.Renderer {
 		"/admin/legal-documents":           {abilities.LegalDocumentsRead},
 		"/admin/settings/audit-log-viewer": {abilities.AuditLogRead, abilities.AuditLogSettingsRead},
 		"/admin/settings/general":          {abilities.SettingsRead},
+		"/admin/settings/remember-browser": {abilities.SettingsRead},
 		"/admin/settings/branding":         {abilities.BrandsRead},
 		"/admin/settings/sessions":         {abilities.SettingsRead},
 		"/admin/settings/tokens":           {abilities.SettingsRead},
@@ -48,6 +50,7 @@ func TestRender_AdminMenu_ShowsOnlyOpenEntriesAndHidesEmptySections(t *testing.T
 		assert.NotContains(t, out, `id="nav-section-settings"`)
 		assert.NotContains(t, out, `aria-labelledby="nav-section-settings"`)
 		assert.NotContains(t, out, `href="/admin/settings/general"`)
+		assert.NotContains(t, out, `href="/admin/settings/remember-browser"`)
 	})
 
 	t.Run("manage-branding sees only Branding under Settings and no empty main list", func(t *testing.T) {
@@ -57,8 +60,22 @@ func TestRender_AdminMenu_ShowsOnlyOpenEntriesAndHidesEmptySections(t *testing.T
 		assert.Contains(t, out, `id="nav-section-settings"`)
 		assert.Contains(t, out, `href="/admin/settings/branding"`)
 		assert.NotContains(t, out, `href="/admin/settings/general"`)
+		assert.NotContains(t, out, `href="/admin/settings/remember-browser"`)
 		assert.NotContains(t, out, `href="/admin/clients"`)
 		assert.NotContains(t, out, `<ul class="nav-list">`)
+	})
+
+	t.Run("read-settings sees Remembered browsers right after General", func(t *testing.T) {
+		out := renderPageWithScope(t, renderer, "/admin/settings/remember-browser", "/layouts/menu_layout.html", "/admin_clients.html",
+			bind, nil, "openid authserver:read-settings", "en", settings)
+
+		genIdx := strings.Index(out, `href="/admin/settings/general"`)
+		rbIdx := strings.Index(out, `href="/admin/settings/remember-browser"`)
+		brandIdx := strings.Index(out, `href="/admin/settings/branding"`)
+		assert.Positive(t, genIdx)
+		assert.Greater(t, rbIdx, genIdx, "Remembered browsers must appear after General")
+		assert.Greater(t, brandIdx, rbIdx, "Remembered browsers must appear before Branding")
+		assert.Contains(t, out, `href="/admin/settings/remember-browser" aria-current="page"`)
 	})
 }
 
