@@ -11,6 +11,7 @@ func TestValidateConfiguredClientSecret(t *testing.T) {
 	t.Parallel()
 
 	require.NoError(t, validateConfiguredClientSecret(strings.Repeat("s", 60)))
+	require.NoError(t, validateConfiguredClientSecret(strings.Repeat("s", 64)))
 
 	for name, secret := range map[string]string{
 		"empty":             "",
@@ -23,6 +24,9 @@ func TestValidateConfiguredClientSecret(t *testing.T) {
 			err := validateConfiguredClientSecret(secret)
 			require.Error(t, err)
 			require.Contains(t, err.Error(), "GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET")
+			if secret != "" {
+				require.NotContains(t, err.Error(), secret)
+			}
 		})
 	}
 }

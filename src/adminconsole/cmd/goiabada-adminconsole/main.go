@@ -15,10 +15,10 @@
 // session keys, which the auth server holds no key for (#266). A configuration it cannot use stops
 // it before it serves anything: a malformed number or boolean, a malformed base URL, an internal CA
 // file that cannot be read or holds no certificate, or a TZ that names no zone, with one line on
-// stderr and exit 2;
-// missing session keys, a missing client secret, a malformed trusted proxy list or a client secret
-// the auth server refuses with one record and exit 1. It waits for the auth server to issue its
-// token before it listens (#542).
+// stderr and exit 2; missing session keys, a missing or invalid client secret, a malformed trusted
+// proxy list or a client secret the auth server refuses with one record and exit 1. It validates
+// the client secret locally and then waits for the auth server to issue its token before it listens
+// (#542, #952).
 package main
 
 import (
@@ -166,25 +166,22 @@ func run() int {
 	}
 	slog.Info("session keys validated")
 
-	// Validate OAuth credentials EARLY - fail fast if missing
-	// One block, keyed on the secret: the client id is no longer configuration, so the only
-	// half of the credential a deployment supplies is the secret (#285). The only check, too:
-	// Start used to repeat it with TrimSpace, so a secret of blanks passed here and stopped the
-	// console there (#426).
+	// Blank or whitespace-only secrets stop here with first-deployment bootstrap guidance (#285,
+	// #426) before local format validation runs.
 	if strings.TrimSpace(cfg.AdminConsole.OAuthClientSecret) == "" {
 		logBootstrapCredentialsNotConfigured()
 		return 1
 	}
-	// The same rule the auth server applies to its Admin API's client authentication save, its
-	// recovery action and its first start (#952, #1033). A secret that does not meet it once
-	// signed no client out, but left a weak credential in place; catching it here names the
-	// variable at startup instead of at the token endpoint.
+	// Check the configured secret locally against the shared client secret rule before contacting
+	// the auth server's token endpoint (#952, #1033). The token request below still verifies that
+	// the auth server accepts this secret.
 	if secretErr := validateConfiguredClientSecret(cfg.AdminConsole.OAuthClientSecret); secretErr != nil {
 		slog.Error("the configured admin console client secret does not meet the client secret rule, so the admin console cannot start",
 			"error", secretErr,
-			"remedy", "set GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET to the 60-character secret admin-console-client holds in the auth server's database; "+
-				"if the stored secret predates this rule, stage a replacement with goiabada-authserver rotate-admin-console-secret prepare --secret-stdin, "+
-				"set this variable to it, then run rotate-admin-console-secret complete after a fresh administrator sign-in")
+			"remedy", "run goiabada-authserver rotate-admin-console-secret status on the auth server first, "+
+				"then set GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET to the compliant current or staged secret admin-console-client holds in the auth server's database; "+
+				"if no rotation is pending and the stored secret does not meet the rule, stage a replacement with goiabada-authserver rotate-admin-console-secret prepare --secret-stdin, "+
+				"set this variable to it, restart every admin console instance, and run rotate-admin-console-secret complete after a fresh administrator sign-in")
 		return 1
 	}
 	slog.Info("oauth credentials validated")

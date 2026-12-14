@@ -92,9 +92,9 @@ A row whose owner is not `kernel` names the issue that moves it. A `kernel` row 
 | `core/boundedread` | kernel | — |
 | `core/brandkit` | kernel | — |
 | `core/buildinfo` | kernel | — |
-| `core/builtin` | kernel | - |
-| `core/clientsecret` | kernel | - |
-| `core/cmd` | kernel | - |
+| `core/builtin` | kernel | — |
+| `core/clientsecret` | kernel | — |
+| `core/cmd` | kernel | — |
 | `core/countries` | kernel | — |
 | `core/dnslabel` | kernel | — |
 | `core/docsreader` | kernel | — |

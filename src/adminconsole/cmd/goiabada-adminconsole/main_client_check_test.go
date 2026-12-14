@@ -19,15 +19,26 @@ import (
 // before it asks the auth server or listens, with a record naming the variable
 // (#952).
 func TestMain_AShortClientSecretStopsTheStart(t *testing.T) {
+	var requests atomic.Int32
+	authServer := tokenEndpoint(t, &requests, http.StatusOK)
+	shortSecret := strings.Repeat("s", 59)
+
 	code, stderr := runMainProcess(t, []string{
-		"GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET=" + strings.Repeat("s", 59),
+		"GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET=" + shortSecret,
+		"GOIABADA_AUTHSERVER_BASEURL=" + authServer.URL,
 		"GOIABADA_ADMINCONSOLE_LISTEN_PORT_HTTP=" + strconv.Itoa(freePort(t)),
 	})
 
 	require.Equal(t, 1, code, "stderr: %s", stderr)
 	assert.Contains(t, stderr, "does not meet the client secret rule")
 	assert.Contains(t, stderr, "GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET")
+	assert.Contains(t, stderr, "client secret must be between 60 and 255 characters")
+	assert.Contains(t, stderr, "goiabada-authserver rotate-admin-console-secret status")
+	assert.Contains(t, stderr, "compliant current or staged secret")
+	assert.Contains(t, stderr, "restart every admin console instance")
+	assert.NotContains(t, stderr, shortSecret)
 	assert.NotContains(t, stderr, "starting the http listener", "it stops before it listens")
+	assert.Equal(t, int32(0), requests.Load(), "it stops before asking the auth server")
 }
 
 // The start-up check of the console's own client at the process (#542): main asks before it
@@ -41,6 +52,7 @@ func TestMain_AClientSecretTheAuthServerRefusesStopsTheStart(t *testing.T) {
 	authServer := tokenEndpoint(t, &requests, http.StatusUnauthorized)
 
 	code, stderr := runMainProcess(t, []string{
+		"GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET=" + strings.Repeat("s", 64),
 		"GOIABADA_AUTHSERVER_BASEURL=" + authServer.URL,
 		"GOIABADA_ADMINCONSOLE_LISTEN_HOST_HTTP=127.0.0.1",
 		"GOIABADA_ADMINCONSOLE_LISTEN_PORT_HTTP=" + strconv.Itoa(freePort(t)),

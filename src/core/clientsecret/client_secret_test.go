@@ -19,8 +19,8 @@ func TestValidateSecret(t *testing.T) {
 			name   string
 			secret string
 		}{
-			{"60 chars (minimum)", strings.Repeat("a", clientsecret.MinLength)},
-			{"255 chars (maximum)", strings.Repeat("Z", clientsecret.MaxLength)},
+			{"60 chars (minimum)", strings.Repeat("a", 60)},
+			{"255 chars (maximum)", strings.Repeat("Z", 255)},
 			{"all allowed character classes", "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_."},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
@@ -37,20 +37,23 @@ func TestValidateSecret(t *testing.T) {
 			secret string
 		}{
 			{"empty", ""},
-			{"59 chars (one below minimum)", strings.Repeat("a", clientsecret.MinLength-1)},
-			{"256 chars (one above maximum)", strings.Repeat("a", clientsecret.MaxLength+1)},
+			{"59 chars (one below minimum)", strings.Repeat("a", 59)},
+			{"256 chars (one above maximum)", strings.Repeat("a", 256)},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				t.Parallel()
 				err := clientsecret.ValidateSecret(tc.secret)
 				require.Error(t, err)
+				if tc.secret != "" {
+					assert.NotContains(t, err.Error(), tc.secret)
+				}
 			})
 		}
 	})
 
 	t.Run("refuses characters outside the allowed alphabet", func(t *testing.T) {
 		t.Parallel()
-		prefix := strings.Repeat("a", clientsecret.MinLength-1)
+		prefix := strings.Repeat("a", 59)
 		for _, tc := range []struct {
 			name string
 			bad  string
