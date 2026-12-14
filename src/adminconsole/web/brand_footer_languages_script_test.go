@@ -16,7 +16,7 @@ import (
 
 // brandFooterLanguagesRun runs pages/brand-footer-languages.js under Node against a stand-in of
 // the brand editor's Footer links section, drawn as admin_settings_branding_brand.html draws it
-// (#956): up to three link groups, each with all 14 built-in language rows in the handler's order,
+// (#956): up to three link groups, each with all 15 built-in language rows in the handler's order,
 // shown only when holding a label or refused, a picker of the hidden rows' languages beside Add
 // (hidden when no row is hidden), a hidden refusal message under the picker, and a status region.
 //
@@ -357,7 +357,7 @@ type footerLangPage struct {
 	RemovedText     string
 }
 
-// builtInFooterLangs lists all 14 built-in languages in the handler's order with their LocaleLabel text.
+// builtInFooterLangs lists all 15 built-in languages in the handler's order with their LocaleLabel text.
 var builtInFooterLangs = []footerLangSpec{
 	{Tag: "en", Label: "English"},
 	{Tag: "ar", Label: "العربية (Arabic)"},
@@ -372,6 +372,7 @@ var builtInFooterLangs = []footerLangSpec{
 	{Tag: "pl", Label: "Polski (Polish)"},
 	{Tag: "pt-BR", Label: "Português (Brasil) (Portuguese (Brazil))"},
 	{Tag: "ru", Label: "Русский (Russian)"},
+	{Tag: "sw", Label: "Kiswahili (Swahili)"},
 	{Tag: "zh-Hans", Label: "简体中文 (Chinese (Simplified))"},
 }
 
@@ -447,17 +448,17 @@ func optionTags(opts []footerLangOption) []string {
 // picker to its first entry, announces nothing, and hides the picker and Add once the last hidden
 // language is added (before anything is typed into it). Each link operates independently.
 func TestBrandFooterLanguagesJS_AddShowsRowMovesFocusAndHidesPickerWhenFull(t *testing.T) {
-	thirteen := map[string]string{
+	fourteen := map[string]string{
 		"en": "Privacy", "ar": "الخصوصية", "de": "Datenschutz", "es": "Privacidad",
 		"fr": "Confidentialité", "hi": "गोपनीयता", "id": "Privasi", "it": "Privacy",
 		"ja": "プライバシー", "ko": "개인정보", "pl": "Prywatność", "pt-BR": "Privacidade",
-		"ru": "Конфиденциальность",
+		"ru": "Конфиденциальность", "sw": "Faragha",
 	}
 	looks := runBrandFooterLanguages(t, footerLangPage{
 		Links: []footerLinkInit{
 			{Values: map[string]string{"de": "Datenschutz", "pt-BR": "Privacidade"}},
 			{},
-			{Values: thirteen},
+			{Values: fourteen},
 		},
 	},
 		// Add French on link 0 (do not type anything yet).
@@ -472,7 +473,7 @@ func TestBrandFooterLanguagesJS_AddShowsRowMovesFocusAndHidesPickerWhenFull(t *t
 	// After adding fr on link 0:
 	assert.Equal(t, "#footerLinks-0-labels-fr", looks[0].Active)
 	assert.Equal(t, []string{"de", "fr", "pt-BR"}, looks[0].Links[0].Shown)
-	assert.Equal(t, []string{"", "en", "ar", "es", "hi", "id", "it", "ja", "ko", "pl", "ru", "zh-Hans"},
+	assert.Equal(t, []string{"", "en", "ar", "es", "hi", "id", "it", "ja", "ko", "pl", "ru", "sw", "zh-Hans"},
 		optionTags(looks[0].Links[0].Options))
 	assert.Empty(t, looks[0].Links[0].SelectValue)
 	assert.False(t, looks[0].Links[0].PickerHidden)
@@ -483,13 +484,13 @@ func TestBrandFooterLanguagesJS_AddShowsRowMovesFocusAndHidesPickerWhenFull(t *t
 	// After adding en on link 0 while fr is still empty: fr stays shown and absent from picker.
 	assert.Equal(t, "#footerLinks-0-labels-en", looks[1].Active)
 	assert.Equal(t, []string{"en", "de", "fr", "pt-BR"}, looks[1].Links[0].Shown)
-	assert.Equal(t, []string{"", "ar", "es", "hi", "id", "it", "ja", "ko", "pl", "ru", "zh-Hans"},
+	assert.Equal(t, []string{"", "ar", "es", "hi", "id", "it", "ja", "ko", "pl", "ru", "sw", "zh-Hans"},
 		optionTags(looks[1].Links[0].Options))
 	assert.Empty(t, looks[1].Links[0].SelectValue)
 
 	// After adding zh-Hans (the last hidden language) on link 2 before typing anything:
 	assert.Equal(t, "#footerLinks-2-labels-zh-Hans", looks[2].Active)
-	assert.Equal(t, []string{"en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"},
+	assert.Equal(t, []string{"en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "sw", "zh-Hans"},
 		looks[2].Links[2].Shown)
 	assert.Empty(t, looks[2].Links[2].Hidden)
 	assert.True(t, looks[2].Links[2].PickerHidden, "picker and Add hide when no row is hidden")
@@ -545,16 +546,16 @@ func TestBrandFooterLanguagesJS_AddWithNothingChosenRefusesAtPickerUntilChosen(t
 // back if it was hidden), moves focus to the next shown language's Remove, else the previous, else
 // the picker, and announces the removal in the status region.
 func TestBrandFooterLanguagesJS_RemoveEmptiesHidesReturnsInOrderMovesFocusFiresInputAndAnnounces(t *testing.T) {
-	allFourteen := map[string]string{
+	allFifteen := map[string]string{
 		"en": "Privacy", "ar": "الخصوصية", "de": "Datenschutz", "es": "Privacidad",
 		"fr": "Confidentialité", "hi": "गोपनीयता", "id": "Privasi", "it": "Privacy",
 		"ja": "プライバシー", "ko": "개인정보", "pl": "Prywatność", "pt-BR": "Privacidade",
-		"ru": "Конфиденциальность", "zh-Hans": "隐私",
+		"ru": "Конфиденциальность", "sw": "Faragha", "zh-Hans": "隐私",
 	}
 	looks := runBrandFooterLanguages(t, footerLangPage{
 		Links: []footerLinkInit{
 			{Values: map[string]string{"en": "Privacy", "de": "Datenschutz", "fr": "Confidentialité", "pt-BR": "Privacidade"}},
-			{Values: allFourteen},
+			{Values: allFifteen},
 		},
 	},
 		// Remove middle shown row (de) via child element inside Remove button: focus goes to next shown (fr, skipping hidden es).
@@ -566,7 +567,7 @@ func TestBrandFooterLanguagesJS_RemoveEmptiesHidesReturnsInOrderMovesFocusFiresI
 		flClearEvents(), flRemove(0, "en"), flFlushTasks(), flLook(),
 		// Remove the last remaining shown row (fr): focus goes to the picker.
 		flClearEvents(), flRemove(0, "fr"), flFlushTasks(), flLook(),
-		// On link 1 (drawn with all 14 rows on view and picker hidden), remove ja: picker returns holding only ja.
+		// On link 1 (drawn with all 15 rows on view and picker hidden), remove ja: picker returns holding only ja.
 		flClearEvents(), flRemove(1, "ja"), flFlushTasks(), flLook(),
 		// Remove ar on link 1: picker holds ar before ja (built-in order).
 		flClearEvents(), flRemove(1, "ar"), flFlushTasks(), flLook(),
@@ -579,7 +580,7 @@ func TestBrandFooterLanguagesJS_RemoveEmptiesHidesReturnsInOrderMovesFocusFiresI
 	assert.True(t, looks[0].Links[0].Rows["de"].Hidden)
 	assert.Empty(t, looks[0].Links[0].Rows["de"].Value)
 	assert.Equal(t, []string{"en", "fr", "pt-BR"}, looks[0].Links[0].Shown)
-	assert.Equal(t, []string{"", "ar", "de", "es", "hi", "id", "it", "ja", "ko", "pl", "ru", "zh-Hans"},
+	assert.Equal(t, []string{"", "ar", "de", "es", "hi", "id", "it", "ja", "ko", "pl", "ru", "sw", "zh-Hans"},
 		optionTags(looks[0].Links[0].Options))
 	assert.Equal(t, footerLangOption{Value: "de", Lang: "de", Text: "Deutsch (German)"}, looks[0].Links[0].Options[2])
 	assert.Equal(t, "Label removed.", looks[0].Links[0].StatusText)
@@ -589,7 +590,7 @@ func TestBrandFooterLanguagesJS_RemoveEmptiesHidesReturnsInOrderMovesFocusFiresI
 	assert.Equal(t, "remove:0:fr", looks[1].Active, "focus moves to previous shown row's Remove")
 	assert.Equal(t, []footerInputEvent{{ID: "footerLinks-0-labels-pt-BR", Value: ""}}, looks[1].InputEvents)
 	assert.Equal(t, []string{"en", "fr"}, looks[1].Links[0].Shown)
-	assert.Equal(t, []string{"", "ar", "de", "es", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"},
+	assert.Equal(t, []string{"", "ar", "de", "es", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "sw", "zh-Hans"},
 		optionTags(looks[1].Links[0].Options))
 	assert.Equal(t, footerLangOption{Value: "pt-BR", Lang: "pt-BR", Text: "Português (Brasil) (Portuguese (Brazil))"},
 		looks[1].Links[0].Options[10])
@@ -608,11 +609,11 @@ func TestBrandFooterLanguagesJS_RemoveEmptiesHidesReturnsInOrderMovesFocusFiresI
 	assert.Equal(t, "#footerLinks-0-addLanguage", looks[4].Active)
 	assert.Equal(t, []footerInputEvent{{ID: "footerLinks-0-labels-fr", Value: ""}}, looks[4].InputEvents)
 	assert.Empty(t, looks[4].Links[0].Shown)
-	assert.Equal(t, []string{"", "en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"},
+	assert.Equal(t, []string{"", "en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "sw", "zh-Hans"},
 		optionTags(looks[4].Links[0].Options))
 	assert.Equal(t, "Label removed.", looks[4].Links[0].StatusText)
 
-	// 5: removed ja on link 1 (which started with all 14 rows shown and picker hidden)
+	// 5: removed ja on link 1 (which started with all 15 rows shown and picker hidden)
 	assert.Equal(t, "remove:1:ko", looks[5].Active)
 	assert.Equal(t, []footerInputEvent{{ID: "footerLinks-1-labels-ja", Value: ""}}, looks[5].InputEvents)
 	assert.False(t, looks[5].Links[1].PickerHidden, "picker comes back when a row is removed from a full link")
@@ -726,16 +727,16 @@ func TestBrandFooterLanguagesJS_RemoveOnRefusedRowClearsRefusalAndKeepsHint(t *t
 // hidden and in the picker; a row already on view (even if empty) stays on view; and restoring the
 // last hidden row hides the picker and clears any picker refusal.
 func TestBrandFooterLanguagesJS_PageshowShowsRestoredNonBlankRows(t *testing.T) {
-	thirteen := map[string]string{
+	fourteen := map[string]string{
 		"en": "Privacy", "ar": "الخصوصية", "de": "Datenschutz", "es": "Privacidad",
 		"fr": "Confidentialité", "hi": "गोपनीयता", "id": "Privasi", "it": "Privacy",
 		"ja": "プライバシー", "ko": "개인정보", "pl": "Prywatność", "pt-BR": "Privacidade",
-		"ru": "Конфиденциальность",
+		"ru": "Конфиденциальность", "sw": "Faragha",
 	}
 	looks := runBrandFooterLanguages(t, footerLangPage{
 		Links: []footerLinkInit{
 			{Values: map[string]string{"en": "Privacy"}},
-			{Values: thirteen},
+			{Values: fourteen},
 		},
 	},
 		// Add fr on link 0 and leave it empty, and trigger a picker refusal on link 1.
@@ -763,7 +764,7 @@ func TestBrandFooterLanguagesJS_PageshowShowsRestoredNonBlankRows(t *testing.T) 
 	// After pageshow:
 	assert.Equal(t, []string{"en", "de", "es", "fr", "pt-BR"}, looks[1].Links[0].Shown,
 		"non-blank restored de, es (U+FEFF) and pt-BR are shown, empty added fr stays shown, whitespace ja and ko (U+0085) stay hidden")
-	assert.Equal(t, []string{"", "ar", "hi", "id", "it", "ja", "ko", "pl", "ru", "zh-Hans"},
+	assert.Equal(t, []string{"", "ar", "hi", "id", "it", "ja", "ko", "pl", "ru", "sw", "zh-Hans"},
 		optionTags(looks[1].Links[0].Options))
 	assert.Empty(t, looks[1].Links[0].SelectValue, "select resets when its previously selected language left the picker")
 	assert.False(t, looks[1].Links[0].Rows["es"].Hidden, "U+FEFF is non-blank under Go strings.TrimSpace")
@@ -771,7 +772,7 @@ func TestBrandFooterLanguagesJS_PageshowShowsRestoredNonBlankRows(t *testing.T) 
 	assert.True(t, looks[1].Links[0].Rows["ko"].Hidden, "U+0085 is blank under Go strings.TrimSpace")
 
 	// Link 1 had its last hidden row restored: picker hides and its refusal is cleared.
-	assert.Equal(t, []string{"en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"},
+	assert.Equal(t, []string{"en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "sw", "zh-Hans"},
 		looks[1].Links[1].Shown)
 	assert.True(t, looks[1].Links[1].PickerHidden)
 	assert.True(t, looks[1].Links[1].ErrorHidden)

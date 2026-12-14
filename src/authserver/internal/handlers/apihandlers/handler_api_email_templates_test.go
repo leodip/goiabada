@@ -32,7 +32,7 @@ var emailTemplateIDs = []string{
 }
 
 // The built-in languages, English first.
-var emailTemplateLanguages = []string{"en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"}
+var emailTemplateLanguages = []string{"en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "sw", "zh-Hans"}
 
 // emailTemplateTx is the transaction a save and a reset run their write in: the write is enlisted
 // in RunInTransaction, which retries a deadlock victim, and never made outside it with nil.
@@ -261,6 +261,7 @@ func TestEmailTemplatePut_AnUnknownEmailOrLanguageIsA404(t *testing.T) {
 		{"no_such_email", "en"},
 		{"password_reset_link", "fr-CA"},
 		{"password_reset_link", "pt-br"},
+		{"password_reset_link", "sw-KE"},
 		{"password_reset_link", "EN"},
 		{"password_reset_link", "nl"},
 	} {
@@ -378,42 +379,51 @@ func TestEmailTemplatePut_ARefusalIsInTheCallersLanguage(t *testing.T) {
 // A save stores only the fields that differ from the built-in text of its language, audits which
 // it holds, and answers the language as the read gives it.
 func TestEmailTemplatePut_StoresOnlyWhatDiffersFromTheBuiltInText(t *testing.T) {
-	database := datamocks.NewDatabase(t)
-	auditLogger := handlersmocks.NewAuditLogger(t)
-	records := recordLoggedEvents(auditLogger)
-	var saved *record.EmailTemplate
-	datamocks.ExpectRunInTransaction(database, emailTemplateTx)
-	database.On("SaveEmailTemplate", mock.Anything, emailTemplateTx, mock.AnythingOfType("*record.EmailTemplate")).
-		Run(func(args mock.Arguments) { saved = args.Get(2).(*record.EmailTemplate) }).Return(nil).Once()
+	for _, tc := range []struct {
+		lang, subject, buttonLabel, builtInSubject string
+	}{
+		{"en", "Choose a new password", resetLinkButtonEn, resetLinkSubjectEn},
+		{"sw", "Chagua nenosiri jipya", "Weka upya nenosiri", "Weka upya nenosiri"},
+	} {
+		t.Run(tc.lang, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			records := recordLoggedEvents(auditLogger)
+			var saved *record.EmailTemplate
+			datamocks.ExpectRunInTransaction(database, emailTemplateTx)
+			database.On("SaveEmailTemplate", mock.Anything, emailTemplateTx, mock.AnythingOfType("*record.EmailTemplate")).
+				Run(func(args mock.Arguments) { saved = args.Get(2).(*record.EmailTemplate) }).Return(nil).Once()
 
-	builtInBody := readBuiltInBody(t, "password_reset_link", "en")
-	rr, body := serveEmailTemplate(HandleEmailTemplatePut(database, auditLogger),
-		emailTemplateRequest(http.MethodPut, "authserver:manage", "password_reset_link", "en",
-			saveBody(t, "Choose a new password", resetLinkButtonEn, builtInBody)))
+			builtInBody := readBuiltInBody(t, "password_reset_link", tc.lang)
+			rr, body := serveEmailTemplate(HandleEmailTemplatePut(database, auditLogger),
+				emailTemplateRequest(http.MethodPut, "authserver:manage", "password_reset_link", tc.lang,
+					saveBody(t, tc.subject, tc.buttonLabel, builtInBody)))
 
-	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
-	require.NotNil(t, saved)
-	assert.Equal(t, "password_reset_link", saved.EmailTemplate)
-	assert.Equal(t, "en", saved.Language)
-	assert.Equal(t, nullString("Choose a new password"), saved.Subject)
-	assert.False(t, saved.ButtonLabel.Valid, "the built-in label is left to follow later releases")
-	assert.False(t, saved.Body.Valid, "the built-in body is left to follow later releases")
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+			require.NotNil(t, saved)
+			assert.Equal(t, "password_reset_link", saved.EmailTemplate)
+			assert.Equal(t, tc.lang, saved.Language)
+			assert.Equal(t, nullString(tc.subject), saved.Subject)
+			assert.False(t, saved.ButtonLabel.Valid, "the built-in label is left to follow later releases")
+			assert.False(t, saved.Body.Valid, "the built-in body is left to follow later releases")
 
-	assert.Equal(t, "en", body["language"])
-	assert.Equal(t, "edited", body["status"])
-	assert.Equal(t, []any{"subject"}, body["editedFields"])
-	assert.Equal(t, "Choose a new password", body["editorText"].(map[string]any)["subject"])
-	assert.Equal(t, resetLinkSubjectEn, body["builtInText"].(map[string]any)["subject"])
-	assert.Equal(t, []any{}, body["problems"])
+			assert.Equal(t, tc.lang, body["language"])
+			assert.Equal(t, "edited", body["status"])
+			assert.Equal(t, []any{"subject"}, body["editedFields"])
+			assert.Equal(t, tc.subject, body["editorText"].(map[string]any)["subject"])
+			assert.Equal(t, tc.builtInSubject, body["builtInText"].(map[string]any)["subject"])
+			assert.Equal(t, []any{}, body["problems"])
 
-	require.Len(t, *records, 1)
-	assert.Equal(t, "updated_email_template", (*records)[0].event)
-	assert.Equal(t, map[string]interface{}{
-		"email_template": "password_reset_link",
-		"language":       "en",
-		"edited_fields":  []string{"subject"},
-		"logged_in_user": grantCaller,
-	}, (*records)[0].details)
+			require.Len(t, *records, 1)
+			assert.Equal(t, "updated_email_template", (*records)[0].event)
+			assert.Equal(t, map[string]interface{}{
+				"email_template": "password_reset_link",
+				"language":       tc.lang,
+				"edited_fields":  []string{"subject"},
+				"logged_in_user": grantCaller,
+			}, (*records)[0].details)
+		})
+	}
 }
 
 func TestEmailTemplatePut_EveryFieldEdited(t *testing.T) {
@@ -493,22 +503,29 @@ func TestEmailTemplatePut_AFailedWriteIsA500AndNotAudited(t *testing.T) {
 // --- reset ---------------------------------------------------------------------------------------
 
 func TestEmailTemplateDelete_RemovesTheEditAndAuditsIt(t *testing.T) {
-	database := datamocks.NewDatabase(t)
-	auditLogger := handlersmocks.NewAuditLogger(t)
-	records := recordLoggedEvents(auditLogger)
-	datamocks.ExpectRunInTransaction(database, emailTemplateTx)
-	database.On("DeleteEmailTemplate", mock.Anything, emailTemplateTx, "verification_code", "fr").Return(true, nil).Once()
+	for _, tc := range []struct{ email, lang string }{
+		{"verification_code", "fr"},
+		{"password_reset_link", "sw"},
+	} {
+		t.Run(tc.email+"/"+tc.lang, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			records := recordLoggedEvents(auditLogger)
+			datamocks.ExpectRunInTransaction(database, emailTemplateTx)
+			database.On("DeleteEmailTemplate", mock.Anything, emailTemplateTx, tc.email, tc.lang).Return(true, nil).Once()
 
-	rr, _ := serveEmailTemplate(HandleEmailTemplateDelete(database, auditLogger),
-		emailTemplateRequest(http.MethodDelete, "authserver:manage", "verification_code", "fr", ""))
+			rr, _ := serveEmailTemplate(HandleEmailTemplateDelete(database, auditLogger),
+				emailTemplateRequest(http.MethodDelete, "authserver:manage", tc.email, tc.lang, ""))
 
-	assert.Equal(t, http.StatusNoContent, rr.Code)
-	assert.Empty(t, rr.Body.String())
-	require.Len(t, *records, 1)
-	assert.Equal(t, "reset_email_template", (*records)[0].event)
-	assert.Equal(t, map[string]interface{}{
-		"email_template": "verification_code", "language": "fr", "logged_in_user": grantCaller,
-	}, (*records)[0].details)
+			assert.Equal(t, http.StatusNoContent, rr.Code)
+			assert.Empty(t, rr.Body.String())
+			require.Len(t, *records, 1)
+			assert.Equal(t, "reset_email_template", (*records)[0].event)
+			assert.Equal(t, map[string]interface{}{
+				"email_template": tc.email, "language": tc.lang, "logged_in_user": grantCaller,
+			}, (*records)[0].details)
+		})
+	}
 }
 
 func TestEmailTemplateDelete_AResetWithNoEditIsA204AndLogsNothing(t *testing.T) {
@@ -525,7 +542,7 @@ func TestEmailTemplateDelete_AResetWithNoEditIsA204AndLogsNothing(t *testing.T) 
 }
 
 func TestEmailTemplateDelete_AnUnknownEmailOrLanguageIsA404(t *testing.T) {
-	for _, c := range []struct{ email, lang string }{{"no_such_email", "en"}, {"welcome", "fr-CA"}, {"welcome", ""}} {
+	for _, c := range []struct{ email, lang string }{{"no_such_email", "en"}, {"welcome", "fr-CA"}, {"password_reset_link", "sw-KE"}, {"welcome", ""}} {
 		t.Run(c.email+"/"+c.lang, func(t *testing.T) {
 			database := datamocks.NewDatabase(t)
 			auditLogger := handlersmocks.NewAuditLogger(t)

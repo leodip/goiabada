@@ -335,8 +335,8 @@ state of both applications in the light and the dark scheme, the layout at phone
 every page in every translation, Arabic's [right to left](#right-to-left), the main journeys by keyboard,
 and the focused field kept clear of the console's header). Every spec runs in Chromium;
 `tests/accessibility/focus-not-obscured.spec.ts`, `tests/accessibility/right-to-left-components.spec.ts`,
-`tests/admin-console/branding/preview.spec.ts` (except its 56 per-language Custom and full-footer fits,
-tagged `@chromium-only`, while every engine still checks all 14 languages in the four all-language fits),
+`tests/admin-console/branding/preview.spec.ts` (except its 60 per-language Custom and full-footer fits,
+tagged `@chromium-only`, while every engine still checks all 15 languages in the four all-language fits),
 `tests/admin-console/branding/font-and-logo.spec.ts`, `tests/admin-console/branding/footer-languages.spec.ts`,
 `tests/admin-console/early-submit.spec.ts`, the persistent script-off remembered-browser restart journeys
 in `tests/auth-pages/remember-browser.spec.ts` (its unchecked/setup/recovery matrix tagged `@chromium-only`),

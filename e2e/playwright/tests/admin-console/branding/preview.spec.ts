@@ -27,7 +27,7 @@
 // A browser restores the form after Back without firing a change, each engine in its own way, so this
 // file runs in Chromium, Firefox and WebKit (playwright.config.ts, #811 decision 5): the sample, and on
 // a custom brand the list of failing pairs (#815 decisions 8 and 9), follow the form as it was restored.
-// The 56 per-language Custom and full-footer fits carry @chromium-only (#1057 decision 1); the four
+// The 60 per-language Custom and full-footer fits carry @chromium-only (#1057 decision 1); the four
 // all-language fits and every other test here stay in all three engines.
 import type { Page } from "@playwright/test";
 import { expectFieldRefusal } from "../../../lib/admin-console";
@@ -666,7 +666,7 @@ test("the uploaded font without a regular font file is refused at the font field
 // in the languages whose words run longer. A brand with a logo, a background and an uploaded font in
 // its sample fits too (#813). The preview stands after the form along the line, which is to its
 // right on a page read left to right and to its left on an Arabic page, read right to left (#667).
-const locales = ["en", "pt-BR", "de", "es", "fr", "it", "id", "pl", "ru", "ja", "zh-Hans", "ko", "hi", "ar"];
+const locales = ["en", "pt-BR", "de", "es", "fr", "it", "id", "pl", "ru", "sw", "ja", "zh-Hans", "ko", "hi", "ar"];
 const rightToLeft = new Set(["ar"]);
 
 // Three footer links, each labelled in every built-in language, and every contact value.
@@ -675,17 +675,17 @@ const fullFooter: BrandFooter = {
     {
       url: "https://example.com/privacy",
       label: "Privacy policy",
-      labels: { en: "Privacy policy", "pt-BR": "Política de privacidade", de: "Datenschutzerklärung", es: "Política de privacidad", fr: "Politique de confidentialité", it: "Informativa sulla privacy", id: "Kebijakan privasi", pl: "Polityka prywatności", ru: "Политика конфиденциальности", ja: "プライバシーポリシー", "zh-Hans": "隐私政策", ko: "개인정보 처리방침", hi: "गोपनीयता नीति", ar: "سياسة الخصوصية" },
+      labels: { en: "Privacy policy", "pt-BR": "Política de privacidade", de: "Datenschutzerklärung", es: "Política de privacidad", fr: "Politique de confidentialité", it: "Informativa sulla privacy", id: "Kebijakan privasi", pl: "Polityka prywatności", ru: "Политика конфиденциальности", sw: "Sera ya faragha", ja: "プライバシーポリシー", "zh-Hans": "隐私政策", ko: "개인정보 처리방침", hi: "गोपनीयता नीति", ar: "سياسة الخصوصية" },
     },
     {
       url: "https://example.com/terms",
       label: "Terms of service",
-      labels: { en: "Terms of service", "pt-BR": "Termos de serviço", de: "Nutzungsbedingungen", es: "Términos del servicio", fr: "Conditions d'utilisation", it: "Termini di servizio", id: "Ketentuan layanan", pl: "Warunki korzystania z usługi", ru: "Условия использования", ja: "利用規約", "zh-Hans": "服务条款", ko: "서비스 이용약관", hi: "सेवा की शर्तें", ar: "شروط الخدمة" },
+      labels: { en: "Terms of service", "pt-BR": "Termos de serviço", de: "Nutzungsbedingungen", es: "Términos del servicio", fr: "Conditions d'utilisation", it: "Termini di servizio", id: "Ketentuan layanan", pl: "Warunki korzystania z usługi", ru: "Условия использования", sw: "Masharti ya huduma", ja: "利用規約", "zh-Hans": "服务条款", ko: "서비스 이용약관", hi: "सेवा की शर्तें", ar: "شروط الخدمة" },
     },
     {
       url: "https://status.example.com",
       label: "System status",
-      labels: { en: "System status", "pt-BR": "Status do sistema", de: "Systemstatus", es: "Estado del sistema", fr: "État du système", it: "Stato del sistema", id: "Status sistem", pl: "Stan systemu", ru: "Состояние системы", ja: "システムの稼働状況", "zh-Hans": "系统状态", ko: "시스템 상태", hi: "सिस्टम की स्थिति", ar: "حالة النظام" },
+      labels: { en: "System status", "pt-BR": "Status do sistema", de: "Systemstatus", es: "Estado del sistema", fr: "État du système", it: "Stato del sistema", id: "Status sistem", pl: "Stan systemu", ru: "Состояние системы", sw: "Hali ya mfumo", ja: "システムの稼働状況", "zh-Hans": "系统状态", ko: "시스템 상태", hi: "सिस्टम की स्थिति", ar: "حالة النظام" },
     },
   ],
   supportEmail: "support@example.com",
@@ -693,7 +693,7 @@ const fullFooter: BrandFooter = {
   supportPhone: "+1 (555) 010-0199",
 };
 // Only the page's own language label is needed in each per-language footer fit: the sample shows
-// only that language, so filling all 14 on-demand rows per link repeated 39 unused language adds in
+// only that language, so filling all 15 on-demand rows per link repeated 42 unused language adds in
 // every test.
 function fullFooterFor(locale: string): BrandFooter {
   return {
@@ -755,7 +755,7 @@ for (const viewport of desktops) {
   });
 
   // The Colors section makes the form far longer, the preview staying beside it (#815). Run in
-  // Chromium only (#1057 decision 1); every engine still checks all 14 languages in the two
+  // Chromium only (#1057 decision 1); every engine still checks all 15 languages in the two
   // "in every language" fits above and below.
   for (const locale of locales) {
     test(
@@ -777,7 +777,7 @@ for (const viewport of desktops) {
 
   // A footer of three links, each with a label in every built-in language, and the whole contact
   // (#814 decision 12): the footer is the last thing in the sample, the part that would otherwise
-  // fall off the screen. Run in Chromium only (#1057 decision 1); every engine still checks all 14
+  // fall off the screen. Run in Chromium only (#1057 decision 1); every engine still checks all 15
   // languages in the two "in every language" fits above and below.
   for (const locale of locales) {
     test(

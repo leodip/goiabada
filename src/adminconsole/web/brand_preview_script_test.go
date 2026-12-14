@@ -84,7 +84,7 @@ function build(request) {
     return el("input", Object.assign({ class: "control", id: id, name: id, value: footer[id] || "" }, attrs || {}));
   };
   // The footer's rows and the support contact, as the editor draws them (#814 decision 11, #956).
-  const builtInLangs = ["en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"];
+  const builtInLangs = ["en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "sw", "zh-Hans"];
   const footerFields = [];
   for (let row = 0; row < 3; row++) {
     const prefix = "footerLinks-" + row + "-";

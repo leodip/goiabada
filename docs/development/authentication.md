@@ -1657,7 +1657,7 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
     mints a fresh random `RememberBrowserOffer` (`OfferID` + bounded `DisplayedDays`), saves it via
     `SaveAuthContextIfExpected`, and renders an unchecked `rememberBrowser` checkbox (`value="yes"`)
     with hidden `rememberBrowserOffer` inside `check-list`/`check-row` using CLDR-pluralized
-    `auth.otp.remember_browser` and `auth.otp.remember_browser_hint` in all 14 catalogs. Any
+    `auth.otp.remember_browser` and `auth.otp.remember_browser_hint` in all 15 catalogs. Any
     ineligible render or refusal clears an obsolete saved offer; eligible code-form refusals (empty,
     wrong, or replayed codes) mint and save a fresh offer while lockout refusals clear any obsolete
     offer against the locked post-failure user row and still deliver committed account notices.

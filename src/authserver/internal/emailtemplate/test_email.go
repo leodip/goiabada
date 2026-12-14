@@ -88,6 +88,11 @@ Ele foi enviado pelas configurações de e-mail para verificar se o envio de e-m
 
 Оно отправлено из настроек электронной почты, чтобы проверить, что письма отправляются. Если вы его читаете, больше ничего делать не нужно.`,
 		},
+		"sw": {
+			Subject: "{{app_name}} - barua pepe ya majaribio",
+			Body: "Hii ni barua pepe ya majaribio kutoka {{app_name}}.\n\n" +
+				"Ilitumwa kutoka kwenye mipangilio ya barua pepe ili kuhakikisha kuwa barua pepe inaweza kutumwa. Ikiwa unaweza kuisoma, hakuna jambo lingine la kufanya.",
+		},
 		"zh-Hans": {
 			Subject: "【{{app_name}}】测试邮件",
 			Body: `这是一封来自 {{app_name}} 的测试邮件。

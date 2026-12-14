@@ -177,6 +177,14 @@ Atenciosamente,
 С уважением,
 {{app_name}}`,
 		},
+		"sw": {
+			Subject: "Uthibitishaji wa hatua mbili umezimwa",
+			Body: "Habari {{name}},\n\n" +
+				"Uthibitishaji wa hatua mbili umezimwa kwa akaunti yako ya {{app_name}} kutoka kwenye mipangilio ya akaunti yako. Programu yako ya uthibitishaji na misimbo yako ya kurejesha akaunti havifanyi kazi tena kwa kuingia.\n\n" +
+				"Ikiwa ulifanya mabadiliko haya, huhitaji kufanya chochote.\n\n" +
+				"**Ikiwa hukufanya hivyo, huenda mtu mwingine anajua nenosiri lako.** Chagua nenosiri jipya kupitia \"Umesahau nenosiri?\" kwenye ukurasa wa kuingia, kisha ingia na uweke uthibitishaji wa hatua mbili tena, au wasiliana na msimamizi wako.\n\n" +
+				"Kwa heshima,\n{{app_name}}",
+		},
 		"zh-Hans": {
 			Subject: "双因素认证已关闭",
 			Body: `{{name}}，您好：

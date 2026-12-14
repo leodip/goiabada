@@ -197,6 +197,15 @@ Atenciosamente,
 С уважением,
 {{app_name}}`,
 		},
+		"sw": {
+			Subject: "Uthibitishaji wa barua pepe - msimbo {{code}}",
+			Body: "Habari {{name}},\n\n" +
+				"Huu ni msimbo wako wa uthibitishaji wa barua pepe:\n\n" +
+				"{{code}}\n\n" +
+				"Msimbo huu utakoma kufanya kazi baada ya muda wa {{expiry}}.\n\n" +
+				"Unaweza kuingiza msimbo wako hapa: {{link}}\n\n" +
+				"Kwa heshima,\n{{app_name}}",
+		},
 		"zh-Hans": {
 			Subject: "电子邮件地址验证码：{{code}}",
 			Body: `{{name}}，您好：

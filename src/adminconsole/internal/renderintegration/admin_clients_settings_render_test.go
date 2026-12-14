@@ -726,7 +726,7 @@ func TestRender_AdminClientSettings_OptionalACRLabelIsUpdatedAndLocalized(t *tes
 		}, nil, "openid authserver:read-clients", "en", &api.PublicSettingsResponse{AppName: "Test"})
 	assert.Contains(t, reader, wantEnglish)
 
-	for _, locale := range []string{"de", "es", "fr", "it", "pt-BR", "id", "pl", "ru", "hi", "ar", "ja", "ko", "zh-Hans"} {
+	for _, locale := range []string{"de", "es", "fr", "it", "pt-BR", "id", "pl", "ru", "sw", "hi", "ar", "ja", "ko", "zh-Hans"} {
 		out := html.UnescapeString(renderClientSettingsIn(t, locale, client, client))
 		assert.NotContains(t, out, wantEnglish, "locale %s must translate optional ACR label", locale)
 	}

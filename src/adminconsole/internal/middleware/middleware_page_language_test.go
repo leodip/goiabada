@@ -70,6 +70,8 @@ func TestPageLanguage_TheChoiceWinsOverTheRequestAndAutomaticFollowsIt(t *testin
 			"/admin/users?ui_locales=es", "en", "Iniciar sesión", "es"},
 		{"chosen, over the browser", "fr", true,
 			"/admin/users", "it", "Connexion", "fr"},
+		{"sw chosen, over ui_locales and the browser", "sw", true,
+			"/admin/users?ui_locales=de", "it", "Ingia", "sw"},
 		{"Automatic, the browser, not the locale claim", "", true,
 			"/admin/users", "it", "Accedi", "it"},
 		{"no copy in the session, the browser", "", false,

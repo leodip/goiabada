@@ -622,6 +622,9 @@ func TestWithLocale_EnglishWinsOverGuessedLanguages(t *testing.T) {
 		// Persian, Arabic in Latin letters, Urdu, Pashto, Central Kurdish, Uyghur, Hebrew and the
 		// colloquial Egyptian and Moroccan tags alone read English, above.
 		{[]string{"ar"}, "ar"}, {[]string{"ar-EG"}, "ar"}, {[]string{"ar", "ja"}, "ar"}, {[]string{"ja", "ar"}, "ja"},
+		// Swahili reads standard Kiswahili across its regional tags, and Japanese listed first still reads Japanese.
+		{[]string{"sw"}, "sw"}, {[]string{"sw-KE"}, "sw"}, {[]string{"sw-TZ"}, "sw"}, {[]string{"sw-UG"}, "sw"}, {[]string{"sw-CD"}, "sw"},
+		{[]string{"sw", "ja"}, "sw"}, {[]string{"ja", "sw"}, "ja"},
 		// Traditional Chinese alone reads English, above, but a request that lists any Chinese after
 		// it, as Chrome set to Chinese (Taiwan) does, reads Simplified Chinese, and so does a
 		// Simplified tag of a region the matcher counts as Traditional (#663 decision 3).
