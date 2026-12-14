@@ -87,7 +87,7 @@ type verificationWaitCase struct {
 }
 
 // builtInLanguages are the catalog tags of the built-in languages, as data-catalog-lang names them.
-var builtInLanguages = []string{"en", "ar", "pt-BR", "es", "fr", "it", "de", "id", "pl", "ru", "hi", "ja", "ko", "zh-Hans"}
+var builtInLanguages = []string{"en", "ar", "pt-BR", "es", "fr", "it", "de", "id", "pl", "ru", "sw", "hi", "ja", "ko", "zh-Hans"}
 
 func TestBuiltInLanguages_AreTheBuiltInCatalogs(t *testing.T) {
 	assert.ElementsMatch(t, i18n.CatalogTags(), builtInLanguages)
@@ -106,6 +106,7 @@ func TestEmailVerificationJS_TheWaitIsTheScriptStringFilled(t *testing.T) {
 		"id":      "Tunggu 4 menit, 20 detik sebelum meminta kode lain.",
 		"pl":      "Czas do wysłania kolejnego kodu: 4 minuty i 20 sekund.",
 		"ru":      "До следующего запроса кода: 4 минуты 20 секунд.",
+		"sw":      "Subiri muda wa dakika 4 na sekunde 20 kabla ya kuomba msimbo mwingine.",
 		"hi":      "दूसरा कोड मांगने से पहले 4 मिनट और 20 सेकंड रुकें।",
 		"ja":      "4 分 20 秒後に、もう一度コードをリクエストできます。",
 		"ko":      "4분 20초 후에 코드를 다시 요청하세요.",
@@ -162,6 +163,7 @@ func TestUtilsJS_TheTokenHintIsTheScriptStringFilled(t *testing.T) {
 		"id":      "Menggunakan pengaturan global (1 jam, 30 menit)",
 		"pl":      "Używa ustawienia globalnego (1 godzina i 30 minut)",
 		"ru":      "Используется глобальная настройка (1 час 30 минут)",
+		"sw":      "Hutumia mpangilio wa jumla (saa 1 na dakika 30)",
 		"hi":      "ग्लोबल सेटिंग का उपयोग करता है (1 घंटा और 30 मिनट)",
 		"ja":      "グローバル設定を使用（1 時間 30 分）",
 		"ko":      "전역 설정 사용(1시간 30분)",

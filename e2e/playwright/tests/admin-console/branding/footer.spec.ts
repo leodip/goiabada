@@ -96,12 +96,12 @@ test("each footer field set in the editor is drawn on a sign-in page in two lang
     await expect(page.locator(".brand-editor > form details")).toHaveCount(0);
     expect(await shownFooterLanguages(page, 0), "link 1 shows only its saved languages").toEqual(["de", "pt-BR"]);
     expect(await availableFooterLanguages(page, 0), "link 1's picker offers the other languages").toEqual([
-      "en", "ar", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "ru", "zh-Hans",
+      "en", "ar", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "ru", "sw", "zh-Hans",
     ]);
     for (const row of [1, 2]) {
       expect(await shownFooterLanguages(page, row), `link ${row + 1} shows no language rows`).toEqual([]);
       expect(await availableFooterLanguages(page, row), `link ${row + 1}'s picker offers every built-in language`).toEqual([
-        "en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans",
+        "en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "sw", "zh-Hans",
       ]);
     }
     await setClientBrand(page, client.id, { name });
@@ -243,7 +243,7 @@ test("with JavaScript off, a brand's stored language labels can be kept, edited 
       await own.goto(brandUrl(brand.id, "edit"));
       expect(await shownFooterLanguages(own, 0), "only the kept and edited labels stay shown").toEqual(["de", "fr"]);
       expect(await availableFooterLanguages(own, 0), "the emptied language returns to the picker").toEqual([
-        "en", "ar", "es", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans",
+        "en", "ar", "es", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "sw", "zh-Hans",
       ]);
       expect(await readBrandFooterForm(own)).toEqual({
         footerLinks: [

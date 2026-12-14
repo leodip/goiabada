@@ -29,6 +29,8 @@ func TestPluralCategory_CLDRCardinalRules(t *testing.T) {
 		// And Simplified Chinese.
 		"zh-Hans": {"other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other"},
 		"en":      {"other", "one", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other"},
+		// Swahili takes one for 1 and other for 0 and all counts above 1.
+		"sw": {"other", "one", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other"},
 		// Zero takes the one form in French, Portuguese (Brazil) and Hindi.
 		"fr":    {"one", "one", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other"},
 		"pt-BR": {"one", "one", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other", "other"},
@@ -45,6 +47,9 @@ func TestPluralCategory_ARegionalTagReadsItsLanguage(t *testing.T) {
 	assert.Equal(t, "few", PluralCategory("pl-PL", 22))
 	assert.Equal(t, "many", PluralCategory("pl-PL", 25))
 	assert.Equal(t, "one", PluralCategory("ru-RU", 21))
+	assert.Equal(t, "one", PluralCategory("sw-KE", 1))
+	assert.Equal(t, "other", PluralCategory("sw-CD", 0))
+	assert.Equal(t, "other", PluralCategory("sw-TZ", 2))
 }
 
 // A count's sign does not choose its form, as CLDR's operand n is the number's absolute value, and a
@@ -146,6 +151,8 @@ func TestTCount_TheBuiltInCatalogs(t *testing.T) {
 		{"pt-BR", 2, "há\u00a02\u00a0minutos"},
 		{"de", 1, "vor\u00a01\u00a0Minute"},
 		{"de", 5, "vor\u00a05\u00a0Minuten"},
+		{"sw", 1, "dakika\u00a01\u00a0iliyopita"},
+		{"sw", 5, "dakika\u00a05\u00a0zilizopita"},
 	} {
 		t.Run(tc.tag+"/"+strconv.Itoa(tc.count), func(t *testing.T) {
 			assert.Equal(t, tc.want, TCount(ctxFor(tc.tag), "common.since.minute", tc.count))

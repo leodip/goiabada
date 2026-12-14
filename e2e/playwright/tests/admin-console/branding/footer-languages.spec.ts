@@ -41,8 +41,8 @@ test("adding from the picker shows only the chosen rows in built-in order, refus
   await expect(picker).toBeVisible();
   await expect(select.locator("option").first()).toHaveAttribute("value", "");
   await expect(select.locator("option").first()).toHaveText("Choose a language");
-  expect(await availableFooterLanguages(page, 0), "the picker offers all 14 built-in languages in order").toEqual([
-    "en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans",
+  expect(await availableFooterLanguages(page, 0), "the picker offers all 15 built-in languages in order").toEqual([
+    "en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "sw", "zh-Hans",
   ]);
   await expect(select.locator('option[value="en"]')).toHaveText("English");
   await expect(select.locator('option[value="de"]')).toHaveAttribute("lang", "de");
@@ -73,29 +73,29 @@ test("adding from the picker shows only the chosen rows in built-in order, refus
   await expect(footerLanguageStatus(page, 0)).toHaveText("");
   expect(await shownFooterLanguages(page, 0)).toEqual(["pt-BR"]);
   expect(await availableFooterLanguages(page, 0)).toEqual([
-    "en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "ru", "zh-Hans",
+    "en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "ru", "sw", "zh-Hans",
   ]);
 
   await addFooterLanguage(page, 0, "de");
   await expect(page.locator("#footerLinks-0-labels-de")).toBeFocused();
   expect(await shownFooterLanguages(page, 0), "rows stay in built-in order").toEqual(["de", "pt-BR"]);
   expect(await availableFooterLanguages(page, 0)).toEqual([
-    "en", "ar", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "ru", "zh-Hans",
+    "en", "ar", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "ru", "sw", "zh-Hans",
   ]);
   // Link 2's picker is independent.
   expect(await shownFooterLanguages(page, 1)).toEqual([]);
   expect(await availableFooterLanguages(page, 1)).toEqual([
-    "en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans",
+    "en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "sw", "zh-Hans",
   ]);
 
   // Adding every remaining language hides the picker and Add; removing one brings the picker back
   // with that language, and removing a second restores built-in order in the picker.
-  for (const tag of ["en", "ar", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "ru", "zh-Hans"]) {
+  for (const tag of ["en", "ar", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "ru", "sw", "zh-Hans"]) {
     await addFooterLanguage(page, 0, tag);
   }
   await expect(page.locator("#footerLinks-0-labels-zh-Hans")).toBeFocused();
   expect(await shownFooterLanguages(page, 0)).toEqual([
-    "en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans",
+    "en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "sw", "zh-Hans",
   ]);
   await expect(picker).toBeHidden();
   expect(await availableFooterLanguages(page, 0)).toEqual([]);
@@ -134,7 +134,7 @@ test("focus lands on the new input after Add and moves to the next, previous or 
   await expect(status).toHaveText("Label removed.");
   expect(await shownFooterLanguages(page, 0)).toEqual(["fr", "pt-BR"]);
   expect(await availableFooterLanguages(page, 0)).toEqual([
-    "en", "ar", "de", "es", "hi", "id", "it", "ja", "ko", "pl", "ru", "zh-Hans",
+    "en", "ar", "de", "es", "hi", "id", "it", "ja", "ko", "pl", "ru", "sw", "zh-Hans",
   ]);
 
   // Removing the last shown row moves focus to the previous shown row's Remove button.
@@ -154,7 +154,7 @@ test("focus lands on the new input after Add and moves to the next, previous or 
   await expect(status).toHaveText("Label removed.");
   expect(await shownFooterLanguages(page, 0)).toEqual([]);
   expect(await availableFooterLanguages(page, 0)).toEqual([
-    "en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans",
+    "en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "sw", "zh-Hans",
   ]);
 });
 
@@ -233,7 +233,7 @@ test("the whole per-language label control works by keyboard alone", async ({ pa
   await expect(status).toHaveText("Label removed.");
   expect(await shownFooterLanguages(page, 0)).toEqual([]);
   expect(await availableFooterLanguages(page, 0)).toEqual([
-    "en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans",
+    "en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "sw", "zh-Hans",
   ]);
 });
 
@@ -259,7 +259,7 @@ test("removing a refused language row clears its refusal, keeps the hint, and le
   await expect(ptBrInput).toHaveAttribute("aria-describedby", "footerLinks-0-labels-pt-BR-error footerLinks-0-labelsHint");
   expect(await shownFooterLanguages(page, 0)).toEqual(["de", "pt-BR"]);
   expect(await availableFooterLanguages(page, 0)).toEqual([
-    "en", "ar", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "ru", "zh-Hans",
+    "en", "ar", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "ru", "sw", "zh-Hans",
   ]);
 
   // Remove the refused row: input is emptied, invalid mark and message are gone, the shared hint
@@ -275,7 +275,7 @@ test("removing a refused language row clears its refusal, keeps the hint, and le
   await expect(footerLanguageStatus(page, 0)).toHaveText("Label removed.");
   expect(await shownFooterLanguages(page, 0)).toEqual(["de"]);
   expect(await availableFooterLanguages(page, 0)).toEqual([
-    "en", "ar", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans",
+    "en", "ar", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "sw", "zh-Hans",
   ]);
 
   // Adding pt-BR again shows a clean row.
@@ -323,10 +323,10 @@ test("after leaving the page and coming Back, each language a label was restored
     await expect(page.locator(`#footerLinks-0-labels-${tag}`)).toHaveValue(expectedValues[tag]);
   }
   const expectedAvailableByRestored: Record<string, string[]> = {
-    "": ["en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"],
-    de: ["en", "ar", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"],
-    "pt-BR": ["en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "ru", "zh-Hans"],
-    "de,pt-BR": ["en", "ar", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "ru", "zh-Hans"],
+    "": ["en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "sw", "zh-Hans"],
+    de: ["en", "ar", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "sw", "zh-Hans"],
+    "pt-BR": ["en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "ru", "sw", "zh-Hans"],
+    "de,pt-BR": ["en", "ar", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "ru", "sw", "zh-Hans"],
   };
   expect(
     await availableFooterLanguages(page, 0),
@@ -375,6 +375,6 @@ test("when the browser restores a hidden language input on Back, the script show
     await availableFooterLanguages(page, 0),
     "German has left the picker while the rest stay in built-in order",
   ).toEqual([
-    "en", "ar", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans",
+    "en", "ar", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "sw", "zh-Hans",
   ]);
 });

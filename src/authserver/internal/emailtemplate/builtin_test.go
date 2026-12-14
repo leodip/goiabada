@@ -17,7 +17,7 @@ import (
 )
 
 // The built-in languages, as the catalogs built into Goiabada are tagged.
-var builtInLanguages = []string{"en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "zh-Hans"}
+var builtInLanguages = []string{"en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "sw", "zh-Hans"}
 
 func TestLanguages_AreTheBuiltInOnes(t *testing.T) {
 	assert.Equal(t, builtInLanguages, Languages)
@@ -81,6 +81,8 @@ func TestPasswordResetLink_InEachLanguage(t *testing.T) {
 			"Você pode redefinir sua senha clicando no link abaixo:", "O link expira em 5 minutos."},
 		{"ru", "Сброс пароля", "Сбросить пароль", "Здравствуйте, Ana!",
 			"Чтобы сбросить пароль, перейдите по ссылке ниже:", "Срок действия ссылки истечет через 5 минут."},
+		{"sw", "Weka upya nenosiri", "Weka upya nenosiri", "Habari Ana,",
+			"Unaweza kuweka upya nenosiri lako kwa kubofya kiungo kilicho hapa chini:", "Kiungo hiki kitakoma kufanya kazi baada ya muda wa dakika 5."},
 		{"ko", "비밀번호 재설정", "비밀번호 재설정", "Ana 님, 안녕하세요.",
 			"아래 링크를 클릭하여 비밀번호를 재설정할 수 있습니다.", "이 링크는 5분 후에 만료됩니다."},
 		{"hi", "पासवर्ड रीसेट", "पासवर्ड रीसेट करें", "नमस्ते Ana,",
@@ -265,6 +267,19 @@ func TestRender_TheExpiryInEachLanguage(t *testing.T) {
 		{"ar", 24 * time.Hour, "24 ساعة"},
 		{"ar", 48 * time.Hour, "48 ساعة"},
 		{"ar", 102 * time.Hour, "102 ساعة"},
+		// Swahili writes the unit before the number with a space ("dakika 5", "saa 24"), using one
+		// for 1 and other for 0 and all counts above 1 (#1182 decision 4).
+		{"sw", time.Minute, "dakika 1"},
+		{"sw", 5 * time.Minute, "dakika 5"},
+		{"sw", 24 * time.Minute, "dakika 24"},
+		{"sw", 30 * time.Minute, "dakika 30"},
+		{"sw", 0, "dakika 0"},
+		{"sw", 61 * time.Second, "dakika 2"},
+		{"sw", 90 * time.Minute, "dakika 90"},
+		{"sw", time.Hour, "saa 1"},
+		{"sw", 5 * time.Hour, "saa 5"},
+		{"sw", 24 * time.Hour, "saa 24"},
+		{"sw", 48 * time.Hour, "saa 48"},
 		// A language with no unit names reads English's, by English's rule, even where its own
 		// rule differs: French Canadian's 0 is one, English's other.
 		{"nl", time.Minute, "1 minute"},
@@ -287,11 +302,89 @@ func TestRender_TheExpiryInEachLanguage(t *testing.T) {
 	}
 }
 
+// A language whose expiry entry sets expiryUnitFirst writes the unit before the number in both
+// subjects and bodies, using its own join and plural categories while keeping rounding, exact
+// hours and whole phrases intact (#1182 decision 4).
+func TestRender_TheExpiryInUnitFirstOrder(t *testing.T) {
+	const (
+		spacedLang = "en-x-unitfirst"
+		tightLang  = "en-x-unitfirsttight"
+		wholeLang  = "en-x-unitfirstwhole"
+	)
+	expiryLanguages[spacedLang] = expiryNames{
+		order: expiryUnitFirst,
+		join:  " ",
+		units: map[string]expiryUnit{
+			"one":   {"min", "hr"},
+			"other": {"mins", "hrs"},
+		},
+	}
+	expiryLanguages[tightLang] = expiryNames{
+		order: expiryUnitFirst,
+		join:  "",
+		units: map[string]expiryUnit{
+			"one":   {"min", "hr"},
+			"other": {"mins", "hrs"},
+		},
+	}
+	expiryLanguages[wholeLang] = expiryNames{
+		order: expiryUnitFirst,
+		join:  " ",
+		units: map[string]expiryUnit{
+			"one":   {"one minute", "one hour"},
+			"other": {"mins", "hrs"},
+		},
+	}
+	expiryWholePhrases[wholeLang] = []string{"one"}
+	t.Cleanup(func() {
+		delete(expiryLanguages, spacedLang)
+		delete(expiryLanguages, tightLang)
+		delete(expiryLanguages, wholeLang)
+		delete(expiryWholePhrases, wholeLang)
+	})
+
+	for _, tc := range []struct {
+		lang     string
+		duration time.Duration
+		want     string
+	}{
+		{spacedLang, time.Minute, "min 1"},
+		{spacedLang, 5 * time.Minute, "mins 5"},
+		{spacedLang, 24 * time.Minute, "mins 24"},
+		{spacedLang, 0, "mins 0"},
+		{spacedLang, 61 * time.Second, "mins 2"},
+		{spacedLang, 90 * time.Minute, "mins 90"},
+		{spacedLang, time.Hour, "hr 1"},
+		{spacedLang, 5 * time.Hour, "hrs 5"},
+		{spacedLang, 24 * time.Hour, "hrs 24"},
+		{tightLang, 5 * time.Minute, "mins5"},
+		{tightLang, 24 * time.Hour, "hrs24"},
+		{wholeLang, time.Minute, "one minute"},
+		{wholeLang, time.Hour, "one hour"},
+		{wholeLang, 5 * time.Minute, "mins 5"},
+	} {
+		t.Run(tc.lang+"/"+tc.want, func(t *testing.T) {
+			values := testValues
+			values.Expiry = tc.duration
+			rendered, err := everything.Render(tc.lang, Text{
+				Subject:     "Valid for {{expiry}}",
+				ButtonLabel: "Go",
+				Body:        "Expires in {{expiry}}.",
+			}, values, testLook)
+			require.NoError(t, err)
+			assert.Equal(t, "Valid for "+tc.want, rendered.Subject)
+			assert.Equal(t, "<p>Expires in "+tc.want+".</p>\n", string(rendered.Body))
+		})
+	}
+}
+
 // Each language's units name exactly the plural categories its whole counts reach, so every count
-// finds its name and no name waits on a count that never comes.
+// finds its name and no name waits on a count that never comes, and each entry states a known order.
 func TestExpiryUnits_NameEachCategoryTheLanguagesCountsReach(t *testing.T) {
 	require.ElementsMatch(t, Languages, slices.Collect(maps.Keys(expiryLanguages)), "every email language has its unit names")
 	for _, lang := range Languages {
+		order := expiryLanguages[lang].order
+		assert.Truef(t, order == expiryNumberFirst || order == expiryUnitFirst, "%s's expiry order %q is known", lang, order)
 		reached := map[string]bool{}
 		for count := 0; count <= 1000; count++ {
 			reached[i18n.PluralCategory(lang, count)] = true
@@ -339,6 +432,7 @@ func TestLanguage_MatchesTheRecipientsLanguage(t *testing.T) {
 		"zh": "zh-Hans", "zh-CN": "zh-Hans", "zh-SG": "zh-Hans", "zh-Hans": "zh-Hans", "zh-Hans-HK": "zh-Hans",
 		"ko": "ko", "ko-KR": "ko", "ko-KP": "ko",
 		"hi": "hi", "hi-IN": "hi",
+		"sw": "sw", "sw-KE": "sw", "sw-TZ": "sw", "sw-UG": "sw", "sw-CD": "sw",
 		"ar": "ar", "ar-EG": "ar",
 		// Marathi, Gujarati, Sanskrit, Nepali, Bhojpuri and romanized Hindi read English, not Hindi.
 		"mr": "en", "gu": "en", "sa": "en", "ne": "en", "bho": "en", "hi-Latn": "en",

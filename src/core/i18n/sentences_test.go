@@ -8,8 +8,8 @@ import (
 )
 
 // JoinSentences joins plain-text sentences with the page's language's sentence separator
-// (common.sentence_separator): a space in twelve built-in languages, nothing in Japanese and
-// Simplified Chinese (#931 decision 1). Joining plain text adds no direction-isolating characters
+// (common.sentence_separator): nothing in Japanese and Simplified Chinese, and a space in every
+// other built-in language (#931 decision 1). Joining plain text adds no direction-isolating characters
 // on an Arabic page, so its sentences stay byte for byte as they were when code wrote a space.
 func TestJoinSentences_UsesTheLanguagesSeparator(t *testing.T) {
 	for _, tc := range []struct {
@@ -53,6 +53,12 @@ func TestJoinSentences_UsesTheLanguagesSeparator(t *testing.T) {
 			ctx:       ctxFor("ko"),
 			sentences: []string{"15자 이상이어야 합니다.", "서로 관련 없는 단어 몇 개를 조합하면 기억하기 쉬운 긴 비밀번호가 됩니다."},
 			want:      "15자 이상이어야 합니다. 서로 관련 없는 단어 몇 개를 조합하면 기억하기 쉬운 긴 비밀번호가 됩니다.",
+		},
+		{
+			name:      "Swahili joins with a space",
+			ctx:       ctxFor("sw"),
+			sentences: []string{"Angalau herufi 15.", "Maneno machache yasiyohusiana huunda nenosiri refu ambalo ni rahisi kukumbuka."},
+			want:      "Angalau herufi 15. Maneno machache yasiyohusiana huunda nenosiri refu ambalo ni rahisi kukumbuka.",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

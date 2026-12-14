@@ -249,10 +249,10 @@ func withLocale(ctx context.Context, explicit bool, tags []string) context.Conte
 		return ctx
 	}
 	// The whole list reaches the matcher, not just usable[0]: ui_locales
-	// arrives as "fr pt-BR" and today resolves pt-BR, because fr has no
-	// catalog and the matcher reads the list as one preference order.
-	// Matching only the first tag would answer English there, silently
-	// discarding the RP's second choice (#385).
+	// arrives as "nl pt-BR" and resolves pt-BR, because nl has no catalog
+	// and the matcher reads the list as one preference order. Matching
+	// only the first tag would answer English there, silently discarding
+	// the RP's second choice (#385).
 	return attachLocale(ctx, builtIn().localizerFor(usable), usable[0], explicit, false)
 }
 

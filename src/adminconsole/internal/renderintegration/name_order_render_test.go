@@ -141,6 +141,7 @@ var nameOrders = []struct {
 	{"ko", [][2]string{{"familyName", "성"}, {"givenName", "이름"}, {"middleName", "중간 이름"}}},
 	{"hi", [][2]string{{"givenName", "पहला नाम"}, {"middleName", "मध्य नाम"}, {"familyName", "उपनाम"}}},
 	{"ar", [][2]string{{"givenName", "الاسم الأول"}, {"middleName", "الاسم الأوسط"}, {"familyName", "اسم العائلة"}}},
+	{"sw", [][2]string{{"givenName", "Jina la kwanza"}, {"middleName", "Jina la kati"}, {"familyName", "Jina la familia"}}},
 	{"zh-Hans", [][2]string{{"familyName", "姓"}, {"givenName", "名"}, {"middleName", "中间名"}}},
 	{"en", [][2]string{{"givenName", "Given name"}, {"middleName", "Middle name"}, {"familyName", "Family name"}}},
 }

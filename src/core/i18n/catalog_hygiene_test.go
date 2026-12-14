@@ -189,6 +189,7 @@ var pluralCategories = map[string][]string{
 	"pl":      {"one", "few", "many", "other"},
 	"ru":      {"one", "few", "many", "other"},
 	"pt-BR":   {"one", "other"},
+	"sw":      {"one", "other"},
 	"zh-Hans": {"other"},
 }
 
@@ -1437,6 +1438,7 @@ func TestCatalog_NameOrderIsOneTheFormsKnow(t *testing.T) {
 		"active.pl.toml":      "given_first",
 		"active.pt-BR.toml":   "given_first",
 		"active.ru.toml":      "given_first",
+		"active.sw.toml":      "given_first",
 		"active.zh-Hans.toml": "family_first",
 	}
 	assert.ElementsMatch(t, slices.Collect(maps.Keys(want)), catalogNames(t), "every built-in catalog has its order here")
@@ -1469,6 +1471,7 @@ func TestCatalog_ListSeparatorIsTheLanguagesOwn(t *testing.T) {
 		"active.pl.toml":      ", ",
 		"active.pt-BR.toml":   ", ",
 		"active.ru.toml":      ", ",
+		"active.sw.toml":      ", ",
 		"active.zh-Hans.toml": "、",
 	}
 	assert.ElementsMatch(t, slices.Collect(maps.Keys(want)), catalogNames(t), "every built-in catalog has its separator here")
@@ -1502,6 +1505,7 @@ func TestCatalog_SentenceSeparatorIsTheLanguagesOwn(t *testing.T) {
 		"active.pl.toml":      " ",
 		"active.pt-BR.toml":   " ",
 		"active.ru.toml":      " ",
+		"active.sw.toml":      " ",
 		"active.zh-Hans.toml": "",
 	}
 	assert.ElementsMatch(t, slices.Collect(maps.Keys(want)), catalogNames(t), "every built-in catalog has its separator here")
@@ -1532,6 +1536,7 @@ func TestCatalog_AuditLogViewerRowLabelsEndInTheLanguagesColon(t *testing.T) {
 		"active.pl.toml":      ":",
 		"active.pt-BR.toml":   ":",
 		"active.ru.toml":      ":",
+		"active.sw.toml":      ":",
 		"active.zh-Hans.toml": "：",
 	}
 	assert.ElementsMatch(t, slices.Collect(maps.Keys(wantColon)), catalogNames(t), "every built-in catalog has its colon here")
@@ -2397,8 +2402,9 @@ type tier2Rule struct {
 
 // tier2Policy names every language whose own word for client (and, where noted, standalone token)
 // is not spelled as the English Latin word (#1106 decisions 1 and 2). Polish's own word for token
-// is Token/Tokeny, Arabic keeps token and Simplified Chinese writes Token, so token is not refused
-// in those three.
+// is Token/Tokeny, Swahili's own word is tokeni (which the broad Latin token pattern also matches,
+// so generic Swahili wording is verified in swahili_test.go), Arabic keeps token and Simplified
+// Chinese writes Token, so token is not refused in those four.
 var tier2Policy = map[string]tier2Rule{
 	"ar":      {refuseClient: true, refuseToken: false},
 	"hi":      {refuseClient: true, refuseToken: true},
@@ -2406,6 +2412,7 @@ var tier2Policy = map[string]tier2Rule{
 	"ko":      {refuseClient: true, refuseToken: true},
 	"pl":      {refuseClient: true, refuseToken: false},
 	"ru":      {refuseClient: true, refuseToken: true},
+	"sw":      {refuseClient: true, refuseToken: false},
 	"zh-Hans": {refuseClient: true, refuseToken: false},
 }
 
@@ -2480,6 +2487,7 @@ func TestTier2LatinError(t *testing.T) {
 		{"hi", "k", "सभी token अमान्य हो जाएंगे।"},
 		{"zh-Hans", "k", "删除此 client。"},
 		{"ar", "k", "حذف هذا الـ client؟"},
+		{"sw", "k", "Futa client huyu."},
 		{"ru", "adminconsole.admin_clients.tokens.dpop_required_implicit", "Пока это включено, client не может получать access token."},
 	} {
 		assert.NotEmptyf(t, tier2LatinError(tc.lang, tc.key, tc.value), "%s %q should be refused", tc.lang, tc.value)
@@ -2503,6 +2511,7 @@ func TestTier2LatinError(t *testing.T) {
 		{"ja", "k", "クライアントは access token と refresh token と client secret を使用します。"},
 		{"ko", "k", "클라이언트는 토큰과 access token 및 client credentials를 사용합니다."},
 		{"hi", "k", "क्लाइंट टोकन, access token और client secret का उपयोग करता है।"},
+		{"sw", "k", "Mteja hutumia tokeni, access token na client secret."},
 		{"de", "k", "Client und Token sind gültig."},
 		{"fr", "k", "Le client et le token."},
 	} {

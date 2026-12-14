@@ -199,8 +199,8 @@ var templateFuncMap = template.FuncMap{
 	//   <title>{{ Isolate $.ctx .client.ClientIdentifier }}</title>
 	"Isolate": i18n.Isolate,
 	// SentenceSeparator writes what the page's language puts after a sentence, or after a label
-	// that ends in its colon, before text or a link that follows on the same line: a space in
-	// twelve built-in languages, nothing in Japanese and Simplified Chinese (#931).
+	// that ends in its colon, before text or a link that follows on the same line: nothing in
+	// Japanese and Simplified Chinese, and a space in every other built-in language (#931).
 	"SentenceSeparator": func(ctx context.Context) string {
 		return i18n.T(ctx, "common.sentence_separator")
 	},

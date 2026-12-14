@@ -99,6 +99,8 @@ func TestDescribe_JoinsTheKindsWithTheLanguagesSeparator(t *testing.T) {
 			"Pelo menos 10 caracteres, com uma letra minúscula, uma letra maiúscula, um número e um símbolo."},
 		{"ru", "Минимальное количество символов: 8; пароль должен содержать строчную букву, заглавную букву и цифру.",
 			"Минимальное количество символов: 10; пароль должен содержать строчную букву, заглавную букву, цифру и символ."},
+		{"sw", "Angalau herufi 8, ikiwa na herufi ndogo, herufi kubwa na nambari.",
+			"Angalau herufi 10, ikiwa na herufi ndogo, herufi kubwa, nambari na alama."},
 	} {
 		t.Run(tc.tag, func(t *testing.T) {
 			ctx := i18n.WithLocale(context.Background(), true, tc.tag)
@@ -165,6 +167,13 @@ func TestDescribe_JoinsTheNistSentencesWithTheLanguagesSeparator(t *testing.T) {
 			nist: "عدد الأحرف 15 على الأقل. " +
 				"بضع كلمات لا علاقة بينها تشكل كلمة مرور طويلة يسهل تذكرها. " +
 				"يتم رفض كلمات المرور الشائعة وعنوان البريد الإلكتروني للحساب واسم التطبيق.",
+		},
+		{
+			tag:    "sw",
+			medium: "Angalau herufi 8, ikiwa na herufi ndogo, herufi kubwa na nambari.",
+			nist: "Angalau herufi 15. " +
+				"Maneno machache yasiyohusiana huunda nenosiri refu ambalo ni rahisi kukumbuka. " +
+				"Manenosiri ya kawaida, anwani ya barua pepe ya akaunti au jina la programu hukataliwa.",
 		},
 	} {
 		t.Run(tc.tag, func(t *testing.T) {

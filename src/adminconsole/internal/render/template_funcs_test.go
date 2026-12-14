@@ -354,8 +354,8 @@ func TestIsolateFuncMap(t *testing.T) {
 }
 
 // SentenceSeparator writes what the page's language puts after a sentence or a colon-ended label
-// before text or a link on the same line: a space in twelve built-in languages, nothing in
-// Japanese and Simplified Chinese (#931).
+// before text or a link on the same line: nothing in Japanese and Simplified Chinese, and a space
+// in every other built-in language (#931).
 func TestSentenceSeparatorFuncMap(t *testing.T) {
 	tmpl, err := template.New("p").Funcs(templateFuncMap).Parse(
 		`<p>{{ .first }}{{ SentenceSeparator .ctx }}{{ .second }}</p>`)
@@ -372,6 +372,7 @@ func TestSentenceSeparatorFuncMap(t *testing.T) {
 		{"ja", "最初の文。", "次の文。", "<p>最初の文。次の文。</p>"},
 		{"zh-Hans", "第一句。", "第二句。", "<p>第一句。第二句。</p>"},
 		{"ar", "الجملة الأولى.", "الجملة الثانية.", "<p>الجملة الأولى. الجملة الثانية.</p>"},
+		{"sw", "Sentensi ya kwanza.", "Sentensi ya pili.", "<p>Sentensi ya kwanza. Sentensi ya pili.</p>"},
 	} {
 		var out strings.Builder
 		if err := tmpl.Execute(&out, map[string]any{

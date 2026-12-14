@@ -177,6 +177,14 @@ Atenciosamente,
 С уважением,
 {{app_name}}`,
 		},
+		"sw": {
+			Subject: "Nenosiri lako limewekwa upya",
+			Body: "Habari {{name}},\n\n" +
+				"Nenosiri la akaunti yako ya {{app_name}} limewekwa upya kwa kutumia kiungo kilichotumwa kwenye anwani hii ya barua pepe.\n\n" +
+				"Ikiwa uliliweka upya mwenyewe, huhitaji kufanya chochote.\n\n" +
+				"**Ikiwa hukufanya hivyo, huenda mtu mwingine anaweza kusoma barua pepe yako na kutumia akaunti yako.** Linda akaunti yako ya barua pepe, kisha chagua nenosiri jipya kupitia \"Umesahau nenosiri?\" kwenye ukurasa wa kuingia, ingia na ukague mipangilio yako ya uthibitishaji wa hatua mbili, au wasiliana na msimamizi wako.\n\n" +
+				"Kwa heshima,\n{{app_name}}",
+		},
 		"zh-Hans": {
 			Subject: "您的密码已重置",
 			Body: `{{name}}，您好：
