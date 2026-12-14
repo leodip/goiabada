@@ -18,14 +18,14 @@ Find your case first:
 
 ## The admin console's client secret changed
 
-The admin console reads `GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET` when it starts and checks that it meets the [client secret requirements](/deploy/rotate-secrets/#the-admin-consoles-client-secret) before contacting the auth server. It uses this secret to sign users in and access its sessions. If it matches neither the current secret of `admin-console-client` nor a staged replacement, the auth server returns `invalid_client`. You may see any of these symptoms.
+The admin console uses `GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET` to sign users in and access its sessions. The value must meet the [client secret requirements](/deploy/rotate-secrets/#the-admin-consoles-client-secret) and match either the current secret of `admin-console-client` or its staged replacement.
 
-- a sign-in fails after the password, on **Sign-in failed**: "The admin console could not complete the sign-in with the auth server. This usually means the console's client secret or the auth server's address is wrong.";
-- an administrator already signed in is signed out once their access token falls due;
-- once the token the admin console holds for its sessions expires, within the access token lifetime, 5 minutes unless you changed it, every page that needs a session answers `500` on **Something went wrong**, starting a sign-in included;
-- an admin console that starts, or restarts, doesn't start at all. It checks the secret's format locally and asks the auth server for that token before it listens, and stops if the format check fails or the auth server refuses the secret: on Kubernetes its pod never becomes ready, so a rollout waits with the earlier pods still serving, and under Docker Compose its container keeps restarting.
+You may see any of these symptoms.
 
-When the auth server refuses the secret, the admin console's log has the cause: `the auth server's token endpoint answered 401 (invalid_client: Client authentication failed. Please review your client_secret.)`. When that stops a startup, the record is `the auth server does not accept the admin console's client secret, so the admin console cannot start`, with that cause as its `error`. If the configured value fails the format check instead, the admin console stops locally before calling the auth server.
+- You see **Sign-in failed** after entering your password.
+- Administrators who are already signed in get signed out when their access tokens expire.
+- When the token the admin console uses to access its sessions expires (within 5 minutes by default), every page that needs a session returns `500` and shows **Something went wrong**. This includes the page where you start a sign-in.
+- The admin console won't start. On Kubernetes, the new pod never becomes ready, so the rollout waits while the earlier pods keep serving. Under Docker Compose, the container keeps restarting.
 
 The auth server and every other client keep working.
 
@@ -33,9 +33,12 @@ The auth server and every other client keep working.
 
 <Steps>
 
-1. Run `goiabada-authserver rotate-admin-console-secret status` on the auth server. If a rotation is pending, [finish or cancel it](/deploy/rotate-secrets/#the-admin-consoles-client-secret).
+1. Run `goiabada-authserver rotate-admin-console-secret status` on the auth server.
 
-2. If no rotation is pending, you know the current secret, and it meets the [client secret requirements](/deploy/rotate-secrets/#the-admin-consoles-client-secret), restore it in `GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET` and restart every admin console instance. If you don't know it, or it doesn't meet those requirements, [rotate the secret](/deploy/rotate-secrets/#the-admin-consoles-client-secret).
+2. Follow the instructions for the status you see.
+
+   - **Rotation pending.** [Finish the rotation](/deploy/rotate-secrets/#the-admin-consoles-client-secret) with the staged secret. [Cancel the rotation](/deploy/rotate-secrets/#cancel-a-pending-rotation) only if the current secret meets the requirements and you can restore it.
+   - **No rotation pending.** If you know the current secret and it meets the requirements, restore it in `GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET` and restart every admin console instance. Otherwise, [rotate the secret](/deploy/rotate-secrets/#the-admin-consoles-client-secret).
 
 </Steps>
 
