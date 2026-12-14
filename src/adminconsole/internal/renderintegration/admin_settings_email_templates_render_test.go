@@ -174,8 +174,9 @@ func emailTemplate() *api.EmailTemplateResponse {
 		},
 		Languages: []api.EmailTemplateLanguageResponse{
 			language("en", "default"), language("ar", "default"), language("de", "default"), language("es", "default"),
-			language("fr", "edited"), language("id", "default"), language("it", "default"), language("pl", "default"), ptBR, language("ru", "default"), language("ja", "default"),
-			language("ko", "default"), language("hi", "default"), language("sw", "default"), language("zh-Hans", "default"),
+			language("fr", "edited"), language("hi", "default"), language("id", "default"), language("it", "default"),
+			language("ja", "default"), language("ko", "default"), language("pl", "default"), ptBR,
+			language("ru", "default"), language("sw", "default"), language("zh-Hans", "default"),
 		},
 	}
 }
@@ -221,6 +222,11 @@ func TestRender_AdminSettingsEmailTemplate(t *testing.T) {
 	require.NotEmpty(t, nav, "the language selector is drawn")
 	assert.Contains(t, nav, `aria-label="Idioma"`)
 	assert.Equal(t, 15, strings.Count(nav, `class="tab-item"`))
+	var tabLanguages []string
+	for _, m := range regexp.MustCompile(`href="/admin/settings/email/templates/password_reset_link/([^"]+)"`).FindAllStringSubmatch(nav, -1) {
+		tabLanguages = append(tabLanguages, m[1])
+	}
+	assert.Equal(t, []string{"en", "ar", "de", "es", "fr", "hi", "id", "it", "ja", "ko", "pl", "pt-BR", "ru", "sw", "zh-Hans"}, tabLanguages)
 	assert.Contains(t, nav, `href="/admin/settings/email/templates/password_reset_link/id"><span lang="id" dir="ltr">Indonesia</span> <bdi>(Indonesian)</bdi></a>`)
 	assert.Contains(t, nav, `href="/admin/settings/email/templates/password_reset_link/pl"><span lang="pl" dir="ltr">polski</span> <bdi>(Polish)</bdi></a>`)
 	assert.Contains(t, nav, `href="/admin/settings/email/templates/password_reset_link/ru"><span lang="ru" dir="ltr">русский</span> <bdi>(Russian)</bdi></a>`)

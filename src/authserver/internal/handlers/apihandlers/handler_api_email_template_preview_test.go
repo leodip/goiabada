@@ -340,40 +340,68 @@ func sendTestHandler(database *datamocks.Database, emailSender *accounthandlersm
 // its subject marking it as a test. It answers whether the message went over TLS, and is audited as
 // sent_test_email with the email template and the language.
 func TestEmailTemplateSendTest_SendsTheTextToTheAddress(t *testing.T) {
-	database := darkBrandDatabase(t)
-	emailSender := accounthandlersmocks.NewEmailSender(t)
-	auditLogger := handlersmocks.NewAuditLogger(t)
-	var sent *emaildelivery.SendEmailInput
-	emailSender.On("SendEmail", mock.Anything, mock.Anything, mock.Anything).
-		Run(func(args mock.Arguments) { sent = args.Get(2).(*emaildelivery.SendEmailInput) }).
-		Return(emaildelivery.SendResult{Encrypted: true}, nil).Once()
-	details := captureAuditDetails(auditLogger, "sent_test_email")
+	for _, tc := range []struct {
+		lang, callerLang string
+		subject, button  string
+		body             string
+		wantSubject      string
+		wantParagraph    string
+	}{
+		{
+			lang: "it", callerLang: "en",
+			subject:       "Nuova password per {{app_name}}",
+			button:        "Cambia",
+			body:          "Ciao {{name}}, il link vale {{expiry}}: {{link}}\n\n{{button}}",
+			wantSubject:   "Nuova password per Acme Portal",
+			wantParagraph: "Ciao " + sampleName + ", il link vale 5 minuti: " + sampleLink,
+		},
+		{
+			lang: "sw", callerLang: "de",
+			subject:       "Weka upya nenosiri la {{app_name}} ndani ya muda wa {{expiry}}",
+			button:        "Weka upya",
+			body:          "Habari {{name}}, kiungo kinadumu kwa muda wa {{expiry}}: {{link}}\n\n{{button}}",
+			wantSubject:   "Weka upya nenosiri la Acme Portal ndani ya muda wa dakika 5",
+			wantParagraph: "Habari " + sampleName + ", kiungo kinadumu kwa muda wa dakika 5: " + sampleLink,
+		},
+	} {
+		t.Run(tc.lang, func(t *testing.T) {
+			database := darkBrandDatabase(t)
+			emailSender := accounthandlersmocks.NewEmailSender(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			var sent *emaildelivery.SendEmailInput
+			emailSender.On("SendEmail", mock.Anything, mock.Anything, mock.Anything).
+				Run(func(args mock.Arguments) { sent = args.Get(2).(*emaildelivery.SendEmailInput) }).
+				Return(emaildelivery.SendResult{Encrypted: true}, nil).Once()
+			details := captureAuditDetails(auditLogger, "sent_test_email")
 
-	r := sampleRequest(t, "authserver:manage", "password_reset_link", "it", "en", acmeSettings(), map[string]any{
-		"to":          "Ana.Lima@Example.COM",
-		"subject":     "Nuova password per {{app_name}}",
-		"buttonLabel": "Cambia",
-		"body":        "Ciao {{name}}, il link vale {{expiry}}: {{link}}\n\n{{button}}",
-		"brandId":     chosenBrandID,
-	})
-	rr, _ := serveJSON(t, sendTestHandler(database, emailSender, auditLogger), r)
+			r := sampleRequest(t, "authserver:manage", "password_reset_link", tc.lang, tc.callerLang, acmeSettings(), map[string]any{
+				"to":          "Ana.Lima@Example.COM",
+				"subject":     tc.subject,
+				"buttonLabel": tc.button,
+				"body":        tc.body,
+				"brandId":     chosenBrandID,
+			})
+			rr, _ := serveJSON(t, sendTestHandler(database, emailSender, auditLogger), r)
 
-	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
-	assert.JSONEq(t, `{"success":true,"encrypted":true}`, rr.Body.String())
-	require.NotNil(t, sent)
-	assert.Equal(t, "Ana.Lima@Example.COM", sent.To)
-	assert.Equal(t, "Nuova password per Acme Portal", sent.Subject)
-	doc := htmlDoc(t, sent.HTMLBody)
-	assert.Equal(t, "it", doc.Find("html").AttrOr("lang", ""))
-	assert.Equal(t, "dark", doc.Find(`meta[name="color-scheme"]`).AttrOr("content", ""))
-	assert.Equal(t, "Ciao "+sampleName+", il link vale 5 minuti: "+sampleLink, strings.TrimSpace(doc.Find("main p").First().Text()))
-	assert.Equal(t, "Cambia", strings.TrimSpace(doc.Find("[data-email-button] a").Text()))
-	assert.Equal(t, map[string]interface{}{
-		"logged_in_user": grantCaller,
-		"email_digest":   lowercaseAddressDigest("ana.lima@example.com"),
-		"email_template": "password_reset_link",
-		"language":       "it",
-	}, *details)
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+			assert.JSONEq(t, `{"success":true,"encrypted":true}`, rr.Body.String())
+			require.NotNil(t, sent)
+			assert.Equal(t, "Ana.Lima@Example.COM", sent.To)
+			assert.Equal(t, tc.wantSubject, sent.Subject)
+			doc := htmlDoc(t, sent.HTMLBody)
+			assert.Equal(t, tc.lang, doc.Find("html").AttrOr("lang", ""))
+			assert.Equal(t, "ltr", doc.Find("html").AttrOr("dir", ""))
+			assert.Equal(t, "dark", doc.Find(`meta[name="color-scheme"]`).AttrOr("content", ""))
+			assert.Equal(t, tc.wantParagraph, strings.TrimSpace(doc.Find("main p").First().Text()))
+			assert.Equal(t, tc.button, strings.TrimSpace(doc.Find("[data-email-button] a").Text()))
+			assert.Equal(t, map[string]interface{}{
+				"logged_in_user": grantCaller,
+				"email_digest":   lowercaseAddressDigest("ana.lima@example.com"),
+				"email_template": "password_reset_link",
+				"language":       tc.lang,
+			}, *details)
+		})
+	}
 }
 
 // The test email is sent in the language being edited, its footer included, for a caller reading
@@ -493,7 +521,7 @@ func TestEmailTemplateSendTest_AFailedSendAnswersTheFixedMessage(t *testing.T) {
 }
 
 func TestEmailTemplateSendTest_AnUnknownEmailOrLanguageIsA404(t *testing.T) {
-	for _, path := range [][2]string{{"no_such_email", "en"}, {"welcome", "pt"}} {
+	for _, path := range [][2]string{{"no_such_email", "en"}, {"welcome", "pt"}, {"password_reset_link", "sw-KE"}} {
 		r := sampleRequest(t, "authserver:manage", path[0], path[1], "", acmeSettings(), map[string]any{
 			"to": "admin@example.com", "subject": "S", "body": "B",
 		})
