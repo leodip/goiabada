@@ -15,6 +15,19 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// A blank secret stops with first-deployment bootstrap guidance rather than the
+// client secret format refusal and its rotation steps (#285, #952).
+func TestMain_ABlankClientSecretStopsWithBootstrapGuidance(t *testing.T) {
+	code, stderr := runMainProcess(t, []string{
+		"GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET=",
+		"GOIABADA_ADMINCONSOLE_LISTEN_PORT_HTTP=0",
+	})
+
+	require.Equal(t, 1, code, "stderr: %s", stderr)
+	assert.Contains(t, stderr, "required=")
+	assert.NotContains(t, stderr, "rotate-admin-console-secret")
+}
+
 // A configured secret the shared client secret rule refuses stops the console
 // before it asks the auth server or listens, with a record naming the variable
 // (#952).
@@ -30,12 +43,17 @@ func TestMain_AShortClientSecretStopsTheStart(t *testing.T) {
 	})
 
 	require.Equal(t, 1, code, "stderr: %s", stderr)
-	assert.Contains(t, stderr, "does not meet the client secret rule")
 	assert.Contains(t, stderr, "GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET")
 	assert.Contains(t, stderr, "client secret must be between 60 and 255 characters")
-	assert.Contains(t, stderr, "goiabada-authserver rotate-admin-console-secret status")
-	assert.Contains(t, stderr, "compliant current or staged secret")
-	assert.Contains(t, stderr, "restart every admin console instance")
+	_, remedy, hasRemedy := strings.Cut(stderr, "remedy=")
+	require.True(t, hasRemedy, "stderr: %s", stderr)
+	statusIdx := strings.Index(remedy, "rotate-admin-console-secret status")
+	prepareIdx := strings.Index(remedy, "prepare --secret-stdin")
+	completeIdx := strings.Index(remedy, "rotate-admin-console-secret complete")
+	assert.GreaterOrEqual(t, statusIdx, 0, "remedy: %s", remedy)
+	assert.Greater(t, prepareIdx, statusIdx, "remedy: %s", remedy)
+	assert.Greater(t, completeIdx, prepareIdx, "remedy: %s", remedy)
+	assert.Contains(t, remedy, "restart every admin console instance")
 	assert.NotContains(t, stderr, shortSecret)
 	assert.NotContains(t, stderr, "starting the http listener", "it stops before it listens")
 	assert.Equal(t, int32(0), requests.Load(), "it stops before asking the auth server")
