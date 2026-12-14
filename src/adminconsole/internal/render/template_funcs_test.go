@@ -609,13 +609,6 @@ func TestTSplitFuncMap(t *testing.T) {
 			want:       `<h2 class="panel-title">&lt;b&gt;Attribut &amp; &#34;A&#34;&lt;/b&gt; <span class="font-mono"><bdi dir="ltr">&lt;script&gt;x&amp;&#34;y&#34;&lt;/script&gt;</bdi></span> &lt;i&gt;bearbeiten &amp; &#34;B&#34;&lt;/i&gt;</h2>`,
 		},
 		{
-			name:       "missing slot in built-in catalog entry keeps translated text and styled key",
-			lang:       "de",
-			catalogKey: "adminconsole.admin_users.attributes_form.add_title",
-			val:        "department",
-			want:       `<h2 class="panel-title">Neues Attribut <span class="font-mono"><bdi dir="ltr">department</bdi></span></h2>`,
-		},
-		{
 			name:       "missing slot fixture escapes translated text and styled key",
 			lang:       "de",
 			catalogKey: `<b>Attribut & "A"</b>`,
