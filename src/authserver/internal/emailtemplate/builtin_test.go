@@ -287,11 +287,89 @@ func TestRender_TheExpiryInEachLanguage(t *testing.T) {
 	}
 }
 
+// A language whose expiry entry sets expiryUnitFirst writes the unit before the number in both
+// subjects and bodies, using its own join and plural categories while keeping rounding, exact
+// hours and whole phrases intact (#1182 decision 4).
+func TestRender_TheExpiryInUnitFirstOrder(t *testing.T) {
+	const (
+		spacedLang = "en-x-unitfirst"
+		tightLang  = "en-x-unitfirsttight"
+		wholeLang  = "en-x-unitfirstwhole"
+	)
+	expiryLanguages[spacedLang] = expiryNames{
+		order: expiryUnitFirst,
+		join:  " ",
+		units: map[string]expiryUnit{
+			"one":   {"min", "hr"},
+			"other": {"mins", "hrs"},
+		},
+	}
+	expiryLanguages[tightLang] = expiryNames{
+		order: expiryUnitFirst,
+		join:  "",
+		units: map[string]expiryUnit{
+			"one":   {"min", "hr"},
+			"other": {"mins", "hrs"},
+		},
+	}
+	expiryLanguages[wholeLang] = expiryNames{
+		order: expiryUnitFirst,
+		join:  " ",
+		units: map[string]expiryUnit{
+			"one":   {"one minute", "one hour"},
+			"other": {"mins", "hrs"},
+		},
+	}
+	expiryWholePhrases[wholeLang] = []string{"one"}
+	t.Cleanup(func() {
+		delete(expiryLanguages, spacedLang)
+		delete(expiryLanguages, tightLang)
+		delete(expiryLanguages, wholeLang)
+		delete(expiryWholePhrases, wholeLang)
+	})
+
+	for _, tc := range []struct {
+		lang     string
+		duration time.Duration
+		want     string
+	}{
+		{spacedLang, time.Minute, "min 1"},
+		{spacedLang, 5 * time.Minute, "mins 5"},
+		{spacedLang, 24 * time.Minute, "mins 24"},
+		{spacedLang, 0, "mins 0"},
+		{spacedLang, 61 * time.Second, "mins 2"},
+		{spacedLang, 90 * time.Minute, "mins 90"},
+		{spacedLang, time.Hour, "hr 1"},
+		{spacedLang, 5 * time.Hour, "hrs 5"},
+		{spacedLang, 24 * time.Hour, "hrs 24"},
+		{tightLang, 5 * time.Minute, "mins5"},
+		{tightLang, 24 * time.Hour, "hrs24"},
+		{wholeLang, time.Minute, "one minute"},
+		{wholeLang, time.Hour, "one hour"},
+		{wholeLang, 5 * time.Minute, "mins 5"},
+	} {
+		t.Run(tc.lang+"/"+tc.want, func(t *testing.T) {
+			values := testValues
+			values.Expiry = tc.duration
+			rendered, err := everything.Render(tc.lang, Text{
+				Subject:     "Valid for {{expiry}}",
+				ButtonLabel: "Go",
+				Body:        "Expires in {{expiry}}.",
+			}, values, testLook)
+			require.NoError(t, err)
+			assert.Equal(t, "Valid for "+tc.want, rendered.Subject)
+			assert.Equal(t, "<p>Expires in "+tc.want+".</p>\n", string(rendered.Body))
+		})
+	}
+}
+
 // Each language's units name exactly the plural categories its whole counts reach, so every count
-// finds its name and no name waits on a count that never comes.
+// finds its name and no name waits on a count that never comes, and each entry states a known order.
 func TestExpiryUnits_NameEachCategoryTheLanguagesCountsReach(t *testing.T) {
 	require.ElementsMatch(t, Languages, slices.Collect(maps.Keys(expiryLanguages)), "every email language has its unit names")
 	for _, lang := range Languages {
+		order := expiryLanguages[lang].order
+		assert.Truef(t, order == expiryNumberFirst || order == expiryUnitFirst, "%s's expiry order %q is known", lang, order)
 		reached := map[string]bool{}
 		for count := 0; count <= 1000; count++ {
 			reached[i18n.PluralCategory(lang, count)] = true
