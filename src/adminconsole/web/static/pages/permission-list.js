@@ -135,9 +135,11 @@ function builtInPermissionHelpFor(resourceIdentifier, permissionIdentifier) {
 
 // showChoiceDescriptions writes, under each field marked data-choice-description-for, the chosen
 // option's description whole, which its label carries shortened, isolated in a <bdi> as the
-// templates show a description (#936 decision 4). For the permission field, when the chosen
-// permission is an exact built-in authserver permission, a labeled localized explanation follows
-// the stored description unless the trimmed description and explanation match (#1192 decision 1).
+// templates show a description (#936 decision 4). Permission descriptions use isolatedMultilineText
+// so stored line breaks show without altering option data or built-in help comparisons (#1197
+// decision 3). For the permission field, when the chosen permission is an exact built-in authserver
+// permission, a labeled localized explanation follows the stored description unless the trimmed
+// description and explanation match (#1192 decision 1).
 function showChoiceDescriptions() {
   permissionForm.querySelectorAll("[data-choice-description-for]").forEach(function (hint) {
     const select = document.getElementById(hint.dataset.choiceDescriptionFor);
@@ -147,7 +149,9 @@ function showChoiceDescriptions() {
     const trimmedDescription = description.trim();
     const nodes = [];
     if (trimmedDescription) {
-      const desc = isolatedText(trimmedDescription);
+      const desc = select === permissionSelect
+        ? isolatedMultilineText(trimmedDescription)
+        : isolatedText(trimmedDescription);
       if (select === permissionSelect) {
         desc.dataset.choiceDescription = "";
       }

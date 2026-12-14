@@ -186,15 +186,18 @@ func runCompositionEnters(t *testing.T, handler, script, field string, enters []
 	return answers
 }
 
-// The resource permissions editor adds the row on an ordinary Enter in its identifier or
-// description field, and asks nothing on the Enter that accepts a conversion, which would add the
-// permission half-written (#662 decision 8).
+// The resource permissions editor adds the row on an ordinary Enter in its identifier field, and
+// asks nothing on the Enter that accepts a conversion, which would add the permission half-written
+// (#662 decision 8). In the multiline description textarea, Enter is left to the browser for a
+// newline and none of the three Enters triggers validation or prevents the default (#1197).
 func TestResourcePermissionsJS_EnterInAConversionAddsNothing(t *testing.T) {
-	for _, field := range []string{"permissionIdentifier", "permissionDescription"} {
-		answers := runCompositionEnters(t, "permissions", "pages/resource-permissions.js", field, threeEnters)
-		assert.Equalf(t, enterAnswers, answers, "an Enter with isComposing, one with keyCode 229 and an "+
-			"ordinary one, in %s", field)
-	}
+	identifierAnswers := runCompositionEnters(t, "permissions", "pages/resource-permissions.js", "permissionIdentifier", threeEnters)
+	assert.Equal(t, enterAnswers, identifierAnswers, "an Enter with isComposing, one with keyCode 229 and an "+
+		"ordinary one, in permissionIdentifier")
+
+	descriptionAnswers := runCompositionEnters(t, "permissions", "pages/resource-permissions.js", "permissionDescription", threeEnters)
+	assert.Equal(t, []enterAnswer{{Acted: false, Prevented: false}, {Acted: false, Prevented: false}, {Acted: false, Prevented: false}},
+		descriptionAnswers, "in permissionDescription none of the three Enters triggers validation or prevents the default")
 }
 
 // A client's URI list adds the entry on an ordinary Enter in its field, and not on the Enter that

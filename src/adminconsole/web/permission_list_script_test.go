@@ -125,6 +125,7 @@ process.stdin.on("end", function () {
       };
     }
     return {
+      className: el.className,
       text: el.textContent,
       children: el.childNodes.map(node),
       descriptions: el.querySelectorAll("[data-choice-description]").map(function (e) { return e.textContent; }),
@@ -353,11 +354,13 @@ process.stdin.on("end", function () {
       { id: 104, permissionIdentifier: "manage-account", description: "View and update user account data for the current user" },
       { id: 105, permissionIdentifier: "read-audit-log", description: "  " + request.helpData.permissions["read-audit-log"] + "  " },
       { id: 106, permissionIdentifier: "Admin-Read", description: "Wrong permission case" },
-      { id: 107, permissionIdentifier: "custom-report", description: "Custom report on authserver" }
+      { id: 107, permissionIdentifier: "custom-report", description: "Custom report on authserver" },
+      { id: 108, permissionIdentifier: "manage-clients", description: "North\nSouth\r\nEast\rWest" }
     ];
     const ordersPerms = [
       { id: 201, permissionIdentifier: "admin-read", description: "Read orders as admin" },
-      { id: 202, permissionIdentifier: "read", description: "Read orders" }
+      { id: 202, permissionIdentifier: "read", description: "Read orders" },
+      { id: 203, permissionIdentifier: "export", description: "North\nSouth\r\nEast\rWest" }
     ];
     const wrongCaseResourcePerms = [
       { id: 301, permissionIdentifier: "admin-read", description: "Read wrong-case resource" }
@@ -420,7 +423,13 @@ process.stdin.on("end", function () {
     permSelect.fire("change");
     out.afterClearPermission = snapTree(permHint);
 
-    // 11. Select authserver:admin-read, then change resource to AuthServer (wrong resource case).
+    // 11. Select authserver:manage-clients (mixed line endings + built-in help separated).
+    permSelect.value = "108";
+    permSelect.fire("change");
+    out.mixedBuiltIn = snapTree(permHint);
+    out.mixedBuiltInRawDataset = permSelect.selectedOptions[0].dataset.description;
+
+    // 11b. Select authserver:admin-read, then change resource to AuthServer (wrong resource case).
     permSelect.value = "101";
     permSelect.fire("change");
     resourceSelect.value = "3";
@@ -446,6 +455,12 @@ process.stdin.on("end", function () {
     deliverGet(lateAuthserverReq, authserverPerms);
     out.afterLateResultOptions = permSelect.options.map(function (o) { return o.value; });
     out.afterLateResultHint = snapTree(permHint);
+
+    // 12b. Select orders-api:export (mixed line endings on custom resource, raw dataset preserved).
+    permSelect.value = "203";
+    permSelect.fire("change");
+    out.mixedCustom = snapTree(permHint);
+    out.mixedCustomRawDataset = permSelect.selectedOptions[0].dataset.description;
 
     // 13. Select authserver:admin-read, clear DOM hint manually to simulate restored page, fire pageshow -> restores help.
     resourceSelect.value = "1";
@@ -550,6 +565,7 @@ func TestPermissionListJS_ShowsLocalizedBuiltInPermissionHelp(t *testing.T) {
 	ptAdminReadHelp := permsMap[builtin.AdminReadPermissionIdentifier]
 	ptBrowserSessionsHelp := permsMap[builtin.BrowserSessionsPermissionIdentifier]
 	ptManageUsersHelp := permsMap[builtin.ManageUsersPermissionIdentifier]
+	ptManageClientsHelp := permsMap[builtin.ManageClientsPermissionIdentifier]
 	ptManageAccountHelp := permsMap[builtin.ManageAccountPermissionIdentifier]
 	ptReadAuditLogHelp := permsMap[builtin.ReadAuditLogPermissionIdentifier]
 
@@ -572,6 +588,7 @@ func TestPermissionListJS_ShowsLocalizedBuiltInPermissionHelp(t *testing.T) {
 		Children   []domNode         `json:"children"`
 	}
 	type hintSnap struct {
+		ClassName      string    `json:"className"`
 		Text           string    `json:"text"`
 		Children       []domNode `json:"children"`
 		Descriptions   []string  `json:"descriptions"`
@@ -595,11 +612,15 @@ func TestPermissionListJS_ShowsLocalizedBuiltInPermissionHelp(t *testing.T) {
 		WrongPermCase             hintSnap `json:"wrongPermCase"`
 		CustomOnAuthserver        hintSnap `json:"customOnAuthserver"`
 		AfterClearPermission      hintSnap `json:"afterClearPermission"`
+		MixedBuiltIn              hintSnap `json:"mixedBuiltIn"`
+		MixedBuiltInRawDataset    string   `json:"mixedBuiltInRawDataset"`
 		DuringResourceChange      hintSnap `json:"duringResourceChange"`
 		WrongResourceCase         hintSnap `json:"wrongResourceCase"`
 		OrdersAdminRead           hintSnap `json:"ordersAdminRead"`
 		AfterLateResultOptions    []string `json:"afterLateResultOptions"`
 		AfterLateResultHint       hintSnap `json:"afterLateResultHint"`
+		MixedCustom               hintSnap `json:"mixedCustom"`
+		MixedCustomRawDataset     string   `json:"mixedCustomRawDataset"`
 		AfterPageshowSameResource hintSnap `json:"afterPageshowSameResource"`
 		AfterPageshowNewResource  hintSnap `json:"afterPageshowNewResource"`
 		AfterGrantValue           string   `json:"afterGrantValue"`
@@ -620,10 +641,13 @@ func TestPermissionListJS_ShowsLocalizedBuiltInPermissionHelp(t *testing.T) {
 
 	for name, sc := range map[string]scenarioOut{"ltr": got.LTR, "rtl": got.RTL} {
 		t.Run(name, func(t *testing.T) {
-			// Resource hint keeps stored description and never shows permission help.
+			// Resource hint keeps stored description without whitespace-pre-line and never shows permission help.
 			assert.Equal(t, "Authorization server (system-level)", sc.ResourceHintAfterAuthserver.Text)
 			assert.Zero(t, sc.ResourceHintAfterAuthserver.HelpBlocks)
 			assert.False(t, sc.ResourceHintAfterAuthserver.HasAnyLangAttr)
+			require.Len(t, sc.ResourceHintAfterAuthserver.Children, 1)
+			assert.Equal(t, "bdi", sc.ResourceHintAfterAuthserver.Children[0].Tag)
+			assert.Empty(t, sc.ResourceHintAfterAuthserver.Children[0].ClassName, "resource descriptions stay unchanged without whitespace-pre-line")
 
 			// Option labels contain no help text, and long manage-account description is shortened with ellipsis.
 			var manageAccountOption string
@@ -646,9 +670,12 @@ func TestPermissionListJS_ShowsLocalizedBuiltInPermissionHelp(t *testing.T) {
 			assert.Contains(t, sc.AdminRead.HelpTexts[0], "não autoriza alterações")
 			assert.False(t, sc.AdminRead.HasAnyLangAttr, "neither stored description nor help may carry a guessed lang attribute")
 			require.Len(t, sc.AdminRead.Children, 2)
+			assert.NotContains(t, sc.AdminRead.ClassName, "whitespace-pre-line", "whitespace-pre-line must sit on <bdi> alone, not the surrounding hint paragraph")
 			assert.Equal(t, "bdi", sc.AdminRead.Children[0].Tag, "stored description must be isolated in its own <bdi>")
+			assert.Equal(t, "whitespace-pre-line", sc.AdminRead.Children[0].ClassName, "permission description <bdi> must carry whitespace-pre-line")
 			assert.Empty(t, sc.AdminRead.Children[0].Dir, "stored description uses bare <bdi> independent of page direction")
 			assert.Equal(t, "span", sc.AdminRead.Children[1].Tag, "localized help sits in its own element below description")
+			assert.NotContains(t, sc.AdminRead.Children[1].ClassName, "whitespace-pre-line")
 			assert.Empty(t, sc.AdminRead.Children[1].Dir)
 
 			// Re-selecting or firing change again produces no duplicate label.
@@ -699,12 +726,36 @@ func TestPermissionListJS_ShowsLocalizedBuiltInPermissionHelp(t *testing.T) {
 			assert.Empty(t, sc.AfterClearPermission.Children)
 			assert.Empty(t, sc.AfterClearPermission.Text)
 
+			// Mixed line endings on built-in authserver permission: each LF/CRLF/lone CR becomes one LF in <bdi class="whitespace-pre-line">,
+			// raw option dataset stays verbatim, and localized help stays separate.
+			assert.Equal(t, "North\nSouth\r\nEast\rWest", sc.MixedBuiltInRawDataset, "display conversion must stay out of option data")
+			assert.Equal(t, []string{"North\nSouth\nEast\nWest"}, sc.MixedBuiltIn.Descriptions)
+			assert.Equal(t, 1, sc.MixedBuiltIn.HelpBlocks)
+			assert.Equal(t, []string{ptLabel}, sc.MixedBuiltIn.HelpLabels)
+			assert.Equal(t, []string{ptManageClientsHelp}, sc.MixedBuiltIn.HelpTexts)
+			require.Len(t, sc.MixedBuiltIn.Children, 2)
+			assert.Equal(t, "bdi", sc.MixedBuiltIn.Children[0].Tag)
+			assert.Equal(t, "whitespace-pre-line", sc.MixedBuiltIn.Children[0].ClassName)
+			assert.Empty(t, sc.MixedBuiltIn.Children[0].Dir)
+			assert.Equal(t, "span", sc.MixedBuiltIn.Children[1].Tag)
+			assert.NotContains(t, sc.MixedBuiltIn.Children[1].ClassName, "whitespace-pre-line")
+
 			// admin-read on another resource shows no help, and a late authserver response is ignored.
 			assert.Equal(t, []string{"Read orders as admin"}, sc.OrdersAdminRead.Descriptions)
 			assert.Zero(t, sc.OrdersAdminRead.HelpBlocks)
-			assert.Equal(t, []string{"", "201", "202"}, sc.AfterLateResultOptions)
+			assert.Equal(t, []string{"", "201", "202", "203"}, sc.AfterLateResultOptions)
 			assert.Equal(t, []string{"Read orders as admin"}, sc.AfterLateResultHint.Descriptions)
 			assert.Zero(t, sc.AfterLateResultHint.HelpBlocks)
+
+			// Mixed line endings on custom resource permission: each LF/CRLF/lone CR becomes one LF in <bdi class="whitespace-pre-line">
+			// with raw option dataset kept verbatim and no help block.
+			assert.Equal(t, "North\nSouth\r\nEast\rWest", sc.MixedCustomRawDataset, "display conversion must stay out of option data")
+			assert.Equal(t, []string{"North\nSouth\nEast\nWest"}, sc.MixedCustom.Descriptions)
+			assert.Zero(t, sc.MixedCustom.HelpBlocks)
+			require.Len(t, sc.MixedCustom.Children, 1)
+			assert.Equal(t, "bdi", sc.MixedCustom.Children[0].Tag)
+			assert.Equal(t, "whitespace-pre-line", sc.MixedCustom.Children[0].ClassName)
+			assert.Empty(t, sc.MixedCustom.Children[0].Dir)
 
 			// Restored choices on pageshow restore help for the selected choice and clear on a different resource.
 			assert.Equal(t, []string{"Read-only access to all admin API endpoints"}, sc.AfterPageshowSameResource.Descriptions)
