@@ -396,11 +396,12 @@ func testPermissionsSessionStore(t *testing.T) *sessionstore.ServerSideStore {
 	return store
 }
 
-// The Permissions page through its real HandlePermissionsGet handler and renderer (#1126 decision 21):
-// authserver has no add form and no identifier change; with only built-ins it shows no Save button;
-// with an operator's own permission it shows the identifier as text, an inline editable description
-// and Remove, plus the localized "Renamed from" note when renamed by an upgrade; and a custom
-// resource's Permissions page stays unchanged.
+// The Permissions page through its real HandlePermissionsGet handler and renderer (#1126 decision 21,
+// #1197 decision 2): authserver has no add form and no identifier change; with only built-ins it
+// shows no Save button; with an operator's own permission it shows the identifier as text, an inline
+// editable description and Remove, plus the localized "Renamed from" note when renamed by an upgrade;
+// and a custom resource keeps the shared Add/Edit form with a multiline description textarea, Edit
+// and Remove row actions, and Save.
 func TestRender_AdminResourcePermissions_AuthServerAndCustom(t *testing.T) {
 	serve := func(apiClient *resourcePermissionsRenderAPI, resourceID, locale string) string {
 		t.Helper()

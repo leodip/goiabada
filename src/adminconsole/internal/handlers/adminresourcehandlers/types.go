@@ -69,10 +69,10 @@ type ValidatePermissionInput struct {
 // why and which of its two fields, permissionIdentifier or description, the page marks (#617,
 // #1197).
 type ValidatePermissionResult struct {
-	Valid       bool
-	Error       string
-	Field       string
-	Description string
+	Valid       bool   `json:"Valid"`
+	Error       string `json:"Error"`
+	Field       string `json:"Field"`
+	Description string `json:"Description"`
 }
 
 // UserResult is one user the user search found, as the grant-permission script reads it. Each field
