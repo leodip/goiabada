@@ -10,7 +10,7 @@ This page shows you how to get an access token for Goiabada's APIs and call them
 Goiabada has two APIs, both served by the auth server:
 
 - The **Admin API**, under `/api/v1/admin/`, manages users, groups, clients, resources, permissions and settings. It's the API the admin console itself calls. A service calls it with a token of its own.
-- The **Account API**, under `/api/v1/account/`, lets a signed-in user manage their own account: profile, email, password, two-factor authentication, sessions, consents and connected clients. Your app calls it with the user's token.
+- The **Account API**, under `/api/v1/account/`, lets a signed-in user manage their own account: profile, email, password, two-factor authentication, sessions, remembered browsers, consents and connected clients. Your app calls it with the user's token.
 
 Every operation is in the [Admin API](/reference/api/admin/) and [Account API](/reference/api/account/) reference, with a curl example.
 
@@ -107,7 +107,7 @@ There are three ways, and which one fits depends on who's making the change:
 
 - **The Account API, with the user's token.** For an app that changes the signed-in user's own account on their behalf. It asks for `authserver:manage-account` as [above](#call-the-account-api), and each user approves that on the consent screen: once, or at every sign-in for a public client with [**Remember consent**](/concepts/clients/#consent-required) off. The token reaches that user's account and nothing else.
 - **The Admin API, with your client's own token.** For a service that changes users' accounts with no user present, such as provisioning from an HR system. It gets its token through the client credentials flow, as in [Call the Admin API](#call-the-admin-api), holding `authserver:manage-users`, which only an administrator with `authserver:manage` can grant it. That makes the client an [administrator](/reference/api/administrators/), and it still can't change an administrator.
-- **A link to the admin console's Account pages.** For a change the user makes themselves. Link to `/account/profile` on the admin console, such as `https://admin.example.com/account/profile`. The user signs in there if they need to and edits their profile, email, phone, address, picture, password, two-factor authentication, sessions and applications. Your app needs no scope at all.
+- **A link to the admin console's Account pages.** For a change the user makes themselves. Link to `/account/profile` on the admin console, such as `https://admin.example.com/account/profile`. The user signs in there if they need to and edits their profile, email, phone, address, picture, password, two-factor authentication, sessions, remembered browsers and applications. Your app needs no scope at all.
 
 ## The bearer token
 
@@ -162,7 +162,7 @@ WWW-Authenticate: Bearer realm="goiabada", error="insufficient_user_authenticati
 
 Refreshing the original grant keeps its original `auth_time`, `acr` and `amr`, so a refresh doesn't satisfy the challenge even after the user signs in more strongly elsewhere. Obtain a new authorization grant with `prompt=login` and `acr_values=urn:goiabada:level2_optional`, then ask the user to confirm the action again.
 
-The admin console answers the challenge by asking the same signed-in account to sign in again and returning to the page so the user can review it and submit the action themselves.
+The admin console answers the challenge by asking the same signed-in account to sign in again and returning to the page with unsaved inputs discarded, so the user can review the current state and submit the action deliberately.
 
 ## When a token stops working
 

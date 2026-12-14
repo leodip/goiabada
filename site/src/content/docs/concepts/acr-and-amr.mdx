@@ -50,6 +50,13 @@ They're in that order, weakest first. Each level satisfies itself and every leve
 
 `acr` states which policy the sign-in satisfied, while `amr` states which methods were actually used ([RFC 8176 section 3](https://www.rfc-editor.org/rfc/rfc8176#section-3)). `amr` lists them in the order used—for example `["pwd"]`, `["pwd", "otp"]`, `["pwd", "recovery_code"]`, or, when a remembered browser skips an optional second-factor step, `["pwd", "remembered_browser"]`. Goiabada never sends `mfa`.
 
+| Method | Meaning | Counts as a factor |
+|---|---|---|
+| `pwd` | Password | Yes (first factor) |
+| `otp` | Six-digit one-time code from the user's authenticator app | Yes (second factor) |
+| `recovery_code` | Single-use [recovery code](/guides/require-two-factor-authentication/#recovery-codes) entered instead of a one-time code | Yes (second factor) |
+| `remembered_browser` | Optional one-time code skipped via a [remembered browser](/guides/require-two-factor-authentication/#remembering-a-browser) | No (zero additional factors) |
+
 `recovery_code` is Goiabada's own value: the IANA registry of `amr` values ([RFC 8176 section 2](https://www.rfc-editor.org/rfc/rfc8176#section-2)) has none for recovery codes, and `otp` would claim a code from an authenticator app the user never entered.
 
 `remembered_browser` is also Goiabada's own value, defined outside the IANA registry ([OpenID Connect Core 1.0 section 2](https://openid.net/specs/openid-connect-core-1_0.html#IDToken), [RFC 8176 sections 2–3](https://www.rfc-editor.org/rfc/rfc8176#section-2)) because no registered value distinguishes a skipped optional code from a real factor. It isn't an authentication factor:
@@ -88,7 +95,7 @@ When the browser has no session with the auth server, the level and the user's t
 
 `urn:goiabada:level2_optional` with `["pwd"]` alone is the level working as intended: the user hasn't set up two-factor authentication. If your app wants to nudge them to, that's the case to look for. Entering a recovery code instead of a one-time code produces `["pwd", "recovery_code"]` at the same level.
 
-When remembered-browser sign-in is enabled and an eligible authorization-code sign-in at `urn:goiabada:level2_optional` skips the code after a fresh password, the user enters only their password and gets `urn:goiabada:level2_optional`, `["pwd", "remembered_browser"]`, and `auth_time` set to when the password was entered. Requests that ask for `urn:goiabada:level2_optional` or `urn:goiabada:level2_mandatory` in `acr_values`, send `prompt=login` or any `max_age` (including `0`), use the implicit flow, or target a non-participating client never skip the code.
+When remembered-browser sign-in is enabled over HTTPS and an eligible authorization-code sign-in at `urn:goiabada:level2_optional` skips the code after a fresh password, the user enters only their password and gets `urn:goiabada:level2_optional`, `["pwd", "remembered_browser"]`, and `auth_time` set to when the password was entered. Requests that ask for `urn:goiabada:level2_optional` or `urn:goiabada:level2_mandatory` in `acr_values`, send `prompt=login` or any `max_age` (including `0`), use the implicit flow, or target a non-participating client never skip the code. See [Remembering a browser](/guides/require-two-factor-authentication/#remembering-a-browser).
 
 ## A session that's already there
 

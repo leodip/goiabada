@@ -78,7 +78,7 @@ The auth server redirects each error to your redirect URI with your `state`, in 
 
 ## prompt=login
 
-The auth server doesn't use the browser's session to skip the sign-in, or to skip any part of it: whoever is at the browser enters a password, and a one-time code too whenever the request's level needs one, whatever the session already gave. The ID token's `acr`, `amr` and `auth_time` all describe this sign-in.
+The auth server doesn't use the browser's session to skip the sign-in, or to skip any part of it: whoever is at the browser enters a password, and a one-time code too whenever the request's level needs one, whatever the session already gave. `prompt=login` also never skips a one-time code via a remembered browser or offers to remember one. The ID token's `acr`, `amr` and `auth_time` all describe this sign-in.
 
 What happens to the session that was in the browser depends on who signs in:
 

@@ -806,7 +806,12 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   uses `button-danger` on Confirm for irreversible disable or shorten transitions, consumes the
   draft before use, re-reads stored settings before writing to catch drift and offer a fresh review,
   and redirects back with the `role="status"` expired-draft notice when a 30-minute draft expires
-  or is unavailable (#1173 decisions 3 and 5). A new
+  or is unavailable (#1173 decisions 3 and 5). On localized form refusals, Remembered browsers
+  preserves submitted `enabled` and `lifetimeDays` values on their own fields, and New client and
+  Client settings preserve submitted `allowRememberedBrowser` values while drawing the client
+  saved-state summary exclusively from the stored client and `globalSettings.rememberBrowserEnabled`;
+  when a save triggers a step-up challenge, unsaved inputs and pending drafts are discarded on the
+  redirect to canonical GET (#1173 decisions 2, 4 and 5). A new
   shape gets its reference page and a line here when its first page is built.
 - **Wording**: the glossary's terms (`site/src/content/docs/concepts/glossary.mdx`): sign in and
   sign out, client, one-time code, two-factor authentication, auth server. Client and application
