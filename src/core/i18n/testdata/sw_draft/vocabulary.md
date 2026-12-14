@@ -103,6 +103,14 @@ protocol nouns and verbatim literals (`authorization code flow`, `Authorization 
 | Edit attribute (Decision 6 heading/title) | `Hariri sifa` (followed by attribute key) |
 | New-user defaults | `chaguo-msingi za watumiaji wapya` |
 | Built-in (permission tag) / System (tag) | `Iliyojengwa ndani` / `Mfumo` |
+| Short name (legal document) | `Jina fupi` |
+| Retire / Retired / Restore (legal document) | `Sitisha` / `Umesitishwa` / `Rejesha` |
+| Appearance / Theme / Palette | `Mwonekano` / `Mandhari` / `Mpangilio wa rangi` |
+| Custom CSS / Uploaded font / Favicon | `CSS maalum` / `Fonti iliyopakiwa` / `Aikoni ya kichupo` |
+| Footer links / Support contact | `Viungo vya chini ya ukurasa` / `Mawasiliano ya msaada` |
+| Revoke (key / access) | `Batilisha` |
+| Retention / Request ID | `Muda wa uhifadhi` / `Kitambulisho cha ombi` |
+| Encryption / Port / Challenge (Turnstile) | `Usimbaji fiche` / `Mlango` / `Kaguzi` |
 
 ### Tier 4 — Surface A (Public / End-User & all 19 emails)
 

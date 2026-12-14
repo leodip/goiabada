@@ -661,3 +661,266 @@ func TestSwDraft_Batch5UsersGroupsRolesResources(t *testing.T) {
 		}
 	})
 }
+
+// TestSwDraft_Batch6SettingsBrandingRemaining checks slice 6's catalog draft against English,
+// Tier 1/2/3 terminology, audit-log colon rules, counted forms, cross-batch UI label quotes,
+// colon typography and batch disjointness outside the built-in catalog.
+func TestSwDraft_Batch6SettingsBrandingRemaining(t *testing.T) {
+	allowedIdentical := map[string]bool{
+		"adminconsole.admin_legal_documents.version.markdown_title":       true,
+		"adminconsole.admin_settings.general.field.issuer":                true,
+		"adminconsole.admin_settings.general.password_policy_nist":        true,
+		"adminconsole.admin_settings.general.field.implicit_flow_enabled": true,
+		"adminconsole.admin_settings.general.field.ropc_flow_enabled":     true,
+		"adminconsole.admin_branding.palette.field_name":                  true,
+		"adminconsole.admin_branding.font.serif":                          true,
+		"adminconsole.admin_branding.brand.footer_links.url":              true,
+		"adminconsole.admin_branding.brand.support.phone_example":         true,
+		"adminconsole.admin_settings.email.encryption_ssltls":             true,
+		"adminconsole.admin_settings.email.encryption_starttls":           true,
+		"adminconsole.admin_settings.tokens.section_claims":               true,
+		"adminconsole.admin_settings.turnstile.subtitle":                  true,
+		"adminconsole.admin_settings.keys.format_pem":                     true,
+		"adminconsole.admin_settings.keys.format_asn1der":                 true,
+		"adminconsole.admin_settings.keys.format_jwk":                     true,
+	}
+
+	sw := checkSwDraftBatch(t, "batch6_settings_branding_remaining.toml", swDraftBatch6Prefixes, allowedIdentical)
+
+	t.Run("standalone token uses Swahili tokeni", func(t *testing.T) {
+		for k, v := range sw {
+			if bad := swStandaloneEnglishTokenError(k, v); bad != "" {
+				assert.Emptyf(t, bad, "batch6_settings_branding_remaining.toml: %q writes standalone English %q instead of Swahili tokeni (%q)", k, bad, v)
+			}
+		}
+	})
+
+	t.Run("shared vocabulary anchors and counted forms", func(t *testing.T) {
+		assert.Equal(t, "Mipangilio", sw["adminconsole.admin_settings.common.page_title_root"])
+		assert.Equal(t, "Mipangilio ya jumla", sw["adminconsole.admin_settings.general.page_title"])
+		assert.Equal(t, "Utambulisho wa chapa", sw["adminconsole.admin_branding.list.page_title"])
+		assert.Equal(t, "Nyaraka za kisheria", sw["adminconsole.admin_legal_documents.list.page_title"])
+		assert.Equal(t, "Funguo za kutia saini", sw["adminconsole.admin_settings.keys.page_title"])
+		assert.Equal(t, "Zungusha funguo", sw["adminconsole.admin_settings.keys.rotate_button"])
+		assert.Equal(t, "Kumbukumbu ya ukaguzi", sw["adminconsole.admin_settings.audit_log_viewer.page_title"])
+		assert.Equal(t, "Uandikaji wa kumbukumbu ya ukaguzi", sw["adminconsole.admin_settings.audit_logs.subtitle"])
+		assert.Equal(t, "Vivinjari vilivyokumbukwa", sw["adminconsole.admin_settings.remember_browser.page_title"])
+		assert.Equal(t, "Sera ya nenosiri", sw["adminconsole.admin_settings.general.field.password_policy"])
+		assert.Equal(t, "Chaguo-msingi", sw["adminconsole.admin_branding.list.default_tag"])
+		assert.Equal(t, "Otomatiki", sw["adminconsole.admin_branding.appearance.auto"])
+
+		// Audit log viewer row labels follow TestCatalog_AuditLogViewerRowLabelsEndInTheLanguagesColon.
+		colReq := sw["adminconsole.admin_settings.audit_log_viewer.col_request_id"]
+		assert.Equal(t, "Kitambulisho cha ombi", colReq)
+		assert.Equal(t, colReq+":", sw["adminconsole.admin_settings.audit_log_viewer.row_request_id"])
+		assert.Equal(t, "Mtumiaji:", sw["adminconsole.admin_settings.audit_log_viewer.row_user"])
+		assert.True(t, strings.HasSuffix(sw["adminconsole.admin_settings.audit_log_viewer.row_acted_by"], ":"))
+		assert.False(t, strings.HasSuffix(strings.TrimSuffix(sw["adminconsole.admin_settings.audit_log_viewer.row_acted_by"], ":"), " "))
+
+		// Counted forms keep Swahili noun-before-count order.
+		assert.Equal(t, "siku {{.count}}", sw["adminconsole.admin_settings.remember_browser.days_value.one"])
+		assert.Equal(t, "siku {{.count}}", sw["adminconsole.admin_settings.remember_browser.days_value.other"])
+		assert.Contains(t, sw["adminconsole.admin_branding.brand.clients.one"], "Mteja {{.count}}")
+		assert.Contains(t, sw["adminconsole.admin_branding.brand.clients.other"], "Wateja {{.count}}")
+		assert.Contains(t, sw["adminconsole.admin_branding.list.warnings.one"], "jozi {{.count}}")
+		assert.Contains(t, sw["adminconsole.admin_branding.list.warnings.other"], "jozi {{.count}}")
+	})
+
+	t.Run("cross-batch alignment with Batches 3, 4 and 5", func(t *testing.T) {
+		b3 := loadSwDraftBatch(t, "batch3_public_account.toml")
+		b4 := loadSwDraftBatch(t, "batch4_console_clients_email.toml")
+		b5 := loadSwDraftBatch(t, "batch5_users_groups_roles_resources.toml")
+
+		// Exact UI label quotes across batches.
+		assert.Contains(t, sw["adminconsole.admin_settings.general.self_registration_enabled_tooltip"], `"`+b3["auth.pwd.register_link"]+`"`)
+		assert.Contains(t, sw["adminconsole.admin_branding.brand.support.hint"], `"`+b3["common.footer.need_help"]+`"`)
+		assert.Contains(t, sw["adminconsole.admin_branding.brand.support.url_hint"], `"`+b3["common.footer.support_page"]+`"`)
+		assert.Contains(t, sw["adminconsole.admin_settings.remember_browser.stay_signed_in_note"], b3["auth.keep_signed_in.page_title"])
+
+		// Request ID row label matches auth server and console error pages.
+		assert.Equal(t, b3["error.request_id_label"], sw["adminconsole.admin_settings.audit_log_viewer.row_request_id"])
+		assert.Equal(t, b4["adminconsole.error.request_id_label"], sw["adminconsole.admin_settings.audit_log_viewer.row_request_id"])
+
+		// Admin menu items match Batch 6 page titles/subtitles.
+		menuPairs := map[string]string{
+			"adminconsole.admin_menu.settings_general":          "adminconsole.admin_settings.general.subtitle",
+			"adminconsole.admin_menu.settings_branding":         "adminconsole.admin_branding.list.page_title",
+			"adminconsole.admin_menu.settings_tokens":           "adminconsole.admin_settings.tokens.subtitle",
+			"adminconsole.admin_menu.settings_sessions":         "adminconsole.admin_settings.sessions.subtitle",
+			"adminconsole.admin_menu.settings_remember_browser": "adminconsole.admin_settings.remember_browser.page_title",
+			"adminconsole.admin_menu.settings_email":            "adminconsole.admin_settings.email.subtitle",
+			"adminconsole.admin_menu.settings_turnstile":        "adminconsole.admin_settings.turnstile.subtitle",
+			"adminconsole.admin_menu.settings_keys":             "adminconsole.admin_settings.keys.page_title",
+			"adminconsole.admin_menu.audit_log_settings":        "adminconsole.admin_settings.audit_logs.subtitle",
+			"adminconsole.admin_menu.audit_log_viewer":          "adminconsole.admin_settings.audit_log_viewer.page_title",
+			"adminconsole.admin_menu.legal_documents":           "adminconsole.admin_legal_documents.list.page_title",
+		}
+		for menuKey, pageKey := range menuPairs {
+			assert.Equal(t, b4[menuKey], sw[pageKey], "menu %s should match %s", menuKey, pageKey)
+		}
+
+		// Tab labels and linked pages align with Batch 4.
+		assert.Equal(t, b4["adminconsole.legal_document_tabs.apps"], sw["adminconsole.admin_legal_documents.common.col_applies_to"])
+		assert.Equal(t, b4["adminconsole.legal_document_tabs.apps"], sw["adminconsole.admin_legal_documents.apps.applies_to_legend"])
+		assert.Equal(t, b4["adminconsole.email_tabs.send_test"], sw["adminconsole.admin_settings.email_sendtest.send_button"])
+		assert.Contains(t, sw["adminconsole.admin_branding.list.emails_link"], b4["adminconsole.email_tabs.templates"])
+
+		// Token lifetime fields match Batch 4 client token overrides.
+		assert.Equal(t, b4["adminconsole.admin_clients.tokens.field.token_expiration"], sw["adminconsole.admin_settings.tokens.field.token_expiration"])
+		assert.Equal(t, b4["adminconsole.admin_clients.tokens.field.idle_timeout"], sw["adminconsole.admin_settings.tokens.field.refresh_idle_timeout"])
+		assert.Equal(t, b4["adminconsole.admin_clients.tokens.field.max_lifetime"], sw["adminconsole.admin_settings.tokens.field.refresh_max_lifetime"])
+
+		// Save confirmation modal title matches Batch 4 and Batch 5.
+		assert.Equal(t, b4["adminconsole.admin_clients.modal.save_title"], sw["adminconsole.admin_settings.modal.save_title"])
+		assert.Equal(t, b5["adminconsole.admin_users.modal.save_title"], sw["adminconsole.admin_settings.modal.save_title"])
+	})
+
+	t.Run("colon typography matches English endings with no preceding space", func(t *testing.T) {
+		enSub := swDraftEnglishSubset(t, swDraftBatch6Prefixes)
+		for k, enVal := range enSub {
+			got := sw[k]
+			if strings.HasSuffix(enVal, ":") {
+				assert.Truef(t, strings.HasSuffix(got, ":"), "%q = %q should end with ':' like English %q", k, got, enVal)
+			}
+			if strings.HasSuffix(got, ":") {
+				stem := strings.TrimSuffix(got, ":")
+				assert.Falsef(t, strings.HasSuffix(stem, " ") || strings.HasSuffix(stem, "\u00a0"),
+					"%q = %q should not put a space before its colon", k, got)
+			}
+		}
+	})
+}
+
+var swMtejaWord = regexp.MustCompile(`(?i)\b(?:mteja|wateja)\b`)
+
+// TestSwDraft_UnionCoversEnglishAndReconcilesTerms assembles all four draft batches in memory
+// outside embeddedCatalogs and verifies exact 1:1 coverage of active.en.toml with zero duplicates,
+// full catalog hygiene parity, Surface A/B terminology separation and reconciled wording across
+// batches before slice 7 enables Kiswahili (#1182 decision 10).
+func TestSwDraft_UnionCoversEnglishAndReconcilesTerms(t *testing.T) {
+	// Decision 10: no partial built-in language through slice 6.
+	assert.NotContains(t, catalogNames(t), "active.sw.toml", "active.sw.toml must not enter embeddedCatalogs before slice 7")
+
+	batchFiles := []string{
+		"batch3_public_account.toml",
+		"batch4_console_clients_email.toml",
+		"batch5_users_groups_roles_resources.toml",
+		"batch6_settings_branding_remaining.toml",
+	}
+	union := make(map[string]string)
+	owner := make(map[string]string)
+	for _, f := range batchFiles {
+		b := loadSwDraftBatch(t, f)
+		for k, v := range b {
+			if prev, dup := owner[k]; dup {
+				assert.Failf(t, "duplicate key across batches", "key %q appears in both %s and %s", k, prev, f)
+			}
+			owner[k] = f
+			union[k] = v
+		}
+	}
+
+	en := loadCatalogFlat(t, "active.en.toml")
+	assert.Len(t, union, len(en), "union of the four draft batches must match active.en.toml key count")
+
+	// Exact non-counted key parity, placeholder parity, and counted family parity (Swahili: one, other).
+	enFamilies := map[string]string{}
+	for k, enVal := range en {
+		if family, cat, ok := countedForm(k); ok {
+			if cat == "other" {
+				enFamilies[family] = enVal
+			}
+			continue
+		}
+		got, ok := union[k]
+		if assert.Truef(t, ok, "union is missing key %q", k) {
+			assert.Equalf(t, catalogPlaceholders(enVal), catalogPlaceholders(got), "union: %q changed placeholders", k)
+		}
+	}
+	for k := range union {
+		if _, _, ok := countedForm(k); ok {
+			continue
+		}
+		_, ok := en[k]
+		assert.Truef(t, ok, "union has extra key %q not in active.en.toml", k)
+	}
+	for family, enOther := range enFamilies {
+		wantPH := catalogPlaceholders(enOther)
+		for _, cat := range []string{"one", "other"} {
+			key := family + "." + cat
+			got, ok := union[key]
+			if assert.Truef(t, ok, "union is missing counted form %q", key) {
+				assert.Equalf(t, wantPH, catalogPlaceholders(got), "union: %q changed placeholders", key)
+				if writesCount(wantPH) {
+					assert.Falsef(t, scriptFormLacksCount(key, got), "union: %q must spell exact {{count}}", key)
+				}
+			}
+		}
+	}
+
+	// Catalog-wide hygiene rules across the complete assembled union.
+	surfaceAPrefixes := []string{
+		"common.", "password_rules.", "auth.", "consent.", "logout_consent.", "logout_declined.",
+		"logged_out.", "auth_redirect_blocked.", "form_post.", "account.", "forgot_password.",
+		"reset_password.", "error.", "not_found.", "legal_documents.", "legal_acceptance.",
+		"adminconsole.account.", "adminconsole.account_deleted.", "adminconsole.image_crop.",
+		"adminconsole.logout_confirm.", "adminconsole.logout_form_post.", "adminconsole.session_ended.",
+		"adminconsole.menu.", "adminconsole.paginator.", "adminconsole.tabs.", "js.",
+	}
+	for k, val := range union {
+		if k != "common.sentence_separator" {
+			assert.NotEmptyf(t, val, "union: %q is empty", k)
+		}
+		enVal := englishFor(en, k)
+		if enVal == "" {
+			continue
+		}
+		for _, sc := range authServerScope.FindAllString(enVal, -1) {
+			assert.Containsf(t, val, sc, "union: %q dropped authserver scope %q", k, sc)
+		}
+		missing := missingTier1Terms(k, enVal, val)
+		assert.Emptyf(t, missing, "union: %q is missing Tier 1 term(s) %v", k, missing)
+		if badClient := tier2LatinError("pl", k, val); badClient != "" {
+			assert.Emptyf(t, badClient, "union: %q writes Latin %q (%q)", k, badClient, val)
+		}
+		if badToken := swStandaloneEnglishTokenError(k, val); badToken != "" {
+			assert.Emptyf(t, badToken, "union: %q writes standalone English %q instead of tokeni (%q)", k, badToken, val)
+		}
+		if swDraftHasPrefix(k, surfaceAPrefixes) {
+			assert.Falsef(t, swMtejaWord.MatchString(val), "Surface A key %q leaked admin term mteja/wateja (%q); use programu", k, val)
+		}
+	}
+
+	// Cross-batch reconciled terms.
+	t.Run("reconciled shared forms across all four batches", func(t *testing.T) {
+		// Account and Admin user address labels agree on the same English source.
+		assert.Equal(t, union["adminconsole.account.address.field.locality"], union["adminconsole.admin_users.address.field.locality"])
+		assert.Equal(t, union["adminconsole.account.address.field.region"], union["adminconsole.admin_users.address.field.region"])
+
+		// Empty role-holder sentences use the same reconciled phrasing.
+		assert.Equal(t, union["adminconsole.admin_clients.roles.none_yet"], union["adminconsole.admin_groups.roles.none_yet"])
+
+		// Timestamp column headers match across public pages, users, legal docs and keys.
+		assert.Equal(t, union["legal_documents.page.published"], union["adminconsole.admin_legal_documents.list.col_published"])
+		assert.Equal(t, union["legal_documents.page.published"], union["adminconsole.admin_legal_documents.versions.col_published"])
+		assert.Equal(t, union["adminconsole.admin_users.details.field.created_at"], union["adminconsole.admin_settings.keys.col_created_at"])
+
+		// Introspection and audit log remain distinct across tabs, menus and settings pages.
+		assert.Equal(t, "Ukaguzi wa tokeni", union["adminconsole.client_tabs.introspection"])
+		assert.Equal(t, "Kumbukumbu ya ukaguzi", union["adminconsole.admin_menu.audit_log_viewer"])
+		assert.Equal(t, "Kumbukumbu ya ukaguzi", union["adminconsole.admin_settings.audit_log_viewer.page_title"])
+		assert.NotEqual(t, union["adminconsole.client_tabs.introspection"], union["adminconsole.admin_settings.audit_log_viewer.page_title"])
+
+		// Save confirmation modal title is identical across every admin section.
+		for _, k := range []string{
+			"adminconsole.admin_clients.modal.save_title",
+			"adminconsole.admin_users.modal.save_title",
+			"adminconsole.admin_groups.modal.save_title",
+			"adminconsole.admin_roles.modal.save_title",
+			"adminconsole.admin_resources.modal.save_title",
+			"adminconsole.admin_settings.modal.save_title",
+		} {
+			assert.Equal(t, "Uhifadhi mabadiliko haya?", union[k], k)
+		}
+	})
+}

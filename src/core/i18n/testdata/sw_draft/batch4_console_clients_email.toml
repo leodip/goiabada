@@ -647,7 +647,7 @@
 "adminconsole.admin_clients.roles.add_button" = "Ongeza jukumu"
 "adminconsole.admin_clients.roles.col_roles" = "Majukumu"
 "adminconsole.admin_clients.roles.remove_label" = "Ondoa"
-"adminconsole.admin_clients.roles.none_yet" = "Hakuna majukumu aliyonayo bado."
+"adminconsole.admin_clients.roles.none_yet" = "Hakuna majukumu yanayoshikiliwa bado."
 "adminconsole.admin_clients.roles.client_creds_off" = "Majukumu haya huongeza scopes kwenye tokeni za mteja huyu mwenyewe tu wakati client credentials flow yake imewashwa. Imezimwa."
 "adminconsole.admin_clients.roles.oauth2_flows_link" = "Mitiririko ya OAuth2"
 "adminconsole.admin_clients.roles.public_client" = "Mteja wa umma hawezi kutumia client credentials flow, kwa hivyo majukumu yake hayaongezi scopes kwenye tokeni zake mwenyewe. Mfanye mteja awe wa siri ili kuwasha mtiririko huo."

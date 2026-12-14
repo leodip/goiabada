@@ -153,4 +153,13 @@ func TestSwDraft_SharedTermsAndDurationUnitOrder(t *testing.T) {
 		assert.Contains(t, bodyLower, "uthibitishaji wa hatua mbili", id)
 		assert.Regexp(t, authenticatorRe, bodyLower, id)
 	}
+
+	// Decision 10: sw stays outside emailtemplate.Languages until slice 7 enables it.
+	assert.NotContains(t, Languages, "sw", "sw must stay outside built-in email languages through slice 6")
+
+	// Reconciled Swahili grammar checks across notices.
+	assert.NotContains(t, drafts["otp_enabled"].Body, "Ulikuja pamoja na", "avoid ambiguous 2nd-person u- prefix; name the subject clearly")
+	assert.Contains(t, drafts["otp_disabled"].Body, "havifanyi kazi tena", "use class 8 compound-subject agreement for programu + misimbo")
+	assert.Contains(t, drafts["otp_disabled_by_administrator"].Body, "havifanyi kazi tena", "use class 8 compound-subject agreement for programu + misimbo")
+	assert.Contains(t, drafts["password_reset"].Body, "uliliweka upya mwenyewe", "preserve class 5 object concord for nenosiri")
 }

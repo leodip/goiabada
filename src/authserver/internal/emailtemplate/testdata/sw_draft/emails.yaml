@@ -164,7 +164,7 @@ password_reset:
 
     Nenosiri la akaunti yako ya {{app_name}} limewekwa upya kwa kutumia kiungo kilichotumwa kwenye anwani hii ya barua pepe.
 
-    Ikiwa uliweka upya mwenyewe, huhitaji kufanya chochote.
+    Ikiwa uliliweka upya mwenyewe, huhitaji kufanya chochote.
 
     **Ikiwa hukufanya hivyo, huenda mtu mwingine anaweza kusoma barua pepe yako na kutumia akaunti yako.** Linda akaunti yako ya barua pepe, kisha chagua nenosiri jipya kupitia "Umesahau nenosiri?" kwenye ukurasa wa kuingia, ingia na ukague mipangilio yako ya uthibitishaji wa hatua mbili, au wasiliana na msimamizi wako.
 
@@ -176,7 +176,7 @@ otp_enabled:
   body: |
     Habari {{name}},
 
-    Uthibitishaji wa hatua mbili umewekwa kwenye akaunti yako ya {{app_name}}. Kuingia kwenye programu zinazotumia uthibitishaji wa hatua mbili sasa kunaomba msimbo wa matumizi moja kutoka kwenye programu ya uthibitishaji iliyowekwa. Ulikuja pamoja na seti mpya ya misimbo ya kurejesha akaunti, ambayo hukuwezesha kuingia ukipoteza programu hiyo.
+    Uthibitishaji wa hatua mbili umewekwa kwenye akaunti yako ya {{app_name}}. Kuingia kwenye programu zinazotumia uthibitishaji wa hatua mbili sasa kunaomba msimbo wa matumizi moja kutoka kwenye programu ya uthibitishaji iliyowekwa. Uthibitishaji huo uliambatana na seti mpya ya misimbo ya kurejesha akaunti, ambayo hukuwezesha kuingia ukipoteza programu hiyo.
 
     Ikiwa uliuweka mwenyewe, huhitaji kufanya chochote. Hifadhi misimbo yako ya kurejesha akaunti mahali salama.
 
@@ -190,7 +190,7 @@ otp_disabled:
   body: |
     Habari {{name}},
 
-    Uthibitishaji wa hatua mbili umezimwa kwa akaunti yako ya {{app_name}} kutoka kwenye mipangilio ya akaunti yako. Programu yako ya uthibitishaji na misimbo yako ya kurejesha akaunti hazifanyi kazi tena kwa kuingia.
+    Uthibitishaji wa hatua mbili umezimwa kwa akaunti yako ya {{app_name}} kutoka kwenye mipangilio ya akaunti yako. Programu yako ya uthibitishaji na misimbo yako ya kurejesha akaunti havifanyi kazi tena kwa kuingia.
 
     Ikiwa ulifanya mabadiliko haya, huhitaji kufanya chochote.
 
@@ -204,7 +204,7 @@ otp_disabled_by_administrator:
   body: |
     Habari {{name}},
 
-    Msimamizi amezima uthibitishaji wa hatua mbili kwa akaunti yako ya {{app_name}}. Programu yako ya uthibitishaji na misimbo yako ya kurejesha akaunti hazifanyi kazi tena kwa kuingia.
+    Msimamizi amezima uthibitishaji wa hatua mbili kwa akaunti yako ya {{app_name}}. Programu yako ya uthibitishaji na misimbo yako ya kurejesha akaunti havifanyi kazi tena kwa kuingia.
 
     Ikiwa uliomba hili, huhitaji kufanya chochote. Unaweza kuweka programu mpya ya uthibitishaji katika mipangilio ya akaunti yako.
 
@@ -230,9 +230,9 @@ recovery_code_used:
   body: |
     Habari {{name}},
 
-    Mmoja wa misimbo yako ya kurejesha akaunti ulitumika kuingia kwenye akaunti yako ya {{app_name}}, badala ya msimbo kutoka kwenye programu yako ya uthibitishaji. Kila msimbo wa kurejesha akaunti hufanya kazi mara moja, kwa hivyo huo haufanyi kazi tena. Misimbo ya kurejesha akaunti ambayo haijatumika iliyobaki: {{codes_left}}.
+    Mmoja kati ya misimbo yako ya kurejesha akaunti ulitumika kuingia kwenye akaunti yako ya {{app_name}}, badala ya msimbo kutoka kwenye programu yako ya uthibitishaji. Kila msimbo wa kurejesha akaunti hufanya kazi mara moja, kwa hivyo huo haufanyi kazi tena. Misimbo ya kurejesha akaunti ambayo haijatumika iliyobaki: {{codes_left}}.
 
-    Ikiwa ni wewe na huna tena programu yako ya uthibitishaji, zima uthibitishaji wa hatua mbili katika mipangilio ya akaunti yako na uweke programu mpya ya uthibitishaji, ambayo inakuja na seti mpya ya misimbo ya kurejesha akaunti. Ikiwa bado una programu hiyo, pata seti mpya ya misimbo ya kurejesha akaunti huko, ili uweze kuingia ukiipoteza.
+    Ikiwa ni wewe na huna tena programu yako ya uthibitishaji, zima uthibitishaji wa hatua mbili katika mipangilio ya akaunti yako na uweke programu mpya ya uthibitishaji, ambayo inaambatana na seti mpya ya misimbo ya kurejesha akaunti. Ikiwa bado una programu hiyo, pata seti mpya ya misimbo ya kurejesha akaunti huko, ili uweze kuingia ukiipoteza.
 
     **Ikiwa hukuwa wewe, huenda mtu mwingine anajua nenosiri lako na ana misimbo yako ya kurejesha akaunti.** Chagua nenosiri jipya kupitia "Umesahau nenosiri?" kwenye ukurasa wa kuingia, kisha ingia, zima uthibitishaji wa hatua mbili na uweke programu mpya ya uthibitishaji, au wasiliana na msimamizi wako.
 
