@@ -20,6 +20,7 @@ import (
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/inputvalidation"
 	"github.com/leodip/goiabada/core/sessionstore"
 	sessionstoremocks "github.com/leodip/goiabada/core/sessionstore/mocks"
 )
@@ -966,32 +967,48 @@ func TestHandleDetailsGet_BindsRoleAndConsumesFlash(t *testing.T) {
 		assert.Equal(t, []int64{}, bind["expectedClientIds"])
 	})
 
-	t.Run("bare LF in stored description encodes as canonical unpadded base64url", func(t *testing.T) {
-		role := &api.RoleResponse{
-			ID:                  7,
-			RoleIdentifier:      "editors",
-			Description:         "a\nb",
-			VisibleToAllClients: true,
-			ClientIDs:           []int64{},
+	t.Run("stored description line breaks set multilineDescription and encode as canonical unpadded base64url", func(t *testing.T) {
+		cases := []struct {
+			name          string
+			storedDesc    string
+			wantEncoded   string
+			wantMultiline bool
+		}{
+			{"single line", "Edit content", "RWRpdCBjb250ZW50", false},
+			{"bare LF", "a\nb", "YQpi", true},
+			{"internal CRLF", "a\r\nb", "YQ0KYg", true},
+			{"internal lone CR", "a\rb", "YQ1i", true},
 		}
-		httpHelper := handlersmocks.NewHTTPHelper(t)
-		handlertest.RefuseInternalServerError(t, httpHelper)
-		handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_roles_details.html").Once()
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				role := &api.RoleResponse{
+					ID:                  7,
+					RoleIdentifier:      "editors",
+					Description:         tc.storedDesc,
+					VisibleToAllClients: true,
+					ClientIDs:           []int64{},
+				}
+				httpHelper := handlersmocks.NewHTTPHelper(t)
+				handlertest.RefuseInternalServerError(t, httpHelper)
+				handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_roles_details.html").Once()
 
-		sess := sessionstore.NewSession(nil, builtin.AdminConsoleSessionName)
-		sessStore := sessionstoremocks.NewStore(t)
-		sessStore.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
+				sess := sessionstore.NewSession(nil, builtin.AdminConsoleSessionName)
+				sessStore := sessionstoremocks.NewStore(t)
+				sessStore.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
 
-		apiClient := &roleDetailsFakeAPI{stored: role, lookupClients: detailsLookupClients()}
-		req := handlertest.Request(http.MethodGet, "/admin/roles/7/details",
-			jwtWithScope("openid authserver:manage-roles"),
-			handlertest.WithPathValue("roleId", "7"),
-		)
-		HandleDetailsGet(httpHelper, sessStore, apiClient).ServeHTTP(httptest.NewRecorder(), req)
+				apiClient := &roleDetailsFakeAPI{stored: role, lookupClients: detailsLookupClients()}
+				req := handlertest.Request(http.MethodGet, "/admin/roles/7/details",
+					jwtWithScope("openid authserver:manage-roles"),
+					handlertest.WithPathValue("roleId", "7"),
+				)
+				HandleDetailsGet(httpHelper, sessStore, apiClient).ServeHTTP(httptest.NewRecorder(), req)
 
-		bind := handlertest.Bind(t, httpHelper)
-		assert.Equal(t, "a\nb", bind["description"])
-		assert.Equal(t, "YQpi", bind["expectedDescription"])
+				bind := handlertest.Bind(t, httpHelper)
+				assert.Equal(t, tc.storedDesc, bind["description"])
+				assert.Equal(t, tc.wantEncoded, bind["expectedDescription"])
+				assert.Equal(t, tc.wantMultiline, bind["multilineDescription"])
+			})
+		}
 	})
 
 	t.Run("readers and protected-role writers skip GetLookupClients and bind stored visibleClients", func(t *testing.T) {
@@ -1390,8 +1407,11 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 		assert.Equal(t, copiedDesc, *edited.ExpectedDescription)
 	})
 
-	t.Run("bare LF original omits unchanged single-line display, sends exact LF on edit or clear, and accepts 100-unit original", func(t *testing.T) {
+	t.Run("multiline original omits unchanged browser CRLF for LF/CRLF/CR, treats ab as real edit, normalizes genuine edits to LF and respects 100-unit boundary", func(t *testing.T) {
 		hundredWithLF := strings.Repeat("a", 98) + "\nb"
+		hundredWithCRLF := strings.Repeat("a", 98) + "\r\nb"
+		require.Equal(t, 100, inputvalidation.TextLength(hundredWithLF))
+		require.Equal(t, 101, inputvalidation.TextLength(hundredWithCRLF))
 		hundredWithLFEncoded := base64.RawURLEncoding.EncodeToString([]byte(hundredWithLF))
 		cases := []struct {
 			name            string
@@ -1403,11 +1423,41 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 			wantExpected    string
 		}{
 			{
-				name:            "unchanged single-line display ab omits pair to preserve stored bare LF and concurrent description edits",
+				name:            "unchanged browser CRLF for stored bare LF omits pair to preserve stored LF and concurrent description edits",
+				storedDesc:      "Newer from another tab",
+				postedDesc:      "a\r\nb",
+				expectedEncoded: "YQpi",
+				wantOmitted:     true,
+			},
+			{
+				name:            "unchanged browser CRLF for stored CRLF omits pair",
+				storedDesc:      "a\r\nb",
+				postedDesc:      "a\r\nb",
+				expectedEncoded: "YQ0KYg",
+				wantOmitted:     true,
+			},
+			{
+				name:            "unchanged browser CRLF for stored lone CR omits pair",
+				storedDesc:      "a\rb",
+				postedDesc:      "a\r\nb",
+				expectedEncoded: "YQ1i",
+				wantOmitted:     true,
+			},
+			{
+				name:            "removing line break to ab is now a real edit sending exact bare LF original",
 				storedDesc:      "Newer from another tab",
 				postedDesc:      "ab",
 				expectedEncoded: "YQpi",
-				wantOmitted:     true,
+				wantDesc:        "ab",
+				wantExpected:    "a\nb",
+			},
+			{
+				name:            "editing multiline description normalizes CRLF and lone CR to LF with outer trimming and sends exact CRLF original",
+				storedDesc:      "a\r\nb",
+				postedDesc:      "  Line 1\r\nLine 2\rLine 3  ",
+				expectedEncoded: "YQ0KYg",
+				wantDesc:        "Line 1\nLine 2\nLine 3",
+				wantExpected:    "a\r\nb",
 			},
 			{
 				name:            "editing description sends exact decoded bare LF original",
@@ -1423,6 +1473,21 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 				postedDesc:      "",
 				expectedEncoded: "YQpi",
 				wantDesc:        "",
+				wantExpected:    "a\nb",
+			},
+			{
+				name:            "valid 100 UTF-16 unit original with bare LF submitted as 101-unit CRLF omits pair",
+				storedDesc:      hundredWithLF,
+				postedDesc:      hundredWithCRLF,
+				expectedEncoded: hundredWithLFEncoded,
+				wantOmitted:     true,
+			},
+			{
+				name:            "genuine 100 UTF-16 unit edit with internal LF submitted as 101-unit CRLF sends 100-unit LF and exact decoded original",
+				storedDesc:      "a\nb",
+				postedDesc:      hundredWithCRLF,
+				expectedEncoded: "YQpi",
+				wantDesc:        hundredWithLF,
 				wantExpected:    "a\nb",
 			},
 			{
@@ -1471,6 +1536,7 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 				} else {
 					require.NotNil(t, apiClient.gotUpdate.Description)
 					assert.Equal(t, tc.wantDesc, *apiClient.gotUpdate.Description)
+					assert.LessOrEqual(t, inputvalidation.TextLength(*apiClient.gotUpdate.Description), 100)
 					require.NotNil(t, apiClient.gotUpdate.ExpectedDescription)
 					assert.Equal(t, tc.wantExpected, *apiClient.gotUpdate.ExpectedDescription)
 				}
@@ -1540,6 +1606,104 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 		assert.Equal(t, []int64{4}, bind["expectedClientIds"])
 		assert.Equal(t, "roleIdentifier", bind["errorField"])
 		assert.Equal(t, "The role identifier is already in use.", bind["error"])
+		assert.Equal(t, true, bind["multilineDescription"], "multiline expectedDescription keeps multiline editor even when draft is reduced to one line")
+	})
+
+	t.Run("over-limit and angle-bracket description refusals keep multiline editor and typed draft while single-line stays single-line", func(t *testing.T) {
+		overLimitCRLF := strings.Repeat("a", 99) + "\r\nb"
+		overLimitLF := strings.Repeat("a", 99) + "\nb"
+		require.Equal(t, 101, inputvalidation.TextLength(overLimitLF))
+
+		cases := []struct {
+			name            string
+			storedDesc      string
+			expectedEncoded string
+			wantExpected    string
+			postedDesc      string
+			wantSent        string
+			wantDraft       string
+			wantMultiline   bool
+			errCode         string
+			errMsg          string
+		}{
+			{
+				name:            "over-limit multiline edit",
+				storedDesc:      "a\nb",
+				expectedEncoded: "YQpi",
+				wantExpected:    "a\nb",
+				postedDesc:      overLimitCRLF,
+				wantSent:        overLimitLF,
+				wantDraft:       overLimitLF,
+				wantMultiline:   true,
+				errCode:         i18n.ErrCodeRoleDescriptionTooLong,
+				errMsg:          "The description cannot exceed a maximum length of 100 characters.",
+			},
+			{
+				name:            "angle brackets draft reduced to one line keeps multiline editor",
+				storedDesc:      "a\nb",
+				expectedEncoded: "YQpi",
+				wantExpected:    "a\nb",
+				postedDesc:      "<b>One line</b>",
+				wantSent:        "<b>One line</b>",
+				wantDraft:       "<b>One line</b>",
+				wantMultiline:   true,
+				errCode:         i18n.ErrCodeDescriptionAngleBrackets,
+				errMsg:          "The description cannot contain the characters < or >.",
+			},
+			{
+				name:            "ordinary single-line refusal stays single-line",
+				storedDesc:      "Old",
+				expectedEncoded: "T2xk",
+				wantExpected:    "Old",
+				postedDesc:      "<b>Bad</b>",
+				wantSent:        "<b>Bad</b>",
+				wantDraft:       "<b>Bad</b>",
+				wantMultiline:   false,
+				errCode:         i18n.ErrCodeDescriptionAngleBrackets,
+				errMsg:          "The description cannot contain the characters < or >.",
+			},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				stored := &api.RoleResponse{ID: 7, RoleIdentifier: "editors", Description: tc.storedDesc, VisibleToAllClients: true, ClientIDs: []int64{}}
+				httpHelper := handlersmocks.NewHTTPHelper(t)
+				handlertest.RefuseInternalServerError(t, httpHelper)
+				handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_roles_details.html").Once()
+
+				apiClient := &roleDetailsFakeAPI{
+					stored:        stored,
+					lookupClients: detailsLookupClients(),
+					updateErr:     &apiclient.APIError{Code: tc.errCode, Message: tc.errMsg, StatusCode: http.StatusBadRequest},
+				}
+				req := handlertest.Request(http.MethodPost, "/admin/roles/7/details",
+					jwtWithScope("openid authserver:manage-roles"),
+					handlertest.WithPathValue("roleId", "7"),
+					handlertest.WithForm(url.Values{
+						"roleIdentifier":               {"editors"},
+						"expectedRoleIdentifier":       {"editors"},
+						"description":                  {tc.postedDesc},
+						"expectedDescription":          {tc.expectedEncoded},
+						"visibility":                   {"all_clients"},
+						"expectedIncludeInAccessToken": {"false"},
+						"expectedIncludeInIdToken":     {"false"},
+						"expectedVisibility":           {"all_clients"},
+					}),
+				)
+				HandleDetailsPost(httpHelper, nil, apiClient, nil, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
+
+				require.NotNil(t, apiClient.gotUpdate)
+				require.NotNil(t, apiClient.gotUpdate.Description)
+				assert.Equal(t, tc.wantSent, *apiClient.gotUpdate.Description)
+				require.NotNil(t, apiClient.gotUpdate.ExpectedDescription)
+				assert.Equal(t, tc.wantExpected, *apiClient.gotUpdate.ExpectedDescription)
+				bind := handlertest.Bind(t, httpHelper)
+				assert.Equal(t, tc.wantMultiline, bind["multilineDescription"])
+				assert.Equal(t, tc.wantDraft, bind["description"])
+				assert.Equal(t, tc.expectedEncoded, bind["expectedDescription"])
+				assert.Equal(t, "description", bind["errorField"])
+				assert.Equal(t, tc.errMsg, bind["error"])
+			})
+		}
 	})
 
 	t.Run("malformed visibility or IDs refuses without calling UpdateRole and never widens visibility", func(t *testing.T) {

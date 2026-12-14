@@ -110,12 +110,6 @@ func parsePostedExpectedDescriptionStrict(values []string) (string, bool) {
 	return text, true
 }
 
-// stripHTMLTextNewlines mirrors HTML's value sanitization algorithm for <input type="text">,
-// stripping U+000A LF and U+000D CR so an untouched single-line input preserves stored line breaks.
-func stripHTMLTextNewlines(s string) string {
-	return strings.ReplaceAll(strings.ReplaceAll(s, "\r", ""), "\n", "")
-}
-
 func parsePostedExpectedRoleIdentifierStrict(values []string) (string, bool) {
 	if len(values) != 1 {
 		return "", false
@@ -247,6 +241,7 @@ func renderRoleDetails(
 		"roleIdentifier":               form.roleIdentifier,
 		"expectedRoleIdentifier":       form.expectedRoleIdentifier,
 		"description":                  form.description,
+		"multilineDescription":         render.UseMultilineDescription(form.expectedDescription, form.description),
 		"expectedDescription":          encodeExpectedRoleDescription(form.expectedDescription),
 		"includeInAccessToken":         form.includeInAccessToken,
 		"includeInIdToken":             form.includeInIDToken,
@@ -411,7 +406,8 @@ func HandleDetailsPost(
 			return
 		}
 		rawDescription := descValues[0]
-		description := strings.TrimSpace(rawDescription)
+		draftDescription := render.NormalizeDescriptionLineEndings(rawDescription)
+		description, descriptionChanged := render.ResolveSubmittedDescription(expectedDescription, rawDescription)
 		if expectedRoleIdentifier != role.RoleIdentifier {
 			// Another save renamed the role after this tab loaded. Discard the stale draft and
 			// show the current stored details immediately without calling UpdateRole (#1151 decision 6).
@@ -443,7 +439,7 @@ func HandleDetailsPost(
 			safeForm := roleDetailsForm{
 				roleIdentifier:               rawIdentifier,
 				expectedRoleIdentifier:       expectedRoleIdentifier,
-				description:                  rawDescription,
+				description:                  draftDescription,
 				expectedDescription:          expectedDescription,
 				includeInAccessToken:         includeInAccessToken,
 				includeInIDToken:             includeInIDToken,
@@ -473,7 +469,7 @@ func HandleDetailsPost(
 		submittedForm := roleDetailsForm{
 			roleIdentifier:               rawIdentifier,
 			expectedRoleIdentifier:       expectedRoleIdentifier,
-			description:                  rawDescription,
+			description:                  draftDescription,
 			expectedDescription:          expectedDescription,
 			includeInAccessToken:         includeInAccessToken,
 			includeInIDToken:             includeInIDToken,
@@ -485,7 +481,6 @@ func HandleDetailsPost(
 			expectedClientIDs:            expectedClientIDs,
 		}
 
-		descriptionChanged := rawDescription != stripHTMLTextNewlines(expectedDescription)
 		accessSwitchChanged := includeInAccessToken != expectedIncludeInAccessToken
 		idSwitchChanged := includeInIDToken != expectedIncludeInIDToken
 		visibilityChanged := visibleToAll != expectedVisibleToAll ||

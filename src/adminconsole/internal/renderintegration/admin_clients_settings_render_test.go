@@ -231,7 +231,8 @@ type settingsTabAPI struct {
 	stored  *api.ClientResponse
 	refusal string
 	// code is the refusal's error_code; VALIDATION_ERROR when empty.
-	code string
+	code   string
+	gotReq *api.UpdateClientSettingsRequest
 }
 
 func (s *settingsTabAPI) GetClient(_ context.Context, _ string, _ int64) (*api.GetClientResponse, error) {
@@ -245,7 +246,8 @@ func (s *settingsTabAPI) GetClient(_ context.Context, _ string, _ int64) (*api.G
 }
 
 func (s *settingsTabAPI) UpdateClient(_ context.Context, _ string, _ int64,
-	_ *api.UpdateClientSettingsRequest) (*api.ClientResponse, error) {
+	req *api.UpdateClientSettingsRequest) (*api.ClientResponse, error) {
+	s.gotReq = req
 	code := s.code
 	if code == "" {
 		code = "VALIDATION_ERROR"
@@ -967,4 +969,93 @@ func TestRender_AdminClientSettings_ShowsStoredDescriptionVerbatimInPtBR(t *test
 
 	readOnly := renderClientSettingsWithScope(t, consoleClient, nil, "openid authserver:read-clients")
 	assert.Contains(t, readOnly, `<dd><bdi>Admin console client (system-level)</bdi></dd>`)
+}
+
+func TestRender_AdminClientSettings_MultilineDescription(t *testing.T) {
+	renderer := render.New(web.TemplateFS(), web.StaticFS())
+	store := newRenderSessionStore(t)
+
+	t.Run("GET uses textarea for stored LF, CRLF and lone CR and input for ordinary text", func(t *testing.T) {
+		for _, tc := range []struct {
+			name          string
+			storedDesc    string
+			wantMultiline bool
+		}{
+			{"single line", "Portal app", false},
+			{"internal LF", "Line 1\nLine 2", true},
+			{"internal CRLF", "Line 1\r\nLine 2", true},
+			{"internal lone CR", "Line 1\rLine 2", true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				apiClient := &settingsTabAPI{
+					stored: &api.ClientResponse{ID: 7, ClientIdentifier: "portal", Description: tc.storedDesc, Enabled: true},
+				}
+				out := servePage(t,
+					adminclienthandlers.HandleSettingsGet(renderer, store, apiClient),
+					http.MethodGet, "/admin/clients/7/settings",
+					handlertest.WithPathValue("clientId", "7"),
+				)
+				assert.Contains(t, out, `<label class="field-label" for="description">`)
+				assert.Contains(t, out, `id="descriptionHint"`)
+				if tc.wantMultiline {
+					assert.Regexp(t, `<textarea class="control" id="description" name="description"[^>]* aria-describedby="descriptionHint">\n`+regexp.QuoteMeta(tc.storedDesc)+`</textarea>`, out)
+					assert.NotRegexp(t, `<input [^>]*id="description"`, out)
+				} else {
+					assert.Regexp(t, `<input class="control" id="description" type="text" name="description" value="`+regexp.QuoteMeta(tc.storedDesc)+`"[^>]* aria-describedby="descriptionHint">`, out)
+					assert.NotRegexp(t, `<textarea [^>]*id="description"`, out)
+				}
+			})
+		}
+	})
+
+	t.Run("refused edit keeps textarea and typed draft including draft reduced to one line while single-line stays input", func(t *testing.T) {
+		overLimitCRLF := strings.Repeat("a", 99) + "\r\nb"
+		overLimitLF := strings.Repeat("a", 99) + "\nb"
+
+		t.Run("over-limit multiline edit", func(t *testing.T) {
+			apiClient := &settingsTabAPI{
+				stored:  &api.ClientResponse{ID: 7, ClientIdentifier: "portal", Description: "Line 1\nLine 2", Enabled: true},
+				code:    i18n.ErrCodeClientDescriptionTooLong,
+				refusal: "A descrição não pode exceder o limite de 100 caracteres.",
+			}
+			out := postClientSettings(t, apiClient, url.Values{
+				"clientIdentifier": {"portal"},
+				"description":      {overLimitCRLF},
+			})
+			require.NotNil(t, apiClient.gotReq)
+			assert.Equal(t, overLimitLF, apiClient.gotReq.Description)
+			assert.Regexp(t, `<textarea class="control" id="description" name="description"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\n`+regexp.QuoteMeta(overLimitLF)+`</textarea>\s*<p class="field-error" id="description-error">A descrição não pode exceder o limite de 100 caracteres\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
+			assert.NotRegexp(t, `<input [^>]*id="description"`, out)
+		})
+
+		t.Run("angle brackets draft reduced to one line keeps textarea", func(t *testing.T) {
+			apiClient := &settingsTabAPI{
+				stored:  &api.ClientResponse{ID: 7, ClientIdentifier: "portal", Description: "Line 1\r\nLine 2", Enabled: true},
+				code:    i18n.ErrCodeDescriptionAngleBrackets,
+				refusal: "A descrição não pode conter < ou >.",
+			}
+			out := postClientSettings(t, apiClient, url.Values{
+				"clientIdentifier": {"portal"},
+				"description":      {"<b>Reduced to one line</b>"},
+			})
+			require.NotNil(t, apiClient.gotReq)
+			assert.Equal(t, "<b>Reduced to one line</b>", apiClient.gotReq.Description)
+			assert.Regexp(t, `<textarea class="control" id="description" name="description"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\n&lt;b&gt;Reduced to one line&lt;/b&gt;</textarea>\s*<p class="field-error" id="description-error">A descrição não pode conter &lt; ou &gt;\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
+			assert.NotRegexp(t, `<input [^>]*id="description"`, out)
+		})
+
+		t.Run("ordinary single-line refusal stays input", func(t *testing.T) {
+			apiClient := &settingsTabAPI{
+				stored:  &api.ClientResponse{ID: 7, ClientIdentifier: "portal", Description: "Single line", Enabled: true},
+				code:    i18n.ErrCodeDescriptionAngleBrackets,
+				refusal: "A descrição não pode conter < ou >.",
+			}
+			out := postClientSettings(t, apiClient, url.Values{
+				"clientIdentifier": {"portal"},
+				"description":      {"<b>bad</b>"},
+			})
+			assert.Regexp(t, `<input [^>]*id="description"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>`, out)
+			assert.NotRegexp(t, `<textarea [^>]*id="description"`, out)
+		})
+	})
 }

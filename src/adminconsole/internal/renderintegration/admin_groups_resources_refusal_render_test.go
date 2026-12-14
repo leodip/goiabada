@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -82,6 +83,7 @@ func TestRender_AdminResourceNew_RefusedFieldsAndNoField(t *testing.T) {
 type resourceSettingsRefusalAPI struct {
 	stored *api.ResourceResponse
 	err    error
+	gotReq *api.UpdateResourceRequest
 }
 
 func (a *resourceSettingsRefusalAPI) GetResourceByID(_ context.Context, _ string, _ int64) (*api.ResourceResponse, error) {
@@ -89,7 +91,8 @@ func (a *resourceSettingsRefusalAPI) GetResourceByID(_ context.Context, _ string
 	return &stored, nil
 }
 
-func (a *resourceSettingsRefusalAPI) UpdateResource(_ context.Context, _ string, _ int64, _ *api.UpdateResourceRequest) (*api.ResourceResponse, error) {
+func (a *resourceSettingsRefusalAPI) UpdateResource(_ context.Context, _ string, _ int64, req *api.UpdateResourceRequest) (*api.ResourceResponse, error) {
+	a.gotReq = req
 	return nil, a.err
 }
 
@@ -152,6 +155,105 @@ func TestRender_AdminResourceSettings_RefusedFieldsAndNoField(t *testing.T) {
 		assert.NotContains(t, out, `aria-invalid="true"`)
 		assert.Contains(t, inputRe("resourceIdentifier").FindString(out), `autofocus`)
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
+	})
+}
+
+func TestRender_AdminResourceSettings_MultilineDescription(t *testing.T) {
+	renderer := render.New(web.TemplateFS(), web.StaticFS())
+	store := newRenderSessionStore(t)
+
+	t.Run("GET uses textarea for stored LF, CRLF and lone CR and input for ordinary text", func(t *testing.T) {
+		for _, tc := range []struct {
+			name          string
+			storedDesc    string
+			wantMultiline bool
+		}{
+			{"single line", "Billing API", false},
+			{"internal LF", "Line 1\nLine 2", true},
+			{"internal CRLF", "Line 1\r\nLine 2", true},
+			{"internal lone CR", "Line 1\rLine 2", true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				apiClient := &resourceSettingsRefusalAPI{
+					stored: &api.ResourceResponse{ID: 7, ResourceIdentifier: "billing", Description: tc.storedDesc},
+				}
+				out := servePage(t,
+					adminresourcehandlers.HandleSettingsGet(renderer, store, apiClient),
+					http.MethodGet, "/admin/resources/7/settings",
+					handlertest.WithPathValue("resourceId", "7"),
+				)
+				assert.Contains(t, out, `<label class="field-label" for="description">`)
+				assert.Contains(t, out, `id="descriptionHint"`)
+				if tc.wantMultiline {
+					assert.Regexp(t, `<textarea class="control" id="description" name="description"[^>]* aria-describedby="descriptionHint">\n`+regexp.QuoteMeta(tc.storedDesc)+`</textarea>`, out)
+					assert.NotRegexp(t, `<input [^>]*id="description"`, out)
+				} else {
+					assert.Regexp(t, `<input class="control" id="description" type="text" name="description" value="`+regexp.QuoteMeta(tc.storedDesc)+`"[^>]* aria-describedby="descriptionHint">`, out)
+					assert.NotRegexp(t, `<textarea [^>]*id="description"`, out)
+				}
+			})
+		}
+	})
+
+	t.Run("refused edit keeps textarea and typed draft including draft reduced to one line while single-line stays input", func(t *testing.T) {
+		overLimitCRLF := strings.Repeat("a", 99) + "\r\nb"
+		overLimitLF := strings.Repeat("a", 99) + "\nb"
+
+		t.Run("over-limit multiline edit", func(t *testing.T) {
+			apiClient := &resourceSettingsRefusalAPI{
+				stored: &api.ResourceResponse{ID: 7, ResourceIdentifier: "billing", Description: "Line 1\nLine 2"},
+				err: &apiclient.APIError{
+					Code: i18n.ErrCodeResourceDescriptionTooLong, Message: "The description cannot exceed a maximum length of 100 characters.", StatusCode: http.StatusBadRequest,
+				},
+			}
+			out := serveRefusal(t,
+				adminresourcehandlers.HandleSettingsPost(renderer, nil, apiClient, nil, "https://console.example"),
+				"/admin/resources/7/settings",
+				url.Values{"resourceIdentifier": {"billing"}, "description": {overLimitCRLF}},
+				handlertest.WithPathValue("resourceId", "7"),
+			)
+			require.NotNil(t, apiClient.gotReq)
+			assert.Equal(t, overLimitLF, apiClient.gotReq.Description)
+			assert.Regexp(t, `<textarea class="control" id="description" name="description"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\n`+regexp.QuoteMeta(overLimitLF)+`</textarea>\s*<p class="field-error" id="description-error">The description cannot exceed a maximum length of 100 characters\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
+			assert.NotContains(t, inputRe("resourceIdentifier").FindString(out), `autofocus`)
+			assert.NotRegexp(t, `<input [^>]*id="description"`, out)
+		})
+
+		t.Run("angle brackets draft reduced to one line keeps textarea", func(t *testing.T) {
+			apiClient := &resourceSettingsRefusalAPI{
+				stored: &api.ResourceResponse{ID: 7, ResourceIdentifier: "billing", Description: "Line 1\r\nLine 2"},
+				err: &apiclient.APIError{
+					Code: i18n.ErrCodeDescriptionAngleBrackets, Message: "The description cannot contain the characters < or >.", StatusCode: http.StatusBadRequest,
+				},
+			}
+			out := serveRefusal(t,
+				adminresourcehandlers.HandleSettingsPost(renderer, nil, apiClient, nil, "https://console.example"),
+				"/admin/resources/7/settings",
+				url.Values{"resourceIdentifier": {"billing"}, "description": {"<b>Reduced</b>"}},
+				handlertest.WithPathValue("resourceId", "7"),
+			)
+			require.NotNil(t, apiClient.gotReq)
+			assert.Equal(t, "<b>Reduced</b>", apiClient.gotReq.Description)
+			assert.Regexp(t, `<textarea class="control" id="description" name="description"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\n&lt;b&gt;Reduced&lt;/b&gt;</textarea>\s*<p class="field-error" id="description-error">The description cannot contain the characters &lt; or &gt;\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
+			assert.NotRegexp(t, `<input [^>]*id="description"`, out)
+		})
+
+		t.Run("ordinary single-line refusal stays input", func(t *testing.T) {
+			apiClient := &resourceSettingsRefusalAPI{
+				stored: &api.ResourceResponse{ID: 7, ResourceIdentifier: "billing", Description: "Billing"},
+				err: &apiclient.APIError{
+					Code: i18n.ErrCodeDescriptionAngleBrackets, Message: "The description cannot contain the characters < or >.", StatusCode: http.StatusBadRequest,
+				},
+			}
+			out := serveRefusal(t,
+				adminresourcehandlers.HandleSettingsPost(renderer, nil, apiClient, nil, "https://console.example"),
+				"/admin/resources/7/settings",
+				url.Values{"resourceIdentifier": {"billing"}, "description": {"<b>bad</b>"}},
+				handlertest.WithPathValue("resourceId", "7"),
+			)
+			assert.Regexp(t, `<input [^>]*id="description"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>`, out)
+			assert.NotRegexp(t, `<textarea [^>]*id="description"`, out)
+		})
 	})
 }
 
