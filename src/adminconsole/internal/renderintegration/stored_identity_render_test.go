@@ -212,13 +212,15 @@ func (s *groupSettingsTabAPI) UpdateGroup(_ context.Context, _ string, _ int64,
 // against from the stored group, so a second attempt at the same rename is asked again, while
 // preserving a multiline description draft in the textarea.
 func TestRender_AdminGroupSettings_ARefusedSaveKeepsTheStoredGroup(t *testing.T) {
-	apiClient := &groupSettingsTabAPI{stored: &api.GroupResponse{ID: 4, GroupIdentifier: "sales",
-		Description: "Sales\r\nSupport", IncludeInIDToken: true, IncludeInAccessToken: true}}
+	stored := &api.GroupResponse{ID: 4, GroupIdentifier: "sales",
+		Description: "Sales\r\nSupport", IncludeInIDToken: true, IncludeInAccessToken: true}
+	apiClient := &groupSettingsTabAPI{stored: stored}
+	expectedForm := encodedExpectedGroupSettings(t, stored)
 
 	out := serveRefusal(t,
 		admingrouphandlers.HandleSettingsPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, nil, "https://console.example"),
 		"/admin/groups/4/settings",
-		url.Values{"groupIdentifier": {"marketing"}, "description": {"\r\n  Marketing\r\nTeam  "}, "includeInIdToken": {"on"}},
+		url.Values{"groupIdentifier": {"marketing"}, "description": {"\r\n  Marketing\r\nTeam  "}, "includeInIdToken": {"on"}, "expectedSettings": {expectedForm}},
 		handlertest.WithPathValue("groupId", "4"))
 
 	assert.Contains(t, out, "The group identifier is already in use.")
@@ -226,6 +228,7 @@ func TestRender_AdminGroupSettings_ARefusedSaveKeepsTheStoredGroup(t *testing.T)
 	assert.Contains(t, out, `<h1 class="page-title" id="page-title"><bdi dir="ltr">sales</bdi></h1>`, "the heading names the stored group")
 	assert.NotContains(t, out, `id="page-title">marketing</h1>`)
 	assert.Contains(t, out, `data-stored-value="sales"`, "the rename question compares against the stored identifier")
+	assert.Contains(t, out, `<input type="hidden" name="expectedSettings" value="`+expectedForm+`">`)
 
 	identifier := inputRe("groupIdentifier").FindString(out)
 	require.NotEmpty(t, identifier)

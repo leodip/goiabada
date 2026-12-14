@@ -1919,7 +1919,25 @@ paths:
       tags: [Groups]
       summary: Update group
       description: |
-        Update group details
+        Replace a group's settings. Send the desired `groupIdentifier`, `description`,
+        `includeInIdToken`, and `includeInAccessToken` alongside `expectedSettings` copied verbatim
+        from `GET /api/v1/admin/groups/{id}` (including empty strings, `false` values, and exact
+        line endings). Exclude IDs, timestamps, and member counts from `expectedSettings`. Only
+        `authserver:manage` may change an administrative group.
+
+        Every field in `expectedSettings` is compared byte-for-byte with no trimming, case folding,
+        or line-ending conversion. When any setting changed after the read, the request returns
+        `409 CONCURRENT_UPDATE` with no current values and saves nothing. Read the group again,
+        review intervening changes, and reapply your edit.
+
+        On `400` (aside from a malformed bearer request, `INVALID_REQUEST`), `error_code` is
+        `INVALID_REQUEST_BODY` for malformed JSON, a non-object body, or wrong JSON types on
+        desired fields. `error_code` is `VALIDATION_ERROR` for an invalid group ID or a missing,
+        `null`, wrong-type, repeated, ambiguously spelled, incomplete, or unsupported
+        `expectedSettings` member (with `error_field` pointing to that member). Invalid desired
+        `groupIdentifier` or `description` values return their catalog keys; when all checked
+        expectations match and another group already uses the desired `groupIdentifier`,
+        `error_code` is `handler.group.identifier_in_use`.
 
         A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
         401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
@@ -1938,6 +1956,16 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/UpdateGroupRequest'
+            example:
+              groupIdentifier: sales
+              description: "Sales\nSupport"
+              includeInIdToken: true
+              includeInAccessToken: false
+              expectedSettings:
+                groupIdentifier: sales
+                description: "Sales\nSupport"
+                includeInIdToken: false
+                includeInAccessToken: false
       responses:
         '200':
           description: Group updated
@@ -1953,6 +1981,15 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            One or more stored group settings differ from expectedSettings. error_code is
+            CONCURRENT_UPDATE; nothing was saved and no current values are returned. Read the
+            group again, review intervening changes, and reapply your edit.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '500':
           $ref: '#/components/responses/InternalServerError'
     delete:
@@ -11688,6 +11725,27 @@ components:
       required:
         - group
 
+    ExpectedGroupSettings:
+      type: object
+      additionalProperties: false
+      description: |
+        The group's settings as last read from `GET /api/v1/admin/groups/{id}`, copied verbatim
+        including empty strings, `false` values, and line endings.
+      properties:
+        groupIdentifier:
+          type: string
+        description:
+          type: string
+        includeInIdToken:
+          type: boolean
+        includeInAccessToken:
+          type: boolean
+      required:
+        - groupIdentifier
+        - description
+        - includeInIdToken
+        - includeInAccessToken
+
     UpdateGroupRequest:
       type: object
       properties:
@@ -11700,6 +11758,11 @@ components:
           type: boolean
         includeInAccessToken:
           type: boolean
+        expectedSettings:
+          $ref: '#/components/schemas/ExpectedGroupSettings'
+      required:
+        - groupIdentifier
+        - expectedSettings
 
     UpdateGroupResponse:
       type: object

@@ -55,7 +55,7 @@ var (
 	charCreateGroupAttr = &api.CreateGroupAttributeRequest{Key: "department", Value: "sales"}
 	charUpdateGroupAttr = &api.UpdateGroupAttributeRequest{Key: "department", Value: "support"}
 	charCreateGroup     = &api.CreateGroupRequest{GroupIdentifier: "a-new-group"}
-	charUpdateGroup     = &api.UpdateGroupRequest{GroupIdentifier: "a-group"}
+	charUpdateGroup     = &api.UpdateGroupRequest{GroupIdentifier: "a-group", ExpectedSettings: &api.ExpectedGroupSettings{GroupIdentifier: "a-group"}}
 	charUpdateUserGrps  = &api.UpdateUserGroupsRequest{GroupIDs: []int64{5}, ExpectedGroupIDs: []int64{3}}
 	charUpdateGroupPerm = &api.UpdateGroupPermissionsRequest{PermissionIDs: []int64{8}, ExpectedPermissionIDs: []int64{3}}
 	charUpdateUserPerm  = &api.UpdateUserPermissionsRequest{PermissionIDs: []int64{8}, ExpectedPermissionIDs: []int64{3}}

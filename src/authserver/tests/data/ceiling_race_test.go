@@ -1114,6 +1114,12 @@ func TestGroupDetailsSave_RefusedWhenAdministratorGrantCommitsFirst_Concurrent(t
 		"description":          "Overwritten by narrow scope",
 		"includeInIdToken":     false,
 		"includeInAccessToken": true,
+		"expectedSettings": map[string]any{
+			"groupIdentifier":      origIdentifier,
+			"description":          "Original group description",
+			"includeInIdToken":     true,
+			"includeInAccessToken": false,
+		},
 	})
 	require.NoError(t, err)
 
@@ -1196,6 +1202,12 @@ func TestGroupDetailsSave_RefusedWhenAdministratorGrantCommitsFirst_Sequential(t
 		"description":          "Overwritten seq by narrow scope",
 		"includeInIdToken":     true,
 		"includeInAccessToken": false,
+		"expectedSettings": map[string]any{
+			"groupIdentifier":      origIdentifier,
+			"description":          "Original seq description",
+			"includeInIdToken":     false,
+			"includeInAccessToken": true,
+		},
 	})
 	require.NoError(t, err)
 

@@ -654,15 +654,15 @@ var groupTargetWrites = []targetWrite{
 		name: "PUT /groups/{id}",
 		kind: targetKindGroup,
 		serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string) *httptest.ResponseRecorder {
-			r := targetRequest(http.MethodPut, "/api/v1/admin/groups/57", `{"groupIdentifier":"renamed-group","description":"Renamed"}`, scope,
-				map[string]string{"id": "57"})
+			r := targetRequest(http.MethodPut, "/api/v1/admin/groups/57",
+				`{"groupIdentifier":"renamed-group","description":"Renamed","expectedSettings":{"groupIdentifier":"target-group","description":"","includeInIdToken":false,"includeInAccessToken":false}}`,
+				scope, map[string]string{"id": "57"})
 			rr := httptest.NewRecorder()
 			HandleGroupUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
 			return rr
 		},
 		expectReads: func(database *datamocks.Database, _ bool) {
 			expectTargetGroup(database)
-			database.On("GetGroupByGroupIdentifier", mock.Anything, (*sql.Tx)(nil), "renamed-group").Return(nil, nil).Once()
 		},
 		writes:           []string{"RunInTransaction", "UpdateGroup"},
 		expectFirstWrite: failingWrite("RunInTransaction", mock.Anything, mock.Anything),
@@ -1031,15 +1031,14 @@ func TestTargetCeiling_TheWritesAnswerTheirOwnFourHundredsFirst(t *testing.T) {
 		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 	})
 
-	t.Run("a group identifier another group holds", func(t *testing.T) {
+	t.Run("a group update with invalid identifier", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 		expectTargetGroup(database)
-		database.On("GetGroupByGroupIdentifier", mock.Anything, (*sql.Tx)(nil), "renamed-group").
-			Return(&record.Group{ID: 99, GroupIdentifier: "renamed-group"}, nil).Once()
 
-		r := targetRequest(http.MethodPut, "/api/v1/admin/groups/57", `{"groupIdentifier":"renamed-group"}`, granularScopeOfTarget,
-			map[string]string{"id": "57"})
+		r := targetRequest(http.MethodPut, "/api/v1/admin/groups/57",
+			`{"groupIdentifier":"not valid","expectedSettings":{"groupIdentifier":"target-group","description":"","includeInIdToken":false,"includeInAccessToken":false}}`,
+			granularScopeOfTarget, map[string]string{"id": "57"})
 		rr := httptest.NewRecorder()
 		HandleGroupUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
 

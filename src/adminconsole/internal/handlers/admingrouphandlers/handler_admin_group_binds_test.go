@@ -166,6 +166,7 @@ func TestHandleSettingsGet_BindsBothTokenFlags(t *testing.T) {
 			assert.Equal(t, tc.storedDesc, bind["description"])
 			assert.Equal(t, true, bind["includeInIdToken"])
 			assert.Equal(t, false, bind["includeInAccessToken"])
+			assert.Equal(t, encodeExpectedGroupStruct(t, client.group), bind["expectedSettings"])
 			_, hasMultilineKey := bind["multilineDescription"]
 			assert.False(t, hasMultilineKey)
 		})
@@ -246,6 +247,7 @@ func TestHandleSettingsGetAndPost_MultilineDescription(t *testing.T) {
 						"groupIdentifier":      {"sales"},
 						"description":          {tc.postedDesc},
 						"includeInAccessToken": {"on"},
+						"expectedSettings":     {encodeExpectedGroupStruct(t, apiClient.stored)},
 					}),
 				)
 				rec := httptest.NewRecorder()
@@ -257,6 +259,13 @@ func TestHandleSettingsGetAndPost_MultilineDescription(t *testing.T) {
 				assert.Equal(t, tc.storedDesc, apiClient.gotReq.Description)
 				assert.False(t, apiClient.gotReq.IncludeInIDToken)
 				assert.True(t, apiClient.gotReq.IncludeInAccessToken)
+				require.NotNil(t, apiClient.gotReq.ExpectedSettings)
+				assert.Equal(t, api.ExpectedGroupSettings{
+					GroupIdentifier:      "sales",
+					Description:          tc.storedDesc,
+					IncludeInIDToken:     true,
+					IncludeInAccessToken: true,
+				}, *apiClient.gotReq.ExpectedSettings)
 			})
 		}
 	})
@@ -288,8 +297,9 @@ func TestHandleSettingsGetAndPost_MultilineDescription(t *testing.T) {
 					handlertest.WithAccessToken(),
 					handlertest.WithPathValue("groupId", "4"),
 					handlertest.WithForm(url.Values{
-						"groupIdentifier": {"sales"},
-						"description":     {tc.postedDesc},
+						"groupIdentifier":  {"sales"},
+						"description":      {tc.postedDesc},
+						"expectedSettings": {encodeExpectedGroupStruct(t, apiClient.stored)},
 					}),
 				)
 				rec := httptest.NewRecorder()
@@ -359,12 +369,14 @@ func TestHandleSettingsGetAndPost_MultilineDescription(t *testing.T) {
 					stored:    &api.GroupResponse{ID: 4, GroupIdentifier: "sales", Description: tc.storedDesc},
 					updateErr: &apiclient.APIError{Code: tc.errCode, Message: tc.errMsg, StatusCode: http.StatusBadRequest},
 				}
+				expectedForm := encodeExpectedGroupStruct(t, apiClient.stored)
 				req := handlertest.Request(http.MethodPost, "/admin/groups/4/settings",
 					handlertest.WithAccessToken(),
 					handlertest.WithPathValue("groupId", "4"),
 					handlertest.WithForm(url.Values{
-						"groupIdentifier": {"sales"},
-						"description":     {tc.postedDesc},
+						"groupIdentifier":  {"sales"},
+						"description":      {tc.postedDesc},
+						"expectedSettings": {expectedForm},
 					}),
 				)
 				HandleSettingsPost(httpHelper, groupSettingsTestStore(t), apiClient, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
@@ -373,6 +385,7 @@ func TestHandleSettingsGetAndPost_MultilineDescription(t *testing.T) {
 				assert.Equal(t, tc.wantSent, apiClient.gotReq.Description)
 				bind := handlertest.Bind(t, httpHelper)
 				assert.Equal(t, tc.wantDraft, bind["description"])
+				assert.Equal(t, expectedForm, bind["expectedSettings"])
 				assert.Equal(t, tc.errField, bind["errorField"])
 				assert.Equal(t, tc.errMsg, bind["error"])
 				_, hasMultilineKey := bind["multilineDescription"]

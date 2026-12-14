@@ -33,6 +33,7 @@ const (
 	EmailAlreadyExists              = "handler.email.already_exists"
 	LastAdministrator               = "handler.administrators.last_administrator"
 	GroupClientMembersScopeRequired = "handler.group.client_members_scope_required"
+	GroupSettingsChanged            = "handler.group.settings_changed"
 	RoleHoldersChanged              = "handler.role.holders_changed"
 	RoleReachChanged                = "handler.role.reach_changed"
 	RoleIdentifierChanged           = "handler.role.identifier_changed"

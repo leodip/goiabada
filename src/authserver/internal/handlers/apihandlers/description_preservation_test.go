@@ -59,9 +59,10 @@ func TestHandleGroupUpdatePut_PreservesUnchangedOuterWhitespaceAndTrimsEdits(t *
 					IncludeInAccessToken: true,
 				}
 				database.On("GetGroupByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(stored, nil).Once()
-				database.On("GetGroupByGroupIdentifier", mock.Anything, (*sql.Tx)(nil), "sales").Return(stored, nil).Once()
 				datamocks.ExpectRunInTransaction(database, tx)
 				expectAdministratorsLock(database, tx)
+				database.On("GetGroupByID", mock.Anything, tx, int64(5)).Return(stored, nil).Once()
+				database.On("GetGroupByGroupIdentifier", mock.Anything, tx, "sales").Return(stored, nil).Once()
 
 				var saved record.Group
 				database.On("UpdateGroup", mock.Anything, tx, mock.AnythingOfType("*record.Group")).
@@ -77,6 +78,12 @@ func TestHandleGroupUpdatePut_PreservesUnchangedOuterWhitespaceAndTrimsEdits(t *
 					Description:          tc.stored,
 					IncludeInIDToken:     false,
 					IncludeInAccessToken: true,
+					ExpectedSettings: &api.ExpectedGroupSettings{
+						GroupIdentifier:      "sales",
+						Description:          tc.stored,
+						IncludeInIDToken:     true,
+						IncludeInAccessToken: true,
+					},
 				})
 				rr := httptest.NewRecorder()
 				HandleGroupUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, req)
@@ -97,9 +104,10 @@ func TestHandleGroupUpdatePut_PreservesUnchangedOuterWhitespaceAndTrimsEdits(t *
 
 		stored := &record.Group{ID: 5, GroupIdentifier: "sales", Description: storedOuter}
 		database.On("GetGroupByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(stored, nil).Once()
-		database.On("GetGroupByGroupIdentifier", mock.Anything, (*sql.Tx)(nil), "sales").Return(stored, nil).Once()
 		datamocks.ExpectRunInTransaction(database, tx)
 		expectAdministratorsLock(database, tx)
+		database.On("GetGroupByID", mock.Anything, tx, int64(5)).Return(stored, nil).Once()
+		database.On("GetGroupByGroupIdentifier", mock.Anything, tx, "sales").Return(stored, nil).Once()
 
 		var saved record.Group
 		database.On("UpdateGroup", mock.Anything, tx, mock.AnythingOfType("*record.Group")).
@@ -113,6 +121,12 @@ func TestHandleGroupUpdatePut_PreservesUnchangedOuterWhitespaceAndTrimsEdits(t *
 		req := putJSONWithManage("/api/v1/admin/groups/5", "id", "5", api.UpdateGroupRequest{
 			GroupIdentifier: "sales",
 			Description:     "  First\r\n\nSecond\rThird  ",
+			ExpectedSettings: &api.ExpectedGroupSettings{
+				GroupIdentifier:      "sales",
+				Description:          storedOuter,
+				IncludeInIDToken:     false,
+				IncludeInAccessToken: false,
+			},
 		})
 		rr := httptest.NewRecorder()
 		HandleGroupUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, req)
@@ -139,6 +153,12 @@ func TestHandleGroupUpdatePut_PreservesUnchangedOuterWhitespaceAndTrimsEdits(t *
 				req := putJSONWithManage("/api/v1/admin/groups/5", "id", "5", api.UpdateGroupRequest{
 					GroupIdentifier: "sales",
 					Description:     tc.desc,
+					ExpectedSettings: &api.ExpectedGroupSettings{
+						GroupIdentifier:      "sales",
+						Description:          tc.desc,
+						IncludeInIDToken:     false,
+						IncludeInAccessToken: false,
+					},
 				})
 				rr := httptest.NewRecorder()
 				HandleGroupUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, req)

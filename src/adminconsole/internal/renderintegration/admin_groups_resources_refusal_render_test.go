@@ -406,40 +406,71 @@ func TestRender_AdminGroupNew_RefusedFieldsAndNoField(t *testing.T) {
 // ---- Groups > Settings ----
 
 type groupSettingsRefusalAPI struct {
-	stored *api.GroupResponse
-	err    error
-	gotReq *api.UpdateGroupRequest
+	stored      *api.GroupResponse
+	reload      *api.GroupResponse
+	reloadCan   *api.GroupCallerCanResponse
+	getCalls    int
+	updateCalls int
+	err         error
+	gotReq      *api.UpdateGroupRequest
 }
 
 func (a *groupSettingsRefusalAPI) GetGroup(_ context.Context, _ string, _ int64) (*api.GetGroupResponse, error) {
+	a.getCalls++
+	if a.getCalls > 1 && a.reload != nil {
+		can := api.GroupCallerCanResponse{Change: true}
+		if a.reloadCan != nil {
+			can = *a.reloadCan
+		}
+		reloaded := *a.reload
+		return &api.GetGroupResponse{Group: reloaded, CallerCan: can}, nil
+	}
 	stored := *a.stored
 	return &api.GetGroupResponse{Group: stored, CallerCan: api.GroupCallerCanResponse{Change: true}}, nil
 }
 
 func (a *groupSettingsRefusalAPI) UpdateGroup(_ context.Context, _ string, _ int64, req *api.UpdateGroupRequest) (*api.GroupResponse, error) {
+	a.updateCalls++
 	a.gotReq = req
 	return nil, a.err
+}
+
+func encodedExpectedGroupSettings(t *testing.T, g *api.GroupResponse) string {
+	t.Helper()
+	encoded, err := render.EncodeExpectedSettings(api.ExpectedGroupSettings{
+		GroupIdentifier:      g.GroupIdentifier,
+		Description:          g.Description,
+		IncludeInIDToken:     g.IncludeInIDToken,
+		IncludeInAccessToken: g.IncludeInAccessToken,
+	})
+	require.NoError(t, err)
+	return encoded
 }
 
 // A refusal about a field on Group settings draws its message directly under that field and before
 // its help, with no top notice; a refusal naming no field stays in #group-error (#845).
 func TestRender_AdminGroupSettings_RefusedFieldsAndNoField(t *testing.T) {
 	sales := &api.GroupResponse{ID: 4, GroupIdentifier: "sales", Description: "Sales\nSupport"}
+	expectedSales := encodedExpectedGroupSettings(t, sales)
 	post := func(err error, form url.Values) string {
 		t.Helper()
+		if _, ok := form["expectedSettings"]; !ok {
+			form.Set("expectedSettings", expectedSales)
+		}
 		return serveRefusal(t,
 			admingrouphandlers.HandleSettingsPost(render.New(web.TemplateFS(), web.StaticFS()), nil,
 				&groupSettingsRefusalAPI{stored: sales, err: err}, nil, "https://console.example"),
 			"/admin/groups/4/settings", form, handlertest.WithPathValue("groupId", "4"))
 	}
 
-	t.Run("identifier refused keeps untrimmed multiline draft in textarea", func(t *testing.T) {
+	t.Run("identifier refused keeps untrimmed multiline draft in textarea and original expectedSettings", func(t *testing.T) {
 		out := post(&apiclient.APIError{
 			Code: i18n.ErrCodeGroupIdentifierInUse, Message: "The group identifier is already in use.", StatusCode: http.StatusBadRequest,
 		}, url.Values{"groupIdentifier": {"admins"}, "description": {"\r\n  Sales\r\nSupport  "}})
 
 		assert.NotContains(t, out, `id="group-error"`)
 		assert.NotContains(t, out, `notice-danger`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedSettings" value="`+expectedSales+`">`)
 		assert.Regexp(t, `<input [^>]*id="groupIdentifier"[^>]* aria-describedby="groupIdentifier-error groupIdentifierHint"[^>]* aria-invalid="true" autofocus>\s*<p class="field-error" id="groupIdentifier-error">The group identifier is already in use\.</p>\s*<p class="field-hint" id="groupIdentifierHint">`, out)
 		assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]* aria-describedby="descriptionHint">\n\n  Sales\nSupport  </textarea>`, out)
 		assert.NotRegexp(t, `<input [^>]*id="description"`, out)
@@ -454,6 +485,7 @@ func TestRender_AdminGroupSettings_RefusedFieldsAndNoField(t *testing.T) {
 
 		assert.NotContains(t, out, `id="group-error"`)
 		assert.NotContains(t, out, `notice-danger`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedSettings" value="`+expectedSales+`">`)
 		assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\n\n&lt;b&gt;bad&lt;/b&gt;</textarea>\s*<p class="field-error" id="description-error">The description cannot contain the characters &lt; or &gt;\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
 		assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 		assert.NotContains(t, inputRe("groupIdentifier").FindString(out), `autofocus`)
@@ -466,11 +498,83 @@ func TestRender_AdminGroupSettings_RefusedFieldsAndNoField(t *testing.T) {
 
 		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="group-error">`)
 		assert.Contains(t, out, `<p>Erro geral.</p>`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedSettings" value="`+expectedSales+`">`)
 		assert.NotContains(t, out, `class="field-error"`)
 		assert.NotContains(t, out, `aria-invalid="true"`)
 		assert.Contains(t, inputRe("groupIdentifier").FindString(out), `autofocus`)
 		assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]* aria-describedby="descriptionHint">\nSales\nSupport</textarea>`, out)
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
+	})
+
+	t.Run("409 CONCURRENT_UPDATE discards stale draft and renders fresh editable settings and baseline", func(t *testing.T) {
+		fresh := &api.GroupResponse{ID: 4, GroupIdentifier: "revenue", Description: "Revenue\nTeam", IncludeInIDToken: true, IncludeInAccessToken: false}
+		expectedFresh := encodedExpectedGroupSettings(t, fresh)
+		apiClient := &groupSettingsRefusalAPI{
+			stored: sales,
+			reload: fresh,
+			err: &apiclient.APIError{
+				Code:       "CONCURRENT_UPDATE",
+				Message:    "As configurações deste grupo mudaram depois de serem carregadas. Nada foi salvo: leia o grupo novamente, revise e tente novamente.",
+				StatusCode: http.StatusConflict,
+			},
+		}
+		out := serveRefusal(t,
+			admingrouphandlers.HandleSettingsPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, nil, "https://console.example"),
+			"/admin/groups/4/settings",
+			url.Values{"groupIdentifier": {"stale-draft"}, "description": {"Stale draft"}, "expectedSettings": {expectedSales}},
+			handlertest.WithPathValue("groupId", "4"))
+
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="group-error">`)
+		assert.Contains(t, out, `As configurações deste grupo mudaram depois de serem carregadas.`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedSettings" value="`+expectedFresh+`">`)
+		assert.Contains(t, out, `value="revenue"`)
+		assert.NotContains(t, out, `stale-draft`)
+		assert.NotContains(t, out, `Stale draft`)
+		assert.NotContains(t, out, `notice-positive`)
+		assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]*>\nRevenue\nTeam</textarea>`, out)
+	})
+
+	t.Run("409 CONCURRENT_UPDATE with lost edit permission renders read-only panel and alert without form", func(t *testing.T) {
+		fresh := &api.GroupResponse{ID: 4, GroupIdentifier: "admins-only", Description: "Restricted"}
+		readOnly := api.GroupCallerCanResponse{Change: false}
+		apiClient := &groupSettingsRefusalAPI{
+			stored:    sales,
+			reload:    fresh,
+			reloadCan: &readOnly,
+			err: &apiclient.APIError{
+				Code:       "CONCURRENT_UPDATE",
+				Message:    "As configurações deste grupo mudaram depois de serem carregadas.",
+				StatusCode: http.StatusConflict,
+			},
+		}
+		out := serveRefusal(t,
+			admingrouphandlers.HandleSettingsPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, nil, "https://console.example"),
+			"/admin/groups/4/settings",
+			url.Values{"groupIdentifier": {"stale-draft"}, "description": {"Stale draft"}, "expectedSettings": {expectedSales}},
+			handlertest.WithPathValue("groupId", "4"))
+
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="group-error">`)
+		assert.Contains(t, out, `As configurações deste grupo mudaram depois de serem carregadas.`)
+		assert.Contains(t, out, `admins-only`)
+		assert.NotContains(t, out, `name="expectedSettings"`)
+		assert.NotContains(t, out, `<form`)
+		assert.NotContains(t, out, `stale-draft`)
+	})
+
+	t.Run("malformed expectedSettings refuses locally without calling UpdateGroup and renders fresh baseline", func(t *testing.T) {
+		apiClient := &groupSettingsRefusalAPI{stored: sales}
+		out := serveRefusal(t,
+			admingrouphandlers.HandleSettingsPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, nil, "https://console.example"),
+			"/admin/groups/4/settings",
+			url.Values{"groupIdentifier": {"stale-draft"}, "description": {"Stale draft"}, "expectedSettings": {"not-valid-base64!"}},
+			handlertest.WithPathValue("groupId", "4"))
+
+		assert.Zero(t, apiClient.updateCalls)
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="group-error">`)
+		assert.Contains(t, out, `Esta página está desatualizada ou incompleta.`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedSettings" value="`+expectedSales+`">`)
+		assert.NotContains(t, out, `stale-draft`)
+		assert.NotContains(t, out, `Stale draft`)
 	})
 }
 
@@ -491,14 +595,14 @@ func TestRender_AdminGroupSettings_MultilineDescription(t *testing.T) {
 			{"leading blank line", "\nSales\nSupport"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				apiClient := &groupSettingsRefusalAPI{
-					stored: &api.GroupResponse{ID: 4, GroupIdentifier: "sales", Description: tc.storedDesc},
-				}
+				stored := &api.GroupResponse{ID: 4, GroupIdentifier: "sales", Description: tc.storedDesc}
+				apiClient := &groupSettingsRefusalAPI{stored: stored}
 				out := servePage(t,
 					admingrouphandlers.HandleSettingsGet(renderer, store, apiClient),
 					http.MethodGet, "/admin/groups/4/settings",
 					handlertest.WithPathValue("groupId", "4"),
 				)
+				assert.Contains(t, out, `<input type="hidden" name="expectedSettings" value="`+encodedExpectedGroupSettings(t, stored)+`">`)
 				assert.Contains(t, out, `<label class="field-label" for="description">`)
 				assert.Contains(t, out, `id="descriptionHint"`)
 				assert.Equal(t, 1, strings.Count(out, `id="description"`))
@@ -511,8 +615,9 @@ func TestRender_AdminGroupSettings_MultilineDescription(t *testing.T) {
 	t.Run("over-limit refusal normalizes sent and rendered draft to LF", func(t *testing.T) {
 		overLimitCRLF := strings.Repeat("a", 99) + "\r\nb"
 		overLimitLF := strings.Repeat("a", 99) + "\nb"
+		stored := &api.GroupResponse{ID: 4, GroupIdentifier: "sales", Description: "Sales\nSupport"}
 		apiClient := &groupSettingsRefusalAPI{
-			stored: &api.GroupResponse{ID: 4, GroupIdentifier: "sales", Description: "Sales\nSupport"},
+			stored: stored,
 			err: &apiclient.APIError{
 				Code: i18n.ErrCodeGroupDescriptionTooLong, Message: "The description cannot exceed a maximum length of 100 characters.", StatusCode: http.StatusBadRequest,
 			},
@@ -520,7 +625,7 @@ func TestRender_AdminGroupSettings_MultilineDescription(t *testing.T) {
 		out := serveRefusal(t,
 			admingrouphandlers.HandleSettingsPost(renderer, nil, apiClient, nil, "https://console.example"),
 			"/admin/groups/4/settings",
-			url.Values{"groupIdentifier": {"sales"}, "description": {overLimitCRLF}},
+			url.Values{"groupIdentifier": {"sales"}, "description": {overLimitCRLF}, "expectedSettings": {encodedExpectedGroupSettings(t, stored)}},
 			handlertest.WithPathValue("groupId", "4"),
 		)
 		require.NotNil(t, apiClient.gotReq)

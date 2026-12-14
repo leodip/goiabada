@@ -124,12 +124,23 @@ Preserve the row locks that make security decisions atomic:
   profile, address, phone and email verification code issuance, every caller (including
   `authserver:manage`) takes `AcquireManagePermissionRow` then `GetUserByIDForUpdate` on every
   attempt, skipping only the target-policy reads for `authserver:manage`; for a user's attributes
-  (create, update and delete), profile picture upload and removal, a group's details (identifier,
-  description and token switches) and a group's attributes (create, update and delete), every
-  caller (including `authserver:manage`) takes `AcquireManagePermissionRow` first with no extra
-  parent-row lock, checks user or group holdings by the owning target's ID on child-addressed
-  attribute updates and deletes, decides picture creation or replacement on the same transaction,
-  and skips target-policy reads for `authserver:manage` (#1135 decisions 2 and 3). For a client's
+  (create, update and delete), profile picture upload and removal and a group's attributes (create,
+  update and delete), every caller (including `authserver:manage`) takes
+  `AcquireManagePermissionRow` first with no extra parent-row lock, checks user or group holdings
+  by the owning target's ID on child-addressed attribute updates and deletes, decides picture
+  creation or replacement on the same transaction, and skips target-policy reads for
+  `authserver:manage` (#1135 decisions 2 and 3). For a group's details
+  (`PUT /api/v1/admin/groups/{id}`), every caller (including `authserver:manage`) takes
+  `AcquireManagePermissionRow` first on every attempt, reloads the group with `GetGroupByID` on the
+  transaction (returning `404 NOT_FOUND` without audit if it disappeared), re-checks the group
+  target ceiling for callers below `authserver:manage` ahead of disclosing conflicts while
+  `authserver:manage` skips target-policy reads, compares all four `expectedSettings` fields
+  (`groupIdentifier`, `description`, `includeInIdToken`, `includeInAccessToken`) byte-for-byte
+  against the locked row (answering `409 CONCURRENT_UPDATE` without leaking current values or
+  writing anything on mismatch), checks `GetGroupByGroupIdentifier` on the transaction before
+  `UpdateGroup` (mapping `data.ErrUniqueViolation` to `400 handler.group.identifier_in_use`), and
+  rebuilds the update onto the freshly locked row on every retry (`group_settings_overlap_test.go`,
+  #1135 decisions 2 and 3, #1202 decision 6). For a client's
   settings (`PUT /api/v1/admin/clients/{id}`) and token settings
   (`PUT /api/v1/admin/clients/{id}/tokens`), every caller (including `authserver:manage`) takes
   `AcquireManagePermissionRow` first and `AcquireClientRow` second on every attempt inside the

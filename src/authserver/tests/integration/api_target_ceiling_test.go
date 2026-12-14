@@ -405,8 +405,22 @@ var groupTargetCeilingWrites = []targetCeilingWrite{
 		name: "PUT groups", method: http.MethodPut, route: "/api/v1/admin/groups/{id}", kind: "group",
 		prepare: func(t *testing.T, f *targetFixture) { f.before = "renamed-" + strings.ToLower(fake.LetterN(10)) },
 		send: func(t *testing.T, token string, f *targetFixture) (*http.Response, string) {
+			current, err := database.GetGroupByID(context.Background(), nil, f.groupID)
+			require.NoError(t, err)
+			require.NotNil(t, current)
 			return sendAdmin(t, token, http.MethodPut, fmt.Sprintf("/api/v1/admin/groups/%d", f.groupID),
-				map[string]any{"groupIdentifier": f.before, "description": "Renamed"})
+				map[string]any{
+					"groupIdentifier":      f.before,
+					"description":          "Renamed",
+					"includeInIdToken":     current.IncludeInIDToken,
+					"includeInAccessToken": current.IncludeInAccessToken,
+					"expectedSettings": map[string]any{
+						"groupIdentifier":      current.GroupIdentifier,
+						"description":          current.Description,
+						"includeInIdToken":     current.IncludeInIDToken,
+						"includeInAccessToken": current.IncludeInAccessToken,
+					},
+				})
 		},
 		changed: func(t *testing.T, f *targetFixture) bool {
 			group, err := database.GetGroupByID(context.Background(), nil, f.groupID)

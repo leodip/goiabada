@@ -50,8 +50,8 @@ func TestGroupRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			if expect != nil {
 				expect(database)
 			}
-			r := httptest.NewRequest(http.MethodPut, "/api/v1/admin/groups/5", strings.NewReader(body))
-			r = inRequestLanguage(withPathValue(r, "id", "5"), acceptLanguage)
+			r := targetRequest(http.MethodPut, "/api/v1/admin/groups/5", body, manageScope, map[string]string{"id": "5"})
+			r = inRequestLanguage(r, acceptLanguage)
 			rr := httptest.NewRecorder()
 			HandleGroupUpdatePut(database, inputvalidation.NewIdentifierValidator(), handlersmocks.NewAuditLogger(t)).ServeHTTP(rr, r)
 			return rr
@@ -62,6 +62,18 @@ func TestGroupRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			database.On("GetGroupByGroupIdentifier", mock.Anything, (*sql.Tx)(nil), identifier).Return(holder, nil).Once()
 		}
 	}
+	txUpdateExpect := func(locked *record.Group, lookupIdentifier string, holder *record.Group) func(database *datamocks.Database) {
+		return func(database *datamocks.Database) {
+			tx := &sql.Tx{}
+			datamocks.ExpectRunInTransaction(database, tx)
+			expectAdministratorsLock(database, tx)
+			database.On("GetGroupByID", mock.Anything, tx, int64(5)).Return(locked, nil).Once()
+			if lookupIdentifier != "" {
+				database.On("GetGroupByGroupIdentifier", mock.Anything, tx, lookupIdentifier).Return(holder, nil).Once()
+			}
+		}
+	}
+	expectedStored := `"expectedSettings":{"groupIdentifier":"a-group","description":"A group","includeInIdToken":false,"includeInAccessToken":false}`
 	longDescription := strings.Repeat("a", 101)
 
 	assertRefusalLanguages(t, []refusalCase{
@@ -91,7 +103,7 @@ func TestGroupRefusals_AreInTheRequestsLanguage(t *testing.T) {
 		},
 		{
 			name:       "update with no identifier",
-			serve:      update(`{"groupIdentifier":"","description":"d"}`, nil),
+			serve:      update(`{"groupIdentifier":"","description":"d",`+expectedStored+`}`, nil),
 			status:     http.StatusBadRequest,
 			code:       "handler.group.identifier_required",
 			english:    "Group identifier is required",
@@ -99,7 +111,7 @@ func TestGroupRefusals_AreInTheRequestsLanguage(t *testing.T) {
 		},
 		{
 			name:       "update with a description past the bound",
-			serve:      update(`{"groupIdentifier":"a-group","description":"`+longDescription+`"}`, nil),
+			serve:      update(`{"groupIdentifier":"a-group","description":"`+longDescription+`",`+expectedStored+`}`, nil),
 			status:     http.StatusBadRequest,
 			code:       "handler.group.description_too_long",
 			english:    "The description cannot exceed a maximum length of 100 characters",
@@ -107,12 +119,21 @@ func TestGroupRefusals_AreInTheRequestsLanguage(t *testing.T) {
 		},
 		{
 			name: "update onto another group's identifier",
-			serve: update(`{"groupIdentifier":"other-group","description":"d"}`,
-				identifierHeldBy("other-group", &record.Group{ID: 6, GroupIdentifier: "other-group"})),
+			serve: update(`{"groupIdentifier":"other-group","description":"d",`+expectedStored+`}`,
+				txUpdateExpect(stored(), "other-group", &record.Group{ID: 6, GroupIdentifier: "other-group"})),
 			status:     http.StatusBadRequest,
 			code:       "handler.group.identifier_in_use",
 			english:    "The group identifier is already in use",
 			portuguese: "O identificador do grupo já está em uso",
+		},
+		{
+			name: "update against changed group settings",
+			serve: update(`{"groupIdentifier":"a-group","description":"d",`+expectedStored+`}`,
+				txUpdateExpect(&record.Group{ID: 5, GroupIdentifier: "a-group", Description: "Changed"}, "", nil)),
+			status:     http.StatusConflict,
+			code:       "CONCURRENT_UPDATE",
+			english:    "This group's settings changed after they were loaded. Nothing was saved: read the group again, review it and try again.",
+			portuguese: "As configurações deste grupo mudaram depois de serem carregadas. Nada foi salvo: leia o grupo novamente, revise e tente novamente.",
 		},
 	})
 }
