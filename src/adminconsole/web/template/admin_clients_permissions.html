@@ -175,6 +175,7 @@
       <button id="btnSave" class="button button-primary" type="submit">{{ T $.ctx "adminconsole.admin_clients.save_button" }}</button>
     </div>
   </form>
+  {{ if $canChoose }}<script type="application/json" id="builtInPermissionHelp">{{ BuiltInPermissionHelpData $.ctx }}</script>{{ end }}
 
   {{ template "modal_dialog" (args "confirmSave" "confirm_change" $.ctx (T $.ctx "adminconsole.admin_clients.save_button") (T $.ctx "adminconsole.admin_clients.modal.save_title")) }}
   {{ else }}

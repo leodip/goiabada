@@ -546,4 +546,5 @@ func TestRender_AdminGroupsPermissions_ErrorUnderControlRowBeforeHelp(t *testing
 	assert.Regexp(t, `<button class="button" type="button" id="grantPermissionBtn"[^>]*>[^<]*</button>\s*</div>\s*<p class="field-error" id="permissionsSelect-error" data-permission-error hidden></p>\s*<p class="field-hint" id="permissionsSelect-description" data-choice-description-for="permissionsSelect" aria-live="polite"></p>\s*</div>`, out)
 	assert.NotContains(t, out, `field-error -mt-3`)
 	require.Contains(t, out, `id="permissionsSelect-error"`)
+	assertBuiltInPermissionHelpBlock(t, out, "pt-BR")
 }

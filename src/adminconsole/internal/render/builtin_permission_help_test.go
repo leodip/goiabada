@@ -47,10 +47,16 @@ func TestBuiltInPermissionHelp_CoversEveryBuiltInIdentifierInEveryCatalog(t *tes
 				assert.NotEqualf(t, enLabel, label, "%s: help label fell back to English", tag)
 			}
 
+			picker := BuiltInPermissionHelpData(ctx)
+			assert.Equal(t, builtin.AuthServerResourceIdentifier, picker.Resource)
+			assert.Equal(t, label, picker.Label)
+			assert.Len(t, picker.Permissions, len(identifiers))
+
 			for _, id := range identifiers {
 				help := BuiltInPermissionHelp(ctx, builtin.AuthServerResourceIdentifier, id)
 				assert.NotEmptyf(t, help, "%s: missing help for authserver:%s", tag, id)
 				assert.Falsef(t, strings.HasPrefix(help, "adminconsole."), "%s: raw key leaked for authserver:%s: %q", tag, id, help)
+				assert.Equalf(t, help, picker.Permissions[id], "%s: picker data mismatch for authserver:%s", tag, id)
 				if tag != "en" {
 					assert.NotEqualf(t, enHelp[id], help, "%s: help for authserver:%s fell back to English", tag, id)
 				}
@@ -95,4 +101,12 @@ func TestBuiltInPermissionHelp_ExactPairRuleRejectsNonBuiltIns(t *testing.T) {
 	fn, ok := templateFuncMap["BuiltInPermissionHelp"].(func(context.Context, string, string) string)
 	require.True(t, ok, `templateFuncMap["BuiltInPermissionHelp"] must be func(context.Context, string, string) string`)
 	assert.Equal(t, adminReadHelp, fn(enCtx, builtin.AuthServerResourceIdentifier, builtin.AdminReadPermissionIdentifier))
+
+	dataFn, ok := templateFuncMap["BuiltInPermissionHelpData"].(func(context.Context) BuiltInPermissionHelpPicker)
+	require.True(t, ok, `templateFuncMap["BuiltInPermissionHelpData"] must be func(context.Context) BuiltInPermissionHelpPicker`)
+	pickerData := dataFn(enCtx)
+	assert.Equal(t, builtin.AuthServerResourceIdentifier, pickerData.Resource)
+	assert.Equal(t, "What this permission allows", pickerData.Label)
+	assert.Len(t, pickerData.Permissions, len(builtin.AuthServerPermissionIdentifiers()))
+	assert.Equal(t, adminReadHelp, pickerData.Permissions[builtin.AdminReadPermissionIdentifier])
 }

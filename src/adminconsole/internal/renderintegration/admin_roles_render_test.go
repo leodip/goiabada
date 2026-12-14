@@ -1058,6 +1058,9 @@ func TestRender_AdminRolePermissions_TabDrawsPickersNoticesAndScript(t *testing.
 	assert.Contains(t, out, `<tr data-id="3" data-scope="orders-api:read">`)
 	assert.Contains(t, out, `<tr data-id="4" data-scope="orders-api:write">`)
 	assert.Contains(t, out, `src="/static/pages/permission-list.js`)
+	assert.Regexp(t, `<select class="control" id="permissionsSelect" disabled data-permission-select aria-describedby="permissionsSelect-error permissionsSelect-description">`, out)
+	assert.Regexp(t, `<button class="button" type="button" id="grantPermissionBtn"[^>]*>[^<]*</button>\s*</div>\s*<p class="field-error" id="permissionsSelect-error" data-permission-error hidden></p>\s*<p class="field-hint" id="permissionsSelect-description" data-choice-description-for="permissionsSelect" aria-live="polite"></p>\s*</div>`, out)
+	assertBuiltInPermissionHelpBlock(t, out, "en")
 	assertListScriptSendsTheLoadedList(t, "pages/permission-list.js", "loadedIds", "grantedIds()")
 }
 

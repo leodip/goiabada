@@ -333,6 +333,7 @@ func TestRender_AdminClientsPermissions_ErrorDirectlyUnderControlBeforeHint(t *t
 	assert.Regexp(t, `<select class="control" id="permissionsSelect" disabled data-permission-select aria-describedby="permissionsSelect-error permissionsSelect-description">`, out)
 	assert.Regexp(t, `<button class="button" type="button" id="grantPermissionBtn"[^>]*>[^<]*</button>\s*</div>\s*<p class="field-error" id="permissionsSelect-error" data-permission-error hidden></p>\s*<p class="field-hint" id="permissionsSelect-description" data-choice-description-for="permissionsSelect" aria-live="polite"></p>\s*</div>`, out)
 	assert.NotContains(t, out, `class="field-error -mt-3"`, "the error sits inside the Permission field, not outside the grid")
+	assertBuiltInPermissionHelpBlock(t, out, "pt-BR")
 
 	script, err := fs.ReadFile(web.StaticFS(), "pages/permission-list.js")
 	require.NoError(t, err)

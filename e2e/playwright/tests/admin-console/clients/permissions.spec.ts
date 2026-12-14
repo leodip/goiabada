@@ -59,7 +59,20 @@ test("a chosen resource's and permission's descriptions show whole beneath their
   const option = permissions.locator('option[data-permission-identifier="manage-account"]');
   await expect(option).toHaveText(/^manage-account – View and update user account data .*…$/);
   await permissions.selectOption((await option.getAttribute("value"))!);
-  await expect(page.locator("#permissionsSelect-description")).toHaveText("View and update user account data for the current user");
+  const descriptionHint = page.locator("#permissionsSelect-description");
+  await expect(descriptionHint.locator("[data-choice-description]")).toHaveText(
+    "View and update user account data for the current user",
+  );
+  await expect(descriptionHint.locator("[data-builtin-permission-help-label]")).toHaveText(
+    "What this permission allows",
+  );
+  await expect(descriptionHint.locator("[data-builtin-permission-help-text]")).toHaveText(
+    "Lets a user view and update their own account, sessions, remembered browsers and consents. It is not an administrative permission and does not open the Admin API.",
+  );
+  await expect(permissions).toHaveAttribute(
+    "aria-describedby",
+    "permissionsSelect-error permissionsSelect-description",
+  );
 });
 
 test("Grant with no permission chosen is refused at the permission field", async ({ page, clients }) => {

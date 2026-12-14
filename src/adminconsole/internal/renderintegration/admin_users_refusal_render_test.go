@@ -719,5 +719,6 @@ func TestRender_AdminUserPickers_ErrorDirectlyUnderControlBeforeHelp(t *testing.
 		assert.Contains(t, out, `id="permissionsSelect" disabled data-permission-select aria-describedby="permissionsSelect-error permissionsSelect-description"`)
 		assert.Regexp(t, `<button [^>]*id="grantPermissionBtn"[^>]*>[^<]*</button>\s*</div>\s*<p class="field-error" id="permissionsSelect-error" data-permission-error hidden></p>\s*<p class="field-hint" id="permissionsSelect-description"`, out)
 		assert.NotContains(t, out, `-mt-3`)
+		assertBuiltInPermissionHelpBlock(t, out, "pt-BR")
 	})
 }

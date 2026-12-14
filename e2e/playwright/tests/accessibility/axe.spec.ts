@@ -870,6 +870,21 @@ test("the clients' pages", async ({ page, clients, groups, resources, roles }) =
     at(page, "the permissions of a client without the client credentials flow", tab("permissions")),
     at(page, "a client's permissions, none yet", clientUrl(machine.id, "permissions")),
     refused(page, "a client's permissions, Grant with nothing chosen", "permissionsSelect", () => page.locator("#grantPermissionBtn").click()),
+    {
+      name: "a client's permissions, a built-in permission selected",
+      reach: async () => {
+        await page.goto(clientUrl(machine.id, "permissions"));
+        const resources = page.locator("#resourcesSelect");
+        const loaded = page.waitForResponse((r) => r.url().includes("/admin/get-permissions"));
+        await resources.selectOption((await resources.locator('option[data-resource-identifier="authserver"]').getAttribute("value"))!);
+        await loaded;
+        const permissions = page.locator("#permissionsSelect");
+        await permissions.selectOption((await permissions.locator('option[data-permission-identifier="admin-read"]').getAttribute("value"))!);
+        await expect(page.locator("#permissionsSelect-description [data-choice-description]")).toBeVisible();
+        await expect(page.locator("#permissionsSelect-description [data-builtin-permission-help-label]")).toHaveText("What this permission allows");
+        await expect(page.locator("#permissionsSelect-description [data-builtin-permission-help-text]")).toBeVisible();
+      },
+    },
     saved(page, "a client's permissions saved", async () => {
       await page.goto(clientUrl(machine.id, "permissions"));
       await addPermissionRow(page, resource.identifier, "read");

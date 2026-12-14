@@ -360,12 +360,14 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 		assert.Contains(t, blocked, manageOnlySentence)
 		assert.NotContains(t, blocked, `id="btnSave"`)
 		assert.NotContains(t, blocked, `id="resourcesSelect"`)
+		assert.NotContains(t, blocked, `id="builtInPermissionHelp"`)
 		assert.NotContains(t, blocked, `Save opens a confirmation page`)
 
 		reader := renderPageWithScope(t, renderer, "/admin/roles/4/permissions", "/layouts/menu_layout.html", "/admin_roles_permissions.html",
 			bind(true), nil, "openid authserver:read-users", "en", settings)
 		assert.NotContains(t, reader, `id="btnSave"`)
 		assert.NotContains(t, reader, `id="resourcesSelect"`)
+		assert.NotContains(t, reader, `id="builtInPermissionHelp"`)
 		assert.NotContains(t, reader, `data-list-remove`)
 		assert.NotContains(t, reader, manageOnlySentence)
 		assert.NotContains(t, reader, `Save opens a confirmation page`)

@@ -296,6 +296,10 @@ var templateFuncMap = template.FuncMap{
 	// BuiltInPermissionHelp returns the localized explanation for an exact built-in authserver
 	// permission pair, or "" for any other resource or permission (#1192 decision 1).
 	"BuiltInPermissionHelp": BuiltInPermissionHelp,
+	// BuiltInPermissionHelpData returns the local presentation data (exact resource identifier,
+	// localized label, and exact built-in permission explanations) embedded in the four editable
+	// permission picker pages so permission-list.js shares the same exact-pair rule (#1192).
+	"BuiltInPermissionHelpData": BuiltInPermissionHelpData,
 
 	// SessionDevice formats a session's stored device fields with localized categories and
 	// unknown fallbacks for the Account, Users and Clients sessions pages (#1048, #1170).
