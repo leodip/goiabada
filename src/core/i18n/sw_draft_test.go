@@ -3,6 +3,7 @@ package i18n
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -396,6 +397,150 @@ func TestSwDraft_Batch3PublicAndAccount(t *testing.T) {
 				assert.Falsef(t, strings.HasSuffix(stem, " ") || strings.HasSuffix(stem, "\u00a0"),
 					"%q = %q should not put a space before its colon", k, v)
 			}
+		}
+	})
+}
+
+var swEnglishStandaloneToken = regexp.MustCompile(`(?i)\btokens?\b`)
+
+// swStandaloneEnglishTokenError reports a standalone English "token"/"tokens" outside placeholders,
+// URL paths, authserver:* scopes, code literals and Tier 1 phrases (since Swahili uses "tokeni",
+// which the broad tier2LatinToken regex would also match).
+func swStandaloneEnglishTokenError(key, value string) string {
+	if key == "adminconsole.admin_clients.tokens.dpop_required_implicit" {
+		return ""
+	}
+	cleaned := catalogPlaceholder.ReplaceAllString(value, " ")
+	cleaned = urlPaths.ReplaceAllString(cleaned, " ")
+	cleaned = authServerScope.ReplaceAllString(cleaned, " ")
+	cleaned = tier2CodeLiterals.ReplaceAllString(cleaned, " ")
+	cleaned = tier2Tier1Phrases.ReplaceAllString(cleaned, " ")
+	if m := swEnglishStandaloneToken.FindStringSubmatch(cleaned); m != nil {
+		return m[0]
+	}
+	return ""
+}
+
+// TestSwDraft_Batch4ConsoleClientsEmail checks slice 4's catalog draft against English, Tier 1/2/3
+// terminology, password-toggle Label-in-Name rules, Batch 3 menu alignment and colon typography.
+func TestSwDraft_Batch4ConsoleClientsEmail(t *testing.T) {
+	allowedIdentical := map[string]bool{
+		"adminconsole.admin_menu.settings_turnstile":                    true,
+		"adminconsole.welcome.api_card_title":                           true,
+		"adminconsole.client_tabs.redirect_uris":                        true,
+		"adminconsole.client_tabs.backchannel_logout":                   true,
+		"adminconsole.admin_clients.new.toggle.auth_code":               true,
+		"adminconsole.admin_clients.new.toggle.client_creds":            true,
+		"adminconsole.admin_clients.delete.flows_both":                  true,
+		"adminconsole.admin_clients.delete.flows_authcode":              true,
+		"adminconsole.admin_clients.delete.flows_clientcreds":           true,
+		"adminconsole.admin_clients.authentication.field.client_secret": true,
+		"adminconsole.admin_clients.redirect_uris.field.uri":            true,
+		"adminconsole.admin_clients.redirect_uris.col_authorized":       true,
+		"adminconsole.admin_clients.backchannel_logout.field.uri":       true,
+		"adminconsole.admin_clients.oauth2_flows.auth_code_label":       true,
+		"adminconsole.admin_clients.oauth2_flows.pkce_question":         true,
+		"adminconsole.admin_clients.oauth2_flows.client_creds_label":    true,
+		"adminconsole.admin_clients.oauth2_flows.implicit_label":        true,
+		"adminconsole.admin_clients.oauth2_flows.ropc_label":            true,
+	}
+
+	sw := checkSwDraftBatch(t, "batch4_console_clients_email.toml", swDraftBatch4Prefixes, allowedIdentical)
+
+	t.Run("standalone token uses Swahili tokeni", func(t *testing.T) {
+		for k, v := range sw {
+			if bad := swStandaloneEnglishTokenError(k, v); bad != "" {
+				assert.Emptyf(t, bad, "batch4_console_clients_email.toml: %q writes standalone English %q instead of Swahili tokeni (%q)", k, bad, v)
+			}
+		}
+	})
+
+	t.Run("password toggle accessible names contain visible word", func(t *testing.T) {
+		b3 := loadSwDraftBatch(t, "batch3_public_account.toml")
+		assert.Equal(t, b3["common.password_toggle.show"], sw["adminconsole.password_toggle.show"])
+		assert.Equal(t, b3["common.password_toggle.hide"], sw["adminconsole.password_toggle.hide"])
+		assert.Equal(t, b3["common.password_toggle.shown"], sw["adminconsole.password_toggle.shown"])
+		assert.Equal(t, b3["common.password_toggle.hidden"], sw["adminconsole.password_toggle.hidden"])
+
+		checked := 0
+		for key, value := range sw {
+			m := passwordToggleName.FindStringSubmatch(key)
+			if m == nil {
+				continue
+			}
+			wordKey, ok := passwordToggleVisibleWord[key]
+			if !ok {
+				wordKey = m[1] + ".password_toggle." + m[2]
+			}
+			word, ok := sw[wordKey]
+			if !assert.Truef(t, ok, "%q has no visible word %q", key, wordKey) {
+				continue
+			}
+			checked++
+			assert.Containsf(t, strings.ToLower(value), strings.ToLower(word),
+				"the name %q (%s) does not contain its visible word %q (%s)", value, key, word, wordKey)
+		}
+		assert.Equal(t, 12, checked, "expected 6 console show/hide pairs (12 accessible names)")
+	})
+
+	t.Run("shared vocabulary anchors and distinct introspection vs audit log", func(t *testing.T) {
+		assert.Equal(t, "Wateja", sw["adminconsole.admin_menu.clients"])
+		assert.Equal(t, "Tokeni", sw["adminconsole.admin_menu.settings_tokens"])
+		assert.Equal(t, "Tokeni", sw["adminconsole.client_tabs.tokens"])
+		assert.Equal(t, "Ukaguzi wa tokeni", sw["adminconsole.client_tabs.introspection"])
+		assert.Equal(t, "Asili za wavuti", sw["adminconsole.client_tabs.web_origins"])
+		assert.Equal(t, "Kumbukumbu ya ukaguzi", sw["adminconsole.admin_menu.audit_log_viewer"])
+		assert.Equal(t, "Uandikaji wa kumbukumbu ya ukaguzi", sw["adminconsole.admin_menu.audit_log_settings"])
+		assert.NotEqual(t, sw["adminconsole.client_tabs.introspection"], sw["adminconsole.admin_menu.audit_log_viewer"])
+		assert.Equal(t, "Dashibodi ya usimamizi", sw["adminconsole.welcome.subtitle"])
+		assert.Equal(t, "Violezo vya barua pepe", sw["adminconsole.email_tabs.templates"])
+		assert.Equal(t, "Mada", sw["adminconsole.email_templates.editor.field_subject"])
+		assert.Equal(t, "Mada", sw["adminconsole.email_templates.editor.preview_subject"])
+		assert.Equal(t, "Ondoka", sw["adminconsole.menu.logout"])
+		assert.Equal(t, "Ondoka", sw["adminconsole.welcome.logout_label"])
+		assert.Equal(t, "OpenID Connect Discovery", sw["adminconsole.welcome.discovery_card_title"])
+	})
+
+	t.Run("account menu aligns with Batch 3 account pages", func(t *testing.T) {
+		b3 := loadSwDraftBatch(t, "batch3_public_account.toml")
+		pairs := map[string]string{
+			"adminconsole.account_menu.profile":            "adminconsole.account.profile.page_title",
+			"adminconsole.account_menu.picture":            "adminconsole.account.picture.page_title",
+			"adminconsole.account_menu.email":              "adminconsole.account.email.page_title",
+			"adminconsole.account_menu.email_verification": "adminconsole.account.email_verification.page_title",
+			"adminconsole.account_menu.phone":              "adminconsole.account.phone.page_title",
+			"adminconsole.account_menu.address":            "adminconsole.account.address.page_title",
+			"adminconsole.account_menu.change_password":    "adminconsole.account.change_password.page_title",
+			"adminconsole.account_menu.otp":                "adminconsole.account.otp.page_title",
+			"adminconsole.account_menu.applications":       "adminconsole.account.applications.page_title",
+			"adminconsole.account_menu.sessions":           "adminconsole.account.sessions.page_title",
+			"adminconsole.account_menu.legal_documents":    "adminconsole.account.legal_documents.page_title",
+		}
+		for menuKey, pageKey := range pairs {
+			assert.Equal(t, b3[pageKey], sw[menuKey], "menu %s should match page %s", menuKey, pageKey)
+		}
+	})
+
+	t.Run("colon typography matches English endings with no preceding space", func(t *testing.T) {
+		enSub := swDraftEnglishSubset(t, swDraftBatch4Prefixes)
+		for k, enVal := range enSub {
+			got := sw[k]
+			if strings.HasSuffix(enVal, ":") {
+				assert.Truef(t, strings.HasSuffix(got, ":"), "%q = %q should end with ':' like English %q", k, got, enVal)
+			}
+			if strings.HasSuffix(got, ":") {
+				stem := strings.TrimSuffix(got, ":")
+				assert.Falsef(t, strings.HasSuffix(stem, " ") || strings.HasSuffix(stem, "\u00a0"),
+					"%q = %q should not put a space before its colon", k, got)
+			}
+		}
+	})
+
+	t.Run("batches 3 and 4 are disjoint", func(t *testing.T) {
+		b3 := loadSwDraftBatch(t, "batch3_public_account.toml")
+		for k := range sw {
+			_, dup := b3[k]
+			assert.Falsef(t, dup, "key %q appears in both batch 3 and batch 4", k)
 		}
 	})
 }

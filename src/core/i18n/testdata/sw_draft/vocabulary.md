@@ -89,6 +89,14 @@ protocol nouns and verbatim literals (`authorization code flow`, `Authorization 
 | Consent | `idhini` |
 | Public / Confidential | `wa umma` / `wa siri` (standalone: `Umma` / `Siri`) |
 | Administrator | `msimamizi` / `wasimamizi` |
+| OAuth2 flows (tab/heading) | `Mitiririko ya OAuth2` (individual flow names stay Tier 1 English) |
+| Sign-out redirect URI(s) | `Redirect URI ya kuondoka` / `Redirect URIs za kuondoka` |
+| Default brand | `Chapa chaguo-msingi` |
+| Default ACR level / Level 1–3 | `Ngazi chaguo-msingi ya ACR` / `Ngazi ya 1`, `Ngazi ya 2`, `Ngazi ya 3` |
+| Role presets (User support / Access manager) | `Usaidizi wa watumiaji` / `Msimamizi wa ufikiaji` |
+| Applies to (legal documents tab/heading) | `Inatumika kwa` |
+| Rotate secrets guide | `Mwongozo wa kuzungusha siri` |
+| Self-registered client | `mteja aliyejisajili mwenyewe` (tag: `Alijisajili mwenyewe`) |
 
 ### Tier 4 — Surface A (Public / End-User & all 19 emails)
 
