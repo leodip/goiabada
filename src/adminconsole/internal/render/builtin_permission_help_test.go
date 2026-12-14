@@ -94,6 +94,25 @@ func TestBuiltInPermissionHelp_ExactPairRuleRejectsNonBuiltIns(t *testing.T) {
 	assert.Contains(t, strings.ToLower(adminReadHelp), "client secret")
 	assert.Contains(t, strings.ToLower(adminReadHelp), "no changes")
 
+	// manage-branding does not create/update/delete themes or assets: it manages brands, chooses a theme and uploads brand assets.
+	manageBrandingHelp := BuiltInPermissionHelp(enCtx, builtin.AuthServerResourceIdentifier, builtin.ManageBrandingPermissionIdentifier)
+	assert.Contains(t, strings.ToLower(manageBrandingHelp), "chooses a theme")
+	assert.Contains(t, strings.ToLower(manageBrandingHelp), "uploads brand assets")
+	assert.NotContains(t, strings.ToLower(manageBrandingHelp), "deletes brands, themes")
+
+	// manage-clients must qualify client secret access for clients that introspect authserver.
+	manageClientsHelp := BuiltInPermissionHelp(enCtx, builtin.AuthServerResourceIdentifier, builtin.ManageClientsPermissionIdentifier)
+	assert.Contains(t, strings.ToLower(manageClientsHelp), "client secret")
+	assert.Contains(t, strings.ToLower(manageClientsHelp), "authserver")
+
+	// manage-users and grant-permissions must qualify groups with client members with authserver:manage-clients,
+	// and grant-permissions must not imply group-to-group assignment.
+	manageUsersHelp := BuiltInPermissionHelp(enCtx, builtin.AuthServerResourceIdentifier, builtin.ManageUsersPermissionIdentifier)
+	assert.Contains(t, manageUsersHelp, "authserver:manage-clients")
+	grantPermsHelp := BuiltInPermissionHelp(enCtx, builtin.AuthServerResourceIdentifier, builtin.GrantPermissionsPermissionIdentifier)
+	assert.Contains(t, grantPermsHelp, "authserver:manage-clients")
+	assert.NotContains(t, strings.ToLower(grantPermsHelp), "permissions, groups and roles on users and groups")
+
 	// Non-administrative manage-account and console browser-sessions are both in the sole roster.
 	assert.NotEmpty(t, BuiltInPermissionHelp(enCtx, builtin.AuthServerResourceIdentifier, builtin.ManageAccountPermissionIdentifier))
 	assert.NotEmpty(t, BuiltInPermissionHelp(enCtx, builtin.AuthServerResourceIdentifier, builtin.BrowserSessionsPermissionIdentifier))

@@ -17,7 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const permissionListDraftRun = `"use strict";
+const permissionListHarnessJS = `"use strict";
 const vm = require("vm");
 let input = "";
 process.stdin.setEncoding("utf8");
@@ -39,173 +39,11 @@ process.stdin.on("end", function () {
     });
     return out;
   }
-  function make(tag, root) {
-    const el = {
-      tagName: tag.toUpperCase(), className: "", dir: "", hidden: false, value: "", disabled: false,
-      type: "", dataset: {}, attributes: {}, childNodes: [], parent: null, listeners: {},
-      selectedOptions: [], root: root
-    };
-    Object.defineProperty(el, "textContent", {
-      get: function () { return el.childNodes.map(function (n) { return n.tagName ? n.textContent : n.text; }).join(""); },
-      set: function (v) { el.childNodes = []; if (String(v) !== "") { el.childNodes.push({ text: String(v), parent: el }); } }
-    });
-    el.appendChild = function (child) {
-      if (typeof child === "string") { child = { text: child, parent: null }; }
-      child.parent = el;
-      el.childNodes.push(child);
-      return child;
-    };
-    el.append = function () { Array.prototype.forEach.call(arguments, function (c) { el.appendChild(c); }); };
-    el.replaceChildren = function () { el.childNodes = []; el.append.apply(null, arguments); };
-    el.remove = function () { if (el.parent) { el.parent.childNodes.splice(el.parent.childNodes.indexOf(el), 1); el.parent = null; } };
-    el.setAttribute = function (k, v) { el.attributes[k] = String(v); };
-    el.removeAttribute = function (k) { delete el.attributes[k]; };
-    el.addEventListener = function (type, fn) { (el.listeners[type] = el.listeners[type] || []).push(fn); };
-    el.fire = function (type, ev) {
-      (el.listeners[type] || []).forEach(function (fn) { fn(Object.assign({ target: el, preventDefault: function () {} }, ev)); });
-    };
-    el.focus = function () {};
-    el.closest = function (sel) { for (let e = el; e && e.tagName; e = e.parent) { if (matches(e, sel)) return e; } return null; };
-    el.querySelectorAll = function (sel) { return descendants(el).filter(function (e) { return matches(e, sel); }); };
-    el.querySelector = function (sel) {
-      const found = el.querySelectorAll(sel)[0];
-      if (found || !el.root) { return found || null; }
-      const made = make("div", false);
-      made.selector = sel;
-      const data = /^\[data-([a-z-]+)\]$/.exec(sel);
-      if (data) { made.dataset[camel(data[1])] = ""; }
-      el.appendChild(made);
-      return made;
-    };
-    return el;
-  }
-
-  const form = make("form", true);
-  form.id = "permissionListForm";
-  Object.assign(form.dataset, {
-    saveUrl: "/admin/roles/7/permissions",
-    listKey: "permissionIds",
-    expectedKey: "expectedPermissionIds",
-    scopesKey: "permissionScopes",
-    choosePermission: "Choose a permission",
-    unchosen: "Choose a permission to add.",
-    duplicate: "Already in list.",
-    added: "Added.",
-    removed: "Removed.",
-    removeLabel: "Remove"
-  });
-  const rows = make("tbody", false);
-  rows.selector = "[data-list-rows]";
-  const initialRow = make("tr", false);
-  initialRow.dataset.id = "10";
-  initialRow.dataset.scope = "orders-api:read";
-  rows.appendChild(initialRow);
-  form.appendChild(rows);
-
-  const permSelect = make("select", false);
-  permSelect.id = "permissionsSelect";
-  permSelect.selector = "[data-permission-select]";
-  permSelect.disabled = false;
-  permSelect.selectedOptions = [{
-    value: "11",
-    dataset: { resourceIdentifier: "orders-api", permissionIdentifier: "write", description: "Write orders" }
-  }];
-  form.appendChild(permSelect);
-
-  const byId = { permissionListForm: form, permissionListStatus: make("div", false), permissionsSelect: permSelect };
-  const requests = [];
-  const win = { addEventListener: function () {}, location: { href: "/admin/roles/7/permissions" } };
-
-  const ctx = {
-    Object: Object, Array: Array, String: String, Number: Number, JSON: JSON, URLSearchParams: URLSearchParams,
-    Option: function (text, value) { return { text: text, value: value, dataset: {} }; },
-    document: {
-      documentElement: { dir: "ltr" },
-      createElement: function (tag) { return make(tag, false); },
-      getElementById: function (id) { return byId[id] || null; }
-    },
-    window: win,
-    isolatedText: function (s) { return { text: String(s) }; },
-    isolateInSentence: function (s) { return String(s); },
-    confirmChanges: function (_f, fn) { fn(); },
-    sendAjaxRequest: function (opts) {
-      requests.push({ url: opts.url, method: opts.method, body: opts.bodyData ? JSON.parse(opts.bodyData) : null });
-      opts.callback({ Success: true, redirectUrl: "/admin/roles/7/permissions/confirm?draft=draft-xyz" });
-    }
-  };
-  vm.createContext(ctx);
-  vm.runInContext(request.script, ctx, { filename: "permission-list.js" });
-
-  form.querySelector("[data-permission-grant]").fire("click");
-  form.fire("submit");
-
-  process.stdout.write(JSON.stringify({ requests: requests, location: win.location.href }));
-});
-`
-
-func TestPermissionListJS_SendsScopesAndFollowsRedirectURL(t *testing.T) {
-	node, err := exec.LookPath("node")
-	require.NoError(t, err, "node is not on PATH")
-	src, err := fs.ReadFile(StaticFS(), "pages/permission-list.js")
-	require.NoError(t, err)
-
-	program := filepath.Join(t.TempDir(), "permission-list-draft.js")
-	require.NoError(t, os.WriteFile(program, []byte(permissionListDraftRun), 0o600))
-	payload, err := json.Marshal(map[string]string{"script": string(src)})
-	require.NoError(t, err)
-
-	cmd := exec.CommandContext(t.Context(), node, program)
-	cmd.Stdin = bytes.NewReader(payload)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	require.NoError(t, cmd.Run(), "running permission-list.js under Node: %s", strings.TrimSpace(stderr.String()))
-
-	var got struct {
-		Requests []struct {
-			URL    string         `json:"url"`
-			Method string         `json:"method"`
-			Body   map[string]any `json:"body"`
-		} `json:"requests"`
-		Location string `json:"location"`
-	}
-	require.NoError(t, json.Unmarshal(stdout.Bytes(), &got))
-
-	require.Len(t, got.Requests, 1)
-	assert.Equal(t, "/admin/roles/7/permissions", got.Requests[0].URL)
-	assert.Equal(t, "POST", got.Requests[0].Method)
-	assert.Equal(t, []any{float64(10), float64(11)}, got.Requests[0].Body["permissionIds"])
-	assert.Equal(t, []any{float64(10)}, got.Requests[0].Body["expectedPermissionIds"])
-	assert.Equal(t, map[string]any{"10": "orders-api:read", "11": "orders-api:write"}, got.Requests[0].Body["permissionScopes"])
-	assert.Equal(t, "/admin/roles/7/permissions/confirm?draft=draft-xyz", got.Location)
-}
-
-const permissionListHelpRun = `"use strict";
-const vm = require("vm");
-let input = "";
-process.stdin.setEncoding("utf8");
-process.stdin.on("data", function (chunk) { input += chunk; });
-process.stdin.on("end", function () {
-  const request = JSON.parse(input);
-  function camel(name) { return name.replace(/-([a-z])/g, function (_, ch) { return ch.toUpperCase(); }); }
-  function matches(e, sel) {
-    if (!e || !e.tagName) { return false; }
-    if (e.selector === sel) { return true; }
-    const data = /^\[data-([a-z-]+)\]$/.exec(sel);
-    if (data) { return camel(data[1]) in e.dataset; }
-    return /^[a-z]+$/.test(sel) && e.tagName === sel.toUpperCase();
-  }
-  function descendants(el) {
-    const out = [];
-    el.childNodes.forEach(function (child) {
-      if (child.tagName) { out.push(child); out.push.apply(out, descendants(child)); }
-    });
-    return out;
-  }
-  function make(tag, root) {
+  function make(tag) {
     const el = {
       tagName: tag.toUpperCase(), id: "", className: "", dir: "", hidden: false, disabled: false,
       type: "", dataset: {}, attributes: {}, childNodes: [], parent: null, listeners: {},
-      root: root, _value: ""
+      _value: ""
     };
     Object.defineProperty(el, "value", {
       get: function () { return el._value; },
@@ -266,7 +104,7 @@ process.stdin.on("end", function () {
     return el;
   }
   function makeOption(text, value, dataset) {
-    const o = make("option", false);
+    const o = make("option");
     o.text = String(text);
     o.textContent = String(text);
     o._value = String(value);
@@ -297,68 +135,72 @@ process.stdin.on("end", function () {
     };
   }
 
-  function runScenario(dir) {
-    const form = make("form", true);
+  function createEnv(opts) {
+    const form = make("form");
     form.id = "permissionListForm";
     Object.assign(form.dataset, {
       saveUrl: "/admin/roles/7/permissions",
       listKey: "permissionIds",
       expectedKey: "expectedPermissionIds",
       scopesKey: "permissionScopes",
-      choosePermission: "Escolher uma permissão",
-      unchosen: "Escolha uma permissão.",
-      duplicate: "Já está na lista.",
-      added: "Adicionada.",
-      removed: "Removida.",
-      removeLabel: "Remover"
+      choosePermission: opts.choosePermission,
+      unchosen: opts.unchosen,
+      duplicate: opts.duplicate,
+      added: opts.added,
+      removed: opts.removed,
+      removeLabel: opts.removeLabel
     });
 
-    const resourceSelect = make("select", false);
+    const resourceSelect = make("select");
     resourceSelect.id = "resourcesSelect";
     resourceSelect.dataset.resourceSelect = "";
-    resourceSelect.replaceChildren(
-      makeOption("Escolher um recurso", ""),
-      makeOption("authserver – Servidor de autenticação", "1", { resourceIdentifier: "authserver", description: "Authorization server (system-level)" }),
-      makeOption("orders-api – Orders API", "2", { resourceIdentifier: "orders-api", description: "Orders API" }),
-      makeOption("AuthServer – Wrong case", "3", { resourceIdentifier: "AuthServer", description: "Wrong case resource" })
-    );
-    const resourceHint = make("p", false);
+    if (opts.resourceOptions) {
+      resourceSelect.replaceChildren.apply(resourceSelect, opts.resourceOptions);
+    }
+    const resourceHint = make("p");
     resourceHint.id = "resourcesSelect-description";
     resourceHint.dataset.choiceDescriptionFor = "resourcesSelect";
 
-    const permSelect = make("select", false);
+    const permSelect = make("select");
     permSelect.id = "permissionsSelect";
     permSelect.dataset.permissionSelect = "";
-    permSelect.disabled = true;
-    permSelect.replaceChildren(makeOption("Escolher uma permissão", ""));
+    permSelect.disabled = Boolean(opts.permDisabled);
+    if (opts.permOptions) {
+      permSelect.replaceChildren.apply(permSelect, opts.permOptions);
+    }
+    if (opts.initialPermValue !== undefined) {
+      permSelect.value = opts.initialPermValue;
+    }
 
-    const permError = make("p", false);
+    const permError = make("p");
     permError.id = "permissionsSelect-error";
     permError.dataset.permissionError = "";
     permError.hidden = true;
 
-    const permHint = make("p", false);
+    const permHint = make("p");
     permHint.id = "permissionsSelect-description";
     permHint.dataset.choiceDescriptionFor = "permissionsSelect";
 
-    const grantBtn = make("button", false);
+    const grantBtn = make("button");
     grantBtn.id = "grantPermissionBtn";
     grantBtn.dataset.permissionGrant = "";
 
-    const rows = make("tbody", false);
+    const rows = make("tbody");
     rows.dataset.listRows = "";
-    const region = make("div", false);
+    (opts.initialRows || []).forEach(function (r) {
+      const tr = make("tr");
+      tr.dataset.id = r.id;
+      tr.dataset.scope = r.scope;
+      rows.appendChild(tr);
+    });
+    const region = make("div");
     region.dataset.listRegion = "";
-    const empty = make("p", false);
+    const empty = make("p");
     empty.dataset.listEmpty = "";
-    const announce = make("p", false);
+    const announce = make("p");
     announce.dataset.listAnnounce = "";
-    const status = make("div", false);
+    const status = make("div");
     status.id = "permissionListStatus";
-
-    const helpBlock = make("script", false);
-    helpBlock.id = "builtInPermissionHelp";
-    helpBlock.textContent = JSON.stringify(request.helpData);
 
     form.append(resourceSelect, resourceHint, permSelect, permError, permHint, grantBtn, region, rows, empty, announce);
 
@@ -369,9 +211,14 @@ process.stdin.on("end", function () {
       "resourcesSelect-description": resourceHint,
       permissionsSelect: permSelect,
       "permissionsSelect-error": permError,
-      "permissionsSelect-description": permHint,
-      builtInPermissionHelp: helpBlock
+      "permissionsSelect-description": permHint
     };
+    if (opts.helpData) {
+      const helpBlock = make("script");
+      helpBlock.id = "builtInPermissionHelp";
+      helpBlock.textContent = JSON.stringify(opts.helpData);
+      byId.builtInPermissionHelp = helpBlock;
+    }
 
     const windowListeners = {};
     const win = {
@@ -382,41 +229,116 @@ process.stdin.on("end", function () {
     const pendingGets = [];
     const postRequests = [];
 
+    function stubAjax(ajaxOpts) {
+      if (ajaxOpts.method === "GET") {
+        pendingGets.push(ajaxOpts);
+      } else {
+        postRequests.push({
+          url: ajaxOpts.url,
+          method: ajaxOpts.method,
+          rawBody: ajaxOpts.bodyData,
+          body: ajaxOpts.bodyData ? JSON.parse(ajaxOpts.bodyData) : null
+        });
+        ajaxOpts.callback({ Success: true, redirectUrl: opts.redirectUrl });
+      }
+    }
+
     const ctx = {
       Object: Object, Array: Array, String: String, Number: Number, Boolean: Boolean, JSON: JSON,
       URLSearchParams: URLSearchParams, WeakMap: WeakMap, WeakSet: WeakSet, Intl: Intl,
       Option: function (text, value) { return makeOption(text, value); },
       document: {
-        documentElement: { dir: dir, dataset: { catalogLang: "pt-BR" } },
-        createElement: function (tag) { return make(tag, false); },
+        documentElement: { dir: opts.dir || "ltr", dataset: { catalogLang: opts.catalogLang || "en" } },
+        createElement: function (tag) { return make(tag); },
         getElementById: function (id) { return byId[id] || null; },
         querySelector: function () { return null; },
         querySelectorAll: function () { return []; }
       },
       window: win,
       confirmChanges: function (_f, fn) { fn(); },
-      sendAjaxRequest: function (opts) {
-        if (opts.method === "GET") {
-          pendingGets.push(opts);
-        } else {
-          postRequests.push({ url: opts.url, method: opts.method, rawBody: opts.bodyData, body: JSON.parse(opts.bodyData) });
-          opts.callback({ Success: true, redirectUrl: "/admin/roles/7/permissions/confirm?draft=draft-1" });
-        }
-      }
+      sendAjaxRequest: stubAjax
     };
     vm.createContext(ctx);
     vm.runInContext(request.utils, ctx, { filename: "utils.js" });
-    // Restore our sendAjaxRequest stub after utils.js defines its own.
-    ctx.sendAjaxRequest = function (opts) {
-      if (opts.method === "GET") {
-        pendingGets.push(opts);
-      } else {
-        postRequests.push({ url: opts.url, method: opts.method, rawBody: opts.bodyData, body: JSON.parse(opts.bodyData) });
-        opts.callback({ Success: true, redirectUrl: "/admin/roles/7/permissions/confirm?draft=draft-1" });
-      }
-    };
+    // Restore our stubs after utils.js defines its own.
+    ctx.sendAjaxRequest = stubAjax;
     ctx.confirmChanges = function (_f, fn) { fn(); };
     vm.runInContext(request.script, ctx, { filename: "permission-list.js" });
+
+    return {
+      form: form,
+      resourceSelect: resourceSelect,
+      resourceHint: resourceHint,
+      permSelect: permSelect,
+      permHint: permHint,
+      grantBtn: grantBtn,
+      rows: rows,
+      win: win,
+      pendingGets: pendingGets,
+      postRequests: postRequests
+    };
+  }
+
+  if (request.mode === "draft") {
+    const env = createEnv({
+      dir: "ltr",
+      catalogLang: "en",
+      choosePermission: "Choose a permission",
+      unchosen: "Choose a permission to add.",
+      duplicate: "Already in list.",
+      added: "Added.",
+      removed: "Removed.",
+      removeLabel: "Remove",
+      permDisabled: false,
+      permOptions: [
+        makeOption("Choose a permission", ""),
+        makeOption("write – Write orders", "11", {
+          resourceIdentifier: "orders-api",
+          permissionIdentifier: "write",
+          description: "Write orders"
+        })
+      ],
+      initialPermValue: "11",
+      initialRows: [{ id: "10", scope: "orders-api:read" }],
+      redirectUrl: "/admin/roles/7/permissions/confirm?draft=draft-xyz"
+    });
+    env.grantBtn.fire("click");
+    env.form.fire("submit");
+    process.stdout.write(JSON.stringify({ requests: env.postRequests, location: env.win.location.href }));
+    return;
+  }
+
+  function runScenario(dir) {
+    const env = createEnv({
+      dir: dir,
+      catalogLang: "pt-BR",
+      choosePermission: "Escolher uma permissão",
+      unchosen: "Escolha uma permissão.",
+      duplicate: "Já está na lista.",
+      added: "Adicionada.",
+      removed: "Removida.",
+      removeLabel: "Remover",
+      resourceOptions: [
+        makeOption("Escolher um recurso", ""),
+        makeOption("authserver – Servidor de autenticação", "1", { resourceIdentifier: "authserver", description: "Authorization server (system-level)" }),
+        makeOption("orders-api – Orders API", "2", { resourceIdentifier: "orders-api", description: "Orders API" }),
+        makeOption("AuthServer – Wrong case", "3", { resourceIdentifier: "AuthServer", description: "Wrong case resource" })
+      ],
+      permDisabled: true,
+      permOptions: [makeOption("Escolher uma permissão", "")],
+      helpData: request.helpData,
+      redirectUrl: "/admin/roles/7/permissions/confirm?draft=draft-1"
+    });
+    const form = env.form;
+    const resourceSelect = env.resourceSelect;
+    const resourceHint = env.resourceHint;
+    const permSelect = env.permSelect;
+    const permHint = env.permHint;
+    const grantBtn = env.grantBtn;
+    const rows = env.rows;
+    const win = env.win;
+    const pendingGets = env.pendingGets;
+    const postRequests = env.postRequests;
 
     function deliverGet(req, permissions) {
       if (!req.current || req.current()) {
@@ -560,7 +482,8 @@ process.stdin.on("end", function () {
 });
 `
 
-func TestPermissionListJS_ShowsLocalizedBuiltInPermissionHelp(t *testing.T) {
+func runPermissionListJS(t *testing.T, payload map[string]any) []byte {
+	t.Helper()
 	node, err := exec.LookPath("node")
 	require.NoError(t, err, "node is not on PATH")
 	utilsSrc, err := fs.ReadFile(StaticFS(), "utils.js")
@@ -568,6 +491,50 @@ func TestPermissionListJS_ShowsLocalizedBuiltInPermissionHelp(t *testing.T) {
 	scriptSrc, err := fs.ReadFile(StaticFS(), "pages/permission-list.js")
 	require.NoError(t, err)
 
+	req := map[string]any{
+		"utils":  string(utilsSrc),
+		"script": string(scriptSrc),
+	}
+	for k, v := range payload {
+		req[k] = v
+	}
+	raw, err := json.Marshal(req)
+	require.NoError(t, err)
+
+	program := filepath.Join(t.TempDir(), "permission-list-harness.js")
+	require.NoError(t, os.WriteFile(program, []byte(permissionListHarnessJS), 0o600))
+
+	cmd := exec.CommandContext(t.Context(), node, program)
+	cmd.Stdin = bytes.NewReader(raw)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	require.NoError(t, cmd.Run(), "running permission-list.js under Node: %s", strings.TrimSpace(stderr.String()))
+	return stdout.Bytes()
+}
+
+func TestPermissionListJS_SendsScopesAndFollowsRedirectURL(t *testing.T) {
+	stdout := runPermissionListJS(t, map[string]any{"mode": "draft"})
+
+	var got struct {
+		Requests []struct {
+			URL    string         `json:"url"`
+			Method string         `json:"method"`
+			Body   map[string]any `json:"body"`
+		} `json:"requests"`
+		Location string `json:"location"`
+	}
+	require.NoError(t, json.Unmarshal(stdout, &got))
+
+	require.Len(t, got.Requests, 1)
+	assert.Equal(t, "/admin/roles/7/permissions", got.Requests[0].URL)
+	assert.Equal(t, "POST", got.Requests[0].Method)
+	assert.Equal(t, []any{float64(10), float64(11)}, got.Requests[0].Body["permissionIds"])
+	assert.Equal(t, []any{float64(10)}, got.Requests[0].Body["expectedPermissionIds"])
+	assert.Equal(t, map[string]any{"10": "orders-api:read", "11": "orders-api:write"}, got.Requests[0].Body["permissionScopes"])
+	assert.Equal(t, "/admin/roles/7/permissions/confirm?draft=draft-xyz", got.Location)
+}
+
+func TestPermissionListJS_ShowsLocalizedBuiltInPermissionHelp(t *testing.T) {
 	ptCtx := i18n.WithPageLanguage(context.Background(), "pt-BR")
 	const ptLabel = "O que esta permissão permite"
 	require.Equal(t, ptLabel, i18n.T(ptCtx, "adminconsole.admin_common.builtin_permission_help.label"))
@@ -586,24 +553,14 @@ func TestPermissionListJS_ShowsLocalizedBuiltInPermissionHelp(t *testing.T) {
 	ptManageAccountHelp := permsMap[builtin.ManageAccountPermissionIdentifier]
 	ptReadAuditLogHelp := permsMap[builtin.ReadAuditLogPermissionIdentifier]
 
-	program := filepath.Join(t.TempDir(), "permission-list-help.js")
-	require.NoError(t, os.WriteFile(program, []byte(permissionListHelpRun), 0o600))
-	payload, err := json.Marshal(map[string]any{
-		"utils":  string(utilsSrc),
-		"script": string(scriptSrc),
+	stdout := runPermissionListJS(t, map[string]any{
+		"mode": "help",
 		"helpData": map[string]any{
 			"resource":    builtin.AuthServerResourceIdentifier,
 			"label":       ptLabel,
 			"permissions": permsMap,
 		},
 	})
-	require.NoError(t, err)
-
-	cmd := exec.CommandContext(t.Context(), node, program)
-	cmd.Stdin = bytes.NewReader(payload)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	require.NoError(t, cmd.Run(), "running permission-list.js help suite under Node: %s", strings.TrimSpace(stderr.String()))
 
 	type domNode struct {
 		Tag        string            `json:"tag"`
@@ -659,7 +616,7 @@ func TestPermissionListJS_ShowsLocalizedBuiltInPermissionHelp(t *testing.T) {
 		LTR scenarioOut `json:"ltr"`
 		RTL scenarioOut `json:"rtl"`
 	}
-	require.NoError(t, json.Unmarshal(stdout.Bytes(), &got))
+	require.NoError(t, json.Unmarshal(stdout, &got))
 
 	for name, sc := range map[string]scenarioOut{"ltr": got.LTR, "rtl": got.RTL} {
 		t.Run(name, func(t *testing.T) {
