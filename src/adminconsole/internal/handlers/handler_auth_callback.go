@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/leodip/goiabada/adminconsole/internal/confirmationdraft"
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
@@ -261,13 +262,11 @@ func HandleAuthCallbackPost(
 			}
 		}
 
-		// Keep unrelated role-permission confirmation drafts only when the existing browser
-		// session belongs to the same verified subject; the challenged role-confirmation handler
-		// removes its own draft by ID before starting step-up, while any cross-identity or
-		// unauthenticated session drops drafts so they never transfer between users (#1171).
-		if sess.Values[sessionkeys.RolePermissionsDrafts] != nil && !sessionMatchesVerifiedSubject(r.Context(), tokenParser, sess, actualSubject) {
-			delete(sess.Values, sessionkeys.RolePermissionsDrafts)
-		}
+		// Keep unrelated confirmation drafts only when the existing browser session belongs to the
+		// same verified subject; each challenged confirmation handler removes its own draft before
+		// starting step-up, while any cross-identity or unauthenticated session drops all
+		// confirmation drafts so they never transfer between users (#1171, #1173).
+		confirmationdraft.ClearOnSubjectChange(r.Context(), tokenParser, sess, actualSubject, sessionkeys.ConfirmationDraftKeys()...)
 
 		// The console never decodes its access token, so what it grants and when it lapses are
 		// recorded here, from the response: the grant is the response's scope, or the requested
@@ -327,28 +326,6 @@ func HandleAuthCallbackPost(
 // request of urn:goiabada:level2_optional (or higher, urn:goiabada:level2_mandatory).
 func stepUpACRSatisfies(acr string) bool {
 	return acr == render.StepUpACRValues || acr == "urn:goiabada:level2_mandatory"
-}
-
-// sessionMatchesVerifiedSubject reports whether sess already holds a verified stored ID token for
-// subject, so unrelated drafts in the session are preserved for the same user and discarded on any
-// identity switch or unverified prior session.
-func sessionMatchesVerifiedSubject(ctx context.Context, tokenParser TokenParser, sess *sessionstore.Session, subject string) bool {
-	if sess == nil || subject == "" {
-		return false
-	}
-	prevStored, ok := sess.Values[sessionkeys.JWT].(sessionkeys.StoredTokenResponse)
-	if !ok {
-		return false
-	}
-	prevIDTokenRaw := prevStored.TokenResponse().IDToken
-	if prevIDTokenRaw == "" {
-		return false
-	}
-	prevIDToken, err := tokenParser.DecodeAndValidateStoredIDToken(ctx, prevIDTokenRaw)
-	if err != nil || prevIDToken == nil {
-		return false
-	}
-	return prevIDToken.StringClaim("sub") == subject
 }
 
 // resolvePostSignInRedirect chooses where a completed sign-in lands (#1127 decision 20, #1171

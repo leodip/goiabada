@@ -66,6 +66,15 @@ const SafeMode string = "SafeMode"
 // and stay within a bounded budget.
 const RolePermissionsDrafts string = "RolePermissionsDrafts"
 
+// ConfirmationDraftKeys returns the session keys holding pending confirmation drafts. Every key
+// returned here is cleared during sign-in when the browser session does not already belong to the
+// same verified subject, so confirmation drafts never transfer across identities.
+func ConfirmationDraftKeys() []string {
+	return []string{
+		RolePermissionsDrafts,
+	}
+}
+
 // SessionEndedReturnTo holds the bounded console path (and optional query) saved when a refused
 // access token ends the session, so the next sign-in started from the home page returns there even
 // if the home page is reloaded before starting sign-in (#1127 decision 20). Cleared once a sign-in

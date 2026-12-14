@@ -38,3 +38,13 @@ func TestSessionKeys_AreStoredData(t *testing.T) {
 	assert.Equal(t, "SessionEndedReturnTo", SessionEndedReturnTo)
 	assert.Equal(t, "ExpectedSubject", ExpectedSubject)
 }
+
+func TestConfirmationDraftKeys_ListsRolePermissionsAndReturnsFreshCopy(t *testing.T) {
+	keys := ConfirmationDraftKeys()
+	assert.Equal(t, []string{"RolePermissionsDrafts"}, keys)
+
+	if len(keys) > 0 {
+		keys[0] = "mutated"
+		assert.Equal(t, []string{"RolePermissionsDrafts"}, ConfirmationDraftKeys())
+	}
+}

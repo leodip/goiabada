@@ -1108,6 +1108,27 @@ func TestHandleAuthCallbackPost_StepUpSubjectBindingCancellationAndSafeReturn(t 
 			"another user's drafts in the browser session must be discarded")
 	})
 
+	t.Run("sign-in discards confirmation drafts from an unauthenticated prior session", func(t *testing.T) {
+		h := newCallbackHarness(t)
+		handlertest.RefuseInternalServerError(t, h.httpHelper)
+		existingCookie := h.seedSession(map[string]any{
+			sessionkeys.RolePermissionsDrafts: `[{"id":"stale-draft"}]`,
+		})
+		hs := handshake()
+
+		resp := h.tokenResponse()
+		resp.IDToken = h.idToken(func(claims jwt.MapClaims) { claims["sub"] = originalSub })
+		exchanger := &recordingExchanger{response: resp}
+
+		w := h.serve(exchanger, []*http.Cookie{existingCookie, h.handshakeCookie(hs)}, callbackForm())
+
+		require.Equal(t, http.StatusFound, w.Code)
+		others := h.assertHandshakeRemoved(w, true, true)
+		sess := h.readBack(others)
+		assert.Nil(t, sess.Values[sessionkeys.RolePermissionsDrafts],
+			"drafts from an unauthenticated prior session must be discarded on sign-in")
+	})
+
 	t.Run("different verified subject renders localized 400 refusal and leaves console session untouched", func(t *testing.T) {
 		h := newCallbackHarness(t)
 		handlertest.RefuseInternalServerError(t, h.httpHelper)

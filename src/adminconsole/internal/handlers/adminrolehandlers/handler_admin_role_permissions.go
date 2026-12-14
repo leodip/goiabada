@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"compress/flate"
 	"context"
-	"crypto/rand"
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
@@ -19,6 +18,7 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
+	"github.com/leodip/goiabada/adminconsole/internal/confirmationdraft"
 	"github.com/leodip/goiabada/adminconsole/internal/pagination"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
@@ -70,6 +70,9 @@ type storedRolePermissionsDraft struct {
 	Scopes     string `json:"s,omitempty"`
 	ExpiresAt  int64  `json:"expiresAt"`
 }
+
+func (s storedRolePermissionsDraft) DraftID() string       { return s.ID }
+func (s storedRolePermissionsDraft) DraftExpiresAt() int64 { return s.ExpiresAt }
 
 // rolePermissionsAPI is what the role Permissions tab needs: the role with callerCan, its current
 // permissions, and the names-only resource lookup when held (#1127 decisions 13, 14).
@@ -243,7 +246,7 @@ func HandlePermissionsPost(
 			return
 		}
 
-		draftID, err := newDraftID()
+		draftID, err := confirmationdraft.NewID()
 		if err != nil {
 			httpHelper.JSONError(w, r, err)
 			return
@@ -557,7 +560,7 @@ func redirectWithRevisedDraft(
 	baseURL string,
 	now time.Time,
 ) {
-	revisedID, err := newDraftID()
+	revisedID, err := confirmationdraft.NewID()
 	if err != nil {
 		httpHelper.InternalServerError(w, r, err)
 		return
@@ -1311,14 +1314,6 @@ func marshalRolePermissionsDrafts(drafts []rolePermissionsDraft) ([]byte, error)
 	return encoded, nil
 }
 
-func newDraftID() (string, error) {
-	buf := make([]byte, 16)
-	if _, err := rand.Read(buf); err != nil {
-		return "", errs.Wrap(err, "unable to generate role permissions draft identifier")
-	}
-	return base64.RawURLEncoding.EncodeToString(buf), nil
-}
-
 func loadRolePermissionsDrafts(sess *sessionstore.Session, now time.Time) ([]rolePermissionsDraft, bool) {
 	raw, ok := sess.Values[sessionkeys.RolePermissionsDrafts].(string)
 	if !ok || raw == "" {
@@ -1330,14 +1325,9 @@ func loadRolePermissionsDrafts(sess *sessionstore.Session, now time.Time) ([]rol
 		return nil, true
 	}
 
-	nowUnix := now.Unix()
-	live := make([]rolePermissionsDraft, 0, len(stored))
-	pruned := false
-	for _, s := range stored {
-		if s.ID == "" || s.ExpiresAt <= nowUnix {
-			pruned = true
-			continue
-		}
+	storedLive, pruned := confirmationdraft.PruneExpired(stored, now)
+	live := make([]rolePermissionsDraft, 0, len(storedLive))
+	for _, s := range storedLive {
 		d, err := unpackStoredDraft(s)
 		if err != nil {
 			pruned = true
@@ -1349,12 +1339,10 @@ func loadRolePermissionsDrafts(sess *sessionstore.Session, now time.Time) ([]rol
 }
 
 func saveRolePermissionsDrafts(sess *sessionstore.Session, drafts []rolePermissionsDraft) error {
+	drafts = confirmationdraft.KeepLatest(drafts, maxRolePermissionsDrafts)
 	if len(drafts) == 0 {
 		delete(sess.Values, sessionkeys.RolePermissionsDrafts)
 		return nil
-	}
-	if len(drafts) > maxRolePermissionsDrafts {
-		drafts = drafts[len(drafts)-maxRolePermissionsDrafts:]
 	}
 
 	encoded, err := marshalRolePermissionsDrafts(drafts)

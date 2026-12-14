@@ -281,14 +281,15 @@ func TestHandlePermissionsPost_StoresDraftWithinBoundedSessionBudget(t *testing.
 	require.True(t, ok, "drafts must be stored as a plain string in session.Values")
 	var stored []storedRolePermissionsDraft
 	require.NoError(t, json.Unmarshal([]byte(raw), &stored))
-	assert.LessOrEqual(t, len(stored), maxRolePermissionsDrafts)
+	require.Len(t, stored, maxRolePermissionsDrafts)
 
 	storedIDs := make([]string, 0, len(stored))
 	for _, d := range stored {
 		storedIDs = append(storedIDs, d.ID)
 	}
+	assert.Equal(t, ids[2:], storedIDs, "oldest two drafts must be evicted and newest five kept in order")
 	assert.NotContains(t, storedIDs, ids[0], "oldest draft must be evicted when session budget is exceeded")
-	assert.Contains(t, storedIDs, ids[len(ids)-1], "newest draft must be kept")
+	assert.NotContains(t, storedIDs, ids[1], "second oldest draft must be evicted when session budget is exceeded")
 }
 
 // ---- Confirmation GET ----
@@ -768,6 +769,10 @@ func TestHandlePermissionsConfirmGet_UnknownExpiredWrongSessionOrWrongRoleDraftR
 			val, ok := tc.sess.TakeFlash(wantPath, "draftExpired")
 			assert.True(t, ok, "draftExpired flash must be set on the Permissions tab path")
 			assert.Equal(t, "true", val)
+			if tc.name == "expired draft" {
+				assert.NotContains(t, tc.sess.Values, sessionkeys.RolePermissionsDrafts,
+					"pruning the last expired draft removes the session key")
+			}
 		})
 	}
 }
