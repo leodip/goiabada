@@ -268,7 +268,7 @@ Atenciosamente,
 				"Unaweza kuweka upya nenosiri lako kwa kubofya kiungo kilicho hapa chini:\n\n" +
 				"{{button}}\n\n" +
 				"{{link}}\n\n" +
-				"Kiungo hiki kitakoma kufanya kazi baada ya muda wa {{expiry}}.\n\n" +
+				"Muda wa kutumia kiungo hiki utaisha ndani ya {{expiry}}.\n\n" +
 				"Ikiwa unapata shida kubofya kiungo hiki, unaweza kukinakili na kukibandika kwenye kivinjari chako cha wavuti.\n\n" +
 				"**Ikiwa hukuomba kuweka upya nenosiri, puuza ujumbe huu.**\n\n" +
 				"Kwa heshima,\n{{app_name}}",

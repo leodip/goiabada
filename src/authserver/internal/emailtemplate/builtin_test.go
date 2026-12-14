@@ -82,7 +82,7 @@ func TestPasswordResetLink_InEachLanguage(t *testing.T) {
 		{"ru", "Сброс пароля", "Сбросить пароль", "Здравствуйте, Ana!",
 			"Чтобы сбросить пароль, перейдите по ссылке ниже:", "Срок действия ссылки истечет через 5 минут."},
 		{"sw", "Weka upya nenosiri", "Weka upya nenosiri", "Habari Ana,",
-			"Unaweza kuweka upya nenosiri lako kwa kubofya kiungo kilicho hapa chini:", "Kiungo hiki kitakoma kufanya kazi baada ya muda wa dakika 5."},
+			"Unaweza kuweka upya nenosiri lako kwa kubofya kiungo kilicho hapa chini:", "Muda wa kutumia kiungo hiki utaisha ndani ya dakika 5."},
 		{"ko", "비밀번호 재설정", "비밀번호 재설정", "Ana 님, 안녕하세요.",
 			"아래 링크를 클릭하여 비밀번호를 재설정할 수 있습니다.", "이 링크는 5분 후에 만료됩니다."},
 		{"hi", "पासवर्ड रीसेट", "पासवर्ड रीसेट करें", "नमस्ते Ana,",

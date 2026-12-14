@@ -52,8 +52,10 @@ type expiryNames struct {
 // with no digit, the dual in the form after a preposition (دقيقتين, ساعتين); few takes the plural
 // after its digit (5 دقائق, 3 ساعات), and many, other and zero the singular (30 دقيقة, 24 ساعة)
 // (#667 decision 8). Swahili puts the unit before the number with a space ("dakika 5", "saa 24"),
-// using one for 1 and other for 0 and all counts above 1, and frames every expiry sentence as a
-// length of time ("muda wa {{expiry}}") so "saa 1" is not read as a clock hour (#1182 decision 4).
+// using one for 1 and other for 0 and all counts above 1, and frames durations as elapsed time
+// ("ndani ya {{expiry}}" in activation, password reset and verification emails, and "kwa muda wa
+// {{expiry}}" in the new-user setup email) so "saa 1" is not read as a clock hour (#1182
+// decision 4, #1194).
 var expiryLanguages = map[string]expiryNames{
 	"en": {expiryNumberFirst, " ", map[string]expiryUnit{"one": {"minute", "hour"}, "other": {"minutes", "hours"}}},
 	"ar": {expiryNumberFirst, " ", map[string]expiryUnit{

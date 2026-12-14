@@ -40,6 +40,10 @@ func enableOTPForRememberedBrowserUser(t *testing.T, user *record.User) *record.
 
 func seedRememberedBrowserEntry(t *testing.T, user *record.User, browserName, browserOS string, createdAt, expiresAt time.Time, lastUsedAt sql.NullTime, authGen, otpGen int64) *record.RememberedBrowser {
 	t.Helper()
+	// Callers seed expired, stale-generation, or non-OTP rows and expect them to stay stored until
+	// the action under test runs; keep the background cleanup worker's startup sweep
+	// (DeleteExpiredOrInvalidatedRememberedBrowsers) from deleting them mid-fixture.
+	holdOffCleanupSweep(t)
 	entry := &record.RememberedBrowser{
 		UserID:              user.ID,
 		ManagementID:        strings.ReplaceAll(fake.UUID(), "-", ""),

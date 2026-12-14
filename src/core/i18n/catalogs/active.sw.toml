@@ -1,20 +1,21 @@
 # Goiabada Swahili message catalog (sw — Kiswahili).
 # See docs/development/i18n.md for the Surface A / Surface B policy and the four terminology tiers.
-# Fluent Swahili review of authentication terminology is requested before release (#1182).
+# The review in #1194 compared this wording with published usage without a fluent speaker's review,
+# and corrections are welcome there.
 # Register: standard Kiswahili (Kiswahili sanifu), Latin script, left to right; clear, respectful
 # direct singular instructions (wewe; singular imperatives such as Ingia, Ondoka, Hifadhi, Ghairi,
 # Endelea, Thibitisha, Chagua, Weka) and sentence case for headings, labels and buttons.
 # Tier 2 terms: mteja / wateja (admin Client; never Latin client outside Tier 1 phrases/literals),
 # tokeni (standalone Token), ukaguzi wa tokeni (Introspection, kept distinct from Kumbukumbu ya
 # ukaguzi for Audit log), asili ya wavuti / asili za wavuti (Web origin).
-# Tier 1 terms stay in English: authorization code flow, Authorization code with PKCE, client
-# credentials flow, implicit flow, Resource Owner Password Credentials (ROPC), PKCE, OAuth2,
-# OAuth 2.1, OpenID Connect, Access token, ID token, Refresh token, Logout token, DPoP, Scope,
-# Claim, Issuer, Subject (OIDC sub), Redirect URI, Back-channel logout, Client secret, Endpoint,
-# loopback, ACR, OpenID Connect Discovery, and verbatim protocol/code/standards literals.
+# Tier 1 terms stay in English: authorization code, authorization code flow, Authorization code
+# with PKCE, client credentials flow, implicit flow, Resource Owner Password Credentials (ROPC),
+# PKCE, OAuth2, OAuth 2.1, OpenID Connect, Access token, ID token, Refresh token, Logout token,
+# DPoP, Scope, Claim, Issuer, Subject (OIDC sub), Redirect URI, Back-channel logout, Client secret,
+# Endpoint, loopback, ACR, OpenID Connect Discovery, and verbatim protocol/code/standards literals.
 # Tier 3 / 4 glossary: programu for the end-user application (never mteja); Ingia / Ondoka;
 # nenosiri; barua pepe / anwani ya barua pepe; uthibitishaji wa hatua mbili; programu ya
-# uthibitishaji; msimbo wa matumizi moja (authenticator), msimbo wa uthibitishaji wa barua pepe
+# uthibitishaji; msimbo wa mara moja (authenticator), msimbo wa uthibitishaji wa barua pepe
 # (email verification), msimbo wa kurejesha akaunti (recovery); seva ya uthibitishaji; dashibodi ya
 # usimamizi; funguo za kutia saini; kumbukumbu ya ukaguzi; hali salama; utambulisho wa chapa /
 # chapa; sera ya nenosiri; vipindi; vikundi; watumiaji; rasilimali; ruhusa; majukumu; sifa;
@@ -25,8 +26,9 @@
 # Dates and durations: Western digits (0-9); numeric dates day/month/year, 24-hour clock
 # ("02/01/2006, 15:04", e.g. 14/12/2026, 18:05); long dates "{{.day}} {{.month}} {{.year}}"
 # (e.g. 14 Desemba 2026) with localized months; relative times with U+00A0 NO-BREAK SPACE
-# throughout; unit before number for durations ("dakika 5", "saa 24"), with email expiry sentences
-# framed as a length of time ("muda wa {{expiry}}") so "saa 1" cannot be mistaken for a clock hour.
+# throughout; unit before number for durations ("dakika 5", "saa 24"), with expiring-link and
+# verification-code emails using "Muda wa kutumia ... utaisha ndani ya {{expiry}}" and the
+# new-user setup email using "kwa muda wa {{expiry}}" so "saa 1" cannot be mistaken for a clock hour.
 # Counted values have two CLDR cardinal forms: one (1) and other (0 and all counts above 1).
 # Keep Go {{.name}} and JavaScript {{name}} placeholders exactly as in English.
 
@@ -180,7 +182,7 @@
 "auth.otp.page_title" = "Uthibitishaji wa hatua mbili"
 "auth.otp.title" = "Uthibitishaji wa hatua mbili"
 "auth.otp.instructions" = "Ingiza msimbo wa tarakimu 6 kutoka kwenye programu yako ya uthibitishaji."
-"auth.otp.code_label" = "Msimbo wa matumizi moja"
+"auth.otp.code_label" = "Msimbo wa mara moja"
 "auth.otp.button" = "Thibitisha"
 "auth.otp.use_recovery_code" = "Tumia msimbo wa kurejesha akaunti badala yake"
 "auth.otp.remember_browser.one" = "Kumbuka kivinjari hiki kwa muda wa siku {{.count}}"
@@ -214,7 +216,7 @@
 
 "auth.otp_enrollment.page_title" = "Weka uthibitishaji wa hatua mbili"
 "auth.otp_enrollment.title" = "Weka uthibitishaji wa hatua mbili"
-"auth.otp_enrollment.intro" = "Ili kuendelea, weka programu ya uthibitishaji. Inakupa msimbo wa matumizi moja kila unapoingia."
+"auth.otp_enrollment.intro" = "Ili kuendelea, weka programu ya uthibitishaji. Inakupa msimbo wa mara moja kila unapoingia."
 "auth.otp_enrollment.step1_prefix" = "Sakinisha programu ya uthibitishaji kwenye simu yako, kama vile "
 "auth.otp_enrollment.step1_microsoft_label" = "Microsoft Authenticator"
 "auth.otp_enrollment.step1_separator1" = ", "
@@ -349,7 +351,7 @@
 "account.activation_result.page_title" = "Akaunti imewezeshwa"
 "account.activation_result.title" = "Akaunti imewezeshwa"
 "account.activation_result.expired_title" = "Kiungo hiki hakiwezi kutumika"
-"account.activation_result.expired_body" = "Kiungo cha kuwezesha akaunti hufanya kazi mara moja na hukoma baada ya dakika 5, na kivinjari kinaweza kuwa na kiungo kimoja tu cha barua pepe kinachoendelea kwa wakati mmoja."
+"account.activation_result.expired_body" = "Kiungo cha kuwezesha akaunti hufanya kazi mara moja, na muda wake huisha ndani ya dakika 5, na kivinjari kinaweza kuwa na kiungo kimoja tu cha barua pepe kinachoendelea kwa wakati mmoja."
 "account.activation_result.expired_recovery" = "Jisajili tena ili kupata kiungo kipya. Ikiwa kiungo kingine kutoka kwetu kimefunguliwa kwenye kivinjari hiki, kamilisha huko, au subiri dakika 5 kisha ujaribu tena."
 "account.activation_result.register_again" = "Jisajili tena"
 "account.activation_result.success_body" = "Akaunti yako iko tayari. Sasa unaweza kuingia kwa kutumia:"
@@ -363,7 +365,7 @@
 "forgot_password.button" = "Tuma kiungo cha kuweka upya"
 "forgot_password.modal_title" = "Angalia barua pepe yako"
 "forgot_password.modal_body" = "Ikiwa akaunti inatumia anwani hii, tumeitumia kiungo cha kuweka upya nenosiri lako:"
-"forgot_password.modal_detail" = "Kiungo hicho hukoma baada ya dakika 5. Angalia folda yako ya barua taka ikiwa hukioni."
+"forgot_password.modal_detail" = "Muda wa kutumia kiungo hicho huisha ndani ya dakika 5. Angalia folda yako ya barua taka ikiwa hukioni."
 "forgot_password.back_to_sign_in" = "Rudi kwenye ukurasa wa kuingia"
 
 # --- Reset password (reset-password) ----------------------------------------
@@ -1003,14 +1005,14 @@
 "adminconsole.account.sessions.end_current_confirm" = "Umalize kipindi kwenye {{.device}}? Hiki ndicho kifaa unachotumia, kwa hivyo utaondolewa. Programu ulizoingia kutoka kifaa hiki zitahitaji uingie tena."
 "adminconsole.account.sessions.live_heading" = "Vipindi vinavyoendelea"
 "adminconsole.account.sessions.jump_to_remembered_browsers" = "Tazama vivinjari vilivyokumbukwa"
-"adminconsole.account.sessions.remembered_browsers.lead" = "Majina ya kivinjari na mfumo wa uendeshaji ni ya makadirio, na kuondoka kunaweza kuacha kivinjari kikiwa bado kimekumbukwa. Kusahau kivinjari hukiondoa kama msingi wa kuruka msimbo wa matumizi moja baadaye na kuingia mara moja kwenye programu mbalimbali, na huacha vipindi vilivyopo jinsi vilivyo. Ukipoteza kifaa, maliza kipindi chake kando."
+"adminconsole.account.sessions.remembered_browsers.lead" = "Majina ya kivinjari na mfumo wa uendeshaji ni ya makadirio, na kuondoka kunaweza kuacha kivinjari kikiwa bado kimekumbukwa. Kusahau kivinjari hukiondoa kama msingi wa kuruka msimbo wa mara moja baadaye na kuingia mara moja kwenye programu mbalimbali, na huacha vipindi vilivyopo jinsi vilivyo. Ukipoteza kifaa, maliza kipindi chake kando."
 "adminconsole.account.sessions.remembered_browsers.back_to_sessions_link" = "Nenda kwenye vipindi vinavyoendelea"
 "adminconsole.account.sessions.remembered_browsers.empty" = "Huna vivinjari vyovyote vilivyokumbukwa."
 "adminconsole.account.sessions.remembered_browsers.load_error" = "Vivinjari vyako vilivyokumbukwa havikuweza kupakiwa sasa hivi. Vipindi vyako vinavyoendelea bado vinapatikana hapo juu."
 "adminconsole.account.sessions.remembered_browsers.modal_confirm_title" = "Usahau kivinjari hiki?"
 "adminconsole.account.sessions.remembered_browsers.modal_confirm_all_title" = "Usahau vivinjari vyote vilivyokumbukwa?"
-"adminconsole.account.sessions.remembered_browsers.forget_confirm" = "Usahau {{.browser}} kilichokumbukwa tarehe {{.date}}? Kuingia kutakakofuata hakutategemea ingizo hili kuruka msimbo wa matumizi moja au kuingia mara moja kwenye programu mbalimbali. Vipindi vilivyopo havitaathirika; ukipoteza kifaa hiki, maliza kipindi chake kando."
-"adminconsole.account.sessions.remembered_browsers.forget_all_confirm" = "Usahau vivinjari vyako vyote vilivyokumbukwa? Kuingia kutakakofuata hakutategemea maingizo haya kuruka msimbo wa matumizi moja au kuingia mara moja kwenye programu mbalimbali. Vipindi vilivyopo havitaathirika; ukipoteza kifaa, maliza kipindi chake kando."
+"adminconsole.account.sessions.remembered_browsers.forget_confirm" = "Usahau {{.browser}} kilichokumbukwa tarehe {{.date}}? Kuingia kutakakofuata hakutategemea ingizo hili kuruka msimbo wa mara moja au kuingia mara moja kwenye programu mbalimbali. Vipindi vilivyopo havitaathirika; ukipoteza kifaa hiki, maliza kipindi chake kando."
+"adminconsole.account.sessions.remembered_browsers.forget_all_confirm" = "Usahau vivinjari vyako vyote vilivyokumbukwa? Kuingia kutakakofuata hakutategemea maingizo haya kuruka msimbo wa mara moja au kuingia mara moja kwenye programu mbalimbali. Vipindi vilivyopo havitaathirika; ukipoteza kifaa, maliza kipindi chake kando."
 "adminconsole.account.sessions.remembered_browsers.forgotten" = "Kivinjari kilichokumbukwa kimesahauliwa."
 "adminconsole.account.sessions.remembered_browsers.forgotten_all" = "Vivinjari vyote vilivyokumbukwa vimesahauliwa."
 
@@ -1023,7 +1025,7 @@
 "adminconsole.account.delete.kept_label" = "Kisichofutwa:"
 "adminconsole.account.delete.kept" = "maingizo ya kumbukumbu ya ukaguzi kuhusu akaunti yako, yanayoitaja kwa kitambulisho na si anwani yako ya barua pepe, hadi muda wa uhifadhi wa shirika lako uyaondoe; kumbukumbu za seva, ambazo zinaweza kuwa na anwani yako ya IP; nakala za hifadhi zilizotengenezwa kabla ya leo, hadi zitakapobadilishwa; na kile ambacho programu tayari zilipokea kukuhusu, kama vile jina lako na anwani ya barua pepe. Omba kila programu ifute kile inachohifadhi."
 "adminconsole.account.delete.field.password" = "Nenosiri"
-"adminconsole.account.delete.field.otp" = "Msimbo wa matumizi moja"
+"adminconsole.account.delete.field.otp" = "Msimbo wa mara moja"
 "adminconsole.account.delete.field.recovery_code" = "Msimbo wa kurejesha akaunti"
 "adminconsole.account.delete.use_recovery_code" = "Tumia msimbo wa kurejesha akaunti badala yake"
 "adminconsole.account.delete.use_authenticator" = "Tumia programu yako ya uthibitishaji badala yake"
@@ -1165,8 +1167,8 @@
 "adminconsole.admin_clients.settings.field.default_acr" = "Ngazi chaguo-msingi ya ACR"
 "adminconsole.admin_clients.settings.field.default_acr_tooltip" = "Kiwango cha chini zaidi ambacho kuingia kwa mteja huyu lazima kufikie. Ombi linaweza kuomba ngazi ya juu zaidi, kamwe si ya chini zaidi. Ngazi ya 2 inawafaa wateja wengi."
 "adminconsole.admin_clients.settings.acr_level1" = "Ngazi ya 1: nenosiri pekee"
-"adminconsole.admin_clients.settings.acr_level2_optional" = "Ngazi ya 2: nenosiri na, inapohitajika, msimbo wa matumizi moja"
-"adminconsole.admin_clients.settings.acr_level2_mandatory" = "Ngazi ya 3: nenosiri na msimbo wa matumizi moja, kila wakati"
+"adminconsole.admin_clients.settings.acr_level2_optional" = "Ngazi ya 2: nenosiri na, inapohitajika, msimbo wa mara moja"
+"adminconsole.admin_clients.settings.acr_level2_mandatory" = "Ngazi ya 3: nenosiri na msimbo wa mara moja, kila wakati"
 "adminconsole.admin_clients.settings.field.allow_remembered_browser" = "Ruhusu kukumbuka kivinjari"
 "adminconsole.admin_clients.settings.field.allow_remembered_browser_hint" = "Huwaruhusu watumiaji wanaostahiki kuchagua kukumbuka kivinjari chao kupitia HTTPS wanapoingia kwa mteja huyu kwa uthibitishaji wa hatua mbili wa hiari, wakati mpangilio wa jumla umewashwa. Kuhifadhi chaguo hili hufanya kazi hata wakati mpangilio mwingine unalibadilisha."
 "adminconsole.admin_clients.settings.remember_browser_summary.label" = "Hali iliyohifadhiwa ya vivinjari vilivyokumbukwa"
@@ -1176,8 +1178,8 @@
 "adminconsole.admin_clients.settings.remember_browser_blocker.client_disabled" = "Mteja huyu amezimwa."
 "adminconsole.admin_clients.settings.remember_browser_blocker.participation_off" = "Ruhusu kukumbuka kivinjari kumezimwa kwa mteja huyu."
 "adminconsole.admin_clients.settings.remember_browser_blocker.auth_code_off" = "Authorization code flow imezimwa kwa mteja huyu."
-"adminconsole.admin_clients.settings.remember_browser_blocker.acr_level1" = "Ngazi chaguo-msingi ya ACR ni Ngazi ya 1, ambayo haiombi msimbo wa matumizi moja."
-"adminconsole.admin_clients.settings.remember_browser_blocker.acr_mandatory" = "Ngazi chaguo-msingi ya ACR ni Ngazi ya 3, ambayo kila wakati huhitaji msimbo wa matumizi moja."
+"adminconsole.admin_clients.settings.remember_browser_blocker.acr_level1" = "Ngazi chaguo-msingi ya ACR ni Ngazi ya 1, ambayo haiombi msimbo wa mara moja."
+"adminconsole.admin_clients.settings.remember_browser_blocker.acr_mandatory" = "Ngazi chaguo-msingi ya ACR ni Ngazi ya 3, ambayo kila wakati huhitaji msimbo wa mara moja."
 "adminconsole.admin_clients.settings.remember_browser_global_enabled" = "Mpangilio wa jumla wa vivinjari vilivyokumbukwa: Umewashwa."
 "adminconsole.admin_clients.settings.remember_browser_global_disabled" = "Mpangilio wa jumla wa vivinjari vilivyokumbukwa: Umezimwa."
 "adminconsole.admin_clients.settings.remember_browser_global_link" = "Mipangilio ya jumla ya vivinjari vilivyokumbukwa"
@@ -1227,7 +1229,7 @@
 "adminconsole.admin_clients.tokens.duration_invalid" = "Ingiza nambari kamili ya sekunde."
 "adminconsole.admin_clients.tokens.duration_zero" = "Hutumia mpangilio wa jumla"
 "adminconsole.admin_clients.tokens.include_oidc_in_access" = "Claims za OpenID Connect ndani ya access token"
-"adminconsole.admin_clients.tokens.include_oidc_in_access_tooltip" = "Claims kama vile barua pepe au wasifu, kutoka kwenye scopes ambazo tokeni ilipewa. Bila hizo, seva ya rasilimali huzisoma kutoka /userinfo."
+"adminconsole.admin_clients.tokens.include_oidc_in_access_tooltip" = "Claims kama vile email au profile, kutoka kwenye scopes ambazo tokeni ilipewa. Bila hizo, seva ya rasilimali huzisoma kutoka /userinfo."
 "adminconsole.admin_clients.tokens.access_yes" = "Zijumuishe"
 "adminconsole.admin_clients.tokens.access_no" = "Ziache nje"
 "adminconsole.admin_clients.tokens.global_included" = "Tumia mpangilio wa jumla (zijumuishe)"
@@ -1255,7 +1257,7 @@
 "adminconsole.admin_clients.authentication.registered_method.client_secret_basic" = "Mteja huyu alijisajili kwa client_secret_basic, kwa hivyo lazima atume siri yake katika kichwa cha Authorization. Siri inayotumwa kwenye mwili wa ombi hukataliwa."
 "adminconsole.admin_clients.authentication.registered_method.client_secret_post" = "Mteja huyu alijisajili kwa client_secret_post, kwa hivyo lazima atume siri yake katika mwili wa ombi. Siri inayotumwa kwenye kichwa cha Authorization hukataliwa."
 "adminconsole.admin_clients.authentication.generate_link" = "Tengeneza siri mpya"
-"adminconsole.admin_clients.authentication.secret_manage_only" = "Ni msimamizi mwenye authserver:manage pekee anayeweza kusoma au kubadilisha siri ya mteja huyu."
+"adminconsole.admin_clients.authentication.secret_manage_only" = "Ni msimamizi mwenye authserver:manage pekee anayeweza kusoma au kubadilisha client secret ya mteja huyu."
 "adminconsole.admin_clients.authentication.rotation_managed_note" = "Client secret ya dashibodi ya usimamizi haiwezi kubadilishwa hapa. Tumia {{.command}} kwenye seva ya uthibitishaji kwa mzunguko wa hatua kwa hatua."
 "adminconsole.admin_clients.authentication.rotation_guide_link" = "Mwongozo wa kuzungusha siri"
 "adminconsole.admin_clients.authentication.rotation_pending_title" = "Mzunguko wa hatua kwa hatua wa client secret unasubiri (ulianza {{.startedAt}})."
@@ -1271,7 +1273,7 @@
 "adminconsole.admin_clients.authentication.secret_generated" = "Siri mpya imetengenezwa. Hifadhi ili uanze kuitumia; hadi wakati huo ya sasa itaendelea kufanya kazi."
 "adminconsole.admin_clients.authentication.saved_successfully" = "Uthibitishaji umehifadhiwa."
 "adminconsole.admin_clients.authentication.modal.secret_change" = "Unabadilisha client secret, kwa hivyo chochote ambacho bado kinatuma ile ya zamani kitakataliwa hadi kisasishwe."
-"adminconsole.admin_clients.authentication.modal.confidential_to_public" = "Unamfanya mteja awe wa umma. Siri yake itaondolewa, kwa hivyo chochote kinachoingia naye kitahitaji kusasishwa. Refresh tokens zake na misimbo ya uidhinishaji vitabatilishwa, na access tokens zilizotolewa navyo zitakataliwa mara moja na seva ya uthibitishaji na API zinazokagua tokeni nayo; API inayokagua saini ya tokeni pekee huzikubali hadi muda wake uishe. Rasilimali zake za ukaguzi wa tokeni zitafutwa, Kumbuka idhini itazimwa, na watumiaji wataendelea kuwa wameingia kwa wateja wengine."
+"adminconsole.admin_clients.authentication.modal.confidential_to_public" = "Unamfanya mteja awe wa umma. Siri yake itaondolewa, kwa hivyo chochote kinachoingia naye kitahitaji kusasishwa. Refresh tokens zake na authorization codes zitabatilishwa, na access tokens zilizotolewa nazo zitakataliwa mara moja na seva ya uthibitishaji na API zinazokagua tokeni nayo; API inayokagua saini ya tokeni pekee huzikubali hadi muda wake uishe. Rasilimali zake za ukaguzi wa tokeni zitafutwa, Kumbuka idhini itazimwa, na watumiaji wataendelea kuwa wameingia kwa wateja wengine."
 "adminconsole.admin_clients.authentication.modal.public_to_confidential" = "Unamfanya mteja awe wa siri. Chochote kinachoingia naye kitalazimika kutuma client secret."
 
 # --- Client redirect URIs --------------------------------------------------
@@ -1408,7 +1410,7 @@
 "adminconsole.admin_clients.groups.error_already_in_list" = "Mteja tayari yumo kwenye kikundi hicho."
 "adminconsole.admin_clients.groups.added" = "Kikundi kimeongezwa. Hifadhi ili kubakiza mabadiliko."
 "adminconsole.admin_clients.groups.removed" = "Kikundi kimeondolewa. Hifadhi ili kubakiza mabadiliko."
-"adminconsole.admin_clients.introspection.lead" = "Rasilimali ambazo tokeni zake mteja huyu anaweza kuzifanyia ukaguzi wa tokeni. API inayokagua tokeni na seva ya uthibitishaji huita kama mteja wa siri, na kujua kuwa tokeni inatumika tu wakati ni ya rasilimali iliyoorodheshwa hapa."
+"adminconsole.admin_clients.introspection.lead" = "Rasilimali ambazo mteja huyu anaweza kukagua tokeni zake. API inayokagua tokeni na seva ya uthibitishaji huita kama mteja wa siri, na kujua kuwa tokeni inatumika tu wakati ni ya rasilimali iliyoorodheshwa hapa."
 "adminconsole.admin_clients.introspection.field.resource" = "Rasilimali"
 "adminconsole.admin_clients.introspection.select_resource" = "Chagua rasilimali"
 "adminconsole.admin_clients.introspection.add_button" = "Ongeza rasilimali"
@@ -1438,7 +1440,7 @@
 "adminconsole.admin_clients.oauth2_flows.enabled" = "Imewashwa"
 "adminconsole.admin_clients.oauth2_flows.disabled" = "Imezimwa"
 "adminconsole.admin_clients.oauth2_flows.pkce_question" = "PKCE"
-"adminconsole.admin_clients.oauth2_flows.pkce_hint" = "PKCE huzuia msimbo wa uidhinishaji ulionaswa usitumiwe na mtu mwingine yeyote."
+"adminconsole.admin_clients.oauth2_flows.pkce_hint" = "PKCE huzuia authorization code iliyonaswa isitumiwe na mtu mwingine yeyote."
 "adminconsole.admin_clients.oauth2_flows.pkce_required" = "Inahitajika"
 "adminconsole.admin_clients.oauth2_flows.pkce_optional" = "Hiari (haipendekezwi)"
 "adminconsole.admin_clients.oauth2_flows.global_required" = "Tumia mpangilio wa jumla (inahitajika)"
@@ -1446,7 +1448,7 @@
 "adminconsole.admin_clients.oauth2_flows.global_enabled" = "Tumia mpangilio wa jumla (imewashwa)"
 "adminconsole.admin_clients.oauth2_flows.global_disabled" = "Tumia mpangilio wa jumla (imezimwa)"
 "adminconsole.admin_clients.oauth2_flows.pkce_public_note" = "Mteja wa umma huhitaji PKCE kila wakati. Mfanye mteja awe wa siri, kwenye kichupo cha Uthibitishaji, ili kubadilisha hii."
-"adminconsole.admin_clients.oauth2_flows.pkce_warning_confidential" = "Bila PKCE, msimbo wa uidhinishaji ulionaswa unaweza kutumiwa na mtu mwingine. Ifanye iwe ya hiari tu kwa programu ambazo haziwezi kuituma."
+"adminconsole.admin_clients.oauth2_flows.pkce_warning_confidential" = "Bila PKCE, authorization code iliyonaswa inaweza kutumiwa na mtu mwingine. Ifanye iwe ya hiari tu kwa programu ambazo haziwezi kuituma."
 "adminconsole.admin_clients.oauth2_flows.client_creds_label" = "Client credentials"
 "adminconsole.admin_clients.oauth2_flows.client_creds_tooltip" = "Kwa mawasiliano ya mashine kwa mashine, kama vile huduma ya nyuma inayopiga API kama yenyewe bila mtumiaji kuingia."
 "adminconsole.admin_clients.oauth2_flows.client_creds_public_warning" = "Ni mteja wa siri pekee anayeweza kuitumia. Badilisha aina kwenye kichupo cha Uthibitishaji."
@@ -1457,7 +1459,7 @@
 "adminconsole.admin_clients.oauth2_flows.implicit_warning" = "Implicit flow huweka tokeni kwenye URL, ambapo historia ya kivinjari na kumbukumbu vinaweza kuzihifadhi, na haitoi refresh tokens. Tumia authorization code flow with PKCE popote unapoweza."
 "adminconsole.admin_clients.oauth2_flows.ropc_label" = "Resource Owner Password Credentials (ROPC)"
 "adminconsole.admin_clients.oauth2_flows.ropc_tooltip" = "Mteja hutuma jina la mtumiaji na nenosiri la mtumiaji mwenyewe ili kupata tokeni (RFC 6749 sehemu ya 4.3)."
-"adminconsole.admin_clients.oauth2_flows.ropc_warning" = "Mteja huona nenosiri la mtumiaji, akiruka ukurasa wa kuingia wa seva ya uthibitishaji. Watumiaji wenye uthibitishaji wa hatua mbili hawawezi kutumia mtiririko huu, na mteja ambaye ngazi yake chaguo-msingi ya ACR ni ngazi ya 3 hukataliwa wakati authorization code flow yake imewashwa, kwa kuwa mtiririko hauwezi kuomba msimbo wa matumizi moja. Tumia authorization code flow with PKCE popote unapoweza."
+"adminconsole.admin_clients.oauth2_flows.ropc_warning" = "Mteja huona nenosiri la mtumiaji, akiruka ukurasa wa kuingia wa seva ya uthibitishaji. Watumiaji wenye uthibitishaji wa hatua mbili hawawezi kutumia mtiririko huu, na mteja ambaye ngazi yake chaguo-msingi ya ACR ni ngazi ya 3 hukataliwa wakati authorization code flow yake imewashwa, kwa kuwa mtiririko hauwezi kuomba msimbo wa mara moja. Tumia authorization code flow with PKCE popote unapoweza."
 "adminconsole.admin_clients.oauth2_flows.saved_successfully" = "Mitiririko ya OAuth2 imehifadhiwa."
 
 # --- Admin users (list, create, delete, details) -----------------------------
@@ -1593,7 +1595,7 @@
 "adminconsole.admin_users.authentication.otp_title" = "Uthibitishaji wa hatua mbili"
 "adminconsole.admin_users.authentication.otp_enabled_hint" = "Ondoa tiki ili kuzima uthibitishaji wa hatua mbili. Ni mtumiaji pekee anayeweza kuuwasha tena, kutoka kwenye akaunti yake."
 "adminconsole.admin_users.authentication.otp_disable_warning" = "Unazima uthibitishaji wa hatua mbili wa mtumiaji huyu, kwa hivyo nenosiri lake pekee litamwingiza hadi auweke tena."
-"adminconsole.admin_users.authentication.otp_authenticator_disabled" = "Programu ya uthibitishaji ya mtumiaji ilizimwa baada ya misimbo 100 ya matumizi moja isiyo sahihi mfululizo, kwa hivyo kila msimbo unakataliwa, ukiwemo ule sahihi. Mtu aliyejua nenosiri lake, au aliyeshikilia mojawapo ya vipindi vyake, alituma misimbo hiyo, kwa hivyo lichukulie nenosiri kuwa linajulikana. Ili kumruhusu mtumiaji aingie tena, weka nenosiri jipya na uzime uthibitishaji wa hatua mbili katika hifadhi hiyo hiyo. Kisha anaweza kuingia kwa nenosiri jipya na kuweka programu mpya ya uthibitishaji."
+"adminconsole.admin_users.authentication.otp_authenticator_disabled" = "Programu ya uthibitishaji ya mtumiaji ilizimwa baada ya misimbo 100 ya mara moja isiyo sahihi mfululizo, kwa hivyo kila msimbo unakataliwa, ukiwemo ule sahihi. Mtu aliyejua nenosiri lake, au aliyeshikilia mojawapo ya vipindi vyake, alituma misimbo hiyo, kwa hivyo lichukulie nenosiri kuwa linajulikana. Ili kumruhusu mtumiaji aingie tena, weka nenosiri jipya na uzime uthibitishaji wa hatua mbili katika hifadhi hiyo hiyo. Kisha anaweza kuingia kwa nenosiri jipya na kuweka programu mpya ya uthibitishaji."
 "adminconsole.admin_users.authentication.otp_not_set_up" = "Mtumiaji hajaweka uthibitishaji wa hatua mbili. Ni yeye pekee anayeweza, kutoka kwenye akaunti yake."
 
 "adminconsole.admin_users.connected_clients.intro" = "Wateja ambao mtumiaji huyu aliwapa idhini au anashikilia nao refresh token, na scopes za kila mmoja. Kumtenganisha mmoja hufuta idhini yoyote ambayo mtumiaji alimpa na hubatilisha ufikiaji anaoshikilia kwa mtumiaji kwenye kila kifaa, zikiwemo refresh tokens za nje ya mtandao, ingawa baadhi ya access tokens zilizokwisha kutolewa zinaweza kuendelea kufanya kazi hadi muda wake uishe. Seva ya uthibitishaji hujaribu kumwambia amwondoe mtumiaji. Mtumiaji anaendelea kuwa ameingia, na mteja anaweza kumuomba aingie tena."
@@ -1635,14 +1637,14 @@
 "adminconsole.admin_users.sessions.empty" = "Mtumiaji huyu hajaingia popote."
 "adminconsole.admin_users.sessions.live_heading" = "Vipindi vinavyoendelea"
 "adminconsole.admin_users.sessions.jump_to_remembered_browsers" = "Tazama vivinjari vilivyokumbukwa"
-"adminconsole.admin_users.sessions.remembered_browsers.lead" = "Majina ya kivinjari na mfumo wa uendeshaji ni ya makadirio, na kuondoka kunaweza kuacha kivinjari kikiwa bado kimekumbukwa. Kusahau kivinjari hukiondoa kama msingi wa kuruka msimbo wa matumizi moja baadaye na kuingia mara moja kwa wateja mbalimbali, na huacha vipindi vilivyopo jinsi vilivyo. Kwa kifaa kilichopotea, maliza kipindi chake kando."
+"adminconsole.admin_users.sessions.remembered_browsers.lead" = "Majina ya kivinjari na mfumo wa uendeshaji ni ya makadirio, na kuondoka kunaweza kuacha kivinjari kikiwa bado kimekumbukwa. Kusahau kivinjari hukiondoa kama msingi wa kuruka msimbo wa mara moja baadaye na kuingia mara moja kwa wateja mbalimbali, na huacha vipindi vilivyopo jinsi vilivyo. Kwa kifaa kilichopotea, maliza kipindi chake kando."
 "adminconsole.admin_users.sessions.remembered_browsers.back_to_sessions_link" = "Nenda kwenye vipindi vinavyoendelea"
 "adminconsole.admin_users.sessions.remembered_browsers.empty" = "Mtumiaji huyu hana vivinjari vyovyote vilivyokumbukwa."
 "adminconsole.admin_users.sessions.remembered_browsers.load_error" = "Vivinjari vilivyokumbukwa vya mtumiaji huyu havikuweza kupakiwa sasa hivi. Vipindi vinavyoendelea bado vinapatikana hapo juu."
 "adminconsole.admin_users.sessions.remembered_browsers.modal_confirm_title" = "Usahau kivinjari hiki?"
 "adminconsole.admin_users.sessions.remembered_browsers.modal_confirm_all_title" = "Usahau vivinjari vyote vilivyokumbukwa?"
-"adminconsole.admin_users.sessions.remembered_browsers.forget_confirm" = "Usahau {{.browser}} kilichokumbukwa tarehe {{.date}}? Kuingia kutakakofuata hakutategemea ingizo hili kuruka msimbo wa matumizi moja au kuingia mara moja kwa wateja mbalimbali. Vipindi vilivyopo havitaathirika; kwa kifaa kilichopotea, maliza kipindi chake kando."
-"adminconsole.admin_users.sessions.remembered_browsers.forget_all_confirm" = "Usahau vivinjari vyote vilivyokumbukwa vya mtumiaji huyu? Kuingia kutakakofuata hakutategemea maingizo haya kuruka msimbo wa matumizi moja au kuingia mara moja kwa wateja mbalimbali. Vipindi vilivyopo havitaathirika; kwa kifaa kilichopotea, maliza kipindi chake kando."
+"adminconsole.admin_users.sessions.remembered_browsers.forget_confirm" = "Usahau {{.browser}} kilichokumbukwa tarehe {{.date}}? Kuingia kutakakofuata hakutategemea ingizo hili kuruka msimbo wa mara moja au kuingia mara moja kwa wateja mbalimbali. Vipindi vilivyopo havitaathirika; kwa kifaa kilichopotea, maliza kipindi chake kando."
+"adminconsole.admin_users.sessions.remembered_browsers.forget_all_confirm" = "Usahau vivinjari vyote vilivyokumbukwa vya mtumiaji huyu? Kuingia kutakakofuata hakutategemea maingizo haya kuruka msimbo wa mara moja au kuingia mara moja kwa wateja mbalimbali. Vipindi vilivyopo havitaathirika; kwa kifaa kilichopotea, maliza kipindi chake kando."
 "adminconsole.admin_users.sessions.remembered_browsers.forgotten" = "Kivinjari kilichokumbukwa kimesahauliwa."
 "adminconsole.admin_users.sessions.remembered_browsers.forgotten_all" = "Vivinjari vyote vilivyokumbukwa vimesahauliwa."
 
@@ -2392,7 +2394,7 @@
 "adminconsole.admin_settings.general.flows_lead" = "Kila mteja hupata hivi isipokuwa kichupo chake cha Mitiririko ya OAuth2 kiseme vinginevyo."
 "adminconsole.admin_settings.general.field.pkce_required" = "Hitaji PKCE"
 "adminconsole.admin_settings.general.pkce_required_tooltip" = "Wateja wa siri wanaotumia authorization code flow lazima watume PKCE, kama OAuth 2.1 inavyopendekeza. Wateja wa umma lazima wafanye hivyo kila wakati."
-"adminconsole.admin_settings.general.pkce_warning" = "Bila PKCE, msimbo wa uidhinishaji ulionaswa unaweza kutumiwa na mtu mwingine. Ifanye iwe ya hiari tu kwa programu ambazo haziwezi kuituma."
+"adminconsole.admin_settings.general.pkce_warning" = "Bila PKCE, authorization code iliyonaswa inaweza kutumiwa na mtu mwingine. Ifanye iwe ya hiari tu kwa programu ambazo haziwezi kuituma."
 "adminconsole.admin_settings.general.field.implicit_flow_enabled" = "Implicit flow"
 "adminconsole.admin_settings.general.implicit_flow_tooltip" = "Hurejesha tokeni moja kwa moja kutoka kwenye authorization endpoint (RFC 6749 sehemu ya 4.2). Haipendekezwi tena katika OAuth 2.1."
 "adminconsole.admin_settings.general.implicit_flow_warning" = "Implicit flow huweka tokeni kwenye URL, ambapo historia ya kivinjari na kumbukumbu vinaweza kuzihifadhi, na haitoi refresh tokens. Tumia authorization code flow with PKCE popote unapoweza."
@@ -2617,7 +2619,7 @@
 "adminconsole.admin_settings.tokens.refresh_max_lifetime_tooltip" = "Kipindi cha nje ya mtandao huisha baada ya muda huu tangu kianze, hata kama kinatumika mara ngapi."
 "adminconsole.admin_settings.tokens.section_claims" = "Claims"
 "adminconsole.admin_settings.tokens.field.include_oidc_in_access_token" = "Jumuisha claims za OpenID Connect ndani ya access token"
-"adminconsole.admin_settings.tokens.include_oidc_in_access_token_tooltip" = "Claims kama vile barua pepe au wasifu, kutoka kwenye scopes ambazo tokeni ilipewa. Bila hizo, seva ya rasilimali huzisoma kutoka /userinfo."
+"adminconsole.admin_settings.tokens.include_oidc_in_access_token_tooltip" = "Claims kama vile email au profile, kutoka kwenye scopes ambazo tokeni ilipewa. Bila hizo, seva ya rasilimali huzisoma kutoka /userinfo."
 "adminconsole.admin_settings.tokens.field.include_oidc_in_id_token" = "Jumuisha claims za OpenID Connect ndani ya ID token"
 "adminconsole.admin_settings.tokens.include_oidc_in_id_token_tooltip" = "Ziache nje kwa wateja wanaopaswa kufaulu majaribio ya utiifu wa OpenID Connect au wanaotaka ID tokens ndogo; zijumuishe kwa wateja wanaosoma claims za mtumiaji kutoka kwenye ID token."
 
@@ -2642,11 +2644,11 @@
 "adminconsole.admin_settings.sessions.keep_signed_in_idle_timeout_tooltip" = "Hutumika chini ya Mwache kila mtumiaji achague wakati mtumiaji anachagua kuendelea kuwa ameingia. Humaliza kipindi baada ya muda huu bila shughuli; lazima uwe angalau sawa na muda wa kutokuwepo shughuli."
 "adminconsole.admin_settings.sessions.field.keep_signed_in_max_lifetime" = "Muda wa juu wa matumizi unapobaki umeingia, kwa sekunde"
 "adminconsole.admin_settings.sessions.keep_signed_in_max_lifetime_tooltip" = "Hutumika chini ya Mwache kila mtumiaji achague wakati mtumiaji anachagua kuendelea kuwa ameingia. Humaliza kipindi baada ya muda huu tangu kianze, hata wakati kinatumika; lazima uwe angalau sawa na muda wa juu wa matumizi."
-"adminconsole.remember_browser.security_warning" = "Nenosiri pamoja na kidakuzi kilichonakiliwa vinaweza kuruka msimbo wa matumizi moja kwa wateja wanaoshiriki, kwa hivyo mtumiaji aliyesajiliwa anaweza kupata tokeni bila kuingiza msimbo mpya. API ya nje inayokagua ACR ya hiari na umri wa uthibitishaji pekee itaipokea. Zima ushiriki wa mteja ili kuzuia ubaguzi huu kwa mteja, au chagua Ngazi ya 3 ili kuhitaji uthibitishaji wa hatua mbili."
+"adminconsole.remember_browser.security_warning" = "Nenosiri pamoja na kidakuzi kilichonakiliwa vinaweza kuruka msimbo wa mara moja kwa wateja wanaoshiriki, kwa hivyo mtumiaji aliyesajiliwa anaweza kupata tokeni bila kuingiza msimbo mpya. API ya nje inayokagua ACR ya hiari na umri wa uthibitishaji pekee itaipokea. Zima ushiriki wa mteja ili kuzuia ubaguzi huu kwa mteja, au chagua Ngazi ya 3 ili kuhitaji uthibitishaji wa hatua mbili."
 "adminconsole.admin_settings.remember_browser.page_title" = "Vivinjari vilivyokumbukwa"
 "adminconsole.admin_settings.remember_browser.subtitle" = "Vivinjari vilivyokumbukwa"
-"adminconsole.admin_settings.remember_browser.lead" = "Ruhusu watumiaji wenye programu ya uthibitishaji kuruka misimbo ya matumizi moja kwenye kivinjari cha binafsi kwa idadi ya siku iliyochaguliwa."
-"adminconsole.admin_settings.remember_browser.stay_signed_in_note" = "Hii ni tofauti na Endelea kuwa umeingia, ambayo huweka kipindi cha kivinjari wazi baada ya kufunga kivinjari na haiwahusu wasimamizi. Kukumbuka kivinjari huruka tu msimbo wa matumizi moja kwa mteja anayeshiriki kupitia HTTPS, bado kunahitaji nenosiri, na kunapatikana kwa wasimamizi."
+"adminconsole.admin_settings.remember_browser.lead" = "Ruhusu watumiaji wenye programu ya uthibitishaji kuruka misimbo ya mara moja kwenye kivinjari cha binafsi kwa idadi ya siku iliyochaguliwa."
+"adminconsole.admin_settings.remember_browser.stay_signed_in_note" = "Hii ni tofauti na Endelea kuwa umeingia, ambayo huweka kipindi cha kivinjari wazi baada ya kufunga kivinjari na haiwahusu wasimamizi. Kukumbuka kivinjari huruka tu msimbo wa mara moja kwa mteja anayeshiriki kupitia HTTPS, bado kunahitaji nenosiri, na kunapatikana kwa wasimamizi."
 "adminconsole.admin_settings.remember_browser.draft_expired" = "Uthibitisho huo umekwisha muda wake au haupatikani tena. Kagua mipangilio yako ya vivinjari vilivyokumbukwa kisha uhifadhi tena."
 "adminconsole.admin_settings.remember_browser.field.enabled" = "Ruhusu kukumbuka kivinjari"
 "adminconsole.admin_settings.remember_browser.enabled_hint" = "Hudhibiti iwapo wateja wanaoshiriki wanaweza kutoa chaguo la kukumbuka kivinjari baada ya mtumiaji kuthibitisha msimbo wa programu ya uthibitishaji kupitia HTTPS."
@@ -3137,7 +3139,7 @@
 "handler.account_otp.enrollment_not_pending" = "Hakuna usajili wa uthibitishaji wa hatua mbili unaosubiri, au ule ulioanza umekwisha muda wake. Omba mpya kwa GET /api/v1/account/otp/enrollment na ujaribu tena."
 "handler.account_deletion.disabled" = "Kufuta akaunti kumezimwa. Muombe msimamizi wako afute akaunti yako."
 "handler.account_deletion.last_administrator" = "Wewe ndiwe msimamizi wa mwisho, kwa hivyo huwezi kufuta akaunti yako. Mpe mtumiaji mwingine authserver:manage kwanza."
-"handler.account_deletion.one_second_factor" = "Tuma msimbo wa matumizi moja au msimbo wa kurejesha akaunti, si vyote viwili."
+"handler.account_deletion.one_second_factor" = "Tuma msimbo wa mara moja au msimbo wa kurejesha akaunti, si vyote viwili."
 "handler.account_logout.post_logout_redirect_uri_required" = "postLogoutRedirectUri inahitajika"
 "handler.account_logout.client_identifier_invalid" = "Kitambulisho cha mteja si sahihi"
 "handler.account_logout.client_unresolved" = "Haikuweza kubaini mteja kutoka postLogoutRedirectUri; toa clientIdentifier."
