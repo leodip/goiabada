@@ -85,7 +85,7 @@ func TestAPIAccountProfilePut_Success(t *testing.T) {
 		DateOfBirth:         "1990-01-01",
 		ZoneInfoCountryName: "United States",
 		ZoneInfo:            "America/New_York",
-		Locale:              "en-US",
+		Locale:              "sw-CD",
 	}
 
 	url := appConfig.AuthServer.BaseURL + "/api/v1/account/profile"
@@ -107,7 +107,7 @@ func TestAPIAccountProfilePut_Success(t *testing.T) {
 	assert.Equal(t, reqBody.FamilyName, updateResp.User.FamilyName)
 	assert.Equal(t, "male", updateResp.User.Gender)
 	assert.Equal(t, reqBody.ZoneInfo, updateResp.User.ZoneInfo)
-	assert.Equal(t, reqBody.Locale, updateResp.User.Locale)
+	assert.Equal(t, "sw-CD", updateResp.User.Locale)
 }
 
 // The self-service twin of TestAPIUserProfilePut_WritesBackWhatGetReturned: the profile GET

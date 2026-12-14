@@ -396,11 +396,12 @@ func testPermissionsSessionStore(t *testing.T) *sessionstore.ServerSideStore {
 	return store
 }
 
-// The Permissions page through its real HandlePermissionsGet handler and renderer (#1126 decision 21):
-// authserver has no add form and no identifier change; with only built-ins it shows no Save button;
-// with an operator's own permission it shows the identifier as text, an inline editable description
-// and Remove, plus the localized "Renamed from" note when renamed by an upgrade; and a custom
-// resource's Permissions page stays unchanged.
+// The Permissions page through its real HandlePermissionsGet handler and renderer (#1126 decision 21,
+// #1197 decision 2): authserver has no add form and no identifier change; with only built-ins it
+// shows no Save button; with an operator's own permission it shows the identifier as text, an inline
+// editable description and Remove, plus the localized "Renamed from" note when renamed by an upgrade;
+// and a custom resource keeps the shared Add/Edit form with a multiline description textarea, Edit
+// and Remove row actions, and Save.
 func TestRender_AdminResourcePermissions_AuthServerAndCustom(t *testing.T) {
 	serve := func(apiClient *resourcePermissionsRenderAPI, resourceID, locale string) string {
 		t.Helper()
@@ -517,7 +518,7 @@ func TestRender_AdminResourcePermissions_AuthServerAndCustom(t *testing.T) {
 		assert.Contains(t, arOut, "authserver:read-users-custom")
 	})
 
-	t.Run("custom resource page is unchanged", func(t *testing.T) {
+	t.Run("custom resource page uses multiline description textarea and edit actions", func(t *testing.T) {
 		out := serve(&resourcePermissionsRenderAPI{
 			resource: &api.ResourceResponse{
 				ID:                    2,
@@ -531,7 +532,12 @@ func TestRender_AdminResourcePermissions_AuthServerAndCustom(t *testing.T) {
 		}, "2", "en")
 
 		assert.Contains(t, out, `id="permissionIdentifier"`)
-		assert.Contains(t, out, `id="permissionDescription"`)
+		assert.Contains(t, out, `<label class="field-label" for="permissionDescription">Permission description</label>`)
+		assert.Contains(t, out, `<textarea class="control min-h-10" id="permissionDescription" rows="1" autocomplete="off" aria-describedby="permissionDescription-error permissionDescriptionHint"></textarea>`)
+		assert.NotContains(t, out, `<input class="control" id="permissionDescription"`)
+		assert.Contains(t, out, `<p class="field-error" id="permissionDescription-error" hidden></p>`)
+		assert.Contains(t, out, `<p class="field-hint" id="permissionDescriptionHint">`)
+		assert.Contains(t, out, `data-reload-required="`)
 		assert.Contains(t, out, `id="addPermissionBtn"`)
 		assert.Contains(t, out, `data-entry-edit>Edit<span class="sr-only"> read</span></button>`)
 		assert.Contains(t, out, `data-entry-remove>Remove<span class="sr-only"> read</span></button>`)

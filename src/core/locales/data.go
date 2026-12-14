@@ -507,6 +507,7 @@ var locales = []Locale{
 	{ID: "es-UY", Name: "Spanish (Uruguay)"},
 	{ID: "es-VE", Name: "Spanish (Venezuela)"},
 	{ID: "sw", Name: "Swahili"},
+	{ID: "sw-CD", Name: "Swahili (Congo - Kinshasa)"},
 	{ID: "sw-KE", Name: "Swahili (Kenya)"},
 	{ID: "sw-TZ", Name: "Swahili (Tanzania)"},
 	{ID: "sw-UG", Name: "Swahili (Uganda)"},

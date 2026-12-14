@@ -270,6 +270,17 @@ linters:
             - $gostd
             - github.com/leodip/goiabada/core/errs$
             - github.com/leodip/goiabada/core/passwordblocklist$
+        # core/clientsecret is linked by both applications: the admin console is
+        # a separate Go module and cannot import the auth server's internal
+        # packages. The rule is a leaf of core/errs and the standard library.
+        clientsecret:
+          list-mode: strict
+          files:
+            - "**/src/core/clientsecret/*.go"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/leodip/goiabada/core/errs$
         # core/baseurl is linked by the setup wizard, which pulls in whatever
         # this package imports (#713). Localized refusal messages or other
         # dependencies belong with the caller.

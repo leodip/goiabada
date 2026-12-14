@@ -117,9 +117,16 @@ process.stdin.on("end", function () {
         documentElement: { lang: "en", dir: c.dir || "ltr", dataset: { catalogLang: "en" } },
         getElementById: function (id) {
           if (!byId[id]) {
-            byId[id] = make("div", true);
-            byId[id].id = id;
-            Object.assign(byId[id].dataset, (request.forms[c.name] || {})[id] || {});
+            const existing = Object.keys(byId).reduce(function (found, k) {
+              return found || descendants(byId[k]).find(function (e) { return e.id === id; });
+            }, null);
+            if (existing) {
+              byId[id] = existing;
+            } else {
+              byId[id] = make("div", true);
+              byId[id].id = id;
+              Object.assign(byId[id].dataset, (request.forms[c.name] || {})[id] || {});
+            }
           }
           return byId[id];
         },
@@ -249,7 +256,10 @@ snap(f.querySelector("[data-list-rows]"));`},
 		{Name: "resource-permissions.js",
 			forms: map[string]map[string]string{"resourcePermissionsForm": {"editLabel": "Edit", "removeLabel": "Remove",
 				"descriptionLabel": "Description", "added": "Added", "updated": "Updated", "editingLabel": "Editing"}},
-			Answers: []map[string]any{{"Valid": true}, {"Valid": true}},
+			Answers: []map[string]any{
+				{"Valid": true, "Description": "قراءة الطلبات (v2)"},
+				{"Valid": true, "Description": "Write orders (v2)"},
+			},
 			Steps: `const f = document.getElementById("resourcePermissionsForm");
 const rows = f.querySelector("[data-list-rows]");
 document.getElementById("permissionIdentifier").value = "read-orders";
@@ -275,8 +285,8 @@ snap(rows);`},
 		{`<td class="cell-mono cell-wrap"><a class="text-link"><bdi dir="ltr">orders-api</bdi></a></td>`},
 		{`<td class="cell-mono cell-wrap"><bdi dir="ltr">orders-api:read</bdi></td>`},
 		{
-			`<td class="cell-mono cell-wrap"><bdi dir="ltr">read-orders</bdi></td><td class="cell-wrap"><bdi>قراءة الطلبات (v2)</bdi></td>`,
-			`<td class="cell-mono cell-wrap"><bdi dir="ltr">write-orders</bdi></td><td class="cell-wrap"><bdi>Write orders (v2)</bdi></td>`,
+			`<td class="cell-mono cell-wrap"><bdi dir="ltr">read-orders</bdi></td><td class="cell-wrap"><bdi class="whitespace-pre-line">قراءة الطلبات (v2)</bdi></td>`,
+			`<td class="cell-mono cell-wrap"><bdi dir="ltr">write-orders</bdi></td><td class="cell-wrap"><bdi class="whitespace-pre-line">Write orders (v2)</bdi></td>`,
 		},
 	} {
 		require.Len(t, snaps[i], len(want), "%s: the rows recorded", cases[i].Name)
@@ -364,6 +374,8 @@ func TestPageScripts_TheDescriptionsAndOptionsTheyShowAreIsolated(t *testing.T) 
 		{"id": 10, "permissionIdentifier": "write-orders", "description": ""},
 	}}}
 	grantSteps := `const f = document.getElementById("permissionListForm");
+const permission = f.querySelector("[data-permission-select]");
+permission.id = "permissionsSelect";
 const hint = document.createElement("p");
 hint.dataset.choiceDescriptionFor = "permissionsSelect";
 f.appendChild(hint);
@@ -371,12 +383,11 @@ const resource = f.querySelector("[data-resource-select]");
 resource.value = "3";
 resource.selectedOptions = [{ value: "3", dataset: { resourceIdentifier: "orders-api" } }];
 resource.fire("change");
-const permission = f.querySelector("[data-permission-select]");
 snap(permission);
-document.getElementById("permissionsSelect").selectedOptions = [{ value: "9", dataset: { description: "Read orders (v2)" } }];
+permission.selectedOptions = [{ value: "9", dataset: { description: "Read orders (v2)" } }];
 permission.fire("change");
 snap(hint);
-document.getElementById("permissionsSelect").selectedOptions = [{ value: "", dataset: {} }];
+permission.selectedOptions = [{ value: "", dataset: {} }];
 permission.fire("change");
 snap(hint);`
 	cases := []rowsCase{
@@ -432,8 +443,8 @@ snap(f.querySelector("[data-resource-description]"));`},
 		return []string{"<option>Choose a permission</option>", "<option>" + first + "</option>", "<option>" + second + "</option>"}
 	}
 	for i, want := range [][][]string{
-		{options("\u2068read-orders – قراءة الطلبات\u2069", "\u2066write-orders\u2069"), {"<bdi>Read orders (v2)</bdi>"}, {}},
-		{options("read-orders – قراءة الطلبات", "write-orders"), {"<bdi>Read orders (v2)</bdi>"}, {}},
+		{options("\u2068read-orders – قراءة الطلبات\u2069", "\u2066write-orders\u2069"), {`<bdi class="whitespace-pre-line">Read orders (v2)</bdi>`}, {}},
+		{options("read-orders – قراءة الطلبات", "write-orders"), {`<bdi class="whitespace-pre-line">Read orders (v2)</bdi>`}, {}},
 		{{"<bdi>Site admins (v2)</bdi>"}, {}},
 		{{"<bdi>Operations (v2)</bdi>"}, {}},
 		{{"<bdi>Manage orders (v2)</bdi>"}, {}},

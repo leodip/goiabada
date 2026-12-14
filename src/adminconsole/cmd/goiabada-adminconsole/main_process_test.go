@@ -66,7 +66,7 @@ func runMainProcess(t *testing.T, env []string, args ...string) (int, string) {
 		runMainMarker + "=1",
 		"GOIABADA_ADMINCONSOLE_SESSION_AUTHENTICATION_KEY=" + strings.Repeat("b1", 64),
 		"GOIABADA_ADMINCONSOLE_SESSION_ENCRYPTION_KEY=" + strings.Repeat("b2", 32),
-		"GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET=process-test-secret",
+		"GOIABADA_ADMINCONSOLE_OAUTH_CLIENT_SECRET=" + strings.Repeat("s", 60),
 		"GOIABADA_AUTHSERVER_BASEURL=" + stubAuthServer(t).URL,
 	}, env...))
 	var stdout, stderr bytes.Buffer

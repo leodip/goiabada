@@ -24,7 +24,7 @@
      asks first (#1126). */}}
 <form class="panel" id="resourcePermissionsForm" novalidate data-script-submit data-save-url="/admin/resources/{{ .resourceId }}/permissions" data-resource-id="{{ .resourceId }}" data-validate-url="/admin/resources/validate-permission" data-list-key="permissions" data-expected-key="expectedPermissions"
   data-duplicate="{{ T $.ctx "adminconsole.admin_resources.permissions.error_already_in_list" }}" data-added="{{ T $.ctx "adminconsole.admin_resources.permissions.added" }}" data-updated="{{ T $.ctx "adminconsole.admin_resources.permissions.updated" }}" data-removed="{{ T $.ctx "adminconsole.admin_resources.permissions.removed" }}"
-  data-edit-label="{{ T $.ctx "adminconsole.admin_resources.permissions.edit_label" }}" data-editing-label="{{ T $.ctx "adminconsole.admin_resources.permissions.editing_tag" }}" data-remove-label="{{ T $.ctx "adminconsole.admin_resources.permissions.remove_label" }}" data-description-label="{{ T $.ctx "adminconsole.admin_resources.permissions.col_description" }}"
+  data-edit-label="{{ T $.ctx "adminconsole.admin_resources.permissions.edit_label" }}" data-editing-label="{{ T $.ctx "adminconsole.admin_resources.permissions.editing_tag" }}" data-remove-label="{{ T $.ctx "adminconsole.admin_resources.permissions.remove_label" }}" data-description-label="{{ T $.ctx "adminconsole.admin_resources.permissions.col_description" }}" data-reload-required="{{ T $.ctx "adminconsole.admin_resources.permissions.reload_required" }}"
   data-confirm-dialog="confirmSave" data-confirm-title="{{ T $.ctx "adminconsole.admin_resources.modal.save_title" }}"{{ if .isSystemLevelResource }} data-confirm-always="{{ T $.ctx "adminconsole.admin_resources.modal.system_save_warning" }}"{{ end }}>
   <div class="panel-body stacked">
     {{ if .savedSuccessfully }}
@@ -46,7 +46,7 @@
       </div>
       <div class="field">
         <label class="field-label" for="permissionDescription">{{ T $.ctx "adminconsole.admin_resources.permissions.field.permission_description" }}</label>
-        <input class="control" id="permissionDescription" type="text" value="" autocomplete="off" aria-describedby="permissionDescription-error permissionDescriptionHint">
+        <textarea class="control min-h-10" id="permissionDescription" rows="1" autocomplete="off" aria-describedby="permissionDescription-error permissionDescriptionHint"></textarea>
         <p class="field-error" id="permissionDescription-error" hidden></p>
         <p class="field-hint" id="permissionDescriptionHint">{{ T $.ctx "adminconsole.admin_resources.permissions.permission_description_tooltip" }}</p>
       </div>
@@ -83,7 +83,7 @@
                 <button class="button button-sm" type="button" data-entry-remove>{{ T $.ctx "adminconsole.admin_resources.permissions.remove_label" }}<span class="sr-only"> {{ .Identifier }}</span></button>
               </td>
               {{ else }}
-              <td class="cell-wrap" data-label="{{ T $.ctx "adminconsole.admin_resources.permissions.col_description" }}"><bdi>{{ .Description }}</bdi></td>
+              <td class="cell-wrap" data-label="{{ T $.ctx "adminconsole.admin_resources.permissions.col_description" }}"><bdi class="whitespace-pre-line">{{ .Description }}</bdi></td>
               <td class="cell-actions">
                 {{ if .BuiltIn }}
                 <span class="tag">{{ T $.ctx "adminconsole.admin_resources.permissions.built_in_tag" }}</span>
@@ -141,7 +141,7 @@
             <tr>
               <td class="cell-mono cell-wrap"><bdi dir="ltr">{{ .Identifier }}</bdi></td>
               <td class="cell-wrap" data-label="{{ T $.ctx "adminconsole.admin_resources.permissions.col_description" }}">
-                <bdi>{{ .Description }}</bdi>
+                <bdi class="whitespace-pre-line">{{ .Description }}</bdi>
                 {{- if and $.isSystemLevelResource (not .BuiltIn) .RenamedFrom .RenamedAt }}
                 <p class="mt-2 text-sm text-ink-muted" data-renamed-note>{{ T $.ctx "adminconsole.admin_resources.permissions.renamed_note" "oldIdentifier" .RenamedFrom "date" (LongDate $.ctx .RenamedAt) "oldScope" (concat $.resourceIdentifier ":" .RenamedFrom) "newScope" (concat $.resourceIdentifier ":" .Identifier) }}</p>
                 {{- end }}

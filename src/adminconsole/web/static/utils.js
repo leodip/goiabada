@@ -58,6 +58,17 @@ function isolatedText(value, dir) {
   return bdi;
 }
 
+// isolatedMultilineText is value drawn as text in a <bdi class="whitespace-pre-line">, with each
+// CRLF or lone CR converted to one LF for display because CSS treats a directly inserted CR as a
+// space (CSS Text Level 3 §4, #1197 decision 3). Callers keep display conversion out of row data,
+// comparisons and requests.
+function isolatedMultilineText(value, dir) {
+  const text = value == null ? "" : String(value).replace(/\r\n?/g, "\n");
+  const bdi = isolatedText(text, dir);
+  bdi.className = "whitespace-pre-line";
+  return bdi;
+}
+
 // tFormat substitutes {{name}} placeholders in the catalog value with the
 // supplied params. Plain string-replace — does NOT HTML-escape values, so its
 // result is text: show it as text, or use dialogMarkupFormat for a dialog. In a
