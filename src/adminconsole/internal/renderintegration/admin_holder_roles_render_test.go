@@ -288,6 +288,11 @@ func TestRender_FoldedLeadsNameRoles(t *testing.T) {
 
 func rolesSelectHTML(t *testing.T, page string) string {
 	t.Helper()
+	assert.Contains(t, openingTagOf(t, page, "rolesSelect"), `aria-describedby="rolesSelect-error rolesSelect-description"`)
+	hint := openingTagOf(t, page, "rolesSelect-description")
+	assert.Contains(t, hint, `data-role-description`)
+	assert.Contains(t, hint, `aria-live="polite"`)
+
 	sel := regexp.MustCompile(`(?s)<select[^>]*id="rolesSelect"[^>]*>.*?</select>`).FindString(page)
 	require.NotEmpty(t, sel, "expected #rolesSelect in rendered page")
 	return sel
@@ -326,8 +331,6 @@ func TestRender_HolderRolesTabs_FormatStandardAndCustomRoleChoices(t *testing.T)
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		out := rec.Body.String()
 		assert.Contains(t, out, `<html lang="pt-BR" dir="ltr"`)
-		assert.Contains(t, out, `aria-describedby="rolesSelect-error rolesSelect-description"`)
-		assert.Contains(t, out, `<p class="field-hint" id="rolesSelect-description" data-role-description aria-live="polite"></p>`)
 
 		sel := rolesSelectHTML(t, out)
 		assert.Contains(t, sel, `<option value="1" data-role-identifier="authserver-administrator" data-description="authserver:manage">authserver-administrator (authserver:manage)</option>`)
@@ -367,8 +370,6 @@ func TestRender_HolderRolesTabs_FormatStandardAndCustomRoleChoices(t *testing.T)
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		out := rec.Body.String()
 		assert.Contains(t, out, `<html lang="en" dir="ltr"`)
-		assert.Contains(t, out, `aria-describedby="rolesSelect-error rolesSelect-description"`)
-		assert.Contains(t, out, `<p class="field-hint" id="rolesSelect-description" data-role-description aria-live="polite"></p>`)
 
 		sel := rolesSelectHTML(t, out)
 		assert.Contains(t, sel, `<option value="2" data-role-identifier="authserver-read-only-administrator" data-description="authserver:admin-read">authserver-read-only-administrator (authserver:admin-read)</option>`)
@@ -393,8 +394,6 @@ func TestRender_HolderRolesTabs_FormatStandardAndCustomRoleChoices(t *testing.T)
 		out := serveClientTab(t, clientTabs(t, pages)["roles"], "roles", "ar")
 
 		assert.Contains(t, out, `<html lang="ar" dir="rtl"`)
-		assert.Contains(t, out, `aria-describedby="rolesSelect-error rolesSelect-description"`)
-		assert.Contains(t, out, `<p class="field-hint" id="rolesSelect-description" data-role-description aria-live="polite"></p>`)
 
 		sel := rolesSelectHTML(t, out)
 		assert.Contains(t, sel, `<option value="5" data-role-identifier="authserver-settings-administrator" data-description="authserver:manage-settings">`+consoleLRI+`authserver-settings-administrator (authserver:manage-settings)`+consolePDI+`</option>`)
