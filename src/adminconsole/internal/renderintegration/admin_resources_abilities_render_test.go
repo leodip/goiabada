@@ -1,6 +1,9 @@
 package renderintegration
 
 import (
+	"context"
+	"html"
+	"strings"
 	"testing"
 	"time"
 
@@ -8,7 +11,9 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/pagination"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/i18n"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestRender_AdminResources_Abilities(t *testing.T) {
@@ -21,7 +26,7 @@ func TestRender_AdminResources_Abilities(t *testing.T) {
 		bind := func() map[string]interface{} {
 			return map[string]interface{}{
 				"resources": []api.ResourceResponse{
-					{ID: 1, ResourceIdentifier: "authserver", Description: "Auth server", IsSystemLevelResource: true},
+					{ID: 1, ResourceIdentifier: "authserver", Description: "Authorization server (system-level)", IsSystemLevelResource: true},
 					{ID: 2, ResourceIdentifier: "orders-api", Description: "Orders API"},
 				},
 			}
@@ -30,14 +35,18 @@ func TestRender_AdminResources_Abilities(t *testing.T) {
 		reader := renderPageWithScope(t, renderer, "/admin/resources", "/layouts/menu_layout.html", "/admin_resources.html",
 			bind(), nil, "openid authserver:read-settings", "en", settings)
 		assert.Contains(t, reader, `/admin/resources/2/settings`)
+		assert.Contains(t, reader, `<bdi>Authorization server (system-level)</bdi>`)
+		assert.Contains(t, reader, `<bdi>Orders API</bdi>`)
 		assert.NotContains(t, reader, `/admin/resources/new`)
 		assert.NotContains(t, reader, `/admin/resources/2/delete`)
 
 		writer := renderPageWithScope(t, renderer, "/admin/resources", "/layouts/menu_layout.html", "/admin_resources.html",
-			bind(), nil, "openid authserver:manage-resources", "en", settings)
+			bind(), nil, "openid authserver:manage-resources", "pt-BR", settings)
 		assert.Contains(t, writer, `/admin/resources/new`)
 		assert.Contains(t, writer, `/admin/resources/2/delete`)
 		assert.NotContains(t, writer, `/admin/resources/1/delete`)
+		assert.Contains(t, writer, `<bdi>Authorization server (system-level)</bdi>`)
+		assert.Contains(t, writer, `<bdi>Orders API</bdi>`)
 	})
 
 	t.Run("resource tabs show only open tabs and Settings draws read-only without resources.write", func(t *testing.T) {
@@ -84,8 +93,27 @@ func TestRender_AdminResources_Abilities(t *testing.T) {
 			bind(), nil, "openid authserver:manage-resources", "en", settings)
 		assert.Contains(t, writer, `id="btnSave"`)
 		assert.Contains(t, writer, `id="resourceIdentifier"`)
+		assert.Contains(t, writer, `name="description" value="Orders API"`)
 		assert.NotContains(t, writer, `/admin/resources/2/users-with-permission`)
 		assert.NotContains(t, writer, `/admin/resources/2/everyone-with-permission`)
+
+		// authserver Settings keeps its stored English description verbatim in pt-BR for readers and writers.
+		authserver := &api.ResourceResponse{ID: 1, ResourceIdentifier: "authserver", Description: "Authorization server (system-level)", IsSystemLevelResource: true}
+		authBind := func() map[string]interface{} {
+			return map[string]interface{}{
+				"resourceId":            authserver.ID,
+				"storedResource":        authserver,
+				"resourceIdentifier":    authserver.ResourceIdentifier,
+				"description":           authserver.Description,
+				"isSystemLevelResource": true,
+			}
+		}
+		authReader := renderPageWithScope(t, renderer, "/admin/resources/1/settings", "/layouts/menu_layout.html", "/admin_resources_settings.html",
+			authBind(), nil, "openid authserver:read-settings", "pt-BR", settings)
+		assert.Contains(t, authReader, `<dd><bdi>Authorization server (system-level)</bdi></dd>`)
+		authWriter := renderPageWithScope(t, renderer, "/admin/resources/1/settings", "/layouts/menu_layout.html", "/admin_resources_settings.html",
+			authBind(), nil, "openid authserver:manage-resources", "pt-BR", settings)
+		assert.Contains(t, authWriter, `name="description" value="Authorization server (system-level)"`)
 	})
 
 	t.Run("custom resource Permissions tab is read-only without resources.write", func(t *testing.T) {
@@ -143,29 +171,36 @@ func TestRender_AdminResources_Abilities(t *testing.T) {
 					RenamedAt   *time.Time
 				}{
 					{ID: 1, Identifier: "manage", Description: "Full administration", BuiltIn: true},
+					{ID: 3, Identifier: "admin-read", Description: "Read-only access to all admin API endpoints", BuiltIn: true},
 					{ID: 21, Identifier: "read-users-custom", Description: "Legacy read users", RenamedFrom: "read-users", RenamedAt: &renamedAt},
 				},
 			}
 		}
 
 		reader := renderPageWithScope(t, renderer, "/admin/resources/1/permissions", "/layouts/menu_layout.html", "/admin_resources_permissions.html",
-			bind(), nil, "openid authserver:read-settings", "en", settings)
+			bind(), nil, "openid authserver:read-settings", "pt-BR", settings)
 		assert.Contains(t, reader, "manage")
-		assert.Contains(t, reader, `<span class="tag">Built-in</span>`)
+		assert.Contains(t, reader, `<bdi>Read-only access to all admin API endpoints</bdi>`)
 		assert.Contains(t, reader, "read-users-custom")
-		assert.Contains(t, reader, "Legacy read users")
+		assert.Contains(t, reader, `<bdi>Legacy read users</bdi>`)
 		assert.Contains(t, reader, `data-renamed-note`, "upgrade-rename note stays visible to readers")
-		assert.Contains(t, reader, "Renamed from read-users by the upgrade on 10 December 2026.")
 		assert.NotContains(t, reader, `<textarea`, "readers must not see inline description inputs")
 		assert.NotContains(t, reader, `data-entry-description`)
 		assert.NotContains(t, reader, `data-entry-remove`)
 		assert.NotContains(t, reader, `id="btnSave"`)
 		assert.NotContains(t, reader, `resource-permissions.js`)
 
+		enReader := renderPageWithScope(t, renderer, "/admin/resources/1/permissions", "/layouts/menu_layout.html", "/admin_resources_permissions.html",
+			bind(), nil, "openid authserver:read-settings", "en", settings)
+		assert.Contains(t, enReader, `<span class="tag">Built-in</span>`)
+		assert.Contains(t, enReader, "Renamed from read-users by the upgrade on 10 December 2026.")
+
 		writer := renderPageWithScope(t, renderer, "/admin/resources/1/permissions", "/layouts/menu_layout.html", "/admin_resources_permissions.html",
-			bind(), nil, "openid authserver:manage-resources", "en", settings)
+			bind(), nil, "openid authserver:manage-resources", "pt-BR", settings)
+		assert.Contains(t, writer, `<bdi>Read-only access to all admin API endpoints</bdi>`)
 		assert.Contains(t, writer, `<textarea`)
 		assert.Contains(t, writer, `data-entry-description`)
+		assert.Contains(t, writer, `>Legacy read users</textarea>`)
 		assert.Contains(t, writer, `data-entry-remove`)
 		assert.Contains(t, writer, `data-renamed-note`)
 		assert.Contains(t, writer, `id="btnSave"`)
@@ -242,20 +277,97 @@ func TestRender_AdminResources_Abilities(t *testing.T) {
 		assert.NotContains(t, noPermsReader, "Add them on the Permissions tab.")
 	})
 
-	t.Run("users with permission add page shows manage-only notice on administrative permission for non-full-admin", func(t *testing.T) {
-		blocked := renderPageWithScope(t, renderer, "/admin/resources/1/users-with-permission/add/1", "/layouts/menu_layout.html", "/admin_resources_users_with_permission_add.html",
-			map[string]interface{}{
-				"resourceId":                         int64(1),
-				"resourceIdentifier":                 "authserver",
-				"isSystemLevelResource":              true,
-				"selectedPermission":                 int64(1),
-				"selectedPermissionIdentifier":       "manage",
-				"selectedPermissionIsAdministrative": true,
+	t.Run("users with permission add page shows localized built-in help only when granting an exact authserver built-in permission", func(t *testing.T) {
+		addBind := func(resourceID int64, resourceIdentifier string, system bool, permID int64, permIdentifier string, isAdmin bool) map[string]interface{} {
+			return map[string]interface{}{
+				"resourceId":                         resourceID,
+				"resourceIdentifier":                 resourceIdentifier,
+				"isSystemLevelResource":              system,
+				"selectedPermission":                 permID,
+				"selectedPermissionIdentifier":       permIdentifier,
+				"selectedPermissionIsAdministrative": isAdmin,
 				"page":                               1,
-			}, nil, "openid authserver:read-settings authserver:grant-permissions", "en", settings)
+			}
+		}
+
+		// English granting state for authserver:admin-read: scope and localized help share one <dd>
+		// description group, with label and explanation in separate elements and no lang="en".
+		enGrant := renderPageWithScope(t, renderer, "/admin/resources/1/users-with-permission/add/3", "/layouts/menu_layout.html", "/admin_resources_users_with_permission_add.html",
+			addBind(1, "authserver", true, 3, "admin-read", true), nil, "openid authserver:manage", "en", settings)
+		assert.Contains(t, enGrant, `id="userSearchForm"`)
+		assert.Contains(t, enGrant, `user-search.js`)
+		enGroupStart := strings.Index(enGrant, `<dl class="detail-list">`)
+		require.NotEqual(t, -1, enGroupStart)
+		enGroupEnd := strings.Index(enGrant[enGroupStart:], `</dl>`)
+		require.NotEqual(t, -1, enGroupEnd)
+		enGroup := enGrant[enGroupStart : enGroupStart+enGroupEnd+len(`</dl>`)]
+		assert.Contains(t, enGroup, `<bdi dir="ltr">authserver:admin-read</bdi>`)
+		assert.Contains(t, enGroup, `data-builtin-permission-help`)
+		assert.Contains(t, enGroup, `data-builtin-permission-help-label>What this permission allows</span>`)
+		enAdminReadHelp := render.BuiltInPermissionHelp(i18n.WithPageLanguage(context.Background(), "en"), "authserver", "admin-read")
+		require.NotEmpty(t, enAdminReadHelp)
+		assert.Contains(t, enGroup, `data-builtin-permission-help-text>`+html.EscapeString(enAdminReadHelp)+`</span>`)
+		assert.Equal(t, 1, strings.Count(enGroup, `<dd>`), "scope and help belong to the same <dd> description group")
+		assert.NotContains(t, enGroup, `lang="en"`)
+
+		// Brazilian Portuguese granting state for authserver:admin-read: localized label and help, no lang="en".
+		ptCtx := i18n.WithPageLanguage(context.Background(), "pt-BR")
+		ptLabel := i18n.T(ptCtx, "adminconsole.admin_common.builtin_permission_help.label")
+		ptAdminReadHelp := render.BuiltInPermissionHelp(ptCtx, "authserver", "admin-read")
+		require.NotEmpty(t, ptAdminReadHelp)
+		ptGrant := renderPageWithScope(t, renderer, "/admin/resources/1/users-with-permission/add/3", "/layouts/menu_layout.html", "/admin_resources_users_with_permission_add.html",
+			addBind(1, "authserver", true, 3, "admin-read", true), nil, "openid authserver:manage", "pt-BR", settings)
+		ptGroupStart := strings.Index(ptGrant, `<dl class="detail-list">`)
+		require.NotEqual(t, -1, ptGroupStart)
+		ptGroupEnd := strings.Index(ptGrant[ptGroupStart:], `</dl>`)
+		require.NotEqual(t, -1, ptGroupEnd)
+		ptGroup := ptGrant[ptGroupStart : ptGroupStart+ptGroupEnd+len(`</dl>`)]
+		assert.Contains(t, ptGroup, `<bdi dir="ltr">authserver:admin-read</bdi>`)
+		assert.Contains(t, ptGroup, `data-builtin-permission-help-label>`+html.EscapeString(ptLabel)+`</span>`)
+		assert.Contains(t, ptGroup, `data-builtin-permission-help-text>`+html.EscapeString(ptAdminReadHelp)+`</span>`)
+		assert.NotContains(t, ptGroup, `What this permission allows`)
+		assert.NotContains(t, ptGroup, `lang="en"`)
+
+		// Non-administrative built-in authserver:manage-account shows help to a non-full-admin granter.
+		enManageAccount := renderPageWithScope(t, renderer, "/admin/resources/1/users-with-permission/add/2", "/layouts/menu_layout.html", "/admin_resources_users_with_permission_add.html",
+			addBind(1, "authserver", true, 2, "manage-account", false), nil, "openid authserver:read-settings authserver:grant-permissions", "en", settings)
+		assert.Contains(t, enManageAccount, `id="userSearchForm"`)
+		assert.Contains(t, enManageAccount, `data-builtin-permission-help`)
+		assert.Contains(t, enManageAccount, `What this permission allows`)
+
+		// Another resource's admin-read gets no help or label.
+		otherResource := renderPageWithScope(t, renderer, "/admin/resources/2/users-with-permission/add/10", "/layouts/menu_layout.html", "/admin_resources_users_with_permission_add.html",
+			addBind(2, "orders-api", false, 10, "admin-read", false), nil, "openid authserver:manage", "en", settings)
+		assert.Contains(t, otherResource, `id="userSearchForm"`)
+		assert.Contains(t, otherResource, `<bdi dir="ltr">orders-api:admin-read</bdi>`)
+		assert.NotContains(t, otherResource, `data-builtin-permission-help`)
+		assert.NotContains(t, otherResource, `What this permission allows`)
+
+		// Custom permission on authserver gets no help or label.
+		customAuthServer := renderPageWithScope(t, renderer, "/admin/resources/1/users-with-permission/add/99", "/layouts/menu_layout.html", "/admin_resources_users_with_permission_add.html",
+			addBind(1, "authserver", true, 99, "custom-report", false), nil, "openid authserver:manage", "en", settings)
+		assert.Contains(t, customAuthServer, `id="userSearchForm"`)
+		assert.Contains(t, customAuthServer, `<bdi dir="ltr">authserver:custom-report</bdi>`)
+		assert.NotContains(t, customAuthServer, `data-builtin-permission-help`)
+		assert.NotContains(t, customAuthServer, `What this permission allows`)
+
+		// Blocked by missing write authority (admin-read): no help or label, even on built-in permissions.
+		readOnly := renderPageWithScope(t, renderer, "/admin/resources/1/users-with-permission/add/2", "/layouts/menu_layout.html", "/admin_resources_users_with_permission_add.html",
+			addBind(1, "authserver", true, 2, "manage-account", false), nil, "openid authserver:admin-read", "en", settings)
+		assert.NotContains(t, readOnly, `id="userSearchForm"`)
+		assert.NotContains(t, readOnly, `user-search.js`)
+		assert.NotContains(t, readOnly, manageOnlySentence)
+		assert.NotContains(t, readOnly, `data-builtin-permission-help`)
+		assert.NotContains(t, readOnly, `What this permission allows`)
+
+		// Blocked by administrative permission requiring full administrator: shows manage-only notice, no help or label.
+		blocked := renderPageWithScope(t, renderer, "/admin/resources/1/users-with-permission/add/1", "/layouts/menu_layout.html", "/admin_resources_users_with_permission_add.html",
+			addBind(1, "authserver", true, 1, "manage", true), nil, "openid authserver:read-settings authserver:grant-permissions", "en", settings)
 		assert.Contains(t, blocked, manageOnlySentence)
 		assert.NotContains(t, blocked, `id="userSearchForm"`)
 		assert.NotContains(t, blocked, `user-search.js`)
+		assert.NotContains(t, blocked, `data-builtin-permission-help`)
+		assert.NotContains(t, blocked, `What this permission allows`)
 	})
 
 	t.Run("groups with permission tab shows next-sign-in note and gates Grant and Remove on groups.access.write and admin permission ceiling", func(t *testing.T) {
@@ -351,6 +463,35 @@ func TestRender_AdminResources_Abilities(t *testing.T) {
 		assert.NotContains(t, reader, nextSignInNote)
 		assert.Contains(t, reader, "This resource has no permissions yet.")
 		assert.NotContains(t, reader, "Add them on the Permissions tab.")
+
+		perms := []api.ResourcePermissionResponse{
+			{PermissionResponse: api.PermissionResponse{ID: 3, PermissionIdentifier: "admin-read", Description: "Read-only access to all admin API endpoints"}},
+		}
+		populated := renderPageWithScope(t, renderer, "/admin/resources/1/roles-with-permission", "/layouts/menu_layout.html", "/admin_resources_roles_with_permission.html",
+			map[string]interface{}{
+				"resourceId":                   int64(1),
+				"resourceIdentifier":           "authserver",
+				"isSystemLevelResource":        true,
+				"permissions":                  perms,
+				"permissionChoices":            render.PermissionChoices(perms),
+				"selectedPermission":           int64(3),
+				"selectedPermissionIdentifier": "admin-read",
+				"pageResult": adminresourcehandlers.RolesWithPermissionPageResult{
+					Page:     1,
+					PageSize: 10,
+					Total:    2,
+					Roles: []api.RoleResponse{
+						{ID: 2, RoleIdentifier: "authserver-read-only-administrator", Description: "Holds authserver:admin-read"},
+						{ID: 10, RoleIdentifier: "custom-auditor", Description: "Holds authserver:admin-read"},
+					},
+				},
+				"paginator": pagination.New(2, 10, 1, 5),
+			}, nil, "openid authserver:admin-read", "pt-BR", settings)
+		assert.Contains(t, populated, `admin-read – Read-only access to all admin API endpoints</option>`)
+		assert.Contains(t, populated, `<bdi dir="ltr">authserver-read-only-administrator</bdi>`)
+		assert.Contains(t, populated, `<bdi>Holds authserver:admin-read</bdi>`)
+		assert.Contains(t, populated, `<bdi dir="ltr">custom-auditor</bdi>`)
+		assert.NotContains(t, populated, `authserver-read-only-administrator (authserver:admin-read)`)
 	})
 
 	t.Run("Everyone with permission shows authorized parts, destination-gated links, status reasons, independent pagers preserving permission, notices without hidden counts, and empty resource state", func(t *testing.T) {

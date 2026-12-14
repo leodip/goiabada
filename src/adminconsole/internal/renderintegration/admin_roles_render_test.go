@@ -86,6 +86,30 @@ func TestRender_AdminRoles_ListAndEmptyStates(t *testing.T) {
 		assert.Contains(t, out, "No roles found.")
 		assert.Contains(t, out, `href="/admin/roles"`)
 	})
+
+	t.Run("lists original, edited and copied role descriptions verbatim in pt-BR", func(t *testing.T) {
+		out := renderMenuPageIn(t, "/admin_roles.html", map[string]interface{}{
+			"pageResult": adminrolehandlers.PageResult{
+				Page:     1,
+				PageSize: 10,
+				Total:    3,
+				Roles: []api.RoleResponse{
+					{ID: 3, RoleIdentifier: "authserver-user-administrator", Description: "Holds authserver:manage-users"},
+					{ID: 4, RoleIdentifier: "authserver-client-administrator", Description: "Support desk triage"},
+					{ID: 10, RoleIdentifier: "custom-support", Description: "Holds authserver:manage-users"},
+				},
+			},
+			"paginator":     pagination.New(3, 10, 1, 5),
+			"paginatorLink": "/admin/roles",
+		}, "pt-BR", true)
+
+		assert.Contains(t, out, `<bdi dir="ltr">authserver-user-administrator</bdi>`)
+		assert.Contains(t, out, `<bdi>Holds authserver:manage-users</bdi>`)
+		assert.Contains(t, out, `<bdi dir="ltr">authserver-client-administrator</bdi>`)
+		assert.Contains(t, out, `<bdi>Support desk triage</bdi>`)
+		assert.Contains(t, out, `<bdi dir="ltr">custom-support</bdi>`)
+		assert.NotContains(t, out, `authserver-user-administrator (authserver:manage-users)`)
+	})
 }
 
 type roleNewRefusalAPI struct {
@@ -458,7 +482,8 @@ func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFiel
 		assert.Contains(t, roleIdentInput, `data-confirm="`)
 		assert.NotContains(t, roleIdentInput, `adminconsole.admin_roles.details.identifier_change`)
 		assert.Regexp(t, `<input [^>]*id="roleIdentifier"[^>]* value="admins"[^>]* aria-describedby="roleIdentifier-error roleIdentifierHint"[^>]* aria-invalid="true" autofocus>\s*<p class="field-error" id="roleIdentifier-error">The role identifier is already in use\.</p>`, out)
-		assert.Contains(t, out, `name="description" value="Updated"`)
+		assert.Regexp(t, `<textarea class="control" id="description" name="description"[^>]* aria-describedby="descriptionHint">\nUpdated</textarea>`, out)
+		assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 		assertRoleDetailsCheckRow(t, out, roleDetailsCheckRowWant{
 			inputID:      "includeInAccessToken",
 			name:         "includeInAccessToken",
@@ -652,7 +677,7 @@ func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFiel
 		assert.NotContains(t, out, `data-stored-value=`)
 	})
 
-	t.Run("bare LF stored description renders literal YQpi and round-trips through edit, clear and unchanged display", func(t *testing.T) {
+	t.Run("bare LF stored description renders textarea with literal YQpi and round-trips through unchanged CRLF, real edit, clear and refusals", func(t *testing.T) {
 		bareLFRole := &api.RoleResponse{
 			ID:                   4,
 			RoleIdentifier:       "editors",
@@ -671,6 +696,9 @@ func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFiel
 			http.MethodGet, "/admin/roles/4/details",
 			handlertest.WithPathValue("roleId", "4"),
 		)
+
+		assert.Regexp(t, `<textarea class="control" id="description" name="description"[^>]* aria-describedby="descriptionHint">\na\nb</textarea>`, rendered)
+		assert.NotRegexp(t, `<input [^>]*id="description"`, rendered)
 
 		hiddenMatch := regexp.MustCompile(`<input type="hidden" name="expectedDescription" value="([^"]*)">`).FindStringSubmatch(rendered)
 		require.Len(t, hiddenMatch, 2, "rendered editable form must contain hidden expectedDescription")
@@ -707,10 +735,22 @@ func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFiel
 			return postAPI.gotUpdate
 		}
 
-		// Edited description carries the exact lone LF in expectedDescription.
-		edited := postWithRenderedOriginal("Edited text")
+		// Unchanged browser textarea submission "a\r\nb" omits both fields.
+		unchanged := postWithRenderedOriginal("a\r\nb")
+		assert.Nil(t, unchanged.Description)
+		assert.Nil(t, unchanged.ExpectedDescription)
+
+		// Removing the line break ("ab") is now a real edit carrying the exact lone LF in expectedDescription.
+		removedBreak := postWithRenderedOriginal("ab")
+		require.NotNil(t, removedBreak.Description)
+		assert.Equal(t, "ab", *removedBreak.Description)
+		require.NotNil(t, removedBreak.ExpectedDescription)
+		assert.Equal(t, "a\nb", *removedBreak.ExpectedDescription)
+
+		// Genuine multiline edit normalizes CRLF to LF and carries the exact lone LF in expectedDescription.
+		edited := postWithRenderedOriginal("  Line 1\r\nLine 2  ")
 		require.NotNil(t, edited.Description)
-		assert.Equal(t, "Edited text", *edited.Description)
+		assert.Equal(t, "Line 1\nLine 2", *edited.Description)
 		require.NotNil(t, edited.ExpectedDescription)
 		assert.Equal(t, "a\nb", *edited.ExpectedDescription)
 
@@ -721,10 +761,93 @@ func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFiel
 		require.NotNil(t, cleared.ExpectedDescription)
 		assert.Equal(t, "a\nb", *cleared.ExpectedDescription)
 
-		// Unchanged single-line browser display "ab" omits both fields.
-		unchanged := postWithRenderedOriginal("ab")
-		assert.Nil(t, unchanged.Description)
-		assert.Nil(t, unchanged.ExpectedDescription)
+		// Refused edit (including angle brackets reduced to one line and over-limit multiline) keeps textarea and draft.
+		overLimitCRLF := strings.Repeat("a", 99) + "\r\nb"
+		overLimitLF := strings.Repeat("a", 99) + "\nb"
+		overLimitOut := serveRefusal(t,
+			adminrolehandlers.HandleDetailsPost(renderer, nil,
+				&roleDetailsRefusalAPI{
+					stored:        bareLFRole,
+					lookupClients: lookupClients,
+					err: &apiclient.APIError{
+						Code: i18n.ErrCodeRoleDescriptionTooLong, Message: "The description cannot exceed a maximum length of 100 characters.", StatusCode: http.StatusBadRequest,
+					},
+				}, nil, "https://console.example"),
+			"/admin/roles/4/details",
+			url.Values{
+				"roleIdentifier":               {"editors"},
+				"expectedRoleIdentifier":       {"editors"},
+				"description":                  {overLimitCRLF},
+				"expectedDescription":          {encodedFromForm},
+				"visibility":                   {"all_clients"},
+				"expectedIncludeInAccessToken": {"false"},
+				"expectedIncludeInIdToken":     {"false"},
+				"expectedVisibility":           {"all_clients"},
+			},
+			handlertest.WithPathValue("roleId", "4"),
+		)
+		assert.Regexp(t, `<textarea class="control" id="description" name="description"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\n`+regexp.QuoteMeta(overLimitLF)+`</textarea>\s*<p class="field-error" id="description-error">The description cannot exceed a maximum length of 100 characters\.</p>\s*<p class="field-hint" id="descriptionHint">`, overLimitOut)
+		assert.NotContains(t, inputRe("roleIdentifier").FindString(overLimitOut), `autofocus`)
+		assert.Contains(t, overLimitOut, `<input type="hidden" name="expectedDescription" value="YQpi">`)
+
+		angleOut := serveRefusal(t,
+			adminrolehandlers.HandleDetailsPost(renderer, nil,
+				&roleDetailsRefusalAPI{
+					stored:        bareLFRole,
+					lookupClients: lookupClients,
+					err: &apiclient.APIError{
+						Code: i18n.ErrCodeDescriptionAngleBrackets, Message: "The description cannot contain the characters < or >.", StatusCode: http.StatusBadRequest,
+					},
+				}, nil, "https://console.example"),
+			"/admin/roles/4/details",
+			url.Values{
+				"roleIdentifier":               {"editors"},
+				"expectedRoleIdentifier":       {"editors"},
+				"description":                  {"<b>One line</b>"},
+				"expectedDescription":          {encodedFromForm},
+				"visibility":                   {"all_clients"},
+				"expectedIncludeInAccessToken": {"false"},
+				"expectedIncludeInIdToken":     {"false"},
+				"expectedVisibility":           {"all_clients"},
+			},
+			handlertest.WithPathValue("roleId", "4"),
+		)
+		assert.Regexp(t, `<textarea class="control" id="description" name="description"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\n&lt;b&gt;One line&lt;/b&gt;</textarea>\s*<p class="field-error" id="description-error">The description cannot contain the characters &lt; or &gt;\.</p>\s*<p class="field-hint" id="descriptionHint">`, angleOut)
+		assert.NotRegexp(t, `<input [^>]*id="description"`, angleOut)
+
+		// Ordinary single-line role keeps the single-line input on GET and refusal.
+		singleLineRole := &api.RoleResponse{ID: 4, RoleIdentifier: "editors", Description: "Edit content", VisibleToAllClients: true, ClientIDs: []int64{}}
+		singleGet := servePage(t,
+			adminrolehandlers.HandleDetailsGet(renderer, store, &roleDetailsRefusalAPI{stored: singleLineRole, lookupClients: lookupClients}),
+			http.MethodGet, "/admin/roles/4/details",
+			handlertest.WithPathValue("roleId", "4"),
+		)
+		assert.Regexp(t, `<input class="control" id="description" type="text" name="description" value="Edit content"[^>]* aria-describedby="descriptionHint">`, singleGet)
+		assert.NotRegexp(t, `<textarea [^>]*id="description"`, singleGet)
+	})
+
+	t.Run("editable Details in pt-BR displays stored copied description in input and hidden expectation", func(t *testing.T) {
+		copiedRole := &api.RoleResponse{
+			ID:                  10,
+			RoleIdentifier:      "custom-support",
+			Description:         "Holds authserver:manage-users",
+			VisibleToAllClients: true,
+			ClientIDs:           []int64{},
+		}
+		out := renderMenuPageIn(t, "/admin_roles_details.html", map[string]interface{}{
+			"roleId":                 copiedRole.ID,
+			"storedRole":             copiedRole,
+			"callerCan":              api.RoleCallerCanResponse{Change: true},
+			"roleIdentifier":         copiedRole.RoleIdentifier,
+			"expectedRoleIdentifier": copiedRole.RoleIdentifier,
+			"description":            copiedRole.Description,
+			"expectedDescription":    "SG9sZHMgYXV0aHNlcnZlcjptYW5hZ2UtdXNlcnM",
+			"visibleToAllClients":    true,
+			"expectedClientIds":      []int64{},
+		}, "pt-BR", true)
+
+		assert.Contains(t, out, `name="description" value="Holds authserver:manage-users"`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedDescription" value="SG9sZHMgYXV0aHNlcnZlcjptYW5hZ2UtdXNlcnM">`)
 	})
 }
 
@@ -772,6 +895,7 @@ func TestRender_AdminRoleDelete_DrawsCountsHiddenInputsAndRedrawsOnHoldersChange
 		)
 
 		assert.Contains(t, out, `id="delete-error"`)
+		assert.Contains(t, out, `<dd><bdi>Edit content</bdi></dd>`)
 		assert.Contains(t, out, `<input type="hidden" name="expectedUserCount" value="0">`)
 		assert.Contains(t, out, `<input type="hidden" name="expectedGroupCount" value="5">`)
 		assert.Contains(t, out, `<input type="hidden" name="expectedClientCount" value="0">`)
@@ -1058,6 +1182,9 @@ func TestRender_AdminRolePermissions_TabDrawsPickersNoticesAndScript(t *testing.
 	assert.Contains(t, out, `<tr data-id="3" data-scope="orders-api:read">`)
 	assert.Contains(t, out, `<tr data-id="4" data-scope="orders-api:write">`)
 	assert.Contains(t, out, `src="/static/pages/permission-list.js`)
+	assert.Regexp(t, `<select class="control" id="permissionsSelect" disabled data-permission-select aria-describedby="permissionsSelect-error permissionsSelect-description">`, out)
+	assert.Regexp(t, `<button class="button" type="button" id="grantPermissionBtn"[^>]*>[^<]*</button>\s*</div>\s*<p class="field-error" id="permissionsSelect-error" data-permission-error hidden></p>\s*<p class="field-hint" id="permissionsSelect-description" data-choice-description-for="permissionsSelect" aria-live="polite"></p>\s*</div>`, out)
+	assertBuiltInPermissionHelpBlock(t, out, "en")
 	assertListScriptSendsTheLoadedList(t, "pages/permission-list.js", "loadedIds", "grantedIds()")
 }
 

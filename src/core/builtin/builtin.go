@@ -1,17 +1,16 @@
 // Package builtin holds the built-in vocabulary both processes must agree on: the auth server's
 // resource, the eighteen permissions on it that cannot be renamed or deleted, the seventeen of
-// them that confer administrative authority, the five original standard administrator role
-// defaults, and the admin console's client and session name. Each is stored data or wire format, a
-// row the seeder writes, a scope a token carries or a session name both processes read, so its
-// spelling is a contract between the two binaries rather than a choice either makes alone (#351,
-// #442, #1117, #1126, #1163).
+// them that confer administrative authority, and the admin console's client and session name,
+// together with the five original standard administrator role defaults used on fresh setup. Each
+// identifier is stored data or wire format, a row the seeder writes, a scope a token carries or a
+// session name both processes read, so its spelling is a contract between the two binaries rather
+// than a choice either makes alone (#351, #442, #1117, #1126, #1192).
 //
 // Unlike the authserver resource and its built-in permissions, the five standard administrator
-// roles are ordinary editable rows whose identifiers are not reserved. Existing installations
-// store these exact role identifier and original description pairs (written on fresh setup and by
-// migration 000106); fresh setup and the admin console share these definitions here while
-// presentation stays in the console, and any future change to fresh defaults must preserve
-// recognition of the original pairs (#1163 decision 8).
+// roles are ordinary editable rows whose identifiers are not reserved. Fresh setup writes these
+// defaults (matching migration 000106 on upgrades); the admin console displays each role's stored
+// identifier and description as-is and never recognizes them or infers grants from name or
+// description (#1192 decision 2).
 package builtin
 
 import "slices"
@@ -122,12 +121,11 @@ func IsAdministrativePermission(resourceIdentifier, permissionIdentifier string)
 }
 
 // StandardAdministratorRole is one of the five original standard administrator role defaults
-// written on fresh setup and by migration 000106 (#1126 decision 7, #1163 decision 8).
+// written on fresh setup and by migration 000106 (#1126 decision 7).
 //
 // Unlike the authserver resource and its built-in permissions, these roles are ordinary editable
-// rows whose identifiers are not reserved. Existing installations store these exact RoleIdentifier
-// and Description pairs, so future changes to fresh defaults must preserve recognition of the
-// original pairs. How the admin console presents a recognized pair belongs to the console.
+// rows whose identifiers are not reserved. The admin console displays each role's stored
+// identifier and description as-is and never infers grants from name or description (#1192).
 type StandardAdministratorRole struct {
 	RoleIdentifier       string
 	Description          string
@@ -163,14 +161,12 @@ var standardAdministratorRoles = []StandardAdministratorRole{
 }
 
 // StandardAdministratorRoles lists the five original standard administrator role defaults in
-// seeding order: each role's identifier, original description, and authserver permission
-// identifier (#1126 decision 7, #1163 decision 8).
+// seeding order: each role's identifier, initial description, and authserver permission
+// identifier (#1126 decision 7).
 //
-// Fresh setup and the admin console share this list so their definitions cannot drift; presentation
-// stays in the console. Because existing installations already store these exact identifier and
-// description pairs (from fresh setup or migration 000106), any future change to fresh defaults
-// must preserve recognition of these original pairs. Role identifiers remain editable and
-// unreserved.
+// Fresh setup reads this list so seeded rows match migration 000106. Role identifiers and
+// descriptions remain editable and unreserved; the admin console shows stored values as-is
+// without special-casing these pairs (#1192 decision 2).
 //
 // It returns a new slice on every call, so a caller that sorts or overwrites what it was handed
 // cannot change what the next caller reads.

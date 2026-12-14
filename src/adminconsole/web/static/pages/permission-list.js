@@ -81,15 +81,104 @@ function shorten(text, max) {
   return characters.slice(0, max - 1).join("").trimEnd() + "…";
 }
 
+// builtInPermissionHelp reads the local presentation data embedded by the four editable
+// permission picker templates (#1192 decision 1): the exact resource identifier ("authserver"),
+// the localized help label, and the map from exact built-in permission identifier to localized
+// explanation. Missing or invalid data yields an empty map so stored descriptions still show.
+let builtInPermissionHelpCache = null;
+
+function builtInPermissionHelp() {
+  if (builtInPermissionHelpCache !== null) {
+    return builtInPermissionHelpCache;
+  }
+  const empty = { resource: "", label: "", permissions: {} };
+  const block = document.getElementById("builtInPermissionHelp");
+  if (!block || !block.textContent) {
+    builtInPermissionHelpCache = empty;
+    return builtInPermissionHelpCache;
+  }
+  try {
+    const parsed = JSON.parse(block.textContent);
+    if (
+      parsed &&
+      typeof parsed === "object" &&
+      typeof parsed.resource === "string" &&
+      typeof parsed.label === "string" &&
+      parsed.permissions &&
+      typeof parsed.permissions === "object"
+    ) {
+      builtInPermissionHelpCache = {
+        resource: parsed.resource,
+        label: parsed.label.trim(),
+        permissions: parsed.permissions
+      };
+      return builtInPermissionHelpCache;
+    }
+  } catch (err) {
+    // Fall back to empty presentation data on malformed JSON.
+  }
+  builtInPermissionHelpCache = empty;
+  return builtInPermissionHelpCache;
+}
+
+function builtInPermissionHelpFor(resourceIdentifier, permissionIdentifier) {
+  const data = builtInPermissionHelp();
+  if (!data.resource || resourceIdentifier !== data.resource || !permissionIdentifier) {
+    return "";
+  }
+  if (!Object.prototype.hasOwnProperty.call(data.permissions, permissionIdentifier)) {
+    return "";
+  }
+  const text = data.permissions[permissionIdentifier];
+  return typeof text === "string" ? text.trim() : "";
+}
+
 // showChoiceDescriptions writes, under each field marked data-choice-description-for, the chosen
 // option's description whole, which its label carries shortened, isolated in a <bdi> as the
-// templates show a description (#936 decision 4).
+// templates show a description (#936 decision 4). For the permission field, when the chosen
+// permission is an exact built-in authserver permission, a labeled localized explanation follows
+// the stored description unless the trimmed description and explanation match (#1192 decision 1).
 function showChoiceDescriptions() {
   permissionForm.querySelectorAll("[data-choice-description-for]").forEach(function (hint) {
     const select = document.getElementById(hint.dataset.choiceDescriptionFor);
-    const option = select.selectedOptions[0];
-    const description = option && option.value !== "" ? option.dataset.description || "" : "";
-    hint.replaceChildren(...(description ? [isolatedText(description)] : []));
+    const option = select && select.selectedOptions ? select.selectedOptions[0] : null;
+    const chosen = Boolean(option && option.value !== "");
+    const description = chosen ? (option.dataset.description || "") : "";
+    const trimmedDescription = description.trim();
+    const nodes = [];
+    if (trimmedDescription) {
+      const desc = isolatedText(trimmedDescription);
+      if (select === permissionSelect) {
+        desc.dataset.choiceDescription = "";
+      }
+      nodes.push(desc);
+    }
+    if (select === permissionSelect && chosen) {
+      const help = builtInPermissionHelpFor(
+        option.dataset.resourceIdentifier || "",
+        option.dataset.permissionIdentifier || ""
+      );
+      if (help && trimmedDescription !== help) {
+        const helpBlock = document.createElement("span");
+        helpBlock.className = trimmedDescription ? "block mt-1" : "block";
+        helpBlock.dataset.builtinPermissionHelp = "";
+        const label = builtInPermissionHelp().label;
+        if (label) {
+          const labelSpan = document.createElement("span");
+          labelSpan.className = "block font-semibold";
+          labelSpan.dataset.builtinPermissionHelpLabel = "";
+          labelSpan.textContent = label;
+          helpBlock.appendChild(labelSpan);
+        }
+        const textSpan = document.createElement("span");
+        textSpan.className = "block";
+        textSpan.dataset.builtinPermissionHelpText = "";
+        textSpan.textContent = help;
+        helpBlock.appendChild(textSpan);
+        nodes.push(helpBlock);
+      }
+    }
+    hint.replaceChildren(...nodes);
   });
 }
 

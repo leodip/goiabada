@@ -414,6 +414,29 @@ func TestRender_AdminSettingsGeneralNewUsersPanel(t *testing.T) {
 			labelText: "viewer",
 		})
 		assert.NotContains(t, out, `id="default-role-20-hint"`)
+
+		ptOut := renderMenuPageIn(t, "/admin_settings_general.html", map[string]interface{}{
+			"settings":       adminsettingshandlers.SettingsGeneral{PasswordPolicy: "nist"},
+			"storedSettings": adminsettingshandlers.SettingsGeneral{PasswordPolicy: "nist"},
+			"newUserDefaultRoleChoices": []adminsettingshandlers.NewUserDefaultChoice{
+				{ID: 3, Identifier: "authserver-user-administrator", Description: "Holds authserver:manage-users", Selected: false},
+			},
+			"expectedDefaultRoleIds":  []int64{},
+			"expectedDefaultGroupIds": []int64{},
+		}, "pt-BR", true)
+		assertCheckRow(t, ptOut, checkRowWant{
+			inputID:   "default-role-3",
+			name:      "roleId",
+			value:     "3",
+			checked:   false,
+			labelID:   "default-role-3-label",
+			labelText: "authserver-user-administrator",
+			describedBy: []checkRowDescription{{
+				id:    "default-role-3-hint",
+				class: "field-hint",
+				text:  "Holds authserver:manage-users",
+			}},
+		})
 		assertCheckRow(t, out, checkRowWant{
 			inputID:   "default-group-30",
 			name:      "groupId",

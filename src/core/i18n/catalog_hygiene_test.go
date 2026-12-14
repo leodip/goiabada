@@ -14,6 +14,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/leodip/goiabada/core/builtin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/text/unicode/norm"
@@ -2515,5 +2516,45 @@ func TestTier2LatinError(t *testing.T) {
 		{"fr", "k", "Le client et le token."},
 	} {
 		assert.Emptyf(t, tier2LatinError(tc.lang, tc.key, tc.value), "%s %q should be allowed", tc.lang, tc.value)
+	}
+}
+
+// TestCatalog_BuiltInPermissionHelpCoversEveryBuiltInIdentifier inspects every embedded catalog
+// file from catalogNames directly against builtin.AuthServerPermissionIdentifiers(), ensuring the
+// shared label and all eighteen explanations exist, are non-empty, and are translated in every
+// non-English catalog without hardcoding a language count or locale list (#1192).
+func TestCatalog_BuiltInPermissionHelpCoversEveryBuiltInIdentifier(t *testing.T) {
+	const (
+		labelKey  = "adminconsole.admin_common.builtin_permission_help.label"
+		keyPrefix = "adminconsole.admin_common.builtin_permission_help."
+	)
+	en := loadCatalogFlat(t, "active.en.toml")
+	require.Equal(t, "What this permission allows", en[labelKey])
+
+	identifiers := builtin.AuthServerPermissionIdentifiers()
+	require.NotEmpty(t, identifiers)
+
+	for _, name := range catalogNames(t) {
+		t.Run(name, func(t *testing.T) {
+			catalog := loadCatalogFlat(t, name)
+			label, ok := catalog[labelKey]
+			if assert.Truef(t, ok, "%s is missing %q", name, labelKey) {
+				assert.NotEmptyf(t, label, "%s: %q is empty", name, labelKey)
+				if name != "active.en.toml" {
+					assert.NotEqualf(t, en[labelKey], label, "%s: %q is untranslated", name, labelKey)
+				}
+			}
+
+			for _, id := range identifiers {
+				key := keyPrefix + strings.ReplaceAll(id, "-", "_")
+				val, ok := catalog[key]
+				if assert.Truef(t, ok, "%s is missing %q for authserver:%s", name, key, id) {
+					assert.NotEmptyf(t, val, "%s: %q is empty", name, key)
+					if name != "active.en.toml" {
+						assert.NotEqualf(t, en[key], val, "%s: %q is untranslated", name, key)
+					}
+				}
+			}
+		})
 	}
 }

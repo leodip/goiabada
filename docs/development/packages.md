@@ -55,20 +55,19 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
 - `builtin/` - The built-in vocabulary both processes must agree on: the `authserver` resource, the
   eighteen built-in permissions on it, listed by `AuthServerPermissionIdentifiers()`, the seventeen
   of them that confer administrative authority, listed by `AdministrativePermissionIdentifiers()`
-  and checked by `IsAdministrativePermission`, the five original standard administrator role
-  defaults, listed by `StandardAdministratorRoles()` as `StandardAdministratorRole` values (each
-  list function returns a fresh copy on every call, so both processes share one definition of which
-  permissions are built in and administrative and of the five original role defaults), the admin
-  console's client identifier, and its session name in `session_name.go`. Unlike the `authserver`
-  resource and its built-in permissions, the five standard administrator roles remain ordinary
-  editable rows whose identifiers are not reserved; existing installations store these exact role
-  identifier and original description pairs (written on fresh setup and by migration 000106), so
-  fresh setup and the admin console share the definitions here while presentation stays in the
-  console, and any future change to fresh defaults must preserve recognition of the original pairs.
+  and checked by `IsAdministrativePermission`, the admin console's client identifier, and its
+  session name in `session_name.go`; plus the five original standard administrator role defaults
+  for fresh setup, listed by `StandardAdministratorRoles()` as `StandardAdministratorRole` values
+  (each list function returns a fresh copy on every call, so both processes share one definition of
+  which permissions are built in and administrative and callers cannot mutate the defaults). Unlike
+  the `authserver` resource and its built-in permissions, the five standard administrator roles
+  remain ordinary editable rows whose identifiers are not reserved; they are written on fresh setup
+  (matching migration 000106) and the admin console displays each role's stored identifier and
+  description as-is without recognizing them or inferring grants from name or description (#1192).
   No context key and no other session key: each process declares its own, the auth server and the
   admin console alike their context keys in `internal/reqctx` and their session keys in
   `internal/sessionkeys`. It was `core/constants` until #442 moved the build stamp to `buildinfo/`
-  (#351, #385, #433, #440, #442, #1117, #1126, #1163)
+  (#351, #385, #433, #440, #442, #1117, #1126, #1192)
 - `clientsecret/` - The one rule for a confidential client's secret, `ValidateSecret`: 60 to 255
   characters, each an ASCII letter, digit, `-`, `_` or `.` (`MinLength`, `MaxLength`). The auth
   server's first start, its Admin API client authentication save and its

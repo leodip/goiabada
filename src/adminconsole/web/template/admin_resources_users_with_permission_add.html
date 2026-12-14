@@ -20,9 +20,18 @@
 <div class="panel">
   <div class="panel-body stacked">
     <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_resources.users_with_permission_add.page_title_prefix" }}</h2>
+    {{- $builtInHelp := BuiltInPermissionHelp $.ctx .resourceIdentifier .selectedPermissionIdentifier }}
     <dl class="detail-list">
       <dt>{{ T $.ctx "adminconsole.admin_resources.users_with_permission_add.field.permission" }}</dt>
-      <dd class="font-mono text-sm break-words"><bdi dir="ltr">{{ .resourceIdentifier }}:{{ .selectedPermissionIdentifier }}</bdi></dd>
+      <dd>
+        <div class="font-mono text-sm break-words"><bdi dir="ltr">{{ .resourceIdentifier }}:{{ .selectedPermissionIdentifier }}</bdi></div>
+        {{- if $builtInHelp }}
+        <p class="field-hint mt-1 max-w-prose" data-builtin-permission-help>
+          <span class="block font-semibold" data-builtin-permission-help-label>{{ T $.ctx "adminconsole.admin_common.builtin_permission_help.label" }}</span>
+          <span class="block" data-builtin-permission-help-text>{{ $builtInHelp }}</span>
+        </p>
+        {{- end }}
+      </dd>
     </dl>
     <div class="not-empty:block hidden" id="row-actions-status" role="status"></div>
     <form id="userSearchForm" role="search" novalidate data-script-submit data-search-url="/admin/resources/{{ .resourceId }}/users-with-permission/search/{{ .selectedPermission }}" data-add-url="/admin/resources/{{ .resourceId }}/users-with-permission/add/{userId}/{{ .selectedPermission }}" data-member-key="HasPermission" data-max-rows="10"

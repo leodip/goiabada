@@ -78,6 +78,7 @@ func HandleSettingsGet(
 			"storedResource":        resource,
 			"resourceIdentifier":    resource.ResourceIdentifier,
 			"description":           resource.Description,
+			"multilineDescription":  render.UseMultilineDescription(resource.Description, resource.Description),
 			"isSystemLevelResource": resource.IsSystemLevelResource,
 			"savedSuccessfully":     savedSuccessfully,
 		}
@@ -130,14 +131,17 @@ func HandleSettingsPost(
 		isSystemLevelResource := resource.IsSystemLevelResource
 
 		resourceIdentifier := r.FormValue("resourceIdentifier")
-		description := r.FormValue("description")
+		rawDescription := r.FormValue("description")
+		resolvedDescription, _ := render.ResolveSubmittedDescription(resource.Description, rawDescription)
+		draftDescription := render.NormalizeDescriptionLineEndings(rawDescription)
 
 		renderError := func(message, errorField string) {
 			bind := map[string]interface{}{
 				"resourceId":            id,
 				"storedResource":        resource,
 				"resourceIdentifier":    resourceIdentifier,
-				"description":           description,
+				"description":           draftDescription,
+				"multilineDescription":  render.UseMultilineDescription(resource.Description, draftDescription),
 				"isSystemLevelResource": isSystemLevelResource,
 				"error":                 message,
 				"errorField":            errorField,
@@ -152,7 +156,7 @@ func HandleSettingsPost(
 		// Build API request
 		req := &api.UpdateResourceRequest{
 			ResourceIdentifier: strings.TrimSpace(resourceIdentifier),
-			Description:        strings.TrimSpace(description),
+			Description:        resolvedDescription,
 		}
 
 		pagePath := fmt.Sprintf("/admin/resources/%v/settings", id)
