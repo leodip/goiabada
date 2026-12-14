@@ -169,20 +169,30 @@ func TestRender_EveryValueAnAdminPageShowsIsMarkedByItsDirection(t *testing.T) {
 				"user":      &rania,
 				"callerCan": api.UserCallerCanResponse{Change: true},
 				"effectivePermissions": &api.GetEffectivePermissionsResponse{
-					Permissions: []api.EffectivePermissionResponse{{
-						ID:                   101,
-						PermissionIdentifier: "refund",
-						Description:          "استرداد الطلبات (v2)",
-						ResourceID:           10,
-						ResourceIdentifier:   "orders-api",
-						Routes: []api.PermissionRouteResponse{
-							{Kind: api.PermissionRouteKindDirect},
-							{Kind: api.PermissionRouteKindGroupRole, RoleID: 20, RoleIdentifier: "order-manager", GroupID: 30, GroupIdentifier: "fulfilment"},
+					Permissions: []api.EffectivePermissionResponse{
+						{
+							ID:                   101,
+							PermissionIdentifier: "refund",
+							Description:          "استرداد الطلبات (v2)",
+							ResourceID:           10,
+							ResourceIdentifier:   "orders-api",
+							Routes: []api.PermissionRouteResponse{
+								{Kind: api.PermissionRouteKindDirect},
+								{Kind: api.PermissionRouteKindGroupRole, RoleID: 20, RoleIdentifier: "order-manager", GroupID: 30, GroupIdentifier: "fulfilment"},
+							},
 						},
-					}},
-					Total: 1, Page: 1, Size: 10,
+						{
+							ID:                   102,
+							PermissionIdentifier: "export",
+							Description:          "North\nSouth\r\nEast\rWest",
+							ResourceID:           10,
+							ResourceIdentifier:   "orders-api",
+							Routes:               []api.PermissionRouteResponse{{Kind: api.PermissionRouteKindDirect}},
+						},
+					},
+					Total: 2, Page: 1, Size: 10,
 				},
-				"effectivePaginator":     pagination.New(1, 10, 1, 5),
+				"effectivePaginator":     pagination.New(2, 10, 1, 5),
 				"effectivePaginatorLink": "/admin/users/9/permissions",
 				"granted": []struct {
 					ID               int64
@@ -195,7 +205,7 @@ func TestRender_EveryValueAnAdminPageShowsIsMarkedByItsDirection(t *testing.T) {
 			},
 			[]string{
 				`<bdi dir="ltr">orders-api:refund</bdi>`,
-				`<bdi>استرداد الطلبات (v2)</bdi>`,
+				`<span class="cell-secondary"><bdi class="whitespace-pre-line">استرداد الطلبات (v2)</bdi></span>`,
 				`href="/admin/roles/20/permissions"><bdi dir="ltr">order-manager</bdi></a>`,
 				`href="/admin/groups/30/roles"><bdi dir="ltr">fulfilment</bdi></a>`,
 			}, nil},
@@ -210,26 +220,36 @@ func TestRender_EveryValueAnAdminPageShowsIsMarkedByItsDirection(t *testing.T) {
 				},
 				"callerCan": api.ClientCallerCanResponse{Change: true},
 				"effectivePermissions": &api.GetEffectivePermissionsResponse{
-					Permissions: []api.EffectivePermissionResponse{{
-						ID:                   101,
-						PermissionIdentifier: "refund",
-						Description:          "استرداد الطلبات (v2)",
-						ResourceID:           10,
-						ResourceIdentifier:   "orders-api",
-						Routes: []api.PermissionRouteResponse{
-							{Kind: api.PermissionRouteKindDirect},
-							{Kind: api.PermissionRouteKindGroupRole, RoleID: 20, RoleIdentifier: "order-manager", GroupID: 30, GroupIdentifier: "fulfilment"},
+					Permissions: []api.EffectivePermissionResponse{
+						{
+							ID:                   101,
+							PermissionIdentifier: "refund",
+							Description:          "استرداد الطلبات (v2)",
+							ResourceID:           10,
+							ResourceIdentifier:   "orders-api",
+							Routes: []api.PermissionRouteResponse{
+								{Kind: api.PermissionRouteKindDirect},
+								{Kind: api.PermissionRouteKindGroupRole, RoleID: 20, RoleIdentifier: "order-manager", GroupID: 30, GroupIdentifier: "fulfilment"},
+							},
 						},
-					}},
-					Total: 1, Page: 1, Size: 10,
+						{
+							ID:                   102,
+							PermissionIdentifier: "export",
+							Description:          "North\nSouth\r\nEast\rWest",
+							ResourceID:           10,
+							ResourceIdentifier:   "orders-api",
+							Routes:               []api.PermissionRouteResponse{{Kind: api.PermissionRouteKindDirect}},
+						},
+					},
+					Total: 2, Page: 1, Size: 10,
 				},
-				"effectivePaginator":     pagination.New(1, 10, 1, 5),
+				"effectivePaginator":     pagination.New(2, 10, 1, 5),
 				"effectivePaginatorLink": "/admin/clients/9/permissions",
 				"resources":              []render.Choice{},
 			},
 			[]string{
 				`<bdi dir="ltr">orders-api:refund</bdi>`,
-				`<bdi>استرداد الطلبات (v2)</bdi>`,
+				`<span class="cell-secondary"><bdi class="whitespace-pre-line">استرداد الطلبات (v2)</bdi></span>`,
 				`href="/admin/roles/20/permissions"><bdi dir="ltr">order-manager</bdi></a>`,
 				`href="/admin/groups/30/roles"><bdi dir="ltr">fulfilment</bdi></a>`,
 			}, nil},
@@ -409,6 +429,9 @@ func TestRender_EveryValueAnAdminPageShowsIsMarkedByItsDirection(t *testing.T) {
 			t.Run(tc.name+", "+language, func(t *testing.T) {
 				out := drawAdminValues(t, attach, tc.path, tc.page, tc.bind)
 				assertConsoleValueMarks(t, out, valueMarks{shown: tc.shown, shownLike: tc.shownLike})
+				if tc.page == "/admin_users_permissions.html" || tc.page == "/admin_clients_permissions.html" {
+					assertMultilineDescriptionBDI(t, out, "effectivePermissionsTable", "North\nSouth\nEast\nWest")
+				}
 			})
 		}
 	}

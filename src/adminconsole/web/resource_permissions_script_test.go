@@ -561,6 +561,15 @@ process.stdin.on("end", function () {
   descriptionInput.fire("input");
   rowSizes.shrunkToOne = descriptionInput.rows;
 
+  function snapCell(td) {
+    return {
+      className: td.className,
+      children: td.children.map(function (c) {
+        return { tag: c.tagName.toLowerCase(), className: c.className, dir: c.dir, text: c.textContent };
+      })
+    };
+  }
+
   // 2. Edit saved row with mixed endings, rename only, check untrimmed draft + original by ID.
   rows.fire("click", { target: readRow.querySelector("[data-entry-edit]") });
   const editMixedValue = descriptionInput.value;
@@ -570,6 +579,7 @@ process.stdin.on("end", function () {
   const renameReq = pending.shift();
   renameReq.deliver({ Valid: true, Description: "North\nSouth\r\nEast\rWest" });
   const stagedAfterRename = readRow.dataset.description;
+  const renameDescCell = snapCell(readRow.cells[1]);
   rowSizes.afterUpdateReset = descriptionInput.rows;
 
   // 3. Reopen renamed row, stage a genuine edit (untrimmed draft sent), reopen to verify staged
@@ -590,6 +600,7 @@ process.stdin.on("end", function () {
   const restoreReq = pending.shift();
   restoreReq.deliver({ Valid: true, Description: "North\nSouth\r\nEast\rWest" });
   const stagedAfterRestore = readRow.dataset.description;
+  const restoreDescCell = snapCell(readRow.cells[1]);
 
   // 4. Clearing a saved row accepts empty string Description without asking for reload.
   rows.fire("click", { target: auditRow.querySelector("[data-entry-edit]") });
@@ -615,6 +626,7 @@ process.stdin.on("end", function () {
   updateBtn.fire("click");
   const editNewReq = pending.shift();
   editNewReq.deliver({ Valid: true, Description: "Line A\nLine C" });
+  const newRowDescCell = snapCell(newRow.cells[1]);
 
   // 6. Refused draft keeps draft and row intact, marks description invalid, focuses it, no reload notice.
   rows.fire("click", { target: auditRow.querySelector("[data-entry-edit]") });
@@ -688,15 +700,18 @@ process.stdin.on("end", function () {
     editMixedValue: editMixedValue,
     renameReqBody: renameReq.body,
     stagedAfterRename: stagedAfterRename,
+    renameDescCell: renameDescCell,
     tempEditReqBody: tempEditReq.body,
     reopenedStagedValue: reopenedStagedValue,
     restoreReqBody: restoreReq.body,
     stagedAfterRestore: stagedAfterRestore,
+    restoreDescCell: restoreDescCell,
     clearReqBody: clearReq.body,
     auditAfterClear: auditAfterClear,
     statusAfterClear: statusAfterClear,
     addReqBody: addReq.body,
     editNewReqBody: editNewReq.body,
+    newRowDescCell: newRowDescCell,
     afterRefusal: afterRefusal,
     afterLateCancel: afterLateCancel,
     afterLateEdit: afterLateEdit,
@@ -740,6 +755,16 @@ func TestResourcePermissionsJS_CustomAddEditValidateAndSave(t *testing.T) {
 		Permissions         []entry `json:"permissions"`
 		ExpectedPermissions []entry `json:"expectedPermissions"`
 	}
+	type cellChild struct {
+		Tag       string `json:"tag"`
+		ClassName string `json:"className"`
+		Dir       string `json:"dir"`
+		Text      string `json:"text"`
+	}
+	type descCell struct {
+		ClassName string      `json:"className"`
+		Children  []cellChild `json:"children"`
+	}
 	var out struct {
 		RowSizes struct {
 			Initial          int `json:"initial"`
@@ -758,15 +783,18 @@ func TestResourcePermissionsJS_CustomAddEditValidateAndSave(t *testing.T) {
 		EditMixedValue      string         `json:"editMixedValue"`
 		RenameReqBody       map[string]any `json:"renameReqBody"`
 		StagedAfterRename   string         `json:"stagedAfterRename"`
+		RenameDescCell      descCell       `json:"renameDescCell"`
 		TempEditReqBody     map[string]any `json:"tempEditReqBody"`
 		ReopenedStagedValue string         `json:"reopenedStagedValue"`
 		RestoreReqBody      map[string]any `json:"restoreReqBody"`
 		StagedAfterRestore  string         `json:"stagedAfterRestore"`
+		RestoreDescCell     descCell       `json:"restoreDescCell"`
 		ClearReqBody        map[string]any `json:"clearReqBody"`
 		AuditAfterClear     string         `json:"auditAfterClear"`
 		StatusAfterClear    string         `json:"statusAfterClear"`
 		AddReqBody          map[string]any `json:"addReqBody"`
 		EditNewReqBody      map[string]any `json:"editNewReqBody"`
+		NewRowDescCell      descCell       `json:"newRowDescCell"`
 		AfterRefusal        struct {
 			Draft          string `json:"draft"`
 			Rows           int    `json:"rows"`
@@ -818,6 +846,9 @@ func TestResourcePermissionsJS_CustomAddEditValidateAndSave(t *testing.T) {
 		"originalDescription":  "North\nSouth\r\nEast\rWest",
 	}, out.RenameReqBody)
 	assert.Equal(t, "North\nSouth\r\nEast\rWest", out.StagedAfterRename)
+	assert.NotContains(t, out.RenameDescCell.ClassName, "whitespace-pre-line", "whitespace-pre-line must not sit on the surrounding <td>")
+	assert.Equal(t, []cellChild{{Tag: "bdi", ClassName: "whitespace-pre-line", Dir: "", Text: "North\nSouth\nEast\nWest"}}, out.RenameDescCell.Children,
+		"staged row must render CRLF and lone CR as LF inside <bdi class=\"whitespace-pre-line\"> without altering row data")
 
 	assert.Equal(t, map[string]any{
 		"permissionIdentifier": "view",
@@ -831,6 +862,7 @@ func TestResourcePermissionsJS_CustomAddEditValidateAndSave(t *testing.T) {
 		"originalDescription":  "North\nSouth\r\nEast\rWest",
 	}, out.RestoreReqBody)
 	assert.Equal(t, "North\nSouth\r\nEast\rWest", out.StagedAfterRestore)
+	assert.Equal(t, []cellChild{{Tag: "bdi", ClassName: "whitespace-pre-line", Dir: "", Text: "North\nSouth\nEast\nWest"}}, out.RestoreDescCell.Children)
 
 	assert.Equal(t, map[string]any{
 		"permissionIdentifier": "audit",
@@ -848,6 +880,8 @@ func TestResourcePermissionsJS_CustomAddEditValidateAndSave(t *testing.T) {
 		"permissionIdentifier": "write",
 		"description":          "Line A\nLine C",
 	}, out.EditNewReqBody, "editing an unsaved addition sends no originalDescription")
+	assert.Equal(t, "cell-wrap", out.NewRowDescCell.ClassName, "newly created description cell keeps cell-wrap alone")
+	assert.Equal(t, []cellChild{{Tag: "bdi", ClassName: "whitespace-pre-line", Dir: "", Text: "Line A\nLine C"}}, out.NewRowDescCell.Children)
 
 	assert.Equal(t, "<b>bad</b>\nsecond", out.AfterRefusal.Draft)
 	assert.Equal(t, 2, out.AfterRefusal.Rows)

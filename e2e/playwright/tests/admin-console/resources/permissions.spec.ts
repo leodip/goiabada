@@ -144,6 +144,30 @@ test("renaming a permission preserves mixed line endings in its description", as
   const permissionId = seeded[0].id;
   expect(permissionId).toBeGreaterThan(0);
 
+  const expectFourRenderedLines = async (identifier: string) => {
+    const cell = resourcePermissionRow(page, identifier).locator("td").nth(1);
+    const bdi = cell.locator("bdi");
+    const rendered = await bdi.evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const tops = Array.from(range.getClientRects())
+        .filter((r) => r.width > 0 && r.height > 0)
+        .map((r) => Math.round(r.top));
+      return {
+        innerText: (el as HTMLElement).innerText,
+        whiteSpace: getComputedStyle(el).whiteSpace,
+        parentWhiteSpace: getComputedStyle(el.parentElement!).whiteSpace,
+        distinctLines: new Set(tops).size,
+      };
+    });
+    expect(rendered.innerText).toBe("North\nSouth\nEast\nWest");
+    expect(rendered.whiteSpace).toBe("pre-line");
+    expect(rendered.parentWhiteSpace).not.toBe("pre-line");
+    expect(rendered.distinctLines).toBe(4);
+  };
+
+  await expectFourRenderedLines("read");
+
   await page.getByRole("button", { name: "Edit read", exact: true }).click();
   await expect(page.locator("#permissionIdentifier")).toHaveValue("read");
   await expect(page.locator("#permissionDescription")).toHaveValue("North\nSouth\nEast\nWest");
@@ -154,6 +178,7 @@ test("renaming a permission preserves mixed line endings in its description", as
   await validated;
   await expect(resourcePermissionRow(page, "view")).toHaveCount(1);
   await expect(resourcePermissionRow(page, "read")).toHaveCount(0);
+  await expectFourRenderedLines("view");
 
   await saveResourcePermissions(page);
 
@@ -162,6 +187,7 @@ test("renaming a permission preserves mixed line endings in its description", as
   expect(reloaded).toEqual([
     { id: permissionId, permissionIdentifier: "view", description: originalDescription },
   ]);
+  await expectFourRenderedLines("view");
 });
 
 test("a permission is removed", async ({ page, resources }) => {

@@ -42,7 +42,7 @@
         <tr>
           <td class="cell-wrap">
             <span class="font-mono text-sm"><bdi dir="ltr">{{ .ResourceIdentifier }}:{{ .PermissionIdentifier }}</bdi></span>
-            {{ if .Description }}<span class="cell-secondary"><bdi>{{ .Description }}</bdi></span>{{ end }}
+            {{ if .Description }}<span class="cell-secondary"><bdi class="whitespace-pre-line">{{ .Description }}</bdi></span>{{ end }}
           </td>
           <td data-label="{{ T $.ctx "adminconsole.admin_users.permissions.col_sources" }}">
             {{ template "permission_routes" (args .Routes $.ctx) }}

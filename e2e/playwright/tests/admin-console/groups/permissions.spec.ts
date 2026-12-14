@@ -1,13 +1,11 @@
 import type { Page } from "@playwright/test";
 import {
   addPermissionRow,
-  addResourcePermission,
   expectFieldError,
   grantGroupPermission,
   groupUrl,
   resourceUrl,
   rowWithCell,
-  saveResourcePermissions,
 } from "../../../lib/admin-console";
 import { expect, test } from "../../../lib/fixtures";
 
@@ -70,10 +68,33 @@ test("Grant with no permission chosen is refused at the field", async ({ page, g
 
 test("a choice's description is shortened in the list and shown whole under its field", async ({ page, groups, resources }) => {
   const description = "Orders, invoices and the payments that settle them, for the billing team";
+  const multilineDescription = "North region orders\nSouth region orders\r\nEast region orders\rWest region orders";
   const resource = await resources.create({ description });
-  await page.goto(resourceUrl(resource.id, "permissions"));
-  await addResourcePermission(page, "read", "Read the orders");
-  await saveResourcePermissions(page);
+  const permissionsPage = resourceUrl(resource.id, "permissions");
+  await page.goto(permissionsPage);
+  const seedStatus = await page.evaluate(
+    async ({ url, resourceId, multiline }) => {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json; charset=UTF-8",
+          Accept: "application/json",
+          "X-Requested-With": "XMLHttpRequest",
+        },
+        body: JSON.stringify({
+          resourceId,
+          permissions: [
+            { id: -1, permissionIdentifier: "read", description: "Read the orders" },
+            { id: -2, permissionIdentifier: "export", description: multiline },
+          ],
+          expectedPermissions: [],
+        }),
+      });
+      return response.status;
+    },
+    { url: permissionsPage, resourceId: resource.id, multiline: multilineDescription },
+  );
+  expect(seedStatus).toBe(200);
   const group = await groups.create();
 
   await page.goto(groupUrl(group.id, "permissions"));
@@ -86,6 +107,31 @@ test("a choice's description is shortened in the list and shown whole under its 
   await expect(page.locator("#resourcesSelect-description")).toHaveText(description);
   await page.locator("#permissionsSelect").selectOption({ label: "read – Read the orders" });
   await expect(page.locator("#permissionsSelect-description")).toHaveText("Read the orders");
+
+  const exportOption = page.locator('#permissionsSelect option[data-permission-identifier="export"]');
+  const optionLabel = await exportOption.evaluate((el) => (el as HTMLOptionElement).label);
+  expect(optionLabel).toMatch(/^export – North region orders South region orders .*…$/);
+  expect(optionLabel).not.toMatch(/[\r\n]/);
+
+  await page.locator("#permissionsSelect").selectOption((await exportOption.getAttribute("value"))!);
+  const hintBdi = page.locator("#permissionsSelect-description bdi");
+  const rendered = await hintBdi.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const tops = Array.from(range.getClientRects())
+      .filter((r) => r.width > 0 && r.height > 0)
+      .map((r) => Math.round(r.top));
+    return {
+      innerText: (el as HTMLElement).innerText,
+      whiteSpace: getComputedStyle(el).whiteSpace,
+      parentWhiteSpace: getComputedStyle(el.parentElement!).whiteSpace,
+      distinctLines: new Set(tops).size,
+    };
+  });
+  expect(rendered.innerText).toBe("North region orders\nSouth region orders\nEast region orders\nWest region orders");
+  expect(rendered.whiteSpace).toBe("pre-line");
+  expect(rendered.parentWhiteSpace).not.toBe("pre-line");
+  expect(rendered.distinctLines).toBe(4);
 });
 
 test("a permission already in the list is refused", async ({ page, groups, resources }) => {
