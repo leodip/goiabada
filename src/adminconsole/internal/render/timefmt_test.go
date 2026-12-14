@@ -24,6 +24,8 @@ func TestFormatDateTime_PerLocale(t *testing.T) {
 		{locale: "en", want: "09/14/2026 9:03 PM"},
 		// pt-BR: day first, 24-hour clock.
 		{locale: "pt-BR", want: "14/09/2026 21:03"},
+		// sw: day/month/year, comma and space, 24-hour clock.
+		{locale: "sw", want: "14/09/2026, 21:03"},
 		// An unknown locale matches English, as every other i18n helper does.
 		{locale: "xx", want: "09/14/2026 9:03 PM"},
 	}
@@ -45,7 +47,7 @@ func TestFormatDateTime_LayoutCarriesNoEnglish(t *testing.T) {
 		"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 		"Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun",
 	}
-	for _, locale := range []string{"en", "pt-BR"} {
+	for _, locale := range []string{"en", "pt-BR", "sw"} {
 		t.Run(locale, func(t *testing.T) {
 			ctx := localeCtx(locale)
 			// Every month of the year, so a layout naming a month cannot slip
@@ -148,9 +150,9 @@ func TestFormatSince_UnknownLocaleFallsBackToEnglish(t *testing.T) {
 	assert.Equal(t, "3\u00a0hours\u00a0ago", formatSince(localeCtx("xx"), &then, now))
 }
 
-// TestLongDate_AllFourteenLocales pins LongDate for every built-in language on 10 December 2026
+// TestLongDate_AllBuiltInLocales pins LongDate for every built-in language on 10 December 2026
 // (the date used in #1126 decision 21), plus unknown-locale fallback and nil/zero instants.
-func TestLongDate_AllFourteenLocales(t *testing.T) {
+func TestLongDate_AllBuiltInLocales(t *testing.T) {
 	longDate, ok := templateFuncMap["LongDate"].(func(context.Context, any) string)
 	require.True(t, ok, `templateFuncMap["LongDate"] must be func(context.Context, any) string`)
 
@@ -172,6 +174,7 @@ func TestLongDate_AllFourteenLocales(t *testing.T) {
 		{"pl", "10 grudnia 2026"},
 		{"pt-BR", "10 de dezembro de 2026"},
 		{"ru", "10 декабря 2026 г."},
+		{"sw", "10 Desemba 2026"},
 		{"zh-Hans", "2026年12月10日"},
 		{"xx", "10 December 2026"},
 	}

@@ -236,6 +236,17 @@ Atenciosamente,
 С уважением,
 {{app_name}}`,
 		},
+		"sw": {
+			Subject:     "{{app_name}} - tengeneza nenosiri la akaunti yako mpya",
+			ButtonLabel: "Tengeneza nenosiri",
+			Body: "Habari {{name}},\n\n" +
+				"Unaweza kutengeneza nenosiri lako kwa kubofya kiungo kilicho hapa chini:\n\n" +
+				"{{button}}\n\n" +
+				"{{link}}\n\n" +
+				"Ikiwa unapata shida kubofya kiungo hiki, unaweza kukinakili na kukibandika kwenye kivinjari chako cha wavuti.\n\n" +
+				"**Kiungo hiki kinatumika kwa muda wa {{expiry}}. Ikiwa muda wake umekwisha, wasiliana na msimamizi wako ambaye anaweza kukuwekea nenosiri au kukuruhusu kuomba kiungo kipya kutoka kwenye ukurasa wa kuingia.**\n\n" +
+				"Kwa heshima,\n{{app_name}}",
+		},
 		"zh-Hans": {
 			Subject:     "【{{app_name}}】为您的新账户创建密码",
 			ButtonLabel: "创建密码",

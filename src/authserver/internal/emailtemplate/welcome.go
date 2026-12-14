@@ -211,6 +211,16 @@ Atenciosamente,
 С уважением,
 {{app_name}}`,
 		},
+		"sw": {
+			Subject:     "Karibu!",
+			ButtonLabel: "Ingia",
+			Body: "Hongera! Akaunti yako imefunguliwa.\n\n" +
+				"Unaweza kuingia kwa kubofya kiungo kilicho hapa chini:\n\n" +
+				"{{button}}\n\n" +
+				"{{link}}\n\n" +
+				"Ikiwa unapata shida kubofya kiungo hiki, unaweza kukinakili na kukibandika kwenye kivinjari chako cha wavuti.\n\n" +
+				"Kwa heshima,\n{{app_name}}",
+		},
 		"zh-Hans": {
 			Subject:     "欢迎！",
 			ButtonLabel: "登录",

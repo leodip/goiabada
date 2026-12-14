@@ -114,7 +114,7 @@ func TestDecimal_WritesWesternDigitsInEveryBuiltInLanguage(t *testing.T) {
 	want := map[string]string{
 		"en": "3.91", "pt-BR": "3,91", "es": "3,91", "fr": "3,91", "it": "3,91", "de": "3,91",
 		"id": "3,91", "pl": "3,91", "ru": "3,91", "hi": "3.91", "ja": "3.91", "zh-Hans": "3.91",
-		"ko": "3.91", "ar": "3.91",
+		"ko": "3.91", "ar": "3.91", "sw": "3.91",
 	}
 	for _, tag := range i18n.CatalogTags() {
 		expected, ok := want[tag]

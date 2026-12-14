@@ -150,6 +150,13 @@ Atenciosamente,
 С уважением,
 {{app_name}}`,
 		},
+		"sw": {
+			Subject: "Programu yako ya uthibitishaji imezimwa baada ya misimbo mingi isiyo sahihi",
+			Body: "Habari {{name}},\n\n" +
+				"Programu ya uthibitishaji ya akaunti yako ya {{app_name}} imezimwa baada ya misimbo mingi mno isiyo sahihi kuingizwa mfululizo wakati wa kuingia. Misimbo yake haikubaliki tena, hata iliyo sahihi.\n\n" +
+				"**Misimbo hiyo iliweza kuingizwa baada ya nenosiri lako pekee, kwa hivyo huenda mtu mwingine analijua.** Ingia kwa kutumia mmoja wa misimbo yako ya kurejesha akaunti, badilisha nenosiri lako katika mipangilio ya akaunti yako, kisha zima uthibitishaji wa hatua mbili na uweke programu mpya ya uthibitishaji. Ikiwa huna misimbo ya kurejesha akaunti iliyobaki, wasiliana na msimamizi wako.\n\n" +
+				"Kwa heshima,\n{{app_name}}",
+		},
 		"zh-Hans": {
 			Subject: "多次输入错误的一次性验证码后，您的身份验证器应用已被停用",
 			Body: `{{name}}，您好：

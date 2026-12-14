@@ -151,6 +151,13 @@ Atenciosamente,
 С уважением,
 {{app_name}}`,
 		},
+		"sw": {
+			Subject: "Msimamizi amefuta akaunti yako",
+			Body: "Habari {{name}},\n\n" +
+				"Msimamizi amefuta akaunti yako ya {{app_name}}. Huwezi tena kuingia nayo.\n\n" +
+				"Ikiwa hukutarajia hili, wasiliana na msimamizi wako.\n\n" +
+				"Kwa heshima,\n{{app_name}}",
+		},
 		"zh-Hans": {
 			Subject: "管理员删除了您的账户",
 			Body: `{{name}}，您好：

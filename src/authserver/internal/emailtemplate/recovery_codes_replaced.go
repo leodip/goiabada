@@ -177,6 +177,14 @@ Atenciosamente,
 С уважением,
 {{app_name}}`,
 		},
+		"sw": {
+			Subject: "Misimbo yako ya kurejesha akaunti imebadilishwa",
+			Body: "Habari {{name}},\n\n" +
+				"Seti mpya ya misimbo ya kurejesha akaunti imetengenezwa kwa akaunti yako ya {{app_name}} kutoka kwenye mipangilio ya akaunti yako. Misimbo yako ya awali ya kurejesha akaunti haifanyi kazi tena, iwe ilitumika au la.\n\n" +
+				"Ikiwa uliitengeneza mwenyewe, huhitaji kufanya chochote. Hifadhi misimbo mipya mahali salama.\n\n" +
+				"**Ikiwa hukufanya hivyo, huenda mtu mwingine anajua nenosiri lako.** Chagua nenosiri jipya kupitia \"Umesahau nenosiri?\" kwenye ukurasa wa kuingia, kisha ingia na upate seti mpya ya misimbo ya kurejesha akaunti katika mipangilio ya akaunti yako, au wasiliana na msimamizi wako.\n\n" +
+				"Kwa heshima,\n{{app_name}}",
+		},
 		"zh-Hans": {
 			Subject: "您的恢复代码已更换",
 			Body: `{{name}}，您好：

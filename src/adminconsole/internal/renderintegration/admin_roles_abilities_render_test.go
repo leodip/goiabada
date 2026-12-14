@@ -160,7 +160,7 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 		// (100 UTF-16 code units) and contain neither angle bracket.
 		presetDescRe := regexp.MustCompile(`name="preset" value="(user-support|access-manager)"[^>]*data-preset-description="([^"]*)"`)
 		tags := i18n.CatalogTags()
-		require.Len(t, tags, 14)
+		require.Len(t, tags, 15)
 		for _, tag := range tags {
 			out := renderPageWithScope(t, renderer, "/admin/roles/new", "/layouts/menu_layout.html", "/admin_roles_new.html",
 				map[string]interface{}{}, nil, "openid authserver:manage", tag, settings)

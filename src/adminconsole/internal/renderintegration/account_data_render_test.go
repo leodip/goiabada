@@ -92,7 +92,7 @@ func TestRender_MenuLayout_ShowsSharedStepUpRetryNoticeOnReturn(t *testing.T) {
 		"/layouts/menu_layout.html", "/account_change_password.html", map[string]interface{}{}, nil, "en", deletionOn(true)))
 	assert.NotContains(t, ordinary, englishNotice)
 
-	for _, locale := range []string{"pt-BR", "es", "fr", "de", "it", "id", "pl", "ru", "hi", "ar", "ja", "ko", "zh-Hans"} {
+	for _, locale := range []string{"pt-BR", "es", "fr", "de", "it", "id", "pl", "ru", "sw", "hi", "ar", "ja", "ko", "zh-Hans"} {
 		t.Run(locale, func(t *testing.T) {
 			localized := html.UnescapeString(renderPageWith(t, "/account/change-password?signed_in_again=1",
 				"/layouts/menu_layout.html", "/account_change_password.html", map[string]interface{}{}, nil, locale, deletionOn(true)))
@@ -114,7 +114,7 @@ func TestRender_AccountData_ARefusal(t *testing.T) {
 // The page in another language reads its catalog, with no English left over.
 func TestRender_AccountData_IsTranslated(t *testing.T) {
 	bind := map[string]interface{}{"signedInAgain": true}
-	for _, locale := range []string{"pt-BR", "es", "fr", "de", "it", "id", "pl", "ru", "hi", "ar", "ja", "ko", "zh-Hans"} {
+	for _, locale := range []string{"pt-BR", "es", "fr", "de", "it", "id", "pl", "ru", "sw", "hi", "ar", "ja", "ko", "zh-Hans"} {
 		t.Run(locale, func(t *testing.T) {
 			out := renderDataPage(t, "/account/data", bind, locale, true)
 			for _, english := range []string{"Download your data", dataPageLead, "What's in it:", dataPageContents,

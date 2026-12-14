@@ -53,6 +53,8 @@ var noticeTexts = []struct {
 			"Se não foi você, outra pessoa pode saber a sua senha."},
 		"ru": {"Ваш адрес электронной почты изменен", "Здравствуйте, Ana!",
 			"Если нет, возможно, ваш пароль известен кому-то еще."},
+		"sw": {"Anwani yako ya barua pepe imebadilishwa", "Habari Ana,",
+			"Ikiwa hukufanya hivyo, huenda mtu mwingine anajua nenosiri lako."},
 	}},
 	{"password_changed", map[string]noticeText{
 		"ar": {"تم تغيير كلمة المرور", "مرحبًا Ana،",
@@ -83,6 +85,8 @@ var noticeTexts = []struct {
 			"Se não foi você, outra pessoa pode estar usando a sua conta."},
 		"ru": {"Ваш пароль изменен", "Здравствуйте, Ana!",
 			"Если нет, возможно, вашим аккаунтом пользуется кто-то другой."},
+		"sw": {"Nenosiri lako limebadilishwa", "Habari Ana,",
+			"Ikiwa hukufanya hivyo, huenda mtu mwingine anatumia akaunti yako."},
 	}},
 	{"password_changed_by_administrator", map[string]noticeText{
 		"ar": {"قام أحد المسؤولين بتغيير كلمة المرور الخاصة بك", "مرحبًا Ana،",
@@ -113,6 +117,8 @@ var noticeTexts = []struct {
 			"Se você não esperava por isso, entre em contato com o administrador."},
 		"ru": {"Администратор изменил ваш пароль", "Здравствуйте, Ana!",
 			"Если вы этого не ожидали, обратитесь к администратору."},
+		"sw": {"Msimamizi amebadilisha nenosiri lako", "Habari Ana,",
+			"Ikiwa hukutarajia hili, wasiliana na msimamizi wako."},
 	}},
 	{"password_reset", map[string]noticeText{
 		"ar": {"تمت إعادة تعيين كلمة المرور", "مرحبًا Ana،",
@@ -143,6 +149,8 @@ var noticeTexts = []struct {
 			"Se não foi você, outra pessoa pode estar lendo o seu e-mail e usando a sua conta."},
 		"ru": {"Ваш пароль сброшен", "Здравствуйте, Ana!",
 			"Если нет, возможно, кто-то другой может читать вашу почту и пользоваться вашим аккаунтом."},
+		"sw": {"Nenosiri lako limewekwa upya", "Habari Ana,",
+			"Ikiwa hukufanya hivyo, huenda mtu mwingine anaweza kusoma barua pepe yako na kutumia akaunti yako."},
 	}},
 	{"otp_enabled", map[string]noticeText{
 		"ar": {"تم إعداد المصادقة الثنائية", "مرحبًا Ana،",
@@ -173,6 +181,8 @@ var noticeTexts = []struct {
 			"Se não foi você, outra pessoa pode saber a sua senha."},
 		"ru": {"Двухфакторная аутентификация настроена", "Здравствуйте, Ana!",
 			"Если нет, возможно, ваш пароль известен кому-то еще."},
+		"sw": {"Uthibitishaji wa hatua mbili umewekwa", "Habari Ana,",
+			"Ikiwa hukufanya hivyo, huenda mtu mwingine anajua nenosiri lako."},
 	}},
 	{"otp_disabled", map[string]noticeText{
 		"ar": {"تم تعطيل المصادقة الثنائية", "مرحبًا Ana،",
@@ -203,6 +213,8 @@ var noticeTexts = []struct {
 			"Se não foi você, outra pessoa pode saber a sua senha."},
 		"ru": {"Двухфакторная аутентификация отключена", "Здравствуйте, Ana!",
 			"Если нет, возможно, ваш пароль известен кому-то еще."},
+		"sw": {"Uthibitishaji wa hatua mbili umezimwa", "Habari Ana,",
+			"Ikiwa hukufanya hivyo, huenda mtu mwingine anajua nenosiri lako."},
 	}},
 	{"otp_disabled_by_administrator", map[string]noticeText{
 		"ar": {"قام أحد المسؤولين بتعطيل المصادقة الثنائية لحسابك", "مرحبًا Ana،",
@@ -233,6 +245,8 @@ var noticeTexts = []struct {
 			"Se você não esperava por isso, entre em contato com o administrador."},
 		"ru": {"Администратор отключил вашу двухфакторную аутентификацию", "Здравствуйте, Ana!",
 			"Если вы этого не ожидали, обратитесь к администратору."},
+		"sw": {"Msimamizi amezima uthibitishaji wako wa hatua mbili", "Habari Ana,",
+			"Ikiwa hukutarajia hili, wasiliana na msimamizi wako."},
 	}},
 	{"otp_lockout", map[string]noticeText{
 		"ar": {"تم تعطيل تطبيق المصادقة بعد إدخال رموز خاطئة كثيرة", "مرحبًا Ana،",
@@ -263,6 +277,8 @@ var noticeTexts = []struct {
 			"Esses códigos só podiam ser digitados depois da sua senha, então outra pessoa pode saber a sua senha."},
 		"ru": {"Приложение-аутентификатор отключено из-за слишком большого числа неверных кодов", "Здравствуйте, Ana!",
 			"Эти коды можно было ввести только после пароля, поэтому, возможно, ваш пароль известен кому-то еще."},
+		"sw": {"Programu yako ya uthibitishaji imezimwa baada ya misimbo mingi isiyo sahihi", "Habari Ana,",
+			"Misimbo hiyo iliweza kuingizwa baada ya nenosiri lako pekee, kwa hivyo huenda mtu mwingine analijua."},
 	}},
 	{"recovery_code_used", map[string]noticeText{
 		"ar": {"تم استخدام رمز استرداد لتسجيل الدخول", "مرحبًا Ana،",
@@ -293,6 +309,8 @@ var noticeTexts = []struct {
 			"Se não foi você, outra pessoa pode saber a sua senha e ter os seus códigos de recuperação."},
 		"ru": {"Для входа использован код восстановления", "Здравствуйте, Ana!",
 			"Если это были не вы, возможно, кто-то другой знает ваш пароль и получил доступ к вашим кодам восстановления."},
+		"sw": {"Msimbo wa kurejesha akaunti umetumika kuingia", "Habari Ana,",
+			"Ikiwa hukuwa wewe, huenda mtu mwingine anajua nenosiri lako na ana misimbo yako ya kurejesha akaunti."},
 	}},
 	{"recovery_codes_replaced", map[string]noticeText{
 		"ar": {"تم استبدال رموز الاسترداد", "مرحبًا Ana،",
@@ -323,6 +341,8 @@ var noticeTexts = []struct {
 			"Se não foi você, outra pessoa pode saber a sua senha."},
 		"ru": {"Ваши коды восстановления заменены", "Здравствуйте, Ana!",
 			"Если нет, возможно, ваш пароль известен кому-то еще."},
+		"sw": {"Misimbo yako ya kurejesha akaunti imebadilishwa", "Habari Ana,",
+			"Ikiwa hukufanya hivyo, huenda mtu mwingine anajua nenosiri lako."},
 	}},
 	{"account_deleted", map[string]noticeText{
 		"ar": {"تم حذف حسابك", "مرحبًا Ana،",
@@ -353,6 +373,8 @@ var noticeTexts = []struct {
 			"Se não foi você, outra pessoa sabia a sua senha."},
 		"ru": {"Ваш аккаунт удален", "Здравствуйте, Ana!",
 			"Если нет, значит, ваш пароль был известен кому-то еще."},
+		"sw": {"Akaunti yako imefutwa", "Habari Ana,",
+			"Ikiwa hukufanya hivyo, mtu mwingine alijua nenosiri lako."},
 	}},
 	{"account_deleted_by_administrator", map[string]noticeText{
 		"ar": {"قام أحد المسؤولين بحذف حسابك", "مرحبًا Ana،",
@@ -383,6 +405,8 @@ var noticeTexts = []struct {
 			"Um administrador excluiu a sua conta Acme Portal. Você não pode mais entrar com ela."},
 		"ru": {"Администратор удалил ваш аккаунт", "Здравствуйте, Ana!",
 			"Администратор удалил ваш аккаунт в Acme Portal. Войти в него больше нельзя."},
+		"sw": {"Msimamizi amefuta akaunti yako", "Habari Ana,",
+			"Msimamizi amefuta akaunti yako ya Acme Portal. Huwezi tena kuingia nayo."},
 	}},
 }
 
@@ -451,6 +475,8 @@ func TestRecoveryCodeUsed_OneWordingForEveryCount(t *testing.T) {
 			"인증 앱이 아직 있다면 인증 앱을 잃어버려도 로그인할 수 있도록 계정 설정에서 새 복구 코드 세트를 받아 두세요."},
 		{"zh-Hans", "还剩%s个未使用的恢复代码。",
 			"如果您仍拥有该应用，请在账户设置中获取一组新的恢复代码，以便在丢失该应用时仍能登录。"},
+		{"sw", "Misimbo ya kurejesha akaunti ambayo haijatumika iliyobaki: %s.",
+			"Ikiwa bado una programu hiyo, pata seti mpya ya misimbo ya kurejesha akaunti huko, ili uweze kuingia ukiipoteza."},
 	} {
 		for _, left := range []struct {
 			count int

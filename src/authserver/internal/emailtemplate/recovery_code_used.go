@@ -178,6 +178,14 @@ Atenciosamente,
 С уважением,
 {{app_name}}`,
 		},
+		"sw": {
+			Subject: "Msimbo wa kurejesha akaunti umetumika kuingia",
+			Body: "Habari {{name}},\n\n" +
+				"Mmoja kati ya misimbo yako ya kurejesha akaunti ulitumika kuingia kwenye akaunti yako ya {{app_name}}, badala ya msimbo kutoka kwenye programu yako ya uthibitishaji. Kila msimbo wa kurejesha akaunti hufanya kazi mara moja, kwa hivyo huo haufanyi kazi tena. Misimbo ya kurejesha akaunti ambayo haijatumika iliyobaki: {{codes_left}}.\n\n" +
+				"Ikiwa ni wewe na huna tena programu yako ya uthibitishaji, zima uthibitishaji wa hatua mbili katika mipangilio ya akaunti yako na uweke programu mpya ya uthibitishaji, ambayo inaambatana na seti mpya ya misimbo ya kurejesha akaunti. Ikiwa bado una programu hiyo, pata seti mpya ya misimbo ya kurejesha akaunti huko, ili uweze kuingia ukiipoteza.\n\n" +
+				"**Ikiwa hukuwa wewe, huenda mtu mwingine anajua nenosiri lako na ana misimbo yako ya kurejesha akaunti.** Chagua nenosiri jipya kupitia \"Umesahau nenosiri?\" kwenye ukurasa wa kuingia, kisha ingia, zima uthibitishaji wa hatua mbili na uweke programu mpya ya uthibitishaji, au wasiliana na msimamizi wako.\n\n" +
+				"Kwa heshima,\n{{app_name}}",
+		},
 		"zh-Hans": {
 			Subject: "已使用恢复代码登录",
 			Body: `{{name}}，您好：

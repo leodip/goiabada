@@ -177,6 +177,14 @@ Atenciosamente,
 С уважением,
 {{app_name}}`,
 		},
+		"sw": {
+			Subject: "Anwani yako ya barua pepe imebadilishwa",
+			Body: "Habari {{name}},\n\n" +
+				"Anwani ya barua pepe ya akaunti yako ya {{app_name}} imebadilishwa, kwa hivyo anwani hii haitapokea tena ujumbe kuihusu, ikiwa ni pamoja na viungo vya kuweka upya nenosiri.\n\n" +
+				"Ikiwa ulifanya mabadiliko haya, huhitaji kufanya chochote.\n\n" +
+				"**Ikiwa hukufanya hivyo, huenda mtu mwingine anajua nenosiri lako.** Ingia, badilisha nenosiri lako na urudishe anwani yako ya barua pepe, au wasiliana na msimamizi wako.\n\n" +
+				"Kwa heshima,\n{{app_name}}",
+		},
 		"zh-Hans": {
 			Subject: "您的电子邮件地址已更改",
 			Body: `{{name}}，您好：

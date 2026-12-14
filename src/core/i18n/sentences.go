@@ -6,8 +6,8 @@ import (
 )
 
 // JoinSentences joins the non-empty sentences with the separator the page's language writes
-// between sentences (common.sentence_separator): a space in twelve built-in languages, nothing in
-// Japanese and Simplified Chinese (#931 decision 1). It joins plain text with no direction
+// between sentences (common.sentence_separator): nothing in Japanese and Simplified Chinese, and a
+// space in every other built-in language (#931 decision 1). It joins plain text with no direction
 // isolation, so a right-to-left page's sentences stay byte for byte as they were when code wrote a
 // literal space.
 func JoinSentences(ctx context.Context, sentences ...string) string {

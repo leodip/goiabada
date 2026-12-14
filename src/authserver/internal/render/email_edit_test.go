@@ -231,3 +231,43 @@ func TestRenderEmail_NoEditSendsTheBuiltInTextQuietly(t *testing.T) {
 	assert.Equal(t, "pt-BR", sent.lang)
 	assert.Empty(t, logs.Records())
 }
+
+// A Swahili recipient receives the built-in Swahili text despite an English edit; a saved Swahili
+// edit wins for Swahili recipients (including unit-first {{expiry}} in edited subject and body);
+// and resetting Swahili leaves the English edit intact (#1182 decision 1 and decision 4).
+func TestRenderEmail_SwahiliEditPrecedenceAndReset(t *testing.T) {
+	edits := &editsStub{edits: map[[2]string]*record.EmailTemplate{
+		{"password_reset_link", "en"}: stored("password_reset_link", "en", ptr("English custom reset"), nil, nil),
+	}}
+
+	// English edit does not affect a Swahili recipient.
+	swBuiltIn := renderWithEdits(t, edits, emailtemplate.PasswordResetLink, "sw-KE")
+	assert.Equal(t, "sw", swBuiltIn.lang)
+	assert.Equal(t, "Weka upya nenosiri", swBuiltIn.subject)
+	assert.Contains(t, swBuiltIn.main, "Kiungo hiki kitakoma kufanya kazi baada ya muda wa dakika 5.")
+	assert.Equal(t, []string{"Weka upya nenosiri"}, swBuiltIn.buttons)
+
+	// Adding a Swahili edit overrides Swahili while keeping the English edit available.
+	edits.edits[[2]string{"password_reset_link", "sw"}] = stored(
+		"password_reset_link", "sw",
+		ptr("Weka upya ndani ya muda wa {{expiry}}"),
+		ptr("Anza upya"),
+		ptr("Habari {{name}}, kiungo kinadumu kwa muda wa {{expiry}}:\n\n{{button}}\n\n{{link}}"),
+	)
+	swEdited := renderWithEdits(t, edits, emailtemplate.PasswordResetLink, "sw-CD")
+	assert.Equal(t, "sw", swEdited.lang)
+	assert.Equal(t, "Weka upya ndani ya muda wa dakika 5", swEdited.subject)
+	assert.Contains(t, swEdited.main, "Habari Ana, kiungo kinadumu kwa muda wa dakika 5:")
+	assert.Equal(t, []string{"Anza upya"}, swEdited.buttons)
+
+	enEdited := renderWithEdits(t, edits, emailtemplate.PasswordResetLink, "en")
+	assert.Equal(t, "en", enEdited.lang)
+	assert.Equal(t, "English custom reset", enEdited.subject)
+
+	// Resetting Swahili removes only the Swahili edit; English stays edited.
+	delete(edits.edits, [2]string{"password_reset_link", "sw"})
+	swAfterReset := renderWithEdits(t, edits, emailtemplate.PasswordResetLink, "sw-TZ")
+	assert.Equal(t, "Weka upya nenosiri", swAfterReset.subject)
+	enAfterReset := renderWithEdits(t, edits, emailtemplate.PasswordResetLink, "en")
+	assert.Equal(t, "English custom reset", enAfterReset.subject)
+}

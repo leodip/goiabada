@@ -178,6 +178,14 @@ Atenciosamente,
 С уважением,
 {{app_name}}`,
 		},
+		"sw": {
+			Subject: "Uthibitishaji wa hatua mbili umewekwa",
+			Body: "Habari {{name}},\n\n" +
+				"Uthibitishaji wa hatua mbili umewekwa kwenye akaunti yako ya {{app_name}}. Kuingia kwenye programu zinazotumia uthibitishaji wa hatua mbili sasa kunaomba msimbo wa matumizi moja kutoka kwenye programu ya uthibitishaji iliyowekwa. Uthibitishaji huo uliambatana na seti mpya ya misimbo ya kurejesha akaunti, ambayo hukuwezesha kuingia ukipoteza programu hiyo.\n\n" +
+				"Ikiwa uliuweka mwenyewe, huhitaji kufanya chochote. Hifadhi misimbo yako ya kurejesha akaunti mahali salama.\n\n" +
+				"**Ikiwa hukufanya hivyo, huenda mtu mwingine anajua nenosiri lako.** Chagua nenosiri jipya kupitia \"Umesahau nenosiri?\" kwenye ukurasa wa kuingia, kisha ingia na ukague mipangilio yako ya uthibitishaji wa hatua mbili, au wasiliana na msimamizi wako.\n\n" +
+				"Kwa heshima,\n{{app_name}}",
+		},
 		"zh-Hans": {
 			Subject: "已设置双因素认证",
 			Body: `{{name}}，您好：

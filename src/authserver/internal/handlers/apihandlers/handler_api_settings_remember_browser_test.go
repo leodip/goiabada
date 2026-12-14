@@ -530,10 +530,10 @@ func TestSettingsRememberBrowserPut_RefusesMalformedAndWrongTypeBodies(t *testin
 	}
 }
 
-// Every validation refusal renders a localized message in all 14 built-in languages.
+// Every validation refusal renders a localized message in all 15 built-in languages.
 func TestSettingsRememberBrowserPut_ValidationRefusalsLocalizedInAllBuiltInLanguages(t *testing.T) {
 	tags := i18n.CatalogTags()
-	require.Len(t, tags, 14)
+	require.Len(t, tags, 15)
 
 	cases := []struct {
 		name string

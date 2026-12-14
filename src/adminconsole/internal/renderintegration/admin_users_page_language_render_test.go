@@ -75,6 +75,7 @@ func TestRender_AdminUserProfile_ThePageLanguageSelect(t *testing.T) {
 		"pl||pl – polski (Polish)",
 		"pt-BR||pt-BR – português (Brasil) (Portuguese (Brazil))",
 		"ru||ru – русский (Russian)",
+		"sw||sw – Kiswahili (Swahili)",
 		"zh-Hans||zh-Hans – 简体中文 (Chinese (Simplified))",
 	}, drawn)
 	assert.Contains(t, out, `<p class="field-hint" id="pageLanguageHint">O idioma do console, das páginas de entrada `+

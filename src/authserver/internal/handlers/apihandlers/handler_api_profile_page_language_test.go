@@ -110,6 +110,7 @@ func TestProfilePuts_ApplyThePageLanguage(t *testing.T) {
 		{"a catalog's tag sets that language", sent("es"), "es"},
 		{"English is a choice, not Automatic", sent("en"), "en"},
 		{"Indonesian's tag sets Indonesian", sent("id"), "id"},
+		{"Swahili's tag sets Swahili", sent("sw"), "sw"},
 	}
 
 	for _, route := range profilePageLanguageRoutes() {
@@ -147,7 +148,7 @@ func TestProfilePuts_ApplyThePageLanguage(t *testing.T) {
 
 func TestProfilePuts_RefuseAPageLanguageNotInTheList(t *testing.T) {
 	for _, route := range profilePageLanguageRoutes() {
-		for _, sent := range []string{"sv", "ja-JP", "pt-br", "fr-CA", "pt", "id-ID", "in"} {
+		for _, sent := range []string{"sv", "ja-JP", "pt-br", "fr-CA", "pt", "id-ID", "in", "sw-KE", "sw-CD"} {
 			t.Run(route.name+", sent "+sent, func(t *testing.T) {
 				database := datamocks.NewDatabase(t)
 				auditLogger := handlersmocks.NewAuditLogger(t)
