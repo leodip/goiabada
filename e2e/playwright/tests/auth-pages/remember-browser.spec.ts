@@ -18,8 +18,12 @@ import { browserSignInClient } from "../../lib/test-clients";
 import { freshTotp } from "../../lib/totp";
 
 const rememberedCookieName = "__Host-authserver_remembered";
-const expectedHint =
-  "Only use this on a private browser. Participating apps can skip the code even after you sign out. This uses a cookie on this browser.";
+const expectedEnLabel = "Remember this browser for 30 days";
+const expectedEnHint =
+  "Don't use this on shared browsers. A cookie may let you skip the code even after you sign out.";
+const expectedPtBRLabel = "Lembrar este navegador por 30 dias";
+const expectedPtBRHint =
+  "Não use em navegadores compartilhados. Um cookie pode pular o código mesmo após sair.";
 
 async function withPersistentNoJsProfile<T>(
   browserType: Parameters<typeof test>[0] extends never ? never : import("@playwright/test").BrowserType,
@@ -64,13 +68,29 @@ async function expectRememberedCookie(context: BrowserContext) {
   expect(cookie!.expires * 1000).toBeLessThan(Date.now() + 31 * 24 * 60 * 60 * 1000);
 }
 
+async function expectRememberBrowserPhoneFit(page: Page) {
+  for (const id of ["rememberBrowser", "rememberBrowserLabel", "rememberBrowserHint"]) {
+    const control = page.locator("#" + id);
+    await expect(control).toBeVisible();
+    const box = await control.boundingBox();
+    expect(box!.x, id).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width, id).toBeLessThanOrEqual(320);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+}
+
 async function expectOptInControlAndToggleByKeyboard(page: Page) {
-  const checkbox = page.getByRole("checkbox", { name: "Remember this browser for 30 days", exact: true });
+  const checkbox = page.getByRole("checkbox", { name: expectedEnLabel, exact: true });
   await expect(checkbox).toBeVisible();
   await expect(checkbox).not.toBeChecked();
+  await expect(checkbox).toHaveAttribute("aria-labelledby", "rememberBrowserLabel");
   await expect(checkbox).toHaveAttribute("aria-describedby", "rememberBrowserHint");
+  await expect(page.locator("#rememberBrowserLabel")).toBeVisible();
+  await expect(page.locator("#rememberBrowserLabel")).toHaveText(expectedEnLabel);
   await expect(page.locator("#rememberBrowserHint")).toBeVisible();
-  await expect(page.locator("#rememberBrowserHint")).toHaveText(expectedHint);
+  await expect(page.locator("#rememberBrowserHint")).toHaveText(expectedEnHint);
+  await expect(checkbox).toHaveAccessibleName(expectedEnLabel);
+  await expect(checkbox).toHaveAccessibleDescription(expectedEnHint);
 
   await checkbox.focus();
   await page.keyboard.press("Space");
@@ -96,14 +116,7 @@ test("ordinary user opts in without scripts, restarts persistent profile, skips 
       const originalSize = tab.viewportSize();
       await tab.setViewportSize({ width: 320, height: 640 });
       await expectOptInControlAndToggleByKeyboard(tab);
-      for (const id of ["rememberBrowser", "rememberBrowserLabel", "rememberBrowserHint"]) {
-        const control = tab.locator("#" + id);
-        await expect(control).toBeVisible();
-        const box = await control.boundingBox();
-        expect(box!.x, id).toBeGreaterThanOrEqual(0);
-        expect(box!.x + box!.width, id).toBeLessThanOrEqual(320);
-      }
-      expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+      await expectRememberBrowserPhoneFit(tab);
       if (originalSize) await tab.setViewportSize(originalSize);
       await tab.locator('input[name="otp"]').fill(await freshTotp(secret));
       await tab.getByRole("button", { name: "Verify" }).click();
@@ -234,32 +247,74 @@ test("unchecked opt-in sets no cookie for either role, and setup and recovery fo
   const adminTotp = await turnOnTwoFactor(browser, adminUser);
 
   for (const actor of [
-    { user: regularUser, secret: regularTotp.secret, path: "/account/profile", isAdmin: false },
-    { user: adminUser, secret: adminTotp.secret, path: "/admin/settings/remember-browser", isAdmin: true },
+    {
+      user: regularUser,
+      secret: regularTotp.secret,
+      path: "/account/profile",
+      isAdmin: false,
+      locale: "en-US",
+      signInButton: "Sign in",
+      verifyButton: "Verify",
+      expectedLabel: expectedEnLabel,
+      expectedHint: expectedEnHint,
+      useRecoveryCodeLink: "Use a recovery code instead",
+      recoveryHeading: "Use a recovery code",
+      useAuthenticatorLink: "Use your authenticator app instead",
+    },
+    {
+      user: adminUser,
+      secret: adminTotp.secret,
+      path: "/admin/settings/remember-browser",
+      isAdmin: true,
+      locale: "pt-BR",
+      signInButton: "Entrar",
+      verifyButton: "Verificar",
+      expectedLabel: expectedPtBRLabel,
+      expectedHint: expectedPtBRHint,
+      useRecoveryCodeLink: "Usar um código de recuperação",
+      recoveryHeading: "Use um código de recuperação",
+      useAuthenticatorLink: "Usar o aplicativo autenticador",
+    },
   ]) {
-    const ctx = await emptyBrowser(browser);
+    const ctx = await browser.newContext({
+      storageState: { cookies: [], origins: [] },
+      locale: actor.locale,
+    });
     try {
       const tab = await ctx.newPage();
       await tab.goto(`${env.adminUrl}${actor.path}`);
-      await submitPassword(tab, actor.user.email, actor.user.password);
+      await tab.locator('input[name="email"]').fill(actor.user.email);
+      await tab.locator('input[name="password"]').fill(actor.user.password);
+      await tab.getByRole("button", { name: actor.signInButton }).click();
+      await tab.waitForLoadState();
       await expect(tab).toHaveURL(/\/auth\/otp/);
 
-      const checkbox = tab.getByRole("checkbox", { name: "Remember this browser for 30 days", exact: true });
+      const checkbox = tab.getByRole("checkbox", { name: actor.expectedLabel, exact: true });
       await expect(checkbox).toBeVisible();
       await expect(checkbox).not.toBeChecked();
-      await expect(tab.locator("#rememberBrowserHint")).toHaveText(expectedHint);
+      await expect(tab.locator("#rememberBrowserLabel")).toBeVisible();
+      await expect(tab.locator("#rememberBrowserLabel")).toHaveText(actor.expectedLabel);
+      await expect(tab.locator("#rememberBrowserHint")).toBeVisible();
+      await expect(tab.locator("#rememberBrowserHint")).toHaveText(actor.expectedHint);
+      await expect(checkbox).toHaveAccessibleName(actor.expectedLabel);
+      await expect(checkbox).toHaveAccessibleDescription(actor.expectedHint);
+
+      const originalSize = tab.viewportSize();
+      await tab.setViewportSize({ width: 320, height: 640 });
+      await expectRememberBrowserPhoneFit(tab);
+      if (originalSize) await tab.setViewportSize(originalSize);
 
       // Recovery-code form omits the remember-browser offer and checkbox.
-      await tab.getByRole("link", { name: "Use a recovery code instead" }).click();
-      await expect(tab.getByRole("heading", { name: "Use a recovery code" })).toBeVisible();
+      await tab.getByRole("link", { name: actor.useRecoveryCodeLink }).click();
+      await expect(tab.getByRole("heading", { name: actor.recoveryHeading })).toBeVisible();
       await expect(tab.locator('input[name="rememberBrowser"]')).toHaveCount(0);
       await expect(tab.locator('input[name="rememberBrowserOffer"]')).toHaveCount(0);
 
       // Return to the authenticator form and submit unchecked.
-      await tab.getByRole("link", { name: "Use your authenticator app instead" }).click();
+      await tab.getByRole("link", { name: actor.useAuthenticatorLink }).click();
       await expect(checkbox).not.toBeChecked();
       await tab.locator('input[name="otp"]').fill(await freshTotp(actor.secret));
-      await tab.getByRole("button", { name: "Verify" }).click();
+      await tab.getByRole("button", { name: actor.verifyButton }).click();
 
       if (!actor.isAdmin) {
         await tab.waitForURL((url) => url.origin === env.adminUrl || url.pathname === "/auth/keep-signed-in");
