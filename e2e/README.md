@@ -346,10 +346,10 @@ and the password sign-in journey in
 WebKit too, as the `firefox` and `webkit` projects. How a browser scrolls a focused
 field into view, where focus lands after showing or hiding a control, how it restores a form after
 Back, how it parses scripts and fires submit events before deferred scripts run, how its native
-`<select>` handles keyboard navigation and submits a duration unit with scripts off, how it reads a font
-and picks a picture's source, how it lays a page out right to left, how it persists a `__Host-`
-cookie across a real profile restart without JavaScript, and how a user signs in to a
-client app with a password, is its engine's own code. `playwright.config.ts` lists `firefox` and
+`<select>` handles keyboard navigation and how the hidden input submits the fixed duration unit when
+scripts are off, how it reads a font and picks a picture's source, how it lays a page out right to
+left, how it persists a `__Host-` cookie across a real profile restart without JavaScript, and how a
+user signs in to a client app with a password, is its engine's own code. `playwright.config.ts` lists `firefox` and
 `webkit` before `chromium`, on one worker each, so both start at once beside six Chromium workers
 (and Chromium takes all eight slots once they finish) rather than waiting behind Chromium. They run
 eight at a time against an environment that stays up between runs, so every test keeps to these
