@@ -46,9 +46,13 @@ data:
   # auth server's log once it runs.
   # Set the list only when a CDN or a second load balancer sits in front of the routing
   # layer, naming every hop, the routing layer's pods included.
-  # A pod that calls the Service directly, around the routing layer, chooses the address
-  # it is counted and audited under: a NetworkPolicy admitting only the routing layer
-  # stops that, and no list does.
+  # With the list empty (or from any address you list), a caller reaching the Service
+  # directly chooses the address it is counted and audited under, and a proxy list does not
+  # prevent direct connections: opting out of NetworkPolicies adds no ingress restrictions,
+  # and the opt-in policies require CNI enforcement and admit all pods in the selected
+  # routing namespace to both servers (plus any pod labelled app: goiabada-adminconsole in
+  # this namespace to the auth server). See
+  # https://goiabada.dev/deploy/kubernetes/security/#who-can-reach-goiabada
   GOIABADA_AUTHSERVER_TRUST_PROXY_HEADERS: "true"
   GOIABADA_AUTHSERVER_TRUSTED_PROXIES: ""
   # The auth server's rate limiter: per-IP limits on sign-in, password reset,
@@ -107,9 +111,13 @@ data:
   # auth server's log once it runs.
   # Set the list only when a CDN or a second load balancer sits in front of the routing
   # layer, naming every hop, the routing layer's pods included.
-  # A pod that calls the Service directly, around the routing layer, chooses the address
-  # it is counted and audited under: a NetworkPolicy admitting only the routing layer
-  # stops that, and no list does.
+  # With the list empty (or from any address you list), a caller reaching the Service
+  # directly chooses the address it is counted and audited under, and a proxy list does not
+  # prevent direct connections: opting out of NetworkPolicies adds no ingress restrictions,
+  # and the opt-in policies require CNI enforcement and admit all pods in the selected
+  # routing namespace to both servers (plus any pod labelled app: goiabada-adminconsole in
+  # this namespace to the auth server). See
+  # https://goiabada.dev/deploy/kubernetes/security/#who-can-reach-goiabada
   GOIABADA_ADMINCONSOLE_TRUST_PROXY_HEADERS: "true"
   GOIABADA_ADMINCONSOLE_TRUSTED_PROXIES: ""
   # One log record per request answered, as every other generated configuration writes.
@@ -198,7 +206,7 @@ spec:
       annotations:
         # The checksum of the ConfigMaps the pod reads, which it reads only when it starts: a
         # manifest whose ConfigMaps changed changes it, so applying the manifest rolls the pods.
-        goiabada.dev/config-checksum: "9a3a5a1eb8ef72a56cb8ca17f35a4db2273de025e9846fe5ac6a5a9e4d122013"
+        goiabada.dev/config-checksum: "2571203c6f39ecd0a49b2579a78c2b415e119b81f91e8401682da77c7eef84ed"
     spec:
       # The server's own account, not the namespace's default, which a cluster policy may refuse.
       serviceAccountName: goiabada-authserver
@@ -426,7 +434,7 @@ spec:
       annotations:
         # The checksum of the ConfigMaps the pod reads, which it reads only when it starts: a
         # manifest whose ConfigMaps changed changes it, so applying the manifest rolls the pods.
-        goiabada.dev/config-checksum: "11dca9bbeb8f2809a4f44347f06e14fc2b8b3797589be85d54117dedd8701b91"
+        goiabada.dev/config-checksum: "b214800413ee391fa69dedb944b1ba32f2bfb2aefe8c4e804bfefbfd16e53228"
     spec:
       # The server's own account, not the namespace's default, which a cluster policy may refuse.
       serviceAccountName: goiabada-adminconsole
@@ -627,15 +635,18 @@ spec:
     appProtocol: http
 
 ---
-# Admits the auth server's port from the routing layer and from the admin console's pods,
-# and from nothing else. Enforced only by a CNI that implements NetworkPolicy (Calico and
-# Cilium do; some clusters' default CNI does not, and accepts the policy and ignores it).
-# The kubelet's probes come from the pod's own node, which no NetworkPolicy blocks.
+# Admits TCP 9090 from all pods in the namespace infra and from any pod
+# labelled app: goiabada-adminconsole in this namespace. Enforced only by a CNI that
+# implements NetworkPolicy (Calico and Cilium do; an unenforced policy adds no
+# restrictions). Permissions add across NetworkPolicies, and the pod's own node is
+# always allowed (including kubelet probes; plugins commonly treat host-network pods as
+# node traffic). See https://goiabada.dev/deploy/kubernetes/security/#who-can-reach-goiabada
 # There are no egress rules: the SMTP host and port are settings in the database, and the
 # database host is often a DNS name, neither of which a NetworkPolicy can select, so an
 # egress rule would cut email or the database.
-# A workload in another namespace that calls the auth server through its Service, for
-# /certs or /userinfo, is refused until you admit its namespace by adding to from:
+# Once enforced, unless another policy admits it, a workload outside the admitted peers that
+# calls the auth server through its Service, for /certs or /userinfo, is refused until you
+# admit its namespace by adding to from:
 #   - namespaceSelector:
 #       matchLabels:
 #         kubernetes.io/metadata.name: <its namespace>
@@ -679,9 +690,11 @@ spec:
       port: 15008
 
 ---
-# Admits the admin console's port from the routing layer alone: nothing in the cluster calls
-# it. Ingress only, with no egress rules, as the auth server's is, and enforced only by a
-# CNI that implements NetworkPolicy.
+# Admits TCP 9091 from all pods in the namespace infra (no other cluster
+# workload calls the admin console). Ingress only, with no egress rules, as the auth
+# server's is, and enforced only by a CNI that implements NetworkPolicy (an unenforced
+# policy adds no restrictions). Permissions add across NetworkPolicies, and the pod's own
+# node is always allowed. See https://goiabada.dev/deploy/kubernetes/security/#who-can-reach-goiabada
 # It admits the same sources to port 15008 too, where your service mesh's proxies
 # deliver between meshed pods. A meshed caller reaches every port of the pod that way, so
 # the mesh's own authorization, not this policy, decides which ports it reaches.

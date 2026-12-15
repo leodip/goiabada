@@ -11,7 +11,7 @@ This page helps you decide who in your cluster can reach Goiabada's pods, and wh
 
 <Steps>
 
-1. **Restrict who reaches the pods** with the NetworkPolicies, by answering yes when the setup wizard asks, or passing `--network-policy`. Check the two things in [Who can reach Goiabada](#who-can-reach-goiabada) first.
+1. **Restrict who reaches the pods.** Read [Who can reach Goiabada](#who-can-reach-goiabada) first, then opt into the NetworkPolicies (answer yes in the wizard or pass `--network-policy`) if your network plugin enforces them, or restrict direct access separately.
 
 2. **Enforce the restricted Pod Security Standard,** if you own the namespace outright and everything else running there meets it, cert-manager's HTTP-01 solver pods included:
 
@@ -56,29 +56,39 @@ The generated Namespace is labelled `pod-security.kubernetes.io/warn: restricted
 
 ## Who can reach Goiabada
 
-Without a NetworkPolicy, any pod in the cluster can call the `goiabada-authserver` and `goiabada-adminconsole` Services directly, around Envoy or whatever routes to them. Besides reaching the admin console from inside the cluster, such a pod chooses the address it's rate limited and audited under, by sending its own `X-Forwarded-For` (see [Client IP and proxy trust](/deploy/client-ip-and-proxy-trust/#kubernetes)). The wizard asks whether to close that; the answer is no unless you say yes, or pass `--network-policy`.
+By default, the wizard writes no NetworkPolicies and adds no ingress restrictions: unless you restrict access separately, any pod in the cluster can reach the `goiabada-authserver` (port 9090) and `goiabada-adminconsole` (port 9091) Services directly. Both servers trust one proxy hop with empty `TRUSTED_PROXIES` lists, and the generated defaults authenticate no proxy and add no protection to the routing layer's plain HTTP connection to the servers.
 
-On yes, the manifest carries one ingress-only NetworkPolicy per Deployment:
+With `TRUSTED_PROXIES` empty (or from a trusted address), untrusted callers that reach either Service directly can send any `X-Forwarded-For` header they choose. That makes audit log addresses and enabled IP-based [rate limits](/reference/environment-variables/#rate-limits) — including the combined wrong-passwords-per-email-from-one-network limit — unreliable. Limits counted solely by user or email, such as the per-email wrong-password limit, don't depend on the client address. Even when direct access is restricted, one hop reflects the address your proxy received each connection from, which can still be a node or a load balancer (see [Client IP and proxy trust](/deploy/client-ip-and-proxy-trust/#kubernetes)).
+
+The wizard asks whether to add NetworkPolicies; the default is no unless you answer yes or pass `--network-policy`. On yes, the manifest includes one ingress-only NetworkPolicy per Deployment, whose effect depends on enforcement by your cluster's network plugin. An unenforced policy adds no restrictions.
 
 | Pods | Admitted on | From |
 |------|-------------|------|
-| `goiabada-authserver` | TCP 9090 | Your routing layer's namespace, `envoy-gateway-system` for Envoy Gateway; the admin console's pods |
-| `goiabada-adminconsole` | TCP 9091 | Your routing layer's namespace, `envoy-gateway-system` for Envoy Gateway |
-| `goiabada-authserver` | TCP 9190, with metrics exposed | The metrics scraper's namespace, `monitoring` unless you name another |
-| `goiabada-adminconsole` | TCP 9191, with metrics exposed | The metrics scraper's namespace, `monitoring` unless you name another |
+| `goiabada-authserver` | TCP 9090 | All pods in your selected routing namespace (`envoy-gateway-system` by default for Envoy Gateway); any pod labelled `app: goiabada-adminconsole` in the deployment namespace |
+| `goiabada-adminconsole` | TCP 9091 | All pods in your selected routing namespace (`envoy-gateway-system` by default for Envoy Gateway) |
+| `goiabada-authserver` | TCP 9190, with metrics exposed | All pods in the metrics scraper's namespace (`monitoring` unless you name another) |
+| `goiabada-adminconsole` | TCP 9191, with metrics exposed | All pods in the metrics scraper's namespace (`monitoring` unless you name another) |
 
-The metrics ports are a second rule of each policy, so the scraper's namespace reaches the metrics port and nothing else, and the routing layer and the admin console don't reach it at all, unless they reach it through a service mesh, as below (see [Scrape on Kubernetes](/deploy/monitoring/#scrape-on-kubernetes)).
+Each policy puts the metrics port in a second ingress rule that admits the scraper's namespace to that port alone, keeping the metrics port out of the first rule — unless a service mesh carries traffic over a mesh port admitted by the first rule, as below (see [Scrape on Kubernetes](/deploy/monitoring/#scrape-on-kubernetes)).
 
-The routing layer's namespace is selected by its `kubernetes.io/metadata.name` label, which Kubernetes sets on every namespace. On yes, the wizard asks which namespace that is, or takes it from `--proxy-namespace`. Under the [Envoy Gateway recipe](/deploy/kubernetes/gateway-and-certificates/) the default is `envoy-gateway-system`, where Envoy Gateway runs its proxies; under [any other routing](/deploy/kubernetes/routing/#who-can-reach-goiabada) there's no default. The policies don't affect the kubelet's probes, which come from the pod's own node (except under Istio's ambient mode, as below), or cert-manager's HTTP-01 solver pods, which carry other labels.
+The routing namespace is selected by its `kubernetes.io/metadata.name` label, which Kubernetes sets on every namespace. On yes, the wizard asks which namespace that is, or takes it from `--proxy-namespace`. Under the [Envoy Gateway recipe](/deploy/kubernetes/gateway-and-certificates/) the default is `envoy-gateway-system`, where Envoy Gateway runs its proxies; under [any other routing](/deploy/kubernetes/routing/#who-can-reach-goiabada) there's no default.
+
+Two [Kubernetes NetworkPolicy](https://kubernetes.io/docs/concepts/services-networking/network-policies/) rules shape who can still connect even when these policies are enforced:
+
+- **Permissions add across policies.** Another NetworkPolicy selecting Goiabada's pods in the same namespace widens what is admitted.
+- **The pod's own node is always allowed.** That is why kubelet probes work (except under Istio's ambient mode, as below), and network plugins commonly treat host-network pods on that node as node traffic. cert-manager's HTTP-01 solver pods carry other labels and aren't selected by these policies.
 
 Under a service mesh, a pod's proxy may receive meshed traffic on a port of its own instead of the server's: 15008 under Istio's ambient mode, 4143 under Linkerd. A policy admitting the server's port alone then refuses the admin console's calls to the auth server, and the routing layer's too once its proxies join the mesh. The wizard asks those ports after the namespace, with `--mesh-ports` answering without the prompt, and each policy's first rule admits them from the same sources. Between Istio's sidecars, each server's port is kept and none is needed, but a sidecar that ambient pods call needs 15008.
 
 A mesh port carries a meshed caller to every port of the pod, so the policies then separate ports only for traffic outside the mesh: the admin console and a meshed routing layer reach the metrics ports too, and the mesh's own authorization policies decide what they may call. A scraper that joins such a mesh arrives on the mesh port as well, which the scraper's rule doesn't admit, so its targets go down. Keep the scraper out of the mesh, or add the mesh port to the second rule of both policies. Under Istio's ambient mode, the kubelet's probes arrive from `169.254.7.127`, which some network plugins check against the policies: [Istio's page on NetworkPolicy](https://istio.io/latest/docs/ambient/usage/networkpolicy/) has the rule to add.
 
-Before you answer yes, check two things:
+Whether you enable the wizard's NetworkPolicies or leave them off, arrange these controls yourself:
 
-- **Your network plugin enforces NetworkPolicy.** Calico and Cilium do. Some clusters' default plugin doesn't, or does only once enforcement is turned on in the cluster's settings; there the policies are accepted and do nothing.
-- **Nothing else in the cluster calls the auth server through its Service.** A resource server that fetches `/certs` or calls `/userinfo` at `http://goiabada-authserver.goiabada:9090` is blocked once the policy applies: its connection times out or is refused, depending on the plugin. Admit its namespace by adding a peer to the first rule of the auth server's policy, as its comment shows:
+- **Restrict direct access from untrusted callers.** Leaving NetworkPolicies off adds no restrictions; if you don't enable them (for example because your routing layer isn't pods in one namespace), restrict direct access to ports 9090 and 9091 another way.
+- **Verify NetworkPolicy enforcement and effective rules.** Calico and Cilium enforce NetworkPolicy; some clusters' default plugin doesn't, or enforces it only after you enable it in the cluster settings, accepting and ignoring the policies otherwise. Check every policy selecting Goiabada's pods in the namespace.
+- **Control admitted workloads and labels.** Any pod in the selected routing namespace can reach both servers, and any pod labelled `app: goiabada-adminconsole` in Goiabada's namespace can reach the auth server. Limit who can deploy into the routing namespace or create and label pods in Goiabada's namespace.
+- **Sanitize forwarding headers and protect the proxy hop.** Configure your routing layer to sanitize inbound forwarding headers and append the authentic client connection address, and protect the routing layer's connection to Goiabada independently (see [Encrypt the hop to the auth server](#encrypt-the-hop-to-the-auth-server)).
+- **Admit other cluster callers to the auth server if needed.** Once enforced, unless another policy admits it, a resource server outside the admitted peers that fetches `/certs` or calls `/userinfo` at `http://goiabada-authserver.goiabada:9090` is blocked: its connection times out or is refused, depending on the plugin. Admit its namespace by adding a peer to the first rule of the auth server's policy, as its comment shows:
 
   ```yaml
   ingress:
@@ -114,16 +124,18 @@ kubectl describe networkpolicy -n goiabada
 
 ## Encrypt the hop to the auth server
 
-The admin console calls the auth server at `GOIABADA_AUTHSERVER_INTERNALBASEURL`, which the wizard sets to `http://goiabada-authserver:9090`: plain HTTP to the Service, inside the cluster. That hop carries the admin console's client secret, its refresh token and administrators' tokens. The gateway's hop to each pod is plain HTTP too, and carries what users send, passwords included. Both are sound on a pod network only your cluster uses. The comment the manifest carries above the variable says so.
+The admin console calls the auth server at `GOIABADA_AUTHSERVER_INTERNALBASEURL`, which the wizard sets to `http://goiabada-authserver:9090`: plain HTTP to the Service, inside the cluster. That hop carries the admin console's client secret, its refresh token and administrators' tokens, and the manifest notes above the variable that it assumes a network you trust. Your routing layer's hops to the pods are plain HTTP by default too, carrying browser sessions, sign-ins, passwords and token requests.
 
-When the pod network isn't one you trust, such as a cluster shared with workloads you don't control, or nodes that talk across a network others can read, encrypt the hops. Any of these works, and none needs a change to Goiabada:
+Public HTTPS covers a different connection, not the hops inside the cluster. Leaving the in-cluster hops unencrypted relies on trusting the cluster and pod network, and network isolation gives no transport encryption or server authentication. See [The hop from the admin console to the auth server](/deploy/production-checklist/#the-hop-from-the-admin-console-to-the-auth-server) for the transport tradeoffs.
 
-- **A network plugin that encrypts pod traffic,** such as Calico's or Cilium's WireGuard mode. It encrypts every hop between nodes, the gateway's included, and the manifest stays as it is.
-- **A service mesh with mutual TLS** between the pods, such as Istio or Linkerd. It covers the gateway's hop too once the gateway's proxies join the mesh. With the NetworkPolicies on, name the ports it delivers on (see [Who can reach Goiabada](#who-can-reach-goiabada)). Check that its sidecars leave `X-Forwarded-For` as Envoy wrote it, or Goiabada reads the wrong client address: see [A second proxy hop](/deploy/client-ip-and-proxy-trust/#a-second-proxy-hop).
-- **TLS at the auth server,** for the [admin console's hop](/deploy/kubernetes/internal-tls/#admin-console-to-auth-server).
-- **A `BackendTLSPolicy`,** for the [gateway's hop to the auth server](/deploy/kubernetes/internal-tls/#gateway-to-auth-server), once the auth server serves HTTPS.
+To protect these hops inside the cluster, pick the option that matches what you need to guarantee:
 
-If the admin console then can't reach the auth server, see [Can't reach the auth server](/troubleshooting/cant-reach-the-auth-server/).
+- **Verified HTTPS at the auth server,** for the [admin console's hop](/deploy/kubernetes/internal-tls/#admin-console-to-auth-server). This protects only the admin console's connection; the auth server's HTTP listener on port 9090 stays on for probes and routing.
+- **A `BackendTLSPolicy`,** for the [gateway's hop to the auth server](/deploy/kubernetes/internal-tls/#gateway-to-auth-server), once the auth server serves HTTPS. This moves only the auth server's Gateway route to HTTPS on port 9443. Probes on port 9090 and the gateway's route to the admin console on port 9091 stay HTTP; with Ingresses or custom routing, backend TLS depends on your controller's or router's own configuration.
+- **A service mesh with mutual TLS** between pods, such as Istio or Linkerd. It provides authenticated TLS for the admin console's hop, and covers the routing layer's hops too once its proxies join the mesh. With the NetworkPolicies on, name the ports it delivers on (see [Who can reach Goiabada](#who-can-reach-goiabada)). Check that its sidecars leave `X-Forwarded-For` as Envoy wrote it, or Goiabada reads the wrong client address: see [A second proxy hop](/deploy/client-ip-and-proxy-trust/#a-second-proxy-hop).
+- **A network plugin that encrypts pod traffic,** such as Calico's or Cilium's WireGuard mode. It encrypts traffic between nodes within its coverage, the routing layer's hops included, without changing the manifest, but it gives no guarantee of server-authenticated TLS.
+
+If the admin console can't reach the auth server after switching to HTTPS, see [Can't reach the auth server](/troubleshooting/cant-reach-the-auth-server/).
 
 ## Check the database's certificate
 
@@ -154,6 +166,6 @@ Moving the database to a certificate from another authority? Put both authoritie
 
 <CardGrid>
   <LinkCard title="Secrets" description="Who can read the Secrets, and other ways to create them." href="/deploy/kubernetes/secrets/" />
-  <LinkCard title="Client IP and proxy trust" description="How Goiabada reads the address Envoy forwards." href="/deploy/client-ip-and-proxy-trust/#kubernetes" />
+  <LinkCard title="Client IP and proxy trust" description="How Goiabada reads forwarded client addresses." href="/deploy/client-ip-and-proxy-trust/#kubernetes" />
   <LinkCard title="Production checklist" description="What to check before going live." href="/deploy/production-checklist/" />
 </CardGrid>

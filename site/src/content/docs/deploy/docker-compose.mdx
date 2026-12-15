@@ -47,7 +47,7 @@ The Compose files run the auth server, the admin console and the database on one
 
 - **The database runs beside Goiabada,** in a container of its own for MySQL, PostgreSQL and SQL Server, with its data in a named volume. With SQLite, the auth server keeps the database file in the `sqlite-data` volume. [Database](/deploy/database/) covers using a database server of your own instead.
 - **The auth server starts once the database answers,** and the admin console once the auth server's [health check](#health-checks), `/app/goiabada-authserver healthcheck`, passes. A first start or an upgrade has up to five minutes to seed or migrate the database before Docker Compose counts the auth server unhealthy.
-- **Both servers publish their ports on `127.0.0.1` alone,** 9090 for the auth server and 9091 for the admin console. Nothing outside the host reaches them, so your proxy is the only way in.
+- **Both servers publish their ports on `127.0.0.1` alone,** 9090 for the auth server and 9091 for the admin console. Off-host clients can't reach them directly and go through your proxy, while processes on the host and containers on the Compose network — including the admin console calling the auth server — still reach them directly: see [Client IP and proxy trust](/deploy/client-ip-and-proxy-trust/#reverse-proxy).
 - **Both servers trust one proxy hop** to tell them the client's IP address: see [Client IP and proxy trust](/deploy/client-ip-and-proxy-trust/#reverse-proxy).
 - **Each server gets up to 60 seconds to stop** when you run `docker compose down` or `restart`, so requests in flight finish.
 - **The wizard's rate limiter answer,** yes unless you said no, is written as `GOIABADA_AUTHSERVER_RATELIMITER_ENABLED`. See [Rate limits](/reference/environment-variables/#rate-limits).
@@ -60,9 +60,9 @@ The wizard's **Local testing** choice writes Compose files too, serving plain HT
 
 The admin console calls the auth server at `GOIABADA_AUTHSERVER_INTERNALBASEURL`, which the wizard sets to `http://goiabada-authserver:9090`: straight to the auth server's container, over the Compose network, without passing your proxy.
 
-That hop is plain HTTP, and it carries the admin console's client secret, its refresh token and administrators' tokens. A Compose network never leaves the host, so the hop is as safe as the host is. The generated file says so in a comment above the variable.
+That hop is plain HTTP, and it carries the admin console's client secret, its refresh token and administrators' tokens. Public HTTPS at your proxy covers a different connection. Leaving this hop unencrypted relies on trusting the host and the Compose network, as the comment above the variable notes; [The hop from the admin console to the auth server](/deploy/production-checklist/#the-hop-from-the-admin-console-to-the-auth-server) explains the limits of that assumption.
 
-When that isn't enough, encrypt the hop with the auth server's own HTTPS listener:
+To encrypt this hop with verified HTTPS, turn on the auth server's HTTPS listener:
 
 <Steps>
 
@@ -88,7 +88,7 @@ When that isn't enough, encrypt the hop with the auth server's own HTTPS listene
 
 </Steps>
 
-If the admin console then can't reach the auth server, see [Can't reach the auth server](/troubleshooting/cant-reach-the-auth-server/).
+These steps encrypt only the admin console's direct connection. The auth server's HTTP listener on port 9090 stays on, and your reverse proxy on the host still forwards to it over HTTP. If the admin console can't reach the auth server after switching, see [Can't reach the auth server](/troubleshooting/cant-reach-the-auth-server/).
 
 ## The user the images run as
 

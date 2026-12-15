@@ -43,8 +43,8 @@ type deployment struct {
 	// asksLocalProxy says the type asks whether a reverse proxy on the same machine forwards to it,
 	// which decides the env file's listen hosts and proxy trust (#396 decision 7).
 	asksLocalProxy bool
-	// asksRouting says the type asks how traffic reaches the servers, and whether a NetworkPolicy
-	// admits only the routing layer (#396 decision 5, #686 section 3).
+	// asksRouting says the type asks how traffic reaches the servers, and whether to add opt-in
+	// ingress-only NetworkPolicies (#396 decision 5, #686 section 3).
 	asksRouting bool
 	// asksRateLimiter says the type asks whether to turn the auth server's rate limiter on, and
 	// writes the answer explicitly (#396 decision 9). Local testing never asks.

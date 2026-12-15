@@ -297,7 +297,7 @@ func TestWizard_RoutingFlagsAModeNeedsAreRequired(t *testing.T) {
 
 // With NetworkPolicies on, the namespace they admit is asked: envoy-gateway-system offered under the
 // Envoy Gateway recipe and nothing under another mode, and --proxy-namespace answers without a
-// prompt. The policies admit it and nothing else of the routing layer (#686 section 3).
+// prompt. The policies admit all pods in that namespace and no other routing namespace (#686 section 3).
 func TestWizard_NetworkPoliciesAdmitTheNamespaceAnswered(t *testing.T) {
 	underNone := routingScript(t, "5")
 	at := slices.IndexFunc(underNone, func(s scriptedStep) bool { return s.prompt == networkPolicyPrompt })

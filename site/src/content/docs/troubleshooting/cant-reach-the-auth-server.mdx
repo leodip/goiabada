@@ -101,7 +101,7 @@ The logs name what stopped it, such as a malformed setting, missing session keys
 - **The startup probe restarted it.** An admin console waiting for the auth server doesn't listen, so after about 5 minutes its startup probe fails and Kubernetes restarts the container. The previous log ends with a run of `waiting for the auth server to issue the admin console's token` records, and then `admin console stopped`. Each record's `error` is what its attempt met: a name that doesn't resolve, a refused connection, a certificate, or a `5xx`. That `error` is the cause to match above. `kubectl describe pod` shows the last state's exit code as `0`, and a failed startup probe in its events.
 - **The auth server refused or redirected it.** The admin console exits with code `1`. Check the last log entry for the cause and any suggested remedy. For a refused secret, see [Locked out of the admin console](/troubleshooting/locked-out-of-the-admin-console/#the-admin-consoles-client-secret-changed). For a redirect, see the redirect cause above.
 
-Don't run the check from a pod of your own. Where the cluster's network plugin enforces NetworkPolicies, the wizard's admits to the auth server's port only pods labelled `app: goiabada-adminconsole`. A pod carrying that label joins the admin console's Service, which then sends administrators to it.
+Run the check in the actual admin console container, not from a pod of your own. Where the cluster's network plugin enforces NetworkPolicies, the wizard's auth-server policy admits pods in your selected routing namespace and pods labelled `app: goiabada-adminconsole` in the deployment namespace to the auth server's port (see [Who can reach Goiabada](/deploy/kubernetes/security/#who-can-reach-goiabada)). Don't add `app: goiabada-adminconsole` to another pod: it joins the admin console's Service, which then sends administrators to it.
 
 ## Run the check with native binaries
 
@@ -122,7 +122,7 @@ The sign-in can end on **Sign-in failed** after the password, when the browser r
 
 ## The connection to the auth server
 
-The hop from the admin console to the auth server carries the admin console's client secret and administrators' tokens. With an `http` internal URL it's plain HTTP, which is sound on a network you trust, such as a Docker Compose network or a cluster's pod network. When the network isn't trusted, use an `https` internal URL to the auth server's own HTTPS listener, whose certificate names the host the admin console calls.
+The hop from the admin console to the auth server carries the admin console's client secret, its refresh token and administrators' tokens. Public HTTPS covers a different connection: with an `http` internal URL and no transport encryption underneath, this hop is plain HTTP and relies on trusting the network between the two servers. To protect it with authenticated TLS, use an `https` internal URL to the auth server's HTTPS listener—with a certificate naming the host the admin console calls and a trusted issuer, or a private CA in `GOIABADA_ADMINCONSOLE_INTERNAL_CA_FILE`—or a service mesh with mutual TLS. See [The hop from the admin console to the auth server](/deploy/production-checklist/#the-hop-from-the-admin-console-to-the-auth-server) for the transport tradeoffs and the separate proxy connection.
 
 The admin console waits up to 10 seconds for each call to the auth server, up to 50 seconds for calls that send email, and up to 5 minutes for a download of a user's data.
 

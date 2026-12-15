@@ -383,20 +383,43 @@ func TestKubernetesInstructions_FollowTheTrafficPolicy(t *testing.T) {
 }
 
 // Both ConfigMaps say, beside the trust they set, which address the servers see under the traffic
-// policy chosen: a node's under Cluster, where Envoy receives each connection from a node, and under
-// Local the client's, or the load balancer's when it proxies connections, as a real cluster's did:
-// Local alone carries no client address through a proxying load balancer (#396 decision 4, #542).
+// policy or routing mode chosen: a node's under Cluster, where Envoy receives each connection from
+// a node; under Local the client's, or the load balancer's when it proxies connections, as a real
+// cluster's did (#396 decision 4, #542); and behind other routing modes, the address each
+// connection reached the routing layer from. Every mode also states that opting out of
+// NetworkPolicies adds no ingress restrictions, names the opt-in peers and CNI enforcement
+// requirement, and links Kubernetes Security's "Who can reach Goiabada".
 func TestKubernetesManifest_SaysWhichAddressTheServersSee(t *testing.T) {
+	const reachabilityDocs = "https://goiabada.dev/deploy/kubernetes/security/#who-can-reach-goiabada"
+
 	for _, testCase := range []struct {
-		policy       trafficPolicy
-		said, unsaid string
+		name         string
+		configure    func(c *Config)
+		said, unsaid []string
 	}{
-		{trafficPolicyCluster, "a node's address", "the client's address"},
-		{trafficPolicyLocal, "the client's address", "a node's address"},
+		{
+			name:      string(trafficPolicyCluster),
+			configure: func(c *Config) { c.GatewayTrafficPolicy = trafficPolicyCluster },
+			said:      []string{"a node's address", "load balancer's", "typically", "Cluster"},
+			unsaid:    []string{"the client's address"},
+		},
+		{
+			name:      string(trafficPolicyLocal),
+			configure: func(c *Config) { c.GatewayTrafficPolicy = trafficPolicyLocal },
+			said:      []string{"the client's address", "Local", "passes connections through", "proxies them"},
+			unsaid:    []string{"a node's address"},
+		},
+		{
+			name: "other routing",
+			configure: func(c *Config) {
+				c.Routing, c.GatewayClass, c.TLS, c.TLSIssuer = routingGateway, "traefik", tlsClusterIssuer, "internal-ca"
+			},
+			said: []string{"routing layer", "ip= of your own request"},
+		},
 	} {
-		t.Run(string(testCase.policy), func(t *testing.T) {
+		t.Run(testCase.name, func(t *testing.T) {
 			config := kubernetesConfig()
-			config.GatewayTrafficPolicy = testCase.policy
+			testCase.configure(config)
 			content := descriptionOf(config)
 			lines := strings.Split(content, "\n")
 			checked := 0
@@ -404,15 +427,28 @@ func TestKubernetesManifest_SaysWhichAddressTheServersSee(t *testing.T) {
 				if !strings.Contains(line, "_TRUST_PROXY_HEADERS:") {
 					continue
 				}
-				comment := commentAbove(lines, i)
-				if !strings.Contains(comment, testCase.said) || !strings.Contains(comment, string(testCase.policy)) {
-					t.Errorf("line %d's comment does not say the servers see %s under %s: %q", i+1, testCase.said, testCase.policy, comment)
+				comment := proseOf(commentAbove(lines, i))
+				for _, want := range slices.Concat(testCase.said, []string{
+					"With the list empty (or from any address you list)",
+					"a proxy list does not prevent direct connections",
+					"adds no ingress restrictions",
+					"CNI enforcement",
+					"routing namespace",
+					"app: goiabada-adminconsole",
+					reachabilityDocs,
+				}) {
+					if !strings.Contains(comment, want) {
+						t.Errorf("line %d's comment does not mention %q: %q", i+1, want, comment)
+					}
 				}
-				if strings.Contains(comment, testCase.unsaid) {
-					t.Errorf("line %d's comment says the servers see %s under %s: %q", i+1, testCase.unsaid, testCase.policy, comment)
-				}
-				if testCase.policy == trafficPolicyLocal && (!strings.Contains(comment, "passes connections through") || !strings.Contains(comment, "proxies them")) {
-					t.Errorf("line %d's comment does not say Local keeps the client's address only through a load balancer that passes connections through: %q", i+1, comment)
+				for _, forbidden := range slices.Concat(testCase.unsaid, []string{
+					"admitting only Envoy",
+					"admitting only the routing layer",
+					"no list stops",
+				}) {
+					if strings.Contains(comment, forbidden) {
+						t.Errorf("line %d's comment still says %q: %q", i+1, forbidden, comment)
+					}
 				}
 				checked++
 			}
@@ -444,25 +480,17 @@ func networkPolicyComment(t *testing.T, content, name string) string {
 	return ""
 }
 
-// On yes, each Deployment gets an ingress-only NetworkPolicy: the auth server's pods admit 9090 from
-// the Envoy proxies' namespace and from the admin console's pods, the admin console's admit 9091
-// from the Envoy proxies' namespace alone, and neither states an egress rule, since the SMTP server
-// and the database host are nothing a NetworkPolicy can select. Each comment says why there is no
-// egress rule, that only a CNI that implements NetworkPolicy enforces it, and how to admit another
-// namespace. On no, nothing is emitted (#396 decision 5).
-func TestKubernetesManifest_AdmitsOnlyEnvoyWhenAsked(t *testing.T) {
-	envoy := map[string]any{"namespaceSelector": map[string]any{"matchLabels": map[string]any{"kubernetes.io/metadata.name": "envoy-gateway-system"}}}
+// On yes, each Deployment gets an ingress-only NetworkPolicy: the auth server's pods admit TCP
+// 9090 from all pods in the selected routing namespace and from any pod labelled
+// app: goiabada-adminconsole in the deployment namespace, the admin console's admit TCP 9091 from
+// all pods in the selected routing namespace, and neither states an egress rule, since the SMTP
+// server and the database host are nothing a NetworkPolicy can select. Each comment names those
+// actual peers, explains CNI enforcement, additive policies and node traffic, links Kubernetes
+// Security's "Who can reach Goiabada", says why there is no egress rule, and on the auth server
+// shows how to admit another namespace. On no, nothing is emitted (#396 decision 5).
+func TestKubernetesManifest_AdmitsRoutingNamespaceAndConsolePeersWhenAsked(t *testing.T) {
+	const reachabilityDocs = "https://goiabada.dev/deploy/kubernetes/security/#who-can-reach-goiabada"
 	adminConsole := map[string]any{"podSelector": map[string]any{"matchLabels": map[string]any{"app": "goiabada-adminconsole"}}}
-	// The auth server's comment carries the reasons and the recipe; the admin console's, whose
-	// pods nothing in the cluster calls, says it is ingress-only and where it is enforced.
-	want := map[string]struct {
-		port    int
-		from    []any
-		comment []string
-	}{
-		"goiabada-authserver":   {9090, []any{envoy, adminConsole}, []string{"egress", "SMTP", "database", "CNI", "kubernetes.io/metadata.name: <"}},
-		"goiabada-adminconsole": {9091, []any{envoy}, []string{"egress", "CNI"}},
-	}
 
 	t.Run("no", func(t *testing.T) {
 		config := kubernetesConfig()
@@ -470,56 +498,106 @@ func TestKubernetesManifest_AdmitsOnlyEnvoyWhenAsked(t *testing.T) {
 			t.Errorf("the manifest carries NetworkPolicies %v when none was asked for", slices.Sorted(maps.Keys(policies)))
 		}
 	})
-	t.Run("yes", func(t *testing.T) {
-		config := kubernetesConfig()
-		config.NetworkPolicy, config.ProxyNamespace = true, envoyProxyNamespace
-		docs := kubernetesDocuments(t, config)
-		content := descriptionOf(config)
-		if len(docs["NetworkPolicy"]) != len(workloads) {
-			t.Errorf("the manifest has NetworkPolicies %v, want one per Deployment", slices.Sorted(maps.Keys(docs["NetworkPolicy"])))
-		}
-		for _, w := range workloads {
-			t.Run(w.deployment, func(t *testing.T) {
-				policy := docs["NetworkPolicy"][w.deployment]
-				if policy == nil {
-					t.Fatalf("no NetworkPolicy named %s", w.deployment)
-				}
-				if got := at[string](t, policy, "apiVersion"); got != "networking.k8s.io/v1" {
-					t.Errorf("apiVersion is %q, want networking.k8s.io/v1", got)
-				}
-				if got := at[string](t, policy, "metadata", "namespace"); got != config.K8sNamespace {
-					t.Errorf("the policy is in namespace %q, want %q", got, config.K8sNamespace)
-				}
-				spec := at[map[string]any](t, policy, "spec")
-				selector := at[map[string]any](t, spec, "podSelector", "matchLabels")
-				pods := at[map[string]any](t, deploymentNamed(t, docs, w.deployment), "spec", "template", "metadata", "labels")
-				if len(selector) != 1 || selector["app"] != w.deployment || pods["app"] != w.deployment {
-					t.Errorf("the policy selects %v, and the Deployment's pods are %v", selector, pods)
-				}
-				if got := only[string](t, at[[]any](t, spec, "policyTypes"), "policyTypes"); got != "Ingress" {
-					t.Errorf("policyTypes is %q, want Ingress alone", got)
-				}
-				if egress, ok := spec["egress"]; ok {
-					t.Errorf("the policy states egress rules %v", egress)
-				}
-				rule := only[map[string]any](t, at[[]any](t, spec, "ingress"), "the ingress rules")
-				port := only[map[string]any](t, at[[]any](t, rule, "ports"), "the rule's ports")
-				if at[string](t, port, "protocol") != "TCP" || at[int](t, port, "port") != want[w.deployment].port {
-					t.Errorf("the rule admits %v, want TCP %d", port, want[w.deployment].port)
-				}
-				if got := at[[]any](t, rule, "from"); !reflect.DeepEqual(got, want[w.deployment].from) {
-					t.Errorf("the rule admits %v, want %v", got, want[w.deployment].from)
-				}
+	for _, tc := range []struct {
+		name           string
+		routing        routing
+		proxyNamespace string
+	}{
+		{"yes, envoy-gateway", routingEnvoyGateway, envoyProxyNamespace},
+		{"yes, custom routing namespace", routingNone, "ingress"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			routingNS := map[string]any{"namespaceSelector": map[string]any{"matchLabels": map[string]any{"kubernetes.io/metadata.name": tc.proxyNamespace}}}
+			want := map[string]struct {
+				port    int
+				from    []any
+				comment []string
+			}{
+				"goiabada-authserver": {
+					port: 9090,
+					from: []any{routingNS, adminConsole},
+					comment: []string{
+						"all pods in the namespace " + tc.proxyNamespace,
+						"app: goiabada-adminconsole",
+						"an unenforced policy adds no restrictions",
+						"Permissions add across NetworkPolicies",
+						"pod's own node",
+						"unless another policy admits it",
+						"outside the admitted peers",
+						reachabilityDocs,
+						"egress", "SMTP", "database", "CNI", "kubernetes.io/metadata.name: <",
+					},
+				},
+				"goiabada-adminconsole": {
+					port: 9091,
+					from: []any{routingNS},
+					comment: []string{
+						"all pods in the namespace " + tc.proxyNamespace,
+						"an unenforced policy adds no restrictions",
+						"Permissions add across NetworkPolicies",
+						"pod's own node",
+						reachabilityDocs,
+						"egress", "CNI",
+					},
+				},
+			}
 
-				comment := networkPolicyComment(t, content, w.deployment)
-				for _, said := range want[w.deployment].comment {
-					if !strings.Contains(comment, said) {
-						t.Errorf("the policy's comment does not mention %q: %q", said, comment)
+			config := kubernetesConfig()
+			config.Routing = tc.routing
+			config.NetworkPolicy, config.ProxyNamespace = true, tc.proxyNamespace
+			docs := kubernetesDocuments(t, config)
+			content := descriptionOf(config)
+			if len(docs["NetworkPolicy"]) != len(workloads) {
+				t.Errorf("the manifest has NetworkPolicies %v, want one per Deployment", slices.Sorted(maps.Keys(docs["NetworkPolicy"])))
+			}
+			for _, w := range workloads {
+				t.Run(w.deployment, func(t *testing.T) {
+					policy := docs["NetworkPolicy"][w.deployment]
+					if policy == nil {
+						t.Fatalf("no NetworkPolicy named %s", w.deployment)
 					}
-				}
-			})
-		}
-	})
+					if got := at[string](t, policy, "apiVersion"); got != "networking.k8s.io/v1" {
+						t.Errorf("apiVersion is %q, want networking.k8s.io/v1", got)
+					}
+					if got := at[string](t, policy, "metadata", "namespace"); got != config.K8sNamespace {
+						t.Errorf("the policy is in namespace %q, want %q", got, config.K8sNamespace)
+					}
+					spec := at[map[string]any](t, policy, "spec")
+					selector := at[map[string]any](t, spec, "podSelector", "matchLabels")
+					pods := at[map[string]any](t, deploymentNamed(t, docs, w.deployment), "spec", "template", "metadata", "labels")
+					if len(selector) != 1 || selector["app"] != w.deployment || pods["app"] != w.deployment {
+						t.Errorf("the policy selects %v, and the Deployment's pods are %v", selector, pods)
+					}
+					if got := only[string](t, at[[]any](t, spec, "policyTypes"), "policyTypes"); got != "Ingress" {
+						t.Errorf("policyTypes is %q, want Ingress alone", got)
+					}
+					if egress, ok := spec["egress"]; ok {
+						t.Errorf("the policy states egress rules %v", egress)
+					}
+					rule := only[map[string]any](t, at[[]any](t, spec, "ingress"), "the ingress rules")
+					port := only[map[string]any](t, at[[]any](t, rule, "ports"), "the rule's ports")
+					if at[string](t, port, "protocol") != "TCP" || at[int](t, port, "port") != want[w.deployment].port {
+						t.Errorf("the rule admits %v, want TCP %d", port, want[w.deployment].port)
+					}
+					if got := at[[]any](t, rule, "from"); !reflect.DeepEqual(got, want[w.deployment].from) {
+						t.Errorf("the rule admits %v, want %v", got, want[w.deployment].from)
+					}
+
+					comment := networkPolicyComment(t, content, w.deployment)
+					for _, said := range want[w.deployment].comment {
+						if !strings.Contains(comment, said) {
+							t.Errorf("the policy's comment does not mention %q: %q", said, comment)
+						}
+					}
+					for _, overclaim := range []string{"Envoy's proxies", "from nothing else", "alone:", "admitting only", "in another namespace that calls"} {
+						if strings.Contains(comment, overclaim) {
+							t.Errorf("the policy's comment still overclaims %q: %q", overclaim, comment)
+						}
+					}
+				})
+			}
+		})
+	}
 }
 
 // Each container is held for five seconds before it is signalled, through Kubernetes' own sleep

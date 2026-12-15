@@ -48,12 +48,12 @@ func printSummary(out *console, config *Config) {
 			out.printf("  Traffic policy:   %s\n", config.GatewayTrafficPolicy)
 		}
 		if config.NetworkPolicy {
-			out.printf("  NetworkPolicies:  admit only the namespace %s and the admin console\n", config.ProxyNamespace)
+			out.printf("  NetworkPolicies:  yes (require CNI enforcement; admit namespace %s to both servers and app: goiabada-adminconsole in %s to the auth server)\n", config.ProxyNamespace, config.K8sNamespace)
 			if len(config.MeshPorts) > 0 {
 				out.printf("  Mesh ports:       %s\n", joinPorts(config.MeshPorts))
 			}
 		} else {
-			out.println("  NetworkPolicies:  none")
+			out.println("  NetworkPolicies:  none (adds no ingress restrictions)")
 		}
 	}
 	if config.Deployment.kind == deploymentKubernetes {
@@ -347,7 +347,8 @@ func printEnvoyGatewayInstructions(out *console, config *Config, paths outputPat
 		out.printf("      %skubectl get daemonset -n envoy-gateway-system%s\n", out.cyan, out.reset)
 		out.println("    - If your load balancer still cannot reach Envoy, use the Cluster policy instead:")
 		out.println("      the EnvoyProxy the wizard prints with --gateway-traffic-policy=cluster, which has")
-		out.println("      no envoyDaemonSet. Goiabada then sees a node's address for every client.")
+		out.println("      no envoyDaemonSet. Goiabada then typically sees a node's address (or a proxying")
+		out.println("      load balancer's) for every client.")
 	} else {
 		out.println("    - If the GatewayClass has no EnvoyProxy with externalTrafficPolicy: Cluster,")
 		out.println("      apply the one in step 2 above")
@@ -683,7 +684,7 @@ func printNetworkPolicyTip(out *console, config *Config) {
 	out.printf("      %skubectl describe networkpolicy -n %s%s\n", out.cyan, config.K8sNamespace, out.reset)
 	if !config.servedByEnvoyGateway() {
 		out.printf("    A route that answers 502 or times out may come from proxies outside %s, which\n", config.ProxyNamespace)
-		out.println("    the policies refuse: check where your routing layer's pods run.")
+		out.println("    these policies do not admit: check where your routing layer's pods run.")
 	}
 	out.println()
 }
@@ -727,8 +728,9 @@ func printMetricsNotes(out *console, config *Config) {
 	out.printf("    The metrics and what to alert on: %s\n", monitoringDocsURL)
 	out.println()
 	if config.admitsMetricsScraper() {
-		out.printf("  • The NetworkPolicies admit the namespace %s to the metrics ports alone. A scraper\n", config.MetricsNamespace)
-		out.println("    running elsewhere cannot connect until you answer its namespace, with --metrics-namespace.")
+		out.printf("  • The NetworkPolicies' second rule admits the namespace %s to the metrics ports alone.\n", config.MetricsNamespace)
+		out.println("    A scraper outside that namespace needs its namespace answered with --metrics-namespace")
+		out.println("    unless another policy admits it.")
 		if len(config.MeshPorts) > 0 {
 			out.println("    A scraper in the service mesh arrives on the mesh's port, which the second rule does not")
 			out.println("    admit: keep it out of the mesh, or add that port to the rule in a kustomization over the")

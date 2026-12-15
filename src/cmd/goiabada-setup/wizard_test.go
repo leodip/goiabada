@@ -1498,6 +1498,31 @@ func TestParseFlags(t *testing.T) {
 				t.Errorf("%s is not listed under the Kubernetes options:\n%s", name, usage)
 			}
 		}
+		gtpEntry := strings.Join(strings.Fields(usage[strings.Index(usage, "  --gateway-traffic-policy="):strings.Index(usage, "\n  --network-policy")]), " ")
+		gtpHelp := newFlagSet(&CLIFlags{}, io.Discard).Lookup("gateway-traffic-policy").Usage
+		for label, text := range map[string]string{"usage": gtpEntry, "flag help": gtpHelp} {
+			for _, want := range []string{"typically sees a node's address", "load balancer's", "passes each connection through"} {
+				if !strings.Contains(text, want) {
+					t.Errorf("--gateway-traffic-policy %s does not mention %q: %q", label, want, text)
+				}
+			}
+		}
+		mnEntry := strings.Join(strings.Fields(usage[strings.Index(usage, "  --metrics-namespace="):strings.Index(usage, "\n  --labels=")]), " ")
+		if !strings.Contains(mnEntry, "second rule") {
+			t.Errorf("--metrics-namespace usage does not scope the admission to the second rule: %q", mnEntry)
+		}
+		npEntry := strings.Join(strings.Fields(usage[strings.Index(usage, "  --network-policy"):strings.Index(usage, "\n  --proxy-namespace=")]), " ")
+		flagHelp := newFlagSet(&CLIFlags{}, io.Discard).Lookup("network-policy").Usage
+		for label, text := range map[string]string{"usage": npEntry, "flag help": flagHelp} {
+			for _, want := range []string{"--proxy-namespace", "app: goiabada-adminconsole", "CNI", "adds no ingress restrictions"} {
+				if !strings.Contains(text, want) {
+					t.Errorf("--network-policy %s does not mention %q: %q", label, want, text)
+				}
+			}
+			if strings.Contains(strings.ToLower(text), "admit only") {
+				t.Errorf("--network-policy %s still overclaims %q: %q", label, "admit only", text)
+			}
+		}
 	})
 	// --rate-limiter knows whether it was given, so left out it takes the deployment's default, and
 	// a value that is not a boolean is refused by the flag's name (#396 decisions 9 and 19).
@@ -1768,7 +1793,7 @@ func TestWizard_KubernetesAsksTheGatewayTrafficPolicy(t *testing.T) {
 				t.Errorf("the manifest does not say the servers see %s", seen)
 			}
 			if tc.steps != nil {
-				for _, said := range []string{"Cluster", "node's address", "Local", "DaemonSet", "client's address", "cluster-wide"} {
+				for _, said := range []string{"Cluster", "typically sees a node's address", "load balancer's", "Local", "DaemonSet", "client's address", "cluster-wide"} {
 					if !strings.Contains(out.String(), said) {
 						t.Errorf("the question does not say %q:\n%s", said, out)
 					}
@@ -1778,9 +1803,11 @@ func TestWizard_KubernetesAsksTheGatewayTrafficPolicy(t *testing.T) {
 	}
 }
 
-// Kubernetes asks whether to restrict who can reach Goiabada, no by default, and --network-policy
-// answers without a prompt, no when left out. The question says what stays open on no; the answer
-// is whether the manifest carries the NetworkPolicies (#396 decisions 5 and 19).
+// Kubernetes asks whether to add opt-in ingress-only NetworkPolicies, no by default, and
+// --network-policy answers without a prompt, no when left out. The question says opting out adds
+// no restrictions and names the actual namespace and labelled peers plus CNI enforcement on yes;
+// the summary and flag status align, and the answer is whether the manifest carries the
+// NetworkPolicies (#396 decisions 5 and 19).
 func TestWizard_KubernetesAsksWhetherToRestrictWhoReachesIt(t *testing.T) {
 	cases := map[string]struct {
 		flags *CLIFlags
@@ -1820,8 +1847,41 @@ func TestWizard_KubernetesAsksWhetherToRestrictWhoReachesIt(t *testing.T) {
 			if want := map[bool]int{true: 2, false: 0}[tc.want]; policies != want {
 				t.Errorf("the manifest carries %d NetworkPolicies, want %d", policies, want)
 			}
-			if tc.steps != nil && !strings.Contains(strings.Join(strings.Fields(out.String()), " "), "any pod in the cluster can reach both servers") {
-				t.Errorf("the question does not say what stays open on no:\n%s", out)
+			said := strings.Join(strings.Fields(out.String()), " ")
+			for _, overclaim := range []string{"admit only", "admitting only", "once enforced, other pods are refused"} {
+				if strings.Contains(strings.ToLower(said), overclaim) {
+					t.Errorf("output still overclaims %q:\n%s", overclaim, out)
+				}
+			}
+			if tc.steps != nil {
+				for _, want := range []string{
+					"all pods in your routing layer's namespace",
+					"app: goiabada-adminconsole",
+					"an unenforced policy adds no restrictions",
+					"Permissions add across policies",
+					"other policies can widen access",
+					"where no other policy admits",
+					"adds no NetworkPolicies or ingress restrictions",
+					"audit addresses and IP-based rate limits unreliable",
+				} {
+					if !strings.Contains(said, want) {
+						t.Errorf("the interactive question does not say %q:\n%s", want, out)
+					}
+				}
+			}
+			if tc.want {
+				for _, want := range []string{
+					"NetworkPolicies: yes",
+					"require CNI enforcement",
+					"envoy-gateway-system",
+					"app: goiabada-adminconsole",
+				} {
+					if !strings.Contains(said, want) {
+						t.Errorf("output with NetworkPolicies on does not say %q:\n%s", want, out)
+					}
+				}
+			} else if !strings.Contains(said, "NetworkPolicies: none (adds no ingress restrictions)") {
+				t.Errorf("output with NetworkPolicies off does not say opting out adds no ingress restrictions:\n%s", out)
 			}
 		})
 	}

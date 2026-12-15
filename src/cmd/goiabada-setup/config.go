@@ -97,11 +97,12 @@ type Config struct {
 	TLSIssuer      string
 	TLSSecretAuth  string
 	TLSSecretAdmin string
-	// NetworkPolicy says the manifest admits the servers' ports from ProxyNamespace, where the
-	// routing layer's proxies run, and the auth server's from the admin console, and from nothing
-	// else. Only Kubernetes asks (#396 decision 5, #686 section 3). MeshPorts are the ports a service
-	// mesh's proxies deliver on between meshed pods, admitted from the same sources, none unless
-	// asked for (#686 section 8).
+	// NetworkPolicy says the manifest includes two ingress-only NetworkPolicies admitting all pods
+	// in ProxyNamespace to both servers' ports, and any pod labelled app: goiabada-adminconsole in
+	// K8sNamespace to the auth server's port, enforced only by a CNI that implements NetworkPolicy;
+	// false adds no ingress restrictions. Only Kubernetes asks (#396 decision 5, #686 section 3).
+	// MeshPorts are the ports a service mesh's proxies deliver on between meshed pods, admitted from
+	// the same sources, none unless asked for (#686 section 8).
 	NetworkPolicy  bool
 	ProxyNamespace string
 	MeshPorts      []int
@@ -412,10 +413,10 @@ func (c *Config) rateLimiterComment() []string {
 	switch {
 	case c.servedByEnvoyGateway() && c.GatewayTrafficPolicy == trafficPolicyCluster:
 		lines = append(lines,
-			"Under the gateway's Cluster traffic policy the servers see a node's address, so the",
-			"per-IP limits count every client arriving through one node together. With it on, 10",
-			"wrong passwords block an email's password sign-ins for 15 minutes for every client",
-			"through a node, since they all count as one network.",
+			"Under the gateway's Cluster traffic policy the servers typically see a node's address",
+			"(or a proxying load balancer's), so the per-IP limits count every client arriving through",
+			"one node together. With it on, 10 wrong passwords block an email's password sign-ins for",
+			"15 minutes for every client through a node, since they all count as one network.",
 			"With it on, the auth server logs a warning at every start that it trusts one proxy hop",
 			"with no list; behind Envoy alone, that is expected.")
 	case c.servedByEnvoyGateway():
