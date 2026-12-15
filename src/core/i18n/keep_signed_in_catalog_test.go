@@ -13,19 +13,20 @@ import (
 func TestCatalog_KeepMeSignedInIsTranslatedEverywhere(t *testing.T) {
 	en := loadCatalogFlat(t, "active.en.toml")
 	want := map[string]string{
-		"auth.keep_signed_in.page_title":                               "Stay signed in",
-		"auth.keep_signed_in.title":                                    "Stay signed in on this browser?",
-		"auth.keep_signed_in.note":                                     "Choose Yes to stay signed in after you close the browser, for up to {{.max}}. This uses a cookie on this browser.",
-		"auth.keep_signed_in.shared_computer_note":                     "On a shared or public computer, choose No.",
-		"auth.keep_signed_in.yes":                                      "Yes",
-		"auth.keep_signed_in.no":                                       "No",
-		"auth.keep_signed_in.invalid_answer":                           "We couldn't read your answer. Choose Yes or No to continue signing in.",
-		"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint": "Asks non-administrators after password sign-in whether to stay signed in on this browser. Yes requests a persistent cookie up to the Yes maximum lifetime (capped at 400 days); No uses a browser-session cookie. Administrators aren't asked and get a browser-session cookie.",
-		"adminconsole.admin_settings.sessions.group_regular":           "Regular sessions",
-		"adminconsole.admin_settings.sessions.group_keep_signed_in":    "Sessions for users choosing Yes",
-		"adminconsole.admin_settings.sessions.group_keep_who_ask":      "Applies immediately when a user chooses Yes, even while the browser stays open. Values must be at least the regular limits.",
-		"adminconsole.admin_settings.sessions.group_keep_who_always":   "Inactive under Always: everyone uses the regular limits. These values still save and must be at least the regular limits.",
-		"adminconsole.admin_settings.sessions.equal_limits_active":     "Both groups have the same time limits. Choosing Yes changes only whether the sign-in survives closing the browser; both time limits still apply.",
+		"auth.keep_signed_in.page_title":                                  "Stay signed in",
+		"auth.keep_signed_in.title":                                       "Stay signed in on this browser?",
+		"auth.keep_signed_in.note":                                        "Choose Yes to stay signed in after you close the browser, for up to {{.max}}. This uses a cookie on this browser.",
+		"auth.keep_signed_in.shared_computer_note":                        "On a shared or public computer, choose No.",
+		"auth.keep_signed_in.yes":                                         "Yes",
+		"auth.keep_signed_in.no":                                          "No",
+		"auth.keep_signed_in.invalid_answer":                              "We couldn't read your answer. Choose Yes or No to continue signing in.",
+		"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint":    "Asks non-administrators after password sign-in whether to stay signed in on this browser. Yes requests a persistent cookie up to the Yes maximum lifetime (capped at 400 days); No uses a browser-session cookie. Administrators aren't asked and get a browser-session cookie.",
+		"adminconsole.admin_settings.sessions.group_regular":              "Regular sessions",
+		"adminconsole.admin_settings.sessions.group_keep_signed_in":       "Sessions for users who choose to stay signed in on this browser",
+		"adminconsole.admin_settings.sessions.group_keep_who_conditional": "Under Let each user choose, these limits apply immediately when a user chooses to stay signed in on this browser, even while the browser stays open. Under Always or Never, these limits are inactive. The values still save. Each limit must be at least as long as the corresponding regular limit.",
+		"adminconsole.admin_settings.sessions.group_keep_who_ask":         "These limits apply immediately when a user chooses to stay signed in on this browser, even while the browser stays open. Each limit must be at least as long as the corresponding regular limit.",
+		"adminconsole.admin_settings.sessions.group_keep_who_always":      "Inactive under Always: everyone uses the regular limits. These values still save and must be at least the regular limits.",
+		"adminconsole.admin_settings.sessions.equal_limits_active":        "Both groups have the same time limits. Choosing Yes changes only whether the sign-in survives closing the browser; both time limits still apply.",
 	}
 	removed := []string{
 		"auth.pwd.keep_signed_in",

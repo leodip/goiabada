@@ -53,18 +53,18 @@ A session's lifetimes, how many sessions one user can hold, and whether users st
 | **Keep users signed in after the browser closes** | Let each user choose |
 | **Regular sessions — Idle timeout** | 2 hours (7,200 seconds) |
 | **Regular sessions — Maximum lifetime** | 1 day (86,400 seconds) |
-| **Sessions for users choosing Yes — Idle timeout** | 7 days (604,800 seconds) |
-| **Sessions for users choosing Yes — Maximum lifetime** | 30 days (2,592,000 seconds) |
+| **Sessions for users who choose to stay signed in on this browser — Idle timeout** | 7 days (604,800 seconds) |
+| **Sessions for users who choose to stay signed in on this browser — Maximum lifetime** | 30 days (2,592,000 seconds) |
 | **Maximum sessions per user** | 20 (0 means no limit) |
 
-Sessions marked **Kept signed in** use the **Sessions for users choosing Yes** limits. All other sessions use the **Regular sessions** limits. See [Closing the browser](#closing-the-browser) for when each applies, and [Duration units](/concepts/tokens/#duration-units) for how the admin console enters and reopens these durations. Deployments that need shorter limits can lower these values; for comparison, [NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b.html) suggests up to 30 days overall at AAL1 and up to 24 hours overall and 1 hour idle at AAL2 (Goiabada makes no assurance-level claim).
+Sessions marked **Kept signed in** use the **Sessions for users who choose to stay signed in on this browser** limits. All other sessions use the **Regular sessions** limits. See [Closing the browser](#closing-the-browser) for when each applies, and [Duration units](/concepts/tokens/#duration-units) for how the admin console enters and reopens these durations. Deployments that need shorter limits can lower these values; for comparison, [NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b.html) suggests up to 30 days overall at AAL1 and up to 24 hours overall and 1 hour idle at AAL2 (Goiabada makes no assurance-level claim).
 
 A session can be used only while all of these hold:
 
 | Check | Measured from | Set by |
 |---|---|---|
-| Idle timeout | The session's last activity | **Idle timeout** under **Regular sessions**, or under **Sessions for users choosing Yes** for a kept session |
-| Maximum lifetime | When the session started, so activity never extends it | **Maximum lifetime** under **Regular sessions**, or under **Sessions for users choosing Yes** for a kept session |
+| Idle timeout | The session's last activity | **Idle timeout** under **Regular sessions**, or under **Sessions for users who choose to stay signed in on this browser** for a kept session |
+| Maximum lifetime | When the session started, so activity never extends it | **Maximum lifetime** under **Regular sessions**, or under **Sessions for users who choose to stay signed in on this browser** for a kept session |
 | `max_age` | When the user last entered a credential, which is `auth_time`. When the user's two-factor authentication is removed, it's when they entered the password, as [ACR and AMR](/concepts/acr-and-amr/#a-session-thats-already-there) explains | The authorization request, when it has one |
 
 Each bound includes its last second: a session idle for exactly its idle timeout still counts, and so does a sign-in exactly `max_age` seconds ago, as [OpenID Connect Core 1.0 section 3.1.2.1](https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest) describes. Neither idle timeout can be longer than its maximum lifetime, and neither kept-signed-in lifetime can be shorter than its regular counterpart.

@@ -88,7 +88,7 @@ test("session timeouts are grouped by sign-in choice, saved with exact units, an
     await expectFieldRefusal(
       page,
       "keepSignedInIdleTimeoutAmount",
-      "In Sessions for users choosing Yes, the idle timeout can't be shorter than the Regular sessions idle timeout. Enter at least 2 hours.",
+      "In Sessions for users who choose to stay signed in on this browser, the idle timeout can't be shorter than the Regular sessions idle timeout. Enter at least 2 hours.",
     );
     await expect(page.getByRole("radio", { name: keepSignedInLabels.always, exact: true })).toBeChecked();
     await expect(inactiveBadge).toBeVisible();
