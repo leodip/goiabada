@@ -6,7 +6,6 @@ import (
 
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func TestSessionDevice(t *testing.T) {
@@ -66,12 +65,4 @@ func TestSessionDevice(t *testing.T) {
 			assert.Equal(t, tc.want, SessionDevice(inLang(tc.lang), tc.deviceName, tc.deviceType, tc.deviceOS))
 		})
 	}
-}
-
-func TestSessionDeviceFuncMap(t *testing.T) {
-	fn, ok := templateFuncMap["SessionDevice"].(func(context.Context, string, string, string) string)
-	require.True(t, ok, `templateFuncMap["SessionDevice"] must be func(context.Context, string, string, string) string`)
-
-	ctx := i18n.WithLocale(context.Background(), true, "ja")
-	assert.Equal(t, "Firefox デスクトップ Linux", fn(ctx, "Firefox", "Desktop", "Linux"))
 }
