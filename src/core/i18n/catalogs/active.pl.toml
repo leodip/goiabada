@@ -2700,7 +2700,7 @@
 "adminconsole.admin_settings.sessions.keep_signed_in_always" = "Zawsze"
 "adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "Pomija pytanie. Osoby bez uprawnień administratora otrzymują trwały plik cookie do zwykłego maksymalnego czasu trwania (z limitem 400 dni). Administratorzy logujący się hasłem nadal otrzymują sesyjny plik cookie przeglądarki."
 "adminconsole.admin_settings.sessions.keep_signed_in_ask" = "Pozwól wybrać każdemu użytkownikowi"
-"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "Pyta osoby bez uprawnień administratora po zalogowaniu hasłem, czy pozostać zalogowanym w tej przeglądarce. Tak prosi o trwały plik cookie do maksymalnego czasu trwania dla Tak (z limitem 400 dni); Nie używa sesyjnego pliku cookie przeglądarki. Administratorzy nie są pytani i otrzymują sesyjny plik cookie przeglądarki."
+"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "Po zalogowaniu hasłem osoby bez uprawnień administratora są pytane, czy pozostać zalogowanym w tej przeglądarce. Jeśli wybiorą pozostanie zalogowanym, serwer uwierzytelniania prosi o trwały plik cookie na okres do maksymalnego czasu trwania dla tych sesji (z limitem 400 dni). W przeciwnym razie otrzymują sesyjny plik cookie przeglądarki. Administratorzy nie są pytani i otrzymują sesyjny plik cookie przeglądarki."
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "Nigdy"
 "adminconsole.admin_settings.sessions.keep_signed_in_never_hint" = "Pomija pytanie. Każdy otrzymuje sesyjny plik cookie przeglądarki, który kończy się po jej zamknięciu."
 "adminconsole.admin_settings.sessions.section_limits" = "Limity czasu sesji"

@@ -2628,7 +2628,7 @@
 "adminconsole.admin_settings.sessions.keep_signed_in_always" = "Immer"
 "adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "Überspringt die Frage. Personen ohne Administratorrechte erhalten ein dauerhaftes Cookie bis zur regulären maximalen Dauer (begrenzt auf 400 Tage). Administratoren mit Passwortanmeldung erhalten weiterhin ein Browser-Sitzungs-Cookie."
 "adminconsole.admin_settings.sessions.keep_signed_in_ask" = "Jede Person entscheiden lassen"
-"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "Fragt Personen ohne Administratorrechte nach der Passwortanmeldung, ob sie in diesem Browser angemeldet bleiben möchten. Ja fordert ein dauerhaftes Cookie bis zur maximalen Dauer für Ja an (begrenzt auf 400 Tage); Nein verwendet ein Browser-Sitzungs-Cookie. Administratoren werden nicht gefragt und erhalten ein Browser-Sitzungs-Cookie."
+"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "Nach der Passwortanmeldung werden Personen ohne Administratorrechte gefragt, ob sie in diesem Browser angemeldet bleiben möchten. Wenn sie sich dafür entscheiden, angemeldet zu bleiben, fordert der Authentifizierungsserver ein dauerhaftes Cookie bis zur maximalen Dauer dieser Sitzungen an (begrenzt auf 400 Tage). Andernfalls erhalten sie ein Browser-Sitzungs-Cookie. Administratoren werden nicht gefragt und erhalten ein Browser-Sitzungs-Cookie."
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "Nie"
 "adminconsole.admin_settings.sessions.keep_signed_in_never_hint" = "Überspringt die Frage. Alle erhalten ein Browser-Sitzungs-Cookie, das beim Schließen des Browsers endet."
 "adminconsole.admin_settings.sessions.section_limits" = "Zeitlimits für Sitzungen"

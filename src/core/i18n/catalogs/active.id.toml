@@ -2606,7 +2606,7 @@
 "adminconsole.admin_settings.sessions.keep_signed_in_always" = "Selalu"
 "adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "Melewati pertanyaan. Pengguna non-administrator mendapat cookie persisten hingga masa berlaku maksimum reguler (dibatasi 400 hari). Administrator yang memasukkan kata sandi tetap mendapat cookie sesi browser."
 "adminconsole.admin_settings.sessions.keep_signed_in_ask" = "Biarkan setiap pengguna memilih"
-"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "Menanyakan pengguna non-administrator setelah masuk dengan kata sandi apakah ingin tetap masuk di browser ini. Ya meminta cookie persisten hingga masa berlaku maksimum Ya (dibatasi 400 hari); Tidak menggunakan cookie sesi browser. Administrator tidak ditanya dan mendapat cookie sesi browser."
+"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "Setelah masuk dengan kata sandi, pengguna non-administrator ditanya apakah ingin tetap masuk di browser ini. Jika mereka memilih tetap masuk, server autentikasi meminta cookie persisten hingga masa berlaku maksimum untuk sesi tersebut (dibatasi 400 hari). Jika tidak, mereka mendapat cookie sesi browser. Administrator tidak ditanya dan mendapat cookie sesi browser."
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "Tidak pernah"
 "adminconsole.admin_settings.sessions.keep_signed_in_never_hint" = "Melewati pertanyaan. Semua orang mendapat cookie sesi browser yang berakhir saat browser ditutup."
 "adminconsole.admin_settings.sessions.section_limits" = "Batas waktu sesi"

@@ -20,7 +20,7 @@ func TestCatalog_KeepMeSignedInIsTranslatedEverywhere(t *testing.T) {
 		"auth.keep_signed_in.yes":                                            "Yes",
 		"auth.keep_signed_in.no":                                             "No",
 		"auth.keep_signed_in.invalid_answer":                                 "We couldn't read your answer. Choose Yes or No to continue signing in.",
-		"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint":       "Asks non-administrators after password sign-in whether to stay signed in on this browser. Yes requests a persistent cookie up to the Yes maximum lifetime (capped at 400 days); No uses a browser-session cookie. Administrators aren't asked and get a browser-session cookie.",
+		"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint":       "After password sign-in, non-administrators are asked whether to stay signed in on this browser. If they choose to stay signed in, the auth server requests a persistent cookie for up to the maximum lifetime for those sessions (capped at 400 days). Otherwise they get a browser-session cookie. Administrators aren't asked and get a browser-session cookie.",
 		"adminconsole.admin_settings.sessions.group_regular":                 "Regular sessions",
 		"adminconsole.admin_settings.sessions.group_regular_who_conditional": "Under Always or Never, these limits apply to everyone. Under Let each user choose, they apply to users who choose not to stay signed in on this browser and to administrators who sign in with a password.",
 		"adminconsole.admin_settings.sessions.group_regular_who_ask":         "These limits apply to users who choose not to stay signed in on this browser and to administrators who sign in with a password.",

@@ -2639,7 +2639,7 @@
 "adminconsole.admin_settings.sessions.keep_signed_in_always" = "항상"
 "adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "질문을 건너뜁니다. 비관리자는 일반 최대 수명까지 영구 쿠키를 받습니다(최대 400일). 비밀번호로 로그인하는 관리자는 계속 브라우저 세션 쿠키를 받습니다."
 "adminconsole.admin_settings.sessions.keep_signed_in_ask" = "사용자별로 선택"
-"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "비밀번호 로그인 후 비관리자에게 이 브라우저에서 로그인을 유지할지 묻습니다. 예는 예 최대 수명까지 영구 쿠키를 요청하고(최대 400일) 아니요는 브라우저 세션 쿠키를 사용합니다. 관리자에게는 묻지 않으며 브라우저 세션 쿠키가 부여됩니다."
+"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "비밀번호 로그인 후 비관리자에게 이 브라우저에서 로그인 상태를 유지할지 묻습니다. 로그인 상태를 유지하기로 선택하면 인증 서버는 해당 세션의 최대 수명까지 영구 쿠키를 요청합니다(최대 400일). 그렇지 않으면 브라우저 세션 쿠키를 받습니다. 관리자에게는 묻지 않으며 브라우저 세션 쿠키를 받습니다."
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "안 함"
 "adminconsole.admin_settings.sessions.keep_signed_in_never_hint" = "질문을 건너뜁니다. 모든 사용자가 브라우저를 닫으면 종료되는 브라우저 세션 쿠키를 받습니다."
 "adminconsole.admin_settings.sessions.section_limits" = "세션 시간 제한"

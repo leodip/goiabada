@@ -2802,7 +2802,7 @@
 "adminconsole.admin_settings.sessions.keep_signed_in_always" = "دائمًا"
 "adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "يتخطى السؤال. يحصل غير المسؤولين على ملف تعريف ارتباط دائم حتى المدة القصوى للجلسات العادية (بحد أقصى 400 يوم). أما المسؤولون الذين يدخلون كلمة المرور فيحصلون على ملف تعريف ارتباط لجلسة المتصفح."
 "adminconsole.admin_settings.sessions.keep_signed_in_ask" = "ترك الخيار لكل مستخدم"
-"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "يسأل غير المسؤولين بعد تسجيل الدخول بكلمة المرور عما إذا كانوا يريدون البقاء مسجلي الدخول في هذا المتصفح. يطلب خيار نعم ملف تعريف ارتباط دائمًا حتى المدة القصوى لخيار نعم (بحد أقصى 400 يوم)؛ ويستخدم خيار لا ملف تعريف ارتباط لجلسة المتصفح. لا يسأل المسؤولون ويحصلون على ملف تعريف ارتباط لجلسة المتصفح."
+"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "بعد تسجيل الدخول بكلمة المرور، يسأل غير المسؤولين عما إذا كانوا يريدون البقاء مسجلي الدخول في هذا المتصفح. وإذا اختاروا البقاء مسجلي الدخول، يطلب خادم المصادقة ملف تعريف ارتباط دائمًا حتى المدة القصوى لتلك الجلسات (بحد أقصى 400 يوم). وبخلاف ذلك يحصلون على ملف تعريف ارتباط لجلسة المتصفح. لا يسأل المسؤولون ويحصلون على ملف تعريف ارتباط لجلسة المتصفح."
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "أبدًا"
 "adminconsole.admin_settings.sessions.keep_signed_in_never_hint" = "يتخطى السؤال. يحصل الجميع على ملف تعريف ارتباط لجلسة المتصفح ينتهي عند إغلاق المتصفح."
 "adminconsole.admin_settings.sessions.section_limits" = "الحدود الزمنية للجلسة"

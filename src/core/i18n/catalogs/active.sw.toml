@@ -2659,7 +2659,7 @@
 "adminconsole.admin_settings.sessions.keep_signed_in_always" = "Kila wakati"
 "adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "Huruka swali. Watumiaji wasio wasimamizi hupata kidakuzi cha kudumu hadi muda wa juu wa kawaida (kikomo cha siku 400). Wasimamizi wanaoingiza nenosiri bado hupata kidakuzi cha kipindi cha kivinjari."
 "adminconsole.admin_settings.sessions.keep_signed_in_ask" = "Mwache kila mtumiaji achague"
-"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "Huwauliza watumiaji wasio wasimamizi baada ya kuingia kwa nenosiri iwapo waendelee kuwa wameingia kwenye kivinjari hiki. Ndiyo huomba kidakuzi cha kudumu hadi muda wa juu wa Ndiyo (kikomo cha siku 400); Hapana hutumia kidakuzi cha kipindi cha kivinjari. Wasimamizi hawaulizwi na hupata kidakuzi cha kipindi cha kivinjari."
+"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "Baada ya kuingia kwa nenosiri, watumiaji wasio wasimamizi huulizwa iwapo waendelee kuwa wameingia kwenye kivinjari hiki. Wakichagua kuendelea kuwa wameingia, seva ya uthibitishaji huomba kidakuzi cha kudumu hadi muda wa juu wa matumizi wa vipindi hivyo (kikomo cha siku 400). Vinginevyo hupata kidakuzi cha kipindi cha kivinjari. Wasimamizi hawaulizwi na hupata kidakuzi cha kipindi cha kivinjari."
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "Kamwe"
 "adminconsole.admin_settings.sessions.keep_signed_in_never_hint" = "Huruka swali. Kila mtu hupata kidakuzi cha kipindi cha kivinjari kinachoisha kivinjari kinapofungwa."
 "adminconsole.admin_settings.sessions.section_limits" = "Vikomo vya muda wa kipindi"

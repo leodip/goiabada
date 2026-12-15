@@ -2676,7 +2676,7 @@
 "adminconsole.admin_settings.sessions.keep_signed_in_always" = "हमेशा"
 "adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "प्रश्न छोड़ देता है। गैर-एडमिन उपयोगकर्ताओं को सामान्य अधिकतम अवधि तक स्थायी कुकी मिलती है (अधिकतम 400 दिन)। पासवर्ड दर्ज करने वाले एडमिन को अब भी ब्राउज़र-सत्र कुकी मिलती है।"
 "adminconsole.admin_settings.sessions.keep_signed_in_ask" = "हर उपयोगकर्ता को चुनने दें"
-"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "पासवर्ड से लॉग इन करने के बाद गैर-एडमिन उपयोगकर्ताओं से पूछता है कि क्या वे इस ब्राउज़र पर लॉग इन रहना चाहते हैं। हां चुनने पर हां की अधिकतम अवधि तक स्थायी कुकी का अनुरोध होता है (अधिकतम 400 दिन); नहीं चुनने पर ब्राउज़र-सत्र कुकी उपयोग होती है। एडमिन से नहीं पूछा जाता और उन्हें ब्राउज़र-सत्र कुकी मिलती है।"
+"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "पासवर्ड से लॉग इन करने के बाद गैर-एडमिन उपयोगकर्ताओं से पूछा जाता है कि क्या वे इस ब्राउज़र में लॉग इन रहना चाहते हैं। यदि वे लॉग इन रहने का विकल्प चुनते हैं, तो ऑथेंटिकेशन सर्वर उन सत्रों की अधिकतम अवधि तक स्थायी कुकी का अनुरोध करता है (अधिकतम 400 दिन)। अन्यथा उन्हें ब्राउज़र-सत्र कुकी मिलती है। एडमिन से नहीं पूछा जाता और उन्हें ब्राउज़र-सत्र कुकी मिलती है।"
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "कभी नहीं"
 "adminconsole.admin_settings.sessions.keep_signed_in_never_hint" = "प्रश्न छोड़ देता है। सभी को ब्राउज़र-सत्र कुकी मिलती है जो ब्राउज़र बंद होने पर समाप्त हो जाती है।"
 "adminconsole.admin_settings.sessions.section_limits" = "सत्र समय सीमाएं"

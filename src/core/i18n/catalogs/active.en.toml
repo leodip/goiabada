@@ -2633,7 +2633,7 @@
 "adminconsole.admin_settings.sessions.keep_signed_in_always" = "Always"
 "adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "Skips the question. Non-administrators get a persistent cookie up to the regular maximum lifetime (capped at 400 days). Administrators entering a password still get a browser-session cookie."
 "adminconsole.admin_settings.sessions.keep_signed_in_ask" = "Let each user choose"
-"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "Asks non-administrators after password sign-in whether to stay signed in on this browser. Yes requests a persistent cookie up to the Yes maximum lifetime (capped at 400 days); No uses a browser-session cookie. Administrators aren't asked and get a browser-session cookie."
+"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "After password sign-in, non-administrators are asked whether to stay signed in on this browser. If they choose to stay signed in, the auth server requests a persistent cookie for up to the maximum lifetime for those sessions (capped at 400 days). Otherwise they get a browser-session cookie. Administrators aren't asked and get a browser-session cookie."
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "Never"
 "adminconsole.admin_settings.sessions.keep_signed_in_never_hint" = "Skips the question. Everyone gets a browser-session cookie that ends when the browser closes."
 "adminconsole.admin_settings.sessions.section_limits" = "Session time limits"

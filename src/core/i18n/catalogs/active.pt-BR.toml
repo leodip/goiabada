@@ -2566,7 +2566,7 @@
 "adminconsole.admin_settings.sessions.keep_signed_in_always" = "Sempre"
 "adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "Pula a pergunta. Quem não é administrador recebe um cookie persistente até a duração máxima comum (limitado a 400 dias). Administradores que digitam a senha continuam recebendo um cookie de sessão do navegador."
 "adminconsole.admin_settings.sessions.keep_signed_in_ask" = "Deixar cada usuário escolher"
-"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "Pergunta a quem não é administrador, após entrar com senha, se deseja continuar conectado neste navegador. Sim solicita um cookie persistente até a duração máxima de Sim (limitado a 400 dias); Não usa um cookie de sessão do navegador. Administradores não recebem a pergunta e ganham um cookie de sessão do navegador."
+"adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" = "Após entrar com senha, quem não é administrador recebe a pergunta se deseja continuar conectado neste navegador. Se escolher continuar conectado, o servidor de autenticação solicita um cookie persistente de até a duração máxima dessas sessões (limitado a 400 dias). Caso contrário, recebe um cookie de sessão do navegador. Administradores não recebem a pergunta e ganham um cookie de sessão do navegador."
 "adminconsole.admin_settings.sessions.keep_signed_in_never" = "Nunca"
 "adminconsole.admin_settings.sessions.keep_signed_in_never_hint" = "Pula a pergunta. Todos recebem um cookie de sessão do navegador que termina ao fechá-lo."
 "adminconsole.admin_settings.sessions.section_limits" = "Limites de tempo de sessão"
