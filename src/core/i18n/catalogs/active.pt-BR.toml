@@ -2890,6 +2890,7 @@
 "handler.role.reach_changed" = "Quem esta função alcança mudou depois de ser carregada. Nada foi salvo: revise quem ela alcança e tente novamente."
 "handler.role.identifier_changed" = "O identificador desta função mudou depois de ser carregada. Nada foi salvo: leia a função novamente, revise e tente novamente."
 "handler.role.description_changed" = "A descrição desta função mudou depois de ser carregada. Nada foi salvo: leia a função novamente, revise e tente novamente."
+"handler.role.token_settings_changed" = "As configurações de tokens desta função mudaram depois de serem carregadas. Nada foi salvo: leia a função novamente, revise e tente novamente."
 "handler.role.visibility_changed" = "A visibilidade de clientes desta função mudou depois de ser carregada. Nada foi salvo: leia a função novamente, revise e tente novamente."
 "handler.role_user.already_holds" = "O usuário já possui esta função."
 "handler.role_user.not_holder" = "O usuário não possui esta função."

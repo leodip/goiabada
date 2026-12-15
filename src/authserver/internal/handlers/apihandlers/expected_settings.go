@@ -105,6 +105,25 @@ func decodeStrictJSONBody(r *http.Request, dst any) (*strictJSONObject, error) {
 	return obj, nil
 }
 
+func (o *strictJSONObject) rawKeyMap() map[string]json.RawMessage {
+	keys := make(map[string]json.RawMessage, len(o.fields))
+	for _, f := range o.fields {
+		keys[f.key] = f.raw
+	}
+	return keys
+}
+
+func parseStrictJSONBool(raw json.RawMessage) (bool, bool) {
+	switch string(bytes.TrimSpace(raw)) {
+	case "true":
+		return true, true
+	case "false":
+		return false, true
+	default:
+		return false, false
+	}
+}
+
 func (o *strictJSONObject) lookupKey(exactName, displayPath, pointer string) (json.RawMessage, bool, *expectedFieldError) {
 	var matched json.RawMessage
 	exactCount := 0
@@ -212,17 +231,14 @@ func (e *expectedSettingsObject) requireBool(name string) (bool, *expectedFieldE
 			message:      fmt.Sprintf("%s is required and must be a boolean.", displayPath),
 		}
 	}
-	switch string(bytes.TrimSpace(raw)) {
-	case "true":
-		return true, nil
-	case "false":
-		return false, nil
-	default:
+	value, ok := parseStrictJSONBool(raw)
+	if !ok {
 		return false, &expectedFieldError{
 			fieldPointer: pointer,
 			message:      fmt.Sprintf("%s must be a boolean.", displayPath),
 		}
 	}
+	return value, nil
 }
 
 func (e *expectedSettingsObject) rejectUnknownKeys(allowed map[string]struct{}) *expectedFieldError {
@@ -417,5 +433,85 @@ func parseExpectedClientSettings(root *strictJSONObject) (api.ExpectedClientSett
 		AllowRememberedBrowser:   allowRememberedBrowser,
 		IsPublic:                 isPublic,
 		AuthorizationCodeEnabled: authorizationCodeEnabled,
+	}, nil
+}
+
+type roleTokenSwitchUpdates struct {
+	replaceID      bool
+	desiredID      bool
+	expectedID     bool
+	replaceAccess  bool
+	desiredAccess  bool
+	expectedAccess bool
+}
+
+func parseRoleTokenSwitchPair(
+	root *strictJSONObject,
+	desiredName, expectedName string,
+) (replace, desired, expected bool, fieldErr *expectedFieldError) {
+	desiredPointer := jsonPointer(desiredName)
+	desiredRaw, hasDesired, fieldErr := root.lookupKey(desiredName, desiredName, desiredPointer)
+	if fieldErr != nil {
+		return false, false, false, fieldErr
+	}
+	expectedPointer := jsonPointer(expectedName)
+	expectedRaw, hasExpected, fieldErr := root.lookupKey(expectedName, expectedName, expectedPointer)
+	if fieldErr != nil {
+		return false, false, false, fieldErr
+	}
+	if !hasDesired && !hasExpected {
+		return false, false, false, nil
+	}
+	if hasDesired {
+		var ok bool
+		desired, ok = parseStrictJSONBool(desiredRaw)
+		if !ok {
+			return false, false, false, &expectedFieldError{
+				fieldPointer: desiredPointer,
+				message:      fmt.Sprintf("%s must be a boolean.", desiredName),
+			}
+		}
+	}
+	if hasExpected {
+		var ok bool
+		expected, ok = parseStrictJSONBool(expectedRaw)
+		if !ok {
+			return false, false, false, &expectedFieldError{
+				fieldPointer: expectedPointer,
+				message:      fmt.Sprintf("%s must be a boolean.", expectedName),
+			}
+		}
+	}
+	if !hasDesired {
+		return false, false, false, &expectedFieldError{
+			fieldPointer: desiredPointer,
+			message:      fmt.Sprintf("%s is required when %s is provided and must be a boolean.", desiredName, expectedName),
+		}
+	}
+	if !hasExpected {
+		return false, false, false, &expectedFieldError{
+			fieldPointer: expectedPointer,
+			message:      fmt.Sprintf("%s is required when updating %s and must be a boolean.", expectedName, desiredName),
+		}
+	}
+	return true, desired, expected, nil
+}
+
+func parseRoleTokenSwitchUpdates(root *strictJSONObject) (roleTokenSwitchUpdates, *expectedFieldError) {
+	replaceID, desiredID, expectedID, fieldErr := parseRoleTokenSwitchPair(root, "includeInIdToken", "expectedIncludeInIdToken")
+	if fieldErr != nil {
+		return roleTokenSwitchUpdates{}, fieldErr
+	}
+	replaceAccess, desiredAccess, expectedAccess, fieldErr := parseRoleTokenSwitchPair(root, "includeInAccessToken", "expectedIncludeInAccessToken")
+	if fieldErr != nil {
+		return roleTokenSwitchUpdates{}, fieldErr
+	}
+	return roleTokenSwitchUpdates{
+		replaceID:      replaceID,
+		desiredID:      desiredID,
+		expectedID:     expectedID,
+		replaceAccess:  replaceAccess,
+		desiredAccess:  desiredAccess,
+		expectedAccess: expectedAccess,
 	}, nil
 }

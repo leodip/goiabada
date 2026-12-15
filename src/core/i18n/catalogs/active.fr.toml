@@ -2979,6 +2979,7 @@
 "handler.role.reach_changed" = "Les comptes concernés par ce rôle ont changé depuis son chargement. Rien n’a été enregistré : vérifiez qui est concerné et réessayez."
 "handler.role.identifier_changed" = "L’identifiant de ce rôle a changé depuis son chargement. Rien n’a été enregistré : relisez le rôle, vérifiez-le et réessayez."
 "handler.role.description_changed" = "La description de ce rôle a changé depuis son chargement. Rien n’a été enregistré : relisez le rôle, vérifiez-le et réessayez."
+"handler.role.token_settings_changed" = "Les paramètres de tokens de ce rôle ont changé depuis leur chargement. Rien n’a été enregistré : relisez le rôle, vérifiez-le et réessayez."
 "handler.role.visibility_changed" = "La visibilité de ce rôle pour les clients a changé depuis son chargement. Rien n’a été enregistré : relisez le rôle, vérifiez-le et réessayez."
 "handler.role_user.already_holds" = "L’utilisateur possède déjà ce rôle."
 "handler.role_user.not_holder" = "L’utilisateur ne possède pas ce rôle."

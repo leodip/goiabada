@@ -42,6 +42,11 @@ var errRoleIdentifierChanged = errors.New("role identifier changed")
 // description read under the administrators' lock differs from expectedDescription (#1151).
 var errRoleDescriptionChanged = errors.New("role description changed")
 
+// errRoleTokenSettingsChanged is returned from UpdateRole's transaction when a supplied role token
+// switch's stored value read under the administrators' lock differs from expectedIncludeInIdToken
+// or expectedIncludeInAccessToken (#1202 decisions 5 and 6).
+var errRoleTokenSettingsChanged = errors.New("role token settings changed")
+
 // errRoleVisibilityChanged is returned from UpdateRole's transaction when the role's stored
 // visibility mode or visible-client set read under the administrators' lock differs from the
 // caller's expectedVisibleToAllClients or expectedClientIds (#1151).
@@ -254,10 +259,6 @@ func parseRoleDescriptionUpdate(
 func parseRoleDisclosureUpdate(w http.ResponseWriter, req *api.UpdateRoleRequest, keys map[string]json.RawMessage) (
 	replaceVisibility, visibleToAll, expectedVisibleToAll bool, wantedClientIDs, expectedClientIDs []int64, ok bool,
 ) {
-	if !validateRoleTokenSwitchKeys(w, req.IncludeInIDToken, req.IncludeInAccessToken, keys) {
-		return false, false, false, nil, nil, false
-	}
-
 	hasVisible := hasJSONKey(keys, "visibleToAllClients")
 	rawClientIDs, hasClientIDs := getJSONKey(keys, "clientIds")
 	hasExpectedVisible := hasJSONKey(keys, "expectedVisibleToAllClients")
@@ -706,12 +707,21 @@ func HandleRoleUpdatePut(
 			return
 		}
 
-		var updateReq api.UpdateRoleRequest
-		keys, decodeErr := decodeJSONBodyWithKeys(r, &updateReq)
+		// Shadow the token-switch expectation fields with json.RawMessage so wrong-typed,
+		// duplicate, or ambiguously cased expectation keys surface as 400 VALIDATION_ERROR with
+		// error_field rather than INVALID_REQUEST_BODY (#1202 decision 6).
+		var rawReq struct {
+			api.UpdateRoleRequest
+			ExpectedIncludeInIDToken     json.RawMessage `json:"expectedIncludeInIdToken"`
+			ExpectedIncludeInAccessToken json.RawMessage `json:"expectedIncludeInAccessToken"`
+		}
+		rootObj, decodeErr := decodeStrictJSONBody(r, &rawReq)
 		if decodeErr != nil {
 			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
 			return
 		}
+		updateReq := rawReq.UpdateRoleRequest
+		keys := rootObj.rawKeyMap()
 
 		if !validateRoleIdentifierField(w, r, identifierValidator, updateReq.RoleIdentifier) {
 			return
@@ -723,6 +733,12 @@ func HandleRoleUpdatePut(
 
 		replaceDescription, desiredDescription, expectedDescription, ok := parseRoleDescriptionUpdate(w, r, &updateReq, keys)
 		if !ok {
+			return
+		}
+
+		tokenSwitches, fieldErr := parseRoleTokenSwitchUpdates(rootObj)
+		if fieldErr != nil {
+			writeExpectedFieldError(w, fieldErr)
 			return
 		}
 
@@ -766,12 +782,19 @@ func HandleRoleUpdatePut(
 			}
 
 			// Compare expected originals under the administrators' lock after rechecking
-			// authority and before looking up name availability (#1151 decisions 1, 2, 3 and 5).
+			// authority and before looking up name availability (#1151 decisions 1, 2, 3 and 5,
+			// #1202 decisions 5 and 6).
 			if current.RoleIdentifier != updateReq.ExpectedRoleIdentifier {
 				return errRoleIdentifierChanged
 			}
 			if replaceDescription && current.Description != expectedDescription {
 				return errRoleDescriptionChanged
+			}
+			if tokenSwitches.replaceID && current.IncludeInIDToken != tokenSwitches.expectedID {
+				return errRoleTokenSettingsChanged
+			}
+			if tokenSwitches.replaceAccess && current.IncludeInAccessToken != tokenSwitches.expectedAccess {
+				return errRoleTokenSettingsChanged
 			}
 
 			var insertIDs []int64
@@ -806,11 +829,11 @@ func HandleRoleUpdatePut(
 			if replaceDescription {
 				current.Description = resolveUpdatedDescription(current.Description, desiredDescription)
 			}
-			if updateReq.IncludeInIDToken != nil {
-				current.IncludeInIDToken = *updateReq.IncludeInIDToken
+			if tokenSwitches.replaceID {
+				current.IncludeInIDToken = tokenSwitches.desiredID
 			}
-			if updateReq.IncludeInAccessToken != nil {
-				current.IncludeInAccessToken = *updateReq.IncludeInAccessToken
+			if tokenSwitches.replaceAccess {
+				current.IncludeInAccessToken = tokenSwitches.desiredAccess
 			}
 			if updateErr := database.UpdateRole(r.Context(), tx, current); updateErr != nil {
 				if errors.Is(updateErr, data.ErrUniqueViolation) {
@@ -862,6 +885,10 @@ func HandleRoleUpdatePut(
 		}
 		if errors.Is(err, errRoleDescriptionChanged) {
 			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.RoleDescriptionChanged, nil), "CONCURRENT_UPDATE", http.StatusConflict)
+			return
+		}
+		if errors.Is(err, errRoleTokenSettingsChanged) {
+			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.RoleTokenSettingsChanged, nil), "CONCURRENT_UPDATE", http.StatusConflict)
 			return
 		}
 		if errors.Is(err, errRoleVisibilityChanged) {

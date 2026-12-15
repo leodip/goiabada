@@ -3,7 +3,6 @@ package adminrolehandlers
 import (
 	"context"
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -11,7 +10,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
@@ -351,11 +349,17 @@ func HandleDetailsPost(
 			return
 		}
 
+		pagePath := fmt.Sprintf("/admin/roles/%v/details", id)
+
 		// The role as stored, used for the page title, header, local stale-edit checks and
 		// conflict recovery; ordinary validation refusals keep what was typed together with its
 		// original expectations and rename baseline.
 		roleResp, err := apiClient.GetRole(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, pagePath)
+				return
+			}
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
@@ -378,6 +382,10 @@ func HandleDetailsPost(
 		redraw := func(resp *api.GetRoleResponse, form roleDetailsForm, message, errorField string) {
 			clientChoices, lookupErr := loadVisibleClientChoices(r.Context(), apiClient, jwtInfo, resp.CallerCan.Change, form)
 			if lookupErr != nil {
+				if render.IsStepUpRequired(lookupErr) {
+					render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, pagePath)
+					return
+				}
 				render.HandleAPIError(httpHelper, w, r, lookupErr)
 				return
 			}
@@ -404,6 +412,15 @@ func HandleDetailsPost(
 			redraw(roleResp, storedForm, i18n.T(r.Context(), "adminconsole.admin_roles.details.error_stale_form"), "")
 			return
 		}
+		expectedIncludeInAccessToken, expectedAccessOK := parsePostedBoolStrict(r.PostForm["expectedIncludeInAccessToken"])
+		expectedIncludeInIDToken, expectedIDOK := parsePostedBoolStrict(r.PostForm["expectedIncludeInIdToken"])
+		if !expectedAccessOK || !expectedIDOK {
+			// Refuse missing, repeated, query-only or malformed token-switch baselines locally
+			// without calling UpdateRole, discarding any draft and showing the current stored
+			// state for review (#1202 decision 7).
+			redraw(roleResp, storedForm, i18n.T(r.Context(), "adminconsole.admin_roles.details.error_stale_form"), "")
+			return
+		}
 		rawDescription := descValues[0]
 		draftDescription := render.NormalizeDescriptionLineEndings(rawDescription)
 		description, descriptionChanged := render.ResolveSubmittedDescription(expectedDescription, rawDescription)
@@ -416,8 +433,6 @@ func HandleDetailsPost(
 
 		visibleToAll, visibilityValid := parsePostedVisibilityStrict(r.PostForm["visibility"])
 		expectedVisibleToAll, expectedVisibilityOK := parsePostedVisibilityStrict(r.PostForm["expectedVisibility"])
-		expectedIncludeInAccessToken, expectedAccessOK := parsePostedBoolStrict(r.PostForm["expectedIncludeInAccessToken"])
-		expectedIncludeInIDToken, expectedIDOK := parsePostedBoolStrict(r.PostForm["expectedIncludeInIdToken"])
 		expectedClientIDs, expectedClientIDsOK := parsePostedClientIDsStrict(r.PostForm["expectedClientId"])
 		if expectedVisibilityOK && expectedVisibleToAll && len(expectedClientIDs) > 0 {
 			expectedClientIDsOK = false
@@ -431,7 +446,7 @@ func HandleDetailsPost(
 			selectedClientIDs = []int64{}
 		}
 
-		if !visibilityValid || !expectedVisibilityOK || !expectedClientIDsOK || !expectedAccessOK || !expectedIDOK || !selectedOK {
+		if !visibilityValid || !expectedVisibilityOK || !expectedClientIDsOK || !selectedOK {
 			// Refuse missing or malformed visibility/expectation fields locally without calling
 			// UpdateRole, redrawing the stored visibility and its matching expectation together so
 			// malformed input can never widen a restricted role's visibility.
@@ -448,14 +463,6 @@ func HandleDetailsPost(
 				expectedIncludeInIDToken:     expectedIncludeInIDToken,
 				expectedVisibleToAllClients:  storedForm.expectedVisibleToAllClients,
 				expectedClientIDs:            storedForm.expectedClientIDs,
-			}
-			if !expectedAccessOK {
-				safeForm.includeInAccessToken = storedForm.includeInAccessToken
-				safeForm.expectedIncludeInAccessToken = storedForm.expectedIncludeInAccessToken
-			}
-			if !expectedIDOK {
-				safeForm.includeInIDToken = storedForm.includeInIDToken
-				safeForm.expectedIncludeInIDToken = storedForm.expectedIncludeInIDToken
 			}
 			redraw(roleResp, safeForm, i18n.T(r.Context(), "adminconsole.admin_roles.details.error_invalid_visibility"), "")
 			return
@@ -503,9 +510,11 @@ func HandleDetailsPost(
 		}
 		if idSwitchChanged {
 			updateReq.IncludeInIDToken = &includeInIDToken
+			updateReq.ExpectedIncludeInIDToken = &expectedIncludeInIDToken
 		}
 		if accessSwitchChanged {
 			updateReq.IncludeInAccessToken = &includeInAccessToken
+			updateReq.ExpectedIncludeInAccessToken = &expectedIncludeInAccessToken
 		}
 		if visibilityChanged {
 			clientIDs := []int64{}
@@ -518,8 +527,6 @@ func HandleDetailsPost(
 			updateReq.ExpectedClientIDs = &expectedClientIDs
 		}
 
-		pagePath := fmt.Sprintf("/admin/roles/%v/details", id)
-
 		_, err = apiClient.UpdateRole(r.Context(), jwtInfo.TokenResponse.AccessToken, id, updateReq)
 		if err != nil {
 			if render.IsStepUpRequired(err) {
@@ -527,12 +534,15 @@ func HandleDetailsPost(
 				return
 			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
-				var apiErr *apiclient.APIError
-				if errors.As(err, &apiErr) && apiErr.StatusCode == http.StatusConflict && apiErr.Code == "CONCURRENT_UPDATE" {
+				if render.IsConcurrentUpdate(err) {
 					// Reload fresh stored state after a concurrent-update conflict so the
 					// administrator reviews the current settings and edit permissions before saving again.
 					freshResp, reloadErr := apiClient.GetRole(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 					if reloadErr != nil {
+						if render.IsStepUpRequired(reloadErr) {
+							render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, pagePath)
+							return
+						}
 						render.HandleAPIError(httpHelper, w, r, reloadErr)
 						return
 					}

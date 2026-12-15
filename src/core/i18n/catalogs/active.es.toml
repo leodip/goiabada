@@ -2978,6 +2978,7 @@
 "handler.role.reach_changed" = "A quiénes alcanza este rol cambió después de cargarlo. No se guardó nada: revisa a quiénes alcanza e inténtalo de nuevo."
 "handler.role.identifier_changed" = "El identificador de este rol cambió después de cargarlo. No se guardó nada: vuelve a leer el rol, revísalo e inténtalo de nuevo."
 "handler.role.description_changed" = "La descripción de este rol cambió después de cargarlo. No se guardó nada: vuelve a leer el rol, revísalo e inténtalo de nuevo."
+"handler.role.token_settings_changed" = "La configuración de tokens de este rol cambió después de cargarla. No se guardó nada: vuelve a leer el rol, revísalo e inténtalo de nuevo."
 "handler.role.visibility_changed" = "La visibilidad de clientes de este rol cambió después de cargarlo. No se guardó nada: vuelve a leer el rol, revísalo e inténtalo de nuevo."
 "handler.role_user.already_holds" = "El usuario ya tiene este rol."
 "handler.role_user.not_holder" = "El usuario no tiene este rol."

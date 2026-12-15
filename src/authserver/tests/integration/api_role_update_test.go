@@ -64,16 +64,18 @@ func TestAPIRoleUpdate_TwoEditorsPreventStaleRenameAndRetryAfterReview(t *testin
 	// the old name while the other originals are still valid.
 	nameB := "role-b-" + strings.ToLower(fake.LetterN(8))
 	status, body, _ = roleAPICall(t, accessToken, http.MethodPut, rolePath, map[string]any{
-		"roleIdentifier":              nameB,
-		"expectedRoleIdentifier":      oldName,
-		"description":                 "Competing description",
-		"expectedDescription":         initialB["description"],
-		"includeInIdToken":            false,
-		"includeInAccessToken":        false,
-		"visibleToAllClients":         false,
-		"clientIds":                   []int64{client.ID},
-		"expectedVisibleToAllClients": true,
-		"expectedClientIds":           []int64{},
+		"roleIdentifier":               nameB,
+		"expectedRoleIdentifier":       oldName,
+		"description":                  "Competing description",
+		"expectedDescription":          initialB["description"],
+		"includeInIdToken":             false,
+		"expectedIncludeInIdToken":     true,
+		"includeInAccessToken":         false,
+		"expectedIncludeInAccessToken": true,
+		"visibleToAllClients":          false,
+		"clientIds":                    []int64{client.ID},
+		"expectedVisibleToAllClients":  true,
+		"expectedClientIds":            []int64{},
 	})
 	require.Equal(t, http.StatusConflict, status, "%v", body)
 	assert.Equal(t, "CONCURRENT_UPDATE", body["error_code"])
@@ -90,17 +92,37 @@ func TestAPIRoleUpdate_TwoEditorsPreventStaleRenameAndRetryAfterReview(t *testin
 	assert.Equal(t, true, afterConflict["visibleToAllClients"])
 	assert.Equal(t, []any{}, afterConflict["clientIds"])
 
+	// Legacy/unpaired switch requests return 400 VALIDATION_ERROR naming the missing field.
+	status, body, _ = roleAPICall(t, accessToken, http.MethodPut, rolePath, map[string]any{
+		"roleIdentifier":         nameA,
+		"expectedRoleIdentifier": nameA,
+		"includeInAccessToken":   false,
+	})
+	require.Equal(t, http.StatusBadRequest, status, "%v", body)
+	assert.Equal(t, "VALIDATION_ERROR", body["error_code"])
+	assert.Equal(t, "/expectedIncludeInAccessToken", body["error_field"])
+
+	status, body, _ = roleAPICall(t, accessToken, http.MethodPut, rolePath, map[string]any{
+		"roleIdentifier":           nameA,
+		"expectedRoleIdentifier":   nameA,
+		"expectedIncludeInIdToken": true,
+	})
+	require.Equal(t, http.StatusBadRequest, status, "%v", body)
+	assert.Equal(t, "VALIDATION_ERROR", body["error_code"])
+	assert.Equal(t, "/includeInIdToken", body["error_field"])
+
 	// Editor B reviews the refreshed role and retries an intentional edit with the current originals.
 	status, body, _ = roleAPICall(t, accessToken, http.MethodPut, rolePath, map[string]any{
-		"roleIdentifier":              nameA,
-		"expectedRoleIdentifier":      nameA,
-		"description":                 "Reviewed description",
-		"expectedDescription":         afterConflict["description"],
-		"includeInAccessToken":        false,
-		"visibleToAllClients":         false,
-		"clientIds":                   []int64{client.ID},
-		"expectedVisibleToAllClients": true,
-		"expectedClientIds":           []int64{},
+		"roleIdentifier":               nameA,
+		"expectedRoleIdentifier":       nameA,
+		"description":                  "Reviewed description",
+		"expectedDescription":          afterConflict["description"],
+		"includeInAccessToken":         false,
+		"expectedIncludeInAccessToken": true,
+		"visibleToAllClients":          false,
+		"clientIds":                    []int64{client.ID},
+		"expectedVisibleToAllClients":  true,
+		"expectedClientIds":            []int64{},
 	})
 	require.Equal(t, http.StatusOK, status, "%v", body)
 
@@ -114,4 +136,70 @@ func TestAPIRoleUpdate_TwoEditorsPreventStaleRenameAndRetryAfterReview(t *testin
 	assert.Equal(t, false, finalRole["includeInAccessToken"])
 	assert.Equal(t, false, finalRole["visibleToAllClients"])
 	assert.Equal(t, ids(client.ID), finalRole["clientIds"])
+
+	// Stale expectedIncludeInAccessToken returns 409 CONCURRENT_UPDATE without modifying fields or updatedAt.
+	updatedAtBeforeConflict := finalRole["updatedAt"]
+	status, body, _ = roleAPICall(t, accessToken, http.MethodPut, rolePath, map[string]any{
+		"roleIdentifier":               nameA,
+		"expectedRoleIdentifier":       nameA,
+		"description":                  "Should not save",
+		"expectedDescription":          "Reviewed description",
+		"includeInAccessToken":         false,
+		"expectedIncludeInAccessToken": true,
+	})
+	require.Equal(t, http.StatusConflict, status, "%v", body)
+	assert.Equal(t, "CONCURRENT_UPDATE", body["error_code"])
+	assert.Equal(t, "This role's token settings changed after they were loaded. Nothing was saved: read the role again, review it and try again.", body["error_description"])
+
+	// Stale expectedIncludeInIdToken also returns 409 CONCURRENT_UPDATE after Editor A turns it off.
+	status, body, _ = roleAPICall(t, accessToken, http.MethodPut, rolePath, map[string]any{
+		"roleIdentifier":           nameA,
+		"expectedRoleIdentifier":   nameA,
+		"includeInIdToken":         false,
+		"expectedIncludeInIdToken": true,
+	})
+	require.Equal(t, http.StatusOK, status, "%v", body)
+	updatedAtAfterIDOff := body["role"].(map[string]any)["updatedAt"]
+
+	status, body, _ = roleAPICall(t, accessToken, http.MethodPut, rolePath, map[string]any{
+		"roleIdentifier":           nameA,
+		"expectedRoleIdentifier":   nameA,
+		"includeInIdToken":         false,
+		"expectedIncludeInIdToken": true,
+	})
+	require.Equal(t, http.StatusConflict, status, "%v", body)
+	assert.Equal(t, "CONCURRENT_UPDATE", body["error_code"])
+	assert.Equal(t, "This role's token settings changed after they were loaded. Nothing was saved: read the role again, review it and try again.", body["error_description"])
+
+	// Verify nothing changed on the refused request (including updatedAt) and omitted switches
+	// preserve concurrent switch values when updating description.
+	status, checkRead, _ := roleAPICall(t, accessToken, http.MethodGet, rolePath, nil)
+	require.Equal(t, http.StatusOK, status, "%v", checkRead)
+	checkRole := checkRead["role"].(map[string]any)
+	assert.Equal(t, "Reviewed description", checkRole["description"])
+	assert.Equal(t, false, checkRole["includeInIdToken"])
+	assert.Equal(t, false, checkRole["includeInAccessToken"])
+	assert.Equal(t, updatedAtAfterIDOff, checkRole["updatedAt"])
+	_ = updatedAtBeforeConflict
+
+	// Updating only description (omitting both switch pairs) preserves both false switches;
+	// line-ending-only description mismatch still returns 409 CONCURRENT_UPDATE.
+	status, body, _ = roleAPICall(t, accessToken, http.MethodPut, rolePath, map[string]any{
+		"roleIdentifier":         nameA,
+		"expectedRoleIdentifier": nameA,
+		"description":            "Line 1\nLine 2",
+		"expectedDescription":    "Reviewed description",
+	})
+	require.Equal(t, http.StatusOK, status, "%v", body)
+	assert.Equal(t, false, body["role"].(map[string]any)["includeInIdToken"])
+	assert.Equal(t, false, body["role"].(map[string]any)["includeInAccessToken"])
+
+	status, body, _ = roleAPICall(t, accessToken, http.MethodPut, rolePath, map[string]any{
+		"roleIdentifier":         nameA,
+		"expectedRoleIdentifier": nameA,
+		"description":            "Should fail on CRLF vs LF",
+		"expectedDescription":    "Line 1\r\nLine 2",
+	})
+	require.Equal(t, http.StatusConflict, status, "%v", body)
+	assert.Equal(t, "CONCURRENT_UPDATE", body["error_code"])
 }

@@ -9,19 +9,22 @@ import {
   expectFieldRefusal,
   giveRoleToGroup,
   giveRoleToUser,
+  grantClientPermission,
   grantGroupPermission,
   grantUserPermission,
   groupUrl,
+  readClientSecret,
   resourceUrl,
   roleIdFrom,
   roleUrl,
   rowWithCell,
+  saveAndExpectSaved,
   userUrl,
 } from "../../../lib/admin-console";
 import { signInToConsole } from "../../../lib/console-user";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
-import { passwordToken, userinfo, userTokens } from "../../../lib/oauth";
+import { clientCredentialsToken, passwordToken, userinfo, userTokens } from "../../../lib/oauth";
 import { passwordGrantClient } from "../../../lib/test-clients";
 import { uniqueIdentifier } from "../../../lib/unique";
 
@@ -532,4 +535,320 @@ test("effective permissions and Everyone with permission trace every route for a
   await expect(syncHolderRow).toHaveCount(1);
   await expect(syncHolderRow).toContainText(orderManager.identifier);
   await expect(syncHolderRow).toContainText(fulfilment.identifier);
+});
+
+const roleDetailsSaved = "Details saved.";
+const roleTokenSettingsChanged =
+  "This role's token settings changed after they were loaded. Nothing was saved: read the role again, review it and try again.";
+const staleRoleForm =
+  "This page is out of date or incomplete. Nothing was saved: review the current details and reapply your changes.";
+
+test("Role Details preserves exact line endings, rejects stale token switch saves and tampered baselines, and reloads fresh values", async ({
+  page,
+  context,
+  request,
+  clients,
+}) => {
+  const caller = await clients.create({ authorizationCode: false, clientCredentials: true });
+  await grantClientPermission(page, caller.id, "authserver", "manage");
+  const tokenResp = await clientCredentialsToken(
+    request,
+    caller.identifier,
+    await readClientSecret(page, caller.id),
+    "authserver:manage",
+  );
+  expect(tokenResp.status).toBe(200);
+  const token = String(tokenResp.body.access_token);
+  const authHeaders = { Authorization: `Bearer ${token}` };
+
+  const createdIds: number[] = [];
+  const createRoleViaAPI = async (payload: {
+    roleIdentifier: string;
+    description: string;
+    includeInIdToken: boolean;
+    includeInAccessToken: boolean;
+  }): Promise<number> => {
+    const resp = await request.post(`${env.authUrl}/api/v1/admin/roles`, {
+      headers: authHeaders,
+      data: payload,
+      failOnStatusCode: false,
+    });
+    expect(resp.status(), await resp.text()).toBe(201);
+    const body = await resp.json();
+    createdIds.push(body.role.id);
+    return body.role.id as number;
+  };
+  const readRoleViaAPI = async (id: number) => {
+    const resp = await request.get(`${env.authUrl}/api/v1/admin/roles/${id}`, {
+      headers: authHeaders,
+      failOnStatusCode: false,
+    });
+    expect(resp.status(), await resp.text()).toBe(200);
+    return (await resp.json()).role as {
+      id: number;
+      roleIdentifier: string;
+      description: string;
+      includeInIdToken: boolean;
+      includeInAccessToken: boolean;
+    };
+  };
+
+  try {
+    // Empty description and false token switches round-trip through Role Details and API.
+    const emptyId = await createRoleViaAPI({
+      roleIdentifier: uniqueIdentifier("re"),
+      description: "",
+      includeInIdToken: false,
+      includeInAccessToken: false,
+    });
+    await page.goto(roleUrl(emptyId, "details"));
+    await expect(page.locator('textarea[name="description"]')).toHaveValue("");
+    await expect(page.locator("#includeInIdToken")).not.toBeChecked();
+    await expect(page.locator("#includeInAccessToken")).not.toBeChecked();
+    await page.locator("#includeInAccessToken").check();
+    await saveAndExpectSaved(page, roleDetailsSaved);
+    const emptyAfter = await readRoleViaAPI(emptyId);
+    expect(emptyAfter.description).toBe("");
+    expect(emptyAfter.includeInIdToken).toBe(false);
+    expect(emptyAfter.includeInAccessToken).toBe(true);
+
+    // Mixed CRLF and lone CR endings created via the API survive an unrelated switch save.
+    const mixedDesc = "Sales\r\nSupport\rOps";
+    const mixedId = await createRoleViaAPI({
+      roleIdentifier: uniqueIdentifier("rm"),
+      description: mixedDesc,
+      includeInIdToken: true,
+      includeInAccessToken: false,
+    });
+
+    await page.goto(roleUrl(mixedId, "details"));
+    const staleTab = await context.newPage();
+    try {
+      await staleTab.goto(roleUrl(mixedId, "details"));
+      await expect(staleTab.locator('textarea[name="description"]')).toHaveValue("Sales\nSupport\nOps");
+
+      // Tab 1 turns includeInAccessToken on without touching description.
+      await page.locator("#includeInAccessToken").check();
+      await saveAndExpectSaved(page, roleDetailsSaved);
+      const afterTab1 = await readRoleViaAPI(mixedId);
+      expect(afterTab1.description).toBe(mixedDesc);
+      expect(afterTab1.includeInIdToken).toBe(true);
+      expect(afterTab1.includeInAccessToken).toBe(true);
+
+      // Tab 2 submits a stale switch change (even to the same value) plus a description draft:
+      // refused with 409 CONCURRENT_UPDATE, draft discarded, current values and fresh baselines shown.
+      await staleTab.locator('textarea[name="description"]').fill("Stale draft");
+      await staleTab.locator("#includeInAccessToken").check();
+      await staleTab.locator("#btnSave").click();
+      await expect(staleTab.locator('#role-error[role="alert"]')).toHaveText(roleTokenSettingsChanged);
+      await expect(staleTab.locator('.notice-positive[role="status"]')).toHaveCount(0);
+      await expect(staleTab.locator('textarea[name="description"]')).toHaveValue("Sales\nSupport\nOps");
+      await expect(staleTab.locator("#includeInIdToken")).toBeChecked();
+      await expect(staleTab.locator("#includeInAccessToken")).toBeChecked();
+
+      // Clicking Save again without editing uses the fresh baseline and does not reapply discarded changes.
+      await saveAndExpectSaved(staleTab, roleDetailsSaved);
+      const afterSecondSave = await readRoleViaAPI(mixedId);
+      expect(afterSecondSave.description).toBe(mixedDesc);
+      expect(afterSecondSave.includeInIdToken).toBe(true);
+      expect(afterSecondSave.includeInAccessToken).toBe(true);
+
+      // Tampered or incomplete baseline fields refuse locally without writing.
+      const tamperCases: Array<{ name: string; mutate: () => void }> = [
+        {
+          name: "missing expectedRoleIdentifier",
+          mutate: () => {
+            document.querySelector('input[name="expectedRoleIdentifier"]')?.remove();
+          },
+        },
+        {
+          name: "malformed expectedRoleIdentifier",
+          mutate: () => {
+            const el = document.querySelector<HTMLInputElement>('input[name="expectedRoleIdentifier"]');
+            if (el) el.value = "1invalid";
+          },
+        },
+        {
+          name: "repeated expectedRoleIdentifier",
+          mutate: () => {
+            const form = document.querySelector("form.panel");
+            const existing = document.querySelector<HTMLInputElement>('input[name="expectedRoleIdentifier"]');
+            if (form && existing) {
+              const dup = document.createElement("input");
+              dup.type = "hidden";
+              dup.name = "expectedRoleIdentifier";
+              dup.value = existing.value;
+              form.appendChild(dup);
+            }
+          },
+        },
+        {
+          name: "missing expectedDescription",
+          mutate: () => {
+            document.querySelector('input[name="expectedDescription"]')?.remove();
+          },
+        },
+        {
+          name: "malformed expectedDescription",
+          mutate: () => {
+            const el = document.querySelector<HTMLInputElement>('input[name="expectedDescription"]');
+            if (el) el.value = "not!valid=base64";
+          },
+        },
+        {
+          name: "repeated expectedDescription",
+          mutate: () => {
+            const form = document.querySelector("form.panel");
+            const existing = document.querySelector<HTMLInputElement>('input[name="expectedDescription"]');
+            if (form && existing) {
+              const dup = document.createElement("input");
+              dup.type = "hidden";
+              dup.name = "expectedDescription";
+              dup.value = existing.value;
+              form.appendChild(dup);
+            }
+          },
+        },
+        {
+          name: "missing expectedIncludeInAccessToken",
+          mutate: () => {
+            document.querySelector('input[name="expectedIncludeInAccessToken"]')?.remove();
+          },
+        },
+        {
+          name: "malformed expectedIncludeInAccessToken",
+          mutate: () => {
+            const el = document.querySelector<HTMLInputElement>('input[name="expectedIncludeInAccessToken"]');
+            if (el) el.value = "maybe";
+          },
+        },
+        {
+          name: "repeated expectedIncludeInAccessToken",
+          mutate: () => {
+            const form = document.querySelector("form.panel");
+            if (form) {
+              const dup = document.createElement("input");
+              dup.type = "hidden";
+              dup.name = "expectedIncludeInAccessToken";
+              dup.value = "false";
+              form.appendChild(dup);
+            }
+          },
+        },
+        {
+          name: "missing expectedIncludeInIdToken",
+          mutate: () => {
+            document.querySelector('input[name="expectedIncludeInIdToken"]')?.remove();
+          },
+        },
+        {
+          name: "malformed expectedIncludeInIdToken",
+          mutate: () => {
+            const el = document.querySelector<HTMLInputElement>('input[name="expectedIncludeInIdToken"]');
+            if (el) el.value = "1";
+          },
+        },
+        {
+          name: "repeated expectedIncludeInIdToken",
+          mutate: () => {
+            const form = document.querySelector("form.panel");
+            if (form) {
+              const dup = document.createElement("input");
+              dup.type = "hidden";
+              dup.name = "expectedIncludeInIdToken";
+              dup.value = "true";
+              form.appendChild(dup);
+            }
+          },
+        },
+        {
+          name: "missing description",
+          mutate: () => {
+            document.querySelector('textarea[name="description"]')?.remove();
+          },
+        },
+        {
+          name: "repeated description",
+          mutate: () => {
+            const form = document.querySelector("form.panel");
+            if (form) {
+              const dup = document.createElement("input");
+              dup.type = "hidden";
+              dup.name = "description";
+              dup.value = "Duplicate";
+              form.appendChild(dup);
+            }
+          },
+        },
+      ];
+
+      for (const tc of tamperCases) {
+        await staleTab.goto(roleUrl(mixedId, "details"));
+        await staleTab.locator('textarea[name="description"]').fill(`Tampered ${tc.name}`);
+        await staleTab.evaluate(tc.mutate);
+        await staleTab.locator("#btnSave").click();
+        await expect(staleTab.locator('#role-error[role="alert"]'), tc.name).toHaveText(staleRoleForm);
+        await expect(staleTab.locator('.notice-positive[role="status"]'), tc.name).toHaveCount(0);
+        await expect(staleTab.locator('textarea[name="description"]'), tc.name).toHaveValue("Sales\nSupport\nOps");
+        const untouched = await readRoleViaAPI(mixedId);
+        expect(untouched.description, tc.name).toBe(mixedDesc);
+      }
+
+      // After recovering from the last refusal, reapplying an edit with the fresh baseline succeeds.
+      await staleTab.locator('textarea[name="description"]').fill("Reviewed\nUpdate");
+      await saveAndExpectSaved(staleTab, roleDetailsSaved);
+      const finalRole = await readRoleViaAPI(mixedId);
+      expect(finalRole.description).toBe("Reviewed\nUpdate");
+    } finally {
+      await staleTab.close();
+    }
+  } finally {
+    for (const id of createdIds) {
+      await request.delete(
+        `${env.authUrl}/api/v1/admin/roles/${id}?expectedUserCount=0&expectedGroupCount=0&expectedClientCount=0`,
+        {
+          headers: authHeaders,
+          failOnStatusCode: false,
+        },
+      );
+    }
+  }
+});
+
+test("loss of edit permission while Role Details is open refuses save and shows read-only current values", async ({
+  page,
+  browser,
+  roles,
+  users,
+}) => {
+  const user = await users.create();
+  await grantUserPermission(page, user.id, "authserver", "manage-roles");
+  const role = await roles.create({ description: "Before promotion" });
+
+  const editor = await signInToConsole(browser, user, `/admin/roles/${role.id}/details`);
+  try {
+    await expect(editor.page.locator("#btnSave")).toBeVisible();
+    await expect(editor.page.locator('textarea[name="description"]')).toHaveValue("Before promotion");
+
+    // Full administrator adds authserver:admin-read to the role, removing manage-roles' edit rights.
+    await page.goto(roleUrl(role.id, "permissions"));
+    await addPermissionRow(page, "authserver", "admin-read");
+    await page.locator("#btnSave").click();
+    await expect(page).toHaveURL(new RegExp(`^${env.adminUrl}/admin/roles/${role.id}/permissions/confirm\\?draft=`));
+    await page.locator("#btnConfirm").click();
+    await expect(page).toHaveURL(roleUrl(role.id, "permissions"));
+
+    await editor.page.locator('textarea[name="description"]').fill("Unauthorized edit");
+    await editor.page.locator("#includeInIdToken").uncheck();
+    await editor.page.locator("#btnSave").click();
+
+    await expect(editor.page.locator('#role-error[role="alert"]')).toContainText("authserver:manage");
+    await expect(editor.page.locator("#btnSave")).toHaveCount(0);
+    await expect(editor.page.locator('input[name="expectedIncludeInIdToken"]')).toHaveCount(0);
+    await expect(editor.page.locator('input[name="expectedIncludeInAccessToken"]')).toHaveCount(0);
+    await expect(editor.page.getByText("Before promotion", { exact: true })).toBeVisible();
+    await expect(editor.page.getByText("Unauthorized edit")).toHaveCount(0);
+  } finally {
+    await editor.context.close();
+  }
 });

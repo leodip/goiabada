@@ -40,6 +40,7 @@ const (
 	RoleReachChanged                = "handler.role.reach_changed"
 	RoleIdentifierChanged           = "handler.role.identifier_changed"
 	RoleDescriptionChanged          = "handler.role.description_changed"
+	RoleTokenSettingsChanged        = "handler.role.token_settings_changed"
 	RoleVisibilityChanged           = "handler.role.visibility_changed"
 	ImageUploadTooLarge             = "handler.image_upload.too_large"
 	ImageUploadNoFile               = "handler.image_upload.no_file"

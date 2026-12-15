@@ -330,11 +330,15 @@ as a defensive conflict mapping for locked list saves (on a role update,
 `AcquireManagePermissionRow` and the target ceiling recheck run first, then `expectedRoleIdentifier`
 is compared case-sensitively against the locked row, then `expectedDescription` is compared without
 trimming against the locked row when replacing description — omitting both `description` and
-`expectedDescription` leaves the stored description untouched — then `expectedVisibleToAllClients`
+`expectedDescription` leaves the stored description untouched — then each supplied token switch
+(`includeInIdToken`/`expectedIncludeInIdToken` and
+`includeInAccessToken`/`expectedIncludeInAccessToken`; omitting both halves of a switch leaves it
+untouched) is compared against the locked row, then `expectedVisibleToAllClients`
 and `expectedClientIds` are checked together against the locked row and its visible-client rows when
 replacing visibility, and only after all supplied expectations pass does `GetRoleByRoleIdentifier`
 run on the transaction before any mutation; a stale `expectedRoleIdentifier`,
-`expectedDescription`, `expectedVisibleToAllClients` or `expectedClientIds` answers
+`expectedDescription`, `expectedIncludeInIdToken`, `expectedIncludeInAccessToken`,
+`expectedVisibleToAllClients` or `expectedClientIds` answers
 `409 CONCURRENT_UPDATE` before any name-in-use refusal, while a fresh collision or `UpdateRole`'s
 own unique-key race on `role_identifier` against `CreateRole` stays
 `400 handler.role.identifier_in_use`, separate from any `roles_visible_clients` unique-key failure).

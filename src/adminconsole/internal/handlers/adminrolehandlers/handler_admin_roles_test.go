@@ -17,10 +17,12 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/mocks"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
+	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/inputvalidation"
+	"github.com/leodip/goiabada/core/oauth"
 	"github.com/leodip/goiabada/core/sessionstore"
 	sessionstoremocks "github.com/leodip/goiabada/core/sessionstore/mocks"
 )
@@ -1178,8 +1180,12 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 		assert.Equal(t, "Old", *apiClient.gotUpdate.ExpectedDescription)
 		require.NotNil(t, apiClient.gotUpdate.IncludeInAccessToken)
 		assert.False(t, *apiClient.gotUpdate.IncludeInAccessToken)
+		require.NotNil(t, apiClient.gotUpdate.ExpectedIncludeInAccessToken)
+		assert.True(t, *apiClient.gotUpdate.ExpectedIncludeInAccessToken, "must forward form-loaded expectedIncludeInAccessToken, not fresh POST-read value")
 		require.NotNil(t, apiClient.gotUpdate.IncludeInIDToken)
 		assert.False(t, *apiClient.gotUpdate.IncludeInIDToken)
+		require.NotNil(t, apiClient.gotUpdate.ExpectedIncludeInIDToken)
+		assert.True(t, *apiClient.gotUpdate.ExpectedIncludeInIDToken, "must forward form-loaded expectedIncludeInIdToken, not fresh POST-read value")
 		require.NotNil(t, apiClient.gotUpdate.VisibleToAllClients)
 		assert.False(t, *apiClient.gotUpdate.VisibleToAllClients)
 		require.NotNil(t, apiClient.gotUpdate.ClientIDs)
@@ -1232,7 +1238,11 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 		assert.Nil(t, apiClient.gotUpdate.Description, "unchanged empty description must be omitted")
 		assert.Nil(t, apiClient.gotUpdate.ExpectedDescription, "unchanged empty description must omit expectedDescription")
 		assert.True(t, *apiClient.gotUpdate.IncludeInAccessToken)
+		require.NotNil(t, apiClient.gotUpdate.ExpectedIncludeInAccessToken)
+		assert.False(t, *apiClient.gotUpdate.ExpectedIncludeInAccessToken)
 		assert.True(t, *apiClient.gotUpdate.IncludeInIDToken)
+		require.NotNil(t, apiClient.gotUpdate.ExpectedIncludeInIDToken)
+		assert.False(t, *apiClient.gotUpdate.ExpectedIncludeInIDToken)
 		assert.False(t, *apiClient.gotUpdate.VisibleToAllClients)
 		require.NotNil(t, apiClient.gotUpdate.ClientIDs)
 		assert.NotNil(t, *apiClient.gotUpdate.ClientIDs)
@@ -1278,7 +1288,9 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 		require.NotNil(t, apiClient.gotUpdate)
 		assert.Equal(t, "editors", apiClient.gotUpdate.ExpectedRoleIdentifier)
 		assert.Nil(t, apiClient.gotUpdate.IncludeInAccessToken, "unchanged switch must be omitted")
+		assert.Nil(t, apiClient.gotUpdate.ExpectedIncludeInAccessToken, "unchanged switch must omit expectedIncludeInAccessToken")
 		assert.Nil(t, apiClient.gotUpdate.IncludeInIDToken, "unchanged switch must be omitted")
+		assert.Nil(t, apiClient.gotUpdate.ExpectedIncludeInIDToken, "unchanged switch must omit expectedIncludeInIdToken")
 		require.NotNil(t, apiClient.gotUpdate.VisibleToAllClients)
 		assert.True(t, *apiClient.gotUpdate.VisibleToAllClients)
 		require.NotNil(t, apiClient.gotUpdate.ClientIDs)
@@ -1338,7 +1350,9 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 		require.NotNil(t, apiClient.gotUpdate.ExpectedDescription)
 		assert.Equal(t, "Old", *apiClient.gotUpdate.ExpectedDescription)
 		assert.Nil(t, apiClient.gotUpdate.IncludeInAccessToken, "unchanged access switch must not undo concurrent switch-off")
+		assert.Nil(t, apiClient.gotUpdate.ExpectedIncludeInAccessToken, "unchanged access switch must omit expectedIncludeInAccessToken")
 		assert.Nil(t, apiClient.gotUpdate.IncludeInIDToken, "unchanged ID switch must be omitted")
+		assert.Nil(t, apiClient.gotUpdate.ExpectedIncludeInIDToken, "unchanged ID switch must omit expectedIncludeInIdToken")
 		assert.Nil(t, apiClient.gotUpdate.VisibleToAllClients, "unchanged visibility mode must not reopen restricted role")
 		assert.Nil(t, apiClient.gotUpdate.ClientIDs, "unchanged visibility must omit clientIds")
 		assert.Nil(t, apiClient.gotUpdate.ExpectedVisibleToAllClients, "unchanged visibility must omit expectedVisibleToAllClients")
@@ -1389,8 +1403,11 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 		assert.Nil(t, apiClient.gotUpdate.Description, "unchanged description must be omitted")
 		assert.Nil(t, apiClient.gotUpdate.ExpectedDescription, "unchanged description must omit expectedDescription")
 		assert.Nil(t, apiClient.gotUpdate.IncludeInAccessToken, "unchanged access switch must not undo concurrent switch-off")
+		assert.Nil(t, apiClient.gotUpdate.ExpectedIncludeInAccessToken, "unchanged access switch must omit expectedIncludeInAccessToken")
 		require.NotNil(t, apiClient.gotUpdate.IncludeInIDToken)
 		assert.False(t, *apiClient.gotUpdate.IncludeInIDToken)
+		require.NotNil(t, apiClient.gotUpdate.ExpectedIncludeInIDToken)
+		assert.True(t, *apiClient.gotUpdate.ExpectedIncludeInIDToken)
 		assert.Nil(t, apiClient.gotUpdate.VisibleToAllClients)
 		assert.Nil(t, apiClient.gotUpdate.ClientIDs)
 		assert.Nil(t, apiClient.gotUpdate.ExpectedVisibleToAllClients)
@@ -1450,6 +1467,10 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 		assert.Nil(t, unrelated.ExpectedDescription, "unrelated save must omit expectedDescription")
 		require.NotNil(t, unrelated.IncludeInAccessToken)
 		assert.True(t, *unrelated.IncludeInAccessToken)
+		require.NotNil(t, unrelated.ExpectedIncludeInAccessToken)
+		assert.False(t, *unrelated.ExpectedIncludeInAccessToken)
+		assert.Nil(t, unrelated.IncludeInIDToken)
+		assert.Nil(t, unrelated.ExpectedIncludeInIDToken)
 
 		edited := post("Support desk triage", false)
 		require.NotNil(t, edited.Description)
@@ -2311,6 +2332,138 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 			})
 		}
 	})
+
+	t.Run("missing, repeated, malformed or query-only token switch expectations refuse locally discarding draft with stale-form alert", func(t *testing.T) {
+		stored := &api.RoleResponse{
+			ID:                   7,
+			RoleIdentifier:       "editors",
+			Description:          "Stored description",
+			IncludeInAccessToken: false,
+			IncludeInIDToken:     true,
+			VisibleToAllClients:  false,
+			ClientIDs:            []int64{6},
+		}
+		baseForm := func(extra url.Values) url.Values {
+			v := url.Values{
+				"roleIdentifier":               {"renamed-draft"},
+				"expectedRoleIdentifier":       {"editors"},
+				"description":                  {"Tampered draft"},
+				"expectedDescription":          {"U3RvcmVkIGRlc2NyaXB0aW9u"},
+				"includeInAccessToken":         {"on"},
+				"visibility":                   {"all_clients"},
+				"expectedIncludeInAccessToken": {"false"},
+				"expectedIncludeInIdToken":     {"true"},
+				"expectedVisibility":           {"selected_clients"},
+				"expectedClientId":             {"6"},
+			}
+			for k, vals := range extra {
+				if vals == nil {
+					delete(v, k)
+				} else {
+					v[k] = vals
+				}
+			}
+			return v
+		}
+		cases := []struct {
+			name   string
+			target string
+			form   url.Values
+		}{
+			{"missing expectedIncludeInAccessToken", "/admin/roles/7/details", baseForm(url.Values{"expectedIncludeInAccessToken": nil})},
+			{"query-only expectedIncludeInAccessToken ignored", "/admin/roles/7/details?expectedIncludeInAccessToken=false", baseForm(url.Values{"expectedIncludeInAccessToken": nil})},
+			{"repeated expectedIncludeInAccessToken", "/admin/roles/7/details", baseForm(url.Values{"expectedIncludeInAccessToken": {"false", "true"}})},
+			{"malformed expectedIncludeInAccessToken", "/admin/roles/7/details", baseForm(url.Values{"expectedIncludeInAccessToken": {"yes"}})},
+			{"missing expectedIncludeInIdToken", "/admin/roles/7/details", baseForm(url.Values{"expectedIncludeInIdToken": nil})},
+			{"query-only expectedIncludeInIdToken ignored", "/admin/roles/7/details?expectedIncludeInIdToken=true", baseForm(url.Values{"expectedIncludeInIdToken": nil})},
+			{"repeated expectedIncludeInIdToken", "/admin/roles/7/details", baseForm(url.Values{"expectedIncludeInIdToken": {"true", "true"}})},
+			{"malformed expectedIncludeInIdToken", "/admin/roles/7/details", baseForm(url.Values{"expectedIncludeInIdToken": {"1"}})},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				httpHelper := handlersmocks.NewHTTPHelper(t)
+				handlertest.RefuseInternalServerError(t, httpHelper)
+				handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_roles_details.html").Once()
+
+				apiClient := &roleDetailsFakeAPI{stored: stored, lookupClients: detailsLookupClients()}
+				req := handlertest.Request(http.MethodPost, tc.target,
+					jwtWithScope("openid authserver:manage-roles"),
+					handlertest.WithPathValue("roleId", "7"),
+					handlertest.WithForm(tc.form),
+				)
+				HandleDetailsPost(httpHelper, nil, apiClient, nil, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
+
+				assert.Zero(t, apiClient.updateCalls, "tampered switch baseline must not call UpdateRole")
+				bind := handlertest.Bind(t, httpHelper)
+				assert.Equal(t, "This page is out of date or incomplete. Nothing was saved: review the current details and reapply your changes.", bind["error"])
+				assert.Empty(t, bind["errorField"])
+				assert.Equal(t, "editors", bind["roleIdentifier"])
+				assert.Equal(t, "Stored description", bind["description"], "tampered baseline must discard stale draft")
+				assert.Equal(t, false, bind["includeInAccessToken"])
+				assert.Equal(t, true, bind["includeInIdToken"])
+				assert.Equal(t, false, bind["expectedIncludeInAccessToken"])
+				assert.Equal(t, true, bind["expectedIncludeInIdToken"])
+				assert.Equal(t, false, bind["visibleToAllClients"])
+			})
+		}
+	})
+
+	t.Run("409 CONCURRENT_UPDATE reload requiring step-up redirects to step-up sign-in", func(t *testing.T) {
+		initial := &api.GetRoleResponse{
+			Role:      api.RoleResponse{ID: 7, RoleIdentifier: "editors", Description: "Old", IncludeInIDToken: true, VisibleToAllClients: true, ClientIDs: []int64{}},
+			CallerCan: api.RoleCallerCanResponse{Change: true},
+		}
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		signIn := &roleStepUpPreparerStub{}
+
+		apiClient := &roleDetailsFakeAPI{
+			storedSeq: []*api.GetRoleResponse{initial},
+			getErrSeq: []error{nil, &apiclient.APIError{Code: "INSUFFICIENT_USER_AUTHENTICATION", Message: "Step up", StatusCode: http.StatusUnauthorized}},
+			updateErr: &apiclient.APIError{Code: "CONCURRENT_UPDATE", Message: "This role's token settings changed after they were loaded.", StatusCode: http.StatusConflict},
+		}
+		req := handlertest.Request(http.MethodPost, "/admin/roles/7/details",
+			handlertest.WithJWTInfo(oauthclient.JWTInfo{
+				TokenResponse: oauth.TokenResponse{AccessToken: "tok", Scope: "openid authserver:manage-roles"},
+				IDToken:       &oauth.JWTToken{Claims: map[string]any{"sub": "admin-sub"}},
+			}),
+			handlertest.WithPathValue("roleId", "7"),
+			handlertest.WithForm(url.Values{
+				"roleIdentifier":               {"editors"},
+				"expectedRoleIdentifier":       {"editors"},
+				"description":                  {"Old"},
+				"expectedDescription":          {"T2xk"},
+				"visibility":                   {"all_clients"},
+				"expectedIncludeInAccessToken": {"false"},
+				"expectedIncludeInIdToken":     {"true"},
+				"expectedVisibility":           {"all_clients"},
+			}),
+		)
+		rec := httptest.NewRecorder()
+		HandleDetailsPost(httpHelper, nil, apiClient, signIn, "https://console.example.com").ServeHTTP(rec, req)
+
+		assert.Equal(t, http.StatusFound, rec.Code)
+		assert.Equal(t, "https://auth.example/authorize?prompt=login", rec.Header().Get("Location"))
+		assert.Equal(t, "https://console.example.com/admin/roles/7/details?signed_in_again=1", signIn.returnTo)
+	})
+}
+
+type roleStepUpPreparerStub struct {
+	returnTo string
+}
+
+func (s *roleStepUpPreparerStub) PrepareSignIn(
+	_ context.Context,
+	_ string,
+	_ string,
+	redirectBack string,
+	_ oauthclient.SignInOptions,
+) (oauthclient.PreparedSignIn, error) {
+	s.returnTo = redirectBack
+	return oauthclient.PreparedSignIn{
+		AuthorizeURL:    "https://auth.example/authorize?prompt=login",
+		HandshakeCookie: &http.Cookie{Name: oauthclient.SignInHandshakeCookie, Value: "sealed", Path: "/auth/callback"},
+	}, nil
 }
 
 // ---- Delete ----

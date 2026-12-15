@@ -3009,6 +3009,7 @@
 "handler.role.reach_changed" = "Wanaofikiwa na jukumu hili walibadilika baada ya kupakiwa. Hakuna kilichohifadhiwa: kagua wanaofikiwa na ujaribu tena."
 "handler.role.identifier_changed" = "Kitambulisho cha jukumu hili kilibadilika baada ya kupakiwa. Hakuna kilichohifadhiwa: lisome jukumu tena, likague na ujaribu tena."
 "handler.role.description_changed" = "Maelezo ya jukumu hili yalibadilika baada ya kupakiwa. Hakuna kilichohifadhiwa: lisome jukumu tena, likague na ujaribu tena."
+"handler.role.token_settings_changed" = "Mipangilio ya tokeni ya jukumu hili ilibadilika baada ya kupakiwa. Hakuna kilichohifadhiwa: lisome jukumu tena, likague na ujaribu tena."
 "handler.role.visibility_changed" = "Uonekano wa wateja wa jukumu hili ulibadilika baada ya kupakiwa. Hakuna kilichohifadhiwa: lisome jukumu tena, likague na ujaribu tena."
 "handler.role_user.already_holds" = "Mtumiaji tayari anashikilia jukumu hili."
 "handler.role_user.not_holder" = "Mtumiaji hashikilii jukumu hili."

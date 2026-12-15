@@ -3178,27 +3178,33 @@ paths:
 
         - **Description** — send `description` and `expectedDescription` as last read.
           Use `""` for an empty description. The comparison keeps spaces.
-        - **Tokens** — send either or both of `includeInIdToken` and `includeInAccessToken`.
+        - **Tokens** — to change a switch, pair `includeInIdToken` with
+          `expectedIncludeInIdToken` and/or `includeInAccessToken` with
+          `expectedIncludeInAccessToken`, copied from `GET /api/v1/admin/roles/{id}`.
+          Omit both halves of an untouched switch.
         - **Visibility** — send `visibleToAllClients` and `clientIds` with the new selection,
           plus `expectedVisibleToAllClients` and `expectedClientIds` as last read.
           For each pair, use `[]` for all clients or the selected IDs for restricted visibility.
           An empty selection with `false` hides the role from everyone. Choosing all clients
           clears the selection. The order of IDs doesn't matter.
 
-        A mismatch or a conflicting client assignment returns `409 CONCURRENT_UPDATE`.
-        Nothing is saved. Read the role again before retrying.
+        A mismatch or a conflicting client assignment returns `409 CONCURRENT_UPDATE` without
+        returning current values. Nothing is saved. Read the role again, review intervening
+        changes, and reapply your edit.
 
         On `400` (aside from a malformed bearer request, `INVALID_REQUEST`), `error_code` is
         `INVALID_REQUEST_BODY` for malformed JSON, a non-object body, or wrong non-null JSON
-        types. `error_code` is `VALIDATION_ERROR` for an invalid role ID, a missing, `null`, or
+        types on desired fields and existing identifier, description, or visibility expectations.
+        `error_code` is `VALIDATION_ERROR` for an invalid role ID, a missing, `null`, or
         invalid `expectedRoleIdentifier`, an invalid `expectedDescription` or a missing or `null`
-        member of the `description`/`expectedDescription` pair, `null` token switches, or
-        incomplete, `null`, or inconsistent visibility fields. A missing, `null`, or invalid
-        desired `roleIdentifier` returns its catalog key; when both `description` and
-        `expectedDescription` are strings, a `description` failing length or angle-bracket
-        validation also returns its catalog key. When all checked expectations match and another
-        role already uses the desired `roleIdentifier`, `error_code` is
-        `handler.role.identifier_in_use`.
+        member of the `description`/`expectedDescription` pair, an unpaired, `null`, wrong-type,
+        repeated, or differently cased token-switch or token-switch expectation key (with
+        `error_field` set to the JSON Pointer of that member), or incomplete, `null`, or
+        inconsistent visibility fields. A missing, `null`, or invalid desired `roleIdentifier`
+        returns its catalog key; when both `description` and `expectedDescription` are strings,
+        a `description` failing length or angle-bracket validation also returns its catalog key.
+        When all checked expectations match and another role already uses the desired
+        `roleIdentifier`, `error_code` is `handler.role.identifier_in_use`.
 
         A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
         401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
@@ -3218,6 +3224,19 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/UpdateRoleRequest'
+            example:
+              roleIdentifier: payroll-approver
+              expectedRoleIdentifier: payroll-approver
+              description: "Approves payroll\nEMEA team"
+              expectedDescription: "Approves payroll"
+              includeInIdToken: false
+              expectedIncludeInIdToken: true
+              includeInAccessToken: true
+              expectedIncludeInAccessToken: false
+              visibleToAllClients: false
+              clientIds: [10]
+              expectedVisibleToAllClients: true
+              expectedClientIds: []
       responses:
         '200':
           description: Role updated
@@ -3236,10 +3255,12 @@ paths:
         '409':
           description: |
             The stored role identifier differs from expectedRoleIdentifier, the stored description
-            differs from expectedDescription, the stored client visibility mode or visible clients
-            differ from expectedVisibleToAllClients and expectedClientIds, or another write added a
-            conflicting link. error_code is CONCURRENT_UPDATE; nothing was saved. Read the role
-            again, review it and retry.
+            differs from expectedDescription, a supplied token switch differs from
+            expectedIncludeInIdToken or expectedIncludeInAccessToken, the stored client visibility
+            mode or visible clients differ from expectedVisibleToAllClients and expectedClientIds,
+            or another write added a conflicting link. error_code is CONCURRENT_UPDATE; nothing was
+            saved and no current values are returned. Read the role again, review intervening
+            changes, and reapply your edit.
           content:
             application/json:
               schema:
@@ -12148,10 +12169,16 @@ components:
           description: The role's description as last read (at most 100 UTF-16 code units, no angle brackets; "" if previously empty). Required whenever description is sent; compared without trimming.
         includeInIdToken:
           type: boolean
-          description: Optional replacement for includeInIdToken; preserved when omitted.
+          description: Optional replacement for includeInIdToken. Must be sent together with expectedIncludeInIdToken; omit both fields to keep the stored value untouched.
+        expectedIncludeInIdToken:
+          type: boolean
+          description: The role's includeInIdToken value as last read from GET /api/v1/admin/roles/{id}. Required whenever includeInIdToken is sent; omit both fields when untouched.
         includeInAccessToken:
           type: boolean
-          description: Optional replacement for includeInAccessToken; preserved when omitted.
+          description: Optional replacement for includeInAccessToken. Must be sent together with expectedIncludeInAccessToken; omit both fields to keep the stored value untouched.
+        expectedIncludeInAccessToken:
+          type: boolean
+          description: The role's includeInAccessToken value as last read from GET /api/v1/admin/roles/{id}. Required whenever includeInAccessToken is sent; omit both fields when untouched.
         visibleToAllClients:
           type: boolean
           description: Optional replacement for client visibility mode. When any visibility field is provided, visibleToAllClients, clientIds, expectedVisibleToAllClients, and expectedClientIds are all required; omit all four fields to keep stored visibility untouched.
