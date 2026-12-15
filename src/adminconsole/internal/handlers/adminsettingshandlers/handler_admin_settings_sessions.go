@@ -2,17 +2,20 @@ package adminsettingshandlers
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 
+	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
+	"github.com/leodip/goiabada/adminconsole/internal/duration"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
-	"github.com/leodip/goiabada/core/sessionstore"
-
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
+	"github.com/leodip/goiabada/core/durationbounds"
 	"github.com/leodip/goiabada/core/i18n"
+	"github.com/leodip/goiabada/core/sessionstore"
 )
 
 // settingsSessionsReadAPI is what the session settings page needs to read.
@@ -20,9 +23,72 @@ type settingsSessionsReadAPI interface {
 	GetSettingsSessions(ctx context.Context, accessToken string) (*api.SettingsSessionsResponse, error)
 }
 
-// settingsSessionsWriteAPI is what the session settings save needs.
+// settingsSessionsWriteAPI is what the session settings save needs: the save itself, plus the
+// ordinary read used to redraw current authorized settings when a structurally unusable form
+// arrives (#1204 decision 6).
 type settingsSessionsWriteAPI interface {
+	GetSettingsSessions(ctx context.Context, accessToken string) (*api.SettingsSessionsResponse, error)
 	UpdateSettingsSessions(ctx context.Context, accessToken string, request *api.UpdateSettingsSessionsRequest) (*api.SettingsSessionsResponse, error)
+}
+
+func settingsSessionGetFromResponse(apiResp *api.SettingsSessionsResponse) SettingsSessionGet {
+	return SettingsSessionGet{
+		UserSessionIdleTimeoutInSeconds:  apiResp.UserSessionIdleTimeoutInSeconds,
+		UserSessionMaxLifetimeInSeconds:  apiResp.UserSessionMaxLifetimeInSeconds,
+		UserSessionIdleTimeout:           duration.FromSeconds(apiResp.UserSessionIdleTimeoutInSeconds),
+		UserSessionMaxLifetime:           duration.FromSeconds(apiResp.UserSessionMaxLifetimeInSeconds),
+		MaxUserSessionsPerUser:           apiResp.MaxUserSessionsPerUser,
+		KeepSignedIn:                     apiResp.KeepSignedIn,
+		KeepSignedInIdleTimeoutInSeconds: apiResp.KeepSignedInIdleTimeoutInSeconds,
+		KeepSignedInMaxLifetimeInSeconds: apiResp.KeepSignedInMaxLifetimeInSeconds,
+		KeepSignedInIdleTimeout:          duration.FromSeconds(apiResp.KeepSignedInIdleTimeoutInSeconds),
+		KeepSignedInMaxLifetime:          duration.FromSeconds(apiResp.KeepSignedInMaxLifetimeInSeconds),
+	}
+}
+
+func sessionsFieldSpecs(bounds durationbounds.Sessions) []duration.FieldSpec {
+	return []duration.FieldSpec{
+		{
+			Key:        "userSessionIdleTimeout",
+			AmountName: "userSessionIdleTimeoutAmount",
+			UnitName:   "userSessionIdleTimeoutUnit",
+			Bounds:     bounds.UserSessionIdleTimeoutInSeconds,
+		},
+		{
+			Key:        "userSessionMaxLifetime",
+			AmountName: "userSessionMaxLifetimeAmount",
+			UnitName:   "userSessionMaxLifetimeUnit",
+			Bounds:     bounds.UserSessionMaxLifetimeInSeconds,
+		},
+		{
+			Key:        "keepSignedInIdleTimeout",
+			AmountName: "keepSignedInIdleTimeoutAmount",
+			UnitName:   "keepSignedInIdleTimeoutUnit",
+			Bounds:     bounds.KeepSignedInIdleTimeoutInSeconds,
+		},
+		{
+			Key:        "keepSignedInMaxLifetime",
+			AmountName: "keepSignedInMaxLifetimeAmount",
+			UnitName:   "keepSignedInMaxLifetimeUnit",
+			Bounds:     bounds.KeepSignedInMaxLifetimeInSeconds,
+		},
+	}
+}
+
+func sessionGroupError(ctx context.Context, groupKey, message string) string {
+	return i18n.T(ctx, "adminconsole.refusal.settings_sessions.group_error", map[string]any{
+		"group":   i18n.T(ctx, groupKey),
+		"message": message,
+	})
+}
+
+func sessionGroupKeyForField(key string) string {
+	switch key {
+	case "keepSignedInIdleTimeout", "keepSignedInMaxLifetime":
+		return "adminconsole.admin_settings.sessions.group_keep_signed_in"
+	default:
+		return "adminconsole.admin_settings.sessions.group_regular"
+	}
 }
 
 func HandleSessionsGet(
@@ -47,14 +113,7 @@ func HandleSessionsGet(
 			return
 		}
 
-		settingsInfo := SettingsSessionGet{
-			UserSessionIdleTimeoutInSeconds:  apiResp.UserSessionIdleTimeoutInSeconds,
-			UserSessionMaxLifetimeInSeconds:  apiResp.UserSessionMaxLifetimeInSeconds,
-			MaxUserSessionsPerUser:           apiResp.MaxUserSessionsPerUser,
-			KeepSignedIn:                     apiResp.KeepSignedIn,
-			KeepSignedInIdleTimeoutInSeconds: apiResp.KeepSignedInIdleTimeoutInSeconds,
-			KeepSignedInMaxLifetimeInSeconds: apiResp.KeepSignedInMaxLifetimeInSeconds,
-		}
+		settingsInfo := settingsSessionGetFromResponse(apiResp)
 
 		sess, err := httpSession.Get(r, builtin.AdminConsoleSessionName)
 		if err != nil {
@@ -101,13 +160,51 @@ func HandleSessionsPost(
 			return
 		}
 
+		if err := r.ParseForm(); err != nil {
+			httpHelper.InternalServerError(w, r, err)
+			return
+		}
+
+		bounds := durationbounds.All().SettingsSessions
+		specs := sessionsFieldSpecs(bounds)
+		parsedForm := duration.ReadFormBody(
+			r.PostForm,
+			specs,
+			"maxUserSessionsPerUser",
+			"keepSignedIn",
+		)
+		if !parsedForm.Usable {
+			// Structurally unusable submission (legacy, mixed, missing, duplicate, unknown,
+			// query-only, or invalid-unit parts): make no writes, read current authorized stored
+			// values, and redraw them with the localized review notice (#1204 decision 6).
+			stored, err := apiClient.GetSettingsSessions(r.Context(), jwtInfo.TokenResponse.AccessToken)
+			if err != nil {
+				if render.IsStepUpRequired(err) {
+					render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, "/admin/settings/sessions")
+					return
+				}
+				render.HandleAPIError(httpHelper, w, r, err)
+				return
+			}
+			bind := map[string]interface{}{
+				"settings":   settingsSessionGetFromResponse(stored),
+				"error":      render.StaleSettingsFormMessage(r.Context()),
+				"errorField": "",
+			}
+			if renderErr := httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_settings_sessions.html", bind); renderErr != nil {
+				httpHelper.InternalServerError(w, r, renderErr)
+			}
+			return
+		}
+
+		// Read the cap and restart choice from the POST body only (no URL query fallback).
 		settingsInfo := SettingsSessionPost{
-			UserSessionIdleTimeoutInSeconds:  r.FormValue("userSessionIdleTimeoutInSeconds"),
-			UserSessionMaxLifetimeInSeconds:  r.FormValue("userSessionMaxLifetimeInSeconds"),
-			MaxUserSessionsPerUser:           r.FormValue("maxUserSessionsPerUser"),
-			KeepSignedIn:                     r.FormValue("keepSignedIn"),
-			KeepSignedInIdleTimeoutInSeconds: r.FormValue("keepSignedInIdleTimeoutInSeconds"),
-			KeepSignedInMaxLifetimeInSeconds: r.FormValue("keepSignedInMaxLifetimeInSeconds"),
+			UserSessionIdleTimeout:  parsedForm.Fields["userSessionIdleTimeout"],
+			UserSessionMaxLifetime:  parsedForm.Fields["userSessionMaxLifetime"],
+			MaxUserSessionsPerUser:  r.PostFormValue("maxUserSessionsPerUser"),
+			KeepSignedIn:            r.PostFormValue("keepSignedIn"),
+			KeepSignedInIdleTimeout: parsedForm.Fields["keepSignedInIdleTimeout"],
+			KeepSignedInMaxLifetime: parsedForm.Fields["keepSignedInMaxLifetime"],
 		}
 
 		renderError := func(message, errorField string) {
@@ -123,34 +220,31 @@ func HandleSessionsPost(
 			}
 		}
 
-		// A value that is not a whole number is refused here, at its field. Sent as a number, it
-		// would be refused in the words of another rule, or, for the cap, sent as 0, which means no
-		// limit (#564 decision 6).
-		idleInt, err := strconv.Atoi(strings.TrimSpace(settingsInfo.UserSessionIdleTimeoutInSeconds))
-		if err != nil {
-			renderError(i18n.T(r.Context(), "adminconsole.refusal.settings_sessions.idle_timeout_invalid"), "userSessionIdleTimeoutInSeconds")
-			return
+		// Validate each duration against decisions 4, 6, 7 and 8's whole-number, unit, shared bounds,
+		// and group-identification rules before anything reaches the Admin API. The cap keeps its
+		// own whole-number check.
+		secondsByKey := make(map[string]int, len(specs))
+		for _, spec := range specs {
+			fv := parsedForm.Fields[spec.Key]
+			res := duration.ParseAmount(fv.Amount, fv.Unit, spec.Bounds)
+			if res.Status != duration.ParseOK {
+				msg := duration.BoundRefusalMessage(r.Context(), res.Status, fv.Unit, spec.Bounds)
+				renderError(sessionGroupError(r.Context(), sessionGroupKeyForField(spec.Key), msg), spec.AmountName)
+				return
+			}
+			secondsByKey[spec.Key] = res.Seconds
 		}
-		maxInt, err := strconv.Atoi(strings.TrimSpace(settingsInfo.UserSessionMaxLifetimeInSeconds))
-		if err != nil {
-			renderError(i18n.T(r.Context(), "adminconsole.refusal.settings_sessions.max_lifetime_invalid"), "userSessionMaxLifetimeInSeconds")
-			return
-		}
+
 		maxSessionsInt, err := strconv.Atoi(strings.TrimSpace(settingsInfo.MaxUserSessionsPerUser))
 		if err != nil {
 			renderError(i18n.T(r.Context(), "adminconsole.refusal.settings_sessions.max_sessions_per_user_invalid"), "maxUserSessionsPerUser")
 			return
 		}
-		keepIdleInt, err := strconv.Atoi(strings.TrimSpace(settingsInfo.KeepSignedInIdleTimeoutInSeconds))
-		if err != nil {
-			renderError(i18n.T(r.Context(), "adminconsole.refusal.settings_sessions.keep_signed_in_idle_timeout_invalid"), "keepSignedInIdleTimeoutInSeconds")
-			return
-		}
-		keepMaxInt, err := strconv.Atoi(strings.TrimSpace(settingsInfo.KeepSignedInMaxLifetimeInSeconds))
-		if err != nil {
-			renderError(i18n.T(r.Context(), "adminconsole.refusal.settings_sessions.keep_signed_in_max_lifetime_invalid"), "keepSignedInMaxLifetimeInSeconds")
-			return
-		}
+
+		idleInt := secondsByKey["userSessionIdleTimeout"]
+		maxInt := secondsByKey["userSessionMaxLifetime"]
+		keepIdleInt := secondsByKey["keepSignedInIdleTimeout"]
+		keepMaxInt := secondsByKey["keepSignedInMaxLifetime"]
 
 		updateReq := &api.UpdateSettingsSessionsRequest{
 			UserSessionIdleTimeoutInSeconds: idleInt,
@@ -170,6 +264,11 @@ func HandleSessionsPost(
 				return
 			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
+				mappedMsg, mappedField := mapSessionsAPIError(r.Context(), err, settingsInfo, bounds, idleInt, maxInt, keepMaxInt)
+				if mappedMsg != "" {
+					renderError(mappedMsg, mappedField)
+					return
+				}
 				renderError(message, render.ErrorField(err, sessionsErrorFields))
 			})
 			return
@@ -190,5 +289,61 @@ func HandleSessionsPost(
 		}
 
 		http.Redirect(w, r, baseURL+pagePath, http.StatusFound)
+	}
+}
+
+// mapSessionsAPIError maps recognized 400 Admin API duration refusal codes to the right amount input
+// with localized group-identified chosen-unit guidance without parsing the API's translated prose
+// (#1204 decisions 7 and 8).
+func mapSessionsAPIError(
+	ctx context.Context,
+	err error,
+	form SettingsSessionPost,
+	bounds durationbounds.Sessions,
+	regularIdleSeconds, regularMaxSeconds, keepMaxSeconds int,
+) (string, string) {
+	var apiErr *apiclient.APIError
+	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusBadRequest {
+		return "", ""
+	}
+	const (
+		regularGroupKey = "adminconsole.admin_settings.sessions.group_regular"
+		keepGroupKey    = "adminconsole.admin_settings.sessions.group_keep_signed_in"
+	)
+	switch apiErr.Code {
+	case i18n.ErrCodeSettingsSessionsIdleTimeoutNotPositive:
+		return sessionGroupError(ctx, regularGroupKey, duration.BoundRefusalMessage(ctx, duration.ParseBelowMin, form.UserSessionIdleTimeout.Unit, bounds.UserSessionIdleTimeoutInSeconds)), "userSessionIdleTimeoutAmount"
+	case i18n.ErrCodeSettingsSessionsIdleTimeoutTooLarge:
+		return sessionGroupError(ctx, regularGroupKey, duration.BoundRefusalMessage(ctx, duration.ParseAboveMax, form.UserSessionIdleTimeout.Unit, bounds.UserSessionIdleTimeoutInSeconds)), "userSessionIdleTimeoutAmount"
+	case i18n.ErrCodeSettingsSessionsIdleTimeoutAboveMaxLifetime:
+		base := i18n.T(ctx, "adminconsole.refusal.settings_sessions.regular_idle_above_max")
+		return duration.UpperLimitRefusalMessage(ctx, base, form.UserSessionIdleTimeout.Unit, regularMaxSeconds, false), "userSessionIdleTimeoutAmount"
+	case i18n.ErrCodeSettingsSessionsMaxLifetimeNotPositive:
+		return sessionGroupError(ctx, regularGroupKey, duration.BoundRefusalMessage(ctx, duration.ParseBelowMin, form.UserSessionMaxLifetime.Unit, bounds.UserSessionMaxLifetimeInSeconds)), "userSessionMaxLifetimeAmount"
+	case i18n.ErrCodeSettingsSessionsMaxLifetimeTooLarge:
+		return sessionGroupError(ctx, regularGroupKey, duration.BoundRefusalMessage(ctx, duration.ParseAboveMax, form.UserSessionMaxLifetime.Unit, bounds.UserSessionMaxLifetimeInSeconds)), "userSessionMaxLifetimeAmount"
+	case i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutRequired:
+		return sessionGroupError(ctx, keepGroupKey, duration.BoundRefusalMessage(ctx, duration.ParseMalformed, form.KeepSignedInIdleTimeout.Unit, bounds.KeepSignedInIdleTimeoutInSeconds)), "keepSignedInIdleTimeoutAmount"
+	case i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutNotPositive:
+		return sessionGroupError(ctx, keepGroupKey, duration.BoundRefusalMessage(ctx, duration.ParseBelowMin, form.KeepSignedInIdleTimeout.Unit, bounds.KeepSignedInIdleTimeoutInSeconds)), "keepSignedInIdleTimeoutAmount"
+	case i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutTooLarge:
+		return sessionGroupError(ctx, keepGroupKey, duration.BoundRefusalMessage(ctx, duration.ParseAboveMax, form.KeepSignedInIdleTimeout.Unit, bounds.KeepSignedInIdleTimeoutInSeconds)), "keepSignedInIdleTimeoutAmount"
+	case i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutAboveMaxLifetime:
+		base := i18n.T(ctx, "adminconsole.refusal.settings_sessions.keep_idle_above_max")
+		return duration.UpperLimitRefusalMessage(ctx, base, form.KeepSignedInIdleTimeout.Unit, keepMaxSeconds, false), "keepSignedInIdleTimeoutAmount"
+	case i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutBelowRegular:
+		base := i18n.T(ctx, "adminconsole.refusal.settings_sessions.keep_idle_below_regular")
+		return duration.LowerLimitRefusalMessage(ctx, base, form.KeepSignedInIdleTimeout.Unit, regularIdleSeconds, bounds.KeepSignedInIdleTimeoutInSeconds.MaxSeconds), "keepSignedInIdleTimeoutAmount"
+	case i18n.ErrCodeSettingsSessionsKeepSignedInMaxLifetimeRequired:
+		return sessionGroupError(ctx, keepGroupKey, duration.BoundRefusalMessage(ctx, duration.ParseMalformed, form.KeepSignedInMaxLifetime.Unit, bounds.KeepSignedInMaxLifetimeInSeconds)), "keepSignedInMaxLifetimeAmount"
+	case i18n.ErrCodeSettingsSessionsKeepSignedInMaxLifetimeNotPositive:
+		return sessionGroupError(ctx, keepGroupKey, duration.BoundRefusalMessage(ctx, duration.ParseBelowMin, form.KeepSignedInMaxLifetime.Unit, bounds.KeepSignedInMaxLifetimeInSeconds)), "keepSignedInMaxLifetimeAmount"
+	case i18n.ErrCodeSettingsSessionsKeepSignedInMaxLifetimeTooLarge:
+		return sessionGroupError(ctx, keepGroupKey, duration.BoundRefusalMessage(ctx, duration.ParseAboveMax, form.KeepSignedInMaxLifetime.Unit, bounds.KeepSignedInMaxLifetimeInSeconds)), "keepSignedInMaxLifetimeAmount"
+	case i18n.ErrCodeSettingsSessionsKeepSignedInMaxLifetimeBelowRegular:
+		base := i18n.T(ctx, "adminconsole.refusal.settings_sessions.keep_max_below_regular")
+		return duration.LowerLimitRefusalMessage(ctx, base, form.KeepSignedInMaxLifetime.Unit, regularMaxSeconds, bounds.KeepSignedInMaxLifetimeInSeconds.MaxSeconds), "keepSignedInMaxLifetimeAmount"
+	default:
+		return "", ""
 	}
 }

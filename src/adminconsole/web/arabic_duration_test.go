@@ -25,10 +25,10 @@ func TestArabic_DurationHintsTokenHintAndVerificationWait(t *testing.T) {
 	ctx := i18n.WithLocale(context.Background(), true, "ar-EG")
 	require.Equal(t, "ar", i18n.CatalogTag(ctx))
 	messages, err := json.Marshal(map[string]string{
-		"durationInvalid": i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_invalid"),
-		"durationTooLong": i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_too_long"),
-		"durationZero":    i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_zero"),
-		"durationGlobal":  "5400",
+		"durationZero":   i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_zero"),
+		"durationGlobal": "5400",
+		"durationMin":    "0",
+		"durationMax":    "160000000",
 	})
 	require.NoError(t, err)
 	wait := func(seconds string, want string) durationCase {
@@ -47,8 +47,8 @@ func TestArabic_DurationHintsTokenHintAndVerificationWait(t *testing.T) {
 		formatIn("ar", "950400", settingsUnits, "11 يومًا").rightToLeft(),
 		formatIn("ar", "277860", settingsUnits, "3 أيام، و5 ساعات، و11 دقيقة").rightToLeft(),
 		describeIn("ar", `"0"`, string(messages), "يستخدم الإعداد العام ("+jsFSI+"ساعة و30 دقيقة"+jsPDI+")").rightToLeft(),
-		describeIn("ar", `"x"`, string(messages), "يرجى إدخال عدد صحيح من الثواني.").rightToLeft(),
-		describeIn("ar", `"160000001"`, string(messages), "هذه المدة طويلة جدًا. يرجى إدخال مدة أقصر.").rightToLeft(),
+		describeIn("ar", `"x"`, string(messages), "يرجى إدخال عدد صحيح باستخدام الأرقام من 0 إلى 9.").rightToLeft(),
+		describeIn("ar", `"160000001"`, string(messages), "يرجى إدخال ما لا يزيد على "+jsFSI+"160,000,000 ثانية"+jsPDI+".").rightToLeft(),
 		describeIn("ar", `"3600"`, string(messages), "ساعة").rightToLeft(),
 		wait("60", "مدة الانتظار قبل طلب رمز آخر: "+jsFSI+"دقيقة"+jsPDI+"."),
 		wait("260", "مدة الانتظار قبل طلب رمز آخر: "+jsFSI+"4 دقائق و20 ثانية"+jsPDI+"."),

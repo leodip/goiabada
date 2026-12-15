@@ -9,34 +9,86 @@ import { env } from "./environment";
 
 type FormValues = Record<string, string | boolean>;
 
+const durationUnitMultipliers: Record<string, number> = {
+  seconds: 1,
+  minutes: 60,
+  hours: 3600,
+  days: 86400,
+  weeks: 604800,
+  months: 2592000,
+};
+
 // The values of a settings page's named fields: text and selects by value, checkboxes by state, a
-// group of radios by the value chosen. Password and hidden fields are left out.
+// group of radios by the value chosen. Exact duration controls ([data-duration-field]) are read
+// back as exact seconds under their data-duration-key so baselines, restores and expiry assertions
+// never weaken to accommodate display units (#1204). Password and hidden fields are left out.
 export async function readSettingsForm(page: Page, path: string): Promise<FormValues> {
   await page.goto(`${env.adminUrl}${path}`);
-  return page.locator('form[method="post"]').first().evaluate((form) => {
-    const values: Record<string, string | boolean> = {};
-    for (const element of Array.from(form.querySelectorAll("input[name], select[name]"))) {
-      const field = element as HTMLInputElement | HTMLSelectElement;
-      if (field instanceof HTMLInputElement && ["hidden", "password", "file"].includes(field.type)) continue;
-      if (field instanceof HTMLInputElement && field.type === "radio") {
-        if (field.checked) values[field.name] = field.value;
-        continue;
+  return page
+    .locator('form[method="post"]')
+    .first()
+    .evaluate((form, multipliers) => {
+      const values: Record<string, string | boolean> = {};
+      const durationFieldNames = new Set<string>();
+      for (const container of Array.from(form.querySelectorAll<HTMLElement>("[data-duration-field]"))) {
+        const key = container.dataset.durationKey;
+        const amountId = container.dataset.durationAmountId;
+        const amountEl = amountId ? (document.getElementById(amountId) as HTMLInputElement | null) : null;
+        const selectEl = container.querySelector<HTMLSelectElement>("[data-duration-unit-select]");
+        const hiddenEl = container.querySelector<HTMLInputElement>("[data-duration-unit-input]");
+        if (!key || !amountEl) continue;
+        durationFieldNames.add(amountEl.name);
+        if (selectEl) durationFieldNames.add(selectEl.name);
+        const unit = selectEl && !selectEl.disabled ? selectEl.value : (hiddenEl?.value ?? "seconds");
+        const mult = multipliers[unit];
+        const raw = amountEl.value.trim();
+        if (mult && /^[+-]?[0-9]+$/.test(raw)) {
+          values[key] = String(Number(raw) * mult);
+        } else {
+          values[key] = raw;
+        }
       }
-      values[field.name] = field instanceof HTMLInputElement && field.type === "checkbox" ? field.checked : field.value;
-    }
-    return values;
-  });
+      for (const element of Array.from(form.querySelectorAll("input[name], select[name]"))) {
+        const field = element as HTMLInputElement | HTMLSelectElement;
+        if (field instanceof HTMLInputElement && ["hidden", "password", "file"].includes(field.type)) continue;
+        if (durationFieldNames.has(field.name)) continue;
+        if (field instanceof HTMLInputElement && field.type === "radio") {
+          if (field.checked) values[field.name] = field.value;
+          continue;
+        }
+        values[field.name] = field instanceof HTMLInputElement && field.type === "checkbox" ? field.checked : field.value;
+      }
+      return values;
+    }, durationUnitMultipliers);
 }
 
-// Fills a settings page's fields with these values, leaving the others as they are. A switch can
-// show or hide others (self-registration its email verification, sending email the server's fields),
-// so the fields are set last to first, skipping one that is hidden or disabled, and again until each
-// is set or none can be.
+// Fills a settings page's fields with these values, leaving the others as they are. Exact duration
+// controls keyed by their seconds key (e.g. tokenExpirationInSeconds) clear the amount, switch to
+// seconds, and enter the exact whole number of seconds so any exact duration can be filled cleanly
+// (#1204). A switch can show or hide others (self-registration its email verification, sending email
+// the server's fields), so the fields are set last to first, skipping one that is hidden or
+// disabled, and again until each is set or none can be.
 export async function fillSettingsForm(page: Page, values: FormValues) {
   let pending = Object.entries(values).reverse();
   while (pending.length > 0) {
     const skipped: typeof pending = [];
     for (const [name, value] of pending) {
+      const durationContainer = page.locator(`form [data-duration-field][data-duration-key="${name}"]`);
+      if ((await durationContainer.count()) > 0) {
+        const amountInput = durationContainer.locator('input[type="text"]');
+        const unitSelect = durationContainer.locator("[data-duration-unit-select]");
+        if (!(await amountInput.isVisible()) || (await amountInput.isDisabled())) {
+          skipped.push([name, value]);
+          continue;
+        }
+        await amountInput.fill("");
+        if ((await unitSelect.isVisible()) && !(await unitSelect.isDisabled())) {
+          await unitSelect.selectOption("seconds");
+        }
+        await amountInput.fill(String(value));
+        continue;
+      }
+
       const named = page.locator(`form [name="${name}"]`);
       const isRadio = (await named.first().getAttribute("type")) === "radio";
       const field = isRadio ? page.locator(`form [name="${name}"][value="${value}"]`) : named.first();

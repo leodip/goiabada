@@ -9,7 +9,7 @@ import { defineConfig, devices } from "@playwright/test";
 // removes it afterwards, changes nothing global, and never depends on what another test left, so
 // the suite runs again and again without e2e/reset.sh.
 
-// The specs the Firefox and WebKit projects run (excluding tests tagged @chromium-only): the six
+// The specs the Firefox and WebKit projects run (excluding tests tagged @chromium-only): the seven
 // engine-sensitive files, the persistent script-off remembered-browser journeys in
 // auth-pages/remember-browser.spec.ts, and the password sign-in journey in testapp/web-sign-in.spec.ts.
 const inEveryEngine = [
@@ -19,6 +19,7 @@ const inEveryEngine = [
   /admin-console\/branding\/font-and-logo\.spec\.ts$/,
   /admin-console\/branding\/footer-languages\.spec\.ts$/,
   /admin-console\/early-submit\.spec\.ts$/,
+  /admin-console\/settings\/duration-keyboard\.spec\.ts$/,
   /auth-pages\/remember-browser\.spec\.ts$/,
   /testapp\/web-sign-in\.spec\.ts$/,
 ];
@@ -54,7 +55,8 @@ export default defineConfig({
     // 5; its 56 per-language Custom and full-footer fits carry @chromium-only while the four
     // all-language fits stay in every engine), the brand's uploaded font and logos (#813), the
     // footer links' on-demand language labels (#956), the console's components drawn right to left
-    // (#936 decision 10), the early form submission guard (#995), the persistent script-off
+    // (#936 decision 10), the early form submission guard (#995), the exact duration keyboard and
+    // script-off controls (#1204), the persistent script-off
     // remembered-browser journeys (auth-pages/remember-browser.spec.ts), and one user password
     // sign-in to the test app's web app (testapp/web-sign-in.spec.ts, its other tests tagged
     // @chromium-only) run in Firefox and WebKit too (inEveryEngine above). Every other spec runs in

@@ -8,6 +8,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/durationbounds"
 	"github.com/leodip/goiabada/core/i18n"
 )
 
@@ -57,21 +58,21 @@ func HandleSettingsSessionsPut(
 		}
 
 		// Validation
-		if req.UserSessionIdleTimeoutInSeconds <= 0 {
+		bounds := durationbounds.All().SettingsSessions
+		if req.UserSessionIdleTimeoutInSeconds < bounds.UserSessionIdleTimeoutInSeconds.MinSeconds {
 			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsSessionsIdleTimeoutNotPositive, nil))
 			return
 		}
-		if req.UserSessionMaxLifetimeInSeconds <= 0 {
+		if req.UserSessionMaxLifetimeInSeconds < bounds.UserSessionMaxLifetimeInSeconds.MinSeconds {
 			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsSessionsMaxLifetimeNotPositive, nil))
 			return
 		}
-		const maxValue = 160000000
-		if req.UserSessionIdleTimeoutInSeconds > maxValue {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsSessionsIdleTimeoutTooLarge, map[string]any{"max": maxValue}))
+		if req.UserSessionIdleTimeoutInSeconds > bounds.UserSessionIdleTimeoutInSeconds.MaxSeconds {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsSessionsIdleTimeoutTooLarge, map[string]any{"max": bounds.UserSessionIdleTimeoutInSeconds.MaxSeconds}))
 			return
 		}
-		if req.UserSessionMaxLifetimeInSeconds > maxValue {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsSessionsMaxLifetimeTooLarge, map[string]any{"max": maxValue}))
+		if req.UserSessionMaxLifetimeInSeconds > bounds.UserSessionMaxLifetimeInSeconds.MaxSeconds {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsSessionsMaxLifetimeTooLarge, map[string]any{"max": bounds.UserSessionMaxLifetimeInSeconds.MaxSeconds}))
 			return
 		}
 		if req.UserSessionIdleTimeoutInSeconds > req.UserSessionMaxLifetimeInSeconds {
@@ -102,8 +103,8 @@ func HandleSettingsSessionsPut(
 			return
 		}
 
-		// Both kept lifetimes are required, within 1..160000000, kept idle <= kept max, and
-		// neither shorter than its regular counterpart (#1107 decision 4).
+		// Both kept lifetimes are required, within their shared bounds, kept idle <= kept max, and
+		// neither shorter than its regular counterpart (#1107 decision 4, #1204 decision 2).
 		if req.KeepSignedInIdleTimeoutInSeconds == nil {
 			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutRequired, nil))
 			return
@@ -114,20 +115,20 @@ func HandleSettingsSessionsPut(
 		}
 		keepIdle := *req.KeepSignedInIdleTimeoutInSeconds
 		keepMax := *req.KeepSignedInMaxLifetimeInSeconds
-		if keepIdle <= 0 {
+		if keepIdle < bounds.KeepSignedInIdleTimeoutInSeconds.MinSeconds {
 			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutNotPositive, nil))
 			return
 		}
-		if keepMax <= 0 {
+		if keepMax < bounds.KeepSignedInMaxLifetimeInSeconds.MinSeconds {
 			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsSessionsKeepSignedInMaxLifetimeNotPositive, nil))
 			return
 		}
-		if keepIdle > maxValue {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutTooLarge, map[string]any{"max": maxValue}))
+		if keepIdle > bounds.KeepSignedInIdleTimeoutInSeconds.MaxSeconds {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutTooLarge, map[string]any{"max": bounds.KeepSignedInIdleTimeoutInSeconds.MaxSeconds}))
 			return
 		}
-		if keepMax > maxValue {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsSessionsKeepSignedInMaxLifetimeTooLarge, map[string]any{"max": maxValue}))
+		if keepMax > bounds.KeepSignedInMaxLifetimeInSeconds.MaxSeconds {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsSessionsKeepSignedInMaxLifetimeTooLarge, map[string]any{"max": bounds.KeepSignedInMaxLifetimeInSeconds.MaxSeconds}))
 			return
 		}
 		if keepIdle > keepMax {

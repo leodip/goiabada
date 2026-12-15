@@ -144,11 +144,11 @@ export function walkPagesIn(translation: Translation) {
     await page.locator("#cancelCropBtn").click();
 
     await page.goto(`${clientUrl(client.id, "tokens")}?ui_locales=${tag}`);
-    const lifetime = page.locator('[data-duration-for="tokenExpirationInSeconds"]');
-    await page.locator("#tokenExpirationInSeconds").fill("5400");
+    const lifetime = page.locator('[data-duration-for="tokenExpirationAmount"]');
+    await page.locator("#tokenExpirationAmount").fill("5400");
     await expect(lifetime).toHaveText(wording.tokenLifetime);
-    await page.locator("#tokenExpirationInSeconds").fill("x");
-    await expect(lifetime).toHaveText(wording.wholeSecondsRefusal);
+    await page.locator("#tokenExpirationAmount").fill("x");
+    await expect(lifetime).toHaveText(wording.wholeNumberRefusal);
     await fitsIn(page, translation);
 
     await page.goto(`${resourceUrl(resource.id, "delete")}?ui_locales=${tag}`);

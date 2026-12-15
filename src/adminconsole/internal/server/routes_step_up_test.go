@@ -368,7 +368,14 @@ func TestAdminRoutes_ProtectedActionsHandleStepUpBeforeClassification(t *testing
 		},
 		{
 			name: "client tokens POST", method: http.MethodPost, path: "/admin/clients/7/tokens",
-			form:           url.Values{"tokenExpirationInSeconds": {"300"}, "refreshTokenOfflineIdleTimeoutInSeconds": {"3600"}, "refreshTokenOfflineMaxLifetimeInSeconds": {"7200"}},
+			form: url.Values{
+				"tokenExpirationAmount":                {"5"},
+				"tokenExpirationUnit":                  {"minutes"},
+				"refreshTokenOfflineIdleTimeoutAmount": {"1"},
+				"refreshTokenOfflineIdleTimeoutUnit":   {"hours"},
+				"refreshTokenOfflineMaxLifetimeAmount": {"2"},
+				"refreshTokenOfflineMaxLifetimeUnit":   {"hours"},
+			},
 			wantReturnPath: "/admin/clients/7/tokens", wantAPIMethod: http.MethodPut, wantAPIPath: "/api/v1/admin/clients/7/tokens",
 		},
 		{
@@ -797,12 +804,16 @@ func TestAdminRoutes_ProtectedActionsHandleStepUpBeforeClassification(t *testing
 		{
 			name: "settings sessions POST", method: http.MethodPost, path: "/admin/settings/sessions",
 			form: url.Values{
-				"userSessionIdleTimeoutInSeconds":  {"7200"},
-				"userSessionMaxLifetimeInSeconds":  {"86400"},
-				"maxUserSessionsPerUser":           {"0"},
-				"keepSignedIn":                     {"ask"},
-				"keepSignedInIdleTimeoutInSeconds": {"604800"},
-				"keepSignedInMaxLifetimeInSeconds": {"2592000"},
+				"userSessionIdleTimeoutAmount":  {"2"},
+				"userSessionIdleTimeoutUnit":    {"hours"},
+				"userSessionMaxLifetimeAmount":  {"1"},
+				"userSessionMaxLifetimeUnit":    {"days"},
+				"maxUserSessionsPerUser":        {"0"},
+				"keepSignedIn":                  {"ask"},
+				"keepSignedInIdleTimeoutAmount": {"7"},
+				"keepSignedInIdleTimeoutUnit":   {"days"},
+				"keepSignedInMaxLifetimeAmount": {"30"},
+				"keepSignedInMaxLifetimeUnit":   {"days"},
 			},
 			wantReturnPath: "/admin/settings/sessions", wantAPIMethod: http.MethodPut, wantAPIPath: "/api/v1/admin/settings/sessions",
 		},
@@ -817,9 +828,12 @@ func TestAdminRoutes_ProtectedActionsHandleStepUpBeforeClassification(t *testing
 		{
 			name: "settings tokens POST", method: http.MethodPost, path: "/admin/settings/tokens",
 			form: url.Values{
-				"tokenExpirationInSeconds":                {"300"},
-				"refreshTokenOfflineIdleTimeoutInSeconds": {"2592000"},
-				"refreshTokenOfflineMaxLifetimeInSeconds": {"31536000"},
+				"tokenExpirationAmount":                {"5"},
+				"tokenExpirationUnit":                  {"minutes"},
+				"refreshTokenOfflineIdleTimeoutAmount": {"30"},
+				"refreshTokenOfflineIdleTimeoutUnit":   {"days"},
+				"refreshTokenOfflineMaxLifetimeAmount": {"365"},
+				"refreshTokenOfflineMaxLifetimeUnit":   {"days"},
 			},
 			wantReturnPath: "/admin/settings/tokens", wantAPIMethod: http.MethodPut, wantAPIPath: "/api/v1/admin/settings/tokens",
 		},
@@ -1020,10 +1034,13 @@ func TestAdminRoutes_StepUpEdgeCases(t *testing.T) {
 		})
 
 		form := url.Values{
-			"tokenExpirationInSeconds":                {"300"},
-			"refreshTokenOfflineIdleTimeoutInSeconds": {"3600"},
-			"refreshTokenOfflineMaxLifetimeInSeconds": {"7200"},
-			"dpopBoundAccessTokens":                   {"on"},
+			"tokenExpirationAmount":                {"5"},
+			"tokenExpirationUnit":                  {"minutes"},
+			"refreshTokenOfflineIdleTimeoutAmount": {"1"},
+			"refreshTokenOfflineIdleTimeoutUnit":   {"hours"},
+			"refreshTokenOfflineMaxLifetimeAmount": {"2"},
+			"refreshTokenOfflineMaxLifetimeUnit":   {"hours"},
+			"dpopBoundAccessTokens":                {"on"},
 		}
 		rec := serveConsoleRequest(t, s, http.MethodPost, "/admin/clients/7/tokens", cookies,
 			"application/x-www-form-urlencoded", bytes.NewBufferString(form.Encode()), nil)

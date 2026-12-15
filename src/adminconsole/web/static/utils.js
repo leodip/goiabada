@@ -1068,35 +1068,21 @@ function makeSearchable(select) {
   }
 }
 
-// describeSeconds reads a number of seconds typed into a field as a duration a person reads, such
-// as "2 hours, 30 minutes", in the page's language. messages carries the sentences the page gives
-// for a value that is not a whole number of seconds and for one too long to be meant, the form's
-// data-duration-invalid and data-duration-too-long, and, where zero means something other than no
-// time at all, such as the global setting, data-duration-zero. Where data-duration-global gives
-// the global setting's own duration, the script string js.duration.zero_global says it instead,
-// filled by tFormat, as "Uses the global setting (1 hour)": the sentence, not the script,
-// punctuates it, so a Japanese page writes "グローバル設定を使用（1 時間）", and on a right-to-left
-// page the duration is isolated by its own letters (#667 decision 17). Without that string the
-// bare data-duration-zero is said.
-function describeSeconds(value, messages) {
-  const text = String(value).trim();
-  if (!/^[0-9]+$/.test(text)) {
-    return messages.durationInvalid;
+// parseDurationBound reads a non-negative integer bound in seconds rendered from
+// core/durationbounds's shared duration bounds (data-duration-min / data-duration-max), or returns
+// null if absent or not a safe non-negative integer.
+function parseDurationBound(raw) {
+  if (typeof raw === "number") {
+    return Number.isSafeInteger(raw) && raw >= 0 ? raw : null;
   }
-  const seconds = Number(text);
-  if (seconds === 0 && messages.durationZero) {
-    if (/^[0-9]+$/.test(messages.durationGlobal || "") &&
-        Object.prototype.hasOwnProperty.call(i18nStrings(), "js.duration.zero_global")) {
-      const globalDuration = formatDuration(Number(messages.durationGlobal), settingsDurationUnits);
-      return tFormat("js.duration.zero_global", { duration: globalDuration });
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (/^[0-9]+$/.test(trimmed)) {
+      const parsed = Number(trimmed);
+      return Number.isSafeInteger(parsed) ? parsed : null;
     }
-    return messages.durationZero;
   }
-  // About five years.
-  if (seconds > 160000000) {
-    return messages.durationTooLong;
-  }
-  return formatDuration(seconds, settingsDurationUnits);
+  return null;
 }
 
 // settingsDurationUnits are the units a settings field's readout counts in, days down to seconds.
@@ -1155,53 +1141,328 @@ function durationLanguage() {
   return "en";
 }
 
-// setUpDurations writes, under each duration field, the number of seconds typed as a duration a
-// person reads, as the value changes and as the browser restores it: into each element marked
-// data-duration-for, naming the field, with the sentences describeSeconds takes from the field's
-// form, and the element's own data-duration-global. A field redrawn with a server refusal
-// (aria-invalid="true") stays silent about an invalid or too-long number until the person edits it
-// (or the browser restores a different value), so the server's refusal stands alone (#845 decision
-// 14). On the first edit, the live check takes over: the stale server message and its
-// aria-describedby token are removed, aria-invalid follows live validity, and the readout and
-// standing help stay attached (#845 D2). Fields without a server refusal keep updating their
-// readout without setting aria-invalid (#845 D3).
-function setUpDurations() {
-  document.querySelectorAll("[data-duration-for]").forEach(function (output) {
-    const input = document.getElementById(output.dataset.durationFor);
-    if (!input || !input.form) {
+// DURATION_UNITS maps the six canonical duration unit values to their exact elapsed seconds and
+// ECMA-402 Intl.NumberFormat simple unit identifiers (#1204 decision 4).
+const DURATION_UNITS = {
+  seconds: { mult: 1, intl: "second" },
+  minutes: { mult: 60, intl: "minute" },
+  hours: { mult: 3600, intl: "hour" },
+  days: { mult: 86400, intl: "day" },
+  weeks: { mult: 604800, intl: "week" },
+  months: { mult: 2592000, intl: "month" }
+};
+
+// formatUnitCount formats count in one of the six canonical duration units using CLDR's long unit
+// form with Western digits in the page's catalog language.
+function formatUnitCount(count, unit) {
+  const info = DURATION_UNITS[unit];
+  if (!info || typeof count !== "number" || !Number.isFinite(count)) {
+    return String(count);
+  }
+  return new Intl.NumberFormat(durationLanguage(), {
+    style: "unit",
+    unit: info.intl,
+    unitDisplay: "long",
+    numberingSystem: "latn"
+  }).format(count);
+}
+
+// formatExactSeconds formats seconds in its largest exact whole unit through days, matching
+// adminconsole/internal/duration.FormatExactSeconds (#1204 decisions 4 and 7).
+function formatExactSeconds(seconds) {
+  if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds <= 0) {
+    return formatUnitCount(seconds, "seconds");
+  }
+  if (seconds % 86400 === 0) {
+    return formatUnitCount(seconds / 86400, "days");
+  }
+  if (seconds % 3600 === 0) {
+    return formatUnitCount(seconds / 3600, "hours");
+  }
+  if (seconds % 60 === 0) {
+    return formatUnitCount(seconds / 60, "minutes");
+  }
+  return formatUnitCount(seconds, "seconds");
+}
+
+// trimDurationInput trims leading and trailing Unicode White_Space code points to match Go's
+// strings.TrimSpace (unicode.IsSpace), which trims U+0085 and retains U+FEFF (#1204 decision 7).
+function trimDurationInput(value) {
+  if (value == null) {
+    return "";
+  }
+  return String(value).replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
+}
+
+// parseDurationAmount parses value as a whole number of unit against optional inclusive bounds
+// minSeconds and maxSeconds, checking arithmetic before multiplication to match
+// adminconsole/internal/duration.ParseAmount (#1204 decisions 6 and 7).
+function parseDurationAmount(value, unit, minSeconds, maxSeconds) {
+  const info = DURATION_UNITS[unit];
+  if (!info) {
+    return { ok: false, reason: "malformed" };
+  }
+  const text = trimDurationInput(value);
+  if (!/^[+-]?[0-9]+$/.test(text)) {
+    return { ok: false, reason: "malformed" };
+  }
+  const negative = text[0] === "-";
+  const digits = (text[0] === "+" || text[0] === "-" ? text.slice(1) : text).replace(/^0+/, "");
+  if (digits === "") {
+    if (minSeconds !== null && 0 < minSeconds) {
+      return { ok: false, reason: "below_min" };
+    }
+    if (maxSeconds !== null && 0 > maxSeconds) {
+      return { ok: false, reason: "above_max" };
+    }
+    return { ok: true, amount: 0, seconds: 0 };
+  }
+  if (negative) {
+    return { ok: false, reason: "below_min" };
+  }
+  if (digits.length > 16) {
+    return { ok: false, reason: "above_max" };
+  }
+  const amount = Number(digits);
+  const mult = info.mult;
+  const maxInUnit = maxSeconds !== null ? Math.floor(maxSeconds / mult) : Math.floor(Number.MAX_SAFE_INTEGER / mult);
+  if (!Number.isSafeInteger(amount) || amount > maxInUnit) {
+    return { ok: false, reason: "above_max" };
+  }
+  const minInUnit = minSeconds !== null && minSeconds > 0 ? Math.ceil(minSeconds / mult) : 0;
+  if (minSeconds !== null && amount < minInUnit) {
+    return { ok: false, reason: "below_min" };
+  }
+  return { ok: true, amount: amount, seconds: amount * mult };
+}
+
+// describeDurationAmountResult validates value in unit against rendered bounds and returns both
+// validity and localized chosen-unit feedback (#1204 decisions 4 and 7).
+function describeDurationAmountResult(value, unit, options) {
+  let minSeconds = parseDurationBound(options.durationMin);
+  if (minSeconds === null) {
+    minSeconds = options.durationZero ? 0 : 1;
+  }
+  const maxSeconds = parseDurationBound(options.durationMax);
+  const parsed = parseDurationAmount(value, unit, minSeconds, maxSeconds);
+  const info = DURATION_UNITS[unit];
+  if (!parsed.ok) {
+    if (parsed.reason === "malformed" || !info) {
+      return { valid: false, text: t("js.duration.invalid") };
+    }
+    const mult = info.mult;
+    const maxInUnit = maxSeconds !== null ? Math.floor(maxSeconds / mult) : null;
+    const minInUnit = minSeconds > 0 ? Math.ceil(minSeconds / mult) : 0;
+    if (maxInUnit !== null && minSeconds > 0 && maxInUnit < minInUnit) {
+      if (minSeconds > 1 && maxSeconds >= mult) {
+        return {
+          valid: false,
+          text: tFormat("js.duration.no_unit_fit_range", {
+            exactMin: formatExactSeconds(minSeconds),
+            exactMax: formatExactSeconds(maxSeconds)
+          })
+        };
+      }
+      return {
+        valid: false,
+        text: tFormat("js.duration.no_unit_fit", { exactMax: formatExactSeconds(maxSeconds) })
+      };
+    }
+    if (maxInUnit !== null && minSeconds === 0 && parsed.reason === "above_max" && maxInUnit < 1) {
+      return {
+        valid: false,
+        text: tFormat("js.duration.no_unit_fit_inherit", { exactMax: formatExactSeconds(maxSeconds) })
+      };
+    }
+    if (parsed.reason === "below_min") {
+      const minLabel = formatUnitCount(minInUnit, unit);
+      if (minSeconds % mult === 0) {
+        return { valid: false, text: tFormat("js.duration.min_exact", { min: minLabel }) };
+      }
+      return {
+        valid: false,
+        text: tFormat("js.duration.min_indivisible", {
+          min: minLabel,
+          exactMin: formatExactSeconds(minSeconds)
+        })
+      };
+    }
+    if (maxSeconds !== null) {
+      const maxLabel = formatUnitCount(maxInUnit, unit);
+      if (maxSeconds % mult === 0) {
+        return { valid: false, text: tFormat("js.duration.max_exact", { max: maxLabel }) };
+      }
+      return {
+        valid: false,
+        text: tFormat("js.duration.max_indivisible", {
+          max: maxLabel,
+          exactMax: formatExactSeconds(maxSeconds)
+        })
+      };
+    }
+    return { valid: false, text: t("js.duration.invalid") };
+  }
+  if (parsed.seconds === 0 && options.durationZero) {
+    if (/^[0-9]+$/.test(options.durationGlobal || "") &&
+        Object.prototype.hasOwnProperty.call(i18nStrings(), "js.duration.zero_global")) {
+      const globalDuration = formatDuration(Number(options.durationGlobal), settingsDurationUnits);
+      return { valid: true, text: tFormat("js.duration.zero_global", { duration: globalDuration }) };
+    }
+    return { valid: true, text: options.durationZero };
+  }
+  return { valid: true, text: formatDuration(parsed.seconds, settingsDurationUnits) };
+}
+
+// removeDescribedByToken removes one id token from element's aria-describedby attribute, removing
+// the attribute altogether if no tokens remain.
+function removeDescribedByToken(element, tokenToRemove) {
+  if (!tokenToRemove) {
+    return;
+  }
+  const tokens = (element.getAttribute("aria-describedby") || "").split(/\s+/).filter(function (token) {
+    return token && token !== tokenToRemove;
+  });
+  if (tokens.length > 0) {
+    element.setAttribute("aria-describedby", tokens.join(" "));
+  } else {
+    element.removeAttribute("aria-describedby");
+  }
+}
+
+// setUpDurationFields enhances each [data-duration-field] control (#1204 decisions 4, 6 and 7):
+// replaces the server-rendered fixed visible unit with the native unit <select>, disables the
+// fallback hidden unit input so the visible <select> itself supplies the single submitted unit,
+// converts valid amounts exactly in either direction, refuses incompatible units with an
+// explanation naming both units, allows any unit when blank, preserves malformed drafts for
+// correction, lets keyboard navigation skip across incompatible units (such as days to months past
+// weeks), and hands server refusals back cleanly on edit.
+function setUpDurationFields() {
+  document.querySelectorAll("[data-duration-field]").forEach(function (field) {
+    const amountId = field.dataset.durationAmountId;
+    const input = document.getElementById(amountId);
+    const select = field.querySelector("[data-duration-unit-select]");
+    const hiddenUnit = field.querySelector("[data-duration-unit-input]");
+    const fixedUnit = field.querySelector("[data-duration-fixed-unit]");
+    const picker = field.querySelector("[data-duration-unit-picker]");
+    const output = field.querySelector("[data-duration-for]");
+    const note = field.querySelector("[data-duration-unit-note]");
+    const monthNote = field.querySelector("[data-duration-month-note]");
+    if (!input || !input.form || !select || !hiddenUnit || !output) {
       return;
     }
-    const messages = Object.assign({}, input.form.dataset, output.dataset);
+
+    const options = Object.assign({}, input.form.dataset, field.dataset, output.dataset);
+    let minSeconds = parseDurationBound(options.durationMin);
+    if (minSeconds === null) {
+      minSeconds = options.durationZero ? 0 : 1;
+    }
+    const maxSeconds = parseDurationBound(options.durationMax);
+
+    const optionLabel = function (unitValue) {
+      for (let i = 0; i < select.options.length; i++) {
+        if (select.options[i].value === unitValue) {
+          return select.options[i].textContent.trim();
+        }
+      }
+      return unitValue;
+    };
+
+    const syncMonthNote = function (unitValue) {
+      if (!monthNote) {
+        return;
+      }
+      if (unitValue === "months") {
+        const label = (monthNote.dataset && monthNote.dataset.durationMonthLabel) || optionLabel("months");
+        if (monthNote.textContent !== label) {
+          monthNote.textContent = label;
+        }
+        if (monthNote.hidden) {
+          monthNote.hidden = false;
+        }
+      } else {
+        if (monthNote.textContent !== "") {
+          monthNote.textContent = "";
+        }
+        if (!monthNote.hidden) {
+          monthNote.hidden = true;
+        }
+      }
+    };
+
+    let currentUnit = "seconds";
+    const syncUnitFromSelect = function () {
+      if (Object.prototype.hasOwnProperty.call(DURATION_UNITS, select.value)) {
+        currentUnit = select.value;
+      } else if (Object.prototype.hasOwnProperty.call(DURATION_UNITS, hiddenUnit.value)) {
+        currentUnit = hiddenUnit.value;
+        select.value = currentUnit;
+      } else {
+        currentUnit = "seconds";
+        select.value = currentUnit;
+      }
+      hiddenUnit.value = currentUnit;
+      if (fixedUnit) {
+        fixedUnit.textContent = optionLabel(currentUnit);
+      }
+      syncMonthNote(currentUnit);
+    };
+
+    // Capture the server-rendered unit before syncing from <select>, because setting .value on
+    // <input type="hidden"> also rewrites its value attribute and therefore .defaultValue.
+    const serverUnit = hiddenUnit.defaultValue;
+    // Sync initial/restored unit from the native <select> first so a browser history restore is
+    // not overwritten by the server-rendered hidden fallback value.
+    syncUnitFromSelect();
+    const defaultUnit = Object.prototype.hasOwnProperty.call(DURATION_UNITS, serverUnit)
+      ? serverUnit
+      : currentUnit;
+
+    // Reveal the native unit selector in place of the fixed fallback label and hand off submission
+    // from the hidden fallback input to the visible <select>.
+    if (fixedUnit) {
+      fixedUnit.hidden = true;
+      removeDescribedByToken(input, fixedUnit.id);
+    }
+    if (picker) {
+      picker.hidden = false;
+    }
+    if (!select.name && hiddenUnit.name) {
+      select.name = hiddenUnit.name;
+    }
+    hiddenUnit.disabled = true;
+    select.disabled = false;
+
+    const liveStatus = document.createElement("span");
+    liveStatus.className = "sr-only";
+    liveStatus.setAttribute("role", "status");
+    liveStatus.setAttribute("data-duration-live-status", "");
+    field.appendChild(liveStatus);
+
     const serverErrorId = input.id + "-error";
     const hadServerError = input.getAttribute("aria-invalid") === "true";
     let holdingServerError = hadServerError;
     let edited = false;
+
     const clearServerError = function () {
       holdingServerError = false;
       const serverError = document.getElementById(serverErrorId);
       if (serverError) {
         serverError.remove();
       }
-      const tokens = (input.getAttribute("aria-describedby") || "").split(/\s+/).filter(function (token) {
-        return token && token !== serverErrorId;
-      });
-      if (tokens.length > 0) {
-        input.setAttribute("aria-describedby", tokens.join(" "));
-      } else {
-        input.removeAttribute("aria-describedby");
-      }
+      removeDescribedByToken(input, serverErrorId);
     };
+
     const update = function () {
-      if (holdingServerError && (edited || input.value !== input.defaultValue)) {
+      if (holdingServerError && (edited || input.value !== input.defaultValue || currentUnit !== defaultUnit)) {
         clearServerError();
       }
-      const text = describeSeconds(input.value, messages);
-      const liveInvalid = text === messages.durationInvalid || text === messages.durationTooLong;
+      const described = describeDurationAmountResult(input.value, currentUnit, options);
+      const liveInvalid = !described.valid;
       if (holdingServerError) {
-        output.textContent = liveInvalid ? "" : text;
+        output.textContent = liveInvalid ? "" : described.text;
         return;
       }
-      output.textContent = text;
+      output.textContent = described.text;
       if (hadServerError) {
         if (liveInvalid) {
           input.setAttribute("aria-invalid", "true");
@@ -1210,15 +1471,165 @@ function setUpDurations() {
         }
       }
     };
+
+    const applyUnitChange = function (targetUnit) {
+      if (!Object.prototype.hasOwnProperty.call(DURATION_UNITS, targetUnit)) {
+        select.value = currentUnit;
+        hiddenUnit.value = currentUnit;
+        return;
+      }
+      if (targetUnit === currentUnit) {
+        hiddenUnit.value = currentUnit;
+        return;
+      }
+      const trimmed = trimDurationInput(input.value);
+      if (trimmed === "") {
+        currentUnit = targetUnit;
+        select.value = currentUnit;
+        hiddenUnit.value = currentUnit;
+        if (fixedUnit) {
+          fixedUnit.textContent = optionLabel(currentUnit);
+        }
+        syncMonthNote(currentUnit);
+        if (note) {
+          note.textContent = "";
+        }
+        liveStatus.textContent = "";
+        edited = true;
+        update();
+        if (typeof field.dispatchEvent === "function" && typeof Event === "function") {
+          field.dispatchEvent(new Event("durationchange", { bubbles: true }));
+        }
+        return;
+      }
+      const parsed = parseDurationAmount(input.value, currentUnit, minSeconds, maxSeconds);
+      if (!parsed.ok) {
+        // Keep malformed or out-of-range drafts untouched for correction.
+        select.value = currentUnit;
+        hiddenUnit.value = currentUnit;
+        if (note) {
+          note.textContent = "";
+        }
+        liveStatus.textContent = "";
+        update();
+        return;
+      }
+      const targetMult = DURATION_UNITS[targetUnit].mult;
+      if (parsed.seconds % targetMult !== 0) {
+        select.value = currentUnit;
+        hiddenUnit.value = currentUnit;
+        liveStatus.textContent = "";
+        if (note) {
+          note.textContent = tFormat("js.duration.cannot_convert", {
+            value: formatUnitCount(parsed.amount, currentUnit),
+            toUnit: optionLabel(targetUnit)
+          });
+        }
+        return;
+      }
+      const convertedAmount = parsed.seconds / targetMult;
+      input.value = String(convertedAmount);
+      currentUnit = targetUnit;
+      select.value = currentUnit;
+      hiddenUnit.value = currentUnit;
+      if (fixedUnit) {
+        fixedUnit.textContent = optionLabel(currentUnit);
+      }
+      syncMonthNote(currentUnit);
+      if (note) {
+        note.textContent = "";
+      }
+      edited = true;
+      update();
+      liveStatus.textContent = tFormat("js.duration.converted", {
+        value: formatUnitCount(convertedAmount, currentUnit)
+      });
+      if (typeof field.dispatchEvent === "function" && typeof Event === "function") {
+        field.dispatchEvent(new Event("durationchange", { bubbles: true }));
+      }
+    };
+
+    select.addEventListener("change", function () {
+      applyUnitChange(select.value);
+    });
+
+    // Keyboard navigation on the unit selector skips incompatible options so every exact option
+    // remains reachable (such as days to months past weeks) in Chromium, Firefox and WebKit
+    // without moving focus or submitting (#1204 decision 4).
+    select.addEventListener("keydown", function (event) {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+        return;
+      }
+      const rtl = document.documentElement.dir === "rtl";
+      let step = 0;
+      let startIdx = -1;
+      if (event.key === "ArrowDown" || (!rtl && event.key === "ArrowRight") || (rtl && event.key === "ArrowLeft")) {
+        step = 1;
+        startIdx = select.selectedIndex + 1;
+      } else if (event.key === "ArrowUp" || (!rtl && event.key === "ArrowLeft") || (rtl && event.key === "ArrowRight")) {
+        step = -1;
+        startIdx = select.selectedIndex - 1;
+      } else if (event.key === "Home") {
+        step = 1;
+        startIdx = 0;
+      } else if (event.key === "End") {
+        step = -1;
+        startIdx = select.options.length - 1;
+      } else {
+        return;
+      }
+      event.preventDefault();
+      const trimmed = trimDurationInput(input.value);
+      if (trimmed === "") {
+        if (startIdx >= 0 && startIdx < select.options.length) {
+          applyUnitChange(select.options[startIdx].value);
+        }
+        return;
+      }
+      const parsed = parseDurationAmount(input.value, currentUnit, minSeconds, maxSeconds);
+      if (!parsed.ok) {
+        return;
+      }
+      for (let i = startIdx; i >= 0 && i < select.options.length; i += step) {
+        const candidate = select.options[i].value;
+        const info = DURATION_UNITS[candidate];
+        if (info && parsed.seconds % info.mult === 0) {
+          applyUnitChange(candidate);
+          return;
+        }
+      }
+      // No compatible option exists in this direction; attempt the adjacent option so the user
+      // gets the incompatibility explanation naming both units.
+      if (startIdx >= 0 && startIdx < select.options.length && select.options[startIdx].value !== currentUnit) {
+        applyUnitChange(select.options[startIdx].value);
+      }
+    });
+
     const onInput = debounce(update, 300);
     input.addEventListener("input", function () {
       edited = true;
+      if (note) {
+        note.textContent = "";
+      }
+      liveStatus.textContent = "";
       onInput();
     });
-    // pageshow comes after the browser restores the form, as on Back, which fires no input.
-    window.addEventListener("pageshow", update);
+
+    window.addEventListener("pageshow", function () {
+      syncUnitFromSelect();
+      if (note) {
+        note.textContent = "";
+      }
+      update();
+    });
+
     update();
   });
+}
+
+// setUpDurations wires every [data-duration-field] control (#1204 decisions 4, 6 and 7).
+function setUpDurations() {
+  setUpDurationFields();
 }
 
 // changesToConfirm lists what a save of form changes that its page asks about first: the sentence,

@@ -21,10 +21,10 @@ import (
 func TestKorean_DurationHintsTokenHintAndVerificationWait(t *testing.T) {
 	ctx := i18n.WithLocale(context.Background(), true, "ko-KR")
 	messages, err := json.Marshal(map[string]string{
-		"durationInvalid": i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_invalid"),
-		"durationTooLong": i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_too_long"),
-		"durationZero":    i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_zero"),
-		"durationGlobal":  "5400",
+		"durationZero":   i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_zero"),
+		"durationGlobal": "5400",
+		"durationMin":    "0",
+		"durationMax":    "160000000",
 	})
 	require.NoError(t, err)
 	cases := []durationCase{
@@ -39,8 +39,8 @@ func TestKorean_DurationHintsTokenHintAndVerificationWait(t *testing.T) {
 		formatIn("ko", "59.6", waitUnits, "1분"),
 		formatIn("ko", "660", waitUnits, "11분"),
 		describeIn("ko", `"0"`, string(messages), "전역 설정 사용(1시간 30분)"),
-		describeIn("ko", `"x"`, string(messages), "초 단위의 정수를 입력하세요."),
-		describeIn("ko", `"160000001"`, string(messages), "너무 깁니다. 더 짧은 기간을 입력하세요."),
+		describeIn("ko", `"x"`, string(messages), "숫자 0부터 9까지 사용하여 정수를 입력하세요."),
+		describeIn("ko", `"160000001"`, string(messages), "최대 160,000,000초 이하로 입력하세요."),
 		describeIn("ko", `"3600"`, string(messages), "1시간"),
 	}
 	cases = withStrings(cases, scriptStringsIn(ctx))

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/leodip/goiabada/adminconsole/internal/duration"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/i18n"
 )
@@ -32,24 +33,24 @@ var newUserDefaultsErrorFields = map[string]string{
 
 // sessionsErrorFields maps the session settings' refusals to the field each is about.
 var sessionsErrorFields = map[string]string{
-	i18n.ErrCodeSettingsSessionsIdleTimeoutNotPositive:                  "userSessionIdleTimeoutInSeconds",
-	i18n.ErrCodeSettingsSessionsIdleTimeoutTooLarge:                     "userSessionIdleTimeoutInSeconds",
-	i18n.ErrCodeSettingsSessionsIdleTimeoutAboveMaxLifetime:             "userSessionIdleTimeoutInSeconds",
-	i18n.ErrCodeSettingsSessionsMaxLifetimeNotPositive:                  "userSessionMaxLifetimeInSeconds",
-	i18n.ErrCodeSettingsSessionsMaxLifetimeTooLarge:                     "userSessionMaxLifetimeInSeconds",
+	i18n.ErrCodeSettingsSessionsIdleTimeoutNotPositive:                  "userSessionIdleTimeoutAmount",
+	i18n.ErrCodeSettingsSessionsIdleTimeoutTooLarge:                     "userSessionIdleTimeoutAmount",
+	i18n.ErrCodeSettingsSessionsIdleTimeoutAboveMaxLifetime:             "userSessionIdleTimeoutAmount",
+	i18n.ErrCodeSettingsSessionsMaxLifetimeNotPositive:                  "userSessionMaxLifetimeAmount",
+	i18n.ErrCodeSettingsSessionsMaxLifetimeTooLarge:                     "userSessionMaxLifetimeAmount",
 	i18n.ErrCodeSettingsSessionsMaxSessionsPerUserRequired:              "maxUserSessionsPerUser",
 	i18n.ErrCodeSettingsSessionsMaxSessionsPerUserOutOfRange:            "maxUserSessionsPerUser",
 	i18n.ErrCodeSettingsSessionsKeepSignedInRequired:                    "keepSignedIn",
 	i18n.ErrCodeSettingsSessionsKeepSignedInInvalid:                     "keepSignedIn",
-	i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutRequired:         "keepSignedInIdleTimeoutInSeconds",
-	i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutNotPositive:      "keepSignedInIdleTimeoutInSeconds",
-	i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutTooLarge:         "keepSignedInIdleTimeoutInSeconds",
-	i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutAboveMaxLifetime: "keepSignedInIdleTimeoutInSeconds",
-	i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutBelowRegular:     "keepSignedInIdleTimeoutInSeconds",
-	i18n.ErrCodeSettingsSessionsKeepSignedInMaxLifetimeRequired:         "keepSignedInMaxLifetimeInSeconds",
-	i18n.ErrCodeSettingsSessionsKeepSignedInMaxLifetimeNotPositive:      "keepSignedInMaxLifetimeInSeconds",
-	i18n.ErrCodeSettingsSessionsKeepSignedInMaxLifetimeTooLarge:         "keepSignedInMaxLifetimeInSeconds",
-	i18n.ErrCodeSettingsSessionsKeepSignedInMaxLifetimeBelowRegular:     "keepSignedInMaxLifetimeInSeconds",
+	i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutRequired:         "keepSignedInIdleTimeoutAmount",
+	i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutNotPositive:      "keepSignedInIdleTimeoutAmount",
+	i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutTooLarge:         "keepSignedInIdleTimeoutAmount",
+	i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutAboveMaxLifetime: "keepSignedInIdleTimeoutAmount",
+	i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutBelowRegular:     "keepSignedInIdleTimeoutAmount",
+	i18n.ErrCodeSettingsSessionsKeepSignedInMaxLifetimeRequired:         "keepSignedInMaxLifetimeAmount",
+	i18n.ErrCodeSettingsSessionsKeepSignedInMaxLifetimeNotPositive:      "keepSignedInMaxLifetimeAmount",
+	i18n.ErrCodeSettingsSessionsKeepSignedInMaxLifetimeTooLarge:         "keepSignedInMaxLifetimeAmount",
+	i18n.ErrCodeSettingsSessionsKeepSignedInMaxLifetimeBelowRegular:     "keepSignedInMaxLifetimeAmount",
 }
 
 // auditLogsErrorFields maps the audit logging settings' refusals to the retention, the one field
@@ -112,16 +113,16 @@ var sendTestErrorFields = map[string]string{
 	i18n.ErrCodeEmailTooLong:                     "destinationEmail",
 }
 
-// tokensErrorFields maps the token settings' refusals to the duration each is about. The idle
-// timeout above the maximum lifetime shares the client tokens' key.
+// tokensErrorFields maps the token settings' refusals to the duration amount input each is about.
+// The idle timeout above the maximum lifetime shares the client tokens' key.
 var tokensErrorFields = map[string]string{
-	i18n.ErrCodeSettingsTokensTokenExpirationNotPositive:       "tokenExpirationInSeconds",
-	i18n.ErrCodeSettingsTokensTokenExpirationTooLarge:          "tokenExpirationInSeconds",
-	i18n.ErrCodeSettingsTokensOfflineIdleTimeoutNotPositive:    "refreshTokenOfflineIdleTimeoutInSeconds",
-	i18n.ErrCodeSettingsTokensOfflineIdleTimeoutTooLarge:       "refreshTokenOfflineIdleTimeoutInSeconds",
-	i18n.ErrCodeClientTokensOfflineIdleTimeoutAboveMaxLifetime: "refreshTokenOfflineIdleTimeoutInSeconds",
-	i18n.ErrCodeSettingsTokensOfflineMaxLifetimeNotPositive:    "refreshTokenOfflineMaxLifetimeInSeconds",
-	i18n.ErrCodeSettingsTokensOfflineMaxLifetimeTooLarge:       "refreshTokenOfflineMaxLifetimeInSeconds",
+	i18n.ErrCodeSettingsTokensTokenExpirationNotPositive:       "tokenExpirationAmount",
+	i18n.ErrCodeSettingsTokensTokenExpirationTooLarge:          "tokenExpirationAmount",
+	i18n.ErrCodeSettingsTokensOfflineIdleTimeoutNotPositive:    "refreshTokenOfflineIdleTimeoutAmount",
+	i18n.ErrCodeSettingsTokensOfflineIdleTimeoutTooLarge:       "refreshTokenOfflineIdleTimeoutAmount",
+	i18n.ErrCodeClientTokensOfflineIdleTimeoutAboveMaxLifetime: "refreshTokenOfflineIdleTimeoutAmount",
+	i18n.ErrCodeSettingsTokensOfflineMaxLifetimeNotPositive:    "refreshTokenOfflineMaxLifetimeAmount",
+	i18n.ErrCodeSettingsTokensOfflineMaxLifetimeTooLarge:       "refreshTokenOfflineMaxLifetimeAmount",
 }
 
 // SettingsEmailGet is the email settings page as loaded. SMTPPassword is always empty: the API never
@@ -241,35 +242,119 @@ type SettingsRememberBrowser struct {
 type SettingsSessionGet struct {
 	UserSessionIdleTimeoutInSeconds  int
 	UserSessionMaxLifetimeInSeconds  int
+	UserSessionIdleTimeout           duration.FieldValue
+	UserSessionMaxLifetime           duration.FieldValue
 	MaxUserSessionsPerUser           int
 	KeepSignedIn                     string
 	KeepSignedInIdleTimeoutInSeconds int
 	KeepSignedInMaxLifetimeInSeconds int
+	KeepSignedInIdleTimeout          duration.FieldValue
+	KeepSignedInMaxLifetime          duration.FieldValue
+}
+
+func (s SettingsSessionGet) UserSessionIdleTimeoutField() duration.FieldValue {
+	if s.UserSessionIdleTimeout.Unit != "" {
+		return s.UserSessionIdleTimeout
+	}
+	return duration.FromSeconds(s.UserSessionIdleTimeoutInSeconds)
+}
+
+func (s SettingsSessionGet) UserSessionMaxLifetimeField() duration.FieldValue {
+	if s.UserSessionMaxLifetime.Unit != "" {
+		return s.UserSessionMaxLifetime
+	}
+	return duration.FromSeconds(s.UserSessionMaxLifetimeInSeconds)
+}
+
+func (s SettingsSessionGet) KeepSignedInIdleTimeoutField() duration.FieldValue {
+	if s.KeepSignedInIdleTimeout.Unit != "" {
+		return s.KeepSignedInIdleTimeout
+	}
+	return duration.FromSeconds(s.KeepSignedInIdleTimeoutInSeconds)
+}
+
+func (s SettingsSessionGet) KeepSignedInMaxLifetimeField() duration.FieldValue {
+	if s.KeepSignedInMaxLifetime.Unit != "" {
+		return s.KeepSignedInMaxLifetime
+	}
+	return duration.FromSeconds(s.KeepSignedInMaxLifetimeInSeconds)
 }
 
 type SettingsSessionPost struct {
-	UserSessionIdleTimeoutInSeconds  string
-	UserSessionMaxLifetimeInSeconds  string
-	MaxUserSessionsPerUser           string
-	KeepSignedIn                     string
-	KeepSignedInIdleTimeoutInSeconds string
-	KeepSignedInMaxLifetimeInSeconds string
+	UserSessionIdleTimeout  duration.FieldValue
+	UserSessionMaxLifetime  duration.FieldValue
+	MaxUserSessionsPerUser  string
+	KeepSignedIn            string
+	KeepSignedInIdleTimeout duration.FieldValue
+	KeepSignedInMaxLifetime duration.FieldValue
+}
+
+func (s SettingsSessionPost) UserSessionIdleTimeoutField() duration.FieldValue {
+	return s.UserSessionIdleTimeout
+}
+
+func (s SettingsSessionPost) UserSessionMaxLifetimeField() duration.FieldValue {
+	return s.UserSessionMaxLifetime
+}
+
+func (s SettingsSessionPost) KeepSignedInIdleTimeoutField() duration.FieldValue {
+	return s.KeepSignedInIdleTimeout
+}
+
+func (s SettingsSessionPost) KeepSignedInMaxLifetimeField() duration.FieldValue {
+	return s.KeepSignedInMaxLifetime
 }
 
 type SettingsTokenGet struct {
 	TokenExpirationInSeconds                int
 	RefreshTokenOfflineIdleTimeoutInSeconds int
 	RefreshTokenOfflineMaxLifetimeInSeconds int
+	TokenExpiration                         duration.FieldValue
+	RefreshTokenOfflineIdleTimeout          duration.FieldValue
+	RefreshTokenOfflineMaxLifetime          duration.FieldValue
 	IncludeOpenIDConnectClaimsInAccessToken bool
 	IncludeOpenIDConnectClaimsInIDToken     bool
 }
 
+func (s SettingsTokenGet) TokenExpirationField() duration.FieldValue {
+	if s.TokenExpiration.Unit != "" {
+		return s.TokenExpiration
+	}
+	return duration.FromSeconds(s.TokenExpirationInSeconds)
+}
+
+func (s SettingsTokenGet) RefreshTokenOfflineIdleTimeoutField() duration.FieldValue {
+	if s.RefreshTokenOfflineIdleTimeout.Unit != "" {
+		return s.RefreshTokenOfflineIdleTimeout
+	}
+	return duration.FromSeconds(s.RefreshTokenOfflineIdleTimeoutInSeconds)
+}
+
+func (s SettingsTokenGet) RefreshTokenOfflineMaxLifetimeField() duration.FieldValue {
+	if s.RefreshTokenOfflineMaxLifetime.Unit != "" {
+		return s.RefreshTokenOfflineMaxLifetime
+	}
+	return duration.FromSeconds(s.RefreshTokenOfflineMaxLifetimeInSeconds)
+}
+
 type SettingsTokenPost struct {
-	TokenExpirationInSeconds                string
-	RefreshTokenOfflineIdleTimeoutInSeconds string
-	RefreshTokenOfflineMaxLifetimeInSeconds string
+	TokenExpiration                         duration.FieldValue
+	RefreshTokenOfflineIdleTimeout          duration.FieldValue
+	RefreshTokenOfflineMaxLifetime          duration.FieldValue
 	IncludeOpenIDConnectClaimsInAccessToken bool
 	IncludeOpenIDConnectClaimsInIDToken     bool
+}
+
+func (s SettingsTokenPost) TokenExpirationField() duration.FieldValue {
+	return s.TokenExpiration
+}
+
+func (s SettingsTokenPost) RefreshTokenOfflineIdleTimeoutField() duration.FieldValue {
+	return s.RefreshTokenOfflineIdleTimeout
+}
+
+func (s SettingsTokenPost) RefreshTokenOfflineMaxLifetimeField() duration.FieldValue {
+	return s.RefreshTokenOfflineMaxLifetime
 }
 
 type SettingsAuditLogsGet struct {

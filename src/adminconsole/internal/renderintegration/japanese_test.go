@@ -439,12 +439,12 @@ func TestJapanese_LinksAfterSentencesLeaveNoGapAfterPunctuation(t *testing.T) {
 	t.Run("client tokens lead", func(t *testing.T) {
 		out := html.UnescapeString(renderMenuPageIn(t, "/admin_clients_tokens.html", map[string]interface{}{
 			"client":    storedTokensClient(),
-			"settings":  storedTokensClient(),
+			"settings":  adminclienthandlers.ClientTokensFrom(storedTokensClient()),
 			"global":    &api.SettingsTokensResponse{},
 			"callerCan": api.ClientCallerCanResponse{Change: true},
 		}, "ja", true))
 		assert.Contains(t, out,
-			`<p class="text-ink-muted">これらの設定は、グローバル設定の代わりにこのクライアントに適用されます。期間を 0 にするとグローバル設定を使用します。<a class="text-link" href="/admin/settings/tokens">グローバルのトークン設定</a></p>`)
+			`<p class="text-ink-muted"><span id="tokensZeroHint">これらの設定は、グローバル設定の代わりにこのクライアントに適用されます。期間を 0 にするとグローバル設定を使用します。</span><a class="text-link" href="/admin/settings/tokens">グローバルのトークン設定</a></p>`)
 	})
 
 	t.Run("audit log viewer not stored notice", func(t *testing.T) {

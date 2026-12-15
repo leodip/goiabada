@@ -83,14 +83,24 @@ func TestRender_AdminSettings_Abilities(t *testing.T) {
 		}
 		readerSess := renderPageWithScope(t, renderer, "/admin/settings/sessions", "/layouts/menu_layout.html", "/admin_settings_sessions.html",
 			sessionsBind(), nil, "openid authserver:read-settings", "en", settings)
-		assert.Contains(t, readerSess, "3600")
+		assert.Contains(t, readerSess, "1 hour")
+		assert.Contains(t, readerSess, "1 day")
+		assert.Contains(t, readerSess, "7 days")
+		assert.NotContains(t, readerSess, "3600 seconds")
+		assert.NotContains(t, readerSess, "86400 seconds")
+		assert.NotContains(t, readerSess, "604800 seconds")
 		assert.Contains(t, readerSess, "Let each user choose")
+		assert.Contains(t, readerSess, "Session time limits")
+		assert.Contains(t, readerSess, "Regular sessions")
+		assert.Contains(t, readerSess, "Sessions for users choosing Yes")
 		assert.NotContains(t, readerSess, `<form`)
 		assert.NotContains(t, readerSess, `id="btnSave"`)
+		assert.NotContains(t, readerSess, `admin-settings-sessions.js`)
 
 		writerSess := renderPageWithScope(t, renderer, "/admin/settings/sessions", "/layouts/menu_layout.html", "/admin_settings_sessions.html",
 			sessionsBind(), nil, "openid authserver:manage-settings", "en", settings)
 		assert.Contains(t, writerSess, `id="btnSave"`)
+		assert.Contains(t, writerSess, `admin-settings-sessions.js`)
 
 		tokensBind := func() map[string]interface{} {
 			return map[string]interface{}{
@@ -104,7 +114,12 @@ func TestRender_AdminSettings_Abilities(t *testing.T) {
 		}
 		readerTok := renderPageWithScope(t, renderer, "/admin/settings/tokens", "/layouts/menu_layout.html", "/admin_settings_tokens.html",
 			tokensBind(), nil, "openid authserver:read-settings", "en", settings)
-		assert.Contains(t, readerTok, "300")
+		assert.Contains(t, readerTok, "5 minutes")
+		assert.Contains(t, readerTok, "30 days")
+		assert.Contains(t, readerTok, "365 days")
+		assert.NotContains(t, readerTok, "300 seconds")
+		assert.NotContains(t, readerTok, "2592000 seconds")
+		assert.NotContains(t, readerTok, "31536000 seconds")
 		assert.NotContains(t, readerTok, `<form`)
 		assert.NotContains(t, readerTok, `id="btnSave"`)
 

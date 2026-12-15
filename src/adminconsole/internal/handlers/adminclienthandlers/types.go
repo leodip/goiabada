@@ -36,13 +36,13 @@ var clientErrorFields = map[string]string{
 	i18n.ErrCodeClientDefaultACRInvalid:              "defaultAcrLevel",
 }
 
-// clientTokensErrorFields maps the token tab's refusals to the duration each is about.
+// clientTokensErrorFields maps the token tab's refusals to the duration amount input each is about.
 var clientTokensErrorFields = map[string]string{
-	i18n.ErrCodeClientTokensTokenExpirationOutOfRange:                "tokenExpirationInSeconds",
-	i18n.ErrCodeClientTokensOfflineIdleTimeoutOutOfRange:             "refreshTokenOfflineIdleTimeoutInSeconds",
-	i18n.ErrCodeClientTokensOfflineIdleTimeoutAboveMaxLifetime:       "refreshTokenOfflineIdleTimeoutInSeconds",
-	i18n.ErrCodeClientTokensOfflineIdleTimeoutAboveGlobalMaxLifetime: "refreshTokenOfflineIdleTimeoutInSeconds",
-	i18n.ErrCodeClientTokensOfflineMaxLifetimeOutOfRange:             "refreshTokenOfflineMaxLifetimeInSeconds",
+	i18n.ErrCodeClientTokensTokenExpirationOutOfRange:                "tokenExpirationAmount",
+	i18n.ErrCodeClientTokensOfflineIdleTimeoutOutOfRange:             "refreshTokenOfflineIdleTimeoutAmount",
+	i18n.ErrCodeClientTokensOfflineIdleTimeoutAboveMaxLifetime:       "refreshTokenOfflineIdleTimeoutAmount",
+	i18n.ErrCodeClientTokensOfflineIdleTimeoutAboveGlobalMaxLifetime: "refreshTokenOfflineIdleTimeoutAmount",
+	i18n.ErrCodeClientTokensOfflineMaxLifetimeOutOfRange:             "refreshTokenOfflineMaxLifetimeAmount",
 }
 
 // clientAuthenticationErrorFields maps the authentication tab's refusals to the field each is about.

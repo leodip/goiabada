@@ -264,3 +264,85 @@ func TestClientTokensPut_OfflineLifetimesRefused(t *testing.T) {
 		})
 	}
 }
+
+// All three client token duration overrides share the 0..160,000,000-second bounds from core/api
+// (#1204 decision 2).
+func TestClientTokensPut_AllFieldBounds(t *testing.T) {
+	globalSettings := &record.Settings{
+		RefreshTokenOfflineIdleTimeoutInSeconds: 2592000,
+		RefreshTokenOfflineMaxLifetimeInSeconds: 31536000,
+	}
+
+	t.Run("accepted at ceiling for all three fields", func(t *testing.T) {
+		rr, written := serveClientTokens(t, api.UpdateClientTokensRequest{
+			TokenExpirationInSeconds:                160000000,
+			RefreshTokenOfflineIdleTimeoutInSeconds: 160000000,
+			RefreshTokenOfflineMaxLifetimeInSeconds: 160000000,
+			IncludeOpenIDConnectClaimsInAccessToken: "default",
+			IncludeOpenIDConnectClaimsInIDToken:     "default",
+		}, globalSettings, "", true)
+
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		require.NotNil(t, written)
+		assert.Equal(t, 160000000, written.TokenExpirationInSeconds)
+		assert.Equal(t, 160000000, written.RefreshTokenOfflineIdleTimeoutInSeconds)
+		assert.Equal(t, 160000000, written.RefreshTokenOfflineMaxLifetimeInSeconds)
+	})
+
+	for _, tc := range []struct {
+		name            string
+		tokenExp        int
+		idle            int
+		maxLife         int
+		wantCode        string
+		wantDescription string
+	}{
+		{
+			name:            "token expiration negative",
+			tokenExp:        -1,
+			wantCode:        "handler.client_tokens.token_expiration_out_of_range",
+			wantDescription: "Token lifetime must be between 0 and 160000000 seconds.",
+		},
+		{
+			name:            "token expiration above ceiling",
+			tokenExp:        160000001,
+			wantCode:        "handler.client_tokens.token_expiration_out_of_range",
+			wantDescription: "Token lifetime must be between 0 and 160000000 seconds.",
+		},
+		{
+			name:            "offline idle negative",
+			idle:            -1,
+			wantCode:        "handler.client_tokens.offline_idle_timeout_out_of_range",
+			wantDescription: "Offline idle timeout must be between 0 and 160000000 seconds.",
+		},
+		{
+			name:            "offline max negative",
+			maxLife:         -1,
+			wantCode:        "handler.client_tokens.offline_max_lifetime_out_of_range",
+			wantDescription: "Offline maximum lifetime must be between 0 and 160000000 seconds.",
+		},
+		{
+			name:            "offline max above ceiling",
+			maxLife:         160000001,
+			wantCode:        "handler.client_tokens.offline_max_lifetime_out_of_range",
+			wantDescription: "Offline maximum lifetime must be between 0 and 160000000 seconds.",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rr, written := serveClientTokens(t, api.UpdateClientTokensRequest{
+				TokenExpirationInSeconds:                tc.tokenExp,
+				RefreshTokenOfflineIdleTimeoutInSeconds: tc.idle,
+				RefreshTokenOfflineMaxLifetimeInSeconds: tc.maxLife,
+				IncludeOpenIDConnectClaimsInAccessToken: "default",
+				IncludeOpenIDConnectClaimsInIDToken:     "default",
+			}, globalSettings, "", false)
+
+			require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+			assert.Nil(t, written)
+			var refusal api.ErrorResponse
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &refusal))
+			assert.Equal(t, tc.wantCode, refusal.ErrorCode)
+			assert.Equal(t, tc.wantDescription, refusal.ErrorDescription)
+		})
+	}
+}

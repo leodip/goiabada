@@ -8,6 +8,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/durationbounds"
 	"github.com/leodip/goiabada/core/i18n"
 )
 
@@ -55,32 +56,32 @@ func HandleSettingsTokensPut(
 			return
 		}
 
-		// Preserve existing behavior: values must be > 0 and <= max, and idle <= max lifetime
-		const maxValue = 160000000
-		if req.TokenExpirationInSeconds <= 0 {
+		// Preserve existing behavior: each value must fall within its shared bounds, and idle <= max lifetime
+		bounds := durationbounds.All().SettingsTokens
+		if req.TokenExpirationInSeconds < bounds.TokenExpirationInSeconds.MinSeconds {
 			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsTokensTokenExpirationNotPositive, nil))
 			return
 		}
-		if req.TokenExpirationInSeconds > maxValue {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsTokensTokenExpirationTooLarge, map[string]any{"max": maxValue}))
+		if req.TokenExpirationInSeconds > bounds.TokenExpirationInSeconds.MaxSeconds {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsTokensTokenExpirationTooLarge, map[string]any{"max": bounds.TokenExpirationInSeconds.MaxSeconds}))
 			return
 		}
 
-		if req.RefreshTokenOfflineIdleTimeoutInSeconds <= 0 {
+		if req.RefreshTokenOfflineIdleTimeoutInSeconds < bounds.RefreshTokenOfflineIdleTimeoutInSeconds.MinSeconds {
 			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsTokensOfflineIdleTimeoutNotPositive, nil))
 			return
 		}
-		if req.RefreshTokenOfflineIdleTimeoutInSeconds > maxValue {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsTokensOfflineIdleTimeoutTooLarge, map[string]any{"max": maxValue}))
+		if req.RefreshTokenOfflineIdleTimeoutInSeconds > bounds.RefreshTokenOfflineIdleTimeoutInSeconds.MaxSeconds {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsTokensOfflineIdleTimeoutTooLarge, map[string]any{"max": bounds.RefreshTokenOfflineIdleTimeoutInSeconds.MaxSeconds}))
 			return
 		}
 
-		if req.RefreshTokenOfflineMaxLifetimeInSeconds <= 0 {
+		if req.RefreshTokenOfflineMaxLifetimeInSeconds < bounds.RefreshTokenOfflineMaxLifetimeInSeconds.MinSeconds {
 			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsTokensOfflineMaxLifetimeNotPositive, nil))
 			return
 		}
-		if req.RefreshTokenOfflineMaxLifetimeInSeconds > maxValue {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsTokensOfflineMaxLifetimeTooLarge, map[string]any{"max": maxValue}))
+		if req.RefreshTokenOfflineMaxLifetimeInSeconds > bounds.RefreshTokenOfflineMaxLifetimeInSeconds.MaxSeconds {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsTokensOfflineMaxLifetimeTooLarge, map[string]any{"max": bounds.RefreshTokenOfflineMaxLifetimeInSeconds.MaxSeconds}))
 			return
 		}
 

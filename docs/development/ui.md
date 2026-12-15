@@ -485,8 +485,23 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   correction fires the input event Firefox's fill does, and committing a browser's fill to the select,
   by option value, case aside, then by name, flag aside, or for `tel-country-code` by the one
   option whose `data-calling-code` it is, a fill naming nothing in a field without the focus
-  putting the choice back, and leaving the field keeping the option its text names, an element marked
-  `data-duration-for` says the seconds typed in a field as a duration, and a form marked
+  putting the choice back, and leaving the field keeping the option its text names, a duration
+  field built with `partials/duration_field.html` (`[data-duration-field]`) renders an exact
+  whole-number amount beside a fixed visible unit linked via `aria-describedby` and a single hidden
+  `<base>Unit` input matching it before enhancement so early or scriptless submissions store
+  precisely what is shown; once `utils.js`'s `setUpDurationFields` runs, it hides the fixed label,
+  removes its id from `aria-describedby`, enables the native unit `<select>` (`seconds`, `minutes`,
+  `hours`, `days`, `weeks`, and 30-day `months`), keeps the single hidden unit input synced
+  (preserving pairs on `pageshow`), converts valid amounts exactly in either direction without
+  changing duration, keeps the original amount and unit with a polite field-level explanation
+  naming both units when a target unit cannot represent the value, lets a blank input choose any
+  unit, keeps malformed drafts for correction, lets keyboard arrow navigation skip across
+  incompatible options (such as days to months past weeks) without moving focus or submitting,
+  formats chosen-unit range feedback from the shared `core/durationbounds.All` bounds, and hands
+  server refusals back cleanly on edit (`static/pages/admin-settings-sessions.js` pairs with those
+  controls on Sessions to update the polite mode, inactive-group, and equal-limits hints on mode
+  switches, edits, `durationchange`, and `pageshow` without disabling or modifying inputs; #1204
+  decisions 4 and 6–8), and a form marked
   `data-confirm-dialog` asks before a save whose consequences need saying, every one in one
   `modal_dialog` of type `confirm_change`, each from a control marked `data-confirm` against the
   value stored when the page was drawn (`data-stored-value`, `data-stored-checked`), as `shell.js`

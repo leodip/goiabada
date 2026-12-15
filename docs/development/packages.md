@@ -98,6 +98,12 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   wizard's docs tests read through it too, and `go mod tidy` reads test dependencies into the
   wizard's `go.sum`: held to `core/errs` and the standard library by `depguard` in `.golangci.yml`
   (list `docsreader`) (#500)
+- `durationbounds/` - The shared inclusive per-field duration bounds in seconds (`All`, `Bounds`,
+  `Sessions`, `Tokens`, `Set`) for all four session durations, three global token durations and
+  three client token override durations (#1204 decision 2). Both the auth server's Admin API
+  validation and the admin console's conversion, hints and refusals read from it; it is a package
+  of its own rather than part of `core/api`, which holds only wire DTOs matched against
+  `openapi.yaml`
 - `emailaddress/` - The one email address format rule (`CheckFormat`: 1 to 64 ASCII local-part
   characters from `[a-zA-Z0-9._%+-]` with no leading/trailing `.` or `..`, a domain of RFC 1123
   labels through `core/dnslabel`, and a final label of two or more ASCII letters) and beside it the

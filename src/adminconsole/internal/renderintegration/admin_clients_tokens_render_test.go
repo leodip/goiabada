@@ -28,6 +28,7 @@ import (
 // save it refuses with a 400 the administrator can act on.
 type tokensTabAPI struct {
 	stored  *api.ClientResponse
+	global  *api.ClientGlobalSettingsResponse
 	refusal string
 	// code is the refusal's error_code, its catalog key, as the auth server answers a client's
 	// refusal (#617).
@@ -38,15 +39,19 @@ type tokensTabAPI struct {
 }
 
 func (s *tokensTabAPI) GetClient(_ context.Context, _ string, _ int64) (*api.GetClientResponse, error) {
+	global := api.ClientGlobalSettingsResponse{
+		TokenExpirationInSeconds:                3600,
+		RefreshTokenOfflineIdleTimeoutInSeconds: 86400,
+		RefreshTokenOfflineMaxLifetimeInSeconds: 2592000,
+		IncludeOpenIDConnectClaimsInIDToken:     true,
+	}
+	if s.global != nil {
+		global = *s.global
+	}
 	return &api.GetClientResponse{
-		Client: *s.stored,
-		GlobalSettings: api.ClientGlobalSettingsResponse{
-			TokenExpirationInSeconds:                3600,
-			RefreshTokenOfflineIdleTimeoutInSeconds: 86400,
-			RefreshTokenOfflineMaxLifetimeInSeconds: 2592000,
-			IncludeOpenIDConnectClaimsInIDToken:     true,
-		},
-		CallerCan: api.ClientCallerCanResponse{Change: true},
+		Client:         *s.stored,
+		GlobalSettings: global,
+		CallerCan:      api.ClientCallerCanResponse{Change: true},
 	}, nil
 }
 
@@ -142,43 +147,111 @@ func durationValue(t *testing.T, out, id string) string {
 	return value[1]
 }
 
-// The first draw of the tab shows the client as stored: every duration and both choices.
+// The first draw of the tab shows the client as stored: every duration in its largest exact whole
+// unit through days (or 0 seconds for inheritance), the shared always-visible zero hint linked to
+// all three duration fields, the current global readout, fixed-value distinction, and both claims
+// choices (#1204 decisions 4-7).
 func TestRender_AdminClientTokens_TheFirstDrawShowsTheStoredClient(t *testing.T) {
-	apiClient := &tokensTabAPI{stored: storedTokensClient()}
+	t.Run("fixed overrides open in largest exact whole unit through days without global readout", func(t *testing.T) {
+		// tokenExpiration = 3600 equals global 3600: fixed value shows 1 hour, never "Uses the global setting".
+		client := storedTokensClient()
+		client.TokenExpirationInSeconds = 3600
+		apiClient := &tokensTabAPI{stored: client}
 
-	out := serveClientTokens(t,
-		adminclienthandlers.HandleTokensGet(render.New(web.TemplateFS(), web.StaticFS()), newRenderSessionStore(t), apiClient),
-		http.MethodGet, nil)
+		out := serveClientTokens(t,
+			adminclienthandlers.HandleTokensGet(render.New(web.TemplateFS(), web.StaticFS()), newRenderSessionStore(t), apiClient),
+			http.MethodGet, nil)
 
-	assert.Contains(t, out, `<h1 class="page-title" id="page-title"><bdi dir="ltr">portal</bdi></h1>`)
-	assert.Equal(t, "300", durationValue(t, out, "tokenExpirationInSeconds"))
-	assert.Equal(t, "3600", durationValue(t, out, "refreshTokenOfflineIdleTimeoutInSeconds"))
-	assert.Equal(t, "86400", durationValue(t, out, "refreshTokenOfflineMaxLifetimeInSeconds"))
-	assert.Equal(t, "default", checkedChoice(t, out, "includeOpenIDConnectClaimsInAccessToken"))
-	assert.Equal(t, "on", checkedChoice(t, out, "includeOpenIDConnectClaimsInIdToken"))
+		assert.Contains(t, out, `<h1 class="page-title" id="page-title"><bdi dir="ltr">portal</bdi></h1>`)
+		assert.Equal(t, "1", durationValue(t, out, "tokenExpirationAmount"))
+		assert.Contains(t, out, `<input type="hidden" name="tokenExpirationUnit" value="hours" data-duration-unit-input>`)
+		assert.Equal(t, "1", durationValue(t, out, "refreshTokenOfflineIdleTimeoutAmount"))
+		assert.Contains(t, out, `<input type="hidden" name="refreshTokenOfflineIdleTimeoutUnit" value="hours" data-duration-unit-input>`)
+		assert.Equal(t, "1", durationValue(t, out, "refreshTokenOfflineMaxLifetimeAmount"))
+		assert.Contains(t, out, `<input type="hidden" name="refreshTokenOfflineMaxLifetimeUnit" value="days" data-duration-unit-input>`)
+		assert.NotContains(t, out, `name="tokenExpirationInSeconds"`)
+		assert.NotContains(t, out, `name="refreshTokenOfflineIdleTimeoutInSeconds"`)
+		assert.NotContains(t, out, `name="refreshTokenOfflineMaxLifetimeInSeconds"`)
+		assert.Equal(t, "default", checkedChoice(t, out, "includeOpenIDConnectClaimsInAccessToken"))
+		assert.Equal(t, "on", checkedChoice(t, out, "includeOpenIDConnectClaimsInIdToken"))
 
-	// Each "use the global setting" names what the global setting is now: the claims left out of the
-	// access token and included in the ID token, and each duration's own, which the script says
-	// beside a 0 in the script string the page hands over, which the script fills (#667 decision 17).
-	assert.Contains(t, out, `value="default" checked><span>Usar a configuração global (não incluir)</span>`)
-	assert.Equal(t, 1, strings.Count(out, `Usar a configuração global (incluir)`))
-	assert.Contains(t, out, `data-duration-for="tokenExpirationInSeconds" data-duration-global="3600"`)
-	assert.Contains(t, out, `data-duration-for="refreshTokenOfflineMaxLifetimeInSeconds" data-duration-global="2592000"`)
-	assert.Contains(t, out, `data-duration-zero="Usa a configuração global">`)
+		// Shared zero hint is rendered once in the lead and associated with all three duration fields.
+		assert.Contains(t, out, `<span id="tokensZeroHint">`)
+		assert.Contains(t, out, `aria-describedby="tokenExpirationFixedUnit tokenExpirationDescription tokenExpirationHint tokensZeroHint"`)
+		assert.Contains(t, out, `aria-describedby="refreshTokenOfflineIdleTimeoutFixedUnit refreshTokenOfflineIdleTimeoutDescription refreshTokenOfflineIdleTimeoutHint tokensZeroHint"`)
+		assert.Contains(t, out, `aria-describedby="refreshTokenOfflineMaxLifetimeFixedUnit refreshTokenOfflineMaxLifetimeDescription refreshTokenOfflineMaxLifetimeHint tokensZeroHint"`)
+
+		// Each "use the global setting" claims choice names what the global setting is now, and each
+		// duration readout carries its global seconds and shared bounds (0..160000000).
+		assert.Contains(t, out, `value="default" checked><span>Usar a configuração global (não incluir)</span>`)
+		assert.Equal(t, 1, strings.Count(out, `Usar a configuração global (incluir)`))
+		assert.Contains(t, out, `data-duration-for="tokenExpirationAmount" data-duration-global="3600" data-duration-min="0" data-duration-max="160000000"`)
+		assert.Contains(t, out, `data-duration-for="refreshTokenOfflineIdleTimeoutAmount" data-duration-global="86400" data-duration-min="0" data-duration-max="160000000"`)
+		assert.Contains(t, out, `data-duration-for="refreshTokenOfflineMaxLifetimeAmount" data-duration-global="2592000" data-duration-min="0" data-duration-max="160000000"`)
+		assert.Contains(t, out, `data-duration-zero="Usa a configuração global"`)
+		assert.NotContains(t, out, `data-duration-too-short=`)
+		// Fixed value equal to global (3600s) is not labeled as using the global setting.
+		assert.NotContains(t, out, `Usa a configuração global (1 hora)`)
+		assert.NotContains(t, out, `0 usa a configuração global (1 hora)`)
+	})
+
+	t.Run("inherited overrides open as 0 seconds with server-rendered current global readout", func(t *testing.T) {
+		client := storedTokensClient()
+		client.TokenExpirationInSeconds = 0
+		client.RefreshTokenOfflineIdleTimeoutInSeconds = 0
+		client.RefreshTokenOfflineMaxLifetimeInSeconds = 0
+		apiClient := &tokensTabAPI{stored: client}
+
+		out := serveClientTokens(t,
+			adminclienthandlers.HandleTokensGet(render.New(web.TemplateFS(), web.StaticFS()), newRenderSessionStore(t), apiClient),
+			http.MethodGet, nil)
+
+		assert.Equal(t, "0", durationValue(t, out, "tokenExpirationAmount"))
+		assert.Contains(t, out, `<input type="hidden" name="tokenExpirationUnit" value="seconds" data-duration-unit-input>`)
+		assert.Contains(t, out, `id="tokenExpirationDescription" data-duration-for="tokenExpirationAmount" data-duration-global="3600" data-duration-min="0" data-duration-max="160000000" aria-live="polite">0 usa a configuração global (1 hora)</p>`)
+		assert.Contains(t, out, `id="refreshTokenOfflineIdleTimeoutDescription" data-duration-for="refreshTokenOfflineIdleTimeoutAmount" data-duration-global="86400" data-duration-min="0" data-duration-max="160000000" aria-live="polite">0 usa a configuração global (1 dia)</p>`)
+		assert.Contains(t, out, `id="refreshTokenOfflineMaxLifetimeDescription" data-duration-for="refreshTokenOfflineMaxLifetimeAmount" data-duration-global="2592000" data-duration-min="0" data-duration-max="160000000" aria-live="polite">0 usa a configuração global (30 dias)</p>`)
+	})
+
+	t.Run("fixed value equal to global stays fixed after global changes while inherited follows global", func(t *testing.T) {
+		client := storedTokensClient()
+		client.TokenExpirationInSeconds = 3600 // fixed equal to initial global 3600
+		client.RefreshTokenOfflineIdleTimeoutInSeconds = 0
+		apiClient := &tokensTabAPI{
+			stored: client,
+			global: &api.ClientGlobalSettingsResponse{
+				TokenExpirationInSeconds:                7200, // global changed to 2 hours
+				RefreshTokenOfflineIdleTimeoutInSeconds: 172800,
+				RefreshTokenOfflineMaxLifetimeInSeconds: 2592000,
+			},
+		}
+
+		out := serveClientTokens(t,
+			adminclienthandlers.HandleTokensGet(render.New(web.TemplateFS(), web.StaticFS()), newRenderSessionStore(t), apiClient),
+			http.MethodGet, nil)
+
+		assert.Equal(t, "1", durationValue(t, out, "tokenExpirationAmount"))
+		assert.Contains(t, out, `<input type="hidden" name="tokenExpirationUnit" value="hours" data-duration-unit-input>`)
+		assert.Contains(t, out, `id="tokenExpirationDescription" data-duration-for="tokenExpirationAmount" data-duration-global="7200" data-duration-min="0" data-duration-max="160000000" aria-live="polite"></p>`)
+		assert.Equal(t, "0", durationValue(t, out, "refreshTokenOfflineIdleTimeoutAmount"))
+		assert.Contains(t, out, `id="refreshTokenOfflineIdleTimeoutDescription" data-duration-for="refreshTokenOfflineIdleTimeoutAmount" data-duration-global="172800" data-duration-min="0" data-duration-max="160000000" aria-live="polite">0 usa a configuração global (2 dias)</p>`)
+	})
 }
 
 // A refused save draws the tab again with every input as the administrator submitted it: each
-// duration as typed, a number or not, and both OpenID Connect claims choices as chosen. The choices
-// used to be drawn from the stored client and a duration that was not a number replaced by the
-// stored one, so the page showed values nobody had submitted beside the refusal (#562).
+// duration amount and unit as chosen, and both OpenID Connect claims choices as chosen (#562, #1204).
 func TestRender_AdminClientTokens_ARefusedSaveKeepsWhatWasSubmitted(t *testing.T) {
-	const apiRefusal = "Token lifetime must be between 0 and 160000000 seconds."
-	const globalMaxRefusal = "O tempo ocioso offline não pode ser maior que a duração máxima offline global de 2592000 segundos, usada por este cliente."
+	const invalidWholeNum = "Informe um número inteiro usando os dígitos de 0 a 9."
+	const localRangeRefusal = "Informe no máximo 61 meses (máximo: 160000000 segundos)."
+	const globalMaxRefusal = "O tempo ocioso offline não pode ser maior que a duração máxima offline global usada por este cliente (exibida como 30 dias; o limite do servidor pode ser diferente). Informe no máximo 4 semanas (máximo: 30 dias)."
 	testCases := []struct {
 		name        string
-		expiration  string
-		idle        string
-		maxLife     string
+		expAmt      string
+		expUnit     string
+		idleAmt     string
+		idleUnit    string
+		maxAmt      string
+		maxUnit     string
 		code        string
 		message     string
 		field       string
@@ -186,21 +259,21 @@ func TestRender_AdminClientTokens_ARefusedSaveKeepsWhatWasSubmitted(t *testing.T
 		nextID      string
 		wantSaved   bool
 	}{
-		{name: "an expiration that is not a number", expiration: "5 minutes", idle: "7200", maxLife: "90000",
-			message: "Informe a duração do token como um número inteiro de segundos.", field: "tokenExpirationInSeconds",
-			describedBy: "tokenExpirationInSeconds-error tokenExpirationDescription tokenExpirationHint", nextID: "tokenExpirationDescription"},
-		{name: "an idle timeout that is not a number", expiration: "600", idle: "two hours", maxLife: "90000",
-			message: "Informe o tempo ocioso offline como um número inteiro de segundos.", field: "refreshTokenOfflineIdleTimeoutInSeconds",
-			describedBy: "refreshTokenOfflineIdleTimeoutInSeconds-error refreshTokenOfflineIdleTimeoutDescription refreshTokenOfflineIdleTimeoutHint", nextID: "refreshTokenOfflineIdleTimeoutDescription"},
-		{name: "a max lifetime that is not a number", expiration: "600", idle: "7200", maxLife: "a day",
-			message: "Informe a duração máxima offline como um número inteiro de segundos.", field: "refreshTokenOfflineMaxLifetimeInSeconds",
-			describedBy: "refreshTokenOfflineMaxLifetimeInSeconds-error refreshTokenOfflineMaxLifetimeDescription refreshTokenOfflineMaxLifetimeHint", nextID: "refreshTokenOfflineMaxLifetimeDescription"},
-		{name: "numbers the auth server refuses", expiration: "160000001", idle: "7200", maxLife: "90000",
-			code: "handler.client_tokens.token_expiration_out_of_range", message: apiRefusal, field: "tokenExpirationInSeconds",
-			describedBy: "tokenExpirationInSeconds-error tokenExpirationDescription tokenExpirationHint", nextID: "tokenExpirationDescription", wantSaved: true},
-		{name: "an idle timeout above the inherited global maximum lifetime", expiration: "600", idle: "2592001", maxLife: "0",
-			code: "handler.client_tokens.offline_idle_timeout_above_global_max_lifetime", message: globalMaxRefusal, field: "refreshTokenOfflineIdleTimeoutInSeconds",
-			describedBy: "refreshTokenOfflineIdleTimeoutInSeconds-error refreshTokenOfflineIdleTimeoutDescription refreshTokenOfflineIdleTimeoutHint", nextID: "refreshTokenOfflineIdleTimeoutDescription", wantSaved: true},
+		{name: "an expiration that is not a number", expAmt: "5 minutes", expUnit: "minutes", idleAmt: "2", idleUnit: "hours", maxAmt: "1", maxUnit: "days",
+			message: invalidWholeNum, field: "tokenExpirationAmount",
+			describedBy: "tokenExpirationAmount-error tokenExpirationFixedUnit tokenExpirationDescription tokenExpirationHint tokensZeroHint", nextID: "tokenExpirationDescription"},
+		{name: "an idle timeout that is not a number", expAmt: "10", expUnit: "minutes", idleAmt: "two hours", idleUnit: "hours", maxAmt: "1", maxUnit: "days",
+			message: invalidWholeNum, field: "refreshTokenOfflineIdleTimeoutAmount",
+			describedBy: "refreshTokenOfflineIdleTimeoutAmount-error refreshTokenOfflineIdleTimeoutFixedUnit refreshTokenOfflineIdleTimeoutDescription refreshTokenOfflineIdleTimeoutHint tokensZeroHint", nextID: "refreshTokenOfflineIdleTimeoutDescription"},
+		{name: "a max lifetime that is not a number", expAmt: "10", expUnit: "minutes", idleAmt: "2", idleUnit: "hours", maxAmt: "a day", maxUnit: "days",
+			message: invalidWholeNum, field: "refreshTokenOfflineMaxLifetimeAmount",
+			describedBy: "refreshTokenOfflineMaxLifetimeAmount-error refreshTokenOfflineMaxLifetimeFixedUnit refreshTokenOfflineMaxLifetimeDescription refreshTokenOfflineMaxLifetimeHint tokensZeroHint", nextID: "refreshTokenOfflineMaxLifetimeDescription"},
+		{name: "an expiration above the shared maximum in months refused by the console", expAmt: "62", expUnit: "months", idleAmt: "2", idleUnit: "hours", maxAmt: "1", maxUnit: "days",
+			message: localRangeRefusal, field: "tokenExpirationAmount",
+			describedBy: "tokenExpirationAmount-error tokenExpirationFixedUnit tokenExpirationDescription tokenExpirationHint tokensZeroHint", nextID: "tokenExpirationDescription"},
+		{name: "an idle timeout above the inherited global maximum lifetime", expAmt: "10", expUnit: "minutes", idleAmt: "5", idleUnit: "weeks", maxAmt: "0", maxUnit: "seconds",
+			code: "handler.client_tokens.offline_idle_timeout_above_global_max_lifetime", message: globalMaxRefusal, field: "refreshTokenOfflineIdleTimeoutAmount",
+			describedBy: "refreshTokenOfflineIdleTimeoutAmount-error refreshTokenOfflineIdleTimeoutFixedUnit refreshTokenOfflineIdleTimeoutDescription refreshTokenOfflineIdleTimeoutHint tokensZeroHint", nextID: "refreshTokenOfflineIdleTimeoutDescription", wantSaved: true},
 	}
 
 	for _, tc := range testCases {
@@ -211,9 +284,12 @@ func TestRender_AdminClientTokens_ARefusedSaveKeepsWhatWasSubmitted(t *testing.T
 			out := serveClientTokens(t,
 				adminclienthandlers.HandleTokensPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, nil, "https://console.example"),
 				http.MethodPost, url.Values{
-					"tokenExpirationInSeconds":                {tc.expiration},
-					"refreshTokenOfflineIdleTimeoutInSeconds": {tc.idle},
-					"refreshTokenOfflineMaxLifetimeInSeconds": {tc.maxLife},
+					"tokenExpirationAmount":                   {tc.expAmt},
+					"tokenExpirationUnit":                     {tc.expUnit},
+					"refreshTokenOfflineIdleTimeoutAmount":    {tc.idleAmt},
+					"refreshTokenOfflineIdleTimeoutUnit":      {tc.idleUnit},
+					"refreshTokenOfflineMaxLifetimeAmount":    {tc.maxAmt},
+					"refreshTokenOfflineMaxLifetimeUnit":      {tc.maxUnit},
 					"includeOpenIDConnectClaimsInAccessToken": {"off"},
 					"includeOpenIDConnectClaimsInIdToken":     {"default"},
 				})
@@ -223,23 +299,51 @@ func TestRender_AdminClientTokens_ARefusedSaveKeepsWhatWasSubmitted(t *testing.T
 			assert.NotContains(t, out, `notice-danger`)
 			assert.Contains(t, out, `<h1 class="page-title" id="page-title"><bdi dir="ltr">portal</bdi></h1>`, "the page heading names the stored client")
 
-			assert.Equal(t, tc.expiration, durationValue(t, out, "tokenExpirationInSeconds"))
-			assert.Equal(t, tc.idle, durationValue(t, out, "refreshTokenOfflineIdleTimeoutInSeconds"))
-			assert.Equal(t, tc.maxLife, durationValue(t, out, "refreshTokenOfflineMaxLifetimeInSeconds"))
+			assert.Equal(t, tc.expAmt, durationValue(t, out, "tokenExpirationAmount"))
+			assert.Contains(t, out, `<input type="hidden" name="tokenExpirationUnit" value="`+tc.expUnit+`" data-duration-unit-input>`)
+			assert.Equal(t, tc.idleAmt, durationValue(t, out, "refreshTokenOfflineIdleTimeoutAmount"))
+			assert.Contains(t, out, `<input type="hidden" name="refreshTokenOfflineIdleTimeoutUnit" value="`+tc.idleUnit+`" data-duration-unit-input>`)
+			assert.Equal(t, tc.maxAmt, durationValue(t, out, "refreshTokenOfflineMaxLifetimeAmount"))
+			assert.Contains(t, out, `<input type="hidden" name="refreshTokenOfflineMaxLifetimeUnit" value="`+tc.maxUnit+`" data-duration-unit-input>`)
 			assert.Equal(t, "off", checkedChoice(t, out, "includeOpenIDConnectClaimsInAccessToken"))
 			assert.Equal(t, "default", checkedChoice(t, out, "includeOpenIDConnectClaimsInIdToken"))
 
 			// The duration a refusal names, the console's own or the auth server's by its key, is
 			// marked invalid, focused, and described first by the field-error drawn directly under
-			// it, before its duration readout and help (#845).
-			assert.Regexp(t, `<input class="control" id="`+tc.field+`"[^>]* aria-describedby="`+tc.describedBy+`" aria-invalid="true" autofocus>\s*<p class="field-error" id="`+tc.field+`-error">`+regexp.QuoteMeta(tc.message)+`</p>\s*<p class="field-hint font-semibold" id="`+tc.nextID+`"`, out)
-			assert.Equal(t, 1, strings.Count(out, tc.message))
+			// its controls row, before its duration readout and help (#845, #1204).
+			assert.Contains(t, out, `id="`+tc.field+`" type="text" inputmode="numeric" name="`+tc.field+`"`)
+			assert.Contains(t, out, `aria-describedby="`+tc.describedBy+`" aria-invalid="true" autofocus>`)
+			assert.Regexp(t, `<p class="field-error" id="`+tc.field+`-error">`+regexp.QuoteMeta(tc.message)+`</p>\s*<div class="min-w-0">\s*<p class="field-hint font-semibold" id="`+tc.nextID+`"`, out)
+			assert.Equal(t, 1, strings.Count(out, `class="field-error"`))
 			assert.Equal(t, 1, strings.Count(out, `autofocus`))
 		})
 	}
 
 	t.Run("no field", func(t *testing.T) {
 		apiClient := &tokensTabAPI{stored: storedTokensClient(), refusal: "Erro geral de tokens.", code: "VALIDATION_ERROR"}
+
+		out := serveClientTokens(t,
+			adminclienthandlers.HandleTokensPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, nil, "https://console.example"),
+			http.MethodPost, url.Values{
+				"tokenExpirationAmount":                   {"10"},
+				"tokenExpirationUnit":                     {"minutes"},
+				"refreshTokenOfflineIdleTimeoutAmount":    {"2"},
+				"refreshTokenOfflineIdleTimeoutUnit":      {"hours"},
+				"refreshTokenOfflineMaxLifetimeAmount":    {"1"},
+				"refreshTokenOfflineMaxLifetimeUnit":      {"days"},
+				"includeOpenIDConnectClaimsInAccessToken": {"off"},
+				"includeOpenIDConnectClaimsInIdToken":     {"default"},
+			})
+
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="tokens-error">`)
+		assert.Contains(t, out, `<p>Erro geral de tokens.</p>`)
+		assert.NotContains(t, out, `class="field-error"`)
+		assert.NotContains(t, out, `aria-invalid="true"`)
+		assert.NotContains(t, out, `autofocus`)
+	})
+
+	t.Run("stale legacy form redraws stored values with top review notice", func(t *testing.T) {
+		apiClient := &tokensTabAPI{stored: storedTokensClient()}
 
 		out := serveClientTokens(t,
 			adminclienthandlers.HandleTokensPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, nil, "https://console.example"),
@@ -251,11 +355,11 @@ func TestRender_AdminClientTokens_ARefusedSaveKeepsWhatWasSubmitted(t *testing.T
 				"includeOpenIDConnectClaimsInIdToken":     {"default"},
 			})
 
+		assert.False(t, apiClient.saved)
 		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="tokens-error">`)
-		assert.Contains(t, out, `<p>Erro geral de tokens.</p>`)
-		assert.NotContains(t, out, `class="field-error"`)
-		assert.NotContains(t, out, `aria-invalid="true"`)
-		assert.NotContains(t, out, `autofocus`)
+		assert.Equal(t, "5", durationValue(t, out, "tokenExpirationAmount"))
+		assert.Equal(t, "default", checkedChoice(t, out, "includeOpenIDConnectClaimsInAccessToken"))
+		assert.Equal(t, "on", checkedChoice(t, out, "includeOpenIDConnectClaimsInIdToken"))
 	})
 }
 
@@ -308,7 +412,8 @@ func TestRender_AdminClientTokens_TheAdminConsolesClientIsNotOfferedTheDPoPRequi
 		adminclienthandlers.HandleTokensGet(render.New(web.TemplateFS(), web.StaticFS()), newRenderSessionStore(t), &tokensTabAPI{stored: client}),
 		http.MethodGet, nil)
 
-	assert.Contains(t, out, `id="tokenExpirationInSeconds"`, "the rest of the tab is drawn")
+	assert.Contains(t, out, `id="tokenExpirationAmount"`, "the rest of the tab is drawn")
+	assert.Contains(t, out, `data-confirm-dialog="confirmSave"`, "system client confirmation is preserved")
 	assert.NotContains(t, out, `dpopBoundAccessTokens`)
 	assert.NotContains(t, out, `Exigir DPoP`)
 }
@@ -324,9 +429,12 @@ func TestRender_AdminClientTokens_ARefusedRequirementIsShownBesideTheSwitch(t *t
 	out := serveClientTokens(t,
 		adminclienthandlers.HandleTokensPost(render.New(web.TemplateFS(), web.StaticFS()), nil, &savingTokensTabAPI{apiClient}, nil, "https://console.example"),
 		http.MethodPost, url.Values{
-			"tokenExpirationInSeconds":                {"300"},
-			"refreshTokenOfflineIdleTimeoutInSeconds": {"3600"},
-			"refreshTokenOfflineMaxLifetimeInSeconds": {"86400"},
+			"tokenExpirationAmount":                   {"5"},
+			"tokenExpirationUnit":                     {"minutes"},
+			"refreshTokenOfflineIdleTimeoutAmount":    {"1"},
+			"refreshTokenOfflineIdleTimeoutUnit":      {"hours"},
+			"refreshTokenOfflineMaxLifetimeAmount":    {"1"},
+			"refreshTokenOfflineMaxLifetimeUnit":      {"days"},
 			"includeOpenIDConnectClaimsInAccessToken": {"default"},
 			"includeOpenIDConnectClaimsInIdToken":     {"on"},
 			"dpopBoundAccessTokens":                   {"on"},
@@ -353,4 +461,97 @@ func (s *savingTokensTabAPI) UpdateClientTokens(_ context.Context, _ string, _ i
 	_ *api.UpdateClientTokensRequest) (*api.ClientResponse, error) {
 	s.saved = true
 	return s.stored, nil
+}
+
+// Slice 7: Read-only client Tokens formats inherited and fixed durations using the shared exact
+// unit rule, distinguishes fixed values even when equal to the global value, preserves global-link
+// and manage-only access rules, and draws no form controls (#1204 decisions 5 and 9).
+func TestRender_AdminClientTokens_ReadOnlyMatchesEditor(t *testing.T) {
+	renderer := partialAccessRenderer()
+	publicSettings := &api.PublicSettingsResponse{AppName: "Test"}
+
+	t.Run("distinguishes inherited from fixed including fixed equal to global, and gates global link", func(t *testing.T) {
+		client := &api.ClientResponse{
+			ID:                                      7,
+			ClientIdentifier:                        "portal",
+			TokenExpirationInSeconds:                3600, // fixed, equal to global 3600
+			RefreshTokenOfflineIdleTimeoutInSeconds: 90,   // fixed 90 seconds
+			RefreshTokenOfflineMaxLifetimeInSeconds: 0,    // inherited (global 604800 -> 7 days)
+			IncludeOpenIDConnectClaimsInAccessToken: "default",
+			IncludeOpenIDConnectClaimsInIDToken:     "off",
+			DPoPBoundAccessTokens:                   true,
+		}
+		bind := map[string]interface{}{
+			"client":   client,
+			"settings": adminclienthandlers.ClientTokensFrom(client),
+			"global": api.ClientGlobalSettingsResponse{
+				TokenExpirationInSeconds:                3600,
+				RefreshTokenOfflineIdleTimeoutInSeconds: 86400,
+				RefreshTokenOfflineMaxLifetimeInSeconds: 604800,
+				IncludeOpenIDConnectClaimsInAccessToken: true,
+				IncludeOpenIDConnectClaimsInIDToken:     false,
+			},
+			"callerCan": api.ClientCallerCanResponse{Change: true},
+		}
+
+		// read-clients alone: no global link, no form controls, inherited vs fixed clearly distinct.
+		reader := renderPageWithScope(t, renderer, "/admin/clients/7/tokens", "/layouts/menu_layout.html", "/admin_clients_tokens.html",
+			bind, nil, "openid authserver:read-clients", "en", publicSettings)
+		assert.NotContains(t, reader, `<form`)
+		assert.NotContains(t, reader, `<input`)
+		assert.NotContains(t, reader, `<select`)
+		assert.NotContains(t, reader, `id="btnSave"`)
+		assert.NotContains(t, reader, `/admin/settings/tokens`)
+		assert.NotContains(t, reader, "in seconds")
+		assert.Contains(t, reader, `<dd>1 hour</dd>`)
+		assert.NotContains(t, reader, `Uses the global setting (1 hour)`, "fixed value equal to global must not claim inheritance")
+		assert.Contains(t, reader, `<dd>90 seconds</dd>`)
+		assert.Contains(t, reader, `<dd>Uses the global setting (7 days)</dd>`)
+		assert.NotContains(t, reader, `3600 seconds`)
+		assert.NotContains(t, reader, `604800 seconds`)
+		assert.Contains(t, reader, `<dd>Use the global setting (include them)</dd>`)
+		assert.Contains(t, reader, `<dd>Leave them out</dd>`)
+		assert.Contains(t, reader, `<dd>Yes</dd>`)
+
+		// admin-read (clients.read + settings.read): shows global link while staying read-only.
+		adminReader := renderPageWithScope(t, renderer, "/admin/clients/7/tokens", "/layouts/menu_layout.html", "/admin_clients_tokens.html",
+			bind, nil, "openid authserver:admin-read", "en", publicSettings)
+		assert.Contains(t, adminReader, `href="/admin/settings/tokens"`)
+		assert.NotContains(t, adminReader, `<form`)
+		assert.NotContains(t, adminReader, `id="btnSave"`)
+
+		// Localized pt-BR read-only counts.
+		ptReader := renderPageWithScope(t, renderer, "/admin/clients/7/tokens", "/layouts/menu_layout.html", "/admin_clients_tokens.html",
+			bind, nil, "openid authserver:read-clients", "pt-BR", publicSettings)
+		assert.Contains(t, ptReader, `<dd>1 hora</dd>`)
+		assert.Contains(t, ptReader, `<dd>90 segundos</dd>`)
+		assert.Contains(t, ptReader, `<dd>Usa a configuração global (7 dias)</dd>`)
+	})
+
+	t.Run("zero global fallback omits parenthesized duration and system client hides DPoP", func(t *testing.T) {
+		client := &api.ClientResponse{
+			ID:                                      7,
+			ClientIdentifier:                        "admin-console-client",
+			IsSystemLevelClient:                     true,
+			TokenExpirationInSeconds:                0,
+			RefreshTokenOfflineIdleTimeoutInSeconds: 0,
+			RefreshTokenOfflineMaxLifetimeInSeconds: 604800,
+			IncludeOpenIDConnectClaimsInAccessToken: "on",
+			IncludeOpenIDConnectClaimsInIDToken:     "default",
+		}
+		out := renderPageWithScope(t, renderer, "/admin/clients/7/tokens", "/layouts/menu_layout.html", "/admin_clients_tokens.html",
+			map[string]interface{}{
+				"client":    client,
+				"settings":  adminclienthandlers.ClientTokensFrom(client),
+				"global":    api.ClientGlobalSettingsResponse{},
+				"callerCan": api.ClientCallerCanResponse{Change: false},
+			}, nil, "openid authserver:manage-clients", "en", publicSettings)
+
+		assert.Contains(t, out, "Only a person who holds authserver:manage can change this.")
+		assert.Contains(t, out, `<dd>Uses the global setting</dd>`)
+		assert.NotContains(t, out, `0 seconds`)
+		assert.Contains(t, out, `<dd>7 days</dd>`)
+		assert.NotContains(t, out, `Require DPoP`)
+		assert.NotContains(t, out, `<form`)
+	})
 }

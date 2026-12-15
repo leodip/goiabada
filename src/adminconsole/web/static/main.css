@@ -214,6 +214,9 @@
     white-space: nowrap;
     border-width: 0;
   }
+  .fixed {
+    position: fixed;
+  }
   .relative {
     position: relative;
   }
@@ -276,6 +279,9 @@
   }
   .mb-1 {
     margin-bottom: var(--spacing);
+  }
+  .mb-1\.5 {
+    margin-bottom: calc(var(--spacing) * 1.5);
   }
   .mb-2 {
     margin-bottom: calc(var(--spacing) * 2);
@@ -358,11 +364,17 @@
   .flex-1 {
     flex: 1;
   }
+  .flex-\[2_1_13\.5rem\] {
+    flex: 2 1 13.5rem;
+  }
   .shrink-0 {
     flex-shrink: 0;
   }
   .grow {
     flex-grow: 1;
+  }
+  .basis-28 {
+    flex-basis: calc(var(--spacing) * 28);
   }
   .basis-40 {
     flex-basis: calc(var(--spacing) * 40);
@@ -446,6 +458,9 @@
   .rounded {
     border-radius: 0.25rem;
   }
+  .rounded-\[var\(--radius-box\)\] {
+    border-radius: var(--radius-box);
+  }
   .rounded-md {
     border-radius: var(--radius-md);
   }
@@ -459,8 +474,14 @@
   .bg-subtle {
     background-color: var(--color-subtle);
   }
+  .bg-surface {
+    background-color: var(--color-surface);
+  }
   .p-3 {
     padding: calc(var(--spacing) * 3);
+  }
+  .p-4 {
+    padding: calc(var(--spacing) * 4);
   }
   .ps-5 {
     padding-inline-start: calc(var(--spacing) * 5);
@@ -545,12 +566,18 @@
   .not-empty\:block:not(:empty) {
     display: block;
   }
+  .empty\:mt-0:empty {
+    margin-top: 0px;
+  }
   @media (width >= 40rem) {
     .sm\:mt-0 {
       margin-top: 0px;
     }
     .sm\:min-w-40 {
       min-width: calc(var(--spacing) * 40);
+    }
+    .sm\:p-4 {
+      padding: calc(var(--spacing) * 4);
     }
     .sm\:whitespace-nowrap {
       white-space: nowrap;
