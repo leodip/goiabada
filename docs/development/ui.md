@@ -217,6 +217,20 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   cards reflow to their container's width at a 12rem column minimum, `check-list` of
   `check-row`; `detail-list`, a `dl` of a record's facts; `notice`
   with `-danger`, `-positive`, `-caution` or `-note`; `tag`; `table-scroll` around a `data-table`;
+  `row-description` (with `-secondary` under an identifier in the same cell) for table-row
+  descriptions, drawn through the shared `row_description` partial (`render.SplitRowDescription`)
+  and `utils.js`'s matching `rowDescription(value, recordLabel, variant)` helper (#1202 decision
+  8): CRLF, lone CR and LF each count as one break and blank lines count as lines; descriptions of
+  up to three logical lines render directly in a bare `<bdi class="whitespace-pre-line">` with no
+  disclosure control; longer descriptions keep the first three lines in `.row-description-preview`
+  and put the remaining lines once inside a native `<details class="row-description-details">`
+  whose `<summary class="row-description-summary">` meets the 24-pixel target size, toggles
+  localized `js.row_description.show_more` / `js.row_description.show_less` copy without JavaScript
+  and names the record via `sr-only`, sitting in flow content outside links and labels so stacked
+  tables render no stray separator; both `<bdi>` portions carry the whole description's
+  first-strong direction (`render.FirstStrongDirection` / `firstStrongDirection`) so direction
+  stays consistent even when the first strong character follows the split, while details,
+  confirmations, full hints, previews and public/account descriptions stay unbounded;
   `tab-bar` and `tab-item`, one underlined row while the tabs fit and rows of pills where they do
   not, which `shell.js` decides, so a bar never scrolls sideways; `pager`; `dialog`; `empty-state`;
   `spinner`; `text-link`. The auth server's card adds `auth-title`, `auth-lead`, `auth-status` with

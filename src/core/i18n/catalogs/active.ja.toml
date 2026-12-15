@@ -3296,3 +3296,5 @@
 "js.duration.zero_global" = "グローバル設定を使用（{{duration}}）"
 "js.email_verification.wait" = "{{wait}}後に、もう一度コードをリクエストできます。"
 "js.combobox.results.other" = "{{count}} 件の一致"
+"js.row_description.show_more" = "もっと表示"
+"js.row_description.show_less" = "一部を表示"

@@ -3465,3 +3465,5 @@
 "js.combobox.results.few" = "{{count}} نتائج"
 "js.combobox.results.many" = "{{count}} نتيجة"
 "js.combobox.results.other" = "{{count}} نتيجة"
+"js.row_description.show_more" = "عرض المزيد"
+"js.row_description.show_less" = "عرض أقل"

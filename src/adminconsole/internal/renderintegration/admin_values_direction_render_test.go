@@ -18,6 +18,7 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/oauth"
 
 	"github.com/stretchr/testify/assert"
@@ -67,7 +68,7 @@ func TestRender_EveryValueAnAdminPageShowsIsMarkedByItsDirection(t *testing.T) {
 			map[string]interface{}{"clients": []api.ClientResponse{{ID: 7, ClientIdentifier: "orders-web", Description: "طلبات (الويب)"}}},
 			[]string{
 				`<a class="text-link" href="/admin/clients/7/settings"><bdi dir="ltr">orders-web</bdi></a>`,
-				`<span class="cell-secondary"><bdi>طلبات (الويب)</bdi></span>`,
+				`<div class="row-description row-description-secondary"><bdi class="whitespace-pre-line">طلبات (الويب)</bdi></div>`,
 			}, nil},
 		{"a client's groups", "/admin/clients/7/groups", "/admin_clients_groups.html",
 			map[string]interface{}{
@@ -233,7 +234,7 @@ func TestRender_EveryValueAnAdminPageShowsIsMarkedByItsDirection(t *testing.T) {
 			},
 			[]string{
 				`<bdi dir="ltr">orders-api:refund</bdi>`,
-				`<span class="cell-secondary"><bdi class="whitespace-pre-line">استرداد الطلبات (v2)</bdi></span>`,
+				`<div class="row-description row-description-secondary"><bdi class="whitespace-pre-line">استرداد الطلبات (v2)</bdi></div>`,
 				`href="/admin/roles/20/permissions"><bdi dir="ltr">order-manager</bdi></a>`,
 				`href="/admin/groups/30/roles"><bdi dir="ltr">fulfilment</bdi></a>`,
 			}, nil},
@@ -277,7 +278,7 @@ func TestRender_EveryValueAnAdminPageShowsIsMarkedByItsDirection(t *testing.T) {
 			},
 			[]string{
 				`<bdi dir="ltr">orders-api:refund</bdi>`,
-				`<span class="cell-secondary"><bdi class="whitespace-pre-line">استرداد الطلبات (v2)</bdi></span>`,
+				`<div class="row-description row-description-secondary"><bdi class="whitespace-pre-line">استرداد الطلبات (v2)</bdi></div>`,
 				`href="/admin/roles/20/permissions"><bdi dir="ltr">order-manager</bdi></a>`,
 				`href="/admin/groups/30/roles"><bdi dir="ltr">fulfilment</bdi></a>`,
 			}, nil},
@@ -458,7 +459,12 @@ func TestRender_EveryValueAnAdminPageShowsIsMarkedByItsDirection(t *testing.T) {
 				out := drawAdminValues(t, attach, tc.path, tc.page, tc.bind)
 				assertConsoleValueMarks(t, out, valueMarks{shown: tc.shown, shownLike: tc.shownLike})
 				if tc.page == "/admin_users_permissions.html" || tc.page == "/admin_clients_permissions.html" {
-					assertMultilineDescriptionBDI(t, out, "effectivePermissionsTable", "North\nSouth\nEast\nWest")
+					langCtx := attach(context.Background())
+					assertRowDescriptionSplit(t, out, "effectivePermissionsTable", "orders-api:export",
+						"North\nSouth\nEast", "West", "ltr",
+						i18n.T(langCtx, "js.row_description.show_more"),
+						i18n.T(langCtx, "js.row_description.show_less"),
+						"orders-api:export", true)
 				}
 				if tc.page == "/admin_groups_settings.html" || tc.page == "/admin_groups_delete.html" {
 					assertDetailListMultilineDescriptionBDI(t, out, "", "فريق العمليات (v2)\n\nالدعم\nالمبيعات\nالتدقيق")

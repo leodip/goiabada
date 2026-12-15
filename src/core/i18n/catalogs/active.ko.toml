@@ -3319,3 +3319,5 @@
 "js.duration.zero_global" = "전역 설정 사용({{duration}})"
 "js.email_verification.wait" = "{{wait}} 후에 코드를 다시 요청하세요."
 "js.combobox.results.other" = "일치하는 항목 {{count}}개"
+"js.row_description.show_more" = "더 보기"
+"js.row_description.show_less" = "접기"

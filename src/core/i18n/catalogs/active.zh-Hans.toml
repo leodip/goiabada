@@ -3305,3 +3305,5 @@
 "js.duration.zero_global" = "使用全局设置（{{duration}}）"
 "js.email_verification.wait" = "请等待{{wait}}后再请求新的验证码。"
 "js.combobox.results.other" = "{{count}}个匹配项"
+"js.row_description.show_more" = "显示更多"
+"js.row_description.show_less" = "收起"

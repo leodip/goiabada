@@ -29,31 +29,6 @@ func rawNodeText(n *nethtml.Node) string {
 	return b.String()
 }
 
-// assertMultilineDescriptionBDI parses out with the HTML5 parser, locates tableID, and verifies
-// that a bare <bdi class="whitespace-pre-line"> holds wantText directly while no ancestor inside
-// the row carries whitespace-pre-line.
-func assertMultilineDescriptionBDI(t *testing.T, out, tableID, wantText string) {
-	t.Helper()
-	doc, err := nethtml.Parse(strings.NewReader(out))
-	require.NoError(t, err)
-	tables := elementsUnder(doc, func(n *nethtml.Node) bool {
-		return n.Data == "table" && nodeAttr(n, "id") == tableID
-	})
-	require.Len(t, tables, 1, "expected table #%s", tableID)
-	bdis := elementsUnder(tables[0], func(n *nethtml.Node) bool {
-		return n.Data == "bdi" && rawNodeText(n) == wantText
-	})
-	require.Len(t, bdis, 1, "expected one <bdi> with parsed text %q in #%s", wantText, tableID)
-	bdi := bdis[0]
-	assert.True(t, hasClassToken(bdi, "whitespace-pre-line"), "description <bdi> must carry whitespace-pre-line: %s", startTag(bdi))
-	assert.False(t, nodeHasAttr(bdi, "dir"), "description <bdi> must stay bare for automatic direction: %s", startTag(bdi))
-	for p := bdi.Parent; p != nil && p != tables[0]; p = p.Parent {
-		if p.Type == nethtml.ElementNode {
-			assert.False(t, hasClassToken(p, "whitespace-pre-line"), "whitespace-pre-line must sit on <bdi> alone, not %s", startTag(p))
-		}
-	}
-}
-
 func TestRender_AdminResources_Abilities(t *testing.T) {
 	settings := &api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: true}
 	renderer := partialAccessRenderer()
@@ -73,8 +48,8 @@ func TestRender_AdminResources_Abilities(t *testing.T) {
 		reader := renderPageWithScope(t, renderer, "/admin/resources", "/layouts/menu_layout.html", "/admin_resources.html",
 			bind(), nil, "openid authserver:read-settings", "en", settings)
 		assert.Contains(t, reader, `/admin/resources/2/settings`)
-		assert.Contains(t, reader, `<bdi>Authorization server (system-level)</bdi>`)
-		assert.Contains(t, reader, `<bdi>Orders API</bdi>`)
+		assertRowDescriptionShort(t, reader, "resourcesTable", "authserver", "Authorization server (system-level)", true)
+		assertRowDescriptionShort(t, reader, "resourcesTable", "orders-api", "Orders API", true)
 		assert.NotContains(t, reader, `/admin/resources/new`)
 		assert.NotContains(t, reader, `/admin/resources/2/delete`)
 
@@ -83,8 +58,8 @@ func TestRender_AdminResources_Abilities(t *testing.T) {
 		assert.Contains(t, writer, `/admin/resources/new`)
 		assert.Contains(t, writer, `/admin/resources/2/delete`)
 		assert.NotContains(t, writer, `/admin/resources/1/delete`)
-		assert.Contains(t, writer, `<bdi>Authorization server (system-level)</bdi>`)
-		assert.Contains(t, writer, `<bdi>Orders API</bdi>`)
+		assertRowDescriptionShort(t, writer, "resourcesTable", "authserver", "Authorization server (system-level)", true)
+		assertRowDescriptionShort(t, writer, "resourcesTable", "orders-api", "Orders API", true)
 	})
 
 	t.Run("resource tabs show only open tabs and Settings draws read-only without resources.write", func(t *testing.T) {
@@ -179,8 +154,8 @@ func TestRender_AdminResources_Abilities(t *testing.T) {
 		reader := renderPageWithScope(t, renderer, "/admin/resources/2/permissions", "/layouts/menu_layout.html", "/admin_resources_permissions.html",
 			bind(), nil, "openid authserver:read-settings", "en", settings)
 		assert.Contains(t, reader, "read")
-		assert.Contains(t, reader, `<bdi class="whitespace-pre-line">Read orders</bdi>`)
-		assertMultilineDescriptionBDI(t, reader, "permissionsTable", "North\nSouth\nEast\nWest")
+		assertRowDescriptionShort(t, reader, "permissionsTable", "read", "Read orders", false)
+		assertRowDescriptionSplit(t, reader, "permissionsTable", "export", "North\nSouth\nEast", "West", "ltr", "Show more", "Show less", "export", false)
 		assert.NotContains(t, reader, `id="permissionIdentifier"`)
 		assert.NotContains(t, reader, `id="addPermissionBtn"`)
 		assert.NotContains(t, reader, `data-entry-edit`)
@@ -191,8 +166,8 @@ func TestRender_AdminResources_Abilities(t *testing.T) {
 		writer := renderPageWithScope(t, renderer, "/admin/resources/2/permissions", "/layouts/menu_layout.html", "/admin_resources_permissions.html",
 			bind(), nil, "openid authserver:manage-resources", "en", settings)
 		assert.Contains(t, writer, `id="permissionIdentifier"`)
-		assert.Contains(t, writer, `<bdi class="whitespace-pre-line">Read orders</bdi>`)
-		assertMultilineDescriptionBDI(t, writer, "permissionsTable", "North\nSouth\nEast\nWest")
+		assertRowDescriptionShort(t, writer, "permissionsTable", "read", "Read orders", false)
+		assertRowDescriptionSplit(t, writer, "permissionsTable", "export", "North\nSouth\nEast", "West", "ltr", "Show more", "Show less", "export", false)
 		assert.Contains(t, writer, `data-entry-edit`)
 		assert.Contains(t, writer, `data-entry-remove`)
 		assert.Contains(t, writer, `id="btnSave"`)
@@ -225,10 +200,10 @@ func TestRender_AdminResources_Abilities(t *testing.T) {
 		reader := renderPageWithScope(t, renderer, "/admin/resources/1/permissions", "/layouts/menu_layout.html", "/admin_resources_permissions.html",
 			bind(), nil, "openid authserver:read-settings", "pt-BR", settings)
 		assert.Contains(t, reader, "manage")
-		assert.Contains(t, reader, `<bdi class="whitespace-pre-line">Read-only access to all admin API endpoints</bdi>`)
+		assertRowDescriptionShort(t, reader, "permissionsTable", "admin-read", "Read-only access to all admin API endpoints", false)
 		assert.Contains(t, reader, "read-users-custom")
-		assert.Contains(t, reader, `<bdi class="whitespace-pre-line">Legacy read users</bdi>`)
-		assertMultilineDescriptionBDI(t, reader, "permissionsTable", "North\nSouth\nEast\nWest")
+		assertRowDescriptionShort(t, reader, "permissionsTable", "read-users-custom", "Legacy read users", false)
+		assertRowDescriptionSplit(t, reader, "permissionsTable", "reports-custom", "North\nSouth\nEast", "West", "ltr", "Mostrar mais", "Mostrar menos", "reports-custom", false)
 		assert.Contains(t, reader, `data-renamed-note`, "upgrade-rename note stays visible to readers")
 		assert.NotContains(t, reader, `<textarea`, "readers must not see inline description inputs")
 		assert.NotContains(t, reader, `data-entry-description`)

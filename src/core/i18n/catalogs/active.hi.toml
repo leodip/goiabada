@@ -3352,3 +3352,5 @@
 "js.email_verification.wait" = "दूसरा कोड मांगने से पहले {{wait}} रुकें।"
 "js.combobox.results.one" = "{{count}} मिलान"
 "js.combobox.results.other" = "{{count}} मिलान"
+"js.row_description.show_more" = "और दिखाएं"
+"js.row_description.show_less" = "कम दिखाएं"

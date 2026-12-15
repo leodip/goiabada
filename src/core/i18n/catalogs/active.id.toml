@@ -3286,3 +3286,5 @@
 "js.duration.zero_global" = "Menggunakan pengaturan global ({{duration}})"
 "js.email_verification.wait" = "Tunggu {{wait}} sebelum meminta kode lain."
 "js.combobox.results.other" = "{{count}} hasil"
+"js.row_description.show_more" = "Tampilkan lebih banyak"
+"js.row_description.show_less" = "Tampilkan lebih sedikit"

@@ -133,6 +133,7 @@ process.stdin.on("end", function () {
         querySelector: function (sel) { return page.querySelector(sel); },
         querySelectorAll: function (sel) { return page.querySelectorAll(sel); },
         createElement: function (tag) { return make(tag, false); },
+        createElementNS: function (_ns, tag) { return make(tag, false); },
         addEventListener: function () {}
       },
       snap: function (rows) { snaps.push(rows.children.map(markup)); }
@@ -259,6 +260,7 @@ snap(f.querySelector("[data-list-rows]"));`},
 			Answers: []map[string]any{
 				{"Valid": true, "Description": "قراءة الطلبات (v2)"},
 				{"Valid": true, "Description": "Write orders (v2)"},
+				{"Valid": true, "Description": "123!\n456!\n789!\nمرحبا"},
 			},
 			Steps: `const f = document.getElementById("resourcePermissionsForm");
 const rows = f.querySelector("[data-list-rows]");
@@ -269,6 +271,11 @@ snap(rows);
 rows.fire("click", { target: rows.children[0].querySelector("[data-entry-edit]") });
 document.getElementById("permissionIdentifier").value = "write-orders";
 document.getElementById("permissionDescription").value = "Write orders (v2)";
+document.getElementById("updatePermissionBtn").fire("click");
+snap(rows);
+rows.fire("click", { target: rows.children[0].querySelector("[data-entry-edit]") });
+document.getElementById("permissionIdentifier").value = "rtl-orders";
+document.getElementById("permissionDescription").value = "123!\n456!\n789!\nمرحبا";
 document.getElementById("updatePermissionBtn").fire("click");
 snap(rows);`},
 	}
@@ -285,8 +292,9 @@ snap(rows);`},
 		{`<td class="cell-mono cell-wrap"><a class="text-link"><bdi dir="ltr">orders-api</bdi></a></td>`},
 		{`<td class="cell-mono cell-wrap"><bdi dir="ltr">orders-api:read</bdi></td>`},
 		{
-			`<td class="cell-mono cell-wrap"><bdi dir="ltr">read-orders</bdi></td><td class="cell-wrap"><bdi class="whitespace-pre-line">قراءة الطلبات (v2)</bdi></td>`,
-			`<td class="cell-mono cell-wrap"><bdi dir="ltr">write-orders</bdi></td><td class="cell-wrap"><bdi class="whitespace-pre-line">Write orders (v2)</bdi></td>`,
+			`<td class="cell-mono cell-wrap"><bdi dir="ltr">read-orders</bdi></td><td class="cell-wrap"><div class="row-description"><bdi class="whitespace-pre-line">قراءة الطلبات (v2)</bdi></div></td>`,
+			`<td class="cell-mono cell-wrap"><bdi dir="ltr">write-orders</bdi></td><td class="cell-wrap"><div class="row-description"><bdi class="whitespace-pre-line">Write orders (v2)</bdi></div></td>`,
+			`<td class="cell-mono cell-wrap"><bdi dir="ltr">rtl-orders</bdi></td><td class="cell-wrap"><div class="row-description"><div class="row-description-preview"><bdi class="whitespace-pre-line" dir="rtl">123!` + "\n" + `456!` + "\n" + `789!</bdi></div><details class="row-description-details"><summary class="row-description-summary"><svg><path></path></svg><span class="row-description-more">js.row_description.show_more</span><span class="row-description-less">js.row_description.show_less</span><span class="sr-only"> rtl-orders</span></summary><div class="row-description-rest"><bdi class="whitespace-pre-line" dir="rtl">مرحبا</bdi></div></details></div></td>`,
 		},
 	} {
 		require.Len(t, snaps[i], len(want), "%s: the rows recorded", cases[i].Name)

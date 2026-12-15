@@ -3376,3 +3376,5 @@
 "js.combobox.results.few" = "{{count}} совпадения"
 "js.combobox.results.many" = "{{count}} совпадений"
 "js.combobox.results.other" = "{{count}} совпадения"
+"js.row_description.show_more" = "Показать больше"
+"js.row_description.show_less" = "Показать меньше"

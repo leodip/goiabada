@@ -3312,3 +3312,5 @@
 "js.email_verification.wait" = "Wait {{wait}} before asking for another code."
 "js.combobox.results.one" = "{{count}} match"
 "js.combobox.results.other" = "{{count}} matches"
+"js.row_description.show_more" = "Show more"
+"js.row_description.show_less" = "Show less"

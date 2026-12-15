@@ -3338,3 +3338,5 @@
 "js.email_verification.wait" = "Subiri muda wa {{wait}} kabla ya kuomba msimbo mwingine."
 "js.combobox.results.one" = "tokeo {{count}}"
 "js.combobox.results.other" = "matokeo {{count}}"
+"js.row_description.show_more" = "Onyesha zaidi"
+"js.row_description.show_less" = "Onyesha kidogo"

@@ -49,6 +49,8 @@ var jsBootstrapKeys = []string{
 	"js.combobox.no_matches",
 	"js.duration.zero_global",
 	"js.email_verification.wait",
+	"js.row_description.show_more",
+	"js.row_description.show_less",
 }
 
 // jsBootstrapCountedKeys are the counted phrases JSBootstrap emits, each a family of forms that
@@ -300,6 +302,10 @@ var templateFuncMap = template.FuncMap{
 	// localized label, and exact built-in permission explanations) embedded in the four editable
 	// permission picker pages so permission-list.js shares the same exact-pair rule (#1192).
 	"BuiltInPermissionHelpData": BuiltInPermissionHelpData,
+
+	// SplitRowDescription bounds a row description to three logical lines with a shared
+	// whole-text direction for native in-place expansion (#1202 decision 8).
+	"SplitRowDescription": SplitRowDescription,
 
 	// SessionDevice formats a session's stored device fields with localized categories and
 	// unknown fallbacks for the Account, Users and Clients sessions pages (#1048, #1170).

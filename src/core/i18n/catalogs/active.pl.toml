@@ -3368,3 +3368,5 @@
 "js.combobox.results.few" = "{{count}} wyniki"
 "js.combobox.results.many" = "{{count}} wyników"
 "js.combobox.results.other" = "{{count}} wyniku"
+"js.row_description.show_more" = "Pokaż więcej"
+"js.row_description.show_less" = "Pokaż mniej"

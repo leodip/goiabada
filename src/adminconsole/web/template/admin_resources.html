@@ -28,7 +28,7 @@
         <td class="cell-wrap">
           <a class="text-link font-mono text-sm" href="/admin/resources/{{ .ID }}/settings"><bdi dir="ltr">{{ .ResourceIdentifier }}</bdi></a>
           {{ if .IsSystemLevelResource }}<span class="tag tag-note ms-1">{{ T $.ctx "adminconsole.admin_resources.list.system_tag" }}</span>{{ end }}
-          {{ if .Description }}<span class="cell-secondary"><bdi>{{ .Description }}</bdi></span>{{ end }}
+          {{ template "row_description" (args $.ctx .Description .ResourceIdentifier "secondary") }}
         </td>
         {{ if $canWrite }}
         <td class="cell-actions">

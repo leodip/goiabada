@@ -487,6 +487,12 @@ process.stdin.on("end", function () {
   loadedScript.id = "resourcePermissionsLoaded";
   loadedScript.textContent = JSON.stringify(storedEntries);
 
+  const i18nBlock = make("script");
+  i18nBlock.textContent = JSON.stringify({
+    "js.row_description.show_more": "Show more",
+    "js.row_description.show_less": "Show less"
+  });
+
   const byId = {
     resourcePermissionsForm: form,
     permissionIdentifier: identifierInput,
@@ -497,7 +503,8 @@ process.stdin.on("end", function () {
     "permissionIdentifier-error": idError,
     "permissionDescription-error": descError,
     resourcePermissionsStatus: statusRegion,
-    resourcePermissionsLoaded: loadedScript
+    resourcePermissionsLoaded: loadedScript,
+    "js-i18n": i18nBlock
   };
 
   const pending = [];
@@ -561,12 +568,19 @@ process.stdin.on("end", function () {
   descriptionInput.fire("input");
   rowSizes.shrunkToOne = descriptionInput.rows;
 
+  function snapNode(c) {
+    return {
+      tag: c.tagName.toLowerCase(),
+      className: c.className,
+      dir: c.dir,
+      text: c.textContent,
+      children: c.children.map(snapNode)
+    };
+  }
   function snapCell(td) {
     return {
       className: td.className,
-      children: td.children.map(function (c) {
-        return { tag: c.tagName.toLowerCase(), className: c.className, dir: c.dir, text: c.textContent };
-      })
+      children: td.children.map(snapNode)
     };
   }
 
@@ -756,10 +770,11 @@ func TestResourcePermissionsJS_CustomAddEditValidateAndSave(t *testing.T) {
 		ExpectedPermissions []entry `json:"expectedPermissions"`
 	}
 	type cellChild struct {
-		Tag       string `json:"tag"`
-		ClassName string `json:"className"`
-		Dir       string `json:"dir"`
-		Text      string `json:"text"`
+		Tag       string      `json:"tag"`
+		ClassName string      `json:"className"`
+		Dir       string      `json:"dir"`
+		Text      string      `json:"text"`
+		Children  []cellChild `json:"children"`
 	}
 	type descCell struct {
 		ClassName string      `json:"className"`
@@ -847,8 +862,36 @@ func TestResourcePermissionsJS_CustomAddEditValidateAndSave(t *testing.T) {
 	}, out.RenameReqBody)
 	assert.Equal(t, "North\nSouth\r\nEast\rWest", out.StagedAfterRename)
 	assert.NotContains(t, out.RenameDescCell.ClassName, "whitespace-pre-line", "whitespace-pre-line must not sit on the surrounding <td>")
-	assert.Equal(t, []cellChild{{Tag: "bdi", ClassName: "whitespace-pre-line", Dir: "", Text: "North\nSouth\nEast\nWest"}}, out.RenameDescCell.Children,
-		"staged row must render CRLF and lone CR as LF inside <bdi class=\"whitespace-pre-line\"> without altering row data")
+	assertSplitDescCell := func(cell descCell, wantPreview, wantRest, wantDir, wantRecord string) {
+		t.Helper()
+		require.Len(t, cell.Children, 1)
+		box := cell.Children[0]
+		assert.Equal(t, "div", box.Tag)
+		assert.Equal(t, "row-description", box.ClassName)
+		require.Len(t, box.Children, 2)
+		assert.Equal(t, "row-description-preview", box.Children[0].ClassName)
+		require.Len(t, box.Children[0].Children, 1)
+		assert.Equal(t, "bdi", box.Children[0].Children[0].Tag)
+		assert.Equal(t, "whitespace-pre-line", box.Children[0].Children[0].ClassName)
+		assert.Equal(t, wantDir, box.Children[0].Children[0].Dir)
+		assert.Equal(t, wantPreview, box.Children[0].Children[0].Text)
+		det := box.Children[1]
+		assert.Equal(t, "details", det.Tag)
+		assert.Equal(t, "row-description-details", det.ClassName)
+		require.Len(t, det.Children, 2)
+		sum := det.Children[0]
+		assert.Equal(t, "summary", sum.Tag)
+		assert.Equal(t, "row-description-summary", sum.ClassName)
+		assert.Equal(t, "Show moreShow less "+wantRecord, sum.Text)
+		rest := det.Children[1]
+		assert.Equal(t, "row-description-rest", rest.ClassName)
+		require.Len(t, rest.Children, 1)
+		assert.Equal(t, "bdi", rest.Children[0].Tag)
+		assert.Equal(t, "whitespace-pre-line", rest.Children[0].ClassName)
+		assert.Equal(t, wantDir, rest.Children[0].Dir)
+		assert.Equal(t, wantRest, rest.Children[0].Text)
+	}
+	assertSplitDescCell(out.RenameDescCell, "North\nSouth\nEast", "West", "ltr", "view")
 
 	assert.Equal(t, map[string]any{
 		"permissionIdentifier": "view",
@@ -862,7 +905,7 @@ func TestResourcePermissionsJS_CustomAddEditValidateAndSave(t *testing.T) {
 		"originalDescription":  "North\nSouth\r\nEast\rWest",
 	}, out.RestoreReqBody)
 	assert.Equal(t, "North\nSouth\r\nEast\rWest", out.StagedAfterRestore)
-	assert.Equal(t, []cellChild{{Tag: "bdi", ClassName: "whitespace-pre-line", Dir: "", Text: "North\nSouth\nEast\nWest"}}, out.RestoreDescCell.Children)
+	assertSplitDescCell(out.RestoreDescCell, "North\nSouth\nEast", "West", "ltr", "view")
 
 	assert.Equal(t, map[string]any{
 		"permissionIdentifier": "audit",
@@ -881,7 +924,10 @@ func TestResourcePermissionsJS_CustomAddEditValidateAndSave(t *testing.T) {
 		"description":          "Line A\nLine C",
 	}, out.EditNewReqBody, "editing an unsaved addition sends no originalDescription")
 	assert.Equal(t, "cell-wrap", out.NewRowDescCell.ClassName, "newly created description cell keeps cell-wrap alone")
-	assert.Equal(t, []cellChild{{Tag: "bdi", ClassName: "whitespace-pre-line", Dir: "", Text: "Line A\nLine C"}}, out.NewRowDescCell.Children)
+	require.Len(t, out.NewRowDescCell.Children, 1)
+	assert.Equal(t, "div", out.NewRowDescCell.Children[0].Tag)
+	assert.Equal(t, "row-description", out.NewRowDescCell.Children[0].ClassName)
+	assert.Equal(t, []cellChild{{Tag: "bdi", ClassName: "whitespace-pre-line", Dir: "", Text: "Line A\nLine C", Children: []cellChild{}}}, out.NewRowDescCell.Children[0].Children)
 
 	assert.Equal(t, "<b>bad</b>\nsecond", out.AfterRefusal.Draft)
 	assert.Equal(t, 2, out.AfterRefusal.Rows)
