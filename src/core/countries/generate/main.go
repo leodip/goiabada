@@ -50,8 +50,8 @@ const (
 	// commit and refuses any other bytes, so the table moves only when a human
 	// moves these two (see the steps above). The upstream tip used to be
 	// resolved at run time, which made two runs of one tree disagree (#432).
-	pinnedCommit    = "2d84034a0cae19ea5444b78c2131304a5c7f4bb9"
-	pinnedCSVSHA256 = "bb199ebc9636b9872705e8216f1f849359f136a7668ebfa23a3c58048462ab92"
+	pinnedCommit    = "4aaf093ab8a8cc6cf800a6d4c3221edeac8e4cea"
+	pinnedCSVSHA256 = "d1b2dfc28f56edcd44a7de61fcd4e5453a784e127155fe07f4641c0d036ae4bf"
 
 	// rawURLFmt is the immutable per-commit raw CSV URL (%s = commit SHA).
 	rawURLFmt = "https://raw.githubusercontent.com/datasets/country-codes/%s/data/country-codes.csv"
