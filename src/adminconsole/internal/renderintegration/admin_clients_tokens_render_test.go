@@ -162,8 +162,9 @@ func TestRender_AdminClientTokens_TheFirstDrawShowsTheStoredClient(t *testing.T)
 	// beside a 0 in the script string the page hands over, which the script fills (#667 decision 17).
 	assert.Contains(t, out, `value="default" checked><span>Usar a configuração global (não incluir)</span>`)
 	assert.Equal(t, 1, strings.Count(out, `Usar a configuração global (incluir)`))
-	assert.Contains(t, out, `data-duration-for="tokenExpirationInSeconds" data-duration-global="3600"`)
-	assert.Contains(t, out, `data-duration-for="refreshTokenOfflineMaxLifetimeInSeconds" data-duration-global="2592000"`)
+	assert.Contains(t, out, `data-duration-for="tokenExpirationInSeconds" data-duration-global="3600" data-duration-min="0" data-duration-max="160000000"`)
+	assert.Contains(t, out, `data-duration-for="refreshTokenOfflineIdleTimeoutInSeconds" data-duration-global="86400" data-duration-min="0" data-duration-max="160000000"`)
+	assert.Contains(t, out, `data-duration-for="refreshTokenOfflineMaxLifetimeInSeconds" data-duration-global="2592000" data-duration-min="0" data-duration-max="160000000"`)
 	assert.Contains(t, out, `data-duration-zero="Usa a configuração global">`)
 }
 

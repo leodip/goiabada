@@ -65,10 +65,12 @@ func TestRender_AdminSettingsSessionsOffersTheThreeKeepSignedInModes(t *testing.
 			} {
 				assert.Contains(t, text, label)
 			}
+			assert.Contains(t, out, `data-duration-for="userSessionIdleTimeoutInSeconds" data-duration-min="1" data-duration-max="160000000"`)
+			assert.Contains(t, out, `data-duration-for="userSessionMaxLifetimeInSeconds" data-duration-min="1" data-duration-max="160000000"`)
 			assert.Contains(t, out, `name="keepSignedInIdleTimeoutInSeconds" value="604800"`)
-			assert.Contains(t, out, `data-duration-for="keepSignedInIdleTimeoutInSeconds"`)
+			assert.Contains(t, out, `data-duration-for="keepSignedInIdleTimeoutInSeconds" data-duration-min="1" data-duration-max="160000000"`)
 			assert.Contains(t, out, `name="keepSignedInMaxLifetimeInSeconds" value="2592000"`)
-			assert.Contains(t, out, `data-duration-for="keepSignedInMaxLifetimeInSeconds"`)
+			assert.Contains(t, out, `data-duration-for="keepSignedInMaxLifetimeInSeconds" data-duration-min="1" data-duration-max="160000000"`)
 			assert.Greater(t, strings.Index(out, `id="keepSignedInIdleTimeoutInSeconds"`), strings.Index(out, `</fieldset>`),
 				"kept lifetime fields appear below the mode")
 		})

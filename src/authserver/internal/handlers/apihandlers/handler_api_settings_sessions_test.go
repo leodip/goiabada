@@ -422,3 +422,98 @@ func TestSettingsSessionsPut_SavesKeptLifetimesAtBoundaries(t *testing.T) {
 		})
 	}
 }
+
+// Regular session duration bounds are 1..160,000,000 seconds with idle <= max, checked in their
+// existing order (#1204 decision 2).
+func TestSettingsSessionsPut_RegularDurationBoundaries(t *testing.T) {
+	t.Run("accepted boundaries", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			idle int
+			max  int
+		}{
+			{"minimum 1 second", 1, 1},
+			{"maximum 160000000 seconds", 160000000, 160000000},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+				var saved record.Settings
+				expectSettingsSave(database)
+				database.On("UpdateSettings", mock.Anything, settingsSaveTx, mock.AnythingOfType("*record.Settings")).
+					Run(func(args mock.Arguments) { saved = *args.Get(2).(*record.Settings) }).
+					Return(nil).Once()
+				auditLogger.On("Log", mock.Anything, audit.EventUpdatedSessionsSettings, mock.Anything).Return().Once()
+
+				body, err := json.Marshal(map[string]any{
+					"userSessionIdleTimeoutInSeconds":  tc.idle,
+					"userSessionMaxLifetimeInSeconds":  tc.max,
+					"maxUserSessionsPerUser":           20,
+					"keepSignedIn":                     "ask",
+					"keepSignedInIdleTimeoutInSeconds": tc.idle,
+					"keepSignedInMaxLifetimeInSeconds": tc.max,
+				})
+				require.NoError(t, err)
+				rr := serveSessionsPut(database, auditLogger, string(body))
+
+				require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+				assert.Equal(t, tc.idle, saved.UserSessionIdleTimeoutInSeconds)
+				assert.Equal(t, tc.max, saved.UserSessionMaxLifetimeInSeconds)
+			})
+		}
+	})
+
+	t.Run("refused boundaries and validation order", func(t *testing.T) {
+		const tail = `"maxUserSessionsPerUser":20,"keepSignedIn":"ask","keepSignedInIdleTimeoutInSeconds":604800,"keepSignedInMaxLifetimeInSeconds":2592000`
+		for _, tc := range []struct {
+			name    string
+			body    string
+			code    string
+			message string
+		}{
+			{
+				name:    "idle zero",
+				body:    `{"userSessionIdleTimeoutInSeconds":0,"userSessionMaxLifetimeInSeconds":86400,` + tail + `}`,
+				code:    "handler.settings_sessions.idle_timeout_not_positive",
+				message: "The idle timeout must be greater than zero.",
+			},
+			{
+				name:    "max zero",
+				body:    `{"userSessionIdleTimeoutInSeconds":3600,"userSessionMaxLifetimeInSeconds":0,` + tail + `}`,
+				code:    "handler.settings_sessions.max_lifetime_not_positive",
+				message: "The maximum lifetime must be greater than zero.",
+			},
+			{
+				name:    "idle above ceiling",
+				body:    `{"userSessionIdleTimeoutInSeconds":160000001,"userSessionMaxLifetimeInSeconds":160000001,` + tail + `}`,
+				code:    "handler.settings_sessions.idle_timeout_too_large",
+				message: "The idle timeout can't be more than 160000000 seconds.",
+			},
+			{
+				name:    "max above ceiling",
+				body:    `{"userSessionIdleTimeoutInSeconds":3600,"userSessionMaxLifetimeInSeconds":160000001,` + tail + `}`,
+				code:    "handler.settings_sessions.max_lifetime_too_large",
+				message: "The maximum lifetime can't be more than 160000000 seconds.",
+			},
+			{
+				name:    "idle above max",
+				body:    `{"userSessionIdleTimeoutInSeconds":86401,"userSessionMaxLifetimeInSeconds":86400,` + tail + `}`,
+				code:    "handler.settings_sessions.idle_timeout_above_max_lifetime",
+				message: "The idle timeout can't be longer than the maximum lifetime.",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+
+				rr := serveSessionsPut(database, auditLogger, tc.body)
+
+				require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+				var refusal api.ErrorResponse
+				require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &refusal))
+				assert.Equal(t, tc.code, refusal.ErrorCode)
+				assert.Equal(t, tc.message, refusal.ErrorDescription)
+			})
+		}
+	})
+}

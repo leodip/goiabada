@@ -13,6 +13,7 @@
 </div>
 
 {{ if $canWrite }}
+{{- $bounds := DurationBounds.SettingsSessions }}
 {{/* errorField names the field or group a refusal is about: each refusal about a field or group is
      drawn as a field-error directly under that field or its options and named first in its
      aria-describedby, with the field (or the group's first option) focused (#845). A refusal
@@ -38,7 +39,7 @@
         <input class="control" id="userSessionIdleTimeoutInSeconds" type="text" inputmode="numeric" name="userSessionIdleTimeoutInSeconds" value="{{ .settings.UserSessionIdleTimeoutInSeconds }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "userSessionIdleTimeoutInSeconds" }}userSessionIdleTimeoutInSeconds-error {{ end }}{{ end }}idleTimeoutDescription idleTimeoutHint"
           {{- if .error }}{{ if eq .errorField "userSessionIdleTimeoutInSeconds" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
         {{ if .error }}{{ if eq .errorField "userSessionIdleTimeoutInSeconds" }}<p class="field-error" id="userSessionIdleTimeoutInSeconds-error">{{ .error }}</p>{{ end }}{{ end }}
-        <p class="field-hint font-semibold" id="idleTimeoutDescription" data-duration-for="userSessionIdleTimeoutInSeconds" aria-live="polite"></p>
+        <p class="field-hint font-semibold" id="idleTimeoutDescription" data-duration-for="userSessionIdleTimeoutInSeconds" data-duration-min="{{ $bounds.UserSessionIdleTimeoutInSeconds.MinSeconds }}" data-duration-max="{{ $bounds.UserSessionIdleTimeoutInSeconds.MaxSeconds }}" aria-live="polite"></p>
         <p class="field-hint" id="idleTimeoutHint">{{ T $.ctx "adminconsole.admin_settings.sessions.idle_timeout_tooltip" }}</p>
       </div>
 
@@ -47,7 +48,7 @@
         <input class="control" id="userSessionMaxLifetimeInSeconds" type="text" inputmode="numeric" name="userSessionMaxLifetimeInSeconds" value="{{ .settings.UserSessionMaxLifetimeInSeconds }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "userSessionMaxLifetimeInSeconds" }}userSessionMaxLifetimeInSeconds-error {{ end }}{{ end }}idleMaxLifetimeDescription maxLifetimeHint"
           {{- if .error }}{{ if eq .errorField "userSessionMaxLifetimeInSeconds" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
         {{ if .error }}{{ if eq .errorField "userSessionMaxLifetimeInSeconds" }}<p class="field-error" id="userSessionMaxLifetimeInSeconds-error">{{ .error }}</p>{{ end }}{{ end }}
-        <p class="field-hint font-semibold" id="idleMaxLifetimeDescription" data-duration-for="userSessionMaxLifetimeInSeconds" aria-live="polite"></p>
+        <p class="field-hint font-semibold" id="idleMaxLifetimeDescription" data-duration-for="userSessionMaxLifetimeInSeconds" data-duration-min="{{ $bounds.UserSessionMaxLifetimeInSeconds.MinSeconds }}" data-duration-max="{{ $bounds.UserSessionMaxLifetimeInSeconds.MaxSeconds }}" aria-live="polite"></p>
         <p class="field-hint" id="maxLifetimeHint">{{ T $.ctx "adminconsole.admin_settings.sessions.max_lifetime_tooltip" }}</p>
       </div>
 
@@ -102,7 +103,7 @@
         <input class="control" id="keepSignedInIdleTimeoutInSeconds" type="text" inputmode="numeric" name="keepSignedInIdleTimeoutInSeconds" value="{{ .settings.KeepSignedInIdleTimeoutInSeconds }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "keepSignedInIdleTimeoutInSeconds" }}keepSignedInIdleTimeoutInSeconds-error {{ end }}{{ end }}keepSignedInIdleTimeoutDescription keepSignedInIdleTimeoutHint"
           {{- if .error }}{{ if eq .errorField "keepSignedInIdleTimeoutInSeconds" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
         {{ if .error }}{{ if eq .errorField "keepSignedInIdleTimeoutInSeconds" }}<p class="field-error" id="keepSignedInIdleTimeoutInSeconds-error">{{ .error }}</p>{{ end }}{{ end }}
-        <p class="field-hint font-semibold" id="keepSignedInIdleTimeoutDescription" data-duration-for="keepSignedInIdleTimeoutInSeconds" aria-live="polite"></p>
+        <p class="field-hint font-semibold" id="keepSignedInIdleTimeoutDescription" data-duration-for="keepSignedInIdleTimeoutInSeconds" data-duration-min="{{ $bounds.KeepSignedInIdleTimeoutInSeconds.MinSeconds }}" data-duration-max="{{ $bounds.KeepSignedInIdleTimeoutInSeconds.MaxSeconds }}" aria-live="polite"></p>
         <p class="field-hint" id="keepSignedInIdleTimeoutHint">{{ T $.ctx "adminconsole.admin_settings.sessions.keep_signed_in_idle_timeout_tooltip" }}</p>
       </div>
 
@@ -111,7 +112,7 @@
         <input class="control" id="keepSignedInMaxLifetimeInSeconds" type="text" inputmode="numeric" name="keepSignedInMaxLifetimeInSeconds" value="{{ .settings.KeepSignedInMaxLifetimeInSeconds }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "keepSignedInMaxLifetimeInSeconds" }}keepSignedInMaxLifetimeInSeconds-error {{ end }}{{ end }}keepSignedInMaxLifetimeDescription keepSignedInMaxLifetimeHint"
           {{- if .error }}{{ if eq .errorField "keepSignedInMaxLifetimeInSeconds" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
         {{ if .error }}{{ if eq .errorField "keepSignedInMaxLifetimeInSeconds" }}<p class="field-error" id="keepSignedInMaxLifetimeInSeconds-error">{{ .error }}</p>{{ end }}{{ end }}
-        <p class="field-hint font-semibold" id="keepSignedInMaxLifetimeDescription" data-duration-for="keepSignedInMaxLifetimeInSeconds" aria-live="polite"></p>
+        <p class="field-hint font-semibold" id="keepSignedInMaxLifetimeDescription" data-duration-for="keepSignedInMaxLifetimeInSeconds" data-duration-min="{{ $bounds.KeepSignedInMaxLifetimeInSeconds.MinSeconds }}" data-duration-max="{{ $bounds.KeepSignedInMaxLifetimeInSeconds.MaxSeconds }}" aria-live="polite"></p>
         <p class="field-hint" id="keepSignedInMaxLifetimeHint">{{ T $.ctx "adminconsole.admin_settings.sessions.keep_signed_in_max_lifetime_tooltip" }}</p>
       </div>
     </div>

@@ -107,3 +107,17 @@ func TestRender_AdminSettingsTokensCheckboxRowsNameOnlyTheirVisibleLabels(t *tes
 		})
 	}
 }
+
+func TestRender_AdminSettingsTokensRendersSharedDurationBounds(t *testing.T) {
+	out := renderMenuPageIn(t, "/admin_settings_tokens.html", map[string]interface{}{
+		"settings": adminsettingshandlers.SettingsTokenGet{
+			TokenExpirationInSeconds:                300,
+			RefreshTokenOfflineIdleTimeoutInSeconds: 2592000,
+			RefreshTokenOfflineMaxLifetimeInSeconds: 31536000,
+		},
+	}, "en", true)
+
+	assert.Contains(t, out, `data-duration-for="tokenExpirationInSeconds" data-duration-min="1" data-duration-max="160000000"`)
+	assert.Contains(t, out, `data-duration-for="refreshTokenOfflineIdleTimeoutInSeconds" data-duration-min="1" data-duration-max="160000000"`)
+	assert.Contains(t, out, `data-duration-for="refreshTokenOfflineMaxLifetimeInSeconds" data-duration-min="1" data-duration-max="160000000"`)
+}

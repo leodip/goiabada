@@ -15,6 +15,7 @@ import (
 
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/core/abilities"
+	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/buildinfo"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
@@ -315,6 +316,11 @@ var templateFuncMap = template.FuncMap{
 	// SplitRowDescription bounds a row description to three logical lines with a shared
 	// whole-text direction for native in-place expansion (#1202 decision 8).
 	"SplitRowDescription": SplitRowDescription,
+
+	// DurationBounds returns the shared inclusive per-field duration bounds in seconds from
+	// core/api so the console's preview reads the same limits as auth server validation (#1204
+	// decision 2).
+	"DurationBounds": api.AllDurationBounds,
 
 	// SessionDevice formats a session's stored device fields with localized categories and
 	// unknown fallbacks for the Account, Users and Clients sessions pages (#1048, #1170).

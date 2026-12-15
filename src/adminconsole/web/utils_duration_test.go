@@ -146,12 +146,14 @@ func formatIn(lang, seconds, units, want string) durationCase {
 // holds (#667 decision 17).
 const (
 	englishMessages = `{durationInvalid: "Enter a whole number of seconds.", durationTooLong: "That is too long.", ` +
-		`durationZero: "Uses the global setting", durationGlobal: "3600"}`
+		`durationZero: "Uses the global setting", durationGlobal: "3600", durationMax: "160000000"}`
 	englishNoGlobal = `{durationInvalid: "Enter a whole number of seconds.", durationTooLong: "That is too long.", ` +
-		`durationZero: "Uses the global setting"}`
-	englishNoZero     = `{durationInvalid: "Enter a whole number of seconds.", durationTooLong: "That is too long."}`
+		`durationZero: "Uses the global setting", durationMax: "160000000"}`
+	englishNoZero     = `{durationInvalid: "Enter a whole number of seconds.", durationTooLong: "That is too long.", durationMax: "160000000"}`
+	englishLowerMax   = `{durationInvalid: "Enter a whole number of seconds.", durationTooLong: "That is too long.", durationMax: "86400"}`
+	englishHigherMax  = `{durationInvalid: "Enter a whole number of seconds.", durationTooLong: "That is too long.", durationMax: "200000000"}`
 	portugueseMessage = `{durationInvalid: "Informe um número inteiro de segundos.", durationTooLong: "Longo demais.", ` +
-		`durationZero: "Usa a configuração global", durationGlobal: "5400"}`
+		`durationZero: "Usa a configuração global", durationGlobal: "5400", durationMax: "160000000"}`
 )
 
 var (
@@ -247,6 +249,11 @@ func durationCases() []durationCase {
 		describeIn("en", `"86400"`, englishMessages, "1 day"),
 		describeIn("en", `"160000000"`, englishMessages, "1,851 days, 20 hours, 26 minutes, 40 seconds"),
 		describeIn("en", `"160000001"`, englishMessages, "That is too long."),
+		// The ceiling comes from the rendered data-duration-max attribute, not a hardcoded literal.
+		describeIn("en", `"86400"`, englishLowerMax, "1 day"),
+		describeIn("en", `"86401"`, englishLowerMax, "That is too long."),
+		describeIn("en", `"160000001"`, englishHigherMax, "1,851 days, 20 hours, 26 minutes, 41 seconds"),
+		describeIn("en", `"200000001"`, englishHigherMax, "That is too long."),
 		describeIn("pt-BR", `"5400"`, portugueseMessage, "1 hora e 30 minutos"),
 		describeIn("pt-BR", `"0"`, portugueseMessage, "Usa a configuração global (1 hora e 30 minutos)").with(portugueseStrings),
 		describeIn("pt-BR", `"x"`, portugueseMessage, "Informe um número inteiro de segundos."),
@@ -646,8 +653,9 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 			Fields: []fieldSpec{
 				{
 					ID: "idle", OutputID: "idleOut", Value: "200000000", DefaultValue: "200000000",
-					Attrs:       map[string]string{"aria-invalid": "true", "aria-describedby": "idle-error idleOut idleHint"},
-					ServerError: serverRefusal,
+					Attrs:         map[string]string{"aria-invalid": "true", "aria-describedby": "idle-error idleOut idleHint"},
+					ServerError:   serverRefusal,
+					OutputDataset: map[string]string{"durationMin": "1", "durationMax": "160000000"},
 				},
 			},
 			Actions: []actionSpec{
@@ -689,7 +697,7 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 					ID: "zero", OutputID: "zeroOut", Value: "0", DefaultValue: "0",
 					Attrs:         map[string]string{"aria-invalid": "true", "aria-describedby": "zero-error zeroOut zeroHint"},
 					ServerError:   serverRangeRefusal,
-					OutputDataset: map[string]string{"durationGlobal": "3600"},
+					OutputDataset: map[string]string{"durationGlobal": "3600", "durationMin": "0", "durationMax": "160000000"},
 				},
 			},
 			Actions: []actionSpec{
@@ -810,11 +818,13 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 			Fields: []fieldSpec{
 				{
 					ID: "userSessionIdleTimeoutInSeconds", OutputID: "idleOut", Value: "3600", DefaultValue: "3600",
-					Attrs: map[string]string{"aria-describedby": "idleOut idleHint"},
+					Attrs:         map[string]string{"aria-describedby": "idleOut idleHint"},
+					OutputDataset: map[string]string{"durationMin": "1", "durationMax": "160000000"},
 				},
 				{
 					ID: "userSessionMaxLifetimeInSeconds", OutputID: "maxOut", Value: "86400", DefaultValue: "86400",
-					Attrs: map[string]string{"aria-describedby": "maxOut maxHint"},
+					Attrs:         map[string]string{"aria-describedby": "maxOut maxHint"},
+					OutputDataset: map[string]string{"durationMin": "1", "durationMax": "160000000"},
 				},
 			},
 			Actions: []actionSpec{
@@ -869,7 +879,7 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 				{
 					ID: "tokenExpirationInSeconds", OutputID: "tokenOut", Value: "0", DefaultValue: "0",
 					Attrs:         map[string]string{"aria-describedby": "tokenOut tokenHint"},
-					OutputDataset: map[string]string{"durationGlobal": "3600"},
+					OutputDataset: map[string]string{"durationGlobal": "3600", "durationMin": "0", "durationMax": "160000000"},
 				},
 			},
 			Actions: []actionSpec{
@@ -900,6 +910,49 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 					readouts: map[string]string{"tokenOut": "10 minutes"},
 					fields: map[string]fieldState{
 						"tokenExpirationInSeconds": {AriaInvalid: "", AriaDescribedBy: "tokenOut tokenHint", ServerError: ""},
+					},
+				},
+			},
+		},
+		{
+			Name:        "per-field data-duration-max bounds apply independently to sibling fields",
+			FormDataset: formDataset,
+			Fields: []fieldSpec{
+				{
+					ID: "shortField", OutputID: "shortOut", Value: "3600", DefaultValue: "3600",
+					Attrs:         map[string]string{"aria-describedby": "shortOut"},
+					OutputDataset: map[string]string{"durationMin": "1", "durationMax": "3600"},
+				},
+				{
+					ID: "longField", OutputID: "longOut", Value: "3601", DefaultValue: "3601",
+					Attrs:         map[string]string{"aria-describedby": "longOut"},
+					OutputDataset: map[string]string{"durationMin": "1", "durationMax": "86400"},
+				},
+			},
+			Actions: []actionSpec{
+				{Name: "short field exceeds its own max", Type: "input", ID: "shortField", Value: "3601"},
+				{Name: "long field exceeds its own max", Type: "input", ID: "longField", Value: "86401"},
+			},
+			want: []stepWant{
+				{
+					readouts: map[string]string{"shortOut": "1 hour", "longOut": "1 hour, 1 second"},
+					fields: map[string]fieldState{
+						"shortField": {AriaInvalid: "", AriaDescribedBy: "shortOut", ServerError: ""},
+						"longField":  {AriaInvalid: "", AriaDescribedBy: "longOut", ServerError: ""},
+					},
+				},
+				{
+					readouts: map[string]string{"shortOut": "That is too long.", "longOut": "1 hour, 1 second"},
+					fields: map[string]fieldState{
+						"shortField": {AriaInvalid: "", AriaDescribedBy: "shortOut", ServerError: ""},
+						"longField":  {AriaInvalid: "", AriaDescribedBy: "longOut", ServerError: ""},
+					},
+				},
+				{
+					readouts: map[string]string{"shortOut": "That is too long.", "longOut": "That is too long."},
+					fields: map[string]fieldState{
+						"shortField": {AriaInvalid: "", AriaDescribedBy: "shortOut", ServerError: ""},
+						"longField":  {AriaInvalid: "", AriaDescribedBy: "longOut", ServerError: ""},
 					},
 				},
 			},

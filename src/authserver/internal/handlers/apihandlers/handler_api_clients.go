@@ -2163,18 +2163,18 @@ func HandleClientTokensPut(
 			return
 		}
 
-		// Validate numbers: >= 0 and <= 160000000
-		const maxValue = 160000000
-		if req.TokenExpirationInSeconds < 0 || req.TokenExpirationInSeconds > maxValue {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientTokensTokenExpirationOutOfRange, map[string]any{"max": maxValue}))
+		// Validate numbers against the shared client token duration bounds (#1204 decision 2).
+		bounds := api.AllDurationBounds().ClientTokens
+		if req.TokenExpirationInSeconds < bounds.TokenExpirationInSeconds.MinSeconds || req.TokenExpirationInSeconds > bounds.TokenExpirationInSeconds.MaxSeconds {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientTokensTokenExpirationOutOfRange, map[string]any{"max": bounds.TokenExpirationInSeconds.MaxSeconds}))
 			return
 		}
-		if req.RefreshTokenOfflineIdleTimeoutInSeconds < 0 || req.RefreshTokenOfflineIdleTimeoutInSeconds > maxValue {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientTokensOfflineIdleTimeoutOutOfRange, map[string]any{"max": maxValue}))
+		if req.RefreshTokenOfflineIdleTimeoutInSeconds < bounds.RefreshTokenOfflineIdleTimeoutInSeconds.MinSeconds || req.RefreshTokenOfflineIdleTimeoutInSeconds > bounds.RefreshTokenOfflineIdleTimeoutInSeconds.MaxSeconds {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientTokensOfflineIdleTimeoutOutOfRange, map[string]any{"max": bounds.RefreshTokenOfflineIdleTimeoutInSeconds.MaxSeconds}))
 			return
 		}
-		if req.RefreshTokenOfflineMaxLifetimeInSeconds < 0 || req.RefreshTokenOfflineMaxLifetimeInSeconds > maxValue {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientTokensOfflineMaxLifetimeOutOfRange, map[string]any{"max": maxValue}))
+		if req.RefreshTokenOfflineMaxLifetimeInSeconds < bounds.RefreshTokenOfflineMaxLifetimeInSeconds.MinSeconds || req.RefreshTokenOfflineMaxLifetimeInSeconds > bounds.RefreshTokenOfflineMaxLifetimeInSeconds.MaxSeconds {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientTokensOfflineMaxLifetimeOutOfRange, map[string]any{"max": bounds.RefreshTokenOfflineMaxLifetimeInSeconds.MaxSeconds}))
 			return
 		}
 		// Only an idle timeout the client sets itself (above 0) is compared against the maximum

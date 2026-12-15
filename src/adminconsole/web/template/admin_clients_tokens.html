@@ -12,6 +12,7 @@
 {{ template "client_header" (args "tokens" .client.ID .client.ClientIdentifier .client.IsSystemLevelClient .client.IsPublic $.ctx) }}
 
 {{ if $canEdit }}
+{{- $bounds := DurationBounds.ClientTokens }}
 {{/* errorField names the duration a refusal is about: each refusal about a field is drawn as a
      field-error directly under that field and named first in its aria-describedby, with the field
      marked invalid and focused (#845). A refusal naming no field stays in #tokens-error at the
@@ -39,7 +40,7 @@
         <input class="control" id="tokenExpirationInSeconds" type="text" inputmode="numeric" name="tokenExpirationInSeconds" value="{{ .settings.TokenExpirationInSeconds }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "tokenExpirationInSeconds" }}tokenExpirationInSeconds-error {{ end }}{{ end }}tokenExpirationDescription tokenExpirationHint"
           {{- if .error }}{{ if eq .errorField "tokenExpirationInSeconds" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
         {{ if .error }}{{ if eq .errorField "tokenExpirationInSeconds" }}<p class="field-error" id="tokenExpirationInSeconds-error">{{ .error }}</p>{{ end }}{{ end }}
-        <p class="field-hint font-semibold" id="tokenExpirationDescription" data-duration-for="tokenExpirationInSeconds" data-duration-global="{{ .global.TokenExpirationInSeconds }}" aria-live="polite"></p>
+        <p class="field-hint font-semibold" id="tokenExpirationDescription" data-duration-for="tokenExpirationInSeconds" data-duration-global="{{ .global.TokenExpirationInSeconds }}" data-duration-min="{{ $bounds.TokenExpirationInSeconds.MinSeconds }}" data-duration-max="{{ $bounds.TokenExpirationInSeconds.MaxSeconds }}" aria-live="polite"></p>
         <p class="field-hint" id="tokenExpirationHint">{{ T $.ctx "adminconsole.admin_clients.tokens.field.token_expiration_tooltip" }}</p>
       </div>
       <div class="field">
@@ -47,7 +48,7 @@
         <input class="control" id="refreshTokenOfflineIdleTimeoutInSeconds" type="text" inputmode="numeric" name="refreshTokenOfflineIdleTimeoutInSeconds" value="{{ .settings.RefreshTokenOfflineIdleTimeoutInSeconds }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "refreshTokenOfflineIdleTimeoutInSeconds" }}refreshTokenOfflineIdleTimeoutInSeconds-error {{ end }}{{ end }}refreshTokenOfflineIdleTimeoutDescription refreshTokenOfflineIdleTimeoutHint"
           {{- if .error }}{{ if eq .errorField "refreshTokenOfflineIdleTimeoutInSeconds" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
         {{ if .error }}{{ if eq .errorField "refreshTokenOfflineIdleTimeoutInSeconds" }}<p class="field-error" id="refreshTokenOfflineIdleTimeoutInSeconds-error">{{ .error }}</p>{{ end }}{{ end }}
-        <p class="field-hint font-semibold" id="refreshTokenOfflineIdleTimeoutDescription" data-duration-for="refreshTokenOfflineIdleTimeoutInSeconds" data-duration-global="{{ .global.RefreshTokenOfflineIdleTimeoutInSeconds }}" aria-live="polite"></p>
+        <p class="field-hint font-semibold" id="refreshTokenOfflineIdleTimeoutDescription" data-duration-for="refreshTokenOfflineIdleTimeoutInSeconds" data-duration-global="{{ .global.RefreshTokenOfflineIdleTimeoutInSeconds }}" data-duration-min="{{ $bounds.RefreshTokenOfflineIdleTimeoutInSeconds.MinSeconds }}" data-duration-max="{{ $bounds.RefreshTokenOfflineIdleTimeoutInSeconds.MaxSeconds }}" aria-live="polite"></p>
         <p class="field-hint" id="refreshTokenOfflineIdleTimeoutHint">{{ T $.ctx "adminconsole.admin_clients.tokens.field.idle_timeout_tooltip" }}</p>
       </div>
       <div class="field">
@@ -55,7 +56,7 @@
         <input class="control" id="refreshTokenOfflineMaxLifetimeInSeconds" type="text" inputmode="numeric" name="refreshTokenOfflineMaxLifetimeInSeconds" value="{{ .settings.RefreshTokenOfflineMaxLifetimeInSeconds }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "refreshTokenOfflineMaxLifetimeInSeconds" }}refreshTokenOfflineMaxLifetimeInSeconds-error {{ end }}{{ end }}refreshTokenOfflineMaxLifetimeDescription refreshTokenOfflineMaxLifetimeHint"
           {{- if .error }}{{ if eq .errorField "refreshTokenOfflineMaxLifetimeInSeconds" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
         {{ if .error }}{{ if eq .errorField "refreshTokenOfflineMaxLifetimeInSeconds" }}<p class="field-error" id="refreshTokenOfflineMaxLifetimeInSeconds-error">{{ .error }}</p>{{ end }}{{ end }}
-        <p class="field-hint font-semibold" id="refreshTokenOfflineMaxLifetimeDescription" data-duration-for="refreshTokenOfflineMaxLifetimeInSeconds" data-duration-global="{{ .global.RefreshTokenOfflineMaxLifetimeInSeconds }}" aria-live="polite"></p>
+        <p class="field-hint font-semibold" id="refreshTokenOfflineMaxLifetimeDescription" data-duration-for="refreshTokenOfflineMaxLifetimeInSeconds" data-duration-global="{{ .global.RefreshTokenOfflineMaxLifetimeInSeconds }}" data-duration-min="{{ $bounds.RefreshTokenOfflineMaxLifetimeInSeconds.MinSeconds }}" data-duration-max="{{ $bounds.RefreshTokenOfflineMaxLifetimeInSeconds.MaxSeconds }}" aria-live="polite"></p>
         <p class="field-hint" id="refreshTokenOfflineMaxLifetimeHint">{{ T $.ctx "adminconsole.admin_clients.tokens.field.max_lifetime_tooltip" }}</p>
       </div>
     </div>

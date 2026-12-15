@@ -1068,16 +1068,33 @@ function makeSearchable(select) {
   }
 }
 
+// parseDurationBound reads a non-negative integer bound in seconds rendered from core/api's
+// shared duration bounds (data-duration-min / data-duration-max), or returns null if absent or
+// not a safe non-negative integer.
+function parseDurationBound(raw) {
+  if (typeof raw === "number") {
+    return Number.isSafeInteger(raw) && raw >= 0 ? raw : null;
+  }
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (/^[0-9]+$/.test(trimmed)) {
+      const parsed = Number(trimmed);
+      return Number.isSafeInteger(parsed) ? parsed : null;
+    }
+  }
+  return null;
+}
+
 // describeSeconds reads a number of seconds typed into a field as a duration a person reads, such
 // as "2 hours, 30 minutes", in the page's language. messages carries the sentences the page gives
 // for a value that is not a whole number of seconds and for one too long to be meant, the form's
-// data-duration-invalid and data-duration-too-long, and, where zero means something other than no
-// time at all, such as the global setting, data-duration-zero. Where data-duration-global gives
-// the global setting's own duration, the script string js.duration.zero_global says it instead,
-// filled by tFormat, as "Uses the global setting (1 hour)": the sentence, not the script,
-// punctuates it, so a Japanese page writes "グローバル設定を使用（1 時間）", and on a right-to-left
-// page the duration is isolated by its own letters (#667 decision 17). Without that string the
-// bare data-duration-zero is said.
+// data-duration-invalid and data-duration-too-long, the field's rendered upper bound
+// data-duration-max, and, where zero means something other than no time at all, such as the global
+// setting, data-duration-zero. Where data-duration-global gives the global setting's own duration,
+// the script string js.duration.zero_global says it instead, filled by tFormat, as "Uses the global
+// setting (1 hour)": the sentence, not the script, punctuates it, so a Japanese page writes
+// "グローバル設定を使用（1 時間）", and on a right-to-left page the duration is isolated by its
+// own letters (#667 decision 17). Without that string the bare data-duration-zero is said.
 function describeSeconds(value, messages) {
   const text = String(value).trim();
   if (!/^[0-9]+$/.test(text)) {
@@ -1092,8 +1109,8 @@ function describeSeconds(value, messages) {
     }
     return messages.durationZero;
   }
-  // About five years.
-  if (seconds > 160000000) {
+  const maxSeconds = parseDurationBound(messages.durationMax);
+  if (!Number.isFinite(seconds) || (maxSeconds !== null && seconds > maxSeconds)) {
     return messages.durationTooLong;
   }
   return formatDuration(seconds, settingsDurationUnits);
@@ -1158,7 +1175,8 @@ function durationLanguage() {
 // setUpDurations writes, under each duration field, the number of seconds typed as a duration a
 // person reads, as the value changes and as the browser restores it: into each element marked
 // data-duration-for, naming the field, with the sentences describeSeconds takes from the field's
-// form, and the element's own data-duration-global. A field redrawn with a server refusal
+// form, and the element's own data-duration-global, data-duration-min and data-duration-max. A
+// field redrawn with a server refusal
 // (aria-invalid="true") stays silent about an invalid or too-long number until the person edits it
 // (or the browser restores a different value), so the server's refusal stands alone (#845 decision
 // 14). On the first edit, the live check takes over: the stale server message and its
