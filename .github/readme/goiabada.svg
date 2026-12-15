@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="252" viewBox="0 0 1200 252" role="img" aria-labelledby="title">
+  <title id="title">Goiabada — One sign-in for all your apps.</title>
+  <defs>
+    <path id="seed" d="M0 0C-7-8-5-14 0-14S7-8 0 0"/>
+    <path id="slice" d="M0-94C44-94 104-12 104 38A104 97 0 1 1-104 38C-104-12-44-94 0-94Z"/>
+    <path id="a" fill-rule="evenodd" d="M60 0V-9Q52 2 36 2C15 2 1-14 1-37S15-76 36-76Q52-76 60-65V-74H81V0ZM42-17C53-17 60-25 60-37S53-57 42-57S23-49 23-37S31-17 42-17Z"/>
+  </defs>
+
+  <rect width="1200" height="252" rx="18" fill="#152f2d"/>
+
+  <!-- Halved guava -->
+  <g transform="translate(292 129) rotate(16) scale(.665)">
+    <path fill="#96bb87" d="M0-89Q19-166 123-142Q97-66 0-89Z"/>
+    <path fill="#659572" d="M0-89Q54-129 123-142Q97-66 0-89Z"/>
+    <path fill="#a7c68b" d="M-2-92Q-67-69-114-121Q-35-152-2-92Z"/>
+    <path fill="#699977" d="M-2-92Q-67-69-114-121Q-58-122-2-92Z"/>
+    <path fill="none" stroke="#96bb87" stroke-width="9" stroke-linecap="round" d="M0-82Q0-107-11-126"/>
+    <use xlink:href="#slice" fill="#a7c68b"/>
+    <use xlink:href="#slice" fill="#f4e5b9" transform="translate(0 2) scale(.945)"/>
+    <use xlink:href="#slice" fill="#ed9386" transform="translate(0 4) scale(.88)"/>
+    <g id="pulp" fill="#ffe6bb">
+      <path fill="#d4585f" opacity=".55" d="M-23-33C-39-36-72 4-69 43C-67 76-40 99-23 93C-7 87-19 60-18 34C-17 4-4-29-23-33Z"/>
+      <use xlink:href="#seed" transform="translate(-28 -7) rotate(-8)"/>
+      <use xlink:href="#seed" transform="translate(-40 11) rotate(-38)"/>
+      <use xlink:href="#seed" transform="translate(-29 30) rotate(-17)"/>
+      <use xlink:href="#seed" transform="translate(-47 40) rotate(-76)"/>
+      <use xlink:href="#seed" transform="translate(-32 51) rotate(-132)"/>
+      <use xlink:href="#seed" transform="translate(-28 69) rotate(-158)"/>
+    </g>
+    <use xlink:href="#pulp" transform="scale(-1 1)"/>
+  </g>
+
+  <!-- Goiabada -->
+  <g fill="#fcf9f0" transform="translate(433 141) scale(.82)">
+    <path d="M99-56V-47C99-16 80 2 51 2C21 2 0-20 0-50S22-102 52-102Q82-102 96-79L76-68Q68-81 52-81C35-81 23-68 23-50S34-19 52-19Q72-19 76-37H50V-56Z"/>
+    <path fill-rule="evenodd" d="M145 2A39 39 0 1 1 145-76A39 39 0 1 1 145 2ZM145-17C156-17 163-25 163-37S156-57 145-57S127-49 127-37S134-17 145-17Z"/>
+    <path d="M195-74H217V0H195Z"/>
+    <circle cx="206" cy="-96" r="13" fill="#ed9386"/>
+    <use xlink:href="#a" x="227"/>
+    <use xlink:href="#a" transform="translate(403) scale(-1 1)"/>
+    <path d="M322-107H343V-69H322Z"/>
+    <use xlink:href="#a" x="409"/>
+    <use xlink:href="#a" x="500"/>
+    <path d="M560-107H581V-69H560Z"/>
+    <use xlink:href="#a" x="591"/>
+  </g>
+  <text x="435" y="199" font-family="Arial, Helvetica, sans-serif" font-size="39" letter-spacing=".2" fill="#c7dacf">One sign-in for all your apps.</text>
+</svg>
