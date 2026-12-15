@@ -135,6 +135,7 @@ func TestHandleAccountPasswordPut_TellsTheUserAfterTheResponse(t *testing.T) {
 		{"a user who chose Swahili, over a German locale", "sw", "de", "sw", "Nenosiri lako limebadilishwa"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			database := datamocks.NewDatabase(t)
 			auditLogger := handlersmocks.NewAuditLogger(t)
 			pageRenderer := handlersmocks.NewPageRenderer(t)
