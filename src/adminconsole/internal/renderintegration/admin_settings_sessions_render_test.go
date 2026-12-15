@@ -86,6 +86,9 @@ func TestRender_AdminSettingsSessionsOffersTheThreeKeepSignedInModes(t *testing.
 			assert.Contains(t, out, `name="keepSignedInMaxLifetimeUnit" value="days"`)
 			assert.Contains(t, out, `<div class="grid gap-3 md:grid-cols-2">`)
 			assert.Contains(t, out, `id="keepSignedInInactiveBadge" hidden`, "inactive badge stays hidden without JS so conditional text stays true through edits")
+			assert.Contains(t, text, `<p class="field-hint" id="regularSessionsWho" aria-live="polite">Under Always or Never, these limits apply to everyone. Under Let each user choose, they apply to users who choose not to stay signed in on this browser and to administrators who sign in with a password.</p>`)
+			assert.Contains(t, text, `data-regular-who-conditional="Under Always or Never, these limits apply to everyone. Under Let each user choose, they apply to users who choose not to stay signed in on this browser and to administrators who sign in with a password."`)
+			assert.Contains(t, text, `data-regular-who-ask="These limits apply to users who choose not to stay signed in on this browser and to administrators who sign in with a password."`)
 			assert.Contains(t, text, `<p class="field-hint" id="keepSignedInSessionsWho" aria-live="polite">Under Let each user choose, these limits apply immediately when a user chooses to stay signed in on this browser, even while the browser stays open. Under Always or Never, these limits are inactive. The values still save. Each limit must be at least as long as the corresponding regular limit.</p>`)
 			assert.Contains(t, text, `data-keep-who-conditional="Under Let each user choose, these limits apply immediately when a user chooses to stay signed in on this browser, even while the browser stays open. Under Always or Never, these limits are inactive. The values still save. Each limit must be at least as long as the corresponding regular limit."`)
 			assert.Contains(t, text, `data-keep-who-ask="These limits apply immediately when a user chooses to stay signed in on this browser, even while the browser stays open. Each limit must be at least as long as the corresponding regular limit."`)
@@ -281,7 +284,7 @@ func TestRender_AdminSettingsSessionsReadOnlyMatchesEditor(t *testing.T) {
 				maxSessions:     20,
 				wantModeLabel:   "Let each user choose",
 				wantModeHint:    "Asks non-administrators after password sign-in whether to stay signed in on this browser. Yes requests a persistent cookie up to the Yes maximum lifetime (capped at 400 days); No uses a browser-session cookie. Administrators aren't asked and get a browser-session cookie.",
-				wantRegularWho:  "Used by users who choose No and by administrators signing in with a password.",
+				wantRegularWho:  "These limits apply to users who choose not to stay signed in on this browser and to administrators who sign in with a password.",
 				wantKeepWho:     "These limits apply immediately when a user chooses to stay signed in on this browser, even while the browser stays open. Each limit must be at least as long as the corresponding regular limit.",
 				wantInactive:    false,
 				wantEqualNote:   false,
@@ -298,7 +301,7 @@ func TestRender_AdminSettingsSessionsReadOnlyMatchesEditor(t *testing.T) {
 				maxSessions:     0,
 				wantModeLabel:   "Let each user choose",
 				wantModeHint:    "Asks non-administrators after password sign-in whether to stay signed in on this browser. Yes requests a persistent cookie up to the Yes maximum lifetime (capped at 400 days); No uses a browser-session cookie. Administrators aren't asked and get a browser-session cookie.",
-				wantRegularWho:  "Used by users who choose No and by administrators signing in with a password.",
+				wantRegularWho:  "These limits apply to users who choose not to stay signed in on this browser and to administrators who sign in with a password.",
 				wantKeepWho:     "These limits apply immediately when a user chooses to stay signed in on this browser, even while the browser stays open. Each limit must be at least as long as the corresponding regular limit.",
 				wantInactive:    false,
 				wantEqualNote:   true,
