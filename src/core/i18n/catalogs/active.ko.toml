@@ -186,7 +186,7 @@
 "auth.otp.button" = "확인"
 "auth.otp.use_recovery_code" = "복구 코드 사용"
 "auth.otp.remember_browser.other" = "{{.count}}일 동안 이 브라우저 기억하기"
-"auth.otp.remember_browser_hint" = "개인 브라우저에서만 사용하세요. 지원하는 앱은 로그아웃한 후에도 코드 입력을 건너뛸 수 있습니다. 이 브라우저에서 쿠키를 사용합니다."
+"auth.otp.remember_browser_hint" = "공유 브라우저에서는 사용하지 마세요. 쿠키를 통해 로그아웃한 후에도 코드 입력을 건너뛸 수 있습니다."
 
 # --- Recovery code (auth/otp, form=recovery-code) ---------------------------
 
