@@ -117,6 +117,7 @@ test("profile isolation, second account without opt-in, isolated cookie clear, a
     await confirmDialog(rememberedA.page, "Future sign-ins won't rely on this entry to skip a one-time code");
     await expect(rememberedSection.locator("#remembered-browsers-status")).toHaveText("Remembered browser forgotten.");
     await expect(rememberedSection.locator("#remembered-browsers-empty")).toBeVisible();
+    await expect(rememberedSection.locator("#remembered-browsers-empty-text")).toBeFocused();
 
     // Sign out, return in the same profile (which still holds the now-invalidated cookie),
     // observe the OTP prompt return, and finish with a recovery code.
