@@ -111,12 +111,14 @@ process.stdin.on("end", function () {
   const status = make("div", true);
   status.id = "roleListStatus";
 
+  const windowListeners = {};
   const sent = [];
   let reloadedTo = "";
   const context = {
     Number, String, Array, Object, JSON, URL, URLSearchParams,
     window: {
-      addEventListener: function () {},
+      addEventListener: function (type, fn) { (windowListeners[type] = windowListeners[type] || []).push(fn); },
+      fire: function (type) { (windowListeners[type] || []).forEach(function (fn) { fn(); }); },
       location: { set href(v) { reloadedTo = v; }, get href() { return reloadedTo; } }
     },
     document: {
@@ -147,11 +149,20 @@ process.stdin.on("end", function () {
   addBtn.fire("click");
   const unchosenError = errEl.textContent;
 
-  // Selecting a role shows its full stored description isolated in a <bdi>, and clearing empties it.
-  select.selectedOptions = [{ value: "3", dataset: { roleIdentifier: "authserver-user-administrator", description: "Holds authserver:manage-users" } }];
+  // Selecting a role shows its full stored multiline description isolated in a <bdi class="whitespace-pre-line">,
+  // keeps raw option dataset untouched, clears on blank selection, and restores on pageshow.
+  const rawRoleDesc = "Holds authserver:manage-users\n\nTeam & <ops>\r\nOn-call\rBackup";
+  select.selectedOptions = [{ value: "3", dataset: { roleIdentifier: "authserver-user-administrator", description: rawRoleDesc } }];
   select.fire("change");
   const selectedHintTag = descEl.children[0] ? descEl.children[0].tagName : "";
+  const selectedHintClass = descEl.children[0] ? descEl.children[0].className : "";
+  const selectedHintDir = descEl.children[0] ? descEl.children[0].dir : "";
   const selectedHintText = descEl.textContent;
+  const selectedHintRawDataset = select.selectedOptions[0].dataset.description;
+  descEl.replaceChildren();
+  context.window.fire("pageshow");
+  const restoredHintClass = descEl.children[0] ? descEl.children[0].className : "";
+  const restoredHintText = descEl.textContent;
   select.selectedOptions = [{ value: "", dataset: {} }];
   select.fire("change");
   const clearedHintText = descEl.textContent;
@@ -175,7 +186,12 @@ process.stdin.on("end", function () {
     unchosenError,
     duplicateError,
     selectedHintTag,
+    selectedHintClass,
+    selectedHintDir,
     selectedHintText,
+    selectedHintRawDataset,
+    restoredHintClass,
+    restoredHintText,
     clearedHintText,
     sent,
     reloadedTo,
@@ -210,14 +226,19 @@ func TestHolderRolesJS_AddsRemovesAndSavesWithLoadedSetAndIdentifiers(t *testing
 	require.NoError(t, cmd.Run(), "running holder-roles.js under Node: %s", strings.TrimSpace(stderr.String()))
 
 	var got struct {
-		UnchosenError    string   `json:"unchosenError"`
-		DuplicateError   string   `json:"duplicateError"`
-		SelectedHintTag  string   `json:"selectedHintTag"`
-		SelectedHintText string   `json:"selectedHintText"`
-		ClearedHintText  string   `json:"clearedHintText"`
-		ReloadedTo       string   `json:"reloadedTo"`
-		RemainingIds     []string `json:"remainingIds"`
-		Sent             []struct {
+		UnchosenError          string   `json:"unchosenError"`
+		DuplicateError         string   `json:"duplicateError"`
+		SelectedHintTag        string   `json:"selectedHintTag"`
+		SelectedHintClass      string   `json:"selectedHintClass"`
+		SelectedHintDir        string   `json:"selectedHintDir"`
+		SelectedHintText       string   `json:"selectedHintText"`
+		SelectedHintRawDataset string   `json:"selectedHintRawDataset"`
+		RestoredHintClass      string   `json:"restoredHintClass"`
+		RestoredHintText       string   `json:"restoredHintText"`
+		ClearedHintText        string   `json:"clearedHintText"`
+		ReloadedTo             string   `json:"reloadedTo"`
+		RemainingIds           []string `json:"remainingIds"`
+		Sent                   []struct {
 			URL    string `json:"url"`
 			Method string `json:"method"`
 			Body   struct {
@@ -232,7 +253,12 @@ func TestHolderRolesJS_AddsRemovesAndSavesWithLoadedSetAndIdentifiers(t *testing
 	assert.Equal(t, "Choose a role.", got.UnchosenError)
 	assert.Equal(t, "Already holds that role.", got.DuplicateError)
 	assert.Equal(t, "BDI", got.SelectedHintTag)
-	assert.Equal(t, "Holds authserver:manage-users", got.SelectedHintText)
+	assert.Equal(t, "whitespace-pre-line", got.SelectedHintClass)
+	assert.Empty(t, got.SelectedHintDir)
+	assert.Equal(t, "Holds authserver:manage-users\n\nTeam & <ops>\nOn-call\nBackup", got.SelectedHintText)
+	assert.Equal(t, "Holds authserver:manage-users\n\nTeam & <ops>\r\nOn-call\rBackup", got.SelectedHintRawDataset)
+	assert.Equal(t, "whitespace-pre-line", got.RestoredHintClass)
+	assert.Equal(t, "Holds authserver:manage-users\n\nTeam & <ops>\nOn-call\nBackup", got.RestoredHintText)
 	assert.Empty(t, got.ClearedHintText)
 	assert.Equal(t, "/admin/users/5/roles?page=2&query=ana", got.ReloadedTo)
 	require.Len(t, got.Sent, 2)

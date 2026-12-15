@@ -333,7 +333,7 @@ var clientTargetWrites = []clientTargetWrite{
 		name: "PUT /clients/{id}",
 		serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string, client *record.Client) *httptest.ResponseRecorder {
 			r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58",
-				`{"clientIdentifier":"`+client.ClientIdentifier+`","description":"changed","enabled":true}`, scope)
+				withExpectedClientSettingsJSON(`{"clientIdentifier":"`+client.ClientIdentifier+`","description":"changed","enabled":true}`, client), scope)
 			rr := httptest.NewRecorder()
 			HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
 			return rr

@@ -12,7 +12,7 @@
   <p class="auth-client-name"><bdi>{{ .clientName }}</bdi></p>
   {{ end }}
   {{ if .clientDescription }}
-  <p class="auth-client-description"><bdi>{{ .clientDescription }}</bdi></p>
+  <p class="auth-client-description"><bdi class="whitespace-pre-line">{{ .clientDescription }}</bdi></p>
   {{ end }}
   {{ if .clientWebsiteUrl }}
   <a class="text-link text-sm" href="{{ .clientWebsiteUrl }}" target="_blank" rel="noopener noreferrer"><bdi dir="ltr">{{ .clientWebsiteUrl }}</bdi><span class="sr-only"> {{ T $.ctx "common.link.opens_in_new_tab" }}</span></a>

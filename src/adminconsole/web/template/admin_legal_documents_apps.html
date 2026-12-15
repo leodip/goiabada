@@ -74,7 +74,7 @@
           <input type="checkbox" id="app-{{ .ID }}" name="clientId" value="{{ .ID }}" aria-labelledby="app-{{ .ID }}-label"{{ if .Selected }} checked{{ end }}{{ if .Description }} aria-describedby="app-{{ .ID }}-hint"{{ end }}>
           <span class="grid min-w-0 flex-1 gap-0.5">
             <span class="choice-label font-mono" id="app-{{ .ID }}-label"><bdi dir="ltr">{{ .Identifier }}</bdi></span>
-            {{ if .Description }}<span class="field-hint" id="app-{{ .ID }}-hint"><bdi>{{ .Description }}</bdi></span>{{ end }}
+            {{ if .Description }}<span class="field-hint" id="app-{{ .ID }}-hint"><bdi class="whitespace-pre-line">{{ .Description }}</bdi></span>{{ end }}
           </span>
         </label>
         {{ end }}
@@ -127,7 +127,7 @@
             <tr>
               <td class="cell-wrap">
                 <span class="font-mono text-sm"><bdi dir="ltr">{{ .Identifier }}</bdi></span>
-                {{ if .Description }}<span class="cell-secondary"><bdi>{{ .Description }}</bdi></span>{{ end }}
+                {{ template "row_description" (args $.ctx .Description .Identifier "secondary") }}
               </td>
             </tr>
             {{ end }}{{ end }}

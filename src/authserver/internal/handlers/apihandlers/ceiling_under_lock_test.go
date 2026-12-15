@@ -721,7 +721,9 @@ func TestCeilingUnderLock_ClientWritesRefusedWhenClientBecomesAdministratorUnder
 			name: "PUT /clients/{id}",
 			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58",
-					`{"clientIdentifier":"target-client","description":"changed","enabled":true}`, granularScopeOfClients)
+					withExpectedClientSettingsJSON(`{"clientIdentifier":"target-client","description":"changed","enabled":true}`,
+						&record.Client{ID: targetClientID, ClientIdentifier: "target-client"}),
+					granularScopeOfClients)
 				rr := httptest.NewRecorder()
 				HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
 				return rr
@@ -1733,6 +1735,7 @@ func TestCeilingUnderLock_UserAttributesAndProfilePictures(t *testing.T) {
 	type childWriteSpec struct {
 		name                 string
 		expectPreReads       func(database *datamocks.Database)
+		expectTxBeforePolicy func(database *datamocks.Database, tx *sql.Tx)
 		expectAdminUnderLock func(database *datamocks.Database)
 		wantRoleIDs          []int64
 		forbiddenCalls       []string
@@ -1917,6 +1920,9 @@ func TestCeilingUnderLock_UserAttributesAndProfilePictures(t *testing.T) {
 
 				stub := datamocks.ExpectRunInTransaction(database, ceilingLockTx)
 				expectAdministratorsLock(database, ceilingLockTx)
+				if spec.expectTxBeforePolicy != nil {
+					spec.expectTxBeforePolicy(database, ceilingLockTx)
+				}
 				if spec.expectAdminUnderLock != nil {
 					spec.expectAdminUnderLock(database)
 				} else {
@@ -1958,6 +1964,9 @@ func TestCeilingUnderLock_UserAttributesAndProfilePictures(t *testing.T) {
 				spec.expectPreReads(database)
 				datamocks.ExpectRunInTransaction(database, ceilingLockTx)
 				expectAdministratorsLock(database, ceilingLockTx)
+				if spec.expectTxBeforePolicy != nil {
+					spec.expectTxBeforePolicy(database, ceilingLockTx)
+				}
 				spec.expectTxOps(database, ceilingLockTx)
 				auditLogger.On("Log", mock.Anything, spec.auditEvent, mock.Anything).Return().Once()
 
@@ -2266,6 +2275,7 @@ func TestCeilingUnderLock_GroupDetailsAndAttributes(t *testing.T) {
 	type groupWriteSpec struct {
 		name                 string
 		expectPreReads       func(database *datamocks.Database)
+		expectTxBeforePolicy func(database *datamocks.Database, tx *sql.Tx)
 		expectAdminUnderLock func(database *datamocks.Database)
 		wantRoleIDs          []int64
 		forbiddenTxCalls     []string
@@ -2292,12 +2302,22 @@ func TestCeilingUnderLock_GroupDetailsAndAttributes(t *testing.T) {
 						IncludeInIDToken:     false,
 						IncludeInAccessToken: false,
 					}, nil).Once()
-				database.On("GetGroupByGroupIdentifier", mock.Anything, (*sql.Tx)(nil), "renamed-group").Return(nil, nil).Once()
+			},
+			expectTxBeforePolicy: func(database *datamocks.Database, tx *sql.Tx) {
+				database.On("GetGroupByID", mock.Anything, tx, targetGroupID).
+					Return(&record.Group{
+						ID:                   targetGroupID,
+						GroupIdentifier:      "target-group",
+						Description:          "Original",
+						IncludeInIDToken:     false,
+						IncludeInAccessToken: false,
+					}, nil).Once()
 			},
 			forbiddenCalls: []string{"UpdateGroup"},
 			wantStatus:     http.StatusOK,
 			auditEvent:     audit.EventUpdatedGroup,
 			expectTxOps: func(database *datamocks.Database, tx *sql.Tx) {
+				database.On("GetGroupByGroupIdentifier", mock.Anything, tx, "renamed-group").Return(nil, nil).Once()
 				database.On("UpdateGroup", mock.Anything, tx, mock.MatchedBy(func(g *record.Group) bool {
 					return g.ID == targetGroupID &&
 						g.GroupIdentifier == "renamed-group" &&
@@ -2311,8 +2331,8 @@ func TestCeilingUnderLock_GroupDetailsAndAttributes(t *testing.T) {
 				database.On("CountGroupClientMembersByGroupIDs", mock.Anything, (*sql.Tx)(nil), []int64{targetGroupID}).
 					Return(map[int64]int{targetGroupID: 1}, nil).Once()
 			},
-			wantManageTxCalls: []string{"AcquireManagePermissionRow", "UpdateGroup"},
-			wantGranularTail:  []string{"UpdateGroup"},
+			wantManageTxCalls: []string{"AcquireManagePermissionRow", "GetGroupByID", "GetGroupByGroupIdentifier", "UpdateGroup"},
+			wantGranularTail:  []string{"GetGroupByGroupIdentifier", "UpdateGroup"},
 			assertBody: func(t *testing.T, rr *httptest.ResponseRecorder) {
 				var body api.UpdateGroupResponse
 				require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
@@ -2325,7 +2345,7 @@ func TestCeilingUnderLock_GroupDetailsAndAttributes(t *testing.T) {
 			},
 			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string) *httptest.ResponseRecorder {
 				r := targetRequest(http.MethodPut, "/api/v1/admin/groups/57",
-					`{"groupIdentifier":"renamed-group","description":"Updated description","includeInIdToken":true,"includeInAccessToken":true}`,
+					`{"groupIdentifier":"renamed-group","description":"Updated description","includeInIdToken":true,"includeInAccessToken":true,"expectedSettings":{"groupIdentifier":"target-group","description":"Original","includeInIdToken":false,"includeInAccessToken":false}}`,
 					scope, map[string]string{"id": "57"})
 				rr := httptest.NewRecorder()
 				HandleGroupUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
@@ -2430,6 +2450,9 @@ func TestCeilingUnderLock_GroupDetailsAndAttributes(t *testing.T) {
 
 				stub := datamocks.ExpectRunInTransaction(database, ceilingLockTx)
 				expectAdministratorsLock(database, ceilingLockTx)
+				if spec.expectTxBeforePolicy != nil {
+					spec.expectTxBeforePolicy(database, ceilingLockTx)
+				}
 				if spec.expectAdminUnderLock != nil {
 					spec.expectAdminUnderLock(database)
 				} else {
@@ -2476,6 +2499,9 @@ func TestCeilingUnderLock_GroupDetailsAndAttributes(t *testing.T) {
 				spec.expectPreReads(database)
 				datamocks.ExpectRunInTransaction(database, ceilingLockTx)
 				expectAdministratorsLock(database, ceilingLockTx)
+				if spec.expectTxBeforePolicy != nil {
+					spec.expectTxBeforePolicy(database, ceilingLockTx)
+				}
 				spec.expectTxOps(database, ceilingLockTx)
 				if spec.expectPostCommit != nil {
 					spec.expectPostCommit(database)
@@ -2507,6 +2533,9 @@ func TestCeilingUnderLock_GroupDetailsAndAttributes(t *testing.T) {
 				expectGroupOrdinary(database, nil, targetGroupID)
 				datamocks.ExpectRunInTransaction(database, ceilingLockTx)
 				expectAdministratorsLock(database, ceilingLockTx)
+				if spec.expectTxBeforePolicy != nil {
+					spec.expectTxBeforePolicy(database, ceilingLockTx)
+				}
 				expectGroupOrdinary(database, ceilingLockTx, targetGroupID)
 				spec.expectTxOps(database, ceilingLockTx)
 				if spec.expectPostCommit != nil {
@@ -2562,7 +2591,14 @@ func TestCeilingUnderLock_GroupDetailsAndAttributes(t *testing.T) {
 					spec.expectPreReads(database)
 					expectGroupOrdinary(database, nil, targetGroupID)
 					stub := datamocks.ExpectRunInTransaction(database, ceilingLockTx)
-					f.expect(database)
+					if f.name == "tx policy read fails" && spec.expectTxBeforePolicy != nil {
+						expectAdministratorsLock(database, ceilingLockTx)
+						spec.expectTxBeforePolicy(database, ceilingLockTx)
+						database.On("GetGroupPermissionsByGroupIDs", mock.Anything, ceilingLockTx, []int64{targetGroupID}).
+							Return(nil, errors.New("policy read failed")).Once()
+					} else {
+						f.expect(database)
+					}
 
 					rr := spec.serve(t, database, auditLogger, granularScopeOfTarget)
 
@@ -2609,7 +2645,6 @@ func TestCeilingUnderLock_GroupDetailsAndAttributes(t *testing.T) {
 			tx1, tx2 := &sql.Tx{}, &sql.Tx{}
 
 			expectTargetGroup(database)
-			database.On("GetGroupByGroupIdentifier", mock.Anything, (*sql.Tx)(nil), "renamed-group").Return(nil, nil).Once()
 			expectGroupOrdinary(database, nil, targetGroupID)
 			database.On("RunInTransaction", mock.Anything, mock.Anything).
 				Run(func(args mock.Arguments) {
@@ -2620,16 +2655,20 @@ func TestCeilingUnderLock_GroupDetailsAndAttributes(t *testing.T) {
 					return fn(tx2)
 				}).Once()
 
+			stored := &record.Group{ID: targetGroupID, GroupIdentifier: "target-group"}
 			expectAdministratorsLock(database, tx1)
+			database.On("GetGroupByID", mock.Anything, tx1, targetGroupID).Return(stored, nil).Once()
 			expectGroupOrdinary(database, tx1, targetGroupID)
+			database.On("GetGroupByGroupIdentifier", mock.Anything, tx1, "renamed-group").Return(nil, nil).Once()
 			database.On("UpdateGroup", mock.Anything, tx1, mock.Anything).Return(nil).Once()
 
 			expectAdministratorsLock(database, tx2)
+			database.On("GetGroupByID", mock.Anything, tx2, targetGroupID).Return(stored, nil).Once()
 			expectGroupAdminThroughRoleOn(database, tx2, targetGroupID)
 			records := recordLoggedEvents(auditLogger)
 
 			r := targetRequest(http.MethodPut, "/api/v1/admin/groups/57",
-				`{"groupIdentifier":"renamed-group","description":"Updated","includeInIdToken":true,"includeInAccessToken":true}`,
+				`{"groupIdentifier":"renamed-group","description":"Updated","includeInIdToken":true,"includeInAccessToken":true,"expectedSettings":{"groupIdentifier":"target-group","description":"","includeInIdToken":false,"includeInAccessToken":false}}`,
 				granularScopeOfTarget, map[string]string{"id": "57"})
 			rr := httptest.NewRecorder()
 			HandleGroupUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
@@ -2640,7 +2679,7 @@ func TestCeilingUnderLock_GroupDetailsAndAttributes(t *testing.T) {
 			assert.Equal(t, audit.EventAdministratorChangeRefused, (*records)[0].event)
 			assert.Equal(t, []int64{heldAdminRoleID}, (*records)[0].details["role_ids"])
 			assert.Equal(t, []string{
-				"AcquireManagePermissionRow", "GetGroupPermissionsByGroupIDs", "GetGroupRolesByGroupIDs",
+				"AcquireManagePermissionRow", "GetGroupByID", "GetGroupPermissionsByGroupIDs", "GetGroupRolesByGroupIDs",
 				"GetRolePermissionsByRoleIDs", "GetResourceByResourceIdentifier", "GetPermissionsByResourceID",
 			}, callsOn(database, tx2))
 			database.AssertExpectations(t)
@@ -3627,7 +3666,9 @@ func TestCeilingUnderLock_ClientSettingsAndTokens(t *testing.T) {
 			name: "PUT /clients/{id}",
 			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string) *httptest.ResponseRecorder {
 				r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58",
-					`{"clientIdentifier":"target-client","description":"changed","enabled":true}`, scope)
+					withExpectedClientSettingsJSON(`{"clientIdentifier":"target-client","description":"changed","enabled":true}`,
+						&record.Client{ID: targetClientID, ClientIdentifier: "target-client"}),
+					scope)
 				rr := httptest.NewRecorder()
 				HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
 				return rr
@@ -3726,7 +3767,9 @@ func TestCeilingUnderLock_ClientSettingsAndTokens(t *testing.T) {
 		records := recordLoggedEvents(auditLogger)
 
 		r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58",
-			`{"clientIdentifier":"ab","description":"changed","enabled":true}`, granularScopeOfClients)
+			withExpectedClientSettingsJSON(`{"clientIdentifier":"ab","description":"changed","enabled":true}`,
+				&record.Client{ID: targetClientID, ClientIdentifier: "target-client"}),
+			granularScopeOfClients)
 		rr := httptest.NewRecorder()
 		HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
 
@@ -3921,7 +3964,9 @@ func TestCeilingUnderLock_ClientSettingsAndTokens(t *testing.T) {
 			records := recordLoggedEvents(auditLogger)
 
 			r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58",
-				`{"clientIdentifier":"new-name","description":"changed","enabled":true}`, granularScopeOfClients)
+				withExpectedClientSettingsJSON(`{"clientIdentifier":"new-name","description":"changed","enabled":true}`,
+					&record.Client{ID: targetClientID, ClientIdentifier: "old-name"}),
+				granularScopeOfClients)
 			rr := httptest.NewRecorder()
 			HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
 
@@ -3958,27 +4003,31 @@ func TestCeilingUnderLock_ClientSettingsAndTokens(t *testing.T) {
 			database.On("RecordRefreshTokenFamilyRevoked", mock.Anything, tx1, "fam-1", revocation.ReasonClientIdentifierChanged).
 				Return(false, data.ErrUniqueViolation).Once()
 
-			// Attempt 2: another save already renamed the client to new-name, so SetClientIdentifier
-			// reports false; no revocation runs and revoked_client_grants must not be audited.
+			// Attempt 2: row still matches expectedSettings, and SetClientIdentifier reports false;
+			// no revocation runs and revoked_client_grants must not be audited.
 			datamocks.ExpectRunInTransaction(database, tx2)
 			expectAdministratorsLock(database, tx2)
 			database.On("AcquireClientRow", mock.Anything, tx2, targetClientID).Return(nil).Once()
 			database.On("GetClientByID", mock.Anything, tx2, targetClientID).
-				Return(&record.Client{ID: targetClientID, ClientIdentifier: "new-name"}, nil).Once()
+				Return(&record.Client{ID: targetClientID, ClientIdentifier: "old-name"}, nil).Once()
+			database.On("GetClientByClientIdentifier", mock.Anything, tx2, "new-name").Return(nil, nil).Once()
+			database.On("GetResourceByResourceIdentifier", mock.Anything, tx2, "new-name").Return(nil, nil).Once()
 			database.On("SetClientIdentifier", mock.Anything, tx2, targetClientID, "new-name").Return(false, nil).Once()
 			database.On("UpdateClient", mock.Anything, tx2, mock.Anything).Return(nil).Once()
 			stubClientResponseLoads(database)
 			records := recordLoggedEvents(auditLogger)
 
 			r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58",
-				`{"clientIdentifier":"new-name","description":"changed","enabled":true}`, "authserver:manage")
+				withExpectedClientSettingsJSON(`{"clientIdentifier":"new-name","description":"changed","enabled":true}`,
+					&record.Client{ID: targetClientID, ClientIdentifier: "old-name"}),
+				"authserver:manage")
 			rr := httptest.NewRecorder()
 			HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
 
 			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 			require.Len(t, *records, 1, "discarded attempt 1 must not leak revoked_client_grants")
 			assert.Equal(t, audit.EventUpdatedClientSettings, (*records)[0].event)
-			assert.Equal(t, []string{"AcquireManagePermissionRow", "AcquireClientRow", "GetClientByID", "SetClientIdentifier", "UpdateClient"}, callsOn(database, tx2))
+			assert.Equal(t, []string{"AcquireManagePermissionRow", "AcquireClientRow", "GetClientByID", "GetClientByClientIdentifier", "GetResourceByResourceIdentifier", "SetClientIdentifier", "UpdateClient"}, callsOn(database, tx2))
 			database.AssertExpectations(t)
 		})
 

@@ -1919,7 +1919,26 @@ paths:
       tags: [Groups]
       summary: Update group
       description: |
-        Update group details
+        Replace a group's settings. Send the desired `groupIdentifier`, `description`,
+        `includeInIdToken`, and `includeInAccessToken` alongside `expectedSettings` copied verbatim
+        from `GET /api/v1/admin/groups/{id}` (including empty strings, `false` values, and exact
+        line endings). Exclude IDs, timestamps, and member counts from `expectedSettings`. Only
+        `authserver:manage` may change an administrative group.
+
+        Every field in `expectedSettings` is compared byte-for-byte with no trimming, case folding,
+        or line-ending conversion. For an otherwise valid, authorized save, when any compared
+        setting changed after the read, the request returns `409 CONCURRENT_UPDATE` with no current
+        values and saves nothing. Read the group again, review intervening changes, and reapply your
+        edit.
+
+        On `400` (aside from a malformed bearer request, `INVALID_REQUEST`), `error_code` is
+        `INVALID_REQUEST_BODY` for malformed JSON, a non-object body, or wrong JSON types on
+        desired fields. `error_code` is `VALIDATION_ERROR` for an invalid group ID or a missing,
+        `null`, wrong-type, repeated, ambiguously spelled, incomplete, or unsupported
+        `expectedSettings` member (with `error_field` pointing to that member). Invalid desired
+        `groupIdentifier` or `description` values return their catalog keys; when all checked
+        expectations match and another group already uses the desired `groupIdentifier`,
+        `error_code` is `handler.group.identifier_in_use`.
 
         A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
         401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
@@ -1938,6 +1957,16 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/UpdateGroupRequest'
+            example:
+              groupIdentifier: sales
+              description: "Sales\nSupport"
+              includeInIdToken: true
+              includeInAccessToken: false
+              expectedSettings:
+                groupIdentifier: sales
+                description: "Sales\nSupport"
+                includeInIdToken: false
+                includeInAccessToken: false
       responses:
         '200':
           description: Group updated
@@ -1953,6 +1982,15 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            One or more stored group settings differ from expectedSettings. error_code is
+            CONCURRENT_UPDATE; nothing was saved and no current values are returned. Read the
+            group again, review intervening changes, and reapply your edit.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '500':
           $ref: '#/components/responses/InternalServerError'
     delete:
@@ -2657,7 +2695,26 @@ paths:
       tags: [Resources]
       summary: Update resource
       description: |
-        Update resource details
+        Replace a resource's settings. Send the desired `resourceIdentifier` and `description`
+        alongside `expectedSettings` copied verbatim from `GET /api/v1/admin/resources/{id}`
+        (including empty strings and exact line endings). Exclude `id` and `isSystemLevelResource`
+        from `expectedSettings`. A system-level resource's `resourceIdentifier` cannot be changed.
+
+        Every field in `expectedSettings` is compared byte-for-byte with no trimming, case folding,
+        or line-ending conversion. For an otherwise valid, authorized save, when any compared
+        setting changed after the read, the request returns `409 CONCURRENT_UPDATE` with no current
+        values and saves nothing. Read the resource again, review intervening changes, and reapply
+        your edit.
+
+        On `400` (aside from a malformed bearer request, `INVALID_REQUEST`), `error_code` is
+        `INVALID_REQUEST_BODY` for malformed JSON, a non-object body, or wrong JSON types on
+        desired fields. `error_code` is `VALIDATION_ERROR` for an invalid resource ID or a missing,
+        `null`, wrong-type, repeated, ambiguously spelled, incomplete, or unsupported
+        `expectedSettings` member (with `error_field` pointing to that member). Invalid desired
+        `resourceIdentifier` or `description` values and attempts to rename a system-level resource
+        return their catalog keys; when all checked expectations match and another resource or
+        client already uses a new `resourceIdentifier`, `error_code` is
+        `handler.resource.identifier_in_use` or `handler.resource.identifier_names_client`.
 
         A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
         401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
@@ -2677,6 +2734,12 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/UpdateResourceRequest'
+            example:
+              resourceIdentifier: orders-api
+              description: "Orders\nBilling"
+              expectedSettings:
+                resourceIdentifier: orders-api
+                description: "Orders"
       responses:
         '200':
           description: Resource updated
@@ -2692,6 +2755,15 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            One or more stored resource settings differ from expectedSettings. error_code is
+            CONCURRENT_UPDATE; nothing was saved and no current values are returned. Read the
+            resource again, review intervening changes, and reapply your edit.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '500':
           $ref: '#/components/responses/InternalServerError'
     delete:
@@ -2774,6 +2846,13 @@ paths:
         Replace the permissions of a resource. An entry with an `id` updates that permission,
         one without creates it, and a stored permission the list leaves out is deleted.
 
+        Send `expectedPermissions` with the permissions as you last read them from
+        `GET /api/v1/admin/resources/{resourceId}/permissions` (matching each entry's `id`,
+        `permissionIdentifier`, and exact `description`), or `[]` if the resource had none.
+        Concurrent saves on the same resource serialize rather than merge; an otherwise valid,
+        authorized save whose `expectedPermissions` no longer matches the stored list is refused
+        with 409 `CONCURRENT_UPDATE` and writes nothing.
+
         On the `authserver` resource, no permission can be added and no permission can be
         renamed, by any caller: adding a new entry (missing or non-positive `id`) is refused
         with 400 and handler.permission.authserver_add_not_allowed, renaming a built-in
@@ -2810,6 +2889,17 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/UpdateResourcePermissionsRequest'
+            example:
+              permissions:
+                - id: 10
+                  permissionIdentifier: read
+                  description: "Read orders\nRead invoices"
+                - permissionIdentifier: export
+                  description: "Export reports"
+              expectedPermissions:
+                - id: 10
+                  permissionIdentifier: read
+                  description: "Read orders"
       responses:
         '200':
           description: Permissions updated
@@ -2827,9 +2917,9 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           description: |
-            Another save changed the resource's permissions after expectedPermissions was read,
-            or added the same identifier at the same moment. error_code is CONCURRENT_UPDATE;
-            nothing was saved. Read them again and retry.
+            Another save changed the resource's permissions after expectedPermissions was read.
+            error_code is CONCURRENT_UPDATE; nothing was saved. Read the permissions again, review
+            intervening changes, and reapply your edit.
           content:
             application/json:
               schema:
@@ -3108,27 +3198,33 @@ paths:
 
         - **Description** — send `description` and `expectedDescription` as last read.
           Use `""` for an empty description. The comparison keeps spaces.
-        - **Tokens** — send either or both of `includeInIdToken` and `includeInAccessToken`.
+        - **Tokens** — to change a switch, pair `includeInIdToken` with
+          `expectedIncludeInIdToken` and/or `includeInAccessToken` with
+          `expectedIncludeInAccessToken`, copied from `GET /api/v1/admin/roles/{id}`.
+          Omit both halves of an untouched switch.
         - **Visibility** — send `visibleToAllClients` and `clientIds` with the new selection,
           plus `expectedVisibleToAllClients` and `expectedClientIds` as last read.
           For each pair, use `[]` for all clients or the selected IDs for restricted visibility.
           An empty selection with `false` hides the role from everyone. Choosing all clients
           clears the selection. The order of IDs doesn't matter.
 
-        A mismatch or a conflicting client assignment returns `409 CONCURRENT_UPDATE`.
-        Nothing is saved. Read the role again before retrying.
+        For an otherwise valid, authorized save, a mismatch or a conflicting client assignment
+        returns `409 CONCURRENT_UPDATE` without returning current values. Nothing is saved. Read
+        the role again, review intervening changes, and reapply your edit.
 
         On `400` (aside from a malformed bearer request, `INVALID_REQUEST`), `error_code` is
         `INVALID_REQUEST_BODY` for malformed JSON, a non-object body, or wrong non-null JSON
-        types. `error_code` is `VALIDATION_ERROR` for an invalid role ID, a missing, `null`, or
+        types on desired fields and existing identifier, description, or visibility expectations.
+        `error_code` is `VALIDATION_ERROR` for an invalid role ID, a missing, `null`, or
         invalid `expectedRoleIdentifier`, an invalid `expectedDescription` or a missing or `null`
-        member of the `description`/`expectedDescription` pair, `null` token switches, or
-        incomplete, `null`, or inconsistent visibility fields. A missing, `null`, or invalid
-        desired `roleIdentifier` returns its catalog key; when both `description` and
-        `expectedDescription` are strings, a `description` failing length or angle-bracket
-        validation also returns its catalog key. When all checked expectations match and another
-        role already uses the desired `roleIdentifier`, `error_code` is
-        `handler.role.identifier_in_use`.
+        member of the `description`/`expectedDescription` pair, a wrong-type token-switch
+        expectation or an unpaired, `null`, repeated, or differently cased token-switch or
+        token-switch expectation key (with `error_field` set to the JSON Pointer of that member),
+        or incomplete, `null`, or inconsistent visibility fields. A missing, `null`, or invalid desired `roleIdentifier`
+        returns its catalog key; when both `description` and `expectedDescription` are strings,
+        a `description` failing length or angle-bracket validation also returns its catalog key.
+        When all checked expectations match and another role already uses the desired
+        `roleIdentifier`, `error_code` is `handler.role.identifier_in_use`.
 
         A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
         401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
@@ -3148,6 +3244,19 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/UpdateRoleRequest'
+            example:
+              roleIdentifier: payroll-approver
+              expectedRoleIdentifier: payroll-approver
+              description: "Approves payroll\nEMEA team"
+              expectedDescription: "Approves payroll"
+              includeInIdToken: false
+              expectedIncludeInIdToken: true
+              includeInAccessToken: true
+              expectedIncludeInAccessToken: false
+              visibleToAllClients: false
+              clientIds: [10]
+              expectedVisibleToAllClients: true
+              expectedClientIds: []
       responses:
         '200':
           description: Role updated
@@ -3166,10 +3275,12 @@ paths:
         '409':
           description: |
             The stored role identifier differs from expectedRoleIdentifier, the stored description
-            differs from expectedDescription, the stored client visibility mode or visible clients
-            differ from expectedVisibleToAllClients and expectedClientIds, or another write added a
-            conflicting link. error_code is CONCURRENT_UPDATE; nothing was saved. Read the role
-            again, review it and retry.
+            differs from expectedDescription, a supplied token switch differs from
+            expectedIncludeInIdToken or expectedIncludeInAccessToken, the stored client visibility
+            mode or visible clients differ from expectedVisibleToAllClients and expectedClientIds,
+            or another write added a conflicting link. error_code is CONCURRENT_UPDATE; nothing was
+            saved and no current values are returned. Read the role again, review intervening
+            changes, and reapply your edit.
           content:
             application/json:
               schema:
@@ -5555,16 +5666,25 @@ paths:
         `defaultAcrLevel`, and `allowRememberedBrowser`) onto the current client record, preserving
         concurrent edits made through other client sections and returning the client settings as
         saved. Redirect URIs, sign-out redirect URIs, and web origins are read separately and may
-        reflect later changes. Two overlapping saves to the same general settings field leave the
-        last write committed. Omitting `allowRememberedBrowser` or sending null preserves the
-        stored value; turning it off prevents remembered-browser skips on this client without
-        deleting stored remembered browsers or ending sessions.
+        reflect later changes. Send `expectedSettings` copied verbatim from
+        `GET /api/v1/admin/clients/{id}` (all 17 general settings and controlling mode/flow flags,
+        including empty strings, `false` values, and exact line endings). Exclude IDs, timestamps,
+        secrets, grants, `brandId`, `administrativeScopesAllowed`, and unrelated tabs from
+        `expectedSettings`. Omitting `allowRememberedBrowser` or sending null preserves the stored
+        value; turning it off prevents remembered-browser skips on this client without deleting
+        stored remembered browsers or ending sessions.
 
         A nonblank `defaultAcrLevel` requires the authorization code flow to be enabled on the
         client when this save writes. If the flow is off — including when another save turned it off
         meanwhile — the whole save is refused with 400 and
-        `handler.client.default_acr_not_applicable` and nothing is changed. Omitting
-        `defaultAcrLevel` or sending only whitespace keeps the stored level.
+        `handler.client.default_acr_not_applicable` (before conflict detection) and nothing is
+        changed. Omitting `defaultAcrLevel` or sending only whitespace keeps the stored level.
+
+        Every field in `expectedSettings` is compared byte-for-byte with no trimming, case folding,
+        or line-ending conversion. For an otherwise valid, authorized save, when any compared field
+        or controlling mode (`isPublic`, `authorizationCodeEnabled`) changed after the read, the
+        request returns `409 CONCURRENT_UPDATE` with no current values and saves or revokes nothing.
+        Read the client again, review intervening changes, and reapply your edit.
 
         Changing the client identifier also revokes every authorization code and refresh token
         the client holds, as part of the same save, so its users sign in again. A save whose
@@ -5589,6 +5709,39 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/UpdateClientSettingsRequest'
+            example:
+              clientIdentifier: portal-app
+              description: "Customer portal\nProduction"
+              websiteUrl: https://portal.example.com
+              privacyPolicyUrl: https://portal.example.com/privacy
+              termsOfServiceUrl: https://portal.example.com/terms
+              displayName: Customer Portal
+              enabled: true
+              consentRequired: false
+              showLogo: true
+              showDisplayName: true
+              showDescription: true
+              showWebsiteUrl: true
+              defaultAcrLevel: urn:goiabada:level2_optional
+              allowRememberedBrowser: true
+              expectedSettings:
+                clientIdentifier: portal-app
+                description: "Customer portal"
+                websiteUrl: https://portal.example.com
+                privacyPolicyUrl: https://portal.example.com/privacy
+                termsOfServiceUrl: https://portal.example.com/terms
+                displayName: Customer Portal
+                enabled: true
+                consentRequired: false
+                rememberConsent: true
+                showLogo: true
+                showDisplayName: true
+                showDescription: true
+                showWebsiteUrl: true
+                defaultAcrLevel: urn:goiabada:level2_optional
+                allowRememberedBrowser: true
+                isPublic: false
+                authorizationCodeEnabled: true
       responses:
         '200':
           description: Client updated
@@ -5598,11 +5751,13 @@ paths:
                 $ref: '#/components/schemas/UpdateClientResponse'
         '400':
           description: |
-            error_code is VALIDATION_ERROR for a malformed client ID, INVALID_REQUEST_BODY for a
-            body that will not parse, or a catalog key for a rejected field or protected setting.
-            Sending a nonblank `defaultAcrLevel` while the authorization code flow is off is refused
-            with `handler.client.default_acr_not_applicable`. Disabling the admin console's own
-            client (`enabled: false`) is refused with
+            error_code is INVALID_REQUEST_BODY for malformed JSON, a non-object body, or wrong JSON
+            types on desired fields; VALIDATION_ERROR for a malformed client ID or a missing, null,
+            wrong-type, repeated, ambiguously spelled, incomplete, or unsupported expectedSettings
+            member (with error_field pointing to that member); or a catalog key for a rejected field
+            or protected setting. Sending a nonblank `defaultAcrLevel` while the authorization code
+            flow is off is refused with `handler.client.default_acr_not_applicable`. Disabling the
+            admin console's own client (`enabled: false`) is refused with
             `handler.client.admin_console_disable_not_allowed`, and renaming it with
             `handler.client.system_level_identifier_fixed`.
           content:
@@ -5615,6 +5770,16 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            One or more stored client settings or controlling mode/flow flags differ from
+            expectedSettings. error_code is CONCURRENT_UPDATE; nothing was saved or revoked and no
+            current values are returned. Read the client again, review intervening changes, and
+            reapply your edit.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '500':
           $ref: '#/components/responses/InternalServerError'
     delete:
@@ -11688,6 +11853,27 @@ components:
       required:
         - group
 
+    ExpectedGroupSettings:
+      type: object
+      additionalProperties: false
+      description: |
+        The group's settings as last read from `GET /api/v1/admin/groups/{id}`, copied verbatim
+        including empty strings, `false` values, and line endings.
+      properties:
+        groupIdentifier:
+          type: string
+        description:
+          type: string
+        includeInIdToken:
+          type: boolean
+        includeInAccessToken:
+          type: boolean
+      required:
+        - groupIdentifier
+        - description
+        - includeInIdToken
+        - includeInAccessToken
+
     UpdateGroupRequest:
       type: object
       properties:
@@ -11700,6 +11886,11 @@ components:
           type: boolean
         includeInAccessToken:
           type: boolean
+        expectedSettings:
+          $ref: '#/components/schemas/ExpectedGroupSettings'
+      required:
+        - groupIdentifier
+        - expectedSettings
 
     UpdateGroupResponse:
       type: object
@@ -11998,10 +12189,16 @@ components:
           description: The role's description as last read (at most 100 UTF-16 code units, no angle brackets; "" if previously empty). Required whenever description is sent; compared without trimming.
         includeInIdToken:
           type: boolean
-          description: Optional replacement for includeInIdToken; preserved when omitted.
+          description: Optional replacement for includeInIdToken. Must be sent together with expectedIncludeInIdToken; omit both fields to keep the stored value untouched.
+        expectedIncludeInIdToken:
+          type: boolean
+          description: The role's includeInIdToken value as last read from GET /api/v1/admin/roles/{id}. Required whenever includeInIdToken is sent; omit both fields when untouched.
         includeInAccessToken:
           type: boolean
-          description: Optional replacement for includeInAccessToken; preserved when omitted.
+          description: Optional replacement for includeInAccessToken. Must be sent together with expectedIncludeInAccessToken; omit both fields to keep the stored value untouched.
+        expectedIncludeInAccessToken:
+          type: boolean
+          description: The role's includeInAccessToken value as last read from GET /api/v1/admin/roles/{id}. Required whenever includeInAccessToken is sent; omit both fields when untouched.
         visibleToAllClients:
           type: boolean
           description: Optional replacement for client visibility mode. When any visibility field is provided, visibleToAllClients, clientIds, expectedVisibleToAllClients, and expectedClientIds are all required; omit all four fields to keep stored visibility untouched.
@@ -12971,6 +13168,21 @@ components:
       required:
         - resource
 
+    ExpectedResourceSettings:
+      type: object
+      additionalProperties: false
+      description: |
+        The resource's settings as last read from `GET /api/v1/admin/resources/{id}`, copied
+        verbatim including empty strings and line endings.
+      properties:
+        resourceIdentifier:
+          type: string
+        description:
+          type: string
+      required:
+        - resourceIdentifier
+        - description
+
     UpdateResourceRequest:
       type: object
       properties:
@@ -12979,6 +13191,11 @@ components:
         description:
           type: string
           description: At most 100 UTF-16 code units.
+        expectedSettings:
+          $ref: '#/components/schemas/ExpectedResourceSettings'
+      required:
+        - resourceIdentifier
+        - expectedSettings
 
     UpdateResourceResponse:
       type: object
@@ -13621,10 +13838,72 @@ components:
       required:
         - client
 
+    ExpectedClientSettings:
+      type: object
+      additionalProperties: false
+      description: |
+        The client's main settings and controlling mode/flow flags as last read from
+        `GET /api/v1/admin/clients/{id}`, copied verbatim including empty strings, `false` values,
+        and line endings.
+      properties:
+        clientIdentifier:
+          type: string
+        description:
+          type: string
+        websiteUrl:
+          type: string
+        privacyPolicyUrl:
+          type: string
+        termsOfServiceUrl:
+          type: string
+        displayName:
+          type: string
+        enabled:
+          type: boolean
+        consentRequired:
+          type: boolean
+        rememberConsent:
+          type: boolean
+        showLogo:
+          type: boolean
+        showDisplayName:
+          type: boolean
+        showDescription:
+          type: boolean
+        showWebsiteUrl:
+          type: boolean
+        defaultAcrLevel:
+          type: string
+        allowRememberedBrowser:
+          type: boolean
+        isPublic:
+          type: boolean
+        authorizationCodeEnabled:
+          type: boolean
+      required:
+        - clientIdentifier
+        - description
+        - websiteUrl
+        - privacyPolicyUrl
+        - termsOfServiceUrl
+        - displayName
+        - enabled
+        - consentRequired
+        - rememberConsent
+        - showLogo
+        - showDisplayName
+        - showDescription
+        - showWebsiteUrl
+        - defaultAcrLevel
+        - allowRememberedBrowser
+        - isPublic
+        - authorizationCodeEnabled
+
     UpdateClientSettingsRequest:
       type: object
       required:
         - clientIdentifier
+        - expectedSettings
       properties:
         clientIdentifier:
           type: string
@@ -13682,6 +13961,8 @@ components:
             default ACR level, or the global remembered-browser switch; turning it off prevents
             remembered-browser skips on this client without deleting stored entries or ending
             sessions.
+        expectedSettings:
+          $ref: '#/components/schemas/ExpectedClientSettings'
 
     UpdateClientAuthenticationRequest:
       type: object

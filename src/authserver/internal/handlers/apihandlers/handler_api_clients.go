@@ -69,6 +69,10 @@ type clientsDatabase interface {
 	UpdateClient(ctx context.Context, tx *sql.Tx, client *record.Client) error
 }
 
+// errClientSettingsChanged is returned from HandleClientUpdatePut's transaction when any field
+// of the locked client row differs from the caller's expectedSettings (#1202 decision 6).
+var errClientSettingsChanged = errors.New("client settings changed")
+
 // clientSettingsSave carries the validated inputs of a general-settings save (PUT /clients/{id}).
 //
 // identifier is the client identifier as submitted. Its one writer after creation is
@@ -79,6 +83,9 @@ type clientsDatabase interface {
 // rememberConsent is the save's optional Remember consent, nil to leave the stored value alone.
 // defaultACRLevel is nil when blank or omitted, leaving the stored level untouched.
 // allowRememberedBrowser is nil when omitted or null, leaving the stored preference untouched.
+// expected, when non-nil (always set by HandleClientUpdatePut), is compared byte-for-byte against
+// the locked row after the target ceiling and locked defaultACRLevel applicability checks and
+// before any identifier validation, grant revocation, or write (#1202 decision 6).
 type clientSettingsSave struct {
 	identifier             string
 	identifierValidator    *inputvalidation.IdentifierValidator
@@ -96,14 +103,35 @@ type clientSettingsSave struct {
 	showWebsiteURL         bool
 	defaultACRLevel        *record.ACRLevel
 	allowRememberedBrowser *bool
+	expected               *api.ExpectedClientSettings
+}
+
+func clientMatchesExpectedSettings(current *record.Client, expected api.ExpectedClientSettings) bool {
+	return current.ClientIdentifier == expected.ClientIdentifier &&
+		current.Description == expected.Description &&
+		current.WebsiteURL == expected.WebsiteURL &&
+		current.PrivacyPolicyURL == expected.PrivacyPolicyURL &&
+		current.TermsOfServiceURL == expected.TermsOfServiceURL &&
+		current.DisplayName == expected.DisplayName &&
+		current.Enabled == expected.Enabled &&
+		current.ConsentRequired == expected.ConsentRequired &&
+		current.RememberConsent == expected.RememberConsent &&
+		current.ShowLogo == expected.ShowLogo &&
+		current.ShowDisplayName == expected.ShowDisplayName &&
+		current.ShowDescription == expected.ShowDescription &&
+		current.ShowWebsiteURL == expected.ShowWebsiteURL &&
+		string(current.DefaultACRLevel) == expected.DefaultACRLevel &&
+		current.AllowRememberedBrowser == expected.AllowRememberedBrowser &&
+		current.IsPublic == expected.IsPublic &&
+		current.AuthorizationCodeEnabled == expected.AuthorizationCodeEnabled
 }
 
 func (s *clientSettingsSave) apply(target *record.Client) {
-	target.Description = s.description
+	target.Description = resolveUpdatedDescription(target.Description, s.description)
 	target.WebsiteURL = s.websiteURL
 	target.PrivacyPolicyURL = s.privacyPolicyURL
 	target.TermsOfServiceURL = s.termsOfServiceURL
-	target.DisplayName = s.displayName
+	target.DisplayName = resolveUpdatedDescription(target.DisplayName, s.displayName)
 	target.Enabled = s.enabled
 	target.ConsentRequired = s.consentRequired
 	target.ShowLogo = s.showLogo
@@ -243,7 +271,11 @@ func cloneClient(src *record.Client) *record.Client {
 // Client.ApplyPublicClientInvariants runs on every attempt after section.apply and before the write
 // so a public client always stores client_credentials_enabled false and pkce_required true (#245).
 //
-// Two concurrent saves of the same section still last-write-wins for the fields that section owns.
+// Main general-settings saves (PUT /clients/{id}) compare all 17 expectedSettings fields
+// byte-for-byte against the locked row (after the locked defaultACRLevel applicability check and
+// before identifier validation, rename revocation, or writes) and return errClientSettingsChanged
+// on mismatch (#1202 decision 6). Two concurrent saves of OAuth2 flows or token settings still
+// last-write-wins for the fields that section owns.
 //
 // settings is the settings save's own writes, nil for every other caller. A submitted nonblank
 // defaultACRLevel is rechecked against the locked row's AuthorizationCodeEnabled before any rename
@@ -409,6 +441,9 @@ func writeClientNotOwningAuthenticationMode(ctx context.Context, database client
 	if settings != nil && settings.defaultACRLevel != nil && !current.AuthorizationCodeEnabled {
 		return nil, false, false, i18n.NewLocalizedError(i18n.ErrCodeClientDefaultACRNotApplicable, nil)
 	}
+	if settings != nil && settings.expected != nil && !clientMatchesExpectedSettings(current, *settings.expected) {
+		return nil, false, false, errClientSettingsChanged
+	}
 	if settings != nil && settings.identifier != current.ClientIdentifier {
 		if err = checkClientIdentifierChange(ctx, database, tx, settings.identifierValidator, settings.identifier, clientID); err != nil {
 			return nil, false, false, err
@@ -433,7 +468,11 @@ func writeClientNotOwningAuthenticationMode(ctx context.Context, database client
 		}
 		attempt.ClientIdentifier = settings.identifier
 
-		if err = writeSettingsRememberConsent(ctx, database, tx, attempt, settings, current.IsPublic, loadedPublic); err != nil {
+		rememberLoadedPublic := loadedPublic
+		if settings.expected != nil {
+			rememberLoadedPublic = settings.expected.IsPublic
+		}
+		if err = writeSettingsRememberConsent(ctx, database, tx, attempt, settings, current.IsPublic, rememberLoadedPublic); err != nil {
 			return nil, false, false, err
 		}
 	}
@@ -1082,9 +1121,23 @@ func HandleClientUpdatePut(
 			return
 		}
 
-		var updateReq api.UpdateClientSettingsRequest
-		if err := json.NewDecoder(r.Body).Decode(&updateReq); err != nil {
+		// Shadow ExpectedSettings with json.RawMessage so malformed or wrong-typed expectedSettings
+		// values surface as 400 VALIDATION_ERROR from parseExpectedClientSettings instead of
+		// INVALID_REQUEST_BODY (#1202 decision 6).
+		var rawReq struct {
+			api.UpdateClientSettingsRequest
+			ExpectedSettings json.RawMessage `json:"expectedSettings"`
+		}
+		rootObj, err := decodeStrictJSONBody(r, &rawReq)
+		if err != nil {
 			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+			return
+		}
+		updateReq := rawReq.UpdateClientSettingsRequest
+
+		expected, fieldErr := parseExpectedClientSettings(rootObj)
+		if fieldErr != nil {
+			writeExpectedFieldError(w, fieldErr)
 			return
 		}
 
@@ -1186,17 +1239,25 @@ func HandleClientUpdatePut(
 			return
 		}
 
-		description := strings.TrimSpace(updateReq.Description)
-		displayName := strings.TrimSpace(updateReq.DisplayName)
+		description := updateReq.Description
+		displayName := updateReq.DisplayName
+
+		// Validate display name against the value that will be stored: unchanged values matching
+		// expectedSettings.displayName stay verbatim (including outer whitespace and exact line
+		// endings), while genuine edits are trimmed (#1202 decisions 1 and 10).
+		displayNameToValidate := strings.TrimSpace(displayName)
+		if displayName == expected.DisplayName {
+			displayNameToValidate = displayName
+		}
 
 		// Validate display name length
 		const maxLengthDisplayName = 100
-		if inputvalidation.TextLength(displayName) > maxLengthDisplayName {
+		if inputvalidation.TextLength(displayNameToValidate) > maxLengthDisplayName {
 			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientDisplayNameTooLong, map[string]any{"max": maxLengthDisplayName}))
 			return
 		}
 
-		if err := accountvalidation.ValidateNoAngleBrackets(displayName, i18n.ErrCodeDisplayNameAngleBrackets); err != nil {
+		if err := accountvalidation.ValidateNoAngleBrackets(displayNameToValidate, i18n.ErrCodeDisplayNameAngleBrackets); err != nil {
 			writeValidationError(w, r, err)
 			return
 		}
@@ -1242,6 +1303,7 @@ func HandleClientUpdatePut(
 			showWebsiteURL:         updateReq.ShowWebsiteURL,
 			defaultACRLevel:        defaultACRLevel,
 			allowRememberedBrowser: cloneBoolPtr(updateReq.AllowRememberedBrowser),
+			expected:               &expected,
 		}
 		saveResult, saveErr := saveClientNotOwningAuthenticationMode(r.Context(), database, client, clientSectionSave{settings: settings}, true, !holdsManage)
 		if handleAdministratorChangeRefused(w, r, auditLogger, saveErr) {
@@ -1249,6 +1311,10 @@ func HandleClientUpdatePut(
 		}
 		if errors.Is(saveErr, errClientNotFound) {
 			writeJSONError(w, "Client not found", "NOT_FOUND", http.StatusNotFound)
+			return
+		}
+		if errors.Is(saveErr, errClientSettingsChanged) {
+			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.ClientSettingsChanged, nil), "CONCURRENT_UPDATE", http.StatusConflict)
 			return
 		}
 		if saveErr != nil {

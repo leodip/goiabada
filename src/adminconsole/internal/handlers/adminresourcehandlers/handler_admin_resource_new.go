@@ -40,12 +40,15 @@ func HandleNewPost(
 
 	return func(w http.ResponseWriter, r *http.Request) {
 
+		rawDescription := r.FormValue("description")
+		draftDescription := render.NormalizeDescriptionLineEndings(rawDescription)
+
 		renderError := func(message, errorField string) {
 			bind := map[string]interface{}{
 				"error":              message,
 				"errorField":         errorField,
 				"resourceIdentifier": r.FormValue("resourceIdentifier"),
-				"description":        r.FormValue("description"),
+				"description":        draftDescription,
 			}
 
 			err := httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_resources_new.html", bind)
@@ -63,7 +66,7 @@ func HandleNewPost(
 
 		// Parse form data
 		resourceIdentifier := strings.TrimSpace(r.FormValue("resourceIdentifier"))
-		description := strings.TrimSpace(r.FormValue("description"))
+		description, _ := render.ResolveSubmittedDescription("", rawDescription)
 
 		// Build API request and call authserver
 		req := &api.CreateResourceRequest{

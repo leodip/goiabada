@@ -24,9 +24,13 @@
 {{/* errorField names the field a refusal is about: each refusal about a field is drawn as a
      field-error directly under that field and named first in its aria-describedby, with the field
      marked invalid and focused (#845). A refusal naming no field stays in #client-error at the
-     top. A save asks first, in one dialog, about each change below marked data-confirm against
-     the client as stored, and always on the admin console's own client. */}}
+     top. The loaded settings and sub-operation choices go back as canonical unpadded base64url
+     UTF-8 JSON in expectedSettings so stale or malformed POSTs refuse locally or via 409
+     CONCURRENT_UPDATE and reload current values for review (#1202 decisions 5 and 7). A save asks
+     first, in one dialog, about each change below marked data-confirm against the client as
+     stored, and always on the admin console's own client. */}}
 <form id="formClientSettings" class="panel" method="post" novalidate data-confirm-dialog="confirmSave" data-confirm-title="{{ T $.ctx "adminconsole.admin_clients.modal.save_title" }}"{{ if .client.IsSystemLevelClient }} data-confirm-always="{{ T $.ctx "adminconsole.admin_clients.modal.system_save_warning" }}"{{ end }}>
+  <input type="hidden" name="expectedSettings" value="{{ .expectedSettings }}">
   <div class="panel-body stacked">
     {{ if .error }}{{ if not .errorField }}
     <div class="notice notice-danger" role="alert" id="client-error">
@@ -53,21 +57,22 @@
       </div>
       <div class="field">
         <label class="field-label" for="displayName">{{ T $.ctx "adminconsole.admin_clients.settings.field.display_name" }}</label>
+        {{- if .multilineDisplayName }}
+        <textarea class="control" id="displayName" name="displayName" rows="3" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "displayName" }}displayName-error {{ end }}{{ end }}displayNameHint"
+          {{- if .error }}{{ if eq .errorField "displayName" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
+{{ .client.DisplayName }}</textarea>
+        {{- else }}
         <input class="control" id="displayName" type="text" name="displayName" value="{{ .client.DisplayName }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "displayName" }}displayName-error {{ end }}{{ end }}displayNameHint"
           {{- if .error }}{{ if eq .errorField "displayName" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
+        {{- end }}
         {{ if .error }}{{ if eq .errorField "displayName" }}<p class="field-error" id="displayName-error">{{ .error }}</p>{{ end }}{{ end }}
         <p class="field-hint" id="displayNameHint">{{ T $.ctx "adminconsole.admin_clients.settings.field.display_name_tooltip" }}</p>
       </div>
       <div class="field">
         <label class="field-label" for="description">{{ T $.ctx "adminconsole.admin_clients.settings.field.description" }}</label>
-        {{- if .multilineDescription }}
         <textarea class="control" id="description" name="description" rows="3" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "description" }}description-error {{ end }}{{ end }}descriptionHint"
           {{- if .error }}{{ if eq .errorField "description" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
 {{ .client.Description }}</textarea>
-        {{- else }}
-        <input class="control" id="description" type="text" name="description" value="{{ .client.Description }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "description" }}description-error {{ end }}{{ end }}descriptionHint"
-          {{- if .error }}{{ if eq .errorField "description" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
-        {{- end }}
         {{ if .error }}{{ if eq .errorField "description" }}<p class="field-error" id="description-error">{{ .error }}</p>{{ end }}{{ end }}
         <p class="field-hint" id="descriptionHint">{{ T $.ctx "adminconsole.admin_clients.settings.field.description_tooltip" }}</p>
       </div>
@@ -270,25 +275,25 @@
     <dl class="detail-list">
       <dt>{{ T $.ctx "adminconsole.admin_clients.settings.field.identifier" }}</dt>
       <dd class="font-mono text-sm break-words"><bdi dir="ltr">{{ .storedClient.ClientIdentifier }}</bdi></dd>
-      {{ if .client.DisplayName }}
+      {{ if .storedClient.DisplayName }}
       <dt>{{ T $.ctx "adminconsole.admin_clients.settings.field.display_name" }}</dt>
-      <dd><bdi>{{ .client.DisplayName }}</bdi></dd>
+      <dd><bdi>{{ .storedClient.DisplayName }}</bdi></dd>
       {{ end }}
-      {{ if .client.Description }}
+      {{ if .storedClient.Description }}
       <dt>{{ T $.ctx "adminconsole.admin_clients.settings.field.description" }}</dt>
-      <dd><bdi>{{ .client.Description }}</bdi></dd>
+      <dd><bdi class="whitespace-pre-line">{{ .storedClient.Description }}</bdi></dd>
       {{ end }}
-      {{ if .client.WebsiteURL }}
+      {{ if .storedClient.WebsiteURL }}
       <dt>{{ T $.ctx "adminconsole.admin_clients.settings.field.website_url" }}</dt>
-      <dd class="break-words"><bdi dir="ltr">{{ .client.WebsiteURL }}</bdi></dd>
+      <dd class="break-words"><bdi dir="ltr">{{ .storedClient.WebsiteURL }}</bdi></dd>
       {{ end }}
-      {{ if .client.PrivacyPolicyURL }}
+      {{ if .storedClient.PrivacyPolicyURL }}
       <dt>{{ T $.ctx "adminconsole.admin_clients.settings.field.privacy_policy_url" }}</dt>
-      <dd class="break-words"><bdi dir="ltr">{{ .client.PrivacyPolicyURL }}</bdi></dd>
+      <dd class="break-words"><bdi dir="ltr">{{ .storedClient.PrivacyPolicyURL }}</bdi></dd>
       {{ end }}
-      {{ if .client.TermsOfServiceURL }}
+      {{ if .storedClient.TermsOfServiceURL }}
       <dt>{{ T $.ctx "adminconsole.admin_clients.settings.field.terms_of_service_url" }}</dt>
-      <dd class="break-words"><bdi dir="ltr">{{ .client.TermsOfServiceURL }}</bdi></dd>
+      <dd class="break-words"><bdi dir="ltr">{{ .storedClient.TermsOfServiceURL }}</bdi></dd>
       {{ end }}
     </dl>
   </div>
@@ -298,33 +303,33 @@
     <dl class="detail-list">
       <dt>{{ T $.ctx "adminconsole.admin_clients.settings.field.brand" }}</dt>
       <dd>
-        {{- if eq .client.BrandID 0 -}}
+        {{- if eq .storedClient.BrandID 0 -}}
           {{ T $.ctx "adminconsole.admin_clients.settings.field.brand_default" "name" .defaultBrandName }}
         {{- else -}}
-          {{- range .brands }}{{ if eq .ID $.client.BrandID }}<bdi>{{ .Name }}</bdi>{{ end }}{{ end -}}
+          {{- range .brands }}{{ if eq .ID $.storedClient.BrandID }}<bdi>{{ .Name }}</bdi>{{ end }}{{ end -}}
         {{- end -}}
       </dd>
       <dt>{{ T $.ctx "adminconsole.admin_clients.settings.field.show_display_name" }}</dt>
-      <dd>{{ if .client.ShowDisplayName }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>
+      <dd>{{ if .storedClient.ShowDisplayName }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>
       <dt>{{ T $.ctx "adminconsole.admin_clients.settings.field.show_logo" }}</dt>
-      <dd>{{ if .client.ShowLogo }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>
+      <dd>{{ if .storedClient.ShowLogo }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>
       <dt>{{ T $.ctx "adminconsole.admin_clients.settings.field.show_description" }}</dt>
-      <dd>{{ if .client.ShowDescription }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>
+      <dd>{{ if .storedClient.ShowDescription }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>
       <dt>{{ T $.ctx "adminconsole.admin_clients.settings.field.show_website_url" }}</dt>
-      <dd>{{ if .client.ShowWebsiteURL }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>
+      <dd>{{ if .storedClient.ShowWebsiteURL }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>
     </dl>
   </div>
 
   <div class="panel-body stacked">
     <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_clients.settings.access_title" }}</h2>
     <dl class="detail-list">
-      {{ if .client.AuthorizationCodeEnabled }}
+      {{ if .storedClient.AuthorizationCodeEnabled }}
       <dt>{{ T $.ctx "adminconsole.admin_clients.settings.field.default_acr" }}</dt>
       <dd>
-        {{- if eq .client.DefaultACRLevel "urn:goiabada:level1" }}{{ T $.ctx "adminconsole.admin_clients.settings.acr_level1" }}
-        {{- else if eq .client.DefaultACRLevel "urn:goiabada:level2_optional" }}{{ T $.ctx "adminconsole.admin_clients.settings.acr_level2_optional" }}
-        {{- else if eq .client.DefaultACRLevel "urn:goiabada:level2_mandatory" }}{{ T $.ctx "adminconsole.admin_clients.settings.acr_level2_mandatory" }}
-        {{- else }}<bdi dir="ltr">{{ .client.DefaultACRLevel }}</bdi>{{ end -}}
+        {{- if eq .storedClient.DefaultACRLevel "urn:goiabada:level1" }}{{ T $.ctx "adminconsole.admin_clients.settings.acr_level1" }}
+        {{- else if eq .storedClient.DefaultACRLevel "urn:goiabada:level2_optional" }}{{ T $.ctx "adminconsole.admin_clients.settings.acr_level2_optional" }}
+        {{- else if eq .storedClient.DefaultACRLevel "urn:goiabada:level2_mandatory" }}{{ T $.ctx "adminconsole.admin_clients.settings.acr_level2_mandatory" }}
+        {{- else }}<bdi dir="ltr">{{ .storedClient.DefaultACRLevel }}</bdi>{{ end -}}
       </dd>
       {{ end }}
       <dt>{{ T $.ctx "adminconsole.admin_clients.settings.field.allow_remembered_browser" }}</dt>
@@ -350,15 +355,15 @@
         </p>
       </dd>
       <dt>{{ T $.ctx "adminconsole.admin_clients.settings.field.enabled" }}</dt>
-      <dd>{{ if .client.Enabled }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>
+      <dd>{{ if .storedClient.Enabled }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>
       <dt>{{ T $.ctx "adminconsole.admin_clients.settings.field.consent_required" }}</dt>
-      <dd>{{ if .client.ConsentRequired }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>
-      {{ if .client.IsPublic }}
+      <dd>{{ if .storedClient.ConsentRequired }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>
+      {{ if .storedClient.IsPublic }}
       <dt>{{ T $.ctx "adminconsole.admin_clients.settings.field.remember_consent" }}</dt>
-      <dd>{{ if .client.RememberConsent }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>
+      <dd>{{ if .storedClient.RememberConsent }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>
       {{ end }}
       <dt>{{ T $.ctx "adminconsole.admin_clients.settings.field.administrative_scopes_allowed" }}</dt>
-      <dd>{{ if .client.AdministrativeScopesAllowed }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>
+      <dd>{{ if .storedClient.AdministrativeScopesAllowed }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>
     </dl>
     <p class="field-hint" id="allowRememberedBrowserSecurityWarning">{{ T $.ctx "adminconsole.remember_browser.security_warning" }}</p>
   </div>

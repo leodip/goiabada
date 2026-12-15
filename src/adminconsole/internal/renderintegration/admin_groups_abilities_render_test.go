@@ -1,6 +1,7 @@
 package renderintegration
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/admingrouphandlers"
@@ -8,7 +9,107 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	nethtml "golang.org/x/net/html"
 )
+
+// assertDetailListMultilineDescriptionBDI parses out with the HTML5 parser, locates the page's
+// <dl class="detail-list"> elements, and verifies that a bare <bdi class="whitespace-pre-line">
+// holds wantText directly inside its <dd> with no nested elements (confirming HTML escaping) and
+// no ancestor carrying whitespace-pre-line. When termLabel is non-empty, it also checks that the
+// preceding <dt> carries that label.
+func assertDetailListMultilineDescriptionBDI(t *testing.T, out, termLabel, wantText string) {
+	t.Helper()
+	doc, err := nethtml.Parse(strings.NewReader(out))
+	require.NoError(t, err)
+	dls := elementsUnder(doc, func(n *nethtml.Node) bool {
+		return n.Data == "dl" && hasClassToken(n, "detail-list")
+	})
+	require.NotEmpty(t, dls, "expected at least one <dl class=\"detail-list\">")
+	var bdis []*nethtml.Node
+	for _, dl := range dls {
+		bdis = append(bdis, elementsUnder(dl, func(n *nethtml.Node) bool {
+			return n.Data == "bdi" && rawNodeText(n) == wantText
+		})...)
+	}
+	require.Len(t, bdis, 1, "expected one <bdi> with parsed text %q in detail-list", wantText)
+	bdi := bdis[0]
+	assert.True(t, hasClassToken(bdi, "whitespace-pre-line"), "description <bdi> must carry whitespace-pre-line: %s", startTag(bdi))
+	assert.False(t, nodeHasAttr(bdi, "dir"), "description <bdi> must stay bare for automatic direction: %s", startTag(bdi))
+	assert.Empty(t, elementsUnder(bdi, func(*nethtml.Node) bool { return true }), "description <bdi> must escape HTML and contain no child elements")
+
+	dd := bdi.Parent
+	require.NotNil(t, dd)
+	require.Equal(t, "dd", dd.Data, "description <bdi> must sit directly inside <dd>")
+	assert.Len(t, elementsUnder(dd, func(*nethtml.Node) bool { return true }), 1, "description <dd> must hold only its <bdi>")
+
+	if termLabel != "" {
+		var prev *nethtml.Node
+		for s := dd.PrevSibling; s != nil; s = s.PrevSibling {
+			if s.Type == nethtml.ElementNode {
+				prev = s
+				break
+			}
+		}
+		require.NotNil(t, prev, "expected a preceding <dt> before description <dd>")
+		assert.Equal(t, "dt", prev.Data)
+		assert.Equal(t, termLabel, visibleText(prev))
+	}
+
+	for p := dd; p != nil; p = p.Parent {
+		if p.Type == nethtml.ElementNode {
+			assert.False(t, hasClassToken(p, "whitespace-pre-line"), "whitespace-pre-line must sit on <bdi> alone, not %s", startTag(p))
+		}
+	}
+}
+
+// assertDetailListOmitsTerm parses out and checks that the primary <dl class="detail-list">
+// omits a <dt> with termLabel and that no <dl class="detail-list"> draws whitespace-pre-line.
+func assertDetailListOmitsTerm(t *testing.T, out, termLabel string) {
+	t.Helper()
+	doc, err := nethtml.Parse(strings.NewReader(out))
+	require.NoError(t, err)
+	dls := elementsUnder(doc, func(n *nethtml.Node) bool {
+		return n.Data == "dl" && hasClassToken(n, "detail-list")
+	})
+	require.NotEmpty(t, dls, "expected at least one <dl class=\"detail-list\">")
+	for _, dt := range elementsUnder(dls[0], func(n *nethtml.Node) bool { return n.Data == "dt" }) {
+		assert.NotEqual(t, termLabel, visibleText(dt), "empty description must omit %q term", termLabel)
+	}
+	for _, dl := range dls {
+		assert.Empty(t, elementsUnder(dl, func(n *nethtml.Node) bool {
+			return hasClassToken(n, "whitespace-pre-line")
+		}), "empty description must not draw whitespace-pre-line in detail-list")
+	}
+}
+
+// assertHintMultilineDescriptionBDI parses out, locates the element with id hintID, and verifies
+// that it holds a single bare <bdi class="whitespace-pre-line"> with exact parsed text wantText,
+// escaped HTML, no disclosure controls, and no ancestor carrying whitespace-pre-line.
+func assertHintMultilineDescriptionBDI(t *testing.T, out, hintID, wantText string) {
+	t.Helper()
+	doc, err := nethtml.Parse(strings.NewReader(out))
+	require.NoError(t, err)
+	hints := elementsUnder(doc, func(n *nethtml.Node) bool {
+		return nodeAttr(n, "id") == hintID
+	})
+	require.Len(t, hints, 1, "expected one hint element with id %q", hintID)
+	hint := hints[0]
+	assert.Empty(t, elementsUnder(hint, func(n *nethtml.Node) bool { return n.Data == "details" }),
+		"hint %q must show full description without disclosure", hintID)
+	bdis := elementsUnder(hint, func(n *nethtml.Node) bool { return n.Data == "bdi" })
+	require.Len(t, bdis, 1, "expected one <bdi> inside hint %q", hintID)
+	bdi := bdis[0]
+	assert.Equal(t, wantText, rawNodeText(bdi))
+	assert.True(t, hasClassToken(bdi, "whitespace-pre-line"), "hint %q <bdi> must carry whitespace-pre-line: %s", hintID, startTag(bdi))
+	assert.False(t, nodeHasAttr(bdi, "dir"), "hint %q <bdi> must stay bare for automatic direction: %s", hintID, startTag(bdi))
+	assert.Empty(t, elementsUnder(bdi, func(*nethtml.Node) bool { return true }), "hint %q <bdi> must escape HTML", hintID)
+	for p := bdi.Parent; p != nil; p = p.Parent {
+		if p.Type == nethtml.ElementNode {
+			assert.False(t, hasClassToken(p, "whitespace-pre-line"), "whitespace-pre-line must sit on <bdi> alone, not %s", startTag(p))
+		}
+	}
+}
 
 func TestRender_AdminGroups_AbilitiesAndCallerCan(t *testing.T) {
 	settings := &api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: true}
@@ -58,56 +159,82 @@ func TestRender_AdminGroups_AbilitiesAndCallerCan(t *testing.T) {
 	})
 
 	t.Run("group tabs hide Attributes without groups.attributes.read and Settings draws read-only or manage-only notice", func(t *testing.T) {
+		const rawDesc = "Staff members\n\nSales & <ops>\r\nSupport\rAudit"
+		const parsedDesc = "Staff members\n\nSales & <ops>\nSupport\nAudit"
 		group := &api.GroupResponse{
 			ID:                   7,
 			GroupIdentifier:      "staff",
-			Description:          "Staff members",
+			Description:          rawDesc,
 			IncludeInAccessToken: true,
 			IncludeInIDToken:     false,
 		}
-		bind := func(change bool) map[string]interface{} {
+		bind := func(g *api.GroupResponse, change bool) map[string]interface{} {
 			return map[string]interface{}{
-				"groupId":              group.ID,
-				"storedGroup":          group,
+				"groupId":              g.ID,
+				"storedGroup":          g,
 				"callerCan":            api.GroupCallerCanResponse{Change: change},
-				"groupIdentifier":      group.GroupIdentifier,
-				"description":          group.Description,
-				"includeInAccessToken": group.IncludeInAccessToken,
-				"includeInIdToken":     group.IncludeInIDToken,
+				"groupIdentifier":      g.GroupIdentifier,
+				"description":          g.Description,
+				"includeInAccessToken": g.IncludeInAccessToken,
+				"includeInIdToken":     g.IncludeInIDToken,
 			}
 		}
 
 		grantPerm := renderPageWithScope(t, renderer, "/admin/groups/7/settings", "/layouts/menu_layout.html", "/admin_groups_settings.html",
-			bind(true), nil, "openid authserver:grant-permissions", "en", settings)
+			bind(group, true), nil, "openid authserver:grant-permissions", "en", settings)
 		assert.Contains(t, grantPerm, `/admin/groups/7/settings`)
 		assert.NotContains(t, grantPerm, `/admin/groups/7/attributes`)
 		assert.Contains(t, grantPerm, `/admin/groups/7/permissions`)
 		assert.Contains(t, grantPerm, `/admin/groups/7/roles`)
 		assert.Contains(t, grantPerm, `/admin/groups/7/members`)
 		assert.Contains(t, grantPerm, "staff")
-		assert.Contains(t, grantPerm, "Staff members")
+		assertDetailListMultilineDescriptionBDI(t, grantPerm, "Description", parsedDesc)
 		assert.NotContains(t, grantPerm, `id="btnSave"`)
 		assert.NotContains(t, grantPerm, `<input `)
+		assert.NotContains(t, grantPerm, `<textarea`)
 		assert.NotContains(t, grantPerm, manageOnlySentence)
 
 		reader := renderPageWithScope(t, renderer, "/admin/groups/7/settings", "/layouts/menu_layout.html", "/admin_groups_settings.html",
-			bind(true), nil, "openid authserver:read-users", "en", settings)
+			bind(group, true), nil, "openid authserver:read-users", "en", settings)
 		assert.Contains(t, reader, `/admin/groups/7/attributes`)
+		assertDetailListMultilineDescriptionBDI(t, reader, "Description", parsedDesc)
 		assert.NotContains(t, reader, `id="btnSave"`)
 		assert.NotContains(t, reader, `<input `)
+		assert.NotContains(t, reader, `<textarea`)
 		assert.NotContains(t, reader, manageOnlySentence)
 
 		writerAllowed := renderPageWithScope(t, renderer, "/admin/groups/7/settings", "/layouts/menu_layout.html", "/admin_groups_settings.html",
-			bind(true), nil, "openid authserver:manage-users", "en", settings)
+			bind(group, true), nil, "openid authserver:manage-users", "en", settings)
 		assert.Contains(t, writerAllowed, `id="btnSave"`)
 		assert.Contains(t, writerAllowed, `id="groupIdentifier"`)
 		assert.NotContains(t, writerAllowed, manageOnlySentence)
 
 		writerBlocked := renderPageWithScope(t, renderer, "/admin/groups/7/settings", "/layouts/menu_layout.html", "/admin_groups_settings.html",
-			bind(false), nil, "openid authserver:manage-users", "en", settings)
+			bind(group, false), nil, "openid authserver:manage-users", "en", settings)
 		assert.Contains(t, writerBlocked, manageOnlySentence)
+		assertDetailListMultilineDescriptionBDI(t, writerBlocked, "Description", parsedDesc)
 		assert.NotContains(t, writerBlocked, `id="btnSave"`)
 		assert.NotContains(t, writerBlocked, `<input `)
+		assert.NotContains(t, writerBlocked, `<textarea`)
+
+		emptyGroup := &api.GroupResponse{
+			ID:                   7,
+			GroupIdentifier:      "staff",
+			Description:          "",
+			IncludeInAccessToken: true,
+			IncludeInIDToken:     false,
+		}
+		readerEmpty := renderPageWithScope(t, renderer, "/admin/groups/7/settings", "/layouts/menu_layout.html", "/admin_groups_settings.html",
+			bind(emptyGroup, true), nil, "openid authserver:read-users", "en", settings)
+		assertDetailListOmitsTerm(t, readerEmpty, "Description")
+		assert.NotContains(t, readerEmpty, manageOnlySentence)
+		assert.NotContains(t, readerEmpty, `id="btnSave"`)
+
+		writerBlockedEmpty := renderPageWithScope(t, renderer, "/admin/groups/7/settings", "/layouts/menu_layout.html", "/admin_groups_settings.html",
+			bind(emptyGroup, false), nil, "openid authserver:manage-users", "en", settings)
+		assertDetailListOmitsTerm(t, writerBlockedEmpty, "Description")
+		assert.Contains(t, writerBlockedEmpty, manageOnlySentence)
+		assert.NotContains(t, writerBlockedEmpty, `id="btnSave"`)
 	})
 
 	t.Run("attributes tab gates Add, edit link and Remove on groups.write and callerCan.change", func(t *testing.T) {
@@ -413,31 +540,61 @@ func TestRender_AdminGroups_AbilitiesAndCallerCan(t *testing.T) {
 	})
 
 	t.Run("delete page distinguishes manage-only and client-members refusals and shows distinct user and client counts", func(t *testing.T) {
+		const adminsRawDesc = "Administrators\n\nPrimary & <root>\r\nOn-call\rBackup"
+		const adminsParsedDesc = "Administrators\n\nPrimary & <root>\nOn-call\nBackup"
 		manageBlocked := renderPageWithScope(t, renderer, "/admin/groups/7/delete", "/layouts/menu_layout.html", "/admin_groups_delete.html",
 			map[string]interface{}{
-				"group":          &api.GroupResponse{ID: 7, GroupIdentifier: "admins", Description: "Administrators"},
+				"group":          &api.GroupResponse{ID: 7, GroupIdentifier: "admins", Description: adminsRawDesc},
 				"callerCan":      api.GroupCallerCanResponse{Change: false, Delete: false},
 				"countOfUsers":   1,
 				"countOfClients": 0,
 			}, nil, "openid authserver:manage-users", "en", settings)
 		assert.Contains(t, manageBlocked, manageOnlySentence)
 		assert.NotContains(t, manageBlocked, "authserver:manage-clients")
+		assertDetailListMultilineDescriptionBDI(t, manageBlocked, "Description", adminsParsedDesc)
 		assert.NotContains(t, manageBlocked, `id="btnDelete"`)
 		assert.NotContains(t, manageBlocked, `id="groupIdentifier"`)
 
+		const warehouseRawDesc = "Warehouse\n\nNorth & <dock>\r\nSouth\rWest"
+		const warehouseParsedDesc = "Warehouse\n\nNorth & <dock>\nSouth\nWest"
 		clientsBlocked := renderPageWithScope(t, renderer, "/admin/groups/7/delete", "/layouts/menu_layout.html", "/admin_groups_delete.html",
 			map[string]interface{}{
-				"group":          &api.GroupResponse{ID: 7, GroupIdentifier: "warehouse", Description: "Warehouse"},
+				"group":          &api.GroupResponse{ID: 7, GroupIdentifier: "warehouse", Description: warehouseRawDesc},
 				"callerCan":      api.GroupCallerCanResponse{Change: true, Delete: false},
 				"countOfUsers":   3,
 				"countOfClients": 2,
 			}, nil, "openid authserver:manage-users", "en", settings)
 		assert.NotContains(t, clientsBlocked, manageOnlySentence)
 		assert.Contains(t, clientsBlocked, "authserver:manage-clients")
+		assertDetailListMultilineDescriptionBDI(t, clientsBlocked, "Description", warehouseParsedDesc)
 		assert.Contains(t, clientsBlocked, "<dt>Users</dt>")
 		assert.Contains(t, clientsBlocked, "<dt>Clients</dt>")
 		assert.Contains(t, clientsBlocked, "<dd>2</dd>")
 		assert.NotContains(t, clientsBlocked, `id="btnDelete"`)
 		assert.NotContains(t, clientsBlocked, `id="groupIdentifier"`)
+
+		reader := renderPageWithScope(t, renderer, "/admin/groups/7/delete", "/layouts/menu_layout.html", "/admin_groups_delete.html",
+			map[string]interface{}{
+				"group":          &api.GroupResponse{ID: 7, GroupIdentifier: "warehouse", Description: warehouseRawDesc},
+				"callerCan":      api.GroupCallerCanResponse{Change: true, Delete: true},
+				"countOfUsers":   3,
+				"countOfClients": 2,
+			}, nil, "openid authserver:read-users", "en", settings)
+		assertDetailListMultilineDescriptionBDI(t, reader, "Description", warehouseParsedDesc)
+		assert.NotContains(t, reader, manageOnlySentence)
+		assert.NotContains(t, reader, "authserver:manage-clients")
+		assert.NotContains(t, reader, `id="btnDelete"`)
+		assert.NotContains(t, reader, `id="groupIdentifier"`)
+
+		manageBlockedEmpty := renderPageWithScope(t, renderer, "/admin/groups/7/delete", "/layouts/menu_layout.html", "/admin_groups_delete.html",
+			map[string]interface{}{
+				"group":          &api.GroupResponse{ID: 7, GroupIdentifier: "admins", Description: ""},
+				"callerCan":      api.GroupCallerCanResponse{Change: false, Delete: false},
+				"countOfUsers":   1,
+				"countOfClients": 0,
+			}, nil, "openid authserver:manage-users", "en", settings)
+		assertDetailListOmitsTerm(t, manageBlockedEmpty, "Description")
+		assert.Contains(t, manageBlockedEmpty, manageOnlySentence)
+		assert.NotContains(t, manageBlockedEmpty, `id="btnDelete"`)
 	})
 }

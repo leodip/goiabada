@@ -283,7 +283,7 @@ func TestHandleClientUpdatePut_AllowRememberedBrowser(t *testing.T) {
 				stubClientResponseLoads(database)
 				records := recordLoggedEvents(auditLogger)
 
-				body := `{"clientIdentifier":"portal","enabled":true` + tc.jsonField + `}`
+				body := withExpectedClientSettingsJSON(`{"clientIdentifier":"portal","enabled":true`+tc.jsonField+`}`, locked)
 				r := httptest.NewRequest(http.MethodPut, "/api/v1/admin/clients/7", strings.NewReader(body))
 				r = setTokenContextWithClaims(r, map[string]interface{}{"sub": grantCaller, "scope": "authserver:manage"})
 				r = withPathValue(r, "id", "7")
@@ -386,7 +386,7 @@ func TestHandleClientUpdatePut_AllowRememberedBrowser(t *testing.T) {
 				stubClientResponseLoads(database)
 				records := recordLoggedEvents(auditLogger)
 
-				body := `{"clientIdentifier":"` + tc.client.ClientIdentifier + `","enabled":true,"allowRememberedBrowser":true}`
+				body := withExpectedClientSettingsJSON(`{"clientIdentifier":"`+tc.client.ClientIdentifier+`","enabled":true,"allowRememberedBrowser":true}`, &tc.client)
 				r := httptest.NewRequest(http.MethodPut, "/api/v1/admin/clients/7", strings.NewReader(body))
 				r = setTokenContextWithClaims(r, map[string]interface{}{"sub": grantCaller, "scope": "authserver:manage"})
 				r = withPathValue(r, "id", "7")
@@ -481,11 +481,11 @@ func TestHandleClientUpdatePut_AllowRememberedBrowser(t *testing.T) {
 					return fn(attempt2Tx)
 				}).Once()
 
-				// Attempt 1: locked row has AllowRememberedBrowser = true, UpdateClient fails.
+				// Attempt 1: locked row has AllowRememberedBrowser = false (matching expected), UpdateClient fails.
 				database.On("AcquireManagePermissionRow", mock.Anything, sameClientTx(attempt1Tx)).Return(permManage, nil).Once()
 				database.On("AcquireClientRow", mock.Anything, sameClientTx(attempt1Tx), int64(7)).Return(nil).Once()
 				database.On("GetClientByID", mock.Anything, sameClientTx(attempt1Tx), int64(7)).
-					Return(&record.Client{ID: 7, ClientIdentifier: "portal", Enabled: true, AllowRememberedBrowser: true}, nil).Once()
+					Return(&record.Client{ID: 7, ClientIdentifier: "portal", Enabled: true, AllowRememberedBrowser: false}, nil).Once()
 				database.On("SetClientIdentifier", mock.Anything, sameClientTx(attempt1Tx), int64(7), "portal").Return(false, nil).Once()
 				database.On("UpdateClient", mock.Anything, sameClientTx(attempt1Tx), mock.Anything).Return(errors.New("deadlock")).Once()
 
@@ -504,7 +504,8 @@ func TestHandleClientUpdatePut_AllowRememberedBrowser(t *testing.T) {
 				stubClientResponseLoads(database)
 				records := recordLoggedEvents(auditLogger)
 
-				body := `{"clientIdentifier":"portal","enabled":true` + tc.jsonField + `}`
+				body := withExpectedClientSettingsJSON(`{"clientIdentifier":"portal","enabled":true`+tc.jsonField+`}`,
+					&record.Client{ID: 7, ClientIdentifier: "portal", Enabled: true, AllowRememberedBrowser: false})
 				r := httptest.NewRequest(http.MethodPut, "/api/v1/admin/clients/7", strings.NewReader(body))
 				r = setTokenContextWithClaims(r, map[string]interface{}{"sub": grantCaller, "scope": "authserver:manage"})
 				r = withPathValue(r, "id", "7")
@@ -540,7 +541,7 @@ func TestHandleClientUpdatePut_AllowRememberedBrowser(t *testing.T) {
 			database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), targetClientID).Return(console, nil).Once()
 
 			r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58",
-				`{"clientIdentifier":"admin-console-client","enabled":false,"allowRememberedBrowser":false}`,
+				withExpectedClientSettingsJSON(`{"clientIdentifier":"admin-console-client","enabled":false,"allowRememberedBrowser":false}`, console),
 				"authserver:manage")
 			rr := httptest.NewRecorder()
 			HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
@@ -561,7 +562,7 @@ func TestHandleClientUpdatePut_AllowRememberedBrowser(t *testing.T) {
 			records := recordLoggedEvents(auditLogger)
 
 			r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58",
-				`{"clientIdentifier":"`+builtin.AdminConsoleClientIdentifier+`","enabled":true,"allowRememberedBrowser":false}`,
+				withExpectedClientSettingsJSON(`{"clientIdentifier":"`+builtin.AdminConsoleClientIdentifier+`","enabled":true,"allowRememberedBrowser":false}`, console),
 				"authserver:manage-clients")
 			rr := httptest.NewRecorder()
 			HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)

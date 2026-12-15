@@ -44,7 +44,7 @@ test("an invalid identifier is refused, and the form keeps what was typed and th
   await expect(page).toHaveURL(`${list}/new`);
   await expectFieldRefusal(page, "groupIdentifier", /^Invalid identifier format\./);
   await expect(page.locator("#groupIdentifier")).toHaveValue("1abc");
-  await expect(page.locator('input[name="description"]')).toHaveValue("kept");
+  await expect(page.locator('textarea[name="description"]')).toHaveValue("kept");
   await expect(page.locator('input[name="includeInAccessToken"]')).not.toBeChecked();
   await expect(page.locator('input[name="includeInIdToken"]')).not.toBeChecked();
 });
@@ -65,4 +65,29 @@ test("a description with angle brackets is refused", async ({ page }) => {
   await expectFieldRefusal(page, "description", "The description cannot contain the characters < or >.");
   await page.goto(list);
   await expect(rowWithCell(page, identifier)).toHaveCount(0);
+});
+
+test("Enter in the description textarea inserts a line break without submitting, while Enter in the identifier submits", async ({ page }) => {
+  const identifier = uniqueIdentifier("g");
+  await page.goto(`${list}/new`);
+  const description = page.locator('textarea[name="description"]');
+  await page.locator("#groupIdentifier").fill(identifier);
+  await description.click();
+  await page.keyboard.type("Sales");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Support");
+  await expect(page).toHaveURL(`${list}/new`);
+  await expect(description).toHaveValue("Sales\nSupport");
+
+  await page.locator("#groupIdentifier").focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(list);
+
+  const id = await idFromListLink(page, list, identifier);
+  try {
+    await page.goto(`${list}/${id}/settings`);
+    await expect(page.locator('textarea[name="description"]')).toHaveValue("Sales\nSupport");
+  } finally {
+    await deleteGroup(page, id);
+  }
 });

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
@@ -15,6 +16,58 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func expectedSettingsFromClient(c *record.Client) *api.ExpectedClientSettings {
+	return &api.ExpectedClientSettings{
+		ClientIdentifier:         c.ClientIdentifier,
+		Description:              c.Description,
+		WebsiteURL:               c.WebsiteURL,
+		PrivacyPolicyURL:         c.PrivacyPolicyURL,
+		TermsOfServiceURL:        c.TermsOfServiceURL,
+		DisplayName:              c.DisplayName,
+		Enabled:                  c.Enabled,
+		ConsentRequired:          c.ConsentRequired,
+		RememberConsent:          c.RememberConsent,
+		ShowLogo:                 c.ShowLogo,
+		ShowDisplayName:          c.ShowDisplayName,
+		ShowDescription:          c.ShowDescription,
+		ShowWebsiteURL:           c.ShowWebsiteURL,
+		DefaultACRLevel:          string(c.DefaultACRLevel),
+		AllowRememberedBrowser:   c.AllowRememberedBrowser,
+		IsPublic:                 c.IsPublic,
+		AuthorizationCodeEnabled: c.AuthorizationCodeEnabled,
+	}
+}
+
+func expectedSettingsFromClientByID(t *testing.T, clientID int64) *api.ExpectedClientSettings {
+	t.Helper()
+	stored, err := database.GetClientByID(context.Background(), nil, clientID)
+	require.NoError(t, err)
+	require.NotNil(t, stored)
+	return expectedSettingsFromClient(stored)
+}
+
+func expectedSettingsFromClientResponse(c api.ClientResponse) *api.ExpectedClientSettings {
+	return &api.ExpectedClientSettings{
+		ClientIdentifier:         c.ClientIdentifier,
+		Description:              c.Description,
+		WebsiteURL:               c.WebsiteURL,
+		PrivacyPolicyURL:         c.PrivacyPolicyURL,
+		TermsOfServiceURL:        c.TermsOfServiceURL,
+		DisplayName:              c.DisplayName,
+		Enabled:                  c.Enabled,
+		ConsentRequired:          c.ConsentRequired,
+		RememberConsent:          c.RememberConsent,
+		ShowLogo:                 c.ShowLogo,
+		ShowDisplayName:          c.ShowDisplayName,
+		ShowDescription:          c.ShowDescription,
+		ShowWebsiteURL:           c.ShowWebsiteURL,
+		DefaultACRLevel:          c.DefaultACRLevel,
+		AllowRememberedBrowser:   c.AllowRememberedBrowser,
+		IsPublic:                 c.IsPublic,
+		AuthorizationCodeEnabled: c.AuthorizationCodeEnabled,
+	}
+}
 
 // TestAPIClientUpdatePut_Success verifies a successful update including ACR change when auth code is enabled
 func TestAPIClientUpdatePut_Success(t *testing.T) {
@@ -31,6 +84,7 @@ func TestAPIClientUpdatePut_Success(t *testing.T) {
 		Enabled:          !client.Enabled,
 		ConsentRequired:  !client.ConsentRequired,
 		DefaultACRLevel:  "urn:goiabada:level1",
+		ExpectedSettings: expectedSettingsFromClient(client),
 	}
 
 	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10)
@@ -76,9 +130,9 @@ func TestAPIClientUpdatePut_ValidationErrors(t *testing.T) {
 		expectedStatus int
 		expectedMsg    string
 	}{
-		{"empty identifier", api.UpdateClientSettingsRequest{ClientIdentifier: "", Description: "desc"}, http.StatusBadRequest, "Client identifier is required"},
-		{"desc too long", api.UpdateClientSettingsRequest{ClientIdentifier: client.ClientIdentifier, Description: strings.Repeat("a", 101)}, http.StatusBadRequest, "maximum length of 100 characters"},
-		{"invalid identifier format", api.UpdateClientSettingsRequest{ClientIdentifier: "invalid id", Description: "x"}, http.StatusBadRequest, "Invalid identifier format"},
+		{"empty identifier", api.UpdateClientSettingsRequest{ClientIdentifier: "", Description: "desc", ExpectedSettings: expectedSettingsFromClient(client)}, http.StatusBadRequest, "Client identifier is required"},
+		{"desc too long", api.UpdateClientSettingsRequest{ClientIdentifier: client.ClientIdentifier, Description: strings.Repeat("a", 101), ExpectedSettings: expectedSettingsFromClient(client)}, http.StatusBadRequest, "maximum length of 100 characters"},
+		{"invalid identifier format", api.UpdateClientSettingsRequest{ClientIdentifier: "invalid id", Description: "x", ExpectedSettings: expectedSettingsFromClient(client)}, http.StatusBadRequest, "Invalid identifier format"},
 	}
 
 	for _, tc := range cases {
@@ -105,7 +159,7 @@ func TestAPIClientUpdatePut_DuplicateIdentifier(t *testing.T) {
 	defer func() { _ = database.DeleteClient(context.Background(), nil, b.ID) }()
 
 	// Try to update B to use A's identifier
-	updateReq := api.UpdateClientSettingsRequest{ClientIdentifier: a.ClientIdentifier, Description: "upd"}
+	updateReq := api.UpdateClientSettingsRequest{ClientIdentifier: a.ClientIdentifier, Description: "upd", ExpectedSettings: expectedSettingsFromClient(b)}
 	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(b.ID, 10)
 	resp := makeAPIRequest(t, "PUT", url, accessToken, updateReq)
 	defer func() { _ = resp.Body.Close() }()
@@ -128,6 +182,7 @@ func TestAPIClientUpdatePut_SameIdentifierAllowed(t *testing.T) {
 		Description:      "Updated",
 		Enabled:          client.Enabled,
 		ConsentRequired:  client.ConsentRequired,
+		ExpectedSettings: expectedSettingsFromClient(client),
 	}
 	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10)
 	resp := makeAPIRequest(t, "PUT", url, accessToken, updateReq)
@@ -146,7 +201,7 @@ func TestAPIClientUpdatePut_OntoAResourceIdentifier(t *testing.T) {
 	existing := createTestResource(t, "resource-held-"+strings.ToLower(fake.LetterN(8)), "Holds the identifier")
 	defer func() { _ = database.DeleteResource(context.Background(), nil, existing.ID) }()
 
-	updateReq := api.UpdateClientSettingsRequest{ClientIdentifier: existing.ResourceIdentifier, Description: "upd"}
+	updateReq := api.UpdateClientSettingsRequest{ClientIdentifier: existing.ResourceIdentifier, Description: "upd", ExpectedSettings: expectedSettingsFromClient(client)}
 	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10)
 	resp := makeAPIRequest(t, "PUT", url, accessToken, updateReq)
 	defer func() { _ = resp.Body.Close() }()
@@ -173,6 +228,7 @@ func TestAPIClientUpdatePut_UnchangedIdentifierNamingAResource(t *testing.T) {
 		Description:      "Still editable",
 		Enabled:          client.Enabled,
 		ConsentRequired:  client.ConsentRequired,
+		ExpectedSettings: expectedSettingsFromClient(client),
 	}
 	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10)
 	resp := makeAPIRequest(t, "PUT", url, accessToken, updateReq)
@@ -185,7 +241,11 @@ func TestAPIClientUpdatePut_NotFoundAndInvalidID(t *testing.T) {
 
 	// Not found
 	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/99999"
-	resp := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateClientSettingsRequest{ClientIdentifier: "valid-ident", Description: "x"})
+	resp := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateClientSettingsRequest{
+		ClientIdentifier: "valid-ident",
+		Description:      "x",
+		ExpectedSettings: &api.ExpectedClientSettings{ClientIdentifier: "valid-ident"},
+	})
 	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
 	var nf map[string]interface{}
@@ -266,6 +326,7 @@ func TestAPIClientUpdatePut_ACRRuleEnforcement(t *testing.T) {
 		Enabled:          client.Enabled,
 		ConsentRequired:  client.ConsentRequired,
 		DefaultACRLevel:  "urn:goiabada:level2_mandatory",
+		ExpectedSettings: expectedSettingsFromClient(client),
 	}
 	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10)
 	resp := makeAPIRequest(t, "PUT", url, accessToken, updateReq)
@@ -289,6 +350,7 @@ func TestAPIClientUpdatePut_WhitespaceHandling(t *testing.T) {
 	badReq := api.UpdateClientSettingsRequest{
 		ClientIdentifier: "  " + client.ClientIdentifier + "  ",
 		Description:      "  Spaced desc  ",
+		ExpectedSettings: expectedSettingsFromClient(client),
 	}
 	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10)
 	resp := makeAPIRequest(t, "PUT", url, accessToken, badReq)
@@ -305,6 +367,7 @@ func TestAPIClientUpdatePut_WhitespaceHandling(t *testing.T) {
 	goodReq := api.UpdateClientSettingsRequest{
 		ClientIdentifier: client.ClientIdentifier,
 		Description:      "  Spaced desc  ",
+		ExpectedSettings: expectedSettingsFromClient(client),
 	}
 	resp2 := makeAPIRequest(t, "PUT", url, accessToken, goodReq)
 	defer func() { _ = resp2.Body.Close() }()
@@ -340,7 +403,12 @@ func TestAPIClientUpdatePut_SystemLevelClientAllowed(t *testing.T) {
 
 	// Update with same identifier (should succeed)
 	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(sysID, 10)
-	reqBody := api.UpdateClientSettingsRequest{ClientIdentifier: "admin-console-client", Description: "Updated description", Enabled: true}
+	reqBody := api.UpdateClientSettingsRequest{
+		ClientIdentifier: "admin-console-client",
+		Description:      "Updated description",
+		Enabled:          true,
+		ExpectedSettings: expectedSettingsFromClientByID(t, sysID),
+	}
 	resp2 := makeAPIRequest(t, "PUT", url, accessToken, reqBody)
 	defer func() { _ = resp2.Body.Close() }()
 	assert.Equal(t, http.StatusOK, resp2.StatusCode)
@@ -389,7 +457,11 @@ func TestAPIClientUpdatePut_SystemLevelClientIdentifierChangeBlocked(t *testing.
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			url := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(sysID, 10)
-			reqBody := api.UpdateClientSettingsRequest{ClientIdentifier: tc.newIdentifier, Description: "test"}
+			reqBody := api.UpdateClientSettingsRequest{
+				ClientIdentifier: tc.newIdentifier,
+				Description:      "test",
+				ExpectedSettings: expectedSettingsFromClientByID(t, sysID),
+			}
 			resp2 := makeAPIRequest(t, "PUT", url, accessToken, reqBody)
 			defer func() { _ = resp2.Body.Close() }()
 			assert.Equal(t, http.StatusBadRequest, resp2.StatusCode)
@@ -433,7 +505,11 @@ func TestAPIClientUpdatePut_SelfRegisteredClientIdentifierChangeBlocked(t *testi
 			defer func() { _ = database.DeleteClient(context.Background(), nil, client.ID) }()
 
 			url := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10)
-			reqBody := api.UpdateClientSettingsRequest{ClientIdentifier: tc.newIdentifier, Description: "renamed"}
+			reqBody := api.UpdateClientSettingsRequest{
+				ClientIdentifier: tc.newIdentifier,
+				Description:      "renamed",
+				ExpectedSettings: expectedSettingsFromClient(client),
+			}
 			resp := makeAPIRequest(t, "PUT", url, accessToken, reqBody)
 			defer func() { _ = resp.Body.Close() }()
 			assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
@@ -487,6 +563,7 @@ func TestAPIClientUpdatePut_SelfRegisteredClientRemainsEditable(t *testing.T) {
 		ShowDisplayName:  true,
 		Enabled:          true,
 		ConsentRequired:  false,
+		ExpectedSettings: expectedSettingsFromClient(client),
 	}
 	resp := makeAPIRequest(t, "PUT", url, accessToken, reqBody)
 	defer func() { _ = resp.Body.Close() }()
@@ -529,6 +606,7 @@ func TestAPIClientUpdatePut_WebsiteURLValidation(t *testing.T) {
 				WebsiteURL:       tc.websiteURL,
 				Enabled:          client.Enabled,
 				ConsentRequired:  client.ConsentRequired,
+				ExpectedSettings: expectedSettingsFromClientByID(t, client.ID),
 			}
 			resp := makeAPIRequest(t, "PUT", apiURL, accessToken, req)
 			defer func() { _ = resp.Body.Close() }()
@@ -562,7 +640,12 @@ func TestAPIClientUpdatePut_InvalidDefaultACRLevelValue(t *testing.T) {
 	defer func() { _ = database.DeleteClient(context.Background(), nil, client.ID) }()
 
 	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10)
-	reqBody := api.UpdateClientSettingsRequest{ClientIdentifier: client.ClientIdentifier, Description: client.Description, DefaultACRLevel: "invalid-acr"}
+	reqBody := api.UpdateClientSettingsRequest{
+		ClientIdentifier: client.ClientIdentifier,
+		Description:      client.Description,
+		DefaultACRLevel:  "invalid-acr",
+		ExpectedSettings: expectedSettingsFromClient(client),
+	}
 	resp := makeAPIRequest(t, "PUT", url, accessToken, reqBody)
 	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
@@ -628,11 +711,13 @@ func TestAPIClientUpdatePut_AngleBracketsRejected(t *testing.T) {
 			ClientIdentifier: client.ClientIdentifier,
 			Description:      "<b>bold</b>",
 			DefaultACRLevel:  "urn:goiabada:level1",
+			ExpectedSettings: expectedSettingsFromClient(client),
 		}, "validator.description.angle_brackets"},
 		{"display name", api.UpdateClientSettingsRequest{
 			ClientIdentifier: client.ClientIdentifier,
 			DisplayName:      "Acme <the third>",
 			DefaultACRLevel:  "urn:goiabada:level1",
+			ExpectedSettings: expectedSettingsFromClient(client),
 		}, "validator.display_name.angle_brackets"},
 	}
 
@@ -667,6 +752,7 @@ func TestAPIClientUpdatePut_AmpersandsAndQuotesStoredVerbatim(t *testing.T) {
 		Description:      `R&D "phase 2"`,
 		DisplayName:      `Tom & Jerry`,
 		DefaultACRLevel:  "urn:goiabada:level1",
+		ExpectedSettings: expectedSettingsFromClient(client),
 	}
 
 	endpoint := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10)
@@ -709,6 +795,7 @@ func TestAPIClientUpdatePut_SelfRegisteredClientCanEnableAllowRememberedBrowser(
 		"enabled":                true,
 		"consentRequired":        true,
 		"allowRememberedBrowser": true,
+		"expectedSettings":       expectedSettingsFromClient(client),
 	})
 	defer func() { _ = putResp.Body.Close() }()
 	require.Equal(t, http.StatusOK, putResp.StatusCode)
@@ -736,6 +823,7 @@ func TestAPIClientUpdatePut_SelfRegisteredClientCanEnableAllowRememberedBrowser(
 		"description":      "Edited without allowRememberedBrowser",
 		"enabled":          true,
 		"consentRequired":  true,
+		"expectedSettings": expectedSettingsFromClientByID(t, client.ID),
 	})
 	defer func() { _ = omitResp.Body.Close() }()
 	require.Equal(t, http.StatusOK, omitResp.StatusCode)
@@ -825,4 +913,337 @@ func TestAPIClientGet_SavedChoiceAndGlobalRememberBrowserSwitch(t *testing.T) {
 	clientAllow, globalEnabled = readDetail(t)
 	assert.True(t, clientAllow, "re-enabling global switch must keep the client's saved allowance")
 	assert.True(t, globalEnabled, "globalSettings.rememberBrowserEnabled must reflect re-enabled global switch")
+}
+
+func TestAPIClientUpdatePut_MissingExpectedSettingsAndConcurrentConflictFlow(t *testing.T) {
+	requireDatabaseAuditLogs(t)
+	accessToken, _ := createAdminClientWithToken(t)
+
+	client := createTestClientUnique(t, true)
+	client.Description = "Sales\nSupport"
+	client.DisplayName = "Initial App"
+	client.WebsiteURL = "https://initial.example"
+	client.Enabled = true
+	client.ConsentRequired = false
+	client.ShowLogo = true
+	client.ShowDisplayName = true
+	client.ShowDescription = false
+	client.ShowWebsiteURL = true
+	require.NoError(t, database.UpdateClient(context.Background(), nil, client))
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, client.ID) })
+
+	clientPath := "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10)
+	clientURL := appConfig.AuthServer.BaseURL + clientPath
+
+	// 1. Legacy caller omitting expectedSettings is refused 400 VALIDATION_ERROR naming /expectedSettings.
+	legacyResp, legacyReqID := sendAdmin(t, accessToken, http.MethodPut, clientPath, map[string]any{
+		"clientIdentifier": client.ClientIdentifier,
+		"description":      "Legacy overwrite",
+		"enabled":          true,
+		"consentRequired":  true,
+	})
+	defer func() { _ = legacyResp.Body.Close() }()
+	require.Equal(t, http.StatusBadRequest, legacyResp.StatusCode)
+	var legacyErr api.ErrorResponse
+	require.NoError(t, json.NewDecoder(legacyResp.Body).Decode(&legacyErr))
+	assert.Equal(t, "VALIDATION_ERROR", legacyErr.ErrorCode)
+	assert.Equal(t, "/expectedSettings", legacyErr.ErrorField)
+	assert.Empty(t, auditRows(t, accessToken, audit.EventUpdatedClientSettings, legacyReqID))
+
+	// 2. Both editors read the same baseline via GET.
+	readBaseline := func() *api.ExpectedClientSettings {
+		getResp := makeAPIRequest(t, http.MethodGet, clientURL, accessToken, nil)
+		defer func() { _ = getResp.Body.Close() }()
+		require.Equal(t, http.StatusOK, getResp.StatusCode)
+		var got api.GetClientResponse
+		require.NoError(t, json.NewDecoder(getResp.Body).Decode(&got))
+		return expectedSettingsFromClientResponse(got.Client)
+	}
+	baseline := readBaseline()
+
+	// 3. Editor A updates only the description line ending (LF -> CRLF).
+	aResp := makeAPIRequest(t, http.MethodPut, clientURL, accessToken, api.UpdateClientSettingsRequest{
+		ClientIdentifier:  baseline.ClientIdentifier,
+		Description:       "Sales\r\nSupport",
+		WebsiteURL:        baseline.WebsiteURL,
+		PrivacyPolicyURL:  baseline.PrivacyPolicyURL,
+		TermsOfServiceURL: baseline.TermsOfServiceURL,
+		DisplayName:       baseline.DisplayName,
+		Enabled:           baseline.Enabled,
+		ConsentRequired:   baseline.ConsentRequired,
+		ShowLogo:          baseline.ShowLogo,
+		ShowDisplayName:   baseline.ShowDisplayName,
+		ShowDescription:   baseline.ShowDescription,
+		ShowWebsiteURL:    baseline.ShowWebsiteURL,
+		DefaultACRLevel:   baseline.DefaultACRLevel,
+		ExpectedSettings:  baseline,
+	})
+	defer func() { _ = aResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, aResp.StatusCode)
+
+	afterA, err := database.GetClientByID(context.Background(), nil, client.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "Sales\r\nSupport", afterA.Description)
+
+	// 4. Editor B submits a stale rename + consent edit against the old LF baseline: 409 CONCURRENT_UPDATE.
+	// Neither the settings write nor grant revocation may happen, and no current values may leak.
+	bStaleResp, bStaleReqID := sendAdmin(t, accessToken, http.MethodPut, clientPath, api.UpdateClientSettingsRequest{
+		ClientIdentifier:  baseline.ClientIdentifier + "-stale-rename",
+		Description:       baseline.Description,
+		WebsiteURL:        baseline.WebsiteURL,
+		PrivacyPolicyURL:  baseline.PrivacyPolicyURL,
+		TermsOfServiceURL: baseline.TermsOfServiceURL,
+		DisplayName:       baseline.DisplayName,
+		Enabled:           baseline.Enabled,
+		ConsentRequired:   true,
+		ShowLogo:          baseline.ShowLogo,
+		ShowDisplayName:   baseline.ShowDisplayName,
+		ShowDescription:   baseline.ShowDescription,
+		ShowWebsiteURL:    baseline.ShowWebsiteURL,
+		DefaultACRLevel:   baseline.DefaultACRLevel,
+		ExpectedSettings:  baseline,
+	})
+	defer func() { _ = bStaleResp.Body.Close() }()
+	require.Equal(t, http.StatusConflict, bStaleResp.StatusCode)
+	var staleErr api.ErrorResponse
+	require.NoError(t, json.NewDecoder(bStaleResp.Body).Decode(&staleErr))
+	assert.Equal(t, "CONCURRENT_UPDATE", staleErr.ErrorCode)
+	assert.Contains(t, staleErr.ErrorDescription, "This client's settings changed")
+	assert.NotContains(t, staleErr.ErrorDescription, "Sales")
+	assert.NotContains(t, staleErr.ErrorDescription, "Initial App")
+	assert.Empty(t, auditRows(t, accessToken, audit.EventUpdatedClientSettings, bStaleReqID))
+	assert.Empty(t, auditRows(t, accessToken, audit.EventRevokedClientGrants, bStaleReqID))
+
+	afterBStale, err := database.GetClientByID(context.Background(), nil, client.ID)
+	require.NoError(t, err)
+	assert.Equal(t, afterA.ClientIdentifier, afterBStale.ClientIdentifier)
+	assert.Equal(t, afterA.Description, afterBStale.Description)
+	assert.Equal(t, afterA.ConsentRequired, afterBStale.ConsentRequired)
+	assert.Equal(t, afterA.UpdatedAt, afterBStale.UpdatedAt)
+
+	// 5. Editor B rereads, reviews, and applies the consent toggle keeping CRLF verbatim.
+	freshBaseline := readBaseline()
+	assert.Equal(t, "Sales\r\nSupport", freshBaseline.Description)
+	bRetryResp := makeAPIRequest(t, http.MethodPut, clientURL, accessToken, api.UpdateClientSettingsRequest{
+		ClientIdentifier:  freshBaseline.ClientIdentifier,
+		Description:       freshBaseline.Description,
+		WebsiteURL:        freshBaseline.WebsiteURL,
+		PrivacyPolicyURL:  freshBaseline.PrivacyPolicyURL,
+		TermsOfServiceURL: freshBaseline.TermsOfServiceURL,
+		DisplayName:       freshBaseline.DisplayName,
+		Enabled:           freshBaseline.Enabled,
+		ConsentRequired:   true,
+		ShowLogo:          freshBaseline.ShowLogo,
+		ShowDisplayName:   freshBaseline.ShowDisplayName,
+		ShowDescription:   freshBaseline.ShowDescription,
+		ShowWebsiteURL:    freshBaseline.ShowWebsiteURL,
+		DefaultACRLevel:   freshBaseline.DefaultACRLevel,
+		ExpectedSettings:  freshBaseline,
+	})
+	defer func() { _ = bRetryResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, bRetryResp.StatusCode)
+
+	// 6. Stale non-description field (consentRequired=false) is refused 409 CONCURRENT_UPDATE.
+	nonDescStaleResp := makeAPIRequest(t, http.MethodPut, clientURL, accessToken, api.UpdateClientSettingsRequest{
+		ClientIdentifier:  freshBaseline.ClientIdentifier,
+		Description:       freshBaseline.Description,
+		WebsiteURL:        "https://changed.example",
+		PrivacyPolicyURL:  freshBaseline.PrivacyPolicyURL,
+		TermsOfServiceURL: freshBaseline.TermsOfServiceURL,
+		DisplayName:       freshBaseline.DisplayName,
+		Enabled:           freshBaseline.Enabled,
+		ConsentRequired:   freshBaseline.ConsentRequired,
+		ShowLogo:          freshBaseline.ShowLogo,
+		ShowDisplayName:   freshBaseline.ShowDisplayName,
+		ShowDescription:   freshBaseline.ShowDescription,
+		ShowWebsiteURL:    freshBaseline.ShowWebsiteURL,
+		DefaultACRLevel:   freshBaseline.DefaultACRLevel,
+		ExpectedSettings:  freshBaseline,
+	})
+	defer func() { _ = nonDescStaleResp.Body.Close() }()
+	require.Equal(t, http.StatusConflict, nonDescStaleResp.StatusCode)
+
+	// 7. A concurrent oauth2-flows save disables authorizationCodeEnabled.
+	beforeFlows := readBaseline()
+	flowsResp := makeAPIRequest(t, http.MethodPut, clientURL+"/oauth2-flows", accessToken, api.UpdateClientOAuth2FlowsRequest{
+		AuthorizationCodeEnabled: false,
+	})
+	defer func() { _ = flowsResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, flowsResp.StatusCode)
+
+	// 7a. Submitting defaultAcrLevel against authorizationCodeEnabled=false keeps its 400 precedence over 409.
+	acrResp := makeAPIRequest(t, http.MethodPut, clientURL, accessToken, api.UpdateClientSettingsRequest{
+		ClientIdentifier:  beforeFlows.ClientIdentifier,
+		Description:       beforeFlows.Description,
+		WebsiteURL:        beforeFlows.WebsiteURL,
+		PrivacyPolicyURL:  beforeFlows.PrivacyPolicyURL,
+		TermsOfServiceURL: beforeFlows.TermsOfServiceURL,
+		DisplayName:       beforeFlows.DisplayName,
+		Enabled:           beforeFlows.Enabled,
+		ConsentRequired:   beforeFlows.ConsentRequired,
+		ShowLogo:          beforeFlows.ShowLogo,
+		ShowDisplayName:   beforeFlows.ShowDisplayName,
+		ShowDescription:   beforeFlows.ShowDescription,
+		ShowWebsiteURL:    beforeFlows.ShowWebsiteURL,
+		DefaultACRLevel:   "urn:goiabada:level1",
+		ExpectedSettings:  beforeFlows,
+	})
+	defer func() { _ = acrResp.Body.Close() }()
+	require.Equal(t, http.StatusBadRequest, acrResp.StatusCode)
+	var acrErr api.ErrorResponse
+	require.NoError(t, json.NewDecoder(acrResp.Body).Decode(&acrErr))
+	assert.Equal(t, "handler.client.default_acr_not_applicable", acrErr.ErrorCode)
+
+	// 7b. Omitting defaultAcrLevel with stale authorizationCodeEnabled=true is refused 409 CONCURRENT_UPDATE.
+	modeStaleResp := makeAPIRequest(t, http.MethodPut, clientURL, accessToken, api.UpdateClientSettingsRequest{
+		ClientIdentifier:  beforeFlows.ClientIdentifier,
+		Description:       "Edited after flow flip",
+		WebsiteURL:        beforeFlows.WebsiteURL,
+		PrivacyPolicyURL:  beforeFlows.PrivacyPolicyURL,
+		TermsOfServiceURL: beforeFlows.TermsOfServiceURL,
+		DisplayName:       beforeFlows.DisplayName,
+		Enabled:           beforeFlows.Enabled,
+		ConsentRequired:   beforeFlows.ConsentRequired,
+		ShowLogo:          beforeFlows.ShowLogo,
+		ShowDisplayName:   beforeFlows.ShowDisplayName,
+		ShowDescription:   beforeFlows.ShowDescription,
+		ShowWebsiteURL:    beforeFlows.ShowWebsiteURL,
+		ExpectedSettings:  beforeFlows,
+	})
+	defer func() { _ = modeStaleResp.Body.Close() }()
+	require.Equal(t, http.StatusConflict, modeStaleResp.StatusCode)
+
+	// 8. Independent non-compared section update (/tokens) does not invalidate expectedSettings.
+	afterFlows := readBaseline()
+	assert.False(t, afterFlows.AuthorizationCodeEnabled)
+	tokensResp := makeAPIRequest(t, http.MethodPut, clientURL+"/tokens", accessToken, api.UpdateClientTokensRequest{
+		TokenExpirationInSeconds:                1800,
+		RefreshTokenOfflineIdleTimeoutInSeconds: 1000,
+		RefreshTokenOfflineMaxLifetimeInSeconds: 2000,
+		IncludeOpenIDConnectClaimsInAccessToken: "default",
+		IncludeOpenIDConnectClaimsInIDToken:     "default",
+	})
+	defer func() { _ = tokensResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, tokensResp.StatusCode)
+
+	finalResp := makeAPIRequest(t, http.MethodPut, clientURL, accessToken, api.UpdateClientSettingsRequest{
+		ClientIdentifier:  afterFlows.ClientIdentifier,
+		Description:       afterFlows.Description,
+		WebsiteURL:        "https://final.example",
+		PrivacyPolicyURL:  afterFlows.PrivacyPolicyURL,
+		TermsOfServiceURL: afterFlows.TermsOfServiceURL,
+		DisplayName:       afterFlows.DisplayName,
+		Enabled:           afterFlows.Enabled,
+		ConsentRequired:   afterFlows.ConsentRequired,
+		ShowLogo:          afterFlows.ShowLogo,
+		ShowDisplayName:   afterFlows.ShowDisplayName,
+		ShowDescription:   afterFlows.ShowDescription,
+		ShowWebsiteURL:    afterFlows.ShowWebsiteURL,
+		ExpectedSettings:  afterFlows,
+	})
+	defer func() { _ = finalResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, finalResp.StatusCode)
+
+	finalStored, err := database.GetClientByID(context.Background(), nil, client.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "https://final.example", finalStored.WebsiteURL)
+	assert.Equal(t, 1800, finalStored.TokenExpirationInSeconds)
+	assert.Equal(t, "Sales\r\nSupport", finalStored.Description)
+	assert.True(t, finalStored.ConsentRequired)
+}
+
+func TestAPIClientUpdatePut_PreservesUnchangedMultilineDisplayNameAndAppliesEdits(t *testing.T) {
+	accessToken, _ := createAdminClientWithToken(t)
+
+	client := createTestClientUnique(t, true)
+	defer func() { _ = database.DeleteClient(context.Background(), nil, client.ID) }()
+
+	client.DisplayName = "\n  Acme\r\nPortal\rApp  \n"
+	client.Description = "Initial description"
+	require.NoError(t, database.UpdateClient(context.Background(), nil, client))
+
+	clientURL := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10)
+	readBaseline := func() *api.ExpectedClientSettings {
+		resp := makeAPIRequest(t, http.MethodGet, clientURL, accessToken, nil)
+		defer func() { _ = resp.Body.Close() }()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		var env api.GetClientResponse
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&env))
+		return &api.ExpectedClientSettings{
+			ClientIdentifier:         env.Client.ClientIdentifier,
+			Description:              env.Client.Description,
+			WebsiteURL:               env.Client.WebsiteURL,
+			PrivacyPolicyURL:         env.Client.PrivacyPolicyURL,
+			TermsOfServiceURL:        env.Client.TermsOfServiceURL,
+			DisplayName:              env.Client.DisplayName,
+			Enabled:                  env.Client.Enabled,
+			ConsentRequired:          env.Client.ConsentRequired,
+			RememberConsent:          env.Client.RememberConsent,
+			ShowLogo:                 env.Client.ShowLogo,
+			ShowDisplayName:          env.Client.ShowDisplayName,
+			ShowDescription:          env.Client.ShowDescription,
+			ShowWebsiteURL:           env.Client.ShowWebsiteURL,
+			DefaultACRLevel:          env.Client.DefaultACRLevel,
+			AllowRememberedBrowser:   env.Client.AllowRememberedBrowser,
+			IsPublic:                 env.Client.IsPublic,
+			AuthorizationCodeEnabled: env.Client.AuthorizationCodeEnabled,
+		}
+	}
+
+	// 1. Unchanged multiline display name with mixed endings and outer blank lines survives a description-only save verbatim.
+	baseline := readBaseline()
+	require.Equal(t, "\n  Acme\r\nPortal\rApp  \n", baseline.DisplayName)
+	resp := makeAPIRequest(t, http.MethodPut, clientURL, accessToken, api.UpdateClientSettingsRequest{
+		ClientIdentifier:  baseline.ClientIdentifier,
+		Description:       "Updated description",
+		WebsiteURL:        baseline.WebsiteURL,
+		PrivacyPolicyURL:  baseline.PrivacyPolicyURL,
+		TermsOfServiceURL: baseline.TermsOfServiceURL,
+		DisplayName:       baseline.DisplayName,
+		Enabled:           baseline.Enabled,
+		ConsentRequired:   baseline.ConsentRequired,
+		ShowLogo:          baseline.ShowLogo,
+		ShowDisplayName:   baseline.ShowDisplayName,
+		ShowDescription:   baseline.ShowDescription,
+		ShowWebsiteURL:    baseline.ShowWebsiteURL,
+		DefaultACRLevel:   baseline.DefaultACRLevel,
+		ExpectedSettings:  baseline,
+	})
+	defer func() { _ = resp.Body.Close() }()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	stored, err := database.GetClientByID(context.Background(), nil, client.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "\n  Acme\r\nPortal\rApp  \n", stored.DisplayName)
+	assert.Equal(t, "Updated description", stored.Description)
+
+	// 2. Explicit join and explicit clear trim/persist as deliberate edits.
+	baseline = readBaseline()
+	joinResp := makeAPIRequest(t, http.MethodPut, clientURL, accessToken, api.UpdateClientSettingsRequest{
+		ClientIdentifier: baseline.ClientIdentifier,
+		Description:      baseline.Description,
+		DisplayName:      "  Acme Portal App  ",
+		Enabled:          baseline.Enabled,
+		DefaultACRLevel:  baseline.DefaultACRLevel,
+		ExpectedSettings: baseline,
+	})
+	defer func() { _ = joinResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, joinResp.StatusCode)
+	stored, err = database.GetClientByID(context.Background(), nil, client.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "Acme Portal App", stored.DisplayName)
+
+	baseline = readBaseline()
+	clearResp := makeAPIRequest(t, http.MethodPut, clientURL, accessToken, api.UpdateClientSettingsRequest{
+		ClientIdentifier: baseline.ClientIdentifier,
+		Description:      baseline.Description,
+		DisplayName:      "",
+		Enabled:          baseline.Enabled,
+		DefaultACRLevel:  baseline.DefaultACRLevel,
+		ExpectedSettings: baseline,
+	})
+	defer func() { _ = clearResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, clearResp.StatusCode)
+	stored, err = database.GetClientByID(context.Background(), nil, client.ID)
+	require.NoError(t, err)
+	assert.Empty(t, stored.DisplayName)
 }

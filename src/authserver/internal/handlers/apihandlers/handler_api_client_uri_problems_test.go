@@ -352,7 +352,7 @@ func TestHandleClientUpdates_ReturnURIProblemsInCallerLanguage(t *testing.T) {
 		[]record.PostLogoutRedirectURI{{ID: 2, ClientID: 7, URI: "https://app.example/bye"}},
 	)
 
-	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/clients/7", strings.NewReader(`{"clientIdentifier":"web-app"}`))
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/admin/clients/7", strings.NewReader(withExpectedClientSettingsJSON(`{"clientIdentifier":"web-app"}`, stored)))
 	req = req.WithContext(reqctx.WithSettings(context.Background(), &record.Settings{}))
 	req = setTokenContextWithClaims(req, map[string]interface{}{"scope": "authserver:manage"})
 	req = inRequestLanguage(withPathValue(req, "id", "7"), "pt-BR")

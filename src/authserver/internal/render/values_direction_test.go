@@ -335,3 +335,173 @@ func TestRender_ALogosAltIsolatesTheAppsName(t *testing.T) {
 		})
 	}
 }
+
+// A client's display name keeps compact presentation on sign-in and consent screens even when
+// stored with line breaks through the API (#1202 decision 10).
+func TestRender_ClientDisplayNameKeepsCompactPresentationOnSignInAndConsent(t *testing.T) {
+	en := func(ctx context.Context) context.Context { return i18n.WithLocale(ctx, true, "en") }
+
+	signIn := drawValuesPage(t, en, "Acme Portal", "/layouts/auth_layout.html", "/auth_pwd.html", map[string]interface{}{
+		"layoutShowClientSection": true,
+		"layoutClientName":        "Acme\r\nPortal",
+		"email":                   accountAddress,
+	}, nil)
+	assert.Contains(t, signIn, "<p class=\"auth-client-name\"><bdi>Acme\r\nPortal</bdi></p>")
+	assert.NotContains(t, signIn, "whitespace-pre-line")
+
+	consent := drawValuesPage(t, en, "Acme Portal", "/layouts/auth_layout.html", "/consent.html", map[string]interface{}{
+		"showClientSection": true,
+		"clientName":        "Acme\r\nPortal",
+	}, nil)
+	assert.Contains(t, consent, "<p class=\"auth-client-name\"><bdi>Acme\r\nPortal</bdi></p>")
+	assert.NotContains(t, consent, "whitespace-pre-line")
+}
+
+// Client descriptions preserve stored line breaks (LF, CRLF, lone CR and blank lines) in full on
+// the sign-in layout and consent screen when visible, with whitespace-pre-line scoped to the
+// isolated <bdi> alone, while client names stay compact, hidden/empty descriptions are omitted and
+// unverified self-registered client warnings stay intact (#1202 decisions 3, 8 and 10).
+func TestRender_ClientDescriptionPreservesLineBreaksOnSignInAndConsent(t *testing.T) {
+	const multilineDesc = "Line 1\n\nLine 2\r\nLine 3\r<ops>"
+	const expectedHTMLText = "Line 1\n\nLine 2\r\nLine 3\r&lt;ops&gt;"
+	const rtlDesc = "فريق العمليات\n\nالدعم\r\nالمبيعات\rالتدقيق"
+
+	assertMultilineDescription := func(t *testing.T, rendered, wantName, wantDesc string) {
+		t.Helper()
+		doc, err := goquery.NewDocumentFromReader(strings.NewReader(rendered))
+		require.NoError(t, err)
+
+		nameEl := doc.Find("p.auth-client-name")
+		require.Equal(t, 1, nameEl.Length())
+		assert.False(t, nameEl.HasClass("whitespace-pre-line"), "client name container stays compact")
+		nameBDI := nameEl.ChildrenFiltered("bdi")
+		require.Equal(t, 1, nameBDI.Length())
+		assert.False(t, nameBDI.HasClass("whitespace-pre-line"), "client name <bdi> stays compact")
+		assert.Equal(t, wantName, nameBDI.Text())
+
+		descEl := doc.Find("p.auth-client-description")
+		require.Equal(t, 1, descEl.Length())
+		assert.False(t, descEl.HasClass("whitespace-pre-line"), "whitespace-pre-line belongs on <bdi> alone")
+		descBDI := descEl.ChildrenFiltered("bdi")
+		require.Equal(t, 1, descBDI.Length())
+		assert.True(t, descBDI.HasClass("whitespace-pre-line"), "client description <bdi> preserves line breaks")
+		_, hasDir := descBDI.Attr("dir")
+		assert.False(t, hasDir, "client description <bdi> uses automatic direction")
+		assert.Equal(t, 0, descEl.Find("details").Length(), "public client descriptions stay unbounded")
+		assert.Equal(t, 0, descEl.Find("ops").Length(), "angle brackets must be escaped")
+		assert.Equal(t, wantDesc, descBDI.Text())
+	}
+
+	en := func(ctx context.Context) context.Context { return i18n.WithLocale(ctx, true, "en") }
+
+	for _, tc := range []struct {
+		name string
+		page string
+		bind map[string]interface{}
+	}{
+		{
+			name: "sign-in password page",
+			page: "/auth_pwd.html",
+			bind: map[string]interface{}{
+				"layoutShowClientSection": true,
+				"layoutClientName":        "Acme\r\nPortal",
+				"layoutClientDescription": multilineDesc,
+				"email":                   accountAddress,
+			},
+		},
+		{
+			name: "sign-in one-time code page",
+			page: "/auth_otp.html",
+			bind: map[string]interface{}{
+				"layoutShowClientSection": true,
+				"layoutClientName":        "Acme\r\nPortal",
+				"layoutClientDescription": multilineDesc,
+			},
+		},
+		{
+			name: "sign-in keep-signed-in page",
+			page: "/auth_keep_signed_in.html",
+			bind: map[string]interface{}{
+				"layoutShowClientSection": true,
+				"layoutClientName":        "Acme\r\nPortal",
+				"layoutClientDescription": multilineDesc,
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := drawValuesPage(t, en, "Acme Portal", "/layouts/auth_layout.html", tc.page, tc.bind, nil)
+			assertMultilineDescription(t, out, "Acme\nPortal", "Line 1\n\nLine 2\nLine 3\n<ops>")
+			assert.Contains(t, out, `<p class="auth-client-description"><bdi class="whitespace-pre-line">`+expectedHTMLText+`</bdi></p>`)
+		})
+	}
+
+	t.Run("sign-in layout omits empty or hidden description", func(t *testing.T) {
+		out := drawValuesPage(t, en, "Acme Portal", "/layouts/auth_layout.html", "/auth_pwd.html", map[string]interface{}{
+			"layoutShowClientSection": true,
+			"layoutClientName":        "Shop App",
+			"layoutClientDescription": "",
+			"email":                   accountAddress,
+		}, nil)
+		assert.NotContains(t, out, "auth-client-description")
+		assert.NotContains(t, out, "whitespace-pre-line")
+	})
+
+	t.Run("consent page shows full multiline description and keeps name compact", func(t *testing.T) {
+		out := drawValuesPage(t, en, "Acme Portal", "/layouts/auth_layout.html", "/consent.html", map[string]interface{}{
+			"showClientSection": true,
+			"clientName":        "Acme\r\nPortal",
+			"clientDescription": multilineDesc,
+			"scopes": []map[string]interface{}{
+				{"Scope": "openid", "Description": "Verify your identity"},
+			},
+		}, nil)
+		assertMultilineDescription(t, out, "Acme\nPortal", "Line 1\n\nLine 2\nLine 3\n<ops>")
+		assert.Contains(t, out, `<p class="auth-client-description"><bdi class="whitespace-pre-line">`+expectedHTMLText+`</bdi></p>`)
+		assert.NotContains(t, out, "notice-caution")
+	})
+
+	t.Run("consent page keeps self-registered unverified name compact with caution warning and no duplicate description", func(t *testing.T) {
+		out := drawValuesPage(t, en, "Acme Portal", "/layouts/auth_layout.html", "/consent.html", map[string]interface{}{
+			"showClientSection":    true,
+			"clientName":           "\n\nSelf\r\nRegistered\rApp\n\n",
+			"clientNameUnverified": true,
+			"clientDescription":    "",
+			"scopes": []map[string]interface{}{
+				{"Scope": "openid", "Description": "Verify your identity"},
+			},
+		}, nil)
+		doc, err := goquery.NewDocumentFromReader(strings.NewReader(out))
+		require.NoError(t, err)
+		nameBDI := doc.Find("p.auth-client-name > bdi")
+		require.Equal(t, 1, nameBDI.Length())
+		assert.False(t, nameBDI.HasClass("whitespace-pre-line"))
+		assert.Equal(t, 0, doc.Find("p.auth-client-description").Length())
+		assert.NotContains(t, out, "whitespace-pre-line")
+		assert.Equal(t, 1, doc.Find(".notice.notice-caution").Length())
+	})
+
+	t.Run("RTL description keeps automatic direction in English and Arabic on sign-in and consent", func(t *testing.T) {
+		for _, lang := range []struct {
+			name   string
+			attach func(context.Context) context.Context
+		}{
+			{"en", en},
+			{"ar", inArabic},
+		} {
+			signIn := drawValuesPage(t, lang.attach, "Acme Portal", "/layouts/auth_layout.html", "/auth_pwd.html", map[string]interface{}{
+				"layoutShowClientSection": true,
+				"layoutClientName":        "Shop App",
+				"layoutClientDescription": rtlDesc,
+				"email":                   accountAddress,
+			}, nil)
+			assertMultilineDescription(t, signIn, "Shop App", "فريق العمليات\n\nالدعم\nالمبيعات\nالتدقيق")
+
+			consent := drawValuesPage(t, lang.attach, "Acme Portal", "/layouts/auth_layout.html", "/consent.html", map[string]interface{}{
+				"showClientSection": true,
+				"clientName":        "Shop App",
+				"clientDescription": rtlDesc,
+			}, nil)
+			assertMultilineDescription(t, consent, "Shop App", "فريق العمليات\n\nالدعم\nالمبيعات\nالتدقيق")
+		}
+	})
+}

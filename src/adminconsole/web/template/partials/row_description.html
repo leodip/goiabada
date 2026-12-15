@@ -1,0 +1,22 @@
+{{define "row_description"}}
+{{- $ctx := index . 0 -}}
+{{- $raw := index . 1 -}}
+{{- $record := "" -}}
+{{- if gt (len .) 2 }}{{- $record = index . 2 -}}{{ end -}}
+{{- $variant := "" -}}
+{{- if gt (len .) 3 }}{{- $variant = index . 3 -}}{{ end -}}
+{{- $desc := SplitRowDescription $raw -}}
+{{- if $raw -}}
+<div class="row-description{{ if eq $variant "secondary" }} row-description-secondary{{ end }}">
+{{- if $desc.HasMore -}}
+  <div class="row-description-preview"><bdi class="whitespace-pre-line" dir="{{ $desc.Dir }}">{{ $desc.Preview }}</bdi></div>
+  <details class="row-description-details">
+    <summary class="row-description-summary"><svg class="row-description-chevron" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M5.22 8.22a.75.75 0 0 1 1.06 0L10 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 9.28a.75.75 0 0 1 0-1.06Z" clip-rule="evenodd"/></svg><span class="row-description-more">{{ T $ctx "js.row_description.show_more" }}</span><span class="row-description-less">{{ T $ctx "js.row_description.show_less" }}</span>{{- if $record }}<span class="sr-only"> {{ $record }}</span>{{ end -}}</summary>
+    <div class="row-description-rest"><bdi class="whitespace-pre-line" dir="{{ $desc.Dir }}">{{ $desc.Rest }}</bdi></div>
+  </details>
+{{- else -}}
+  <bdi class="whitespace-pre-line">{{ $desc.Preview }}</bdi>
+{{- end -}}
+</div>
+{{- end -}}
+{{end}}

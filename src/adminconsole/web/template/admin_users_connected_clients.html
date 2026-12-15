@@ -51,7 +51,7 @@
           <span class="font-mono text-sm"><bdi dir="ltr">{{ .Client }}</bdi></span>
           {{ end }}
           {{ if and (not $canEdit) .IsCurrent }}<span class="tag tag-note ms-1">{{ T $.ctx "adminconsole.admin_users.connected_clients.current_tag" }}</span>{{ end }}
-          {{ if .ClientDescription }}<span class="cell-secondary"><bdi>{{ .ClientDescription }}</bdi></span>{{ end }}
+          {{ template "row_description" (args $.ctx .ClientDescription .Client "secondary") }}
         </td>
         <td class="cell-wrap" data-label="{{ T $.ctx "adminconsole.admin_users.connected_clients.col_scopes" }}">
           <div class="grid gap-3">

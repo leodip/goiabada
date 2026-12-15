@@ -47,7 +47,7 @@
       <tr>
         <td class="cell-wrap">
           {{ if $canViewGroup }}<a class="text-link font-mono text-sm" href="/admin/groups/{{ .ID }}/settings"><bdi dir="ltr">{{ .GroupIdentifier }}</bdi></a>{{ else }}<span class="font-mono text-sm"><bdi dir="ltr">{{ .GroupIdentifier }}</bdi></span>{{ end }}
-          {{ if .Description }}<span class="cell-secondary"><bdi>{{ .Description }}</bdi></span>{{ end }}
+          {{ template "row_description" (args $.ctx .Description .GroupIdentifier "secondary") }}
         </td>
         <td data-label="{{ T $.ctx "adminconsole.admin_roles.groups.col_members" }}">{{ .MemberCount }}</td>
         {{ if $canRemove }}

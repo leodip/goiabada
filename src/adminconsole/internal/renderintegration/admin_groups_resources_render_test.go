@@ -86,20 +86,40 @@ func TestRender_AdminGroups(t *testing.T) {
 // The delete confirmation, whose member count comes off the response now rather than from a second
 // return value the apiclient answered beside the group.
 func TestRender_AdminGroupDelete(t *testing.T) {
-	out := renderMenuPage(t, "/admin_groups_delete.html", map[string]interface{}{
-		"group":          &api.GroupResponse{ID: 2, GroupIdentifier: "admins", Description: "Administradores"},
-		"callerCan":      api.GroupCallerCanResponse{Change: true, ChangeHoldings: true, Delete: true},
-		"countOfUsers":   17,
-		"countOfClients": 3,
+	t.Run("multiline description preserved in delete facts", func(t *testing.T) {
+		const rawDesc = "Administradores\n\nEquipe & <ops>\r\nSuporte\rPlantão"
+		const parsedDesc = "Administradores\n\nEquipe & <ops>\nSuporte\nPlantão"
+		out := renderMenuPage(t, "/admin_groups_delete.html", map[string]interface{}{
+			"group":          &api.GroupResponse{ID: 2, GroupIdentifier: "admins", Description: rawDesc},
+			"callerCan":      api.GroupCallerCanResponse{Change: true, ChangeHoldings: true, Delete: true},
+			"countOfUsers":   17,
+			"countOfClients": 3,
+		})
+
+		assert.Contains(t, out, "admins")
+		assertDetailListMultilineDescriptionBDI(t, out, "Descrição", parsedDesc)
+		assert.Contains(t, out, "<dt>Usuários</dt>")
+		assert.Regexp(t, `<dd>17 <a`, out,
+			"the user count the administrator is about to orphan has to be on the page")
+		assert.Contains(t, out, "<dt>Clientes</dt>") //nolint:misspell // the pt-BR catalog's text: "Clientes" is Portuguese, not a misspelling of "Clients"
+		assert.Contains(t, out, "<dd>3</dd>")
+		assert.Contains(t, out, `id="groupIdentifier"`)
+		assert.Contains(t, out, `id="btnDelete"`)
 	})
 
-	assert.Contains(t, out, "admins")
-	assert.Contains(t, out, "Administradores")
-	assert.Contains(t, out, "<dt>Usuários</dt>")
-	assert.Regexp(t, `<dd>17 <a`, out,
-		"the user count the administrator is about to orphan has to be on the page")
-	assert.Contains(t, out, "<dt>Clientes</dt>") //nolint:misspell // the pt-BR catalog's text: "Clientes" is Portuguese, not a misspelling of "Clients"
-	assert.Contains(t, out, "<dd>3</dd>")
+	t.Run("empty description omitted from delete facts", func(t *testing.T) {
+		out := renderMenuPage(t, "/admin_groups_delete.html", map[string]interface{}{
+			"group":          &api.GroupResponse{ID: 2, GroupIdentifier: "admins", Description: ""},
+			"callerCan":      api.GroupCallerCanResponse{Change: true, ChangeHoldings: true, Delete: true},
+			"countOfUsers":   17,
+			"countOfClients": 3,
+		})
+
+		assert.Contains(t, out, "admins")
+		assertDetailListOmitsTerm(t, out, "Descrição")
+		assert.Contains(t, out, `id="groupIdentifier"`)
+		assert.Contains(t, out, `id="btnDelete"`)
+	})
 }
 
 // The attributes page, both arms: a group with attributes and a group with none. The empty arm is
@@ -647,7 +667,7 @@ func TestRender_AdminResourceGroupsWithPermission(t *testing.T) {
 		}, "/admin/resources/2/groups-with-permission?permission=11")
 
 		assert.Contains(t, out, `<option value="11" selected>`)
-		assert.Contains(t, out, `<bdi>&lt;b&gt;Ops&lt;/b&gt;</bdi>`)
+		assert.Contains(t, out, `<div class="row-description row-description-secondary"><bdi class="whitespace-pre-line">&lt;b&gt;Ops&lt;/b&gt;</bdi></div>`)
 		assert.NotContains(t, out, "<b>Ops</b>", "stored group description must be HTML-escaped")
 		assert.Contains(t, out, `<span class="tag tag-positive" data-row-state>Granted</span>`)
 		assert.Contains(t, out, `<span class="tag tag-positive" data-row-state hidden>Granted</span>`)
@@ -754,7 +774,7 @@ func TestRender_AdminResourceRolesWithPermission(t *testing.T) {
 
 		assert.Contains(t, out, `<option value="11" selected>`)
 		assert.Contains(t, out, `href="/admin/roles/5/details"><bdi dir="ltr">billing-editors</bdi></a>`)
-		assert.Contains(t, out, `<bdi>&lt;b&gt;Editors&lt;/b&gt;</bdi>`)
+		assert.Contains(t, out, `<div class="row-description row-description-secondary"><bdi class="whitespace-pre-line">&lt;b&gt;Editors&lt;/b&gt;</bdi></div>`)
 		assert.NotContains(t, out, "<b>Editors</b>", "stored role description must be HTML-escaped")
 		assert.Contains(t, out, `href="/admin/roles/6/details"><bdi dir="ltr">auditors</bdi></a>`)
 		assert.Contains(t, out, `/admin/resources/2/roles-with-permission?page=2&amp;permission=11`)

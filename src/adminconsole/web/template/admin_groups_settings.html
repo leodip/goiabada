@@ -13,8 +13,11 @@
 {{/* errorField names the field a refusal is about: each refusal about a field is drawn as a
      field-error directly under that field and named first in its aria-describedby, with the field
      marked invalid and focused (#845). A refusal naming no field stays in #group-error at the top.
-     Renaming the group asks first, against the group as stored. */}}
+     The loaded settings go back as canonical unpadded base64url UTF-8 JSON in expectedSettings so
+     stale or malformed POSTs refuse locally or via 409 CONCURRENT_UPDATE and reload current values
+     for review (#1202 decision 7). Renaming the group asks first, against the group as stored. */}}
 <form class="panel" method="post" novalidate data-confirm-dialog="confirmSave" data-confirm-title="{{ T $.ctx "adminconsole.admin_groups.modal.save_title" }}">
+  <input type="hidden" name="expectedSettings" value="{{ .expectedSettings }}">
   <div class="panel-body stacked">
     {{ if .error }}{{ if not .errorField }}
     <div class="notice notice-danger" role="alert" id="group-error">
@@ -40,8 +43,9 @@
       </div>
       <div class="field">
         <label class="field-label" for="description">{{ T $.ctx "adminconsole.admin_groups.settings.field.description" }}</label>
-        <input class="control" id="description" type="text" name="description" value="{{ .description }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "description" }}description-error {{ end }}{{ end }}descriptionHint"
+        <textarea class="control" id="description" name="description" rows="3" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "description" }}description-error {{ end }}{{ end }}descriptionHint"
           {{- if .error }}{{ if eq .errorField "description" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
+{{ .description }}</textarea>
         {{ if .error }}{{ if eq .errorField "description" }}<p class="field-error" id="description-error">{{ .error }}</p>{{ end }}{{ end }}
         <p class="field-hint" id="descriptionHint">{{ T $.ctx "adminconsole.admin_groups.settings.description_tooltip" }}</p>
       </div>
@@ -95,7 +99,7 @@
       <dd class="font-mono text-sm break-words"><bdi dir="ltr">{{ .storedGroup.GroupIdentifier }}</bdi></dd>
       {{ if .storedGroup.Description }}
       <dt>{{ T $.ctx "adminconsole.admin_groups.settings.field.description" }}</dt>
-      <dd><bdi>{{ .storedGroup.Description }}</bdi></dd>
+      <dd><bdi class="whitespace-pre-line">{{ .storedGroup.Description }}</bdi></dd>
       {{ end }}
       <dt>{{ T $.ctx "adminconsole.admin_groups.common.include_access" }}</dt>
       <dd>{{ if .storedGroup.IncludeInAccessToken }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>

@@ -36,7 +36,7 @@ Your app then asks for `product-api:read` in its `scope`, beside any OpenID Conn
 
 A resource identifier and a permission identifier are each 3 to 38 characters long. They start with a letter, end with a letter or digit, and use only letters, digits, `-` and `_`, with no `--` or `__`. They're case-sensitive, so the scope is too: `product-api:read` isn't `Product-API:read`.
 
-A description is at most 100 characters, and can't contain `<` or `>`.
+A description can span multiple lines, is at most 100 UTF-16 code units, and can't contain `<` or `>`.
 
 Two resources can't share an identifier, and neither can two permissions of one resource.
 

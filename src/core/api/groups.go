@@ -56,11 +56,22 @@ type GetGroupResponse struct {
 	CallerCan GroupCallerCanResponse `json:"callerCan"`
 }
 
-type UpdateGroupRequest struct {
+// ExpectedGroupSettings carries the group's settings as the caller last read them from
+// GET /api/v1/admin/groups/{id}. PUT /api/v1/admin/groups/{id} compares every field byte-for-byte
+// under the administrators' lock before writing (#1202 decision 6).
+type ExpectedGroupSettings struct {
 	GroupIdentifier      string `json:"groupIdentifier"`
 	Description          string `json:"description"`
 	IncludeInIDToken     bool   `json:"includeInIdToken"`
 	IncludeInAccessToken bool   `json:"includeInAccessToken"`
+}
+
+type UpdateGroupRequest struct {
+	GroupIdentifier      string                 `json:"groupIdentifier"`
+	Description          string                 `json:"description"`
+	IncludeInIDToken     bool                   `json:"includeInIdToken"`
+	IncludeInAccessToken bool                   `json:"includeInAccessToken"`
+	ExpectedSettings     *ExpectedGroupSettings `json:"expectedSettings,omitempty"`
 }
 
 type UpdateGroupResponse struct {

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -17,10 +18,12 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/mocks"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
+	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/inputvalidation"
+	"github.com/leodip/goiabada/core/oauth"
 	"github.com/leodip/goiabada/core/sessionstore"
 	sessionstoremocks "github.com/leodip/goiabada/core/sessionstore/mocks"
 )
@@ -438,6 +441,34 @@ func TestHandleNewPost_SuccessRedirectsToPermissionsWithCreatedFlash(t *testing.
 		assert.True(t, ok)
 		assert.Equal(t, "true", val)
 	})
+
+	t.Run("multiline creation normalizes CRLF and lone CR to LF with outer trimming at 100-unit boundary", func(t *testing.T) {
+		hundredLF := strings.Repeat("a", 98) + "\nb"
+		hundredCRLF := strings.Repeat("a", 98) + "\r\nb"
+
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+
+		sess := sessionstore.NewSession(nil, builtin.AdminConsoleSessionName)
+		sessStore := sessionstoremocks.NewStore(t)
+		sessStore.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
+		sessStore.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
+
+		apiClient := &newRoleFakeAPI{created: &api.RoleResponse{ID: 23, RoleIdentifier: "editors"}}
+		req := handlertest.Request(http.MethodPost, "/admin/roles/new",
+			jwtWithScope("openid authserver:manage-roles"),
+			handlertest.WithForm(url.Values{
+				"roleIdentifier": {"editors"},
+				"description":    {hundredCRLF},
+			}),
+		)
+		rec := httptest.NewRecorder()
+		HandleNewPost(httpHelper, sessStore, apiClient, nil, "https://console.example.com").ServeHTTP(rec, req)
+
+		require.Equal(t, http.StatusFound, rec.Code)
+		require.NotNil(t, apiClient.gotReq)
+		assert.Equal(t, hundredLF, apiClient.gotReq.Description)
+	})
 }
 
 func TestHandleNewPost_RefusalsMapToFieldsAndKeepTypedValues(t *testing.T) {
@@ -484,6 +515,29 @@ func TestHandleNewPost_RefusalsMapToFieldsAndKeepTypedValues(t *testing.T) {
 			assert.Equal(t, "Typed description", bind["description"])
 		})
 	}
+
+	t.Run("multiline refusal normalizes browser CRLF to LF while keeping outer spaces and leading blank lines", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_roles_new.html").Once()
+
+		apiClient := &newRoleFakeAPI{
+			err: &apiclient.APIError{Code: i18n.ErrCodeRoleIdentifierInUse, Message: "The role identifier is already in use.", StatusCode: http.StatusBadRequest},
+		}
+		req := handlertest.Request(http.MethodPost, "/admin/roles/new",
+			handlertest.WithAccessToken(),
+			handlertest.WithForm(url.Values{
+				"roleIdentifier": {"typed-role"},
+				"description":    {"\r\n  Line 1\r\nLine 2  \r\n"},
+			}),
+		)
+		HandleNewPost(httpHelper, nil, apiClient, nil, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
+
+		require.NotNil(t, apiClient.gotReq)
+		assert.Equal(t, "Line 1\nLine 2", apiClient.gotReq.Description)
+		bind := handlertest.Bind(t, httpHelper)
+		assert.Equal(t, "\n  Line 1\nLine 2  \n", bind["description"])
+	})
 
 	t.Run("forged preset from narrower writer is refused without lookups or writes", func(t *testing.T) {
 		for _, tc := range []struct {
@@ -967,17 +1021,16 @@ func TestHandleDetailsGet_BindsRoleAndConsumesFlash(t *testing.T) {
 		assert.Equal(t, []int64{}, bind["expectedClientIds"])
 	})
 
-	t.Run("stored description line breaks set multilineDescription and encode as canonical unpadded base64url", func(t *testing.T) {
+	t.Run("stored description encodes as canonical unpadded base64url without conditional multiline flag", func(t *testing.T) {
 		cases := []struct {
-			name          string
-			storedDesc    string
-			wantEncoded   string
-			wantMultiline bool
+			name        string
+			storedDesc  string
+			wantEncoded string
 		}{
-			{"single line", "Edit content", "RWRpdCBjb250ZW50", false},
-			{"bare LF", "a\nb", "YQpi", true},
-			{"internal CRLF", "a\r\nb", "YQ0KYg", true},
-			{"internal lone CR", "a\rb", "YQ1i", true},
+			{"single line", "Edit content", "RWRpdCBjb250ZW50"},
+			{"bare LF", "a\nb", "YQpi"},
+			{"internal CRLF", "a\r\nb", "YQ0KYg"},
+			{"internal lone CR", "a\rb", "YQ1i"},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
@@ -1006,7 +1059,8 @@ func TestHandleDetailsGet_BindsRoleAndConsumesFlash(t *testing.T) {
 				bind := handlertest.Bind(t, httpHelper)
 				assert.Equal(t, tc.storedDesc, bind["description"])
 				assert.Equal(t, tc.wantEncoded, bind["expectedDescription"])
-				assert.Equal(t, tc.wantMultiline, bind["multilineDescription"])
+				_, hasMultilineKey := bind["multilineDescription"]
+				assert.False(t, hasMultilineKey)
 			})
 		}
 	})
@@ -1127,8 +1181,12 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 		assert.Equal(t, "Old", *apiClient.gotUpdate.ExpectedDescription)
 		require.NotNil(t, apiClient.gotUpdate.IncludeInAccessToken)
 		assert.False(t, *apiClient.gotUpdate.IncludeInAccessToken)
+		require.NotNil(t, apiClient.gotUpdate.ExpectedIncludeInAccessToken)
+		assert.True(t, *apiClient.gotUpdate.ExpectedIncludeInAccessToken, "must forward form-loaded expectedIncludeInAccessToken, not fresh POST-read value")
 		require.NotNil(t, apiClient.gotUpdate.IncludeInIDToken)
 		assert.False(t, *apiClient.gotUpdate.IncludeInIDToken)
+		require.NotNil(t, apiClient.gotUpdate.ExpectedIncludeInIDToken)
+		assert.True(t, *apiClient.gotUpdate.ExpectedIncludeInIDToken, "must forward form-loaded expectedIncludeInIdToken, not fresh POST-read value")
 		require.NotNil(t, apiClient.gotUpdate.VisibleToAllClients)
 		assert.False(t, *apiClient.gotUpdate.VisibleToAllClients)
 		require.NotNil(t, apiClient.gotUpdate.ClientIDs)
@@ -1181,7 +1239,11 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 		assert.Nil(t, apiClient.gotUpdate.Description, "unchanged empty description must be omitted")
 		assert.Nil(t, apiClient.gotUpdate.ExpectedDescription, "unchanged empty description must omit expectedDescription")
 		assert.True(t, *apiClient.gotUpdate.IncludeInAccessToken)
+		require.NotNil(t, apiClient.gotUpdate.ExpectedIncludeInAccessToken)
+		assert.False(t, *apiClient.gotUpdate.ExpectedIncludeInAccessToken)
 		assert.True(t, *apiClient.gotUpdate.IncludeInIDToken)
+		require.NotNil(t, apiClient.gotUpdate.ExpectedIncludeInIDToken)
+		assert.False(t, *apiClient.gotUpdate.ExpectedIncludeInIDToken)
 		assert.False(t, *apiClient.gotUpdate.VisibleToAllClients)
 		require.NotNil(t, apiClient.gotUpdate.ClientIDs)
 		assert.NotNil(t, *apiClient.gotUpdate.ClientIDs)
@@ -1227,7 +1289,9 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 		require.NotNil(t, apiClient.gotUpdate)
 		assert.Equal(t, "editors", apiClient.gotUpdate.ExpectedRoleIdentifier)
 		assert.Nil(t, apiClient.gotUpdate.IncludeInAccessToken, "unchanged switch must be omitted")
+		assert.Nil(t, apiClient.gotUpdate.ExpectedIncludeInAccessToken, "unchanged switch must omit expectedIncludeInAccessToken")
 		assert.Nil(t, apiClient.gotUpdate.IncludeInIDToken, "unchanged switch must be omitted")
+		assert.Nil(t, apiClient.gotUpdate.ExpectedIncludeInIDToken, "unchanged switch must omit expectedIncludeInIdToken")
 		require.NotNil(t, apiClient.gotUpdate.VisibleToAllClients)
 		assert.True(t, *apiClient.gotUpdate.VisibleToAllClients)
 		require.NotNil(t, apiClient.gotUpdate.ClientIDs)
@@ -1287,7 +1351,9 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 		require.NotNil(t, apiClient.gotUpdate.ExpectedDescription)
 		assert.Equal(t, "Old", *apiClient.gotUpdate.ExpectedDescription)
 		assert.Nil(t, apiClient.gotUpdate.IncludeInAccessToken, "unchanged access switch must not undo concurrent switch-off")
+		assert.Nil(t, apiClient.gotUpdate.ExpectedIncludeInAccessToken, "unchanged access switch must omit expectedIncludeInAccessToken")
 		assert.Nil(t, apiClient.gotUpdate.IncludeInIDToken, "unchanged ID switch must be omitted")
+		assert.Nil(t, apiClient.gotUpdate.ExpectedIncludeInIDToken, "unchanged ID switch must omit expectedIncludeInIdToken")
 		assert.Nil(t, apiClient.gotUpdate.VisibleToAllClients, "unchanged visibility mode must not reopen restricted role")
 		assert.Nil(t, apiClient.gotUpdate.ClientIDs, "unchanged visibility must omit clientIds")
 		assert.Nil(t, apiClient.gotUpdate.ExpectedVisibleToAllClients, "unchanged visibility must omit expectedVisibleToAllClients")
@@ -1338,8 +1404,11 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 		assert.Nil(t, apiClient.gotUpdate.Description, "unchanged description must be omitted")
 		assert.Nil(t, apiClient.gotUpdate.ExpectedDescription, "unchanged description must omit expectedDescription")
 		assert.Nil(t, apiClient.gotUpdate.IncludeInAccessToken, "unchanged access switch must not undo concurrent switch-off")
+		assert.Nil(t, apiClient.gotUpdate.ExpectedIncludeInAccessToken, "unchanged access switch must omit expectedIncludeInAccessToken")
 		require.NotNil(t, apiClient.gotUpdate.IncludeInIDToken)
 		assert.False(t, *apiClient.gotUpdate.IncludeInIDToken)
+		require.NotNil(t, apiClient.gotUpdate.ExpectedIncludeInIDToken)
+		assert.True(t, *apiClient.gotUpdate.ExpectedIncludeInIDToken)
 		assert.Nil(t, apiClient.gotUpdate.VisibleToAllClients)
 		assert.Nil(t, apiClient.gotUpdate.ClientIDs)
 		assert.Nil(t, apiClient.gotUpdate.ExpectedVisibleToAllClients)
@@ -1399,6 +1468,10 @@ func TestHandleDetailsPost_SuccessSavesAndRedirectsWithSavedFlash(t *testing.T) 
 		assert.Nil(t, unrelated.ExpectedDescription, "unrelated save must omit expectedDescription")
 		require.NotNil(t, unrelated.IncludeInAccessToken)
 		assert.True(t, *unrelated.IncludeInAccessToken)
+		require.NotNil(t, unrelated.ExpectedIncludeInAccessToken)
+		assert.False(t, *unrelated.ExpectedIncludeInAccessToken)
+		assert.Nil(t, unrelated.IncludeInIDToken)
+		assert.Nil(t, unrelated.ExpectedIncludeInIDToken)
 
 		edited := post("Support desk triage", false)
 		require.NotNil(t, edited.Description)
@@ -1606,10 +1679,11 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 		assert.Equal(t, []int64{4}, bind["expectedClientIds"])
 		assert.Equal(t, "roleIdentifier", bind["errorField"])
 		assert.Equal(t, "The role identifier is already in use.", bind["error"])
-		assert.Equal(t, true, bind["multilineDescription"], "multiline expectedDescription keeps multiline editor even when draft is reduced to one line")
+		_, hasMultilineKey := bind["multilineDescription"]
+		assert.False(t, hasMultilineKey)
 	})
 
-	t.Run("over-limit and angle-bracket description refusals keep multiline editor and typed draft while single-line stays single-line", func(t *testing.T) {
+	t.Run("over-limit and angle-bracket description refusals keep typed draft without conditional multiline flag", func(t *testing.T) {
 		overLimitCRLF := strings.Repeat("a", 99) + "\r\nb"
 		overLimitLF := strings.Repeat("a", 99) + "\nb"
 		require.Equal(t, 101, inputvalidation.TextLength(overLimitLF))
@@ -1622,7 +1696,6 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 			postedDesc      string
 			wantSent        string
 			wantDraft       string
-			wantMultiline   bool
 			errCode         string
 			errMsg          string
 		}{
@@ -1634,31 +1707,28 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 				postedDesc:      overLimitCRLF,
 				wantSent:        overLimitLF,
 				wantDraft:       overLimitLF,
-				wantMultiline:   true,
 				errCode:         i18n.ErrCodeRoleDescriptionTooLong,
 				errMsg:          "The description cannot exceed a maximum length of 100 characters.",
 			},
 			{
-				name:            "angle brackets draft reduced to one line keeps multiline editor",
+				name:            "angle brackets with leading blank line keeps untrimmed draft",
 				storedDesc:      "a\nb",
 				expectedEncoded: "YQpi",
 				wantExpected:    "a\nb",
-				postedDesc:      "<b>One line</b>",
+				postedDesc:      "\r\n  <b>One line</b>  \r\n",
 				wantSent:        "<b>One line</b>",
-				wantDraft:       "<b>One line</b>",
-				wantMultiline:   true,
+				wantDraft:       "\n  <b>One line</b>  \n",
 				errCode:         i18n.ErrCodeDescriptionAngleBrackets,
 				errMsg:          "The description cannot contain the characters < or >.",
 			},
 			{
-				name:            "ordinary single-line refusal stays single-line",
+				name:            "ordinary single-line refusal keeps typed draft",
 				storedDesc:      "Old",
 				expectedEncoded: "T2xk",
 				wantExpected:    "Old",
 				postedDesc:      "<b>Bad</b>",
 				wantSent:        "<b>Bad</b>",
 				wantDraft:       "<b>Bad</b>",
-				wantMultiline:   false,
 				errCode:         i18n.ErrCodeDescriptionAngleBrackets,
 				errMsg:          "The description cannot contain the characters < or >.",
 			},
@@ -1697,7 +1767,8 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 				require.NotNil(t, apiClient.gotUpdate.ExpectedDescription)
 				assert.Equal(t, tc.wantExpected, *apiClient.gotUpdate.ExpectedDescription)
 				bind := handlertest.Bind(t, httpHelper)
-				assert.Equal(t, tc.wantMultiline, bind["multilineDescription"])
+				_, hasMultilineKey := bind["multilineDescription"]
+				assert.False(t, hasMultilineKey)
 				assert.Equal(t, tc.wantDraft, bind["description"])
 				assert.Equal(t, tc.expectedEncoded, bind["expectedDescription"])
 				assert.Equal(t, "description", bind["errorField"])
@@ -1718,10 +1789,11 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 		}
 		baseExpect := func(extra url.Values) url.Values {
 			v := url.Values{
-				"roleIdentifier":               {"editors"},
+				"roleIdentifier":               {"editors-draft"},
 				"expectedRoleIdentifier":       {"editors"},
-				"description":                  {"Old"},
+				"description":                  {"Draft\r\nLine 2"},
 				"expectedDescription":          {"T2xk"},
+				"includeInIdToken":             {"on"},
 				"expectedIncludeInAccessToken": {"true"},
 				"expectedIncludeInIdToken":     {"false"},
 				"expectedVisibility":           {"selected_clients"},
@@ -1746,13 +1818,6 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 			{"duplicate conflicting visibility values selected_clients first", baseExpect(url.Values{"visibility": {"selected_clients", "all_clients"}})},
 			{"malformed clientId", baseExpect(url.Values{"visibility": {"selected_clients"}, "clientId": {"abc"}})},
 			{"non-positive clientId", baseExpect(url.Values{"visibility": {"selected_clients"}, "clientId": {"0"}})},
-			{"malformed expectedClientId in selected_clients", baseExpect(url.Values{"visibility": {"selected_clients"}, "clientId": {"6"}, "expectedClientId": {"bad"}})},
-			{"malformed expectedClientId with all_clients selected", baseExpect(url.Values{"visibility": {"all_clients"}, "expectedClientId": {"bad"}})},
-			{"missing expectedVisibility", baseExpect(url.Values{"visibility": {"all_clients"}, "expectedVisibility": nil})},
-			{"unknown expectedVisibility", baseExpect(url.Values{"visibility": {"all_clients"}, "expectedVisibility": {"everyone"}})},
-			{"contradictory all_clients expectedVisibility with expectedClientId", baseExpect(url.Values{"visibility": {"all_clients"}, "expectedVisibility": {"all_clients"}, "expectedClientId": {"6"}})},
-			{"malformed expectedIncludeInAccessToken", baseExpect(url.Values{"visibility": {"all_clients"}, "expectedIncludeInAccessToken": {"maybe"}})},
-			{"malformed expectedIncludeInIdToken", baseExpect(url.Values{"visibility": {"all_clients"}, "expectedIncludeInIdToken": {"maybe"}})},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
@@ -1770,8 +1835,14 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 
 				assert.Zero(t, apiClient.updateCalls, "malformed form must not call UpdateRole")
 				bind := handlertest.Bind(t, httpHelper)
-				assert.NotEmpty(t, bind["error"])
+				assert.Equal(t, "Choose who can see this role and try again.", bind["error"])
 				assert.Empty(t, bind["errorField"])
+				assert.Equal(t, "editors-draft", bind["roleIdentifier"])
+				assert.Equal(t, "Draft\nLine 2", bind["description"])
+				assert.Equal(t, false, bind["includeInAccessToken"])
+				assert.Equal(t, true, bind["includeInIdToken"])
+				assert.Equal(t, true, bind["expectedIncludeInAccessToken"])
+				assert.Equal(t, false, bind["expectedIncludeInIdToken"])
 				assert.Equal(t, false, bind["visibleToAllClients"], "must never widen a restricted role to all clients")
 				assert.Equal(t, "T2xk", bind["expectedDescription"], "malformed visibility redraw must preserve expectedDescription")
 				assert.Equal(t, false, bind["expectedVisibleToAllClients"], "redrawn expected mode must match stored visibility")
@@ -1785,6 +1856,159 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 					}
 				}
 				assert.Equal(t, []int64{6}, selectedIDs, "redrawn picker must preserve stored selected clients")
+			})
+		}
+	})
+
+	t.Run("missing, repeated, query-only, malformed or contradictory visibility baselines refuse locally discarding draft with stale-form alert", func(t *testing.T) {
+		stored := &api.RoleResponse{
+			ID:                   7,
+			RoleIdentifier:       "editors",
+			Description:          "Stored\nLine 2",
+			IncludeInAccessToken: false,
+			IncludeInIDToken:     true,
+			VisibleToAllClients:  false,
+			ClientIDs:            []int64{6},
+		}
+		storedDescEncoded := base64.RawURLEncoding.EncodeToString([]byte(stored.Description))
+		baseForm := func(extra url.Values) url.Values {
+			v := url.Values{
+				"roleIdentifier":               {"renamed-draft"},
+				"expectedRoleIdentifier":       {"editors"},
+				"description":                  {"Draft\r\nLine 2"},
+				"expectedDescription":          {storedDescEncoded},
+				"includeInAccessToken":         {"on"},
+				"visibility":                   {"all_clients"},
+				"expectedIncludeInAccessToken": {"false"},
+				"expectedIncludeInIdToken":     {"true"},
+				"expectedVisibility":           {"selected_clients"},
+				"expectedClientId":             {"6"},
+			}
+			for k, vals := range extra {
+				if vals == nil {
+					delete(v, k)
+				} else {
+					v[k] = vals
+				}
+			}
+			return v
+		}
+		cases := []struct {
+			name   string
+			target string
+			form   url.Values
+		}{
+			{"missing expectedVisibility", "/admin/roles/7/details", baseForm(url.Values{"expectedVisibility": nil})},
+			{"query-only expectedVisibility ignored", "/admin/roles/7/details?expectedVisibility=selected_clients", baseForm(url.Values{"expectedVisibility": nil})},
+			{"unknown expectedVisibility", "/admin/roles/7/details", baseForm(url.Values{"expectedVisibility": {"everyone"}})},
+			{"duplicate expectedVisibility", "/admin/roles/7/details", baseForm(url.Values{"expectedVisibility": {"selected_clients", "selected_clients"}})},
+			{"malformed expectedClientId in selected_clients", "/admin/roles/7/details", baseForm(url.Values{"visibility": {"selected_clients"}, "clientId": {"6"}, "expectedClientId": {"bad"}})},
+			{"malformed expectedClientId with all_clients selected", "/admin/roles/7/details", baseForm(url.Values{"expectedClientId": {"bad"}})},
+			{"non-positive expectedClientId", "/admin/roles/7/details", baseForm(url.Values{"expectedClientId": {"0"}})},
+			{"contradictory all_clients expectedVisibility with expectedClientId", "/admin/roles/7/details", baseForm(url.Values{"expectedVisibility": {"all_clients"}, "expectedClientId": {"6"}})},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				httpHelper := handlersmocks.NewHTTPHelper(t)
+				handlertest.RefuseInternalServerError(t, httpHelper)
+				handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_roles_details.html").Once()
+
+				apiClient := &roleDetailsFakeAPI{stored: stored, lookupClients: detailsLookupClients()}
+				req := handlertest.Request(http.MethodPost, tc.target,
+					jwtWithScope("openid authserver:manage-roles"),
+					handlertest.WithPathValue("roleId", "7"),
+					handlertest.WithForm(tc.form),
+				)
+				HandleDetailsPost(httpHelper, nil, apiClient, nil, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
+
+				assert.Zero(t, apiClient.updateCalls, "tampered visibility baseline must not call UpdateRole")
+				bind := handlertest.Bind(t, httpHelper)
+				assert.Equal(t, "This page is out of date or incomplete. Nothing was saved: review the current details and reapply your changes.", bind["error"])
+				assert.Empty(t, bind["errorField"])
+				assert.Equal(t, stored, bind["storedRole"])
+				assert.Equal(t, "editors", bind["roleIdentifier"])
+				assert.Equal(t, "editors", bind["expectedRoleIdentifier"])
+				assert.Equal(t, "Stored\nLine 2", bind["description"], "tampered visibility baseline must discard stale draft")
+				assert.Equal(t, storedDescEncoded, bind["expectedDescription"])
+				assert.Equal(t, false, bind["includeInAccessToken"])
+				assert.Equal(t, true, bind["includeInIdToken"])
+				assert.Equal(t, false, bind["expectedIncludeInAccessToken"])
+				assert.Equal(t, true, bind["expectedIncludeInIdToken"])
+				assert.Equal(t, false, bind["visibleToAllClients"], "must never widen a restricted role to all clients")
+				assert.Equal(t, false, bind["expectedVisibleToAllClients"])
+				assert.Equal(t, []int64{6}, bind["expectedClientIds"])
+				choices, ok := bind["clients"].([]RoleVisibleClientChoice)
+				require.True(t, ok)
+				var selectedIDs []int64
+				for _, c := range choices {
+					if c.Selected {
+						selectedIDs = append(selectedIDs, c.ID)
+					}
+				}
+				assert.Equal(t, []int64{6}, selectedIDs)
+
+				// Clicking Save again from the redrawn form without editing must send no discarded pair.
+				secondForm := url.Values{
+					"roleIdentifier":               {bind["roleIdentifier"].(string)},
+					"expectedRoleIdentifier":       {bind["expectedRoleIdentifier"].(string)},
+					"description":                  {strings.ReplaceAll(bind["description"].(string), "\n", "\r\n")},
+					"expectedDescription":          {bind["expectedDescription"].(string)},
+					"expectedIncludeInAccessToken": {strconv.FormatBool(bind["expectedIncludeInAccessToken"].(bool))},
+					"expectedIncludeInIdToken":     {strconv.FormatBool(bind["expectedIncludeInIdToken"].(bool))},
+				}
+				if bind["includeInAccessToken"].(bool) {
+					secondForm.Set("includeInAccessToken", "on")
+				}
+				if bind["includeInIdToken"].(bool) {
+					secondForm.Set("includeInIdToken", "on")
+				}
+				if bind["visibleToAllClients"].(bool) {
+					secondForm.Set("visibility", "all_clients")
+				} else {
+					secondForm.Set("visibility", "selected_clients")
+					for _, id := range selectedIDs {
+						secondForm.Add("clientId", strconv.FormatInt(id, 10))
+					}
+				}
+				if bind["expectedVisibleToAllClients"].(bool) {
+					secondForm.Set("expectedVisibility", "all_clients")
+				} else {
+					secondForm.Set("expectedVisibility", "selected_clients")
+					for _, id := range bind["expectedClientIds"].([]int64) {
+						secondForm.Add("expectedClientId", strconv.FormatInt(id, 10))
+					}
+				}
+
+				secondHelper := handlersmocks.NewHTTPHelper(t)
+				handlertest.RefuseInternalServerError(t, secondHelper)
+				sess := sessionstore.NewSession(nil, builtin.AdminConsoleSessionName)
+				sessStore := sessionstoremocks.NewStore(t)
+				sessStore.On("Get", mock.Anything, builtin.AdminConsoleSessionName).Return(sess, nil).Once()
+				sessStore.On("Save", mock.Anything, mock.Anything, sess).Return(nil).Once()
+
+				secondAPI := &roleDetailsFakeAPI{stored: stored, lookupClients: detailsLookupClients()}
+				secondReq := handlertest.Request(http.MethodPost, "/admin/roles/7/details",
+					jwtWithScope("openid authserver:manage-roles"),
+					handlertest.WithPathValue("roleId", "7"),
+					handlertest.WithForm(secondForm),
+				)
+				secondRec := httptest.NewRecorder()
+				HandleDetailsPost(secondHelper, sessStore, secondAPI, nil, "https://console.example.com").ServeHTTP(secondRec, secondReq)
+
+				require.Equal(t, http.StatusFound, secondRec.Code)
+				require.NotNil(t, secondAPI.gotUpdate)
+				assert.Equal(t, "editors", secondAPI.gotUpdate.RoleIdentifier)
+				assert.Equal(t, "editors", secondAPI.gotUpdate.ExpectedRoleIdentifier)
+				assert.Nil(t, secondAPI.gotUpdate.Description)
+				assert.Nil(t, secondAPI.gotUpdate.ExpectedDescription)
+				assert.Nil(t, secondAPI.gotUpdate.IncludeInAccessToken)
+				assert.Nil(t, secondAPI.gotUpdate.ExpectedIncludeInAccessToken)
+				assert.Nil(t, secondAPI.gotUpdate.IncludeInIDToken)
+				assert.Nil(t, secondAPI.gotUpdate.ExpectedIncludeInIDToken)
+				assert.Nil(t, secondAPI.gotUpdate.VisibleToAllClients)
+				assert.Nil(t, secondAPI.gotUpdate.ExpectedVisibleToAllClients)
+				assert.Nil(t, secondAPI.gotUpdate.ClientIDs)
+				assert.Nil(t, secondAPI.gotUpdate.ExpectedClientIDs)
 			})
 		}
 	})
@@ -2262,6 +2486,138 @@ func TestHandleDetailsPost_RefusalMapsFieldKeepsTypedValuesAndStoredRole(t *test
 			})
 		}
 	})
+
+	t.Run("missing, repeated, malformed or query-only token switch expectations refuse locally discarding draft with stale-form alert", func(t *testing.T) {
+		stored := &api.RoleResponse{
+			ID:                   7,
+			RoleIdentifier:       "editors",
+			Description:          "Stored description",
+			IncludeInAccessToken: false,
+			IncludeInIDToken:     true,
+			VisibleToAllClients:  false,
+			ClientIDs:            []int64{6},
+		}
+		baseForm := func(extra url.Values) url.Values {
+			v := url.Values{
+				"roleIdentifier":               {"renamed-draft"},
+				"expectedRoleIdentifier":       {"editors"},
+				"description":                  {"Tampered draft"},
+				"expectedDescription":          {"U3RvcmVkIGRlc2NyaXB0aW9u"},
+				"includeInAccessToken":         {"on"},
+				"visibility":                   {"all_clients"},
+				"expectedIncludeInAccessToken": {"false"},
+				"expectedIncludeInIdToken":     {"true"},
+				"expectedVisibility":           {"selected_clients"},
+				"expectedClientId":             {"6"},
+			}
+			for k, vals := range extra {
+				if vals == nil {
+					delete(v, k)
+				} else {
+					v[k] = vals
+				}
+			}
+			return v
+		}
+		cases := []struct {
+			name   string
+			target string
+			form   url.Values
+		}{
+			{"missing expectedIncludeInAccessToken", "/admin/roles/7/details", baseForm(url.Values{"expectedIncludeInAccessToken": nil})},
+			{"query-only expectedIncludeInAccessToken ignored", "/admin/roles/7/details?expectedIncludeInAccessToken=false", baseForm(url.Values{"expectedIncludeInAccessToken": nil})},
+			{"repeated expectedIncludeInAccessToken", "/admin/roles/7/details", baseForm(url.Values{"expectedIncludeInAccessToken": {"false", "true"}})},
+			{"malformed expectedIncludeInAccessToken", "/admin/roles/7/details", baseForm(url.Values{"expectedIncludeInAccessToken": {"yes"}})},
+			{"missing expectedIncludeInIdToken", "/admin/roles/7/details", baseForm(url.Values{"expectedIncludeInIdToken": nil})},
+			{"query-only expectedIncludeInIdToken ignored", "/admin/roles/7/details?expectedIncludeInIdToken=true", baseForm(url.Values{"expectedIncludeInIdToken": nil})},
+			{"repeated expectedIncludeInIdToken", "/admin/roles/7/details", baseForm(url.Values{"expectedIncludeInIdToken": {"true", "true"}})},
+			{"malformed expectedIncludeInIdToken", "/admin/roles/7/details", baseForm(url.Values{"expectedIncludeInIdToken": {"1"}})},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				httpHelper := handlersmocks.NewHTTPHelper(t)
+				handlertest.RefuseInternalServerError(t, httpHelper)
+				handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_roles_details.html").Once()
+
+				apiClient := &roleDetailsFakeAPI{stored: stored, lookupClients: detailsLookupClients()}
+				req := handlertest.Request(http.MethodPost, tc.target,
+					jwtWithScope("openid authserver:manage-roles"),
+					handlertest.WithPathValue("roleId", "7"),
+					handlertest.WithForm(tc.form),
+				)
+				HandleDetailsPost(httpHelper, nil, apiClient, nil, "https://console.example.com").ServeHTTP(httptest.NewRecorder(), req)
+
+				assert.Zero(t, apiClient.updateCalls, "tampered switch baseline must not call UpdateRole")
+				bind := handlertest.Bind(t, httpHelper)
+				assert.Equal(t, "This page is out of date or incomplete. Nothing was saved: review the current details and reapply your changes.", bind["error"])
+				assert.Empty(t, bind["errorField"])
+				assert.Equal(t, "editors", bind["roleIdentifier"])
+				assert.Equal(t, "Stored description", bind["description"], "tampered baseline must discard stale draft")
+				assert.Equal(t, false, bind["includeInAccessToken"])
+				assert.Equal(t, true, bind["includeInIdToken"])
+				assert.Equal(t, false, bind["expectedIncludeInAccessToken"])
+				assert.Equal(t, true, bind["expectedIncludeInIdToken"])
+				assert.Equal(t, false, bind["visibleToAllClients"])
+			})
+		}
+	})
+
+	t.Run("409 CONCURRENT_UPDATE reload requiring step-up redirects to step-up sign-in", func(t *testing.T) {
+		initial := &api.GetRoleResponse{
+			Role:      api.RoleResponse{ID: 7, RoleIdentifier: "editors", Description: "Old", IncludeInIDToken: true, VisibleToAllClients: true, ClientIDs: []int64{}},
+			CallerCan: api.RoleCallerCanResponse{Change: true},
+		}
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		signIn := &roleStepUpPreparerStub{}
+
+		apiClient := &roleDetailsFakeAPI{
+			storedSeq: []*api.GetRoleResponse{initial},
+			getErrSeq: []error{nil, &apiclient.APIError{Code: "INSUFFICIENT_USER_AUTHENTICATION", Message: "Step up", StatusCode: http.StatusUnauthorized}},
+			updateErr: &apiclient.APIError{Code: "CONCURRENT_UPDATE", Message: "This role's token settings changed after they were loaded.", StatusCode: http.StatusConflict},
+		}
+		req := handlertest.Request(http.MethodPost, "/admin/roles/7/details",
+			handlertest.WithJWTInfo(oauthclient.JWTInfo{
+				TokenResponse: oauth.TokenResponse{AccessToken: "tok", Scope: "openid authserver:manage-roles"},
+				IDToken:       &oauth.JWTToken{Claims: map[string]any{"sub": "admin-sub"}},
+			}),
+			handlertest.WithPathValue("roleId", "7"),
+			handlertest.WithForm(url.Values{
+				"roleIdentifier":               {"editors"},
+				"expectedRoleIdentifier":       {"editors"},
+				"description":                  {"Old"},
+				"expectedDescription":          {"T2xk"},
+				"visibility":                   {"all_clients"},
+				"expectedIncludeInAccessToken": {"false"},
+				"expectedIncludeInIdToken":     {"true"},
+				"expectedVisibility":           {"all_clients"},
+			}),
+		)
+		rec := httptest.NewRecorder()
+		HandleDetailsPost(httpHelper, nil, apiClient, signIn, "https://console.example.com").ServeHTTP(rec, req)
+
+		assert.Equal(t, http.StatusFound, rec.Code)
+		assert.Equal(t, "https://auth.example/authorize?prompt=login", rec.Header().Get("Location"))
+		assert.Equal(t, "https://console.example.com/admin/roles/7/details?signed_in_again=1", signIn.returnTo)
+	})
+}
+
+type roleStepUpPreparerStub struct {
+	returnTo string
+}
+
+func (s *roleStepUpPreparerStub) PrepareSignIn(
+	_ context.Context,
+	_ string,
+	_ string,
+	redirectBack string,
+	_ oauthclient.SignInOptions,
+) (oauthclient.PreparedSignIn, error) {
+	s.returnTo = redirectBack
+	return oauthclient.PreparedSignIn{
+		AuthorizeURL:    "https://auth.example/authorize?prompt=login",
+		HandshakeCookie: &http.Cookie{Name: oauthclient.SignInHandshakeCookie, Value: "sealed", Path: "/auth/callback"},
+	}, nil
 }
 
 // ---- Delete ----

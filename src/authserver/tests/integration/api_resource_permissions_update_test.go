@@ -399,51 +399,187 @@ func TestAPIResourcePermissionsPut_TheLoadedListIsRequired(t *testing.T) {
 	}
 }
 
-// Two administrators load the same list. The first re-describes a permission and saves; the
-// second, still holding the list as it was, drops that permission and saves. The second save is
-// refused 409 CONCURRENT_UPDATE and the list reads back as the first save left it, where applying
-// the second's whole list would silently have undone the first's change (#428).
+// Two administrators load the same list. Each competing pair lets the first effective save
+// succeed and refuses the stale second writer with 409 CONCURRENT_UPDATE leaving rows and
+// timestamps untouched, and retrying after re-reading succeeds (#428, #1202 decision 11).
 func TestAPIResourcePermissionsPut_AnOutdatedLoadedListIsRefused(t *testing.T) {
 	accessToken, _ := createAdminClientWithToken(t)
 
-	resource := createTestResource(t, "perm-put-old-"+fake.LetterN(6), "Outdated Test")
-	defer func() { _ = database.DeleteResource(context.Background(), nil, resource.ID) }()
-	p1 := createTestPermission(t, resource.ID, "read", "Read")
-	p2 := createTestPermission(t, resource.ID, "write", "Write")
-	defer func() {
-		_ = database.DeletePermission(context.Background(), nil, p1.ID)
-		_ = database.DeletePermission(context.Background(), nil, p2.ID)
-	}()
+	t.Run("first re-describes and second drops", func(t *testing.T) {
+		resource := createTestResource(t, "perm-put-old-"+fake.LetterN(6), "Outdated Test")
+		defer func() { _ = database.DeleteResource(context.Background(), nil, resource.ID) }()
+		p1 := createTestPermission(t, resource.ID, "read", "Read")
+		p2 := createTestPermission(t, resource.ID, "write", "Write")
+		defer func() {
+			_ = database.DeletePermission(context.Background(), nil, p1.ID)
+			_ = database.DeletePermission(context.Background(), nil, p2.ID)
+		}()
 
-	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/resources/" + strconv.FormatInt(resource.ID, 10) + "/permissions"
-	loaded := storedPermissionEntries(t, resource.ID)
+		url := appConfig.AuthServer.BaseURL + "/api/v1/admin/resources/" + strconv.FormatInt(resource.ID, 10) + "/permissions"
+		loaded := storedPermissionEntries(t, resource.ID)
 
-	first := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateResourcePermissionsRequest{
-		Permissions: []api.ResourcePermissionUpsert{
+		first := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateResourcePermissionsRequest{
+			Permissions: []api.ResourcePermissionUpsert{
+				{ID: p1.ID, PermissionIdentifier: "read", Description: "Read"},
+				{ID: p2.ID, PermissionIdentifier: "write", Description: "Write anything"},
+			},
+			ExpectedPermissions: loaded,
+		})
+		defer func() { _ = first.Body.Close() }()
+		require.Equal(t, http.StatusOK, first.StatusCode)
+		afterFirstRows, err := database.GetPermissionsByResourceID(context.Background(), nil, resource.ID)
+		require.NoError(t, err)
+
+		second := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateResourcePermissionsRequest{
+			Permissions:         []api.ResourcePermissionUpsert{{ID: p1.ID, PermissionIdentifier: "read", Description: "Read"}},
+			ExpectedPermissions: loaded,
+		})
+		defer func() { _ = second.Body.Close() }()
+		assert.Equal(t, http.StatusConflict, second.StatusCode)
+		var errResp api.ErrorResponse
+		require.NoError(t, json.NewDecoder(second.Body).Decode(&errResp))
+		assert.Equal(t, "CONCURRENT_UPDATE", errResp.ErrorCode)
+
+		afterSecondRows, err := database.GetPermissionsByResourceID(context.Background(), nil, resource.ID)
+		require.NoError(t, err)
+		assert.Equal(t, afterFirstRows, afterSecondRows, "the outdated save wrote nothing and left timestamps untouched")
+		assert.ElementsMatch(t, []api.ResourcePermissionUpsert{
 			{ID: p1.ID, PermissionIdentifier: "read", Description: "Read"},
 			{ID: p2.ID, PermissionIdentifier: "write", Description: "Write anything"},
-		},
-		ExpectedPermissions: loaded,
+		}, storedPermissionEntries(t, resource.ID))
 	})
-	defer func() { _ = first.Body.Close() }()
-	require.Equal(t, http.StatusOK, first.StatusCode)
-	afterFirst := storedPermissionEntries(t, resource.ID)
 
-	second := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateResourcePermissionsRequest{
-		Permissions:         []api.ResourcePermissionUpsert{{ID: p1.ID, PermissionIdentifier: "read", Description: "Read"}},
-		ExpectedPermissions: loaded,
+	t.Run("starting from an empty list", func(t *testing.T) {
+		resource := createTestResource(t, "perm-put-empty-"+fake.LetterN(6), "Empty Outdated Test")
+		defer func() { _ = database.DeleteResource(context.Background(), nil, resource.ID) }()
+
+		url := appConfig.AuthServer.BaseURL + "/api/v1/admin/resources/" + strconv.FormatInt(resource.ID, 10) + "/permissions"
+		emptyLoaded := []api.ResourcePermissionUpsert{}
+
+		first := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateResourcePermissionsRequest{
+			Permissions:         []api.ResourcePermissionUpsert{{PermissionIdentifier: "read", Description: "Read by A"}},
+			ExpectedPermissions: emptyLoaded,
+		})
+		defer func() { _ = first.Body.Close() }()
+		require.Equal(t, http.StatusOK, first.StatusCode)
+		afterFirstRows, err := database.GetPermissionsByResourceID(context.Background(), nil, resource.ID)
+		require.NoError(t, err)
+		require.Len(t, afterFirstRows, 1)
+
+		// Second writer holding [] tries to add a permission (even with the same identifier) -> 409 CONCURRENT_UPDATE.
+		second := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateResourcePermissionsRequest{
+			Permissions:         []api.ResourcePermissionUpsert{{PermissionIdentifier: "read", Description: "Read by B"}},
+			ExpectedPermissions: emptyLoaded,
+		})
+		defer func() { _ = second.Body.Close() }()
+		assert.Equal(t, http.StatusConflict, second.StatusCode)
+		var errResp api.ErrorResponse
+		require.NoError(t, json.NewDecoder(second.Body).Decode(&errResp))
+		assert.Equal(t, "CONCURRENT_UPDATE", errResp.ErrorCode)
+
+		afterSecondRows, err := database.GetPermissionsByResourceID(context.Background(), nil, resource.ID)
+		require.NoError(t, err)
+		assert.Equal(t, afterFirstRows, afterSecondRows, "the stale empty-list save wrote nothing")
 	})
-	defer func() { _ = second.Body.Close() }()
-	assert.Equal(t, http.StatusConflict, second.StatusCode)
-	var errResp api.ErrorResponse
-	require.NoError(t, json.NewDecoder(second.Body).Decode(&errResp))
-	assert.Equal(t, "CONCURRENT_UPDATE", errResp.ErrorCode)
 
-	assert.ElementsMatch(t, afterFirst, storedPermissionEntries(t, resource.ID), "the outdated save wrote nothing")
-	assert.ElementsMatch(t, []api.ResourcePermissionUpsert{
-		{ID: p1.ID, PermissionIdentifier: "read", Description: "Read"},
-		{ID: p2.ID, PermissionIdentifier: "write", Description: "Write anything"},
-	}, afterFirst)
+	t.Run("two edits of the same description including line-ending change", func(t *testing.T) {
+		resource := createTestResource(t, "perm-put-same-"+fake.LetterN(6), "Same Row Outdated Test")
+		defer func() { _ = database.DeleteResource(context.Background(), nil, resource.ID) }()
+		p1 := createTestPermission(t, resource.ID, "read", "Read\nDocs")
+		defer func() { _ = database.DeletePermission(context.Background(), nil, p1.ID) }()
+
+		url := appConfig.AuthServer.BaseURL + "/api/v1/admin/resources/" + strconv.FormatInt(resource.ID, 10) + "/permissions"
+		loaded := storedPermissionEntries(t, resource.ID)
+
+		first := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateResourcePermissionsRequest{
+			Permissions:         []api.ResourcePermissionUpsert{{ID: p1.ID, PermissionIdentifier: "read", Description: "Read\r\nDocs"}},
+			ExpectedPermissions: loaded,
+		})
+		defer func() { _ = first.Body.Close() }()
+		require.Equal(t, http.StatusOK, first.StatusCode)
+		afterFirstRows, err := database.GetPermissionsByResourceID(context.Background(), nil, resource.ID)
+		require.NoError(t, err)
+
+		second := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateResourcePermissionsRequest{
+			Permissions:         []api.ResourcePermissionUpsert{{ID: p1.ID, PermissionIdentifier: "read", Description: "Read edited by B"}},
+			ExpectedPermissions: loaded,
+		})
+		defer func() { _ = second.Body.Close() }()
+		assert.Equal(t, http.StatusConflict, second.StatusCode)
+		var errResp api.ErrorResponse
+		require.NoError(t, json.NewDecoder(second.Body).Decode(&errResp))
+		assert.Equal(t, "CONCURRENT_UPDATE", errResp.ErrorCode)
+
+		afterSecondRows, err := database.GetPermissionsByResourceID(context.Background(), nil, resource.ID)
+		require.NoError(t, err)
+		assert.Equal(t, afterFirstRows, afterSecondRows)
+	})
+
+	t.Run("two edits of different rows from one list then review and retry", func(t *testing.T) {
+		resource := createTestResource(t, "perm-put-diff-"+fake.LetterN(6), "Different Rows Outdated Test")
+		defer func() { _ = database.DeleteResource(context.Background(), nil, resource.ID) }()
+		p1 := createTestPermission(t, resource.ID, "read", "Read")
+		p2 := createTestPermission(t, resource.ID, "write", "Write")
+		defer func() {
+			_ = database.DeletePermission(context.Background(), nil, p1.ID)
+			_ = database.DeletePermission(context.Background(), nil, p2.ID)
+		}()
+
+		url := appConfig.AuthServer.BaseURL + "/api/v1/admin/resources/" + strconv.FormatInt(resource.ID, 10) + "/permissions"
+		loaded := storedPermissionEntries(t, resource.ID)
+
+		first := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateResourcePermissionsRequest{
+			Permissions: []api.ResourcePermissionUpsert{
+				{ID: p1.ID, PermissionIdentifier: "read", Description: "Read by A"},
+				{ID: p2.ID, PermissionIdentifier: "write", Description: "Write"},
+			},
+			ExpectedPermissions: loaded,
+		})
+		defer func() { _ = first.Body.Close() }()
+		require.Equal(t, http.StatusOK, first.StatusCode)
+		afterFirstRows, err := database.GetPermissionsByResourceID(context.Background(), nil, resource.ID)
+		require.NoError(t, err)
+
+		second := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateResourcePermissionsRequest{
+			Permissions: []api.ResourcePermissionUpsert{
+				{ID: p1.ID, PermissionIdentifier: "read", Description: "Read"},
+				{ID: p2.ID, PermissionIdentifier: "write", Description: "Write by B"},
+			},
+			ExpectedPermissions: loaded,
+		})
+		defer func() { _ = second.Body.Close() }()
+		assert.Equal(t, http.StatusConflict, second.StatusCode)
+		var errResp api.ErrorResponse
+		require.NoError(t, json.NewDecoder(second.Body).Decode(&errResp))
+		assert.Equal(t, "CONCURRENT_UPDATE", errResp.ErrorCode)
+
+		afterSecondRows, err := database.GetPermissionsByResourceID(context.Background(), nil, resource.ID)
+		require.NoError(t, err)
+		assert.Equal(t, afterFirstRows, afterSecondRows, "second save must not merge or move timestamps")
+
+		// Re-read and reapply B's edit on top of A's committed list -> 200 OK.
+		refreshed := readResourcePermissions(t, url, accessToken)
+		refreshedExpected := make([]api.ResourcePermissionUpsert, 0, len(refreshed))
+		refreshedWanted := make([]api.ResourcePermissionUpsert, 0, len(refreshed))
+		for _, p := range refreshed {
+			entry := api.ResourcePermissionUpsert{ID: p.ID, PermissionIdentifier: p.PermissionIdentifier, Description: p.Description}
+			refreshedExpected = append(refreshedExpected, entry)
+			if p.ID == p2.ID {
+				entry.Description = "Write by B"
+			}
+			refreshedWanted = append(refreshedWanted, entry)
+		}
+		retry := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateResourcePermissionsRequest{
+			Permissions:         refreshedWanted,
+			ExpectedPermissions: refreshedExpected,
+		})
+		defer func() { _ = retry.Body.Close() }()
+		require.Equal(t, http.StatusOK, retry.StatusCode)
+		assert.ElementsMatch(t, []api.ResourcePermissionUpsert{
+			{ID: p1.ID, PermissionIdentifier: "read", Description: "Read by A"},
+			{ID: p2.ID, PermissionIdentifier: "write", Description: "Write by B"},
+		}, storedPermissionEntries(t, resource.ID))
+	})
 }
 
 // What the console does: read the resource's permissions through the API's GET, edit them, and

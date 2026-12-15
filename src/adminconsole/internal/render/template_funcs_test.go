@@ -174,7 +174,7 @@ func TestInstantOf(t *testing.T) {
 	}
 }
 
-// TestTemplateFuncMap_IsThisApplicationsFortyTwo pins the split #385 made. The one map in core
+// TestTemplateFuncMap_IsThisApplicationsFortyThree pins the split #385 made. The one map in core
 // held twenty-two and the auth server parsed every template with all of them, though its pages
 // call seven: T, Lang, Dir, Isolate, SentenceSeparator, args and versionComment, which are also
 // here. The rest -- the page predicates over this console's own URL paths, the JS bootstrap
@@ -201,8 +201,11 @@ func TestInstantOf(t *testing.T) {
 // the sidebar's Remembered browsers settings page and its confirmation view. BuiltInPermissionHelp
 // and BuiltInPermissionHelpData came in #1192, resolving localized explanations for exact built-in
 // authserver permission pairs on the fixed Grant to user page and in the shared permission picker.
-// TSplit came in #1005, splitting a single-slot catalog sentence into plain-text fragments around a placeholder so a template can place its own escaped markup at the slot.
-func TestTemplateFuncMap_IsThisApplicationsFortyTwo(t *testing.T) {
+// TSplit came in #1005, splitting a single-slot catalog sentence into plain-text fragments around a
+// placeholder so a template can place its own escaped markup at the slot. SplitRowDescription came
+// in #1202, bounding row descriptions to three logical lines with a shared whole-text direction for
+// native in-place expansion.
+func TestTemplateFuncMap_IsThisApplicationsFortyThree(t *testing.T) {
 	keys := make([]string, 0, len(templateFuncMap))
 	for k := range templateFuncMap {
 		keys = append(keys, k)
@@ -211,7 +214,7 @@ func TestTemplateFuncMap_IsThisApplicationsFortyTwo(t *testing.T) {
 
 	want := []string{
 		"BuiltInPermissionHelp", "BuiltInPermissionHelpData", "Can", "DateTime", "Dir", "DirectionOf", "FullName", "Isolate", "JSBootstrap", "Lang", "LocaleLabel", "LocaleOwnName", "LongDate", "RefCountry", "RefPhoneCountry",
-		"RefTimezone", "RememberedBrowserLabel", "RememberedBrowserName", "RememberedBrowserOS", "ScopeList", "SentenceSeparator", "SessionDevice", "Since", "T", "TCount", "TSplit", "add", "addURLParam", "args", "concat", "deref",
+		"RefTimezone", "RememberedBrowserLabel", "RememberedBrowserName", "RememberedBrowserOS", "ScopeList", "SentenceSeparator", "SessionDevice", "Since", "SplitRowDescription", "T", "TCount", "TSplit", "add", "addURLParam", "args", "concat", "deref",
 		"isAdminBrandingPage", "isAdminClientPage", "isAdminGroupPage", "isAdminLegalDocumentPage", "isAdminResourcePage", "isAdminRolePage", "isAdminSettingsEmailPage", "isAdminSettingsRememberBrowserPage",
 		"isAdminUserPage", "isLast", "versionComment",
 	}

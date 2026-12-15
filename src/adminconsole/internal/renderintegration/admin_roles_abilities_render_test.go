@@ -59,11 +59,11 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 		// Fresh full-administrator form starts at the top with no autofocus so Start from stays in view on phones.
 		assert.NotContains(t, fullAdmin, " autofocus", "fresh full-administrator form must not autofocus past Start from")
 
-		// Both non-credential text inputs allow browser history restoration on Back.
+		// Both non-credential text controls allow browser history restoration on Back.
 		roleIdentTag := regexp.MustCompile(`<input [^>]*id="roleIdentifier"[^>]*>`).FindString(fullAdmin)
 		require.NotEmpty(t, roleIdentTag)
 		assert.NotContains(t, roleIdentTag, `autocomplete="off"`)
-		descTag := regexp.MustCompile(`<input [^>]*id="description"[^>]*>`).FindString(fullAdmin)
+		descTag := regexp.MustCompile(`<textarea [^>]*id="description"[^>]*>`).FindString(fullAdmin)
 		require.NotEmpty(t, descTag)
 		assert.NotContains(t, descTag, `autocomplete="off"`)
 
@@ -179,10 +179,12 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 
 	t.Run("role tabs show only open tabs and Details gates Save/Delete on roles.write and callerCan.change", func(t *testing.T) {
 		const visibilityHint = "This hides the role&#39;s name. Users keep the permissions the role gives them with every client."
+		const rawRoleDesc = "Edit content\n\nPrimary & <cms>\r\nReview\rPublish"
+		const parsedRoleDesc = "Edit content\n\nPrimary & <cms>\nReview\nPublish"
 		role := &api.RoleResponse{
 			ID:                   4,
 			RoleIdentifier:       "editors",
-			Description:          "Edit content",
+			Description:          rawRoleDesc,
 			IncludeInAccessToken: true,
 			IncludeInIDToken:     false,
 			VisibleToAllClients:  false,
@@ -254,7 +256,7 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 		assert.NotContains(t, rolesBlocked, `confirmSave_modalDialog`)
 		assert.Contains(t, rolesBlocked, `<bdi dir="ltr">admin-console-client</bdi>`)
 		assert.Contains(t, rolesBlocked, `<bdi dir="ltr">payroll</bdi>`)
-		assert.Contains(t, rolesBlocked, `<dd><bdi>Edit content</bdi></dd>`)
+		assertDetailListMultilineDescriptionBDI(t, rolesBlocked, "Description", parsedRoleDesc)
 		assert.Contains(t, rolesBlocked, visibilityHint)
 
 		// read-users sees Details, Permissions, Users, Groups (not Clients) and read-only details
@@ -277,10 +279,10 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 		assert.NotContains(t, userReader, manageOnlySentence)
 		assert.Contains(t, userReader, `<bdi dir="ltr">admin-console-client</bdi>`)
 		assert.Contains(t, userReader, `<bdi dir="ltr">payroll</bdi>`)
-		assert.Contains(t, userReader, `<dd><bdi>Edit content</bdi></dd>`)
+		assertDetailListMultilineDescriptionBDI(t, userReader, "Description", parsedRoleDesc)
 		assert.Contains(t, userReader, visibilityHint)
 
-		// read-users on a restricted role with no selected clients sees the empty-visibility notice.
+		// read-users on a restricted role with no selected clients sees the empty-visibility notice and omits empty Description.
 		emptyRole := &api.RoleResponse{ID: 4, RoleIdentifier: "editors", VisibleToAllClients: false, ClientIDs: []int64{}}
 		emptyBind := map[string]interface{}{
 			"roleId":              emptyRole.ID,
@@ -293,6 +295,7 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 		}
 		emptyReader := renderPageWithScope(t, renderer, "/admin/roles/4/details", "/layouts/menu_layout.html", "/admin_roles_details.html",
 			emptyBind, nil, "openid authserver:read-users", "en", settings)
+		assertDetailListOmitsTerm(t, emptyReader, "Description")
 		assert.Contains(t, emptyReader, `id="noVisibleClientsNotice"`)
 		assert.Contains(t, emptyReader, html.EscapeString(i18n.T(i18n.WithLocale(t.Context(), false, "en"), "adminconsole.admin_roles.details.visibility_no_clients_value")))
 
@@ -327,22 +330,35 @@ func TestRender_AdminRoles_AbilitiesAndCallerCan(t *testing.T) {
 				"visibleToAllClients": true,
 			}, nil, "openid authserver:manage-roles", "pt-BR", settings)
 		assert.Contains(t, stdBlocked, `<bdi dir="ltr">authserver-user-administrator</bdi>`)
-		assert.Contains(t, stdBlocked, `<dd><bdi>Holds authserver:manage-users</bdi></dd>`)
+		assertDetailListMultilineDescriptionBDI(t, stdBlocked, "Descrição", "Holds authserver:manage-users")
 	})
 
 	t.Run("delete page shows manage-only sentence and no Delete button when callerCan.change is false", func(t *testing.T) {
+		const rawDelDesc = "Holds authserver:manage-users\n\nPrimary & <ops>\r\nOn-call\rBackup"
+		const parsedDelDesc = "Holds authserver:manage-users\n\nPrimary & <ops>\nOn-call\nBackup"
 		blocked := renderPageWithScope(t, renderer, "/admin/roles/4/delete", "/layouts/menu_layout.html", "/admin_roles_delete.html",
 			map[string]interface{}{
-				"role":        &api.RoleResponse{ID: 4, RoleIdentifier: "authserver-user-administrator", Description: "Holds authserver:manage-users"},
+				"role":        &api.RoleResponse{ID: 4, RoleIdentifier: "authserver-user-administrator", Description: rawDelDesc},
 				"callerCan":   api.RoleCallerCanResponse{Change: false},
 				"userCount":   1,
 				"groupCount":  0,
 				"clientCount": 0,
 			}, nil, "openid authserver:manage-roles", "en", settings)
 		assert.Contains(t, blocked, manageOnlySentence)
-		assert.Contains(t, blocked, `<dd><bdi>Holds authserver:manage-users</bdi></dd>`)
+		assertDetailListMultilineDescriptionBDI(t, blocked, "Description", parsedDelDesc)
 		assert.NotContains(t, blocked, `id="btnDelete"`)
 		assert.NotContains(t, blocked, `id="roleIdentifier"`)
+
+		emptyBlocked := renderPageWithScope(t, renderer, "/admin/roles/4/delete", "/layouts/menu_layout.html", "/admin_roles_delete.html",
+			map[string]interface{}{
+				"role":        &api.RoleResponse{ID: 4, RoleIdentifier: "authserver-user-administrator", Description: ""},
+				"callerCan":   api.RoleCallerCanResponse{Change: false},
+				"userCount":   1,
+				"groupCount":  0,
+				"clientCount": 0,
+			}, nil, "openid authserver:manage-roles", "en", settings)
+		assertDetailListOmitsTerm(t, emptyBlocked, "Description")
+		assert.Contains(t, emptyBlocked, manageOnlySentence)
 	})
 
 	t.Run("permissions tab hides Remove on administrative permissions for non-full-admin, omits Save for readers, and respects callerCan.change", func(t *testing.T) {

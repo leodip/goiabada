@@ -45,13 +45,16 @@ func HandleNewPost(
 
 	return func(w http.ResponseWriter, r *http.Request) {
 
+		rawDescription := r.FormValue("description")
+		draftDescription := render.NormalizeDescriptionLineEndings(rawDescription)
+
 		// A refused group is drawn with every input as submitted, both switches included.
 		renderError := func(message, errorField string) {
 			bind := map[string]interface{}{
 				"error":                message,
 				"errorField":           errorField,
 				"groupIdentifier":      r.FormValue("groupIdentifier"),
-				"description":          r.FormValue("description"),
+				"description":          draftDescription,
 				"includeInAccessToken": r.FormValue("includeInAccessToken") == "on",
 				"includeInIdToken":     r.FormValue("includeInIdToken") == "on",
 			}
@@ -71,7 +74,7 @@ func HandleNewPost(
 
 		// Parse form data
 		groupIdentifier := strings.TrimSpace(r.FormValue("groupIdentifier"))
-		description := strings.TrimSpace(r.FormValue("description"))
+		description, _ := render.ResolveSubmittedDescription("", rawDescription)
 		includeInIDToken := r.FormValue("includeInIdToken") == "on"
 		includeInAccessToken := r.FormValue("includeInAccessToken") == "on"
 

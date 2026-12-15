@@ -214,6 +214,30 @@ type CreateClientResponse struct {
 	Client ClientResponse `json:"client"`
 }
 
+// ExpectedClientSettings carries the client's main settings and controlling mode/flow flags as the
+// caller last read them from GET /api/v1/admin/clients/{id}. PUT /api/v1/admin/clients/{id}
+// compares every field byte-for-byte under the administrators' and client row locks before writing
+// (#1202 decision 6).
+type ExpectedClientSettings struct {
+	ClientIdentifier         string `json:"clientIdentifier"`
+	Description              string `json:"description"`
+	WebsiteURL               string `json:"websiteUrl"`
+	PrivacyPolicyURL         string `json:"privacyPolicyUrl"`
+	TermsOfServiceURL        string `json:"termsOfServiceUrl"`
+	DisplayName              string `json:"displayName"`
+	Enabled                  bool   `json:"enabled"`
+	ConsentRequired          bool   `json:"consentRequired"`
+	RememberConsent          bool   `json:"rememberConsent"`
+	ShowLogo                 bool   `json:"showLogo"`
+	ShowDisplayName          bool   `json:"showDisplayName"`
+	ShowDescription          bool   `json:"showDescription"`
+	ShowWebsiteURL           bool   `json:"showWebsiteUrl"`
+	DefaultACRLevel          string `json:"defaultAcrLevel"`
+	AllowRememberedBrowser   bool   `json:"allowRememberedBrowser"`
+	IsPublic                 bool   `json:"isPublic"`
+	AuthorizationCodeEnabled bool   `json:"authorizationCodeEnabled"`
+}
+
 type UpdateClientSettingsRequest struct {
 	ClientIdentifier string `json:"clientIdentifier"`
 	Description      string `json:"description"`
@@ -237,6 +261,9 @@ type UpdateClientSettingsRequest struct {
 	// AllowRememberedBrowser is optional: nil or absent preserves the stored value; explicit true
 	// or false updates it (#1168 decision 4).
 	AllowRememberedBrowser *bool `json:"allowRememberedBrowser,omitempty"`
+	// ExpectedSettings is the client's settings and controlling mode/flow flags as read from
+	// GET /api/v1/admin/clients/{id}; required on every update (#1202 decision 6).
+	ExpectedSettings *ExpectedClientSettings `json:"expectedSettings,omitempty"`
 }
 
 // UpdateClientAuthenticationRequest is used to change a client's

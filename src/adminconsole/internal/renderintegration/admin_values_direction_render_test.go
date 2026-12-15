@@ -11,6 +11,7 @@ import (
 
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminclienthandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/admingrouphandlers"
+	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminrolehandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminsettingshandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminuserhandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
@@ -18,6 +19,7 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/oauth"
 
 	"github.com/stretchr/testify/assert"
@@ -67,7 +69,7 @@ func TestRender_EveryValueAnAdminPageShowsIsMarkedByItsDirection(t *testing.T) {
 			map[string]interface{}{"clients": []api.ClientResponse{{ID: 7, ClientIdentifier: "orders-web", Description: "طلبات (الويب)"}}},
 			[]string{
 				`<a class="text-link" href="/admin/clients/7/settings"><bdi dir="ltr">orders-web</bdi></a>`,
-				`<span class="cell-secondary"><bdi>طلبات (الويب)</bdi></span>`,
+				`<div class="row-description row-description-secondary"><bdi class="whitespace-pre-line">طلبات (الويب)</bdi></div>`,
 			}, nil},
 		{"a client's groups", "/admin/clients/7/groups", "/admin_clients_groups.html",
 			map[string]interface{}{
@@ -89,9 +91,167 @@ func TestRender_EveryValueAnAdminPageShowsIsMarkedByItsDirection(t *testing.T) {
 			},
 			[]string{
 				`<a class="text-link font-mono text-sm" href="/admin/groups/5/settings"><bdi dir="ltr">ops-team</bdi></a>`,
-				`<span class="cell-secondary"><bdi>فريق العمليات (v2)</bdi></span>`,
+				`<div class="row-description row-description-secondary"><bdi class="whitespace-pre-line">فريق العمليات (v2)</bdi></div>`,
 				`<li class="break-words"><bdi dir="ltr">orders-api:read</bdi></li>`,
 				`<a class="text-link" href="/admin/roles/9/details"><bdi dir="ltr">order-manager</bdi></a>`,
+			}, nil},
+		{"a group's read-only settings", "/admin/groups/5/settings", "/admin_groups_settings.html",
+			map[string]interface{}{
+				"groupId": int64(5),
+				"storedGroup": &api.GroupResponse{
+					ID:                   5,
+					GroupIdentifier:      "ops-team",
+					Description:          "فريق العمليات (v2)\n\nالدعم\r\nالمبيعات\rالتدقيق",
+					IncludeInAccessToken: true,
+				},
+				"callerCan": api.GroupCallerCanResponse{Change: false},
+			},
+			[]string{
+				`<dd class="font-mono text-sm break-words"><bdi dir="ltr">ops-team</bdi></dd>`,
+			}, nil},
+		{"a group's delete confirmation", "/admin/groups/5/delete", "/admin_groups_delete.html",
+			map[string]interface{}{
+				"group": &api.GroupResponse{
+					ID:              5,
+					GroupIdentifier: "ops-team",
+					Description:     "فريق العمليات (v2)\n\nالدعم\r\nالمبيعات\rالتدقيق",
+				},
+				"callerCan":      api.GroupCallerCanResponse{Change: true, Delete: true},
+				"countOfUsers":   2,
+				"countOfClients": 1,
+			},
+			[]string{
+				`<dd class="font-mono text-sm break-words"><bdi dir="ltr">ops-team</bdi></dd>`,
+			}, nil},
+		{"a resource's delete confirmation", "/admin/resources/2/delete", "/admin_resources_delete.html",
+			map[string]interface{}{
+				"resource": &api.ResourceResponse{
+					ID:                 2,
+					ResourceIdentifier: "orders-api",
+					Description:        "فريق العمليات (v2)\n\nالدعم\r\nالمبيعات\rالتدقيق",
+				},
+				"isSystemLevelResource": false,
+				"permissions":           []api.PermissionResponse{{ID: 10, PermissionIdentifier: "read"}},
+			},
+			[]string{
+				`<dd class="font-mono text-sm break-words"><bdi dir="ltr">orders-api</bdi></dd>`,
+			}, nil},
+		{"a client's delete confirmation", "/admin/clients/7/delete", "/admin_clients_delete.html",
+			map[string]interface{}{
+				"client": struct {
+					api.ClientResponse
+					Permissions []api.PermissionResponse
+				}{
+					ClientResponse: api.ClientResponse{
+						ID:               7,
+						ClientIdentifier: "orders-web",
+						Description:      "فريق العمليات (v2)\n\nالدعم\r\nالمبيعات\rالتدقيق",
+						Enabled:          true,
+					},
+				},
+				"callerCan": api.ClientCallerCanResponse{Change: true},
+			},
+			[]string{
+				`<dd class="font-mono text-sm"><bdi dir="ltr">orders-web</bdi></dd>`,
+			}, nil},
+		{"a role's read-only details", "/admin/roles/4/details", "/admin_roles_details.html",
+			map[string]interface{}{
+				"roleId": int64(4),
+				"storedRole": &api.RoleResponse{
+					ID:                  4,
+					RoleIdentifier:      "editors",
+					Description:         "فريق العمليات (v2)\n\nالدعم\r\nالمبيعات\rالتدقيق",
+					VisibleToAllClients: true,
+				},
+				"callerCan": api.RoleCallerCanResponse{Change: false},
+			},
+			[]string{
+				`<dd class="font-mono text-sm break-words"><bdi dir="ltr">editors</bdi></dd>`,
+			}, nil},
+		{"a role's delete confirmation", "/admin/roles/4/delete", "/admin_roles_delete.html",
+			map[string]interface{}{
+				"role": &api.RoleResponse{
+					ID:             4,
+					RoleIdentifier: "editors",
+					Description:    "فريق العمليات (v2)\n\nالدعم\r\nالمبيعات\rالتدقيق",
+				},
+				"callerCan":   api.RoleCallerCanResponse{Change: true},
+				"userCount":   1,
+				"groupCount":  2,
+				"clientCount": 0,
+			},
+			[]string{
+				`<dd class="font-mono text-sm break-words"><bdi dir="ltr">editors</bdi></dd>`,
+			}, nil},
+		{"a role's visibility hints", "/admin/roles/4/details", "/admin_roles_details.html",
+			map[string]interface{}{
+				"roleId":                 int64(4),
+				"storedRole":             &api.RoleResponse{ID: 4, RoleIdentifier: "editors", VisibleToAllClients: false},
+				"callerCan":              api.RoleCallerCanResponse{Change: true},
+				"roleIdentifier":         "editors",
+				"expectedRoleIdentifier": "editors",
+				"expectedDescription":    "",
+				"visibleToAllClients":    false,
+				"clients": []adminrolehandlers.RoleVisibleClientChoice{
+					{ID: 7, Identifier: "orders-web", Description: "فريق العمليات (v2)\n\nالدعم\r\nالمبيعات\rالتدقيق", Selected: true},
+				},
+				"expectedClientIds": []int64{7},
+			},
+			[]string{
+				`<bdi dir="ltr">orders-web</bdi>`,
+			}, nil},
+		{"new user defaults hints", "/admin/settings/general", "/admin_settings_general.html",
+			map[string]interface{}{
+				"settings":       adminsettingshandlers.SettingsGeneral{PasswordPolicy: "nist"},
+				"storedSettings": adminsettingshandlers.SettingsGeneral{PasswordPolicy: "nist"},
+				"newUserDefaultRoleChoices": []adminsettingshandlers.NewUserDefaultChoice{
+					{ID: 4, Identifier: "editors", Description: "فريق العمليات (v2)\n\nالدعم\r\nالمبيعات\rالتدقيق", Selected: true},
+				},
+				"newUserDefaultGroupChoices": []adminsettingshandlers.NewUserDefaultChoice{
+					{ID: 5, Identifier: "ops-team", Description: "فريق العمليات (v2)\n\nالدعم\r\nالمبيعات\rالتدقيق", Selected: false},
+				},
+				"expectedDefaultRoleIds":  []int64{4},
+				"expectedDefaultGroupIds": []int64{},
+			},
+			[]string{
+				`<bdi dir="ltr">editors</bdi>`,
+				`<bdi dir="ltr">ops-team</bdi>`,
+			}, nil},
+		{"a legal document's app selection hints", "/admin/legal-documents/7/apps", "/admin_legal_documents_apps.html",
+			map[string]interface{}{
+				"doc":     legalDocumentAt(7, "terms-of-use", "must_accept", "سياسة الخصوصية", 2),
+				"allApps": false,
+				"apps": []struct {
+					ID          int64
+					Identifier  string
+					Description string
+					Selected    bool
+				}{
+					{ID: 7, Identifier: "orders-web", Description: "فريق العمليات (v2)\n\nالدعم\r\nالمبيعات\rالتدقيق", Selected: true},
+				},
+				"expectedClientIds": []int64{7},
+			},
+			[]string{
+				`<bdi dir="ltr">orders-web</bdi>`,
+			}, nil},
+		{"a role's permission confirmation", "/admin/roles/4/permissions/confirm", "/admin_roles_permissions_confirm.html",
+			map[string]interface{}{
+				"role":                         &api.RoleResponse{ID: 4, RoleIdentifier: "editors"},
+				"callerCan":                    api.RoleCallerCanResponse{Change: true},
+				"draftId":                      "draft-1",
+				"confirmLink":                  "/admin/roles/4/permissions/confirm?draft=draft-1",
+				"addedPermissions":             []adminrolehandlers.GrantedPermission{{ID: 101, Scope: "authserver:manage"}},
+				"addsAdministrativePermission": true,
+				"newAdministratorsSentence":    "1 client",
+				"newAdmins": []adminrolehandlers.NewAdminEntry{
+					{Kind: "client", Primary: "orders-bot", Description: "فريق العمليات (v2)\n\nالدعم\r\nالمبيعات\rالتدقيق"},
+				},
+				"remainingNewAdmins": 0,
+				"newAdminsPaginator": pagination.New(1, 10, 1, 5),
+			},
+			[]string{
+				`<bdi dir="ltr">orders-bot</bdi>`,
+				`<span class="cell-secondary"><bdi class="whitespace-pre-line">فريق العمليات (v2)` + "\n\n" + `الدعم` + "\r\n" + `المبيعات` + "\r" + `التدقيق</bdi></span>`,
 			}, nil},
 		{"a group's members", "/admin/groups/5/members", "/admin_groups_members.html",
 			map[string]interface{}{
@@ -114,7 +274,7 @@ func TestRender_EveryValueAnAdminPageShowsIsMarkedByItsDirection(t *testing.T) {
 			[]string{
 				`<a class="text-link" href="/admin/users/9/details"><bdi dir="ltr">rania@example.com</bdi></a>`,
 				`<a class="text-link font-mono text-sm" href="/admin/clients/7/settings"><bdi dir="ltr">orders-sync</bdi></a>`,
-				`<span class="cell-secondary"><bdi>مزامنة الطلبات (v2)</bdi></span>`,
+				`<div class="row-description row-description-secondary"><bdi class="whitespace-pre-line">مزامنة الطلبات (v2)</bdi></div>`,
 			}, nil},
 		{"the users list", "/admin/users", "/admin_users.html",
 			map[string]interface{}{"pageResult": adminuserhandlers.PageResult{Users: []api.UserResponse{raniaNamed}, Total: 1, Page: 1, PageSize: 20},
@@ -205,7 +365,7 @@ func TestRender_EveryValueAnAdminPageShowsIsMarkedByItsDirection(t *testing.T) {
 			},
 			[]string{
 				`<bdi dir="ltr">orders-api:refund</bdi>`,
-				`<span class="cell-secondary"><bdi class="whitespace-pre-line">استرداد الطلبات (v2)</bdi></span>`,
+				`<div class="row-description row-description-secondary"><bdi class="whitespace-pre-line">استرداد الطلبات (v2)</bdi></div>`,
 				`href="/admin/roles/20/permissions"><bdi dir="ltr">order-manager</bdi></a>`,
 				`href="/admin/groups/30/roles"><bdi dir="ltr">fulfilment</bdi></a>`,
 			}, nil},
@@ -249,7 +409,7 @@ func TestRender_EveryValueAnAdminPageShowsIsMarkedByItsDirection(t *testing.T) {
 			},
 			[]string{
 				`<bdi dir="ltr">orders-api:refund</bdi>`,
-				`<span class="cell-secondary"><bdi class="whitespace-pre-line">استرداد الطلبات (v2)</bdi></span>`,
+				`<div class="row-description row-description-secondary"><bdi class="whitespace-pre-line">استرداد الطلبات (v2)</bdi></div>`,
 				`href="/admin/roles/20/permissions"><bdi dir="ltr">order-manager</bdi></a>`,
 				`href="/admin/groups/30/roles"><bdi dir="ltr">fulfilment</bdi></a>`,
 			}, nil},
@@ -312,9 +472,9 @@ func TestRender_EveryValueAnAdminPageShowsIsMarkedByItsDirection(t *testing.T) {
 				`<bdi dir="ltr">ana_user</bdi>`,
 				`<bdi>فاطمة أحمد</bdi>`,
 				`href="/admin/groups/30/roles"><bdi dir="ltr">fulfilment</bdi></a>`,
-				`<bdi>فريق التجهيز</bdi>`,
+				`<div class="row-description row-description-secondary"><bdi class="whitespace-pre-line">فريق التجهيز</bdi></div>`,
 				`href="/admin/clients/21/roles"><bdi dir="ltr">warehouse-sync</bdi></a>`,
-				`<bdi>مزامنة المستودع</bdi>`,
+				`<div class="row-description row-description-secondary"><bdi class="whitespace-pre-line">مزامنة المستودع</bdi></div>`,
 			}, nil},
 		{"everyone with a permission", "/admin/resources/2/everyone-with-permission", "/admin_resources_everyone_with_permission.html",
 			func() map[string]interface{} {
@@ -382,9 +542,9 @@ func TestRender_EveryValueAnAdminPageShowsIsMarkedByItsDirection(t *testing.T) {
 				`<bdi dir="ltr">ana_user</bdi>`,
 				`<bdi>فاطمة أحمد</bdi>`,
 				`href="/admin/groups/30/permissions"><bdi dir="ltr">fulfilment</bdi></a>`,
-				`<bdi>فريق التجهيز</bdi>`,
+				`<div class="row-description row-description-secondary"><bdi class="whitespace-pre-line">فريق التجهيز</bdi></div>`,
 				`href="/admin/clients/21/permissions"><bdi dir="ltr">warehouse-sync</bdi></a>`,
-				`<bdi>مزامنة المستودع</bdi>`,
+				`<div class="row-description row-description-secondary"><bdi class="whitespace-pre-line">مزامنة المستودع</bdi></div>`,
 				`href="/admin/roles/20/permissions"><bdi dir="ltr">order-manager</bdi></a>`,
 				`href="/admin/groups/30/roles"><bdi dir="ltr">fulfilment</bdi></a>`,
 			}, nil},
@@ -430,7 +590,25 @@ func TestRender_EveryValueAnAdminPageShowsIsMarkedByItsDirection(t *testing.T) {
 				out := drawAdminValues(t, attach, tc.path, tc.page, tc.bind)
 				assertConsoleValueMarks(t, out, valueMarks{shown: tc.shown, shownLike: tc.shownLike})
 				if tc.page == "/admin_users_permissions.html" || tc.page == "/admin_clients_permissions.html" {
-					assertMultilineDescriptionBDI(t, out, "effectivePermissionsTable", "North\nSouth\nEast\nWest")
+					langCtx := attach(context.Background())
+					assertRowDescriptionSplit(t, out, "effectivePermissionsTable", "orders-api:export",
+						"North\nSouth\nEast", "West", "ltr",
+						i18n.T(langCtx, "js.row_description.show_more"),
+						i18n.T(langCtx, "js.row_description.show_less"),
+						"orders-api:export", true)
+				}
+				switch tc.name {
+				case "a group's read-only settings", "a group's delete confirmation",
+					"a resource's delete confirmation", "a client's delete confirmation",
+					"a role's read-only details", "a role's delete confirmation":
+					assertDetailListMultilineDescriptionBDI(t, out, "", "فريق العمليات (v2)\n\nالدعم\nالمبيعات\nالتدقيق")
+				case "a role's visibility hints":
+					assertHintMultilineDescriptionBDI(t, out, "visible-client-7-hint", "فريق العمليات (v2)\n\nالدعم\nالمبيعات\nالتدقيق")
+				case "new user defaults hints":
+					assertHintMultilineDescriptionBDI(t, out, "default-role-4-hint", "فريق العمليات (v2)\n\nالدعم\nالمبيعات\nالتدقيق")
+					assertHintMultilineDescriptionBDI(t, out, "default-group-5-hint", "فريق العمليات (v2)\n\nالدعم\nالمبيعات\nالتدقيق")
+				case "a legal document's app selection hints":
+					assertHintMultilineDescriptionBDI(t, out, "app-7-hint", "فريق العمليات (v2)\n\nالدعم\nالمبيعات\nالتدقيق")
 				}
 			})
 		}
@@ -468,6 +646,24 @@ func TestRender_AdminPagesIsolateTheValuesInTheirTitlesAndTooltips(t *testing.T)
 				"pageResult": adminsettingshandlers.AuditLogsPageResult{Page: 1, PageSize: 20},
 				"paginator":  pagination.New(0, 20, 1, 5), "paginatorLink": "/admin/settings/audit-log-viewer"},
 			`<option value="user_login">LRIuser_loginPDI</option>`},
+		{"a client's introspection resource option", "/admin/clients/7/introspection", "/admin_clients_introspection.html",
+			map[string]interface{}{
+				"client": struct {
+					ClientID            int64
+					ClientIdentifier    string
+					IsPublic            bool
+					IsSystemLevelClient bool
+					Resources           []struct {
+						ID         int64
+						Identifier string
+					}
+				}{ClientID: 7, ClientIdentifier: "orders-web"},
+				"callerCan": api.ClientCallerCanResponse{Change: true},
+				"resources": render.LookupResourceChoices([]api.LookupResourceResponse{{
+					ID: 2, ResourceIdentifier: "orders-api", Description: "طلبات\n\nالويب\r\nالفوترة",
+				}}),
+			},
+			`<option value="2" data-resource-identifier="orders-api" data-description="طلبات\n\nالويب\r\nالفوترة">FSIorders-api – طلبات الويب الفوترةPDI</option>`},
 	} {
 		for language, attach := range map[string]func(context.Context) context.Context{
 			"ar": inLanguage("ar"), "en": inLanguage("en"), "pt-BR": inLanguage("pt-BR"),

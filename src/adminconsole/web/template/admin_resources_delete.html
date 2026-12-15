@@ -31,7 +31,7 @@
       <dd class="font-mono text-sm break-words"><bdi dir="ltr">{{ .resource.ResourceIdentifier }}</bdi></dd>
       {{ if .resource.Description }}
       <dt>{{ T $.ctx "adminconsole.admin_resources.delete.field.description" }}</dt>
-      <dd><bdi>{{ .resource.Description }}</bdi></dd>
+      <dd><bdi class="whitespace-pre-line">{{ .resource.Description }}</bdi></dd>
       {{ end }}
       <dt>{{ T $.ctx "adminconsole.admin_resources.delete.field.permissions" }}</dt>
       <dd>

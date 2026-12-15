@@ -335,6 +335,7 @@ func TestGranularScopes_ManageClientsCanAccessClientEndpointsOnly(t *testing.T) 
 	resp = makeAPIRequest(t, "PUT", fmt.Sprintf("%s/api/v1/admin/clients/%d", baseURL, testClient.ID), accessToken, map[string]interface{}{
 		"clientIdentifier": testClient.ClientIdentifier,
 		"description":      "Updated description",
+		"expectedSettings": expectedSettingsFromClient(testClient),
 	})
 	assert.Equal(t, http.StatusOK, resp.StatusCode, "manage-clients should update client")
 	_ = resp.Body.Close()
@@ -452,6 +453,7 @@ func TestGranularScopes_ManageCanAccessAllEndpoints(t *testing.T) {
 	resp = makeAPIRequest(t, "PUT", fmt.Sprintf("%s/api/v1/admin/clients/%d", baseURL, testClient.ID), accessToken, map[string]interface{}{
 		"clientIdentifier": testClient.ClientIdentifier,
 		"description":      "Updated description",
+		"expectedSettings": expectedSettingsFromClient(testClient),
 	})
 	assert.Equal(t, http.StatusOK, resp.StatusCode, "manage should update client")
 	_ = resp.Body.Close()

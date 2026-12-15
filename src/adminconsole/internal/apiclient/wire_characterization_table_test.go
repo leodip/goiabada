@@ -28,8 +28,12 @@ var (
 	charAccountLogout       = &api.AccountLogoutRequest{PostLogoutRedirectURI: "https://console.example.com/"}
 	charUpdateAuditSettings = &api.UpdateSettingsAuditLogsRequest{AuditLogRetentionDays: 30}
 
-	charCreateClient      = &api.CreateClientRequest{ClientIdentifier: "a-new-client", AllowRememberedBrowser: &charBoolFalse}
-	charUpdateClient      = &api.UpdateClientSettingsRequest{ClientIdentifier: "a-client", AllowRememberedBrowser: &charBoolFalse}
+	charCreateClient = &api.CreateClientRequest{ClientIdentifier: "a-new-client", AllowRememberedBrowser: &charBoolFalse}
+	charUpdateClient = &api.UpdateClientSettingsRequest{
+		ClientIdentifier:       "a-client",
+		AllowRememberedBrowser: &charBoolFalse,
+		ExpectedSettings:       &api.ExpectedClientSettings{ClientIdentifier: "a-client", DefaultACRLevel: "urn:goiabada:level2_optional"},
+	}
 	charUpdateClientAuth  = &api.UpdateClientAuthenticationRequest{IsPublic: true}
 	charUpdateClientFlows = &api.UpdateClientOAuth2FlowsRequest{AuthorizationCodeEnabled: true}
 	charUpdateClientRedir = &api.UpdateClientRedirectURIsRequest{RedirectURIs: []string{"https://app.example.com/cb"},
@@ -55,7 +59,7 @@ var (
 	charCreateGroupAttr = &api.CreateGroupAttributeRequest{Key: "department", Value: "sales"}
 	charUpdateGroupAttr = &api.UpdateGroupAttributeRequest{Key: "department", Value: "support"}
 	charCreateGroup     = &api.CreateGroupRequest{GroupIdentifier: "a-new-group"}
-	charUpdateGroup     = &api.UpdateGroupRequest{GroupIdentifier: "a-group"}
+	charUpdateGroup     = &api.UpdateGroupRequest{GroupIdentifier: "a-group", ExpectedSettings: &api.ExpectedGroupSettings{GroupIdentifier: "a-group"}}
 	charUpdateUserGrps  = &api.UpdateUserGroupsRequest{GroupIDs: []int64{5}, ExpectedGroupIDs: []int64{3}}
 	charUpdateGroupPerm = &api.UpdateGroupPermissionsRequest{PermissionIDs: []int64{8}, ExpectedPermissionIDs: []int64{3}}
 	charUpdateUserPerm  = &api.UpdateUserPermissionsRequest{PermissionIDs: []int64{8}, ExpectedPermissionIDs: []int64{3}}
@@ -64,7 +68,7 @@ var (
 
 	charUpdateUserPhone = &api.UpdateUserPhoneRequest{PhoneNumber: "5555678"}
 	charCreateResource  = &api.CreateResourceRequest{ResourceIdentifier: "a-new-resource"}
-	charUpdateResource  = &api.UpdateResourceRequest{ResourceIdentifier: "a-resource"}
+	charUpdateResource  = &api.UpdateResourceRequest{ResourceIdentifier: "a-resource", ExpectedSettings: &api.ExpectedResourceSettings{ResourceIdentifier: "a-resource"}}
 
 	charUpdateEmailSettings           = &api.UpdateSettingsEmailRequest{SMTPHost: "smtp.example.com"}
 	charSendTestEmail                 = &api.SendTestEmailRequest{To: "jane@example.com"}
@@ -93,7 +97,7 @@ var (
 	charRoleClientIDs    = []int64{3, 4}
 	charRoleExpectedIDs  = []int64{3}
 	charCreateRole       = &api.CreateRoleRequest{RoleIdentifier: "a-new-role", Description: "A new role", IncludeInIDToken: &charBoolTrue, IncludeInAccessToken: &charBoolFalse, VisibleToAllClients: &charBoolFalse, ClientIDs: &charRoleClientIDs}
-	charUpdateRole       = &api.UpdateRoleRequest{RoleIdentifier: "a-role", ExpectedRoleIdentifier: "old-role", Description: &charRoleDesc, ExpectedDescription: &charRoleExpectedDesc, IncludeInIDToken: &charBoolFalse, IncludeInAccessToken: &charBoolTrue, VisibleToAllClients: &charBoolFalse, ClientIDs: &charRoleClientIDs, ExpectedVisibleToAllClients: &charBoolFalse, ExpectedClientIDs: &charRoleExpectedIDs}
+	charUpdateRole       = &api.UpdateRoleRequest{RoleIdentifier: "a-role", ExpectedRoleIdentifier: "old-role", Description: &charRoleDesc, ExpectedDescription: &charRoleExpectedDesc, IncludeInIDToken: &charBoolFalse, ExpectedIncludeInIDToken: &charBoolTrue, IncludeInAccessToken: &charBoolTrue, ExpectedIncludeInAccessToken: &charBoolFalse, VisibleToAllClients: &charBoolFalse, ClientIDs: &charRoleClientIDs, ExpectedVisibleToAllClients: &charBoolFalse, ExpectedClientIDs: &charRoleExpectedIDs}
 	charUpdateRolePerms  = &api.UpdateRolePermissionsRequest{PermissionIDs: []int64{8}, ExpectedPermissionIDs: []int64{}, ExpectedUserCount: &charInt1, ExpectedGroupCount: &charInt2, ExpectedClientCount: &charInt0, ExpectedReachFingerprint: "fp-1"}
 	charUpdateUserRoles  = &api.UpdateUserRolesRequest{RoleIDs: []int64{9}, ExpectedRoleIDs: []int64{4}}
 	charUpdateGroupRoles = &api.UpdateGroupRolesRequest{RoleIDs: []int64{9}, ExpectedRoleIDs: []int64{4}}

@@ -276,10 +276,50 @@ func (s *settingsTabAPI) UpdateClientAdministrativeScopes(_ context.Context, _ s
 // returns the page it answers with.
 func postClientSettings(t *testing.T, apiClient *settingsTabAPI, form url.Values) string {
 	t.Helper()
+	cloned := make(url.Values, len(form)+2)
+	for k, v := range form {
+		cloned[k] = append([]string(nil), v...)
+	}
+	if apiClient != nil && apiClient.stored != nil {
+		c := apiClient.stored
+		if _, hasExp := cloned["expectedSettings"]; !hasExp {
+			encoded, err := render.EncodeExpectedSettings(render.ExpectedClientSettingsForm{
+				ExpectedClientSettings: api.ExpectedClientSettings{
+					ClientIdentifier:         c.ClientIdentifier,
+					Description:              c.Description,
+					WebsiteURL:               c.WebsiteURL,
+					PrivacyPolicyURL:         c.PrivacyPolicyURL,
+					TermsOfServiceURL:        c.TermsOfServiceURL,
+					DisplayName:              c.DisplayName,
+					Enabled:                  c.Enabled,
+					ConsentRequired:          c.ConsentRequired,
+					RememberConsent:          c.RememberConsent,
+					ShowLogo:                 c.ShowLogo,
+					ShowDisplayName:          c.ShowDisplayName,
+					ShowDescription:          c.ShowDescription,
+					ShowWebsiteURL:           c.ShowWebsiteURL,
+					DefaultACRLevel:          c.DefaultACRLevel,
+					AllowRememberedBrowser:   c.AllowRememberedBrowser,
+					IsPublic:                 c.IsPublic,
+					AuthorizationCodeEnabled: c.AuthorizationCodeEnabled,
+				},
+				AdministrativeScopesAllowed: c.AdministrativeScopesAllowed,
+				BrandID:                     c.BrandID,
+			})
+			require.NoError(t, err)
+			cloned.Set("expectedSettings", encoded)
+		}
+		if _, hasDesc := cloned["description"]; !hasDesc {
+			cloned.Set("description", c.Description)
+		}
+		if _, hasName := cloned["displayName"]; !hasName {
+			cloned.Set("displayName", c.DisplayName)
+		}
+	}
 	req := handlertest.Request(http.MethodPost, "/admin/clients/7/settings",
 		withFullAdminJWT(), handlertest.WithPathValue("clientId", "7"),
 		handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}),
-		handlertest.WithForm(form))
+		handlertest.WithForm(cloned))
 	req = req.WithContext(i18n.WithLocale(req.Context(), true, "pt-BR"))
 	rec := httptest.NewRecorder()
 
@@ -388,20 +428,19 @@ func TestRender_AdminClientSettings_TheConsentTooltipSaysWhenUsersAreAskedRegard
 // and marks nothing invalid (#845).
 func TestRender_AdminClientSettings_ARefusalByKeyMarksItsField(t *testing.T) {
 	for _, tc := range []struct {
-		code, refusal, field string
-		isSelect             bool
+		code, refusal, field, tag string
 	}{
-		{"handler.client.identifier_in_use", "The client identifier is already in use.", "clientIdentifier", false},
-		{"handler.client.display_name_too_long", "The display name cannot exceed a maximum length of 100 characters.", "displayName", false},
-		{"handler.client.description_too_long", "The description cannot exceed a maximum length of 100 characters.", "description", false},
-		{"handler.client.website_url_invalid", "Invalid website URL.", "websiteUrl", false},
-		{"handler.client.privacy_policy_url_too_long", "The privacy policy URL cannot exceed a maximum length of 256 characters.", "privacyPolicyUrl", false},
-		{"handler.client.privacy_policy_url_invalid", "Invalid privacy policy URL.", "privacyPolicyUrl", false},
-		{"handler.client.privacy_policy_url_scheme_invalid", "Privacy policy URL must use http or https scheme.", "privacyPolicyUrl", false},
-		{"handler.client.terms_of_service_url_too_long", "The terms of service URL cannot exceed a maximum length of 256 characters.", "termsOfServiceUrl", false},
-		{"handler.client.terms_of_service_url_invalid", "Invalid terms of service URL.", "termsOfServiceUrl", false},
-		{"handler.client.terms_of_service_url_scheme_invalid", "Terms of service URL must use http or https scheme.", "termsOfServiceUrl", false},
-		{"handler.client.default_acr_invalid", "Invalid default ACR level.", "defaultAcrLevel", true},
+		{"handler.client.identifier_in_use", "The client identifier is already in use.", "clientIdentifier", "input"},
+		{"handler.client.display_name_too_long", "The display name cannot exceed a maximum length of 100 characters.", "displayName", "input"},
+		{"handler.client.description_too_long", "The description cannot exceed a maximum length of 100 characters.", "description", "textarea"},
+		{"handler.client.website_url_invalid", "Invalid website URL.", "websiteUrl", "input"},
+		{"handler.client.privacy_policy_url_too_long", "The privacy policy URL cannot exceed a maximum length of 256 characters.", "privacyPolicyUrl", "input"},
+		{"handler.client.privacy_policy_url_invalid", "Invalid privacy policy URL.", "privacyPolicyUrl", "input"},
+		{"handler.client.privacy_policy_url_scheme_invalid", "Privacy policy URL must use http or https scheme.", "privacyPolicyUrl", "input"},
+		{"handler.client.terms_of_service_url_too_long", "The terms of service URL cannot exceed a maximum length of 256 characters.", "termsOfServiceUrl", "input"},
+		{"handler.client.terms_of_service_url_invalid", "Invalid terms of service URL.", "termsOfServiceUrl", "input"},
+		{"handler.client.terms_of_service_url_scheme_invalid", "Terms of service URL must use http or https scheme.", "termsOfServiceUrl", "input"},
+		{"handler.client.default_acr_invalid", "Invalid default ACR level.", "defaultAcrLevel", "select"},
 	} {
 		t.Run(tc.code, func(t *testing.T) {
 			apiClient := &settingsTabAPI{
@@ -417,9 +456,10 @@ func TestRender_AdminClientSettings_ARefusalByKeyMarksItsField(t *testing.T) {
 			assert.Contains(t, target, `aria-invalid="true"`)
 			assert.Contains(t, target, `aria-describedby="`+tc.field+`-error `+tc.field+`Hint"`)
 			assert.Contains(t, target, ` autofocus`)
-			if tc.isSelect {
-				assert.Regexp(t, `(?s)<select [^>]*id="`+tc.field+`"[^>]*>.*?</select>\s*<p class="field-error" id="`+tc.field+`-error">`+regexp.QuoteMeta(tc.refusal)+`</p>\s*<p class="field-hint" id="`+tc.field+`Hint">`, out)
-			} else {
+			switch tc.tag {
+			case "select", "textarea":
+				assert.Regexp(t, `(?s)<`+tc.tag+` [^>]*id="`+tc.field+`"[^>]*>.*?</`+tc.tag+`>\s*<p class="field-error" id="`+tc.field+`-error">`+regexp.QuoteMeta(tc.refusal)+`</p>\s*<p class="field-hint" id="`+tc.field+`Hint">`, out)
+			default:
 				assert.Regexp(t, `<input [^>]*id="`+tc.field+`"[^>]*>\s*<p class="field-error" id="`+tc.field+`-error">`+regexp.QuoteMeta(tc.refusal)+`</p>\s*<p class="field-hint" id="`+tc.field+`Hint">`, out)
 			}
 			assert.Equal(t, 1, strings.Count(out, tc.refusal))
@@ -965,26 +1005,28 @@ func TestRender_AdminClientSettings_ShowsStoredDescriptionVerbatimInPtBR(t *test
 	}
 
 	editable := renderClientSettings(t, consoleClient, nil)
-	assert.Contains(t, editable, `name="description" value="Admin console client (system-level)"`)
+	assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]*>\nAdmin console client \(system-level\)</textarea>`, editable)
+	assert.NotRegexp(t, `<input [^>]*id="description"`, editable)
 
 	readOnly := renderClientSettingsWithScope(t, consoleClient, nil, "openid authserver:read-clients")
-	assert.Contains(t, readOnly, `<dd><bdi>Admin console client (system-level)</bdi></dd>`)
+	assertDetailListMultilineDescriptionBDI(t, readOnly, "Descrição", "Admin console client (system-level)")
 }
 
 func TestRender_AdminClientSettings_MultilineDescription(t *testing.T) {
 	renderer := render.New(web.TemplateFS(), web.StaticFS())
 	store := newRenderSessionStore(t)
 
-	t.Run("GET uses textarea for stored LF, CRLF and lone CR and input for ordinary text", func(t *testing.T) {
+	t.Run("GET always uses three-row textarea for empty, single-line and multiline descriptions", func(t *testing.T) {
 		for _, tc := range []struct {
-			name          string
-			storedDesc    string
-			wantMultiline bool
+			name       string
+			storedDesc string
 		}{
-			{"single line", "Portal app", false},
-			{"internal LF", "Line 1\nLine 2", true},
-			{"internal CRLF", "Line 1\r\nLine 2", true},
-			{"internal lone CR", "Line 1\rLine 2", true},
+			{"empty", ""},
+			{"single line", "Portal app"},
+			{"internal LF", "Line 1\nLine 2"},
+			{"internal CRLF", "Line 1\r\nLine 2"},
+			{"internal lone CR", "Line 1\rLine 2"},
+			{"leading blank line", "\nLine 1\nLine 2"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				apiClient := &settingsTabAPI{
@@ -997,18 +1039,14 @@ func TestRender_AdminClientSettings_MultilineDescription(t *testing.T) {
 				)
 				assert.Contains(t, out, `<label class="field-label" for="description">`)
 				assert.Contains(t, out, `id="descriptionHint"`)
-				if tc.wantMultiline {
-					assert.Regexp(t, `<textarea class="control" id="description" name="description"[^>]* aria-describedby="descriptionHint">\n`+regexp.QuoteMeta(tc.storedDesc)+`</textarea>`, out)
-					assert.NotRegexp(t, `<input [^>]*id="description"`, out)
-				} else {
-					assert.Regexp(t, `<input class="control" id="description" type="text" name="description" value="`+regexp.QuoteMeta(tc.storedDesc)+`"[^>]* aria-describedby="descriptionHint">`, out)
-					assert.NotRegexp(t, `<textarea [^>]*id="description"`, out)
-				}
+				assert.Equal(t, 1, strings.Count(out, `id="description"`))
+				assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]* aria-describedby="descriptionHint">\n`+regexp.QuoteMeta(tc.storedDesc)+`</textarea>`, out)
+				assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 			})
 		}
 	})
 
-	t.Run("refused edit keeps textarea and typed draft including draft reduced to one line while single-line stays input", func(t *testing.T) {
+	t.Run("refused edit always keeps textarea and untrimmed LF draft including leading blank line, reduced to one line or cleared", func(t *testing.T) {
 		overLimitCRLF := strings.Repeat("a", 99) + "\r\nb"
 		overLimitLF := strings.Repeat("a", 99) + "\nb"
 
@@ -1024,11 +1062,11 @@ func TestRender_AdminClientSettings_MultilineDescription(t *testing.T) {
 			})
 			require.NotNil(t, apiClient.gotReq)
 			assert.Equal(t, overLimitLF, apiClient.gotReq.Description)
-			assert.Regexp(t, `<textarea class="control" id="description" name="description"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\n`+regexp.QuoteMeta(overLimitLF)+`</textarea>\s*<p class="field-error" id="description-error">A descrição não pode exceder o limite de 100 caracteres\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
+			assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\n`+regexp.QuoteMeta(overLimitLF)+`</textarea>\s*<p class="field-error" id="description-error">A descrição não pode exceder o limite de 100 caracteres\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
 			assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 		})
 
-		t.Run("angle brackets draft reduced to one line keeps textarea", func(t *testing.T) {
+		t.Run("angle brackets draft with leading blank line keeps textarea and escapes markup", func(t *testing.T) {
 			apiClient := &settingsTabAPI{
 				stored:  &api.ClientResponse{ID: 7, ClientIdentifier: "portal", Description: "Line 1\r\nLine 2", Enabled: true},
 				code:    i18n.ErrCodeDescriptionAngleBrackets,
@@ -1036,15 +1074,15 @@ func TestRender_AdminClientSettings_MultilineDescription(t *testing.T) {
 			}
 			out := postClientSettings(t, apiClient, url.Values{
 				"clientIdentifier": {"portal"},
-				"description":      {"<b>Reduced to one line</b>"},
+				"description":      {"\r\n  <b>Reduced to one line</b>  "},
 			})
 			require.NotNil(t, apiClient.gotReq)
 			assert.Equal(t, "<b>Reduced to one line</b>", apiClient.gotReq.Description)
-			assert.Regexp(t, `<textarea class="control" id="description" name="description"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\n&lt;b&gt;Reduced to one line&lt;/b&gt;</textarea>\s*<p class="field-error" id="description-error">A descrição não pode conter &lt; ou &gt;\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
+			assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\n\n  &lt;b&gt;Reduced to one line&lt;/b&gt;  </textarea>\s*<p class="field-error" id="description-error">A descrição não pode conter &lt; ou &gt;\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
 			assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 		})
 
-		t.Run("ordinary single-line refusal stays input", func(t *testing.T) {
+		t.Run("ordinary single-line refusal uses textarea", func(t *testing.T) {
 			apiClient := &settingsTabAPI{
 				stored:  &api.ClientResponse{ID: 7, ClientIdentifier: "portal", Description: "Single line", Enabled: true},
 				code:    i18n.ErrCodeDescriptionAngleBrackets,
@@ -1054,8 +1092,232 @@ func TestRender_AdminClientSettings_MultilineDescription(t *testing.T) {
 				"clientIdentifier": {"portal"},
 				"description":      {"<b>bad</b>"},
 			})
-			assert.Regexp(t, `<input [^>]*id="description"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>`, out)
-			assert.NotRegexp(t, `<textarea [^>]*id="description"`, out)
+			assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\n&lt;b&gt;bad&lt;/b&gt;</textarea>`, out)
+			assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 		})
+	})
+}
+
+func TestRender_AdminClientSettings_ExpectedSettingsHiddenInputAndConflictRecovery(t *testing.T) {
+	renderer := render.New(web.TemplateFS(), web.StaticFS())
+	store := newRenderSessionStore(t)
+
+	t.Run("editable GET includes single expectedSettings hidden input inside form; read-only omits it", func(t *testing.T) {
+		apiClient := &settingsTabAPI{
+			stored: &api.ClientResponse{
+				ID:               7,
+				ClientIdentifier: "portal",
+				Description:      "Sales\r\nSupport",
+				Enabled:          true,
+			},
+		}
+		out := servePage(t,
+			adminclienthandlers.HandleSettingsGet(renderer, store, apiClient),
+			http.MethodGet, "/admin/clients/7/settings",
+			handlertest.WithPathValue("clientId", "7"),
+		)
+		formStart := strings.Index(out, `<form id="formClientSettings"`)
+		require.NotEqual(t, -1, formStart)
+		formEnd := strings.Index(out[formStart:], "</form>") + formStart
+		inputRe := regexp.MustCompile(`<input type="hidden" name="expectedSettings" value="([^"]+)">`)
+		matches := inputRe.FindAllStringSubmatchIndex(out, -1)
+		require.Len(t, matches, 1)
+		assert.True(t, matches[0][0] > formStart && matches[0][1] < formEnd, "expectedSettings must sit inside formClientSettings")
+
+		encoded := out[matches[0][2]:matches[0][3]]
+		decoded, ok := render.DecodeExpectedClientSettingsForm([]string{encoded})
+		require.True(t, ok)
+		assert.Equal(t, "portal", decoded.ClientIdentifier)
+		assert.Equal(t, "Sales\r\nSupport", decoded.Description)
+
+		readOnly := renderPageWithScope(t, partialAccessRenderer(), "/admin/clients/7/settings", "/layouts/menu_layout.html", "/admin_clients_settings.html",
+			map[string]interface{}{
+				"client":           adminclienthandlers.ClientSettings{ClientID: 7, ClientIdentifier: "portal"},
+				"storedClient":     adminclienthandlers.ClientSettings{ClientID: 7, ClientIdentifier: "portal"},
+				"callerCan":        api.ClientCallerCanResponse{Change: false},
+				"expectedSettings": encoded,
+			}, nil, "openid authserver:read-clients", "en", &api.PublicSettingsResponse{AppName: "Test"})
+		assert.NotContains(t, readOnly, `name="expectedSettings"`)
+		assert.NotContains(t, readOnly, `id="formClientSettings"`)
+	})
+
+	t.Run("read-only recovery on conflict renders #client-error alert without form or expectedSettings", func(t *testing.T) {
+		out := renderPageWithScope(t, partialAccessRenderer(), "/admin/clients/7/settings", "/layouts/menu_layout.html", "/admin_clients_settings.html",
+			map[string]interface{}{
+				"client":           adminclienthandlers.ClientSettings{ClientID: 7, ClientIdentifier: "portal", Description: "Unauthorized draft"},
+				"storedClient":     adminclienthandlers.ClientSettings{ClientID: 7, ClientIdentifier: "portal", Description: "Fresh value"},
+				"callerCan":        api.ClientCallerCanResponse{Change: false},
+				"error":            "This client's settings changed after they were loaded.",
+				"expectedSettings": "",
+			}, nil, "openid authserver:manage-clients", "en", &api.PublicSettingsResponse{AppName: "Test"})
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="client-error">`)
+		assert.Contains(t, out, "This client&#39;s settings changed after they were loaded.")
+		assert.Contains(t, out, "Fresh value")
+		assert.NotContains(t, out, "Unauthorized draft")
+		assert.NotContains(t, out, `id="formClientSettings"`)
+		assert.NotContains(t, out, `name="expectedSettings"`)
+	})
+}
+
+func TestRender_AdminClientSettings_MultilineDisplayName(t *testing.T) {
+	renderer := render.New(web.TemplateFS(), web.StaticFS())
+	store := newRenderSessionStore(t)
+
+	t.Run("GET uses text input for empty and single-line names and three-row textarea for names with CR or LF", func(t *testing.T) {
+		for _, tc := range []struct {
+			name          string
+			storedName    string
+			wantMultiline bool
+		}{
+			{"empty", "", false},
+			{"single line", "Portal app", false},
+			{"internal LF", "Line 1\nLine 2", true},
+			{"internal CRLF", "Line 1\r\nLine 2", true},
+			{"internal lone CR", "Line 1\rLine 2", true},
+			{"leading blank line", "\nLine 1\r\nLine 2\rLine 3", true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				apiClient := &settingsTabAPI{
+					stored: &api.ClientResponse{ID: 7, ClientIdentifier: "portal", DisplayName: tc.storedName, Enabled: true},
+				}
+				out := servePage(t,
+					adminclienthandlers.HandleSettingsGet(renderer, store, apiClient),
+					http.MethodGet, "/admin/clients/7/settings",
+					handlertest.WithPathValue("clientId", "7"),
+				)
+				assert.Contains(t, out, `<label class="field-label" for="displayName">`)
+				assert.Contains(t, out, `id="displayNameHint"`)
+				assert.Equal(t, 1, strings.Count(out, `id="displayName"`))
+				if tc.wantMultiline {
+					assert.Regexp(t, `<textarea class="control" id="displayName" name="displayName" rows="3"[^>]* aria-describedby="displayNameHint">\n`+regexp.QuoteMeta(tc.storedName)+`</textarea>`, out)
+					assert.NotRegexp(t, `<input [^>]*id="displayName"`, out)
+				} else {
+					assert.Regexp(t, `<input class="control" id="displayName" type="text" name="displayName" value="`+regexp.QuoteMeta(tc.storedName)+`"[^>]* aria-describedby="displayNameHint">`, out)
+					assert.NotRegexp(t, `<textarea [^>]*id="displayName"`, out)
+				}
+
+				inputRe := regexp.MustCompile(`<input type="hidden" name="expectedSettings" value="([^"]+)">`)
+				m := inputRe.FindStringSubmatch(out)
+				require.Len(t, m, 2)
+				decoded, ok := render.DecodeExpectedClientSettingsForm([]string{m[1]})
+				require.True(t, ok)
+				assert.Equal(t, tc.storedName, decoded.DisplayName)
+			})
+		}
+	})
+
+	t.Run("refused edits keep textarea for multiline stored names or multiline drafts and text input for ordinary refusals", func(t *testing.T) {
+		overLimitCRLF := strings.Repeat("a", 99) + "\r\nb"
+		overLimitLF := strings.Repeat("a", 99) + "\nb"
+
+		t.Run("over-limit multiline display name", func(t *testing.T) {
+			apiClient := &settingsTabAPI{
+				stored:  &api.ClientResponse{ID: 7, ClientIdentifier: "portal", DisplayName: "Acme\nPortal", Enabled: true},
+				code:    i18n.ErrCodeClientDisplayNameTooLong,
+				refusal: "O nome de exibição não pode exceder o limite de 100 caracteres.",
+			}
+			out := postClientSettings(t, apiClient, url.Values{
+				"clientIdentifier": {"portal"},
+				"displayName":      {overLimitCRLF},
+			})
+			require.NotNil(t, apiClient.gotReq)
+			assert.Equal(t, overLimitLF, apiClient.gotReq.DisplayName)
+			assert.Regexp(t, `<textarea class="control" id="displayName" name="displayName" rows="3"[^>]* aria-describedby="displayName-error displayNameHint" aria-invalid="true" autofocus>\n`+regexp.QuoteMeta(overLimitLF)+`</textarea>\s*<p class="field-error" id="displayName-error">O nome de exibição não pode exceder o limite de 100 caracteres\.</p>\s*<p class="field-hint" id="displayNameHint">`, out)
+			assert.NotRegexp(t, `<input [^>]*id="displayName"`, out)
+		})
+
+		t.Run("angle brackets draft with leading blank line escapes markup and keeps textarea", func(t *testing.T) {
+			apiClient := &settingsTabAPI{
+				stored:  &api.ClientResponse{ID: 7, ClientIdentifier: "portal", DisplayName: "Acme\r\nPortal", Enabled: true},
+				code:    i18n.ErrCodeDisplayNameAngleBrackets,
+				refusal: "O nome de exibição não pode conter < ou >.",
+			}
+			out := postClientSettings(t, apiClient, url.Values{
+				"clientIdentifier": {"portal"},
+				"displayName":      {"\r\n  <b>Joined</b>  "},
+			})
+			require.NotNil(t, apiClient.gotReq)
+			assert.Equal(t, "<b>Joined</b>", apiClient.gotReq.DisplayName)
+			assert.Regexp(t, `<textarea class="control" id="displayName" name="displayName" rows="3"[^>]* aria-describedby="displayName-error displayNameHint" aria-invalid="true" autofocus>\n\n  &lt;b&gt;Joined&lt;/b&gt;  </textarea>\s*<p class="field-error" id="displayName-error">O nome de exibição não pode conter &lt; ou &gt;\.</p>\s*<p class="field-hint" id="displayNameHint">`, out)
+			assert.NotRegexp(t, `<input [^>]*id="displayName"`, out)
+		})
+
+		t.Run("multiline stored name joined to one line or cleared during unrelated refusal keeps textarea", func(t *testing.T) {
+			for _, tc := range []struct {
+				name  string
+				draft string
+			}{
+				{"joined to one line", "Acme Portal"},
+				{"cleared", ""},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					apiClient := &settingsTabAPI{
+						stored:  &api.ClientResponse{ID: 7, ClientIdentifier: "portal", DisplayName: "Acme\r\nPortal", Enabled: true},
+						code:    i18n.ErrCodeClientWebsiteURLSchemeInvalid,
+						refusal: "URL inválida.",
+					}
+					out := postClientSettings(t, apiClient, url.Values{
+						"clientIdentifier": {"portal"},
+						"displayName":      {tc.draft},
+						"websiteUrl":       {"ftp://bad.example"},
+					})
+					assert.Regexp(t, `<textarea class="control" id="displayName" name="displayName" rows="3"[^>]* aria-describedby="displayNameHint">\n`+regexp.QuoteMeta(tc.draft)+`</textarea>`, out)
+					assert.NotRegexp(t, `<input [^>]*id="displayName"`, out)
+				})
+			}
+		})
+
+		t.Run("ordinary single-line refusal stays text input", func(t *testing.T) {
+			apiClient := &settingsTabAPI{
+				stored:  &api.ClientResponse{ID: 7, ClientIdentifier: "portal", DisplayName: "Portal", Enabled: true},
+				code:    i18n.ErrCodeDisplayNameAngleBrackets,
+				refusal: "O nome de exibição não pode conter < ou >.",
+			}
+			out := postClientSettings(t, apiClient, url.Values{
+				"clientIdentifier": {"portal"},
+				"displayName":      {"<b>bad</b>"},
+			})
+			assert.Regexp(t, `<input class="control" id="displayName" type="text" name="displayName" value="&lt;b&gt;bad&lt;/b&gt;"[^>]* aria-describedby="displayName-error displayNameHint" aria-invalid="true" autofocus>`, out)
+			assert.NotRegexp(t, `<textarea [^>]*id="displayName"`, out)
+		})
+
+		t.Run("single-line stored name with crafted multiline draft never puts breaks into text input", func(t *testing.T) {
+			apiClient := &settingsTabAPI{
+				stored:  &api.ClientResponse{ID: 7, ClientIdentifier: "portal", DisplayName: "Portal", Enabled: true},
+				code:    i18n.ErrCodeDisplayNameAngleBrackets,
+				refusal: "O nome de exibição não pode conter < ou >.",
+			}
+			out := postClientSettings(t, apiClient, url.Values{
+				"clientIdentifier": {"portal"},
+				"displayName":      {"Line 1\r\n<b>Line 2</b>"},
+			})
+			assert.Regexp(t, `<textarea class="control" id="displayName" name="displayName" rows="3"[^>]* aria-describedby="displayName-error displayNameHint" aria-invalid="true" autofocus>\nLine 1\n&lt;b&gt;Line 2&lt;/b&gt;</textarea>`, out)
+			assert.NotRegexp(t, `<input [^>]*id="displayName"`, out)
+		})
+	})
+
+	t.Run("read-only settings, account applications and New Client keep compact or single-line presentation", func(t *testing.T) {
+		readOnly := renderClientSettingsWithScope(t, adminclienthandlers.ClientSettings{
+			ClientID:         7,
+			ClientIdentifier: "portal",
+			DisplayName:      "Acme\r\nPortal",
+			Enabled:          true,
+		}, nil, "openid authserver:read-clients")
+		assert.Contains(t, readOnly, "<dd><bdi>Acme\r\nPortal</bdi></dd>")
+		assert.NotContains(t, readOnly, "whitespace-pre-line")
+
+		newClient := renderPageWithScope(t, sharedRenderer, "/admin/clients/new", "/layouts/menu_layout.html", "/admin_clients_new.html",
+			map[string]interface{}{"authorizationCodeEnabled": true}, nil, "openid authserver:manage", "pt-BR",
+			&api.PublicSettingsResponse{AppName: "Test"})
+		assert.Regexp(t, `<input class="control" id="displayName" type="text" name="displayName"`, newClient)
+		assert.NotRegexp(t, `<textarea [^>]*id="displayName"`, newClient)
+
+		apps := renderMenuPage(t, "/account_applications.html", map[string]interface{}{
+			"clients": []render.ConnectedClientInfo{
+				{ClientID: 7, Client: "portal", ClientName: "Acme\r\nPortal", GrantScope: "openid"},
+			},
+		})
+		assert.Contains(t, apps, "<span class=\"font-semibold\"><bdi>Acme\r\nPortal</bdi></span>")
+		assert.NotContains(t, apps, "whitespace-pre-line")
 	})
 }

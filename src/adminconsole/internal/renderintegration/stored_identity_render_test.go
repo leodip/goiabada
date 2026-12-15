@@ -209,15 +209,18 @@ func (s *groupSettingsTabAPI) UpdateGroup(_ context.Context, _ string, _ int64,
 }
 
 // A refused group save draws the title and the original identifier the rename question compares
-// against from the stored group, so a second attempt at the same rename is asked again.
+// against from the stored group, so a second attempt at the same rename is asked again, while
+// preserving a multiline description draft in the textarea.
 func TestRender_AdminGroupSettings_ARefusedSaveKeepsTheStoredGroup(t *testing.T) {
-	apiClient := &groupSettingsTabAPI{stored: &api.GroupResponse{ID: 4, GroupIdentifier: "sales",
-		Description: "Sales team", IncludeInIDToken: true, IncludeInAccessToken: true}}
+	stored := &api.GroupResponse{ID: 4, GroupIdentifier: "sales",
+		Description: "Sales\r\nSupport", IncludeInIDToken: true, IncludeInAccessToken: true}
+	apiClient := &groupSettingsTabAPI{stored: stored}
+	expectedForm := encodedExpectedGroupSettings(t, stored)
 
 	out := serveRefusal(t,
 		admingrouphandlers.HandleSettingsPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, nil, "https://console.example"),
 		"/admin/groups/4/settings",
-		url.Values{"groupIdentifier": {"marketing"}, "description": {"Marketing team"}, "includeInIdToken": {"on"}},
+		url.Values{"groupIdentifier": {"marketing"}, "description": {"\r\n  Marketing\r\nTeam  "}, "includeInIdToken": {"on"}, "expectedSettings": {expectedForm}},
 		handlertest.WithPathValue("groupId", "4"))
 
 	assert.Contains(t, out, "The group identifier is already in use.")
@@ -225,11 +228,13 @@ func TestRender_AdminGroupSettings_ARefusedSaveKeepsTheStoredGroup(t *testing.T)
 	assert.Contains(t, out, `<h1 class="page-title" id="page-title"><bdi dir="ltr">sales</bdi></h1>`, "the heading names the stored group")
 	assert.NotContains(t, out, `id="page-title">marketing</h1>`)
 	assert.Contains(t, out, `data-stored-value="sales"`, "the rename question compares against the stored identifier")
+	assert.Contains(t, out, `<input type="hidden" name="expectedSettings" value="`+expectedForm+`">`)
 
 	identifier := inputRe("groupIdentifier").FindString(out)
 	require.NotEmpty(t, identifier)
 	assert.Contains(t, identifier, `value="marketing"`, "the input keeps what was typed")
-	assert.Contains(t, out, `value="Marketing team"`)
+	assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]*>\n\n  Marketing\nTeam  </textarea>`, out)
+	assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 }
 
 // ---- Resource > Settings ----
@@ -251,13 +256,18 @@ func (s *resourceSettingsTabAPI) UpdateResource(_ context.Context, _ string, _ i
 // A refused resource save draws the title and the original identifier the rename question compares
 // against from the stored resource, so a second attempt at the same rename is asked again.
 func TestRender_AdminResourceSettings_ARefusedSaveKeepsTheStoredResource(t *testing.T) {
-	apiClient := &resourceSettingsTabAPI{stored: &api.ResourceResponse{ID: 3, ResourceIdentifier: "billing-api",
-		Description: "Billing"}}
+	stored := &api.ResourceResponse{ID: 3, ResourceIdentifier: "billing-api", Description: "Billing"}
+	apiClient := &resourceSettingsTabAPI{stored: stored}
+	expectedForm, err := render.EncodeExpectedSettings(api.ExpectedResourceSettings{
+		ResourceIdentifier: stored.ResourceIdentifier,
+		Description:        stored.Description,
+	})
+	require.NoError(t, err)
 
 	out := serveRefusal(t,
 		adminresourcehandlers.HandleSettingsPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, nil, "https://console.example"),
 		"/admin/resources/3/settings",
-		url.Values{"resourceIdentifier": {"invoices-api"}, "description": {"Invoices"}},
+		url.Values{"resourceIdentifier": {"invoices-api"}, "description": {"Invoices"}, "expectedSettings": {expectedForm}},
 		handlertest.WithPathValue("resourceId", "3"))
 
 	assert.Contains(t, out, "The resource identifier is already in use.")
@@ -265,11 +275,13 @@ func TestRender_AdminResourceSettings_ARefusedSaveKeepsTheStoredResource(t *test
 	assert.Contains(t, out, `<h1 class="page-title" id="page-title"><bdi dir="ltr">billing-api</bdi></h1>`, "the heading names the stored resource")
 	assert.NotContains(t, out, `id="page-title">invoices-api</h1>`)
 	assert.Contains(t, out, `data-stored-value="billing-api"`, "the rename question compares against the stored identifier")
+	assert.Contains(t, out, `<input type="hidden" name="expectedSettings" value="`+expectedForm+`">`)
 
 	identifier := inputRe("resourceIdentifier").FindString(out)
 	require.NotEmpty(t, identifier)
 	assert.Contains(t, identifier, `value="invoices-api"`, "the input keeps what was typed")
-	assert.Contains(t, out, `value="Invoices"`)
+	assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]*>\nInvoices</textarea>`, out)
+	assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 }
 
 // ---- Settings > General ----

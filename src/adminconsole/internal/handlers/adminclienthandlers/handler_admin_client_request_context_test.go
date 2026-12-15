@@ -331,7 +331,13 @@ func TestAdminClientHandlers_TheMovedCallsCarryTheRequestsContext(t *testing.T) 
 			write: "UpdateClient",
 			request: handlertest.Request(http.MethodPost, "/admin/clients/3/settings",
 				handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "3"),
-				handlertest.WithForm(url.Values{"clientIdentifier": {"a-client"}, "enabled": {"on"}})),
+				handlertest.WithForm(url.Values{
+					"clientIdentifier": {"a-client"},
+					"description":      {""},
+					"displayName":      {""},
+					"enabled":          {"on"},
+					"expectedSettings": {encodeClientExpectedFormRaw(t, &api.ClientResponse{ID: 3, ClientIdentifier: "a-client"})},
+				})),
 		},
 		{
 			name: "HandleAuthenticationPost",
@@ -516,7 +522,13 @@ func TestAdminClientHandlers_TheAllowanceWriteCarriesTheRequestsContext(t *testi
 		handlertest.WithJWTInfo(oauthclient.JWTInfo{TokenResponse: oauth.TokenResponse{
 			AccessToken: handlertest.AccessToken, Scope: manageGrant}}),
 		handlertest.WithPathValue("clientId", "3"),
-		handlertest.WithForm(url.Values{"clientIdentifier": {"a-client"}, "administrativeScopesAllowed": {"on"}}))
+		handlertest.WithForm(url.Values{
+			"clientIdentifier":            {"a-client"},
+			"description":                 {""},
+			"displayName":                 {""},
+			"administrativeScopesAllowed": {"on"},
+			"expectedSettings":            {encodeClientExpectedFormRaw(t, &api.ClientResponse{ID: 3, ClientIdentifier: "a-client"})},
+		}))
 	marked := request.WithContext(context.WithValue(request.Context(), clientCtxMarkerKey{}, "allowance"))
 
 	HandleSettingsPost(httpHelper, newTestSessionStore(), apiClient, &invalidationRecorder{}, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), marked)

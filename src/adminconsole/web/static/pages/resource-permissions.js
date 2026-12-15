@@ -157,14 +157,20 @@ function entryRow(id, identifier, description) {
 
 // fillRow writes a permission into its row: the data the save reads, the cells, and the names its
 // buttons carry for a screen reader. Its identifier reads left to right in a <bdi dir="ltr">, and its
-// description, in any script, is isolated in a <bdi class="whitespace-pre-line"> with display line
-// breaks normalized while row.dataset.description keeps the stored value verbatim (#936, #1197).
+// description uses the shared rowDescription helper so up to three logical lines show directly and
+// longer descriptions expand in place behind a native disclosure while row.dataset.description
+// keeps the stored value verbatim (#936, #1197, #1202 decision 8).
 function fillRow(row, id, identifier, description) {
   row.dataset.id = String(id);
   row.dataset.identifier = identifier;
   row.dataset.description = description;
   row.cells[0].replaceChildren(isolatedText(identifier, "ltr"));
-  row.cells[1].replaceChildren(isolatedMultilineText(description));
+  const desc = rowDescription(description, identifier);
+  if (desc) {
+    row.cells[1].replaceChildren(desc);
+  } else {
+    row.cells[1].replaceChildren();
+  }
   row.querySelectorAll(".sr-only").forEach(function (name) {
     name.textContent = " " + identifier;
   });

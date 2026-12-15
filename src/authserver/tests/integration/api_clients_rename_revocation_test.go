@@ -47,6 +47,7 @@ func saveClientSettings(t *testing.T, adminToken string, clientID int64, identif
 		ShowDisplayName:   stored.ShowDisplayName,
 		ShowDescription:   stored.ShowDescription,
 		ShowWebsiteURL:    stored.ShowWebsiteURL,
+		ExpectedSettings:  expectedSettingsFromClient(stored),
 	}
 	if stored.AuthorizationCodeEnabled {
 		request.DefaultACRLevel = stored.DefaultACRLevel.String()

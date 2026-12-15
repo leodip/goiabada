@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -19,14 +20,36 @@ import (
 	"github.com/leodip/goiabada/core/inputvalidation"
 )
 
-// permissionsDatabase is what the permission endpoints need: the resource that owns a permission
-// and the permission rows under it.
+// errPermissionNotFound is returned from HandleResourcePermissionsPut's transaction when a
+// submitted permission ID does not belong to the locked resource's stored permissions.
+var errPermissionNotFound = errors.New("permission not found")
+
+type errPermissionValidation struct {
+	err *i18n.LocalizedError
+}
+
+func (e *errPermissionValidation) Error() string {
+	return e.err.Error()
+}
+
+type errMissingBuiltInPermission struct {
+	identifier string
+}
+
+func (e *errMissingBuiltInPermission) Error() string {
+	return "built-in permission missing from system resource: " + e.identifier
+}
+
+// permissionsDatabase is what the permission endpoints need: the resource that owns a permission,
+// its locking read, the administrators' lock for authserver saves, and the permission rows under it.
 type permissionsDatabase interface {
+	AcquireManagePermissionRow(ctx context.Context, tx *sql.Tx) (int64, error)
 	CreatePermission(ctx context.Context, tx *sql.Tx, permission *record.Permission) error
 	DeletePermission(ctx context.Context, tx *sql.Tx, permissionID int64) error
 	GetAllPermissionRenames(ctx context.Context, tx *sql.Tx) ([]record.PermissionRename, error)
 	GetPermissionsByResourceID(ctx context.Context, tx *sql.Tx, resourceID int64) ([]record.Permission, error)
 	GetResourceByID(ctx context.Context, tx *sql.Tx, resourceID int64) (*record.Resource, error)
+	GetResourceByIDForUpdate(ctx context.Context, tx *sql.Tx, resourceID int64) (*record.Resource, error)
 	PermissionsLoadResources(ctx context.Context, tx *sql.Tx, permissions []record.Permission) error
 	RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error
 	UpdatePermission(ctx context.Context, tx *sql.Tx, permission *record.Permission) error
@@ -189,132 +212,124 @@ func HandleResourcePermissionsPut(
 			req.Permissions[i].Description = rawDescription
 		}
 
-		// The stored rows the checks below refuse against, read before the transaction: every
-		// refusal is decided before it opens, and the transaction reads them again for its plan.
-		existing, err := database.GetPermissionsByResourceID(r.Context(), nil, resource.ID)
-		if err != nil {
-			writeInternalServerError(w, r, errs.Wrap(err, "database error getting existing permissions"), "resource_id", resource.ID)
-			return
-		}
+		// Use the pre-transaction resource lookup only for a fast 404 and to choose the lock order.
+		// Inside the transaction, verify the target under lock before relying on its identity or
+		// applying policy, and never acquire the administrators' lock after the resource lock
+		// (#1202 decision 11).
+		takeManageLock := resource.ResourceIdentifier == builtin.AuthServerResourceIdentifier
 
-		// Build a map for uniqueness checks
-		existingByID := map[int64]record.Permission{}
-		existingByIdentifier := map[string]record.Permission{}
-		for _, p := range existing {
-			existingByID[p.ID] = p
-			existingByIdentifier[p.PermissionIdentifier] = p
-		}
-
-		// System-level resource protection: validate built-in permissions for the authserver resource
-		if resource.ResourceIdentifier == builtin.AuthServerResourceIdentifier {
-			for _, builtInIdentifier := range builtin.AuthServerPermissionIdentifiers() {
-				// Check if the built-in permission exists in the database
-				existingPerm, found := existingByIdentifier[builtInIdentifier]
-				if !found {
-					writeInternalServerError(w, r,
-						errs.Errorf("built-in permission %q is missing from the system resource; the database may be corrupted or mis-seeded", builtInIdentifier),
-						"built_in_identifier", builtInIdentifier, "resource_id", resource.ID)
-					return
-				}
-
-				// The request must include an entry with the same DB row ID
-				var requestEntry *api.ResourcePermissionUpsert
-				for i := range req.Permissions {
-					if req.Permissions[i].ID == existingPerm.ID {
-						requestEntry = &req.Permissions[i]
-						break
-					}
-				}
-
-				if requestEntry == nil {
-					writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodePermissionBuiltInDeleted, map[string]any{"identifier": builtInIdentifier}))
-					return
-				}
-
-				// The identifier must not be changed
-				if requestEntry.PermissionIdentifier != builtInIdentifier {
-					writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodePermissionBuiltInRenamed, map[string]any{"identifier": builtInIdentifier}))
-					return
-				}
-
-				// A description change is the policy's to judge, below, after the save's own answers.
-			}
-
-			// Nobody adds a permission to authserver or renames an existing permission there
-			// (#1126 decision 11). Built-in renames were answered above with built_in_renamed;
-			// any remaining add or rename is answered here, while unknown IDs fall through to 404.
-			for _, p := range req.Permissions {
-				if p.ID <= 0 {
-					writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodePermissionAuthServerAddNotAllowed, nil))
-					return
-				}
-				if existingPerm, ok := existingByID[p.ID]; ok && p.PermissionIdentifier != existingPerm.PermissionIdentifier {
-					writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodePermissionAuthServerRenamed, map[string]any{"identifier": existingPerm.PermissionIdentifier}))
-					return
-				}
-			}
-		}
-
-		// An entry naming a stored row must name one of this resource's, and an identifier may not be
-		// one a different stored row holds, whether or not that row is renamed or dropped by the same
-		// save: a rename onto it, a swap of two identifiers, or a new permission reusing it is
-		// refused. That is the rule the update and create loops this replaced applied through a map
-		// they added to and never cleared, restated as what it was. It also keeps every write below
-		// clear of the unique index on (permission_identifier, resource_id) for the rows as read
-		// here, so the index is met only by another save racing this one, and answered 409 (#428).
-		for _, p := range req.Permissions {
-			if p.ID > 0 {
-				if _, ok := existingByID[p.ID]; !ok {
-					writeJSONError(w, "Permission not found", "NOT_FOUND", http.StatusNotFound)
-					return
-				}
-			}
-			if other, exists := existingByIdentifier[p.PermissionIdentifier]; exists && other.ID != p.ID {
-				writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodePermissionIdentifierInUse, map[string]any{"identifier": p.PermissionIdentifier}))
-				return
-			}
-		}
-
-		// Only authserver:manage rewrites what an administrative permission says it confers (#402).
-		if !permissionDescriptionCeilingAllows(w, r, auditLogger, resource, existing, req.Permissions, req.ExpectedPermissions) {
-			return
-		}
-
-		// One transaction, so a failure part way through commits nothing and the 500 is true, where
-		// the autocommitted writes this replaced left the renames and creations before a failure in
-		// place under the 500 (#406). Unlike the administrators'-locked list saves and legal
-		// document apps, resource permissions take no row lock: two overlapping Admin API saves
-		// merge item by item, and a simultaneous creation or rename of distinct rows onto the same
-		// (permission_identifier, resource_id) hits the unique index, rolls back, and is answered
-		// 409 CONCURRENT_UPDATE by writeListSaveFailure. The stored rows are read again on the
-		// transaction and compared with the list the caller loaded, entry by entry as stored, so a
-		// save from an outdated page is refused 409 rather than undo another save's rename,
-		// description or new permission. Opened through RunInTransaction, so a deadlock victim is
-		// rerun whole (#301); the plan is recomputed from each attempt's read and nothing is
-		// written to the response inside (#428, #1135).
+		// One transaction per save, serialized on the resource row so concurrent permission saves
+		// on one resource never merge item by item and an otherwise valid, authorized stale writer
+		// receives 409 CONCURRENT_UPDATE (#406, #428, #1202 decision 11). For authserver, AcquireManagePermissionRow
+		// runs before GetResourceByIDForUpdate on every attempt because on MySQL
+		// AcquireManagePermissionRow locks authserver:manage exclusively and joins authserver
+		// FOR SHARE; custom resources take GetResourceByIDForUpdate first without the
+		// administrators' lock so distinct resources remain independent. Opened through
+		// RunInTransaction so a deadlock victim is rerun whole (#301), rebuilding the plan from
+		// each attempt's locked read and emitting responses and audit events only after the
+		// transaction finishes.
 		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
-			stored, loadErr := database.GetPermissionsByResourceID(r.Context(), tx, resource.ID)
+			if takeManageLock {
+				if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
+					return errs.Wrap(lockErr, "unable to take the administrators' lock")
+				}
+			}
+			currentResource, readErr := database.GetResourceByIDForUpdate(r.Context(), tx, resource.ID)
+			if readErr != nil {
+				return errs.Wrap(readErr, "database error reloading resource under lock")
+			}
+			if currentResource == nil {
+				return errResourceNotFound
+			}
+			if !takeManageLock && currentResource.ResourceIdentifier == builtin.AuthServerResourceIdentifier {
+				// Never acquire the administrators' lock after the resource lock (#1202 decision 11).
+				return errs.New("resource became authserver after lock order was chosen")
+			}
+
+			stored, loadErr := database.GetPermissionsByResourceID(r.Context(), tx, currentResource.ID)
 			if loadErr != nil {
 				return errs.Wrap(loadErr, "database error loading resource permissions before update")
 			}
-			if !sameSet(stored, permissionEntryOf, req.ExpectedPermissions) {
+
+			storedByID := make(map[int64]record.Permission, len(stored))
+			storedByIdentifier := make(map[string]record.Permission, len(stored))
+			for _, p := range stored {
+				storedByID[p.ID] = p
+				storedByIdentifier[p.PermissionIdentifier] = p
+			}
+
+			// System-level resource protection: validate built-in permissions for the authserver
+			// resource against the locked state.
+			if currentResource.ResourceIdentifier == builtin.AuthServerResourceIdentifier {
+				for _, builtInIdentifier := range builtin.AuthServerPermissionIdentifiers() {
+					existingPerm, found := storedByIdentifier[builtInIdentifier]
+					if !found {
+						return &errMissingBuiltInPermission{identifier: builtInIdentifier}
+					}
+
+					var requestEntry *api.ResourcePermissionUpsert
+					for i := range req.Permissions {
+						if req.Permissions[i].ID == existingPerm.ID {
+							requestEntry = &req.Permissions[i]
+							break
+						}
+					}
+
+					if requestEntry == nil {
+						return &errPermissionValidation{err: i18n.NewLocalizedError(i18n.ErrCodePermissionBuiltInDeleted, map[string]any{"identifier": builtInIdentifier})}
+					}
+
+					if requestEntry.PermissionIdentifier != builtInIdentifier {
+						return &errPermissionValidation{err: i18n.NewLocalizedError(i18n.ErrCodePermissionBuiltInRenamed, map[string]any{"identifier": builtInIdentifier})}
+					}
+				}
+
+				// Nobody adds a permission to authserver or renames an existing permission there
+				// (#1126 decision 11). Built-in renames were answered above with built_in_renamed;
+				// any remaining add or rename is answered here, while unknown IDs fall through to 404.
+				for _, p := range req.Permissions {
+					if p.ID <= 0 {
+						return &errPermissionValidation{err: i18n.NewLocalizedError(i18n.ErrCodePermissionAuthServerAddNotAllowed, nil)}
+					}
+					if existingPerm, ok := storedByID[p.ID]; ok && p.PermissionIdentifier != existingPerm.PermissionIdentifier {
+						return &errPermissionValidation{err: i18n.NewLocalizedError(i18n.ErrCodePermissionAuthServerRenamed, map[string]any{"identifier": existingPerm.PermissionIdentifier})}
+					}
+				}
+			}
+
+			// Compare the entire expectedPermissions list (exact ID, identifier, and description)
+			// against the locked rows. When the list matches, verify permission ownership and
+			// identifier availability before the administrative description ceiling so the save's
+			// own 404/400 answers take precedence with no refusal audit. When the list is stale,
+			// still enforce the administrative description ceiling before answering 409
+			// CONCURRENT_UPDATE so a caller below authserver:manage gets 403 MANAGE_SCOPE_REQUIRED.
+			listMatches := sameSet(stored, permissionEntryOf, req.ExpectedPermissions)
+			if listMatches {
+				for _, p := range req.Permissions {
+					if p.ID > 0 {
+						if _, ok := storedByID[p.ID]; !ok {
+							return errPermissionNotFound
+						}
+					}
+					if other, exists := storedByIdentifier[p.PermissionIdentifier]; exists && other.ID != p.ID {
+						return &errPermissionValidation{err: i18n.NewLocalizedError(i18n.ErrCodePermissionIdentifierInUse, map[string]any{"identifier": p.PermissionIdentifier})}
+					}
+				}
+			}
+
+			// Only authserver:manage rewrites what an administrative permission says it confers (#402).
+			if ceilingErr := checkPermissionDescriptionCeiling(r, currentResource, stored, req.Permissions, req.ExpectedPermissions); ceilingErr != nil {
+				return ceilingErr
+			}
+
+			if !listMatches {
 				return errListChanged
 			}
 
-			storedByID := make(map[int64]record.Permission, len(stored))
-			for _, p := range stored {
-				storedByID[p.ID] = p
-			}
 			named := make(map[int64]bool, len(req.Permissions))
 			for _, p := range req.Permissions {
 				if p.ID <= 0 {
 					continue
-				}
-				if _, ok := storedByID[p.ID]; !ok {
-					// Validated against the rows read before the transaction and gone from this
-					// read, with the loaded list still matching it: the list changed and changed
-					// back between the two reads.
-					return errListChanged
 				}
 				named[p.ID] = true
 			}
@@ -348,7 +363,7 @@ func HandleResourcePermissionsPut(
 					continue
 				}
 				if createErr := database.CreatePermission(r.Context(), tx, &record.Permission{
-					ResourceID:           resource.ID,
+					ResourceID:           currentResource.ID,
 					PermissionIdentifier: p.PermissionIdentifier,
 					Description:          p.Description,
 				}); createErr != nil {
@@ -357,6 +372,29 @@ func HandleResourcePermissionsPut(
 			}
 			return nil
 		})
+		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
+		}
+		if errors.Is(err, errResourceNotFound) {
+			writeJSONError(w, "Resource not found", "NOT_FOUND", http.StatusNotFound)
+			return
+		}
+		if errors.Is(err, errPermissionNotFound) {
+			writeJSONError(w, "Permission not found", "NOT_FOUND", http.StatusNotFound)
+			return
+		}
+		var validationErr *errPermissionValidation
+		if errors.As(err, &validationErr) {
+			writeValidationError(w, r, validationErr.err)
+			return
+		}
+		var missingBuiltIn *errMissingBuiltInPermission
+		if errors.As(err, &missingBuiltIn) {
+			writeInternalServerError(w, r,
+				errs.Errorf("built-in permission %q is missing from the system resource; the database may be corrupted or mis-seeded", missingBuiltIn.identifier),
+				"built_in_identifier", missingBuiltIn.identifier, "resource_id", resource.ID)
+			return
+		}
 		if err != nil {
 			writeListSaveFailure(w, r, err, "resource_id", resource.ID)
 			return

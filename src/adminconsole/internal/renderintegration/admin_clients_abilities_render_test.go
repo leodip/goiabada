@@ -38,18 +38,21 @@ func TestRender_AdminClients_AbilitiesAndCallerCan(t *testing.T) {
 	})
 
 	t.Run("Settings draws read-only for reader, manage-only notice when callerCan.change is false, and admin-scopes switch only for full-administrator", func(t *testing.T) {
+		const rawDesc = "Orders\n\nPrimary & <web>\r\nBilling\rSupport"
+		const parsedDesc = "Orders\n\nPrimary & <web>\nBilling\nSupport"
 		client := adminclienthandlers.ClientSettings{
 			ClientID:                 7,
 			ClientIdentifier:         "orders-app",
-			Description:              "Orders",
+			DisplayName:              "Acme\nPortal",
+			Description:              rawDesc,
 			Enabled:                  true,
 			AuthorizationCodeEnabled: true,
 			DefaultACRLevel:          "urn:goiabada:level2_optional",
 		}
-		bind := func(cc api.ClientCallerCanResponse) map[string]interface{} {
+		bind := func(c adminclienthandlers.ClientSettings, cc api.ClientCallerCanResponse) map[string]interface{} {
 			return map[string]interface{}{
-				"client":           client,
-				"storedClient":     client,
+				"client":           c,
+				"storedClient":     c,
 				"callerCan":        cc,
 				"brands":           []adminclienthandlers.BrandOption{{ID: 1, Name: "Default"}},
 				"defaultBrandName": "Default",
@@ -57,19 +60,28 @@ func TestRender_AdminClients_AbilitiesAndCallerCan(t *testing.T) {
 		}
 
 		reader := renderPageWithScope(t, renderer, "/admin/clients/7/settings", "/layouts/menu_layout.html", "/admin_clients_settings.html",
-			bind(api.ClientCallerCanResponse{Change: true}), nil, "openid authserver:read-clients", "en", settings)
+			bind(client, api.ClientCallerCanResponse{Change: true}), nil, "openid authserver:read-clients", "en", settings)
 		assert.NotContains(t, reader, `id="btnSave"`)
 		assert.NotContains(t, reader, `<form `)
 		assert.NotContains(t, reader, manageOnlySentence)
+		assertDetailListMultilineDescriptionBDI(t, reader, "Description", parsedDesc)
+		assert.Contains(t, reader, "<dd><bdi>Acme\nPortal</bdi></dd>", "read-only display name stays compact without whitespace-pre-line")
 
 		blocked := renderPageWithScope(t, renderer, "/admin/clients/7/settings", "/layouts/menu_layout.html", "/admin_clients_settings.html",
-			bind(api.ClientCallerCanResponse{Change: false}), nil, "openid authserver:manage-clients", "en", settings)
+			bind(client, api.ClientCallerCanResponse{Change: false}), nil, "openid authserver:manage-clients", "en", settings)
 		assert.Contains(t, blocked, manageOnlySentence)
 		assert.NotContains(t, blocked, `id="btnSave"`)
 		assert.NotContains(t, blocked, `<form `)
+		assertDetailListMultilineDescriptionBDI(t, blocked, "Description", parsedDesc)
+
+		emptyClient := client
+		emptyClient.Description = ""
+		emptyReader := renderPageWithScope(t, renderer, "/admin/clients/7/settings", "/layouts/menu_layout.html", "/admin_clients_settings.html",
+			bind(emptyClient, api.ClientCallerCanResponse{Change: true}), nil, "openid authserver:read-clients", "en", settings)
+		assertDetailListOmitsTerm(t, emptyReader, "Description")
 
 		manageClients := renderPageWithScope(t, renderer, "/admin/clients/7/settings", "/layouts/menu_layout.html", "/admin_clients_settings.html",
-			bind(api.ClientCallerCanResponse{Change: true, SwitchAdministrativeScopes: false}), nil, "openid authserver:manage-clients", "en", settings)
+			bind(client, api.ClientCallerCanResponse{Change: true, SwitchAdministrativeScopes: false}), nil, "openid authserver:manage-clients", "en", settings)
 		assert.Contains(t, manageClients, `id="btnSave"`)
 		assert.Contains(t, manageClients, `id="administrativeScopesAllowed"`)
 		assert.Contains(t, manageClients, "Only an administrator holding authserver:manage can change this.")

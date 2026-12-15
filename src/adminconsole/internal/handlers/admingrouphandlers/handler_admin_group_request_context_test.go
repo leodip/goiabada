@@ -193,7 +193,11 @@ func TestAdminGroupHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsConte
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/groups/5/settings",
 				handlertest.WithAccessToken(), handlertest.WithPathValue("groupId", "5"),
-				handlertest.WithForm(url.Values{"groupIdentifier": {"support"}})),
+				handlertest.WithForm(url.Values{
+					"groupIdentifier":  {"support"},
+					"description":      {""},
+					"expectedSettings": {encodeExpectedGroupStruct(t, &api.GroupResponse{GroupIdentifier: "support"})},
+				})),
 		},
 		{
 			name: "HandleDeleteGet",

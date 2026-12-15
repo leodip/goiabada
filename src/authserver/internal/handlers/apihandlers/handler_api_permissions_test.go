@@ -311,8 +311,11 @@ func TestHandleResourcePermissionsPut_BuiltInPermissionMissingFromDB(t *testing.
 		{ID: 16, PermissionIdentifier: builtin.ManageSettingsPermissionIdentifier, ResourceID: 1, Description: "Manage settings"},
 	}
 
-	database.On("GetResourceByID", mock.Anything, (*sql.Tx)(nil), int64(1)).Return(resource, nil)
-	database.On("GetPermissionsByResourceID", mock.Anything, (*sql.Tx)(nil), int64(1)).Return(existingPerms, nil)
+	database.On("GetResourceByID", mock.Anything, (*sql.Tx)(nil), int64(1)).Return(resource, nil).Once()
+	datamocks.ExpectRunInTransaction(database, resourcePermsTx)
+	database.On("AcquireManagePermissionRow", mock.Anything, resourcePermsTx).Return(int64(12), nil).Once()
+	database.On("GetResourceByIDForUpdate", mock.Anything, resourcePermsTx, int64(1)).Return(resource, nil).Once()
+	database.On("GetPermissionsByResourceID", mock.Anything, resourcePermsTx, int64(1)).Return(existingPerms, nil).Once()
 
 	// Build a valid request body that includes all the permissions we have
 	var permUpserts []api.ResourcePermissionUpsert
@@ -346,7 +349,8 @@ func TestHandleResourcePermissionsPut_BuiltInPermissionMissingFromDB(t *testing.
 	assert.Contains(t, response["error_description"], "An unexpected server error has occurred")
 
 	database.AssertExpectations(t)
-	assertNotAttemptedOnClientDatabase(t, database, "RunInTransaction")
+	assertNotAttemptedOnClientDatabase(t, database, "CreatePermission", "UpdatePermission", "DeletePermission")
+	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 }
 
 // Seam 6 for PUT /resources/{id}/permissions, the one list save that keeps its own comparison:
@@ -403,16 +407,28 @@ func serveResourcePerms(database *datamocks.Database, auditLogger *handlersmocks
 	return rr
 }
 
-// expectResourcePermsResource registers the resource read the save makes first.
+// expectResourcePermsResource registers the pre-transaction resource read used to check
+// existence fast and choose the lock order.
 func expectResourcePermsResource(database *datamocks.Database, resourceIdentifier string) {
 	database.On("GetResourceByID", mock.Anything, (*sql.Tx)(nil), resourcePermsID).
 		Return(&record.Resource{ID: resourcePermsID, ResourceIdentifier: resourceIdentifier}, nil).Once()
 }
 
-// expectResourcePermsChecked registers the read of the stored rows step 1 refuses against,
-// outside the transaction.
-func expectResourcePermsChecked(database *datamocks.Database, stored []record.Permission) {
-	database.On("GetPermissionsByResourceID", mock.Anything, (*sql.Tx)(nil), resourcePermsID).Return(stored, nil).Once()
+// expectResourcePermsLocks registers the locked resource read (preceded by AcquireManagePermissionRow
+// for authserver) on resourcePermsTx.
+func expectResourcePermsLocks(database *datamocks.Database, resourceIdentifier string, order *[]string) {
+	if resourceIdentifier == builtin.AuthServerResourceIdentifier {
+		call := database.On("AcquireManagePermissionRow", mock.Anything, resourcePermsTx)
+		if order != nil {
+			call.Run(func(mock.Arguments) { *order = append(*order, "acquire_manage_lock") })
+		}
+		call.Return(int64(40), nil).Once()
+	}
+	resCall := database.On("GetResourceByIDForUpdate", mock.Anything, resourcePermsTx, resourcePermsID)
+	if order != nil {
+		resCall.Run(func(mock.Arguments) { *order = append(*order, "lock_resource") })
+	}
+	resCall.Return(&record.Resource{ID: resourcePermsID, ResourceIdentifier: resourceIdentifier}, nil).Once()
 }
 
 // expectResourcePermsRead registers the read of the stored rows on the save's transaction.
@@ -436,19 +452,21 @@ func expectResourcePermsAudit(t *testing.T, auditLogger *handlersmocks.AuditLogg
 	return count
 }
 
-// The save is one transaction: the stored rows are read on the transaction the writes use,
-// compared with the list the caller loaded, and changed by exactly the plan, on that transaction:
-// the dropped row deleted, the re-described row updated, the unchanged row left alone, the new
-// entry created. The one audit event follows the commit (#406, #428).
+// The save is one transaction: for custom resources it takes GetResourceByIDForUpdate first
+// (skipping AcquireManagePermissionRow), reads the stored rows on the transaction, compares them
+// with the list the caller loaded, and applies exactly the plan on that transaction: the dropped
+// row deleted, the re-described row updated, the unchanged row left alone, the new entry created.
+// The one audit event follows the commit (#406, #428, #1202 decision 11).
 func TestHandleResourcePermissionsPut_SavesTheExactPlanInOneTransaction(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
 
 	expectResourcePermsResource(database, "a-resource")
-	expectResourcePermsChecked(database, resourcePermsStored())
 	var order []string
 	stub := datamocks.ExpectRunInTransaction(database, resourcePermsTx, func(edge string) { order = append(order, edge) })
-	expectResourcePermsRead(database, resourcePermsStored())
+	expectResourcePermsLocks(database, "a-resource", &order)
+	database.On("GetPermissionsByResourceID", mock.Anything, resourcePermsTx, resourcePermsID).
+		Run(func(mock.Arguments) { order = append(order, "read_perms") }).Return(resourcePermsStored(), nil).Once()
 	database.On("DeletePermission", mock.Anything, resourcePermsTx, int64(33)).
 		Run(func(mock.Arguments) { order = append(order, "delete") }).Return(nil).Once()
 	var updated []record.Permission
@@ -476,8 +494,9 @@ func TestHandleResourcePermissionsPut_SavesTheExactPlanInOneTransaction(t *testi
 	require.Len(t, created, 1)
 	assert.Equal(t, record.Permission{ResourceID: resourcePermsID, PermissionIdentifier: "audit", Description: "Audit"}, created[0])
 	assert.Equal(t, 1, *audits)
-	assert.Equal(t, []string{"begin", "delete", "update", "create", "commit", "audit"}, order)
+	assert.Equal(t, []string{"begin", "lock_resource", "read_perms", "delete", "update", "create", "commit", "audit"}, order)
 	database.AssertExpectations(t)
+	assertNotAttemptedOnClientDatabase(t, database, "AcquireManagePermissionRow")
 }
 
 // A rename is an update of the named row, on the transaction, and nothing else.
@@ -487,8 +506,8 @@ func TestHandleResourcePermissionsPut_ARenameUpdatesTheNamedRow(t *testing.T) {
 
 	stored := resourcePermsStored()
 	expectResourcePermsResource(database, "a-resource")
-	expectResourcePermsChecked(database, stored)
 	datamocks.ExpectRunInTransaction(database, resourcePermsTx)
+	expectResourcePermsLocks(database, "a-resource", nil)
 	expectResourcePermsRead(database, stored)
 	database.On("UpdatePermission", mock.Anything, resourcePermsTx, mock.MatchedBy(func(p *record.Permission) bool {
 		return p.ID == 33 && p.PermissionIdentifier == "manage" && p.Description == "Admin"
@@ -501,7 +520,7 @@ func TestHandleResourcePermissionsPut_ARenameUpdatesTheNamedRow(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	database.AssertExpectations(t)
-	assertNotAttemptedOnClientDatabase(t, database, "CreatePermission", "DeletePermission")
+	assertNotAttemptedOnClientDatabase(t, database, "AcquireManagePermissionRow", "CreatePermission", "DeletePermission")
 }
 
 // A failure part way through commits nothing: the body hands the driver's error to the helper,
@@ -513,8 +532,8 @@ func TestHandleResourcePermissionsPut_AFailedWriteCommitsNothing(t *testing.T) {
 	auditLogger := handlersmocks.NewAuditLogger(t)
 
 	expectResourcePermsResource(database, "a-resource")
-	expectResourcePermsChecked(database, resourcePermsStored())
 	stub := datamocks.ExpectRunInTransaction(database, resourcePermsTx)
+	expectResourcePermsLocks(database, "a-resource", nil)
 	expectResourcePermsRead(database, resourcePermsStored())
 	database.On("DeletePermission", mock.Anything, resourcePermsTx, int64(33)).Return(nil).Once()
 	database.On("UpdatePermission", mock.Anything, resourcePermsTx, mock.Anything).Return(nil).Once()
@@ -531,17 +550,17 @@ func TestHandleResourcePermissionsPut_AFailedWriteCommitsNothing(t *testing.T) {
 	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 }
 
-// Unlike locked list saves, resource permissions take no row lock, so two overlapping Admin API
-// saves adding the same identifier at the same moment can meet the unique index: 409
-// CONCURRENT_UPDATE, the whole save rolled back and nothing audited, where the autocommitted
-// writes answered it 500 with the earlier writes kept (#428, #1135).
+// Concurrent Admin API saves serialize on the resource row (preceded by AcquireManagePermissionRow
+// for authserver), so an outdated list hits errListChanged; this case injects
+// data.ErrUniqueViolation to verify writeListSaveFailure still maps any defensive unique-key
+// refusal to 409 CONCURRENT_UPDATE with rollback and no audit (#428, #1202 decision 11).
 func TestHandleResourcePermissionsPut_AUniqueKeyRaceAnswersConflict(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
 
 	expectResourcePermsResource(database, "a-resource")
-	expectResourcePermsChecked(database, resourcePermsStored())
 	stub := datamocks.ExpectRunInTransaction(database, resourcePermsTx)
+	expectResourcePermsLocks(database, "a-resource", nil)
 	expectResourcePermsRead(database, resourcePermsStored())
 	database.On("DeletePermission", mock.Anything, resourcePermsTx, int64(33)).Return(nil).Once()
 	database.On("UpdatePermission", mock.Anything, resourcePermsTx, mock.Anything).Return(nil).Once()
@@ -565,11 +584,10 @@ func TestHandleResourcePermissionsPut_AUniqueKeyRaceAnswersConflict(t *testing.T
 func TestHandleResourcePermissionsPut_AFailedLoadIsAnsweredAsALoadFailure(t *testing.T) {
 	variants := []struct {
 		name     string
-		checked  []record.Permission
 		expected []api.ResourcePermissionUpsert
 	}{
-		{name: "a save dropping every stored permission", checked: resourcePermsStored(), expected: loadedEntries(resourcePermsStored())},
-		{name: "the loaded list and the wanted list are both empty", checked: nil, expected: []api.ResourcePermissionUpsert{}},
+		{name: "a save dropping every stored permission", expected: loadedEntries(resourcePermsStored())},
+		{name: "the loaded list and the wanted list are both empty", expected: []api.ResourcePermissionUpsert{}},
 	}
 
 	for _, variant := range variants {
@@ -578,8 +596,8 @@ func TestHandleResourcePermissionsPut_AFailedLoadIsAnsweredAsALoadFailure(t *tes
 			auditLogger := handlersmocks.NewAuditLogger(t)
 
 			expectResourcePermsResource(database, "a-resource")
-			expectResourcePermsChecked(database, variant.checked)
 			stub := datamocks.ExpectRunInTransaction(database, resourcePermsTx)
+			expectResourcePermsLocks(database, "a-resource", nil)
 			loadErr := errors.New("the read failed")
 			database.On("GetPermissionsByResourceID", mock.Anything, resourcePermsTx, resourcePermsID).Return(nil, loadErr).Once()
 
@@ -597,20 +615,22 @@ func TestHandleResourcePermissionsPut_AFailedLoadIsAnsweredAsALoadFailure(t *tes
 }
 
 // A body aborted as a deadlock victim on its first attempt and rerun by the helper answers once
-// and audits once: the plan is recomputed from a fresh read on each attempt, and the event is
-// emitted after the attempt that committed (#301, #428).
+// and audits once: locks are acquired in the agreed order on every attempt, the plan is recomputed
+// from a fresh read on each attempt, and the event is emitted after the attempt that committed
+// (#301, #428, #1202 decision 11).
 func TestHandleResourcePermissionsPut_ARerunAttemptAnswersAndAuditsOnce(t *testing.T) {
 	database := datamocks.NewDatabase(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
 
 	expectResourcePermsResource(database, "a-resource")
-	expectResourcePermsChecked(database, resourcePermsStored())
 
 	deadlock := errors.New("Error 1213: Deadlock found when trying to get lock")
 	attempts := 0
+	var order []string
 	database.EXPECT().RunInTransaction(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, fn func(tx *sql.Tx) error) error {
 		for {
 			attempts++
+			order = append(order, "attempt")
 			err := fn(resourcePermsTx)
 			if err == nil {
 				return nil
@@ -621,13 +641,18 @@ func TestHandleResourcePermissionsPut_ARerunAttemptAnswersAndAuditsOnce(t *testi
 		}
 	}).Once()
 
-	database.On("GetPermissionsByResourceID", mock.Anything, resourcePermsTx, resourcePermsID).Return(resourcePermsStored(), nil).Twice()
+	database.On("GetResourceByIDForUpdate", mock.Anything, resourcePermsTx, resourcePermsID).
+		Run(func(mock.Arguments) { order = append(order, "lock_resource") }).
+		Return(&record.Resource{ID: resourcePermsID, ResourceIdentifier: "a-resource"}, nil).Twice()
+	database.On("GetPermissionsByResourceID", mock.Anything, resourcePermsTx, resourcePermsID).
+		Run(func(mock.Arguments) { order = append(order, "read_perms") }).
+		Return(resourcePermsStored(), nil).Twice()
 	database.On("DeletePermission", mock.Anything, resourcePermsTx, int64(33)).Return(nil).Twice()
 	database.On("UpdatePermission", mock.Anything, resourcePermsTx, mock.Anything).Return(nil).Twice()
 	// The first create is the deadlock victim; the second lands.
 	database.On("CreatePermission", mock.Anything, resourcePermsTx, mock.Anything).Return(deadlock).Once()
 	database.On("CreatePermission", mock.Anything, resourcePermsTx, mock.Anything).Return(nil).Once()
-	audits := expectResourcePermsAudit(t, auditLogger, nil)
+	audits := expectResourcePermsAudit(t, auditLogger, &order)
 
 	rr := serveResourcePerms(database, auditLogger, resourcePermsBody(t, resourcePermsEdit(), loadedEntries(resourcePermsStored())))
 
@@ -635,7 +660,140 @@ func TestHandleResourcePermissionsPut_ARerunAttemptAnswersAndAuditsOnce(t *testi
 	assert.Equal(t, http.StatusOK, rr.Code)
 	assert.NotContains(t, rr.Body.String(), "INTERNAL_SERVER_ERROR")
 	assert.Equal(t, 1, *audits, "the event of one committed save, not one per attempt")
+	assert.Equal(t, []string{"attempt", "lock_resource", "read_perms", "attempt", "lock_resource", "read_perms", "audit"}, order)
 	database.AssertExpectations(t)
+	assertNotAttemptedOnClientDatabase(t, database, "AcquireManagePermissionRow")
+}
+
+// On authserver, every transaction attempt acquires AcquireManagePermissionRow BEFORE
+// GetResourceByIDForUpdate, before any ordinary transaction read, including on deadlock retries
+// (#1202 decision 11).
+func TestHandleResourcePermissionsPut_AuthServerTakesManageLockBeforeResourceLockOnEveryAttempt(t *testing.T) {
+	database := datamocks.NewDatabase(t)
+	auditLogger := handlersmocks.NewAuditLogger(t)
+
+	stored := descriptionCeilingStored()
+	expectResourcePermsResource(database, builtin.AuthServerResourceIdentifier)
+
+	deadlock := errors.New("Error 1213: Deadlock found when trying to get lock")
+	attempts := 0
+	var order []string
+	database.EXPECT().RunInTransaction(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, fn func(tx *sql.Tx) error) error {
+		for {
+			attempts++
+			order = append(order, "attempt")
+			err := fn(resourcePermsTx)
+			if err == nil {
+				return nil
+			}
+			require.ErrorIs(t, err, deadlock)
+			require.Less(t, attempts, 3)
+		}
+	}).Once()
+
+	database.On("AcquireManagePermissionRow", mock.Anything, resourcePermsTx).
+		Run(func(mock.Arguments) { order = append(order, "acquire_manage_lock") }).
+		Return(descriptionCeilingIDOf(t, stored, builtin.ManagePermissionIdentifier), nil).Twice()
+	database.On("GetResourceByIDForUpdate", mock.Anything, resourcePermsTx, resourcePermsID).
+		Run(func(mock.Arguments) { order = append(order, "lock_resource") }).
+		Return(&record.Resource{ID: resourcePermsID, ResourceIdentifier: builtin.AuthServerResourceIdentifier}, nil).Twice()
+	database.On("GetPermissionsByResourceID", mock.Anything, resourcePermsTx, resourcePermsID).
+		Run(func(mock.Arguments) { order = append(order, "read_perms") }).
+		Return(stored, nil).Twice()
+	database.On("UpdatePermission", mock.Anything, resourcePermsTx, mock.Anything).Return(deadlock).Once()
+	database.On("UpdatePermission", mock.Anything, resourcePermsTx, mock.Anything).Return(nil).Once()
+	audits := expectResourcePermsAudit(t, auditLogger, &order)
+
+	body := resourcePermsBody(t, redescribed(stored, builtin.ManagePermissionIdentifier, "Updated manage"), loadedEntries(stored))
+	rr := serveResourcePermsWithScope(database, auditLogger, body, "authserver:manage")
+
+	assert.Equal(t, 2, attempts)
+	assert.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	assert.Equal(t, 1, *audits)
+	assert.Equal(t, []string{
+		"attempt", "acquire_manage_lock", "lock_resource", "read_perms",
+		"attempt", "acquire_manage_lock", "lock_resource", "read_perms",
+		"audit",
+	}, order)
+	database.AssertExpectations(t)
+}
+
+// Lock failures, a resource disappearing before the locking read, and a resource whose locked
+// identity became authserver after lock order was chosen all fail closed without acquiring the
+// administrators' lock after the resource lock, writing anything, or auditing (#1202 decision 11).
+func TestHandleResourcePermissionsPut_LockedTargetEdgeCases(t *testing.T) {
+	t.Run("resource disappeared before locking read answers 404", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		expectResourcePermsResource(database, "a-resource")
+		stub := datamocks.ExpectRunInTransaction(database, resourcePermsTx)
+		database.On("GetResourceByIDForUpdate", mock.Anything, resourcePermsTx, resourcePermsID).Return(nil, nil).Once()
+
+		rr := serveResourcePerms(database, auditLogger, resourcePermsBody(t, resourcePermsEdit(), loadedEntries(resourcePermsStored())))
+
+		assert.Equal(t, http.StatusNotFound, rr.Code)
+		code, _ := decodeErrorEnvelope(t, rr)
+		assert.Equal(t, "NOT_FOUND", code)
+		require.ErrorIs(t, stub.BodyErr, errResourceNotFound)
+		database.AssertExpectations(t)
+		assertNotAttemptedOnClientDatabase(t, database, "AcquireManagePermissionRow", "GetPermissionsByResourceID", "CreatePermission", "UpdatePermission", "DeletePermission")
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("authserver manage lock failure answers 500 without locking resource", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		expectResourcePermsResource(database, builtin.AuthServerResourceIdentifier)
+		stub := datamocks.ExpectRunInTransaction(database, resourcePermsTx)
+		lockErr := errors.New("manage lock unavailable")
+		database.On("AcquireManagePermissionRow", mock.Anything, resourcePermsTx).Return(int64(0), lockErr).Once()
+
+		rr := serveResourcePerms(database, auditLogger, resourcePermsBody(t, []api.ResourcePermissionUpsert{}, []api.ResourcePermissionUpsert{}))
+
+		assert.Equal(t, http.StatusInternalServerError, rr.Code)
+		require.ErrorIs(t, stub.BodyErr, lockErr)
+		database.AssertExpectations(t)
+		assertNotAttemptedOnClientDatabase(t, database, "GetResourceByIDForUpdate", "GetPermissionsByResourceID")
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("resource lock failure answers 500 without reading permissions", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		expectResourcePermsResource(database, "a-resource")
+		stub := datamocks.ExpectRunInTransaction(database, resourcePermsTx)
+		lockErr := errors.New("resource lock failed")
+		database.On("GetResourceByIDForUpdate", mock.Anything, resourcePermsTx, resourcePermsID).Return(nil, lockErr).Once()
+
+		rr := serveResourcePerms(database, auditLogger, resourcePermsBody(t, resourcePermsEdit(), loadedEntries(resourcePermsStored())))
+
+		assert.Equal(t, http.StatusInternalServerError, rr.Code)
+		require.ErrorIs(t, stub.BodyErr, lockErr)
+		database.AssertExpectations(t)
+		assertNotAttemptedOnClientDatabase(t, database, "AcquireManagePermissionRow", "GetPermissionsByResourceID")
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("custom pre-lookup becoming authserver under lock never acquires manage lock after resource lock", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+
+		expectResourcePermsResource(database, "a-resource")
+		stub := datamocks.ExpectRunInTransaction(database, resourcePermsTx)
+		database.On("GetResourceByIDForUpdate", mock.Anything, resourcePermsTx, resourcePermsID).
+			Return(&record.Resource{ID: resourcePermsID, ResourceIdentifier: builtin.AuthServerResourceIdentifier}, nil).Once()
+
+		rr := serveResourcePerms(database, auditLogger, resourcePermsBody(t, resourcePermsEdit(), loadedEntries(resourcePermsStored())))
+
+		assert.Equal(t, http.StatusInternalServerError, rr.Code)
+		require.Error(t, stub.BodyErr)
+		database.AssertExpectations(t)
+		assertNotAttemptedOnClientDatabase(t, database, "AcquireManagePermissionRow", "GetPermissionsByResourceID", "CreatePermission", "UpdatePermission", "DeletePermission")
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
 }
 
 // The helper giving up, a deadlock on every attempt, is one 500 and no audit event.
@@ -644,7 +802,6 @@ func TestHandleResourcePermissionsPut_AnExhaustedRetryIsOneFiveHundred(t *testin
 	auditLogger := handlersmocks.NewAuditLogger(t)
 
 	expectResourcePermsResource(database, "a-resource")
-	expectResourcePermsChecked(database, resourcePermsStored())
 	datamocks.ExpectRunInTransactionRefused(database, errors.New("transaction aborted as a deadlock victim on all 3 attempts"))
 
 	rr := serveResourcePerms(database, auditLogger, resourcePermsBody(t, resourcePermsEdit(), loadedEntries(resourcePermsStored())))
@@ -656,30 +813,86 @@ func TestHandleResourcePermissionsPut_AnExhaustedRetryIsOneFiveHundred(t *testin
 }
 
 // A loaded list that differs from the rows read on the transaction is a save from an outdated
-// page: 409 CONCURRENT_UPDATE, nothing written and nothing audited. Each entry is compared whole,
-// so a description another save changed makes the list as outdated as a permission it added or
-// dropped, and applying this save's whole list would silently undo that change (#428).
+// page: 409 CONCURRENT_UPDATE, nothing written and nothing audited. Each entry is compared whole
+// (including exact line endings), so a description another save changed, a permission dropped that
+// this save was editing, or an addition onto an empty list makes the list outdated (#428, #1202 decision 11).
 func TestHandleResourcePermissionsPut_AnOutdatedLoadedListIsRefused(t *testing.T) {
 	variants := []struct {
-		name   string
-		stored func() []record.Permission
+		name     string
+		stored   func() []record.Permission
+		wanted   []api.ResourcePermissionUpsert
+		expected []api.ResourcePermissionUpsert
 	}{
-		{name: "another save added a permission", stored: func() []record.Permission {
-			return append(resourcePermsStored(), record.Permission{ID: 34, ResourceID: resourcePermsID, PermissionIdentifier: "export", Description: "Export"})
-		}},
-		{name: "another save dropped a permission", stored: func() []record.Permission {
-			return resourcePermsStored()[:2]
-		}},
-		{name: "another save changed a description", stored: func() []record.Permission {
-			stored := resourcePermsStored()
-			stored[1].Description = "Write anything"
-			return stored
-		}},
-		{name: "another save renamed a permission", stored: func() []record.Permission {
-			stored := resourcePermsStored()
-			stored[1].PermissionIdentifier = "edit"
-			return stored
-		}},
+		{
+			name: "another save added a permission",
+			stored: func() []record.Permission {
+				return append(resourcePermsStored(), record.Permission{ID: 34, ResourceID: resourcePermsID, PermissionIdentifier: "export", Description: "Export"})
+			},
+			wanted:   resourcePermsEdit(),
+			expected: loadedEntries(resourcePermsStored()),
+		},
+		{
+			name: "another save dropped a permission",
+			stored: func() []record.Permission {
+				return resourcePermsStored()[:2]
+			},
+			wanted:   resourcePermsEdit(),
+			expected: loadedEntries(resourcePermsStored()),
+		},
+		{
+			name: "another save dropped a permission this save was editing",
+			stored: func() []record.Permission {
+				return []record.Permission{resourcePermsStored()[0], resourcePermsStored()[2]}
+			},
+			wanted:   resourcePermsEdit(),
+			expected: loadedEntries(resourcePermsStored()),
+		},
+		{
+			name: "another save changed a description",
+			stored: func() []record.Permission {
+				stored := resourcePermsStored()
+				stored[1].Description = "Write anything"
+				return stored
+			},
+			wanted:   resourcePermsEdit(),
+			expected: loadedEntries(resourcePermsStored()),
+		},
+		{
+			name: "another save changed only line endings of a description",
+			stored: func() []record.Permission {
+				return []record.Permission{
+					{ID: 31, ResourceID: resourcePermsID, PermissionIdentifier: "read", Description: "Read\r\nDocs"},
+				}
+			},
+			wanted: []api.ResourcePermissionUpsert{
+				{ID: 31, PermissionIdentifier: "read", Description: "Read updated"},
+			},
+			expected: []api.ResourcePermissionUpsert{
+				{ID: 31, PermissionIdentifier: "read", Description: "Read\nDocs"},
+			},
+		},
+		{
+			name: "another save renamed a permission",
+			stored: func() []record.Permission {
+				stored := resourcePermsStored()
+				stored[1].PermissionIdentifier = "edit"
+				return stored
+			},
+			wanted:   resourcePermsEdit(),
+			expected: loadedEntries(resourcePermsStored()),
+		},
+		{
+			name: "another save added the same identifier onto an initially empty list",
+			stored: func() []record.Permission {
+				return []record.Permission{
+					{ID: 34, ResourceID: resourcePermsID, PermissionIdentifier: "audit", Description: "Audit by A"},
+				}
+			},
+			wanted: []api.ResourcePermissionUpsert{
+				{PermissionIdentifier: "audit", Description: "Audit by B"},
+			},
+			expected: []api.ResourcePermissionUpsert{},
+		},
 	}
 
 	for _, variant := range variants {
@@ -688,11 +901,11 @@ func TestHandleResourcePermissionsPut_AnOutdatedLoadedListIsRefused(t *testing.T
 			auditLogger := handlersmocks.NewAuditLogger(t)
 
 			expectResourcePermsResource(database, "a-resource")
-			expectResourcePermsChecked(database, resourcePermsStored())
 			stub := datamocks.ExpectRunInTransaction(database, resourcePermsTx)
+			expectResourcePermsLocks(database, "a-resource", nil)
 			expectResourcePermsRead(database, variant.stored())
 
-			rr := serveResourcePerms(database, auditLogger, resourcePermsBody(t, resourcePermsEdit(), loadedEntries(resourcePermsStored())))
+			rr := serveResourcePerms(database, auditLogger, resourcePermsBody(t, variant.wanted, variant.expected))
 
 			assert.Equal(t, http.StatusConflict, rr.Code)
 			code, _ := decodeErrorEnvelope(t, rr)
@@ -728,8 +941,8 @@ func TestHandleResourcePermissionsPut_ALoadedListEqualAsASetProceeds(t *testing.
 			auditLogger := handlersmocks.NewAuditLogger(t)
 
 			expectResourcePermsResource(database, "a-resource")
-			expectResourcePermsChecked(database, variant.stored)
 			datamocks.ExpectRunInTransaction(database, resourcePermsTx)
+			expectResourcePermsLocks(database, "a-resource", nil)
 			expectResourcePermsRead(database, variant.stored)
 			audits := expectResourcePermsAudit(t, auditLogger, nil)
 
@@ -738,18 +951,16 @@ func TestHandleResourcePermissionsPut_ALoadedListEqualAsASetProceeds(t *testing.
 			assert.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 			assert.Equal(t, 1, *audits)
 			database.AssertExpectations(t)
-			assertNotAttemptedOnClientDatabase(t, database, "CreatePermission", "UpdatePermission", "DeletePermission")
+			assertNotAttemptedOnClientDatabase(t, database, "AcquireManagePermissionRow", "CreatePermission", "UpdatePermission", "DeletePermission")
 		})
 	}
 }
 
-// Every refusal is decided before the transaction opens, so a refused save writes nothing: the
-// strict mock carries the reads each refusal needs and nothing else, and reaching RunInTransaction
-// fails the case. The loaded list is required (#428); the identifier rule is the one the update
-// and create loops applied, stated against the rows read here; and the system resource keeps its
-// built-in protection (each of the eighteen refused on delete and on rename) while refusing any
-// new permission or rename of an operator's own permission (#1126 decision 11).
-func TestHandleResourcePermissionsPut_ARefusedSaveNeverOpensTheTransaction(t *testing.T) {
+// Stateless refusals (absent/null expectedPermissions) never open a transaction; state-dependent
+// refusals (permission ownership, identifier collisions, authserver add/rename, and built-in
+// delete/rename) are decided against the locked state inside the transaction, rolling back with
+// nothing written and nothing audited (#428, #1126 decision 11, #1202 decision 11).
+func TestHandleResourcePermissionsPut_ARefusedSaveWritesNothing(t *testing.T) {
 	stored := resourcePermsStored()
 	loaded := loadedEntries(stored)
 	withEntry := func(i int, identifier string) []api.ResourcePermissionUpsert {
@@ -887,8 +1098,11 @@ func TestHandleResourcePermissionsPut_ARefusedSaveNeverOpensTheTransaction(t *te
 				resourceIdentifier = "a-resource"
 			}
 			expectResourcePermsResource(database, resourceIdentifier)
+			var stub *datamocks.RunInTransactionStub
 			if variant.stored != nil {
-				expectResourcePermsChecked(database, variant.stored)
+				stub = datamocks.ExpectRunInTransaction(database, resourcePermsTx)
+				expectResourcePermsLocks(database, resourceIdentifier, nil)
+				expectResourcePermsRead(database, variant.stored)
 			}
 
 			rr := serveResourcePerms(database, auditLogger, variant.body)
@@ -898,36 +1112,20 @@ func TestHandleResourcePermissionsPut_ARefusedSaveNeverOpensTheTransaction(t *te
 			assert.Equal(t, variant.wantCode, code)
 			assert.Contains(t, description, variant.wantDescription)
 			database.AssertExpectations(t)
-			assertNotAttemptedOnClientDatabase(t, database, "RunInTransaction")
+			if variant.stored == nil {
+				assertNotAttemptedOnClientDatabase(t, database, "RunInTransaction")
+			} else {
+				require.Error(t, stub.BodyErr, "the body returns an error so the transaction rolls back")
+				assertNotAttemptedOnClientDatabase(t, database, "CreatePermission", "UpdatePermission", "DeletePermission")
+			}
 			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
 }
 
-// A named row that the step 1 read carried and the transaction's read does not, with the loaded
-// list still equal to the transaction's read, is a list that changed and changed back between the
-// two reads: refused 409 with nothing written, rather than an update of a row that is gone (#428).
-func TestHandleResourcePermissionsPut_ANamedRowGoneByTheTransactionIsRefused(t *testing.T) {
-	database := datamocks.NewDatabase(t)
-	auditLogger := handlersmocks.NewAuditLogger(t)
-
-	stored := resourcePermsStored()
-	expectResourcePermsResource(database, "a-resource")
-	expectResourcePermsChecked(database, stored)
-	stub := datamocks.ExpectRunInTransaction(database, resourcePermsTx)
-	expectResourcePermsRead(database, stored[:2])
-
-	rr := serveResourcePerms(database, auditLogger, resourcePermsBody(t, loadedEntries(stored), loadedEntries(stored[:2])))
-
-	assert.Equal(t, http.StatusConflict, rr.Code)
-	require.ErrorIs(t, stub.BodyErr, errListChanged)
-	database.AssertExpectations(t)
-	assertNotAttemptedOnClientDatabase(t, database, "CreatePermission", "UpdatePermission", "DeletePermission")
-	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
-}
-
 // Decision 11: an operator's own permission already on authserver keeps working — its description
-// can still be edited, and it can still be deleted.
+// can still be edited, and it can still be deleted — while acquiring AcquireManagePermissionRow
+// before GetResourceByIDForUpdate (#1126 decision 11, #1202 decision 11).
 func TestHandleResourcePermissionsPut_AuthServerCustomPermissionDescriptionEditAndDeleteAllowed(t *testing.T) {
 	builtIns := make([]record.Permission, 0, len(builtin.AuthServerPermissionIdentifiers()))
 	for i, identifier := range builtin.AuthServerPermissionIdentifiers() {
@@ -941,19 +1139,21 @@ func TestHandleResourcePermissionsPut_AuthServerCustomPermissionDescriptionEditA
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
 		expectResourcePermsResource(database, builtin.AuthServerResourceIdentifier)
-		expectResourcePermsChecked(database, stored)
-		datamocks.ExpectRunInTransaction(database, resourcePermsTx)
+		var order []string
+		datamocks.ExpectRunInTransaction(database, resourcePermsTx, func(edge string) { order = append(order, edge) })
+		expectResourcePermsLocks(database, builtin.AuthServerResourceIdentifier, &order)
 		expectResourcePermsRead(database, stored)
 		database.On("UpdatePermission", mock.Anything, resourcePermsTx, mock.MatchedBy(func(p *record.Permission) bool {
 			return p.ID == 90 && p.PermissionIdentifier == "reports" && p.Description == "Updated reports description"
-		})).Return(nil).Once()
-		expectResourcePermsAudit(t, auditLogger, nil)
+		})).Run(func(mock.Arguments) { order = append(order, "update") }).Return(nil).Once()
+		expectResourcePermsAudit(t, auditLogger, &order)
 
 		wanted := loadedEntries(stored)
 		wanted[len(wanted)-1].Description = "Updated reports description"
 		rr := serveResourcePerms(database, auditLogger, resourcePermsBody(t, wanted, loadedEntries(stored)))
 
 		assert.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		assert.Equal(t, []string{"begin", "acquire_manage_lock", "lock_resource", "update", "commit", "audit"}, order)
 		database.AssertExpectations(t)
 		assertNotAttemptedOnClientDatabase(t, database, "CreatePermission", "DeletePermission")
 	})
@@ -963,16 +1163,19 @@ func TestHandleResourcePermissionsPut_AuthServerCustomPermissionDescriptionEditA
 		auditLogger := handlersmocks.NewAuditLogger(t)
 
 		expectResourcePermsResource(database, builtin.AuthServerResourceIdentifier)
-		expectResourcePermsChecked(database, stored)
-		datamocks.ExpectRunInTransaction(database, resourcePermsTx)
+		var order []string
+		datamocks.ExpectRunInTransaction(database, resourcePermsTx, func(edge string) { order = append(order, edge) })
+		expectResourcePermsLocks(database, builtin.AuthServerResourceIdentifier, &order)
 		expectResourcePermsRead(database, stored)
-		database.On("DeletePermission", mock.Anything, resourcePermsTx, int64(90)).Return(nil).Once()
-		expectResourcePermsAudit(t, auditLogger, nil)
+		database.On("DeletePermission", mock.Anything, resourcePermsTx, int64(90)).
+			Run(func(mock.Arguments) { order = append(order, "delete") }).Return(nil).Once()
+		expectResourcePermsAudit(t, auditLogger, &order)
 
 		wanted := loadedEntries(builtIns)
 		rr := serveResourcePerms(database, auditLogger, resourcePermsBody(t, wanted, loadedEntries(stored)))
 
 		assert.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		assert.Equal(t, []string{"begin", "acquire_manage_lock", "lock_resource", "delete", "commit", "audit"}, order)
 		database.AssertExpectations(t)
 		assertNotAttemptedOnClientDatabase(t, database, "CreatePermission", "UpdatePermission")
 	})

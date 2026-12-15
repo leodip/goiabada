@@ -33,7 +33,7 @@
           {{ if .IsSystemLevelClient }}<span class="tag tag-note ms-1">{{ T $.ctx "adminconsole.admin_clients.list.system_tag" }}</span>{{ end }}
           {{ if not .Enabled }}<span class="tag tag-caution ms-1">{{ T $.ctx "adminconsole.admin_clients.list.disabled" }}</span>{{ end }}
           {{ if .CreatedViaDCR }}<span class="tag ms-1">{{ T $.ctx "adminconsole.admin_clients.list.self_registered" }}</span>{{ end }}
-          {{ if .Description }}<span class="cell-secondary"><bdi>{{ .Description }}</bdi></span>{{ end }}
+          {{ template "row_description" (args $.ctx .Description .ClientIdentifier "secondary") }}
         </td>
         <td data-label="{{ T $.ctx "adminconsole.admin_clients.list.col_public" }}">
           {{ if .IsPublic }}{{ T $.ctx "adminconsole.admin_clients.list.public" }}{{ else }}{{ T $.ctx "adminconsole.admin_clients.list.confidential" }}{{ end }}

@@ -57,7 +57,10 @@ func expectRenameWrites(database *datamocks.Database, changed bool, note ...func
 	return stub
 }
 
-const renameBody = `{"clientIdentifier":"new-name","description":"d","enabled":true}`
+var renameBody = withExpectedClientSettingsJSON(
+	`{"clientIdentifier":"new-name","description":"d","enabled":true}`,
+	&record.Client{ID: 7, ClientIdentifier: "old-name"},
+)
 
 // A rename revokes the client's codes, records each family of its refresh tokens under
 // client_identifier_changed and revokes its live refresh tokens, on the save's transaction and after
@@ -202,15 +205,16 @@ func TestHandleClientUpdatePut_RolledBackRenameDoesNotAuditRevocationOrLeakAttem
 		secondTx := &sql.Tx{}
 		require.NotSame(t, firstTx, secondTx)
 
-		// Attempt 1 sees a public row with old-name, renames it, forces public invariants, and hits a unique conflict during revocation.
+		// Attempt 1 sees a matching confidential row with old-name, renames it, sets UpdatedAt=t1, and hits a unique conflict during revocation.
 		datamocks.ExpectRunInTransaction(database, firstTx)
 		database.On("AcquireManagePermissionRow", mock.Anything, sameClientTx(firstTx)).Return(permManage, nil).Once()
 		database.On("AcquireClientRow", mock.Anything, sameClientTx(firstTx), int64(7)).Return(nil).Once()
 		database.On("GetClientByID", mock.Anything, sameClientTx(firstTx), int64(7)).
-			Return(&record.Client{ID: 7, ClientIdentifier: "old-name", IsPublic: true, RememberConsent: false}, nil).Once()
+			Return(&record.Client{ID: 7, ClientIdentifier: "old-name", IsPublic: false, RememberConsent: true}, nil).Once()
 		database.On("GetClientByClientIdentifier", mock.Anything, sameClientTx(firstTx), "new-name").Return(nil, nil).Once()
 		database.On("GetResourceByResourceIdentifier", mock.Anything, sameClientTx(firstTx), "new-name").Return(nil, nil).Once()
 		database.On("SetClientIdentifier", mock.Anything, sameClientTx(firstTx), int64(7), "new-name").Return(true, nil).Once()
+		database.On("SetClientRememberConsent", mock.Anything, sameClientTx(firstTx), int64(7), true).Return(nil).Once()
 		database.On("UpdateClient", mock.Anything, sameClientTx(firstTx), mock.Anything).
 			Run(func(args mock.Arguments) {
 				args.Get(2).(*record.Client).UpdatedAt = sql.NullTime{Time: t1, Valid: true}
@@ -221,21 +225,24 @@ func TestHandleClientUpdatePut_RolledBackRenameDoesNotAuditRevocationOrLeakAttem
 		database.On("RecordRefreshTokenFamilyRevoked", mock.Anything, sameClientTx(firstTx), "fam-1", "client_identifier_changed").
 			Return(false, data.ErrUniqueViolation).Once()
 
-		// Attempt 2 sees a confidential row already renamed to new-name: no revocation runs and attempt 1's forced public state must not leak.
+		// Attempt 2 sees the freshly locked matching confidential row and SetClientIdentifier reports no change:
+		// no revocation runs and attempt 1's mutated UpdatedAt must not leak.
 		datamocks.ExpectRunInTransaction(database, secondTx)
 		database.On("AcquireManagePermissionRow", mock.Anything, sameClientTx(secondTx)).Return(permManage, nil).Once()
 		database.On("AcquireClientRow", mock.Anything, sameClientTx(secondTx), int64(7)).Return(nil).Once()
 		database.On("GetClientByID", mock.Anything, sameClientTx(secondTx), int64(7)).
 			Return(&record.Client{
 				ID:                       7,
-				ClientIdentifier:         "new-name",
+				ClientIdentifier:         "old-name",
 				IsPublic:                 false,
 				ClientSecretEncrypted:    []byte("fresh-secret"),
 				ClientCredentialsEnabled: true,
 				PKCERequired:             &pkceOff,
-				RememberConsent:          false,
+				RememberConsent:          true,
 				UpdatedAt:                sql.NullTime{Time: t0, Valid: true},
 			}, nil).Once()
+		database.On("GetClientByClientIdentifier", mock.Anything, sameClientTx(secondTx), "new-name").Return(nil, nil).Once()
+		database.On("GetResourceByResourceIdentifier", mock.Anything, sameClientTx(secondTx), "new-name").Return(nil, nil).Once()
 		database.On("SetClientIdentifier", mock.Anything, sameClientTx(secondTx), int64(7), "new-name").Return(false, nil).Once()
 		database.On("SetClientRememberConsent", mock.Anything, sameClientTx(secondTx), int64(7), true).Return(nil).Once()
 		var secondEntryUpdatedAt sql.NullTime
@@ -251,7 +258,8 @@ func TestHandleClientUpdatePut_RolledBackRenameDoesNotAuditRevocationOrLeakAttem
 		stubClientResponseLoads(database)
 		records := recordLoggedEvents(auditLogger)
 
-		rr := serveRenamePut(database, auditLogger, `{"clientIdentifier":"new-name","description":"d","enabled":true,"rememberConsent":true}`)
+		rr := serveRenamePut(database, auditLogger,
+			withExpectedClientSettingsJSON(`{"clientIdentifier":"new-name","description":"d","enabled":true,"rememberConsent":true}`, loaded))
 
 		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 		assert.True(t, secondEntryUpdatedAt.Valid && t0.Equal(secondEntryUpdatedAt.Time),

@@ -125,7 +125,12 @@ var clientTargetCeilingRoutes = []clientTargetCeilingRoute{
 		prepare: func(t *testing.T, f *clientTargetFixture) { f.before = storedClient(t, f.clientID).Description },
 		send: func(t *testing.T, token string, f *clientTargetFixture) (*http.Response, string) {
 			return sendAdmin(t, token, http.MethodPut, fmt.Sprintf("/api/v1/admin/clients/%d", f.clientID),
-				map[string]any{"clientIdentifier": f.identifier, "description": "Taken over", "enabled": true})
+				map[string]any{
+					"clientIdentifier": f.identifier,
+					"description":      "Taken over",
+					"enabled":          true,
+					"expectedSettings": expectedSettingsFromClientByID(t, f.clientID),
+				})
 		},
 		changed: func(t *testing.T, f *clientTargetFixture) bool {
 			return storedClient(t, f.clientID).Description == "Taken over"
@@ -546,6 +551,7 @@ func TestClientTargetCeiling_AllowRememberedBrowserOnConsoleClient(t *testing.T)
 		ShowDescription:        original.ShowDescription,
 		ShowWebsiteURL:         original.ShowWebsiteURL,
 		AllowRememberedBrowser: &targetAllow,
+		ExpectedSettings:       expectedSettingsFromClient(&original),
 	}
 
 	// Narrower caller (authserver:manage-clients) is refused and leaves the row unchanged.

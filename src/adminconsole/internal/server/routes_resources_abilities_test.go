@@ -3,9 +3,12 @@ package server
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
+	"github.com/leodip/goiabada/adminconsole/internal/render"
+	"github.com/leodip/goiabada/core/api"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -70,6 +73,12 @@ func TestInitRoutes_ResourcesRoutesOpenForDeclaredAbilities(t *testing.T) {
 		}
 	}
 
+	expectedResourceSettings, err := render.EncodeExpectedSettings(api.ExpectedResourceSettings{
+		ResourceIdentifier: "orders-api",
+		Description:        "Orders",
+	})
+	require.NoError(t, err)
+
 	cases := []struct {
 		name         string
 		method       string
@@ -86,7 +95,7 @@ func TestInitRoutes_ResourcesRoutesOpenForDeclaredAbilities(t *testing.T) {
 		{"new resource post", http.MethodPost, "/admin/resources/new", "resourceIdentifier=billing&description=Billing", "application/x-www-form-urlencoded", "openid authserver:manage-resources", "openid authserver:read-settings", http.StatusFound, false},
 		{"validate permission post", http.MethodPost, "/admin/resources/validate-permission", `{"permissionIdentifier":"read","description":"Read"}`, "application/json", "openid authserver:manage-resources", "openid authserver:read-settings", http.StatusOK, true},
 		{"settings get", http.MethodGet, "/admin/resources/2/settings", "", "", "openid authserver:read-settings", "openid authserver:read-users", http.StatusOK, false},
-		{"settings post", http.MethodPost, "/admin/resources/2/settings", "resourceIdentifier=orders-api&description=Updated", "application/x-www-form-urlencoded", "openid authserver:manage-resources", "openid authserver:read-settings", http.StatusFound, false},
+		{"settings post", http.MethodPost, "/admin/resources/2/settings", url.Values{"resourceIdentifier": {"orders-api"}, "description": {"Updated"}, "expectedSettings": {expectedResourceSettings}}.Encode(), "application/x-www-form-urlencoded", "openid authserver:manage-resources", "openid authserver:read-settings", http.StatusFound, false},
 		{"permissions get", http.MethodGet, "/admin/resources/2/permissions", "", "", "openid authserver:read-settings", "openid authserver:read-users", http.StatusOK, false},
 		{"permissions post", http.MethodPost, "/admin/resources/2/permissions", `{"resourceId":2,"permissions":[{"id":10,"permissionIdentifier":"read","description":"Read orders"}],"expectedPermissions":[{"id":10,"permissionIdentifier":"read","description":"Read orders"}]}`, "application/json", "openid authserver:manage-resources", "openid authserver:read-settings", http.StatusOK, true},
 		{"users with permission get", http.MethodGet, "/admin/resources/2/users-with-permission", "", "", "openid authserver:read-settings authserver:read-users", "openid authserver:manage-resources", http.StatusOK, false},

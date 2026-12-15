@@ -124,12 +124,23 @@ Preserve the row locks that make security decisions atomic:
   profile, address, phone and email verification code issuance, every caller (including
   `authserver:manage`) takes `AcquireManagePermissionRow` then `GetUserByIDForUpdate` on every
   attempt, skipping only the target-policy reads for `authserver:manage`; for a user's attributes
-  (create, update and delete), profile picture upload and removal, a group's details (identifier,
-  description and token switches) and a group's attributes (create, update and delete), every
-  caller (including `authserver:manage`) takes `AcquireManagePermissionRow` first with no extra
-  parent-row lock, checks user or group holdings by the owning target's ID on child-addressed
-  attribute updates and deletes, decides picture creation or replacement on the same transaction,
-  and skips target-policy reads for `authserver:manage` (#1135 decisions 2 and 3). For a client's
+  (create, update and delete), profile picture upload and removal and a group's attributes (create,
+  update and delete), every caller (including `authserver:manage`) takes
+  `AcquireManagePermissionRow` first with no extra parent-row lock, checks user or group holdings
+  by the owning target's ID on child-addressed attribute updates and deletes, decides picture
+  creation or replacement on the same transaction, and skips target-policy reads for
+  `authserver:manage` (#1135 decisions 2 and 3). For a group's details
+  (`PUT /api/v1/admin/groups/{id}`), every caller (including `authserver:manage`) takes
+  `AcquireManagePermissionRow` first on every attempt, reloads the group with `GetGroupByID` on the
+  transaction (returning `404 NOT_FOUND` without audit if it disappeared), re-checks the group
+  target ceiling for callers below `authserver:manage` ahead of disclosing conflicts while
+  `authserver:manage` skips target-policy reads, compares all four `expectedSettings` fields
+  (`groupIdentifier`, `description`, `includeInIdToken`, `includeInAccessToken`) byte-for-byte
+  against the locked row (answering `409 CONCURRENT_UPDATE` without leaking current values or
+  writing anything on mismatch), checks `GetGroupByGroupIdentifier` on the transaction before
+  `UpdateGroup` (mapping `data.ErrUniqueViolation` to `400 handler.group.identifier_in_use`), and
+  rebuilds the update onto the freshly locked row on every retry (`group_settings_overlap_test.go`,
+  #1135 decisions 2 and 3, #1202 decision 6). For a client's
   settings (`PUT /api/v1/admin/clients/{id}`) and token settings
   (`PUT /api/v1/admin/clients/{id}/tokens`), every caller (including `authserver:manage`) takes
   `AcquireManagePermissionRow` first and `AcquireClientRow` second on every attempt inside the
@@ -312,18 +323,20 @@ nothing written when they differ from it as a set; otherwise, the set-based list
 `replaceSet`'s plan, which deletes every row whose key is not wanted and every extra copy of one
 that is, so a historical duplicate left by an earlier version or seeded directly is repaired by the
 next save, while resource permissions (`handler_api_permissions.go`) build their own
-create/update/delete plan from the stored rows by ID. A unique-key violation
-(`data.ErrUniqueViolation`) answers the same 409 through the one failure writer
-`writeListSaveFailure` — hit on an unlocked unique-key race such as resource permissions, and kept
-as a defensive conflict mapping for locked list saves (on a role update,
+create/update/delete plan from the stored rows by ID. A unique-key violation (`data.ErrUniqueViolation`) answers the same 409 through the one failure writer
+`writeListSaveFailure`, kept as a defensive conflict mapping for locked list saves (on a role update,
 `AcquireManagePermissionRow` and the target ceiling recheck run first, then `expectedRoleIdentifier`
 is compared case-sensitively against the locked row, then `expectedDescription` is compared without
 trimming against the locked row when replacing description — omitting both `description` and
-`expectedDescription` leaves the stored description untouched — then `expectedVisibleToAllClients`
+`expectedDescription` leaves the stored description untouched — then each supplied token switch
+(`includeInIdToken`/`expectedIncludeInIdToken` and
+`includeInAccessToken`/`expectedIncludeInAccessToken`; omitting both halves of a switch leaves it
+untouched) is compared against the locked row, then `expectedVisibleToAllClients`
 and `expectedClientIds` are checked together against the locked row and its visible-client rows when
 replacing visibility, and only after all supplied expectations pass does `GetRoleByRoleIdentifier`
 run on the transaction before any mutation; a stale `expectedRoleIdentifier`,
-`expectedDescription`, `expectedVisibleToAllClients` or `expectedClientIds` answers
+`expectedDescription`, `expectedIncludeInIdToken`, `expectedIncludeInAccessToken`,
+`expectedVisibleToAllClients` or `expectedClientIds` answers
 `409 CONCURRENT_UPDATE` before any name-in-use refusal, while a fresh collision or `UpdateRole`'s
 own unique-key race on `role_identifier` against `CreateRole` stays
 `400 handler.role.identifier_in_use`, separate from any `roles_visible_clients` unique-key failure).
@@ -335,8 +348,18 @@ permitted save whose expected set differs on reread after an earlier save commit
 `409 CONCURRENT_UPDATE` with nothing written (a first save that left the stored set unchanged or
 only repaired duplicates leaves the expected set current), as the data tier's `list_save_test.go`
 shows for redirect URIs on MySQL, PostgreSQL and SQL Server (#1135 decision 2); a legal document's
-apps serialize under `AcquireLegalDocumentRow`, while resource permissions remain unlocked and merge
-item by item on overlap. A row lock is for one row read, decided on and written
+apps serialize under `AcquireLegalDocumentRow`; and resource permissions serialize per resource
+under `GetResourceByIDForUpdate` — preceded by `AcquireManagePermissionRow` on every attempt for
+the `authserver` resource so the administrators'-lock-before-resource order holds on MySQL (where
+`AcquireManagePermissionRow` locks `authserver:manage` exclusively and joins `authserver`
+`FOR SHARE`), and taking `GetResourceByIDForUpdate` first without the administrators' lock on all
+other resources so distinct resources remain independent (`HandleResourcePermissionsPut` uses its
+pre-transaction lookup only to choose that lock order, verifies the locked resource before relying
+on its identity or applying policy, never acquires `AcquireManagePermissionRow` after
+`GetResourceByIDForUpdate`, compares the full `expectedPermissions` list including exact
+descriptions against the locked rows, and checks built-in restrictions, permission ownership,
+identifier availability and the administrative description ceiling on the locked state;
+`resource_permissions_overlap_test.go`, #1202 decision 11). A row lock is for one row read, decided on and written
 back with a security consequence, which today means #245's public/confidential switch
 (`AcquireClientRow`), #710's change of a client's identifier (`AcquireClientRow`):
 `SetClientIdentifier`, the column's one writer after creation, reads the identifier with
@@ -395,7 +418,22 @@ leaving `updated_at` unchanged); `UpdateClient` leaves the column alone (`dont-u
 takes the brand's row in its transaction and, for a token without `authserver:manage`, compares
 the normalized footer links, support contact and custom CSS against that locked row before
 `UpdateBrand`, rolling back with nothing saved when an administrator changed them meanwhile
-(`brand_locking_read_test.go` shows the locking read on every engine), and #622's legal document lifecycle writes
+(`brand_locking_read_test.go` shows the locking read on every engine), #1202's resource settings
+update (`GetResourceByIDForUpdate`): `HandleResourceUpdatePut` takes `GetResourceByIDForUpdate` as
+the first statement of every transaction attempt without touching the administrators' lock or any
+permission row (leaving MySQL's snapshot unfixed across the wait and returning `404 NOT_FOUND`
+without audit if the resource disappeared), refuses a system-level identifier rename on the locked
+row before comparing `expectedSettings` (`resourceIdentifier` and `description`) byte-for-byte
+against it (answering `409 CONCURRENT_UPDATE` without leaking current values or writing anything on
+mismatch), then checks resource and client identifier collisions on the transaction before
+`UpdateResource` (mapping `data.ErrUniqueViolation` to `400 handler.resource.identifier_in_use`)
+and rebuilds the update onto the freshly locked row on every retry
+(`resource_settings_overlap_test.go` shows the locking read and overlapping saves on every engine,
+including SQL Server with READ_COMMITTED_SNAPSHOT on; `HandleResourcePermissionsPut` shares
+`GetResourceByIDForUpdate` — preceded by `AcquireManagePermissionRow` on `authserver` — so
+permission saves serialize per resource and with Resource Settings without deadlock, as
+`resource_permissions_overlap_test.go` shows across engines, including MySQL overlap with a group
+settings update holding `AcquireManagePermissionRow`, #1202 decision 11), and #622's legal document lifecycle writes
 (`AcquireLegalDocumentRow`): a draft
 save, publish, retire, restore, delete and a change of apps each read the document again under its
 row and decide on that, so a publish clears only the draft it froze, a save cannot rename a document
@@ -448,13 +486,21 @@ without overwriting concurrent edits committed in other sections:
   (including already-public saves), and stay out of the reply. Unowned columns — including
   `dont-update` columns such as `brand_id`, `dpop_bound_access_tokens`, back-channel logout
   settings and `token_endpoint_auth_method` — come from the locked row and are returned in the
-  response. Two concurrent saves to the same section remain last-writer-wins.
+  response. Main general-settings saves (`PUT /api/v1/admin/clients/{id}`) compare all 17
+  `expectedSettings` fields (including `isPublic` and `authorizationCodeEnabled`) byte-for-byte
+  against the locked row after the target ceiling and locked `defaultAcrLevel` applicability checks
+  and before identifier checks, rename grant revocation, or writes, answering `409 CONCURRENT_UPDATE`
+  without leaking current values on mismatch (#1202 decision 6). Two concurrent saves to the OAuth2
+  flows, token settings, or authentication sections remain last-writer-wins.
 - **Section checks and narrow writes:** On general settings, a submitted nonblank `defaultAcrLevel`
-  is rechecked against the locked row's `AuthorizationCodeEnabled` before identifier checks or
-  writes and rolls back with `400 handler.client.default_acr_not_applicable` when off (an omitted
-  or whitespace-only level keeps the locked row's level). Identifier checks, `SetClientIdentifier`
+  is rechecked against the locked row's `AuthorizationCodeEnabled` before `expectedSettings`
+  comparison, identifier checks or writes and rolls back with
+  `400 handler.client.default_acr_not_applicable` when off (an omitted or whitespace-only level keeps
+  the locked row's level). Next, `expectedSettings` is compared byte-for-byte against the locked row
+  and rolls back with `409 CONCURRENT_UPDATE` on any mismatch before identifier checks, rename grant
+  revocation, or writes (#1202 decision 6). Identifier checks, `SetClientIdentifier`
   (which alone decides whether to revoke grants in the same transaction) and
-  `SetClientRememberConsent` (decided against the locked mode and the originally loaded mode) run
+  `SetClientRememberConsent` (decided against the locked mode and the expected mode) run
   before `UpdateClient`. On confidential authentication, `SetClientRememberConsent(..., true)` runs
   under the lock before `UpdateClient`; on public authentication, `SetClientPublic` (which alone
   decides whether to revoke grants in the same transaction) and

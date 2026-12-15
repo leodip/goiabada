@@ -144,10 +144,22 @@ test("renaming a permission preserves mixed line endings in its description", as
   const permissionId = seeded[0].id;
   expect(permissionId).toBeGreaterThan(0);
 
-  const expectFourRenderedLines = async (identifier: string) => {
+  const expectBoundedFourLines = async (identifier: string) => {
     const cell = resourcePermissionRow(page, identifier).locator("td").nth(1);
-    const bdi = cell.locator("bdi");
-    const rendered = await bdi.evaluate((el) => {
+    const previewBdi = cell.locator(".row-description-preview bdi");
+    const details = cell.locator("details.row-description-details");
+    const summary = details.locator("summary.row-description-summary");
+    const restBdi = details.locator(".row-description-rest bdi");
+
+    await expect(details).not.toHaveAttribute("open", "");
+    await expect(restBdi).toBeHidden();
+    await expect(summary).toHaveAccessibleName(`Show more ${identifier}`);
+    const summaryBox = await summary.boundingBox();
+    expect(summaryBox).not.toBeNull();
+    expect(summaryBox!.width).toBeGreaterThanOrEqual(24);
+    expect(summaryBox!.height).toBeGreaterThanOrEqual(24);
+
+    const previewRendered = await previewBdi.evaluate((el) => {
       const range = document.createRange();
       range.selectNodeContents(el);
       const tops = Array.from(range.getClientRects())
@@ -157,16 +169,40 @@ test("renaming a permission preserves mixed line endings in its description", as
         innerText: (el as HTMLElement).innerText,
         whiteSpace: getComputedStyle(el).whiteSpace,
         parentWhiteSpace: getComputedStyle(el.parentElement!).whiteSpace,
+        dir: el.getAttribute("dir"),
         distinctLines: new Set(tops).size,
       };
     });
-    expect(rendered.innerText).toBe("North\nSouth\nEast\nWest");
-    expect(rendered.whiteSpace).toBe("pre-line");
-    expect(rendered.parentWhiteSpace).not.toBe("pre-line");
-    expect(rendered.distinctLines).toBe(4);
+    expect(previewRendered.innerText).toBe("North\nSouth\nEast");
+    expect(previewRendered.whiteSpace).toBe("pre-line");
+    expect(previewRendered.parentWhiteSpace).not.toBe("pre-line");
+    expect(previewRendered.dir).toBe("ltr");
+    expect(previewRendered.distinctLines).toBe(3);
+
+    // Open with keyboard Enter and verify the remaining line appears once below the summary.
+    await summary.focus();
+    await summary.press("Enter");
+    await expect(details).toHaveAttribute("open", "");
+    await expect(summary).toHaveAccessibleName(`Show less ${identifier}`);
+    await expect(restBdi).toBeVisible();
+    const restRendered = await restBdi.evaluate((el) => ({
+      innerText: (el as HTMLElement).innerText,
+      whiteSpace: getComputedStyle(el).whiteSpace,
+      dir: el.getAttribute("dir"),
+    }));
+    expect(restRendered).toEqual({ innerText: "West", whiteSpace: "pre-line", dir: "ltr" });
+    const fullCellText = await cell.innerText();
+    expect(fullCellText.match(/North/g)).toHaveLength(1);
+    expect(fullCellText.match(/West/g)).toHaveLength(1);
+
+    // Close again with keyboard Space.
+    await summary.press(" ");
+    await expect(details).not.toHaveAttribute("open", "");
+    await expect(restBdi).toBeHidden();
+    await expect(summary).toHaveAccessibleName(`Show more ${identifier}`);
   };
 
-  await expectFourRenderedLines("read");
+  await expectBoundedFourLines("read");
 
   await page.getByRole("button", { name: "Edit read", exact: true }).click();
   await expect(page.locator("#permissionIdentifier")).toHaveValue("read");
@@ -178,7 +214,7 @@ test("renaming a permission preserves mixed line endings in its description", as
   await validated;
   await expect(resourcePermissionRow(page, "view")).toHaveCount(1);
   await expect(resourcePermissionRow(page, "read")).toHaveCount(0);
-  await expectFourRenderedLines("view");
+  await expectBoundedFourLines("view");
 
   await saveResourcePermissions(page);
 
@@ -187,7 +223,175 @@ test("renaming a permission preserves mixed line endings in its description", as
   expect(reloaded).toEqual([
     { id: permissionId, permissionIdentifier: "view", description: originalDescription },
   ]);
-  await expectFourRenderedLines("view");
+  await expectBoundedFourLines("view");
+});
+
+test("row descriptions bound to three lines and expand with keyboard, RTL, 100 breaks and narrow widths", async ({ page, resources }) => {
+  const resource = await resources.create();
+  const permissionsPage = resourceUrl(resource.id, "permissions");
+  await page.goto(permissionsPage);
+
+  const threeLineMixed = "Alpha\r\nBeta\rGamma";
+  const rtlAfterSplit = "123!\n456!\n789!\nمرحبا بالعالم";
+  const tatweelRtlAfterSplit = "1.\n2.\n3.\n\u0640مرحبا";
+  const ninetyEightBreaks = "Start" + "\n".repeat(92) + "End";
+  const longWordsFourLines =
+    "SupercalifragilisticexpialidociousToken\nLine2\nLine3\nAnotherLongUnbrokenWordForReflowCheck";
+
+  // Seed server-rendered rows with mixed endings, RTL-after-split, many breaks and long words.
+  const seedStatus = await page.evaluate(
+    async ({ url, resourceId, perms }) => {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json; charset=UTF-8",
+          Accept: "application/json",
+          "X-Requested-With": "XMLHttpRequest",
+        },
+        body: JSON.stringify({
+          resourceId,
+          permissions: perms,
+          expectedPermissions: [],
+        }),
+      });
+      return response.status;
+    },
+    {
+      url: permissionsPage,
+      resourceId: resource.id,
+      perms: [
+        { id: -1, permissionIdentifier: "three-srv", description: threeLineMixed },
+        { id: -2, permissionIdentifier: "rtl-srv", description: rtlAfterSplit },
+        { id: -3, permissionIdentifier: "breaks-srv", description: ninetyEightBreaks },
+        { id: -4, permissionIdentifier: "wrap-srv", description: longWordsFourLines },
+      ],
+    },
+  );
+  expect(seedStatus).toBe(200);
+
+  await page.goto(permissionsPage);
+  // Consume the seed save's flash notice so saving staged rows below waits for its own confirmation.
+  await page.reload();
+  await expect(page.getByText("Permissions saved.")).toHaveCount(0);
+
+  // Add scripted rows for 3 lines, 4-line RTL-after-split, and leading-tatweel RTL-after-split.
+  await addResourcePermission(page, "three-js", "One\nTwo\nThree");
+  await addResourcePermission(page, "rtl-js", rtlAfterSplit);
+  await addResourcePermission(page, "tatweel-js", tatweelRtlAfterSplit);
+
+  // 3-line rows (server and scripted) show all 3 lines directly with no disclosure.
+  for (const [ident, want] of [
+    ["three-srv", "Alpha\nBeta\nGamma"],
+    ["three-js", "One\nTwo\nThree"],
+  ] as const) {
+    const cell = resourcePermissionRow(page, ident).locator("td").nth(1);
+    await expect(cell.locator("details")).toHaveCount(0);
+    const bdi = cell.locator(".row-description bdi");
+    await expect(bdi).toBeVisible();
+    expect(await bdi.evaluate((el) => (el as HTMLElement).innerText)).toBe(want);
+  }
+
+  // RTL across the split (server and scripted): both preview and rest inherit rtl direction,
+  // and keyboard focus shows a visible focus ring while Enter/Space toggle the disclosure.
+  const expectSplitRtl = async (ident: string, wantRest: string) => {
+    const cell = resourcePermissionRow(page, ident).locator("td").nth(1);
+    const previewBdi = cell.locator(".row-description-preview bdi");
+    const details = cell.locator("details.row-description-details");
+    const summary = details.locator("summary.row-description-summary");
+    const restBdi = details.locator(".row-description-rest bdi");
+
+    expect(await previewBdi.getAttribute("dir")).toBe("rtl");
+    expect(await previewBdi.evaluate((el) => getComputedStyle(el).direction)).toBe("rtl");
+    await expect(restBdi).toBeHidden();
+
+    // Reach summary via keyboard Tab so :focus-visible engages and verify visible outline.
+    await summary.focus();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    await expect(summary).toBeFocused();
+    const focusStyle = await summary.evaluate((el) => {
+      const cs = getComputedStyle(el);
+      return { outlineStyle: cs.outlineStyle, outlineWidth: parseFloat(cs.outlineWidth) };
+    });
+    expect(focusStyle.outlineStyle).not.toBe("none");
+    expect(focusStyle.outlineWidth).toBeGreaterThanOrEqual(2);
+
+    await page.keyboard.press("Enter");
+    await expect(details).toHaveAttribute("open", "");
+    await expect(restBdi).toBeVisible();
+    expect(await restBdi.getAttribute("dir")).toBe("rtl");
+    expect(await restBdi.evaluate((el) => getComputedStyle(el).direction)).toBe("rtl");
+    expect(await restBdi.evaluate((el) => (el as HTMLElement).innerText)).toBe(wantRest);
+
+    await page.keyboard.press(" ");
+    await expect(details).not.toHaveAttribute("open", "");
+    await expect(restBdi).toBeHidden();
+  };
+
+  for (const [ident, wantRest] of [
+    ["rtl-srv", "مرحبا بالعالم"],
+    ["rtl-js", "مرحبا بالعالم"],
+    ["tatweel-js", "\u0640مرحبا"],
+  ] as const) {
+    await expectSplitRtl(ident, wantRest);
+  }
+
+  // Saving and reloading keeps rtl on both halves for the leading-tatweel row (matching staged DOM).
+  await saveResourcePermissions(page);
+  await page.reload();
+  await expectSplitRtl("tatweel-js", "\u0640مرحبا");
+
+  // Server-rendered many-breaks row stays compact when collapsed and expands substantially when opened.
+  const breaksRow = resourcePermissionRow(page, "breaks-srv");
+  const breaksSummary = breaksRow.locator("summary.row-description-summary");
+  const collapsedBreaksHeight = (await breaksRow.boundingBox())!.height;
+  expect(collapsedBreaksHeight).toBeLessThan(200);
+  await breaksSummary.click();
+  const expandedBreaksHeight = (await breaksRow.boundingBox())!.height;
+  expect(expandedBreaksHeight).toBeGreaterThan(collapsedBreaksHeight + 400);
+  await breaksSummary.click();
+
+  // Pure 100 breaks (which normal writes trim) verified through a real-page rendering fixture.
+  const hundredBreaksHeights = await page.evaluate(() => {
+    const tbody = document.querySelector("#permissionsTable tbody")!;
+    const tr = document.createElement("tr");
+    tr.id = "hundred-breaks-fixture";
+    const td1 = document.createElement("td");
+    td1.className = "cell-mono cell-wrap";
+    td1.textContent = "hundred-breaks";
+    const td2 = document.createElement("td");
+    td2.className = "cell-wrap";
+    const fn = (window as unknown as { rowDescription: (v: string, r: string) => HTMLElement | null }).rowDescription;
+    td2.appendChild(fn("\n".repeat(100), "hundred-breaks")!);
+    const td3 = document.createElement("td");
+    td3.className = "cell-actions";
+    tr.append(td1, td2, td3);
+    tbody.appendChild(tr);
+
+    const details = tr.querySelector("details")!;
+    const collapsed = tr.getBoundingClientRect().height;
+    details.open = true;
+    const expanded = tr.getBoundingClientRect().height;
+    tr.remove();
+    return { collapsed, expanded };
+  });
+  expect(hundredBreaksHeights.collapsed).toBeLessThan(200);
+  expect(hundredBreaksHeights.expanded).toBeGreaterThan(hundredBreaksHeights.collapsed + 400);
+
+  // Narrow phone width: long words wrap cleanly with no horizontal page overflow, both closed and open.
+  await page.setViewportSize({ width: 375, height: 812 });
+  const wrapCell = resourcePermissionRow(page, "wrap-srv").locator("td").nth(1);
+  const wrapSummary = wrapCell.locator("summary.row-description-summary");
+  const overflowClosed = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflowClosed).toBeLessThanOrEqual(0);
+  await wrapSummary.click();
+  await expect(wrapCell.locator(".row-description-rest bdi")).toBeVisible();
+  const overflowOpen = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflowOpen).toBeLessThanOrEqual(0);
 });
 
 test("a permission is removed", async ({ page, resources }) => {

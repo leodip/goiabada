@@ -2234,24 +2234,25 @@ func allowanceCeilingAllows(w http.ResponseWriter, r *http.Request, auditLogger 
 	return false
 }
 
-// permissionDescriptionCeilingAllows applies the target ceiling to a save of a resource's
-// permissions. The description of an administrative permission is what the admin console shows an
-// operator choosing a permission to grant, and #402 decision 3 rewrote the seeded ones to state the
-// boundary, so a token that could rewrite one could relabel authserver:manage as something harmless
-// for the next operator holding it to hand out. Only an authserver:manage token changes one. The
-// identifiers need no ceiling: the save refuses adding or renaming any permission on authserver,
-// and deleting any built-in one, to every caller.
+// checkPermissionDescriptionCeiling applies the target ceiling to a save of a resource's
+// permissions against the locked resource and stored rows inside the transaction. The description
+// of an administrative permission is what the admin console shows an operator choosing a permission
+// to grant, and #402 decision 3 rewrote the seeded ones to state the boundary, so a token that
+// could rewrite one could relabel authserver:manage as something harmless for the next operator
+// holding it to hand out. Only an authserver:manage token changes one. The identifiers need no
+// ceiling: the save refuses adding or renaming any permission on authserver, and deleting any
+// built-in one, to every caller.
 //
 // The change is judged as grantCeilingAllows judges a grant, each wanted entry against the entry
 // the caller loaded, because that is exactly what the save commits or nothing: its transaction
 // refuses with 409 unless the stored rows are the loaded list. An administrative row the loaded
-// list leaves out counts as changed. stored is the resource's rows as read before the transaction,
-// which name the administrative ones by identifier; no other resource holds one. It reports whether
-// the save may go on, and when it may not it has answered the request (#402 decisions 1 and 3).
-func permissionDescriptionCeilingAllows(w http.ResponseWriter, r *http.Request, auditLogger AuditLogger,
-	resource *record.Resource, stored []record.Permission, wanted, expected []api.ResourcePermissionUpsert) bool {
+// list leaves out counts as changed. Returning *errAdministratorChangeRefused rolls the
+// transaction back so handleAdministratorChangeRefused answers 403 MANAGE_SCOPE_REQUIRED and
+// emits the refusal audit outside RunInTransaction (#402 decisions 1 and 3, #1202 decision 11).
+func checkPermissionDescriptionCeiling(r *http.Request,
+	resource *record.Resource, stored []record.Permission, wanted, expected []api.ResourcePermissionUpsert) error {
 	if resource.ResourceIdentifier != builtin.AuthServerResourceIdentifier {
-		return true
+		return nil
 	}
 
 	administrative := make(map[int64]bool)
@@ -2275,14 +2276,15 @@ func permissionDescriptionCeilingAllows(w http.ResponseWriter, r *http.Request, 
 		causes = append(causes, entry.ID)
 	}
 	if len(causes) == 0 || callerHoldsManage(r) {
-		return true
+		return nil
 	}
 
-	refuseAdministratorChange(w, r, auditLogger, administratorChangeRefusal{
-		ceiling:       ceilingTarget,
-		targetKind:    targetKindResource,
-		targetID:      resource.ID,
-		permissionIDs: causes,
-	})
-	return false
+	return &errAdministratorChangeRefused{
+		refusal: administratorChangeRefusal{
+			ceiling:       ceilingTarget,
+			targetKind:    targetKindResource,
+			targetID:      resource.ID,
+			permissionIDs: causes,
+		},
+	}
 }

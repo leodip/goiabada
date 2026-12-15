@@ -24,6 +24,9 @@ test("New client opens the form with the authorization code flow ticked, and Can
   await page.getByRole("link", { name: "New client" }).click();
   await expect(page).toHaveURL(`${env.adminUrl}/admin/clients/new`);
   await expect(page.getByRole("heading", { level: 1, name: "New client" })).toBeVisible();
+  await expect(page.locator('input[type="text"][name="displayName"]')).toBeVisible();
+  await expect(page.locator('textarea[name="displayName"]')).toHaveCount(0);
+  await expect(page.locator('[name="description"]')).toHaveCount(0);
   await expect(page.getByRole("checkbox", { name: /^Authorization code with PKCE/ })).toBeChecked();
   await expect(page.getByRole("checkbox", { name: /^Client credentials/ })).not.toBeChecked();
   const rememberBox = page.getByRole("checkbox", { name: "Allow remembering a browser", exact: true });
@@ -57,6 +60,7 @@ test("a new client can have the client credentials flow alone and keep its displ
   await expect(page.locator('input[name="clientCredentialsEnabled"]')).toBeChecked();
   await page.goto(clientUrl(client.id, "settings"));
   await expect(page.locator('input[name="displayName"]')).toHaveValue("E2E display name");
+  await expect(page.locator('textarea[name="displayName"]')).toHaveCount(0);
 });
 
 test("creating a client with an invalid identifier is refused, and the form keeps what was typed", async ({ page }) => {

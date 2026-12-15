@@ -130,6 +130,8 @@ func HandleNewPost(
 
 		rawIdentifier := r.PostFormValue("roleIdentifier")
 		rawDescription := r.PostFormValue("description")
+		draftDescription := render.NormalizeDescriptionLineEndings(rawDescription)
+		resolvedDescription, _ := render.ResolveSubmittedDescription("", rawDescription)
 		canUsePresets := jwtInfo.HasAbility(abilities.FullAdministrator)
 
 		renderError := func(message, errorField, selectedPreset string) {
@@ -137,7 +139,7 @@ func HandleNewPost(
 				"error":          message,
 				"errorField":     errorField,
 				"roleIdentifier": rawIdentifier,
-				"description":    rawDescription,
+				"description":    draftDescription,
 			}
 			if canUsePresets && selectedPreset != "" {
 				bind["preset"] = selectedPreset
@@ -190,7 +192,7 @@ func HandleNewPost(
 
 		createReq := &api.CreateRoleRequest{
 			RoleIdentifier: strings.TrimSpace(rawIdentifier),
-			Description:    strings.TrimSpace(rawDescription),
+			Description:    resolvedDescription,
 			PermissionIDs:  permissionIDs,
 		}
 

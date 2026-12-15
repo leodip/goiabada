@@ -118,6 +118,50 @@ func clientSettingsFrom(c *api.ClientResponse) ClientSettings {
 	}
 }
 
+// expectedClientSettingsFormFromResponse builds the single hidden form snapshot carried by the
+// editable Client Settings page: the 17 fields sent to PUT /api/v1/admin/clients/{id} plus the
+// page-load administrativeScopesAllowed and brandId choices used in the console only (#1202
+// decisions 5 and 7).
+func expectedClientSettingsFormFromResponse(c *api.ClientResponse) render.ExpectedClientSettingsForm {
+	var brandID *int64
+	if c.BrandID != nil {
+		id := *c.BrandID
+		brandID = &id
+	}
+	return render.ExpectedClientSettingsForm{
+		ExpectedClientSettings: api.ExpectedClientSettings{
+			ClientIdentifier:         c.ClientIdentifier,
+			Description:              c.Description,
+			WebsiteURL:               c.WebsiteURL,
+			PrivacyPolicyURL:         c.PrivacyPolicyURL,
+			TermsOfServiceURL:        c.TermsOfServiceURL,
+			DisplayName:              c.DisplayName,
+			Enabled:                  c.Enabled,
+			ConsentRequired:          c.ConsentRequired,
+			RememberConsent:          c.RememberConsent,
+			ShowLogo:                 c.ShowLogo,
+			ShowDisplayName:          c.ShowDisplayName,
+			ShowDescription:          c.ShowDescription,
+			ShowWebsiteURL:           c.ShowWebsiteURL,
+			DefaultACRLevel:          c.DefaultACRLevel,
+			AllowRememberedBrowser:   c.AllowRememberedBrowser,
+			IsPublic:                 c.IsPublic,
+			AuthorizationCodeEnabled: c.AuthorizationCodeEnabled,
+		},
+		AdministrativeScopesAllowed: c.AdministrativeScopesAllowed,
+		BrandID:                     brandID,
+	}
+}
+
+// useMultilineDisplayName reports whether Client Settings should draw a three-row textarea for
+// displayName rather than a one-line text input: true only when the stored/expected name or the
+// refused draft contains a CR or LF break, so existing API-set multiline display names survive
+// unrelated saves and refusals without inviting multiline naming on ordinary single-line clients
+// (#1202 decision 10).
+func useMultilineDisplayName(original, draft string) bool {
+	return strings.ContainsAny(original, "\r\n") || strings.ContainsAny(draft, "\r\n")
+}
+
 // brandIDOf is the Brand select's value for a client's brand: the brand's id, or 0 for none.
 func brandIDOf(brandID *int64) int64 {
 	if brandID == nil {
@@ -128,22 +172,21 @@ func brandIDOf(brandID *int64) int64 {
 
 // submittedBrand is the brand the save gives the client, as the Brand select sent it in the body:
 // empty puts it on the default brand, which is nil, and a brand's id gives it that brand. A select
-// that was not submitted, or a value it never sends, keeps the stored brand, so a save that says
-// nothing about the brand cannot reset it.
-func submittedBrand(r *http.Request, stored *int64) *int64 {
-	_ = r.PostFormValue("brandId") // parses the body
+// that was not submitted, was repeated, or carried a value it never sends keeps the stored brand
+// and reports submitted=false, so a save that says nothing valid about the brand cannot reset it.
+func submittedBrand(r *http.Request, stored *int64) (*int64, bool) {
 	values, sent := r.PostForm["brandId"]
-	if !sent || len(values) == 0 {
-		return stored
+	if !sent || len(values) != 1 {
+		return stored, false
 	}
 	if values[0] == "" {
-		return nil
+		return nil, true
 	}
 	id, err := strconv.ParseInt(values[0], 10, 64)
 	if err != nil || id <= 0 {
-		return stored
+		return stored, false
 	}
-	return &id
+	return &id, true
 }
 
 func sameBrand(a, b *int64) bool {
@@ -241,6 +284,11 @@ func HandleSettingsGet(
 		}
 
 		adminClientSettings := clientSettingsFrom(&clientEnvelope.Client)
+		expectedSettings, err := render.EncodeExpectedSettings(expectedClientSettingsFormFromResponse(&clientEnvelope.Client))
+		if err != nil {
+			httpHelper.InternalServerError(w, r, err)
+			return
+		}
 
 		sess, err := httpSession.Get(r, builtin.AdminConsoleSessionName)
 		if err != nil {
@@ -260,9 +308,10 @@ func HandleSettingsGet(
 		renderSettings(httpHelper, w, r, apiClient, jwtInfo.TokenResponse.AccessToken, map[string]interface{}{
 			"client":               adminClientSettings,
 			"storedClient":         adminClientSettings,
-			"multilineDescription": render.UseMultilineDescription(adminClientSettings.Description, adminClientSettings.Description),
+			"multilineDisplayName": useMultilineDisplayName(adminClientSettings.DisplayName, adminClientSettings.DisplayName),
 			"global":               clientEnvelope.GlobalSettings,
 			"callerCan":            clientEnvelope.CallerCan,
+			"expectedSettings":     expectedSettings,
 			"savedSuccessfully":    savedSuccessfully,
 		})
 	}
@@ -312,22 +361,21 @@ func HandleSettingsPost(
 			return
 		}
 
-		enabled := r.FormValue("enabled") == "on"
-		consentRequired := r.FormValue("consentRequired") == "on"
-		showLogo := r.FormValue("showLogo") == "on"
-		showDisplayName := r.FormValue("showDisplayName") == "on"
-		showDescription := r.FormValue("showDescription") == "on"
-		showWebsiteURL := r.FormValue("showWebsiteUrl") == "on"
-
 		// Get JWT info from context to extract access token
 		jwtInfo, ok := reqctx.JWTInfoFrom(r.Context())
 		if !ok {
 			httpHelper.InternalServerError(w, r, reqctx.ErrNoJWTInfo)
 			return
 		}
+		accessToken := jwtInfo.TokenResponse.AccessToken
+		pagePath := fmt.Sprintf("/admin/clients/%v/settings", id)
 
-		clientEnvelope, err := apiClient.GetClient(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+		clientEnvelope, err := apiClient.GetClient(r.Context(), accessToken, id)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, pagePath)
+				return
+			}
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
@@ -336,6 +384,49 @@ func HandleSettingsPost(
 			return
 		}
 		clientResp := &clientEnvelope.Client
+
+		if err = r.ParseForm(); err != nil {
+			httpHelper.InternalServerError(w, r, err)
+			return
+		}
+
+		renderStoredWithError := func(env *api.GetClientResponse, message string) {
+			current := clientSettingsFrom(&env.Client)
+			freshExpected, encodeErr := render.EncodeExpectedSettings(expectedClientSettingsFormFromResponse(&env.Client))
+			if encodeErr != nil {
+				httpHelper.InternalServerError(w, r, encodeErr)
+				return
+			}
+			renderSettings(httpHelper, w, r, apiClient, accessToken, map[string]interface{}{
+				"client":               current,
+				"storedClient":         current,
+				"multilineDisplayName": useMultilineDisplayName(current.DisplayName, current.DisplayName),
+				"global":               env.GlobalSettings,
+				"callerCan":            env.CallerCan,
+				"expectedSettings":     freshExpected,
+				"error":                message,
+				"errorField":           "",
+			})
+		}
+
+		expectedForm, expectedOK := render.DecodeExpectedClientSettingsForm(r.PostForm["expectedSettings"])
+		descValues := r.PostForm["description"]
+		displayNameValues := r.PostForm["displayName"]
+		if !expectedOK || len(descValues) != 1 || len(displayNameValues) != 1 {
+			// Refuse missing, repeated, query-only, malformed, or pre-upgrade form baselines
+			// locally without writing, showing current authorized settings for review (#1202
+			// decisions 7 and 10).
+			renderStoredWithError(clientEnvelope, render.StaleSettingsFormMessage(r.Context()))
+			return
+		}
+
+		// Read every submitted field from POST body only (no query fallback).
+		enabled := r.PostFormValue("enabled") == "on"
+		consentRequired := r.PostFormValue("consentRequired") == "on"
+		showLogo := r.PostFormValue("showLogo") == "on"
+		showDisplayName := r.PostFormValue("showDisplayName") == "on"
+		showDescription := r.PostFormValue("showDescription") == "on"
+		showWebsiteURL := r.PostFormValue("showWebsiteUrl") == "on"
 
 		isSystemLevelClient := clientResp.IsSystemLevelClient
 
@@ -370,19 +461,27 @@ func HandleSettingsPost(
 
 		allowRememberedBrowser, sentAllowRememberedBrowser := submittedAllowRememberedBrowser(r, clientResp.AllowRememberedBrowser)
 
-		brandID := submittedBrand(r, clientResp.BrandID)
+		brandID, brandSubmitted := submittedBrand(r, clientResp.BrandID)
 
-		rawDescription := r.FormValue("description")
-		resolvedDescription, _ := render.ResolveSubmittedDescription(clientResp.Description, rawDescription)
+		rawDescription := descValues[0]
+		resolvedDescription, _ := render.ResolveSubmittedDescription(expectedForm.Description, rawDescription)
+		rawDisplayName := displayNameValues[0]
+		resolvedDisplayName, _ := render.ResolveSubmittedDescription(expectedForm.DisplayName, rawDisplayName)
+
+		originalExpectedSettings, err := render.EncodeExpectedSettings(expectedForm)
+		if err != nil {
+			httpHelper.InternalServerError(w, r, err)
+			return
+		}
 
 		adminClientSettings := ClientSettings{
 			ClientID:                    id,
-			ClientIdentifier:            r.FormValue("clientIdentifier"),
+			ClientIdentifier:            r.PostFormValue("clientIdentifier"),
 			Description:                 render.NormalizeDescriptionLineEndings(rawDescription),
-			WebsiteURL:                  r.FormValue("websiteUrl"),
+			WebsiteURL:                  r.PostFormValue("websiteUrl"),
 			PrivacyPolicyURL:            r.PostFormValue("privacyPolicyUrl"),
 			TermsOfServiceURL:           r.PostFormValue("termsOfServiceUrl"),
-			DisplayName:                 r.FormValue("displayName"),
+			DisplayName:                 render.NormalizeDescriptionLineEndings(rawDisplayName),
 			Enabled:                     enabled,
 			ConsentRequired:             consentRequired,
 			RememberConsent:             rememberConsent,
@@ -392,38 +491,40 @@ func HandleSettingsPost(
 			ShowDescription:             showDescription,
 			ShowWebsiteURL:              showWebsiteURL,
 			AuthorizationCodeEnabled:    clientResp.AuthorizationCodeEnabled,
-			DefaultACRLevel:             r.FormValue("defaultAcrLevel"),
+			DefaultACRLevel:             r.PostFormValue("defaultAcrLevel"),
 			AllowRememberedBrowser:      allowRememberedBrowser,
 			IsSystemLevelClient:         isSystemLevelClient,
 			CreatedViaDCR:               clientResp.CreatedViaDCR,
 			BrandID:                     brandIDOf(brandID),
 			IsPublic:                    clientResp.IsPublic,
 		}
-		accessToken := jwtInfo.TokenResponse.AccessToken
 
-		// A refusal draws the tab again with the inputs as typed, and the title and the dialogs'
-		// original values from the client as stored, so a second save of the same rename or
-		// disable still asks first.
+		// A refusal draws the tab again with the inputs as typed, the original page-load
+		// expectedSettings baseline, and the title and confirmation dialogs' original values from
+		// the client as stored, so a second save of the same rename or disable still asks first.
 		renderError := func(message, errorField string) {
 			renderSettings(httpHelper, w, r, apiClient, accessToken, map[string]interface{}{
 				"client":               adminClientSettings,
 				"storedClient":         clientSettingsFrom(clientResp),
-				"multilineDescription": render.UseMultilineDescription(clientResp.Description, adminClientSettings.Description),
+				"multilineDisplayName": useMultilineDisplayName(expectedForm.DisplayName, adminClientSettings.DisplayName),
 				"global":               clientEnvelope.GlobalSettings,
 				"callerCan":            clientEnvelope.CallerCan,
+				"expectedSettings":     originalExpectedSettings,
 				"error":                message,
 				"errorField":           errorField,
 			})
 		}
 
-		// Build API request
+		// Build API request carrying only the 17 main settings fields in ExpectedSettings (#1202
+		// decisions 5 and 6).
+		expectedAPI := expectedForm.ExpectedClientSettings
 		updateReq := &api.UpdateClientSettingsRequest{
 			ClientIdentifier:       strings.TrimSpace(adminClientSettings.ClientIdentifier),
 			Description:            resolvedDescription,
 			WebsiteURL:             strings.TrimSpace(adminClientSettings.WebsiteURL),
 			PrivacyPolicyURL:       strings.TrimSpace(adminClientSettings.PrivacyPolicyURL),
 			TermsOfServiceURL:      strings.TrimSpace(adminClientSettings.TermsOfServiceURL),
-			DisplayName:            strings.TrimSpace(adminClientSettings.DisplayName),
+			DisplayName:            resolvedDisplayName,
 			Enabled:                adminClientSettings.Enabled,
 			ConsentRequired:        adminClientSettings.ConsentRequired,
 			RememberConsent:        sentRememberConsent,
@@ -432,12 +533,11 @@ func HandleSettingsPost(
 			ShowDescription:        adminClientSettings.ShowDescription,
 			ShowWebsiteURL:         adminClientSettings.ShowWebsiteURL,
 			AllowRememberedBrowser: sentAllowRememberedBrowser,
+			ExpectedSettings:       &expectedAPI,
 		}
 		if clientResp.AuthorizationCodeEnabled {
-			updateReq.DefaultACRLevel = r.FormValue("defaultAcrLevel")
+			updateReq.DefaultACRLevel = r.PostFormValue("defaultAcrLevel")
 		}
-
-		pagePath := fmt.Sprintf("/admin/clients/%v/settings", id)
 
 		updated, err := apiClient.UpdateClient(r.Context(), accessToken, id, updateReq)
 		if err != nil {
@@ -446,13 +546,34 @@ func HandleSettingsPost(
 				return
 			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
+				if render.IsConcurrentUpdate(err) {
+					// Reload fresh stored state and edit permissions after a concurrent-update
+					// conflict so the administrator reviews current values before reapplying (#1202
+					// decision 7).
+					freshEnvelope, reloadErr := apiClient.GetClient(r.Context(), accessToken, id)
+					if reloadErr != nil {
+						if render.IsStepUpRequired(reloadErr) {
+							render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, pagePath)
+							return
+						}
+						render.HandleAPIError(httpHelper, w, r, reloadErr)
+						return
+					}
+					if freshEnvelope == nil {
+						httpHelper.NotFound(w, r)
+						return
+					}
+					renderStoredWithError(freshEnvelope, message)
+					return
+				}
 				renderError(message, render.ErrorField(err, clientErrorFields))
 			})
 			return
 		}
 
 		// stored is the client as the writes so far have left it, which a later refusal draws the tab
-		// from, saying the settings were saved, with the refusal named by errorKey.
+		// from, saying the settings were saved and refreshing expectedSettings to match what was
+		// committed, with the refusal named by errorKey (#1202 decision 7).
 		stored := clientResp
 		if updated != nil {
 			stored = updated
@@ -460,19 +581,30 @@ func HandleSettingsPost(
 		renderSavedWith := func(errorKey string) func(message string) {
 			return func(message string) {
 				saved := clientSettingsFrom(stored)
+				freshExpected, encodeErr := render.EncodeExpectedSettings(expectedClientSettingsFormFromResponse(stored))
+				if encodeErr != nil {
+					httpHelper.InternalServerError(w, r, encodeErr)
+					return
+				}
 				renderSettings(httpHelper, w, r, apiClient, accessToken, map[string]interface{}{
 					"client":               saved,
 					"storedClient":         saved,
-					"multilineDescription": render.UseMultilineDescription(saved.Description, saved.Description),
+					"multilineDisplayName": useMultilineDisplayName(saved.DisplayName, saved.DisplayName),
 					"global":               clientEnvelope.GlobalSettings,
 					"callerCan":            clientEnvelope.CallerCan,
+					"expectedSettings":     freshExpected,
 					"savedSuccessfully":    true,
 					errorKey:               message,
 				})
 			}
 		}
 
-		if allowed != clientResp.AdministrativeScopesAllowed {
+		// Sub-operations run only for deliberate changes from the page-load snapshot (never
+		// replaying an unchanged choice over another administrator's concurrent edit) and only
+		// when current authority still permits them (#1202 decision 5).
+		if !isSystemLevelClient && maySwitchAdminScopes &&
+			allowed != expectedForm.AdministrativeScopesAllowed &&
+			allowed != stored.AdministrativeScopesAllowed {
 			answered, allowanceErr := apiClient.UpdateClientAdministrativeScopes(r.Context(), accessToken, id,
 				&api.UpdateClientAdministrativeScopesRequest{Allowed: &allowed})
 			if allowanceErr != nil {
@@ -488,7 +620,9 @@ func HandleSettingsPost(
 			}
 		}
 
-		if !sameBrand(brandID, clientResp.BrandID) {
+		if brandSubmitted &&
+			!sameBrand(brandID, expectedForm.BrandID) &&
+			!sameBrand(brandID, stored.BrandID) {
 			_, err = apiClient.UpdateClientBrand(r.Context(), accessToken, id, &api.UpdateClientBrandRequest{BrandID: brandID})
 			if err != nil {
 				if render.IsStepUpRequired(err) {
@@ -498,7 +632,7 @@ func HandleSettingsPost(
 				render.HandleAPIErrorWithCallback(httpHelper, w, r, err, renderSavedWith("brandError"))
 				return
 			}
-			if clientResp.ClientIdentifier == builtin.AdminConsoleClientIdentifier {
+			if stored.ClientIdentifier == builtin.AdminConsoleClientIdentifier {
 				settingsCache.Invalidate()
 			}
 		}

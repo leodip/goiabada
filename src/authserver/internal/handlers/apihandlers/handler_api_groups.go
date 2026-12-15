@@ -13,12 +13,22 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/accountvalidation"
 	"github.com/leodip/goiabada/authserver/internal/apimapping"
 	"github.com/leodip/goiabada/authserver/internal/audit"
+	"github.com/leodip/goiabada/authserver/internal/data"
+	"github.com/leodip/goiabada/authserver/internal/errcode"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/inputvalidation"
 )
+
+// errGroupSettingsChanged is returned from HandleGroupUpdatePut's transaction when any field of
+// the locked group row differs from the caller's expectedSettings (#1202 decision 6).
+var errGroupSettingsChanged = errors.New("group settings changed")
+
+// errGroupIdentifierTaken is returned from HandleGroupUpdatePut's transaction when another group
+// already holds the desired groupIdentifier, including a concurrent rename collision.
+var errGroupIdentifierTaken = errors.New("group identifier taken")
 
 // groupsDatabase is what the group endpoints need: the group row, the member counts that
 // decide whether it can go, and what the administrative policy reads and locks for updates and
@@ -247,10 +257,23 @@ func HandleGroupUpdatePut(
 			return
 		}
 
-		var updateReq api.UpdateGroupRequest
-		err = json.NewDecoder(r.Body).Decode(&updateReq)
+		// Shadow ExpectedSettings with json.RawMessage so malformed or wrong-typed expectedSettings
+		// values surface as 400 VALIDATION_ERROR from parseExpectedGroupSettings instead of
+		// INVALID_REQUEST_BODY (#1202 decision 6).
+		var rawReq struct {
+			api.UpdateGroupRequest
+			ExpectedSettings json.RawMessage `json:"expectedSettings"`
+		}
+		rootObj, err := decodeStrictJSONBody(r, &rawReq)
 		if err != nil {
 			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
+			return
+		}
+		updateReq := rawReq.UpdateGroupRequest
+
+		expected, fieldErr := parseExpectedGroupSettings(rootObj)
+		if fieldErr != nil {
+			writeExpectedFieldError(w, fieldErr)
 			return
 		}
 
@@ -279,50 +302,77 @@ func HandleGroupUpdatePut(
 			return
 		}
 
-		// Check if group identifier already exists (but not for this group)
-		existingGroup, err := database.GetGroupByGroupIdentifier(r.Context(), nil, updateReq.GroupIdentifier)
-		if err != nil {
-			writeInternalServerError(w, r, errs.Wrap(err, "database error checking group existence by identifier for update"), "group_identifier", updateReq.GroupIdentifier, "group_id", group.ID)
-			return
-		}
-		if existingGroup != nil && existingGroup.ID != group.ID {
-			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeGroupIdentifierInUse, nil))
-			return
-		}
-
 		// Only authserver:manage writes to an administrative group (#402 decision 1). Re-checked
-		// inside the transaction under the administrators' lock (#1135 decisions 2-4).
+		// inside the transaction under the administrators' lock (#1135 decisions 2-4, #1202 decision 6).
 		if !groupTargetCeilingAllows(w, r, database, auditLogger, group.ID) {
 			return
 		}
 		holdsManage := callerHoldsManage(r)
 
 		trimmedIdentifier := strings.TrimSpace(updateReq.GroupIdentifier)
-		trimmedDescription := strings.TrimSpace(updateReq.Description)
 		var updatedGroup *record.Group
 		err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
 			updatedGroup = nil
 			if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
 				return errs.Wrap(lockErr, "unable to take the administrators' lock")
 			}
+			current, readErr := database.GetGroupByID(r.Context(), tx, group.ID)
+			if readErr != nil {
+				return errs.Wrap(readErr, "database error reloading group under lock")
+			}
+			if current == nil {
+				return errGroupNotFound
+			}
 			if !holdsManage {
-				if ceilingErr := checkGroupTargetCeilingTx(r.Context(), database, tx, group.ID); ceilingErr != nil {
+				if ceilingErr := checkGroupTargetCeilingTx(r.Context(), database, tx, current.ID); ceilingErr != nil {
 					return ceilingErr
 				}
 			}
 
-			updated := *group
+			// Compare expectedSettings byte-for-byte against the locked row after rechecking
+			// authority and before checking identifier availability or mutating (#1202 decision 6).
+			if current.GroupIdentifier != expected.GroupIdentifier ||
+				current.Description != expected.Description ||
+				current.IncludeInIDToken != expected.IncludeInIDToken ||
+				current.IncludeInAccessToken != expected.IncludeInAccessToken {
+				return errGroupSettingsChanged
+			}
+
+			existingGroup, lookupErr := database.GetGroupByGroupIdentifier(r.Context(), tx, trimmedIdentifier)
+			if lookupErr != nil {
+				return errs.Wrap(lookupErr, "database error checking group existence by identifier for update")
+			}
+			if existingGroup != nil && existingGroup.ID != current.ID {
+				return errGroupIdentifierTaken
+			}
+
+			updated := *current
 			updated.GroupIdentifier = trimmedIdentifier
-			updated.Description = trimmedDescription
+			updated.Description = resolveUpdatedDescription(current.Description, updateReq.Description)
 			updated.IncludeInIDToken = updateReq.IncludeInIDToken
 			updated.IncludeInAccessToken = updateReq.IncludeInAccessToken
 			if writeErr := database.UpdateGroup(r.Context(), tx, &updated); writeErr != nil {
+				if errors.Is(writeErr, data.ErrUniqueViolation) {
+					return errGroupIdentifierTaken
+				}
 				return errs.Wrap(writeErr, "database error updating group")
 			}
 			updatedGroup = &updated
 			return nil
 		})
 		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+			return
+		}
+		if errors.Is(err, errGroupNotFound) {
+			writeJSONError(w, "Group not found", "NOT_FOUND", http.StatusNotFound)
+			return
+		}
+		if errors.Is(err, errGroupSettingsChanged) {
+			writeLocalizedError(w, r, i18n.NewLocalizedError(errcode.GroupSettingsChanged, nil), "CONCURRENT_UPDATE", http.StatusConflict)
+			return
+		}
+		if errors.Is(err, errGroupIdentifierTaken) {
+			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeGroupIdentifierInUse, nil))
 			return
 		}
 		if err != nil {

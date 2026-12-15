@@ -1234,7 +1234,7 @@ func TestRender_AccountPagesNameApplicationsAsTheConsentScreenDid(t *testing.T) 
 		},
 	})
 	assert.Contains(t, consents, `<span class="font-semibold"><bdi>Customer portal</bdi></span>`)
-	assert.Contains(t, consents, `<span class="cell-secondary"><bdi>Orders and invoices</bdi></span>`)
+	assert.Contains(t, consents, `<div class="row-description row-description-secondary"><bdi class="whitespace-pre-line">Orders and invoices</bdi></div>`)
 	assert.Contains(t, consents, `<span class="font-semibold"><bdi>Payroll Portal</bdi></span>`+"\n"+
 		`          <span class="tag tag-caution ms-1">Não verificado</span>`)
 	assert.Contains(t, consents, `<span class="cell-secondary">Este aplicativo se registrou sozinho e não foi verificado.</span>`)

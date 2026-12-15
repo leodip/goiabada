@@ -213,7 +213,7 @@ func TestRender_EveryValueAConsolePageShowsOrTakesIsMarkedByItsDirection(t *test
 			valueMarks{
 				shown: []string{
 					`<span class="font-semibold"><bdi>Shop App</bdi></span>`,
-					`<span class="cell-secondary"><bdi>Orders and invoices (beta)</bdi></span>`,
+					`<div class="row-description row-description-secondary"><bdi class="whitespace-pre-line">Orders and invoices (beta)</bdi></div>`,
 					`<span class="code-hint" dir="ltr">openid</span>`,
 					`<span class="code-hint" dir="ltr">backend-svc:read-product</span>`,
 				},

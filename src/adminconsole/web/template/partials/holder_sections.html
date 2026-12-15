@@ -54,7 +54,7 @@
                 {{ if $canViewGroupTarget }}<a class="text-link font-mono text-sm" href="/admin/groups/{{ .ID }}/{{ $targetTab }}"><bdi dir="ltr">{{ .GroupIdentifier }}</bdi></a>{{ else }}<span class="font-mono text-sm"><bdi dir="ltr">{{ .GroupIdentifier }}</bdi></span>{{ end }}
               </div>
               {{- if .Description }}
-              <div class="mt-0.5 font-normal text-ink-muted"><bdi>{{ .Description }}</bdi></div>
+              <div class="mt-0.5">{{ template "row_description" (args $ctx .Description .GroupIdentifier "secondary") }}</div>
               {{- end }}
               {{- end }}
             </td>
@@ -119,7 +119,7 @@
                 {{ if .ClientCredentialsOff }}<span class="tag tag-note">{{ T $ctx "adminconsole.holders.status.client_creds_off" }}</span>{{ end }}
               </div>
               {{- if .Description }}
-              <div class="mt-0.5 font-normal text-ink-muted"><bdi>{{ .Description }}</bdi></div>
+              <div class="mt-0.5">{{ template "row_description" (args $ctx .Description .ClientIdentifier "secondary") }}</div>
               {{- end }}
               {{- if .Disabled }}
               <div class="mt-0.5 font-normal text-ink-muted">{{ T $ctx "adminconsole.holders.reason.client_disabled" }}</div>

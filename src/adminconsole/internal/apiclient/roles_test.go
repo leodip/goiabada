@@ -182,23 +182,25 @@ func TestAuthServerClient_CreateAndUpdateRoleReturnTheSavedRole(t *testing.T) {
 		})
 		require.NoError(t, err)
 
-		// Explicit empty description strings, false switches and empty arrays must remain present on the wire.
+		// Explicit empty description strings, false switches, false expected switches, and empty arrays must remain present on the wire.
 		emptyDesc := ""
 		expectedDesc := "Old"
 		f := false
 		empty := []int64{}
 		expected := []int64{}
 		_, err = client.UpdateRole(context.Background(), "an-access-token", 9, &api.UpdateRoleRequest{
-			RoleIdentifier:              "order-managers",
-			ExpectedRoleIdentifier:      "old-order-managers",
-			Description:                 &emptyDesc,
-			ExpectedDescription:         &expectedDesc,
-			IncludeInIDToken:            &f,
-			IncludeInAccessToken:        &f,
-			VisibleToAllClients:         &f,
-			ClientIDs:                   &empty,
-			ExpectedVisibleToAllClients: &f,
-			ExpectedClientIDs:           &expected,
+			RoleIdentifier:               "order-managers",
+			ExpectedRoleIdentifier:       "old-order-managers",
+			Description:                  &emptyDesc,
+			ExpectedDescription:          &expectedDesc,
+			IncludeInIDToken:             &f,
+			ExpectedIncludeInIDToken:     &f,
+			IncludeInAccessToken:         &f,
+			ExpectedIncludeInAccessToken: &f,
+			VisibleToAllClients:          &f,
+			ClientIDs:                    &empty,
+			ExpectedVisibleToAllClients:  &f,
+			ExpectedClientIDs:            &expected,
 		})
 		require.NoError(t, err)
 
@@ -212,14 +214,16 @@ func TestAuthServerClient_CreateAndUpdateRoleReturnTheSavedRole(t *testing.T) {
 		assert.NotContains(t, omitted, "description")
 		assert.NotContains(t, omitted, "expectedDescription")
 		assert.NotContains(t, omitted, "includeInIdToken")
+		assert.NotContains(t, omitted, "expectedIncludeInIdToken")
 		assert.NotContains(t, omitted, "includeInAccessToken")
+		assert.NotContains(t, omitted, "expectedIncludeInAccessToken")
 		assert.NotContains(t, omitted, "visibleToAllClients")
 		assert.NotContains(t, omitted, "clientIds")
 		assert.NotContains(t, omitted, "expectedVisibleToAllClients")
 		assert.NotContains(t, omitted, "expectedClientIds")
 
 		assert.Equal(t,
-			`{"roleIdentifier":"order-managers","expectedRoleIdentifier":"old-order-managers","description":"","expectedDescription":"Old","includeInIdToken":false,"includeInAccessToken":false,"visibleToAllClients":false,"clientIds":[],"expectedVisibleToAllClients":false,"expectedClientIds":[]}`,
+			`{"roleIdentifier":"order-managers","expectedRoleIdentifier":"old-order-managers","description":"","expectedDescription":"Old","includeInIdToken":false,"expectedIncludeInIdToken":false,"includeInAccessToken":false,"expectedIncludeInAccessToken":false,"visibleToAllClients":false,"clientIds":[],"expectedVisibleToAllClients":false,"expectedClientIds":[]}`,
 			sentBodies[1],
 		)
 	})

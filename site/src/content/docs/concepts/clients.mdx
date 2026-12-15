@@ -307,7 +307,7 @@ Through the Admin API, set it with [`PUT /api/v1/admin/clients/{id}/dpop`](/refe
 
 ## Display name, description and logo
 
-Users see a client on the password, one-time code and consent screens. By default it's shown by its client identifier, or by the display name you entered when you created it, which turns **Display name** on under **Sign-in and consent pages**. On the **Settings** tab you can give it a **Display name** and a **Description**, up to 100 characters each, and a **Website URL**, which must be `http` or `https`. Each one shows only when its switch under **Sign-in and consent pages** is on: **Display name**, **Description** and **Website URL**.
+Users see a client on the password, one-time code and consent screens. By default it's shown by its client identifier, or by the display name you entered when you created it, which turns **Display name** on under **Sign-in and consent pages**. On the **Settings** tab you can give it a **Display name** and a **Description** (up to 100 UTF-16 code units each, with no `<` or `>`), and a **Website URL**, which must be `http` or `https`. A **Description** can span multiple lines. Each one shows only when its switch under **Sign-in and consent pages** is on: **Display name**, **Description** and **Website URL**.
 
 A client can also have its own **Privacy policy URL** and **Terms of service URL**, on the **Settings** tab. Each must be `http` or `https`, up to 256 characters. The consent screen links each one whenever it's set, with no switch: users get the app's own documents the moment they decide what it gets. Goiabada doesn't host these pages or ask users to accept them. For documents you write and users accept, see [Publish legal documents](/guides/publish-legal-documents/).
 

@@ -60,7 +60,8 @@ func TestIdentifierNamespaces_AFailedLookupInTheOtherNamespaceWritesNothing(t *t
 				database.On("GetResourceByResourceIdentifier", mock.Anything, clientUpdateTx, "renamed").Return(nil, boom).Once()
 				rr := httptest.NewRecorder()
 				HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), handlersmocks.NewAuditLogger(t)).
-					ServeHTTP(rr, clientRefusalRequest(http.MethodPut, "/api/v1/admin/clients/7", `{"clientIdentifier":"renamed"}`, ""))
+					ServeHTTP(rr, clientRefusalRequest(http.MethodPut, "/api/v1/admin/clients/7",
+						withExpectedClientSettingsJSON(`{"clientIdentifier":"renamed"}`, &record.Client{ID: 7, ClientIdentifier: "a-client", AuthorizationCodeEnabled: true}), ""))
 				return rr
 			},
 		},
@@ -79,12 +80,15 @@ func TestIdentifierNamespaces_AFailedLookupInTheOtherNamespaceWritesNothing(t *t
 		{
 			name: "resource update with a changed identifier",
 			serve: func(t *testing.T, database *datamocks.Database) *httptest.ResponseRecorder {
-				database.On("GetResourceByID", mock.Anything, (*sql.Tx)(nil), int64(5)).
-					Return(&record.Resource{ID: 5, ResourceIdentifier: "a-resource", Description: "A resource"}, nil).Once()
-				database.On("GetResourceByResourceIdentifier", mock.Anything, (*sql.Tx)(nil), "renamed").Return(nil, nil).Once()
-				database.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), "renamed").Return(nil, boom).Once()
+				tx := &sql.Tx{}
+				stored := &record.Resource{ID: 5, ResourceIdentifier: "a-resource", Description: "A resource"}
+				database.On("GetResourceByID", mock.Anything, (*sql.Tx)(nil), int64(5)).Return(stored, nil).Once()
+				datamocks.ExpectRunInTransaction(database, tx)
+				database.On("GetResourceByIDForUpdate", mock.Anything, tx, int64(5)).Return(stored, nil).Once()
+				database.On("GetResourceByResourceIdentifier", mock.Anything, tx, "renamed").Return(nil, nil).Once()
+				database.On("GetClientByClientIdentifier", mock.Anything, tx, "renamed").Return(nil, boom).Once()
 				r := httptest.NewRequest(http.MethodPut, "/api/v1/admin/resources/5",
-					strings.NewReader(`{"resourceIdentifier":"renamed","description":"d"}`))
+					strings.NewReader(`{"resourceIdentifier":"renamed","description":"d","expectedSettings":{"resourceIdentifier":"a-resource","description":"A resource"}}`))
 				rr := httptest.NewRecorder()
 				HandleResourceUpdatePut(database, inputvalidation.NewIdentifierValidator(), handlersmocks.NewAuditLogger(t)).
 					ServeHTTP(rr, withPathValue(r, "id", "5"))

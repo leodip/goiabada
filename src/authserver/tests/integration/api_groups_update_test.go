@@ -15,6 +15,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func expectedSettingsFromGroup(g *record.Group) *api.ExpectedGroupSettings {
+	return &api.ExpectedGroupSettings{
+		GroupIdentifier:      g.GroupIdentifier,
+		Description:          g.Description,
+		IncludeInIDToken:     g.IncludeInIDToken,
+		IncludeInAccessToken: g.IncludeInAccessToken,
+	}
+}
+
 // TestAPIGroupUpdatePut tests the PUT /api/v1/admin/groups/{id} endpoint
 func TestAPIGroupUpdatePut_Success(t *testing.T) {
 	// Setup: Create admin client and get access token
@@ -32,6 +41,7 @@ func TestAPIGroupUpdatePut_Success(t *testing.T) {
 		Description:          "Updated group description",
 		IncludeInIDToken:     false,
 		IncludeInAccessToken: true,
+		ExpectedSettings:     expectedSettingsFromGroup(testGroup),
 	}
 
 	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/groups/" + strconv.FormatInt(testGroup.ID, 10)
@@ -83,24 +93,27 @@ func TestAPIGroupUpdatePut_ValidationErrors(t *testing.T) {
 		{
 			"empty group identifier",
 			api.UpdateGroupRequest{
-				GroupIdentifier: "",
-				Description:     "Valid description",
+				GroupIdentifier:  "",
+				Description:      "Valid description",
+				ExpectedSettings: expectedSettingsFromGroup(testGroup),
 			},
 			http.StatusBadRequest,
 		},
 		{
 			"description too long",
 			api.UpdateGroupRequest{
-				GroupIdentifier: "valid-identifier",
-				Description:     strings.Repeat("a", 101), // 101 characters, exceeds 100 limit
+				GroupIdentifier:  "valid-identifier",
+				Description:      strings.Repeat("a", 101), // 101 characters, exceeds 100 limit
+				ExpectedSettings: expectedSettingsFromGroup(testGroup),
 			},
 			http.StatusBadRequest,
 		},
 		{
 			"invalid identifier format",
 			api.UpdateGroupRequest{
-				GroupIdentifier: "invalid identifier with spaces",
-				Description:     "Valid description",
+				GroupIdentifier:  "invalid identifier with spaces",
+				Description:      "Valid description",
+				ExpectedSettings: expectedSettingsFromGroup(testGroup),
 			},
 			http.StatusBadRequest,
 		},
@@ -134,8 +147,9 @@ func TestAPIGroupUpdatePut_DuplicateIdentifier(t *testing.T) {
 
 	// Test: Try to update group2 with group1's identifier
 	updateReq := api.UpdateGroupRequest{
-		GroupIdentifier: testGroup1.GroupIdentifier,
-		Description:     "Updated description",
+		GroupIdentifier:  testGroup1.GroupIdentifier,
+		Description:      "Updated description",
+		ExpectedSettings: expectedSettingsFromGroup(testGroup2),
 	}
 
 	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/groups/" + strconv.FormatInt(testGroup2.ID, 10)
@@ -144,6 +158,9 @@ func TestAPIGroupUpdatePut_DuplicateIdentifier(t *testing.T) {
 
 	// Assert: Should return validation error
 	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	var errResp api.ErrorResponse
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&errResp))
+	assert.Equal(t, "handler.group.identifier_in_use", errResp.ErrorCode)
 }
 
 func TestAPIGroupUpdatePut_SameIdentifier(t *testing.T) {
@@ -162,6 +179,7 @@ func TestAPIGroupUpdatePut_SameIdentifier(t *testing.T) {
 		Description:          "Updated description",
 		IncludeInIDToken:     !testGroup.IncludeInIDToken,
 		IncludeInAccessToken: !testGroup.IncludeInAccessToken,
+		ExpectedSettings:     expectedSettingsFromGroup(testGroup),
 	}
 
 	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/groups/" + strconv.FormatInt(testGroup.ID, 10)
@@ -290,6 +308,7 @@ func TestAPIGroupUpdatePut_WhitespaceHandling(t *testing.T) {
 		Description:          "  Whitespace description  ",
 		IncludeInIDToken:     true,
 		IncludeInAccessToken: false,
+		ExpectedSettings:     expectedSettingsFromGroup(testGroup),
 	}
 
 	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/groups/" + strconv.FormatInt(testGroup.ID, 10)
@@ -358,6 +377,7 @@ func TestAPIGroupUpdatePut_MemberCountInResponse(t *testing.T) {
 		Description:          "Updated description",
 		IncludeInIDToken:     !testGroup.IncludeInIDToken,
 		IncludeInAccessToken: !testGroup.IncludeInAccessToken,
+		ExpectedSettings:     expectedSettingsFromGroup(testGroup),
 	}
 
 	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/groups/" + strconv.FormatInt(testGroup.ID, 10)
@@ -395,6 +415,7 @@ func TestAPIGroupUpdatePut_AngleBracketsRejected(t *testing.T) {
 		Description:          "1 < 2 and 3 > 2",
 		IncludeInIDToken:     true,
 		IncludeInAccessToken: true,
+		ExpectedSettings:     expectedSettingsFromGroup(testGroup),
 	}
 
 	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/groups/" + strconv.FormatInt(testGroup.ID, 10)
@@ -423,6 +444,7 @@ func TestAPIGroupUpdatePut_AmpersandsAndQuotesStoredVerbatim(t *testing.T) {
 		Description:          `R&D "phase 2"`,
 		IncludeInIDToken:     true,
 		IncludeInAccessToken: true,
+		ExpectedSettings:     expectedSettingsFromGroup(testGroup),
 	}
 
 	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/groups/" + strconv.FormatInt(testGroup.ID, 10)
@@ -434,4 +456,127 @@ func TestAPIGroupUpdatePut_AmpersandsAndQuotesStoredVerbatim(t *testing.T) {
 	stored, err := database.GetGroupByID(context.Background(), nil, testGroup.ID)
 	require.NoError(t, err)
 	assert.Equal(t, `R&D "phase 2"`, stored.Description)
+}
+
+func TestAPIGroupUpdatePut_MissingExpectedSettingsAndConcurrentConflictFlow(t *testing.T) {
+	accessToken, _ := createAdminClientWithToken(t)
+
+	testGroup := createTestGroup(t)
+	testGroup.Description = "Sales\nSupport"
+	testGroup.IncludeInIDToken = true
+	testGroup.IncludeInAccessToken = false
+	require.NoError(t, database.UpdateGroup(context.Background(), nil, testGroup))
+	defer func() { _ = database.DeleteGroup(context.Background(), nil, testGroup.ID) }()
+
+	groupURL := appConfig.AuthServer.BaseURL + "/api/v1/admin/groups/" + strconv.FormatInt(testGroup.ID, 10)
+
+	// 1. Legacy caller omitting expectedSettings is refused 400 VALIDATION_ERROR naming /expectedSettings.
+	legacyResp := makeAPIRequest(t, http.MethodPut, groupURL, accessToken, map[string]any{
+		"groupIdentifier":      testGroup.GroupIdentifier,
+		"description":          "Legacy overwrite",
+		"includeInIdToken":     false,
+		"includeInAccessToken": true,
+	})
+	defer func() { _ = legacyResp.Body.Close() }()
+	require.Equal(t, http.StatusBadRequest, legacyResp.StatusCode)
+	var legacyErr api.ErrorResponse
+	require.NoError(t, json.NewDecoder(legacyResp.Body).Decode(&legacyErr))
+	assert.Equal(t, "VALIDATION_ERROR", legacyErr.ErrorCode)
+	assert.Equal(t, "/expectedSettings", legacyErr.ErrorField)
+
+	// 2. Both editors read the same baseline via GET.
+	readBaseline := func() api.ExpectedGroupSettings {
+		getResp := makeAPIRequest(t, http.MethodGet, groupURL, accessToken, nil)
+		defer func() { _ = getResp.Body.Close() }()
+		require.Equal(t, http.StatusOK, getResp.StatusCode)
+		var got api.GetGroupResponse
+		require.NoError(t, json.NewDecoder(getResp.Body).Decode(&got))
+		return api.ExpectedGroupSettings{
+			GroupIdentifier:      got.Group.GroupIdentifier,
+			Description:          got.Group.Description,
+			IncludeInIDToken:     got.Group.IncludeInIDToken,
+			IncludeInAccessToken: got.Group.IncludeInAccessToken,
+		}
+	}
+	baseline := readBaseline()
+
+	// 3. Editor A updates only the description line ending (LF -> CRLF).
+	aResp := makeAPIRequest(t, http.MethodPut, groupURL, accessToken, api.UpdateGroupRequest{
+		GroupIdentifier:      baseline.GroupIdentifier,
+		Description:          "Sales\r\nSupport",
+		IncludeInIDToken:     baseline.IncludeInIDToken,
+		IncludeInAccessToken: baseline.IncludeInAccessToken,
+		ExpectedSettings:     &baseline,
+	})
+	defer func() { _ = aResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, aResp.StatusCode)
+
+	afterA, err := database.GetGroupByID(context.Background(), nil, testGroup.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "Sales\r\nSupport", afterA.Description)
+
+	// 4. Editor B submits against the old LF baseline (even editing a different field): 409 CONCURRENT_UPDATE.
+	bStaleResp := makeAPIRequest(t, http.MethodPut, groupURL, accessToken, api.UpdateGroupRequest{
+		GroupIdentifier:      baseline.GroupIdentifier,
+		Description:          baseline.Description,
+		IncludeInIDToken:     baseline.IncludeInIDToken,
+		IncludeInAccessToken: true,
+		ExpectedSettings:     &baseline,
+	})
+	defer func() { _ = bStaleResp.Body.Close() }()
+	require.Equal(t, http.StatusConflict, bStaleResp.StatusCode)
+	var staleErr api.ErrorResponse
+	require.NoError(t, json.NewDecoder(bStaleResp.Body).Decode(&staleErr))
+	assert.Equal(t, "CONCURRENT_UPDATE", staleErr.ErrorCode)
+	assert.Contains(t, staleErr.ErrorDescription, "This group's settings changed")
+	assert.NotContains(t, staleErr.ErrorDescription, "Sales")
+
+	afterBStale, err := database.GetGroupByID(context.Background(), nil, testGroup.ID)
+	require.NoError(t, err)
+	assert.Equal(t, afterA.Description, afterBStale.Description)
+	assert.Equal(t, afterA.IncludeInAccessToken, afterBStale.IncludeInAccessToken)
+	assert.Equal(t, afterA.UpdatedAt, afterBStale.UpdatedAt)
+
+	// 5. Editor B rereads, reviews, and reapplies the switch toggle keeping CRLF verbatim.
+	freshBaseline := readBaseline()
+	assert.Equal(t, "Sales\r\nSupport", freshBaseline.Description)
+	bRetryResp := makeAPIRequest(t, http.MethodPut, groupURL, accessToken, api.UpdateGroupRequest{
+		GroupIdentifier:      freshBaseline.GroupIdentifier,
+		Description:          freshBaseline.Description,
+		IncludeInIDToken:     freshBaseline.IncludeInIDToken,
+		IncludeInAccessToken: true,
+		ExpectedSettings:     &freshBaseline,
+	})
+	defer func() { _ = bRetryResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, bRetryResp.StatusCode)
+
+	// 6. Editor A now holds a stale non-description baseline (includeInAccessToken=false): 409 CONCURRENT_UPDATE.
+	aStaleResp := makeAPIRequest(t, http.MethodPut, groupURL, accessToken, api.UpdateGroupRequest{
+		GroupIdentifier:      freshBaseline.GroupIdentifier + "-renamed",
+		Description:          freshBaseline.Description,
+		IncludeInIDToken:     freshBaseline.IncludeInIDToken,
+		IncludeInAccessToken: freshBaseline.IncludeInAccessToken,
+		ExpectedSettings:     &freshBaseline,
+	})
+	defer func() { _ = aStaleResp.Body.Close() }()
+	require.Equal(t, http.StatusConflict, aStaleResp.StatusCode)
+
+	// 7. Editor A rereads and applies the rename with the current baseline: 200 OK.
+	finalBaseline := readBaseline()
+	assert.True(t, finalBaseline.IncludeInAccessToken)
+	aRetryResp := makeAPIRequest(t, http.MethodPut, groupURL, accessToken, api.UpdateGroupRequest{
+		GroupIdentifier:      finalBaseline.GroupIdentifier + "-renamed",
+		Description:          finalBaseline.Description,
+		IncludeInIDToken:     finalBaseline.IncludeInIDToken,
+		IncludeInAccessToken: finalBaseline.IncludeInAccessToken,
+		ExpectedSettings:     &finalBaseline,
+	})
+	defer func() { _ = aRetryResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, aRetryResp.StatusCode)
+
+	finalStored, err := database.GetGroupByID(context.Background(), nil, testGroup.ID)
+	require.NoError(t, err)
+	assert.Equal(t, finalBaseline.GroupIdentifier+"-renamed", finalStored.GroupIdentifier)
+	assert.Equal(t, "Sales\r\nSupport", finalStored.Description)
+	assert.True(t, finalStored.IncludeInAccessToken)
 }

@@ -36,9 +36,9 @@ func TestRender_AdminClients(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(out, "Autorregistrado"),
 		"the self-registered badge must appear for the DCR client and only for it")
 	assert.Contains(t, out, "admin-console-client")
-	assert.Contains(t, out, `<span class="cell-secondary"><bdi>Admin console client (system-level)</bdi></span>`)
+	assert.Contains(t, out, `<div class="row-description row-description-secondary"><bdi class="whitespace-pre-line">Admin console client (system-level)</bdi></div>`)
 	assert.Contains(t, out, "dcr_a3f9e1b2")
-	assert.Contains(t, out, `<span class="cell-secondary"><bdi>Partner onboarding app</bdi></span>`)
+	assert.Contains(t, out, `<div class="row-description row-description-secondary"><bdi class="whitespace-pre-line">Partner onboarding app</bdi></div>`)
 	assert.Contains(t, out, "web-app")
 }
 

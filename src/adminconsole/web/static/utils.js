@@ -69,6 +69,138 @@ function isolatedMultilineText(value, dir) {
   return bdi;
 }
 
+const ROW_DESCRIPTION_MAX_LINES = 3;
+const ANY_LETTER = /\p{L}/u;
+// Strong RTL marks and Arabic-letter punctuation/kashida (Bidi_Class R/AL) that are either not
+// letters or have Script=Common (such as U+0640 Arabic tatweel), used only as a fallback when the
+// environment lacks native :dir() support.
+const RIGHT_TO_LEFT_STRONG_NON_SCRIPT = /[\u0608\u060B\u060D\u061B\u061C\u061E\u061F\u0640\u066D\u200F]/;
+
+// firstStrongDirection returns "rtl" or "ltr" from the first strong directional character of text,
+// matching render.FirstStrongDirection and HTML Living Standard §3.2.6.4 for dir="auto".
+// In browsers with :dir() support, a detached <bdi dir="auto"> delegates to the browser's Unicode
+// Bidi first-strong algorithm; otherwise it falls back to a character scan.
+function firstStrongDirection(text) {
+  if (typeof document !== "undefined" && typeof document.createElement === "function") {
+    const probe = document.createElement("bdi");
+    if (typeof probe.matches === "function") {
+      probe.dir = "auto";
+      probe.textContent = text;
+      try {
+        if (probe.matches(":dir(rtl)")) {
+          return "rtl";
+        }
+        if (probe.matches(":dir(ltr)")) {
+          return "ltr";
+        }
+      } catch (err) {
+        // Fall through when the environment does not support :dir().
+      }
+    }
+  }
+  for (const ch of text) {
+    if (ch === "\u200E") {
+      return "ltr";
+    }
+    if (RIGHT_TO_LEFT_STRONG_NON_SCRIPT.test(ch)) {
+      return "rtl";
+    }
+    if (!ANY_LETTER.test(ch)) {
+      continue;
+    }
+    return RIGHT_TO_LEFT_LETTER.test(ch) ? "rtl" : "ltr";
+  }
+  return "ltr";
+}
+
+// splitRowDescription normalizes CRLF and lone CR to LF (counting each as one break and blank
+// lines as lines) and splits descriptions exceeding ROW_DESCRIPTION_MAX_LINES into a 3-line
+// preview and remainder sharing the whole text's first-strong direction (#1202 decision 8).
+function splitRowDescription(value) {
+  const raw = value == null ? "" : String(value);
+  if (raw === "") {
+    return { preview: "", rest: "", hasMore: false, dir: "" };
+  }
+  const normalized = raw.replace(/\r\n?/g, "\n");
+  const lines = normalized.split("\n");
+  if (lines.length <= ROW_DESCRIPTION_MAX_LINES) {
+    return { preview: normalized, rest: "", hasMore: false, dir: "" };
+  }
+  return {
+    preview: lines.slice(0, ROW_DESCRIPTION_MAX_LINES).join("\n"),
+    rest: lines.slice(ROW_DESCRIPTION_MAX_LINES).join("\n"),
+    hasMore: true,
+    dir: firstStrongDirection(normalized)
+  };
+}
+
+// rowDescription builds the shared row description DOM matching partials/row_description.html:
+// returns null for empty text; renders up to three logical lines inside a bare
+// <bdi class="whitespace-pre-line"> when short; and splits longer descriptions into a preview and
+// a native <details>/<summary> disclosure naming recordLabel with both <bdi> portions carrying the
+// whole description's first-strong direction (#1202 decision 8).
+function rowDescription(value, recordLabel, variant) {
+  const raw = value == null ? "" : String(value);
+  if (raw === "") {
+    return null;
+  }
+  const desc = splitRowDescription(raw);
+  const box = document.createElement("div");
+  box.className = variant === "secondary"
+    ? "row-description row-description-secondary"
+    : "row-description";
+  if (!desc.hasMore) {
+    box.appendChild(isolatedMultilineText(desc.preview));
+    return box;
+  }
+
+  const preview = document.createElement("div");
+  preview.className = "row-description-preview";
+  preview.appendChild(isolatedMultilineText(desc.preview, desc.dir));
+
+  const details = document.createElement("details");
+  details.className = "row-description-details";
+
+  const summary = document.createElement("summary");
+  summary.className = "row-description-summary";
+
+  const svgNS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(svgNS, "svg");
+  svg.setAttribute("class", "row-description-chevron");
+  svg.setAttribute("viewBox", "0 0 20 20");
+  svg.setAttribute("fill", "currentColor");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(svgNS, "path");
+  path.setAttribute("fill-rule", "evenodd");
+  path.setAttribute("clip-rule", "evenodd");
+  path.setAttribute("d", "M5.22 8.22a.75.75 0 0 1 1.06 0L10 11.94l3.72-3.72a.75.75 0 1 1 1.06 1.06l-4.25 4.25a.75.75 0 0 1-1.06 0L5.22 9.28a.75.75 0 0 1 0-1.06Z");
+  svg.appendChild(path);
+
+  const more = document.createElement("span");
+  more.className = "row-description-more";
+  more.textContent = t("js.row_description.show_more");
+
+  const less = document.createElement("span");
+  less.className = "row-description-less";
+  less.textContent = t("js.row_description.show_less");
+
+  summary.append(svg, more, less);
+  if (recordLabel) {
+    const sr = document.createElement("span");
+    sr.className = "sr-only";
+    sr.textContent = " " + recordLabel;
+    summary.appendChild(sr);
+  }
+
+  const rest = document.createElement("div");
+  rest.className = "row-description-rest";
+  rest.appendChild(isolatedMultilineText(desc.rest, desc.dir));
+
+  details.append(summary, rest);
+  box.append(preview, details);
+  return box;
+}
+
 // tFormat substitutes {{name}} placeholders in the catalog value with the
 // supplied params. Plain string-replace — does NOT HTML-escape values, so its
 // result is text: show it as text, or use dialogMarkupFormat for a dialog. In a

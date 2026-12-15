@@ -12,10 +12,40 @@ import (
 // entry's description whole beneath it.
 const choiceDescriptionMax = 50
 
-// Shorten answers text cut to at most limit characters, an ellipsis standing for what was cut. The
-// script that builds a list of permissions shortens the same way, in permission-list.js.
+// flattenLineBreaks replaces each run of CR/LF line breaks (together with any immediately
+// surrounding spaces or tabs) with a single space so compact option labels stay on one logical
+// line while underlying option descriptions remain unchanged (#1202 decision 8).
+func flattenLineBreaks(s string) string {
+	if !strings.ContainsAny(s, "\r\n") {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	i := 0
+	for i < len(s) {
+		j := i
+		for j < len(s) && (s[j] == ' ' || s[j] == '\t') {
+			j++
+		}
+		if j < len(s) && (s[j] == '\r' || s[j] == '\n') {
+			for j < len(s) && (s[j] == '\r' || s[j] == '\n' || s[j] == ' ' || s[j] == '\t') {
+				j++
+			}
+			b.WriteByte(' ')
+			i = j
+			continue
+		}
+		b.WriteByte(s[i])
+		i++
+	}
+	return b.String()
+}
+
+// Shorten answers text with line breaks flattened to spaces and cut to at most limit characters,
+// an ellipsis standing for what was cut. The script that builds a list of permissions shortens the
+// same way, in permission-list.js.
 func Shorten(text string, limit int) string {
-	runes := []rune(strings.TrimSpace(text))
+	runes := []rune(flattenLineBreaks(strings.TrimSpace(text)))
 	if len(runes) <= limit {
 		return string(runes)
 	}

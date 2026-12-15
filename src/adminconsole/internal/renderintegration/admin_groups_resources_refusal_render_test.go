@@ -56,11 +56,12 @@ func TestRender_AdminResourceNew_RefusedFieldsAndNoField(t *testing.T) {
 	t.Run("description refused", func(t *testing.T) {
 		out := post(&apiclient.APIError{
 			Code: i18n.ErrCodeDescriptionAngleBrackets, Message: "The description cannot contain the characters < or >.", StatusCode: http.StatusBadRequest,
-		}, url.Values{"resourceIdentifier": {"billing"}, "description": {"<b>Billing</b>"}})
+		}, url.Values{"resourceIdentifier": {"billing"}, "description": {"\r\n  <b>Billing</b>  \r\n"}})
 
 		assert.NotContains(t, out, `id="resource-error"`)
 		assert.NotContains(t, out, `notice-danger`)
-		assert.Regexp(t, `<input [^>]*id="description"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="description-error">The description cannot contain the characters &lt; or &gt;\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
+		assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\n\n  &lt;b&gt;Billing&lt;/b&gt;  \n</textarea>\s*<p class="field-error" id="description-error">The description cannot contain the characters &lt; or &gt;\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
+		assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 		assert.NotContains(t, inputRe("resourceIdentifier").FindString(out), `autofocus`)
 		assert.Equal(t, 1, strings.Count(out, "The description cannot contain the characters &lt; or &gt;."))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
@@ -81,19 +82,38 @@ func TestRender_AdminResourceNew_RefusedFieldsAndNoField(t *testing.T) {
 // ---- Resources > Settings ----
 
 type resourceSettingsRefusalAPI struct {
-	stored *api.ResourceResponse
-	err    error
-	gotReq *api.UpdateResourceRequest
+	stored      *api.ResourceResponse
+	reload      *api.ResourceResponse
+	getCalls    int
+	updateCalls int
+	err         error
+	gotReq      *api.UpdateResourceRequest
 }
 
 func (a *resourceSettingsRefusalAPI) GetResourceByID(_ context.Context, _ string, _ int64) (*api.ResourceResponse, error) {
+	a.getCalls++
+	if a.getCalls > 1 && a.reload != nil {
+		reloaded := *a.reload
+		return &reloaded, nil
+	}
 	stored := *a.stored
 	return &stored, nil
 }
 
 func (a *resourceSettingsRefusalAPI) UpdateResource(_ context.Context, _ string, _ int64, req *api.UpdateResourceRequest) (*api.ResourceResponse, error) {
+	a.updateCalls++
 	a.gotReq = req
 	return nil, a.err
+}
+
+func encodedExpectedResourceSettings(t *testing.T, r *api.ResourceResponse) string {
+	t.Helper()
+	encoded, err := render.EncodeExpectedSettings(api.ExpectedResourceSettings{
+		ResourceIdentifier: r.ResourceIdentifier,
+		Description:        r.Description,
+	})
+	require.NoError(t, err)
+	return encoded
 }
 
 // A refusal about a field on Resource settings draws its message directly under that field and
@@ -101,6 +121,9 @@ func (a *resourceSettingsRefusalAPI) UpdateResource(_ context.Context, _ string,
 func TestRender_AdminResourceSettings_RefusedFieldsAndNoField(t *testing.T) {
 	post := func(stored *api.ResourceResponse, err error, form url.Values) string {
 		t.Helper()
+		if _, ok := form["expectedSettings"]; !ok {
+			form.Set("expectedSettings", encodedExpectedResourceSettings(t, stored))
+		}
 		return serveRefusal(t,
 			adminresourcehandlers.HandleSettingsPost(render.New(web.TemplateFS(), web.StaticFS()), nil,
 				&resourceSettingsRefusalAPI{stored: stored, err: err}, nil, "https://console.example"),
@@ -108,6 +131,7 @@ func TestRender_AdminResourceSettings_RefusedFieldsAndNoField(t *testing.T) {
 	}
 
 	billing := &api.ResourceResponse{ID: 7, ResourceIdentifier: "billing", Description: "Billing"}
+	expectedBilling := encodedExpectedResourceSettings(t, billing)
 
 	t.Run("identifier refused", func(t *testing.T) {
 		out := post(billing, &apiclient.APIError{
@@ -140,7 +164,8 @@ func TestRender_AdminResourceSettings_RefusedFieldsAndNoField(t *testing.T) {
 
 		assert.NotContains(t, out, `id="resource-error"`)
 		assert.NotContains(t, out, `notice-danger`)
-		assert.Regexp(t, `<input [^>]*id="description"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="description-error">The description cannot contain the characters &lt; or &gt;\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
+		assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\n&lt;b&gt;bad&lt;/b&gt;</textarea>\s*<p class="field-error" id="description-error">The description cannot contain the characters &lt; or &gt;\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
+		assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 		assert.NotContains(t, inputRe("resourceIdentifier").FindString(out), `autofocus`)
 		assert.Equal(t, 1, strings.Count(out, "The description cannot contain the characters &lt; or &gt;."))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
@@ -151,10 +176,55 @@ func TestRender_AdminResourceSettings_RefusedFieldsAndNoField(t *testing.T) {
 
 		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="resource-error">`)
 		assert.Contains(t, out, `<p>Erro geral.</p>`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedSettings" value="`+expectedBilling+`">`)
 		assert.NotContains(t, out, `class="field-error"`)
 		assert.NotContains(t, out, `aria-invalid="true"`)
 		assert.Contains(t, inputRe("resourceIdentifier").FindString(out), `autofocus`)
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
+	})
+
+	t.Run("409 CONCURRENT_UPDATE discards stale draft and renders fresh editable settings and baseline", func(t *testing.T) {
+		fresh := &api.ResourceResponse{ID: 7, ResourceIdentifier: "invoices", Description: "Invoices\nAPI"}
+		expectedFresh := encodedExpectedResourceSettings(t, fresh)
+		apiClient := &resourceSettingsRefusalAPI{
+			stored: billing,
+			reload: fresh,
+			err: &apiclient.APIError{
+				Code:       "CONCURRENT_UPDATE",
+				Message:    "As configurações deste recurso mudaram depois de serem carregadas. Nada foi salvo: leia o recurso novamente, revise e tente novamente.",
+				StatusCode: http.StatusConflict,
+			},
+		}
+		out := serveRefusal(t,
+			adminresourcehandlers.HandleSettingsPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, nil, "https://console.example"),
+			"/admin/resources/7/settings",
+			url.Values{"resourceIdentifier": {"stale-draft"}, "description": {"Stale draft"}, "expectedSettings": {expectedBilling}},
+			handlertest.WithPathValue("resourceId", "7"))
+
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="resource-error">`)
+		assert.Contains(t, out, `As configurações deste recurso mudaram depois de serem carregadas.`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedSettings" value="`+expectedFresh+`">`)
+		assert.Contains(t, out, `value="invoices"`)
+		assert.NotContains(t, out, `stale-draft`)
+		assert.NotContains(t, out, `Stale draft`)
+		assert.NotContains(t, out, `notice-positive`)
+		assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]*>\nInvoices\nAPI</textarea>`, out)
+	})
+
+	t.Run("malformed expectedSettings refuses locally without calling UpdateResource and renders fresh baseline", func(t *testing.T) {
+		apiClient := &resourceSettingsRefusalAPI{stored: billing}
+		out := serveRefusal(t,
+			adminresourcehandlers.HandleSettingsPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, nil, "https://console.example"),
+			"/admin/resources/7/settings",
+			url.Values{"resourceIdentifier": {"stale-draft"}, "description": {"Stale draft"}, "expectedSettings": {"not-valid-base64!"}},
+			handlertest.WithPathValue("resourceId", "7"))
+
+		assert.Zero(t, apiClient.updateCalls)
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="resource-error">`)
+		assert.Contains(t, out, `Esta página está desatualizada ou incompleta.`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedSettings" value="`+expectedBilling+`">`)
+		assert.NotContains(t, out, `stale-draft`)
+		assert.NotContains(t, out, `Stale draft`)
 	})
 }
 
@@ -162,46 +232,44 @@ func TestRender_AdminResourceSettings_MultilineDescription(t *testing.T) {
 	renderer := render.New(web.TemplateFS(), web.StaticFS())
 	store := newRenderSessionStore(t)
 
-	t.Run("GET uses textarea for stored LF, CRLF and lone CR and input for ordinary text", func(t *testing.T) {
+	t.Run("GET always uses three-row textarea for empty, single-line and multiline descriptions", func(t *testing.T) {
 		for _, tc := range []struct {
-			name          string
-			storedDesc    string
-			wantMultiline bool
+			name       string
+			storedDesc string
 		}{
-			{"single line", "Billing API", false},
-			{"internal LF", "Line 1\nLine 2", true},
-			{"internal CRLF", "Line 1\r\nLine 2", true},
-			{"internal lone CR", "Line 1\rLine 2", true},
+			{"empty", ""},
+			{"single line", "Billing API"},
+			{"internal LF", "Line 1\nLine 2"},
+			{"internal CRLF", "Line 1\r\nLine 2"},
+			{"internal lone CR", "Line 1\rLine 2"},
+			{"leading blank line", "\nLine 1\nLine 2"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				apiClient := &resourceSettingsRefusalAPI{
-					stored: &api.ResourceResponse{ID: 7, ResourceIdentifier: "billing", Description: tc.storedDesc},
-				}
+				stored := &api.ResourceResponse{ID: 7, ResourceIdentifier: "billing", Description: tc.storedDesc}
+				apiClient := &resourceSettingsRefusalAPI{stored: stored}
 				out := servePage(t,
 					adminresourcehandlers.HandleSettingsGet(renderer, store, apiClient),
 					http.MethodGet, "/admin/resources/7/settings",
 					handlertest.WithPathValue("resourceId", "7"),
 				)
+				assert.Contains(t, out, `<input type="hidden" name="expectedSettings" value="`+encodedExpectedResourceSettings(t, stored)+`">`)
 				assert.Contains(t, out, `<label class="field-label" for="description">`)
 				assert.Contains(t, out, `id="descriptionHint"`)
-				if tc.wantMultiline {
-					assert.Regexp(t, `<textarea class="control" id="description" name="description"[^>]* aria-describedby="descriptionHint">\n`+regexp.QuoteMeta(tc.storedDesc)+`</textarea>`, out)
-					assert.NotRegexp(t, `<input [^>]*id="description"`, out)
-				} else {
-					assert.Regexp(t, `<input class="control" id="description" type="text" name="description" value="`+regexp.QuoteMeta(tc.storedDesc)+`"[^>]* aria-describedby="descriptionHint">`, out)
-					assert.NotRegexp(t, `<textarea [^>]*id="description"`, out)
-				}
+				assert.Equal(t, 1, strings.Count(out, `id="description"`))
+				assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]* aria-describedby="descriptionHint">\n`+regexp.QuoteMeta(tc.storedDesc)+`</textarea>`, out)
+				assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 			})
 		}
 	})
 
-	t.Run("refused edit keeps textarea and typed draft including draft reduced to one line while single-line stays input", func(t *testing.T) {
+	t.Run("refused edit always keeps textarea and untrimmed LF draft including leading blank line, reduced to one line or cleared", func(t *testing.T) {
 		overLimitCRLF := strings.Repeat("a", 99) + "\r\nb"
 		overLimitLF := strings.Repeat("a", 99) + "\nb"
 
 		t.Run("over-limit multiline edit", func(t *testing.T) {
+			stored := &api.ResourceResponse{ID: 7, ResourceIdentifier: "billing", Description: "Line 1\nLine 2"}
 			apiClient := &resourceSettingsRefusalAPI{
-				stored: &api.ResourceResponse{ID: 7, ResourceIdentifier: "billing", Description: "Line 1\nLine 2"},
+				stored: stored,
 				err: &apiclient.APIError{
 					Code: i18n.ErrCodeResourceDescriptionTooLong, Message: "The description cannot exceed a maximum length of 100 characters.", StatusCode: http.StatusBadRequest,
 				},
@@ -209,19 +277,20 @@ func TestRender_AdminResourceSettings_MultilineDescription(t *testing.T) {
 			out := serveRefusal(t,
 				adminresourcehandlers.HandleSettingsPost(renderer, nil, apiClient, nil, "https://console.example"),
 				"/admin/resources/7/settings",
-				url.Values{"resourceIdentifier": {"billing"}, "description": {overLimitCRLF}},
+				url.Values{"resourceIdentifier": {"billing"}, "description": {overLimitCRLF}, "expectedSettings": {encodedExpectedResourceSettings(t, stored)}},
 				handlertest.WithPathValue("resourceId", "7"),
 			)
 			require.NotNil(t, apiClient.gotReq)
 			assert.Equal(t, overLimitLF, apiClient.gotReq.Description)
-			assert.Regexp(t, `<textarea class="control" id="description" name="description"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\n`+regexp.QuoteMeta(overLimitLF)+`</textarea>\s*<p class="field-error" id="description-error">The description cannot exceed a maximum length of 100 characters\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
+			assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\n`+regexp.QuoteMeta(overLimitLF)+`</textarea>\s*<p class="field-error" id="description-error">The description cannot exceed a maximum length of 100 characters\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
 			assert.NotContains(t, inputRe("resourceIdentifier").FindString(out), `autofocus`)
 			assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 		})
 
-		t.Run("angle brackets draft reduced to one line keeps textarea", func(t *testing.T) {
+		t.Run("angle brackets draft with leading blank line keeps textarea and escapes markup", func(t *testing.T) {
+			stored := &api.ResourceResponse{ID: 7, ResourceIdentifier: "billing", Description: "Line 1\r\nLine 2"}
 			apiClient := &resourceSettingsRefusalAPI{
-				stored: &api.ResourceResponse{ID: 7, ResourceIdentifier: "billing", Description: "Line 1\r\nLine 2"},
+				stored: stored,
 				err: &apiclient.APIError{
 					Code: i18n.ErrCodeDescriptionAngleBrackets, Message: "The description cannot contain the characters < or >.", StatusCode: http.StatusBadRequest,
 				},
@@ -229,30 +298,31 @@ func TestRender_AdminResourceSettings_MultilineDescription(t *testing.T) {
 			out := serveRefusal(t,
 				adminresourcehandlers.HandleSettingsPost(renderer, nil, apiClient, nil, "https://console.example"),
 				"/admin/resources/7/settings",
-				url.Values{"resourceIdentifier": {"billing"}, "description": {"<b>Reduced</b>"}},
+				url.Values{"resourceIdentifier": {"billing"}, "description": {"\r\n  <b>Reduced</b>  "}, "expectedSettings": {encodedExpectedResourceSettings(t, stored)}},
 				handlertest.WithPathValue("resourceId", "7"),
 			)
 			require.NotNil(t, apiClient.gotReq)
 			assert.Equal(t, "<b>Reduced</b>", apiClient.gotReq.Description)
-			assert.Regexp(t, `<textarea class="control" id="description" name="description"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\n&lt;b&gt;Reduced&lt;/b&gt;</textarea>\s*<p class="field-error" id="description-error">The description cannot contain the characters &lt; or &gt;\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
+			assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\n\n  &lt;b&gt;Reduced&lt;/b&gt;  </textarea>\s*<p class="field-error" id="description-error">The description cannot contain the characters &lt; or &gt;\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
 			assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 		})
 
-		t.Run("ordinary single-line refusal stays input", func(t *testing.T) {
+		t.Run("unrelated refusal keeps cleared draft in textarea", func(t *testing.T) {
+			stored := &api.ResourceResponse{ID: 7, ResourceIdentifier: "billing", Description: "Line 1\nLine 2"}
 			apiClient := &resourceSettingsRefusalAPI{
-				stored: &api.ResourceResponse{ID: 7, ResourceIdentifier: "billing", Description: "Billing"},
+				stored: stored,
 				err: &apiclient.APIError{
-					Code: i18n.ErrCodeDescriptionAngleBrackets, Message: "The description cannot contain the characters < or >.", StatusCode: http.StatusBadRequest,
+					Code: i18n.ErrCodeResourceIdentifierInUse, Message: "The resource identifier is already in use.", StatusCode: http.StatusBadRequest,
 				},
 			}
 			out := serveRefusal(t,
 				adminresourcehandlers.HandleSettingsPost(renderer, nil, apiClient, nil, "https://console.example"),
 				"/admin/resources/7/settings",
-				url.Values{"resourceIdentifier": {"billing"}, "description": {"<b>bad</b>"}},
+				url.Values{"resourceIdentifier": {"orders"}, "description": {""}, "expectedSettings": {encodedExpectedResourceSettings(t, stored)}},
 				handlertest.WithPathValue("resourceId", "7"),
 			)
-			assert.Regexp(t, `<input [^>]*id="description"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>`, out)
-			assert.NotRegexp(t, `<textarea [^>]*id="description"`, out)
+			assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]* aria-describedby="descriptionHint">\n</textarea>`, out)
+			assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 		})
 	})
 }
@@ -381,11 +451,12 @@ func TestRender_AdminGroupNew_RefusedFieldsAndNoField(t *testing.T) {
 	t.Run("description refused", func(t *testing.T) {
 		out := post(&apiclient.APIError{
 			Code: i18n.ErrCodeGroupDescriptionTooLong, Message: "The description is too long.", StatusCode: http.StatusBadRequest,
-		}, url.Values{"groupIdentifier": {"sales"}, "description": {"Too long"}})
+		}, url.Values{"groupIdentifier": {"sales"}, "description": {"\r\n  Too long\r\nLine 2  "}})
 
 		assert.NotContains(t, out, `id="group-error"`)
 		assert.NotContains(t, out, `notice-danger`)
-		assert.Regexp(t, `<input [^>]*id="description"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="description-error">The description is too long\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
+		assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\n\n  Too long\nLine 2  </textarea>\s*<p class="field-error" id="description-error">The description is too long\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
+		assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 		assert.NotContains(t, inputRe("groupIdentifier").FindString(out), `autofocus`)
 		assert.Equal(t, 1, strings.Count(out, "The description is too long."))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
@@ -406,65 +477,232 @@ func TestRender_AdminGroupNew_RefusedFieldsAndNoField(t *testing.T) {
 // ---- Groups > Settings ----
 
 type groupSettingsRefusalAPI struct {
-	stored *api.GroupResponse
-	err    error
+	stored      *api.GroupResponse
+	reload      *api.GroupResponse
+	reloadCan   *api.GroupCallerCanResponse
+	getCalls    int
+	updateCalls int
+	err         error
+	gotReq      *api.UpdateGroupRequest
 }
 
 func (a *groupSettingsRefusalAPI) GetGroup(_ context.Context, _ string, _ int64) (*api.GetGroupResponse, error) {
+	a.getCalls++
+	if a.getCalls > 1 && a.reload != nil {
+		can := api.GroupCallerCanResponse{Change: true}
+		if a.reloadCan != nil {
+			can = *a.reloadCan
+		}
+		reloaded := *a.reload
+		return &api.GetGroupResponse{Group: reloaded, CallerCan: can}, nil
+	}
 	stored := *a.stored
 	return &api.GetGroupResponse{Group: stored, CallerCan: api.GroupCallerCanResponse{Change: true}}, nil
 }
 
-func (a *groupSettingsRefusalAPI) UpdateGroup(_ context.Context, _ string, _ int64, _ *api.UpdateGroupRequest) (*api.GroupResponse, error) {
+func (a *groupSettingsRefusalAPI) UpdateGroup(_ context.Context, _ string, _ int64, req *api.UpdateGroupRequest) (*api.GroupResponse, error) {
+	a.updateCalls++
+	a.gotReq = req
 	return nil, a.err
+}
+
+func encodedExpectedGroupSettings(t *testing.T, g *api.GroupResponse) string {
+	t.Helper()
+	encoded, err := render.EncodeExpectedSettings(api.ExpectedGroupSettings{
+		GroupIdentifier:      g.GroupIdentifier,
+		Description:          g.Description,
+		IncludeInIDToken:     g.IncludeInIDToken,
+		IncludeInAccessToken: g.IncludeInAccessToken,
+	})
+	require.NoError(t, err)
+	return encoded
 }
 
 // A refusal about a field on Group settings draws its message directly under that field and before
 // its help, with no top notice; a refusal naming no field stays in #group-error (#845).
 func TestRender_AdminGroupSettings_RefusedFieldsAndNoField(t *testing.T) {
-	sales := &api.GroupResponse{ID: 4, GroupIdentifier: "sales", Description: "Sales"}
+	sales := &api.GroupResponse{ID: 4, GroupIdentifier: "sales", Description: "Sales\nSupport"}
+	expectedSales := encodedExpectedGroupSettings(t, sales)
 	post := func(err error, form url.Values) string {
 		t.Helper()
+		if _, ok := form["expectedSettings"]; !ok {
+			form.Set("expectedSettings", expectedSales)
+		}
 		return serveRefusal(t,
 			admingrouphandlers.HandleSettingsPost(render.New(web.TemplateFS(), web.StaticFS()), nil,
 				&groupSettingsRefusalAPI{stored: sales, err: err}, nil, "https://console.example"),
 			"/admin/groups/4/settings", form, handlertest.WithPathValue("groupId", "4"))
 	}
 
-	t.Run("identifier refused", func(t *testing.T) {
+	t.Run("identifier refused keeps untrimmed multiline draft in textarea and original expectedSettings", func(t *testing.T) {
 		out := post(&apiclient.APIError{
 			Code: i18n.ErrCodeGroupIdentifierInUse, Message: "The group identifier is already in use.", StatusCode: http.StatusBadRequest,
-		}, url.Values{"groupIdentifier": {"admins"}, "description": {"Sales"}})
+		}, url.Values{"groupIdentifier": {"admins"}, "description": {"\r\n  Sales\r\nSupport  "}})
 
 		assert.NotContains(t, out, `id="group-error"`)
 		assert.NotContains(t, out, `notice-danger`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedSettings" value="`+expectedSales+`">`)
 		assert.Regexp(t, `<input [^>]*id="groupIdentifier"[^>]* aria-describedby="groupIdentifier-error groupIdentifierHint"[^>]* aria-invalid="true" autofocus>\s*<p class="field-error" id="groupIdentifier-error">The group identifier is already in use\.</p>\s*<p class="field-hint" id="groupIdentifierHint">`, out)
+		assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]* aria-describedby="descriptionHint">\n\n  Sales\nSupport  </textarea>`, out)
+		assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 		assert.Equal(t, 1, strings.Count(out, "The group identifier is already in use."))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 
-	t.Run("description refused", func(t *testing.T) {
+	t.Run("description refused escapes angle brackets and keeps leading blank line", func(t *testing.T) {
 		out := post(&apiclient.APIError{
 			Code: i18n.ErrCodeDescriptionAngleBrackets, Message: "The description cannot contain the characters < or >.", StatusCode: http.StatusBadRequest,
-		}, url.Values{"groupIdentifier": {"sales"}, "description": {"<b>bad</b>"}})
+		}, url.Values{"groupIdentifier": {"sales"}, "description": {"\r\n<b>bad</b>"}})
 
 		assert.NotContains(t, out, `id="group-error"`)
 		assert.NotContains(t, out, `notice-danger`)
-		assert.Regexp(t, `<input [^>]*id="description"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="description-error">The description cannot contain the characters &lt; or &gt;\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
+		assert.Contains(t, out, `<input type="hidden" name="expectedSettings" value="`+expectedSales+`">`)
+		assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\n\n&lt;b&gt;bad&lt;/b&gt;</textarea>\s*<p class="field-error" id="description-error">The description cannot contain the characters &lt; or &gt;\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
+		assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 		assert.NotContains(t, inputRe("groupIdentifier").FindString(out), `autofocus`)
 		assert.Equal(t, 1, strings.Count(out, "The description cannot contain the characters &lt; or &gt;."))
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
 	})
 
 	t.Run("no field", func(t *testing.T) {
-		out := post(refusedSave("Erro geral."), url.Values{"groupIdentifier": {"sales"}, "description": {"Sales"}})
+		out := post(refusedSave("Erro geral."), url.Values{"groupIdentifier": {"sales"}, "description": {"Sales\r\nSupport"}})
 
 		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="group-error">`)
 		assert.Contains(t, out, `<p>Erro geral.</p>`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedSettings" value="`+expectedSales+`">`)
 		assert.NotContains(t, out, `class="field-error"`)
 		assert.NotContains(t, out, `aria-invalid="true"`)
 		assert.Contains(t, inputRe("groupIdentifier").FindString(out), `autofocus`)
+		assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]* aria-describedby="descriptionHint">\nSales\nSupport</textarea>`, out)
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
+	})
+
+	t.Run("409 CONCURRENT_UPDATE discards stale draft and renders fresh editable settings and baseline", func(t *testing.T) {
+		fresh := &api.GroupResponse{ID: 4, GroupIdentifier: "revenue", Description: "Revenue\nTeam", IncludeInIDToken: true, IncludeInAccessToken: false}
+		expectedFresh := encodedExpectedGroupSettings(t, fresh)
+		apiClient := &groupSettingsRefusalAPI{
+			stored: sales,
+			reload: fresh,
+			err: &apiclient.APIError{
+				Code:       "CONCURRENT_UPDATE",
+				Message:    "As configurações deste grupo mudaram depois de serem carregadas. Nada foi salvo: leia o grupo novamente, revise e tente novamente.",
+				StatusCode: http.StatusConflict,
+			},
+		}
+		out := serveRefusal(t,
+			admingrouphandlers.HandleSettingsPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, nil, "https://console.example"),
+			"/admin/groups/4/settings",
+			url.Values{"groupIdentifier": {"stale-draft"}, "description": {"Stale draft"}, "expectedSettings": {expectedSales}},
+			handlertest.WithPathValue("groupId", "4"))
+
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="group-error">`)
+		assert.Contains(t, out, `As configurações deste grupo mudaram depois de serem carregadas.`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedSettings" value="`+expectedFresh+`">`)
+		assert.Contains(t, out, `value="revenue"`)
+		assert.NotContains(t, out, `stale-draft`)
+		assert.NotContains(t, out, `Stale draft`)
+		assert.NotContains(t, out, `notice-positive`)
+		assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]*>\nRevenue\nTeam</textarea>`, out)
+	})
+
+	t.Run("409 CONCURRENT_UPDATE with lost edit permission renders read-only panel and alert without form", func(t *testing.T) {
+		fresh := &api.GroupResponse{ID: 4, GroupIdentifier: "admins-only", Description: "Restricted"}
+		readOnly := api.GroupCallerCanResponse{Change: false}
+		apiClient := &groupSettingsRefusalAPI{
+			stored:    sales,
+			reload:    fresh,
+			reloadCan: &readOnly,
+			err: &apiclient.APIError{
+				Code:       "CONCURRENT_UPDATE",
+				Message:    "As configurações deste grupo mudaram depois de serem carregadas.",
+				StatusCode: http.StatusConflict,
+			},
+		}
+		out := serveRefusal(t,
+			admingrouphandlers.HandleSettingsPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, nil, "https://console.example"),
+			"/admin/groups/4/settings",
+			url.Values{"groupIdentifier": {"stale-draft"}, "description": {"Stale draft"}, "expectedSettings": {expectedSales}},
+			handlertest.WithPathValue("groupId", "4"))
+
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="group-error">`)
+		assert.Contains(t, out, `As configurações deste grupo mudaram depois de serem carregadas.`)
+		assert.Contains(t, out, `admins-only`)
+		assert.NotContains(t, out, `name="expectedSettings"`)
+		assert.NotContains(t, out, `<form`)
+		assert.NotContains(t, out, `stale-draft`)
+	})
+
+	t.Run("malformed expectedSettings refuses locally without calling UpdateGroup and renders fresh baseline", func(t *testing.T) {
+		apiClient := &groupSettingsRefusalAPI{stored: sales}
+		out := serveRefusal(t,
+			admingrouphandlers.HandleSettingsPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, nil, "https://console.example"),
+			"/admin/groups/4/settings",
+			url.Values{"groupIdentifier": {"stale-draft"}, "description": {"Stale draft"}, "expectedSettings": {"not-valid-base64!"}},
+			handlertest.WithPathValue("groupId", "4"))
+
+		assert.Zero(t, apiClient.updateCalls)
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="group-error">`)
+		assert.Contains(t, out, `Esta página está desatualizada ou incompleta.`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedSettings" value="`+expectedSales+`">`)
+		assert.NotContains(t, out, `stale-draft`)
+		assert.NotContains(t, out, `Stale draft`)
+	})
+}
+
+func TestRender_AdminGroupSettings_MultilineDescription(t *testing.T) {
+	renderer := render.New(web.TemplateFS(), web.StaticFS())
+	store := newRenderSessionStore(t)
+
+	t.Run("GET always uses three-row textarea for empty, single-line and multiline descriptions", func(t *testing.T) {
+		for _, tc := range []struct {
+			name       string
+			storedDesc string
+		}{
+			{"empty", ""},
+			{"single line", "Sales"},
+			{"internal LF", "Sales\nSupport"},
+			{"internal CRLF", "Sales\r\nSupport"},
+			{"internal lone CR", "Sales\rSupport"},
+			{"leading blank line", "\nSales\nSupport"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				stored := &api.GroupResponse{ID: 4, GroupIdentifier: "sales", Description: tc.storedDesc}
+				apiClient := &groupSettingsRefusalAPI{stored: stored}
+				out := servePage(t,
+					admingrouphandlers.HandleSettingsGet(renderer, store, apiClient),
+					http.MethodGet, "/admin/groups/4/settings",
+					handlertest.WithPathValue("groupId", "4"),
+				)
+				assert.Contains(t, out, `<input type="hidden" name="expectedSettings" value="`+encodedExpectedGroupSettings(t, stored)+`">`)
+				assert.Contains(t, out, `<label class="field-label" for="description">`)
+				assert.Contains(t, out, `id="descriptionHint"`)
+				assert.Equal(t, 1, strings.Count(out, `id="description"`))
+				assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]* aria-describedby="descriptionHint">\n`+regexp.QuoteMeta(tc.storedDesc)+`</textarea>`, out)
+				assert.NotRegexp(t, `<input [^>]*id="description"`, out)
+			})
+		}
+	})
+
+	t.Run("over-limit refusal normalizes sent and rendered draft to LF", func(t *testing.T) {
+		overLimitCRLF := strings.Repeat("a", 99) + "\r\nb"
+		overLimitLF := strings.Repeat("a", 99) + "\nb"
+		stored := &api.GroupResponse{ID: 4, GroupIdentifier: "sales", Description: "Sales\nSupport"}
+		apiClient := &groupSettingsRefusalAPI{
+			stored: stored,
+			err: &apiclient.APIError{
+				Code: i18n.ErrCodeGroupDescriptionTooLong, Message: "The description cannot exceed a maximum length of 100 characters.", StatusCode: http.StatusBadRequest,
+			},
+		}
+		out := serveRefusal(t,
+			admingrouphandlers.HandleSettingsPost(renderer, nil, apiClient, nil, "https://console.example"),
+			"/admin/groups/4/settings",
+			url.Values{"groupIdentifier": {"sales"}, "description": {overLimitCRLF}, "expectedSettings": {encodedExpectedGroupSettings(t, stored)}},
+			handlertest.WithPathValue("groupId", "4"),
+		)
+		require.NotNil(t, apiClient.gotReq)
+		assert.Equal(t, overLimitLF, apiClient.gotReq.Description)
+		assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\n`+regexp.QuoteMeta(overLimitLF)+`</textarea>\s*<p class="field-error" id="description-error">The description cannot exceed a maximum length of 100 characters\.</p>\s*<p class="field-hint" id="descriptionHint">`, out)
+		assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 	})
 }
 
@@ -492,7 +730,9 @@ func (a *groupDeleteRefusalAPI) DeleteGroup(_ context.Context, _ string, _ int64
 // 409 LAST_ADMINISTRATOR refusal, to #groupIdentifier directly under the field with no top notice
 // (#845).
 func TestRender_AdminGroupDelete_Refusals(t *testing.T) {
-	admins := &api.GroupResponse{ID: 2, GroupIdentifier: "admins", Description: "Admins", MemberCount: 1}
+	const rawDesc = "Admins\n\nPrimary & <ops>\r\nBackup\rAudit"
+	const parsedDesc = "Admins\n\nPrimary & <ops>\nBackup\nAudit"
+	admins := &api.GroupResponse{ID: 2, GroupIdentifier: "admins", Description: rawDesc, MemberCount: 1}
 
 	for _, tc := range []struct {
 		name  string
@@ -513,6 +753,7 @@ func TestRender_AdminGroupDelete_Refusals(t *testing.T) {
 				"/admin/groups/2/delete", url.Values{"groupIdentifier": {tc.typed}}, handlertest.WithPathValue("groupId", "2"))
 
 			assert.False(t, apiClient.deleted)
+			assertDetailListMultilineDescriptionBDI(t, out, "Descrição", parsedDesc)
 			assert.NotContains(t, out, `id="delete-error"`)
 			assert.NotContains(t, out, `notice-danger`)
 			assert.Regexp(t, `<input [^>]*id="groupIdentifier"[^>]* autofocus aria-invalid="true" aria-describedby="groupIdentifier-error">\s*<p class="field-error" id="groupIdentifier-error">`+tc.want+`</p>`, out)

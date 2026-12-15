@@ -64,7 +64,7 @@ function showGroupDescription() {
   }
   const option = groupSelect.selectedOptions[0];
   const description = option && option.value !== "" ? option.dataset.description || "" : "";
-  groupHint.replaceChildren(...(description ? [isolatedText(description)] : []));
+  groupHint.replaceChildren(...(description ? [isolatedMultilineText(description)] : []));
 }
 
 function renderPermissionsContent(permissions) {
@@ -207,8 +207,8 @@ function loadGroupPreview() {
         previewBox.hidden = false;
         previewBox.removeAttribute("aria-busy");
       }
-      if (groupHint && result.description) {
-        groupHint.replaceChildren(isolatedText(result.description));
+      if (groupHint && typeof result.description === "string") {
+        groupHint.replaceChildren(...(result.description ? [isolatedMultilineText(result.description)] : []));
       }
       if (previewPermissions) {
         previewPermissions.replaceChildren(renderPermissionsContent(result.permissions));
@@ -235,6 +235,9 @@ function loadGroupPreview() {
   });
 }
 
+// groupRow builds a staged group membership row with DOM calls: the identifier left to right in
+// a <bdi dir="ltr">, and the description through the shared rowDescription helper so up to three
+// logical lines show directly and longer descriptions expand in place (#936, #1202 decision 8).
 function groupRow(preview) {
   const row = document.createElement("tr");
   row.dataset.id = String(preview.id);
@@ -253,10 +256,8 @@ function groupRow(preview) {
     link.appendChild(isolatedText(preview.groupIdentifier, "ltr"));
     nameCell.appendChild(link);
   }
-  if (preview.description) {
-    const desc = document.createElement("span");
-    desc.className = "cell-secondary";
-    desc.appendChild(isolatedText(preview.description));
+  const desc = rowDescription(preview.description, preview.groupIdentifier, "secondary");
+  if (desc) {
     nameCell.appendChild(desc);
   }
 

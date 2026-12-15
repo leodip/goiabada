@@ -1027,16 +1027,18 @@ func TestHandleRoleUpdatePut(t *testing.T) {
 		}).Once()
 
 		req := newRoleAPIRequest(t, http.MethodPut, "/api/v1/admin/roles/5", map[string]any{
-			"roleIdentifier":              "payroll",
-			"expectedRoleIdentifier":      "payroll",
-			"description":                 "Updated",
-			"expectedDescription":         "",
-			"includeInIdToken":            false,
-			"includeInAccessToken":        false,
-			"visibleToAllClients":         false,
-			"clientIds":                   []int64{10, 9, 9},
-			"expectedVisibleToAllClients": false,
-			"expectedClientIds":           []int64{30, 10},
+			"roleIdentifier":               "payroll",
+			"expectedRoleIdentifier":       "payroll",
+			"description":                  "Updated",
+			"expectedDescription":          "",
+			"includeInIdToken":             false,
+			"expectedIncludeInIdToken":     true,
+			"includeInAccessToken":         false,
+			"expectedIncludeInAccessToken": true,
+			"visibleToAllClients":          false,
+			"clientIds":                    []int64{10, 9, 9},
+			"expectedVisibleToAllClients":  false,
+			"expectedClientIds":            []int64{30, 10},
 		}, "authserver:manage-roles", map[string]string{"id": "5"})
 		rr := httptest.NewRecorder()
 		HandleRoleUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, req)

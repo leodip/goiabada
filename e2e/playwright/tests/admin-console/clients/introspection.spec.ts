@@ -51,7 +51,8 @@ test("a resource listed is saved, kept across a reload, and removed again", asyn
 
 test("Add with no resource chosen, or one listed already, is refused at the field", async ({ page, clients, resources }) => {
   const client = await clients.create();
-  const resource = await resources.create({ description: "The orders API" });
+  const description = "The orders API\nInvoices and refunds\nSettlement feeds\nAudit exports";
+  const resource = await resources.create({ description });
 
   await page.goto(clientUrl(client.id, "introspection"));
   await page.locator("#addIntrospectionResourceBtn").click();
@@ -60,9 +61,33 @@ test("Add with no resource chosen, or one listed already, is refused at the fiel
   await expect(select).toHaveAttribute("aria-describedby", "introspectionResourcesSelect-error introspectionResourcesSelect-description");
   await expect(select).toBeFocused();
 
-  await select.selectOption((await select.locator(`option[data-resource-identifier="${resource.identifier}"]`).getAttribute("value"))!);
-  await expect(page.locator("#introspectionResourcesSelect-description")).toHaveText("The orders API");
+  const option = select.locator(`option[data-resource-identifier="${resource.identifier}"]`);
+  const optionLabel = await option.evaluate((el) => (el as HTMLOptionElement).label);
+  expect(optionLabel).toMatch(new RegExp(`^${resource.identifier} – The orders API Invoices and refunds .*…$`));
+  expect(optionLabel).not.toMatch(/[\r\n]/);
+
+  await select.selectOption((await option.getAttribute("value"))!);
+  const rendered = await page.locator("#introspectionResourcesSelect-description bdi").evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const tops = Array.from(range.getClientRects())
+      .filter((r) => r.width > 0 && r.height > 0)
+      .map((r) => Math.round(r.top));
+    return {
+      innerText: (el as HTMLElement).innerText,
+      whiteSpace: getComputedStyle(el).whiteSpace,
+      parentWhiteSpace: getComputedStyle(el.parentElement!).whiteSpace,
+      distinctLines: new Set(tops).size,
+    };
+  });
+  expect(rendered.innerText).toBe(description);
+  expect(rendered.whiteSpace).toBe("pre-line");
+  expect(rendered.parentWhiteSpace).not.toBe("pre-line");
+  expect(rendered.distinctLines).toBe(4);
+  await expect(page.locator("#introspectionResourcesSelect-description details")).toHaveCount(0);
+
   await page.locator("#addIntrospectionResourceBtn").click();
+  await expect(page.locator("#introspectionResourcesSelect-description")).toHaveText("");
   await addIntrospectionResource(page, resource.identifier);
   await expectFieldError(page, "introspectionResourcesSelect", "The client already lists that resource.");
   await expect(select).toBeFocused();

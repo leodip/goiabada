@@ -69,7 +69,7 @@ test("two tabs of one console session refreshing at once both stay signed in", a
       for (let round = 1; round <= 3; round++) {
         // Loaded before the set is due, so this request carries it and refreshes nothing.
         await first.goto(groupUrl(group.id, "settings"));
-        await first.locator('input[name="description"]').fill(`round ${round}`);
+        await first.locator('textarea[name="description"]').fill(`round ${round}`);
         await waitIntoRefreshWindow(first, storedFrom, storedBy);
 
         // The save sets a flash for the page it redirects to and saves the session, while the other tab
@@ -98,7 +98,7 @@ test("two tabs of one console session refreshing at once both stay signed in", a
       await waitIntoRefreshWindow(first, storedFrom, storedBy);
       await Promise.all([first.reload(), second.reload()]);
       await expect(first).toHaveURL(groupUrl(group.id, "settings"));
-      await expect(first.locator('input[name="description"]')).toHaveValue("round 3");
+      await expect(first.locator('textarea[name="description"]')).toHaveValue("round 3");
       await expect(second).toHaveURL(`${env.adminUrl}/admin/users`);
     } finally {
       await context.close();

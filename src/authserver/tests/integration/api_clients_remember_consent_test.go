@@ -230,6 +230,7 @@ func TestAPIClient_SavesThatDoNotOwnRememberConsentLeaveItAlone(t *testing.T) {
 				Description:      "saved without rememberConsent",
 				Enabled:          true,
 				ConsentRequired:  true,
+				ExpectedSettings: expectedSettingsFromClient(client),
 			}
 		}},
 		{"oauth2 flows", "/oauth2-flows", func(*record.Client) any {
@@ -274,6 +275,7 @@ func TestAPIClientSettingsPut_PublicClient_AppliesRememberConsent(t *testing.T) 
 			"enabled":          true,
 			"consentRequired":  true,
 			"rememberConsent":  remember,
+			"expectedSettings": expectedSettingsFromClientByID(t, client.ID),
 		}, http.StatusOK)
 	}
 
@@ -296,6 +298,7 @@ func TestAPIClientSettingsPut_ConfidentialClient_StoresRememberConsentOn(t *test
 		"clientIdentifier": client.ClientIdentifier,
 		"enabled":          true,
 		"rememberConsent":  false,
+		"expectedSettings": expectedSettingsFromClient(client),
 	}, http.StatusOK)
 
 	assert.True(t, clientRememberConsentAnswer(t, answer), "the save's answer")

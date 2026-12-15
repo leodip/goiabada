@@ -321,7 +321,7 @@ export function resourceUrl(id: number, tab: ResourceTab): string {
 export async function submitNewResource(page: Page, identifier: string, description = "") {
   await page.goto(`${env.adminUrl}/admin/resources/new`);
   await page.locator("#resourceIdentifier").fill(identifier);
-  await page.locator('input[name="description"]').fill(description);
+  await page.locator('textarea[name="description"]').fill(description);
   await page.locator("#btnCreate").click();
 }
 
@@ -414,7 +414,7 @@ export interface NewGroup {
 export async function submitNewGroup(page: Page, group: NewGroup) {
   await page.goto(`${env.adminUrl}/admin/groups/new`);
   await page.locator("#groupIdentifier").fill(group.identifier);
-  await page.locator('input[name="description"]').fill(group.description ?? "");
+  await page.locator('textarea[name="description"]').fill(group.description ?? "");
   await page.locator('input[name="includeInAccessToken"]').setChecked(group.includeInAccessToken ?? true);
   await page.locator('input[name="includeInIdToken"]').setChecked(group.includeInIdToken ?? true);
   await page.locator("#btnCreate").click();

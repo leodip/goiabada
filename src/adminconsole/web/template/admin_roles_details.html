@@ -19,11 +19,12 @@
      marked invalid and focused (#845). A refusal naming no field stays in #role-error at the top.
      The loaded role identifier goes back in expectedRoleIdentifier (shared with the rename dialog's
      data-stored-value baseline), the loaded description goes back as unpadded base64url of UTF-8
-     in expectedDescription, and the displayed visibility mode and visible-client list go back
-     in expectedVisibility and expectedClientId. Details omits unchanged description or visibility
-     fields on save; otherwise, a changed identifier or visibility mode is refused locally when
-     detected on POST, and any remaining mismatch against stored values is refused by the API with
-     409 CONCURRENT_UPDATE. */}}
+     in expectedDescription, the displayed token switches go back in expectedIncludeInAccessToken
+     and expectedIncludeInIdToken, and the displayed visibility mode and visible-client list go back
+     in expectedVisibility and expectedClientId. Details omits unchanged description, token-switch
+     or visibility pairs on save; otherwise, a changed identifier or visibility mode is refused
+     locally when detected on POST, and any remaining mismatch against stored values is refused by
+     the API with 409 CONCURRENT_UPDATE. */}}
 <form class="panel" method="post" novalidate data-confirm-dialog="confirmSave" data-confirm-title="{{ T $.ctx "adminconsole.admin_roles.modal.save_title" }}">
   <input type="hidden" name="expectedRoleIdentifier" value="{{ .expectedRoleIdentifier }}">
   <input type="hidden" name="expectedDescription" value="{{ .expectedDescription }}">
@@ -62,14 +63,9 @@
       </div>
       <div class="field">
         <label class="field-label" for="description">{{ T $.ctx "adminconsole.admin_roles.details.field.description" }}</label>
-        {{- if .multilineDescription }}
         <textarea class="control" id="description" name="description" rows="3" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "description" }}description-error {{ end }}{{ end }}descriptionHint"
           {{- if .error }}{{ if eq .errorField "description" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
 {{ .description }}</textarea>
-        {{- else }}
-        <input class="control" id="description" type="text" name="description" value="{{ .description }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "description" }}description-error {{ end }}{{ end }}descriptionHint"
-          {{- if .error }}{{ if eq .errorField "description" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
-        {{- end }}
         {{ if .error }}{{ if eq .errorField "description" }}<p class="field-error" id="description-error">{{ .error }}</p>{{ end }}{{ end }}
         <p class="field-hint" id="descriptionHint">{{ T $.ctx "adminconsole.admin_roles.details.description_tooltip" }}</p>
       </div>
@@ -126,7 +122,7 @@
           <input type="checkbox" id="visible-client-{{ .ID }}" name="clientId" value="{{ .ID }}" aria-labelledby="visible-client-{{ .ID }}-label"{{ if .Description }} aria-describedby="visible-client-{{ .ID }}-hint"{{ end }}{{ if .Selected }} checked{{ end }}>
           <span class="grid min-w-0 flex-1 gap-0.5">
             <span class="choice-label min-w-0 font-mono break-words" id="visible-client-{{ .ID }}-label"><bdi dir="ltr">{{ .Identifier }}</bdi></span>
-            {{ if .Description }}<span class="field-hint min-w-0 break-words" id="visible-client-{{ .ID }}-hint"><bdi>{{ .Description }}</bdi></span>{{ end }}
+            {{ if .Description }}<span class="field-hint min-w-0 break-words" id="visible-client-{{ .ID }}-hint"><bdi class="whitespace-pre-line">{{ .Description }}</bdi></span>{{ end }}
           </span>
         </label>
         {{ end }}
@@ -170,7 +166,7 @@
       <dd class="font-mono text-sm break-words"><bdi dir="ltr">{{ .storedRole.RoleIdentifier }}</bdi></dd>
       {{ if .storedRole.Description }}
       <dt>{{ T $.ctx "adminconsole.admin_roles.details.field.description" }}</dt>
-      <dd><bdi>{{ .storedRole.Description }}</bdi></dd>
+      <dd><bdi class="whitespace-pre-line">{{ .storedRole.Description }}</bdi></dd>
       {{ end }}
       <dt>{{ T $.ctx "adminconsole.admin_roles.details.include_access" }}</dt>
       <dd>{{ if .storedRole.IncludeInAccessToken }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>

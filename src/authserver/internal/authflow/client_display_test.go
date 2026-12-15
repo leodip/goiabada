@@ -342,7 +342,7 @@ func TestGetClientDisplayInfo(t *testing.T) {
 		client := &record.Client{
 			ID:               1,
 			ClientIdentifier: "dcr_a3f9e1b2",
-			Description:      "Payroll Portal",
+			Description:      "\n\nPayroll\r\nPortal\rApp\n\n",
 			CreatedViaDCR:    true,
 		}
 
@@ -352,6 +352,29 @@ func TestGetClientDisplayInfo(t *testing.T) {
 		// so the unverified marking is confined to the consent screen (#108).
 		assert.Equal(t, "dcr_a3f9e1b2", info.ClientName)
 		assert.Empty(t, info.Description)
+
+		database.AssertExpectations(t)
+	})
+
+	t.Run("ShowDescription true preserves multiline description verbatim while ShowDescription false hides it", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		const multiline = "Line 1\n\nLine 2\r\nLine 3\rLine 4"
+
+		visible := getClientDisplayInfo(context.Background(), database, &record.Client{
+			ID:               1,
+			ClientIdentifier: "my-client",
+			Description:      multiline,
+			ShowDescription:  true,
+		})
+		assert.Equal(t, multiline, visible.Description)
+
+		hidden := getClientDisplayInfo(context.Background(), database, &record.Client{
+			ID:               1,
+			ClientIdentifier: "my-client",
+			Description:      multiline,
+			ShowDescription:  false,
+		})
+		assert.Empty(t, hidden.Description)
 
 		database.AssertExpectations(t)
 	})

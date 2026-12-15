@@ -82,7 +82,7 @@ func TestHandleClientUpdatePut_ARenameIsCheckedThenWrittenByTheNarrowWrite(t *te
 	auditLogger.On("Log", mock.Anything, audit.EventRevokedClientGrants, mock.Anything).Return().Once()
 	auditLogger.On("Log", mock.Anything, audit.EventUpdatedClientSettings, mock.Anything).Return().Once()
 
-	rr := serveSettingsPut(database, auditLogger, `{"clientIdentifier":"new-name","description":"d","enabled":true}`)
+	rr := serveSettingsPut(database, auditLogger, withExpectedClientSettingsJSON(`{"clientIdentifier":"new-name","description":"d","enabled":true}`, &record.Client{ID: 7, ClientIdentifier: "old-name"}))
 
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	var response api.UpdateClientResponse
@@ -119,7 +119,7 @@ func TestHandleClientUpdatePut_TheRowsIdentifierIsNotChecked(t *testing.T) {
 	stubClientResponseLoads(database)
 	auditLogger.On("Log", mock.Anything, audit.EventUpdatedClientSettings, mock.Anything).Return().Once()
 
-	rr := serveSettingsPut(database, auditLogger, `{"clientIdentifier":"`+rowIdentifier+`","description":"d","enabled":true}`)
+	rr := serveSettingsPut(database, auditLogger, withExpectedClientSettingsJSON(`{"clientIdentifier":"`+rowIdentifier+`","description":"d","enabled":true}`, &record.Client{ID: 7, ClientIdentifier: rowIdentifier}))
 
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	var response api.UpdateClientResponse
@@ -128,10 +128,11 @@ func TestHandleClientUpdatePut_TheRowsIdentifierIsNotChecked(t *testing.T) {
 	assertNotAttemptedOnClientDatabase(t, database, "GetClientByClientIdentifier", "GetResourceByResourceIdentifier")
 }
 
-// TestHandleClientUpdatePut_TheLoadedIdentifierIsCheckedWhenTheRowWasRenamed: a save submitting the
-// identifier its copy holds, after another save renamed the client, would rename it back, so it is
-// checked like any other rename. Each check refuses here, on the save's transaction, with nothing
-// written.
+// TestHandleClientUpdatePut_TheLoadedIdentifierIsCheckedWhenTheRowWasRenamed: a save whose
+// expectedSettings matches the locked row ("renamed-meanwhile") and proposes renaming back to
+// tc.loaded runs the format, uniqueness, and resource-name checks on the transaction; a stale
+// save whose expectedSettings still names tc.loaded is refused earlier with 409 CONCURRENT_UPDATE
+// before any identifier check or write (#710 decision 4, #1202 decision 6).
 func TestHandleClientUpdatePut_TheLoadedIdentifierIsCheckedWhenTheRowWasRenamed(t *testing.T) {
 	cases := []struct {
 		name string
@@ -179,12 +180,32 @@ func TestHandleClientUpdatePut_TheLoadedIdentifierIsCheckedWhenTheRowWasRenamed(
 				&record.Client{ID: 7, ClientIdentifier: "renamed-meanwhile"})
 			tc.expect(database, tc.loaded)
 
-			rr := serveSettingsPut(database, auditLogger, `{"clientIdentifier":"`+tc.loaded+`","description":"d","enabled":true}`)
+			rr := serveSettingsPut(database, auditLogger,
+				withExpectedClientSettingsJSON(`{"clientIdentifier":"`+tc.loaded+`","description":"d","enabled":true}`,
+					&record.Client{ID: 7, ClientIdentifier: "renamed-meanwhile"}))
 
 			require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
 			assert.Equal(t, tc.code, errorCodeOf(t, rr))
 			require.Error(t, stub.BodyErr, "the refusal rolls the transaction back")
 			assertNotAttemptedOnClientDatabase(t, database, "UpdateClient", "SetClientIdentifier")
+		})
+
+		t.Run(tc.name+"/stale expectedSettings returns 409 before identifier checks", func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+
+			stub := expectSettingsSaveRow(database,
+				&record.Client{ID: 7, ClientIdentifier: tc.loaded},
+				&record.Client{ID: 7, ClientIdentifier: "renamed-meanwhile"})
+
+			rr := serveSettingsPut(database, auditLogger,
+				withExpectedClientSettingsJSON(`{"clientIdentifier":"`+tc.loaded+`","description":"d","enabled":true}`,
+					&record.Client{ID: 7, ClientIdentifier: tc.loaded}))
+
+			require.Equal(t, http.StatusConflict, rr.Code, rr.Body.String())
+			assert.Equal(t, "CONCURRENT_UPDATE", errorCodeOf(t, rr))
+			require.Error(t, stub.BodyErr, "the conflict rolls the transaction back")
+			assertNotAttemptedOnClientDatabase(t, database, "GetClientByClientIdentifier", "GetResourceByResourceIdentifier", "UpdateClient", "SetClientIdentifier")
 		})
 	}
 }
@@ -209,7 +230,7 @@ func TestHandleClientUpdatePut_AFailedIdentifierLookupIsAFiveHundredAndWritesNot
 					Return(nil, errors.New("boom")).Once()
 			}
 
-			rr := serveSettingsPut(database, auditLogger, `{"clientIdentifier":"new-name","description":"d","enabled":true}`)
+			rr := serveSettingsPut(database, auditLogger, withExpectedClientSettingsJSON(`{"clientIdentifier":"new-name","description":"d","enabled":true}`, &record.Client{ID: 7, ClientIdentifier: "old-name"}))
 
 			assert.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
 			assertNotAttemptedOnClientDatabase(t, database, "UpdateClient", "SetClientIdentifier")
@@ -229,7 +250,7 @@ func TestHandleClientUpdatePut_AFailedNarrowWriteIsAFiveHundred(t *testing.T) {
 	database.On("SetClientIdentifier", mock.Anything, clientUpdateTx, int64(7), "same-name").
 		Return(false, errors.New("deadlock")).Once()
 
-	rr := serveSettingsPut(database, auditLogger, `{"clientIdentifier":"same-name","description":"d","enabled":true}`)
+	rr := serveSettingsPut(database, auditLogger, withExpectedClientSettingsJSON(`{"clientIdentifier":"same-name","description":"d","enabled":true}`, &record.Client{ID: 7, ClientIdentifier: "same-name"}))
 
 	assert.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
 	require.Error(t, stub.BodyErr)
@@ -348,7 +369,7 @@ func TestHandleClientUpdatePut_AnswersTheTimestampOfItsLastWrite(t *testing.T) {
 	auditLogger.On("Log", mock.Anything, audit.EventUpdatedClientSettings, mock.Anything).Return().Once()
 
 	rr := serveSettingsPut(database, auditLogger,
-		`{"clientIdentifier":"new-name","description":"d","enabled":true,"rememberConsent":true}`)
+		withExpectedClientSettingsJSON(`{"clientIdentifier":"new-name","description":"d","enabled":true,"rememberConsent":true}`, &record.Client{ID: 7, ClientIdentifier: "old-name"}))
 
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	var response api.UpdateClientResponse

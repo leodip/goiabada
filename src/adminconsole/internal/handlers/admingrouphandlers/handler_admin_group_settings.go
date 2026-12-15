@@ -26,6 +26,15 @@ type groupSettingsPostAPI interface {
 	UpdateGroup(ctx context.Context, accessToken string, groupID int64, request *api.UpdateGroupRequest) (*api.GroupResponse, error)
 }
 
+func expectedGroupSettingsFromResponse(group *api.GroupResponse) api.ExpectedGroupSettings {
+	return api.ExpectedGroupSettings{
+		GroupIdentifier:      group.GroupIdentifier,
+		Description:          group.Description,
+		IncludeInIDToken:     group.IncludeInIDToken,
+		IncludeInAccessToken: group.IncludeInAccessToken,
+	}
+}
+
 func HandleSettingsGet(
 	httpHelper HTTPHelper,
 	httpSession sessionstore.Store,
@@ -64,6 +73,12 @@ func HandleSettingsGet(
 		}
 		group := &groupResp.Group
 
+		expectedSettings, err := render.EncodeExpectedSettings(expectedGroupSettingsFromResponse(group))
+		if err != nil {
+			httpHelper.InternalServerError(w, r, err)
+			return
+		}
+
 		sess, err := httpSession.Get(r, builtin.AdminConsoleSessionName)
 		if err != nil {
 			httpHelper.InternalServerError(w, r, err)
@@ -87,6 +102,7 @@ func HandleSettingsGet(
 			"description":          group.Description,
 			"includeInIdToken":     group.IncludeInIDToken,
 			"includeInAccessToken": group.IncludeInAccessToken,
+			"expectedSettings":     expectedSettings,
 			"savedSuccessfully":    savedSuccessfully,
 		}
 
@@ -127,11 +143,17 @@ func HandleSettingsPost(
 			return
 		}
 
+		pagePath := fmt.Sprintf("/admin/groups/%v/settings", id)
+
 		// The group as stored, which a refused save is drawn with: the page title and the original
 		// identifier the rename question compares against stand for the group as it is, so the same
 		// rename attempted again is asked again (#562 decision 6).
 		groupResp, err := apiClient.GetGroup(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
 		if err != nil {
+			if render.IsStepUpRequired(err) {
+				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, pagePath)
+				return
+			}
 			render.HandleAPIError(httpHelper, w, r, err)
 			return
 		}
@@ -141,11 +163,58 @@ func HandleSettingsPost(
 		}
 		group := &groupResp.Group
 
-		// Parse form data
-		groupIdentifier := strings.TrimSpace(r.FormValue("groupIdentifier"))
-		description := strings.TrimSpace(r.FormValue("description"))
-		includeInIDToken := r.FormValue("includeInIdToken") == "on"
-		includeInAccessToken := r.FormValue("includeInAccessToken") == "on"
+		if err = r.ParseForm(); err != nil {
+			httpHelper.InternalServerError(w, r, err)
+			return
+		}
+
+		renderStoredWithError := func(resp *api.GetGroupResponse, message string) {
+			current := &resp.Group
+			freshExpected, encodeErr := render.EncodeExpectedSettings(expectedGroupSettingsFromResponse(current))
+			if encodeErr != nil {
+				httpHelper.InternalServerError(w, r, encodeErr)
+				return
+			}
+			bind := map[string]interface{}{
+				"groupId":              current.ID,
+				"storedGroup":          current,
+				"callerCan":            resp.CallerCan,
+				"groupIdentifier":      current.GroupIdentifier,
+				"description":          current.Description,
+				"includeInIdToken":     current.IncludeInIDToken,
+				"includeInAccessToken": current.IncludeInAccessToken,
+				"expectedSettings":     freshExpected,
+				"error":                message,
+				"errorField":           "",
+			}
+			if renderErr := httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_groups_settings.html", bind); renderErr != nil {
+				httpHelper.InternalServerError(w, r, renderErr)
+			}
+		}
+
+		expected, expectedOK := render.DecodeExpectedGroupSettings(r.PostForm["expectedSettings"])
+		descValues := r.PostForm["description"]
+		if !expectedOK || len(descValues) != 1 {
+			// Refuse missing, repeated, query-only, malformed, or pre-upgrade form baselines
+			// locally without writing, showing current authorized settings for review (#1202
+			// decision 7).
+			renderStoredWithError(groupResp, render.StaleSettingsFormMessage(r.Context()))
+			return
+		}
+
+		// Parse form data from POST body only (no query fallback).
+		groupIdentifier := strings.TrimSpace(r.PostFormValue("groupIdentifier"))
+		rawDescription := descValues[0]
+		resolvedDescription, _ := render.ResolveSubmittedDescription(expected.Description, rawDescription)
+		draftDescription := render.NormalizeDescriptionLineEndings(rawDescription)
+		includeInIDToken := r.PostFormValue("includeInIdToken") == "on"
+		includeInAccessToken := r.PostFormValue("includeInAccessToken") == "on"
+
+		originalExpectedSettings, err := render.EncodeExpectedSettings(expected)
+		if err != nil {
+			httpHelper.InternalServerError(w, r, err)
+			return
+		}
 
 		renderError := func(message, errorField string) {
 			bind := map[string]interface{}{
@@ -153,9 +222,10 @@ func HandleSettingsPost(
 				"storedGroup":          group,
 				"callerCan":            groupResp.CallerCan,
 				"groupIdentifier":      groupIdentifier,
-				"description":          description,
+				"description":          draftDescription,
 				"includeInIdToken":     includeInIDToken,
 				"includeInAccessToken": includeInAccessToken,
+				"expectedSettings":     originalExpectedSettings,
 				"error":                message,
 				"errorField":           errorField,
 			}
@@ -169,12 +239,11 @@ func HandleSettingsPost(
 		// Create API request
 		updateReq := &api.UpdateGroupRequest{
 			GroupIdentifier:      groupIdentifier,
-			Description:          description,
+			Description:          resolvedDescription,
 			IncludeInIDToken:     includeInIDToken,
 			IncludeInAccessToken: includeInAccessToken,
+			ExpectedSettings:     &expected,
 		}
-
-		pagePath := fmt.Sprintf("/admin/groups/%v/settings", id)
 
 		// Call API to update group
 		_, err = apiClient.UpdateGroup(r.Context(), jwtInfo.TokenResponse.AccessToken, id, updateReq)
@@ -184,6 +253,26 @@ func HandleSettingsPost(
 				return
 			}
 			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
+				if render.IsConcurrentUpdate(err) {
+					// Reload fresh stored state and edit permissions after a concurrent-update
+					// conflict so the administrator reviews current values before reapplying (#1202
+					// decision 7).
+					freshResp, reloadErr := apiClient.GetGroup(r.Context(), jwtInfo.TokenResponse.AccessToken, id)
+					if reloadErr != nil {
+						if render.IsStepUpRequired(reloadErr) {
+							render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, pagePath)
+							return
+						}
+						render.HandleAPIError(httpHelper, w, r, reloadErr)
+						return
+					}
+					if freshResp == nil {
+						httpHelper.NotFound(w, r)
+						return
+					}
+					renderStoredWithError(freshResp, message)
+					return
+				}
 				renderError(message, render.ErrorField(err, groupErrorFields))
 			})
 			return

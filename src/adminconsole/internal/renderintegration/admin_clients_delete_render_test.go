@@ -76,8 +76,10 @@ func TestRender_AdminClientDelete_ARefusalDrawsTheDeletePageAgain(t *testing.T) 
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
+			const rawDesc = "The customer portal\n\nWeb & <mobile>\r\nBilling\rSupport"
+			const parsedDesc = "The customer portal\n\nWeb & <mobile>\nBilling\nSupport"
 			apiClient := &deletePageAPI{
-				stored: &api.ClientResponse{ID: 7, ClientIdentifier: "portal", Description: "The customer portal",
+				stored: &api.ClientResponse{ID: 7, ClientIdentifier: "portal", Description: rawDesc,
 					Enabled: true, AuthorizationCodeEnabled: true},
 				perms: []api.PermissionResponse{{ID: 3, PermissionIdentifier: "read",
 					Resource: api.ResourceResponse{ID: 2, ResourceIdentifier: "orders"}}},
@@ -95,7 +97,7 @@ func TestRender_AdminClientDelete_ARefusalDrawsTheDeletePageAgain(t *testing.T) 
 			assert.NotContains(t, out, `notice-danger`)
 			assert.Contains(t, out, `<title>Excluir cliente – portal – Test</title>`, "the page title names the client")
 			assert.Contains(t, out, `<dd class="font-mono text-sm"><bdi dir="ltr">portal</bdi></dd>`)
-			assert.Contains(t, out, `The customer portal`)
+			assertDetailListMultilineDescriptionBDI(t, out, "Descrição", parsedDesc)
 			assert.Contains(t, out, `<li class="font-mono text-sm"><bdi dir="ltr">orders:read</bdi></li>`, "the permissions the page warns about")
 			assert.Contains(t, out, `id="btnDelete"`, "and the button to try again")
 			assert.Contains(t, out, `autofocus aria-invalid="true" aria-describedby="clientIdentifier-error">`,
@@ -120,7 +122,7 @@ func TestRender_AdminClientDelete_ARefusalDrawsTheDeletePageAgain(t *testing.T) 
 func TestRender_AdminClientDelete_SystemClientRefusalStaysInTopNotice(t *testing.T) {
 	apiClient := &deletePageAPI{
 		stored: &api.ClientResponse{ID: 1, ClientIdentifier: "admin-console-client",
-			Enabled: true, AuthorizationCodeEnabled: true, IsSystemLevelClient: true},
+			Description: "Console\r\nSystem", Enabled: true, AuthorizationCodeEnabled: true, IsSystemLevelClient: true},
 	}
 	renderer := render.New(web.TemplateFS(), web.StaticFS())
 
@@ -133,6 +135,16 @@ func TestRender_AdminClientDelete_SystemClientRefusalStaysInTopNotice(t *testing
 	assert.Contains(t, out, `<div class="notice notice-caution">`)
 	assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="delete-error">`)
 	assert.Contains(t, out, `Este é o cliente do próprio console de administração`)
+	assertDetailListMultilineDescriptionBDI(t, out, "Descrição", "Console\nSystem")
 	assert.NotContains(t, out, `id="clientIdentifier"`)
 	assert.NotContains(t, out, `class="field-error"`)
+
+	emptyAPI := &deletePageAPI{
+		stored: &api.ClientResponse{ID: 7, ClientIdentifier: "portal", Description: "",
+			Enabled: true, AuthorizationCodeEnabled: true},
+	}
+	emptyStatus, emptyOut := serveClientDelete(t, adminclienthandlers.HandleDeleteGet(renderer, emptyAPI),
+		http.MethodGet, nil)
+	require.Equal(t, http.StatusOK, emptyStatus)
+	assertDetailListOmitsTerm(t, emptyOut, "Descrição")
 }
