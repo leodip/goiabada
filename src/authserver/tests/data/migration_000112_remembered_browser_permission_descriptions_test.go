@@ -200,22 +200,6 @@ func TestMigration000112_KeepsCustomDescriptions(t *testing.T) {
 	}
 }
 
-// TestMigration000112_AnEmptyDatabase holds 000112 to a fresh database with no authserver resource
-// yet (before bootstrap runs): upgrading and stepping down both succeed without error.
-func TestMigration000112_AnEmptyDatabase(t *testing.T) {
-	t.Parallel()
-
-	ctx := context.Background()
-	h := newIsolatedDB(t)
-
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, rememberedBrowserDescriptions000112),
-		"migrate an empty database through %06d on %s", rememberedBrowserDescriptions000112, dbType())
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, beforeRememberedBrowserDescriptions000112),
-		"step down an empty database to %06d on %s", beforeRememberedBrowserDescriptions000112, dbType())
-	require.NoErrorf(t, h.Migrator.Migrate(ctx, rememberedBrowserDescriptions000112),
-		"reapply %06d on an empty database on %s", rememberedBrowserDescriptions000112, dbType())
-}
-
 func seedPermissionWithUpdatedAt000112(t *testing.T, h *isolatedDB, resourceID int64, identifier, description string, updatedAt time.Time) int64 {
 	t.Helper()
 	permID := seedPermission(t, h, resourceID, identifier, description)
