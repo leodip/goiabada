@@ -11,6 +11,7 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
+	"github.com/leodip/goiabada/core/durationbounds"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/sessionstore"
 )
@@ -41,7 +42,7 @@ func settingsTokenGetFromResponse(apiResp *api.SettingsTokensResponse) SettingsT
 	}
 }
 
-func globalTokensFieldSpecs(bounds api.TokensDurationBounds) []duration.FieldSpec {
+func globalTokensFieldSpecs(bounds durationbounds.Tokens) []duration.FieldSpec {
 	return []duration.FieldSpec{
 		{
 			Key:        "tokenExpiration",
@@ -138,7 +139,7 @@ func HandleTokensPost(
 			return
 		}
 
-		bounds := api.AllDurationBounds().SettingsTokens
+		bounds := durationbounds.All().SettingsTokens
 		specs := globalTokensFieldSpecs(bounds)
 		parsedForm := duration.ReadFormBody(
 			r.PostForm,
@@ -259,7 +260,7 @@ func mapGlobalTokensAPIError(
 	ctx context.Context,
 	err error,
 	form SettingsTokenPost,
-	bounds api.TokensDurationBounds,
+	bounds durationbounds.Tokens,
 	maxlifeSeconds int,
 ) (string, string) {
 	var apiErr *apiclient.APIError

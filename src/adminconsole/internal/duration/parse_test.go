@@ -7,14 +7,14 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/durationbounds"
 	"github.com/stretchr/testify/assert"
 )
 
 func TestParseAmount_CustomBoundsInSeconds(t *testing.T) {
 	t.Parallel()
 
-	bounds := api.DurationBounds{MinSeconds: 60, MaxSeconds: 3600}
+	bounds := durationbounds.Bounds{MinSeconds: 60, MaxSeconds: 3600}
 	testCases := []struct {
 		name string
 		raw  string
@@ -77,15 +77,15 @@ func TestUnitsAndFromSeconds(t *testing.T) {
 func TestParseAmount_MultipliersBoundsAndOverflowBeforeMultiplication(t *testing.T) {
 	t.Parallel()
 
-	global := api.AllDurationBounds().SettingsTokens.TokenExpirationInSeconds
-	client := api.AllDurationBounds().ClientTokens.TokenExpirationInSeconds
+	global := durationbounds.All().SettingsTokens.TokenExpirationInSeconds
+	client := durationbounds.All().ClientTokens.TokenExpirationInSeconds
 	overflowMonths := strconv.Itoa(math.MaxInt/UnitMonths.Multiplier() + 1)
 
 	for _, tc := range []struct {
 		name   string
 		raw    string
 		unit   Unit
-		bounds api.DurationBounds
+		bounds durationbounds.Bounds
 		want   ParseResult
 	}{
 		{"90 seconds", "90", UnitSeconds, global, ParseResult{Seconds: 90, Status: ParseOK}},
@@ -100,9 +100,9 @@ func TestParseAmount_MultipliersBoundsAndOverflowBeforeMultiplication(t *testing
 		{"client zero in weeks", "0", UnitWeeks, client, ParseResult{Seconds: 0, Status: ParseOK}},
 		{"client minus zero in months", "-0", UnitMonths, client, ParseResult{Seconds: 0, Status: ParseOK}},
 		{"global zero in weeks rejected", "0", UnitWeeks, global, ParseResult{Status: ParseBelowMin}},
-		{"no positive value fits in unit", "1", UnitMinutes, api.DurationBounds{MinSeconds: 1, MaxSeconds: 30}, ParseResult{Status: ParseAboveMax}},
-		{"indivisible custom min rounded up", "1", UnitMinutes, api.DurationBounds{MinSeconds: 90, MaxSeconds: 3600}, ParseResult{Status: ParseBelowMin}},
-		{"indivisible custom min satisfied", "2", UnitMinutes, api.DurationBounds{MinSeconds: 90, MaxSeconds: 3600}, ParseResult{Seconds: 120, Status: ParseOK}},
+		{"no positive value fits in unit", "1", UnitMinutes, durationbounds.Bounds{MinSeconds: 1, MaxSeconds: 30}, ParseResult{Status: ParseAboveMax}},
+		{"indivisible custom min rounded up", "1", UnitMinutes, durationbounds.Bounds{MinSeconds: 90, MaxSeconds: 3600}, ParseResult{Status: ParseBelowMin}},
+		{"indivisible custom min satisfied", "2", UnitMinutes, durationbounds.Bounds{MinSeconds: 90, MaxSeconds: 3600}, ParseResult{Seconds: 120, Status: ParseOK}},
 		{"unknown unit rejected", "5", Unit("years"), global, ParseResult{Status: ParseMalformed}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -151,23 +151,23 @@ func TestBoundRefusalMessage_ChosenUnitGuidance(t *testing.T) {
 	ctx := context.Background()
 
 	assert.Equal(t, "Enter a whole number using digits 0 to 9.",
-		BoundRefusalMessage(ctx, ParseMalformed, UnitMonths, api.DurationBounds{MinSeconds: 1, MaxSeconds: 160000000}))
+		BoundRefusalMessage(ctx, ParseMalformed, UnitMonths, durationbounds.Bounds{MinSeconds: 1, MaxSeconds: 160000000}))
 	assert.Equal(t, "Enter at least 1 second.",
-		BoundRefusalMessage(ctx, ParseBelowMin, UnitSeconds, api.DurationBounds{MinSeconds: 1, MaxSeconds: 160000000}))
+		BoundRefusalMessage(ctx, ParseBelowMin, UnitSeconds, durationbounds.Bounds{MinSeconds: 1, MaxSeconds: 160000000}))
 	assert.Equal(t, "Enter at least 1 minute (minimum: 1 second).",
-		BoundRefusalMessage(ctx, ParseBelowMin, UnitMinutes, api.DurationBounds{MinSeconds: 1, MaxSeconds: 160000000}))
+		BoundRefusalMessage(ctx, ParseBelowMin, UnitMinutes, durationbounds.Bounds{MinSeconds: 1, MaxSeconds: 160000000}))
 	assert.Equal(t, "Enter at least 2 minutes (minimum: 90 seconds).",
-		BoundRefusalMessage(ctx, ParseBelowMin, UnitMinutes, api.DurationBounds{MinSeconds: 90, MaxSeconds: 3600}))
+		BoundRefusalMessage(ctx, ParseBelowMin, UnitMinutes, durationbounds.Bounds{MinSeconds: 90, MaxSeconds: 3600}))
 	assert.Equal(t, "Enter at most 160000000 seconds.",
-		BoundRefusalMessage(ctx, ParseAboveMax, UnitSeconds, api.DurationBounds{MinSeconds: 1, MaxSeconds: 160000000}))
+		BoundRefusalMessage(ctx, ParseAboveMax, UnitSeconds, durationbounds.Bounds{MinSeconds: 1, MaxSeconds: 160000000}))
 	assert.Equal(t, "Enter at most 61 months (maximum: 160000000 seconds).",
-		BoundRefusalMessage(ctx, ParseAboveMax, UnitMonths, api.DurationBounds{MinSeconds: 1, MaxSeconds: 160000000}))
+		BoundRefusalMessage(ctx, ParseAboveMax, UnitMonths, durationbounds.Bounds{MinSeconds: 1, MaxSeconds: 160000000}))
 	assert.Equal(t, "No whole number fits in this unit (maximum: 30 seconds). Choose a smaller unit.",
-		BoundRefusalMessage(ctx, ParseAboveMax, UnitMinutes, api.DurationBounds{MinSeconds: 1, MaxSeconds: 30}))
+		BoundRefusalMessage(ctx, ParseAboveMax, UnitMinutes, durationbounds.Bounds{MinSeconds: 1, MaxSeconds: 30}))
 	assert.Equal(t, "No whole number fits in this unit (90 seconds to 110 seconds). Choose a smaller unit.",
-		BoundRefusalMessage(ctx, ParseAboveMax, UnitMinutes, api.DurationBounds{MinSeconds: 90, MaxSeconds: 110}))
+		BoundRefusalMessage(ctx, ParseAboveMax, UnitMinutes, durationbounds.Bounds{MinSeconds: 90, MaxSeconds: 110}))
 	assert.Equal(t, "No positive whole number fits in this unit (maximum: 30 seconds). Choose a smaller unit, or enter 0 to use the global setting.",
-		BoundRefusalMessage(ctx, ParseAboveMax, UnitMinutes, api.DurationBounds{MinSeconds: 0, MaxSeconds: 30}))
+		BoundRefusalMessage(ctx, ParseAboveMax, UnitMinutes, durationbounds.Bounds{MinSeconds: 0, MaxSeconds: 30}))
 
 	// LowerLimitRefusalMessage for cross-field lower bounds (#1204 decisions 7 and 8).
 	assert.Equal(t, "Base sentence. Enter at least 2 hours.",

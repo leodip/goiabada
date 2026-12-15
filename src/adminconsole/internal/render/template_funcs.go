@@ -16,8 +16,8 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/duration"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/core/abilities"
-	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/buildinfo"
+	"github.com/leodip/goiabada/core/durationbounds"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/personname"
@@ -329,9 +329,9 @@ var templateFuncMap = template.FuncMap{
 	"SplitRowDescription": SplitRowDescription,
 
 	// DurationBounds returns the shared inclusive per-field duration bounds in seconds from
-	// core/api so the console's preview reads the same limits as auth server validation (#1204
-	// decision 2).
-	"DurationBounds": api.AllDurationBounds,
+	// core/durationbounds so the console's preview reads the same limits as auth server validation
+	// (#1204 decision 2).
+	"DurationBounds": durationbounds.All,
 	// DurationUnitLabel returns the localized visible label for one canonical duration unit
 	// (seconds, minutes, hours, days, weeks, months) for fixed-unit fallback rendering (#1204
 	// decisions 4 and 6).
@@ -365,7 +365,7 @@ var templateFuncMap = template.FuncMap{
 		if u == "" {
 			u = duration.UnitSeconds
 		}
-		res := duration.ParseAmount(amount, u, api.DurationBounds{MinSeconds: 0, MaxSeconds: api.AllDurationBounds().ClientTokens.TokenExpirationInSeconds.MaxSeconds})
+		res := duration.ParseAmount(amount, u, durationbounds.Bounds{MinSeconds: 0, MaxSeconds: durationbounds.All().ClientTokens.TokenExpirationInSeconds.MaxSeconds})
 		return res.Status == duration.ParseOK && res.Seconds == 0
 	},
 

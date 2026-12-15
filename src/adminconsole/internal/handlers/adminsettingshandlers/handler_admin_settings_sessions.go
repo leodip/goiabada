@@ -13,6 +13,7 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
+	"github.com/leodip/goiabada/core/durationbounds"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/sessionstore"
 )
@@ -45,7 +46,7 @@ func settingsSessionGetFromResponse(apiResp *api.SettingsSessionsResponse) Setti
 	}
 }
 
-func sessionsFieldSpecs(bounds api.SessionsDurationBounds) []duration.FieldSpec {
+func sessionsFieldSpecs(bounds durationbounds.Sessions) []duration.FieldSpec {
 	return []duration.FieldSpec{
 		{
 			Key:        "userSessionIdleTimeout",
@@ -164,7 +165,7 @@ func HandleSessionsPost(
 			return
 		}
 
-		bounds := api.AllDurationBounds().SettingsSessions
+		bounds := durationbounds.All().SettingsSessions
 		specs := sessionsFieldSpecs(bounds)
 		parsedForm := duration.ReadFormBody(
 			r.PostForm,
@@ -298,7 +299,7 @@ func mapSessionsAPIError(
 	ctx context.Context,
 	err error,
 	form SettingsSessionPost,
-	bounds api.SessionsDurationBounds,
+	bounds durationbounds.Sessions,
 	regularIdleSeconds, regularMaxSeconds, keepMaxSeconds int,
 ) (string, string) {
 	var apiErr *apiclient.APIError

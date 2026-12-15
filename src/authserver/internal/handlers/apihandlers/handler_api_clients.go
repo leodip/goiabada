@@ -22,6 +22,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/urlmatch"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/clientsecret"
+	"github.com/leodip/goiabada/core/durationbounds"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/inputvalidation"
@@ -2164,7 +2165,7 @@ func HandleClientTokensPut(
 		}
 
 		// Validate numbers against the shared client token duration bounds (#1204 decision 2).
-		bounds := api.AllDurationBounds().ClientTokens
+		bounds := durationbounds.All().ClientTokens
 		if req.TokenExpirationInSeconds < bounds.TokenExpirationInSeconds.MinSeconds || req.TokenExpirationInSeconds > bounds.TokenExpirationInSeconds.MaxSeconds {
 			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientTokensTokenExpirationOutOfRange, map[string]any{"max": bounds.TokenExpirationInSeconds.MaxSeconds}))
 			return

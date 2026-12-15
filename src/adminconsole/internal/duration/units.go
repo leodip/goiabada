@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/durationbounds"
 	"github.com/leodip/goiabada/core/i18n"
 )
 
@@ -136,7 +136,7 @@ func FromSeconds(seconds int) FieldValue {
 
 // ParseAmount parses raw as a whole number of unit against bounds (#1204 decisions 6 and 7).
 // Bounds are checked before multiplication so overflowing inputs never wrap int.
-func ParseAmount(raw string, unit Unit, bounds api.DurationBounds) ParseResult {
+func ParseAmount(raw string, unit Unit, bounds durationbounds.Bounds) ParseResult {
 	mult := unit.Multiplier()
 	if mult <= 0 {
 		return ParseResult{Status: ParseMalformed}
@@ -200,7 +200,7 @@ type FieldSpec struct {
 	Key        string
 	AmountName string
 	UnitName   string
-	Bounds     api.DurationBounds
+	Bounds     durationbounds.Bounds
 }
 
 // FormResult is the structural extraction of duration fields from a POST body. When Usable is
@@ -274,7 +274,7 @@ func FormatExactSeconds(ctx context.Context, seconds int) string {
 // (#1204 decision 7). Lower bounds round up and upper bounds round down in unit, including the
 // exact bound in an exact unit when indivisible, and suggesting a smaller unit (or 0 inheritance
 // when bounds.MinSeconds == 0) if no positive whole number of unit fits.
-func BoundRefusalMessage(ctx context.Context, status ParseStatus, unit Unit, bounds api.DurationBounds) string {
+func BoundRefusalMessage(ctx context.Context, status ParseStatus, unit Unit, bounds durationbounds.Bounds) string {
 	if status == ParseMalformed {
 		return i18n.T(ctx, "adminconsole.refusal.duration.invalid")
 	}
@@ -339,7 +339,7 @@ func UpperLimitRefusalMessage(ctx context.Context, baseSentence string, unit Uni
 	if allowZero {
 		minSeconds = 0
 	}
-	guidance := BoundRefusalMessage(ctx, ParseAboveMax, unit, api.DurationBounds{
+	guidance := BoundRefusalMessage(ctx, ParseAboveMax, unit, durationbounds.Bounds{
 		MinSeconds: minSeconds,
 		MaxSeconds: limitSeconds,
 	})
@@ -350,7 +350,7 @@ func UpperLimitRefusalMessage(ctx context.Context, baseSentence string, unit Uni
 // session limit falling below its regular counterpart) with chosen-unit guidance for limitSeconds
 // up to maxSeconds (#1204 decisions 7 and 8).
 func LowerLimitRefusalMessage(ctx context.Context, baseSentence string, unit Unit, limitSeconds, maxSeconds int) string {
-	guidance := BoundRefusalMessage(ctx, ParseBelowMin, unit, api.DurationBounds{
+	guidance := BoundRefusalMessage(ctx, ParseBelowMin, unit, durationbounds.Bounds{
 		MinSeconds: limitSeconds,
 		MaxSeconds: maxSeconds,
 	})

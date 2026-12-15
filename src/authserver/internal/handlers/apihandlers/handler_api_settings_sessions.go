@@ -8,6 +8,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/durationbounds"
 	"github.com/leodip/goiabada/core/i18n"
 )
 
@@ -57,7 +58,7 @@ func HandleSettingsSessionsPut(
 		}
 
 		// Validation
-		bounds := api.AllDurationBounds().SettingsSessions
+		bounds := durationbounds.All().SettingsSessions
 		if req.UserSessionIdleTimeoutInSeconds < bounds.UserSessionIdleTimeoutInSeconds.MinSeconds {
 			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsSessionsIdleTimeoutNotPositive, nil))
 			return

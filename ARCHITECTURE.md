@@ -98,6 +98,7 @@ A row whose owner is not `kernel` names the issue that moves it. A `kernel` row 
 | `core/countries` | kernel | — |
 | `core/dnslabel` | kernel | — |
 | `core/docsreader` | kernel | — |
+| `core/durationbounds` | kernel | — |
 | `core/emailaddress` | kernel | — |
 | `core/errs` | kernel | — |
 | `core/gender` | kernel | — |
@@ -309,6 +310,11 @@ Notes on rows that are not self-evident:
   gone; what remains is the wire contract the admin console decodes. The mapping was once #349's
   alone, but moving it without the fields would have left every exception row below standing, so
   the two were one issue.
+- `core/durationbounds` is kernel because both applications read one shared table of inclusive
+  per-field session and token duration bounds in seconds: the auth server validates Admin API
+  writes against them and the admin console drives its duration conversion, hints and refusals from
+  them (#1204 decision 2). It is a package of its own rather than part of `core/api`, which holds
+  only the wire DTOs matched against `openapi.yaml`.
 - `core/abilities` is kernel because both applications read one table of administrative abilities
   and the `authserver` scope sets that grant each one: the auth server registers every Admin API
   route under an ability from it, and from #1127 the admin console reads the same table for its

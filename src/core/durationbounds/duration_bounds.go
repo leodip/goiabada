@@ -1,34 +1,38 @@
-package api
+// Package durationbounds holds the inclusive per-field duration bounds in seconds shared by the
+// auth server's Admin API validation and the admin console's conversion, hints and refusals (#1204
+// decision 2). It is a package of its own rather than part of core/api, which holds only the wire
+// DTOs matched against openapi.yaml.
+package durationbounds
 
-// DurationBounds is the inclusive range in seconds accepted for one duration setting field.
-type DurationBounds struct {
+// Bounds is the inclusive range in seconds accepted for one duration setting field.
+type Bounds struct {
 	MinSeconds int
 	MaxSeconds int
 }
 
-// SessionsDurationBounds holds the inclusive bounds in seconds for every duration field of
+// Sessions holds the inclusive bounds in seconds for every duration field of
 // /api/v1/admin/settings/sessions.
-type SessionsDurationBounds struct {
-	UserSessionIdleTimeoutInSeconds  DurationBounds
-	UserSessionMaxLifetimeInSeconds  DurationBounds
-	KeepSignedInIdleTimeoutInSeconds DurationBounds
-	KeepSignedInMaxLifetimeInSeconds DurationBounds
+type Sessions struct {
+	UserSessionIdleTimeoutInSeconds  Bounds
+	UserSessionMaxLifetimeInSeconds  Bounds
+	KeepSignedInIdleTimeoutInSeconds Bounds
+	KeepSignedInMaxLifetimeInSeconds Bounds
 }
 
-// TokensDurationBounds holds the inclusive bounds in seconds for every duration field of
+// Tokens holds the inclusive bounds in seconds for every duration field of
 // /api/v1/admin/settings/tokens and /api/v1/admin/clients/{id}/tokens.
-type TokensDurationBounds struct {
-	TokenExpirationInSeconds                DurationBounds
-	RefreshTokenOfflineIdleTimeoutInSeconds DurationBounds
-	RefreshTokenOfflineMaxLifetimeInSeconds DurationBounds
+type Tokens struct {
+	TokenExpirationInSeconds                Bounds
+	RefreshTokenOfflineIdleTimeoutInSeconds Bounds
+	RefreshTokenOfflineMaxLifetimeInSeconds Bounds
 }
 
-// DurationBoundsSet groups every session and token duration field's inclusive bounds in seconds
-// into one shared API definition (#1204 decision 2).
-type DurationBoundsSet struct {
-	SettingsSessions SessionsDurationBounds
-	SettingsTokens   TokensDurationBounds
-	ClientTokens     TokensDurationBounds
+// Set groups every session and token duration field's inclusive bounds in seconds into one shared
+// definition (#1204 decision 2).
+type Set struct {
+	SettingsSessions Sessions
+	SettingsTokens   Tokens
+	ClientTokens     Tokens
 }
 
 const (
@@ -50,52 +54,52 @@ const (
 	refreshTokenOfflineMaxLifetimeMaxSeconds = defaultDurationMaxSeconds
 )
 
-// AllDurationBounds returns the inclusive duration bounds in seconds shared by the Admin API's
-// validation and the admin console's preview and conversion (#1204 decision 2).
-func AllDurationBounds() DurationBoundsSet {
-	return DurationBoundsSet{
-		SettingsSessions: SessionsDurationBounds{
-			UserSessionIdleTimeoutInSeconds: DurationBounds{
+// All returns the inclusive duration bounds in seconds shared by the Admin API's validation and
+// the admin console's preview and conversion (#1204 decision 2).
+func All() Set {
+	return Set{
+		SettingsSessions: Sessions{
+			UserSessionIdleTimeoutInSeconds: Bounds{
 				MinSeconds: globalDurationMinSeconds,
 				MaxSeconds: sessionIdleTimeoutMaxSeconds,
 			},
-			UserSessionMaxLifetimeInSeconds: DurationBounds{
+			UserSessionMaxLifetimeInSeconds: Bounds{
 				MinSeconds: globalDurationMinSeconds,
 				MaxSeconds: sessionMaxLifetimeMaxSeconds,
 			},
-			KeepSignedInIdleTimeoutInSeconds: DurationBounds{
+			KeepSignedInIdleTimeoutInSeconds: Bounds{
 				MinSeconds: globalDurationMinSeconds,
 				MaxSeconds: keepSignedInIdleTimeoutMaxSeconds,
 			},
-			KeepSignedInMaxLifetimeInSeconds: DurationBounds{
+			KeepSignedInMaxLifetimeInSeconds: Bounds{
 				MinSeconds: globalDurationMinSeconds,
 				MaxSeconds: keepSignedInMaxLifetimeMaxSeconds,
 			},
 		},
-		SettingsTokens: TokensDurationBounds{
-			TokenExpirationInSeconds: DurationBounds{
+		SettingsTokens: Tokens{
+			TokenExpirationInSeconds: Bounds{
 				MinSeconds: globalDurationMinSeconds,
 				MaxSeconds: tokenExpirationMaxSeconds,
 			},
-			RefreshTokenOfflineIdleTimeoutInSeconds: DurationBounds{
+			RefreshTokenOfflineIdleTimeoutInSeconds: Bounds{
 				MinSeconds: globalDurationMinSeconds,
 				MaxSeconds: refreshTokenOfflineIdleTimeoutMaxSeconds,
 			},
-			RefreshTokenOfflineMaxLifetimeInSeconds: DurationBounds{
+			RefreshTokenOfflineMaxLifetimeInSeconds: Bounds{
 				MinSeconds: globalDurationMinSeconds,
 				MaxSeconds: refreshTokenOfflineMaxLifetimeMaxSeconds,
 			},
 		},
-		ClientTokens: TokensDurationBounds{
-			TokenExpirationInSeconds: DurationBounds{
+		ClientTokens: Tokens{
+			TokenExpirationInSeconds: Bounds{
 				MinSeconds: clientDurationMinSeconds,
 				MaxSeconds: tokenExpirationMaxSeconds,
 			},
-			RefreshTokenOfflineIdleTimeoutInSeconds: DurationBounds{
+			RefreshTokenOfflineIdleTimeoutInSeconds: Bounds{
 				MinSeconds: clientDurationMinSeconds,
 				MaxSeconds: refreshTokenOfflineIdleTimeoutMaxSeconds,
 			},
-			RefreshTokenOfflineMaxLifetimeInSeconds: DurationBounds{
+			RefreshTokenOfflineMaxLifetimeInSeconds: Bounds{
 				MinSeconds: clientDurationMinSeconds,
 				MaxSeconds: refreshTokenOfflineMaxLifetimeMaxSeconds,
 			},

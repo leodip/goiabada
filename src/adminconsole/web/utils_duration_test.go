@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"github.com/leodip/goiabada/adminconsole/internal/duration"
-	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/durationbounds"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -693,8 +693,8 @@ func sharedWholeNumberCases(t *testing.T) []durationCase {
 //
 // A Node upgrade whose CLDR data words a duration differently fails here, at the version bump.
 func TestUtilsJS_Durations(t *testing.T) {
-	globalBounds := api.AllDurationBounds().SettingsTokens.TokenExpirationInSeconds
-	clientBounds := api.AllDurationBounds().ClientTokens.TokenExpirationInSeconds
+	globalBounds := durationbounds.All().SettingsTokens.TokenExpirationInSeconds
+	clientBounds := durationbounds.All().ClientTokens.TokenExpirationInSeconds
 	for _, f := range wholeNumberDurationFixtures {
 		t.Run("go/"+f.name, func(t *testing.T) {
 			gotGlobal := duration.ParseAmount(f.raw, duration.UnitSeconds, globalBounds)

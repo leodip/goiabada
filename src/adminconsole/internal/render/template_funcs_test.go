@@ -205,7 +205,7 @@ func TestInstantOf(t *testing.T) {
 // placeholder so a template can place its own escaped markup at the slot. SplitRowDescription came
 // in #1202, bounding row descriptions to three logical lines with a shared whole-text direction for
 // native in-place expansion. DurationBounds, DurationExact, DurationIsZero and DurationUnitLabel
-// came in #1204, exposing the shared per-field duration bounds from core/api, localized exact
+// came in #1204, exposing the shared per-field duration bounds from core/durationbounds, localized exact
 // durations, zero-inheritance checks, and localized fixed-unit fallback labels.
 func TestTemplateFuncMap_IsThisApplicationsFortySeven(t *testing.T) {
 	keys := make([]string, 0, len(templateFuncMap))

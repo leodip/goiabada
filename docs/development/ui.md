@@ -497,7 +497,7 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   naming both units when a target unit cannot represent the value, lets a blank input choose any
   unit, keeps malformed drafts for correction, lets keyboard arrow navigation skip across
   incompatible options (such as days to months past weeks) without moving focus or submitting,
-  formats chosen-unit range feedback from the shared `core/api.AllDurationBounds` bounds, and hands
+  formats chosen-unit range feedback from the shared `core/durationbounds.All` bounds, and hands
   server refusals back cleanly on edit (`static/pages/admin-settings-sessions.js` pairs with those
   controls on Sessions to update the polite mode, inactive-group, and equal-limits hints on mode
   switches, edits, `durationchange`, and `pageshow` without disabling or modifying inputs; #1204

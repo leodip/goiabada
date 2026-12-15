@@ -8,6 +8,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/durationbounds"
 	"github.com/leodip/goiabada/core/i18n"
 )
 
@@ -56,7 +57,7 @@ func HandleSettingsTokensPut(
 		}
 
 		// Preserve existing behavior: each value must fall within its shared bounds, and idle <= max lifetime
-		bounds := api.AllDurationBounds().SettingsTokens
+		bounds := durationbounds.All().SettingsTokens
 		if req.TokenExpirationInSeconds < bounds.TokenExpirationInSeconds.MinSeconds {
 			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsTokensTokenExpirationNotPositive, nil))
 			return

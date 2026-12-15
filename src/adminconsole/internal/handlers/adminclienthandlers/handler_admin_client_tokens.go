@@ -14,6 +14,7 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
+	"github.com/leodip/goiabada/core/durationbounds"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/sessionstore"
 )
@@ -89,7 +90,7 @@ func ClientTokensFrom(c *api.ClientResponse) ClientTokens {
 	}
 }
 
-func clientTokensFieldSpecs(bounds api.TokensDurationBounds) []duration.FieldSpec {
+func clientTokensFieldSpecs(bounds durationbounds.Tokens) []duration.FieldSpec {
 	return []duration.FieldSpec{
 		{
 			Key:        "tokenExpiration",
@@ -238,7 +239,7 @@ func HandleTokensPost(
 		}
 		client := &clientEnvelope.Client
 
-		bounds := api.AllDurationBounds().ClientTokens
+		bounds := durationbounds.All().ClientTokens
 		specs := clientTokensFieldSpecs(bounds)
 		parsedForm := duration.ReadFormBody(
 			r.PostForm,
@@ -408,14 +409,14 @@ func mapClientTokensAPIError(
 	ctx context.Context,
 	err error,
 	form ClientTokens,
-	bounds api.TokensDurationBounds,
+	bounds durationbounds.Tokens,
 	tokenExpSeconds, idleSeconds, maxlifeSeconds, globalMaxSeconds int,
 ) (string, string) {
 	var apiErr *apiclient.APIError
 	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusBadRequest {
 		return "", ""
 	}
-	boundStatus := func(val int, b api.DurationBounds) duration.ParseStatus {
+	boundStatus := func(val int, b durationbounds.Bounds) duration.ParseStatus {
 		if val < b.MinSeconds {
 			return duration.ParseBelowMin
 		}
