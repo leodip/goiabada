@@ -227,19 +227,6 @@ The default is a floor. An authorization request can ask for a stronger level wi
 
 The preference appears on every client's **Settings** tab beside **Default ACR level** (when that field is shown). You can change and save it even while another setting overrides it, and turning off the global remembered-browser switch never rewrites any client's saved preference. Through the Admin API, update `allowRememberedBrowser` on [`PUT /api/v1/admin/clients/{id}`](/reference/api/admin/operations/updateclientsettings/); omitting the field or sending `null` keeps the stored choice.
 
-Below the switch, the saved remembered-browser summary reports what the client's saved configuration allows and lists every blocker that currently stops it from offering to remember a browser:
-
-| Blocker | Where to change it |
-|---|---|
-| Remembered browsers are turned off in global settings | **Admin**, **Settings**, **Remembered browsers** (`/admin/settings/remember-browser`, linked directly when your permissions let you open it) |
-| This client is disabled | **Enabled** on the client's **Settings** tab |
-| **Allow remembering a browser** is off for this client | **Allow remembering a browser** on the client's **Settings** tab |
-| The authorization code flow is off for this client | **Authorization code with PKCE** on the client's **OAuth2 flows** tab |
-| **Default ACR level** is Level 1 (`urn:goiabada:level1`) | **Default ACR level** on the client's **Settings** tab |
-| **Default ACR level** is Level 3 (`urn:goiabada:level2_mandatory`) | **Default ACR level** on the client's **Settings** tab |
-
-A permitted saved status doesn't promise a skip: sign-in conditions—such as HTTPS, an enrolled authenticator and no stricter request parameters—also decide at sign-in.
-
 <Aside type="caution">
 A password plus a copied cookie can skip the one-time code in participating clients, so an enrolled user can get a token without entering a new code. An external API that checks only optional ACR and authentication age will accept it. Turn off **Allow remembering a browser** to prevent this exception for a client, or set **Default ACR level** to Level 3 (`urn:goiabada:level2_mandatory`) to require two-factor authentication.
 </Aside>
@@ -378,7 +365,6 @@ Because nobody has reviewed them, self-registered clients are treated more caref
 - **They're marked.** The list of clients shows a **Self-registered** badge on each one.
 - **Their identifier can't be changed.** It's generated, `dcr_` followed by a UUID.
 - **They start with consent on.** The consent screen shows the name the client gave itself, with a note that it registered itself and hasn't been verified. Give it a display name and turn on **Display name** under **Sign-in and consent pages** to replace both. A public one also starts with [**Remember consent**](#consent-required) off, so its users see the screen on every sign-in.
-- **They start with remembered browsers off.** Registration can't ask to turn on [**Allow remembering a browser**](#remembered-browsers); an administrator can enable it on the client's **Settings** tab after reviewing the client.
 - **A confidential one is held to the method it registered,** as [Client authentication](/reference/endpoints/token/#client-authentication) describes. Its **Authentication** tab says which.
 - **They're never sent an error.** An error response is a redirect to the client, and anyone can point a self-registered client anywhere. So when the user declines or the auth server refuses the request, the user sees a page naming the app and the address it asked for, and the request stops there. `prompt=none` included.
 - **Their back-channel logout URI reaches only public addresses.** Otherwise anyone could register a client that has the auth server send requests into your network, to a cloud metadata service for one. This holds whoever set the URI, and after you've reviewed the client too. For an app on your own network, create the client in the admin console instead. See [Where the auth server connects](/reference/endpoints/back-channel-logout/#where-the-auth-server-connects).

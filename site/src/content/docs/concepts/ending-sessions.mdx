@@ -39,8 +39,6 @@ Each one leaves two entries in the [audit log](/concepts/audit-log/): `terminate
 
 ## Forget a remembered browser
 
-Forgetting a remembered browser removes it as a basis for future one-time code skips and cross-client single sign-on. It leaves live sessions, refresh tokens and consents alone.
-
 <Steps>
 
 1. Open **Account**, **Sessions** (or the user's **Sessions** tab in the admin console) and go to **Remembered browsers**. A client's **Sessions** tab lists live sessions only.
@@ -53,7 +51,7 @@ Forgetting a remembered browser removes it as a basis for future one-time code s
 
 </Steps>
 
-Signing out can leave a browser remembered. When [audit logging](/concepts/audit-log/#remembered-browsers) is enabled, each committed removal records a `remembered_browser_forgotten` event (`forgotten` for one, `forgotten_all` for all).
+When [audit logging](/concepts/audit-log/#remembered-browsers) is enabled, each committed removal records a `remembered_browser_forgotten` event (`forgotten` for one, `forgotten_all` for all).
 
 ## Disconnect a client
 

@@ -78,7 +78,7 @@ On the page that asks for the code, **Use a recovery code instead** takes one in
 
 Recovery codes still work when the authenticator was disabled after 100 wrong codes, and they don't count toward those 100. Signing in with one leaves the authenticator as it is, disabled or not. Removing the authenticator deletes its recovery codes, and the next one comes with new ones. Administrators never see a user's codes.
 
-Under **Account**, **Two-factor authentication**, **Recovery codes** says how many of the ten are unused. To get a new set—including if a user missed the one-time display after setting up an authenticator during sign-in—they enter their password and click **Get new recovery codes** in the admin console: the page shows the ten new codes once, and the old ones stop working at once, used or not. The authenticator and the user's sessions are left as they are. An app can do the same with [`POST /api/v1/account/otp/recovery-codes`](/reference/api/account/operations/createaccountrecoverycodes/).
+Under **Account**, **Two-factor authentication**, **Recovery codes** says how many of the ten are unused. To get a new set, they enter their password and click **Get new recovery codes** in the admin console: the page shows the ten new codes once, and the old ones stop working at once, used or not. The authenticator and the user's sessions are left as they are. An app can do the same with [`POST /api/v1/account/otp/recovery-codes`](/reference/api/account/operations/createaccountrecoverycodes/).
 
 ## Users who are already signed in
 
@@ -104,7 +104,7 @@ A user who saved even one unused recovery code gets back in and replaces the aut
 
 </Steps>
 
-Wrong recovery codes share the 5-wrong-codes-in-15-minutes limit, and once a recovery code is accepted it stays spent even if the user abandons the rest of the flow.
+Once you use a recovery code, it stays spent even if you don't finish signing in.
 
 A user with no unused recovery codes left needs an administrator. The administrator opens **Admin**, **Users**, the user, and their **Authentication** tab, turns off **Enabled** under **Two-factor authentication**, clicks **Save**, and confirms. At level 3, the user sets up a new authenticator at their next sign-in. Changing an administrator's authentication requires `authserver:manage`; if the only user holding `authserver:manage` has no recovery codes left, see [Locked out of the admin console](/troubleshooting/locked-out-of-the-admin-console/#the-last-administrator-cant-sign-in).
 
