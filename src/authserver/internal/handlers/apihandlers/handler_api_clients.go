@@ -131,7 +131,7 @@ func (s *clientSettingsSave) apply(target *record.Client) {
 	target.WebsiteURL = s.websiteURL
 	target.PrivacyPolicyURL = s.privacyPolicyURL
 	target.TermsOfServiceURL = s.termsOfServiceURL
-	target.DisplayName = s.displayName
+	target.DisplayName = resolveUpdatedDescription(target.DisplayName, s.displayName)
 	target.Enabled = s.enabled
 	target.ConsentRequired = s.consentRequired
 	target.ShowLogo = s.showLogo
@@ -1240,16 +1240,24 @@ func HandleClientUpdatePut(
 		}
 
 		description := updateReq.Description
-		displayName := strings.TrimSpace(updateReq.DisplayName)
+		displayName := updateReq.DisplayName
+
+		// Validate display name against the value that will be stored: unchanged values matching
+		// expectedSettings.displayName stay verbatim (including outer whitespace and exact line
+		// endings), while genuine edits are trimmed (#1202 decisions 1 and 10).
+		displayNameToValidate := strings.TrimSpace(displayName)
+		if displayName == expected.DisplayName {
+			displayNameToValidate = displayName
+		}
 
 		// Validate display name length
 		const maxLengthDisplayName = 100
-		if inputvalidation.TextLength(displayName) > maxLengthDisplayName {
+		if inputvalidation.TextLength(displayNameToValidate) > maxLengthDisplayName {
 			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeClientDisplayNameTooLong, map[string]any{"max": maxLengthDisplayName}))
 			return
 		}
 
-		if err := accountvalidation.ValidateNoAngleBrackets(displayName, i18n.ErrCodeDisplayNameAngleBrackets); err != nil {
+		if err := accountvalidation.ValidateNoAngleBrackets(displayNameToValidate, i18n.ErrCodeDisplayNameAngleBrackets); err != nil {
 			writeValidationError(w, r, err)
 			return
 		}

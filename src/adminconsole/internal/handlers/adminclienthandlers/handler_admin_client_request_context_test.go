@@ -334,6 +334,7 @@ func TestAdminClientHandlers_TheMovedCallsCarryTheRequestsContext(t *testing.T) 
 				handlertest.WithForm(url.Values{
 					"clientIdentifier": {"a-client"},
 					"description":      {""},
+					"displayName":      {""},
 					"enabled":          {"on"},
 					"expectedSettings": {encodeClientExpectedFormRaw(t, &api.ClientResponse{ID: 3, ClientIdentifier: "a-client"})},
 				})),
@@ -524,6 +525,7 @@ func TestAdminClientHandlers_TheAllowanceWriteCarriesTheRequestsContext(t *testi
 		handlertest.WithForm(url.Values{
 			"clientIdentifier":            {"a-client"},
 			"description":                 {""},
+			"displayName":                 {""},
 			"administrativeScopesAllowed": {"on"},
 			"expectedSettings":            {encodeClientExpectedFormRaw(t, &api.ClientResponse{ID: 3, ClientIdentifier: "a-client"})},
 		}))

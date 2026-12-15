@@ -153,6 +153,15 @@ func expectedClientSettingsFormFromResponse(c *api.ClientResponse) render.Expect
 	}
 }
 
+// useMultilineDisplayName reports whether Client Settings should draw a three-row textarea for
+// displayName rather than a one-line text input: true only when the stored/expected name or the
+// refused draft contains a CR or LF break, so existing API-set multiline display names survive
+// unrelated saves and refusals without inviting multiline naming on ordinary single-line clients
+// (#1202 decision 10).
+func useMultilineDisplayName(original, draft string) bool {
+	return strings.ContainsAny(original, "\r\n") || strings.ContainsAny(draft, "\r\n")
+}
+
 // brandIDOf is the Brand select's value for a client's brand: the brand's id, or 0 for none.
 func brandIDOf(brandID *int64) int64 {
 	if brandID == nil {
@@ -297,12 +306,13 @@ func HandleSettingsGet(
 		}
 
 		renderSettings(httpHelper, w, r, apiClient, jwtInfo.TokenResponse.AccessToken, map[string]interface{}{
-			"client":            adminClientSettings,
-			"storedClient":      adminClientSettings,
-			"global":            clientEnvelope.GlobalSettings,
-			"callerCan":         clientEnvelope.CallerCan,
-			"expectedSettings":  expectedSettings,
-			"savedSuccessfully": savedSuccessfully,
+			"client":               adminClientSettings,
+			"storedClient":         adminClientSettings,
+			"multilineDisplayName": useMultilineDisplayName(adminClientSettings.DisplayName, adminClientSettings.DisplayName),
+			"global":               clientEnvelope.GlobalSettings,
+			"callerCan":            clientEnvelope.CallerCan,
+			"expectedSettings":     expectedSettings,
+			"savedSuccessfully":    savedSuccessfully,
 		})
 	}
 }
@@ -388,22 +398,24 @@ func HandleSettingsPost(
 				return
 			}
 			renderSettings(httpHelper, w, r, apiClient, accessToken, map[string]interface{}{
-				"client":           current,
-				"storedClient":     current,
-				"global":           env.GlobalSettings,
-				"callerCan":        env.CallerCan,
-				"expectedSettings": freshExpected,
-				"error":            message,
-				"errorField":       "",
+				"client":               current,
+				"storedClient":         current,
+				"multilineDisplayName": useMultilineDisplayName(current.DisplayName, current.DisplayName),
+				"global":               env.GlobalSettings,
+				"callerCan":            env.CallerCan,
+				"expectedSettings":     freshExpected,
+				"error":                message,
+				"errorField":           "",
 			})
 		}
 
 		expectedForm, expectedOK := render.DecodeExpectedClientSettingsForm(r.PostForm["expectedSettings"])
 		descValues := r.PostForm["description"]
-		if !expectedOK || len(descValues) != 1 {
+		displayNameValues := r.PostForm["displayName"]
+		if !expectedOK || len(descValues) != 1 || len(displayNameValues) != 1 {
 			// Refuse missing, repeated, query-only, malformed, or pre-upgrade form baselines
 			// locally without writing, showing current authorized settings for review (#1202
-			// decision 7).
+			// decisions 7 and 10).
 			renderStoredWithError(clientEnvelope, render.StaleSettingsFormMessage(r.Context()))
 			return
 		}
@@ -453,6 +465,8 @@ func HandleSettingsPost(
 
 		rawDescription := descValues[0]
 		resolvedDescription, _ := render.ResolveSubmittedDescription(expectedForm.Description, rawDescription)
+		rawDisplayName := displayNameValues[0]
+		resolvedDisplayName, _ := render.ResolveSubmittedDescription(expectedForm.DisplayName, rawDisplayName)
 
 		originalExpectedSettings, err := render.EncodeExpectedSettings(expectedForm)
 		if err != nil {
@@ -467,7 +481,7 @@ func HandleSettingsPost(
 			WebsiteURL:                  r.PostFormValue("websiteUrl"),
 			PrivacyPolicyURL:            r.PostFormValue("privacyPolicyUrl"),
 			TermsOfServiceURL:           r.PostFormValue("termsOfServiceUrl"),
-			DisplayName:                 r.PostFormValue("displayName"),
+			DisplayName:                 render.NormalizeDescriptionLineEndings(rawDisplayName),
 			Enabled:                     enabled,
 			ConsentRequired:             consentRequired,
 			RememberConsent:             rememberConsent,
@@ -490,13 +504,14 @@ func HandleSettingsPost(
 		// the client as stored, so a second save of the same rename or disable still asks first.
 		renderError := func(message, errorField string) {
 			renderSettings(httpHelper, w, r, apiClient, accessToken, map[string]interface{}{
-				"client":           adminClientSettings,
-				"storedClient":     clientSettingsFrom(clientResp),
-				"global":           clientEnvelope.GlobalSettings,
-				"callerCan":        clientEnvelope.CallerCan,
-				"expectedSettings": originalExpectedSettings,
-				"error":            message,
-				"errorField":       errorField,
+				"client":               adminClientSettings,
+				"storedClient":         clientSettingsFrom(clientResp),
+				"multilineDisplayName": useMultilineDisplayName(expectedForm.DisplayName, adminClientSettings.DisplayName),
+				"global":               clientEnvelope.GlobalSettings,
+				"callerCan":            clientEnvelope.CallerCan,
+				"expectedSettings":     originalExpectedSettings,
+				"error":                message,
+				"errorField":           errorField,
 			})
 		}
 
@@ -509,7 +524,7 @@ func HandleSettingsPost(
 			WebsiteURL:             strings.TrimSpace(adminClientSettings.WebsiteURL),
 			PrivacyPolicyURL:       strings.TrimSpace(adminClientSettings.PrivacyPolicyURL),
 			TermsOfServiceURL:      strings.TrimSpace(adminClientSettings.TermsOfServiceURL),
-			DisplayName:            strings.TrimSpace(adminClientSettings.DisplayName),
+			DisplayName:            resolvedDisplayName,
 			Enabled:                adminClientSettings.Enabled,
 			ConsentRequired:        adminClientSettings.ConsentRequired,
 			RememberConsent:        sentRememberConsent,
@@ -572,13 +587,14 @@ func HandleSettingsPost(
 					return
 				}
 				renderSettings(httpHelper, w, r, apiClient, accessToken, map[string]interface{}{
-					"client":            saved,
-					"storedClient":      saved,
-					"global":            clientEnvelope.GlobalSettings,
-					"callerCan":         clientEnvelope.CallerCan,
-					"expectedSettings":  freshExpected,
-					"savedSuccessfully": true,
-					errorKey:            message,
+					"client":               saved,
+					"storedClient":         saved,
+					"multilineDisplayName": useMultilineDisplayName(saved.DisplayName, saved.DisplayName),
+					"global":               clientEnvelope.GlobalSettings,
+					"callerCan":            clientEnvelope.CallerCan,
+					"expectedSettings":     freshExpected,
+					"savedSuccessfully":    true,
+					errorKey:               message,
 				})
 			}
 		}

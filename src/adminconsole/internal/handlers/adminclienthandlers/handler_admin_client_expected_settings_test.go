@@ -251,6 +251,33 @@ func TestHandleSettingsPost_MalformedOrMissingBaselineRefusesLocallyWithoutWriti
 			query: "description=FromQuery",
 			form: url.Values{
 				"clientIdentifier": {"portal-app"},
+				"displayName":      {"Portal"},
+				"expectedSettings": {validExpected},
+			},
+		},
+		{
+			name: "missing displayName",
+			form: url.Values{
+				"clientIdentifier": {"portal-app"},
+				"description":      {"Edited"},
+				"expectedSettings": {validExpected},
+			},
+		},
+		{
+			name: "repeated displayName",
+			form: url.Values{
+				"clientIdentifier": {"portal-app"},
+				"description":      {"Edited"},
+				"displayName":      {"One", "Two"},
+				"expectedSettings": {validExpected},
+			},
+		},
+		{
+			name:  "query-only displayName",
+			query: "displayName=FromQuery",
+			form: url.Values{
+				"clientIdentifier": {"portal-app"},
+				"description":      {"Edited"},
 				"expectedSettings": {validExpected},
 			},
 		},
@@ -327,6 +354,7 @@ func TestHandleSettingsPost_ConcurrentUpdateReloadsAndDiscardsDraft(t *testing.T
 	assert.Equal(t, encodeClientExpectedFormRaw(t, &fresh), helper.bind["expectedSettings"])
 	renderedClient := helper.bind["client"].(ClientSettings)
 	assert.Equal(t, "Winner Portal", renderedClient.DisplayName)
+	assert.Equal(t, false, helper.bind["multilineDisplayName"], "reloaded single-line display name uses text input")
 	assert.Equal(t, "Winner\nLine", renderedClient.Description)
 	assert.Equal(t, int64(5), renderedClient.BrandID)
 	assert.True(t, renderedClient.AdministrativeScopesAllowed)
@@ -425,6 +453,85 @@ func TestHandleSettingsPost_PartialSuccessRefreshesExpectedSettings(t *testing.T
 	assert.Nil(t, helper.bind["error"], "partial success must not claim the whole save failed")
 	assert.Equal(t, encodeClientExpectedFormRaw(t, &savedMain), helper.bind["expectedSettings"],
 		"partial success must redraw expectedSettings matching the saved main settings")
+	assert.Equal(t, false, helper.bind["multilineDisplayName"])
+}
+
+func TestHandleSettingsPost_ConflictAndPartialSuccessUpdateMultilineDisplayNameControl(t *testing.T) {
+	t.Run("conflict reload switches to textarea when fresh display name is multiline", func(t *testing.T) {
+		initial := sampleConsoleClient()
+		initial.DisplayName = "Single Line"
+		fresh := initial
+		fresh.DisplayName = "Acme\r\nPortal"
+
+		apiStub := &clientSettingsRecoveryFakeAPI{
+			getResponses: []*api.GetClientResponse{
+				{Client: initial, CallerCan: api.ClientCallerCanResponse{Change: true}},
+				{Client: fresh, CallerCan: api.ClientCallerCanResponse{Change: true}},
+			},
+			brands:    []api.LookupBrandResponse{{ID: 1, Name: "Default", IsDefault: true}},
+			updateErr: &apiclient.APIError{StatusCode: http.StatusConflict, Code: "CONCURRENT_UPDATE", Message: "Changed"},
+		}
+		helper := &stubHTTPHelper{}
+
+		form := url.Values{
+			"clientIdentifier": {initial.ClientIdentifier},
+			"description":      {initial.Description},
+			"displayName":      {"Stale Single"},
+			"enabled":          {"on"},
+			"defaultAcrLevel":  {initial.DefaultACRLevel},
+			"expectedSettings": {encodeClientExpectedFormRaw(t, &initial)},
+		}
+		postClientSettingsRecovery(t, apiStub, helper, &clientStepUpStub{}, form, "", manageGrant)
+
+		require.NotNil(t, helper.bind)
+		assert.Equal(t, true, helper.bind["multilineDisplayName"])
+		assert.Equal(t, "Acme\r\nPortal", helper.bind["client"].(ClientSettings).DisplayName)
+	})
+
+	t.Run("partial success reflects saved display name multiline state", func(t *testing.T) {
+		for _, tc := range []struct {
+			name          string
+			savedName     string
+			wantMultiline bool
+		}{
+			{"joined to single line switches to text input", "Acme Portal", false},
+			{"preserved multiline keeps textarea", "Acme\r\nPortal", true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				initial := sampleConsoleClient()
+				initial.DisplayName = "Acme\r\nPortal"
+				savedMain := initial
+				savedMain.DisplayName = tc.savedName
+
+				apiStub := &clientSettingsRecoveryFakeAPI{
+					getResponses: []*api.GetClientResponse{{
+						Client:    initial,
+						CallerCan: api.ClientCallerCanResponse{Change: true},
+					}},
+					updateResp: &savedMain,
+					brandErr:   &apiclient.APIError{StatusCode: http.StatusBadRequest, Code: "handler.client_brand.not_found", Message: "Brand not found."},
+					brands:     []api.LookupBrandResponse{{ID: 1, Name: "Default", IsDefault: true}, {ID: 9, Name: "Deleted"}},
+				}
+				helper := &stubHTTPHelper{}
+
+				form := url.Values{
+					"clientIdentifier": {initial.ClientIdentifier},
+					"description":      {initial.Description},
+					"displayName":      {tc.savedName},
+					"enabled":          {"on"},
+					"defaultAcrLevel":  {initial.DefaultACRLevel},
+					"brandId":          {"9"},
+					"expectedSettings": {encodeClientExpectedFormRaw(t, &initial)},
+				}
+				postClientSettingsRecovery(t, apiStub, helper, &clientStepUpStub{}, form, "", manageGrant)
+
+				require.NotNil(t, helper.bind)
+				assert.Equal(t, true, helper.bind["savedSuccessfully"])
+				assert.Equal(t, tc.wantMultiline, helper.bind["multilineDisplayName"])
+				assert.Equal(t, tc.savedName, helper.bind["client"].(ClientSettings).DisplayName)
+			})
+		}
+	})
 }
 
 func TestHandleSettingsPost_ValidationFailureRetainsOriginalBaselineAndReloadFailuresHonorStatus(t *testing.T) {
@@ -474,6 +581,7 @@ func TestHandleSettingsPost_ValidationFailureRetainsOriginalBaselineAndReloadFai
 		form := url.Values{
 			"clientIdentifier": {initial.ClientIdentifier},
 			"description":      {"Draft"},
+			"displayName":      {initial.DisplayName},
 			"enabled":          {"on"},
 			"defaultAcrLevel":  {initial.DefaultACRLevel},
 			"expectedSettings": {encodeClientExpectedFormRaw(t, &initial)},

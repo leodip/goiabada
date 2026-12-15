@@ -312,6 +312,9 @@ func postClientSettings(t *testing.T, apiClient *settingsTabAPI, form url.Values
 		if _, hasDesc := cloned["description"]; !hasDesc {
 			cloned.Set("description", c.Description)
 		}
+		if _, hasName := cloned["displayName"]; !hasName {
+			cloned.Set("displayName", c.DisplayName)
+		}
 	}
 	req := handlertest.Request(http.MethodPost, "/admin/clients/7/settings",
 		withFullAdminJWT(), handlertest.WithPathValue("clientId", "7"),
@@ -1153,5 +1156,168 @@ func TestRender_AdminClientSettings_ExpectedSettingsHiddenInputAndConflictRecove
 		assert.NotContains(t, out, "Unauthorized draft")
 		assert.NotContains(t, out, `id="formClientSettings"`)
 		assert.NotContains(t, out, `name="expectedSettings"`)
+	})
+}
+
+func TestRender_AdminClientSettings_MultilineDisplayName(t *testing.T) {
+	renderer := render.New(web.TemplateFS(), web.StaticFS())
+	store := newRenderSessionStore(t)
+
+	t.Run("GET uses text input for empty and single-line names and three-row textarea for names with CR or LF", func(t *testing.T) {
+		for _, tc := range []struct {
+			name          string
+			storedName    string
+			wantMultiline bool
+		}{
+			{"empty", "", false},
+			{"single line", "Portal app", false},
+			{"internal LF", "Line 1\nLine 2", true},
+			{"internal CRLF", "Line 1\r\nLine 2", true},
+			{"internal lone CR", "Line 1\rLine 2", true},
+			{"leading blank line", "\nLine 1\r\nLine 2\rLine 3", true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				apiClient := &settingsTabAPI{
+					stored: &api.ClientResponse{ID: 7, ClientIdentifier: "portal", DisplayName: tc.storedName, Enabled: true},
+				}
+				out := servePage(t,
+					adminclienthandlers.HandleSettingsGet(renderer, store, apiClient),
+					http.MethodGet, "/admin/clients/7/settings",
+					handlertest.WithPathValue("clientId", "7"),
+				)
+				assert.Contains(t, out, `<label class="field-label" for="displayName">`)
+				assert.Contains(t, out, `id="displayNameHint"`)
+				assert.Equal(t, 1, strings.Count(out, `id="displayName"`))
+				if tc.wantMultiline {
+					assert.Regexp(t, `<textarea class="control" id="displayName" name="displayName" rows="3"[^>]* aria-describedby="displayNameHint">\n`+regexp.QuoteMeta(tc.storedName)+`</textarea>`, out)
+					assert.NotRegexp(t, `<input [^>]*id="displayName"`, out)
+				} else {
+					assert.Regexp(t, `<input class="control" id="displayName" type="text" name="displayName" value="`+regexp.QuoteMeta(tc.storedName)+`"[^>]* aria-describedby="displayNameHint">`, out)
+					assert.NotRegexp(t, `<textarea [^>]*id="displayName"`, out)
+				}
+
+				inputRe := regexp.MustCompile(`<input type="hidden" name="expectedSettings" value="([^"]+)">`)
+				m := inputRe.FindStringSubmatch(out)
+				require.Len(t, m, 2)
+				decoded, ok := render.DecodeExpectedClientSettingsForm([]string{m[1]})
+				require.True(t, ok)
+				assert.Equal(t, tc.storedName, decoded.DisplayName)
+			})
+		}
+	})
+
+	t.Run("refused edits keep textarea for multiline stored names or multiline drafts and text input for ordinary refusals", func(t *testing.T) {
+		overLimitCRLF := strings.Repeat("a", 99) + "\r\nb"
+		overLimitLF := strings.Repeat("a", 99) + "\nb"
+
+		t.Run("over-limit multiline display name", func(t *testing.T) {
+			apiClient := &settingsTabAPI{
+				stored:  &api.ClientResponse{ID: 7, ClientIdentifier: "portal", DisplayName: "Acme\nPortal", Enabled: true},
+				code:    i18n.ErrCodeClientDisplayNameTooLong,
+				refusal: "O nome de exibição não pode exceder o limite de 100 caracteres.",
+			}
+			out := postClientSettings(t, apiClient, url.Values{
+				"clientIdentifier": {"portal"},
+				"displayName":      {overLimitCRLF},
+			})
+			require.NotNil(t, apiClient.gotReq)
+			assert.Equal(t, overLimitLF, apiClient.gotReq.DisplayName)
+			assert.Regexp(t, `<textarea class="control" id="displayName" name="displayName" rows="3"[^>]* aria-describedby="displayName-error displayNameHint" aria-invalid="true" autofocus>\n`+regexp.QuoteMeta(overLimitLF)+`</textarea>\s*<p class="field-error" id="displayName-error">O nome de exibição não pode exceder o limite de 100 caracteres\.</p>\s*<p class="field-hint" id="displayNameHint">`, out)
+			assert.NotRegexp(t, `<input [^>]*id="displayName"`, out)
+		})
+
+		t.Run("angle brackets draft with leading blank line escapes markup and keeps textarea", func(t *testing.T) {
+			apiClient := &settingsTabAPI{
+				stored:  &api.ClientResponse{ID: 7, ClientIdentifier: "portal", DisplayName: "Acme\r\nPortal", Enabled: true},
+				code:    i18n.ErrCodeDisplayNameAngleBrackets,
+				refusal: "O nome de exibição não pode conter < ou >.",
+			}
+			out := postClientSettings(t, apiClient, url.Values{
+				"clientIdentifier": {"portal"},
+				"displayName":      {"\r\n  <b>Joined</b>  "},
+			})
+			require.NotNil(t, apiClient.gotReq)
+			assert.Equal(t, "<b>Joined</b>", apiClient.gotReq.DisplayName)
+			assert.Regexp(t, `<textarea class="control" id="displayName" name="displayName" rows="3"[^>]* aria-describedby="displayName-error displayNameHint" aria-invalid="true" autofocus>\n\n  &lt;b&gt;Joined&lt;/b&gt;  </textarea>\s*<p class="field-error" id="displayName-error">O nome de exibição não pode conter &lt; ou &gt;\.</p>\s*<p class="field-hint" id="displayNameHint">`, out)
+			assert.NotRegexp(t, `<input [^>]*id="displayName"`, out)
+		})
+
+		t.Run("multiline stored name joined to one line or cleared during unrelated refusal keeps textarea", func(t *testing.T) {
+			for _, tc := range []struct {
+				name  string
+				draft string
+			}{
+				{"joined to one line", "Acme Portal"},
+				{"cleared", ""},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					apiClient := &settingsTabAPI{
+						stored:  &api.ClientResponse{ID: 7, ClientIdentifier: "portal", DisplayName: "Acme\r\nPortal", Enabled: true},
+						code:    i18n.ErrCodeClientWebsiteURLSchemeInvalid,
+						refusal: "URL inválida.",
+					}
+					out := postClientSettings(t, apiClient, url.Values{
+						"clientIdentifier": {"portal"},
+						"displayName":      {tc.draft},
+						"websiteUrl":       {"ftp://bad.example"},
+					})
+					assert.Regexp(t, `<textarea class="control" id="displayName" name="displayName" rows="3"[^>]* aria-describedby="displayNameHint">\n`+regexp.QuoteMeta(tc.draft)+`</textarea>`, out)
+					assert.NotRegexp(t, `<input [^>]*id="displayName"`, out)
+				})
+			}
+		})
+
+		t.Run("ordinary single-line refusal stays text input", func(t *testing.T) {
+			apiClient := &settingsTabAPI{
+				stored:  &api.ClientResponse{ID: 7, ClientIdentifier: "portal", DisplayName: "Portal", Enabled: true},
+				code:    i18n.ErrCodeDisplayNameAngleBrackets,
+				refusal: "O nome de exibição não pode conter < ou >.",
+			}
+			out := postClientSettings(t, apiClient, url.Values{
+				"clientIdentifier": {"portal"},
+				"displayName":      {"<b>bad</b>"},
+			})
+			assert.Regexp(t, `<input class="control" id="displayName" type="text" name="displayName" value="&lt;b&gt;bad&lt;/b&gt;"[^>]* aria-describedby="displayName-error displayNameHint" aria-invalid="true" autofocus>`, out)
+			assert.NotRegexp(t, `<textarea [^>]*id="displayName"`, out)
+		})
+
+		t.Run("single-line stored name with crafted multiline draft never puts breaks into text input", func(t *testing.T) {
+			apiClient := &settingsTabAPI{
+				stored:  &api.ClientResponse{ID: 7, ClientIdentifier: "portal", DisplayName: "Portal", Enabled: true},
+				code:    i18n.ErrCodeDisplayNameAngleBrackets,
+				refusal: "O nome de exibição não pode conter < ou >.",
+			}
+			out := postClientSettings(t, apiClient, url.Values{
+				"clientIdentifier": {"portal"},
+				"displayName":      {"Line 1\r\n<b>Line 2</b>"},
+			})
+			assert.Regexp(t, `<textarea class="control" id="displayName" name="displayName" rows="3"[^>]* aria-describedby="displayName-error displayNameHint" aria-invalid="true" autofocus>\nLine 1\n&lt;b&gt;Line 2&lt;/b&gt;</textarea>`, out)
+			assert.NotRegexp(t, `<input [^>]*id="displayName"`, out)
+		})
+	})
+
+	t.Run("read-only settings, account applications and New Client keep compact or single-line presentation", func(t *testing.T) {
+		readOnly := renderClientSettingsWithScope(t, adminclienthandlers.ClientSettings{
+			ClientID:         7,
+			ClientIdentifier: "portal",
+			DisplayName:      "Acme\r\nPortal",
+			Enabled:          true,
+		}, nil, "openid authserver:read-clients")
+		assert.Contains(t, readOnly, "<dd><bdi>Acme\r\nPortal</bdi></dd>")
+		assert.NotContains(t, readOnly, "whitespace-pre-line")
+
+		newClient := renderPageWithScope(t, sharedRenderer, "/admin/clients/new", "/layouts/menu_layout.html", "/admin_clients_new.html",
+			map[string]interface{}{"authorizationCodeEnabled": true}, nil, "openid authserver:manage", "pt-BR",
+			&api.PublicSettingsResponse{AppName: "Test"})
+		assert.Regexp(t, `<input class="control" id="displayName" type="text" name="displayName"`, newClient)
+		assert.NotRegexp(t, `<textarea [^>]*id="displayName"`, newClient)
+
+		apps := renderMenuPage(t, "/account_applications.html", map[string]interface{}{
+			"clients": []render.ConnectedClientInfo{
+				{ClientID: 7, Client: "portal", ClientName: "Acme\r\nPortal", GrantScope: "openid"},
+			},
+		})
+		assert.Contains(t, apps, "<span class=\"font-semibold\"><bdi>Acme\r\nPortal</bdi></span>")
+		assert.NotContains(t, apps, "whitespace-pre-line")
 	})
 }

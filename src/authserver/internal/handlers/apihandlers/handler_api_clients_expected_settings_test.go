@@ -584,5 +584,170 @@ func TestHandleClientUpdatePut_EmptyAndFalseExpectedValuesAccepted(t *testing.T)
 	require.Equal(t, http.StatusOK, rr.Code, "body=%s", rr.Body.String())
 }
 
+func TestHandleClientUpdatePut_MultilineDisplayNamePreservationAndEdits(t *testing.T) {
+	hundredLF := strings.Repeat("a", 98) + "\nb"
+	hundredOneCRLF := strings.Repeat("a", 98) + "\r\nb"
+	require.Equal(t, 100, inputvalidation.TextLength(hundredLF))
+	require.Equal(t, 101, inputvalidation.TextLength(hundredOneCRLF))
+
+	t.Run("unchanged display name matching expectedSettings is preserved verbatim including outer whitespace and mixed endings", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			stored string
+		}{
+			{"mixed endings with outer blank lines and spaces", "\n  Acme\r\nPortal\rApp  \n"},
+			{"100 UTF-16 unit LF value", hundredLF},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				stored := sampleStoredClient()
+				stored.DisplayName = tc.stored
+
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+				tx := &sql.Tx{}
+				var written *record.Client
+				database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(stored, nil).Once()
+				datamocks.ExpectRunInTransaction(database, tx)
+				expectAdministratorsLock(database, tx)
+				database.On("AcquireClientRow", mock.Anything, tx, int64(7)).Return(nil).Once()
+				database.On("GetClientByID", mock.Anything, tx, int64(7)).Return(stored, nil).Once()
+				database.On("SetClientIdentifier", mock.Anything, tx, int64(7), stored.ClientIdentifier).Return(false, nil).Once()
+				database.On("UpdateClient", mock.Anything, tx, mock.Anything).Run(func(args mock.Arguments) {
+					c := args.Get(2).(*record.Client)
+					cp := *c
+					written = &cp
+				}).Return(nil).Once()
+				auditLogger.On("Log", mock.Anything, audit.EventUpdatedClientSettings, mock.Anything).Return().Once()
+				database.On("ClientLoadRedirectURIs", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
+				database.On("ClientLoadPostLogoutRedirectURIs", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
+				database.On("ClientLoadWebOrigins", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
+
+				reqMap := map[string]any{
+					"clientIdentifier":       stored.ClientIdentifier,
+					"description":            "Edited description",
+					"websiteUrl":             stored.WebsiteURL,
+					"privacyPolicyUrl":       stored.PrivacyPolicyURL,
+					"termsOfServiceUrl":      stored.TermsOfServiceURL,
+					"displayName":            tc.stored,
+					"enabled":                stored.Enabled,
+					"consentRequired":        stored.ConsentRequired,
+					"showLogo":               stored.ShowLogo,
+					"showDisplayName":        stored.ShowDisplayName,
+					"showDescription":        stored.ShowDescription,
+					"showWebsiteUrl":         stored.ShowWebsiteURL,
+					"defaultAcrLevel":        string(stored.DefaultACRLevel),
+					"allowRememberedBrowser": stored.AllowRememberedBrowser,
+					"expectedSettings":       validClientExpectedMap(stored),
+				}
+				bodyBytes, err := json.Marshal(reqMap)
+				require.NoError(t, err)
+
+				rr := httptest.NewRecorder()
+				HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, putClientRawRequest(string(bodyBytes), "authserver:manage"))
+
+				require.Equal(t, http.StatusOK, rr.Code, "body=%s", rr.Body.String())
+				require.NotNil(t, written)
+				assert.Equal(t, tc.stored, written.DisplayName)
+				assert.Equal(t, "Edited description", written.Description)
+			})
+		}
+	})
+
+	t.Run("genuine display name edits trim outer whitespace and accept joins, clears, and 100-unit LF", func(t *testing.T) {
+		for _, tc := range []struct {
+			name      string
+			stored    string
+			submitted string
+			want      string
+		}{
+			{"multiline edit trims outer whitespace", "Acme\r\nPortal", "  First\nSecond  ", "First\nSecond"},
+			{"explicit join", "Acme\r\nPortal", "Acme Portal", "Acme Portal"},
+			{"explicit clear", "Acme\r\nPortal", "", ""},
+			{"100-unit LF edit", "Acme\r\nPortal", hundredLF, hundredLF},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				stored := sampleStoredClient()
+				stored.DisplayName = tc.stored
+
+				database := datamocks.NewDatabase(t)
+				auditLogger := handlersmocks.NewAuditLogger(t)
+				tx := &sql.Tx{}
+				var written *record.Client
+				database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(stored, nil).Once()
+				datamocks.ExpectRunInTransaction(database, tx)
+				expectAdministratorsLock(database, tx)
+				database.On("AcquireClientRow", mock.Anything, tx, int64(7)).Return(nil).Once()
+				database.On("GetClientByID", mock.Anything, tx, int64(7)).Return(stored, nil).Once()
+				database.On("SetClientIdentifier", mock.Anything, tx, int64(7), stored.ClientIdentifier).Return(false, nil).Once()
+				database.On("UpdateClient", mock.Anything, tx, mock.Anything).Run(func(args mock.Arguments) {
+					c := args.Get(2).(*record.Client)
+					cp := *c
+					written = &cp
+				}).Return(nil).Once()
+				auditLogger.On("Log", mock.Anything, audit.EventUpdatedClientSettings, mock.Anything).Return().Once()
+				database.On("ClientLoadRedirectURIs", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
+				database.On("ClientLoadPostLogoutRedirectURIs", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
+				database.On("ClientLoadWebOrigins", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
+
+				reqMap := map[string]any{
+					"clientIdentifier":       stored.ClientIdentifier,
+					"description":            stored.Description,
+					"websiteUrl":             stored.WebsiteURL,
+					"privacyPolicyUrl":       stored.PrivacyPolicyURL,
+					"termsOfServiceUrl":      stored.TermsOfServiceURL,
+					"displayName":            tc.submitted,
+					"enabled":                stored.Enabled,
+					"consentRequired":        stored.ConsentRequired,
+					"showLogo":               stored.ShowLogo,
+					"showDisplayName":        stored.ShowDisplayName,
+					"showDescription":        stored.ShowDescription,
+					"showWebsiteUrl":         stored.ShowWebsiteURL,
+					"defaultAcrLevel":        string(stored.DefaultACRLevel),
+					"allowRememberedBrowser": stored.AllowRememberedBrowser,
+					"expectedSettings":       validClientExpectedMap(stored),
+				}
+				bodyBytes, err := json.Marshal(reqMap)
+				require.NoError(t, err)
+
+				rr := httptest.NewRecorder()
+				HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, putClientRawRequest(string(bodyBytes), "authserver:manage"))
+
+				require.Equal(t, http.StatusOK, rr.Code, "body=%s", rr.Body.String())
+				require.NotNil(t, written)
+				assert.Equal(t, tc.want, written.DisplayName)
+			})
+		}
+	})
+
+	t.Run("over-limit multiline display name is refused without writing", func(t *testing.T) {
+		stored := sampleStoredClient()
+		stored.DisplayName = "Acme\r\nPortal"
+
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(stored, nil).Once()
+
+		reqMap := map[string]any{
+			"clientIdentifier":       stored.ClientIdentifier,
+			"description":            stored.Description,
+			"displayName":            hundredOneCRLF,
+			"enabled":                stored.Enabled,
+			"defaultAcrLevel":        string(stored.DefaultACRLevel),
+			"allowRememberedBrowser": stored.AllowRememberedBrowser,
+			"expectedSettings":       validClientExpectedMap(stored),
+		}
+		bodyBytes, err := json.Marshal(reqMap)
+		require.NoError(t, err)
+
+		rr := httptest.NewRecorder()
+		HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, putClientRawRequest(string(bodyBytes), "authserver:manage"))
+
+		require.Equal(t, http.StatusBadRequest, rr.Code, "body=%s", rr.Body.String())
+		code, _, _ := decodeClientErrorEnvelope(t, rr)
+		assert.Equal(t, "handler.client.display_name_too_long", code)
+		assertNotAttemptedOnClientDatabase(t, database, "UpdateClient")
+	})
+}
+
 // Keep unused context import check clean when extending tests.
 var _ = context.Background

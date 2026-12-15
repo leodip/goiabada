@@ -335,3 +335,24 @@ func TestRender_ALogosAltIsolatesTheAppsName(t *testing.T) {
 		})
 	}
 }
+
+// A client's display name keeps compact presentation on sign-in and consent screens even when
+// stored with line breaks through the API (#1202 decision 10).
+func TestRender_ClientDisplayNameKeepsCompactPresentationOnSignInAndConsent(t *testing.T) {
+	en := func(ctx context.Context) context.Context { return i18n.WithLocale(ctx, true, "en") }
+
+	signIn := drawValuesPage(t, en, "Acme Portal", "/layouts/auth_layout.html", "/auth_pwd.html", map[string]interface{}{
+		"layoutShowClientSection": true,
+		"layoutClientName":        "Acme\r\nPortal",
+		"email":                   accountAddress,
+	}, nil)
+	assert.Contains(t, signIn, "<p class=\"auth-client-name\"><bdi>Acme\r\nPortal</bdi></p>")
+	assert.NotContains(t, signIn, "whitespace-pre-line")
+
+	consent := drawValuesPage(t, en, "Acme Portal", "/layouts/auth_layout.html", "/consent.html", map[string]interface{}{
+		"showClientSection": true,
+		"clientName":        "Acme\r\nPortal",
+	}, nil)
+	assert.Contains(t, consent, "<p class=\"auth-client-name\"><bdi>Acme\r\nPortal</bdi></p>")
+	assert.NotContains(t, consent, "whitespace-pre-line")
+}

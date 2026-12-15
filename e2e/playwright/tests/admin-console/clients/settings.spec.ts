@@ -32,6 +32,7 @@ test("description, website and display name are saved and shown again", async ({
   const description = page.locator('textarea[name="description"]');
   await description.fill("Made by the e2e suite");
   await page.locator('input[name="websiteUrl"]').fill("https://example.com/app");
+  await expect(page.locator('textarea[name="displayName"]')).toHaveCount(0);
   await page.locator('input[name="displayName"]').fill("E2E app");
   // Pressing Enter in a one-line field still submits the form.
   await page.locator('input[name="displayName"]').press("Enter");
@@ -608,5 +609,149 @@ test("loss of edit permission while Client Settings is open refuses save and sho
     await expect(editor.page.getByText("Unauthorized edit")).toHaveCount(0);
   } finally {
     await editor.context.close();
+  }
+});
+
+test("API-set multiline display name survives description-only saves, keeps refused drafts, enforces 100 units, and supports join and clear", async ({
+  page,
+  request,
+  clients,
+}) => {
+  const caller = await clients.create({ authorizationCode: false, clientCredentials: true });
+  await grantClientPermission(page, caller.id, "authserver", "manage");
+  const tokenResp = await clientCredentialsToken(
+    request,
+    caller.identifier,
+    await readClientSecret(page, caller.id),
+    "authserver:manage",
+  );
+  expect(tokenResp.status).toBe(200);
+  const authHeaders = { Authorization: `Bearer ${String(tokenResp.body.access_token)}` };
+
+  const createdClientIds: number[] = [];
+  const createClientViaAPI = async (payload: {
+    clientIdentifier: string;
+    description: string;
+    displayName: string;
+    authorizationCodeEnabled: boolean;
+  }): Promise<number> => {
+    const resp = await request.post(`${env.authUrl}/api/v1/admin/clients`, {
+      headers: authHeaders,
+      data: payload,
+      failOnStatusCode: false,
+    });
+    expect(resp.status(), await resp.text()).toBe(201);
+    const body = await resp.json();
+    createdClientIds.push(body.client.id);
+    return body.client.id as number;
+  };
+  const readClientViaAPI = async (id: number) => {
+    const resp = await request.get(`${env.authUrl}/api/v1/admin/clients/${id}`, {
+      headers: authHeaders,
+      failOnStatusCode: false,
+    });
+    expect(resp.status(), await resp.text()).toBe(200);
+    return (await resp.json()).client as {
+      id: number;
+      description: string;
+      displayName: string;
+    };
+  };
+
+  try {
+    const mixedName = "Acme\r\nPortal\rApp";
+    const clientId = await createClientViaAPI({
+      clientIdentifier: uniqueIdentifier("dn"),
+      description: "Initial description",
+      displayName: mixedName,
+      authorizationCodeEnabled: true,
+    });
+
+    await page.goto(clientUrl(clientId, "settings"));
+    const displayNameArea = page.locator('textarea[name="displayName"]');
+    await expect(displayNameArea).toHaveValue("Acme\nPortal\nApp");
+    await expect(page.locator('input[name="displayName"]')).toHaveCount(0);
+
+    // Description-only save preserves the exact mixed-ending display name verbatim.
+    await page.locator('textarea[name="description"]').fill("Updated description");
+    await saveAndExpectSaved(page, saved);
+    const afterDescOnly = await readClientViaAPI(clientId);
+    expect(afterDescOnly.displayName).toBe(mixedName);
+    expect(afterDescOnly.description).toBe("Updated description");
+
+    // Over-limit refused edit keeps the textarea and untrimmed draft.
+    const overLimit = `${"a".repeat(99)}\nb`;
+    await displayNameArea.fill(overLimit);
+    await page.locator("#btnSave").click();
+    await expectFieldRefusal(page, "displayName", /cannot exceed a maximum length of 100/);
+    await expect(displayNameArea).toHaveValue(overLimit);
+    await expect(page.locator('input[name="displayName"]')).toHaveCount(0);
+
+    // Angle-bracket refusal with leading blank line keeps the untrimmed draft in the textarea.
+    await displayNameArea.fill("\n  <b>Bad name</b>  ");
+    await page.locator("#btnSave").click();
+    await expectFieldRefusal(page, "displayName", /cannot contain the characters < or >/);
+    await expect(displayNameArea).toHaveValue("\n  <b>Bad name</b>  ");
+    await expect(page.locator('input[name="displayName"]')).toHaveCount(0);
+
+    // Reducing to one line during an unrelated refusal still keeps the textarea.
+    await displayNameArea.fill("Acme Portal App");
+    await page.locator('input[name="websiteUrl"]').fill("ftp://bad.example");
+    await page.locator("#btnSave").click();
+    await expectFieldRefusal(page, "websiteUrl", "Website URL must use http or https scheme.");
+    await expect(displayNameArea).toHaveValue("Acme Portal App");
+    await expect(page.locator('input[name="displayName"]')).toHaveCount(0);
+
+    // 100 UTF-16 unit LF edit (101 units as browser CRLF) saves as 100-unit LF and survives another save.
+    const hundredLF = `${"a".repeat(98)}\nb`;
+    await page.locator('input[name="websiteUrl"]').fill("");
+    await displayNameArea.fill(hundredLF);
+    await saveAndExpectSaved(page, saved);
+    const after100 = await readClientViaAPI(clientId);
+    expect(after100.displayName).toBe(hundredLF);
+
+    await page.locator('textarea[name="description"]').fill("After 100-unit check");
+    await saveAndExpectSaved(page, saved);
+    const after100Unrelated = await readClientViaAPI(clientId);
+    expect(after100Unrelated.displayName).toBe(hundredLF);
+
+    // Explicit join saves single-line name and switches the control back to a one-line text input.
+    await displayNameArea.fill("Acme Portal App");
+    await saveAndExpectSaved(page, saved);
+    const afterJoin = await readClientViaAPI(clientId);
+    expect(afterJoin.displayName).toBe("Acme Portal App");
+    const displayNameInput = page.locator('input[type="text"][name="displayName"]');
+    await expect(displayNameInput).toHaveValue("Acme Portal App");
+    await expect(page.locator('textarea[name="displayName"]')).toHaveCount(0);
+
+    // Pressing Enter in the restored one-line displayName input submits the form.
+    await displayNameInput.fill("Acme Portal Enter");
+    await displayNameInput.press("Enter");
+    await expect(page.getByText(saved)).toBeVisible();
+    const afterEnter = await readClientViaAPI(clientId);
+    expect(afterEnter.displayName).toBe("Acme Portal Enter");
+
+    // Explicit clear of a multiline display name stores empty string and returns to a text input.
+    const clearClientId = await createClientViaAPI({
+      clientIdentifier: uniqueIdentifier("dc"),
+      description: "Clear test",
+      displayName: "Line 1\r\nLine 2",
+      authorizationCodeEnabled: true,
+    });
+    await page.goto(clientUrl(clearClientId, "settings"));
+    await expect(page.locator('textarea[name="displayName"]')).toHaveValue("Line 1\nLine 2");
+    await page.locator('textarea[name="displayName"]').fill("");
+    await saveAndExpectSaved(page, saved);
+    const afterClear = await readClientViaAPI(clearClientId);
+    expect(afterClear.displayName).toBe("");
+    await expect(page.locator('input[type="text"][name="displayName"]')).toHaveValue("");
+    await expect(page.locator('textarea[name="displayName"]')).toHaveCount(0);
+  } finally {
+    for (const id of createdClientIds) {
+      await request.delete(`${env.authUrl}/api/v1/admin/clients/${id}`, {
+        headers: authHeaders,
+        failOnStatusCode: false,
+      });
+    }
   }
 });

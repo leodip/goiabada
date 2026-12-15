@@ -1151,3 +1151,99 @@ func TestAPIClientUpdatePut_MissingExpectedSettingsAndConcurrentConflictFlow(t *
 	assert.Equal(t, "Sales\r\nSupport", finalStored.Description)
 	assert.True(t, finalStored.ConsentRequired)
 }
+
+func TestAPIClientUpdatePut_PreservesUnchangedMultilineDisplayNameAndAppliesEdits(t *testing.T) {
+	accessToken, _ := createAdminClientWithToken(t)
+
+	client := createTestClientUnique(t, true)
+	defer func() { _ = database.DeleteClient(context.Background(), nil, client.ID) }()
+
+	client.DisplayName = "\n  Acme\r\nPortal\rApp  \n"
+	client.Description = "Initial description"
+	require.NoError(t, database.UpdateClient(context.Background(), nil, client))
+
+	clientURL := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(client.ID, 10)
+	readBaseline := func() *api.ExpectedClientSettings {
+		resp := makeAPIRequest(t, http.MethodGet, clientURL, accessToken, nil)
+		defer func() { _ = resp.Body.Close() }()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		var env api.GetClientResponse
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&env))
+		return &api.ExpectedClientSettings{
+			ClientIdentifier:         env.Client.ClientIdentifier,
+			Description:              env.Client.Description,
+			WebsiteURL:               env.Client.WebsiteURL,
+			PrivacyPolicyURL:         env.Client.PrivacyPolicyURL,
+			TermsOfServiceURL:        env.Client.TermsOfServiceURL,
+			DisplayName:              env.Client.DisplayName,
+			Enabled:                  env.Client.Enabled,
+			ConsentRequired:          env.Client.ConsentRequired,
+			RememberConsent:          env.Client.RememberConsent,
+			ShowLogo:                 env.Client.ShowLogo,
+			ShowDisplayName:          env.Client.ShowDisplayName,
+			ShowDescription:          env.Client.ShowDescription,
+			ShowWebsiteURL:           env.Client.ShowWebsiteURL,
+			DefaultACRLevel:          env.Client.DefaultACRLevel,
+			AllowRememberedBrowser:   env.Client.AllowRememberedBrowser,
+			IsPublic:                 env.Client.IsPublic,
+			AuthorizationCodeEnabled: env.Client.AuthorizationCodeEnabled,
+		}
+	}
+
+	// 1. Unchanged multiline display name with mixed endings and outer blank lines survives a description-only save verbatim.
+	baseline := readBaseline()
+	require.Equal(t, "\n  Acme\r\nPortal\rApp  \n", baseline.DisplayName)
+	resp := makeAPIRequest(t, http.MethodPut, clientURL, accessToken, api.UpdateClientSettingsRequest{
+		ClientIdentifier:  baseline.ClientIdentifier,
+		Description:       "Updated description",
+		WebsiteURL:        baseline.WebsiteURL,
+		PrivacyPolicyURL:  baseline.PrivacyPolicyURL,
+		TermsOfServiceURL: baseline.TermsOfServiceURL,
+		DisplayName:       baseline.DisplayName,
+		Enabled:           baseline.Enabled,
+		ConsentRequired:   baseline.ConsentRequired,
+		ShowLogo:          baseline.ShowLogo,
+		ShowDisplayName:   baseline.ShowDisplayName,
+		ShowDescription:   baseline.ShowDescription,
+		ShowWebsiteURL:    baseline.ShowWebsiteURL,
+		DefaultACRLevel:   baseline.DefaultACRLevel,
+		ExpectedSettings:  baseline,
+	})
+	defer func() { _ = resp.Body.Close() }()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	stored, err := database.GetClientByID(context.Background(), nil, client.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "\n  Acme\r\nPortal\rApp  \n", stored.DisplayName)
+	assert.Equal(t, "Updated description", stored.Description)
+
+	// 2. Explicit join and explicit clear trim/persist as deliberate edits.
+	baseline = readBaseline()
+	joinResp := makeAPIRequest(t, http.MethodPut, clientURL, accessToken, api.UpdateClientSettingsRequest{
+		ClientIdentifier: baseline.ClientIdentifier,
+		Description:      baseline.Description,
+		DisplayName:      "  Acme Portal App  ",
+		Enabled:          baseline.Enabled,
+		DefaultACRLevel:  baseline.DefaultACRLevel,
+		ExpectedSettings: baseline,
+	})
+	defer func() { _ = joinResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, joinResp.StatusCode)
+	stored, err = database.GetClientByID(context.Background(), nil, client.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "Acme Portal App", stored.DisplayName)
+
+	baseline = readBaseline()
+	clearResp := makeAPIRequest(t, http.MethodPut, clientURL, accessToken, api.UpdateClientSettingsRequest{
+		ClientIdentifier: baseline.ClientIdentifier,
+		Description:      baseline.Description,
+		DisplayName:      "",
+		Enabled:          baseline.Enabled,
+		DefaultACRLevel:  baseline.DefaultACRLevel,
+		ExpectedSettings: baseline,
+	})
+	defer func() { _ = clearResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, clearResp.StatusCode)
+	stored, err = database.GetClientByID(context.Background(), nil, client.ID)
+	require.NoError(t, err)
+	assert.Empty(t, stored.DisplayName)
+}

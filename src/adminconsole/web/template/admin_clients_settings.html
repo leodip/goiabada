@@ -57,8 +57,14 @@
       </div>
       <div class="field">
         <label class="field-label" for="displayName">{{ T $.ctx "adminconsole.admin_clients.settings.field.display_name" }}</label>
+        {{- if .multilineDisplayName }}
+        <textarea class="control" id="displayName" name="displayName" rows="3" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "displayName" }}displayName-error {{ end }}{{ end }}displayNameHint"
+          {{- if .error }}{{ if eq .errorField "displayName" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
+{{ .client.DisplayName }}</textarea>
+        {{- else }}
         <input class="control" id="displayName" type="text" name="displayName" value="{{ .client.DisplayName }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "displayName" }}displayName-error {{ end }}{{ end }}displayNameHint"
           {{- if .error }}{{ if eq .errorField "displayName" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
+        {{- end }}
         {{ if .error }}{{ if eq .errorField "displayName" }}<p class="field-error" id="displayName-error">{{ .error }}</p>{{ end }}{{ end }}
         <p class="field-hint" id="displayNameHint">{{ T $.ctx "adminconsole.admin_clients.settings.field.display_name_tooltip" }}</p>
       </div>
