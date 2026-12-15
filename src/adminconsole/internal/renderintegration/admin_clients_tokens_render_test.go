@@ -461,3 +461,96 @@ func (s *savingTokensTabAPI) UpdateClientTokens(_ context.Context, _ string, _ i
 	s.saved = true
 	return s.stored, nil
 }
+
+// Slice 7: Read-only client Tokens formats inherited and fixed durations using the shared exact
+// unit rule, distinguishes fixed values even when equal to the global value, preserves global-link
+// and manage-only access rules, and draws no form controls (#1204 decisions 5 and 9).
+func TestRender_AdminClientTokens_ReadOnlyMatchesEditor(t *testing.T) {
+	renderer := partialAccessRenderer()
+	publicSettings := &api.PublicSettingsResponse{AppName: "Test"}
+
+	t.Run("distinguishes inherited from fixed including fixed equal to global, and gates global link", func(t *testing.T) {
+		client := &api.ClientResponse{
+			ID:                                      7,
+			ClientIdentifier:                        "portal",
+			TokenExpirationInSeconds:                3600, // fixed, equal to global 3600
+			RefreshTokenOfflineIdleTimeoutInSeconds: 90,   // fixed 90 seconds
+			RefreshTokenOfflineMaxLifetimeInSeconds: 0,    // inherited (global 604800 -> 7 days)
+			IncludeOpenIDConnectClaimsInAccessToken: "default",
+			IncludeOpenIDConnectClaimsInIDToken:     "off",
+			DPoPBoundAccessTokens:                   true,
+		}
+		bind := map[string]interface{}{
+			"client":   client,
+			"settings": adminclienthandlers.ClientTokensFrom(client),
+			"global": api.ClientGlobalSettingsResponse{
+				TokenExpirationInSeconds:                3600,
+				RefreshTokenOfflineIdleTimeoutInSeconds: 86400,
+				RefreshTokenOfflineMaxLifetimeInSeconds: 604800,
+				IncludeOpenIDConnectClaimsInAccessToken: true,
+				IncludeOpenIDConnectClaimsInIDToken:     false,
+			},
+			"callerCan": api.ClientCallerCanResponse{Change: true},
+		}
+
+		// read-clients alone: no global link, no form controls, inherited vs fixed clearly distinct.
+		reader := renderPageWithScope(t, renderer, "/admin/clients/7/tokens", "/layouts/menu_layout.html", "/admin_clients_tokens.html",
+			bind, nil, "openid authserver:read-clients", "en", publicSettings)
+		assert.NotContains(t, reader, `<form`)
+		assert.NotContains(t, reader, `<input`)
+		assert.NotContains(t, reader, `<select`)
+		assert.NotContains(t, reader, `id="btnSave"`)
+		assert.NotContains(t, reader, `/admin/settings/tokens`)
+		assert.NotContains(t, reader, "in seconds")
+		assert.Contains(t, reader, `<dd>1 hour</dd>`)
+		assert.NotContains(t, reader, `Uses the global setting (1 hour)`, "fixed value equal to global must not claim inheritance")
+		assert.Contains(t, reader, `<dd>90 seconds</dd>`)
+		assert.Contains(t, reader, `<dd>Uses the global setting (7 days)</dd>`)
+		assert.NotContains(t, reader, `3600 seconds`)
+		assert.NotContains(t, reader, `604800 seconds`)
+		assert.Contains(t, reader, `<dd>Use the global setting (include them)</dd>`)
+		assert.Contains(t, reader, `<dd>Leave them out</dd>`)
+		assert.Contains(t, reader, `<dd>Yes</dd>`)
+
+		// admin-read (clients.read + settings.read): shows global link while staying read-only.
+		adminReader := renderPageWithScope(t, renderer, "/admin/clients/7/tokens", "/layouts/menu_layout.html", "/admin_clients_tokens.html",
+			bind, nil, "openid authserver:admin-read", "en", publicSettings)
+		assert.Contains(t, adminReader, `href="/admin/settings/tokens"`)
+		assert.NotContains(t, adminReader, `<form`)
+		assert.NotContains(t, adminReader, `id="btnSave"`)
+
+		// Localized pt-BR read-only counts.
+		ptReader := renderPageWithScope(t, renderer, "/admin/clients/7/tokens", "/layouts/menu_layout.html", "/admin_clients_tokens.html",
+			bind, nil, "openid authserver:read-clients", "pt-BR", publicSettings)
+		assert.Contains(t, ptReader, `<dd>1 hora</dd>`)
+		assert.Contains(t, ptReader, `<dd>90 segundos</dd>`)
+		assert.Contains(t, ptReader, `<dd>Usa a configuração global (7 dias)</dd>`)
+	})
+
+	t.Run("zero global fallback omits parenthesized duration and system client hides DPoP", func(t *testing.T) {
+		client := &api.ClientResponse{
+			ID:                                      7,
+			ClientIdentifier:                        "admin-console-client",
+			IsSystemLevelClient:                     true,
+			TokenExpirationInSeconds:                0,
+			RefreshTokenOfflineIdleTimeoutInSeconds: 0,
+			RefreshTokenOfflineMaxLifetimeInSeconds: 604800,
+			IncludeOpenIDConnectClaimsInAccessToken: "on",
+			IncludeOpenIDConnectClaimsInIDToken:     "default",
+		}
+		out := renderPageWithScope(t, renderer, "/admin/clients/7/tokens", "/layouts/menu_layout.html", "/admin_clients_tokens.html",
+			map[string]interface{}{
+				"client":    client,
+				"settings":  adminclienthandlers.ClientTokensFrom(client),
+				"global":    api.ClientGlobalSettingsResponse{},
+				"callerCan": api.ClientCallerCanResponse{Change: false},
+			}, nil, "openid authserver:manage-clients", "en", publicSettings)
+
+		assert.Contains(t, out, "Only a person who holds authserver:manage can change this.")
+		assert.Contains(t, out, `<dd>Uses the global setting</dd>`)
+		assert.NotContains(t, out, `0 seconds`)
+		assert.Contains(t, out, `<dd>7 days</dd>`)
+		assert.NotContains(t, out, `Require DPoP`)
+		assert.NotContains(t, out, `<form`)
+	})
+}

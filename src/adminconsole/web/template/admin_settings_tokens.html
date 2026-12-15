@@ -94,11 +94,11 @@
     <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_settings.tokens.section_lifetimes" }}</h2>
     <dl class="detail-list">
       <dt>{{ T $.ctx "adminconsole.admin_settings.tokens.field.token_expiration" }}</dt>
-      <dd>{{ TCount $.ctx "adminconsole.admin_settings.common.duration_unit.seconds" $tokSec }}</dd>
+      <dd>{{ DurationExact $.ctx $tokSec }}</dd>
       <dt>{{ T $.ctx "adminconsole.admin_settings.tokens.field.refresh_idle_timeout" }}</dt>
-      <dd>{{ TCount $.ctx "adminconsole.admin_settings.common.duration_unit.seconds" $idleSec }}</dd>
+      <dd>{{ DurationExact $.ctx $idleSec }}</dd>
       <dt>{{ T $.ctx "adminconsole.admin_settings.tokens.field.refresh_max_lifetime" }}</dt>
-      <dd>{{ TCount $.ctx "adminconsole.admin_settings.common.duration_unit.seconds" $maxSec }}</dd>
+      <dd>{{ DurationExact $.ctx $maxSec }}</dd>
     </dl>
   </div>
 

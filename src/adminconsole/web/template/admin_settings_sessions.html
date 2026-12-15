@@ -154,43 +154,105 @@
   </div>
 </form>
 {{ else }}
-{{ $keep := .settings.KeepSignedIn }}
+{{- $keep := "" }}
+{{- $regIdle := 0 }}{{- $regMax := 0 }}
+{{- $keepIdle := 0 }}{{- $keepMax := 0 }}
+{{- $maxSessions := 0 }}
+{{- with .settings }}
+  {{- $keep = .KeepSignedIn }}
+  {{- $regIdle = .UserSessionIdleTimeoutInSeconds }}
+  {{- $regMax = .UserSessionMaxLifetimeInSeconds }}
+  {{- $keepIdle = .KeepSignedInIdleTimeoutInSeconds }}
+  {{- $keepMax = .KeepSignedInMaxLifetimeInSeconds }}
+  {{- $maxSessions = .MaxUserSessionsPerUser }}
+{{- end }}
+{{- $isInactive := or (eq $keep "always") (eq $keep "never") }}
+{{- $isEqualActive := and (eq $keep "ask") (gt $regIdle 0) (gt $regMax 0) (eq $regIdle $keepIdle) (eq $regMax $keepMax) }}
 <div class="panel">
   <div class="panel-body stacked">
-    <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_settings.sessions.field.keep_signed_in" }}</h2>
+    <div>
+      <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_settings.sessions.field.keep_signed_in" }}</h2>
+      <p class="field-hint mt-1">{{ T $.ctx "adminconsole.admin_settings.sessions.keep_signed_in_tooltip" }}</p>
+    </div>
     <dl class="detail-list">
       <dt>{{ T $.ctx "adminconsole.admin_settings.sessions.field.keep_signed_in" }}</dt>
       <dd>
-        {{- if eq $keep "always" }}{{ T $.ctx "adminconsole.admin_settings.sessions.keep_signed_in_always" }}
-        {{- else if eq $keep "ask" }}{{ T $.ctx "adminconsole.admin_settings.sessions.keep_signed_in_ask" }}
-        {{- else if eq $keep "never" }}{{ T $.ctx "adminconsole.admin_settings.sessions.keep_signed_in_never" }}
+        {{- if eq $keep "always" }}
+        <p>{{ T $.ctx "adminconsole.admin_settings.sessions.keep_signed_in_always" }}</p>
+        <p class="field-hint mt-0.5">{{ T $.ctx "adminconsole.admin_settings.sessions.keep_signed_in_always_hint" }}</p>
+        {{- else if eq $keep "ask" }}
+        <p>{{ T $.ctx "adminconsole.admin_settings.sessions.keep_signed_in_ask" }}</p>
+        <p class="field-hint mt-0.5">{{ T $.ctx "adminconsole.admin_settings.sessions.keep_signed_in_ask_hint" }}</p>
+        {{- else if eq $keep "never" }}
+        <p>{{ T $.ctx "adminconsole.admin_settings.sessions.keep_signed_in_never" }}</p>
+        <p class="field-hint mt-0.5">{{ T $.ctx "adminconsole.admin_settings.sessions.keep_signed_in_never_hint" }}</p>
         {{- else }}<bdi dir="ltr">{{ $keep }}</bdi>{{ end -}}
       </dd>
     </dl>
   </div>
+
   <div class="panel-body stacked">
-    <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_settings.sessions.group_regular" }}</h2>
-    <dl class="detail-list">
-      <dt>{{ T $.ctx "adminconsole.admin_settings.sessions.field.idle_timeout" }}</dt>
-      <dd>{{ TCount $.ctx "adminconsole.admin_settings.common.duration_unit.seconds" .settings.UserSessionIdleTimeoutInSeconds }}</dd>
-      <dt>{{ T $.ctx "adminconsole.admin_settings.sessions.field.max_lifetime" }}</dt>
-      <dd>{{ TCount $.ctx "adminconsole.admin_settings.common.duration_unit.seconds" .settings.UserSessionMaxLifetimeInSeconds }}</dd>
-    </dl>
+    <div>
+      <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_settings.sessions.section_limits" }}</h2>
+      <p class="field-hint mt-1">{{ T $.ctx "adminconsole.admin_settings.sessions.timers_hint" }}</p>
+    </div>
+
+    <div class="grid gap-3 md:grid-cols-2">
+      <section class="min-w-0 rounded-[var(--radius-box)] border border-line bg-surface p-4" id="regularSessionsGroup" aria-labelledby="regularSessionsTitle">
+        <h3 class="panel-title mb-1" id="regularSessionsTitle">{{ T $.ctx "adminconsole.admin_settings.sessions.group_regular" }}</h3>
+        <div class="stacked">
+          <p class="field-hint" id="regularSessionsWho">
+            {{- if eq $keep "ask" }}{{ T $.ctx "adminconsole.admin_settings.sessions.group_regular_who_ask" }}
+            {{- else if eq $keep "always" }}{{ T $.ctx "adminconsole.admin_settings.sessions.group_regular_who_always" }}
+            {{- else if eq $keep "never" }}{{ T $.ctx "adminconsole.admin_settings.sessions.group_regular_who_never" }}
+            {{- else }}{{ T $.ctx "adminconsole.admin_settings.sessions.group_regular_who_conditional" }}{{ end -}}
+          </p>
+          <dl class="detail-list">
+            <dt>{{ T $.ctx "adminconsole.admin_settings.sessions.field.idle_timeout" }}</dt>
+            <dd>{{ DurationExact $.ctx $regIdle }}</dd>
+            <dt>{{ T $.ctx "adminconsole.admin_settings.sessions.field.max_lifetime" }}</dt>
+            <dd>{{ DurationExact $.ctx $regMax }}</dd>
+          </dl>
+        </div>
+      </section>
+
+      <section class="min-w-0 rounded-[var(--radius-box)] border border-line bg-surface p-4" id="keepSignedInSessionsGroup" aria-labelledby="keepSignedInSessionsTitle">
+        <h3 class="panel-title mb-1" id="keepSignedInSessionsTitle">{{ T $.ctx "adminconsole.admin_settings.sessions.group_keep_signed_in" }}</h3>
+        <div class="stacked">
+          <div>
+            {{- if $isInactive }}
+            <span class="tag mb-1.5" id="keepSignedInInactiveBadge">{{ T $.ctx "adminconsole.admin_settings.sessions.inactive_badge" }}</span>
+            {{- end }}
+            <p class="field-hint" id="keepSignedInSessionsWho">
+              {{- if eq $keep "ask" }}{{ T $.ctx "adminconsole.admin_settings.sessions.group_keep_who_ask" }}
+              {{- else if eq $keep "always" }}{{ T $.ctx "adminconsole.admin_settings.sessions.group_keep_who_always" }}
+              {{- else if eq $keep "never" }}{{ T $.ctx "adminconsole.admin_settings.sessions.group_keep_who_never" }}
+              {{- else }}{{ T $.ctx "adminconsole.admin_settings.sessions.group_keep_who_conditional" }}{{ end -}}
+            </p>
+          </div>
+          <dl class="detail-list">
+            <dt>{{ T $.ctx "adminconsole.admin_settings.sessions.field.idle_timeout" }}</dt>
+            <dd>{{ DurationExact $.ctx $keepIdle }}</dd>
+            <dt>{{ T $.ctx "adminconsole.admin_settings.sessions.field.max_lifetime" }}</dt>
+            <dd>{{ DurationExact $.ctx $keepMax }}</dd>
+          </dl>
+        </div>
+      </section>
+    </div>
+
+    {{- if $isEqualActive }}
+    <p class="field-hint" id="sessionEqualLimitsNote">{{ T $.ctx "adminconsole.admin_settings.sessions.equal_limits_active" }}</p>
+    {{- end }}
   </div>
+
   <div class="panel-body stacked">
-    <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_settings.sessions.group_keep_signed_in" }}</h2>
-    <dl class="detail-list">
-      <dt>{{ T $.ctx "adminconsole.admin_settings.sessions.field.idle_timeout" }}</dt>
-      <dd>{{ TCount $.ctx "adminconsole.admin_settings.common.duration_unit.seconds" .settings.KeepSignedInIdleTimeoutInSeconds }}</dd>
-      <dt>{{ T $.ctx "adminconsole.admin_settings.sessions.field.max_lifetime" }}</dt>
-      <dd>{{ TCount $.ctx "adminconsole.admin_settings.common.duration_unit.seconds" .settings.KeepSignedInMaxLifetimeInSeconds }}</dd>
-    </dl>
-  </div>
-  <div class="panel-body stacked">
-    <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_settings.sessions.section_cap" }}</h2>
+    <div>
+      <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_settings.sessions.section_cap" }}</h2>
+      <p class="field-hint mt-1">{{ T $.ctx "adminconsole.admin_settings.sessions.max_sessions_per_user_tooltip" }}</p>
+    </div>
     <dl class="detail-list">
       <dt>{{ T $.ctx "adminconsole.admin_settings.sessions.field.max_sessions_per_user" }}</dt>
-      <dd>{{ .settings.MaxUserSessionsPerUser }}</dd>
+      <dd>{{ $maxSessions }}</dd>
     </dl>
   </div>
 </div>

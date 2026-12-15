@@ -6,6 +6,7 @@ import (
 
 	"github.com/leodip/goiabada/adminconsole/internal/duration"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminsettingshandlers"
+	"github.com/leodip/goiabada/core/api"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -138,4 +139,60 @@ func TestRender_AdminSettingsTokensRendersSharedDurationBounds(t *testing.T) {
 	assert.Contains(t, out, `data-duration-for="refreshTokenOfflineIdleTimeoutAmount" data-duration-min="1" data-duration-max="160000000"`)
 	assert.Contains(t, out, `data-duration-for="refreshTokenOfflineMaxLifetimeAmount" data-duration-min="1" data-duration-max="160000000"`)
 	assert.Contains(t, out, `Months (30 days each)</option>`)
+}
+
+// Slice 7: Read-only global Tokens formats exact durations using the same server-side largest whole
+// unit through days with localized counts, headings, and definition lists, without form controls
+// or raw seconds (#1204 decision 9).
+func TestRender_AdminSettingsTokensReadOnlyMatchesEditor(t *testing.T) {
+	renderer := partialAccessRenderer()
+	publicSettings := &api.PublicSettingsResponse{AppName: "Test"}
+
+	t.Run("exact units in English including 90 seconds and 7 days", func(t *testing.T) {
+		out := renderPageWithScope(t, renderer, "/admin/settings/tokens", "/layouts/menu_layout.html", "/admin_settings_tokens.html",
+			map[string]interface{}{
+				"settings": adminsettingshandlers.SettingsTokenGet{
+					TokenExpirationInSeconds:                90,
+					RefreshTokenOfflineIdleTimeoutInSeconds: 604800,
+					RefreshTokenOfflineMaxLifetimeInSeconds: 31536000,
+					IncludeOpenIDConnectClaimsInAccessToken: true,
+					IncludeOpenIDConnectClaimsInIDToken:     false,
+				},
+			}, nil, "openid authserver:read-settings", "en", publicSettings)
+
+		assert.NotContains(t, out, `<form`)
+		assert.NotContains(t, out, `<input`)
+		assert.NotContains(t, out, `<select`)
+		assert.NotContains(t, out, `id="btnSave"`)
+		assert.NotContains(t, out, "in seconds")
+		assert.Contains(t, out, `<h2 class="panel-title">Lifetimes</h2>`)
+		assert.Contains(t, out, `<h2 class="panel-title">Claims</h2>`)
+		assert.Contains(t, out, `<dl class="detail-list">`)
+		assert.Contains(t, out, `<dd>90 seconds</dd>`)
+		assert.Contains(t, out, `<dd>7 days</dd>`)
+		assert.Contains(t, out, `<dd>365 days</dd>`)
+		assert.NotContains(t, out, `604800 seconds`)
+		assert.NotContains(t, out, `31536000 seconds`)
+		assert.Contains(t, out, `<dd>Yes</dd>`)
+		assert.Contains(t, out, `<dd>No</dd>`)
+	})
+
+	t.Run("localized counts in pt-BR", func(t *testing.T) {
+		out := renderPageWithScope(t, renderer, "/admin/settings/tokens", "/layouts/menu_layout.html", "/admin_settings_tokens.html",
+			map[string]interface{}{
+				"settings": adminsettingshandlers.SettingsTokenGet{
+					TokenExpirationInSeconds:                300,
+					RefreshTokenOfflineIdleTimeoutInSeconds: 90,
+					RefreshTokenOfflineMaxLifetimeInSeconds: 604800,
+					IncludeOpenIDConnectClaimsInAccessToken: false,
+					IncludeOpenIDConnectClaimsInIDToken:     true,
+				},
+			}, nil, "openid authserver:read-settings", "pt-BR", publicSettings)
+
+		assert.Contains(t, out, `<dd>5 minutos</dd>`)
+		assert.Contains(t, out, `<dd>90 segundos</dd>`)
+		assert.Contains(t, out, `<dd>7 dias</dd>`)
+		assert.NotContains(t, out, `300 segundos`)
+		assert.NotContains(t, out, `604800 segundos`)
+	})
 }

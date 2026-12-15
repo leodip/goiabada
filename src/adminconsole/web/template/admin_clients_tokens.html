@@ -130,11 +130,11 @@
     {{ if $blockedByManage }}{{ template "manage_only_notice" (args $.ctx) }}{{ end }}
     <dl class="detail-list">
       <dt>{{ T $.ctx "adminconsole.admin_clients.tokens.field.token_expiration" }}</dt>
-      <dd>{{ if eq $tokSec 0 }}{{ T $.ctx "adminconsole.admin_clients.tokens.duration_zero_global" "duration" (TCount $.ctx "adminconsole.admin_settings.common.duration_unit.seconds" $globalTok) }}{{ else }}{{ TCount $.ctx "adminconsole.admin_settings.common.duration_unit.seconds" $tokSec }}{{ end }}</dd>
+      <dd>{{ if eq $tokSec 0 }}{{ if gt $globalTok 0 }}{{ T $.ctx "adminconsole.admin_clients.tokens.duration_zero_global" "duration" (DurationExact $.ctx $globalTok) }}{{ else }}{{ T $.ctx "adminconsole.admin_clients.tokens.duration_zero" }}{{ end }}{{ else }}{{ DurationExact $.ctx $tokSec }}{{ end }}</dd>
       <dt>{{ T $.ctx "adminconsole.admin_clients.tokens.field.idle_timeout" }}</dt>
-      <dd>{{ if eq $idleSec 0 }}{{ T $.ctx "adminconsole.admin_clients.tokens.duration_zero_global" "duration" (TCount $.ctx "adminconsole.admin_settings.common.duration_unit.seconds" $globalIdle) }}{{ else }}{{ TCount $.ctx "adminconsole.admin_settings.common.duration_unit.seconds" $idleSec }}{{ end }}</dd>
+      <dd>{{ if eq $idleSec 0 }}{{ if gt $globalIdle 0 }}{{ T $.ctx "adminconsole.admin_clients.tokens.duration_zero_global" "duration" (DurationExact $.ctx $globalIdle) }}{{ else }}{{ T $.ctx "adminconsole.admin_clients.tokens.duration_zero" }}{{ end }}{{ else }}{{ DurationExact $.ctx $idleSec }}{{ end }}</dd>
       <dt>{{ T $.ctx "adminconsole.admin_clients.tokens.field.max_lifetime" }}</dt>
-      <dd>{{ if eq $maxSec 0 }}{{ T $.ctx "adminconsole.admin_clients.tokens.duration_zero_global" "duration" (TCount $.ctx "adminconsole.admin_settings.common.duration_unit.seconds" $globalMax) }}{{ else }}{{ TCount $.ctx "adminconsole.admin_settings.common.duration_unit.seconds" $maxSec }}{{ end }}</dd>
+      <dd>{{ if eq $maxSec 0 }}{{ if gt $globalMax 0 }}{{ T $.ctx "adminconsole.admin_clients.tokens.duration_zero_global" "duration" (DurationExact $.ctx $globalMax) }}{{ else }}{{ T $.ctx "adminconsole.admin_clients.tokens.duration_zero" }}{{ end }}{{ else }}{{ DurationExact $.ctx $maxSec }}{{ end }}</dd>
       <dt>{{ T $.ctx "adminconsole.admin_clients.tokens.include_oidc_in_access" }}</dt>
       <dd>
         {{- if eq $access "on" }}{{ T $.ctx "adminconsole.admin_clients.tokens.access_yes" }}

@@ -1693,3 +1693,55 @@ test("the settings pages and the audit log", async ({ page }) => {
     },
   ]);
 });
+
+// Read-only views of Sessions, global Tokens, and client Tokens (#1204 decision 9): exact formatted
+// durations, text-only session groups and explanations, and inherited versus fixed client values
+// with no form controls. Uses a fresh client of its own and never changes global settings.
+test("read-only session and token views", async ({ page, browser, clients, users }) => {
+  const client = await clients.create();
+  await page.goto(clientUrl(client.id, "tokens"));
+  await page.locator("#tokenExpirationUnit").selectOption("seconds");
+  await page.locator("#tokenExpirationAmount").fill("90");
+  await page.locator("#btnSave").click();
+  await expect(page.getByText("Token settings saved.", { exact: true })).toBeVisible();
+
+  const reader = await users.create();
+  await grantUserPermission(page, reader.id, "authserver", "admin-read");
+
+  const { context, page: readerPage } = await signInToConsole(browser, reader, "/admin");
+  try {
+    await checkStates(readerPage, [
+      {
+        name: "read-only session settings",
+        reach: async () => {
+          await readerPage.goto(`${env.adminUrl}/admin/settings/sessions`);
+          await expect(readerPage.locator("#regularSessionsGroup")).toBeVisible();
+          await expect(readerPage.locator("#keepSignedInSessionsGroup")).toBeVisible();
+          await expect(readerPage.locator("#btnSave")).toHaveCount(0);
+          await expect(readerPage.locator("main form")).toHaveCount(0);
+        },
+      },
+      {
+        name: "read-only global token settings",
+        reach: async () => {
+          await readerPage.goto(`${env.adminUrl}/admin/settings/tokens`);
+          await expect(readerPage.locator("dl.detail-list").first()).toBeVisible();
+          await expect(readerPage.locator("#btnSave")).toHaveCount(0);
+          await expect(readerPage.locator("main form")).toHaveCount(0);
+        },
+      },
+      {
+        name: "read-only client token settings, with fixed and inherited durations",
+        reach: async () => {
+          await readerPage.goto(clientUrl(client.id, "tokens"));
+          await expect(readerPage.locator("dl.detail-list")).toContainText("90 seconds");
+          await expect(readerPage.locator("dl.detail-list")).toContainText("Uses the global setting (");
+          await expect(readerPage.locator("#btnSave")).toHaveCount(0);
+          await expect(readerPage.locator("main form")).toHaveCount(0);
+        },
+      },
+    ]);
+  } finally {
+    await context.close();
+  }
+});
