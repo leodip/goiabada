@@ -100,12 +100,13 @@ func HandleTokensPost(
 			return
 		}
 
+		// Read the claims checkboxes from the POST body only (no URL query fallback).
 		settingsInfo := SettingsTokenPost{
 			TokenExpirationInSeconds:                r.FormValue("tokenExpirationInSeconds"),
 			RefreshTokenOfflineIdleTimeoutInSeconds: r.FormValue("refreshTokenOfflineIdleTimeoutInSeconds"),
 			RefreshTokenOfflineMaxLifetimeInSeconds: r.FormValue("refreshTokenOfflineMaxLifetimeInSeconds"),
-			IncludeOpenIDConnectClaimsInAccessToken: r.FormValue("includeOpenIDConnectClaimsInAccessToken") == "on",
-			IncludeOpenIDConnectClaimsInIDToken:     r.FormValue("includeOpenIDConnectClaimsInIdToken") == "on",
+			IncludeOpenIDConnectClaimsInAccessToken: r.PostFormValue("includeOpenIDConnectClaimsInAccessToken") == "on",
+			IncludeOpenIDConnectClaimsInIDToken:     r.PostFormValue("includeOpenIDConnectClaimsInIdToken") == "on",
 		}
 
 		renderError := func(message, errorField string) {

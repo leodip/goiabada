@@ -282,3 +282,115 @@ func TestHandleSessionsPost_MapsEachKeptLifetimeRefusalToItsField(t *testing.T) 
 		})
 	}
 }
+
+// The session cap and keep-signed-in choice are read from the request body alone: query values
+// cannot supply them when omitted or override what the body sent (#1204 decision 6).
+func TestHandleSessionsPost_ReadsCapAndKeepSignedInFromBodyOnly(t *testing.T) {
+	baseForm := func() url.Values {
+		return url.Values{
+			"userSessionIdleTimeoutInSeconds":  {"3600"},
+			"userSessionMaxLifetimeInSeconds":  {"43200"},
+			"maxUserSessionsPerUser":           {"20"},
+			"keepSignedIn":                     {"ask"},
+			"keepSignedInIdleTimeoutInSeconds": {"604800"},
+			"keepSignedInMaxLifetimeInSeconds": {"2592000"},
+		}
+	}
+
+	t.Run("query-only cap is ignored and refused as missing", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		handlertest.ExpectRender(httpHelper, mock.Anything, "/admin_settings_sessions.html").Once()
+		apiClient := &sessionsAPI{}
+		form := baseForm()
+		form.Del("maxUserSessionsPerUser")
+
+		req := handlertest.Request(http.MethodPost, "/admin/settings/sessions?maxUserSessionsPerUser=5",
+			handlertest.WithAccessToken(), handlertest.WithForm(form))
+		HandleSessionsPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+
+		assert.Nil(t, apiClient.sent, "nothing is sent when the cap is missing from the body")
+		bind := handlertest.Bind(t, httpHelper)
+		assert.Equal(t, "Enter the maximum sessions per user as a whole number, from 0 to 1000.", bind["error"])
+		assert.Equal(t, "maxUserSessionsPerUser", bind["errorField"])
+		assert.Empty(t, bind["settings"].(SettingsSessionPost).MaxUserSessionsPerUser)
+	})
+
+	t.Run("omitted cap without query is refused as missing", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		handlertest.ExpectRender(httpHelper, mock.Anything, "/admin_settings_sessions.html").Once()
+		apiClient := &sessionsAPI{}
+		form := baseForm()
+		form.Del("maxUserSessionsPerUser")
+
+		req := handlertest.Request(http.MethodPost, "/admin/settings/sessions",
+			handlertest.WithAccessToken(), handlertest.WithForm(form))
+		HandleSessionsPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+
+		assert.Nil(t, apiClient.sent)
+		bind := handlertest.Bind(t, httpHelper)
+		assert.Equal(t, "maxUserSessionsPerUser", bind["errorField"])
+		assert.Empty(t, bind["settings"].(SettingsSessionPost).MaxUserSessionsPerUser)
+	})
+
+	t.Run("conflicting cap uses the body value", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		apiClient := &sessionsAPI{}
+		form := baseForm()
+		form.Set("maxUserSessionsPerUser", "12")
+
+		req := handlertest.Request(http.MethodPost, "/admin/settings/sessions?maxUserSessionsPerUser=5",
+			handlertest.WithAccessToken(), handlertest.WithForm(form))
+		w := httptest.NewRecorder()
+		HandleSessionsPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusFound, w.Code)
+		require.NotNil(t, apiClient.sent)
+		require.NotNil(t, apiClient.sent.MaxUserSessionsPerUser)
+		assert.Equal(t, 12, *apiClient.sent.MaxUserSessionsPerUser)
+	})
+
+	t.Run("query-only keepSignedIn is ignored and sent as empty", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		handlertest.ExpectRender(httpHelper, mock.Anything, "/admin_settings_sessions.html").Once()
+		refusal := "Choose whether users stay signed in after the browser closes."
+		apiClient := &sessionsAPI{updateErr: &apiclient.APIError{
+			Code:       "handler.settings_sessions.keep_signed_in_required",
+			Message:    refusal,
+			StatusCode: http.StatusBadRequest,
+		}}
+		form := baseForm()
+		form.Del("keepSignedIn")
+
+		req := handlertest.Request(http.MethodPost, "/admin/settings/sessions?keepSignedIn=always",
+			handlertest.WithAccessToken(), handlertest.WithForm(form))
+		HandleSessionsPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+
+		require.NotNil(t, apiClient.sent)
+		assert.Empty(t, apiClient.sent.KeepSignedIn, "query value must not supply the restart choice")
+		bind := handlertest.Bind(t, httpHelper)
+		assert.Equal(t, refusal, bind["error"])
+		assert.Equal(t, "keepSignedIn", bind["errorField"])
+		assert.Empty(t, bind["settings"].(SettingsSessionPost).KeepSignedIn)
+	})
+
+	t.Run("conflicting keepSignedIn uses the body value", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		apiClient := &sessionsAPI{}
+		form := baseForm()
+		form.Set("keepSignedIn", "never")
+
+		req := handlertest.Request(http.MethodPost, "/admin/settings/sessions?keepSignedIn=always",
+			handlertest.WithAccessToken(), handlertest.WithForm(form))
+		w := httptest.NewRecorder()
+		HandleSessionsPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusFound, w.Code)
+		require.NotNil(t, apiClient.sent)
+		assert.Equal(t, "never", apiClient.sent.KeepSignedIn)
+	})
+}

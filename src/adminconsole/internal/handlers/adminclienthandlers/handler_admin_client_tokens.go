@@ -131,10 +131,10 @@ func HandleTokensGet(
 
 // HandleTokensPost saves the Tokens tab: the token settings through the client's tokens route, then
 // "Require DPoP for token requests" through its own route when the switch differs from the stored
-// requirement. The switch is read from the body alone: a browser submits an unticked checkbox as
-// nothing, so its absence means off, a value in the query is no submission of this form, and only
-// the checkbox's own value switches it on. The admin console's own client keeps its stored
-// requirement whatever the body says.
+// requirement. The claims choices and the switch are read from the body alone: a browser submits an
+// unticked checkbox as nothing, so its absence means off, a value in the query is no submission of
+// this form, and only the checkbox's own value switches it on. The admin console's own client keeps
+// its stored requirement whatever the body says.
 //
 // The two writes are two requests, so a refused requirement leaves the token settings saved: the tab
 // is drawn again from the client as it now stands, saying the settings were saved, with the refusal
@@ -188,8 +188,8 @@ func HandleTokensPost(
 			TokenExpirationInSeconds:                strings.TrimSpace(r.FormValue("tokenExpirationInSeconds")),
 			RefreshTokenOfflineIdleTimeoutInSeconds: strings.TrimSpace(r.FormValue("refreshTokenOfflineIdleTimeoutInSeconds")),
 			RefreshTokenOfflineMaxLifetimeInSeconds: strings.TrimSpace(r.FormValue("refreshTokenOfflineMaxLifetimeInSeconds")),
-			IncludeOpenIDConnectClaimsInAccessToken: strings.TrimSpace(r.FormValue("includeOpenIDConnectClaimsInAccessToken")),
-			IncludeOpenIDConnectClaimsInIDToken:     strings.TrimSpace(r.FormValue("includeOpenIDConnectClaimsInIdToken")),
+			IncludeOpenIDConnectClaimsInAccessToken: strings.TrimSpace(r.PostFormValue("includeOpenIDConnectClaimsInAccessToken")),
+			IncludeOpenIDConnectClaimsInIDToken:     strings.TrimSpace(r.PostFormValue("includeOpenIDConnectClaimsInIdToken")),
 			DPoPBoundAccessTokens:                   requireDPoP,
 		}
 

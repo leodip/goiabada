@@ -28,6 +28,7 @@ type stubClientTokensAPIClient struct {
 	dpopErr   error
 
 	tokensWrites int
+	sentTokens   *api.UpdateClientTokensRequest
 	dpopWrites   int
 	sentDPoP     *api.UpdateClientDPoPRequest
 	sentDPoPTo   int64
@@ -46,8 +47,9 @@ func (s *stubClientTokensAPIClient) GetClient(_ context.Context, _ string, _ int
 }
 
 func (s *stubClientTokensAPIClient) UpdateClientTokens(_ context.Context, _ string, _ int64,
-	_ *api.UpdateClientTokensRequest) (*api.ClientResponse, error) {
+	request *api.UpdateClientTokensRequest) (*api.ClientResponse, error) {
 	s.tokensWrites++
+	s.sentTokens = request
 	if s.tokensErr != nil {
 		return nil, s.tokensErr
 	}
@@ -191,17 +193,194 @@ func TestHandleTokensPost_NeverWritesTheSystemLevelClientsRequirement(t *testing
 }
 
 // The switch is read from the request body alone. A switch in the URL is no submission of the form,
-// so it switches nothing on.
+// so it neither turns the requirement on nor keeps it on when unchecked in the body.
 func TestHandleTokensPost_IgnoresTheDPoPSwitchInTheQuery(t *testing.T) {
-	apiClient := &stubClientTokensAPIClient{client: &api.ClientResponse{ID: 7, ClientIdentifier: "spa"}}
-	httpHelper := &stubHTTPHelper{}
+	t.Run("query on cannot switch off requirement on", func(t *testing.T) {
+		apiClient := &stubClientTokensAPIClient{client: &api.ClientResponse{ID: 7, ClientIdentifier: "spa"}}
+		httpHelper := &stubHTTPHelper{}
 
-	rec := postTokens(t, apiClient, httpHelper, validTokensForm(nil), "dpopBoundAccessTokens=on")
+		rec := postTokens(t, apiClient, httpHelper, validTokensForm(nil), "dpopBoundAccessTokens=on")
 
-	require.NoError(t, httpHelper.err)
-	assert.Equal(t, http.StatusFound, rec.Code)
-	assert.Equal(t, 1, apiClient.tokensWrites, "the token settings save itself still succeeded")
-	assert.Zero(t, apiClient.dpopWrites, "the stored requirement is off and the body says off")
+		require.NoError(t, httpHelper.err)
+		assert.Equal(t, http.StatusFound, rec.Code)
+		assert.Equal(t, 1, apiClient.tokensWrites, "the token settings save itself still succeeded")
+		assert.Zero(t, apiClient.dpopWrites, "the stored requirement is off and the body says off")
+	})
+
+	t.Run("query on cannot override unchecked box when requirement is stored on", func(t *testing.T) {
+		apiClient := &stubClientTokensAPIClient{client: &api.ClientResponse{ID: 7, ClientIdentifier: "spa", DPoPBoundAccessTokens: true}}
+		httpHelper := &stubHTTPHelper{}
+
+		rec := postTokens(t, apiClient, httpHelper, validTokensForm(nil), "dpopBoundAccessTokens=on")
+
+		require.NoError(t, httpHelper.err)
+		assert.Equal(t, http.StatusFound, rec.Code)
+		require.Equal(t, 1, apiClient.dpopWrites)
+		require.NotNil(t, apiClient.sentDPoP.DPoPBoundAccessTokens)
+		assert.False(t, *apiClient.sentDPoP.DPoPBoundAccessTokens)
+	})
+
+	t.Run("query off cannot override checked box in body", func(t *testing.T) {
+		apiClient := &stubClientTokensAPIClient{client: &api.ClientResponse{ID: 7, ClientIdentifier: "spa"}}
+		httpHelper := &stubHTTPHelper{}
+
+		rec := postTokens(t, apiClient, httpHelper, validTokensForm(url.Values{"dpopBoundAccessTokens": {"on"}}), "dpopBoundAccessTokens=off")
+
+		require.NoError(t, httpHelper.err)
+		assert.Equal(t, http.StatusFound, rec.Code)
+		require.Equal(t, 1, apiClient.dpopWrites)
+		require.NotNil(t, apiClient.sentDPoP.DPoPBoundAccessTokens)
+		assert.True(t, *apiClient.sentDPoP.DPoPBoundAccessTokens)
+	})
+
+	t.Run("system-level client ignores query on as well as body", func(t *testing.T) {
+		apiClient := &stubClientTokensAPIClient{client: &api.ClientResponse{ID: 7, ClientIdentifier: "admin-console-client", IsSystemLevelClient: true}}
+		httpHelper := &stubHTTPHelper{}
+
+		rec := postTokens(t, apiClient, httpHelper, validTokensForm(nil), "dpopBoundAccessTokens=on")
+
+		require.NoError(t, httpHelper.err)
+		assert.Equal(t, http.StatusFound, rec.Code)
+		assert.Zero(t, apiClient.dpopWrites)
+	})
+}
+
+// Each three-state OIDC claims radio group preserves its body value (on, off, default, or omitted
+// for the auth server to refuse) and trims surrounding whitespace.
+func TestHandleTokensPost_PreservesThreeStateClaimsChoices(t *testing.T) {
+	testCases := []struct {
+		name       string
+		edit       func(url.Values)
+		wantAccess string
+		wantID     string
+	}{
+		{
+			name: "on and off",
+			edit: func(f url.Values) {
+				f.Set("includeOpenIDConnectClaimsInAccessToken", "on")
+				f.Set("includeOpenIDConnectClaimsInIdToken", "off")
+			},
+			wantAccess: "on",
+			wantID:     "off",
+		},
+		{
+			name: "default and on with surrounding spaces",
+			edit: func(f url.Values) {
+				f.Set("includeOpenIDConnectClaimsInAccessToken", " default ")
+				f.Set("includeOpenIDConnectClaimsInIdToken", " on ")
+			},
+			wantAccess: "default",
+			wantID:     "on",
+		},
+		{
+			name: "both omitted",
+			edit: func(f url.Values) {
+				f.Del("includeOpenIDConnectClaimsInAccessToken")
+				f.Del("includeOpenIDConnectClaimsInIdToken")
+			},
+			wantAccess: "",
+			wantID:     "",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			apiClient := &stubClientTokensAPIClient{client: &api.ClientResponse{ID: 7, ClientIdentifier: "spa"}}
+			httpHelper := &stubHTTPHelper{}
+			form := validTokensForm(nil)
+			tc.edit(form)
+
+			rec := postTokens(t, apiClient, httpHelper, form, "")
+
+			require.NoError(t, httpHelper.err)
+			assert.Equal(t, http.StatusFound, rec.Code)
+			require.NotNil(t, apiClient.sentTokens)
+			assert.Equal(t, tc.wantAccess, apiClient.sentTokens.IncludeOpenIDConnectClaimsInAccessToken)
+			assert.Equal(t, tc.wantID, apiClient.sentTokens.IncludeOpenIDConnectClaimsInIDToken)
+		})
+	}
+}
+
+// The client's OIDC claims choices are read from the request body alone: URL query parameters
+// cannot supply them when omitted or override the body (#1204 decision 6).
+func TestHandleTokensPost_ReadsClaimsChoicesFromBodyOnly(t *testing.T) {
+	testCases := []struct {
+		name       string
+		query      string
+		edit       func(url.Values)
+		wantAccess string
+		wantID     string
+	}{
+		{
+			name:       "query-only access claims ignored",
+			query:      "includeOpenIDConnectClaimsInAccessToken=on",
+			edit:       func(f url.Values) { f.Del("includeOpenIDConnectClaimsInAccessToken") },
+			wantAccess: "",
+			wantID:     "default",
+		},
+		{
+			name:       "query-only ID claims ignored",
+			query:      "includeOpenIDConnectClaimsInIdToken=off",
+			edit:       func(f url.Values) { f.Del("includeOpenIDConnectClaimsInIdToken") },
+			wantAccess: "default",
+			wantID:     "",
+		},
+		{
+			name:  "query-only both claims ignored",
+			query: "includeOpenIDConnectClaimsInAccessToken=on&includeOpenIDConnectClaimsInIdToken=off",
+			edit: func(f url.Values) {
+				f.Del("includeOpenIDConnectClaimsInAccessToken")
+				f.Del("includeOpenIDConnectClaimsInIdToken")
+			},
+			wantAccess: "",
+			wantID:     "",
+		},
+		{
+			name:  "conflicting query cannot override body choices",
+			query: "includeOpenIDConnectClaimsInAccessToken=on&includeOpenIDConnectClaimsInIdToken=on",
+			edit: func(f url.Values) {
+				f.Set("includeOpenIDConnectClaimsInAccessToken", "off")
+				f.Set("includeOpenIDConnectClaimsInIdToken", "default")
+			},
+			wantAccess: "off",
+			wantID:     "default",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			apiClient := &stubClientTokensAPIClient{client: &api.ClientResponse{ID: 7, ClientIdentifier: "spa"}}
+			httpHelper := &stubHTTPHelper{}
+			form := validTokensForm(nil)
+			tc.edit(form)
+
+			rec := postTokens(t, apiClient, httpHelper, form, tc.query)
+
+			require.NoError(t, httpHelper.err)
+			assert.Equal(t, http.StatusFound, rec.Code)
+			require.NotNil(t, apiClient.sentTokens)
+			assert.Equal(t, tc.wantAccess, apiClient.sentTokens.IncludeOpenIDConnectClaimsInAccessToken)
+			assert.Equal(t, tc.wantID, apiClient.sentTokens.IncludeOpenIDConnectClaimsInIDToken)
+		})
+	}
+
+	t.Run("refused save redraws omitted body choices without query fallback", func(t *testing.T) {
+		apiClient := &stubClientTokensAPIClient{client: &api.ClientResponse{ID: 7, ClientIdentifier: "spa"}}
+		httpHelper := &stubHTTPHelper{}
+		form := validTokensForm(url.Values{"tokenExpirationInSeconds": {"five"}})
+		form.Del("includeOpenIDConnectClaimsInAccessToken")
+		form.Del("includeOpenIDConnectClaimsInIdToken")
+
+		postTokens(t, apiClient, httpHelper, form,
+			"includeOpenIDConnectClaimsInAccessToken=on&includeOpenIDConnectClaimsInIdToken=off")
+
+		require.NoError(t, httpHelper.err)
+		assert.Zero(t, apiClient.tokensWrites)
+		require.NotNil(t, httpHelper.bind)
+		settings := reflect.ValueOf(httpHelper.bind["settings"])
+		assert.Empty(t, settings.FieldByName("IncludeOpenIDConnectClaimsInAccessToken").String())
+		assert.Empty(t, settings.FieldByName("IncludeOpenIDConnectClaimsInIDToken").String())
+	})
 }
 
 // A refused requirement comes after the token settings were written, so the tab is drawn again from

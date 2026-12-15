@@ -101,11 +101,12 @@ func HandleSessionsPost(
 			return
 		}
 
+		// Read the cap and restart choice from the POST body only (no URL query fallback).
 		settingsInfo := SettingsSessionPost{
 			UserSessionIdleTimeoutInSeconds:  r.FormValue("userSessionIdleTimeoutInSeconds"),
 			UserSessionMaxLifetimeInSeconds:  r.FormValue("userSessionMaxLifetimeInSeconds"),
-			MaxUserSessionsPerUser:           r.FormValue("maxUserSessionsPerUser"),
-			KeepSignedIn:                     r.FormValue("keepSignedIn"),
+			MaxUserSessionsPerUser:           r.PostFormValue("maxUserSessionsPerUser"),
+			KeepSignedIn:                     r.PostFormValue("keepSignedIn"),
 			KeepSignedInIdleTimeoutInSeconds: r.FormValue("keepSignedInIdleTimeoutInSeconds"),
 			KeepSignedInMaxLifetimeInSeconds: r.FormValue("keepSignedInMaxLifetimeInSeconds"),
 		}
