@@ -86,20 +86,40 @@ func TestRender_AdminGroups(t *testing.T) {
 // The delete confirmation, whose member count comes off the response now rather than from a second
 // return value the apiclient answered beside the group.
 func TestRender_AdminGroupDelete(t *testing.T) {
-	out := renderMenuPage(t, "/admin_groups_delete.html", map[string]interface{}{
-		"group":          &api.GroupResponse{ID: 2, GroupIdentifier: "admins", Description: "Administradores"},
-		"callerCan":      api.GroupCallerCanResponse{Change: true, ChangeHoldings: true, Delete: true},
-		"countOfUsers":   17,
-		"countOfClients": 3,
+	t.Run("multiline description preserved in delete facts", func(t *testing.T) {
+		const rawDesc = "Administradores\n\nEquipe & <ops>\r\nSuporte\rPlantão"
+		const parsedDesc = "Administradores\n\nEquipe & <ops>\nSuporte\nPlantão"
+		out := renderMenuPage(t, "/admin_groups_delete.html", map[string]interface{}{
+			"group":          &api.GroupResponse{ID: 2, GroupIdentifier: "admins", Description: rawDesc},
+			"callerCan":      api.GroupCallerCanResponse{Change: true, ChangeHoldings: true, Delete: true},
+			"countOfUsers":   17,
+			"countOfClients": 3,
+		})
+
+		assert.Contains(t, out, "admins")
+		assertDetailListMultilineDescriptionBDI(t, out, "Descrição", parsedDesc)
+		assert.Contains(t, out, "<dt>Usuários</dt>")
+		assert.Regexp(t, `<dd>17 <a`, out,
+			"the user count the administrator is about to orphan has to be on the page")
+		assert.Contains(t, out, "<dt>Clientes</dt>") //nolint:misspell // the pt-BR catalog's text: "Clientes" is Portuguese, not a misspelling of "Clients"
+		assert.Contains(t, out, "<dd>3</dd>")
+		assert.Contains(t, out, `id="groupIdentifier"`)
+		assert.Contains(t, out, `id="btnDelete"`)
 	})
 
-	assert.Contains(t, out, "admins")
-	assert.Contains(t, out, "Administradores")
-	assert.Contains(t, out, "<dt>Usuários</dt>")
-	assert.Regexp(t, `<dd>17 <a`, out,
-		"the user count the administrator is about to orphan has to be on the page")
-	assert.Contains(t, out, "<dt>Clientes</dt>") //nolint:misspell // the pt-BR catalog's text: "Clientes" is Portuguese, not a misspelling of "Clients"
-	assert.Contains(t, out, "<dd>3</dd>")
+	t.Run("empty description omitted from delete facts", func(t *testing.T) {
+		out := renderMenuPage(t, "/admin_groups_delete.html", map[string]interface{}{
+			"group":          &api.GroupResponse{ID: 2, GroupIdentifier: "admins", Description: ""},
+			"callerCan":      api.GroupCallerCanResponse{Change: true, ChangeHoldings: true, Delete: true},
+			"countOfUsers":   17,
+			"countOfClients": 3,
+		})
+
+		assert.Contains(t, out, "admins")
+		assertDetailListOmitsTerm(t, out, "Descrição")
+		assert.Contains(t, out, `id="groupIdentifier"`)
+		assert.Contains(t, out, `id="btnDelete"`)
+	})
 }
 
 // The attributes page, both arms: a group with attributes and a group with none. The empty arm is

@@ -99,7 +99,7 @@
       <dd class="font-mono text-sm break-words"><bdi dir="ltr">{{ .storedGroup.GroupIdentifier }}</bdi></dd>
       {{ if .storedGroup.Description }}
       <dt>{{ T $.ctx "adminconsole.admin_groups.settings.field.description" }}</dt>
-      <dd><bdi>{{ .storedGroup.Description }}</bdi></dd>
+      <dd><bdi class="whitespace-pre-line">{{ .storedGroup.Description }}</bdi></dd>
       {{ end }}
       <dt>{{ T $.ctx "adminconsole.admin_groups.common.include_access" }}</dt>
       <dd>{{ if .storedGroup.IncludeInAccessToken }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>

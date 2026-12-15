@@ -93,6 +93,34 @@ func TestRender_EveryValueAnAdminPageShowsIsMarkedByItsDirection(t *testing.T) {
 				`<li class="break-words"><bdi dir="ltr">orders-api:read</bdi></li>`,
 				`<a class="text-link" href="/admin/roles/9/details"><bdi dir="ltr">order-manager</bdi></a>`,
 			}, nil},
+		{"a group's read-only settings", "/admin/groups/5/settings", "/admin_groups_settings.html",
+			map[string]interface{}{
+				"groupId": int64(5),
+				"storedGroup": &api.GroupResponse{
+					ID:                   5,
+					GroupIdentifier:      "ops-team",
+					Description:          "فريق العمليات (v2)\n\nالدعم\r\nالمبيعات\rالتدقيق",
+					IncludeInAccessToken: true,
+				},
+				"callerCan": api.GroupCallerCanResponse{Change: false},
+			},
+			[]string{
+				`<dd class="font-mono text-sm break-words"><bdi dir="ltr">ops-team</bdi></dd>`,
+			}, nil},
+		{"a group's delete confirmation", "/admin/groups/5/delete", "/admin_groups_delete.html",
+			map[string]interface{}{
+				"group": &api.GroupResponse{
+					ID:              5,
+					GroupIdentifier: "ops-team",
+					Description:     "فريق العمليات (v2)\n\nالدعم\r\nالمبيعات\rالتدقيق",
+				},
+				"callerCan":      api.GroupCallerCanResponse{Change: true, Delete: true},
+				"countOfUsers":   2,
+				"countOfClients": 1,
+			},
+			[]string{
+				`<dd class="font-mono text-sm break-words"><bdi dir="ltr">ops-team</bdi></dd>`,
+			}, nil},
 		{"a group's members", "/admin/groups/5/members", "/admin_groups_members.html",
 			map[string]interface{}{
 				"groupId":         int64(5),
@@ -431,6 +459,9 @@ func TestRender_EveryValueAnAdminPageShowsIsMarkedByItsDirection(t *testing.T) {
 				assertConsoleValueMarks(t, out, valueMarks{shown: tc.shown, shownLike: tc.shownLike})
 				if tc.page == "/admin_users_permissions.html" || tc.page == "/admin_clients_permissions.html" {
 					assertMultilineDescriptionBDI(t, out, "effectivePermissionsTable", "North\nSouth\nEast\nWest")
+				}
+				if tc.page == "/admin_groups_settings.html" || tc.page == "/admin_groups_delete.html" {
+					assertDetailListMultilineDescriptionBDI(t, out, "", "فريق العمليات (v2)\n\nالدعم\nالمبيعات\nالتدقيق")
 				}
 			})
 		}

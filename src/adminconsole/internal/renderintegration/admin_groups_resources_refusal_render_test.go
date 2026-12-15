@@ -730,7 +730,9 @@ func (a *groupDeleteRefusalAPI) DeleteGroup(_ context.Context, _ string, _ int64
 // 409 LAST_ADMINISTRATOR refusal, to #groupIdentifier directly under the field with no top notice
 // (#845).
 func TestRender_AdminGroupDelete_Refusals(t *testing.T) {
-	admins := &api.GroupResponse{ID: 2, GroupIdentifier: "admins", Description: "Admins", MemberCount: 1}
+	const rawDesc = "Admins\n\nPrimary & <ops>\r\nBackup\rAudit"
+	const parsedDesc = "Admins\n\nPrimary & <ops>\nBackup\nAudit"
+	admins := &api.GroupResponse{ID: 2, GroupIdentifier: "admins", Description: rawDesc, MemberCount: 1}
 
 	for _, tc := range []struct {
 		name  string
@@ -751,6 +753,7 @@ func TestRender_AdminGroupDelete_Refusals(t *testing.T) {
 				"/admin/groups/2/delete", url.Values{"groupIdentifier": {tc.typed}}, handlertest.WithPathValue("groupId", "2"))
 
 			assert.False(t, apiClient.deleted)
+			assertDetailListMultilineDescriptionBDI(t, out, "Descrição", parsedDesc)
 			assert.NotContains(t, out, `id="delete-error"`)
 			assert.NotContains(t, out, `notice-danger`)
 			assert.Regexp(t, `<input [^>]*id="groupIdentifier"[^>]* autofocus aria-invalid="true" aria-describedby="groupIdentifier-error">\s*<p class="field-error" id="groupIdentifier-error">`+tc.want+`</p>`, out)
