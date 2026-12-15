@@ -62,11 +62,13 @@ data:
   GOIABADA_ADMIN_EMAIL: "admin@example.com"
   # Envoy, the one gateway in front, appends the address it received each connection from
   # to X-Forwarded-For, so trusting one hop, the rightmost entry, needs no list.
-  # Under the gateway's Cluster traffic policy, Envoy receives each connection from a node,
-  # so the servers see a node's address for every client rather than the client's own.
+  # Under the gateway's Cluster traffic policy, Envoy typically receives each connection
+  # from a node (or a proxying load balancer), so the servers see a node's address (or the
+  # load balancer's) for every client rather than the client's own.
   # Set the list only when a CDN or a second load balancer sits in front of Envoy, naming
-  # every hop, the Envoy pods included. A caller reaching the Service directly chooses the
-  # address it is counted and audited under, and no list stops that: opting out of
+  # every hop, the Envoy pods included. With the list empty (or from any address you list),
+  # a caller reaching the Service directly chooses the address it is counted and audited
+  # under, and a proxy list does not prevent direct connections: opting out of
   # NetworkPolicies adds no ingress restrictions, and the opt-in policies require CNI
   # enforcement and admit all pods in the selected routing namespace to both servers (plus
   # any pod labelled app: goiabada-adminconsole in this namespace to the auth server). See
@@ -80,10 +82,10 @@ data:
   # email (wrong passwords, password-reset mails and registration notices) apply either way.
   # The limits are listed at
   # https://goiabada.dev/reference/environment-variables/#rate-limits
-  # Under the gateway's Cluster traffic policy the servers see a node's address, so the
-  # per-IP limits count every client arriving through one node together. With it on, 10
-  # wrong passwords block an email's password sign-ins for 15 minutes for every client
-  # through a node, since they all count as one network.
+  # Under the gateway's Cluster traffic policy the servers typically see a node's address
+  # (or a proxying load balancer's), so the per-IP limits count every client arriving through
+  # one node together. With it on, 10 wrong passwords block an email's password sign-ins for
+  # 15 minutes for every client through a node, since they all count as one network.
   # With it on, the auth server logs a warning at every start that it trusts one proxy hop
   # with no list; behind Envoy alone, that is expected.
   GOIABADA_AUTHSERVER_RATELIMITER_ENABLED: "false"
@@ -129,11 +131,13 @@ data:
   GOIABADA_ADMINCONSOLE_BASEURL: "https://admin.example.com"
   # Envoy, the one gateway in front, appends the address it received each connection from
   # to X-Forwarded-For, so trusting one hop, the rightmost entry, needs no list.
-  # Under the gateway's Cluster traffic policy, Envoy receives each connection from a node,
-  # so the servers see a node's address for every client rather than the client's own.
+  # Under the gateway's Cluster traffic policy, Envoy typically receives each connection
+  # from a node (or a proxying load balancer), so the servers see a node's address (or the
+  # load balancer's) for every client rather than the client's own.
   # Set the list only when a CDN or a second load balancer sits in front of Envoy, naming
-  # every hop, the Envoy pods included. A caller reaching the Service directly chooses the
-  # address it is counted and audited under, and no list stops that: opting out of
+  # every hop, the Envoy pods included. With the list empty (or from any address you list),
+  # a caller reaching the Service directly chooses the address it is counted and audited
+  # under, and a proxy list does not prevent direct connections: opting out of
   # NetworkPolicies adds no ingress restrictions, and the opt-in policies require CNI
   # enforcement and admit all pods in the selected routing namespace to both servers (plus
   # any pod labelled app: goiabada-adminconsole in this namespace to the auth server). See
@@ -239,7 +243,7 @@ spec:
       annotations:
         # The checksum of the ConfigMaps the pod reads, which it reads only when it starts: a
         # manifest whose ConfigMaps changed changes it, so applying the manifest rolls the pods.
-        goiabada.dev/config-checksum: "3d9b18ebeffc17b2cb981f1f7d3e8f23eb156bbdadd9b19c35ce84e18d9cac1e"
+        goiabada.dev/config-checksum: "81cd91b1be6250175e42a51167ff63e5958f6dd019dcd9234c4e9d5e35f0ad12"
         "example.com/owner": "identity-team@example.com"
     spec:
       # The server's own account, not the namespace's default, which a cluster policy may refuse.
@@ -477,7 +481,7 @@ spec:
       annotations:
         # The checksum of the ConfigMaps the pod reads, which it reads only when it starts: a
         # manifest whose ConfigMaps changed changes it, so applying the manifest rolls the pods.
-        goiabada.dev/config-checksum: "b0e4af45164d829ff7eb95688216a6050cb3ba3ddb2300de2ccfc818b91e3d5e"
+        goiabada.dev/config-checksum: "db2a7866381b7813c8ded03fa461acf8e4ea72500f653a286c7260d54ebfb117"
         "example.com/owner": "identity-team@example.com"
     spec:
       # The server's own account, not the namespace's default, which a cluster policy may refuse.
@@ -699,8 +703,9 @@ spec:
 # There are no egress rules: the SMTP host and port are settings in the database, and the
 # database host is often a DNS name, neither of which a NetworkPolicy can select, so an
 # egress rule would cut email or the database.
-# A workload in another namespace that calls the auth server through its Service, for
-# /certs or /userinfo, is refused once enforced until you admit its namespace by adding to the first rule's from:
+# Once enforced, unless another policy admits it, a workload outside the admitted peers that
+# calls the auth server through its Service, for /certs or /userinfo, is refused until you
+# admit its namespace by adding to the first rule's from:
 #   - namespaceSelector:
 #       matchLabels:
 #         kubernetes.io/metadata.name: <its namespace>

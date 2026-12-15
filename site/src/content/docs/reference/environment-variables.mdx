@@ -248,7 +248,7 @@ Turn `TRUST_PROXY_HEADERS` on behind a proxy. With `TRUSTED_PROXIES` empty, the 
 Once you set `TRUSTED_PROXIES`, it must include the proxy that connects to Goiabada: forwarded headers from any other address are ignored. An entry in `TRUSTED_PROXIES` that's neither an IP address nor a CIDR range stops the server at start, even with `TRUST_PROXY_HEADERS` off.
 
 <Aside type="caution">
-A client that reaches Goiabada without going through your proxy can claim any address it likes. Route client traffic through your proxy and restrict direct access to the servers' ports, leaving only the proxy and the admin console's direct connection to the auth server (or your admitted cluster peers on Kubernetes). See [Client IP and proxy trust](/deploy/client-ip-and-proxy-trust/#set-it-up) and [Who can reach Goiabada](/deploy/kubernetes/security/#who-can-reach-goiabada).
+With `TRUST_PROXY_HEADERS` on and `TRUSTED_PROXIES` empty — or from any address listed in `TRUSTED_PROXIES` — a client that reaches Goiabada without going through your proxy can claim any address it likes, and `TRUSTED_PROXIES` doesn't prevent direct connections. Route client traffic through your proxy and restrict direct access to the servers' ports, leaving only the proxy and the admin console's direct connection to the auth server (or your admitted cluster peers on Kubernetes). See [Client IP and proxy trust](/deploy/client-ip-and-proxy-trust/#set-it-up) and [Who can reach Goiabada](/deploy/kubernetes/security/#who-can-reach-goiabada).
 </Aside>
 
 ## Session keys

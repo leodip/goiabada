@@ -60,11 +60,12 @@ data:
   # auth server's log once it runs.
   # Set the list only when a CDN or a second load balancer sits in front of the routing
   # layer, naming every hop, the routing layer's pods included.
-  # A caller reaching the Service directly chooses the address it is counted and audited
-  # under, and no list stops that: opting out of NetworkPolicies adds no ingress
-  # restrictions, and the opt-in policies require CNI enforcement and admit all pods in the
-  # selected routing namespace to both servers (plus any pod labelled
-  # app: goiabada-adminconsole in this namespace to the auth server). See
+  # With the list empty (or from any address you list), a caller reaching the Service
+  # directly chooses the address it is counted and audited under, and a proxy list does not
+  # prevent direct connections: opting out of NetworkPolicies adds no ingress restrictions,
+  # and the opt-in policies require CNI enforcement and admit all pods in the selected
+  # routing namespace to both servers (plus any pod labelled app: goiabada-adminconsole in
+  # this namespace to the auth server). See
   # https://goiabada.dev/deploy/kubernetes/security/#who-can-reach-goiabada
   GOIABADA_AUTHSERVER_TRUST_PROXY_HEADERS: "true"
   GOIABADA_AUTHSERVER_TRUSTED_PROXIES: ""
@@ -123,11 +124,12 @@ data:
   # auth server's log once it runs.
   # Set the list only when a CDN or a second load balancer sits in front of the routing
   # layer, naming every hop, the routing layer's pods included.
-  # A caller reaching the Service directly chooses the address it is counted and audited
-  # under, and no list stops that: opting out of NetworkPolicies adds no ingress
-  # restrictions, and the opt-in policies require CNI enforcement and admit all pods in the
-  # selected routing namespace to both servers (plus any pod labelled
-  # app: goiabada-adminconsole in this namespace to the auth server). See
+  # With the list empty (or from any address you list), a caller reaching the Service
+  # directly chooses the address it is counted and audited under, and a proxy list does not
+  # prevent direct connections: opting out of NetworkPolicies adds no ingress restrictions,
+  # and the opt-in policies require CNI enforcement and admit all pods in the selected
+  # routing namespace to both servers (plus any pod labelled app: goiabada-adminconsole in
+  # this namespace to the auth server). See
   # https://goiabada.dev/deploy/kubernetes/security/#who-can-reach-goiabada
   GOIABADA_ADMINCONSOLE_TRUST_PROXY_HEADERS: "true"
   GOIABADA_ADMINCONSOLE_TRUSTED_PROXIES: ""
@@ -213,7 +215,7 @@ spec:
       annotations:
         # The checksum of the ConfigMaps the pod reads, which it reads only when it starts: a
         # manifest whose ConfigMaps changed changes it, so applying the manifest rolls the pods.
-        goiabada.dev/config-checksum: "941dad3fe91c29496b9b57ba4521a2a611cc5545ce12fea1a9a5f0e7794aa66a"
+        goiabada.dev/config-checksum: "52d004a8894e44709eedaafea9c3c46b5f317e74f3827fad7019cbc4545ccab4"
     spec:
       # The server's own account, not the namespace's default, which a cluster policy may refuse.
       serviceAccountName: goiabada-authserver
@@ -438,7 +440,7 @@ spec:
       annotations:
         # The checksum of the ConfigMaps the pod reads, which it reads only when it starts: a
         # manifest whose ConfigMaps changed changes it, so applying the manifest rolls the pods.
-        goiabada.dev/config-checksum: "2f993fd6e088f26eacc19942c7d3fc044ced6f60eea4d3bbb815d58e4e94d915"
+        goiabada.dev/config-checksum: "4a40fae4cfe18db0568aa83375e12e3cc564bb86eeb36adc9cd71b25f1dd853a"
     spec:
       # The server's own account, not the namespace's default, which a cluster policy may refuse.
       serviceAccountName: goiabada-adminconsole
@@ -645,8 +647,9 @@ spec:
 # There are no egress rules: the SMTP host and port are settings in the database, and the
 # database host is often a DNS name, neither of which a NetworkPolicy can select, so an
 # egress rule would cut email or the database.
-# A workload in another namespace that calls the auth server through its Service, for
-# /certs or /userinfo, is refused once enforced until you admit its namespace by adding to from:
+# Once enforced, unless another policy admits it, a workload outside the admitted peers that
+# calls the auth server through its Service, for /certs or /userinfo, is refused until you
+# admit its namespace by adding to from:
 #   - namespaceSelector:
 #       matchLabels:
 #         kubernetes.io/metadata.name: <its namespace>

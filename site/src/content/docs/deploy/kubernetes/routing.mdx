@@ -112,7 +112,7 @@ Let nothing but the load balancer reach the routing layer: it serves both hosts 
 
 ## Who can reach Goiabada
 
-NetworkPolicies are off by default, which adds no ingress restrictions. With NetworkPolicies on, the wizard asks the namespace your routing layer's proxies run in, and adds ingress-only policies admitting all pods in that namespace to both servers and any pod labelled `app: goiabada-adminconsole` in the deployment namespace to the auth server, when enforced by your network plugin. Once enforced, a policy naming the wrong namespace refuses the routing layer's own connections: the route answers `502` or times out. See [Who can reach Goiabada](/deploy/kubernetes/security/#who-can-reach-goiabada) for enforcement, additive policies, node access and what you must restrict separately.
+NetworkPolicies are off by default, which adds no ingress restrictions. With NetworkPolicies on, the wizard asks the namespace your routing layer's proxies run in, and adds ingress-only policies permitting all pods in that namespace to reach both servers and any pod labelled `app: goiabada-adminconsole` in the deployment namespace to reach the auth server, when enforced by your network plugin. Once enforced, unless another policy admits those proxies, naming the wrong namespace blocks the routing layer's own connections: the route answers `502` or times out. See [Who can reach Goiabada](/deploy/kubernetes/security/#who-can-reach-goiabada) for enforcement, additive policies, node access and what you must restrict separately.
 
 The namespace is where the proxies' pods run, which isn't always the Gateway's or the controller's own:
 
@@ -131,7 +131,7 @@ Check what Goiabada sees once it runs: request any page, then read that request'
 kubectl logs -n goiabada deployment/goiabada-authserver | grep 'http request' | tail -3
 ```
 
-Your own address means the per-address limits count each client alone, provided direct access from untrusted callers is restricted and your routing layer sanitizes inbound forwarding headers (see [Who can reach Goiabada](/deploy/kubernetes/security/#who-can-reach-goiabada)). One address for every client, a node's or a load balancer's, means they'd count everyone together: keep the rate limiter off, or see [Client IP and proxy trust](/deploy/client-ip-and-proxy-trust/#kubernetes). A load balancer in front that ends TLS and appends to `X-Forwarded-For` is a second hop: list every hop, as [A second proxy hop](/deploy/client-ip-and-proxy-trust/#a-second-proxy-hop) describes.
+Seeing your own address shows Goiabada received the client's address for that request rather than a shared node or load balancer address, provided direct access from untrusted callers is restricted and your routing layer sanitizes inbound forwarding headers (see [Who can reach Goiabada](/deploy/kubernetes/security/#who-can-reach-goiabada) and [rate limits](/reference/environment-variables/#rate-limits) for how shared addresses and IPv6 `/64` prefixes are grouped). One address for every client, a node's or a load balancer's, means they'd count everyone together: keep the rate limiter off, or see [Client IP and proxy trust](/deploy/client-ip-and-proxy-trust/#kubernetes). A load balancer in front that ends TLS and appends to `X-Forwarded-For` is a second hop: list every hop, as [A second proxy hop](/deploy/client-ip-and-proxy-trust/#a-second-proxy-hop) describes.
 
 ## Next steps
 

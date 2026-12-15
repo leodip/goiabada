@@ -734,7 +734,7 @@ func TestKubernetesInstructions_SayWhatTheMetricsAnswerNeeds(t *testing.T) {
 		"podmonitor":  {func(c *Config) { c.Metrics = metricsPodMonitor }, []string{"9190", "9191", "CRDs", "kubectl apply exits 1", "podMonitorSelector", monitoringDocs}},
 		"with NetworkPolicies": {func(c *Config) {
 			c.Metrics, c.NetworkPolicy, c.MetricsNamespace = metricsPodMonitor, true, "observability"
-		}, []string{"observability", "metrics ports alone"}},
+		}, []string{"second rule", "observability", "metrics ports alone"}},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

@@ -846,8 +846,8 @@ func (w *wizard) askTrafficPolicy() error {
 	}
 	w.out.println("Envoy Gateway's load balancer Service has a traffic policy, which decides the address")
 	w.out.println("Goiabada sees for each client, and so what it rate limits and audits:")
-	w.out.println("  1. Cluster: works behind every load balancer. Goiabada sees a node's address for")
-	w.out.println("     every client, not the client's own.")
+	w.out.println("  1. Cluster: works behind every load balancer. Goiabada typically sees a node's address")
+	w.out.println("     (or a proxying load balancer's) for every client, not the client's own.")
 	w.out.println("  2. Local, with Envoy on every node as a DaemonSet: Goiabada sees the client's address,")
 	w.out.println("     at the cost of an Envoy pod on every node, when the load balancer passes each")
 	w.out.println("     connection through. One that proxies connections, as some do, shows Goiabada its")
@@ -878,10 +878,11 @@ func (w *wizard) askNetworkPolicy() error {
 	w.out.println("routing layer's namespace, plus any pod labelled app: goiabada-adminconsole in this")
 	w.out.println("namespace to the auth server.")
 	w.out.println("  Yes: adds two ingress-only NetworkPolicies. Enforced only by a CNI that implements")
-	w.out.println("       NetworkPolicy (an unenforced policy adds no restrictions); once enforced, other")
-	w.out.println("       pods are refused, including a workload in another namespace that calls the auth")
-	w.out.println("       server's Service for /certs or /userinfo, until you admit its namespace as the")
-	w.out.println("       policy's comment shows.")
+	w.out.println("       NetworkPolicy (an unenforced policy adds no restrictions). Permissions add across")
+	w.out.println("       policies (other policies can widen access, and the pod's own node stays allowed);")
+	w.out.println("       where no other policy admits it, a workload outside the admitted peers — such as")
+	w.out.println("       one calling the auth server's Service for /certs or /userinfo — is refused until")
+	w.out.println("       you admit its namespace as the policy's comment shows.")
 	w.out.println("  No:  adds no NetworkPolicies or ingress restrictions. Unless you restrict access")
 	w.out.println("       separately, any pod in the cluster can reach both servers directly, making audit")
 	w.out.println("       addresses and IP-based rate limits unreliable (any caller can send its own")
@@ -998,12 +999,13 @@ func (w *wizard) askRateLimiter() error {
 			w.out.println("If it proxies them, every client shares the load balancer's address: check the")
 			w.out.println("ip= of your own request in the auth server's log once it runs.")
 		} else {
-			w.out.println("Under the Cluster traffic policy Goiabada sees a node's address, so the per-address")
-			w.out.println("limits count every user the load balancer sends through one node together (30 password")
-			w.out.println("posts a minute and 20 forgot-password requests per 5 minutes per node, for example),")
-			w.out.println("which throttles sign-ins on a busy site. That is why it is off by default here.")
-			w.out.println("On, every client through a node counts as one network, so 10 wrong passwords block an")
-			w.out.println("email's password sign-ins for 15 minutes for every client through a node.")
+			w.out.println("Under the Cluster traffic policy Goiabada typically sees a node's address (or a proxying")
+			w.out.println("load balancer's), so the per-address limits count every user the load balancer sends")
+			w.out.println("through one node together (30 password posts a minute and 20 forgot-password requests per")
+			w.out.println("5 minutes per node, for example), which throttles sign-ins on a busy site. That is why it")
+			w.out.println("is off by default here. On, every client through a node counts as one network, so 10")
+			w.out.println("wrong passwords block an email's password sign-ins for 15 minutes for every client")
+			w.out.println("through a node.")
 		}
 	} else if w.config.Deployment.asksRouting {
 		w.out.println("Goiabada sees the address each connection reached your routing layer from, which can be")
@@ -1061,7 +1063,8 @@ func (w *wizard) askMetrics() error {
 
 	if c.admitsMetricsScraper() {
 		w.out.println()
-		w.out.println("The NetworkPolicies admit the scraper's namespace to the metrics ports, and to nothing else.")
+		w.out.println("Each NetworkPolicy adds a second ingress rule admitting the scraper's namespace to its")
+		w.out.println("metrics port alone.")
 		namespace, err := w.namespace("Namespace your metrics scraper runs in", defaultMetricsNamespace)
 		if err != nil {
 			return err

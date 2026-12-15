@@ -58,8 +58,9 @@ data:
   # connection from the address the load balancer leaves on it: the client's address when
   # the load balancer passes connections through, and its own when it proxies them.
   # Set the list only when a CDN or a second load balancer sits in front of Envoy, naming
-  # every hop, the Envoy pods included. A caller reaching the Service directly chooses the
-  # address it is counted and audited under, and no list stops that: opting out of
+  # every hop, the Envoy pods included. With the list empty (or from any address you list),
+  # a caller reaching the Service directly chooses the address it is counted and audited
+  # under, and a proxy list does not prevent direct connections: opting out of
   # NetworkPolicies adds no ingress restrictions, and the opt-in policies require CNI
   # enforcement and admit all pods in the selected routing namespace to both servers (plus
   # any pod labelled app: goiabada-adminconsole in this namespace to the auth server). See
@@ -118,8 +119,9 @@ data:
   # connection from the address the load balancer leaves on it: the client's address when
   # the load balancer passes connections through, and its own when it proxies them.
   # Set the list only when a CDN or a second load balancer sits in front of Envoy, naming
-  # every hop, the Envoy pods included. A caller reaching the Service directly chooses the
-  # address it is counted and audited under, and no list stops that: opting out of
+  # every hop, the Envoy pods included. With the list empty (or from any address you list),
+  # a caller reaching the Service directly chooses the address it is counted and audited
+  # under, and a proxy list does not prevent direct connections: opting out of
   # NetworkPolicies adds no ingress restrictions, and the opt-in policies require CNI
   # enforcement and admit all pods in the selected routing namespace to both servers (plus
   # any pod labelled app: goiabada-adminconsole in this namespace to the auth server). See
@@ -208,7 +210,7 @@ spec:
       annotations:
         # The checksum of the ConfigMaps the pod reads, which it reads only when it starts: a
         # manifest whose ConfigMaps changed changes it, so applying the manifest rolls the pods.
-        goiabada.dev/config-checksum: "51a7dc00e9ae3f8d4be486f645e2d05507cd36f90371a6bcd1aa2cb065d38d42"
+        goiabada.dev/config-checksum: "edace8f52d5ea68e906eb116cca93a4a7240953e40c12d7fc5a1df8cb5059e20"
     spec:
       # The server's own account, not the namespace's default, which a cluster policy may refuse.
       serviceAccountName: goiabada-authserver
@@ -433,7 +435,7 @@ spec:
       annotations:
         # The checksum of the ConfigMaps the pod reads, which it reads only when it starts: a
         # manifest whose ConfigMaps changed changes it, so applying the manifest rolls the pods.
-        goiabada.dev/config-checksum: "5c6357a7f76ec624842a73f2b75462da74061dd68f29cb94d5ec0d241af23a34"
+        goiabada.dev/config-checksum: "6006391287b0915fde9d3cf155db91b1abbb1432914f2b8b5583a456fd9fbfe2"
     spec:
       # The server's own account, not the namespace's default, which a cluster policy may refuse.
       serviceAccountName: goiabada-adminconsole

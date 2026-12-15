@@ -400,7 +400,7 @@ func TestKubernetesManifest_SaysWhichAddressTheServersSee(t *testing.T) {
 		{
 			name:      string(trafficPolicyCluster),
 			configure: func(c *Config) { c.GatewayTrafficPolicy = trafficPolicyCluster },
-			said:      []string{"a node's address", "Cluster"},
+			said:      []string{"a node's address", "load balancer's", "typically", "Cluster"},
 			unsaid:    []string{"the client's address"},
 		},
 		{
@@ -429,6 +429,8 @@ func TestKubernetesManifest_SaysWhichAddressTheServersSee(t *testing.T) {
 				}
 				comment := proseOf(commentAbove(lines, i))
 				for _, want := range slices.Concat(testCase.said, []string{
+					"With the list empty (or from any address you list)",
+					"a proxy list does not prevent direct connections",
 					"adds no ingress restrictions",
 					"CNI enforcement",
 					"routing namespace",
@@ -442,6 +444,7 @@ func TestKubernetesManifest_SaysWhichAddressTheServersSee(t *testing.T) {
 				for _, forbidden := range slices.Concat(testCase.unsaid, []string{
 					"admitting only Envoy",
 					"admitting only the routing layer",
+					"no list stops",
 				}) {
 					if strings.Contains(comment, forbidden) {
 						t.Errorf("line %d's comment still says %q: %q", i+1, forbidden, comment)
@@ -519,6 +522,8 @@ func TestKubernetesManifest_AdmitsRoutingNamespaceAndConsolePeersWhenAsked(t *te
 						"an unenforced policy adds no restrictions",
 						"Permissions add across NetworkPolicies",
 						"pod's own node",
+						"unless another policy admits it",
+						"outside the admitted peers",
 						reachabilityDocs,
 						"egress", "SMTP", "database", "CNI", "kubernetes.io/metadata.name: <",
 					},
@@ -584,7 +589,7 @@ func TestKubernetesManifest_AdmitsRoutingNamespaceAndConsolePeersWhenAsked(t *te
 							t.Errorf("the policy's comment does not mention %q: %q", said, comment)
 						}
 					}
-					for _, overclaim := range []string{"Envoy's proxies", "from nothing else", "alone:", "admitting only"} {
+					for _, overclaim := range []string{"Envoy's proxies", "from nothing else", "alone:", "admitting only", "in another namespace that calls"} {
 						if strings.Contains(comment, overclaim) {
 							t.Errorf("the policy's comment still overclaims %q: %q", overclaim, comment)
 						}

@@ -413,10 +413,10 @@ func (c *Config) rateLimiterComment() []string {
 	switch {
 	case c.servedByEnvoyGateway() && c.GatewayTrafficPolicy == trafficPolicyCluster:
 		lines = append(lines,
-			"Under the gateway's Cluster traffic policy the servers see a node's address, so the",
-			"per-IP limits count every client arriving through one node together. With it on, 10",
-			"wrong passwords block an email's password sign-ins for 15 minutes for every client",
-			"through a node, since they all count as one network.",
+			"Under the gateway's Cluster traffic policy the servers typically see a node's address",
+			"(or a proxying load balancer's), so the per-IP limits count every client arriving through",
+			"one node together. With it on, 10 wrong passwords block an email's password sign-ins for",
+			"15 minutes for every client through a node, since they all count as one network.",
 			"With it on, the auth server logs a warning at every start that it trusts one proxy hop",
 			"with no list; behind Envoy alone, that is expected.")
 	case c.servedByEnvoyGateway():
