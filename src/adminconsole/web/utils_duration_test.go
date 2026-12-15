@@ -589,6 +589,30 @@ var wholeNumberDurationFixtures = []wholeNumberDurationFixture{
 		client: wholeNumberExpectation{status: duration.ParseMalformed, preview: fixtureInvalidMsg},
 	},
 	{
+		name:   "leading BOM U+FEFF",
+		raw:    "\uFEFF90",
+		global: wholeNumberExpectation{status: duration.ParseMalformed, preview: fixtureInvalidMsg},
+		client: wholeNumberExpectation{status: duration.ParseMalformed, preview: fixtureInvalidMsg},
+	},
+	{
+		name:   "trailing BOM U+FEFF",
+		raw:    "90\uFEFF",
+		global: wholeNumberExpectation{status: duration.ParseMalformed, preview: fixtureInvalidMsg},
+		client: wholeNumberExpectation{status: duration.ParseMalformed, preview: fixtureInvalidMsg},
+	},
+	{
+		name:   "surrounding NEL U+0085",
+		raw:    "\u008590\u0085",
+		global: wholeNumberExpectation{status: duration.ParseOK, seconds: 90, preview: "1 minute, 30 seconds"},
+		client: wholeNumberExpectation{status: duration.ParseOK, seconds: 90, preview: "1 minute, 30 seconds"},
+	},
+	{
+		name:   "NEL-only blank",
+		raw:    "\u0085",
+		global: wholeNumberExpectation{status: duration.ParseMalformed, preview: fixtureInvalidMsg},
+		client: wholeNumberExpectation{status: duration.ParseMalformed, preview: fixtureInvalidMsg},
+	},
+	{
 		name:   "minimum positive boundary",
 		raw:    "1",
 		global: wholeNumberExpectation{status: duration.ParseOK, seconds: 1, preview: "1 second"},
@@ -1605,14 +1629,16 @@ process.stdin.on("end", function () {
       addEventListener: function (type, fn) { (inputListeners[type] = inputListeners[type] || []).push(fn); },
       fire: function (type, ev) { (inputListeners[type] || []).forEach(function (fn) { fn(ev || {}); }); }
     };
-    const hiddenUnit = { value: c.unit, defaultValue: c.unit };
+    const hiddenUnit = { name: c.unitId, value: c.unit, defaultValue: c.unit, disabled: false };
     const fixedUnit = { id: c.fixedUnitId, hidden: false, textContent: c.fixedUnitText || "" };
     const picker = { hidden: true };
+    const initSelectUnit = c.initialSelectUnit || c.unit;
     const options = unitOptions.map(function (o) {
-      return { value: o.value, textContent: o.text, selected: o.value === c.unit };
+      return { value: o.value, textContent: o.text, selected: o.value === initSelectUnit };
     });
     const selectEl = {
       id: c.unitId,
+      name: c.unitId,
       disabled: true,
       options: options,
       get selectedIndex() {
@@ -1637,6 +1663,12 @@ process.stdin.on("end", function () {
       textContent: ""
     };
     const note = { id: c.noteId, textContent: "" };
+    const monthNote = {
+      id: c.unitId + "MonthNote",
+      hidden: true,
+      dataset: { durationMonthLabel: "Months (30 days each)" },
+      textContent: ""
+    };
     const liveStatuses = [];
     const fieldEl = {
       dataset: {
@@ -1652,6 +1684,7 @@ process.stdin.on("end", function () {
         if (sel === "[data-duration-unit-select]") return selectEl;
         if (sel === "[data-duration-for]") return output;
         if (sel === "[data-duration-unit-note]") return note;
+        if (sel === "[data-duration-month-note]") return monthNote;
         return null;
       },
       appendChild: function (child) {
@@ -1706,10 +1739,14 @@ process.stdin.on("end", function () {
       return {
         amount: amountInput.value,
         selectUnit: selectEl.value,
+        selectName: selectEl.name || "",
         hiddenUnit: hiddenUnit.value,
+        hiddenDisabled: !!hiddenUnit.disabled,
         fixedHidden: fixedUnit.hidden,
         pickerHidden: picker.hidden,
         selectDisabled: selectEl.disabled,
+        monthNoteHidden: monthNote.hidden,
+        monthNoteText: monthNote.textContent,
         readout: output.textContent,
         note: note.textContent,
         status: liveStatuses.length > 0 ? liveStatuses[0].textContent : "",
@@ -1742,7 +1779,11 @@ process.stdin.on("end", function () {
         }
       } else if (a.type === "pageshow") {
         if (a.amount !== undefined) amountInput.value = a.amount;
-        if (a.unit !== undefined) hiddenUnit.value = a.unit;
+        if (a.selectUnit !== undefined) selectEl.value = a.selectUnit;
+        if (a.unit !== undefined) {
+          selectEl.value = a.unit;
+          hiddenUnit.value = a.unit;
+        }
         (windowListeners.pageshow || []).forEach(function (fn) { fn(); });
       }
       steps.push(Object.assign({ step: a.name }, snapshot()));
@@ -1772,21 +1813,26 @@ func TestUtilsJS_DurationFieldsExactConversionAndKeyboard(t *testing.T) {
 	}
 
 	type fieldAction struct {
-		Name   string  `json:"name"`
-		Type   string  `json:"type"`
-		Value  string  `json:"value"`
-		Key    string  `json:"key,omitempty"`
-		Amount *string `json:"amount,omitempty"`
-		Unit   *string `json:"unit,omitempty"`
+		Name       string  `json:"name"`
+		Type       string  `json:"type"`
+		Value      string  `json:"value"`
+		Key        string  `json:"key,omitempty"`
+		Amount     *string `json:"amount,omitempty"`
+		Unit       *string `json:"unit,omitempty"`
+		SelectUnit *string `json:"selectUnit,omitempty"`
 	}
 	type fieldSnapshot struct {
 		Step            string `json:"step"`
 		Amount          string `json:"amount"`
 		SelectUnit      string `json:"selectUnit"`
+		SelectName      string `json:"selectName"`
 		HiddenUnit      string `json:"hiddenUnit"`
+		HiddenDisabled  bool   `json:"hiddenDisabled"`
 		FixedHidden     bool   `json:"fixedHidden"`
 		PickerHidden    bool   `json:"pickerHidden"`
 		SelectDisabled  bool   `json:"selectDisabled"`
+		MonthNoteHidden bool   `json:"monthNoteHidden"`
+		MonthNoteText   string `json:"monthNoteText"`
 		Readout         string `json:"readout"`
 		Note            string `json:"note"`
 		Status          string `json:"status"`
@@ -1795,27 +1841,30 @@ func TestUtilsJS_DurationFieldsExactConversionAndKeyboard(t *testing.T) {
 		ServerError     string `json:"serverError"`
 	}
 	type fieldCase struct {
-		Name          string            `json:"name"`
-		ID            string            `json:"id"`
-		UnitID        string            `json:"unitId"`
-		FixedUnitID   string            `json:"fixedUnitId"`
-		FixedUnitText string            `json:"fixedUnitText"`
-		OutputID      string            `json:"outputId"`
-		NoteID        string            `json:"noteId"`
-		Amount        string            `json:"amount"`
-		Unit          string            `json:"unit"`
-		Min           string            `json:"min"`
-		Max           string            `json:"max"`
-		InputAttrs    map[string]string `json:"inputAttrs"`
-		FormDataset   map[string]string `json:"formDataset,omitempty"`
-		OutputDataset map[string]string `json:"outputDataset,omitempty"`
-		ServerError   string            `json:"serverError,omitempty"`
-		Strings       map[string]string `json:"strings"`
-		Actions       []fieldAction     `json:"actions"`
+		Name              string            `json:"name"`
+		ID                string            `json:"id"`
+		UnitID            string            `json:"unitId"`
+		FixedUnitID       string            `json:"fixedUnitId"`
+		FixedUnitText     string            `json:"fixedUnitText"`
+		OutputID          string            `json:"outputId"`
+		NoteID            string            `json:"noteId"`
+		Amount            string            `json:"amount"`
+		Unit              string            `json:"unit"`
+		InitialSelectUnit string            `json:"initialSelectUnit,omitempty"`
+		Min               string            `json:"min"`
+		Max               string            `json:"max"`
+		InputAttrs        map[string]string `json:"inputAttrs"`
+		FormDataset       map[string]string `json:"formDataset,omitempty"`
+		OutputDataset     map[string]string `json:"outputDataset,omitempty"`
+		ServerError       string            `json:"serverError,omitempty"`
+		Strings           map[string]string `json:"strings"`
+		Actions           []fieldAction     `json:"actions"`
 	}
 
 	restoredAmount := "2"
 	restoredUnit := "hours"
+	backAmount := "90"
+	backSelectUnit := "seconds"
 
 	cases := []fieldCase{
 		{
@@ -1930,6 +1979,31 @@ func TestUtilsJS_DurationFieldsExactConversionAndKeyboard(t *testing.T) {
 				{Name: "pageshow restores fixed 2 hours", Type: "pageshow", Amount: &restoredAmount, Unit: &restoredUnit},
 			},
 		},
+		{
+			Name:              "Back history restore before init and on pageshow keeps select authoritative and synced",
+			ID:                "backAmount",
+			UnitID:            "backUnit",
+			FixedUnitID:       "backFixedUnit",
+			FixedUnitText:     "Minutes",
+			OutputID:          "backDesc",
+			NoteID:            "backNote",
+			Amount:            "90",
+			Unit:              "minutes",
+			InitialSelectUnit: "seconds",
+			Min:               "1",
+			Max:               "160000000",
+			InputAttrs:        map[string]string{"aria-describedby": "backFixedUnit backDesc backHint"},
+			Strings:           jsStrings,
+			Actions: []fieldAction{
+				{Name: "edit after pre-init restore keeps seconds", Type: "input", Value: "30"},
+				{Name: "pageshow restores select to seconds while hidden stays minutes", Type: "pageshow", Amount: &backAmount, SelectUnit: &backSelectUnit},
+				{Name: "edit after pageshow restore keeps seconds", Type: "input", Value: "45"},
+				{Name: "NEL blank permits unit change while BOM does not", Type: "input", Value: "\u0085"},
+				{Name: "select months on NEL blank succeeds", Type: "select", Value: "months"},
+				{Name: "BOM draft blocks unit change", Type: "input", Value: "\uFEFF"},
+				{Name: "attempt select days on BOM stays months", Type: "select", Value: "days"},
+			},
+		},
 	}
 
 	payload, err := json.Marshal(map[string]any{"utils": utilsJS(t), "cases": cases})
@@ -1951,10 +2025,14 @@ func TestUtilsJS_DurationFieldsExactConversionAndKeyboard(t *testing.T) {
 	// Case 0: exact conversion, keyboard skip past weeks, refused weeks, blank-and-replace.
 	s0 := got[0].Steps
 	require.Len(t, s0, 8)
-	// Load: enhanced, fixed unit hidden and removed from aria-describedby, select enabled.
+	// Load: enhanced, fixed unit hidden and removed from aria-describedby, select enabled and hidden unit disabled.
 	assert.True(t, s0[0].FixedHidden)
 	assert.False(t, s0[0].PickerHidden)
 	assert.False(t, s0[0].SelectDisabled)
+	assert.True(t, s0[0].HiddenDisabled)
+	assert.Equal(t, "idleUnit", s0[0].SelectName)
+	assert.True(t, s0[0].MonthNoteHidden)
+	assert.Empty(t, s0[0].MonthNoteText)
 	assert.Equal(t, "idleDesc idleHint", s0[0].AriaDescribedBy)
 	assert.Equal(t, "30", s0[0].Amount)
 	assert.Equal(t, "days", s0[0].SelectUnit)
@@ -1964,12 +2042,16 @@ func TestUtilsJS_DurationFieldsExactConversionAndKeyboard(t *testing.T) {
 	assert.Equal(t, "1", s0[1].Amount)
 	assert.Equal(t, "months", s0[1].SelectUnit)
 	assert.Equal(t, "months", s0[1].HiddenUnit)
+	assert.False(t, s0[1].MonthNoteHidden)
+	assert.Equal(t, "Months (30 days each)", s0[1].MonthNoteText)
 	assert.Equal(t, "30 days", s0[1].Readout)
 	assert.Equal(t, "Converted to 1 month.", s0[1].Status)
 	// ArrowUp skips weeks -> 30 days.
 	assert.Equal(t, "30", s0[2].Amount)
 	assert.Equal(t, "days", s0[2].SelectUnit)
 	assert.Equal(t, "days", s0[2].HiddenUnit)
+	assert.True(t, s0[2].MonthNoteHidden)
+	assert.Empty(t, s0[2].MonthNoteText)
 	assert.Equal(t, "Converted to 30 days.", s0[2].Status)
 	// Explicit weeks selection refused, keeping 30 days and naming both units.
 	assert.Equal(t, "30", s0[3].Amount)
@@ -2044,4 +2126,18 @@ func TestUtilsJS_DurationFieldsExactConversionAndKeyboard(t *testing.T) {
 	assert.Equal(t, "2", s4[12].Amount)
 	assert.Equal(t, "hours", s4[12].HiddenUnit)
 	assert.Equal(t, "2 hours", s4[12].Readout)
+
+	// Case 5: Back history restore before init and on pageshow, plus Go-matching blank checks.
+	s5 := got[5].Steps
+	require.Len(t, s5, 8)
+	assert.True(t, s5[0].HiddenDisabled)
+	assert.Equal(t, "seconds", s5[0].SelectUnit, "pre-init restored select must not be overwritten by server hidden input")
+	assert.Equal(t, "1 minute, 30 seconds", s5[0].Readout)
+	assert.Equal(t, "30 seconds", s5[1].Readout)
+	assert.Equal(t, "seconds", s5[2].SelectUnit)
+	assert.Equal(t, "1 minute, 30 seconds", s5[2].Readout)
+	assert.Equal(t, "45 seconds", s5[3].Readout)
+	assert.Equal(t, "months", s5[5].SelectUnit, "U+0085 counts as blank like Go strings.TrimSpace")
+	assert.False(t, s5[5].MonthNoteHidden)
+	assert.Equal(t, "months", s5[7].SelectUnit, "U+FEFF is not blank in Go strings.TrimSpace")
 }

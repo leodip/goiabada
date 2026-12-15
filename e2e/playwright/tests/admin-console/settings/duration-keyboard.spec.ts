@@ -10,6 +10,18 @@ const tokensUrl = `${env.adminUrl}/admin/settings/tokens`;
 test("keyboard navigation moves from 30 days to 1 month past weeks, preserves focus, announces status, and posts a single matching unit", async ({
   page,
 }) => {
+  // Install the POST interceptor before navigation so any unexpected submit during unit selection
+  // or keyboard navigation stays local and never writes shared global settings (#1204).
+  const postedBodies: string[] = [];
+  await page.route("**/admin/settings/tokens", async (route) => {
+    if (route.request().method() === "POST") {
+      postedBodies.push(route.request().postData() ?? "");
+      await route.fulfill({ status: 200, contentType: "text/html", body: "<html><body>intercepted</body></html>" });
+      return;
+    }
+    await route.continue();
+  });
+
   await page.goto(tokensUrl);
 
   const idleAmount = page.locator("#refreshTokenOfflineIdleTimeoutAmount");
@@ -63,21 +75,14 @@ test("keyboard navigation moves from 30 days to 1 month past weeks, preserves fo
   await idleAmount.fill("1");
   await expect(idleReadout).toHaveText("7 days");
 
-  // Intercept the native POST before it reaches the server and inspect exact submitted pairs.
-  let postedBody: string | null = null;
-  await page.route("**/admin/settings/tokens", async (route) => {
-    if (route.request().method() === "POST") {
-      postedBody = route.request().postData() ?? "";
-      await route.fulfill({ status: 200, contentType: "text/html", body: "<html><body>intercepted</body></html>" });
-      return;
-    }
-    await route.continue();
-  });
+  // No navigation or unit-selection step may have submitted the form before clicking Save.
+  expect(postedBodies).toEqual([]);
 
   await page.locator("#btnSave").click();
-  await expect.poll(() => postedBody).not.toBeNull();
+  await expect.poll(() => postedBodies.length).toBe(1);
+  expect(postedBodies).toHaveLength(1);
 
-  const params = new URLSearchParams(postedBody!);
+  const params = new URLSearchParams(postedBodies[0]);
   expect(params.getAll("tokenExpirationAmount")).toEqual(["5"]);
   expect(params.getAll("tokenExpirationUnit")).toEqual(["minutes"]);
   expect(params.getAll("refreshTokenOfflineIdleTimeoutAmount")).toEqual(["1"]);
@@ -97,6 +102,16 @@ test("with scripts off, fixed visible units stay linked to each amount and submi
   const context = await browser.newContext({ javaScriptEnabled: false, storageState });
   try {
     const noScriptPage = await context.newPage();
+    const postedBodies: string[] = [];
+    await noScriptPage.route("**/admin/settings/tokens", async (route) => {
+      if (route.request().method() === "POST") {
+        postedBodies.push(route.request().postData() ?? "");
+        await route.fulfill({ status: 200, contentType: "text/html", body: "<html><body>intercepted</body></html>" });
+        return;
+      }
+      await route.continue();
+    });
+
     await noScriptPage.goto(tokensUrl);
 
     const tokenAmount = noScriptPage.locator("#tokenExpirationAmount");
@@ -115,21 +130,13 @@ test("with scripts off, fixed visible units stay linked to each amount and submi
     await expect(noScriptPage.locator("#refreshTokenOfflineMaxLifetimeAmount")).toHaveValue("365");
     await expect(noScriptPage.locator("#refreshTokenOfflineMaxLifetimeFixedUnit")).toHaveText("Days");
 
-    let postedBody: string | null = null;
-    await noScriptPage.route("**/admin/settings/tokens", async (route) => {
-      if (route.request().method() === "POST") {
-        postedBody = route.request().postData() ?? "";
-        await route.fulfill({ status: 200, contentType: "text/html", body: "<html><body>intercepted</body></html>" });
-        return;
-      }
-      await route.continue();
-    });
-
     await tokenAmount.fill("10");
+    expect(postedBodies).toEqual([]);
     await noScriptPage.locator("#btnSave").click();
-    await expect.poll(() => postedBody).not.toBeNull();
+    await expect.poll(() => postedBodies.length).toBe(1);
+    expect(postedBodies).toHaveLength(1);
 
-    const params = new URLSearchParams(postedBody!);
+    const params = new URLSearchParams(postedBodies[0]);
     expect(params.getAll("tokenExpirationAmount")).toEqual(["10"]);
     expect(params.getAll("tokenExpirationUnit")).toEqual(["minutes"]);
     expect(params.getAll("refreshTokenOfflineIdleTimeoutAmount")).toEqual(["30"]);

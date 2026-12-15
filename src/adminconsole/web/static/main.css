@@ -576,6 +576,9 @@
     .sm\:min-w-40 {
       min-width: calc(var(--spacing) * 40);
     }
+    .sm\:p-4 {
+      padding: calc(var(--spacing) * 4);
+    }
     .sm\:whitespace-nowrap {
       white-space: nowrap;
     }

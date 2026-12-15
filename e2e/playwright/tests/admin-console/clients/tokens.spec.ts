@@ -108,35 +108,67 @@ test("each duration is read back in words as it is typed and converted", async (
   await expect(field).not.toHaveAttribute("aria-invalid");
 });
 
-// Back may bring the page back with what was typed put back in the field, without an input event, or
-// with the stored value: either way the readout says what the field and unit then hold. Which one
-// Chromium does is its own choice, so the restoration itself is then played as a browser plays it:
-// an amount and hidden unit restored with no input event, then pageshow.
-test("a duration the browser restores on Back is read back as the field holds it", async ({ page, clients }) => {
+// Navigating Back restores the unsaved amount and unit together, keeps the live preview aligned
+// with the restored unit, and submits the exact visible unit on a subsequent edit and save
+// (#1204 decisions 3, 5 and 6).
+test("a duration restored on Back keeps its draft amount and unit aligned through preview and submission", async ({ page, clients }) => {
   const client = await clients.create();
   const tokens = clientUrl(client.id, "tokens");
   await page.goto(tokens);
+
   const field = page.locator("#tokenExpirationAmount");
   const unit = page.locator("#tokenExpirationUnit");
   const readout = page.locator('[data-duration-for="tokenExpirationAmount"]');
+
+  // Save a distinct positive stored baseline (5 minutes) first so restoration is distinguishable
+  // from both 0 and the edited draft.
   await unit.selectOption("minutes");
-  await field.fill("10");
-  await expect(readout).toHaveText("10 minutes");
+  await field.fill("5");
+  await saveAndExpectSaved(page, saved);
+  await page.reload();
+  await expect(field).toHaveValue("5");
+  await expect(unit).toHaveValue("minutes");
+  await expect(readout).toHaveText("5 minutes");
+
+  // Edit to a different unit and amount (seconds, 90), navigate away, and go Back.
+  await unit.selectOption("seconds");
+  await expect(field).toHaveValue("300");
+  await field.fill("90");
+  await expect(readout).toHaveText("1 minute, 30 seconds");
+
   await page.goto(clientUrl(client.id, "settings"));
+  await expect(page).toHaveURL(clientUrl(client.id, "settings"));
   await page.goBack();
   await expect(page).toHaveURL(tokens);
-  const value = await field.inputValue();
-  expect(["10", "0"], "the field holds what was typed or what is stored").toContain(value);
-  await expect(readout).toHaveText(value === "10" ? "10 minutes" : /^Uses the global setting \(.+\)$/);
-  await page.evaluate(() => {
-    const input = document.getElementById("tokenExpirationAmount") as HTMLInputElement;
-    const hiddenUnit = document.querySelector('input[name="tokenExpirationUnit"]') as HTMLInputElement;
-    input.value = "90";
-    hiddenUnit.value = "minutes";
-    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+  await page.waitForLoadState("load");
+
+  // The restored visible pair and preview must keep the edited 90 seconds together.
+  await expect(field).toHaveValue("90");
+  await expect(unit).toHaveValue("seconds");
+  await expect(readout).toHaveText("1 minute, 30 seconds");
+
+  // Editing the amount further after Back must keep using the visible unit (seconds) for both
+  // the preview and the native POST body.
+  await field.fill("30");
+  await expect(readout).toHaveText("30 seconds");
+
+  const postedBodies: string[] = [];
+  await page.route(`**/admin/clients/${client.id}/tokens`, async (route) => {
+    if (route.request().method() === "POST") {
+      postedBodies.push(route.request().postData() ?? "");
+      await route.fulfill({ status: 200, contentType: "text/html", body: "<html><body>intercepted</body></html>" });
+      return;
+    }
+    await route.continue();
   });
-  await expect(unit).toHaveValue("minutes");
-  await expect(readout).toHaveText("1 hour, 30 minutes");
+
+  await page.locator("#btnSave").click();
+  await expect.poll(() => postedBodies.length).toBe(1);
+  const params = new URLSearchParams(postedBodies[0]);
+  expect(params.getAll("tokenExpirationAmount")).toEqual(["30"]);
+  expect(params.getAll("tokenExpirationUnit")).toEqual(["seconds"]);
+  expect(params.getAll("refreshTokenOfflineIdleTimeoutUnit")).toEqual(["seconds"]);
+  expect(params.getAll("refreshTokenOfflineMaxLifetimeUnit")).toEqual(["seconds"]);
 });
 
 test("a refused token expiration keeps what was typed, its unit and other choices, and hands over to the live readout on edit", async ({ page, clients }) => {

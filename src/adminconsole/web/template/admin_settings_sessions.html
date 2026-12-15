@@ -107,7 +107,7 @@
     </div>
 
     <div class="grid gap-3 md:grid-cols-2">
-      <div class="min-w-0 rounded-[var(--radius-box)] border border-line bg-surface p-4">
+      <div class="min-w-0 rounded-[var(--radius-box)] border border-line bg-surface p-3 sm:p-4">
         <fieldset class="min-w-0" id="regularSessionsGroup" aria-describedby="regularSessionsWho">
           <legend class="panel-title mb-1">{{ T $.ctx "adminconsole.admin_settings.sessions.group_regular" }}</legend>
           <div class="stacked">
@@ -118,7 +118,7 @@
         </fieldset>
       </div>
 
-      <div class="min-w-0 rounded-[var(--radius-box)] border border-line bg-surface p-4">
+      <div class="min-w-0 rounded-[var(--radius-box)] border border-line bg-surface p-3 sm:p-4">
         <fieldset class="min-w-0" id="keepSignedInSessionsGroup" aria-describedby="keepSignedInSessionsWho">
           <legend class="panel-title mb-1">{{ T $.ctx "adminconsole.admin_settings.sessions.group_keep_signed_in" }}</legend>
           <div class="stacked">
@@ -167,7 +167,7 @@
   {{- $maxSessions = .MaxUserSessionsPerUser }}
 {{- end }}
 {{- $isInactive := or (eq $keep "always") (eq $keep "never") }}
-{{- $isEqualActive := and (eq $keep "ask") (gt $regIdle 0) (gt $regMax 0) (eq $regIdle $keepIdle) (eq $regMax $keepMax) }}
+{{- $isEqualActive := and (eq $keep "ask") (gt $regIdle 0) (gt $regMax 0) (le $regIdle $regMax) (eq $regIdle $keepIdle) (eq $regMax $keepMax) }}
 <div class="panel">
   <div class="panel-body stacked">
     <div>

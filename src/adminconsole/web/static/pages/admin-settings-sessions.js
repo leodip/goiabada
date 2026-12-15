@@ -30,37 +30,44 @@
     return parsed.ok ? parsed.seconds : null;
   }
 
+  function setTextIfChanged(el, text) {
+    if (el && el.textContent !== text) {
+      el.textContent = text;
+    }
+  }
+
+  function setHiddenIfChanged(el, hidden) {
+    if (el && el.hidden !== hidden) {
+      el.hidden = hidden;
+    }
+  }
+
   function updateSessionState() {
     const checked = form.querySelector('input[name="keepSignedIn"]:checked');
     const mode = checked ? checked.value : "";
 
-    if (regularWho) {
-      if (mode === "ask") {
-        regularWho.textContent = form.dataset.regularWhoAsk || "";
-      } else if (mode === "always") {
-        regularWho.textContent = form.dataset.regularWhoAlways || "";
-      } else if (mode === "never") {
-        regularWho.textContent = form.dataset.regularWhoNever || "";
-      } else {
-        regularWho.textContent = form.dataset.regularWhoConditional || "";
-      }
+    let regularWhoText = form.dataset.regularWhoConditional || "";
+    if (mode === "ask") {
+      regularWhoText = form.dataset.regularWhoAsk || "";
+    } else if (mode === "always") {
+      regularWhoText = form.dataset.regularWhoAlways || "";
+    } else if (mode === "never") {
+      regularWhoText = form.dataset.regularWhoNever || "";
     }
+    setTextIfChanged(regularWho, regularWhoText);
 
     const inactive = mode === "always" || mode === "never";
-    if (inactiveBadge) {
-      inactiveBadge.hidden = !inactive;
+    setHiddenIfChanged(inactiveBadge, !inactive);
+
+    let keepWhoText = form.dataset.keepWhoConditional || "";
+    if (mode === "ask") {
+      keepWhoText = form.dataset.keepWhoAsk || "";
+    } else if (mode === "always") {
+      keepWhoText = form.dataset.keepWhoAlways || "";
+    } else if (mode === "never") {
+      keepWhoText = form.dataset.keepWhoNever || "";
     }
-    if (keepWho) {
-      if (mode === "ask") {
-        keepWho.textContent = form.dataset.keepWhoAsk || "";
-      } else if (mode === "always") {
-        keepWho.textContent = form.dataset.keepWhoAlways || "";
-      } else if (mode === "never") {
-        keepWho.textContent = form.dataset.keepWhoNever || "";
-      } else {
-        keepWho.textContent = form.dataset.keepWhoConditional || "";
-      }
-    }
+    setTextIfChanged(keepWho, keepWhoText);
 
     if (equalNote) {
       let showEqual = false;
@@ -70,10 +77,11 @@
         const keepIdle = parseFieldSeconds("keepSignedInIdleTimeout");
         const keepMax = parseFieldSeconds("keepSignedInMaxLifetime");
         showEqual = regIdle !== null && regMax !== null && keepIdle !== null && keepMax !== null &&
+          regIdle <= regMax && keepIdle <= keepMax &&
           regIdle === keepIdle && regMax === keepMax;
       }
-      equalNote.hidden = !showEqual;
-      equalNote.textContent = showEqual ? (form.dataset.equalLimitsActive || "") : "";
+      setHiddenIfChanged(equalNote, !showEqual);
+      setTextIfChanged(equalNote, showEqual ? (form.dataset.equalLimitsActive || "") : "");
     }
   }
 

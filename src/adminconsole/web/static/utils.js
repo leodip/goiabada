@@ -1068,9 +1068,9 @@ function makeSearchable(select) {
   }
 }
 
-// parseDurationBound reads a non-negative integer bound in seconds rendered from core/api's
-// shared duration bounds (data-duration-min / data-duration-max), or returns null if absent or
-// not a safe non-negative integer.
+// parseDurationBound reads a non-negative integer bound in seconds rendered from
+// core/durationbounds's shared duration bounds (data-duration-min / data-duration-max), or returns
+// null if absent or not a safe non-negative integer.
 function parseDurationBound(raw) {
   if (typeof raw === "number") {
     return Number.isSafeInteger(raw) && raw >= 0 ? raw : null;
@@ -1185,6 +1185,15 @@ function formatExactSeconds(seconds) {
   return formatUnitCount(seconds, "seconds");
 }
 
+// trimDurationInput trims leading and trailing Unicode White_Space code points to match Go's
+// strings.TrimSpace (unicode.IsSpace), which trims U+0085 and retains U+FEFF (#1204 decision 7).
+function trimDurationInput(value) {
+  if (value == null) {
+    return "";
+  }
+  return String(value).replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
+}
+
 // parseDurationAmount parses value as a whole number of unit against optional inclusive bounds
 // minSeconds and maxSeconds, checking arithmetic before multiplication to match
 // adminconsole/internal/duration.ParseAmount (#1204 decisions 6 and 7).
@@ -1193,7 +1202,7 @@ function parseDurationAmount(value, unit, minSeconds, maxSeconds) {
   if (!info) {
     return { ok: false, reason: "malformed" };
   }
-  const text = value == null ? "" : String(value).trim();
+  const text = trimDurationInput(value);
   if (!/^[+-]?[0-9]+$/.test(text)) {
     return { ok: false, reason: "malformed" };
   }
@@ -1321,14 +1330,13 @@ function removeDescribedByToken(element, tokenToRemove) {
 }
 
 // setUpDurationFields enhances each [data-duration-field] control (#1204 decisions 4, 6 and 7):
-// replaces the server-rendered fixed visible unit with the native unit <select> while keeping the
-// single hidden unit input strictly in sync, converts valid amounts exactly in either direction,
-// refuses incompatible units with an explanation naming both units, allows any unit when blank,
-// preserves malformed drafts for correction, lets keyboard navigation skip across incompatible
-// units (such as days to months past weeks), and hands server refusals back cleanly on edit.
-// Returns the set of readout elements wired so legacy seconds-only fields do not wire them twice.
+// replaces the server-rendered fixed visible unit with the native unit <select>, disables the
+// fallback hidden unit input so the visible <select> itself supplies the single submitted unit,
+// converts valid amounts exactly in either direction, refuses incompatible units with an
+// explanation naming both units, allows any unit when blank, preserves malformed drafts for
+// correction, lets keyboard navigation skip across incompatible units (such as days to months past
+// weeks), and hands server refusals back cleanly on edit.
 function setUpDurationFields() {
-  const wiredOutputs = new Set();
   document.querySelectorAll("[data-duration-field]").forEach(function (field) {
     const amountId = field.dataset.durationAmountId;
     const input = document.getElementById(amountId);
@@ -1338,10 +1346,10 @@ function setUpDurationFields() {
     const picker = field.querySelector("[data-duration-unit-picker]");
     const output = field.querySelector("[data-duration-for]");
     const note = field.querySelector("[data-duration-unit-note]");
+    const monthNote = field.querySelector("[data-duration-month-note]");
     if (!input || !input.form || !select || !hiddenUnit || !output) {
       return;
     }
-    wiredOutputs.add(output);
 
     const options = Object.assign({}, input.form.dataset, field.dataset, output.dataset);
     let minSeconds = parseDurationBound(options.durationMin);
@@ -1350,21 +1358,64 @@ function setUpDurationFields() {
     }
     const maxSeconds = parseDurationBound(options.durationMax);
 
-    // Sync initial/restored unit from the single submitted hidden input.
-    if (Object.prototype.hasOwnProperty.call(DURATION_UNITS, hiddenUnit.value)) {
-      select.value = hiddenUnit.value;
-    } else if (Object.prototype.hasOwnProperty.call(DURATION_UNITS, select.value)) {
-      hiddenUnit.value = select.value;
-    } else {
-      select.value = "seconds";
-      hiddenUnit.value = "seconds";
-    }
-    let currentUnit = select.value;
+    const optionLabel = function (unitValue) {
+      for (let i = 0; i < select.options.length; i++) {
+        if (select.options[i].value === unitValue) {
+          return select.options[i].textContent.trim();
+        }
+      }
+      return unitValue;
+    };
+
+    const syncMonthNote = function (unitValue) {
+      if (!monthNote) {
+        return;
+      }
+      if (unitValue === "months") {
+        const label = (monthNote.dataset && monthNote.dataset.durationMonthLabel) || optionLabel("months");
+        if (monthNote.textContent !== label) {
+          monthNote.textContent = label;
+        }
+        if (monthNote.hidden) {
+          monthNote.hidden = false;
+        }
+      } else {
+        if (monthNote.textContent !== "") {
+          monthNote.textContent = "";
+        }
+        if (!monthNote.hidden) {
+          monthNote.hidden = true;
+        }
+      }
+    };
+
+    let currentUnit = "seconds";
+    const syncUnitFromSelect = function () {
+      if (Object.prototype.hasOwnProperty.call(DURATION_UNITS, select.value)) {
+        currentUnit = select.value;
+      } else if (Object.prototype.hasOwnProperty.call(DURATION_UNITS, hiddenUnit.value)) {
+        currentUnit = hiddenUnit.value;
+        select.value = currentUnit;
+      } else {
+        currentUnit = "seconds";
+        select.value = currentUnit;
+      }
+      hiddenUnit.value = currentUnit;
+      if (fixedUnit) {
+        fixedUnit.textContent = optionLabel(currentUnit);
+      }
+      syncMonthNote(currentUnit);
+    };
+
+    // Sync initial/restored unit from the native <select> first so a browser history restore is
+    // not overwritten by the server-rendered hidden fallback value.
+    syncUnitFromSelect();
     const defaultUnit = Object.prototype.hasOwnProperty.call(DURATION_UNITS, hiddenUnit.defaultValue)
       ? hiddenUnit.defaultValue
       : currentUnit;
 
-    // Reveal the native unit selector in place of the fixed fallback label.
+    // Reveal the native unit selector in place of the fixed fallback label and hand off submission
+    // from the hidden fallback input to the visible <select>.
     if (fixedUnit) {
       fixedUnit.hidden = true;
       removeDescribedByToken(input, fixedUnit.id);
@@ -1372,6 +1423,10 @@ function setUpDurationFields() {
     if (picker) {
       picker.hidden = false;
     }
+    if (!select.name && hiddenUnit.name) {
+      select.name = hiddenUnit.name;
+    }
+    hiddenUnit.disabled = true;
     select.disabled = false;
 
     const liveStatus = document.createElement("span");
@@ -1384,15 +1439,6 @@ function setUpDurationFields() {
     const hadServerError = input.getAttribute("aria-invalid") === "true";
     let holdingServerError = hadServerError;
     let edited = false;
-
-    const optionLabel = function (unitValue) {
-      for (let i = 0; i < select.options.length; i++) {
-        if (select.options[i].value === unitValue) {
-          return select.options[i].textContent.trim();
-        }
-      }
-      return unitValue;
-    };
 
     const clearServerError = function () {
       holdingServerError = false;
@@ -1433,7 +1479,7 @@ function setUpDurationFields() {
         hiddenUnit.value = currentUnit;
         return;
       }
-      const trimmed = input.value.trim();
+      const trimmed = trimDurationInput(input.value);
       if (trimmed === "") {
         currentUnit = targetUnit;
         select.value = currentUnit;
@@ -1441,6 +1487,7 @@ function setUpDurationFields() {
         if (fixedUnit) {
           fixedUnit.textContent = optionLabel(currentUnit);
         }
+        syncMonthNote(currentUnit);
         if (note) {
           note.textContent = "";
         }
@@ -1485,6 +1532,7 @@ function setUpDurationFields() {
       if (fixedUnit) {
         fixedUnit.textContent = optionLabel(currentUnit);
       }
+      syncMonthNote(currentUnit);
       if (note) {
         note.textContent = "";
       }
@@ -1528,7 +1576,7 @@ function setUpDurationFields() {
         return;
       }
       event.preventDefault();
-      const trimmed = input.value.trim();
+      const trimmed = trimDurationInput(input.value);
       if (trimmed === "") {
         if (startIdx >= 0 && startIdx < select.options.length) {
           applyUnitChange(select.options[startIdx].value);
@@ -1565,13 +1613,7 @@ function setUpDurationFields() {
     });
 
     window.addEventListener("pageshow", function () {
-      if (Object.prototype.hasOwnProperty.call(DURATION_UNITS, hiddenUnit.value) && hiddenUnit.value !== currentUnit) {
-        currentUnit = hiddenUnit.value;
-        select.value = currentUnit;
-        if (fixedUnit) {
-          fixedUnit.textContent = optionLabel(currentUnit);
-        }
-      }
+      syncUnitFromSelect();
       if (note) {
         note.textContent = "";
       }
@@ -1580,7 +1622,6 @@ function setUpDurationFields() {
 
     update();
   });
-  return wiredOutputs;
 }
 
 // setUpDurations wires every [data-duration-field] control (#1204 decisions 4, 6 and 7).

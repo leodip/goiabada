@@ -104,10 +104,25 @@ process.stdin.on("end", function () {
       byId[base + "Unit"] = selectEl;
     });
 
-    const regularWho = { id: "regularSessionsWho", textContent: "Regular conditional" };
-    const keepWho = { id: "keepSignedInSessionsWho", textContent: "Keep conditional" };
-    const inactiveBadge = { id: "keepSignedInInactiveBadge", hidden: true };
-    const equalNote = { id: "sessionEqualLimitsNote", textContent: "Equal conditional", hidden: false };
+    function makeLiveEl(id, initialText, initialHidden) {
+      let text = initialText;
+      let hidden = initialHidden;
+      const el = {
+        id: id,
+        textWrites: 0,
+        hiddenWrites: 0,
+        get textContent() { return text; },
+        set textContent(v) { el.textWrites++; text = v; },
+        get hidden() { return hidden; },
+        set hidden(v) { el.hiddenWrites++; hidden = v; }
+      };
+      return el;
+    }
+
+    const regularWho = makeLiveEl("regularSessionsWho", "Regular conditional", false);
+    const keepWho = makeLiveEl("keepSignedInSessionsWho", "Keep conditional", false);
+    const inactiveBadge = makeLiveEl("keepSignedInInactiveBadge", "", true);
+    const equalNote = makeLiveEl("sessionEqualLimitsNote", "Equal conditional", false);
     const keepGroup = { id: "keepSignedInSessionsGroup", disabled: false };
     byId[regularWho.id] = regularWho;
     byId[keepWho.id] = keepWho;
@@ -144,10 +159,22 @@ process.stdin.on("end", function () {
         inactiveBadgeHidden: inactiveBadge.hidden,
         equalNoteText: equalNote.textContent,
         equalNoteHidden: equalNote.hidden,
+        regularWhoWrites: regularWho.textWrites,
+        keepWhoWrites: keepWho.textWrites,
+        equalNoteWrites: equalNote.textWrites,
+        equalNoteHiddenWrites: equalNote.hiddenWrites,
         keepGroupDisabled: keepGroup.disabled,
         keepInputsDisabled: fields.keepSignedInIdleTimeout.amount.disabled || fields.keepSignedInMaxLifetime.amount.disabled,
         values: vals
       };
+    };
+
+    const resetWrites = function () {
+      regularWho.textWrites = 0;
+      keepWho.textWrites = 0;
+      inactiveBadge.hiddenWrites = 0;
+      equalNote.textWrites = 0;
+      equalNote.hiddenWrites = 0;
     };
 
     vm.createContext(ctx);
@@ -155,8 +182,12 @@ process.stdin.on("end", function () {
     vm.runInContext(request.script, ctx, { filename: "admin-settings-sessions.js" });
     const steps = [Object.assign({ step: "load" }, snapshot())];
     (c.actions || []).forEach(function (a) {
+      resetWrites();
       if (a.type === "mode") {
         radios.forEach(function (r) { r.checked = r.value === a.mode; });
+        form.fire("change");
+      } else if (a.type === "unrelatedInput") {
+        form.fire("input");
         form.fire("change");
       } else if (a.type === "setField") {
         fields[a.field].amount.value = a.amount;
@@ -216,15 +247,19 @@ func TestAdminSettingsSessionsJS_ModesInactiveAndEqualLimits(t *testing.T) {
 		Actions []action             `json:"actions,omitempty"`
 	}
 	type snap struct {
-		Step                string            `json:"step"`
-		RegularWho          string            `json:"regularWho"`
-		KeepWho             string            `json:"keepWho"`
-		InactiveBadgeHidden bool              `json:"inactiveBadgeHidden"`
-		EqualNoteText       string            `json:"equalNoteText"`
-		EqualNoteHidden     bool              `json:"equalNoteHidden"`
-		KeepGroupDisabled   bool              `json:"keepGroupDisabled"`
-		KeepInputsDisabled  bool              `json:"keepInputsDisabled"`
-		Values              map[string]string `json:"values"`
+		Step                  string            `json:"step"`
+		RegularWho            string            `json:"regularWho"`
+		KeepWho               string            `json:"keepWho"`
+		InactiveBadgeHidden   bool              `json:"inactiveBadgeHidden"`
+		EqualNoteText         string            `json:"equalNoteText"`
+		EqualNoteHidden       bool              `json:"equalNoteHidden"`
+		RegularWhoWrites      int               `json:"regularWhoWrites"`
+		KeepWhoWrites         int               `json:"keepWhoWrites"`
+		EqualNoteWrites       int               `json:"equalNoteWrites"`
+		EqualNoteHiddenWrites int               `json:"equalNoteHiddenWrites"`
+		KeepGroupDisabled     bool              `json:"keepGroupDisabled"`
+		KeepInputsDisabled    bool              `json:"keepInputsDisabled"`
+		Values                map[string]string `json:"values"`
 	}
 
 	cases := []testCase{
@@ -238,6 +273,7 @@ func TestAdminSettingsSessionsJS_ModesInactiveAndEqualLimits(t *testing.T) {
 				"keepSignedInMaxLifetime": {Amount: "30", Unit: "days"},
 			},
 			Actions: []action{
+				{Name: "unrelated input does not rewrite unchanged live regions", Type: "unrelatedInput"},
 				{Name: "switch to always", Type: "mode", Mode: "always"},
 				{Name: "edit inactive kept idle draft", Type: "setField", Field: "keepSignedInIdleTimeout", Amount: "3", Unit: "days"},
 				{Name: "switch to never keeps draft", Type: "mode", Mode: "never"},
@@ -268,6 +304,18 @@ func TestAdminSettingsSessionsJS_ModesInactiveAndEqualLimits(t *testing.T) {
 					"userSessionMaxLifetime":  {Amount: "30", Unit: "days"},
 					"keepSignedInIdleTimeout": {Amount: "1", Unit: "weeks"},
 					"keepSignedInMaxLifetime": {Amount: "1", Unit: "months"},
+				}},
+				{Name: "equal but inverted pairs (idle > max: 48h/1d vs 2d/1d) hide equal note", Type: "pageshow", Mode: "ask", Fields: map[string]fieldInit{
+					"userSessionIdleTimeout":  {Amount: "48", Unit: "hours"},
+					"userSessionMaxLifetime":  {Amount: "1", Unit: "days"},
+					"keepSignedInIdleTimeout": {Amount: "2", Unit: "days"},
+					"keepSignedInMaxLifetime": {Amount: "1", Unit: "days"},
+				}},
+				{Name: "valid equality boundary (idle == max: 1d/1d vs 24h/1440m) shows equal note", Type: "pageshow", Mode: "ask", Fields: map[string]fieldInit{
+					"userSessionIdleTimeout":  {Amount: "1", Unit: "days"},
+					"userSessionMaxLifetime":  {Amount: "1", Unit: "days"},
+					"keepSignedInIdleTimeout": {Amount: "24", Unit: "hours"},
+					"keepSignedInMaxLifetime": {Amount: "1440", Unit: "minutes"},
 				}},
 			},
 		},
@@ -301,31 +349,40 @@ func TestAdminSettingsSessionsJS_ModesInactiveAndEqualLimits(t *testing.T) {
 
 	// Case 0: fresh defaults and mode switches.
 	s0 := got[0].Steps
-	require.Len(t, s0, 5)
+	require.Len(t, s0, 6)
 	assert.Equal(t, "Regular ask", s0[0].RegularWho)
 	assert.Equal(t, "Keep ask", s0[0].KeepWho)
 	assert.True(t, s0[0].InactiveBadgeHidden)
 	assert.True(t, s0[0].EqualNoteHidden)
+	// Unrelated input (e.g. session cap) does not replace live descriptions or equal note.
+	assert.Equal(t, 0, s0[1].RegularWhoWrites)
+	assert.Equal(t, 0, s0[1].KeepWhoWrites)
+	assert.Equal(t, 0, s0[1].EqualNoteWrites)
+	assert.Equal(t, 0, s0[1].EqualNoteHiddenWrites)
 	// Switch to always: inactive badge shown, group stays enabled, drafts unchanged.
-	assert.Equal(t, "Regular always", s0[1].RegularWho)
-	assert.Equal(t, "Keep always", s0[1].KeepWho)
-	assert.False(t, s0[1].InactiveBadgeHidden)
-	assert.False(t, s0[1].KeepGroupDisabled)
-	assert.False(t, s0[1].KeepInputsDisabled)
-	assert.Equal(t, "7:days", s0[1].Values["keepSignedInIdleTimeout"])
+	assert.Equal(t, "Regular always", s0[2].RegularWho)
+	assert.Equal(t, "Keep always", s0[2].KeepWho)
+	assert.False(t, s0[2].InactiveBadgeHidden)
+	assert.False(t, s0[2].KeepGroupDisabled)
+	assert.False(t, s0[2].KeepInputsDisabled)
+	assert.Equal(t, "7:days", s0[2].Values["keepSignedInIdleTimeout"])
+	// Editing an inactive duration does not rewrite unchanged live descriptions.
+	assert.Equal(t, 0, s0[3].RegularWhoWrites)
+	assert.Equal(t, 0, s0[3].KeepWhoWrites)
+	assert.Equal(t, 0, s0[3].EqualNoteWrites)
 	// Edit kept idle under always, switch to never, switch back to ask: draft survives all switches.
-	assert.Equal(t, "Regular never", s0[3].RegularWho)
-	assert.Equal(t, "Keep never", s0[3].KeepWho)
-	assert.False(t, s0[3].InactiveBadgeHidden)
-	assert.Equal(t, "3:days", s0[3].Values["keepSignedInIdleTimeout"])
-	assert.Equal(t, "Regular ask", s0[4].RegularWho)
-	assert.Equal(t, "Keep ask", s0[4].KeepWho)
-	assert.True(t, s0[4].InactiveBadgeHidden)
+	assert.Equal(t, "Regular never", s0[4].RegularWho)
+	assert.Equal(t, "Keep never", s0[4].KeepWho)
+	assert.False(t, s0[4].InactiveBadgeHidden)
 	assert.Equal(t, "3:days", s0[4].Values["keepSignedInIdleTimeout"])
+	assert.Equal(t, "Regular ask", s0[5].RegularWho)
+	assert.Equal(t, "Keep ask", s0[5].KeepWho)
+	assert.True(t, s0[5].InactiveBadgeHidden)
+	assert.Equal(t, "3:days", s0[5].Values["keepSignedInIdleTimeout"])
 
 	// Case 1: equal limits across units, partial, invalid, mode suppression, pageshow.
 	s1 := got[1].Steps
-	require.Len(t, s1, 11)
+	require.Len(t, s1, 13)
 	assert.False(t, s1[0].EqualNoteHidden, "migrated equal 30m/4h shows equal note")
 	assert.Equal(t, "Equal active", s1[0].EqualNoteText)
 	assert.True(t, s1[1].EqualNoteHidden, "unequal hides equal note")
@@ -338,6 +395,10 @@ func TestAdminSettingsSessionsJS_ModesInactiveAndEqualLimits(t *testing.T) {
 	assert.True(t, s1[8].EqualNoteHidden, "zero draft hides equal note")
 	assert.True(t, s1[9].EqualNoteHidden, "above-max overflow draft hides equal note")
 	assert.False(t, s1[10].EqualNoteHidden, "pageshow restores equal 7d/30d == 1w/1m")
+	assert.True(t, s1[11].EqualNoteHidden, "equal but inverted pairs (idle > max) hide equal note")
+	assert.Empty(t, s1[11].EqualNoteText)
+	assert.False(t, s1[12].EqualNoteHidden, "valid equality boundary (idle == max) shows equal note")
+	assert.Equal(t, "Equal active", s1[12].EqualNoteText)
 
 	// Case 2: empty mode on refused form.
 	s2 := got[2].Steps
