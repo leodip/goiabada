@@ -1,13 +1,30 @@
 import type { Page } from "@playwright/test";
-import { cancelDialog, clientRow, clientUrl, confirmDialog, detail, expectFieldRefusal, grantUserPermission, saveAndExpectSaved } from "../../../lib/admin-console";
+import {
+  cancelDialog,
+  clientRow,
+  clientUrl,
+  confirmDialog,
+  detail,
+  expectFieldRefusal,
+  grantClientPermission,
+  grantUserPermission,
+  readClientSecret,
+  saveAndExpectSaved,
+} from "../../../lib/admin-console";
 import { declineKeepSignedInIfShown, openSignIn, submitPassword } from "../../../lib/browser-sign-in";
 import { signInToConsole } from "../../../lib/console-user";
 import { env } from "../../../lib/environment";
 import { expect, test } from "../../../lib/fixtures";
 import { expectFocused } from "../../../lib/focus";
+import { clientCredentialsToken } from "../../../lib/oauth";
 import { browserSignInClient, publicSignInClient } from "../../../lib/test-clients";
+import { uniqueIdentifier } from "../../../lib/unique";
 
 const saved = "Settings saved.";
+const clientSettingsChanged =
+  "This client's settings changed after they were loaded. Nothing was saved: read the client again, review it and try again.";
+const staleSettingsForm =
+  "This page is out of date or incomplete. Nothing was saved: review the current settings and reapply your changes.";
 
 test("description, website and display name are saved and shown again", async ({ page, clients }) => {
   const client = await clients.create();
@@ -327,5 +344,269 @@ test("a read-only client viewer sees the saved remembered-browser summary and wa
     await expect(readerPage.locator("#allowRememberedBrowserSecurityWarning")).toContainText("copied cookie");
   } finally {
     await session.context.close();
+  }
+});
+
+test("API-created mixed-ending and empty descriptions round-trip verbatim, two tabs refuse stale saves and malformed forms, and partial brand failure refreshes expectedSettings", async ({
+  page,
+  context,
+  request,
+  clients,
+}) => {
+  const caller = await clients.create({ authorizationCode: false, clientCredentials: true });
+  await grantClientPermission(page, caller.id, "authserver", "manage");
+  const tokenResp = await clientCredentialsToken(
+    request,
+    caller.identifier,
+    await readClientSecret(page, caller.id),
+    "authserver:manage",
+  );
+  expect(tokenResp.status).toBe(200);
+  const token = String(tokenResp.body.access_token);
+  const authHeaders = { Authorization: `Bearer ${token}` };
+
+  const createdClientIds: number[] = [];
+  const createdBrandIds: number[] = [];
+  const createClientViaAPI = async (payload: {
+    clientIdentifier: string;
+    description: string;
+    authorizationCodeEnabled: boolean;
+    clientCredentialsEnabled?: boolean;
+  }): Promise<number> => {
+    const resp = await request.post(`${env.authUrl}/api/v1/admin/clients`, {
+      headers: authHeaders,
+      data: payload,
+      failOnStatusCode: false,
+    });
+    expect(resp.status(), await resp.text()).toBe(201);
+    const body = await resp.json();
+    createdClientIds.push(body.client.id);
+    return body.client.id as number;
+  };
+  const readClientViaAPI = async (id: number) => {
+    const resp = await request.get(`${env.authUrl}/api/v1/admin/clients/${id}`, {
+      headers: authHeaders,
+      failOnStatusCode: false,
+    });
+    expect(resp.status(), await resp.text()).toBe(200);
+    return (await resp.json()).client as {
+      id: number;
+      clientIdentifier: string;
+      description: string;
+      consentRequired: boolean;
+      enabled: boolean;
+      brandId: number | null;
+    };
+  };
+
+  try {
+    // Empty description created via API round-trips verbatim through the console form and API.
+    const emptyId = await createClientViaAPI({
+      clientIdentifier: uniqueIdentifier("ce"),
+      description: "",
+      authorizationCodeEnabled: true,
+    });
+    await page.goto(clientUrl(emptyId, "settings"));
+    await expect(page.locator('textarea[name="description"]')).toHaveValue("");
+    await page.locator('input[name="consentRequired"]').check();
+    await saveAndExpectSaved(page, saved);
+    const emptyAfter = await readClientViaAPI(emptyId);
+    expect(emptyAfter.description).toBe("");
+    expect(emptyAfter.consentRequired).toBe(true);
+
+    // Mixed CRLF and lone CR endings created through the API survive an unrelated switch save.
+    const mixedDesc = "Sales\r\nSupport\rOps";
+    const mixedId = await createClientViaAPI({
+      clientIdentifier: uniqueIdentifier("cm"),
+      description: mixedDesc,
+      authorizationCodeEnabled: true,
+    });
+
+    await page.goto(clientUrl(mixedId, "settings"));
+    const staleTab = await context.newPage();
+    try {
+      await staleTab.goto(clientUrl(mixedId, "settings"));
+      await expect(staleTab.locator('textarea[name="description"]')).toHaveValue("Sales\nSupport\nOps");
+
+      // Tab 1 toggles consentRequired without touching description.
+      await page.locator('input[name="consentRequired"]').check();
+      await saveAndExpectSaved(page, saved);
+      const afterTab1 = await readClientViaAPI(mixedId);
+      expect(afterTab1.description).toBe(mixedDesc);
+      expect(afterTab1.consentRequired).toBe(true);
+
+      // Tab 2 submits a stale draft: refused with 409 alert and refreshed to Tab 1's current values.
+      await staleTab.locator('textarea[name="description"]').fill("Stale draft");
+      await staleTab.locator('input[name="displayName"]').fill("Stale display name");
+      await staleTab.locator("#btnSave").click();
+      await expect(staleTab.locator('#client-error[role="alert"]')).toHaveText(clientSettingsChanged);
+      await expect(staleTab.locator('.notice-positive[role="status"]')).toHaveCount(0);
+      await expect(staleTab.locator('textarea[name="description"]')).toHaveValue("Sales\nSupport\nOps");
+      await expect(staleTab.locator('input[name="displayName"]')).toHaveValue("");
+      await expect(staleTab.locator('input[name="consentRequired"]')).toBeChecked();
+
+      // Clicking Save again without editing uses the fresh baseline and does not reapply discarded changes.
+      await saveAndExpectSaved(staleTab, saved);
+      const afterSecondSave = await readClientViaAPI(mixedId);
+      expect(afterSecondSave.description).toBe(mixedDesc);
+      expect(afterSecondSave.consentRequired).toBe(true);
+
+      // Tampered or incomplete form baselines refuse locally without writing.
+      const tamperCases: Array<{ name: string; mutate: () => void }> = [
+        {
+          name: "missing expectedSettings",
+          mutate: () => {
+            document.querySelector('input[name="expectedSettings"]')?.remove();
+          },
+        },
+        {
+          name: "malformed expectedSettings",
+          mutate: () => {
+            const el = document.querySelector<HTMLInputElement>('input[name="expectedSettings"]');
+            if (el) el.value = "not!valid=base64";
+          },
+        },
+        {
+          name: "repeated expectedSettings",
+          mutate: () => {
+            const form = document.querySelector("#formClientSettings");
+            const existing = document.querySelector<HTMLInputElement>('input[name="expectedSettings"]');
+            if (form && existing) {
+              const dup = document.createElement("input");
+              dup.type = "hidden";
+              dup.name = "expectedSettings";
+              dup.value = existing.value;
+              form.appendChild(dup);
+            }
+          },
+        },
+        {
+          name: "missing description",
+          mutate: () => {
+            document.querySelector('textarea[name="description"]')?.remove();
+          },
+        },
+        {
+          name: "repeated description",
+          mutate: () => {
+            const form = document.querySelector("#formClientSettings");
+            if (form) {
+              const dup = document.createElement("input");
+              dup.type = "hidden";
+              dup.name = "description";
+              dup.value = "Duplicate";
+              form.appendChild(dup);
+            }
+          },
+        },
+      ];
+
+      for (const tc of tamperCases) {
+        await staleTab.goto(clientUrl(mixedId, "settings"));
+        await staleTab.locator('textarea[name="description"]').fill(`Tampered ${tc.name}`);
+        await staleTab.evaluate(tc.mutate);
+        await staleTab.locator("#btnSave").click();
+        await expect(staleTab.locator('#client-error[role="alert"]'), tc.name).toHaveText(staleSettingsForm);
+        await expect(staleTab.locator('.notice-positive[role="status"]'), tc.name).toHaveCount(0);
+        await expect(staleTab.locator('textarea[name="description"]'), tc.name).toHaveValue("Sales\nSupport\nOps");
+        const untouched = await readClientViaAPI(mixedId);
+        expect(untouched.description, tc.name).toBe(mixedDesc);
+      }
+
+      // Partial success: main settings succeed, brand sub-operation fails (deleted brand), and
+      // expectedSettings refreshes so a follow-up save succeeds without a false 409 conflict.
+      const brandResp = await request.post(`${env.authUrl}/api/v1/admin/brands`, {
+        headers: authHeaders,
+        data: {
+          name: uniqueIdentifier("br"),
+          appearance: "light",
+          theme: "guava",
+          corners: "rounded",
+          font: "system-ui",
+          backgroundFit: "cover",
+        },
+        failOnStatusCode: false,
+      });
+      expect(brandResp.status(), await brandResp.text()).toBe(201);
+      const brandId = (await brandResp.json()).brand.id as number;
+      createdBrandIds.push(brandId);
+
+      await staleTab.goto(clientUrl(mixedId, "settings"));
+      await staleTab.locator('textarea[name="description"]').fill("Reviewed\nUpdate");
+      await staleTab.locator("#brandId").selectOption(String(brandId));
+
+      // Delete the brand before submitting so the main update succeeds and the brand update fails.
+      const delBrand = await request.delete(`${env.authUrl}/api/v1/admin/brands/${brandId}`, {
+        headers: authHeaders,
+        failOnStatusCode: false,
+      });
+      expect(delBrand.status(), await delBrand.text()).toBe(200);
+
+      await staleTab.locator("#btnSave").click();
+      await expect(staleTab.locator('.notice-positive[role="status"]')).toContainText(saved);
+      await expect(staleTab.locator("#brandId-error")).toBeVisible();
+      await expect(staleTab.locator('textarea[name="description"]')).toHaveValue("Reviewed\nUpdate");
+
+      // Follow-up save uses the refreshed expectedSettings from the partial success (no false 409).
+      await staleTab.locator("#brandId").selectOption("");
+      await staleTab.locator('input[name="displayName"]').fill("After partial recovery");
+      await saveAndExpectSaved(staleTab, saved);
+      const finalClient = await readClientViaAPI(mixedId);
+      expect(finalClient.description).toBe("Reviewed\nUpdate");
+      expect(finalClient.brandId).toBeNull();
+    } finally {
+      await staleTab.close();
+    }
+  } finally {
+    for (const id of createdClientIds) {
+      await request.delete(`${env.authUrl}/api/v1/admin/clients/${id}`, {
+        headers: authHeaders,
+        failOnStatusCode: false,
+      });
+    }
+    for (const id of createdBrandIds) {
+      await request.delete(`${env.authUrl}/api/v1/admin/brands/${id}`, {
+        headers: authHeaders,
+        failOnStatusCode: false,
+      });
+    }
+  }
+});
+
+test("loss of edit permission while Client Settings is open refuses save and shows read-only current values", async ({
+  page,
+  browser,
+  clients,
+  users,
+}) => {
+  const user = await users.create();
+  await grantUserPermission(page, user.id, "authserver", "manage-clients");
+  const client = await clients.create();
+  await page.goto(clientUrl(client.id, "settings"));
+  await page.locator('textarea[name="description"]').fill("Before promotion");
+  await saveAndExpectSaved(page, saved);
+
+  const editor = await signInToConsole(browser, user, `/admin/clients/${client.id}/settings`);
+  try {
+    await expect(editor.page.locator("#btnSave")).toBeVisible();
+    await expect(editor.page.locator('textarea[name="description"]')).toHaveValue("Before promotion");
+
+    // Full administrator grants administrative scopes allowance to the client, removing manage-clients' edit rights.
+    await page.goto(clientUrl(client.id, "settings"));
+    await page.locator("#administrativeScopesAllowed").check();
+    await page.locator("#btnSave").click();
+    await confirmDialog(page, "You're allowing the client to request the administrative scopes");
+    await expect(page.getByText(saved)).toBeVisible();
+
+    await editor.page.locator('textarea[name="description"]').fill("Unauthorized edit");
+    await editor.page.locator("#btnSave").click();
+
+    await expect(editor.page.locator('#client-error[role="alert"]')).toContainText("authserver:manage");
+    await expect(editor.page.locator("#btnSave")).toHaveCount(0);
+    await expect(editor.page.locator('input[name="expectedSettings"]')).toHaveCount(0);
+    await expect(editor.page.getByText("Before promotion", { exact: true })).toBeVisible();
+    await expect(editor.page.getByText("Unauthorized edit")).toHaveCount(0);
+  } finally {
+    await editor.context.close();
   }
 });

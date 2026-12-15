@@ -35,6 +35,7 @@ const (
 	GroupClientMembersScopeRequired = "handler.group.client_members_scope_required"
 	GroupSettingsChanged            = "handler.group.settings_changed"
 	ResourceSettingsChanged         = "handler.resource.settings_changed"
+	ClientSettingsChanged           = "handler.client.settings_changed"
 	RoleHoldersChanged              = "handler.role.holders_changed"
 	RoleReachChanged                = "handler.role.reach_changed"
 	RoleIdentifierChanged           = "handler.role.identifier_changed"

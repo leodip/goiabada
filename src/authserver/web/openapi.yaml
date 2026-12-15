@@ -5625,16 +5625,25 @@ paths:
         `defaultAcrLevel`, and `allowRememberedBrowser`) onto the current client record, preserving
         concurrent edits made through other client sections and returning the client settings as
         saved. Redirect URIs, sign-out redirect URIs, and web origins are read separately and may
-        reflect later changes. Two overlapping saves to the same general settings field leave the
-        last write committed. Omitting `allowRememberedBrowser` or sending null preserves the
-        stored value; turning it off prevents remembered-browser skips on this client without
-        deleting stored remembered browsers or ending sessions.
+        reflect later changes. Send `expectedSettings` copied verbatim from
+        `GET /api/v1/admin/clients/{id}` (all 17 general settings and controlling mode/flow flags,
+        including empty strings, `false` values, and exact line endings). Exclude IDs, timestamps,
+        secrets, grants, `brandId`, `administrativeScopesAllowed`, and unrelated tabs from
+        `expectedSettings`. Omitting `allowRememberedBrowser` or sending null preserves the stored
+        value; turning it off prevents remembered-browser skips on this client without deleting
+        stored remembered browsers or ending sessions.
 
         A nonblank `defaultAcrLevel` requires the authorization code flow to be enabled on the
         client when this save writes. If the flow is off — including when another save turned it off
         meanwhile — the whole save is refused with 400 and
-        `handler.client.default_acr_not_applicable` and nothing is changed. Omitting
-        `defaultAcrLevel` or sending only whitespace keeps the stored level.
+        `handler.client.default_acr_not_applicable` (before conflict detection) and nothing is
+        changed. Omitting `defaultAcrLevel` or sending only whitespace keeps the stored level.
+
+        Every field in `expectedSettings` is compared byte-for-byte with no trimming, case folding,
+        or line-ending conversion. When any compared field or controlling mode (`isPublic`,
+        `authorizationCodeEnabled`) changed after the read, the request returns
+        `409 CONCURRENT_UPDATE` with no current values and saves or revokes nothing. Read the client
+        again, review intervening changes, and reapply your edit.
 
         Changing the client identifier also revokes every authorization code and refresh token
         the client holds, as part of the same save, so its users sign in again. A save whose
@@ -5659,6 +5668,39 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/UpdateClientSettingsRequest'
+            example:
+              clientIdentifier: portal-app
+              description: "Customer portal\nProduction"
+              websiteUrl: https://portal.example.com
+              privacyPolicyUrl: https://portal.example.com/privacy
+              termsOfServiceUrl: https://portal.example.com/terms
+              displayName: Customer Portal
+              enabled: true
+              consentRequired: false
+              showLogo: true
+              showDisplayName: true
+              showDescription: true
+              showWebsiteUrl: true
+              defaultAcrLevel: urn:goiabada:level2_optional
+              allowRememberedBrowser: true
+              expectedSettings:
+                clientIdentifier: portal-app
+                description: "Customer portal"
+                websiteUrl: https://portal.example.com
+                privacyPolicyUrl: https://portal.example.com/privacy
+                termsOfServiceUrl: https://portal.example.com/terms
+                displayName: Customer Portal
+                enabled: true
+                consentRequired: false
+                rememberConsent: true
+                showLogo: true
+                showDisplayName: true
+                showDescription: true
+                showWebsiteUrl: true
+                defaultAcrLevel: urn:goiabada:level2_optional
+                allowRememberedBrowser: true
+                isPublic: false
+                authorizationCodeEnabled: true
       responses:
         '200':
           description: Client updated
@@ -5668,11 +5710,13 @@ paths:
                 $ref: '#/components/schemas/UpdateClientResponse'
         '400':
           description: |
-            error_code is VALIDATION_ERROR for a malformed client ID, INVALID_REQUEST_BODY for a
-            body that will not parse, or a catalog key for a rejected field or protected setting.
-            Sending a nonblank `defaultAcrLevel` while the authorization code flow is off is refused
-            with `handler.client.default_acr_not_applicable`. Disabling the admin console's own
-            client (`enabled: false`) is refused with
+            error_code is INVALID_REQUEST_BODY for malformed JSON, a non-object body, or wrong JSON
+            types on desired fields; VALIDATION_ERROR for a malformed client ID or a missing, null,
+            wrong-type, repeated, ambiguously spelled, incomplete, or unsupported expectedSettings
+            member (with error_field pointing to that member); or a catalog key for a rejected field
+            or protected setting. Sending a nonblank `defaultAcrLevel` while the authorization code
+            flow is off is refused with `handler.client.default_acr_not_applicable`. Disabling the
+            admin console's own client (`enabled: false`) is refused with
             `handler.client.admin_console_disable_not_allowed`, and renaming it with
             `handler.client.system_level_identifier_fixed`.
           content:
@@ -5685,6 +5729,16 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            One or more stored client settings or controlling mode/flow flags differ from
+            expectedSettings. error_code is CONCURRENT_UPDATE; nothing was saved or revoked and no
+            current values are returned. Read the client again, review intervening changes, and
+            reapply your edit.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '500':
           $ref: '#/components/responses/InternalServerError'
     delete:
@@ -13737,10 +13791,72 @@ components:
       required:
         - client
 
+    ExpectedClientSettings:
+      type: object
+      additionalProperties: false
+      description: |
+        The client's main settings and controlling mode/flow flags as last read from
+        `GET /api/v1/admin/clients/{id}`, copied verbatim including empty strings, `false` values,
+        and line endings.
+      properties:
+        clientIdentifier:
+          type: string
+        description:
+          type: string
+        websiteUrl:
+          type: string
+        privacyPolicyUrl:
+          type: string
+        termsOfServiceUrl:
+          type: string
+        displayName:
+          type: string
+        enabled:
+          type: boolean
+        consentRequired:
+          type: boolean
+        rememberConsent:
+          type: boolean
+        showLogo:
+          type: boolean
+        showDisplayName:
+          type: boolean
+        showDescription:
+          type: boolean
+        showWebsiteUrl:
+          type: boolean
+        defaultAcrLevel:
+          type: string
+        allowRememberedBrowser:
+          type: boolean
+        isPublic:
+          type: boolean
+        authorizationCodeEnabled:
+          type: boolean
+      required:
+        - clientIdentifier
+        - description
+        - websiteUrl
+        - privacyPolicyUrl
+        - termsOfServiceUrl
+        - displayName
+        - enabled
+        - consentRequired
+        - rememberConsent
+        - showLogo
+        - showDisplayName
+        - showDescription
+        - showWebsiteUrl
+        - defaultAcrLevel
+        - allowRememberedBrowser
+        - isPublic
+        - authorizationCodeEnabled
+
     UpdateClientSettingsRequest:
       type: object
       required:
         - clientIdentifier
+        - expectedSettings
       properties:
         clientIdentifier:
           type: string
@@ -13798,6 +13914,8 @@ components:
             default ACR level, or the global remembered-browser switch; turning it off prevents
             remembered-browser skips on this client without deleting stored entries or ending
             sessions.
+        expectedSettings:
+          $ref: '#/components/schemas/ExpectedClientSettings'
 
     UpdateClientAuthenticationRequest:
       type: object

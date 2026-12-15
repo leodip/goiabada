@@ -46,7 +46,7 @@ func TestAdminConsoleClient_FiveLockoutChangesAreRefused(t *testing.T) {
 
 		rr := httptest.NewRecorder()
 		r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58",
-			`{"clientIdentifier":"admin-console-client","description":"Console","enabled":false}`,
+			withExpectedClientSettingsJSON(`{"clientIdentifier":"admin-console-client","description":"Console","enabled":false}`, healthyConsoleClient()),
 			"authserver:manage")
 		HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
 
@@ -232,7 +232,7 @@ func TestAdminConsoleClient_OtherChangesAndRepairsStayAccepted(t *testing.T) {
 
 		rr := httptest.NewRecorder()
 		r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58",
-			`{"clientIdentifier":"admin-console-client","description":"Repaired","enabled":true}`,
+			withExpectedClientSettingsJSON(`{"clientIdentifier":"admin-console-client","description":"Repaired","enabled":true}`, disabled),
 			"authserver:manage")
 		HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
 
@@ -346,7 +346,7 @@ func TestAdminConsoleClient_OwnValidationRunsBeforeLockoutGuards(t *testing.T) {
 
 		rr := httptest.NewRecorder()
 		r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58",
-			`{"clientIdentifier":"admin-console-client","description":"`+strings.Repeat("a", 101)+`","enabled":false}`,
+			withExpectedClientSettingsJSON(`{"clientIdentifier":"admin-console-client","description":"`+strings.Repeat("a", 101)+`","enabled":false}`, healthyConsoleClient()),
 			"authserver:manage")
 		HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
 
@@ -363,7 +363,7 @@ func TestAdminConsoleClient_OwnValidationRunsBeforeLockoutGuards(t *testing.T) {
 
 		rr := httptest.NewRecorder()
 		r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58",
-			`{"clientIdentifier":"admin-console-client","defaultAcrLevel":"level9","enabled":false}`,
+			withExpectedClientSettingsJSON(`{"clientIdentifier":"admin-console-client","defaultAcrLevel":"level9","enabled":false}`, healthyConsoleClient()),
 			"authserver:manage")
 		HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
 
@@ -380,7 +380,7 @@ func TestAdminConsoleClient_OwnValidationRunsBeforeLockoutGuards(t *testing.T) {
 
 		rr := httptest.NewRecorder()
 		r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58",
-			`{"clientIdentifier":"renamed","enabled":false}`,
+			withExpectedClientSettingsJSON(`{"clientIdentifier":"renamed","enabled":false}`, healthyConsoleClient()),
 			"authserver:manage")
 		HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
 
@@ -422,7 +422,7 @@ func TestAdminConsoleClient_LockoutGuardsRunBeforeCeilings(t *testing.T) {
 			serve: func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				rr := httptest.NewRecorder()
 				r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58",
-					`{"clientIdentifier":"admin-console-client","enabled":false}`,
+					withExpectedClientSettingsJSON(`{"clientIdentifier":"admin-console-client","enabled":false}`, healthyConsoleClient()),
 					granularScopeOfClients)
 				HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
 				return rr
@@ -593,7 +593,7 @@ func TestAdminConsoleClient_StaleSaveCrossingRecoveryTakesUnownedSwitchesFromLoc
 
 		rr := httptest.NewRecorder()
 		r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58",
-			`{"clientIdentifier":"admin-console-client","description":"Console","enabled":true}`,
+			withExpectedClientSettingsJSON(`{"clientIdentifier":"admin-console-client","description":"Console","enabled":true}`, recoveredFlows),
 			"authserver:manage")
 		HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
 

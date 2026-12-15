@@ -2863,6 +2863,7 @@
 "handler.group.client_members_scope_required" = "Este grupo tiene clientes como miembros, por lo que esta operación también requiere el scope authserver:manage-clients."
 "handler.group.settings_changed" = "La configuración de este grupo cambió después de cargarla. No se guardó nada: vuelve a leer el grupo, revísalo e inténtalo de nuevo."
 "handler.resource.settings_changed" = "La configuración de este recurso cambió después de cargarla. No se guardó nada: vuelve a leer el recurso, revísalo e inténtalo de nuevo."
+"handler.client.settings_changed" = "La configuración de este cliente cambió después de cargarla. No se guardó nada: vuelve a leer el cliente, revísalo e inténtalo de nuevo."
 "handler.image_upload.too_large" = "El archivo es demasiado grande o los datos del formulario no son válidos"
 "handler.image_upload.no_file" = "No se ha proporcionado un archivo de imagen"
 "handler.brand_asset.no_file" = "No se ha proporcionado ningún archivo"

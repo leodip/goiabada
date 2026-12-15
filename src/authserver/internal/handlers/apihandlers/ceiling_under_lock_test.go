@@ -721,7 +721,9 @@ func TestCeilingUnderLock_ClientWritesRefusedWhenClientBecomesAdministratorUnder
 			name: "PUT /clients/{id}",
 			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 				r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58",
-					`{"clientIdentifier":"target-client","description":"changed","enabled":true}`, granularScopeOfClients)
+					withExpectedClientSettingsJSON(`{"clientIdentifier":"target-client","description":"changed","enabled":true}`,
+						&record.Client{ID: targetClientID, ClientIdentifier: "target-client"}),
+					granularScopeOfClients)
 				rr := httptest.NewRecorder()
 				HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
 				return rr
@@ -3664,7 +3666,9 @@ func TestCeilingUnderLock_ClientSettingsAndTokens(t *testing.T) {
 			name: "PUT /clients/{id}",
 			serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger, scope string) *httptest.ResponseRecorder {
 				r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58",
-					`{"clientIdentifier":"target-client","description":"changed","enabled":true}`, scope)
+					withExpectedClientSettingsJSON(`{"clientIdentifier":"target-client","description":"changed","enabled":true}`,
+						&record.Client{ID: targetClientID, ClientIdentifier: "target-client"}),
+					scope)
 				rr := httptest.NewRecorder()
 				HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
 				return rr
@@ -3763,7 +3767,9 @@ func TestCeilingUnderLock_ClientSettingsAndTokens(t *testing.T) {
 		records := recordLoggedEvents(auditLogger)
 
 		r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58",
-			`{"clientIdentifier":"ab","description":"changed","enabled":true}`, granularScopeOfClients)
+			withExpectedClientSettingsJSON(`{"clientIdentifier":"ab","description":"changed","enabled":true}`,
+				&record.Client{ID: targetClientID, ClientIdentifier: "target-client"}),
+			granularScopeOfClients)
 		rr := httptest.NewRecorder()
 		HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
 
@@ -3958,7 +3964,9 @@ func TestCeilingUnderLock_ClientSettingsAndTokens(t *testing.T) {
 			records := recordLoggedEvents(auditLogger)
 
 			r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58",
-				`{"clientIdentifier":"new-name","description":"changed","enabled":true}`, granularScopeOfClients)
+				withExpectedClientSettingsJSON(`{"clientIdentifier":"new-name","description":"changed","enabled":true}`,
+					&record.Client{ID: targetClientID, ClientIdentifier: "old-name"}),
+				granularScopeOfClients)
 			rr := httptest.NewRecorder()
 			HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
 
@@ -3995,27 +4003,31 @@ func TestCeilingUnderLock_ClientSettingsAndTokens(t *testing.T) {
 			database.On("RecordRefreshTokenFamilyRevoked", mock.Anything, tx1, "fam-1", revocation.ReasonClientIdentifierChanged).
 				Return(false, data.ErrUniqueViolation).Once()
 
-			// Attempt 2: another save already renamed the client to new-name, so SetClientIdentifier
-			// reports false; no revocation runs and revoked_client_grants must not be audited.
+			// Attempt 2: row still matches expectedSettings, and SetClientIdentifier reports false;
+			// no revocation runs and revoked_client_grants must not be audited.
 			datamocks.ExpectRunInTransaction(database, tx2)
 			expectAdministratorsLock(database, tx2)
 			database.On("AcquireClientRow", mock.Anything, tx2, targetClientID).Return(nil).Once()
 			database.On("GetClientByID", mock.Anything, tx2, targetClientID).
-				Return(&record.Client{ID: targetClientID, ClientIdentifier: "new-name"}, nil).Once()
+				Return(&record.Client{ID: targetClientID, ClientIdentifier: "old-name"}, nil).Once()
+			database.On("GetClientByClientIdentifier", mock.Anything, tx2, "new-name").Return(nil, nil).Once()
+			database.On("GetResourceByResourceIdentifier", mock.Anything, tx2, "new-name").Return(nil, nil).Once()
 			database.On("SetClientIdentifier", mock.Anything, tx2, targetClientID, "new-name").Return(false, nil).Once()
 			database.On("UpdateClient", mock.Anything, tx2, mock.Anything).Return(nil).Once()
 			stubClientResponseLoads(database)
 			records := recordLoggedEvents(auditLogger)
 
 			r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58",
-				`{"clientIdentifier":"new-name","description":"changed","enabled":true}`, "authserver:manage")
+				withExpectedClientSettingsJSON(`{"clientIdentifier":"new-name","description":"changed","enabled":true}`,
+					&record.Client{ID: targetClientID, ClientIdentifier: "old-name"}),
+				"authserver:manage")
 			rr := httptest.NewRecorder()
 			HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
 
 			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 			require.Len(t, *records, 1, "discarded attempt 1 must not leak revoked_client_grants")
 			assert.Equal(t, audit.EventUpdatedClientSettings, (*records)[0].event)
-			assert.Equal(t, []string{"AcquireManagePermissionRow", "AcquireClientRow", "GetClientByID", "SetClientIdentifier", "UpdateClient"}, callsOn(database, tx2))
+			assert.Equal(t, []string{"AcquireManagePermissionRow", "AcquireClientRow", "GetClientByID", "GetClientByClientIdentifier", "GetResourceByResourceIdentifier", "SetClientIdentifier", "UpdateClient"}, callsOn(database, tx2))
 			database.AssertExpectations(t)
 		})
 

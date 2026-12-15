@@ -1,0 +1,588 @@
+package apihandlers
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/leodip/goiabada/authserver/internal/audit"
+	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
+	handlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/mocks"
+	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/errs"
+	"github.com/leodip/goiabada/core/inputvalidation"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+)
+
+func putClientRawRequest(body, scope string) *http.Request {
+	return targetRequest(http.MethodPut, "/api/v1/admin/clients/7", body, scope, map[string]string{"id": "7"})
+}
+
+func decodeClientErrorEnvelope(t *testing.T, rr *httptest.ResponseRecorder) (code, description, field string) {
+	t.Helper()
+	var env map[string]any
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &env), "body=%s", rr.Body.String())
+	if v, ok := env["error_code"].(string); ok {
+		code = v
+	}
+	if v, ok := env["error_description"].(string); ok {
+		description = v
+	}
+	if v, ok := env["error_field"].(string); ok {
+		field = v
+	}
+	return code, description, field
+}
+
+func expectedClientSettingsFromRecord(c *record.Client) *api.ExpectedClientSettings {
+	return &api.ExpectedClientSettings{
+		ClientIdentifier:         c.ClientIdentifier,
+		Description:              c.Description,
+		WebsiteURL:               c.WebsiteURL,
+		PrivacyPolicyURL:         c.PrivacyPolicyURL,
+		TermsOfServiceURL:        c.TermsOfServiceURL,
+		DisplayName:              c.DisplayName,
+		Enabled:                  c.Enabled,
+		ConsentRequired:          c.ConsentRequired,
+		RememberConsent:          c.RememberConsent,
+		ShowLogo:                 c.ShowLogo,
+		ShowDisplayName:          c.ShowDisplayName,
+		ShowDescription:          c.ShowDescription,
+		ShowWebsiteURL:           c.ShowWebsiteURL,
+		DefaultACRLevel:          string(c.DefaultACRLevel),
+		AllowRememberedBrowser:   c.AllowRememberedBrowser,
+		IsPublic:                 c.IsPublic,
+		AuthorizationCodeEnabled: c.AuthorizationCodeEnabled,
+	}
+}
+
+func withExpectedClientSettingsJSON(rawObj string, expected *record.Client) string {
+	b, err := json.Marshal(expectedClientSettingsFromRecord(expected))
+	if err != nil {
+		panic(err)
+	}
+	trimmed := strings.TrimSpace(rawObj)
+	if trimmed == "{}" {
+		return `{"expectedSettings":` + string(b) + `}`
+	}
+	return trimmed[:len(trimmed)-1] + `,"expectedSettings":` + string(b) + `}`
+}
+
+func validClientExpectedMap(c *record.Client) map[string]any {
+	return map[string]any{
+		"clientIdentifier":         c.ClientIdentifier,
+		"description":              c.Description,
+		"websiteUrl":               c.WebsiteURL,
+		"privacyPolicyUrl":         c.PrivacyPolicyURL,
+		"termsOfServiceUrl":        c.TermsOfServiceURL,
+		"displayName":              c.DisplayName,
+		"enabled":                  c.Enabled,
+		"consentRequired":          c.ConsentRequired,
+		"rememberConsent":          c.RememberConsent,
+		"showLogo":                 c.ShowLogo,
+		"showDisplayName":          c.ShowDisplayName,
+		"showDescription":          c.ShowDescription,
+		"showWebsiteUrl":           c.ShowWebsiteURL,
+		"defaultAcrLevel":          string(c.DefaultACRLevel),
+		"allowRememberedBrowser":   c.AllowRememberedBrowser,
+		"isPublic":                 c.IsPublic,
+		"authorizationCodeEnabled": c.AuthorizationCodeEnabled,
+	}
+}
+
+func sampleStoredClient() *record.Client {
+	return &record.Client{
+		ID:                       7,
+		ClientIdentifier:         "portal-app",
+		Description:              "Sales\r\nSupport",
+		WebsiteURL:               "https://portal.example",
+		PrivacyPolicyURL:         "https://portal.example/privacy",
+		TermsOfServiceURL:        "https://portal.example/terms",
+		DisplayName:              "Portal",
+		Enabled:                  true,
+		ConsentRequired:          false,
+		RememberConsent:          true,
+		ShowLogo:                 true,
+		ShowDisplayName:          true,
+		ShowDescription:          false,
+		ShowWebsiteURL:           true,
+		DefaultACRLevel:          record.ACRLevel2Optional,
+		AllowRememberedBrowser:   true,
+		IsPublic:                 false,
+		AuthorizationCodeEnabled: true,
+	}
+}
+
+func marshalClientPutBody(t *testing.T, base *record.Client, expected map[string]any) string {
+	t.Helper()
+	body := map[string]any{
+		"clientIdentifier":       base.ClientIdentifier,
+		"description":            "Updated description",
+		"websiteUrl":             base.WebsiteURL,
+		"privacyPolicyUrl":       base.PrivacyPolicyURL,
+		"termsOfServiceUrl":      base.TermsOfServiceURL,
+		"displayName":            base.DisplayName,
+		"enabled":                base.Enabled,
+		"consentRequired":        base.ConsentRequired,
+		"showLogo":               base.ShowLogo,
+		"showDisplayName":        base.ShowDisplayName,
+		"showDescription":        base.ShowDescription,
+		"showWebsiteUrl":         base.ShowWebsiteURL,
+		"defaultAcrLevel":        string(base.DefaultACRLevel),
+		"allowRememberedBrowser": base.AllowRememberedBrowser,
+	}
+	if expected != nil {
+		body["expectedSettings"] = expected
+	}
+	b, err := json.Marshal(body)
+	require.NoError(t, err)
+	return string(b)
+}
+
+func TestHandleClientUpdatePut_ExpectedSettingsParsingRefusals(t *testing.T) {
+	stored := sampleStoredClient()
+
+	expectedKeys := []struct {
+		key       string
+		wrongType any
+	}{
+		{"clientIdentifier", 123},
+		{"description", false},
+		{"websiteUrl", 45},
+		{"privacyPolicyUrl", []string{}},
+		{"termsOfServiceUrl", map[string]any{}},
+		{"displayName", true},
+		{"enabled", "true"},
+		{"consentRequired", 1},
+		{"rememberConsent", "false"},
+		{"showLogo", 0},
+		{"showDisplayName", "yes"},
+		{"showDescription", []any{}},
+		{"showWebsiteUrl", map[string]any{}},
+		{"defaultAcrLevel", 2},
+		{"allowRememberedBrowser", "true"},
+		{"isPublic", 0},
+		{"authorizationCodeEnabled", "true"},
+	}
+
+	type testCase struct {
+		name      string
+		body      string
+		wantField string
+	}
+
+	cases := []testCase{
+		{
+			name:      "legacy body missing expectedSettings",
+			body:      marshalClientPutBody(t, stored, nil),
+			wantField: "/expectedSettings",
+		},
+		{
+			name:      "expectedSettings is null",
+			body:      `{"clientIdentifier":"portal-app","description":"Updated","expectedSettings":null}`,
+			wantField: "/expectedSettings",
+		},
+		{
+			name:      "expectedSettings is a string",
+			body:      `{"clientIdentifier":"portal-app","description":"Updated","expectedSettings":"portal-app"}`,
+			wantField: "/expectedSettings",
+		},
+		{
+			name:      "expectedSettings is an array",
+			body:      `{"clientIdentifier":"portal-app","description":"Updated","expectedSettings":[]}`,
+			wantField: "/expectedSettings",
+		},
+		{
+			name:      "expectedSettings is repeated",
+			body:      `{"clientIdentifier":"portal-app","description":"Updated","expectedSettings":{},"expectedSettings":{}}`,
+			wantField: "/expectedSettings",
+		},
+		{
+			name:      "expectedSettings is ambiguously spelled",
+			body:      `{"clientIdentifier":"portal-app","description":"Updated","ExpectedSettings":{}}`,
+			wantField: "/expectedSettings",
+		},
+		{
+			name:      "empty expectedSettings object",
+			body:      `{"clientIdentifier":"portal-app","description":"Updated","expectedSettings":{}}`,
+			wantField: "/expectedSettings/clientIdentifier",
+		},
+	}
+
+	for _, ek := range expectedKeys {
+		missing := validClientExpectedMap(stored)
+		delete(missing, ek.key)
+		cases = append(cases, testCase{
+			name:      "missing expectedSettings." + ek.key,
+			body:      marshalClientPutBody(t, stored, missing),
+			wantField: "/expectedSettings/" + ek.key,
+		})
+
+		nulled := validClientExpectedMap(stored)
+		nulled[ek.key] = nil
+		cases = append(cases, testCase{
+			name:      "null expectedSettings." + ek.key,
+			body:      marshalClientPutBody(t, stored, nulled),
+			wantField: "/expectedSettings/" + ek.key,
+		})
+
+		wrong := validClientExpectedMap(stored)
+		wrong[ek.key] = ek.wrongType
+		cases = append(cases, testCase{
+			name:      "wrong type expectedSettings." + ek.key,
+			body:      marshalClientPutBody(t, stored, wrong),
+			wantField: "/expectedSettings/" + ek.key,
+		})
+	}
+
+	// Repeated, ambiguously spelled, and unsupported keys inside expectedSettings.
+	validExpJSON, err := json.Marshal(validClientExpectedMap(stored))
+	require.NoError(t, err)
+	rawExp := string(validExpJSON)
+	cases = append(cases,
+		testCase{
+			name:      "repeated key inside expectedSettings",
+			body:      `{"clientIdentifier":"portal-app","description":"Updated","expectedSettings":` + rawExp[:len(rawExp)-1] + `,"description":"Sales\r\nSupport"}}`,
+			wantField: "/expectedSettings/description",
+		},
+		testCase{
+			name:      "ambiguously spelled key inside expectedSettings",
+			body:      `{"clientIdentifier":"portal-app","description":"Updated","expectedSettings":` + rawExp[:len(rawExp)-1] + `,"IsPublic":false}}`,
+			wantField: "/expectedSettings/isPublic",
+		},
+		testCase{
+			name:      "unsupported brandId key inside expectedSettings",
+			body:      `{"clientIdentifier":"portal-app","description":"Updated","expectedSettings":` + rawExp[:len(rawExp)-1] + `,"brandId":null}}`,
+			wantField: "/expectedSettings/brandId",
+		},
+		testCase{
+			name:      "unsupported administrativeScopesAllowed key inside expectedSettings",
+			body:      `{"clientIdentifier":"portal-app","description":"Updated","expectedSettings":` + rawExp[:len(rawExp)-1] + `,"administrativeScopesAllowed":false}}`,
+			wantField: "/expectedSettings/administrativeScopesAllowed",
+		},
+	)
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(stored, nil).Once()
+
+			req := putClientRawRequest(tc.body, "authserver:manage")
+			rr := httptest.NewRecorder()
+			HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, req)
+
+			require.Equal(t, http.StatusBadRequest, rr.Code, "body=%s", rr.Body.String())
+			code, _, field := decodeClientErrorEnvelope(t, rr)
+			assert.Equal(t, "VALIDATION_ERROR", code)
+			assert.Equal(t, tc.wantField, field)
+			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
+
+	t.Run("malformed JSON remains INVALID_REQUEST_BODY", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(stored, nil).Once()
+
+		req := putClientRawRequest(`{"clientIdentifier":"portal-app"`, "authserver:manage")
+		rr := httptest.NewRecorder()
+		HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, req)
+
+		require.Equal(t, http.StatusBadRequest, rr.Code)
+		code, _, field := decodeClientErrorEnvelope(t, rr)
+		assert.Equal(t, "INVALID_REQUEST_BODY", code)
+		assert.Empty(t, field)
+	})
+}
+
+func TestHandleClientUpdatePut_ExpectedSettingsMismatchReturns409ForEveryField(t *testing.T) {
+	base := sampleStoredClient()
+
+	mutations := []struct {
+		name   string
+		mutate func(c *record.Client)
+	}{
+		{"clientIdentifier", func(c *record.Client) { c.ClientIdentifier = "portal-renamed" }},
+		{"description", func(c *record.Client) { c.Description = "Sales\nSupport" }},
+		{"websiteUrl", func(c *record.Client) { c.WebsiteURL = "https://other.example" }},
+		{"privacyPolicyUrl", func(c *record.Client) { c.PrivacyPolicyURL = "" }},
+		{"termsOfServiceUrl", func(c *record.Client) { c.TermsOfServiceURL = "https://other.example/tos" }},
+		{"displayName", func(c *record.Client) { c.DisplayName = "Other Portal" }},
+		{"enabled", func(c *record.Client) { c.Enabled = false }},
+		{"consentRequired", func(c *record.Client) { c.ConsentRequired = true }},
+		{"rememberConsent", func(c *record.Client) { c.RememberConsent = false }},
+		{"showLogo", func(c *record.Client) { c.ShowLogo = false }},
+		{"showDisplayName", func(c *record.Client) { c.ShowDisplayName = false }},
+		{"showDescription", func(c *record.Client) { c.ShowDescription = true }},
+		{"showWebsiteUrl", func(c *record.Client) { c.ShowWebsiteURL = false }},
+		{"defaultAcrLevel", func(c *record.Client) { c.DefaultACRLevel = record.ACRLevel1 }},
+		{"allowRememberedBrowser", func(c *record.Client) { c.AllowRememberedBrowser = false }},
+		{"isPublic", func(c *record.Client) { c.IsPublic = true }},
+		{"authorizationCodeEnabled", func(c *record.Client) { c.AuthorizationCodeEnabled = false }},
+	}
+
+	for _, tc := range mutations {
+		t.Run(tc.name, func(t *testing.T) {
+			database := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+
+			locked := *base
+			tc.mutate(&locked)
+
+			// Request omits defaultAcrLevel so authorizationCodeEnabled mismatch hits 409 rather than ACR 400.
+			reqMap := map[string]any{
+				"clientIdentifier":       base.ClientIdentifier,
+				"description":            "Updated",
+				"websiteUrl":             base.WebsiteURL,
+				"privacyPolicyUrl":       base.PrivacyPolicyURL,
+				"termsOfServiceUrl":      base.TermsOfServiceURL,
+				"displayName":            base.DisplayName,
+				"enabled":                base.Enabled,
+				"consentRequired":        base.ConsentRequired,
+				"showLogo":               base.ShowLogo,
+				"showDisplayName":        base.ShowDisplayName,
+				"showDescription":        base.ShowDescription,
+				"showWebsiteUrl":         base.ShowWebsiteURL,
+				"allowRememberedBrowser": base.AllowRememberedBrowser,
+				"expectedSettings":       validClientExpectedMap(base),
+			}
+			bodyBytes, err := json.Marshal(reqMap)
+			require.NoError(t, err)
+
+			tx := &sql.Tx{}
+			database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(base, nil).Once()
+			datamocks.ExpectRunInTransaction(database, tx)
+			expectAdministratorsLock(database, tx)
+			database.On("AcquireClientRow", mock.Anything, tx, int64(7)).Return(nil).Once()
+			database.On("GetClientByID", mock.Anything, tx, int64(7)).Return(&locked, nil).Once()
+
+			req := putClientRawRequest(string(bodyBytes), "authserver:manage")
+			rr := httptest.NewRecorder()
+			HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, req)
+
+			require.Equal(t, http.StatusConflict, rr.Code, "body=%s", rr.Body.String())
+			code, desc, field := decodeClientErrorEnvelope(t, rr)
+			assert.Equal(t, "CONCURRENT_UPDATE", code)
+			assert.NotEmpty(t, desc)
+			assert.Empty(t, field)
+			assert.NotContains(t, rr.Body.String(), "portal-renamed")
+			assert.NotContains(t, rr.Body.String(), "Other Portal")
+			assertNotAttemptedOnClientDatabase(t, database, "SetClientIdentifier", "SetClientRememberConsent", "UpdateClient")
+			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
+}
+
+func TestHandleClientUpdatePut_PrecedenceUnderLock(t *testing.T) {
+	t.Run("locked default ACR applicability 400 takes precedence over stale expectedSettings 409", func(t *testing.T) {
+		base := sampleStoredClient()
+		locked := *base
+		locked.AuthorizationCodeEnabled = false
+		locked.Description = "Changed concurrently too"
+
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		tx := &sql.Tx{}
+		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(base, nil).Once()
+		datamocks.ExpectRunInTransaction(database, tx)
+		expectAdministratorsLock(database, tx)
+		database.On("AcquireClientRow", mock.Anything, tx, int64(7)).Return(nil).Once()
+		database.On("GetClientByID", mock.Anything, tx, int64(7)).Return(&locked, nil).Once()
+
+		body := marshalClientPutBody(t, base, validClientExpectedMap(base))
+		req := putClientRawRequest(body, "authserver:manage")
+		rr := httptest.NewRecorder()
+		HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, req)
+
+		require.Equal(t, http.StatusBadRequest, rr.Code, "body=%s", rr.Body.String())
+		code, _, _ := decodeClientErrorEnvelope(t, rr)
+		assert.Equal(t, "handler.client.default_acr_not_applicable", code)
+		assertNotAttemptedOnClientDatabase(t, database, "SetClientIdentifier", "UpdateClient")
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("locked target ceiling 403 takes precedence over default ACR 400 and stale expectedSettings 409", func(t *testing.T) {
+		base := sampleStoredClient()
+		locked := *base
+		locked.AuthorizationCodeEnabled = false
+		locked.AdministrativeScopesAllowed = true
+
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		tx := &sql.Tx{}
+		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(base, nil).Once()
+		// Pre-tx target ceiling check sees ordinary client.
+		database.On("GetClientPermissionsByClientID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return([]record.ClientPermission{}, nil).Once()
+		database.On("GetClientRolesByClientID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return([]record.ClientRole{}, nil).Once()
+		database.On("GetClientGroupsByClientID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return([]record.ClientGroup{}, nil).Once()
+
+		datamocks.ExpectRunInTransaction(database, tx)
+		expectAdministratorsLock(database, tx)
+		database.On("AcquireClientRow", mock.Anything, tx, int64(7)).Return(nil).Once()
+		database.On("GetClientByID", mock.Anything, tx, int64(7)).Return(&locked, nil).Once()
+		auditLogger.On("Log", mock.Anything, audit.EventAdministratorChangeRefused, mock.Anything).Return().Once()
+
+		body := marshalClientPutBody(t, base, validClientExpectedMap(base))
+		req := putClientRawRequest(body, "authserver:manage-clients")
+		rr := httptest.NewRecorder()
+		HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, req)
+
+		require.Equal(t, http.StatusForbidden, rr.Code, "body=%s", rr.Body.String())
+		code, _, _ := decodeClientErrorEnvelope(t, rr)
+		assert.Equal(t, "MANAGE_SCOPE_REQUIRED", code)
+		assertNotAttemptedOnClientDatabase(t, database, "SetClientIdentifier", "UpdateClient")
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, audit.EventUpdatedClientSettings, mock.Anything)
+	})
+
+	t.Run("retry compares same request against freshly locked row without leaking first attempt", func(t *testing.T) {
+		base := sampleStoredClient()
+		changed := *base
+		changed.DisplayName = "Changed Before Retry"
+
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		tx1 := &sql.Tx{}
+		tx2 := &sql.Tx{}
+		database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(base, nil).Once()
+		var retryErr error
+		database.On("RunInTransaction", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+			fn := args.Get(1).(func(*sql.Tx) error)
+			err1 := fn(tx1)
+			require.Error(t, err1)
+			retryErr = fn(tx2)
+		}).Return(func(context.Context, func(*sql.Tx) error) error {
+			return retryErr
+		}).Once()
+
+		// Attempt 1 matches, hits simulated error at UpdateClient.
+		expectAdministratorsLock(database, tx1)
+		database.On("AcquireClientRow", mock.Anything, tx1, int64(7)).Return(nil).Once()
+		database.On("GetClientByID", mock.Anything, tx1, int64(7)).Return(base, nil).Once()
+		database.On("SetClientIdentifier", mock.Anything, tx1, int64(7), base.ClientIdentifier).Return(false, nil).Once()
+		database.On("UpdateClient", mock.Anything, tx1, mock.Anything).Return(errs.New("deadlock")).Once()
+
+		// Attempt 2 reloads freshly locked changed row and rejects with 409.
+		expectAdministratorsLock(database, tx2)
+		database.On("AcquireClientRow", mock.Anything, tx2, int64(7)).Return(nil).Once()
+		database.On("GetClientByID", mock.Anything, tx2, int64(7)).Return(&changed, nil).Once()
+
+		body := marshalClientPutBody(t, base, validClientExpectedMap(base))
+		req := putClientRawRequest(body, "authserver:manage")
+		rr := httptest.NewRecorder()
+		HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, req)
+
+		require.Equal(t, http.StatusConflict, rr.Code, "body=%s", rr.Body.String())
+		code, _, _ := decodeClientErrorEnvelope(t, rr)
+		assert.Equal(t, "CONCURRENT_UPDATE", code)
+		auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
+}
+
+func TestHandleClientUpdatePut_StaleRenameRevokesNothing(t *testing.T) {
+	base := sampleStoredClient()
+	locked := *base
+	locked.Description = "Someone else edited description"
+
+	database := datamocks.NewDatabase(t)
+	auditLogger := handlersmocks.NewAuditLogger(t)
+	tx := &sql.Tx{}
+	database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(base, nil).Once()
+	datamocks.ExpectRunInTransaction(database, tx)
+	expectAdministratorsLock(database, tx)
+	database.On("AcquireClientRow", mock.Anything, tx, int64(7)).Return(nil).Once()
+	database.On("GetClientByID", mock.Anything, tx, int64(7)).Return(&locked, nil).Once()
+
+	reqMap := map[string]any{
+		"clientIdentifier":       "portal-renamed",
+		"description":            base.Description,
+		"websiteUrl":             base.WebsiteURL,
+		"privacyPolicyUrl":       base.PrivacyPolicyURL,
+		"termsOfServiceUrl":      base.TermsOfServiceURL,
+		"displayName":            base.DisplayName,
+		"enabled":                base.Enabled,
+		"consentRequired":        base.ConsentRequired,
+		"showLogo":               base.ShowLogo,
+		"showDisplayName":        base.ShowDisplayName,
+		"showDescription":        base.ShowDescription,
+		"showWebsiteUrl":         base.ShowWebsiteURL,
+		"defaultAcrLevel":        string(base.DefaultACRLevel),
+		"allowRememberedBrowser": base.AllowRememberedBrowser,
+		"expectedSettings":       validClientExpectedMap(base),
+	}
+	bodyBytes, err := json.Marshal(reqMap)
+	require.NoError(t, err)
+
+	req := putClientRawRequest(string(bodyBytes), "authserver:manage")
+	rr := httptest.NewRecorder()
+	HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, req)
+
+	require.Equal(t, http.StatusConflict, rr.Code, "body=%s", rr.Body.String())
+	code, _, _ := decodeClientErrorEnvelope(t, rr)
+	assert.Equal(t, "CONCURRENT_UPDATE", code)
+	assertNotAttemptedOnClientDatabase(t, database, "SetClientIdentifier", "RevokeCodesByClientID", "UpdateClient")
+	auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+}
+
+func TestHandleClientUpdatePut_EmptyAndFalseExpectedValuesAccepted(t *testing.T) {
+	stored := &record.Client{
+		ID:                       7,
+		ClientIdentifier:         "minimal-app",
+		Description:              "",
+		WebsiteURL:               "",
+		PrivacyPolicyURL:         "",
+		TermsOfServiceURL:        "",
+		DisplayName:              "",
+		Enabled:                  false,
+		ConsentRequired:          false,
+		RememberConsent:          false,
+		ShowLogo:                 false,
+		ShowDisplayName:          false,
+		ShowDescription:          false,
+		ShowWebsiteURL:           false,
+		DefaultACRLevel:          record.ACRLevel1,
+		AllowRememberedBrowser:   false,
+		IsPublic:                 true,
+		AuthorizationCodeEnabled: false,
+	}
+
+	database := datamocks.NewDatabase(t)
+	auditLogger := handlersmocks.NewAuditLogger(t)
+	tx := &sql.Tx{}
+	database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).Return(stored, nil).Once()
+	datamocks.ExpectRunInTransaction(database, tx)
+	expectAdministratorsLock(database, tx)
+	database.On("AcquireClientRow", mock.Anything, tx, int64(7)).Return(nil).Once()
+	database.On("GetClientByID", mock.Anything, tx, int64(7)).Return(stored, nil).Once()
+	database.On("SetClientIdentifier", mock.Anything, tx, int64(7), "minimal-app").Return(false, nil).Once()
+	database.On("UpdateClient", mock.Anything, tx, mock.Anything).Return(nil).Once()
+	auditLogger.On("Log", mock.Anything, audit.EventUpdatedClientSettings, mock.Anything).Return().Once()
+	database.On("ClientLoadRedirectURIs", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
+	database.On("ClientLoadPostLogoutRedirectURIs", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
+	database.On("ClientLoadWebOrigins", mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
+
+	reqMap := map[string]any{
+		"clientIdentifier": "minimal-app",
+		"description":      "Now described",
+		"enabled":          true,
+		"expectedSettings": validClientExpectedMap(stored),
+	}
+	bodyBytes, err := json.Marshal(reqMap)
+	require.NoError(t, err)
+
+	req := putClientRawRequest(string(bodyBytes), "authserver:manage")
+	rr := httptest.NewRecorder()
+	HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, req)
+
+	require.Equal(t, http.StatusOK, rr.Code, "body=%s", rr.Body.String())
+}
+
+// Keep unused context import check clean when extending tests.
+var _ = context.Background

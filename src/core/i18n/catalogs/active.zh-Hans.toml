@@ -2865,6 +2865,7 @@
 "handler.group.client_members_scope_required" = "此群组包含客户端成员，因此此操作还需要 authserver:manage-clients scope。"
 "handler.group.settings_changed" = "加载后此群组的设置已发生变化。未保存任何内容：请重新读取该群组、检查内容后重试。"
 "handler.resource.settings_changed" = "加载后此资源的设置已发生变化。未保存任何内容：请重新读取该资源、检查内容后重试。"
+"handler.client.settings_changed" = "加载后此客户端的设置已发生变化。未保存任何内容：请重新读取该客户端、检查内容后重试。"
 "handler.image_upload.too_large" = "文件过大或表单数据无效"
 "handler.image_upload.no_file" = "未提供图片文件"
 "handler.brand_asset.no_file" = "未提供文件"

@@ -33,6 +33,7 @@ func TestAPIClientUpdatePut_PrivacyPolicyAndTermsOfServiceURLs(t *testing.T) {
 			Enabled:           true,
 			PrivacyPolicyURL:  privacy,
 			TermsOfServiceURL: terms,
+			ExpectedSettings:  expectedSettingsFromClientByID(t, client.ID),
 		})
 		defer func() { _ = resp.Body.Close() }()
 		require.Equal(t, http.StatusOK, resp.StatusCode)
@@ -115,6 +116,7 @@ func TestAPIClientUpdatePut_PrivacyPolicyAndTermsOfServiceURLValidation(t *testi
 				Enabled:           true,
 				PrivacyPolicyURL:  tc.privacy,
 				TermsOfServiceURL: tc.terms,
+				ExpectedSettings:  expectedSettingsFromClientByID(t, client.ID),
 			})
 			defer func() { _ = resp.Body.Close() }()
 			require.Equal(t, tc.status, resp.StatusCode)

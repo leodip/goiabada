@@ -2911,6 +2911,7 @@
 "handler.group.client_members_scope_required" = "इस ग्रुप में क्लाइंट सदस्य हैं, इसलिए इस कार्रवाई के लिए authserver:manage-clients scope भी ज़रूरी है।"
 "handler.group.settings_changed" = "लोड होने के बाद इस ग्रुप की सेटिंग बदल गई। कुछ भी सेव नहीं हुआ: ग्रुप को दोबारा पढ़ें, इसकी जांच करें और फिर से कोशिश करें।"
 "handler.resource.settings_changed" = "लोड होने के बाद इस संसाधन की सेटिंग बदल गई। कुछ भी सेव नहीं हुआ: संसाधन को दोबारा पढ़ें, इसकी जांच करें और फिर से कोशिश करें।"
+"handler.client.settings_changed" = "लोड होने के बाद इस क्लाइंट की सेटिंग बदल गई। कुछ भी सेव नहीं हुआ: क्लाइंट को दोबारा पढ़ें, इसकी जांच करें और फिर से कोशिश करें।"
 "handler.image_upload.too_large" = "फ़ाइल बहुत बड़ी है या फ़ॉर्म का डेटा अमान्य है।"
 "handler.image_upload.no_file" = "कोई फ़ोटो फ़ाइल नहीं दी गई।"
 "handler.brand_asset.no_file" = "कोई फ़ाइल नहीं दी गई।"

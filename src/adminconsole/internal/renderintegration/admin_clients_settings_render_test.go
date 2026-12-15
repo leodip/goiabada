@@ -276,10 +276,47 @@ func (s *settingsTabAPI) UpdateClientAdministrativeScopes(_ context.Context, _ s
 // returns the page it answers with.
 func postClientSettings(t *testing.T, apiClient *settingsTabAPI, form url.Values) string {
 	t.Helper()
+	cloned := make(url.Values, len(form)+2)
+	for k, v := range form {
+		cloned[k] = append([]string(nil), v...)
+	}
+	if apiClient != nil && apiClient.stored != nil {
+		c := apiClient.stored
+		if _, hasExp := cloned["expectedSettings"]; !hasExp {
+			encoded, err := render.EncodeExpectedSettings(render.ExpectedClientSettingsForm{
+				ExpectedClientSettings: api.ExpectedClientSettings{
+					ClientIdentifier:         c.ClientIdentifier,
+					Description:              c.Description,
+					WebsiteURL:               c.WebsiteURL,
+					PrivacyPolicyURL:         c.PrivacyPolicyURL,
+					TermsOfServiceURL:        c.TermsOfServiceURL,
+					DisplayName:              c.DisplayName,
+					Enabled:                  c.Enabled,
+					ConsentRequired:          c.ConsentRequired,
+					RememberConsent:          c.RememberConsent,
+					ShowLogo:                 c.ShowLogo,
+					ShowDisplayName:          c.ShowDisplayName,
+					ShowDescription:          c.ShowDescription,
+					ShowWebsiteURL:           c.ShowWebsiteURL,
+					DefaultACRLevel:          c.DefaultACRLevel,
+					AllowRememberedBrowser:   c.AllowRememberedBrowser,
+					IsPublic:                 c.IsPublic,
+					AuthorizationCodeEnabled: c.AuthorizationCodeEnabled,
+				},
+				AdministrativeScopesAllowed: c.AdministrativeScopesAllowed,
+				BrandID:                     c.BrandID,
+			})
+			require.NoError(t, err)
+			cloned.Set("expectedSettings", encoded)
+		}
+		if _, hasDesc := cloned["description"]; !hasDesc {
+			cloned.Set("description", c.Description)
+		}
+	}
 	req := handlertest.Request(http.MethodPost, "/admin/clients/7/settings",
 		withFullAdminJWT(), handlertest.WithPathValue("clientId", "7"),
 		handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}),
-		handlertest.WithForm(form))
+		handlertest.WithForm(cloned))
 	req = req.WithContext(i18n.WithLocale(req.Context(), true, "pt-BR"))
 	rec := httptest.NewRecorder()
 
@@ -1055,5 +1092,66 @@ func TestRender_AdminClientSettings_MultilineDescription(t *testing.T) {
 			assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]* aria-describedby="description-error descriptionHint" aria-invalid="true" autofocus>\n&lt;b&gt;bad&lt;/b&gt;</textarea>`, out)
 			assert.NotRegexp(t, `<input [^>]*id="description"`, out)
 		})
+	})
+}
+
+func TestRender_AdminClientSettings_ExpectedSettingsHiddenInputAndConflictRecovery(t *testing.T) {
+	renderer := render.New(web.TemplateFS(), web.StaticFS())
+	store := newRenderSessionStore(t)
+
+	t.Run("editable GET includes single expectedSettings hidden input inside form; read-only omits it", func(t *testing.T) {
+		apiClient := &settingsTabAPI{
+			stored: &api.ClientResponse{
+				ID:               7,
+				ClientIdentifier: "portal",
+				Description:      "Sales\r\nSupport",
+				Enabled:          true,
+			},
+		}
+		out := servePage(t,
+			adminclienthandlers.HandleSettingsGet(renderer, store, apiClient),
+			http.MethodGet, "/admin/clients/7/settings",
+			handlertest.WithPathValue("clientId", "7"),
+		)
+		formStart := strings.Index(out, `<form id="formClientSettings"`)
+		require.NotEqual(t, -1, formStart)
+		formEnd := strings.Index(out[formStart:], "</form>") + formStart
+		inputRe := regexp.MustCompile(`<input type="hidden" name="expectedSettings" value="([^"]+)">`)
+		matches := inputRe.FindAllStringSubmatchIndex(out, -1)
+		require.Len(t, matches, 1)
+		assert.True(t, matches[0][0] > formStart && matches[0][1] < formEnd, "expectedSettings must sit inside formClientSettings")
+
+		encoded := out[matches[0][2]:matches[0][3]]
+		decoded, ok := render.DecodeExpectedClientSettingsForm([]string{encoded})
+		require.True(t, ok)
+		assert.Equal(t, "portal", decoded.ClientIdentifier)
+		assert.Equal(t, "Sales\r\nSupport", decoded.Description)
+
+		readOnly := renderPageWithScope(t, partialAccessRenderer(), "/admin/clients/7/settings", "/layouts/menu_layout.html", "/admin_clients_settings.html",
+			map[string]interface{}{
+				"client":           adminclienthandlers.ClientSettings{ClientID: 7, ClientIdentifier: "portal"},
+				"storedClient":     adminclienthandlers.ClientSettings{ClientID: 7, ClientIdentifier: "portal"},
+				"callerCan":        api.ClientCallerCanResponse{Change: false},
+				"expectedSettings": encoded,
+			}, nil, "openid authserver:read-clients", "en", &api.PublicSettingsResponse{AppName: "Test"})
+		assert.NotContains(t, readOnly, `name="expectedSettings"`)
+		assert.NotContains(t, readOnly, `id="formClientSettings"`)
+	})
+
+	t.Run("read-only recovery on conflict renders #client-error alert without form or expectedSettings", func(t *testing.T) {
+		out := renderPageWithScope(t, partialAccessRenderer(), "/admin/clients/7/settings", "/layouts/menu_layout.html", "/admin_clients_settings.html",
+			map[string]interface{}{
+				"client":           adminclienthandlers.ClientSettings{ClientID: 7, ClientIdentifier: "portal", Description: "Unauthorized draft"},
+				"storedClient":     adminclienthandlers.ClientSettings{ClientID: 7, ClientIdentifier: "portal", Description: "Fresh value"},
+				"callerCan":        api.ClientCallerCanResponse{Change: false},
+				"error":            "This client's settings changed after they were loaded.",
+				"expectedSettings": "",
+			}, nil, "openid authserver:manage-clients", "en", &api.PublicSettingsResponse{AppName: "Test"})
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="client-error">`)
+		assert.Contains(t, out, "This client&#39;s settings changed after they were loaded.")
+		assert.Contains(t, out, "Fresh value")
+		assert.NotContains(t, out, "Unauthorized draft")
+		assert.NotContains(t, out, `id="formClientSettings"`)
+		assert.NotContains(t, out, `name="expectedSettings"`)
 	})
 }

@@ -2846,6 +2846,7 @@
 "handler.group.client_members_scope_required" = "Grup ini memiliki anggota client, sehingga operasi ini juga memerlukan scope authserver:manage-clients."
 "handler.group.settings_changed" = "Pengaturan grup ini berubah setelah dimuat. Tidak ada yang disimpan: baca ulang grup ini, tinjau, lalu coba lagi."
 "handler.resource.settings_changed" = "Pengaturan sumber daya ini berubah setelah dimuat. Tidak ada yang disimpan: baca ulang sumber daya ini, tinjau, lalu coba lagi."
+"handler.client.settings_changed" = "Pengaturan client ini berubah setelah dimuat. Tidak ada yang disimpan: baca ulang client ini, tinjau, lalu coba lagi."
 "handler.image_upload.too_large" = "File terlalu besar atau data formulir tidak valid"
 "handler.image_upload.no_file" = "Tidak ada file gambar yang diberikan"
 "handler.brand_asset.no_file" = "Tidak ada file yang diberikan"

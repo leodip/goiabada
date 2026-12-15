@@ -302,3 +302,120 @@ func parseExpectedResourceSettings(root *strictJSONObject) (api.ExpectedResource
 		Description:        description,
 	}, nil
 }
+
+var expectedClientSettingsKeys = map[string]struct{}{
+	"clientIdentifier":         {},
+	"description":              {},
+	"websiteUrl":               {},
+	"privacyPolicyUrl":         {},
+	"termsOfServiceUrl":        {},
+	"displayName":              {},
+	"enabled":                  {},
+	"consentRequired":          {},
+	"rememberConsent":          {},
+	"showLogo":                 {},
+	"showDisplayName":          {},
+	"showDescription":          {},
+	"showWebsiteUrl":           {},
+	"defaultAcrLevel":          {},
+	"allowRememberedBrowser":   {},
+	"isPublic":                 {},
+	"authorizationCodeEnabled": {},
+}
+
+func parseExpectedClientSettings(root *strictJSONObject) (api.ExpectedClientSettings, *expectedFieldError) {
+	expObj, fieldErr := requireExpectedSettingsObject(root)
+	if fieldErr != nil {
+		return api.ExpectedClientSettings{}, fieldErr
+	}
+	clientIdentifier, fieldErr := expObj.requireString("clientIdentifier")
+	if fieldErr != nil {
+		return api.ExpectedClientSettings{}, fieldErr
+	}
+	description, fieldErr := expObj.requireString("description")
+	if fieldErr != nil {
+		return api.ExpectedClientSettings{}, fieldErr
+	}
+	websiteURL, fieldErr := expObj.requireString("websiteUrl")
+	if fieldErr != nil {
+		return api.ExpectedClientSettings{}, fieldErr
+	}
+	privacyPolicyURL, fieldErr := expObj.requireString("privacyPolicyUrl")
+	if fieldErr != nil {
+		return api.ExpectedClientSettings{}, fieldErr
+	}
+	termsOfServiceURL, fieldErr := expObj.requireString("termsOfServiceUrl")
+	if fieldErr != nil {
+		return api.ExpectedClientSettings{}, fieldErr
+	}
+	displayName, fieldErr := expObj.requireString("displayName")
+	if fieldErr != nil {
+		return api.ExpectedClientSettings{}, fieldErr
+	}
+	enabled, fieldErr := expObj.requireBool("enabled")
+	if fieldErr != nil {
+		return api.ExpectedClientSettings{}, fieldErr
+	}
+	consentRequired, fieldErr := expObj.requireBool("consentRequired")
+	if fieldErr != nil {
+		return api.ExpectedClientSettings{}, fieldErr
+	}
+	rememberConsent, fieldErr := expObj.requireBool("rememberConsent")
+	if fieldErr != nil {
+		return api.ExpectedClientSettings{}, fieldErr
+	}
+	showLogo, fieldErr := expObj.requireBool("showLogo")
+	if fieldErr != nil {
+		return api.ExpectedClientSettings{}, fieldErr
+	}
+	showDisplayName, fieldErr := expObj.requireBool("showDisplayName")
+	if fieldErr != nil {
+		return api.ExpectedClientSettings{}, fieldErr
+	}
+	showDescription, fieldErr := expObj.requireBool("showDescription")
+	if fieldErr != nil {
+		return api.ExpectedClientSettings{}, fieldErr
+	}
+	showWebsiteURL, fieldErr := expObj.requireBool("showWebsiteUrl")
+	if fieldErr != nil {
+		return api.ExpectedClientSettings{}, fieldErr
+	}
+	defaultACRLevel, fieldErr := expObj.requireString("defaultAcrLevel")
+	if fieldErr != nil {
+		return api.ExpectedClientSettings{}, fieldErr
+	}
+	allowRememberedBrowser, fieldErr := expObj.requireBool("allowRememberedBrowser")
+	if fieldErr != nil {
+		return api.ExpectedClientSettings{}, fieldErr
+	}
+	isPublic, fieldErr := expObj.requireBool("isPublic")
+	if fieldErr != nil {
+		return api.ExpectedClientSettings{}, fieldErr
+	}
+	authorizationCodeEnabled, fieldErr := expObj.requireBool("authorizationCodeEnabled")
+	if fieldErr != nil {
+		return api.ExpectedClientSettings{}, fieldErr
+	}
+	if fieldErr := expObj.rejectUnknownKeys(expectedClientSettingsKeys); fieldErr != nil {
+		return api.ExpectedClientSettings{}, fieldErr
+	}
+	return api.ExpectedClientSettings{
+		ClientIdentifier:         clientIdentifier,
+		Description:              description,
+		WebsiteURL:               websiteURL,
+		PrivacyPolicyURL:         privacyPolicyURL,
+		TermsOfServiceURL:        termsOfServiceURL,
+		DisplayName:              displayName,
+		Enabled:                  enabled,
+		ConsentRequired:          consentRequired,
+		RememberConsent:          rememberConsent,
+		ShowLogo:                 showLogo,
+		ShowDisplayName:          showDisplayName,
+		ShowDescription:          showDescription,
+		ShowWebsiteURL:           showWebsiteURL,
+		DefaultACRLevel:          defaultACRLevel,
+		AllowRememberedBrowser:   allowRememberedBrowser,
+		IsPublic:                 isPublic,
+		AuthorizationCodeEnabled: authorizationCodeEnabled,
+	}, nil
+}

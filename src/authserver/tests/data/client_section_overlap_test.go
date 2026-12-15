@@ -97,6 +97,28 @@ func TestClientSectionSaves_OverlappingEditsPreserveAllSections(t *testing.T) {
 		return resp.Client
 	}
 
+	expectedFor := func(c *record.Client) map[string]any {
+		return map[string]any{
+			"clientIdentifier":         c.ClientIdentifier,
+			"description":              c.Description,
+			"websiteUrl":               c.WebsiteURL,
+			"privacyPolicyUrl":         c.PrivacyPolicyURL,
+			"termsOfServiceUrl":        c.TermsOfServiceURL,
+			"displayName":              c.DisplayName,
+			"enabled":                  c.Enabled,
+			"consentRequired":          c.ConsentRequired,
+			"rememberConsent":          c.RememberConsent,
+			"showLogo":                 c.ShowLogo,
+			"showDisplayName":          c.ShowDisplayName,
+			"showDescription":          c.ShowDescription,
+			"showWebsiteUrl":           c.ShowWebsiteURL,
+			"defaultAcrLevel":          string(c.DefaultACRLevel),
+			"allowRememberedBrowser":   c.AllowRememberedBrowser,
+			"isPublic":                 c.IsPublic,
+			"authorizationCodeEnabled": c.AuthorizationCodeEnabled,
+		}
+	}
+
 	t.Run("nested flow save inside general settings save inside token save preserves all three", func(t *testing.T) {
 		client := seedClient(t)
 
@@ -132,6 +154,7 @@ func TestClientSectionSaves_OverlappingEditsPreserveAllSections(t *testing.T) {
 					"showDisplayName":        true,
 					"defaultAcrLevel":        string(record.ACRLevel2Mandatory),
 					"allowRememberedBrowser": true,
+					"expectedSettings":       expectedFor(client),
 				}, func(db data.Database) http.HandlerFunc {
 					return apihandlers.HandleClientUpdatePut(db, inputvalidation.NewIdentifierValidator(), &countingAuditLogger{})
 				})
@@ -234,6 +257,7 @@ func TestClientSectionSaves_OverlappingEditsPreserveAllSections(t *testing.T) {
 					"consentRequired":        true,
 					"defaultAcrLevel":        string(record.ACRLevel2Mandatory),
 					"allowRememberedBrowser": true,
+					"expectedSettings":       expectedFor(client),
 				}, func(db data.Database) http.HandlerFunc {
 					return apihandlers.HandleClientUpdatePut(db, inputvalidation.NewIdentifierValidator(), &countingAuditLogger{})
 				})
@@ -316,6 +340,7 @@ func TestClientSectionSaves_OverlappingEditsPreserveAllSections(t *testing.T) {
 			"enabled":                false,
 			"defaultAcrLevel":        string(record.ACRLevel2Mandatory),
 			"allowRememberedBrowser": true,
+			"expectedSettings":       expectedFor(client),
 		}, func(db data.Database) http.HandlerFunc {
 			return apihandlers.HandleClientUpdatePut(db, inputvalidation.NewIdentifierValidator(), &countingAuditLogger{})
 		})
@@ -355,6 +380,7 @@ func TestClientSectionSaves_OverlappingEditsPreserveAllSections(t *testing.T) {
 					"showDisplayName":        true,
 					"defaultAcrLevel":        string(record.ACRLevel2Mandatory),
 					"allowRememberedBrowser": true,
+					"expectedSettings":       expectedFor(client),
 				}, func(db data.Database) http.HandlerFunc {
 					return apihandlers.HandleClientUpdatePut(db, inputvalidation.NewIdentifierValidator(), &countingAuditLogger{})
 				})
@@ -490,6 +516,7 @@ func TestClientSectionSaves_OverlappingEditsPreserveAllSections(t *testing.T) {
 					"showDisplayName":        true,
 					"defaultAcrLevel":        string(record.ACRLevel2Mandatory),
 					"allowRememberedBrowser": true,
+					"expectedSettings":       expectedFor(client),
 				}, func(db data.Database) http.HandlerFunc {
 					return apihandlers.HandleClientUpdatePut(db, inputvalidation.NewIdentifierValidator(), &countingAuditLogger{})
 				})

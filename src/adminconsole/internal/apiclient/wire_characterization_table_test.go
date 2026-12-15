@@ -28,8 +28,12 @@ var (
 	charAccountLogout       = &api.AccountLogoutRequest{PostLogoutRedirectURI: "https://console.example.com/"}
 	charUpdateAuditSettings = &api.UpdateSettingsAuditLogsRequest{AuditLogRetentionDays: 30}
 
-	charCreateClient      = &api.CreateClientRequest{ClientIdentifier: "a-new-client", AllowRememberedBrowser: &charBoolFalse}
-	charUpdateClient      = &api.UpdateClientSettingsRequest{ClientIdentifier: "a-client", AllowRememberedBrowser: &charBoolFalse}
+	charCreateClient = &api.CreateClientRequest{ClientIdentifier: "a-new-client", AllowRememberedBrowser: &charBoolFalse}
+	charUpdateClient = &api.UpdateClientSettingsRequest{
+		ClientIdentifier:       "a-client",
+		AllowRememberedBrowser: &charBoolFalse,
+		ExpectedSettings:       &api.ExpectedClientSettings{ClientIdentifier: "a-client", DefaultACRLevel: "urn:goiabada:level2_optional"},
+	}
 	charUpdateClientAuth  = &api.UpdateClientAuthenticationRequest{IsPublic: true}
 	charUpdateClientFlows = &api.UpdateClientOAuth2FlowsRequest{AuthorizationCodeEnabled: true}
 	charUpdateClientRedir = &api.UpdateClientRedirectURIsRequest{RedirectURIs: []string{"https://app.example.com/cb"},

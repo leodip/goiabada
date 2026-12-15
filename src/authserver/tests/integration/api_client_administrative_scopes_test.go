@@ -272,6 +272,7 @@ func TestClientAdministrativeScopes_EveryClientResponseCarriesTheAllowanceReadOn
 		resp, _ := sendAdmin(t, manageToken, http.MethodPut, fmt.Sprintf("/api/v1/admin/clients/%d", id), map[string]any{
 			"clientIdentifier": stored.ClientIdentifier, "description": "Saved", "enabled": true,
 			"administrativeScopesAllowed": !w,
+			"expectedSettings":            expectedSettingsFromClient(stored),
 		})
 		client := switchedClient(t, resp)
 		assert.Equal(t, w, client.AdministrativeScopesAllowed, "the settings save answers the allowance as stored")

@@ -65,7 +65,7 @@ func TestClientRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			})
 	}
 	update := func(client *record.Client, body string, expect func(database *datamocks.Database)) func(*testing.T, string) *httptest.ResponseRecorder {
-		return serveClient(http.MethodPut, "/api/v1/admin/clients/7", body, client, expect,
+		return serveClient(http.MethodPut, "/api/v1/admin/clients/7", withExpectedClientSettingsJSON(body, client), client, expect,
 			func(database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) http.Handler {
 				return HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger)
 			})
@@ -89,6 +89,21 @@ func TestClientRefusals_AreInTheRequestsLanguage(t *testing.T) {
 	long := func(n int) string { return strings.Repeat("a", n) }
 
 	assertRefusalLanguages(t, []refusalCase{
+		{
+			name: "update when client settings changed concurrently",
+			serve: update(stored(), `{"clientIdentifier":"a-client","description":"updated"}`, func(database *datamocks.Database) {
+				datamocks.ExpectRunInTransaction(database, clientUpdateTx)
+				expectAdministratorsLock(database, clientUpdateTx)
+				database.On("AcquireClientRow", mock.Anything, clientUpdateTx, int64(7)).Return(nil).Once()
+				changed := stored()
+				changed.Description = "changed meanwhile"
+				database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).Return(changed, nil).Once()
+			}),
+			status:     http.StatusConflict,
+			code:       "CONCURRENT_UPDATE",
+			english:    "This client's settings changed after they were loaded. Nothing was saved: read the client again, review it and try again.",
+			portuguese: "As configurações deste cliente mudaram depois de serem carregadas. Nada foi salvo: leia o cliente novamente, revise e tente novamente.",
+		},
 		{
 			name:       "create with no identifier",
 			serve:      create(`{"clientIdentifier":" "}`, nil),

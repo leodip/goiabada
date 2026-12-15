@@ -79,7 +79,7 @@ var committedClientWrites = []committedClientWrite{
 		},
 		serve: func(t *testing.T, database *datamocks.Database, auditLogger *handlersmocks.AuditLogger) *httptest.ResponseRecorder {
 			r := clientRequest(http.MethodPut, "/api/v1/admin/clients/58",
-				`{"clientIdentifier":"target-client","description":"changed","enabled":true}`, "authserver:manage")
+				withExpectedClientSettingsJSON(`{"clientIdentifier":"target-client","description":"changed","enabled":true}`, &record.Client{ID: targetClientID, ClientIdentifier: "target-client"}), "authserver:manage")
 			rr := httptest.NewRecorder()
 			HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, r)
 			return rr

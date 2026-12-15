@@ -341,6 +341,15 @@ func TestAdminRoutes_ProtectedActionsHandleStepUpBeforeClassification(t *testing
 		wantAPIPath    string
 	}
 
+	expectedClientSettings, err := render.EncodeExpectedSettings(render.ExpectedClientSettingsForm{
+		ExpectedClientSettings: api.ExpectedClientSettings{
+			ClientIdentifier:         "app-client",
+			Enabled:                  true,
+			AuthorizationCodeEnabled: true,
+		},
+	})
+	require.NoError(t, err)
+
 	cases := []stepUpCase{
 		// Clients
 		{
@@ -350,7 +359,7 @@ func TestAdminRoutes_ProtectedActionsHandleStepUpBeforeClassification(t *testing
 		},
 		{
 			name: "client settings POST", method: http.MethodPost, path: "/admin/clients/7/settings",
-			form:           url.Values{"clientIdentifier": {"app-client"}, "enabled": {"on"}},
+			form:           url.Values{"clientIdentifier": {"app-client"}, "description": {""}, "enabled": {"on"}, "expectedSettings": {expectedClientSettings}},
 			wantReturnPath: "/admin/clients/7/settings", wantAPIMethod: http.MethodPut, wantAPIPath: "/api/v1/admin/clients/7",
 		},
 		{
@@ -959,11 +968,21 @@ func TestAdminRoutes_StepUpEdgeCases(t *testing.T) {
 					http.NotFound(w, r)
 				})
 
+				expectedClientSettings, err := render.EncodeExpectedSettings(render.ExpectedClientSettingsForm{
+					ExpectedClientSettings: api.ExpectedClientSettings{
+						ClientIdentifier:         "app-client",
+						Enabled:                  true,
+						AuthorizationCodeEnabled: true,
+					},
+				})
+				require.NoError(t, err)
 				form := url.Values{
 					"clientIdentifier":            {"app-client"},
+					"description":                 {""},
 					"enabled":                     {"on"},
 					"administrativeScopesAllowed": {"on"},
 					"brandId":                     {"8"},
+					"expectedSettings":            {expectedClientSettings},
 				}
 				rec := serveConsoleRequest(t, s, http.MethodPost, "/admin/clients/7/settings", cookies,
 					"application/x-www-form-urlencoded", bytes.NewBufferString(form.Encode()), nil)

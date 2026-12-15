@@ -678,16 +678,17 @@ func TestHandleClientUpdatePut_AnswersTheMethodTheLockedRowHolds(t *testing.T) {
 	datamocks.ExpectRunInTransaction(database, clientUpdateTx)
 	expectAdministratorsLock(database, clientUpdateTx)
 	database.On("AcquireClientRow", mock.Anything, clientUpdateTx, int64(7)).Return(nil).Once()
+	locked := &record.Client{ID: 7, ClientIdentifier: "target-client", IsPublic: true, CreatedViaDCR: true,
+		TokenEndpointAuthMethod: ""}
 	database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).
-		Return(&record.Client{ID: 7, ClientIdentifier: "target-client", IsPublic: true, CreatedViaDCR: true,
-			TokenEndpointAuthMethod: ""}, nil).Once()
+		Return(locked, nil).Once()
 	database.On("UpdateClient", mock.Anything, clientUpdateTx, mock.Anything).Return(nil).Once()
 	database.On("SetClientIdentifier", mock.Anything, clientUpdateTx, int64(7), "target-client").Return(false, nil).Once()
 	stubClientResponseLoads(database)
 	auditLogger.On("Log", mock.Anything, audit.EventUpdatedClientSettings, mock.Anything).Return().Once()
 
 	r := httptest.NewRequest(http.MethodPut, "/api/v1/admin/clients/7",
-		strings.NewReader(`{"clientIdentifier":"target-client","description":"changed","enabled":true}`))
+		strings.NewReader(withExpectedClientSettingsJSON(`{"clientIdentifier":"target-client","description":"changed","enabled":true}`, locked)))
 	r = setTokenContextWithClaims(r, map[string]interface{}{"scope": "authserver:manage"})
 	r = withPathValue(r, "id", "7")
 	rr := httptest.NewRecorder()
@@ -1884,7 +1885,7 @@ func TestClientSectionSaves_PreserveUnownedLockedFields(t *testing.T) {
 		stubClientResponseLoads(database)
 		auditLogger.On("Log", mock.Anything, audit.EventUpdatedClientSettings, mock.Anything).Return().Once()
 
-		body := `{
+		body := withExpectedClientSettingsJSON(`{
 			"clientIdentifier":"app-client",
 			"description":"",
 			"websiteUrl":"",
@@ -1898,7 +1899,7 @@ func TestClientSectionSaves_PreserveUnownedLockedFields(t *testing.T) {
 			"showDescription":false,
 			"showWebsiteUrl":false,
 			"defaultAcrLevel":"urn:goiabada:level2_mandatory"
-		}`
+		}`, locked)
 		r := httptest.NewRequest(http.MethodPut, "/api/v1/admin/clients/7", strings.NewReader(body))
 		r = setTokenContextWithClaims(r, map[string]interface{}{"scope": "authserver:manage"})
 		r = withPathValue(r, "id", "7")
@@ -2440,7 +2441,8 @@ func TestHandleClientUpdatePut_DefaultACRRecheckedUnderLock(t *testing.T) {
 				DefaultACRLevel:          record.ACRLevel1,
 			}, nil).Once()
 
-		body := `{"clientIdentifier":"new-name","description":"edited","enabled":true,"defaultAcrLevel":"urn:goiabada:level2_mandatory"}`
+		body := withExpectedClientSettingsJSON(`{"clientIdentifier":"new-name","description":"edited","enabled":true,"defaultAcrLevel":"urn:goiabada:level2_mandatory"}`,
+			&record.Client{ID: 7, ClientIdentifier: "old-name", AuthorizationCodeEnabled: true, DefaultACRLevel: record.ACRLevel1})
 		r := httptest.NewRequest(http.MethodPut, "/api/v1/admin/clients/7", strings.NewReader(body))
 		r = setTokenContextWithClaims(r, map[string]interface{}{"scope": "authserver:manage"})
 		r = withPathValue(r, "id", "7")
@@ -2497,13 +2499,14 @@ func TestHandleClientUpdatePut_DefaultACRRecheckedUnderLock(t *testing.T) {
 			datamocks.ExpectRunInTransaction(database, clientUpdateTx)
 			expectAdministratorsLock(database, clientUpdateTx)
 			database.On("AcquireClientRow", mock.Anything, clientUpdateTx, int64(7)).Return(nil).Once()
+			locked := &record.Client{
+				ID:                       7,
+				ClientIdentifier:         "target-client",
+				AuthorizationCodeEnabled: tc.lockedAuthCodeOn,
+				DefaultACRLevel:          record.ACRLevel2Mandatory,
+			}
 			database.On("GetClientByID", mock.Anything, clientUpdateTx, int64(7)).
-				Return(&record.Client{
-					ID:                       7,
-					ClientIdentifier:         "target-client",
-					AuthorizationCodeEnabled: tc.lockedAuthCodeOn,
-					DefaultACRLevel:          record.ACRLevel2Mandatory,
-				}, nil).Once()
+				Return(locked, nil).Once()
 			database.On("SetClientIdentifier", mock.Anything, clientUpdateTx, int64(7), "target-client").Return(false, nil).Once()
 			var written record.Client
 			database.On("UpdateClient", mock.Anything, clientUpdateTx, mock.Anything).
@@ -2513,7 +2516,7 @@ func TestHandleClientUpdatePut_DefaultACRRecheckedUnderLock(t *testing.T) {
 			stubClientResponseLoads(database)
 			records := recordLoggedEvents(auditLogger)
 
-			body := `{"clientIdentifier":"target-client","description":"edited","enabled":true` + tc.defaultACRJSONPart + `}`
+			body := withExpectedClientSettingsJSON(`{"clientIdentifier":"target-client","description":"edited","enabled":true`+tc.defaultACRJSONPart+`}`, locked)
 			r := httptest.NewRequest(http.MethodPut, "/api/v1/admin/clients/7", strings.NewReader(body))
 			r = setTokenContextWithClaims(r, map[string]interface{}{"scope": "authserver:manage"})
 			r = withPathValue(r, "id", "7")

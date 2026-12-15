@@ -142,10 +142,24 @@ func postSettings(t *testing.T, apiClient clientSettingsPostAPI, httpHelper *stu
 }
 
 // postSettingsDropping posts the Settings tab as postSettings does, with cache standing for the
-// console's cached public settings.
+// console's cached public settings. When form omits expectedSettings or description and apiClient
+// is a stubAdministrativeScopesAPIClient, it fills the page-load baseline from the stub's stored
+// client so existing form-behavior tests exercise a valid baseline.
 func postSettingsDropping(t *testing.T, apiClient clientSettingsPostAPI, httpHelper *stubHTTPHelper, cache *invalidationRecorder,
 	form url.Values, query string, scope ...string) *httptest.ResponseRecorder {
 	t.Helper()
+	cloned := make(url.Values, len(form)+2)
+	for k, v := range form {
+		cloned[k] = append([]string(nil), v...)
+	}
+	if stub, ok := apiClient.(*stubAdministrativeScopesAPIClient); ok && stub.client != nil {
+		if _, hasExp := cloned["expectedSettings"]; !hasExp {
+			cloned.Set("expectedSettings", encodeClientExpectedFormRaw(t, stub.client))
+		}
+		if _, hasDesc := cloned["description"]; !hasDesc {
+			cloned.Set("description", stub.client.Description)
+		}
+	}
 	target := "/admin/clients/7/settings"
 	if query != "" {
 		target += "?" + query
@@ -156,7 +170,7 @@ func postSettingsDropping(t *testing.T, apiClient clientSettingsPostAPI, httpHel
 	}
 	req := handlertest.Request(http.MethodPost, target,
 		handlertest.WithJWTInfo(oauthclient.JWTInfo{TokenResponse: oauth.TokenResponse{AccessToken: handlertest.AccessToken, Scope: grant}}),
-		handlertest.WithPathValue("clientId", "7"), handlertest.WithForm(form))
+		handlertest.WithPathValue("clientId", "7"), handlertest.WithForm(cloned))
 	rec := httptest.NewRecorder()
 	HandleSettingsPost(httpHelper, newTestSessionStore(), apiClient, cache, nil, consoleBaseURL).ServeHTTP(rec, req)
 	return rec

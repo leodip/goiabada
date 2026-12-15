@@ -3,10 +3,13 @@ package server
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/leodip/goiabada/adminconsole/internal/render"
+	"github.com/leodip/goiabada/core/api"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -106,6 +109,24 @@ func TestInitRoutes_ClientsRoutesOpenForDeclaredAbilities(t *testing.T) {
 	const multipartBoundary = "clientlogotestboundary"
 	const multipartBody = "--" + multipartBoundary + "\r\nContent-Disposition: form-data; name=\"picture\"; filename=\"logo.png\"\r\nContent-Type: image/png\r\n\r\nPNGDATA\r\n--" + multipartBoundary + "--\r\n"
 
+	expectedClientSettings, err := render.EncodeExpectedSettings(render.ExpectedClientSettingsForm{
+		ExpectedClientSettings: api.ExpectedClientSettings{
+			ClientIdentifier:         "orders-app",
+			Description:              "Orders",
+			Enabled:                  true,
+			DefaultACRLevel:          "urn:goiabada:level2_optional",
+			AuthorizationCodeEnabled: true,
+		},
+	})
+	require.NoError(t, err)
+	settingsPostBody := url.Values{
+		"clientIdentifier": {"orders-app"},
+		"description":      {"Orders"},
+		"enabled":          {"on"},
+		"defaultAcrLevel":  {"urn:goiabada:level2_optional"},
+		"expectedSettings": {expectedClientSettings},
+	}.Encode()
+
 	cases := []struct {
 		name         string
 		method       string
@@ -121,7 +142,7 @@ func TestInitRoutes_ClientsRoutesOpenForDeclaredAbilities(t *testing.T) {
 		{"new client get", http.MethodGet, "/admin/clients/new", "", "", "openid authserver:manage-clients", "openid authserver:read-clients", http.StatusOK, false},
 		{"new client post", http.MethodPost, "/admin/clients/new", "clientIdentifier=orders-app&displayName=Orders&authorizationCodeEnabled=on", "application/x-www-form-urlencoded", "openid authserver:manage-clients", "openid authserver:read-clients", http.StatusFound, false},
 		{"settings get", http.MethodGet, "/admin/clients/7/settings", "", "", "openid authserver:read-clients", "openid authserver:read-users", http.StatusOK, false},
-		{"settings post", http.MethodPost, "/admin/clients/7/settings", "clientIdentifier=orders-app&description=Orders&enabled=on&defaultAcrLevel=urn:goiabada:level2_optional", "application/x-www-form-urlencoded", "openid authserver:manage-clients", "openid authserver:read-clients", http.StatusFound, false},
+		{"settings post", http.MethodPost, "/admin/clients/7/settings", settingsPostBody, "application/x-www-form-urlencoded", "openid authserver:manage-clients", "openid authserver:read-clients", http.StatusFound, false},
 		{"tokens get", http.MethodGet, "/admin/clients/7/tokens", "", "", "openid authserver:read-clients", "openid authserver:read-users", http.StatusOK, false},
 		{"tokens post", http.MethodPost, "/admin/clients/7/tokens", "tokenExpirationInSeconds=0&refreshTokenOfflineIdleTimeoutInSeconds=0&refreshTokenOfflineMaxLifetimeInSeconds=0&includeOpenIDConnectClaimsInAccessToken=default&includeOpenIDConnectClaimsInIdToken=default", "application/x-www-form-urlencoded", "openid authserver:manage-clients", "openid authserver:read-clients", http.StatusFound, false},
 		{"authentication get", http.MethodGet, "/admin/clients/7/authentication", "", "", "openid authserver:read-clients", "openid authserver:read-users", http.StatusOK, false},

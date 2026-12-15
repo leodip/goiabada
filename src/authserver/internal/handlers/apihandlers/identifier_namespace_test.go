@@ -60,7 +60,8 @@ func TestIdentifierNamespaces_AFailedLookupInTheOtherNamespaceWritesNothing(t *t
 				database.On("GetResourceByResourceIdentifier", mock.Anything, clientUpdateTx, "renamed").Return(nil, boom).Once()
 				rr := httptest.NewRecorder()
 				HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), handlersmocks.NewAuditLogger(t)).
-					ServeHTTP(rr, clientRefusalRequest(http.MethodPut, "/api/v1/admin/clients/7", `{"clientIdentifier":"renamed"}`, ""))
+					ServeHTTP(rr, clientRefusalRequest(http.MethodPut, "/api/v1/admin/clients/7",
+						withExpectedClientSettingsJSON(`{"clientIdentifier":"renamed"}`, &record.Client{ID: 7, ClientIdentifier: "a-client", AuthorizationCodeEnabled: true}), ""))
 				return rr
 			},
 		},

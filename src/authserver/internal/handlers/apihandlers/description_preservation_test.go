@@ -277,6 +277,7 @@ func TestHandleClientUpdatePut_PreservesUnchangedOuterWhitespaceAndTrimsEdits(t 
 			Description:      storedDCRName,
 			Enabled:          true,
 			ConsentRequired:  false,
+			ExpectedSettings: expectedClientSettingsFromRecord(stored),
 		})
 		rr := httptest.NewRecorder()
 		HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, req)
@@ -313,6 +314,7 @@ func TestHandleClientUpdatePut_PreservesUnchangedOuterWhitespaceAndTrimsEdits(t 
 			ClientIdentifier: "portal",
 			Description:      "  Edited\r\nPortal  ",
 			Enabled:          true,
+			ExpectedSettings: expectedClientSettingsFromRecord(stored),
 		})
 		rr := httptest.NewRecorder()
 		HandleClientUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, req)

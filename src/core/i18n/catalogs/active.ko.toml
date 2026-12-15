@@ -2879,6 +2879,7 @@
 "handler.group.client_members_scope_required" = "이 그룹에 클라이언트 구성원이 있으므로 이 작업을 수행하려면 authserver:manage-clients scope도 필요합니다."
 "handler.group.settings_changed" = "불러온 후 이 그룹의 설정이 변경되었습니다. 아무것도 저장되지 않았습니다. 그룹을 다시 읽어 확인한 후 다시 시도하세요."
 "handler.resource.settings_changed" = "불러온 후 이 리소스의 설정이 변경되었습니다. 아무것도 저장되지 않았습니다. 리소스를 다시 읽어 확인한 후 다시 시도하세요."
+"handler.client.settings_changed" = "불러온 후 이 클라이언트의 설정이 변경되었습니다. 아무것도 저장되지 않았습니다. 클라이언트를 다시 읽어 확인한 후 다시 시도하세요."
 "handler.image_upload.too_large" = "파일이 너무 크거나 폼 데이터가 올바르지 않습니다."
 "handler.image_upload.no_file" = "사진 파일이 없습니다."
 "handler.brand_asset.no_file" = "파일이 없습니다."

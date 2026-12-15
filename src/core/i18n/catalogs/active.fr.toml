@@ -2864,6 +2864,7 @@
 "handler.group.client_members_scope_required" = "Ce groupe compte des clients parmi ses membres, cette opération nécessite donc également le scope authserver:manage-clients."
 "handler.group.settings_changed" = "Les paramètres de ce groupe ont changé depuis leur chargement. Rien n’a été enregistré : relisez le groupe, vérifiez-le et réessayez."
 "handler.resource.settings_changed" = "Les paramètres de cette ressource ont changé depuis leur chargement. Rien n’a été enregistré : relisez la ressource, vérifiez-la et réessayez."
+"handler.client.settings_changed" = "Les paramètres de ce client ont changé depuis leur chargement. Rien n’a été enregistré : relisez le client, vérifiez-le et réessayez."
 "handler.image_upload.too_large" = "Fichier trop volumineux ou données de formulaire invalides."
 "handler.image_upload.no_file" = "Aucun fichier photo fourni."
 "handler.brand_asset.no_file" = "Aucun fichier fourni."

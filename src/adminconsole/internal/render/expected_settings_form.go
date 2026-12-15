@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"unicode/utf8"
 
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
@@ -129,6 +130,32 @@ func (j *ExpectedSettingsJSON) Bool(key string) (bool, bool) {
 	}
 }
 
+// NullablePositiveInt64 reads a required exact-key JSON field that is either null or a canonical
+// positive base-10 integer (e.g., a client's optional brandId).
+func (j *ExpectedSettingsJSON) NullablePositiveInt64(key string) (*int64, bool) {
+	raw, ok := j.fields[key]
+	if !ok {
+		return nil, false
+	}
+	trimmed := bytes.TrimSpace(raw)
+	if string(trimmed) == "null" {
+		return nil, true
+	}
+	if len(trimmed) == 0 || trimmed[0] < '1' || trimmed[0] > '9' {
+		return nil, false
+	}
+	for _, b := range trimmed {
+		if b < '0' || b > '9' {
+			return nil, false
+		}
+	}
+	id, err := strconv.ParseInt(string(trimmed), 10, 64)
+	if err != nil || id <= 0 {
+		return nil, false
+	}
+	return &id, true
+}
+
 // HasExactFieldCount reports whether the decoded JSON object contained exactly n distinct keys.
 func (j *ExpectedSettingsJSON) HasExactFieldCount(n int) bool {
 	return len(j.fields) == n
@@ -181,6 +208,124 @@ func DecodeExpectedResourceSettings(values []string) (api.ExpectedResourceSettin
 	return api.ExpectedResourceSettings{
 		ResourceIdentifier: resourceIdentifier,
 		Description:        description,
+	}, true
+}
+
+// ExpectedClientSettingsForm carries the client's page-load snapshot in the single hidden
+// expectedSettings form field on Client Settings: the 17 fields sent to PUT /api/v1/admin/clients/{id}
+// plus the console-only page-load administrativeScopesAllowed and brandId choices used to tell
+// deliberate sub-operation changes apart from concurrent updates without adding either field to
+// the main API expectation (#1202 decisions 5 and 7).
+type ExpectedClientSettingsForm struct {
+	api.ExpectedClientSettings
+	AdministrativeScopesAllowed bool   `json:"administrativeScopesAllowed"`
+	BrandID                     *int64 `json:"brandId"`
+}
+
+// DecodeExpectedClientSettingsForm strictly decodes a posted client Settings expectedSettings value.
+func DecodeExpectedClientSettingsForm(values []string) (ExpectedClientSettingsForm, bool) {
+	obj, ok := DecodeExpectedSettingsJSON(values)
+	if !ok || !obj.HasExactFieldCount(19) {
+		return ExpectedClientSettingsForm{}, false
+	}
+	clientIdentifier, ok := obj.String("clientIdentifier")
+	if !ok {
+		return ExpectedClientSettingsForm{}, false
+	}
+	description, ok := obj.String("description")
+	if !ok {
+		return ExpectedClientSettingsForm{}, false
+	}
+	websiteURL, ok := obj.String("websiteUrl")
+	if !ok {
+		return ExpectedClientSettingsForm{}, false
+	}
+	privacyPolicyURL, ok := obj.String("privacyPolicyUrl")
+	if !ok {
+		return ExpectedClientSettingsForm{}, false
+	}
+	termsOfServiceURL, ok := obj.String("termsOfServiceUrl")
+	if !ok {
+		return ExpectedClientSettingsForm{}, false
+	}
+	displayName, ok := obj.String("displayName")
+	if !ok {
+		return ExpectedClientSettingsForm{}, false
+	}
+	enabled, ok := obj.Bool("enabled")
+	if !ok {
+		return ExpectedClientSettingsForm{}, false
+	}
+	consentRequired, ok := obj.Bool("consentRequired")
+	if !ok {
+		return ExpectedClientSettingsForm{}, false
+	}
+	rememberConsent, ok := obj.Bool("rememberConsent")
+	if !ok {
+		return ExpectedClientSettingsForm{}, false
+	}
+	showLogo, ok := obj.Bool("showLogo")
+	if !ok {
+		return ExpectedClientSettingsForm{}, false
+	}
+	showDisplayName, ok := obj.Bool("showDisplayName")
+	if !ok {
+		return ExpectedClientSettingsForm{}, false
+	}
+	showDescription, ok := obj.Bool("showDescription")
+	if !ok {
+		return ExpectedClientSettingsForm{}, false
+	}
+	showWebsiteURL, ok := obj.Bool("showWebsiteUrl")
+	if !ok {
+		return ExpectedClientSettingsForm{}, false
+	}
+	defaultACRLevel, ok := obj.String("defaultAcrLevel")
+	if !ok {
+		return ExpectedClientSettingsForm{}, false
+	}
+	allowRememberedBrowser, ok := obj.Bool("allowRememberedBrowser")
+	if !ok {
+		return ExpectedClientSettingsForm{}, false
+	}
+	isPublic, ok := obj.Bool("isPublic")
+	if !ok {
+		return ExpectedClientSettingsForm{}, false
+	}
+	authorizationCodeEnabled, ok := obj.Bool("authorizationCodeEnabled")
+	if !ok {
+		return ExpectedClientSettingsForm{}, false
+	}
+	administrativeScopesAllowed, ok := obj.Bool("administrativeScopesAllowed")
+	if !ok {
+		return ExpectedClientSettingsForm{}, false
+	}
+	brandID, ok := obj.NullablePositiveInt64("brandId")
+	if !ok {
+		return ExpectedClientSettingsForm{}, false
+	}
+	return ExpectedClientSettingsForm{
+		ExpectedClientSettings: api.ExpectedClientSettings{
+			ClientIdentifier:         clientIdentifier,
+			Description:              description,
+			WebsiteURL:               websiteURL,
+			PrivacyPolicyURL:         privacyPolicyURL,
+			TermsOfServiceURL:        termsOfServiceURL,
+			DisplayName:              displayName,
+			Enabled:                  enabled,
+			ConsentRequired:          consentRequired,
+			RememberConsent:          rememberConsent,
+			ShowLogo:                 showLogo,
+			ShowDisplayName:          showDisplayName,
+			ShowDescription:          showDescription,
+			ShowWebsiteURL:           showWebsiteURL,
+			DefaultACRLevel:          defaultACRLevel,
+			AllowRememberedBrowser:   allowRememberedBrowser,
+			IsPublic:                 isPublic,
+			AuthorizationCodeEnabled: authorizationCodeEnabled,
+		},
+		AdministrativeScopesAllowed: administrativeScopesAllowed,
+		BrandID:                     brandID,
 	}, true
 }
 

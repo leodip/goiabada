@@ -2868,6 +2868,7 @@
 "handler.group.client_members_scope_required" = "This group has client members, so this operation also requires the authserver:manage-clients scope."
 "handler.group.settings_changed" = "This group's settings changed after they were loaded. Nothing was saved: read the group again, review it and try again."
 "handler.resource.settings_changed" = "This resource's settings changed after they were loaded. Nothing was saved: read the resource again, review it and try again."
+"handler.client.settings_changed" = "This client's settings changed after they were loaded. Nothing was saved: read the client again, review it and try again."
 "handler.image_upload.too_large" = "File too large or invalid form data"
 "handler.image_upload.no_file" = "No picture file provided"
 "handler.brand_asset.no_file" = "No file provided"

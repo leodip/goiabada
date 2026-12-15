@@ -470,13 +470,21 @@ without overwriting concurrent edits committed in other sections:
   (including already-public saves), and stay out of the reply. Unowned columns — including
   `dont-update` columns such as `brand_id`, `dpop_bound_access_tokens`, back-channel logout
   settings and `token_endpoint_auth_method` — come from the locked row and are returned in the
-  response. Two concurrent saves to the same section remain last-writer-wins.
+  response. Main general-settings saves (`PUT /api/v1/admin/clients/{id}`) compare all 17
+  `expectedSettings` fields (including `isPublic` and `authorizationCodeEnabled`) byte-for-byte
+  against the locked row after the target ceiling and locked `defaultAcrLevel` applicability checks
+  and before identifier checks, rename grant revocation, or writes, answering `409 CONCURRENT_UPDATE`
+  without leaking current values on mismatch (#1202 decision 6). Two concurrent saves to the OAuth2
+  flows, token settings, or authentication sections remain last-writer-wins.
 - **Section checks and narrow writes:** On general settings, a submitted nonblank `defaultAcrLevel`
-  is rechecked against the locked row's `AuthorizationCodeEnabled` before identifier checks or
-  writes and rolls back with `400 handler.client.default_acr_not_applicable` when off (an omitted
-  or whitespace-only level keeps the locked row's level). Identifier checks, `SetClientIdentifier`
+  is rechecked against the locked row's `AuthorizationCodeEnabled` before `expectedSettings`
+  comparison, identifier checks or writes and rolls back with
+  `400 handler.client.default_acr_not_applicable` when off (an omitted or whitespace-only level keeps
+  the locked row's level). Next, `expectedSettings` is compared byte-for-byte against the locked row
+  and rolls back with `409 CONCURRENT_UPDATE` on any mismatch before identifier checks, rename grant
+  revocation, or writes (#1202 decision 6). Identifier checks, `SetClientIdentifier`
   (which alone decides whether to revoke grants in the same transaction) and
-  `SetClientRememberConsent` (decided against the locked mode and the originally loaded mode) run
+  `SetClientRememberConsent` (decided against the locked mode and the expected mode) run
   before `UpdateClient`. On confidential authentication, `SetClientRememberConsent(..., true)` runs
   under the lock before `UpdateClient`; on public authentication, `SetClientPublic` (which alone
   decides whether to revoke grants in the same transaction) and
