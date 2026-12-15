@@ -145,8 +145,9 @@ func (d *Database) GetResourceByID(ctx context.Context, tx *sql.Tx, resourceID i
 
 // GetResourceByIDForUpdate reads the resource as last committed and takes its row for the rest of
 // the caller's transaction, without writing it: a locking read, as GetBrandByIDForUpdate is a
-// brand's. Resource Settings takes this read first on every attempt so concurrent updates serialize
-// and MySQL's snapshot stays unfixed across the wait (#1202 decision 6).
+// brand's. Resource Settings takes this read first on every attempt, and resource permission saves
+// share it (preceded by AcquireManagePermissionRow on authserver) so concurrent updates serialize
+// and MySQL's snapshot stays unfixed across the wait (#1202 decisions 6 and 11).
 //
 // tx is required, for the reason GetUserByIDForUpdate gives.
 func (d *Database) GetResourceByIDForUpdate(ctx context.Context, tx *sql.Tx, resourceID int64) (*record.Resource, error) {

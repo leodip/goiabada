@@ -20,10 +20,11 @@ import (
 
 // The target ceiling on a save of the authserver resource's permissions: the description of an
 // administrative permission is what an operator reads before granting it, so only an
-// authserver:manage token changes one. A caller below manage is refused 403 MANAGE_SCOPE_REQUIRED,
-// before the transaction opens, with one administrator_change_refused record naming the resource
+// authserver:manage token changes one. A caller below manage is refused 403 MANAGE_SCOPE_REQUIRED
+// under AcquireManagePermissionRow and GetResourceByIDForUpdate, rolling back with nothing written
+// and emitting one administrator_change_refused record after the transaction naming the resource
 // and the permissions; every other description, and every other resource, saves as before (#402
-// decisions 1 and 3).
+// decisions 1 and 3, #1202 decision 11).
 
 // administrativeIdentifiers is the built-in authserver permissions the administrative set names,
 // by permission identifier, as the policy reads it.
@@ -101,7 +102,10 @@ func TestPermissionDescriptionCeiling_EveryCallerBelowManageIsRefused(t *testing
 				database := datamocks.NewDatabase(t)
 				auditLogger := handlersmocks.NewAuditLogger(t)
 				expectResourcePermsResource(database, builtin.AuthServerResourceIdentifier)
-				expectResourcePermsChecked(database, stored)
+				var order []string
+				stub := datamocks.ExpectRunInTransaction(database, resourcePermsTx, func(edge string) { order = append(order, edge) })
+				expectResourcePermsLocks(database, builtin.AuthServerResourceIdentifier, &order)
+				expectResourcePermsRead(database, stored)
 				records := recordLoggedEvents(auditLogger)
 
 				body := resourcePermsBody(t, redescribed(stored, identifier, "Read-only reporting"), loadedEntries(stored))
@@ -110,8 +114,10 @@ func TestPermissionDescriptionCeiling_EveryCallerBelowManageIsRefused(t *testing
 				status := rr.Code
 				code, description := decodeErrorEnvelope(t, rr)
 				assertManageScopeRequired(t, rr, status, code, description)
+				require.Error(t, stub.BodyErr, "refusal must roll back the transaction")
+				assert.Equal(t, []string{"begin", "acquire_manage_lock", "lock_resource", "rollback"}, order)
 				database.AssertExpectations(t)
-				assertNotAttemptedOnClientDatabase(t, database, "RunInTransaction")
+				assertNotAttemptedOnClientDatabase(t, database, "CreatePermission", "UpdatePermission", "DeletePermission")
 
 				require.Len(t, *records, 1, "one record per refused request, and not the save's own")
 				refusal := (*records)[0]
@@ -138,7 +144,9 @@ func TestPermissionDescriptionCeiling_AnAdministrativeRowTheLoadedListLeavesOutI
 	auditLogger := handlersmocks.NewAuditLogger(t)
 	stored := descriptionCeilingStored()
 	expectResourcePermsResource(database, builtin.AuthServerResourceIdentifier)
-	expectResourcePermsChecked(database, stored)
+	stub := datamocks.ExpectRunInTransaction(database, resourcePermsTx)
+	expectResourcePermsLocks(database, builtin.AuthServerResourceIdentifier, nil)
+	expectResourcePermsRead(database, stored)
 	records := recordLoggedEvents(auditLogger)
 
 	manageID := descriptionCeilingIDOf(t, stored, builtin.ManagePermissionIdentifier)
@@ -153,7 +161,8 @@ func TestPermissionDescriptionCeiling_AnAdministrativeRowTheLoadedListLeavesOutI
 	status := rr.Code
 	code, description := decodeErrorEnvelope(t, rr)
 	assertManageScopeRequired(t, rr, status, code, description)
-	assertNotAttemptedOnClientDatabase(t, database, "RunInTransaction")
+	require.Error(t, stub.BodyErr)
+	assertNotAttemptedOnClientDatabase(t, database, "CreatePermission", "UpdatePermission", "DeletePermission")
 	require.Len(t, *records, 1)
 	assert.Equal(t, []int64{manageID}, (*records)[0].details["permission_ids"])
 }
@@ -186,13 +195,16 @@ func TestPermissionDescriptionCeiling_TheSavesOwnAnswersComeFirst(t *testing.T) 
 			database := datamocks.NewDatabase(t)
 			auditLogger := handlersmocks.NewAuditLogger(t)
 			expectResourcePermsResource(database, builtin.AuthServerResourceIdentifier)
-			expectResourcePermsChecked(database, stored)
+			stub := datamocks.ExpectRunInTransaction(database, resourcePermsTx)
+			expectResourcePermsLocks(database, builtin.AuthServerResourceIdentifier, nil)
+			expectResourcePermsRead(database, stored)
 
 			rr := serveResourcePermsWithScope(database, auditLogger, resourcePermsBody(t, c.wanted, loadedEntries(stored)), "authserver:manage-settings")
 
 			assert.Equal(t, c.wantStatus, rr.Code, rr.Body.String())
 			assert.Empty(t, rr.Header().Get("WWW-Authenticate"))
-			assertNotAttemptedOnClientDatabase(t, database, "RunInTransaction")
+			require.Error(t, stub.BodyErr)
+			assertNotAttemptedOnClientDatabase(t, database, "CreatePermission", "UpdatePermission", "DeletePermission")
 			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
@@ -218,12 +230,16 @@ func TestPermissionDescriptionCeiling_WhatItDoesNotReachSaves(t *testing.T) {
 			auditLogger := handlersmocks.NewAuditLogger(t)
 			stored := descriptionCeilingStored()
 			expectResourcePermsResource(database, builtin.AuthServerResourceIdentifier)
-			expectResourcePermsChecked(database, stored)
-			stub := datamocks.ExpectRunInTransaction(database, resourcePermsTx)
+			var order []string
+			stub := datamocks.ExpectRunInTransaction(database, resourcePermsTx, func(edge string) { order = append(order, edge) })
+			expectResourcePermsLocks(database, builtin.AuthServerResourceIdentifier, &order)
 			expectResourcePermsRead(database, stored)
 			var updated []record.Permission
 			database.On("UpdatePermission", mock.Anything, resourcePermsTx, mock.Anything).
-				Run(func(args mock.Arguments) { updated = append(updated, *args.Get(2).(*record.Permission)) }).
+				Run(func(args mock.Arguments) {
+					updated = append(updated, *args.Get(2).(*record.Permission))
+					order = append(order, "update")
+				}).
 				Return(nil).Once()
 			records := recordLoggedEvents(auditLogger)
 
@@ -232,6 +248,7 @@ func TestPermissionDescriptionCeiling_WhatItDoesNotReachSaves(t *testing.T) {
 
 			assert.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 			require.NoError(t, stub.BodyErr)
+			assert.Equal(t, []string{"begin", "acquire_manage_lock", "lock_resource", "update", "commit"}, order)
 			require.Len(t, updated, 1)
 			assert.Equal(t, descriptionCeilingIDOf(t, stored, c.identifier), updated[0].ID)
 			assert.Equal(t, "Re-described", updated[0].Description)

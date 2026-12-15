@@ -2844,6 +2844,13 @@ paths:
         Replace the permissions of a resource. An entry with an `id` updates that permission,
         one without creates it, and a stored permission the list leaves out is deleted.
 
+        Send `expectedPermissions` with the permissions as you last read them from
+        `GET /api/v1/admin/resources/{resourceId}/permissions` (matching each entry's `id`,
+        `permissionIdentifier`, and exact `description`), or `[]` if the resource had none.
+        Concurrent saves on the same resource serialize rather than merge; a save whose
+        `expectedPermissions` no longer matches the stored list is refused with 409
+        `CONCURRENT_UPDATE` and writes nothing.
+
         On the `authserver` resource, no permission can be added and no permission can be
         renamed, by any caller: adding a new entry (missing or non-positive `id`) is refused
         with 400 and handler.permission.authserver_add_not_allowed, renaming a built-in
@@ -2880,6 +2887,17 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/UpdateResourcePermissionsRequest'
+            example:
+              permissions:
+                - id: 10
+                  permissionIdentifier: read
+                  description: "Read orders\nRead invoices"
+                - permissionIdentifier: export
+                  description: "Export reports"
+              expectedPermissions:
+                - id: 10
+                  permissionIdentifier: read
+                  description: "Read orders"
       responses:
         '200':
           description: Permissions updated
@@ -2897,9 +2915,9 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           description: |
-            Another save changed the resource's permissions after expectedPermissions was read,
-            or added the same identifier at the same moment. error_code is CONCURRENT_UPDATE;
-            nothing was saved. Read them again and retry.
+            Another save changed the resource's permissions after expectedPermissions was read.
+            error_code is CONCURRENT_UPDATE; nothing was saved. Read the permissions again, review
+            intervening changes, and reapply your edit.
           content:
             application/json:
               schema:

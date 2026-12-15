@@ -399,7 +399,9 @@ func TestResourcePermissionRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			database := datamocks.NewDatabase(t)
 			expectResourcePermsResource(database, resourceIdentifier)
 			if checked != nil {
-				expectResourcePermsChecked(database, checked)
+				datamocks.ExpectRunInTransaction(database, resourcePermsTx)
+				expectResourcePermsLocks(database, resourceIdentifier, nil)
+				expectResourcePermsRead(database, checked)
 			}
 			r := httptest.NewRequest(http.MethodPut, "/api/v1/admin/resources/7/permissions", strings.NewReader(resourcePermsBody(t, permissions, expected)))
 			r = inRequestLanguage(withPathValue(r, "resourceId", "7"), acceptLanguage)

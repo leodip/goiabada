@@ -323,10 +323,8 @@ nothing written when they differ from it as a set; otherwise, the set-based list
 `replaceSet`'s plan, which deletes every row whose key is not wanted and every extra copy of one
 that is, so a historical duplicate left by an earlier version or seeded directly is repaired by the
 next save, while resource permissions (`handler_api_permissions.go`) build their own
-create/update/delete plan from the stored rows by ID. A unique-key violation
-(`data.ErrUniqueViolation`) answers the same 409 through the one failure writer
-`writeListSaveFailure` — hit on an unlocked unique-key race such as resource permissions, and kept
-as a defensive conflict mapping for locked list saves (on a role update,
+create/update/delete plan from the stored rows by ID. A unique-key violation (`data.ErrUniqueViolation`) answers the same 409 through the one failure writer
+`writeListSaveFailure`, kept as a defensive conflict mapping for locked list saves (on a role update,
 `AcquireManagePermissionRow` and the target ceiling recheck run first, then `expectedRoleIdentifier`
 is compared case-sensitively against the locked row, then `expectedDescription` is compared without
 trimming against the locked row when replacing description — omitting both `description` and
@@ -350,8 +348,18 @@ permitted save whose expected set differs on reread after an earlier save commit
 `409 CONCURRENT_UPDATE` with nothing written (a first save that left the stored set unchanged or
 only repaired duplicates leaves the expected set current), as the data tier's `list_save_test.go`
 shows for redirect URIs on MySQL, PostgreSQL and SQL Server (#1135 decision 2); a legal document's
-apps serialize under `AcquireLegalDocumentRow`, while resource permissions remain unlocked and merge
-item by item on overlap. A row lock is for one row read, decided on and written
+apps serialize under `AcquireLegalDocumentRow`; and resource permissions serialize per resource
+under `GetResourceByIDForUpdate` — preceded by `AcquireManagePermissionRow` on every attempt for
+the `authserver` resource so the administrators'-lock-before-resource order holds on MySQL (where
+`AcquireManagePermissionRow` locks `authserver:manage` exclusively and joins `authserver`
+`FOR SHARE`), and taking `GetResourceByIDForUpdate` first without the administrators' lock on all
+other resources so distinct resources remain independent (`HandleResourcePermissionsPut` uses its
+pre-transaction lookup only to choose that lock order, verifies the locked resource before relying
+on its identity or applying policy, never acquires `AcquireManagePermissionRow` after
+`GetResourceByIDForUpdate`, compares the full `expectedPermissions` list including exact
+descriptions against the locked rows, and checks built-in restrictions, permission ownership,
+identifier availability and the administrative description ceiling on the locked state;
+`resource_permissions_overlap_test.go`, #1202 decision 11). A row lock is for one row read, decided on and written
 back with a security consequence, which today means #245's public/confidential switch
 (`AcquireClientRow`), #710's change of a client's identifier (`AcquireClientRow`):
 `SetClientIdentifier`, the column's one writer after creation, reads the identifier with
@@ -421,7 +429,11 @@ mismatch), then checks resource and client identifier collisions on the transact
 `UpdateResource` (mapping `data.ErrUniqueViolation` to `400 handler.resource.identifier_in_use`)
 and rebuilds the update onto the freshly locked row on every retry
 (`resource_settings_overlap_test.go` shows the locking read and overlapping saves on every engine,
-including SQL Server with READ_COMMITTED_SNAPSHOT on), and #622's legal document lifecycle writes
+including SQL Server with READ_COMMITTED_SNAPSHOT on; `HandleResourcePermissionsPut` shares
+`GetResourceByIDForUpdate` — preceded by `AcquireManagePermissionRow` on `authserver` — so
+permission saves serialize per resource and with Resource Settings without deadlock, as
+`resource_permissions_overlap_test.go` shows across engines, including MySQL overlap with a group
+settings update holding `AcquireManagePermissionRow`, #1202 decision 11), and #622's legal document lifecycle writes
 (`AcquireLegalDocumentRow`): a draft
 save, publish, retire, restore, delete and a change of apps each read the document again under its
 row and decide on that, so a publish clears only the draft it froze, a save cannot rename a document
