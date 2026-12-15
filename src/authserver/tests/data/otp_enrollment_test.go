@@ -27,9 +27,8 @@ import (
 //
 // Run per dialect via: ./run-tests.sh --type data --db <sqlite|mysql|postgres|mssql>
 
-// createEnrollableUser makes a user who can accept a pending enrolment: no authenticator, and no
-// pending value. createTestUser randomises OTPEnabled, which every install case below depends on
-// being false, so this is not a convenience.
+// createEnrollableUser makes an enabled user with no authenticator or pending value.
+// Password grants require both Enabled and !OTPEnabled. createTestUser randomises both.
 func createEnrollableUser(t *testing.T) *record.User {
 	t.Helper()
 	return createEnrollableUserOn(t, database)
@@ -38,6 +37,7 @@ func createEnrollableUser(t *testing.T) *record.User {
 func createEnrollableUserOn(t *testing.T, db data.Database) *record.User {
 	t.Helper()
 	user := createTestUserOn(t, db)
+	user.Enabled = true
 	user.OTPEnabled = false
 	require.NoError(t, db.UpdateUser(context.Background(), nil, user), "UpdateUser to clear otp_enabled")
 	return user

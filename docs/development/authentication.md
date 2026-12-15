@@ -702,6 +702,12 @@ exposure.
   spends nothing, as at the sign-in form (#908). After password verification, `validateROPCScopes`
   refuses `offline_access` alone through `oidc.ScopeGrantsNothing` with `invalid_scope` (audited as
   `token_scope_denied`; an omitted scope still defaults to `openid`, #903)
+- The initial grant rechecks the account under the user row lock before inserting its first
+  refresh token (#1206). If the account is gone, disabled or its `auth_state_generation` differs
+  from the password check's snapshot, issuance returns `ErrPasswordGrantStale`. The endpoint
+  answers `400 invalid_grant`, audits `ropc_auth_failed` and charges no wrong-password budget.
+  No tokens are returned or stored. If issuance commits first, the revocation sweep sees the
+  grant. The rules for validating already issued access tokens are unchanged.
 - A change of a client's identifier revokes the client's grants in the rename's transaction
   (`revocation.RevokeClientGrantsTx` under `ReasonClientIdentifierChanged`, #710 decision 5), and
   turning two-factor authentication on revokes the user's live password-grant grants at every

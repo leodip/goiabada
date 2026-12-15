@@ -315,10 +315,10 @@ func TestHandleTokenPost(t *testing.T) {
 		endpoint.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 	})
 
-	// An authenticator enrolment that committed before the grant wrote its first refresh token
-	// refuses the grant with the password grant's existing two-factor refusal, writes
-	// ropc_auth_failed, and spends no wrong-password budget (#949 decision 8).
-	t.Run("Password: two-factor turned on before the grant is answered invalid_grant and audited without charging", func(t *testing.T) {
+	// The password matched before issuance refused the grant. Audit the refusal
+	// without spending any wrong-password budget.
+	checkPasswordRefusal := func(t *testing.T, cause error, description string) {
+		t.Helper()
 		jsonWriter := handlersmocks.NewJSONWriter(t)
 		tokenValidator := handlersmocks.NewTokenValidator(t)
 		tokenIssuer := handlersmocks.NewTokenIssuer(t)
@@ -333,11 +333,11 @@ func TestHandleTokenPost(t *testing.T) {
 		}
 		tokenValidator.On("ValidateTokenRequest", mock.Anything, mock.Anything, mock.Anything).Return(grant, nil)
 		tokenIssuer.On("IssuePasswordGrant", mock.Anything, mock.Anything, mock.Anything).
-			Return(nil, errs.WithStack(issuance.ErrPasswordGrantTwoFactorEnabled))
+			Return(nil, errs.WithStack(cause))
 		jsonWriter.On("JSONError", mock.Anything, mock.Anything, mock.MatchedBy(func(err error) bool {
 			var detail *oauth.ErrorDetail
 			return errors.As(err, &detail) && detail.Code() == "invalid_grant" &&
-				detail.Description() == protocolvalidation.PasswordGrantTwoFactorRefusal().Description() &&
+				detail.Description() == description &&
 				detail.HTTPStatus() == http.StatusBadRequest
 		})).Return()
 		// SHA-256 of "victim@example.com", computed independently.
@@ -369,6 +369,12 @@ func TestHandleTokenPost(t *testing.T) {
 		jsonWriter.AssertExpectations(t)
 		tokenIssuer.AssertExpectations(t)
 		auditLogger.AssertExpectations(t)
+	}
+	t.Run("Password: two-factor turned on before issuance", func(t *testing.T) {
+		checkPasswordRefusal(t, issuance.ErrPasswordGrantTwoFactorEnabled, protocolvalidation.PasswordGrantTwoFactorRefusal().Description())
+	})
+	t.Run("Password: authentication revoked before issuance", func(t *testing.T) {
+		checkPasswordRefusal(t, issuance.ErrPasswordGrantStale, "Invalid resource owner credentials.")
 	})
 
 	t.Run("Password successful flow", func(t *testing.T) {

@@ -165,9 +165,9 @@ func TestAccessToken_PasswordGrant(t *testing.T) {
 	pinIssuerClock(tokenIssuer, now)
 	expectSigningKey(t, mockDB)
 	row := captureRefreshTokenRow(mockDB)
-	user := &record.User{ID: 1, Subject: fake.UUID(), AuthStateGeneration: 2}
+	user := &record.User{ID: 1, Subject: fake.UUID(), Enabled: true, AuthStateGeneration: 2}
 
-	expectPasswordGrantClientRow(mockDB, 3, &record.Client{ID: 3, ClientIdentifier: "legacy-app"})
+	expectPasswordGrantRows(mockDB, user, 3, &record.Client{ID: 3, ClientIdentifier: "legacy-app"})
 	response, err := tokenIssuer.IssuePasswordGrant(context.Background(), rfc9068Settings(), &ROPCGrantInput{
 		Client: &record.Client{ID: 3, ClientIdentifier: "legacy-app", TokenExpirationInSeconds: 900},
 		User:   user,

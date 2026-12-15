@@ -75,8 +75,14 @@ func (e *WrongCredentialsError) Unwrap() error {
 
 // wrongCredentials is the one place a WrongCredentialsError is made.
 func wrongCredentials() *WrongCredentialsError {
-	return &WrongCredentialsError{Detail: oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
-		"Invalid resource owner credentials.", http.StatusBadRequest)}
+	return &WrongCredentialsError{Detail: PasswordGrantCredentialsRefusal()}
+}
+
+// PasswordGrantCredentialsRefusal also answers a grant whose authentication was revoked
+// after validation. Only a wrong guess wraps this answer in WrongCredentialsError.
+func PasswordGrantCredentialsRefusal() *oauth.ErrorDetail {
+	return oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
+		"Invalid resource owner credentials.", http.StatusBadRequest)
 }
 
 // PasswordGrant is a validated resource owner password credentials request: the client, the user

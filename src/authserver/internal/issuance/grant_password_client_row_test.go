@@ -29,9 +29,13 @@ var passwordGrantTx = &sql.Tx{}
 // expectPasswordGrantClientRow registers that transaction and the locking reads of the user and
 // client in it, answering row for the client and an account without two-factor authentication.
 func expectPasswordGrantClientRow(db *datamocks.Database, clientID int64, row *record.Client) *datamocks.RunInTransactionStub {
+	return expectPasswordGrantRows(db, &record.User{Enabled: true}, clientID, row)
+}
+
+func expectPasswordGrantRows(db *datamocks.Database, user *record.User, clientID int64, row *record.Client) *datamocks.RunInTransactionStub {
 	stub := datamocks.ExpectRunInTransaction(db, passwordGrantTx)
 	db.On("GetUserByIDForUpdate", mock.Anything, passwordGrantTx, mock.Anything).
-		Return(&record.User{OTPEnabled: false}, nil).Once()
+		Return(user, nil).Once()
 	db.On("GetClientByIDForUpdate", mock.Anything, passwordGrantTx, clientID).Return(row, nil).Once()
 	return stub
 }
@@ -88,6 +92,31 @@ func TestIssuePasswordGrant_WritesItsFirstRefreshTokenUnderTheClientsRow(t *test
 		"the client's row is read under its lock before the refresh token is written")
 }
 
+func TestIssuePasswordGrant_RevokedBeforeIssuance(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		current *record.User
+	}{
+		{"deleted", nil},
+		{"disabled", &record.User{ID: 1, Enabled: false}},
+		{"authentication generation advanced", &record.User{ID: 1, Enabled: true, AuthStateGeneration: 1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			issuer, db, input, settings := passwordGrantIssuer(t)
+			stub := datamocks.ExpectRunInTransaction(db, passwordGrantTx)
+			db.On("GetUserByIDForUpdate", mock.Anything, passwordGrantTx, int64(1)).
+				Return(tc.current, nil).Once()
+
+			response, err := issuer.IssuePasswordGrant(context.Background(), settings, input)
+
+			require.ErrorIs(t, err, ErrPasswordGrantStale)
+			require.ErrorIs(t, stub.BodyErr, ErrPasswordGrantStale)
+			assert.Nil(t, response)
+			db.AssertNotCalled(t, "CreateRefreshToken", mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
+}
+
 // Two-factor authentication was turned on after validation read the user row and before this
 // grant wrote its first refresh token: the grant is refused with ErrPasswordGrantTwoFactorEnabled,
 // reads no client row, writes no refresh token and hands back no token at all (#949 decision 8).
@@ -95,7 +124,7 @@ func TestIssuePasswordGrant_TwoFactorEnabledMeanwhileIsRefused(t *testing.T) {
 	issuer, db, input, settings := passwordGrantIssuer(t)
 	stub := datamocks.ExpectRunInTransaction(db, passwordGrantTx)
 	db.On("GetUserByIDForUpdate", mock.Anything, passwordGrantTx, int64(1)).
-		Return(&record.User{ID: 1, OTPEnabled: true}, nil).Once()
+		Return(&record.User{ID: 1, Enabled: true, OTPEnabled: true}, nil).Once()
 
 	response, err := issuer.IssuePasswordGrant(context.Background(), settings, input)
 
@@ -116,7 +145,7 @@ func TestIssuePasswordGrant_InterveningEnrolmentAndRemovalIsRefusedAndFreshReque
 		input.User.OTPConfigGeneration = 4
 		stub := datamocks.ExpectRunInTransaction(db, passwordGrantTx)
 		db.On("GetUserByIDForUpdate", mock.Anything, passwordGrantTx, int64(1)).
-			Return(&record.User{ID: 1, OTPEnabled: false, OTPConfigGeneration: 6}, nil).Once()
+			Return(&record.User{ID: 1, Enabled: true, OTPEnabled: false, OTPConfigGeneration: 6}, nil).Once()
 
 		response, err := issuer.IssuePasswordGrant(context.Background(), settings, input)
 
@@ -132,7 +161,7 @@ func TestIssuePasswordGrant_InterveningEnrolmentAndRemovalIsRefusedAndFreshReque
 		input.User.OTPConfigGeneration = 6
 		stub := datamocks.ExpectRunInTransaction(db, passwordGrantTx)
 		db.On("GetUserByIDForUpdate", mock.Anything, passwordGrantTx, int64(1)).
-			Return(&record.User{ID: 1, OTPEnabled: false, OTPConfigGeneration: 6}, nil).Once()
+			Return(&record.User{ID: 1, Enabled: true, OTPEnabled: false, OTPConfigGeneration: 6}, nil).Once()
 		db.On("GetClientByIDForUpdate", mock.Anything, passwordGrantTx, int64(5)).
 			Return(&record.Client{ID: 5, ClientIdentifier: "ropc-client"}, nil).Once()
 		db.On("CreateRefreshToken", mock.Anything, passwordGrantTx, mock.AnythingOfType("*record.RefreshToken")).
@@ -195,7 +224,7 @@ func TestIssuePasswordGrant_AFailedReadOfTheClientsRowIsAFault(t *testing.T) {
 	issuer, db, input, settings := passwordGrantIssuer(t)
 	datamocks.ExpectRunInTransaction(db, passwordGrantTx)
 	db.On("GetUserByIDForUpdate", mock.Anything, passwordGrantTx, int64(1)).
-		Return(&record.User{ID: 1, OTPEnabled: false}, nil).Once()
+		Return(&record.User{ID: 1, Enabled: true, OTPEnabled: false}, nil).Once()
 	boom := errors.New("connection reset")
 	db.On("GetClientByIDForUpdate", mock.Anything, passwordGrantTx, int64(5)).Return(nil, boom).Once()
 

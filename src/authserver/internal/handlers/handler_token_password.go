@@ -33,17 +33,25 @@ func (tr tokenResponder) respondPassword(w http.ResponseWriter, r *http.Request,
 		Scope:          grant.Scope,
 		DPoPThumbprint: dpopThumbprint,
 	})
-	if errors.Is(err, issuance.ErrPasswordGrantTwoFactorEnabled) {
-		// The user turned two-factor authentication on after password validation and before the
-		// grant wrote its first refresh token: refuse with the password grant's existing two-factor
-		// answer, write ropc_auth_failed, and charge no wrong-password budget (#949 decision 8).
+	// Both refusals follow a successful password check. Audit them without charging
+	// the wrong-password budgets.
+	var refusal error
+	switch {
+	case errors.Is(err, issuance.ErrPasswordGrantStale):
+		slog.WarnContext(r.Context(), "password grant refused: authentication revoked before issuance",
+			"user_id", grant.User.ID, "client_id", grant.Client.ID)
+		refusal = protocolvalidation.PasswordGrantCredentialsRefusal()
+	case errors.Is(err, issuance.ErrPasswordGrantTwoFactorEnabled):
 		slog.WarnContext(r.Context(), "password grant refused: the user enabled two-factor authentication before the grant committed",
 			"user_id", grant.User.ID, "client_id", grant.Client.ID)
+		refusal = protocolvalidation.PasswordGrantTwoFactorRefusal()
+	}
+	if refusal != nil {
 		tr.auditLogger.Log(r.Context(), audit.EventROPCAuthFailed, map[string]interface{}{
 			"email_digest":      hashutil.HashString(strings.ToLower(strings.TrimSpace(grant.User.Email))),
 			"client_identifier": grant.Client.ClientIdentifier,
 		})
-		tr.refuse(w, r, oidc.GrantTypePassword, protocolvalidation.PasswordGrantTwoFactorRefusal())
+		tr.refuse(w, r, oidc.GrantTypePassword, refusal)
 		return
 	}
 	if errors.Is(err, issuance.ErrPasswordGrantClientRenamed) {

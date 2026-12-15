@@ -22,6 +22,10 @@ import (
 // package-level sentinel on stdlib errors.New, for the reason ErrIssuingClientGone states.
 var ErrPasswordGrantClientRenamed = errors.New("the client the password grant named no longer holds that identifier")
 
+// ErrPasswordGrantStale means the account or the authentication that validated the
+// password no longer stands at issuance. The password matched, so this costs no guess.
+var ErrPasswordGrantStale = errors.New("the password grant's authentication is no longer current")
+
 // ErrPasswordGrantTwoFactorEnabled is returned by IssuePasswordGrant when the user enabled
 // two-factor authentication after password validation and before the grant wrote its first refresh
 // token (#949 decision 8). Nothing is issued. The token endpoint answers it with the password
@@ -120,12 +124,14 @@ func (t *TokenIssuer) IssuePasswordGrant(ctx context.Context, settings *record.S
 	}
 
 	// The first refresh token, with direct UserID/ClientID (no Code entity needed), written in a
-	// transaction that first takes the user's row (reading otp_enabled and otp_config_generation
-	// again) and then the client's row (reading the identifier again), both with locking reads that
-	// write nothing:
+	// transaction that first takes the user's row (rechecking account and two-factor state) and then
+	// the client's row (reading the identifier again), both with locking reads that write nothing:
 	//
 	//  - User's row first (#949 decision 8, matching IssueAuthCode's users-before-clients order):
-	//    two-factor enrolment takes the user's row first and sweeps the user's password-grant
+	//    account revocation advances the authentication generation under this lock. If it
+	//    committed first, refuse the old proof. If issuance commits first, the revocation
+	//    sees the new refresh token in its sweep (#1206).
+	//    Two-factor enrolment takes the user's row first and sweeps the user's password-grant
 	//    refresh tokens in the same transaction. Either this grant commits first and the enrolment
 	//    finds and revokes its family, or the enrolment commits first and this read sees
 	//    otp_enabled = true — or an advanced otp_config_generation if the authenticator was enabled
@@ -151,7 +157,10 @@ func (t *TokenIssuer) IssuePasswordGrant(ctx context.Context, settings *record.S
 		if readErr != nil {
 			return readErr
 		}
-		if currentUser != nil && (currentUser.OTPEnabled || currentUser.OTPConfigGeneration != input.User.OTPConfigGeneration) {
+		if currentUser == nil || !currentUser.Enabled || currentUser.AuthStateGeneration != input.User.AuthStateGeneration {
+			return errs.WithStack(ErrPasswordGrantStale)
+		}
+		if currentUser.OTPEnabled || currentUser.OTPConfigGeneration != input.User.OTPConfigGeneration {
 			return errs.WithStack(ErrPasswordGrantTwoFactorEnabled)
 		}
 		current, readErr := t.database.GetClientByIDForUpdate(ctx, tx, input.Client.ID)
