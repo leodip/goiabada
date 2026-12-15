@@ -118,7 +118,7 @@
             <td class="cell-wrap">
               {{ if eq .Kind "client" }}
               <span class="font-mono text-sm"><bdi dir="ltr">{{ .Primary }}</bdi></span>
-              {{ with .Description }}<span class="cell-secondary"><bdi>{{ . }}</bdi></span>{{ end }}
+              {{ with .Description }}<span class="cell-secondary"><bdi class="whitespace-pre-line">{{ . }}</bdi></span>{{ end }}
               {{ else }}
               <bdi dir="ltr">{{ .Primary }}</bdi>
               {{ if or .FullName .Username }}<span class="cell-secondary">{{ with .FullName }}<bdi>{{ . }}</bdi>{{ end }}{{ if .Username }}{{ if .FullName }} · {{ end }}<bdi dir="ltr">{{ .Username }}</bdi>{{ end }}</span>{{ end }}

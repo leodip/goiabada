@@ -76,7 +76,7 @@
       <dd class="font-mono text-sm break-words"><bdi dir="ltr">{{ .storedResource.ResourceIdentifier }}</bdi></dd>
       {{ if .storedResource.Description }}
       <dt>{{ T $.ctx "adminconsole.admin_resources.settings.field.description" }}</dt>
-      <dd><bdi>{{ .storedResource.Description }}</bdi></dd>
+      <dd><bdi class="whitespace-pre-line">{{ .storedResource.Description }}</bdi></dd>
       {{ end }}
     </dl>
   </div>

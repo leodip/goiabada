@@ -66,7 +66,7 @@
       <dd class="font-mono text-sm"><bdi dir="ltr">{{ .client.ClientIdentifier }}</bdi></dd>
       {{ if .client.Description }}
       <dt>{{ T $.ctx "adminconsole.admin_clients.delete.col_description" }}</dt>
-      <dd><bdi>{{ .client.Description }}</bdi></dd>
+      <dd><bdi class="whitespace-pre-line">{{ .client.Description }}</bdi></dd>
       {{ end }}
       <dt>{{ T $.ctx "adminconsole.admin_clients.delete.col_enabled" }}</dt>
       <dd>{{ if .client.Enabled }}{{ T $.ctx "adminconsole.admin_clients.delete.enabled" }}{{ else }}{{ T $.ctx "adminconsole.admin_clients.delete.disabled" }}{{ end }}</dd>

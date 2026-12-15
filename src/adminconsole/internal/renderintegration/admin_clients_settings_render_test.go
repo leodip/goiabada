@@ -1009,7 +1009,7 @@ func TestRender_AdminClientSettings_ShowsStoredDescriptionVerbatimInPtBR(t *test
 	assert.NotRegexp(t, `<input [^>]*id="description"`, editable)
 
 	readOnly := renderClientSettingsWithScope(t, consoleClient, nil, "openid authserver:read-clients")
-	assert.Contains(t, readOnly, `<dd><bdi>Admin console client (system-level)</bdi></dd>`)
+	assertDetailListMultilineDescriptionBDI(t, readOnly, "Descrição", "Admin console client (system-level)")
 }
 
 func TestRender_AdminClientSettings_MultilineDescription(t *testing.T) {

@@ -63,19 +63,21 @@ func TestRender_AdminResources_Abilities(t *testing.T) {
 	})
 
 	t.Run("resource tabs show only open tabs and Settings draws read-only without resources.write", func(t *testing.T) {
-		resource := &api.ResourceResponse{ID: 2, ResourceIdentifier: "orders-api", Description: "Orders API"}
-		bind := func() map[string]interface{} {
+		const rawDesc = "Orders API\n\nPrimary & <v2>\r\nBilling\rShipping"
+		const parsedDesc = "Orders API\n\nPrimary & <v2>\nBilling\nShipping"
+		resource := &api.ResourceResponse{ID: 2, ResourceIdentifier: "orders-api", Description: rawDesc}
+		bind := func(r *api.ResourceResponse) map[string]interface{} {
 			return map[string]interface{}{
-				"resourceId":            resource.ID,
-				"storedResource":        resource,
-				"resourceIdentifier":    resource.ResourceIdentifier,
-				"description":           resource.Description,
-				"isSystemLevelResource": false,
+				"resourceId":            r.ID,
+				"storedResource":        r,
+				"resourceIdentifier":    r.ResourceIdentifier,
+				"description":           r.Description,
+				"isSystemLevelResource": r.IsSystemLevelResource,
 			}
 		}
 
 		reader := renderPageWithScope(t, renderer, "/admin/resources/2/settings", "/layouts/menu_layout.html", "/admin_resources_settings.html",
-			bind(), nil, "openid authserver:read-settings", "en", settings)
+			bind(resource), nil, "openid authserver:read-settings", "en", settings)
 		assert.Contains(t, reader, `/admin/resources/2/settings`)
 		assert.Contains(t, reader, `/admin/resources/2/permissions`)
 		assert.NotContains(t, reader, `/admin/resources/2/groups-with-permission`)
@@ -83,27 +85,35 @@ func TestRender_AdminResources_Abilities(t *testing.T) {
 		assert.NotContains(t, reader, `/admin/resources/2/roles-with-permission`)
 		assert.NotContains(t, reader, `/admin/resources/2/everyone-with-permission`)
 		assert.Contains(t, reader, "orders-api")
-		assert.Contains(t, reader, "Orders API")
+		assertDetailListMultilineDescriptionBDI(t, reader, "Description", parsedDesc)
 		assert.NotContains(t, reader, `id="btnSave"`)
 		assert.NotContains(t, reader, `<input `)
+		assert.NotContains(t, reader, `<textarea`)
+
+		emptyReader := renderPageWithScope(t, renderer, "/admin/resources/2/settings", "/layouts/menu_layout.html", "/admin_resources_settings.html",
+			bind(&api.ResourceResponse{ID: 2, ResourceIdentifier: "orders-api", Description: ""}),
+			nil, "openid authserver:read-settings", "en", settings)
+		assertDetailListOmitsTerm(t, emptyReader, "Description")
+		assert.NotContains(t, emptyReader, `id="btnSave"`)
 
 		rolesReader := renderPageWithScope(t, renderer, "/admin/resources/2/settings", "/layouts/menu_layout.html", "/admin_resources_settings.html",
-			bind(), nil, "openid authserver:read-settings authserver:read-clients", "en", settings)
+			bind(resource), nil, "openid authserver:read-settings authserver:read-clients", "en", settings)
 		assert.Contains(t, rolesReader, `/admin/resources/2/roles-with-permission`)
 		assert.Contains(t, rolesReader, `/admin/resources/2/everyone-with-permission`)
 		assert.NotContains(t, rolesReader, `/admin/resources/2/groups-with-permission`)
 		assert.NotContains(t, rolesReader, `/admin/resources/2/users-with-permission`)
 
 		allReader := renderPageWithScope(t, renderer, "/admin/resources/2/settings", "/layouts/menu_layout.html", "/admin_resources_settings.html",
-			bind(), nil, "openid authserver:admin-read", "en", settings)
+			bind(resource), nil, "openid authserver:admin-read", "en", settings)
 		assert.Contains(t, allReader, `/admin/resources/2/groups-with-permission`)
 		assert.Contains(t, allReader, `/admin/resources/2/users-with-permission`)
 		assert.Contains(t, allReader, `/admin/resources/2/roles-with-permission`)
 		assert.Contains(t, allReader, `/admin/resources/2/everyone-with-permission`)
 		assert.NotContains(t, allReader, `id="btnSave"`)
 
+		singleLine := &api.ResourceResponse{ID: 2, ResourceIdentifier: "orders-api", Description: "Orders API"}
 		writer := renderPageWithScope(t, renderer, "/admin/resources/2/settings", "/layouts/menu_layout.html", "/admin_resources_settings.html",
-			bind(), nil, "openid authserver:manage-resources", "en", settings)
+			bind(singleLine), nil, "openid authserver:manage-resources", "en", settings)
 		assert.Contains(t, writer, `id="btnSave"`)
 		assert.Contains(t, writer, `id="resourceIdentifier"`)
 		assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]*>\nOrders API</textarea>`, writer)
@@ -113,22 +123,41 @@ func TestRender_AdminResources_Abilities(t *testing.T) {
 
 		// authserver Settings keeps its stored English description verbatim in pt-BR for readers and writers.
 		authserver := &api.ResourceResponse{ID: 1, ResourceIdentifier: "authserver", Description: "Authorization server (system-level)", IsSystemLevelResource: true}
-		authBind := func() map[string]interface{} {
-			return map[string]interface{}{
-				"resourceId":            authserver.ID,
-				"storedResource":        authserver,
-				"resourceIdentifier":    authserver.ResourceIdentifier,
-				"description":           authserver.Description,
-				"isSystemLevelResource": true,
-			}
-		}
 		authReader := renderPageWithScope(t, renderer, "/admin/resources/1/settings", "/layouts/menu_layout.html", "/admin_resources_settings.html",
-			authBind(), nil, "openid authserver:read-settings", "pt-BR", settings)
-		assert.Contains(t, authReader, `<dd><bdi>Authorization server (system-level)</bdi></dd>`)
+			bind(authserver), nil, "openid authserver:read-settings", "pt-BR", settings)
+		assertDetailListMultilineDescriptionBDI(t, authReader, "Descrição", "Authorization server (system-level)")
 		authWriter := renderPageWithScope(t, renderer, "/admin/resources/1/settings", "/layouts/menu_layout.html", "/admin_resources_settings.html",
-			authBind(), nil, "openid authserver:manage-resources", "pt-BR", settings)
+			bind(authserver), nil, "openid authserver:manage-resources", "pt-BR", settings)
 		assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]*>\nAuthorization server \(system-level\)</textarea>`, authWriter)
 		assert.NotRegexp(t, `<input [^>]*id="description"`, authWriter)
+
+		// Delete Resource preserves multiline descriptions for custom and system resources and omits empty descriptions.
+		deleteCustom := renderPageWithScope(t, renderer, "/admin/resources/2/delete", "/layouts/menu_layout.html", "/admin_resources_delete.html",
+			map[string]interface{}{
+				"resource":              resource,
+				"isSystemLevelResource": false,
+				"permissions":           []api.PermissionResponse{{ID: 10, PermissionIdentifier: "read"}},
+			}, nil, "openid authserver:manage-resources", "en", settings)
+		assertDetailListMultilineDescriptionBDI(t, deleteCustom, "Description", parsedDesc)
+		assert.Contains(t, deleteCustom, `id="btnDelete"`)
+
+		deleteSystem := renderPageWithScope(t, renderer, "/admin/resources/1/delete", "/layouts/menu_layout.html", "/admin_resources_delete.html",
+			map[string]interface{}{
+				"resource":              authserver,
+				"isSystemLevelResource": true,
+				"permissions":           []api.PermissionResponse{},
+			}, nil, "openid authserver:manage-resources", "en", settings)
+		assertDetailListMultilineDescriptionBDI(t, deleteSystem, "Description", "Authorization server (system-level)")
+		assert.NotContains(t, deleteSystem, `id="btnDelete"`)
+
+		deleteEmpty := renderPageWithScope(t, renderer, "/admin/resources/2/delete", "/layouts/menu_layout.html", "/admin_resources_delete.html",
+			map[string]interface{}{
+				"resource":              &api.ResourceResponse{ID: 2, ResourceIdentifier: "orders-api", Description: ""},
+				"isSystemLevelResource": false,
+				"permissions":           []api.PermissionResponse{},
+			}, nil, "openid authserver:manage-resources", "en", settings)
+		assertDetailListOmitsTerm(t, deleteEmpty, "Description")
+		assert.Contains(t, deleteEmpty, `id="btnDelete"`)
 	})
 
 	t.Run("custom resource Permissions tab is read-only without resources.write", func(t *testing.T) {

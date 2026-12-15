@@ -63,12 +63,13 @@ function clearRoleRefusal() {
   roleSelect.removeAttribute("aria-invalid");
 }
 
-// showRoleDescription writes the chosen role's description under the field, isolated in a <bdi>
-// as the templates show a description (#936 decision 4).
+// showRoleDescription writes the chosen role's description under the field, isolated in a
+// <bdi class="whitespace-pre-line"> so stored line breaks show without altering option data
+// (#936 decision 4, #1202 decision 8).
 function showRoleDescription() {
   const option = roleSelect.selectedOptions[0];
   const description = option && option.value !== "" ? option.dataset.description || "" : "";
-  roleHint.replaceChildren(...(description ? [isolatedText(description)] : []));
+  roleHint.replaceChildren(...(description ? [isolatedMultilineText(description)] : []));
 }
 
 // The row a role is drawn in, built with DOM calls, so its identifier is shown as text (#120),

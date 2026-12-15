@@ -22,6 +22,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	nethtml "golang.org/x/net/html"
 )
 
 func TestRender_AdminMenu_IncludesRolesRightAfterGroups(t *testing.T) {
@@ -369,7 +370,7 @@ func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFiel
 			"includeInIdToken":       true,
 			"visibleToAllClients":    true,
 			"clients": []adminrolehandlers.RoleVisibleClientChoice{
-				{ID: 4, Identifier: "blog", Description: "Blog app", Selected: false},
+				{ID: 4, Identifier: "blog", Description: "Blog app\n\nPublic & <rss>\r\nEditorial\rArchive", Selected: false},
 				{ID: 8, Identifier: "mobile", Selected: false},
 			},
 			"expectedClientIds": []int64{},
@@ -424,8 +425,9 @@ func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFiel
 			labelID:      "visible-client-4-label",
 			labelContent: `<bdi dir="ltr">blog</bdi>`,
 			hintID:       "visible-client-4-hint",
-			hintContent:  `<bdi>Blog app</bdi>`,
+			hintContent:  `<bdi class="whitespace-pre-line">Blog app` + "\n\n" + `Public &amp; &lt;rss&gt;` + "\r\n" + `Editorial` + "\r" + `Archive</bdi>`,
 		})
+		assertHintMultilineDescriptionBDI(t, out, "visible-client-4-hint", "Blog app\n\nPublic & <rss>\nEditorial\nArchive")
 		assertRoleDetailsCheckRow(t, out, roleDetailsCheckRowWant{
 			inputID:      "visible-client-8",
 			name:         "clientId",
@@ -523,7 +525,7 @@ func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFiel
 			labelID:      "visible-client-4-label",
 			labelContent: `<bdi dir="ltr">blog</bdi>`,
 			hintID:       "visible-client-4-hint",
-			hintContent:  `<bdi>Blog app</bdi>`,
+			hintContent:  `<bdi class="whitespace-pre-line">Blog app</bdi>`,
 		})
 		assertRoleDetailsCheckRow(t, out, roleDetailsCheckRowWant{
 			inputID:      "visible-client-6",
@@ -533,7 +535,7 @@ func TestRender_AdminRoleDetails_ConfirmsRenameHasDeleteLinkAndRefusalsUnderFiel
 			labelID:      "visible-client-6-label",
 			labelContent: `<bdi dir="ltr">payroll</bdi>`,
 			hintID:       "visible-client-6-hint",
-			hintContent:  `<bdi>Payroll app</bdi>`,
+			hintContent:  `<bdi class="whitespace-pre-line">Payroll app</bdi>`,
 		})
 		assertRoleDetailsCheckRow(t, out, roleDetailsCheckRowWant{
 			inputID:      "visible-client-8",
@@ -904,7 +906,7 @@ func TestRender_AdminRoleDelete_DrawsCountsHiddenInputsAndRedrawsOnHoldersChange
 		)
 
 		assert.Contains(t, out, `id="delete-error"`)
-		assert.Contains(t, out, `<dd><bdi>Edit content</bdi></dd>`)
+		assertDetailListMultilineDescriptionBDI(t, out, "Descrição", "Edit content")
 		assert.Contains(t, out, `<input type="hidden" name="expectedUserCount" value="0">`)
 		assert.Contains(t, out, `<input type="hidden" name="expectedGroupCount" value="5">`)
 		assert.Contains(t, out, `<input type="hidden" name="expectedClientCount" value="0">`)
@@ -1261,7 +1263,8 @@ func TestRender_AdminRolePermissionsConfirm_DrawsChangesHoldersAdminListAndHidde
 			"newAdministratorsSentence":    "These 12 users and 1 client will become administrators.",
 			"newAdmins": []adminrolehandlers.NewAdminEntry{
 				{Kind: "user", Primary: "ana@example.com", FullName: "Ana Silva", Username: "ana"},
-				{Kind: "client", Primary: "orders-bot", Description: "Orders bot"},
+				{Kind: "client", Primary: "orders-bot", Description: "Orders bot\n\nSync & <jobs>\r\nBilling\rAudit"},
+				{Kind: "client", Primary: "bare-bot", Description: ""},
 			},
 			"remainingNewAdmins": 3,
 			"nextNewAdminsPage":  2,
@@ -1275,7 +1278,18 @@ func TestRender_AdminRolePermissionsConfirm_DrawsChangesHoldersAdminListAndHidde
 		assert.Contains(t, out, `<bdi dir="ltr">ana@example.com</bdi>`)
 		assert.Contains(t, out, `<bdi>Ana Silva</bdi>`)
 		assert.Contains(t, out, `<bdi dir="ltr">orders-bot</bdi>`)
-		assert.Contains(t, out, `<bdi>Orders bot</bdi>`)
+		ordersRow := findTableRowByText(t, out, "newAdminsTable", "orders-bot")
+		secSpans := elementsUnder(ordersRow, func(n *nethtml.Node) bool { return hasClassToken(n, "cell-secondary") })
+		require.Len(t, secSpans, 1)
+		bdis := elementsUnder(secSpans[0], func(n *nethtml.Node) bool { return n.Data == "bdi" })
+		require.Len(t, bdis, 1)
+		assert.Equal(t, "Orders bot\n\nSync & <jobs>\nBilling\nAudit", rawNodeText(bdis[0]))
+		assert.True(t, hasClassToken(bdis[0], "whitespace-pre-line"))
+		assert.False(t, nodeHasAttr(bdis[0], "dir"))
+		assert.False(t, hasClassToken(secSpans[0], "whitespace-pre-line"))
+		assert.Empty(t, elementsUnder(ordersRow, func(n *nethtml.Node) bool { return n.Data == "details" }))
+		bareRow := findTableRowByText(t, out, "newAdminsTable", "bare-bot")
+		assert.Empty(t, elementsUnder(bareRow, func(n *nethtml.Node) bool { return hasClassToken(n, "cell-secondary") }))
 		assert.Contains(t, out, `href="/admin/roles/4/permissions/confirm?draft=draft-admin&amp;page=2">and 3 more</a>`)
 	})
 }

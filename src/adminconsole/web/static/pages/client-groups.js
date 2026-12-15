@@ -64,7 +64,7 @@ function showGroupDescription() {
   }
   const option = groupSelect.selectedOptions[0];
   const description = option && option.value !== "" ? option.dataset.description || "" : "";
-  groupHint.replaceChildren(...(description ? [isolatedText(description)] : []));
+  groupHint.replaceChildren(...(description ? [isolatedMultilineText(description)] : []));
 }
 
 function renderPermissionsContent(permissions) {
@@ -207,8 +207,8 @@ function loadGroupPreview() {
         previewBox.hidden = false;
         previewBox.removeAttribute("aria-busy");
       }
-      if (groupHint && result.description) {
-        groupHint.replaceChildren(isolatedText(result.description));
+      if (groupHint && typeof result.description === "string") {
+        groupHint.replaceChildren(...(result.description ? [isolatedMultilineText(result.description)] : []));
       }
       if (previewPermissions) {
         previewPermissions.replaceChildren(renderPermissionsContent(result.permissions));

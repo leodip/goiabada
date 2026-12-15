@@ -14,9 +14,9 @@ import (
 )
 
 // assertDetailListMultilineDescriptionBDI parses out with the HTML5 parser, locates the page's
-// <dl class="detail-list">, and verifies that a bare <bdi class="whitespace-pre-line"> holds
-// wantText directly inside its <dd> with no nested elements (confirming HTML escaping) and no
-// ancestor carrying whitespace-pre-line. When termLabel is non-empty, it also checks that the
+// <dl class="detail-list"> elements, and verifies that a bare <bdi class="whitespace-pre-line">
+// holds wantText directly inside its <dd> with no nested elements (confirming HTML escaping) and
+// no ancestor carrying whitespace-pre-line. When termLabel is non-empty, it also checks that the
 // preceding <dt> carries that label.
 func assertDetailListMultilineDescriptionBDI(t *testing.T, out, termLabel, wantText string) {
 	t.Helper()
@@ -25,10 +25,13 @@ func assertDetailListMultilineDescriptionBDI(t *testing.T, out, termLabel, wantT
 	dls := elementsUnder(doc, func(n *nethtml.Node) bool {
 		return n.Data == "dl" && hasClassToken(n, "detail-list")
 	})
-	require.Len(t, dls, 1, "expected one <dl class=\"detail-list\">")
-	bdis := elementsUnder(dls[0], func(n *nethtml.Node) bool {
-		return n.Data == "bdi" && rawNodeText(n) == wantText
-	})
+	require.NotEmpty(t, dls, "expected at least one <dl class=\"detail-list\">")
+	var bdis []*nethtml.Node
+	for _, dl := range dls {
+		bdis = append(bdis, elementsUnder(dl, func(n *nethtml.Node) bool {
+			return n.Data == "bdi" && rawNodeText(n) == wantText
+		})...)
+	}
 	require.Len(t, bdis, 1, "expected one <bdi> with parsed text %q in detail-list", wantText)
 	bdi := bdis[0]
 	assert.True(t, hasClassToken(bdi, "whitespace-pre-line"), "description <bdi> must carry whitespace-pre-line: %s", startTag(bdi))
@@ -60,8 +63,8 @@ func assertDetailListMultilineDescriptionBDI(t *testing.T, out, termLabel, wantT
 	}
 }
 
-// assertDetailListOmitsTerm parses out and checks that <dl class="detail-list"> renders neither a
-// <dt> with termLabel nor any whitespace-pre-line element.
+// assertDetailListOmitsTerm parses out and checks that the primary <dl class="detail-list">
+// omits a <dt> with termLabel and that no <dl class="detail-list"> draws whitespace-pre-line.
 func assertDetailListOmitsTerm(t *testing.T, out, termLabel string) {
 	t.Helper()
 	doc, err := nethtml.Parse(strings.NewReader(out))
@@ -69,13 +72,43 @@ func assertDetailListOmitsTerm(t *testing.T, out, termLabel string) {
 	dls := elementsUnder(doc, func(n *nethtml.Node) bool {
 		return n.Data == "dl" && hasClassToken(n, "detail-list")
 	})
-	require.Len(t, dls, 1, "expected one <dl class=\"detail-list\">")
+	require.NotEmpty(t, dls, "expected at least one <dl class=\"detail-list\">")
 	for _, dt := range elementsUnder(dls[0], func(n *nethtml.Node) bool { return n.Data == "dt" }) {
 		assert.NotEqual(t, termLabel, visibleText(dt), "empty description must omit %q term", termLabel)
 	}
-	assert.Empty(t, elementsUnder(dls[0], func(n *nethtml.Node) bool {
-		return hasClassToken(n, "whitespace-pre-line")
-	}), "empty description must not draw whitespace-pre-line in detail-list")
+	for _, dl := range dls {
+		assert.Empty(t, elementsUnder(dl, func(n *nethtml.Node) bool {
+			return hasClassToken(n, "whitespace-pre-line")
+		}), "empty description must not draw whitespace-pre-line in detail-list")
+	}
+}
+
+// assertHintMultilineDescriptionBDI parses out, locates the element with id hintID, and verifies
+// that it holds a single bare <bdi class="whitespace-pre-line"> with exact parsed text wantText,
+// escaped HTML, no disclosure controls, and no ancestor carrying whitespace-pre-line.
+func assertHintMultilineDescriptionBDI(t *testing.T, out, hintID, wantText string) {
+	t.Helper()
+	doc, err := nethtml.Parse(strings.NewReader(out))
+	require.NoError(t, err)
+	hints := elementsUnder(doc, func(n *nethtml.Node) bool {
+		return nodeAttr(n, "id") == hintID
+	})
+	require.Len(t, hints, 1, "expected one hint element with id %q", hintID)
+	hint := hints[0]
+	assert.Empty(t, elementsUnder(hint, func(n *nethtml.Node) bool { return n.Data == "details" }),
+		"hint %q must show full description without disclosure", hintID)
+	bdis := elementsUnder(hint, func(n *nethtml.Node) bool { return n.Data == "bdi" })
+	require.Len(t, bdis, 1, "expected one <bdi> inside hint %q", hintID)
+	bdi := bdis[0]
+	assert.Equal(t, wantText, rawNodeText(bdi))
+	assert.True(t, hasClassToken(bdi, "whitespace-pre-line"), "hint %q <bdi> must carry whitespace-pre-line: %s", hintID, startTag(bdi))
+	assert.False(t, nodeHasAttr(bdi, "dir"), "hint %q <bdi> must stay bare for automatic direction: %s", hintID, startTag(bdi))
+	assert.Empty(t, elementsUnder(bdi, func(*nethtml.Node) bool { return true }), "hint %q <bdi> must escape HTML", hintID)
+	for p := bdi.Parent; p != nil; p = p.Parent {
+		if p.Type == nethtml.ElementNode {
+			assert.False(t, hasClassToken(p, "whitespace-pre-line"), "whitespace-pre-line must sit on <bdi> alone, not %s", startTag(p))
+		}
+	}
 }
 
 func TestRender_AdminGroups_AbilitiesAndCallerCan(t *testing.T) {

@@ -122,7 +122,7 @@
           <input type="checkbox" id="visible-client-{{ .ID }}" name="clientId" value="{{ .ID }}" aria-labelledby="visible-client-{{ .ID }}-label"{{ if .Description }} aria-describedby="visible-client-{{ .ID }}-hint"{{ end }}{{ if .Selected }} checked{{ end }}>
           <span class="grid min-w-0 flex-1 gap-0.5">
             <span class="choice-label min-w-0 font-mono break-words" id="visible-client-{{ .ID }}-label"><bdi dir="ltr">{{ .Identifier }}</bdi></span>
-            {{ if .Description }}<span class="field-hint min-w-0 break-words" id="visible-client-{{ .ID }}-hint"><bdi>{{ .Description }}</bdi></span>{{ end }}
+            {{ if .Description }}<span class="field-hint min-w-0 break-words" id="visible-client-{{ .ID }}-hint"><bdi class="whitespace-pre-line">{{ .Description }}</bdi></span>{{ end }}
           </span>
         </label>
         {{ end }}
@@ -166,7 +166,7 @@
       <dd class="font-mono text-sm break-words"><bdi dir="ltr">{{ .storedRole.RoleIdentifier }}</bdi></dd>
       {{ if .storedRole.Description }}
       <dt>{{ T $.ctx "adminconsole.admin_roles.details.field.description" }}</dt>
-      <dd><bdi>{{ .storedRole.Description }}</bdi></dd>
+      <dd><bdi class="whitespace-pre-line">{{ .storedRole.Description }}</bdi></dd>
       {{ end }}
       <dt>{{ T $.ctx "adminconsole.admin_roles.details.include_access" }}</dt>
       <dd>{{ if .storedRole.IncludeInAccessToken }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>

@@ -334,7 +334,7 @@
             {{- if and $.newUserDefaultsError (eq $.newUserDefaultsErrorField "newUserDefaultRoles") }} aria-invalid="true"{{ if eq $i 0 }} autofocus{{ end }}{{ end }}>
           <span class="grid min-w-0 flex-1 gap-0.5">
             <span class="choice-label min-w-0 font-mono break-words" id="default-role-{{ $role.ID }}-label"><bdi dir="ltr">{{ $role.Identifier }}</bdi></span>
-            {{ if $role.Description }}<span class="field-hint min-w-0 break-words" id="default-role-{{ $role.ID }}-hint"><bdi>{{ $role.Description }}</bdi></span>{{ end }}
+            {{ if $role.Description }}<span class="field-hint min-w-0 break-words" id="default-role-{{ $role.ID }}-hint"><bdi class="whitespace-pre-line">{{ $role.Description }}</bdi></span>{{ end }}
           </span>
         </label>
         {{ end }}
@@ -357,7 +357,7 @@
             {{- if and $.newUserDefaultsError (eq $.newUserDefaultsErrorField "newUserDefaultGroups") }} aria-invalid="true"{{ if eq $i 0 }} autofocus{{ end }}{{ end }}>
           <span class="grid min-w-0 flex-1 gap-0.5">
             <span class="choice-label min-w-0 font-mono break-words" id="default-group-{{ $group.ID }}-label"><bdi dir="ltr">{{ $group.Identifier }}</bdi></span>
-            {{ if $group.Description }}<span class="field-hint min-w-0 break-words" id="default-group-{{ $group.ID }}-hint"><bdi>{{ $group.Description }}</bdi></span>{{ end }}
+            {{ if $group.Description }}<span class="field-hint min-w-0 break-words" id="default-group-{{ $group.ID }}-hint"><bdi class="whitespace-pre-line">{{ $group.Description }}</bdi></span>{{ end }}
           </span>
         </label>
         {{ end }}

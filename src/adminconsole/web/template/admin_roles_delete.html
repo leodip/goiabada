@@ -68,7 +68,7 @@
   <dd class="font-mono text-sm break-words"><bdi dir="ltr">{{ .role.RoleIdentifier }}</bdi></dd>
   {{ if .role.Description }}
   <dt>{{ T $.ctx "adminconsole.admin_roles.delete.field.description" }}</dt>
-  <dd><bdi>{{ .role.Description }}</bdi></dd>
+  <dd><bdi class="whitespace-pre-line">{{ .role.Description }}</bdi></dd>
   {{ end }}
   <dt>{{ T $.ctx "adminconsole.admin_roles.delete.field.users" }}</dt>
   <dd>{{ .userCount }}</dd>

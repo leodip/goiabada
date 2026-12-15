@@ -321,7 +321,7 @@ process.stdin.on("end", function () {
       removeLabel: "Remover",
       resourceOptions: [
         makeOption("Escolher um recurso", ""),
-        makeOption("authserver – Servidor de autenticação", "1", { resourceIdentifier: "authserver", description: "Authorization server (system-level)" }),
+        makeOption("authserver – Authorization server System level", "1", { resourceIdentifier: "authserver", description: "Authorization server\n\nSystem & <core>\r\nLevel\rAuth" }),
         makeOption("orders-api – Orders API", "2", { resourceIdentifier: "orders-api", description: "Orders API" }),
         makeOption("AuthServer – Wrong case", "3", { resourceIdentifier: "AuthServer", description: "Wrong case resource" })
       ],
@@ -355,7 +355,8 @@ process.stdin.on("end", function () {
       { id: 105, permissionIdentifier: "read-audit-log", description: "  " + request.helpData.permissions["read-audit-log"] + "  " },
       { id: 106, permissionIdentifier: "Admin-Read", description: "Wrong permission case" },
       { id: 107, permissionIdentifier: "custom-report", description: "Custom report on authserver" },
-      { id: 108, permissionIdentifier: "manage-clients", description: "North\nSouth\r\nEast\rWest" }
+      { id: 108, permissionIdentifier: "manage-clients", description: "North\nSouth\r\nEast\rWest" },
+      { id: 109, permissionIdentifier: "manage-groups", description: "North region orders\n\nSouth region orders\r\nEast region orders\rWest region orders" }
     ];
     const ordersPerms = [
       { id: 201, permissionIdentifier: "admin-read", description: "Read orders as admin" },
@@ -368,11 +369,12 @@ process.stdin.on("end", function () {
 
     const out = {};
 
-    // 1. Load authserver and inspect option labels (no help in options; long description shortened).
+    // 1. Load authserver and inspect option labels (no help in options; long & multiline descriptions compactly shortened).
     resourceSelect.value = "1";
     resourceSelect.fire("change");
     deliverGet(pendingGets.shift(), authserverPerms);
     out.resourceHintAfterAuthserver = snapTree(resourceHint);
+    out.resourceRawDataset = resourceSelect.selectedOptions[0].dataset.description;
     out.authserverOptions = permSelect.options.map(function (o) { return { value: o.value, text: o.textContent }; });
 
     // 2. Select authserver:admin-read (English stored description + Portuguese help with both limits).
@@ -462,13 +464,15 @@ process.stdin.on("end", function () {
     out.mixedCustom = snapTree(permHint);
     out.mixedCustomRawDataset = permSelect.selectedOptions[0].dataset.description;
 
-    // 13. Select authserver:admin-read, clear DOM hint manually to simulate restored page, fire pageshow -> restores help.
+    // 13. Select authserver:admin-read, clear DOM hints manually to simulate restored page, fire pageshow -> restores resource and permission hints.
     resourceSelect.value = "1";
     resourceSelect.fire("change");
     deliverGet(pendingGets.shift(), authserverPerms);
     permSelect.value = "101";
+    resourceHint.replaceChildren();
     permHint.replaceChildren();
     win.fire("pageshow");
+    out.afterPageshowResourceHint = snapTree(resourceHint);
     out.afterPageshowSameResource = snapTree(permHint);
 
     // 14. Simulate browser restoring a different resource on pageshow -> clears stale help and reloads.
@@ -599,6 +603,7 @@ func TestPermissionListJS_ShowsLocalizedBuiltInPermissionHelp(t *testing.T) {
 	}
 	type scenarioOut struct {
 		ResourceHintAfterAuthserver hintSnap `json:"resourceHintAfterAuthserver"`
+		ResourceRawDataset          string   `json:"resourceRawDataset"`
 		AuthserverOptions           []struct {
 			Value string `json:"value"`
 			Text  string `json:"text"`
@@ -621,6 +626,7 @@ func TestPermissionListJS_ShowsLocalizedBuiltInPermissionHelp(t *testing.T) {
 		AfterLateResultHint       hintSnap `json:"afterLateResultHint"`
 		MixedCustom               hintSnap `json:"mixedCustom"`
 		MixedCustomRawDataset     string   `json:"mixedCustomRawDataset"`
+		AfterPageshowResourceHint hintSnap `json:"afterPageshowResourceHint"`
 		AfterPageshowSameResource hintSnap `json:"afterPageshowSameResource"`
 		AfterPageshowNewResource  hintSnap `json:"afterPageshowNewResource"`
 		AfterGrantValue           string   `json:"afterGrantValue"`
@@ -641,25 +647,37 @@ func TestPermissionListJS_ShowsLocalizedBuiltInPermissionHelp(t *testing.T) {
 
 	for name, sc := range map[string]scenarioOut{"ltr": got.LTR, "rtl": got.RTL} {
 		t.Run(name, func(t *testing.T) {
-			// Resource hint keeps stored description without whitespace-pre-line and never shows permission help.
-			assert.Equal(t, "Authorization server (system-level)", sc.ResourceHintAfterAuthserver.Text)
+			// Resource hint shows full stored multiline description with whitespace-pre-line on bare <bdi>, keeps raw dataset verbatim, and never shows permission help.
+			assert.Equal(t, "Authorization server\n\nSystem & <core>\r\nLevel\rAuth", sc.ResourceRawDataset, "resource option dataset stays verbatim")
+			assert.Equal(t, "Authorization server\n\nSystem & <core>\nLevel\nAuth", sc.ResourceHintAfterAuthserver.Text)
 			assert.Zero(t, sc.ResourceHintAfterAuthserver.HelpBlocks)
 			assert.False(t, sc.ResourceHintAfterAuthserver.HasAnyLangAttr)
+			assert.NotContains(t, sc.ResourceHintAfterAuthserver.ClassName, "whitespace-pre-line")
 			require.Len(t, sc.ResourceHintAfterAuthserver.Children, 1)
 			assert.Equal(t, "bdi", sc.ResourceHintAfterAuthserver.Children[0].Tag)
-			assert.Empty(t, sc.ResourceHintAfterAuthserver.Children[0].ClassName, "resource descriptions stay unchanged without whitespace-pre-line")
+			assert.Equal(t, "whitespace-pre-line", sc.ResourceHintAfterAuthserver.Children[0].ClassName, "resource descriptions must preserve line breaks via isolatedMultilineText")
+			assert.Empty(t, sc.ResourceHintAfterAuthserver.Children[0].Dir, "resource description uses bare <bdi> independent of page direction")
 
-			// Option labels contain no help text, and long manage-account description is shortened with ellipsis.
-			var manageAccountOption string
+			// Option labels contain no help text, convert line breaks to spaces before shortening, and keep long descriptions truncated with ellipsis.
+			var manageAccountOption, manageClientsOption, manageGroupsOption string
 			for _, opt := range sc.AuthserverOptions {
 				assert.NotContains(t, opt.Text, ptLabel, "option label must never include help label")
 				assert.NotContains(t, opt.Text, ptAdminReadHelp, "option label must never include help text")
-				if opt.Value == "104" {
+				assert.NotContains(t, opt.Text, "\n", "option label %s must stay on one logical line", opt.Value)
+				assert.NotContains(t, opt.Text, "\r", "option label %s must stay on one logical line", opt.Value)
+				switch opt.Value {
+				case "104":
 					manageAccountOption = opt.Text
+				case "108":
+					manageClientsOption = opt.Text
+				case "109":
+					manageGroupsOption = opt.Text
 				}
 			}
 			assert.Contains(t, manageAccountOption, "manage-account – View and update user account data")
 			assert.Contains(t, manageAccountOption, "…")
+			assert.Contains(t, manageClientsOption, "manage-clients – North South East West")
+			assert.Contains(t, manageGroupsOption, "manage-groups – North region orders South region orders East regi…")
 
 			// authserver:admin-read shows stored English description unchanged in <bdi> and separate Portuguese help with both limits.
 			assert.Equal(t, []string{"Read-only access to all admin API endpoints"}, sc.AdminRead.Descriptions)
@@ -757,7 +775,11 @@ func TestPermissionListJS_ShowsLocalizedBuiltInPermissionHelp(t *testing.T) {
 			assert.Equal(t, "whitespace-pre-line", sc.MixedCustom.Children[0].ClassName)
 			assert.Empty(t, sc.MixedCustom.Children[0].Dir)
 
-			// Restored choices on pageshow restore help for the selected choice and clear on a different resource.
+			// Restored choices on pageshow restore both resource and permission hints and clear on a different resource.
+			require.Len(t, sc.AfterPageshowResourceHint.Children, 1)
+			assert.Equal(t, "bdi", sc.AfterPageshowResourceHint.Children[0].Tag)
+			assert.Equal(t, "whitespace-pre-line", sc.AfterPageshowResourceHint.Children[0].ClassName)
+			assert.Equal(t, "Authorization server\n\nSystem & <core>\nLevel\nAuth", sc.AfterPageshowResourceHint.Text)
 			assert.Equal(t, []string{"Read-only access to all admin API endpoints"}, sc.AfterPageshowSameResource.Descriptions)
 			assert.Equal(t, []string{ptLabel}, sc.AfterPageshowSameResource.HelpLabels)
 			assert.Equal(t, []string{ptAdminReadHelp}, sc.AfterPageshowSameResource.HelpTexts)

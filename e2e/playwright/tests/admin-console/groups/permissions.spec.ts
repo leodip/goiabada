@@ -67,7 +67,7 @@ test("Grant with no permission chosen is refused at the field", async ({ page, g
 });
 
 test("a choice's description is shortened in the list and shown whole under its field", async ({ page, groups, resources }) => {
-  const description = "Orders, invoices and the payments that settle them, for the billing team";
+  const description = "Orders, invoices\nPayments and settlements\nNorth billing team\nFinance archive";
   const multilineDescription = "North region orders\nSouth region orders\r\nEast region orders\rWest region orders";
   const resource = await resources.create({ description });
   const permissionsPage = resourceUrl(resource.id, "permissions");
@@ -100,11 +100,38 @@ test("a choice's description is shortened in the list and shown whole under its 
   await page.goto(groupUrl(group.id, "permissions"));
   const resourceChoice = page.locator("#resourcesSelect");
   const option = resourceChoice.locator(`option[data-resource-identifier="${resource.identifier}"]`);
-  await expect(option).toHaveText(new RegExp(`^${resource.identifier} – Orders, invoices .*…$`));
+  const resourceOptionLabel = await option.evaluate((el) => (el as HTMLOptionElement).label);
+  expect(resourceOptionLabel).toMatch(
+    new RegExp(`^${resource.identifier} – Orders, invoices Payments and settlements .*…$`),
+  );
+  expect(resourceOptionLabel).not.toMatch(/[\r\n]/);
+
   const loaded = page.waitForResponse((r) => r.url().includes("/admin/get-permissions"));
   await resourceChoice.selectOption((await option.getAttribute("value"))!);
   await loaded;
-  await expect(page.locator("#resourcesSelect-description")).toHaveText(description);
+
+  const measureHint = (selector: string) =>
+    page.locator(selector).evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const tops = Array.from(range.getClientRects())
+        .filter((r) => r.width > 0 && r.height > 0)
+        .map((r) => Math.round(r.top));
+      return {
+        innerText: (el as HTMLElement).innerText,
+        whiteSpace: getComputedStyle(el).whiteSpace,
+        parentWhiteSpace: getComputedStyle(el.parentElement!).whiteSpace,
+        distinctLines: new Set(tops).size,
+      };
+    });
+
+  const resourceRendered = await measureHint("#resourcesSelect-description bdi");
+  expect(resourceRendered.innerText).toBe(description);
+  expect(resourceRendered.whiteSpace).toBe("pre-line");
+  expect(resourceRendered.parentWhiteSpace).not.toBe("pre-line");
+  expect(resourceRendered.distinctLines).toBe(4);
+  await expect(page.locator("#resourcesSelect-description details")).toHaveCount(0);
+
   await page.locator("#permissionsSelect").selectOption({ label: "read – Read the orders" });
   await expect(page.locator("#permissionsSelect-description")).toHaveText("Read the orders");
 
@@ -114,24 +141,17 @@ test("a choice's description is shortened in the list and shown whole under its 
   expect(optionLabel).not.toMatch(/[\r\n]/);
 
   await page.locator("#permissionsSelect").selectOption((await exportOption.getAttribute("value"))!);
-  const hintBdi = page.locator("#permissionsSelect-description bdi");
-  const rendered = await hintBdi.evaluate((el) => {
-    const range = document.createRange();
-    range.selectNodeContents(el);
-    const tops = Array.from(range.getClientRects())
-      .filter((r) => r.width > 0 && r.height > 0)
-      .map((r) => Math.round(r.top));
-    return {
-      innerText: (el as HTMLElement).innerText,
-      whiteSpace: getComputedStyle(el).whiteSpace,
-      parentWhiteSpace: getComputedStyle(el.parentElement!).whiteSpace,
-      distinctLines: new Set(tops).size,
-    };
-  });
+  const rendered = await measureHint("#permissionsSelect-description bdi");
   expect(rendered.innerText).toBe("North region orders\nSouth region orders\nEast region orders\nWest region orders");
   expect(rendered.whiteSpace).toBe("pre-line");
   expect(rendered.parentWhiteSpace).not.toBe("pre-line");
   expect(rendered.distinctLines).toBe(4);
+  await expect(page.locator("#permissionsSelect-description details")).toHaveCount(0);
+
+  // Clearing the resource choice clears both hints.
+  await resourceChoice.selectOption("");
+  await expect(page.locator("#resourcesSelect-description")).toHaveText("");
+  await expect(page.locator("#permissionsSelect-description")).toHaveText("");
 });
 
 test("a permission already in the list is refused", async ({ page, groups, resources }) => {

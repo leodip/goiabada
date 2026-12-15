@@ -281,7 +281,7 @@
       {{ end }}
       {{ if .storedClient.Description }}
       <dt>{{ T $.ctx "adminconsole.admin_clients.settings.field.description" }}</dt>
-      <dd><bdi>{{ .storedClient.Description }}</bdi></dd>
+      <dd><bdi class="whitespace-pre-line">{{ .storedClient.Description }}</bdi></dd>
       {{ end }}
       {{ if .storedClient.WebsiteURL }}
       <dt>{{ T $.ctx "adminconsole.admin_clients.settings.field.website_url" }}</dt>

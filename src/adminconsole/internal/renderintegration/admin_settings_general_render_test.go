@@ -370,11 +370,11 @@ func TestRender_AdminSettingsGeneralNewUsersPanel(t *testing.T) {
 			"settings":       adminsettingshandlers.SettingsGeneral{PasswordPolicy: "nist"},
 			"storedSettings": adminsettingshandlers.SettingsGeneral{PasswordPolicy: "nist"},
 			"newUserDefaultRoleChoices": []adminsettingshandlers.NewUserDefaultChoice{
-				{ID: 10, Identifier: "customer", Description: "Standard customer", Selected: true},
+				{ID: 10, Identifier: "customer", Description: "Standard customer\n\nWeb & <self>\r\nTier 1\rSupport", Selected: true},
 				{ID: 20, Identifier: "viewer", Selected: false},
 			},
 			"newUserDefaultGroupChoices": []adminsettingshandlers.NewUserDefaultChoice{
-				{ID: 30, Identifier: "everyone", Description: "All users", Selected: false},
+				{ID: 30, Identifier: "everyone", Description: "All users\n\nDefault & <new>\r\nActive\rVerified", Selected: false},
 				{ID: 40, Identifier: "support", Selected: true},
 			},
 			"expectedDefaultRoleIds":  []int64{10},
@@ -402,9 +402,10 @@ func TestRender_AdminSettingsGeneralNewUsersPanel(t *testing.T) {
 			describedBy: []checkRowDescription{{
 				id:    "default-role-10-hint",
 				class: "field-hint",
-				text:  "Standard customer",
+				text:  "Standard customer Web & <self> Tier 1 Support",
 			}},
 		})
+		assertHintMultilineDescriptionBDI(t, out, "default-role-10-hint", "Standard customer\n\nWeb & <self>\nTier 1\nSupport")
 		assertCheckRow(t, out, checkRowWant{
 			inputID:   "default-role-20",
 			name:      "roleId",
@@ -447,9 +448,10 @@ func TestRender_AdminSettingsGeneralNewUsersPanel(t *testing.T) {
 			describedBy: []checkRowDescription{{
 				id:    "default-group-30-hint",
 				class: "field-hint",
-				text:  "All users",
+				text:  "All users Default & <new> Active Verified",
 			}},
 		})
+		assertHintMultilineDescriptionBDI(t, out, "default-group-30-hint", "All users\n\nDefault & <new>\nActive\nVerified")
 		assertCheckRow(t, out, checkRowWant{
 			inputID:   "default-group-40",
 			name:      "groupId",
@@ -460,10 +462,8 @@ func TestRender_AdminSettingsGeneralNewUsersPanel(t *testing.T) {
 		})
 		assert.NotContains(t, out, `id="default-group-40-hint"`)
 		assert.Contains(t, out, `<bdi dir="ltr">customer</bdi>`)
-		assert.Contains(t, out, `<bdi>Standard customer</bdi>`)
 		assert.Contains(t, out, `<bdi dir="ltr">viewer</bdi>`)
 		assert.Contains(t, out, `<bdi dir="ltr">everyone</bdi>`)
-		assert.Contains(t, out, `<bdi>All users</bdi>`)
 		assert.Contains(t, out, `<bdi dir="ltr">support</bdi>`)
 		assert.NotContains(t, out, "adminconsole.admin_settings.general.")
 	})

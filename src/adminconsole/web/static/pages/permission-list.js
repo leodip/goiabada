@@ -71,10 +71,11 @@ function clearRefusal() {
   permissionSelect.removeAttribute("aria-invalid");
 }
 
-// shorten cuts text to at most max characters, an ellipsis standing for what was cut, as the
-// console's render.Shorten cuts a resource's description for its choice.
+// shorten converts line breaks to spaces and cuts text to at most max characters, an ellipsis
+// standing for what was cut, as the console's render.Shorten cuts a resource's description for its
+// choice (#1202 decision 8).
 function shorten(text, max) {
-  const characters = Array.from(text.trim());
+  const characters = Array.from(text.trim().replace(/[ \t]*[\r\n]+[ \t]*/g, " "));
   if (characters.length <= max) {
     return characters.join("");
   }
@@ -134,10 +135,10 @@ function builtInPermissionHelpFor(resourceIdentifier, permissionIdentifier) {
 }
 
 // showChoiceDescriptions writes, under each field marked data-choice-description-for, the chosen
-// option's description whole, which its label carries shortened, isolated in a <bdi> as the
-// templates show a description (#936 decision 4). Permission descriptions use isolatedMultilineText
-// so stored line breaks show without altering option data or built-in help comparisons (#1197
-// decision 3). For the permission field, when the chosen permission is an exact built-in authserver
+// option's description whole, which its label carries shortened, isolated in a
+// <bdi class="whitespace-pre-line"> via isolatedMultilineText so stored line breaks show without
+// altering option data or built-in help comparisons (#936 decision 4, #1197 decision 3, #1202
+// decision 8). For the permission field, when the chosen permission is an exact built-in authserver
 // permission, a labeled localized explanation follows the stored description unless the trimmed
 // description and explanation match (#1192 decision 1).
 function showChoiceDescriptions() {
@@ -149,9 +150,7 @@ function showChoiceDescriptions() {
     const trimmedDescription = description.trim();
     const nodes = [];
     if (trimmedDescription) {
-      const desc = select === permissionSelect
-        ? isolatedMultilineText(trimmedDescription)
-        : isolatedText(trimmedDescription);
+      const desc = isolatedMultilineText(trimmedDescription);
       if (select === permissionSelect) {
         desc.dataset.choiceDescription = "";
       }

@@ -3,6 +3,8 @@ import {
   giveRoleToGroup,
   grantGroupPermission,
   grantUserPermission,
+  groupUrl,
+  saveAndExpectSaved,
 } from "../../../lib/admin-console";
 import { signInToConsole } from "../../../lib/console-user";
 import { env } from "../../../lib/environment";
@@ -97,11 +99,15 @@ test("a person with authserver:manage-clients alone previews holdings, blocks ad
 
 test("staged and saved group membership rows bound descriptions to three lines with expandable disclosure", async ({
   page,
+  context,
   clients,
   groups,
 }) => {
   const shortGroup = await groups.create({ description: "Alpha\nBeta\nGamma" });
-  const longGroup = await groups.create({ description: "North\nSouth\nEast\nWest extra" });
+  const initialLongDesc = "North warehouse dock\nSouth warehouse dock\nEast overflow bay\nWest extra pallets";
+  const refreshedLongDesc = "North\nSouth\nEast\nWest extra";
+  const longGroup = await groups.create({ description: initialLongDesc });
+  const clearedGroup = await groups.create({ description: "Temporary\nStale note" });
   const rtlGroup = await groups.create({ description: "123!\n456!\n789!\nمرحبا بالعالم" });
   const client = await clients.create({ authorizationCode: false, clientCredentials: true });
 
@@ -109,6 +115,66 @@ test("staged and saved group membership rows bound descriptions to three lines w
   const select = page.locator("#groupsSelect");
   const addBtn = page.locator("#addGroupBtn");
   const table = page.locator("#groupsTable");
+
+  // Long multiline group option stays compact on one logical line with ellipsis.
+  const longOptionLabel = await select
+    .locator(`option[value="${longGroup.id}"]`)
+    .evaluate((el) => (el as HTMLOptionElement).label);
+  expect(longOptionLabel).toMatch(
+    new RegExp(`^${longGroup.identifier} – North warehouse dock South warehouse dock .*…$`),
+  );
+  expect(longOptionLabel).not.toMatch(/[\r\n]/);
+
+  // Edit longGroup and clear clearedGroup in another tab after this page loaded to verify
+  // that the holdings preview refreshes (and clears) the full multiline hint in place.
+  const editor = await context.newPage();
+  try {
+    await editor.goto(groupUrl(longGroup.id, "settings"));
+    await editor.locator('textarea[name="description"]').fill(refreshedLongDesc);
+    await saveAndExpectSaved(editor, "Settings saved.");
+
+    await editor.goto(groupUrl(clearedGroup.id, "settings"));
+    await editor.locator('textarea[name="description"]').fill("");
+    await saveAndExpectSaved(editor, "Settings saved.");
+  } finally {
+    await editor.close();
+  }
+
+  // Selecting clearedGroup clears the stale option hint once its refreshed preview arrives.
+  const clearedPreviewLoaded = page.waitForResponse(
+    (r) => new URL(r.url()).pathname === `/admin/clients/${client.id}/groups/${clearedGroup.id}/holdings`,
+  );
+  await select.selectOption(String(clearedGroup.id));
+  await clearedPreviewLoaded;
+  await expect(page.locator("#groupsSelect-description")).toHaveText("");
+
+  // Selecting longGroup refreshes the live hint with all 4 lines (no disclosure) and clears it on Add.
+  const longPreviewLoaded = page.waitForResponse(
+    (r) => new URL(r.url()).pathname === `/admin/clients/${client.id}/groups/${longGroup.id}/holdings`,
+  );
+  await select.selectOption(String(longGroup.id));
+  await longPreviewLoaded;
+  const refreshedHint = await page.locator("#groupsSelect-description bdi").evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const tops = Array.from(range.getClientRects())
+      .filter((r) => r.width > 0 && r.height > 0)
+      .map((r) => Math.round(r.top));
+    return {
+      innerText: (el as HTMLElement).innerText,
+      whiteSpace: getComputedStyle(el).whiteSpace,
+      parentWhiteSpace: getComputedStyle(el.parentElement!).whiteSpace,
+      distinctLines: new Set(tops).size,
+    };
+  });
+  expect(refreshedHint.innerText).toBe(refreshedLongDesc);
+  expect(refreshedHint.whiteSpace).toBe("pre-line");
+  expect(refreshedHint.parentWhiteSpace).not.toBe("pre-line");
+  expect(refreshedHint.distinctLines).toBe(4);
+  await expect(page.locator("#groupsSelect-description details")).toHaveCount(0);
+  await expect(addBtn).toBeEnabled();
+  await addBtn.click();
+  await expect(page.locator("#groupsSelect-description")).toHaveText("");
 
   const stageGroup = async (groupId: number) => {
     const previewLoaded = page.waitForResponse(
@@ -121,7 +187,6 @@ test("staged and saved group membership rows bound descriptions to three lines w
   };
 
   await stageGroup(shortGroup.id);
-  await stageGroup(longGroup.id);
   await stageGroup(rtlGroup.id);
 
   const verifyRows = async () => {

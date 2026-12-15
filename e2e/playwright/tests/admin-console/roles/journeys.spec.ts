@@ -969,3 +969,110 @@ test("holder search results and holder tabs bound descriptions to three lines wi
     await holderClientRow.locator(".row-description-rest bdi").evaluate((el) => (el as HTMLElement).innerText),
   ).toBe("مرحبا بالعالم");
 });
+
+test("role pickers, visibility hints, Delete facts and permission confirmations preserve full multiline descriptions", async ({
+  page,
+  roles,
+  groups,
+  clients,
+}) => {
+  const roleDesc = "Editorial team\nDraft review\nPublish schedule\nArchive approvals";
+  const clientDesc = "Storefront app\nCheckout service\nReceipt worker\nSupport portal";
+  const role = await roles.create({ description: roleDesc });
+  const group = await groups.create({ description: "Content team" });
+  const client = await clients.create({ authorizationCode: false, clientCredentials: true });
+
+  await page.goto(clientUrl(client.id, "settings"));
+  await page.locator('textarea[name="description"]').fill(clientDesc);
+  await saveAndExpectSaved(page, "Settings saved.");
+
+  const measureMultiline = (selector: string) =>
+    page.locator(selector).evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const tops = Array.from(range.getClientRects())
+        .filter((r) => r.width > 0 && r.height > 0)
+        .map((r) => Math.round(r.top));
+      return {
+        innerText: (el as HTMLElement).innerText,
+        whiteSpace: getComputedStyle(el).whiteSpace,
+        parentWhiteSpace: getComputedStyle(el.parentElement!).whiteSpace,
+        distinctLines: new Set(tops).size,
+      };
+    });
+
+  // Group Roles tab: compact single-line role option label and full multiline hint under #rolesSelect.
+  await page.goto(groupUrl(group.id, "roles"));
+  const rolesSelect = page.locator("#rolesSelect");
+  const roleOptionLabel = await rolesSelect
+    .locator(`option[value="${role.id}"]`)
+    .evaluate((el) => (el as HTMLOptionElement).label);
+  expect(roleOptionLabel).toMatch(
+    new RegExp(`^${role.identifier} – Editorial team Draft review Publish schedule .*…$`),
+  );
+  expect(roleOptionLabel).not.toMatch(/[\r\n]/);
+
+  await rolesSelect.selectOption(String(role.id));
+  const roleHint = await measureMultiline("#rolesSelect-description bdi");
+  expect(roleHint.innerText).toBe(roleDesc);
+  expect(roleHint.whiteSpace).toBe("pre-line");
+  expect(roleHint.parentWhiteSpace).not.toBe("pre-line");
+  expect(roleHint.distinctLines).toBe(4);
+  await expect(page.locator("#rolesSelect-description details")).toHaveCount(0);
+
+  await rolesSelect.selectOption("");
+  await expect(page.locator("#rolesSelect-description")).toHaveText("");
+
+  // Role Details visibility checkbox hint shows client's full multiline description without disclosure.
+  await page.goto(roleUrl(role.id, "details"));
+  await page.locator("#visibilitySelectedClients").check();
+  await expect(page.locator("#visibleClientsSection")).toBeVisible();
+  const visibilityHint = await measureMultiline(`#visible-client-${client.id}-hint bdi`);
+  expect(visibilityHint.innerText).toBe(clientDesc);
+  expect(visibilityHint.whiteSpace).toBe("pre-line");
+  expect(visibilityHint.parentWhiteSpace).not.toBe("pre-line");
+  expect(visibilityHint.distinctLines).toBe(4);
+  await expect(page.locator(`#visible-client-${client.id}-hint details`)).toHaveCount(0);
+
+  // Role Delete facts show role's full multiline description.
+  await page.goto(roleUrl(role.id, "delete"));
+  const deleteFact = await measureMultiline("dl.detail-list dd bdi.whitespace-pre-line");
+  expect(deleteFact.innerText).toBe(roleDesc);
+  expect(deleteFact.whiteSpace).toBe("pre-line");
+  expect(deleteFact.parentWhiteSpace).not.toBe("pre-line");
+  expect(deleteFact.distinctLines).toBe(4);
+
+  // Role Permissions confirmation shows new-admin client's full multiline description without disclosure.
+  await page.goto(`${env.adminUrl}/admin/roles/${role.id}/clients/add`);
+  await page.waitForLoadState();
+  await page.locator("#search").fill(client.identifier);
+  await page.locator("#search").press("Enter");
+  await rowWithCell(page, client.identifier)
+    .getByRole("button", { name: `Give role ${client.identifier}`, exact: true })
+    .click();
+  await expect(rowWithCell(page, client.identifier).getByText("Holds role", { exact: true })).toBeVisible();
+
+  await page.goto(roleUrl(role.id, "permissions"));
+  await addPermissionRow(page, "authserver", "admin-read");
+  await page.locator("#btnSave").click();
+  await expect(page).toHaveURL(new RegExp(`^${env.adminUrl}/admin/roles/${role.id}/permissions/confirm\\?draft=`));
+  const confirmRow = rowWithCell(page, client.identifier);
+  await expect(confirmRow.locator("details")).toHaveCount(0);
+  const confirmDesc = await confirmRow.locator(".cell-secondary bdi").evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const tops = Array.from(range.getClientRects())
+      .filter((r) => r.width > 0 && r.height > 0)
+      .map((r) => Math.round(r.top));
+    return {
+      innerText: (el as HTMLElement).innerText,
+      whiteSpace: getComputedStyle(el).whiteSpace,
+      parentWhiteSpace: getComputedStyle(el.parentElement!).whiteSpace,
+      distinctLines: new Set(tops).size,
+    };
+  });
+  expect(confirmDesc.innerText).toBe(clientDesc);
+  expect(confirmDesc.whiteSpace).toBe("pre-line");
+  expect(confirmDesc.parentWhiteSpace).not.toBe("pre-line");
+  expect(confirmDesc.distinctLines).toBe(4);
+});

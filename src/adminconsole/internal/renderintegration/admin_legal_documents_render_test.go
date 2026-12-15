@@ -367,7 +367,7 @@ func TestRender_AdminLegalDocumentApps(t *testing.T) {
 			"noApps": doc.AppliesTo != "all_apps" && len(doc.ClientIDs) == 0,
 		}
 	}
-	shop := map[string]any{"id": int64(4), "identifier": "shop", "description": "A loja", "selected": true}
+	shop := map[string]any{"id": int64(4), "identifier": "shop", "description": "A loja\n\nWeb & <app>\r\nPagamentos\rEntrega", "selected": true}
 	blog := map[string]any{"id": int64(6), "identifier": "blog", "description": "", "selected": false}
 	portal := map[string]any{"id": int64(9), "identifier": "portal", "description": "Portal interno", "selected": false}
 	mobile := map[string]any{"id": int64(12), "identifier": "mobile-app", "description": "", "selected": true}
@@ -394,9 +394,10 @@ func TestRender_AdminLegalDocumentApps(t *testing.T) {
 			describedBy: []checkRowDescription{{
 				id:    "app-4-hint",
 				class: "field-hint",
-				text:  "A loja",
+				text:  "A loja Web & <app> Pagamentos Entrega",
 			}},
 		})
+		assertHintMultilineDescriptionBDI(t, out, "app-4-hint", "A loja\n\nWeb & <app>\nPagamentos\nEntrega")
 		assertCheckRow(t, out, checkRowWant{
 			inputID:   "app-6",
 			name:      "clientId",
@@ -429,10 +430,9 @@ func TestRender_AdminLegalDocumentApps(t *testing.T) {
 		})
 		assert.NotContains(t, out, `id="app-12-hint"`)
 		assert.Contains(t, out, `<bdi dir="ltr">shop</bdi>`)
-		assert.Contains(t, out, `<bdi>A loja</bdi>`)
 		assert.Contains(t, out, `<bdi dir="ltr">blog</bdi>`)
 		assert.Contains(t, out, `<bdi dir="ltr">portal</bdi>`)
-		assert.Contains(t, out, `<bdi>Portal interno</bdi>`)
+		assertHintMultilineDescriptionBDI(t, out, "app-9-hint", "Portal interno")
 		assert.Contains(t, out, `<bdi dir="ltr">mobile-app</bdi>`)
 		assert.Contains(t, out, `id="btnSaveApps"`)
 		assert.NotContains(t, out, `id="noAppsNotice"`)

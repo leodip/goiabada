@@ -401,28 +401,34 @@ snap(document.querySelector("[data-results-rows]"));`}}
 		firstCells(t, rows[2]))
 }
 
-// The three scripts that show a chosen entry's description under its field isolate it in a <bdi>,
-// as the templates show a description, so an English one keeps its closing parenthesis in a
-// right-to-left page (#936 decision 4); none is shown for no choice. The permission field's options,
-// which the permissions tab's script builds from its identifier and description, are isolated as
+// The five scripts that show a chosen entry's description under its field isolate it in a bare
+// <bdi class="whitespace-pre-line"> via isolatedMultilineText, normalizing CRLF and lone CR to LF
+// so line breaks show in both LTR and RTL pages (#936 decision 4, #1202 decision 8); none is shown
+// for no choice. The permission field's options, which permission-list.js builds from its
+// identifier and description, convert line breaks to spaces before shortening and are isolated as
 // the template's resource options are, whole, by T's rule: right to left only.
 func TestPageScripts_TheDescriptionsAndOptionsTheyShowAreIsolated(t *testing.T) {
 	permissions := []map[string]any{{"Permissions": []map[string]any{
-		{"id": 9, "permissionIdentifier": "read-orders", "description": "قراءة الطلبات"},
+		{"id": 9, "permissionIdentifier": "read-orders", "description": "قراءة\r\nالطلبات\rاليومية"},
 		{"id": 10, "permissionIdentifier": "write-orders", "description": ""},
 	}}}
 	grantSteps := `const f = document.getElementById("permissionListForm");
+const resource = f.querySelector("[data-resource-select]");
+resource.id = "resourcesSelect";
+const resourceHint = document.createElement("p");
+resourceHint.dataset.choiceDescriptionFor = "resourcesSelect";
+f.appendChild(resourceHint);
 const permission = f.querySelector("[data-permission-select]");
 permission.id = "permissionsSelect";
 const hint = document.createElement("p");
 hint.dataset.choiceDescriptionFor = "permissionsSelect";
 f.appendChild(hint);
-const resource = f.querySelector("[data-resource-select]");
 resource.value = "3";
-resource.selectedOptions = [{ value: "3", dataset: { resourceIdentifier: "orders-api" } }];
+resource.selectedOptions = [{ value: "3", dataset: { resourceIdentifier: "orders-api", description: "Orders\r\nBilling\rShipping" } }];
 resource.fire("change");
+snap(resourceHint);
 snap(permission);
-permission.selectedOptions = [{ value: "9", dataset: { description: "Read orders (v2)" } }];
+permission.selectedOptions = [{ value: "9", dataset: { description: "Read orders\r\n(v2)\rLine 3" } }];
 permission.fire("change");
 snap(hint);
 permission.selectedOptions = [{ value: "", dataset: {} }];
@@ -435,7 +441,7 @@ snap(hint);`
 			forms: map[string]map[string]string{"permissionListForm": {"choosePermission": "Choose a permission"}}},
 		{Name: "user-groups.js", Dir: "rtl", Steps: `const f = document.getElementById("groupListForm");
 const select = f.querySelector("[data-group-select]");
-select.selectedOptions = [{ value: "7", dataset: { description: "Site admins (v2)" } }];
+select.selectedOptions = [{ value: "7", dataset: { description: "Site admins\r\n(v2)\rOn-call" } }];
 select.fire("change");
 snap(f.querySelector("[data-group-description]"));
 select.selectedOptions = [{ value: "", dataset: {} }];
@@ -444,13 +450,13 @@ snap(f.querySelector("[data-group-description]"));`},
 		{Name: "client-groups.js", Dir: "rtl",
 			forms: map[string]map[string]string{"clientGroupListForm": {"holdingsUrl": "/admin/clients/7/groups/{groupId}/holdings", "noneShort": "None"}},
 			Answers: []map[string]any{{
-				"id": 7, "groupIdentifier": "ops-team", "description": "Operations (v2)",
+				"id": 7, "groupIdentifier": "ops-team", "description": "Operations\r\n(v2)\rShift B",
 				"permissions": []string{}, "roles": []map[string]any{}, "canChangeMembership": true,
 			}},
 			Steps: `const f = document.getElementById("clientGroupListForm");
 const select = f.querySelector("[data-group-select]");
 select.value = "7";
-select.selectedOptions = [{ value: "7", dataset: { description: "Operations (v2)" } }];
+select.selectedOptions = [{ value: "7", dataset: { description: "Stale\nText" } }];
 select.fire("change");
 snap(f.querySelector("[data-group-description]"));
 select.value = "";
@@ -459,7 +465,7 @@ select.fire("change");
 snap(f.querySelector("[data-group-description]"));`},
 		{Name: "holder-roles.js", Dir: "rtl", Steps: `const f = document.getElementById("roleListForm");
 const select = f.querySelector("[data-role-select]");
-select.selectedOptions = [{ value: "9", dataset: { description: "Manage orders (v2)" } }];
+select.selectedOptions = [{ value: "9", dataset: { description: "Manage orders\r\n(v2)\rAudit" } }];
 select.fire("change");
 snap(f.querySelector("[data-role-description]"));
 select.selectedOptions = [{ value: "", dataset: {} }];
@@ -467,7 +473,7 @@ select.fire("change");
 snap(f.querySelector("[data-role-description]"));`},
 		{Name: "introspection-resources.js", Dir: "rtl", Steps: `const f = document.getElementById("introspectionListForm");
 const select = f.querySelector("[data-resource-select]");
-select.selectedOptions = [{ value: "3", dataset: { description: "واجهة الطلبات" } }];
+select.selectedOptions = [{ value: "3", dataset: { description: "واجهة الطلبات\r\nالفوترة\rالشحن" } }];
 select.fire("change");
 snap(f.querySelector("[data-resource-description]"));
 select.selectedOptions = [{ value: "", dataset: {} }];
@@ -481,12 +487,12 @@ snap(f.querySelector("[data-resource-description]"));`},
 		return []string{"<option>Choose a permission</option>", "<option>" + first + "</option>", "<option>" + second + "</option>"}
 	}
 	for i, want := range [][][]string{
-		{options("\u2068read-orders – قراءة الطلبات\u2069", "\u2066write-orders\u2069"), {`<bdi class="whitespace-pre-line">Read orders (v2)</bdi>`}, {}},
-		{options("read-orders – قراءة الطلبات", "write-orders"), {`<bdi class="whitespace-pre-line">Read orders (v2)</bdi>`}, {}},
-		{{"<bdi>Site admins (v2)</bdi>"}, {}},
-		{{"<bdi>Operations (v2)</bdi>"}, {}},
-		{{"<bdi>Manage orders (v2)</bdi>"}, {}},
-		{{"<bdi>واجهة الطلبات</bdi>"}, {}},
+		{{`<bdi class="whitespace-pre-line">Orders` + "\n" + `Billing` + "\n" + `Shipping</bdi>`}, options("\u2068read-orders – قراءة الطلبات اليومية\u2069", "\u2066write-orders\u2069"), {`<bdi class="whitespace-pre-line">Read orders` + "\n" + `(v2)` + "\n" + `Line 3</bdi>`}, {}},
+		{{`<bdi class="whitespace-pre-line">Orders` + "\n" + `Billing` + "\n" + `Shipping</bdi>`}, options("read-orders – قراءة الطلبات اليومية", "write-orders"), {`<bdi class="whitespace-pre-line">Read orders` + "\n" + `(v2)` + "\n" + `Line 3</bdi>`}, {}},
+		{{`<bdi class="whitespace-pre-line">Site admins` + "\n" + `(v2)` + "\n" + `On-call</bdi>`}, {}},
+		{{`<bdi class="whitespace-pre-line">Operations` + "\n" + `(v2)` + "\n" + `Shift B</bdi>`}, {}},
+		{{`<bdi class="whitespace-pre-line">Manage orders` + "\n" + `(v2)` + "\n" + `Audit</bdi>`}, {}},
+		{{`<bdi class="whitespace-pre-line">واجهة الطلبات` + "\n" + `الفوترة` + "\n" + `الشحن</bdi>`}, {}},
 	} {
 		assert.Equal(t, want, snaps[i], "%s, %s", cases[i].Name, map[bool]string{true: "right to left", false: "left to right"}[cases[i].Dir == "rtl"])
 	}
