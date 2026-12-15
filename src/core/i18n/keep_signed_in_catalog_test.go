@@ -28,7 +28,8 @@ func TestCatalog_KeepMeSignedInIsTranslatedEverywhere(t *testing.T) {
 		"adminconsole.admin_settings.sessions.group_keep_who_conditional":    "Under Let each user choose, these limits apply immediately when a user chooses to stay signed in on this browser, even while the browser stays open. Under Always or Never, these limits are inactive. The values still save. Each limit must be at least as long as the corresponding regular limit.",
 		"adminconsole.admin_settings.sessions.group_keep_who_ask":            "These limits apply immediately when a user chooses to stay signed in on this browser, even while the browser stays open. Each limit must be at least as long as the corresponding regular limit.",
 		"adminconsole.admin_settings.sessions.group_keep_who_always":         "Inactive under Always: everyone uses the regular limits. These values still save and must be at least the regular limits.",
-		"adminconsole.admin_settings.sessions.equal_limits_active":           "Both groups have the same time limits. Choosing Yes changes only whether the sign-in survives closing the browser; both time limits still apply.",
+		"adminconsole.admin_settings.sessions.equal_limits_conditional":      "Under Let each user choose, if both groups have the same time limits, choosing to stay signed in on this browser only affects whether the sign-in survives closing the browser. Both time limits still apply.",
+		"adminconsole.admin_settings.sessions.equal_limits_active":           "Both groups have the same time limits. Choosing to stay signed in on this browser only affects whether the sign-in survives closing the browser. Both time limits still apply.",
 	}
 	removed := []string{
 		"auth.pwd.keep_signed_in",

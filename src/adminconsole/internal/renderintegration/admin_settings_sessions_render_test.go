@@ -92,6 +92,8 @@ func TestRender_AdminSettingsSessionsOffersTheThreeKeepSignedInModes(t *testing.
 			assert.Contains(t, text, `<p class="field-hint" id="keepSignedInSessionsWho" aria-live="polite">Under Let each user choose, these limits apply immediately when a user chooses to stay signed in on this browser, even while the browser stays open. Under Always or Never, these limits are inactive. The values still save. Each limit must be at least as long as the corresponding regular limit.</p>`)
 			assert.Contains(t, text, `data-keep-who-conditional="Under Let each user choose, these limits apply immediately when a user chooses to stay signed in on this browser, even while the browser stays open. Under Always or Never, these limits are inactive. The values still save. Each limit must be at least as long as the corresponding regular limit."`)
 			assert.Contains(t, text, `data-keep-who-ask="These limits apply immediately when a user chooses to stay signed in on this browser, even while the browser stays open. Each limit must be at least as long as the corresponding regular limit."`)
+			assert.Contains(t, text, `<p class="field-hint" id="sessionEqualLimitsNote" aria-live="polite">Under Let each user choose, if both groups have the same time limits, choosing to stay signed in on this browser only affects whether the sign-in survives closing the browser. Both time limits still apply.</p>`)
+			assert.Contains(t, text, `data-equal-limits-active="Both groups have the same time limits. Choosing to stay signed in on this browser only affects whether the sign-in survives closing the browser. Both time limits still apply."`)
 		})
 	}
 }
@@ -405,7 +407,7 @@ func TestRender_AdminSettingsSessionsReadOnlyMatchesEditor(t *testing.T) {
 				}
 				if tc.wantEqualNote {
 					assert.Contains(t, out, `id="sessionEqualLimitsNote"`)
-					assert.Contains(t, text, "Both groups have the same time limits. Choosing Yes changes only whether the sign-in survives closing the browser; both time limits still apply.")
+					assert.Contains(t, text, "Both groups have the same time limits. Choosing to stay signed in on this browser only affects whether the sign-in survives closing the browser. Both time limits still apply.")
 				} else {
 					assert.NotContains(t, out, `id="sessionEqualLimitsNote"`)
 				}
