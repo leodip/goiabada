@@ -16,10 +16,13 @@ import (
 func TestFrench_DurationHintsAndVerificationWait(t *testing.T) {
 	ctx := i18n.WithLocale(context.Background(), true, "fr-CA")
 	messages, err := json.Marshal(map[string]string{
-		"durationInvalid": i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_invalid"),
-		"durationTooLong": i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_too_long"),
-		"durationZero":    i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_zero"),
-		"durationGlobal":  "5400",
+		"durationInvalid":  i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_invalid"),
+		"durationTooShort": i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_too_short"),
+		"durationTooLong":  i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_too_long"),
+		"durationZero":     i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_zero"),
+		"durationGlobal":   "5400",
+		"durationMin":      "0",
+		"durationMax":      "160000000",
 	})
 	require.NoError(t, err)
 	cases := []durationCase{
@@ -31,7 +34,7 @@ func TestFrench_DurationHintsAndVerificationWait(t *testing.T) {
 		formatIn("fr", "90061", waitUnits, "25\u00a0heures, 1 minute et 1\u00a0seconde"),
 		formatIn("fr", "59.6", waitUnits, "1 minute"),
 		describeIn("fr", `"0"`, string(messages), "Utilise le paramètre global (1\u00a0heure et 30 minutes)"),
-		describeIn("fr", `"x"`, string(messages), "Saisissez un nombre entier de secondes."),
+		describeIn("fr", `"x"`, string(messages), "Saisissez un nombre entier de secondes avec les chiffres de 0 à 9."),
 		describeIn("fr", `"160000001"`, string(messages), "Cette durée est trop longue. Saisissez une durée plus courte."),
 	}
 	cases = withStrings(cases, scriptStringsIn(ctx))

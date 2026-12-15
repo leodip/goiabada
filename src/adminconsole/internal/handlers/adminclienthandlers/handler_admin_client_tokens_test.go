@@ -422,9 +422,10 @@ func TestHandleTokensPost_ARefusedTokenSettingsSaveWritesNoRequirement(t *testin
 		wantWrites int
 	}{
 		{"a duration the console refuses", url.Values{"tokenExpirationInSeconds": {"five"}}, nil, 0},
-		{"a duration the auth server refuses", url.Values{"tokenExpirationInSeconds": {"-5"}},
-			&apiclient.APIError{Code: "handler.client_tokens.token_expiration_out_of_range",
-				Message: "Token lifetime must be between 0 and 160000000 seconds.", StatusCode: http.StatusBadRequest}, 1},
+		{"a negative duration the console refuses", url.Values{"tokenExpirationInSeconds": {"-5"}}, nil, 0},
+		{"a duration the auth server refuses", url.Values{"refreshTokenOfflineIdleTimeoutInSeconds": {"90000"}, "refreshTokenOfflineMaxLifetimeInSeconds": {"86400"}},
+			&apiclient.APIError{Code: "handler.client_tokens.offline_idle_timeout_above_max_lifetime",
+				Message: "The offline idle timeout can't be longer than the offline maximum lifetime.", StatusCode: http.StatusBadRequest}, 1},
 	}
 
 	for _, tc := range testCases {
@@ -511,5 +512,99 @@ func TestHandleTokensPost_MapsRefusalCodesToTheirDurationField(t *testing.T) {
 			assert.Equal(t, tc.message, httpHelper.bind["error"])
 			assert.Equal(t, tc.wantField, httpHelper.bind["errorField"])
 		})
+	}
+}
+
+// All three client token override fields follow decision 7's whole-number and inheritance rules:
+// all spellings of zero (0, +0, -0, 000) inherit as 0, optional leading '+' and leading zeros
+// succeed, while negative values, blank, decimals, non-ASCII digits, malformed signs, above-max
+// and overflowing values are refused at their field without calling the Admin API (#1204 decision 7).
+func TestHandleTokensPost_EnforcesWholeNumberAndInheritanceRulesOnAllDurationFields(t *testing.T) {
+	t.Run("accepts all spellings of zero, leading plus, leading zeros and surrounding whitespace", func(t *testing.T) {
+		for _, tc := range []struct {
+			name     string
+			exp      string
+			idle     string
+			maxLife  string
+			wantExp  int
+			wantIdle int
+			wantMax  int
+		}{
+			{"zero spellings inherit as 0", "0", "+0", "-0", 0, 0, 0},
+			{"leading-zero spellings inherit as 0", " 000 ", "+000", " -000 ", 0, 0, 0},
+			{"leading plus, leading zeros and max boundary", " +90 ", "007", "+160000000", 90, 7, 160000000},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				apiClient := &stubClientTokensAPIClient{client: &api.ClientResponse{ID: 7, ClientIdentifier: "spa"}}
+				httpHelper := &stubHTTPHelper{}
+
+				rec := postTokens(t, apiClient, httpHelper, validTokensForm(url.Values{
+					"tokenExpirationInSeconds":                {tc.exp},
+					"refreshTokenOfflineIdleTimeoutInSeconds": {tc.idle},
+					"refreshTokenOfflineMaxLifetimeInSeconds": {tc.maxLife},
+				}), "")
+
+				require.NoError(t, httpHelper.err)
+				assert.Equal(t, http.StatusFound, rec.Code)
+				require.Equal(t, 1, apiClient.tokensWrites)
+				require.NotNil(t, apiClient.sentTokens)
+				assert.Equal(t, tc.wantExp, apiClient.sentTokens.TokenExpirationInSeconds)
+				assert.Equal(t, tc.wantIdle, apiClient.sentTokens.RefreshTokenOfflineIdleTimeoutInSeconds)
+				assert.Equal(t, tc.wantMax, apiClient.sentTokens.RefreshTokenOfflineMaxLifetimeInSeconds)
+			})
+		}
+	})
+
+	fields := []struct {
+		field      string
+		malformed  string
+		outOfRange string
+	}{
+		{
+			field:      "tokenExpirationInSeconds",
+			malformed:  "Enter the token lifetime as a whole number of seconds using digits 0 to 9.",
+			outOfRange: "Token lifetime must be between 0 and 160000000 seconds.",
+		},
+		{
+			field:      "refreshTokenOfflineIdleTimeoutInSeconds",
+			malformed:  "Enter the offline idle timeout as a whole number of seconds using digits 0 to 9.",
+			outOfRange: "Offline idle timeout must be between 0 and 160000000 seconds.",
+		},
+		{
+			field:      "refreshTokenOfflineMaxLifetimeInSeconds",
+			malformed:  "Enter the offline maximum lifetime as a whole number of seconds using digits 0 to 9.",
+			outOfRange: "Offline maximum lifetime must be between 0 and 160000000 seconds.",
+		},
+	}
+
+	for _, f := range fields {
+		for _, tc := range []struct {
+			name    string
+			entered string
+			want    string
+		}{
+			{"blank", "", f.malformed},
+			{"negative", "-1", f.outOfRange},
+			{"negative overflow", "-999999999999999999999", f.outOfRange},
+			{"decimal", "1.5", f.malformed},
+			{"comma decimal", "1,5", f.malformed},
+			{"non-ASCII digits", "٣٠", f.malformed},
+			{"malformed sign", "+-1", f.malformed},
+			{"above max", "160000001", f.outOfRange},
+			{"overflow", "999999999999999999999", f.outOfRange},
+		} {
+			t.Run(f.field+"/"+tc.name, func(t *testing.T) {
+				apiClient := &stubClientTokensAPIClient{client: &api.ClientResponse{ID: 7, ClientIdentifier: "spa"}}
+				httpHelper := &stubHTTPHelper{}
+
+				postTokens(t, apiClient, httpHelper, validTokensForm(url.Values{f.field: {tc.entered}}), "")
+
+				require.NoError(t, httpHelper.err)
+				assert.Zero(t, apiClient.tokensWrites, "nothing is sent to the API")
+				require.NotNil(t, httpHelper.bind)
+				assert.Equal(t, tc.want, httpHelper.bind["error"])
+				assert.Equal(t, f.field, httpHelper.bind["errorField"])
+			})
+		}
 	}
 }

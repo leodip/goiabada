@@ -21,10 +21,13 @@ import (
 func TestSimplifiedChinese_DurationHintsTokenHintAndVerificationWait(t *testing.T) {
 	ctx := i18n.WithLocale(context.Background(), true, "zh-CN")
 	messages, err := json.Marshal(map[string]string{
-		"durationInvalid": i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_invalid"),
-		"durationTooLong": i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_too_long"),
-		"durationZero":    i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_zero"),
-		"durationGlobal":  "5400",
+		"durationInvalid":  i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_invalid"),
+		"durationTooShort": i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_too_short"),
+		"durationTooLong":  i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_too_long"),
+		"durationZero":     i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_zero"),
+		"durationGlobal":   "5400",
+		"durationMin":      "0",
+		"durationMax":      "160000000",
 	})
 	require.NoError(t, err)
 	cases := []durationCase{
@@ -39,7 +42,7 @@ func TestSimplifiedChinese_DurationHintsTokenHintAndVerificationWait(t *testing.
 		formatIn("zh-Hans", "59.6", waitUnits, "1分钟"),
 		formatIn("zh-Hans", "660", waitUnits, "11分钟"),
 		describeIn("zh-Hans", `"0"`, string(messages), "使用全局设置（1小时30分钟）"),
-		describeIn("zh-Hans", `"x"`, string(messages), "请输入整数秒数。"),
+		describeIn("zh-Hans", `"x"`, string(messages), "请使用数字 0 到 9 输入整数秒数。"),
 		describeIn("zh-Hans", `"160000001"`, string(messages), "时长过长。请输入更短的时长。"),
 		describeIn("zh-Hans", `"3600"`, string(messages), "1小时"),
 	}

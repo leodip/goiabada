@@ -165,6 +165,7 @@ func TestRender_AdminClientTokens_TheFirstDrawShowsTheStoredClient(t *testing.T)
 	assert.Contains(t, out, `data-duration-for="tokenExpirationInSeconds" data-duration-global="3600" data-duration-min="0" data-duration-max="160000000"`)
 	assert.Contains(t, out, `data-duration-for="refreshTokenOfflineIdleTimeoutInSeconds" data-duration-global="86400" data-duration-min="0" data-duration-max="160000000"`)
 	assert.Contains(t, out, `data-duration-for="refreshTokenOfflineMaxLifetimeInSeconds" data-duration-global="2592000" data-duration-min="0" data-duration-max="160000000"`)
+	assert.Contains(t, out, `data-duration-too-short="Informe 0 ou mais segundos."`)
 	assert.Contains(t, out, `data-duration-zero="Usa a configuração global">`)
 }
 
@@ -173,7 +174,7 @@ func TestRender_AdminClientTokens_TheFirstDrawShowsTheStoredClient(t *testing.T)
 // used to be drawn from the stored client and a duration that was not a number replaced by the
 // stored one, so the page showed values nobody had submitted beside the refusal (#562).
 func TestRender_AdminClientTokens_ARefusedSaveKeepsWhatWasSubmitted(t *testing.T) {
-	const apiRefusal = "Token lifetime must be between 0 and 160000000 seconds."
+	const localRangeRefusal = "A duração do token precisa estar entre 0 e 160000000 segundos."
 	const globalMaxRefusal = "O tempo ocioso offline não pode ser maior que a duração máxima offline global de 2592000 segundos, usada por este cliente."
 	testCases := []struct {
 		name        string
@@ -188,17 +189,17 @@ func TestRender_AdminClientTokens_ARefusedSaveKeepsWhatWasSubmitted(t *testing.T
 		wantSaved   bool
 	}{
 		{name: "an expiration that is not a number", expiration: "5 minutes", idle: "7200", maxLife: "90000",
-			message: "Informe a duração do token como um número inteiro de segundos.", field: "tokenExpirationInSeconds",
+			message: "Informe a duração do token como um número inteiro de segundos usando os dígitos de 0 a 9.", field: "tokenExpirationInSeconds",
 			describedBy: "tokenExpirationInSeconds-error tokenExpirationDescription tokenExpirationHint", nextID: "tokenExpirationDescription"},
 		{name: "an idle timeout that is not a number", expiration: "600", idle: "two hours", maxLife: "90000",
-			message: "Informe o tempo ocioso offline como um número inteiro de segundos.", field: "refreshTokenOfflineIdleTimeoutInSeconds",
+			message: "Informe o tempo ocioso offline como um número inteiro de segundos usando os dígitos de 0 a 9.", field: "refreshTokenOfflineIdleTimeoutInSeconds",
 			describedBy: "refreshTokenOfflineIdleTimeoutInSeconds-error refreshTokenOfflineIdleTimeoutDescription refreshTokenOfflineIdleTimeoutHint", nextID: "refreshTokenOfflineIdleTimeoutDescription"},
 		{name: "a max lifetime that is not a number", expiration: "600", idle: "7200", maxLife: "a day",
-			message: "Informe a duração máxima offline como um número inteiro de segundos.", field: "refreshTokenOfflineMaxLifetimeInSeconds",
+			message: "Informe a duração máxima offline como um número inteiro de segundos usando os dígitos de 0 a 9.", field: "refreshTokenOfflineMaxLifetimeInSeconds",
 			describedBy: "refreshTokenOfflineMaxLifetimeInSeconds-error refreshTokenOfflineMaxLifetimeDescription refreshTokenOfflineMaxLifetimeHint", nextID: "refreshTokenOfflineMaxLifetimeDescription"},
-		{name: "numbers the auth server refuses", expiration: "160000001", idle: "7200", maxLife: "90000",
-			code: "handler.client_tokens.token_expiration_out_of_range", message: apiRefusal, field: "tokenExpirationInSeconds",
-			describedBy: "tokenExpirationInSeconds-error tokenExpirationDescription tokenExpirationHint", nextID: "tokenExpirationDescription", wantSaved: true},
+		{name: "an expiration above the shared maximum refused by the console", expiration: "160000001", idle: "7200", maxLife: "90000",
+			message: localRangeRefusal, field: "tokenExpirationInSeconds",
+			describedBy: "tokenExpirationInSeconds-error tokenExpirationDescription tokenExpirationHint", nextID: "tokenExpirationDescription"},
 		{name: "an idle timeout above the inherited global maximum lifetime", expiration: "600", idle: "2592001", maxLife: "0",
 			code: "handler.client_tokens.offline_idle_timeout_above_global_max_lifetime", message: globalMaxRefusal, field: "refreshTokenOfflineIdleTimeoutInSeconds",
 			describedBy: "refreshTokenOfflineIdleTimeoutInSeconds-error refreshTokenOfflineIdleTimeoutDescription refreshTokenOfflineIdleTimeoutHint", nextID: "refreshTokenOfflineIdleTimeoutDescription", wantSaved: true},

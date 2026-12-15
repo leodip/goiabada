@@ -16,10 +16,13 @@ import (
 func TestIndonesian_DurationHintsAndVerificationWait(t *testing.T) {
 	ctx := i18n.WithLocale(context.Background(), true, "id-ID")
 	messages, err := json.Marshal(map[string]string{
-		"durationInvalid": i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_invalid"),
-		"durationTooLong": i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_too_long"),
-		"durationZero":    i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_zero"),
-		"durationGlobal":  "5400",
+		"durationInvalid":  i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_invalid"),
+		"durationTooShort": i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_too_short"),
+		"durationTooLong":  i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_too_long"),
+		"durationZero":     i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_zero"),
+		"durationGlobal":   "5400",
+		"durationMin":      "0",
+		"durationMax":      "160000000",
 	})
 	require.NoError(t, err)
 	cases := []durationCase{
@@ -31,7 +34,7 @@ func TestIndonesian_DurationHintsAndVerificationWait(t *testing.T) {
 		formatIn("id", "90061", waitUnits, "25 jam, 1 menit, 1 detik"),
 		formatIn("id", "59.6", waitUnits, "1 menit"),
 		describeIn("id", `"0"`, string(messages), "Menggunakan pengaturan global (1 jam, 30 menit)"),
-		describeIn("id", `"x"`, string(messages), "Masukkan bilangan bulat dalam detik."),
+		describeIn("id", `"x"`, string(messages), "Masukkan bilangan bulat dalam detik menggunakan angka 0 sampai 9."),
 		describeIn("id", `"160000001"`, string(messages), "Itu terlalu lama. Masukkan durasi yang lebih pendek."),
 	}
 	cases = withStrings(cases, scriptStringsIn(ctx))

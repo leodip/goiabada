@@ -170,8 +170,8 @@ func TestAdminClientPages_RefuseInThePagesLanguage(t *testing.T) {
 			},
 			target:     "/admin/clients/3/tokens",
 			form:       tokensWith("tokenExpirationInSeconds", "soon"),
-			english:    "Enter the token lifetime as a whole number of seconds.",
-			portuguese: "Informe a duração do token como um número inteiro de segundos.",
+			english:    "Enter the token lifetime as a whole number of seconds using digits 0 to 9.",
+			portuguese: "Informe a duração do token como um número inteiro de segundos usando os dígitos de 0 a 9.",
 		},
 		{
 			name:     "an offline idle timeout that is not a number",
@@ -181,8 +181,8 @@ func TestAdminClientPages_RefuseInThePagesLanguage(t *testing.T) {
 			},
 			target:     "/admin/clients/3/tokens",
 			form:       tokensWith("refreshTokenOfflineIdleTimeoutInSeconds", "soon"),
-			english:    "Enter the offline idle timeout as a whole number of seconds.",
-			portuguese: "Informe o tempo ocioso offline como um número inteiro de segundos.",
+			english:    "Enter the offline idle timeout as a whole number of seconds using digits 0 to 9.",
+			portuguese: "Informe o tempo ocioso offline como um número inteiro de segundos usando os dígitos de 0 a 9.",
 		},
 		{
 			name:     "an offline max lifetime that is not a number",
@@ -192,8 +192,8 @@ func TestAdminClientPages_RefuseInThePagesLanguage(t *testing.T) {
 			},
 			target:     "/admin/clients/3/tokens",
 			form:       tokensWith("refreshTokenOfflineMaxLifetimeInSeconds", "soon"),
-			english:    "Enter the offline maximum lifetime as a whole number of seconds.",
-			portuguese: "Informe a duração máxima offline como um número inteiro de segundos.",
+			english:    "Enter the offline maximum lifetime as a whole number of seconds using digits 0 to 9.",
+			portuguese: "Informe a duração máxima offline como um número inteiro de segundos usando os dígitos de 0 a 9.",
 		},
 	}
 

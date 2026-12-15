@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/leodip/goiabada/adminconsole/internal/duration"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
@@ -212,21 +213,43 @@ func HandleTokensPost(
 			}
 		}
 
-		tokenExpirationInSeconds, err := strconv.Atoi(settingsInfo.TokenExpirationInSeconds)
-		if err != nil {
-			renderError(i18n.T(r.Context(), "adminconsole.refusal.client_tokens.token_expiration_invalid"), "tokenExpirationInSeconds")
+		// Validate each client override against decision 7's whole-number rules and shared bounds
+		// (0 inherits the global setting, including +0 and -0; negative, malformed, above-max and
+		// overflowing values are refused here without calling the Admin API; #1204 decision 7).
+		bounds := api.AllDurationBounds().ClientTokens
+		parseDuration := func(raw string, fieldBounds api.DurationBounds, malformedKey, outOfRangeCode string) (int, string, bool) {
+			res := duration.ParseWholeSeconds(raw, fieldBounds)
+			switch res.Status {
+			case duration.ParseOK:
+				return res.Seconds, "", true
+			case duration.ParseBelowMin, duration.ParseAboveMax:
+				return 0, i18n.NewLocalizedError(outOfRangeCode, map[string]any{"max": fieldBounds.MaxSeconds}).Localize(r.Context()), false
+			default:
+				return 0, i18n.T(r.Context(), malformedKey), false
+			}
+		}
+
+		tokenExpirationInSeconds, msg, ok := parseDuration(settingsInfo.TokenExpirationInSeconds, bounds.TokenExpirationInSeconds,
+			"adminconsole.refusal.client_tokens.token_expiration_invalid",
+			i18n.ErrCodeClientTokensTokenExpirationOutOfRange)
+		if !ok {
+			renderError(msg, "tokenExpirationInSeconds")
 			return
 		}
 
-		refreshTokenOfflineIdleTimeoutInSeconds, err := strconv.Atoi(settingsInfo.RefreshTokenOfflineIdleTimeoutInSeconds)
-		if err != nil {
-			renderError(i18n.T(r.Context(), "adminconsole.refusal.client_tokens.offline_idle_timeout_invalid"), "refreshTokenOfflineIdleTimeoutInSeconds")
+		refreshTokenOfflineIdleTimeoutInSeconds, msg, ok := parseDuration(settingsInfo.RefreshTokenOfflineIdleTimeoutInSeconds, bounds.RefreshTokenOfflineIdleTimeoutInSeconds,
+			"adminconsole.refusal.client_tokens.offline_idle_timeout_invalid",
+			i18n.ErrCodeClientTokensOfflineIdleTimeoutOutOfRange)
+		if !ok {
+			renderError(msg, "refreshTokenOfflineIdleTimeoutInSeconds")
 			return
 		}
 
-		refreshTokenOfflineMaxLifetimeInSeconds, err := strconv.Atoi(settingsInfo.RefreshTokenOfflineMaxLifetimeInSeconds)
-		if err != nil {
-			renderError(i18n.T(r.Context(), "adminconsole.refusal.client_tokens.offline_max_lifetime_invalid"), "refreshTokenOfflineMaxLifetimeInSeconds")
+		refreshTokenOfflineMaxLifetimeInSeconds, msg, ok := parseDuration(settingsInfo.RefreshTokenOfflineMaxLifetimeInSeconds, bounds.RefreshTokenOfflineMaxLifetimeInSeconds,
+			"adminconsole.refusal.client_tokens.offline_max_lifetime_invalid",
+			i18n.ErrCodeClientTokensOfflineMaxLifetimeOutOfRange)
+		if !ok {
+			renderError(msg, "refreshTokenOfflineMaxLifetimeInSeconds")
 			return
 		}
 

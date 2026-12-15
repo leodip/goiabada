@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/leodip/goiabada/adminconsole/internal/duration"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/core/sessionstore"
@@ -124,17 +125,38 @@ func HandleSessionsPost(
 			}
 		}
 
-		// A value that is not a whole number is refused here, at its field. Sent as a number, it
-		// would be refused in the words of another rule, or, for the cap, sent as 0, which means no
-		// limit (#564 decision 6).
-		idleInt, err := strconv.Atoi(strings.TrimSpace(settingsInfo.UserSessionIdleTimeoutInSeconds))
-		if err != nil {
-			renderError(i18n.T(r.Context(), "adminconsole.refusal.settings_sessions.idle_timeout_invalid"), "userSessionIdleTimeoutInSeconds")
+		// Validate each duration against decision 7's whole-number rules and the shared bounds so
+		// preview and save agree before anything reaches the Admin API (#1204 decision 7). The cap
+		// keeps its own whole-number check.
+		bounds := api.AllDurationBounds().SettingsSessions
+		parseDuration := func(raw string, fieldBounds api.DurationBounds, malformedKey, belowMinCode, aboveMaxCode string) (int, string, bool) {
+			res := duration.ParseWholeSeconds(raw, fieldBounds)
+			switch res.Status {
+			case duration.ParseOK:
+				return res.Seconds, "", true
+			case duration.ParseBelowMin:
+				return 0, i18n.NewLocalizedError(belowMinCode, nil).Localize(r.Context()), false
+			case duration.ParseAboveMax:
+				return 0, i18n.NewLocalizedError(aboveMaxCode, map[string]any{"max": fieldBounds.MaxSeconds}).Localize(r.Context()), false
+			default:
+				return 0, i18n.T(r.Context(), malformedKey), false
+			}
+		}
+
+		idleInt, msg, ok := parseDuration(settingsInfo.UserSessionIdleTimeoutInSeconds, bounds.UserSessionIdleTimeoutInSeconds,
+			"adminconsole.refusal.settings_sessions.idle_timeout_invalid",
+			i18n.ErrCodeSettingsSessionsIdleTimeoutNotPositive,
+			i18n.ErrCodeSettingsSessionsIdleTimeoutTooLarge)
+		if !ok {
+			renderError(msg, "userSessionIdleTimeoutInSeconds")
 			return
 		}
-		maxInt, err := strconv.Atoi(strings.TrimSpace(settingsInfo.UserSessionMaxLifetimeInSeconds))
-		if err != nil {
-			renderError(i18n.T(r.Context(), "adminconsole.refusal.settings_sessions.max_lifetime_invalid"), "userSessionMaxLifetimeInSeconds")
+		maxInt, msg, ok := parseDuration(settingsInfo.UserSessionMaxLifetimeInSeconds, bounds.UserSessionMaxLifetimeInSeconds,
+			"adminconsole.refusal.settings_sessions.max_lifetime_invalid",
+			i18n.ErrCodeSettingsSessionsMaxLifetimeNotPositive,
+			i18n.ErrCodeSettingsSessionsMaxLifetimeTooLarge)
+		if !ok {
+			renderError(msg, "userSessionMaxLifetimeInSeconds")
 			return
 		}
 		maxSessionsInt, err := strconv.Atoi(strings.TrimSpace(settingsInfo.MaxUserSessionsPerUser))
@@ -142,14 +164,20 @@ func HandleSessionsPost(
 			renderError(i18n.T(r.Context(), "adminconsole.refusal.settings_sessions.max_sessions_per_user_invalid"), "maxUserSessionsPerUser")
 			return
 		}
-		keepIdleInt, err := strconv.Atoi(strings.TrimSpace(settingsInfo.KeepSignedInIdleTimeoutInSeconds))
-		if err != nil {
-			renderError(i18n.T(r.Context(), "adminconsole.refusal.settings_sessions.keep_signed_in_idle_timeout_invalid"), "keepSignedInIdleTimeoutInSeconds")
+		keepIdleInt, msg, ok := parseDuration(settingsInfo.KeepSignedInIdleTimeoutInSeconds, bounds.KeepSignedInIdleTimeoutInSeconds,
+			"adminconsole.refusal.settings_sessions.keep_signed_in_idle_timeout_invalid",
+			i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutNotPositive,
+			i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutTooLarge)
+		if !ok {
+			renderError(msg, "keepSignedInIdleTimeoutInSeconds")
 			return
 		}
-		keepMaxInt, err := strconv.Atoi(strings.TrimSpace(settingsInfo.KeepSignedInMaxLifetimeInSeconds))
-		if err != nil {
-			renderError(i18n.T(r.Context(), "adminconsole.refusal.settings_sessions.keep_signed_in_max_lifetime_invalid"), "keepSignedInMaxLifetimeInSeconds")
+		keepMaxInt, msg, ok := parseDuration(settingsInfo.KeepSignedInMaxLifetimeInSeconds, bounds.KeepSignedInMaxLifetimeInSeconds,
+			"adminconsole.refusal.settings_sessions.keep_signed_in_max_lifetime_invalid",
+			i18n.ErrCodeSettingsSessionsKeepSignedInMaxLifetimeNotPositive,
+			i18n.ErrCodeSettingsSessionsKeepSignedInMaxLifetimeTooLarge)
+		if !ok {
+			renderError(msg, "keepSignedInMaxLifetimeInSeconds")
 			return
 		}
 

@@ -18,7 +18,7 @@
      drawn as a field-error directly under that field or its options and named first in its
      aria-describedby, with the field (or the group's first option) focused (#845). A refusal
      naming no field stays in #sessions-error at the top. */}}
-<form class="panel" method="post" novalidate data-duration-too-long="{{ T $.ctx "adminconsole.admin_settings.common.too_long_warning" }}" data-duration-invalid="{{ T $.ctx "adminconsole.admin_settings.common.invalid_duration" }}">
+<form class="panel" method="post" novalidate data-duration-too-short="{{ T $.ctx "adminconsole.admin_settings.common.too_short_warning" }}" data-duration-too-long="{{ T $.ctx "adminconsole.admin_settings.common.too_long_warning" }}" data-duration-invalid="{{ T $.ctx "adminconsole.admin_settings.common.invalid_duration" }}">
   <div class="panel-body stacked">
     {{ if .error }}{{ if not .errorField }}
     <div class="notice notice-danger" role="alert" id="sessions-error">

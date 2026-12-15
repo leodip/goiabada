@@ -117,6 +117,8 @@ func TestRender_AdminSettingsTokensRendersSharedDurationBounds(t *testing.T) {
 		},
 	}, "en", true)
 
+	assert.Contains(t, out, `data-duration-too-short="Enter at least 1 second."`)
+	assert.Contains(t, out, `data-duration-invalid="Enter a whole number of seconds using digits 0 to 9."`)
 	assert.Contains(t, out, `data-duration-for="tokenExpirationInSeconds" data-duration-min="1" data-duration-max="160000000"`)
 	assert.Contains(t, out, `data-duration-for="refreshTokenOfflineIdleTimeoutInSeconds" data-duration-min="1" data-duration-max="160000000"`)
 	assert.Contains(t, out, `data-duration-for="refreshTokenOfflineMaxLifetimeInSeconds" data-duration-min="1" data-duration-max="160000000"`)

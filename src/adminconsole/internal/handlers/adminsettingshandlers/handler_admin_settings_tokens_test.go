@@ -185,3 +185,94 @@ func TestHandleTokensPost_ReadsClaimsCheckboxesFromBodyOnly(t *testing.T) {
 		assert.False(t, settings.IncludeOpenIDConnectClaimsInIDToken)
 	})
 }
+
+// All three global token duration fields follow decision 7's whole-number rules: optional leading
+// '+' and leading zeros succeed, while zero (0, +0, -0), negative values, non-ASCII digits,
+// decimals, malformed signs, above-max and overflowing values are refused at their field without
+// calling the Admin API (#1204 decision 7).
+func TestHandleTokensPost_EnforcesWholeNumberAndZeroRulesOnAllDurationFields(t *testing.T) {
+	t.Run("accepts leading plus, leading zeros and surrounding whitespace on all three durations", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		apiClient := &tokensAPI{}
+
+		req := handlertest.Request(http.MethodPost, "/admin/settings/tokens",
+			handlertest.WithAccessToken(), handlertest.WithForm(url.Values{
+				"tokenExpirationInSeconds":                {" +90 "},
+				"refreshTokenOfflineIdleTimeoutInSeconds": {"007"},
+				"refreshTokenOfflineMaxLifetimeInSeconds": {"+00160000000"},
+			}))
+		w := httptest.NewRecorder()
+		HandleTokensPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusFound, w.Code)
+		require.NotNil(t, apiClient.sent)
+		assert.Equal(t, 90, apiClient.sent.TokenExpirationInSeconds)
+		assert.Equal(t, 7, apiClient.sent.RefreshTokenOfflineIdleTimeoutInSeconds)
+		assert.Equal(t, 160000000, apiClient.sent.RefreshTokenOfflineMaxLifetimeInSeconds)
+	})
+
+	fields := []struct {
+		field       string
+		malformed   string
+		notPositive string
+		tooLarge    string
+	}{
+		{
+			field:       "tokenExpirationInSeconds",
+			malformed:   "Enter the token lifetime as a whole number of seconds using digits 0 to 9.",
+			notPositive: "The token lifetime must be greater than zero.",
+			tooLarge:    "The token lifetime can't be more than 160000000 seconds.",
+		},
+		{
+			field:       "refreshTokenOfflineIdleTimeoutInSeconds",
+			malformed:   "Enter the offline idle timeout as a whole number of seconds using digits 0 to 9.",
+			notPositive: "The offline idle timeout must be greater than zero.",
+			tooLarge:    "The offline idle timeout can't be more than 160000000 seconds.",
+		},
+		{
+			field:       "refreshTokenOfflineMaxLifetimeInSeconds",
+			malformed:   "Enter the offline maximum lifetime as a whole number of seconds using digits 0 to 9.",
+			notPositive: "The offline maximum lifetime must be greater than zero.",
+			tooLarge:    "The offline maximum lifetime can't be more than 160000000 seconds.",
+		},
+	}
+
+	for _, f := range fields {
+		for _, tc := range []struct {
+			name    string
+			entered string
+			want    string
+		}{
+			{"blank", "", f.malformed},
+			{"zero", "0", f.notPositive},
+			{"plus zero", "+0", f.notPositive},
+			{"minus zero", "-0", f.notPositive},
+			{"negative", "-1", f.notPositive},
+			{"negative overflow", "-999999999999999999999", f.notPositive},
+			{"decimal", "1.5", f.malformed},
+			{"comma decimal", "1,5", f.malformed},
+			{"non-ASCII digits", "٣٠", f.malformed},
+			{"malformed sign", "+-1", f.malformed},
+			{"above max", "160000001", f.tooLarge},
+			{"overflow", "999999999999999999999", f.tooLarge},
+		} {
+			t.Run(f.field+"/"+tc.name, func(t *testing.T) {
+				httpHelper := handlersmocks.NewHTTPHelper(t)
+				handlertest.RefuseInternalServerError(t, httpHelper)
+				handlertest.ExpectRender(httpHelper, mock.Anything, "/admin_settings_tokens.html").Once()
+				apiClient := &tokensAPI{}
+				form := validGlobalTokensForm(url.Values{f.field: {tc.entered}})
+
+				req := handlertest.Request(http.MethodPost, "/admin/settings/tokens",
+					handlertest.WithAccessToken(), handlertest.WithForm(form))
+				HandleTokensPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+
+				assert.Nil(t, apiClient.sent, "nothing is sent to the API")
+				bind := handlertest.Bind(t, httpHelper)
+				assert.Equal(t, tc.want, bind["error"])
+				assert.Equal(t, f.field, bind["errorField"])
+			})
+		}
+	}
+}

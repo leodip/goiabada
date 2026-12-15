@@ -34,10 +34,12 @@ test("each duration is read back in words as it is typed", async ({ page, client
   const field = page.locator("#tokenExpirationInSeconds");
   const readout = page.locator('[data-duration-for="tokenExpirationInSeconds"]');
   await expect(readout).toHaveText(/^Uses the global setting \(.+\)$/);
-  await field.fill("600");
+  await field.fill("+600");
   await expect(readout).toHaveText("10 minutes");
+  await field.fill("-0");
+  await expect(readout).toHaveText(/^Uses the global setting \(.+\)$/);
   await field.fill("ten");
-  await expect(readout).toHaveText("Enter a whole number of seconds.");
+  await expect(readout).toHaveText("Enter a whole number of seconds using digits 0 to 9.");
   await expect(field).not.toHaveAttribute("aria-invalid");
 });
 
@@ -78,7 +80,7 @@ test("a refused token expiration keeps what was typed and hands over to the live
   await idOn.check();
   await field.fill("abc");
   await page.locator("#btnSave").click();
-  await expectFieldRefusal(page, "tokenExpirationInSeconds", "Enter the token lifetime as a whole number of seconds.");
+  await expectFieldRefusal(page, "tokenExpirationInSeconds", "Enter the token lifetime as a whole number of seconds using digits 0 to 9.");
   await page.waitForLoadState();
 
   // The refused save keeps what was typed, both claim choices included, and the readout stays silent
@@ -88,7 +90,7 @@ test("a refused token expiration keeps what was typed and hands over to the live
   await expect(idOn).toBeChecked();
   await expect(readout).toHaveText("");
   await field.fill("ab");
-  await expect(readout).toHaveText("Enter a whole number of seconds.");
+  await expect(readout).toHaveText("Enter a whole number of seconds using digits 0 to 9.");
   await expect(page.locator("#tokenExpirationInSeconds-error")).toHaveCount(0);
   await expect(field).toHaveAttribute("aria-invalid", "true");
   await field.fill("600");

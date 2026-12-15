@@ -19,10 +19,13 @@ import (
 func TestSwahili_DurationHintsTokenHintAndVerificationWait(t *testing.T) {
 	ctx := i18n.WithLocale(context.Background(), true, "sw-KE")
 	messages, err := json.Marshal(map[string]string{
-		"durationInvalid": i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_invalid"),
-		"durationTooLong": i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_too_long"),
-		"durationZero":    i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_zero"),
-		"durationGlobal":  "5400",
+		"durationInvalid":  i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_invalid"),
+		"durationTooShort": i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_too_short"),
+		"durationTooLong":  i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_too_long"),
+		"durationZero":     i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_zero"),
+		"durationGlobal":   "5400",
+		"durationMin":      "0",
+		"durationMax":      "160000000",
 	})
 	require.NoError(t, err)
 	cases := []durationCase{
@@ -38,7 +41,7 @@ func TestSwahili_DurationHintsTokenHintAndVerificationWait(t *testing.T) {
 		formatIn("sw", "660", waitUnits, "dakika 11"),
 		formatIn("sw", "3600", waitUnits, "saa 1"),
 		describeIn("sw", `"0"`, string(messages), "Hutumia mpangilio wa jumla (saa 1 na dakika 30)"),
-		describeIn("sw", `"x"`, string(messages), "Ingiza nambari kamili ya sekunde."),
+		describeIn("sw", `"x"`, string(messages), "Ingiza nambari kamili ya sekunde kwa kutumia tarakimu 0 hadi 9."),
 		describeIn("sw", `"160000001"`, string(messages), "Muda huo ni mrefu mno. Ingiza muda mfupi zaidi."),
 		describeIn("sw", `"3600"`, string(messages), "saa 1"),
 	}

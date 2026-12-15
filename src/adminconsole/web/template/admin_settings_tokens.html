@@ -18,7 +18,7 @@
      field-error directly under that field and named first in its aria-describedby, with the field
      marked invalid and focused (#845). A refusal naming no field stays in #tokens-error at the
      top. */}}
-<form class="panel" method="post" novalidate data-duration-too-long="{{ T $.ctx "adminconsole.admin_settings.common.too_long_warning" }}" data-duration-invalid="{{ T $.ctx "adminconsole.admin_settings.common.invalid_duration" }}">
+<form class="panel" method="post" novalidate data-duration-too-short="{{ T $.ctx "adminconsole.admin_settings.common.too_short_warning" }}" data-duration-too-long="{{ T $.ctx "adminconsole.admin_settings.common.too_long_warning" }}" data-duration-invalid="{{ T $.ctx "adminconsole.admin_settings.common.invalid_duration" }}">
   <div class="panel-body stacked">
     {{ if .error }}{{ if not .errorField }}
     <div class="notice notice-danger" role="alert" id="tokens-error">

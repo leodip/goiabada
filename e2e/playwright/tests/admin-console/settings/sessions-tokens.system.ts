@@ -23,7 +23,7 @@ test("session timeouts are saved, and refused when inconsistent or not whole num
       {
         values: { userSessionMaxLifetimeInSeconds: "abc" },
         field: "userSessionMaxLifetimeInSeconds",
-        message: "Enter the maximum lifetime as a whole number of seconds.",
+        message: "Enter the maximum lifetime as a whole number of seconds using digits 0 to 9.",
       },
     ]) {
       await page.goto(`${env.adminUrl}${sessionsPath}`);
@@ -38,9 +38,15 @@ test("session timeouts are saved, and refused when inconsistent or not whole num
         const readout = page.locator('[data-duration-for="userSessionMaxLifetimeInSeconds"]');
         await expect(readout).toHaveText("");
         await maxLifetime.fill("ab");
-        await expect(readout).toHaveText("Enter a whole number of seconds.");
+        await expect(readout).toHaveText("Enter a whole number of seconds using digits 0 to 9.");
         await expect(page.locator("#userSessionMaxLifetimeInSeconds-error")).toHaveCount(0);
         await expect(maxLifetime).toHaveAttribute("aria-invalid", "true");
+        await maxLifetime.fill("0");
+        await expect(readout).toHaveText("Enter at least 1 second.");
+        await expect(maxLifetime).toHaveAttribute("aria-invalid", "true");
+        await maxLifetime.fill("+90");
+        await expect(readout).toHaveText("1 minute, 30 seconds");
+        await expect(maxLifetime).not.toHaveAttribute("aria-invalid");
         await maxLifetime.fill("3600");
         await expect(readout).toHaveText("1 hour");
         await expect(maxLifetime).not.toHaveAttribute("aria-invalid");
@@ -171,7 +177,10 @@ test("token settings are saved, and refused when inconsistent or not whole numbe
     await page.goto(`${env.adminUrl}${tokensPath}`);
     const tokenLifetime = page.locator("#tokenExpirationInSeconds");
     await tokenLifetime.fill("abc");
-    await expect(page.locator('[data-duration-for="tokenExpirationInSeconds"]')).toHaveText("Enter a whole number of seconds.");
+    await expect(page.locator('[data-duration-for="tokenExpirationInSeconds"]')).toHaveText("Enter a whole number of seconds using digits 0 to 9.");
+    await expect(tokenLifetime).not.toHaveAttribute("aria-invalid");
+    await tokenLifetime.fill("0");
+    await expect(page.locator('[data-duration-for="tokenExpirationInSeconds"]')).toHaveText("Enter at least 1 second.");
     await expect(tokenLifetime).not.toHaveAttribute("aria-invalid");
 
     for (const { values, field, message } of [
@@ -184,7 +193,7 @@ test("token settings are saved, and refused when inconsistent or not whole numbe
       {
         values: { refreshTokenOfflineMaxLifetimeInSeconds: "1.5" },
         field: "refreshTokenOfflineMaxLifetimeInSeconds",
-        message: "Enter the offline maximum lifetime as a whole number of seconds.",
+        message: "Enter the offline maximum lifetime as a whole number of seconds using digits 0 to 9.",
       },
     ]) {
       await page.goto(`${env.adminUrl}${tokensPath}`);
@@ -197,7 +206,7 @@ test("token settings are saved, and refused when inconsistent or not whole numbe
         const readout = page.locator('[data-duration-for="refreshTokenOfflineMaxLifetimeInSeconds"]');
         await expect(readout).toHaveText("");
         await offlineMax.fill("ab");
-        await expect(readout).toHaveText("Enter a whole number of seconds.");
+        await expect(readout).toHaveText("Enter a whole number of seconds using digits 0 to 9.");
         await expect(page.locator("#refreshTokenOfflineMaxLifetimeInSeconds-error")).toHaveCount(0);
         await expect(offlineMax).toHaveAttribute("aria-invalid", "true");
         await offlineMax.fill("3600");

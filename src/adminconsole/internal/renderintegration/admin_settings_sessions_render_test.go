@@ -65,6 +65,8 @@ func TestRender_AdminSettingsSessionsOffersTheThreeKeepSignedInModes(t *testing.
 			} {
 				assert.Contains(t, text, label)
 			}
+			assert.Contains(t, out, `data-duration-too-short="Enter at least 1 second."`)
+			assert.Contains(t, out, `data-duration-invalid="Enter a whole number of seconds using digits 0 to 9."`)
 			assert.Contains(t, out, `data-duration-for="userSessionIdleTimeoutInSeconds" data-duration-min="1" data-duration-max="160000000"`)
 			assert.Contains(t, out, `data-duration-for="userSessionMaxLifetimeInSeconds" data-duration-min="1" data-duration-max="160000000"`)
 			assert.Contains(t, out, `name="keepSignedInIdleTimeoutInSeconds" value="604800"`)

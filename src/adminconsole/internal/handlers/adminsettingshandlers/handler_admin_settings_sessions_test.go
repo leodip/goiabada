@@ -110,11 +110,11 @@ func TestHandleSessionsPost_RefusesAValueThatIsNotAWholeNumberAtItsField(t *test
 	testCases := []struct {
 		name, field, message string
 	}{
-		{"userSessionIdleTimeoutInSeconds", "userSessionIdleTimeoutInSeconds", "Enter the idle timeout as a whole number of seconds."},
-		{"userSessionMaxLifetimeInSeconds", "userSessionMaxLifetimeInSeconds", "Enter the maximum lifetime as a whole number of seconds."},
+		{"userSessionIdleTimeoutInSeconds", "userSessionIdleTimeoutInSeconds", "Enter the idle timeout as a whole number of seconds using digits 0 to 9."},
+		{"userSessionMaxLifetimeInSeconds", "userSessionMaxLifetimeInSeconds", "Enter the maximum lifetime as a whole number of seconds using digits 0 to 9."},
 		{"maxUserSessionsPerUser", "maxUserSessionsPerUser", "Enter the maximum sessions per user as a whole number, from 0 to 1000."},
-		{"keepSignedInIdleTimeoutInSeconds", "keepSignedInIdleTimeoutInSeconds", "Enter the idle timeout when kept signed in as a whole number of seconds."},
-		{"keepSignedInMaxLifetimeInSeconds", "keepSignedInMaxLifetimeInSeconds", "Enter the maximum lifetime when kept signed in as a whole number of seconds."},
+		{"keepSignedInIdleTimeoutInSeconds", "keepSignedInIdleTimeoutInSeconds", "Enter the idle timeout when kept signed in as a whole number of seconds using digits 0 to 9."},
+		{"keepSignedInMaxLifetimeInSeconds", "keepSignedInMaxLifetimeInSeconds", "Enter the maximum lifetime when kept signed in as a whole number of seconds using digits 0 to 9."},
 	}
 	for _, tc := range testCases {
 		for _, entered := range []string{"abc", ""} {
@@ -393,4 +393,118 @@ func TestHandleSessionsPost_ReadsCapAndKeepSignedInFromBodyOnly(t *testing.T) {
 		require.NotNil(t, apiClient.sent)
 		assert.Equal(t, "never", apiClient.sent.KeepSignedIn)
 	})
+}
+
+// All four session duration fields follow decision 7's whole-number rules: optional leading '+'
+// and leading zeros succeed, while zero (0, +0, -0), negative values, non-ASCII digits, decimals,
+// malformed signs, above-max and overflowing values are refused at their field without calling the
+// Admin API (#1204 decision 7).
+func TestHandleSessionsPost_EnforcesWholeNumberAndZeroRulesOnAllDurationFields(t *testing.T) {
+	baseForm := func() url.Values {
+		return url.Values{
+			"userSessionIdleTimeoutInSeconds":  {"3600"},
+			"userSessionMaxLifetimeInSeconds":  {"43200"},
+			"maxUserSessionsPerUser":           {"20"},
+			"keepSignedIn":                     {"ask"},
+			"keepSignedInIdleTimeoutInSeconds": {"604800"},
+			"keepSignedInMaxLifetimeInSeconds": {"2592000"},
+		}
+	}
+
+	t.Run("accepts leading plus, leading zeros and surrounding whitespace on all four durations", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		apiClient := &sessionsAPI{}
+
+		req := handlertest.Request(http.MethodPost, "/admin/settings/sessions",
+			handlertest.WithAccessToken(), handlertest.WithForm(url.Values{
+				"userSessionIdleTimeoutInSeconds":  {" +90 "},
+				"userSessionMaxLifetimeInSeconds":  {"007200"},
+				"maxUserSessionsPerUser":           {"20"},
+				"keepSignedIn":                     {"ask"},
+				"keepSignedInIdleTimeoutInSeconds": {"+00604800"},
+				"keepSignedInMaxLifetimeInSeconds": {" +160000000 "},
+			}))
+		w := httptest.NewRecorder()
+		HandleSessionsPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusFound, w.Code)
+		require.NotNil(t, apiClient.sent)
+		assert.Equal(t, 90, apiClient.sent.UserSessionIdleTimeoutInSeconds)
+		assert.Equal(t, 7200, apiClient.sent.UserSessionMaxLifetimeInSeconds)
+		require.NotNil(t, apiClient.sent.KeepSignedInIdleTimeoutInSeconds)
+		assert.Equal(t, 604800, *apiClient.sent.KeepSignedInIdleTimeoutInSeconds)
+		require.NotNil(t, apiClient.sent.KeepSignedInMaxLifetimeInSeconds)
+		assert.Equal(t, 160000000, *apiClient.sent.KeepSignedInMaxLifetimeInSeconds)
+	})
+
+	fields := []struct {
+		field       string
+		malformed   string
+		notPositive string
+		tooLarge    string
+	}{
+		{
+			field:       "userSessionIdleTimeoutInSeconds",
+			malformed:   "Enter the idle timeout as a whole number of seconds using digits 0 to 9.",
+			notPositive: "The idle timeout must be greater than zero.",
+			tooLarge:    "The idle timeout can't be more than 160000000 seconds.",
+		},
+		{
+			field:       "userSessionMaxLifetimeInSeconds",
+			malformed:   "Enter the maximum lifetime as a whole number of seconds using digits 0 to 9.",
+			notPositive: "The maximum lifetime must be greater than zero.",
+			tooLarge:    "The maximum lifetime can't be more than 160000000 seconds.",
+		},
+		{
+			field:       "keepSignedInIdleTimeoutInSeconds",
+			malformed:   "Enter the idle timeout when kept signed in as a whole number of seconds using digits 0 to 9.",
+			notPositive: "The idle timeout when kept signed in must be greater than zero.",
+			tooLarge:    "The idle timeout when kept signed in can't be more than 160000000 seconds.",
+		},
+		{
+			field:       "keepSignedInMaxLifetimeInSeconds",
+			malformed:   "Enter the maximum lifetime when kept signed in as a whole number of seconds using digits 0 to 9.",
+			notPositive: "The maximum lifetime when kept signed in must be greater than zero.",
+			tooLarge:    "The maximum lifetime when kept signed in can't be more than 160000000 seconds.",
+		},
+	}
+
+	for _, f := range fields {
+		for _, tc := range []struct {
+			name    string
+			entered string
+			want    string
+		}{
+			{"zero", "0", f.notPositive},
+			{"plus zero", "+0", f.notPositive},
+			{"minus zero", "-0", f.notPositive},
+			{"negative", "-1", f.notPositive},
+			{"negative overflow", "-999999999999999999999", f.notPositive},
+			{"decimal", "1.5", f.malformed},
+			{"comma decimal", "1,5", f.malformed},
+			{"non-ASCII digits", "٣٠", f.malformed},
+			{"malformed sign", "+-1", f.malformed},
+			{"above max", "160000001", f.tooLarge},
+			{"overflow", "999999999999999999999", f.tooLarge},
+		} {
+			t.Run(f.field+"/"+tc.name, func(t *testing.T) {
+				httpHelper := handlersmocks.NewHTTPHelper(t)
+				handlertest.RefuseInternalServerError(t, httpHelper)
+				handlertest.ExpectRender(httpHelper, mock.Anything, "/admin_settings_sessions.html").Once()
+				apiClient := &sessionsAPI{}
+				form := baseForm()
+				form.Set(f.field, tc.entered)
+
+				req := handlertest.Request(http.MethodPost, "/admin/settings/sessions",
+					handlertest.WithAccessToken(), handlertest.WithForm(form))
+				HandleSessionsPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+
+				assert.Nil(t, apiClient.sent, "nothing is sent to the API")
+				bind := handlertest.Bind(t, httpHelper)
+				assert.Equal(t, tc.want, bind["error"])
+				assert.Equal(t, f.field, bind["errorField"])
+			})
+		}
+	}
 }

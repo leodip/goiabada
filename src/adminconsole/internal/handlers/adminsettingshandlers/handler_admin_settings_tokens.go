@@ -3,9 +3,8 @@ package adminsettingshandlers
 import (
 	"context"
 	"net/http"
-	"strconv"
-	"strings"
 
+	"github.com/leodip/goiabada/adminconsole/internal/duration"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/core/sessionstore"
@@ -122,21 +121,45 @@ func HandleTokensPost(
 			}
 		}
 
-		// A duration that is not a whole number is refused here, at its field, rather than sent as
-		// 0, which the auth server would refuse as not greater than zero.
-		tokenExp, err := strconv.Atoi(strings.TrimSpace(settingsInfo.TokenExpirationInSeconds))
-		if err != nil {
-			renderError(i18n.T(r.Context(), "adminconsole.refusal.settings_tokens.token_expiration_invalid"), "tokenExpirationInSeconds")
+		// Validate each duration against decision 7's whole-number rules and the shared bounds so
+		// preview and save agree before anything reaches the Admin API (#1204 decision 7).
+		bounds := api.AllDurationBounds().SettingsTokens
+		parseDuration := func(raw string, fieldBounds api.DurationBounds, malformedKey, belowMinCode, aboveMaxCode string) (int, string, bool) {
+			res := duration.ParseWholeSeconds(raw, fieldBounds)
+			switch res.Status {
+			case duration.ParseOK:
+				return res.Seconds, "", true
+			case duration.ParseBelowMin:
+				return 0, i18n.NewLocalizedError(belowMinCode, nil).Localize(r.Context()), false
+			case duration.ParseAboveMax:
+				return 0, i18n.NewLocalizedError(aboveMaxCode, map[string]any{"max": fieldBounds.MaxSeconds}).Localize(r.Context()), false
+			default:
+				return 0, i18n.T(r.Context(), malformedKey), false
+			}
+		}
+
+		tokenExp, msg, ok := parseDuration(settingsInfo.TokenExpirationInSeconds, bounds.TokenExpirationInSeconds,
+			"adminconsole.refusal.settings_tokens.token_expiration_invalid",
+			i18n.ErrCodeSettingsTokensTokenExpirationNotPositive,
+			i18n.ErrCodeSettingsTokensTokenExpirationTooLarge)
+		if !ok {
+			renderError(msg, "tokenExpirationInSeconds")
 			return
 		}
-		idle, err := strconv.Atoi(strings.TrimSpace(settingsInfo.RefreshTokenOfflineIdleTimeoutInSeconds))
-		if err != nil {
-			renderError(i18n.T(r.Context(), "adminconsole.refusal.settings_tokens.offline_idle_timeout_invalid"), "refreshTokenOfflineIdleTimeoutInSeconds")
+		idle, msg, ok := parseDuration(settingsInfo.RefreshTokenOfflineIdleTimeoutInSeconds, bounds.RefreshTokenOfflineIdleTimeoutInSeconds,
+			"adminconsole.refusal.settings_tokens.offline_idle_timeout_invalid",
+			i18n.ErrCodeSettingsTokensOfflineIdleTimeoutNotPositive,
+			i18n.ErrCodeSettingsTokensOfflineIdleTimeoutTooLarge)
+		if !ok {
+			renderError(msg, "refreshTokenOfflineIdleTimeoutInSeconds")
 			return
 		}
-		maxlife, err := strconv.Atoi(strings.TrimSpace(settingsInfo.RefreshTokenOfflineMaxLifetimeInSeconds))
-		if err != nil {
-			renderError(i18n.T(r.Context(), "adminconsole.refusal.settings_tokens.offline_max_lifetime_invalid"), "refreshTokenOfflineMaxLifetimeInSeconds")
+		maxlife, msg, ok := parseDuration(settingsInfo.RefreshTokenOfflineMaxLifetimeInSeconds, bounds.RefreshTokenOfflineMaxLifetimeInSeconds,
+			"adminconsole.refusal.settings_tokens.offline_max_lifetime_invalid",
+			i18n.ErrCodeSettingsTokensOfflineMaxLifetimeNotPositive,
+			i18n.ErrCodeSettingsTokensOfflineMaxLifetimeTooLarge)
+		if !ok {
+			renderError(msg, "refreshTokenOfflineMaxLifetimeInSeconds")
 			return
 		}
 
@@ -148,7 +171,7 @@ func HandleTokensPost(
 			IncludeOpenIDConnectClaimsInIDToken:     settingsInfo.IncludeOpenIDConnectClaimsInIDToken,
 		}
 
-		_, err = apiClient.UpdateSettingsTokens(r.Context(), jwtInfo.TokenResponse.AccessToken, updateReq)
+		_, err := apiClient.UpdateSettingsTokens(r.Context(), jwtInfo.TokenResponse.AccessToken, updateReq)
 		if err != nil {
 			if render.IsStepUpRequired(err) {
 				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, "/admin/settings/tokens")
