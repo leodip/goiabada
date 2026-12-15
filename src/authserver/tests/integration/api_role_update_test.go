@@ -162,7 +162,13 @@ func TestAPIRoleUpdate_TwoEditorsPreventStaleRenameAndRetryAfterReview(t *testin
 		"expectedIncludeInIdToken": true,
 	})
 	require.Equal(t, http.StatusOK, status, "%v", body)
-	updatedAtAfterIDOff := body["role"].(map[string]any)["updatedAt"]
+
+	// Read back the persisted role before the stale request so updatedAt reflects database precision
+	// across SQLite, PostgreSQL, MySQL and SQL Server.
+	status, afterIDOffRead, _ := roleAPICall(t, accessToken, http.MethodGet, rolePath, nil)
+	require.Equal(t, http.StatusOK, status, "%v", afterIDOffRead)
+	afterIDOffRole := afterIDOffRead["role"].(map[string]any)
+	require.NotEmpty(t, afterIDOffRole["updatedAt"])
 
 	status, body, _ = roleAPICall(t, accessToken, http.MethodPut, rolePath, map[string]any{
 		"roleIdentifier":           nameA,
@@ -182,7 +188,8 @@ func TestAPIRoleUpdate_TwoEditorsPreventStaleRenameAndRetryAfterReview(t *testin
 	assert.Equal(t, "Reviewed description", checkRole["description"])
 	assert.Equal(t, false, checkRole["includeInIdToken"])
 	assert.Equal(t, false, checkRole["includeInAccessToken"])
-	assert.Equal(t, updatedAtAfterIDOff, checkRole["updatedAt"])
+	assert.Equal(t, afterIDOffRole["updatedAt"], checkRole["updatedAt"])
+	assert.Equal(t, afterIDOffRole, checkRole)
 
 	// Updating only description (omitting both switch pairs) preserves both false switches;
 	// line-ending-only description mismatch still returns 409 CONCURRENT_UPDATE.
