@@ -60,9 +60,9 @@ The wizard's **Local testing** choice writes Compose files too, serving plain HT
 
 The admin console calls the auth server at `GOIABADA_AUTHSERVER_INTERNALBASEURL`, which the wizard sets to `http://goiabada-authserver:9090`: straight to the auth server's container, over the Compose network, without passing your proxy.
 
-That hop is plain HTTP, and it carries the admin console's client secret, its refresh token and administrators' tokens. A Compose network never leaves the host, so the hop is as safe as the host is. The generated file says so in a comment above the variable.
+That hop is plain HTTP, and it carries the admin console's client secret, its refresh token and administrators' tokens. Public HTTPS at your proxy covers a different connection. Leaving this hop unencrypted relies on trusting the host and the Compose network, as the comment above the variable notes; [The hop from the admin console to the auth server](/deploy/production-checklist/#the-hop-from-the-admin-console-to-the-auth-server) explains the limits of that assumption.
 
-When that isn't enough, encrypt the hop with the auth server's own HTTPS listener:
+To encrypt this hop with verified HTTPS, turn on the auth server's HTTPS listener:
 
 <Steps>
 
@@ -88,7 +88,7 @@ When that isn't enough, encrypt the hop with the auth server's own HTTPS listene
 
 </Steps>
 
-If the admin console then can't reach the auth server, see [Can't reach the auth server](/troubleshooting/cant-reach-the-auth-server/).
+These steps encrypt only the admin console's direct connection. The auth server's HTTP listener on port 9090 stays on, and your reverse proxy on the host still forwards to it over HTTP. If the admin console can't reach the auth server after switching, see [Can't reach the auth server](/troubleshooting/cant-reach-the-auth-server/).
 
 ## The user the images run as
 

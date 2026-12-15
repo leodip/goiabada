@@ -114,16 +114,18 @@ kubectl describe networkpolicy -n goiabada
 
 ## Encrypt the hop to the auth server
 
-The admin console calls the auth server at `GOIABADA_AUTHSERVER_INTERNALBASEURL`, which the wizard sets to `http://goiabada-authserver:9090`: plain HTTP to the Service, inside the cluster. That hop carries the admin console's client secret, its refresh token and administrators' tokens. The gateway's hop to each pod is plain HTTP too, and carries what users send, passwords included. Both are sound on a pod network only your cluster uses. The comment the manifest carries above the variable says so.
+The admin console calls the auth server at `GOIABADA_AUTHSERVER_INTERNALBASEURL`, which the wizard sets to `http://goiabada-authserver:9090`: plain HTTP to the Service, inside the cluster. That hop carries the admin console's client secret, its refresh token and administrators' tokens, and the manifest notes above the variable that it assumes a network you trust. Your routing layer's hops to the pods are plain HTTP by default too, carrying browser sessions, sign-ins, passwords and token requests.
 
-When the pod network isn't one you trust, such as a cluster shared with workloads you don't control, or nodes that talk across a network others can read, encrypt the hops. Any of these works, and none needs a change to Goiabada:
+Public HTTPS covers a different connection, not the hops inside the cluster. Leaving the in-cluster hops unencrypted relies on trusting the cluster and pod network, and network isolation gives no transport encryption or server authentication. See [The hop from the admin console to the auth server](/deploy/production-checklist/#the-hop-from-the-admin-console-to-the-auth-server) for the transport tradeoffs.
 
-- **A network plugin that encrypts pod traffic,** such as Calico's or Cilium's WireGuard mode. It encrypts every hop between nodes, the gateway's included, and the manifest stays as it is.
-- **A service mesh with mutual TLS** between the pods, such as Istio or Linkerd. It covers the gateway's hop too once the gateway's proxies join the mesh. With the NetworkPolicies on, name the ports it delivers on (see [Who can reach Goiabada](#who-can-reach-goiabada)). Check that its sidecars leave `X-Forwarded-For` as Envoy wrote it, or Goiabada reads the wrong client address: see [A second proxy hop](/deploy/client-ip-and-proxy-trust/#a-second-proxy-hop).
-- **TLS at the auth server,** for the [admin console's hop](/deploy/kubernetes/internal-tls/#admin-console-to-auth-server).
-- **A `BackendTLSPolicy`,** for the [gateway's hop to the auth server](/deploy/kubernetes/internal-tls/#gateway-to-auth-server), once the auth server serves HTTPS.
+To protect these hops inside the cluster, pick the option that matches what you need to guarantee:
 
-If the admin console then can't reach the auth server, see [Can't reach the auth server](/troubleshooting/cant-reach-the-auth-server/).
+- **Verified HTTPS at the auth server,** for the [admin console's hop](/deploy/kubernetes/internal-tls/#admin-console-to-auth-server). This protects only the admin console's connection; the auth server's HTTP listener on port 9090 stays on for probes and routing.
+- **A `BackendTLSPolicy`,** for the [gateway's hop to the auth server](/deploy/kubernetes/internal-tls/#gateway-to-auth-server), once the auth server serves HTTPS. This moves only the auth server's Gateway route to HTTPS on port 9443. Probes on port 9090 and the gateway's route to the admin console on port 9091 stay HTTP; with Ingresses or custom routing, backend TLS depends on your controller's or router's own configuration.
+- **A service mesh with mutual TLS** between pods, such as Istio or Linkerd. It provides authenticated TLS for the admin console's hop, and covers the routing layer's hops too once its proxies join the mesh. With the NetworkPolicies on, name the ports it delivers on (see [Who can reach Goiabada](#who-can-reach-goiabada)). Check that its sidecars leave `X-Forwarded-For` as Envoy wrote it, or Goiabada reads the wrong client address: see [A second proxy hop](/deploy/client-ip-and-proxy-trust/#a-second-proxy-hop).
+- **A network plugin that encrypts pod traffic,** such as Calico's or Cilium's WireGuard mode. It encrypts traffic between nodes within its coverage, the routing layer's hops included, without changing the manifest, but it gives no guarantee of server-authenticated TLS.
+
+If the admin console can't reach the auth server after switching to HTTPS, see [Can't reach the auth server](/troubleshooting/cant-reach-the-auth-server/).
 
 ## Check the database's certificate
 
