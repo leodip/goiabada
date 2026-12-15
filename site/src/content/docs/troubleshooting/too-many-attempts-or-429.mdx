@@ -50,7 +50,7 @@ If everyone is refused behind a proxy, tell the auth server to read the client's
 </Steps>
 
 <Aside type="danger">
-Trust forwarded headers only when the proxy is the **only** way to reach the auth server. A client that connects directly can send any `X-Forwarded-For` it likes, and picks the address it's limited under.
+Trust forwarded headers only when untrusted callers can't reach the auth server around your proxy. Route client traffic through the proxy and restrict direct access to port 9090 — leaving only the proxy and the admin console's own connection, or the admitted peers on Kubernetes ([Who can reach Goiabada](/deploy/kubernetes/security/#who-can-reach-goiabada)). A caller that connects directly can send any `X-Forwarded-For` it likes and pick the address it's limited under.
 </Aside>
 
 [Client IP addresses](/reference/environment-variables/#client-ip-addresses) has the precise rules, and [Client IP and proxy trust](/deploy/client-ip-and-proxy-trust/) shows them for each setup.

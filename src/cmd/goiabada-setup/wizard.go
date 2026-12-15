@@ -952,8 +952,10 @@ func (w *wizard) askLocalProxy() error {
 	}
 	w.out.println("A reverse proxy on this machine (nginx, Caddy, Apache) can serve HTTPS and forward to")
 	w.out.println("Goiabada at http://127.0.0.1:9090 and :9091.")
-	w.out.println("  Yes: both servers listen on 127.0.0.1 alone, and trust the forwarded headers of a")
-	w.out.println("       connection from 127.0.0.1 alone, so the proxy is the only way in.")
+	w.out.println("  Yes: both servers listen on 127.0.0.1 alone, so off-host callers cannot reach them")
+	w.out.println("       directly and external clients go through the proxy. Both trust forwarded")
+	w.out.println("       headers from 127.0.0.1, which the proxy shares with other local processes, and")
+	w.out.println("       the admin console calls the auth server directly over loopback.")
 	w.out.println("  No:  both servers listen on every interface and trust no forwarded header; set up")
 	w.out.println("       their HTTPS listeners in the generated file before going live.")
 	w.out.println()
