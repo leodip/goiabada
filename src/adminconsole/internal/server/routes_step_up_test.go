@@ -349,6 +349,10 @@ func TestAdminRoutes_ProtectedActionsHandleStepUpBeforeClassification(t *testing
 		},
 	})
 	require.NoError(t, err)
+	expectedGroupSettings, err := render.EncodeExpectedSettings(api.ExpectedGroupSettings{
+		GroupIdentifier: "ops",
+	})
+	require.NoError(t, err)
 
 	cases := []stepUpCase{
 		// Clients
@@ -359,7 +363,7 @@ func TestAdminRoutes_ProtectedActionsHandleStepUpBeforeClassification(t *testing
 		},
 		{
 			name: "client settings POST", method: http.MethodPost, path: "/admin/clients/7/settings",
-			form:           url.Values{"clientIdentifier": {"app-client"}, "description": {""}, "enabled": {"on"}, "expectedSettings": {expectedClientSettings}},
+			form:           url.Values{"clientIdentifier": {"app-client"}, "description": {""}, "displayName": {""}, "enabled": {"on"}, "expectedSettings": {expectedClientSettings}},
 			wantReturnPath: "/admin/clients/7/settings", wantAPIMethod: http.MethodPut, wantAPIPath: "/api/v1/admin/clients/7",
 		},
 		{
@@ -491,7 +495,7 @@ func TestAdminRoutes_ProtectedActionsHandleStepUpBeforeClassification(t *testing
 		},
 		{
 			name: "group settings POST", method: http.MethodPost, path: "/admin/groups/4/settings",
-			form:           url.Values{"groupIdentifier": {"ops"}},
+			form:           url.Values{"groupIdentifier": {"ops"}, "description": {""}, "expectedSettings": {expectedGroupSettings}},
 			wantReturnPath: "/admin/groups/4/settings", wantAPIMethod: http.MethodPut, wantAPIPath: "/api/v1/admin/groups/4",
 		},
 		{
@@ -979,6 +983,7 @@ func TestAdminRoutes_StepUpEdgeCases(t *testing.T) {
 				form := url.Values{
 					"clientIdentifier":            {"app-client"},
 					"description":                 {""},
+					"displayName":                 {""},
 					"enabled":                     {"on"},
 					"administrativeScopesAllowed": {"on"},
 					"brandId":                     {"8"},

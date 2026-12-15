@@ -122,6 +122,7 @@ func TestInitRoutes_ClientsRoutesOpenForDeclaredAbilities(t *testing.T) {
 	settingsPostBody := url.Values{
 		"clientIdentifier": {"orders-app"},
 		"description":      {"Orders"},
+		"displayName":      {""},
 		"enabled":          {"on"},
 		"defaultAcrLevel":  {"urn:goiabada:level2_optional"},
 		"expectedSettings": {expectedClientSettings},

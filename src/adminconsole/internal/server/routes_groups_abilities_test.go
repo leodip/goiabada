@@ -3,10 +3,13 @@ package server
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/leodip/goiabada/adminconsole/internal/render"
+	"github.com/leodip/goiabada/core/api"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -82,6 +85,12 @@ func TestInitRoutes_GroupsRoutesOpenForDeclaredAbilities(t *testing.T) {
 		}
 	}
 
+	expectedGroupSettings, err := render.EncodeExpectedSettings(api.ExpectedGroupSettings{
+		GroupIdentifier: "staff",
+		Description:     "Staff",
+	})
+	require.NoError(t, err)
+
 	cases := []struct {
 		name         string
 		method       string
@@ -97,7 +106,7 @@ func TestInitRoutes_GroupsRoutesOpenForDeclaredAbilities(t *testing.T) {
 		{"new group get", http.MethodGet, "/admin/groups/new", "", "", "openid authserver:manage-users", "openid authserver:grant-permissions", http.StatusOK, false},
 		{"new group post", http.MethodPost, "/admin/groups/new", "groupIdentifier=staff&description=Staff", "application/x-www-form-urlencoded", "openid authserver:manage-users", "openid authserver:grant-permissions", http.StatusFound, false},
 		{"settings get", http.MethodGet, "/admin/groups/7/settings", "", "", "openid authserver:read-users", "openid authserver:support-users", http.StatusOK, false},
-		{"settings post", http.MethodPost, "/admin/groups/7/settings", "groupIdentifier=staff&description=Updated", "application/x-www-form-urlencoded", "openid authserver:manage-users", "openid authserver:grant-permissions", http.StatusFound, false},
+		{"settings post", http.MethodPost, "/admin/groups/7/settings", url.Values{"groupIdentifier": {"staff"}, "description": {"Updated"}, "expectedSettings": {expectedGroupSettings}}.Encode(), "application/x-www-form-urlencoded", "openid authserver:manage-users", "openid authserver:grant-permissions", http.StatusFound, false},
 		{"attributes get", http.MethodGet, "/admin/groups/7/attributes", "", "", "openid authserver:read-users", "openid authserver:grant-permissions", http.StatusOK, false},
 		{"attributes add get", http.MethodGet, "/admin/groups/7/attributes/add", "", "", "openid authserver:manage-users", "openid authserver:read-users", http.StatusOK, false},
 		{"attributes add post", http.MethodPost, "/admin/groups/7/attributes/add", "attributeKey=dept&attributeValue=eng", "application/x-www-form-urlencoded", "openid authserver:manage-users", "openid authserver:read-users", http.StatusFound, false},
