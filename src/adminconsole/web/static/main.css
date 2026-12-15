@@ -458,6 +458,9 @@
   .rounded {
     border-radius: 0.25rem;
   }
+  .rounded-\[var\(--radius-box\)\] {
+    border-radius: var(--radius-box);
+  }
   .rounded-md {
     border-radius: var(--radius-md);
   }
@@ -471,8 +474,14 @@
   .bg-subtle {
     background-color: var(--color-subtle);
   }
+  .bg-surface {
+    background-color: var(--color-surface);
+  }
   .p-3 {
     padding: calc(var(--spacing) * 3);
+  }
+  .p-4 {
+    padding: calc(var(--spacing) * 4);
   }
   .ps-5 {
     padding-inline-start: calc(var(--spacing) * 5);

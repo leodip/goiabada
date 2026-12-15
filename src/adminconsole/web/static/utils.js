@@ -1085,88 +1085,6 @@ function parseDurationBound(raw) {
   return null;
 }
 
-// parseWholeSeconds parses value as a whole number of seconds against optional inclusive bounds
-// minSeconds and maxSeconds, matching adminconsole/internal/duration.ParseWholeSeconds (#1204
-// decision 7). It trims surrounding whitespace, then accepts an optional leading '+' or '-' and
-// one or more ASCII digits 0–9 (leading zeros allowed). All spellings of zero (0, +0, -0, 000)
-// evaluate to 0 and succeed only when minSeconds allows 0. Negative non-zero values return
-// "below_min"; values exceeding maxSeconds or Number.MAX_SAFE_INTEGER return "above_max"; blank,
-// decimal, non-ASCII digit, or otherwise malformed text returns "malformed".
-function parseWholeSeconds(value, minSeconds, maxSeconds) {
-  const text = value == null ? "" : String(value).trim();
-  if (!/^[+-]?[0-9]+$/.test(text)) {
-    return { ok: false, reason: "malformed" };
-  }
-  const negative = text[0] === "-";
-  const digits = (text[0] === "+" || text[0] === "-" ? text.slice(1) : text).replace(/^0+/, "");
-  if (digits === "") {
-    if (minSeconds !== null && 0 < minSeconds) {
-      return { ok: false, reason: "below_min" };
-    }
-    if (maxSeconds !== null && 0 > maxSeconds) {
-      return { ok: false, reason: "above_max" };
-    }
-    return { ok: true, seconds: 0 };
-  }
-  if (negative) {
-    return { ok: false, reason: "below_min" };
-  }
-  if (digits.length > 16) {
-    return { ok: false, reason: "above_max" };
-  }
-  const seconds = Number(digits);
-  if (!Number.isSafeInteger(seconds) || (maxSeconds !== null && seconds > maxSeconds)) {
-    return { ok: false, reason: "above_max" };
-  }
-  if (minSeconds !== null && seconds < minSeconds) {
-    return { ok: false, reason: "below_min" };
-  }
-  return { ok: true, seconds: seconds };
-}
-
-// describeSecondsResult parses value against the bounds in messages and returns both validity and
-// the localized readout text for setUpDurations and describeSeconds.
-function describeSecondsResult(value, messages) {
-  let minSeconds = parseDurationBound(messages.durationMin);
-  if (minSeconds === null) {
-    minSeconds = messages.durationZero ? 0 : 1;
-  }
-  const maxSeconds = parseDurationBound(messages.durationMax);
-  const parsed = parseWholeSeconds(value, minSeconds, maxSeconds);
-  if (!parsed.ok) {
-    if (parsed.reason === "above_max") {
-      return { valid: false, text: messages.durationTooLong };
-    }
-    if (parsed.reason === "below_min") {
-      return { valid: false, text: messages.durationTooShort || messages.durationInvalid };
-    }
-    return { valid: false, text: messages.durationInvalid };
-  }
-  if (parsed.seconds === 0 && messages.durationZero) {
-    if (/^[0-9]+$/.test(messages.durationGlobal || "") &&
-        Object.prototype.hasOwnProperty.call(i18nStrings(), "js.duration.zero_global")) {
-      const globalDuration = formatDuration(Number(messages.durationGlobal), settingsDurationUnits);
-      return { valid: true, text: tFormat("js.duration.zero_global", { duration: globalDuration }) };
-    }
-    return { valid: true, text: messages.durationZero };
-  }
-  return { valid: true, text: formatDuration(parsed.seconds, settingsDurationUnits) };
-}
-
-// describeSeconds reads a number of seconds typed into a field as a duration a person reads, such
-// as "2 hours, 30 minutes", in the page's language. messages carries the sentences the page gives
-// for a value that is not a whole number of seconds using digits 0 to 9, below its minimum, or too
-// long (the form's data-duration-invalid, data-duration-too-short and data-duration-too-long), the
-// field's rendered bounds data-duration-min and data-duration-max, and, where zero inherits the
-// global setting, data-duration-zero. Where data-duration-global gives the global setting's own
-// duration, the script string js.duration.zero_global says it instead, filled by tFormat, as "Uses
-// the global setting (1 hour)": the sentence, not the script, punctuates it, so a Japanese page
-// writes "グローバル設定を使用（1 時間）", and on a right-to-left page the duration is isolated by
-// its own letters (#667 decision 17). Without that string the bare data-duration-zero is said.
-function describeSeconds(value, messages) {
-  return describeSecondsResult(value, messages).text;
-}
-
 // settingsDurationUnits are the units a settings field's readout counts in, days down to seconds.
 const settingsDurationUnits = ["day", "hour", "minute", "second"];
 
@@ -1529,6 +1447,9 @@ function setUpDurationFields() {
         liveStatus.textContent = "";
         edited = true;
         update();
+        if (typeof field.dispatchEvent === "function" && typeof Event === "function") {
+          field.dispatchEvent(new Event("durationchange", { bubbles: true }));
+        }
         return;
       }
       const parsed = parseDurationAmount(input.value, currentUnit, minSeconds, maxSeconds);
@@ -1572,6 +1493,9 @@ function setUpDurationFields() {
       liveStatus.textContent = tFormat("js.duration.converted", {
         value: formatUnitCount(convertedAmount, currentUnit)
       });
+      if (typeof field.dispatchEvent === "function" && typeof Event === "function") {
+        field.dispatchEvent(new Event("durationchange", { bubbles: true }));
+      }
     };
 
     select.addEventListener("change", function () {
@@ -1659,61 +1583,9 @@ function setUpDurationFields() {
   return wiredOutputs;
 }
 
-// setUpDurations writes, under each duration field, the duration a person reads as the value
-// changes and as the browser restores it. Fields marked [data-duration-field] use the exact
-// amount-and-unit selector (setUpDurationFields); remaining legacy [data-duration-for] fields keep
-// seconds-only live feedback until their slices cut them over (#1204).
+// setUpDurations wires every [data-duration-field] control (#1204 decisions 4, 6 and 7).
 function setUpDurations() {
-  const wiredOutputs = setUpDurationFields();
-  document.querySelectorAll("[data-duration-for]").forEach(function (output) {
-    if (wiredOutputs.has(output)) {
-      return;
-    }
-    const input = document.getElementById(output.dataset.durationFor);
-    if (!input || !input.form) {
-      return;
-    }
-    const messages = Object.assign({}, input.form.dataset, output.dataset);
-    const serverErrorId = input.id + "-error";
-    const hadServerError = input.getAttribute("aria-invalid") === "true";
-    let holdingServerError = hadServerError;
-    let edited = false;
-    const clearServerError = function () {
-      holdingServerError = false;
-      const serverError = document.getElementById(serverErrorId);
-      if (serverError) {
-        serverError.remove();
-      }
-      removeDescribedByToken(input, serverErrorId);
-    };
-    const update = function () {
-      if (holdingServerError && (edited || input.value !== input.defaultValue)) {
-        clearServerError();
-      }
-      const described = describeSecondsResult(input.value, messages);
-      const liveInvalid = !described.valid;
-      if (holdingServerError) {
-        output.textContent = liveInvalid ? "" : described.text;
-        return;
-      }
-      output.textContent = described.text;
-      if (hadServerError) {
-        if (liveInvalid) {
-          input.setAttribute("aria-invalid", "true");
-        } else {
-          input.removeAttribute("aria-invalid");
-        }
-      }
-    };
-    const onInput = debounce(update, 300);
-    input.addEventListener("input", function () {
-      edited = true;
-      onInput();
-    });
-    // pageshow comes after the browser restores the form, as on Back, which fires no input.
-    window.addEventListener("pageshow", update);
-    update();
-  });
+  setUpDurationFields();
 }
 
 // changesToConfirm lists what a save of form changes that its page asks about first: the sentence,

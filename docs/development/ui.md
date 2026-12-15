@@ -498,9 +498,10 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   unit, keeps malformed drafts for correction, lets keyboard arrow navigation skip across
   incompatible options (such as days to months past weeks) without moving focus or submitting,
   formats chosen-unit range feedback from the shared `core/api.AllDurationBounds` bounds, and hands
-  server refusals back cleanly on edit (remaining legacy `[data-duration-for]` fields on client
-  Tokens and Sessions keep seconds-only live readouts until their cutover; #1204 decisions 4, 6
-  and 7), and a form marked
+  server refusals back cleanly on edit (`static/pages/admin-settings-sessions.js` pairs with those
+  controls on Sessions to update the polite mode, inactive-group, and equal-limits hints on mode
+  switches, edits, `durationchange`, and `pageshow` without disabling or modifying inputs; #1204
+  decisions 4 and 6–8), and a form marked
   `data-confirm-dialog` asks before a save whose consequences need saying, every one in one
   `modal_dialog` of type `confirm_change`, each from a control marked `data-confirm` against the
   value stored when the page was drawn (`data-stored-value`, `data-stored-checked`), as `shell.js`

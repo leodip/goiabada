@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
+	"github.com/leodip/goiabada/adminconsole/internal/duration"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/mocks"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
 	"github.com/leodip/goiabada/core/api"
@@ -19,11 +20,19 @@ import (
 
 // sessionsAPI answers the stored session settings and records the save the page sends.
 type sessionsAPI struct {
+	stored    *api.SettingsSessionsResponse
 	sent      *api.UpdateSettingsSessionsRequest
+	getErr    error
 	updateErr error
 }
 
 func (a *sessionsAPI) GetSettingsSessions(context.Context, string) (*api.SettingsSessionsResponse, error) {
+	if a.getErr != nil {
+		return nil, a.getErr
+	}
+	if a.stored != nil {
+		return a.stored, nil
+	}
 	return &api.SettingsSessionsResponse{
 		UserSessionIdleTimeoutInSeconds:  7200,
 		UserSessionMaxLifetimeInSeconds:  86400,
@@ -42,8 +51,23 @@ func (a *sessionsAPI) UpdateSettingsSessions(_ context.Context, _ string, reques
 	return &api.SettingsSessionsResponse{}, nil
 }
 
-// The page shows the per-user session cap beside the two lifetimes (#564 decision 6), and whether
-// users stay signed in after the browser closes (#743 decision 4).
+func baseSessionsForm() url.Values {
+	return url.Values{
+		"userSessionIdleTimeoutAmount":  {"3600"},
+		"userSessionIdleTimeoutUnit":    {"seconds"},
+		"userSessionMaxLifetimeAmount":  {"43200"},
+		"userSessionMaxLifetimeUnit":    {"seconds"},
+		"maxUserSessionsPerUser":        {"20"},
+		"keepSignedIn":                  {"ask"},
+		"keepSignedInIdleTimeoutAmount": {"7"},
+		"keepSignedInIdleTimeoutUnit":   {"days"},
+		"keepSignedInMaxLifetimeAmount": {"30"},
+		"keepSignedInMaxLifetimeUnit":   {"days"},
+	}
+}
+
+// The page shows the per-user session cap, the browser-restart choice, and all four durations in
+// their largest exact whole unit through days (#564, #743, #1204 decision 4).
 func TestHandleSessionsGet_ShowsTheCapAndKeepSignedInBesideTheLifetimes(t *testing.T) {
 	httpHelper := handlersmocks.NewHTTPHelper(t)
 	handlertest.RefuseInternalServerError(t, httpHelper)
@@ -60,11 +84,41 @@ func TestHandleSessionsGet_ShowsTheCapAndKeepSignedInBesideTheLifetimes(t *testi
 	assert.Equal(t, SettingsSessionGet{
 		UserSessionIdleTimeoutInSeconds:  7200,
 		UserSessionMaxLifetimeInSeconds:  86400,
+		UserSessionIdleTimeout:           duration.FieldValue{Amount: "2", Unit: duration.UnitHours},
+		UserSessionMaxLifetime:           duration.FieldValue{Amount: "1", Unit: duration.UnitDays},
 		MaxUserSessionsPerUser:           20,
 		KeepSignedIn:                     "never",
 		KeepSignedInIdleTimeoutInSeconds: 604800,
 		KeepSignedInMaxLifetimeInSeconds: 2592000,
+		KeepSignedInIdleTimeout:          duration.FieldValue{Amount: "7", Unit: duration.UnitDays},
+		KeepSignedInMaxLifetime:          duration.FieldValue{Amount: "30", Unit: duration.UnitDays},
 	}, bind["settings"])
+}
+
+// Migrated settings (1,800s and 14,400s copied to both pairs by migration 000102) open cleanly as
+// 30 minutes and 4 hours in both groups.
+func TestHandleSessionsGet_OpensMigratedValuesInExactWholeUnits(t *testing.T) {
+	httpHelper := handlersmocks.NewHTTPHelper(t)
+	handlertest.RefuseInternalServerError(t, httpHelper)
+	handlertest.ExpectRender(httpHelper, mock.Anything, "/admin_settings_sessions.html").Once()
+
+	apiClient := &sessionsAPI{stored: &api.SettingsSessionsResponse{
+		UserSessionIdleTimeoutInSeconds:  1800,
+		UserSessionMaxLifetimeInSeconds:  14400,
+		MaxUserSessionsPerUser:           20,
+		KeepSignedIn:                     "ask",
+		KeepSignedInIdleTimeoutInSeconds: 1800,
+		KeepSignedInMaxLifetimeInSeconds: 14400,
+	}}
+	req := handlertest.Request(http.MethodGet, "/admin/settings/sessions", handlertest.WithAccessToken())
+	HandleSessionsGet(httpHelper, newSettingsTestStore(), apiClient).ServeHTTP(httptest.NewRecorder(), req)
+
+	bind := handlertest.Bind(t, httpHelper)
+	got := bind["settings"].(SettingsSessionGet)
+	assert.Equal(t, duration.FieldValue{Amount: "30", Unit: duration.UnitMinutes}, got.UserSessionIdleTimeout)
+	assert.Equal(t, duration.FieldValue{Amount: "4", Unit: duration.UnitHours}, got.UserSessionMaxLifetime)
+	assert.Equal(t, duration.FieldValue{Amount: "30", Unit: duration.UnitMinutes}, got.KeepSignedInIdleTimeout)
+	assert.Equal(t, duration.FieldValue{Amount: "4", Unit: duration.UnitHours}, got.KeepSignedInMaxLifetime)
 }
 
 // The save always sends the cap, as entered. 0 is a cap, no limit, so it is sent as 0.
@@ -78,15 +132,12 @@ func TestHandleSessionsPost_AlwaysSendsTheCap(t *testing.T) {
 			handlertest.RefuseInternalServerError(t, httpHelper)
 			apiClient := &sessionsAPI{}
 
+			form := baseSessionsForm()
+			form.Set("maxUserSessionsPerUser", entered.value)
+			form.Set("keepSignedInIdleTimeoutAmount", " 7 ")
+
 			req := handlertest.Request(http.MethodPost, "/admin/settings/sessions",
-				handlertest.WithAccessToken(), handlertest.WithForm(url.Values{
-					"userSessionIdleTimeoutInSeconds":  {"3600"},
-					"userSessionMaxLifetimeInSeconds":  {"43200"},
-					"maxUserSessionsPerUser":           {entered.value},
-					"keepSignedIn":                     {"ask"},
-					"keepSignedInIdleTimeoutInSeconds": {" 604800 "},
-					"keepSignedInMaxLifetimeInSeconds": {"2592000"},
-				}))
+				handlertest.WithAccessToken(), handlertest.WithForm(form))
 			w := httptest.NewRecorder()
 			HandleSessionsPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(w, req)
 
@@ -104,17 +155,18 @@ func TestHandleSessionsPost_AlwaysSendsTheCap(t *testing.T) {
 	}
 }
 
-// A value that is not a whole number is refused in the console, at its field, and nothing is sent:
-// sent as 0, a lifetime would be refused as not greater than zero, and the cap would be off.
+// A value that is not a whole number is refused in the console, at its field with group context,
+// and nothing is sent: sent as 0, a lifetime would be refused as not greater than zero, and the
+// cap would be off.
 func TestHandleSessionsPost_RefusesAValueThatIsNotAWholeNumberAtItsField(t *testing.T) {
 	testCases := []struct {
 		name, field, message string
 	}{
-		{"userSessionIdleTimeoutInSeconds", "userSessionIdleTimeoutInSeconds", "Enter the idle timeout as a whole number of seconds using digits 0 to 9."},
-		{"userSessionMaxLifetimeInSeconds", "userSessionMaxLifetimeInSeconds", "Enter the maximum lifetime as a whole number of seconds using digits 0 to 9."},
+		{"userSessionIdleTimeoutAmount", "userSessionIdleTimeoutAmount", "Regular sessions: Enter a whole number using digits 0 to 9."},
+		{"userSessionMaxLifetimeAmount", "userSessionMaxLifetimeAmount", "Regular sessions: Enter a whole number using digits 0 to 9."},
 		{"maxUserSessionsPerUser", "maxUserSessionsPerUser", "Enter the maximum sessions per user as a whole number, from 0 to 1000."},
-		{"keepSignedInIdleTimeoutInSeconds", "keepSignedInIdleTimeoutInSeconds", "Enter the idle timeout when kept signed in as a whole number of seconds using digits 0 to 9."},
-		{"keepSignedInMaxLifetimeInSeconds", "keepSignedInMaxLifetimeInSeconds", "Enter the maximum lifetime when kept signed in as a whole number of seconds using digits 0 to 9."},
+		{"keepSignedInIdleTimeoutAmount", "keepSignedInIdleTimeoutAmount", "Sessions for users choosing Yes: Enter a whole number using digits 0 to 9."},
+		{"keepSignedInMaxLifetimeAmount", "keepSignedInMaxLifetimeAmount", "Sessions for users choosing Yes: Enter a whole number using digits 0 to 9."},
 	}
 	for _, tc := range testCases {
 		for _, entered := range []string{"abc", ""} {
@@ -123,14 +175,7 @@ func TestHandleSessionsPost_RefusesAValueThatIsNotAWholeNumberAtItsField(t *test
 				handlertest.RefuseInternalServerError(t, httpHelper)
 				handlertest.ExpectRender(httpHelper, mock.Anything, "/admin_settings_sessions.html").Once()
 				apiClient := &sessionsAPI{}
-				form := url.Values{
-					"userSessionIdleTimeoutInSeconds":  {"3600"},
-					"userSessionMaxLifetimeInSeconds":  {"43200"},
-					"maxUserSessionsPerUser":           {"20"},
-					"keepSignedIn":                     {"ask"},
-					"keepSignedInIdleTimeoutInSeconds": {"604800"},
-					"keepSignedInMaxLifetimeInSeconds": {"2592000"},
-				}
+				form := baseSessionsForm()
 				form.Set(tc.field, entered)
 
 				req := handlertest.Request(http.MethodPost, "/admin/settings/sessions",
@@ -146,8 +191,8 @@ func TestHandleSessionsPost_RefusesAValueThatIsNotAWholeNumberAtItsField(t *test
 	}
 }
 
-// A refused save redraws the form with the cap as it was entered, beside the auth server's refusal,
-// which marks the field its code names.
+// A refused save redraws the form with the cap and duration amount/unit pairs as entered, beside
+// the auth server's refusal, which marks the field its code names.
 func TestHandleSessionsPost_ARefusedSaveRedrawsTheCapAsEntered(t *testing.T) {
 	httpHelper := handlersmocks.NewHTTPHelper(t)
 	handlertest.RefuseInternalServerError(t, httpHelper)
@@ -162,12 +207,16 @@ func TestHandleSessionsPost_ARefusedSaveRedrawsTheCapAsEntered(t *testing.T) {
 
 	req := handlertest.Request(http.MethodPost, "/admin/settings/sessions",
 		handlertest.WithAccessToken(), handlertest.WithForm(url.Values{
-			"userSessionIdleTimeoutInSeconds":  {"3600"},
-			"userSessionMaxLifetimeInSeconds":  {"43200"},
-			"maxUserSessionsPerUser":           {"1001"},
-			"keepSignedIn":                     {"always"},
-			"keepSignedInIdleTimeoutInSeconds": {"172800"},
-			"keepSignedInMaxLifetimeInSeconds": {"1209600"},
+			"userSessionIdleTimeoutAmount":  {"1"},
+			"userSessionIdleTimeoutUnit":    {"hours"},
+			"userSessionMaxLifetimeAmount":  {"12"},
+			"userSessionMaxLifetimeUnit":    {"hours"},
+			"maxUserSessionsPerUser":        {"1001"},
+			"keepSignedIn":                  {"always"},
+			"keepSignedInIdleTimeoutAmount": {"2"},
+			"keepSignedInIdleTimeoutUnit":   {"days"},
+			"keepSignedInMaxLifetimeAmount": {"2"},
+			"keepSignedInMaxLifetimeUnit":   {"weeks"},
 		}))
 	HandleSessionsPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
@@ -175,16 +224,17 @@ func TestHandleSessionsPost_ARefusedSaveRedrawsTheCapAsEntered(t *testing.T) {
 	assert.Equal(t, refusal, bind["error"])
 	assert.Equal(t, "maxUserSessionsPerUser", bind["errorField"], "the refusal's code names its field")
 	assert.Equal(t, SettingsSessionPost{
-		UserSessionIdleTimeoutInSeconds:  "3600",
-		UserSessionMaxLifetimeInSeconds:  "43200",
-		MaxUserSessionsPerUser:           "1001",
-		KeepSignedIn:                     "always",
-		KeepSignedInIdleTimeoutInSeconds: "172800",
-		KeepSignedInMaxLifetimeInSeconds: "1209600",
+		UserSessionIdleTimeout:  duration.FieldValue{Amount: "1", Unit: duration.UnitHours},
+		UserSessionMaxLifetime:  duration.FieldValue{Amount: "12", Unit: duration.UnitHours},
+		MaxUserSessionsPerUser:  "1001",
+		KeepSignedIn:            "always",
+		KeepSignedInIdleTimeout: duration.FieldValue{Amount: "2", Unit: duration.UnitDays},
+		KeepSignedInMaxLifetime: duration.FieldValue{Amount: "2", Unit: duration.UnitWeeks},
 	}, bind["settings"])
 }
 
-// The save sends the mode chosen, as its wire value, for each of the three radio buttons.
+// The save sends the mode chosen, as its wire value, for each of the three radio buttons, and
+// saves inactive kept-signed-in values in Always and Never too (#1204 decision 8).
 func TestHandleSessionsPost_SendsTheKeepSignedInModeChosen(t *testing.T) {
 	for _, mode := range []string{"always", "ask", "never"} {
 		t.Run(mode, func(t *testing.T) {
@@ -192,21 +242,25 @@ func TestHandleSessionsPost_SendsTheKeepSignedInModeChosen(t *testing.T) {
 			handlertest.RefuseInternalServerError(t, httpHelper)
 			apiClient := &sessionsAPI{}
 
+			form := baseSessionsForm()
+			form.Set("keepSignedIn", mode)
+			form.Set("keepSignedInIdleTimeoutAmount", "2")
+			form.Set("keepSignedInIdleTimeoutUnit", "weeks")
+			form.Set("keepSignedInMaxLifetimeAmount", "1")
+			form.Set("keepSignedInMaxLifetimeUnit", "months")
+
 			req := handlertest.Request(http.MethodPost, "/admin/settings/sessions",
-				handlertest.WithAccessToken(), handlertest.WithForm(url.Values{
-					"userSessionIdleTimeoutInSeconds":  {"3600"},
-					"userSessionMaxLifetimeInSeconds":  {"43200"},
-					"maxUserSessionsPerUser":           {"20"},
-					"keepSignedIn":                     {mode},
-					"keepSignedInIdleTimeoutInSeconds": {"604800"},
-					"keepSignedInMaxLifetimeInSeconds": {"2592000"},
-				}))
+				handlertest.WithAccessToken(), handlertest.WithForm(form))
 			w := httptest.NewRecorder()
 			HandleSessionsPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(w, req)
 
 			assert.Equal(t, http.StatusFound, w.Code)
 			require.NotNil(t, apiClient.sent)
 			assert.Equal(t, mode, apiClient.sent.KeepSignedIn)
+			require.NotNil(t, apiClient.sent.KeepSignedInIdleTimeoutInSeconds)
+			assert.Equal(t, 1209600, *apiClient.sent.KeepSignedInIdleTimeoutInSeconds)
+			require.NotNil(t, apiClient.sent.KeepSignedInMaxLifetimeInSeconds)
+			assert.Equal(t, 2592000, *apiClient.sent.KeepSignedInMaxLifetimeInSeconds)
 		})
 	}
 }
@@ -221,14 +275,10 @@ func TestHandleSessionsPost_ARefusedKeepSignedInIsMarkedAtItsRadioButtons(t *tes
 	apiClient := &sessionsAPI{updateErr: &apiclient.APIError{Code: "handler.settings_sessions.keep_signed_in_required",
 		Message: refusal, StatusCode: http.StatusBadRequest}}
 
+	form := baseSessionsForm()
+	form.Del("keepSignedIn")
 	req := handlertest.Request(http.MethodPost, "/admin/settings/sessions",
-		handlertest.WithAccessToken(), handlertest.WithForm(url.Values{
-			"userSessionIdleTimeoutInSeconds":  {"3600"},
-			"userSessionMaxLifetimeInSeconds":  {"43200"},
-			"maxUserSessionsPerUser":           {"20"},
-			"keepSignedInIdleTimeoutInSeconds": {"604800"},
-			"keepSignedInMaxLifetimeInSeconds": {"2592000"},
-		}))
+		handlertest.WithAccessToken(), handlertest.WithForm(form))
 	HandleSessionsPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 	require.NotNil(t, apiClient.sent)
@@ -238,21 +288,85 @@ func TestHandleSessionsPost_ARefusedKeepSignedInIsMarkedAtItsRadioButtons(t *tes
 	assert.Equal(t, "keepSignedIn", bind["errorField"])
 }
 
-// Each kept-lifetime API refusal code maps to its own field on the Sessions form (#1107 decision 4).
-func TestHandleSessionsPost_MapsEachKeptLifetimeRefusalToItsField(t *testing.T) {
+// Each Admin API duration refusal code maps to its own *Amount field with localized group-identified
+// chosen-unit guidance without parsing the API's translated prose (#1107 decision 4, #1204
+// decisions 7 and 8).
+func TestHandleSessionsPost_MapsEachDurationRefusalToItsFieldWithChosenUnitGuidance(t *testing.T) {
 	testCases := []struct {
-		code  string
-		field string
+		code    string
+		field   string
+		message string
 	}{
-		{"handler.settings_sessions.keep_signed_in_idle_timeout_required", "keepSignedInIdleTimeoutInSeconds"},
-		{"handler.settings_sessions.keep_signed_in_idle_timeout_not_positive", "keepSignedInIdleTimeoutInSeconds"},
-		{"handler.settings_sessions.keep_signed_in_idle_timeout_too_large", "keepSignedInIdleTimeoutInSeconds"},
-		{"handler.settings_sessions.keep_signed_in_idle_timeout_above_max_lifetime", "keepSignedInIdleTimeoutInSeconds"},
-		{"handler.settings_sessions.keep_signed_in_idle_timeout_below_regular", "keepSignedInIdleTimeoutInSeconds"},
-		{"handler.settings_sessions.keep_signed_in_max_lifetime_required", "keepSignedInMaxLifetimeInSeconds"},
-		{"handler.settings_sessions.keep_signed_in_max_lifetime_not_positive", "keepSignedInMaxLifetimeInSeconds"},
-		{"handler.settings_sessions.keep_signed_in_max_lifetime_too_large", "keepSignedInMaxLifetimeInSeconds"},
-		{"handler.settings_sessions.keep_signed_in_max_lifetime_below_regular", "keepSignedInMaxLifetimeInSeconds"},
+		{
+			"handler.settings_sessions.idle_timeout_not_positive",
+			"userSessionIdleTimeoutAmount",
+			"Regular sessions: Enter at least 1 hour (minimum: 1 second).",
+		},
+		{
+			"handler.settings_sessions.idle_timeout_too_large",
+			"userSessionIdleTimeoutAmount",
+			"Regular sessions: Enter at most 44444 hours (maximum: 160000000 seconds).",
+		},
+		{
+			"handler.settings_sessions.idle_timeout_above_max_lifetime",
+			"userSessionIdleTimeoutAmount",
+			"In Regular sessions, the idle timeout can't be longer than the maximum lifetime. Enter at most 24 hours.",
+		},
+		{
+			"handler.settings_sessions.max_lifetime_not_positive",
+			"userSessionMaxLifetimeAmount",
+			"Regular sessions: Enter at least 1 day (minimum: 1 second).",
+		},
+		{
+			"handler.settings_sessions.max_lifetime_too_large",
+			"userSessionMaxLifetimeAmount",
+			"Regular sessions: Enter at most 1851 days (maximum: 160000000 seconds).",
+		},
+		{
+			"handler.settings_sessions.keep_signed_in_idle_timeout_required",
+			"keepSignedInIdleTimeoutAmount",
+			"Sessions for users choosing Yes: Enter a whole number using digits 0 to 9.",
+		},
+		{
+			"handler.settings_sessions.keep_signed_in_idle_timeout_not_positive",
+			"keepSignedInIdleTimeoutAmount",
+			"Sessions for users choosing Yes: Enter at least 1 hour (minimum: 1 second).",
+		},
+		{
+			"handler.settings_sessions.keep_signed_in_idle_timeout_too_large",
+			"keepSignedInIdleTimeoutAmount",
+			"Sessions for users choosing Yes: Enter at most 44444 hours (maximum: 160000000 seconds).",
+		},
+		{
+			"handler.settings_sessions.keep_signed_in_idle_timeout_above_max_lifetime",
+			"keepSignedInIdleTimeoutAmount",
+			"In Sessions for users choosing Yes, the idle timeout can't be longer than the maximum lifetime. Enter at most 720 hours.",
+		},
+		{
+			"handler.settings_sessions.keep_signed_in_idle_timeout_below_regular",
+			"keepSignedInIdleTimeoutAmount",
+			"In Sessions for users choosing Yes, the idle timeout can't be shorter than the Regular sessions idle timeout. Enter at least 2 hours.",
+		},
+		{
+			"handler.settings_sessions.keep_signed_in_max_lifetime_required",
+			"keepSignedInMaxLifetimeAmount",
+			"Sessions for users choosing Yes: Enter a whole number using digits 0 to 9.",
+		},
+		{
+			"handler.settings_sessions.keep_signed_in_max_lifetime_not_positive",
+			"keepSignedInMaxLifetimeAmount",
+			"Sessions for users choosing Yes: Enter at least 1 day (minimum: 1 second).",
+		},
+		{
+			"handler.settings_sessions.keep_signed_in_max_lifetime_too_large",
+			"keepSignedInMaxLifetimeAmount",
+			"Sessions for users choosing Yes: Enter at most 1851 days (maximum: 160000000 seconds).",
+		},
+		{
+			"handler.settings_sessions.keep_signed_in_max_lifetime_below_regular",
+			"keepSignedInMaxLifetimeAmount",
+			"In Sessions for users choosing Yes, the maximum lifetime can't be shorter than the Regular sessions maximum lifetime. Enter at least 1 day.",
+		},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.code, func(t *testing.T) {
@@ -261,23 +375,27 @@ func TestHandleSessionsPost_MapsEachKeptLifetimeRefusalToItsField(t *testing.T) 
 			handlertest.ExpectRender(httpHelper, mock.Anything, "/admin_settings_sessions.html").Once()
 			apiClient := &sessionsAPI{updateErr: &apiclient.APIError{
 				Code:       tc.code,
-				Message:    "Refused.",
+				Message:    "Unparsed server prose.",
 				StatusCode: http.StatusBadRequest,
 			}}
 
 			req := handlertest.Request(http.MethodPost, "/admin/settings/sessions",
 				handlertest.WithAccessToken(), handlertest.WithForm(url.Values{
-					"userSessionIdleTimeoutInSeconds":  {"3600"},
-					"userSessionMaxLifetimeInSeconds":  {"43200"},
-					"maxUserSessionsPerUser":           {"20"},
-					"keepSignedIn":                     {"ask"},
-					"keepSignedInIdleTimeoutInSeconds": {"604800"},
-					"keepSignedInMaxLifetimeInSeconds": {"2592000"},
+					"userSessionIdleTimeoutAmount":  {"2"},
+					"userSessionIdleTimeoutUnit":    {"hours"},
+					"userSessionMaxLifetimeAmount":  {"1"},
+					"userSessionMaxLifetimeUnit":    {"days"},
+					"maxUserSessionsPerUser":        {"20"},
+					"keepSignedIn":                  {"ask"},
+					"keepSignedInIdleTimeoutAmount": {"1"},
+					"keepSignedInIdleTimeoutUnit":   {"hours"},
+					"keepSignedInMaxLifetimeAmount": {"30"},
+					"keepSignedInMaxLifetimeUnit":   {"days"},
 				}))
 			HandleSessionsPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 			bind := handlertest.Bind(t, httpHelper)
-			assert.Equal(t, "Refused.", bind["error"])
+			assert.Equal(t, tc.message, bind["error"])
 			assert.Equal(t, tc.field, bind["errorField"])
 		})
 	}
@@ -286,23 +404,12 @@ func TestHandleSessionsPost_MapsEachKeptLifetimeRefusalToItsField(t *testing.T) 
 // The session cap and keep-signed-in choice are read from the request body alone: query values
 // cannot supply them when omitted or override what the body sent (#1204 decision 6).
 func TestHandleSessionsPost_ReadsCapAndKeepSignedInFromBodyOnly(t *testing.T) {
-	baseForm := func() url.Values {
-		return url.Values{
-			"userSessionIdleTimeoutInSeconds":  {"3600"},
-			"userSessionMaxLifetimeInSeconds":  {"43200"},
-			"maxUserSessionsPerUser":           {"20"},
-			"keepSignedIn":                     {"ask"},
-			"keepSignedInIdleTimeoutInSeconds": {"604800"},
-			"keepSignedInMaxLifetimeInSeconds": {"2592000"},
-		}
-	}
-
 	t.Run("query-only cap is ignored and refused as missing", func(t *testing.T) {
 		httpHelper := handlersmocks.NewHTTPHelper(t)
 		handlertest.RefuseInternalServerError(t, httpHelper)
 		handlertest.ExpectRender(httpHelper, mock.Anything, "/admin_settings_sessions.html").Once()
 		apiClient := &sessionsAPI{}
-		form := baseForm()
+		form := baseSessionsForm()
 		form.Del("maxUserSessionsPerUser")
 
 		req := handlertest.Request(http.MethodPost, "/admin/settings/sessions?maxUserSessionsPerUser=5",
@@ -321,7 +428,7 @@ func TestHandleSessionsPost_ReadsCapAndKeepSignedInFromBodyOnly(t *testing.T) {
 		handlertest.RefuseInternalServerError(t, httpHelper)
 		handlertest.ExpectRender(httpHelper, mock.Anything, "/admin_settings_sessions.html").Once()
 		apiClient := &sessionsAPI{}
-		form := baseForm()
+		form := baseSessionsForm()
 		form.Del("maxUserSessionsPerUser")
 
 		req := handlertest.Request(http.MethodPost, "/admin/settings/sessions",
@@ -338,7 +445,7 @@ func TestHandleSessionsPost_ReadsCapAndKeepSignedInFromBodyOnly(t *testing.T) {
 		httpHelper := handlersmocks.NewHTTPHelper(t)
 		handlertest.RefuseInternalServerError(t, httpHelper)
 		apiClient := &sessionsAPI{}
-		form := baseForm()
+		form := baseSessionsForm()
 		form.Set("maxUserSessionsPerUser", "12")
 
 		req := handlertest.Request(http.MethodPost, "/admin/settings/sessions?maxUserSessionsPerUser=5",
@@ -362,7 +469,7 @@ func TestHandleSessionsPost_ReadsCapAndKeepSignedInFromBodyOnly(t *testing.T) {
 			Message:    refusal,
 			StatusCode: http.StatusBadRequest,
 		}}
-		form := baseForm()
+		form := baseSessionsForm()
 		form.Del("keepSignedIn")
 
 		req := handlertest.Request(http.MethodPost, "/admin/settings/sessions?keepSignedIn=always",
@@ -381,7 +488,7 @@ func TestHandleSessionsPost_ReadsCapAndKeepSignedInFromBodyOnly(t *testing.T) {
 		httpHelper := handlersmocks.NewHTTPHelper(t)
 		handlertest.RefuseInternalServerError(t, httpHelper)
 		apiClient := &sessionsAPI{}
-		form := baseForm()
+		form := baseSessionsForm()
 		form.Set("keepSignedIn", "never")
 
 		req := handlertest.Request(http.MethodPost, "/admin/settings/sessions?keepSignedIn=always",
@@ -397,20 +504,9 @@ func TestHandleSessionsPost_ReadsCapAndKeepSignedInFromBodyOnly(t *testing.T) {
 
 // All four session duration fields follow decision 7's whole-number rules: optional leading '+'
 // and leading zeros succeed, while zero (0, +0, -0), negative values, non-ASCII digits, decimals,
-// malformed signs, above-max and overflowing values are refused at their field without calling the
-// Admin API (#1204 decision 7).
+// malformed signs, above-max and overflowing values are refused at their field with group context
+// and chosen-unit guidance without calling the Admin API (#1204 decisions 7 and 8).
 func TestHandleSessionsPost_EnforcesWholeNumberAndZeroRulesOnAllDurationFields(t *testing.T) {
-	baseForm := func() url.Values {
-		return url.Values{
-			"userSessionIdleTimeoutInSeconds":  {"3600"},
-			"userSessionMaxLifetimeInSeconds":  {"43200"},
-			"maxUserSessionsPerUser":           {"20"},
-			"keepSignedIn":                     {"ask"},
-			"keepSignedInIdleTimeoutInSeconds": {"604800"},
-			"keepSignedInMaxLifetimeInSeconds": {"2592000"},
-		}
-	}
-
 	t.Run("accepts leading plus, leading zeros and surrounding whitespace on all four durations", func(t *testing.T) {
 		httpHelper := handlersmocks.NewHTTPHelper(t)
 		handlertest.RefuseInternalServerError(t, httpHelper)
@@ -418,12 +514,16 @@ func TestHandleSessionsPost_EnforcesWholeNumberAndZeroRulesOnAllDurationFields(t
 
 		req := handlertest.Request(http.MethodPost, "/admin/settings/sessions",
 			handlertest.WithAccessToken(), handlertest.WithForm(url.Values{
-				"userSessionIdleTimeoutInSeconds":  {" +90 "},
-				"userSessionMaxLifetimeInSeconds":  {"007200"},
-				"maxUserSessionsPerUser":           {"20"},
-				"keepSignedIn":                     {"ask"},
-				"keepSignedInIdleTimeoutInSeconds": {"+00604800"},
-				"keepSignedInMaxLifetimeInSeconds": {" +160000000 "},
+				"userSessionIdleTimeoutAmount":  {" +90 "},
+				"userSessionIdleTimeoutUnit":    {"seconds"},
+				"userSessionMaxLifetimeAmount":  {"002"},
+				"userSessionMaxLifetimeUnit":    {"hours"},
+				"maxUserSessionsPerUser":        {"20"},
+				"keepSignedIn":                  {"ask"},
+				"keepSignedInIdleTimeoutAmount": {"+001"},
+				"keepSignedInIdleTimeoutUnit":   {"weeks"},
+				"keepSignedInMaxLifetimeAmount": {" +61 "},
+				"keepSignedInMaxLifetimeUnit":   {"months"},
 			}))
 		w := httptest.NewRecorder()
 		HandleSessionsPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(w, req)
@@ -435,42 +535,56 @@ func TestHandleSessionsPost_EnforcesWholeNumberAndZeroRulesOnAllDurationFields(t
 		require.NotNil(t, apiClient.sent.KeepSignedInIdleTimeoutInSeconds)
 		assert.Equal(t, 604800, *apiClient.sent.KeepSignedInIdleTimeoutInSeconds)
 		require.NotNil(t, apiClient.sent.KeepSignedInMaxLifetimeInSeconds)
-		assert.Equal(t, 160000000, *apiClient.sent.KeepSignedInMaxLifetimeInSeconds)
+		assert.Equal(t, 61*2592000, *apiClient.sent.KeepSignedInMaxLifetimeInSeconds)
 	})
 
 	fields := []struct {
 		field       string
+		unitField   string
+		unit        string
 		malformed   string
 		notPositive string
 		tooLarge    string
 	}{
 		{
-			field:       "userSessionIdleTimeoutInSeconds",
-			malformed:   "Enter the idle timeout as a whole number of seconds using digits 0 to 9.",
-			notPositive: "The idle timeout must be greater than zero.",
-			tooLarge:    "The idle timeout can't be more than 160000000 seconds.",
+			field:       "userSessionIdleTimeoutAmount",
+			unitField:   "userSessionIdleTimeoutUnit",
+			unit:        "seconds",
+			malformed:   "Regular sessions: Enter a whole number using digits 0 to 9.",
+			notPositive: "Regular sessions: Enter at least 1 second.",
+			tooLarge:    "Regular sessions: Enter at most 160000000 seconds.",
 		},
 		{
-			field:       "userSessionMaxLifetimeInSeconds",
-			malformed:   "Enter the maximum lifetime as a whole number of seconds using digits 0 to 9.",
-			notPositive: "The maximum lifetime must be greater than zero.",
-			tooLarge:    "The maximum lifetime can't be more than 160000000 seconds.",
+			field:       "userSessionMaxLifetimeAmount",
+			unitField:   "userSessionMaxLifetimeUnit",
+			unit:        "seconds",
+			malformed:   "Regular sessions: Enter a whole number using digits 0 to 9.",
+			notPositive: "Regular sessions: Enter at least 1 second.",
+			tooLarge:    "Regular sessions: Enter at most 160000000 seconds.",
 		},
 		{
-			field:       "keepSignedInIdleTimeoutInSeconds",
-			malformed:   "Enter the idle timeout when kept signed in as a whole number of seconds using digits 0 to 9.",
-			notPositive: "The idle timeout when kept signed in must be greater than zero.",
-			tooLarge:    "The idle timeout when kept signed in can't be more than 160000000 seconds.",
+			field:       "keepSignedInIdleTimeoutAmount",
+			unitField:   "keepSignedInIdleTimeoutUnit",
+			unit:        "months",
+			malformed:   "Sessions for users choosing Yes: Enter a whole number using digits 0 to 9.",
+			notPositive: "Sessions for users choosing Yes: Enter at least 1 month (minimum: 1 second).",
+			tooLarge:    "Sessions for users choosing Yes: Enter at most 61 months (maximum: 160000000 seconds).",
 		},
 		{
-			field:       "keepSignedInMaxLifetimeInSeconds",
-			malformed:   "Enter the maximum lifetime when kept signed in as a whole number of seconds using digits 0 to 9.",
-			notPositive: "The maximum lifetime when kept signed in must be greater than zero.",
-			tooLarge:    "The maximum lifetime when kept signed in can't be more than 160000000 seconds.",
+			field:       "keepSignedInMaxLifetimeAmount",
+			unitField:   "keepSignedInMaxLifetimeUnit",
+			unit:        "months",
+			malformed:   "Sessions for users choosing Yes: Enter a whole number using digits 0 to 9.",
+			notPositive: "Sessions for users choosing Yes: Enter at least 1 month (minimum: 1 second).",
+			tooLarge:    "Sessions for users choosing Yes: Enter at most 61 months (maximum: 160000000 seconds).",
 		},
 	}
 
 	for _, f := range fields {
+		aboveMaxVal := "160000001"
+		if f.unit == "months" {
+			aboveMaxVal = "62"
+		}
 		for _, tc := range []struct {
 			name    string
 			entered string
@@ -485,7 +599,7 @@ func TestHandleSessionsPost_EnforcesWholeNumberAndZeroRulesOnAllDurationFields(t
 			{"comma decimal", "1,5", f.malformed},
 			{"non-ASCII digits", "٣٠", f.malformed},
 			{"malformed sign", "+-1", f.malformed},
-			{"above max", "160000001", f.tooLarge},
+			{"above max", aboveMaxVal, f.tooLarge},
 			{"overflow", "999999999999999999999", f.tooLarge},
 		} {
 			t.Run(f.field+"/"+tc.name, func(t *testing.T) {
@@ -493,8 +607,9 @@ func TestHandleSessionsPost_EnforcesWholeNumberAndZeroRulesOnAllDurationFields(t
 				handlertest.RefuseInternalServerError(t, httpHelper)
 				handlertest.ExpectRender(httpHelper, mock.Anything, "/admin_settings_sessions.html").Once()
 				apiClient := &sessionsAPI{}
-				form := baseForm()
+				form := baseSessionsForm()
 				form.Set(f.field, tc.entered)
+				form.Set(f.unitField, f.unit)
 
 				req := handlertest.Request(http.MethodPost, "/admin/settings/sessions",
 					handlertest.WithAccessToken(), handlertest.WithForm(form))
@@ -507,4 +622,154 @@ func TestHandleSessionsPost_EnforcesWholeNumberAndZeroRulesOnAllDurationFields(t
 			})
 		}
 	}
+}
+
+// Slice 6: exact amount+unit form transport, structurally unusable refusal with stored redraw,
+// group-identified standalone errors, and chosen-unit API refusal mapping (#1204 decisions 4, 6-8).
+func TestHandleSessionsPost_ExactUnitsUnusableFormsAndGroupRefusals(t *testing.T) {
+	validForm := func() url.Values {
+		return url.Values{
+			"userSessionIdleTimeoutAmount":  {"2"},
+			"userSessionIdleTimeoutUnit":    {"hours"},
+			"userSessionMaxLifetimeAmount":  {"1"},
+			"userSessionMaxLifetimeUnit":    {"days"},
+			"maxUserSessionsPerUser":        {"20"},
+			"keepSignedIn":                  {"ask"},
+			"keepSignedInIdleTimeoutAmount": {"1"},
+			"keepSignedInIdleTimeoutUnit":   {"weeks"},
+			"keepSignedInMaxLifetimeAmount": {"1"},
+			"keepSignedInMaxLifetimeUnit":   {"months"},
+		}
+	}
+
+	t.Run("converts all six units to exact seconds and preserves independent mapping", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		apiClient := &sessionsAPI{}
+
+		req := handlertest.Request(http.MethodPost, "/admin/settings/sessions",
+			handlertest.WithAccessToken(), handlertest.WithForm(validForm()))
+		w := httptest.NewRecorder()
+		HandleSessionsPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusFound, w.Code)
+		require.NotNil(t, apiClient.sent)
+		assert.Equal(t, 7200, apiClient.sent.UserSessionIdleTimeoutInSeconds)
+		assert.Equal(t, 86400, apiClient.sent.UserSessionMaxLifetimeInSeconds)
+		require.NotNil(t, apiClient.sent.KeepSignedInIdleTimeoutInSeconds)
+		assert.Equal(t, 604800, *apiClient.sent.KeepSignedInIdleTimeoutInSeconds)
+		require.NotNil(t, apiClient.sent.KeepSignedInMaxLifetimeInSeconds)
+		assert.Equal(t, 2592000, *apiClient.sent.KeepSignedInMaxLifetimeInSeconds)
+	})
+
+	t.Run("structurally unusable submission writes nothing and redraws stored settings with review notice", func(t *testing.T) {
+		unusable := map[string]struct {
+			path string
+			form url.Values
+		}{
+			"legacy seconds keys": {
+				path: "/admin/settings/sessions",
+				form: url.Values{
+					"userSessionIdleTimeoutInSeconds":  {"7200"},
+					"userSessionMaxLifetimeInSeconds":  {"86400"},
+					"maxUserSessionsPerUser":           {"20"},
+					"keepSignedIn":                     {"ask"},
+					"keepSignedInIdleTimeoutInSeconds": {"604800"},
+					"keepSignedInMaxLifetimeInSeconds": {"2592000"},
+				},
+			},
+			"mixed legacy and new": {
+				path: "/admin/settings/sessions",
+				form: func() url.Values {
+					f := validForm()
+					f.Set("userSessionIdleTimeoutInSeconds", "7200")
+					return f
+				}(),
+			},
+			"missing unit": {
+				path: "/admin/settings/sessions",
+				form: func() url.Values {
+					f := validForm()
+					f.Del("keepSignedInMaxLifetimeUnit")
+					return f
+				}(),
+			},
+			"duplicate unit": {
+				path: "/admin/settings/sessions",
+				form: func() url.Values {
+					f := validForm()
+					f.Add("userSessionIdleTimeoutUnit", "minutes")
+					return f
+				}(),
+			},
+			"invalid unit": {
+				path: "/admin/settings/sessions",
+				form: func() url.Values {
+					f := validForm()
+					f.Set("userSessionMaxLifetimeUnit", "years")
+					return f
+				}(),
+			},
+			"unknown key": {
+				path: "/admin/settings/sessions",
+				form: func() url.Values {
+					f := validForm()
+					f.Set("extraField", "1")
+					return f
+				}(),
+			},
+			"query-only duration parts": {
+				path: "/admin/settings/sessions?userSessionIdleTimeoutAmount=2&userSessionIdleTimeoutUnit=hours",
+				form: func() url.Values {
+					f := validForm()
+					f.Del("userSessionIdleTimeoutAmount")
+					f.Del("userSessionIdleTimeoutUnit")
+					return f
+				}(),
+			},
+		}
+		for name, tc := range unusable {
+			t.Run(name, func(t *testing.T) {
+				httpHelper := handlersmocks.NewHTTPHelper(t)
+				handlertest.RefuseInternalServerError(t, httpHelper)
+				handlertest.ExpectRender(httpHelper, mock.Anything, "/admin_settings_sessions.html").Once()
+				apiClient := &sessionsAPI{}
+
+				req := handlertest.Request(http.MethodPost, tc.path,
+					handlertest.WithAccessToken(), handlertest.WithForm(tc.form))
+				HandleSessionsPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+
+				assert.Nil(t, apiClient.sent, "no write on unusable form")
+				bind := handlertest.Bind(t, httpHelper)
+				assert.Equal(t, "This page is out of date or incomplete. Nothing was saved: review the current settings and reapply your changes.", bind["error"])
+				assert.Empty(t, bind["errorField"])
+				_, isGet := bind["settings"].(SettingsSessionGet)
+				assert.True(t, isGet, "redraws stored settings")
+			})
+		}
+	})
+
+	t.Run("cross-field API refusal on inactive field in Always identifies the group and gives chosen-unit guidance", func(t *testing.T) {
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.RefuseInternalServerError(t, httpHelper)
+		handlertest.ExpectRender(httpHelper, mock.Anything, "/admin_settings_sessions.html").Once()
+		apiClient := &sessionsAPI{updateErr: &apiclient.APIError{
+			Code:       "handler.settings_sessions.keep_signed_in_idle_timeout_below_regular",
+			Message:    "Translated prose from server that must not be parsed.",
+			StatusCode: http.StatusBadRequest,
+		}}
+		form := validForm()
+		form.Set("keepSignedIn", "always")
+		form.Set("keepSignedInIdleTimeoutAmount", "1")
+		form.Set("keepSignedInIdleTimeoutUnit", "hours")
+
+		req := handlertest.Request(http.MethodPost, "/admin/settings/sessions",
+			handlertest.WithAccessToken(), handlertest.WithForm(form))
+		HandleSessionsPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+
+		bind := handlertest.Bind(t, httpHelper)
+		assert.Equal(t, "keepSignedInIdleTimeoutAmount", bind["errorField"])
+		assert.Equal(t, "In Sessions for users choosing Yes, the idle timeout can't be shorter than the Regular sessions idle timeout. Enter at least 2 hours.", bind["error"])
+		assert.Equal(t, "always", bind["settings"].(SettingsSessionPost).KeepSignedIn)
+	})
 }

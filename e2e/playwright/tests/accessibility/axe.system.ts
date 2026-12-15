@@ -67,7 +67,28 @@ test("the settings pages saved, refused, and asking first", async ({ page }) => 
       path: "sessions",
       states: [
         savedAsItStands("sessions", "session settings saved"),
-        refusedAt("sessions", "session settings, the idle timeout refused", "userSessionIdleTimeoutInSeconds", "ten"),
+        refusedAt("sessions", "session settings, the idle timeout refused", "userSessionIdleTimeoutAmount", "ten"),
+        {
+          name: "session settings, inactive kept-signed-in group under Always",
+          reach: async () => {
+            await page.goto(settings("sessions"));
+            await page.getByRole("radio", { name: "Always", exact: true }).check();
+            await expect(page.locator("#keepSignedInInactiveBadge")).toBeVisible();
+          },
+        },
+        {
+          name: "session settings, matching limits note under Let each user choose",
+          reach: async () => {
+            await page.goto(settings("sessions"));
+            await page.locator("#keepSignedInIdleTimeoutAmount").fill("");
+            await page.locator("#keepSignedInIdleTimeoutUnit").selectOption("hours");
+            await page.locator("#keepSignedInIdleTimeoutAmount").fill("2");
+            await page.locator("#keepSignedInMaxLifetimeAmount").fill("");
+            await page.locator("#keepSignedInMaxLifetimeUnit").selectOption("days");
+            await page.locator("#keepSignedInMaxLifetimeAmount").fill("1");
+            await expect(page.locator("#sessionEqualLimitsNote")).toBeVisible();
+          },
+        },
       ],
     },
     {

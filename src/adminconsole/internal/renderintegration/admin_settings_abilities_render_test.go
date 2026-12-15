@@ -83,14 +83,18 @@ func TestRender_AdminSettings_Abilities(t *testing.T) {
 		}
 		readerSess := renderPageWithScope(t, renderer, "/admin/settings/sessions", "/layouts/menu_layout.html", "/admin_settings_sessions.html",
 			sessionsBind(), nil, "openid authserver:read-settings", "en", settings)
-		assert.Contains(t, readerSess, "3600")
+		assert.Contains(t, readerSess, "3600 seconds")
+		assert.Contains(t, readerSess, "86400 seconds")
+		assert.Contains(t, readerSess, "604800 seconds")
 		assert.Contains(t, readerSess, "Let each user choose")
 		assert.NotContains(t, readerSess, `<form`)
 		assert.NotContains(t, readerSess, `id="btnSave"`)
+		assert.NotContains(t, readerSess, `admin-settings-sessions.js`)
 
 		writerSess := renderPageWithScope(t, renderer, "/admin/settings/sessions", "/layouts/menu_layout.html", "/admin_settings_sessions.html",
 			sessionsBind(), nil, "openid authserver:manage-settings", "en", settings)
 		assert.Contains(t, writerSess, `id="btnSave"`)
+		assert.Contains(t, writerSess, `admin-settings-sessions.js`)
 
 		tokensBind := func() map[string]interface{} {
 			return map[string]interface{}{

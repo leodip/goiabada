@@ -12,61 +12,159 @@ import { browserSignInClient } from "../../../lib/test-clients";
 const sessionsPath = "/admin/settings/sessions";
 const tokensPath = "/admin/settings/tokens";
 
-test("session timeouts are saved, and refused when inconsistent or not whole numbers", async ({ page }) => {
+test("session timeouts are grouped by sign-in choice, saved with exact units, and refused in the chosen unit", async ({ page }) => {
   await withSettingsRestored(page, sessionsPath, async () => {
-    for (const { values, field, message } of [
-      {
-        values: { userSessionIdleTimeoutInSeconds: "90000", userSessionMaxLifetimeInSeconds: "86400" },
-        field: "userSessionIdleTimeoutInSeconds",
-        message: "The idle timeout can't be longer than the maximum lifetime.",
-      },
-      // Not a whole number: refused by the console itself, at its field.
-      {
-        values: { userSessionMaxLifetimeInSeconds: "abc" },
-        field: "userSessionMaxLifetimeInSeconds",
-        message: "Enter the maximum lifetime as a whole number of seconds using digits 0 to 9.",
-      },
-    ]) {
-      await page.goto(`${env.adminUrl}${sessionsPath}`);
-      await fillSettingsForm(page, values);
-      await page.locator("#btnSave").click();
-      await expectFieldRefusal(page, field, message);
-      await page.waitForLoadState();
-      if (values.userSessionMaxLifetimeInSeconds === "abc") {
-        // The readout stays silent about an invalid number on the refused field until edited, when
-        // the live check removes the stale server sentence and drives aria-invalid (#845 decision 14, D2).
-        const maxLifetime = page.locator("#userSessionMaxLifetimeInSeconds");
-        const readout = page.locator('[data-duration-for="userSessionMaxLifetimeInSeconds"]');
-        await expect(readout).toHaveText("");
-        await maxLifetime.fill("ab");
-        await expect(readout).toHaveText("Enter a whole number of seconds using digits 0 to 9.");
-        await expect(page.locator("#userSessionMaxLifetimeInSeconds-error")).toHaveCount(0);
-        await expect(maxLifetime).toHaveAttribute("aria-invalid", "true");
-        await maxLifetime.fill("0");
-        await expect(readout).toHaveText("Enter at least 1 second.");
-        await expect(maxLifetime).toHaveAttribute("aria-invalid", "true");
-        await maxLifetime.fill("+90");
-        await expect(readout).toHaveText("1 minute, 30 seconds");
-        await expect(maxLifetime).not.toHaveAttribute("aria-invalid");
-        await maxLifetime.fill("3600");
-        await expect(readout).toHaveText("1 hour");
-        await expect(maxLifetime).not.toHaveAttribute("aria-invalid");
-      } else if (values.userSessionIdleTimeoutInSeconds === "90000") {
-        await expect(page.locator('[data-duration-for="userSessionIdleTimeoutInSeconds"]')).toHaveText("1 day, 1 hour");
-      }
-    }
+    const regIdleAmount = page.locator("#userSessionIdleTimeoutAmount");
+    const regIdleUnit = page.locator("#userSessionIdleTimeoutUnit");
+    const regMaxAmount = page.locator("#userSessionMaxLifetimeAmount");
+    const regMaxUnit = page.locator("#userSessionMaxLifetimeUnit");
+    const keepIdleAmount = page.locator("#keepSignedInIdleTimeoutAmount");
+    const keepIdleUnit = page.locator("#keepSignedInIdleTimeoutUnit");
+    const keepMaxAmount = page.locator("#keepSignedInMaxLifetimeAmount");
+    const keepMaxUnit = page.locator("#keepSignedInMaxLifetimeUnit");
+    const inactiveBadge = page.locator("#keepSignedInInactiveBadge");
+    const equalNote = page.locator("#sessionEqualLimitsNote");
 
+    // Fresh defaults open in clean units with Let each user choose checked and no inactive/equal alerts.
     await page.goto(`${env.adminUrl}${sessionsPath}`);
-    await expect(page.locator('[data-duration-for="keepSignedInIdleTimeoutInSeconds"]')).toHaveText("7 days");
-    await expect(page.locator('[data-duration-for="keepSignedInMaxLifetimeInSeconds"]')).toHaveText("30 days");
+    await expect(page.getByRole("radio", { name: keepSignedInLabels.ask, exact: true })).toBeChecked();
+    await expect(regIdleAmount).toHaveValue("2");
+    await expect(regIdleUnit).toHaveValue("hours");
+    await expect(regMaxAmount).toHaveValue("1");
+    await expect(regMaxUnit).toHaveValue("days");
+    await expect(keepIdleAmount).toHaveValue("7");
+    await expect(keepIdleUnit).toHaveValue("days");
+    await expect(keepMaxAmount).toHaveValue("30");
+    await expect(keepMaxUnit).toHaveValue("days");
+    await expect(page.locator('[data-duration-for="keepSignedInIdleTimeoutAmount"]')).toHaveText("7 days");
+    await expect(page.locator('[data-duration-for="keepSignedInMaxLifetimeAmount"]')).toHaveText("30 days");
+    await expect(inactiveBadge).toBeHidden();
+    await expect(equalNote).toBeHidden();
+
+    // Regular idle > max in hours: refused at Regular idle with group-named chosen-unit guidance.
+    await regIdleAmount.fill("25");
+    await page.locator("#btnSave").click();
+    await expectFieldRefusal(
+      page,
+      "userSessionIdleTimeoutAmount",
+      "In Regular sessions, the idle timeout can't be longer than the maximum lifetime. Enter at most 24 hours.",
+    );
+    await expect(page.locator('[data-duration-for="userSessionIdleTimeoutAmount"]')).toHaveText("1 day, 1 hour");
+
+    // Not a whole number: refused by the console itself, staying silent until edited, then handing
+    // over to live validation in the chosen unit without competing messages (#845 D2, #1204).
+    await page.goto(`${env.adminUrl}${sessionsPath}`);
+    await regMaxAmount.fill("abc");
+    await page.locator("#btnSave").click();
+    await expectFieldRefusal(page, "userSessionMaxLifetimeAmount", "Regular sessions: Enter a whole number using digits 0 to 9.");
+    const maxReadout = page.locator('[data-duration-for="userSessionMaxLifetimeAmount"]');
+    await expect(maxReadout).toHaveText("");
+    await regMaxAmount.fill("ab");
+    await expect(maxReadout).toHaveText("Enter a whole number using digits 0 to 9.");
+    await expect(page.locator("#userSessionMaxLifetimeAmount-error")).toHaveCount(0);
+    await expect(regMaxAmount).toHaveAttribute("aria-invalid", "true");
+    await regMaxAmount.fill("0");
+    await expect(maxReadout).toHaveText("Enter at least 1 day (minimum: 1 second).");
+    await expect(regMaxAmount).toHaveAttribute("aria-invalid", "true");
+    await regMaxAmount.fill("");
+    await regMaxUnit.selectOption("seconds");
+    await regMaxAmount.fill("+90");
+    await expect(maxReadout).toHaveText("1 minute, 30 seconds");
+    await expect(regMaxAmount).not.toHaveAttribute("aria-invalid");
+    await regMaxAmount.fill("3600");
+    await expect(maxReadout).toHaveText("1 hour");
+    await expect(regMaxAmount).not.toHaveAttribute("aria-invalid");
+
+    // Under Always, the kept-signed-in group is marked inactive, remains enabled, and still
+    // enforces its cross-group lower limit on submit while keeping Always selected.
+    await page.goto(`${env.adminUrl}${sessionsPath}`);
+    await page.getByRole("radio", { name: keepSignedInLabels.always, exact: true }).check();
+    await expect(inactiveBadge).toBeVisible();
+    await expect(keepIdleAmount).toBeEnabled();
+    await keepIdleAmount.fill("");
+    await keepIdleUnit.selectOption("hours");
+    await keepIdleAmount.fill("1");
+    await page.locator("#btnSave").click();
+    await expectFieldRefusal(
+      page,
+      "keepSignedInIdleTimeoutAmount",
+      "In Sessions for users choosing Yes, the idle timeout can't be shorter than the Regular sessions idle timeout. Enter at least 2 hours.",
+    );
+    await expect(page.getByRole("radio", { name: keepSignedInLabels.always, exact: true })).toBeChecked();
+    await expect(inactiveBadge).toBeVisible();
+    await expect(keepIdleAmount).toHaveValue("1");
+    await expect(keepIdleUnit).toHaveValue("hours");
+
+    // Migrated equal limits (1800s / 14400s in both pairs) reopen cleanly, show the equal-limits
+    // note under Let each user choose, and save unchanged without altering stored seconds.
+    await page.goto(`${env.adminUrl}${sessionsPath}`);
     await fillSettingsForm(page, {
+      keepSignedIn: "ask",
+      userSessionIdleTimeoutInSeconds: "1800",
+      userSessionMaxLifetimeInSeconds: "14400",
+      keepSignedInIdleTimeoutInSeconds: "1800",
+      keepSignedInMaxLifetimeInSeconds: "14400",
+    });
+    await saveSettings(page);
+    await expect(regIdleAmount).toHaveValue("30");
+    await expect(regIdleUnit).toHaveValue("minutes");
+    await expect(regMaxAmount).toHaveValue("4");
+    await expect(regMaxUnit).toHaveValue("hours");
+    await expect(keepIdleAmount).toHaveValue("30");
+    await expect(keepIdleUnit).toHaveValue("minutes");
+    await expect(keepMaxAmount).toHaveValue("4");
+    await expect(keepMaxUnit).toHaveValue("hours");
+    await expect(equalNote).toBeVisible();
+    await saveSettings(page);
+    expect(await readSettingsForm(page, sessionsPath)).toMatchObject({
+      keepSignedIn: "ask",
+      userSessionIdleTimeoutInSeconds: "1800",
+      userSessionMaxLifetimeInSeconds: "14400",
+      keepSignedInIdleTimeoutInSeconds: "1800",
+      keepSignedInMaxLifetimeInSeconds: "14400",
+    });
+
+    // Equal elapsed times in different units (2 hours / 1 day vs 120 minutes / 24 hours) also show
+    // the equal-limits note under Let each user choose; switching to Always preserves drafts,
+    // shows the inactive badge, and hides the equal-limits note until switched back.
+    await page.goto(`${env.adminUrl}${sessionsPath}`);
+    await regIdleAmount.fill("");
+    await regIdleUnit.selectOption("hours");
+    await regIdleAmount.fill("2");
+    await regMaxAmount.fill("");
+    await regMaxUnit.selectOption("days");
+    await regMaxAmount.fill("1");
+    await keepIdleAmount.fill("");
+    await keepIdleUnit.selectOption("minutes");
+    await keepIdleAmount.fill("120");
+    await keepMaxAmount.fill("");
+    await keepMaxUnit.selectOption("hours");
+    await keepMaxAmount.fill("24");
+    await expect(equalNote).toBeVisible();
+    await page.getByRole("radio", { name: keepSignedInLabels.always, exact: true }).check();
+    await expect(inactiveBadge).toBeVisible();
+    await expect(equalNote).toBeHidden();
+    await expect(keepIdleAmount).toHaveValue("120");
+    await expect(keepIdleUnit).toHaveValue("minutes");
+    await expect(keepMaxAmount).toHaveValue("24");
+    await expect(keepMaxUnit).toHaveValue("hours");
+    await page.getByRole("radio", { name: keepSignedInLabels.ask, exact: true }).check();
+    await expect(inactiveBadge).toBeHidden();
+    await expect(equalNote).toBeVisible();
+
+    // Editing and saving inactive values under Always persists them cleanly.
+    await fillSettingsForm(page, {
+      keepSignedIn: "always",
       userSessionIdleTimeoutInSeconds: "3600",
       userSessionMaxLifetimeInSeconds: "43200",
       keepSignedInIdleTimeoutInSeconds: "172800",
       keepSignedInMaxLifetimeInSeconds: "1209600",
     });
     await saveSettings(page);
+    await expect(inactiveBadge).toBeVisible();
+    await expect(equalNote).toBeHidden();
     expect(await readSettingsForm(page, sessionsPath)).toMatchObject({
+      keepSignedIn: "always",
       userSessionIdleTimeoutInSeconds: "3600",
       userSessionMaxLifetimeInSeconds: "43200",
       keepSignedInIdleTimeoutInSeconds: "172800",

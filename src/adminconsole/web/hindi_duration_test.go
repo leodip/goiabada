@@ -21,13 +21,10 @@ import (
 func TestHindi_DurationHintsTokenHintAndVerificationWait(t *testing.T) {
 	ctx := i18n.WithLocale(context.Background(), true, "hi-IN")
 	messages, err := json.Marshal(map[string]string{
-		"durationInvalid":  i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_invalid"),
-		"durationTooShort": i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_too_short"),
-		"durationTooLong":  i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_too_long"),
-		"durationZero":     i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_zero"),
-		"durationGlobal":   "5400",
-		"durationMin":      "0",
-		"durationMax":      "160000000",
+		"durationZero":   i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_zero"),
+		"durationGlobal": "5400",
+		"durationMin":    "0",
+		"durationMax":    "160000000",
 	})
 	require.NoError(t, err)
 	cases := []durationCase{
@@ -43,8 +40,8 @@ func TestHindi_DurationHintsTokenHintAndVerificationWait(t *testing.T) {
 		formatIn("hi", "660", waitUnits, "11 मिनट"),
 		formatIn("hi", "3600", waitUnits, "1 घंटा"),
 		describeIn("hi", `"0"`, string(messages), "ग्लोबल सेटिंग का उपयोग करता है (1 घंटा और 30 मिनट)"),
-		describeIn("hi", `"x"`, string(messages), "0 से 9 तक के अंकों का उपयोग करके सेकंड की पूरी संख्या दर्ज करें।"),
-		describeIn("hi", `"160000001"`, string(messages), "यह बहुत लंबी है। छोटी अवधि दर्ज करें।"),
+		describeIn("hi", `"x"`, string(messages), "0 से 9 तक के अंकों का उपयोग करके पूरी संख्या दर्ज करें।"),
+		describeIn("hi", `"160000001"`, string(messages), "अधिक से अधिक 16,00,00,000 सेकंड दर्ज करें।"),
 		describeIn("hi", `"3600"`, string(messages), "1 घंटा"),
 	}
 	cases = withStrings(cases, scriptStringsIn(ctx))

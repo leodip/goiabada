@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestParseWholeSeconds_CustomBounds(t *testing.T) {
+func TestParseAmount_CustomBoundsInSeconds(t *testing.T) {
 	t.Parallel()
 
 	bounds := api.DurationBounds{MinSeconds: 60, MaxSeconds: 3600}
@@ -36,7 +36,7 @@ func TestParseWholeSeconds_CustomBounds(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tc.want, ParseWholeSeconds(tc.raw, bounds))
+			assert.Equal(t, tc.want, ParseAmount(tc.raw, UnitSeconds, bounds))
 		})
 	}
 }
@@ -168,4 +168,14 @@ func TestBoundRefusalMessage_ChosenUnitGuidance(t *testing.T) {
 		BoundRefusalMessage(ctx, ParseAboveMax, UnitMinutes, api.DurationBounds{MinSeconds: 90, MaxSeconds: 110}))
 	assert.Equal(t, "No positive whole number fits in this unit (maximum: 30 seconds). Choose a smaller unit, or enter 0 to use the global setting.",
 		BoundRefusalMessage(ctx, ParseAboveMax, UnitMinutes, api.DurationBounds{MinSeconds: 0, MaxSeconds: 30}))
+
+	// LowerLimitRefusalMessage for cross-field lower bounds (#1204 decisions 7 and 8).
+	assert.Equal(t, "Base sentence. Enter at least 2 hours.",
+		LowerLimitRefusalMessage(ctx, "Base sentence.", UnitHours, 7200, 160000000))
+	assert.Equal(t, "Base sentence. Enter at least 1 day (minimum: 2 hours).",
+		LowerLimitRefusalMessage(ctx, "Base sentence.", UnitDays, 7200, 160000000))
+	assert.Equal(t, "Base sentence. Enter at least 2 minutes (minimum: 90 seconds).",
+		LowerLimitRefusalMessage(ctx, "Base sentence.", UnitMinutes, 90, 160000000))
+	assert.Equal(t, "Base sentence. No whole number fits in this unit (160000000 seconds to 160000000 seconds). Choose a smaller unit.",
+		LowerLimitRefusalMessage(ctx, "Base sentence.", UnitMonths, 160000000, 160000000))
 }

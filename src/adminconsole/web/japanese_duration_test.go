@@ -21,13 +21,10 @@ import (
 func TestJapanese_DurationHintsAndVerificationWait(t *testing.T) {
 	ctx := i18n.WithLocale(context.Background(), true, "ja-JP")
 	messages, err := json.Marshal(map[string]string{
-		"durationInvalid":  i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_invalid"),
-		"durationTooShort": i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_too_short"),
-		"durationTooLong":  i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_too_long"),
-		"durationZero":     i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_zero"),
-		"durationGlobal":   "5400",
-		"durationMin":      "0",
-		"durationMax":      "160000000",
+		"durationZero":   i18n.T(ctx, "adminconsole.admin_clients.tokens.duration_zero"),
+		"durationGlobal": "5400",
+		"durationMin":    "0",
+		"durationMax":    "160000000",
 	})
 	require.NoError(t, err)
 	cases := []durationCase{
@@ -42,8 +39,8 @@ func TestJapanese_DurationHintsAndVerificationWait(t *testing.T) {
 		formatIn("ja", "59.6", waitUnits, "1 分"),
 		formatIn("ja", "660", waitUnits, "11 分"),
 		describeIn("ja", `"0"`, string(messages), "グローバル設定を使用（1 時間 30 分）"),
-		describeIn("ja", `"x"`, string(messages), "0 から 9 の数字を使って秒数を整数で入力してください。"),
-		describeIn("ja", `"160000001"`, string(messages), "長すぎます。より短い期間を入力してください。"),
+		describeIn("ja", `"x"`, string(messages), "0 から 9 の数字を使って整数で入力してください。"),
+		describeIn("ja", `"160000001"`, string(messages), "160,000,000 秒 以下を入力してください。"),
 	}
 	cases = withStrings(cases, scriptStringsIn(ctx))
 	input, err := json.Marshal(map[string]any{"utils": utilsJS(t), "cases": cases})

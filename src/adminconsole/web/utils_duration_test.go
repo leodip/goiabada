@@ -97,13 +97,23 @@ func withStrings(cases []durationCase, strings map[string]string) []durationCase
 	return cases
 }
 
-// scriptStringsIn is the two sentences a script fills with a duration as the page hands them over
-// in the language of ctx, read with Raw as the console's JSBootstrap reads them: the token tab's
-// hint for a 0 and the verification wait (#667 decision 17).
+// scriptStringsIn returns the client-side duration and email-verification script strings as the
+// page hands them over in the language of ctx, read with Raw as the console's JSBootstrap reads
+// them (#667 decision 17, #1204 decision 4).
 func scriptStringsIn(ctx context.Context) map[string]string {
 	return map[string]string{
-		"js.duration.zero_global":    i18n.Raw(ctx, "js.duration.zero_global"),
-		"js.email_verification.wait": i18n.Raw(ctx, "js.email_verification.wait"),
+		"js.duration.zero_global":         i18n.Raw(ctx, "js.duration.zero_global"),
+		"js.duration.invalid":             i18n.Raw(ctx, "js.duration.invalid"),
+		"js.duration.min_exact":           i18n.Raw(ctx, "js.duration.min_exact"),
+		"js.duration.min_indivisible":     i18n.Raw(ctx, "js.duration.min_indivisible"),
+		"js.duration.max_exact":           i18n.Raw(ctx, "js.duration.max_exact"),
+		"js.duration.max_indivisible":     i18n.Raw(ctx, "js.duration.max_indivisible"),
+		"js.duration.no_unit_fit":         i18n.Raw(ctx, "js.duration.no_unit_fit"),
+		"js.duration.no_unit_fit_range":   i18n.Raw(ctx, "js.duration.no_unit_fit_range"),
+		"js.duration.no_unit_fit_inherit": i18n.Raw(ctx, "js.duration.no_unit_fit_inherit"),
+		"js.duration.cannot_convert":      i18n.Raw(ctx, "js.duration.cannot_convert"),
+		"js.duration.converted":           i18n.Raw(ctx, "js.duration.converted"),
+		"js.email_verification.wait":      i18n.Raw(ctx, "js.email_verification.wait"),
 	}
 }
 
@@ -145,30 +155,46 @@ func formatIn(lang, seconds, units, want string) durationCase {
 	return durationCase{Lang: lang, CatalogLang: tag(lang), Call: "formatDuration(" + seconds + ", " + units + ")", want: want}
 }
 
-// The sentences a settings form gives describeSeconds, in its data-duration-* attributes, with the
-// global setting's own duration, and the script string that says it, which the page's #js-i18n block
-// holds (#667 decision 17).
+// The options a settings field gives describeDurationAmountResult, with bounds and, where zero
+// inherits the global setting, durationZero and durationGlobal (#667 decision 17, #1204).
 const (
-	englishMessages = `{durationInvalid: "Enter a whole number of seconds using digits 0 to 9.", durationTooShort: "Enter 0 or more seconds.", durationTooLong: "That is too long.", ` +
-		`durationZero: "Uses the global setting", durationGlobal: "3600", durationMin: "0", durationMax: "160000000"}`
-	englishNoGlobal = `{durationInvalid: "Enter a whole number of seconds using digits 0 to 9.", durationTooShort: "Enter 0 or more seconds.", durationTooLong: "That is too long.", ` +
-		`durationZero: "Uses the global setting", durationMin: "0", durationMax: "160000000"}`
-	englishNoZero     = `{durationInvalid: "Enter a whole number of seconds using digits 0 to 9.", durationTooShort: "Enter at least 1 second.", durationTooLong: "That is too long.", durationMin: "1", durationMax: "160000000"}`
-	englishGlobalMin  = `{durationInvalid: "Enter a whole number of seconds using digits 0 to 9.", durationTooLong: "That is too long.", durationMax: "160000000"}`
-	englishLowerMax   = `{durationInvalid: "Enter a whole number of seconds using digits 0 to 9.", durationTooShort: "Enter at least 1 second.", durationTooLong: "That is too long.", durationMin: "1", durationMax: "86400"}`
-	englishHigherMax  = `{durationInvalid: "Enter a whole number of seconds using digits 0 to 9.", durationTooShort: "Enter at least 1 second.", durationTooLong: "That is too long.", durationMin: "1", durationMax: "200000000"}`
-	portugueseMessage = `{durationInvalid: "Informe um número inteiro de segundos usando os dígitos de 0 a 9.", durationTooShort: "Informe 0 ou mais segundos.", durationTooLong: "Longo demais.", ` +
-		`durationZero: "Usa a configuração global", durationGlobal: "5400", durationMin: "0", durationMax: "160000000"}`
+	englishMessages   = `{durationZero: "Uses the global setting", durationGlobal: "3600", durationMin: "0", durationMax: "160000000"}`
+	englishNoGlobal   = `{durationZero: "Uses the global setting", durationMin: "0", durationMax: "160000000"}`
+	englishNoZero     = `{durationMin: "1", durationMax: "160000000"}`
+	englishGlobalMin  = `{durationMax: "160000000"}`
+	englishLowerMax   = `{durationMin: "1", durationMax: "86400"}`
+	englishHigherMax  = `{durationMin: "1", durationMax: "200000000"}`
+	portugueseMessage = `{durationZero: "Usa a configuração global", durationGlobal: "5400", durationMin: "0", durationMax: "160000000"}`
 )
 
 var (
-	englishStrings    = map[string]string{"js.duration.zero_global": "Uses the global setting ({{duration}})"}
-	portugueseStrings = map[string]string{"js.duration.zero_global": "Usa a configuração global ({{duration}})"}
+	englishStrings = map[string]string{
+		"js.duration.zero_global":         "Uses the global setting ({{duration}})",
+		"js.duration.invalid":             "Enter a whole number using digits 0 to 9.",
+		"js.duration.min_exact":           "Enter at least {{min}}.",
+		"js.duration.min_indivisible":     "Enter at least {{min}} (minimum: {{exactMin}}).",
+		"js.duration.max_exact":           "Enter at most {{max}}.",
+		"js.duration.max_indivisible":     "Enter at most {{max}} (maximum: {{exactMax}}).",
+		"js.duration.no_unit_fit":         "No whole number fits in this unit (maximum: {{exactMax}}). Choose a smaller unit.",
+		"js.duration.no_unit_fit_range":   "No whole number fits in this unit ({{exactMin}} to {{exactMax}}). Choose a smaller unit.",
+		"js.duration.no_unit_fit_inherit": "No positive whole number fits in this unit (maximum: {{exactMax}}). Choose a smaller unit, or enter 0 to use the global setting.",
+	}
+	portugueseStrings = map[string]string{
+		"js.duration.zero_global":         "Usa a configuração global ({{duration}})",
+		"js.duration.invalid":             "Informe um número inteiro usando os dígitos de 0 a 9.",
+		"js.duration.min_exact":           "Informe pelo menos {{min}}.",
+		"js.duration.min_indivisible":     "Informe pelo menos {{min}} (mínimo: {{exactMin}}).",
+		"js.duration.max_exact":           "Informe no máximo {{max}}.",
+		"js.duration.max_indivisible":     "Informe no máximo {{max}} (máximo: {{exactMax}}).",
+		"js.duration.no_unit_fit":         "Nenhum número inteiro cabe nesta unidade (máximo: {{exactMax}}). Escolha uma unidade menor.",
+		"js.duration.no_unit_fit_range":   "Nenhum número inteiro cabe nesta unidade (de {{exactMin}} a {{exactMax}}). Escolha uma unidade menor.",
+		"js.duration.no_unit_fit_inherit": "Nenhum número inteiro positivo cabe nesta unidade (máximo: {{exactMax}}). Escolha uma unidade menor ou informe 0 para usar a configuração global.",
+	}
 )
 
-// describeIn is a call of describeSeconds, as a settings field's readout makes it.
+// describeIn is a call of describeDurationAmountResult in seconds, as a settings field's readout makes it.
 func describeIn(lang, value, messages, want string) durationCase {
-	return durationCase{Lang: lang, CatalogLang: tag(lang), Call: "describeSeconds(" + value + ", " + messages + ")", want: want}
+	return durationCase{Lang: lang, CatalogLang: tag(lang), Call: `describeDurationAmountResult(` + value + `, "seconds", ` + messages + `).text`, want: want}
 }
 
 // durationRow is one number of seconds, written as JavaScript, and what the formatter writes for
@@ -241,35 +267,35 @@ func durationCases() []durationCase {
 			with(map[string]string{"js.duration.zero_global": "Usa la configuración global ({{duration}})"}),
 		// A settings field's readout: trimmed, optional +/- and ASCII digits 0–9, zero meaning the
 		// global setting only on client fields (invalid on global fields), and bounds from the server.
-		describeIn("en", `" 5400 "`, englishMessages, "1 hour, 30 minutes"),
-		describeIn("en", `"abc"`, englishMessages, "Enter a whole number of seconds using digits 0 to 9."),
-		describeIn("en", `"1.5"`, englishMessages, "Enter a whole number of seconds using digits 0 to 9."),
-		describeIn("en", `"-1"`, englishMessages, "Enter 0 or more seconds."),
-		describeIn("en", `""`, englishMessages, "Enter a whole number of seconds using digits 0 to 9."),
+		describeIn("en", `" 5400 "`, englishMessages, "1 hour, 30 minutes").with(englishStrings),
+		describeIn("en", `"abc"`, englishMessages, "Enter a whole number using digits 0 to 9.").with(englishStrings),
+		describeIn("en", `"1.5"`, englishMessages, "Enter a whole number using digits 0 to 9.").with(englishStrings),
+		describeIn("en", `"-1"`, englishMessages, "Enter at least 0 seconds.").with(englishStrings),
+		describeIn("en", `""`, englishMessages, "Enter a whole number using digits 0 to 9.").with(englishStrings),
 		describeIn("en", `"0"`, englishMessages, "Uses the global setting (1 hour)").with(englishStrings),
 		describeIn("en", `"+0"`, englishMessages, "Uses the global setting (1 hour)").with(englishStrings),
 		describeIn("en", `"-0"`, englishMessages, "Uses the global setting (1 hour)").with(englishStrings),
 		describeIn("en", `"0"`, englishNoGlobal, "Uses the global setting").with(englishStrings),
 		// The script never punctuates the duration itself: without the sentence, the bare one.
 		describeIn("en", `"0"`, englishMessages, "Uses the global setting"),
-		describeIn("en", `"0"`, englishNoZero, "Enter at least 1 second."),
-		describeIn("en", `"+0"`, englishNoZero, "Enter at least 1 second."),
-		describeIn("en", `"-0"`, englishNoZero, "Enter at least 1 second."),
+		describeIn("en", `"0"`, englishNoZero, "Enter at least 1 second.").with(englishStrings),
+		describeIn("en", `"+0"`, englishNoZero, "Enter at least 1 second.").with(englishStrings),
+		describeIn("en", `"-0"`, englishNoZero, "Enter at least 1 second.").with(englishStrings),
 		// Without durationZero or durationMin, global fields default to rejecting zero.
-		describeIn("en", `"0"`, englishGlobalMin, "Enter a whole number of seconds using digits 0 to 9."),
-		describeIn("en", `"86400"`, englishMessages, "1 day"),
-		describeIn("en", `"160000000"`, englishMessages, "1,851 days, 20 hours, 26 minutes, 40 seconds"),
-		describeIn("en", `"160000001"`, englishMessages, "That is too long."),
+		describeIn("en", `"0"`, englishGlobalMin, "Enter at least 1 second.").with(englishStrings),
+		describeIn("en", `"86400"`, englishMessages, "1 day").with(englishStrings),
+		describeIn("en", `"160000000"`, englishMessages, "1,851 days, 20 hours, 26 minutes, 40 seconds").with(englishStrings),
+		describeIn("en", `"160000001"`, englishMessages, "Enter at most 160,000,000 seconds.").with(englishStrings),
 		// The ceiling comes from the rendered data-duration-max attribute, not a hardcoded literal.
-		describeIn("en", `"86400"`, englishLowerMax, "1 day"),
-		describeIn("en", `"86401"`, englishLowerMax, "That is too long."),
-		describeIn("en", `"160000001"`, englishHigherMax, "1,851 days, 20 hours, 26 minutes, 41 seconds"),
-		describeIn("en", `"200000001"`, englishHigherMax, "That is too long."),
-		describeIn("pt-BR", `"5400"`, portugueseMessage, "1 hora e 30 minutos"),
+		describeIn("en", `"86400"`, englishLowerMax, "1 day").with(englishStrings),
+		describeIn("en", `"86401"`, englishLowerMax, "Enter at most 86,400 seconds.").with(englishStrings),
+		describeIn("en", `"160000001"`, englishHigherMax, "1,851 days, 20 hours, 26 minutes, 41 seconds").with(englishStrings),
+		describeIn("en", `"200000001"`, englishHigherMax, "Enter at most 200,000,000 seconds.").with(englishStrings),
+		describeIn("pt-BR", `"5400"`, portugueseMessage, "1 hora e 30 minutos").with(portugueseStrings),
 		describeIn("pt-BR", `"0"`, portugueseMessage, "Usa a configuração global (1 hora e 30 minutos)").with(portugueseStrings),
-		describeIn("pt-BR", `"x"`, portugueseMessage, "Informe um número inteiro de segundos usando os dígitos de 0 a 9."),
-		describeIn("pt-BR", `"160000000"`, portugueseMessage, "1.851 dias, 20 horas, 26 minutos e 40 segundos"),
-		describeIn("pt-BR", `"160000001"`, portugueseMessage, "Longo demais."),
+		describeIn("pt-BR", `"x"`, portugueseMessage, "Informe um número inteiro usando os dígitos de 0 a 9.").with(portugueseStrings),
+		describeIn("pt-BR", `"160000000"`, portugueseMessage, "1.851 dias, 20 horas, 26 minutos e 40 segundos").with(portugueseStrings),
+		describeIn("pt-BR", `"160000001"`, portugueseMessage, "Informe no máximo 160.000.000 segundos.").with(portugueseStrings),
 
 		// The duration speaks the catalog's language, with words from the runtime's CLDR data, and
 		// never the language the page is marked with.
@@ -279,7 +305,7 @@ func durationCases() []durationCase {
 			want: "1 hora e 30 minutos"},
 		durationCase{Lang: "pt-BR", CatalogLang: tag("en"), Call: "formatDuration(5400, " + settingsUnits + ")",
 			want: "1 hour, 30 minutes"},
-		durationCase{Lang: "de-DE", CatalogLang: tag("en"), Call: `describeSeconds("0", ` + englishMessages + `)`,
+		durationCase{Lang: "de-DE", CatalogLang: tag("en"), Call: `describeDurationAmountResult("0", "seconds", ` + englishMessages + `).text`,
 			want: "Uses the global setting (1 hour)"}.with(englishStrings),
 
 		// Then English, never the runtime's default language: for a catalog tag the runtime has no
@@ -294,7 +320,7 @@ func durationCases() []durationCase {
 			want: "1 hour, 30 minutes"},
 		durationCase{Lang: "de-DE", CatalogLang: nil, Call: "formatDuration(5400, " + settingsUnits + ")",
 			want: "1 hour, 30 minutes"},
-		durationCase{Lang: "de-DE", CatalogLang: nil, Call: `describeSeconds("0", ` + englishMessages + `)`,
+		durationCase{Lang: "de-DE", CatalogLang: nil, Call: `describeDurationAmountResult("0", "seconds", ` + englishMessages + `).text`,
 			want: "Uses the global setting (1 hour)"}.with(englishStrings),
 
 		// Western digits in every language, asked for by name (#667 decision 6): Egyptian and Saudi
@@ -309,12 +335,12 @@ func durationCases() []durationCase {
 		// duration is isolated by its own letters, an Arabic one in U+2068 FIRST STRONG ISOLATE and
 		// a Latin one in U+2066 LEFT-TO-RIGHT ISOLATE, each closed by U+2069, and the sentence keeps
 		// no placeholder (#667 decision 17).
-		durationCase{Lang: "ar", CatalogLang: tag("ar"), Call: `describeSeconds("0", ` + portugueseMessage + `)`,
+		durationCase{Lang: "ar", CatalogLang: tag("ar"), Call: `describeDurationAmountResult("0", "seconds", ` + portugueseMessage + `).text`,
 			want: "Uses the global setting (" + jsFSI + "ساعة و30 دقيقة" + jsPDI + ")"}.with(englishStrings).rightToLeft(),
-		durationCase{Lang: "ar", CatalogLang: tag("en"), Call: `describeSeconds("0", ` + portugueseMessage + `)`,
+		durationCase{Lang: "ar", CatalogLang: tag("en"), Call: `describeDurationAmountResult("0", "seconds", ` + portugueseMessage + `).text`,
 			want: "Uses the global setting (" + jsLRI + "1 hour, 30 minutes" + jsPDI + ")"}.with(englishStrings).rightToLeft(),
 		// The same page left to right writes the duration as it is.
-		durationCase{Lang: "ar", CatalogLang: tag("ar"), Dir: "ltr", Call: `describeSeconds("0", ` + portugueseMessage + `)`,
+		durationCase{Lang: "ar", CatalogLang: tag("ar"), Dir: "ltr", Call: `describeDurationAmountResult("0", "seconds", ` + portugueseMessage + `).text`,
 			want: "Uses the global setting (ساعة و30 دقيقة)"}.with(englishStrings),
 	)
 }
@@ -328,8 +354,8 @@ type wholeNumberExpectation struct {
 }
 
 // wholeNumberDurationFixture is one row of the shared Go-and-script fixture table holding
-// duration.ParseWholeSeconds, utils.js's parseWholeSeconds, and describeSeconds to the same
-// decision 7 whole-number, signed-integer, zero, boundary and overflow rules.
+// duration.ParseAmount, utils.js's parseDurationAmount, and describeDurationAmountResult to the
+// same decision 7 whole-number, signed-integer, zero, boundary and overflow rules.
 type wholeNumberDurationFixture struct {
 	name   string
 	raw    string
@@ -338,10 +364,10 @@ type wholeNumberDurationFixture struct {
 }
 
 const (
-	fixtureInvalidMsg     = "Enter a whole number of seconds using digits 0 to 9."
+	fixtureInvalidMsg     = "Enter a whole number using digits 0 to 9."
 	fixtureGlobalShortMsg = "Enter at least 1 second."
-	fixtureClientShortMsg = "Enter 0 or more seconds."
-	fixtureTooLongMsg     = "That is too long."
+	fixtureClientShortMsg = "Enter at least 0 seconds."
+	fixtureTooLongMsg     = "Enter at most 160,000,000 seconds."
 	fixtureInheritPreview = "Uses the global setting (1 hour)"
 )
 
@@ -638,15 +664,15 @@ func sharedWholeNumberCases(t *testing.T) []durationCase {
 		cases = append(cases,
 			durationCase{
 				Lang: "en", CatalogLang: tag("en"),
-				Call: `((r) => r.ok ? "ok:" + r.seconds : r.reason)(parseWholeSeconds(` + rawJS + `, 1, 160000000))`,
+				Call: `((r) => r.ok ? "ok:" + r.seconds : r.reason)(parseDurationAmount(` + rawJS + `, "seconds", 1, 160000000))`,
 				want: globalWant,
 			},
 			durationCase{
 				Lang: "en", CatalogLang: tag("en"),
-				Call: `((r) => r.ok ? "ok:" + r.seconds : r.reason)(parseWholeSeconds(` + rawJS + `, 0, 160000000))`,
+				Call: `((r) => r.ok ? "ok:" + r.seconds : r.reason)(parseDurationAmount(` + rawJS + `, "seconds", 0, 160000000))`,
 				want: clientWant,
 			},
-			describeIn("en", rawJS, englishNoZero, f.global.preview),
+			describeIn("en", rawJS, englishNoZero, f.global.preview).with(englishStrings),
 			describeIn("en", rawJS, englishMessages, f.client.preview).with(englishStrings),
 		)
 	}
@@ -659,9 +685,9 @@ func sharedWholeNumberCases(t *testing.T) []durationCase {
 // the catalog's language, then English; CLDR's units, plurals, list joining and digit grouping; a
 // fraction rounded up to a whole second; and nothing at all for what is not a finite number of zero
 // or more. It also runs one shared whole-number fixture table against both Go's
-// duration.ParseWholeSeconds and utils.js's parseWholeSeconds and describeSeconds in both global
-// and client-inheritance contexts. Node runs with German as its own default language, LC_ALL rather
-// than LANG because the dev container sets LC_ALL, which outranks LANG, so a fallback to the
+// duration.ParseAmount and utils.js's parseDurationAmount and describeDurationAmountResult in both
+// global and client-inheritance contexts. Node runs with German as its own default language, LC_ALL
+// rather than LANG because the dev container sets LC_ALL, which outranks LANG, so a fallback to the
 // runtime's default would show as German rather than pass. Node not on PATH is fatal, as it is to
 // core's script check.
 //
@@ -671,12 +697,12 @@ func TestUtilsJS_Durations(t *testing.T) {
 	clientBounds := api.AllDurationBounds().ClientTokens.TokenExpirationInSeconds
 	for _, f := range wholeNumberDurationFixtures {
 		t.Run("go/"+f.name, func(t *testing.T) {
-			gotGlobal := duration.ParseWholeSeconds(f.raw, globalBounds)
+			gotGlobal := duration.ParseAmount(f.raw, duration.UnitSeconds, globalBounds)
 			assert.Equal(t, f.global.status, gotGlobal.Status, "global status for %q", f.raw)
 			if f.global.status == duration.ParseOK {
 				assert.Equal(t, f.global.seconds, gotGlobal.Seconds, "global seconds for %q", f.raw)
 			}
-			gotClient := duration.ParseWholeSeconds(f.raw, clientBounds)
+			gotClient := duration.ParseAmount(f.raw, duration.UnitSeconds, clientBounds)
 			assert.Equal(t, f.client.status, gotClient.Status, "client status for %q", f.raw)
 			if f.client.status == duration.ParseOK {
 				assert.Equal(t, f.client.seconds, gotClient.Seconds, "client seconds for %q", f.raw)
@@ -745,10 +771,10 @@ func TestUtilsJS_Durations(t *testing.T) {
 }
 
 // durationSetupRun exercises setUpDurations in utils.js under Node with a minimal DOM stand-in for
-// a form holding duration fields, including a refused field (aria-invalid="true" with its
-// <id>-error element and aria-describedby tokens) and siblings. Timers are driven synchronously by
-// flushTimers() so the test observes page-load, pageshow restore, and debounced input edits
-// without real sleeps (#845 decision 14 and D2).
+// a form holding [data-duration-field] controls, including a refused field (aria-invalid="true"
+// with its <id>-error element and aria-describedby tokens) and siblings. Timers are driven
+// synchronously by flushTimers() so the test observes page-load, pageshow restore, and debounced
+// input edits without real sleeps (#845 decision 14 and D2, #1204).
 const durationSetupRun = `"use strict";
 const vm = require("vm");
 let input = "";
@@ -757,6 +783,14 @@ process.stdin.on("data", function (chunk) { input += chunk; });
 process.stdin.on("end", function () {
   const request = JSON.parse(input);
   const results = [];
+  const unitOptions = [
+    { value: "seconds", text: "Seconds" },
+    { value: "minutes", text: "Minutes" },
+    { value: "hours", text: "Hours" },
+    { value: "days", text: "Days" },
+    { value: "weeks", text: "Weeks" },
+    { value: "months", text: "Months (30 days each)" }
+  ];
   request.cases.forEach(function (c) {
     const timers = new Map();
     let nextTimer = 1;
@@ -765,6 +799,7 @@ process.stdin.on("end", function () {
     const inputs = {};
     const serverErrors = {};
     const outputs = [];
+    const fieldEls = [];
     (c.fields || []).forEach(function (f) {
       const attrs = Object.assign({}, f.attrs || {});
       const listeners = {};
@@ -789,10 +824,44 @@ process.stdin.on("end", function () {
           remove: function () { delete serverErrors[errId]; }
         };
       }
-      outputs.push({
+      const output = {
         id: f.outputId,
         dataset: Object.assign({ durationFor: f.id }, f.outputDataset || {}),
         textContent: ""
+      };
+      outputs.push(output);
+      const options = unitOptions.map(function (o) {
+        return { value: o.value, textContent: o.text, selected: o.value === "seconds" };
+      });
+      const selectEl = {
+        id: f.id + "Unit",
+        disabled: true,
+        options: options,
+        get selectedIndex() { return options.findIndex(function (o) { return o.selected; }); },
+        set selectedIndex(idx) { options.forEach(function (o, i) { o.selected = i === idx; }); },
+        get value() {
+          const found = options.find(function (o) { return o.selected; });
+          return found ? found.value : "";
+        },
+        set value(v) { options.forEach(function (o) { o.selected = o.value === v; }); },
+        addEventListener: function () {}
+      };
+      const hiddenUnit = { value: "seconds", defaultValue: "seconds" };
+      const fieldDataset = {
+        durationAmountId: f.id,
+        durationUnitId: selectEl.id
+      };
+      if (f.outputDataset && f.outputDataset.durationMin) fieldDataset.durationMin = f.outputDataset.durationMin;
+      if (f.outputDataset && f.outputDataset.durationMax) fieldDataset.durationMax = f.outputDataset.durationMax;
+      fieldEls.push({
+        dataset: fieldDataset,
+        querySelector: function (sel) {
+          if (sel === "[data-duration-unit-select]") return selectEl;
+          if (sel === "[data-duration-unit-input]") return hiddenUnit;
+          if (sel === "[data-duration-for]") return output;
+          return null;
+        },
+        appendChild: function (child) { return child; }
       });
     });
     const block = { textContent: JSON.stringify(c.strings || {}) };
@@ -801,6 +870,16 @@ process.stdin.on("end", function () {
       clearTimeout: function (id) { timers.delete(id); },
       document: {
         documentElement: { lang: "en", dataset: { catalogLang: "en" }, dir: "ltr" },
+        createElement: function (tag) {
+          const elAttrs = {};
+          return {
+            tagName: tag.toUpperCase(),
+            className: "",
+            textContent: "",
+            setAttribute: function (k, v) { elAttrs[k] = String(v); },
+            getAttribute: function (k) { return elAttrs[k] || null; }
+          };
+        },
         getElementById: function (id) {
           if (id === "js-i18n") { return block; }
           if (Object.prototype.hasOwnProperty.call(inputs, id)) { return inputs[id]; }
@@ -808,7 +887,9 @@ process.stdin.on("end", function () {
           return null;
         },
         querySelectorAll: function (sel) {
-          return sel === "[data-duration-for]" ? outputs : [];
+          if (sel === "[data-duration-field]") return fieldEls;
+          if (sel === "[data-duration-for]") return outputs;
+          return [];
         }
       },
       window: {
@@ -870,16 +951,9 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 	node, err := exec.LookPath("node")
 	require.NoError(t, err, "node must be on PATH")
 
-	formDataset := map[string]string{
-		"durationInvalid":  "Enter a whole number of seconds using digits 0 to 9.",
-		"durationTooShort": "Enter at least 1 second.",
-		"durationTooLong":  "That is too long.",
-	}
+	formDataset := map[string]string{}
 	clientFormDataset := map[string]string{
-		"durationInvalid":  "Enter a whole number of seconds using digits 0 to 9.",
-		"durationTooShort": "Enter 0 or more seconds.",
-		"durationTooLong":  "That is too long.",
-		"durationZero":     "Uses the global setting",
+		"durationZero": "Uses the global setting",
 	}
 
 	type fieldSpec struct {
@@ -916,13 +990,14 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 		want        []stepWant
 	}
 
-	const serverRefusal = "Enter the idle timeout as a whole number of seconds using digits 0 to 9."
-	const serverRangeRefusal = "The idle timeout can't be longer than the maximum lifetime."
+	const serverRefusal = "Regular sessions: Enter a whole number using digits 0 to 9."
+	const serverRangeRefusal = "In Regular sessions, the idle timeout can't be longer than the maximum lifetime."
 
 	cases := []setupCase{
 		{
 			Name:        "first edit of refused duration to another invalid value removes server error and keeps invalid marking",
 			FormDataset: formDataset,
+			Strings:     englishStrings,
 			Fields: []fieldSpec{
 				{
 					ID: "idle", OutputID: "idleOut", Value: "abc", DefaultValue: "abc",
@@ -946,7 +1021,7 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 			},
 			want: []stepWant{
 				{
-					readouts: map[string]string{"idleOut": "", "maxOut": "1 day", "otherOut": "Enter a whole number of seconds using digits 0 to 9."},
+					readouts: map[string]string{"idleOut": "", "maxOut": "1 day", "otherOut": "Enter a whole number using digits 0 to 9."},
 					fields: map[string]fieldState{
 						"idle":         {AriaInvalid: "true", AriaDescribedBy: "idle-error idleOut idleHint", ServerError: serverRefusal},
 						"max":          {AriaInvalid: "", AriaDescribedBy: "maxOut maxHint", ServerError: ""},
@@ -954,7 +1029,7 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 					},
 				},
 				{
-					readouts: map[string]string{"idleOut": "", "maxOut": "1 day", "otherOut": "Enter a whole number of seconds using digits 0 to 9."},
+					readouts: map[string]string{"idleOut": "", "maxOut": "1 day", "otherOut": "Enter a whole number using digits 0 to 9."},
 					fields: map[string]fieldState{
 						"idle":         {AriaInvalid: "true", AriaDescribedBy: "idle-error idleOut idleHint", ServerError: serverRefusal},
 						"max":          {AriaInvalid: "", AriaDescribedBy: "maxOut maxHint", ServerError: ""},
@@ -962,7 +1037,7 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 					},
 				},
 				{
-					readouts: map[string]string{"idleOut": "Enter a whole number of seconds using digits 0 to 9.", "maxOut": "1 day", "otherOut": "Enter a whole number of seconds using digits 0 to 9."},
+					readouts: map[string]string{"idleOut": "Enter a whole number using digits 0 to 9.", "maxOut": "1 day", "otherOut": "Enter a whole number using digits 0 to 9."},
 					fields: map[string]fieldState{
 						"idle":         {AriaInvalid: "true", AriaDescribedBy: "idleOut idleHint", ServerError: ""},
 						"max":          {AriaInvalid: "", AriaDescribedBy: "maxOut maxHint", ServerError: ""},
@@ -970,7 +1045,7 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 					},
 				},
 				{
-					readouts: map[string]string{"idleOut": "1 hour, 30 minutes", "maxOut": "1 day", "otherOut": "Enter a whole number of seconds using digits 0 to 9."},
+					readouts: map[string]string{"idleOut": "1 hour, 30 minutes", "maxOut": "1 day", "otherOut": "Enter a whole number using digits 0 to 9."},
 					fields: map[string]fieldState{
 						"idle":         {AriaInvalid: "", AriaDescribedBy: "idleOut idleHint", ServerError: ""},
 						"max":          {AriaInvalid: "", AriaDescribedBy: "maxOut maxHint", ServerError: ""},
@@ -978,7 +1053,7 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 					},
 				},
 				{
-					readouts: map[string]string{"idleOut": "Enter a whole number of seconds using digits 0 to 9.", "maxOut": "1 day", "otherOut": "Enter a whole number of seconds using digits 0 to 9."},
+					readouts: map[string]string{"idleOut": "Enter a whole number using digits 0 to 9.", "maxOut": "1 day", "otherOut": "Enter a whole number using digits 0 to 9."},
 					fields: map[string]fieldState{
 						"idle":         {AriaInvalid: "true", AriaDescribedBy: "idleOut idleHint", ServerError: ""},
 						"max":          {AriaInvalid: "", AriaDescribedBy: "maxOut maxHint", ServerError: ""},
@@ -990,6 +1065,7 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 		{
 			Name:        "first edit of refused duration to a valid value removes server error and clears invalid marking",
 			FormDataset: formDataset,
+			Strings:     englishStrings,
 			Fields: []fieldSpec{
 				{
 					ID: "idle", OutputID: "idleOut", Value: "abc", DefaultValue: "abc",
@@ -1018,6 +1094,7 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 		{
 			Name:        "refused too-long number stays silent on load and hands over on edit",
 			FormDataset: formDataset,
+			Strings:     englishStrings,
 			Fields: []fieldSpec{
 				{
 					ID: "idle", OutputID: "idleOut", Value: "200000000", DefaultValue: "200000000",
@@ -1038,7 +1115,7 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 					},
 				},
 				{
-					readouts: map[string]string{"idleOut": "That is too long."},
+					readouts: map[string]string{"idleOut": "Enter at most 160,000,000 seconds."},
 					fields: map[string]fieldState{
 						"idle": {AriaInvalid: "true", AriaDescribedBy: "idleOut idleHint", ServerError: ""},
 					},
@@ -1088,7 +1165,7 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 					},
 				},
 				{
-					readouts: map[string]string{"idleOut": "1 hour", "zeroOut": "Enter a whole number of seconds using digits 0 to 9."},
+					readouts: map[string]string{"idleOut": "1 hour", "zeroOut": "Enter a whole number using digits 0 to 9."},
 					fields: map[string]fieldState{
 						"idle": {AriaInvalid: "", AriaDescribedBy: "idleOut idleHint", ServerError: ""},
 						"zero": {AriaInvalid: "true", AriaDescribedBy: "zeroOut zeroHint", ServerError: ""},
@@ -1099,6 +1176,7 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 		{
 			Name:        "pageshow restoring a different invalid value hands over to live check",
 			FormDataset: formDataset,
+			Strings:     englishStrings,
 			Fields: []fieldSpec{
 				{
 					ID: "idle", OutputID: "idleOut", Value: "abc", DefaultValue: "abc",
@@ -1117,7 +1195,7 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 					},
 				},
 				{
-					readouts: map[string]string{"idleOut": "Enter a whole number of seconds using digits 0 to 9."},
+					readouts: map[string]string{"idleOut": "Enter a whole number using digits 0 to 9."},
 					fields: map[string]fieldState{
 						"idle": {AriaInvalid: "true", AriaDescribedBy: "idleOut idleHint", ServerError: ""},
 					},
@@ -1127,6 +1205,7 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 		{
 			Name:        "pageshow restoring a different valid value clears server error and invalid marking",
 			FormDataset: formDataset,
+			Strings:     englishStrings,
 			Fields: []fieldSpec{
 				{
 					ID: "idle", OutputID: "idleOut", Value: "abc", DefaultValue: "abc",
@@ -1155,6 +1234,7 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 		{
 			Name:        "editing and returning to the original refused value before debounce still hands over",
 			FormDataset: formDataset,
+			Strings:     englishStrings,
 			Fields: []fieldSpec{
 				{
 					ID: "idle", OutputID: "idleOut", Value: "abc", DefaultValue: "abc",
@@ -1173,7 +1253,7 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 					},
 				},
 				{
-					readouts: map[string]string{"idleOut": "Enter a whole number of seconds using digits 0 to 9."},
+					readouts: map[string]string{"idleOut": "Enter a whole number using digits 0 to 9."},
 					fields: map[string]fieldState{
 						"idle": {AriaInvalid: "true", AriaDescribedBy: "idleOut idleHint", ServerError: ""},
 					},
@@ -1183,58 +1263,59 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 		{
 			Name:        "ordinary edits on unrefused Sessions durations update the readout without setting aria-invalid",
 			FormDataset: formDataset,
+			Strings:     englishStrings,
 			Fields: []fieldSpec{
 				{
-					ID: "userSessionIdleTimeoutInSeconds", OutputID: "idleOut", Value: "3600", DefaultValue: "3600",
+					ID: "userSessionIdleTimeoutAmount", OutputID: "idleOut", Value: "3600", DefaultValue: "3600",
 					Attrs:         map[string]string{"aria-describedby": "idleOut idleHint"},
 					OutputDataset: map[string]string{"durationMin": "1", "durationMax": "160000000"},
 				},
 				{
-					ID: "userSessionMaxLifetimeInSeconds", OutputID: "maxOut", Value: "86400", DefaultValue: "86400",
+					ID: "userSessionMaxLifetimeAmount", OutputID: "maxOut", Value: "86400", DefaultValue: "86400",
 					Attrs:         map[string]string{"aria-describedby": "maxOut maxHint"},
 					OutputDataset: map[string]string{"durationMin": "1", "durationMax": "160000000"},
 				},
 			},
 			Actions: []actionSpec{
-				{Name: "edit idle timeout to invalid text", Type: "input", ID: "userSessionIdleTimeoutInSeconds", Value: "abc"},
-				{Name: "edit idle timeout to too-long value", Type: "input", ID: "userSessionIdleTimeoutInSeconds", Value: "200000000"},
-				{Name: "edit idle timeout back to valid value", Type: "input", ID: "userSessionIdleTimeoutInSeconds", Value: "5400"},
-				{Name: "pageshow restoring invalid max lifetime", Type: "pageshow", Values: map[string]string{"userSessionMaxLifetimeInSeconds": "xyz"}},
+				{Name: "edit idle timeout to invalid text", Type: "input", ID: "userSessionIdleTimeoutAmount", Value: "abc"},
+				{Name: "edit idle timeout to too-long value", Type: "input", ID: "userSessionIdleTimeoutAmount", Value: "200000000"},
+				{Name: "edit idle timeout back to valid value", Type: "input", ID: "userSessionIdleTimeoutAmount", Value: "5400"},
+				{Name: "pageshow restoring invalid max lifetime", Type: "pageshow", Values: map[string]string{"userSessionMaxLifetimeAmount": "xyz"}},
 			},
 			want: []stepWant{
 				{
 					readouts: map[string]string{"idleOut": "1 hour", "maxOut": "1 day"},
 					fields: map[string]fieldState{
-						"userSessionIdleTimeoutInSeconds": {AriaInvalid: "", AriaDescribedBy: "idleOut idleHint", ServerError: ""},
-						"userSessionMaxLifetimeInSeconds": {AriaInvalid: "", AriaDescribedBy: "maxOut maxHint", ServerError: ""},
+						"userSessionIdleTimeoutAmount": {AriaInvalid: "", AriaDescribedBy: "idleOut idleHint", ServerError: ""},
+						"userSessionMaxLifetimeAmount": {AriaInvalid: "", AriaDescribedBy: "maxOut maxHint", ServerError: ""},
 					},
 				},
 				{
-					readouts: map[string]string{"idleOut": "Enter a whole number of seconds using digits 0 to 9.", "maxOut": "1 day"},
+					readouts: map[string]string{"idleOut": "Enter a whole number using digits 0 to 9.", "maxOut": "1 day"},
 					fields: map[string]fieldState{
-						"userSessionIdleTimeoutInSeconds": {AriaInvalid: "", AriaDescribedBy: "idleOut idleHint", ServerError: ""},
-						"userSessionMaxLifetimeInSeconds": {AriaInvalid: "", AriaDescribedBy: "maxOut maxHint", ServerError: ""},
+						"userSessionIdleTimeoutAmount": {AriaInvalid: "", AriaDescribedBy: "idleOut idleHint", ServerError: ""},
+						"userSessionMaxLifetimeAmount": {AriaInvalid: "", AriaDescribedBy: "maxOut maxHint", ServerError: ""},
 					},
 				},
 				{
-					readouts: map[string]string{"idleOut": "That is too long.", "maxOut": "1 day"},
+					readouts: map[string]string{"idleOut": "Enter at most 160,000,000 seconds.", "maxOut": "1 day"},
 					fields: map[string]fieldState{
-						"userSessionIdleTimeoutInSeconds": {AriaInvalid: "", AriaDescribedBy: "idleOut idleHint", ServerError: ""},
-						"userSessionMaxLifetimeInSeconds": {AriaInvalid: "", AriaDescribedBy: "maxOut maxHint", ServerError: ""},
+						"userSessionIdleTimeoutAmount": {AriaInvalid: "", AriaDescribedBy: "idleOut idleHint", ServerError: ""},
+						"userSessionMaxLifetimeAmount": {AriaInvalid: "", AriaDescribedBy: "maxOut maxHint", ServerError: ""},
 					},
 				},
 				{
 					readouts: map[string]string{"idleOut": "1 hour, 30 minutes", "maxOut": "1 day"},
 					fields: map[string]fieldState{
-						"userSessionIdleTimeoutInSeconds": {AriaInvalid: "", AriaDescribedBy: "idleOut idleHint", ServerError: ""},
-						"userSessionMaxLifetimeInSeconds": {AriaInvalid: "", AriaDescribedBy: "maxOut maxHint", ServerError: ""},
+						"userSessionIdleTimeoutAmount": {AriaInvalid: "", AriaDescribedBy: "idleOut idleHint", ServerError: ""},
+						"userSessionMaxLifetimeAmount": {AriaInvalid: "", AriaDescribedBy: "maxOut maxHint", ServerError: ""},
 					},
 				},
 				{
-					readouts: map[string]string{"idleOut": "1 hour, 30 minutes", "maxOut": "Enter a whole number of seconds using digits 0 to 9."},
+					readouts: map[string]string{"idleOut": "1 hour, 30 minutes", "maxOut": "Enter a whole number using digits 0 to 9."},
 					fields: map[string]fieldState{
-						"userSessionIdleTimeoutInSeconds": {AriaInvalid: "", AriaDescribedBy: "idleOut idleHint", ServerError: ""},
-						"userSessionMaxLifetimeInSeconds": {AriaInvalid: "", AriaDescribedBy: "maxOut maxHint", ServerError: ""},
+						"userSessionIdleTimeoutAmount": {AriaInvalid: "", AriaDescribedBy: "idleOut idleHint", ServerError: ""},
+						"userSessionMaxLifetimeAmount": {AriaInvalid: "", AriaDescribedBy: "maxOut maxHint", ServerError: ""},
 					},
 				},
 			},
@@ -1245,39 +1326,39 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 			Strings:     englishStrings,
 			Fields: []fieldSpec{
 				{
-					ID: "tokenExpirationInSeconds", OutputID: "tokenOut", Value: "0", DefaultValue: "0",
+					ID: "tokenExpirationAmount", OutputID: "tokenOut", Value: "0", DefaultValue: "0",
 					Attrs:         map[string]string{"aria-describedby": "tokenOut tokenHint"},
 					OutputDataset: map[string]string{"durationGlobal": "3600", "durationMin": "0", "durationMax": "160000000"},
 				},
 			},
 			Actions: []actionSpec{
-				{Name: "edit token lifetime to invalid text", Type: "input", ID: "tokenExpirationInSeconds", Value: "abc"},
-				{Name: "edit token lifetime to too-long value", Type: "input", ID: "tokenExpirationInSeconds", Value: "200000000"},
-				{Name: "edit token lifetime to valid value", Type: "input", ID: "tokenExpirationInSeconds", Value: "600"},
+				{Name: "edit token lifetime to invalid text", Type: "input", ID: "tokenExpirationAmount", Value: "abc"},
+				{Name: "edit token lifetime to too-long value", Type: "input", ID: "tokenExpirationAmount", Value: "200000000"},
+				{Name: "edit token lifetime to valid value", Type: "input", ID: "tokenExpirationAmount", Value: "600"},
 			},
 			want: []stepWant{
 				{
 					readouts: map[string]string{"tokenOut": "Uses the global setting (1 hour)"},
 					fields: map[string]fieldState{
-						"tokenExpirationInSeconds": {AriaInvalid: "", AriaDescribedBy: "tokenOut tokenHint", ServerError: ""},
+						"tokenExpirationAmount": {AriaInvalid: "", AriaDescribedBy: "tokenOut tokenHint", ServerError: ""},
 					},
 				},
 				{
-					readouts: map[string]string{"tokenOut": "Enter a whole number of seconds using digits 0 to 9."},
+					readouts: map[string]string{"tokenOut": "Enter a whole number using digits 0 to 9."},
 					fields: map[string]fieldState{
-						"tokenExpirationInSeconds": {AriaInvalid: "", AriaDescribedBy: "tokenOut tokenHint", ServerError: ""},
+						"tokenExpirationAmount": {AriaInvalid: "", AriaDescribedBy: "tokenOut tokenHint", ServerError: ""},
 					},
 				},
 				{
-					readouts: map[string]string{"tokenOut": "That is too long."},
+					readouts: map[string]string{"tokenOut": "Enter at most 160,000,000 seconds."},
 					fields: map[string]fieldState{
-						"tokenExpirationInSeconds": {AriaInvalid: "", AriaDescribedBy: "tokenOut tokenHint", ServerError: ""},
+						"tokenExpirationAmount": {AriaInvalid: "", AriaDescribedBy: "tokenOut tokenHint", ServerError: ""},
 					},
 				},
 				{
 					readouts: map[string]string{"tokenOut": "10 minutes"},
 					fields: map[string]fieldState{
-						"tokenExpirationInSeconds": {AriaInvalid: "", AriaDescribedBy: "tokenOut tokenHint", ServerError: ""},
+						"tokenExpirationAmount": {AriaInvalid: "", AriaDescribedBy: "tokenOut tokenHint", ServerError: ""},
 					},
 				},
 			},
@@ -1285,6 +1366,7 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 		{
 			Name:        "per-field data-duration-max bounds apply independently to sibling fields",
 			FormDataset: formDataset,
+			Strings:     englishStrings,
 			Fields: []fieldSpec{
 				{
 					ID: "shortField", OutputID: "shortOut", Value: "3600", DefaultValue: "3600",
@@ -1310,14 +1392,14 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 					},
 				},
 				{
-					readouts: map[string]string{"shortOut": "That is too long.", "longOut": "1 hour, 1 second"},
+					readouts: map[string]string{"shortOut": "Enter at most 3,600 seconds.", "longOut": "1 hour, 1 second"},
 					fields: map[string]fieldState{
 						"shortField": {AriaInvalid: "", AriaDescribedBy: "shortOut", ServerError: ""},
 						"longField":  {AriaInvalid: "", AriaDescribedBy: "longOut", ServerError: ""},
 					},
 				},
 				{
-					readouts: map[string]string{"shortOut": "That is too long.", "longOut": "That is too long."},
+					readouts: map[string]string{"shortOut": "Enter at most 3,600 seconds.", "longOut": "Enter at most 86,400 seconds."},
 					fields: map[string]fieldState{
 						"shortField": {AriaInvalid: "", AriaDescribedBy: "shortOut", ServerError: ""},
 						"longField":  {AriaInvalid: "", AriaDescribedBy: "longOut", ServerError: ""},
@@ -1328,6 +1410,7 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 		{
 			Name:        "editing an unrefused sibling on a form with another refused duration keeps aria-invalid absent on the sibling",
 			FormDataset: formDataset,
+			Strings:     englishStrings,
 			Fields: []fieldSpec{
 				{
 					ID: "idle", OutputID: "idleOut", Value: "abc", DefaultValue: "abc",
@@ -1352,14 +1435,14 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 					},
 				},
 				{
-					readouts: map[string]string{"idleOut": "", "maxOut": "Enter a whole number of seconds using digits 0 to 9."},
+					readouts: map[string]string{"idleOut": "", "maxOut": "Enter a whole number using digits 0 to 9."},
 					fields: map[string]fieldState{
 						"idle": {AriaInvalid: "true", AriaDescribedBy: "idle-error idleOut idleHint", ServerError: serverRefusal},
 						"max":  {AriaInvalid: "", AriaDescribedBy: "maxOut maxHint", ServerError: ""},
 					},
 				},
 				{
-					readouts: map[string]string{"idleOut": "1 hour", "maxOut": "Enter a whole number of seconds using digits 0 to 9."},
+					readouts: map[string]string{"idleOut": "1 hour", "maxOut": "Enter a whole number using digits 0 to 9."},
 					fields: map[string]fieldState{
 						"idle": {AriaInvalid: "", AriaDescribedBy: "idleOut idleHint", ServerError: ""},
 						"max":  {AriaInvalid: "", AriaDescribedBy: "maxOut maxHint", ServerError: ""},
@@ -1370,11 +1453,12 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 		{
 			Name:        "global field refused on zero holds server refusal on load and hands over across -0 and +90",
 			FormDataset: formDataset,
+			Strings:     englishStrings,
 			Fields: []fieldSpec{
 				{
 					ID: "idle", OutputID: "idleOut", Value: "0", DefaultValue: "0",
 					Attrs:         map[string]string{"aria-invalid": "true", "aria-describedby": "idle-error idleOut idleHint"},
-					ServerError:   "The idle timeout must be greater than zero.",
+					ServerError:   "Regular sessions: Enter at least 1 second.",
 					OutputDataset: map[string]string{"durationMin": "1", "durationMax": "160000000"},
 				},
 			},
@@ -1386,7 +1470,7 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 				{
 					readouts: map[string]string{"idleOut": ""},
 					fields: map[string]fieldState{
-						"idle": {AriaInvalid: "true", AriaDescribedBy: "idle-error idleOut idleHint", ServerError: "The idle timeout must be greater than zero."},
+						"idle": {AriaInvalid: "true", AriaDescribedBy: "idle-error idleOut idleHint", ServerError: "Regular sessions: Enter at least 1 second."},
 					},
 				},
 				{
@@ -1411,7 +1495,7 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 				{
 					ID: "token", OutputID: "tokenOut", Value: "-1", DefaultValue: "-1",
 					Attrs:         map[string]string{"aria-invalid": "true", "aria-describedby": "token-error tokenOut tokenHint"},
-					ServerError:   "Token lifetime must be between 0 and 160000000 seconds.",
+					ServerError:   "Enter at least 0 seconds.",
 					OutputDataset: map[string]string{"durationGlobal": "3600", "durationMin": "0", "durationMax": "160000000"},
 				},
 			},
@@ -1424,7 +1508,7 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 				{
 					readouts: map[string]string{"tokenOut": ""},
 					fields: map[string]fieldState{
-						"token": {AriaInvalid: "true", AriaDescribedBy: "token-error tokenOut tokenHint", ServerError: "Token lifetime must be between 0 and 160000000 seconds."},
+						"token": {AriaInvalid: "true", AriaDescribedBy: "token-error tokenOut tokenHint", ServerError: "Enter at least 0 seconds."},
 					},
 				},
 				{
@@ -1434,7 +1518,7 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 					},
 				},
 				{
-					readouts: map[string]string{"tokenOut": "Enter 0 or more seconds."},
+					readouts: map[string]string{"tokenOut": "Enter at least 0 seconds."},
 					fields: map[string]fieldState{
 						"token": {AriaInvalid: "true", AriaDescribedBy: "tokenOut tokenHint", ServerError: ""},
 					},

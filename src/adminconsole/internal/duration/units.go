@@ -345,3 +345,14 @@ func UpperLimitRefusalMessage(ctx context.Context, baseSentence string, unit Uni
 	})
 	return i18n.JoinSentences(ctx, baseSentence, guidance)
 }
+
+// LowerLimitRefusalMessage joins a base cross-field refusal sentence (such as a kept-signed-in
+// session limit falling below its regular counterpart) with chosen-unit guidance for limitSeconds
+// up to maxSeconds (#1204 decisions 7 and 8).
+func LowerLimitRefusalMessage(ctx context.Context, baseSentence string, unit Unit, limitSeconds, maxSeconds int) string {
+	guidance := BoundRefusalMessage(ctx, ParseBelowMin, unit, api.DurationBounds{
+		MinSeconds: limitSeconds,
+		MaxSeconds: maxSeconds,
+	})
+	return i18n.JoinSentences(ctx, baseSentence, guidance)
+}

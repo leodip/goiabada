@@ -1,6 +1,8 @@
 {{define "title"}}{{ T $.ctx "adminconsole.admin_settings.sessions.page_title" }} – {{ Isolate $.ctx .appName }}{{end}}
 {{define "menu"}}{{ template "admin_menu" . }}{{end}}
-{{define "head"}}{{end}}
+{{define "head"}}{{ if Can $.ctx "settings.write" }}
+<script src="{{ asset "/static/pages/admin-settings-sessions.js" }}" defer></script>
+{{ end }}{{end}}
 
 {{define "page"}}
 {{- $canWrite := Can $.ctx "settings.write" }}
@@ -14,11 +16,38 @@
 
 {{ if $canWrite }}
 {{- $bounds := DurationBounds.SettingsSessions }}
+{{- $idleAmount := "" }}{{- $idleUnit := "seconds" }}
+{{- $maxAmount := "" }}{{- $maxUnit := "seconds" }}
+{{- $keepIdleAmount := "" }}{{- $keepIdleUnit := "seconds" }}
+{{- $keepMaxAmount := "" }}{{- $keepMaxUnit := "seconds" }}
+{{- $keep := "" }}
+{{- with .settings }}
+  {{- $fIdle := .UserSessionIdleTimeoutField }}{{- $idleAmount = $fIdle.Amount }}{{- $idleUnit = printf "%s" $fIdle.Unit }}
+  {{- $fMax := .UserSessionMaxLifetimeField }}{{- $maxAmount = $fMax.Amount }}{{- $maxUnit = printf "%s" $fMax.Unit }}
+  {{- $fKeepIdle := .KeepSignedInIdleTimeoutField }}{{- $keepIdleAmount = $fKeepIdle.Amount }}{{- $keepIdleUnit = printf "%s" $fKeepIdle.Unit }}
+  {{- $fKeepMax := .KeepSignedInMaxLifetimeField }}{{- $keepMaxAmount = $fKeepMax.Amount }}{{- $keepMaxUnit = printf "%s" $fKeepMax.Unit }}
+  {{- $keep = .KeepSignedIn }}
+{{- end }}
+{{- $idleErr := "" }}{{- if .error }}{{- if eq .errorField "userSessionIdleTimeoutAmount" }}{{- $idleErr = .error }}{{- end }}{{- end }}
+{{- $maxErr := "" }}{{- if .error }}{{- if eq .errorField "userSessionMaxLifetimeAmount" }}{{- $maxErr = .error }}{{- end }}{{- end }}
+{{- $keepIdleErr := "" }}{{- if .error }}{{- if eq .errorField "keepSignedInIdleTimeoutAmount" }}{{- $keepIdleErr = .error }}{{- end }}{{- end }}
+{{- $keepMaxErr := "" }}{{- if .error }}{{- if eq .errorField "keepSignedInMaxLifetimeAmount" }}{{- $keepMaxErr = .error }}{{- end }}{{- end }}
 {{/* errorField names the field or group a refusal is about: each refusal about a field or group is
      drawn as a field-error directly under that field or its options and named first in its
-     aria-describedby, with the field (or the group's first option) focused (#845). A refusal
-     naming no field stays in #sessions-error at the top. */}}
-<form class="panel" method="post" novalidate data-duration-too-short="{{ T $.ctx "adminconsole.admin_settings.common.too_short_warning" }}" data-duration-too-long="{{ T $.ctx "adminconsole.admin_settings.common.too_long_warning" }}" data-duration-invalid="{{ T $.ctx "adminconsole.admin_settings.common.invalid_duration" }}">
+     aria-describedby, with the field (or the group's first option) focused (#845, #1204). A refusal
+     naming no field (such as a stale/incomplete form review) stays in #sessions-error at the top.
+     The browser-restart choice comes first, followed by adjacent Regular sessions and Sessions for
+     users choosing Yes fieldsets, with the session cap in its own section last (#1204 decision 8). */}}
+<form class="panel" method="post" novalidate data-sessions-form
+  data-regular-who-conditional="{{ T $.ctx "adminconsole.admin_settings.sessions.group_regular_who_conditional" }}"
+  data-regular-who-ask="{{ T $.ctx "adminconsole.admin_settings.sessions.group_regular_who_ask" }}"
+  data-regular-who-always="{{ T $.ctx "adminconsole.admin_settings.sessions.group_regular_who_always" }}"
+  data-regular-who-never="{{ T $.ctx "adminconsole.admin_settings.sessions.group_regular_who_never" }}"
+  data-keep-who-conditional="{{ T $.ctx "adminconsole.admin_settings.sessions.group_keep_who_conditional" }}"
+  data-keep-who-ask="{{ T $.ctx "adminconsole.admin_settings.sessions.group_keep_who_ask" }}"
+  data-keep-who-always="{{ T $.ctx "adminconsole.admin_settings.sessions.group_keep_who_always" }}"
+  data-keep-who-never="{{ T $.ctx "adminconsole.admin_settings.sessions.group_keep_who_never" }}"
+  data-equal-limits-active="{{ T $.ctx "adminconsole.admin_settings.sessions.equal_limits_active" }}">
   <div class="panel-body stacked">
     {{ if .error }}{{ if not .errorField }}
     <div class="notice notice-danger" role="alert" id="sessions-error">
@@ -33,41 +62,14 @@
     </div>
     {{ end }}
 
-    <div class="form-grid">
-      <div class="field">
-        <label class="field-label" for="userSessionIdleTimeoutInSeconds">{{ T $.ctx "adminconsole.admin_settings.sessions.field.idle_timeout" }}</label>
-        <input class="control" id="userSessionIdleTimeoutInSeconds" type="text" inputmode="numeric" name="userSessionIdleTimeoutInSeconds" value="{{ .settings.UserSessionIdleTimeoutInSeconds }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "userSessionIdleTimeoutInSeconds" }}userSessionIdleTimeoutInSeconds-error {{ end }}{{ end }}idleTimeoutDescription idleTimeoutHint"
-          {{- if .error }}{{ if eq .errorField "userSessionIdleTimeoutInSeconds" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
-        {{ if .error }}{{ if eq .errorField "userSessionIdleTimeoutInSeconds" }}<p class="field-error" id="userSessionIdleTimeoutInSeconds-error">{{ .error }}</p>{{ end }}{{ end }}
-        <p class="field-hint font-semibold" id="idleTimeoutDescription" data-duration-for="userSessionIdleTimeoutInSeconds" data-duration-min="{{ $bounds.UserSessionIdleTimeoutInSeconds.MinSeconds }}" data-duration-max="{{ $bounds.UserSessionIdleTimeoutInSeconds.MaxSeconds }}" aria-live="polite"></p>
-        <p class="field-hint" id="idleTimeoutHint">{{ T $.ctx "adminconsole.admin_settings.sessions.idle_timeout_tooltip" }}</p>
-      </div>
-
-      <div class="field">
-        <label class="field-label" for="userSessionMaxLifetimeInSeconds">{{ T $.ctx "adminconsole.admin_settings.sessions.field.max_lifetime" }}</label>
-        <input class="control" id="userSessionMaxLifetimeInSeconds" type="text" inputmode="numeric" name="userSessionMaxLifetimeInSeconds" value="{{ .settings.UserSessionMaxLifetimeInSeconds }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "userSessionMaxLifetimeInSeconds" }}userSessionMaxLifetimeInSeconds-error {{ end }}{{ end }}idleMaxLifetimeDescription maxLifetimeHint"
-          {{- if .error }}{{ if eq .errorField "userSessionMaxLifetimeInSeconds" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
-        {{ if .error }}{{ if eq .errorField "userSessionMaxLifetimeInSeconds" }}<p class="field-error" id="userSessionMaxLifetimeInSeconds-error">{{ .error }}</p>{{ end }}{{ end }}
-        <p class="field-hint font-semibold" id="idleMaxLifetimeDescription" data-duration-for="userSessionMaxLifetimeInSeconds" data-duration-min="{{ $bounds.UserSessionMaxLifetimeInSeconds.MinSeconds }}" data-duration-max="{{ $bounds.UserSessionMaxLifetimeInSeconds.MaxSeconds }}" aria-live="polite"></p>
-        <p class="field-hint" id="maxLifetimeHint">{{ T $.ctx "adminconsole.admin_settings.sessions.max_lifetime_tooltip" }}</p>
-      </div>
-
-      <div class="field">
-        <label class="field-label" for="maxUserSessionsPerUser">{{ T $.ctx "adminconsole.admin_settings.sessions.field.max_sessions_per_user" }}</label>
-        <input class="control" id="maxUserSessionsPerUser" type="text" inputmode="numeric" name="maxUserSessionsPerUser" value="{{ .settings.MaxUserSessionsPerUser }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "maxUserSessionsPerUser" }}maxUserSessionsPerUser-error {{ end }}{{ end }}maxSessionsHint"
-          {{- if .error }}{{ if eq .errorField "maxUserSessionsPerUser" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
-        {{ if .error }}{{ if eq .errorField "maxUserSessionsPerUser" }}<p class="field-error" id="maxUserSessionsPerUser-error">{{ .error }}</p>{{ end }}{{ end }}
-        <p class="field-hint" id="maxSessionsHint">{{ T $.ctx "adminconsole.admin_settings.sessions.max_sessions_per_user_tooltip" }}</p>
-      </div>
-    </div>
-
     {{/* Keep users signed in after the browser closes: the mode's wire value is the radio button's
          value. A refusal of the mode, such as none chosen, draws under the options, marks the
          three, describes the group by its message and focuses the first. */}}
-    {{ $keep := .settings.KeepSignedIn }}
-    <fieldset aria-describedby="{{ if .error }}{{ if eq .errorField "keepSignedIn" }}keepSignedIn-error {{ end }}{{ end }}keepSignedInHint">
-      <legend class="field-label mb-1">{{ T $.ctx "adminconsole.admin_settings.sessions.field.keep_signed_in" }}</legend>
-      <p class="field-hint mb-3" id="keepSignedInHint">{{ T $.ctx "adminconsole.admin_settings.sessions.keep_signed_in_tooltip" }}</p>
+    <div>
+      <h2 class="panel-title" id="keepSignedInTitle">{{ T $.ctx "adminconsole.admin_settings.sessions.field.keep_signed_in" }}</h2>
+      <p class="field-hint mt-1" id="keepSignedInHint">{{ T $.ctx "adminconsole.admin_settings.sessions.keep_signed_in_tooltip" }}</p>
+    </div>
+    <fieldset aria-labelledby="keepSignedInTitle" aria-describedby="{{ if .error }}{{ if eq .errorField "keepSignedIn" }}keepSignedIn-error {{ end }}{{ end }}keepSignedInHint">
       <div class="grid gap-3">
         <label class="option-card">
           <input type="radio" id="keepSignedInAlways" name="keepSignedIn" value="always"{{ if eq $keep "always" }} checked{{ end }} aria-labelledby="keep-signed-in-name-always" aria-describedby="keep-signed-in-hint-always"
@@ -96,27 +98,57 @@
       </div>
       {{ if .error }}{{ if eq .errorField "keepSignedIn" }}<p class="field-error mt-2" id="keepSignedIn-error">{{ .error }}</p>{{ end }}{{ end }}
     </fieldset>
+  </div>
 
-    <div class="form-grid">
-      <div class="field">
-        <label class="field-label" for="keepSignedInIdleTimeoutInSeconds">{{ T $.ctx "adminconsole.admin_settings.sessions.field.keep_signed_in_idle_timeout" }}</label>
-        <input class="control" id="keepSignedInIdleTimeoutInSeconds" type="text" inputmode="numeric" name="keepSignedInIdleTimeoutInSeconds" value="{{ .settings.KeepSignedInIdleTimeoutInSeconds }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "keepSignedInIdleTimeoutInSeconds" }}keepSignedInIdleTimeoutInSeconds-error {{ end }}{{ end }}keepSignedInIdleTimeoutDescription keepSignedInIdleTimeoutHint"
-          {{- if .error }}{{ if eq .errorField "keepSignedInIdleTimeoutInSeconds" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
-        {{ if .error }}{{ if eq .errorField "keepSignedInIdleTimeoutInSeconds" }}<p class="field-error" id="keepSignedInIdleTimeoutInSeconds-error">{{ .error }}</p>{{ end }}{{ end }}
-        <p class="field-hint font-semibold" id="keepSignedInIdleTimeoutDescription" data-duration-for="keepSignedInIdleTimeoutInSeconds" data-duration-min="{{ $bounds.KeepSignedInIdleTimeoutInSeconds.MinSeconds }}" data-duration-max="{{ $bounds.KeepSignedInIdleTimeoutInSeconds.MaxSeconds }}" aria-live="polite"></p>
-        <p class="field-hint" id="keepSignedInIdleTimeoutHint">{{ T $.ctx "adminconsole.admin_settings.sessions.keep_signed_in_idle_timeout_tooltip" }}</p>
+  <div class="panel-body stacked">
+    <div>
+      <h2 class="panel-title" id="sessionLimitsTitle">{{ T $.ctx "adminconsole.admin_settings.sessions.section_limits" }}</h2>
+      <p class="field-hint mt-1" id="sessionTimersHint">{{ T $.ctx "adminconsole.admin_settings.sessions.timers_hint" }}</p>
+    </div>
+
+    <div class="grid gap-3 md:grid-cols-2">
+      <div class="min-w-0 rounded-[var(--radius-box)] border border-line bg-surface p-4">
+        <fieldset class="min-w-0" id="regularSessionsGroup" aria-describedby="regularSessionsWho">
+          <legend class="panel-title mb-1">{{ T $.ctx "adminconsole.admin_settings.sessions.group_regular" }}</legend>
+          <div class="stacked">
+            <p class="field-hint" id="regularSessionsWho" aria-live="polite">{{ T $.ctx "adminconsole.admin_settings.sessions.group_regular_who_conditional" }}</p>
+            {{ template "duration_field" (args $.ctx "userSessionIdleTimeout" "userSessionIdleTimeoutInSeconds" (T $.ctx "adminconsole.admin_settings.sessions.field.idle_timeout") $idleAmount $idleUnit $bounds.UserSessionIdleTimeoutInSeconds.MinSeconds $bounds.UserSessionIdleTimeoutInSeconds.MaxSeconds "" $idleErr "sessionTimersHint regularSessionsWho") }}
+            {{ template "duration_field" (args $.ctx "userSessionMaxLifetime" "userSessionMaxLifetimeInSeconds" (T $.ctx "adminconsole.admin_settings.sessions.field.max_lifetime") $maxAmount $maxUnit $bounds.UserSessionMaxLifetimeInSeconds.MinSeconds $bounds.UserSessionMaxLifetimeInSeconds.MaxSeconds "" $maxErr "sessionTimersHint regularSessionsWho") }}
+          </div>
+        </fieldset>
       </div>
 
+      <div class="min-w-0 rounded-[var(--radius-box)] border border-line bg-surface p-4">
+        <fieldset class="min-w-0" id="keepSignedInSessionsGroup" aria-describedby="keepSignedInSessionsWho">
+          <legend class="panel-title mb-1">{{ T $.ctx "adminconsole.admin_settings.sessions.group_keep_signed_in" }}</legend>
+          <div class="stacked">
+            <div>
+              <span class="tag mb-1.5" id="keepSignedInInactiveBadge" hidden>{{ T $.ctx "adminconsole.admin_settings.sessions.inactive_badge" }}</span>
+              <p class="field-hint" id="keepSignedInSessionsWho" aria-live="polite">{{ T $.ctx "adminconsole.admin_settings.sessions.group_keep_who_conditional" }}</p>
+            </div>
+            {{ template "duration_field" (args $.ctx "keepSignedInIdleTimeout" "keepSignedInIdleTimeoutInSeconds" (T $.ctx "adminconsole.admin_settings.sessions.field.idle_timeout") $keepIdleAmount $keepIdleUnit $bounds.KeepSignedInIdleTimeoutInSeconds.MinSeconds $bounds.KeepSignedInIdleTimeoutInSeconds.MaxSeconds "" $keepIdleErr "sessionTimersHint keepSignedInSessionsWho") }}
+            {{ template "duration_field" (args $.ctx "keepSignedInMaxLifetime" "keepSignedInMaxLifetimeInSeconds" (T $.ctx "adminconsole.admin_settings.sessions.field.max_lifetime") $keepMaxAmount $keepMaxUnit $bounds.KeepSignedInMaxLifetimeInSeconds.MinSeconds $bounds.KeepSignedInMaxLifetimeInSeconds.MaxSeconds "" $keepMaxErr "sessionTimersHint keepSignedInSessionsWho") }}
+          </div>
+        </fieldset>
+      </div>
+    </div>
+
+    <p class="field-hint" id="sessionEqualLimitsNote" aria-live="polite">{{ T $.ctx "adminconsole.admin_settings.sessions.equal_limits_conditional" }}</p>
+  </div>
+
+  <div class="panel-body stacked">
+    <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_settings.sessions.section_cap" }}</h2>
+    <div class="form-grid">
       <div class="field">
-        <label class="field-label" for="keepSignedInMaxLifetimeInSeconds">{{ T $.ctx "adminconsole.admin_settings.sessions.field.keep_signed_in_max_lifetime" }}</label>
-        <input class="control" id="keepSignedInMaxLifetimeInSeconds" type="text" inputmode="numeric" name="keepSignedInMaxLifetimeInSeconds" value="{{ .settings.KeepSignedInMaxLifetimeInSeconds }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "keepSignedInMaxLifetimeInSeconds" }}keepSignedInMaxLifetimeInSeconds-error {{ end }}{{ end }}keepSignedInMaxLifetimeDescription keepSignedInMaxLifetimeHint"
-          {{- if .error }}{{ if eq .errorField "keepSignedInMaxLifetimeInSeconds" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
-        {{ if .error }}{{ if eq .errorField "keepSignedInMaxLifetimeInSeconds" }}<p class="field-error" id="keepSignedInMaxLifetimeInSeconds-error">{{ .error }}</p>{{ end }}{{ end }}
-        <p class="field-hint font-semibold" id="keepSignedInMaxLifetimeDescription" data-duration-for="keepSignedInMaxLifetimeInSeconds" data-duration-min="{{ $bounds.KeepSignedInMaxLifetimeInSeconds.MinSeconds }}" data-duration-max="{{ $bounds.KeepSignedInMaxLifetimeInSeconds.MaxSeconds }}" aria-live="polite"></p>
-        <p class="field-hint" id="keepSignedInMaxLifetimeHint">{{ T $.ctx "adminconsole.admin_settings.sessions.keep_signed_in_max_lifetime_tooltip" }}</p>
+        <label class="field-label" for="maxUserSessionsPerUser">{{ T $.ctx "adminconsole.admin_settings.sessions.field.max_sessions_per_user" }}</label>
+        <input class="control" id="maxUserSessionsPerUser" type="text" inputmode="numeric" name="maxUserSessionsPerUser" value="{{ .settings.MaxUserSessionsPerUser }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "maxUserSessionsPerUser" }}maxUserSessionsPerUser-error {{ end }}{{ end }}maxSessionsHint"
+          {{- if .error }}{{ if eq .errorField "maxUserSessionsPerUser" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
+        {{ if .error }}{{ if eq .errorField "maxUserSessionsPerUser" }}<p class="field-error" id="maxUserSessionsPerUser-error">{{ .error }}</p>{{ end }}{{ end }}
+        <p class="field-hint" id="maxSessionsHint">{{ T $.ctx "adminconsole.admin_settings.sessions.max_sessions_per_user_tooltip" }}</p>
       </div>
     </div>
   </div>
+
   <div class="panel-footer">
     <button id="btnSave" class="button button-primary" type="submit">{{ T $.ctx "adminconsole.admin_settings.common.save_button" }}</button>
   </div>
@@ -125,13 +157,8 @@
 {{ $keep := .settings.KeepSignedIn }}
 <div class="panel">
   <div class="panel-body stacked">
+    <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_settings.sessions.field.keep_signed_in" }}</h2>
     <dl class="detail-list">
-      <dt>{{ T $.ctx "adminconsole.admin_settings.sessions.field.idle_timeout" }}</dt>
-      <dd>{{ .settings.UserSessionIdleTimeoutInSeconds }}</dd>
-      <dt>{{ T $.ctx "adminconsole.admin_settings.sessions.field.max_lifetime" }}</dt>
-      <dd>{{ .settings.UserSessionMaxLifetimeInSeconds }}</dd>
-      <dt>{{ T $.ctx "adminconsole.admin_settings.sessions.field.max_sessions_per_user" }}</dt>
-      <dd>{{ .settings.MaxUserSessionsPerUser }}</dd>
       <dt>{{ T $.ctx "adminconsole.admin_settings.sessions.field.keep_signed_in" }}</dt>
       <dd>
         {{- if eq $keep "always" }}{{ T $.ctx "adminconsole.admin_settings.sessions.keep_signed_in_always" }}
@@ -139,10 +166,31 @@
         {{- else if eq $keep "never" }}{{ T $.ctx "adminconsole.admin_settings.sessions.keep_signed_in_never" }}
         {{- else }}<bdi dir="ltr">{{ $keep }}</bdi>{{ end -}}
       </dd>
-      <dt>{{ T $.ctx "adminconsole.admin_settings.sessions.field.keep_signed_in_idle_timeout" }}</dt>
-      <dd>{{ .settings.KeepSignedInIdleTimeoutInSeconds }}</dd>
-      <dt>{{ T $.ctx "adminconsole.admin_settings.sessions.field.keep_signed_in_max_lifetime" }}</dt>
-      <dd>{{ .settings.KeepSignedInMaxLifetimeInSeconds }}</dd>
+    </dl>
+  </div>
+  <div class="panel-body stacked">
+    <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_settings.sessions.group_regular" }}</h2>
+    <dl class="detail-list">
+      <dt>{{ T $.ctx "adminconsole.admin_settings.sessions.field.idle_timeout" }}</dt>
+      <dd>{{ TCount $.ctx "adminconsole.admin_settings.common.duration_unit.seconds" .settings.UserSessionIdleTimeoutInSeconds }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_settings.sessions.field.max_lifetime" }}</dt>
+      <dd>{{ TCount $.ctx "adminconsole.admin_settings.common.duration_unit.seconds" .settings.UserSessionMaxLifetimeInSeconds }}</dd>
+    </dl>
+  </div>
+  <div class="panel-body stacked">
+    <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_settings.sessions.group_keep_signed_in" }}</h2>
+    <dl class="detail-list">
+      <dt>{{ T $.ctx "adminconsole.admin_settings.sessions.field.idle_timeout" }}</dt>
+      <dd>{{ TCount $.ctx "adminconsole.admin_settings.common.duration_unit.seconds" .settings.KeepSignedInIdleTimeoutInSeconds }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_settings.sessions.field.max_lifetime" }}</dt>
+      <dd>{{ TCount $.ctx "adminconsole.admin_settings.common.duration_unit.seconds" .settings.KeepSignedInMaxLifetimeInSeconds }}</dd>
+    </dl>
+  </div>
+  <div class="panel-body stacked">
+    <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_settings.sessions.section_cap" }}</h2>
+    <dl class="detail-list">
+      <dt>{{ T $.ctx "adminconsole.admin_settings.sessions.field.max_sessions_per_user" }}</dt>
+      <dd>{{ .settings.MaxUserSessionsPerUser }}</dd>
     </dl>
   </div>
 </div>

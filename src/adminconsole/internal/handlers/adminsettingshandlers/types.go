@@ -33,24 +33,24 @@ var newUserDefaultsErrorFields = map[string]string{
 
 // sessionsErrorFields maps the session settings' refusals to the field each is about.
 var sessionsErrorFields = map[string]string{
-	i18n.ErrCodeSettingsSessionsIdleTimeoutNotPositive:                  "userSessionIdleTimeoutInSeconds",
-	i18n.ErrCodeSettingsSessionsIdleTimeoutTooLarge:                     "userSessionIdleTimeoutInSeconds",
-	i18n.ErrCodeSettingsSessionsIdleTimeoutAboveMaxLifetime:             "userSessionIdleTimeoutInSeconds",
-	i18n.ErrCodeSettingsSessionsMaxLifetimeNotPositive:                  "userSessionMaxLifetimeInSeconds",
-	i18n.ErrCodeSettingsSessionsMaxLifetimeTooLarge:                     "userSessionMaxLifetimeInSeconds",
+	i18n.ErrCodeSettingsSessionsIdleTimeoutNotPositive:                  "userSessionIdleTimeoutAmount",
+	i18n.ErrCodeSettingsSessionsIdleTimeoutTooLarge:                     "userSessionIdleTimeoutAmount",
+	i18n.ErrCodeSettingsSessionsIdleTimeoutAboveMaxLifetime:             "userSessionIdleTimeoutAmount",
+	i18n.ErrCodeSettingsSessionsMaxLifetimeNotPositive:                  "userSessionMaxLifetimeAmount",
+	i18n.ErrCodeSettingsSessionsMaxLifetimeTooLarge:                     "userSessionMaxLifetimeAmount",
 	i18n.ErrCodeSettingsSessionsMaxSessionsPerUserRequired:              "maxUserSessionsPerUser",
 	i18n.ErrCodeSettingsSessionsMaxSessionsPerUserOutOfRange:            "maxUserSessionsPerUser",
 	i18n.ErrCodeSettingsSessionsKeepSignedInRequired:                    "keepSignedIn",
 	i18n.ErrCodeSettingsSessionsKeepSignedInInvalid:                     "keepSignedIn",
-	i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutRequired:         "keepSignedInIdleTimeoutInSeconds",
-	i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutNotPositive:      "keepSignedInIdleTimeoutInSeconds",
-	i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutTooLarge:         "keepSignedInIdleTimeoutInSeconds",
-	i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutAboveMaxLifetime: "keepSignedInIdleTimeoutInSeconds",
-	i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutBelowRegular:     "keepSignedInIdleTimeoutInSeconds",
-	i18n.ErrCodeSettingsSessionsKeepSignedInMaxLifetimeRequired:         "keepSignedInMaxLifetimeInSeconds",
-	i18n.ErrCodeSettingsSessionsKeepSignedInMaxLifetimeNotPositive:      "keepSignedInMaxLifetimeInSeconds",
-	i18n.ErrCodeSettingsSessionsKeepSignedInMaxLifetimeTooLarge:         "keepSignedInMaxLifetimeInSeconds",
-	i18n.ErrCodeSettingsSessionsKeepSignedInMaxLifetimeBelowRegular:     "keepSignedInMaxLifetimeInSeconds",
+	i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutRequired:         "keepSignedInIdleTimeoutAmount",
+	i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutNotPositive:      "keepSignedInIdleTimeoutAmount",
+	i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutTooLarge:         "keepSignedInIdleTimeoutAmount",
+	i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutAboveMaxLifetime: "keepSignedInIdleTimeoutAmount",
+	i18n.ErrCodeSettingsSessionsKeepSignedInIdleTimeoutBelowRegular:     "keepSignedInIdleTimeoutAmount",
+	i18n.ErrCodeSettingsSessionsKeepSignedInMaxLifetimeRequired:         "keepSignedInMaxLifetimeAmount",
+	i18n.ErrCodeSettingsSessionsKeepSignedInMaxLifetimeNotPositive:      "keepSignedInMaxLifetimeAmount",
+	i18n.ErrCodeSettingsSessionsKeepSignedInMaxLifetimeTooLarge:         "keepSignedInMaxLifetimeAmount",
+	i18n.ErrCodeSettingsSessionsKeepSignedInMaxLifetimeBelowRegular:     "keepSignedInMaxLifetimeAmount",
 }
 
 // auditLogsErrorFields maps the audit logging settings' refusals to the retention, the one field
@@ -242,19 +242,67 @@ type SettingsRememberBrowser struct {
 type SettingsSessionGet struct {
 	UserSessionIdleTimeoutInSeconds  int
 	UserSessionMaxLifetimeInSeconds  int
+	UserSessionIdleTimeout           duration.FieldValue
+	UserSessionMaxLifetime           duration.FieldValue
 	MaxUserSessionsPerUser           int
 	KeepSignedIn                     string
 	KeepSignedInIdleTimeoutInSeconds int
 	KeepSignedInMaxLifetimeInSeconds int
+	KeepSignedInIdleTimeout          duration.FieldValue
+	KeepSignedInMaxLifetime          duration.FieldValue
+}
+
+func (s SettingsSessionGet) UserSessionIdleTimeoutField() duration.FieldValue {
+	if s.UserSessionIdleTimeout.Unit != "" {
+		return s.UserSessionIdleTimeout
+	}
+	return duration.FromSeconds(s.UserSessionIdleTimeoutInSeconds)
+}
+
+func (s SettingsSessionGet) UserSessionMaxLifetimeField() duration.FieldValue {
+	if s.UserSessionMaxLifetime.Unit != "" {
+		return s.UserSessionMaxLifetime
+	}
+	return duration.FromSeconds(s.UserSessionMaxLifetimeInSeconds)
+}
+
+func (s SettingsSessionGet) KeepSignedInIdleTimeoutField() duration.FieldValue {
+	if s.KeepSignedInIdleTimeout.Unit != "" {
+		return s.KeepSignedInIdleTimeout
+	}
+	return duration.FromSeconds(s.KeepSignedInIdleTimeoutInSeconds)
+}
+
+func (s SettingsSessionGet) KeepSignedInMaxLifetimeField() duration.FieldValue {
+	if s.KeepSignedInMaxLifetime.Unit != "" {
+		return s.KeepSignedInMaxLifetime
+	}
+	return duration.FromSeconds(s.KeepSignedInMaxLifetimeInSeconds)
 }
 
 type SettingsSessionPost struct {
-	UserSessionIdleTimeoutInSeconds  string
-	UserSessionMaxLifetimeInSeconds  string
-	MaxUserSessionsPerUser           string
-	KeepSignedIn                     string
-	KeepSignedInIdleTimeoutInSeconds string
-	KeepSignedInMaxLifetimeInSeconds string
+	UserSessionIdleTimeout  duration.FieldValue
+	UserSessionMaxLifetime  duration.FieldValue
+	MaxUserSessionsPerUser  string
+	KeepSignedIn            string
+	KeepSignedInIdleTimeout duration.FieldValue
+	KeepSignedInMaxLifetime duration.FieldValue
+}
+
+func (s SettingsSessionPost) UserSessionIdleTimeoutField() duration.FieldValue {
+	return s.UserSessionIdleTimeout
+}
+
+func (s SettingsSessionPost) UserSessionMaxLifetimeField() duration.FieldValue {
+	return s.UserSessionMaxLifetime
+}
+
+func (s SettingsSessionPost) KeepSignedInIdleTimeoutField() duration.FieldValue {
+	return s.KeepSignedInIdleTimeout
+}
+
+func (s SettingsSessionPost) KeepSignedInMaxLifetimeField() duration.FieldValue {
+	return s.KeepSignedInMaxLifetime
 }
 
 type SettingsTokenGet struct {

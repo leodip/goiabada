@@ -29,7 +29,7 @@ export async function readSettingsForm(page: Page, path: string): Promise<FormVa
     .first()
     .evaluate((form, multipliers) => {
       const values: Record<string, string | boolean> = {};
-      const durationAmountNames = new Set<string>();
+      const durationFieldNames = new Set<string>();
       for (const container of Array.from(form.querySelectorAll<HTMLElement>("[data-duration-field]"))) {
         const key = container.dataset.durationKey;
         const amountId = container.dataset.durationAmountId;
@@ -37,7 +37,8 @@ export async function readSettingsForm(page: Page, path: string): Promise<FormVa
         const selectEl = container.querySelector<HTMLSelectElement>("[data-duration-unit-select]");
         const hiddenEl = container.querySelector<HTMLInputElement>("[data-duration-unit-input]");
         if (!key || !amountEl) continue;
-        durationAmountNames.add(amountEl.name);
+        durationFieldNames.add(amountEl.name);
+        if (selectEl) durationFieldNames.add(selectEl.name);
         const unit = selectEl && !selectEl.disabled ? selectEl.value : (hiddenEl?.value ?? "seconds");
         const mult = multipliers[unit];
         const raw = amountEl.value.trim();
@@ -50,7 +51,7 @@ export async function readSettingsForm(page: Page, path: string): Promise<FormVa
       for (const element of Array.from(form.querySelectorAll("input[name], select[name]"))) {
         const field = element as HTMLInputElement | HTMLSelectElement;
         if (field instanceof HTMLInputElement && ["hidden", "password", "file"].includes(field.type)) continue;
-        if (durationAmountNames.has(field.name)) continue;
+        if (durationFieldNames.has(field.name)) continue;
         if (field instanceof HTMLInputElement && field.type === "radio") {
           if (field.checked) values[field.name] = field.value;
           continue;

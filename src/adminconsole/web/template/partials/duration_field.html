@@ -45,13 +45,13 @@
     <div class="flex flex-wrap items-center gap-2 min-w-0">
       <div class="min-w-0 flex-1 basis-28">
         <label class="sr-only" for="{{ $amountId }}">{{ T $ctx "adminconsole.admin_settings.common.duration_amount_label" "field" $label }}</label>
-        <input class="control" id="{{ $amountId }}" type="text" inputmode="numeric" name="{{ $amountId }}" value="{{ $amount }}" autocomplete="off" aria-describedby="{{ if $errorText }}{{ $errorId }} {{ end }}{{ $fixedUnitId }} {{ $descId }} {{ $hintId }}{{ if $extraDesc }} {{ $extraDesc }}{{ end }}"{{ if $errorText }} aria-invalid="true" autofocus{{ end }}>
+        <input class="control" id="{{ $amountId }}" type="text" inputmode="numeric" name="{{ $amountId }}" value="{{ $amount }}" autocomplete="off" aria-describedby="{{ if $errorText }}{{ $errorId }} {{ end }}{{ $fixedUnitId }} {{ $descId }}{{ if $hint }} {{ $hintId }}{{ end }}{{ if $extraDesc }} {{ $extraDesc }}{{ end }}"{{ if $errorText }} aria-invalid="true" autofocus{{ end }}>
       </div>
       <span class="inline-flex min-h-10 items-center text-sm font-medium text-ink-muted" id="{{ $fixedUnitId }}" data-duration-fixed-unit>{{ DurationUnitLabel $ctx $unit }}</span>
       <input type="hidden" name="{{ $unitId }}" value="{{ $unit }}" data-duration-unit-input>
       <div class="min-w-0 flex-[2_1_13.5rem]" data-duration-unit-picker hidden>
         <label class="sr-only" for="{{ $unitId }}">{{ T $ctx "adminconsole.admin_settings.common.duration_unit_label" "field" $label }}</label>
-        <select class="control" id="{{ $unitId }}" data-duration-unit-select disabled aria-describedby="{{ $noteId }} {{ $hintId }}{{ if $extraDesc }} {{ $extraDesc }}{{ end }}">
+        <select class="control" id="{{ $unitId }}" data-duration-unit-select disabled aria-describedby="{{ $noteId }}{{ if $hint }} {{ $hintId }}{{ end }}{{ if $extraDesc }} {{ $extraDesc }}{{ end }}">
           <option value="seconds"{{ if eq $unit "seconds" }} selected{{ end }}>{{ T $ctx "adminconsole.admin_settings.common.unit.seconds" }}</option>
           <option value="minutes"{{ if eq $unit "minutes" }} selected{{ end }}>{{ T $ctx "adminconsole.admin_settings.common.unit.minutes" }}</option>
           <option value="hours"{{ if eq $unit "hours" }} selected{{ end }}>{{ T $ctx "adminconsole.admin_settings.common.unit.hours" }}</option>
@@ -66,7 +66,7 @@
       <p class="field-hint font-semibold" id="{{ $descId }}" data-duration-for="{{ $amountId }}"{{ if gt $globalSeconds 0 }} data-duration-global="{{ $globalSeconds }}"{{ end }} data-duration-min="{{ $minSeconds }}" data-duration-max="{{ $maxSeconds }}" aria-live="polite">{{ $initialReadout }}</p>
       <p class="field-hint mt-1 empty:mt-0" id="{{ $noteId }}" data-duration-unit-note aria-live="polite"></p>
     </div>
-    <p class="field-hint" id="{{ $hintId }}">{{ $hint }}</p>
+    {{ if $hint }}<p class="field-hint" id="{{ $hintId }}">{{ $hint }}</p>{{ end }}
   </div>
 </fieldset>
 {{end}}

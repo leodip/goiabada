@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/leodip/goiabada/adminconsole/internal/duration"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminsettingshandlers"
 
 	"github.com/stretchr/testify/assert"
@@ -19,9 +20,11 @@ var keepSignedInRadioRe = regexp.MustCompile(`<input[^>]* name="keepSignedIn"[^>
 // keepSignedInValueRe reads a radio button's value.
 var keepSignedInValueRe = regexp.MustCompile(` value="([^"]*)"`)
 
-// The Sessions page offers "Keep users signed in after the browser closes" as three radio buttons,
-// Always, Let each user choose and Never, each with a hint saying what it does, and the stored mode
-// is the one chosen (#743 decision 4).
+// The Sessions page offers "Keep users signed in after the browser closes" first as three radio
+// buttons (Always, Let each user choose and Never) with separate restart/cookie/admin explanations,
+// followed by adjacent Regular sessions and Sessions for users choosing Yes fieldsets with exact
+// duration controls, a shared timer explanation, conditional scriptless hints, and the session cap
+// last (#743, #1204 decisions 4, 6-8).
 func TestRender_AdminSettingsSessionsOffersTheThreeKeepSignedInModes(t *testing.T) {
 	for _, stored := range []string{"always", "ask", "never"} {
 		t.Run(stored, func(t *testing.T) {
@@ -50,31 +53,38 @@ func TestRender_AdminSettingsSessionsOffersTheThreeKeepSignedInModes(t *testing.
 			assert.Equal(t, []string{"always", "ask", "never"}, values)
 			assert.Equal(t, []string{stored}, checked, "the stored mode, and only it, is chosen")
 
+			assert.Contains(t, out, `admin-settings-sessions.js`)
 			assert.Contains(t, text, "Keep users signed in after the browser closes")
 			for _, label := range []string{
 				"Always",
-				"Every user who held no administrative permission at their last password entry stays signed in after closing the browser, until the session ends.",
+				"Skips the question. Non-administrators get a persistent cookie up to the regular maximum lifetime (capped at 400 days). Administrators entering a password still get a browser-session cookie.",
 				"Let each user choose",
-				"After signing in, each user is asked whether to stay signed in after closing the browser. Administrators aren't asked, and are signed out when the browser closes.",
+				"Asks non-administrators after password sign-in whether to stay signed in on this browser. Yes requests a persistent cookie up to the Yes maximum lifetime (capped at 400 days); No uses a browser-session cookie. Administrators aren't asked and get a browser-session cookie.",
 				"Never",
-				"Every user signs in again after closing the browser.",
-				"Idle timeout when kept signed in, in seconds",
-				"Applies under Let each user choose when a user chooses to stay signed in. Ends the session after this long without activity; must be at least the idle timeout.",
-				"Maximum lifetime when kept signed in, in seconds",
-				"Applies under Let each user choose when a user chooses to stay signed in. Ends the session this long after it started, even while in use; must be at least the maximum lifetime.",
+				"Skips the question. Everyone gets a browser-session cookie that ends when the browser closes.",
+				"Regular sessions",
+				"Sessions for users choosing Yes",
+				"Idle timeout counts from last activity. Maximum lifetime counts from when the session started, even while in use. Switching the browser-restart choice never changes these values.",
 			} {
 				assert.Contains(t, text, label)
 			}
-			assert.Contains(t, out, `data-duration-too-short="Enter at least 1 second."`)
-			assert.Contains(t, out, `data-duration-invalid="Enter a whole number of seconds using digits 0 to 9."`)
-			assert.Contains(t, out, `data-duration-for="userSessionIdleTimeoutInSeconds" data-duration-min="1" data-duration-max="160000000"`)
-			assert.Contains(t, out, `data-duration-for="userSessionMaxLifetimeInSeconds" data-duration-min="1" data-duration-max="160000000"`)
-			assert.Contains(t, out, `name="keepSignedInIdleTimeoutInSeconds" value="604800"`)
-			assert.Contains(t, out, `data-duration-for="keepSignedInIdleTimeoutInSeconds" data-duration-min="1" data-duration-max="160000000"`)
-			assert.Contains(t, out, `name="keepSignedInMaxLifetimeInSeconds" value="2592000"`)
-			assert.Contains(t, out, `data-duration-for="keepSignedInMaxLifetimeInSeconds" data-duration-min="1" data-duration-max="160000000"`)
-			assert.Greater(t, strings.Index(out, `id="keepSignedInIdleTimeoutInSeconds"`), strings.Index(out, `</fieldset>`),
-				"kept lifetime fields appear below the mode")
+			assert.NotContains(t, out, "in seconds")
+			assert.NotContains(t, out, `data-duration-too-short`)
+			assert.NotContains(t, out, `data-duration-invalid`)
+			assert.Contains(t, out, `data-duration-key="userSessionIdleTimeoutInSeconds"`)
+			assert.Contains(t, out, `name="userSessionIdleTimeoutAmount" value="2"`)
+			assert.Contains(t, out, `name="userSessionIdleTimeoutUnit" value="hours"`)
+			assert.Contains(t, out, `data-duration-key="userSessionMaxLifetimeInSeconds"`)
+			assert.Contains(t, out, `name="userSessionMaxLifetimeAmount" value="1"`)
+			assert.Contains(t, out, `name="userSessionMaxLifetimeUnit" value="days"`)
+			assert.Contains(t, out, `data-duration-key="keepSignedInIdleTimeoutInSeconds"`)
+			assert.Contains(t, out, `name="keepSignedInIdleTimeoutAmount" value="7"`)
+			assert.Contains(t, out, `name="keepSignedInIdleTimeoutUnit" value="days"`)
+			assert.Contains(t, out, `data-duration-key="keepSignedInMaxLifetimeInSeconds"`)
+			assert.Contains(t, out, `name="keepSignedInMaxLifetimeAmount" value="30"`)
+			assert.Contains(t, out, `name="keepSignedInMaxLifetimeUnit" value="days"`)
+			assert.Contains(t, out, `<div class="grid gap-3 md:grid-cols-2">`)
+			assert.Contains(t, out, `id="keepSignedInInactiveBadge" hidden`, "inactive badge stays hidden without JS so conditional text stays true through edits")
 		})
 	}
 }
@@ -85,8 +95,12 @@ func TestRender_AdminSettingsSessionsOffersTheThreeKeepSignedInModes(t *testing.
 func TestRender_AdminSettingsSessionsMarksARefusedKeepSignedIn(t *testing.T) {
 	out := renderMenuPage(t, "/admin_settings_sessions.html", map[string]interface{}{
 		"settings": adminsettingshandlers.SettingsSessionPost{
-			UserSessionIdleTimeoutInSeconds: "3600", UserSessionMaxLifetimeInSeconds: "43200",
-			MaxUserSessionsPerUser: "20", KeepSignedIn: "",
+			UserSessionIdleTimeout:  duration.FieldValue{Amount: "1", Unit: duration.UnitHours},
+			UserSessionMaxLifetime:  duration.FieldValue{Amount: "12", Unit: duration.UnitHours},
+			MaxUserSessionsPerUser:  "20",
+			KeepSignedIn:            "",
+			KeepSignedInIdleTimeout: duration.FieldValue{Amount: "7", Unit: duration.UnitDays},
+			KeepSignedInMaxLifetime: duration.FieldValue{Amount: "30", Unit: duration.UnitDays},
 		},
 		"error":      "Escolha se os usuários continuam conectados depois de fechar o navegador.",
 		"errorField": "keepSignedIn",
@@ -111,27 +125,29 @@ func TestRender_AdminSettingsSessionsMarksARefusedKeepSignedIn(t *testing.T) {
 	assert.Contains(t, html.UnescapeString(out), "Deixar cada usuário escolher", "the radio buttons are in the page's language")
 }
 
-// A refusal about a numeric field on Sessions draws its message directly under that input, before
-// its duration readout and help, names the message first in aria-describedby, marks the input
-// invalid and focuses it, with no top notice; a refusal naming no field keeps #sessions-error at
-// the top and marks nothing (#845).
+// A refusal about a numeric field on Sessions draws its message directly under that control, names
+// the message first in aria-describedby, marks the input invalid and focuses it, with no top
+// notice; a refusal naming no field keeps #sessions-error at the top and marks nothing (#845, #1204).
 func TestRender_AdminSettingsSessionsRefusedFieldsAndNoField(t *testing.T) {
-	for _, tc := range []struct {
+	durationFields := []struct {
 		field       string
 		describedBy string
-		nextID      string
 	}{
-		{"userSessionIdleTimeoutInSeconds", "userSessionIdleTimeoutInSeconds-error idleTimeoutDescription idleTimeoutHint", "idleTimeoutDescription"},
-		{"userSessionMaxLifetimeInSeconds", "userSessionMaxLifetimeInSeconds-error idleMaxLifetimeDescription maxLifetimeHint", "idleMaxLifetimeDescription"},
-		{"maxUserSessionsPerUser", "maxUserSessionsPerUser-error maxSessionsHint", "maxSessionsHint"},
-		{"keepSignedInIdleTimeoutInSeconds", "keepSignedInIdleTimeoutInSeconds-error keepSignedInIdleTimeoutDescription keepSignedInIdleTimeoutHint", "keepSignedInIdleTimeoutDescription"},
-		{"keepSignedInMaxLifetimeInSeconds", "keepSignedInMaxLifetimeInSeconds-error keepSignedInMaxLifetimeDescription keepSignedInMaxLifetimeHint", "keepSignedInMaxLifetimeDescription"},
-	} {
+		{"userSessionIdleTimeoutAmount", "userSessionIdleTimeoutAmount-error userSessionIdleTimeoutFixedUnit userSessionIdleTimeoutDescription sessionTimersHint regularSessionsWho"},
+		{"userSessionMaxLifetimeAmount", "userSessionMaxLifetimeAmount-error userSessionMaxLifetimeFixedUnit userSessionMaxLifetimeDescription sessionTimersHint regularSessionsWho"},
+		{"keepSignedInIdleTimeoutAmount", "keepSignedInIdleTimeoutAmount-error keepSignedInIdleTimeoutFixedUnit keepSignedInIdleTimeoutDescription sessionTimersHint keepSignedInSessionsWho"},
+		{"keepSignedInMaxLifetimeAmount", "keepSignedInMaxLifetimeAmount-error keepSignedInMaxLifetimeFixedUnit keepSignedInMaxLifetimeDescription sessionTimersHint keepSignedInSessionsWho"},
+	}
+	for _, tc := range durationFields {
 		t.Run(tc.field, func(t *testing.T) {
 			out := renderMenuPage(t, "/admin_settings_sessions.html", map[string]interface{}{
 				"settings": adminsettingshandlers.SettingsSessionPost{
-					UserSessionIdleTimeoutInSeconds: "abc", UserSessionMaxLifetimeInSeconds: "43200",
-					MaxUserSessionsPerUser: "20", KeepSignedIn: "ask",
+					UserSessionIdleTimeout:  duration.FieldValue{Amount: "abc", Unit: duration.UnitHours},
+					UserSessionMaxLifetime:  duration.FieldValue{Amount: "1", Unit: duration.UnitDays},
+					MaxUserSessionsPerUser:  "20",
+					KeepSignedIn:            "always",
+					KeepSignedInIdleTimeout: duration.FieldValue{Amount: "1", Unit: duration.UnitHours},
+					KeepSignedInMaxLifetime: duration.FieldValue{Amount: "30", Unit: duration.UnitDays},
 				},
 				"error":      "Valor recusado.",
 				"errorField": tc.field,
@@ -139,17 +155,44 @@ func TestRender_AdminSettingsSessionsRefusedFieldsAndNoField(t *testing.T) {
 
 			assert.NotContains(t, out, `id="sessions-error"`)
 			assert.NotContains(t, out, `notice-danger`)
-			assert.Regexp(t, `<input class="control" id="`+tc.field+`"[^>]* aria-describedby="`+tc.describedBy+`" aria-invalid="true" autofocus>\s*<p class="field-error" id="`+tc.field+`-error">Valor recusado\.</p>\s*<p class="field-hint[^"]*" id="`+tc.nextID+`"`, out)
+			assert.Contains(t, out, `id="`+tc.field+`" type="text" inputmode="numeric" name="`+tc.field+`"`)
+			assert.Contains(t, out, `aria-describedby="`+tc.describedBy+`" aria-invalid="true" autofocus`)
+			assert.Contains(t, out, `<p class="field-error" id="`+tc.field+`-error">Valor recusado.</p>`)
 			assert.Equal(t, 1, strings.Count(out, "Valor recusado."))
 			assert.Equal(t, 1, strings.Count(out, `autofocus`))
 		})
 	}
 
+	t.Run("maxUserSessionsPerUser", func(t *testing.T) {
+		out := renderMenuPage(t, "/admin_settings_sessions.html", map[string]interface{}{
+			"settings": adminsettingshandlers.SettingsSessionPost{
+				UserSessionIdleTimeout:  duration.FieldValue{Amount: "2", Unit: duration.UnitHours},
+				UserSessionMaxLifetime:  duration.FieldValue{Amount: "1", Unit: duration.UnitDays},
+				MaxUserSessionsPerUser:  "1001",
+				KeepSignedIn:            "ask",
+				KeepSignedInIdleTimeout: duration.FieldValue{Amount: "7", Unit: duration.UnitDays},
+				KeepSignedInMaxLifetime: duration.FieldValue{Amount: "30", Unit: duration.UnitDays},
+			},
+			"error":      "Valor recusado.",
+			"errorField": "maxUserSessionsPerUser",
+		})
+
+		assert.NotContains(t, out, `id="sessions-error"`)
+		assert.NotContains(t, out, `notice-danger`)
+		assert.Regexp(t, `<input class="control" id="maxUserSessionsPerUser"[^>]* aria-describedby="maxUserSessionsPerUser-error maxSessionsHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="maxUserSessionsPerUser-error">Valor recusado\.</p>\s*<p class="field-hint[^"]*" id="maxSessionsHint"`, out)
+		assert.Equal(t, 1, strings.Count(out, "Valor recusado."))
+		assert.Equal(t, 1, strings.Count(out, `autofocus`))
+	})
+
 	t.Run("no field", func(t *testing.T) {
 		out := renderMenuPage(t, "/admin_settings_sessions.html", map[string]interface{}{
 			"settings": adminsettingshandlers.SettingsSessionPost{
-				UserSessionIdleTimeoutInSeconds: "3600", UserSessionMaxLifetimeInSeconds: "43200",
-				MaxUserSessionsPerUser: "20", KeepSignedIn: "ask",
+				UserSessionIdleTimeout:  duration.FieldValue{Amount: "2", Unit: duration.UnitHours},
+				UserSessionMaxLifetime:  duration.FieldValue{Amount: "1", Unit: duration.UnitDays},
+				MaxUserSessionsPerUser:  "20",
+				KeepSignedIn:            "ask",
+				KeepSignedInIdleTimeout: duration.FieldValue{Amount: "7", Unit: duration.UnitDays},
+				KeepSignedInMaxLifetime: duration.FieldValue{Amount: "30", Unit: duration.UnitDays},
 			},
 			"error":      "Muitas tentativas.",
 			"errorField": "",
@@ -160,4 +203,41 @@ func TestRender_AdminSettingsSessionsRefusedFieldsAndNoField(t *testing.T) {
 		assert.NotContains(t, out, `class="field-error"`)
 		assert.NotContains(t, out, `aria-invalid="true"`)
 	})
+}
+
+// Slice 6: Sessions places the restart choice first, compares adjacent Regular sessions and
+// Sessions for users choosing Yes fieldsets with exact duration controls, explains restart and
+// clocks separately, places the session cap last, and loads admin-settings-sessions.js (#1204
+// decisions 4, 6-8).
+func TestRender_AdminSettingsSessionsGroupsLimitsBySignInChoice(t *testing.T) {
+	out := renderMenuPageIn(t, "/admin_settings_sessions.html", map[string]interface{}{
+		"settings": adminsettingshandlers.SettingsSessionGet{
+			UserSessionIdleTimeoutInSeconds:  7200,
+			UserSessionMaxLifetimeInSeconds:  86400,
+			MaxUserSessionsPerUser:           20,
+			KeepSignedIn:                     "ask",
+			KeepSignedInIdleTimeoutInSeconds: 604800,
+			KeepSignedInMaxLifetimeInSeconds: 2592000,
+		},
+	}, "en", true)
+	text := html.UnescapeString(out)
+
+	assert.Contains(t, out, `admin-settings-sessions.js`)
+	assert.Contains(t, text, "Regular sessions")
+	assert.Contains(t, text, "Sessions for users choosing Yes")
+	assert.Contains(t, out, `id="userSessionIdleTimeoutAmount"`)
+	assert.Contains(t, out, `value="2"`)
+	assert.Contains(t, out, `name="userSessionIdleTimeoutUnit" value="hours"`)
+	assert.Contains(t, out, `name="userSessionMaxLifetimeUnit" value="days"`)
+	assert.Contains(t, out, `name="keepSignedInIdleTimeoutUnit" value="days"`)
+	assert.Contains(t, out, `name="keepSignedInMaxLifetimeUnit" value="days"`)
+	assert.NotContains(t, out, "in seconds")
+	// Order: restart choice -> Regular sessions -> Sessions for users choosing Yes -> cap.
+	idxRestart := strings.Index(out, `id="keepSignedInAsk"`)
+	idxRegular := strings.Index(out, `id="regularSessionsGroup"`)
+	idxKeep := strings.Index(out, `id="keepSignedInSessionsGroup"`)
+	idxCap := strings.Index(out, `id="maxUserSessionsPerUser"`)
+	assert.Greater(t, idxRegular, idxRestart, "Regular sessions follows restart choice")
+	assert.Greater(t, idxKeep, idxRegular, "Sessions for users choosing Yes follows Regular sessions")
+	assert.Greater(t, idxCap, idxKeep, "session cap sits in its own space last")
 }
