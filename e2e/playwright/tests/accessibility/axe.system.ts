@@ -74,7 +74,15 @@ test("the settings pages saved, refused, and asking first", async ({ page }) => 
       path: "tokens",
       states: [
         savedAsItStands("tokens", "token settings saved"),
-        refusedAt("tokens", "token settings, the token lifetime refused", "tokenExpirationInSeconds", "five"),
+        refusedAt("tokens", "token settings, the token lifetime refused", "tokenExpirationAmount", "five"),
+        {
+          name: "token settings, incompatible unit notice shown",
+          reach: async () => {
+            await page.goto(settings("tokens"));
+            await page.locator("#refreshTokenOfflineIdleTimeoutUnit").selectOption("weeks");
+            await expect(page.locator("#refreshTokenOfflineIdleTimeoutUnitNote")).toContainText("can't be converted");
+          },
+        },
       ],
     },
     {

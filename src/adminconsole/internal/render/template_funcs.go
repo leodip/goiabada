@@ -13,6 +13,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/leodip/goiabada/adminconsole/internal/duration"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/api"
@@ -51,6 +52,16 @@ var jsBootstrapKeys = []string{
 	"js.image_upload.unreadable",
 	"js.combobox.no_matches",
 	"js.duration.zero_global",
+	"js.duration.invalid",
+	"js.duration.min_exact",
+	"js.duration.min_indivisible",
+	"js.duration.max_exact",
+	"js.duration.max_indivisible",
+	"js.duration.no_unit_fit",
+	"js.duration.no_unit_fit_range",
+	"js.duration.no_unit_fit_inherit",
+	"js.duration.cannot_convert",
+	"js.duration.converted",
 	"js.email_verification.wait",
 	"js.row_description.show_more",
 	"js.row_description.show_less",
@@ -321,6 +332,22 @@ var templateFuncMap = template.FuncMap{
 	// core/api so the console's preview reads the same limits as auth server validation (#1204
 	// decision 2).
 	"DurationBounds": api.AllDurationBounds,
+	// DurationUnitLabel returns the localized visible label for one canonical duration unit
+	// (seconds, minutes, hours, days, weeks, months) for fixed-unit fallback rendering (#1204
+	// decisions 4 and 6).
+	"DurationUnitLabel": func(ctx context.Context, unit any) string {
+		var u duration.Unit
+		switch v := unit.(type) {
+		case duration.Unit:
+			u = v
+		case string:
+			u = duration.Unit(v)
+		}
+		if key := u.LabelKey(); key != "" {
+			return i18n.T(ctx, key)
+		}
+		return i18n.T(ctx, duration.UnitSeconds.LabelKey())
+	},
 
 	// SessionDevice formats a session's stored device fields with localized categories and
 	// unknown fallbacks for the Account, Users and Clients sessions pages (#1048, #1170).

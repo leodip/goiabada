@@ -58,10 +58,10 @@ An offline refresh token's lifetimes are under **Admin**, **Tokens** in the admi
 
 | Setting | Default |
 |---|---|
-| **Offline idle timeout, in seconds** | 2592000 (30 days) |
-| **Offline maximum lifetime, in seconds** | 31536000 (1 year) |
+| **Offline idle timeout** | 30 days (2,592,000 seconds) |
+| **Offline maximum lifetime** | 365 days (31,536,000 seconds) |
 
-The idle timeout is how long the token keeps working unused: each refresh hands your app a new token with the full idle timeout ahead of it. The maximum lifetime counts from the first token of the grant, when the user signed in, and no refresh goes past it. A client can override both on its own **Tokens** tab, where 0 uses these settings.
+The idle timeout is how long the token keeps working unused: each refresh hands your app a new token with the full idle timeout ahead of it. The maximum lifetime counts from the first token of the grant, when the user signed in, and no refresh goes past it. See [Duration units](/concepts/tokens/#duration-units) for how the admin console enters and reopens these durations. A client can override both on its own **Tokens** tab, where 0 uses these settings.
 
 A normal refresh token uses its [session's idle timeout and maximum lifetime](/concepts/sessions/#how-long-a-session-lasts). A client can't override them. Each refresh counts as activity, so it keeps the browser's single sign-on from idling out.
 

@@ -214,6 +214,9 @@
     white-space: nowrap;
     border-width: 0;
   }
+  .fixed {
+    position: fixed;
+  }
   .relative {
     position: relative;
   }
@@ -276,6 +279,9 @@
   }
   .mb-1 {
     margin-bottom: var(--spacing);
+  }
+  .mb-1\.5 {
+    margin-bottom: calc(var(--spacing) * 1.5);
   }
   .mb-2 {
     margin-bottom: calc(var(--spacing) * 2);
@@ -358,11 +364,17 @@
   .flex-1 {
     flex: 1;
   }
+  .flex-\[2_1_13\.5rem\] {
+    flex: 2 1 13.5rem;
+  }
   .shrink-0 {
     flex-shrink: 0;
   }
   .grow {
     flex-grow: 1;
+  }
+  .basis-28 {
+    flex-basis: calc(var(--spacing) * 28);
   }
   .basis-40 {
     flex-basis: calc(var(--spacing) * 40);
@@ -544,6 +556,9 @@
   }
   .not-empty\:block:not(:empty) {
     display: block;
+  }
+  .empty\:mt-0:empty {
+    margin-top: 0px;
   }
   @media (width >= 40rem) {
     .sm\:mt-0 {

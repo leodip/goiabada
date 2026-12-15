@@ -14,11 +14,25 @@
 
 {{ if $canWrite }}
 {{- $bounds := DurationBounds.SettingsTokens }}
-{{/* errorField names the duration a refusal is about: each refusal about a field is drawn as a
-     field-error directly under that field and named first in its aria-describedby, with the field
-     marked invalid and focused (#845). A refusal naming no field stays in #tokens-error at the
-     top. */}}
-<form class="panel" method="post" novalidate data-duration-too-short="{{ T $.ctx "adminconsole.admin_settings.common.too_short_warning" }}" data-duration-too-long="{{ T $.ctx "adminconsole.admin_settings.common.too_long_warning" }}" data-duration-invalid="{{ T $.ctx "adminconsole.admin_settings.common.invalid_duration" }}">
+{{- $tokAmount := "" }}{{- $tokUnit := "seconds" }}
+{{- $idleAmount := "" }}{{- $idleUnit := "seconds" }}
+{{- $maxAmount := "" }}{{- $maxUnit := "seconds" }}
+{{- $claimsAccess := false }}{{- $claimsID := false }}
+{{- with .settings }}
+  {{- $fTok := .TokenExpirationField }}{{- $tokAmount = $fTok.Amount }}{{- $tokUnit = printf "%s" $fTok.Unit }}
+  {{- $fIdle := .RefreshTokenOfflineIdleTimeoutField }}{{- $idleAmount = $fIdle.Amount }}{{- $idleUnit = printf "%s" $fIdle.Unit }}
+  {{- $fMax := .RefreshTokenOfflineMaxLifetimeField }}{{- $maxAmount = $fMax.Amount }}{{- $maxUnit = printf "%s" $fMax.Unit }}
+  {{- $claimsAccess = .IncludeOpenIDConnectClaimsInAccessToken }}
+  {{- $claimsID = .IncludeOpenIDConnectClaimsInIDToken }}
+{{- end }}
+{{- $tokErr := "" }}{{- if .error }}{{- if eq .errorField "tokenExpirationAmount" }}{{- $tokErr = .error }}{{- end }}{{- end }}
+{{- $idleErr := "" }}{{- if .error }}{{- if eq .errorField "refreshTokenOfflineIdleTimeoutAmount" }}{{- $idleErr = .error }}{{- end }}{{- end }}
+{{- $maxErr := "" }}{{- if .error }}{{- if eq .errorField "refreshTokenOfflineMaxLifetimeAmount" }}{{- $maxErr = .error }}{{- end }}{{- end }}
+{{/* errorField names the duration amount input a refusal is about: each refusal about a field is
+     drawn as a field-error directly under its controls row and named first in its
+     aria-describedby, with the input marked invalid and focused (#845, #1204). A refusal naming no
+     field (such as a stale/incomplete form review) stays in #tokens-error at the top. */}}
+<form class="panel" method="post" novalidate>
   <div class="panel-body stacked">
     {{ if .error }}{{ if not .errorField }}
     <div class="notice notice-danger" role="alert" id="tokens-error">
@@ -35,30 +49,9 @@
 
     <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_settings.tokens.section_lifetimes" }}</h2>
     <div class="form-grid">
-      <div class="field">
-        <label class="field-label" for="tokenExpirationInSeconds">{{ T $.ctx "adminconsole.admin_settings.tokens.field.token_expiration" }}</label>
-        <input class="control" id="tokenExpirationInSeconds" type="text" inputmode="numeric" name="tokenExpirationInSeconds" value="{{ .settings.TokenExpirationInSeconds }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "tokenExpirationInSeconds" }}tokenExpirationInSeconds-error {{ end }}{{ end }}tokenExpirationDescription tokenExpirationHint"
-          {{- if .error }}{{ if eq .errorField "tokenExpirationInSeconds" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
-        {{ if .error }}{{ if eq .errorField "tokenExpirationInSeconds" }}<p class="field-error" id="tokenExpirationInSeconds-error">{{ .error }}</p>{{ end }}{{ end }}
-        <p class="field-hint font-semibold" id="tokenExpirationDescription" data-duration-for="tokenExpirationInSeconds" data-duration-min="{{ $bounds.TokenExpirationInSeconds.MinSeconds }}" data-duration-max="{{ $bounds.TokenExpirationInSeconds.MaxSeconds }}" aria-live="polite"></p>
-        <p class="field-hint" id="tokenExpirationHint">{{ T $.ctx "adminconsole.admin_settings.tokens.token_expiration_tooltip" }}</p>
-      </div>
-      <div class="field">
-        <label class="field-label" for="refreshTokenOfflineIdleTimeoutInSeconds">{{ T $.ctx "adminconsole.admin_settings.tokens.field.refresh_idle_timeout" }}</label>
-        <input class="control" id="refreshTokenOfflineIdleTimeoutInSeconds" type="text" inputmode="numeric" name="refreshTokenOfflineIdleTimeoutInSeconds" value="{{ .settings.RefreshTokenOfflineIdleTimeoutInSeconds }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "refreshTokenOfflineIdleTimeoutInSeconds" }}refreshTokenOfflineIdleTimeoutInSeconds-error {{ end }}{{ end }}refreshTokenOfflineIdleTimeoutDescription refreshTokenOfflineIdleTimeoutHint"
-          {{- if .error }}{{ if eq .errorField "refreshTokenOfflineIdleTimeoutInSeconds" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
-        {{ if .error }}{{ if eq .errorField "refreshTokenOfflineIdleTimeoutInSeconds" }}<p class="field-error" id="refreshTokenOfflineIdleTimeoutInSeconds-error">{{ .error }}</p>{{ end }}{{ end }}
-        <p class="field-hint font-semibold" id="refreshTokenOfflineIdleTimeoutDescription" data-duration-for="refreshTokenOfflineIdleTimeoutInSeconds" data-duration-min="{{ $bounds.RefreshTokenOfflineIdleTimeoutInSeconds.MinSeconds }}" data-duration-max="{{ $bounds.RefreshTokenOfflineIdleTimeoutInSeconds.MaxSeconds }}" aria-live="polite"></p>
-        <p class="field-hint" id="refreshTokenOfflineIdleTimeoutHint">{{ T $.ctx "adminconsole.admin_settings.tokens.refresh_idle_timeout_tooltip" }}</p>
-      </div>
-      <div class="field">
-        <label class="field-label" for="refreshTokenOfflineMaxLifetimeInSeconds">{{ T $.ctx "adminconsole.admin_settings.tokens.field.refresh_max_lifetime" }}</label>
-        <input class="control" id="refreshTokenOfflineMaxLifetimeInSeconds" type="text" inputmode="numeric" name="refreshTokenOfflineMaxLifetimeInSeconds" value="{{ .settings.RefreshTokenOfflineMaxLifetimeInSeconds }}" autocomplete="off" aria-describedby="{{ if .error }}{{ if eq .errorField "refreshTokenOfflineMaxLifetimeInSeconds" }}refreshTokenOfflineMaxLifetimeInSeconds-error {{ end }}{{ end }}refreshTokenOfflineMaxLifetimeDescription refreshTokenOfflineMaxLifetimeHint"
-          {{- if .error }}{{ if eq .errorField "refreshTokenOfflineMaxLifetimeInSeconds" }} aria-invalid="true" autofocus{{ end }}{{ end }}>
-        {{ if .error }}{{ if eq .errorField "refreshTokenOfflineMaxLifetimeInSeconds" }}<p class="field-error" id="refreshTokenOfflineMaxLifetimeInSeconds-error">{{ .error }}</p>{{ end }}{{ end }}
-        <p class="field-hint font-semibold" id="refreshTokenOfflineMaxLifetimeDescription" data-duration-for="refreshTokenOfflineMaxLifetimeInSeconds" data-duration-min="{{ $bounds.RefreshTokenOfflineMaxLifetimeInSeconds.MinSeconds }}" data-duration-max="{{ $bounds.RefreshTokenOfflineMaxLifetimeInSeconds.MaxSeconds }}" aria-live="polite"></p>
-        <p class="field-hint" id="refreshTokenOfflineMaxLifetimeHint">{{ T $.ctx "adminconsole.admin_settings.tokens.refresh_max_lifetime_tooltip" }}</p>
-      </div>
+      {{ template "duration_field" (args $.ctx "tokenExpiration" "tokenExpirationInSeconds" (T $.ctx "adminconsole.admin_settings.tokens.field.token_expiration") $tokAmount $tokUnit $bounds.TokenExpirationInSeconds.MinSeconds $bounds.TokenExpirationInSeconds.MaxSeconds (T $.ctx "adminconsole.admin_settings.tokens.token_expiration_tooltip") $tokErr "") }}
+      {{ template "duration_field" (args $.ctx "refreshTokenOfflineIdleTimeout" "refreshTokenOfflineIdleTimeoutInSeconds" (T $.ctx "adminconsole.admin_settings.tokens.field.refresh_idle_timeout") $idleAmount $idleUnit $bounds.RefreshTokenOfflineIdleTimeoutInSeconds.MinSeconds $bounds.RefreshTokenOfflineIdleTimeoutInSeconds.MaxSeconds (T $.ctx "adminconsole.admin_settings.tokens.refresh_idle_timeout_tooltip") $idleErr "") }}
+      {{ template "duration_field" (args $.ctx "refreshTokenOfflineMaxLifetime" "refreshTokenOfflineMaxLifetimeInSeconds" (T $.ctx "adminconsole.admin_settings.tokens.field.refresh_max_lifetime") $maxAmount $maxUnit $bounds.RefreshTokenOfflineMaxLifetimeInSeconds.MinSeconds $bounds.RefreshTokenOfflineMaxLifetimeInSeconds.MaxSeconds (T $.ctx "adminconsole.admin_settings.tokens.refresh_max_lifetime_tooltip") $maxErr "") }}
     </div>
   </div>
 
@@ -66,14 +59,14 @@
     <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_settings.tokens.section_claims" }}</h2>
     <div class="check-list">
       <label class="check-row" for="includeOpenIDConnectClaimsInAccessToken">
-        <input type="checkbox" id="includeOpenIDConnectClaimsInAccessToken" name="includeOpenIDConnectClaimsInAccessToken" aria-labelledby="includeOpenIDConnectClaimsInAccessTokenLabel" aria-describedby="includeClaimsInAccessHint"{{ if .settings.IncludeOpenIDConnectClaimsInAccessToken }} checked{{ end }}>
+        <input type="checkbox" id="includeOpenIDConnectClaimsInAccessToken" name="includeOpenIDConnectClaimsInAccessToken" aria-labelledby="includeOpenIDConnectClaimsInAccessTokenLabel" aria-describedby="includeClaimsInAccessHint"{{ if $claimsAccess }} checked{{ end }}>
         <span class="grid min-w-0 flex-1 gap-0.5">
           <span class="choice-label" id="includeOpenIDConnectClaimsInAccessTokenLabel">{{ T $.ctx "adminconsole.admin_settings.tokens.field.include_oidc_in_access_token" }}</span>
           <span class="field-hint" id="includeClaimsInAccessHint">{{ T $.ctx "adminconsole.admin_settings.tokens.include_oidc_in_access_token_tooltip" }}</span>
         </span>
       </label>
       <label class="check-row" for="includeOpenIDConnectClaimsInIdToken">
-        <input type="checkbox" id="includeOpenIDConnectClaimsInIdToken" name="includeOpenIDConnectClaimsInIdToken" aria-labelledby="includeOpenIDConnectClaimsInIdTokenLabel" aria-describedby="includeClaimsInIdHint"{{ if .settings.IncludeOpenIDConnectClaimsInIDToken }} checked{{ end }}>
+        <input type="checkbox" id="includeOpenIDConnectClaimsInIdToken" name="includeOpenIDConnectClaimsInIdToken" aria-labelledby="includeOpenIDConnectClaimsInIdTokenLabel" aria-describedby="includeClaimsInIdHint"{{ if $claimsID }} checked{{ end }}>
         <span class="grid min-w-0 flex-1 gap-0.5">
           <span class="choice-label" id="includeOpenIDConnectClaimsInIdTokenLabel">{{ T $.ctx "adminconsole.admin_settings.tokens.field.include_oidc_in_id_token" }}</span>
           <span class="field-hint" id="includeClaimsInIdHint">{{ T $.ctx "adminconsole.admin_settings.tokens.include_oidc_in_id_token_tooltip" }}</span>
@@ -87,16 +80,25 @@
   </div>
 </form>
 {{ else }}
+{{- $tokSec := 0 }}{{- $idleSec := 0 }}{{- $maxSec := 0 }}
+{{- $roAccess := false }}{{- $roID := false }}
+{{- with .settings }}
+  {{- $tokSec = .TokenExpirationInSeconds }}
+  {{- $idleSec = .RefreshTokenOfflineIdleTimeoutInSeconds }}
+  {{- $maxSec = .RefreshTokenOfflineMaxLifetimeInSeconds }}
+  {{- $roAccess = .IncludeOpenIDConnectClaimsInAccessToken }}
+  {{- $roID = .IncludeOpenIDConnectClaimsInIDToken }}
+{{- end }}
 <div class="panel">
   <div class="panel-body stacked">
     <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_settings.tokens.section_lifetimes" }}</h2>
     <dl class="detail-list">
       <dt>{{ T $.ctx "adminconsole.admin_settings.tokens.field.token_expiration" }}</dt>
-      <dd>{{ .settings.TokenExpirationInSeconds }}</dd>
+      <dd>{{ TCount $.ctx "adminconsole.admin_settings.common.duration_unit.seconds" $tokSec }}</dd>
       <dt>{{ T $.ctx "adminconsole.admin_settings.tokens.field.refresh_idle_timeout" }}</dt>
-      <dd>{{ .settings.RefreshTokenOfflineIdleTimeoutInSeconds }}</dd>
+      <dd>{{ TCount $.ctx "adminconsole.admin_settings.common.duration_unit.seconds" $idleSec }}</dd>
       <dt>{{ T $.ctx "adminconsole.admin_settings.tokens.field.refresh_max_lifetime" }}</dt>
-      <dd>{{ .settings.RefreshTokenOfflineMaxLifetimeInSeconds }}</dd>
+      <dd>{{ TCount $.ctx "adminconsole.admin_settings.common.duration_unit.seconds" $maxSec }}</dd>
     </dl>
   </div>
 
@@ -104,9 +106,9 @@
     <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_settings.tokens.section_claims" }}</h2>
     <dl class="detail-list">
       <dt>{{ T $.ctx "adminconsole.admin_settings.tokens.field.include_oidc_in_access_token" }}</dt>
-      <dd>{{ if .settings.IncludeOpenIDConnectClaimsInAccessToken }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>
+      <dd>{{ if $roAccess }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>
       <dt>{{ T $.ctx "adminconsole.admin_settings.tokens.field.include_oidc_in_id_token" }}</dt>
-      <dd>{{ if .settings.IncludeOpenIDConnectClaimsInIDToken }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>
+      <dd>{{ if $roID }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>
     </dl>
   </div>
 </div>

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/leodip/goiabada/adminconsole/internal/duration"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/i18n"
 )
@@ -112,16 +113,16 @@ var sendTestErrorFields = map[string]string{
 	i18n.ErrCodeEmailTooLong:                     "destinationEmail",
 }
 
-// tokensErrorFields maps the token settings' refusals to the duration each is about. The idle
-// timeout above the maximum lifetime shares the client tokens' key.
+// tokensErrorFields maps the token settings' refusals to the duration amount input each is about.
+// The idle timeout above the maximum lifetime shares the client tokens' key.
 var tokensErrorFields = map[string]string{
-	i18n.ErrCodeSettingsTokensTokenExpirationNotPositive:       "tokenExpirationInSeconds",
-	i18n.ErrCodeSettingsTokensTokenExpirationTooLarge:          "tokenExpirationInSeconds",
-	i18n.ErrCodeSettingsTokensOfflineIdleTimeoutNotPositive:    "refreshTokenOfflineIdleTimeoutInSeconds",
-	i18n.ErrCodeSettingsTokensOfflineIdleTimeoutTooLarge:       "refreshTokenOfflineIdleTimeoutInSeconds",
-	i18n.ErrCodeClientTokensOfflineIdleTimeoutAboveMaxLifetime: "refreshTokenOfflineIdleTimeoutInSeconds",
-	i18n.ErrCodeSettingsTokensOfflineMaxLifetimeNotPositive:    "refreshTokenOfflineMaxLifetimeInSeconds",
-	i18n.ErrCodeSettingsTokensOfflineMaxLifetimeTooLarge:       "refreshTokenOfflineMaxLifetimeInSeconds",
+	i18n.ErrCodeSettingsTokensTokenExpirationNotPositive:       "tokenExpirationAmount",
+	i18n.ErrCodeSettingsTokensTokenExpirationTooLarge:          "tokenExpirationAmount",
+	i18n.ErrCodeSettingsTokensOfflineIdleTimeoutNotPositive:    "refreshTokenOfflineIdleTimeoutAmount",
+	i18n.ErrCodeSettingsTokensOfflineIdleTimeoutTooLarge:       "refreshTokenOfflineIdleTimeoutAmount",
+	i18n.ErrCodeClientTokensOfflineIdleTimeoutAboveMaxLifetime: "refreshTokenOfflineIdleTimeoutAmount",
+	i18n.ErrCodeSettingsTokensOfflineMaxLifetimeNotPositive:    "refreshTokenOfflineMaxLifetimeAmount",
+	i18n.ErrCodeSettingsTokensOfflineMaxLifetimeTooLarge:       "refreshTokenOfflineMaxLifetimeAmount",
 }
 
 // SettingsEmailGet is the email settings page as loaded. SMTPPassword is always empty: the API never
@@ -260,16 +261,52 @@ type SettingsTokenGet struct {
 	TokenExpirationInSeconds                int
 	RefreshTokenOfflineIdleTimeoutInSeconds int
 	RefreshTokenOfflineMaxLifetimeInSeconds int
+	TokenExpiration                         duration.FieldValue
+	RefreshTokenOfflineIdleTimeout          duration.FieldValue
+	RefreshTokenOfflineMaxLifetime          duration.FieldValue
 	IncludeOpenIDConnectClaimsInAccessToken bool
 	IncludeOpenIDConnectClaimsInIDToken     bool
 }
 
+func (s SettingsTokenGet) TokenExpirationField() duration.FieldValue {
+	if s.TokenExpiration.Unit != "" {
+		return s.TokenExpiration
+	}
+	return duration.FromSeconds(s.TokenExpirationInSeconds)
+}
+
+func (s SettingsTokenGet) RefreshTokenOfflineIdleTimeoutField() duration.FieldValue {
+	if s.RefreshTokenOfflineIdleTimeout.Unit != "" {
+		return s.RefreshTokenOfflineIdleTimeout
+	}
+	return duration.FromSeconds(s.RefreshTokenOfflineIdleTimeoutInSeconds)
+}
+
+func (s SettingsTokenGet) RefreshTokenOfflineMaxLifetimeField() duration.FieldValue {
+	if s.RefreshTokenOfflineMaxLifetime.Unit != "" {
+		return s.RefreshTokenOfflineMaxLifetime
+	}
+	return duration.FromSeconds(s.RefreshTokenOfflineMaxLifetimeInSeconds)
+}
+
 type SettingsTokenPost struct {
-	TokenExpirationInSeconds                string
-	RefreshTokenOfflineIdleTimeoutInSeconds string
-	RefreshTokenOfflineMaxLifetimeInSeconds string
+	TokenExpiration                         duration.FieldValue
+	RefreshTokenOfflineIdleTimeout          duration.FieldValue
+	RefreshTokenOfflineMaxLifetime          duration.FieldValue
 	IncludeOpenIDConnectClaimsInAccessToken bool
 	IncludeOpenIDConnectClaimsInIDToken     bool
+}
+
+func (s SettingsTokenPost) TokenExpirationField() duration.FieldValue {
+	return s.TokenExpiration
+}
+
+func (s SettingsTokenPost) RefreshTokenOfflineIdleTimeoutField() duration.FieldValue {
+	return s.RefreshTokenOfflineIdleTimeout
+}
+
+func (s SettingsTokenPost) RefreshTokenOfflineMaxLifetimeField() duration.FieldValue {
+	return s.RefreshTokenOfflineMaxLifetime
 }
 
 type SettingsAuditLogsGet struct {

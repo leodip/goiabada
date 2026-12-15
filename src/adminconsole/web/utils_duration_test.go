@@ -1477,3 +1477,432 @@ func TestUtilsJS_SetUpDurationsHoldsServerRefusalUntilEdited(t *testing.T) {
 		}
 	}
 }
+
+// durationFieldRun exercises setUpDurations on the new exact duration field control
+// ([data-duration-field]) under Node: progressive enhancement from fixed visible unit to native
+// <select>, exact bidirectional conversion, refused incompatible unit keeping amount/unit and
+// explaining with both unit names, blank permitting any unit, malformed draft kept for correction,
+// keyboard ArrowDown/ArrowUp skipping incompatible options (e.g. days -> months past weeks),
+// chosen-unit range feedback, pageshow restoration, and server refusal handover (#1204 decisions
+// 4, 6 and 7).
+const durationFieldRun = `"use strict";
+const vm = require("vm");
+let input = "";
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", function (chunk) { input += chunk; });
+process.stdin.on("end", function () {
+  const request = JSON.parse(input);
+  const results = [];
+  const unitOptions = [
+    { value: "seconds", text: "Seconds" },
+    { value: "minutes", text: "Minutes" },
+    { value: "hours", text: "Hours" },
+    { value: "days", text: "Days" },
+    { value: "weeks", text: "Weeks" },
+    { value: "months", text: "Months (30 days each)" }
+  ];
+  request.cases.forEach(function (c) {
+    const timers = new Map();
+    let nextTimer = 1;
+    const windowListeners = {};
+    const form = { dataset: {} };
+    const attrs = Object.assign({}, c.inputAttrs || {});
+    const inputListeners = {};
+    const selectListeners = {};
+    const amountInput = {
+      id: c.id,
+      form: form,
+      value: c.amount,
+      defaultValue: c.amount,
+      getAttribute: function (name) { return Object.prototype.hasOwnProperty.call(attrs, name) ? attrs[name] : null; },
+      setAttribute: function (name, val) { attrs[name] = String(val); },
+      removeAttribute: function (name) { delete attrs[name]; },
+      hasAttribute: function (name) { return Object.prototype.hasOwnProperty.call(attrs, name); },
+      addEventListener: function (type, fn) { (inputListeners[type] = inputListeners[type] || []).push(fn); },
+      fire: function (type, ev) { (inputListeners[type] || []).forEach(function (fn) { fn(ev || {}); }); }
+    };
+    const hiddenUnit = { value: c.unit, defaultValue: c.unit };
+    const fixedUnit = { id: c.fixedUnitId, hidden: false, textContent: c.fixedUnitText || "" };
+    const picker = { hidden: true };
+    const options = unitOptions.map(function (o) {
+      return { value: o.value, textContent: o.text, selected: o.value === c.unit };
+    });
+    const selectEl = {
+      id: c.unitId,
+      disabled: true,
+      options: options,
+      get selectedIndex() {
+        return options.findIndex(function (o) { return o.selected; });
+      },
+      set selectedIndex(idx) {
+        options.forEach(function (o, i) { o.selected = i === idx; });
+      },
+      get value() {
+        const found = options.find(function (o) { return o.selected; });
+        return found ? found.value : "";
+      },
+      set value(v) {
+        options.forEach(function (o) { o.selected = o.value === v; });
+      },
+      addEventListener: function (type, fn) { (selectListeners[type] = selectListeners[type] || []).push(fn); },
+      fire: function (type, ev) { (selectListeners[type] || []).forEach(function (fn) { fn(ev || {}); }); }
+    };
+    const output = {
+      id: c.outputId,
+      dataset: Object.assign({ durationFor: c.id }, c.outputDataset || {}),
+      textContent: ""
+    };
+    const note = { id: c.noteId, textContent: "" };
+    const liveStatuses = [];
+    const fieldEl = {
+      dataset: {
+        durationAmountId: c.id,
+        durationUnitId: c.unitId,
+        durationMin: c.min || "1",
+        durationMax: c.max || "160000000"
+      },
+      querySelector: function (sel) {
+        if (sel === "[data-duration-fixed-unit]") return fixedUnit;
+        if (sel === "[data-duration-unit-input]") return hiddenUnit;
+        if (sel === "[data-duration-unit-picker]") return picker;
+        if (sel === "[data-duration-unit-select]") return selectEl;
+        if (sel === "[data-duration-for]") return output;
+        if (sel === "[data-duration-unit-note]") return note;
+        return null;
+      },
+      appendChild: function (child) {
+        liveStatuses.push(child);
+        return child;
+      }
+    };
+    let serverError = c.serverError ? {
+      id: c.id + "-error",
+      textContent: c.serverError,
+      remove: function () { serverError = null; }
+    } : null;
+    const block = { textContent: JSON.stringify(c.strings || {}) };
+    const ctx = {
+      setTimeout: function (fn) { const id = nextTimer++; timers.set(id, fn); return id; },
+      clearTimeout: function (id) { timers.delete(id); },
+      document: {
+        documentElement: { lang: "en", dataset: { catalogLang: "en" }, dir: "ltr" },
+        createElement: function (tag) {
+          const elAttrs = {};
+          return {
+            tagName: tag.toUpperCase(),
+            className: "",
+            textContent: "",
+            setAttribute: function (k, v) { elAttrs[k] = String(v); },
+            getAttribute: function (k) { return elAttrs[k] || null; }
+          };
+        },
+        getElementById: function (id) {
+          if (id === "js-i18n") return block;
+          if (id === c.id) return amountInput;
+          if (id === c.unitId) return selectEl;
+          if (id === c.id + "-error") return serverError;
+          return null;
+        },
+        querySelectorAll: function (sel) {
+          if (sel === "[data-duration-field]") return [fieldEl];
+          if (sel === "[data-duration-for]") return [output];
+          return [];
+        }
+      },
+      window: {
+        addEventListener: function (type, fn) { (windowListeners[type] = windowListeners[type] || []).push(fn); }
+      }
+    };
+    const flushTimers = function () {
+      const pending = Array.from(timers.entries());
+      timers.clear();
+      pending.forEach(function (entry) { entry[1](); });
+    };
+    const snapshot = function () {
+      return {
+        amount: amountInput.value,
+        selectUnit: selectEl.value,
+        hiddenUnit: hiddenUnit.value,
+        fixedHidden: fixedUnit.hidden,
+        pickerHidden: picker.hidden,
+        selectDisabled: selectEl.disabled,
+        readout: output.textContent,
+        note: note.textContent,
+        status: liveStatuses.length > 0 ? liveStatuses[0].textContent : "",
+        ariaInvalid: amountInput.getAttribute("aria-invalid") || "",
+        ariaDescribedBy: amountInput.getAttribute("aria-describedby") || "",
+        serverError: serverError ? serverError.textContent : ""
+      };
+    };
+    vm.createContext(ctx);
+    vm.runInContext(request.utils, ctx, { filename: "utils.js" });
+    ctx.setUpDurations();
+    const steps = [Object.assign({ step: "load" }, snapshot())];
+    (c.actions || []).forEach(function (a) {
+      if (a.type === "input") {
+        amountInput.value = a.value;
+        amountInput.fire("input");
+        flushTimers();
+      } else if (a.type === "select") {
+        selectEl.value = a.value;
+        selectEl.fire("change");
+      } else if (a.type === "keydown") {
+        let prevented = false;
+        selectEl.fire("keydown", { key: a.key, altKey: false, ctrlKey: false, metaKey: false, preventDefault: function () { prevented = true; } });
+        if (!prevented && (a.key === "ArrowDown" || a.key === "ArrowUp")) {
+          const next = selectEl.selectedIndex + (a.key === "ArrowDown" ? 1 : -1);
+          if (next >= 0 && next < options.length) {
+            selectEl.selectedIndex = next;
+            selectEl.fire("change");
+          }
+        }
+      } else if (a.type === "pageshow") {
+        if (a.amount !== undefined) amountInput.value = a.amount;
+        if (a.unit !== undefined) hiddenUnit.value = a.unit;
+        (windowListeners.pageshow || []).forEach(function (fn) { fn(); });
+      }
+      steps.push(Object.assign({ step: a.name }, snapshot()));
+    });
+    results.push({ name: c.name, steps: steps });
+  });
+  process.stdout.write(JSON.stringify(results));
+});
+`
+
+func TestUtilsJS_DurationFieldsExactConversionAndKeyboard(t *testing.T) {
+	node, err := exec.LookPath("node")
+	require.NoError(t, err, "node must be on PATH")
+
+	jsStrings := map[string]string{
+		"js.duration.zero_global":         "Uses the global setting ({{duration}})",
+		"js.duration.invalid":             "Enter a whole number using digits 0 to 9.",
+		"js.duration.min_exact":           "Enter at least {{min}}.",
+		"js.duration.min_indivisible":     "Enter at least {{min}} (minimum: {{exactMin}}).",
+		"js.duration.max_exact":           "Enter at most {{max}}.",
+		"js.duration.max_indivisible":     "Enter at most {{max}} (maximum: {{exactMax}}).",
+		"js.duration.no_unit_fit":         "No whole number fits in this unit (maximum: {{exactMax}}). Choose a smaller unit.",
+		"js.duration.no_unit_fit_range":   "No whole number fits in this unit ({{exactMin}} to {{exactMax}}). Choose a smaller unit.",
+		"js.duration.no_unit_fit_inherit": "No positive whole number fits in this unit (maximum: {{exactMax}}). Choose a smaller unit, or enter 0 to use the global setting.",
+		"js.duration.cannot_convert":      "{{value}} can't be converted to {{toUnit}}. Clear the amount, choose {{toUnit}}, and enter a new number.",
+		"js.duration.converted":           "Converted to {{value}}.",
+	}
+
+	type fieldAction struct {
+		Name   string  `json:"name"`
+		Type   string  `json:"type"`
+		Value  string  `json:"value"`
+		Key    string  `json:"key,omitempty"`
+		Amount *string `json:"amount,omitempty"`
+		Unit   *string `json:"unit,omitempty"`
+	}
+	type fieldSnapshot struct {
+		Step            string `json:"step"`
+		Amount          string `json:"amount"`
+		SelectUnit      string `json:"selectUnit"`
+		HiddenUnit      string `json:"hiddenUnit"`
+		FixedHidden     bool   `json:"fixedHidden"`
+		PickerHidden    bool   `json:"pickerHidden"`
+		SelectDisabled  bool   `json:"selectDisabled"`
+		Readout         string `json:"readout"`
+		Note            string `json:"note"`
+		Status          string `json:"status"`
+		AriaInvalid     string `json:"ariaInvalid"`
+		AriaDescribedBy string `json:"ariaDescribedBy"`
+		ServerError     string `json:"serverError"`
+	}
+	type fieldCase struct {
+		Name          string            `json:"name"`
+		ID            string            `json:"id"`
+		UnitID        string            `json:"unitId"`
+		FixedUnitID   string            `json:"fixedUnitId"`
+		FixedUnitText string            `json:"fixedUnitText"`
+		OutputID      string            `json:"outputId"`
+		NoteID        string            `json:"noteId"`
+		Amount        string            `json:"amount"`
+		Unit          string            `json:"unit"`
+		Min           string            `json:"min"`
+		Max           string            `json:"max"`
+		InputAttrs    map[string]string `json:"inputAttrs"`
+		OutputDataset map[string]string `json:"outputDataset,omitempty"`
+		ServerError   string            `json:"serverError,omitempty"`
+		Strings       map[string]string `json:"strings"`
+		Actions       []fieldAction     `json:"actions"`
+	}
+
+	restoredAmount := "2"
+	restoredUnit := "hours"
+
+	cases := []fieldCase{
+		{
+			Name:          "exact conversion, refused incompatible unit, keyboard skip past weeks, clear-and-replace",
+			ID:            "idleAmount",
+			UnitID:        "idleUnit",
+			FixedUnitID:   "idleFixedUnit",
+			FixedUnitText: "Days",
+			OutputID:      "idleDesc",
+			NoteID:        "idleNote",
+			Amount:        "30",
+			Unit:          "days",
+			Min:           "1",
+			Max:           "160000000",
+			InputAttrs:    map[string]string{"aria-describedby": "idleFixedUnit idleDesc idleHint"},
+			Strings:       jsStrings,
+			Actions: []fieldAction{
+				{Name: "ArrowDown skips weeks to months", Type: "keydown", Key: "ArrowDown"},
+				{Name: "ArrowUp skips weeks back to days", Type: "keydown", Key: "ArrowUp"},
+				{Name: "explicit weeks selection refused", Type: "select", Value: "weeks"},
+				{Name: "clear amount clears note", Type: "input", Value: ""},
+				{Name: "blank permits weeks", Type: "select", Value: "weeks"},
+				{Name: "enter 1 week", Type: "input", Value: "1"},
+				{Name: "convert 1 week to 7 days", Type: "select", Value: "days"},
+			},
+		},
+		{
+			Name:          "malformed draft kept for correction and chosen-unit bounds including 61 months",
+			ID:            "tokAmount",
+			UnitID:        "tokUnit",
+			FixedUnitID:   "tokFixedUnit",
+			FixedUnitText: "Months (30 days each)",
+			OutputID:      "tokDesc",
+			NoteID:        "tokNote",
+			Amount:        "1",
+			Unit:          "months",
+			Min:           "1",
+			Max:           "160000000",
+			InputAttrs:    map[string]string{"aria-describedby": "tokFixedUnit tokDesc tokHint"},
+			Strings:       jsStrings,
+			Actions: []fieldAction{
+				{Name: "62 months shows 61-month cap and exact seconds", Type: "input", Value: "62"},
+				{Name: "0 months shows indivisible min", Type: "input", Value: "0"},
+				{Name: "decimal kept as malformed", Type: "input", Value: "1.5"},
+				{Name: "unit switch while malformed keeps text and unit", Type: "select", Value: "days"},
+				{Name: "pageshow restores saved pair", Type: "pageshow", Amount: &restoredAmount, Unit: &restoredUnit},
+			},
+		},
+		{
+			Name:          "no positive value fits in unit suggests smaller unit",
+			ID:            "shortAmount",
+			UnitID:        "shortUnit",
+			FixedUnitID:   "shortFixedUnit",
+			FixedUnitText: "Minutes",
+			OutputID:      "shortDesc",
+			NoteID:        "shortNote",
+			Amount:        "1",
+			Unit:          "minutes",
+			Min:           "1",
+			Max:           "30",
+			InputAttrs:    map[string]string{"aria-describedby": "shortFixedUnit shortDesc shortHint"},
+			Strings:       jsStrings,
+			Actions:       nil,
+		},
+		{
+			Name:          "server refusal held on load and handed over on edit",
+			ID:            "refusedAmount",
+			UnitID:        "refusedUnit",
+			FixedUnitID:   "refusedFixedUnit",
+			FixedUnitText: "Minutes",
+			OutputID:      "refusedDesc",
+			NoteID:        "refusedNote",
+			Amount:        "1.5",
+			Unit:          "minutes",
+			Min:           "1",
+			Max:           "160000000",
+			InputAttrs:    map[string]string{"aria-invalid": "true", "aria-describedby": "refusedAmount-error refusedFixedUnit refusedDesc refusedHint"},
+			ServerError:   "Enter a whole number using digits 0 to 9.",
+			Strings:       jsStrings,
+			Actions: []fieldAction{
+				{Name: "edit to valid 5 minutes clears server error", Type: "input", Value: "5"},
+			},
+		},
+	}
+
+	payload, err := json.Marshal(map[string]any{"utils": utilsJS(t), "cases": cases})
+	require.NoError(t, err)
+	cmd := exec.CommandContext(t.Context(), node, "-e", durationFieldRun)
+	cmd.Stdin = bytes.NewReader(payload)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	require.NoError(t, cmd.Run(), "node failed: %s", stderr.String())
+
+	var got []struct {
+		Name  string          `json:"name"`
+		Steps []fieldSnapshot `json:"steps"`
+	}
+	require.NoError(t, json.Unmarshal(stdout.Bytes(), &got))
+	require.Len(t, got, len(cases))
+
+	// Case 0: exact conversion, keyboard skip past weeks, refused weeks, blank-and-replace.
+	s0 := got[0].Steps
+	require.Len(t, s0, 8)
+	// Load: enhanced, fixed unit hidden and removed from aria-describedby, select enabled.
+	assert.True(t, s0[0].FixedHidden)
+	assert.False(t, s0[0].PickerHidden)
+	assert.False(t, s0[0].SelectDisabled)
+	assert.Equal(t, "idleDesc idleHint", s0[0].AriaDescribedBy)
+	assert.Equal(t, "30", s0[0].Amount)
+	assert.Equal(t, "days", s0[0].SelectUnit)
+	assert.Equal(t, "days", s0[0].HiddenUnit)
+	assert.Equal(t, "30 days", s0[0].Readout)
+	// ArrowDown skips weeks -> 1 month.
+	assert.Equal(t, "1", s0[1].Amount)
+	assert.Equal(t, "months", s0[1].SelectUnit)
+	assert.Equal(t, "months", s0[1].HiddenUnit)
+	assert.Equal(t, "30 days", s0[1].Readout)
+	assert.Equal(t, "Converted to 1 month.", s0[1].Status)
+	// ArrowUp skips weeks -> 30 days.
+	assert.Equal(t, "30", s0[2].Amount)
+	assert.Equal(t, "days", s0[2].SelectUnit)
+	assert.Equal(t, "days", s0[2].HiddenUnit)
+	assert.Equal(t, "Converted to 30 days.", s0[2].Status)
+	// Explicit weeks selection refused, keeping 30 days and naming both units.
+	assert.Equal(t, "30", s0[3].Amount)
+	assert.Equal(t, "days", s0[3].SelectUnit)
+	assert.Equal(t, "days", s0[3].HiddenUnit)
+	assert.Equal(t, "30 days", s0[3].Readout)
+	assert.Equal(t, "30 days can't be converted to Weeks. Clear the amount, choose Weeks, and enter a new number.", s0[3].Note)
+	// Clear amount clears note.
+	assert.Empty(t, s0[4].Note)
+	assert.Equal(t, "Enter a whole number using digits 0 to 9.", s0[4].Readout)
+	// Blank permits weeks.
+	assert.Equal(t, "weeks", s0[5].SelectUnit)
+	assert.Equal(t, "weeks", s0[5].HiddenUnit)
+	// Enter 1 week -> 7 days readout.
+	assert.Equal(t, "7 days", s0[6].Readout)
+	// Convert 1 week -> 7 days.
+	assert.Equal(t, "7", s0[7].Amount)
+	assert.Equal(t, "days", s0[7].SelectUnit)
+	assert.Equal(t, "days", s0[7].HiddenUnit)
+	assert.Equal(t, "7 days", s0[7].Readout)
+
+	// Case 1: chosen-unit bounds, malformed draft kept, pageshow restore.
+	s1 := got[1].Steps
+	require.Len(t, s1, 6)
+	assert.Equal(t, "30 days", s1[0].Readout)
+	assert.Equal(t, "Enter at most 61 months (maximum: 160,000,000 seconds).", s1[1].Readout)
+	assert.Equal(t, "Enter at least 1 month (minimum: 1 second).", s1[2].Readout)
+	assert.Equal(t, "Enter a whole number using digits 0 to 9.", s1[3].Readout)
+	assert.Equal(t, "1.5", s1[4].Amount)
+	assert.Equal(t, "months", s1[4].SelectUnit)
+	assert.Equal(t, "months", s1[4].HiddenUnit)
+	assert.Equal(t, "2", s1[5].Amount)
+	assert.Equal(t, "hours", s1[5].SelectUnit)
+	assert.Equal(t, "2 hours", s1[5].Readout)
+
+	// Case 2: no positive value fits -> suggest smaller unit.
+	s2 := got[2].Steps
+	require.Len(t, s2, 1)
+	assert.Equal(t, "No whole number fits in this unit (maximum: 30 seconds). Choose a smaller unit.", s2[0].Readout)
+
+	// Case 3: server refusal held on load, cleared on edit.
+	s3 := got[3].Steps
+	require.Len(t, s3, 2)
+	assert.Empty(t, s3[0].Readout)
+	assert.Equal(t, "true", s3[0].AriaInvalid)
+	assert.Equal(t, "refusedAmount-error refusedDesc refusedHint", s3[0].AriaDescribedBy)
+	assert.Equal(t, "Enter a whole number using digits 0 to 9.", s3[0].ServerError)
+	assert.Equal(t, "5 minutes", s3[1].Readout)
+	assert.Empty(t, s3[1].AriaInvalid)
+	assert.Equal(t, "refusedDesc refusedHint", s3[1].AriaDescribedBy)
+	assert.Empty(t, s3[1].ServerError)
+}

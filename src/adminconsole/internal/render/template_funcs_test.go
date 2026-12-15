@@ -204,9 +204,9 @@ func TestInstantOf(t *testing.T) {
 // TSplit came in #1005, splitting a single-slot catalog sentence into plain-text fragments around a
 // placeholder so a template can place its own escaped markup at the slot. SplitRowDescription came
 // in #1202, bounding row descriptions to three logical lines with a shared whole-text direction for
-// native in-place expansion. DurationBounds came in #1204, exposing the shared per-field duration
-// bounds from core/api so duration previews share the auth server's validation bounds.
-func TestTemplateFuncMap_IsThisApplicationsFortyFour(t *testing.T) {
+// native in-place expansion. DurationBounds and DurationUnitLabel came in #1204, exposing the
+// shared per-field duration bounds from core/api and localized fixed-unit fallback labels.
+func TestTemplateFuncMap_IsThisApplicationsFortyFive(t *testing.T) {
 	keys := make([]string, 0, len(templateFuncMap))
 	for k := range templateFuncMap {
 		keys = append(keys, k)
@@ -214,7 +214,7 @@ func TestTemplateFuncMap_IsThisApplicationsFortyFour(t *testing.T) {
 	sort.Strings(keys)
 
 	want := []string{
-		"BuiltInPermissionHelp", "BuiltInPermissionHelpData", "Can", "DateTime", "Dir", "DirectionOf", "DurationBounds", "FullName", "Isolate", "JSBootstrap", "Lang", "LocaleLabel", "LocaleOwnName", "LongDate", "RefCountry", "RefPhoneCountry",
+		"BuiltInPermissionHelp", "BuiltInPermissionHelpData", "Can", "DateTime", "Dir", "DirectionOf", "DurationBounds", "DurationUnitLabel", "FullName", "Isolate", "JSBootstrap", "Lang", "LocaleLabel", "LocaleOwnName", "LongDate", "RefCountry", "RefPhoneCountry",
 		"RefTimezone", "RememberedBrowserLabel", "RememberedBrowserName", "RememberedBrowserOS", "ScopeList", "SentenceSeparator", "SessionDevice", "Since", "SplitRowDescription", "T", "TCount", "TSplit", "add", "addURLParam", "args", "concat", "deref",
 		"isAdminBrandingPage", "isAdminClientPage", "isAdminGroupPage", "isAdminLegalDocumentPage", "isAdminResourcePage", "isAdminRolePage", "isAdminSettingsEmailPage", "isAdminSettingsRememberBrowserPage",
 		"isAdminUserPage", "isLast", "versionComment",

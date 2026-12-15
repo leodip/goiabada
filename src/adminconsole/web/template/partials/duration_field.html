@@ -1,0 +1,68 @@
+{{/* Shared exact duration control (#1204 decisions 4, 6 and 7).
+     Before scripts enhance the control, it renders the exact amount beside its fixed visible unit
+     linked via aria-describedby and submits exactly one hidden unit value matching that label.
+     Once utils.js wires [data-duration-field], the fixed label hides, the native unit selector
+     opens in place, and the single hidden unit input stays synced with every accepted unit change.
+     Args:
+       0: ctx (context.Context)
+       1: baseId (string, e.g. "tokenExpiration")
+       2: secondsKey (string, e.g. "tokenExpirationInSeconds")
+       3: label (string, localized legend text)
+       4: amount (string)
+       5: unit (string: seconds|minutes|hours|days|weeks|months; defaults to "seconds")
+       6: minSeconds (int)
+       7: maxSeconds (int)
+       8: hint (string, localized standing help text)
+       9: errorText (string, non-empty only when this field is refused)
+      10: extraDescribedBy (string, optional trailing aria-describedby tokens) */}}
+{{define "duration_field"}}
+{{- $ctx := index . 0 -}}
+{{- $baseId := index . 1 -}}
+{{- $secondsKey := index . 2 -}}
+{{- $label := index . 3 -}}
+{{- $amount := index . 4 -}}
+{{- $unit := index . 5 -}}
+{{- if eq $unit "" }}{{ $unit = "seconds" }}{{ end -}}
+{{- $minSeconds := index . 6 -}}
+{{- $maxSeconds := index . 7 -}}
+{{- $hint := index . 8 -}}
+{{- $errorText := index . 9 -}}
+{{- $extraDesc := index . 10 -}}
+{{- $amountId := concat $baseId "Amount" -}}
+{{- $unitId := concat $baseId "Unit" -}}
+{{- $fixedUnitId := concat $baseId "FixedUnit" -}}
+{{- $descId := concat $baseId "Description" -}}
+{{- $noteId := concat $baseId "UnitNote" -}}
+{{- $hintId := concat $baseId "Hint" -}}
+{{- $errorId := concat $amountId "-error" -}}
+<fieldset class="min-w-0" data-duration-field data-duration-key="{{ $secondsKey }}" data-duration-amount-id="{{ $amountId }}" data-duration-unit-id="{{ $unitId }}" data-duration-min="{{ $minSeconds }}" data-duration-max="{{ $maxSeconds }}">
+  <legend class="field-label mb-1.5" id="{{ $baseId }}Legend">{{ $label }}</legend>
+  <div class="field">
+    <div class="flex flex-wrap items-center gap-2 min-w-0">
+      <div class="min-w-0 flex-1 basis-28">
+        <label class="sr-only" for="{{ $amountId }}">{{ T $ctx "adminconsole.admin_settings.common.duration_amount_label" "field" $label }}</label>
+        <input class="control" id="{{ $amountId }}" type="text" inputmode="numeric" name="{{ $amountId }}" value="{{ $amount }}" autocomplete="off" aria-describedby="{{ if $errorText }}{{ $errorId }} {{ end }}{{ $fixedUnitId }} {{ $descId }} {{ $hintId }}{{ if $extraDesc }} {{ $extraDesc }}{{ end }}"{{ if $errorText }} aria-invalid="true" autofocus{{ end }}>
+      </div>
+      <span class="inline-flex min-h-10 items-center text-sm font-medium text-ink-muted" id="{{ $fixedUnitId }}" data-duration-fixed-unit>{{ DurationUnitLabel $ctx $unit }}</span>
+      <input type="hidden" name="{{ $unitId }}" value="{{ $unit }}" data-duration-unit-input>
+      <div class="min-w-0 flex-[2_1_13.5rem]" data-duration-unit-picker hidden>
+        <label class="sr-only" for="{{ $unitId }}">{{ T $ctx "adminconsole.admin_settings.common.duration_unit_label" "field" $label }}</label>
+        <select class="control" id="{{ $unitId }}" data-duration-unit-select disabled aria-describedby="{{ $noteId }} {{ $hintId }}{{ if $extraDesc }} {{ $extraDesc }}{{ end }}">
+          <option value="seconds"{{ if eq $unit "seconds" }} selected{{ end }}>{{ T $ctx "adminconsole.admin_settings.common.unit.seconds" }}</option>
+          <option value="minutes"{{ if eq $unit "minutes" }} selected{{ end }}>{{ T $ctx "adminconsole.admin_settings.common.unit.minutes" }}</option>
+          <option value="hours"{{ if eq $unit "hours" }} selected{{ end }}>{{ T $ctx "adminconsole.admin_settings.common.unit.hours" }}</option>
+          <option value="days"{{ if eq $unit "days" }} selected{{ end }}>{{ T $ctx "adminconsole.admin_settings.common.unit.days" }}</option>
+          <option value="weeks"{{ if eq $unit "weeks" }} selected{{ end }}>{{ T $ctx "adminconsole.admin_settings.common.unit.weeks" }}</option>
+          <option value="months"{{ if eq $unit "months" }} selected{{ end }}>{{ T $ctx "adminconsole.admin_settings.common.unit.months" }}</option>
+        </select>
+      </div>
+    </div>
+    {{ if $errorText }}<p class="field-error" id="{{ $errorId }}">{{ $errorText }}</p>{{ end }}
+    <div class="min-w-0">
+      <p class="field-hint font-semibold" id="{{ $descId }}" data-duration-for="{{ $amountId }}" data-duration-min="{{ $minSeconds }}" data-duration-max="{{ $maxSeconds }}" aria-live="polite"></p>
+      <p class="field-hint mt-1 empty:mt-0" id="{{ $noteId }}" data-duration-unit-note aria-live="polite"></p>
+    </div>
+    <p class="field-hint" id="{{ $hintId }}">{{ $hint }}</p>
+  </div>
+</fieldset>
+{{end}}

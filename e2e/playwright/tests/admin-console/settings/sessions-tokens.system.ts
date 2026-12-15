@@ -5,6 +5,7 @@ import { env } from "../../../lib/environment";
 import { expectFieldRefusal } from "../../../lib/admin-console";
 import { openSignIn, signInThroughClient, submitPassword, testRedirectUri, type BrowserSignIn } from "../../../lib/browser-sign-in";
 import { fillSettingsForm, readSettingsForm, saveSettings, withSettingsRestored } from "../../../lib/settings";
+import { holdScript } from "../../../lib/hold";
 import { authorizeAgain, expectSessionDeleted, sessionIds } from "../../../lib/sessions";
 import { browserSignInClient } from "../../../lib/test-clients";
 
@@ -170,56 +171,150 @@ test("the session cap is refused out of range, and past it a sign-in ends the us
   });
 });
 
-test("token settings are saved, and refused when inconsistent or not whole numbers", async ({ page }) => {
+test("token settings are saved with exact units, handle early and scriptless saves, and refuse invalid inputs in the chosen unit", async ({
+  page,
+  browser,
+}) => {
   await withSettingsRestored(page, tokensPath, async () => {
-    // An unrefused duration edited to an invalid value updates its live readout without setting
-    // aria-invalid (#845 D3).
+    // An unrefused duration edited to an invalid or out-of-range value updates its live readout in
+    // the chosen unit without setting aria-invalid (#845 D3, #1204 decision 7).
     await page.goto(`${env.adminUrl}${tokensPath}`);
-    const tokenLifetime = page.locator("#tokenExpirationInSeconds");
+    const tokenLifetime = page.locator("#tokenExpirationAmount");
+    const tokenUnit = page.locator("#tokenExpirationUnit");
+    const tokenReadout = page.locator("#tokenExpirationDescription");
+    await expect(tokenLifetime).toHaveValue("5");
+    await expect(tokenUnit).toHaveValue("minutes");
+    await expect(tokenReadout).toHaveText("5 minutes");
+
     await tokenLifetime.fill("abc");
-    await expect(page.locator('[data-duration-for="tokenExpirationInSeconds"]')).toHaveText("Enter a whole number of seconds using digits 0 to 9.");
+    await expect(tokenReadout).toHaveText("Enter a whole number using digits 0 to 9.");
     await expect(tokenLifetime).not.toHaveAttribute("aria-invalid");
     await tokenLifetime.fill("0");
-    await expect(page.locator('[data-duration-for="tokenExpirationInSeconds"]')).toHaveText("Enter at least 1 second.");
+    await expect(tokenReadout).toHaveText("Enter at least 1 minute (minimum: 1 second).");
+    await expect(tokenLifetime).not.toHaveAttribute("aria-invalid");
+    await tokenLifetime.fill("");
+    await tokenUnit.selectOption("months");
+    await tokenLifetime.fill("62");
+    await expect(tokenReadout).toHaveText("Enter at most 61 months (maximum: 160,000,000 seconds).");
     await expect(tokenLifetime).not.toHaveAttribute("aria-invalid");
 
-    for (const { values, field, message } of [
-      {
-        values: { refreshTokenOfflineIdleTimeoutInSeconds: "7200", refreshTokenOfflineMaxLifetimeInSeconds: "3600" },
-        field: "refreshTokenOfflineIdleTimeoutInSeconds",
-        message: "The offline idle timeout can't be longer than the offline maximum lifetime.",
-      },
-      // Not a whole number: refused by the console itself, rather than sent as 0.
-      {
-        values: { refreshTokenOfflineMaxLifetimeInSeconds: "1.5" },
-        field: "refreshTokenOfflineMaxLifetimeInSeconds",
-        message: "Enter the offline maximum lifetime as a whole number of seconds using digits 0 to 9.",
-      },
-    ]) {
-      await page.goto(`${env.adminUrl}${tokensPath}`);
-      await fillSettingsForm(page, values);
+    // Idle > max in hours: authoritative API refusal mapped to chosen-unit guidance.
+    await page.goto(`${env.adminUrl}${tokensPath}`);
+    const idleAmount = page.locator("#refreshTokenOfflineIdleTimeoutAmount");
+    const idleUnit = page.locator("#refreshTokenOfflineIdleTimeoutUnit");
+    const maxAmount = page.locator("#refreshTokenOfflineMaxLifetimeAmount");
+    const maxUnit = page.locator("#refreshTokenOfflineMaxLifetimeUnit");
+    await idleAmount.fill("");
+    await idleUnit.selectOption("hours");
+    await idleAmount.fill("2");
+    await maxAmount.fill("");
+    await maxUnit.selectOption("hours");
+    await maxAmount.fill("1");
+    await page.locator("#btnSave").click();
+    await expectFieldRefusal(
+      page,
+      "refreshTokenOfflineIdleTimeoutAmount",
+      "The offline idle timeout can't be longer than the offline maximum lifetime. Enter at most 1 hour.",
+    );
+    await expect(idleAmount).toHaveValue("2");
+    await expect(idleUnit).toHaveValue("hours");
+
+    // Malformed decimal: refused at the field, preserving amount and unit, staying silent until
+    // edited, then handing over to live feedback without competing messages.
+    await page.goto(`${env.adminUrl}${tokensPath}`);
+    await maxAmount.fill("1.5");
+    await page.locator("#btnSave").click();
+    await expectFieldRefusal(page, "refreshTokenOfflineMaxLifetimeAmount", "Enter a whole number using digits 0 to 9.");
+    await expect(maxAmount).toHaveValue("1.5");
+    await expect(maxUnit).toHaveValue("days");
+    const maxReadout = page.locator("#refreshTokenOfflineMaxLifetimeDescription");
+    await expect(maxReadout).toHaveText("");
+    await maxAmount.fill("ab");
+    await expect(maxReadout).toHaveText("Enter a whole number using digits 0 to 9.");
+    await expect(page.locator("#refreshTokenOfflineMaxLifetimeAmount-error")).toHaveCount(0);
+    await expect(maxAmount).toHaveAttribute("aria-invalid", "true");
+    await maxAmount.fill("40");
+    await expect(maxReadout).toHaveText("40 days");
+    await expect(maxAmount).not.toHaveAttribute("aria-invalid");
+
+    // Real save & reopen: 90s reopens as 90 seconds, 5400s reopens as 90 minutes, 1 week reopens as 7 days.
+    await page.goto(`${env.adminUrl}${tokensPath}`);
+    await tokenLifetime.fill("");
+    await tokenUnit.selectOption("seconds");
+    await tokenLifetime.fill("90");
+    await idleAmount.fill("");
+    await idleUnit.selectOption("seconds");
+    await idleAmount.fill("5400");
+    await maxAmount.fill("");
+    await maxUnit.selectOption("weeks");
+    await maxAmount.fill("1");
+    await saveSettings(page);
+    await expect(tokenLifetime).toHaveValue("90");
+    await expect(tokenUnit).toHaveValue("seconds");
+    await expect(idleAmount).toHaveValue("90");
+    await expect(idleUnit).toHaveValue("minutes");
+    await expect(maxAmount).toHaveValue("7");
+    await expect(maxUnit).toHaveValue("days");
+    expect(await readSettingsForm(page, tokensPath)).toMatchObject({
+      tokenExpirationInSeconds: "90",
+      refreshTokenOfflineIdleTimeoutInSeconds: "5400",
+      refreshTokenOfflineMaxLifetimeInSeconds: "604800",
+    });
+
+    // Save 1 month -> stores 2,592,000 seconds and reopens as 30 days.
+    await page.goto(`${env.adminUrl}${tokensPath}`);
+    await maxAmount.fill("");
+    await maxUnit.selectOption("months");
+    await maxAmount.fill("1");
+    await saveSettings(page);
+    await expect(maxAmount).toHaveValue("30");
+    await expect(maxUnit).toHaveValue("days");
+    expect(await readSettingsForm(page, tokensPath)).toMatchObject({
+      refreshTokenOfflineMaxLifetimeInSeconds: "2592000",
+    });
+
+    // Restore 300s (5 minutes) first, then test an early submission before utils.js runs:
+    // editing the visible "5 Minutes" to "7" and saving before enhancement stores 7 minutes (420s).
+    await page.goto(`${env.adminUrl}${tokensPath}`);
+    await fillSettingsForm(page, { tokenExpirationInSeconds: "300", includeOpenIDConnectClaimsInAccessToken: true });
+    await saveSettings(page);
+
+    const hold = await holdScript(page, "utils.js");
+    try {
+      await page.goto(`${env.adminUrl}${tokensPath}`, { waitUntil: "commit" });
+      await expect(page.locator("#tokenExpirationFixedUnit")).toBeVisible();
+      await expect(page.locator("#tokenExpirationFixedUnit")).toHaveText("Minutes");
+      await expect(page.locator("#tokenExpirationUnit")).toBeDisabled();
+      await page.locator("#tokenExpirationAmount").fill("7");
       await page.locator("#btnSave").click();
-      await expectFieldRefusal(page, field, message);
-      await page.waitForLoadState();
-      if (values.refreshTokenOfflineMaxLifetimeInSeconds === "1.5") {
-        const offlineMax = page.locator("#refreshTokenOfflineMaxLifetimeInSeconds");
-        const readout = page.locator('[data-duration-for="refreshTokenOfflineMaxLifetimeInSeconds"]');
-        await expect(readout).toHaveText("");
-        await offlineMax.fill("ab");
-        await expect(readout).toHaveText("Enter a whole number of seconds using digits 0 to 9.");
-        await expect(page.locator("#refreshTokenOfflineMaxLifetimeInSeconds-error")).toHaveCount(0);
-        await expect(offlineMax).toHaveAttribute("aria-invalid", "true");
-        await offlineMax.fill("3600");
-        await expect(readout).toHaveText("1 hour");
-        await expect(offlineMax).not.toHaveAttribute("aria-invalid");
-      }
+      await expect(page.getByText("Settings saved.", { exact: true })).toBeVisible();
+    } finally {
+      hold.release();
+    }
+    expect(await readSettingsForm(page, tokensPath)).toMatchObject({
+      tokenExpirationInSeconds: "420",
+      includeOpenIDConnectClaimsInAccessToken: true,
+    });
+
+    // Real save with scripts disabled: "7 Minutes" edited to "6" saves 6 minutes (360s).
+    const storageState = await page.context().storageState();
+    const noScriptContext = await browser.newContext({ javaScriptEnabled: false, storageState });
+    try {
+      const noScriptPage = await noScriptContext.newPage();
+      await noScriptPage.goto(`${env.adminUrl}${tokensPath}`);
+      await expect(noScriptPage.locator("#tokenExpirationAmount")).toHaveValue("7");
+      await expect(noScriptPage.locator("#tokenExpirationFixedUnit")).toHaveText("Minutes");
+      await noScriptPage.locator("#tokenExpirationAmount").fill("6");
+      await noScriptPage.locator("#btnSave").click();
+      await expect(noScriptPage.getByText("Settings saved.", { exact: true })).toBeVisible();
+      await expect(noScriptPage.locator("#tokenExpirationAmount")).toHaveValue("6");
+      await expect(noScriptPage.locator("#tokenExpirationFixedUnit")).toHaveText("Minutes");
+    } finally {
+      await noScriptContext.close();
     }
 
-    await page.goto(`${env.adminUrl}${tokensPath}`);
-    await fillSettingsForm(page, { tokenExpirationInSeconds: "321", includeOpenIDConnectClaimsInAccessToken: true });
-    await saveSettings(page);
     expect(await readSettingsForm(page, tokensPath)).toMatchObject({
-      tokenExpirationInSeconds: "321",
+      tokenExpirationInSeconds: "360",
       includeOpenIDConnectClaimsInAccessToken: true,
     });
   });

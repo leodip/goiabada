@@ -104,7 +104,9 @@ func TestRender_AdminSettings_Abilities(t *testing.T) {
 		}
 		readerTok := renderPageWithScope(t, renderer, "/admin/settings/tokens", "/layouts/menu_layout.html", "/admin_settings_tokens.html",
 			tokensBind(), nil, "openid authserver:read-settings", "en", settings)
-		assert.Contains(t, readerTok, "300")
+		assert.Contains(t, readerTok, "300 seconds")
+		assert.Contains(t, readerTok, "2592000 seconds")
+		assert.Contains(t, readerTok, "31536000 seconds")
 		assert.NotContains(t, readerTok, `<form`)
 		assert.NotContains(t, readerTok, `id="btnSave"`)
 

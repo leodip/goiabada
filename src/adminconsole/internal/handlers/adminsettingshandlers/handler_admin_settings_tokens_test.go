@@ -11,15 +11,37 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/mocks"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/i18n"
 )
 
-// tokensAPI records the token settings save the page sends.
+// tokensAPI records the token settings reads and saves the page sends.
 type tokensAPI struct {
+	stored    *api.SettingsTokensResponse
+	getErr    error
+	getCalls  int
 	sent      *api.UpdateSettingsTokensRequest
 	updateErr error
+}
+
+func (a *tokensAPI) GetSettingsTokens(_ context.Context, _ string) (*api.SettingsTokensResponse, error) {
+	a.getCalls++
+	if a.getErr != nil {
+		return nil, a.getErr
+	}
+	if a.stored != nil {
+		return a.stored, nil
+	}
+	return &api.SettingsTokensResponse{
+		TokenExpirationInSeconds:                300,
+		RefreshTokenOfflineIdleTimeoutInSeconds: 2592000,
+		RefreshTokenOfflineMaxLifetimeInSeconds: 31536000,
+		IncludeOpenIDConnectClaimsInAccessToken: false,
+		IncludeOpenIDConnectClaimsInIDToken:     true,
+	}, nil
 }
 
 func (a *tokensAPI) UpdateSettingsTokens(_ context.Context, _ string, request *api.UpdateSettingsTokensRequest) (*api.SettingsTokensResponse, error) {
@@ -32,9 +54,12 @@ func (a *tokensAPI) UpdateSettingsTokens(_ context.Context, _ string, request *a
 
 func validGlobalTokensForm(extra url.Values) url.Values {
 	form := url.Values{
-		"tokenExpirationInSeconds":                {"300"},
-		"refreshTokenOfflineIdleTimeoutInSeconds": {"2592000"},
-		"refreshTokenOfflineMaxLifetimeInSeconds": {"31536000"},
+		"tokenExpirationAmount":                {"5"},
+		"tokenExpirationUnit":                  {"minutes"},
+		"refreshTokenOfflineIdleTimeoutAmount": {"30"},
+		"refreshTokenOfflineIdleTimeoutUnit":   {"days"},
+		"refreshTokenOfflineMaxLifetimeAmount": {"365"},
+		"refreshTokenOfflineMaxLifetimeUnit":   {"days"},
 	}
 	for k, v := range extra {
 		form[k] = v
@@ -176,7 +201,7 @@ func TestHandleTokensPost_ReadsClaimsCheckboxesFromBodyOnly(t *testing.T) {
 		req := handlertest.Request(http.MethodPost,
 			"/admin/settings/tokens?includeOpenIDConnectClaimsInAccessToken=on&includeOpenIDConnectClaimsInIdToken=on",
 			handlertest.WithAccessToken(),
-			handlertest.WithForm(validGlobalTokensForm(url.Values{"tokenExpirationInSeconds": {"abc"}})))
+			handlertest.WithForm(validGlobalTokensForm(url.Values{"tokenExpirationAmount": {"abc"}})))
 		HandleTokensPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 		assert.Nil(t, apiClient.sent)
@@ -186,93 +211,336 @@ func TestHandleTokensPost_ReadsClaimsCheckboxesFromBodyOnly(t *testing.T) {
 	})
 }
 
-// All three global token duration fields follow decision 7's whole-number rules: optional leading
-// '+' and leading zeros succeed, while zero (0, +0, -0), negative values, non-ASCII digits,
-// decimals, malformed signs, above-max and overflowing values are refused at their field without
-// calling the Admin API (#1204 decision 7).
-func TestHandleTokensPost_EnforcesWholeNumberAndZeroRulesOnAllDurationFields(t *testing.T) {
-	t.Run("accepts leading plus, leading zeros and surrounding whitespace on all three durations", func(t *testing.T) {
-		httpHelper := handlersmocks.NewHTTPHelper(t)
-		handlertest.RefuseInternalServerError(t, httpHelper)
-		apiClient := &tokensAPI{}
+// All three global token duration fields follow decision 4, 6 and 7's exact unit conversion,
+// whole-number, zero, overflow-before-multiplication, and chosen-unit refusal rules (#1204).
+func TestHandleTokensPost_ExactUnitsAndChosenUnitRefusals(t *testing.T) {
+	t.Run("converts all six units exactly and accepts leading plus, leading zeros and surrounding whitespace", func(t *testing.T) {
+		testCases := []struct {
+			name        string
+			form        url.Values
+			wantToken   int
+			wantIdle    int
+			wantMaxLife int
+		}{
+			{
+				name: "90 seconds, 5400 seconds as 90 minutes, 1 week",
+				form: url.Values{
+					"tokenExpirationAmount":                {" +90 "},
+					"tokenExpirationUnit":                  {"seconds"},
+					"refreshTokenOfflineIdleTimeoutAmount": {"0090"},
+					"refreshTokenOfflineIdleTimeoutUnit":   {"minutes"},
+					"refreshTokenOfflineMaxLifetimeAmount": {"1"},
+					"refreshTokenOfflineMaxLifetimeUnit":   {"weeks"},
+				},
+				wantToken:   90,
+				wantIdle:    5400,
+				wantMaxLife: 604800,
+			},
+			{
+				name: "2 hours, 30 days, 1 month each saving exact seconds",
+				form: url.Values{
+					"tokenExpirationAmount":                {"2"},
+					"tokenExpirationUnit":                  {"hours"},
+					"refreshTokenOfflineIdleTimeoutAmount": {"30"},
+					"refreshTokenOfflineIdleTimeoutUnit":   {"days"},
+					"refreshTokenOfflineMaxLifetimeAmount": {"1"},
+					"refreshTokenOfflineMaxLifetimeUnit":   {"months"},
+				},
+				wantToken:   7200,
+				wantIdle:    2592000,
+				wantMaxLife: 2592000,
+			},
+			{
+				name: "upper boundaries across units: 160000000 seconds, 264 weeks, 61 months",
+				form: url.Values{
+					"tokenExpirationAmount":                {"+00160000000"},
+					"tokenExpirationUnit":                  {"seconds"},
+					"refreshTokenOfflineIdleTimeoutAmount": {"264"},
+					"refreshTokenOfflineIdleTimeoutUnit":   {"weeks"},
+					"refreshTokenOfflineMaxLifetimeAmount": {"61"},
+					"refreshTokenOfflineMaxLifetimeUnit":   {"months"},
+				},
+				wantToken:   160000000,
+				wantIdle:    264 * 604800,
+				wantMaxLife: 61 * 2592000,
+			},
+		}
 
-		req := handlertest.Request(http.MethodPost, "/admin/settings/tokens",
-			handlertest.WithAccessToken(), handlertest.WithForm(url.Values{
-				"tokenExpirationInSeconds":                {" +90 "},
-				"refreshTokenOfflineIdleTimeoutInSeconds": {"007"},
-				"refreshTokenOfflineMaxLifetimeInSeconds": {"+00160000000"},
-			}))
-		w := httptest.NewRecorder()
-		HandleTokensPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(w, req)
+		for _, tc := range testCases {
+			t.Run(tc.name, func(t *testing.T) {
+				httpHelper := handlersmocks.NewHTTPHelper(t)
+				handlertest.RefuseInternalServerError(t, httpHelper)
+				apiClient := &tokensAPI{}
 
-		assert.Equal(t, http.StatusFound, w.Code)
-		require.NotNil(t, apiClient.sent)
-		assert.Equal(t, 90, apiClient.sent.TokenExpirationInSeconds)
-		assert.Equal(t, 7, apiClient.sent.RefreshTokenOfflineIdleTimeoutInSeconds)
-		assert.Equal(t, 160000000, apiClient.sent.RefreshTokenOfflineMaxLifetimeInSeconds)
+				req := handlertest.Request(http.MethodPost, "/admin/settings/tokens",
+					handlertest.WithAccessToken(), handlertest.WithForm(tc.form))
+				w := httptest.NewRecorder()
+				HandleTokensPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(w, req)
+
+				assert.Equal(t, http.StatusFound, w.Code)
+				require.NotNil(t, apiClient.sent)
+				assert.Equal(t, tc.wantToken, apiClient.sent.TokenExpirationInSeconds)
+				assert.Equal(t, tc.wantIdle, apiClient.sent.RefreshTokenOfflineIdleTimeoutInSeconds)
+				assert.Equal(t, tc.wantMaxLife, apiClient.sent.RefreshTokenOfflineMaxLifetimeInSeconds)
+			})
+		}
 	})
 
 	fields := []struct {
-		field       string
-		malformed   string
-		notPositive string
-		tooLarge    string
+		amountField string
+		unitField   string
 	}{
-		{
-			field:       "tokenExpirationInSeconds",
-			malformed:   "Enter the token lifetime as a whole number of seconds using digits 0 to 9.",
-			notPositive: "The token lifetime must be greater than zero.",
-			tooLarge:    "The token lifetime can't be more than 160000000 seconds.",
-		},
-		{
-			field:       "refreshTokenOfflineIdleTimeoutInSeconds",
-			malformed:   "Enter the offline idle timeout as a whole number of seconds using digits 0 to 9.",
-			notPositive: "The offline idle timeout must be greater than zero.",
-			tooLarge:    "The offline idle timeout can't be more than 160000000 seconds.",
-		},
-		{
-			field:       "refreshTokenOfflineMaxLifetimeInSeconds",
-			malformed:   "Enter the offline maximum lifetime as a whole number of seconds using digits 0 to 9.",
-			notPositive: "The offline maximum lifetime must be greater than zero.",
-			tooLarge:    "The offline maximum lifetime can't be more than 160000000 seconds.",
-		},
+		{"tokenExpirationAmount", "tokenExpirationUnit"},
+		{"refreshTokenOfflineIdleTimeoutAmount", "refreshTokenOfflineIdleTimeoutUnit"},
+		{"refreshTokenOfflineMaxLifetimeAmount", "refreshTokenOfflineMaxLifetimeUnit"},
 	}
 
 	for _, f := range fields {
 		for _, tc := range []struct {
 			name    string
+			unit    string
 			entered string
 			want    string
 		}{
-			{"blank", "", f.malformed},
-			{"zero", "0", f.notPositive},
-			{"plus zero", "+0", f.notPositive},
-			{"minus zero", "-0", f.notPositive},
-			{"negative", "-1", f.notPositive},
-			{"negative overflow", "-999999999999999999999", f.notPositive},
-			{"decimal", "1.5", f.malformed},
-			{"comma decimal", "1,5", f.malformed},
-			{"non-ASCII digits", "٣٠", f.malformed},
-			{"malformed sign", "+-1", f.malformed},
-			{"above max", "160000001", f.tooLarge},
-			{"overflow", "999999999999999999999", f.tooLarge},
+			{"blank", "seconds", "", "Enter a whole number using digits 0 to 9."},
+			{"decimal", "minutes", "1.5", "Enter a whole number using digits 0 to 9."},
+			{"comma decimal", "hours", "1,5", "Enter a whole number using digits 0 to 9."},
+			{"non-ASCII digits", "days", "٣٠", "Enter a whole number using digits 0 to 9."},
+			{"malformed sign", "weeks", "+-1", "Enter a whole number using digits 0 to 9."},
+			{"zero in seconds", "seconds", "0", "Enter at least 1 second."},
+			{"plus zero in minutes", "minutes", "+0", "Enter at least 1 minute (minimum: 1 second)."},
+			{"minus zero in months", "months", "-0", "Enter at least 1 month (minimum: 1 second)."},
+			{"negative in hours", "hours", "-1", "Enter at least 1 hour (minimum: 1 second)."},
+			{"negative overflow in days", "days", "-999999999999999999999", "Enter at least 1 day (minimum: 1 second)."},
+			{"above max in seconds", "seconds", "160000001", "Enter at most 160000000 seconds."},
+			{"above max in months (62)", "months", "62", "Enter at most 61 months (maximum: 160000000 seconds)."},
+			{"above max in weeks (265)", "weeks", "265", "Enter at most 264 weeks (maximum: 160000000 seconds)."},
+			{"multiplication overflow in months", "months", "9223372036854775", "Enter at most 61 months (maximum: 160000000 seconds)."},
+			{"huge overflow in days", "days", "999999999999999999999", "Enter at most 1851 days (maximum: 160000000 seconds)."},
 		} {
-			t.Run(f.field+"/"+tc.name, func(t *testing.T) {
+			t.Run(f.amountField+"/"+tc.name, func(t *testing.T) {
 				httpHelper := handlersmocks.NewHTTPHelper(t)
 				handlertest.RefuseInternalServerError(t, httpHelper)
 				handlertest.ExpectRender(httpHelper, mock.Anything, "/admin_settings_tokens.html").Once()
 				apiClient := &tokensAPI{}
-				form := validGlobalTokensForm(url.Values{f.field: {tc.entered}})
+				form := validGlobalTokensForm(url.Values{
+					f.amountField: {tc.entered},
+					f.unitField:   {tc.unit},
+				})
 
 				req := handlertest.Request(http.MethodPost, "/admin/settings/tokens",
 					handlertest.WithAccessToken(), handlertest.WithForm(form))
 				HandleTokensPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
 
 				assert.Nil(t, apiClient.sent, "nothing is sent to the API")
+				assert.Equal(t, 0, apiClient.getCalls, "ordinary bad amount redraws submitted form without re-reading")
 				bind := handlertest.Bind(t, httpHelper)
 				assert.Equal(t, tc.want, bind["error"])
-				assert.Equal(t, f.field, bind["errorField"])
+				assert.Equal(t, f.amountField, bind["errorField"])
 			})
 		}
+	}
+}
+
+// Structurally unusable POST bodies (legacy seconds names, mixed names, missing or duplicate parts,
+// unknown keys, query-only duration parts, invalid units) send no writes to the Admin API, read
+// current authorized settings, and redraw them with the localized review notice (#1204 decision 6).
+func TestHandleTokensPost_RefusesStructurallyUnusableSubmissionsForReview(t *testing.T) {
+	testCases := []struct {
+		name  string
+		query string
+		form  url.Values
+	}{
+		{
+			name: "legacy seconds names only",
+			form: url.Values{
+				"tokenExpirationInSeconds":                {"300"},
+				"refreshTokenOfflineIdleTimeoutInSeconds": {"2592000"},
+				"refreshTokenOfflineMaxLifetimeInSeconds": {"31536000"},
+			},
+		},
+		{
+			name: "mixed legacy and new names",
+			form: validGlobalTokensForm(url.Values{"tokenExpirationInSeconds": {"300"}}),
+		},
+		{
+			name: "missing amount",
+			form: url.Values{
+				"tokenExpirationUnit":                  {"minutes"},
+				"refreshTokenOfflineIdleTimeoutAmount": {"30"},
+				"refreshTokenOfflineIdleTimeoutUnit":   {"days"},
+				"refreshTokenOfflineMaxLifetimeAmount": {"365"},
+				"refreshTokenOfflineMaxLifetimeUnit":   {"days"},
+			},
+		},
+		{
+			name: "missing unit",
+			form: url.Values{
+				"tokenExpirationAmount":                {"5"},
+				"refreshTokenOfflineIdleTimeoutAmount": {"30"},
+				"refreshTokenOfflineIdleTimeoutUnit":   {"days"},
+				"refreshTokenOfflineMaxLifetimeAmount": {"365"},
+				"refreshTokenOfflineMaxLifetimeUnit":   {"days"},
+			},
+		},
+		{
+			name: "duplicate amount",
+			form: validGlobalTokensForm(url.Values{"tokenExpirationAmount": {"5", "10"}}),
+		},
+		{
+			name: "duplicate unit",
+			form: validGlobalTokensForm(url.Values{"tokenExpirationUnit": {"minutes", "hours"}}),
+		},
+		{
+			name: "unknown duration part",
+			form: validGlobalTokensForm(url.Values{"extraDurationUnit": {"days"}}),
+		},
+		{
+			name:  "query-only duration part cannot supply missing body part",
+			query: "tokenExpirationUnit=minutes",
+			form: url.Values{
+				"tokenExpirationAmount":                {"5"},
+				"refreshTokenOfflineIdleTimeoutAmount": {"30"},
+				"refreshTokenOfflineIdleTimeoutUnit":   {"days"},
+				"refreshTokenOfflineMaxLifetimeAmount": {"365"},
+				"refreshTokenOfflineMaxLifetimeUnit":   {"days"},
+			},
+		},
+		{
+			name: "unit outside the six (years)",
+			form: validGlobalTokensForm(url.Values{"tokenExpirationUnit": {"years"}}),
+		},
+		{
+			name: "blank unit",
+			form: validGlobalTokensForm(url.Values{"tokenExpirationUnit": {""}}),
+		},
+		{
+			name: "padded or cased unit",
+			form: validGlobalTokensForm(url.Values{"tokenExpirationUnit": {"Minutes"}}),
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			httpHelper := handlersmocks.NewHTTPHelper(t)
+			handlertest.RefuseInternalServerError(t, httpHelper)
+			handlertest.ExpectRender(httpHelper, mock.Anything, "/admin_settings_tokens.html").Once()
+			apiClient := &tokensAPI{
+				stored: &api.SettingsTokensResponse{
+					TokenExpirationInSeconds:                5400,
+					RefreshTokenOfflineIdleTimeoutInSeconds: 604800,
+					RefreshTokenOfflineMaxLifetimeInSeconds: 2592000,
+					IncludeOpenIDConnectClaimsInAccessToken: true,
+					IncludeOpenIDConnectClaimsInIDToken:     false,
+				},
+			}
+
+			path := "/admin/settings/tokens"
+			if tc.query != "" {
+				path += "?" + tc.query
+			}
+			req := handlertest.Request(http.MethodPost, path,
+				handlertest.WithAccessToken(), handlertest.WithForm(tc.form))
+			HandleTokensPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+
+			assert.Nil(t, apiClient.sent, "must never write to the Admin API on unusable submission")
+			assert.Equal(t, 1, apiClient.getCalls, "must read current authorized settings for review")
+			bind := handlertest.Bind(t, httpHelper)
+			assert.Equal(t, i18n.T(context.Background(), "adminconsole.refusal.stale_settings_form"), bind["error"])
+			assert.Empty(t, bind["errorField"])
+			settings := bind["settings"].(SettingsTokenGet)
+			assert.Equal(t, 5400, settings.TokenExpirationInSeconds)
+			assert.True(t, settings.IncludeOpenIDConnectClaimsInAccessToken)
+			assert.False(t, settings.IncludeOpenIDConnectClaimsInIDToken)
+		})
+	}
+}
+
+// Recognized Admin API duration refusal codes map to the right amount field with actionable
+// chosen-unit guidance without parsing the API's translated prose (#1204 decision 7).
+func TestHandleTokensPost_MapsAPIRefusalCodesToChosenUnitGuidance(t *testing.T) {
+	testCases := []struct {
+		name      string
+		form      url.Values
+		apiErr    error
+		wantField string
+		wantMsg   string
+	}{
+		{
+			name: "idle > max divisible in chosen unit (hours)",
+			form: validGlobalTokensForm(url.Values{
+				"refreshTokenOfflineIdleTimeoutAmount": {"2"},
+				"refreshTokenOfflineIdleTimeoutUnit":   {"hours"},
+				"refreshTokenOfflineMaxLifetimeAmount": {"1"},
+				"refreshTokenOfflineMaxLifetimeUnit":   {"hours"},
+			}),
+			apiErr: &apiclient.APIError{
+				StatusCode: http.StatusBadRequest,
+				Code:       i18n.ErrCodeClientTokensOfflineIdleTimeoutAboveMaxLifetime,
+				Message:    "unparsed api prose",
+			},
+			wantField: "refreshTokenOfflineIdleTimeoutAmount",
+			wantMsg:   "The offline idle timeout can't be longer than the offline maximum lifetime. Enter at most 1 hour.",
+		},
+		{
+			name: "idle > max indivisible in chosen unit (hours vs 90 minutes)",
+			form: validGlobalTokensForm(url.Values{
+				"refreshTokenOfflineIdleTimeoutAmount": {"2"},
+				"refreshTokenOfflineIdleTimeoutUnit":   {"hours"},
+				"refreshTokenOfflineMaxLifetimeAmount": {"90"},
+				"refreshTokenOfflineMaxLifetimeUnit":   {"minutes"},
+			}),
+			apiErr: &apiclient.APIError{
+				StatusCode: http.StatusBadRequest,
+				Code:       i18n.ErrCodeClientTokensOfflineIdleTimeoutAboveMaxLifetime,
+				Message:    "unparsed api prose",
+			},
+			wantField: "refreshTokenOfflineIdleTimeoutAmount",
+			wantMsg:   "The offline idle timeout can't be longer than the offline maximum lifetime. Enter at most 1 hour (maximum: 90 minutes).",
+		},
+		{
+			name: "idle > max where no positive value fits in chosen unit (hours vs 30 minutes)",
+			form: validGlobalTokensForm(url.Values{
+				"refreshTokenOfflineIdleTimeoutAmount": {"1"},
+				"refreshTokenOfflineIdleTimeoutUnit":   {"hours"},
+				"refreshTokenOfflineMaxLifetimeAmount": {"30"},
+				"refreshTokenOfflineMaxLifetimeUnit":   {"minutes"},
+			}),
+			apiErr: &apiclient.APIError{
+				StatusCode: http.StatusBadRequest,
+				Code:       i18n.ErrCodeClientTokensOfflineIdleTimeoutAboveMaxLifetime,
+				Message:    "unparsed api prose",
+			},
+			wantField: "refreshTokenOfflineIdleTimeoutAmount",
+			wantMsg:   "The offline idle timeout can't be longer than the offline maximum lifetime. No whole number fits in this unit (maximum: 30 minutes). Choose a smaller unit.",
+		},
+		{
+			name: "non-field 400 error preserves message at top notice",
+			form: validGlobalTokensForm(nil),
+			apiErr: &apiclient.APIError{
+				StatusCode: http.StatusBadRequest,
+				Code:       "UNKNOWN_ERROR",
+				Message:    "Unexpected refusal.",
+			},
+			wantField: "",
+			wantMsg:   "Unexpected refusal.",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			httpHelper := handlersmocks.NewHTTPHelper(t)
+			handlertest.RefuseInternalServerError(t, httpHelper)
+			handlertest.ExpectRender(httpHelper, mock.Anything, "/admin_settings_tokens.html").Once()
+			apiClient := &tokensAPI{updateErr: tc.apiErr}
+
+			req := handlertest.Request(http.MethodPost, "/admin/settings/tokens",
+				handlertest.WithAccessToken(), handlertest.WithForm(tc.form))
+			HandleTokensPost(httpHelper, newSettingsTestStore(), apiClient, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)
+
+			bind := handlertest.Bind(t, httpHelper)
+			assert.Equal(t, tc.wantField, bind["errorField"])
+			assert.Equal(t, tc.wantMsg, bind["error"])
+		})
 	}
 }

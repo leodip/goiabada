@@ -401,9 +401,12 @@ func TestAdminSettingsHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsCo
 			},
 			request: handlertest.Request(http.MethodPost, "/admin/settings/tokens",
 				handlertest.WithAccessToken(), handlertest.WithForm(url.Values{
-					"tokenExpirationInSeconds":                {"300"},
-					"refreshTokenOfflineIdleTimeoutInSeconds": {"2592000"},
-					"refreshTokenOfflineMaxLifetimeInSeconds": {"31536000"},
+					"tokenExpirationAmount":                {"5"},
+					"tokenExpirationUnit":                  {"minutes"},
+					"refreshTokenOfflineIdleTimeoutAmount": {"30"},
+					"refreshTokenOfflineIdleTimeoutUnit":   {"days"},
+					"refreshTokenOfflineMaxLifetimeAmount": {"365"},
+					"refreshTokenOfflineMaxLifetimeUnit":   {"days"},
 				})),
 		},
 		{

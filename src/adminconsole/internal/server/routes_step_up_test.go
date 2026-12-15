@@ -817,9 +817,12 @@ func TestAdminRoutes_ProtectedActionsHandleStepUpBeforeClassification(t *testing
 		{
 			name: "settings tokens POST", method: http.MethodPost, path: "/admin/settings/tokens",
 			form: url.Values{
-				"tokenExpirationInSeconds":                {"300"},
-				"refreshTokenOfflineIdleTimeoutInSeconds": {"2592000"},
-				"refreshTokenOfflineMaxLifetimeInSeconds": {"31536000"},
+				"tokenExpirationAmount":                {"5"},
+				"tokenExpirationUnit":                  {"minutes"},
+				"refreshTokenOfflineIdleTimeoutAmount": {"30"},
+				"refreshTokenOfflineIdleTimeoutUnit":   {"days"},
+				"refreshTokenOfflineMaxLifetimeAmount": {"365"},
+				"refreshTokenOfflineMaxLifetimeUnit":   {"days"},
 			},
 			wantReturnPath: "/admin/settings/tokens", wantAPIMethod: http.MethodPut, wantAPIPath: "/api/v1/admin/settings/tokens",
 		},
