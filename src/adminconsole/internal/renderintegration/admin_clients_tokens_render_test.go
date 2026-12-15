@@ -192,6 +192,7 @@ func TestRender_AdminClientTokens_TheFirstDrawShowsTheStoredClient(t *testing.T)
 		assert.NotContains(t, out, `data-duration-too-short=`)
 		// Fixed value equal to global (3600s) is not labeled as using the global setting.
 		assert.NotContains(t, out, `Usa a configuração global (1 hora)`)
+		assert.NotContains(t, out, `0 usa a configuração global (1 hora)`)
 	})
 
 	t.Run("inherited overrides open as 0 seconds with server-rendered current global readout", func(t *testing.T) {
@@ -207,9 +208,9 @@ func TestRender_AdminClientTokens_TheFirstDrawShowsTheStoredClient(t *testing.T)
 
 		assert.Equal(t, "0", durationValue(t, out, "tokenExpirationAmount"))
 		assert.Contains(t, out, `<input type="hidden" name="tokenExpirationUnit" value="seconds" data-duration-unit-input>`)
-		assert.Contains(t, out, `id="tokenExpirationDescription" data-duration-for="tokenExpirationAmount" data-duration-global="3600" data-duration-min="0" data-duration-max="160000000" aria-live="polite">Usa a configuração global (1 hora)</p>`)
-		assert.Contains(t, out, `id="refreshTokenOfflineIdleTimeoutDescription" data-duration-for="refreshTokenOfflineIdleTimeoutAmount" data-duration-global="86400" data-duration-min="0" data-duration-max="160000000" aria-live="polite">Usa a configuração global (1 dia)</p>`)
-		assert.Contains(t, out, `id="refreshTokenOfflineMaxLifetimeDescription" data-duration-for="refreshTokenOfflineMaxLifetimeAmount" data-duration-global="2592000" data-duration-min="0" data-duration-max="160000000" aria-live="polite">Usa a configuração global (30 dias)</p>`)
+		assert.Contains(t, out, `id="tokenExpirationDescription" data-duration-for="tokenExpirationAmount" data-duration-global="3600" data-duration-min="0" data-duration-max="160000000" aria-live="polite">0 usa a configuração global (1 hora)</p>`)
+		assert.Contains(t, out, `id="refreshTokenOfflineIdleTimeoutDescription" data-duration-for="refreshTokenOfflineIdleTimeoutAmount" data-duration-global="86400" data-duration-min="0" data-duration-max="160000000" aria-live="polite">0 usa a configuração global (1 dia)</p>`)
+		assert.Contains(t, out, `id="refreshTokenOfflineMaxLifetimeDescription" data-duration-for="refreshTokenOfflineMaxLifetimeAmount" data-duration-global="2592000" data-duration-min="0" data-duration-max="160000000" aria-live="polite">0 usa a configuração global (30 dias)</p>`)
 	})
 
 	t.Run("fixed value equal to global stays fixed after global changes while inherited follows global", func(t *testing.T) {
@@ -233,7 +234,7 @@ func TestRender_AdminClientTokens_TheFirstDrawShowsTheStoredClient(t *testing.T)
 		assert.Contains(t, out, `<input type="hidden" name="tokenExpirationUnit" value="hours" data-duration-unit-input>`)
 		assert.Contains(t, out, `id="tokenExpirationDescription" data-duration-for="tokenExpirationAmount" data-duration-global="7200" data-duration-min="0" data-duration-max="160000000" aria-live="polite"></p>`)
 		assert.Equal(t, "0", durationValue(t, out, "refreshTokenOfflineIdleTimeoutAmount"))
-		assert.Contains(t, out, `id="refreshTokenOfflineIdleTimeoutDescription" data-duration-for="refreshTokenOfflineIdleTimeoutAmount" data-duration-global="172800" data-duration-min="0" data-duration-max="160000000" aria-live="polite">Usa a configuração global (2 dias)</p>`)
+		assert.Contains(t, out, `id="refreshTokenOfflineIdleTimeoutDescription" data-duration-for="refreshTokenOfflineIdleTimeoutAmount" data-duration-global="172800" data-duration-min="0" data-duration-max="160000000" aria-live="polite">0 usa a configuração global (2 dias)</p>`)
 	})
 }
 

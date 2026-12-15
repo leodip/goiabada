@@ -280,12 +280,19 @@ func HandleTokensPost(
 			DPoPBoundAccessTokens:                   requireDPoP,
 		}
 
-		// A refused save draws every input as submitted, each duration amount and unit, both
-		// claims choices, and the DPoP switch included; the title comes from the stored client, and
-		// the global values from the client's globalSettings (#1127 decision 14, #1204 decisions 5-7).
+		// A refused save draws every input as submitted when editing is still available, each
+		// duration amount and unit, both claims choices, and the DPoP switch included; when
+		// editing is no longer available (CallerCan.Change is false), the read-only list draws the
+		// stored client so fixed durations are not shown as inherited. The title comes from the
+		// stored client, and the global values from the client's globalSettings (#1127 decision 14,
+		// #1204 decisions 5-7 and 9).
 		renderError := func(message, errorField string) {
+			settings := settingsInfo
+			if !clientEnvelope.CallerCan.Change {
+				settings = ClientTokensFrom(client)
+			}
 			bind := map[string]interface{}{
-				"settings":   settingsInfo,
+				"settings":   settings,
 				"client":     client,
 				"global":     clientEnvelope.GlobalSettings,
 				"callerCan":  clientEnvelope.CallerCan,

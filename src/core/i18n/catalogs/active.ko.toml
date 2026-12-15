@@ -1231,6 +1231,7 @@
 "adminconsole.admin_clients.tokens.field.max_lifetime_tooltip" = "오프라인 세션은 얼마나 자주 사용되든 시작된 후 이 시간이 지나면 종료됩니다."
 "adminconsole.admin_clients.tokens.duration_zero" = "전역 설정 사용"
 "adminconsole.admin_clients.tokens.duration_zero_global" = "전역 설정 사용({{.duration}})"
+"adminconsole.admin_clients.tokens.duration_zero_global_conditional" = "0이면 전역 설정 사용({{.duration}})"
 "adminconsole.admin_clients.tokens.include_oidc_in_access" = "Access token의 OpenID Connect claim"
 "adminconsole.admin_clients.tokens.include_oidc_in_access_tooltip" = "토큰에 부여된 scope에 따른 email이나 profile 같은 claim입니다. 포함하지 않으면 리소스 서버가 /userinfo에서 읽습니다."
 "adminconsole.admin_clients.tokens.access_yes" = "포함"

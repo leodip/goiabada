@@ -1203,6 +1203,7 @@
 "adminconsole.admin_clients.tokens.field.max_lifetime_tooltip" = "Une session hors ligne se termine après cette durée depuis sa création, quelle que soit sa fréquence d’utilisation."
 "adminconsole.admin_clients.tokens.duration_zero" = "Utilise le paramètre global"
 "adminconsole.admin_clients.tokens.duration_zero_global" = "Utilise le paramètre global ({{.duration}})"
+"adminconsole.admin_clients.tokens.duration_zero_global_conditional" = "0 utilise le paramètre global ({{.duration}})"
 "adminconsole.admin_clients.tokens.include_oidc_in_access" = "Claims OpenID Connect dans l’access token"
 "adminconsole.admin_clients.tokens.include_oidc_in_access_tooltip" = "Les claims comme email ou profile, issus des scopes accordés au token. Sans eux, un serveur de ressources les lit depuis /userinfo."
 "adminconsole.admin_clients.tokens.access_yes" = "Les inclure"

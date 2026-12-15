@@ -1217,6 +1217,7 @@
 "adminconsole.admin_clients.tokens.field.max_lifetime_tooltip" = "无论使用多频繁，离线会话都会在开始后经过这么长时间结束。"
 "adminconsole.admin_clients.tokens.duration_zero" = "使用全局设置"
 "adminconsole.admin_clients.tokens.duration_zero_global" = "使用全局设置（{{.duration}}）"
+"adminconsole.admin_clients.tokens.duration_zero_global_conditional" = "0表示使用全局设置（{{.duration}}）"
 "adminconsole.admin_clients.tokens.include_oidc_in_access" = "Access token 中的 OpenID Connect claim"
 "adminconsole.admin_clients.tokens.include_oidc_in_access_tooltip" = "来自 Token 获授 scope 的 claim，例如 email 或 profile。不包含时，资源服务器从 /userinfo 读取它们。"
 "adminconsole.admin_clients.tokens.access_yes" = "包含"

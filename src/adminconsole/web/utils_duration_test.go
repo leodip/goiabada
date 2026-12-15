@@ -1629,7 +1629,17 @@ process.stdin.on("end", function () {
       addEventListener: function (type, fn) { (inputListeners[type] = inputListeners[type] || []).push(fn); },
       fire: function (type, ev) { (inputListeners[type] || []).forEach(function (fn) { fn(ev || {}); }); }
     };
-    const hiddenUnit = { name: c.unitId, value: c.unit, defaultValue: c.unit, disabled: false };
+    // HTML <input type="hidden"> has value mode "default": .value and .defaultValue share the same
+    // underlying content attribute, so assigning .value also updates .defaultValue.
+    let hiddenUnitAttr = c.unit;
+    const hiddenUnit = {
+      name: c.unitId,
+      disabled: false,
+      get value() { return hiddenUnitAttr; },
+      set value(v) { hiddenUnitAttr = String(v); },
+      get defaultValue() { return hiddenUnitAttr; },
+      set defaultValue(v) { hiddenUnitAttr = String(v); }
+    };
     const fixedUnit = { id: c.fixedUnitId, hidden: false, textContent: c.fixedUnitText || "" };
     const picker = { hidden: true };
     const initSelectUnit = c.initialSelectUnit || c.unit;
@@ -1996,6 +2006,8 @@ func TestUtilsJS_DurationFieldsExactConversionAndKeyboard(t *testing.T) {
 			Strings:           jsStrings,
 			Actions: []fieldAction{
 				{Name: "edit after pre-init restore keeps seconds", Type: "input", Value: "30"},
+				{Name: "enter 60 seconds before converting to minutes", Type: "input", Value: "60"},
+				{Name: "convert 60 seconds to 1 minute so hidden and select diverge on pageshow", Type: "select", Value: "minutes"},
 				{Name: "pageshow restores select to seconds while hidden stays minutes", Type: "pageshow", Amount: &backAmount, SelectUnit: &backSelectUnit},
 				{Name: "edit after pageshow restore keeps seconds", Type: "input", Value: "45"},
 				{Name: "NEL blank permits unit change while BOM does not", Type: "input", Value: "\u0085"},
@@ -2003,6 +2015,24 @@ func TestUtilsJS_DurationFieldsExactConversionAndKeyboard(t *testing.T) {
 				{Name: "BOM draft blocks unit change", Type: "input", Value: "\uFEFF"},
 				{Name: "attempt select days on BOM stays months", Type: "select", Value: "days"},
 			},
+		},
+		{
+			Name:              "Back history restore with a different unit clears stale server refusal written for the server unit",
+			ID:                "restoreRefusedAmount",
+			UnitID:            "restoreRefusedUnit",
+			FixedUnitID:       "restoreRefusedFixedUnit",
+			FixedUnitText:     "Months (30 days each)",
+			OutputID:          "restoreRefusedDesc",
+			NoteID:            "restoreRefusedNote",
+			Amount:            "62",
+			Unit:              "months",
+			InitialSelectUnit: "days",
+			Min:               "1",
+			Max:               "160000000",
+			InputAttrs:        map[string]string{"aria-invalid": "true", "aria-describedby": "restoreRefusedAmount-error restoreRefusedFixedUnit restoreRefusedDesc restoreRefusedHint"},
+			ServerError:       "Enter at most 61 months (maximum: 160,000,000 seconds).",
+			Strings:           jsStrings,
+			Actions:           nil,
 		},
 	}
 
@@ -2129,15 +2159,32 @@ func TestUtilsJS_DurationFieldsExactConversionAndKeyboard(t *testing.T) {
 
 	// Case 5: Back history restore before init and on pageshow, plus Go-matching blank checks.
 	s5 := got[5].Steps
-	require.Len(t, s5, 8)
+	require.Len(t, s5, 10)
 	assert.True(t, s5[0].HiddenDisabled)
 	assert.Equal(t, "seconds", s5[0].SelectUnit, "pre-init restored select must not be overwritten by server hidden input")
 	assert.Equal(t, "1 minute, 30 seconds", s5[0].Readout)
 	assert.Equal(t, "30 seconds", s5[1].Readout)
-	assert.Equal(t, "seconds", s5[2].SelectUnit)
-	assert.Equal(t, "1 minute, 30 seconds", s5[2].Readout)
-	assert.Equal(t, "45 seconds", s5[3].Readout)
-	assert.Equal(t, "months", s5[5].SelectUnit, "U+0085 counts as blank like Go strings.TrimSpace")
-	assert.False(t, s5[5].MonthNoteHidden)
-	assert.Equal(t, "months", s5[7].SelectUnit, "U+FEFF is not blank in Go strings.TrimSpace")
+	assert.Equal(t, "1 minute", s5[2].Readout)
+	assert.Equal(t, "1", s5[3].Amount)
+	assert.Equal(t, "minutes", s5[3].SelectUnit)
+	assert.Equal(t, "minutes", s5[3].HiddenUnit)
+	assert.Equal(t, "seconds", s5[4].SelectUnit)
+	assert.Equal(t, "seconds", s5[4].HiddenUnit)
+	assert.Equal(t, "1 minute, 30 seconds", s5[4].Readout)
+	assert.Equal(t, "45 seconds", s5[5].Readout)
+	assert.Equal(t, "months", s5[7].SelectUnit, "U+0085 counts as blank like Go strings.TrimSpace")
+	assert.False(t, s5[7].MonthNoteHidden)
+	assert.Equal(t, "months", s5[9].SelectUnit, "U+FEFF is not blank in Go strings.TrimSpace")
+
+	// Case 6: Back history restore with a different unit clears stale server refusal even when the
+	// amount equals its default (hiddenUnit.defaultValue is captured before syncUnitFromSelect).
+	s6 := got[6].Steps
+	require.Len(t, s6, 1)
+	assert.Equal(t, "62", s6[0].Amount)
+	assert.Equal(t, "days", s6[0].SelectUnit)
+	assert.Equal(t, "days", s6[0].HiddenUnit)
+	assert.Equal(t, "62 days", s6[0].Readout)
+	assert.Empty(t, s6[0].ServerError, "stale refusal written for months must clear when Back restores days")
+	assert.Empty(t, s6[0].AriaInvalid)
+	assert.Equal(t, "restoreRefusedDesc restoreRefusedHint", s6[0].AriaDescribedBy)
 }

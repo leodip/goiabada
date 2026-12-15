@@ -23,6 +23,8 @@ type stubClientTokensAPIClient struct {
 	client *api.ClientResponse
 	// global is what GetClient returns as GlobalSettings (defaults to TokenExpirationInSeconds: 300).
 	global *api.ClientGlobalSettingsResponse
+	// callerCan is what GetClient returns as CallerCan (defaults to Change: true).
+	callerCan *api.ClientCallerCanResponse
 	// updated is what the token settings' write answers, the client as it then stands.
 	updated *api.ClientResponse
 	// tokensErr and dpopErr are what the token settings' write and the requirement's answer.
@@ -49,10 +51,14 @@ func (s *stubClientTokensAPIClient) GetClient(_ context.Context, _ string, _ int
 	if s.global != nil {
 		global = *s.global
 	}
+	callerCan := api.ClientCallerCanResponse{Change: true}
+	if s.callerCan != nil {
+		callerCan = *s.callerCan
+	}
 	return &api.GetClientResponse{
 		Client:         *s.client,
 		GlobalSettings: global,
-		CallerCan:      api.ClientCallerCanResponse{Change: true},
+		CallerCan:      callerCan,
 	}, nil
 }
 
@@ -848,4 +854,67 @@ func TestHandleTokensGet_OpensStoredDurationsInLargestExactUnitThroughDays(t *te
 	maxLife := settings.FieldByName("RefreshTokenOfflineMaxLifetime")
 	assert.Equal(t, "30", maxLife.FieldByName("Amount").String())
 	assert.Equal(t, "days", maxLife.FieldByName("Unit").String())
+}
+
+// When a refused POST redraws the tab read-only because CallerCan.Change is now false (for example
+// after another administrator turned on administrative scopes for the client), bind the stored
+// client's values so the read-only list renders fixed durations as durations rather than 0 /
+// inherited (#1204 decisions 5 and 9).
+func TestHandleTokensPost_ReadOnlyRefusalRedrawsStoredClient(t *testing.T) {
+	stored := &api.ClientResponse{
+		ID:                                      7,
+		ClientIdentifier:                        "portal",
+		TokenExpirationInSeconds:                300,
+		RefreshTokenOfflineIdleTimeoutInSeconds: 3600,
+		RefreshTokenOfflineMaxLifetimeInSeconds: 86400,
+		IncludeOpenIDConnectClaimsInAccessToken: "off",
+		IncludeOpenIDConnectClaimsInIDToken:     "on",
+		DPoPBoundAccessTokens:                   true,
+	}
+
+	cases := []struct {
+		name      string
+		form      url.Values
+		tokensErr error
+	}{
+		{
+			name: "API 403 manage-scope refusal",
+			form: validTokensForm(url.Values{
+				"tokenExpirationAmount":                   {"10"},
+				"tokenExpirationUnit":                     {"minutes"},
+				"includeOpenIDConnectClaimsInAccessToken": {"on"},
+			}),
+			tokensErr: &apiclient.APIError{
+				StatusCode: http.StatusForbidden,
+				Code:       "MANAGE_SCOPE_REQUIRED",
+				Message:    "Only a person who holds authserver:manage can change this.",
+			},
+		},
+		{
+			name: "local invalid amount refusal",
+			form: validTokensForm(url.Values{
+				"tokenExpirationAmount": {"not-a-number"},
+				"tokenExpirationUnit":   {"minutes"},
+			}),
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			apiClient := &stubClientTokensAPIClient{
+				client:    stored,
+				callerCan: &api.ClientCallerCanResponse{Change: false},
+				tokensErr: tc.tokensErr,
+			}
+			httpHelper := &stubHTTPHelper{}
+
+			rec := postTokens(t, apiClient, httpHelper, tc.form, "")
+
+			require.NoError(t, httpHelper.err)
+			assert.Empty(t, rec.Header().Get("Location"))
+			require.NotNil(t, httpHelper.bind)
+			assert.Equal(t, api.ClientCallerCanResponse{Change: false}, httpHelper.bind["callerCan"])
+			assert.Equal(t, ClientTokensFrom(stored), httpHelper.bind["settings"])
+		})
+	}
 }

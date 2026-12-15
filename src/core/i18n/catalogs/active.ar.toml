@@ -1304,6 +1304,7 @@
 "adminconsole.admin_clients.tokens.field.max_lifetime_tooltip" = "تنتهي الجلسة دون اتصال بعد مرور هذه المدة على بدئها، مهما تكرر استخدامها."
 "adminconsole.admin_clients.tokens.duration_zero" = "يستخدم الإعداد العام"
 "adminconsole.admin_clients.tokens.duration_zero_global" = "يستخدم الإعداد العام ({{.duration}})"
+"adminconsole.admin_clients.tokens.duration_zero_global_conditional" = "القيمة 0 تستخدم الإعداد العام ({{.duration}})"
 "adminconsole.admin_clients.tokens.include_oidc_in_access" = "OpenID Connect claims في الـ access token"
 "adminconsole.admin_clients.tokens.include_oidc_in_access_tooltip" = "أي claim مثل email أو profile يتيحه scope منح للـ token. بدون ذلك، يقرأ خادم الموارد هذه القيم من الـ endpoint /userinfo."
 "adminconsole.admin_clients.tokens.access_yes" = "تضمينها"

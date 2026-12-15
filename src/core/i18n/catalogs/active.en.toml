@@ -1207,6 +1207,7 @@
 "adminconsole.admin_clients.tokens.field.max_lifetime_tooltip" = "An offline session ends this long after it started, however often it's used."
 "adminconsole.admin_clients.tokens.duration_zero" = "Uses the global setting"
 "adminconsole.admin_clients.tokens.duration_zero_global" = "Uses the global setting ({{.duration}})"
+"adminconsole.admin_clients.tokens.duration_zero_global_conditional" = "0 uses the global setting ({{.duration}})"
 "adminconsole.admin_clients.tokens.include_oidc_in_access" = "OpenID Connect claims in the access token"
 "adminconsole.admin_clients.tokens.include_oidc_in_access_tooltip" = "Claims such as email or profile, from the scopes the token was granted. Without them, a resource server reads them from /userinfo."
 "adminconsole.admin_clients.tokens.access_yes" = "Include them"

@@ -41,9 +41,9 @@
 {{- $tokErr := "" }}{{- if .error }}{{- if eq .errorField "tokenExpirationAmount" }}{{- $tokErr = .error }}{{- end }}{{- end }}
 {{- $idleErr := "" }}{{- if .error }}{{- if eq .errorField "refreshTokenOfflineIdleTimeoutAmount" }}{{- $idleErr = .error }}{{- end }}{{- end }}
 {{- $maxErr := "" }}{{- if .error }}{{- if eq .errorField "refreshTokenOfflineMaxLifetimeAmount" }}{{- $maxErr = .error }}{{- end }}{{- end }}
-{{- $tokInit := "" }}{{- if and (eq $tokErr "") (gt $globalTok 0) (DurationIsZero $tokAmount $tokUnit) }}{{- $tokInit = T $.ctx "adminconsole.admin_clients.tokens.duration_zero_global" "duration" (DurationExact $.ctx $globalTok) }}{{- end }}
-{{- $idleInit := "" }}{{- if and (eq $idleErr "") (gt $globalIdle 0) (DurationIsZero $idleAmount $idleUnit) }}{{- $idleInit = T $.ctx "adminconsole.admin_clients.tokens.duration_zero_global" "duration" (DurationExact $.ctx $globalIdle) }}{{- end }}
-{{- $maxInit := "" }}{{- if and (eq $maxErr "") (gt $globalMax 0) (DurationIsZero $maxAmount $maxUnit) }}{{- $maxInit = T $.ctx "adminconsole.admin_clients.tokens.duration_zero_global" "duration" (DurationExact $.ctx $globalMax) }}{{- end }}
+{{- $tokInit := "" }}{{- if and (eq $tokErr "") (gt $globalTok 0) (DurationIsZero $tokAmount $tokUnit) }}{{- $tokInit = T $.ctx "adminconsole.admin_clients.tokens.duration_zero_global_conditional" "duration" (DurationExact $.ctx $globalTok) }}{{- end }}
+{{- $idleInit := "" }}{{- if and (eq $idleErr "") (gt $globalIdle 0) (DurationIsZero $idleAmount $idleUnit) }}{{- $idleInit = T $.ctx "adminconsole.admin_clients.tokens.duration_zero_global_conditional" "duration" (DurationExact $.ctx $globalIdle) }}{{- end }}
+{{- $maxInit := "" }}{{- if and (eq $maxErr "") (gt $globalMax 0) (DurationIsZero $maxAmount $maxUnit) }}{{- $maxInit = T $.ctx "adminconsole.admin_clients.tokens.duration_zero_global_conditional" "duration" (DurationExact $.ctx $globalMax) }}{{- end }}
 {{/* errorField names the duration amount input a refusal is about: each refusal about a field is
      drawn as a field-error directly under its controls row and named first in its
      aria-describedby, with the input marked invalid and focused (#845, #1204). A refusal naming no

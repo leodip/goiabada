@@ -1407,11 +1407,14 @@ function setUpDurationFields() {
       syncMonthNote(currentUnit);
     };
 
+    // Capture the server-rendered unit before syncing from <select>, because setting .value on
+    // <input type="hidden"> also rewrites its value attribute and therefore .defaultValue.
+    const serverUnit = hiddenUnit.defaultValue;
     // Sync initial/restored unit from the native <select> first so a browser history restore is
     // not overwritten by the server-rendered hidden fallback value.
     syncUnitFromSelect();
-    const defaultUnit = Object.prototype.hasOwnProperty.call(DURATION_UNITS, hiddenUnit.defaultValue)
-      ? hiddenUnit.defaultValue
+    const defaultUnit = Object.prototype.hasOwnProperty.call(DURATION_UNITS, serverUnit)
+      ? serverUnit
       : currentUnit;
 
     // Reveal the native unit selector in place of the fixed fallback label and hand off submission

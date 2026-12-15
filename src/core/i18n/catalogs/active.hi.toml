@@ -1250,6 +1250,7 @@
 "adminconsole.admin_clients.tokens.field.max_lifetime_tooltip" = "ऑफ़लाइन सेशन शुरू होने के इतनी देर बाद समाप्त हो जाता है, चाहे उसका उपयोग कितनी भी बार हो।"
 "adminconsole.admin_clients.tokens.duration_zero" = "ग्लोबल सेटिंग का उपयोग करता है"
 "adminconsole.admin_clients.tokens.duration_zero_global" = "ग्लोबल सेटिंग का उपयोग करता है ({{.duration}})"
+"adminconsole.admin_clients.tokens.duration_zero_global_conditional" = "0 ग्लोबल सेटिंग का उपयोग करता है ({{.duration}})"
 "adminconsole.admin_clients.tokens.include_oidc_in_access" = "access token में OpenID Connect claim"
 "adminconsole.admin_clients.tokens.include_oidc_in_access_tooltip" = "email या profile जैसे claim, उन scope से जो टोकन को दिए गए थे। इनके बिना, संसाधन सर्वर इन्हें /userinfo से पढ़ता है।"
 "adminconsole.admin_clients.tokens.access_yes" = "इन्हें शामिल करें"

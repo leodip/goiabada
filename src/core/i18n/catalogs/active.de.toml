@@ -1202,6 +1202,7 @@
 "adminconsole.admin_clients.tokens.field.max_lifetime_tooltip" = "Eine Offline-Sitzung endet nach dieser Zeit ab ihrem Start, unabhängig davon, wie oft sie verwendet wird."
 "adminconsole.admin_clients.tokens.duration_zero" = "Verwendet die globale Einstellung"
 "adminconsole.admin_clients.tokens.duration_zero_global" = "Verwendet die globale Einstellung ({{.duration}})"
+"adminconsole.admin_clients.tokens.duration_zero_global_conditional" = "0 verwendet die globale Einstellung ({{.duration}})"
 "adminconsole.admin_clients.tokens.include_oidc_in_access" = "OpenID Connect Claims im Access Token"
 "adminconsole.admin_clients.tokens.include_oidc_in_access_tooltip" = "Claims wie email oder profile aus den Scopes, die dem Token gewährt wurden. Ohne diese Claims liest ein Ressourcenserver sie von /userinfo."
 "adminconsole.admin_clients.tokens.access_yes" = "Einbeziehen"
