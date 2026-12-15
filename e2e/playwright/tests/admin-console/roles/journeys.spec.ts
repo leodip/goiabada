@@ -3,6 +3,7 @@ import {
   addGroupMember,
   addPermissionRow,
   cancelDialog,
+  clientUrl,
   confirmDialog,
   deleteRole,
   detail,
@@ -851,4 +852,120 @@ test("loss of edit permission while Role Details is open refuses save and shows 
   } finally {
     await editor.context.close();
   }
+});
+
+test("holder search results and holder tabs bound descriptions to three lines with expandable disclosure", async ({
+  page,
+  roles,
+  groups,
+  clients,
+}) => {
+  const role = await roles.create({ description: "Holder disclosure role" });
+  const shortGroup = await groups.create({ description: "One\nTwo\nThree" });
+  const longGroup = await groups.create({ description: "North\nSouth\nEast\nWest detail" });
+  const rtlClient = await clients.create({ authorizationCode: false, clientCredentials: true });
+
+  // Give rtlClient a 4-line description whose first strong character is RTL after the split.
+  await page.goto(clientUrl(rtlClient.id, "settings"));
+  await page.locator('textarea[name="description"]').fill("123!\n456!\n789!\nمرحبا بالعالم");
+  await saveAndExpectSaved(page, "Settings saved.");
+
+  // Group holder search: 4-line result expands via keyboard; 3-line result renders without disclosure.
+  await page.goto(`${env.adminUrl}/admin/roles/${role.id}/groups/add`);
+  await page.waitForLoadState();
+  await page.locator("#search").fill(longGroup.identifier);
+  await page.locator("#search").press("Enter");
+  const longGroupSearchRow = rowWithCell(page, longGroup.identifier);
+  await expect(longGroupSearchRow).toHaveCount(1);
+  await expect(longGroupSearchRow.locator(".cell-secondary")).toHaveCount(0);
+  const longSearchDetails = longGroupSearchRow.locator("details.row-description-details");
+  const longSearchSummary = longSearchDetails.locator("summary.row-description-summary");
+  const longSearchRest = longSearchDetails.locator(".row-description-rest bdi");
+  await expect(longSearchDetails).not.toHaveAttribute("open", "");
+  await expect(longSearchRest).toBeHidden();
+  await expect(longSearchSummary).toHaveAccessibleName(`Show more ${longGroup.identifier}`);
+  expect(
+    await longGroupSearchRow.locator(".row-description-preview bdi").evaluate((el) => (el as HTMLElement).innerText),
+  ).toBe("North\nSouth\nEast");
+  await longSearchSummary.focus();
+  await longSearchSummary.press("Enter");
+  await expect(longSearchDetails).toHaveAttribute("open", "");
+  await expect(longSearchSummary).toHaveAccessibleName(`Show less ${longGroup.identifier}`);
+  await expect(longSearchRest).toBeVisible();
+  expect(await longSearchRest.evaluate((el) => (el as HTMLElement).innerText)).toBe("West detail");
+  await longSearchSummary.press(" ");
+  await expect(longSearchDetails).not.toHaveAttribute("open", "");
+
+  await longGroupSearchRow.getByRole("button", { name: `Give role ${longGroup.identifier}`, exact: true }).click();
+  await expect(longGroupSearchRow.getByText("Holds role", { exact: true })).toBeVisible();
+
+  await page.locator("#search").fill(shortGroup.identifier);
+  await page.locator("#search").press("Enter");
+  const shortGroupSearchRow = rowWithCell(page, shortGroup.identifier);
+  await expect(shortGroupSearchRow).toHaveCount(1);
+  await expect(shortGroupSearchRow.locator("details")).toHaveCount(0);
+  expect(
+    await shortGroupSearchRow.locator(".row-description bdi").evaluate((el) => (el as HTMLElement).innerText),
+  ).toBe("One\nTwo\nThree");
+  await shortGroupSearchRow.getByRole("button", { name: `Give role ${shortGroup.identifier}`, exact: true }).click();
+  await expect(shortGroupSearchRow.getByText("Holds role", { exact: true })).toBeVisible();
+
+  // Client holder search: 4-line RTL-after-split result shares dir="rtl" across preview and rest.
+  await page.goto(`${env.adminUrl}/admin/roles/${role.id}/clients/add`);
+  await page.waitForLoadState();
+  await page.locator("#search").fill(rtlClient.identifier);
+  await page.locator("#search").press("Enter");
+  const rtlClientSearchRow = rowWithCell(page, rtlClient.identifier);
+  await expect(rtlClientSearchRow).toHaveCount(1);
+  const rtlSearchPreview = rtlClientSearchRow.locator(".row-description-preview bdi");
+  const rtlSearchDetails = rtlClientSearchRow.locator("details.row-description-details");
+  const rtlSearchSummary = rtlSearchDetails.locator("summary.row-description-summary");
+  const rtlSearchRest = rtlSearchDetails.locator(".row-description-rest bdi");
+  expect(await rtlSearchPreview.getAttribute("dir")).toBe("rtl");
+  await expect(rtlSearchSummary).toHaveAccessibleName(`Show more ${rtlClient.identifier}`);
+  await rtlSearchSummary.click();
+  await expect(rtlSearchRest).toBeVisible();
+  expect(await rtlSearchRest.getAttribute("dir")).toBe("rtl");
+  expect(await rtlSearchRest.evaluate((el) => (el as HTMLElement).innerText)).toBe("مرحبا بالعالم");
+
+  await rtlClientSearchRow.getByRole("button", { name: `Give role ${rtlClient.identifier}`, exact: true }).click();
+  await expect(rtlClientSearchRow.getByText("Holds role", { exact: true })).toBeVisible();
+
+  // Verify saved server-rendered rows on Groups, Clients and Everyone with this role tabs match.
+  await page.goto(roleUrl(role.id, "groups"));
+  const savedShortGroupRow = rowWithCell(page, shortGroup.identifier);
+  await expect(savedShortGroupRow.locator("details")).toHaveCount(0);
+  expect(
+    await savedShortGroupRow.locator(".row-description bdi").evaluate((el) => (el as HTMLElement).innerText),
+  ).toBe("One\nTwo\nThree");
+  const savedLongGroupRow = rowWithCell(page, longGroup.identifier);
+  await expect(savedLongGroupRow.locator("details.row-description-details")).not.toHaveAttribute("open", "");
+  await savedLongGroupRow.locator("summary.row-description-summary").click();
+  expect(
+    await savedLongGroupRow.locator(".row-description-rest bdi").evaluate((el) => (el as HTMLElement).innerText),
+  ).toBe("West detail");
+
+  await page.goto(roleUrl(role.id, "clients"));
+  const savedRtlClientRow = rowWithCell(page, rtlClient.identifier);
+  expect(await savedRtlClientRow.locator(".row-description-preview bdi").getAttribute("dir")).toBe("rtl");
+  await savedRtlClientRow.locator("summary.row-description-summary").click();
+  expect(
+    await savedRtlClientRow.locator(".row-description-rest bdi").evaluate((el) => (el as HTMLElement).innerText),
+  ).toBe("مرحبا بالعالم");
+
+  await page.goto(`${env.adminUrl}/admin/roles/${role.id}/holders`);
+  const holderGroupRow = page.locator("#usersAndGroupsTable tbody tr", { hasText: longGroup.identifier });
+  await expect(holderGroupRow).toHaveCount(1);
+  await holderGroupRow.locator("summary.row-description-summary").click();
+  expect(
+    await holderGroupRow.locator(".row-description-rest bdi").evaluate((el) => (el as HTMLElement).innerText),
+  ).toBe("West detail");
+
+  const holderClientRow = page.locator("#clientsTable tbody tr", { hasText: rtlClient.identifier });
+  await expect(holderClientRow).toHaveCount(1);
+  expect(await holderClientRow.locator(".row-description-preview bdi").getAttribute("dir")).toBe("rtl");
+  await holderClientRow.locator("summary.row-description-summary").click();
+  expect(
+    await holderClientRow.locator(".row-description-rest bdi").evaluate((el) => (el as HTMLElement).innerText),
+  ).toBe("مرحبا بالعالم");
 });

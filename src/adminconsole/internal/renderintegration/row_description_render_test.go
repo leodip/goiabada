@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminclienthandlers"
+	"github.com/leodip/goiabada/adminconsole/internal/handlers/admingrouphandlers"
+	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminresourcehandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminrolehandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/pagination"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
@@ -308,5 +310,347 @@ func TestRender_PrimaryListsAndPermissionRows_BoundDescriptionsWithDisclosure(t 
 		assertRowDescriptionShort(t, clientOut, "effectivePermissionsTable", "orders-api:read", "Line 1\nLine 2\nLine 3", true)
 		assertRowDescriptionSplit(t, clientOut, "effectivePermissionsTable", "orders-api:export", "North\nSouth\nEast", "West", "ltr", "Show more", "Show less", "orders-api:export", true)
 		assertRowDescriptionAbsent(t, clientOut, "effectivePermissionsTable", "orders-api:blank")
+	})
+}
+
+func TestRender_RelatedListsAndHolderRows_BoundDescriptionsWithDisclosure(t *testing.T) {
+	settings := &api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: true}
+	renderer := partialAccessRenderer()
+	shortDesc := "One\r\nTwo\rThree"
+	longDesc := "North\nSouth\r\nEast\rWest <ops>"
+	rtlSplitDesc := "123!\n456!\n789!\nمرحبا بالعالم"
+
+	t.Run("group client members bound descriptions with disclosure", func(t *testing.T) {
+		bind := map[string]interface{}{
+			"groupId":               int64(7),
+			"groupIdentifier":       "ops-team",
+			"callerCan":             api.GroupCallerCanResponse{Change: true},
+			"holderCanChange":       map[int64]bool{},
+			"pageResult":            admingrouphandlers.PageResult{Page: 1, PageSize: 10},
+			"paginator":             pagination.New(0, 10, 1, 5),
+			"clientMemberCount":     4,
+			"clientHolderCanChange": map[int64]bool{1: true, 2: true, 3: false, 4: true},
+			"clientsPageResult": admingrouphandlers.ClientsPageResult{
+				Page: 1, PageSize: 10, Total: 4,
+				Clients: []api.ClientResponse{
+					{ID: 1, ClientIdentifier: "short-cli", Description: shortDesc, Enabled: true},
+					{ID: 2, ClientIdentifier: "long-cli", Description: longDesc, Enabled: true},
+					{ID: 3, ClientIdentifier: "rtl-cli", Description: rtlSplitDesc, Enabled: false},
+					{ID: 4, ClientIdentifier: "empty-cli", Description: "", Enabled: true},
+				},
+			},
+			"clientsPaginator": pagination.New(4, 10, 1, 5),
+		}
+
+		for _, scope := range []string{"openid authserver:read-users authserver:read-clients", "openid authserver:manage"} {
+			out := renderPageWithScope(t, renderer, "/admin/groups/7/members", "/layouts/menu_layout.html", "/admin_groups_members.html",
+				bind, nil, scope, "en", settings)
+			assertRowDescriptionShort(t, out, "clientsTable", "short-cli", "One\nTwo\nThree", true)
+			assertRowDescriptionSplit(t, out, "clientsTable", "long-cli", "North\nSouth\nEast", "West <ops>", "ltr", "Show more", "Show less", "long-cli", true)
+			assertRowDescriptionSplit(t, out, "clientsTable", "rtl-cli", "123!\n456!\n789!", "مرحبا بالعالم", "rtl", "Show more", "Show less", "rtl-cli", true)
+			assertRowDescriptionAbsent(t, out, "clientsTable", "empty-cli")
+		}
+
+		arOut := renderPageWithScope(t, renderer, "/admin/groups/7/members", "/layouts/menu_layout.html", "/admin_groups_members.html",
+			bind, nil, "openid authserver:read-users authserver:read-clients", "ar", settings)
+		assertRowDescriptionSplit(t, arOut, "clientsTable", "rtl-cli", "123!\n456!\n789!", "مرحبا بالعالم", "rtl", "عرض المزيد", "عرض أقل", "rtl-cli", true)
+	})
+
+	t.Run("client group memberships bound descriptions in both editable and read-only views", func(t *testing.T) {
+		groups := []adminclienthandlers.ClientGroupMembership{
+			{ID: 1, GroupIdentifier: "short-grp", Description: shortDesc, CanRemove: true},
+			{ID: 2, GroupIdentifier: "long-grp", Description: longDesc, CanRemove: true},
+			{ID: 3, GroupIdentifier: "rtl-grp", Description: rtlSplitDesc, CanRemove: false},
+			{ID: 4, GroupIdentifier: "empty-grp", Description: "", CanRemove: true},
+		}
+		for _, tc := range []struct {
+			name   string
+			scope  string
+			change bool
+		}{
+			{"editable", "openid authserver:manage", true},
+			{"read-only", "openid authserver:read-clients", false},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				bind := map[string]interface{}{
+					"client": adminclienthandlers.ClientGroups{
+						ClientID:                 7,
+						ClientIdentifier:         "warehouse-sync",
+						ClientCredentialsEnabled: true,
+						Groups:                   groups,
+					},
+					"callerCan":    api.ClientCallerCanResponse{Change: tc.change},
+					"groupChoices": []render.Choice{},
+				}
+				out := renderPageWithScope(t, renderer, "/admin/clients/7/groups", "/layouts/menu_layout.html", "/admin_clients_groups.html",
+					bind, nil, tc.scope, "en", settings)
+				assertRowDescriptionShort(t, out, "groupsTable", "short-grp", "One\nTwo\nThree", true)
+				assertRowDescriptionSplit(t, out, "groupsTable", "long-grp", "North\nSouth\nEast", "West <ops>", "ltr", "Show more", "Show less", "long-grp", true)
+				assertRowDescriptionSplit(t, out, "groupsTable", "rtl-grp", "123!\n456!\n789!", "مرحبا بالعالم", "rtl", "Show more", "Show less", "rtl-grp", true)
+				assertRowDescriptionAbsent(t, out, "groupsTable", "empty-grp")
+			})
+		}
+	})
+
+	t.Run("role group and client holders bound descriptions with disclosure", func(t *testing.T) {
+		groupsBind := map[string]interface{}{
+			"roleId":          int64(4),
+			"roleIdentifier":  "editors",
+			"callerCan":       api.RoleCallerCanResponse{Change: true},
+			"holderCanChange": map[int64]bool{1: true, 2: true, 3: false, 4: true},
+			"pageResult": adminrolehandlers.GroupsPageResult{
+				Page: 1, PageSize: 10, Total: 4,
+				Groups: []api.GroupResponse{
+					{ID: 1, GroupIdentifier: "short-grp", Description: shortDesc, MemberCount: 2},
+					{ID: 2, GroupIdentifier: "long-grp", Description: longDesc, MemberCount: 1},
+					{ID: 3, GroupIdentifier: "rtl-grp", Description: rtlSplitDesc, MemberCount: 0},
+					{ID: 4, GroupIdentifier: "empty-grp", Description: "", MemberCount: 0},
+				},
+			},
+			"paginator": pagination.New(4, 10, 1, 5),
+		}
+		for _, scope := range []string{"openid authserver:read-users", "openid authserver:manage"} {
+			out := renderPageWithScope(t, renderer, "/admin/roles/4/groups", "/layouts/menu_layout.html", "/admin_roles_groups.html",
+				groupsBind, nil, scope, "en", settings)
+			assertRowDescriptionShort(t, out, "groupsTable", "short-grp", "One\nTwo\nThree", true)
+			assertRowDescriptionSplit(t, out, "groupsTable", "long-grp", "North\nSouth\nEast", "West <ops>", "ltr", "Show more", "Show less", "long-grp", true)
+			assertRowDescriptionSplit(t, out, "groupsTable", "rtl-grp", "123!\n456!\n789!", "مرحبا بالعالم", "rtl", "Show more", "Show less", "rtl-grp", true)
+			assertRowDescriptionAbsent(t, out, "groupsTable", "empty-grp")
+		}
+
+		clientsBind := map[string]interface{}{
+			"roleId":          int64(4),
+			"roleIdentifier":  "editors",
+			"callerCan":       api.RoleCallerCanResponse{Change: true},
+			"holderCanChange": map[int64]bool{1: true, 2: true, 3: false, 4: true},
+			"pageResult": adminrolehandlers.ClientsPageResult{
+				Page: 1, PageSize: 10, Total: 4,
+				Clients: []api.ClientResponse{
+					{ID: 1, ClientIdentifier: "short-cli", Description: shortDesc, Enabled: true},
+					{ID: 2, ClientIdentifier: "long-cli", Description: longDesc, Enabled: true},
+					{ID: 3, ClientIdentifier: "rtl-cli", Description: rtlSplitDesc, Enabled: false},
+					{ID: 4, ClientIdentifier: "empty-cli", Description: "", Enabled: true},
+				},
+			},
+			"paginator": pagination.New(4, 10, 1, 5),
+		}
+		for _, scope := range []string{"openid authserver:read-clients", "openid authserver:manage"} {
+			out := renderPageWithScope(t, renderer, "/admin/roles/4/clients", "/layouts/menu_layout.html", "/admin_roles_clients.html",
+				clientsBind, nil, scope, "en", settings)
+			assertRowDescriptionShort(t, out, "clientsTable", "short-cli", "One\nTwo\nThree", true)
+			assertRowDescriptionSplit(t, out, "clientsTable", "long-cli", "North\nSouth\nEast", "West <ops>", "ltr", "Show more", "Show less", "long-cli", true)
+			assertRowDescriptionSplit(t, out, "clientsTable", "rtl-cli", "123!\n456!\n789!", "مرحبا بالعالم", "rtl", "Show more", "Show less", "rtl-cli", true)
+			assertRowDescriptionAbsent(t, out, "clientsTable", "empty-cli")
+		}
+	})
+
+	t.Run("holder sections bound group and client descriptions on role holders and everyone with permission", func(t *testing.T) {
+		bTrue := true
+		bFalse := false
+		holders := &api.GetHoldersResponse{
+			UsersAndGroups: &api.HolderPartResponse{
+				Holders: []api.HolderResponse{
+					{Kind: api.HolderKindGroup, ID: 1, GroupIdentifier: "short-grp", Description: shortDesc, Routes: []api.PermissionRouteResponse{{Kind: api.PermissionRouteKindDirect}}},
+					{Kind: api.HolderKindGroup, ID: 2, GroupIdentifier: "long-grp", Description: longDesc, Routes: []api.PermissionRouteResponse{{Kind: api.PermissionRouteKindDirect}}},
+					{Kind: api.HolderKindGroup, ID: 3, GroupIdentifier: "rtl-grp", Description: rtlSplitDesc, Routes: []api.PermissionRouteResponse{{Kind: api.PermissionRouteKindDirect}}},
+					{Kind: api.HolderKindGroup, ID: 4, GroupIdentifier: "empty-grp", Description: "", Routes: []api.PermissionRouteResponse{{Kind: api.PermissionRouteKindDirect}}},
+				},
+				Total: 4, Page: 1, Size: 10,
+			},
+			Clients: &api.HolderPartResponse{
+				Holders: []api.HolderResponse{
+					{Kind: api.HolderKindClient, ID: 11, ClientIdentifier: "short-cli", Description: shortDesc, Enabled: &bTrue, IsPublic: &bFalse, ClientCredentialsEnabled: &bTrue, Routes: []api.PermissionRouteResponse{{Kind: api.PermissionRouteKindDirect}}},
+					{Kind: api.HolderKindClient, ID: 12, ClientIdentifier: "long-cli", Description: longDesc, Enabled: &bTrue, IsPublic: &bFalse, ClientCredentialsEnabled: &bTrue, Routes: []api.PermissionRouteResponse{{Kind: api.PermissionRouteKindDirect}}},
+					{Kind: api.HolderKindClient, ID: 13, ClientIdentifier: "rtl-cli", Description: rtlSplitDesc, Enabled: &bFalse, IsPublic: &bFalse, ClientCredentialsEnabled: &bTrue, Routes: []api.PermissionRouteResponse{{Kind: api.PermissionRouteKindDirect}}},
+					{Kind: api.HolderKindClient, ID: 14, ClientIdentifier: "empty-cli", Description: "", Enabled: &bTrue, IsPublic: &bFalse, ClientCredentialsEnabled: &bTrue, Routes: []api.PermissionRouteResponse{{Kind: api.PermissionRouteKindDirect}}},
+				},
+				Total: 4, Page: 1, Size: 10,
+			},
+		}
+
+		roleState := render.BuildHoldersPageState(true, true, "/admin/roles/4/holders", 1, 1, holders)
+		roleOut := renderPageWithScope(t, renderer, "/admin/roles/4/holders", "/layouts/menu_layout.html", "/admin_roles_holders.html",
+			map[string]interface{}{
+				"roleId":         int64(4),
+				"roleIdentifier": "order-manager",
+				"holdersState":   roleState,
+			}, nil, "openid authserver:admin-read", "en", settings)
+
+		permState := render.BuildHoldersPageState(true, true, "/admin/resources/2/everyone-with-permission?permission=11", 1, 1, holders)
+		permOut := renderPageWithScope(t, renderer, "/admin/resources/2/everyone-with-permission", "/layouts/menu_layout.html", "/admin_resources_everyone_with_permission.html",
+			map[string]interface{}{
+				"resourceId":                   int64(2),
+				"resourceIdentifier":           "orders-api",
+				"isSystemLevelResource":        false,
+				"permissions":                  []api.ResourcePermissionResponse{{PermissionResponse: api.PermissionResponse{ID: 11, PermissionIdentifier: "refund"}}},
+				"permissionChoices":            []render.Choice{{ID: 11, Label: "refund"}},
+				"selectedPermission":           int64(11),
+				"selectedPermissionIdentifier": "refund",
+				"holdersState":                 permState,
+			}, nil, "openid authserver:admin-read", "en", settings)
+
+		for _, out := range []string{roleOut, permOut} {
+			assertRowDescriptionShort(t, out, "usersAndGroupsTable", "short-grp", "One\nTwo\nThree", true)
+			assertRowDescriptionSplit(t, out, "usersAndGroupsTable", "long-grp", "North\nSouth\nEast", "West <ops>", "ltr", "Show more", "Show less", "long-grp", true)
+			assertRowDescriptionSplit(t, out, "usersAndGroupsTable", "rtl-grp", "123!\n456!\n789!", "مرحبا بالعالم", "rtl", "Show more", "Show less", "rtl-grp", true)
+			assertRowDescriptionAbsent(t, out, "usersAndGroupsTable", "empty-grp")
+
+			assertRowDescriptionShort(t, out, "clientsTable", "short-cli", "One\nTwo\nThree", true)
+			assertRowDescriptionSplit(t, out, "clientsTable", "long-cli", "North\nSouth\nEast", "West <ops>", "ltr", "Show more", "Show less", "long-cli", true)
+			assertRowDescriptionSplit(t, out, "clientsTable", "rtl-cli", "123!\n456!\n789!", "مرحبا بالعالم", "rtl", "Show more", "Show less", "rtl-cli", true)
+			assertRowDescriptionAbsent(t, out, "clientsTable", "empty-cli")
+		}
+
+		arOut := renderPageWithScope(t, renderer, "/admin/roles/4/holders", "/layouts/menu_layout.html", "/admin_roles_holders.html",
+			map[string]interface{}{
+				"roleId":         int64(4),
+				"roleIdentifier": "order-manager",
+				"holdersState":   roleState,
+			}, nil, "openid authserver:admin-read", "ar", settings)
+		assertRowDescriptionSplit(t, arOut, "usersAndGroupsTable", "rtl-grp", "123!\n456!\n789!", "مرحبا بالعالم", "rtl", "عرض المزيد", "عرض أقل", "rtl-grp", true)
+		assertRowDescriptionSplit(t, arOut, "clientsTable", "rtl-cli", "123!\n456!\n789!", "مرحبا بالعالم", "rtl", "عرض المزيد", "عرض أقل", "rtl-cli", true)
+	})
+
+	t.Run("resource groups and roles with permission bound descriptions with disclosure", func(t *testing.T) {
+		perms := []api.ResourcePermissionResponse{
+			{PermissionResponse: api.PermissionResponse{ID: 11, PermissionIdentifier: "read", Description: "Read orders"}},
+		}
+		groupsBind := map[string]interface{}{
+			"resourceId":                         int64(2),
+			"resourceIdentifier":                 "orders-api",
+			"isSystemLevelResource":              false,
+			"permissions":                        perms,
+			"permissionChoices":                  render.PermissionChoices(perms),
+			"selectedPermission":                 int64(11),
+			"selectedPermissionIdentifier":       "read",
+			"selectedPermissionIsAdministrative": false,
+			"holderCanChange":                    map[int64]bool{1: true, 2: true, 3: false, 4: true},
+			"pageResult": adminresourcehandlers.GroupsWithPermissionPageResult{
+				Page: 1, PageSize: 10, Total: 4,
+				Groups: []adminresourcehandlers.GroupInfo{
+					{ID: 1, GroupIdentifier: "short-grp", Description: shortDesc, HasPermission: true},
+					{ID: 2, GroupIdentifier: "long-grp", Description: longDesc, HasPermission: false},
+					{ID: 3, GroupIdentifier: "rtl-grp", Description: rtlSplitDesc, HasPermission: true},
+					{ID: 4, GroupIdentifier: "empty-grp", Description: "", HasPermission: false},
+				},
+			},
+			"paginator": pagination.New(4, 10, 1, 5),
+		}
+		groupsOut := renderPageWithScope(t, renderer, "/admin/resources/2/groups-with-permission", "/layouts/menu_layout.html", "/admin_resources_groups_with_permission.html",
+			groupsBind, nil, "openid authserver:manage", "en", settings)
+		assertRowDescriptionShort(t, groupsOut, "groupsTable", "short-grp", "One\nTwo\nThree", true)
+		assertRowDescriptionSplit(t, groupsOut, "groupsTable", "long-grp", "North\nSouth\nEast", "West <ops>", "ltr", "Show more", "Show less", "long-grp", true)
+		assertRowDescriptionSplit(t, groupsOut, "groupsTable", "rtl-grp", "123!\n456!\n789!", "مرحبا بالعالم", "rtl", "Show more", "Show less", "rtl-grp", true)
+		assertRowDescriptionAbsent(t, groupsOut, "groupsTable", "empty-grp")
+
+		rolesBind := map[string]interface{}{
+			"resourceId":                   int64(2),
+			"resourceIdentifier":           "orders-api",
+			"isSystemLevelResource":        false,
+			"permissions":                  perms,
+			"permissionChoices":            render.PermissionChoices(perms),
+			"selectedPermission":           int64(11),
+			"selectedPermissionIdentifier": "read",
+			"pageResult": adminresourcehandlers.RolesWithPermissionPageResult{
+				Page: 1, PageSize: 10, Total: 4,
+				Roles: []api.RoleResponse{
+					{ID: 1, RoleIdentifier: "short-role", Description: shortDesc},
+					{ID: 2, RoleIdentifier: "long-role", Description: longDesc},
+					{ID: 3, RoleIdentifier: "rtl-role", Description: rtlSplitDesc},
+					{ID: 4, RoleIdentifier: "empty-role", Description: ""},
+				},
+			},
+			"paginator": pagination.New(4, 10, 1, 5),
+		}
+		rolesOut := renderPageWithScope(t, renderer, "/admin/resources/2/roles-with-permission", "/layouts/menu_layout.html", "/admin_resources_roles_with_permission.html",
+			rolesBind, nil, "openid authserver:admin-read", "en", settings)
+		assertRowDescriptionShort(t, rolesOut, "rolesTable", "short-role", "One\nTwo\nThree", true)
+		assertRowDescriptionSplit(t, rolesOut, "rolesTable", "long-role", "North\nSouth\nEast", "West <ops>", "ltr", "Show more", "Show less", "long-role", true)
+		assertRowDescriptionSplit(t, rolesOut, "rolesTable", "rtl-role", "123!\n456!\n789!", "مرحبا بالعالم", "rtl", "Show more", "Show less", "rtl-role", true)
+		assertRowDescriptionAbsent(t, rolesOut, "rolesTable", "empty-role")
+	})
+
+	t.Run("user connected clients bound descriptions with disclosure and avoid duplicating self-registered name", func(t *testing.T) {
+		bind := connectedClientsBind([]render.ConnectedClientInfo{
+			{ClientID: 1, Client: "short-cli", ClientName: "Short App", ClientDescription: shortDesc, GrantScope: "openid"},
+			{ClientID: 2, Client: "long-cli", ClientName: "Long App", ClientDescription: longDesc, GrantScope: "openid"},
+			{ClientID: 3, Client: "rtl-cli", ClientName: "RTL App", ClientDescription: rtlSplitDesc, GrantScope: "openid"},
+			{ClientID: 4, Client: "dcr-cli", ClientName: longDesc, ClientNameUnverified: true, ClientDescription: longDesc, GrantScope: "openid"},
+			{ClientID: 5, Client: "empty-cli", ClientName: "empty-cli", ClientDescription: "", GrantScope: "openid"},
+		})
+		out := renderPageWithScope(t, renderer, "/admin/users/7/connected-clients", "/layouts/menu_layout.html", "/admin_users_connected_clients.html",
+			bind, nil, "openid authserver:manage", "en", settings)
+		assertRowDescriptionShort(t, out, "connectedClientsTable", "short-cli", "One\nTwo\nThree", true)
+		assertRowDescriptionSplit(t, out, "connectedClientsTable", "long-cli", "North\nSouth\nEast", "West <ops>", "ltr", "Show more", "Show less", "long-cli", true)
+		assertRowDescriptionSplit(t, out, "connectedClientsTable", "rtl-cli", "123!\n456!\n789!", "مرحبا بالعالم", "rtl", "Show more", "Show less", "rtl-cli", true)
+		assertRowDescriptionSplit(t, out, "connectedClientsTable", "dcr-cli", "North\nSouth\nEast", "West <ops>", "ltr", "Show more", "Show less", "dcr-cli", true)
+		assertRowDescriptionAbsent(t, out, "connectedClientsTable", "empty-cli")
+
+		dcrRow := findTableRowByText(t, out, "connectedClientsTable", "dcr-cli")
+		assert.Empty(t, elementsUnder(dcrRow, func(n *nethtml.Node) bool { return hasClassToken(n, "font-semibold") }),
+			"self-registered client whose name equals its description must not repeat the description as a bold name")
+	})
+
+	t.Run("legal document read-only apps table bounds descriptions while writable app selection keeps full hints", func(t *testing.T) {
+		type appChoice struct {
+			ID          int64
+			Identifier  string
+			Description string
+			Selected    bool
+		}
+		doc := legalDocumentAt(7, "terms-of-use", "must_accept", "Terms of use", 1)
+		doc.AppliesTo = "selected_apps"
+		doc.ClientIDs = []int64{1, 2, 3, 4}
+		bind := map[string]interface{}{
+			"doc":     doc,
+			"allApps": false,
+			"apps": []appChoice{
+				{ID: 1, Identifier: "short-app", Description: shortDesc, Selected: true},
+				{ID: 2, Identifier: "long-app", Description: longDesc, Selected: true},
+				{ID: 3, Identifier: "rtl-app", Description: rtlSplitDesc, Selected: true},
+				{ID: 4, Identifier: "empty-app", Description: "", Selected: true},
+			},
+			"expectedClientIds": doc.ClientIDs,
+			"noApps":            false,
+		}
+
+		readOut := renderPageWithScope(t, renderer, "/admin/legal-documents/7/apps", "/layouts/menu_layout.html", "/admin_legal_documents_apps.html",
+			bind, nil, "openid authserver:read-settings", "en", settings)
+		assertRowDescriptionShort(t, readOut, "appsList", "short-app", "One\nTwo\nThree", true)
+		assertRowDescriptionSplit(t, readOut, "appsList", "long-app", "North\nSouth\nEast", "West <ops>", "ltr", "Show more", "Show less", "long-app", true)
+		assertRowDescriptionSplit(t, readOut, "appsList", "rtl-app", "123!\n456!\n789!", "مرحبا بالعالم", "rtl", "Show more", "Show less", "rtl-app", true)
+		assertRowDescriptionAbsent(t, readOut, "appsList", "empty-app")
+
+		writeOut := renderPageWithScope(t, renderer, "/admin/legal-documents/7/apps", "/layouts/menu_layout.html", "/admin_legal_documents_apps.html",
+			bind, nil, "openid authserver:manage-legal-documents", "en", settings)
+		assert.NotContains(t, writeOut, "row-description", "writable app selection keeps full checkbox hints, not bounded row disclosures")
+		assert.NotContains(t, writeOut, "<details", "writable app selection must not place <details> inside checkbox labels")
+	})
+
+	t.Run("role permissions confirmation table keeps full client description without disclosure", func(t *testing.T) {
+		bind := map[string]interface{}{
+			"role":                         &api.RoleResponse{ID: 4, RoleIdentifier: "admins"},
+			"callerCan":                    api.RoleCallerCanResponse{Change: true},
+			"draftId":                      "draft-1",
+			"confirmLink":                  "/admin/roles/4/permissions/confirm?draft=draft-1",
+			"addedPermissions":             []adminrolehandlers.GrantedPermission{{ID: 101, Scope: "authserver:manage"}},
+			"userCount":                    0,
+			"groupCount":                   0,
+			"clientCount":                  1,
+			"reachFingerprint":             "fp-1",
+			"addsAdministrativePermission": true,
+			"newAdministratorsSentence":    "1 client will become an administrator.",
+			"newAdmins": []adminrolehandlers.NewAdminEntry{
+				{Kind: "client", Primary: "sync-cli", Description: longDesc},
+			},
+			"remainingNewAdmins": 0,
+			"newAdminsPaginator": pagination.New(1, 10, 1, 5),
+		}
+		out := renderPageWithScope(t, renderer, "/admin/roles/4/permissions/confirm", "/layouts/menu_layout.html", "/admin_roles_permissions_confirm.html",
+			bind, nil, "openid authserver:manage", "en", settings)
+		row := findTableRowByText(t, out, "newAdminsTable", "sync-cli")
+		assert.Empty(t, elementsUnder(row, func(n *nethtml.Node) bool {
+			return hasClassToken(n, "row-description") || n.Data == "details"
+		}), "permission confirmation table must keep client descriptions in full without bounded disclosure")
 	})
 }

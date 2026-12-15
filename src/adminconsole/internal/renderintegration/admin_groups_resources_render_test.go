@@ -667,7 +667,7 @@ func TestRender_AdminResourceGroupsWithPermission(t *testing.T) {
 		}, "/admin/resources/2/groups-with-permission?permission=11")
 
 		assert.Contains(t, out, `<option value="11" selected>`)
-		assert.Contains(t, out, `<bdi>&lt;b&gt;Ops&lt;/b&gt;</bdi>`)
+		assert.Contains(t, out, `<div class="row-description row-description-secondary"><bdi class="whitespace-pre-line">&lt;b&gt;Ops&lt;/b&gt;</bdi></div>`)
 		assert.NotContains(t, out, "<b>Ops</b>", "stored group description must be HTML-escaped")
 		assert.Contains(t, out, `<span class="tag tag-positive" data-row-state>Granted</span>`)
 		assert.Contains(t, out, `<span class="tag tag-positive" data-row-state hidden>Granted</span>`)
@@ -774,7 +774,7 @@ func TestRender_AdminResourceRolesWithPermission(t *testing.T) {
 
 		assert.Contains(t, out, `<option value="11" selected>`)
 		assert.Contains(t, out, `href="/admin/roles/5/details"><bdi dir="ltr">billing-editors</bdi></a>`)
-		assert.Contains(t, out, `<bdi>&lt;b&gt;Editors&lt;/b&gt;</bdi>`)
+		assert.Contains(t, out, `<div class="row-description row-description-secondary"><bdi class="whitespace-pre-line">&lt;b&gt;Editors&lt;/b&gt;</bdi></div>`)
 		assert.NotContains(t, out, "<b>Editors</b>", "stored role description must be HTML-escaped")
 		assert.Contains(t, out, `href="/admin/roles/6/details"><bdi dir="ltr">auditors</bdi></a>`)
 		assert.Contains(t, out, `/admin/resources/2/roles-with-permission?page=2&amp;permission=11`)

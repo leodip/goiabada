@@ -34,7 +34,7 @@
       <tr>
         <td class="cell-wrap">
           {{ if $canViewRole }}<a class="text-link font-mono text-sm" href="/admin/roles/{{ .ID }}/details"><bdi dir="ltr">{{ .RoleIdentifier }}</bdi></a>{{ else }}<span class="font-mono text-sm"><bdi dir="ltr">{{ .RoleIdentifier }}</bdi></span>{{ end }}
-          {{ if .Description }}<span class="cell-secondary"><bdi>{{ .Description }}</bdi></span>{{ end }}
+          {{ template "row_description" (args $.ctx .Description .RoleIdentifier "secondary") }}
         </td>
       </tr>
       {{ end }}

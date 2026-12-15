@@ -78,7 +78,7 @@ func TestRender_UserConnectedClientsTabNamesEachClient(t *testing.T) {
 	assert.Contains(t, named, `<span class="font-semibold"><bdi>Review calendar</bdi></span>`)
 	assert.Contains(t, named, `<span class="cell-secondary font-mono text-sm"><bdi dir="ltr">review-calendar</bdi></span>`,
 		"the identifier stays visible beside the name")
-	assert.Contains(t, named, `<span class="cell-secondary"><bdi>Team calendar</bdi></span>`)
+	assert.Contains(t, named, `<div class="row-description row-description-secondary"><bdi class="whitespace-pre-line">Team calendar</bdi></div>`)
 
 	unnamed := rows[1]
 	assert.Contains(t, unnamed, `<span class="font-mono text-sm"><bdi dir="ltr">portal</bdi></span>`)

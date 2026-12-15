@@ -24,9 +24,10 @@ process.stdin.on("end", function () {
 
   function element(props) {
     const map = {};
-    const el = Object.assign({ dataset: {}, value: "", hidden: false, className: "", href: "", children: [], ownText: "",
+    const el = Object.assign({ dataset: {}, attributes: {}, value: "", hidden: false, className: "", dir: "", href: "", children: [], ownText: "",
       addEventListener: function (type, fn) { (map[type] = map[type] || []).push(fn); },
       fire: function (type, event) { (map[type] || []).forEach(function (fn) { fn(event); }); },
+      setAttribute: function (k, v) { el.attributes[k] = String(v); },
       appendChild: function (child) { el.children.push(child); return child; },
       append: function () { el.children.push.apply(el.children, arguments); },
       replaceChildren: function () { el.children = Array.prototype.slice.call(arguments); } }, props);
@@ -57,7 +58,14 @@ process.stdin.on("end", function () {
   const resultsRegion = element({ hidden: true });
   const resultsRows = element({});
   const resultsNote = element({ ownText: "Type to search." });
-  const byId = { holderSearchForm: searchForm, "row-actions-status": element({}) };
+  const byId = {
+    holderSearchForm: searchForm,
+    "row-actions-status": element({}),
+    "js-i18n": { textContent: JSON.stringify({
+      "js.row_description.show_more": "Show more",
+      "js.row_description.show_less": "Show less",
+    }) },
+  };
   const bySelector = {
     "[data-results-region]": resultsRegion,
     "[data-results-rows]": resultsRows,
@@ -69,9 +77,11 @@ process.stdin.on("end", function () {
     Number: Number, String: String, URLSearchParams: URLSearchParams,
     setTimeout: function () { return 0; }, clearTimeout: function () {},
     document: {
+      documentElement: { lang: "en", dir: "ltr", dataset: { catalogLang: "en" } },
       getElementById: function (id) { return byId[id] || null; },
       querySelector: function (selector) { return bySelector[selector] || null; },
       createElement: function (tag) { return element({ tagName: tag }); },
+      createElementNS: function (_ns, tag) { return element({ tagName: tag }); },
     },
     window: { addEventListener: function () {} },
   };
@@ -85,10 +95,25 @@ process.stdin.on("end", function () {
   requests[0].callback(request.answer);
 
   const rows = resultsRows.children.map(function (row) {
-    const link = row.children[0].children[0];
+    const who = row.children[0];
+    const link = who.children[0];
+    const descBox = who.children.find(function (c) { return c.className && c.className.indexOf("row-description") >= 0; }) || null;
+    const hasCellSecondary = who.children.some(function (c) { return c.className && c.className.indexOf("cell-secondary") >= 0; });
+    const details = descBox ? descBox.children.find(function (c) { return c.tagName === "details"; }) || null : null;
+    const summary = details ? details.children[0] : null;
+    const previewBdi = descBox ? (details ? descBox.children[0].children[0] : descBox.children[0]) : null;
+    const restBdi = details ? details.children[1].children[0] : null;
     const action = row.children[1].children[0];
     return {
       href: link.href,
+      descClass: descBox ? descBox.className : "",
+      hasCellSecondary: hasCellSecondary,
+      hasDetails: Boolean(details),
+      previewText: previewBdi ? previewBdi.textContent : "",
+      previewDir: previewBdi ? (previewBdi.dir || "") : "",
+      restText: restBdi ? restBdi.textContent : "",
+      restDir: restBdi ? (restBdi.dir || "") : "",
+      summaryText: summary ? summary.textContent : "",
       actionTag: action ? action.tagName : "",
       actionClass: action ? action.className : "",
       actionUrl: action ? (action.dataset.actionUrl || "") : "",
@@ -111,11 +136,19 @@ type roleHolderSearchOut struct {
 	NoteText     string `json:"noteText"`
 	NoteHidden   bool   `json:"noteHidden"`
 	Rows         []struct {
-		Href        string `json:"href"`
-		ActionTag   string `json:"actionTag"`
-		ActionClass string `json:"actionClass"`
-		ActionURL   string `json:"actionUrl"`
-		ActionText  string `json:"actionText"`
+		Href             string `json:"href"`
+		DescClass        string `json:"descClass"`
+		HasCellSecondary bool   `json:"hasCellSecondary"`
+		HasDetails       bool   `json:"hasDetails"`
+		PreviewText      string `json:"previewText"`
+		PreviewDir       string `json:"previewDir"`
+		RestText         string `json:"restText"`
+		RestDir          string `json:"restDir"`
+		SummaryText      string `json:"summaryText"`
+		ActionTag        string `json:"actionTag"`
+		ActionClass      string `json:"actionClass"`
+		ActionURL        string `json:"actionUrl"`
+		ActionText       string `json:"actionText"`
 	} `json:"rows"`
 }
 
@@ -210,6 +243,47 @@ func TestRoleHolderSearchJS_MarksHoldersAndTruncatesAtMaxRows(t *testing.T) {
 		assert.Empty(t, got.Rows)
 		assert.False(t, got.NoteHidden)
 		assert.Equal(t, "No groups found.", got.NoteText)
+	})
+
+	t.Run("bounds search result descriptions to three lines with localized disclosure and shared direction", func(t *testing.T) {
+		got := runRoleHolderSearch(t, "ops", 10, map[string]any{
+			"Holders": []map[string]any{
+				{"Id": 11, "Identifier": "ops-short", "Description": "One\r\nTwo\rThree", "HoldsRole": false},
+				{"Id": 12, "Identifier": "ops-long", "Description": "North\nSouth\r\nEast\rWest <ops>", "HoldsRole": false},
+				{"Id": 13, "Identifier": "ops-rtl", "Description": "123!\n456!\n789!\nمرحبا", "HoldsRole": true},
+				{"Id": 14, "Identifier": "ops-empty", "Description": "", "HoldsRole": false},
+			},
+		})
+
+		require.Len(t, got.Rows, 4)
+
+		assert.Equal(t, "row-description row-description-secondary", got.Rows[0].DescClass)
+		assert.False(t, got.Rows[0].HasCellSecondary)
+		assert.False(t, got.Rows[0].HasDetails)
+		assert.Equal(t, "One\nTwo\nThree", got.Rows[0].PreviewText)
+		assert.Empty(t, got.Rows[0].PreviewDir)
+
+		assert.Equal(t, "row-description row-description-secondary", got.Rows[1].DescClass)
+		assert.False(t, got.Rows[1].HasCellSecondary)
+		assert.True(t, got.Rows[1].HasDetails)
+		assert.Equal(t, "North\nSouth\nEast", got.Rows[1].PreviewText)
+		assert.Equal(t, "ltr", got.Rows[1].PreviewDir)
+		assert.Equal(t, "West <ops>", got.Rows[1].RestText)
+		assert.Equal(t, "ltr", got.Rows[1].RestDir)
+		assert.Equal(t, "Show moreShow less ops-long", got.Rows[1].SummaryText)
+		assert.Equal(t, "Give role ops-long", got.Rows[1].ActionText)
+
+		assert.Equal(t, "row-description row-description-secondary", got.Rows[2].DescClass)
+		assert.True(t, got.Rows[2].HasDetails)
+		assert.Equal(t, "123!\n456!\n789!", got.Rows[2].PreviewText)
+		assert.Equal(t, "rtl", got.Rows[2].PreviewDir)
+		assert.Equal(t, "مرحبا", got.Rows[2].RestText)
+		assert.Equal(t, "rtl", got.Rows[2].RestDir)
+		assert.Equal(t, "Show moreShow less ops-rtl", got.Rows[2].SummaryText)
+
+		assert.Empty(t, got.Rows[3].DescClass)
+		assert.False(t, got.Rows[3].HasCellSecondary)
+		assert.False(t, got.Rows[3].HasDetails)
 	})
 }
 

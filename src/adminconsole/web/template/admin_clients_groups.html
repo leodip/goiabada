@@ -107,7 +107,7 @@
                 {{- else }}
                 <span class="font-mono text-sm"><bdi dir="ltr">{{ .GroupIdentifier }}</bdi></span>
                 {{- end }}
-                {{- if .Description }}<span class="cell-secondary"><bdi>{{ .Description }}</bdi></span>{{ end }}
+                {{ template "row_description" (args $.ctx .Description .GroupIdentifier "secondary") }}
               </td>
               <td class="cell-wrap" data-label="{{ T $.ctx "adminconsole.admin_clients.groups.col_permissions" }}">
                 {{- if .Permissions }}
@@ -183,7 +183,7 @@
               {{- else }}
               <span class="font-mono text-sm"><bdi dir="ltr">{{ .GroupIdentifier }}</bdi></span>
               {{- end }}
-              {{- if .Description }}<span class="cell-secondary"><bdi>{{ .Description }}</bdi></span>{{ end }}
+              {{ template "row_description" (args $.ctx .Description .GroupIdentifier "secondary") }}
             </td>
             <td class="cell-wrap" data-label="{{ T $.ctx "adminconsole.admin_clients.groups.col_permissions" }}">
               {{- if .Permissions }}

@@ -510,7 +510,7 @@ func TestRender_AdminResources_Abilities(t *testing.T) {
 			}, nil, "openid authserver:admin-read", "pt-BR", settings)
 		assert.Contains(t, populated, `admin-read – Read-only access to all admin API endpoints</option>`)
 		assert.Contains(t, populated, `<bdi dir="ltr">authserver-read-only-administrator</bdi>`)
-		assert.Contains(t, populated, `<bdi>Holds authserver:admin-read</bdi>`)
+		assert.Contains(t, populated, `<div class="row-description row-description-secondary"><bdi class="whitespace-pre-line">Holds authserver:admin-read</bdi></div>`)
 		assert.Contains(t, populated, `<bdi dir="ltr">custom-auditor</bdi>`)
 		assert.NotContains(t, populated, `authserver-read-only-administrator (authserver:admin-read)`)
 	})

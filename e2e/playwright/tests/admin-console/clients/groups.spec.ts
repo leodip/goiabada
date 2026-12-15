@@ -94,3 +94,92 @@ test("a person with authserver:manage-clients alone previews holdings, blocks ad
     await managerSession.context.close();
   }
 });
+
+test("staged and saved group membership rows bound descriptions to three lines with expandable disclosure", async ({
+  page,
+  clients,
+  groups,
+}) => {
+  const shortGroup = await groups.create({ description: "Alpha\nBeta\nGamma" });
+  const longGroup = await groups.create({ description: "North\nSouth\nEast\nWest extra" });
+  const rtlGroup = await groups.create({ description: "123!\n456!\n789!\nمرحبا بالعالم" });
+  const client = await clients.create({ authorizationCode: false, clientCredentials: true });
+
+  await page.goto(clientUrl(client.id, "groups"));
+  const select = page.locator("#groupsSelect");
+  const addBtn = page.locator("#addGroupBtn");
+  const table = page.locator("#groupsTable");
+
+  const stageGroup = async (groupId: number) => {
+    const previewLoaded = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === `/admin/clients/${client.id}/groups/${groupId}/holdings`,
+    );
+    await select.selectOption(String(groupId));
+    await previewLoaded;
+    await expect(addBtn).toBeEnabled();
+    await addBtn.click();
+  };
+
+  await stageGroup(shortGroup.id);
+  await stageGroup(longGroup.id);
+  await stageGroup(rtlGroup.id);
+
+  const verifyRows = async () => {
+    const shortRow = table.locator("tbody tr", { hasText: shortGroup.identifier });
+    await expect(shortRow).toHaveCount(1);
+    await expect(shortRow.locator(".cell-secondary")).toHaveCount(0);
+    await expect(shortRow.locator("details")).toHaveCount(0);
+    expect(
+      await shortRow.locator(".row-description bdi").evaluate((el) => (el as HTMLElement).innerText),
+    ).toBe("Alpha\nBeta\nGamma");
+
+    const longRow = table.locator("tbody tr", { hasText: longGroup.identifier });
+    await expect(longRow).toHaveCount(1);
+    await expect(longRow.locator(".cell-secondary")).toHaveCount(0);
+    const longPreview = longRow.locator(".row-description-preview bdi");
+    const longDetails = longRow.locator("details.row-description-details");
+    const longSummary = longDetails.locator("summary.row-description-summary");
+    const longRest = longDetails.locator(".row-description-rest bdi");
+    await expect(longDetails).not.toHaveAttribute("open", "");
+    await expect(longRest).toBeHidden();
+    await expect(longSummary).toHaveAccessibleName(`Show more ${longGroup.identifier}`);
+    expect(await longPreview.evaluate((el) => (el as HTMLElement).innerText)).toBe("North\nSouth\nEast");
+    expect(await longPreview.getAttribute("dir")).toBe("ltr");
+
+    await longSummary.focus();
+    await longSummary.press("Enter");
+    await expect(longDetails).toHaveAttribute("open", "");
+    await expect(longSummary).toHaveAccessibleName(`Show less ${longGroup.identifier}`);
+    await expect(longRest).toBeVisible();
+    expect(await longRest.evaluate((el) => (el as HTMLElement).innerText)).toBe("West extra");
+    expect(await longRest.getAttribute("dir")).toBe("ltr");
+    await longSummary.press(" ");
+    await expect(longDetails).not.toHaveAttribute("open", "");
+    await expect(longRest).toBeHidden();
+
+    const rtlRow = table.locator("tbody tr", { hasText: rtlGroup.identifier });
+    await expect(rtlRow).toHaveCount(1);
+    const rtlPreview = rtlRow.locator(".row-description-preview bdi");
+    const rtlDetails = rtlRow.locator("details.row-description-details");
+    const rtlSummary = rtlDetails.locator("summary.row-description-summary");
+    const rtlRest = rtlDetails.locator(".row-description-rest bdi");
+    expect(await rtlPreview.getAttribute("dir")).toBe("rtl");
+    expect(await rtlPreview.evaluate((el) => getComputedStyle(el).direction)).toBe("rtl");
+    await rtlSummary.click();
+    await expect(rtlRest).toBeVisible();
+    expect(await rtlRest.getAttribute("dir")).toBe("rtl");
+    expect(await rtlRest.evaluate((el) => getComputedStyle(el).direction)).toBe("rtl");
+    expect(await rtlRest.evaluate((el) => (el as HTMLElement).innerText)).toBe("مرحبا بالعالم");
+    await rtlSummary.click();
+    await expect(rtlDetails).not.toHaveAttribute("open", "");
+  };
+
+  // Verify dynamically staged rows before saving.
+  await verifyRows();
+
+  // Save and reload, then verify the server-rendered rows match.
+  await page.locator("#btnSave").click();
+  await expect(page.getByText("Groups saved.")).toBeVisible();
+  await page.reload();
+  await verifyRows();
+});

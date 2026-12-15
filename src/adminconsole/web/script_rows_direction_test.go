@@ -226,19 +226,34 @@ f.querySelector("[data-group-select]").selectedOptions = [{ value: "7", dataset:
 f.querySelector("[data-group-add]").fire("click");
 snap(f.querySelector("[data-list-rows]"));`},
 		{Name: "client-groups.js", forms: map[string]map[string]string{"clientGroupListForm": {"removeLabel": "Remove", "added": "Added", "holdingsUrl": "/admin/clients/7/groups/{groupId}/holdings", "noneShort": "None"}},
-			Answers: []map[string]any{{
-				"id": 7, "groupIdentifier": "ops-team", "description": "عمليات (v2)",
-				"permissions":         []string{"orders-api:read"},
-				"roles":               []map[string]any{{"id": 9, "roleIdentifier": "order-manager"}},
-				"canChangeMembership": true,
-			}},
+			Answers: []map[string]any{
+				{
+					"id": 7, "groupIdentifier": "ops-team", "description": "عمليات (v2)",
+					"permissions":         []string{"orders-api:read"},
+					"roles":               []map[string]any{{"id": 9, "roleIdentifier": "order-manager"}},
+					"canChangeMembership": true,
+				},
+				{
+					"id": 8, "groupIdentifier": "rtl-team", "description": "123!\r\n456!\r789!\nمرحبا",
+					"permissions":         []string{},
+					"roles":               []map[string]any{},
+					"canChangeMembership": true,
+				},
+			},
 			Steps: `const f = document.getElementById("clientGroupListForm");
 const select = f.querySelector("[data-group-select]");
+const rows = f.querySelector("[data-list-rows]");
 select.value = "7";
 select.selectedOptions = [{ value: "7", dataset: { groupIdentifier: "ops-team", description: "عمليات (v2)" } }];
 select.fire("change");
 f.querySelector("[data-group-add]").fire("click");
-snap(f.querySelector("[data-list-rows]"));`},
+snap(rows);
+rows.children[0].remove();
+select.value = "8";
+select.selectedOptions = [{ value: "8", dataset: { groupIdentifier: "rtl-team", description: "123!\r\n456!\r789!\nمرحبا" } }];
+select.fire("change");
+f.querySelector("[data-group-add]").fire("click");
+snap(rows);`},
 		{Name: "holder-roles.js", forms: map[string]map[string]string{"roleListForm": {"removeLabel": "Remove", "added": "Added"}},
 			Steps: `const f = document.getElementById("roleListForm");
 f.querySelector("[data-role-select]").selectedOptions = [{ value: "9", dataset: { roleIdentifier: "order-managers" } }];
@@ -285,9 +300,14 @@ snap(rows);`},
 	for i, want := range [][]string{
 		{`<td class="cell-mono cell-wrap"><bdi dir="ltr">https://app.example.com/callback?next=/home</bdi></td>`},
 		{`<td class="cell-mono cell-wrap"><a class="text-link"><bdi dir="ltr">site-admins</bdi></a></td>`},
-		{`<td class="cell-wrap"><a class="text-link font-mono text-sm"><bdi dir="ltr">ops-team</bdi></a><span class="cell-secondary"><bdi>عمليات (v2)</bdi></span></td>` +
-			`<td class="cell-wrap"><ul class="grid gap-1 font-mono text-[0.8125rem]"><li class="break-words"><bdi dir="ltr">orders-api:read</bdi></li></ul></td>` +
-			`<td class="cell-wrap"><ul class="grid gap-1 font-mono text-[0.8125rem]"><li class="break-words"><a class="text-link"><bdi dir="ltr">order-manager</bdi></a></li></ul></td>`},
+		{
+			`<td class="cell-wrap"><a class="text-link font-mono text-sm"><bdi dir="ltr">ops-team</bdi></a><div class="row-description row-description-secondary"><bdi class="whitespace-pre-line">عمليات (v2)</bdi></div></td>` +
+				`<td class="cell-wrap"><ul class="grid gap-1 font-mono text-[0.8125rem]"><li class="break-words"><bdi dir="ltr">orders-api:read</bdi></li></ul></td>` +
+				`<td class="cell-wrap"><ul class="grid gap-1 font-mono text-[0.8125rem]"><li class="break-words"><a class="text-link"><bdi dir="ltr">order-manager</bdi></a></li></ul></td>`,
+			`<td class="cell-wrap"><a class="text-link font-mono text-sm"><bdi dir="ltr">rtl-team</bdi></a><div class="row-description row-description-secondary"><div class="row-description-preview"><bdi class="whitespace-pre-line" dir="rtl">123!` + "\n" + `456!` + "\n" + `789!</bdi></div><details class="row-description-details"><summary class="row-description-summary"><svg><path></path></svg><span class="row-description-more">js.row_description.show_more</span><span class="row-description-less">js.row_description.show_less</span><span class="sr-only"> rtl-team</span></summary><div class="row-description-rest"><bdi class="whitespace-pre-line" dir="rtl">مرحبا</bdi></div></details></div></td>` +
+				`<td class="cell-wrap"><span class="text-ink-muted">None</span></td>` +
+				`<td class="cell-wrap"><span class="text-ink-muted">None</span></td>`,
+		},
 		{`<td class="cell-mono cell-wrap"><a class="text-link"><bdi dir="ltr">order-managers</bdi></a></td>`},
 		{`<td class="cell-mono cell-wrap"><a class="text-link"><bdi dir="ltr">orders-api</bdi></a></td>`},
 		{`<td class="cell-mono cell-wrap"><bdi dir="ltr">orders-api:read</bdi></td>`},
@@ -340,8 +360,10 @@ snap(document.querySelector("[data-results-rows]"));`}}
 	}
 }
 
-// The role holder search draws a found group's or client's identifier left to right, and isolates
-// its description, which can be in any script, in a <bdi> of its own.
+// The role holder search draws a found group's or client's identifier left to right, and renders
+// its description through the shared rowDescription helper so up to three logical lines show
+// directly and longer descriptions expand in place with the whole description's direction (#1202
+// decision 8).
 func TestRoleHolderSearchJS_TheRowsItDrawsMarkTheirValuesByDirection(t *testing.T) {
 	cases := []rowsCase{{Name: "role-holder-search.js",
 		forms: map[string]map[string]string{"holderSearchForm": {
@@ -353,6 +375,7 @@ func TestRoleHolderSearchJS_TheRowsItDrawsMarkTheirValuesByDirection(t *testing.
 		Answers: []map[string]any{{"Holders": []map[string]any{
 			{"Id": 11, "Identifier": "orders-team", "Description": "إدارة الطلبات (v2)", "HoldsRole": false},
 			{"Id": 12, "Identifier": "billing-ops", "Description": "", "HoldsRole": true},
+			{"Id": 13, "Identifier": "rtl-group", "Description": "123!\r\n456!\r789!\nمرحبا", "HoldsRole": false},
 		}}},
 		Steps: `const f = document.getElementById("holderSearchForm");
 f.querySelector("input[type=search]").value = "o";
@@ -361,14 +384,21 @@ snap(document.querySelector("[data-results-rows]"));`}}
 
 	rows := runRows(t, cases)[0][0]
 
-	require.Len(t, rows, 2)
+	require.Len(t, rows, 3)
 	assert.Equal(t,
 		`<td class="cell-wrap"><a class="text-link font-mono text-sm"><bdi dir="ltr">orders-team</bdi></a>`+
-			`<span class="cell-secondary"><bdi>إدارة الطلبات (v2)</bdi></span></td>`,
+			`<div class="row-description row-description-secondary"><bdi class="whitespace-pre-line">إدارة الطلبات (v2)</bdi></div></td>`,
 		firstCells(t, rows[0]))
 	assert.Equal(t,
 		`<td class="cell-wrap"><a class="text-link font-mono text-sm"><bdi dir="ltr">billing-ops</bdi></a></td>`,
 		firstCells(t, rows[1]))
+	assert.Equal(t,
+		`<td class="cell-wrap"><a class="text-link font-mono text-sm"><bdi dir="ltr">rtl-group</bdi></a>`+
+			`<div class="row-description row-description-secondary"><div class="row-description-preview"><bdi class="whitespace-pre-line" dir="rtl">123!`+"\n"+`456!`+"\n"+`789!</bdi></div>`+
+			`<details class="row-description-details"><summary class="row-description-summary"><svg><path></path></svg>`+
+			`<span class="row-description-more">js.row_description.show_more</span><span class="row-description-less">js.row_description.show_less</span>`+
+			`<span class="sr-only"> rtl-group</span></summary><div class="row-description-rest"><bdi class="whitespace-pre-line" dir="rtl">مرحبا</bdi></div></details></div></td>`,
+		firstCells(t, rows[2]))
 }
 
 // The three scripts that show a chosen entry's description under its field isolate it in a <bdi>,

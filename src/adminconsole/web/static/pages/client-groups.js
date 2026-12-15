@@ -235,6 +235,9 @@ function loadGroupPreview() {
   });
 }
 
+// groupRow builds a staged group membership row with DOM calls: the identifier left to right in
+// a <bdi dir="ltr">, and the description through the shared rowDescription helper so up to three
+// logical lines show directly and longer descriptions expand in place (#936, #1202 decision 8).
 function groupRow(preview) {
   const row = document.createElement("tr");
   row.dataset.id = String(preview.id);
@@ -253,10 +256,8 @@ function groupRow(preview) {
     link.appendChild(isolatedText(preview.groupIdentifier, "ltr"));
     nameCell.appendChild(link);
   }
-  if (preview.description) {
-    const desc = document.createElement("span");
-    desc.className = "cell-secondary";
-    desc.appendChild(isolatedText(preview.description));
+  const desc = rowDescription(preview.description, preview.groupIdentifier, "secondary");
+  if (desc) {
     nameCell.appendChild(desc);
   }
 

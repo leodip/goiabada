@@ -22,8 +22,9 @@ const resultsNote = document.querySelector("[data-results-note]");
 let searchRequest = 0;
 
 // The row a group or client is drawn in, built with DOM calls, so every value is shown as text
-// (#120): the identifier left to right in a <bdi dir="ltr">, and the description isolated in a
-// <bdi>, as the templates draw them (#936).
+// (#120): the identifier left to right in a <bdi dir="ltr">, and the description through the
+// shared rowDescription helper so up to three logical lines show directly and longer descriptions
+// expand in place (#936, #1202 decision 8).
 function resultRow(holder) {
   const row = document.createElement("tr");
 
@@ -34,11 +35,9 @@ function resultRow(holder) {
   link.href = searchForm.dataset.detailUrl.replace("{id}", String(Number(holder.Id)));
   link.appendChild(isolatedText(holder.Identifier, "ltr"));
   who.appendChild(link);
-  if (holder.Description) {
-    const secondary = document.createElement("span");
-    secondary.className = "cell-secondary";
-    secondary.appendChild(isolatedText(holder.Description));
-    who.appendChild(secondary);
+  const desc = rowDescription(holder.Description, holder.Identifier, "secondary");
+  if (desc) {
+    who.appendChild(desc);
   }
 
   const action = document.createElement("td");

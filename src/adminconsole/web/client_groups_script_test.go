@@ -158,6 +158,11 @@ process.stdin.on("end", function () {
   const listEmpty = make("p", ""); listEmpty.dataset.listEmpty = ""; listEmpty.hidden = true;
   const listAnnounce = make("p", ""); listAnnounce.dataset.listAnnounce = "";
   const statusEl = make("div", "clientGroupListStatus");
+  const i18nEl = make("script", "js-i18n");
+  i18nEl.textContent = JSON.stringify({
+    "js.row_description.show_more": "Show more",
+    "js.row_description.show_less": "Show less",
+  });
 
   form.append(select, addBtn, errEl, hintEl, previewBox, listRegion, listEmpty, listAnnounce);
 
@@ -171,9 +176,11 @@ process.stdin.on("end", function () {
       getElementById: function (id) {
         if (id === "clientGroupListForm") return form;
         if (id === "clientGroupListStatus") return statusEl;
+        if (id === "js-i18n") return i18nEl;
         return null;
       },
       createElement: function (tag) { return make(tag, ""); },
+      createElementNS: function (_ns, tag) { return make(tag, ""); },
     },
   };
   vm.createContext(context);
@@ -224,16 +231,18 @@ process.stdin.on("end", function () {
   addBtn.fire("click");
   const countAfterBlockedClick = listRows.querySelectorAll("tr").length;
 
-  // 3. Selecting group 12 (eligible) enables Add after preview, adds row with holdings, and resets preview.
+  // 3. Selecting group 12 (eligible, 4-line mixed endings) enables Add after preview, keeps full
+  // hint without disclosure, adds a bounded staged row with disclosure naming the group, and resets preview.
+  const longDesc = "Line 1\r\nLine 2\rLine 3\nLine 4 <ops>";
   select.value = "12";
-  select.selectedOptions = [{ value: "12", dataset: { groupIdentifier: "warehouse", description: "Warehouse" } }];
+  select.selectedOptions = [{ value: "12", dataset: { groupIdentifier: "warehouse", description: longDesc } }];
   select.fire("change");
   const req12 = ajaxQueue.shift();
   req12.finished();
   req12.callback({
     id: 12,
     groupIdentifier: "warehouse",
-    description: "Warehouse",
+    description: longDesc,
     permissions: ["orders:read"],
     roles: [{ id: 9, roleIdentifier: "packer" }],
     canChangeMembership: true,
@@ -241,7 +250,16 @@ process.stdin.on("end", function () {
   const eligiblePreviewHidden = previewBox.hidden;
   const eligibleAddDisabled = addBtn.disabled;
   const eligiblePreviewText = previewPerms.textContent + "|" + previewRoles.textContent;
+  const hintHasDetails = hintEl.querySelectorAll("details").length > 0;
   addBtn.fire("click");
+  const addedRow = listRows.querySelectorAll("tr")[2];
+  const addedNameCell = addedRow.children[0];
+  const addedRowDesc = addedNameCell.children.find(function (c) { return c.className.indexOf("row-description") >= 0; });
+  const addedHasCellSecondary = addedNameCell.children.some(function (c) { return c.className.indexOf("cell-secondary") >= 0; });
+  const addedDetails = addedRowDesc ? addedRowDesc.querySelectorAll("details")[0] : null;
+  const addedSummary = addedDetails ? addedDetails.querySelectorAll("summary")[0] : null;
+  const addedPreviewBdi = addedRowDesc ? addedRowDesc.children[0].querySelectorAll("bdi")[0] : null;
+  const addedRestBdi = addedDetails ? addedDetails.children[1].querySelectorAll("bdi")[0] : null;
   const idsAfterAdd = listRows.querySelectorAll("tr").map(function (r) { return Number(r.dataset.id); });
   const previewHiddenAfterAdd = previewBox.hidden;
 
@@ -265,6 +283,12 @@ process.stdin.on("end", function () {
     eligiblePreviewHidden,
     eligibleAddDisabled,
     eligiblePreviewText,
+    hintHasDetails,
+    addedRowDescClass: addedRowDesc ? addedRowDesc.className : "",
+    addedHasCellSecondary,
+    addedPreviewText: addedPreviewBdi ? addedPreviewBdi.textContent : "",
+    addedRestText: addedRestBdi ? addedRestBdi.textContent : "",
+    addedSummaryText: addedSummary ? addedSummary.textContent : "",
     idsAfterAdd,
     previewHiddenAfterAdd,
     savedPayload: savedPayloads[0],
@@ -307,6 +331,12 @@ func TestClientGroupsJS_PreviewBeforeAddGuardsBlockedGroupsAndSendsExpectedSet(t
 		EligiblePreviewHidden  bool   `json:"eligiblePreviewHidden"`
 		EligibleAddDisabled    bool   `json:"eligibleAddDisabled"`
 		EligiblePreviewText    string `json:"eligiblePreviewText"`
+		HintHasDetails         bool   `json:"hintHasDetails"`
+		AddedRowDescClass      string `json:"addedRowDescClass"`
+		AddedHasCellSecondary  bool   `json:"addedHasCellSecondary"`
+		AddedPreviewText       string `json:"addedPreviewText"`
+		AddedRestText          string `json:"addedRestText"`
+		AddedSummaryText       string `json:"addedSummaryText"`
 		IdsAfterAdd            []int  `json:"idsAfterAdd"`
 		PreviewHiddenAfterAdd  bool   `json:"previewHiddenAfterAdd"`
 		SavedPayload           struct {
@@ -331,6 +361,12 @@ func TestClientGroupsJS_PreviewBeforeAddGuardsBlockedGroupsAndSendsExpectedSet(t
 	assert.False(t, got.EligiblePreviewHidden, "preview box must remain visible after finished() + callback() on an eligible group")
 	assert.False(t, got.EligibleAddDisabled, "eligible group must enable Add after preview loads")
 	assert.Equal(t, "orders:read|packer", got.EligiblePreviewText)
+	assert.False(t, got.HintHasDetails, "live group hint must stay full without bounded row disclosure")
+	assert.Equal(t, "row-description row-description-secondary", got.AddedRowDescClass)
+	assert.False(t, got.AddedHasCellSecondary, "staged group row must not wrap description in .cell-secondary")
+	assert.Equal(t, "Line 1\nLine 2\nLine 3", got.AddedPreviewText)
+	assert.Equal(t, "Line 4 <ops>", got.AddedRestText)
+	assert.Equal(t, "Show moreShow less warehouse", got.AddedSummaryText)
 	assert.Equal(t, []int{2, 5, 12}, got.IdsAfterAdd)
 	assert.True(t, got.PreviewHiddenAfterAdd)
 	assert.Equal(t, []int{2, 12}, got.SavedPayload.GroupIDs, "save keeps protected row 2 and added row 12 after removing row 5")

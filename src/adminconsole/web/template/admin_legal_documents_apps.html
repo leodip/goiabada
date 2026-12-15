@@ -127,7 +127,7 @@
             <tr>
               <td class="cell-wrap">
                 <span class="font-mono text-sm"><bdi dir="ltr">{{ .Identifier }}</bdi></span>
-                {{ if .Description }}<span class="cell-secondary"><bdi>{{ .Description }}</bdi></span>{{ end }}
+                {{ template "row_description" (args $.ctx .Description .Identifier "secondary") }}
               </td>
             </tr>
             {{ end }}{{ end }}
