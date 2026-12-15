@@ -93,7 +93,18 @@ test("ordinary user opts in without scripts, restarts persistent profile, skips 
       await submitPassword(tab, user.email, user.password);
       await expect(tab).toHaveURL(/\/auth\/otp/);
 
+      const originalSize = tab.viewportSize();
+      await tab.setViewportSize({ width: 320, height: 640 });
       await expectOptInControlAndToggleByKeyboard(tab);
+      for (const id of ["rememberBrowser", "rememberBrowserLabel", "rememberBrowserHint"]) {
+        const control = tab.locator("#" + id);
+        await expect(control).toBeVisible();
+        const box = await control.boundingBox();
+        expect(box!.x, id).toBeGreaterThanOrEqual(0);
+        expect(box!.x + box!.width, id).toBeLessThanOrEqual(320);
+      }
+      expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+      if (originalSize) await tab.setViewportSize(originalSize);
       await tab.locator('input[name="otp"]').fill(await freshTotp(secret));
       await tab.getByRole("button", { name: "Verify" }).click();
 

@@ -713,6 +713,46 @@ func TestHandleRememberBrowserConfirmPost_SecurityLifecycleAndDrift(t *testing.T
 				},
 			},
 			{
+				name: "altered current switch rejected",
+				sub:  "sub-1",
+				mutateForm: func(id string) url.Values {
+					return url.Values{
+						"draft": {id}, "expectedCurrentEnabled": {"false"},
+						"expectedCurrentLifetimeDays": {"30"}, "proposedEnabled": {"false"}, "proposedLifetimeDays": {"30"},
+					}
+				},
+			},
+			{
+				name: "altered proposed switch rejected",
+				sub:  "sub-1",
+				mutateForm: func(id string) url.Values {
+					return url.Values{
+						"draft": {id}, "expectedCurrentEnabled": {"true"},
+						"expectedCurrentLifetimeDays": {"30"}, "proposedEnabled": {"true"}, "proposedLifetimeDays": {"30"},
+					}
+				},
+			},
+			{
+				name: "missing proposed switch rejected",
+				sub:  "sub-1",
+				mutateForm: func(id string) url.Values {
+					return url.Values{
+						"draft": {id}, "expectedCurrentEnabled": {"true"},
+						"expectedCurrentLifetimeDays": {"30"}, "proposedLifetimeDays": {"30"},
+					}
+				},
+			},
+			{
+				name: "invalid proposed switch rejected",
+				sub:  "sub-1",
+				mutateForm: func(id string) url.Values {
+					return url.Values{
+						"draft": {id}, "expectedCurrentEnabled": {"true"},
+						"expectedCurrentLifetimeDays": {"30"}, "proposedEnabled": {"invalid"}, "proposedLifetimeDays": {"30"},
+					}
+				},
+			},
+			{
 				name: "altered proposed lifetime rejected",
 				sub:  "sub-1",
 				mutateForm: func(id string) url.Values {
