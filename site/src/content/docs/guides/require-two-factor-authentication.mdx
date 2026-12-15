@@ -126,12 +126,7 @@ Open **Admin**, **Settings**, **Remembered browsers** (`/admin/settings/remember
 - **Remembered-browser lifetime, in days** takes 1 to 90 whole 24-hour days, measured from when the browser was remembered, and is validated even while the switch is off.
 - **Per-client participation** is chosen separately on **New client** and each client's **Settings** tab: see [Clients](/concepts/clients/#remembered-browsers).
 
-Turning off **Allow remembering a browser** or shortening the lifetime while enabled has permanent effects, so the admin console shows a server-rendered confirmation page (usable without JavaScript) before writing:
-
-- **Disabling** permanently forgets every remembered browser stored in the deployment.
-- **Shortening the lifetime while enabled** permanently caps each existing entry at the earlier of its current expiry and its creation time plus the new number of 24-hour days, which can expire entries immediately.
-- Neither changes any client's saved participation preference, ends active sessions or revokes grants.
-- Re-enabling or increasing the lifetime later never restores deleted entries or extends earlier deadlines.
+The console asks you to confirm before you turn this off or shorten the lifetime while it's on. Turning it off permanently forgets every browser. A shorter lifetime applies from the time each browser was remembered, so some entries can expire immediately. Increasing the lifetime later won't extend them. Neither change ends sessions, revokes grants or changes client preferences.
 
 ### How user opt-in and skipping work
 

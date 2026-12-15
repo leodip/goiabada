@@ -69,7 +69,7 @@ A session can be used only while all of these hold:
 
 Each bound includes its last second: a session idle for exactly its idle timeout still counts, and so does a sign-in exactly `max_age` seconds ago, as [OpenID Connect Core 1.0 section 3.1.2.1](https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest) describes. Neither idle timeout can be longer than its maximum lifetime, and neither kept-signed-in lifetime can be shorter than its regular counterpart.
 
-Changes apply the next time Goiabada checks a session. Switching away from **Let each user choose** applies the regular lifetimes to everyone. Switch back, and untouched sessions whose users chose **Yes** to stay signed in use the longer lifetimes again; any password sign-in recorded while another mode is active discards that choice.
+Changes apply the next time Goiabada checks a session. See [Closing the browser](#closing-the-browser) for what happens when you switch modes.
 
 The auth server updates the cookie and browser session deadlines when it next saves them, and a normal refresh token's deadline when your app refreshes it. Longer settings can't bring back an expired cookie, browser session or refresh token.
 
@@ -153,7 +153,7 @@ How the choice travels with a session:
 
 - **A single sign-on keeps it.** A sign-in without a fresh password asks nothing, even when it steps up to a one-time code.
 - **Each password entry replaces it.** Under **Let each user choose**, non-administrators are asked again whenever they enter a password (including after self-registration or password recovery in the same browser), before legal acceptance and consent. Choosing **No** on a kept session that's already past the regular lifetimes starts a new session instead of reusing it, and choosing **Yes** never revives a regular session that has already expired.
-- **The mode when a password sign-in is recorded decides whether an answer is kept.** Under **Always** or **Never**, recording a password sign-in discards any previous **Yes** (including one submitted after the mode changed). **Always** still gives non-administrators a persistent cookie while it stays in effect. If you switch back to **Let each user choose**, untouched sessions keep their recorded **Yes**, while a session with no retained **Yes** stays on the regular lifetimes and gets a session cookie on its next write.
+- **Switching to Always or Never applies the regular lifetimes to everyone.** A password sign-in in either mode discards any previous answer. If you switch back to **Let each user choose**, sessions that kept a **Yes** use the longer lifetimes again. Other sessions keep the regular lifetimes and get a session cookie the next time Goiabada saves them.
 
 While a browser isn't signed in yet, the cookie of its sign-in in progress lasts 30 minutes whatever the setting, so restarting the browser partway through loses nothing. Some browsers restore what was open, cookies included, after a crash or an update, or when they're set to continue where you left off, and that brings back a cookie meant to end with the browser.
 

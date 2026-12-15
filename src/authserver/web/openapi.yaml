@@ -209,12 +209,10 @@ paths:
         that cannot be sent still answers 201 with the user, and setupEmailSent says whether it
         went out.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: createUser
@@ -289,12 +287,10 @@ paths:
         Delete a user by ID. The user is emailed that an administrator deleted their account, when
         SMTP is configured and their address is verified.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: deleteUser
@@ -327,12 +323,10 @@ paths:
       description: |
         Update user profile information
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: updateUserProfile
@@ -372,12 +366,10 @@ paths:
         also clears any outstanding password reset code, so a reset link mailed
         to the previous address stops working.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: updateUserEmail
@@ -429,12 +421,10 @@ paths:
         The code is 8 characters, four uppercase letters then four digits, and expires 5
         minutes after it is generated, at `verificationCodeExpiresAt`.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: generateUserEmailVerificationCode
@@ -474,12 +464,10 @@ paths:
       description: |
         Update user phone number
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: updateUserPhone
@@ -516,12 +504,10 @@ paths:
       description: |
         Update user address information
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: updateUserAddress
@@ -558,12 +544,10 @@ paths:
       description: |
         Set a new password for the user
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:support-users`.
@@ -601,12 +585,10 @@ paths:
       description: |
         Enable or disable a user account
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:support-users`.
@@ -649,12 +631,10 @@ paths:
         read; when another request removed it first, the answer is 400 OTP_NOT_ENABLED, and when it
         was replaced, 409 CONCURRENT_UPDATE with nothing removed.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:support-users`.
@@ -734,12 +714,10 @@ paths:
         image, from 10x10 to 512x512 pixels, of at most `GOIABADA_PROFILE_PICTURE_MAX_SIZE_BYTES`
         bytes, 3 MiB by default. An animated image is refused.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: uploadUserProfilePicture
@@ -781,12 +759,10 @@ paths:
       description: |
         Remove the user's profile picture
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: deleteUserProfilePicture
@@ -845,12 +821,10 @@ paths:
       description: |
         Replace all groups for a user
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
@@ -929,12 +903,10 @@ paths:
       description: |
         Replace all permissions for a user
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
@@ -1054,12 +1026,10 @@ paths:
       description: |
         Create a new custom attribute for a user
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: createUserAttribute
@@ -1128,12 +1098,10 @@ paths:
       description: |
         Update a user attribute
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: updateUserAttribute
@@ -1174,12 +1142,10 @@ paths:
       description: |
         Delete a user attribute
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: deleteUserAttribute
@@ -1252,16 +1218,13 @@ paths:
       tags: [User Sessions]
       summary: List user remembered browsers
       description: |
-        Get the user's currently active remembered browsers, ordered by creation time descending
-        and then internal entry order descending. Entries that are expired, capped past the
-        current deployment lifetime, or invalidated by a disabled policy, disabled account, missing
-        or locked-out authenticator, or credential change are left out. Individual client settings
-        do not hide entries here.
+        List the user's active remembered browsers, newest first. The list excludes
+        expired entries, including those past the current lifetime limit, and entries invalidated
+        by a disabled policy or account, a missing or locked-out authenticator, or a credential
+        change. Individual client settings don't affect the list.
 
-        Each item carries only its opaque `managementId`, approximate browser and OS labels,
-        `createdAt`, nullable `lastUsedAt` (`null` when never used), and effective `expiresAt` in
-        UTC RFC 3339 format. No secret, digest, raw user agent, internal numeric key, or session
-        link is returned.
+        Use `managementId` to forget a browser. Browser and operating system labels are approximate.
+        Times are in UTC (RFC 3339). `lastUsedAt` is null until the first use.
 
         Requires a token with `authserver:admin-read`, `authserver:manage-users`,
         `authserver:manage`, `authserver:read-users`, or `authserver:support-users`.
@@ -1301,12 +1264,10 @@ paths:
         another user. Only a token with `authserver:manage` can forget remembered browsers for an
         administrator account, including the caller's own account.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:support-users`.
@@ -1351,12 +1312,10 @@ paths:
         a token with `authserver:manage` can forget remembered browsers for an administrator
         account, including the caller's own account.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:support-users`.
@@ -1431,12 +1390,10 @@ paths:
         maximum lifetime is already gone: it is answered with 404, as an id naming no session is,
         and nothing is revoked.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:support-users`.
@@ -1513,12 +1470,10 @@ paths:
         administrator. Answers 404 when the consent does not exist, or another request deleted it
         first and left nothing to end.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: deleteUserConsent
@@ -1619,12 +1574,10 @@ paths:
         Answers 404 when the user or the client does not exist, or when the user held nothing with
         the client to end; such a call changes nothing and tells nobody.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: deleteUserConnectedClient
@@ -1727,12 +1680,10 @@ paths:
         The document holds the user's audit events, so the route needs a token that reads both
         users and the audit log.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:admin-read`, `authserver:manage`, both
         `authserver:manage-users` and `authserver:manage-settings`, both `authserver:manage-users`
@@ -1814,12 +1765,10 @@ paths:
       description: |
         Create a new group
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: createGroup
@@ -1940,12 +1889,10 @@ paths:
         expectations match and another group already uses the desired `groupIdentifier`,
         `error_code` is `handler.group.identifier_in_use`.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: updateGroup
@@ -2002,12 +1949,10 @@ paths:
         requires `authserver:manage-clients` (or `authserver:manage`), otherwise `403
         INSUFFICIENT_SCOPE`.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: deleteGroup
@@ -2106,12 +2051,10 @@ paths:
       description: |
         Add a user to a group
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
@@ -2149,12 +2092,10 @@ paths:
       description: |
         Remove a user from a group
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
@@ -2231,12 +2172,10 @@ paths:
         adding any client to a group holding an administrative permission (directly or through a
         role), requires `authserver:manage` (`403 MANAGE_SCOPE_REQUIRED`).
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: addGroupClientMember
@@ -2275,12 +2214,10 @@ paths:
         a group holding an administrative permission (directly or through a role), requires
         `authserver:manage` (`403 MANAGE_SCOPE_REQUIRED`).
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: removeGroupClientMember
@@ -2352,12 +2289,10 @@ paths:
         defaults is refused with `400` (`handler.group.new_user_default_administrative_permission`)
         even for `authserver:manage`; create a new group for administrative access instead.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
@@ -2441,12 +2376,10 @@ paths:
       description: |
         Create a new custom attribute for a group
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: createGroupAttribute
@@ -2515,12 +2448,10 @@ paths:
       description: |
         Update a group attribute
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: updateGroupAttribute
@@ -2561,12 +2492,10 @@ paths:
       description: |
         Delete a group attribute
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users` or `authserver:manage`.
       operationId: deleteGroupAttribute
@@ -2630,12 +2559,10 @@ paths:
       description: |
         Create a new resource
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-resources`.
@@ -2716,12 +2643,10 @@ paths:
         client already uses a new `resourceIdentifier`, `error_code` is
         `handler.resource.identifier_in_use` or `handler.resource.identifier_names_client`.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-resources`.
@@ -2772,12 +2697,10 @@ paths:
       description: |
         Delete a resource
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-resources`.
@@ -2865,12 +2788,10 @@ paths:
         because the admin console shows that description to an operator choosing a permission
         to grant: another scope is refused with 403 MANAGE_SCOPE_REQUIRED.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-resources`.
@@ -3117,12 +3038,10 @@ paths:
         IDs are collapsed. Only `authserver:manage` may create a role containing an administrative
         permission.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage`, both `authserver:manage-users` and
         `authserver:manage-clients`, or `authserver:manage-roles`.
@@ -3226,12 +3145,10 @@ paths:
         When all checked expectations match and another role already uses the desired
         `roleIdentifier`, `error_code` is `handler.role.identifier_in_use`.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage`, both `authserver:manage-users` and
         `authserver:manage-clients`, or `authserver:manage-roles`.
@@ -3296,12 +3213,10 @@ paths:
         counts last read. If any count differs, the response is
         `409 ROLE_HOLDERS_CHANGED` with the current counts and nothing is deleted.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage`, both `authserver:manage-users` and
         `authserver:manage-clients`, or `authserver:manage-roles`.
@@ -3402,12 +3317,10 @@ paths:
         (`expectedUserCount`, `expectedGroupCount`, `expectedClientCount`), and—when adding an
         administrative permission—`expectedReachFingerprint` from `GET /api/v1/admin/roles/{id}/reach`.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage`, both `authserver:manage-users` and
         `authserver:manage-clients`, or `authserver:manage-roles`.
@@ -3572,12 +3485,10 @@ paths:
         Send `expectedRoleIds` as last read (`[]` when none). If the stored set differs,
         the response is `409 CONCURRENT_UPDATE` and nothing is saved.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
@@ -3662,12 +3573,10 @@ paths:
         Send `expectedRoleIds` as last read (`[]` when none). If the stored set differs,
         the response is `409 CONCURRENT_UPDATE` and nothing is saved.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
@@ -3749,12 +3658,10 @@ paths:
         group holding an administrative permission (directly or through a role), requires
         `authserver:manage` (`403 MANAGE_SCOPE_REQUIRED`).
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientGroups
@@ -3840,12 +3747,10 @@ paths:
         Send `expectedRoleIds` as last read (`[]` when none). If the stored set differs,
         the response is `409 CONCURRENT_UPDATE` and nothing is saved.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientRoles
@@ -3922,12 +3827,10 @@ paths:
         an administrative permission, or give any role to an administrator user. Returns `400` if
         the user already holds the role directly.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
@@ -3967,12 +3870,10 @@ paths:
         containing an administrative permission, or take any role from an administrator user.
         Returns `400` if the user does not hold the role directly.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
@@ -4051,12 +3952,10 @@ paths:
         a new group for administrative access instead. Returns `400` if the group already holds the
         role.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
@@ -4098,12 +3997,10 @@ paths:
         role also requires `authserver:manage-clients` (or `authserver:manage`), otherwise `403
         INSUFFICIENT_SCOPE`. Returns `400` if the group does not hold the role.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-users`, `authserver:manage`, or
         `authserver:grant-permissions`.
@@ -4183,12 +4080,10 @@ paths:
         the client is public, and an administrative role stored on such a client still makes it an
         administrator.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: addRoleClient
@@ -4230,12 +4125,10 @@ paths:
         A client's roles count toward its own tokens only while its client credentials flow is on
         and the client is confidential.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: removeRoleClient
@@ -4307,12 +4200,10 @@ paths:
         letters, digits and hyphens, starting and ending with a letter or a digit, at most 64
         characters, and unique among documents.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-legal-documents`.
@@ -4411,12 +4302,10 @@ paths:
       description: |
         Delete a legal document that was never published. Retire a published one instead.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-legal-documents`.
@@ -4449,12 +4338,10 @@ paths:
         Replace the document's draft, or start one, with as many saves as you like before
         publishing.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-legal-documents`.
@@ -4494,12 +4381,10 @@ paths:
         The draft is cleared, and a published version is never changed. Each version of a
         document users must accept is asked of them again.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-legal-documents`.
@@ -4541,12 +4426,10 @@ paths:
         Retire a published document: it applies to no one from then on, and its versions are
         kept. A document that was never published is deleted instead.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-legal-documents`.
@@ -4578,12 +4461,10 @@ paths:
       description: |
         Restore a retired document as it was, with its current version.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-legal-documents`.
@@ -4623,12 +4504,10 @@ paths:
         itself. The admin console's own client can't be listed, since users are never asked to
         accept a document when they sign in to it.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-legal-documents`.
@@ -4754,12 +4633,10 @@ paths:
         `authserver:manage`: a token without `authserver:manage` is refused with 403
         `MANAGE_SCOPE_REQUIRED`. It can still create a brand without them.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-branding`.
@@ -4869,12 +4746,10 @@ paths:
         `footerLinks`, `supportEmail`, `supportUrl`, `supportPhone` and `customCss` back as read;
         leaving them out is refused once the brand has any.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-branding`.
@@ -4917,12 +4792,10 @@ paths:
         Delete a brand. The clients given the brand move to the default brand, which they then
         follow. The default brand cannot be deleted: make another brand the default first.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-branding`.
@@ -4962,12 +4835,10 @@ paths:
         pages that belong to no client, are then drawn in it. A brand that already is the default
         is answered unchanged.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-branding`.
@@ -5033,12 +4904,10 @@ paths:
         PNG or JPEG image, each side from 10 to 512 pixels, of at most 1 MiB (1048576 bytes).
         An animated image, a WebP, a GIF and an SVG are refused.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-branding`.
@@ -5090,12 +4959,10 @@ paths:
         image from 48x48 to 512x512 pixels, of at most 1 MiB (1048576 bytes). An animated image
         is refused.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-branding`.
@@ -5147,12 +5014,10 @@ paths:
         JPEG or WebP image, each side from 10 to 3840 pixels, of at most 2 MiB (2097152 bytes).
         An animated image, a GIF and an SVG are refused.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-branding`.
@@ -5203,12 +5068,10 @@ paths:
         Send it as `multipart/form-data` in the field `file`. A regular or bold font: a WOFF2
         file, told by its signature, of at most 2 MiB (2097152 bytes).
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-branding`.
@@ -5374,12 +5237,10 @@ paths:
         MANAGE_SCOPE_REQUIRED. A save that leaves an edit stored is audited as
         `updated_email_template`, and one that removes an edit as `reset_email_template`.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: saveEmailTemplate
@@ -5417,12 +5278,10 @@ paths:
         was no edit. A reset needs `authserver:manage`, as a save does. One that removes an edit
         is audited as `reset_email_template`.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: resetEmailTemplate
@@ -5514,12 +5373,10 @@ paths:
         full error of a failed send goes to the auth server's log, at Warn, as "unable to send
         the email template test".
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: sendEmailTemplateTest
@@ -5586,12 +5443,10 @@ paths:
         (`urn:goiabada:level2_optional`) authorization-code sign-ins over HTTPS while the client is
         enabled and the deployment's remembered-browser switch is on.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: createClient
@@ -5692,12 +5547,10 @@ paths:
         recorded as the `revoked_client_grants` audit event with the reason
         `client_identifier_changed`.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientSettings
@@ -5790,12 +5643,10 @@ paths:
         cannot be deleted: the request is refused with 400 and error_code
         handler.client.system_level_delete_not_allowed.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: deleteClient
@@ -5841,12 +5692,10 @@ paths:
         record naming the client and the caller. A read of a client holding none
         leaves no record.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: getClientSecret
@@ -5901,12 +5750,10 @@ paths:
         still make such a client public, which empties its introspection resources, and it sets
         the secret of a client listed only for other resources.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientAuthentication
@@ -5964,12 +5811,10 @@ paths:
         `defaultAcrLevel`. Two overlapping saves to the same flow field leave the last write
         committed.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientOAuth2Flows
@@ -6026,12 +5871,10 @@ paths:
         `expectedRedirectURIs`. Any other entry is trimmed. The client needs the authorization code flow or the
         implicit flow. On an administrator client, only `authserver:manage` may save it.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientRedirectURIs
@@ -6088,12 +5931,10 @@ paths:
         flow or the implicit flow. On an administrator client, only `authserver:manage` may save
         it.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientPostLogoutRedirectURIs
@@ -6160,12 +6001,10 @@ paths:
         change `backchannelLogoutSessionRequired` alone. On an administrator client, only
         `authserver:manage` may save at all.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientBackchannelLogout
@@ -6202,12 +6041,10 @@ paths:
       description: |
         Replace web origins for a client
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientWebOrigins
@@ -6276,12 +6113,10 @@ paths:
         URIs, sign-out redirect URIs, and web origins are read separately and may reflect later
         changes. Two overlapping saves to the same token field leave the last write committed.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientTokens
@@ -6356,12 +6191,10 @@ paths:
         tokens carrying these permissions only when the client is confidential and its client
         credentials flow is on.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientPermissions
@@ -6495,12 +6328,10 @@ paths:
 
         A public client can't introspect, so it lists none. Making a client public empties its list.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientIntrospectionResources
@@ -6603,12 +6434,10 @@ paths:
         as it now is, with `administrativeScopesAllowed` holding the new value. No other
         operation sets or clears that field.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientAdministrativeScopes
@@ -6655,12 +6484,10 @@ paths:
         answer is the client as it now is. No other operation sets or clears
         `dpopBoundAccessTokens`.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientDPoP
@@ -6706,12 +6533,10 @@ paths:
         On an administrator client, only `authserver:manage` may save it. The answer is the
         client as it now is.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: updateClientBrand
@@ -6835,12 +6660,10 @@ paths:
         bytes, 3 MiB by default. An animated image is refused.
         The limit is the one profile pictures have.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: uploadClientLogo
@@ -6882,12 +6705,10 @@ paths:
       description: |
         Remove the client logo
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-clients` or `authserver:manage`.
       operationId: deleteClientLogo
@@ -7227,12 +7048,10 @@ paths:
       description: |
         Update general system settings.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: updateSettingsGeneral
@@ -7305,12 +7124,10 @@ paths:
         administrative permission directly or through any of its roles answers `400` with
         `handler.new_user_defaults.group_administrative`, even for `authserver:manage`.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage`, both `authserver:manage-settings` and
         `authserver:manage-users`, or both `authserver:manage-settings` and
@@ -7446,12 +7263,10 @@ paths:
         something answers there: it does not speak SMTP, negotiate TLS or authenticate, which is what
         the send-test operation is for. A connection that fails is a 400; see that response.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: updateSettingsEmail
@@ -7528,12 +7343,10 @@ paths:
         After that, each step of the SMTP conversation fails if the SMTP server sends or takes
         nothing for 20 seconds, and the whole send ends 40 seconds after it started connecting.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: sendTestEmail
@@ -7662,12 +7475,10 @@ paths:
         can't be reached. Turning the challenge off and removing the secret key never call
         Cloudflare.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: updateSettingsTurnstile
@@ -7733,12 +7544,10 @@ paths:
         value end at that user's next sign-in, their expired sessions first and then the least
         recently used.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: updateSettingsSessions
@@ -7807,12 +7616,10 @@ paths:
         ends active sessions, or revokes grants. Re-enabling or increasing `lifetimeDays` never
         restores deleted entries or extends earlier deadlines.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: updateSettingsRememberBrowser
@@ -7869,12 +7676,10 @@ paths:
       description: |
         Update default token expiration settings
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: updateSettingsTokens
@@ -7938,12 +7743,10 @@ paths:
         in the `audit_logs` table, which `getAuditLogs` reads. A background worker deletes entries
         older than `auditLogRetentionDays`.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings` or `authserver:manage`.
       operationId: updateSettingsAuditLogs
@@ -8002,12 +7805,10 @@ paths:
       description: |
         Generate a new signing key. Old key remains for validation.
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-keys`.
@@ -8060,12 +7861,10 @@ paths:
       description: |
         Delete a signing key
 
-        A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
-        401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
-        `acr_values="urn:goiabada:level2_optional"` and `max_age="300"`. Obtain a new
-        authorization grant with `prompt=login` and those `acr_values` (refreshing the original
-        grant does not satisfy the challenge). This check imposes no age limit on ordinary
-        unmarked grants and does not affect client credentials tokens.
+        A malformed `amr` claim or one containing `remembered_browser` triggers a
+        `401 INSUFFICIENT_USER_AUTHENTICATION` challenge. Request a new grant with
+        `prompt=login` and `acr_values=urn:goiabada:level2_optional`. Refreshing won't work.
+        This check sets no age limit and doesn't affect client credentials tokens.
 
         Requires a token with `authserver:manage-settings`, `authserver:manage`, or
         `authserver:manage-keys`.
@@ -9349,16 +9148,13 @@ paths:
       tags: [Account]
       summary: List own remembered browsers
       description: |
-        Get the authenticated user's currently active remembered browsers, ordered by creation time
-        descending and then internal entry order descending. Entries that are expired, capped past
-        the current deployment lifetime, or invalidated by a disabled policy, disabled account,
-        missing or locked-out authenticator, or credential change are left out. Individual client
-        settings do not hide entries here.
+        List the authenticated user's active remembered browsers, newest first. The list excludes
+        expired entries, including those past the current lifetime limit, and entries invalidated
+        by a disabled policy or account, a missing or locked-out authenticator, or a credential
+        change. Individual client settings don't affect the list.
 
-        Each item carries only its opaque `managementId`, approximate browser and OS labels,
-        `createdAt`, nullable `lastUsedAt` (`null` when never used), and effective `expiresAt` in
-        UTC RFC 3339 format. No secret, digest, raw user agent, internal numeric key, or session
-        link is returned.
+        Use `managementId` to forget a browser. Browser and operating system labels are approximate.
+        Times are in UTC (RFC 3339). `lastUsedAt` is null until the first use.
 
         Requires a user-bound token with `authserver:manage-account`.
       operationId: getAccountRememberedBrowsers
