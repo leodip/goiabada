@@ -271,8 +271,8 @@ func (o *Level2Selection) selectRememberedBrowserSkip(ctx context.Context, brows
 // the user has an authenticator: the state the ceremony moves to and the route it goes to. OTP is
 // the one second factor.
 //
-//   - level2_optional asks for OTP when the user has it enabled, and otherwise skips it, which is
-//     the one path that bypasses /auth/otp entirely.
+//   - level2_optional skips OTP when the user has no authenticator. Otherwise it selects
+//     /auth/otp, which Run bypasses if it selects a remembered-browser skip.
 //   - level2_mandatory always asks; a user with no authenticator enrols at /auth/otp.
 //   - Any other target never reaches this step, since /auth/level1completed sends only a target
 //     above level 1 here, and is answered with an error.

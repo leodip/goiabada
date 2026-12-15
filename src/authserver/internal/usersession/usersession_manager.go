@@ -663,8 +663,8 @@ func deviceDigest(identifier string) string {
 // In this case, the session's AuthMethods and ACRLevel must be upgraded to reflect
 // the stronger authentication that was actually performed.
 //
-// **A bump only ever raises.** It never lowers the session's level and never drops a method from
-// its methods. That is right for what calls it: SSO reuse, a step-up and a refresh all extend the
+// A bump preserves the session's level or raises it and keeps all authentication factors.
+// A second factor replaces the remembered_browser marker. SSO reuse, a step-up and a refresh all extend the
 // authentication the session already holds. A ceremony that authenticated afresh over the session
 // (prompt=login, an id_token_hint naming someone else, a restart: Level1AuthCompleted) is a
 // different thing, a new authentication that replaces the session's, and /auth/completed's reuse arm
@@ -679,7 +679,7 @@ func deviceDigest(identifier string) string {
 //
 // Parameters:
 //   - authMethods: The authentication methods used in the current auth flow (e.g., "pwd otp").
-//     A method it lists that the session's lacks is added; nothing is removed.
+//     New factors are added. A second factor replaces the remembered_browser marker.
 //   - acrLevel: The target ACR level for the current auth flow.
 //     The session's ACR is only upgraded (never downgraded) to maintain security guarantees.
 //   - ipAddress: The browser's address as the caller read it, which replaces the one recorded.

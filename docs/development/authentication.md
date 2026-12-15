@@ -757,7 +757,7 @@ used the browser then could finish it as them. The key the one ceremony was held
 ### ACR Levels (Authentication Context Class Reference)
 Defined in `src/authserver/internal/record/acr_level.go`:
 - **`urn:goiabada:level1`** - Password only (single factor)
-- **`urn:goiabada:level2_optional`** - Password + OTP if user has OTP enabled (skip if not)
+- **`urn:goiabada:level2_optional`** - Password plus a second factor if enrolled, unless a remembered browser skips it
 - **`urn:goiabada:level2_mandatory`** - Password + OTP required (user must enroll if not already)
 
 Target ACR determined by: the first level in the `acr_values` param of the authorize request, raised
@@ -1003,7 +1003,7 @@ When user has valid session (`UserSession` in DB + session cookie):
   lifetime from `Settings.UserSessionLifetimes`, and `max_age` param)
 - If valid → uses existing `ACRLevel` and `AuthMethods` from session
 - May still need level2 re-auth if target ACR higher than session ACR
-- Reuse never lowers a session: `BumpUserSession` only raises its ACR and only adds methods (#537)
+- Reuse never lowers a session's ACR. A real second factor replaces the `remembered_browser` marker (#537, #1172).
 - Every whole-row session write takes the session's row first (`AcquireUserSessionRow`) and reads it
   after, in one transaction: `BumpUserSession`, and `BindUserSession`, which is `/auth/completed`'s
   reuse arm and also writes a replacing authentication, the auth time and — when passed a non-nil

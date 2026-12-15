@@ -5,10 +5,9 @@ import "github.com/leodip/goiabada/core/errs"
 // ACRLevel is the authentication context class the ceremony reached, carried on Client's
 // default_acr_level column and on user_sessions.acr_level.
 //
-// It is here rather than in core because only the auth server authenticates: the admin console
-// names no ACR value in production. It is in record rather than in ceremony, where the rest of the
-// ceremony vocabulary lives, because Client.DefaultACRLevel is typed with it and record imports
-// nothing above itself (#385).
+// The auth server decides which level a sign-in reaches. The admin console requests a level
+// when it asks the user to sign in again. Client.DefaultACRLevel uses this type, so it lives
+// in record alongside Client (#385).
 type ACRLevel string
 
 const (
@@ -46,7 +45,7 @@ func ACRLevelFromString(s string) (ACRLevel, error) {
 // This is the single source of truth for ACR level comparison.
 var acrPriority = map[ACRLevel]int{
 	ACRLevel1:          1, // Password only (single factor)
-	ACRLevel2Optional:  2, // Password + OTP if user has OTP enabled
+	ACRLevel2Optional:  2, // Password, plus a second factor if enrolled unless a remembered browser skips it
 	ACRLevel2Mandatory: 3, // Password + OTP required (user must enroll)
 }
 
