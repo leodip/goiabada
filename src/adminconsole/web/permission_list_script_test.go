@@ -356,7 +356,8 @@ process.stdin.on("end", function () {
       { id: 106, permissionIdentifier: "Admin-Read", description: "Wrong permission case" },
       { id: 107, permissionIdentifier: "custom-report", description: "Custom report on authserver" },
       { id: 108, permissionIdentifier: "manage-clients", description: "North\nSouth\r\nEast\rWest" },
-      { id: 109, permissionIdentifier: "manage-groups", description: "North region orders\n\nSouth region orders\r\nEast region orders\rWest region orders" }
+      { id: 109, permissionIdentifier: "manage-groups", description: "North region orders\n\nSouth region orders\r\nEast region orders\rWest region orders" },
+      { id: 110, permissionIdentifier: "report", description: "A".repeat(45) + "\n \nBeta" }
     ];
     const ordersPerms = [
       { id: 201, permissionIdentifier: "admin-read", description: "Read orders as admin" },
@@ -659,7 +660,7 @@ func TestPermissionListJS_ShowsLocalizedBuiltInPermissionHelp(t *testing.T) {
 			assert.Empty(t, sc.ResourceHintAfterAuthserver.Children[0].Dir, "resource description uses bare <bdi> independent of page direction")
 
 			// Option labels contain no help text, convert line breaks to spaces before shortening, and keep long descriptions truncated with ellipsis.
-			var manageAccountOption, manageClientsOption, manageGroupsOption string
+			var manageAccountOption, manageClientsOption, manageGroupsOption, reportOption string
 			for _, opt := range sc.AuthserverOptions {
 				assert.NotContains(t, opt.Text, ptLabel, "option label must never include help label")
 				assert.NotContains(t, opt.Text, ptAdminReadHelp, "option label must never include help text")
@@ -672,10 +673,17 @@ func TestPermissionListJS_ShowsLocalizedBuiltInPermissionHelp(t *testing.T) {
 					manageClientsOption = opt.Text
 				case "109":
 					manageGroupsOption = opt.Text
+				case "110":
+					reportOption = opt.Text
 				}
 			}
 			assert.Contains(t, manageAccountOption, "manage-account – View and update user account data")
 			assert.Contains(t, manageAccountOption, "…")
+			wantReport := "report – " + strings.Repeat("A", 45) + " Beta"
+			if name == "rtl" {
+				wantReport = "\u2066" + wantReport + "\u2069"
+			}
+			assert.Equal(t, wantReport, reportOption, "a whitespace-only line collapses before the 50-character limit")
 			assert.Contains(t, manageClientsOption, "manage-clients – North South East West")
 			assert.Contains(t, manageGroupsOption, "manage-groups – North region orders South region orders East regi…")
 

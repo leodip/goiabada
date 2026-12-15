@@ -75,7 +75,7 @@ function clearRefusal() {
 // standing for what was cut, as the console's render.Shorten cuts a resource's description for its
 // choice (#1202 decision 8).
 function shorten(text, max) {
-  const characters = Array.from(text.trim().replace(/[ \t]*[\r\n]+[ \t]*/g, " "));
+  const characters = Array.from(text.trim().replace(/[ \t]*[\r\n][ \t\r\n]*/g, " "));
   if (characters.length <= max) {
     return characters.join("");
   }
