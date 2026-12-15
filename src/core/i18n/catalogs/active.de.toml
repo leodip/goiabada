@@ -2624,7 +2624,7 @@
 "adminconsole.admin_settings.sessions.field.max_sessions_per_user" = "Maximale Sitzungen pro Konto"
 "adminconsole.admin_settings.sessions.max_sessions_per_user_tooltip" = "Die höchste Anzahl an Sitzungen pro Konto, von 0 bis 1000. Würde eine Anmeldung das Limit überschreiten, werden zuerst abgelaufene Sitzungen des Kontos beendet, dann die am längsten nicht verwendeten. 0 bedeutet unbegrenzt."
 "adminconsole.admin_settings.sessions.field.keep_signed_in" = "Nach dem Schließen des Browsers angemeldet bleiben"
-"adminconsole.admin_settings.sessions.keep_signed_in_tooltip" = "Legt fest, ob das Anmelde-Cookie des Auth-Servers das Schließen des Browsers überdauert. Das Schließen des Browsers beendet weder die Server-Sitzung noch startet es einen Timer. Bestehendes Single Sign-On behält die bisherige Wahl."
+"adminconsole.admin_settings.sessions.keep_signed_in_tooltip" = "Legt fest, ob das Anmelde-Cookie des Authentifizierungsservers das Schließen des Browsers überdauert. Das Schließen des Browsers beendet weder die Server-Sitzung noch startet es einen Timer. Bestehendes Single Sign-On behält die bisherige Wahl."
 "adminconsole.admin_settings.sessions.keep_signed_in_always" = "Immer"
 "adminconsole.admin_settings.sessions.keep_signed_in_always_hint" = "Überspringt die Frage. Personen ohne Administratorrechte erhalten ein dauerhaftes Cookie bis zur regulären maximalen Dauer (begrenzt auf 400 Tage). Administratoren mit Passwortanmeldung erhalten weiterhin ein Browser-Sitzungs-Cookie."
 "adminconsole.admin_settings.sessions.keep_signed_in_ask" = "Jede Person entscheiden lassen"
