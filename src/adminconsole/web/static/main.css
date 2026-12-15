@@ -1738,9 +1738,11 @@
     object-fit: contain;
   }
   .auth-client-name {
+    max-width: 100%;
     font-weight: 600;
   }
   .auth-client-description {
+    max-width: 100%;
     color: var(--color-ink-muted);
     font-size: 0.875rem;
   }

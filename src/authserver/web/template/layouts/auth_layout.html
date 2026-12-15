@@ -60,7 +60,7 @@
             {{ end }}
             <p class="auth-client-name"><bdi>{{ .layoutClientName }}</bdi></p>
             {{ if .layoutClientDescription }}
-            <p class="auth-client-description"><bdi>{{ .layoutClientDescription }}</bdi></p>
+            <p class="auth-client-description"><bdi class="whitespace-pre-line">{{ .layoutClientDescription }}</bdi></p>
             {{ end }}
             {{ if .layoutClientWebsiteUrl }}
             <a class="text-link text-sm" href="{{ .layoutClientWebsiteUrl }}" target="_blank" rel="noopener noreferrer"><bdi dir="ltr">{{ .layoutClientWebsiteUrl }}</bdi><span class="sr-only"> {{ T $.ctx "common.link.opens_in_new_tab" }}</span></a>

@@ -37,7 +37,7 @@
           <span class="font-semibold"><bdi>{{ .ClientName }}</bdi></span>
           {{ if .ClientNameUnverified }}<span class="tag tag-caution ms-1">{{ T $.ctx "adminconsole.account.applications.unverified_tag" }}</span>
           <span class="cell-secondary">{{ T $.ctx "adminconsole.account.applications.unverified_note" }}</span>
-          {{ else if .ClientDescription }}<span class="cell-secondary"><bdi>{{ .ClientDescription }}</bdi></span>{{ end }}
+          {{ else if .ClientDescription }}<div class="row-description row-description-secondary"><bdi class="whitespace-pre-line">{{ .ClientDescription }}</bdi></div>{{ end }}
         </td>
         <td class="cell-wrap" data-label="{{ T $.ctx "adminconsole.account.applications.col_access" }}">
           <div class="grid gap-3">

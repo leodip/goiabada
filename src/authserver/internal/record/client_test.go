@@ -441,6 +441,16 @@ func TestClient_DescriptionForUsers(t *testing.T) {
 		{"shown beside an administrator's name for a self-registered client", Client{ClientIdentifier: "dcr_a3f9e1b2",
 			Description: "Payroll Portal", CreatedViaDCR: true, ShowDescription: true, ShowDisplayName: true,
 			DisplayName: "Acme Payroll"}, "Payroll Portal"},
+		{"multiline with mixed breaks shown", Client{ClientIdentifier: "my-client",
+			Description: "Line 1\n\nLine 2\r\nLine 3\rLine 4", ShowDescription: true},
+			"Line 1\n\nLine 2\r\nLine 3\rLine 4"},
+		{"multiline with outer blank lines hidden when unverified self-registered name", Client{
+			ClientIdentifier: "dcr_a3f9e1b2", Description: "\n\nSelf\r\nRegistered\rApp\n\n",
+			CreatedViaDCR: true, ShowDescription: true}, ""},
+		{"multiline with outer blank lines shown beside admin display name on self-registered client", Client{
+			ClientIdentifier: "dcr_a3f9e1b2", Description: "\n\nSelf\r\nRegistered\rApp\n\n",
+			CreatedViaDCR: true, ShowDescription: true, ShowDisplayName: true, DisplayName: "Acme Payroll"},
+			"\n\nSelf\r\nRegistered\rApp\n\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
