@@ -1675,7 +1675,7 @@
 
 "adminconsole.admin_users.attributes_form.field.key" = "Klucz"
 "adminconsole.admin_users.attributes_form.add_title" = "Nowy atrybut"
-"adminconsole.admin_users.attributes_form.edit_title" = "Edytuj atrybut"
+"adminconsole.admin_users.attributes_form.edit_title" = "Edytuj atrybut {{.key}}"
 "adminconsole.admin_users.attributes_form.add_button" = "Dodaj atrybut"
 "adminconsole.admin_users.attributes_form.edit_button" = "Zapisz"
 "adminconsole.admin_users.attributes_form.field.value" = "Wartość"
@@ -1835,7 +1835,7 @@
 
 "adminconsole.admin_groups.attributes_form.field.key" = "Klucz"
 "adminconsole.admin_groups.attributes_form.add_title" = "Nowy atrybut"
-"adminconsole.admin_groups.attributes_form.edit_title" = "Edytuj atrybut"
+"adminconsole.admin_groups.attributes_form.edit_title" = "Edytuj atrybut {{.key}}"
 "adminconsole.admin_groups.attributes_form.add_button" = "Dodaj atrybut"
 "adminconsole.admin_groups.attributes_form.edit_button" = "Zapisz"
 "adminconsole.admin_groups.attributes_form.field.value" = "Wartość"

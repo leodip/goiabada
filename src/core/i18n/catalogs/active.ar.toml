@@ -1741,7 +1741,7 @@
 
 "adminconsole.admin_users.attributes_form.field.key" = "المفتاح"
 "adminconsole.admin_users.attributes_form.add_title" = "سمة جديدة"
-"adminconsole.admin_users.attributes_form.edit_title" = "تعديل السمة"
+"adminconsole.admin_users.attributes_form.edit_title" = "تعديل السمة {{.key}}"
 "adminconsole.admin_users.attributes_form.add_button" = "إضافة سمة"
 "adminconsole.admin_users.attributes_form.edit_button" = "حفظ"
 "adminconsole.admin_users.attributes_form.field.value" = "القيمة"
@@ -1901,7 +1901,7 @@
 
 "adminconsole.admin_groups.attributes_form.field.key" = "المفتاح"
 "adminconsole.admin_groups.attributes_form.add_title" = "سمة جديدة"
-"adminconsole.admin_groups.attributes_form.edit_title" = "تعديل السمة"
+"adminconsole.admin_groups.attributes_form.edit_title" = "تعديل السمة {{.key}}"
 "adminconsole.admin_groups.attributes_form.add_button" = "إضافة سمة"
 "adminconsole.admin_groups.attributes_form.edit_button" = "حفظ"
 "adminconsole.admin_groups.attributes_form.field.value" = "القيمة"

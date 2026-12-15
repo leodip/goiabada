@@ -1639,7 +1639,7 @@
 
 "adminconsole.admin_users.attributes_form.field.key" = "Schlüssel"
 "adminconsole.admin_users.attributes_form.add_title" = "Neues Attribut"
-"adminconsole.admin_users.attributes_form.edit_title" = "Attribut bearbeiten"
+"adminconsole.admin_users.attributes_form.edit_title" = "Attribut {{.key}} bearbeiten"
 "adminconsole.admin_users.attributes_form.add_button" = "Attribut hinzufügen"
 "adminconsole.admin_users.attributes_form.edit_button" = "Speichern"
 "adminconsole.admin_users.attributes_form.field.value" = "Wert"
@@ -1799,7 +1799,7 @@
 
 "adminconsole.admin_groups.attributes_form.field.key" = "Schlüssel"
 "adminconsole.admin_groups.attributes_form.add_title" = "Neues Attribut"
-"adminconsole.admin_groups.attributes_form.edit_title" = "Attribut bearbeiten"
+"adminconsole.admin_groups.attributes_form.edit_title" = "Attribut {{.key}} bearbeiten"
 "adminconsole.admin_groups.attributes_form.add_button" = "Attribut hinzufügen"
 "adminconsole.admin_groups.attributes_form.edit_button" = "Speichern"
 "adminconsole.admin_groups.attributes_form.field.value" = "Wert"

@@ -1635,7 +1635,7 @@
 
 "adminconsole.admin_users.attributes_form.field.key" = "Kunci"
 "adminconsole.admin_users.attributes_form.add_title" = "Atribut baru"
-"adminconsole.admin_users.attributes_form.edit_title" = "Ubah atribut"
+"adminconsole.admin_users.attributes_form.edit_title" = "Ubah atribut {{.key}}"
 "adminconsole.admin_users.attributes_form.add_button" = "Tambah atribut"
 "adminconsole.admin_users.attributes_form.edit_button" = "Simpan"
 "adminconsole.admin_users.attributes_form.field.value" = "Nilai"
@@ -1795,7 +1795,7 @@
 
 "adminconsole.admin_groups.attributes_form.field.key" = "Kunci"
 "adminconsole.admin_groups.attributes_form.add_title" = "Atribut baru"
-"adminconsole.admin_groups.attributes_form.edit_title" = "Ubah atribut"
+"adminconsole.admin_groups.attributes_form.edit_title" = "Ubah atribut {{.key}}"
 "adminconsole.admin_groups.attributes_form.add_button" = "Tambah atribut"
 "adminconsole.admin_groups.attributes_form.edit_button" = "Simpan"
 "adminconsole.admin_groups.attributes_form.field.value" = "Nilai"

@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/core/abilities"
@@ -176,6 +178,13 @@ var templateFuncMap = template.FuncMap{
 		}
 		return i18n.TCount(ctx, key, count, args)
 	},
+	// TSplit splits a single-slot catalog entry around its {{.param}} placeholder (accepting the
+	// same optional ASCII whitespace around .param as the catalog checker) into plain-text Before
+	// and After fragments so the template writes and escapes its own markup at the slot. When the
+	// entry has no matching slot, Before carries the translated text (with a trailing space when
+	// non-empty and not already ending in whitespace) and After is empty so the template never
+	// drops the styled value (#1005).
+	"TSplit": splitTranslatedSlot,
 	// Lang is the tag of the catalog the page rendered from, for the <html lang="..."> attribute,
 	// so the document advertises the language it is written in (screen readers, hyphenation,
 	// translation tools): a browser asking for sv-SE, with no Swedish catalog, reads an English page
@@ -376,4 +385,52 @@ var templateFuncMap = template.FuncMap{
 // its section current on every page of one record, a tab added later included.
 func inSection(urlPath, base string) bool {
 	return urlPath == base || strings.HasPrefix(urlPath, base+"/")
+}
+
+// TranslatedSlot holds the plain-text fragments of a single-slot catalog entry split around one
+// {{.param}} placeholder so a template can place its own escaped markup at that slot (#1005).
+type TranslatedSlot struct {
+	Before string
+	After  string
+}
+
+func splitTranslatedSlot(ctx context.Context, key, param string) TranslatedSlot {
+	return splitSlot(i18n.Raw(ctx, key), param)
+}
+
+func splitSlot(raw, param string) TranslatedSlot {
+	if param != "" {
+		want := "." + param
+		search := raw
+		offset := 0
+		for {
+			start := strings.Index(search, "{{")
+			if start < 0 {
+				break
+			}
+			rest := search[start+2:]
+			end := strings.Index(rest, "}}")
+			if end < 0 {
+				break
+			}
+			if strings.Trim(rest[:end], " \t\n\r\f") == want {
+				slotStart := offset + start
+				slotEnd := slotStart + 2 + end + 2
+				return TranslatedSlot{
+					Before: raw[:slotStart],
+					After:  raw[slotEnd:],
+				}
+			}
+			advance := start + 2
+			offset += advance
+			search = search[advance:]
+		}
+	}
+	if raw == "" {
+		return TranslatedSlot{}
+	}
+	if last, _ := utf8.DecodeLastRuneInString(raw); unicode.IsSpace(last) {
+		return TranslatedSlot{Before: raw}
+	}
+	return TranslatedSlot{Before: raw + " "}
 }

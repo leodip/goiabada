@@ -323,7 +323,15 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   right-to-left catalog carries the invisible characters. A value a template writes outside a
   sentence where markup cannot go, in a `<title>` or an attribute, is written
   `{{ Isolate $.ctx .value }}`, which both servers' templates can call and which applies the same
-  rule. `TestT_EveryBuiltInCatalogSubstitutesValuesAsGiven`
+  rule. When a template must wrap one interpolated value in its own markup (such as
+  `<span class="font-mono"><bdi dir="ltr">` around an attribute key in a heading) while letting each
+  language place it in natural word order, it calls the console's `TSplit` helper on a single-slot
+  catalog entry carrying one dotted `{{.param}}` placeholder (with optional ASCII whitespace inside
+  the braces, matching the catalog checker): `TSplit` returns plain-text `Before` and `After`
+  fragments with no `template.HTML` so `html/template` escapes every piece and the markup stays in
+  the template for the markup and CSS guards. If the entry has no matching slot, `TSplit` falls back
+  to placing the raw text in `Before` (appending a space when non-empty and not already ending in
+  whitespace) and an empty `After`, so the styled value is never dropped. `TestT_EveryBuiltInCatalogSubstitutesValuesAsGiven`
   holds every built-in catalog's messages to their unchanged output, and
   `TestUtilsJS_SentencesIsolateTheirValues` the two script formatters to the rule.
 - **Values a page shows or takes**: a template marks each value by its direction (#936 decisions 3

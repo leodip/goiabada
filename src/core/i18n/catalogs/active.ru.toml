@@ -1683,7 +1683,7 @@
 
 "adminconsole.admin_users.attributes_form.field.key" = "Ключ"
 "adminconsole.admin_users.attributes_form.add_title" = "Новый атрибут"
-"adminconsole.admin_users.attributes_form.edit_title" = "Изменить атрибут"
+"adminconsole.admin_users.attributes_form.edit_title" = "Изменить атрибут {{.key}}"
 "adminconsole.admin_users.attributes_form.add_button" = "Добавить атрибут"
 "adminconsole.admin_users.attributes_form.edit_button" = "Сохранить"
 "adminconsole.admin_users.attributes_form.field.value" = "Значение"
@@ -1843,7 +1843,7 @@
 
 "adminconsole.admin_groups.attributes_form.field.key" = "Ключ"
 "adminconsole.admin_groups.attributes_form.add_title" = "Новый атрибут"
-"adminconsole.admin_groups.attributes_form.edit_title" = "Изменить атрибут"
+"adminconsole.admin_groups.attributes_form.edit_title" = "Изменить атрибут {{.key}}"
 "adminconsole.admin_groups.attributes_form.add_button" = "Добавить атрибут"
 "adminconsole.admin_groups.attributes_form.edit_button" = "Сохранить"
 "adminconsole.admin_groups.attributes_form.field.value" = "Значение"

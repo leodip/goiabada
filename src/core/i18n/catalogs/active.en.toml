@@ -1644,7 +1644,7 @@
 
 "adminconsole.admin_users.attributes_form.field.key" = "Key"
 "adminconsole.admin_users.attributes_form.add_title" = "New attribute"
-"adminconsole.admin_users.attributes_form.edit_title" = "Edit attribute"
+"adminconsole.admin_users.attributes_form.edit_title" = "Edit attribute {{.key}}"
 "adminconsole.admin_users.attributes_form.add_button" = "Add attribute"
 "adminconsole.admin_users.attributes_form.edit_button" = "Save"
 "adminconsole.admin_users.attributes_form.field.value" = "Value"
@@ -1804,7 +1804,7 @@
 
 "adminconsole.admin_groups.attributes_form.field.key" = "Key"
 "adminconsole.admin_groups.attributes_form.add_title" = "New attribute"
-"adminconsole.admin_groups.attributes_form.edit_title" = "Edit attribute"
+"adminconsole.admin_groups.attributes_form.edit_title" = "Edit attribute {{.key}}"
 "adminconsole.admin_groups.attributes_form.add_button" = "Add attribute"
 "adminconsole.admin_groups.attributes_form.edit_button" = "Save"
 "adminconsole.admin_groups.attributes_form.field.value" = "Value"

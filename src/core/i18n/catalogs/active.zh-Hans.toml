@@ -1654,7 +1654,7 @@
 
 "adminconsole.admin_users.attributes_form.field.key" = "键"
 "adminconsole.admin_users.attributes_form.add_title" = "新建属性"
-"adminconsole.admin_users.attributes_form.edit_title" = "编辑属性"
+"adminconsole.admin_users.attributes_form.edit_title" = "编辑属性 {{.key}}"
 "adminconsole.admin_users.attributes_form.add_button" = "添加属性"
 "adminconsole.admin_users.attributes_form.edit_button" = "保存"
 "adminconsole.admin_users.attributes_form.field.value" = "值"
@@ -1814,7 +1814,7 @@
 
 "adminconsole.admin_groups.attributes_form.field.key" = "键"
 "adminconsole.admin_groups.attributes_form.add_title" = "新建属性"
-"adminconsole.admin_groups.attributes_form.edit_title" = "编辑属性"
+"adminconsole.admin_groups.attributes_form.edit_title" = "编辑属性 {{.key}}"
 "adminconsole.admin_groups.attributes_form.add_button" = "添加属性"
 "adminconsole.admin_groups.attributes_form.edit_button" = "保存"
 "adminconsole.admin_groups.attributes_form.field.value" = "值"

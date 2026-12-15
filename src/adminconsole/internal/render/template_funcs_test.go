@@ -174,7 +174,7 @@ func TestInstantOf(t *testing.T) {
 	}
 }
 
-// TestTemplateFuncMap_IsThisApplicationsFortyTwo pins the split #385 made. The one map in core
+// TestTemplateFuncMap_IsThisApplicationsFortyThree pins the split #385 made. The one map in core
 // held twenty-two and the auth server parsed every template with all of them, though its pages
 // call seven: T, Lang, Dir, Isolate, SentenceSeparator, args and versionComment, which are also
 // here. The rest -- the page predicates over this console's own URL paths, the JS bootstrap
@@ -201,9 +201,11 @@ func TestInstantOf(t *testing.T) {
 // the sidebar's Remembered browsers settings page and its confirmation view. BuiltInPermissionHelp
 // and BuiltInPermissionHelpData came in #1192, resolving localized explanations for exact built-in
 // authserver permission pairs on the fixed Grant to user page and in the shared permission picker.
-// SplitRowDescription came in #1202, bounding row descriptions to three logical lines with a shared
-// whole-text direction for native in-place expansion.
-func TestTemplateFuncMap_IsThisApplicationsFortyTwo(t *testing.T) {
+// TSplit came in #1005, splitting a single-slot catalog sentence into plain-text fragments around a
+// placeholder so a template can place its own escaped markup at the slot. SplitRowDescription came
+// in #1202, bounding row descriptions to three logical lines with a shared whole-text direction for
+// native in-place expansion.
+func TestTemplateFuncMap_IsThisApplicationsFortyThree(t *testing.T) {
 	keys := make([]string, 0, len(templateFuncMap))
 	for k := range templateFuncMap {
 		keys = append(keys, k)
@@ -212,7 +214,7 @@ func TestTemplateFuncMap_IsThisApplicationsFortyTwo(t *testing.T) {
 
 	want := []string{
 		"BuiltInPermissionHelp", "BuiltInPermissionHelpData", "Can", "DateTime", "Dir", "DirectionOf", "FullName", "Isolate", "JSBootstrap", "Lang", "LocaleLabel", "LocaleOwnName", "LongDate", "RefCountry", "RefPhoneCountry",
-		"RefTimezone", "RememberedBrowserLabel", "RememberedBrowserName", "RememberedBrowserOS", "ScopeList", "SentenceSeparator", "SessionDevice", "Since", "SplitRowDescription", "T", "TCount", "add", "addURLParam", "args", "concat", "deref",
+		"RefTimezone", "RememberedBrowserLabel", "RememberedBrowserName", "RememberedBrowserOS", "ScopeList", "SentenceSeparator", "SessionDevice", "Since", "SplitRowDescription", "T", "TCount", "TSplit", "add", "addURLParam", "args", "concat", "deref",
 		"isAdminBrandingPage", "isAdminClientPage", "isAdminGroupPage", "isAdminLegalDocumentPage", "isAdminResourcePage", "isAdminRolePage", "isAdminSettingsEmailPage", "isAdminSettingsRememberBrowserPage",
 		"isAdminUserPage", "isLast", "versionComment",
 	}
@@ -447,4 +449,189 @@ func TestAddURLParam_AppendsTypedParamsAndRedactsUnsupportedTypes(t *testing.T) 
 			t.Errorf("log leaked unconvertible value: %s", logged.Text())
 		}
 	})
+}
+
+func TestSplitSlot(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		raw   string
+		param string
+		want  TranslatedSlot
+	}{
+		{
+			name:  "compact at end",
+			raw:   "Edit attribute {{.key}}",
+			param: "key",
+			want:  TranslatedSlot{Before: "Edit attribute ", After: ""},
+		},
+		{
+			name:  "compact in middle",
+			raw:   "Attribut {{.key}} bearbeiten",
+			param: "key",
+			want:  TranslatedSlot{Before: "Attribut ", After: " bearbeiten"},
+		},
+		{
+			name:  "compact at start",
+			raw:   "{{.key}} 속성 편집",
+			param: "key",
+			want:  TranslatedSlot{Before: "", After: " 속성 편집"},
+		},
+		{
+			name:  "spaced placeholder",
+			raw:   "Attribut {{ .key }} bearbeiten",
+			param: "key",
+			want:  TranslatedSlot{Before: "Attribut ", After: " bearbeiten"},
+		},
+		{
+			name:  "tab and newline whitespace in placeholder",
+			raw:   "Attribut {{\t.key\n}} bearbeiten",
+			param: "key",
+			want:  TranslatedSlot{Before: "Attribut ", After: " bearbeiten"},
+		},
+		{
+			name:  "stray opening braces before matching slot",
+			raw:   "Prefix {{ {{ .key }} suffix",
+			param: "key",
+			want:  TranslatedSlot{Before: "Prefix {{ ", After: " suffix"},
+		},
+		{
+			name:  "other placeholder before matching slot",
+			raw:   "{{.other}} {{ .key }} end",
+			param: "key",
+			want:  TranslatedSlot{Before: "{{.other}} ", After: " end"},
+		},
+		{
+			name:  "missing slot appends separating space",
+			raw:   "Attribut bearbeiten",
+			param: "key",
+			want:  TranslatedSlot{Before: "Attribut bearbeiten ", After: ""},
+		},
+		{
+			name:  "missing slot with trailing ASCII space adds no duplicate space",
+			raw:   "Attribut bearbeiten ",
+			param: "key",
+			want:  TranslatedSlot{Before: "Attribut bearbeiten ", After: ""},
+		},
+		{
+			name:  "missing slot with trailing non-breaking space adds no duplicate space",
+			raw:   "Attribut bearbeiten\u00a0",
+			param: "key",
+			want:  TranslatedSlot{Before: "Attribut bearbeiten\u00a0", After: ""},
+		},
+		{
+			name:  "missing slot on empty string returns empty fragments",
+			raw:   "",
+			param: "key",
+			want:  TranslatedSlot{},
+		},
+		{
+			name:  "bare JS placeholder does not match dotted slot",
+			raw:   "Edit {{key}}",
+			param: "key",
+			want:  TranslatedSlot{Before: "Edit {{key}} ", After: ""},
+		},
+		{
+			name:  "prefix-only placeholder name does not match",
+			raw:   "Edit {{.key_extra}}",
+			param: "key",
+			want:  TranslatedSlot{Before: "Edit {{.key_extra}} ", After: ""},
+		},
+		{
+			name:  "unclosed placeholder falls back without dropping text",
+			raw:   "Edit {{.key",
+			param: "key",
+			want:  TranslatedSlot{Before: "Edit {{.key ", After: ""},
+		},
+		{
+			name:  "empty param falls back without matching",
+			raw:   "Edit {{.}}",
+			param: "",
+			want:  TranslatedSlot{Before: "Edit {{.}} ", After: ""},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := splitSlot(tc.raw, tc.param); got != tc.want {
+				t.Errorf("splitSlot(%q, %q) = %+v, want %+v", tc.raw, tc.param, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestTSplitFuncMap(t *testing.T) {
+	fn, ok := templateFuncMap["TSplit"].(func(context.Context, string, string) TranslatedSlot)
+	if !ok {
+		t.Fatalf(`templateFuncMap["TSplit"] has type %T, want func(context.Context, string, string) TranslatedSlot`, templateFuncMap["TSplit"])
+	}
+	if got := fn(localeCtx("de"), "adminconsole.admin_users.attributes_form.edit_title", "key"); got != (TranslatedSlot{Before: "Attribut ", After: " bearbeiten"}) {
+		t.Fatalf("TSplit(de, edit_title, key) = %+v", got)
+	}
+
+	tmpl := template.Must(template.New("p").Funcs(templateFuncMap).Parse(
+		`<h2 class="panel-title">{{ $h := TSplit .ctx .catalogKey "key" }}{{ $h.Before }}<span class="font-mono"><bdi dir="ltr">{{ .val }}</bdi></span>{{ $h.After }}</h2>`))
+
+	for _, tc := range []struct {
+		name       string
+		lang       string
+		catalogKey string
+		val        string
+		want       string
+	}{
+		{
+			name:       "built-in English keeps Edit attribute department",
+			lang:       "en",
+			catalogKey: "adminconsole.admin_users.attributes_form.edit_title",
+			val:        "department",
+			want:       `<h2 class="panel-title">Edit attribute <span class="font-mono"><bdi dir="ltr">department</bdi></span></h2>`,
+		},
+		{
+			name:       "built-in German places key in middle",
+			lang:       "de",
+			catalogKey: "adminconsole.admin_users.attributes_form.edit_title",
+			val:        "department",
+			want:       `<h2 class="panel-title">Attribut <span class="font-mono"><bdi dir="ltr">department</bdi></span> bearbeiten</h2>`,
+		},
+		{
+			name:       "compact placeholder fixture",
+			lang:       "de",
+			catalogKey: "Attribut {{.key}} bearbeiten",
+			val:        "department",
+			want:       `<h2 class="panel-title">Attribut <span class="font-mono"><bdi dir="ltr">department</bdi></span> bearbeiten</h2>`,
+		},
+		{
+			name:       "spaced placeholder fixture keeps key markup",
+			lang:       "de",
+			catalogKey: "Attribut {{ .key }} bearbeiten",
+			val:        "department",
+			want:       `<h2 class="panel-title">Attribut <span class="font-mono"><bdi dir="ltr">department</bdi></span> bearbeiten</h2>`,
+		},
+		{
+			name:       "escapes HTML in both translated fragments and key",
+			lang:       "de",
+			catalogKey: `<b>Attribut & "A"</b> {{ .key }} <i>bearbeiten & "B"</i>`,
+			val:        `<script>x&"y"</script>`,
+			want:       `<h2 class="panel-title">&lt;b&gt;Attribut &amp; &#34;A&#34;&lt;/b&gt; <span class="font-mono"><bdi dir="ltr">&lt;script&gt;x&amp;&#34;y&#34;&lt;/script&gt;</bdi></span> &lt;i&gt;bearbeiten &amp; &#34;B&#34;&lt;/i&gt;</h2>`,
+		},
+		{
+			name:       "missing slot fixture escapes translated text and styled key",
+			lang:       "de",
+			catalogKey: `<b>Attribut & "A"</b>`,
+			val:        `<script>x</script>`,
+			want:       `<h2 class="panel-title">&lt;b&gt;Attribut &amp; &#34;A&#34;&lt;/b&gt; <span class="font-mono"><bdi dir="ltr">&lt;script&gt;x&lt;/script&gt;</bdi></span></h2>`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out strings.Builder
+			err := tmpl.Execute(&out, map[string]any{
+				"ctx":        localeCtx(tc.lang),
+				"catalogKey": tc.catalogKey,
+				"val":        tc.val,
+			})
+			if err != nil {
+				t.Fatalf("execute: %v", err)
+			}
+			if out.String() != tc.want {
+				t.Errorf("got  %q\nwant %q", out.String(), tc.want)
+			}
+		})
+	}
 }
