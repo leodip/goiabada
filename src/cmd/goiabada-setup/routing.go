@@ -220,15 +220,6 @@ func writeIngress(sb *strings.Builder, config *Config, service, host string, por
 	fmt.Fprintf(sb, "              number: %d\n", port)
 }
 
-// proxies is what the NetworkPolicies' comments call what they admit: Envoy's proxies for the Envoy
-// Gateway recipe, and the routing layer for any other mode.
-func (c *Config) proxies() string {
-	if c.servedByEnvoyGateway() {
-		return "Envoy's proxies"
-	}
-	return "the routing layer"
-}
-
 // issuerAnnotations are the annotations naming the cert-manager issuer of a Gateway or an Ingress the
 // manifest creates, none when cert-manager issues no certificate.
 func (c *Config) issuerAnnotations() []keyValue {

@@ -162,7 +162,8 @@ var answerCases = []goldenCase{
 		c.Routing = routingNone
 		c.NetworkPolicy, c.ProxyNamespace = true, "ingress"
 	}},
-	// Kubernetes with the NetworkPolicies admitting only Envoy and the admin console (#396 decision 5).
+	// Kubernetes with the opt-in ingress-only NetworkPolicies admitting the routing namespace and
+	// pods labelled app: goiabada-adminconsole (#396 decision 5).
 	{name: "kubernetes-network-policy-postgres", deployment: deploymentKubernetes, engine: "postgres", answers: func(c *Config) {
 		c.NetworkPolicy, c.ProxyNamespace = true, envoyProxyNamespace
 	}},

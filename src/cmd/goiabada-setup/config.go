@@ -97,11 +97,12 @@ type Config struct {
 	TLSIssuer      string
 	TLSSecretAuth  string
 	TLSSecretAdmin string
-	// NetworkPolicy says the manifest admits the servers' ports from ProxyNamespace, where the
-	// routing layer's proxies run, and the auth server's from the admin console, and from nothing
-	// else. Only Kubernetes asks (#396 decision 5, #686 section 3). MeshPorts are the ports a service
-	// mesh's proxies deliver on between meshed pods, admitted from the same sources, none unless
-	// asked for (#686 section 8).
+	// NetworkPolicy says the manifest includes two ingress-only NetworkPolicies admitting all pods
+	// in ProxyNamespace to both servers' ports, and any pod labelled app: goiabada-adminconsole in
+	// K8sNamespace to the auth server's port, enforced only by a CNI that implements NetworkPolicy;
+	// false adds no ingress restrictions. Only Kubernetes asks (#396 decision 5, #686 section 3).
+	// MeshPorts are the ports a service mesh's proxies deliver on between meshed pods, admitted from
+	// the same sources, none unless asked for (#686 section 8).
 	NetworkPolicy  bool
 	ProxyNamespace string
 	MeshPorts      []int

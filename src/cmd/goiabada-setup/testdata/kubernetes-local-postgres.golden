@@ -58,9 +58,12 @@ data:
   # connection from the address the load balancer leaves on it: the client's address when
   # the load balancer passes connections through, and its own when it proxies them.
   # Set the list only when a CDN or a second load balancer sits in front of Envoy, naming
-  # every hop, the Envoy pods included. A pod that calls the Service directly, around Envoy,
-  # chooses the address it is counted and audited under: a NetworkPolicy admitting only
-  # Envoy stops that, and no list does.
+  # every hop, the Envoy pods included. A caller reaching the Service directly chooses the
+  # address it is counted and audited under, and no list stops that: opting out of
+  # NetworkPolicies adds no ingress restrictions, and the opt-in policies require CNI
+  # enforcement and admit all pods in the selected routing namespace to both servers (plus
+  # any pod labelled app: goiabada-adminconsole in this namespace to the auth server). See
+  # https://goiabada.dev/deploy/kubernetes/security/#who-can-reach-goiabada
   GOIABADA_AUTHSERVER_TRUST_PROXY_HEADERS: "true"
   GOIABADA_AUTHSERVER_TRUSTED_PROXIES: ""
   # The auth server's rate limiter: per-IP limits on sign-in, password reset,
@@ -115,9 +118,12 @@ data:
   # connection from the address the load balancer leaves on it: the client's address when
   # the load balancer passes connections through, and its own when it proxies them.
   # Set the list only when a CDN or a second load balancer sits in front of Envoy, naming
-  # every hop, the Envoy pods included. A pod that calls the Service directly, around Envoy,
-  # chooses the address it is counted and audited under: a NetworkPolicy admitting only
-  # Envoy stops that, and no list does.
+  # every hop, the Envoy pods included. A caller reaching the Service directly chooses the
+  # address it is counted and audited under, and no list stops that: opting out of
+  # NetworkPolicies adds no ingress restrictions, and the opt-in policies require CNI
+  # enforcement and admit all pods in the selected routing namespace to both servers (plus
+  # any pod labelled app: goiabada-adminconsole in this namespace to the auth server). See
+  # https://goiabada.dev/deploy/kubernetes/security/#who-can-reach-goiabada
   GOIABADA_ADMINCONSOLE_TRUST_PROXY_HEADERS: "true"
   GOIABADA_ADMINCONSOLE_TRUSTED_PROXIES: ""
   # One log record per request answered, as every other generated configuration writes.
@@ -202,7 +208,7 @@ spec:
       annotations:
         # The checksum of the ConfigMaps the pod reads, which it reads only when it starts: a
         # manifest whose ConfigMaps changed changes it, so applying the manifest rolls the pods.
-        goiabada.dev/config-checksum: "abb722f663cfd8cefa03c31811c532f8467f4a0cceb79557f1432747f2aa4492"
+        goiabada.dev/config-checksum: "51a7dc00e9ae3f8d4be486f645e2d05507cd36f90371a6bcd1aa2cb065d38d42"
     spec:
       # The server's own account, not the namespace's default, which a cluster policy may refuse.
       serviceAccountName: goiabada-authserver
@@ -427,7 +433,7 @@ spec:
       annotations:
         # The checksum of the ConfigMaps the pod reads, which it reads only when it starts: a
         # manifest whose ConfigMaps changed changes it, so applying the manifest rolls the pods.
-        goiabada.dev/config-checksum: "3011044f81dc221649b046fa84276d3cc3eef7beffa3f5dbd4b02e7f98e2fc16"
+        goiabada.dev/config-checksum: "5c6357a7f76ec624842a73f2b75462da74061dd68f29cb94d5ec0d241af23a34"
     spec:
       # The server's own account, not the namespace's default, which a cluster policy may refuse.
       serviceAccountName: goiabada-adminconsole

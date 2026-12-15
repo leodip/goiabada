@@ -302,15 +302,17 @@ func generateKubernetesManifests(config *Config, paths outputPaths) string {
 			admitTo = "the first rule's from:"
 		}
 		writeNetworkPolicy(&sb, config, "goiabada-authserver", 9090, config.ProxyNamespace, slices.Concat([]string{
-			"Admits the auth server's port from " + config.proxies() + " and from the admin console's pods,",
-			"and from nothing else. Enforced only by a CNI that implements NetworkPolicy (Calico and",
-			"Cilium do; some clusters' default CNI does not, and accepts the policy and ignores it).",
-			"The kubelet's probes come from the pod's own node, which no NetworkPolicy blocks.",
+			"Admits TCP 9090 from all pods in the namespace " + config.ProxyNamespace + " and from any pod",
+			"labelled app: goiabada-adminconsole in this namespace. Enforced only by a CNI that",
+			"implements NetworkPolicy (Calico and Cilium do; an unenforced policy adds no",
+			"restrictions). Permissions add across NetworkPolicies, and the pod's own node is",
+			"always allowed (including kubelet probes; plugins commonly treat host-network pods as",
+			"node traffic). See " + kubernetesReachabilityDocsURL,
 			"There are no egress rules: the SMTP host and port are settings in the database, and the",
 			"database host is often a DNS name, neither of which a NetworkPolicy can select, so an",
 			"egress rule would cut email or the database.",
 			"A workload in another namespace that calls the auth server through its Service, for",
-			"/certs or /userinfo, is refused until you admit its namespace by adding to " + admitTo,
+			"/certs or /userinfo, is refused once enforced until you admit its namespace by adding to " + admitTo,
 			"  - namespaceSelector:",
 			"      matchLabels:",
 			"        kubernetes.io/metadata.name: <its namespace>",
@@ -318,9 +320,11 @@ func generateKubernetesManifests(config *Config, paths outputPaths) string {
 			config.scraperRule(authServerMetricsPort))
 		sb.WriteString("\n")
 		writeNetworkPolicy(&sb, config, "goiabada-adminconsole", 9091, config.ProxyNamespace, slices.Concat([]string{
-			"Admits the admin console's port from " + config.proxies() + " alone: nothing in the cluster calls",
-			"it. Ingress only, with no egress rules, as the auth server's is, and enforced only by a",
-			"CNI that implements NetworkPolicy.",
+			"Admits TCP 9091 from all pods in the namespace " + config.ProxyNamespace + " (no other cluster",
+			"workload calls the admin console). Ingress only, with no egress rules, as the auth",
+			"server's is, and enforced only by a CNI that implements NetworkPolicy (an unenforced",
+			"policy adds no restrictions). Permissions add across NetworkPolicies, and the pod's own",
+			"node is always allowed. See " + kubernetesReachabilityDocsURL,
 		}, config.meshPortsComment(), config.metricsScraperComment(adminConsoleMetricsPort)), "",
 			config.scraperRule(adminConsoleMetricsPort))
 		sb.WriteString("\n")
@@ -792,13 +796,18 @@ func writePreStopPause(sb *strings.Builder) {
 	fmt.Fprintf(sb, "              seconds: %d\n", preStopPauseSeconds)
 }
 
+// kubernetesReachabilityDocsURL is the section explaining who can reach Goiabada's pods on
+// Kubernetes, how the opt-in NetworkPolicies behave, and what operators must restrict separately.
+const kubernetesReachabilityDocsURL = "https://goiabada.dev/deploy/kubernetes/security/#who-can-reach-goiabada"
+
 // writeNetworkPolicy writes the ingress-only NetworkPolicy of the Deployment name, under the lines
-// saying what it admits and why: its pods admit port, and the service mesh's ports, from
-// proxyNamespace, where the routing layer's proxies run, and, when caller is set, from the pods of
-// that Deployment, and from nothing else. It states no egress rule, since the SMTP server and the
-// database are nothing a NetworkPolicy can select (#396 decision 5). A scraper rule, when given, is
-// a second rule admitting the metrics scraper's namespace to the metrics port alone, leaving the
-// first as it is (#400 decision 8).
+// saying what it admits and why: its pods admit port, and the service mesh's ports, from all pods
+// in proxyNamespace, and, when caller is set, from any pod labelled app: caller in the deployment
+// namespace, enforced only by a CNI that implements NetworkPolicy (permissions add across policies
+// and the pod's own node is always allowed). It states no egress rule, since the SMTP server and
+// the database are nothing a NetworkPolicy can select (#396 decision 5). A scraper rule, when
+// given, is a second rule admitting all pods in the metrics scraper's namespace to the metrics port
+// alone, leaving the first as it is (#400 decision 8).
 func writeNetworkPolicy(sb *strings.Builder, config *Config, name string, port int, proxyNamespace string, comment []string, caller string, scraper *ingressRule) {
 	sb.WriteString("---\n")
 	for _, line := range comment {
@@ -843,11 +852,14 @@ func writeNetworkPolicy(sb *strings.Builder, config *Config, name string, port i
 // empty, under the comment saying why. Envoy appends the address it received each connection from,
 // so the rightmost X-Forwarded-For entry is Envoy's own observation; a private-range or pod-CIDR
 // list would instead adopt a forged entry wherever nodes or pods share those addresses, and no list
-// stops a pod calling the Service around Envoy (#396 decision 3). server is the variables' infix,
-// AUTHSERVER or ADMINCONSOLE. Under the Envoy Gateway recipe, the traffic policy decides the address
-// Envoy receives each connection from (#396 decision 4); behind any other routing layer the wizard
-// cannot know it, and with TLS ended in front of that layer, the load balancer ending it is a second
-// hop when it appends an entry of its own, which in front of an Envoy Gateway it did (#686 section 3).
+// stops a caller reaching the Service directly (#396 decision 3). Opting out of NetworkPolicies
+// adds no ingress restrictions, and the opt-in policies require CNI enforcement and admit all pods
+// in the selected routing namespace (plus app: goiabada-adminconsole in this namespace to the auth
+// server). server is the variables' infix, AUTHSERVER or ADMINCONSOLE. Under the Envoy Gateway
+// recipe, the traffic policy decides the address Envoy receives each connection from (#396 decision
+// 4); behind any other routing layer the wizard cannot know it, and with TLS ended in front of that
+// layer, the load balancer ending it is a second hop when it appends an entry of its own, which in
+// front of an Envoy Gateway it did (#686 section 3).
 func writeKubernetesTrust(sb *strings.Builder, server string, config *Config) {
 	if config.servedByEnvoyGateway() {
 		sb.WriteString("  # Envoy, the one gateway in front, appends the address it received each connection from\n")
@@ -861,9 +873,12 @@ func writeKubernetesTrust(sb *strings.Builder, server string, config *Config) {
 			sb.WriteString("  # so the servers see a node's address for every client rather than the client's own.\n")
 		}
 		sb.WriteString("  # Set the list only when a CDN or a second load balancer sits in front of Envoy, naming\n")
-		sb.WriteString("  # every hop, the Envoy pods included. A pod that calls the Service directly, around Envoy,\n")
-		sb.WriteString("  # chooses the address it is counted and audited under: a NetworkPolicy admitting only\n")
-		sb.WriteString("  # Envoy stops that, and no list does.\n")
+		sb.WriteString("  # every hop, the Envoy pods included. A caller reaching the Service directly chooses the\n")
+		sb.WriteString("  # address it is counted and audited under, and no list stops that: opting out of\n")
+		sb.WriteString("  # NetworkPolicies adds no ingress restrictions, and the opt-in policies require CNI\n")
+		sb.WriteString("  # enforcement and admit all pods in the selected routing namespace to both servers (plus\n")
+		sb.WriteString("  # any pod labelled app: goiabada-adminconsole in this namespace to the auth server). See\n")
+		fmt.Fprintf(sb, "  # %s\n", kubernetesReachabilityDocsURL)
 	} else {
 		sb.WriteString("  # One hop trusted, the rightmost X-Forwarded-For entry, with no list: right behind a\n")
 		sb.WriteString("  # routing layer that appends the address it received each connection from to the header,\n")
@@ -878,9 +893,12 @@ func writeKubernetesTrust(sb *strings.Builder, server string, config *Config) {
 			sb.WriteString("  # Set the list only when a CDN or a second load balancer sits in front of the routing\n")
 			sb.WriteString("  # layer, naming every hop, the routing layer's pods included.\n")
 		}
-		sb.WriteString("  # A pod that calls the Service directly, around the routing layer, chooses the address\n")
-		sb.WriteString("  # it is counted and audited under: a NetworkPolicy admitting only the routing layer\n")
-		sb.WriteString("  # stops that, and no list does.\n")
+		sb.WriteString("  # A caller reaching the Service directly chooses the address it is counted and audited\n")
+		sb.WriteString("  # under, and no list stops that: opting out of NetworkPolicies adds no ingress\n")
+		sb.WriteString("  # restrictions, and the opt-in policies require CNI enforcement and admit all pods in the\n")
+		sb.WriteString("  # selected routing namespace to both servers (plus any pod labelled\n")
+		sb.WriteString("  # app: goiabada-adminconsole in this namespace to the auth server). See\n")
+		fmt.Fprintf(sb, "  # %s\n", kubernetesReachabilityDocsURL)
 	}
 	fmt.Fprintf(sb, "  GOIABADA_%s_TRUST_PROXY_HEADERS: \"true\"\n", server)
 	fmt.Fprintf(sb, "  GOIABADA_%s_TRUSTED_PROXIES: \"\"\n", server)

@@ -863,23 +863,29 @@ func (w *wizard) askTrafficPolicy() error {
 	return err
 }
 
-// askNetworkPolicy asks whether NetworkPolicies admit only the routing layer's namespace to both
-// servers, and the admin console to the auth server, no by default (#396 decision 5), and with them,
-// that namespace: envoy-gateway-system by default for the Envoy Gateway recipe, and asked with
-// nothing offered for any other mode, since a Gateway's proxies need not run in its namespace (#686
-// section 3); and the service mesh's ports (#686 section 8).
+// askNetworkPolicy asks whether to include two opt-in ingress-only NetworkPolicies admitting all
+// pods in the routing layer's namespace to both servers and any pod labelled
+// app: goiabada-adminconsole in the deployment namespace to the auth server, no by default (#396
+// decision 5), and with them, that namespace: envoy-gateway-system by default for the Envoy Gateway
+// recipe, and asked with nothing offered for any other mode, since a Gateway's proxies need not run
+// in its namespace (#686 section 3); and the service mesh's ports (#686 section 8).
 func (w *wizard) askNetworkPolicy() error {
 	c := w.config
 	if !w.interactive {
 		return w.networkPolicyFromFlags()
 	}
-	w.out.println("NetworkPolicies can admit only the namespace your routing layer's proxies run in to both")
-	w.out.println("servers, and the admin console to the auth server.")
-	w.out.println("  Yes: on a CNI that enforces NetworkPolicy, every other pod is refused, including a")
-	w.out.println("       workload in another namespace that calls the auth server's Service, for /certs")
-	w.out.println("       or /userinfo, until you admit its namespace as the policy's comment shows.")
-	w.out.println("  No:  any pod in the cluster can reach both servers, and can choose the address it is")
-	w.out.println("       rate limited and audited under by sending its own X-Forwarded-For.")
+	w.out.println("Ingress-only NetworkPolicies can limit access to both servers' ports to all pods in your")
+	w.out.println("routing layer's namespace, plus any pod labelled app: goiabada-adminconsole in this")
+	w.out.println("namespace to the auth server.")
+	w.out.println("  Yes: adds two ingress-only NetworkPolicies. Enforced only by a CNI that implements")
+	w.out.println("       NetworkPolicy (an unenforced policy adds no restrictions); once enforced, other")
+	w.out.println("       pods are refused, including a workload in another namespace that calls the auth")
+	w.out.println("       server's Service for /certs or /userinfo, until you admit its namespace as the")
+	w.out.println("       policy's comment shows.")
+	w.out.println("  No:  adds no NetworkPolicies or ingress restrictions. Unless you restrict access")
+	w.out.println("       separately, any pod in the cluster can reach both servers directly, making audit")
+	w.out.println("       addresses and IP-based rate limits unreliable (any caller can send its own")
+	w.out.println("       X-Forwarded-For).")
 	w.out.println("A routing layer whose proxies are not pods in one namespace, such as a cloud load balancer")
 	w.out.println("sending to pod addresses, cannot be admitted this way.")
 	w.out.println()
@@ -909,7 +915,7 @@ func (w *wizard) networkPolicyFromFlags() error {
 	c, f := w.config, w.flags
 	c.NetworkPolicy = f.NetworkPolicy
 	if !c.NetworkPolicy {
-		w.out.info("NetworkPolicies: no")
+		w.out.info("NetworkPolicies: none (adds no ingress restrictions)")
 		return nil
 	}
 	namespace := f.ProxyNamespace
@@ -923,7 +929,7 @@ func (w *wizard) networkPolicyFromFlags() error {
 		return errs.Wrap(err, "invalid --proxy-namespace")
 	}
 	c.ProxyNamespace = namespace
-	w.out.info("NetworkPolicies: yes, admitting only the namespace %s and the admin console", namespace)
+	w.out.info("NetworkPolicies: yes (require CNI enforcement; admit all pods in namespace %s to both servers and pods labelled app: goiabada-adminconsole in %s to the auth server)", namespace, c.K8sNamespace)
 	c.MeshPorts = f.MeshPorts
 	if len(c.MeshPorts) > 0 {
 		w.out.info("Service mesh ports: %s, admitted from the same sources", joinPorts(c.MeshPorts))

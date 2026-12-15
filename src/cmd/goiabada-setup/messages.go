@@ -48,12 +48,12 @@ func printSummary(out *console, config *Config) {
 			out.printf("  Traffic policy:   %s\n", config.GatewayTrafficPolicy)
 		}
 		if config.NetworkPolicy {
-			out.printf("  NetworkPolicies:  admit only the namespace %s and the admin console\n", config.ProxyNamespace)
+			out.printf("  NetworkPolicies:  yes (require CNI enforcement; admit namespace %s to both servers and app: goiabada-adminconsole in %s to the auth server)\n", config.ProxyNamespace, config.K8sNamespace)
 			if len(config.MeshPorts) > 0 {
 				out.printf("  Mesh ports:       %s\n", joinPorts(config.MeshPorts))
 			}
 		} else {
-			out.println("  NetworkPolicies:  none")
+			out.println("  NetworkPolicies:  none (adds no ingress restrictions)")
 		}
 	}
 	if config.Deployment.kind == deploymentKubernetes {

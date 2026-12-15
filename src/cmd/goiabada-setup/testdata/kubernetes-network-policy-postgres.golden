@@ -57,9 +57,12 @@ data:
   # Under the gateway's Cluster traffic policy, Envoy receives each connection from a node,
   # so the servers see a node's address for every client rather than the client's own.
   # Set the list only when a CDN or a second load balancer sits in front of Envoy, naming
-  # every hop, the Envoy pods included. A pod that calls the Service directly, around Envoy,
-  # chooses the address it is counted and audited under: a NetworkPolicy admitting only
-  # Envoy stops that, and no list does.
+  # every hop, the Envoy pods included. A caller reaching the Service directly chooses the
+  # address it is counted and audited under, and no list stops that: opting out of
+  # NetworkPolicies adds no ingress restrictions, and the opt-in policies require CNI
+  # enforcement and admit all pods in the selected routing namespace to both servers (plus
+  # any pod labelled app: goiabada-adminconsole in this namespace to the auth server). See
+  # https://goiabada.dev/deploy/kubernetes/security/#who-can-reach-goiabada
   GOIABADA_AUTHSERVER_TRUST_PROXY_HEADERS: "true"
   GOIABADA_AUTHSERVER_TRUSTED_PROXIES: ""
   # The auth server's rate limiter: per-IP limits on sign-in, password reset,
@@ -114,9 +117,12 @@ data:
   # Under the gateway's Cluster traffic policy, Envoy receives each connection from a node,
   # so the servers see a node's address for every client rather than the client's own.
   # Set the list only when a CDN or a second load balancer sits in front of Envoy, naming
-  # every hop, the Envoy pods included. A pod that calls the Service directly, around Envoy,
-  # chooses the address it is counted and audited under: a NetworkPolicy admitting only
-  # Envoy stops that, and no list does.
+  # every hop, the Envoy pods included. A caller reaching the Service directly chooses the
+  # address it is counted and audited under, and no list stops that: opting out of
+  # NetworkPolicies adds no ingress restrictions, and the opt-in policies require CNI
+  # enforcement and admit all pods in the selected routing namespace to both servers (plus
+  # any pod labelled app: goiabada-adminconsole in this namespace to the auth server). See
+  # https://goiabada.dev/deploy/kubernetes/security/#who-can-reach-goiabada
   GOIABADA_ADMINCONSOLE_TRUST_PROXY_HEADERS: "true"
   GOIABADA_ADMINCONSOLE_TRUSTED_PROXIES: ""
   # One log record per request answered, as every other generated configuration writes.
@@ -201,7 +207,7 @@ spec:
       annotations:
         # The checksum of the ConfigMaps the pod reads, which it reads only when it starts: a
         # manifest whose ConfigMaps changed changes it, so applying the manifest rolls the pods.
-        goiabada.dev/config-checksum: "dc15dccbf1e6079ca758a59b841b73e864d4501781f2fcbb6c415f120db41193"
+        goiabada.dev/config-checksum: "ecb56ffa61a440662825e097667cb712de40438e98d15f2924e8568f5ce87a91"
     spec:
       # The server's own account, not the namespace's default, which a cluster policy may refuse.
       serviceAccountName: goiabada-authserver
@@ -426,7 +432,7 @@ spec:
       annotations:
         # The checksum of the ConfigMaps the pod reads, which it reads only when it starts: a
         # manifest whose ConfigMaps changed changes it, so applying the manifest rolls the pods.
-        goiabada.dev/config-checksum: "533925be1b63375a1bf6bacf63a0346eb6439538dcc727889db84931004e5ce1"
+        goiabada.dev/config-checksum: "fde44ec2a7abb4adfc4cd2accc7949cc3c7d08dc3548a1a6c6bd915e5a02d603"
     spec:
       # The server's own account, not the namespace's default, which a cluster policy may refuse.
       serviceAccountName: goiabada-adminconsole
@@ -624,15 +630,17 @@ spec:
     appProtocol: http
 
 ---
-# Admits the auth server's port from Envoy's proxies and from the admin console's pods,
-# and from nothing else. Enforced only by a CNI that implements NetworkPolicy (Calico and
-# Cilium do; some clusters' default CNI does not, and accepts the policy and ignores it).
-# The kubelet's probes come from the pod's own node, which no NetworkPolicy blocks.
+# Admits TCP 9090 from all pods in the namespace envoy-gateway-system and from any pod
+# labelled app: goiabada-adminconsole in this namespace. Enforced only by a CNI that
+# implements NetworkPolicy (Calico and Cilium do; an unenforced policy adds no
+# restrictions). Permissions add across NetworkPolicies, and the pod's own node is
+# always allowed (including kubelet probes; plugins commonly treat host-network pods as
+# node traffic). See https://goiabada.dev/deploy/kubernetes/security/#who-can-reach-goiabada
 # There are no egress rules: the SMTP host and port are settings in the database, and the
 # database host is often a DNS name, neither of which a NetworkPolicy can select, so an
 # egress rule would cut email or the database.
 # A workload in another namespace that calls the auth server through its Service, for
-# /certs or /userinfo, is refused until you admit its namespace by adding to from:
+# /certs or /userinfo, is refused once enforced until you admit its namespace by adding to from:
 #   - namespaceSelector:
 #       matchLabels:
 #         kubernetes.io/metadata.name: <its namespace>
@@ -667,9 +675,11 @@ spec:
       port: 9090
 
 ---
-# Admits the admin console's port from Envoy's proxies alone: nothing in the cluster calls
-# it. Ingress only, with no egress rules, as the auth server's is, and enforced only by a
-# CNI that implements NetworkPolicy.
+# Admits TCP 9091 from all pods in the namespace envoy-gateway-system (no other cluster
+# workload calls the admin console). Ingress only, with no egress rules, as the auth
+# server's is, and enforced only by a CNI that implements NetworkPolicy (an unenforced
+# policy adds no restrictions). Permissions add across NetworkPolicies, and the pod's own
+# node is always allowed. See https://goiabada.dev/deploy/kubernetes/security/#who-can-reach-goiabada
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
