@@ -2694,7 +2694,25 @@ paths:
       tags: [Resources]
       summary: Update resource
       description: |
-        Update resource details
+        Replace a resource's settings. Send the desired `resourceIdentifier` and `description`
+        alongside `expectedSettings` copied verbatim from `GET /api/v1/admin/resources/{id}`
+        (including empty strings and exact line endings). Exclude `id` and `isSystemLevelResource`
+        from `expectedSettings`. A system-level resource's `resourceIdentifier` cannot be changed.
+
+        Every field in `expectedSettings` is compared byte-for-byte with no trimming, case folding,
+        or line-ending conversion. When any setting changed after the read, the request returns
+        `409 CONCURRENT_UPDATE` with no current values and saves nothing. Read the resource again,
+        review intervening changes, and reapply your edit.
+
+        On `400` (aside from a malformed bearer request, `INVALID_REQUEST`), `error_code` is
+        `INVALID_REQUEST_BODY` for malformed JSON, a non-object body, or wrong JSON types on
+        desired fields. `error_code` is `VALIDATION_ERROR` for an invalid resource ID or a missing,
+        `null`, wrong-type, repeated, ambiguously spelled, incomplete, or unsupported
+        `expectedSettings` member (with `error_field` pointing to that member). Invalid desired
+        `resourceIdentifier` or `description` values and attempts to rename a system-level resource
+        return their catalog keys; when all checked expectations match and another resource or
+        client already uses a new `resourceIdentifier`, `error_code` is
+        `handler.resource.identifier_in_use` or `handler.resource.identifier_names_client`.
 
         A token whose `amr` claim carries `remembered_browser` or a malformed value is refused with
         401 (`INSUFFICIENT_USER_AUTHENTICATION`) and RFC 9470's step-up challenge naming
@@ -2714,6 +2732,12 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/UpdateResourceRequest'
+            example:
+              resourceIdentifier: orders-api
+              description: "Orders\nBilling"
+              expectedSettings:
+                resourceIdentifier: orders-api
+                description: "Orders"
       responses:
         '200':
           description: Resource updated
@@ -2729,6 +2753,15 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: |
+            One or more stored resource settings differ from expectedSettings. error_code is
+            CONCURRENT_UPDATE; nothing was saved and no current values are returned. Read the
+            resource again, review intervening changes, and reapply your edit.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '500':
           $ref: '#/components/responses/InternalServerError'
     delete:
@@ -13034,6 +13067,21 @@ components:
       required:
         - resource
 
+    ExpectedResourceSettings:
+      type: object
+      additionalProperties: false
+      description: |
+        The resource's settings as last read from `GET /api/v1/admin/resources/{id}`, copied
+        verbatim including empty strings and line endings.
+      properties:
+        resourceIdentifier:
+          type: string
+        description:
+          type: string
+      required:
+        - resourceIdentifier
+        - description
+
     UpdateResourceRequest:
       type: object
       properties:
@@ -13042,6 +13090,11 @@ components:
         description:
           type: string
           description: At most 100 UTF-16 code units.
+        expectedSettings:
+          $ref: '#/components/schemas/ExpectedResourceSettings'
+      required:
+        - resourceIdentifier
+        - expectedSettings
 
     UpdateResourceResponse:
       type: object

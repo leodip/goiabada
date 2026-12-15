@@ -64,7 +64,7 @@ var (
 
 	charUpdateUserPhone = &api.UpdateUserPhoneRequest{PhoneNumber: "5555678"}
 	charCreateResource  = &api.CreateResourceRequest{ResourceIdentifier: "a-new-resource"}
-	charUpdateResource  = &api.UpdateResourceRequest{ResourceIdentifier: "a-resource"}
+	charUpdateResource  = &api.UpdateResourceRequest{ResourceIdentifier: "a-resource", ExpectedSettings: &api.ExpectedResourceSettings{ResourceIdentifier: "a-resource"}}
 
 	charUpdateEmailSettings           = &api.UpdateSettingsEmailRequest{SMTPHost: "smtp.example.com"}
 	charSendTestEmail                 = &api.SendTestEmailRequest{To: "jane@example.com"}

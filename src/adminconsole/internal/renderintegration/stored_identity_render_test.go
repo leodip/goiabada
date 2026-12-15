@@ -256,13 +256,18 @@ func (s *resourceSettingsTabAPI) UpdateResource(_ context.Context, _ string, _ i
 // A refused resource save draws the title and the original identifier the rename question compares
 // against from the stored resource, so a second attempt at the same rename is asked again.
 func TestRender_AdminResourceSettings_ARefusedSaveKeepsTheStoredResource(t *testing.T) {
-	apiClient := &resourceSettingsTabAPI{stored: &api.ResourceResponse{ID: 3, ResourceIdentifier: "billing-api",
-		Description: "Billing"}}
+	stored := &api.ResourceResponse{ID: 3, ResourceIdentifier: "billing-api", Description: "Billing"}
+	apiClient := &resourceSettingsTabAPI{stored: stored}
+	expectedForm, err := render.EncodeExpectedSettings(api.ExpectedResourceSettings{
+		ResourceIdentifier: stored.ResourceIdentifier,
+		Description:        stored.Description,
+	})
+	require.NoError(t, err)
 
 	out := serveRefusal(t,
 		adminresourcehandlers.HandleSettingsPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, nil, "https://console.example"),
 		"/admin/resources/3/settings",
-		url.Values{"resourceIdentifier": {"invoices-api"}, "description": {"Invoices"}},
+		url.Values{"resourceIdentifier": {"invoices-api"}, "description": {"Invoices"}, "expectedSettings": {expectedForm}},
 		handlertest.WithPathValue("resourceId", "3"))
 
 	assert.Contains(t, out, "The resource identifier is already in use.")
@@ -270,6 +275,7 @@ func TestRender_AdminResourceSettings_ARefusedSaveKeepsTheStoredResource(t *test
 	assert.Contains(t, out, `<h1 class="page-title" id="page-title"><bdi dir="ltr">billing-api</bdi></h1>`, "the heading names the stored resource")
 	assert.NotContains(t, out, `id="page-title">invoices-api</h1>`)
 	assert.Contains(t, out, `data-stored-value="billing-api"`, "the rename question compares against the stored identifier")
+	assert.Contains(t, out, `<input type="hidden" name="expectedSettings" value="`+expectedForm+`">`)
 
 	identifier := inputRe("resourceIdentifier").FindString(out)
 	require.NotEmpty(t, identifier)

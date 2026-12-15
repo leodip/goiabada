@@ -9,11 +9,19 @@ import (
 	"testing"
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
+	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func expectedSettingsFromResource(r *record.Resource) *api.ExpectedResourceSettings {
+	return &api.ExpectedResourceSettings{
+		ResourceIdentifier: r.ResourceIdentifier,
+		Description:        r.Description,
+	}
+}
 
 // GET /api/v1/admin/resources/{id}
 func TestAPIResourceGet_Success(t *testing.T) {
@@ -99,6 +107,7 @@ func TestAPIResourceUpdatePut_Success(t *testing.T) {
 	updateReq := api.UpdateResourceRequest{
 		ResourceIdentifier: "updated-resource-" + fake.LetterN(6),
 		Description:        "  Updated desc  ",
+		ExpectedSettings:   expectedSettingsFromResource(res),
 	}
 	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/resources/" + strconv.FormatInt(res.ID, 10)
 	resp := makeAPIRequest(t, "PUT", url, accessToken, updateReq)
@@ -138,6 +147,7 @@ func TestAPIResourceUpdatePut_OntoAClientIdentifier(t *testing.T) {
 	resp := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateResourceRequest{
 		ResourceIdentifier: client.ClientIdentifier,
 		Description:        "Rename onto the client's identifier",
+		ExpectedSettings:   expectedSettingsFromResource(res),
 	})
 	defer func() { _ = resp.Body.Close() }()
 
@@ -164,6 +174,7 @@ func TestAPIResourceUpdatePut_UnchangedIdentifierNamingAClient(t *testing.T) {
 	resp := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateResourceRequest{
 		ResourceIdentifier: client.ClientIdentifier, // unchanged, though it names the client above
 		Description:        "Still editable",
+		ExpectedSettings:   expectedSettingsFromResource(res),
 	})
 	defer func() { _ = resp.Body.Close() }()
 
@@ -180,7 +191,7 @@ func TestAPIResourceUpdatePut_ValidationErrors(t *testing.T) {
 
 	// Empty identifier
 	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/resources/" + strconv.FormatInt(res.ID, 10)
-	resp := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateResourceRequest{ResourceIdentifier: "", Description: "x"})
+	resp := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateResourceRequest{ResourceIdentifier: "", Description: "x", ExpectedSettings: expectedSettingsFromResource(res)})
 	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 	var errResp api.ErrorResponse
@@ -190,7 +201,7 @@ func TestAPIResourceUpdatePut_ValidationErrors(t *testing.T) {
 
 	// Too long description
 	longDesc := strings.Repeat("a", 101)
-	resp2 := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateResourceRequest{ResourceIdentifier: "valid-identifier", Description: longDesc})
+	resp2 := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateResourceRequest{ResourceIdentifier: "valid-identifier", Description: longDesc, ExpectedSettings: expectedSettingsFromResource(res)})
 	defer func() { _ = resp2.Body.Close() }()
 	assert.Equal(t, http.StatusBadRequest, resp2.StatusCode)
 	var errResp2 api.ErrorResponse
@@ -198,7 +209,7 @@ func TestAPIResourceUpdatePut_ValidationErrors(t *testing.T) {
 	assert.Equal(t, "The description cannot exceed a maximum length of 100 characters", errResp2.ErrorDescription)
 
 	// Invalid identifier format
-	resp3 := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateResourceRequest{ResourceIdentifier: "invalid identifier", Description: "x"})
+	resp3 := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateResourceRequest{ResourceIdentifier: "invalid identifier", Description: "x", ExpectedSettings: expectedSettingsFromResource(res)})
 	defer func() { _ = resp3.Body.Close() }()
 	assert.Equal(t, http.StatusBadRequest, resp3.StatusCode)
 	var errResp3 api.ErrorResponse
@@ -216,7 +227,7 @@ func TestAPIResourceUpdatePut_DuplicateIdentifier(t *testing.T) {
 	}()
 
 	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/resources/" + strconv.FormatInt(res2.ID, 10)
-	resp := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateResourceRequest{ResourceIdentifier: res1.ResourceIdentifier, Description: "x"})
+	resp := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateResourceRequest{ResourceIdentifier: res1.ResourceIdentifier, Description: "x", ExpectedSettings: expectedSettingsFromResource(res2)})
 	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
 	var errResp api.ErrorResponse
@@ -239,6 +250,7 @@ func TestAPIResourceUpdatePut_SystemLevelResourceAllowed(t *testing.T) {
 	resp := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateResourceRequest{
 		ResourceIdentifier: sysRes.ResourceIdentifier, // Keep same identifier
 		Description:        newDesc,
+		ExpectedSettings:   expectedSettingsFromResource(sysRes),
 	})
 	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
@@ -263,6 +275,7 @@ func TestAPIResourceUpdatePut_SystemLevelResourceIdentifierChangeBlocked(t *test
 	resp := makeAPIRequest(t, "PUT", url, accessToken, api.UpdateResourceRequest{
 		ResourceIdentifier: "different-resource-identifier",
 		Description:        sysRes.Description,
+		ExpectedSettings:   expectedSettingsFromResource(sysRes),
 	})
 	defer func() { _ = resp.Body.Close() }()
 	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
@@ -345,6 +358,7 @@ func TestAPIResourceUpdatePut_AngleBracketsRejected(t *testing.T) {
 	updateReq := api.UpdateResourceRequest{
 		ResourceIdentifier: res.ResourceIdentifier,
 		Description:        "x > y",
+		ExpectedSettings:   expectedSettingsFromResource(res),
 	}
 	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/resources/" + strconv.FormatInt(res.ID, 10)
 	resp := makeAPIRequest(t, "PUT", url, accessToken, updateReq)
@@ -372,6 +386,7 @@ func TestAPIResourceUpdatePut_AmpersandsAndQuotesStoredVerbatim(t *testing.T) {
 	updateReq := api.UpdateResourceRequest{
 		ResourceIdentifier: res.ResourceIdentifier,
 		Description:        `Tom & Jerry said "hi"`,
+		ExpectedSettings:   expectedSettingsFromResource(res),
 	}
 	url := appConfig.AuthServer.BaseURL + "/api/v1/admin/resources/" + strconv.FormatInt(res.ID, 10)
 	resp := makeAPIRequest(t, "PUT", url, accessToken, updateReq)
@@ -382,4 +397,108 @@ func TestAPIResourceUpdatePut_AmpersandsAndQuotesStoredVerbatim(t *testing.T) {
 	stored, err := database.GetResourceByID(context.Background(), nil, res.ID)
 	require.NoError(t, err)
 	assert.Equal(t, `Tom & Jerry said "hi"`, stored.Description)
+}
+
+func TestAPIResourceUpdatePut_ExpectedSettingsAndConcurrentConflict(t *testing.T) {
+	accessToken, _ := createAdminClientWithToken(t)
+
+	res := createTestResource(t, "api-test-conflict-res-"+fake.LetterN(6), "Orders\nBilling")
+	defer func() { _ = database.DeleteResource(context.Background(), nil, res.ID) }()
+
+	resourceURL := appConfig.AuthServer.BaseURL + "/api/v1/admin/resources/" + strconv.FormatInt(res.ID, 10)
+
+	// 1. Legacy request without expectedSettings is refused with 400 VALIDATION_ERROR on /expectedSettings.
+	legacyResp := makeAPIRequest(t, http.MethodPut, resourceURL, accessToken, map[string]any{
+		"resourceIdentifier": res.ResourceIdentifier,
+		"description":        "Legacy write",
+	})
+	defer func() { _ = legacyResp.Body.Close() }()
+	require.Equal(t, http.StatusBadRequest, legacyResp.StatusCode)
+	var legacyErr api.ErrorResponse
+	require.NoError(t, json.NewDecoder(legacyResp.Body).Decode(&legacyErr))
+	assert.Equal(t, "VALIDATION_ERROR", legacyErr.ErrorCode)
+	assert.Equal(t, "/expectedSettings", legacyErr.ErrorField)
+
+	// 2. Both editors read the same baseline via GET.
+	readBaseline := func() api.ExpectedResourceSettings {
+		getResp := makeAPIRequest(t, http.MethodGet, resourceURL, accessToken, nil)
+		defer func() { _ = getResp.Body.Close() }()
+		require.Equal(t, http.StatusOK, getResp.StatusCode)
+		var got api.GetResourceResponse
+		require.NoError(t, json.NewDecoder(getResp.Body).Decode(&got))
+		return api.ExpectedResourceSettings{
+			ResourceIdentifier: got.Resource.ResourceIdentifier,
+			Description:        got.Resource.Description,
+		}
+	}
+	baseline := readBaseline()
+
+	// 3. Editor A updates only the description line ending (LF -> CRLF).
+	aResp := makeAPIRequest(t, http.MethodPut, resourceURL, accessToken, api.UpdateResourceRequest{
+		ResourceIdentifier: baseline.ResourceIdentifier,
+		Description:        "Orders\r\nBilling",
+		ExpectedSettings:   &baseline,
+	})
+	defer func() { _ = aResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, aResp.StatusCode)
+
+	afterA, err := database.GetResourceByID(context.Background(), nil, res.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "Orders\r\nBilling", afterA.Description)
+
+	// 4. Editor B submits against the old LF baseline (even renaming the identifier): 409 CONCURRENT_UPDATE.
+	bStaleResp := makeAPIRequest(t, http.MethodPut, resourceURL, accessToken, api.UpdateResourceRequest{
+		ResourceIdentifier: baseline.ResourceIdentifier + "-renamed",
+		Description:        baseline.Description,
+		ExpectedSettings:   &baseline,
+	})
+	defer func() { _ = bStaleResp.Body.Close() }()
+	require.Equal(t, http.StatusConflict, bStaleResp.StatusCode)
+	var staleErr api.ErrorResponse
+	require.NoError(t, json.NewDecoder(bStaleResp.Body).Decode(&staleErr))
+	assert.Equal(t, "CONCURRENT_UPDATE", staleErr.ErrorCode)
+	assert.Contains(t, staleErr.ErrorDescription, "This resource's settings changed")
+	assert.NotContains(t, staleErr.ErrorDescription, "Orders")
+
+	afterBStale, err := database.GetResourceByID(context.Background(), nil, res.ID)
+	require.NoError(t, err)
+	assert.Equal(t, afterA.ResourceIdentifier, afterBStale.ResourceIdentifier)
+	assert.Equal(t, afterA.Description, afterBStale.Description)
+	assert.Equal(t, afterA.UpdatedAt, afterBStale.UpdatedAt)
+
+	// 5. Editor B rereads, reviews, and reapplies the rename keeping CRLF verbatim.
+	freshBaseline := readBaseline()
+	assert.Equal(t, "Orders\r\nBilling", freshBaseline.Description)
+	bRetryResp := makeAPIRequest(t, http.MethodPut, resourceURL, accessToken, api.UpdateResourceRequest{
+		ResourceIdentifier: freshBaseline.ResourceIdentifier + "-renamed",
+		Description:        freshBaseline.Description,
+		ExpectedSettings:   &freshBaseline,
+	})
+	defer func() { _ = bRetryResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, bRetryResp.StatusCode)
+
+	// 6. Editor A now holds a stale non-description baseline (old resourceIdentifier): 409 CONCURRENT_UPDATE.
+	aStaleResp := makeAPIRequest(t, http.MethodPut, resourceURL, accessToken, api.UpdateResourceRequest{
+		ResourceIdentifier: freshBaseline.ResourceIdentifier,
+		Description:        "Editor A follow-up",
+		ExpectedSettings:   &freshBaseline,
+	})
+	defer func() { _ = aStaleResp.Body.Close() }()
+	require.Equal(t, http.StatusConflict, aStaleResp.StatusCode)
+
+	// 7. Editor A rereads and applies the description edit with the current baseline: 200 OK.
+	finalBaseline := readBaseline()
+	assert.Equal(t, baseline.ResourceIdentifier+"-renamed", finalBaseline.ResourceIdentifier)
+	aRetryResp := makeAPIRequest(t, http.MethodPut, resourceURL, accessToken, api.UpdateResourceRequest{
+		ResourceIdentifier: finalBaseline.ResourceIdentifier,
+		Description:        "Editor A follow-up",
+		ExpectedSettings:   &finalBaseline,
+	})
+	defer func() { _ = aRetryResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, aRetryResp.StatusCode)
+
+	finalStored, err := database.GetResourceByID(context.Background(), nil, res.ID)
+	require.NoError(t, err)
+	assert.Equal(t, baseline.ResourceIdentifier+"-renamed", finalStored.ResourceIdentifier)
+	assert.Equal(t, "Editor A follow-up", finalStored.Description)
 }

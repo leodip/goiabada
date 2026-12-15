@@ -76,6 +76,7 @@ func TestHandleSettingsGetAndPost_PreservesAndUpdatesStoredDescription(t *testin
 			handlertest.WithForm(url.Values{
 				"resourceIdentifier": {"billing-v2"},
 				"description":        {"Authorization server (system-level)"},
+				"expectedSettings":   {encodeExpectedResourcePayload(t, stored)},
 			}),
 		)
 		rec := httptest.NewRecorder()
@@ -86,6 +87,11 @@ func TestHandleSettingsGetAndPost_PreservesAndUpdatesStoredDescription(t *testin
 		require.NotNil(t, unrelatedAPI.gotReq)
 		assert.Equal(t, "billing-v2", unrelatedAPI.gotReq.ResourceIdentifier)
 		assert.Equal(t, "Authorization server (system-level)", unrelatedAPI.gotReq.Description)
+		require.NotNil(t, unrelatedAPI.gotReq.ExpectedSettings)
+		assert.Equal(t, api.ExpectedResourceSettings{
+			ResourceIdentifier: "billing-api",
+			Description:        "Authorization server (system-level)",
+		}, *unrelatedAPI.gotReq.ExpectedSettings)
 
 		editAPI := &resourceSettingsSaveFakeAPI{stored: stored}
 		req = handlertest.Request(http.MethodPost, "/admin/resources/7/settings",
@@ -94,6 +100,7 @@ func TestHandleSettingsGetAndPost_PreservesAndUpdatesStoredDescription(t *testin
 			handlertest.WithForm(url.Values{
 				"resourceIdentifier": {"billing-api"},
 				"description":        {"  Updated billing description  "},
+				"expectedSettings":   {encodeExpectedResourcePayload(t, stored)},
 			}),
 		)
 		rec = httptest.NewRecorder()
@@ -153,15 +160,15 @@ func TestHandleSettingsGetAndPost_MultilineDescription(t *testing.T) {
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
-				apiClient := &resourceSettingsSaveFakeAPI{
-					stored: &api.ResourceResponse{ID: 7, ResourceIdentifier: "billing-api", Description: tc.storedDesc},
-				}
+				stored := &api.ResourceResponse{ID: 7, ResourceIdentifier: "billing-api", Description: tc.storedDesc}
+				apiClient := &resourceSettingsSaveFakeAPI{stored: stored}
 				req := handlertest.Request(http.MethodPost, "/admin/resources/7/settings",
 					handlertest.WithAccessToken(),
 					handlertest.WithPathValue("resourceId", "7"),
 					handlertest.WithForm(url.Values{
 						"resourceIdentifier": {"billing-v2"},
 						"description":        {tc.postedDesc},
+						"expectedSettings":   {encodeExpectedResourcePayload(t, stored)},
 					}),
 				)
 				rec := httptest.NewRecorder()
@@ -194,15 +201,15 @@ func TestHandleSettingsGetAndPost_MultilineDescription(t *testing.T) {
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
-				apiClient := &resourceSettingsSaveFakeAPI{
-					stored: &api.ResourceResponse{ID: 7, ResourceIdentifier: "billing-api", Description: tc.storedDesc},
-				}
+				stored := &api.ResourceResponse{ID: 7, ResourceIdentifier: "billing-api", Description: tc.storedDesc}
+				apiClient := &resourceSettingsSaveFakeAPI{stored: stored}
 				req := handlertest.Request(http.MethodPost, "/admin/resources/7/settings",
 					handlertest.WithAccessToken(),
 					handlertest.WithPathValue("resourceId", "7"),
 					handlertest.WithForm(url.Values{
 						"resourceIdentifier": {"billing-api"},
 						"description":        {tc.postedDesc},
+						"expectedSettings":   {encodeExpectedResourcePayload(t, stored)},
 					}),
 				)
 				rec := httptest.NewRecorder()
@@ -264,8 +271,9 @@ func TestHandleSettingsGetAndPost_MultilineDescription(t *testing.T) {
 				handlertest.RefuseInternalServerError(t, httpHelper)
 				handlertest.ExpectRender(httpHelper, "/layouts/menu_layout.html", "/admin_resources_settings.html").Once()
 
+				stored := &api.ResourceResponse{ID: 7, ResourceIdentifier: "billing-api", Description: tc.storedDesc}
 				apiClient := &resourceSettingsSaveFakeAPI{
-					stored:    &api.ResourceResponse{ID: 7, ResourceIdentifier: "billing-api", Description: tc.storedDesc},
+					stored:    stored,
 					updateErr: &apiclient.APIError{Code: tc.errCode, Message: tc.errMsg, StatusCode: http.StatusBadRequest},
 				}
 				req := handlertest.Request(http.MethodPost, "/admin/resources/7/settings",
@@ -274,6 +282,7 @@ func TestHandleSettingsGetAndPost_MultilineDescription(t *testing.T) {
 					handlertest.WithForm(url.Values{
 						"resourceIdentifier": {"billing-api"},
 						"description":        {tc.postedDesc},
+						"expectedSettings":   {encodeExpectedResourcePayload(t, stored)},
 					}),
 				)
 				HandleSettingsPost(httpHelper, testStore(), apiClient, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), req)

@@ -440,7 +440,11 @@ func TestAdminRoutes_ProtectedActionsHandleStepUpBeforeClassification(t *testing
 		},
 		{
 			name: "resource settings POST", method: http.MethodPost, path: "/admin/resources/3/settings",
-			form:           url.Values{"resourceIdentifier": {"orders"}, "description": {"Updated"}},
+			form: url.Values{
+				"resourceIdentifier": {"orders"},
+				"description":        {"Updated"},
+				"expectedSettings":   {base64.RawURLEncoding.EncodeToString([]byte(`{"resourceIdentifier":"orders","description":""}`))},
+			},
 			wantReturnPath: "/admin/resources/3/settings", wantAPIMethod: http.MethodPut, wantAPIPath: "/api/v1/admin/resources/3",
 		},
 		{

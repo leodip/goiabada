@@ -240,6 +240,24 @@ func TestResourceRefusals_AreInTheRequestsLanguage(t *testing.T) {
 	}
 	longDescription := strings.Repeat("a", 101)
 
+	const ordinaryExpected = `"expectedSettings":{"resourceIdentifier":"a-resource","description":"A resource"}`
+	const systemExpected = `"expectedSettings":{"resourceIdentifier":"authserver","description":""}`
+	updateTx := func(stored *record.Resource, body string, expect func(database *datamocks.Database, tx *sql.Tx)) func(*testing.T, string) *httptest.ResponseRecorder {
+		return func(t *testing.T, acceptLanguage string) *httptest.ResponseRecorder {
+			database := datamocks.NewDatabase(t)
+			tx := &sql.Tx{}
+			database.On("GetResourceByID", mock.Anything, (*sql.Tx)(nil), stored.ID).Return(stored, nil).Once()
+			datamocks.ExpectRunInTransaction(database, tx)
+			if expect != nil {
+				expect(database, tx)
+			}
+			r := httptest.NewRequest(http.MethodPut, "/api/v1/admin/resources/x", strings.NewReader(body))
+			r = inRequestLanguage(withPathValue(r, "id", strconv.FormatInt(stored.ID, 10)), acceptLanguage)
+			rr := httptest.NewRecorder()
+			HandleResourceUpdatePut(database, inputvalidation.NewIdentifierValidator(), handlersmocks.NewAuditLogger(t)).ServeHTTP(rr, r)
+			return rr
+		}
+	}
 	assertRefusalLanguages(t, []refusalCase{
 		{
 			name:       "create with no identifier",
@@ -278,7 +296,7 @@ func TestResourceRefusals_AreInTheRequestsLanguage(t *testing.T) {
 		},
 		{
 			name:       "update with no identifier",
-			serve:      update(ordinary(), `{"resourceIdentifier":"","description":"d"}`, nil),
+			serve:      update(ordinary(), `{"resourceIdentifier":"","description":"d",`+ordinaryExpected+`}`, nil),
 			status:     http.StatusBadRequest,
 			code:       "handler.resource.identifier_required",
 			english:    "Resource identifier is required",
@@ -286,7 +304,7 @@ func TestResourceRefusals_AreInTheRequestsLanguage(t *testing.T) {
 		},
 		{
 			name:       "update with a description past the bound",
-			serve:      update(ordinary(), `{"resourceIdentifier":"a-resource","description":"`+longDescription+`"}`, nil),
+			serve:      update(ordinary(), `{"resourceIdentifier":"a-resource","description":"`+longDescription+`",`+ordinaryExpected+`}`, nil),
 			status:     http.StatusBadRequest,
 			code:       "handler.resource.description_too_long",
 			english:    "The description cannot exceed a maximum length of 100 characters",
@@ -294,8 +312,11 @@ func TestResourceRefusals_AreInTheRequestsLanguage(t *testing.T) {
 		},
 		{
 			name: "update onto another resource's identifier",
-			serve: update(ordinary(), `{"resourceIdentifier":"other-resource","description":"d"}`,
-				identifierHeldBy("other-resource", &record.Resource{ID: 6, ResourceIdentifier: "other-resource"})),
+			serve: updateTx(ordinary(), `{"resourceIdentifier":"other-resource","description":"d",`+ordinaryExpected+`}`,
+				func(database *datamocks.Database, tx *sql.Tx) {
+					database.On("GetResourceByIDForUpdate", mock.Anything, tx, int64(5)).Return(ordinary(), nil).Once()
+					database.On("GetResourceByResourceIdentifier", mock.Anything, tx, "other-resource").Return(&record.Resource{ID: 6, ResourceIdentifier: "other-resource"}, nil).Once()
+				}),
 			status:     http.StatusBadRequest,
 			code:       "handler.resource.identifier_in_use",
 			english:    "The resource identifier is already in use",
@@ -303,9 +324,10 @@ func TestResourceRefusals_AreInTheRequestsLanguage(t *testing.T) {
 		},
 		{
 			name: "update onto a client's identifier",
-			serve: update(ordinary(), `{"resourceIdentifier":"named-like-a-client","description":"d"}`, func(database *datamocks.Database) {
-				database.On("GetResourceByResourceIdentifier", mock.Anything, (*sql.Tx)(nil), "named-like-a-client").Return(nil, nil).Once()
-				database.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), "named-like-a-client").Return(&record.Client{ID: 8, ClientIdentifier: "named-like-a-client"}, nil).Once()
+			serve: updateTx(ordinary(), `{"resourceIdentifier":"named-like-a-client","description":"d",`+ordinaryExpected+`}`, func(database *datamocks.Database, tx *sql.Tx) {
+				database.On("GetResourceByIDForUpdate", mock.Anything, tx, int64(5)).Return(ordinary(), nil).Once()
+				database.On("GetResourceByResourceIdentifier", mock.Anything, tx, "named-like-a-client").Return(nil, nil).Once()
+				database.On("GetClientByClientIdentifier", mock.Anything, tx, "named-like-a-client").Return(&record.Client{ID: 8, ClientIdentifier: "named-like-a-client"}, nil).Once()
 			}),
 			status:     http.StatusBadRequest,
 			code:       "handler.resource.identifier_names_client",
@@ -313,12 +335,25 @@ func TestResourceRefusals_AreInTheRequestsLanguage(t *testing.T) {
 			portuguese: "O identificador do recurso já está em uso por um cliente",
 		},
 		{
-			name:       "update renaming the system resource",
-			serve:      update(system(), `{"resourceIdentifier":"renamed-system","description":"d"}`, identifierHeldBy("renamed-system", nil)),
+			name: "update renaming the system resource",
+			serve: updateTx(system(), `{"resourceIdentifier":"renamed-system","description":"d",`+systemExpected+`}`, func(database *datamocks.Database, tx *sql.Tx) {
+				database.On("GetResourceByIDForUpdate", mock.Anything, tx, int64(1)).Return(system(), nil).Once()
+			}),
 			status:     http.StatusBadRequest,
 			code:       "handler.resource.system_level_identifier_fixed",
 			english:    "The identifier of a system-level resource cannot be changed.",
 			portuguese: "O identificador de um recurso em nível de sistema não pode ser alterado.",
+		},
+		{
+			name: "update with stale expectedSettings",
+			serve: updateTx(ordinary(), `{"resourceIdentifier":"a-resource","description":"d",`+ordinaryExpected+`}`, func(database *datamocks.Database, tx *sql.Tx) {
+				database.On("GetResourceByIDForUpdate", mock.Anything, tx, int64(5)).
+					Return(&record.Resource{ID: 5, ResourceIdentifier: "a-resource", Description: "Changed"}, nil).Once()
+			}),
+			status:     http.StatusConflict,
+			code:       "CONCURRENT_UPDATE",
+			english:    "This resource's settings changed after they were loaded. Nothing was saved: read the resource again, review it and try again.",
+			portuguese: "As configurações deste recurso mudaram depois de serem carregadas. Nada foi salvo: leia o recurso novamente, revise e tente novamente.",
 		},
 		{
 			name: "delete of the system resource",

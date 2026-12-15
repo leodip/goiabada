@@ -2862,6 +2862,7 @@
 "handler.administrators.last_administrator" = "Nach dieser Änderung gäbe es kein aktiviertes Konto mit authserver:manage mehr. Erteilen Sie diese Berechtigung zuerst einem anderen Konto."
 "handler.group.client_members_scope_required" = "Diese Gruppe enthält Clients als Mitglieder, daher erfordert dieser Vorgang zusätzlich den Scope authserver:manage-clients."
 "handler.group.settings_changed" = "Die Einstellungen dieser Gruppe haben sich nach dem Laden geändert. Es wurde nichts gespeichert: Lesen Sie die Gruppe erneut, prüfen Sie sie und versuchen Sie es erneut."
+"handler.resource.settings_changed" = "Die Einstellungen dieser Ressource haben sich nach dem Laden geändert. Es wurde nichts gespeichert: Lesen Sie die Ressource erneut, prüfen Sie sie und versuchen Sie es erneut."
 "handler.image_upload.too_large" = "Datei zu groß oder ungültige Formulardaten."
 "handler.image_upload.no_file" = "Keine Bilddatei angegeben."
 "handler.brand_asset.no_file" = "Keine Datei angegeben."

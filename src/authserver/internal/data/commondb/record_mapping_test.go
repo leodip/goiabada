@@ -146,6 +146,14 @@ func resourceMapping() mappingCase {
 			"GetResourceByID": func(ctx context.Context, d *Database) (any, error) {
 				return d.GetResourceByID(ctx, nil, 1)
 			},
+			"GetResourceByIDForUpdate": func(ctx context.Context, d *Database) (any, error) {
+				tx, err := d.BeginTransaction(ctx)
+				if err != nil {
+					return nil, err
+				}
+				defer func() { _ = d.RollbackTransaction(ctx, tx) }()
+				return d.GetResourceByIDForUpdate(ctx, tx, 1)
+			},
 			"GetResourceByResourceIdentifier": func(ctx context.Context, d *Database) (any, error) {
 				// The distinct value the row carries, so the exact-match check keeps it.
 				return d.GetResourceByResourceIdentifier(ctx, nil, distinctString("resource_identifier"))

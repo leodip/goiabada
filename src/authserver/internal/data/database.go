@@ -520,6 +520,9 @@ type Database interface {
 	CreateResource(ctx context.Context, tx *sql.Tx, resource *record.Resource) error
 	UpdateResource(ctx context.Context, tx *sql.Tx, resource *record.Resource) error
 	GetResourceByID(ctx context.Context, tx *sql.Tx, resourceID int64) (*record.Resource, error)
+	// GetResourceByIDForUpdate reads the resource as last committed and takes its row until the
+	// caller's transaction ends, without writing it (#1202 decision 6). tx is required.
+	GetResourceByIDForUpdate(ctx context.Context, tx *sql.Tx, resourceID int64) (*record.Resource, error)
 	GetResourcesByIDs(ctx context.Context, tx *sql.Tx, resourceIDs []int64) ([]record.Resource, error)
 	GetResourceByResourceIdentifier(ctx context.Context, tx *sql.Tx, resourceIdentifier string) (*record.Resource, error)
 	GetAllResources(ctx context.Context, tx *sql.Tx) ([]record.Resource, error)

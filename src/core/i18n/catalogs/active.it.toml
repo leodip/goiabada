@@ -2866,6 +2866,7 @@
 "handler.administrators.last_administrator" = "Questa modifica lascerebbe il sistema senza utenti abilitati con authserver:manage. Assegna prima questo permesso a un altro utente."
 "handler.group.client_members_scope_required" = "Questo gruppo ha client tra i membri, quindi questa operazione richiede anche lo scope authserver:manage-clients."
 "handler.group.settings_changed" = "Le impostazioni di questo gruppo sono cambiate dopo il caricamento. Non è stato salvato nulla: leggi di nuovo il gruppo, controllalo e riprova."
+"handler.resource.settings_changed" = "Le impostazioni di questa risorsa sono cambiate dopo il caricamento. Non è stato salvato nulla: leggi di nuovo la risorsa, controllala e riprova."
 "handler.image_upload.too_large" = "File troppo grande o dati del modulo non validi"
 "handler.image_upload.no_file" = "Nessun file immagine fornito"
 "handler.brand_asset.no_file" = "Nessun file fornito"

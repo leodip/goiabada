@@ -164,6 +164,26 @@ func DecodeExpectedGroupSettings(values []string) (api.ExpectedGroupSettings, bo
 	}, true
 }
 
+// DecodeExpectedResourceSettings strictly decodes a posted resource Settings expectedSettings value.
+func DecodeExpectedResourceSettings(values []string) (api.ExpectedResourceSettings, bool) {
+	obj, ok := DecodeExpectedSettingsJSON(values)
+	if !ok || !obj.HasExactFieldCount(2) {
+		return api.ExpectedResourceSettings{}, false
+	}
+	resourceIdentifier, ok := obj.String("resourceIdentifier")
+	if !ok {
+		return api.ExpectedResourceSettings{}, false
+	}
+	description, ok := obj.String("description")
+	if !ok {
+		return api.ExpectedResourceSettings{}, false
+	}
+	return api.ExpectedResourceSettings{
+		ResourceIdentifier: resourceIdentifier,
+		Description:        description,
+	}, true
+}
+
 // IsConcurrentUpdate reports whether the Admin API refused the write with 409 CONCURRENT_UPDATE.
 func IsConcurrentUpdate(err error) bool {
 	var apiErr *apiclient.APIError

@@ -35,12 +35,21 @@ type GetResourceResponse struct {
 	Resource ResourceResponse `json:"resource"`
 }
 
+// ExpectedResourceSettings carries the resource's settings as the caller last read them from
+// GET /api/v1/admin/resources/{id}. PUT /api/v1/admin/resources/{id} compares every field
+// byte-for-byte under the locking resource read before writing (#1202 decision 6).
+type ExpectedResourceSettings struct {
+	ResourceIdentifier string `json:"resourceIdentifier"`
+	Description        string `json:"description"`
+}
+
 // UpdateResourceRequest is used to update an existing resource via the admin API.
 // Validation (required fields, identifier format, uniqueness, description length)
 // is performed by the authserver.
 type UpdateResourceRequest struct {
-	ResourceIdentifier string `json:"resourceIdentifier"`
-	Description        string `json:"description"`
+	ResourceIdentifier string                    `json:"resourceIdentifier"`
+	Description        string                    `json:"description"`
+	ExpectedSettings   *ExpectedResourceSettings `json:"expectedSettings,omitempty"`
 }
 
 // UpdateResourceResponse returns the updated resource

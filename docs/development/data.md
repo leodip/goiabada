@@ -406,7 +406,18 @@ leaving `updated_at` unchanged); `UpdateClient` leaves the column alone (`dont-u
 takes the brand's row in its transaction and, for a token without `authserver:manage`, compares
 the normalized footer links, support contact and custom CSS against that locked row before
 `UpdateBrand`, rolling back with nothing saved when an administrator changed them meanwhile
-(`brand_locking_read_test.go` shows the locking read on every engine), and #622's legal document lifecycle writes
+(`brand_locking_read_test.go` shows the locking read on every engine), #1202's resource settings
+update (`GetResourceByIDForUpdate`): `HandleResourceUpdatePut` takes `GetResourceByIDForUpdate` as
+the first statement of every transaction attempt without touching the administrators' lock or any
+permission row (leaving MySQL's snapshot unfixed across the wait and returning `404 NOT_FOUND`
+without audit if the resource disappeared), refuses a system-level identifier rename on the locked
+row before comparing `expectedSettings` (`resourceIdentifier` and `description`) byte-for-byte
+against it (answering `409 CONCURRENT_UPDATE` without leaking current values or writing anything on
+mismatch), then checks resource and client identifier collisions on the transaction before
+`UpdateResource` (mapping `data.ErrUniqueViolation` to `400 handler.resource.identifier_in_use`)
+and rebuilds the update onto the freshly locked row on every retry
+(`resource_settings_overlap_test.go` shows the locking read and overlapping saves on every engine,
+including SQL Server with READ_COMMITTED_SNAPSHOT on), and #622's legal document lifecycle writes
 (`AcquireLegalDocumentRow`): a draft
 save, publish, retire, restore, delete and a change of apps each read the document again under its
 row and decide on that, so a publish clears only the draft it froze, a save cannot rename a document

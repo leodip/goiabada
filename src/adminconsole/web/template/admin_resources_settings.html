@@ -11,9 +11,12 @@
 {{/* errorField names the field a refusal is about: each refusal about a field is drawn as a
      field-error directly under that field and named first in its aria-describedby, with the field
      marked invalid and focused (#845). A refusal naming no field stays in #resource-error at the
-     top. A save asks first, in one dialog, about a renamed identifier, and always on the auth
-     server's own resource, whose identifier is fixed. */}}
+     top. The loaded settings go back as canonical unpadded base64url UTF-8 JSON in
+     expectedSettings so stale or malformed POSTs refuse locally or via 409 CONCURRENT_UPDATE and
+     reload current values for review (#1202 decision 7). A save asks first, in one dialog, about a
+     renamed identifier, and always on the auth server's own resource, whose identifier is fixed. */}}
 <form class="panel" method="post" novalidate data-confirm-dialog="confirmSave" data-confirm-title="{{ T $.ctx "adminconsole.admin_resources.modal.save_title" }}"{{ if .isSystemLevelResource }} data-confirm-always="{{ T $.ctx "adminconsole.admin_resources.modal.system_save_warning" }}"{{ end }}>
+  <input type="hidden" name="expectedSettings" value="{{ .expectedSettings }}">
   <div class="panel-body stacked">
     {{ if .error }}{{ if not .errorField }}
     <div class="notice notice-danger" role="alert" id="resource-error">

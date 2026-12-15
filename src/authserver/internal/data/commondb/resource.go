@@ -50,6 +50,15 @@ var selectResourceByID = statement{
 	mssql:    "SELECT " + resourceColumns.mssql + " FROM resources WHERE id = @p1",
 }
 
+// selectResourceByIDForUpdate is the locking read GetResourceByIDForUpdate runs, the lock in each
+// engine's own grammar, as selectBrandByIDForUpdate spells it.
+var selectResourceByIDForUpdate = statement{
+	sqlite:   "SELECT " + resourceColumns.sqlite + " FROM resources WHERE id = ?",
+	mysql:    "SELECT " + resourceColumns.mysql + " FROM resources WHERE id = ? FOR UPDATE",
+	postgres: "SELECT " + resourceColumns.postgres + " FROM resources WHERE id = $1 FOR UPDATE",
+	mssql:    "SELECT " + resourceColumns.mssql + " FROM resources WITH (UPDLOCK, ROWLOCK) WHERE id = @p1",
+}
+
 var selectResourceByResourceIdentifier = statement{
 	sqlite:   "SELECT " + resourceColumns.sqlite + " FROM resources WHERE resource_identifier = ?",
 	mysql:    "SELECT " + resourceColumns.mysql + " FROM resources WHERE resource_identifier = ?",
@@ -132,6 +141,21 @@ func (d *Database) UpdateResource(ctx context.Context, tx *sql.Tx, resource *rec
 
 func (d *Database) GetResourceByID(ctx context.Context, tx *sql.Tx, resourceID int64) (*record.Resource, error) {
 	return queryOne(ctx, d, tx, selectResourceByID.text(d.Dialect), []any{resourceID}, scanResource, "resource")
+}
+
+// GetResourceByIDForUpdate reads the resource as last committed and takes its row for the rest of
+// the caller's transaction, without writing it: a locking read, as GetBrandByIDForUpdate is a
+// brand's. Resource Settings takes this read first on every attempt so concurrent updates serialize
+// and MySQL's snapshot stays unfixed across the wait (#1202 decision 6).
+//
+// tx is required, for the reason GetUserByIDForUpdate gives.
+func (d *Database) GetResourceByIDForUpdate(ctx context.Context, tx *sql.Tx, resourceID int64) (*record.Resource, error) {
+
+	if tx == nil {
+		return nil, errs.New("a locking read of a resource requires a transaction: an autocommitted statement releases the row before the caller can decide on it")
+	}
+
+	return queryOne(ctx, d, tx, selectResourceByIDForUpdate.text(d.Dialect), []any{resourceID}, scanResource, "resource")
 }
 
 func (d *Database) GetResourceByResourceIdentifier(ctx context.Context, tx *sql.Tx, resourceIdentifier string) (*record.Resource, error) {

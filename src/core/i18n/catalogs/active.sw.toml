@@ -2893,6 +2893,7 @@
 "handler.administrators.last_administrator" = "Mabadiliko haya yangeacha hakuna mtumiaji aliyewashwa anayeshikilia authserver:manage. Mpe mtumiaji mwingine kwanza."
 "handler.group.client_members_scope_required" = "Kikundi hiki kina wanachama wateja, kwa hivyo operesheni hii pia inahitaji scope ya authserver:manage-clients."
 "handler.group.settings_changed" = "Mipangilio ya kikundi hiki ilibadilika baada ya kupakiwa. Hakuna kilichohifadhiwa: kisome kikundi tena, kikague na ujaribu tena."
+"handler.resource.settings_changed" = "Mipangilio ya rasilimali hii ilibadilika baada ya kupakiwa. Hakuna kilichohifadhiwa: isome rasilimali tena, ikague na ujaribu tena."
 "handler.image_upload.too_large" = "Faili ni kubwa mno au data ya fomu si sahihi"
 "handler.image_upload.no_file" = "Hakuna faili la picha lililotolewa"
 "handler.brand_asset.no_file" = "Hakuna faili lililotolewa"

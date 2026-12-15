@@ -275,3 +275,30 @@ func parseExpectedGroupSettings(root *strictJSONObject) (api.ExpectedGroupSettin
 		IncludeInAccessToken: includeInAccessToken,
 	}, nil
 }
+
+var expectedResourceSettingsKeys = map[string]struct{}{
+	"resourceIdentifier": {},
+	"description":        {},
+}
+
+func parseExpectedResourceSettings(root *strictJSONObject) (api.ExpectedResourceSettings, *expectedFieldError) {
+	expObj, fieldErr := requireExpectedSettingsObject(root)
+	if fieldErr != nil {
+		return api.ExpectedResourceSettings{}, fieldErr
+	}
+	resourceIdentifier, fieldErr := expObj.requireString("resourceIdentifier")
+	if fieldErr != nil {
+		return api.ExpectedResourceSettings{}, fieldErr
+	}
+	description, fieldErr := expObj.requireString("description")
+	if fieldErr != nil {
+		return api.ExpectedResourceSettings{}, fieldErr
+	}
+	if fieldErr := expObj.rejectUnknownKeys(expectedResourceSettingsKeys); fieldErr != nil {
+		return api.ExpectedResourceSettings{}, fieldErr
+	}
+	return api.ExpectedResourceSettings{
+		ResourceIdentifier: resourceIdentifier,
+		Description:        description,
+	}, nil
+}

@@ -82,19 +82,38 @@ func TestRender_AdminResourceNew_RefusedFieldsAndNoField(t *testing.T) {
 // ---- Resources > Settings ----
 
 type resourceSettingsRefusalAPI struct {
-	stored *api.ResourceResponse
-	err    error
-	gotReq *api.UpdateResourceRequest
+	stored      *api.ResourceResponse
+	reload      *api.ResourceResponse
+	getCalls    int
+	updateCalls int
+	err         error
+	gotReq      *api.UpdateResourceRequest
 }
 
 func (a *resourceSettingsRefusalAPI) GetResourceByID(_ context.Context, _ string, _ int64) (*api.ResourceResponse, error) {
+	a.getCalls++
+	if a.getCalls > 1 && a.reload != nil {
+		reloaded := *a.reload
+		return &reloaded, nil
+	}
 	stored := *a.stored
 	return &stored, nil
 }
 
 func (a *resourceSettingsRefusalAPI) UpdateResource(_ context.Context, _ string, _ int64, req *api.UpdateResourceRequest) (*api.ResourceResponse, error) {
+	a.updateCalls++
 	a.gotReq = req
 	return nil, a.err
+}
+
+func encodedExpectedResourceSettings(t *testing.T, r *api.ResourceResponse) string {
+	t.Helper()
+	encoded, err := render.EncodeExpectedSettings(api.ExpectedResourceSettings{
+		ResourceIdentifier: r.ResourceIdentifier,
+		Description:        r.Description,
+	})
+	require.NoError(t, err)
+	return encoded
 }
 
 // A refusal about a field on Resource settings draws its message directly under that field and
@@ -102,6 +121,9 @@ func (a *resourceSettingsRefusalAPI) UpdateResource(_ context.Context, _ string,
 func TestRender_AdminResourceSettings_RefusedFieldsAndNoField(t *testing.T) {
 	post := func(stored *api.ResourceResponse, err error, form url.Values) string {
 		t.Helper()
+		if _, ok := form["expectedSettings"]; !ok {
+			form.Set("expectedSettings", encodedExpectedResourceSettings(t, stored))
+		}
 		return serveRefusal(t,
 			adminresourcehandlers.HandleSettingsPost(render.New(web.TemplateFS(), web.StaticFS()), nil,
 				&resourceSettingsRefusalAPI{stored: stored, err: err}, nil, "https://console.example"),
@@ -109,6 +131,7 @@ func TestRender_AdminResourceSettings_RefusedFieldsAndNoField(t *testing.T) {
 	}
 
 	billing := &api.ResourceResponse{ID: 7, ResourceIdentifier: "billing", Description: "Billing"}
+	expectedBilling := encodedExpectedResourceSettings(t, billing)
 
 	t.Run("identifier refused", func(t *testing.T) {
 		out := post(billing, &apiclient.APIError{
@@ -153,10 +176,55 @@ func TestRender_AdminResourceSettings_RefusedFieldsAndNoField(t *testing.T) {
 
 		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="resource-error">`)
 		assert.Contains(t, out, `<p>Erro geral.</p>`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedSettings" value="`+expectedBilling+`">`)
 		assert.NotContains(t, out, `class="field-error"`)
 		assert.NotContains(t, out, `aria-invalid="true"`)
 		assert.Contains(t, inputRe("resourceIdentifier").FindString(out), `autofocus`)
 		assert.Equal(t, 1, strings.Count(out, `autofocus`))
+	})
+
+	t.Run("409 CONCURRENT_UPDATE discards stale draft and renders fresh editable settings and baseline", func(t *testing.T) {
+		fresh := &api.ResourceResponse{ID: 7, ResourceIdentifier: "invoices", Description: "Invoices\nAPI"}
+		expectedFresh := encodedExpectedResourceSettings(t, fresh)
+		apiClient := &resourceSettingsRefusalAPI{
+			stored: billing,
+			reload: fresh,
+			err: &apiclient.APIError{
+				Code:       "CONCURRENT_UPDATE",
+				Message:    "As configurações deste recurso mudaram depois de serem carregadas. Nada foi salvo: leia o recurso novamente, revise e tente novamente.",
+				StatusCode: http.StatusConflict,
+			},
+		}
+		out := serveRefusal(t,
+			adminresourcehandlers.HandleSettingsPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, nil, "https://console.example"),
+			"/admin/resources/7/settings",
+			url.Values{"resourceIdentifier": {"stale-draft"}, "description": {"Stale draft"}, "expectedSettings": {expectedBilling}},
+			handlertest.WithPathValue("resourceId", "7"))
+
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="resource-error">`)
+		assert.Contains(t, out, `As configurações deste recurso mudaram depois de serem carregadas.`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedSettings" value="`+expectedFresh+`">`)
+		assert.Contains(t, out, `value="invoices"`)
+		assert.NotContains(t, out, `stale-draft`)
+		assert.NotContains(t, out, `Stale draft`)
+		assert.NotContains(t, out, `notice-positive`)
+		assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]*>\nInvoices\nAPI</textarea>`, out)
+	})
+
+	t.Run("malformed expectedSettings refuses locally without calling UpdateResource and renders fresh baseline", func(t *testing.T) {
+		apiClient := &resourceSettingsRefusalAPI{stored: billing}
+		out := serveRefusal(t,
+			adminresourcehandlers.HandleSettingsPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, nil, "https://console.example"),
+			"/admin/resources/7/settings",
+			url.Values{"resourceIdentifier": {"stale-draft"}, "description": {"Stale draft"}, "expectedSettings": {"not-valid-base64!"}},
+			handlertest.WithPathValue("resourceId", "7"))
+
+		assert.Zero(t, apiClient.updateCalls)
+		assert.Contains(t, out, `<div class="notice notice-danger" role="alert" id="resource-error">`)
+		assert.Contains(t, out, `Esta página está desatualizada ou incompleta.`)
+		assert.Contains(t, out, `<input type="hidden" name="expectedSettings" value="`+expectedBilling+`">`)
+		assert.NotContains(t, out, `stale-draft`)
+		assert.NotContains(t, out, `Stale draft`)
 	})
 }
 
@@ -177,14 +245,14 @@ func TestRender_AdminResourceSettings_MultilineDescription(t *testing.T) {
 			{"leading blank line", "\nLine 1\nLine 2"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				apiClient := &resourceSettingsRefusalAPI{
-					stored: &api.ResourceResponse{ID: 7, ResourceIdentifier: "billing", Description: tc.storedDesc},
-				}
+				stored := &api.ResourceResponse{ID: 7, ResourceIdentifier: "billing", Description: tc.storedDesc}
+				apiClient := &resourceSettingsRefusalAPI{stored: stored}
 				out := servePage(t,
 					adminresourcehandlers.HandleSettingsGet(renderer, store, apiClient),
 					http.MethodGet, "/admin/resources/7/settings",
 					handlertest.WithPathValue("resourceId", "7"),
 				)
+				assert.Contains(t, out, `<input type="hidden" name="expectedSettings" value="`+encodedExpectedResourceSettings(t, stored)+`">`)
 				assert.Contains(t, out, `<label class="field-label" for="description">`)
 				assert.Contains(t, out, `id="descriptionHint"`)
 				assert.Equal(t, 1, strings.Count(out, `id="description"`))
@@ -199,8 +267,9 @@ func TestRender_AdminResourceSettings_MultilineDescription(t *testing.T) {
 		overLimitLF := strings.Repeat("a", 99) + "\nb"
 
 		t.Run("over-limit multiline edit", func(t *testing.T) {
+			stored := &api.ResourceResponse{ID: 7, ResourceIdentifier: "billing", Description: "Line 1\nLine 2"}
 			apiClient := &resourceSettingsRefusalAPI{
-				stored: &api.ResourceResponse{ID: 7, ResourceIdentifier: "billing", Description: "Line 1\nLine 2"},
+				stored: stored,
 				err: &apiclient.APIError{
 					Code: i18n.ErrCodeResourceDescriptionTooLong, Message: "The description cannot exceed a maximum length of 100 characters.", StatusCode: http.StatusBadRequest,
 				},
@@ -208,7 +277,7 @@ func TestRender_AdminResourceSettings_MultilineDescription(t *testing.T) {
 			out := serveRefusal(t,
 				adminresourcehandlers.HandleSettingsPost(renderer, nil, apiClient, nil, "https://console.example"),
 				"/admin/resources/7/settings",
-				url.Values{"resourceIdentifier": {"billing"}, "description": {overLimitCRLF}},
+				url.Values{"resourceIdentifier": {"billing"}, "description": {overLimitCRLF}, "expectedSettings": {encodedExpectedResourceSettings(t, stored)}},
 				handlertest.WithPathValue("resourceId", "7"),
 			)
 			require.NotNil(t, apiClient.gotReq)
@@ -219,8 +288,9 @@ func TestRender_AdminResourceSettings_MultilineDescription(t *testing.T) {
 		})
 
 		t.Run("angle brackets draft with leading blank line keeps textarea and escapes markup", func(t *testing.T) {
+			stored := &api.ResourceResponse{ID: 7, ResourceIdentifier: "billing", Description: "Line 1\r\nLine 2"}
 			apiClient := &resourceSettingsRefusalAPI{
-				stored: &api.ResourceResponse{ID: 7, ResourceIdentifier: "billing", Description: "Line 1\r\nLine 2"},
+				stored: stored,
 				err: &apiclient.APIError{
 					Code: i18n.ErrCodeDescriptionAngleBrackets, Message: "The description cannot contain the characters < or >.", StatusCode: http.StatusBadRequest,
 				},
@@ -228,7 +298,7 @@ func TestRender_AdminResourceSettings_MultilineDescription(t *testing.T) {
 			out := serveRefusal(t,
 				adminresourcehandlers.HandleSettingsPost(renderer, nil, apiClient, nil, "https://console.example"),
 				"/admin/resources/7/settings",
-				url.Values{"resourceIdentifier": {"billing"}, "description": {"\r\n  <b>Reduced</b>  "}},
+				url.Values{"resourceIdentifier": {"billing"}, "description": {"\r\n  <b>Reduced</b>  "}, "expectedSettings": {encodedExpectedResourceSettings(t, stored)}},
 				handlertest.WithPathValue("resourceId", "7"),
 			)
 			require.NotNil(t, apiClient.gotReq)
@@ -238,8 +308,9 @@ func TestRender_AdminResourceSettings_MultilineDescription(t *testing.T) {
 		})
 
 		t.Run("unrelated refusal keeps cleared draft in textarea", func(t *testing.T) {
+			stored := &api.ResourceResponse{ID: 7, ResourceIdentifier: "billing", Description: "Line 1\nLine 2"}
 			apiClient := &resourceSettingsRefusalAPI{
-				stored: &api.ResourceResponse{ID: 7, ResourceIdentifier: "billing", Description: "Line 1\nLine 2"},
+				stored: stored,
 				err: &apiclient.APIError{
 					Code: i18n.ErrCodeResourceIdentifierInUse, Message: "The resource identifier is already in use.", StatusCode: http.StatusBadRequest,
 				},
@@ -247,7 +318,7 @@ func TestRender_AdminResourceSettings_MultilineDescription(t *testing.T) {
 			out := serveRefusal(t,
 				adminresourcehandlers.HandleSettingsPost(renderer, nil, apiClient, nil, "https://console.example"),
 				"/admin/resources/7/settings",
-				url.Values{"resourceIdentifier": {"orders"}, "description": {""}},
+				url.Values{"resourceIdentifier": {"orders"}, "description": {""}, "expectedSettings": {encodedExpectedResourceSettings(t, stored)}},
 				handlertest.WithPathValue("resourceId", "7"),
 			)
 			assert.Regexp(t, `<textarea class="control" id="description" name="description" rows="3"[^>]* aria-describedby="descriptionHint">\n</textarea>`, out)

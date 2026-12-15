@@ -84,3 +84,54 @@ func TestExpectedGroupSettingsCodec_RoundTripAndStrictRejection(t *testing.T) {
 		}
 	})
 }
+
+func TestExpectedResourceSettingsCodec_RoundTripAndStrictRejection(t *testing.T) {
+	t.Run("round trips empty, CR/LF/mixed endings and non-ASCII text verbatim", func(t *testing.T) {
+		cases := []api.ExpectedResourceSettings{
+			{
+				ResourceIdentifier: "empty-resource",
+				Description:        "",
+			},
+			{
+				ResourceIdentifier: "orders-api",
+				Description:        "\n  Orders\r\nBilling\rOps — 日本語 & العربية 🚀 <b>raw</b>  \n",
+			},
+		}
+		for _, want := range cases {
+			encoded, err := EncodeExpectedSettings(want)
+			require.NoError(t, err)
+			assert.NotContains(t, encoded, "=")
+			assert.NotContains(t, encoded, "+")
+			assert.NotContains(t, encoded, "/")
+
+			got, ok := DecodeExpectedResourceSettings([]string{encoded})
+			require.True(t, ok)
+			assert.Equal(t, want, got)
+		}
+	})
+
+	t.Run("rejects wrong shapes, duplicate keys, wrong casing, null and non-string values", func(t *testing.T) {
+		validJSON := `{"resourceIdentifier":"orders-api","description":"Orders"}`
+		validEncoded := base64.RawURLEncoding.EncodeToString([]byte(validJSON))
+		cases := []struct {
+			name   string
+			values []string
+		}{
+			{"missing", nil},
+			{"repeated", []string{validEncoded, validEncoded}},
+			{"missing description", []string{base64.RawURLEncoding.EncodeToString([]byte(`{"resourceIdentifier":"orders-api"}`))}},
+			{"missing resourceIdentifier", []string{base64.RawURLEncoding.EncodeToString([]byte(`{"description":"Orders"}`))}},
+			{"extra field isSystemLevelResource", []string{base64.RawURLEncoding.EncodeToString([]byte(`{"resourceIdentifier":"orders-api","description":"Orders","isSystemLevelResource":false}`))}},
+			{"duplicate key", []string{base64.RawURLEncoding.EncodeToString([]byte(`{"resourceIdentifier":"orders-api","description":"a","description":"b"}`))}},
+			{"wrong key casing", []string{base64.RawURLEncoding.EncodeToString([]byte(`{"ResourceIdentifier":"orders-api","description":"Orders"}`))}},
+			{"null description", []string{base64.RawURLEncoding.EncodeToString([]byte(`{"resourceIdentifier":"orders-api","description":null}`))}},
+			{"wrong type resourceIdentifier", []string{base64.RawURLEncoding.EncodeToString([]byte(`{"resourceIdentifier":123,"description":"Orders"}`))}},
+		}
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				_, ok := DecodeExpectedResourceSettings(tc.values)
+				assert.False(t, ok)
+			})
+		}
+	})
+}

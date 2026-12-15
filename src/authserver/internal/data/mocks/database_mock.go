@@ -17870,6 +17870,80 @@ func (_c *Database_GetResourceByID_Call) RunAndReturn(run func(ctx context.Conte
 	return _c
 }
 
+// GetResourceByIDForUpdate provides a mock function for the type Database
+func (_mock *Database) GetResourceByIDForUpdate(ctx context.Context, tx *sql.Tx, resourceID int64) (*record.Resource, error) {
+	ret := _mock.Called(ctx, tx, resourceID)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetResourceByIDForUpdate")
+	}
+
+	var r0 *record.Resource
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) (*record.Resource, error)); ok {
+		return returnFunc(ctx, tx, resourceID)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *sql.Tx, int64) *record.Resource); ok {
+		r0 = returnFunc(ctx, tx, resourceID)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*record.Resource)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *sql.Tx, int64) error); ok {
+		r1 = returnFunc(ctx, tx, resourceID)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// Database_GetResourceByIDForUpdate_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetResourceByIDForUpdate'
+type Database_GetResourceByIDForUpdate_Call struct {
+	*mock.Call
+}
+
+// GetResourceByIDForUpdate is a helper method to define mock.On call
+//   - ctx context.Context
+//   - tx *sql.Tx
+//   - resourceID int64
+func (_e *Database_Expecter) GetResourceByIDForUpdate(ctx any, tx any, resourceID any) *Database_GetResourceByIDForUpdate_Call {
+	return &Database_GetResourceByIDForUpdate_Call{Call: _e.mock.On("GetResourceByIDForUpdate", ctx, tx, resourceID)}
+}
+
+func (_c *Database_GetResourceByIDForUpdate_Call) Run(run func(ctx context.Context, tx *sql.Tx, resourceID int64)) *Database_GetResourceByIDForUpdate_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *sql.Tx
+		if args[1] != nil {
+			arg1 = args[1].(*sql.Tx)
+		}
+		var arg2 int64
+		if args[2] != nil {
+			arg2 = args[2].(int64)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *Database_GetResourceByIDForUpdate_Call) Return(resource *record.Resource, err error) *Database_GetResourceByIDForUpdate_Call {
+	_c.Call.Return(resource, err)
+	return _c
+}
+
+func (_c *Database_GetResourceByIDForUpdate_Call) RunAndReturn(run func(ctx context.Context, tx *sql.Tx, resourceID int64) (*record.Resource, error)) *Database_GetResourceByIDForUpdate_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetResourceByResourceIdentifier provides a mock function for the type Database
 func (_mock *Database) GetResourceByResourceIdentifier(ctx context.Context, tx *sql.Tx, resourceIdentifier string) (*record.Resource, error) {
 	ret := _mock.Called(ctx, tx, resourceIdentifier)

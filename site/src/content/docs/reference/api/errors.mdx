@@ -88,7 +88,7 @@ This is every `UPPER_SNAKE` code the two APIs answer.
 
 An operation that replaces a whole list, such as a client's redirect URIs, its sign-out redirect URIs, a user's groups or a client's groups, also takes the list as you last read it, in a field named `expected` and the list's name, such as `expectedRedirectURIs` or `expectedGroupIds`. When the stored list is no longer that one, because someone else saved it in between, the save is answered `409` with `CONCURRENT_UPDATE` and changes nothing. Read the list again, apply your change to it, and save again.
 
-When you [replace new-user defaults](/reference/api/admin/operations/updatesettingsnewuserdefaults/), send both `expectedRoleIds` and `expectedGroupIds`. When you [update a group](/reference/api/admin/operations/updategroup/), send `expectedSettings` copied from `GET /api/v1/admin/groups/{id}`. When you [update a role](/reference/api/admin/operations/updaterole/), send `expectedRoleIdentifier` and the previous values for any description or client visibility you change.
+When you [replace new-user defaults](/reference/api/admin/operations/updatesettingsnewuserdefaults/), send both `expectedRoleIds` and `expectedGroupIds`. When you [update a group](/reference/api/admin/operations/updategroup/) or [update a resource](/reference/api/admin/operations/updateresource/), send `expectedSettings` copied from the single-record `GET`. When you [update a role](/reference/api/admin/operations/updaterole/), send `expectedRoleIdentifier` and the previous values for any description or client visibility you change.
 
 ## Next steps
 

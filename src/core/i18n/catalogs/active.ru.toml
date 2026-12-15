@@ -2932,6 +2932,7 @@
 "handler.administrators.last_administrator" = "После этого изменения не останется ни одного включенного пользователя с authserver:manage. Сначала выдайте это разрешение другому пользователю."
 "handler.group.client_members_scope_required" = "В этой группе есть клиенты-участники, поэтому для этой операции также требуется scope authserver:manage-clients."
 "handler.group.settings_changed" = "Настройки этой группы изменились после загрузки. Ничего не сохранено: загрузите группу снова, проверьте ее и повторите попытку."
+"handler.resource.settings_changed" = "Настройки этого ресурса изменились после загрузки. Ничего не сохранено: загрузите ресурс снова, проверьте его и повторите попытку."
 "handler.image_upload.too_large" = "Файл слишком большой, или данные формы недопустимы"
 "handler.image_upload.no_file" = "Файл изображения не передан"
 "handler.brand_asset.no_file" = "Файл не передан"

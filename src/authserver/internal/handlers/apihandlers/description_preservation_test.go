@@ -176,12 +176,15 @@ func TestHandleResourceUpdatePut_PreservesUnchangedOuterWhitespaceAndTrimsEdits(
 	t.Run("unchanged outer whitespace and mixed line endings are preserved verbatim", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
+		tx := &sql.Tx{}
 		stored := &record.Resource{ID: 8, ResourceIdentifier: "orders-api", Description: storedOuter}
 		database.On("GetResourceByID", mock.Anything, (*sql.Tx)(nil), int64(8)).Return(stored, nil).Once()
-		database.On("GetResourceByResourceIdentifier", mock.Anything, (*sql.Tx)(nil), "orders-api").Return(stored, nil).Once()
+		datamocks.ExpectRunInTransaction(database, tx)
+		database.On("GetResourceByIDForUpdate", mock.Anything, tx, int64(8)).Return(stored, nil).Once()
+		database.On("GetResourceByResourceIdentifier", mock.Anything, tx, "orders-api").Return(stored, nil).Once()
 
 		var saved record.Resource
-		database.On("UpdateResource", mock.Anything, (*sql.Tx)(nil), mock.AnythingOfType("*record.Resource")).
+		database.On("UpdateResource", mock.Anything, tx, mock.AnythingOfType("*record.Resource")).
 			Run(func(args mock.Arguments) {
 				saved = *args.Get(2).(*record.Resource)
 			}).Return(nil).Once()
@@ -190,6 +193,10 @@ func TestHandleResourceUpdatePut_PreservesUnchangedOuterWhitespaceAndTrimsEdits(
 		req := putJSONWithManage("/api/v1/admin/resources/8", "id", "8", api.UpdateResourceRequest{
 			ResourceIdentifier: "orders-api",
 			Description:        storedOuter,
+			ExpectedSettings: &api.ExpectedResourceSettings{
+				ResourceIdentifier: "orders-api",
+				Description:        storedOuter,
+			},
 		})
 		rr := httptest.NewRecorder()
 		HandleResourceUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, req)
@@ -204,12 +211,15 @@ func TestHandleResourceUpdatePut_PreservesUnchangedOuterWhitespaceAndTrimsEdits(
 	t.Run("real edit trims outer whitespace while keeping internal line breaks", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
+		tx := &sql.Tx{}
 		stored := &record.Resource{ID: 8, ResourceIdentifier: "orders-api", Description: storedOuter}
 		database.On("GetResourceByID", mock.Anything, (*sql.Tx)(nil), int64(8)).Return(stored, nil).Once()
-		database.On("GetResourceByResourceIdentifier", mock.Anything, (*sql.Tx)(nil), "orders-api").Return(stored, nil).Once()
+		datamocks.ExpectRunInTransaction(database, tx)
+		database.On("GetResourceByIDForUpdate", mock.Anything, tx, int64(8)).Return(stored, nil).Once()
+		database.On("GetResourceByResourceIdentifier", mock.Anything, tx, "orders-api").Return(stored, nil).Once()
 
 		var saved record.Resource
-		database.On("UpdateResource", mock.Anything, (*sql.Tx)(nil), mock.AnythingOfType("*record.Resource")).
+		database.On("UpdateResource", mock.Anything, tx, mock.AnythingOfType("*record.Resource")).
 			Run(func(args mock.Arguments) {
 				saved = *args.Get(2).(*record.Resource)
 			}).Return(nil).Once()
@@ -218,6 +228,10 @@ func TestHandleResourceUpdatePut_PreservesUnchangedOuterWhitespaceAndTrimsEdits(
 		req := putJSONWithManage("/api/v1/admin/resources/8", "id", "8", api.UpdateResourceRequest{
 			ResourceIdentifier: "orders-api",
 			Description:        "  Updated\nLine 2  ",
+			ExpectedSettings: &api.ExpectedResourceSettings{
+				ResourceIdentifier: "orders-api",
+				Description:        storedOuter,
+			},
 		})
 		rr := httptest.NewRecorder()
 		HandleResourceUpdatePut(database, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, req)

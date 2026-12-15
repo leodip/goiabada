@@ -3016,6 +3016,7 @@
 "handler.administrators.last_administrator" = "لن يبقى بعد هذا التغيير أي مستخدم مفعل يملك authserver:manage. يرجى منحه لمستخدم آخر أولًا."
 "handler.group.client_members_scope_required" = "تحتوي هذه المجموعة على عملاء أعضاء، لذا تتطلب هذه العملية أيضًا الـ scope authserver:manage-clients."
 "handler.group.settings_changed" = "تغيرت إعدادات هذه المجموعة بعد تحميلها. لم يتم حفظ أي شيء: يرجى قراءة المجموعة مرة أخرى ومراجعتها والمحاولة مرة أخرى."
+"handler.resource.settings_changed" = "تغيرت إعدادات هذا المورد بعد تحميلها. لم يتم حفظ أي شيء: يرجى قراءة المورد مرة أخرى ومراجعته والمحاولة مرة أخرى."
 "handler.image_upload.too_large" = "الملف كبير جدًا أو بيانات النموذج غير صالحة"
 "handler.image_upload.no_file" = "لم يتم تقديم ملف صورة"
 "handler.brand_asset.no_file" = "لم يتم تقديم أي ملف"
