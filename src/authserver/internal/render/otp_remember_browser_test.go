@@ -12,10 +12,17 @@ import (
 	"golang.org/x/net/html/atom"
 )
 
+const (
+	expectedRememberBrowserHintEN   = "Don't use this on shared browsers. A cookie may let you skip the code even after you sign out."
+	expectedRememberBrowserHintPtBR = "Não use em navegadores compartilhados. Um cookie pode pular o código mesmo após sair."
+)
+
+func inPortuguese(ctx context.Context) context.Context { return i18n.WithLocale(ctx, true, "pt-BR") }
+
 // The enrolled OTP code form renders a native unchecked rememberBrowser checkbox inside a full
 // clickable check-row only when an active offer is supplied, naming it from its counted label
-// alone via aria-labelledby and associating its private-browser hint via aria-describedby, beside
-// the hidden rememberBrowserOffer token (#1172 decisions 2 and 3).
+// alone via aria-labelledby and associating its single visible shared-browser warning hint via
+// aria-describedby, beside the hidden rememberBrowserOffer token (#1172 decisions 2 and 3, #1210).
 func TestAuthOTPPage_RememberBrowserCheckRowAndAccessibility(t *testing.T) {
 	t.Parallel()
 
@@ -34,7 +41,7 @@ func TestAuthOTPPage_RememberBrowserCheckRowAndAccessibility(t *testing.T) {
 			days:      1,
 			offerID:   "offer-1-day",
 			wantLabel: "Remember this browser for 1 day",
-			wantHint:  "Only use this on a private browser. Participating apps can skip the code even after you sign out. This uses a cookie on this browser.",
+			wantHint:  expectedRememberBrowserHintEN,
 		},
 		{
 			name:      "English 30 days",
@@ -42,7 +49,7 @@ func TestAuthOTPPage_RememberBrowserCheckRowAndAccessibility(t *testing.T) {
 			days:      30,
 			offerID:   "offer-30-days",
 			wantLabel: "Remember this browser for 30 days",
-			wantHint:  "Only use this on a private browser. Participating apps can skip the code even after you sign out. This uses a cookie on this browser.",
+			wantHint:  expectedRememberBrowserHintEN,
 		},
 		{
 			name:      "English refusal re-render stays unchecked with fresh offer",
@@ -51,7 +58,7 @@ func TestAuthOTPPage_RememberBrowserCheckRowAndAccessibility(t *testing.T) {
 			offerID:   "offer-after-error",
 			errorMsg:  "Incorrect code.",
 			wantLabel: "Remember this browser for 14 days",
-			wantHint:  "Only use this on a private browser. Participating apps can skip the code even after you sign out. This uses a cookie on this browser.",
+			wantHint:  expectedRememberBrowserHintEN,
 		},
 		{
 			name:     "Arabic 1 day RTL",
@@ -64,6 +71,14 @@ func TestAuthOTPPage_RememberBrowserCheckRowAndAccessibility(t *testing.T) {
 			language: inArabic,
 			days:     30,
 			offerID:  "offer-ar-30",
+		},
+		{
+			name:      "Brazilian Portuguese 30 days",
+			language:  inPortuguese,
+			days:      30,
+			offerID:   "offer-pt-br-30",
+			wantLabel: "Lembrar este navegador por 30 dias",
+			wantHint:  expectedRememberBrowserHintPtBR,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -137,11 +152,17 @@ func TestAuthOTPPage_RememberBrowserCheckRowAndAccessibility(t *testing.T) {
 			require.Len(t, describedBy, 1, "checkbox must associate its description through aria-describedby")
 			hintID := describedBy[0]
 			assert.Equal(t, 1, countElementsWithID(doc, hintID))
+			hints := findAllElements(lbl, func(n *html.Node) bool {
+				return hasClass(n, "field-hint")
+			})
+			require.Len(t, hints, 1, "check-row must render one visible hint")
 			hintTarget := findElement(lbl, func(n *html.Node) bool {
 				return hasAttr(n, "id") && attrVal(n, "id") == hintID
 			})
 			require.NotNil(t, hintTarget)
 			assert.True(t, hasClass(hintTarget, "field-hint"))
+			assert.False(t, hasAttr(hintTarget, "hidden"), "rememberBrowserHint must remain visible")
+			assert.NotEqual(t, "true", attrVal(hintTarget, "aria-hidden"), "rememberBrowserHint must remain exposed to assistive technology")
 			assert.Equal(t, hint, normalizedText(hintTarget))
 		})
 	}

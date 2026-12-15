@@ -187,7 +187,7 @@
 "auth.otp.use_recovery_code" = "Tumia msimbo wa kurejesha akaunti badala yake"
 "auth.otp.remember_browser.one" = "Kumbuka kivinjari hiki kwa muda wa siku {{.count}}"
 "auth.otp.remember_browser.other" = "Kumbuka kivinjari hiki kwa muda wa siku {{.count}}"
-"auth.otp.remember_browser_hint" = "Tumia hii kwenye kivinjari cha binafsi pekee. Programu zinazoshiriki zinaweza kuruka msimbo hata baada ya kuondoka. Hii hutumia kidakuzi kwenye kivinjari hiki."
+"auth.otp.remember_browser_hint" = "Usitumie hii kwenye vivinjari vya pamoja. Kidakuzi kinaweza kukuwezesha kuruka msimbo hata baada ya kuondoka."
 
 # --- Recovery code (auth/otp, form=recovery-code) ---------------------------
 
