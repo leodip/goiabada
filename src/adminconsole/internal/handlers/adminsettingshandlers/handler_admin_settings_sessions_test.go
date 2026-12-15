@@ -165,8 +165,8 @@ func TestHandleSessionsPost_RefusesAValueThatIsNotAWholeNumberAtItsField(t *test
 		{"userSessionIdleTimeoutAmount", "userSessionIdleTimeoutAmount", "Regular sessions: Enter a whole number using digits 0 to 9."},
 		{"userSessionMaxLifetimeAmount", "userSessionMaxLifetimeAmount", "Regular sessions: Enter a whole number using digits 0 to 9."},
 		{"maxUserSessionsPerUser", "maxUserSessionsPerUser", "Enter the maximum sessions per user as a whole number, from 0 to 1000."},
-		{"keepSignedInIdleTimeoutAmount", "keepSignedInIdleTimeoutAmount", "Sessions for users choosing Yes: Enter a whole number using digits 0 to 9."},
-		{"keepSignedInMaxLifetimeAmount", "keepSignedInMaxLifetimeAmount", "Sessions for users choosing Yes: Enter a whole number using digits 0 to 9."},
+		{"keepSignedInIdleTimeoutAmount", "keepSignedInIdleTimeoutAmount", "Sessions for users who choose to stay signed in on this browser: Enter a whole number using digits 0 to 9."},
+		{"keepSignedInMaxLifetimeAmount", "keepSignedInMaxLifetimeAmount", "Sessions for users who choose to stay signed in on this browser: Enter a whole number using digits 0 to 9."},
 	}
 	for _, tc := range testCases {
 		for _, entered := range []string{"abc", ""} {
@@ -325,47 +325,47 @@ func TestHandleSessionsPost_MapsEachDurationRefusalToItsFieldWithChosenUnitGuida
 		{
 			"handler.settings_sessions.keep_signed_in_idle_timeout_required",
 			"keepSignedInIdleTimeoutAmount",
-			"Sessions for users choosing Yes: Enter a whole number using digits 0 to 9.",
+			"Sessions for users who choose to stay signed in on this browser: Enter a whole number using digits 0 to 9.",
 		},
 		{
 			"handler.settings_sessions.keep_signed_in_idle_timeout_not_positive",
 			"keepSignedInIdleTimeoutAmount",
-			"Sessions for users choosing Yes: Enter at least 1 hour (minimum: 1 second).",
+			"Sessions for users who choose to stay signed in on this browser: Enter at least 1 hour (minimum: 1 second).",
 		},
 		{
 			"handler.settings_sessions.keep_signed_in_idle_timeout_too_large",
 			"keepSignedInIdleTimeoutAmount",
-			"Sessions for users choosing Yes: Enter at most 44444 hours (maximum: 160000000 seconds).",
+			"Sessions for users who choose to stay signed in on this browser: Enter at most 44444 hours (maximum: 160000000 seconds).",
 		},
 		{
 			"handler.settings_sessions.keep_signed_in_idle_timeout_above_max_lifetime",
 			"keepSignedInIdleTimeoutAmount",
-			"In Sessions for users choosing Yes, the idle timeout can't be longer than the maximum lifetime. Enter at most 720 hours.",
+			"In Sessions for users who choose to stay signed in on this browser, the idle timeout can't be longer than the maximum lifetime. Enter at most 720 hours.",
 		},
 		{
 			"handler.settings_sessions.keep_signed_in_idle_timeout_below_regular",
 			"keepSignedInIdleTimeoutAmount",
-			"In Sessions for users choosing Yes, the idle timeout can't be shorter than the Regular sessions idle timeout. Enter at least 2 hours.",
+			"In Sessions for users who choose to stay signed in on this browser, the idle timeout can't be shorter than the Regular sessions idle timeout. Enter at least 2 hours.",
 		},
 		{
 			"handler.settings_sessions.keep_signed_in_max_lifetime_required",
 			"keepSignedInMaxLifetimeAmount",
-			"Sessions for users choosing Yes: Enter a whole number using digits 0 to 9.",
+			"Sessions for users who choose to stay signed in on this browser: Enter a whole number using digits 0 to 9.",
 		},
 		{
 			"handler.settings_sessions.keep_signed_in_max_lifetime_not_positive",
 			"keepSignedInMaxLifetimeAmount",
-			"Sessions for users choosing Yes: Enter at least 1 day (minimum: 1 second).",
+			"Sessions for users who choose to stay signed in on this browser: Enter at least 1 day (minimum: 1 second).",
 		},
 		{
 			"handler.settings_sessions.keep_signed_in_max_lifetime_too_large",
 			"keepSignedInMaxLifetimeAmount",
-			"Sessions for users choosing Yes: Enter at most 1851 days (maximum: 160000000 seconds).",
+			"Sessions for users who choose to stay signed in on this browser: Enter at most 1851 days (maximum: 160000000 seconds).",
 		},
 		{
 			"handler.settings_sessions.keep_signed_in_max_lifetime_below_regular",
 			"keepSignedInMaxLifetimeAmount",
-			"In Sessions for users choosing Yes, the maximum lifetime can't be shorter than the Regular sessions maximum lifetime. Enter at least 1 day.",
+			"In Sessions for users who choose to stay signed in on this browser, the maximum lifetime can't be shorter than the Regular sessions maximum lifetime. Enter at least 1 day.",
 		},
 	}
 	for _, tc := range testCases {
@@ -566,17 +566,17 @@ func TestHandleSessionsPost_EnforcesWholeNumberAndZeroRulesOnAllDurationFields(t
 			field:       "keepSignedInIdleTimeoutAmount",
 			unitField:   "keepSignedInIdleTimeoutUnit",
 			unit:        "months",
-			malformed:   "Sessions for users choosing Yes: Enter a whole number using digits 0 to 9.",
-			notPositive: "Sessions for users choosing Yes: Enter at least 1 month (minimum: 1 second).",
-			tooLarge:    "Sessions for users choosing Yes: Enter at most 61 months (maximum: 160000000 seconds).",
+			malformed:   "Sessions for users who choose to stay signed in on this browser: Enter a whole number using digits 0 to 9.",
+			notPositive: "Sessions for users who choose to stay signed in on this browser: Enter at least 1 month (minimum: 1 second).",
+			tooLarge:    "Sessions for users who choose to stay signed in on this browser: Enter at most 61 months (maximum: 160000000 seconds).",
 		},
 		{
 			field:       "keepSignedInMaxLifetimeAmount",
 			unitField:   "keepSignedInMaxLifetimeUnit",
 			unit:        "months",
-			malformed:   "Sessions for users choosing Yes: Enter a whole number using digits 0 to 9.",
-			notPositive: "Sessions for users choosing Yes: Enter at least 1 month (minimum: 1 second).",
-			tooLarge:    "Sessions for users choosing Yes: Enter at most 61 months (maximum: 160000000 seconds).",
+			malformed:   "Sessions for users who choose to stay signed in on this browser: Enter a whole number using digits 0 to 9.",
+			notPositive: "Sessions for users who choose to stay signed in on this browser: Enter at least 1 month (minimum: 1 second).",
+			tooLarge:    "Sessions for users who choose to stay signed in on this browser: Enter at most 61 months (maximum: 160000000 seconds).",
 		},
 	}
 
@@ -769,7 +769,7 @@ func TestHandleSessionsPost_ExactUnitsUnusableFormsAndGroupRefusals(t *testing.T
 
 		bind := handlertest.Bind(t, httpHelper)
 		assert.Equal(t, "keepSignedInIdleTimeoutAmount", bind["errorField"])
-		assert.Equal(t, "In Sessions for users choosing Yes, the idle timeout can't be shorter than the Regular sessions idle timeout. Enter at least 2 hours.", bind["error"])
+		assert.Equal(t, "In Sessions for users who choose to stay signed in on this browser, the idle timeout can't be shorter than the Regular sessions idle timeout. Enter at least 2 hours.", bind["error"])
 		assert.Equal(t, "always", bind["settings"].(SettingsSessionPost).KeepSignedIn)
 	})
 }

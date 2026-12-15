@@ -23,7 +23,7 @@ var keepSignedInValueRe = regexp.MustCompile(` value="([^"]*)"`)
 
 // The Sessions page offers "Keep users signed in after the browser closes" first as three radio
 // buttons (Always, Let each user choose and Never) with separate restart/cookie/admin explanations,
-// followed by adjacent Regular sessions and Sessions for users choosing Yes fieldsets with exact
+// followed by adjacent Regular sessions and Sessions for users who choose to stay signed in on this browser fieldsets with exact
 // duration controls, a shared timer explanation, conditional scriptless hints, and the session cap
 // last (#743, #1204 decisions 4, 6-8).
 func TestRender_AdminSettingsSessionsOffersTheThreeKeepSignedInModes(t *testing.T) {
@@ -60,11 +60,11 @@ func TestRender_AdminSettingsSessionsOffersTheThreeKeepSignedInModes(t *testing.
 				"Always",
 				"Skips the question. Non-administrators get a persistent cookie up to the regular maximum lifetime (capped at 400 days). Administrators entering a password still get a browser-session cookie.",
 				"Let each user choose",
-				"Asks non-administrators after password sign-in whether to stay signed in on this browser. Yes requests a persistent cookie up to the Yes maximum lifetime (capped at 400 days); No uses a browser-session cookie. Administrators aren't asked and get a browser-session cookie.",
+				"After password sign-in, non-administrators are asked whether to stay signed in on this browser. If they choose to stay signed in, the auth server requests a persistent cookie for up to the maximum lifetime for those sessions (capped at 400 days). Otherwise they get a browser-session cookie. Administrators aren't asked and get a browser-session cookie.",
 				"Never",
 				"Skips the question. Everyone gets a browser-session cookie that ends when the browser closes.",
 				"Regular sessions",
-				"Sessions for users choosing Yes",
+				"Sessions for users who choose to stay signed in on this browser",
 				"Idle timeout counts from last activity. Maximum lifetime counts from when the session started, even while in use. Switching the browser-restart choice never changes these values.",
 			} {
 				assert.Contains(t, text, label)
@@ -86,6 +86,14 @@ func TestRender_AdminSettingsSessionsOffersTheThreeKeepSignedInModes(t *testing.
 			assert.Contains(t, out, `name="keepSignedInMaxLifetimeUnit" value="days"`)
 			assert.Contains(t, out, `<div class="grid gap-3 md:grid-cols-2">`)
 			assert.Contains(t, out, `id="keepSignedInInactiveBadge" hidden`, "inactive badge stays hidden without JS so conditional text stays true through edits")
+			assert.Contains(t, text, `<p class="field-hint" id="regularSessionsWho" aria-live="polite">Under Always or Never, these limits apply to everyone. Under Let each user choose, they apply to users who choose not to stay signed in on this browser and to administrators who sign in with a password.</p>`)
+			assert.Contains(t, text, `data-regular-who-conditional="Under Always or Never, these limits apply to everyone. Under Let each user choose, they apply to users who choose not to stay signed in on this browser and to administrators who sign in with a password."`)
+			assert.Contains(t, text, `data-regular-who-ask="These limits apply to users who choose not to stay signed in on this browser and to administrators who sign in with a password."`)
+			assert.Contains(t, text, `<p class="field-hint" id="keepSignedInSessionsWho" aria-live="polite">Under Let each user choose, these limits apply immediately when a user chooses to stay signed in on this browser, even while the browser stays open. Under Always or Never, these limits are inactive. The values still save. Each limit must be at least as long as the corresponding regular limit.</p>`)
+			assert.Contains(t, text, `data-keep-who-conditional="Under Let each user choose, these limits apply immediately when a user chooses to stay signed in on this browser, even while the browser stays open. Under Always or Never, these limits are inactive. The values still save. Each limit must be at least as long as the corresponding regular limit."`)
+			assert.Contains(t, text, `data-keep-who-ask="These limits apply immediately when a user chooses to stay signed in on this browser, even while the browser stays open. Each limit must be at least as long as the corresponding regular limit."`)
+			assert.Contains(t, text, `<p class="field-hint" id="sessionEqualLimitsNote" aria-live="polite">Under Let each user choose, if both groups have the same time limits, choosing to stay signed in on this browser only affects whether the sign-in survives closing the browser. Both time limits still apply.</p>`)
+			assert.Contains(t, text, `data-equal-limits-active="Both groups have the same time limits. Choosing to stay signed in on this browser only affects whether the sign-in survives closing the browser. Both time limits still apply."`)
 		})
 	}
 }
@@ -207,7 +215,7 @@ func TestRender_AdminSettingsSessionsRefusedFieldsAndNoField(t *testing.T) {
 }
 
 // Slice 6: Sessions places the restart choice first, compares adjacent Regular sessions and
-// Sessions for users choosing Yes fieldsets with exact duration controls, explains restart and
+// Sessions for users who choose to stay signed in on this browser fieldsets with exact duration controls, explains restart and
 // clocks separately, places the session cap last, and loads admin-settings-sessions.js (#1204
 // decisions 4, 6-8).
 func TestRender_AdminSettingsSessionsGroupsLimitsBySignInChoice(t *testing.T) {
@@ -225,7 +233,7 @@ func TestRender_AdminSettingsSessionsGroupsLimitsBySignInChoice(t *testing.T) {
 
 	assert.Contains(t, out, `admin-settings-sessions.js`)
 	assert.Contains(t, text, "Regular sessions")
-	assert.Contains(t, text, "Sessions for users choosing Yes")
+	assert.Contains(t, text, "Sessions for users who choose to stay signed in on this browser")
 	assert.Contains(t, out, `id="userSessionIdleTimeoutAmount"`)
 	assert.Contains(t, out, `value="2"`)
 	assert.Contains(t, out, `name="userSessionIdleTimeoutUnit" value="hours"`)
@@ -233,13 +241,13 @@ func TestRender_AdminSettingsSessionsGroupsLimitsBySignInChoice(t *testing.T) {
 	assert.Contains(t, out, `name="keepSignedInIdleTimeoutUnit" value="days"`)
 	assert.Contains(t, out, `name="keepSignedInMaxLifetimeUnit" value="days"`)
 	assert.NotContains(t, out, "in seconds")
-	// Order: restart choice -> Regular sessions -> Sessions for users choosing Yes -> cap.
+	// Order: restart choice -> Regular sessions -> Sessions for users who choose to stay signed in on this browser -> cap.
 	idxRestart := strings.Index(out, `id="keepSignedInAsk"`)
 	idxRegular := strings.Index(out, `id="regularSessionsGroup"`)
 	idxKeep := strings.Index(out, `id="keepSignedInSessionsGroup"`)
 	idxCap := strings.Index(out, `id="maxUserSessionsPerUser"`)
 	assert.Greater(t, idxRegular, idxRestart, "Regular sessions follows restart choice")
-	assert.Greater(t, idxKeep, idxRegular, "Sessions for users choosing Yes follows Regular sessions")
+	assert.Greater(t, idxKeep, idxRegular, "Sessions for users who choose to stay signed in on this browser follows Regular sessions")
 	assert.Greater(t, idxCap, idxKeep, "session cap sits in its own space last")
 }
 
@@ -277,9 +285,9 @@ func TestRender_AdminSettingsSessionsReadOnlyMatchesEditor(t *testing.T) {
 				keepMax:         2592000,
 				maxSessions:     20,
 				wantModeLabel:   "Let each user choose",
-				wantModeHint:    "Asks non-administrators after password sign-in whether to stay signed in on this browser. Yes requests a persistent cookie up to the Yes maximum lifetime (capped at 400 days); No uses a browser-session cookie. Administrators aren't asked and get a browser-session cookie.",
-				wantRegularWho:  "Used by users who choose No and by administrators signing in with a password.",
-				wantKeepWho:     "Applies immediately when a user chooses Yes, even while the browser stays open. Values must be at least the regular limits.",
+				wantModeHint:    "After password sign-in, non-administrators are asked whether to stay signed in on this browser. If they choose to stay signed in, the auth server requests a persistent cookie for up to the maximum lifetime for those sessions (capped at 400 days). Otherwise they get a browser-session cookie. Administrators aren't asked and get a browser-session cookie.",
+				wantRegularWho:  "These limits apply to users who choose not to stay signed in on this browser and to administrators who sign in with a password.",
+				wantKeepWho:     "These limits apply immediately when a user chooses to stay signed in on this browser, even while the browser stays open. Each limit must be at least as long as the corresponding regular limit.",
 				wantInactive:    false,
 				wantEqualNote:   false,
 				wantDurations:   []string{"<dd>90 seconds</dd>", "<dd>1 day</dd>", "<dd>7 days</dd>", "<dd>30 days</dd>"},
@@ -294,9 +302,9 @@ func TestRender_AdminSettingsSessionsReadOnlyMatchesEditor(t *testing.T) {
 				keepMax:         86400,
 				maxSessions:     0,
 				wantModeLabel:   "Let each user choose",
-				wantModeHint:    "Asks non-administrators after password sign-in whether to stay signed in on this browser. Yes requests a persistent cookie up to the Yes maximum lifetime (capped at 400 days); No uses a browser-session cookie. Administrators aren't asked and get a browser-session cookie.",
-				wantRegularWho:  "Used by users who choose No and by administrators signing in with a password.",
-				wantKeepWho:     "Applies immediately when a user chooses Yes, even while the browser stays open. Values must be at least the regular limits.",
+				wantModeHint:    "After password sign-in, non-administrators are asked whether to stay signed in on this browser. If they choose to stay signed in, the auth server requests a persistent cookie for up to the maximum lifetime for those sessions (capped at 400 days). Otherwise they get a browser-session cookie. Administrators aren't asked and get a browser-session cookie.",
+				wantRegularWho:  "These limits apply to users who choose not to stay signed in on this browser and to administrators who sign in with a password.",
+				wantKeepWho:     "These limits apply immediately when a user chooses to stay signed in on this browser, even while the browser stays open. Each limit must be at least as long as the corresponding regular limit.",
 				wantInactive:    false,
 				wantEqualNote:   true,
 				wantDurations:   []string{"<dd>2 hours</dd>", "<dd>1 day</dd>"},
@@ -362,7 +370,7 @@ func TestRender_AdminSettingsSessionsReadOnlyMatchesEditor(t *testing.T) {
 				assert.NotContains(t, out, `admin-settings-sessions.js`)
 				assert.NotContains(t, text, "in seconds")
 
-				// Headings and definition lists in editor order: restart -> limits (regular -> yes) -> cap.
+				// Headings and definition lists in editor order: restart -> limits (regular -> stay signed in) -> cap.
 				assert.Contains(t, text, tc.wantModeLabel)
 				assert.Contains(t, text, tc.wantModeHint)
 				assert.Contains(t, text, "Decides whether the auth server's sign-in cookie survives closing the browser. Closing the browser doesn't end the server session or start a timer. Existing single sign-on keeps the previous choice.")
@@ -373,7 +381,7 @@ func TestRender_AdminSettingsSessionsReadOnlyMatchesEditor(t *testing.T) {
 				assert.Contains(t, text, "Concurrent sessions")
 				assert.Contains(t, text, "0 means no limit.")
 				assert.Contains(t, out, `<h3 class="panel-title mb-1" id="regularSessionsTitle">Regular sessions</h3>`)
-				assert.Contains(t, out, `<h3 class="panel-title mb-1" id="keepSignedInSessionsTitle">Sessions for users choosing Yes</h3>`)
+				assert.Contains(t, out, `<h3 class="panel-title mb-1" id="keepSignedInSessionsTitle">Sessions for users who choose to stay signed in on this browser</h3>`)
 				assert.Contains(t, out, `<dl class="detail-list">`)
 
 				idxRestart := strings.Index(text, "Keep users signed in after the browser closes")
@@ -399,7 +407,7 @@ func TestRender_AdminSettingsSessionsReadOnlyMatchesEditor(t *testing.T) {
 				}
 				if tc.wantEqualNote {
 					assert.Contains(t, out, `id="sessionEqualLimitsNote"`)
-					assert.Contains(t, text, "Both groups have the same time limits. Choosing Yes changes only whether the sign-in survives closing the browser; both time limits still apply.")
+					assert.Contains(t, text, "Both groups have the same time limits. Choosing to stay signed in on this browser only affects whether the sign-in survives closing the browser. Both time limits still apply.")
 				} else {
 					assert.NotContains(t, out, `id="sessionEqualLimitsNote"`)
 				}

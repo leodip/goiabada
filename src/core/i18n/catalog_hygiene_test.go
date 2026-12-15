@@ -2172,7 +2172,7 @@ type rejectedWordRule struct {
 }
 
 var (
-	deRejectedWords = regexp.MustCompile(`(?i)\b(?:du|dich|dir|admin-konsolen?|auth-server|audit-logs?|einwilligung(?:en)?)\b`)
+	deRejectedWords = regexp.MustCompile(`(?i)\b(?:du|dich|dir|admin-konsolen?|auth-server[sn]?|audit-logs?|einwilligung(?:en)?)\b`)
 	esRejectedWords = regexp.MustCompile(`(?i:\balcances?\b)|\b(?:Escriba|Escríbalo|Elija|Restáurelo|Corrija|Seleccione|Retírelo|Vuelva)\b`)
 	frRejectedWords = regexp.MustCompile(`(?i)\b(?:jetons?|portées?|points?\s+de\s+terminaison)\b`) //nolint:misspell // "terminaison" is French, not a misspelling of "termination"
 	itRejectedWords = regexp.MustCompile(`(?i)\buscita\s+back-channel\b`)
@@ -2257,7 +2257,7 @@ func TestRejectedWords(t *testing.T) {
 	}{
 		{
 			lang:   "de",
-			reject: []string{"bevor du fortfährst", "bittet dich", "hilft dir", "der Admin-Konsole", "eine Admin-Konsolen-Instanz", "auf dem Auth-Server", "des Audit-Logs", "Audit-Log", "die Einwilligungen", "eine Einwilligung"},
+			reject: []string{"bevor du fortfährst", "bittet dich", "hilft dir", "der Admin-Konsole", "eine Admin-Konsolen-Instanz", "auf dem Auth-Server", "des Auth-Servers", "des Audit-Logs", "Audit-Log", "die Einwilligungen", "eine Einwilligung"},
 			allow:  []string{"bevor Sie fortfahren", "Verwaltungskonsole", "Authentifizierungsserver", "Audit-Protokoll", "Zustimmungen", "durch", "direkt", "Modul"},
 		},
 		{

@@ -92,7 +92,7 @@ func TestRender_AdminSettings_Abilities(t *testing.T) {
 		assert.Contains(t, readerSess, "Let each user choose")
 		assert.Contains(t, readerSess, "Session time limits")
 		assert.Contains(t, readerSess, "Regular sessions")
-		assert.Contains(t, readerSess, "Sessions for users choosing Yes")
+		assert.Contains(t, readerSess, "Sessions for users who choose to stay signed in on this browser")
 		assert.NotContains(t, readerSess, `<form`)
 		assert.NotContains(t, readerSess, `id="btnSave"`)
 		assert.NotContains(t, readerSess, `admin-settings-sessions.js`)
