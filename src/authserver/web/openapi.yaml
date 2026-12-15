@@ -1926,9 +1926,10 @@ paths:
         `authserver:manage` may change an administrative group.
 
         Every field in `expectedSettings` is compared byte-for-byte with no trimming, case folding,
-        or line-ending conversion. When any setting changed after the read, the request returns
-        `409 CONCURRENT_UPDATE` with no current values and saves nothing. Read the group again,
-        review intervening changes, and reapply your edit.
+        or line-ending conversion. For an otherwise valid, authorized save, when any compared
+        setting changed after the read, the request returns `409 CONCURRENT_UPDATE` with no current
+        values and saves nothing. Read the group again, review intervening changes, and reapply your
+        edit.
 
         On `400` (aside from a malformed bearer request, `INVALID_REQUEST`), `error_code` is
         `INVALID_REQUEST_BODY` for malformed JSON, a non-object body, or wrong JSON types on
@@ -2700,9 +2701,10 @@ paths:
         from `expectedSettings`. A system-level resource's `resourceIdentifier` cannot be changed.
 
         Every field in `expectedSettings` is compared byte-for-byte with no trimming, case folding,
-        or line-ending conversion. When any setting changed after the read, the request returns
-        `409 CONCURRENT_UPDATE` with no current values and saves nothing. Read the resource again,
-        review intervening changes, and reapply your edit.
+        or line-ending conversion. For an otherwise valid, authorized save, when any compared
+        setting changed after the read, the request returns `409 CONCURRENT_UPDATE` with no current
+        values and saves nothing. Read the resource again, review intervening changes, and reapply
+        your edit.
 
         On `400` (aside from a malformed bearer request, `INVALID_REQUEST`), `error_code` is
         `INVALID_REQUEST_BODY` for malformed JSON, a non-object body, or wrong JSON types on
@@ -2847,9 +2849,9 @@ paths:
         Send `expectedPermissions` with the permissions as you last read them from
         `GET /api/v1/admin/resources/{resourceId}/permissions` (matching each entry's `id`,
         `permissionIdentifier`, and exact `description`), or `[]` if the resource had none.
-        Concurrent saves on the same resource serialize rather than merge; a save whose
-        `expectedPermissions` no longer matches the stored list is refused with 409
-        `CONCURRENT_UPDATE` and writes nothing.
+        Concurrent saves on the same resource serialize rather than merge; an otherwise valid,
+        authorized save whose `expectedPermissions` no longer matches the stored list is refused
+        with 409 `CONCURRENT_UPDATE` and writes nothing.
 
         On the `authserver` resource, no permission can be added and no permission can be
         renamed, by any caller: adding a new entry (missing or non-positive `id`) is refused
@@ -3206,19 +3208,19 @@ paths:
           An empty selection with `false` hides the role from everyone. Choosing all clients
           clears the selection. The order of IDs doesn't matter.
 
-        A mismatch or a conflicting client assignment returns `409 CONCURRENT_UPDATE` without
-        returning current values. Nothing is saved. Read the role again, review intervening
-        changes, and reapply your edit.
+        For an otherwise valid, authorized save, a mismatch or a conflicting client assignment
+        returns `409 CONCURRENT_UPDATE` without returning current values. Nothing is saved. Read
+        the role again, review intervening changes, and reapply your edit.
 
         On `400` (aside from a malformed bearer request, `INVALID_REQUEST`), `error_code` is
         `INVALID_REQUEST_BODY` for malformed JSON, a non-object body, or wrong non-null JSON
         types on desired fields and existing identifier, description, or visibility expectations.
         `error_code` is `VALIDATION_ERROR` for an invalid role ID, a missing, `null`, or
         invalid `expectedRoleIdentifier`, an invalid `expectedDescription` or a missing or `null`
-        member of the `description`/`expectedDescription` pair, an unpaired, `null`, wrong-type,
-        repeated, or differently cased token-switch or token-switch expectation key (with
-        `error_field` set to the JSON Pointer of that member), or incomplete, `null`, or
-        inconsistent visibility fields. A missing, `null`, or invalid desired `roleIdentifier`
+        member of the `description`/`expectedDescription` pair, a wrong-type token-switch
+        expectation or an unpaired, `null`, repeated, or differently cased token-switch or
+        token-switch expectation key (with `error_field` set to the JSON Pointer of that member),
+        or incomplete, `null`, or inconsistent visibility fields. A missing, `null`, or invalid desired `roleIdentifier`
         returns its catalog key; when both `description` and `expectedDescription` are strings,
         a `description` failing length or angle-bracket validation also returns its catalog key.
         When all checked expectations match and another role already uses the desired
@@ -5679,10 +5681,10 @@ paths:
         changed. Omitting `defaultAcrLevel` or sending only whitespace keeps the stored level.
 
         Every field in `expectedSettings` is compared byte-for-byte with no trimming, case folding,
-        or line-ending conversion. When any compared field or controlling mode (`isPublic`,
-        `authorizationCodeEnabled`) changed after the read, the request returns
-        `409 CONCURRENT_UPDATE` with no current values and saves or revokes nothing. Read the client
-        again, review intervening changes, and reapply your edit.
+        or line-ending conversion. For an otherwise valid, authorized save, when any compared field
+        or controlling mode (`isPublic`, `authorizationCodeEnabled`) changed after the read, the
+        request returns `409 CONCURRENT_UPDATE` with no current values and saves or revokes nothing.
+        Read the client again, review intervening changes, and reapply your edit.
 
         Changing the client identifier also revokes every authorization code and refresh token
         the client holds, as part of the same save, so its users sign in again. A save whose

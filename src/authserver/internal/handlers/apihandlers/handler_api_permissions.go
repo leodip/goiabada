@@ -219,8 +219,8 @@ func HandleResourcePermissionsPut(
 		takeManageLock := resource.ResourceIdentifier == builtin.AuthServerResourceIdentifier
 
 		// One transaction per save, serialized on the resource row so concurrent permission saves
-		// on one resource never merge item by item and a stale writer always receives 409
-		// CONCURRENT_UPDATE (#406, #428, #1202 decision 11). For authserver, AcquireManagePermissionRow
+		// on one resource never merge item by item and an otherwise valid, authorized stale writer
+		// receives 409 CONCURRENT_UPDATE (#406, #428, #1202 decision 11). For authserver, AcquireManagePermissionRow
 		// runs before GetResourceByIDForUpdate on every attempt because on MySQL
 		// AcquireManagePermissionRow locks authserver:manage exclusively and joins authserver
 		// FOR SHARE; custom resources take GetResourceByIDForUpdate first without the

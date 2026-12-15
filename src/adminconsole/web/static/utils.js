@@ -71,16 +71,38 @@ function isolatedMultilineText(value, dir) {
 
 const ROW_DESCRIPTION_MAX_LINES = 3;
 const ANY_LETTER = /\p{L}/u;
-const RIGHT_TO_LEFT_MARK = /[\u200F\u061C]/;
+// Strong RTL marks and Arabic-letter punctuation/kashida (Bidi_Class R/AL) that are either not
+// letters or have Script=Common (such as U+0640 Arabic tatweel), used only as a fallback when the
+// environment lacks native :dir() support.
+const RIGHT_TO_LEFT_STRONG_NON_SCRIPT = /[\u0608\u060B\u060D\u061B\u061C\u061E\u061F\u0640\u066D\u200F]/;
 
 // firstStrongDirection returns "rtl" or "ltr" from the first strong directional character of text,
 // matching render.FirstStrongDirection and HTML Living Standard §3.2.6.4 for dir="auto".
+// In browsers with :dir() support, a detached <bdi dir="auto"> delegates to the browser's Unicode
+// Bidi first-strong algorithm; otherwise it falls back to a character scan.
 function firstStrongDirection(text) {
+  if (typeof document !== "undefined" && typeof document.createElement === "function") {
+    const probe = document.createElement("bdi");
+    if (typeof probe.matches === "function") {
+      probe.dir = "auto";
+      probe.textContent = text;
+      try {
+        if (probe.matches(":dir(rtl)")) {
+          return "rtl";
+        }
+        if (probe.matches(":dir(ltr)")) {
+          return "ltr";
+        }
+      } catch (err) {
+        // Fall through when the environment does not support :dir().
+      }
+    }
+  }
   for (const ch of text) {
     if (ch === "\u200E") {
       return "ltr";
     }
-    if (RIGHT_TO_LEFT_MARK.test(ch)) {
+    if (RIGHT_TO_LEFT_STRONG_NON_SCRIPT.test(ch)) {
       return "rtl";
     }
     if (!ANY_LETTER.test(ch)) {

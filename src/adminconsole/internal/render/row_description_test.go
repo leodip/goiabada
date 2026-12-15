@@ -20,6 +20,7 @@ func TestFirstStrongDirection(t *testing.T) {
 		{"arabic first", "مرحبا Hello", "rtl"},
 		{"hebrew after digits and breaks", "123!\n456!\n789!\nשלום", "rtl"},
 		{"arabic after digits and breaks", "123!\n456!\n789!\nمرحبا", "rtl"},
+		{"arabic tatweel after digits and breaks", "1.\n2.\n3.\n\u0640مرحبا", "rtl"},
 		{"latin after digits and breaks", "123!\n456!\n789!\nNorth", "ltr"},
 		{"arabic-indic digits before latin", "٠١٢٣\nHello", "ltr"},
 		{"arabic-indic digits before arabic", "٠١٢٣\nمرحبا", "rtl"},

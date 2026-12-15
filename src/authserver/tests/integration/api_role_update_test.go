@@ -138,7 +138,6 @@ func TestAPIRoleUpdate_TwoEditorsPreventStaleRenameAndRetryAfterReview(t *testin
 	assert.Equal(t, ids(client.ID), finalRole["clientIds"])
 
 	// Stale expectedIncludeInAccessToken returns 409 CONCURRENT_UPDATE without modifying fields or updatedAt.
-	updatedAtBeforeConflict := finalRole["updatedAt"]
 	status, body, _ = roleAPICall(t, accessToken, http.MethodPut, rolePath, map[string]any{
 		"roleIdentifier":               nameA,
 		"expectedRoleIdentifier":       nameA,
@@ -150,6 +149,10 @@ func TestAPIRoleUpdate_TwoEditorsPreventStaleRenameAndRetryAfterReview(t *testin
 	require.Equal(t, http.StatusConflict, status, "%v", body)
 	assert.Equal(t, "CONCURRENT_UPDATE", body["error_code"])
 	assert.Equal(t, "This role's token settings changed after they were loaded. Nothing was saved: read the role again, review it and try again.", body["error_description"])
+
+	status, afterAccessConflictRead, _ := roleAPICall(t, accessToken, http.MethodGet, rolePath, nil)
+	require.Equal(t, http.StatusOK, status, "%v", afterAccessConflictRead)
+	assert.Equal(t, finalRole, afterAccessConflictRead["role"].(map[string]any))
 
 	// Stale expectedIncludeInIdToken also returns 409 CONCURRENT_UPDATE after Editor A turns it off.
 	status, body, _ = roleAPICall(t, accessToken, http.MethodPut, rolePath, map[string]any{
@@ -180,7 +183,6 @@ func TestAPIRoleUpdate_TwoEditorsPreventStaleRenameAndRetryAfterReview(t *testin
 	assert.Equal(t, false, checkRole["includeInIdToken"])
 	assert.Equal(t, false, checkRole["includeInAccessToken"])
 	assert.Equal(t, updatedAtAfterIDOff, checkRole["updatedAt"])
-	_ = updatedAtBeforeConflict
 
 	// Updating only description (omitting both switch pairs) preserves both false switches;
 	// line-ending-only description mismatch still returns 409 CONCURRENT_UPDATE.

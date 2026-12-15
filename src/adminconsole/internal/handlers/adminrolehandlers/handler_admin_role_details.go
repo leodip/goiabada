@@ -421,6 +421,18 @@ func HandleDetailsPost(
 			redraw(roleResp, storedForm, i18n.T(r.Context(), "adminconsole.admin_roles.details.error_stale_form"), "")
 			return
 		}
+		expectedVisibleToAll, expectedVisibilityOK := parsePostedVisibilityStrict(r.PostForm["expectedVisibility"])
+		expectedClientIDs, expectedClientIDsOK := parsePostedClientIDsStrict(r.PostForm["expectedClientId"])
+		if expectedVisibilityOK && expectedVisibleToAll && len(expectedClientIDs) > 0 {
+			expectedClientIDsOK = false
+		}
+		if !expectedVisibilityOK || !expectedClientIDsOK {
+			// Refuse missing, repeated, query-only, malformed or contradictory visibility
+			// baselines locally without calling UpdateRole, discarding any draft and showing
+			// the current stored state for review (#1202 decision 7).
+			redraw(roleResp, storedForm, i18n.T(r.Context(), "adminconsole.admin_roles.details.error_stale_form"), "")
+			return
+		}
 		rawDescription := descValues[0]
 		draftDescription := render.NormalizeDescriptionLineEndings(rawDescription)
 		description, descriptionChanged := render.ResolveSubmittedDescription(expectedDescription, rawDescription)
@@ -432,12 +444,6 @@ func HandleDetailsPost(
 		}
 
 		visibleToAll, visibilityValid := parsePostedVisibilityStrict(r.PostForm["visibility"])
-		expectedVisibleToAll, expectedVisibilityOK := parsePostedVisibilityStrict(r.PostForm["expectedVisibility"])
-		expectedClientIDs, expectedClientIDsOK := parsePostedClientIDsStrict(r.PostForm["expectedClientId"])
-		if expectedVisibilityOK && expectedVisibleToAll && len(expectedClientIDs) > 0 {
-			expectedClientIDsOK = false
-		}
-
 		var selectedClientIDs []int64
 		selectedOK := true
 		if visibilityValid && !visibleToAll {
@@ -446,8 +452,8 @@ func HandleDetailsPost(
 			selectedClientIDs = []int64{}
 		}
 
-		if !visibilityValid || !expectedVisibilityOK || !expectedClientIDsOK || !selectedOK {
-			// Refuse missing or malformed visibility/expectation fields locally without calling
+		if !visibilityValid || !selectedOK {
+			// Refuse missing or malformed submitted visibility fields locally without calling
 			// UpdateRole, redrawing the stored visibility and its matching expectation together so
 			// malformed input can never widen a restricted role's visibility.
 			safeForm := roleDetailsForm{

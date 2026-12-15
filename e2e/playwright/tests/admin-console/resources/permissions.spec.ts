@@ -233,6 +233,7 @@ test("row descriptions bound to three lines and expand with keyboard, RTL, 100 b
 
   const threeLineMixed = "Alpha\r\nBeta\rGamma";
   const rtlAfterSplit = "123!\n456!\n789!\nمرحبا بالعالم";
+  const tatweelRtlAfterSplit = "1.\n2.\n3.\n\u0640مرحبا";
   const ninetyEightBreaks = "Start" + "\n".repeat(92) + "End";
   const longWordsFourLines =
     "SupercalifragilisticexpialidociousToken\nLine2\nLine3\nAnotherLongUnbrokenWordForReflowCheck";
@@ -269,10 +270,14 @@ test("row descriptions bound to three lines and expand with keyboard, RTL, 100 b
   expect(seedStatus).toBe(200);
 
   await page.goto(permissionsPage);
+  // Consume the seed save's flash notice so saving staged rows below waits for its own confirmation.
+  await page.reload();
+  await expect(page.getByText("Permissions saved.")).toHaveCount(0);
 
-  // Add scripted rows for 3 lines and 4-line RTL-after-split.
+  // Add scripted rows for 3 lines, 4-line RTL-after-split, and leading-tatweel RTL-after-split.
   await addResourcePermission(page, "three-js", "One\nTwo\nThree");
   await addResourcePermission(page, "rtl-js", rtlAfterSplit);
+  await addResourcePermission(page, "tatweel-js", tatweelRtlAfterSplit);
 
   // 3-line rows (server and scripted) show all 3 lines directly with no disclosure.
   for (const [ident, want] of [
@@ -288,7 +293,7 @@ test("row descriptions bound to three lines and expand with keyboard, RTL, 100 b
 
   // RTL across the split (server and scripted): both preview and rest inherit rtl direction,
   // and keyboard focus shows a visible focus ring while Enter/Space toggle the disclosure.
-  for (const ident of ["rtl-srv", "rtl-js"]) {
+  const expectSplitRtl = async (ident: string, wantRest: string) => {
     const cell = resourcePermissionRow(page, ident).locator("td").nth(1);
     const previewBdi = cell.locator(".row-description-preview bdi");
     const details = cell.locator("details.row-description-details");
@@ -316,12 +321,25 @@ test("row descriptions bound to three lines and expand with keyboard, RTL, 100 b
     await expect(restBdi).toBeVisible();
     expect(await restBdi.getAttribute("dir")).toBe("rtl");
     expect(await restBdi.evaluate((el) => getComputedStyle(el).direction)).toBe("rtl");
-    expect(await restBdi.evaluate((el) => (el as HTMLElement).innerText)).toBe("مرحبا بالعالم");
+    expect(await restBdi.evaluate((el) => (el as HTMLElement).innerText)).toBe(wantRest);
 
     await page.keyboard.press(" ");
     await expect(details).not.toHaveAttribute("open", "");
     await expect(restBdi).toBeHidden();
+  };
+
+  for (const [ident, wantRest] of [
+    ["rtl-srv", "مرحبا بالعالم"],
+    ["rtl-js", "مرحبا بالعالم"],
+    ["tatweel-js", "\u0640مرحبا"],
+  ] as const) {
+    await expectSplitRtl(ident, wantRest);
   }
+
+  // Saving and reloading keeps rtl on both halves for the leading-tatweel row (matching staged DOM).
+  await saveResourcePermissions(page);
+  await page.reload();
+  await expectSplitRtl("tatweel-js", "\u0640مرحبا");
 
   // Server-rendered many-breaks row stays compact when collapsed and expands substantially when opened.
   const breaksRow = resourcePermissionRow(page, "breaks-srv");
