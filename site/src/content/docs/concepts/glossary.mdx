@@ -199,7 +199,7 @@ Signing in once and using several clients without signing in again, which the se
 
 ### Step-up
 
-Asking a user who already has a session for a second factor, without asking for their password again: because a client needs a higher ACR level than the session reached, because the user's authenticator changed, or because a session marked with `remembered_browser` can't be reused for that client. The session keeps the higher level and real second-factor method afterwards. See [ACR and AMR](/concepts/acr-and-amr/#a-session-thats-already-there).
+Asking a user who already has a session for a second factor without asking for their password again. This can happen even at the same [ACR level](/concepts/acr-and-amr/#a-session-thats-already-there) if the client requires a code the user skipped on a remembered browser.
 
 ### Subject
 

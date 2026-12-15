@@ -96,7 +96,7 @@ A user who saved even one unused recovery code gets back in and replaces the aut
 
 <Steps>
 
-1. If the authenticator was disabled after 100 wrong codes, someone who sent those codes knew the password, so change it under **Account**, **Change password** first. That keeps the current session and signs out every other one.
+1. If the authenticator was disabled after 100 wrong codes, treat the password as compromised. Change it under **Account**, **Change password** first. That keeps the current session and signs out every other one.
 
 2. Under **Account**, **Two-factor authentication**, enter the current password and click **Turn off two-factor authentication**. That removes the old authenticator and invalidates its recovery codes.
 
@@ -108,7 +108,7 @@ Once you use a recovery code, it stays spent even if you don't finish signing in
 
 A user with no unused recovery codes left needs an administrator. The administrator opens **Admin**, **Users**, the user, and their **Authentication** tab, turns off **Enabled** under **Two-factor authentication**, clicks **Save**, and confirms. At level 3, the user sets up a new authenticator at their next sign-in. Changing an administrator's authentication requires `authserver:manage`; if the only user holding `authserver:manage` has no recovery codes left, see [Locked out of the admin console](/troubleshooting/locked-out-of-the-admin-console/#the-last-administrator-cant-sign-in).
 
-The same steps bring back a user whose authenticator was disabled after 100 wrong codes, with one more. Whoever sent the codes knew the password, so before clicking **Save**, the administrator also types a new one in **New password** on the same tab. The save sets the new password first, which signs the user out everywhere and revokes every refresh token they hold, and then turns two-factor authentication off. The user signs in with the new password and sets up a new authenticator.
+The same steps bring back a user whose authenticator was disabled after 100 wrong codes, with one more. Treat the password as compromised. Before clicking **Save**, the administrator also types a new one in **New password** on the same tab. The save sets the new password first, which signs the user out everywhere and revokes every refresh token they hold, and then turns two-factor authentication off. The user signs in with the new password and sets up a new authenticator.
 
 Turning it off deletes every remembered browser stored for the user and lowers each of the user's sessions to what a password alone reaches, so no token issued from them afterwards claims a code. Nobody is signed out, though, and apps the user was already signed in to keep refreshing their tokens with the claims they had. If the device could be in someone else's hands, also end the user's sessions: on their **Sessions** tab, choose **End session** beside each one, and confirm. That signs every browser out and revokes the refresh tokens each session gave out. A session left open is enough to set up a new authenticator at a level 3 sign-in, since that asks only for what the session doesn't already have. See [Ending sessions](/concepts/ending-sessions/).
 
@@ -137,7 +137,7 @@ Turning off **Allow remembering a browser** or shortening the lifetime while ena
 
 When both the deployment policy and the client allow remembered browsers and the auth server's public URL is `https://`, an eligible optional (`urn:goiabada:level2_optional`) authorization-code sign-in after a password check offers an unchecked **Remember this browser for N days** box on the one-time code page, to administrators as well as ordinary users.
 
-- **Explicit opt-in only.** A browser is remembered only when the user checks the box and completes a valid code from their enrolled authenticator app. The box is never offered during authenticator setup, recovery-code sign-in, `prompt=login`, a request with `max_age`, an explicit level 2 `acr_values` request, a Level 1 or Level 3 sign-in, or the implicit flow.
+- **Explicit opt-in only.** The user must check the box and enter a valid code from their authenticator app. The box is absent during setup, recovery-code sign-in, Level 1 or Level 3 sign-in and the implicit flow. You also can't remember a browser or skip the code if the request includes `prompt=login`, any `max_age` or either `urn:goiabada:level2_optional` or `urn:goiabada:level2_mandatory` anywhere in a valid `acr_values` list.
 - **Password still required.** On a later sign-in from that browser, the user still enters their password; only the one-time code is skipped. The original fixed deadline stands through sign-out, browser restarts and daily use and is never extended by use.
 - **Separate from Stay signed in.** **Stay signed in** keeps a browser session open across restarts and excludes administrators; remembering a browser skips only the one-time code on a new password sign-in and is available to administrators. See [Closing the browser](/concepts/sessions/#closing-the-browser).
 - **One remembered account per browser profile.** A browser profile on the auth server's host holds at most one remembered account at a time. Another user signing in without opting in leaves the existing entry intact; a new successful opt-in replaces the previous remembered browser on that profile.

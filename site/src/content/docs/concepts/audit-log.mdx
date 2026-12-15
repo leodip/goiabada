@@ -327,7 +327,7 @@ This is every event the auth server writes, grouped by what raises it. The viewe
 
 ### Remembered browsers
 
-Remembered-browser events record committed changes without storing browser management IDs, labels, session identifiers, cookies, digests or raw user agents. Listing, unchanged saves, no-ops and background cleanup write none.
+Remembered-browser events record committed changes without storing browser management IDs, labels, session identifiers, cookies, digests or raw user agents. Listing browsers and background cleanup raise none of these events. Saving unchanged settings records only `updated_remember_browser_settings`.
 
 | Event | Meaning |
 |---|---|

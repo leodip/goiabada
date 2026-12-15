@@ -84,11 +84,13 @@ This is every `UPPER_SNAKE` code the two APIs answer.
 | `INTERNAL_SERVER_ERROR` | `500` | The request failed inside the server. `error_description` ends with a request id an operator can find in the server's log. Retrying is reasonable. |
 | `KEY_SET_INCOMPLETE` | `500` | A signing key rotation found no current or no next key. That's a deployment problem a retry won't clear. `error_description` ends with a request id, as for `INTERNAL_SERVER_ERROR`. |
 
-## Saving a whole list
+## Saving lists and settings
 
-An operation that replaces a whole list, such as a client's redirect URIs, its sign-out redirect URIs, a resource's permissions, a user's groups or a client's groups, also takes the list as you last read it, in a field named `expected` and the list's name, such as `expectedRedirectURIs`, `expectedPermissions` or `expectedGroupIds`. For an otherwise valid, authorized save, when the stored list is no longer that one because someone else saved it in between, the save is answered `409` with `CONCURRENT_UPDATE` and changes nothing. Read the list again, review intervening changes, apply your change to it, and save again.
+When you replace a list or update settings, send the values you last read alongside your changes. If someone else changed those values, an otherwise valid, authorized save returns `409 CONCURRENT_UPDATE`. Nothing is saved. Read the record again, review the changes and reapply your edit.
 
-When you [replace new-user defaults](/reference/api/admin/operations/updatesettingsnewuserdefaults/), send both `expectedRoleIds` and `expectedGroupIds`. When you [update a group](/reference/api/admin/operations/updategroup/), [update a resource](/reference/api/admin/operations/updateresource/), or [update client settings](/reference/api/admin/operations/updateclientsettings/), send `expectedSettings` copied from the single-record `GET`. When you [update a role](/reference/api/admin/operations/updaterole/), send `expectedRoleIdentifier` and the previous values for any description, token switches or client visibility you change.
+- **Lists.** Send the previous list in the matching field, such as `expectedRedirectURIs`, `expectedPermissions` or `expectedGroupIds`. For [new-user defaults](/reference/api/admin/operations/updatesettingsnewuserdefaults/), send both `expectedRoleIds` and `expectedGroupIds`.
+- **[Groups](/reference/api/admin/operations/updategroup/), [resources](/reference/api/admin/operations/updateresource/) and [client settings](/reference/api/admin/operations/updateclientsettings/).** From the individual record's `GET` response, copy only the fields the operation lists for `expectedSettings`. Preserve empty strings, `false` values and line endings.
+- **[Roles](/reference/api/admin/operations/updaterole/).** Send `expectedRoleIdentifier` and the previous values for any description, token switches or client visibility you change.
 
 ## Next steps
 

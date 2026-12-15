@@ -44,7 +44,7 @@ With `prompt=none`, the auth server runs every check it would otherwise show the
 
 | `error` | `error_description` | Send the user through without `prompt=none` to |
 |---|---|---|
-| `interaction_required` | "Higher authentication level required" | enter their authenticator code, for the client's ACR level. |
+| `interaction_required` | "Higher authentication level required" | enter a one-time code or recovery code. Even at the same [ACR level](/concepts/acr-and-amr/#a-session-thats-already-there), the request may require a code the user skipped on a remembered browser. |
 | `interaction_required` | "Additional authentication setup required" | set up two-factor authentication, which `urn:goiabada:level2_mandatory` requires. |
 | `interaction_required` | "Authentication configuration has changed" | enter their code again, since their two-factor authentication changed. |
 | `interaction_required` | "Acceptance of a legal document is required" | accept the [legal documents](/guides/publish-legal-documents/) the app requires. |

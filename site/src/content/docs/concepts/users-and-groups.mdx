@@ -126,7 +126,7 @@ An entry an administrator made about the person says an administrator did it, wi
 
 Each download is recorded in the audit log as `exported_user_data`, under the user and under you.
 
-People can also download the same file themselves, with **Download my data** under **Your data** in the admin console's **Account** pages. If they signed in more than five minutes ago, without completing two-factor authentication while it's on, or on a remembered-browser sign-in, they may be asked to sign in again with the same account first. See [Authentication](/reference/api/authentication/#a-recent-sign-in). Their own download is recorded as `exported_own_user_data`.
+People can also download the same file themselves, with **Download my data** under **Your data** in the admin console's **Account** pages. If their [sign-in doesn't meet the download requirements](/reference/api/authentication/#a-recent-sign-in), they're asked to sign in again with the same account. Then they click **Download my data** again. Their own download is recorded as `exported_own_user_data`.
 
 The file doesn't hold:
 

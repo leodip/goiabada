@@ -70,7 +70,7 @@ A request record names every query parameter that arrived, but not every value. 
 
 That keeps an `id_token_hint`, an activation code and a password reset code out of the log, along with anything a client puts in a parameter nobody has assessed. Names are matched exactly, so `Client_ID` is redacted like any other unknown name. Activation and password reset links reach the log once each: following one checks the code and redirects to the same page with no query string, so the code never reaches the address bar, the browser's history or the `Referer` of anything the page loads.
 
-In the path, anything after `/api/v1/account/remembered-browsers/` or `/api/v1/admin/users/{id}/remembered-browsers/` is also replaced by `[redacted]`, except `/forget-all`. That keeps remembered-browser identifiers—and anything submitted there by mistake—out of Goiabada's logs, though reverse proxies in front of Goiabada still log the path they receive.
+In the path, anything after `/api/v1/account/remembered-browsers/` or `/api/v1/admin/users/{id}/remembered-browsers/` is also replaced by `[redacted]`, except `/forget-all`. That keeps remembered-browser identifiers—and anything submitted there by mistake—out of Goiabada's logs. Your reverse proxy may still log the original path. Check its access log settings.
 
 <Aside type="caution" title="A bound, not a promise">
 A value kept under one of those names is written whatever it holds. If a client misbuilds its request and puts a token where `client_id` goes, the log gets up to 512 bytes of it.
