@@ -442,18 +442,51 @@ func TestRender_AdminClients_AbilitiesAndCallerCan(t *testing.T) {
 			map[string]interface{}{
 				"client": &api.ClientResponse{ID: 7, ClientIdentifier: "orders-app"},
 				"settings": struct {
-					TokenExpirationInSeconds                string
-					RefreshTokenOfflineIdleTimeoutInSeconds string
-					RefreshTokenOfflineMaxLifetimeInSeconds string
+					TokenExpirationInSeconds                int
+					RefreshTokenOfflineIdleTimeoutInSeconds int
+					RefreshTokenOfflineMaxLifetimeInSeconds int
 					IncludeOpenIDConnectClaimsInAccessToken string
 					IncludeOpenIDConnectClaimsInIDToken     string
 					DPoPBoundAccessTokens                   bool
-				}{"0", "0", "0", "default", "default", false},
-				"global":    api.ClientGlobalSettingsResponse{TokenExpirationInSeconds: 300},
+				}{0, 3600, 0, "default", "default", false},
+				"global": api.ClientGlobalSettingsResponse{
+					TokenExpirationInSeconds:                300,
+					RefreshTokenOfflineIdleTimeoutInSeconds: 2592000,
+					RefreshTokenOfflineMaxLifetimeInSeconds: 31536000,
+				},
 				"callerCan": api.ClientCallerCanResponse{Change: true},
 			}, nil, "openid authserver:read-clients", "en", settings)
 		assert.NotContains(t, tokensOut, `/admin/settings/tokens`)
 		assert.NotContains(t, tokensOut, `id="btnSave"`)
+		// Readers without settings.read still see inherited global values and explicit units on fixed values.
+		assert.Contains(t, tokensOut, `Uses the global setting (300 seconds)`)
+		assert.Contains(t, tokensOut, `3600 seconds`)
+		assert.Contains(t, tokensOut, `Uses the global setting (31536000 seconds)`)
+
+		// Restricted client (manage-clients with callerCan.Change=false) renders read-only with manage-only notice and explicit units.
+		blockedTokensOut := renderPageWithScope(t, renderer, "/admin/clients/7/tokens", "/layouts/menu_layout.html", "/admin_clients_tokens.html",
+			map[string]interface{}{
+				"client": &api.ClientResponse{ID: 7, ClientIdentifier: "admin-console-client", IsSystemLevelClient: true},
+				"settings": struct {
+					TokenExpirationInSeconds                int
+					RefreshTokenOfflineIdleTimeoutInSeconds int
+					RefreshTokenOfflineMaxLifetimeInSeconds int
+					IncludeOpenIDConnectClaimsInAccessToken string
+					IncludeOpenIDConnectClaimsInIDToken     string
+					DPoPBoundAccessTokens                   bool
+				}{0, 3600, 0, "default", "default", false},
+				"global": api.ClientGlobalSettingsResponse{
+					TokenExpirationInSeconds:                300,
+					RefreshTokenOfflineIdleTimeoutInSeconds: 2592000,
+					RefreshTokenOfflineMaxLifetimeInSeconds: 31536000,
+				},
+				"callerCan": api.ClientCallerCanResponse{Change: false},
+			}, nil, "openid authserver:manage-clients", "en", settings)
+		assert.Contains(t, blockedTokensOut, manageOnlySentence)
+		assert.NotContains(t, blockedTokensOut, `<form`)
+		assert.NotContains(t, blockedTokensOut, `id="btnSave"`)
+		assert.Contains(t, blockedTokensOut, `Uses the global setting (300 seconds)`)
+		assert.Contains(t, blockedTokensOut, `3600 seconds`)
 
 		flowsOut := renderPageWithScope(t, renderer, "/admin/clients/7/oauth2-flows", "/layouts/menu_layout.html", "/admin_clients_oauth2_flows.html",
 			map[string]interface{}{

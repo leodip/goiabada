@@ -14,7 +14,9 @@
        7: maxSeconds (int)
        8: hint (string, localized standing help text)
        9: errorText (string, non-empty only when this field is refused)
-      10: extraDescribedBy (string, optional trailing aria-describedby tokens) */}}
+      10: extraDescribedBy (string, optional trailing aria-describedby tokens)
+      11: globalSeconds (int, optional; when > 0, rendered as data-duration-global for inheritance)
+      12: initialReadout (string, optional server-rendered text inside the live readout) */}}
 {{define "duration_field"}}
 {{- $ctx := index . 0 -}}
 {{- $baseId := index . 1 -}}
@@ -28,6 +30,8 @@
 {{- $hint := index . 8 -}}
 {{- $errorText := index . 9 -}}
 {{- $extraDesc := index . 10 -}}
+{{- $globalSeconds := 0 }}{{- if gt (len .) 11 }}{{- $globalSeconds = index . 11 }}{{- end -}}
+{{- $initialReadout := "" }}{{- if gt (len .) 12 }}{{- $initialReadout = index . 12 }}{{- end -}}
 {{- $amountId := concat $baseId "Amount" -}}
 {{- $unitId := concat $baseId "Unit" -}}
 {{- $fixedUnitId := concat $baseId "FixedUnit" -}}
@@ -59,7 +63,7 @@
     </div>
     {{ if $errorText }}<p class="field-error" id="{{ $errorId }}">{{ $errorText }}</p>{{ end }}
     <div class="min-w-0">
-      <p class="field-hint font-semibold" id="{{ $descId }}" data-duration-for="{{ $amountId }}" data-duration-min="{{ $minSeconds }}" data-duration-max="{{ $maxSeconds }}" aria-live="polite"></p>
+      <p class="field-hint font-semibold" id="{{ $descId }}" data-duration-for="{{ $amountId }}"{{ if gt $globalSeconds 0 }} data-duration-global="{{ $globalSeconds }}"{{ end }} data-duration-min="{{ $minSeconds }}" data-duration-max="{{ $maxSeconds }}" aria-live="polite">{{ $initialReadout }}</p>
       <p class="field-hint mt-1 empty:mt-0" id="{{ $noteId }}" data-duration-unit-note aria-live="polite"></p>
     </div>
     <p class="field-hint" id="{{ $hintId }}">{{ $hint }}</p>

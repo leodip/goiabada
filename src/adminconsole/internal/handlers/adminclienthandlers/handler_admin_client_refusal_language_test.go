@@ -74,9 +74,12 @@ func (*refusingClientAPIClient) UpdateClientDPoP(context.Context, string, int64,
 func TestAdminClientPages_RefuseInThePagesLanguage(t *testing.T) {
 	routed := handlertest.WithPathValue("clientId", "3")
 	validTokens := url.Values{
-		"tokenExpirationInSeconds":                {"300"},
-		"refreshTokenOfflineIdleTimeoutInSeconds": {"3600"},
-		"refreshTokenOfflineMaxLifetimeInSeconds": {"86400"},
+		"tokenExpirationAmount":                {"5"},
+		"tokenExpirationUnit":                  {"minutes"},
+		"refreshTokenOfflineIdleTimeoutAmount": {"1"},
+		"refreshTokenOfflineIdleTimeoutUnit":   {"hours"},
+		"refreshTokenOfflineMaxLifetimeAmount": {"1"},
+		"refreshTokenOfflineMaxLifetimeUnit":   {"days"},
 	}
 	tokensWith := func(field, value string) url.Values {
 		form := url.Values{}
@@ -169,9 +172,9 @@ func TestAdminClientPages_RefuseInThePagesLanguage(t *testing.T) {
 				return HandleTokensPost(h, nil, &refusingClientAPIClient{}, nil, consoleBaseURL)
 			},
 			target:     "/admin/clients/3/tokens",
-			form:       tokensWith("tokenExpirationInSeconds", "soon"),
-			english:    "Enter the token lifetime as a whole number of seconds using digits 0 to 9.",
-			portuguese: "Informe a duração do token como um número inteiro de segundos usando os dígitos de 0 a 9.",
+			form:       tokensWith("tokenExpirationAmount", "soon"),
+			english:    "Enter a whole number using digits 0 to 9.",
+			portuguese: "Informe um número inteiro usando os dígitos de 0 a 9.",
 		},
 		{
 			name:     "an offline idle timeout that is not a number",
@@ -180,9 +183,9 @@ func TestAdminClientPages_RefuseInThePagesLanguage(t *testing.T) {
 				return HandleTokensPost(h, nil, &refusingClientAPIClient{}, nil, consoleBaseURL)
 			},
 			target:     "/admin/clients/3/tokens",
-			form:       tokensWith("refreshTokenOfflineIdleTimeoutInSeconds", "soon"),
-			english:    "Enter the offline idle timeout as a whole number of seconds using digits 0 to 9.",
-			portuguese: "Informe o tempo ocioso offline como um número inteiro de segundos usando os dígitos de 0 a 9.",
+			form:       tokensWith("refreshTokenOfflineIdleTimeoutAmount", "soon"),
+			english:    "Enter a whole number using digits 0 to 9.",
+			portuguese: "Informe um número inteiro usando os dígitos de 0 a 9.",
 		},
 		{
 			name:     "an offline max lifetime that is not a number",
@@ -191,9 +194,9 @@ func TestAdminClientPages_RefuseInThePagesLanguage(t *testing.T) {
 				return HandleTokensPost(h, nil, &refusingClientAPIClient{}, nil, consoleBaseURL)
 			},
 			target:     "/admin/clients/3/tokens",
-			form:       tokensWith("refreshTokenOfflineMaxLifetimeInSeconds", "soon"),
-			english:    "Enter the offline maximum lifetime as a whole number of seconds using digits 0 to 9.",
-			portuguese: "Informe a duração máxima offline como um número inteiro de segundos usando os dígitos de 0 a 9.",
+			form:       tokensWith("refreshTokenOfflineMaxLifetimeAmount", "soon"),
+			english:    "Enter a whole number using digits 0 to 9.",
+			portuguese: "Informe um número inteiro usando os dígitos de 0 a 9.",
 		},
 	}
 

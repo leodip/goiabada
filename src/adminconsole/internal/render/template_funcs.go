@@ -348,6 +348,26 @@ var templateFuncMap = template.FuncMap{
 		}
 		return i18n.T(ctx, duration.UnitSeconds.LabelKey())
 	},
+	// DurationExact formats seconds in its largest exact whole unit through days using the active
+	// locale's cardinal plural rules (#1204 decisions 4, 5 and 9).
+	"DurationExact": duration.FormatExactSeconds,
+	// DurationIsZero reports whether amount in unit parses as exact zero (including +0, -0 and
+	// leading zeros) so client override fields can server-render the inherited global readout
+	// without scripts (#1204 decisions 5 and 7).
+	"DurationIsZero": func(amount string, unit any) bool {
+		var u duration.Unit
+		switch v := unit.(type) {
+		case duration.Unit:
+			u = v
+		case string:
+			u = duration.Unit(v)
+		}
+		if u == "" {
+			u = duration.UnitSeconds
+		}
+		res := duration.ParseAmount(amount, u, api.DurationBounds{MinSeconds: 0, MaxSeconds: api.AllDurationBounds().ClientTokens.TokenExpirationInSeconds.MaxSeconds})
+		return res.Status == duration.ParseOK && res.Seconds == 0
+	},
 
 	// SessionDevice formats a session's stored device fields with localized categories and
 	// unknown fallbacks for the Account, Users and Clients sessions pages (#1048, #1170).

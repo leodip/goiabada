@@ -797,11 +797,21 @@ test("the clients' pages", async ({ page, clients, groups, resources, roles }) =
     }),
     at(page, "a client's logo", tab("logo")),
     at(page, "a client's tokens", tab("tokens")),
-    refused(page, "a client's tokens, a lifetime refused", "refreshTokenOfflineIdleTimeoutInSeconds", async () => {
+    refused(page, "a client's tokens, a lifetime refused", "refreshTokenOfflineIdleTimeoutAmount", async () => {
       await page.goto(tab("tokens"));
-      await page.locator("#refreshTokenOfflineIdleTimeoutInSeconds").fill("two hours");
+      await page.locator("#refreshTokenOfflineIdleTimeoutAmount").fill("two hours");
       await page.locator("#btnSave").click();
     }),
+    {
+      name: "a client's tokens, an incompatible unit note showing",
+      reach: async () => {
+        await page.goto(tab("tokens"));
+        await page.locator("#tokenExpirationUnit").selectOption("days");
+        await page.locator("#tokenExpirationAmount").fill("30");
+        await page.locator("#tokenExpirationUnit").selectOption("weeks");
+        await expect(page.locator("#tokenExpirationUnitNote")).toContainText("can't be converted");
+      },
+    },
     at(page, "a client's authentication", tab("authentication")),
     says(page, "a client's secret shown, and a new one generated", "secret-status", async () => {
       await page.locator("#showSecretBtn").click();

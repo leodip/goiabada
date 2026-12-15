@@ -1505,7 +1505,7 @@ process.stdin.on("end", function () {
     const timers = new Map();
     let nextTimer = 1;
     const windowListeners = {};
-    const form = { dataset: {} };
+    const form = { dataset: Object.assign({}, c.formDataset || {}) };
     const attrs = Object.assign({}, c.inputAttrs || {});
     const inputListeners = {};
     const selectListeners = {};
@@ -1723,6 +1723,7 @@ func TestUtilsJS_DurationFieldsExactConversionAndKeyboard(t *testing.T) {
 		Min           string            `json:"min"`
 		Max           string            `json:"max"`
 		InputAttrs    map[string]string `json:"inputAttrs"`
+		FormDataset   map[string]string `json:"formDataset,omitempty"`
 		OutputDataset map[string]string `json:"outputDataset,omitempty"`
 		ServerError   string            `json:"serverError,omitempty"`
 		Strings       map[string]string `json:"strings"`
@@ -1812,6 +1813,37 @@ func TestUtilsJS_DurationFieldsExactConversionAndKeyboard(t *testing.T) {
 			Strings:       jsStrings,
 			Actions: []fieldAction{
 				{Name: "edit to valid 5 minutes clears server error", Type: "input", Value: "5"},
+			},
+		},
+		{
+			Name:          "client inheritance stays 0 across all six units, opts out on positive, returns on 0, distinguishes fixed equal to global, and rejects blank or negative",
+			ID:            "clientTokAmount",
+			UnitID:        "clientTokUnit",
+			FixedUnitID:   "clientTokFixedUnit",
+			FixedUnitText: "Seconds",
+			OutputID:      "clientTokDesc",
+			NoteID:        "clientTokNote",
+			Amount:        "0",
+			Unit:          "seconds",
+			Min:           "0",
+			Max:           "160000000",
+			InputAttrs:    map[string]string{"aria-describedby": "clientTokFixedUnit clientTokDesc clientTokHint tokensZeroHint"},
+			FormDataset:   map[string]string{"durationZero": "Uses the global setting"},
+			OutputDataset: map[string]string{"durationGlobal": "3600"},
+			Strings:       jsStrings,
+			Actions: []fieldAction{
+				{Name: "0 seconds -> minutes stays 0 and inherits", Type: "select", Value: "minutes"},
+				{Name: "0 minutes -> hours stays 0 and inherits", Type: "select", Value: "hours"},
+				{Name: "0 hours -> days stays 0 and inherits", Type: "select", Value: "days"},
+				{Name: "0 days -> weeks stays 0 and inherits", Type: "select", Value: "weeks"},
+				{Name: "0 weeks -> months stays 0 and inherits", Type: "select", Value: "months"},
+				{Name: "0 months -> hours stays 0 and inherits", Type: "select", Value: "hours"},
+				{Name: "positive 1 hour equals global but displays fixed duration", Type: "input", Value: "1"},
+				{Name: "0 restores inheritance", Type: "input", Value: "0"},
+				{Name: "-0 also inherits", Type: "input", Value: "-0"},
+				{Name: "blank never inherits", Type: "input", Value: ""},
+				{Name: "negative shows chosen-unit min", Type: "input", Value: "-1"},
+				{Name: "pageshow restores fixed 2 hours", Type: "pageshow", Amount: &restoredAmount, Unit: &restoredUnit},
 			},
 		},
 	}
@@ -1905,4 +1937,27 @@ func TestUtilsJS_DurationFieldsExactConversionAndKeyboard(t *testing.T) {
 	assert.Empty(t, s3[1].AriaInvalid)
 	assert.Equal(t, "refusedDesc refusedHint", s3[1].AriaDescribedBy)
 	assert.Empty(t, s3[1].ServerError)
+
+	// Case 4: client inheritance across all six units, fixed equal to global, blank/negative, pageshow.
+	s4 := got[4].Steps
+	require.Len(t, s4, 13)
+	assert.Equal(t, "clientTokDesc clientTokHint tokensZeroHint", s4[0].AriaDescribedBy)
+	assert.Equal(t, "0", s4[0].Amount)
+	assert.Equal(t, "seconds", s4[0].HiddenUnit)
+	assert.Equal(t, "Uses the global setting (1 hour)", s4[0].Readout)
+	for idx, wantUnit := range []string{"minutes", "hours", "days", "weeks", "months", "hours"} {
+		step := s4[idx+1]
+		assert.Equal(t, "0", step.Amount, wantUnit)
+		assert.Equal(t, wantUnit, step.SelectUnit, wantUnit)
+		assert.Equal(t, wantUnit, step.HiddenUnit, wantUnit)
+		assert.Equal(t, "Uses the global setting (1 hour)", step.Readout, wantUnit)
+	}
+	assert.Equal(t, "1 hour", s4[7].Readout, "fixed value equal to global 3600s shows just the duration")
+	assert.Equal(t, "Uses the global setting (1 hour)", s4[8].Readout)
+	assert.Equal(t, "Uses the global setting (1 hour)", s4[9].Readout)
+	assert.Equal(t, "Enter a whole number using digits 0 to 9.", s4[10].Readout)
+	assert.Equal(t, "Enter at least 0 hours.", s4[11].Readout)
+	assert.Equal(t, "2", s4[12].Amount)
+	assert.Equal(t, "hours", s4[12].HiddenUnit)
+	assert.Equal(t, "2 hours", s4[12].Readout)
 }

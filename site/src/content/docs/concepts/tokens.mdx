@@ -83,7 +83,7 @@ The first sets how long both the access token and the ID token last. The other t
 
 ### Duration units
 
-Global token lifetime fields accept whole numbers in seconds, minutes, hours, days, weeks or months (30 days each). Goiabada stores durations in seconds and opens each field in the largest exact whole unit up to days, so 1 week reopens as 7 days and 1 month reopens as 30 days.
+Token lifetime fields accept whole numbers in seconds, minutes, hours, days, weeks or months (30 days each). Goiabada stores durations in seconds and opens each field in the largest exact whole unit up to days, so 1 week reopens as 7 days and 1 month reopens as 30 days.
 
 Keep the lifetime short. An API that checks an access token by its signature alone accepts it until `exp`, whatever happens to the session or the grant meanwhile. The lifetime is the longest that can last. See [Access tokens already issued](/concepts/ending-sessions/#access-tokens-already-issued).
 
