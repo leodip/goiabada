@@ -60,6 +60,11 @@ func TestRoutes_NoticeAndRejectedCallbackLeaveTheSessionAlone(t *testing.T) {
 				tokens.RefreshToken = "refresh"
 				sess.Values[sessionkeys.JWT] = tokens
 				sess.Values[sessionkeys.JWTExpiresAt] = time.Now().Add(time.Second).Unix()
+			}
+			if tc.cancelled {
+				sess.Values[sessionkeys.PageLanguage] = "pt-BR"
+			}
+			if tc.refreshDue || tc.cancelled {
 				require.NoError(t, store.Save(seed, httptest.NewRecorder(), sess))
 			}
 
@@ -85,6 +90,7 @@ func TestRoutes_NoticeAndRejectedCallbackLeaveTheSessionAlone(t *testing.T) {
 			if !tc.cancelled {
 				assert.Empty(t, rec.Result().Cookies())
 			} else {
+				assert.Contains(t, rec.Body.String(), `<html lang="pt-BR"`)
 				// A matched handshake is spent even on cancellation.
 				require.Len(t, rec.Result().Cookies(), 1)
 				assert.Equal(t, cookies[1].Name, rec.Result().Cookies()[0].Name)

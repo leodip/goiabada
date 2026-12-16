@@ -18,6 +18,7 @@ import (
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
+	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/leodip/goiabada/core/requestid"
 	"github.com/leodip/goiabada/core/sessionstore"
@@ -187,6 +188,13 @@ func HandleAuthCallbackPost(
 		if err != nil {
 			httpHelper.InternalServerError(w, r, err)
 			return
+		}
+		// The callback skips PageLanguage middleware. A signed-out session may still
+		// hold the previous user's language, so only use it alongside their tokens.
+		if sess.Values[sessionkeys.JWT] != nil {
+			if pageLanguage, _ := sess.Values[sessionkeys.PageLanguage].(string); pageLanguage != "" {
+				r = r.WithContext(i18n.WithPageLanguage(r.Context(), pageLanguage))
+			}
 		}
 
 		code := r.PostFormValue("code")
