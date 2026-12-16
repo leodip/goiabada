@@ -1269,6 +1269,7 @@ func TestAdminRoutes_StepUpEdgeCases(t *testing.T) {
 				"application/x-www-form-urlencoded", bytes.NewBufferString(form.Encode()), nil)
 			require.Equal(t, http.StatusFound, rec.Code)
 			assert.True(t, strings.HasPrefix(rec.Header().Get("Location"), "/auth/session-ended"))
+			assert.False(t, storedTokens(t, s, cookies), "the form refusal clears the tokens before the redirect")
 		})
 
 		t.Run("403 carrying INSUFFICIENT_USER_AUTHENTICATION is not step-up", func(t *testing.T) {

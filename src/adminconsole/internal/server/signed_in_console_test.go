@@ -21,6 +21,7 @@ import (
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/metrics"
 	"github.com/leodip/goiabada/core/oauth"
+	"github.com/leodip/goiabada/core/sessionstore"
 )
 
 // newSignedInConsole is the real route table over a registry composed as main composes it, and the
@@ -31,14 +32,14 @@ import (
 // accepts as a session is made once.
 func newSignedInConsole(t *testing.T, scope string, adminAPI http.HandlerFunc) (*Server, []*http.Cookie) {
 	t.Helper()
-	return newSignedInConsoleServedBy(t, scope, adminAPI, httptest.NewServer, nil, "")
+	return newSignedInConsoleServedBy(t, newTestSessionStore(), scope, adminAPI, httptest.NewServer, nil, "")
 }
 
 // newSignedInConsoleWithBrand is newSignedInConsole with the auth server publishing brand, the
 // public settings' brand member as JSON.
 func newSignedInConsoleWithBrand(t *testing.T, scope, brand string, adminAPI http.HandlerFunc) (*Server, []*http.Cookie) {
 	t.Helper()
-	return newSignedInConsoleServedBy(t, scope, adminAPI, httptest.NewServer, nil, brand)
+	return newSignedInConsoleServedBy(t, newTestSessionStore(), scope, adminAPI, httptest.NewServer, nil, brand)
 }
 
 // newSignedInConsoleOverTLS is newSignedInConsole with the auth server served over TLS under a
@@ -54,13 +55,13 @@ func newSignedInConsoleOverTLS(t *testing.T, scope string, adminAPI http.Handler
 		roots.AddCert(server.Certificate())
 		return server
 	}
-	return newSignedInConsoleServedBy(t, scope, adminAPI, serve, func() *x509.CertPool { return roots }, "")
+	return newSignedInConsoleServedBy(t, newTestSessionStore(), scope, adminAPI, serve, func() *x509.CertPool { return roots }, "")
 }
 
 // newSignedInConsoleServedBy is newSignedInConsole with the auth server started by serve, and the
 // root pool rootCAs answers, nil for the system roots, handed to everything that calls it. brand is
 // the public settings' brand member as JSON, empty for none.
-func newSignedInConsoleServedBy(t *testing.T, scope string, adminAPI http.HandlerFunc,
+func newSignedInConsoleServedBy(t *testing.T, store *sessionstore.ServerSideStore, scope string, adminAPI http.HandlerFunc,
 	serve func(http.Handler) *httptest.Server, rootCAs func() *x509.CertPool, brand string) (*Server, []*http.Cookie) {
 	t.Helper()
 	signing, _ := oauthclienttest.Keys(t)
@@ -93,8 +94,9 @@ func newSignedInConsoleServedBy(t *testing.T, scope string, adminAPI http.Handle
 	registry := metrics.NewRegistry()
 	upstream := upstreammetrics.Register(registry)
 	cache := publicsettings.NewCache(publicsettings.NewClient(authServer.URL, roots, upstream), publicsettings.DefaultTTL, registry)
-	store := newTestSessionStore()
-	s := NewServer(routing.New(), store, cache, nil, cfg, oauthclient.NewAuthServerHTTPClient(roots), roots, nil, registry, upstream, nil)
+	client := oauthclient.NewAuthServerHTTPClient(roots)
+	tokenClient := oauthclient.NewTokenClient(oauthclient.TokenEndpointURL(authServer.URL), builtin.AdminConsoleClientIdentifier, "the-secret", client, upstream)
+	s := NewServer(routing.New(), store, cache, nil, cfg, client, roots, tokenClient, registry, upstream, nil)
 	s.registerRoutes()
 
 	claims := oauthclienttest.ValidClaims()

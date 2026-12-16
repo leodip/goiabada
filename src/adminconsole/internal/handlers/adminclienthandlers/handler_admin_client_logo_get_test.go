@@ -18,9 +18,9 @@ import (
 // The logo is the one read on this page the page can do without, and a 401 that ends the session is
 // the one failure of it the page does not carry on past: the client read just before it succeeded,
 // so the administrator's session ended between the two calls, and every later call with the same
-// token meets the same refusal. It goes to the session-ended route, which signs the administrator
-// out with the notice, as such a 401 from the client read would (#427 decision 17, final review
-// round 2). Every other failure keeps the page, drawn without a logo, with the one Warn record.
+// token meets the same refusal. The classifier clears the refused tokens and redirects to
+// the notice, as it would on a 401 from the client read (#427 decision 17, #1208).
+// Every other failure keeps the page, drawn without a logo, with the one Warn record.
 func TestHandleLogoGet_OnlyASessionEndedLogoReadStopsThePage(t *testing.T) {
 	testCases := []struct {
 		name    string
@@ -69,7 +69,7 @@ func TestHandleLogoGet_OnlyASessionEndedLogoReadStopsThePage(t *testing.T) {
 				assert.Equal(t, http.StatusFound, recorder.Code)
 				assert.Equal(t, "/auth/session-ended?return_to=%2Fadmin%2Fclients%2F42%2Flogo", recorder.Header().Get("Location"))
 				assert.Nil(t, httpHelper.bind, "no page is drawn for a session that has ended")
-				assert.Empty(t, logs.Records(), "the session-ended route logs the sign-out, not this page")
+				assert.Empty(t, logs.Records(), "the JWT middleware owns the sign-out log")
 				return
 			}
 

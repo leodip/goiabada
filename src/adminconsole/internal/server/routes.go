@@ -20,6 +20,7 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/core/abilities"
 	"github.com/leodip/goiabada/core/builtin"
+	"github.com/leodip/goiabada/core/httpmw"
 	"github.com/leodip/goiabada/core/inputvalidation"
 	"github.com/leodip/goiabada/core/routing"
 )
@@ -78,14 +79,18 @@ func (s *Server) initRoutes(root *routing.Router) http.Handler {
 	// for safe mode when the request is in it (#816 decision 2).
 	safeMode := middleware.SafeMode(s.sessionStore, builtin.AdminConsoleSessionName, httpHelper)
 
-	// Define middleware combinations
+	// CookieReset preloads the session, which counts as activity even before SessionHandler
+	// checks whether a refresh is due. Keep both off the callback and expiry notice (#1208).
+	cookieReset := httpmw.CookieReset(s.sessionStore, builtin.AdminConsoleSessionName)
 	baseAuth := []func(http.Handler) http.Handler{
+		cookieReset,
 		jwtSessionHandler,
 		pageLanguage,
 		safeMode,
 	}
 
 	accountAuth := []func(http.Handler) http.Handler{
+		cookieReset,
 		jwtSessionHandler,
 		pageLanguage,
 		safeMode,
@@ -97,6 +102,7 @@ func (s *Server) initRoutes(root *routing.Router) http.Handler {
 	// /admin) start sign-in without allocating a browser session row, and non-administrators never
 	// probe /admin routes. Each route adds its own declared ability check below.
 	adminGroupAuth := []func(http.Handler) http.Handler{
+		cookieReset,
 		jwtSessionHandler,
 		pageLanguage,
 		safeMode,
@@ -130,23 +136,26 @@ func (s *Server) initRoutes(root *routing.Router) http.Handler {
 	// authenticated but not authorized.
 	root.With(baseAuth...).Get("/unauthorized", handlers.HandleUnauthorizedGet(httpHelper))
 
+	// Reading an active session here must not extend its idle deadline or refresh it.
+	root.Get("/auth/session-ended", handlers.HandleSessionEndedGet(httpHelper, s.sessionStore))
+	// The callback is registered for every method and dispatched here, so that the router never
+	// writes its own 405 on this path, which would name GET in Allow beside POST once a GET route
+	// existed. A browser that reaches the callback by GET -- a bookmark, the history, a pasted
+	// address -- and a request by any other method but POST get the sign-in error page at 405
+	// with Allow: POST, rather than the empty body the POST-only registration answered them
+	// with (#632 item 3).
+	callbackPost := handlers.HandleAuthCallbackPost(httpHelper, s.sessionStore, tokenParser, tokenClient, apiClient, pageAccess, baseURL)
+	callbackWrongMethod := handlers.HandleAuthCallbackWrongMethod(httpHelper)
+	root.HandleFunc("/auth/callback", func(w http.ResponseWriter, req *http.Request) {
+		if req.Method == http.MethodPost {
+			callbackPost(w, req)
+			return
+		}
+		callbackWrongMethod(w, req)
+	})
+
 	// Auth routes
 	root.With(baseAuth...).Route("/auth", func(r *routing.Router) {
-		// The callback is registered for every method and dispatched here, so that the router never
-		// writes its own 405 on this path, which would name GET in Allow beside POST once a GET route
-		// existed. A browser that reaches the callback by GET -- a bookmark, the history, a pasted
-		// address -- and a request by any other method but POST get the sign-in error page at 405
-		// with Allow: POST, rather than the empty body the POST-only registration answered them
-		// with (#632 item 3).
-		callbackPost := handlers.HandleAuthCallbackPost(httpHelper, s.sessionStore, tokenParser, tokenClient, apiClient, pageAccess, baseURL)
-		callbackWrongMethod := handlers.HandleAuthCallbackWrongMethod(httpHelper)
-		r.HandleFunc("/callback", func(w http.ResponseWriter, req *http.Request) {
-			if req.Method == http.MethodPost {
-				callbackPost(w, req)
-				return
-			}
-			callbackWrongMethod(w, req)
-		})
 		// The confirmation page is the GET the menu's link arrives at; the issuer-change redirect
 		// arrives with its tokens already cleared and is sent home. The POST answers the page,
 		// and the sessions pages' script submits it directly, and it is the only one of the two
@@ -156,7 +165,6 @@ func (s *Server) initRoutes(root *routing.Router) http.Handler {
 		// Sign in again from the unauthorized page (#1127 decision 19): POST under the origin
 		// check, dropping the console session and re-authorizing with the carried console path.
 		r.Post("/sign-in-again", handlers.HandleSignInAgainPost(httpHelper, authHelper, s.sessionStore, baseURL))
-		r.Get("/session-ended", handlers.HandleSessionEndedGet(httpHelper, s.sessionStore))
 	})
 
 	// The page a deletion of the user's own account lands on, once the console's session is gone. It

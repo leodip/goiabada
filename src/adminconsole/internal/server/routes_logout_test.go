@@ -125,15 +125,11 @@ func TestInitRoutes_ASameOriginSignOutPostEndsBothSessions(t *testing.T) {
 	assert.False(t, storedTokens(t, s, cookies), "the console's tokens are gone")
 }
 
-// The session-ended route's cross-site arm, end to end (#411 review, F4). An administrator whose
-// auth server session ended follows another site's link to a console page; the admin API answers
-// 401 and the page helper redirects to /auth/session-ended, and the browser reports that hop with
-// the navigation's initiator, cross-site. It is sent home with the session as it was, not
-// dead-ended on the origin check's 403, and the next same-origin arrival signs it out.
+// A genuine refusal still reaches the notice when the original link was on another site.
 func TestInitRoutes_AnEndedSessionMetFromAnotherSiteIsSentHomeNotRefused(t *testing.T) {
 	s, cookies := newSignedInConsole(t, "openid authserver:manage", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
-		_, _ = w.Write([]byte(`{"error":"invalid_token"}`))
+		_, _ = w.Write([]byte(`{"error_code":"invalid_token"}`))
 	})
 	crossSite := map[string]string{"Sec-Fetch-Site": "cross-site"}
 
@@ -141,18 +137,14 @@ func TestInitRoutes_AnEndedSessionMetFromAnotherSiteIsSentHomeNotRefused(t *test
 	require.Equal(t, http.StatusFound, page.Code)
 	require.Equal(t, "/auth/session-ended?return_to=%2Fadmin%2Fclients", page.Header().Get("Location"))
 
-	hop := serveWithCookies(s, http.MethodGet, "/auth/session-ended", cookies, crossSite)
+	assert.False(t, storedTokens(t, s, cookies), "the API refusal clears the tokens before the redirect")
+	hop := serveWithCookies(s, http.MethodGet, page.Header().Get("Location"), cookies, crossSite)
 	assert.Equal(t, http.StatusFound, hop.Code, "sent on, not refused")
 	assert.Equal(t, "/", hop.Header().Get("Location"))
 	assert.NotContains(t, hop.Body.String(), i18n.T(context.Background(), "error.csrf_refused"))
-	assert.True(t, storedTokens(t, s, cookies), "a cross-site navigation clears nothing")
 
 	home := serveWithCookies(s, http.MethodGet, "/", cookies, crossSite)
-	assert.Equal(t, http.StatusOK, home.Code, "the home page calls no admin API, so nothing loops")
-
-	again := serveWithCookies(s, http.MethodGet, "/auth/session-ended", cookies, map[string]string{
-		"Sec-Fetch-Site": "same-origin",
-	})
-	assert.Equal(t, http.StatusFound, again.Code)
-	assert.False(t, storedTokens(t, s, cookies), "the console's own navigation signs the session out")
+	require.Equal(t, http.StatusOK, home.Code)
+	assert.Contains(t, home.Body.String(), "Your sign-in has ended. Sign in again.")
+	assert.Contains(t, home.Body.String(), `href="/admin/clients"`)
 }

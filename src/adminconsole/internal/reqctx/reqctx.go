@@ -1,13 +1,12 @@
-// Package reqctx holds the admin console's three request-scoped values: the signed-in
-// administrator's token set, the auth server's public settings, and whether the request is in safe
-// mode. Each is read back through a typed accessor over an unexported key. The token set and
-// public settings are each written by one middleware, and callers that require them answer an
-// absence with ErrNoJWTInfo or ErrNoSettings as a wiring defect rather than a type assertion of
-// their own (#440). Safe mode is a boolean that defaults to false when unset, written by
+// Package reqctx holds the admin console's request-scoped values, including the token set and
+// the operation that clears it if the API refuses it. Each has a typed accessor over an
+// unexported key. The token set and public settings are each written by one middleware,
+// and callers that require them report an absence with ErrNoJWTInfo or ErrNoSettings (#440).
+// Safe mode is a boolean that defaults to false when unset, written by
 // middleware.SafeMode and by the sign-in callback. It is the twin of the auth server's
 // internal/reqctx (#433).
 //
-// The keys are unexported, so nothing outside this package can write any of the three values or
+// The keys are unexported, so nothing outside this package can write any of the values or
 // read one under the wrong type, and forbidigo in .golangci.yml refuses raw context.WithValue
 // calls and Value calls on direct context.Context receivers (and type aliases) everywhere else in
 // the module's production code (including subdirectories of this package), though it does not see
@@ -40,6 +39,7 @@ const (
 	jwtInfoKey key = iota
 	settingsKey
 	safeModeKey
+	clearRefusedTokensKey
 )
 
 func WithJWTInfo(ctx context.Context, jwtInfo oauthclient.JWTInfo) context.Context {
@@ -77,4 +77,18 @@ func WithSafeMode(ctx context.Context, on bool) context.Context {
 func SafeModeFrom(ctx context.Context) bool {
 	on, _ := ctx.Value(safeModeKey).(bool)
 	return on
+}
+
+// WithClearRefusedTokens binds the API refusal to the session and tokens used on this request.
+func WithClearRefusedTokens(ctx context.Context, clearTokens func() error) context.Context {
+	return context.WithValue(ctx, clearRefusedTokensKey, clearTokens)
+}
+
+// ClearRefusedTokens does nothing when there is no signed-in session to clear.
+func ClearRefusedTokens(ctx context.Context) error {
+	clearTokens, _ := ctx.Value(clearRefusedTokensKey).(func() error)
+	if clearTokens == nil {
+		return nil
+	}
+	return clearTokens()
 }

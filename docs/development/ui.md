@@ -988,7 +988,10 @@ ceiling). Both are answered as refusals rather than as server errors (#1127 deci
   never looping. Step-up handshakes seal `sessionkeys.ExpectedSubject` in the handshake cookie only
   and verify the returned ID token's `sub`, rendering a localized 400 refusal without altering the
   console session when the subject is missing or differs; cancellation and state mismatch also leave
-  the console session untouched (#1171 decision 5). On GET pages returning with `?signed_in_again=1`,
+  the console session untouched (#1171 decision 5). The callback runs outside the session preload
+  and JWT middleware. It checks the sealed handshake and posted state before reading the session
+  with `GetFresh`, so a refused sign-in neither extends the idle deadline nor refreshes tokens
+  (#1208). On GET pages returning with `?signed_in_again=1`,
   `menu_layout.html` draws a shared localized retry-guidance notice (`adminconsole.step_up.signed_in_again`)
   unless the page binds its own `signedInAgain` notice (as **Your data** does), and
   `render.HandleStepUpRedirect` stops repeated automatic GET challenges (such as `/account/otp` or
@@ -1015,8 +1018,13 @@ ceiling). Both are answered as refusals rather than as server errors (#1127 deci
   `isStepUpRequired`/`goToStepUp`, navigate the full page once to the validated `http(s)`
   `redirectUrl` without firing success callbacks or replaying, and fail visibly if `redirectUrl` is
   unusable (`pages/brand-palette.js` leaves the unsaved form untouched) (#1171 decision 6). When a
-  token is refused (`401 invalid_token`), the classifiers and `utils.js`'s
-  `goToSessionEnded` carry the console page path (the page itself, or the form's or script's page)
-  to `/auth/session-ended`, which saves it beside the one-time notice so the next sign-in started
-  from the home page returns there by `GET`, never resending a submit.
+  token is refused (`401 invalid_token`), the API error classifiers clear the refused token set
+  on that request, checking first for a newer set under the refresh lock. The redirect or
+  `utils.js`'s `goToSessionEnded` carries the console page path (the page itself, or the form's
+  or script's page) to `/auth/session-ended`. That GET leaves a signed-in session alone, even
+  when the browser sends no fetch metadata. For a session without tokens it saves the safe path
+  beside the one-time notice so the next sign-in from home returns there by GET without replaying
+  a submission. If the row has expired, the redirect carries the notice and path in the query
+  without creating a session. The home page script marks that query notice seen so reloading
+  keeps the link and drops the notice (#620, #1208).
 

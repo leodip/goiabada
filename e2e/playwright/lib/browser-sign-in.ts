@@ -103,3 +103,10 @@ export async function signInThroughClient(
 export function redirectParams(url: URL): URLSearchParams {
   return url.hash.length > 1 ? new URLSearchParams(url.hash.slice(1)) : url.searchParams;
 }
+
+// Leave the console open with a sign-in the auth server has stopped honouring.
+export async function signOutAtAuthServer(page: Page) {
+  await page.goto(`${env.authUrl}/auth/logout`);
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Signed out" })).toBeVisible();
+}

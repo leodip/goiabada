@@ -8,6 +8,7 @@ import (
 
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/mocks"
+	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/oauth"
@@ -483,6 +484,27 @@ func TestIsStepUpRequired(t *testing.T) {
 			assert.Equal(t, tc.want, IsStepUpRequired(tc.err))
 		})
 	}
+}
+
+func TestClassifiers_ReportFailureToClearRefusedTokens(t *testing.T) {
+	fault := errs.New("session store unavailable")
+	ctx := reqctx.WithClearRefusedTokens(t.Context(), func() error { return fault })
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/admin/clients", nil)
+	refusal := &apiclient.APIError{StatusCode: http.StatusUnauthorized, Code: "invalid_token"}
+
+	t.Run("page", func(t *testing.T) {
+		helper := handlersmocks.NewHTTPHelper(t)
+		helper.On("InternalServerError", mock.Anything, req, fault).Return().Once()
+		w := httptest.NewRecorder()
+		HandleAPIError(helper, w, req, refusal)
+		assert.Empty(t, w.Header().Get("Location"))
+	})
+	t.Run("script", func(t *testing.T) {
+		helper := handlersmocks.NewHTTPHelper(t)
+		answered := captureJSONError(helper)
+		HandleAPIErrorJSON(helper, httptest.NewRecorder(), req, refusal)
+		assert.ErrorIs(t, *answered, fault)
+	})
 }
 
 // A step-up refusal reaches a classifier only from a page that did not answer it first, and the

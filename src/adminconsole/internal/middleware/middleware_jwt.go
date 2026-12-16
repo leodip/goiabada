@@ -228,9 +228,46 @@ func (m *JWT) SessionHandler() func(http.Handler) http.Handler {
 
 			// Step 6.
 			ctx = reqctx.WithJWTInfo(ctx, oauthclient.JWTInfo{TokenResponse: tokenResponse, IDToken: idToken})
+			ctx = reqctx.WithClearRefusedTokens(ctx, func() error {
+				return m.clearRefusedTokens(w, r, sess.ID, tokenResponse)
+			})
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
+}
+
+// Serialize the check and clear with this console's refreshes. An API response can
+// arrive after another request has already replaced the refused token set.
+func (m *JWT) clearRefusedTokens(w http.ResponseWriter, r *http.Request, sessionID string, refused oauth.TokenResponse) error {
+	release, err := m.lockRefresh(r.Context(), sessionID)
+	if err != nil {
+		return err
+	}
+	defer release()
+
+	current, err := m.freshSessions.GetFresh(r, m.sessionName)
+	if err != nil {
+		return errs.Wrap(err, "unable to read the session after token refusal")
+	}
+	if current.Values[sessionkeys.JWT] != sessionkeys.StoreTokenResponse(refused) {
+		return nil
+	}
+	forget(current)
+	if err := m.sessionStore.Save(r, w, current); err != nil {
+		return errs.Wrap(err, "unable to save the session after token refusal")
+	}
+	slog.WarnContext(r.Context(), "the admin api refused the access token, signing the session out")
+	return nil
+}
+
+func (m *JWT) lockRefresh(ctx context.Context, sessionID string) (func(), error) {
+	waitCtx, cancel := context.WithTimeout(ctx, m.refreshWait)
+	defer cancel()
+	release, err := m.refreshLocks.Lock(waitCtx, sessionID)
+	if err != nil {
+		return nil, errs.Wrap(err, "unable to wait for another request's refresh of the session")
+	}
+	return release, nil
 }
 
 // clearTokens deletes the token values from the session and saves it, answering the error page
@@ -304,12 +341,9 @@ func (m *JWT) refreshUnderLock(
 ) (refreshed *oauthclient.JWTInfo, answered bool) {
 	ctx := r.Context()
 
-	waitCtx, cancel := context.WithTimeout(ctx, m.refreshWait)
-	release, err := m.refreshLocks.Lock(waitCtx, sess.ID)
-	cancel()
+	release, err := m.lockRefresh(ctx, sess.ID)
 	if err != nil {
-		m.errorRenderer.InternalServerError(w, r,
-			errs.Wrap(err, "unable to wait for another request's refresh of the session"))
+		m.errorRenderer.InternalServerError(w, r, err)
 		return nil, true
 	}
 	defer release()

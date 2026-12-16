@@ -266,8 +266,8 @@ function escapeHtml(str) {
 }
 
 // The error code the console answers a script's request with once its sign-in has ended, the admin
-// API having refused its access token or the session holding none any more, and the route that then
-// signs the administrator out and says why on the home page. Keep these equal to render's
+// API having refused its access token or the session holding none any more, and the route that
+// carries the notice home. Keep these equal to render's
 // sessionEndedCode and sessionEndedPath. Every fetch site keys on the code rather than on the 403
 // it arrives with, so no other 403 signs anybody out (#427).
 const SESSION_ENDED_CODE = "session_ended";
@@ -370,6 +370,16 @@ function goToStepUp(err, onCancel) {
   }
   navigate();
   return true;
+}
+
+// When the session row expired while a script's page was open, the notice arrived
+// in the home page URL. Mark it seen for reloads while preserving the return path.
+if (typeof document !== "undefined" && document.body?.dataset?.page === "console-home") {
+  const home = new URL(window.location.href);
+  if (home.searchParams.get("session-ended") === "") {
+    home.searchParams.set("session-ended", "seen");
+    window.history.replaceState(window.history.state, "", home);
+  }
 }
 
 // goToSessionEnded navigates to /auth/session-ended carrying the current console page path and

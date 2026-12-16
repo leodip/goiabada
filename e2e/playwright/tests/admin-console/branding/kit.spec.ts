@@ -29,7 +29,7 @@ import {
   uploadKit,
   uploadSays,
 } from "../../../lib/brands";
-import { openSignIn } from "../../../lib/browser-sign-in";
+import { openSignIn, signOutAtAuthServer } from "../../../lib/browser-sign-in";
 import { env } from "../../../lib/environment";
 import { expect, type TestClient, test } from "../../../lib/fixtures";
 import { noisePng } from "../../../lib/images";
@@ -251,11 +251,8 @@ test("a brand is not sent while a file is uploading, and Create then attaches ev
   }
 });
 
-// A sign-in that has ended while the editor is open, its session holding no tokens any more as a
-// refused refresh leaves it, answers the next upload with the session-ended code, which the field
-// follows to the home page, saying why, rather than saying the upload failed: the console cannot
-// send a script to sign in. The administrator signs in in a browser of their own, since ending the
-// shared session would sign every other spec out.
+// Sign out at the auth server in another tab. The next upload meets a refused token and the
+// script takes the editor to the notice. Use a separate browser to keep the shared sign-in intact.
 test("an upload after the sign-in has ended goes to the home page, which says so", async ({ browser }) => {
   const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
   try {
@@ -264,8 +261,7 @@ test("an upload after the sign-in has ended goes to the home page, which says so
     await page.goto(newBrandUrl);
 
     const other = await context.newPage();
-    await other.goto(`${env.adminUrl}/auth/session-ended`);
-    await expect(other).toHaveURL(`${env.adminUrl}/`);
+    await signOutAtAuthServer(other);
     await other.close();
 
     await page.locator("#logoFile").setInputFiles(kitFiles.logo);

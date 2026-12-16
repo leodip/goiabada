@@ -70,7 +70,8 @@ func HandleIndexGet(
 		if !isAuthenticated {
 			returnTo = render.SafeReturnPath(rawReturnTo)
 			if r.URL.Query().Has(sessionEndedQuery) {
-				sessionEnded = true
+				// utils.js marks the query notice seen without losing the link on reload.
+				sessionEnded = sessionEnded || r.URL.Query().Get(sessionEndedQuery) == ""
 				if returnTo == "" {
 					returnTo = render.SafeReturnPath(r.URL.Query().Get(render.ReturnToParam))
 				}
@@ -100,7 +101,7 @@ func HandleIndexGet(
 		bind["IsAuthenticated"] = isAuthenticated
 		bind["LoggedInUser"] = loggedInUser
 		bind["LogoutLink"] = logoutLink
-		bind["SessionEnded"] = sessionEnded
+		bind["SessionEnded"] = sessionEnded && !isAuthenticated
 
 		err = httpHelper.RenderTemplate(w, r, "/layouts/no_menu_layout.html", "/index.html", bind)
 		if err != nil {

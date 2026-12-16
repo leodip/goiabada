@@ -37,9 +37,7 @@ import (
 // verb and changes nothing is exempted below, by package and name, with the reason it is read-only;
 // an exemption that matches no registered GET fails too, so the list cannot outlive the routes.
 //
-// Where it stops: a name is not a behaviour. A GET that changes state under a read-only name, as
-// HandleSessionEndedGet does (guarded by fetch metadata instead, #411), is out of this check's
-// reach, and so is an inline func literal, which has no name to read.
+// This check cannot detect a state change under a read-only name or in an inline func literal.
 func TestInitRoutes_NoGetIsNamedForAStateChange(t *testing.T) {
 	assertNoStateChangingGets(t, filepath.Join(guard.SourceRoot(t), getRouteTable), getVerbExemptions)
 }

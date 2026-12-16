@@ -40,11 +40,7 @@ func TestInitMiddleware_StaticFilesSkipTheSettingsAndSessionChain(t *testing.T) 
 	cookie := seedSession(t, store)
 
 	s := newStaticBranchTestServer(settings.URL, store)
-	app := s.initMiddleware()
-	s.serveStaticFiles(http.NotFoundHandler())
-	app.Get("/admin/clients", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	})
+	s.registerRoutes()
 
 	recorder := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/static/probe.css", nil)
@@ -68,21 +64,15 @@ func TestInitMiddleware_ApplicationRoutesKeepTheSettingsAndSessionChain(t *testi
 	cookie := seedSession(t, store)
 
 	s := newStaticBranchTestServer(settings.URL, store)
-	app := s.initMiddleware()
-	s.serveStaticFiles(http.NotFoundHandler())
-
-	reached := false
-	app.Get("/admin/clients", func(w http.ResponseWriter, _ *http.Request) {
-		reached = true
-		w.WriteHeader(http.StatusOK)
-	})
+	s.registerRoutes()
 
 	recorder := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/admin/clients", nil)
 	req.AddCookie(cookie)
 	s.router.ServeHTTP(recorder, req)
 
-	assert.True(t, reached, "the request must reach the handler")
+	require.Equal(t, http.StatusFound, recorder.Code)
+	assert.Contains(t, recorder.Header().Get("Location"), "/auth/authorize?")
 	assert.Equal(t, int64(1), settings.fetches.Load())
 	assert.Equal(t, int64(1), backend.loads.Load())
 }

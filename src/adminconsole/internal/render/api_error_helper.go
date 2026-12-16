@@ -6,14 +6,13 @@ import (
 	"net/http"
 
 	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
+	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/oauth"
 )
 
-// sessionEndedPath is where an admin API 401 that IsSessionEnded reports sends the browser: the
-// console route that clears the stored tokens and leaves a notice on the home page (#427
-// decision 17).
+// sessionEndedPath carries the notice home after the API refusal cleared the tokens.
 const sessionEndedPath = "/auth/session-ended"
 
 // sessionEndedCode is the error code SessionEndedError carries. Every fetch site under web/static
@@ -191,6 +190,16 @@ func RateLimitedMessage(ctx context.Context) string {
 	return i18n.T(ctx, "auth_error.rate_limited.message")
 }
 
+// Clear tokens on the request whose API call was refused, before the browser navigates.
+// The notice URL is also reachable on its own, without any refusal (#1208).
+func redirectAfterTokenRefusal(httpHelper ErrorWriter, w http.ResponseWriter, r *http.Request) {
+	if err := reqctx.ClearRefusedTokens(r.Context()); err != nil {
+		httpHelper.InternalServerError(w, r, err)
+		return
+	}
+	http.Redirect(w, r, SessionEndedURL(ReturnPathFromRequest(r)), http.StatusFound)
+}
+
 // HandleAPIError - for simple operations without forms (delete, etc.)
 //
 // A 404 is answered with the 404 page. This is the console's live "the entity is gone" path and
@@ -211,7 +220,7 @@ func HandleAPIError(httpHelper ErrorWriter, w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if IsSessionEnded(err) {
-		http.Redirect(w, r, SessionEndedURL(ReturnPathFromRequest(r)), http.StatusFound)
+		redirectAfterTokenRefusal(httpHelper, w, r)
 		return
 	}
 	if IsAccessRefused(err) {
@@ -259,7 +268,7 @@ func HandleAPIErrorWithCallback(httpHelper ErrorWriter, w http.ResponseWriter, r
 		return
 	}
 	if IsSessionEnded(err) {
-		http.Redirect(w, r, SessionEndedURL(ReturnPathFromRequest(r)), http.StatusFound)
+		redirectAfterTokenRefusal(httpHelper, w, r)
 		return
 	}
 	if IsRateLimited(err) {
@@ -328,6 +337,10 @@ func HandleAPIErrorJSON(httpHelper ErrorWriter, w http.ResponseWriter, r *http.R
 		return
 	}
 	if IsSessionEnded(err) {
+		if clearErr := reqctx.ClearRefusedTokens(r.Context()); clearErr != nil {
+			httpHelper.JSONError(w, r, clearErr)
+			return
+		}
 		httpHelper.JSONError(w, r, SessionEndedError(r.Context()))
 		return
 	}

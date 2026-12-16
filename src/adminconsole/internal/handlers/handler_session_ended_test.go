@@ -1,8 +1,6 @@
 package handlers
 
 import (
-	"context"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -19,7 +17,6 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/sessionkeys"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
-	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/logging/logtest"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/leodip/goiabada/core/sessionstore"
@@ -52,14 +49,14 @@ func newMemoryStore(t *testing.T) *sessionstore.ServerSideStore {
 	return store
 }
 
-// mockedSessionStore answers Get and Save from mock, which a test programs to fail, and the
+// mockedSessionStore answers GetFresh and Save from mock, which a test programs to fail, and the
 // cookie's name from the production store. It implements HandleSessionEndedGet's port directly.
 type mockedSessionStore struct {
 	mock    *sessionstoremocks.Store
 	cookies *sessionstore.ServerSideStore
 }
 
-func (s mockedSessionStore) Get(r *http.Request, name string) (*sessionstore.Session, error) {
+func (s mockedSessionStore) GetFresh(r *http.Request, name string) (*sessionstore.Session, error) {
 	return s.mock.Get(r, name)
 }
 
@@ -124,35 +121,6 @@ func signedInValues() map[string]any {
 	}
 }
 
-func TestHandleSessionEndedGet_ClearsTheTokensAndLeavesTheNoticeForTheNextRequest(t *testing.T) {
-	store := newMemoryStore(t)
-	logs := logtest.CaptureSlog(t)
-	cookies := seedSession(t, store, signedInValues())
-
-	httpHelper := handlersmocks.NewHTTPHelper(t)
-	w := httptest.NewRecorder()
-	HandleSessionEndedGet(httpHelper, store).ServeHTTP(w,
-		withCookies(handlertest.Request(http.MethodGet, "/auth/session-ended"), cookies))
-
-	assert.Equal(t, http.StatusFound, w.Code)
-	assert.Equal(t, "/", w.Header().Get("Location"),
-		"the home page, which requires no sign-in, so nothing can loop with the auth server")
-
-	sess := readSession(t, store, cookies)
-	assert.NotContains(t, sess.Values, sessionkeys.JWT)
-	assert.NotContains(t, sess.Values, sessionkeys.JWTExpiresAt,
-		"the expiry goes with the token, or the next sign-in inherits a stale one")
-	assert.Equal(t, "kept", sess.Values["somethingElse"],
-		"only the tokens go: the session survives to carry the notice")
-	_, noticed := sess.TakeFlash("/", flashSessionEnded)
-	assert.True(t, noticed, "the notice was saved for the home page's request")
-
-	records := logs.Records()
-	require.Len(t, records, 1)
-	assert.Equal(t, slog.LevelWarn, records[0].Level, "a refusal met and handled; nobody has to act")
-	assert.Equal(t, "the admin api refused the access token, signing the session out", records[0].Message)
-}
-
 func TestHandleSessionEndedGet_AnswersTheErrorPageWhenTheSessionCannotBeReadOrSaved(t *testing.T) {
 	testCases := []struct {
 		name    string
@@ -170,7 +138,7 @@ func TestHandleSessionEndedGet_AnswersTheErrorPageWhenTheSessionCannotBeReadOrSa
 			// Get that succeeds always did; without it the cookieless early return (#620)
 			// would answer before the Save this case exists to refuse.
 			store.On("Get", mock.Anything, builtin.AdminConsoleSessionName).
-				Return(&sessionstore.Session{ID: "the-stored-session", Values: signedInValues()}, testCase.getErr)
+				Return(&sessionstore.Session{ID: "the-stored-session", Values: map[string]any{}}, testCase.getErr)
 			if testCase.getErr == nil {
 				store.On("Save", mock.Anything, mock.Anything, mock.Anything).Return(testCase.saveErr)
 			}
@@ -414,7 +382,7 @@ func TestHandleUnauthorizedGet_RejectsNonConsoleAndOverlongReturnPaths(t *testin
 func TestHandleSessionEndedGet_KeepsConsoleReturnPathForHomeSignIn(t *testing.T) {
 	t.Run("admin page return_to survives home-page reloads while notice shows once", func(t *testing.T) {
 		store := newMemoryStore(t)
-		cookies := seedSession(t, store, signedInValues())
+		cookies := seedSession(t, store, map[string]any{})
 
 		w := httptest.NewRecorder()
 		HandleSessionEndedGet(handlersmocks.NewHTTPHelper(t), store).ServeHTTP(w,
@@ -435,7 +403,7 @@ func TestHandleSessionEndedGet_KeepsConsoleReturnPathForHomeSignIn(t *testing.T)
 
 	t.Run("account page return_to drives AccountLink once", func(t *testing.T) {
 		store := newMemoryStore(t)
-		cookies := seedSession(t, store, signedInValues())
+		cookies := seedSession(t, store, map[string]any{})
 
 		w := httptest.NewRecorder()
 		HandleSessionEndedGet(handlersmocks.NewHTTPHelper(t), store).ServeHTTP(w,
@@ -449,7 +417,7 @@ func TestHandleSessionEndedGet_KeepsConsoleReturnPathForHomeSignIn(t *testing.T)
 
 	t.Run("foreign return_to is ignored", func(t *testing.T) {
 		store := newMemoryStore(t)
-		cookies := seedSession(t, store, signedInValues())
+		cookies := seedSession(t, store, map[string]any{})
 
 		w := httptest.NewRecorder()
 		HandleSessionEndedGet(handlersmocks.NewHTTPHelper(t), store).ServeHTTP(w,
@@ -463,91 +431,21 @@ func TestHandleSessionEndedGet_KeepsConsoleReturnPathForHomeSignIn(t *testing.T)
 	})
 }
 
-// #411: the state change on this route clears nothing for a navigation the browser reports as
-// beginning on another site, the same evidence the origin check reads first on the unsafe
-// methods. It is sent home rather than refused: the API-error helpers' 302 carries the initiator
-// of the navigation it answers, so an administrator who followed another site's link to a console
-// page whose token had ended arrives here cross-site, and a 403 would dead-end them on every try.
-func TestHandleSessionEndedGet_SendsANavigationTheBrowserReportsCrossSiteHomeAndClearsNothing(t *testing.T) {
-	testCases := []struct {
-		name string
-		site string
-	}{
-		{"cross-site", "cross-site"},
-		{"a sibling subdomain, which the origin check also refuses for a POST", "same-site"},
-	}
-
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			store := newMemoryStore(t)
-			logs := logtest.CaptureSlog(t)
-			cookies := seedSession(t, store, signedInValues())
-
-			req := withCookies(handlertest.Request(http.MethodGet, "/auth/session-ended"), cookies)
-			req.Header.Set("Sec-Fetch-Site", testCase.site)
-
-			w := httptest.NewRecorder()
-			HandleSessionEndedGet(handlersmocks.NewHTTPHelper(t), store).ServeHTTP(w, req)
-
-			assert.Equal(t, http.StatusFound, w.Code, "sent on, not dead-ended on a 403")
-			assert.Equal(t, "/", w.Header().Get("Location"),
-				"the home page, which calls no admin API, so nothing can loop")
-			assert.NotContains(t, w.Body.String(), i18n.T(context.Background(), "error.csrf_refused"),
-				"not the origin check's refusal")
-			assert.Empty(t, w.Result().Cookies(), "nothing is written to the session")
-
-			sess := readSession(t, store, cookies)
-			assert.Contains(t, sess.Values, sessionkeys.JWT,
-				"the stored tokens survive: the navigation signed nobody out")
-			assert.Contains(t, sess.Values, sessionkeys.JWTExpiresAt)
-			assert.Equal(t, "kept", sess.Values["somethingElse"])
-			_, noticed := sess.TakeFlash("/", flashSessionEnded)
-			assert.False(t, noticed, "no notice, since nothing happened")
-
-			records := logs.Records()
-			require.Len(t, records, 1)
-			assert.Equal(t, slog.LevelWarn, records[0].Level, "a refused request")
-			assert.Equal(t, "a navigation from another site reached the session-ended route, sending it home without signing out",
-				records[0].Message)
-			assert.Equal(t, testCase.site, records[0].Attrs["sec_fetch_site"],
-				"which evidence decided it, as the origin check records its own refusals")
-		})
-	}
-}
-
-// The navigations this console itself initiates are all allowed through: the API-error helpers'
-// 302 and the page scripts' window.location both begin on this origin, the address bar reports
-// none, and a browser predating fetch metadata reports nothing at all.
-func TestHandleSessionEndedGet_StillSignsOutTheNavigationsThisConsoleInitiates(t *testing.T) {
-	testCases := []struct {
-		name string
-		site string
-	}{
-		{"a browser reporting same-origin", "same-origin"},
-		{"the address bar, which reports none", "none"},
-		{"a browser predating fetch metadata, which reports nothing", ""},
-	}
-
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
+func TestHandleSessionEndedGet_LeavesSignedInSessionsAlone(t *testing.T) {
+	for _, site := range []string{"same-origin", "same-site", "cross-site", "none", ""} {
+		t.Run(site, func(t *testing.T) {
 			store := newMemoryStore(t)
 			cookies := seedSession(t, store, signedInValues())
-
-			req := withCookies(handlertest.Request(http.MethodGet, "/auth/session-ended"), cookies)
-			if testCase.site != "" {
-				req.Header.Set("Sec-Fetch-Site", testCase.site)
+			req := withCookies(handlertest.Request(http.MethodGet, "/auth/session-ended?return_to=%2Fadmin"), cookies)
+			if site != "" {
+				req.Header.Set("Sec-Fetch-Site", site)
 			}
-
 			w := httptest.NewRecorder()
 			HandleSessionEndedGet(handlersmocks.NewHTTPHelper(t), store).ServeHTTP(w, req)
-
 			assert.Equal(t, http.StatusFound, w.Code)
 			assert.Equal(t, "/", w.Header().Get("Location"))
-
-			sess := readSession(t, store, cookies)
-			assert.NotContains(t, sess.Values, sessionkeys.JWT)
-			_, noticed := sess.TakeFlash("/", flashSessionEnded)
-			assert.True(t, noticed, "the notice was saved for the home page's request")
+			assert.Empty(t, w.Result().Cookies())
+			assert.Equal(t, signedInValues(), readSession(t, store, cookies).Values)
 		})
 	}
 }

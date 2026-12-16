@@ -70,7 +70,7 @@ var (
 // plain save that left the pre-sign-in identifier naming the administrator's tokens (#431). The
 // other three open the handshake cookie RedirToAuthorize set and remove it (#620).
 type callbackSessionStore interface {
-	Get(r *http.Request, name string) (*sessionstore.Session, error)
+	GetFresh(r *http.Request, name string) (*sessionstore.Session, error)
 	Regenerate(w http.ResponseWriter, r *http.Request, session *sessionstore.Session) error
 	CookieName(logicalName string) string
 	OpenCookieValues(name, value string) (map[string]string, error)
@@ -181,9 +181,9 @@ func HandleAuthCallbackPost(
 		}
 		removeHandshake()
 
-		// Read once the state has matched, so a session that cannot be read spends the handshake
-		// too, and still before the code is.
-		sess, err := httpSession.Get(r, builtin.AdminConsoleSessionName)
+		// Check storage before spending the code. GetFresh leaves the existing idle deadline
+		// alone if the exchange or any later check fails. Only success rotates the session.
+		sess, err := httpSession.GetFresh(r, builtin.AdminConsoleSessionName)
 		if err != nil {
 			httpHelper.InternalServerError(w, r, err)
 			return

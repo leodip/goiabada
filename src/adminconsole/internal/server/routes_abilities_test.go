@@ -163,10 +163,14 @@ func TestInitRoutes_SignInAgainPost(t *testing.T) {
 
 	t.Run("session-ended return path survives reloading the home page before starting sign-in", func(t *testing.T) {
 		s, cookies := newSignedInConsole(t, "openid authserver:support-users", func(w http.ResponseWriter, r *http.Request) {
-			http.NotFound(w, r)
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"error_code":"invalid_token"}`))
 		})
 
-		ended := serveWithCookies(s, http.MethodGet, "/auth/session-ended?return_to=%2Fadmin%2Fusers%2F6%2Fauthentication%3Fpage%3D2", cookies, nil)
+		page := serveWithCookies(s, http.MethodGet, "/admin/users/6/authentication?page=2", cookies, nil)
+		require.Equal(t, http.StatusFound, page.Code)
+		require.Equal(t, "/auth/session-ended?return_to=%2Fadmin%2Fusers%2F6%2Fauthentication%3Fpage%3D2", page.Header().Get("Location"))
+		ended := serveWithCookies(s, http.MethodGet, page.Header().Get("Location"), cookies, nil)
 		require.Equal(t, http.StatusFound, ended.Code)
 		assert.Equal(t, "/", ended.Header().Get("Location"))
 

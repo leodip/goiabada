@@ -15,6 +15,7 @@ import (
 
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient/oauthclienttest"
+	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	"github.com/leodip/goiabada/adminconsole/internal/sessionkeys"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/oauth"
@@ -171,6 +172,33 @@ func (h *sessionHarness) assertTheNextRequestSendsNoGrant(cookies []*http.Cookie
 	assert.Equal(h.t, set, out.jwtInfo.TokenResponse, "carrying the stored set")
 	after, _ := h.refresher.sent()
 	assert.Equal(h.t, before, after, "and sends no grant")
+}
+
+func TestSessionHandler_APIRefusalOnlyClearsThePresentedTokens(t *testing.T) {
+	for name, replaced := range map[string]bool{"refused set": false, "newer set": true} {
+		t.Run(name, func(t *testing.T) {
+			h := newSessionHarness(t)
+			cookies := h.seed(signedIn(notDue()))
+			h.parser.On("DecodeAndValidateStoredIDToken", mock.Anything, storedIDTokenRaw).Return(verifiedStored, nil)
+			expiresAt := notDue()
+			out := h.serveChain(t.Context(), h.middleware(h.parser), cookies, func(_ http.ResponseWriter, r *http.Request) {
+				if replaced {
+					h.writeAsAnotherRequest(cookies, func(values map[string]any) {
+						values[sessionkeys.JWT] = sessionkeys.StoreTokenResponse(winnerSet())
+						values[sessionkeys.JWTExpiresAt] = expiresAt
+					})
+				}
+				assert.NoError(t, reqctx.ClearRefusedTokens(r.Context()))
+			})
+			require.True(t, out.reached)
+			if replaced {
+				h.assertHolds(cookies, winnerSet(), expiresAt)
+				assert.Empty(t, out.recorder.Result().Cookies())
+			} else {
+				h.assertSignedOut(cookies)
+			}
+		})
+	}
 }
 
 // A refused grant never clears a token set newer than the one it presented. The other winner is

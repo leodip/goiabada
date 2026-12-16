@@ -1,6 +1,7 @@
 // The admin console's shell: the home page, the user menu in the header and the sidebar every page
 // with a menu carries, and the pages without one an administrator or a user can land on: page not
 // found, access denied, and the sign-out confirmation.
+import { signOutAtAuthServer } from "../../lib/browser-sign-in";
 import { signInToConsole } from "../../lib/console-user";
 import { env } from "../../lib/environment";
 import { expect, test } from "../../lib/fixtures";
@@ -199,12 +200,26 @@ test("the sign-out confirmation asks first, and Stay signed in leaves the sessio
 test("a session the auth server stopped honouring is ended on the home page, which says so once", async ({ browser, users }) => {
   const user = await users.create();
   const { context, page } = await signInToConsole(browser, user);
-  // Where the console goes when the admin API refuses its access token.
-  await page.goto(`${env.adminUrl}/auth/session-ended`);
+  await signOutAtAuthServer(page);
+  await page.goto(`${env.adminUrl}/account/email`);
   await expect(page).toHaveURL(home);
   await expect(page.getByRole("status")).toHaveText("Your sign-in has ended. Sign in again.");
   await expect(page.locator(".identity-row")).toHaveCount(0);
   await page.reload();
   await expect(page.getByText("Your sign-in has ended. Sign in again.")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /^Your account / })).toHaveAttribute("href", "/account/email");
+  await context.close();
+});
+
+test("when the expired session has no row, reloading keeps the return link and drops the notice", async ({ browser }) => {
+  const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+  const page = await context.newPage();
+  // The console has no row to save the one-time notice on, so the redirect carries it in the URL.
+  await page.goto(`${home}?session-ended&return_to=%2Faccount%2Femail`);
+  const notice = page.getByText("Your sign-in has ended. Sign in again.");
+  await expect(notice).toBeVisible();
+  await page.reload();
+  await expect(notice).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /^Your account / })).toHaveAttribute("href", "/account/email");
   await context.close();
 });

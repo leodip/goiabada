@@ -29,7 +29,6 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/render"
 	"github.com/leodip/goiabada/adminconsole/internal/upstreammetrics"
 	"github.com/leodip/goiabada/adminconsole/web"
-	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/httpmw"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/metrics"
@@ -685,10 +684,6 @@ func (s *Server) applicationChain() []func(http.Handler) http.Handler {
 
 		// Adds settings to the request context (fetched from cache, not database)
 		middleware.SettingsCache(s.settingsCache, render.New(s.templateFS, s.staticFS)),
-
-		// Deletes whatever the chunked cookie store left in this browser, and loads the browser
-		// session once for the rest of the chain
-		httpmw.CookieReset(s.sessionStore, builtin.AdminConsoleSessionName),
 	}
 }
 

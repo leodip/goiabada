@@ -706,9 +706,9 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   GitHub's `tag_name` under strict Semantic Versioning 2.0.0 rules, checks at start, every 24 hours
   after a success and every hour after a failure, keeps the last good answer in memory, and logs
   one Warn per run of failures then Debug (#1050)
-- `internal/reqctx/` - The three request-scoped values: the signed-in administrator's token set,
-  the auth server's public settings, and whether the request is in safe mode, each read through a
-  typed accessor over an unexported key. The token set and public settings are each written by one
+- `internal/reqctx/` - Typed accessors over unexported keys for the signed-in administrator's
+  token set, the operation to clear that set on an API refusal, the auth server's public settings
+  and whether the request is in safe mode. The token set and public settings are each written by one
   middleware, and callers that require them treat an absence as `ErrNoJWTInfo` or `ErrNoSettings`
   rather than a panic; safe mode is a boolean defaulting to `false` when unset, written by
   `middleware.SafeMode` and the sign-in callback. The twin of the auth server's, and `forbidigo`

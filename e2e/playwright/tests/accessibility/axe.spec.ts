@@ -63,7 +63,7 @@ import {
   withBrand,
   withCustomBrand,
 } from "../../lib/brands";
-import { declineKeepSignedInIfShown, openSignIn, signInThroughClient, submitPassword, testRedirectUri } from "../../lib/browser-sign-in";
+import { declineKeepSignedInIfShown, openSignIn, signInThroughClient, signOutAtAuthServer, submitPassword, testRedirectUri } from "../../lib/browser-sign-in";
 import { signInToConsole } from "../../lib/console-user";
 import { env } from "../../lib/environment";
 import { expect, type TestClient, type TestLegalDocument, test } from "../../lib/fixtures";
@@ -427,7 +427,8 @@ test("the pages reached with no session: errors, not found, and the console sign
         await own.waitForURL((url) => url.origin === env.adminUrl || url.pathname === "/auth/keep-signed-in");
         await declineKeepSignedInIfShown(own);
         await own.waitForURL((url) => url.origin === env.adminUrl);
-        await own.goto(`${env.adminUrl}/auth/session-ended`);
+        await signOutAtAuthServer(own);
+        await own.goto(`${env.adminUrl}/account/profile`);
         await expect(own).toHaveURL(`${env.adminUrl}/`);
         await expect(own.locator(".notice-caution[role=status]")).toBeVisible();
       },

@@ -16,15 +16,21 @@ import (
 // marker the middleware no longer reads, fails here.
 func TestInitRoutes_AScriptsRequestAfterTheSignInEndedIsToldSo(t *testing.T) {
 	s, cookies := newSignedInConsole(t, "openid authserver:manage authserver:manage-account", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/admin/lookups/resources/7/permissions" {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"error_code":"invalid_token"}`))
+			return
+		}
 		t.Errorf("a request with no tokens reached the admin API: %s", r.URL.Path)
 		w.WriteHeader(http.StatusInternalServerError)
 	})
 	sameOrigin := map[string]string{"Sec-Fetch-Site": "same-origin"}
-	ended := serveWithCookies(s, http.MethodGet, "/auth/session-ended", cookies, sameOrigin)
-	require.Equal(t, http.StatusFound, ended.Code)
-	require.False(t, storedTokens(t, s, cookies), "the session holds no tokens")
-
 	script := map[string]string{"Sec-Fetch-Site": "same-origin", "X-Requested-With": "XMLHttpRequest"}
+	refused := serveWithCookies(s, http.MethodGet, "/admin/get-permissions?resourceId=7", cookies, script)
+	require.Equal(t, http.StatusForbidden, refused.Code)
+	require.Contains(t, refused.Body.String(), `"error":"session_ended"`)
+	require.False(t, storedTokens(t, s, cookies), "the refusal cleared the tokens before the script navigated")
+
 	for _, route := range []struct{ method, path string }{
 		{http.MethodPost, "/admin/settings/branding/assets/logo"},
 		{http.MethodPost, "/admin/settings/branding/assets/favicon"},
