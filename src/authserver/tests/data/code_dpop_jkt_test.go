@@ -149,7 +149,7 @@ func TestRedeemBoundCode_ConcurrentRedemptionsHaveExactlyOneWinner(t *testing.T)
 func createBoundTestCodeOn(t *testing.T, db data.Database, binding sql.NullString) *record.Code {
 	t.Helper()
 	client := createTestClientOn(t, db)
-	user := createTestUserOn(t, db)
+	user := createEnrollableUserOn(t, db)
 	session := createTestUserSessionOn(t, db, user.ID)
 
 	code := createTestCodeOn(t, db, client.ID, user.ID)
@@ -158,6 +158,7 @@ func createBoundTestCodeOn(t *testing.T, db data.Database, binding sql.NullStrin
 	code.Code = "boundcode_" + random
 	code.CodeHash = "boundhash_" + random
 	code.SessionIdentifier = session.SessionIdentifier
+	code.AuthStateGeneration = user.AuthStateGeneration
 	code.DPoPJkt = binding
 	require.NoError(t, db.CreateCode(context.Background(), nil, code))
 	return code

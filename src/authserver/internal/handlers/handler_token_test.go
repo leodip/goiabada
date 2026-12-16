@@ -901,6 +901,112 @@ func TestHandleTokenPost_AuthCode_ConcurrentDoubleSpendLoses(t *testing.T) {
 	endpoint.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 }
 
+// TestHandleTokenPost_AuthCode_RevokedBeforeIssuance verifies the handler half of #1220:
+// an authorization code whose account was revoked between validation and the first refresh-token
+// commit gets the same generic 400 invalid_grant ("Code is invalid.") as a validation-time
+// refusal, writes no tokens and no issuance audit, and writes EventUserDisabled once only when
+// the account is disabled — with the same user_id and client_identifier as validation-time
+// refusals. Storage or signing faults keep ordinary failure reporting.
+func TestHandleTokenPost_AuthCode_RevokedBeforeIssuance(t *testing.T) {
+	t.Run("disabled account audits user_disabled once and answers generically", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			err  error
+		}{
+			{"direct sentinel", issuance.ErrAuthorizationCodeUserDisabled},
+			{"wrapped sentinel", errs.Wrap(issuance.ErrAuthorizationCodeUserDisabled, "wrapped")},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				endpoint := newTokenEndpoint(t)
+				code := &record.Code{
+					ID:                42,
+					ClientID:          7,
+					UserID:            13,
+					SessionIdentifier: "sid-disabled",
+					Client:            record.Client{ID: 7, ClientIdentifier: "test_client"},
+				}
+				endpoint.validates(&protocolvalidation.AuthorizationCodeGrant{Code: code})
+
+				endpoint.issuer.On("IssueAuthorizationCodeGrant", mock.Anything, mock.Anything, code, "").
+					Return(nil, tc.err).Once()
+				endpoint.auditLogger.On("Log", mock.Anything, audit.EventUserDisabled, map[string]interface{}{
+					"client_identifier": "test_client",
+					"user_id":           int64(13),
+				}).Return().Once()
+				endpoint.jsonWriter.On("JSONError", mock.Anything, mock.Anything, mock.MatchedBy(func(err error) bool {
+					var detail *oauth.ErrorDetail
+					ok := errors.As(err, &detail)
+					return ok && detail.Code() == "invalid_grant" && detail.Description() == "Code is invalid." &&
+						detail.HTTPStatus() == http.StatusBadRequest
+				})).Return().Once()
+
+				endpoint.post(t, "grant_type=authorization_code&code=abc&redirect_uri=http://example.com&client_id=test_client")
+
+				endpoint.assertExpectations(t)
+				endpoint.jsonWriter.AssertNotCalled(t, "EncodeJSON", mock.Anything, mock.Anything, mock.Anything)
+				endpoint.auditLogger.AssertNotCalled(t, "Log", mock.Anything, audit.EventTokenIssuedAuthorizationCodeResponse, mock.Anything)
+			})
+		}
+	})
+
+	t.Run("stale authorization answers generically without user_disabled or issuance audit", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			err  error
+		}{
+			{"direct sentinel", issuance.ErrAuthorizationCodeStale},
+			{"wrapped sentinel", errs.Wrap(issuance.ErrAuthorizationCodeStale, "wrapped")},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				endpoint := newTokenEndpoint(t)
+				code := &record.Code{
+					ID:                42,
+					ClientID:          7,
+					UserID:            13,
+					SessionIdentifier: "sid-stale",
+					Client:            record.Client{ID: 7, ClientIdentifier: "test_client"},
+				}
+				endpoint.validates(&protocolvalidation.AuthorizationCodeGrant{Code: code})
+
+				endpoint.issuer.On("IssueAuthorizationCodeGrant", mock.Anything, mock.Anything, code, "").
+					Return(nil, tc.err).Once()
+				endpoint.jsonWriter.On("JSONError", mock.Anything, mock.Anything, mock.MatchedBy(func(err error) bool {
+					var detail *oauth.ErrorDetail
+					ok := errors.As(err, &detail)
+					return ok && detail.Code() == "invalid_grant" && detail.Description() == "Code is invalid." &&
+						detail.HTTPStatus() == http.StatusBadRequest
+				})).Return().Once()
+
+				endpoint.post(t, "grant_type=authorization_code&code=abc&redirect_uri=http://example.com&client_id=test_client")
+
+				endpoint.assertExpectations(t)
+				endpoint.jsonWriter.AssertNotCalled(t, "EncodeJSON", mock.Anything, mock.Anything, mock.Anything)
+				endpoint.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+			})
+		}
+	})
+
+	t.Run("storage or signing fault keeps ordinary failure reporting", func(t *testing.T) {
+		endpoint := newTokenEndpoint(t)
+		code := &record.Code{ID: 42, ClientID: 7, UserID: 13}
+		endpoint.validates(&protocolvalidation.AuthorizationCodeGrant{Code: code})
+
+		fault := errs.New("database commit failed")
+		endpoint.issuer.On("IssueAuthorizationCodeGrant", mock.Anything, mock.Anything, code, "").
+			Return(nil, fault).Once()
+		endpoint.jsonWriter.On("JSONError", mock.Anything, mock.Anything, mock.MatchedBy(func(err error) bool {
+			var detail *oauth.ErrorDetail
+			return errors.Is(err, fault) && !errors.As(err, &detail)
+		})).Return().Once()
+
+		endpoint.post(t, "grant_type=authorization_code&code=abc&redirect_uri=http://example.com&client_id=test_client")
+
+		endpoint.assertExpectations(t)
+		endpoint.jsonWriter.AssertNotCalled(t, "EncodeJSON", mock.Anything, mock.Anything, mock.Anything)
+		endpoint.auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
+	})
+}
+
 // TestHandleTokenPost_Refresh_ConcurrentDoubleSpendLoses pins the answer to a refresh whose claim was
 // lost (issuance.ErrRefreshTokenNotClaimed): refused, and nothing audited (#128). That the lost claim
 // cascades over nothing and mints nothing is the issuer's, pinned in issuance's

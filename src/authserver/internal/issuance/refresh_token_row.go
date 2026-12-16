@@ -27,8 +27,9 @@ func grantIsOffline(authorizedScope string, sessionIdentifier string) bool {
 // beside it already names, and on a refresh a fresh one (#676 decision 1).
 //
 // tx is the transaction the row is inserted in and the session read behind the max lifetime runs
-// in, nil for a grant that runs in none. A rotation hands over its own, so the child commits with
-// the claim on its parent and the check of the family's revocation record (#132, #437).
+// in. An initial code exchange hands over its own so the user-row lock and account check commit
+// with the first refresh token (#1220), and a rotation hands over its own so the child commits
+// with the claim on its parent and the check of the family's revocation record (#132, #437).
 //
 // dpopThumbprint is the request's proof key, empty for none, which binds the token when
 // refreshTokenBinding says so; code.Client must be loaded.

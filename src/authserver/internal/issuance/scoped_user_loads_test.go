@@ -193,9 +193,10 @@ func TestScopedUserLoads_EmailOnlySkipsGroupAndAttributeReads(t *testing.T) {
 		mockDB.On("CodeLoadClient", mock.Anything, (*sql.Tx)(nil), code).Return(nil).Once()
 		mockDB.On("GetCurrentSigningKey", mock.Anything, (*sql.Tx)(nil)).Return(scopedLoadSigningKey(t), nil).Once()
 		mockDB.On("CodeLoadUser", mock.Anything, (*sql.Tx)(nil), code).Return(nil).Once()
-		mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), code.SessionIdentifier).
+		expectCodeGrantUserRow(mockDB, code)
+		mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, codeGrantTx, code.SessionIdentifier).
 			Return(&record.UserSession{ID: 1, UserID: user.ID, Started: now.Add(-10 * time.Minute)}, nil).Once()
-		mockDB.On("CreateRefreshToken", mock.Anything, (*sql.Tx)(nil), mock.AnythingOfType("*record.RefreshToken")).
+		mockDB.On("CreateRefreshToken", mock.Anything, codeGrantTx, mock.AnythingOfType("*record.RefreshToken")).
 			Return(nil).Once()
 
 		resp, err := issuer.IssueAuthorizationCodeGrant(context.Background(), scopedLoadSettings(true, true), code, "")
@@ -349,9 +350,10 @@ func TestScopedUserLoads_AttributesWithoutGroupsLoadsAllThreeAndIncludesGroupAtt
 		mockDB.On("GetCurrentSigningKey", mock.Anything, (*sql.Tx)(nil)).Return(scopedLoadSigningKey(t), nil).Once()
 		mockDB.On("CodeLoadUser", mock.Anything, (*sql.Tx)(nil), code).Return(nil).Once()
 		armScopedAttributesReads(mockDB, nil, user.ID, true, true, "platform", "maintainer")
-		mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), code.SessionIdentifier).
+		expectCodeGrantUserRow(mockDB, code)
+		mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, codeGrantTx, code.SessionIdentifier).
 			Return(&record.UserSession{ID: 1, UserID: user.ID, Started: now.Add(-10 * time.Minute)}, nil).Once()
-		mockDB.On("CreateRefreshToken", mock.Anything, (*sql.Tx)(nil), mock.AnythingOfType("*record.RefreshToken")).
+		mockDB.On("CreateRefreshToken", mock.Anything, codeGrantTx, mock.AnythingOfType("*record.RefreshToken")).
 			Return(nil).Once()
 
 		resp, err := issuer.IssueAuthorizationCodeGrant(context.Background(), scopedLoadSettings(false, false), code, "")
@@ -791,9 +793,10 @@ func TestScopedUserLoads_RolesLoadsRolesWithoutAttributesAcrossAllUserGrants(t *
 		mockDB.On("GetCurrentSigningKey", mock.Anything, (*sql.Tx)(nil)).Return(scopedLoadSigningKey(t), nil).Once()
 		mockDB.On("CodeLoadUser", mock.Anything, (*sql.Tx)(nil), code).Return(nil).Once()
 		armScopedRolesReads(mockDB, nil, user.ID, code.Client.ID, "blog-editor", "payroll-approver")
-		mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, (*sql.Tx)(nil), code.SessionIdentifier).
+		expectCodeGrantUserRow(mockDB, code)
+		mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, codeGrantTx, code.SessionIdentifier).
 			Return(&record.UserSession{ID: 1, UserID: user.ID, Started: now.Add(-10 * time.Minute)}, nil).Once()
-		mockDB.On("CreateRefreshToken", mock.Anything, (*sql.Tx)(nil), mock.AnythingOfType("*record.RefreshToken")).
+		mockDB.On("CreateRefreshToken", mock.Anything, codeGrantTx, mock.AnythingOfType("*record.RefreshToken")).
 			Return(nil).Once()
 
 		resp, err := issuer.IssueAuthorizationCodeGrant(context.Background(), scopedLoadSettings(false, false), code, "")

@@ -38,6 +38,21 @@ tokens.
   (`GetRefreshTokensByCodeID`), records that grant's family under `ReasonAuthCodeReuse` and revokes
   them, taking no session row, ending no session and sending no back-channel logout token (#949
   decisions 1, 2, 3 and 7)
+- Redemption against account revocation (#1220): `IssueAuthorizationCodeGrant` keeps the
+  `MarkCodeAsUsed` claim committed separately, then opens `RunInTransaction`, reads the user with
+  `GetUserByIDForUpdate`, and holds that row lock through inserting the first refresh token (and
+  any session-bound `user_sessions` read on the same transaction). On each attempt it checks
+  `!currentUser.Enabled` first (`ErrAuthorizationCodeUserDisabled`) and then a missing account or
+  `currentUser.AuthStateGeneration != code.AuthStateGeneration` (`ErrAuthorizationCodeStale`),
+  covering offline and session-bound grants alike — including a session kept across a self-service
+  password change. `respondAuthorizationCode` maps both sentinels to `400 invalid_grant`
+  (`Code is invalid.`), writes `audit.EventUserDisabled` once outside the transaction only for
+  `ErrAuthorizationCodeUserDisabled` (with the same `user_id` and `client_identifier` as a
+  validation-time refusal), leaves the code spent with no refresh token or issuance audit, and
+  keeps ordinary fault reporting for storage or signing errors. If issuance commits first, account
+  revocation's sweep sees the new refresh token under the same users-first lock order
+  (`auth_code_revocation_test.go` shows both orders on every engine and overlapping waits on MySQL,
+  PostgreSQL and SQL Server)
 - Implementation: `handler_authorize.go`, `authflow/authorization.go`, `issuance/code_issuer.go`;
   redeemed by `handler_token_authorization_code.go`,
   `protocolvalidation/token_grant_authorization_code.go`, `issuance/grant_authorization_code.go`

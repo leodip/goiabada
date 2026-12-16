@@ -61,6 +61,7 @@ func TestAccessToken_AuthServerPermissionsGenerationMarker_UserGrant(t *testing.
 			mockDB.On("MarkCodeAsUsed", mock.Anything, mock.Anything, code.ID).Return(true, nil).Once()
 			mockDB.On("CodeLoadClient", mock.Anything, mock.Anything, code).Return(nil).Once()
 			mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, code).Return(nil).Once()
+			expectCodeGrantUserRow(mockDB, code)
 			mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "session-1").
 				Return(&record.UserSession{ID: 1, UserID: 1, Started: now.Add(-10 * time.Minute)}, nil).Once()
 			expectSigningKey(t, mockDB)
@@ -89,6 +90,7 @@ func TestAccessToken_AuthServerPermissionsGenerationMarker_UserGrant(t *testing.
 			mockDB.On("MarkCodeAsUsed", mock.Anything, mock.Anything, code.ID).Return(true, nil).Once()
 			mockDB.On("CodeLoadClient", mock.Anything, mock.Anything, code).Return(nil).Once()
 			mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, code).Return(nil).Once()
+			expectCodeGrantUserRow(mockDB, code)
 			mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "session-1").
 				Return(&record.UserSession{ID: 1, UserID: 1, Started: now.Add(-10 * time.Minute)}, nil).Once()
 			expectSigningKey(t, mockDB)

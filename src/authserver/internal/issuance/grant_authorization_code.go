@@ -2,6 +2,7 @@ package issuance
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/userclaims"
 	"github.com/leodip/goiabada/authserver/internal/uuid"
+	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/oauth"
 )
 
@@ -20,6 +22,18 @@ import (
 // it can also mean the code was revoked between validation and the claim because its session was
 // terminated. The two are not distinguishable here and need not be: both are refused generically.
 var ErrCodeNotClaimed = errors.New("the authorization code was no longer unused when it was claimed")
+
+// ErrAuthorizationCodeUserDisabled means the code's user was disabled after validation and before
+// the grant wrote its first refresh token (#1220). The code was already claimed and stays spent;
+// nothing is issued. The token endpoint answers with the authorization code grant's generic
+// invalid_grant refusal and writes audit.EventUserDisabled, matching a validation-time refusal.
+var ErrAuthorizationCodeUserDisabled = errors.New("the authorization code's user account is disabled")
+
+// ErrAuthorizationCodeStale means the code's user was deleted or had their authentication
+// generation advanced after validation and before the grant wrote its first refresh token (#1220).
+// The code was already claimed and stays spent; nothing is issued. The token endpoint answers with
+// the authorization code grant's generic invalid_grant refusal and writes no user_disabled event.
+var ErrAuthorizationCodeStale = errors.New("the authorization code's authentication is no longer current")
 
 // IssueAuthorizationCodeGrant redeems a validated authorization code: it claims the code, then
 // mints the access token, the ID token when openid was granted, and the first refresh token.
@@ -119,8 +133,49 @@ func (t *TokenIssuer) mintAuthorizationCodeTokens(ctx context.Context, settings 
 
 	// refresh_token ----------------------------------------------------------------------
 
-	refreshToken, refreshExpiresIn, err := t.generateRefreshToken(ctx, nil, settings, code, code.Scope, now, privKey, keyIdentifier, nil, grantID,
-		dpopThumbprint)
+	// Recheck the account and insert the first refresh token in one transaction under the
+	// user's row lock (#1220), matching the password grant (#1206) and account revocation's
+	// users-first lock order:
+	//
+	//  - Account revocation advances auth_state_generation (and disables or deletes the user)
+	//    under the user's row lock before sweeping grants.
+	//  - If account revocation committed first, this read sees the missing account, disabled
+	//    flag or advanced generation and refuses without writing a refresh token. Disabled is
+	//    checked before the generation so a concurrent disable preserves its user_disabled
+	//    audit reason, while an account disabled and enabled again is still refused on its
+	//    advanced generation without writing user_disabled.
+	//  - If issuance commits first, the revocation's sweep sees the newly inserted refresh
+	//    token and applies the account change to it.
+	//
+	// The code claim above stays committed separately before this transaction, so a refused
+	// exchange leaves the code spent and preserves single-use and replay semantics.
+	// Opened through RunInTransaction so a deadlock reruns the locking read, account checks,
+	// session lookup and insert together (#301).
+	var refreshToken string
+	var refreshExpiresIn int64
+	err = t.database.RunInTransaction(ctx, func(tx *sql.Tx) error {
+		currentUser, readErr := t.database.GetUserByIDForUpdate(ctx, tx, code.UserID)
+		if readErr != nil {
+			return readErr
+		}
+		if currentUser == nil {
+			return errs.WithStack(ErrAuthorizationCodeStale)
+		}
+		if !currentUser.Enabled {
+			return errs.WithStack(ErrAuthorizationCodeUserDisabled)
+		}
+		if currentUser.AuthStateGeneration != code.AuthStateGeneration {
+			return errs.WithStack(ErrAuthorizationCodeStale)
+		}
+		rt, exp, writeErr := t.generateRefreshToken(ctx, tx, settings, code, code.Scope, now, privKey, keyIdentifier, nil, grantID,
+			dpopThumbprint)
+		if writeErr != nil {
+			return writeErr
+		}
+		refreshToken = rt
+		refreshExpiresIn = exp
+		return nil
+	})
 	if err != nil {
 		if errors.Is(err, errSessionRowGone) {
 			// The code's session has ended since it was issued (a sign-out, a newer sign-in

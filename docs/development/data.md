@@ -375,7 +375,15 @@ users-before-clients lock order, so it and `otpcredential.Establish` serialize o
 password-grant grants in the same transaction, #949 decisions 5 and 8,
 `password_grant_otp_ordering_test.go`) and then reads the client with `GetClientByIDForUpdate`, a
 locking read that writes nothing, before it inserts its first refresh token, so it and a rename
-serialize on the row (`password_grant_rename_ordering_test.go`). Code issuance reads its client's row again with
+serialize on the row (`password_grant_rename_ordering_test.go`). Authorization-code redemption
+(`IssueAuthorizationCodeGrant`) keeps `MarkCodeAsUsed` committed separately, then opens
+`RunInTransaction`, reads the user with `GetUserByIDForUpdate` (checking enabled state before
+`auth_state_generation` against the code's snapshot), and keeps that user row lock through
+inserting the first refresh token (and any session-bound `user_sessions` lookup), matching account
+revocation's `users` → `user_sessions` → `refresh_tokens` lock order so an in-flight exchange and
+a concurrent credential change or disable serialize without deadlocking
+(`auth_code_revocation_test.go` shows both orders on every engine and overlapping waits on MySQL,
+PostgreSQL and SQL Server, #1220). Code issuance reads its client's row again with
 `GetClientByIDForShare` before inserting the code, a shared lock that a rename or a deletion waits
 for and that waits for theirs, and refuses when the identifier is no longer the one it looked up
 (`code_issuance_rename_ordering_test.go`); on MySQL, PostgreSQL and SQL Server two issuances' reads

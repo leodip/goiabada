@@ -19,12 +19,31 @@ import (
 )
 
 // respondAuthorizationCode redeems a validated code (RFC 6749 section 4.1.3) and answers with its
-// tokens. A code whose claim was lost is answered as the validator answers an invalid one, since a
-// concurrent redemption and a revocation cannot be told apart from here (#77, #129).
+// tokens. A code whose claim was lost or whose account was revoked before the first refresh token
+// committed is answered as the validator answers an invalid code; a disabled account also writes
+// audit.EventUserDisabled once, matching a validation-time refusal (#77, #129, #1220).
 func (tr tokenResponder) respondAuthorizationCode(w http.ResponseWriter, r *http.Request,
-	settings *record.Settings, grant *protocolvalidation.AuthorizationCodeGrant, dpopThumbprint string) {
+	settings *record.Settings, clientID string, grant *protocolvalidation.AuthorizationCodeGrant, dpopThumbprint string) {
 
 	tokenResponse, err := tr.issuer.IssueAuthorizationCodeGrant(r.Context(), settings, grant.Code, dpopThumbprint)
+	if errors.Is(err, issuance.ErrAuthorizationCodeUserDisabled) {
+		slog.WarnContext(r.Context(), "authorization code grant refused: user disabled before issuance",
+			"code_id", grant.Code.ID, "user_id", grant.Code.UserID, "client_id", grant.Code.ClientID)
+		tr.auditLogger.Log(r.Context(), audit.EventUserDisabled, map[string]interface{}{
+			"client_identifier": clientID,
+			"user_id":           grant.Code.UserID,
+		})
+		tr.refuse(w, r, oidc.GrantTypeAuthorizationCode, oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
+			"Code is invalid.", http.StatusBadRequest))
+		return
+	}
+	if errors.Is(err, issuance.ErrAuthorizationCodeStale) {
+		slog.WarnContext(r.Context(), "authorization code grant refused: authentication revoked before issuance",
+			"code_id", grant.Code.ID, "user_id", grant.Code.UserID, "client_id", grant.Code.ClientID)
+		tr.refuse(w, r, oidc.GrantTypeAuthorizationCode, oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
+			"Code is invalid.", http.StatusBadRequest))
+		return
+	}
 	if errors.Is(err, issuance.ErrCodeNotClaimed) {
 		tr.refuse(w, r, oidc.GrantTypeAuthorizationCode, oauth.NewErrorDetailWithHTTPStatus("invalid_grant",
 			"Code is invalid.", http.StatusBadRequest))
