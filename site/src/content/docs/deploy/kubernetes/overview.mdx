@@ -62,7 +62,7 @@ The wizard writes two files. `goiabada-k8s.yaml` holds no secret, so you can com
 - **Probes, a stop pause and a grace period** on every container. See [Probes and shutdown](/deploy/kubernetes/probes-and-shutdown/).
 - **Two PodDisruptionBudgets,** one per Deployment.
 - **Two ClusterIP Services,** `goiabada-authserver` on 9090 and `goiabada-adminconsole` on 9091.
-- **Two ingress-only NetworkPolicies,** if you ask for them, admitting all pods in your routing layer's namespace to both servers and any pod labelled `app: goiabada-adminconsole` in the deployment namespace to the auth server when enforced by your network plugin. Off by default, which adds no ingress restrictions. See [Who can reach Goiabada](/deploy/kubernetes/security/#who-can-reach-goiabada).
+- **Two ingress-only NetworkPolicies,** if you ask for them. By default the wizard adds no ingress restrictions. The policies take effect only if your network plugin enforces them. See [Who can reach Goiabada](/deploy/kubernetes/security/#who-can-reach-goiabada).
 - **A Gateway and three HTTPRoutes,** by default: one route per host name, and one redirecting HTTP to HTTPS. Other [routing modes](/deploy/kubernetes/routing/#the-routing-modes) write the two routes alone, an Ingress per host, or nothing.
 - **A PodMonitor,** if you ask for one, or scrape annotations. See [Scrape on Kubernetes](/deploy/monitoring/#scrape-on-kubernetes).
 - **The standard labels** on every object, and any labels and annotations you add. See [Labels and annotations](#labels-and-annotations).
