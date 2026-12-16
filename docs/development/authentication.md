@@ -41,8 +41,9 @@ tokens.
 - Redemption against account revocation (#1220): `IssueAuthorizationCodeGrant` keeps the
   `MarkCodeAsUsed` claim committed separately, then opens `RunInTransaction`, reads the user with
   `GetUserByIDForUpdate`, and holds that row lock through inserting the first refresh token (and
-  any session-bound `user_sessions` read on the same transaction). On each attempt it checks
-  `!currentUser.Enabled` first (`ErrAuthorizationCodeUserDisabled`) and then a missing account or
+  any session-bound `user_sessions` read on the same transaction). On each attempt it treats a
+  missing account as stale (`ErrAuthorizationCodeStale`), and for a present account checks
+  `!currentUser.Enabled` (`ErrAuthorizationCodeUserDisabled`) before
   `currentUser.AuthStateGeneration != code.AuthStateGeneration` (`ErrAuthorizationCodeStale`),
   covering offline and session-bound grants alike — including a session kept across a self-service
   password change. `respondAuthorizationCode` maps both sentinels to `400 invalid_grant`

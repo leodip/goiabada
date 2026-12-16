@@ -47,19 +47,18 @@ func newAuthCodeFixture(t *testing.T, db data.Database, offline bool) *authCodeF
 	client := createTestClientOn(t, db)
 	user := createEnrollableUserOn(t, db)
 
-	var session *record.UserSession
-	sessionID := ""
+	// IssueAuthCode always requires and records the originating browser session, even when
+	// offline_access is granted; only the resulting offline refresh token omits SessionIdentifier.
+	session := createTestUserSessionOn(t, db, user.ID)
+	session.AuthStateGeneration = user.AuthStateGeneration
+	require.NoError(t, db.UpdateUserSession(ctx, nil, session))
+
 	scope := "openid"
 	if offline {
 		scope = "openid offline_access"
-	} else {
-		session = createTestUserSessionOn(t, db, user.ID)
-		session.AuthStateGeneration = user.AuthStateGeneration
-		require.NoError(t, db.UpdateUserSession(ctx, nil, session))
-		sessionID = session.SessionIdentifier
 	}
 
-	code := createCodeForFixture(t, db, client.ID, user.ID, scope, sessionID, user.AuthStateGeneration)
+	code := createCodeForFixture(t, db, client.ID, user.ID, scope, session.SessionIdentifier, user.AuthStateGeneration)
 	return &authCodeFixture{
 		client:  client,
 		user:    user,
@@ -185,13 +184,18 @@ func TestAuthorizationCodeGrant_RevocationBeforeRedemption(t *testing.T) {
 		// Success control: a fresh code authorized under the new generation succeeds.
 		current := reloadUser(t, f.user.ID)
 		require.Equal(t, before+1, current.AuthStateGeneration)
-		freshCode := createCodeForFixture(t, database, f.client.ID, f.user.ID, "openid offline_access", "", current.AuthStateGeneration)
+		freshSession := createTestUserSessionOn(t, database, f.user.ID)
+		freshSession.AuthStateGeneration = current.AuthStateGeneration
+		require.NoError(t, database.UpdateUserSession(ctx, nil, freshSession))
+		freshCode := createCodeForFixture(t, database, f.client.ID, f.user.ID, "openid offline_access", freshSession.SessionIdentifier, current.AuthStateGeneration)
 		freshResp, err := refreshIssuerOn(database).IssueAuthorizationCodeGrant(ctx, rotationSettings(), readValidatedCode(t, database, freshCode), "")
 		require.NoError(t, err)
 		require.NotNil(t, freshResp)
 		freshTokens, err := database.GetRefreshTokensByCodeID(ctx, nil, freshCode.ID)
 		require.NoError(t, err)
 		require.Len(t, freshTokens, 1)
+		assert.Equal(t, issuance.TokenTypeOffline.String(), freshTokens[0].RefreshTokenType)
+		assert.Empty(t, freshTokens[0].SessionIdentifier)
 		assert.Equal(t, current.AuthStateGeneration, freshTokens[0].AuthStateGeneration)
 	})
 
@@ -299,6 +303,8 @@ func TestAuthorizationCodeGrant_RedemptionBeforeRevocation(t *testing.T) {
 		tokens, err := database.GetRefreshTokensByCodeID(ctx, nil, f.code.ID)
 		require.NoError(t, err)
 		require.Len(t, tokens, 1)
+		assert.Equal(t, issuance.TokenTypeOffline.String(), tokens[0].RefreshTokenType)
+		assert.Empty(t, tokens[0].SessionIdentifier)
 		assert.True(t, tokens[0].Revoked, "unconditional revocation sweeps the committed grant")
 	})
 
@@ -373,6 +379,8 @@ func TestAuthorizationCodeGrant_RevocationArrivingWhileRedemptionHoldsTheRow(t *
 			require.NoError(t, err)
 			require.Len(t, tokens, 1)
 			if tc.expectRevoke {
+				assert.Equal(t, issuance.TokenTypeOffline.String(), tokens[0].RefreshTokenType)
+				assert.Empty(t, tokens[0].SessionIdentifier)
 				assert.True(t, tokens[0].Revoked, "revocation swept the newly committed grant")
 			} else {
 				assert.False(t, tokens[0].Revoked, "self-service password change kept the preserved session's grant")
@@ -384,9 +392,9 @@ func TestAuthorizationCodeGrant_RevocationArrivingWhileRedemptionHoldsTheRow(t *
 }
 
 // Account revocation holds the user row after its write when redemption arrives on another
-// connection: redemption claims the code outside the transaction, then waits on GetUserByIDForUpdate;
-// revocation commits, and redemption sees the revoked state and refuses with no refresh token
-// written while leaving the code spent (#1220).
+// connection: redemption claims the code outside the transaction and waits behind the account
+// update; once revocation commits, redemption checks the committed state before insertion and
+// refuses with no refresh token written while leaving the code spent (#1220).
 func TestAuthorizationCodeGrant_RedemptionArrivingWhileRevocationHoldsTheRow(t *testing.T) {
 	skipWhereTransactionsCannotOverlap(t)
 

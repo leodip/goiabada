@@ -137,13 +137,12 @@ func (t *TokenIssuer) mintAuthorizationCodeTokens(ctx context.Context, settings 
 	// user's row lock (#1220), matching the password grant (#1206) and account revocation's
 	// users-first lock order:
 	//
-	//  - Account revocation advances auth_state_generation (and disables or deletes the user)
-	//    under the user's row lock before sweeping grants.
-	//  - If account revocation committed first, this read sees the missing account, disabled
-	//    flag or advanced generation and refuses without writing a refresh token. Disabled is
-	//    checked before the generation so a concurrent disable preserves its user_disabled
-	//    audit reason, while an account disabled and enabled again is still refused on its
-	//    advanced generation without writing user_disabled.
+	//  - Account revocation advances auth_state_generation (and disables the user when
+	//    disabling) under the user's row lock before sweeping grants.
+	//  - If the account row is gone, this read refuses as stale without writing a refresh token.
+	//    For a present account, disabled is checked before auth_state_generation so a concurrent
+	//    disable preserves its user_disabled audit reason, while an account disabled and enabled
+	//    again is still refused on its advanced generation without writing user_disabled.
 	//  - If issuance commits first, the revocation's sweep sees the newly inserted refresh
 	//    token and applies the account change to it.
 	//
