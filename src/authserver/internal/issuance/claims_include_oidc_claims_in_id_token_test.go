@@ -522,6 +522,7 @@ func TestMintAuthorizationCodeTokens_IncludeOpenIDConnectClaimsInIDToken_FullFlo
 	mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, code).Return(nil)
 	code.User = *user
 	mockDB.On("UserHasProfilePicture", mock.Anything, mock.Anything, user.ID).Return(false, nil)
+	expectCodeGrantUserRow(mockDB, code)
 	mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(&record.UserSession{
 		ID:           1,
 		UserID:       1,
@@ -626,6 +627,7 @@ func TestMintAuthorizationCodeTokens_IncludeOpenIDConnectClaimsInIDToken_ClientO
 	mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, code).Return(nil)
 	code.User = *user
 	mockDB.On("UserHasProfilePicture", mock.Anything, mock.Anything, user.ID).Return(false, nil)
+	expectCodeGrantUserRow(mockDB, code)
 	mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(&record.UserSession{
 		ID:           1,
 		UserID:       2,

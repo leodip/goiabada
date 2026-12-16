@@ -846,6 +846,7 @@ func TestAMR_IsArrayType_InGeneratedTokens(t *testing.T) {
 		mockDB.On("CodeLoadClient", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 		mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 		mockDB.On("GetCurrentSigningKey", mock.Anything, mock.Anything).Return(keyPair, nil).Once()
+		expectCodeGrantUserRow(mockDB, code)
 		mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(&record.UserSession{
 			Started: time.Now().UTC().Add(-10 * time.Minute),
 		}, nil).Once()
@@ -887,6 +888,7 @@ func TestAMR_IsArrayType_InGeneratedTokens(t *testing.T) {
 		mockDB.On("CodeLoadClient", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 		mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 		mockDB.On("GetCurrentSigningKey", mock.Anything, mock.Anything).Return(keyPair, nil).Once()
+		expectCodeGrantUserRow(mockDB, code)
 		mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(&record.UserSession{
 			Started: time.Now().UTC().Add(-10 * time.Minute),
 		}, nil).Once()
@@ -1024,10 +1026,11 @@ func TestAMR_OmittedWhenNoAuthMethodRecorded(t *testing.T) {
 		PublicKeyPEM:  publicKeyBytes,
 	}
 
-	expectAuthCodeCalls := func() {
+	expectAuthCodeCalls := func(code *record.Code) {
 		mockDB.On("CodeLoadClient", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 		mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 		mockDB.On("GetCurrentSigningKey", mock.Anything, mock.Anything).Return(keyPair, nil).Once()
+		expectCodeGrantUserRow(mockDB, code)
 		mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(&record.UserSession{
 			Started: time.Now().UTC().Add(-10 * time.Minute),
 		}, nil).Once()
@@ -1042,8 +1045,6 @@ func TestAMR_OmittedWhenNoAuthMethodRecorded(t *testing.T) {
 	// column is a plain string with no constraint, and handler_authorize copies it into the auth
 	// context, which stamps it onto the code.
 	t.Run("AuthCode flow - no method recorded, amr absent from both tokens", func(t *testing.T) {
-		expectAuthCodeCalls()
-
 		code := &record.Code{
 			ID:                10,
 			ClientID:          1,
@@ -1057,6 +1058,7 @@ func TestAMR_OmittedWhenNoAuthMethodRecorded(t *testing.T) {
 			Client:            *client,
 			User:              *user,
 		}
+		expectAuthCodeCalls(code)
 
 		response, err := tokenIssuer.mintAuthorizationCodeTokens(ctx, settings, code, "")
 		require.NoError(t, err)
@@ -1073,8 +1075,6 @@ func TestAMR_OmittedWhenNoAuthMethodRecorded(t *testing.T) {
 	// Keep this: without it the guard could be written as an unconditional delete, or as
 	// `if false`, and every absence case above would still be green.
 	t.Run("AuthCode flow - method recorded, amr still present", func(t *testing.T) {
-		expectAuthCodeCalls()
-
 		code := &record.Code{
 			ID:                11,
 			ClientID:          1,
@@ -1088,6 +1088,7 @@ func TestAMR_OmittedWhenNoAuthMethodRecorded(t *testing.T) {
 			Client:            *client,
 			User:              *user,
 		}
+		expectAuthCodeCalls(code)
 
 		response, err := tokenIssuer.mintAuthorizationCodeTokens(ctx, settings, code, "")
 		require.NoError(t, err)
@@ -1898,6 +1899,7 @@ func issueCharacterizationTokens(t *testing.T, scope string, baseURL string, adm
 		mockDB.On("UserHasProfilePicture", mock.Anything, mock.Anything, user.ID).
 			Return(hasProfilePicture, nil)
 	}
+	expectCodeGrantUserRow(mockDB, code)
 	mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).
 		Return(&record.UserSession{
 			ID:           1,
@@ -2200,6 +2202,7 @@ func issueForScopeIsTheGrant(t *testing.T, flow string, grant string, storedRefr
 	case "auth code exchange":
 		mockDB.On("CodeLoadClient", mock.Anything, mock.Anything, code).Return(nil)
 		mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, code).Return(nil)
+		expectCodeGrantUserRow(mockDB, code)
 		captureRefresh()
 		response, err := tokenIssuer.mintAuthorizationCodeTokens(ctx, settings, code, "")
 		require.NoError(t, err)

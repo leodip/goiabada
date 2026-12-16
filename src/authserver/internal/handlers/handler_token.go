@@ -120,7 +120,7 @@ func HandleTokenPost(
 
 		switch grant := grant.(type) {
 		case *protocolvalidation.AuthorizationCodeGrant:
-			responder.respondAuthorizationCode(w, r, settings, grant, dpopThumbprint)
+			responder.respondAuthorizationCode(w, r, settings, input.ClientID, grant, dpopThumbprint)
 		case *protocolvalidation.ClientCredentialsGrant:
 			responder.respondClientCredentials(w, r, settings, grant, dpopThumbprint)
 		case *protocolvalidation.RefreshTokenGrant:
