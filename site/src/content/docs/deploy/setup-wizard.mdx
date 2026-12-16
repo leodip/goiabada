@@ -216,13 +216,23 @@ Production Compose and Kubernetes save `internal-transport` with the answers. Wi
 
 ### Switch to verified HTTPS
 
-Prepare [Compose certificates](/deploy/docker-compose/#the-hop-to-the-auth-server) or [Kubernetes Secrets](/deploy/kubernetes/internal-tls/) first. Back up your files, then regenerate in a staging directory with copies of your answers and overrides.
+<Steps>
 
-```bash
-./goiabada-setup-linux-amd64 --answers=goiabada-setup.yaml --keep-secrets --internal-transport=https
-```
+1. Prepare [Compose certificates](/deploy/docker-compose/#the-hop-to-the-auth-server) or [Kubernetes Secrets](/deploy/kubernetes/internal-tls/). Back up your configuration and secrets together for rollback.
 
-Review the merged Compose configuration or rendered kustomization. Remove conflicting listener, route, policy and mount overrides. The generated configuration turns off HTTP, so coordinate the proxy and server changes in a maintenance window. For a staged cutover, add HTTPS alongside the restricted old listeners first, move the console, proxy and probes, then apply the HTTPS-only files. Verify both hostnames, sign in, and open **Clients**. Keep the previous configuration and secrets together for rollback.
+2. Copy your answers and overrides to a staging directory. Regenerate the files there.
+
+   ```bash
+   ./goiabada-setup-linux-amd64 --answers=goiabada-setup.yaml --keep-secrets --internal-transport=https
+   ```
+
+3. Review the merged Compose configuration or rendered kustomization. Remove conflicting listener, route, policy and mount overrides.
+
+4. The generated files disable HTTP. Apply the proxy and server changes together in a maintenance window. For a staged cutover, add HTTPS alongside the restricted HTTP listeners first. Move the console, proxy and probes to HTTPS, then apply the HTTPS-only files.
+
+5. Verify both hostnames, sign in and open **Clients**.
+
+</Steps>
 
 ## Flags
 

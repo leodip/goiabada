@@ -146,10 +146,9 @@ When a user's credentials change, their sessions and refresh tokens stop being u
 
 That covers every grant, offline refresh tokens whose session has already expired and tokens from the [password grant](/legacy-flows/ropc/) included, and an authorization code that was issued but not redeemed yet can't be exchanged any more. Each of these five changes also deletes every remembered browser stored for the user right away—including when a user changes their own password and keeps their current session. According to your [audit log](/concepts/audit-log/) settings, each change records a `revoked_user_auth_state` event (with the `reason` above and the sessions and refresh tokens it ended), plus a `remembered_browser_forgotten` event with the same `reason` when at least one remembered browser was removed.
 
-If your app is already exchanging an authorization code when one of these five changes happens, the result depends on which finishes first — even if the token request started earlier or the reply arrives later:
+If one of these changes takes effect before Goiabada issues the grant, the [token endpoint](/reference/endpoints/token/#authorization-code-grant) refuses the code with `invalid_grant`. Start a new authorization request. This applies even to offline grants and earlier codes from a session the user keeps after changing their password.
 
-- **The account change finishes first.** The token endpoint answers `400 Bad Request` with `invalid_grant`, "Code is invalid." Your app gets no tokens, no grant is created, and it has to start a new authorization. That covers both session-bound and offline grants, including an earlier code from the session a user keeps when they change their own password.
-- **The auth server finishes issuing the grant first.** Your app can receive the tokens, and the existing rules for issued tokens apply: see [Access tokens already issued](#access-tokens-already-issued).
+If Goiabada issues the grant first, the tokens can still arrive after the change. See [Access tokens already issued](#access-tokens-already-issued).
 
 ### Telling the apps that knew the user
 

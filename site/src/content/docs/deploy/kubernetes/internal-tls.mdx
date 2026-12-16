@@ -3,36 +3,40 @@ title: Internal TLS
 description: Supply certificates for the auth server and admin console, verify both backend connections and rotate trust.
 ---
 
-import { Aside } from '@astrojs/starlight/components';
+import { Aside, CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
 
 This page helps you prepare the internal certificates for a Kubernetes deployment. Public certificates on a Gateway or Ingress cover a separate connection. For strict operator-managed mutual TLS instead, follow the [production checklist](/deploy/production-checklist/#the-hop-from-the-admin-console-to-the-auth-server).
 
 ## Supply the certificates
 
-Create the namespace first, or apply the wizard's `goiabada-secrets.yaml` if it creates the namespace. For a different namespace, change the `-n` arguments and the namespace between the dots in each `.goiabada.svc` name. Keep the Service and Secret names unchanged.
+<Steps>
 
-Use your private certificate authority (CA) to issue two server certificates. Include both DNS names in each certificate's subject alternative names. The console calls the auth server by its short Service name. The Gateway verifies the name ending in `.svc`, independent of your cluster's DNS suffix.
+1. Create the namespace first, or apply the wizard's `goiabada-secrets.yaml` if it creates the namespace. For a different namespace, change the `-n` arguments and the namespace between the dots in each `.goiabada.svc` name. Keep the Service and Secret names unchanged.
 
-| TLS Secret | DNS names |
-|---|---|
-| `goiabada-authserver-internal` | `goiabada-authserver`, `goiabada-authserver.goiabada.svc` |
-| `goiabada-adminconsole-internal` | `goiabada-adminconsole`, `goiabada-adminconsole.goiabada.svc` |
+2. Use your private certificate authority (CA) to issue two server certificates. Include both DNS names in each certificate's subject alternative names. The console calls the auth server by its short Service name. The Gateway verifies the name ending in `.svc`, independent of your cluster's DNS suffix.
 
-With an internal [cert-manager issuer](https://cert-manager.io/docs/usage/certificate/), create a Certificate for each row. Set `spec.secretName` to the Secret name and `spec.dnsNames` to both names. Wait for both Certificates to be ready. Otherwise, create the Secrets from the PEM chains and keys yourself.
+   | TLS Secret | DNS names |
+   |---|---|
+   | `goiabada-authserver-internal` | `goiabada-authserver`, `goiabada-authserver.goiabada.svc` |
+   | `goiabada-adminconsole-internal` | `goiabada-adminconsole`, `goiabada-adminconsole.goiabada.svc` |
 
-```bash
-kubectl create secret tls goiabada-authserver-internal -n goiabada \
-  --cert=authserver/tls.crt --key=authserver/tls.key
-kubectl create secret tls goiabada-adminconsole-internal -n goiabada \
-  --cert=adminconsole/tls.crt --key=adminconsole/tls.key
-```
+3. With an internal [cert-manager issuer](https://cert-manager.io/docs/usage/certificate/), create a Certificate for each row. Set `spec.secretName` to the Secret name and `spec.dnsNames` to both names. Wait for both Certificates to be ready. Otherwise, create the Secrets from the PEM chains and keys yourself.
 
-In either case, put the CA's public certificate bundle in `ca.crt` and share it with the admin console and Gateway.
+   ```bash
+   kubectl create secret tls goiabada-authserver-internal -n goiabada \
+     --cert=authserver/tls.crt --key=authserver/tls.key
+   kubectl create secret tls goiabada-adminconsole-internal -n goiabada \
+     --cert=adminconsole/tls.crt --key=adminconsole/tls.key
+   ```
 
-```bash
-kubectl create configmap goiabada-internal-ca -n goiabada \
-  --from-file=ca.crt --dry-run=client -o yaml | kubectl apply -f -
-```
+4. In either case, put the CA's public certificate bundle in `ca.crt` and share it with the admin console and Gateway.
+
+   ```bash
+   kubectl create configmap goiabada-internal-ca -n goiabada \
+     --from-file=ca.crt --dry-run=client -o yaml | kubectl apply -f -
+   ```
+
+</Steps>
 
 <Aside type="danger">
 **Never** commit private keys or put the CA signing key in the ConfigMap. Give each server only its own TLS Secret.
@@ -63,3 +67,10 @@ kubectl rollout status -n goiabada deployment/goiabada-adminconsole
 ```
 
 When changing CAs, put both public authorities in `ca.crt`, repeat the ConfigMap command and restart the console. Confirm your router trusts both before replacing either server certificate. After the rollout, check the connections again, remove the old CA, update the ConfigMap and reload trust in both the console and router.
+
+## Next steps
+
+<CardGrid>
+  <LinkCard title="Gateway and certificates" description="Set up Envoy Gateway and public certificates." href="/deploy/kubernetes/gateway-and-certificates/#set-it-up" />
+  <LinkCard title="Routing" description="Use your own Gateway, Ingress controller or routing layer." href="/deploy/kubernetes/routing/#set-it-up" />
+</CardGrid>

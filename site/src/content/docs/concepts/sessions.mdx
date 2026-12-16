@@ -57,7 +57,9 @@ A session's lifetimes, how many sessions one user can hold, and whether users st
 | **Sessions for users who choose to stay signed in on this browser — Maximum lifetime** | 30 days (2,592,000 seconds) |
 | **Maximum sessions per user** | 20 (0 means no limit) |
 
-Sessions marked **Kept signed in** use the **Sessions for users who choose to stay signed in on this browser** limits. All other sessions use the **Regular sessions** limits. See [Closing the browser](#closing-the-browser) for when each applies, and [Duration units](/concepts/tokens/#duration-units) for how the admin console enters and reopens these durations. Deployments that need shorter limits can lower these values; for comparison, [NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b.html) suggests up to 30 days overall at AAL1 and up to 24 hours overall and 1 hour idle at AAL2 (Goiabada makes no assurance-level claim).
+Sessions marked **Kept signed in** use the limits for users who choose to stay signed in. All others use the **Regular sessions** limits. See [Closing the browser](#closing-the-browser) and [Duration units](/concepts/tokens/#duration-units).
+
+If you follow [NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b/aal/), check both sets of limits. At authentication assurance level 1 (AAL1), NIST recommends at most 30 days overall. At AAL2, it recommends at most 24 hours overall and 1 hour idle. Goiabada makes no assurance-level claim.
 
 A session can be used only while all of these hold:
 
