@@ -10,6 +10,15 @@ import { expect, test } from "../../lib/fixtures";
 import { basicAuth, expectTokenError, postToken, tokenEndpoint } from "../../lib/rfc6749";
 import { passwordGrantClient } from "../../lib/test-clients";
 
+// Check both the console's internal URL and the nginx upstream. Older releases use HTTP.
+const invalidOrigins = [
+  "https://goiabada-authserver:9443",
+  "https://127.0.0.1:9443",
+  "http://goiabada-authserver:9090",
+  "http://127.0.0.1:9090",
+  new URL(env.adminUrl).origin,
+];
+
 const userinfoUrl = `${env.authUrl}/userinfo`;
 
 test("htu names the public URL at the token endpoint: a proof naming the internal URL, or another host, is invalid_dpop_proof (RFC 9449 section 4.3)", async ({
@@ -27,13 +36,8 @@ test("htu names the public URL at the token endpoint: a proof naming the interna
   const key = dpopKey();
   const nonce = nonceOf(await postToken(request, body, { headers: { ...basic, DPoP: dpopProof(key) } }));
 
-  for (const htu of [
-    // The setup wizard's internal URL, which the admin console reaches the auth server at.
-    "http://goiabada-authserver:9090/auth/token",
-    // The address nginx proxies to.
-    "http://127.0.0.1:9090/auth/token",
-    `${new URL(env.adminUrl).origin}/auth/token`,
-  ]) {
+  for (const origin of invalidOrigins) {
+    const htu = `${origin}/auth/token`;
     await test.step(htu, async () => {
       const refused = await postToken(request, body, { headers: { ...basic, DPoP: dpopProof(key, { htu, nonce }) } });
       expectTokenError(refused, "invalid_dpop_proof");
@@ -64,11 +68,8 @@ test("htu names the public URL at a resource: a proof naming the internal URL is
   expectBoundTokenResponse(issued, key);
   const token = String(issued.body.access_token);
 
-  for (const htu of [
-    "http://goiabada-authserver:9090/userinfo",
-    "http://127.0.0.1:9090/userinfo",
-    `${new URL(env.adminUrl).origin}/userinfo`,
-  ]) {
+  for (const origin of invalidOrigins) {
+    const htu = `${origin}/userinfo`;
     await test.step(htu, async () => {
       const response = await request.get(userinfoUrl, {
         headers: { Authorization: `DPoP ${token}`, DPoP: dpopProof(key, { htm: "GET", htu, accessToken: token }) },

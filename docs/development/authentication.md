@@ -1533,8 +1533,8 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
   do nothing regardless of `X-Forwarded-Proto`, `Forwarded`, `r.TLS` or `r.URL.Scheme` (#1169
   decision 2).
 - **Protected backend and dedicated hostname**: because TLS termination may sit at a reverse proxy,
-  the plain-HTTP hop between the proxy and the auth server must remain on a protected private
-  network that untrusted callers cannot reach directly. Deploy the auth server on a dedicated
+  protect the upstream connection and restrict direct access to trusted callers (see
+  [Standards](#standards)). Deploy the auth server on a dedicated
   trusted hostname: the `__Host-` prefix binds the cookie to one host with `Path=/`, `Secure` and
   no `Domain`, preventing sibling subdomains from planting or reading it, but HTTP cookies do not
   isolate ports or separate applications sharing the same hostname (RFC 6265 section 8.5).
@@ -2151,6 +2151,16 @@ registration (RFC 7591), authorization server metadata (RFC 8414), JWT (RFC 7519
 7515), JWA (RFC 7518), JWK (RFC 7517) and JWK thumbprints (RFC 7638), JWT access tokens (RFC 9068),
 DPoP (RFC 9449), the OAuth 2.0 Security Best Current Practice (RFC 9700), and OpenID Connect Core
 1.0, Discovery 1.0 and Back-Channel Logout 1.0.
+
+New production Compose and Kubernetes configurations use verified HTTPS for the console's direct
+token and API requests (RFC 6749 sections 3.2, 10.3, 10.4 and 10.9). The console needs this route
+before it can listen. The bearer request allowance in RFC 6750 section 5.3 does not relax the token
+endpoint rule. The routing layer must verify both backends, sanitize security-sensitive headers
+and protect every upstream link against observation, injection and replay (RFC 9700 section 4.13).
+The wizard writes Gateway API policies where applicable. Operators configure other proxies, manage
+certificates and enforce any explicit strict mTLS alternative. NetworkPolicies remain opt-in.
+Regenerating pre-#1217 answers retains HTTP endpoints so existing overlays keep working. Plain HTTP
+without additional protection falls short of these requirements.
 
 Every JWT the auth server or the admin console reads, its own tokens, the console's ID tokens and
 DPoP proofs, first passes `oauth.CheckJWTStructure` in core, before its signature is checked (#709):

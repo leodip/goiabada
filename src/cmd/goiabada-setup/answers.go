@@ -220,6 +220,9 @@ func generateAnswers(config *Config, paths outputPaths) string {
 		text("auth-url", config.AuthServerURL)
 		text("admin-url", config.AdminConsoleURL)
 	}
+	if d.usesInternalTransport() {
+		text("internal-transport", config.InternalTransport)
+	}
 	if d.asksNamespace {
 		text("namespace", config.K8sNamespace)
 		boolean("create-namespace", !config.NamespaceExists)

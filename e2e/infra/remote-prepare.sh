@@ -43,9 +43,9 @@ docker compose -p "$project" down -v --remove-orphans --timeout 30 >/dev/null 2>
 docker volume ls -q --filter "label=com.docker.compose.project=$project" | xargs -r docker volume rm >/dev/null
 rm -rf "$E2E_REMOTE_DIR"
 
-# The generated Compose files publish the servers on 127.0.0.1:9090 and 9091, and testapp.sh the test
+# The generated Compose files publish the servers on loopback (9090 and 9091 on older releases), and testapp.sh the test
 # app on 9092 and 9093.
-for port in 9090 9091 9092 9093; do
+for port in 9090 9091 9092 9093 9443 9444; do
   if ss -ltnH "sport = :$port" | grep -q .; then
     fail "port $port is taken by something outside $project: $(ss -ltnpH "sport = :$port")"
   fi
@@ -122,6 +122,38 @@ if ! "./$wizard" --no-color --type production --db "$E2E_DB" \
 fi
 rm -f "$stage/admin-password"
 
+# Use the wizard's default. Older releases still publish HTTP, so select the
+# endpoints once for nginx, the readiness checks and the later system tests.
+if grep -q 'GOIABADA_AUTHSERVER_INTERNALBASEURL=https://goiabada-authserver:9443' docker-compose.yml; then
+  log "issuing internal certificates for this test deployment"
+  mkdir internal-tls
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 30 \
+    -subj /CN=Goiabada-E2E -keyout "$stage/ca.key" -out internal-tls/ca.crt
+  for server in authserver adminconsole; do
+    dir="internal-tls/$server"
+    mkdir "$dir"
+    openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+      -subj "/CN=goiabada-$server" -addext "subjectAltName=DNS:goiabada-$server" \
+      -keyout "$dir/tls.key" -out "$stage/$server.csr"
+    openssl x509 -req -in "$stage/$server.csr" -CA internal-tls/ca.crt -CAkey "$stage/ca.key" \
+      -CAcreateserial -days 30 -copy_extensions copy -out "$dir/tls.crt"
+    chown -R 10001:10001 "$dir"
+  done
+  chmod 644 internal-tls/ca.crt
+  auth=https://goiabada-authserver:9443
+  admin=https://goiabada-adminconsole:9444
+  cat >internal.curl <<'CURL'
+cacert = "internal-tls/ca.crt"
+resolve = "goiabada-authserver:9443:127.0.0.1"
+resolve = "goiabada-adminconsole:9444:127.0.0.1"
+CURL
+else
+  auth=http://127.0.0.1:9090
+  admin=http://127.0.0.1:9091
+  : >internal.curl
+fi
+printf '%s\n' "$auth" >auth-url
+
 # The image line names the registry, and a release's wizard pins the digest beside the tag (#686
 # section 5); the wizards before it wrote leodip/goiabada:<tag> alone.
 for server in authserver adminconsole; do
@@ -175,7 +207,7 @@ docker compose up -d >up.log 2>&1 || { cat up.log >&2; fail "docker compose up -
 
 wait_for() { # name url
   for _ in $(seq 1 60); do
-    if curl -fsS -o /dev/null --max-time 5 "$2" 2>/dev/null; then
+    if curl -K internal.curl -fsS -o /dev/null --max-time 5 "$2" 2>/dev/null; then
       log "$1 answers on $2"
       return 0
     fi
@@ -185,8 +217,8 @@ wait_for() { # name url
   docker compose logs --no-color --tail 50 >&2
   fail "$1 did not answer on $2 within 5 minutes"
 }
-wait_for "the auth server" http://127.0.0.1:9090/health
-wait_for "the admin console" http://127.0.0.1:9091/
+wait_for "the auth server" "$auth/health"
+wait_for "the admin console" "$admin/health"
 wait_for "Mailpit" "http://127.0.0.1:$E2E_MAILPIT_PORT/api/v1/info"
 
 docker compose ps --format '{{.Service}}: {{.Image}} ({{.Status}})' | sed "s/^/    [${E2E_SERVER_TAG:-server}]   /"
@@ -201,6 +233,13 @@ conf=/etc/nginx/conf.d/goiabada-e2e.conf
 rendered="$(sed -e "s/__AUTH_HOST__/$E2E_AUTH_HOST/g" -e "s/__ADMIN_HOST__/$E2E_ADMIN_HOST/g" \
   -e "s/__WEBTEST1_HOST__/$E2E_WEBTEST1_HOST/g" -e "s/__WEBTEST2_HOST__/$E2E_WEBTEST2_HOST/g" \
   -e "s/__CERT_NAME__/$E2E_CERT_NAME/g" "$stage/nginx.conf.template")"
+
+if [[ "$auth" == https:* ]]; then
+  install -m 644 internal-tls/ca.crt /etc/nginx/goiabada-e2e-ca.crt
+else
+  rendered="$(sed -e '/proxy_ssl_/d' -e 's|https://127.0.0.1:9443|http://127.0.0.1:9090|' \
+    -e 's|https://127.0.0.1:9444|http://127.0.0.1:9091|' <<<"$rendered")"
+fi
 
 reload_nginx() {
   nginx -t -q 2>/dev/null || { nginx -t; fail "nginx refused $conf"; }

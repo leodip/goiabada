@@ -32,7 +32,7 @@ ssh_vps "set -e
 if [[ "$all" == true ]]; then
   step "Removing nginx configuration and certificate $E2E_CERT_NAME"
   ssh_vps "set -e
-    rm -f /etc/nginx/conf.d/goiabada-e2e.conf
+    rm -f /etc/nginx/conf.d/goiabada-e2e.conf /etc/nginx/goiabada-e2e-ca.crt
     nginx -t -q && systemctl reload nginx
     rm -rf /var/www/goiabada-e2e
     if [ -d /etc/letsencrypt/live/$E2E_CERT_NAME ]; then certbot delete --non-interactive --cert-name $E2E_CERT_NAME; fi"

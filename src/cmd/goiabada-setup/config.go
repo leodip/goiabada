@@ -8,13 +8,14 @@ import (
 
 // Config holds all configuration values
 type Config struct {
-	Deployment *deployment
-	Engine     *engine
-	DBPort     string
-	DBHost     string
-	DBName     string
-	DBUsername string
-	DBPassword string
+	Deployment        *deployment
+	InternalTransport string
+	Engine            *engine
+	DBPort            string
+	DBHost            string
+	DBName            string
+	DBUsername        string
+	DBPassword        string
 	// DBTLSMode is GOIABADA_DB_TLS_MODE, one of the five modes, for an engine with a server: asked
 	// by Kubernetes and native binaries, prefer on Compose, whose database is on its own network.
 	// DBTLSCAFile is the absolute path of the CA file the operator named, for verify-ca and

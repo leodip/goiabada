@@ -22,6 +22,9 @@ func printSummary(out *console, config *Config) {
 	out.printf("%s%s================== Configuration Summary ==================%s\n", out.bold, out.cyan, out.reset)
 	out.println()
 	out.printf("  Deployment:       %s\n", config.Deployment.displayName)
+	if config.InternalTransport != "" {
+		out.printf("  Internal transport: %s\n", config.InternalTransport)
+	}
 	out.printf("  Database:         %s\n", config.Engine.name)
 	out.printf("  Auth Server URL:  %s\n", config.AuthServerURL)
 	out.printf("  Admin Console:    %s\n", config.AdminConsoleURL)
@@ -129,6 +132,28 @@ func printSummary(out *console, config *Config) {
 }
 
 func printCompletionMessage(out *console, config *Config, paths outputPaths) {
+	if config.InternalTransport == transportHTTPS {
+		if config.Deployment.kind == deploymentKubernetes {
+			if config.KeepSecrets {
+				out.println("Before applying the manifest, check TLS Secrets goiabada-authserver-internal and goiabada-adminconsole-internal")
+				out.println("and ConfigMap goiabada-internal-ca (ca.crt) in the deployment namespace.")
+			}
+			out.println("https://goiabada.dev/deploy/kubernetes/internal-tls/")
+			if config.routesThroughGateway() {
+				out.println("Check BackendTLSPolicy support and acceptance for both Services before routing traffic.")
+			}
+			if config.KeepSecrets && config.Routing == routingIngress {
+				out.warning(ingressVerification)
+			}
+		} else {
+			out.println("Before starting Compose, supply internal-tls/{authserver,adminconsole}/tls.crt and tls.key, and internal-tls/ca.crt.")
+			out.println("https://goiabada.dev/deploy/docker-compose/#the-hop-to-the-auth-server")
+		}
+		out.println("Configure the proxy to verify the auth server on 9443 and the admin console on 9444. Restart after certificate renewal.")
+	}
+	if config.Deployment.kind == deploymentKubernetes && config.TLS == tlsExternal {
+		out.warning("Protect the connection from your external TLS terminator to the routing layer with authenticated encryption.")
+	}
 	if config.KeepSecrets {
 		printRegeneratedMessage(out, config, paths)
 		return
@@ -206,7 +231,7 @@ func printRegeneratedMessage(out *console, config *Config, paths outputPaths) {
 	step++
 	out.printf("  %d. Apply the manifest alone: the Secrets need no applying again.\n", step)
 	out.printf("       %skubectl apply -f %s%s\n", out.cyan, shellQuote(description), out.reset)
-	out.println("     With a kustomization over it, such as the Internal TLS guide's, apply that instead:")
+	out.println("     With a kustomization over it, apply that instead:")
 	out.printf("       %skubectl apply -k .%s\n", out.cyan, out.reset)
 	out.println()
 	out.printf("  %d. Wait for both servers to roll out:\n", step+1)
@@ -489,8 +514,8 @@ func printRoutingPrerequisites(out *console, config *Config) {
 		out.println("  1. Route both hosts over HTTPS to the Services, and redirect plain HTTP to HTTPS:")
 		authHost, adminHost := hostOf(config.AuthServerURL), hostOf(config.AdminConsoleURL)
 		width := max(len(authHost), len(adminHost))
-		out.printf("     %s%-*s -> goiabada-authserver, port 9090%s\n", out.cyan, width, authHost, out.reset)
-		out.printf("     %s%-*s -> goiabada-adminconsole, port 9091%s\n", out.cyan, width, adminHost, out.reset)
+		out.printf("     %s%-*s -> goiabada-authserver, port %d%s\n", out.cyan, width, authHost, config.authBackend().port, out.reset)
+		out.printf("     %s%-*s -> goiabada-adminconsole, port %d%s\n", out.cyan, width, adminHost, config.adminBackend().port, out.reset)
 		out.println("     The ConfigMaps' comments say what the servers trust of the X-Forwarded-For header.")
 	}
 	switch {
@@ -612,7 +637,9 @@ func printCreateSecret(out *console, config *Config, indent, component, create s
 // So does the image pull secret, until which the pods wait in ImagePullBackOff (#686 section 5).
 func printDeployStep(out *console, config *Config, paths outputPaths, number int) {
 	out.printf("  %d. Deploy Goiabada, the Secrets first, so no pod starts with an older copy of them:\n", number)
-	out.printf("     %s%s%s\n", out.cyan, kubernetesApplyCommand(paths), out.reset)
+	for _, step := range kubernetesApplySteps(config, paths) {
+		out.printf("     %s%s%s\n", out.cyan, step, out.reset)
+	}
 	out.println()
 	if config.asksTLS() && config.TLS == tlsSecrets && !config.NamespaceExists {
 		out.printf("     Then create the TLS Secrets %s and %s,\n", config.TLSSecretAuth, config.TLSSecretAdmin)

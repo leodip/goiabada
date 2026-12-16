@@ -13,15 +13,16 @@ import (
 
 // CLI flags for non-interactive mode
 type CLIFlags struct {
-	Version         bool
-	Output          string
-	DeploymentType  string
-	DBType          string
-	AuthServerURL   string
-	AdminConsoleURL string
-	Namespace       string
-	AdminEmail      string
-	AdminPassword   string
+	Version           bool
+	Output            string
+	DeploymentType    string
+	InternalTransport string
+	DBType            string
+	AuthServerURL     string
+	AdminConsoleURL   string
+	Namespace         string
+	AdminEmail        string
+	AdminPassword     string
 	// AdminPasswordFile and DBPasswordFile name a file holding the password, - for standard input,
 	// so automation can give one with nothing secret on the command line.
 	AdminPasswordFile string
@@ -235,6 +236,13 @@ func newFlagSet(flags *CLIFlags, stderr io.Writer) *flag.FlagSet {
 	fs.StringVar(&flags.Output, "output", "", "Output file path (default: current directory)")
 	fs.StringVar(&flags.Output, "o", "", "Output file path (shorthand)")
 	fs.StringVar(&flags.DeploymentType, "type", "", "Deployment type: "+orList(deploymentNames()))
+	fs.Func("internal-transport", "Production Compose and Kubernetes internal transport", func(value string) error {
+		if value == "" {
+			return errs.New("specify https, mtls or legacy-http")
+		}
+		flags.InternalTransport = value
+		return nil
+	})
 	fs.StringVar(&flags.DBType, "db", "", "Database type: "+orList(engineNames()))
 	fs.StringVar(&flags.AuthServerURL, "auth-url", "", "Auth server URL (e.g., https://auth.example.com)")
 	fs.StringVar(&flags.AdminConsoleURL, "admin-url", "", "Admin console URL (e.g., https://admin.example.com)")
@@ -308,6 +316,9 @@ func newFlagSet(flags *CLIFlags, stderr io.Writer) *flag.FlagSet {
 		p("                         generate no secret: regenerates a deployment's configuration from\n")
 		p("                         its answers. For kubernetes, local and production\n\n")
 		p("Deployment Options:\n")
+		p("  --internal-transport MODE  Production Compose and Kubernetes: https (default),\n")
+		p("                         mtls for strict operator-managed mutual TLS, or legacy-http\n")
+		p("                         when regenerating an existing deployment.\n")
 		p("  --type TYPE            Deployment type: %s\n", orList(deploymentNames()))
 		p("  --db TYPE              Database: %s\n", orList(engineNames()))
 		p("  --namespace NAME       Kubernetes namespace (default: goiabada)\n\n")

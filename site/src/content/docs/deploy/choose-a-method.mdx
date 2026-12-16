@@ -7,7 +7,7 @@ import { Aside, CardGrid, LinkCard } from '@astrojs/starlight/components';
 
 This page helps you pick how to run Goiabada in production.
 
-Most people want **Cloudflare Tunnel**: no open port, no certificate to renew and no Nginx. Already run Nginx, or don't use Cloudflare? Pick by what you have:
+Most people want **Cloudflare Tunnel**: no open port, no public certificate to renew and no Nginx. Already run Nginx, or don't use Cloudflare? Pick by what you have:
 
 | Method | TLS | Exposed to the internet | Setup wizard | Database | Suits |
 |---|---|---|---|---|---|
@@ -28,12 +28,12 @@ The first three run the [Docker Compose](/deploy/docker-compose/) files the setu
 
 ## What changes between methods
 
-Every method runs the same two servers. The auth server answers sign-ins, tokens and the API on port 9090, and the admin console answers administrators on port 9091. Each serves plain HTTP by default, and something in front of it serves HTTPS: Cloudflare, Nginx, a Kubernetes Gateway or Ingress, or the server itself with a certificate of its own.
+Production Compose and Kubernetes require internal certificates for both servers by default. See [Docker Compose](/deploy/docker-compose/#the-hop-to-the-auth-server) or [Kubernetes](/deploy/kubernetes/internal-tls/) before starting them.
 
 Two things change from method to method, and each has a page:
 
 - **How Goiabada learns the client's IP address** through whatever is in front of it, which decides what the rate limiter counts: [Client IP and proxy trust](/deploy/client-ip-and-proxy-trust/).
-- **How the admin console reaches the auth server.** It calls the auth server's API at `GOIABADA_AUTHSERVER_INTERNALBASEURL`, and that hop carries its client secret and administrators' tokens. The generated Compose files and Kubernetes manifests point it at the auth server's container or Service over plain HTTP, inside the deployment's own network; native binaries go through the public URL. [Docker Compose](/deploy/docker-compose/#the-hop-to-the-auth-server), [Kubernetes](/deploy/kubernetes/security/#encrypt-the-hop-to-the-auth-server) and the [production checklist](/deploy/production-checklist/#the-hop-from-the-admin-console-to-the-auth-server) say when that's enough and how to encrypt it.
+- **How the admin console reaches the auth server.** It calls the auth server's API at `GOIABADA_AUTHSERVER_INTERNALBASEURL`, and that hop carries its client secret and administrators' tokens. Production Compose and Kubernetes use verified HTTPS directly to the auth server. See the [production checklist](/deploy/production-checklist/#the-hop-from-the-admin-console-to-the-auth-server) for strict mutual TLS.
 
 <Aside type="caution">
 The wizard's **Local testing** choice serves plain HTTP on `localhost`, for the [Quickstart](/get-started/quickstart/). **Never** use it for a deployment other people reach.
@@ -43,6 +43,6 @@ The wizard's **Local testing** choice serves plain HTTP on `localhost`, for the 
 
 <CardGrid>
   <LinkCard title="Setup wizard" description="Generate the files for the method you picked." href="/deploy/setup-wizard/" />
-  <LinkCard title="Cloudflare Tunnel" description="The simplest way in: no open port, no certificate." href="/deploy/cloudflare-tunnel/" />
+  <LinkCard title="Cloudflare Tunnel" description="The simplest way in: no open port, no public certificate." href="/deploy/cloudflare-tunnel/" />
   <LinkCard title="Production checklist" description="What to check before going live." href="/deploy/production-checklist/" />
 </CardGrid>

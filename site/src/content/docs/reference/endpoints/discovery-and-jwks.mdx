@@ -83,11 +83,11 @@ Clients build two discovery addresses from an issuer with a path, after dropping
 - `/.well-known/oauth-authorization-server/<path>` (RFC 8414 section 3.1).
 - `/<path>/.well-known/openid-configuration` (OpenID Connect Discovery 1.0 section 4.1).
 
-The auth server serves discovery at the two root addresses above, not under the issuer's path. In your reverse proxy, forward both derived addresses to those root addresses. With [Nginx](/deploy/reverse-proxy/), add these two `location` blocks inside the auth server's `server` block:
+The auth server serves discovery at the two root addresses above, not under the issuer's path. In your reverse proxy, forward both derived addresses to those root addresses. With [Nginx](/deploy/reverse-proxy/), add these two `location` blocks inside the auth server's `server` block so both inherit its backend certificate checks.
 
 ```nginx
 location = /.well-known/oauth-authorization-server/tenant {
-    proxy_pass http://127.0.0.1:9090/.well-known/oauth-authorization-server;
+    proxy_pass https://127.0.0.1:9443/.well-known/oauth-authorization-server;
     proxy_set_header Host $host;
     proxy_set_header X-Real-IP $remote_addr;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -95,7 +95,7 @@ location = /.well-known/oauth-authorization-server/tenant {
 }
 
 location = /tenant/.well-known/openid-configuration {
-    proxy_pass http://127.0.0.1:9090/.well-known/openid-configuration;
+    proxy_pass https://127.0.0.1:9443/.well-known/openid-configuration;
     proxy_set_header Host $host;
     proxy_set_header X-Real-IP $remote_addr;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -103,7 +103,7 @@ location = /tenant/.well-known/openid-configuration {
 }
 ```
 
-Replace `/tenant` with your issuer's path (without any trailing `/`), and `http://127.0.0.1:9090` with the address Nginx reaches the auth server at. Both derived addresses then answer the discovery document with `issuer` set to `https://auth.example.com/tenant`, while each endpoint URL in the document stays at the root of the host.
+Replace `/tenant` with your issuer's path (without any trailing `/`), and `https://127.0.0.1:9443` with the address Nginx reaches the auth server at. Both derived addresses then answer the discovery document with `issuer` set to `https://auth.example.com/tenant`, while each endpoint URL in the document stays at the root of the host.
 
 ## The discovery document
 

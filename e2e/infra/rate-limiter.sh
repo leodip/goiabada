@@ -37,10 +37,10 @@ else
   docker compose up -d --no-deps "$service" >ratelimiter.log 2>&1 || { cat ratelimiter.log >&2; exit 1; }
 fi
 for _ in $(seq 1 120); do
-  curl -fsS -o /dev/null --max-time 2 http://127.0.0.1:9090/health 2>/dev/null && break
+  curl -fsS -o /dev/null --max-time 2 -K internal.curl "$(cat auth-url)/health" 2>/dev/null && break
   sleep 0.5
 done
-curl -fsS -o /dev/null --max-time 2 http://127.0.0.1:9090/health 2>/dev/null || {
+curl -fsS -o /dev/null --max-time 2 -K internal.curl "$(cat auth-url)/health" 2>/dev/null || {
   docker compose logs --no-color --tail 30 "$service" >&2
   echo "the auth server did not answer within a minute" >&2
   exit 1

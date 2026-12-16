@@ -48,10 +48,10 @@ The manifest the setup wizard generates sets every probe, the stop pause and the
 
 ## Health endpoints
 
-Both servers answer a health endpoint, and every probe in the manifest points at it:
+The default probes use HTTPS on the pod IP. [Kubernetes skips certificate verification](https://kubernetes.io/docs/concepts/workloads/pods/probes/#http-probes). To check trust separately, call the Services with the internal CA bundle.
 
-- Auth server: `http://goiabada-authserver:9090/health`
-- Admin console: `http://goiabada-adminconsole:9091/health`
+- Auth server: `https://goiabada-authserver:9443/health`
+- Admin console: `https://goiabada-adminconsole:9444/health`
 
 `/health` answers `200` with the body `healthy` whenever the process is up and listening. That's all it tells you. It doesn't read the database, the settings or the session, and the admin console's doesn't call the auth server, so it keeps answering `200` while the database or the auth server is down. Watch the servers' error records, your database's monitoring and the [metrics](/deploy/monitoring/) for those.
 

@@ -505,19 +505,15 @@ func outputFrom(t *testing.T, output, marker string) string {
 	return output[at:]
 }
 
-// The completion message prints one kubectl apply naming both files, the Secrets first. kubectl
-// applies its files in the order given, and a container reads a Secret once, when it starts: applied
-// after the manifest, the Secrets reached a namespace that already held older ones only after its
-// new pods had started with those, which seeded the database (#542). Both files write the same
-// Namespace, so the command also works on an empty cluster. Checked by walking its files in that
-// order: every namespaced object after the Namespace that holds it, every Secret before every
-// Deployment, and the two Namespaces alike (#396 decision 14).
-func TestWizard_PrintsOneApplyThatWorksOnAnEmptyCluster(t *testing.T) {
-	for _, tc := range []struct{ output, secrets, want string }{
-		{"", "goiabada-secrets.yaml", "kubectl apply -f goiabada-secrets.yaml -f goiabada-k8s.yaml"},
-		{"identity.yaml", "identity-secrets.yaml", "kubectl apply -f identity-secrets.yaml -f identity.yaml"},
+// Walk the two commands in deployment order. The Secrets file creates the namespace
+// needed by the internal certificates, and Secrets must precede the pods that read
+// them on startup (#542). Both files must declare the same Namespace (#396).
+func TestWizard_PrintsApplyStepsThatWorkOnAnEmptyCluster(t *testing.T) {
+	for _, tc := range []struct{ output, secrets, manifest string }{
+		{"", "goiabada-secrets.yaml", "goiabada-k8s.yaml"},
+		{"identity.yaml", "identity-secrets.yaml", "identity.yaml"},
 	} {
-		t.Run(tc.want, func(t *testing.T) {
+		t.Run(tc.manifest, func(t *testing.T) {
 			dir := t.TempDir()
 			output := dir
 			if tc.output != "" {
@@ -527,22 +523,26 @@ func TestWizard_PrintsOneApplyThatWorksOnAnEmptyCluster(t *testing.T) {
 			if err := w.setup(); err != nil {
 				t.Fatalf("setup: %v\n%s", err, out)
 			}
-			command := completionLine(t, out.String(), "kubectl apply -f "+tc.secrets)
-			if command != tc.want {
-				t.Fatalf("the message applies with %q, want %q", command, tc.want)
+			message := out.String()
+			first, last := "kubectl apply -f "+tc.secrets, "kubectl apply -f "+tc.manifest
+			for _, command := range []string{first, last} {
+				if got := completionLine(t, message, command); got != command {
+					t.Fatalf("got %q, want %q", got, command)
+				}
+			}
+			for _, resource := range []string{"goiabada-authserver-internal", "goiabada-adminconsole-internal", "goiabada-internal-ca"} {
+				pos := strings.Index(message, resource)
+				if pos <= strings.Index(message, first) || pos >= strings.Index(message, last) {
+					t.Fatalf("%s must be supplied between the two apply commands", resource)
+				}
 			}
 
 			created := map[string]bool{}
 			var namespaces []map[string]any
 			secrets, deploymentSeen := 0, false
 			objects := 0
-			fields := strings.Fields(command)
-			for i := 0; i < len(fields); i++ {
-				if fields[i] != "-f" {
-					continue
-				}
-				i++
-				content, err := os.ReadFile(filepath.Join(dir, fields[i]))
+			for _, file := range []string{tc.secrets, tc.manifest} {
+				content, err := os.ReadFile(filepath.Join(dir, file))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -555,7 +555,7 @@ func TestWizard_PrintsOneApplyThatWorksOnAnEmptyCluster(t *testing.T) {
 						continue
 					}
 					if namespace := at[string](t, doc, "metadata", "namespace"); !created[namespace] {
-						t.Errorf("%s %s in %s is applied before its namespace %s is created", kind, name, fields[i], namespace)
+						t.Errorf("%s %s in %s is applied before its namespace %s is created", kind, name, file, namespace)
 					}
 					switch kind {
 					case "Secret":

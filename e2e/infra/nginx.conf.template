@@ -21,7 +21,11 @@ server {
     }
 
     location / {
-        proxy_pass http://127.0.0.1:9090;
+        proxy_pass https://127.0.0.1:9443;
+        proxy_ssl_name goiabada-authserver;
+        proxy_ssl_server_name on;
+        proxy_ssl_trusted_certificate /etc/nginx/goiabada-e2e-ca.crt;
+        proxy_ssl_verify on;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -48,7 +52,11 @@ server {
     }
 
     location / {
-        proxy_pass http://127.0.0.1:9091;
+        proxy_pass https://127.0.0.1:9444;
+        proxy_ssl_name goiabada-adminconsole;
+        proxy_ssl_server_name on;
+        proxy_ssl_trusted_certificate /etc/nginx/goiabada-e2e-ca.crt;
+        proxy_ssl_verify on;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;

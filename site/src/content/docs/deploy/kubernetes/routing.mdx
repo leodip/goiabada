@@ -15,13 +15,21 @@ This page helps you deploy Goiabada behind the routing your cluster already has,
 
 2. **Run the [setup wizard](/deploy/setup-wizard/),** choose **Kubernetes cluster**, and at **Routing** choose the mode that matches your cluster, from [The routing modes](#the-routing-modes) below. Answer what it asks next: the GatewayClass, the Gateway and its listeners, or the IngressClass, and [where the certificates come from](#where-the-certificates-come-from).
 
-3. **Follow the steps the wizard prints.** They check that what the manifest names exists, deploy both files, the Secrets first, point DNS at the address that serves the two hosts, and check that plain HTTP is redirected:
+3. **For a new deployment, apply the [Secrets](/deploy/kubernetes/secrets/) first.** This also creates the namespace unless you said it already exists. Skip this step for a running deployment so it keeps its keys.
 
    ```bash
-   kubectl apply -f goiabada-secrets.yaml -f goiabada-k8s.yaml
+   kubectl apply -f goiabada-secrets.yaml
    ```
 
-4. **Sign in** at your admin console's URL, as [First sign-in](/get-started/first-sign-in/) describes.
+4. **Prepare [internal TLS](/deploy/kubernetes/internal-tls/)** for both Services in the default HTTPS setup. If you chose Ingress, configure backend verification before applying the Ingresses. If you use a [kustomization](/deploy/kubernetes/gitops/#regenerate-or-patch) for that, apply it in place of the command below.
+
+   ```bash
+   kubectl apply -f goiabada-k8s.yaml
+   ```
+
+   Verify both backends, then follow the wizard's instructions to point DNS at the address that serves the two hosts and check the HTTP redirect.
+
+5. **Sign in** at your admin console's URL, as [First sign-in](/get-started/first-sign-in/) describes.
 
 </Steps>
 
@@ -29,13 +37,13 @@ This page helps you deploy Goiabada behind the routing your cluster already has,
 
 | Mode | `--routing` | The manifest writes | The wizard asks |
 |---|---|---|---|
-| Envoy Gateway | `envoy-gateway` | A Gateway of class `eg`, two HTTPRoutes and a redirect, with Let's Encrypt certificates: the [tested recipe](/deploy/kubernetes/gateway-and-certificates/), and the default | The traffic policy |
+| Envoy Gateway | `envoy-gateway` | A Gateway of class `eg`, two HTTPRoutes and a redirect, with Let's Encrypt certificates: the [Envoy Gateway recipe](/deploy/kubernetes/gateway-and-certificates/), and the default | The traffic policy |
 | A Gateway of your cluster's class | `gateway` | The same Gateway and routes, of the class you name, and the redirect when the Gateway ends TLS | The class, the certificates, the listeners' ports |
-| A Gateway someone else runs | `existing-gateway` | The two HTTPRoutes alone, attached to that Gateway's HTTPS listeners | The Gateway, its namespace, and its listener for each host |
+| A Gateway someone else runs | `existing-gateway` | Two HTTPRoutes attached to that Gateway's HTTPS listeners | The Gateway, its namespace, and its listener for each host |
 | Ingress | `ingress` | One Ingress per host | The IngressClass, the certificates |
-| None | `none` | The Services alone, `goiabada-authserver` on 9090 and `goiabada-adminconsole` on 9091 | Nothing |
+| None | `none` | The Services alone, `goiabada-authserver` on 9443 and `goiabada-adminconsole` on 9444 | Nothing |
 
-Each mode was checked on a K3s cluster by signing in to the admin console through it: a Gateway of Envoy Gateway's class and of Traefik's, a shared Envoy Gateway in another namespace, Traefik's Ingress controller, and a route written by hand in front of the Services alone.
+For any Gateway mode, the default HTTPS configuration adds two [BackendTLSPolicies](/deploy/kubernetes/internal-tls/#verify-the-routing-layer). Check support on your controller before deploying.
 
 ### A Gateway of your cluster's class
 
@@ -107,7 +115,7 @@ A Gateway of your cluster's class and Ingresses ask where their certificates com
 - **TLS ended in front** (`--tls=external`), at a load balancer or a CDN that forwards plain HTTP to the routing layer. The Gateway has its HTTP listener alone, or the Ingresses no TLS, and nothing redirects. The load balancer in front redirects plain HTTP itself.
 
 <Aside type="danger" title="With TLS ended in front">
-Let nothing but the load balancer reach the routing layer: it serves both hosts over plain HTTP. And turn the routing layer's own redirect to HTTPS off: every request reaches it as plain HTTP, so it would send each one back to HTTPS, round and round. Traefik's entry-point redirect did exactly that behind a load balancer ending TLS.
+Protect this link with authenticated encryption and admit only the load balancer or CDN. Keep the routing layer's redirect off to avoid a redirect loop.
 </Aside>
 
 ## Who can reach Goiabada
@@ -139,6 +147,6 @@ Seeing your own address shows Goiabada received the client's address for that re
 
 <CardGrid>
   <LinkCard title="Security" description="Who can reach the pods, and what they may do." href="/deploy/kubernetes/security/" />
-  <LinkCard title="Internal TLS" description="Encrypt the admin console's and the gateway's connections to the auth server." href="/deploy/kubernetes/internal-tls/" />
+  <LinkCard title="Internal TLS" description="Supply internal certificates and verify both backends." href="/deploy/kubernetes/internal-tls/" />
   <LinkCard title="Client IP and proxy trust" description="Make Goiabada see each client's own address." href="/deploy/client-ip-and-proxy-trust/" />
 </CardGrid>

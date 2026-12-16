@@ -12,6 +12,7 @@ type: "kubernetes"
 db: "postgres"
 auth-url: "https://auth.example.com"
 admin-url: "https://admin.example.com"
+internal-transport: "https"
 namespace: "goiabada"
 create-namespace: true
 routing: "gateway"

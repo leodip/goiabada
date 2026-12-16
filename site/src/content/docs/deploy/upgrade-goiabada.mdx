@@ -11,6 +11,8 @@ When the admin console finds a newer stable release, its admin pages show a noti
 
 You don't migrate the database yourself. The auth server brings the schema up to date when it starts, before it listens. The admin console holds no database connection of its own, since it reaches the auth server through its API, so restarting it migrates nothing.
 
+For Compose and Kubernetes, regeneration preserves the saved transport. Follow [Switch to verified HTTPS](/deploy/setup-wizard/#switch-to-verified-https) to change it separately.
+
 ## Update to a new release
 
 <Steps>
@@ -62,7 +64,7 @@ You don't migrate the database yourself. The auth server brings the schema up to
        kubectl rollout status deployment/goiabada-authserver deployment/goiabada-adminconsole -n goiabada
        ```
 
-       With a kustomization over the manifest, such as the [Internal TLS](/deploy/kubernetes/internal-tls/) guide's, apply that instead, with `kubectl apply -k`.
+       With a kustomization over the manifest, apply that instead, with `kubectl apply -k`.
 
        Without an answers file, set both image lines in `goiabada-k8s.yaml` to the new release yourself, the two references its notes list under **Pinned image references** after `docker.io/`, then apply it.
 

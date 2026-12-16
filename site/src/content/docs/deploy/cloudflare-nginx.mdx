@@ -10,7 +10,7 @@ This page helps you put Goiabada behind Cloudflare's proxy on a server that alre
 Cloudflare terminates the browser's HTTPS and connects to Nginx over HTTPS again, with a certificate Nginx holds. Nginx forwards each request to the Docker Compose file the setup wizard writes, which publishes the two servers on `127.0.0.1` alone:
 
 ```
-Browser ── HTTPS ──▶ Cloudflare ── HTTPS ──▶ Nginx on the host ── HTTP ──▶ 127.0.0.1:9090 and :9091
+Browser ── HTTPS ──▶ Cloudflare ── HTTPS ──▶ Nginx on the host ── HTTPS ──▶ 127.0.0.1:9443 and :9444
 ```
 
 You need a domain on Cloudflare, a server with Docker and Nginx, two hostnames under that domain, such as `auth.example.com` and `admin.example.com`, and the [setup wizard](/deploy/setup-wizard/). Both hostnames must share a registrable domain: see [What every method needs](/deploy/choose-a-method/#what-every-method-needs).
@@ -28,12 +28,7 @@ You need a domain on Cloudflare, a server with Docker and Nginx, two hostnames u
 
    If the server has an IPv6 address too, add an `AAAA` record for each with it.
 
-2. **Generate and start Goiabada.** Run the setup wizard, choose **Production with reverse proxy**, enter `https://auth.example.com` and `https://admin.example.com`, then start the files it wrote, as [Docker Compose](/deploy/docker-compose/) describes:
-
-   ```bash
-   docker compose up -d
-   curl http://127.0.0.1:9090/health   # healthy
-   ```
+2. **Set up [Docker Compose](/deploy/docker-compose/#run-the-wizards-files).** Supply the internal certificates, start both servers and verify their HTTPS endpoints before configuring the proxy.
 
 3. **Get the certificates and configure Nginx,** as steps 3 and 4 of [Reverse proxy](/deploy/reverse-proxy/#set-it-up) show. Let's Encrypt reaches the server directly while the records are DNS only.
 
@@ -67,7 +62,7 @@ You need a domain on Cloudflare, a server with Docker and Nginx, two hostnames u
 
    Before you close this session, open a second SSH connection to check that you still get in. ufw comes with Ubuntu; on Debian, `sudo apt-get install ufw` first, or open the same ports in the firewall you use.
 
-   **Never** open 9090 or 9091.
+   **Never** open 9443 or 9444.
 
 7. **Sign in** at `https://admin.example.com`, as [First sign-in](/get-started/first-sign-in/) describes. Then read the auth server's request log, `docker compose logs goiabada-authserver`: the `ip` of your request should be your own address, not Cloudflare's.
 

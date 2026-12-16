@@ -7,11 +7,11 @@ import { Aside, CardGrid, LinkCard, Steps } from '@astrojs/starlight/components'
 
 This page helps you put Goiabada on the internet behind Nginx, with certificates from Let's Encrypt and no Cloudflare.
 
-Nginx answers HTTPS on ports 80 and 443 and forwards each request to the Docker Compose file the setup wizard writes, which publishes the two servers on `127.0.0.1` alone:
+Nginx redirects HTTP on port 80 to HTTPS on port 443. It forwards requests over HTTPS to the two servers that the production Docker Compose file publishes on `127.0.0.1` alone.
 
 ```
-Browser ── HTTPS ──▶ Nginx on the host ── HTTP ──▶ auth.example.com   → 127.0.0.1:9090
-                                                   admin.example.com  → 127.0.0.1:9091
+Browser ── HTTPS ──▶ Nginx on the host ── HTTPS ──▶ auth.example.com   → 127.0.0.1:9443
+                                                   admin.example.com  → 127.0.0.1:9444
 ```
 
 You need a server with Docker and Nginx, two hostnames under one domain, such as `auth.example.com` and `admin.example.com`, and the [setup wizard](/deploy/setup-wizard/). Both hostnames must share a registrable domain: see [What every method needs](/deploy/choose-a-method/#what-every-method-needs).
@@ -31,12 +31,7 @@ You need a server with Docker and Nginx, two hostnames under one domain, such as
 
    `dig +short auth.example.com` shows the address once the record has spread.
 
-2. **Generate and start Goiabada.** Run the setup wizard, choose **Production with reverse proxy**, enter `https://auth.example.com` and `https://admin.example.com`, then start the files it wrote, as [Docker Compose](/deploy/docker-compose/) describes:
-
-   ```bash
-   docker compose up -d
-   curl http://127.0.0.1:9090/health   # healthy
-   ```
+2. **Set up [Docker Compose](/deploy/docker-compose/#run-the-wizards-files).** Supply the internal certificates, start both servers and verify their HTTPS endpoints before configuring the proxy.
 
 3. **Get the certificates.** Install certbot and give Nginx a temporary site that answers Let's Encrypt's challenge for both hostnames:
 
@@ -68,7 +63,7 @@ You need a server with Docker and Nginx, two hostnames under one domain, such as
    sudo certbot certonly --webroot -w /var/www/certbot -d admin.example.com
    ```
 
-4. **Proxy both hostnames to Goiabada.** Replace `/etc/nginx/sites-available/goiabada` with the full site:
+4. **Proxy both hostnames to Goiabada.** Copy the public CA bundle with `sudo install -m 0644 internal-tls/ca.crt /etc/nginx/goiabada-ca.crt`. Set [the name Nginx verifies](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_ssl_name) for each backend. Replace `/etc/nginx/sites-available/goiabada` with the full site below.
 
    ```nginx
    # Auth server
@@ -83,8 +78,14 @@ You need a server with Docker and Nginx, two hostnames under one domain, such as
        ssl_certificate_key /etc/letsencrypt/live/auth.example.com/privkey.pem;
        ssl_protocols TLSv1.2 TLSv1.3;
 
+       proxy_ssl_server_name on;
+       proxy_ssl_name goiabada-authserver;
+       proxy_ssl_trusted_certificate /etc/nginx/goiabada-ca.crt;
+       proxy_ssl_verify on;
+       proxy_ssl_verify_depth 3;
+
        location / {
-           proxy_pass http://127.0.0.1:9090;
+           proxy_pass https://127.0.0.1:9443;
            proxy_set_header Host $host;
            proxy_set_header X-Real-IP $remote_addr;
            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -108,8 +109,14 @@ You need a server with Docker and Nginx, two hostnames under one domain, such as
        ssl_certificate_key /etc/letsencrypt/live/admin.example.com/privkey.pem;
        ssl_protocols TLSv1.2 TLSv1.3;
 
+       proxy_ssl_server_name on;
+       proxy_ssl_name goiabada-adminconsole;
+       proxy_ssl_trusted_certificate /etc/nginx/goiabada-ca.crt;
+       proxy_ssl_verify on;
+       proxy_ssl_verify_depth 3;
+
        location / {
-           proxy_pass http://127.0.0.1:9091;
+           proxy_pass https://127.0.0.1:9444;
            proxy_set_header Host $host;
            proxy_set_header X-Real-IP $remote_addr;
            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -171,7 +178,7 @@ You need a server with Docker and Nginx, two hostnames under one domain, such as
 
    Before you close this session, open a second SSH connection to check that you still get in. ufw comes with Ubuntu; on Debian, `sudo apt-get install ufw` first, or open the same ports in the firewall you use.
 
-   **Never** open 9090 or 9091: a caller that reaches Goiabada around Nginx picks the IP address it's rate limited and audited under.
+   **Never** open 9443 or 9444: a caller that reaches Goiabada around Nginx picks the IP address it's rate limited and audited under.
 
 6. **Check the renewals.** Let's Encrypt certificates last 90 days, and the certbot package renews them on a timer:
 
@@ -186,8 +193,8 @@ You need a server with Docker and Nginx, two hostnames under one domain, such as
 
 ## What this setup gives you
 
-- **Nginx terminates TLS.** Goiabada serves plain HTTP on `127.0.0.1`, which only processes on the host reach. Goiabada marks its cookies `Secure` because its URLs are `https://`, whatever Nginx speaks to it.
-- **HTTPS is enforced at Nginx.** Its port 80 site redirects everything but Let's Encrypt's challenge to HTTPS. The files the wizard writes turn on `TRUST_PROXY_HEADERS`, so each server's HTTP listener serves what Nginx forwards instead of redirecting it back: see [listen addresses](/reference/environment-variables/#listen-addresses).
+- **Nginx verifies each server's certificate** on the HTTPS connection to loopback. Update the trusted CA bundle and reload Nginx when the authority changes.
+- **Nginx redirects HTTP to HTTPS** except for Let's Encrypt's challenge. Both Goiabada servers have their [HTTP listeners](/reference/environment-variables/#listen-addresses) disabled.
 - **Each server sees the client's address,** from the `X-Forwarded-For` entry Nginx appends: see [Client IP and proxy trust](/deploy/client-ip-and-proxy-trust/#reverse-proxy).
 - **The admin console reaches the auth server inside the Compose network,** not through Nginx: see [The hop to the auth server](/deploy/docker-compose/#the-hop-to-the-auth-server).
 - **Goiabada sets its own security headers,** `Strict-Transport-Security` included once its URLs are `https://`, so Nginx adds none. A header Nginx added as well would reach the browser twice.

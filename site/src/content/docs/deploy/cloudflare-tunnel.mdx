@@ -1,16 +1,16 @@
 ---
 title: Cloudflare Tunnel
-description: Run Goiabada with Docker Compose behind a Cloudflare Tunnel, with no open port and no certificate to manage.
+description: Run Goiabada with Docker Compose behind a Cloudflare Tunnel, with no open port and no public certificate to manage.
 ---
 
 import { CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
 
-This page helps you put Goiabada on the internet through a Cloudflare Tunnel: no inbound port, no certificate and no Nginx.
+This page helps you put Goiabada on the internet through a Cloudflare Tunnel: no inbound port, no public certificate and no Nginx.
 
 `cloudflared`, Cloudflare's connector, runs on your server and connects out to Cloudflare. Cloudflare serves HTTPS for both hostnames and sends each request down that connection to the Docker Compose file the setup wizard writes:
 
 ```
-Browser ── HTTPS ──▶ Cloudflare ── tunnel ──▶ cloudflared on the host ── HTTP ──▶ 127.0.0.1:9090 and :9091
+Browser ── HTTPS ──▶ Cloudflare ── tunnel ──▶ cloudflared on the host ── HTTPS ──▶ 127.0.0.1:9443 and :9444
 ```
 
 You need a domain on Cloudflare, a server with Docker, two hostnames under that domain, such as `auth.example.com` and `admin.example.com`, and the [setup wizard](/deploy/setup-wizard/). Both hostnames must share a registrable domain: see [What every method needs](/deploy/choose-a-method/#what-every-method-needs).
@@ -19,24 +19,20 @@ You need a domain on Cloudflare, a server with Docker, two hostnames under that 
 
 <Steps>
 
-1. **Generate and start Goiabada.** Run the setup wizard, choose **Production with reverse proxy**, enter `https://auth.example.com` and `https://admin.example.com`, then start the files it wrote, as [Docker Compose](/deploy/docker-compose/) describes:
-
-   ```bash
-   docker compose up -d
-   curl http://127.0.0.1:9090/health   # healthy
-   curl http://127.0.0.1:9091/health   # healthy
-   ```
+1. **Set up [Docker Compose](/deploy/docker-compose/#run-the-wizards-files).** Supply the internal certificates, start both servers and verify their HTTPS endpoints before configuring the proxy.
 
 2. **Create a tunnel.** In the [Cloudflare Zero Trust dashboard](https://one.dash.cloudflare.com/), go to **Networks** → **Tunnels & Mesh**, choose **Create a tunnel**, pick **Cloudflared**, and name it, such as `goiabada`.
 
 3. **Install `cloudflared` on the server,** with the commands the dashboard shows for your operating system. The tunnel shows as **Healthy** once it has connected; on the server, `sudo systemctl status cloudflared` shows it running. If you run `cloudflared` in Docker instead, add `--network host` to the dashboard's `docker run`, so that `127.0.0.1` in the routes below is the server's and not the container's.
 
-4. **Route both hostnames to Goiabada.** On the tunnel's **Published application routes** tab, add two routes, each of type `HTTP`. Creating the tunnel ends on the form for the first one:
+4. **Route both hostnames to Goiabada.** On the tunnel's **Published application routes** tab, add two routes, each of type `HTTPS`. Creating the tunnel ends on the form for the first one:
 
    | Hostname | URL |
    |---|---|
-   | `auth.example.com` | `127.0.0.1:9090` |
-   | `admin.example.com` | `127.0.0.1:9091` |
+   | `auth.example.com` | `127.0.0.1:9443` |
+   | `admin.example.com` | `127.0.0.1:9444` |
+
+   In each route's [TLS settings](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/origin-parameters/), set **Origin Server Name** to `goiabada-authserver` or `goiabada-adminconsole` respectively. Set **CA Pool** to the absolute path of `internal-tls/ca.crt` on the machine running `cloudflared`. For a container, mount that file read-only and use its container path. Leave **No TLS Verify** off.
 
    Cloudflare creates a proxied `CNAME` record for each. If it says a record with that name already exists, delete the old record under **DNS** → **Records** and add the route again.
 
@@ -48,8 +44,8 @@ You need a domain on Cloudflare, a server with Docker, two hostnames under that 
 
 ## What this setup gives you
 
-- **Nothing on the server is published.** `cloudflared` connects out, so the firewall can refuse every inbound connection, and the server's address never appears in DNS. The Compose file publishes 9090 and 9091 on `127.0.0.1` alone, where only `cloudflared` and other processes on the host reach them.
-- **Cloudflare holds the certificates** for both hostnames, and the tunnel encrypts the hop from Cloudflare to `cloudflared`. Goiabada serves plain HTTP on the host, and marks its cookies `Secure` because its URLs are `https://`.
+- **Nothing on the server is published.** `cloudflared` connects out, so the firewall can refuse every inbound connection, and the server's address never appears in DNS. The Compose file publishes 9443 and 9444 on `127.0.0.1` alone, where only `cloudflared` and other processes on the host reach them.
+- **Cloudflare holds the certificates** for both hostnames, and the tunnel encrypts the hop from Cloudflare to `cloudflared`. Goiabada serves HTTPS on the host, and marks its cookies `Secure` because its URLs are `https://`.
 - **Each server sees the client's address,** which Cloudflare appends to `X-Forwarded-For`: see [Client IP and proxy trust](/deploy/client-ip-and-proxy-trust/#cloudflare-tunnel).
 - **The admin console reaches the auth server inside the Compose network,** not through the tunnel: see [The hop to the auth server](/deploy/docker-compose/#the-hop-to-the-auth-server).
 
