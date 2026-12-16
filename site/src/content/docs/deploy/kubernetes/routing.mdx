@@ -112,7 +112,9 @@ Let nothing but the load balancer reach the routing layer: it serves both hosts 
 
 ## Who can reach Goiabada
 
-NetworkPolicies are off by default, which adds no ingress restrictions. With NetworkPolicies on, the wizard asks the namespace your routing layer's proxies run in, and adds ingress-only policies permitting all pods in that namespace to reach both servers and any pod labelled `app: goiabada-adminconsole` in the deployment namespace to reach the auth server, when enforced by your network plugin. Once enforced, unless another policy admits those proxies, naming the wrong namespace blocks the routing layer's own connections: the route answers `502` or times out. See [Who can reach Goiabada](/deploy/kubernetes/security/#who-can-reach-goiabada) for enforcement, additive policies, node access and what you must restrict separately.
+NetworkPolicies are off by default, so the wizard adds no ingress restrictions. If you turn them on, the wizard asks which namespace your routing layer's proxies run in. The policies restrict ingress only if your network plugin enforces them. See [Who can reach Goiabada](/deploy/kubernetes/security/#who-can-reach-goiabada).
+
+If a route returns `502` or times out after enforcement starts, check the namespace you gave the wizard. The wrong namespace blocks the proxies unless another policy allows them through.
 
 The namespace is where the proxies' pods run, which isn't always the Gateway's or the controller's own:
 
