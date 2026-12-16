@@ -78,8 +78,8 @@ func TestEveryAskingOutput_WritesTheRateLimiterExplicitly(t *testing.T) {
 // Every comment above the switch says what applies whatever it says, the limits per user and the
 // limits per email, wrong passwords among them, and never that off leaves guessing a password
 // unbounded. Under the gateway's Cluster traffic policy it says what turning it on adds there: 10
-// wrong passwords block an email's password sign-ins for 15 minutes for every client through a node
-// (#503).
+// wrong passwords block an email's password sign-ins for 15 minutes for every client sharing that
+// address (#503).
 func TestEveryAskingOutput_TheRateLimiterCommentSaysWhatAppliesEitherWay(t *testing.T) {
 	underCluster := 0
 	for _, testCase := range goldenCases() {
@@ -106,7 +106,7 @@ func TestEveryAskingOutput_TheRateLimiterCommentSaysWhatAppliesEitherWay(t *test
 					t.Errorf("the comment above %s says something goes unlimited with it off: %q", rateLimiterVariable, comment)
 				}
 				cluster := config.servedByEnvoyGateway() && config.GatewayTrafficPolicy == trafficPolicyCluster
-				onAdds := "10 wrong passwords block an email's password sign-ins for 15 minutes for every client through a node"
+				onAdds := "10 wrong passwords block an email's password sign-ins for 15 minutes for every client sharing that address"
 				if got := strings.Contains(comment, onAdds); got != cluster {
 					t.Errorf("under Cluster: %v, but the comment above %s saying %q is %v: %q", cluster, rateLimiterVariable, onAdds, got, comment)
 				}

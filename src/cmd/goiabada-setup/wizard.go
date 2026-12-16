@@ -1000,12 +1000,12 @@ func (w *wizard) askRateLimiter() error {
 			w.out.println("ip= of your own request in the auth server's log once it runs.")
 		} else {
 			w.out.println("Under the Cluster traffic policy Goiabada typically sees a node's address (or a proxying")
-			w.out.println("load balancer's), so the per-address limits count every user the load balancer sends")
-			w.out.println("through one node together (30 password posts a minute and 20 forgot-password requests per")
-			w.out.println("5 minutes per node, for example), which throttles sign-ins on a busy site. That is why it")
-			w.out.println("is off by default here. On, every client through a node counts as one network, so 10")
-			w.out.println("wrong passwords block an email's password sign-ins for 15 minutes for every client")
-			w.out.println("through a node.")
+			w.out.println("load balancer's), so the per-address limits count every user arriving through that node")
+			w.out.println("or load balancer together (30 password posts a minute and 20 forgot-password requests per")
+			w.out.println("5 minutes per address, for example), which throttles sign-ins on a busy site. That is why")
+			w.out.println("it is off by default here. On, every client sharing an address counts as one network, so")
+			w.out.println("10 wrong passwords block an email's password sign-ins for 15 minutes for every client")
+			w.out.println("sharing that address.")
 		}
 	} else if w.config.Deployment.asksRouting {
 		w.out.println("Goiabada sees the address each connection reached your routing layer from, which can be")

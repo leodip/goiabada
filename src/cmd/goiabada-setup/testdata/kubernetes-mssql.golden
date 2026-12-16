@@ -76,8 +76,9 @@ data:
   # https://goiabada.dev/reference/environment-variables/#rate-limits
   # Under the gateway's Cluster traffic policy the servers typically see a node's address
   # (or a proxying load balancer's), so the per-IP limits count every client arriving through
-  # one node together. With it on, 10 wrong passwords block an email's password sign-ins for
-  # 15 minutes for every client through a node, since they all count as one network.
+  # that node or load balancer together. With it on, 10 wrong passwords block an email's
+  # password sign-ins for 15 minutes for every client sharing that address, since they all
+  # count as one network.
   # With it on, the auth server logs a warning at every start that it trusts one proxy hop
   # with no list; behind Envoy alone, that is expected.
   GOIABADA_AUTHSERVER_RATELIMITER_ENABLED: "false"
@@ -211,7 +212,7 @@ spec:
       annotations:
         # The checksum of the ConfigMaps the pod reads, which it reads only when it starts: a
         # manifest whose ConfigMaps changed changes it, so applying the manifest rolls the pods.
-        goiabada.dev/config-checksum: "fbc72dcf0f84d7f5d14a1c6b6906596d4219dca016cc377b6896fb223e4b3747"
+        goiabada.dev/config-checksum: "43709893299b755a8a1d27202620dbaadb6949db37e3f1c012dcfc0f0cbd1125"
     spec:
       # The server's own account, not the namespace's default, which a cluster policy may refuse.
       serviceAccountName: goiabada-authserver
