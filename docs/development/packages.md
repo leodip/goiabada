@@ -373,7 +373,7 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   the response after the operation returns. Every ceremony route has one: `/auth/authorize`
   (`Authorization` on the GET, which creates the ceremony and routes it with `decideAuthorizeRoute`,
   after `ResolveParked` swaps in a parked request; `AuthorizationParking` on the POST),
-  `/auth/level1` (`SelectLevel1Method`), `/auth/level1completed` (`Level1Completion`),
+  `/auth/level1` (`Level1Selection`), `/auth/level1completed` (`Level1Completion`),
   `/auth/level2` (`Level2Selection`), `/auth/pwd` (`PasswordPrompt` on the GET and beside a refusal,
   `PasswordSubmission` on the POST), `/auth/otp` (`OTPPrompt` on the GET, `OTPSubmission` on the
   POST), `/auth/recovery-codes` (`RecoveryCodesPrompt` on the GET, `RecoveryCodesContinuation` on
@@ -556,6 +556,19 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   stores it under a one-time handle (only its digest is kept), `Consume` takes it once for its
   endpoint. The POST touches nothing of the browser's own session, because a cross-site POST
   arrives without the Lax cookie (#246, #437, #948)
+- `internal/signinmethods/` - The ordered sign-in method registry and fixed defaults (#1109):
+  separates protocol properties (`Protocol`: stable ID, factor kinds, standalone multi-factor and
+  phishing-resistance flags, ordered AMR values) from ceremony flow wiring (`Flow`: allowed levels,
+  enrollment requirement, holding predicate, deployment/account needs, fallback linkage and step
+  routing). Registers `pwd` (level 1, knowledge, password hash present), `otp` (level 2,
+  possession, OTP enabled even during lockout) and `recovery_code` (possession fallback inheriting
+  `otp`'s enrollment and placement, never independently selectable) with fixed defaults (`pwd` at
+  level 1, `otp` at level 2). Drives level 1 and level 2 method selection (`SelectLevel1`,
+  `SelectLevel2`), holding checks (`IsHeld`, `HoldsAnyAtLevel`), whitespace-delimited level-2 proof
+  recognition (`ClaimsLevel2Method`), standalone multi-factor level-2 completion
+  (`MethodCompletesLevel2`, `ProofCompletesLevel2`) and literal-space mandatory issuance checks
+  (`LevelClaimsUnnamedFactor`). Imports only the standard library, `core/errs`, `internal/oidc` and
+  `internal/record`
 - `internal/rememberbrowser/` - The side-effect-free remembered-browser sign-in policy (#1168
   decisions 6–8, #1172 decision 11, #1173 decision 1): `TrustedInputs` and `SignInPolicy` supply
   the single source of trusted transport, method-acceptance and forced-step-up inputs (failing

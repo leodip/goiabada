@@ -6,6 +6,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/protocolvalidation"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/authserver/internal/urlmatch"
 	"github.com/leodip/goiabada/core/loopback"
 )
@@ -122,6 +123,8 @@ type issuanceFacts struct {
 	// space-separated amr list, as its context holds them.
 	acrLevel    record.ACRLevel
 	authMethods string
+	// registry decides whether acrLevel claims an unnamed level-2 factor; nil uses signinmethods.Default().
+	registry *signinmethods.Registry
 
 	registrationLoaded     bool
 	registeredRedirectURIs []string
@@ -188,7 +191,7 @@ type issuanceFacts struct {
 //     ceremony's, the comparison the token endpoint makes at redemption (#197, #106). A ceremony
 //     whose methods name a one-time code needs the authenticator it came from to still be the user's
 //     (#542 decision 1). And the ceremony's level claims no second factor its methods do not name
-//     (ceremony.LevelClaimsUnnamedFactor): such a level was never earned, whatever wrote it, and the
+//     (signinmethods.Registry.LevelClaimsUnnamedFactor): such a level was never earned, whatever wrote it, and the
 //     sign-in that starts over owes every factor its level needs (#199 decisions 6 and 7). A moved
 //     generation, a removed authenticator or an unearned level is an unusable session.
 //  6. The user holds at least one of the scopes to be issued other than offline_access, filtered
@@ -279,7 +282,11 @@ func decideIssuance(f issuanceFacts) (issuanceAnswer, issuanceFact) {
 	if !f.otpClaim.StandsFor(f.user) {
 		return issuanceAnswer{outcome: issuanceRefuseUnusableSession, sessionShape: sessionAuthenticatorRemoved}, issuanceFactNone
 	}
-	if ceremony.LevelClaimsUnnamedFactor(f.acrLevel, f.authMethods) {
+	registry := f.registry
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+	if registry.LevelClaimsUnnamedFactor(f.acrLevel, f.authMethods) {
 		return issuanceAnswer{outcome: issuanceRefuseUnusableSession, sessionShape: sessionLevelUnearned}, issuanceFactNone
 	}
 
@@ -336,7 +343,7 @@ const (
 	// here would carry the removed authenticator past that lowering (#542 decision 1).
 	sessionAuthenticatorRemoved
 	// sessionLevelUnearned is a ceremony whose level claims a second factor its methods do not name
-	// (ceremony.LevelClaimsUnnamedFactor). No release since 1.7.0 is known to write one; a code
+	// (signinmethods.Registry.LevelClaimsUnnamedFactor). No release since 1.7.0 is known to write one; a code
 	// issued here would carry the false level into a grant, and every refresh would copy it (#199).
 	sessionLevelUnearned
 	// sessionInvalid is a session that failed ownership, timeout, or generation checks during the

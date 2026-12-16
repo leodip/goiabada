@@ -15,6 +15,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -118,6 +119,82 @@ func TestHandleAuthLevel1Get(t *testing.T) {
 		assert.Equal(t, http.StatusFound, rr.Code)
 		assert.Equal(t, testBaseURL+"/auth/pwd?ceremony="+testCeremonyID, rr.Header().Get("Location"))
 
+		pageRenderer.AssertExpectations(t)
+		ceremonyStore.AssertExpectations(t)
+	})
+
+	t.Run("Custom registry drives chosen state and path", func(t *testing.T) {
+		reg, regErr := signinmethods.NewRegistry(signinmethods.Method{
+			Protocol: signinmethods.Protocol{
+				ID:          "passkey",
+				FactorKinds: signinmethods.FactorPossession | signinmethods.FactorInherence,
+				AMRValues:   []string{"hwk"},
+			},
+			Flow: signinmethods.Flow{
+				AllowedLevels: signinmethods.Level1,
+				Step:          signinmethods.Step{State: "level1_passkey", Path: "/auth/passkey"},
+			},
+		})
+		require.NoError(t, regErr)
+
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		handler := buildAuthLevel1Get(authLevel1GetDeps{
+			pageRenderer:  pageRenderer,
+			ceremonyStore: ceremonyStore,
+			auditLogger:   auditLogger,
+			registry:      reg,
+		})
+
+		req, err := http.NewRequest("GET", "/auth/level1?ceremony="+testCeremonyID, nil)
+		require.NoError(t, err)
+		req = withSessionSettings(req)
+		rr := httptest.NewRecorder()
+
+		authContext := ceremony.NewAuthContext(ceremony.Request{CeremonyID: testCeremonyID})
+		authContext.AuthState = ceremony.AuthStateRequiresLevel1
+		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
+		ceremonyStore.On("SaveAuthContext", rr, req, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
+			return ac.AuthState == ceremony.AuthState("level1_passkey")
+		})).Return(nil)
+
+		handler.ServeHTTP(rr, req)
+
+		assert.Equal(t, http.StatusFound, rr.Code)
+		assert.Equal(t, testBaseURL+"/auth/passkey?ceremony="+testCeremonyID, rr.Header().Get("Location"))
+		pageRenderer.AssertExpectations(t)
+		ceremonyStore.AssertExpectations(t)
+	})
+
+	t.Run("Empty level 1 registry answers 500 and saves nothing", func(t *testing.T) {
+		reg, regErr := signinmethods.NewRegistryWithDefaults(signinmethods.LevelPolicy{})
+		require.NoError(t, regErr)
+
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		handler := buildAuthLevel1Get(authLevel1GetDeps{
+			pageRenderer:  pageRenderer,
+			ceremonyStore: ceremonyStore,
+			auditLogger:   auditLogger,
+			registry:      reg,
+		})
+
+		req, err := http.NewRequest("GET", "/auth/level1?ceremony="+testCeremonyID, nil)
+		require.NoError(t, err)
+		req = withSessionSettings(req)
+		rr := httptest.NewRecorder()
+
+		authContext := ceremony.NewAuthContext(ceremony.Request{CeremonyID: testCeremonyID})
+		authContext.AuthState = ceremony.AuthStateRequiresLevel1
+		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
+		pageRenderer.On("InternalServerError", rr, req, mock.Anything).Return()
+
+		handler.ServeHTTP(rr, req)
+
+		ceremonyStore.AssertNotCalled(t, "SaveAuthContext", mock.Anything, mock.Anything, mock.Anything)
+		assert.Empty(t, rr.Header().Get("Location"))
 		pageRenderer.AssertExpectations(t)
 		ceremonyStore.AssertExpectations(t)
 	})
@@ -425,6 +502,69 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 		pageRenderer.AssertExpectations(t)
 		ceremonyStore.AssertExpectations(t)
 		userSessionManager.AssertExpectations(t)
+		database.AssertExpectations(t)
+	})
+
+	t.Run("Standalone multi-factor first method completes level 2 mandatory without step-up", func(t *testing.T) {
+		reg, regErr := signinmethods.NewRegistry(signinmethods.Method{
+			Protocol: signinmethods.Protocol{
+				ID:                    "passkey",
+				FactorKinds:           signinmethods.FactorPossession | signinmethods.FactorInherence,
+				StandaloneMultiFactor: true,
+				AMRValues:             []string{"hwk", "user"},
+			},
+			Flow: signinmethods.Flow{
+				AllowedLevels: signinmethods.Level1,
+				Step:          signinmethods.Step{State: "level1_passkey", Path: "/auth/passkey"},
+			},
+		})
+		require.NoError(t, regErr)
+
+		pageRenderer := handlersmocks.NewPageRenderer(t)
+		ceremonyStore := handlersmocks.NewCeremonyStore(t)
+		userSessionManager := handlersmocks.NewUserSessionManager(t)
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		handler := buildAuthLevel1CompletedGet(authLevel1CompletedGetDeps{
+			pageRenderer:       pageRenderer,
+			ceremonyStore:      ceremonyStore,
+			userSessionManager: userSessionManager,
+			database:           database,
+			auditLogger:        auditLogger,
+			registry:           reg,
+		})
+
+		req, _ := http.NewRequest("GET", "/auth/level1/completed?ceremony="+testCeremonyID, nil)
+		req = withSessionSettings(req)
+		rr := httptest.NewRecorder()
+
+		authContext := ceremony.NewAuthContext(ceremony.Request{
+			CeremonyID: testCeremonyID,
+			ClientID:   "test-client",
+		})
+		authContext.AuthState = ceremony.AuthStateLevel1PasswordCompleted
+		authContext.Level1AuthCompleted = true
+		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.AuthMethods = "passkey"
+		authContext.UserID = 1
+		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
+
+		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1, Enabled: true}, nil)
+		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(&record.Client{
+			ID:               1,
+			ClientIdentifier: "test-client",
+			DefaultACRLevel:  record.ACRLevel2Mandatory,
+		}, nil)
+		ceremonyStore.On("SaveAuthContext", rr, req, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
+			return ac.AuthState == ceremony.AuthStateAuthenticationCompleted
+		})).Return(nil)
+
+		handler.ServeHTTP(rr, req)
+
+		assert.Equal(t, http.StatusFound, rr.Code)
+		assert.Equal(t, testBaseURL+"/auth/completed?ceremony="+testCeremonyID, rr.Header().Get("Location"))
+		pageRenderer.AssertExpectations(t)
+		ceremonyStore.AssertExpectations(t)
 		database.AssertExpectations(t)
 	})
 

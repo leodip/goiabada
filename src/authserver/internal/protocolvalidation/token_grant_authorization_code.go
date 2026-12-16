@@ -235,8 +235,8 @@ func (val *TokenValidator) validateAuthorizationCodeGrant(ctx context.Context, c
 	// acr claiming a second factor B never presented, beside B's own amr. Every refresh copies
 	// the code's acr, so the claim lasted as long as the grant. Migration 000097 lowered every
 	// stored sign-in whose level claims a second factor its methods do not name, these among
-	// them, and /auth/issue refuses to issue such a level (ceremony.LevelClaimsUnnamedFactor,
-	// #199), so the level is not left to this comparison.
+	// them, and /auth/issue refuses to issue such a level (signinmethods.Registry.LevelClaimsUnnamedFactor,
+	// #199, #1109), so the level is not left to this comparison.
 	//
 	// Three conditions, and the last two are what stop this refusing anything legitimate:
 	// the code names a session at all, that row still exists, and it belongs to someone

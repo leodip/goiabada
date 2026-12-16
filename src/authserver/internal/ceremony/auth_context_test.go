@@ -809,86 +809,13 @@ func TestAddAuthMethod(t *testing.T) {
 	}
 }
 
-// ClaimsOTP reads the method list as AddAuthMethod writes it: whole values, so a name that merely
-// contains otp is not one (#542 decision 1). A recovery code is a claim the authenticator backs as
-// much as a code is, so it counts too (#257 decisions 4 and 5).
-func TestClaimsOTP(t *testing.T) {
-	testCases := []struct {
-		methods string
-		want    bool
-	}{
-		{"", false},
-		{"pwd", false},
-		{"pwd otp", true},
-		{"otp", true},
-		{"otp pwd", true},
-		{"xotp", false},
-		{"pwd otpx", false},
-		{"pwd recovery_code", true},
-		{"recovery_code", true},
-		{"pwd recovery_codex", false},
-		// Any whitespace separates here, so the authenticator checks this claim guards still fire on
-		// a list naming a code across a tab, which LevelClaimsUnnamedFactor reads as one name (#199).
-		{"pwd\totp", true},
-		{"pwd\trecovery_code", true},
-		// The private remembered-browser marker carries zero factor credit and is not a second
-		// factor backed by the authenticator (#1168 decision 8).
-		{oidc.AMRRememberedBrowser, false},
-		{"pwd " + oidc.AMRRememberedBrowser, false},
-	}
-
-	for _, tc := range testCases {
-		t.Run(tc.methods, func(t *testing.T) {
-			assert.Equal(t, tc.want, (&AuthContext{AuthMethods: tc.methods}).ClaimsOTP())
-		})
-	}
-}
-
-// LevelClaimsUnnamedFactor reads the list on migration 000097's boundaries: split on single
-// spaces, whole names, case included, so issuance accepts no list the migration lowers (#199
-// decisions 3 and 6). The expected answers are written out, one for each shape the data tier's
-// migration test stores.
-func TestLevelClaimsUnnamedFactor(t *testing.T) {
-	testCases := []struct {
-		level   record.ACRLevel
-		methods string
-		want    bool
-	}{
-		{record.ACRLevel2Mandatory, "pwd", true},
-		{record.ACRLevel2Mandatory, "", true},
-		{record.ACRLevel2Mandatory, "pwd otp", false},
-		{record.ACRLevel2Mandatory, "pwd recovery_code", false},
-		{record.ACRLevel2Mandatory, "otp pwd", false},
-		{record.ACRLevel2Mandatory, "recovery_code pwd", false},
-		{record.ACRLevel2Mandatory, "otp", false},
-		{record.ACRLevel2Mandatory, "pwd xotp", true},
-		{record.ACRLevel2Mandatory, "pwd otpx", true},
-		{record.ACRLevel2Mandatory, "pwd recoveryXcode", true},
-		{record.ACRLevel2Mandatory, "pwd recovery_codes", true},
-		{record.ACRLevel2Mandatory, "pwd OTP", true},
-		{record.ACRLevel2Mandatory, "pwd Recovery_Code", true},
-		{record.ACRLevel2Mandatory, "pwd\totp", true},
-		{record.ACRLevel2Mandatory, "pwd\trecovery_code", true},
-		{record.ACRLevel2Mandatory, "otp\tpwd", true},
-		{record.ACRLevel2Mandatory, "pwd\notp", true},
-		{record.ACRLevel2Mandatory, "pwd  otp", false},
-		{record.ACRLevel2Mandatory, " otp ", false},
-		{record.ACRLevel1, "pwd", false},
-		{record.ACRLevel2Optional, "pwd", false},
-		{record.ACRLevel2Optional, "pwd\totp", false},
-		// remembered_browser contributes zero factor credit: optional may have one factor, while
-		// mandatory still requires a named genuine second factor (#1168 decision 8).
-		{record.ACRLevel2Mandatory, oidc.AMRRememberedBrowser, true},
-		{record.ACRLevel2Mandatory, "pwd " + oidc.AMRRememberedBrowser, true},
-		{record.ACRLevel2Optional, "pwd " + oidc.AMRRememberedBrowser, false},
-		{record.ACRLevel1, "pwd " + oidc.AMRRememberedBrowser, false},
-	}
-
-	for _, tc := range testCases {
-		t.Run(string(tc.level)+"/"+tc.methods, func(t *testing.T) {
-			assert.Equal(t, tc.want, LevelClaimsUnnamedFactor(tc.level, tc.methods))
-		})
-	}
+// ClaimsOTP delegates to signinmethods.Default().ClaimsLevel2Method; the full proof-recognition
+// and LevelClaimsUnnamedFactor rule tables live in internal/signinmethods (#1109).
+func TestClaimsOTP_DelegatesToRegistry(t *testing.T) {
+	assert.False(t, (&AuthContext{AuthMethods: "pwd"}).ClaimsOTP())
+	assert.True(t, (&AuthContext{AuthMethods: "pwd otp"}).ClaimsOTP())
+	assert.True(t, (&AuthContext{AuthMethods: "pwd recovery_code"}).ClaimsOTP())
+	assert.False(t, (&AuthContext{AuthMethods: "pwd " + oidc.AMRRememberedBrowser}).ClaimsOTP())
 }
 
 // =============================================================================

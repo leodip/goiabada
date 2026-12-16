@@ -5,6 +5,7 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -50,6 +51,7 @@ type issuanceWorld struct {
 	// too, as otpClaimOf reads the claim from the same methods.
 	acrLevel record.ACRLevel
 	methods  string
+	registry *signinmethods.Registry
 	// session is whether the identifier names a row; owned and valid are about that row, and valid
 	// is also HasValidUserSession's answer for no row, which is false.
 	session bool
@@ -78,6 +80,7 @@ func driveIssuance(t *testing.T, world issuanceWorld) (issuanceAnswer, []issuanc
 		sessionIdentifierPresent: world.identifier,
 		acrLevel:                 world.acrLevel,
 		authMethods:              world.methods,
+		registry:                 world.registry,
 	}
 	var asked []issuanceFact
 	for {
@@ -790,6 +793,53 @@ func TestDecideIssuance(t *testing.T) {
 				w.claimsOTP = true
 			}),
 			want:      issuanceAnswer{outcome: issuanceIssueCode},
+			wantReads: []issuanceFact{registration, flows, session, validity, user, scope},
+		},
+		{
+			name: "a standalone multi-factor first method earns level 3 for code issuance",
+			world: with(func(w *issuanceWorld) {
+				reg, regErr := signinmethods.NewRegistry(signinmethods.Method{
+					Protocol: signinmethods.Protocol{
+						ID:                    "passkey",
+						FactorKinds:           signinmethods.FactorPossession | signinmethods.FactorInherence,
+						StandaloneMultiFactor: true,
+						AMRValues:             []string{"hwk", "user"},
+					},
+					Flow: signinmethods.Flow{
+						AllowedLevels: signinmethods.Level1,
+						Step:          signinmethods.Step{State: "level1_passkey", Path: "/auth/passkey"},
+					},
+				})
+				require.NoError(t, regErr)
+				w.registry = reg
+				w.acrLevel = record.ACRLevel2Mandatory
+				w.methods = "passkey"
+			}),
+			want:      issuanceAnswer{outcome: issuanceIssueCode},
+			wantReads: []issuanceFact{registration, flows, session, validity, user, scope},
+		},
+		{
+			name: "a standalone multi-factor first method earns level 3 for implicit issuance",
+			world: with(func(w *issuanceWorld) {
+				reg, regErr := signinmethods.NewRegistry(signinmethods.Method{
+					Protocol: signinmethods.Protocol{
+						ID:                    "passkey",
+						FactorKinds:           signinmethods.FactorPossession | signinmethods.FactorInherence,
+						StandaloneMultiFactor: true,
+						AMRValues:             []string{"hwk", "user"},
+					},
+					Flow: signinmethods.Flow{
+						AllowedLevels: signinmethods.Level1,
+						Step:          signinmethods.Step{State: "level1_passkey", Path: "/auth/passkey"},
+					},
+				})
+				require.NoError(t, regErr)
+				w.registry = reg
+				w.responseType = "id_token"
+				w.acrLevel = record.ACRLevel2Mandatory
+				w.methods = "passkey"
+			}),
+			want:      issuanceAnswer{outcome: issuanceIssueImplicit},
 			wantReads: []issuanceFact{registration, flows, session, validity, user, scope},
 		},
 		{

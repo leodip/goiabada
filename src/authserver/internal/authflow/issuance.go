@@ -16,6 +16,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/errs"
 )
 
@@ -70,6 +71,7 @@ type Issuance struct {
 	auditLogger     auditLogger
 	issuedTokens    issuedTokens
 	rememberBrowser rememberbrowser.SignInPolicy
+	registry        *signinmethods.Registry
 	now             func() time.Time
 }
 
@@ -89,7 +91,17 @@ func NewIssuance(database issuanceDatabase, codes codeIssuer, tokens implicitTok
 		auditLogger:     auditLogger,
 		issuedTokens:    issuedTokens,
 		rememberBrowser: rememberBrowser,
+		registry:        signinmethods.Default(),
 	}
+}
+
+// WithRegistry configures the sign-in method registry; nil uses signinmethods.Default().
+func (o *Issuance) WithRegistry(registry *signinmethods.Registry) *Issuance {
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+	o.registry = registry
+	return o
 }
 
 // WithNow configures the clock Issuance uses for its pre-transaction remembered-browser policy
@@ -176,6 +188,7 @@ func (o *Issuance) Run(ctx context.Context, browser issuanceBrowser, settings *r
 		sessionIdentifierPresent: sessionIdentifier != "",
 		acrLevel:                 authContext.ACRLevel,
 		authMethods:              authContext.AuthMethods,
+		registry:                 o.registry,
 	}
 
 	var (

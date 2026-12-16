@@ -317,7 +317,7 @@ func RefreshToken(ctx context.Context, database RefreshDatabase, stored *StoredR
 		// carried the other user's session level, a second factor its own sign-in never performed,
 		// and its session row is long gone. Migration 000097 lowered every stored sign-in whose level
 		// claims a second factor its methods do not name, so a refresh reads the lowered level, and
-		// /auth/issue refuses to issue such a level (ceremony.LevelClaimsUnnamedFactor, #199).
+		// /auth/issue refuses to issue such a level (signinmethods.Registry.LevelClaimsUnnamedFactor, #199, #1109).
 		//
 		// Read from the CODE, not from the token row. Only a session-bound token stores a session
 		// identifier of its own, so the grant's session is the one its code was stamped with.

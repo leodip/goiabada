@@ -9,6 +9,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/hashutil"
 )
 
@@ -54,6 +55,7 @@ type passwordSubmissionBrowser interface {
 type PasswordSubmission struct {
 	database    passwordSubmissionDatabase
 	auditLogger auditLogger
+	registry    *signinmethods.Registry
 	// proof records an accepted password on the ceremony, as registration and activation record
 	// theirs (#622 decision 9).
 	proof *PasswordProof
@@ -64,8 +66,20 @@ type PasswordSubmission struct {
 
 // NewPasswordSubmission builds the operation over the database it reads and the audit log.
 func NewPasswordSubmission(database passwordSubmissionDatabase, auditLogger auditLogger) *PasswordSubmission {
-	return &PasswordSubmission{database: database, auditLogger: auditLogger, proof: NewPasswordProof(auditLogger),
-		verifyPassword: passwordhash.Verify}
+	return &PasswordSubmission{
+		database:       database,
+		auditLogger:    auditLogger,
+		registry:       signinmethods.Default(),
+		proof:          NewPasswordProof(auditLogger),
+		verifyPassword: passwordhash.Verify,
+	}
+}
+
+func (o *PasswordSubmission) registryOrDefault() *signinmethods.Registry {
+	if o.registry == nil {
+		return signinmethods.Default()
+	}
+	return o.registry
 }
 
 // PasswordAnswer is how PasswordSubmission answered a submission.
@@ -147,7 +161,7 @@ func (o *PasswordSubmission) Run(ctx context.Context, browser passwordSubmission
 	// response time does not say whether its user has set a password. The comparison's result is
 	// ignored: the dummy hash's plaintext signs no one in (#681).
 	passwordMatches := false
-	if user.PasswordHash == "" {
+	if !o.registryOrDefault().IsHeld(signinmethods.IDPassword, user) {
 		o.verifyPassword(passwordhash.DummyHash(), password)
 	} else {
 		passwordMatches = o.verifyPassword(user.PasswordHash, password)

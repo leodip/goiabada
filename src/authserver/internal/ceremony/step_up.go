@@ -1,6 +1,9 @@
 package ceremony
 
-import "github.com/leodip/goiabada/authserver/internal/record"
+import (
+	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
+)
 
 // StepUp is what a ceremony still owes before a session satisfies its target level, and why.
 type StepUp int
@@ -94,7 +97,7 @@ func StepUpOwed(target record.ACRLevel, session *record.UserSession, rememberedB
 	// the generation alone, a session at level 3 whose user then removed their authenticator went
 	// on answering level 3 after any such sign-in, with no authenticator to answer it, while
 	// prompt=none refused the same request.
-	if target == record.ACRLevel2Mandatory && !session.User.OTPEnabled {
+	if target == record.ACRLevel2Mandatory && !signinmethods.Default().HoldsAnyAtLevel(signinmethods.Level2, &session.User) {
 		return StepUpAuthenticatorMissing, nil
 	}
 	if session.OTPConfigGeneration != session.User.OTPConfigGeneration && TargetRequiresSecondFactor(target) {

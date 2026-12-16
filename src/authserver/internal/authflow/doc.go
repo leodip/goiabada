@@ -12,7 +12,8 @@
 //     /auth/level1completed, or SilentAuthentication.
 //   - AuthorizationParking, POST /auth/authorize: refuses what the GET would refuse on the page, and
 //     parks the rest under a one-time handle for the GET the handler redirects to (#246).
-//   - SelectLevel1Method, GET /auth/level1: chooses the level 1 method, today always the password.
+//   - Level1Selection, GET /auth/level1: chooses the level 1 method from the sign-in method
+//     registry (today password), without checking user holdings since the account is unknown.
 //   - PasswordPrompt, GET /auth/pwd and a POST /auth/pwd that is refused: the client block of the
 //     password form, which the handler renders, on the POST only beside a refusal, and loaded only
 //     then.

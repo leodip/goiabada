@@ -10,6 +10,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/errs"
 )
 
@@ -38,6 +39,7 @@ type Level2Selection struct {
 	sessions        sessionValidity
 	auditLogger     auditLogger
 	rememberBrowser rememberbrowser.SignInPolicy
+	registry        *signinmethods.Registry
 	now             func() time.Time
 }
 
@@ -50,7 +52,24 @@ func NewLevel2Selection(database level2SelectionDatabase, sessions sessionValidi
 		sessions:        sessions,
 		auditLogger:     auditLogger,
 		rememberBrowser: rememberBrowser,
+		registry:        signinmethods.Default(),
 	}
+}
+
+// WithRegistry configures the sign-in method registry; nil uses signinmethods.Default().
+func (o *Level2Selection) WithRegistry(registry *signinmethods.Registry) *Level2Selection {
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+	o.registry = registry
+	return o
+}
+
+func (o *Level2Selection) registryOrDefault() *signinmethods.Registry {
+	if o.registry == nil {
+		return signinmethods.Default()
+	}
+	return o.registry
 }
 
 // WithNow configures the clock checkStepProof reads; nil uses time.Now().UTC().
@@ -133,18 +152,20 @@ func (o *Level2Selection) Run(ctx context.Context, browser level2SelectionBrowse
 	authContext.OTPConfigGeneration = &otpConfigGeneration
 
 	targetACRLevel := authContext.GetTargetACRLevel(client.DefaultACRLevel)
-	nextState, nextStep, err := decideLevel2Arm(targetACRLevel, user.OTPEnabled)
+	selection, nextState, nextStep, err := decideLevel2Arm(o.registryOrDefault(), targetACRLevel, user)
 	if err != nil {
 		return Level2SelectionResult{}, err
 	}
 
 	transition := captureRememberedBrowserTransition(authContext)
-	if !user.OTPEnabled && nextState == ceremony.AuthStateAuthenticationCompleted {
+	if selection.Outcome == signinmethods.Level2Skip {
 		// An SSO ceremony that adopted a marked session before authenticator removal must not
-		// carry remembered_browser forward once the user has no authenticator (#1172 decision 7).
+		// carry remembered_browser forward once the user holds no accepted level 2 method (#1172 decision 7).
 		authContext.ClearRememberedBrowserMethod()
 	}
-	if targetACRLevel == record.ACRLevel2Optional && user.OTPEnabled && nextState == ceremony.AuthStateLevel2OTP {
+	if targetACRLevel == record.ACRLevel2Optional &&
+		selection.Outcome == signinmethods.Level2Verify &&
+		selection.Method.ID() == signinmethods.IDOTP {
 		if skip := o.selectRememberedBrowserSkip(ctx, browser, settings, client, authContext, user, now); skip != nil {
 			authContext.RememberBrowserSkip = skip
 			nextState = ceremony.AuthStateAuthenticationCompleted
@@ -267,27 +288,25 @@ func (o *Level2Selection) selectRememberedBrowserSkip(ctx context.Context, brows
 	return skip
 }
 
-// decideLevel2Arm is /auth/level2's choice of second factor, from the ceremony's target and whether
-// the user has an authenticator: the state the ceremony moves to and the route it goes to. OTP is
-// the one second factor.
+// decideLevel2Arm is /auth/level2's choice of second factor, driven by the sign-in method registry:
 //
-//   - level2_optional skips OTP when the user has no authenticator. Otherwise it selects
-//     /auth/otp, which Run bypasses if it selects a remembered-browser skip.
-//   - level2_mandatory always asks; a user with no authenticator enrols at /auth/otp.
-//   - Any other target never reaches this step, since /auth/level1completed sends only a target
-//     above level 1 here, and is answered with an error.
+//   - a held accepted primary level-2 method is selected for verification;
+//   - otherwise level2_optional skips to /auth/completed (authentication_completed);
+//   - otherwise level2_mandatory selects the first accepted enrollable primary for setup;
+//   - any other target never reaches this step and is answered with an error.
 //
 // The sign-in table on the docs' acr-and-amr page documents this function's arms.
-func decideLevel2Arm(target record.ACRLevel, userHasOTP bool) (ceremony.AuthState, string, error) {
-	switch target {
-	case record.ACRLevel2Optional:
-		if userHasOTP {
-			return ceremony.AuthStateLevel2OTP, "/auth/otp", nil
-		}
-		return ceremony.AuthStateAuthenticationCompleted, "/auth/completed", nil
-	case record.ACRLevel2Mandatory:
-		return ceremony.AuthStateLevel2OTP, "/auth/otp", nil
-	default:
-		return "", "", errs.New("invalid targetAcrLevel: " + target.String())
+func decideLevel2Arm(registry *signinmethods.Registry, target record.ACRLevel,
+	user *record.User) (signinmethods.Level2Selection, ceremony.AuthState, string, error) {
+	if registry == nil {
+		registry = signinmethods.Default()
 	}
+	selection, err := registry.SelectLevel2(target, user)
+	if err != nil {
+		return signinmethods.Level2Selection{}, "", "", err
+	}
+	if selection.Outcome == signinmethods.Level2Skip {
+		return selection, ceremony.AuthStateAuthenticationCompleted, "/auth/completed", nil
+	}
+	return selection, ceremony.AuthState(selection.Step.State), selection.Step.Path, nil
 }
