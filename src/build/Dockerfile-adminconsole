@@ -20,9 +20,9 @@ WORKDIR /app/src
 # Create directories first
 RUN mkdir -p /app/src/core /app/src/adminconsole
 
-# Copy go.mod files into the directories
-COPY ./core/go.mod /app/src/core/
-COPY ./adminconsole/go.mod /app/src/adminconsole/
+# Copy module files and their checksums before downloading dependencies
+COPY ./core/go.mod ./core/go.sum /app/src/core/
+COPY ./adminconsole/go.mod ./adminconsole/go.sum /app/src/adminconsole/
 
 # Download dependencies for core
 WORKDIR /app/src/core

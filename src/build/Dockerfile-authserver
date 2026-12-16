@@ -20,9 +20,9 @@ WORKDIR /app/src
 # Create directories first
 RUN mkdir -p /app/src/core /app/src/authserver
 
-# Copy go.mod files into the directories
-COPY ./core/go.mod /app/src/core/
-COPY ./authserver/go.mod /app/src/authserver/
+# Copy module files and their checksums before downloading dependencies
+COPY ./core/go.mod ./core/go.sum /app/src/core/
+COPY ./authserver/go.mod ./authserver/go.sum /app/src/authserver/
 
 # Download dependencies for core
 WORKDIR /app/src/core
