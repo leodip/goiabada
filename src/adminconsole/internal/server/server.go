@@ -548,9 +548,10 @@ const (
 // Two branches, and the split is the point (#266). Everything mounted on s.router below
 // applies to every request this server answers, a stylesheet included: the request id, the
 // security headers, the real client IP, the panic recovery, the request log, the slash
-// strip and the CSRF origin check. What the returned router adds is the part a file server
-// has no use for and cannot use: the settings cache, the cookie reset, the session load and
-// the locale resolution.
+// strip and the CSRF origin check. The returned router adds locale resolution and the
+// settings cache. In initRoutes the regular page chains also reset legacy cookies and load
+// the session. The sign-in callback and the expiry notice GET skip those two steps and
+// decide when to read the session themselves.
 //
 // The cost that split removes is larger here than on the auth server. An admin console page
 // references nine to eleven same-origin assets, and this module's session now lives on the
