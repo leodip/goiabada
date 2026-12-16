@@ -78,11 +78,12 @@ data:
   # email (wrong passwords, password-reset mails and registration notices) apply either way.
   # The limits are listed at
   # https://goiabada.dev/reference/environment-variables/#rate-limits
-  # Under the gateway's Cluster traffic policy the servers typically see a node's address
-  # (or a proxying load balancer's), so the per-IP limits count every client arriving through
-  # that node or load balancer together. With it on, 10 wrong passwords block an email's
-  # password sign-ins for 15 minutes for every client sharing that address, since they all
-  # count as one network.
+  # Under the gateway's Cluster traffic policy, Goiabada typically sees a node's address
+  # or a proxying load balancer's address for each client. On each auth server replica,
+  # clients sharing an observed address count toward the same per-IP limits.
+  # With the limiter on, clients sharing that address count as one network for the limit
+  # of 10 failed sign-ins per 15 minutes per email. That limit is shared across replicas
+  # on PostgreSQL, MySQL and SQL Server.
   # With it on, the auth server logs a warning at every start that it trusts one proxy hop
   # with no list; behind Envoy alone, that is expected.
   GOIABADA_AUTHSERVER_RATELIMITER_ENABLED: "false"
@@ -224,7 +225,7 @@ spec:
       annotations:
         # The checksum of the ConfigMaps the pod reads, which it reads only when it starts: a
         # manifest whose ConfigMaps changed changes it, so applying the manifest rolls the pods.
-        goiabada.dev/config-checksum: "fdc679f9d1778594ec2895532d7738b0182c7f7dcbf260a7a4fe30e9c22938c6"
+        goiabada.dev/config-checksum: "d39cf7f9a053dda193afed5cb2a55d20bec9264bcc0c1009808ac338993ed44a"
         "example.com/note": "a\"b $HOME `id` #x: y \\ z' ~ yes"
     spec:
       # The server's own account, not the namespace's default, which a cluster policy may refuse.
