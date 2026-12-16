@@ -13,6 +13,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/revocation"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/errs"
 )
 
@@ -37,10 +38,10 @@ func loadOTPUser(ctx context.Context, database otpStepDatabase, authContext *cer
 	return user, nil
 }
 
-// otpKeyGenerator mints the otpauth:// URL of a new TOTP key for an enrolling user, under the
-// application name the authenticator app shows. otp.KeyGenerator satisfies it.
+// otpKeyGenerator mints the otpauth:// URL of a new TOTP key for an enrolling account label, under
+// the application name the authenticator app shows. otp.KeyGenerator satisfies it.
 type otpKeyGenerator interface {
-	GenerateKeyURL(email string, appName string) (string, error)
+	GenerateKeyURL(accountLabel string, appName string) (string, error)
 }
 
 // OTPForm is which of the two OTP forms a step shows.
@@ -177,7 +178,7 @@ func (o *OTPPrompt) Run(ctx context.Context, browser stepProofBrowser, settings 
 	authContext.RememberBrowserOffer = nil
 	secret, err := otp.SecretFromKeyURL(authContext.OTPKeyURL)
 	if err != nil {
-		keyURL, genErr := o.keyGenerator.GenerateKeyURL(user.Email, settings.AppName)
+		keyURL, genErr := o.keyGenerator.GenerateKeyURL(signinmethods.AccountLabel(user), settings.AppName)
 		if genErr != nil {
 			return OTPPromptResult{}, genErr
 		}

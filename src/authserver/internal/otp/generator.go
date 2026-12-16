@@ -36,7 +36,7 @@ func NewKeyGenerator() *KeyGenerator {
 	return &KeyGenerator{}
 }
 
-// GenerateKeyURL creates a new TOTP key for a user and returns its otpauth:// URL.
+// GenerateKeyURL creates a new TOTP key for an account label and returns its otpauth:// URL.
 //
 // The URL is the whole key, carrying the secret alongside algorithm=SHA1, digits=6 and
 // period=30 explicitly, so nothing about the key has to be inferred by whoever reads it back.
@@ -49,19 +49,20 @@ func NewKeyGenerator() *KeyGenerator {
 // about 5 KB on the wire per request while the session lived in the browser; since it became a
 // database row it is the same 2.4 KB written and read on every save for the duration of the
 // enrolment, so the saving moved rather than went away (#247, #266).
-func (g *KeyGenerator) GenerateKeyURL(email string, appName string) (string, error) {
+func (g *KeyGenerator) GenerateKeyURL(accountLabel string, appName string) (string, error) {
 
-	if strings.TrimSpace(email) == "" {
-		return "", errs.New("email is empty")
+	if strings.TrimSpace(accountLabel) == "" {
+		return "", errs.New("account label is empty")
 	}
 
 	if strings.TrimSpace(appName) == "" {
 		return "", errs.New("app name is empty")
 	}
 
-	// The longest address an account holds, so every account can enrol (#632).
-	if inputvalidation.TextLength(email) > accountvalidation.MaxEmailLength {
-		return "", errs.New("email is too long")
+	// The longest account label accepted (matching the maximum email length), so every account can
+	// enrol (#632, #1109 decision 8).
+	if inputvalidation.TextLength(accountLabel) > accountvalidation.MaxEmailLength {
+		return "", errs.New("account label is too long")
 	}
 
 	if inputvalidation.TextLength(appName) > 32 {
@@ -77,17 +78,17 @@ func (g *KeyGenerator) GenerateKeyURL(email string, appName string) (string, err
 		return "", errs.Wrap(err, "unable to mint an otp secret")
 	}
 
-	return keyURL(email, appName, unpaddedBase32.EncodeToString(secret)), nil
+	return keyURL(accountLabel, appName, unpaddedBase32.EncodeToString(secret)), nil
 }
 
 // keyURL writes a key in the Key URI Format, byte-identical to what pquerna/otp v1.5.0 wrote for
 // every App name but those carrying "$ & + : = @" (#646 decision 1).
 //
-// The label is the App name and the email joined by a colon, escaped as a URL path, as the library
-// escaped it. An App name holding a colon leaves the label to the email alone: the format forbids a
-// colon in either part, and allows a label of the account name by itself, and an authenticator
-// splitting "A:B:x@y.z" at its first colon shows the account as "B:x@y.z". The App name still
-// reaches the authenticator whole, in the issuer parameter.
+// The label is the App name and the account label joined by a colon, escaped as a URL path, as the
+// library escaped it. An App name holding a colon leaves the label to the account label alone: the
+// format forbids a colon in either part, and allows a label of the account name by itself, and an
+// authenticator splitting "A:B:x@y.z" at its first colon shows the account as "B:x@y.z". The App
+// name still reaches the authenticator whole, in the issuer parameter.
 //
 // The parameters are in the library's order, algorithm, digits, issuer, period, secret, with the
 // fixed values written out. The issuer is percent-encoded per RFC 3986, every character outside
@@ -95,10 +96,10 @@ func (g *KeyGenerator) GenerateKeyURL(email string, appName string) (string, err
 // a path segment, which leaves "$ & + : = @" bare: "&" cut the title short, "+" read back as a
 // space, and an App name of "x&secret=..." put a second secret ahead of the minted one, which the
 // server then verified every new enrolment against.
-func keyURL(email string, appName string, secret string) string {
-	label := appName + ":" + email
+func keyURL(accountLabel string, appName string, secret string) string {
+	label := appName + ":" + accountLabel
 	if strings.Contains(appName, ":") {
-		label = email
+		label = accountLabel
 	}
 	path := (&url.URL{Path: "/" + label}).EscapedPath()
 

@@ -21,7 +21,7 @@ import (
 
 // OTPSecretGenerator mints a TOTP enrolment key and its otpauth URL. *otp.KeyGenerator satisfies it.
 type OTPSecretGenerator interface {
-	GenerateKeyURL(email string, appName string) (string, error)
+	GenerateKeyURL(accountLabel string, appName string) (string, error)
 }
 
 // ImplicitTokenIssuer issues the implicit grant's tokens, signed in a transaction that takes the

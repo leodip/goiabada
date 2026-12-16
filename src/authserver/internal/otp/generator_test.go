@@ -55,18 +55,18 @@ func TestGenerateKeyURL(t *testing.T) {
 		assert.Len(t, key, 20)
 	})
 
-	t.Run("Empty email", func(t *testing.T) {
+	t.Run("Empty account label", func(t *testing.T) {
 		_, err := generator.GenerateKeyURL("", "TestApp")
 
-		require.Error(t, err, "GenerateKeyURL should return an error for empty email")
-		assert.Contains(t, err.Error(), "email is empty", "Error message should mention empty email")
+		require.Error(t, err, "GenerateKeyURL should return an error for empty account label")
+		assert.Contains(t, err.Error(), "account label is empty", "Error message should mention empty account label")
 	})
 
-	t.Run("Whitespace email", func(t *testing.T) {
+	t.Run("Whitespace account label", func(t *testing.T) {
 		_, err := generator.GenerateKeyURL("   ", "TestApp")
 
-		require.Error(t, err, "GenerateKeyURL should return an error for whitespace email")
-		assert.Contains(t, err.Error(), "email is empty", "Error message should mention empty email")
+		require.Error(t, err, "GenerateKeyURL should return an error for whitespace account label")
+		assert.Contains(t, err.Error(), "account label is empty", "Error message should mention empty account label")
 	})
 
 	t.Run("Empty app name", func(t *testing.T) {
@@ -121,15 +121,15 @@ func TestGenerateKeyURL(t *testing.T) {
 			assert.NotEmpty(t, image)
 		})
 
-		t.Run("Email too long", func(t *testing.T) {
-			longEmail := fake.LetterN(64) + "@" + strings.Repeat("d", 186) + ".com"
-			require.Len(t, longEmail, 255)
+		t.Run("Account label too long", func(t *testing.T) {
+			longLabel := fake.LetterN(64) + "@" + strings.Repeat("d", 186) + ".com"
+			require.Len(t, longLabel, 255)
 			appName := "TestApp"
 
-			_, err := generator.GenerateKeyURL(longEmail, appName)
+			_, err := generator.GenerateKeyURL(longLabel, appName)
 
-			require.Error(t, err, "GenerateKeyURL should return an error for email longer than 254 characters")
-			assert.Contains(t, err.Error(), "email is too long", "Error message should mention email is too long")
+			require.Error(t, err, "GenerateKeyURL should return an error for account label longer than 254 characters")
+			assert.Contains(t, err.Error(), "account label is too long", "Error message should mention account label is too long")
 		})
 
 		t.Run("App name too long", func(t *testing.T) {
@@ -302,6 +302,10 @@ func TestGenerateKeyURL_WritesTheKeyURIFormat(t *testing.T) {
 		{
 			name: "the unreserved punctuation stays bare", appName: "a-b.c_d~e", email: "x@y.z",
 			want: "otpauth://totp/a-b.c_d~e:x@y.z?algorithm=SHA1&digits=6&issuer=a-b.c_d~e&period=30&secret=" + mintedSecret,
+		},
+		{
+			name: "non-email account label", appName: "Goiabada", email: "alice",
+			want: "otpauth://totp/Goiabada:alice?algorithm=SHA1&digits=6&issuer=Goiabada&period=30&secret=" + mintedSecret,
 		},
 	}
 

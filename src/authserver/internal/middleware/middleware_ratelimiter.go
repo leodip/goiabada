@@ -18,6 +18,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/protocolvalidation"
 	"github.com/leodip/goiabada/authserver/internal/ratelimit"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/hashutil"
 	"github.com/leodip/goiabada/core/i18n"
@@ -900,7 +901,7 @@ func (m *RateLimiter) LimitPwd(next http.Handler) http.Handler {
 		}
 		if t != nil {
 			m.refuse(w, r, t, key, rejectBrowser, map[string]interface{}{
-				"email_digest": typedAddressDigest(strings.ToLower(strings.TrimSpace(r.FormValue("email")))),
+				"email_digest": typedAddressDigest(signinmethods.NormalizeSignInIdentifier(r.FormValue("email"))),
 				"ip":           ipKey,
 			})
 			return
@@ -1424,7 +1425,7 @@ func (m *RateLimiter) LimitROPC(next http.Handler) http.Handler {
 		}
 		if t != nil {
 			m.refuse(w, r, t, key, rejectOAuth, map[string]interface{}{
-				"email_digest": typedAddressDigest(strings.ToLower(strings.TrimSpace(r.PostFormValue("username")))),
+				"email_digest": typedAddressDigest(signinmethods.NormalizeSignInIdentifier(r.PostFormValue("username"))),
 				"ip":           ipKey,
 			})
 			return

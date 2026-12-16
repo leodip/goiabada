@@ -89,9 +89,11 @@ func TestPasswordSubmission_Refusals(t *testing.T) {
 		name string
 		// user is the account the address names, nil for none.
 		user *record.User
-		// email is the address as the handler normalized it.
-		email    string
-		password string
+		// email is the submitted sign-in identifier; PasswordSubmission normalizes it through the
+		// shared sign-in resolver so lookup and email_digest stay aligned even on raw input.
+		email      string
+		wantLookup string
+		password   string
 		// verifierAnswer is what the recorder answers. The dummy branches have it answer "match",
 		// so only ignoring the dummy comparison's result refuses them.
 		verifierAnswer bool
@@ -102,6 +104,7 @@ func TestPasswordSubmission_Refusals(t *testing.T) {
 			name:           "missing account",
 			user:           nil,
 			email:          "test@example.com",
+			wantLookup:     "test@example.com",
 			password:       "a-guessed-password",
 			verifierAnswer: true,
 			wantComparison: passwordComparison{hashedPassword: testDummyHash, password: "a-guessed-password"},
@@ -112,12 +115,26 @@ func TestPasswordSubmission_Refusals(t *testing.T) {
 			}},
 		},
 		{
+			name:           "unnormalized missing account normalizes lookup and audit digest",
+			user:           nil,
+			email:          " \tBob@Example.COM\n ",
+			wantLookup:     "bob@example.com",
+			password:       "a-guessed-password",
+			verifierAnswer: true,
+			wantComparison: passwordComparison{hashedPassword: testDummyHash, password: "a-guessed-password"},
+			wantAudit: auditEntry{event: audit.EventAuthFailedPwd, details: map[string]interface{}{
+				// SHA-256 of "bob@example.com", computed outside this code.
+				"email_digest": "5ff860bf1190596c7188ab851db691f0f3169c453936e9e1eba2f9a47f7a0018",
+			}},
+		},
+		{
 			// An account an administrator created with the setup email keeps an empty hash until its
 			// user sets a password, and bcrypt refuses an empty hash without doing any work
 			// (#681 decision 3).
 			name:           "account with no password",
 			user:           &record.User{ID: 31, Email: "alice@example.com", PasswordHash: "", Enabled: true},
 			email:          "alice@example.com",
+			wantLookup:     "alice@example.com",
 			password:       "a-guessed-password",
 			verifierAnswer: true,
 			wantComparison: passwordComparison{hashedPassword: testDummyHash, password: "a-guessed-password"},
@@ -132,6 +149,7 @@ func TestPasswordSubmission_Refusals(t *testing.T) {
 			user: &record.User{ID: 31, Email: "alice@example.com",
 				PasswordHash: "$2a$10$abcdefghijklmnopqrstuuVkFBHFf8f6TBkO6PkS5Lg2Y4LZHn8a2", Enabled: true},
 			email:          "alice@example.com",
+			wantLookup:     "alice@example.com",
 			password:       "a-wrong-password",
 			verifierAnswer: false,
 			wantComparison: passwordComparison{
@@ -165,7 +183,7 @@ func TestPasswordSubmission_Refusals(t *testing.T) {
 
 			require.NoError(t, err)
 			assert.Equal(t, PasswordSubmissionResult{Answer: PasswordRefused}, result)
-			assert.Equal(t, []string{tt.email}, database.lookups)
+			assert.Equal(t, []string{tt.wantLookup}, database.lookups)
 			require.Len(t, recorder.calls, 1)
 			assert.Equal(t, tt.wantComparison.hashedPassword, recorder.calls[0].hashedPassword)
 			assert.Equal(t, tt.wantComparison.password, recorder.calls[0].password)

@@ -556,7 +556,8 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   stores it under a one-time handle (only its digest is kept), `Consume` takes it once for its
   endpoint. The POST touches nothing of the browser's own session, because a cross-site POST
   arrives without the Lax cookie (#246, #437, #948)
-- `internal/signinmethods/` - The ordered sign-in method registry and fixed defaults (#1109):
+- `internal/signinmethods/` - The ordered sign-in method registry, fixed defaults, shared sign-in
+  lookup and authenticator account label source (#1109):
   separates protocol properties (`Protocol`: stable ID, factor kinds, standalone multi-factor and
   phishing-resistance flags, ordered AMR values) from ceremony flow wiring (`Flow`: allowed levels,
   enrollment requirement, holding predicate, deployment/account needs, fallback linkage and step
@@ -567,8 +568,13 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   `SelectLevel2`), holding checks (`IsHeld`, `HoldsAnyAtLevel`), whitespace-delimited level-2 proof
   recognition (`ClaimsLevel2Method`), standalone multi-factor level-2 completion
   (`MethodCompletesLevel2`, `ProofCompletesLevel2`) and literal-space mandatory issuance checks
-  (`LevelClaimsUnnamedFactor`). Imports only the standard library, `core/errs`, `internal/oidc` and
-  `internal/record`
+  (`LevelClaimsUnnamedFactor`). Also owns `NormalizeSignInIdentifier` (trim and lowercase, shared
+  by both password paths, `ratelimit.AccountKey`, and sign-in `email_digest` records),
+  `NewEmailAccountResolver` / `AccountResolver` (the shared email-backed lookup for `/auth/pwd`
+  and the password grant, leaving address-specific registration, recovery, verification and mail
+  delivery outside) and `AccountLabel` (the saved-email label source shared by `/auth/otp` and
+  `GET /api/v1/account/otp/enrollment`). Imports only the standard library, `core/errs`,
+  `internal/oidc` and `internal/record`
 - `internal/rememberbrowser/` - The side-effect-free remembered-browser sign-in policy (#1168
   decisions 6–8, #1172 decision 11, #1173 decision 1): `TrustedInputs` and `SignInPolicy` supply
   the single source of trusted transport, method-acceptance and forced-step-up inputs (failing

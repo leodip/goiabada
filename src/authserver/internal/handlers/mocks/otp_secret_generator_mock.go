@@ -50,8 +50,8 @@ func (_m *OTPSecretGenerator) EXPECT() *OTPSecretGenerator_Expecter {
 }
 
 // GenerateKeyURL provides a mock function for the type OTPSecretGenerator
-func (_mock *OTPSecretGenerator) GenerateKeyURL(email string, appName string) (string, error) {
-	ret := _mock.Called(email, appName)
+func (_mock *OTPSecretGenerator) GenerateKeyURL(accountLabel string, appName string) (string, error) {
+	ret := _mock.Called(accountLabel, appName)
 
 	if len(ret) == 0 {
 		panic("no return value specified for GenerateKeyURL")
@@ -60,15 +60,15 @@ func (_mock *OTPSecretGenerator) GenerateKeyURL(email string, appName string) (s
 	var r0 string
 	var r1 error
 	if returnFunc, ok := ret.Get(0).(func(string, string) (string, error)); ok {
-		return returnFunc(email, appName)
+		return returnFunc(accountLabel, appName)
 	}
 	if returnFunc, ok := ret.Get(0).(func(string, string) string); ok {
-		r0 = returnFunc(email, appName)
+		r0 = returnFunc(accountLabel, appName)
 	} else {
 		r0 = ret.Get(0).(string)
 	}
 	if returnFunc, ok := ret.Get(1).(func(string, string) error); ok {
-		r1 = returnFunc(email, appName)
+		r1 = returnFunc(accountLabel, appName)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -81,13 +81,13 @@ type OTPSecretGenerator_GenerateKeyURL_Call struct {
 }
 
 // GenerateKeyURL is a helper method to define mock.On call
-//   - email string
+//   - accountLabel string
 //   - appName string
-func (_e *OTPSecretGenerator_Expecter) GenerateKeyURL(email any, appName any) *OTPSecretGenerator_GenerateKeyURL_Call {
-	return &OTPSecretGenerator_GenerateKeyURL_Call{Call: _e.mock.On("GenerateKeyURL", email, appName)}
+func (_e *OTPSecretGenerator_Expecter) GenerateKeyURL(accountLabel any, appName any) *OTPSecretGenerator_GenerateKeyURL_Call {
+	return &OTPSecretGenerator_GenerateKeyURL_Call{Call: _e.mock.On("GenerateKeyURL", accountLabel, appName)}
 }
 
-func (_c *OTPSecretGenerator_GenerateKeyURL_Call) Run(run func(email string, appName string)) *OTPSecretGenerator_GenerateKeyURL_Call {
+func (_c *OTPSecretGenerator_GenerateKeyURL_Call) Run(run func(accountLabel string, appName string)) *OTPSecretGenerator_GenerateKeyURL_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 string
 		if args[0] != nil {
@@ -110,7 +110,7 @@ func (_c *OTPSecretGenerator_GenerateKeyURL_Call) Return(s string, err error) *O
 	return _c
 }
 
-func (_c *OTPSecretGenerator_GenerateKeyURL_Call) RunAndReturn(run func(email string, appName string) (string, error)) *OTPSecretGenerator_GenerateKeyURL_Call {
+func (_c *OTPSecretGenerator_GenerateKeyURL_Call) RunAndReturn(run func(accountLabel string, appName string) (string, error)) *OTPSecretGenerator_GenerateKeyURL_Call {
 	_c.Call.Return(run)
 	return _c
 }

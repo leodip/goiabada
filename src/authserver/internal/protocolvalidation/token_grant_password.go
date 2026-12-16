@@ -142,17 +142,15 @@ func (val *TokenValidator) validatePasswordGrant(ctx context.Context, settings *
 
 	// Validate resource owner credentials.
 	//
-	// Normalized to exactly what the rate limiter's account key does, and to what every
-	// write path stores, for the reasons at /auth/pwd: the limiter and the account it
-	// protects must agree about which account a request is, and mysql and mssql compare
-	// email case-insensitively while postgres and sqlite do not (#219).
+	// Resolved through the shared email-backed sign-in resolver (trimmed and lowercased via
+	// signinmethods.NormalizeSignInIdentifier), matching /auth/pwd, the shared rate limiter's
+	// account key and audit digests (#219, #1109 decision 8).
 	//
 	// Deliberately not applied to the missing-username check above, which stays on the
 	// raw value: normalizing first would turn a whitespace-only username from
 	// a wrong guess into invalid_request, and only a wrong guess is charged to the account's
 	// rate-limit budget.
-	username := strings.ToLower(strings.TrimSpace(input.Username))
-	user, err := val.database.GetUserByEmail(ctx, nil, username)
+	user, err := val.accountResolver.Resolve(ctx, input.Username)
 	if err != nil {
 		return nil, err
 	}

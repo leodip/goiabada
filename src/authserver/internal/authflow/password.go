@@ -2,7 +2,6 @@ package authflow
 
 import (
 	"context"
-	"database/sql"
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/audit"
@@ -34,10 +33,10 @@ func (o *PasswordPrompt) Run(ctx context.Context, authContext *ceremony.AuthCont
 	return loadClientDisplay(ctx, o.database, authContext)
 }
 
-// passwordSubmissionDatabase is what PasswordSubmission reads: the account the address names.
-// data.Database satisfies it.
+// passwordSubmissionDatabase is what PasswordSubmission reads through the shared email-backed
+// sign-in account resolver. data.Database satisfies it.
 type passwordSubmissionDatabase interface {
-	GetUserByEmail(ctx context.Context, tx *sql.Tx, email string) (*record.User, error)
+	signinmethods.AccountLookupDatabase
 }
 
 // passwordSubmissionBrowser is what PasswordSubmission does through the handler's per-request
@@ -53,9 +52,9 @@ type passwordSubmissionBrowser interface {
 // the password and, when it is right and the account enabled, records level 1 as performed by this
 // ceremony. The route table builds one.
 type PasswordSubmission struct {
-	database    passwordSubmissionDatabase
-	auditLogger auditLogger
-	registry    *signinmethods.Registry
+	accountResolver *signinmethods.AccountResolver
+	auditLogger     auditLogger
+	registry        *signinmethods.Registry
 	// proof records an accepted password on the ceremony, as registration and activation record
 	// theirs (#622 decision 9).
 	proof *PasswordProof
@@ -67,11 +66,11 @@ type PasswordSubmission struct {
 // NewPasswordSubmission builds the operation over the database it reads and the audit log.
 func NewPasswordSubmission(database passwordSubmissionDatabase, auditLogger auditLogger) *PasswordSubmission {
 	return &PasswordSubmission{
-		database:       database,
-		auditLogger:    auditLogger,
-		registry:       signinmethods.Default(),
-		proof:          NewPasswordProof(auditLogger),
-		verifyPassword: passwordhash.Verify,
+		accountResolver: signinmethods.NewEmailAccountResolver(database),
+		auditLogger:     auditLogger,
+		registry:        signinmethods.Default(),
+		proof:           NewPasswordProof(auditLogger),
+		verifyPassword:  passwordhash.Verify,
 	}
 }
 
@@ -116,10 +115,12 @@ type PasswordSubmissionResult struct {
 	SaveErr error
 }
 
-// Run checks the password typed for email, which the handler has already normalized to the spelling
-// the rate limiter keys on and every write stores (#219). In order:
+// Run checks the password typed for identifier, normalizing it with
+// signinmethods.NormalizeSignInIdentifier and resolving the account through the shared email-backed
+// sign-in resolver so lookup, rate-limit keys and audit digests agree (#219, #1109 decision 8). In
+// order:
 //
-//  1. Loads the account email names; a failed read is returned as an error, and nothing is audited.
+//  1. Resolves the account identifier names; a failed read is returned as an error, and nothing is audited.
 //  2. No account: compares the password against a dummy hash, so the answer takes as long as for a
 //     wrong password, charges the guess to the rate limiter, audits EventAuthFailedPwd with the
 //     address's digest, and answers PasswordRefused.
@@ -139,12 +140,13 @@ type PasswordSubmissionResult struct {
 func (o *PasswordSubmission) Run(ctx context.Context, browser passwordSubmissionBrowser,
 	authContext *ceremony.AuthContext, email string, password string) (PasswordSubmissionResult, error) {
 
-	user, err := o.database.GetUserByEmail(ctx, nil, email)
+	normalized := signinmethods.NormalizeSignInIdentifier(email)
+	user, err := o.accountResolver.Resolve(ctx, normalized)
 	if err != nil {
 		return PasswordSubmissionResult{}, err
 	}
 
-	emailDigest := hashutil.HashString(email)
+	emailDigest := hashutil.HashString(normalized)
 
 	if user == nil {
 		o.verifyPassword(passwordhash.DummyHash(), password)

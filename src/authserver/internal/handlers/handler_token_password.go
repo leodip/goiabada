@@ -4,7 +4,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"strings"
 
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/clientauth"
@@ -12,6 +11,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/protocolvalidation"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/hashutil"
 )
 
@@ -48,7 +48,7 @@ func (tr tokenResponder) respondPassword(w http.ResponseWriter, r *http.Request,
 	}
 	if refusal != nil {
 		tr.auditLogger.Log(r.Context(), audit.EventROPCAuthFailed, map[string]interface{}{
-			"email_digest":      hashutil.HashString(strings.ToLower(strings.TrimSpace(grant.User.Email))),
+			"email_digest":      hashutil.HashString(signinmethods.NormalizeSignInIdentifier(grant.User.Email)),
 			"client_identifier": grant.Client.ClientIdentifier,
 		})
 		tr.refuse(w, r, oidc.GrantTypePassword, refusal)

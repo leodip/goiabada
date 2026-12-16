@@ -1142,6 +1142,27 @@ requirement, holding predicate, deployment/account needs, fallback linkage and s
   multi-factor first method also completes level 2 (`MethodCompletesLevel2` /
   `ProofCompletesLevel2`, read by `Level1Completion` and `LevelClaimsUnnamedFactor`).
 
+### Sign-in Account Lookup and Authenticator Account Labels (`signinmethods/identity.go`, #1109)
+- **Shared normalization and email-backed resolver**: `signinmethods.NormalizeSignInIdentifier`
+  (trim surrounding whitespace and fold to lowercase) is the single normalization rule shared by
+  both password sign-in paths (`HandleAuthPwdPost`, `RequirePasswordChallenge`,
+  `authflow.PasswordSubmission`, `protocolvalidation.TokenValidator`, `HandleTokenPost` and
+  `respondPassword`), rate-limit account keying (`ratelimit.AccountKey`) and rate-limit refusal
+  digests (`LimitPwd` and `LimitROPC`). Both `authflow.PasswordSubmission` and
+  `protocolvalidation.TokenValidator` resolve accounts through
+  `signinmethods.NewEmailAccountResolver`, which normalizes the identifier and resolves by email
+  alone (`GetUserByEmail`). In the password grant, raw missing-username validation
+  (`len(input.Username) == 0`) stays ahead of normalization so whitespace-only usernames remain a
+  charged wrong guess (`WrongCredentialsError` / `invalid_grant`). Address-specific flows
+  (self-registration, forgot-password recovery, email verification and mail delivery) stay outside
+  this resolver; usernames belong to #674.
+- **Shared authenticator account label**: `signinmethods.AccountLabel(user)` supplies the account
+  label at both enrollment sites (`authflow.OTPPrompt` for `/auth/otp` and
+  `apihandlers.HandleAccountOTPEnrollmentGet` for `GET /api/v1/account/otp/enrollment`), returning
+  the saved email address today. `otp.KeyGenerator.GenerateKeyURL(accountLabel, appName)` and the
+  `OTPSecretGenerator` / `otpKeyGenerator` ports take a generalized `accountLabel` while keeping
+  the existing length limit (254 characters), Key URI Format escaping, URL bytes and QR rendering.
+
 ### AMR (Authentication Methods Reference)
 Three methods tracked (`oidc/auth_method.go`, registered in `signinmethods/registry.go`): `pwd`
 (password), `otp` (time-based OTP) and
