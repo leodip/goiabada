@@ -2019,9 +2019,10 @@ func TestWizard_TheRateLimiterQuestionSaysWhyItIsOffUnderCluster(t *testing.T) {
 	for _, want := range []string{
 		"through that node or load balancer together",
 		"30 password posts a minute",
-		"20 forgot-password requests per 5 minutes",
+		"20 forgot-password requests per 5 minutes per address",
 		"always limits, per user, wrong one-time codes",
 		"email verification codes and verification mails",
+		"every client sharing an address counts as one network",
 		"10 wrong passwords block an email's password sign-ins for 15 minutes for every client sharing that address",
 		rateLimitsDocs,
 	} {

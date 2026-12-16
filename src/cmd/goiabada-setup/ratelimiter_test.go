@@ -78,8 +78,8 @@ func TestEveryAskingOutput_WritesTheRateLimiterExplicitly(t *testing.T) {
 // Every comment above the switch says what applies whatever it says, the limits per user and the
 // limits per email, wrong passwords among them, and never that off leaves guessing a password
 // unbounded. Under the gateway's Cluster traffic policy it says what turning it on adds there: 10
-// wrong passwords block an email's password sign-ins for 15 minutes for every client sharing that
-// address (#503).
+// wrong passwords block an email's password sign-ins for 15 minutes for every client sharing a
+// node's or a proxying load balancer's IP address (#503).
 func TestEveryAskingOutput_TheRateLimiterCommentSaysWhatAppliesEitherWay(t *testing.T) {
 	underCluster := 0
 	for _, testCase := range goldenCases() {
