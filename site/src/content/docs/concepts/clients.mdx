@@ -276,7 +276,7 @@ Set the list on the client's **Introspection** tab: choose a resource, click **A
 The **Tokens** tab overrides the global token settings for this client:
 
 - **Token lifetime**, for its access and ID tokens.
-- **Offline idle timeout** and **Offline maximum lifetime**, for refresh tokens from the `offline_access` scope.
+- **Offline idle timeout** and **Offline maximum lifetime**, for [offline refresh tokens](/concepts/refresh-tokens/#how-long-a-refresh-token-lasts), including those from the [password grant](/legacy-flows/ropc/).
 - **OpenID Connect claims in the access token** and **OpenID Connect claims in the ID token**, for claims such as `email` or `name`. Each can be on, off, or inherit the global setting, which leaves them out of access tokens and puts them in ID tokens.
 
 A duration of 0 in any unit uses the global setting and reopens as 0 seconds. A positive duration stays fixed even when it equals the global setting. See [Duration units](/concepts/tokens/#duration-units).

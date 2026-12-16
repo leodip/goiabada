@@ -70,7 +70,7 @@ You need a domain on Cloudflare, a server with Docker and Nginx, two hostnames u
 
 ## What this setup gives you
 
-- **Two certificates protect each request:** Cloudflare's edge certificate on the browser's side, and the Let's Encrypt certificate Nginx serves to Cloudflare. **Full (strict)** makes Cloudflare refuse an Nginx certificate that isn't valid for the hostname.
+- **Each connection uses HTTPS.** The browser checks Cloudflare's certificate. With **Full (strict)**, Cloudflare checks the hostname and validity of the Let's Encrypt certificate Nginx serves. Nginx checks the internal certificate of the server it contacts.
 - **Renewals work with the proxy on.** The Nginx configuration answers Let's Encrypt's challenge on both 80 and 443, where Cloudflare's redirect to HTTPS sends it. `sudo certbot renew --dry-run` checks it.
 - **Each server sees the client's address,** once Nginx resolves Cloudflare's: see [Client IP and proxy trust](/deploy/client-ip-and-proxy-trust/#cloudflare--nginx).
 - **The admin console reaches the auth server inside the Compose network,** not through Cloudflare: see [The hop to the auth server](/deploy/docker-compose/#the-hop-to-the-auth-server).

@@ -61,7 +61,7 @@ An offline refresh token's lifetimes are under **Admin**, **Tokens** in the admi
 | **Offline idle timeout** | 30 days (2,592,000 seconds) |
 | **Offline maximum lifetime** | 365 days (31,536,000 seconds) |
 
-The idle timeout is how long the token keeps working unused: each refresh hands your app a new token with the full idle timeout ahead of it. The maximum lifetime counts from the first token of the grant, when the user signed in, and no refresh goes past it. See [Duration units](/concepts/tokens/#duration-units) for how the admin console enters and reopens these durations. A client can override both on its own **Tokens** tab, where 0 uses these settings.
+Each refresh restarts the idle timeout. The maximum lifetime starts when Goiabada issues the first refresh token. No refresh can extend it. You can [override both limits](/concepts/clients/#tokens) on the client's **Tokens** tab. See [Duration units](/concepts/tokens/#duration-units).
 
 A normal refresh token uses its [session's idle timeout and maximum lifetime](/concepts/sessions/#how-long-a-session-lasts). A client can't override them. Each refresh counts as activity, so it keeps the browser's single sign-on from idling out.
 

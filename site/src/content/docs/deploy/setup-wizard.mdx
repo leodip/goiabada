@@ -6,7 +6,7 @@ description: Generate configuration and application credentials for Docker Compo
 import { Aside, CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
 import SetupWizardDownload from '../../../components/SetupWizardDownload.mdx';
 
-The setup wizard, `goiabada-setup`, asks you a few questions and writes the configuration for your deployment, including application keys and passwords. You supply the TLS certificates and private keys.
+The setup wizard, `goiabada-setup`, asks you a few questions and writes the configuration for your deployment, including application keys and passwords.
 
 <Steps>
 
@@ -24,7 +24,7 @@ The setup wizard, `goiabada-setup`, asks you a few questions and writes the conf
 
 3. Check the summary and answer yes to "Generate configuration files?".
 
-4. Start Goiabada with the command the wizard prints at the end. It also prints both URLs and where to find the admin password.
+4. For the default HTTPS setup, prepare the [Compose certificates](/deploy/docker-compose/#the-hop-to-the-auth-server) or [Kubernetes Secrets](/deploy/kubernetes/internal-tls/). Then follow the wizard's startup instructions. It prints both URLs and where to find the admin password.
 
 5. [Sign in to the admin console](/get-started/first-sign-in/).
 
@@ -143,11 +143,11 @@ A registry that asks for credentials needs them where the images are pulled:
 
 ## Where the secrets go
 
-The wizard keeps every secret in one file, and the rest of the configuration in another, so you can commit the second one.
+For Docker Compose and Kubernetes, you can commit the main configuration file. Keep your TLS private keys out of version control.
 
 - **Docker Compose:** the secrets are in `docker-compose.override.yml`. Docker Compose merges it into `docker-compose.yml` by itself, so `docker compose up -d` starts both.
 - **Kubernetes** keeps the secrets in `goiabada-secrets.yaml`. For a new deployment, [apply the Secrets first](/deploy/kubernetes/secrets/), supply the internal certificates for HTTPS, then apply the manifest.
-- **Native binaries:** `goiabada.env` is a single file that holds everything, secrets included.
+- **Native binaries:** `goiabada.env` holds the settings and secrets the wizard writes.
 
 <Aside type="danger">
 **Never** commit the secrets file. It holds the AES encryption key, which encrypts the client secrets, SMTP credentials, two-factor seeds and signing keys in the database. [Back the key up](/deploy/secrets/#back-up-the-aes-key) somewhere other than the database's backups: without it, that data can't be recovered.
@@ -231,7 +231,7 @@ Review the merged Compose configuration or rendered kustomization. Remove confli
 | `--type` | The deployment: `local`, `production`, `kubernetes` or `native`. Giving it turns off the questions. |
 | `--db` | The database: `mysql`, `postgres`, `mssql` or `sqlite`. Required with `--type`. |
 | `--auth-url` | The auth server's URL: an `http` or `https` URL with no user info, query, fragment or trailing `/`, at most 60 characters. Required with `--type`, except for `local`. |
-| `--internal-transport` | Production Compose and Kubernetes. `https` (default) requires a certificate per server and a CA bundle. Choose `mtls` only with strict operator-managed mutual TLS on all internal connections. `legacy-http` preserves existing HTTP listeners. See [Internal connections](/deploy/production-checklist/#the-hop-from-the-admin-console-to-the-auth-server). |
+| `--internal-transport` | Production Compose and Kubernetes. `https` (default) requires a certificate per server and a CA bundle. Choose `mtls` only with strict operator-managed mutual TLS on all internal connections. `legacy-http` keeps the HTTP listeners and requires `--answers` or `--keep-secrets`. See [Internal connections](/deploy/production-checklist/#the-hop-from-the-admin-console-to-the-auth-server). |
 | `--admin-url` | The admin console's URL: `https`, or `http` only on `127.0.0.1`, `[::1]` or `localhost`, with no user info, query, fragment or trailing `/`. Default: `https://admin.` and the auth server's domain, so `https://admin.example.com` for `https://auth.example.com`, and on Kubernetes the auth server's HTTPS port when it names one. Required when the auth server's host is an IP address or a single word. |
 | `--namespace` | Kubernetes: the namespace. Default: `goiabada`. |
 | `--create-namespace` | Kubernetes: `true` or `false`. `false` is for a namespace that [already exists](/deploy/kubernetes/overview/#a-namespace-that-already-exists), which neither file then declares. Default: `true`. |

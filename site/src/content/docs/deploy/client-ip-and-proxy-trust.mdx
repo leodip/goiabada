@@ -105,7 +105,7 @@ GOIABADA_AUTHSERVER_TRUSTED_PROXIES="127.0.0.1"
 
 The admin console's three variables are the same. Binding to `127.0.0.1` keeps off-host callers from reaching either server directly, so external clients go through the proxy. Loopback doesn't distinguish the proxy from other local processes: both servers trust forwarded headers from any local process connecting from `127.0.0.1`, and the admin console calls the auth server directly over loopback (`http://127.0.0.1:9090`), so control what runs on the host.
 
-For a proxy on another host, set each listen host to an address that host reaches and each list to that host's address, and restrict direct access to those ports to that proxy and the admin console's connection to port 9090.
+For a proxy on another host, bind each listener to an address the proxy can reach. Set each `TRUSTED_PROXIES` list to the proxy's address. Update the [admin console's internal URL](/deploy/native-binaries/#the-hop-to-the-auth-server) to match the auth server's listener. Restrict access to the proxy and the console's connection to port 9090.
 
 With no proxy in front (`--local-proxy=false`), the wizard turns forwarded headers off, and each client is the address it connects from.
 

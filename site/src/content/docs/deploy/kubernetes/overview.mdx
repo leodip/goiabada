@@ -61,14 +61,14 @@ The wizard writes two files. `goiabada-k8s.yaml` holds no secret, so you can com
 - **Two Deployments,** one per server, the auth server's at two replicas unless you answer otherwise and the admin console's at one, with a rolling update that never runs fewer pods than replicas and a spread over nodes. See [High availability](/deploy/kubernetes/high-availability/).
 - **Probes, a stop pause and a grace period** on every container. See [Probes and shutdown](/deploy/kubernetes/probes-and-shutdown/).
 - **Two PodDisruptionBudgets,** one per Deployment.
-- **Two ClusterIP Services,** `goiabada-authserver` on 9443 and `goiabada-adminconsole` on 9444.
+- **Two ClusterIP Services.** With HTTPS, `goiabada-authserver` uses 9443 and `goiabada-adminconsole` uses 9444. With `mtls` or `legacy-http`, they use 9090 and 9091 respectively.
 - **Two ingress-only NetworkPolicies,** if you ask for them. By default the wizard adds no ingress restrictions. The policies take effect only if your network plugin enforces them. See [Who can reach Goiabada](/deploy/kubernetes/security/#who-can-reach-goiabada).
-- **Two BackendTLSPolicies** when using Gateway API, one per Service.
+- **Two BackendTLSPolicies** when you use HTTPS with Gateway API, one per Service.
 - **A Gateway and three HTTPRoutes,** by default: one route per host name, and one redirecting HTTP to HTTPS. Other [routing modes](/deploy/kubernetes/routing/#the-routing-modes) attach the routes to a shared Gateway, create an Ingress per host or leave routing to you.
 - **A PodMonitor,** if you ask for one, or scrape annotations. See [Scrape on Kubernetes](/deploy/monitoring/#scrape-on-kubernetes).
 - **The standard labels** on every object, and any labels and annotations you add. See [Labels and annotations](#labels-and-annotations).
 
-`goiabada-secrets.yaml`, beside it, holds the Secrets the Deployments read: `goiabada-encryption-key`, with the AES key alone, `goiabada-secrets`, with every other secret, and, if you gave the wizard a database client certificate, `goiabada-db-client-tls`, with the certificate and its key. **Never** commit the file. See [Secrets](/deploy/kubernetes/secrets/).
+`goiabada-secrets.yaml`, beside it, holds the application Secrets: `goiabada-encryption-key`, with the AES key alone, `goiabada-secrets`, with the other application credentials, and, if you gave the wizard a database client certificate, `goiabada-db-client-tls`, with the certificate and its key. For HTTPS, [supply the internal TLS Secrets and CA ConfigMap separately](/deploy/kubernetes/internal-tls/#supply-the-certificates). **Never** commit the file. See [Secrets](/deploy/kubernetes/secrets/).
 
 Both servers trust one proxy hop with empty proxy lists to read forwarded client addresses, and log one record per request. See [Client IP and proxy trust](/deploy/client-ip-and-proxy-trust/#kubernetes) and [Logs](/deploy/logs/).
 
@@ -102,7 +102,7 @@ When your cluster's admission policies require labels or annotations of their ow
 
 Every object and both pod templates carry them, so a policy on Pods, such as one Kyverno extends to Deployments, is met as well as one on any other kind.
 
-A policy checks a Secret when it's created, so the Secrets you create yourself, the TLS Secrets you supply and the image pull secret, need the labels from the start. The steps the wizard prints add them, the standard labels and yours: the Secret is written locally, labeled and annotated there, and only then created:
+Add required labels and annotations before you create each Secret. The wizard prints commands that do this for public TLS Secrets you supply and for the image pull secret. For the [internal TLS Secrets and CA ConfigMap](/deploy/kubernetes/internal-tls/#supply-the-certificates), add them yourself.
 
 ```bash
 kubectl create secret docker-registry registry-credentials -n goiabada --docker-server=registry.example.com \

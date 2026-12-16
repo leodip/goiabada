@@ -87,7 +87,9 @@ An authorization code works once, for 60 seconds. [Refresh tokens](/concepts/ref
 
 ### Duration units
 
-The duration fields on **Admin**, **Sessions**, **Admin**, **Tokens**, and each client's **Tokens** tab accept whole numbers in seconds, minutes, hours, days, weeks or months (30 days each). Goiabada stores them in seconds and opens each field in the largest exact whole unit up to days, so 1 week reopens as 7 days and 1 month reopens as 30 days.
+Under **Admin**, set durations on **Sessions**, **Tokens** or a client's **Tokens** tab. Enter whole seconds, minutes, hours, days, weeks or months. A month is 30 days. Global durations range from 1 to 160,000,000 seconds. [Client overrides](/concepts/clients/#tokens) also accept 0.
+
+Goiabada stores durations in seconds. The console shows them in the largest whole unit that fits exactly, up to days. For example, 1 week reopens as 7 days and 1 month as 30 days.
 
 ## The access token
 
