@@ -50,7 +50,7 @@ If everyone is refused behind a proxy, tell the auth server to read the client's
 </Steps>
 
 <Aside type="danger">
-Trust forwarded headers only behind a proxy, and restrict direct access to port 9090 — leaving only the proxy and the admin console's own connection, or the admitted peers on Kubernetes ([Who can reach Goiabada](/deploy/kubernetes/security/#who-can-reach-goiabada)). With `TRUSTED_PROXIES` empty (or from an address listed in `TRUSTED_PROXIES`), a caller that connects directly can send any `X-Forwarded-For` it likes and pick the address it's limited under, and a proxy list doesn't prevent direct connections.
+Trust forwarded headers only behind a proxy, and restrict direct access to the auth server's listener — leaving only the proxy and the admin console's own connection, or the admitted peers on Kubernetes ([Who can reach Goiabada](/deploy/kubernetes/security/#who-can-reach-goiabada)). With `TRUSTED_PROXIES` empty (or from an address listed in `TRUSTED_PROXIES`), a caller that connects directly can send any `X-Forwarded-For` it likes and pick the address it's limited under, and a proxy list doesn't prevent direct connections.
 </Aside>
 
 [Client IP addresses](/reference/environment-variables/#client-ip-addresses) has the precise rules, and [Client IP and proxy trust](/deploy/client-ip-and-proxy-trust/) shows them for each setup.

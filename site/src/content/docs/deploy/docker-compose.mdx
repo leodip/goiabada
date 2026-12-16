@@ -20,11 +20,13 @@ The Compose files run the auth server, the admin console and the database on one
      --auth-url=https://auth.example.com --admin-url=https://admin.example.com
    ```
 
-   It writes `docker-compose.yml`, which you can commit, and `docker-compose.override.yml` beside it, which holds every secret. **Never** commit the override.
+   It writes `docker-compose.yml`, which you can commit, and `docker-compose.override.yml` beside it, which holds the generated secrets. **Never** commit the override.
 
 2. **Back up the AES key** from the override before anything else: see [Back up the AES key](/deploy/secrets/#back-up-the-aes-key).
 
-3. **Start Goiabada** with the command the wizard printed. With both files in the current directory, under their own names, it's:
+3. **Prepare the [internal certificates](#the-hop-to-the-auth-server)** and give the proxy the public CA bundle.
+
+4. **Start Goiabada** with the command the wizard printed. With both files in the current directory, under their own names, it's:
 
    ```bash
    docker compose up -d
@@ -32,14 +34,14 @@ The Compose files run the auth server, the admin console and the database on one
 
    Docker Compose reads the override without being asked. The first start seeds the database, which can take a minute.
 
-4. **Check both servers answer** on the host:
+5. **Check both servers answer** on the host:
 
    ```bash
-   curl http://127.0.0.1:9090/health   # healthy
-   curl http://127.0.0.1:9091/health   # healthy
+   curl --cacert internal-tls/ca.crt --resolve goiabada-authserver:9443:127.0.0.1 https://goiabada-authserver:9443/health
+   curl --cacert internal-tls/ca.crt --resolve goiabada-adminconsole:9444:127.0.0.1 https://goiabada-adminconsole:9444/health
    ```
 
-5. **Put a proxy in front,** with one of the three pages above, and then [sign in](/get-started/first-sign-in/).
+6. **Put a proxy in front,** with one of the three pages above, and then [sign in](/get-started/first-sign-in/).
 
 </Steps>
 
@@ -47,7 +49,7 @@ The Compose files run the auth server, the admin console and the database on one
 
 - **The database runs beside Goiabada,** in a container of its own for MySQL, PostgreSQL and SQL Server, with its data in a named volume. With SQLite, the auth server keeps the database file in the `sqlite-data` volume. [Database](/deploy/database/) covers using a database server of your own instead.
 - **The auth server starts once the database answers,** and the admin console once the auth server's [health check](#health-checks), `/app/goiabada-authserver healthcheck`, passes. A first start or an upgrade has up to five minutes to seed or migrate the database before Docker Compose counts the auth server unhealthy.
-- **Both servers publish their ports on `127.0.0.1` alone,** 9090 for the auth server and 9091 for the admin console. Off-host clients can't reach them directly and go through your proxy, while processes on the host and containers on the Compose network — including the admin console calling the auth server — still reach them directly: see [Client IP and proxy trust](/deploy/client-ip-and-proxy-trust/#reverse-proxy).
+- **Both servers publish their ports on `127.0.0.1` alone,** 9443 for the auth server and 9444 for the admin console. Off-host clients can't reach them directly and go through your proxy, while processes on the host and containers on the Compose network — including the admin console calling the auth server — still reach them directly: see [Client IP and proxy trust](/deploy/client-ip-and-proxy-trust/#reverse-proxy).
 - **Both servers trust one proxy hop** to tell them the client's IP address: see [Client IP and proxy trust](/deploy/client-ip-and-proxy-trust/#reverse-proxy).
 - **Each server gets up to 60 seconds to stop** when you run `docker compose down` or `restart`, so requests in flight finish.
 - **The wizard's rate limiter answer,** yes unless you said no, is written as `GOIABADA_AUTHSERVER_RATELIMITER_ENABLED`. See [Rate limits](/reference/environment-variables/#rate-limits).
@@ -58,48 +60,30 @@ The wizard's **Local testing** choice writes Compose files too, serving plain HT
 
 ## The hop to the auth server
 
-The admin console calls the auth server at `GOIABADA_AUTHSERVER_INTERNALBASEURL`, which the wizard sets to `http://goiabada-authserver:9090`: straight to the auth server's container, over the Compose network, without passing your proxy.
+The console calls `https://goiabada-authserver:9443` directly, before the public proxy is available. Both servers accept HTTPS only. Ask your internal certificate authority (CA) for two server certificates. Give each the DNS name below as a subject alternative name (SAN).
 
-That hop is plain HTTP, and it carries the admin console's client secret, its refresh token and administrators' tokens. Public HTTPS at your proxy covers a different connection. Leaving this hop unencrypted relies on trusting the host and the Compose network, as the comment above the variable notes; [The hop from the admin console to the auth server](/deploy/production-checklist/#the-hop-from-the-admin-console-to-the-auth-server) explains the limits of that assumption.
+| Directory beside the Compose file | DNS name | Files |
+|---|---|---|
+| `internal-tls/authserver/` | `goiabada-authserver` | `tls.crt` and `tls.key` |
+| `internal-tls/adminconsole/` | `goiabada-adminconsole` | `tls.crt` and `tls.key` |
 
-To encrypt this hop with verified HTTPS, turn on the auth server's HTTPS listener:
+Put each PEM certificate chain, leaf first, and its matching private key in its own directory. Put the public CA bundle at `internal-tls/ca.crt`. Keep signing keys elsewhere. **Never** commit private keys. Check [file permissions](#the-user-the-images-run-as) for both directories and their contents.
 
-<Steps>
+The wizard mounts each directory read-only in its server and the CA bundle in the console. Configure [Nginx](/deploy/reverse-proxy/#set-it-up) or [Cloudflare Tunnel](/deploy/cloudflare-tunnel/#set-it-up) to verify both DNS names, even though it connects to loopback.
 
-1. Make a certificate for the name the admin console calls, `goiabada-authserver`, from a certificate authority of your own, and mount it into the auth server's container, readable by [the user the images run as](#the-user-the-images-run-as).
+Renew the certificates before expiry. After replacing files, recreate the containers with `docker compose up -d --force-recreate --no-deps goiabada-authserver goiabada-adminconsole`. To change CAs, trust both in the console and proxy first, recreate the console and reload the proxy, then replace the server certificates. Repeat the health checks and [check the console connection](/troubleshooting/cant-reach-the-auth-server/) before removing the old CA and reloading trust.
 
-2. Turn on the auth server's HTTPS listener, in its `environment`:
-
-   ```yaml
-   - "GOIABADA_AUTHSERVER_LISTEN_HOST_HTTPS=0.0.0.0"
-   - "GOIABADA_AUTHSERVER_LISTEN_PORT_HTTPS=9443"
-   - "GOIABADA_AUTHSERVER_CERTFILE=/certs/goiabada-authserver.pem"
-   - "GOIABADA_AUTHSERVER_KEYFILE=/certs/goiabada-authserver-key.pem"
-   ```
-
-3. Mount your certificate authority's certificate into the admin console's container, then point the admin console at the listener and have it trust that authority with [`GOIABADA_ADMINCONSOLE_INTERNAL_CA_FILE`](/reference/environment-variables/#urls-and-listeners), in its `environment`:
-
-   ```yaml
-   - "GOIABADA_AUTHSERVER_INTERNALBASEURL=https://goiabada-authserver:9443"
-   - "GOIABADA_ADMINCONSOLE_INTERNAL_CA_FILE=/certs/ca.pem"
-   ```
-
-4. Restart both servers with `docker compose up -d`.
-
-</Steps>
-
-These steps encrypt only the admin console's direct connection. The auth server's HTTP listener on port 9090 stays on, and your reverse proxy on the host still forwards to it over HTTP. If the admin console can't reach the auth server after switching, see [Can't reach the auth server](/troubleshooting/cant-reach-the-auth-server/).
+For a deployment with strict mutual TLS, see the [production checklist](/deploy/production-checklist/#the-hop-from-the-admin-console-to-the-auth-server).
 
 ## The user the images run as
 
 Both images run as uid 10001 and gid 10001, and never as root. The image names them by number, since it has no `/etc/passwd`, so a platform that refuses a root container, such as Kubernetes with `runAsNonRoot`, can verify the user. The binary and the `/app` directory holding it belong to root, so the process can't replace what its next start runs.
 
-A file you mount into a container must be readable by uid 10001 or gid 10001, such as the certificate and key named by `GOIABADA_AUTHSERVER_CERTFILE` and `GOIABADA_AUTHSERVER_KEYFILE` (and the admin console's pair). A key file left at mode `0600` and owned by root can't be read; give it to the user, or to the group with mode `0640`:
+A file you mount into a container must be readable by uid 10001 or gid 10001, such as the certificate and key named by `GOIABADA_AUTHSERVER_CERTFILE` and `GOIABADA_AUTHSERVER_KEYFILE` (and the admin console's pair). A key file left at mode `0600` and owned by root can't be read; grant the group read access and ensure it can traverse each server directory.
 
 ```bash
-sudo chown 10001:10001 key.pem
-# or
-sudo chgrp 10001 key.pem && sudo chmod 0640 key.pem
+sudo chgrp 10001 internal-tls/authserver/tls.key internal-tls/adminconsole/tls.key
+sudo chmod 0640 internal-tls/authserver/tls.key internal-tls/adminconsole/tls.key
 ```
 
 The auth server writes to two directories, and its image creates both owned by 10001:
@@ -158,7 +142,7 @@ To check a container in a Compose file or an orchestrator of your own, use the e
 
 For the admin console, the test is `["CMD", "/app/goiabada-adminconsole", "healthcheck"]`. A `CMD-SHELL` test, or one that runs any other program, fails, since the images hold no shell and no other program. On Kubernetes, use an `httpGet` probe on `/health`, as the wizard's manifest does.
 
-The check asks the HTTP listener, `GOIABADA_AUTHSERVER_LISTEN_HOST_HTTP` and `GOIABADA_AUTHSERVER_LISTEN_PORT_HTTP`, whenever that listener is on. When it's off, the check asks the HTTPS one, which `GOIABADA_AUTHSERVER_LISTEN_HOST_HTTPS`, `GOIABADA_AUTHSERVER_LISTEN_PORT_HTTPS`, `GOIABADA_AUTHSERVER_CERTFILE` and `GOIABADA_AUTHSERVER_KEYFILE` turn on. A wildcard host, `0.0.0.0` or `::`, is asked on loopback. Over HTTPS, the check doesn't verify the certificate, which names your public host rather than loopback. The admin console's check reads its own `GOIABADA_ADMINCONSOLE_` variables of the same names.
+The check asks the HTTP listener, `GOIABADA_AUTHSERVER_LISTEN_HOST_HTTP` and `GOIABADA_AUTHSERVER_LISTEN_PORT_HTTP`, whenever that listener is on. When it's off, the check asks the HTTPS one, which `GOIABADA_AUTHSERVER_LISTEN_HOST_HTTPS`, `GOIABADA_AUTHSERVER_LISTEN_PORT_HTTPS`, `GOIABADA_AUTHSERVER_CERTFILE` and `GOIABADA_AUTHSERVER_KEYFILE` turn on. A wildcard host, `0.0.0.0` or `::`, is asked on loopback. Over HTTPS, the check doesn't verify the certificate, which typically names the service instead of loopback. The admin console's check reads its own `GOIABADA_ADMINCONSOLE_` variables of the same names.
 
 An automatic health check runs as a process of its own, and doesn't inherit the flags the server was started with. If you set the listener with flags, set it in the container's environment as well, or the check asks the default listener.
 
@@ -171,7 +155,7 @@ container=$(docker compose ps -q goiabada-authserver)
 docker run --rm -it --network container:$container --pid container:$container --user 10001:10001 busybox:1.37
 ```
 
-In the tool container, `ps` lists the server as PID 1, the server answers on `127.0.0.1:9090`, and `/proc/1/root/` holds the server's files, such as the SQLite database in `/proc/1/root/data/`. Only the server's own uid and gid can read that folder, so the tool container runs as `10001:10001`: as root, `ls /proc/1/root/` says `Permission denied`. If you run the server as another user, run the tool container as that one. For the admin console, use `goiabada-adminconsole`, which answers on `127.0.0.1:9091`.
+In the tool container, `ps` lists the server as PID 1, the server answers on `127.0.0.1:9443`, and `/proc/1/root/` holds the server's files, such as the SQLite database in `/proc/1/root/data/`. Only the server's own uid and gid can read that folder, so the tool container runs as `10001:10001`: as root, `ls /proc/1/root/` says `Permission denied`. If you run the server as another user, run the tool container as that one. For the admin console, use `goiabada-adminconsole`, which answers on `127.0.0.1:9444`.
 
 To read one file out, `docker compose cp` needs no tool container, and works on the read-only root file system:
 

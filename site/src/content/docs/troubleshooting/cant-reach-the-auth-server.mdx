@@ -30,7 +30,7 @@ The admin console calls the auth server on every page, for its settings and for 
 The usual causes:
 
 - **The auth server isn't running yet,** or stopped. Check its own `/health`.
-- **The internal URL is wrong for where the admin console runs.** Inside Docker Compose, `localhost` is the admin console's own container, not the auth server's. Use the auth server's service name, such as `http://goiabada-authserver:9090`.
+- **The internal URL is wrong for where the admin console runs.** Inside Docker Compose, `localhost` is the admin console's own container, not the auth server's. Use the auth server's service name, such as `https://goiabada-authserver:9443`.
 - **The internal URL is empty, and the public URL isn't reachable from inside,** such as a public hostname that only resolves outside your network, or a firewall that stops the admin console's host from reaching it.
 - **The internal URL is `https`, and its certificate isn't trusted** or doesn't name the host in the URL.
 - **On Kubernetes, the NetworkPolicies refuse a service mesh's port.** A mesh whose proxies deliver on a port of their own, such as Istio's ambient mode or Linkerd, needs that port admitted beside the auth server's: the error is a `connection reset by peer`, or `authserver returned status 504` from the mesh's proxy. See [Who can reach Goiabada](/deploy/kubernetes/security/#who-can-reach-goiabada).
@@ -48,7 +48,7 @@ The usual causes:
    When the auth server answers with its settings, the check prints the URL and exits `0`:
 
    ```
-   GET http://goiabada-authserver:9090/api/public/settings answered with the auth server's public settings
+   GET https://goiabada-authserver:9443/api/public/settings answered with the auth server's public settings
    ```
 
    If the request fails, it prints the error the admin console logs and exits `1`; match it against the causes above. If `GOIABADA_AUTHSERVER_BASEURL`, `GOIABADA_AUTHSERVER_INTERNALBASEURL` or `GOIABADA_ADMINCONSOLE_INTERNAL_CA_FILE` is malformed, or you passed an argument, it prints why and exits `2` without making a request.
@@ -76,7 +76,7 @@ docker compose run --rm --no-deps goiabada-adminconsole check-authserver
 To try another address before you change the file, give it to that container:
 
 ```bash
-docker compose run --rm --no-deps -e GOIABADA_AUTHSERVER_INTERNALBASEURL=http://goiabada-authserver:9090 goiabada-adminconsole check-authserver
+docker compose run --rm --no-deps -e GOIABADA_AUTHSERVER_INTERNALBASEURL=https://goiabada-authserver:9443 goiabada-adminconsole check-authserver
 ```
 
 ## Run the check on Kubernetes

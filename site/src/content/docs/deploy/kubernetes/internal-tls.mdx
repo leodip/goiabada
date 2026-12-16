@@ -1,277 +1,65 @@
 ---
 title: Internal TLS
-description: Encrypt the admin console's and gateway's connections to the auth server.
+description: Supply certificates for the auth server and admin console, verify both backend connections and rotate trust.
 ---
 
-import { Aside, CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
+import { Aside } from '@astrojs/starlight/components';
 
-This page helps you encrypt the admin console's and the gateway's connections to the auth server.
+This page helps you prepare the internal certificates for a Kubernetes deployment. Public certificates on a Gateway or Ingress cover a separate connection. For strict operator-managed mutual TLS instead, follow the [production checklist](/deploy/production-checklist/#the-hop-from-the-admin-console-to-the-auth-server).
 
-Start with [Gateway and certificates](/deploy/kubernetes/gateway-and-certificates/) or [Routing](/deploy/kubernetes/routing/). Keep these patches beside the wizard's `goiabada-k8s.yaml`. The first section applies under every routing mode; the second only where the manifest writes HTTPRoutes, to a Gateway of its own or someone else's.
+## Supply the certificates
 
-## Admin console to auth server
+Create the namespace first, or apply the wizard's `goiabada-secrets.yaml` if it creates the namespace. For a different namespace, change the `-n` arguments and the namespace between the dots in each `.goiabada.svc` name. Keep the Service and Secret names unchanged.
 
-This example uses cert-manager's [CA issuer](https://cert-manager.io/docs/configuration/ca/), with your authority's certificate in `ca.pem` and signing key in `ca-key.pem`. With an existing issuer, skip the signing Secret and Issuer below and set the Certificate's `issuerRef` to yours.
+Use your private certificate authority (CA) to issue two server certificates. Include both DNS names in each certificate's subject alternative names. The console calls the auth server by its short Service name. The Gateway verifies the name ending in `.svc`, independent of your cluster's DNS suffix.
+
+| TLS Secret | DNS names |
+|---|---|
+| `goiabada-authserver-internal` | `goiabada-authserver`, `goiabada-authserver.goiabada.svc` |
+| `goiabada-adminconsole-internal` | `goiabada-adminconsole`, `goiabada-adminconsole.goiabada.svc` |
+
+With an internal [cert-manager issuer](https://cert-manager.io/docs/usage/certificate/), create a Certificate for each row. Set `spec.secretName` to the Secret name and `spec.dnsNames` to both names. Wait for both Certificates to be ready. Otherwise, create the Secrets from the PEM chains and keys yourself.
+
+```bash
+kubectl create secret tls goiabada-authserver-internal -n goiabada \
+  --cert=authserver/tls.crt --key=authserver/tls.key
+kubectl create secret tls goiabada-adminconsole-internal -n goiabada \
+  --cert=adminconsole/tls.crt --key=adminconsole/tls.key
+```
+
+In either case, put the CA's public certificate bundle in `ca.crt` and share it with the admin console and Gateway.
+
+```bash
+kubectl create configmap goiabada-internal-ca -n goiabada \
+  --from-file=ca.crt --dry-run=client -o yaml | kubectl apply -f -
+```
 
 <Aside type="danger">
-**Never** commit the signing key or its Secret. Give the admin console only the authority's public certificate.
+**Never** commit private keys or put the CA signing key in the ConfigMap. Give each server only its own TLS Secret.
 </Aside>
 
-<Steps>
+## Verify the routing layer
 
-1. **Issue the auth server's certificate.** Import the authority into the namespace:
+- **Gateway API.** Check that your controller supports [BackendTLSPolicy](https://gateway-api.sigs.k8s.io/reference/api-types/policy/backendtlspolicy/) v1 before applying the manifest. The wizard writes one policy per Service, including for a shared Gateway. After applying, run `kubectl get backendtlspolicy -n goiabada -o yaml`. For each policy, check the intended Gateway under `status.ancestors`. Wait for `Accepted` and `ResolvedRefs` to be true for the current generation before sending traffic.
+- **Ingress.** Configure the controller to use HTTPS and verify both names against the CA before applying the Ingresses. This requires controller-specific settings. Keep them in a [kustomization](/deploy/kubernetes/gitops/#regenerate-or-patch). If your controller cannot verify both backends, use another routing layer or enforce strict mutual TLS.
+- **Your own routing.** Route to `goiabada-authserver` on 9443 and `goiabada-adminconsole` on 9444. Configure the trusted CA and the matching server name for each.
+- **TLS terminated upstream.** Protect the connection from the load balancer or CDN to your routing layer separately. With `--tls=external` that listener uses HTTP, so it requires an authenticated encrypted transport underneath.
 
-   ```bash
-   kubectl create secret tls goiabada-internal-ca -n goiabada \
-     --cert=ca.pem --key=ca-key.pem
-   ```
+## Check the connections
 
-   Save this as `internal-certificate.yaml`. Replace `goiabada` and `cluster.local` throughout these files if your namespace or cluster DNS domain differs.
+The admin console requests a token directly from `https://goiabada-authserver:9443` before it starts listening. It can start before the public routes are ready. Check [Can't reach the auth server](/troubleshooting/cant-reach-the-auth-server/) if it stays unready.
 
-   ```yaml
-   apiVersion: cert-manager.io/v1
-   kind: Issuer
-   metadata:
-     name: goiabada-internal-ca
-     namespace: goiabada
-   spec:
-     ca:
-       secretName: goiabada-internal-ca
-   ---
-   apiVersion: cert-manager.io/v1
-   kind: Certificate
-   metadata:
-     name: goiabada-authserver-internal
-     namespace: goiabada
-   spec:
-     secretName: goiabada-authserver-internal
-     dnsNames:
-     - goiabada-authserver
-     - goiabada-authserver.goiabada.svc.cluster.local
-     issuerRef:
-       name: goiabada-internal-ca
-       kind: Issuer
-   ```
-
-   ```bash
-   kubectl apply -f internal-certificate.yaml
-   kubectl wait -n goiabada --for=condition=Ready \
-     certificate/goiabada-authserver-internal --timeout=2m
-   ```
-
-2. **Share the public certificate.** Use the key `ca.crt`, which the gateway requires too:
-
-   ```bash
-   kubectl create configmap goiabada-internal-ca -n goiabada \
-     --from-file=ca.crt=ca.pem --dry-run=client -o yaml > internal-ca.yaml
-   kubectl apply -f internal-ca.yaml
-   ```
-
-3. **Mount the files and turn on HTTPS.** Save these patches as `internal-tls-patches.yaml`:
-
-   ```yaml
-   apiVersion: v1
-   kind: ConfigMap
-   metadata:
-     name: goiabada-authserver-config
-     namespace: goiabada
-   data:
-     GOIABADA_AUTHSERVER_CERTFILE: "/etc/goiabada/internal-tls/tls.crt"
-     GOIABADA_AUTHSERVER_KEYFILE: "/etc/goiabada/internal-tls/tls.key"
-     GOIABADA_AUTHSERVER_LISTEN_PORT_HTTPS: "9443"
-   ---
-   apiVersion: v1
-   kind: ConfigMap
-   metadata:
-     name: goiabada-adminconsole-config
-     namespace: goiabada
-   data:
-     GOIABADA_AUTHSERVER_INTERNALBASEURL: "https://goiabada-authserver:9443"
-     GOIABADA_ADMINCONSOLE_INTERNAL_CA_FILE: "/etc/goiabada/internal-ca/ca.crt"
-   ---
-   apiVersion: apps/v1
-   kind: Deployment
-   metadata:
-     name: goiabada-authserver
-     namespace: goiabada
-   spec:
-     template:
-       spec:
-         containers:
-         - name: authserver
-           ports:
-           - name: https
-             containerPort: 9443
-           volumeMounts:
-           - name: internal-tls
-             mountPath: /etc/goiabada/internal-tls
-             readOnly: true
-         volumes:
-         - name: internal-tls
-           secret:
-             secretName: goiabada-authserver-internal
-   ---
-   apiVersion: apps/v1
-   kind: Deployment
-   metadata:
-     name: goiabada-adminconsole
-     namespace: goiabada
-   spec:
-     template:
-       spec:
-         containers:
-         - name: adminconsole
-           volumeMounts:
-           - name: internal-ca
-             mountPath: /etc/goiabada/internal-ca
-             readOnly: true
-         volumes:
-         - name: internal-ca
-           configMap:
-             name: goiabada-internal-ca
-   ---
-   apiVersion: v1
-   kind: Service
-   metadata:
-     name: goiabada-authserver
-     namespace: goiabada
-   spec:
-     ports:
-     - name: https
-       port: 9443
-       targetPort: 9443
-   ```
-
-   The patch adds the `https` port beside the manifest's `http` one, 9090, which the gateway calls until the next section.
-
-4. **Apply the patches.** Save this as `kustomization.yaml`. Omit the final patch if you generated no NetworkPolicies.
-
-   ```yaml
-   apiVersion: kustomize.config.k8s.io/v1beta1
-   kind: Kustomization
-   resources:
-   - goiabada-k8s.yaml
-   patches:
-   - path: internal-tls-patches.yaml
-   - target:
-       kind: NetworkPolicy
-       name: goiabada-authserver
-     patch: |-
-       - op: add
-         path: /spec/ingress/0/ports/-
-         value:
-           protocol: TCP
-           port: 9443
-   ```
-
-   Apply it and restart both Deployments to read the ConfigMaps:
-
-   ```bash
-   kubectl apply -k .
-   kubectl rollout restart -n goiabada \
-     deployment/goiabada-authserver deployment/goiabada-adminconsole
-   kubectl rollout status -n goiabada deployment/goiabada-authserver --timeout=5m
-   kubectl rollout status -n goiabada deployment/goiabada-adminconsole --timeout=5m
-   ```
-
-   Keep using `kubectl apply -k .`: applying the wizard's manifest alone undoes these settings. A manifest the wizard [writes again](/deploy/setup-wizard/#run-it-again-on-a-deployment) stays this kustomization's base.
-
-5. **Sign in to the admin console and open Clients.** This checks its HTTPS connection to the auth server.
-
-   An unreadable CA file, or one without a certificate, stops the console. A TLS failure keeps its new pod unready. Check its logs or [Can't reach the auth server](/troubleshooting/cant-reach-the-auth-server/):
-
-   ```bash
-   kubectl logs -n goiabada deployment/goiabada-adminconsole
-   ```
-
-</Steps>
-
-## Gateway to auth server
-
-Complete the previous section first. This section is for a Gateway: with Ingresses, or routing of your own, the hop from your routing layer stays HTTP unless your controller's own backend TLS settings encrypt it, which these steps don't cover. A [`BackendTLSPolicy`](https://gateway-api.sigs.k8s.io/reference/api-types/policy/backendtlspolicy/) makes the gateway verify the auth server's certificate on the Service's `https` port. These steps are tested with **Envoy Gateway v1.9.1**.
-
-<Steps>
-
-1. **Create the policy.** Save this as `backend-tls.yaml`. Use the Service's namespace and a `hostname` that matches a DNS name in the certificate:
-
-   ```yaml
-   apiVersion: gateway.networking.k8s.io/v1
-   kind: BackendTLSPolicy
-   metadata:
-     name: goiabada-authserver
-     namespace: goiabada
-   spec:
-     targetRefs:
-     - group: ""
-       kind: Service
-       name: goiabada-authserver
-       sectionName: https
-     validation:
-       caCertificateRefs:
-       - group: ""
-         kind: ConfigMap
-         name: goiabada-internal-ca
-       hostname: goiabada-authserver.goiabada.svc.cluster.local
-   ```
-
-   Add `backend-tls.yaml` to `resources` in `kustomization.yaml`. Apply it before changing the route:
-
-   ```bash
-   kubectl apply -k .
-   kubectl get backendtlspolicy goiabada-authserver -n goiabada -o yaml
-   ```
-
-   Under `status.ancestors`, wait for `Accepted` and `ResolvedRefs` to be `"True"`, with their `observedGeneration` matching `metadata.generation`.
-
-2. **Switch the auth server's route to 9443.** Add this entry to `patches` in `kustomization.yaml`:
-
-   ```yaml
-   - target:
-       group: gateway.networking.k8s.io
-       version: v1
-       kind: HTTPRoute
-       name: goiabada-authserver
-     patch: |-
-       - op: replace
-         path: /spec/rules/0/backendRefs/0/port
-         value: 9443
-   ```
-
-   ```bash
-   kubectl apply -k .
-   ```
-
-3. **Check the connection.** Use your public auth server URL:
-
-   ```bash
-   curl --fail --show-error https://auth.example.com/health
-   ```
-
-   Allow a few seconds for the gateway to update, then expect `healthy`. Sign in and open Clients again. For a 503, check the policy's status, certificate DNS names, `ca.crt` and NetworkPolicy's 9443 rule.
-
-</Steps>
-
-The gateway's hop to the admin console on 9091 is still HTTP. Use an [encrypting network plugin or a service mesh](/deploy/kubernetes/security/#encrypt-the-hop-to-the-auth-server) to cover it too.
+Verify both public URLs and sign in to the console, then open **Clients**. Before going live, check in staging that each route fails when the backend certificate has the wrong name or an untrusted issuer. An HTTPS [health probe](/deploy/kubernetes/probes-and-shutdown/#health-endpoints) skips certificate verification.
 
 ## Certificate changes
 
-The auth server reads its certificate and key only at start. The console reads its CA file only at start; the gateway watches the ConfigMap.
+After each renewal, restart the Deployment that serves the changed certificate. Updating a Secret alone doesn't reload it.
 
-<Steps>
+```bash
+kubectl rollout restart -n goiabada deployment/goiabada-authserver
+kubectl rollout status -n goiabada deployment/goiabada-authserver
+kubectl rollout restart -n goiabada deployment/goiabada-adminconsole
+kubectl rollout status -n goiabada deployment/goiabada-adminconsole
+```
 
-1. **After each certificate renewal, restart the auth server:**
-
-   ```bash
-   kubectl rollout restart -n goiabada deployment/goiabada-authserver
-   ```
-
-2. **When changing authorities, trust both during the switch.** Put both CA certificates in `ca.pem`, regenerate and apply `internal-ca.yaml`, and restart the console before replacing the server's certificate. Remove the old CA and restart the console once the switch is complete.
-
-</Steps>
-
-## Next steps
-
-<CardGrid>
-  <LinkCard title="Security" description="Who reaches the pods, and which hops need encryption." href="/deploy/kubernetes/security/" />
-  <LinkCard title="Can't reach the auth server" description="Diagnose an internal URL or certificate failure." href="/troubleshooting/cant-reach-the-auth-server/" />
-</CardGrid>
+When changing CAs, put both public authorities in `ca.crt`, repeat the ConfigMap command and restart the console. Confirm your router trusts both before replacing either server certificate. After the rollout, check the connections again, remove the old CA, update the ConfigMap and reload trust in both the console and router.

@@ -41,10 +41,12 @@ func TestWizard_PrintedCommandsNameTheWrittenFiles(t *testing.T) {
 			if err := w.setup(); err != nil {
 				t.Fatalf("setup: %v\n%s", err, out)
 			}
-			got := runPrinted(t, dir, `kubectl() { printf '%s\n' "$@"; }`, completionLine(t, out.String(), "kubectl apply -f '"))
-			want := []string{"apply", "-f", name + "-secrets.yaml", "-f", name + ".yaml"}
-			if !slices.Equal(got, want) {
-				t.Errorf("kubectl receives %q, want %q", got, want)
+			for _, file := range []string{name + "-secrets.yaml", name + ".yaml"} {
+				command := completionLine(t, out.String(), "kubectl apply -f "+shellQuote(file))
+				got := runPrinted(t, dir, `kubectl() { printf '%s\n' "$@"; }`, command)
+				if want := []string{"apply", "-f", file}; !slices.Equal(got, want) {
+					t.Errorf("kubectl receives %q, want %q", got, want)
+				}
 			}
 		})
 		t.Run("production "+name, func(t *testing.T) {
@@ -104,7 +106,7 @@ func TestGeneratedHeaders_NameTheFilesAsWritten(t *testing.T) {
 	}{
 		{
 			name: "kubernetes renamed", kind: deploymentKubernetes, output: "identity deploy.yaml",
-			header:   []string{"#   kubectl apply -f 'identity deploy-secrets.yaml' -f 'identity deploy.yaml'\n", "# This file holds no secret: every one is in identity deploy-secrets.yaml.\n"},
+			header:   []string{"#   kubectl apply -f 'identity deploy-secrets.yaml' -f 'identity deploy.yaml'\n", "# This file holds no secret. The wizard writes application Secrets to identity deploy-secrets.yaml.\n"},
 			override: []string{"# The Secrets identity deploy.yaml reads.", "#   kubectl apply -f 'identity deploy-secrets.yaml' -f 'identity deploy.yaml'\n"},
 			defaults: []string{"goiabada-k8s.yaml", "goiabada-secrets.yaml"},
 		},

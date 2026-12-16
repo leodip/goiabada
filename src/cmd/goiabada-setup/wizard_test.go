@@ -99,6 +99,9 @@ func interactiveScript(d *deployment, e *engine) []scriptedStep {
 			scriptedStep{prompt: "Admin console URL (e.g., https://admin.example.com) [https://admin.example.org]: ", answer: ""},
 		)
 	}
+	if d.kind == deploymentProduction || d.kind == deploymentKubernetes {
+		steps = append(steps, scriptedStep{prompt: internalTransportPrompt})
+	}
 	if d.asksNamespace {
 		steps = append(steps,
 			scriptedStep{prompt: "Namespace [goiabada]: ", answer: ""},
@@ -175,10 +178,10 @@ func TestWizard_EveryDeploymentTypeRunsToItsFile(t *testing.T) {
 	}{
 		{deploymentLocal, "sqlite", []string{"Deployment type", "Database type", "Container images", "Admin credentials", "Generating credentials", "Generating configuration"}},
 		{deploymentLocal, "mysql", []string{"Deployment type", "Database type", "Container images", "Admin credentials", "Database password", "Generating credentials", "Generating configuration"}},
-		{deploymentProduction, "sqlite", []string{"Deployment type", "Database type", "Domain names", "Rate limiter", "Container images", "Admin credentials", "Generating credentials", "Generating configuration"}},
-		{deploymentProduction, "postgres", []string{"Deployment type", "Database type", "Domain names", "Rate limiter", "Container images", "Admin credentials", "Database password", "Generating credentials", "Generating configuration"}},
-		{deploymentKubernetes, "postgres", []string{"Deployment type", "Database type", "Domain names", "Kubernetes namespace", "Namespace creation", "Routing", "Gateway traffic policy", "Network policy", "Replicas", "Rate limiter", "Metrics", "Container images", "Labels and annotations", "Admin credentials", "Database connection", "Generating credentials", "Generating configuration"}},
-		{deploymentKubernetes, "mssql", []string{"Deployment type", "Database type", "Domain names", "Kubernetes namespace", "Namespace creation", "Routing", "Gateway traffic policy", "Network policy", "Replicas", "Rate limiter", "Metrics", "Container images", "Labels and annotations", "Admin credentials", "Database connection", "Generating credentials", "Generating configuration"}},
+		{deploymentProduction, "sqlite", []string{"Deployment type", "Database type", "Domain names", "Internal transport", "Rate limiter", "Container images", "Admin credentials", "Generating credentials", "Generating configuration"}},
+		{deploymentProduction, "postgres", []string{"Deployment type", "Database type", "Domain names", "Internal transport", "Rate limiter", "Container images", "Admin credentials", "Database password", "Generating credentials", "Generating configuration"}},
+		{deploymentKubernetes, "postgres", []string{"Deployment type", "Database type", "Domain names", "Internal transport", "Kubernetes namespace", "Namespace creation", "Routing", "Gateway traffic policy", "Network policy", "Replicas", "Rate limiter", "Metrics", "Container images", "Labels and annotations", "Admin credentials", "Database connection", "Generating credentials", "Generating configuration"}},
+		{deploymentKubernetes, "mssql", []string{"Deployment type", "Database type", "Domain names", "Internal transport", "Kubernetes namespace", "Namespace creation", "Routing", "Gateway traffic policy", "Network policy", "Replicas", "Rate limiter", "Metrics", "Container images", "Labels and annotations", "Admin credentials", "Database connection", "Generating credentials", "Generating configuration"}},
 		{deploymentNative, "sqlite", []string{"Deployment type", "Database type", "Domain names", "Reverse proxy", "Rate limiter", "Admin credentials", "Generating credentials", "Generating configuration"}},
 		{deploymentNative, "mysql", []string{"Deployment type", "Database type", "Domain names", "Reverse proxy", "Rate limiter", "Admin credentials", "Database connection", "Generating credentials", "Generating configuration"}},
 	}
@@ -276,7 +279,7 @@ func TestWizard_TheAbortWritesNothing(t *testing.T) {
 	full := interactiveScript(d, e)
 	cases := map[string][]scriptedStep{
 		"at the first prompt": {{prompt: "Select deployment type", err: errAborted}},
-		"at an answer halfway": append(slices.Clone(full[:4]),
+		"at an answer halfway": append(slices.Clone(full[:5]),
 			scriptedStep{prompt: "Namespace [goiabada]: ", err: errAborted}),
 		"declining the confirmation": append(slices.Clone(full[:len(full)-1]),
 			scriptedStep{prompt: "Generate configuration files? [Y/n]: ", answer: "n"}),
@@ -400,7 +403,7 @@ func TestWizard_NonInteractiveRunsFromTheFlags(t *testing.T) {
 		},
 		{
 			flags:    CLIFlags{DeploymentType: "production", DBType: "mysql", AuthServerURL: "https://auth.example.org", DBPassword: "db-secret"},
-			numbers:  []int{8, 9},
+			numbers:  []int{9, 10},
 			database: connectionCall{engine: "mysql", port: "3306", password: "db-secret", tlsMode: "prefer"},
 		},
 		{
@@ -408,7 +411,7 @@ func TestWizard_NonInteractiveRunsFromTheFlags(t *testing.T) {
 				DeploymentType: "k8s", DBType: "postgres", AuthServerURL: "https://auth.example.org",
 				Namespace: "identity", DBHost: "pg.internal", DBPort: "6543", DBName: "gb", DBUsername: "gbuser", DBPassword: "db-secret",
 			},
-			numbers:  []int{16, 17},
+			numbers:  []int{17, 18},
 			database: connectionCall{"postgres", "pg.internal", "6543", "gb", "gbuser", "db-secret", "prefer", ""},
 			checked:  true,
 		},
@@ -433,6 +436,9 @@ func TestWizard_NonInteractiveRunsFromTheFlags(t *testing.T) {
 				t.Errorf("headings %q, want only the two generating steps", titles)
 			}
 			c := w.config
+			if (c.Deployment.kind == deploymentProduction || c.Deployment.kind == deploymentKubernetes) && c.InternalTransport != "https" {
+				t.Errorf("internal transport %q, want https", c.InternalTransport)
+			}
 			got := connectionCall{c.Engine.name, c.DBHost, c.DBPort, c.DBName, c.DBUsername, c.DBPassword, c.DBTLSMode, c.DBTLSCAFile}
 			want := tc.database
 			if want.engine == "" {

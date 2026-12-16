@@ -82,7 +82,7 @@ func TestWizard_NetworkPoliciesAdmitTheServiceMeshPorts(t *testing.T) {
 			if name == "prompted, invalid first" && !strings.Contains(out.String(), `"http" is not a port`) {
 				t.Errorf("the invalid answer was not refused:\n%s", out)
 			}
-			for name, server := range map[string]int{"goiabada-authserver": 9090, "goiabada-adminconsole": 9091} {
+			for name, server := range map[string]int{"goiabada-authserver": 9443, "goiabada-adminconsole": 9444} {
 				policy, found := writtenDocuments(t, w)["NetworkPolicy"][name]
 				if !found {
 					if tc.flags.NetworkPolicy || tc.steps != nil {

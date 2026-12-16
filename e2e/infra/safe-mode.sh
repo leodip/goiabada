@@ -30,10 +30,10 @@ printf 'services:\n  %s:\n    environment:\n      GOIABADA_AUTHSERVER_BRAND_SAFE
 # Recreates the container when the value changed, and leaves it running when it did not.
 docker compose up -d --no-deps "$service" >safemode.log 2>&1 || { cat safemode.log >&2; exit 1; }
 for _ in $(seq 1 120); do
-  curl -fsS -o /dev/null --max-time 2 http://127.0.0.1:9090/health 2>/dev/null && break
+  curl -fsS -o /dev/null --max-time 2 -K internal.curl "$(cat auth-url)/health" 2>/dev/null && break
   sleep 0.5
 done
-curl -fsS -o /dev/null --max-time 2 http://127.0.0.1:9090/health 2>/dev/null || {
+curl -fsS -o /dev/null --max-time 2 -K internal.curl "$(cat auth-url)/health" 2>/dev/null || {
   docker compose logs --no-color --tail 30 "$service" >&2
   echo "the auth server did not answer within a minute" >&2
   exit 1

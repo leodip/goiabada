@@ -71,6 +71,11 @@ var wizardSteps = []wizardStep{
 		run:     (*wizard).askURLs,
 	},
 	{
+		title:   "Internal transport",
+		applies: func(c *Config) bool { return c.Deployment.usesInternalTransport() },
+		run:     (*wizard).configureInternalTransport,
+	},
+	{
 		title:   "Kubernetes namespace",
 		applies: func(c *Config) bool { return c.Deployment.asksNamespace },
 		run:     (*wizard).askNamespace,
@@ -236,6 +241,9 @@ func (w *wizard) chooseDeployment() error {
 		}
 	}
 	w.config.Deployment = target
+	if !target.usesInternalTransport() && w.flags.InternalTransport != "" {
+		return errs.New("--internal-transport applies only to production Compose and Kubernetes")
+	}
 	// The files are placed here, before any step reports a secret, so each can say where it will be.
 	w.paths = resolveOutputPaths(target, w.flags.Output)
 	if err := w.confirmOverwrite(); err != nil {

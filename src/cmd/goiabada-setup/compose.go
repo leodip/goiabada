@@ -44,6 +44,10 @@ func generateDockerCompose(config *Config, paths outputPaths) string {
 	var sb strings.Builder
 
 	writeGeneratedFrom(&sb, paths)
+	if config.InternalTransport == transportHTTPS {
+		sb.WriteString("# Before startup, supply internal-tls/{authserver,adminconsole}/tls.crt and tls.key, and internal-tls/ca.crt.\n")
+		sb.WriteString("# Configure the host proxy to verify both backends. See https://goiabada.dev/deploy/docker-compose/#the-hop-to-the-auth-server\n")
+	}
 	fmt.Fprintf(&sb, "# Run: %s\n", composeUpCommand(paths))
 	sb.WriteString("# This file holds no secret: docker compose merges every one in from\n")
 	fmt.Fprintf(&sb, "# %s, beside it.\n", filepath.Base(paths.secrets))
@@ -105,8 +109,6 @@ func generateAuthServerService(config *Config) string {
 
 	behindProxy := config.Deployment.behindProxy
 
-	authInternalURL := "http://goiabada-authserver:9090"
-
 	sb.WriteString("  goiabada-authserver:\n")
 	writeComposeImage(&sb, config, authServerImage)
 	sb.WriteString("    restart: unless-stopped\n")
@@ -132,7 +134,7 @@ func generateAuthServerService(config *Config) string {
 	// for production bind to localhost only (nginx access)
 	sb.WriteString("    ports:\n")
 	if behindProxy {
-		sb.WriteString("      - 127.0.0.1:9090:9090\n")
+		fmt.Fprintf(&sb, "      - 127.0.0.1:%[1]d:%[1]d\n", config.authBackend().port)
 	} else {
 		sb.WriteString("      - 9090:9090\n")
 	}
@@ -148,8 +150,13 @@ func generateAuthServerService(config *Config) string {
 	sb.WriteString("      # failures in that window do not count, and the first success ends it.\n")
 	fmt.Fprintf(&sb, "      start_period: %s\n", composeAuthServerStartPeriod)
 
-	if !config.Engine.hasServer {
+	if !config.Engine.hasServer || config.InternalTransport == transportHTTPS {
 		sb.WriteString("    volumes:\n")
+	}
+	if config.InternalTransport == transportHTTPS {
+		fmt.Fprintf(&sb, "      - ./internal-tls/authserver:%s:ro\n", internalTLSDir)
+	}
+	if !config.Engine.hasServer {
 		fmt.Fprintf(&sb, "      - %s:%s\n", config.Engine.volume, config.Engine.mount)
 	}
 
@@ -158,13 +165,17 @@ func generateAuthServerService(config *Config) string {
 	writeComposeVariable(&sb, "GOIABADA_ADMIN_EMAIL", config.AdminEmail)
 	writeComposeVariable(&sb, "GOIABADA_APPNAME", seededAppName)
 	writeComposeVariable(&sb, "GOIABADA_AUTHSERVER_BASEURL", config.AuthServerURL)
-	writeComposeInternalURL(&sb, authInternalURL)
-	writeComposeVariable(&sb, "GOIABADA_AUTHSERVER_LISTEN_HOST_HTTP", "0.0.0.0")
-	writeComposeVariable(&sb, "GOIABADA_AUTHSERVER_LISTEN_PORT_HTTP", "9090")
-	writeComposeVariable(&sb, "GOIABADA_AUTHSERVER_LISTEN_HOST_HTTPS", "")
-	writeComposeVariable(&sb, "GOIABADA_AUTHSERVER_LISTEN_PORT_HTTPS", "")
-	writeComposeVariable(&sb, "GOIABADA_AUTHSERVER_CERTFILE", "")
-	writeComposeVariable(&sb, "GOIABADA_AUTHSERVER_KEYFILE", "")
+	writeComposeInternalURL(&sb, config)
+	if config.InternalTransport == transportHTTPS {
+		config.authBackend().writeHTTPS("AUTHSERVER", func(name, value string) { writeComposeVariable(&sb, name, value) })
+	} else {
+		writeComposeVariable(&sb, "GOIABADA_AUTHSERVER_LISTEN_HOST_HTTP", "0.0.0.0")
+		writeComposeVariable(&sb, "GOIABADA_AUTHSERVER_LISTEN_PORT_HTTP", "9090")
+		writeComposeVariable(&sb, "GOIABADA_AUTHSERVER_LISTEN_HOST_HTTPS", "")
+		writeComposeVariable(&sb, "GOIABADA_AUTHSERVER_LISTEN_PORT_HTTPS", "")
+		writeComposeVariable(&sb, "GOIABADA_AUTHSERVER_CERTFILE", "")
+		writeComposeVariable(&sb, "GOIABADA_AUTHSERVER_KEYFILE", "")
+	}
 	writeComposeTrust(&sb, behindProxy, "AUTHSERVER")
 	if config.Deployment.asksRateLimiter {
 		for _, line := range config.rateLimiterComment() {
@@ -208,8 +219,6 @@ func generateAdminConsoleService(config *Config) string {
 
 	behindProxy := config.Deployment.behindProxy
 
-	authInternalURL := "http://goiabada-authserver:9090"
-
 	sb.WriteString("  goiabada-adminconsole:\n")
 	writeComposeImage(&sb, config, adminConsoleImage)
 	sb.WriteString("    restart: unless-stopped\n")
@@ -228,28 +237,37 @@ func generateAdminConsoleService(config *Config) string {
 	// for production bind to localhost only (nginx access)
 	sb.WriteString("    ports:\n")
 	if behindProxy {
-		sb.WriteString("      - 127.0.0.1:9091:9091\n")
+		fmt.Fprintf(&sb, "      - 127.0.0.1:%[1]d:%[1]d\n", config.adminBackend().port)
 	} else {
 		sb.WriteString("      - 9091:9091\n")
 	}
 
 	sb.WriteString("    networks:\n")
 	sb.WriteString("      - goiabada-network\n")
+	if config.InternalTransport == transportHTTPS {
+		sb.WriteString("    volumes:\n")
+		fmt.Fprintf(&sb, "      - ./internal-tls/adminconsole:%s:ro\n", internalTLSDir)
+		fmt.Fprintf(&sb, "      - ./internal-tls/ca.crt:%s:ro\n", internalCAFile)
+	}
 	sb.WriteString("    environment:\n")
 	writeComposeVariable(&sb, "TZ", "UTC")
 	writeComposeVariable(&sb, "GOIABADA_ADMINCONSOLE_BASEURL", config.AdminConsoleURL)
-	writeComposeVariable(&sb, "GOIABADA_ADMINCONSOLE_LISTEN_HOST_HTTP", "0.0.0.0")
-	writeComposeVariable(&sb, "GOIABADA_ADMINCONSOLE_LISTEN_PORT_HTTP", "9091")
-	writeComposeVariable(&sb, "GOIABADA_ADMINCONSOLE_LISTEN_HOST_HTTPS", "")
-	writeComposeVariable(&sb, "GOIABADA_ADMINCONSOLE_LISTEN_PORT_HTTPS", "")
-	writeComposeVariable(&sb, "GOIABADA_ADMINCONSOLE_CERTFILE", "")
-	writeComposeVariable(&sb, "GOIABADA_ADMINCONSOLE_KEYFILE", "")
+	if config.InternalTransport == transportHTTPS {
+		config.adminBackend().writeHTTPS("ADMINCONSOLE", func(name, value string) { writeComposeVariable(&sb, name, value) })
+	} else {
+		writeComposeVariable(&sb, "GOIABADA_ADMINCONSOLE_LISTEN_HOST_HTTP", "0.0.0.0")
+		writeComposeVariable(&sb, "GOIABADA_ADMINCONSOLE_LISTEN_PORT_HTTP", "9091")
+		writeComposeVariable(&sb, "GOIABADA_ADMINCONSOLE_LISTEN_HOST_HTTPS", "")
+		writeComposeVariable(&sb, "GOIABADA_ADMINCONSOLE_LISTEN_PORT_HTTPS", "")
+		writeComposeVariable(&sb, "GOIABADA_ADMINCONSOLE_CERTFILE", "")
+		writeComposeVariable(&sb, "GOIABADA_ADMINCONSOLE_KEYFILE", "")
+	}
 	writeComposeTrust(&sb, behindProxy, "ADMINCONSOLE")
 	writeComposeVariable(&sb, "GOIABADA_ADMINCONSOLE_LOG_HTTP_REQUESTS", "true")
 	writeComposeVariable(&sb, "GOIABADA_ADMINCONSOLE_LOG_LEVEL", "info")
 	writeComposeVariable(&sb, "GOIABADA_ADMINCONSOLE_LOG_FORMAT", "text")
 	writeComposeVariable(&sb, "GOIABADA_AUTHSERVER_BASEURL", config.AuthServerURL)
-	writeComposeInternalURL(&sb, authInternalURL)
+	writeComposeInternalURL(&sb, config)
 	sb.WriteString("\n")
 
 	return sb.String()
@@ -361,15 +379,9 @@ func writeHardening(sb *strings.Builder, tmpComment ...string) {
 	sb.WriteString("      - /tmp\n")
 }
 
-// internalHopComment is the line above every GOIABADA_AUTHSERVER_INTERNALBASEURL the Compose file and
-// the Kubernetes manifest write: the URL is plain HTTP, and the admin console's client secret,
-// refresh token and administrators' tokens cross it unencrypted (#505).
-const internalHopComment = "# Plain HTTP: the admin console's secret and tokens cross this hop unencrypted, so it assumes a network you trust."
-
-// writeComposeInternalURL writes the internal URL's entry under internalHopComment.
-func writeComposeInternalURL(sb *strings.Builder, url string) {
-	fmt.Fprintf(sb, "      %s\n", internalHopComment)
-	writeComposeVariable(sb, "GOIABADA_AUTHSERVER_INTERNALBASEURL", url)
+func writeComposeInternalURL(sb *strings.Builder, config *Config) {
+	fmt.Fprintf(sb, "      %s\n", config.internalComment())
+	writeComposeVariable(sb, "GOIABADA_AUTHSERVER_INTERNALBASEURL", config.internalURL())
 }
 
 // writeComposeVariable writes one entry of a service's list-form environment, quoted whole, so

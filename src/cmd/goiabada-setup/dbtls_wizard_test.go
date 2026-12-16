@@ -551,6 +551,15 @@ func TestEnvFile_WritesTheTLSModeAndTheCAFile(t *testing.T) {
 // read-only into the auth server's pod, at the path the auth server's ConfigMap names as
 // GOIABADA_DB_TLS_CA_FILE. Without a CA file the manifest gains nothing (#502 decision 8).
 func TestKubernetesManifest_CarriesTheDatabaseCA(t *testing.T) {
+	dbVolumes := func(spec map[string]any, key string) []any {
+		var found []any
+		for _, entry := range at[[]any](t, spec, key) {
+			if at[string](t, entry, "name") == "goiabada-db-ca" {
+				found = append(found, entry)
+			}
+		}
+		return found
+	}
 	ca := readTestCA(t)
 
 	t.Run("with a CA file", func(t *testing.T) {
@@ -577,12 +586,12 @@ func TestKubernetesManifest_CarriesTheDatabaseCA(t *testing.T) {
 		caFile := at[string](t, settings, "GOIABADA_DB_TLS_CA_FILE")
 
 		podSpec := at[map[string]any](t, deploymentNamed(t, docs, "goiabada-authserver"), "spec", "template", "spec")
-		volume := only[map[string]any](t, at[[]any](t, podSpec, "volumes"), "the auth server's volumes")
+		volume := only[map[string]any](t, dbVolumes(podSpec, "volumes"), "the auth server's DB CA volumes")
 		if got := at[string](t, volume, "configMap", "name"); got != "goiabada-db-ca" {
 			t.Errorf("the auth server's volume is ConfigMap %q, want goiabada-db-ca", got)
 		}
 		container := only[map[string]any](t, at[[]any](t, podSpec, "containers"), "the auth server's containers")
-		mount := only[map[string]any](t, at[[]any](t, container, "volumeMounts"), "the auth server's volume mounts")
+		mount := only[map[string]any](t, dbVolumes(container, "volumeMounts"), "the auth server's DB CA mounts")
 		if at[string](t, mount, "name") != at[string](t, volume, "name") {
 			t.Errorf("the mount %v names another volume than %v", mount, volume)
 		}
@@ -602,7 +611,7 @@ func TestKubernetesManifest_CarriesTheDatabaseCA(t *testing.T) {
 		}
 
 		admin := at[map[string]any](t, deploymentNamed(t, docs, "goiabada-adminconsole"), "spec", "template", "spec")
-		if _, mounted := admin["volumes"]; mounted {
+		if len(dbVolumes(admin, "volumes")) != 0 {
 			t.Errorf("the admin console mounts a volume: %v", admin["volumes"])
 		}
 	})
@@ -623,7 +632,7 @@ func TestKubernetesManifest_CarriesTheDatabaseCA(t *testing.T) {
 				t.Errorf("%s: GOIABADA_DB_TLS_CA_FILE with no CA file", mode)
 			}
 			podSpec := at[map[string]any](t, deploymentNamed(t, docs, "goiabada-authserver"), "spec", "template", "spec")
-			if _, mounted := podSpec["volumes"]; mounted {
+			if len(dbVolumes(podSpec, "volumes")) != 0 {
 				t.Errorf("%s: the auth server mounts a volume with no CA file", mode)
 			}
 		}

@@ -12,6 +12,7 @@ type: "production"
 db: "postgres"
 auth-url: "https://auth.example.com"
 admin-url: "https://admin.example.com"
+internal-transport: "https"
 rate-limiter: true
 image-repository: "registry.example.com/mirror/goiabada"
 image-digest: false

@@ -319,6 +319,9 @@ func TestKeepSecrets_AnInteractiveRunAsksNoSecret(t *testing.T) {
 
 			var steps []scriptedStep
 			for _, step := range interactiveScript(d, e) {
+				if strings.HasPrefix(step.prompt, "Internal transport") {
+					step = scriptedStep{prompt: "Internal transport (https, mtls or legacy-http): ", answer: "https"}
+				}
 				if !step.hidden && step.prompt != "Test database connection? [Y/n]: " {
 					steps = append(steps, step)
 				}
@@ -368,6 +371,8 @@ func TestKeepSecrets_AnInteractiveRunKeepsTheClientCertificate(t *testing.T) {
 	for _, step := range withTLSAnswers(t, deploymentKubernetes, "5", "") {
 		switch {
 		case step.hidden, step.prompt == "Test database connection? [Y/n]: ":
+		case strings.HasPrefix(step.prompt, "Internal transport"):
+			steps = append(steps, scriptedStep{prompt: "Internal transport (https, mtls or legacy-http): ", answer: "https"})
 		case step.prompt == clientCertPrompt:
 			steps = append(steps, scriptedStep{prompt: keptClientCertPrompt, answer: "y"})
 		default:
@@ -418,5 +423,72 @@ func TestAnswers_AnEmptyFlagReplacesTheAnswer(t *testing.T) {
 		if strings.Contains(manifest, gone) {
 			t.Errorf("the manifest still names %s", gone)
 		}
+	}
+}
+
+func TestInternalTransportRegeneration(t *testing.T) {
+	for _, kind := range []deploymentType{deploymentProduction, deploymentKubernetes} {
+		t.Run(deployments[kind].name, func(t *testing.T) {
+			dir := t.TempDir()
+			paths := writeDeployment(t, goldenConfig(kind, "postgres"), dir)
+			old := strings.Replace(readFile(t, paths.answers), "internal-transport: \"https\"\n", "", 1)
+			if err := os.WriteFile(paths.answers, []byte(old), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			args := []string{"--answers", paths.answers, "--keep-secrets", "--output", dir}
+			for _, tc := range []struct{ override, mode, message string }{
+				{"", "legacy-http", "Legacy HTTP"},
+				{"", "legacy-http", "Legacy HTTP"},
+				{"mtls", "mtls", "strict mutual TLS"},
+				{"", "mtls", "strict mutual TLS"},
+				{"https", "https", "Internal HTTPS"},
+				{"", "https", "Internal HTTPS"},
+			} {
+				run := slices.Clone(args)
+				if tc.override != "" {
+					run = append(run, "--internal-transport="+tc.override)
+				}
+				w, out, err := runWithAnswers(t, run...)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !strings.Contains(out, tc.message) || !strings.Contains(readFile(t, paths.answers), "internal-transport: \""+tc.mode+"\"") {
+					t.Fatalf("missing %s choice or guidance: %s", tc.mode, out)
+				}
+				desc := readFile(t, paths.description)
+				https := tc.mode == "https"
+				if strings.Contains(desc, "https://goiabada-authserver:9443") != https ||
+					strings.Contains(desc, "http://goiabada-authserver:9090") == https {
+					t.Fatalf("wrong endpoints for %s", tc.mode)
+				}
+				if !https {
+					checkHTTPBackends(t, w, desc)
+				}
+				if strings.Contains(desc, "kind: BackendTLSPolicy") != (https && kind == deploymentKubernetes) {
+					t.Fatalf("wrong backend TLS policy selection for %s", tc.mode)
+				}
+				if readFile(t, paths.secrets) != keptSecrets {
+					t.Fatal("replaced existing secrets")
+				}
+			}
+		})
+	}
+}
+
+func TestInternalTransportRefusesAmbiguousOrInvalidChoice(t *testing.T) {
+	for _, flags := range []CLIFlags{
+		{DeploymentType: "local", InternalTransport: "mtls"},
+		{DeploymentType: "native", InternalTransport: "https"},
+		{DeploymentType: "production", DBType: "sqlite", AuthServerURL: "https://auth.example.org", KeepSecrets: true},
+		{DeploymentType: "production", DBType: "sqlite", AuthServerURL: "https://auth.example.org", InternalTransport: "legacy-http"},
+		{DeploymentType: "kubernetes", DBType: "postgres", AuthServerURL: "https://auth.example.org", InternalTransport: "automatic"},
+	} {
+		w, _, _, _ := testWizard(t, &flags, nil)
+		if err := w.setup(); err == nil || !strings.Contains(err.Error(), "--internal-transport") {
+			t.Errorf("expected transport error, got %v", err)
+		}
+	}
+	if _, err := parseFlags([]string{"--internal-transport="}, &strings.Builder{}); err == nil {
+		t.Error("blank override accepted")
 	}
 }

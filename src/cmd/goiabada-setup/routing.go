@@ -19,18 +19,30 @@ const (
 // implementation but the class answered, which for envoy-gateway is the eg class the completion
 // message has the operator create for Envoy Gateway (#430).
 //
-// The Gateway modes keep the routes' names and their one rule, which the Internal TLS guide's
-// kustomization patches by name and position (#687).
+// Preserve route names and rule order for existing kustomizations.
 func writeRouting(sb *strings.Builder, config *Config) {
-	if config.Routing == routingNone {
-		sb.WriteString("# No route: the Services goiabada-authserver, port 9090, and goiabada-adminconsole, port\n")
-		sb.WriteString("# 9091, are routed by what you run in front of them, which must serve each URL above over\n")
-		sb.WriteString("# HTTPS and redirect plain HTTP.\n")
-		return
+	https := config.InternalTransport == transportHTTPS
+	if config.TLS == tlsExternal {
+		sb.WriteString("# Protect the connection from the TLS terminator to the routing layer with authenticated encryption.\n")
 	}
-	if config.Routing == routingIngress {
+	switch config.Routing {
+	case routingNone:
+		fmt.Fprintf(sb, "# Route the public HTTPS hosts to goiabada-authserver:%d and goiabada-adminconsole:%d. Redirect plain HTTP.\n",
+			config.authBackend().port, config.adminBackend().port)
+		if https {
+			sb.WriteString("# Verify each backend's certificate and DNS name against the internal CA.\n")
+		}
+		return
+	case routingIngress:
+		if https {
+			sb.WriteString("# Configure your Ingress controller to verify both HTTPS backends before applying these Ingresses.\n")
+		}
 		writeIngresses(sb, config)
 		return
+	}
+	if https {
+		writeBackendTLS(sb, config, "goiabada-authserver")
+		writeBackendTLS(sb, config, "goiabada-adminconsole")
 	}
 
 	// Routing is Gateway API rather than Ingress by default: the one controller the Ingresses were
@@ -50,9 +62,9 @@ func writeRouting(sb *strings.Builder, config *Config) {
 		writeGateway(sb, config, authHost, adminHost)
 		sb.WriteString("\n")
 	}
-	writeHTTPRoute(sb, config, "goiabada-authserver", parent, parent.authListener, authHost, 9090)
+	writeHTTPRoute(sb, config, "goiabada-authserver", parent, parent.authListener, authHost, config.authBackend().port)
 	sb.WriteString("\n")
-	writeHTTPRoute(sb, config, "goiabada-adminconsole", parent, parent.adminListener, adminHost, 9091)
+	writeHTTPRoute(sb, config, "goiabada-adminconsole", parent, parent.adminListener, adminHost, config.adminBackend().port)
 	if config.writesRedirect() {
 		sb.WriteString("\n")
 		writeHTTPSRedirect(sb, config, authHost, adminHost, httpsPortOf(config.AuthServerURL))
@@ -184,10 +196,10 @@ func writeIngresses(sb *strings.Builder, config *Config) {
 		sb.WriteString("# The certificates are the TLS Secrets each Ingress names, which you supply in this\n")
 		sb.WriteString("# namespace and renew before they expire.\n")
 	}
-	writeIngress(sb, config, "goiabada-authserver", hostOf(config.AuthServerURL), 9090, config.TLSSecretAuth)
+	writeIngress(sb, config, "goiabada-authserver", hostOf(config.AuthServerURL), config.authBackend().port, config.TLSSecretAuth)
 	sb.WriteString("\n")
 	sb.WriteString("---\n")
-	writeIngress(sb, config, "goiabada-adminconsole", hostOf(config.AdminConsoleURL), 9091, config.TLSSecretAdmin)
+	writeIngress(sb, config, "goiabada-adminconsole", hostOf(config.AdminConsoleURL), config.adminBackend().port, config.TLSSecretAdmin)
 }
 
 // writeIngress writes the Ingress sending host to service's port, ending TLS with the certificate in
@@ -227,4 +239,15 @@ func (c *Config) issuerAnnotations() []keyValue {
 		return nil
 	}
 	return []keyValue{{c.certManagerAnnotation(), c.TLSIssuer}}
+}
+
+// The SNI name is a certificate identity, independent of the cluster DNS suffix.
+// The controller connects to the Service endpoints, without resolving this name.
+func writeBackendTLS(sb *strings.Builder, config *Config, service string) {
+	sb.WriteString("---\napiVersion: gateway.networking.k8s.io/v1\nkind: BackendTLSPolicy\n")
+	config.writeMetadata(sb, objectMetadata{name: service, component: componentOf(service)})
+	sb.WriteString("spec:\n  targetRefs:\n  - group: \"\"\n    kind: Service\n")
+	fmt.Fprintf(sb, "    name: %s\n    sectionName: https\n", service)
+	sb.WriteString("  validation:\n    caCertificateRefs:\n    - group: \"\"\n      kind: ConfigMap\n      name: goiabada-internal-ca\n")
+	fmt.Fprintf(sb, "    hostname: %s\n\n", yamlQuote(service+"."+config.K8sNamespace+".svc"))
 }

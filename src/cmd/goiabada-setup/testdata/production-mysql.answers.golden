@@ -12,6 +12,7 @@ type: "production"
 db: "mysql"
 auth-url: "https://auth.example.com"
 admin-url: "https://admin.example.com"
+internal-transport: "https"
 rate-limiter: true
 image-repository: "docker.io/leodip/goiabada"
 image-digest: true

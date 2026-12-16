@@ -481,8 +481,8 @@ func networkPolicyComment(t *testing.T, content, name string) string {
 }
 
 // On yes, each Deployment gets an ingress-only NetworkPolicy: the auth server's pods admit TCP
-// 9090 from all pods in the selected routing namespace and from any pod labelled
-// app: goiabada-adminconsole in the deployment namespace, the admin console's admit TCP 9091 from
+// 9443 from all pods in the selected routing namespace and from any pod labelled
+// app: goiabada-adminconsole in the deployment namespace, the admin console's admit TCP 9444 from
 // all pods in the selected routing namespace, and neither states an egress rule, since the SMTP
 // server and the database host are nothing a NetworkPolicy can select. Each comment names those
 // actual peers, explains CNI enforcement, additive policies and node traffic, links Kubernetes
@@ -514,7 +514,7 @@ func TestKubernetesManifest_AdmitsRoutingNamespaceAndConsolePeersWhenAsked(t *te
 				comment []string
 			}{
 				"goiabada-authserver": {
-					port: 9090,
+					port: 9443,
 					from: []any{routingNS, adminConsole},
 					comment: []string{
 						"all pods in the namespace " + tc.proxyNamespace,
@@ -529,7 +529,7 @@ func TestKubernetesManifest_AdmitsRoutingNamespaceAndConsolePeersWhenAsked(t *te
 					},
 				},
 				"goiabada-adminconsole": {
-					port: 9091,
+					port: 9444,
 					from: []any{routingNS},
 					comment: []string{
 						"all pods in the namespace " + tc.proxyNamespace,
@@ -639,8 +639,8 @@ func TestKubernetesManifest_GatesEachContainerOnAStartupProbe(t *testing.T) {
 		deployment string
 		port       int
 	}{
-		{"goiabada-authserver", 9090},
-		{"goiabada-adminconsole", 9091},
+		{"goiabada-authserver", 9443},
+		{"goiabada-adminconsole", 9444},
 	} {
 		t.Run(want.deployment, func(t *testing.T) {
 			deployment := deployments[want.deployment]
@@ -661,6 +661,9 @@ func TestKubernetesManifest_GatesEachContainerOnAStartupProbe(t *testing.T) {
 					spec := at[map[string]any](t, container, probe.name)
 					if got := at[string](t, spec, "httpGet", "path"); got != "/health" {
 						t.Errorf("%s asks for %q, want /health", probe.name, got)
+					}
+					if got := at[string](t, spec, "httpGet", "scheme"); got != "HTTPS" {
+						t.Errorf("probe scheme %s, want HTTPS", got)
 					}
 					if got := at[int](t, spec, "httpGet", "port"); got != want.port {
 						t.Errorf("%s asks port %d, want %d", probe.name, got, want.port)
@@ -753,8 +756,10 @@ func TestKubernetesManifest_HardensEveryContainerToTheRestrictedStandard(t *test
 			if add, ok := at[map[string]any](t, context, "capabilities")["add"]; ok {
 				t.Errorf("the container adds capabilities %v", add)
 			}
-			if mounts, ok := container["volumeMounts"]; ok {
-				t.Errorf("the container mounts %v, and neither binary writes to its filesystem", mounts)
+			for _, m := range at[[]any](t, container, "volumeMounts") {
+				if !at[bool](t, m, "readOnly") {
+					t.Errorf("writable mount %v", m)
+				}
 			}
 		})
 	}
@@ -983,7 +988,7 @@ func TestKubernetesManifest_GivesEachProcessAConfigMapOfItsOwn(t *testing.T) {
 
 	urls := map[string]string{
 		"GOIABADA_AUTHSERVER_BASEURL":         config.AuthServerURL,
-		"GOIABADA_AUTHSERVER_INTERNALBASEURL": "http://goiabada-authserver:9090",
+		"GOIABADA_AUTHSERVER_INTERNALBASEURL": "https://goiabada-authserver:9443",
 		"GOIABADA_ADMINCONSOLE_BASEURL":       config.AdminConsoleURL,
 	}
 	wantKeys := map[string][]string{
@@ -992,7 +997,12 @@ func TestKubernetesManifest_GivesEachProcessAConfigMapOfItsOwn(t *testing.T) {
 			"GOIABADA_ADMIN_EMAIL",
 			"GOIABADA_APPNAME",
 			"GOIABADA_AUTHSERVER_BASEURL",
+			"GOIABADA_AUTHSERVER_CERTFILE",
 			"GOIABADA_AUTHSERVER_INTERNALBASEURL",
+			"GOIABADA_AUTHSERVER_KEYFILE",
+			"GOIABADA_AUTHSERVER_LISTEN_HOST_HTTP",
+			"GOIABADA_AUTHSERVER_LISTEN_HOST_HTTPS",
+			"GOIABADA_AUTHSERVER_LISTEN_PORT_HTTPS",
 			"GOIABADA_AUTHSERVER_LOG_HTTP_REQUESTS",
 			"GOIABADA_AUTHSERVER_RATELIMITER_ENABLED",
 			"GOIABADA_AUTHSERVER_TRUSTED_PROXIES",
@@ -1006,6 +1016,12 @@ func TestKubernetesManifest_GivesEachProcessAConfigMapOfItsOwn(t *testing.T) {
 		},
 		"goiabada-adminconsole-config": {
 			"GOIABADA_ADMINCONSOLE_BASEURL",
+			"GOIABADA_ADMINCONSOLE_CERTFILE",
+			"GOIABADA_ADMINCONSOLE_INTERNAL_CA_FILE",
+			"GOIABADA_ADMINCONSOLE_KEYFILE",
+			"GOIABADA_ADMINCONSOLE_LISTEN_HOST_HTTP",
+			"GOIABADA_ADMINCONSOLE_LISTEN_HOST_HTTPS",
+			"GOIABADA_ADMINCONSOLE_LISTEN_PORT_HTTPS",
 			"GOIABADA_ADMINCONSOLE_LOG_HTTP_REQUESTS",
 			"GOIABADA_ADMINCONSOLE_TRUSTED_PROXIES",
 			"GOIABADA_ADMINCONSOLE_TRUST_PROXY_HEADERS",
@@ -1058,7 +1074,9 @@ func TestKubernetesInstructions_ListTheStepsInTheOrderTaken(t *testing.T) {
 		"kubectl apply --server-side -f https://github.com/envoyproxy/gateway/",
 		"kind: GatewayClass",
 		"kubectl apply -f https://github.com/cert-manager/cert-manager/",
-		"kubectl apply -f goiabada-secrets.yaml -f goiabada-k8s.yaml",
+		"kubectl apply -f goiabada-secrets.yaml",
+		"goiabada-internal-ca",
+		"kubectl apply -f goiabada-k8s.yaml",
 		"kubectl get gateway goiabada -n identity -o jsonpath='{.status.addresses[0].value}'",
 		"kind: ClusterIssuer",
 		"kubectl get certificates -n identity",

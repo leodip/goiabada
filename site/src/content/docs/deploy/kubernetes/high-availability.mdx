@@ -56,7 +56,7 @@ The setup wizard asks how many auth server pods to run, two unless you answer ot
    kubectl apply -f goiabada-k8s.yaml
    ```
 
-   With a kustomization over the manifest, such as step 1's, step 3's or the [Internal TLS](/deploy/kubernetes/internal-tls/) guide's, apply that instead, with `kubectl apply -k .`: applying the manifest alone drops its patches. `kubectl scale` changes the count too, until the next apply sets it back.
+   With a kustomization over the manifest, such as step 1's or step 3's, apply that instead, with `kubectl apply -k .`: applying the manifest alone drops its patches. `kubectl scale` changes the count too, until the next apply sets it back.
 
 3. **Scale the admin console, if you want more than one pod,** after reading [The admin console across replicas](#the-admin-console-across-replicas). The wizard writes one admin console pod every time, so keep your count in a kustomization over the manifest, adding its `replicas` to step 1's if you saved it:
 

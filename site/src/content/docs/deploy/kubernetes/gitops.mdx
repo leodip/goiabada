@@ -198,7 +198,7 @@ Sealed files and `ExternalSecret`s come back with the rest when the environment 
 
 ## The Internal TLS guide in a repository
 
-The [Internal TLS](/deploy/kubernetes/internal-tls/) guide's files go in the environment's directory, beside its kustomization, and its patches in that kustomization's `patches`. They name the namespace `goiabada`, so they belong to the environment deployed there rather than to the component.
+Manage the [internal TLS Secrets and public CA ConfigMap](/deploy/kubernetes/internal-tls/) alongside each environment. Keep private keys out of Git. Roll the affected Deployment after renewal.
 
 ## Next steps
 

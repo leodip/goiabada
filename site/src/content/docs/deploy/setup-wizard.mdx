@@ -1,12 +1,12 @@
 ---
 title: Setup wizard
-description: Generate a ready-to-run configuration for Docker Compose, Kubernetes or the native binaries, with every key and password created for you.
+description: Generate configuration and application credentials for Docker Compose, Kubernetes or the native binaries.
 ---
 
 import { Aside, CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
 import SetupWizardDownload from '../../../components/SetupWizardDownload.mdx';
 
-The setup wizard, `goiabada-setup`, asks you a few questions and writes the configuration for your deployment, with every key and password already generated.
+The setup wizard, `goiabada-setup`, asks you a few questions and writes the configuration for your deployment, including application keys and passwords. You supply the TLS certificates and private keys.
 
 <Steps>
 
@@ -42,6 +42,8 @@ The first question picks one of four deployments. Each writes its own files, in 
 | 4. Native binaries | Running the two binaries yourself, without containers. | `goiabada.env` |
 
 <Aside type="caution">
+Production Compose and Kubernetes require [internal certificates](/deploy/production-checklist/#the-hop-from-the-admin-console-to-the-auth-server) by default. Choose `mtls` if you already enforce strict mutual TLS.
+
 Local testing serves plain HTTP. **Never** use it for a deployment other people reach.
 </Aside>
 
@@ -54,6 +56,7 @@ The wizard asks only the questions that apply to your deployment, in this order,
 | Deployment type | Every deployment. See [Deployment types](#deployment-types). | 1, Local testing (`--type` has none) |
 | Database type | Every deployment. MySQL, PostgreSQL, SQL Server or SQLite. Kubernetes doesn't offer SQLite. | 1, MySQL (`--db` has none) |
 | Domain names | The auth server's and the admin console's URLs, for every deployment but local testing, which uses `http://localhost:9090` and `http://localhost:9091`. Each must be an `http` or `https` URL with no user info, query, fragment or trailing `/`. On Kubernetes, each needs a lowercase domain name of its own; outside Kubernetes, IP addresses, bracketed IPv6 included, are accepted too. The auth server's is at most 60 characters, since the first start makes it the issuer. The admin console's is `https`, or `http` only on `127.0.0.1`, `[::1]` or `localhost`. | `https://auth.example.com`, then the admin console's on the same domain, and on Kubernetes on the auth server's HTTPS port when it names one: `https://admin.example.com` |
+| Internal transport | Production Compose and Kubernetes. Use verified HTTPS between the servers and from your proxy to both, or choose `mtls` if you enforce strict mutual TLS yourself. | `https` |
 | Kubernetes namespace | Kubernetes | `goiabada` |
 | Namespace creation | Kubernetes. Yes declares the namespace in both files. No is for a namespace that [already exists](/deploy/kubernetes/overview/#a-namespace-that-already-exists). | Yes |
 | Routing | Kubernetes: how traffic reaches the servers. Envoy Gateway, as [Gateway and certificates](/deploy/kubernetes/gateway-and-certificates/) installs it; a Gateway of a class your cluster has; a Gateway someone else runs; an Ingress per host; or none. The Gateway modes and Ingress then ask what they attach to: see [Routing](/deploy/kubernetes/routing/). | 1, Envoy Gateway |
@@ -143,7 +146,7 @@ A registry that asks for credentials needs them where the images are pulled:
 The wizard keeps every secret in one file, and the rest of the configuration in another, so you can commit the second one.
 
 - **Docker Compose:** the secrets are in `docker-compose.override.yml`. Docker Compose merges it into `docker-compose.yml` by itself, so `docker compose up -d` starts both.
-- **Kubernetes:** the secrets are in `goiabada-secrets.yaml`. Apply it before the manifest, so no pod starts with an older copy of the Secrets; both files create the namespace, unless you said it already exists: `kubectl apply -f goiabada-secrets.yaml -f goiabada-k8s.yaml`.
+- **Kubernetes** keeps the secrets in `goiabada-secrets.yaml`. For a new deployment, [apply the Secrets first](/deploy/kubernetes/secrets/), supply the internal certificates for HTTPS, then apply the manifest.
 - **Native binaries:** `goiabada.env` is a single file that holds everything, secrets included.
 
 <Aside type="danger">
@@ -172,7 +175,7 @@ Pass `--type` and the wizard asks nothing: it takes every answer from the flags 
   --db-host=postgres.default.svc --db-password-file=/run/secrets/db-password
 ```
 
-Without `--type` or `--answers`, the wizard asks every question and reads only `--output`, `--no-color` and `--keep-secrets`, and asks rather than reading `--overwrite`.
+Without `--type` or `--answers`, the wizard asks every question and reads only `--internal-transport`, `--output`, `--no-color` and `--keep-secrets`, and asks rather than reading `--overwrite`.
 
 Prefer a generated password, or a password file, to `--admin-password` and `--db-password`. A password on the command line lands in your shell history and, while the wizard runs, in the process list. A password file can be `-` to read standard input, and one trailing line break is dropped.
 
@@ -201,7 +204,7 @@ The same release and the same answers write the same files, byte for byte. A fla
 
 Review what changed, with `git diff`, before you apply it, as [Upgrade Goiabada](/deploy/upgrade-goiabada/#update-to-a-new-release) shows. On Kubernetes, applying the manifest restarts the pods whose configuration changed. Changes you made to the secrets file stay, since nothing writes it. A change you made to the manifest or the Compose file is lost:
 
-- **On Kubernetes,** keep it in a kustomization over the manifest, as the [Internal TLS](/deploy/kubernetes/internal-tls/) guide does. Set a server setting the wizard doesn't ask as an `env` entry of its container, as [GitOps](/deploy/kubernetes/gitops/#regenerate-or-patch) shows.
+- **On Kubernetes,** keep it in a kustomization over the manifest. Set a server setting the wizard doesn't ask as an `env` entry of its container, as [GitOps](/deploy/kubernetes/gitops/#regenerate-or-patch) shows.
 - **On Docker Compose,** set it in the override, the secrets file, under the server's `environment`: it wins over the Compose file's value of the same name.
 
 Each answer is under the name of the flag that gives it, except two:
@@ -209,7 +212,17 @@ Each answer is under the name of the flag that gives it, except two:
 - `db-tls-ca` holds the certificates of `--db-tls-ca-file` themselves, so the answers file writes the manifest on any machine. To change them, give `--db-tls-ca-file` again, or `--db-tls-ca-file=` to return to the system's roots.
 - `db-tls-client-cert: true` says the auth server presents a [database client certificate](/deploy/database/#a-client-certificate), whose pair is in the secrets file. To add or replace the pair, create its Secret [from your terminal](/deploy/kubernetes/secrets/#from-your-terminal) and answer `db-tls-client-cert: true`. Empty files, `--db-tls-client-cert-file= --db-tls-client-key-file=`, stop presenting one.
 
-With prompts, `--keep-secrets` asks every question but the passwords, and writes the answers file from your answers.
+Production Compose and Kubernetes save `internal-transport` with the answers. A file without that answer keeps `legacy-http`. With `--keep-secrets` and no answers file, choose the existing mode at the prompt or supply `--internal-transport`.
+
+### Switch to verified HTTPS
+
+Prepare [Compose certificates](/deploy/docker-compose/#the-hop-to-the-auth-server) or [Kubernetes Secrets](/deploy/kubernetes/internal-tls/) first. Back up your files, then regenerate in a staging directory with copies of your answers and overrides.
+
+```bash
+./goiabada-setup-linux-amd64 --answers=goiabada-setup.yaml --keep-secrets --internal-transport=https
+```
+
+Review the merged Compose configuration or rendered kustomization. Remove conflicting listener, route, policy and mount overrides. The generated configuration turns off HTTP, so coordinate the proxy and server changes in a maintenance window. For a staged cutover, add HTTPS alongside the restricted old listeners first, move the console, proxy and probes, then apply the HTTPS-only files. Verify both hostnames, sign in, and open **Clients**. Keep the previous configuration and secrets together for rollback.
 
 ## Flags
 
@@ -218,6 +231,7 @@ With prompts, `--keep-secrets` asks every question but the passwords, and writes
 | `--type` | The deployment: `local`, `production`, `kubernetes` or `native`. Giving it turns off the questions. |
 | `--db` | The database: `mysql`, `postgres`, `mssql` or `sqlite`. Required with `--type`. |
 | `--auth-url` | The auth server's URL: an `http` or `https` URL with no user info, query, fragment or trailing `/`, at most 60 characters. Required with `--type`, except for `local`. |
+| `--internal-transport` | Production Compose and Kubernetes. `https` (default) requires a certificate per server and a CA bundle. Choose `mtls` only with strict operator-managed mutual TLS on all internal connections. `legacy-http` preserves existing HTTP listeners. See [Internal connections](/deploy/production-checklist/#the-hop-from-the-admin-console-to-the-auth-server). |
 | `--admin-url` | The admin console's URL: `https`, or `http` only on `127.0.0.1`, `[::1]` or `localhost`, with no user info, query, fragment or trailing `/`. Default: `https://admin.` and the auth server's domain, so `https://admin.example.com` for `https://auth.example.com`, and on Kubernetes the auth server's HTTPS port when it names one. Required when the auth server's host is an IP address or a single word. |
 | `--namespace` | Kubernetes: the namespace. Default: `goiabada`. |
 | `--create-namespace` | Kubernetes: `true` or `false`. `false` is for a namespace that [already exists](/deploy/kubernetes/overview/#a-namespace-that-already-exists), which neither file then declares. Default: `true`. |

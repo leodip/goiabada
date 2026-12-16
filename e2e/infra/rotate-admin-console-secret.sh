@@ -72,7 +72,7 @@ case "$action" in
     ssh_vps "cd $(printf %q "$E2E_REMOTE_DIR") && docker compose run --rm -T goiabada-authserver rotate-admin-console-secret cancel"
     ;;
   check-original-rejected)
-    ssh_vps "cd $(printf %q "$E2E_REMOTE_DIR") && resp=\$(tr -d '\r\n' < .rotation-original.secret | curl -sS --max-time 15 -w '\n%{http_code}' -X POST --data-urlencode 'grant_type=client_credentials' --data-urlencode 'client_id=admin-console-client' --data-urlencode 'scope=authserver:browser-sessions' --data-urlencode 'client_secret@-' http://127.0.0.1:9090/auth/token) && code=\$(printf '%s\n' \"\$resp\" | tail -n 1) && body=\$(printf '%s\n' \"\$resp\" | sed '\$d') && err=\$(printf '%s' \"\$body\" | sed -n 's/.*\"error\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p') && printf '%s %s\n' \"\$code\" \"\${err:-ok}\""
+    ssh_vps "cd $(printf %q "$E2E_REMOTE_DIR") && resp=\$(tr -d '\r\n' < .rotation-original.secret | curl -sS --max-time 15 -w '\n%{http_code}' -X POST --data-urlencode 'grant_type=client_credentials' --data-urlencode 'client_id=admin-console-client' --data-urlencode 'scope=authserver:browser-sessions' --data-urlencode 'client_secret@-' -K internal.curl \"\$(cat auth-url)/auth/token\") && code=\$(printf '%s\n' \"\$resp\" | tail -n 1) && body=\$(printf '%s\n' \"\$resp\" | sed '\$d') && err=\$(printf '%s' \"\$body\" | sed -n 's/.*\"error\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p') && printf '%s %s\n' \"\$code\" \"\${err:-ok}\""
     ;;
   cleanup)
     ssh_vps "cd $(printf %q "$E2E_REMOTE_DIR") && rm -f .rotation-staged.secret .rotation-original.secret"

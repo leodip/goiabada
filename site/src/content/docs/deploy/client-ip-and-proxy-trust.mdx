@@ -29,7 +29,7 @@ Goiabada counts [rate limits](/reference/environment-variables/#rate-limits) by 
 
    For [native binaries](#native-binaries) it lists `127.0.0.1`, the address Nginx connects from on the same host, which resolves the same client address.
 
-3. **Send clients through the proxy.** Don't expose ports 9090 and 9091 to clients directly. Behind a proxy, client traffic must go through it; the admin console also calls the auth server directly, and on Kubernetes [Who can reach Goiabada](/deploy/kubernetes/security/#who-can-reach-goiabada) lists the exact peers admitted. The section for [your setup](#your-setup) says what each deployment restricts.
+3. **Send clients through the proxy.** Don't expose the servers' application ports to clients directly. Behind a proxy, client traffic must go through it; the admin console also calls the auth server directly, and on Kubernetes [Who can reach Goiabada](/deploy/kubernetes/security/#who-can-reach-goiabada) lists the exact peers admitted. The section for [your setup](#your-setup) says what each deployment restricts.
 
 4. **Check it.** Open the sign-in page from your own browser, then read the auth server's request log. The `ip` of your request should be your own public address, not your proxy's or Cloudflare's.
 
@@ -41,10 +41,10 @@ Goiabada counts [rate limits](/reference/environment-variables/#rate-limits) by 
 
 The [Reverse proxy](/deploy/reverse-proxy/) setup has Nginx on the host in front of the Docker Compose file. Its `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;` line appends the address Nginx received the connection from, so the rightmost entry is the client's. The wizard's Compose file trusts one hop with empty lists, which is right here.
 
-The Compose file publishes ports 9090 and 9091 on `127.0.0.1` alone, so off-host clients can't reach them directly. Keep it that way. Processes on the host and containers on the Compose network — including the admin console calling the auth server — can still reach those ports directly, so control what runs on the host and on that network.
+Production Compose publishes ports 9443 and 9444 on `127.0.0.1` alone, so off-host clients can't reach them directly. Keep it that way. Processes on the host and containers on the Compose network — including the admin console calling the auth server — can still reach those ports directly, so control what runs on the host and on that network.
 
 <Aside type="caution" title="Never list 127.0.0.1 under Docker Compose">
-Nginx connects to `127.0.0.1:9090`, but a Compose service sees the connection come from the Compose network's gateway, an address such as `172.21.0.1`. Goiabada reads forwarded headers only from an address in its list, so a list naming `127.0.0.1` makes it ignore them, and every user shares one rate limit. Leave the list empty.
+Nginx connects to `127.0.0.1:9443`, but a Compose service sees the connection come from the Compose network's gateway, an address such as `172.21.0.1`. Goiabada reads forwarded headers only from an address in its list, so a list naming `127.0.0.1` makes it ignore them, and every user shares one rate limit. Leave the list empty.
 </Aside>
 
 ### Cloudflare Tunnel
@@ -111,7 +111,9 @@ With no proxy in front (`--local-proxy=false`), the wizard turns forwarded heade
 
 ### Kubernetes
 
-The [Kubernetes](/deploy/kubernetes/overview/) manifests the wizard generates trust one hop with empty `TRUSTED_PROXIES` lists on both servers. When a request passes through Envoy, Envoy appends the address it received the connection from to `X-Forwarded-For`, so whatever the client sent sits to the left of Envoy's entry and isn't read. The generated defaults authenticate no proxy, supply no ingress isolation by default, and leave the routing layer's HTTP connection to the servers unprotected unless you protect it separately.
+The [Kubernetes](/deploy/kubernetes/overview/) manifests the wizard generates trust one hop with empty `TRUSTED_PROXIES` lists on both servers. When a request passes through Envoy, Envoy appends the address it received the connection from to `X-Forwarded-For`, so whatever the client sent sits to the left of Envoy's entry and isn't read.
+
+With the default [verified HTTPS setup](/deploy/kubernetes/internal-tls/#verify-the-routing-layer), the routing layer verifies each server's certificate. To trust forwarded headers, you still need to restrict direct access to the servers or authenticate the proxy separately.
 
 Which address Envoy sees depends on the gateway's external traffic policy and load balancer. Under `Cluster`, it's typically a node's address (or a proxying load balancer's), so every client forwarded through it shares one rate limit. Under `Local`, with Envoy on every node, it's the client's when the load balancer passes connections through, and the load balancer's own when it proxies them: [The gateway's traffic policy](/deploy/kubernetes/gateway-and-certificates/#the-gateways-traffic-policy) has how to tell. Even with ingress restricted and a correctly configured proxy, one hop reflects the address the proxy saw, which can still be a node or load balancer. The comment above each pair in the manifest says which, following your answer to the wizard.
 

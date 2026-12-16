@@ -21,7 +21,7 @@ two Playwright suites against them:
 
 The deployment is the docs' [Reverse proxy](https://goiabada.dev/deploy/reverse-proxy/) method, as a
 user would follow it: the release's own setup wizard writes the Compose files (production, PostgreSQL),
-nginx on the VPS terminates TLS with a Let's Encrypt certificate, and the DNS records are DNS only.
+nginx on the VPS terminates TLS with a Let's Encrypt certificate, and the DNS records are DNS only. For the wizard's HTTPS backends the setup script issues a fresh pair of internal certificates valid for 30 days per reset. Both nginx and the console verify their upstreams.
 
 The suite and its scripts follow the code on `main`, not the releases before it, so they need a
 release after v1.7.0: they no longer work around how v1.7.0 signed people in from one address (#564)
@@ -503,7 +503,7 @@ It is shared with other services, so the scripts touch only what is theirs: the 
 `/root/goiabada-e2e`, the test app's image (`goiabada-e2e-testapp:local`, labelled
 `goiabada-e2e=testapp`), the servers' images a `--source` build makes (labelled `goiabada-e2e=server`),
 `/etc/nginx/conf.d/goiabada-e2e.conf`, and the certificate `e2e.goiabada.dev`. It needs Docker with the Compose plugin, nginx with certbot's
-`options-ssl-nginx.conf`, and certbot with a registered account, and ports 9090 to 9093 and 18025 free on
+`options-ssl-nginx.conf`, and certbot with a registered account, and ports 9090 to 9093, 9443, 9444 and 18025 free on
 127.0.0.1.
 
 ## Lanes

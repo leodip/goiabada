@@ -33,18 +33,27 @@ func generateKubernetesManifests(config *Config, paths outputPaths) string {
 	var sb strings.Builder
 
 	ns := config.K8sNamespace
+	auth, admin := config.authBackend(), config.adminBackend()
+	https := config.InternalTransport == transportHTTPS
 
 	writeGeneratedFrom(&sb, paths)
+	if https {
+		sb.WriteString("# Supply internal certificates and verify both HTTPS backends before routing traffic.\n")
+		sb.WriteString("# https://goiabada.dev/deploy/kubernetes/internal-tls/\n")
+	}
 	sb.WriteString("# A run writes this file anew: change an answer in the answers file or by its flag, and keep\n")
 	sb.WriteString("# any other change in a kustomization over this file.\n")
-	sb.WriteString("# Apply with the Secrets file beside it, that file first, so no pod starts with an older\n")
+	sb.WriteString("# For a new deployment, apply the Secrets first so no pod starts with an older\n")
 	if config.NamespaceExists {
 		fmt.Fprintf(&sb, "# copy of the Secrets. Neither file creates the namespace, %s, which must already exist:\n", ns)
 	} else {
 		sb.WriteString("# copy of the Secrets; both files create the namespace:\n")
 	}
-	fmt.Fprintf(&sb, "#   %s\n", kubernetesApplyCommand(paths))
-	fmt.Fprintf(&sb, "# This file holds no secret: every one is in %s.\n", filepath.Base(paths.secrets))
+	for _, step := range kubernetesApplySteps(config, paths) {
+		fmt.Fprintf(&sb, "#   %s\n", step)
+	}
+	fmt.Fprintf(&sb, "# This file holds no secret. The wizard writes application Secrets to %s.\n", filepath.Base(paths.secrets))
+	sb.WriteString("# For a running deployment, apply the manifest or its kustomization alone.\n")
 	sb.WriteString("#\n")
 	if config.NamespaceExists {
 		sb.WriteString("# Goiabada's pods meet the restricted Pod Security Standard. The namespace's owner can\n")
@@ -71,6 +80,9 @@ func generateKubernetesManifests(config *Config, paths outputPaths) string {
 	writeSharedURLs(&sb, config)
 	fmt.Fprintf(&sb, "  GOIABADA_APPNAME: %s\n", yamlQuote(seededAppName))
 	fmt.Fprintf(&sb, "  GOIABADA_ADMIN_EMAIL: %s\n", yamlQuote(config.AdminEmail))
+	if https {
+		auth.writeHTTPS("AUTHSERVER", func(name, value string) { fmt.Fprintf(&sb, "  %s: %s\n", name, yamlQuote(value)) })
+	}
 	writeKubernetesTrust(&sb, "AUTHSERVER", config)
 	for _, line := range config.rateLimiterComment() {
 		fmt.Fprintf(&sb, "  # %s\n", line)
@@ -104,6 +116,9 @@ func generateKubernetesManifests(config *Config, paths outputPaths) string {
 	adminConsoleConfigStart := sb.Len()
 	writeConfigMapHead(&sb, config, "goiabada-adminconsole-config", "What the admin console reads.")
 	writeSharedURLs(&sb, config)
+	if https {
+		admin.writeHTTPS("ADMINCONSOLE", func(name, value string) { fmt.Fprintf(&sb, "  %s: %s\n", name, yamlQuote(value)) })
+	}
 	writeKubernetesTrust(&sb, "ADMINCONSOLE", config)
 	writeObservability(&sb, "ADMINCONSOLE", config.exposedMetricsPort(adminConsoleMetricsPort))
 	sb.WriteString("\n")
@@ -126,7 +141,7 @@ func generateKubernetesManifests(config *Config, paths outputPaths) string {
 	writeImagePullSecrets(&sb, config)
 	sb.WriteString("      containers:\n")
 	writeContainerHead(&sb, config, "authserver")
-	writeContainerPorts(&sb, 9090, config.exposedMetricsPort(authServerMetricsPort))
+	writeContainerPorts(&sb, auth, config.exposedMetricsPort(authServerMetricsPort))
 	sb.WriteString("        envFrom:\n")
 	sb.WriteString("        - configMapRef:\n")
 	sb.WriteString("            name: goiabada-authserver-config\n")
@@ -166,8 +181,11 @@ func generateKubernetesManifests(config *Config, paths outputPaths) string {
 		previousKeyRef{"GOIABADA_AUTHSERVER_SESSION_ENCRYPTION_KEY_PREVIOUS", goiabadaSecrets, "auth-session-enc-key-previous"},
 		previousKeyRef{"GOIABADA_AES_ENCRYPTION_KEY_PREVIOUS", encryptionKeySecret, "aes-encryption-key-previous"},
 	)
-	if config.DBTLSCA != "" || config.presentsClientCertificate() {
+	if https || config.DBTLSCA != "" || config.presentsClientCertificate() {
 		sb.WriteString("        volumeMounts:\n")
+		if https {
+			writeTLSMount(&sb)
+		}
 	}
 	if config.DBTLSCA != "" {
 		fmt.Fprintf(&sb, "        - name: %s\n", dbCAConfigMap)
@@ -179,7 +197,7 @@ func generateKubernetesManifests(config *Config, paths outputPaths) string {
 		fmt.Fprintf(&sb, "          mountPath: %s\n", dbClientTLSMountDir)
 		sb.WriteString("          readOnly: true\n")
 	}
-	writeProbes(&sb, 9090,
+	writeProbes(&sb, auth,
 		"The auth server opens the database, runs any outstanding migrations and seeds an",
 		"empty one before it listens; with several replicas, the first pod migrates and the",
 		"others wait for its lock. If an upgrade's migrations take longer, raise",
@@ -194,8 +212,11 @@ func generateKubernetesManifests(config *Config, paths outputPaths) string {
 		"with them. Cloud cores are often slower than the one measured, and the 100m request is all",
 		"the scheduler guarantees on a busy node. For a higher sign-in peak, raise the limit or add",
 		"replicas.")
-	if config.DBTLSCA != "" || config.presentsClientCertificate() {
+	if https || config.DBTLSCA != "" || config.presentsClientCertificate() {
 		sb.WriteString("      volumes:\n")
+		if https {
+			writeTLSVolume(&sb, "goiabada-authserver-internal")
+		}
 	}
 	if config.DBTLSCA != "" {
 		fmt.Fprintf(&sb, "      - name: %s\n", dbCAConfigMap)
@@ -231,7 +252,7 @@ func generateKubernetesManifests(config *Config, paths outputPaths) string {
 	writeImagePullSecrets(&sb, config)
 	sb.WriteString("      containers:\n")
 	writeContainerHead(&sb, config, "adminconsole")
-	writeContainerPorts(&sb, 9091, config.exposedMetricsPort(adminConsoleMetricsPort))
+	writeContainerPorts(&sb, admin, config.exposedMetricsPort(adminConsoleMetricsPort))
 	sb.WriteString("        envFrom:\n")
 	sb.WriteString("        - configMapRef:\n")
 	sb.WriteString("            name: goiabada-adminconsole-config\n")
@@ -255,45 +276,28 @@ func generateKubernetesManifests(config *Config, paths outputPaths) string {
 		previousKeyRef{"GOIABADA_ADMINCONSOLE_SESSION_AUTHENTICATION_KEY_PREVIOUS", goiabadaSecrets, "admin-session-auth-key-previous"},
 		previousKeyRef{"GOIABADA_ADMINCONSOLE_SESSION_ENCRYPTION_KEY_PREVIOUS", goiabadaSecrets, "admin-session-enc-key-previous"},
 	)
-	writeProbes(&sb, 9091,
+	if https {
+		sb.WriteString("        volumeMounts:\n")
+		writeTLSMount(&sb)
+		sb.WriteString("        - name: internal-ca\n          mountPath: /etc/goiabada/internal-ca\n          readOnly: true\n")
+	}
+	writeProbes(&sb, admin,
 		"The auth server's budget: this server listens once the auth server issues it a token,",
 		"which on a first start waits for the auth server to start, and then takes seconds.")
 	writePreStopPause(&sb)
 	writeResources(&sb,
 		"The auth server's numbers. This server verifies no passwords and needs less.")
+	if https {
+		sb.WriteString("      volumes:\n")
+		writeTLSVolume(&sb, "goiabada-adminconsole-internal")
+		sb.WriteString("      - name: internal-ca\n        configMap:\n          name: goiabada-internal-ca\n")
+	}
 	sb.WriteString("\n")
 	writeDisruptionBudget(&sb, config, "goiabada-adminconsole")
 	sb.WriteString("\n")
 
-	// Services, each port named http with appProtocol http: the protocol a service mesh then reads
-	// instead of detecting it (#686 section 8).
-	sb.WriteString("---\n")
-	sb.WriteString("apiVersion: v1\n")
-	sb.WriteString("kind: Service\n")
-	config.writeMetadata(&sb, objectMetadata{name: "goiabada-authserver", component: componentOf("goiabada-authserver")})
-	sb.WriteString("spec:\n")
-	sb.WriteString("  selector:\n")
-	sb.WriteString("    app: goiabada-authserver\n")
-	sb.WriteString("  ports:\n")
-	sb.WriteString("  - name: http\n")
-	sb.WriteString("    port: 9090\n")
-	sb.WriteString("    targetPort: 9090\n")
-	sb.WriteString("    appProtocol: http\n")
-	sb.WriteString("\n")
-
-	sb.WriteString("---\n")
-	sb.WriteString("apiVersion: v1\n")
-	sb.WriteString("kind: Service\n")
-	config.writeMetadata(&sb, objectMetadata{name: "goiabada-adminconsole", component: componentOf("goiabada-adminconsole")})
-	sb.WriteString("spec:\n")
-	sb.WriteString("  selector:\n")
-	sb.WriteString("    app: goiabada-adminconsole\n")
-	sb.WriteString("  ports:\n")
-	sb.WriteString("  - name: http\n")
-	sb.WriteString("    port: 9091\n")
-	sb.WriteString("    targetPort: 9091\n")
-	sb.WriteString("    appProtocol: http\n")
-	sb.WriteString("\n")
+	writeService(&sb, config, "goiabada-authserver", auth)
+	writeService(&sb, config, "goiabada-adminconsole", admin)
 
 	if config.NetworkPolicy {
 		// With metrics on, the policy has a second rule, so the recipe names the first.
@@ -301,8 +305,8 @@ func generateKubernetesManifests(config *Config, paths outputPaths) string {
 		if config.admitsMetricsScraper() {
 			admitTo = "the first rule's from:"
 		}
-		writeNetworkPolicy(&sb, config, "goiabada-authserver", 9090, config.ProxyNamespace, slices.Concat([]string{
-			"Admits TCP 9090 from all pods in the namespace " + config.ProxyNamespace + " and from any pod",
+		writeNetworkPolicy(&sb, config, "goiabada-authserver", auth.port, config.ProxyNamespace, slices.Concat([]string{
+			fmt.Sprintf("Admits TCP %d from all pods in the namespace %s and from any pod", auth.port, config.ProxyNamespace),
 			"labelled app: goiabada-adminconsole in this namespace. Enforced only by a CNI that",
 			"implements NetworkPolicy (Calico and Cilium do; an unenforced policy adds no",
 			"restrictions). Permissions add across NetworkPolicies, and the pod's own node is",
@@ -320,8 +324,8 @@ func generateKubernetesManifests(config *Config, paths outputPaths) string {
 		}, config.meshPortsComment(), config.metricsScraperComment(authServerMetricsPort)), "goiabada-adminconsole",
 			config.scraperRule(authServerMetricsPort))
 		sb.WriteString("\n")
-		writeNetworkPolicy(&sb, config, "goiabada-adminconsole", 9091, config.ProxyNamespace, slices.Concat([]string{
-			"Admits TCP 9091 from all pods in the namespace " + config.ProxyNamespace + " (no other cluster",
+		writeNetworkPolicy(&sb, config, "goiabada-adminconsole", admin.port, config.ProxyNamespace, slices.Concat([]string{
+			fmt.Sprintf("Admits TCP %d from all pods in the namespace %s (no other cluster", admin.port, config.ProxyNamespace),
 			"workload calls the admin console). Ingress only, with no egress rules, as the auth",
 			"server's is, and enforced only by a CNI that implements NetworkPolicy (an unenforced",
 			"policy adds no restrictions). Permissions add across NetworkPolicies, and the pod's own",
@@ -353,16 +357,27 @@ func kubernetesSecretReadCommand(secret, key, ns string) string {
 	return fmt.Sprintf("kubectl get secret %s -n %s -o jsonpath='{.data.%s}' | base64 -d", secret, ns, key)
 }
 
-// kubernetesApplyCommand is the one kubectl apply that deploys the manifest and its secrets file.
-// kubectl applies its files in the order given, and a container reads a Secret once, when it starts,
-// so the Secrets go first: applied second, they reached a namespace that already held Secrets of the
-// same names after its new pods had started with the old ones, which then seeded the database, and
-// the auth server could no longer decrypt it once a restart read the new AES key (#542). Unless the
-// namespace already exists, both files write the Namespace, so either works on an empty cluster:
-// kubectl applies in the order given, and Secrets applied before the one file declaring it are
-// refused (#396 decision 14, #686 section 2). Each file is one shell word whatever its name.
-func kubernetesApplyCommand(paths outputPaths) string {
-	return "kubectl apply -f " + shellQuote(filepath.Base(paths.secrets)) + " -f " + shellQuote(filepath.Base(paths.description))
+const ingressVerification = "Configure Ingress to verify both HTTPS backends before applying the manifest."
+
+// Apply the Secrets first so no pod seeds a database using an older key (#542).
+// Both files can create the namespace. With verified HTTPS, pause after the first
+// file so the operator can supply the namespaced certificates before pods start.
+func kubernetesApplySteps(config *Config, paths outputPaths) []string {
+	secrets := "kubectl apply -f " + shellQuote(filepath.Base(paths.secrets))
+	manifest := shellQuote(filepath.Base(paths.description))
+	if config.InternalTransport != transportHTTPS {
+		return []string{secrets + " -f " + manifest}
+	}
+	steps := []string{
+		secrets,
+		"Create TLS Secrets goiabada-authserver-internal and goiabada-adminconsole-internal",
+		"and ConfigMap goiabada-internal-ca (ca.crt) in " + config.K8sNamespace + ".",
+	}
+	if config.Routing == routingIngress {
+		steps = append(steps, ingressVerification,
+			"If a kustomization supplies these settings, run kubectl apply -k . instead of the next command.")
+	}
+	return append(steps, "kubectl apply -f "+manifest)
 }
 
 // podSecurityLabels are the Pod Security admission modes the generated Namespace sets to restricted,
@@ -410,7 +425,9 @@ func generateKubernetesSecrets(config *Config, paths outputPaths) string {
 	} else {
 		sb.WriteString("# older copy of them; it creates the namespace too:\n")
 	}
-	fmt.Fprintf(&sb, "#   %s\n", kubernetesApplyCommand(paths))
+	for _, step := range kubernetesApplySteps(config, paths) {
+		fmt.Fprintf(&sb, "#   %s\n", step)
+	}
 	sb.WriteString("# Only for a new deployment: these are newly generated secrets, and applied over one that\n")
 	sb.WriteString("# already runs they replace the keys its database is under.\n")
 	sb.WriteString("# base64 is an encoding, not encryption: anyone who can read this file reads every secret.\n")
@@ -527,8 +544,8 @@ func writeConfigMapHead(sb *strings.Builder, config *Config, name, whose string)
 // them from, so the two cannot disagree.
 func writeSharedURLs(sb *strings.Builder, config *Config) {
 	fmt.Fprintf(sb, "  GOIABADA_AUTHSERVER_BASEURL: %s\n", yamlQuote(config.AuthServerURL))
-	fmt.Fprintf(sb, "  %s\n", internalHopComment)
-	sb.WriteString("  GOIABADA_AUTHSERVER_INTERNALBASEURL: \"http://goiabada-authserver:9090\"\n")
+	fmt.Fprintf(sb, "  %s\n", config.internalComment())
+	fmt.Fprintf(sb, "  GOIABADA_AUTHSERVER_INTERNALBASEURL: %s\n", yamlQuote(config.internalURL()))
 	fmt.Fprintf(sb, "  GOIABADA_ADMINCONSOLE_BASEURL: %s\n", yamlQuote(config.AdminConsoleURL))
 }
 
@@ -758,28 +775,31 @@ func writePreviousKeyRefs(sb *strings.Builder, refs ...previousKeyRef) {
 // /health, each stating its period, timeout and failure threshold, then the lines saying what the
 // startup budget means for this container. Liveness and readiness keep the values Kubernetes applied
 // before; the startup probe, rather than an initial delay, holds them off.
-func writeProbes(sb *strings.Builder, port int, startupComment ...string) {
+func writeProbes(sb *strings.Builder, b backend, startupComment ...string) {
 	fmt.Fprintf(sb, "        # Allows the container up to %d minutes (%d failures, %ds apart) to start listening;\n",
 		startupProbePeriodSeconds*startupProbeFailureThreshold/60, startupProbeFailureThreshold, startupProbePeriodSeconds)
 	sb.WriteString("        # liveness and readiness wait for it, and its first success ends it.\n")
 	for _, line := range startupComment {
 		fmt.Fprintf(sb, "        # %s\n", line)
 	}
-	writeProbe(sb, "startupProbe", port, startupProbePeriodSeconds, startupProbeFailureThreshold)
+	writeProbe(sb, "startupProbe", b, startupProbePeriodSeconds, startupProbeFailureThreshold)
 	sb.WriteString("        # /health answers 200 whenever the process is up and touches neither the database nor\n")
 	sb.WriteString("        # the auth server. Keep liveness on it: a check that follows a dependency would restart\n")
 	sb.WriteString("        # every pod at once when that dependency has a short outage.\n")
-	writeProbe(sb, "livenessProbe", port, 10, 3)
-	writeProbe(sb, "readinessProbe", port, 5, 3)
+	writeProbe(sb, "livenessProbe", b, 10, 3)
+	writeProbe(sb, "readinessProbe", b, 5, 3)
 }
 
 // writeProbe writes one probe asking for /health on port, with a one-second timeout, Kubernetes'
 // default, stated so that every threshold a probe acts on is in the manifest.
-func writeProbe(sb *strings.Builder, name string, port, periodSeconds, failureThreshold int) {
+func writeProbe(sb *strings.Builder, name string, b backend, periodSeconds, failureThreshold int) {
 	fmt.Fprintf(sb, "        %s:\n", name)
 	sb.WriteString("          httpGet:\n")
 	sb.WriteString("            path: /health\n")
-	fmt.Fprintf(sb, "            port: %d\n", port)
+	if b.protocol == "https" {
+		sb.WriteString("            scheme: HTTPS\n")
+	}
+	fmt.Fprintf(sb, "            port: %d\n", b.port)
 	fmt.Fprintf(sb, "          periodSeconds: %d\n", periodSeconds)
 	sb.WriteString("          timeoutSeconds: 1\n")
 	fmt.Fprintf(sb, "          failureThreshold: %d\n", failureThreshold)
@@ -923,13 +943,12 @@ func writeObservability(sb *strings.Builder, server string, metricsPort int) {
 	fmt.Fprintf(sb, "  GOIABADA_%s_METRICS_ENABLED: \"true\"\n", server)
 }
 
-// writeContainerPorts writes a container's ports: the server's, named http, as its Service's is, and,
+// writeContainerPorts names the application port after its protocol, as the Service does, and,
 // with metricsPort other than 0, its metrics listener's under the name metrics, which the PodMonitor
 // scrapes by.
-func writeContainerPorts(sb *strings.Builder, port, metricsPort int) {
+func writeContainerPorts(sb *strings.Builder, b backend, metricsPort int) {
 	sb.WriteString("        ports:\n")
-	sb.WriteString("        - name: http\n")
-	fmt.Fprintf(sb, "          containerPort: %d\n", port)
+	fmt.Fprintf(sb, "        - name: %s\n          containerPort: %d\n", b.protocol, b.port)
 	if metricsPort != 0 {
 		sb.WriteString("        - name: metrics\n")
 		fmt.Fprintf(sb, "          containerPort: %d\n", metricsPort)
@@ -981,4 +1000,19 @@ func writePodMonitor(sb *strings.Builder, config *Config) {
 
 func base64Encode(s string) string {
 	return base64.StdEncoding.EncodeToString([]byte(s))
+}
+
+func writeTLSMount(sb *strings.Builder) {
+	fmt.Fprintf(sb, "        - name: internal-tls\n          mountPath: %s\n          readOnly: true\n", internalTLSDir)
+}
+
+func writeTLSVolume(sb *strings.Builder, secret string) {
+	fmt.Fprintf(sb, "      - name: internal-tls\n        secret:\n          secretName: %s\n", secret)
+}
+
+func writeService(sb *strings.Builder, config *Config, name string, b backend) {
+	sb.WriteString("---\napiVersion: v1\nkind: Service\n")
+	config.writeMetadata(sb, objectMetadata{name: name, component: componentOf(name)})
+	fmt.Fprintf(sb, "spec:\n  selector:\n    app: %s\n  ports:\n", name)
+	fmt.Fprintf(sb, "  - name: %s\n    port: %d\n    targetPort: %d\n    appProtocol: %s\n\n", b.protocol, b.port, b.port, b.protocol)
 }

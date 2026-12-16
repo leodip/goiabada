@@ -339,6 +339,9 @@ func hostileConfig(config *Config) {
 func goldenConfig(kind deploymentType, engineName string) *Config {
 	config := testConfig()
 	config.Deployment = deployments[kind]
+	if kind == deploymentProduction || kind == deploymentKubernetes {
+		config.InternalTransport = "https"
+	}
 	config.Engine = testEngine(engineName)
 
 	switch engineName {
