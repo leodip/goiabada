@@ -6,7 +6,7 @@
 import type { Page } from "@playwright/test";
 import { setClientBrand } from "../../lib/admin-console";
 import { pageToken, saveCustomCss, warmBasicPalette, withCustomBrand } from "../../lib/brands";
-import { continuePastRecoveryCodes, declineKeepSignedInIfShown, openSignIn, submitPassword } from "../../lib/browser-sign-in";
+import { consentScopes, continuePastRecoveryCodes, declineKeepSignedInIfShown, expectCheckRowsAtDoubleTextSize, openSignIn, submitPassword } from "../../lib/browser-sign-in";
 import { enterRecoveryCode, turnOnTwoFactor } from "../../lib/console-user";
 import { expect, test } from "../../lib/fixtures";
 import { browserSignInClient } from "../../lib/test-clients";
@@ -67,8 +67,12 @@ test("prompt=consent shows the consent screen even when the client doesn't requi
 test("Don't allow on the consent screen sends the user back to the app with access_denied, signed in to nothing", async ({ browser, users }) => {
   const user = await users.create();
   const { context, page: app } = await userBrowser(browser);
-  await signInToWebApp(app, testapp.web, user, { prompt: "consent" });
+  // Cover the English descriptions here. The translation walk checks the other catalogs.
+  await app.setViewportSize({ width: 320, height: 740 });
+  await signInToWebApp(app, testapp.web, user, { prompt: "consent", scope: consentScopes.join(" ") });
   await expect(app).toHaveURL(/\/auth\/consent/);
+  await expect(app.locator(".check-row .code-hint")).toHaveText(consentScopes);
+  await expectCheckRowsAtDoubleTextSize(app);
   await app.getByRole("button", { name: "Don't allow" }).click();
   await app.waitForURL(testapp.web.url);
   await expectResult(app, "Sign-in failed");

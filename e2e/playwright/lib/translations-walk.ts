@@ -25,7 +25,7 @@ import {
   userUrl,
 } from "./admin-console";
 import { brandUrl, defaultBrand } from "./brands";
-import { declineKeepSignedInIfShown, openSignIn } from "./browser-sign-in";
+import { consentScopes, declineKeepSignedInIfShown, expectCheckRowsAtDoubleTextSize, openSignIn } from "./browser-sign-in";
 import { signInToConsole } from "./console-user";
 import { env } from "./environment";
 import { expect, test } from "./fixtures";
@@ -197,11 +197,15 @@ export function walkPagesIn(translation: Translation) {
     test.setTimeout(120_000);
     const { client } = await browserSignInClient(page, clients, { consentRequired: true });
     const user = await users.create();
-    const signIn = await openSignIn(browser, { clientId: client.identifier, scope: "openid profile email", params: { ui_locales: tag, acr_values: "urn:goiabada:level2_mandatory" } });
+    const signIn = await openSignIn(browser, {
+      clientId: client.identifier,
+      scope: consentScopes.join(" "),
+      params: { ui_locales: tag, acr_values: "urn:goiabada:level2_mandatory" },
+      locale: regionalTag,
+      viewport: { width: 320, height: 740 },
+    });
     const own = signIn.page;
-    await own.setViewportSize({ width: 320, height: 740 });
     await own.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
-    await own.setExtraHTTPHeaders({ "Accept-Language": regionalTag });
     await fitsIn(own, translation);
     await own.getByRole("button", { name: wording.signIn, exact: true }).click();
     await expect(own.getByRole("alert")).toContainText(wording.emailRequired);
@@ -228,6 +232,8 @@ export function walkPagesIn(translation: Translation) {
     await declineKeepSignedInIfShown(own);
     await expect(own.getByRole("heading", { level: 1 })).toHaveText(wording.consentTitle);
     await fitsIn(own, translation);
+    await expect(own.locator(".check-row .code-hint")).toHaveText(consentScopes);
+    await expectCheckRowsAtDoubleTextSize(own);
     await page.goto(clientUrl(client.id, "redirect-uris"));
     await page.getByRole("button", { name: `Remove ${env.webtest1Url}/callback`, exact: true }).click();
     await page.locator("#btnSave").click();
@@ -246,21 +252,6 @@ export function walkPagesIn(translation: Translation) {
     if (await allow.isVisible()) await allow.click();
     await expect(own.getByRole("heading", { level: 1 })).toHaveText(wording.backToApplication);
     await fitsIn(own, translation);
-    const repeat = new URLSearchParams({ client_id: client.identifier, response_type: "code", redirect_uri: `${env.webtest1Url}/callback`, scope: "openid", prompt: "login", ui_locales: tag, code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", code_challenge_method: "S256" });
-    await own.goto(`${env.authUrl}/auth/authorize?${repeat}`);
-    await own.locator("#email").fill(user.email);
-    await own.locator("#password").fill(user.password);
-    await own.getByRole("button", { name: wording.signIn, exact: true }).click();
-    await expect(own.getByRole("heading", { level: 1 })).toHaveText(wording.twoFactor);
-    await fitsIn(own, translation);
-    // The recovery-code form, and its refusal of a wrong code.
-    await own.getByRole("link", { name: wording.useRecoveryCodeLink, exact: true }).click();
-    await expect(own.getByRole("heading", { level: 1 })).toHaveText(wording.useRecoveryCodeTitle);
-    await fitsIn(own, translation);
-    await own.locator("#recoveryCode").fill("0000-0000-0000-0000-0000-0000");
-    await own.getByRole("button", { name: wording.verifyRecoveryCode, exact: true }).click();
-    await expect(own.locator("#recovery-code-error")).toHaveText(wording.wrongRecoveryCode);
-    await fitsIn(own, translation);
     for (const path of ["/forgot-password", "/reset-password?code=invalid", "/account/activate?code=invalid", `/${missingPage}`, "/auth/logout", "/auth/logout/declined"]) {
       await own.goto(`${env.authUrl}${path}`);
       await fitsIn(own, translation);
@@ -268,6 +259,27 @@ export function walkPagesIn(translation: Translation) {
     await own.goto(`${env.authUrl}/auth/logout`);
     await own.getByRole("button", { name: wording.signOut, exact: true }).click();
     await expect(own.getByRole("heading", { level: 1 })).toHaveText(wording.signedOut);
+    await fitsIn(own, translation);
+
+    // With an authenticator enrolled, a fresh sign-in offers Remember this browser.
+    // Forcing another login with prompt=login would hide the offer (#1213).
+    const repeat = new URLSearchParams({ client_id: client.identifier, response_type: "code", redirect_uri: `${env.webtest1Url}/callback`, scope: "openid", ui_locales: tag, code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", code_challenge_method: "S256" });
+    await own.goto(`${env.authUrl}/auth/authorize?${repeat}`);
+    await own.locator("#email").fill(user.email);
+    await own.locator("#password").fill(user.password);
+    await own.getByRole("button", { name: wording.signIn, exact: true }).click();
+    await expect(own.getByRole("heading", { level: 1 })).toHaveText(wording.twoFactor);
+    await fitsIn(own, translation);
+    await expect(own.locator("#rememberBrowserLabel")).toBeVisible();
+    await expect(own.locator("#rememberBrowserHint")).toBeVisible();
+    await expectCheckRowsAtDoubleTextSize(own);
+    // The recovery-code form, and its refusal of a wrong code.
+    await own.getByRole("link", { name: wording.useRecoveryCodeLink, exact: true }).click();
+    await expect(own.getByRole("heading", { level: 1 })).toHaveText(wording.useRecoveryCodeTitle);
+    await fitsIn(own, translation);
+    await own.locator("#recoveryCode").fill("0000-0000-0000-0000-0000-0000");
+    await own.getByRole("button", { name: wording.verifyRecoveryCode, exact: true }).click();
+    await expect(own.locator("#recovery-code-error")).toHaveText(wording.wrongRecoveryCode);
     await fitsIn(own, translation);
     await own.goto(`${env.authUrl}/auth/authorize?client_id=missing&ui_locales=${tag}`);
     await fitsIn(own, translation);

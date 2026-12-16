@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { BrowserContext, Page } from "@playwright/test";
 import { clientUrl, grantUserPermission } from "../../lib/admin-console";
-import { continuePastRecoveryCodes, declineKeepSignedInIfShown, submitPassword, testRedirectUri } from "../../lib/browser-sign-in";
+import { continuePastRecoveryCodes, declineKeepSignedInIfShown, expectCheckRowsAtDoubleTextSize, submitPassword, testRedirectUri } from "../../lib/browser-sign-in";
 import { turnOnTwoFactor } from "../../lib/console-user";
 import { env } from "../../lib/environment";
 import { expect, test } from "../../lib/fixtures";
@@ -76,7 +76,8 @@ async function expectRememberBrowserPhoneFit(page: Page) {
     expect(box!.x, id).toBeGreaterThanOrEqual(0);
     expect(box!.x + box!.width, id).toBeLessThanOrEqual(320);
   }
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  await expectCheckRowsAtDoubleTextSize(page);
 }
 
 async function expectOptInControlAndToggleByKeyboard(page: Page) {

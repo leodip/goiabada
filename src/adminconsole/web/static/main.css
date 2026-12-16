@@ -1670,6 +1670,27 @@
       padding: 2.25rem 2.25rem 2rem;
     }
   }
+  .auth-page:has(.auth-card .check-row) {
+    padding-inline: clamp(0.125rem, 10vw - 1rem, 1rem);
+    container: auth-checks / inline-size;
+  }
+  @container auth-checks (width < 18rem) {
+    .auth-card > .panel-body, .auth-card .check-row {
+      padding-inline: 0.25rem;
+    }
+    .auth-card .check-row {
+      gap: 0.25rem;
+    }
+  }
+  @container auth-checks (width < 12rem) {
+    .auth-card .check-row {
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .auth-card .check-row > input {
+      margin-top: 0;
+    }
+  }
   .auth-card:has(form[data-auto-submit]) {
     animation: auth-card-held-back 0s 2s backwards;
   }
