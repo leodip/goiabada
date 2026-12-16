@@ -1,8 +1,8 @@
 # End-to-end environment
 
-A real Goiabada deployment — in a local Docker [lane](#lanes), where placido's last gate
-(`.placido/e2e.sh`) builds from the checkout and runs the browser suite, or on the maintainer's VPS,
-built from a release tag or `--source` — for browser tests.
+A real Goiabada deployment — in a local Docker [lane](#lanes), where `.placido/e2e.sh` builds from
+the checkout and runs the browser suite before a release, or on the maintainer's VPS, built from a
+release tag or `--source` — for browser tests.
 It builds the environment, deploys the test app beside it, checks that both are reachable, and runs
 two Playwright suites against them:
 
@@ -285,8 +285,8 @@ and no test waits for an earlier test's window to pass (the authorization and lo
 wait for their own 60-second window to slide open after refusal). On a lane, run it against a
 prepared lane with `e2e/test-rate-limits.sh`, or in one step from a worktree with
 `.placido/e2e.sh --rate-limits`, which builds the environment on a free lane, runs the suite
-(about 2.7 minutes), and confirms `rate-limiter.sh off` afterward. Run it before a release; it stays
-out of every run's default gate.
+(about 2.7 minutes), and confirms `rate-limiter.sh off` afterward. Run it before a release, beside
+the e2e suite.
 
 ### Safe mode
 
@@ -512,9 +512,9 @@ A lane is the same environment on your own computer: a container that stands in 
 (`lane/Dockerfile`), with a Docker engine, nginx and an SSH server of its own, which the scripts above
 reach over SSH as they reach the VPS. `e2e/lane.sh` accepts lanes 1 to 9 on any supported machine
 (contributors typically use lane 1; see [Contribute tests](#contribute-tests)). On the maintainer's
-machine, placido's last gate (`.placido/e2e.sh`) takes a free lane among lanes 2 to 4 (holding a
-lock until the gate ends), builds from the worktree's `src/`, and runs the browser suite there in
-about ten minutes; lane 1 is reserved for interactive QA, and the VPS is the maintainer's own
+machine, `.placido/e2e.sh` takes a free lane among lanes 2 to 4 (holding a lock until it ends),
+builds from the worktree's `src/`, and runs the browser suite there in about ten minutes, before a
+release; lane 1 is reserved for interactive QA, and the VPS is the maintainer's own
 environment. A lane's names end in `.goiabada.test`, which no public DNS holds, and its certificate
 comes from a certificate authority made on your computer whose certificate carries name constraints
 permitting names under `goiabada.test` only and no IP address (for clients that enforce a trust

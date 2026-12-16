@@ -26,7 +26,7 @@ only; see **What the audit found** below).
 | Unit | A decision, a branch, a refusal and its message, a validator, a configuration parse, a handler's status and answer with its services doubled | Milliseconds a test (about 1 to 4 minutes a job on `main` in CI); every pull request, and again under the race detector |
 | Data | What the SQL decides: a `Database` method, a migration, a query that differs between engines, a lock, a transaction, a unique key | About 0.02 seconds a test on SQLite and 0.15 seconds on SQL Server locally (2 to 5 minutes a job across the four engines CI runs) |
 | Integration | What only the wired server shows: the routes and the order of their middleware, the status, error code and headers on the wire, a whole OAuth 2.0 or OpenID Connect flow across requests, the admin and account APIs, a setting's effect, concurrency across requests | About 0.04 seconds a test on SQLite and 0.15 seconds on SQL Server locally (2.4 to 4.0 minutes a half across the four engines CI runs) |
-| E2e | What only a browser or the real deployment shows (below) | About 3 seconds of worker time a test, and about 8 minutes for the suite (about 10 minutes with the environment build), in placido's last gate and before a release |
+| E2e | What only a browser or the real deployment shows (below) | About 3 seconds of worker time a test, and about 8 minutes for the suite (about 10 minutes with the environment build), before a release |
 
 **What the audit found.** Across all suites, declared and listed tests dropped from 12,786 to
 11,885: the four Go unit tiers went from 8,340 to 8,218 tests (auth server start-up race run
