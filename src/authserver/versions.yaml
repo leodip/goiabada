@@ -90,7 +90,7 @@ tools:
   trivy: "0.77.0"
   grype: "0.122.1"
   npm-check-updates: "23.1.1"
-  mailpit: "1.35.0"
+  mailpit: "1.35.1"
 
 # -----------------------------------------------------------------------------
 # Vendored dependencies
