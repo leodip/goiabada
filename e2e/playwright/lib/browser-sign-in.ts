@@ -9,6 +9,12 @@ import { env } from "./environment";
 // is all a test needs: the code arrives in the address.
 export const testRedirectUri = `${env.webtest1Url}/callback`;
 
+// Every scope with its own translated description on the consent screen.
+export const consentScopes = [
+  "openid", "profile", "email", "address", "phone", "groups", "attributes", "roles",
+  "offline_access", "authserver:manage-account",
+];
+
 export interface BrowserSignIn {
   // The browser the user signed in with, holding the auth server's session cookie.
   context: BrowserContext;
@@ -21,12 +27,13 @@ export interface BrowserSignIn {
 // request. The caller closes the context.
 export async function openSignIn(
   browser: Browser,
-  options: { clientId: string; scope: string; params?: Record<string, string>; viewport?: { width: number; height: number } },
+  options: { clientId: string; scope: string; params?: Record<string, string>; viewport?: { width: number; height: number }; locale?: string },
 ) {
   // An explicit empty state: inside a test, browser.newContext() starts from the test's options, which
   // here carry the administrator's signed-in state, and the sign-in would be the administrator's.
   const context = await browser.newContext({
     storageState: { cookies: [], origins: [] },
+    ...(options.locale ? { locale: options.locale } : {}),
     ...(options.viewport ? { viewport: options.viewport } : {}),
   });
   const page = await context.newPage();
@@ -51,6 +58,29 @@ export async function submitPassword(page: Page, email: string, password: string
   await page.locator('input[name="password"]').fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.waitForLoadState();
+}
+
+// A page that fits a phone can still break ordinary words across lines (#1213).
+// Keep the text column at its rendered width while checking whether each
+// language's normal line breaks suffice without overflow-wrap: anywhere.
+export async function expectCheckRowsAtDoubleTextSize(page: Page) {
+  await expect(page.locator(".check-row").first()).toBeVisible();
+  const problems = await page.evaluate(() => {
+    const root = document.documentElement;
+    root.style.fontSize = "200%";
+    const problems: string[] = [];
+    if (root.scrollWidth > root.clientWidth) problems.push("page scrolls horizontally");
+    for (const text of document.querySelectorAll<HTMLElement>(".check-row .choice-label, .check-row .field-hint")) {
+      text.style.width = text.getBoundingClientRect().width + "px";
+      text.style.overflowWrap = "normal";
+      if (text.scrollWidth > text.clientWidth) problems.push(text.innerText);
+      text.style.removeProperty("overflow-wrap");
+      text.style.removeProperty("width");
+    }
+    root.style.removeProperty("font-size");
+    return problems;
+  });
+  expect(problems).toEqual([]);
 }
 
 // Answers No on the post-sign-in "Stay signed in on this browser?" page when it is shown.
