@@ -156,12 +156,13 @@ func TestHandleSessionEndedGet_AnswersTheErrorPageWhenTheSessionCannotBeReadOrSa
 }
 
 // serveIndex answers one home page request with cookies, and returns the bind it rendered with.
-func serveIndex(t *testing.T, store sessionstore.Store, cookies []*http.Cookie) map[string]interface{} {
+func serveIndex(t *testing.T, store sessionstore.Store, cookies []*http.Cookie, opts ...handlertest.Option) map[string]interface{} {
 	t.Helper()
+	authHelper := oauthclient.NewAuthHelper(nil, "", "", reqctx.SafeModeFrom)
 	httpHelper := handlersmocks.NewHTTPHelper(t)
 	handlertest.ExpectRender(httpHelper, "/layouts/no_menu_layout.html", "/index.html").Once()
-	HandleIndexGet(nil, httpHelper, store, indexAuthServerBaseURL).ServeHTTP(httptest.NewRecorder(),
-		withCookies(handlertest.Request(http.MethodGet, "/"), cookies))
+	HandleIndexGet(authHelper, httpHelper, store, indexAuthServerBaseURL).ServeHTTP(httptest.NewRecorder(),
+		withCookies(handlertest.Request(http.MethodGet, "/", opts...), cookies))
 	return handlertest.Bind(t, httpHelper)
 }
 
@@ -212,6 +213,19 @@ func TestHandleIndexGet_ShowsTheSessionEndedNoticeOnce(t *testing.T) {
 
 	assert.Equal(t, true, serveIndex(t, store, cookies)["SessionEnded"], "the first visit shows the notice")
 	assert.Equal(t, false, serveIndex(t, store, cookies)["SessionEnded"], "the next visit does not")
+}
+
+func TestHandleIndexGet_ConsumesAStaleNoticeWithoutShowingItAfterSignIn(t *testing.T) {
+	store := newMemoryStore(t)
+	cookies := seedSession(t, store, sessionEndedNotice())
+
+	bind := serveIndex(t, store, cookies, handlertest.WithJWTInfo(oauthclient.JWTInfo{
+		IDToken: &oauth.JWTToken{Claims: jwt.MapClaims{"email": "admin@example.com"}},
+	}))
+	assert.Equal(t, true, bind["IsAuthenticated"])
+	assert.Equal(t, false, bind["SessionEnded"])
+	_, present := readSession(t, store, cookies).TakeFlash("/", flashSessionEnded)
+	assert.False(t, present, "the stale notice was consumed")
 }
 
 func TestHandleIndexGet_NoNoticeWithoutTheFlash(t *testing.T) {
@@ -316,19 +330,23 @@ func TestHandleIndexGet_ShowsTheQuerysNoticeOnlyToAVisitorNotSignedIn(t *testing
 	store.On("Get", mock.Anything, builtin.AdminConsoleSessionName).
 		Return(&sessionstore.Session{Values: map[string]any{}}, nil)
 	authHelper := oauthclient.NewAuthHelper(nil, "", "", reqctx.SafeModeFrom)
-	serve := func(target string, opts ...handlertest.Option) any {
+	serve := func(target string, opts ...handlertest.Option) map[string]interface{} {
 		httpHelper := handlersmocks.NewHTTPHelper(t)
 		handlertest.ExpectRender(httpHelper, "/layouts/no_menu_layout.html", "/index.html").Once()
 		HandleIndexGet(authHelper, httpHelper, store, indexAuthServerBaseURL).ServeHTTP(httptest.NewRecorder(),
 			handlertest.Request(http.MethodGet, target, opts...))
-		return handlertest.Bind(t, httpHelper)["SessionEnded"]
+		return handlertest.Bind(t, httpHelper)
 	}
 
-	assert.Equal(t, true, serve("/?session-ended"), "a visitor not signed in")
+	assert.Equal(t, true, serve("/?session-ended")["SessionEnded"], "a visitor not signed in")
 	assert.Equal(t, false, serve("/?session-ended", handlertest.WithJWTInfo(oauthclient.JWTInfo{
 		IDToken: &oauth.JWTToken{Claims: jwt.MapClaims{"email": "admin@example.com"}},
-	})), "a signed-in administrator")
-	assert.Equal(t, false, serve("/"), "no query")
+	}))["SessionEnded"], "a signed-in administrator")
+	assert.Equal(t, false, serve("/")["SessionEnded"], "no query")
+
+	reload := serve("/?session-ended=seen&return_to=%2Faccount%2Femail")
+	assert.Equal(t, false, reload["SessionEnded"])
+	assert.Equal(t, "/account/email", reload["AccountLink"])
 }
 
 // #427 decision 18: the page RequiresScope sends a signed-in administrator without the scope to is a
