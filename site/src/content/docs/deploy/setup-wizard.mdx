@@ -88,7 +88,9 @@ The wizard warns you whenever the mode it writes checks no certificate.
 
 The auth server's limits counted by a user or an email apply whether the rate limiter is on or off: wrong one-time codes, wrong passwords per account, and password-reset and registration mails per address among them. The rate limiter adds the limits counted by an IP address.
 
-Under Envoy Gateway's Cluster policy, Goiabada typically sees a node's address (or a proxying load balancer's) for every client. The per-address limits would then count every user who arrives through one node or load balancer together, and throttle sign-ins on a busy site. That's why it's off by default there. Turned on, it also counts every client sharing that address as one network: 10 wrong passwords block an email's password sign-ins for 15 minutes for every client through it. See the [rate limits](/reference/environment-variables/#rate-limits).
+Under Envoy Gateway's Cluster policy, Goiabada typically sees a node's address or a proxying load balancer's address for each client. On each auth server replica, clients sharing an observed address count toward the same per-IP limits. This can throttle sign-ins on a busy site, so the rate limiter is off by default there.
+
+With the rate limiter on, clients sharing that address also count as one network for the limit of 10 failed sign-ins per 15 minutes per email. See the [rate limits](/reference/environment-variables/#rate-limits) for which limits are shared across replicas.
 
 Behind any other routing, the wizard can't tell which address Goiabada sees, so it's off by default too. Once Goiabada runs, read the `ip=` of your own request in the auth server's log. If it's your own address, turn the rate limiter on.
 

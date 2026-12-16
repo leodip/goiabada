@@ -349,10 +349,10 @@ const seededAppName = "Goiabada"
 const rateLimitsDocsURL = "https://goiabada.dev/reference/environment-variables/#rate-limits"
 
 // rateLimiterDefault is the answer the rate limiter question offers: on, but for a manifest behind
-// Envoy under the Cluster traffic policy, where the servers see a node's address for every client,
-// so the per-IP limits would count everyone arriving through one node together (#396 decision 9),
-// and behind any other routing layer, whose address for a client the wizard cannot know (#686
-// section 3).
+// Envoy under the Cluster traffic policy, where the per-IP limits on each auth server replica
+// would count clients sharing an observed node or proxying load balancer address together
+// (#396 decision 9), and behind any other routing layer, whose address for a client the wizard
+// cannot know (#686 section 3).
 func (c *Config) rateLimiterDefault() bool {
 	if !c.Deployment.asksRouting {
 		return true
@@ -413,10 +413,12 @@ func (c *Config) rateLimiterComment() []string {
 	switch {
 	case c.servedByEnvoyGateway() && c.GatewayTrafficPolicy == trafficPolicyCluster:
 		lines = append(lines,
-			"Under the gateway's Cluster traffic policy the servers typically see a node's address",
-			"(or a proxying load balancer's), so the per-IP limits count every client arriving through",
-			"one node together. With it on, 10 wrong passwords block an email's password sign-ins for",
-			"15 minutes for every client through a node, since they all count as one network.",
+			"Under the gateway's Cluster traffic policy, Goiabada typically sees a node's address",
+			"or a proxying load balancer's address for each client. On each auth server replica,",
+			"clients sharing an observed address count toward the same per-IP limits.",
+			"With the limiter on, clients sharing that address count as one network for the limit",
+			"of 10 failed sign-ins per 15 minutes per email. That limit is shared across replicas",
+			"on PostgreSQL, MySQL and SQL Server.",
 			"With it on, the auth server logs a warning at every start that it trusts one proxy hop",
 			"with no list; behind Envoy alone, that is expected.")
 	case c.servedByEnvoyGateway():

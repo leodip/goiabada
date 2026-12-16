@@ -75,11 +75,10 @@ func TestEveryAskingOutput_WritesTheRateLimiterExplicitly(t *testing.T) {
 	}
 }
 
-// Every comment above the switch says what applies whatever it says, the limits per user and the
-// limits per email, wrong passwords among them, and never that off leaves guessing a password
-// unbounded. Under the gateway's Cluster traffic policy it says what turning it on adds there: 10
-// wrong passwords block an email's password sign-ins for 15 minutes for every client through a node
-// (#503).
+// Every comment above the switch names the limits per user and email that apply either way (#503).
+// Under the gateway's Cluster traffic policy, it also explains per-replica IP limits for clients
+// sharing a node's or a proxying load balancer's address and the separate rate limit that counts
+// failed sign-ins per email and network across replicas on server databases.
 func TestEveryAskingOutput_TheRateLimiterCommentSaysWhatAppliesEitherWay(t *testing.T) {
 	underCluster := 0
 	for _, testCase := range goldenCases() {
@@ -106,9 +105,15 @@ func TestEveryAskingOutput_TheRateLimiterCommentSaysWhatAppliesEitherWay(t *test
 					t.Errorf("the comment above %s says something goes unlimited with it off: %q", rateLimiterVariable, comment)
 				}
 				cluster := config.servedByEnvoyGateway() && config.GatewayTrafficPolicy == trafficPolicyCluster
-				onAdds := "10 wrong passwords block an email's password sign-ins for 15 minutes for every client through a node"
-				if got := strings.Contains(comment, onAdds); got != cluster {
-					t.Errorf("under Cluster: %v, but the comment above %s saying %q is %v: %q", cluster, rateLimiterVariable, onAdds, got, comment)
+				for _, said := range []string{
+					"a node's address or a proxying load balancer's address for each client",
+					"On each auth server replica, clients sharing an observed address count toward the same per-IP limits",
+					"clients sharing that address count as one network for the limit of 10 failed sign-ins per 15 minutes per email",
+					"That limit is shared across replicas on PostgreSQL, MySQL and SQL Server",
+				} {
+					if got := strings.Contains(comment, said); got != cluster {
+						t.Errorf("under Cluster: %v, but the comment above %s saying %q is %v: %q", cluster, rateLimiterVariable, said, got, comment)
+					}
 				}
 				if cluster {
 					underCluster++

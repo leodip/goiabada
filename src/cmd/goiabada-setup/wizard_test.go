@@ -1950,9 +1950,10 @@ func withAnswers(t *testing.T, kind deploymentType, answers map[string]string) [
 
 // Production Compose, native binaries and Kubernetes ask whether to turn the rate limiter on: yes
 // by default, but for Kubernetes under the Cluster traffic policy, where the per-IP limits would
-// count everyone arriving through one node together. --rate-limiter answers without a prompt, the
-// deployment's default when left out, and an explicit value wins. The answer is the switch the
-// generated configuration hands the auth server (#396 decisions 9 and 19).
+// count everyone sharing a node's or a proxying load balancer's address together. --rate-limiter
+// answers without a prompt, the deployment's default when left out, and an explicit value wins.
+// The answer is the switch the generated configuration hands the auth server (#396 decisions 9
+// and 19).
 func TestWizard_AsksWhetherToTurnTheRateLimiterOn(t *testing.T) {
 	nonInteractive := func(kind deploymentType, policy trafficPolicy, rateLimiter optionalBool) *CLIFlags {
 		flags := &CLIFlags{DeploymentType: deployments[kind].name, DBType: "postgres", AuthServerURL: "https://auth.example.org",
@@ -2003,10 +2004,10 @@ func TestWizard_AsksWhetherToTurnTheRateLimiterOn(t *testing.T) {
 	}
 }
 
-// Under the Cluster traffic policy the question says why it is off by default: the per-IP limits,
-// with two of their budgets, would count every user arriving through one node together (#396
-// decision 9). It says what turning it on adds there, never that off leaves guessing a password
-// unbounded, since the limits per user (#542) and per email (#503) apply either way.
+// Under the Cluster traffic policy, the question explains the default using two examples of
+// per-IP limits that clients sharing an observed address share on each replica (#396 decision 9).
+// It also explains the per-email and network rate and which databases share it across replicas.
+// Limits per user (#542) and per email (#503) apply either way.
 func TestWizard_TheRateLimiterQuestionSaysWhyItIsOffUnderCluster(t *testing.T) {
 	w, in, out, _ := testWizard(t, &CLIFlags{}, withAnswers(t, deploymentKubernetes, nil))
 	if err := w.setup(); err != nil {
@@ -2015,12 +2016,14 @@ func TestWizard_TheRateLimiterQuestionSaysWhyItIsOffUnderCluster(t *testing.T) {
 	in.assertConsumed()
 	said := strings.Join(strings.Fields(out.String()), " ")
 	for _, want := range []string{
-		"through one node together",
-		"30 password posts a minute",
-		"20 forgot-password requests per 5 minutes",
+		"a node's address or a proxying load balancer's address for each client",
+		"On each auth server replica, clients sharing an observed address count toward the same per-IP limits",
+		"120 password POSTs per minute",
+		"20 forgot-password requests per 5 minutes per address",
 		"always limits, per user, wrong one-time codes",
 		"email verification codes and verification mails",
-		"10 wrong passwords block an email's password sign-ins for 15 minutes for every client through a node",
+		"clients sharing that address count as one network for the limit of 10 failed sign-ins per 15 minutes per email",
+		"That limit is shared across replicas on PostgreSQL, MySQL and SQL Server",
 		rateLimitsDocs,
 	} {
 		if !strings.Contains(said, want) {

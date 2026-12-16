@@ -999,13 +999,14 @@ func (w *wizard) askRateLimiter() error {
 			w.out.println("If it proxies them, every client shares the load balancer's address: check the")
 			w.out.println("ip= of your own request in the auth server's log once it runs.")
 		} else {
-			w.out.println("Under the Cluster traffic policy Goiabada typically sees a node's address (or a proxying")
-			w.out.println("load balancer's), so the per-address limits count every user the load balancer sends")
-			w.out.println("through one node together (30 password posts a minute and 20 forgot-password requests per")
-			w.out.println("5 minutes per node, for example), which throttles sign-ins on a busy site. That is why it")
-			w.out.println("is off by default here. On, every client through a node counts as one network, so 10")
-			w.out.println("wrong passwords block an email's password sign-ins for 15 minutes for every client")
-			w.out.println("through a node.")
+			w.out.println("Under the Cluster traffic policy, Goiabada typically sees a node's address or a proxying")
+			w.out.println("load balancer's address for each client. On each auth server replica, clients sharing an")
+			w.out.println("observed address count toward the same per-IP limits (for example, 120 password POSTs per")
+			w.out.println("minute and 20 forgot-password requests per 5 minutes per address). This can throttle")
+			w.out.println("sign-ins on a busy site, so the limiter is off by default here.")
+			w.out.println("With the limiter on, clients sharing that address count as one network for the limit of")
+			w.out.println("10 failed sign-ins per 15 minutes per email. That limit is shared across replicas on")
+			w.out.println("PostgreSQL, MySQL and SQL Server.")
 		}
 	} else if w.config.Deployment.asksRouting {
 		w.out.println("Goiabada sees the address each connection reached your routing layer from, which can be")
