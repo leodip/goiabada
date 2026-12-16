@@ -67,7 +67,7 @@ func testLiveMarkedSession(user *record.User, mgmtID string, now time.Time) *rec
 		Started:                       now.Add(-10 * time.Minute),
 		LastAccessed:                  now.Add(-1 * time.Minute),
 		AuthTime:                      now.Add(-10 * time.Minute),
-		PasswordAuthTime:              now.Add(-10 * time.Minute),
+		Level1AuthTime:                now.Add(-10 * time.Minute),
 		AuthStateGeneration:           user.AuthStateGeneration,
 		OTPConfigGeneration:           user.OTPConfigGeneration,
 		RememberedBrowserManagementID: sql.NullString{String: mgmtID, Valid: mgmtID != ""},
@@ -319,7 +319,7 @@ func TestSelectSkipCandidate(t *testing.T) {
 			{"OTP setup required", func(r *SkipSelectionRequest) { r.Proof.OTPSetupRequired = true }},
 			{"missing password instant", func(r *SkipSelectionRequest) { r.Proof.PasswordVerifiedAt = time.Time{} }},
 			{"password proof expired by 1 microsecond", func(r *SkipSelectionRequest) {
-				r.Proof.PasswordVerifiedAt = now.Add(-ceremony.PasswordProofMaxAge - time.Microsecond)
+				r.Proof.PasswordVerifiedAt = now.Add(-ceremony.Level1ProofMaxAge - time.Microsecond)
 			}},
 			{"nil auth state generation", func(r *SkipSelectionRequest) { r.Proof.AuthStateGeneration = nil }},
 			{"nil OTP config generation", func(r *SkipSelectionRequest) { r.Proof.OTPConfigGeneration = nil }},
@@ -411,7 +411,7 @@ func TestSelectSkipCandidate(t *testing.T) {
 			Return(user, nil).Once()
 
 		proof := testValidSkipProof(user, now)
-		proof.PasswordVerifiedAt = now.Add(-ceremony.PasswordProofMaxAge)
+		proof.PasswordVerifiedAt = now.Add(-ceremony.Level1ProofMaxAge)
 		ref, err := SelectSkipCandidate(ctx, db, SkipSelectionRequest{
 			UserID: 42, PresentedSecret: secret, Policy: policy, ClientAllowed: true,
 			Proof: proof, Now: now,
@@ -593,7 +593,7 @@ func TestConfirmNewSkipTx(t *testing.T) {
 				r.Proof.OTPSetupRequired = true
 			}},
 			{"password proof expired by 1 microsecond", func(_ *record.User, _ *AcquiredLocks, _ *LockedEntry, r *NewSkipRequest) {
-				r.Proof.PasswordVerifiedAt = r.Now.Add(-ceremony.PasswordProofMaxAge - time.Microsecond)
+				r.Proof.PasswordVerifiedAt = r.Now.Add(-ceremony.Level1ProofMaxAge - time.Microsecond)
 			}},
 			{"disabled user", func(u *record.User, _ *AcquiredLocks, _ *LockedEntry, _ *NewSkipRequest) { u.Enabled = false }},
 			{"locked out authenticator", func(u *record.User, _ *AcquiredLocks, _ *LockedEntry, _ *NewSkipRequest) {
@@ -657,7 +657,7 @@ func TestConfirmNewSkipTx(t *testing.T) {
 	t.Run("confirms when password proof is exactly 30 minutes old at post-wait Now", func(t *testing.T) {
 		t.Parallel()
 		proof := testValidSkipProof(user, now)
-		proof.PasswordVerifiedAt = now.Add(-ceremony.PasswordProofMaxAge)
+		proof.PasswordVerifiedAt = now.Add(-ceremony.Level1ProofMaxAge)
 		res, err := ConfirmNewSkipTx(tx, locks, locked, NewSkipRequest{
 			UserID: 42, Policy: policy, ClientAllowed: true,
 			Proof: proof, Reference: ref, PresentedSecret: secret, Now: now,

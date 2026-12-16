@@ -16,13 +16,14 @@ type UserSession struct {
 	AuthMethods       string       `db:"auth_methods"`
 	ACRLevel          ACRLevel     `db:"acr_level"`
 	AuthTime          time.Time    `db:"auth_time"`
-	// PasswordAuthTime is when the password was last entered for this session: at the sign-in that
-	// created it, or at a later one that authenticated afresh over it (#537). A code entered after
-	// the password moves AuthTime and not this. Removing the user's authenticator lowers the session
-	// to amr ["pwd"] and AuthTime to this, so the two describe the authentication the password was
-	// (#542). Every session has one: a session is only created after a password, and migration
-	// 000062 ended the sessions stored before it was recorded.
-	PasswordAuthTime time.Time `db:"password_auth_time"`
+	// Level1AuthTime is when the first-level proof was last verified for this session: at the
+	// sign-in that created it, or at a later one that authenticated afresh over it (#537, #1109).
+	// A second-level proof entered after level 1 moves AuthTime and not this. Removing the user's
+	// level-2 method lowers the session's AuthTime to this, so the session describes the level-1
+	// authentication (#542). Every session has one: a session is only created after level 1, and
+	// migration 000062 ended the sessions stored before it was recorded. The db tag keeps
+	// password_auth_time for schema compatibility.
+	Level1AuthTime time.Time `db:"password_auth_time"`
 	// KeepSignedIn records whether the user chose Yes to stay signed in at the password entry that
 	// created or last re-authenticated this session (#1107 decision 3, #1167). A password entered
 	// under Always or Never, or by an administrator, writes false, a single sign-on leaves it as

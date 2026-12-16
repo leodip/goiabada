@@ -232,7 +232,7 @@ func TestRememberBrowser_HTTPSSSOAndDestinationPolicy(t *testing.T) {
 		offlineRefreshA := tokensA["refresh_token"].(string)
 		require.NotEmpty(t, offlineRefreshA)
 
-		pwdTimeUnix := markedSession.PasswordAuthTime.UTC().Unix()
+		pwdTimeUnix := markedSession.Level1AuthTime.UTC().Unix()
 		for _, raw := range []string{tokensA["id_token"].(string), tokensA["access_token"].(string)} {
 			parsed := fx.verifyToken(raw)
 			assert.Equal(t, record.ACRLevel2Optional.String(), parsed.StringClaim("acr"))
@@ -404,7 +404,7 @@ func TestRememberBrowser_HTTPSSSOAndDestinationPolicy(t *testing.T) {
 		assert.Equal(t, record.ACRLevel2Optional, sessAfterStepUp.ACRLevel)
 		assert.Equal(t, "pwd otp", sessAfterStepUp.AuthMethods)
 		assert.False(t, sessAfterStepUp.RememberedBrowserManagementID.Valid, "step-up must clear remembered_browser_management_id")
-		assert.Equal(t, markedSession.PasswordAuthTime.UTC().Truncate(time.Microsecond), sessAfterStepUp.PasswordAuthTime.UTC().Truncate(time.Microsecond))
+		assert.Equal(t, markedSession.Level1AuthTime.UTC().Truncate(time.Microsecond), sessAfterStepUp.Level1AuthTime.UTC().Truncate(time.Microsecond))
 
 		// Remembered browser cookie and entry survive step-up without being deleted or renewed.
 		retained := cookiesByName(browser.Jar, fx.baseURL, "__Host-authserver_remembered")
@@ -465,7 +465,7 @@ func TestRememberBrowser_HTTPSSSOAndDestinationPolicy(t *testing.T) {
 		tokensA, markedSession := fx.signInAfterSignOutWithSkip(
 			browser, clientA, secretA, redirectA.URI, "openid profile offline_access", user, password)
 		offlineRefreshA := tokensA["refresh_token"].(string)
-		pwdTimeUnix := markedSession.PasswordAuthTime.UTC().Unix()
+		pwdTimeUnix := markedSession.Level1AuthTime.UTC().Unix()
 
 		// Also obtain a session-bound marked grant on clientB before remote forget.
 		verifierB := testCodeVerifier + "-rf-b-" + fake.LetterN(8)
@@ -636,7 +636,7 @@ func TestRememberBrowser_HTTPSSSOAndDestinationPolicy(t *testing.T) {
 			browser, clientA, secretA, redirectA.URI, "openid profile offline_access", user, password)
 		offlineRefreshA := tokensA["refresh_token"].(string)
 		require.NotEmpty(t, offlineRefreshA)
-		pwdTimeUnix := markedSession.PasswordAuthTime.UTC().Unix()
+		pwdTimeUnix := markedSession.Level1AuthTime.UTC().Unix()
 
 		verifierB := testCodeVerifier + "-pol-b-" + fake.LetterN(8)
 		resp := fx.loadPageRaw(browser, fx.silentAuthorizeURL(

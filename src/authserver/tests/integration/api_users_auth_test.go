@@ -419,7 +419,7 @@ func TestAPIUserSessionGet_Success(t *testing.T) {
 		AuthMethods:       "pwd",
 		ACRLevel:          "urn:goiabada:pwd",
 		AuthTime:          time.Now().UTC(),
-		PasswordAuthTime:  time.Now().UTC(),
+		Level1AuthTime:    time.Now().UTC(),
 		IPAddress:         "192.168.1.1",
 		DeviceName:        "Test Device",
 		DeviceType:        "computer",

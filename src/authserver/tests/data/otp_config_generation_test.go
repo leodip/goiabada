@@ -185,7 +185,7 @@ func TestPromoteUserSessionOTPConfigGeneration_EnlistsInTheCallersTransaction(t 
 		session.ACRLevel = record.ACRLevel1
 		session.AuthMethods = "pwd"
 		session.AuthTime = initialTime
-		session.PasswordAuthTime = initialTime
+		session.Level1AuthTime = initialTime
 		require.NoError(t, database.UpdateUserSession(context.Background(), nil, session))
 
 		manager := usersession.NewManager(database)
@@ -195,7 +195,7 @@ func TestPromoteUserSessionOTPConfigGeneration_EnlistsInTheCallersTransaction(t 
 		ordinary, err := manager.BindUserSession(context.Background(), session.SessionIdentifier, client.ID,
 			usersession.Authentication{
 				UserID: user.ID, AuthMethods: "pwd", ACRLevel: record.ACRLevel1,
-				AuthTime: &ordinaryAt, PasswordAuthTime: &ordinaryAt,
+				AuthTime: &ordinaryAt, Level1AuthTime: &ordinaryAt,
 			}, true, nil, "198.51.100.10")
 		require.NoError(t, err)
 		assert.EqualValues(t, 0, ordinary.OTPConfigGeneration)
@@ -243,7 +243,7 @@ func TestPromoteUserSessionOTPConfigGeneration_EnlistsInTheCallersTransaction(t 
 		session.ACRLevel = record.ACRLevel1
 		session.AuthMethods = "pwd"
 		session.AuthTime = initialTime
-		session.PasswordAuthTime = initialTime
+		session.Level1AuthTime = initialTime
 		require.NoError(t, database.UpdateUserSession(context.Background(), nil, session))
 
 		promoteErr := errors.New("injected promotion failure")
@@ -279,7 +279,7 @@ func TestPromoteUserSessionOTPConfigGeneration_EnlistsInTheCallersTransaction(t 
 		session.ACRLevel = record.ACRLevel1
 		session.AuthMethods = "pwd"
 		session.AuthTime = initialTime
-		session.PasswordAuthTime = initialTime
+		session.Level1AuthTime = initialTime
 		require.NoError(t, database.UpdateUserSession(context.Background(), nil, session))
 
 		clientErr := errors.New("injected client write failure")

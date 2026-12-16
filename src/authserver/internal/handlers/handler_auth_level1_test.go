@@ -475,9 +475,9 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 			CeremonyID: testCeremonyID,
 			ClientID:   "test-client",
 		})
-		authContext.AuthState = ceremony.AuthStateLevel1PasswordCompleted
+		authContext.AuthState = ceremony.AuthStateLevel1Completed
 		authContext.Level1AuthCompleted = true
-		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		authContext.UserID = 1
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
@@ -542,9 +542,9 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 			CeremonyID: testCeremonyID,
 			ClientID:   "test-client",
 		})
-		authContext.AuthState = ceremony.AuthStateLevel1PasswordCompleted
+		authContext.AuthState = ceremony.AuthStateLevel1Completed
 		authContext.Level1AuthCompleted = true
-		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		authContext.AuthMethods = "passkey"
 		authContext.UserID = 1
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
@@ -874,9 +874,9 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 					CeremonyID: testCeremonyID,
 					ClientID:   "test-client",
 				})
-				authContext.AuthState = ceremony.AuthStateLevel1PasswordCompleted
+				authContext.AuthState = ceremony.AuthStateLevel1Completed
 				authContext.Level1AuthCompleted = true
-				authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+				authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 				authContext.UserID = 1
 				ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 				req = req.WithContext(reqctx.WithSessionIdentifier(req.Context(), "test-session"))
@@ -925,19 +925,19 @@ func TestHandleAuthLevel1CompletedGet_DeliversADeferredError(t *testing.T) {
 		}
 		ac := ceremony.NewAuthContext(req)
 		ac.AuthState = state
-		ac.Level1AuthCompleted = state == ceremony.AuthStateLevel1PasswordCompleted
-		ac.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		ac.Level1AuthCompleted = state == ceremony.AuthStateLevel1Completed
+		ac.Level1VerifiedAt = recentPasswordVerifiedAt()
 		ac.UserID = 1
 		return ac
 	}
 
 	// Both states the gate above admits. A parked error can only arrive on
-	// AuthStateLevel1PasswordCompleted today, because the existing-session shortcut is reached
+	// AuthStateLevel1Completed today, because the existing-session shortcut is reached
 	// only with a valid session and that request was answered at /auth/authorize, but the delivery
 	// does not turn on which one it is once the sign-in's proof stands, so a later change to the
 	// shortcut must not silently strand a parked error.
 	for _, state := range []ceremony.AuthState{
-		ceremony.AuthStateLevel1PasswordCompleted,
+		ceremony.AuthStateLevel1Completed,
 		ceremony.AuthStateLevel1ExistingSession,
 	} {
 		t.Run("answers the client on "+string(state), func(t *testing.T) {
@@ -1017,7 +1017,7 @@ func TestHandleAuthLevel1CompletedGet_DeliversADeferredError(t *testing.T) {
 		req := withSessionSettings(httptest.NewRequest("GET", "/auth/level1completed?ceremony="+testCeremonyID, nil))
 		rr := httptest.NewRecorder()
 
-		parked := newParkedContext(ceremony.AuthStateLevel1PasswordCompleted, func(r *ceremony.Request) {
+		parked := newParkedContext(ceremony.AuthStateLevel1Completed, func(r *ceremony.Request) {
 			r.MaxAge = "abc"
 			r.DeferredErrorCode = "invalid_request"
 			r.DeferredErrorDescription = "The max_age parameter must be a non-negative integer."
@@ -1061,7 +1061,7 @@ func TestHandleAuthLevel1CompletedGet_DeliversADeferredError(t *testing.T) {
 		rr := httptest.NewRecorder()
 
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(
-			newParkedContext(ceremony.AuthStateLevel1PasswordCompleted), nil)
+			newParkedContext(ceremony.AuthStateLevel1Completed), nil)
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1, Enabled: true}, nil)
 		ceremonyStore.On("ClearAuthContext", rr, req, testCeremonyID).Return(assert.AnError)
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(
@@ -1111,7 +1111,7 @@ func TestHandleAuthLevel1CompletedGet_DeliversADeferredError(t *testing.T) {
 		req = withSessionSettings(req)
 		rr := httptest.NewRecorder()
 
-		authContext := newParkedContext(ceremony.AuthStateLevel1PasswordCompleted, func(r *ceremony.Request) {
+		authContext := newParkedContext(ceremony.AuthStateLevel1Completed, func(r *ceremony.Request) {
 			r.ResponseMode = "form_post"
 		})
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
@@ -1150,7 +1150,7 @@ func TestHandleAuthLevel1CompletedGet_DeliversADeferredError(t *testing.T) {
 		rr := httptest.NewRecorder()
 
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(
-			newParkedContext(ceremony.AuthStateLevel1PasswordCompleted), nil)
+			newParkedContext(ceremony.AuthStateLevel1Completed), nil)
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1, Enabled: true}, nil)
 		ceremonyStore.On("ClearAuthContext", rr, req, testCeremonyID).Return(nil)
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(
@@ -1193,9 +1193,9 @@ func TestHandleAuthLevel1CompletedGet_DeliversADeferredError(t *testing.T) {
 			CeremonyID: testCeremonyID,
 			ClientID:   "test-client",
 		})
-		authContext.AuthState = ceremony.AuthStateLevel1PasswordCompleted
+		authContext.AuthState = ceremony.AuthStateLevel1Completed
 		authContext.Level1AuthCompleted = true
-		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		authContext.UserID = 1
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1, Enabled: true}, nil)

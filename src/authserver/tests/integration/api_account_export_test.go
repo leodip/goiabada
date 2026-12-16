@@ -203,7 +203,7 @@ func ageSignIn(t *testing.T, userID int64) record.UserSession {
 	t.Helper()
 	session := theSession(t, userID)
 	session.AuthTime = session.AuthTime.Add(-time.Hour)
-	session.PasswordAuthTime = session.PasswordAuthTime.Add(-time.Hour)
+	session.Level1AuthTime = session.Level1AuthTime.Add(-time.Hour)
 	require.NoError(t, database.UpdateUserSession(context.Background(), nil, &session))
 	return session
 }

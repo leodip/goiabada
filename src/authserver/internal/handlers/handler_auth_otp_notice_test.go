@@ -149,7 +149,7 @@ func TestHandleAuthOTPPost_TellsTheUserTwoFactorWasSetUpDuringTheSignIn(t *testi
 			authContext.UserID = 1
 			authContext.OTPKeyURL = otpTestKeyURL(secret)
 			authContext.Level1AuthCompleted = true
-			authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+			authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 			user := signInNoticeUser()
 			stubSignInEnrolment(database, auditLogger, user)
@@ -278,7 +278,7 @@ func TestHandleAuthOTPPost_SendsNoSetUpNoticeWhereNoneMayGo(t *testing.T) {
 			authContext.AuthState = ceremony.AuthStateLevel2OTP
 			authContext.UserID = 1
 			authContext.Level1AuthCompleted = true
-			authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+			authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 			secret := otpTestMintedSecret(t)
@@ -320,7 +320,7 @@ func TestHandleAuthOTPPost_SendsNoSetUpNoticeToAnUnverifiedAddress(t *testing.T)
 	authContext.UserID = 1
 	authContext.OTPKeyURL = otpTestKeyURL(secret)
 	authContext.Level1AuthCompleted = true
-	authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+	authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 	ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 	user := signInNoticeUser()
 	user.EmailVerified = false

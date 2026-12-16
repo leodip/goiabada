@@ -38,7 +38,7 @@ func everyGatedStep() []stepUnderTest {
 				})
 			}},
 		{name: "level1completed", method: http.MethodGet, path: "/auth/level1completed",
-			accepted: ceremony.AuthStateLevel1PasswordCompleted,
+			accepted: ceremony.AuthStateLevel1Completed,
 			build: func(t *testing.T, pr *handlersmocks.PageRenderer, cs CeremonyStore,
 				al *handlersmocks.AuditLogger) http.Handler {
 				return buildAuthLevel1CompletedGet(authLevel1CompletedGetDeps{

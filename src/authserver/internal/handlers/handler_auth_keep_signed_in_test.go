@@ -41,7 +41,7 @@ func keepSignedInStepCeremony(pwdAt time.Time) *ceremony.AuthContext {
 	ac.Level1AuthCompleted = true
 	ac.AuthStateGeneration = 5
 	ac.AuthenticatedAt = &pwdAt
-	ac.PasswordVerifiedAt = &pwdAt
+	ac.Level1VerifiedAt = &pwdAt
 	return ac
 }
 
@@ -308,7 +308,7 @@ func TestHandleAuthKeepSignedInPost_ExpiredProofWithMalformedAnswerRestartsAtLev
 	ac.Level1AuthCompleted = true
 	ac.AuthStateGeneration = 5
 	ac.AuthenticatedAt = &expiredAt
-	ac.PasswordVerifiedAt = &expiredAt
+	ac.Level1VerifiedAt = &expiredAt
 
 	ceremonyStore := handlersmocks.NewCeremonyStore(t)
 	database := datamocks.NewDatabase(t)

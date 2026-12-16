@@ -66,7 +66,7 @@ func newOTPProofFixture(t *testing.T, level1AuthCompleted bool, keyURL string, a
 	ac.AuthStateGeneration = otpProofGeneration
 	ac.OTPKeyURL = keyURL
 	if level1AuthCompleted {
-		ac.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		ac.Level1VerifiedAt = recentPasswordVerifiedAt()
 	}
 	store := handlersmocks.NewCeremonyStore(t)
 	store.On("GetAuthContext", mock.Anything).Return(ac, nil)
@@ -197,7 +197,7 @@ func assertRestartedAuthContext(t *testing.T, ac *ceremony.AuthContext) {
 	assert.False(t, ac.Level1AuthCompleted)
 	assert.Equal(t, int64(0), ac.AuthStateGeneration)
 	assert.Empty(t, ac.OTPKeyURL)
-	assert.Nil(t, ac.PasswordVerifiedAt)
+	assert.Nil(t, ac.Level1VerifiedAt)
 	assert.Equal(t, "openid profile", ac.Request().RequestedScope, "RequestedScope stays intact")
 	assert.Equal(t, "openid profile", ac.Scope, "Scope is restored from RequestedScope")
 	assert.Equal(t, "test-client", ac.Request().ClientID, "request fields stay intact")

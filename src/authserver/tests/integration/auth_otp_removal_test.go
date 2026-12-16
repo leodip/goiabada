@@ -92,7 +92,7 @@ func TestOTPCeremony_RemovingTheAuthenticatorLowersEverySession(t *testing.T) {
 		Started:           passwordAt,
 		LastAccessed:      passwordAt,
 		AuthTime:          passwordAt.Add(30 * time.Minute),
-		PasswordAuthTime:  passwordAt,
+		Level1AuthTime:    passwordAt,
 		AuthMethods:       "pwd otp",
 		ACRLevel:          record.ACRLevel2Mandatory,
 		IPAddress:         "192.0.2.10",
@@ -104,9 +104,9 @@ func TestOTPCeremony_RemovingTheAuthenticatorLowersEverySession(t *testing.T) {
 	require.Len(t, before, 2)
 	passwordTimes := map[int64]time.Time{}
 	for _, session := range before {
-		require.True(t, session.AuthTime.After(session.PasswordAuthTime),
+		require.True(t, session.AuthTime.After(session.Level1AuthTime),
 			"session %d's auth_time is its code's, entered after its password", session.ID)
-		passwordTimes[session.ID] = session.PasswordAuthTime
+		passwordTimes[session.ID] = session.Level1AuthTime
 	}
 
 	removeAuthenticatorAsAdministrator(t, user.ID)
@@ -135,7 +135,7 @@ func TestOTPCeremony_RemovingTheAuthenticatorLowersEverySession(t *testing.T) {
 			signedIn = session
 		}
 	}
-	assert.True(t, signedIn.PasswordAuthTime.Equal(code.AuthenticatedAt),
+	assert.True(t, signedIn.Level1AuthTime.Equal(code.AuthenticatedAt),
 		"the code's auth_time is the password's, beside its amr [\"pwd\"]")
 }
 

@@ -319,8 +319,8 @@ func TestAuthContextWire_EveryFieldDeclaresItsKey(t *testing.T) {
 // decisions 3 and 4).
 func TestAuthContextWire_RememberBrowserAttemptFieldsRoundTrip(t *testing.T) {
 	legacy := decodeWireAuthContext(t, populatedAuthContextJSON)
-	assert.Nil(t, legacy.PasswordAuthStateGeneration, "legacy ceremony without password auth generation decodes nil")
-	assert.Nil(t, legacy.PasswordOTPConfigGeneration, "legacy ceremony without password OTP generation decodes nil")
+	assert.Nil(t, legacy.Level1AuthStateGeneration, "legacy ceremony without first-proof auth generation decodes nil")
+	assert.Nil(t, legacy.Level1Level2Generation, "legacy ceremony without first-proof level-2 generation decodes nil")
 	assert.Empty(t, legacy.RememberBrowserRevision, "legacy ceremony without revision decodes empty")
 	assert.Nil(t, legacy.RememberBrowserOffer)
 	assert.Nil(t, legacy.RememberBrowserOptIn)
@@ -332,20 +332,25 @@ func TestAuthContextWire_RememberBrowserAttemptFieldsRoundTrip(t *testing.T) {
 	_, ok := legacy.RememberBrowserExpectation()
 	assert.False(t, ok, "legacy ceremony with empty revision fails closed")
 
-	t.Run("ZeroPasswordGenerationsRoundTripDistinctFromNil", func(t *testing.T) {
+	t.Run("ZeroFirstProofGenerationsRoundTripDistinctFromNil", func(t *testing.T) {
 		zeroAuth := int64(0)
 		zeroOTP := int64(0)
 		ac := populatedAuthContext(func(r *Request) { r.RememberBrowserMaxDays = 30 })
-		ac.PasswordAuthStateGeneration = &zeroAuth
-		ac.PasswordOTPConfigGeneration = &zeroOTP
+		ac.AuthState = AuthStateLevel1Completed
+		ac.Level1AuthStateGeneration = &zeroAuth
+		ac.Level1Level2Generation = &zeroOTP
 		ac.RememberBrowserRevision = "rev-zero-gen"
 
 		encoded := encodeWireAuthContext(t, ac)
+		assert.Contains(t, encoded, `"AuthState":"level1_password_completed"`)
+		assert.Contains(t, encoded, `"PasswordAuthStateGeneration":0`)
+		assert.Contains(t, encoded, `"PasswordOtpConfigGeneration":0`)
 		got := decodeWireAuthContext(t, encoded)
-		require.NotNil(t, got.PasswordAuthStateGeneration)
-		require.NotNil(t, got.PasswordOTPConfigGeneration)
-		assert.Equal(t, int64(0), *got.PasswordAuthStateGeneration)
-		assert.Equal(t, int64(0), *got.PasswordOTPConfigGeneration)
+		assert.Equal(t, AuthStateLevel1Completed, got.AuthState)
+		require.NotNil(t, got.Level1AuthStateGeneration)
+		require.NotNil(t, got.Level1Level2Generation)
+		assert.Equal(t, int64(0), *got.Level1AuthStateGeneration)
+		assert.Equal(t, int64(0), *got.Level1Level2Generation)
 		assert.Equal(t, "rev-zero-gen", got.RememberBrowserRevision)
 	})
 
@@ -356,9 +361,9 @@ func TestAuthContextWire_RememberBrowserAttemptFieldsRoundTrip(t *testing.T) {
 		otpGen := int64(0)
 
 		ac := populatedAuthContext(func(r *Request) { r.RememberBrowserMaxDays = 30 })
-		ac.PasswordVerifiedAt = &pwdAt
-		ac.PasswordAuthStateGeneration = &authGen
-		ac.PasswordOTPConfigGeneration = &otpGen
+		ac.Level1VerifiedAt = &pwdAt
+		ac.Level1AuthStateGeneration = &authGen
+		ac.Level1Level2Generation = &otpGen
 		ac.RememberBrowserRevision = "rev-opt-in"
 		ac.RememberBrowserOffer = &RememberBrowserOffer{OfferID: "offer-123", DisplayedDays: 14}
 		ac.RememberBrowserOptIn = &RememberBrowserOptIn{
@@ -373,6 +378,7 @@ func TestAuthContextWire_RememberBrowserAttemptFieldsRoundTrip(t *testing.T) {
 		}
 
 		encoded := encodeWireAuthContext(t, ac)
+		assert.Contains(t, encoded, `"PasswordVerifiedAt":"2026-12-13T12:00:00Z"`)
 		got := decodeWireAuthContext(t, encoded)
 		assert.Equal(t, ac, got)
 	})
@@ -432,12 +438,12 @@ func TestAuthContextWire_RememberBrowserAttemptFieldsRoundTrip(t *testing.T) {
 		ac := populatedAuthContext(func(r *Request) { r.RememberBrowserMaxDays = 30 })
 		ac.ACRLevel = record.ACRLevel2Optional
 		ac.AuthMethods = canonicalRememberedBrowserMethods
-		ac.PasswordVerifiedAt = &pwdAt
+		ac.Level1VerifiedAt = &pwdAt
 		ac.AuthenticatedAt = &pwdAt
 		ac.AuthStateGeneration = authGen
 		ac.OTPConfigGeneration = &otpGen
-		ac.PasswordAuthStateGeneration = &authGen
-		ac.PasswordOTPConfigGeneration = &otpGen
+		ac.Level1AuthStateGeneration = &authGen
+		ac.Level1Level2Generation = &otpGen
 		ac.RememberBrowserRevision = "rev-bound-skip"
 		ac.RememberBrowserSpent = true
 		ac.RememberBrowserBoundSkip = &RememberBrowserBoundSkip{

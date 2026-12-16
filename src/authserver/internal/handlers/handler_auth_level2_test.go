@@ -106,7 +106,7 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 		authContext.AuthState = ceremony.AuthStateRequiresLevel2
 		authContext.UserID = 1
 		authContext.Level1AuthCompleted = true
-		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{
@@ -150,7 +150,7 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 		authContext.AuthState = ceremony.AuthStateRequiresLevel2
 		authContext.UserID = 1
 		authContext.Level1AuthCompleted = true
-		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		client := &record.Client{
@@ -206,7 +206,7 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 		authContext.AuthState = ceremony.AuthStateRequiresLevel2
 		authContext.UserID = 1
 		authContext.Level1AuthCompleted = true
-		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(&record.Client{
@@ -286,7 +286,7 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 				authContext.AuthState = ceremony.AuthStateRequiresLevel2
 				authContext.UserID = 1
 				authContext.Level1AuthCompleted = true
-				authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+				authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 				ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 				database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(&record.Client{
 					ID:               1,
@@ -339,7 +339,7 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 		authContext.AuthState = ceremony.AuthStateRequiresLevel2
 		authContext.UserID = 1
 		authContext.Level1AuthCompleted = true
-		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		client := &record.Client{
@@ -401,7 +401,7 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 		authContext.AuthState = ceremony.AuthStateRequiresLevel2
 		authContext.UserID = 1
 		authContext.Level1AuthCompleted = true
-		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		client := &record.Client{
@@ -462,7 +462,7 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 		authContext.AuthState = ceremony.AuthStateRequiresLevel2
 		authContext.UserID = 1
 		authContext.Level1AuthCompleted = true
-		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(nil, nil)
@@ -507,7 +507,7 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 		authContext.AuthState = ceremony.AuthStateRequiresLevel2
 		authContext.UserID = 1
 		authContext.Level1AuthCompleted = true
-		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		client := &record.Client{
@@ -573,7 +573,7 @@ func TestHandleAuthLevel2Get_AFailedReadAnswers500AndSavesNothing(t *testing.T) 
 			authContext.AuthState = ceremony.AuthStateRequiresLevel2
 			authContext.UserID = 1
 			authContext.Level1AuthCompleted = true
-			authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+			authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 			ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 			tc.arm(database)
 			pageRenderer.On("InternalServerError", rr, req, mock.MatchedBy(func(err error) bool {

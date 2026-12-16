@@ -19,6 +19,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -44,7 +45,7 @@ func newEligibleOTPRememberBrowserContext(now time.Time, frozenDays int, user *r
 		RememberBrowserMaxDays: frozenDays,
 	}
 	ac := ceremony.NewAuthContext(req)
-	ac.RecordPasswordVerified(user, now.Add(-2*time.Minute), nil)
+	ac.RecordLevel1Verified(signinmethods.IDPassword, user, now.Add(-2*time.Minute))
 	ac.AuthState = ceremony.AuthStateLevel2OTP
 	return ac
 }
@@ -1087,7 +1088,7 @@ func TestHandleAuthOTP_MarkedSessionStepUpRecoveryAndLockout(t *testing.T) {
 			ACRLevel:                      record.ACRLevel2Optional,
 			AuthMethods:                   "pwd remembered_browser",
 			AuthTime:                      pwdAt,
-			PasswordAuthTime:              pwdAt,
+			Level1AuthTime:                pwdAt,
 			AuthStateGeneration:           user.AuthStateGeneration,
 			OTPConfigGeneration:           user.OTPConfigGeneration,
 			RememberedBrowserManagementID: sql.NullString{String: mgmtID, Valid: true},

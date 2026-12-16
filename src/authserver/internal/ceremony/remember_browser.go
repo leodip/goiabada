@@ -98,7 +98,7 @@ type RememberBrowserOptIn struct {
 
 // OpaqueSkipReference carries #1169's marshaled rememberedbrowser.SkipReference JSON across
 // server-side ceremony persistence without importing package rememberedbrowser (which imports
-// ceremony.PasswordProofMaxAge) (#1172 decision 3). It holds only non-secret JSON object bytes,
+// ceremony.Level1ProofMaxAge) (#1172 decision 3). It holds only non-secret JSON object bytes,
 // redacts across formatting and slog, and fails closed to empty on null or non-object JSON.
 type OpaqueSkipReference struct {
 	raw string
@@ -289,14 +289,14 @@ func (s RememberBrowserSkip) ValidForContext(ac *AuthContext) bool {
 	if !isValidRememberBrowserDays(ac.request.RememberBrowserMaxDays) {
 		return false
 	}
-	if !ac.Level1AuthCompleted || ac.PasswordVerifiedAt == nil || ac.PasswordVerifiedAt.IsZero() {
+	if !ac.Level1AuthCompleted || ac.Level1VerifiedAt == nil || ac.Level1VerifiedAt.IsZero() {
 		return false
 	}
-	if ac.PasswordAuthStateGeneration == nil || *ac.PasswordAuthStateGeneration < 0 ||
-		ac.AuthStateGeneration != *ac.PasswordAuthStateGeneration {
+	if ac.Level1AuthStateGeneration == nil || *ac.Level1AuthStateGeneration < 0 ||
+		ac.AuthStateGeneration != *ac.Level1AuthStateGeneration {
 		return false
 	}
-	if ac.PasswordOTPConfigGeneration == nil || *ac.PasswordOTPConfigGeneration < 0 {
+	if ac.Level1Level2Generation == nil || *ac.Level1Level2Generation < 0 {
 		return false
 	}
 	return true
@@ -364,21 +364,21 @@ func (ac *AuthContext) NewRememberBrowserBoundSkip(userSession *record.UserSessi
 		!record.IsCanonicalRememberedBrowserManagementID(userSession.RememberedBrowserManagementID.String) {
 		return nil, false
 	}
-	if ac.PasswordVerifiedAt == nil || ac.PasswordVerifiedAt.IsZero() ||
-		userSession.PasswordAuthTime.IsZero() || userSession.AuthTime.IsZero() {
+	if ac.Level1VerifiedAt == nil || ac.Level1VerifiedAt.IsZero() ||
+		userSession.Level1AuthTime.IsZero() || userSession.AuthTime.IsZero() {
 		return nil, false
 	}
-	if !sameAuthInstant(*ac.PasswordVerifiedAt, userSession.PasswordAuthTime) ||
-		!sameAuthInstant(userSession.AuthTime, userSession.PasswordAuthTime) {
+	if !sameAuthInstant(*ac.Level1VerifiedAt, userSession.Level1AuthTime) ||
+		!sameAuthInstant(userSession.AuthTime, userSession.Level1AuthTime) {
 		return nil, false
 	}
-	if ac.PasswordAuthStateGeneration == nil || *ac.PasswordAuthStateGeneration < 0 ||
-		ac.AuthStateGeneration != *ac.PasswordAuthStateGeneration ||
+	if ac.Level1AuthStateGeneration == nil || *ac.Level1AuthStateGeneration < 0 ||
+		ac.AuthStateGeneration != *ac.Level1AuthStateGeneration ||
 		userSession.AuthStateGeneration != ac.AuthStateGeneration {
 		return nil, false
 	}
-	if ac.PasswordOTPConfigGeneration == nil || *ac.PasswordOTPConfigGeneration < 0 ||
-		userSession.OTPConfigGeneration != *ac.PasswordOTPConfigGeneration {
+	if ac.Level1Level2Generation == nil || *ac.Level1Level2Generation < 0 ||
+		userSession.OTPConfigGeneration != *ac.Level1Level2Generation {
 		return nil, false
 	}
 	if ac.OTPConfigGeneration != nil && *ac.OTPConfigGeneration != userSession.OTPConfigGeneration {
@@ -392,7 +392,7 @@ func (ac *AuthContext) NewRememberBrowserBoundSkip(userSession *record.UserSessi
 		SessionIdentifier:   userSession.SessionIdentifier,
 		ACRLevel:            userSession.ACRLevel,
 		AuthMethods:         userSession.AuthMethods,
-		PasswordVerifiedAt:  userSession.PasswordAuthTime.UTC(),
+		PasswordVerifiedAt:  userSession.Level1AuthTime.UTC(),
 		AuthenticatedAt:     userSession.AuthTime.UTC(),
 		ManagementID:        userSession.RememberedBrowserManagementID.String,
 		AuthStateGeneration: &authGen,
@@ -431,8 +431,8 @@ func (s RememberBrowserBoundSkip) ValidForContext(ac *AuthContext) bool {
 		!sameAuthInstant(s.PasswordVerifiedAt, s.AuthenticatedAt) {
 		return false
 	}
-	if ac.PasswordVerifiedAt == nil || ac.PasswordVerifiedAt.IsZero() ||
-		!sameAuthInstant(*ac.PasswordVerifiedAt, s.PasswordVerifiedAt) {
+	if ac.Level1VerifiedAt == nil || ac.Level1VerifiedAt.IsZero() ||
+		!sameAuthInstant(*ac.Level1VerifiedAt, s.PasswordVerifiedAt) {
 		return false
 	}
 	if ac.AuthenticatedAt == nil || ac.AuthenticatedAt.IsZero() ||
@@ -440,12 +440,12 @@ func (s RememberBrowserBoundSkip) ValidForContext(ac *AuthContext) bool {
 		return false
 	}
 	if s.AuthStateGeneration == nil || *s.AuthStateGeneration < 0 ||
-		ac.PasswordAuthStateGeneration == nil || *ac.PasswordAuthStateGeneration != *s.AuthStateGeneration ||
+		ac.Level1AuthStateGeneration == nil || *ac.Level1AuthStateGeneration != *s.AuthStateGeneration ||
 		ac.AuthStateGeneration != *s.AuthStateGeneration {
 		return false
 	}
 	if s.OTPConfigGeneration == nil || *s.OTPConfigGeneration < 0 ||
-		ac.PasswordOTPConfigGeneration == nil || *ac.PasswordOTPConfigGeneration != *s.OTPConfigGeneration ||
+		ac.Level1Level2Generation == nil || *ac.Level1Level2Generation != *s.OTPConfigGeneration ||
 		ac.OTPConfigGeneration == nil || *ac.OTPConfigGeneration != *s.OTPConfigGeneration {
 		return false
 	}
@@ -490,16 +490,16 @@ func (o *RememberBrowserOptIn) ValidForContext(ac *AuthContext) bool {
 	if ac == nil || !o.ValidForCeiling(ac.request.RememberBrowserMaxDays) {
 		return false
 	}
-	if !ac.Level1AuthCompleted || ac.PasswordVerifiedAt == nil || ac.PasswordVerifiedAt.IsZero() {
+	if !ac.Level1AuthCompleted || ac.Level1VerifiedAt == nil || ac.Level1VerifiedAt.IsZero() {
 		return false
 	}
-	if !ac.PasswordVerifiedAt.UTC().Equal(o.PasswordVerifiedAt.UTC()) {
+	if !ac.Level1VerifiedAt.UTC().Equal(o.PasswordVerifiedAt.UTC()) {
 		return false
 	}
-	if ac.PasswordAuthStateGeneration == nil || *ac.PasswordAuthStateGeneration != *o.AuthStateGeneration {
+	if ac.Level1AuthStateGeneration == nil || *ac.Level1AuthStateGeneration != *o.AuthStateGeneration {
 		return false
 	}
-	if ac.PasswordOTPConfigGeneration == nil || *ac.PasswordOTPConfigGeneration != *o.OTPConfigGeneration {
+	if ac.Level1Level2Generation == nil || *ac.Level1Level2Generation != *o.OTPConfigGeneration {
 		return false
 	}
 	if ac.AuthStateGeneration != *o.AuthStateGeneration {
@@ -543,7 +543,7 @@ func (o *RememberBrowserOptIn) clone() *RememberBrowserOptIn {
 func (ac *AuthContext) NewRememberBrowserOptIn(acceptedDays int, proofKind RememberBrowserProofKind,
 	otpVerifiedAt time.Time) (*RememberBrowserOptIn, bool) {
 
-	if ac == nil || !ac.Level1AuthCompleted || ac.PasswordVerifiedAt == nil || ac.PasswordVerifiedAt.IsZero() {
+	if ac == nil || !ac.Level1AuthCompleted || ac.Level1VerifiedAt == nil || ac.Level1VerifiedAt.IsZero() {
 		return nil, false
 	}
 	frozenMaxDays := ac.request.RememberBrowserMaxDays
@@ -556,19 +556,19 @@ func (ac *AuthContext) NewRememberBrowserOptIn(acceptedDays int, proofKind Remem
 	if proofKind != RememberBrowserProofKindPasswordAndExistingTOTP {
 		return nil, false
 	}
-	if otpVerifiedAt.IsZero() || otpVerifiedAt.UTC().Before(ac.PasswordVerifiedAt.UTC()) {
+	if otpVerifiedAt.IsZero() || otpVerifiedAt.UTC().Before(ac.Level1VerifiedAt.UTC()) {
 		return nil, false
 	}
-	if ac.PasswordAuthStateGeneration == nil || *ac.PasswordAuthStateGeneration < 0 ||
-		ac.AuthStateGeneration != *ac.PasswordAuthStateGeneration {
+	if ac.Level1AuthStateGeneration == nil || *ac.Level1AuthStateGeneration < 0 ||
+		ac.AuthStateGeneration != *ac.Level1AuthStateGeneration {
 		return nil, false
 	}
-	if ac.PasswordOTPConfigGeneration == nil || *ac.PasswordOTPConfigGeneration < 0 {
+	if ac.Level1Level2Generation == nil || *ac.Level1Level2Generation < 0 {
 		return nil, false
 	}
 
-	authGen := *ac.PasswordAuthStateGeneration
-	otpGen := *ac.PasswordOTPConfigGeneration
+	authGen := *ac.Level1AuthStateGeneration
+	otpGen := *ac.Level1Level2Generation
 	boundedAccepted := min(frozenMaxDays, ac.RememberBrowserOffer.DisplayedDays, acceptedDays)
 
 	return &RememberBrowserOptIn{
@@ -576,7 +576,7 @@ func (ac *AuthContext) NewRememberBrowserOptIn(acceptedDays int, proofKind Remem
 		DisplayedDays:       ac.RememberBrowserOffer.DisplayedDays,
 		AcceptedDays:        boundedAccepted,
 		ProofKind:           proofKind,
-		PasswordVerifiedAt:  ac.PasswordVerifiedAt.UTC(),
+		PasswordVerifiedAt:  ac.Level1VerifiedAt.UTC(),
 		OTPVerifiedAt:       otpVerifiedAt.UTC(),
 		AuthStateGeneration: &authGen,
 		OTPConfigGeneration: &otpGen,

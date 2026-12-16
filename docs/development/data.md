@@ -746,7 +746,7 @@ added afterwards.
   transaction as its session write. `ConfirmOptInTx` requires `locks.Settings` and `locks.Client`,
   derives the current policy and client permission from those locked rows (with request-level policy
   and client flags acting only as further restrictions), revalidates password proof freshness
-  against `ceremony.PasswordProofMaxAge` and the locked predecessor, calculates stale pruning, cap
+  against `ceremony.Level1ProofMaxAge` and the locked predecessor, calculates stale pruning, cap
   eviction (`created_at ASC, id ASC`, never `last_used_at`, leaving at most
   `MaxActiveEntriesPerUser` (10) active rows), and deadlines against that post-wait instant before
   making any database mutation, declining with zero deletes and zero inserts if the predecessor

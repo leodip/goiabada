@@ -222,7 +222,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		authContext.AuthMethods = "pwd"
 		authContext.AuthStateGeneration = 3
 		authContext.AuthenticatedAt = &pwdAuthTime
-		authContext.PasswordVerifiedAt = &pwdAuthTime
+		authContext.Level1VerifiedAt = &pwdAuthTime
 		authContext.Level1AuthCompleted = true
 
 		sessionIdentifier := "session-of-user-1"
@@ -434,7 +434,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		authContext.AuthMethods = "pwd"
 		authContext.AuthStateGeneration = 3
 		authContext.AuthenticatedAt = &pwdAuthTime
-		authContext.PasswordVerifiedAt = &pwdAuthTime
+		authContext.Level1VerifiedAt = &pwdAuthTime
 		authContext.Level1AuthCompleted = true
 
 		sessionIdentifier := "expired-session-of-user-1"
@@ -559,7 +559,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		authContext.AuthMethods = "pwd"
 		authContext.AuthStateGeneration = 3
 		authContext.AuthenticatedAt = &pwdAuthTime
-		authContext.PasswordVerifiedAt = &pwdAuthTime
+		authContext.Level1VerifiedAt = &pwdAuthTime
 		authContext.Level1AuthCompleted = true
 
 		sessionIdentifier := "expired-session-of-user-1"
@@ -718,7 +718,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 			authContext.AuthMethods = "pwd"
 			authContext.AuthStateGeneration = 3
 			authContext.AuthenticatedAt = &pwdAuthTime
-			authContext.PasswordVerifiedAt = &pwdAuthTime
+			authContext.Level1VerifiedAt = &pwdAuthTime
 			authContext.Level1AuthCompleted = true
 
 			sessionIdentifier := "expired-session-of-user-1"
@@ -834,7 +834,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		authContext.AuthMethods = "pwd"
 		authContext.AuthStateGeneration = 3
 		authContext.AuthenticatedAt = &pwdAuthTime
-		authContext.PasswordVerifiedAt = &pwdAuthTime
+		authContext.Level1VerifiedAt = &pwdAuthTime
 		authContext.Level1AuthCompleted = true
 
 		sessionIdentifier := "session-of-user-1"
@@ -959,7 +959,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		authContext.AuthMethods = "pwd"
 		authContext.AuthStateGeneration = 3
 		authContext.AuthenticatedAt = &pwdAuthTime
-		authContext.PasswordVerifiedAt = &pwdAuthTime
+		authContext.Level1VerifiedAt = &pwdAuthTime
 		authContext.Level1AuthCompleted = true
 
 		sessionIdentifier := "session-of-user-1"
@@ -1134,7 +1134,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		userSessionManager.On("BindUserSession", mock.Anything, sessionIdentifier, int64(1),
 			mock.MatchedBy(func(a usersession.Authentication) bool {
 				return a.ACRLevel == record.ACRLevel1 && a.AuthTime != nil && a.AuthTime.Equal(pwdAuthTime) &&
-					a.PasswordAuthTime == nil
+					a.Level1AuthTime == nil
 			}), false, (*int64)(nil), "").Return(&refreshed, nil)
 
 		auditLogger.On("Log", mock.Anything, audit.EventBumpedUserSession, mock.Anything).Return()
@@ -1205,7 +1205,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		authContext.Scope = "openid"
 		authContext.AuthMethods = "pwd"
 		authContext.AuthenticatedAt = &pwdAuthTime
-		authContext.PasswordVerifiedAt = &pwdAuthTime
+		authContext.Level1VerifiedAt = &pwdAuthTime
 		authContext.Level1AuthCompleted = true
 		sessionIdentifier := "test-session"
 		req = req.WithContext(reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier))
@@ -1233,7 +1233,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 			mock.MatchedBy(func(a usersession.Authentication) bool {
 				return a.UserID == 1 && a.ACRLevel == record.ACRLevel1 && a.AuthMethods == "pwd" &&
 					a.AuthTime != nil && a.AuthTime.Equal(pwdAuthTime) &&
-					a.PasswordAuthTime != nil && a.PasswordAuthTime.Equal(pwdAuthTime)
+					a.Level1AuthTime != nil && a.Level1AuthTime.Equal(pwdAuthTime)
 			}), true, (*int64)(nil), "").Return(&replaced, nil).Once()
 		auditLogger.On("Log", mock.Anything, audit.EventBumpedUserSession, mock.Anything).Return()
 		// The password was entered with no Keep me signed in box, so the session is left with no
@@ -1413,7 +1413,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		// hard-coded zero (#106 decision 11).
 		authContext.AuthStateGeneration = 7
 		authContext.AuthenticatedAt = &pwdAuthTime
-		authContext.PasswordVerifiedAt = &pwdAuthTime
+		authContext.Level1VerifiedAt = &pwdAuthTime
 		authContext.Level1AuthCompleted = true
 
 		sessionIdentifier := "new-test-session"
@@ -1640,7 +1640,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		authContext.Scope = "openid profile"
 		authContext.AuthMethods = "pwd otp"
 		authContext.AuthenticatedAt = &pwdAuthTime
-		authContext.PasswordVerifiedAt = &pwdAuthTime
+		authContext.Level1VerifiedAt = &pwdAuthTime
 		authContext.Level1AuthCompleted = true
 		authContext.OTPConfigGeneration = &captured
 		authContext.OTPClaimGeneration = &captured
@@ -1673,7 +1673,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		userSessionManager.On("HasValidUserSession", userSession, testIdleTimeoutInSeconds, testMaxLifetimeInSeconds, mock.AnythingOfType("*int64")).Return(true)
 		promoted := *userSession
 		promoted.AuthTime = pwdAuthTime
-		promoted.PasswordAuthTime = pwdAuthTime
+		promoted.Level1AuthTime = pwdAuthTime
 		promoted.OTPConfigGeneration = 4
 		userSessionManager.On("BindUserSession", mock.Anything, sessionIdentifier, int64(1),
 			boundWith("pwd otp", record.ACRLevel2Optional), true, &captured, "").Return(&promoted, nil).Once()
@@ -1953,7 +1953,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		authContext.OTPConfigGeneration = &captured
 		authContext.OTPClaimGeneration = &captured
 		authContext.AuthenticatedAt = &pwdAuthTime
-		authContext.PasswordVerifiedAt = &pwdAuthTime
+		authContext.Level1VerifiedAt = &pwdAuthTime
 		authContext.Level1AuthCompleted = true
 
 		sessionIdentifier := "new-test-session"
@@ -1991,7 +1991,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		userSessionManager.On("StartNewUserSession", theContextOf(req), int64(1),
 			signedInWith(usersession.Authentication{
 				UserID: 1, AuthMethods: "pwd otp", ACRLevel: record.ACRLevel2Optional,
-				AuthTime: &pwdAuthTime, PasswordAuthTime: &pwdAuthTime,
+				AuthTime: &pwdAuthTime, Level1AuthTime: &pwdAuthTime,
 				OTPClaim: otpcredential.OTPClaim{Claimed: true, Generation: &captured},
 			}), int64(7), &captured, aNewDeviceOf(req, &minted), "", (*record.UserSession)(nil), testSessionSettings).Return(newUserSession, nil, nil)
 		expectNewSessionBound(ceremonyStore, rr, req, 1, "new-session-of-user-1")
@@ -2972,7 +2972,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		// hard-coded zero (#106 decision 11).
 		authContext.AuthStateGeneration = 7
 		authContext.AuthenticatedAt = &pwdAuthTime
-		authContext.PasswordVerifiedAt = &pwdAuthTime
+		authContext.Level1VerifiedAt = &pwdAuthTime
 		authContext.Level1AuthCompleted = true
 
 		sessionIdentifier := "new-test-session"
@@ -3081,7 +3081,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		// forwards this value rather than a hard-coded zero (#106).
 		authContext.AuthStateGeneration = 7
 		authContext.AuthenticatedAt = &pwdAuthTime
-		authContext.PasswordVerifiedAt = &pwdAuthTime
+		authContext.Level1VerifiedAt = &pwdAuthTime
 		authContext.Level1AuthCompleted = true
 
 		sessionIdentifier := "new-test-session"
@@ -3571,7 +3571,7 @@ func TestHandleAuthCompletedGet_DecidesOnTheUserBeforeBinding(t *testing.T) {
 				authContext.AuthMethods = cmp.Or(u.methods, "pwd")
 				authContext.AuthStateGeneration = ceremonyGeneration
 				authContext.AuthenticatedAt = &authenticatedAt
-				authContext.PasswordVerifiedAt = &authenticatedAt
+				authContext.Level1VerifiedAt = &authenticatedAt
 				authContext.Level1AuthCompleted = arm.level1Completed
 				authContext.OTPClaimGeneration = func() *int64 { g := claimGeneration; return &g }()
 				ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
@@ -3712,7 +3712,7 @@ func TestHandleAuthCompletedGet_AHintRefusalEndsTheForeignSessionOnlyWhileItHold
 			authContext.AuthMethods = "pwd"
 			authContext.AuthStateGeneration = 7
 			authContext.AuthenticatedAt = &at
-			authContext.PasswordVerifiedAt = &at
+			authContext.Level1VerifiedAt = &at
 			authContext.Level1AuthCompleted = true
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
@@ -3824,7 +3824,7 @@ func expectForeignSessionEnded(ceremonyStore *handlersmocks.CeremonyStore, datab
 // a password at at and no code after it, so the password's instant is the credential's.
 func signedInAs(userID int64, methods string, acr record.ACRLevel, at *time.Time) interface{} {
 	return signedInWith(usersession.Authentication{UserID: userID, AuthMethods: methods, ACRLevel: acr, AuthTime: at,
-		PasswordAuthTime: at})
+		Level1AuthTime: at})
 }
 
 // signedInWith matches the authentication /auth/completed hands the session manager when it is want.
@@ -3885,7 +3885,7 @@ func TestHandleAuthCompletedGet_AnAuthenticatorRemovedAtTheWriteRestarts(t *test
 			authContext.Scope = "openid"
 			authContext.AuthMethods = "pwd otp"
 			authContext.AuthenticatedAt = &at
-			authContext.PasswordVerifiedAt = &at
+			authContext.Level1VerifiedAt = &at
 			authContext.Level1AuthCompleted = create
 			authContext.OTPConfigGeneration = &generation
 			authContext.OTPClaimGeneration = &generation
@@ -3975,7 +3975,7 @@ func TestHandleAuthCompletedGet_AStaleBindAtTheWriteIsAnsweredAsReplaced(t *test
 			configure: func(ac *ceremony.AuthContext) {
 				ac.AuthMethods = "pwd"
 				ac.AuthenticatedAt = &entered
-				ac.PasswordVerifiedAt = &entered
+				ac.Level1VerifiedAt = &entered
 				ac.Level1AuthCompleted = true
 			},
 			replace: true,
@@ -4199,7 +4199,7 @@ func TestHandleAuthCompletedGet_ASaveFindingItsCeremonyReplacedAnswersNoLongerAc
 			authContext.AuthMethods = "pwd"
 			authContext.AuthStateGeneration = 7
 			authContext.AuthenticatedAt = &pwdAuthTime
-			authContext.PasswordVerifiedAt = &pwdAuthTime
+			authContext.Level1VerifiedAt = &pwdAuthTime
 			authContext.Level1AuthCompleted = true
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 			database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(nil, nil)

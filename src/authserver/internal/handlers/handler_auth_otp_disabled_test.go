@@ -70,7 +70,7 @@ func TestHandleAuthOTPPost_TheRefusalThatDisablesTheAuthenticatorIsAudited(t *te
 			authContext.AuthState = ceremony.AuthStateLevel2OTP
 			authContext.UserID = 1
 			authContext.Level1AuthCompleted = true
-			authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+			authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 			database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{
 				ID:                     1,

@@ -11,6 +11,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/routing"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -100,7 +101,7 @@ func TestNewServer_RememberBrowserPolicyFollowsTransport(t *testing.T) {
 			savedReq := req
 			savedReq.RememberBrowserMaxDays = 30
 			offerAC := ceremony.NewAuthContext(savedReq)
-			offerAC.RecordPasswordVerified(user, now.Add(-2*time.Minute), nil)
+			offerAC.RecordLevel1Verified(signinmethods.IDPassword, user, now.Add(-2*time.Minute))
 			offerAC.AuthState = ceremony.AuthStateLevel2OTP
 
 			markedSession := &record.UserSession{
@@ -110,7 +111,7 @@ func TestNewServer_RememberBrowserPolicyFollowsTransport(t *testing.T) {
 				Started:             now.Add(-time.Hour),
 				LastAccessed:        now.Add(-5 * time.Minute),
 				AuthTime:            now.Add(-time.Hour),
-				PasswordAuthTime:    now.Add(-time.Hour),
+				Level1AuthTime:      now.Add(-time.Hour),
 				ACRLevel:            record.ACRLevel2Optional,
 				AuthMethods:         oidc.AuthMethodPassword.String() + " " + oidc.AMRRememberedBrowser,
 				AuthStateGeneration: user.AuthStateGeneration,

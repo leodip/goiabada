@@ -105,7 +105,7 @@ func migrateToHead000063(t *testing.T, h *isolatedDB) {
 func session000063(userID int64, deviceID string) *record.UserSession {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	return &record.UserSession{
-		SessionIdentifier: fake.UUID(), Started: now, LastAccessed: now, AuthTime: now, PasswordAuthTime: now,
+		SessionIdentifier: fake.UUID(), Started: now, LastAccessed: now, AuthTime: now, Level1AuthTime: now,
 		AuthMethods: "pwd", ACRLevel: record.ACRLevel1, IPAddress: "192.0.2.1", DeviceID: deviceID, UserID: userID,
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/sessionkeys"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/authserver/internal/usersession"
 	"github.com/leodip/goiabada/core/hashutil"
 	"github.com/leodip/goiabada/core/oauth"
@@ -108,7 +109,7 @@ func seedMarkedSessionForHTTPS(t *testing.T, user *record.User, pwdAt time.Time,
 		AuthMethods:                   oidc.AuthMethodPassword.String() + " " + oidc.AMRRememberedBrowser,
 		ACRLevel:                      record.ACRLevel2Optional,
 		AuthTime:                      pwdAt,
-		PasswordAuthTime:              pwdAt,
+		Level1AuthTime:                pwdAt,
 		IPAddress:                     "127.0.0.1",
 		DeviceName:                    "Chrome",
 		DeviceType:                    "browser",
@@ -145,9 +146,9 @@ func prepareMarkedCeremony(t *testing.T, freshBound bool, client *record.Client,
 
 	ac := ceremony.NewAuthContext(req)
 	ac.Scope = scope
-	pwdAt := sess.PasswordAuthTime
+	pwdAt := sess.Level1AuthTime
 	if freshBound {
-		ac.RecordPasswordVerified(user, pwdAt, nil)
+		ac.RecordLevel1Verified(signinmethods.IDPassword, user, pwdAt)
 		ac.ACRLevel = record.ACRLevel2Optional
 		ac.AuthMethods = sess.AuthMethods
 		ac.AuthenticatedAt = &pwdAt

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/sessionstore"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -37,7 +38,7 @@ func seedParticipatingCeremony(t *testing.T, ceremonyStore *Store, now time.Time
 		RememberBrowserMaxDays: 30,
 	})
 	ac.Scope = "openid profile"
-	ac.RecordPasswordVerified(user, now, nil)
+	ac.RecordLevel1Verified(signinmethods.IDPassword, user, now)
 	ac.AuthState = AuthStateRequiresLevel2
 
 	seedRR := httptest.NewRecorder()
@@ -237,12 +238,12 @@ func TestSaveAuthContextIfExpected(t *testing.T) {
 		assert.Equal(t, attempt1.Request(), storedAfterRestart.Request(), "Restart keeps immutable request")
 		assert.Empty(t, storedAfterRestart.RememberBrowserRevision)
 		assert.Nil(t, storedAfterRestart.RememberBrowserSkip)
-		assert.Nil(t, storedAfterRestart.PasswordAuthStateGeneration)
-		assert.Nil(t, storedAfterRestart.PasswordOTPConfigGeneration)
+		assert.Nil(t, storedAfterRestart.Level1AuthStateGeneration)
+		assert.Nil(t, storedAfterRestart.Level1Level2Generation)
 
 		// Second attempt verifies password and selects the EXACT SAME remembered-browser entry.
 		user := &record.User{ID: userA, AuthStateGeneration: 3, OTPConfigGeneration: 2}
-		storedAfterRestart.RecordPasswordVerified(user, now.Add(2*time.Minute), nil)
+		storedAfterRestart.RecordLevel1Verified(signinmethods.IDPassword, user, now.Add(2*time.Minute))
 		storedAfterRestart.AuthState = AuthStateRequiresLevel2
 		require.NoError(t, ceremonyStore.SaveAuthContext(httptest.NewRecorder(), namingRequest(http.MethodPost, cookies, ceremonyA, ""), storedAfterRestart))
 

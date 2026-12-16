@@ -72,7 +72,7 @@ func otpNoticeCeremony() *ceremony.AuthContext {
 	ac.AuthState = ceremony.AuthStateLevel2OTP
 	ac.UserID = 1
 	ac.Level1AuthCompleted = true
-	ac.PasswordVerifiedAt = recentPasswordVerifiedAt()
+	ac.Level1VerifiedAt = recentPasswordVerifiedAt()
 	return ac
 }
 

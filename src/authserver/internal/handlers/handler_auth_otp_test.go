@@ -176,7 +176,7 @@ func TestHandleAuthOTPGet(t *testing.T) {
 		})
 		authContext.AuthState = ceremony.AuthStateLevel2OTP
 		authContext.Level1AuthCompleted = true
-		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		authContext.UserID = 1
 		authContext.OTPKeyURL = otpTestKeyURL("STALESECRETSTALE")
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
@@ -274,7 +274,7 @@ func TestHandleAuthOTPGet(t *testing.T) {
 		})
 		authContext.AuthState = ceremony.AuthStateLevel2OTP
 		authContext.Level1AuthCompleted = true
-		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		authContext.UserID = 1
 		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
 		// A real key URL, because the handler parses what the generator returns: the page's
@@ -394,7 +394,7 @@ func TestHandleAuthOTPGet(t *testing.T) {
 		})
 		authContext.AuthState = ceremony.AuthStateLevel2OTP
 		authContext.Level1AuthCompleted = true
-		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		authContext.UserID = 1
 		authContext.OTPKeyURL = firstRenderKeyURL
 		ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)
@@ -685,7 +685,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		})
 		authContext.AuthState = ceremony.AuthStateLevel2OTP
 		authContext.Level1AuthCompleted = true
-		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		authContext.UserID = 1
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
@@ -748,7 +748,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		})
 		authContext.AuthState = ceremony.AuthStateLevel2OTP
 		authContext.Level1AuthCompleted = true
-		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		authContext.UserID = 1
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
@@ -817,7 +817,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		})
 		authContext.AuthState = ceremony.AuthStateLevel2OTP
 		authContext.Level1AuthCompleted = true
-		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		authContext.UserID = 1
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
@@ -882,7 +882,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		})
 		authContext.AuthState = ceremony.AuthStateLevel2OTP
 		authContext.Level1AuthCompleted = true
-		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		authContext.UserID = 1
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
@@ -946,7 +946,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		})
 		authContext.AuthState = ceremony.AuthStateLevel2OTP
 		authContext.Level1AuthCompleted = true
-		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		authContext.UserID = 1
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
@@ -1109,7 +1109,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		})
 		authContext.AuthState = ceremony.AuthStateLevel2OTP
 		authContext.Level1AuthCompleted = true
-		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		authContext.UserID = 1
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{
@@ -1337,7 +1337,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		})
 		authContext.AuthState = ceremony.AuthStateLevel2OTP
 		authContext.Level1AuthCompleted = true
-		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		authContext.UserID = 1
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
@@ -1412,7 +1412,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		})
 		authContext.AuthState = ceremony.AuthStateLevel2OTP
 		authContext.Level1AuthCompleted = true
-		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		authContext.UserID = 1
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
@@ -1488,7 +1488,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		})
 		authContext.AuthState = ceremony.AuthStateLevel2OTP
 		authContext.Level1AuthCompleted = true
-		authContext.PasswordVerifiedAt = &pwdAt
+		authContext.Level1VerifiedAt = &pwdAt
 		authContext.UserID = 1
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
@@ -1592,7 +1592,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		})
 		authContext.AuthState = ceremony.AuthStateLevel2OTP
 		authContext.Level1AuthCompleted = true
-		authContext.PasswordVerifiedAt = &pwdAt
+		authContext.Level1VerifiedAt = &pwdAt
 		authContext.UserID = 1
 		authContext.OTPKeyURL = keyURL
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
@@ -1679,7 +1679,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		})
 		authContext.AuthState = ceremony.AuthStateLevel2OTP
 		authContext.Level1AuthCompleted = true
-		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		authContext.UserID = 1
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
@@ -1769,7 +1769,7 @@ func TestHandleAuthOTPPost_ALostEnrolmentEndsTheSignIn(t *testing.T) {
 			})
 			authContext.AuthState = ceremony.AuthStateLevel2OTP
 			authContext.Level1AuthCompleted = true
-			authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+			authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 			authContext.UserID = 1
 			authContext.OTPKeyURL = otpTestKeyURL(otpSecret)
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
@@ -1846,7 +1846,7 @@ func TestHandleAuthOTPPost_AnEnrolmentFormAfterAnEnrolmentElsewhereEndsTheSignIn
 	})
 	authContext.AuthState = ceremony.AuthStateLevel2OTP
 	authContext.Level1AuthCompleted = true
-	authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+	authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 	authContext.UserID = 1
 	authContext.OTPKeyURL = otpTestKeyURL(otpSecret)
 	ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
@@ -1900,7 +1900,7 @@ func TestHandleAuthOTPPost_SpendsTheLimiterBudgetOnFailuresOnly(t *testing.T) {
 		})
 		authContext.AuthState = ceremony.AuthStateLevel2OTP
 		authContext.Level1AuthCompleted = true
-		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		authContext.UserID = 1
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 		ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
@@ -2109,7 +2109,7 @@ func TestHandleAuthOTPPost_ANextStepCodeDiffersBetweenSignInAndSetup(t *testing.
 			})
 			authContext.AuthState = ceremony.AuthStateLevel2OTP
 			authContext.Level1AuthCompleted = true
-			authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+			authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 			authContext.UserID = 1
 			user := &record.User{ID: 1, Enabled: true, OTPConfigGeneration: 3}
 			if arm.enrolled {
@@ -2199,7 +2199,7 @@ func TestHandleAuthOTPPost_EnrolmentAuditsRevokedPasswordGrantsOnlyWhenTokensRev
 		})
 		authContext.AuthState = ceremony.AuthStateLevel2OTP
 		authContext.Level1AuthCompleted = true
-		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		authContext.UserID = 1
 		authContext.OTPKeyURL = otpTestKeyURL(otpSecret)
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
@@ -2277,7 +2277,7 @@ func TestHandleAuthOTPPost_EnrolmentAuditsRevokedPasswordGrantsOnlyWhenTokensRev
 		})
 		authContext.AuthState = ceremony.AuthStateLevel2OTP
 		authContext.Level1AuthCompleted = true
-		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		authContext.UserID = 1
 		authContext.OTPKeyURL = otpTestKeyURL(otpSecret)
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)

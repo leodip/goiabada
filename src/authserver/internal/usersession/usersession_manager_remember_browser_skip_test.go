@@ -14,6 +14,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -67,7 +68,7 @@ func makeUnitSkipBundle(t *testing.T, user *record.User, client *record.Client, 
 		RememberBrowserMaxDays: 30,
 	}
 	ac := ceremony.NewAuthContext(req)
-	ac.RecordPasswordVerified(user, now.Add(-2*time.Minute), nil)
+	ac.RecordLevel1Verified(signinmethods.IDPassword, user, now.Add(-2*time.Minute))
 	ac.AuthState = ceremony.AuthStateAuthenticationCompleted
 	ac.RememberBrowserSpent = true
 	return &RememberedBrowserSkip{
@@ -155,7 +156,7 @@ func TestStartNewUserSessionWithSkip_LockOrderPostWaitClockAndDecline(t *testing
 			SessionIdentifier: "old-sess-50",
 			UserID:            user.ID,
 			AuthTime:          now.Add(-1 * time.Hour),
-			PasswordAuthTime:  now.Add(-1 * time.Hour),
+			Level1AuthTime:    now.Add(-1 * time.Hour),
 		}
 		db.EXPECT().AcquireUserSessionRow(mock.Anything, tx, replacing.SessionIdentifier).RunAndReturn(func(context.Context, *sql.Tx, string) (bool, error) {
 			order = append(order, "lock:session")
@@ -166,7 +167,7 @@ func TestStartNewUserSessionWithSkip_LockOrderPostWaitClockAndDecline(t *testing
 			return s.ACRLevel == record.ACRLevel2Optional &&
 				s.AuthMethods == oidc.AuthMethodPassword.String()+" "+oidc.AMRRememberedBrowser &&
 				s.AuthTime.Equal(pwdAt) &&
-				s.PasswordAuthTime.Equal(pwdAt) &&
+				s.Level1AuthTime.Equal(pwdAt) &&
 				s.Started.Equal(postWaitNow) &&
 				s.RememberedBrowserManagementID.Valid &&
 				s.RememberedBrowserManagementID.String == mgmtID
@@ -189,12 +190,12 @@ func TestStartNewUserSessionWithSkip_LockOrderPostWaitClockAndDecline(t *testing
 		sess, _, skipRes, err := mgr.StartNewUserSessionWithSkip(
 			context.Background(), client.ID,
 			Authentication{
-				UserID:           user.ID,
-				AuthMethods:      oidc.AuthMethodPassword.String(),
-				ACRLevel:         record.ACRLevel2Optional,
-				AuthTime:         &pwdAt,
-				PasswordAuthTime: &pwdAt,
-				KeepSignedIn:     true,
+				UserID:         user.ID,
+				AuthMethods:    oidc.AuthMethodPassword.String(),
+				ACRLevel:       record.ACRLevel2Optional,
+				AuthTime:       &pwdAt,
+				Level1AuthTime: &pwdAt,
+				KeepSignedIn:   true,
 			},
 			user.AuthStateGeneration, &otpGen,
 			Device{Identifier: "dev-1", Name: "Firefox", Type: "Desktop", OS: "Linux"},
@@ -231,11 +232,11 @@ func TestStartNewUserSessionWithSkip_LockOrderPostWaitClockAndDecline(t *testing
 		sess, removed, skipRes, err := mgr.StartNewUserSessionWithSkip(
 			context.Background(), client.ID,
 			Authentication{
-				UserID:           user.ID,
-				AuthMethods:      oidc.AuthMethodPassword.String(),
-				ACRLevel:         record.ACRLevel2Optional,
-				AuthTime:         &pwdAt,
-				PasswordAuthTime: &pwdAt,
+				UserID:         user.ID,
+				AuthMethods:    oidc.AuthMethodPassword.String(),
+				ACRLevel:       record.ACRLevel2Optional,
+				AuthTime:       &pwdAt,
+				Level1AuthTime: &pwdAt,
 			},
 			user.AuthStateGeneration, &otpGen,
 			Device{Identifier: "dev-1"}, "198.51.100.1", nil, settings,
@@ -274,11 +275,11 @@ func TestStartNewUserSessionWithSkip_LockOrderPostWaitClockAndDecline(t *testing
 		sess, _, skipRes, err := mgr.StartNewUserSessionWithSkip(
 			context.Background(), client.ID,
 			Authentication{
-				UserID:           user.ID,
-				AuthMethods:      oidc.AuthMethodPassword.String(),
-				ACRLevel:         record.ACRLevel2Optional,
-				AuthTime:         &pwdAt,
-				PasswordAuthTime: &pwdAt,
+				UserID:         user.ID,
+				AuthMethods:    oidc.AuthMethodPassword.String(),
+				ACRLevel:       record.ACRLevel2Optional,
+				AuthTime:       &pwdAt,
+				Level1AuthTime: &pwdAt,
 			},
 			user.AuthStateGeneration, &otpGen,
 			Device{Identifier: "dev-1"}, "198.51.100.1", nil, settings,
@@ -344,11 +345,11 @@ func TestBindUserSessionWithSkip_LockOrderAssociationAndConflictRetry(t *testing
 		sess, skipRes, err := mgr.BindUserSessionWithSkip(
 			context.Background(), "sess-1", client.ID,
 			Authentication{
-				UserID:           user.ID,
-				AuthMethods:      oidc.AuthMethodPassword.String(),
-				ACRLevel:         record.ACRLevel2Optional,
-				AuthTime:         &pwdAt,
-				PasswordAuthTime: &pwdAt,
+				UserID:         user.ID,
+				AuthMethods:    oidc.AuthMethodPassword.String(),
+				ACRLevel:       record.ACRLevel2Optional,
+				AuthTime:       &pwdAt,
+				Level1AuthTime: &pwdAt,
 			},
 			false, &otpGen, "198.51.100.1",
 			makeUnitSkipBundle(t, user, client, secret, now, mgmtID, enabledOptInPolicy()),
@@ -380,7 +381,7 @@ func TestBindUserSessionWithSkip_LockOrderAssociationAndConflictRetry(t *testing
 				Started:                       now.Add(-10 * time.Minute),
 				LastAccessed:                  now.Add(-5 * time.Minute),
 				AuthTime:                      now.Add(-10 * time.Minute),
-				PasswordAuthTime:              now.Add(-10 * time.Minute),
+				Level1AuthTime:                now.Add(-10 * time.Minute),
 				AuthMethods:                   "pwd otp",
 				ACRLevel:                      record.ACRLevel2Mandatory,
 				AuthStateGeneration:           user.AuthStateGeneration,
@@ -398,7 +399,7 @@ func TestBindUserSessionWithSkip_LockOrderAssociationAndConflictRetry(t *testing
 				return s.ACRLevel == record.ACRLevel2Optional &&
 					s.AuthMethods == oidc.AuthMethodPassword.String()+" "+oidc.AMRRememberedBrowser &&
 					s.AuthTime.Equal(pwdAt) &&
-					s.PasswordAuthTime.Equal(pwdAt) &&
+					s.Level1AuthTime.Equal(pwdAt) &&
 					s.KeepSignedIn
 			})).Return(nil).Once()
 			db.EXPECT().PromoteUserSessionOTPConfigGeneration(mock.Anything, tx, existing.ID, user.OTPConfigGeneration).Return(nil).Once()
@@ -417,12 +418,12 @@ func TestBindUserSessionWithSkip_LockOrderAssociationAndConflictRetry(t *testing
 		bound, skipRes, err := mgr.BindUserSessionWithSkip(
 			context.Background(), "sess-60", client.ID,
 			Authentication{
-				UserID:           user.ID,
-				AuthMethods:      oidc.AuthMethodPassword.String(),
-				ACRLevel:         record.ACRLevel2Optional,
-				AuthTime:         &pwdAt,
-				PasswordAuthTime: &pwdAt,
-				KeepSignedIn:     true,
+				UserID:         user.ID,
+				AuthMethods:    oidc.AuthMethodPassword.String(),
+				ACRLevel:       record.ACRLevel2Optional,
+				AuthTime:       &pwdAt,
+				Level1AuthTime: &pwdAt,
+				KeepSignedIn:   true,
 			},
 			true, &otpGen, "198.51.100.2",
 			makeUnitSkipBundle(t, user, client, secret, now, mgmtID, enabledOptInPolicy()),
@@ -449,7 +450,7 @@ func TestBindUserSessionWithSkip_LockOrderAssociationAndConflictRetry(t *testing
 			SessionIdentifier:   "sess-61",
 			UserID:              user.ID,
 			AuthTime:            newer,
-			PasswordAuthTime:    newer,
+			Level1AuthTime:      newer,
 			AuthStateGeneration: user.AuthStateGeneration,
 		}
 		datamocks.ExpectRunInTransaction(db, tx)
@@ -467,11 +468,11 @@ func TestBindUserSessionWithSkip_LockOrderAssociationAndConflictRetry(t *testing
 		bound, skipRes, err := mgr.BindUserSessionWithSkip(
 			context.Background(), existing.SessionIdentifier, client.ID,
 			Authentication{
-				UserID:           user.ID,
-				AuthMethods:      oidc.AuthMethodPassword.String(),
-				ACRLevel:         record.ACRLevel2Optional,
-				AuthTime:         &pwdAt,
-				PasswordAuthTime: &pwdAt,
+				UserID:         user.ID,
+				AuthMethods:    oidc.AuthMethodPassword.String(),
+				ACRLevel:       record.ACRLevel2Optional,
+				AuthTime:       &pwdAt,
+				Level1AuthTime: &pwdAt,
 			},
 			true, &otpGen, "198.51.100.3",
 			makeUnitSkipBundle(t, user, client, secret, now, mgmtID, enabledOptInPolicy()),
@@ -481,11 +482,11 @@ func TestBindUserSessionWithSkip_LockOrderAssociationAndConflictRetry(t *testing
 		assert.False(t, skipRes.Confirmed)
 	})
 
-	t.Run("expired password at post-wait sample returns ErrPasswordProofExpired with zero writes", func(t *testing.T) {
+	t.Run("expired password at post-wait sample returns ErrLevel1ProofExpired with zero writes", func(t *testing.T) {
 		t.Parallel()
 		db := datamocks.NewDatabase(t)
 		tx := &sql.Tx{}
-		expiredPwdAt := now.Add(-ceremony.PasswordProofMaxAge - time.Second)
+		expiredPwdAt := now.Add(-ceremony.Level1ProofMaxAge - time.Second)
 		existing := &record.UserSession{
 			ID:                  62,
 			SessionIdentifier:   "sess-62",
@@ -493,7 +494,7 @@ func TestBindUserSessionWithSkip_LockOrderAssociationAndConflictRetry(t *testing
 			Started:             now.Add(-40 * time.Minute),
 			LastAccessed:        now.Add(-5 * time.Minute),
 			AuthTime:            now.Add(-40 * time.Minute),
-			PasswordAuthTime:    now.Add(-40 * time.Minute),
+			Level1AuthTime:      now.Add(-40 * time.Minute),
 			AuthStateGeneration: user.AuthStateGeneration,
 		}
 		datamocks.ExpectRunInTransaction(db, tx)
@@ -509,16 +510,16 @@ func TestBindUserSessionWithSkip_LockOrderAssociationAndConflictRetry(t *testing
 		bound, skipRes, err := mgr.BindUserSessionWithSkip(
 			context.Background(), existing.SessionIdentifier, client.ID,
 			Authentication{
-				UserID:           user.ID,
-				AuthMethods:      oidc.AuthMethodPassword.String(),
-				ACRLevel:         record.ACRLevel2Optional,
-				AuthTime:         &expiredPwdAt,
-				PasswordAuthTime: &expiredPwdAt,
+				UserID:         user.ID,
+				AuthMethods:    oidc.AuthMethodPassword.String(),
+				ACRLevel:       record.ACRLevel2Optional,
+				AuthTime:       &expiredPwdAt,
+				Level1AuthTime: &expiredPwdAt,
 			},
 			true, &otpGen, "198.51.100.4",
 			makeUnitSkipBundle(t, user, client, secret, now, mgmtID, enabledOptInPolicy()),
 		)
-		require.ErrorIs(t, err, ErrPasswordProofExpired)
+		require.ErrorIs(t, err, ErrLevel1ProofExpired)
 		assert.Nil(t, bound)
 		assert.False(t, skipRes.Confirmed)
 		db.AssertNotCalled(t, "UpdateUserSession", mock.Anything, mock.Anything, mock.Anything)
@@ -550,7 +551,7 @@ func TestBindUserSessionWithSkip_LockOrderAssociationAndConflictRetry(t *testing
 					Started:             now.Add(-20 * time.Minute),
 					LastAccessed:        now.Add(-15*time.Minute - time.Second),
 					AuthTime:            now.Add(-20 * time.Minute),
-					PasswordAuthTime:    now.Add(-20 * time.Minute),
+					Level1AuthTime:      now.Add(-20 * time.Minute),
 					KeepSignedIn:        false,
 					AuthStateGeneration: user.AuthStateGeneration,
 				},
@@ -565,7 +566,7 @@ func TestBindUserSessionWithSkip_LockOrderAssociationAndConflictRetry(t *testing
 					Started:             now.Add(-2 * time.Hour),
 					LastAccessed:        now.Add(-5 * time.Minute),
 					AuthTime:            now.Add(-2 * time.Hour),
-					PasswordAuthTime:    now.Add(-2 * time.Hour),
+					Level1AuthTime:      now.Add(-2 * time.Hour),
 					KeepSignedIn:        true,
 					AuthStateGeneration: user.AuthStateGeneration,
 				},
@@ -589,12 +590,12 @@ func TestBindUserSessionWithSkip_LockOrderAssociationAndConflictRetry(t *testing
 				bound, skipRes, err := mgr.BindUserSessionWithSkip(
 					context.Background(), tc.existing.SessionIdentifier, client.ID,
 					Authentication{
-						UserID:           user.ID,
-						AuthMethods:      oidc.AuthMethodPassword.String(),
-						ACRLevel:         record.ACRLevel2Optional,
-						AuthTime:         &pwdAt,
-						PasswordAuthTime: &pwdAt,
-						KeepSignedIn:     tc.nextKeepSignedIn,
+						UserID:         user.ID,
+						AuthMethods:    oidc.AuthMethodPassword.String(),
+						ACRLevel:       record.ACRLevel2Optional,
+						AuthTime:       &pwdAt,
+						Level1AuthTime: &pwdAt,
+						KeepSignedIn:   tc.nextKeepSignedIn,
 					},
 					true, &otpGen, "198.51.100.5",
 					makeUnitSkipBundle(t, user, client, secret, now, mgmtID, enabledOptInPolicy()),

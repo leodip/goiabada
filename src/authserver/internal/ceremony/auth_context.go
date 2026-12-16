@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/record"
@@ -21,7 +22,7 @@ const (
 	AuthStateRequiresLevel1          AuthState = "requires_level_1"
 	AuthStateRequiresLevel2          AuthState = "requires_level_2"
 	AuthStateLevel1Password          AuthState = "level1_password"
-	AuthStateLevel1PasswordCompleted AuthState = "level1_password_completed"
+	AuthStateLevel1Completed         AuthState = "level1_password_completed"
 	AuthStateLevel1ExistingSession   AuthState = "level1_existing_session"
 	AuthStateLevel2OTP               AuthState = "level2_otp"
 	AuthStateLevel2RecoveryCodes     AuthState = "level2_recovery_codes"
@@ -51,26 +52,23 @@ type AuthContext struct {
 	AuthenticatedAt *time.Time      `json:"AuthenticatedAt"` // auth_time of what is issued: set by /auth/completed or prompt=none; issuance refuses nil
 	// Level1AuthCompleted records that level 1 authentication happened in THIS ceremony,
 	// as opposed to being inherited from a session the ceremony reused. It is written only
-	// where level 1 is performed, today only authflow.PasswordSubmission, and read by
-	// authflow.Completion to decide whether a ceremony with no valid session may create
-	// one (#129 decision 15).
+	// by RecordLevel1Verified where level 1 is performed, and read by authflow.Completion to
+	// decide whether a ceremony with no valid session may create one (#129 decision 15).
 	//
 	// AuthenticatedAt cannot answer that question, which is why this field exists: the OTP
 	// handler sets it too, so a ceremony that stepped up to level 2 by reusing a session
-	// and never saw the password form satisfies it on OTP alone. Any future level 1 method
-	// must set this, or a ceremony using it is sent back to /auth/level1 when its session
-	// is gone. Absent from an older cookie it unmarshals as false, which is the safe
-	// direction.
+	// and never performed level 1 satisfies it on OTP alone. Absent from an older cookie it
+	// unmarshals as false, which is the safe direction.
 	Level1AuthCompleted bool `json:"Level1AuthCompleted"`
 	// AuthStateGeneration is the user's authentication generation as it stood when this
-	// ceremony authenticated. Captured from the user at password verification, or
+	// ceremony authenticated. Captured from the user at level 1 verification, or
 	// inherited from the reused session on the SSO path, and NEVER read from the current
 	// user mid-ceremony: doing that would launder a ceremony that began before a
 	// credential change into the generation that change established (#106 decision 11).
 	AuthStateGeneration int64 `json:"AuthStateGeneration"`
 	// OTPConfigGeneration is the user's otp_config_generation as this ceremony observed it
 	// when it answered the level 2 question, and it is what /auth/completed promotes onto
-	// the session this ceremony binds to. Captured at password verification and again on
+	// the session this ceremony binds to. Captured at level 1 verification and again on
 	// every arm of /auth/level2, and overwritten with the value the increment returned
 	// when the ceremony itself enrolls an authenticator (#242).
 	//
@@ -123,18 +121,19 @@ type AuthContext struct {
 	// shown a new QR code and scans it again, which is the safe direction: no code from the
 	// seed they can no longer prove they were shown is accepted.
 	OTPKeyURL string `json:"OTPKeyURL"`
-	// PasswordVerifiedAt is when this ceremony verified the password, written only by
-	// RecordPasswordVerified. AuthenticatedAt cannot carry it: a code entered after the password
-	// moves that to the code's instant, which is the session's auth_time. /auth/completed writes it
-	// as the session's password_auth_time, the time a removal of the authenticator lowers auth_time
-	// to, so a session left claiming amr ["pwd"] says when the password was entered (#542).
+	// Level1VerifiedAt is when this ceremony verified its first-level proof, written only by
+	// RecordLevel1Verified. AuthenticatedAt cannot carry it: a second-level proof entered later
+	// moves that to the later instant, which is the session's auth_time. /auth/completed writes it
+	// as the session's password_auth_time (Level1AuthTime), the time a level-2 removal lowers
+	// auth_time to, so a lowered session says when level 1 was verified (#542, #1109).
 	//
-	// It is also what the 30-minute cap on a password-backed sign-in measures against before
-	// /auth/completed records the sign-in in a user session (PasswordProofExpired, #945 decisions 5
-	// and 6). Absent from a context written by an older binary it unmarshals as nil, which
-	// PasswordProofExpired treats as expired (restarting from the password) and /auth/completed
-	// refuses to bind without it rather than invent one.
-	PasswordVerifiedAt *time.Time `json:"PasswordVerifiedAt"`
+	// It is also what the 30-minute cap on a fresh level-1 sign-in measures against before
+	// /auth/completed records the sign-in in a user session (Level1ProofExpired, #945 decisions 5
+	// and 6, #1109 decision 5). Absent from a context written by an older binary it unmarshals as
+	// nil, which Level1ProofExpired treats as expired (restarting at level 1) and /auth/completed
+	// refuses to bind without it rather than invent one. The json tag keeps the wire key
+	// PasswordVerifiedAt for in-flight compatibility.
+	Level1VerifiedAt *time.Time `json:"PasswordVerifiedAt"`
 	// OTPClaimGeneration is the otp_config_generation of the authenticator the one-time code in
 	// AuthMethods came from: the session's when the ceremony adopted it, the one the code was
 	// checked against or enrolled at when the ceremony entered it. A claim stands only while the
@@ -170,26 +169,29 @@ type AuthContext struct {
 	RecoveryCodes []string `json:"RecoveryCodes"`
 	// KeepSignedIn is the answer the user gave the post-authentication "Stay signed in on this
 	// browser?" question (/auth/keep-signed-in): true for Yes, false for No, and nil until the
-	// user answers. RecordPasswordVerified sets it to nil on every fresh password proof (clearing
-	// any prior answer), and RecordKeepSignedInAnswer is the sole writer of a new affirmative or
-	// negative choice (#1167). Carried to /auth/completed, which records it on the user session
-	// (false for nil, #1107 decision 3) and in the browser session when the ceremony entered the
-	// password, on either arm, so the session's next cookie write follows it; nil leaves the
+	// user answers. RecordLevel1Verified clears it to nil on every fresh level-1 proof, and
+	// RecordKeepSignedInAnswer is the sole writer of a new affirmative or negative choice (#1167,
+	// #1109 decision 5). Carried to /auth/completed, which records it on the user session
+	// (false for nil, #1107 decision 3) and in the browser session when the ceremony verified
+	// level 1 itself, on either arm, so the session's next cookie write follows it; nil leaves the
 	// browser session with no answer, which under Let each user choose (ask) ends with the browser
 	// (Always still persists a non-administrator's cookie; #743 decisions 2 and 5, #1167). An SSO
-	// pass verifies no password and records nothing, so the session keeps the answer it holds.
+	// pass verifies no first-level proof and records nothing, so the session keeps the answer it holds.
 	//
 	// Absent from a context written by an older binary it unmarshals as nil; an in-flight ceremony
 	// from an older binary that already carries true or false skips the question.
 	KeepSignedIn *bool `json:"KeepSignedIn"`
-	// PasswordAuthStateGeneration is the user's auth_state_generation captured at password
+	// Level1AuthStateGeneration is the user's auth_state_generation captured at level-1
 	// verification, kept distinct from session adoption. Absent from an older binary it unmarshals
-	// as nil, conferring no remembered-browser exception (#1172 decision 3).
-	PasswordAuthStateGeneration *int64 `json:"PasswordAuthStateGeneration"`
-	// PasswordOTPConfigGeneration is the user's otp_config_generation captured at password
-	// verification, kept distinct from later level 2 capture and promotion (#1172 decision 3).
-	// Absent from an older binary it unmarshals as nil, conferring no remembered-browser exception.
-	PasswordOTPConfigGeneration *int64 `json:"PasswordOtpConfigGeneration"`
+	// as nil, conferring no remembered-browser exception (#1172 decision 3, #1109 decision 5).
+	// The json tag keeps PasswordAuthStateGeneration for wire compatibility.
+	Level1AuthStateGeneration *int64 `json:"PasswordAuthStateGeneration"`
+	// Level1Level2Generation is the user's level-2 configuration generation captured at level-1
+	// verification, kept distinct from later level-2 selection capture and enrollment readback
+	// (#1172 decision 3, #1109 decisions 5 and 6). Absent from an older binary it unmarshals as
+	// nil, conferring no remembered-browser exception. The json tag keeps
+	// PasswordOtpConfigGeneration for wire compatibility.
+	Level1Level2Generation *int64 `json:"PasswordOtpConfigGeneration"`
 	// RememberBrowserRevision is a fresh random token assigned to each participating attempt before
 	// selection and advanced on every conditional remembered-browser transition (#1172 decision 4).
 	RememberBrowserRevision string `json:"RememberBrowserRevision"`
@@ -220,10 +222,10 @@ func (ac *AuthContext) SetScope(scope string) {
 	ac.Scope = oidc.NormalizeScope(scope)
 }
 
-// RecordPasswordVerified records that this ceremony verified user's password at now, which is
-// level 1 performed here rather than inherited from a session.
+// RecordLevel1Verified records that this ceremony verified user with a first-level method at now,
+// which is level 1 performed here rather than inherited from a session (#1109 decision 5).
 //
-//   - AuthStateGeneration is captured from the user the credentials were verified against. If a
+//   - AuthStateGeneration is captured from the user the credential was verified against. If a
 //     credential change lands while the rest of this ceremony completes, the code it eventually
 //     issues carries this older value and is rejected at redemption, which is the intended
 //     direction (#106 decision 11 rule 1).
@@ -232,31 +234,35 @@ func (ac *AuthContext) SetScope(scope string) {
 //     without Level1AuthCompleted. /auth/level2 overwrites it on every arm with a value read no
 //     earlier, so a ceremony that answers the level 2 question promotes what that answer was given
 //     against (#242 decision 3).
+//   - Level1AuthStateGeneration and Level1Level2Generation capture distinct first-proof snapshots
+//     that later level-2 selection or enrollment readback cannot overwrite (#1172 decision 3).
 //   - AuthenticatedAt marks that real authentication occurred, which /auth/completed reads to decide
 //     whether to refresh the session's auth time.
 //   - Level1AuthCompleted is written here and nowhere else, deliberately: RecordOTPVerified sets
 //     AuthenticatedAt as well, and level 2 alone must not stand in for level 1 at /auth/completed's
 //     create gate (#129 decisions 6 and 15).
-//   - PasswordVerifiedAt is the same instant, kept where a code entered later cannot move it (#542).
-//   - KeepSignedIn is replaced with keepSignedIn: fresh password proofs always pass nil so any
-//     prior answer is cleared before the post-authentication question decides whether to ask (#1167).
-func (ac *AuthContext) RecordPasswordVerified(user *record.User, now time.Time, keepSignedIn *bool) {
+//   - Level1VerifiedAt is the same instant, kept where a later proof cannot move it (#542).
+//   - KeepSignedIn is cleared to nil so any prior choice is discarded before the post-authentication
+//     question decides whether to ask; only RecordKeepSignedInAnswer records Yes or No (#1167).
+//   - Remembered-browser attempt state is reset and RememberBrowserRevision is refreshed when
+//     RememberBrowserMaxDays > 0 (or cleared otherwise).
+func (ac *AuthContext) RecordLevel1Verified(method string, user *record.User, now time.Time) {
 	ac.UserID = user.ID
 	ac.AuthStateGeneration = user.AuthStateGeneration
 	otpConfigGeneration := user.OTPConfigGeneration
 	ac.OTPConfigGeneration = &otpConfigGeneration
-	passwordAuthStateGeneration := user.AuthStateGeneration
-	ac.PasswordAuthStateGeneration = &passwordAuthStateGeneration
-	passwordOTPConfigGeneration := user.OTPConfigGeneration
-	ac.PasswordOTPConfigGeneration = &passwordOTPConfigGeneration
-	ac.AddAuthMethod(oidc.AuthMethodPassword)
+	level1AuthStateGeneration := user.AuthStateGeneration
+	ac.Level1AuthStateGeneration = &level1AuthStateGeneration
+	level1Level2Generation := user.OTPConfigGeneration
+	ac.Level1Level2Generation = &level1Level2Generation
+	ac.addAuthMethodID(method)
 	authenticatedAt := now.UTC()
 	ac.AuthenticatedAt = &authenticatedAt
-	passwordVerifiedAt := authenticatedAt
-	ac.PasswordVerifiedAt = &passwordVerifiedAt
+	level1VerifiedAt := authenticatedAt
+	ac.Level1VerifiedAt = &level1VerifiedAt
 	ac.Level1AuthCompleted = true
-	ac.AuthState = AuthStateLevel1PasswordCompleted
-	ac.KeepSignedIn = keepSignedIn
+	ac.AuthState = AuthStateLevel1Completed
+	ac.KeepSignedIn = nil
 	ac.RememberBrowserOffer = nil
 	ac.RememberBrowserOptIn = nil
 	ac.RememberBrowserSkip = nil
@@ -264,7 +270,7 @@ func (ac *AuthContext) RecordPasswordVerified(user *record.User, now time.Time, 
 	ac.RememberBrowserSkipAttempted = false
 	ac.RememberBrowserBoundSkip = nil
 	if ac.request.RememberBrowserMaxDays > 0 {
-		ac.RememberBrowserRevision = NewRememberBrowserToken()
+		ac.RememberBrowserRevision = newDistinctRevision(ac.RememberBrowserRevision)
 	} else {
 		ac.RememberBrowserRevision = ""
 	}
@@ -381,13 +387,13 @@ func (ac *AuthContext) Restart() {
 	ac.AuthStateGeneration = 0
 	ac.OTPConfigGeneration = nil
 	ac.OTPKeyURL = ""
-	ac.PasswordVerifiedAt = nil
+	ac.Level1VerifiedAt = nil
 	ac.OTPClaimGeneration = nil
 	ac.AdoptedSessionAuthTime = nil
 	ac.RecoveryCodes = nil
 	ac.KeepSignedIn = nil
-	ac.PasswordAuthStateGeneration = nil
-	ac.PasswordOTPConfigGeneration = nil
+	ac.Level1AuthStateGeneration = nil
+	ac.Level1Level2Generation = nil
 	ac.RememberBrowserRevision = ""
 	ac.RememberBrowserOffer = nil
 	ac.RememberBrowserOptIn = nil
@@ -402,8 +408,13 @@ func (ac *AuthContext) Restart() {
 // than a string, so every value it can store is one String() spells; an out-of-range value, whose
 // String() is "", adds nothing (#436).
 func (ac *AuthContext) AddAuthMethod(method oidc.AuthMethod) {
-	value := method.String()
-	if value == "" {
+	ac.addAuthMethodID(method.String())
+}
+
+// addAuthMethodID records a completed method identifier on AuthMethods once, ignoring empty values
+// or values containing whitespace.
+func (ac *AuthContext) addAuthMethodID(value string) {
+	if value == "" || strings.IndexFunc(value, unicode.IsSpace) >= 0 {
 		return
 	}
 
@@ -500,7 +511,7 @@ func (ac *AuthContext) SetACRLevel(targetACRLevel record.ACRLevel, userSession *
 
 // ProjectedAuthTime returns the authentication instant a grant reusing userSession for
 // targetACRLevel carries (#1172 decision 6): for a level 1 target reusing a remembered-browser
-// marked session it projects the session's PasswordAuthTime when recorded (otherwise AuthTime);
+// marked session it projects the session's Level1AuthTime when recorded (otherwise AuthTime);
 // for every other session or target it returns userSession.AuthTime.
 func ProjectedAuthTime(targetACRLevel record.ACRLevel, userSession *record.UserSession) time.Time {
 	if userSession == nil {
@@ -508,8 +519,8 @@ func ProjectedAuthTime(targetACRLevel record.ACRLevel, userSession *record.UserS
 	}
 	if targetACRLevel == record.ACRLevel1 &&
 		HasRememberedBrowserMethod(userSession.AuthMethods) &&
-		!userSession.PasswordAuthTime.IsZero() {
-		return userSession.PasswordAuthTime
+		!userSession.Level1AuthTime.IsZero() {
+		return userSession.Level1AuthTime
 	}
 	return userSession.AuthTime
 }
@@ -551,26 +562,26 @@ func (ac *AuthContext) InState(accepted ...AuthState) bool {
 	return slices.Contains(accepted, ac.AuthState)
 }
 
-// PasswordProofMaxAge is how long a password entered in a ceremony stands before the ceremony is
-// recorded in a user session (#945 decision 5). Once the password is more than 30 minutes old
-// (exactly 30 minutes still stands), the ceremony starts over from the password, however often its
-// pages were loaded.
-const PasswordProofMaxAge = 30 * time.Minute
+// Level1ProofMaxAge is how long a fresh level-1 proof entered in a ceremony stands before the
+// ceremony is recorded in a user session (#945 decision 5, #1109 decision 5). Once the proof is
+// more than 30 minutes old (exactly 30 minutes still stands), the ceremony starts over at level 1,
+// however often its pages were loaded.
+const Level1ProofMaxAge = 30 * time.Minute
 
-// PasswordProofExpired reports whether this ceremony's own password proof has passed
-// PasswordProofMaxAge at now (#945 decision 5). It applies only to a ceremony that entered the
-// password itself (Level1AuthCompleted): a ceremony that adopted an existing session relies on
-// that session's own timeouts, so this returns false for it. A password-backed ceremony carrying
-// no password time (nil or zero, such as one in flight across an upgrade) fails closed and returns
-// true. A password exactly PasswordProofMaxAge old still stands; strictly older is expired.
-func (ac *AuthContext) PasswordProofExpired(now time.Time) bool {
+// Level1ProofExpired reports whether this ceremony's own first-level proof has passed
+// Level1ProofMaxAge at now (#945 decision 5, #1109 decision 5). It applies only to a ceremony that
+// performed level 1 itself (Level1AuthCompleted): a ceremony that adopted an existing session
+// relies on that session's own timeouts, so this returns false for it. A fresh level-1 ceremony
+// carrying no proof time (nil or zero, such as one in flight across an upgrade) fails closed and
+// returns true. A proof exactly Level1ProofMaxAge old still stands; strictly older is expired.
+func (ac *AuthContext) Level1ProofExpired(now time.Time) bool {
 	if !ac.Level1AuthCompleted {
 		return false
 	}
-	if ac.PasswordVerifiedAt == nil || ac.PasswordVerifiedAt.IsZero() {
+	if ac.Level1VerifiedAt == nil || ac.Level1VerifiedAt.IsZero() {
 		return true
 	}
-	return now.UTC().After(ac.PasswordVerifiedAt.UTC().Add(PasswordProofMaxAge))
+	return now.UTC().After(ac.Level1VerifiedAt.UTC().Add(Level1ProofMaxAge))
 }
 
 // HasPromptValue checks if a specific prompt value was requested.

@@ -332,7 +332,7 @@ func TestCompletion_KeepSignedInReuseOrReplaceAtPasswordEntry(t *testing.T) {
 				ACRLevel:          record.ACRLevel1,
 				AuthMethods:       "pwd",
 				AuthTime:          existingAuthTime,
-				PasswordAuthTime:  existingAuthTime,
+				Level1AuthTime:    existingAuthTime,
 				KeepSignedIn:      tc.existingKeep,
 				Clients:           []record.UserSessionClient{{ID: 1, ClientID: 1, UserSessionID: 5}},
 			}
@@ -353,7 +353,7 @@ func TestCompletion_KeepSignedInReuseOrReplaceAtPasswordEntry(t *testing.T) {
 				authAt := now.Add(-time.Minute)
 				ac.Level1AuthCompleted = true
 				ac.AuthenticatedAt = &authAt
-				ac.PasswordVerifiedAt = &pwdAt
+				ac.Level1VerifiedAt = &pwdAt
 				ac.KeepSignedIn = tc.boxAnswer
 			} else {
 				ac.Level1AuthCompleted = false

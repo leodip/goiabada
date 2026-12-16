@@ -52,7 +52,7 @@ func scanUserSession(row rowScanner, userSession *record.UserSession) error {
 		&userSession.AuthMethods,
 		&userSession.ACRLevel,
 		&userSession.AuthTime,
-		&userSession.PasswordAuthTime,
+		&userSession.Level1AuthTime,
 		&userSession.KeepSignedIn,
 		&userSession.IPAddress,
 		&userSession.DeviceName,
@@ -308,7 +308,7 @@ func (d *Database) CreateUserSession(ctx context.Context, tx *sql.Tx, userSessio
 	id, err := d.insert(ctx, tx, insertUserSession, "userSession",
 		userSession.CreatedAt, userSession.UpdatedAt, userSession.SessionIdentifier, userSession.Started,
 		userSession.LastAccessed, userSession.AuthMethods, userSession.ACRLevel, userSession.AuthTime,
-		userSession.PasswordAuthTime, userSession.KeepSignedIn, userSession.IPAddress, userSession.DeviceName,
+		userSession.Level1AuthTime, userSession.KeepSignedIn, userSession.IPAddress, userSession.DeviceName,
 		userSession.DeviceType, userSession.DeviceOS, userSession.UserAgent, userSession.DeviceID,
 		userSession.AuthStateGeneration, userSession.OTPConfigGeneration,
 		userSession.RememberedBrowserManagementID, userSession.UserID)
@@ -333,7 +333,7 @@ func (d *Database) UpdateUserSession(ctx context.Context, tx *sql.Tx, userSessio
 
 	_, err := d.ExecSQL(ctx, tx, updateUserSession.text(d.Dialect),
 		userSession.UpdatedAt, userSession.SessionIdentifier, userSession.Started, userSession.LastAccessed,
-		userSession.AuthMethods, userSession.ACRLevel, userSession.AuthTime, userSession.PasswordAuthTime,
+		userSession.AuthMethods, userSession.ACRLevel, userSession.AuthTime, userSession.Level1AuthTime,
 		userSession.KeepSignedIn, userSession.IPAddress, userSession.DeviceName, userSession.DeviceType,
 		userSession.DeviceOS, userSession.UserAgent, userSession.DeviceID, userSession.ID)
 	if err != nil {

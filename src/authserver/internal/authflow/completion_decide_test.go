@@ -158,13 +158,13 @@ func TestDecideCompletion(t *testing.T) {
 // unless hintSubject says one.
 func TestDecideBeforeBinding(t *testing.T) {
 	testCases := []struct {
-		name            string
-		user            *record.User
-		claimsOTP       bool
-		claimGeneration int64
-		hintSubject     string
-		passwordExpired bool
-		want            beforeBindingAnswer
+		name               string
+		user               *record.User
+		claimsOTP          bool
+		claimGeneration    int64
+		hintSubject        string
+		level1ProofExpired bool
+		want               beforeBindingAnswer
 	}{
 		{name: "an enabled user at the ceremony's generation is bound",
 			user: &record.User{Enabled: true, AuthStateGeneration: 7}, want: beforeBindingBind},
@@ -187,10 +187,10 @@ func TestDecideBeforeBinding(t *testing.T) {
 		{name: "a hint mismatch is refused before the generation is compared",
 			user:        &record.User{Subject: "someone-else", Enabled: true, AuthStateGeneration: 8},
 			hintSubject: "the-hint", want: beforeBindingHintMismatch},
-		{name: "a hint mismatch is refused before the password cap is asked about",
-			user:            &record.User{Subject: "someone-else", Enabled: true, AuthStateGeneration: 7},
-			hintSubject:     "the-hint",
-			passwordExpired: true, want: beforeBindingHintMismatch},
+		{name: "a hint mismatch is refused before the level-1 proof cap is asked about",
+			user:               &record.User{Subject: "someone-else", Enabled: true, AuthStateGeneration: 7},
+			hintSubject:        "the-hint",
+			level1ProofExpired: true, want: beforeBindingHintMismatch},
 		{name: "a disabled user is refused",
 			user: &record.User{Enabled: false, AuthStateGeneration: 7}, want: beforeBindingUserDisabled},
 		{
@@ -198,9 +198,9 @@ func TestDecideBeforeBinding(t *testing.T) {
 			name: "a disabled user is refused before the generation is compared",
 			user: &record.User{Enabled: false, AuthStateGeneration: 8}, want: beforeBindingUserDisabled,
 		},
-		{name: "a disabled user is refused before the password cap is asked about",
-			user:            &record.User{Enabled: false, AuthStateGeneration: 7},
-			passwordExpired: true, want: beforeBindingUserDisabled},
+		{name: "a disabled user is refused before the level-1 proof cap is asked about",
+			user:               &record.User{Enabled: false, AuthStateGeneration: 7},
+			level1ProofExpired: true, want: beforeBindingUserDisabled},
 		{name: "a generation moved on restarts",
 			user: &record.User{Enabled: true, AuthStateGeneration: 8}, want: beforeBindingGenerationMoved},
 		{
@@ -209,8 +209,8 @@ func TestDecideBeforeBinding(t *testing.T) {
 			user: &record.User{Enabled: true, AuthStateGeneration: 6}, want: beforeBindingGenerationMoved,
 		},
 		{name: "a moved generation is named before the password cap",
-			user:            &record.User{Enabled: true, AuthStateGeneration: 8},
-			passwordExpired: true, want: beforeBindingGenerationMoved},
+			user:               &record.User{Enabled: true, AuthStateGeneration: 8},
+			level1ProofExpired: true, want: beforeBindingGenerationMoved},
 		{
 			// The authenticator was removed while the ceremony was in flight, after it adopted a
 			// session naming it or verified a code itself (#542 decision 1).
@@ -236,19 +236,19 @@ func TestDecideBeforeBinding(t *testing.T) {
 		{name: "a moved generation is named before a removed authenticator",
 			user:      &record.User{Enabled: true, AuthStateGeneration: 8},
 			claimsOTP: true, want: beforeBindingGenerationMoved},
-		{name: "a removed authenticator is named before the password cap",
-			user:            &record.User{Enabled: true, AuthStateGeneration: 7},
-			claimsOTP:       true,
-			passwordExpired: true, want: beforeBindingAuthenticatorRemoved},
-		{name: "a password past the 30-minute cap restarts",
-			user:            &record.User{Enabled: true, AuthStateGeneration: 7},
-			passwordExpired: true, want: beforeBindingPasswordExpired},
+		{name: "a removed authenticator is named before the level-1 proof cap",
+			user:               &record.User{Enabled: true, AuthStateGeneration: 7},
+			claimsOTP:          true,
+			level1ProofExpired: true, want: beforeBindingAuthenticatorRemoved},
+		{name: "a level-1 proof past the 30-minute cap restarts",
+			user:               &record.User{Enabled: true, AuthStateGeneration: 7},
+			level1ProofExpired: true, want: beforeBindingLevel1ProofExpired},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			claim := otpcredential.OTPClaim{Claimed: tc.claimsOTP, Generation: &tc.claimGeneration}
-			assert.Equal(t, tc.want, decideBeforeBinding(tc.user, 7, claim, tc.hintSubject, tc.passwordExpired))
+			assert.Equal(t, tc.want, decideBeforeBinding(tc.user, 7, claim, tc.hintSubject, tc.level1ProofExpired))
 		})
 	}
 }

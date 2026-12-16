@@ -58,7 +58,7 @@ func newReuseUnitFixture(t *testing.T, now time.Time) (
 		AuthMethods:                   "pwd " + oidc.AMRRememberedBrowser,
 		ACRLevel:                      record.ACRLevel2Optional,
 		AuthTime:                      authTime,
-		PasswordAuthTime:              authTime,
+		Level1AuthTime:                authTime,
 		KeepSignedIn:                  true,
 		IPAddress:                     "192.0.2.10",
 		AuthStateGeneration:           user.AuthStateGeneration,
@@ -164,7 +164,7 @@ func TestBindUserSessionWithReuse_ConfirmedAcquiresLocksInOrderAndPreservesProof
 	assert.Equal(t, record.ACRLevel2Optional, updatedSession.ACRLevel)
 	assert.Equal(t, "pwd "+oidc.AMRRememberedBrowser, updatedSession.AuthMethods)
 	assert.Equal(t, adoptedAt, updatedSession.AuthTime)
-	assert.Equal(t, adoptedAt, updatedSession.PasswordAuthTime)
+	assert.Equal(t, adoptedAt, updatedSession.Level1AuthTime)
 	assert.True(t, updatedSession.KeepSignedIn)
 	assert.Equal(t, entry.ManagementID, updatedSession.RememberedBrowserManagementID.String)
 	db.AssertNotCalled(t, "PromoteUserSessionOTPConfigGeneration", mock.Anything, mock.Anything, mock.Anything, mock.Anything)

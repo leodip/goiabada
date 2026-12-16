@@ -159,7 +159,7 @@ func TestStartNewUserSessionWithOptIn_LockOrderPredecessorAndBoundedDays(t *test
 			UserID:            signingUser.ID,
 			SessionIdentifier: "old-sess",
 			AuthTime:          now.Add(-10 * time.Minute),
-			PasswordAuthTime:  now.Add(-10 * time.Minute),
+			Level1AuthTime:    now.Add(-10 * time.Minute),
 		}, nil).Once()
 
 		db.EXPECT().DeleteRememberedBrowserByUserIDAndManagementID(mock.Anything, tx, prevOwner.ID, prevMgmtID).RunAndReturn(func(context.Context, *sql.Tx, int64, string) (bool, error) {
@@ -190,12 +190,12 @@ func TestStartNewUserSessionWithOptIn_LockOrderPredecessorAndBoundedDays(t *test
 		sess, _, optInRes, err := mgr.StartNewUserSessionWithOptIn(
 			context.Background(), 9,
 			Authentication{
-				UserID:           signingUser.ID,
-				AuthMethods:      "pwd otp",
-				ACRLevel:         record.ACRLevel2Optional,
-				AuthTime:         &otpAt,
-				PasswordAuthTime: &pwdAt,
-				OTPClaim:         otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+				UserID:         signingUser.ID,
+				AuthMethods:    "pwd otp",
+				ACRLevel:       record.ACRLevel2Optional,
+				AuthTime:       &otpAt,
+				Level1AuthTime: &pwdAt,
+				OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
 			},
 			signingUser.AuthStateGeneration, &otpGen,
 			Device{Identifier: "dev-1", Name: "Firefox 130", OS: "Linux"},
@@ -274,12 +274,12 @@ func TestStartNewUserSessionWithOptIn_LockOrderPredecessorAndBoundedDays(t *test
 		sess, _, optInRes, err := mgr.StartNewUserSessionWithOptIn(
 			context.Background(), 9,
 			Authentication{
-				UserID:           signingUser.ID,
-				AuthMethods:      "pwd otp",
-				ACRLevel:         record.ACRLevel2Optional,
-				AuthTime:         &otpAt,
-				PasswordAuthTime: &pwdAt,
-				OTPClaim:         otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+				UserID:         signingUser.ID,
+				AuthMethods:    "pwd otp",
+				ACRLevel:       record.ACRLevel2Optional,
+				AuthTime:       &otpAt,
+				Level1AuthTime: &pwdAt,
+				OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
 			},
 			signingUser.AuthStateGeneration, &otpGen,
 			Device{Identifier: "dev-1"}, "127.0.0.1", nil,
@@ -340,12 +340,12 @@ func TestStartNewUserSessionWithOptIn_LockOrderPredecessorAndBoundedDays(t *test
 		sess, _, optInRes, err := mgr.StartNewUserSessionWithOptIn(
 			context.Background(), 9,
 			Authentication{
-				UserID:           signingUser.ID,
-				AuthMethods:      "pwd otp",
-				ACRLevel:         record.ACRLevel2Optional,
-				AuthTime:         &otpAt,
-				PasswordAuthTime: &pwdAt,
-				OTPClaim:         otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+				UserID:         signingUser.ID,
+				AuthMethods:    "pwd otp",
+				ACRLevel:       record.ACRLevel2Optional,
+				AuthTime:       &otpAt,
+				Level1AuthTime: &pwdAt,
+				OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
 			},
 			signingUser.AuthStateGeneration, &otpGen,
 			Device{Identifier: "dev-1"}, "127.0.0.1", nil,
@@ -424,7 +424,7 @@ func TestBindUserSessionWithOptIn_ConflictRetryStaleRefusalAndPromotion(t *testi
 				Started:           now.Add(-5 * time.Minute),
 				LastAccessed:      now.Add(-5 * time.Minute),
 				AuthTime:          now.Add(-5 * time.Minute),
-				PasswordAuthTime:  now.Add(-5 * time.Minute),
+				Level1AuthTime:    now.Add(-5 * time.Minute),
 			}, nil).Once()
 			db.EXPECT().UserSessionLoadClients(mock.Anything, tx, mock.Anything).Return(nil).Once()
 			db.EXPECT().CreateRememberedBrowser(mock.Anything, tx, mock.Anything, mock.Anything).Return(nil).Once()
@@ -442,12 +442,12 @@ func TestBindUserSessionWithOptIn_ConflictRetryStaleRefusalAndPromotion(t *testi
 		bound, optInRes, err := mgr.BindUserSessionWithOptIn(
 			context.Background(), "sess-1", 9,
 			Authentication{
-				UserID:           user.ID,
-				AuthMethods:      "pwd otp",
-				ACRLevel:         record.ACRLevel2Optional,
-				AuthTime:         &otpAt,
-				PasswordAuthTime: &pwdAt,
-				OTPClaim:         otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+				UserID:         user.ID,
+				AuthMethods:    "pwd otp",
+				ACRLevel:       record.ACRLevel2Optional,
+				AuthTime:       &otpAt,
+				Level1AuthTime: &pwdAt,
+				OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
 			},
 			true, &otpGen, "127.0.0.1",
 			&RememberedBrowserOptIn{
@@ -502,7 +502,7 @@ func TestBindUserSessionWithOptIn_ConflictRetryStaleRefusalAndPromotion(t *testi
 			UserID:            user.ID,
 			SessionIdentifier: "sess-1",
 			AuthTime:          now.Add(10 * time.Second),
-			PasswordAuthTime:  now.Add(10 * time.Second),
+			Level1AuthTime:    now.Add(10 * time.Second),
 		}, nil).Once()
 
 		mgr := NewManager(db)
@@ -512,12 +512,12 @@ func TestBindUserSessionWithOptIn_ConflictRetryStaleRefusalAndPromotion(t *testi
 		bound, optInRes, err := mgr.BindUserSessionWithOptIn(
 			context.Background(), "sess-1", 9,
 			Authentication{
-				UserID:           user.ID,
-				AuthMethods:      "pwd otp",
-				ACRLevel:         record.ACRLevel2Optional,
-				AuthTime:         &otpAt,
-				PasswordAuthTime: &pwdAt,
-				OTPClaim:         otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+				UserID:         user.ID,
+				AuthMethods:    "pwd otp",
+				ACRLevel:       record.ACRLevel2Optional,
+				AuthTime:       &otpAt,
+				Level1AuthTime: &pwdAt,
+				OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
 			},
 			true, &otpGen, "127.0.0.1",
 			&RememberedBrowserOptIn{
@@ -593,7 +593,7 @@ func TestBindUserSessionWithOptIn_ConflictRetryStaleRefusalAndPromotion(t *testi
 			Started:           now.Add(-5 * time.Minute),
 			LastAccessed:      now.Add(-5 * time.Minute),
 			AuthTime:          now.Add(-5 * time.Minute),
-			PasswordAuthTime:  now.Add(-5 * time.Minute),
+			Level1AuthTime:    now.Add(-5 * time.Minute),
 		}, nil).Once()
 		db.EXPECT().UserSessionLoadClients(mock.Anything, tx, mock.Anything).Return(nil).Once()
 		db.EXPECT().UpdateUserSession(mock.Anything, tx, mock.Anything).Return(nil).Once()
@@ -606,12 +606,12 @@ func TestBindUserSessionWithOptIn_ConflictRetryStaleRefusalAndPromotion(t *testi
 		bound, optInRes, err := mgr.BindUserSessionWithOptIn(
 			context.Background(), "sess-1", 9,
 			Authentication{
-				UserID:           signingUser.ID,
-				AuthMethods:      "pwd otp",
-				ACRLevel:         record.ACRLevel2Optional,
-				AuthTime:         &otpAt,
-				PasswordAuthTime: &pwdAt,
-				OTPClaim:         otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+				UserID:         signingUser.ID,
+				AuthMethods:    "pwd otp",
+				ACRLevel:       record.ACRLevel2Optional,
+				AuthTime:       &otpAt,
+				Level1AuthTime: &pwdAt,
+				OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
 			},
 			true, nil, "127.0.0.1",
 			&RememberedBrowserOptIn{
@@ -673,7 +673,7 @@ func TestBindUserSessionWithOptIn_ConflictRetryStaleRefusalAndPromotion(t *testi
 			Started:           now.Add(-5 * time.Minute),
 			LastAccessed:      now.Add(-5 * time.Minute),
 			AuthTime:          now.Add(-5 * time.Minute),
-			PasswordAuthTime:  now.Add(-5 * time.Minute),
+			Level1AuthTime:    now.Add(-5 * time.Minute),
 		}, nil).Once()
 		db.EXPECT().CreateRememberedBrowser(mock.Anything, tx, mock.Anything, mock.Anything).Return(boom).Once()
 
@@ -684,12 +684,12 @@ func TestBindUserSessionWithOptIn_ConflictRetryStaleRefusalAndPromotion(t *testi
 		bound, optInRes, err := mgr.BindUserSessionWithOptIn(
 			context.Background(), "sess-1", 9,
 			Authentication{
-				UserID:           user.ID,
-				AuthMethods:      "pwd otp",
-				ACRLevel:         record.ACRLevel2Optional,
-				AuthTime:         &otpAt,
-				PasswordAuthTime: &pwdAt,
-				OTPClaim:         otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+				UserID:         user.ID,
+				AuthMethods:    "pwd otp",
+				ACRLevel:       record.ACRLevel2Optional,
+				AuthTime:       &otpAt,
+				Level1AuthTime: &pwdAt,
+				OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
 			},
 			true, nil, "127.0.0.1",
 			&RememberedBrowserOptIn{
@@ -743,7 +743,7 @@ func TestRememberedBrowserOptIn_PostWaitPasswordCapAndSessionLifetimes(t *testin
 
 	t.Run("StartNewUserSessionWithOptIn rejects expired password at post-wait sample even over insecure transport", func(t *testing.T) {
 		t.Parallel()
-		pwdAt := now.Add(-ceremony.PasswordProofMaxAge - time.Second)
+		pwdAt := now.Add(-ceremony.Level1ProofMaxAge - time.Second)
 		req, optInEvidence := makeOptInEvidence(now, 30, 30, 30, signingUser.AuthStateGeneration, signingUser.OTPConfigGeneration)
 		optInEvidence.PasswordVerifiedAt = pwdAt
 		optInEvidence.OTPVerifiedAt = otpAt
@@ -762,12 +762,12 @@ func TestRememberedBrowserOptIn_PostWaitPasswordCapAndSessionLifetimes(t *testin
 		sess, removed, optInRes, err := mgr.StartNewUserSessionWithOptIn(
 			context.Background(), client.ID,
 			Authentication{
-				UserID:           signingUser.ID,
-				AuthMethods:      "pwd otp",
-				ACRLevel:         record.ACRLevel2Optional,
-				AuthTime:         &otpAt,
-				PasswordAuthTime: &pwdAt,
-				OTPClaim:         otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+				UserID:         signingUser.ID,
+				AuthMethods:    "pwd otp",
+				ACRLevel:       record.ACRLevel2Optional,
+				AuthTime:       &otpAt,
+				Level1AuthTime: &pwdAt,
+				OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
 			},
 			signingUser.AuthStateGeneration, &otpGen,
 			Device{Identifier: "dev-1"}, "127.0.0.1", nil, baseSettings(),
@@ -779,7 +779,7 @@ func TestRememberedBrowserOptIn_PostWaitPasswordCapAndSessionLifetimes(t *testin
 			},
 		)
 
-		require.ErrorIs(t, err, ErrPasswordProofExpired)
+		require.ErrorIs(t, err, ErrLevel1ProofExpired)
 		assert.Nil(t, sess)
 		assert.Nil(t, removed)
 		assert.False(t, optInRes.Created)
@@ -790,7 +790,7 @@ func TestRememberedBrowserOptIn_PostWaitPasswordCapAndSessionLifetimes(t *testin
 
 	t.Run("StartNewUserSessionWithOptIn accepts exact 30-minute boundary at post-wait sample", func(t *testing.T) {
 		t.Parallel()
-		pwdAt := now.Add(-ceremony.PasswordProofMaxAge)
+		pwdAt := now.Add(-ceremony.Level1ProofMaxAge)
 		req, optInEvidence := makeOptInEvidence(now, 30, 30, 30, signingUser.AuthStateGeneration, signingUser.OTPConfigGeneration)
 		optInEvidence.PasswordVerifiedAt = pwdAt
 		optInEvidence.OTPVerifiedAt = otpAt
@@ -813,12 +813,12 @@ func TestRememberedBrowserOptIn_PostWaitPasswordCapAndSessionLifetimes(t *testin
 		sess, _, optInRes, err := mgr.StartNewUserSessionWithOptIn(
 			context.Background(), client.ID,
 			Authentication{
-				UserID:           signingUser.ID,
-				AuthMethods:      "pwd otp",
-				ACRLevel:         record.ACRLevel2Optional,
-				AuthTime:         &otpAt,
-				PasswordAuthTime: &pwdAt,
-				OTPClaim:         otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+				UserID:         signingUser.ID,
+				AuthMethods:    "pwd otp",
+				ACRLevel:       record.ACRLevel2Optional,
+				AuthTime:       &otpAt,
+				Level1AuthTime: &pwdAt,
+				OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
 			},
 			signingUser.AuthStateGeneration, &otpGen,
 			Device{Identifier: "dev-1"}, "127.0.0.1", nil, baseSettings(),
@@ -838,7 +838,7 @@ func TestRememberedBrowserOptIn_PostWaitPasswordCapAndSessionLifetimes(t *testin
 
 	t.Run("BindUserSessionWithOptIn rejects expired password at post-wait sample with zero writes", func(t *testing.T) {
 		t.Parallel()
-		pwdAt := now.Add(-ceremony.PasswordProofMaxAge - time.Second)
+		pwdAt := now.Add(-ceremony.Level1ProofMaxAge - time.Second)
 		req, optInEvidence := makeOptInEvidence(now, 30, 30, 30, signingUser.AuthStateGeneration, signingUser.OTPConfigGeneration)
 		optInEvidence.PasswordVerifiedAt = pwdAt
 		optInEvidence.OTPVerifiedAt = otpAt
@@ -858,7 +858,7 @@ func TestRememberedBrowserOptIn_PostWaitPasswordCapAndSessionLifetimes(t *testin
 			Started:             now.Add(-40 * time.Minute),
 			LastAccessed:        now.Add(-5 * time.Minute),
 			AuthTime:            now.Add(-40 * time.Minute),
-			PasswordAuthTime:    now.Add(-40 * time.Minute),
+			Level1AuthTime:      now.Add(-40 * time.Minute),
 			AuthStateGeneration: signingUser.AuthStateGeneration,
 		}, nil).Once()
 
@@ -867,12 +867,12 @@ func TestRememberedBrowserOptIn_PostWaitPasswordCapAndSessionLifetimes(t *testin
 		bound, optInRes, err := mgr.BindUserSessionWithOptIn(
 			context.Background(), "sess-1", client.ID,
 			Authentication{
-				UserID:           signingUser.ID,
-				AuthMethods:      "pwd otp",
-				ACRLevel:         record.ACRLevel2Optional,
-				AuthTime:         &otpAt,
-				PasswordAuthTime: &pwdAt,
-				OTPClaim:         otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+				UserID:         signingUser.ID,
+				AuthMethods:    "pwd otp",
+				ACRLevel:       record.ACRLevel2Optional,
+				AuthTime:       &otpAt,
+				Level1AuthTime: &pwdAt,
+				OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
 			},
 			true, &otpGen, "127.0.0.1",
 			&RememberedBrowserOptIn{
@@ -883,7 +883,7 @@ func TestRememberedBrowserOptIn_PostWaitPasswordCapAndSessionLifetimes(t *testin
 			},
 		)
 
-		require.ErrorIs(t, err, ErrPasswordProofExpired)
+		require.ErrorIs(t, err, ErrLevel1ProofExpired)
 		assert.Nil(t, bound)
 		assert.False(t, optInRes.Created)
 		db.AssertNotCalled(t, "UpdateUserSession", mock.Anything, mock.Anything, mock.Anything)
@@ -907,7 +907,7 @@ func TestRememberedBrowserOptIn_PostWaitPasswordCapAndSessionLifetimes(t *testin
 					Started:             now.Add(-20 * time.Minute),
 					LastAccessed:        now.Add(-15*time.Minute - time.Second),
 					AuthTime:            now.Add(-20 * time.Minute),
-					PasswordAuthTime:    now.Add(-20 * time.Minute),
+					Level1AuthTime:      now.Add(-20 * time.Minute),
 					KeepSignedIn:        false,
 					AuthStateGeneration: signingUser.AuthStateGeneration,
 				},
@@ -922,7 +922,7 @@ func TestRememberedBrowserOptIn_PostWaitPasswordCapAndSessionLifetimes(t *testin
 					Started:             now.Add(-2 * time.Hour),
 					LastAccessed:        now.Add(-5 * time.Minute),
 					AuthTime:            now.Add(-2 * time.Hour),
-					PasswordAuthTime:    now.Add(-2 * time.Hour),
+					Level1AuthTime:      now.Add(-2 * time.Hour),
 					KeepSignedIn:        true,
 					AuthStateGeneration: signingUser.AuthStateGeneration,
 				},
@@ -949,13 +949,13 @@ func TestRememberedBrowserOptIn_PostWaitPasswordCapAndSessionLifetimes(t *testin
 				bound, optInRes, err := mgr.BindUserSessionWithOptIn(
 					context.Background(), tc.existingSession.SessionIdentifier, client.ID,
 					Authentication{
-						UserID:           signingUser.ID,
-						AuthMethods:      "pwd otp",
-						ACRLevel:         record.ACRLevel2Optional,
-						AuthTime:         &otpAt,
-						PasswordAuthTime: &pwdAt,
-						KeepSignedIn:     tc.nextKeepSignedIn,
-						OTPClaim:         otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+						UserID:         signingUser.ID,
+						AuthMethods:    "pwd otp",
+						ACRLevel:       record.ACRLevel2Optional,
+						AuthTime:       &otpAt,
+						Level1AuthTime: &pwdAt,
+						KeepSignedIn:   tc.nextKeepSignedIn,
+						OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
 					},
 					true, &otpGen, "127.0.0.1",
 					&RememberedBrowserOptIn{
@@ -980,7 +980,7 @@ func TestRememberedBrowserOptIn_PostWaitPasswordCapAndSessionLifetimes(t *testin
 
 		t.Run("StartNewUserSessionWithOptIn rejects 30m1s password with zero writes", func(t *testing.T) {
 			t.Parallel()
-			pwdAt := now.Add(-ceremony.PasswordProofMaxAge - time.Second)
+			pwdAt := now.Add(-ceremony.Level1ProofMaxAge - time.Second)
 			req, optInEvidence := makeOptInEvidence(now, 30, 30, 30, signingUser.AuthStateGeneration, signingUser.OTPConfigGeneration)
 			optInEvidence.PasswordVerifiedAt = pwdAt
 			optInEvidence.OTPVerifiedAt = otpAt
@@ -996,12 +996,12 @@ func TestRememberedBrowserOptIn_PostWaitPasswordCapAndSessionLifetimes(t *testin
 			sess, removed, optInRes, err := mgr.StartNewUserSessionWithOptIn(
 				context.Background(), client.ID,
 				Authentication{
-					UserID:           signingUser.ID,
-					AuthMethods:      "pwd otp",
-					ACRLevel:         record.ACRLevel2Optional,
-					AuthTime:         &otpAt,
-					PasswordAuthTime: &pwdAt,
-					OTPClaim:         otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+					UserID:         signingUser.ID,
+					AuthMethods:    "pwd otp",
+					ACRLevel:       record.ACRLevel2Optional,
+					AuthTime:       &otpAt,
+					Level1AuthTime: &pwdAt,
+					OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
 				},
 				signingUser.AuthStateGeneration, &otpGen,
 				Device{Identifier: "dev-1"}, "127.0.0.1", nil, baseSettings(),
@@ -1014,7 +1014,7 @@ func TestRememberedBrowserOptIn_PostWaitPasswordCapAndSessionLifetimes(t *testin
 				},
 			)
 
-			require.ErrorIs(t, err, ErrPasswordProofExpired)
+			require.ErrorIs(t, err, ErrLevel1ProofExpired)
 			assert.Nil(t, sess)
 			assert.Nil(t, removed)
 			assert.False(t, optInRes.Created)
@@ -1042,7 +1042,7 @@ func TestRememberedBrowserOptIn_PostWaitPasswordCapAndSessionLifetimes(t *testin
 				Started:             now.Add(-20 * time.Minute),
 				LastAccessed:        now.Add(-15*time.Minute - time.Second),
 				AuthTime:            now.Add(-20 * time.Minute),
-				PasswordAuthTime:    now.Add(-20 * time.Minute),
+				Level1AuthTime:      now.Add(-20 * time.Minute),
 				AuthStateGeneration: signingUser.AuthStateGeneration,
 			}, nil).Once()
 
@@ -1050,12 +1050,12 @@ func TestRememberedBrowserOptIn_PostWaitPasswordCapAndSessionLifetimes(t *testin
 			bound, optInRes, err := NewManager(expiredDB).WithNow(func() time.Time { return now }).BindUserSessionWithOptIn(
 				context.Background(), "sess-sup-exp", client.ID,
 				Authentication{
-					UserID:           signingUser.ID,
-					AuthMethods:      "pwd otp",
-					ACRLevel:         record.ACRLevel2Optional,
-					AuthTime:         &otpAt,
-					PasswordAuthTime: &pwdAt,
-					OTPClaim:         otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+					UserID:         signingUser.ID,
+					AuthMethods:    "pwd otp",
+					ACRLevel:       record.ACRLevel2Optional,
+					AuthTime:       &otpAt,
+					Level1AuthTime: &pwdAt,
+					OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
 				},
 				true, &otpGen, "127.0.0.1",
 				&RememberedBrowserOptIn{
@@ -1083,7 +1083,7 @@ func TestRememberedBrowserOptIn_PostWaitPasswordCapAndSessionLifetimes(t *testin
 				Started:                       now.Add(-20 * time.Minute),
 				LastAccessed:                  now.Add(-5 * time.Minute),
 				AuthTime:                      now.Add(-20 * time.Minute),
-				PasswordAuthTime:              now.Add(-20 * time.Minute),
+				Level1AuthTime:                now.Add(-20 * time.Minute),
 				ACRLevel:                      record.ACRLevel2Optional,
 				AuthMethods:                   "pwd remembered_browser",
 				AuthStateGeneration:           signingUser.AuthStateGeneration,
@@ -1103,12 +1103,12 @@ func TestRememberedBrowserOptIn_PostWaitPasswordCapAndSessionLifetimes(t *testin
 			bound, optInRes, err = NewManager(validDB).WithNow(func() time.Time { return now }).BindUserSessionWithOptIn(
 				context.Background(), marked.SessionIdentifier, client.ID,
 				Authentication{
-					UserID:           signingUser.ID,
-					AuthMethods:      "pwd otp",
-					ACRLevel:         record.ACRLevel2Optional,
-					AuthTime:         &otpAt,
-					PasswordAuthTime: &pwdAt,
-					OTPClaim:         otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+					UserID:         signingUser.ID,
+					AuthMethods:    "pwd otp",
+					ACRLevel:       record.ACRLevel2Optional,
+					AuthTime:       &otpAt,
+					Level1AuthTime: &pwdAt,
+					OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
 				},
 				true, &otpGen, "127.0.0.1",
 				&RememberedBrowserOptIn{

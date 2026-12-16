@@ -348,7 +348,7 @@ func TestRememberBrowser_HTTPSSkipAfterFreshPassword(t *testing.T) {
 		assert.True(t, boundSession.RememberedBrowserManagementID.Valid)
 		assert.Equal(t, origEntry.ManagementID, boundSession.RememberedBrowserManagementID.String)
 		assert.True(t, boundSession.KeepSignedIn)
-		assert.Equal(t, boundSession.PasswordAuthTime.UTC().Truncate(time.Microsecond), boundSession.AuthTime.UTC().Truncate(time.Microsecond))
+		assert.Equal(t, boundSession.Level1AuthTime.UTC().Truncate(time.Microsecond), boundSession.AuthTime.UTC().Truncate(time.Microsecond))
 
 		// Verify monotonic last_used_at advanced without extending expires_at.
 		entriesAfterSkip, err := database.GetRememberedBrowsersByUserID(context.Background(), nil, user.ID)
@@ -404,13 +404,13 @@ func TestRememberBrowser_HTTPSSkipAfterFreshPassword(t *testing.T) {
 		storedCode := loadCodeFromDatabase(t, codeVal)
 		assert.Equal(t, record.ACRLevel2Optional, storedCode.ACRLevel)
 		assert.Equal(t, "pwd "+oidc.AMRRememberedBrowser, storedCode.AuthMethods)
-		assert.Equal(t, boundSession.PasswordAuthTime.UTC().Truncate(time.Microsecond), storedCode.AuthenticatedAt.UTC().Truncate(time.Microsecond))
+		assert.Equal(t, boundSession.Level1AuthTime.UTC().Truncate(time.Microsecond), storedCode.AuthenticatedAt.UTC().Truncate(time.Microsecond))
 
 		// Verify both signed tokens match password proof.
 		tokens2 := fx.exchangeCode(browser, client2.ClientIdentifier, client2Secret, codeVal, redirectURI2.URI, codeVerifier2)
 		idToken2 := fx.verifyToken(tokens2["id_token"].(string))
 		accessToken2 := fx.verifyToken(tokens2["access_token"].(string))
-		expectedAuthTime := boundSession.PasswordAuthTime.UTC().Unix()
+		expectedAuthTime := boundSession.Level1AuthTime.UTC().Unix()
 		assert.GreaterOrEqual(t, expectedAuthTime, beforePassword.Unix())
 		assert.LessOrEqual(t, expectedAuthTime, afterPassword.Unix())
 

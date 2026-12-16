@@ -386,7 +386,7 @@ func TestHandleAuthCompletedGet_ABoundSessionWithNoAuthTimeIsRefused(t *testing.
 		authContext.Scope = "openid"
 		authContext.AuthMethods = "pwd"
 		authContext.AuthenticatedAt = &passwordAt
-		authContext.PasswordVerifiedAt = &passwordAt
+		authContext.Level1VerifiedAt = &passwordAt
 		authContext.Level1AuthCompleted = true
 		f := newCompletedFixture(t, authContext)
 		f.database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, completedSessionIdentifier).

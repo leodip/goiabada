@@ -19,6 +19,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -97,7 +98,7 @@ func newMarkedIssueFixture(t *testing.T, freshBound bool, prompt string) *marked
 		Started:                       pwdAt,
 		LastAccessed:                  now.Add(-2 * time.Minute),
 		AuthTime:                      pwdAt,
-		PasswordAuthTime:              pwdAt,
+		Level1AuthTime:                pwdAt,
 		ACRLevel:                      record.ACRLevel2Optional,
 		AuthMethods:                   oidc.AuthMethodPassword.String() + " " + oidc.AMRRememberedBrowser,
 		AuthStateGeneration:           user.AuthStateGeneration,
@@ -121,7 +122,7 @@ func newMarkedIssueFixture(t *testing.T, freshBound bool, prompt string) *marked
 	ac := ceremony.NewAuthContext(ceremonyReq)
 	ac.Scope = "openid profile"
 	if freshBound {
-		ac.RecordPasswordVerified(user, pwdAt, nil)
+		ac.RecordLevel1Verified(signinmethods.IDPassword, user, pwdAt)
 		ac.ACRLevel = record.ACRLevel2Optional
 		ac.AuthMethods = session.AuthMethods
 		ac.AuthenticatedAt = &pwdAt
@@ -469,7 +470,7 @@ func TestHandleIssueGet_Level1ProjectionIndependentOfEntryAndPolicy(t *testing.T
 	require.NotNil(t, captured)
 	assert.Equal(t, record.ACRLevel1, captured.ACRLevel)
 	assert.Equal(t, "pwd remembered_browser", captured.AuthMethods)
-	assert.Equal(t, f.session.PasswordAuthTime, *captured.AuthenticatedAt)
+	assert.Equal(t, f.session.Level1AuthTime, *captured.AuthenticatedAt)
 	assert.Nil(t, captured.RememberedBrowser, "level 1 projection must not require a remembered-browser entry")
 }
 

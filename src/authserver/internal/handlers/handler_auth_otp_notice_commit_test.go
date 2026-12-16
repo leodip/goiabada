@@ -112,7 +112,7 @@ func TestHandleAuthOTPPost_NoticesGoToTheRowTheChangeCommittedBeside(t *testing.
 				authContext.UserID = 1
 				authContext.OTPKeyURL = otpTestKeyURL(secret)
 				authContext.Level1AuthCompleted = true
-				authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+				authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 				ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 				stubSignInEnrolment(database, auditLogger, before)
 				ceremonyStore.On("RegenerateSession", rr, req, testCeremonyID, int64(1)).Return(nil).Once()

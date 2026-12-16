@@ -57,7 +57,7 @@ func newPreCompletionProofFixture(t *testing.T, state ceremony.AuthState, level1
 	ac.Level1AuthCompleted = level1AuthCompleted
 	ac.AuthStateGeneration = preCompletionGeneration
 	if level1AuthCompleted {
-		ac.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		ac.Level1VerifiedAt = recentPasswordVerifiedAt()
 	}
 	if state == ceremony.AuthStateLevel2RecoveryCodes {
 		ac.AuthMethods = "pwd otp"
@@ -227,7 +227,7 @@ func preCompletionSteps() []preCompletionStepSpec {
 		{
 			name:           "GET /auth/level1completed",
 			sessionState:   ceremony.AuthStateLevel1ExistingSession,
-			passwordState:  ceremony.AuthStateLevel1PasswordCompleted,
+			passwordState:  ceremony.AuthStateLevel1Completed,
 			expectedStatus: http.StatusFound,
 			handler:        func(f *preCompletionProofFixture) http.HandlerFunc { return f.level1CompletedHandler() },
 			request: func(f *preCompletionProofFixture, sessionID string) *http.Request {
@@ -575,7 +575,7 @@ func TestHandleAuthLevel1CompletedGet_ChecksProofBeforeParkedError(t *testing.T)
 
 	t.Run("password-backed parked error with moved generation restarts instead of delivering", func(t *testing.T) {
 		logs := logtest.CaptureSlog(t)
-		f := newPreCompletionProofFixture(t, ceremony.AuthStateLevel1PasswordCompleted, true, withParked)
+		f := newPreCompletionProofFixture(t, ceremony.AuthStateLevel1Completed, true, withParked)
 		f.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{
 			ID:                  1,
 			Enabled:             true,
@@ -598,7 +598,7 @@ func TestHandleAuthLevel1CompletedGet_ChecksProofBeforeParkedError(t *testing.T)
 	})
 
 	t.Run("password-backed parked error with disabled account answers access_denied instead of parked error", func(t *testing.T) {
-		f := newPreCompletionProofFixture(t, ceremony.AuthStateLevel1PasswordCompleted, true, withParked)
+		f := newPreCompletionProofFixture(t, ceremony.AuthStateLevel1Completed, true, withParked)
 		f.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{
 			ID:                  1,
 			Enabled:             false,
@@ -651,7 +651,7 @@ func TestPreCompletionSteps_ProofStandingProceeds(t *testing.T) {
 		t.Run("GET /auth/level1completed/"+mode.name, func(t *testing.T) {
 			state := ceremony.AuthStateLevel1ExistingSession
 			if mode.level1AuthCompleted {
-				state = ceremony.AuthStateLevel1PasswordCompleted
+				state = ceremony.AuthStateLevel1Completed
 			}
 			f := newPreCompletionProofFixture(t, state, mode.level1AuthCompleted)
 			if !mode.level1AuthCompleted {

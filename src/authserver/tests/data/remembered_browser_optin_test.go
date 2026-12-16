@@ -604,7 +604,7 @@ func TestRememberedBrowser_OptIn_ComposedSessionWriteAtomicityAndOTPClaim(t *tes
 			AuthMethods:         "pwd otp",
 			ACRLevel:            "urn:goiabada:level2_optional",
 			AuthTime:            now,
-			PasswordAuthTime:    now.Add(-2 * time.Minute),
+			Level1AuthTime:      now.Add(-2 * time.Minute),
 			IPAddress:           "127.0.0.1",
 			DeviceName:          "Chrome 132",
 			DeviceType:          "Desktop",

@@ -552,12 +552,12 @@ func TestStartNewUserSession_RefusesStaleReplacementBeforeWriting(t *testing.T) 
 				SessionIdentifier: "kept-session",
 				UserID:            123,
 				AuthTime:          olderPwdAt.Add(-time.Hour),
-				PasswordAuthTime:  olderPwdAt.Add(-time.Hour),
+				Level1AuthTime:    olderPwdAt.Add(-time.Hour),
 				KeepSignedIn:      true,
 			}
 			committed := replacing
 			committed.AuthTime = newerPwdAt
-			committed.PasswordAuthTime = newerPwdAt
+			committed.Level1AuthTime = newerPwdAt
 
 			db.On("AcquireUserSessionRow", mock.Anything, txSentinel, replacing.SessionIdentifier).Return(true, nil).Once()
 			db.On("GetUserSessionBySessionIdentifier", mock.Anything, txSentinel, replacing.SessionIdentifier).Return(&committed, nil).Once()
@@ -567,12 +567,12 @@ func TestStartNewUserSession_RefusesStaleReplacementBeforeWriting(t *testing.T) 
 			manager := &Manager{database: db}
 			result, removed, err := manager.StartNewUserSession(context.Background(), 7,
 				Authentication{
-					UserID:           123,
-					AuthMethods:      tc.methods,
-					ACRLevel:         tc.level,
-					AuthTime:         &incomingAuthAt,
-					PasswordAuthTime: &incomingPwdAt,
-					KeepSignedIn:     false,
+					UserID:         123,
+					AuthMethods:    tc.methods,
+					ACRLevel:       tc.level,
+					AuthTime:       &incomingAuthAt,
+					Level1AuthTime: &incomingPwdAt,
+					KeepSignedIn:   false,
 				}, 0, nil, thisBrowser(), "192.168.1.50", &replacing, &record.Settings{})
 
 			require.ErrorIs(t, err, ErrStaleAuthentication)
@@ -1061,5 +1061,5 @@ func TestStartNewUserSession_RefusesAMissingCredentialInstant(t *testing.T) {
 // authenticationOf is a sign-in by userID with a password and nothing after it, so the credential
 // instant is the password's too.
 func authenticationOf(userID int64, methods string, acr record.ACRLevel, at *time.Time) Authentication {
-	return Authentication{UserID: userID, AuthMethods: methods, ACRLevel: acr, AuthTime: at, PasswordAuthTime: at}
+	return Authentication{UserID: userID, AuthMethods: methods, ACRLevel: acr, AuthTime: at, Level1AuthTime: at}
 }

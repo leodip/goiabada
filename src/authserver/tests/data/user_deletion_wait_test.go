@@ -161,7 +161,7 @@ func TestUserDeletion_TellsTheAppOfStateCommittedWhileItWaitedForTheUsersRow(t *
 				if state == "a new session with an app" {
 					session = &record.UserSession{
 						SessionIdentifier: fake.UUID(), Started: now, LastAccessed: now, AuthMethods: "pwd",
-						ACRLevel: record.ACRLevel1, AuthTime: now, PasswordAuthTime: now, IPAddress: "127.0.0.1",
+						ACRLevel: record.ACRLevel1, AuthTime: now, Level1AuthTime: now, IPAddress: "127.0.0.1",
 						DeviceName: "deletion-wait", DeviceType: "desktop", DeviceOS: "Linux", UserAgent: testUserAgent,
 						DeviceID: testDeviceID, UserID: user.ID, AuthStateGeneration: user.AuthStateGeneration,
 					}
@@ -245,7 +245,7 @@ func TestUserDisable_EndsAndTellsStateCommittedWhileItWaitedForTheUsersRow(t *te
 			if state == "a new session with an app" {
 				session = &record.UserSession{
 					SessionIdentifier: fake.UUID(), Started: now, LastAccessed: now, AuthMethods: "pwd",
-					ACRLevel: record.ACRLevel1, AuthTime: now, PasswordAuthTime: now, IPAddress: "127.0.0.1",
+					ACRLevel: record.ACRLevel1, AuthTime: now, Level1AuthTime: now, IPAddress: "127.0.0.1",
 					DeviceName: "disable-wait", DeviceType: "desktop", DeviceOS: "Linux", UserAgent: testUserAgent,
 					DeviceID: testDeviceID, UserID: user.ID, AuthStateGeneration: user.AuthStateGeneration,
 				}

@@ -109,7 +109,7 @@ func confirmRememberedBrowserOptInTx(ctx context.Context, db userSessionManagerD
 // lock: involved users in ascending ID order with OTPClaim recheck (AcquireLocksTx) -> settings
 // (shared) -> client (shared) -> predecessor and owner entries (AcquireOptInEntriesTx) -> any
 // replaced session lock (AcquireUserSessionRow), then samples the clock once after all waits,
-// enforces the 30-minute password cap (ErrPasswordProofExpired), and runs FreezeMaxDays and
+// enforces the 30-minute level-1 proof cap (ErrLevel1ProofExpired), and runs FreezeMaxDays and
 // ConfirmOptInTx alongside session creation and sweeps in one transaction. When
 // optIn.SuppressCreation is true, it locks only the signing-in user (with OTPClaim recheck) and
 // any replaced session, still enforces the post-wait password cap, and skips remembered_browsers
@@ -132,7 +132,7 @@ func (u *Manager) StartNewUserSessionWithOptIn(ctx context.Context, clientID int
 // lock: involved users in ascending ID order with OTPClaim recheck (AcquireLocksTx) -> settings
 // (shared) -> client (shared) -> predecessor and owner entries (AcquireOptInEntriesTx) -> reused
 // session lock (AcquireUserSessionRow), verifies ownership and staleAuthentication, samples the
-// clock once after all waits, enforces the 30-minute password cap (ErrPasswordProofExpired) and
+// clock once after all waits, enforces the 30-minute level-1 proof cap (ErrLevel1ProofExpired) and
 // unmodified session lifetimes (ErrRememberedBrowserSessionInvalid), and runs FreezeMaxDays and
 // ConfirmOptInTx alongside the session update, optional OTPConfigGeneration promotion, obsolete
 // association clearing, and client write in one transaction. When optIn.SuppressCreation is true,
@@ -144,8 +144,8 @@ func (u *Manager) BindUserSessionWithOptIn(ctx context.Context, sessionIdentifie
 	authentication Authentication, replace bool, otpConfigGeneration *int64, ipAddress string,
 	optIn *RememberedBrowserOptIn) (*record.UserSession, rememberedbrowser.OptInResult, error) {
 
-	if replace && (authentication.PasswordAuthTime == nil || authentication.PasswordAuthTime.IsZero()) {
-		return nil, rememberedbrowser.OptInResult{}, errs.New("no password instant captured; refusing to replace a session's authentication with a password_auth_time that would be invented")
+	if replace && (authentication.Level1AuthTime == nil || authentication.Level1AuthTime.IsZero()) {
+		return nil, rememberedbrowser.OptInResult{}, errs.New("no level 1 proof instant captured; refusing to replace a session's authentication with a password_auth_time that would be invented")
 	}
 	sess, optInRes, _, err := u.bindUserSession(ctx, sessionIdentifier, clientID, authentication, replace, otpConfigGeneration, ipAddress, optIn, nil)
 	return sess, optInRes, err

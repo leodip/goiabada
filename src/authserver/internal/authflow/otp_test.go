@@ -180,7 +180,7 @@ func TestOTPSubmission_ChecksProofBeforeReadingSubmission(t *testing.T) {
 			ac.AuthState = ceremony.AuthStateLevel2OTP
 			ac.UserID = 7
 			ac.Level1AuthCompleted = tc.level1AuthCompleted
-			ac.PasswordVerifiedAt = tc.passwordVerifiedAt
+			ac.Level1VerifiedAt = tc.passwordVerifiedAt
 			ac.AuthStateGeneration = 3
 
 			readCalls := 0
@@ -247,7 +247,7 @@ func TestOTPSubmission_ReadsSubmissionOnceWhenProofStands(t *testing.T) {
 			ac.AuthState = ceremony.AuthStateLevel2OTP
 			ac.UserID = 7
 			ac.Level1AuthCompleted = true
-			ac.PasswordVerifiedAt = &recentPwd
+			ac.Level1VerifiedAt = &recentPwd
 			ac.AuthStateGeneration = 3
 
 			readCalls := 0
@@ -347,7 +347,7 @@ func TestOTPSubmission_NextStepCodeAgainstStoredAuthenticatorMatchesWrongCode(t 
 			ac.AuthState = ceremony.AuthStateLevel2OTP
 			ac.UserID = 7
 			ac.Level1AuthCompleted = true
-			ac.PasswordVerifiedAt = &recentPwd
+			ac.Level1VerifiedAt = &recentPwd
 			ac.AuthStateGeneration = 3
 
 			op := NewOTPSubmission(db, fakeSessionValidity{valid: true}, auditLogger, cipher, rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))).
@@ -407,7 +407,7 @@ func TestOTPSubmission_NextStepCodeAgainstStoredAuthenticatorMatchesWrongCode(t 
 		ac.AuthState = ceremony.AuthStateLevel2OTP
 		ac.UserID = 7
 		ac.Level1AuthCompleted = true
-		ac.PasswordVerifiedAt = &recentPwd
+		ac.Level1VerifiedAt = &recentPwd
 		ac.AuthStateGeneration = 3
 
 		op := NewOTPSubmission(db, fakeSessionValidity{valid: true}, auditLogger, cipher, rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))).
@@ -461,7 +461,7 @@ func TestOTPSubmission_NextStepCodeAgainstStoredAuthenticatorMatchesWrongCode(t 
 		ac.AuthState = ceremony.AuthStateLevel2OTP
 		ac.UserID = 7
 		ac.Level1AuthCompleted = true
-		ac.PasswordVerifiedAt = &recentPwd
+		ac.Level1VerifiedAt = &recentPwd
 		ac.AuthStateGeneration = 3
 		ac.OTPKeyURL = "otpauth://totp/Goiabada:user@example.com?secret=" + seed + "&issuer=Goiabada"
 

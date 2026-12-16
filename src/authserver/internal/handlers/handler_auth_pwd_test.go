@@ -777,7 +777,7 @@ func TestHandleAuthPwdPost(t *testing.T) {
 				ceremonyStore.On("RegenerateSession", rr, mock.Anything, testCeremonyID, int64(1)).Return(nil).Once()
 				ceremonyStore.On("SaveAuthContext", rr, mock.Anything, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
 					return ac.UserID == 1 &&
-						ac.AuthState == ceremony.AuthStateLevel1PasswordCompleted &&
+						ac.AuthState == ceremony.AuthStateLevel1Completed &&
 						ac.Level1AuthCompleted
 				})).Return(nil).Once()
 
@@ -1323,7 +1323,7 @@ func TestHandleAuthPwdPost(t *testing.T) {
 		// onto a fresh *http.Request, so the pointer no longer matches `req`.
 		ceremonyStore.On("SaveAuthContext", rr, mock.Anything, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
 			return ac.UserID == 1 &&
-				ac.AuthState == ceremony.AuthStateLevel1PasswordCompleted &&
+				ac.AuthState == ceremony.AuthStateLevel1Completed &&
 				ac.AuthMethods == oidc.AuthMethodPassword.String() &&
 				ac.AuthenticatedAt != nil && !ac.AuthenticatedAt.IsZero() &&
 				// This handler is the only writer of Level1AuthCompleted, so this is the

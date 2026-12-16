@@ -354,7 +354,7 @@ func TestHandleAuthOTPPost_RecoveryCodesSpendTheOTPBudgetOnFailuresOnly(t *testi
 		authContext.AuthState = ceremony.AuthStateLevel2OTP
 		authContext.UserID = 1
 		authContext.Level1AuthCompleted = true
-		authContext.PasswordVerifiedAt = recentPasswordVerifiedAt()
+		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 		ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 		ceremonyStore.On("RegenerateSession", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()

@@ -71,7 +71,7 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 		require.True(t, ok)
 		require.NotEmpty(t, markedAccess)
 
-		pwdTimeUnix := markedSession.PasswordAuthTime.UTC().Unix()
+		pwdTimeUnix := markedSession.Level1AuthTime.UTC().Unix()
 		for _, raw := range []string{markedTokens["id_token"].(string), markedAccess} {
 			parsed := fx.verifyToken(raw)
 			assert.Equal(t, record.ACRLevel2Optional.String(), parsed.StringClaim("acr"))

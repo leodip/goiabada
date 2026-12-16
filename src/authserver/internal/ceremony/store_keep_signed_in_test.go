@@ -204,7 +204,7 @@ func stampedStep(t *testing.T, ceremonyStore *Store, store *sessionstore.ServerS
 	ac := NewAuthContext(Request{CeremonyID: ceremonyA, ClientID: "client-a"})
 	ac.UserID = userA
 	ac.AuthState = AuthStateAuthenticationCompleted
-	ac.PasswordVerifiedAt = passwordAt
+	ac.Level1VerifiedAt = passwordAt
 	values := map[string]any{
 		sessionkeys.AuthContexts:      heldJSON(t, ac),
 		sessionkeys.SessionIdentifier: "the-earlier-user-session",

@@ -101,7 +101,7 @@ func TestHandleAuthLevel1CompletedGet_RememberBrowserSSO(t *testing.T) {
 			ACRLevel:                      record.ACRLevel2Optional,
 			AuthMethods:                   "pwd " + oidc.AMRRememberedBrowser,
 			AuthTime:                      now.Add(-5 * time.Minute),
-			PasswordAuthTime:              now.Add(-5 * time.Minute),
+			Level1AuthTime:                now.Add(-5 * time.Minute),
 			Started:                       now.Add(-5 * time.Minute),
 			LastAccessed:                  now.Add(-time.Minute),
 			AuthStateGeneration:           user.AuthStateGeneration,

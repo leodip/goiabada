@@ -29,10 +29,10 @@ import (
 // fourteen registered steps after level 1 is proven: the twelve steps between (on seven addresses)
 // and the two ends (/auth/completed and /auth/issue).
 //
-// Each step's expected answers are written out per proof (password-backed vs session-backed) and
-// per condition, never computed by a formula, so the shared rule (authflow.evaluateStepProof) and
-// the two ends' own decision tables (decideCompletion/decideBeforeBinding and decideIssuance)
-// cannot drift apart.
+// Each step's expected answers are written out per proof (fresh level-1 proof vs session-backed)
+// and per condition, never computed by a formula, so the shared rule (authflow.evaluateStepProof)
+// and the two ends' own decision tables (decideCompletion/decideBeforeBinding and decideIssuance)
+// cannot drift apart (#1109 decision 5).
 
 type twelveStepOutcome int
 
@@ -69,8 +69,8 @@ const (
 	condUserDisabled
 	condUserDisabledWithheld
 	condGenerationMoved
-	condPasswordExpired
-	condPasswordTimeMissing
+	condLevel1ProofExpired
+	condLevel1ProofTimeMissing
 )
 
 var allTwelveStepConditions = []struct {
@@ -84,22 +84,22 @@ var allTwelveStepConditions = []struct {
 	{name: "user_disabled", cond: condUserDisabled},
 	{name: "user_disabled_withheld", cond: condUserDisabledWithheld},
 	{name: "generation_moved", cond: condGenerationMoved},
-	{name: "password_expired", cond: condPasswordExpired},
-	{name: "password_time_missing", cond: condPasswordTimeMissing},
+	{name: "level1_proof_expired", cond: condLevel1ProofExpired},
+	{name: "level1_proof_time_missing", cond: condLevel1ProofTimeMissing},
 }
 
 // twelveStepProofOutcomes holds the explicitly written-out expected outcome for every condition
-// under one level-1 proof kind (password or session).
+// under one level-1 proof source (fresh level-1 proof or session).
 type twelveStepProofOutcomes struct {
-	sessionGone          twelveStepOutcome
-	sessionForeign       twelveStepOutcome
-	sessionExpired       twelveStepOutcome
-	userMissing          twelveStepOutcome
-	userDisabled         twelveStepOutcome
-	userDisabledWithheld twelveStepOutcome
-	generationMoved      twelveStepOutcome
-	passwordExpired      twelveStepOutcome
-	passwordTimeMissing  twelveStepOutcome
+	sessionGone            twelveStepOutcome
+	sessionForeign         twelveStepOutcome
+	sessionExpired         twelveStepOutcome
+	userMissing            twelveStepOutcome
+	userDisabled           twelveStepOutcome
+	userDisabledWithheld   twelveStepOutcome
+	generationMoved        twelveStepOutcome
+	level1ProofExpired     twelveStepOutcome
+	level1ProofTimeMissing twelveStepOutcome
 }
 
 func (o twelveStepProofOutcomes) forCondition(c twelveStepCondition) twelveStepOutcome {
@@ -118,10 +118,10 @@ func (o twelveStepProofOutcomes) forCondition(c twelveStepCondition) twelveStepO
 		return o.userDisabledWithheld
 	case condGenerationMoved:
 		return o.generationMoved
-	case condPasswordExpired:
-		return o.passwordExpired
-	case condPasswordTimeMissing:
-		return o.passwordTimeMissing
+	case condLevel1ProofExpired:
+		return o.level1ProofExpired
+	case condLevel1ProofTimeMissing:
+		return o.level1ProofTimeMissing
 	default:
 		panic("unknown twelveStepCondition")
 	}
@@ -146,55 +146,55 @@ type twelveStepFixture struct {
 
 type twelveStepRow struct {
 	name string
-	// passwordState and sessionState are the AuthState this step admits for each level-1 proof.
-	passwordState ceremony.AuthState
-	sessionState  ceremony.AuthState
+	// level1ProofState and sessionState are the AuthState this step admits for each level-1 proof.
+	level1ProofState ceremony.AuthState
+	sessionState     ceremony.AuthState
 	// usesMaxAge is true when session validity is asked with AuthContext.RequestedMaxAge()
 	// (steps 1-7, before/at completion) and false when asked without max_age (steps 8-12).
 	usesMaxAge bool
 	// auditsExpiredSession is true only at /auth/issue, which keeps its own audit event for an
 	// expired session (#945 decision 4).
 	auditsExpiredSession bool
-	// checksSessionWhenPasswordBacked is true when even a password-backed sign-in relies on a
+	// checksSessionWhenLevel1ProofBacked is true when even a fresh level-1 sign-in relies on a
 	// browser session (steps 8-12, after completion).
-	checksSessionWhenPasswordBacked bool
-	// readsSessionAtStart is true when the handler reads the browser session even for a
-	// password-backed sign-in (step 7 /auth/completed decides reuse vs create from it, and
-	// steps 8-12 require it).
+	checksSessionWhenLevel1ProofBacked bool
+	// readsSessionAtStart is true when the handler reads the browser session even for a fresh
+	// level-1 sign-in (step 7 /auth/completed decides reuse vs create from it, and steps 8-12
+	// require it).
 	readsSessionAtStart bool
 	// readsClientBeforeProof is true at /auth/completed and /auth/issue, which load the client
 	// before checking the user/session.
 	readsClientBeforeProof bool
-	// password and session hold the literal expected outcome for every condition.
-	password twelveStepProofOutcomes
-	session  twelveStepProofOutcomes
+	// level1Proof and session hold the literal expected outcome for every condition.
+	level1Proof twelveStepProofOutcomes
+	session     twelveStepProofOutcomes
 	// proceedStatus and proceedLocation name the exact normal answer when a condition rightly
 	// does not apply (outcomeProceeds).
 	proceedStatus   int
 	proceedLocation string
 	handler         func(f *twelveStepFixture) http.HandlerFunc
 	request         func(f *twelveStepFixture, sessionID string) *http.Request
-	armProceed      func(t *testing.T, f *twelveStepFixture, proofIsPassword bool, cond twelveStepCondition, user *record.User, sess *record.UserSession)
+	armProceed      func(t *testing.T, f *twelveStepFixture, proofIsLevel1 bool, cond twelveStepCondition, user *record.User, sess *record.UserSession)
 	assertClean     func(t *testing.T, f *twelveStepFixture)
 }
 
 const (
-	twelveStepSessionID   = "twelve-step-session-id"
-	twelveStepGeneration  = int64(11)
-	twelveStepMaxAgeSec   = int64(60)
-	twelveStepPasswordCap = 30 * time.Minute
+	twelveStepSessionID      = "twelve-step-session-id"
+	twelveStepGeneration     = int64(11)
+	twelveStepMaxAgeSec      = int64(60)
+	twelveStepLevel1ProofCap = ceremony.Level1ProofMaxAge
 )
 
-func newTwelveStepFixture(t *testing.T, row twelveStepRow, proofIsPassword bool, cond twelveStepCondition, want twelveStepOutcome) (*twelveStepFixture, *record.User, *record.UserSession) {
+func newTwelveStepFixture(t *testing.T, row twelveStepRow, proofIsLevel1 bool, cond twelveStepCondition, want twelveStepOutcome) (*twelveStepFixture, *record.User, *record.UserSession) {
 	t.Helper()
 
 	now := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
 	freshAt := now.Add(-10 * time.Minute)
-	expiredAt := now.Add(-twelveStepPasswordCap - time.Second)
+	expiredAt := now.Add(-twelveStepLevel1ProofCap - time.Second)
 
 	state := row.sessionState
-	if proofIsPassword {
-		state = row.passwordState
+	if proofIsLevel1 {
+		state = row.level1ProofState
 	}
 
 	// Narrow Scope in restart cases so the save-time assertion distinguishes a Scope restored
@@ -220,23 +220,23 @@ func newTwelveStepFixture(t *testing.T, row twelveStepRow, proofIsPassword bool,
 	ac.Scope = workingScope
 	ac.ACRLevel = record.ACRLevel1
 	ac.AuthMethods = "pwd"
-	ac.Level1AuthCompleted = proofIsPassword
+	ac.Level1AuthCompleted = proofIsLevel1
 	ac.AuthStateGeneration = twelveStepGeneration
 	ac.AuthenticatedAt = &freshAt
-	if proofIsPassword {
+	if proofIsLevel1 {
 		switch cond {
-		case condPasswordExpired:
-			ac.PasswordVerifiedAt = &expiredAt
+		case condLevel1ProofExpired:
+			ac.Level1VerifiedAt = &expiredAt
 			ac.AuthenticatedAt = &expiredAt
-		case condPasswordTimeMissing:
-			ac.PasswordVerifiedAt = nil
+		case condLevel1ProofTimeMissing:
+			ac.Level1VerifiedAt = nil
 		default:
-			ac.PasswordVerifiedAt = &freshAt
+			ac.Level1VerifiedAt = &freshAt
 		}
 	} else {
 		ac.AuthenticatedAt = nil
-		if cond == condPasswordExpired {
-			ac.PasswordVerifiedAt = &expiredAt
+		if cond == condLevel1ProofExpired {
+			ac.Level1VerifiedAt = &expiredAt
 		}
 	}
 	if state == ceremony.AuthStateLevel2RecoveryCodes {
@@ -357,31 +357,31 @@ func twelveSignInSteps() []twelveStepRow {
 	return []twelveStepRow{
 		// 1. GET /auth/level1completed (before session)
 		{
-			name:          "1. GET /auth/level1completed",
-			passwordState: ceremony.AuthStateLevel1PasswordCompleted,
-			sessionState:  ceremony.AuthStateLevel1ExistingSession,
-			usesMaxAge:    true,
-			password: twelveStepProofOutcomes{
-				sessionGone:          outcomeProceeds,
-				sessionForeign:       outcomeProceeds,
-				sessionExpired:       outcomeProceeds,
-				userMissing:          outcomeInternalError500,
-				userDisabled:         outcomeDisabledRedirect302,
-				userDisabledWithheld: outcomeDisabledWithheld,
-				generationMoved:      outcomeRestart302,
-				passwordExpired:      outcomeRestart302,
-				passwordTimeMissing:  outcomeRestart302,
+			name:             "1. GET /auth/level1completed",
+			level1ProofState: ceremony.AuthStateLevel1Completed,
+			sessionState:     ceremony.AuthStateLevel1ExistingSession,
+			usesMaxAge:       true,
+			level1Proof: twelveStepProofOutcomes{
+				sessionGone:            outcomeProceeds,
+				sessionForeign:         outcomeProceeds,
+				sessionExpired:         outcomeProceeds,
+				userMissing:            outcomeInternalError500,
+				userDisabled:           outcomeDisabledRedirect302,
+				userDisabledWithheld:   outcomeDisabledWithheld,
+				generationMoved:        outcomeRestart302,
+				level1ProofExpired:     outcomeRestart302,
+				level1ProofTimeMissing: outcomeRestart302,
 			},
 			session: twelveStepProofOutcomes{
-				sessionGone:          outcomeRestart302,
-				sessionForeign:       outcomeRestart302,
-				sessionExpired:       outcomeRestart302,
-				userMissing:          outcomeInternalError500,
-				userDisabled:         outcomeDisabledRedirect302,
-				userDisabledWithheld: outcomeDisabledWithheld,
-				generationMoved:      outcomeRestart302,
-				passwordExpired:      outcomeProceeds,
-				passwordTimeMissing:  outcomeProceeds,
+				sessionGone:            outcomeRestart302,
+				sessionForeign:         outcomeRestart302,
+				sessionExpired:         outcomeRestart302,
+				userMissing:            outcomeInternalError500,
+				userDisabled:           outcomeDisabledRedirect302,
+				userDisabledWithheld:   outcomeDisabledWithheld,
+				generationMoved:        outcomeRestart302,
+				level1ProofExpired:     outcomeProceeds,
+				level1ProofTimeMissing: outcomeProceeds,
 			},
 			proceedStatus:   http.StatusFound,
 			proceedLocation: testBaseURL + "/auth/completed?ceremony=" + testCeremonyID,
@@ -413,31 +413,31 @@ func twelveSignInSteps() []twelveStepRow {
 
 		// 2. GET /auth/level2 (before session)
 		{
-			name:          "2. GET /auth/level2",
-			passwordState: ceremony.AuthStateRequiresLevel2,
-			sessionState:  ceremony.AuthStateRequiresLevel2,
-			usesMaxAge:    true,
-			password: twelveStepProofOutcomes{
-				sessionGone:          outcomeProceeds,
-				sessionForeign:       outcomeProceeds,
-				sessionExpired:       outcomeProceeds,
-				userMissing:          outcomeInternalError500,
-				userDisabled:         outcomeDisabledRedirect302,
-				userDisabledWithheld: outcomeDisabledWithheld,
-				generationMoved:      outcomeRestart302,
-				passwordExpired:      outcomeRestart302,
-				passwordTimeMissing:  outcomeRestart302,
+			name:             "2. GET /auth/level2",
+			level1ProofState: ceremony.AuthStateRequiresLevel2,
+			sessionState:     ceremony.AuthStateRequiresLevel2,
+			usesMaxAge:       true,
+			level1Proof: twelveStepProofOutcomes{
+				sessionGone:            outcomeProceeds,
+				sessionForeign:         outcomeProceeds,
+				sessionExpired:         outcomeProceeds,
+				userMissing:            outcomeInternalError500,
+				userDisabled:           outcomeDisabledRedirect302,
+				userDisabledWithheld:   outcomeDisabledWithheld,
+				generationMoved:        outcomeRestart302,
+				level1ProofExpired:     outcomeRestart302,
+				level1ProofTimeMissing: outcomeRestart302,
 			},
 			session: twelveStepProofOutcomes{
-				sessionGone:          outcomeRestart302,
-				sessionForeign:       outcomeRestart302,
-				sessionExpired:       outcomeRestart302,
-				userMissing:          outcomeInternalError500,
-				userDisabled:         outcomeDisabledRedirect302,
-				userDisabledWithheld: outcomeDisabledWithheld,
-				generationMoved:      outcomeRestart302,
-				passwordExpired:      outcomeProceeds,
-				passwordTimeMissing:  outcomeProceeds,
+				sessionGone:            outcomeRestart302,
+				sessionForeign:         outcomeRestart302,
+				sessionExpired:         outcomeRestart302,
+				userMissing:            outcomeInternalError500,
+				userDisabled:           outcomeDisabledRedirect302,
+				userDisabledWithheld:   outcomeDisabledWithheld,
+				generationMoved:        outcomeRestart302,
+				level1ProofExpired:     outcomeProceeds,
+				level1ProofTimeMissing: outcomeProceeds,
 			},
 			proceedStatus:   http.StatusFound,
 			proceedLocation: testBaseURL + "/auth/otp?ceremony=" + testCeremonyID,
@@ -469,31 +469,31 @@ func twelveSignInSteps() []twelveStepRow {
 
 		// 3. GET /auth/otp (before session)
 		{
-			name:          "3. GET /auth/otp",
-			passwordState: ceremony.AuthStateLevel2OTP,
-			sessionState:  ceremony.AuthStateLevel2OTP,
-			usesMaxAge:    true,
-			password: twelveStepProofOutcomes{
-				sessionGone:          outcomeProceeds,
-				sessionForeign:       outcomeProceeds,
-				sessionExpired:       outcomeProceeds,
-				userMissing:          outcomeInternalError500,
-				userDisabled:         outcomeDisabledRedirect302,
-				userDisabledWithheld: outcomeDisabledWithheld,
-				generationMoved:      outcomeRestart302,
-				passwordExpired:      outcomeRestart302,
-				passwordTimeMissing:  outcomeRestart302,
+			name:             "3. GET /auth/otp",
+			level1ProofState: ceremony.AuthStateLevel2OTP,
+			sessionState:     ceremony.AuthStateLevel2OTP,
+			usesMaxAge:       true,
+			level1Proof: twelveStepProofOutcomes{
+				sessionGone:            outcomeProceeds,
+				sessionForeign:         outcomeProceeds,
+				sessionExpired:         outcomeProceeds,
+				userMissing:            outcomeInternalError500,
+				userDisabled:           outcomeDisabledRedirect302,
+				userDisabledWithheld:   outcomeDisabledWithheld,
+				generationMoved:        outcomeRestart302,
+				level1ProofExpired:     outcomeRestart302,
+				level1ProofTimeMissing: outcomeRestart302,
 			},
 			session: twelveStepProofOutcomes{
-				sessionGone:          outcomeRestart302,
-				sessionForeign:       outcomeRestart302,
-				sessionExpired:       outcomeRestart302,
-				userMissing:          outcomeInternalError500,
-				userDisabled:         outcomeDisabledRedirect302,
-				userDisabledWithheld: outcomeDisabledWithheld,
-				generationMoved:      outcomeRestart302,
-				passwordExpired:      outcomeProceeds,
-				passwordTimeMissing:  outcomeProceeds,
+				sessionGone:            outcomeRestart302,
+				sessionForeign:         outcomeRestart302,
+				sessionExpired:         outcomeRestart302,
+				userMissing:            outcomeInternalError500,
+				userDisabled:           outcomeDisabledRedirect302,
+				userDisabledWithheld:   outcomeDisabledWithheld,
+				generationMoved:        outcomeRestart302,
+				level1ProofExpired:     outcomeProceeds,
+				level1ProofTimeMissing: outcomeProceeds,
 			},
 			proceedStatus: http.StatusOK,
 			handler: func(f *twelveStepFixture) http.HandlerFunc {
@@ -529,31 +529,31 @@ func twelveSignInSteps() []twelveStepRow {
 
 		// 4. POST /auth/otp (before session)
 		{
-			name:          "4. POST /auth/otp",
-			passwordState: ceremony.AuthStateLevel2OTP,
-			sessionState:  ceremony.AuthStateLevel2OTP,
-			usesMaxAge:    true,
-			password: twelveStepProofOutcomes{
-				sessionGone:          outcomeProceeds,
-				sessionForeign:       outcomeProceeds,
-				sessionExpired:       outcomeProceeds,
-				userMissing:          outcomeInternalError500,
-				userDisabled:         outcomeDisabledRedirect303,
-				userDisabledWithheld: outcomeDisabledWithheld,
-				generationMoved:      outcomeRestart303,
-				passwordExpired:      outcomeRestart303,
-				passwordTimeMissing:  outcomeRestart303,
+			name:             "4. POST /auth/otp",
+			level1ProofState: ceremony.AuthStateLevel2OTP,
+			sessionState:     ceremony.AuthStateLevel2OTP,
+			usesMaxAge:       true,
+			level1Proof: twelveStepProofOutcomes{
+				sessionGone:            outcomeProceeds,
+				sessionForeign:         outcomeProceeds,
+				sessionExpired:         outcomeProceeds,
+				userMissing:            outcomeInternalError500,
+				userDisabled:           outcomeDisabledRedirect303,
+				userDisabledWithheld:   outcomeDisabledWithheld,
+				generationMoved:        outcomeRestart303,
+				level1ProofExpired:     outcomeRestart303,
+				level1ProofTimeMissing: outcomeRestart303,
 			},
 			session: twelveStepProofOutcomes{
-				sessionGone:          outcomeRestart303,
-				sessionForeign:       outcomeRestart303,
-				sessionExpired:       outcomeRestart303,
-				userMissing:          outcomeInternalError500,
-				userDisabled:         outcomeDisabledRedirect303,
-				userDisabledWithheld: outcomeDisabledWithheld,
-				generationMoved:      outcomeRestart303,
-				passwordExpired:      outcomeProceeds,
-				passwordTimeMissing:  outcomeProceeds,
+				sessionGone:            outcomeRestart303,
+				sessionForeign:         outcomeRestart303,
+				sessionExpired:         outcomeRestart303,
+				userMissing:            outcomeInternalError500,
+				userDisabled:           outcomeDisabledRedirect303,
+				userDisabledWithheld:   outcomeDisabledWithheld,
+				generationMoved:        outcomeRestart303,
+				level1ProofExpired:     outcomeProceeds,
+				level1ProofTimeMissing: outcomeProceeds,
 			},
 			proceedStatus:   http.StatusSeeOther,
 			proceedLocation: testBaseURL + "/auth/completed?ceremony=" + testCeremonyID,
@@ -594,31 +594,31 @@ func twelveSignInSteps() []twelveStepRow {
 
 		// 5. GET /auth/recovery-codes (before session)
 		{
-			name:          "5. GET /auth/recovery-codes",
-			passwordState: ceremony.AuthStateLevel2RecoveryCodes,
-			sessionState:  ceremony.AuthStateLevel2RecoveryCodes,
-			usesMaxAge:    true,
-			password: twelveStepProofOutcomes{
-				sessionGone:          outcomeProceeds,
-				sessionForeign:       outcomeProceeds,
-				sessionExpired:       outcomeProceeds,
-				userMissing:          outcomeInternalError500,
-				userDisabled:         outcomeDisabledRedirect302,
-				userDisabledWithheld: outcomeDisabledWithheld,
-				generationMoved:      outcomeRestart302,
-				passwordExpired:      outcomeRestart302,
-				passwordTimeMissing:  outcomeRestart302,
+			name:             "5. GET /auth/recovery-codes",
+			level1ProofState: ceremony.AuthStateLevel2RecoveryCodes,
+			sessionState:     ceremony.AuthStateLevel2RecoveryCodes,
+			usesMaxAge:       true,
+			level1Proof: twelveStepProofOutcomes{
+				sessionGone:            outcomeProceeds,
+				sessionForeign:         outcomeProceeds,
+				sessionExpired:         outcomeProceeds,
+				userMissing:            outcomeInternalError500,
+				userDisabled:           outcomeDisabledRedirect302,
+				userDisabledWithheld:   outcomeDisabledWithheld,
+				generationMoved:        outcomeRestart302,
+				level1ProofExpired:     outcomeRestart302,
+				level1ProofTimeMissing: outcomeRestart302,
 			},
 			session: twelveStepProofOutcomes{
-				sessionGone:          outcomeRestart302,
-				sessionForeign:       outcomeRestart302,
-				sessionExpired:       outcomeRestart302,
-				userMissing:          outcomeInternalError500,
-				userDisabled:         outcomeDisabledRedirect302,
-				userDisabledWithheld: outcomeDisabledWithheld,
-				generationMoved:      outcomeRestart302,
-				passwordExpired:      outcomeProceeds,
-				passwordTimeMissing:  outcomeProceeds,
+				sessionGone:            outcomeRestart302,
+				sessionForeign:         outcomeRestart302,
+				sessionExpired:         outcomeRestart302,
+				userMissing:            outcomeInternalError500,
+				userDisabled:           outcomeDisabledRedirect302,
+				userDisabledWithheld:   outcomeDisabledWithheld,
+				generationMoved:        outcomeRestart302,
+				level1ProofExpired:     outcomeProceeds,
+				level1ProofTimeMissing: outcomeProceeds,
 			},
 			proceedStatus: http.StatusOK,
 			handler: func(f *twelveStepFixture) http.HandlerFunc {
@@ -652,31 +652,31 @@ func twelveSignInSteps() []twelveStepRow {
 
 		// 6. POST /auth/recovery-codes (before session)
 		{
-			name:          "6. POST /auth/recovery-codes",
-			passwordState: ceremony.AuthStateLevel2RecoveryCodes,
-			sessionState:  ceremony.AuthStateLevel2RecoveryCodes,
-			usesMaxAge:    true,
-			password: twelveStepProofOutcomes{
-				sessionGone:          outcomeProceeds,
-				sessionForeign:       outcomeProceeds,
-				sessionExpired:       outcomeProceeds,
-				userMissing:          outcomeInternalError500,
-				userDisabled:         outcomeDisabledRedirect303,
-				userDisabledWithheld: outcomeDisabledWithheld,
-				generationMoved:      outcomeRestart303,
-				passwordExpired:      outcomeRestart303,
-				passwordTimeMissing:  outcomeRestart303,
+			name:             "6. POST /auth/recovery-codes",
+			level1ProofState: ceremony.AuthStateLevel2RecoveryCodes,
+			sessionState:     ceremony.AuthStateLevel2RecoveryCodes,
+			usesMaxAge:       true,
+			level1Proof: twelveStepProofOutcomes{
+				sessionGone:            outcomeProceeds,
+				sessionForeign:         outcomeProceeds,
+				sessionExpired:         outcomeProceeds,
+				userMissing:            outcomeInternalError500,
+				userDisabled:           outcomeDisabledRedirect303,
+				userDisabledWithheld:   outcomeDisabledWithheld,
+				generationMoved:        outcomeRestart303,
+				level1ProofExpired:     outcomeRestart303,
+				level1ProofTimeMissing: outcomeRestart303,
 			},
 			session: twelveStepProofOutcomes{
-				sessionGone:          outcomeRestart303,
-				sessionForeign:       outcomeRestart303,
-				sessionExpired:       outcomeRestart303,
-				userMissing:          outcomeInternalError500,
-				userDisabled:         outcomeDisabledRedirect303,
-				userDisabledWithheld: outcomeDisabledWithheld,
-				generationMoved:      outcomeRestart303,
-				passwordExpired:      outcomeProceeds,
-				passwordTimeMissing:  outcomeProceeds,
+				sessionGone:            outcomeRestart303,
+				sessionForeign:         outcomeRestart303,
+				sessionExpired:         outcomeRestart303,
+				userMissing:            outcomeInternalError500,
+				userDisabled:           outcomeDisabledRedirect303,
+				userDisabledWithheld:   outcomeDisabledWithheld,
+				generationMoved:        outcomeRestart303,
+				level1ProofExpired:     outcomeProceeds,
+				level1ProofTimeMissing: outcomeProceeds,
 			},
 			proceedStatus:   http.StatusSeeOther,
 			proceedLocation: testBaseURL + "/auth/completed?ceremony=" + testCeremonyID,
@@ -707,31 +707,31 @@ func twelveSignInSteps() []twelveStepRow {
 
 		// 6b. GET /auth/keep-signed-in (before session, #1167)
 		{
-			name:          "6b. GET /auth/keep-signed-in",
-			passwordState: ceremony.AuthStateRequiresKeepSignedIn,
-			sessionState:  ceremony.AuthStateRequiresKeepSignedIn,
-			usesMaxAge:    true,
-			password: twelveStepProofOutcomes{
-				sessionGone:          outcomeProceeds,
-				sessionForeign:       outcomeProceeds,
-				sessionExpired:       outcomeProceeds,
-				userMissing:          outcomeInternalError500,
-				userDisabled:         outcomeDisabledRedirect302,
-				userDisabledWithheld: outcomeDisabledWithheld,
-				generationMoved:      outcomeRestart302,
-				passwordExpired:      outcomeRestart302,
-				passwordTimeMissing:  outcomeRestart302,
+			name:             "6b. GET /auth/keep-signed-in",
+			level1ProofState: ceremony.AuthStateRequiresKeepSignedIn,
+			sessionState:     ceremony.AuthStateRequiresKeepSignedIn,
+			usesMaxAge:       true,
+			level1Proof: twelveStepProofOutcomes{
+				sessionGone:            outcomeProceeds,
+				sessionForeign:         outcomeProceeds,
+				sessionExpired:         outcomeProceeds,
+				userMissing:            outcomeInternalError500,
+				userDisabled:           outcomeDisabledRedirect302,
+				userDisabledWithheld:   outcomeDisabledWithheld,
+				generationMoved:        outcomeRestart302,
+				level1ProofExpired:     outcomeRestart302,
+				level1ProofTimeMissing: outcomeRestart302,
 			},
 			session: twelveStepProofOutcomes{
-				sessionGone:          outcomeRestart302,
-				sessionForeign:       outcomeRestart302,
-				sessionExpired:       outcomeRestart302,
-				userMissing:          outcomeInternalError500,
-				userDisabled:         outcomeDisabledRedirect302,
-				userDisabledWithheld: outcomeDisabledWithheld,
-				generationMoved:      outcomeRestart302,
-				passwordExpired:      outcomeProceeds,
-				passwordTimeMissing:  outcomeProceeds,
+				sessionGone:            outcomeRestart302,
+				sessionForeign:         outcomeRestart302,
+				sessionExpired:         outcomeRestart302,
+				userMissing:            outcomeInternalError500,
+				userDisabled:           outcomeDisabledRedirect302,
+				userDisabledWithheld:   outcomeDisabledWithheld,
+				generationMoved:        outcomeRestart302,
+				level1ProofExpired:     outcomeProceeds,
+				level1ProofTimeMissing: outcomeProceeds,
 			},
 			proceedStatus: http.StatusOK,
 			handler: func(f *twelveStepFixture) http.HandlerFunc {
@@ -762,31 +762,31 @@ func twelveSignInSteps() []twelveStepRow {
 
 		// 6c. POST /auth/keep-signed-in (before session, #1167)
 		{
-			name:          "6c. POST /auth/keep-signed-in",
-			passwordState: ceremony.AuthStateRequiresKeepSignedIn,
-			sessionState:  ceremony.AuthStateRequiresKeepSignedIn,
-			usesMaxAge:    true,
-			password: twelveStepProofOutcomes{
-				sessionGone:          outcomeProceeds,
-				sessionForeign:       outcomeProceeds,
-				sessionExpired:       outcomeProceeds,
-				userMissing:          outcomeInternalError500,
-				userDisabled:         outcomeDisabledRedirect303,
-				userDisabledWithheld: outcomeDisabledWithheld,
-				generationMoved:      outcomeRestart303,
-				passwordExpired:      outcomeRestart303,
-				passwordTimeMissing:  outcomeRestart303,
+			name:             "6c. POST /auth/keep-signed-in",
+			level1ProofState: ceremony.AuthStateRequiresKeepSignedIn,
+			sessionState:     ceremony.AuthStateRequiresKeepSignedIn,
+			usesMaxAge:       true,
+			level1Proof: twelveStepProofOutcomes{
+				sessionGone:            outcomeProceeds,
+				sessionForeign:         outcomeProceeds,
+				sessionExpired:         outcomeProceeds,
+				userMissing:            outcomeInternalError500,
+				userDisabled:           outcomeDisabledRedirect303,
+				userDisabledWithheld:   outcomeDisabledWithheld,
+				generationMoved:        outcomeRestart303,
+				level1ProofExpired:     outcomeRestart303,
+				level1ProofTimeMissing: outcomeRestart303,
 			},
 			session: twelveStepProofOutcomes{
-				sessionGone:          outcomeRestart303,
-				sessionForeign:       outcomeRestart303,
-				sessionExpired:       outcomeRestart303,
-				userMissing:          outcomeInternalError500,
-				userDisabled:         outcomeDisabledRedirect303,
-				userDisabledWithheld: outcomeDisabledWithheld,
-				generationMoved:      outcomeRestart303,
-				passwordExpired:      outcomeProceeds,
-				passwordTimeMissing:  outcomeProceeds,
+				sessionGone:            outcomeRestart303,
+				sessionForeign:         outcomeRestart303,
+				sessionExpired:         outcomeRestart303,
+				userMissing:            outcomeInternalError500,
+				userDisabled:           outcomeDisabledRedirect303,
+				userDisabledWithheld:   outcomeDisabledWithheld,
+				generationMoved:        outcomeRestart303,
+				level1ProofExpired:     outcomeProceeds,
+				level1ProofTimeMissing: outcomeProceeds,
 			},
 			proceedStatus:   http.StatusSeeOther,
 			proceedLocation: testBaseURL + "/auth/completed?ceremony=" + testCeremonyID,
@@ -819,32 +819,32 @@ func twelveSignInSteps() []twelveStepRow {
 		// 7. GET /auth/completed (End 1 — records the sign-in in a session)
 		{
 			name:                   "7. GET /auth/completed",
-			passwordState:          ceremony.AuthStateAuthenticationCompleted,
+			level1ProofState:       ceremony.AuthStateAuthenticationCompleted,
 			sessionState:           ceremony.AuthStateAuthenticationCompleted,
 			usesMaxAge:             true,
 			readsSessionAtStart:    true,
 			readsClientBeforeProof: true,
-			password: twelveStepProofOutcomes{
-				sessionGone:          outcomeProceeds,
-				sessionForeign:       outcomeProceeds,
-				sessionExpired:       outcomeProceeds,
-				userMissing:          outcomeInternalError500,
-				userDisabled:         outcomeDisabledRedirect302,
-				userDisabledWithheld: outcomeDisabledWithheld,
-				generationMoved:      outcomeRestart302,
-				passwordExpired:      outcomeRestart302,
-				passwordTimeMissing:  outcomeRestart302,
+			level1Proof: twelveStepProofOutcomes{
+				sessionGone:            outcomeProceeds,
+				sessionForeign:         outcomeProceeds,
+				sessionExpired:         outcomeProceeds,
+				userMissing:            outcomeInternalError500,
+				userDisabled:           outcomeDisabledRedirect302,
+				userDisabledWithheld:   outcomeDisabledWithheld,
+				generationMoved:        outcomeRestart302,
+				level1ProofExpired:     outcomeRestart302,
+				level1ProofTimeMissing: outcomeRestart302,
 			},
 			session: twelveStepProofOutcomes{
-				sessionGone:          outcomeRestart302,
-				sessionForeign:       outcomeRestart302,
-				sessionExpired:       outcomeRestart302,
-				userMissing:          outcomeInternalError500,
-				userDisabled:         outcomeDisabledRedirect302,
-				userDisabledWithheld: outcomeDisabledWithheld,
-				generationMoved:      outcomeRestart302,
-				passwordExpired:      outcomeProceeds,
-				passwordTimeMissing:  outcomeProceeds,
+				sessionGone:            outcomeRestart302,
+				sessionForeign:         outcomeRestart302,
+				sessionExpired:         outcomeRestart302,
+				userMissing:            outcomeInternalError500,
+				userDisabled:           outcomeDisabledRedirect302,
+				userDisabledWithheld:   outcomeDisabledWithheld,
+				generationMoved:        outcomeRestart302,
+				level1ProofExpired:     outcomeProceeds,
+				level1ProofTimeMissing: outcomeProceeds,
 			},
 			proceedStatus:   http.StatusFound,
 			proceedLocation: testBaseURL + "/auth/issue?ceremony=" + testCeremonyID,
@@ -917,33 +917,33 @@ func twelveSignInSteps() []twelveStepRow {
 
 		// 8. GET /auth/legal-acceptance (after session)
 		{
-			name:                            "8. GET /auth/legal-acceptance",
-			passwordState:                   ceremony.AuthStateRequiresLegalAcceptance,
-			sessionState:                    ceremony.AuthStateRequiresLegalAcceptance,
-			usesMaxAge:                      false,
-			checksSessionWhenPasswordBacked: true,
-			readsSessionAtStart:             true,
-			password: twelveStepProofOutcomes{
-				sessionGone:          outcomeRestart302,
-				sessionForeign:       outcomeRestart302,
-				sessionExpired:       outcomeRestart302,
-				userMissing:          outcomeInternalError500,
-				userDisabled:         outcomeDisabledRedirect302,
-				userDisabledWithheld: outcomeDisabledWithheld,
-				generationMoved:      outcomeRestart302,
-				passwordExpired:      outcomeProceeds,
-				passwordTimeMissing:  outcomeProceeds,
+			name:                               "8. GET /auth/legal-acceptance",
+			level1ProofState:                   ceremony.AuthStateRequiresLegalAcceptance,
+			sessionState:                       ceremony.AuthStateRequiresLegalAcceptance,
+			usesMaxAge:                         false,
+			checksSessionWhenLevel1ProofBacked: true,
+			readsSessionAtStart:                true,
+			level1Proof: twelveStepProofOutcomes{
+				sessionGone:            outcomeRestart302,
+				sessionForeign:         outcomeRestart302,
+				sessionExpired:         outcomeRestart302,
+				userMissing:            outcomeInternalError500,
+				userDisabled:           outcomeDisabledRedirect302,
+				userDisabledWithheld:   outcomeDisabledWithheld,
+				generationMoved:        outcomeRestart302,
+				level1ProofExpired:     outcomeProceeds,
+				level1ProofTimeMissing: outcomeProceeds,
 			},
 			session: twelveStepProofOutcomes{
-				sessionGone:          outcomeRestart302,
-				sessionForeign:       outcomeRestart302,
-				sessionExpired:       outcomeRestart302,
-				userMissing:          outcomeInternalError500,
-				userDisabled:         outcomeDisabledRedirect302,
-				userDisabledWithheld: outcomeDisabledWithheld,
-				generationMoved:      outcomeRestart302,
-				passwordExpired:      outcomeProceeds,
-				passwordTimeMissing:  outcomeProceeds,
+				sessionGone:            outcomeRestart302,
+				sessionForeign:         outcomeRestart302,
+				sessionExpired:         outcomeRestart302,
+				userMissing:            outcomeInternalError500,
+				userDisabled:           outcomeDisabledRedirect302,
+				userDisabledWithheld:   outcomeDisabledWithheld,
+				generationMoved:        outcomeRestart302,
+				level1ProofExpired:     outcomeProceeds,
+				level1ProofTimeMissing: outcomeProceeds,
 			},
 			proceedStatus: http.StatusOK,
 			handler: func(f *twelveStepFixture) http.HandlerFunc {
@@ -975,33 +975,33 @@ func twelveSignInSteps() []twelveStepRow {
 
 		// 9. POST /auth/legal-acceptance (after session)
 		{
-			name:                            "9. POST /auth/legal-acceptance",
-			passwordState:                   ceremony.AuthStateRequiresLegalAcceptance,
-			sessionState:                    ceremony.AuthStateRequiresLegalAcceptance,
-			usesMaxAge:                      false,
-			checksSessionWhenPasswordBacked: true,
-			readsSessionAtStart:             true,
-			password: twelveStepProofOutcomes{
-				sessionGone:          outcomeRestart303,
-				sessionForeign:       outcomeRestart303,
-				sessionExpired:       outcomeRestart303,
-				userMissing:          outcomeInternalError500,
-				userDisabled:         outcomeDisabledRedirect303,
-				userDisabledWithheld: outcomeDisabledWithheld,
-				generationMoved:      outcomeRestart303,
-				passwordExpired:      outcomeProceeds,
-				passwordTimeMissing:  outcomeProceeds,
+			name:                               "9. POST /auth/legal-acceptance",
+			level1ProofState:                   ceremony.AuthStateRequiresLegalAcceptance,
+			sessionState:                       ceremony.AuthStateRequiresLegalAcceptance,
+			usesMaxAge:                         false,
+			checksSessionWhenLevel1ProofBacked: true,
+			readsSessionAtStart:                true,
+			level1Proof: twelveStepProofOutcomes{
+				sessionGone:            outcomeRestart303,
+				sessionForeign:         outcomeRestart303,
+				sessionExpired:         outcomeRestart303,
+				userMissing:            outcomeInternalError500,
+				userDisabled:           outcomeDisabledRedirect303,
+				userDisabledWithheld:   outcomeDisabledWithheld,
+				generationMoved:        outcomeRestart303,
+				level1ProofExpired:     outcomeProceeds,
+				level1ProofTimeMissing: outcomeProceeds,
 			},
 			session: twelveStepProofOutcomes{
-				sessionGone:          outcomeRestart303,
-				sessionForeign:       outcomeRestart303,
-				sessionExpired:       outcomeRestart303,
-				userMissing:          outcomeInternalError500,
-				userDisabled:         outcomeDisabledRedirect303,
-				userDisabledWithheld: outcomeDisabledWithheld,
-				generationMoved:      outcomeRestart303,
-				passwordExpired:      outcomeProceeds,
-				passwordTimeMissing:  outcomeProceeds,
+				sessionGone:            outcomeRestart303,
+				sessionForeign:         outcomeRestart303,
+				sessionExpired:         outcomeRestart303,
+				userMissing:            outcomeInternalError500,
+				userDisabled:           outcomeDisabledRedirect303,
+				userDisabledWithheld:   outcomeDisabledWithheld,
+				generationMoved:        outcomeRestart303,
+				level1ProofExpired:     outcomeProceeds,
+				level1ProofTimeMissing: outcomeProceeds,
 			},
 			proceedStatus:   http.StatusSeeOther,
 			proceedLocation: testBaseURL + "/auth/issue?ceremony=" + testCeremonyID,
@@ -1046,33 +1046,33 @@ func twelveSignInSteps() []twelveStepRow {
 
 		// 10. GET /auth/consent (after session)
 		{
-			name:                            "10. GET /auth/consent",
-			passwordState:                   ceremony.AuthStateRequiresConsent,
-			sessionState:                    ceremony.AuthStateRequiresConsent,
-			usesMaxAge:                      false,
-			checksSessionWhenPasswordBacked: true,
-			readsSessionAtStart:             true,
-			password: twelveStepProofOutcomes{
-				sessionGone:          outcomeRestart302,
-				sessionForeign:       outcomeRestart302,
-				sessionExpired:       outcomeRestart302,
-				userMissing:          outcomeInternalError500,
-				userDisabled:         outcomeDisabledRedirect302,
-				userDisabledWithheld: outcomeDisabledWithheld,
-				generationMoved:      outcomeRestart302,
-				passwordExpired:      outcomeProceeds,
-				passwordTimeMissing:  outcomeProceeds,
+			name:                               "10. GET /auth/consent",
+			level1ProofState:                   ceremony.AuthStateRequiresConsent,
+			sessionState:                       ceremony.AuthStateRequiresConsent,
+			usesMaxAge:                         false,
+			checksSessionWhenLevel1ProofBacked: true,
+			readsSessionAtStart:                true,
+			level1Proof: twelveStepProofOutcomes{
+				sessionGone:            outcomeRestart302,
+				sessionForeign:         outcomeRestart302,
+				sessionExpired:         outcomeRestart302,
+				userMissing:            outcomeInternalError500,
+				userDisabled:           outcomeDisabledRedirect302,
+				userDisabledWithheld:   outcomeDisabledWithheld,
+				generationMoved:        outcomeRestart302,
+				level1ProofExpired:     outcomeProceeds,
+				level1ProofTimeMissing: outcomeProceeds,
 			},
 			session: twelveStepProofOutcomes{
-				sessionGone:          outcomeRestart302,
-				sessionForeign:       outcomeRestart302,
-				sessionExpired:       outcomeRestart302,
-				userMissing:          outcomeInternalError500,
-				userDisabled:         outcomeDisabledRedirect302,
-				userDisabledWithheld: outcomeDisabledWithheld,
-				generationMoved:      outcomeRestart302,
-				passwordExpired:      outcomeProceeds,
-				passwordTimeMissing:  outcomeProceeds,
+				sessionGone:            outcomeRestart302,
+				sessionForeign:         outcomeRestart302,
+				sessionExpired:         outcomeRestart302,
+				userMissing:            outcomeInternalError500,
+				userDisabled:           outcomeDisabledRedirect302,
+				userDisabledWithheld:   outcomeDisabledWithheld,
+				generationMoved:        outcomeRestart302,
+				level1ProofExpired:     outcomeProceeds,
+				level1ProofTimeMissing: outcomeProceeds,
 			},
 			proceedStatus: http.StatusOK,
 			handler: func(f *twelveStepFixture) http.HandlerFunc {
@@ -1104,33 +1104,33 @@ func twelveSignInSteps() []twelveStepRow {
 
 		// 11. POST /auth/consent (after session)
 		{
-			name:                            "11. POST /auth/consent",
-			passwordState:                   ceremony.AuthStateRequiresConsent,
-			sessionState:                    ceremony.AuthStateRequiresConsent,
-			usesMaxAge:                      false,
-			checksSessionWhenPasswordBacked: true,
-			readsSessionAtStart:             true,
-			password: twelveStepProofOutcomes{
-				sessionGone:          outcomeRestart303,
-				sessionForeign:       outcomeRestart303,
-				sessionExpired:       outcomeRestart303,
-				userMissing:          outcomeInternalError500,
-				userDisabled:         outcomeDisabledRedirect303,
-				userDisabledWithheld: outcomeDisabledWithheld,
-				generationMoved:      outcomeRestart303,
-				passwordExpired:      outcomeProceeds,
-				passwordTimeMissing:  outcomeProceeds,
+			name:                               "11. POST /auth/consent",
+			level1ProofState:                   ceremony.AuthStateRequiresConsent,
+			sessionState:                       ceremony.AuthStateRequiresConsent,
+			usesMaxAge:                         false,
+			checksSessionWhenLevel1ProofBacked: true,
+			readsSessionAtStart:                true,
+			level1Proof: twelveStepProofOutcomes{
+				sessionGone:            outcomeRestart303,
+				sessionForeign:         outcomeRestart303,
+				sessionExpired:         outcomeRestart303,
+				userMissing:            outcomeInternalError500,
+				userDisabled:           outcomeDisabledRedirect303,
+				userDisabledWithheld:   outcomeDisabledWithheld,
+				generationMoved:        outcomeRestart303,
+				level1ProofExpired:     outcomeProceeds,
+				level1ProofTimeMissing: outcomeProceeds,
 			},
 			session: twelveStepProofOutcomes{
-				sessionGone:          outcomeRestart303,
-				sessionForeign:       outcomeRestart303,
-				sessionExpired:       outcomeRestart303,
-				userMissing:          outcomeInternalError500,
-				userDisabled:         outcomeDisabledRedirect303,
-				userDisabledWithheld: outcomeDisabledWithheld,
-				generationMoved:      outcomeRestart303,
-				passwordExpired:      outcomeProceeds,
-				passwordTimeMissing:  outcomeProceeds,
+				sessionGone:            outcomeRestart303,
+				sessionForeign:         outcomeRestart303,
+				sessionExpired:         outcomeRestart303,
+				userMissing:            outcomeInternalError500,
+				userDisabled:           outcomeDisabledRedirect303,
+				userDisabledWithheld:   outcomeDisabledWithheld,
+				generationMoved:        outcomeRestart303,
+				level1ProofExpired:     outcomeProceeds,
+				level1ProofTimeMissing: outcomeProceeds,
 			},
 			proceedStatus:   http.StatusSeeOther,
 			proceedLocation: testBaseURL + "/auth/issue?ceremony=" + testCeremonyID,
@@ -1176,35 +1176,35 @@ func twelveSignInSteps() []twelveStepRow {
 
 		// 12. GET /auth/issue (End 2 — issues the authorization code)
 		{
-			name:                            "12. GET /auth/issue",
-			passwordState:                   ceremony.AuthStateReadyToIssueCode,
-			sessionState:                    ceremony.AuthStateReadyToIssueCode,
-			usesMaxAge:                      false,
-			auditsExpiredSession:            true,
-			checksSessionWhenPasswordBacked: true,
-			readsSessionAtStart:             true,
-			readsClientBeforeProof:          true,
-			password: twelveStepProofOutcomes{
-				sessionGone:          outcomeRestart302,
-				sessionForeign:       outcomeRestart302,
-				sessionExpired:       outcomeRestart302,
-				userMissing:          outcomeInternalError500,
-				userDisabled:         outcomeDisabledRedirect302,
-				userDisabledWithheld: outcomeDisabledWithheld,
-				generationMoved:      outcomeRestart302,
-				passwordExpired:      outcomeProceeds,
-				passwordTimeMissing:  outcomeProceeds,
+			name:                               "12. GET /auth/issue",
+			level1ProofState:                   ceremony.AuthStateReadyToIssueCode,
+			sessionState:                       ceremony.AuthStateReadyToIssueCode,
+			usesMaxAge:                         false,
+			auditsExpiredSession:               true,
+			checksSessionWhenLevel1ProofBacked: true,
+			readsSessionAtStart:                true,
+			readsClientBeforeProof:             true,
+			level1Proof: twelveStepProofOutcomes{
+				sessionGone:            outcomeRestart302,
+				sessionForeign:         outcomeRestart302,
+				sessionExpired:         outcomeRestart302,
+				userMissing:            outcomeInternalError500,
+				userDisabled:           outcomeDisabledRedirect302,
+				userDisabledWithheld:   outcomeDisabledWithheld,
+				generationMoved:        outcomeRestart302,
+				level1ProofExpired:     outcomeProceeds,
+				level1ProofTimeMissing: outcomeProceeds,
 			},
 			session: twelveStepProofOutcomes{
-				sessionGone:          outcomeRestart302,
-				sessionForeign:       outcomeRestart302,
-				sessionExpired:       outcomeRestart302,
-				userMissing:          outcomeInternalError500,
-				userDisabled:         outcomeDisabledRedirect302,
-				userDisabledWithheld: outcomeDisabledWithheld,
-				generationMoved:      outcomeRestart302,
-				passwordExpired:      outcomeProceeds,
-				passwordTimeMissing:  outcomeProceeds,
+				sessionGone:            outcomeRestart302,
+				sessionForeign:         outcomeRestart302,
+				sessionExpired:         outcomeRestart302,
+				userMissing:            outcomeInternalError500,
+				userDisabled:           outcomeDisabledRedirect302,
+				userDisabledWithheld:   outcomeDisabledWithheld,
+				generationMoved:        outcomeRestart302,
+				level1ProofExpired:     outcomeProceeds,
+				level1ProofTimeMissing: outcomeProceeds,
 			},
 			proceedStatus:   http.StatusFound,
 			proceedLocation: otpProofRedirect + "?code=issued-code-123&state=" + otpProofState + "&iss=" + url.QueryEscape(testBaseURL),
@@ -1240,19 +1240,19 @@ func twelveSignInSteps() []twelveStepRow {
 }
 
 // TestTwelveSteps_ProofTable walks all fourteen registered steps after level 1 (the twelve between
-// and the two ends, /auth/completed and /auth/issue) across both level-1 proof kinds (password and
-// session) and every proof-ending condition, holding each step to the literal answer in the table
-// of #945 decision 4 (extended in #1167).
+// and the two ends, /auth/completed and /auth/issue) across both level-1 proof sources (fresh
+// level-1 proof and session) and every proof-ending condition, holding each step to the literal
+// answer in the table of #945 decision 4 (extended in #1167, generalized in #1109 decision 5).
 func TestTwelveSteps_ProofTable(t *testing.T) {
 	steps := twelveSignInSteps()
 	require.Len(t, steps, 14, "all fourteen registered steps after level 1 must be in the table")
 
 	proofs := []struct {
-		name       string
-		isPassword bool
+		name     string
+		isLevel1 bool
 	}{
-		{name: "password", isPassword: true},
-		{name: "session", isPassword: false},
+		{name: "level1_proof", isLevel1: true},
+		{name: "session", isLevel1: false},
 	}
 
 	for _, step := range steps {
@@ -1260,14 +1260,14 @@ func TestTwelveSteps_ProofTable(t *testing.T) {
 			for _, proof := range proofs {
 				t.Run(proof.name, func(t *testing.T) {
 					outcomes := step.session
-					if proof.isPassword {
-						outcomes = step.password
+					if proof.isLevel1 {
+						outcomes = step.level1Proof
 					}
 
 					for _, c := range allTwelveStepConditions {
 						t.Run(c.name, func(t *testing.T) {
 							want := outcomes.forCondition(c.cond)
-							runTwelveStepCase(t, step, proof.isPassword, c.cond, want)
+							runTwelveStepCase(t, step, proof.isLevel1, c.cond, want)
 						})
 					}
 				})
@@ -1276,10 +1276,10 @@ func TestTwelveSteps_ProofTable(t *testing.T) {
 	}
 }
 
-func runTwelveStepCase(t *testing.T, step twelveStepRow, proofIsPassword bool, cond twelveStepCondition, want twelveStepOutcome) {
+func runTwelveStepCase(t *testing.T, step twelveStepRow, proofIsLevel1 bool, cond twelveStepCondition, want twelveStepOutcome) {
 	t.Helper()
 
-	f, user, sess := newTwelveStepFixture(t, step, proofIsPassword, cond, want)
+	f, user, sess := newTwelveStepFixture(t, step, proofIsLevel1, cond, want)
 
 	sessionID := twelveStepSessionID
 	if cond == condSessionGone {
@@ -1293,7 +1293,7 @@ func runTwelveStepCase(t *testing.T, step twelveStepRow, proofIsPassword bool, c
 		expectedMaxAge = &maxAge
 	}
 
-	readsSession := step.readsSessionAtStart || !proofIsPassword
+	readsSession := step.readsSessionAtStart || !proofIsLevel1
 	if readsSession {
 		switch {
 		case step.name == "7. GET /auth/completed":
@@ -1346,7 +1346,7 @@ func runTwelveStepCase(t *testing.T, step twelveStepRow, proofIsPassword bool, c
 
 	// Arm user read when execution reaches the user check (i.e. did not already stop on session).
 	sessionStopsStep := (cond == condSessionGone || cond == condSessionForeign || cond == condSessionExpired) &&
-		(!proofIsPassword || step.checksSessionWhenPasswordBacked)
+		(!proofIsLevel1 || step.checksSessionWhenLevel1ProofBacked)
 	if !sessionStopsStep {
 		f.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil).Once()
 	}
@@ -1386,7 +1386,7 @@ func runTwelveStepCase(t *testing.T, step twelveStepRow, proofIsPassword bool, c
 		f.pageRenderer.On("InternalServerError", mock.Anything, mock.Anything, mock.Anything).Return().Once()
 
 	case outcomeProceeds:
-		step.armProceed(t, f, proofIsPassword, cond, user, sess)
+		step.armProceed(t, f, proofIsLevel1, cond, user, sess)
 	}
 
 	req := step.request(f, sessionID)

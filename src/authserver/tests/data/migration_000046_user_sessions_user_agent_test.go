@@ -119,7 +119,7 @@ func assertUserAgentRoundTrip000046(t *testing.T, h *isolatedDB, userID int64, n
 			AuthMethods:       "pwd",
 			ACRLevel:          "urn:goiabada:level1",
 			AuthTime:          now,
-			PasswordAuthTime:  now,
+			Level1AuthTime:    now,
 			IPAddress:         "127.0.0.1",
 			DeviceName:        "device",
 			DeviceType:        "Desktop",

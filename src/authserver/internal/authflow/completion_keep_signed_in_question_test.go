@@ -199,7 +199,7 @@ func TestCompletion_PausesForKeepSignedInQuestionBeforeBindingOrLegalOrConsent(t
 			ac.AuthMethods = "pwd"
 			ac.Level1AuthCompleted = true
 			ac.AuthenticatedAt = &pwdAt
-			ac.PasswordVerifiedAt = &pwdAt
+			ac.Level1VerifiedAt = &pwdAt
 			ac.AuthStateGeneration = 3
 			ac.OTPConfigGeneration = &otpGen
 			ac.KeepSignedIn = nil
@@ -355,7 +355,7 @@ func TestCompletion_SkipsKeepSignedInQuestionWhenAnyConditionFails(t *testing.T)
 			ac.KeepSignedIn = tc.existingAnswer
 			if tc.level1 {
 				ac.AuthenticatedAt = &pwdAt
-				ac.PasswordVerifiedAt = &pwdAt
+				ac.Level1VerifiedAt = &pwdAt
 			} else {
 				ac.AuthenticatedAt = &pwdAt
 			}
@@ -425,7 +425,7 @@ func TestCompletion_PermissionLookupFailureAheadOfKeepSignedInQuestionReturnsErr
 	ac.AuthMethods = "pwd"
 	ac.Level1AuthCompleted = true
 	ac.AuthenticatedAt = &pwdAt
-	ac.PasswordVerifiedAt = &pwdAt
+	ac.Level1VerifiedAt = &pwdAt
 	ac.AuthStateGeneration = 3
 	ac.KeepSignedIn = nil
 
@@ -518,7 +518,7 @@ func TestCompletion_RefusalsAndRestartsRunAheadOfKeepSignedInQuestion(t *testing
 			ac.AuthMethods = "pwd"
 			ac.Level1AuthCompleted = true
 			ac.AuthenticatedAt = &tc.pwdAt
-			ac.PasswordVerifiedAt = &tc.pwdAt
+			ac.Level1VerifiedAt = &tc.pwdAt
 			ac.AuthStateGeneration = 3
 			ac.KeepSignedIn = nil
 

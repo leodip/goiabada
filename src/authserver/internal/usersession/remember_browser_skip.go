@@ -75,7 +75,7 @@ func confirmRememberedBrowserSkipTx(tx *sql.Tx, locks rememberedbrowser.Acquired
 		return rememberedbrowser.NewSkipResult{}, nil
 	}
 
-	if skip.AuthContext.PasswordVerifiedAt == nil || skip.AuthContext.PasswordVerifiedAt.IsZero() {
+	if skip.AuthContext.Level1VerifiedAt == nil || skip.AuthContext.Level1VerifiedAt.IsZero() {
 		return rememberedbrowser.NewSkipResult{}, nil
 	}
 
@@ -94,10 +94,10 @@ func confirmRememberedBrowserSkipTx(tx *sql.Tx, locks rememberedbrowser.Acquired
 		Proof: rememberedbrowser.SkipProof{
 			Purpose:             rememberedbrowser.SkipPurposeOptionalTOTPSignIn,
 			Ceremony:            rememberedbrowser.CeremonyActive,
-			PasswordVerifiedAt:  *skip.AuthContext.PasswordVerifiedAt,
+			PasswordVerifiedAt:  *skip.AuthContext.Level1VerifiedAt,
 			OTPSetupRequired:    false,
-			AuthStateGeneration: skip.AuthContext.PasswordAuthStateGeneration,
-			OTPConfigGeneration: skip.AuthContext.PasswordOTPConfigGeneration,
+			AuthStateGeneration: skip.AuthContext.Level1AuthStateGeneration,
+			OTPConfigGeneration: skip.AuthContext.Level1Level2Generation,
 		},
 		Reference:       skip.Reference,
 		PresentedSecret: skip.PresentedSecret,
@@ -147,8 +147,8 @@ func (u *Manager) BindUserSessionWithSkip(ctx context.Context, sessionIdentifier
 	if !replace {
 		return nil, rememberedbrowser.NewSkipResult{}, errs.WithStack(ErrRememberedBrowserSkipDeclined)
 	}
-	if authentication.PasswordAuthTime == nil || authentication.PasswordAuthTime.IsZero() {
-		return nil, rememberedbrowser.NewSkipResult{}, errs.New("no password instant captured; refusing to replace a session's authentication with a password_auth_time that would be invented")
+	if authentication.Level1AuthTime == nil || authentication.Level1AuthTime.IsZero() {
+		return nil, rememberedbrowser.NewSkipResult{}, errs.New("no level 1 proof instant captured; refusing to replace a session's authentication with a password_auth_time that would be invented")
 	}
 	sess, _, skipRes, err := u.bindUserSession(ctx, sessionIdentifier, clientID, authentication, replace,
 		otpConfigGeneration, ipAddress, nil, skip)

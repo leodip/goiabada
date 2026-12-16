@@ -38,7 +38,7 @@ func TestBindUserSession_AnOlderStepUpDoesNotRaiseTheSessionOverANewerSignIn(t *
 
 	// The row the transaction locked already describes the newer sign-in.
 	session := bumpedSession()
-	session.ACRLevel, session.AuthMethods, session.AuthTime, session.PasswordAuthTime =
+	session.ACRLevel, session.AuthMethods, session.AuthTime, session.Level1AuthTime =
 		record.ACRLevel1, "pwd", newer, newer
 
 	datamocks.ExpectRunInTransaction(database, txSentinel)
@@ -77,7 +77,7 @@ func TestBindUserSession_AnOlderReplaceDoesNotWriteOverANewerSignIn(t *testing.T
 	older := newer.Add(-2 * time.Minute)
 
 	session := bumpedSession()
-	session.ACRLevel, session.AuthMethods, session.AuthTime, session.PasswordAuthTime =
+	session.ACRLevel, session.AuthMethods, session.AuthTime, session.Level1AuthTime =
 		record.ACRLevel2Mandatory, "pwd otp", newer, newer
 	session.KeepSignedIn = true
 
@@ -90,7 +90,7 @@ func TestBindUserSession_AnOlderReplaceDoesNotWriteOverANewerSignIn(t *testing.T
 	captured := int64(4)
 	result, err := manager.BindUserSession(context.Background(), bumpSessionIdentifier, 456, Authentication{
 		UserID: 123, AuthMethods: "pwd", ACRLevel: record.ACRLevel1,
-		AuthTime: &olderInstant, PasswordAuthTime: &olderInstant, KeepSignedIn: false,
+		AuthTime: &olderInstant, Level1AuthTime: &olderInstant, KeepSignedIn: false,
 	}, true, &captured, "")
 
 	require.ErrorIs(t, err, ErrStaleAuthentication)
@@ -130,7 +130,7 @@ func TestBindUserSession_ANewerSignInStillBindsAndAnEqualInstantIsCurrent(t *tes
 			manager := &Manager{database: database}
 
 			session := bumpedSession()
-			session.ACRLevel, session.AuthMethods, session.AuthTime, session.PasswordAuthTime =
+			session.ACRLevel, session.AuthMethods, session.AuthTime, session.Level1AuthTime =
 				record.ACRLevel1, "pwd", older, older
 
 			datamocks.ExpectRunInTransaction(database, txSentinel)
@@ -149,7 +149,7 @@ func TestBindUserSession_ANewerSignInStillBindsAndAnEqualInstantIsCurrent(t *tes
 				AuthTime: &instant,
 			}
 			if tc.replace {
-				auth.PasswordAuthTime = &instant
+				auth.Level1AuthTime = &instant
 			}
 
 			result, err := manager.BindUserSession(context.Background(), bumpSessionIdentifier, 456, auth, tc.replace, nil, "")
@@ -242,7 +242,7 @@ func TestBindUserSession_AnSSOBindWhoseSessionMovedIsRefused(t *testing.T) {
 			manager := &Manager{database: database}
 
 			session := bumpedSession()
-			session.ACRLevel, session.AuthMethods, session.AuthTime, session.PasswordAuthTime =
+			session.ACRLevel, session.AuthMethods, session.AuthTime, session.Level1AuthTime =
 				record.ACRLevel1, "pwd", tc.sessionAuthTime, tc.sessionAuthTime
 
 			datamocks.ExpectRunInTransaction(database, txSentinel)
@@ -328,12 +328,12 @@ func TestStaleAuthentication_TheCeremonysOwnInstantAtTheColumnsPrecision(t *test
 		t.Run(tc.name, func(t *testing.T) {
 			session := bumpedSession()
 			session.AuthTime = tc.row
-			session.PasswordAuthTime = tc.rowPassword
+			session.Level1AuthTime = tc.rowPassword
 
 			stale := staleAuthentication(session, Authentication{
-				AuthTime:         tc.own,
-				PasswordAuthTime: tc.ownPassword,
-				AdoptedAuthTime:  tc.adopted,
+				AuthTime:        tc.own,
+				Level1AuthTime:  tc.ownPassword,
+				AdoptedAuthTime: tc.adopted,
 			})
 
 			assert.Equal(t, tc.wantStale, stale)
@@ -411,7 +411,7 @@ func TestBindUserSession_StaleBindDoesNotClearMarkedSessionAssociation(t *testin
 			replace: true,
 			auth: Authentication{
 				UserID: 123, AuthMethods: "pwd", ACRLevel: record.ACRLevel1,
-				AuthTime: &older, PasswordAuthTime: &older,
+				AuthTime: &older, Level1AuthTime: &older,
 			},
 		},
 	} {
@@ -425,7 +425,7 @@ func TestBindUserSession_StaleBindDoesNotClearMarkedSessionAssociation(t *testin
 			session.ACRLevel = record.ACRLevel2Optional
 			session.AuthMethods = "pwd remembered_browser"
 			session.AuthTime = newer
-			session.PasswordAuthTime = newer
+			session.Level1AuthTime = newer
 			session.RememberedBrowserManagementID = sql.NullString{String: mgmtID, Valid: true}
 
 			datamocks.ExpectRunInTransaction(database, txSentinel)

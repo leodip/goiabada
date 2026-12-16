@@ -140,7 +140,7 @@ func reuseArmCompletion(t *testing.T, mode record.KeepSignedIn, passwordEntered 
 	if passwordEntered {
 		pwdAuthTime := time.Now().UTC().Add(-time.Minute)
 		authContext.AuthenticatedAt = &pwdAuthTime
-		authContext.PasswordVerifiedAt = &pwdAuthTime
+		authContext.Level1VerifiedAt = &pwdAuthTime
 		authContext.Level1AuthCompleted = true
 	}
 	ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
@@ -267,7 +267,7 @@ func TestHandleAuthCompletedGet_TheCreateArmRecordsTheAnswerAsItBinds(t *testing
 			authContext.Scope = "openid"
 			authContext.AuthMethods = "pwd"
 			authContext.AuthenticatedAt = &pwdAuthTime
-			authContext.PasswordVerifiedAt = &pwdAuthTime
+			authContext.Level1VerifiedAt = &pwdAuthTime
 			authContext.Level1AuthCompleted = true
 			authContext.KeepSignedIn = tc.answer
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)

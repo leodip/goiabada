@@ -27,7 +27,7 @@ func keepSignedInQuestionCeremony(pwdAt time.Time) *ceremony.AuthContext {
 	ac.Level1AuthCompleted = true
 	ac.AuthStateGeneration = 4
 	ac.AuthenticatedAt = &pwdAt
-	ac.PasswordVerifiedAt = &pwdAt
+	ac.Level1VerifiedAt = &pwdAt
 	return ac
 }
 
@@ -95,7 +95,7 @@ func TestKeepSignedInSubmission_AcceptsSingleYesOrNoAndReturnsToCompletion(t *te
 			assert.Equal(t, ceremony.AuthStateAuthenticationCompleted, browser.saved.AuthState)
 			require.NotNil(t, browser.saved.KeepSignedIn)
 			assert.Equal(t, tc.want, *browser.saved.KeepSignedIn)
-			assert.True(t, pwdAt.Equal(*browser.saved.PasswordVerifiedAt), "the question never extends PasswordVerifiedAt")
+			assert.True(t, pwdAt.Equal(*browser.saved.Level1VerifiedAt), "the question never extends PasswordVerifiedAt")
 		})
 	}
 }

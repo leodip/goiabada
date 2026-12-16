@@ -63,7 +63,7 @@ func markedOptionalCodeFixture(now time.Time) (
 		Started:                       pwdAt,
 		LastAccessed:                  now.Add(-2 * time.Minute),
 		AuthTime:                      pwdAt,
-		PasswordAuthTime:              pwdAt,
+		Level1AuthTime:                pwdAt,
 		ACRLevel:                      record.ACRLevel2Optional,
 		AuthMethods:                   oidc.AuthMethodPassword.String() + " " + oidc.AMRRememberedBrowser,
 		AuthStateGeneration:           user.AuthStateGeneration,

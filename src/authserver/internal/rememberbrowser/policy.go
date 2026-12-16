@@ -620,7 +620,7 @@ func Evaluate(in EvaluationInput) Decision {
 		default:
 			return deny(ReasonTOTPNotVerified)
 		}
-		if in.SecondFactorVerifiedAt.IsZero() || in.SecondFactorVerifiedAt.UTC().Before(in.AuthContext.PasswordVerifiedAt.UTC()) {
+		if in.SecondFactorVerifiedAt.IsZero() || in.SecondFactorVerifiedAt.UTC().Before(in.AuthContext.Level1VerifiedAt.UTC()) {
 			return deny(ReasonTOTPNotAfterPassword)
 		}
 		if !in.OptIn {
@@ -630,7 +630,7 @@ func Evaluate(in EvaluationInput) Decision {
 
 	case PurposeNewSkip:
 		if !in.AuthContext.InState(
-			ceremony.AuthStateLevel1PasswordCompleted,
+			ceremony.AuthStateLevel1Completed,
 			ceremony.AuthStateRequiresLevel2,
 			ceremony.AuthStateAuthenticationCompleted,
 		) {
@@ -725,7 +725,7 @@ func Evaluate(in EvaluationInput) Decision {
 		if in.Session.UserID == 0 || in.Session.UserID != in.User.ID || !in.AuthContext.OwnsSession(in.Session) {
 			return deny(ReasonSessionForeignOwner)
 		}
-		if in.Session.AuthTime.IsZero() || in.Session.PasswordAuthTime.IsZero() {
+		if in.Session.AuthTime.IsZero() || in.Session.Level1AuthTime.IsZero() {
 			return deny(ReasonSessionInvalid)
 		}
 		idleTimeout, maxLifetime := in.Settings.UserSessionLifetimes(in.Session)
@@ -734,8 +734,8 @@ func Evaluate(in EvaluationInput) Decision {
 		}
 		if in.Session.AuthStateGeneration != in.User.AuthStateGeneration ||
 			in.AuthContext.AuthStateGeneration != in.User.AuthStateGeneration ||
-			in.AuthContext.PasswordAuthStateGeneration == nil ||
-			*in.AuthContext.PasswordAuthStateGeneration != in.User.AuthStateGeneration ||
+			in.AuthContext.Level1AuthStateGeneration == nil ||
+			*in.AuthContext.Level1AuthStateGeneration != in.User.AuthStateGeneration ||
 			bound.AuthStateGeneration == nil ||
 			*bound.AuthStateGeneration != in.User.AuthStateGeneration {
 			return deny(ReasonAuthStateGenerationMismatch)
@@ -743,8 +743,8 @@ func Evaluate(in EvaluationInput) Decision {
 		if in.Session.OTPConfigGeneration != in.User.OTPConfigGeneration ||
 			in.AuthContext.OTPConfigGeneration == nil ||
 			*in.AuthContext.OTPConfigGeneration != in.User.OTPConfigGeneration ||
-			in.AuthContext.PasswordOTPConfigGeneration == nil ||
-			*in.AuthContext.PasswordOTPConfigGeneration != in.User.OTPConfigGeneration ||
+			in.AuthContext.Level1Level2Generation == nil ||
+			*in.AuthContext.Level1Level2Generation != in.User.OTPConfigGeneration ||
 			bound.OTPConfigGeneration == nil ||
 			*bound.OTPConfigGeneration != in.User.OTPConfigGeneration {
 			return deny(ReasonOTPConfigGenerationMismatch)
@@ -764,7 +764,7 @@ func Evaluate(in EvaluationInput) Decision {
 			bound.SessionIdentifier != in.Session.SessionIdentifier ||
 			!in.Session.RememberedBrowserManagementID.Valid ||
 			in.Session.RememberedBrowserManagementID.String != bound.ManagementID ||
-			!sameAuthInstant(in.Session.PasswordAuthTime, bound.PasswordVerifiedAt) ||
+			!sameAuthInstant(in.Session.Level1AuthTime, bound.PasswordVerifiedAt) ||
 			!sameAuthInstant(in.Session.AuthTime, bound.AuthenticatedAt) {
 			return deny(ReasonBoundSkipMismatch)
 		}
@@ -787,18 +787,18 @@ func checkAttemptPasswordProof(in EvaluationInput) Reason {
 	if !in.AuthContext.Level1AuthCompleted {
 		return ReasonPasswordNotVerifiedInAttempt
 	}
-	if in.AuthContext.PasswordAuthStateGeneration == nil ||
-		*in.AuthContext.PasswordAuthStateGeneration != in.User.AuthStateGeneration ||
+	if in.AuthContext.Level1AuthStateGeneration == nil ||
+		*in.AuthContext.Level1AuthStateGeneration != in.User.AuthStateGeneration ||
 		in.AuthContext.AuthStateGeneration != in.User.AuthStateGeneration {
 		return ReasonAuthStateGenerationMismatch
 	}
-	if in.AuthContext.PasswordOTPConfigGeneration == nil ||
-		*in.AuthContext.PasswordOTPConfigGeneration != in.User.OTPConfigGeneration ||
+	if in.AuthContext.Level1Level2Generation == nil ||
+		*in.AuthContext.Level1Level2Generation != in.User.OTPConfigGeneration ||
 		in.AuthContext.OTPConfigGeneration == nil ||
 		*in.AuthContext.OTPConfigGeneration != in.User.OTPConfigGeneration {
 		return ReasonOTPConfigGenerationMismatch
 	}
-	if in.AuthContext.PasswordProofExpired(in.Now) {
+	if in.AuthContext.Level1ProofExpired(in.Now) {
 		return ReasonPasswordProofExpired
 	}
 	return ReasonAllowed

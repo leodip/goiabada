@@ -196,18 +196,19 @@ const (
 	// beforeBindingAuthenticatorRemoved restarts the ceremony at level 1 (restart route 1): it names
 	// a one-time code from an authenticator the user no longer has.
 	beforeBindingAuthenticatorRemoved
-	// beforeBindingPasswordExpired restarts the ceremony at level 1 (restart route 1): it entered
-	// the password itself and that password is missing a timestamp or more than 30 minutes old
-	// (#945 decisions 5 and 6).
-	beforeBindingPasswordExpired
+	// beforeBindingLevel1ProofExpired restarts the ceremony at level 1 (restart route 1): it
+	// verified level 1 itself and that first-level proof is missing, zero, or more than 30 minutes
+	// old (#945 decisions 5 and 6, #1109 decision 5).
+	beforeBindingLevel1ProofExpired
 )
 
 // decideBeforeBinding decides on the ceremony's user before either arm binds a session, so a refused
 // or restarted ceremony leaves no session row behind that /auth/issue would refuse to use (#522
 // decision 6). ceremonyGeneration is the authentication generation the ceremony holds, captured at
-// its password step or inherited from the session it reused. hintSubject is the id_token_hint's
-// sub, empty when the request carried none. passwordExpired reports whether a password-backed
-// ceremony has passed the 30-minute cap (#945 decisions 5 and 6). In order of precedence:
+// its level-1 step or inherited from the session it reused. hintSubject is the id_token_hint's
+// sub, empty when the request carried none. level1ProofExpired reports whether a fresh level-1
+// ceremony has passed the 30-minute cap (#945 decisions 5 and 6, #1109 decision 5). In order of
+// precedence:
 //
 //   - a missing user is refused;
 //   - a user who is not the hint's is refused, the answer /auth/issue gives the same ceremony one
@@ -215,7 +216,7 @@ const (
 //     client is owed login_required for the user its hint named, not access_denied about an
 //     account the hint never named;
 //   - a disabled user is refused, as /auth/issue refuses one. It is asked before the generation,
-//     which a disable moves on too: the client is owed access_denied, not a password form the
+//     which a disable moves on too: the client is owed access_denied, not a sign-in form the
 //     disabled account cannot get past;
 //   - a generation other than the ceremony's restarts at level 1, the restart /auth/issue would make
 //     one step later, compared as the token endpoint compares it at redemption. The user's current
@@ -227,10 +228,11 @@ const (
 //     would merge otp back into the lowered session. An authenticator set up since makes no
 //     difference: the code came from the one removed. The write asks again under the user's row
 //     lock, for a removal landing after this (#542 decision 1);
-//   - a ceremony that entered the password itself restarts at level 1 once that password is missing a
-//     timestamp or more than 30 minutes old (ceremony.PasswordProofExpired, #945 decisions 5 and 6).
+//   - a ceremony that verified level 1 itself restarts at level 1 once its first-level proof is
+//     missing, zero, or more than 30 minutes old (ceremony.Level1ProofExpired, #945 decisions 5
+//     and 6, #1109 decision 5).
 func decideBeforeBinding(user *record.User, ceremonyGeneration int64, otpClaim otpcredential.OTPClaim,
-	hintSubject string, passwordExpired bool) beforeBindingAnswer {
+	hintSubject string, level1ProofExpired bool) beforeBindingAnswer {
 	if user == nil {
 		return beforeBindingUserMissing
 	}
@@ -246,8 +248,8 @@ func decideBeforeBinding(user *record.User, ceremonyGeneration int64, otpClaim o
 	if !otpClaim.StandsFor(user) {
 		return beforeBindingAuthenticatorRemoved
 	}
-	if passwordExpired {
-		return beforeBindingPasswordExpired
+	if level1ProofExpired {
+		return beforeBindingLevel1ProofExpired
 	}
 	return beforeBindingBind
 }

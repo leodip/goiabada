@@ -95,7 +95,7 @@ func (p CreationProof) validForUser(user *record.User, now time.Time) bool {
 	if p.PasswordVerifiedAt.IsZero() || p.OTPVerifiedAt.IsZero() {
 		return false
 	}
-	if now.UTC().After(p.PasswordVerifiedAt.UTC().Add(ceremony.PasswordProofMaxAge)) {
+	if now.UTC().After(p.PasswordVerifiedAt.UTC().Add(ceremony.Level1ProofMaxAge)) {
 		return false
 	}
 	if p.OTPVerifiedAt.Before(p.PasswordVerifiedAt) {
@@ -365,7 +365,7 @@ func isValidLifetimeDays(days int) bool {
 //
 // Current deployment policy (enabled flag and 1–90 day lifetime cap) and client permission come
 // from locks.Settings and locks.Client; req.Policy and req.ClientAllowed can only further restrict
-// them, and password proof freshness is enforced against ceremony.PasswordProofMaxAge using
+// them, and password proof freshness is enforced against ceremony.Level1ProofMaxAge using
 // post-wait req.Now. Callers must invoke AcquireLocksTx (locking all involved users in ascending
 // ID order and rechecking any claimed OTP before locking settings/client), then
 // AcquireOptInEntriesTx (locking any recognized predecessor row and the signing-in user's rows),

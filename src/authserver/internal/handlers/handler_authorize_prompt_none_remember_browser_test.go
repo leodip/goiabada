@@ -108,7 +108,7 @@ func TestHandlePromptNone_RememberBrowser(t *testing.T) {
 			Started:                       pwdAt,
 			LastAccessed:                  now.Add(-time.Minute),
 			AuthTime:                      pwdAt,
-			PasswordAuthTime:              pwdAt,
+			Level1AuthTime:                pwdAt,
 			AuthStateGeneration:           1,
 			OTPConfigGeneration:           2,
 			RememberedBrowserManagementID: sql.NullString{String: mgmtID, Valid: true},
@@ -179,7 +179,7 @@ func TestHandlePromptNone_RememberBrowser(t *testing.T) {
 		assert.Equal(t, record.ACRLevel2Optional, saved.ACRLevel)
 		assert.Equal(t, "pwd "+oidc.AMRRememberedBrowser, saved.AuthMethods)
 		require.NotNil(t, saved.AuthenticatedAt)
-		assert.Equal(t, session.PasswordAuthTime, *saved.AuthenticatedAt)
+		assert.Equal(t, session.Level1AuthTime, *saved.AuthenticatedAt)
 		usm.AssertNotCalled(t, "BumpUserSession", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	})
 
@@ -373,7 +373,7 @@ func TestHandlePromptNone_RememberBrowser(t *testing.T) {
 		assert.Equal(t, record.ACRLevel1, saved.ACRLevel)
 		assert.Equal(t, "pwd "+oidc.AMRRememberedBrowser, saved.AuthMethods)
 		require.NotNil(t, saved.AuthenticatedAt)
-		assert.Equal(t, session.PasswordAuthTime, *saved.AuthenticatedAt)
+		assert.Equal(t, session.Level1AuthTime, *saved.AuthenticatedAt)
 		db.AssertNotCalled(t, "GetRememberedBrowserBySecretHash", mock.Anything, mock.Anything, mock.Anything)
 		usm.AssertNotCalled(t, "BindUserSessionWithReuse", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	})

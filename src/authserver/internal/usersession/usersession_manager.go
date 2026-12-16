@@ -119,9 +119,10 @@ type Authentication struct {
 	// AuthTime, when set, becomes the session's auth_time: the instant of the credential the sign-in
 	// last entered, a code's when it entered one after the password.
 	AuthTime *time.Time
-	// PasswordAuthTime, when set, becomes the session's password_auth_time: the instant the sign-in
-	// verified the password. A new session requires it, and so does a replacing bind (#542).
-	PasswordAuthTime *time.Time
+	// Level1AuthTime, when set, becomes the session's password_auth_time: the instant the sign-in
+	// verified its first-level proof. A new session requires it, and so does a replacing bind
+	// (#542, #1109).
+	Level1AuthTime *time.Time
 	// KeepSignedIn is whether the user chose Yes to stay signed in at this password entry (#1107
 	// decision 3, #1167). A password entered under Always or Never, or by an administrator, passes
 	// false. Written on a new session and on a replacing bind; a non-replacing bind (single sign-on,
@@ -148,12 +149,12 @@ type Authentication struct {
 // /auth/completed answers it with the "no longer active" page.
 var ErrStaleAuthentication = errors.New("a newer authentication has already reached this session")
 
-// ErrPasswordProofExpired is returned by a participating remembered-browser session bind when the
-// ceremony's trusted password timestamp has passed ceremony.PasswordProofMaxAge (30 minutes) at
-// the single post-wait clock sample (#945 decision 5, #1172 decision 3). The transaction rolls
-// back with no session, predecessor rotation, or remembered-browser writes so completion restarts
-// conditionally at level 1.
-var ErrPasswordProofExpired = errors.New("password proof has exceeded the 30-minute cap")
+// ErrLevel1ProofExpired is returned by a participating remembered-browser session bind when the
+// ceremony's trusted first-level proof timestamp has passed ceremony.Level1ProofMaxAge (30 minutes)
+// at the single post-wait clock sample (#945 decision 5, #1172 decision 3, #1109 decision 5). The
+// transaction rolls back with no session, predecessor rotation, or remembered-browser writes so
+// completion restarts conditionally at level 1.
+var ErrLevel1ProofExpired = errors.New("level 1 proof has exceeded the 30-minute cap")
 
 // Removal is a session StartNewUserSession deleted, and why. Reason is the reason the caller's
 // deleted_user_session event carries for it, one of audit's DeletedUserSessionReason values.
@@ -211,7 +212,7 @@ type Device struct {
 // hops between the credential and this call, so the clock read here would be no such instant
 // (#252 decision 8). Started and LastAccessed stay on now: they measure the session's own life.
 // Nil or zero is refused before anything is written, never replaced by now. So is a nil or zero
-// authentication.PasswordAuthTime, what a removal of the authenticator lowers auth_time to (#542).
+// authentication.Level1AuthTime, what a removal of the authenticator lowers auth_time to (#542).
 // authentication.OTPClaim is checked on the user under the user's row lock, first in the
 // transaction, so a session is never created claiming a code from an authenticator a removal took
 // away meanwhile (otpcredential.OTPClaim.Recheck).
@@ -257,8 +258,8 @@ func (u *Manager) startNewUserSession(ctx context.Context, clientID int64, authe
 	if authentication.AuthTime == nil || authentication.AuthTime.IsZero() {
 		return nil, nil, rememberedbrowser.OptInResult{}, rememberedbrowser.NewSkipResult{}, errs.New("no credential instant captured; refusing to mint a session whose auth_time would be invented")
 	}
-	if authentication.PasswordAuthTime == nil || authentication.PasswordAuthTime.IsZero() {
-		return nil, nil, rememberedbrowser.OptInResult{}, rememberedbrowser.NewSkipResult{}, errs.New("no password instant captured; refusing to mint a session whose password_auth_time would be invented")
+	if authentication.Level1AuthTime == nil || authentication.Level1AuthTime.IsZero() {
+		return nil, nil, rememberedbrowser.OptInResult{}, rememberedbrowser.NewSkipResult{}, errs.New("no level 1 proof instant captured; refusing to mint a session whose password_auth_time would be invented")
 	}
 	if device.Identifier == "" {
 		return nil, nil, rememberedbrowser.OptInResult{}, rememberedbrowser.NewSkipResult{}, errs.New("no device identifier given; refusing to record a device every such browser would share")
@@ -304,7 +305,7 @@ func (u *Manager) startNewUserSession(ctx context.Context, clientID int64, authe
 		AuthMethods:       authentication.AuthMethods,
 		ACRLevel:          authentication.ACRLevel,
 		AuthTime:          authentication.AuthTime.UTC(),
-		PasswordAuthTime:  authentication.PasswordAuthTime.UTC(),
+		Level1AuthTime:    authentication.Level1AuthTime.UTC(),
 		KeepSignedIn:      authentication.KeepSignedIn,
 		UserID:            userID,
 		DeviceName:        device.Name,
@@ -448,8 +449,8 @@ func (u *Manager) startNewUserSession(ctx context.Context, clientID int64, authe
 			// through binding independently of whether opt-in or skip confirmation succeeds
 			// (#945 decision 5, #1172 decision 3).
 			utcNow = u.currentTime()
-			if passwordProofExpired(authentication.PasswordAuthTime, utcNow) {
-				return errs.WithStack(ErrPasswordProofExpired)
+			if level1ProofExpired(authentication.Level1AuthTime, utcNow) {
+				return errs.WithStack(ErrLevel1ProofExpired)
 			}
 			userSession.Started = utcNow
 			userSession.LastAccessed = utcNow
@@ -474,8 +475,8 @@ func (u *Manager) startNewUserSession(ctx context.Context, clientID int64, authe
 			}
 			userSession.ACRLevel = record.ACRLevel2Optional
 			userSession.AuthMethods = oidc.AuthMethodPassword.String() + " " + oidc.AMRRememberedBrowser
-			userSession.AuthTime = authentication.PasswordAuthTime.UTC()
-			userSession.PasswordAuthTime = authentication.PasswordAuthTime.UTC()
+			userSession.AuthTime = authentication.Level1AuthTime.UTC()
+			userSession.Level1AuthTime = authentication.Level1AuthTime.UTC()
 			userSession.RememberedBrowserManagementID = attemptSkip.SessionManagementID()
 		}
 
@@ -714,7 +715,7 @@ func (u *Manager) BumpUserSession(ctx context.Context, sessionIdentifier string,
 //
 //   - replace writes the sign-in's level, methods, password instant and Keep me signed in answer
 //     over the session's, rather than raising them, for a ceremony that authenticated afresh
-//     (#537, #1107), requires authentication.PasswordAuthTime, and clears any obsolete
+//     (#537, #1107), requires authentication.Level1AuthTime, and clears any obsolete
 //     remembered_browser_management_id via rememberedbrowser.ClearSessionAssociationTx in the same
 //     transaction (#1172 decision 7);
 //   - a non-replacing step-up carrying a genuine second factor (otp or recovery_code) replaces any
@@ -739,8 +740,8 @@ func (u *Manager) BumpUserSession(ctx context.Context, sessionIdentifier string,
 // ErrStaleAuthentication (#538, #1107, #1172 decision 7).
 func (u *Manager) BindUserSession(ctx context.Context, sessionIdentifier string, clientID int64,
 	authentication Authentication, replace bool, otpConfigGeneration *int64, ipAddress string) (*record.UserSession, error) {
-	if replace && (authentication.PasswordAuthTime == nil || authentication.PasswordAuthTime.IsZero()) {
-		return nil, errs.New("no password instant captured; refusing to replace a session's authentication with a password_auth_time that would be invented")
+	if replace && (authentication.Level1AuthTime == nil || authentication.Level1AuthTime.IsZero()) {
+		return nil, errs.New("no level 1 proof instant captured; refusing to replace a session's authentication with a password_auth_time that would be invented")
 	}
 	sess, _, _, err := u.bindUserSession(ctx, sessionIdentifier, clientID, authentication, replace, otpConfigGeneration, ipAddress, nil, nil)
 	return sess, err
@@ -922,8 +923,8 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 		if optInActive || skipActive {
 			// Preserve the 30-minute password cap through binding independently of whether opt-in
 			// or skip confirmation succeeds (#945 decision 5, #1172 decision 3).
-			if passwordProofExpired(authentication.PasswordAuthTime, utcNow) {
-				return errs.WithStack(ErrPasswordProofExpired)
+			if level1ProofExpired(authentication.Level1AuthTime, utcNow) {
+				return errs.WithStack(ErrLevel1ProofExpired)
 			}
 			// Check the unmodified locked session against its pre-entry lifetimes and, on a
 			// replacing bind, against the proposed KeepSignedIn lifetimes before refreshing
@@ -975,17 +976,17 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 			// decisions 5 and 7).
 			userSession.ACRLevel = record.ACRLevel2Optional
 			userSession.AuthMethods = oidc.AuthMethodPassword.String() + " " + oidc.AMRRememberedBrowser
-			userSession.PasswordAuthTime = authentication.PasswordAuthTime.UTC()
-			userSession.AuthTime = authentication.PasswordAuthTime.UTC()
+			userSession.Level1AuthTime = authentication.Level1AuthTime.UTC()
+			userSession.AuthTime = authentication.Level1AuthTime.UTC()
 			userSession.KeepSignedIn = authentication.KeepSignedIn
 		case replace:
 			// A new authentication replaces the session's, as /auth/completed's decideCompletion
-			// explains: the level it was asked for, the methods it performed, when it entered the
-			// password and its Keep me signed in answer, never merged with what the session held
+			// explains: the level it was asked for, the methods it performed, when it verified
+			// level 1 and its Keep me signed in answer, never merged with what the session held
 			// before (#537, #542, #1107).
 			userSession.ACRLevel = acrLevel
 			userSession.AuthMethods = authMethods
-			userSession.PasswordAuthTime = authentication.PasswordAuthTime.UTC()
+			userSession.Level1AuthTime = authentication.Level1AuthTime.UTC()
 			userSession.KeepSignedIn = authentication.KeepSignedIn
 		default:
 			// Handle step-up authentication: when a genuine second factor (otp or recovery_code)
@@ -1118,13 +1119,14 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 	return bumped, committedOptIn, committedSkip, nil
 }
 
-// passwordProofExpired reports whether passwordAuthTime has passed ceremony.PasswordProofMaxAge
-// at now: exact equality stands, strictly older is expired (#945 decision 5, #1172 decision 3).
-func passwordProofExpired(passwordAuthTime *time.Time, now time.Time) bool {
-	if passwordAuthTime == nil || passwordAuthTime.IsZero() {
+// level1ProofExpired reports whether level1AuthTime has passed ceremony.Level1ProofMaxAge
+// at now: exact equality stands, strictly older is expired (#945 decision 5, #1172 decision 3,
+// #1109 decision 5).
+func level1ProofExpired(level1AuthTime *time.Time, now time.Time) bool {
+	if level1AuthTime == nil || level1AuthTime.IsZero() {
 		return true
 	}
-	return now.UTC().After(passwordAuthTime.UTC().Add(ceremony.PasswordProofMaxAge))
+	return now.UTC().After(level1AuthTime.UTC().Add(ceremony.Level1ProofMaxAge))
 }
 
 // sessionValidForBind reports whether the unmodified locked session is still within its pre-entry
@@ -1167,12 +1169,12 @@ func sessionValidForBind(userSession *record.UserSession, settings *record.Setti
 // ceremony, a reload of /auth/completed after a step that failed once the bind had committed, finds
 // its own authentication there and is current.
 //
-// The second is the password instant, PasswordAuthTime, when this sign-in verified a password
+// The second is the first-level instant, Level1AuthTime, when this sign-in verified level 1
 // (a replacing bind or same-user replacement). A second factor (OTP or recovery code) advances
-// AuthTime without moving PasswordAuthTime, so an older password entry whose second factor was
-// entered after a newer password entry must not overwrite or replace the newer password entry's
+// AuthTime without moving Level1AuthTime, so an older first-level proof whose second factor was
+// entered after a newer first-level proof must not overwrite or replace the newer proof's
 // session or its Keep me signed in answer (#1107 decision 7). A session whose password_auth_time
-// is zero has no newer password entry to lose to.
+// is zero has no newer first-level proof to lose to.
 //
 // The third is the instant the sign-in claims: AuthTime, the credential the ceremony last accepted.
 // A bind that carries none claims no authentication of its own, so by this comparison alone it is
@@ -1215,13 +1217,13 @@ func staleAuthentication(session *record.UserSession, authentication Authenticat
 		}
 	}
 
-	// The password instant, when this sign-in verified a password: a later second factor moves
-	// AuthTime forward without moving PasswordAuthTime, so comparing PasswordAuthTime keeps an
-	// older password entry from overwriting or replacing a newer password entry's session (#1107).
-	if authentication.PasswordAuthTime != nil && !authentication.PasswordAuthTime.IsZero() &&
-		!session.PasswordAuthTime.IsZero() {
-		claimedPassword := authentication.PasswordAuthTime.UTC()
-		if claimedPassword.Before(session.PasswordAuthTime) && !sameInstant(claimedPassword, session.PasswordAuthTime) {
+	// The first-level proof instant, when this sign-in verified level 1: a later second factor
+	// moves AuthTime forward without moving Level1AuthTime, so comparing Level1AuthTime keeps an
+	// older first-level proof from overwriting or replacing a newer proof's session (#1107).
+	if authentication.Level1AuthTime != nil && !authentication.Level1AuthTime.IsZero() &&
+		!session.Level1AuthTime.IsZero() {
+		claimedLevel1 := authentication.Level1AuthTime.UTC()
+		if claimedLevel1.Before(session.Level1AuthTime) && !sameInstant(claimedLevel1, session.Level1AuthTime) {
 			return true
 		}
 	}

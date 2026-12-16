@@ -221,7 +221,7 @@ func (o *Level2Selection) selectRememberedBrowserSkip(ctx context.Context, brows
 	if !preDecision.Allowed {
 		return nil
 	}
-	if authContext.PasswordVerifiedAt == nil || authContext.PasswordVerifiedAt.IsZero() {
+	if authContext.Level1VerifiedAt == nil || authContext.Level1VerifiedAt.IsZero() {
 		return nil
 	}
 
@@ -241,10 +241,10 @@ func (o *Level2Selection) selectRememberedBrowserSkip(ctx context.Context, brows
 		Proof: rememberedbrowser.SkipProof{
 			Purpose:             rememberedbrowser.SkipPurposeOptionalTOTPSignIn,
 			Ceremony:            rememberedbrowser.CeremonyActive,
-			PasswordVerifiedAt:  *authContext.PasswordVerifiedAt,
+			PasswordVerifiedAt:  *authContext.Level1VerifiedAt,
 			OTPSetupRequired:    false,
-			AuthStateGeneration: authContext.PasswordAuthStateGeneration,
-			OTPConfigGeneration: authContext.PasswordOTPConfigGeneration,
+			AuthStateGeneration: authContext.Level1AuthStateGeneration,
+			OTPConfigGeneration: authContext.Level1Level2Generation,
 		},
 		Now: now,
 	})

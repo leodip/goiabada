@@ -98,7 +98,7 @@ func assertCarriedOn(t *testing.T, signIns *signInsHeld) {
 	assert.Equal(t, aCeremonyID, signIns.rotatedID)
 	assert.Equal(t, newAccountID, signIns.rotatedTo)
 	require.NotNil(t, signIns.saved)
-	assert.Equal(t, ceremony.AuthStateLevel1PasswordCompleted, signIns.saved.AuthState)
+	assert.Equal(t, ceremony.AuthStateLevel1Completed, signIns.saved.AuthState)
 	assert.Equal(t, newAccountID, signIns.saved.UserID)
 	assert.True(t, signIns.saved.Level1AuthCompleted)
 	assert.Equal(t, "shop", signIns.saved.Request().ClientID)

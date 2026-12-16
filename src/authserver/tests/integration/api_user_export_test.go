@@ -721,7 +721,7 @@ func newExportedUserParts(t *testing.T, user *record.User) exportedUserParts {
 		AuthMethods:       "pwd",
 		ACRLevel:          "urn:goiabada:pwd",
 		AuthTime:          now.Add(-25 * time.Hour),
-		PasswordAuthTime:  now.Add(-25 * time.Hour),
+		Level1AuthTime:    now.Add(-25 * time.Hour),
 		IPAddress:         "192.0.2.99",
 		UserID:            user.ID,
 	}

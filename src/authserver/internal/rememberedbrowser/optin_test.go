@@ -503,7 +503,7 @@ func TestConfirmOptInTx_ProofChoiceAndEligibilityRefusals(t *testing.T) {
 		{"otp setup required refused", func(_ *record.User, _ *AcquiredLocks, r *OptInRequest) { r.Proof.OTPSetupRequired = true }},
 		{"missing password instant refused", func(_ *record.User, _ *AcquiredLocks, r *OptInRequest) { r.Proof.PasswordVerifiedAt = time.Time{} }},
 		{"password proof expired by 1 microsecond refused", func(_ *record.User, _ *AcquiredLocks, r *OptInRequest) {
-			r.Proof.PasswordVerifiedAt = r.Now.Add(-ceremony.PasswordProofMaxAge - time.Microsecond)
+			r.Proof.PasswordVerifiedAt = r.Now.Add(-ceremony.Level1ProofMaxAge - time.Microsecond)
 		}},
 		{"missing otp instant refused", func(_ *record.User, _ *AcquiredLocks, r *OptInRequest) { r.Proof.OTPVerifiedAt = time.Time{} }},
 		{"otp before password refused", func(_ *record.User, _ *AcquiredLocks, r *OptInRequest) {
@@ -860,7 +860,7 @@ func TestConfirmOptInTx_LifetimeCeilingsIndependentSecretAndRetryIsolation(t *te
 		require.NoError(t, lockErr)
 
 		proof := testValidOptInProof(user, now)
-		proof.PasswordVerifiedAt = now.Add(-ceremony.PasswordProofMaxAge)
+		proof.PasswordVerifiedAt = now.Add(-ceremony.Level1ProofMaxAge)
 		res, err := ConfirmOptInTx(ctx, db, tx, locks, lockedEntries, OptInRequest{
 			UserID:               user.ID,
 			Policy:               Policy{Enabled: true, LifetimeDays: 30},

@@ -290,7 +290,7 @@ func TestLogoutRecipients_ASignInRemovalTellsAnAppThatJoinedBeforeTheSessionLock
 	now := time.Now().UTC()
 	_, removed, err := usersession.NewManager(race.db).StartNewUserSession(ctx, signingIn.ID, usersession.Authentication{
 		UserID: race.user.ID, AuthMethods: "pwd", ACRLevel: record.ACRLevel1,
-		AuthTime: &now, PasswordAuthTime: &now,
+		AuthTime: &now, Level1AuthTime: &now,
 	}, race.user.AuthStateGeneration, nil, usersession.Device{Identifier: "recipients-new-device", New: true}, "127.0.0.1",
 		nil, &record.Settings{UserSessionIdleTimeoutInSeconds: 3600, UserSessionMaxLifetimeInSeconds: 86400, MaxUserSessionsPerUser: 1})
 

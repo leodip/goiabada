@@ -9,6 +9,7 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -874,20 +875,20 @@ func TestInState(t *testing.T) {
 		},
 		{
 			name:     "the first of several accepted states",
-			actual:   AuthStateLevel1PasswordCompleted,
-			accepted: []AuthState{AuthStateLevel1PasswordCompleted, AuthStateLevel1ExistingSession},
+			actual:   AuthStateLevel1Completed,
+			accepted: []AuthState{AuthStateLevel1Completed, AuthStateLevel1ExistingSession},
 			want:     true,
 		},
 		{
 			name:     "the last of several accepted states",
 			actual:   AuthStateLevel1ExistingSession,
-			accepted: []AuthState{AuthStateLevel1PasswordCompleted, AuthStateLevel1ExistingSession},
+			accepted: []AuthState{AuthStateLevel1Completed, AuthStateLevel1ExistingSession},
 			want:     true,
 		},
 		{
 			name:     "a state refused by several accepted states",
 			actual:   AuthStateLevel1Password,
-			accepted: []AuthState{AuthStateLevel1PasswordCompleted, AuthStateLevel1ExistingSession},
+			accepted: []AuthState{AuthStateLevel1Completed, AuthStateLevel1ExistingSession},
 			want:     false,
 		},
 		{
@@ -983,23 +984,28 @@ func TestRequest_ParkDeferredError(t *testing.T) {
 }
 
 // =============================================================================
-// Tests for RecordPasswordVerified and RecordOTPVerified
+// Tests for RecordLevel1Verified and RecordOTPVerified
 //
 // The whole table for what a verified credential writes. The password and OTP handler cases each
 // check one verified submission reaches its save; which field it writes is decided here (#437 seam 1).
 // =============================================================================
 
-func TestRecordPasswordVerified(t *testing.T) {
+func TestRecordLevel1Verified(t *testing.T) {
 	// A zone other than UTC, so the test sees the conversion rather than a value already in UTC.
 	now := time.Date(2026, 9, 29, 12, 30, 0, 0, time.FixedZone("UTC-3", -3*60*60))
 
 	testCases := []struct {
 		name            string
+		method          string
 		existingMethods string
 		wantMethods     string
 	}{
-		{"a first password", "", "pwd"},
-		{"a password verified again is listed once", "pwd", "pwd"},
+		{"password as first method", signinmethods.IDPassword, "", "pwd"},
+		{"password verified again is listed once", signinmethods.IDPassword, "pwd", "pwd"},
+		{"alternate first-level method is recorded as passed", "passkey", "", "passkey"},
+		{"alternate first-level method verified again is listed once", "passkey", "passkey", "passkey"},
+		{"empty method adds nothing", "", "pwd", "pwd"},
+		{"whitespace method adds nothing", "bad method", "pwd", "pwd"},
 	}
 
 	for _, tc := range testCases {
@@ -1012,10 +1018,10 @@ func TestRecordPasswordVerified(t *testing.T) {
 				Scope:       "openid",
 			}
 
-			ac.RecordPasswordVerified(user, now, nil)
+			ac.RecordLevel1Verified(tc.method, user, now)
 
 			assert.Equal(t, int64(42), ac.UserID)
-			assert.Equal(t, int64(3), ac.AuthStateGeneration, "captured from the user the password was checked against (#106)")
+			assert.Equal(t, int64(3), ac.AuthStateGeneration, "captured from the user the credential was checked against (#106)")
 			require.NotNil(t, ac.OTPConfigGeneration)
 			assert.Equal(t, int64(5), *ac.OTPConfigGeneration, "captured for the create arm at /auth/completed (#242)")
 			assert.Equal(t, tc.wantMethods, ac.AuthMethods)
@@ -1023,61 +1029,87 @@ func TestRecordPasswordVerified(t *testing.T) {
 			assert.True(t, now.Equal(*ac.AuthenticatedAt), "the instant verified")
 			assert.Equal(t, time.UTC, ac.AuthenticatedAt.Location(), "stored in UTC")
 			assert.True(t, ac.Level1AuthCompleted, "level 1 was performed in this ceremony (#129)")
-			require.NotNil(t, ac.PasswordVerifiedAt)
-			assert.True(t, now.Equal(*ac.PasswordVerifiedAt), "the password's instant, kept apart from AuthenticatedAt (#542)")
-			assert.Equal(t, AuthStateLevel1PasswordCompleted, ac.AuthState)
-			assert.Equal(t, "otpauth://totp/kept", ac.OTPKeyURL, "a password writes no OTP field")
-			assert.Equal(t, "openid", ac.Scope, "a password writes no request field")
+			require.NotNil(t, ac.Level1VerifiedAt)
+			assert.True(t, now.Equal(*ac.Level1VerifiedAt), "the first-proof instant, kept apart from AuthenticatedAt (#542)")
+			assert.Equal(t, time.UTC, ac.Level1VerifiedAt.Location(), "stored in UTC")
+			assert.Equal(t, AuthStateLevel1Completed, ac.AuthState)
+			assert.Equal(t, AuthState("level1_password_completed"), ac.AuthState, "wire spelling preserved")
+			assert.Equal(t, "otpauth://totp/kept", ac.OTPKeyURL, "level 1 writes no OTP key field")
+			assert.Equal(t, "openid", ac.Scope, "level 1 writes no request field")
 
 			// The capture is a copy: a later change to the user row read here does not reach the
 			// ceremony's snapshot.
 			user.AuthStateGeneration = 9
 			user.OTPConfigGeneration = 6
 			assert.Equal(t, int64(5), *ac.OTPConfigGeneration)
-			require.NotNil(t, ac.PasswordAuthStateGeneration, "password auth generation must be captured distinctly (#1172 decision 3)")
-			assert.Equal(t, int64(3), *ac.PasswordAuthStateGeneration)
-			require.NotNil(t, ac.PasswordOTPConfigGeneration, "password OTP config generation must be captured distinctly (#1172 decision 3)")
-			assert.Equal(t, int64(5), *ac.PasswordOTPConfigGeneration)
+			require.NotNil(t, ac.Level1AuthStateGeneration, "first-proof auth generation must be captured distinctly (#1172 decision 3)")
+			assert.Equal(t, int64(3), *ac.Level1AuthStateGeneration)
+			require.NotNil(t, ac.Level1Level2Generation, "first-proof level-2 generation must be captured distinctly (#1172 decision 3)")
+			assert.Equal(t, int64(5), *ac.Level1Level2Generation)
 		})
 	}
 
-	t.Run("ParticipatingAttemptGetsFreshRevisionAndRestartNeverReusesIt", func(t *testing.T) {
+	t.Run("ParticipatingAttemptResetsRememberedBrowserStateAndRefreshesRevision", func(t *testing.T) {
 		user := &record.User{ID: 42, AuthStateGeneration: 3, OTPConfigGeneration: 5}
 		ac := NewAuthContext(Request{CeremonyID: "ceremony-1", RememberBrowserMaxDays: 30})
 		ac.AuthState = AuthStateLevel1Password
+		ac.RememberBrowserRevision = "prior-rev"
 		ac.RememberBrowserOffer = &RememberBrowserOffer{OfferID: "stale-offer", DisplayedDays: 10}
+		ac.RememberBrowserOptIn = &RememberBrowserOptIn{OfferID: "stale-optin", DisplayedDays: 10, AcceptedDays: 10}
+		ac.RememberBrowserSkip = &RememberBrowserSkip{AttemptID: "stale-skip"}
 		ac.RememberBrowserSpent = true
+		ac.RememberBrowserSkipAttempted = true
+		ac.RememberBrowserBoundSkip = &RememberBrowserBoundSkip{UserID: 42, SessionIdentifier: "stale-sess"}
 
-		ac.RecordPasswordVerified(user, now, nil)
+		ac.RecordLevel1Verified(signinmethods.IDPassword, user, now)
 		rev1 := ac.RememberBrowserRevision
 		assert.NotEmpty(t, rev1, "participating attempt must get a fresh revision before selection")
-		assert.Nil(t, ac.RememberBrowserOffer, "fresh password proof clears stale remembered-browser offer")
-		assert.False(t, ac.RememberBrowserSpent, "fresh password proof clears spent flag")
+		assert.NotEqual(t, "prior-rev", rev1, "fresh level-1 proof must refresh the revision")
+		assert.Nil(t, ac.RememberBrowserOffer, "fresh level-1 proof clears stale remembered-browser offer")
+		assert.Nil(t, ac.RememberBrowserOptIn, "fresh level-1 proof clears stale remembered-browser opt-in")
+		assert.Nil(t, ac.RememberBrowserSkip, "fresh level-1 proof clears stale remembered-browser skip")
+		assert.False(t, ac.RememberBrowserSpent, "fresh level-1 proof clears spent flag")
+		assert.False(t, ac.RememberBrowserSkipAttempted, "fresh level-1 proof clears skip-attempted flag")
+		assert.Nil(t, ac.RememberBrowserBoundSkip, "fresh level-1 proof clears bound skip")
 
-		// Subsequent level 2 OTPConfigGeneration capture leaves PasswordOTPConfigGeneration untouched.
+		// Subsequent level 2 OTPConfigGeneration capture leaves Level1Level2Generation untouched.
 		laterGen := int64(9)
 		ac.OTPConfigGeneration = &laterGen
-		require.NotNil(t, ac.PasswordOTPConfigGeneration)
-		assert.Equal(t, int64(5), *ac.PasswordOTPConfigGeneration)
+		require.NotNil(t, ac.Level1Level2Generation)
+		assert.Equal(t, int64(5), *ac.Level1Level2Generation)
 
 		ac.Restart()
 		assert.Empty(t, ac.RememberBrowserRevision, "Restart clears revision")
-		assert.Nil(t, ac.PasswordAuthStateGeneration, "Restart clears password auth generation")
-		assert.Nil(t, ac.PasswordOTPConfigGeneration, "Restart clears password OTP generation")
+		assert.Nil(t, ac.Level1AuthStateGeneration, "Restart clears first-proof auth generation")
+		assert.Nil(t, ac.Level1Level2Generation, "Restart clears first-proof level-2 generation")
 
-		ac.RecordPasswordVerified(user, now.Add(time.Minute), nil)
+		ac.RecordLevel1Verified(signinmethods.IDPassword, user, now.Add(time.Minute))
 		rev2 := ac.RememberBrowserRevision
 		assert.NotEmpty(t, rev2)
 		assert.NotEqual(t, rev1, rev2, "post-restart attempt must never reuse an earlier revision")
 	})
 
-	t.Run("NonParticipatingAttemptLeavesRevisionEmpty", func(t *testing.T) {
+	t.Run("NonParticipatingAttemptClearsRevision", func(t *testing.T) {
 		user := &record.User{ID: 42, AuthStateGeneration: 3, OTPConfigGeneration: 5}
 		ac := NewAuthContext(Request{CeremonyID: "ceremony-1", RememberBrowserMaxDays: 0})
 		ac.AuthState = AuthStateLevel1Password
+		ac.RememberBrowserRevision = "stale-rev"
 
-		ac.RecordPasswordVerified(user, now, nil)
+		ac.RecordLevel1Verified(signinmethods.IDPassword, user, now)
 		assert.Empty(t, ac.RememberBrowserRevision)
+	})
+
+	t.Run("ClearsAnyPriorKeepSignedInAnswer", func(t *testing.T) {
+		yes, no := true, false
+		for _, earlier := range []*bool{nil, &yes, &no} {
+			t.Run(fmt.Sprintf("over %s", describeAnswer(earlier)), func(t *testing.T) {
+				ac := &AuthContext{AuthState: AuthStateLevel1Password, KeepSignedIn: earlier}
+
+				ac.RecordLevel1Verified(signinmethods.IDPassword, &record.User{ID: 42}, now)
+
+				assert.Nil(t, ac.KeepSignedIn, "fresh level-1 proof always clears prior stay-signed-in choice (#1167, #1109)")
+			})
+		}
 	})
 }
 
@@ -1108,7 +1140,7 @@ func TestRememberBrowserOfferOptInAndSkipHelpers(t *testing.T) {
 
 	t.Run("OptInProofBoundsAndValidation", func(t *testing.T) {
 		ac := NewAuthContext(Request{CeremonyID: "ceremony-1", RememberBrowserMaxDays: 30})
-		ac.RecordPasswordVerified(user, now, nil)
+		ac.RecordLevel1Verified(signinmethods.IDPassword, user, now)
 		ac.AuthState = AuthStateLevel2OTP
 		ac.RememberBrowserOffer = &RememberBrowserOffer{OfferID: "offer-1", DisplayedDays: 14}
 
@@ -1141,7 +1173,7 @@ func TestRememberBrowserOfferOptInAndSkipHelpers(t *testing.T) {
 		_, ok = sameInstantOptIn.BoundedLifetimeDays(4, 30)
 		assert.False(t, ok, "displayed/accepted days exceeding immutable frozen ceiling must fail closed")
 
-		// Refusals: OTP before password, wrong proof kind, missing offer, missing password gen, invalid days.
+		// Refusals: OTP before password, wrong proof kind, missing offer, missing first-proof gen, invalid days.
 		_, ok = ac.NewRememberBrowserOptIn(10, RememberBrowserProofKindPasswordAndExistingTOTP, now.Add(-time.Second))
 		assert.False(t, ok, "OTP before password must fail closed")
 		_, ok = ac.NewRememberBrowserOptIn(10, RememberBrowserProofKind("recovery"), now.Add(time.Minute))
@@ -1150,9 +1182,9 @@ func TestRememberBrowserOfferOptInAndSkipHelpers(t *testing.T) {
 		assert.False(t, ok, "zero accepted days must fail closed")
 
 		acNoGen := *ac
-		acNoGen.PasswordOTPConfigGeneration = nil
+		acNoGen.Level1Level2Generation = nil
 		_, ok = acNoGen.NewRememberBrowserOptIn(10, RememberBrowserProofKindPasswordAndExistingTOTP, now.Add(time.Minute))
-		assert.False(t, ok, "missing password OTP generation must fail closed")
+		assert.False(t, ok, "missing first-proof level-2 generation must fail closed")
 
 		acNoOffer := *ac
 		acNoOffer.RememberBrowserOffer = nil
@@ -1160,24 +1192,28 @@ func TestRememberBrowserOfferOptInAndSkipHelpers(t *testing.T) {
 		assert.False(t, ok, "missing offer must fail closed")
 	})
 
-	t.Run("RecordOTPAndRecoveryCodeClearOfferAndPreservePasswordGenerations", func(t *testing.T) {
+	t.Run("RecordOTPAndRecoveryCodeClearOfferAndPreserveFirstProofClockAndGenerations", func(t *testing.T) {
 		ac := NewAuthContext(Request{CeremonyID: "ceremony-1", RememberBrowserMaxDays: 30})
-		ac.RecordPasswordVerified(user, now, nil)
+		ac.RecordLevel1Verified(signinmethods.IDPassword, user, now)
 		ac.AuthState = AuthStateLevel2OTP
 		ac.RememberBrowserOffer = &RememberBrowserOffer{OfferID: "offer-1", DisplayedDays: 14}
 
 		ac.RecordOTPVerified(now.Add(time.Minute), 9, true)
 		assert.Nil(t, ac.RememberBrowserOffer, "leaving OTP clears obsolete offer")
-		require.NotNil(t, ac.PasswordOTPConfigGeneration)
-		assert.Equal(t, int64(0), *ac.PasswordOTPConfigGeneration, "enrollment promotion does not alter password OTP generation")
+		require.NotNil(t, ac.Level1VerifiedAt)
+		assert.True(t, now.Equal(*ac.Level1VerifiedAt), "later OTP proof must never move Level1VerifiedAt")
+		require.NotNil(t, ac.Level1Level2Generation)
+		assert.Equal(t, int64(0), *ac.Level1Level2Generation, "enrollment promotion does not alter first-proof level-2 generation")
 
 		ac2 := NewAuthContext(Request{CeremonyID: "ceremony-2", RememberBrowserMaxDays: 30})
-		ac2.RecordPasswordVerified(user, now, nil)
+		ac2.RecordLevel1Verified(signinmethods.IDPassword, user, now)
 		ac2.AuthState = AuthStateLevel2OTP
 		ac2.RememberBrowserOffer = &RememberBrowserOffer{OfferID: "offer-2", DisplayedDays: 14}
 
 		ac2.RecordRecoveryCodeVerified(now.Add(time.Minute), 0)
 		assert.Nil(t, ac2.RememberBrowserOffer, "recovery code verification clears obsolete offer")
+		require.NotNil(t, ac2.Level1VerifiedAt)
+		assert.True(t, now.Equal(*ac2.Level1VerifiedAt), "later recovery proof must never move Level1VerifiedAt")
 	})
 
 	t.Run("SkipConstructorMintsUniqueAttemptIDsAndRejectsEmptyReference", func(t *testing.T) {
@@ -1199,33 +1235,6 @@ func TestRememberBrowserOfferOptInAndSkipHelpers(t *testing.T) {
 		assert.NotEqual(t, skip1.AttemptID, skip2.AttemptID, "each selection of the same entry gets a fresh attempt ID")
 		assert.True(t, skip1.Valid())
 	})
-}
-
-// RecordPasswordVerified replaces whatever KeepSignedIn answer an earlier attempt held:
-// production callers pass nil on every fresh password proof so the post-authentication question
-// decides whether to ask (#1167), while non-nil values remain assignable for callers and fixtures
-// representing an older carried answer (#743 decisions 2 and 4).
-func TestRecordPasswordVerified_RecordsTheKeepMeSignedInAnswer(t *testing.T) {
-	yes, no := true, false
-	for _, tc := range []struct {
-		name   string
-		answer *bool
-		want   *bool
-	}{
-		{"carried Yes", &yes, &yes},
-		{"carried No", &no, &no},
-		{"fresh proof (nil)", nil, nil},
-	} {
-		for _, earlier := range []*bool{nil, &yes, &no} {
-			t.Run(fmt.Sprintf("%s, over %s", tc.name, describeAnswer(earlier)), func(t *testing.T) {
-				ac := &AuthContext{AuthState: AuthStateLevel1Password, KeepSignedIn: earlier}
-
-				ac.RecordPasswordVerified(&record.User{ID: 42}, time.Now(), tc.answer)
-
-				assert.Equal(t, tc.want, ac.KeepSignedIn)
-			})
-		}
-	}
 }
 
 // RecordKeepSignedInAnswer is the sole writer of a new affirmative or negative answer on the
@@ -1301,7 +1310,7 @@ func TestAdoptSession(t *testing.T) {
 	require.NotNil(t, ac.OTPClaimGeneration)
 	assert.Equal(t, int64(5), *ac.OTPClaimGeneration,
 		"the claim is the session's snapshot and never the user's, or a removed authenticator's code is laundered into the next one's (#542)")
-	assert.Nil(t, ac.PasswordVerifiedAt, "adopting verifies no password")
+	assert.Nil(t, ac.Level1VerifiedAt, "adopting verifies no first-level proof")
 }
 
 func TestRecordOTPVerified(t *testing.T) {
@@ -1494,65 +1503,65 @@ func TestRecordRecoveryCodeVerified(t *testing.T) {
 	})
 }
 
-func TestAuthContext_PasswordProofExpired(t *testing.T) {
+func TestAuthContext_Level1ProofExpired(t *testing.T) {
 	base := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
 	zero := time.Time{}
 
 	cases := []struct {
-		name               string
-		level1Completed    bool
-		passwordVerifiedAt *time.Time
-		now                time.Time
-		want               bool
+		name             string
+		level1Completed  bool
+		level1VerifiedAt *time.Time
+		now              time.Time
+		want             bool
 	}{
 		{
-			name:               "session-backed ceremony is never capped even with nil password time",
-			level1Completed:    false,
-			passwordVerifiedAt: nil,
-			now:                base.Add(2 * time.Hour),
-			want:               false,
+			name:             "session-backed ceremony is never capped even with nil first-proof time",
+			level1Completed:  false,
+			level1VerifiedAt: nil,
+			now:              base.Add(2 * time.Hour),
+			want:             false,
 		},
 		{
-			name:               "password-backed ceremony with nil password time fails closed",
-			level1Completed:    true,
-			passwordVerifiedAt: nil,
-			now:                base,
-			want:               true,
+			name:             "fresh level-1 ceremony with nil first-proof time fails closed",
+			level1Completed:  true,
+			level1VerifiedAt: nil,
+			now:              base,
+			want:             true,
 		},
 		{
-			name:               "password-backed ceremony with zero password time fails closed",
-			level1Completed:    true,
-			passwordVerifiedAt: &zero,
-			now:                base,
-			want:               true,
+			name:             "fresh level-1 ceremony with zero first-proof time fails closed",
+			level1Completed:  true,
+			level1VerifiedAt: &zero,
+			now:              base,
+			want:             true,
 		},
 		{
-			name:               "under 30 minutes stands",
-			level1Completed:    true,
-			passwordVerifiedAt: &base,
-			now:                base.Add(29*time.Minute + 59*time.Second),
-			want:               false,
+			name:             "under 30 minutes stands",
+			level1Completed:  true,
+			level1VerifiedAt: &base,
+			now:              base.Add(29*time.Minute + 59*time.Second),
+			want:             false,
 		},
 		{
-			name:               "exactly 30 minutes stands",
-			level1Completed:    true,
-			passwordVerifiedAt: &base,
-			now:                base.Add(30 * time.Minute),
-			want:               false,
+			name:             "exactly 30 minutes stands",
+			level1Completed:  true,
+			level1VerifiedAt: &base,
+			now:              base.Add(30 * time.Minute),
+			want:             false,
 		},
 		{
-			name:               "a moment past 30 minutes is expired",
-			level1Completed:    true,
-			passwordVerifiedAt: &base,
-			now:                base.Add(30*time.Minute + time.Nanosecond),
-			want:               true,
+			name:             "a moment past 30 minutes is expired",
+			level1Completed:  true,
+			level1VerifiedAt: &base,
+			now:              base.Add(30*time.Minute + time.Nanosecond),
+			want:             true,
 		},
 		{
-			name:               "a non-UTC clock compares in UTC",
-			level1Completed:    true,
-			passwordVerifiedAt: &base,
-			now:                base.Add(30 * time.Minute).In(time.FixedZone("UTC-3", -3*60*60)),
-			want:               false,
+			name:             "a non-UTC clock compares in UTC",
+			level1Completed:  true,
+			level1VerifiedAt: &base,
+			now:              base.Add(30 * time.Minute).In(time.FixedZone("UTC-3", -3*60*60)),
+			want:             false,
 		},
 	}
 
@@ -1560,9 +1569,9 @@ func TestAuthContext_PasswordProofExpired(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ac := &AuthContext{
 				Level1AuthCompleted: tc.level1Completed,
-				PasswordVerifiedAt:  tc.passwordVerifiedAt,
+				Level1VerifiedAt:    tc.level1VerifiedAt,
 			}
-			assert.Equal(t, tc.want, ac.PasswordProofExpired(tc.now))
+			assert.Equal(t, tc.want, ac.Level1ProofExpired(tc.now))
 		})
 	}
 }

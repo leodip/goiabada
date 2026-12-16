@@ -46,7 +46,7 @@ func HandleAuthLevel1CompletedGet(
 ) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		settings, authContext, ok := boundary.beginStep(w, r,
-			ceremony.AuthStateLevel1PasswordCompleted, ceremony.AuthStateLevel1ExistingSession)
+			ceremony.AuthStateLevel1Completed, ceremony.AuthStateLevel1ExistingSession)
 		if !ok {
 			return
 		}

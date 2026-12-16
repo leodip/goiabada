@@ -698,7 +698,7 @@ func seedExtraSessionForOTPTest(t *testing.T, userID int64) *record.UserSession 
 		AuthMethods:         "pwd otp",
 		ACRLevel:            record.ACRLevel2Optional,
 		AuthTime:            now,
-		PasswordAuthTime:    now,
+		Level1AuthTime:      now,
 		IPAddress:           "10.0.0.1",
 		DeviceName:          "another device",
 		DeviceType:          "mobile",

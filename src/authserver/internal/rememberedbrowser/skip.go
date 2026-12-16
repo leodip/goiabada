@@ -69,7 +69,7 @@ func (p SkipProof) hasRequiredFields(now time.Time) bool {
 	if p.PasswordVerifiedAt.IsZero() {
 		return false
 	}
-	if now.UTC().After(p.PasswordVerifiedAt.UTC().Add(ceremony.PasswordProofMaxAge)) {
+	if now.UTC().After(p.PasswordVerifiedAt.UTC().Add(ceremony.Level1ProofMaxAge)) {
 		return false
 	}
 	if p.AuthStateGeneration == nil || p.OTPConfigGeneration == nil {
@@ -371,7 +371,7 @@ func (r *NewSkipResult) Discard() {
 //
 // Current deployment policy (enabled flag and 1–90 day lifetime cap) and client permission come
 // from locks.Settings and locks.Client; req.Policy and req.ClientAllowed can only further restrict
-// them. It requires this ceremony's fresh password proof (within ceremony.PasswordProofMaxAge of
+// them. It requires this ceremony's fresh password proof (within ceremony.Level1ProofMaxAge of
 // post-wait req.Now) for the owner, the approved purpose and enabled policy, allowed client,
 // current generations, a matching live SkipReference, and the same entry and cookie presented
 // again. It writes nothing to remembered_browsers (never advancing last_used_at or renewing

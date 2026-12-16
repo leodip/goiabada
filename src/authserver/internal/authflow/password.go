@@ -129,9 +129,9 @@ type PasswordSubmissionResult struct {
 //     guess, audits EventAuthFailedPwd with the digest and the account, and answers PasswordRefused.
 //  4. A disabled account: audits EventUserDisabled and answers PasswordAccountDisabled. Not charged
 //     to the rate limiter: the password was right, so there is no guess to bound (#219).
-//  5. Accepted: records the proven password on the ceremony through PasswordProof (passing nil
-//     for KeepSignedIn so any prior answer is cleared), which audits EventAuthSuccessPwd, rotates
-//     the browser session's identifier, and only then saves the ceremony in
+//  5. Accepted: records the proven password on the ceremony through PasswordProof (which calls
+//     RecordLevel1Verified, clearing any prior KeepSignedIn answer), audits EventAuthSuccessPwd,
+//     rotates the browser session's identifier, and only then saves the ceremony in
 //     level1_password_completed.
 //
 // The address is audited only as its digest: the form collects whatever anyone types, and the audit
@@ -228,10 +228,10 @@ type PasswordProofResult struct {
 }
 
 // Record audits EventAuthSuccessPwd, records the verified password on the ceremony
-// (RecordPasswordVerified with nil so any prior KeepSignedIn answer is cleared), rotates the
-// browser session's identifier, and only then saves the ceremony in level1_password_completed. The
-// caller has established that user proved the password, that the account is enabled, and that the
-// ceremony is at the password step (#1167).
+// (RecordLevel1Verified with signinmethods.IDPassword, clearing any prior KeepSignedIn answer),
+// rotates the browser session's identifier, and only then saves the ceremony in
+// level1_password_completed. The caller has established that user proved the password, that the
+// account is enabled, and that the ceremony is at the password step (#1167, #1109 decision 5).
 //
 // The rotation comes the instant the password is accepted, and before the save. The steps between
 // here and /auth/completed are GETs gated on the ceremony's state alone, so an attacker who planted
@@ -247,7 +247,7 @@ func (o *PasswordProof) Record(ctx context.Context, browser passwordProofBrowser
 		"user_id": user.ID,
 	})
 
-	authContext.RecordPasswordVerified(user, nowUTC(o.now), nil)
+	authContext.RecordLevel1Verified(signinmethods.IDPassword, user, nowUTC(o.now))
 
 	result := PasswordProofResult{NextStep: "/auth/level1completed"}
 	if result.SaveErr = browser.RegenerateSession(authContext.Request().CeremonyID, authContext.UserID); result.SaveErr != nil {
