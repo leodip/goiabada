@@ -11,39 +11,39 @@ teardown = "$PLACIDO_REPO/.placido/stack.sh down"   # `placido close`: removes i
 
 [commands.vet]
 run   = "$PLACIDO_REPO/.placido/stack.sh vet"
-about = "go vet in all four modules (core, authserver, adminconsole, setup), then gofmt -l . in each (fix with gofmt -w); under a minute."
+about = "The build: go vet in all four modules (core, authserver, adminconsole, setup), then gofmt -l (fix with gofmt -w). Under a minute."
 
 [commands.unit]
 run   = "$PLACIDO_REPO/.placido/stack.sh run --type modules --no-build"
-about = "Unit tests of authserver (internal and web), core, and adminconsole, about a minute. Narrow with --type internal|core|adminconsole and --run '<regex>'; a pattern that matches no test fails the run. Add --race to run them under the race detector, as CI does (about 5 minutes); it turns cgo on for its own run."
+about = "Unit tests of authserver, core and adminconsole, about 1½ minutes. Narrow with --type internal|core|adminconsole and --run '<regex>' (a pattern that matches no test fails); --race runs them as CI does, about 5 minutes."
 
 [commands.setup-wizard]
 run   = "$PLACIDO_REPO/.placido/stack.sh run --type setup"
-about = "Tests of the setup wizard module, src/cmd/goiabada-setup."
+about = "Tests of the setup wizard module, src/cmd/goiabada-setup, seconds. Narrow with --run '<regex>'."
 
 [commands.data-sqlite]
 run   = "$PLACIDO_REPO/.placido/stack.sh run --type data --db sqlite --no-build"
-about = "The data-layer tier on SQLite, about 20 seconds. Narrow with --run '<regex>'. Use data for another engine."
+about = "The data-layer tests on SQLite, about 20 seconds. Narrow with --run '<regex>'."
 
 [commands.data]
 run   = "$PLACIDO_REPO/.placido/stack.sh run --type data --no-build --db"
-about = "The data-layer tier on one engine: append mysql, postgres, mssql, or sqlite (about 1 minute, 1 minute, 2½ minutes, and 20 seconds). Narrow with --run '<regex>'."
+about = "The data-layer tests on one engine: append mysql, postgres, mssql or sqlite (1 to 2½ minutes). Narrow with --run '<regex>'."
 
 [commands.integration-sqlite]
 run   = "$PLACIDO_REPO/.placido/stack.sh run --type integration --db sqlite"
-about = "Builds the server and runs the end-to-end tier on SQLite, about 1½ minutes. Narrow with --run '<regex>'. Use integration for another engine."
+about = "Builds the server and runs the integration tests on SQLite, about 1½ minutes. Narrow with --run '<regex>'."
 
 [commands.integration]
 run   = "$PLACIDO_REPO/.placido/stack.sh run --type integration --db"
-about = "Builds the server and runs the end-to-end tier on one engine: append mysql, postgres, mssql, or sqlite (about 3½, 3, 4½ and 1½ minutes). Narrow with --run '<regex>'."
+about = "Builds the server and runs the integration tests on one engine: append mysql, postgres, mssql or sqlite (1½ to 4½ minutes). Narrow with --run '<regex>'."
 
 [commands.lint]
 run   = "$PLACIDO_REPO/.placido/stack.sh run --type lint --no-build"
-about = "gofmt, golangci-lint and unparam on every module, as CI's Lint job runs them, and checks that the Tailwind CSS and the mocks are committed up to date."
+about = "gofmt, golangci-lint and unparam on every module, as CI's Lint job runs them, and a check that the Tailwind CSS and the mocks are committed up to date. About a minute."
 
 [commands.exec]
 run   = "$PLACIDO_REPO/.placido/stack.sh exec"
-about = "One command in this issue's devcontainer, from src/authserver, with its environment, for what the other commands do not cover. Append it quoted, such as 'go test -count=1 -run TestName ./internal/oauth/...' for one package. The devcontainer pins CGO_ENABLED=0, so go test -race cannot run here: use unit --race."
+about = "One command in this issue's devcontainer, from src/authserver, quoted, such as 'go test -count=1 -run TestName ./internal/oauth/...'. CGO is off there: for -race use unit --race."
 
 [commands.mocks]
 run   = "$PLACIDO_REPO/.placido/stack.sh exec ./generate-mocks.sh"
@@ -51,28 +51,32 @@ about = "Regenerate the mocks with the pinned mockery, after changing an interfa
 
 [commands.schema]
 run   = "$PLACIDO_REPO/.placido/stack.sh exec 'go run ./cmd/schemadump'"
-about = "Regenerate the four schema.golden files, after adding or changing a migration; commit them."
+about = "Regenerate the four schema.golden files after adding or changing a migration; commit them."
 
-[commands.e2e]
-run   = "$PLACIDO_REPO/.placido/e2e.sh"
-about = "Takes a free lane of its own on this computer (lanes 2 to 4: e2e/lane.sh, a whole deployment in Docker; it waits when all are taken), builds the e2e environment on it from this worktree's src/, and runs the e2e suite against it (e2e/run.sh --source). It never uses the VPS, which is the maintainer's own environment. The rate limiter is off, and a whole run takes about ten minutes (about 8 minutes for the suite plus the environment build). When at most 20 tests fail in a default run given no Playwright option, it reruns them once against the same environment, alone and one at a time, after the setup project's sweep, a few minutes more. A failure the rerun passes prints FLAKY with the tests' names in the gate's log and exits 0; a test that fails the rerun fails the gate. Pass --only <spec>... [options] (spec path or folder first) to run the setup project's sweep alone and then only the named specs (selected ordinary tests finish before any selected system tests, no rerun; one to three minutes): any slice or fix that adds or changes specs under e2e/playwright/tests/ runs those spec files, and nothing wider, with --only <spec>... and names them in its result, with one exception — a fixer of a failed e2e gate whose fix changes specs alone runs e2e/test.sh narrowed against the environment the gate left on its lane instead, without --only (a failed-gate fix that edits both src/ and a spec needs a rebuild and uses --only). Pass --rate-limits to run e2e/test-rate-limits.sh on a lane instead of the browser suite (no rerun; about 2.7 minutes for the suite, 3.5 to 4.2 minutes with the build) and confirm the rate limiter is off afterward: any slice or fix that changes e2e/playwright/rate-limits/ or the rate limiter's behavior runs it and reports the run; it stays out of every run's gate and runs before a release or when asked. Never run the whole browser suite yourself — placido runs it as the last gate, after the review, and again on a fix of it; a reviewer runs no specs, a specifier may run at most one or two spec files in a probe to settle a question, and nothing of a contributor's pull request runs on a lane before the owner approves it."
-
+# Decided with the user 2026-12-16: no gates while slices are built, the build, the lint
+# and the unit tests once at the end, and every other tier left to CI, which runs them
+# all on every push. The e2e suite left the run: the maintainer runs it before a release
+# (goiabada-pre-release-tests). In the 42 runs from 2026-12-09 the last gate's e2e took
+# 11 minutes a run, and the slice gates about 6.
 [gates]
-slice = ["vet", "lint"]  # the build and the lint alone, under a minute: a slice's implementer runs the tests it wrote, and every tier runs once in final
-slice_extra = []         # the spec gives no slice a gate of its own: in #903 it gave all four the integration tier, five minutes each
-final = ["lint", "unit", "setup-wizard", "data-sqlite", "integration-sqlite"]  # every test tier once, when all slices are in, before the review
-last  = ["e2e"]   # last of all, once CI, the review comments and the follow-ups are done: the browser suite against an environment built from the branch
-fix   = ["vet", "unit", "lint"]  # a fix made after the review (a finding, a review comment, a follow-up) is tested before placido commits it
+slice = []               # an implementer runs the tests it writes, narrowed; placido gates nothing per slice
+slice_extra = []         # nor may a slice add a gate of its own
+final = ["vet", "lint", "unit", "setup-wizard"]  # once, when every slice is in, before the review: about three minutes
+fix   = ["vet", "lint", "unit", "setup-wizard"]  # a fix after the final gates (a finding, CI, a review comment, a follow-up), before placido commits it
+
+# Mutations off (2026-12-16): 805 of the 817 mutations the slices ran from 2026-12-09
+# were killed, so they rarely found a weak test, and the review still asks that tests
+# can fail.
+[implement]
+mutations = 0
 
 # placido pr: reviewing contributors' pull requests. The reviewers are codex
 # (gpt-6.3-astra high), then agy (gemini-4-neon high); the gates default to the
 # slice and final ones above. src/.devcontainer joins the host paths because
 # stack.sh builds its image and its compose files decide what the containers mount
-# from this machine. e2e joins them because the last gate, which the menu offers, runs
-# the worktree's e2e/run.sh and its Playwright suite here, against a lane on this machine,
-# and installs the suite's packages here.
+# from this machine.
 [pr]
-host_paths = [".placido", ".claude", ".codex", ".agents", ".gemini", ".mcp.json", "src/.devcontainer", "e2e"]
+host_paths = [".placido", ".claude", ".codex", ".agents", ".gemini", ".mcp.json", "src/.devcontainer"]
 reviewers = [
     { agent = "codex", model = "gpt-6.3-astra", effort = "high" },
     { agent = "agy", model = "gemini-4-neon", effort = "high" },
