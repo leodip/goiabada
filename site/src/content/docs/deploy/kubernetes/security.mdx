@@ -60,7 +60,7 @@ By default, the wizard writes no NetworkPolicies and adds no ingress restriction
 
 With `TRUSTED_PROXIES` empty (or from a trusted address), untrusted callers that reach either Service directly can send any `X-Forwarded-For` header they choose. That makes audit log addresses and enabled IP-based [rate limits](/reference/environment-variables/#rate-limits) — including the combined wrong-passwords-per-email-from-one-network limit — unreliable. Limits counted solely by user or email, such as the per-email wrong-password limit, don't depend on the client address. Even when direct access is restricted, one hop reflects the address your proxy received each connection from, which can still be a node or a load balancer (see [Client IP and proxy trust](/deploy/client-ip-and-proxy-trust/#kubernetes)).
 
-The wizard asks whether to add NetworkPolicies; the default is no unless you answer yes or pass `--network-policy`. On yes, the manifest includes one ingress-only NetworkPolicy per Deployment, whose effect depends on enforcement by your cluster's network plugin. An unenforced policy adds no restrictions.
+If you opt in, the wizard adds one ingress-only NetworkPolicy per Deployment. The table shows what they allow when enforced.
 
 | Pods | Admitted on | From |
 |------|-------------|------|
@@ -86,7 +86,7 @@ Whether you enable the wizard's NetworkPolicies or leave them off, arrange these
 
 - **Restrict direct access from untrusted callers.** Leaving NetworkPolicies off adds no restrictions; if you don't enable them (for example because your routing layer isn't pods in one namespace), restrict direct access to ports 9443 and 9444 another way.
 - **Verify NetworkPolicy enforcement and effective rules.** Calico and Cilium enforce NetworkPolicy; some clusters' default plugin doesn't, or enforces it only after you enable it in the cluster settings, accepting and ignoring the policies otherwise. Check every policy selecting Goiabada's pods in the namespace.
-- **Control admitted workloads and labels.** Any pod in the selected routing namespace can reach both servers, and any pod labelled `app: goiabada-adminconsole` in Goiabada's namespace can reach the auth server. Limit who can deploy into the routing namespace or create and label pods in Goiabada's namespace.
+- **Control admitted workloads and labels.** Limit who can deploy into the routing namespace or create and label pods in Goiabada's namespace.
 - **Sanitize forwarding headers and protect the proxy hop.** Configure your routing layer to sanitize inbound forwarding headers and append the authentic client connection address, and protect the routing layer's connection to Goiabada independently (see [Encrypt the hop to the auth server](#encrypt-the-hop-to-the-auth-server)).
 - **Admit other cluster callers to the auth server if needed.** Once enforced, unless another policy admits it, a resource server outside the admitted peers that fetches `/certs` or calls `/userinfo` at `https://goiabada-authserver.goiabada.svc:9443` is blocked: its connection times out or is refused, depending on the plugin. Admit its namespace by adding a peer to the first rule of the auth server's policy, as its comment shows:
 

@@ -212,7 +212,7 @@ Each answer is under the name of the flag that gives it, except two:
 - `db-tls-ca` holds the certificates of `--db-tls-ca-file` themselves, so the answers file writes the manifest on any machine. To change them, give `--db-tls-ca-file` again, or `--db-tls-ca-file=` to return to the system's roots.
 - `db-tls-client-cert: true` says the auth server presents a [database client certificate](/deploy/database/#a-client-certificate), whose pair is in the secrets file. To add or replace the pair, create its Secret [from your terminal](/deploy/kubernetes/secrets/#from-your-terminal) and answer `db-tls-client-cert: true`. Empty files, `--db-tls-client-cert-file= --db-tls-client-key-file=`, stop presenting one.
 
-Production Compose and Kubernetes save `internal-transport` with the answers. A file without that answer keeps `legacy-http`. With `--keep-secrets` and no answers file, choose the existing mode at the prompt or supply `--internal-transport`.
+Production Compose and Kubernetes save `internal-transport` with the answers. With `--keep-secrets` and no answers file, choose the existing mode at the prompt or supply `--internal-transport`.
 
 ### Switch to verified HTTPS
 
