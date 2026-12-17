@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"unicode/utf8"
 )
 
 // other is the value a label records for anything outside its declared set.
@@ -87,20 +88,20 @@ type Family struct {
 // recorded in from any goroutine.
 type Registry struct {
 	mu       sync.Mutex
-	families map[string]*family
+	families []*family
+	owners   map[string]string // family and sample names mapped to the family that reserved them
 }
 
 // NewRegistry returns an empty registry.
 func NewRegistry() *Registry {
-	return &Registry{families: map[string]*family{}}
+	return &Registry{owners: map[string]string{}}
 }
 
 // Counter registers a counter: a value that only goes up.
 //
-// Registration panics on a family Prometheus could not read or this package could not bound: a
-// name registered twice, a name or label name outside Prometheus's grammar, an empty help, a label
-// declared twice or with no values, an empty or repeated value. Each is a programming error at a
-// composition root, made once at startup, and no request can cause one.
+// Registration panics on conflicting family or sample names, a name outside Prometheus's
+// grammar, a repeated label or value, or a label with no values. Help and label values must
+// be nonempty UTF-8. A deferred label set is checked when first resolved.
 func (r *Registry) Counter(name, help string, labels ...Label) *Counter {
 	return &Counter{r.register(name, help, typeCounter, labels, nil, nil)}
 }
@@ -203,6 +204,9 @@ func (r *Registry) register(name, help, typ string, labels []Label, buckets []fl
 	if help == "" {
 		panic(fmt.Sprintf("metrics: %s has no help", name))
 	}
+	if !utf8.ValidString(help) {
+		panic(fmt.Sprintf("metrics: %s has invalid UTF-8 in its help", name))
+	}
 	deferred := false
 	seen := map[string]bool{}
 	for _, label := range labels {
@@ -229,16 +233,27 @@ func (r *Registry) register(name, help, typ string, labels []Label, buckets []fl
 		series:  map[string]*series{},
 	}
 
+	// Histogram metadata uses the base name even though only its samples carry suffixes.
+	names := []string{name}
+	if typ == typeHistogram {
+		names = append(names, name+"_bucket", name+"_sum", name+"_count")
+	}
+
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if _, taken := r.families[name]; taken {
-		panic(fmt.Sprintf("metrics: %s is registered twice", name))
+	for _, n := range names {
+		if owner, taken := r.owners[n]; taken {
+			panic(fmt.Sprintf("metrics: %s conflicts with %s at %s", name, owner, n))
+		}
 	}
 	// A set known now is checked now, so a bad one stops startup rather than the first request.
 	if !deferred {
 		f.resolved()
 	}
-	r.families[name] = f
+	for _, n := range names {
+		r.owners[n] = name
+	}
+	r.families = append(r.families, f)
 	return f
 }
 
@@ -247,10 +262,7 @@ func (r *Registry) sorted() []*family {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	out := make([]*family, 0, len(r.families))
-	for _, f := range r.families {
-		out = append(out, f)
-	}
+	out := slices.Clone(r.families)
 	sort.Slice(out, func(i, j int) bool { return out[i].name < out[j].name })
 	return out
 }
@@ -292,6 +304,9 @@ func (f *family) resolved() []labelSet {
 			for _, v := range values {
 				if v == "" {
 					panic(fmt.Sprintf("metrics: %s declares an empty value for %s", f.name, label.name))
+				}
+				if !utf8.ValidString(v) {
+					panic(fmt.Sprintf("metrics: %s declares invalid UTF-8 for %s", f.name, label.name))
 				}
 				if members[v] {
 					panic(fmt.Sprintf("metrics: %s declares the value %q for %s twice", f.name, v, label.name))

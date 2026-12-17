@@ -58,6 +58,15 @@ func serve(t *testing.T, h http.Handler, method, target string) int {
 	return rec.Code
 }
 
+func TestHTTPRequests_RefusesInvalidUTF8WhenResolvingRoutes(t *testing.T) {
+	reg := metrics.NewRegistry()
+	router := routing.New()
+	router.Use(metrics.HTTPRequests(reg, router))
+	router.Get("/\xff", ok)
+
+	assert.Panics(t, func() { reg.Families() })
+}
+
 func TestHTTPRequests_RecordsByRouteMethodAndStatus(t *testing.T) {
 	reg := metrics.NewRegistry()
 	router := newInstrumentedRouter(reg)

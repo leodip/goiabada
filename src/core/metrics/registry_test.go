@@ -145,6 +145,10 @@ func TestRegistry_RefusesWhatCannotBeExposed(t *testing.T) {
 		{"a histogram with no buckets", func(reg *metrics.Registry) { reg.Histogram("a_seconds", "A.", nil) }},
 		{"buckets out of order", func(reg *metrics.Registry) { reg.Histogram("a_seconds", "A.", []float64{1, 0.5}) }},
 		{"a bucket repeated", func(reg *metrics.Registry) { reg.Histogram("a_seconds", "A.", []float64{1, 1}) }},
+		{"invalid UTF-8 in help", func(reg *metrics.Registry) { reg.Counter("a_total", "A.\xff") }},
+		{"invalid UTF-8 in a value", func(reg *metrics.Registry) {
+			reg.Counter("a_total", "A.", metrics.Enum("kind", "x", "y\xff"))
+		}},
 		{"an empty help", func(reg *metrics.Registry) { reg.Counter("a_total", "") }},
 		{"a gauge read at scrape time with nothing to read", func(reg *metrics.Registry) { reg.GaugeFunc("a_value", "A.", nil) }},
 		{"a counter read at scrape time with nothing to read", func(reg *metrics.Registry) { reg.CounterFunc("a_total", "A.", nil) }},
@@ -161,6 +165,35 @@ func TestRegistry_RefusesWhatCannotBeExposed(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			assert.Panics(t, func() { tc.register(metrics.NewRegistry()) })
+		})
+	}
+}
+
+func TestRegistry_ReservesHistogramSampleNames(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		histogram bool
+	}{
+		{"a_bucket", false},
+		{"a_sum", false},
+		{"a_count", false},
+		{"a_sum", true},
+	} {
+		other := func(reg *metrics.Registry) {
+			if tc.histogram {
+				reg.Histogram(tc.name, "B.", []float64{1})
+			} else {
+				reg.Gauge(tc.name, "B.")
+			}
+		}
+		reg := metrics.NewRegistry()
+		reg.Histogram("a", "A.", []float64{1})
+		assert.PanicsWithValue(t, "metrics: "+tc.name+" conflicts with a at "+tc.name, func() { other(reg) })
+
+		reg = metrics.NewRegistry()
+		other(reg)
+		assert.PanicsWithValue(t, "metrics: a conflicts with "+tc.name+" at "+tc.name, func() {
+			reg.Histogram("a", "A.", []float64{1})
 		})
 	}
 }
