@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/leodip/goiabada/authserver/internal/apiresponse"
@@ -335,11 +336,12 @@ var expectedClientSettingsKeys = map[string]struct{}{
 	"showWebsiteUrl":           {},
 	"defaultAcrLevel":          {},
 	"allowRememberedBrowser":   {},
+	"disabledSignInMethods":    {},
 	"isPublic":                 {},
 	"authorizationCodeEnabled": {},
 }
 
-func parseExpectedClientSettings(root *strictJSONObject) (api.ExpectedClientSettings, *expectedFieldError) {
+func parseExpectedClientSettings(root *strictJSONObject, replacingMethods bool) (api.ExpectedClientSettings, *expectedFieldError) {
 	expObj, fieldErr := requireExpectedSettingsObject(root)
 	if fieldErr != nil {
 		return api.ExpectedClientSettings{}, fieldErr
@@ -404,6 +406,19 @@ func parseExpectedClientSettings(root *strictJSONObject) (api.ExpectedClientSett
 	if fieldErr != nil {
 		return api.ExpectedClientSettings{}, fieldErr
 	}
+	raw, present, fieldErr := expObj.obj.lookupKey("disabledSignInMethods", "expectedSettings.disabledSignInMethods", "/expectedSettings/disabledSignInMethods")
+	if fieldErr != nil {
+		return api.ExpectedClientSettings{}, fieldErr
+	}
+	// Older callers omit both lists. Expect the migration default so the
+	// locked comparison still detects any exclusions added since their read.
+	disabled := []string{}
+	if !present && replacingMethods {
+		return api.ExpectedClientSettings{}, &expectedFieldError{fieldPointer: "/expectedSettings/disabledSignInMethods", message: "expectedSettings.disabledSignInMethods is required when replacing disabledSignInMethods."}
+	}
+	if present && (json.Unmarshal(raw, &disabled) != nil || disabled == nil || slices.Contains(disabled, "")) {
+		return api.ExpectedClientSettings{}, &expectedFieldError{fieldPointer: "/expectedSettings/disabledSignInMethods", message: "expectedSettings.disabledSignInMethods must be an array of method IDs."}
+	}
 	isPublic, fieldErr := expObj.requireBool("isPublic")
 	if fieldErr != nil {
 		return api.ExpectedClientSettings{}, fieldErr
@@ -431,6 +446,7 @@ func parseExpectedClientSettings(root *strictJSONObject) (api.ExpectedClientSett
 		ShowWebsiteURL:           showWebsiteURL,
 		DefaultACRLevel:          defaultACRLevel,
 		AllowRememberedBrowser:   allowRememberedBrowser,
+		DisabledSignInMethods:    disabled,
 		IsPublic:                 isPublic,
 		AuthorizationCodeEnabled: authorizationCodeEnabled,
 	}, nil

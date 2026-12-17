@@ -104,8 +104,8 @@ func parityAllowlist() []parityRule {
 				"so a width there would be documentation the engine ignores. The other three " +
 				"enforce theirs, which is why this is recorded as a difference rather than " +
 				"folded onto unbounded: SQLite really does store a value SQL Server would refuse.",
-			Count:  151,
-			Digest: "82ba94c0760469be",
+			Count:  152,
+			Digest: "7e37f22cccb37985",
 			Excuses: func(d parityDivergence) bool {
 				return d.Axis == parityAxisType && oddOneOut(d, data.SQLite) &&
 					d.Says[data.SQLite] == "string(no declared length)" &&
@@ -238,6 +238,16 @@ func parityAllowlist() []parityRule {
 			Excuses: func(d parityDivergence) bool {
 				return d.Axis == parityAxisDefault && oddOneOut(d, data.MySQL) &&
 					d.Table == "audit_logs" && d.Object == "details" &&
+					strings.Contains(d.Says[data.MySQL], "_utf8mb4")
+			},
+		},
+		{
+			Name:  "mysql: clients.disabled_sign_in_methods records its default with a charset introducer",
+			Why:   "Migration 000115 uses the LONGTEXT expression default ('[]'). MySQL records the charset alongside the same empty array.",
+			Count: 1, Digest: "fc41d650a6c7a75d",
+			Excuses: func(d parityDivergence) bool {
+				return d.Axis == parityAxisDefault && oddOneOut(d, data.MySQL) &&
+					d.Table == "clients" && d.Object == "disabled_sign_in_methods" &&
 					strings.Contains(d.Says[data.MySQL], "_utf8mb4")
 			},
 		},

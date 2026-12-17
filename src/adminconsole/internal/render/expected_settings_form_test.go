@@ -143,6 +143,7 @@ func TestExpectedClientSettingsFormCodec_RoundTripAndStrictRejection(t *testing.
 		cases := []ExpectedClientSettingsForm{
 			{
 				ExpectedClientSettings: api.ExpectedClientSettings{
+					DisabledSignInMethods:    []string{},
 					ClientIdentifier:         "minimal-client",
 					Description:              "",
 					WebsiteURL:               "",
@@ -166,6 +167,7 @@ func TestExpectedClientSettingsFormCodec_RoundTripAndStrictRejection(t *testing.
 			},
 			{
 				ExpectedClientSettings: api.ExpectedClientSettings{
+					DisabledSignInMethods:    []string{},
 					ClientIdentifier:         "portal-app",
 					Description:              "\n  Sales\r\nSupport\rOps — 日本語 & العربية 🚀 <b>raw</b>  \n",
 					WebsiteURL:               "https://portal.example",
@@ -202,7 +204,7 @@ func TestExpectedClientSettingsFormCodec_RoundTripAndStrictRejection(t *testing.
 	})
 
 	t.Run("rejects missing, extra, wrong-type, invalid brandId, duplicate and wrong-case keys", func(t *testing.T) {
-		validJSON := `{"clientIdentifier":"portal","description":"Desc","websiteUrl":"","privacyPolicyUrl":"","termsOfServiceUrl":"","displayName":"","enabled":true,"consentRequired":false,"rememberConsent":true,"showLogo":false,"showDisplayName":false,"showDescription":false,"showWebsiteUrl":false,"defaultAcrLevel":"urn:goiabada:level2_optional","allowRememberedBrowser":true,"isPublic":false,"authorizationCodeEnabled":true,"administrativeScopesAllowed":false,"brandId":null}`
+		validJSON := `{"clientIdentifier":"portal","description":"Desc","websiteUrl":"","privacyPolicyUrl":"","termsOfServiceUrl":"","displayName":"","enabled":true,"consentRequired":false,"rememberConsent":true,"showLogo":false,"showDisplayName":false,"showDescription":false,"showWebsiteUrl":false,"defaultAcrLevel":"urn:goiabada:level2_optional","disabledSignInMethods":[],"allowRememberedBrowser":true,"isPublic":false,"authorizationCodeEnabled":true,"administrativeScopesAllowed":false,"brandId":null}`
 		validEncoded := base64.RawURLEncoding.EncodeToString([]byte(validJSON))
 		enc := func(s string) []string { return []string{base64.RawURLEncoding.EncodeToString([]byte(s))} }
 
@@ -212,7 +214,7 @@ func TestExpectedClientSettingsFormCodec_RoundTripAndStrictRejection(t *testing.
 		}{
 			{"missing", nil},
 			{"repeated", []string{validEncoded, validEncoded}},
-			{"only 17 API fields missing console sub-op fields", enc(`{"clientIdentifier":"portal","description":"Desc","websiteUrl":"","privacyPolicyUrl":"","termsOfServiceUrl":"","displayName":"","enabled":true,"consentRequired":false,"rememberConsent":true,"showLogo":false,"showDisplayName":false,"showDescription":false,"showWebsiteUrl":false,"defaultAcrLevel":"urn:goiabada:level2_optional","allowRememberedBrowser":true,"isPublic":false,"authorizationCodeEnabled":true}`)},
+			{"only 17 API fields missing console sub-op fields", enc(`{"clientIdentifier":"portal","description":"Desc","websiteUrl":"","privacyPolicyUrl":"","termsOfServiceUrl":"","displayName":"","enabled":true,"consentRequired":false,"rememberConsent":true,"showLogo":false,"showDisplayName":false,"showDescription":false,"showWebsiteUrl":false,"defaultAcrLevel":"urn:goiabada:level2_optional","disabledSignInMethods":[],"allowRememberedBrowser":true,"isPublic":false,"authorizationCodeEnabled":true}`)},
 			{"extra field", enc(validJSON[:len(validJSON)-1] + `,"id":7}`)},
 			{"brandId zero", enc(validJSON[:len(validJSON)-5] + `0}`)},
 			{"brandId negative", enc(validJSON[:len(validJSON)-5] + `-3}`)},
@@ -220,9 +222,9 @@ func TestExpectedClientSettingsFormCodec_RoundTripAndStrictRejection(t *testing.
 			{"brandId string", enc(validJSON[:len(validJSON)-5] + `"3"}`)},
 			{"brandId bool", enc(validJSON[:len(validJSON)-5] + `true}`)},
 			{"brandId leading zero", enc(validJSON[:len(validJSON)-5] + `01}`)},
-			{"wrong casing on isPublic", enc(`{"clientIdentifier":"portal","description":"Desc","websiteUrl":"","privacyPolicyUrl":"","termsOfServiceUrl":"","displayName":"","enabled":true,"consentRequired":false,"rememberConsent":true,"showLogo":false,"showDisplayName":false,"showDescription":false,"showWebsiteUrl":false,"defaultAcrLevel":"urn:goiabada:level2_optional","allowRememberedBrowser":true,"IsPublic":false,"authorizationCodeEnabled":true,"administrativeScopesAllowed":false,"brandId":null}`)},
-			{"null description", enc(`{"clientIdentifier":"portal","description":null,"websiteUrl":"","privacyPolicyUrl":"","termsOfServiceUrl":"","displayName":"","enabled":true,"consentRequired":false,"rememberConsent":true,"showLogo":false,"showDisplayName":false,"showDescription":false,"showWebsiteUrl":false,"defaultAcrLevel":"urn:goiabada:level2_optional","allowRememberedBrowser":true,"isPublic":false,"authorizationCodeEnabled":true,"administrativeScopesAllowed":false,"brandId":null}`)},
-			{"null administrativeScopesAllowed", enc(`{"clientIdentifier":"portal","description":"Desc","websiteUrl":"","privacyPolicyUrl":"","termsOfServiceUrl":"","displayName":"","enabled":true,"consentRequired":false,"rememberConsent":true,"showLogo":false,"showDisplayName":false,"showDescription":false,"showWebsiteUrl":false,"defaultAcrLevel":"urn:goiabada:level2_optional","allowRememberedBrowser":true,"isPublic":false,"authorizationCodeEnabled":true,"administrativeScopesAllowed":null,"brandId":null}`)},
+			{"wrong casing on isPublic", enc(`{"clientIdentifier":"portal","description":"Desc","websiteUrl":"","privacyPolicyUrl":"","termsOfServiceUrl":"","displayName":"","enabled":true,"consentRequired":false,"rememberConsent":true,"showLogo":false,"showDisplayName":false,"showDescription":false,"showWebsiteUrl":false,"defaultAcrLevel":"urn:goiabada:level2_optional","disabledSignInMethods":[],"allowRememberedBrowser":true,"IsPublic":false,"authorizationCodeEnabled":true,"administrativeScopesAllowed":false,"brandId":null}`)},
+			{"null description", enc(`{"clientIdentifier":"portal","description":null,"websiteUrl":"","privacyPolicyUrl":"","termsOfServiceUrl":"","displayName":"","enabled":true,"consentRequired":false,"rememberConsent":true,"showLogo":false,"showDisplayName":false,"showDescription":false,"showWebsiteUrl":false,"defaultAcrLevel":"urn:goiabada:level2_optional","disabledSignInMethods":[],"allowRememberedBrowser":true,"isPublic":false,"authorizationCodeEnabled":true,"administrativeScopesAllowed":false,"brandId":null}`)},
+			{"null administrativeScopesAllowed", enc(`{"clientIdentifier":"portal","description":"Desc","websiteUrl":"","privacyPolicyUrl":"","termsOfServiceUrl":"","displayName":"","enabled":true,"consentRequired":false,"rememberConsent":true,"showLogo":false,"showDisplayName":false,"showDescription":false,"showWebsiteUrl":false,"defaultAcrLevel":"urn:goiabada:level2_optional","disabledSignInMethods":[],"allowRememberedBrowser":true,"isPublic":false,"authorizationCodeEnabled":true,"administrativeScopesAllowed":null,"brandId":null}`)},
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {

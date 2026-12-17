@@ -1199,6 +1199,7 @@
 "adminconsole.admin_clients.settings.acr_level1" = "Poziom 1: tylko hasło"
 "adminconsole.admin_clients.settings.acr_level2_optional" = "Poziom 2: hasło oraz, gdy wymagane, kod jednorazowy"
 "adminconsole.admin_clients.settings.acr_level2_mandatory" = "Poziom 3: zawsze hasło i kod jednorazowy"
+"adminconsole.admin_clients.settings.method_required" = "Wymagane"
 "adminconsole.admin_clients.settings.field.allow_remembered_browser" = "Zezwalaj na zapamiętywanie przeglądarki"
 "adminconsole.admin_clients.settings.field.allow_remembered_browser_hint" = "Pozwala uprawnionym użytkownikom wybrać zapamiętanie przeglądarki przez HTTPS podczas logowania do tego klienta z opcjonalnym uwierzytelnianiem dwuskładnikowym, gdy włączone jest ustawienie globalne. Zapisanie tego wyboru działa nawet wtedy, gdy inne ustawienie ma pierwszeństwo."
 "adminconsole.admin_clients.settings.remember_browser_summary.label" = "Zapisany stan zapamiętywania przeglądarki"
@@ -3332,6 +3333,8 @@
 "handler.settings_remember_browser.lifetime_days_required" = "Podaj, przez ile dni przeglądarka ma być zapamiętana."
 "handler.settings_remember_browser.lifetime_days_out_of_range" = "Czas zapamiętania przeglądarki musi wynosić od {{.min}} do {{.max}} dni."
 
+"handler.client.methods_blocked" = "Klient {{.client}} wymaga dostępnej metody logowania na poziomie {{.level}}. Na poziomie 2 użytkownicy muszą mieć możliwość skonfigurowania metody."
+"handler.client.invalid_methods" = "Można wyłączyć tylko podstawowe metody logowania. Każdą metodę podaj tylko raz."
 "handler.settings_sign_in_methods.level_required" = "Metody logowania dla poziomu {{.level}} są wymagane."
 "handler.settings_sign_in_methods.level_invalid_list" = "Metody logowania dla poziomu {{.level}} muszą być listą identyfikatorów metod."
 "handler.settings_sign_in_methods.item_not_string" = "Każda metoda logowania dla poziomu {{.level}} musi być ciągiem znaków."

@@ -299,6 +299,7 @@ func TestRun_CombinedRemovalPurgesBrowsersBeforeSessionChangesAndEmitsOneSummary
 func TestRun_ResetSignInMethods_DeadlockRetryAndEdgeCases(t *testing.T) {
 	t.Run("deadlock rerun emits nothing when another writer already restored defaults", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
+		database.On("GetClientByClientIdentifier", mock.Anything, recoveryTx, "admin-console-client").Return(&record.Client{}, nil).Maybe()
 		stub := datamocks.ExpectRunInTransactionRerun(database, recoveryTx)
 		database.On("AcquireSettingsRow", mock.Anything, recoveryTx, int64(1)).Return(nil).Twice()
 		database.On("GetSettingsByID", mock.Anything, recoveryTx, int64(1)).
@@ -319,6 +320,7 @@ func TestRun_ResetSignInMethods_DeadlockRetryAndEdgeCases(t *testing.T) {
 
 	t.Run("deadlock rerun audits only the committing attempt's locked old values", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
+		database.On("GetClientByClientIdentifier", mock.Anything, recoveryTx, "admin-console-client").Return(&record.Client{}, nil).Maybe()
 		stub := datamocks.ExpectRunInTransactionRerun(database, recoveryTx)
 		database.On("AcquireSettingsRow", mock.Anything, recoveryTx, int64(1)).Return(nil).Twice()
 		// Attempt 1 sees malformed level 1 only; attempt 2 sees level 1 with valid pwd + bogus item.
@@ -353,6 +355,7 @@ func TestRun_ResetSignInMethods_DeadlockRetryAndEdgeCases(t *testing.T) {
 
 	t.Run("missing settings row is refused with no audit event", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
+		database.On("GetClientByClientIdentifier", mock.Anything, recoveryTx, "admin-console-client").Return(&record.Client{}, nil).Maybe()
 		stub := datamocks.ExpectRunInTransaction(database, recoveryTx)
 		database.On("AcquireSettingsRow", mock.Anything, recoveryTx, int64(1)).Return(nil).Once()
 		database.On("GetSettingsByID", mock.Anything, recoveryTx, int64(1)).Return((*record.Settings)(nil), nil).Once()
@@ -370,6 +373,7 @@ func TestRun_ResetSignInMethods_DeadlockRetryAndEdgeCases(t *testing.T) {
 
 	t.Run("UpdateSettings failure rolls back with no audit event", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
+		database.On("GetClientByClientIdentifier", mock.Anything, recoveryTx, "admin-console-client").Return(&record.Client{}, nil).Maybe()
 		stub := datamocks.ExpectRunInTransaction(database, recoveryTx)
 		saveErr := errors.New("write failed")
 		database.On("AcquireSettingsRow", mock.Anything, recoveryTx, int64(1)).Return(nil).Once()
@@ -388,6 +392,7 @@ func TestRun_ResetSignInMethods_DeadlockRetryAndEdgeCases(t *testing.T) {
 
 	t.Run("combined DisableTurnstile and ResetSignInMethods updates settings once under one row lock", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
+		database.On("GetClientByClientIdentifier", mock.Anything, recoveryTx, "admin-console-client").Return(&record.Client{}, nil).Maybe()
 		stub := datamocks.ExpectRunInTransaction(database, recoveryTx)
 		database.On("AcquireSettingsRow", mock.Anything, recoveryTx, int64(1)).Return(nil).Once()
 		database.On("GetSettingsByID", mock.Anything, recoveryTx, int64(1)).
@@ -425,4 +430,23 @@ func TestRun_ResetSignInMethods_DeadlockRetryAndEdgeCases(t *testing.T) {
 		assert.Equal(t, []string{audit.EventUpdatedTurnstileSettings, audit.EventUpdatedSignInMethodsSettings}, recorder.events)
 		database.AssertExpectations(t)
 	})
+}
+
+func TestResetClearsConsoleExclusionsWithDefaultDeployment(t *testing.T) {
+	db := datamocks.NewDatabase(t)
+	datamocks.ExpectRunInTransaction(db, recoveryTx)
+	db.EXPECT().AcquireSettingsRow(mock.Anything, recoveryTx, int64(1)).Return(nil).Once()
+	db.EXPECT().GetSettingsByID(mock.Anything, recoveryTx, int64(1)).Return(&record.Settings{ID: 1, SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}, nil).Once()
+	console := &record.Client{ID: 3, ClientIdentifier: "admin-console-client", DisabledSignInMethods: `["pwd"]`, Description: "preserve"}
+	db.EXPECT().GetClientByClientIdentifier(mock.Anything, recoveryTx, console.ClientIdentifier).Return(console, nil).Once()
+	db.EXPECT().GetClientByIDForUpdate(mock.Anything, recoveryTx, console.ID).Return(console, nil).Once()
+	db.EXPECT().UpdateClient(mock.Anything, recoveryTx, mock.MatchedBy(func(c *record.Client) bool {
+		return c.ID == 3 && c.DisabledSignInMethods == "[]" && c.Description == "preserve"
+	})).Return(nil).Once()
+	recorder := &auditRecorder{}
+	outcome, err := Run(context.Background(), db, recorder, Request{ResetSignInMethods: true})
+	require.NoError(t, err)
+	assert.True(t, outcome.SignInMethodsReset)
+	require.Len(t, recorder.details, 1)
+	assert.Equal(t, true, recorder.details[0]["admin_console_exclusions_cleared"])
 }

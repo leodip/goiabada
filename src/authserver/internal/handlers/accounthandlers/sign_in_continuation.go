@@ -1,6 +1,8 @@
 package accounthandlers
 
 import (
+	"context"
+	"database/sql"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -12,6 +14,10 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 )
+
+type signInClientReader interface {
+	GetClientByClientIdentifier(context.Context, *sql.Tx, string) (*record.Client, error)
+}
 
 // signInBrowser is the per-request adapter authflow.PasswordProof writes the browser session
 // through: the response writer and the request of the one request it was built for, passed unchanged
@@ -50,7 +56,7 @@ func (b *signInBrowser) SaveAuthContext(authContext *ceremony.AuthContext) error
 // the browser lost before the rotation or the save landed. The account exists by then, so a failure
 // here is no reason to answer that the registration failed: the caller answers its own page, which
 // tells the user what to do next.
-func carryOnSignIn(w http.ResponseWriter, r *http.Request, ceremonies signInCeremonies,
+func carryOnSignIn(w http.ResponseWriter, r *http.Request, ceremonies signInCeremonies, database signInClientReader,
 	proof *authflow.PasswordProof, baseURL string, ceremonyID string, user *record.User) bool {
 
 	if ceremonyID == "" {
@@ -69,7 +75,11 @@ func carryOnSignIn(w http.ResponseWriter, r *http.Request, ceremonies signInCere
 	}
 	if settings, ok := reqctx.SettingsFrom(r.Context()); ok {
 		registry := signinmethods.Default()
-		policy := registry.ResolvePolicy(r.Context(), settings)
+		client, readErr := database.GetClientByClientIdentifier(r.Context(), nil, authContext.Request().ClientID)
+		if readErr != nil || client == nil {
+			return false
+		}
+		policy := registry.ResolvePolicy(r.Context(), settings).ForClient(client)
 		if !policy.IsUsable() ||
 			!registry.AcceptsAtLevelWithPolicy(policy.Usable, signinmethods.Level1, signinmethods.IDPassword) ||
 			!registry.MethodAccountNeedsMet(signinmethods.IDPassword, user) {

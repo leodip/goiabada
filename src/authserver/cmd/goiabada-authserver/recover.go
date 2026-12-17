@@ -58,6 +58,7 @@ this binary carries.
 Three actions name no user, and need no --email:
   --disable-turnstile            turn the Turnstile challenge off, keeping its site key and secret key
   --reset-sign-in-methods        restore the default sign-in methods for both levels (pwd, otp)
+                                 and clear the admin console client’s exclusions
   --register-admin-console-uris  add the configured admin console's redirect URI and sign-out redirect
                                  URI to admin-console-client when missing
 

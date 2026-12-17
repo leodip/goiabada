@@ -108,6 +108,7 @@ type Client struct {
 	// (including the admin console), dynamically registered clients, and older writers stay strict.
 	// Freshly seeded admin console clients and new clients created through the Admin API default to true.
 	AllowRememberedBrowser bool          `db:"allow_remembered_browser"`
+	DisabledSignInMethods  string        `db:"disabled_sign_in_methods"`
 	Permissions            []Permission  `db:"-"`
 	RedirectURIs           []RedirectURI `db:"-"`
 	// PostLogoutRedirectURIs are the client's sign-out redirect URIs, never read at sign-in (#147).

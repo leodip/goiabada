@@ -1167,6 +1167,7 @@
 "adminconsole.admin_clients.settings.acr_level1" = "Livello 1: solo password"
 "adminconsole.admin_clients.settings.acr_level2_optional" = "Livello 2: password e, quando richiesto, un codice monouso"
 "adminconsole.admin_clients.settings.acr_level2_mandatory" = "Livello 3: sempre password e codice monouso"
+"adminconsole.admin_clients.settings.method_required" = "Obbligatorio"
 "adminconsole.admin_clients.settings.field.allow_remembered_browser" = "Consenti di ricordare un browser"
 "adminconsole.admin_clients.settings.field.allow_remembered_browser_hint" = "Consente agli utenti idonei di scegliere di ricordare il browser su HTTPS quando accedono a questo client con autenticazione a due fattori facoltativa, mentre l'impostazione globale è attiva. Puoi salvare questa preferenza anche se un'altra impostazione la prevale."
 "adminconsole.admin_clients.settings.remember_browser_summary.label" = "Stato salvato dei browser ricordati"
@@ -3262,6 +3263,8 @@
 "handler.settings_remember_browser.lifetime_days_required" = "Inserisci per quanti giorni un browser resta ricordato."
 "handler.settings_remember_browser.lifetime_days_out_of_range" = "La durata per ricordare il browser deve essere compresa tra {{.min}} e {{.max}} giorni."
 
+"handler.client.methods_blocked" = "Il client {{.client}} richiede un metodo di accesso utilizzabile per il livello {{.level}}. Al livello 2 gli utenti devono poter configurare un metodo."
+"handler.client.invalid_methods" = "È possibile disattivare solo i metodi di accesso principali. Elenca ogni metodo una sola volta."
 "handler.settings_sign_in_methods.level_required" = "I metodi di accesso di livello {{.level}} sono obbligatori."
 "handler.settings_sign_in_methods.level_invalid_list" = "I metodi di accesso di livello {{.level}} devono essere un elenco di ID di metodi."
 "handler.settings_sign_in_methods.item_not_string" = "Ogni metodo di accesso di livello {{.level}} deve essere una stringa."

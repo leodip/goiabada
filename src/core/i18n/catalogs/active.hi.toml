@@ -1211,6 +1211,7 @@
 "adminconsole.admin_clients.settings.acr_level1" = "लेवल 1: केवल पासवर्ड"
 "adminconsole.admin_clients.settings.acr_level2_optional" = "लेवल 2: पासवर्ड और, आवश्यकता होने पर, वन-टाइम कोड"
 "adminconsole.admin_clients.settings.acr_level2_mandatory" = "लेवल 3: पासवर्ड और वन-टाइम कोड, हमेशा"
+"adminconsole.admin_clients.settings.method_required" = "आवश्यक"
 "adminconsole.admin_clients.settings.field.allow_remembered_browser" = "ब्राउज़र याद रखने की अनुमति दें"
 "adminconsole.admin_clients.settings.field.allow_remembered_browser_hint" = "ग्लोबल सेटिंग चालू होने पर, वैकल्पिक टू-फ़ैक्टर ऑथेंटिकेशन के साथ इस क्लाइंट में लॉग इन करते समय पात्र उपयोगकर्ताओं को HTTPS पर अपना ब्राउज़र याद रखने का विकल्प चुनने देता है। यह प्राथमिकता तब भी सेव की जा सकती है जब कोई अन्य सेटिंग इसे ओवरराइड कर रही हो।"
 "adminconsole.admin_clients.settings.remember_browser_summary.label" = "सेव की गई ब्राउज़र-याद स्थिति"
@@ -3306,6 +3307,8 @@
 "handler.settings_remember_browser.lifetime_days_required" = "दर्ज करें कि ब्राउज़र कितने दिनों तक याद रखा जाए।"
 "handler.settings_remember_browser.lifetime_days_out_of_range" = "ब्राउज़र याद रखने की अवधि {{.min}} से {{.max}} दिनों के बीच होनी चाहिए।"
 
+"handler.client.methods_blocked" = "क्लाइंट {{.client}} को स्तर {{.level}} के लिए एक उपयोग करने योग्य लॉग इन विधि चाहिए। स्तर 2 पर उपयोगकर्ता एक विधि सेट कर सकें।"
+"handler.client.invalid_methods" = "केवल प्राथमिक लॉग इन विधियां बंद की जा सकती हैं। हर विधि केवल एक बार सूचीबद्ध करें।"
 "handler.settings_sign_in_methods.level_required" = "स्तर {{.level}} के लॉग इन तरीके आवश्यक हैं।"
 "handler.settings_sign_in_methods.level_invalid_list" = "स्तर {{.level}} के लॉग इन तरीके, तरीका आईडी की एक सूची होने चाहिए।"
 "handler.settings_sign_in_methods.item_not_string" = "स्तर {{.level}} का प्रत्येक लॉग इन तरीका एक टेक्स्ट होना चाहिए।"

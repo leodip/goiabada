@@ -30,6 +30,7 @@ func TestCreateClient(t *testing.T) {
 		DefaultACRLevel:                         record.ACRLevel1,
 		// True against the column's default of false, so reading back shows the insert wrote it.
 		AllowRememberedBrowser: true,
+		DisabledSignInMethods:  `["otp"]`,
 	}
 
 	err := database.CreateClient(context.Background(), nil, client)
@@ -86,6 +87,9 @@ func TestCreateClient(t *testing.T) {
 	if createdClient.DefaultACRLevel != client.DefaultACRLevel {
 		t.Errorf("Expected DefaultACRLevel %v, got %v", client.DefaultACRLevel, createdClient.DefaultACRLevel)
 	}
+	if createdClient.DisabledSignInMethods != `["otp"]` {
+		t.Errorf("unexpected disabled methods %q", createdClient.DisabledSignInMethods)
+	}
 	if createdClient.AllowRememberedBrowser != client.AllowRememberedBrowser {
 		t.Errorf("Expected AllowRememberedBrowser %v, got %v", client.AllowRememberedBrowser, createdClient.AllowRememberedBrowser)
 	}
@@ -139,6 +143,7 @@ func TestUpdateClient(t *testing.T) {
 		IncludeOpenIDConnectClaimsInIDToken:     record.ThreeStateSettingOff.String(),
 		DefaultACRLevel:                         record.ACRLevel2Optional,
 		AllowRememberedBrowser:                  true,
+		DisabledSignInMethods:                   `["otp"]`,
 	}
 
 	err = database.UpdateClient(context.Background(), nil, updatedClient)
@@ -195,6 +200,9 @@ func TestUpdateClient(t *testing.T) {
 	}
 	if retrievedClient.DefaultACRLevel != updatedClient.DefaultACRLevel {
 		t.Errorf("Expected DefaultACRLevel %v, got %v", updatedClient.DefaultACRLevel, retrievedClient.DefaultACRLevel)
+	}
+	if retrievedClient.DisabledSignInMethods != `["otp"]` {
+		t.Errorf("unexpected disabled methods %q", retrievedClient.DisabledSignInMethods)
 	}
 	if retrievedClient.AllowRememberedBrowser != updatedClient.AllowRememberedBrowser {
 		t.Errorf("Expected AllowRememberedBrowser %v, got %v", updatedClient.AllowRememberedBrowser, retrievedClient.AllowRememberedBrowser)

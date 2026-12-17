@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"database/sql"
 	"io/fs"
 	"net/http"
 	"time"
@@ -93,6 +94,12 @@ func buildAuthorizePost(d authorizePostDeps) http.HandlerFunc {
 	return HandleAuthorizePost(d.pageRenderer, authflow.NewAuthorizationParking(d.authorizeValidator, d.database), testBaseURL)
 }
 
+type defaultStepClient struct{}
+
+func (defaultStepClient) GetClientByClientIdentifier(context.Context, *sql.Tx, string) (*record.Client, error) {
+	return &record.Client{}, nil
+}
+
 type authLevel1GetDeps struct {
 	pageRenderer  PageRenderer
 	ceremonyStore CeremonyStore
@@ -102,7 +109,7 @@ type authLevel1GetDeps struct {
 
 func buildAuthLevel1Get(d authLevel1GetDeps) http.HandlerFunc {
 	return HandleAuthLevel1Get(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
-		d.pageRenderer, d.ceremonyStore, authflow.NewLevel1Selection(d.registry))
+		d.pageRenderer, d.ceremonyStore, authflow.NewLevel1Selection(defaultStepClient{}, d.registry))
 }
 
 type authLevel1CompletedGetDeps struct {
@@ -157,7 +164,7 @@ type authPwdPostDeps struct {
 func buildAuthPwdPost(d authPwdPostDeps) http.HandlerFunc {
 	return HandleAuthPwdPost(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
 		d.pageRenderer, d.ceremonyStore, credentialFailuresOrNone(d.credentialFailures),
-		authflow.NewPasswordPrompt(d.database), authflow.NewPasswordSubmission(d.database, d.auditLogger))
+		authflow.NewPasswordPrompt(d.database), authflow.NewPasswordSubmission(d.database, defaultStepClient{}, d.auditLogger))
 }
 
 type authLevel2GetDeps struct {
@@ -234,7 +241,7 @@ func buildAuthOTPPost(d authOTPPostDeps) http.HandlerFunc {
 	return HandleAuthOTPPost(testCeremonyBoundary(d.pageRenderer, d.ceremonyStore, d.auditLogger),
 		testClientErrorResponder(d.database, d.pageRenderer, d.templateFS),
 		d.pageRenderer, d.ceremonyStore, credentialFailuresOrNone(d.credentialFailures),
-		authflow.NewOTPSubmission(d.database, d.userSessionManager, d.auditLogger, testDataCipher, rememberBrowser).WithNow(d.now),
+		authflow.NewOTPSubmission(d.database, defaultStepClient{}, d.userSessionManager, d.auditLogger, testDataCipher, rememberBrowser).WithNow(d.now),
 		notifierOrNone(d.notifier))
 }
 

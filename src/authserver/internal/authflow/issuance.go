@@ -187,7 +187,6 @@ func (o *Issuance) Run(ctx context.Context, browser issuanceBrowser, settings *r
 
 	registry := o.registryOrDefault()
 	resolvedPolicy := registry.ResolvePolicy(ctx, settings)
-	activePolicy := resolvedPolicy.Usable
 
 	req := authContext.Request()
 	facts := issuanceFacts{
@@ -195,14 +194,11 @@ func (o *Issuance) Run(ctx context.Context, browser issuanceBrowser, settings *r
 		responseType:             req.ResponseType,
 		hintSubject:              req.IDTokenHintSub,
 		authStateGeneration:      authContext.AuthStateGeneration,
-		level2Evidence:           level2EvidenceOf(registry, activePolicy, authContext),
 		sessionIdentifierPresent: sessionIdentifier != "",
 		acrLevel:                 authContext.ACRLevel,
 		authMethods:              authContext.AuthMethods,
 		registry:                 registry,
 		policySet:                true,
-		policyUsable:             resolvedPolicy.IsUsable(),
-		policy:                   activePolicy,
 		level1AuthCompleted:      authContext.Level1AuthCompleted,
 		freshLevel1Method:        authContext.FreshLevel1Method,
 		freshLevel2Method:        authContext.FreshLevel2Method,
@@ -237,10 +233,17 @@ func (o *Issuance) Run(ctx context.Context, browser issuanceBrowser, settings *r
 				}
 			}
 			client = loaded
+			resolvedPolicy = resolvedPolicy.ForClient(client)
+			facts.policy = resolvedPolicy.Usable
+			facts.policyUsable = resolvedPolicy.IsUsable()
+			facts.level2Evidence = level2EvidenceOf(registry, facts.policy, authContext)
 			facts.registrationLoaded = true
 			facts.registeredRedirectURIs = registered
 			facts.clientEnabled = client != nil && client.Enabled
 			if client != nil {
+				if authContext.AdoptedSessionAuthTime != nil {
+					facts.adoptedTarget = authContext.GetTargetACRLevel(client.DefaultACRLevel)
+				}
 				facts.refusedAdministrativeScopes = protocolvalidation.RefusedAdministrativeScopes(client,
 					issuerScope(authContext))
 			}
@@ -356,6 +359,12 @@ func (o *Issuance) Run(ctx context.Context, browser issuanceBrowser, settings *r
 		})
 		return answerClient(browser, authContext, client, "access_denied", userDisabledDescription), nil
 
+	case issuanceRefuseSecondProof:
+		if authContext.HasPromptValue("none") {
+			return answerClient(browser, authContext, client, oidc.ErrorInteractionRequired, "Higher authentication level required"), nil
+		}
+		return o.refuseUnusableSession(ctx, browser, sessionFreshProofDisallowed, authContext, client, ambientSession, sessionIdentifier), nil
+
 	case issuanceRefuseRememberedBrowserDenied:
 		return o.refuseRememberedBrowserDenied(ctx, browser, authContext, client, sessionIdentifier), nil
 
@@ -400,9 +409,9 @@ func (o *Issuance) Run(ctx context.Context, browser issuanceBrowser, settings *r
 	*scopeField = effectiveScope
 
 	if answer.outcome == issuanceIssueImplicit {
-		return o.issueImplicit(ctx, browser, settings, activePolicy, authContext, client, facts.user, ambientSession, sessionIdentifier)
+		return o.issueImplicit(ctx, browser, settings, facts.policy, authContext, client, facts.user, ambientSession, sessionIdentifier)
 	}
-	return o.issueCode(ctx, browser, settings, activePolicy, authContext, client, ambientSession, sessionIdentifier, presentedSecret)
+	return o.issueCode(ctx, browser, settings, facts.policy, authContext, client, ambientSession, sessionIdentifier, presentedSecret)
 }
 
 // issuerScope is the scope the issuers read: ConsentedScope when the consent screen wrote one, else
@@ -512,7 +521,7 @@ func (o *Issuance) refuseUnusableSession(ctx context.Context, browser issuanceBr
 			slog.WarnContext(ctx, "this silent ceremony names a level 2 proof from a credential the user no longer holds at that generation, returning login_required instead of issuing anything",
 				"ceremony_user_id", authContext.UserID)
 		case sessionFreshProofDisallowed:
-			slog.WarnContext(ctx, "a fresh sign-in proof in this silent ceremony is no longer accepted under the active policy, returning login_required instead of issuing anything",
+			slog.WarnContext(ctx, "a sign-in proof in this silent ceremony is no longer accepted under the active policy, returning login_required instead of issuing anything",
 				"reason", "method_disallowed",
 				"ceremony_user_id", authContext.UserID)
 		case sessionLevelUnearned:
@@ -548,7 +557,7 @@ func (o *Issuance) refuseUnusableSession(ctx context.Context, browser issuanceBr
 		slog.WarnContext(ctx, "this ceremony names a level 2 proof from a credential the user no longer holds at that generation, restarting level 1 instead of issuing anything",
 			"ceremony_user_id", authContext.UserID)
 	case sessionFreshProofDisallowed:
-		slog.WarnContext(ctx, "a fresh sign-in proof in this ceremony is no longer accepted under the active policy, restarting level 1 instead of issuing anything",
+		slog.WarnContext(ctx, "a sign-in proof in this ceremony is no longer accepted under the active policy, restarting level 1 instead of issuing anything",
 			"reason", "method_disallowed",
 			"ceremony_user_id", authContext.UserID)
 	case sessionLevelUnearned:

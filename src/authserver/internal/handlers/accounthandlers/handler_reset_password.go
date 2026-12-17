@@ -234,6 +234,7 @@ func rejectResetPassword(pageRenderer PageRenderer, auditLogger AuditLogger, w h
 // It embeds the revocation port because a completed reset revokes the credentials issued under
 // the old password.
 type resetPasswordDatabase interface {
+	signInClientReader
 	revocation.Database
 
 	GetUserByForgotPasswordCodeHash(ctx context.Context, tx *sql.Tx, codeHash string) (*record.User, error)
@@ -654,7 +655,7 @@ func HandleResetPasswordPost(
 		}
 
 		ceremonyID := registrationCeremonyID(r)
-		if !carryOnReset(w, r, ceremonies, proof, baseURL, ceremonyID, replaced, result.NewGeneration, passwordHash) {
+		if !carryOnReset(w, r, ceremonies, database, proof, baseURL, ceremonyID, replaced, result.NewGeneration, passwordHash) {
 			bind := map[string]interface{}{
 				"passwordReset":       true,
 				"email":               user.Email,
@@ -693,7 +694,7 @@ func HandleResetPasswordPost(
 // just set, passwordHash, and newGeneration, the authentication generation the reset advanced to
 // when it signed the user out everywhere, so the sign-in it carries on is not itself refused for the
 // generation it replaced.
-func carryOnReset(w http.ResponseWriter, r *http.Request, ceremonies signInCeremonies,
+func carryOnReset(w http.ResponseWriter, r *http.Request, ceremonies signInCeremonies, database signInClientReader,
 	proof *authflow.PasswordProof, baseURL string, ceremonyID string, replaced *record.User,
 	newGeneration int64, passwordHash string) bool {
 
@@ -703,5 +704,5 @@ func carryOnReset(w http.ResponseWriter, r *http.Request, ceremonies signInCerem
 	proven := *replaced
 	proven.PasswordHash = passwordHash
 	proven.AuthStateGeneration = newGeneration
-	return carryOnSignIn(w, r, ceremonies, proof, baseURL, ceremonyID, &proven)
+	return carryOnSignIn(w, r, ceremonies, database, proof, baseURL, ceremonyID, &proven)
 }

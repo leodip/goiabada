@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -63,6 +64,7 @@ type BrandOption struct {
 // enabled state are drawn from. They differ only when a refused save is drawn again, with the
 // inputs keeping what was typed (#522).
 type ClientSettings struct {
+	DisabledSignInMethods       []string
 	ClientID                    int64
 	ClientIdentifier            string
 	Description                 string
@@ -111,6 +113,7 @@ func clientSettingsFrom(c *api.ClientResponse) ClientSettings {
 		AuthorizationCodeEnabled:    c.AuthorizationCodeEnabled,
 		DefaultACRLevel:             c.DefaultACRLevel,
 		AllowRememberedBrowser:      c.AllowRememberedBrowser,
+		DisabledSignInMethods:       c.DisabledSignInMethods,
 		IsSystemLevelClient:         c.IsSystemLevelClient,
 		CreatedViaDCR:               c.CreatedViaDCR,
 		BrandID:                     brandIDOf(c.BrandID),
@@ -119,7 +122,7 @@ func clientSettingsFrom(c *api.ClientResponse) ClientSettings {
 }
 
 // expectedClientSettingsFormFromResponse builds the single hidden form snapshot carried by the
-// editable Client Settings page: the 17 fields sent to PUT /api/v1/admin/clients/{id} plus the
+// editable Client Settings page: the 18 fields sent to PUT /api/v1/admin/clients/{id} plus the
 // page-load administrativeScopesAllowed and brandId choices used in the console only (#1202
 // decisions 5 and 7).
 func expectedClientSettingsFormFromResponse(c *api.ClientResponse) render.ExpectedClientSettingsForm {
@@ -145,6 +148,7 @@ func expectedClientSettingsFormFromResponse(c *api.ClientResponse) render.Expect
 			ShowWebsiteURL:           c.ShowWebsiteURL,
 			DefaultACRLevel:          c.DefaultACRLevel,
 			AllowRememberedBrowser:   c.AllowRememberedBrowser,
+			DisabledSignInMethods:    append([]string{}, c.DisabledSignInMethods...),
 			IsPublic:                 c.IsPublic,
 			AuthorizationCodeEnabled: c.AuthorizationCodeEnabled,
 		},
@@ -235,10 +239,48 @@ func bindBrands(httpHelper HTTPHelper, w http.ResponseWriter, r *http.Request, a
 	return true
 }
 
+type clientMethodChoice struct {
+	ID, Label                   string
+	Allowed, Required, Editable bool
+}
+
+func clientMethodChoices(ctx context.Context, methods []api.ClientSignInMethod, disabled, storedDisabled []string) []clientMethodChoice {
+	choices := make([]clientMethodChoice, 0, len(methods))
+	for _, method := range methods {
+		label, _ := render.SignInMethodName(ctx, method.ID)
+		// A reset can make an excluded method required. Keep it editable
+		// until the restoration is saved, including after a refused edit.
+		allowed := !slices.Contains(disabled, method.ID)
+		choices = append(choices, clientMethodChoice{
+			ID: method.ID, Label: label, Allowed: allowed, Required: method.Required,
+			Editable: !method.Required || !allowed || slices.Contains(storedDisabled, method.ID),
+		})
+	}
+	return choices
+}
+
+// Only change methods drawn on the submitted page. A newly registered method
+// follows the deployment even if the page predates its registration.
+func submittedDisabledMethods(r *http.Request, baseline []string) []string {
+	disabled := append([]string{}, baseline...)
+	for _, id := range r.PostForm["shownSignInMethod"] {
+		if slices.Contains(r.PostForm["allowedSignInMethod"], id) {
+			disabled = slices.DeleteFunc(disabled, func(old string) bool { return old == id })
+		} else if !slices.Contains(disabled, id) {
+			disabled = append(disabled, id)
+		}
+	}
+	return disabled
+}
+
 // renderSettings draws the Settings tab from bind, with the Brand select's brands.
 func renderSettings(httpHelper HTTPHelper, w http.ResponseWriter, r *http.Request, apiClient clientSettingsBrandsAPI,
 	accessToken string, bind map[string]interface{}) {
 
+	client := bind["client"].(ClientSettings)
+	global := bind["global"].(api.ClientGlobalSettingsResponse)
+	stored := bind["storedClient"].(ClientSettings)
+	bind["methodChoices"] = clientMethodChoices(r.Context(), global.SignInMethods, client.DisabledSignInMethods, stored.DisabledSignInMethods)
 	if !bindBrands(httpHelper, w, r, apiClient, accessToken, bind) {
 		return
 	}
@@ -459,6 +501,7 @@ func HandleSettingsPost(
 			sentRememberConsent = &rememberConsent
 		}
 
+		disabled := submittedDisabledMethods(r, expectedForm.DisabledSignInMethods)
 		allowRememberedBrowser, sentAllowRememberedBrowser := submittedAllowRememberedBrowser(r, clientResp.AllowRememberedBrowser)
 
 		brandID, brandSubmitted := submittedBrand(r, clientResp.BrandID)
@@ -493,6 +536,7 @@ func HandleSettingsPost(
 			AuthorizationCodeEnabled:    clientResp.AuthorizationCodeEnabled,
 			DefaultACRLevel:             r.PostFormValue("defaultAcrLevel"),
 			AllowRememberedBrowser:      allowRememberedBrowser,
+			DisabledSignInMethods:       disabled,
 			IsSystemLevelClient:         isSystemLevelClient,
 			CreatedViaDCR:               clientResp.CreatedViaDCR,
 			BrandID:                     brandIDOf(brandID),
@@ -515,7 +559,7 @@ func HandleSettingsPost(
 			})
 		}
 
-		// Build API request carrying only the 17 main settings fields in ExpectedSettings (#1202
+		// Build API request carrying only the 18 main settings fields in ExpectedSettings (#1202
 		// decisions 5 and 6).
 		expectedAPI := expectedForm.ExpectedClientSettings
 		updateReq := &api.UpdateClientSettingsRequest{
@@ -534,6 +578,9 @@ func HandleSettingsPost(
 			ShowWebsiteURL:         adminClientSettings.ShowWebsiteURL,
 			AllowRememberedBrowser: sentAllowRememberedBrowser,
 			ExpectedSettings:       &expectedAPI,
+		}
+		if !slices.Equal(disabled, expectedAPI.DisabledSignInMethods) {
+			updateReq.DisabledSignInMethods = &disabled
 		}
 		if clientResp.AuthorizationCodeEnabled {
 			updateReq.DefaultACRLevel = r.PostFormValue("defaultAcrLevel")

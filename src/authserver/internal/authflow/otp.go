@@ -173,11 +173,15 @@ func (o *OTPPrompt) Run(ctx context.Context, browser stepProofBrowser, settings 
 		return OTPPromptResult{NextStep: "/auth/level1", SaveErr: restarted.SaveErr}, nil
 	}
 
-	client, display, err := loadClientAndDisplay(ctx, o.database, authContext)
+	client, err := proof.stepClient(ctx, o.database, authContext)
 	if err != nil {
 		return OTPPromptResult{}, err
 	}
-
+	if !proof.applyClient(registry, client, authContext) || !registry.AcceptsProofForUser(proof.Policy, signinmethods.Level2, signinmethods.IDOTP, user) {
+		restarted := restartStepProof(ctx, browser, authContext, "method_disallowed")
+		return OTPPromptResult{NextStep: "/auth/level1", SaveErr: restarted.SaveErr}, nil
+	}
+	display := getClientDisplayInfo(ctx, o.database, client)
 	if user.OTPEnabled {
 		transition := captureRememberedBrowserTransition(authContext)
 		authContext.OTPKeyURL = ""
@@ -253,6 +257,7 @@ type otpSubmissionBrowser interface {
 // against the ceremony's enrolment key and then stores that key as the user's authenticator, and
 // records level 2 as performed by this ceremony. The route table builds one.
 type OTPSubmission struct {
+	clients         clientReader
 	database        otpSubmissionDatabase
 	sessions        sessionValidity
 	auditLogger     auditLogger
@@ -265,10 +270,11 @@ type OTPSubmission struct {
 // NewOTPSubmission builds the operation over the database it reads and writes, the session validity
 // check, the audit log, the cipher a stored authenticator's seed is encrypted under, and the
 // trusted remembered-browser sign-in policy.
-func NewOTPSubmission(database otpSubmissionDatabase, sessions sessionValidity, auditLogger auditLogger,
+func NewOTPSubmission(database otpSubmissionDatabase, clients clientReader, sessions sessionValidity, auditLogger auditLogger,
 	dataCipher *encryption.DataCipher, rememberBrowser rememberbrowser.SignInPolicy) *OTPSubmission {
 
 	return &OTPSubmission{
+		clients:         clients,
 		database:        database,
 		sessions:        sessions,
 		auditLogger:     auditLogger,
@@ -464,6 +470,14 @@ func (o *OTPSubmission) Run(ctx context.Context, browser otpSubmissionBrowser, s
 		return OTPSubmissionResult{Answer: OTPRestarted, NextStep: "/auth/level1", SaveErr: restarted.SaveErr}, nil
 	}
 
+	client, err := proof.stepClient(ctx, o.clients, authContext)
+	if err != nil {
+		return OTPSubmissionResult{}, err
+	}
+	if !proof.applyClient(registry, client, authContext) || !registry.AcceptsProofForUser(proof.Policy, signinmethods.Level2, signinmethods.IDOTP, proof.User) {
+		restarted := restartStepProof(ctx, browser, authContext, "method_disallowed")
+		return OTPSubmissionResult{Answer: OTPRestarted, NextStep: "/auth/level1", SaveErr: restarted.SaveErr}, nil
+	}
 	submitted := readSubmission()
 	if submitted.Kind == OTPFormRecoveryCode {
 		if !registry.AcceptsProofForUser(proof.Policy, signinmethods.Level2, signinmethods.IDRecoveryCode, proof.User) {

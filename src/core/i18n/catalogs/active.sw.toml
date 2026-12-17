@@ -1194,6 +1194,7 @@
 "adminconsole.admin_clients.settings.acr_level1" = "Ngazi ya 1: nenosiri pekee"
 "adminconsole.admin_clients.settings.acr_level2_optional" = "Ngazi ya 2: nenosiri na, inapohitajika, msimbo wa mara moja"
 "adminconsole.admin_clients.settings.acr_level2_mandatory" = "Ngazi ya 3: nenosiri na msimbo wa mara moja, kila wakati"
+"adminconsole.admin_clients.settings.method_required" = "Lazima"
 "adminconsole.admin_clients.settings.field.allow_remembered_browser" = "Ruhusu kukumbuka kivinjari"
 "adminconsole.admin_clients.settings.field.allow_remembered_browser_hint" = "Huwaruhusu watumiaji wanaostahiki kuchagua kukumbuka kivinjari chao kupitia HTTPS wanapoingia kwa mteja huyu kwa uthibitishaji wa hatua mbili wa hiari, wakati mpangilio wa jumla umewashwa. Kuhifadhi chaguo hili hufanya kazi hata wakati mpangilio mwingine unalibadilisha."
 "adminconsole.admin_clients.settings.remember_browser_summary.label" = "Hali iliyohifadhiwa ya vivinjari vilivyokumbukwa"
@@ -3289,6 +3290,8 @@
 "handler.settings_remember_browser.lifetime_days_required" = "Ingiza idadi ya siku ambazo kivinjari kinabaki kimekumbukwa."
 "handler.settings_remember_browser.lifetime_days_out_of_range" = "Muda wa matumizi wa kivinjari kilichokumbukwa lazima uwe kati ya siku {{.min}} na {{.max}}."
 
+"handler.client.methods_blocked" = "Kiteja {{.client}} kinahitaji njia inayoweza kutumika ya kuingia kwa kiwango cha {{.level}}. Katika kiwango cha 2, watumiaji lazima waweze kusanidi njia."
+"handler.client.invalid_methods" = "Ni njia kuu za kuingia pekee zinazoweza kuzimwa. Orodhesha kila njia mara moja."
 "handler.settings_sign_in_methods.level_required" = "Mbinu za kuingia za kiwango cha {{.level}} zinahitajika."
 "handler.settings_sign_in_methods.level_invalid_list" = "Mbinu za kuingia za kiwango cha {{.level}} lazima ziwe orodha ya vitambulisho vya mbinu."
 "handler.settings_sign_in_methods.item_not_string" = "Kila mbinu ya kuingia ya kiwango cha {{.level}} lazima iwe maandishi."

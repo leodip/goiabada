@@ -326,6 +326,9 @@ func TestSettingsSectionSaves_EverySaveKeepsWhatOtherSectionsSavedMeanwhile(t *t
 					stored := settingsSavedMeanwhile()
 					return &stored, nil
 				}).Once()
+			if save.name == "sign-in methods" {
+				database.EXPECT().GetAllClients(mock.Anything, settingsSaveTx).Return(nil, nil).Once()
+			}
 			var saved record.Settings
 			database.EXPECT().UpdateSettings(mock.Anything, settingsSaveTx, mock.Anything).
 				Run(func(_ context.Context, _ *sql.Tx, settings *record.Settings) {
@@ -512,6 +515,10 @@ func (s *lockingSettingsStore) CapRememberedBrowserExpiries(context.Context, *sq
 	return 0, nil
 }
 
+func (s *lockingSettingsStore) GetAllClients(context.Context, *sql.Tx) ([]record.Client, error) {
+	return nil, nil
+}
+
 func (s *lockingSettingsStore) GetUserByIDForUpdate(context.Context, *sql.Tx, int64) (*record.User, error) {
 	return nil, nil
 }
@@ -629,6 +636,9 @@ func TestSettingsSectionSaves_TheAuditRecordsTheValuesTheSaveReplaced(t *testing
 					stored := settingsSavedMeanwhile()
 					return &stored, nil
 				}).Once()
+			if save.name == "sign-in methods" {
+				database.EXPECT().GetAllClients(mock.Anything, settingsSaveTx).Return(nil, nil).Once()
+			}
 			database.EXPECT().UpdateSettings(mock.Anything, settingsSaveTx, mock.Anything).Return(nil).Once()
 
 			rr := serveSectionSave(save, database, auditLogger, save.body(t), settingsAsTheRequestLoadedThem())
@@ -667,6 +677,9 @@ func TestSettingsSectionSaves_ARerunBodyWritesAndRecordsTheCommittedAttempt(t *t
 					}
 					return &stored, nil
 				}).Times(2)
+			if save.name == "sign-in methods" {
+				database.EXPECT().GetAllClients(mock.Anything, settingsSaveTx).Return(nil, nil).Twice()
+			}
 			var writes []record.Settings
 			database.EXPECT().UpdateSettings(mock.Anything, settingsSaveTx, mock.Anything).
 				Run(func(_ context.Context, _ *sql.Tx, settings *record.Settings) { writes = append(writes, *settings) }).

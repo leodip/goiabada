@@ -711,7 +711,7 @@ func TestWireJSON_ClientFamily(t *testing.T) {
 			`"refreshTokenOfflineMaxLifetimeInSeconds":86400,` +
 			`"includeOpenIDConnectClaimsInAccessToken":"on",` +
 			`"includeOpenIDConnectClaimsInIdToken":"off","defaultAcrLevel":"urn:goiabada:level1",` +
-			`"allowRememberedBrowser":` + allowRemembered
+			`"disabledSignInMethods":[],"allowRememberedBrowser":` + allowRemembered
 	}
 
 	systemLevel := *client

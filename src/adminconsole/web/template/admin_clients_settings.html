@@ -175,6 +175,20 @@
       </ul>
     </div>
     {{ end }}
+    {{ if .methodChoices }}
+    <fieldset class="field">
+      <legend class="field-label">{{ T $.ctx "adminconsole.admin_menu.settings_sign_in_methods" }}</legend>
+      <div class="check-list">
+        {{ range $i, $method := .methodChoices }}
+        {{ if $method.Editable }}<input type="hidden" name="shownSignInMethod" value="{{ $method.ID }}">{{ end }}
+        <label class="check-row" for="signInMethod-{{ $i }}">
+          <input type="checkbox" id="signInMethod-{{ $i }}" name="allowedSignInMethod" value="{{ $method.ID }}"{{ if $method.Allowed }} checked{{ end }}{{ if not $method.Editable }} disabled{{ end }}>
+          <span class="choice-label"><bdi>{{ $method.Label }}</bdi>{{ if $method.Required }} ({{ T $.ctx "adminconsole.admin_clients.settings.method_required" }}){{ end }}</span>
+        </label>
+        {{ end }}
+      </div>
+    </fieldset>
+    {{ end }}
     <input type="hidden" name="allowRememberedBrowserPresent" value="1">
     <div class="check-list">
       <label class="check-row" for="allowRememberedBrowser">
@@ -333,6 +347,10 @@
         {{- else if eq .storedClient.DefaultACRLevel "urn:goiabada:level2_mandatory" }}{{ T $.ctx "adminconsole.admin_clients.settings.acr_level2_mandatory" }}
         {{- else }}<bdi dir="ltr">{{ .storedClient.DefaultACRLevel }}</bdi>{{ end -}}
       </dd>
+      {{ end }}
+      {{ range .methodChoices }}
+      <dt><bdi>{{ .Label }}</bdi></dt>
+      <dd>{{ if not .Allowed }}{{ T $.ctx "common.button.no" }}{{ else if .Required }}{{ T $.ctx "adminconsole.admin_clients.settings.method_required" }}{{ else }}{{ T $.ctx "common.button.yes" }}{{ end }}</dd>
       {{ end }}
       <dt>{{ T $.ctx "adminconsole.admin_clients.settings.field.allow_remembered_browser" }}</dt>
       <dd>{{ if .storedClient.AllowRememberedBrowser }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>

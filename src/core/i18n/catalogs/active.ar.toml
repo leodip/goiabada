@@ -1265,6 +1265,7 @@
 "adminconsole.admin_clients.settings.acr_level1" = "المستوى 1: كلمة المرور فقط"
 "adminconsole.admin_clients.settings.acr_level2_optional" = "المستوى 2: كلمة المرور، ورمز لمرة واحدة عند الحاجة"
 "adminconsole.admin_clients.settings.acr_level2_mandatory" = "المستوى 3: كلمة المرور ورمز لمرة واحدة، دائمًا"
+"adminconsole.admin_clients.settings.method_required" = "مطلوبة"
 "adminconsole.admin_clients.settings.field.allow_remembered_browser" = "السماح بتذكر المتصفح"
 "adminconsole.admin_clients.settings.field.allow_remembered_browser_hint" = "يتيح للمستخدمين المؤهلين اختيار تذكر متصفحهم عبر HTTPS عند تسجيل الدخول إلى هذا العميل بالمصادقة الثنائية الاختيارية، عندما يكون الإعداد العام مفعلًا. يعمل حفظ هذا التفضيل حتى عندما يتجاوزه إعداد آخر."
 "adminconsole.admin_clients.settings.remember_browser_summary.label" = "حالة تذكر المتصفح المحفوظة"
@@ -3436,6 +3437,8 @@
 "handler.settings_remember_browser.lifetime_days_required" = "يرجى إدخال عدد الأيام التي يبقى فيها المتصفح محفوظًا."
 "handler.settings_remember_browser.lifetime_days_out_of_range" = "يجب أن تكون مدة تذكر المتصفح بين {{.min}} و{{.max}} يومًا."
 
+"handler.client.methods_blocked" = "يحتاج العميل {{.client}} إلى طريقة تسجيل دخول متاحة للمستوى {{.level}}. في المستوى 2، يجب أن يتمكن المستخدمون من إعداد طريقة."
+"handler.client.invalid_methods" = "لا يمكن إيقاف سوى طرق تسجيل الدخول الأساسية. أدرج كل طريقة مرة واحدة."
 "handler.settings_sign_in_methods.level_required" = "طرق تسجيل الدخول للمستوى {{.level}} مطلوبة."
 "handler.settings_sign_in_methods.level_invalid_list" = "يجب أن تكون طرق تسجيل الدخول للمستوى {{.level}} قائمة بمعرفات الطرق."
 "handler.settings_sign_in_methods.item_not_string" = "يجب أن تكون كل طريقة تسجيل دخول للمستوى {{.level}} نصًا."

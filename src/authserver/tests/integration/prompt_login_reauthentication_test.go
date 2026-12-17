@@ -11,6 +11,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/core/oauth"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -103,7 +104,7 @@ func (fx *reauthFixture) signIn(t *testing.T, browser *http.Client, client *reco
 
 	authorizeURL := appConfig.AuthServer.BaseURL + "/auth/authorize/?client_id=" + client.ClientIdentifier +
 		"&redirect_uri=" + url.QueryEscape(redirectURI.URI) +
-		"&response_type=code&code_challenge_method=S256&code_challenge=" + randomCodeChallenge() +
+		"&response_type=code&code_challenge_method=S256&code_challenge=" + oauth.GeneratePKCECodeChallenge(testCodeVerifier) +
 		"&scope=" + url.QueryEscape("openid") + "&state=" + fake.LetterN(8) + "&nonce=" + fake.LetterN(8)
 	if prompt != "" {
 		authorizeURL += "&prompt=" + prompt
@@ -119,7 +120,9 @@ func (fx *reauthFixture) signIn(t *testing.T, browser *http.Client, client *reco
 			parsed, err := url.Parse(location)
 			require.NoError(t, err)
 			require.Empty(t, parsed.Query().Get("error"), "the sign-in was refused: %s", location)
-			return loadCodeFromDatabase(t, parsed.Query().Get("code")), steps
+			issued := loadCodeFromDatabase(t, parsed.Query().Get("code"))
+			issued.Code = parsed.Query().Get("code")
+			return issued, steps
 		}
 		parsed, err := url.Parse(location)
 		require.NoError(t, err)
@@ -228,4 +231,111 @@ func TestSSO_AtALowerLevelLeavesTheSessionAsItWas(t *testing.T) {
 	session := reauthSession(t, sso)
 	assert.Equal(t, record.ACRLevel2Mandatory, session.ACRLevel)
 	assert.Equal(t, "pwd otp", session.AuthMethods)
+}
+
+// Simulate a session made before a level-1 method was retired. Only password
+// ships at level 1, so a live client cannot turn it off without a replacement.
+func TestSSO_ObsoleteFirstMethodRequiresFreshAuthentication(t *testing.T) {
+	fx := newReauthFixture(t)
+	browser := createHTTPClient(t)
+	first, _ := fx.signIn(t, browser, fx.level3Client, fx.level3URI, "")
+	session := reauthSession(t, first)
+	session.AuthMethods = "retired otp"
+	ctx := context.Background()
+	require.NoError(t, database.UpdateUserSession(ctx, nil, session))
+
+	secret := fake.Password(32)
+	encrypted, err := dataCipher.Encrypt(secret)
+	require.NoError(t, err)
+	fx.level1Client.ClientSecretEncrypted = encrypted
+	require.NoError(t, database.UpdateClient(ctx, nil, fx.level1Client))
+	second, steps := fx.signIn(t, browser, fx.level1Client, fx.level1URI, "")
+	require.Equal(t, []string{"pwd"}, steps)
+	assert.Equal(t, first.SessionIdentifier, second.SessionIdentifier)
+	assert.Equal(t, "pwd", reauthSession(t, second).AuthMethods)
+	tokens := postToTokenEndpoint(t, browser, appConfig.AuthServer.BaseURL+"/auth/token", url.Values{
+		"grant_type": {"authorization_code"}, "client_id": {fx.level1Client.ClientIdentifier},
+		"client_secret": {secret}, "code": {second.Code}, "redirect_uri": {fx.level1URI.URI}, "code_verifier": {testCodeVerifier},
+	})
+	require.NotEmpty(t, tokens["id_token"])
+	claims := decodeJWTPayload(t, tokens["id_token"].(string))
+	assert.Equal(t, []any{"pwd"}, claims["amr"])
+	assert.Equal(t, string(record.ACRLevel1), claims["acr"])
+}
+
+// Until there are two selectable second methods, a retired method on a
+// historical session exercises the same filtering through the HTTP endpoints.
+func TestSSO_ObsoleteSecondMethodOnlyLendsFirstProof(t *testing.T) {
+	fx := newReauthFixture(t)
+	browser := createHTTPClient(t)
+	first, _ := fx.signIn(t, browser, fx.level3Client, fx.level3URI, "")
+	session := reauthSession(t, first)
+	session.AuthMethods = "pwd retired"
+	session.Level1AuthTime = session.AuthTime.Add(-10 * time.Minute)
+	require.NoError(t, database.UpdateUserSession(context.Background(), nil, session))
+
+	for _, prompt := range []string{"", "none"} {
+		grant, steps := fx.signIn(t, browser, fx.level1Client, fx.level1URI, prompt)
+		require.Empty(t, steps)
+		assert.Equal(t, record.ACRLevel1, grant.ACRLevel)
+		assert.Equal(t, "pwd", grant.AuthMethods)
+		assert.Equal(t, session.Level1AuthTime.Unix(), grant.AuthenticatedAt.Unix())
+		stored := reauthSession(t, grant)
+		assert.Equal(t, session.AuthMethods, stored.AuthMethods)
+		assert.Equal(t, session.ACRLevel, stored.ACRLevel)
+		assert.Equal(t, session.AuthTime.Unix(), stored.AuthTime.Unix())
+	}
+
+	// Only the excluded method was used in the last minute.
+	assertReauthMaxAgeExpired(t, browser, fx.level1Client, fx.level1URI)
+
+	// A mandatory request adds an accepted proof without removing the historical one.
+	stepped, steps := fx.signIn(t, browser, fx.level3Client, fx.level3URI, "")
+	require.Equal(t, []string{"otp"}, steps)
+	assert.Equal(t, "pwd otp mfa", stepped.AuthMethods)
+	assert.Equal(t, record.ACRLevel2Mandatory, stepped.ACRLevel)
+	updated := reauthSession(t, stepped)
+	assert.Equal(t, "pwd retired otp", updated.AuthMethods)
+	require.True(t, updated.AuthTime.After(updated.Level1AuthTime))
+	assert.Equal(t, updated.AuthTime.Unix(), stepped.AuthenticatedAt.Unix(), "fresh OTP carries its own proof time")
+
+	// On later reuse, filtering removes one method even though the last listed
+	// proof is accepted. Both forms of SSO keep the strength but use the older time.
+	for _, prompt := range []string{"", "none"} {
+		reused, prompts := fx.signIn(t, browser, fx.level3Client, fx.level3URI, prompt)
+		require.Empty(t, prompts)
+		assert.Equal(t, record.ACRLevel2Mandatory, reused.ACRLevel)
+		assert.Equal(t, "pwd otp mfa", reused.AuthMethods)
+		assert.Equal(t, updated.Level1AuthTime.Unix(), reused.AuthenticatedAt.Unix())
+		stored := reauthSession(t, reused)
+		assert.Equal(t, updated.AuthTime.Unix(), stored.AuthTime.Unix())
+		assert.Equal(t, updated.AuthMethods, stored.AuthMethods)
+	}
+	assertReauthMaxAgeExpired(t, browser, fx.level3Client, fx.level3URI)
+}
+
+func assertReauthMaxAgeExpired(t *testing.T, browser *http.Client, client *record.Client, uri *record.RedirectURI) {
+	t.Helper()
+	params := url.Values{
+		"client_id": {client.ClientIdentifier}, "redirect_uri": {uri.URI},
+		"response_type": {"code"}, "scope": {"openid"}, "state": {fake.LetterN(8)}, "nonce": {fake.LetterN(8)},
+		"code_challenge_method": {"S256"}, "code_challenge": {oauth.GeneratePKCECodeChallenge(testCodeVerifier)},
+		"max_age": {"60"},
+	}
+	for _, silent := range []bool{true, false} {
+		if silent {
+			params.Set("prompt", "none")
+		} else {
+			params.Del("prompt")
+		}
+		resp := loadPage(t, browser, appConfig.AuthServer.BaseURL+"/auth/authorize/?"+params.Encode())
+		require.NoError(t, resp.Body.Close())
+		redirect, err := resp.Location()
+		require.NoError(t, err)
+		if silent {
+			assert.Equal(t, "login_required", redirect.Query().Get("error"))
+		} else {
+			assert.Equal(t, "/auth/level1", redirect.Path)
+		}
+	}
 }

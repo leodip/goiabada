@@ -368,6 +368,7 @@ func TestAdminRoutes_ProtectedActionsHandleStepUpBeforeClassification(t *testing
 
 	expectedClientSettings, err := render.EncodeExpectedSettings(render.ExpectedClientSettingsForm{
 		ExpectedClientSettings: api.ExpectedClientSettings{
+			DisabledSignInMethods:    []string{},
 			ClientIdentifier:         "app-client",
 			Enabled:                  true,
 			AuthorizationCodeEnabled: true,
@@ -1036,6 +1037,7 @@ func TestAdminRoutes_StepUpEdgeCases(t *testing.T) {
 
 				expectedClientSettings, err := render.EncodeExpectedSettings(render.ExpectedClientSettingsForm{
 					ExpectedClientSettings: api.ExpectedClientSettings{
+						DisabledSignInMethods:    []string{},
 						ClientIdentifier:         "app-client",
 						Enabled:                  true,
 						AuthorizationCodeEnabled: true,

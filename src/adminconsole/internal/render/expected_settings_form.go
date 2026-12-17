@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"unicode/utf8"
 
@@ -212,7 +213,7 @@ func DecodeExpectedResourceSettings(values []string) (api.ExpectedResourceSettin
 }
 
 // ExpectedClientSettingsForm carries the client's page-load snapshot in the single hidden
-// expectedSettings form field on Client Settings: the 17 fields sent to PUT /api/v1/admin/clients/{id}
+// expectedSettings form field on Client Settings: the 18 fields sent to PUT /api/v1/admin/clients/{id}
 // plus the console-only page-load administrativeScopesAllowed and brandId choices used to tell
 // deliberate sub-operation changes apart from concurrent updates without adding either field to
 // the main API expectation (#1202 decisions 5 and 7).
@@ -225,7 +226,7 @@ type ExpectedClientSettingsForm struct {
 // DecodeExpectedClientSettingsForm strictly decodes a posted client Settings expectedSettings value.
 func DecodeExpectedClientSettingsForm(values []string) (ExpectedClientSettingsForm, bool) {
 	obj, ok := DecodeExpectedSettingsJSON(values)
-	if !ok || !obj.HasExactFieldCount(19) {
+	if !ok || !obj.HasExactFieldCount(20) {
 		return ExpectedClientSettingsForm{}, false
 	}
 	clientIdentifier, ok := obj.String("clientIdentifier")
@@ -284,6 +285,10 @@ func DecodeExpectedClientSettingsForm(values []string) (ExpectedClientSettingsFo
 	if !ok {
 		return ExpectedClientSettingsForm{}, false
 	}
+	var disabled []string
+	if json.Unmarshal(obj.fields["disabledSignInMethods"], &disabled) != nil || disabled == nil || slices.Contains(disabled, "") {
+		return ExpectedClientSettingsForm{}, false
+	}
 	allowRememberedBrowser, ok := obj.Bool("allowRememberedBrowser")
 	if !ok {
 		return ExpectedClientSettingsForm{}, false
@@ -321,6 +326,7 @@ func DecodeExpectedClientSettingsForm(values []string) (ExpectedClientSettingsFo
 			ShowWebsiteURL:           showWebsiteURL,
 			DefaultACRLevel:          defaultACRLevel,
 			AllowRememberedBrowser:   allowRememberedBrowser,
+			DisabledSignInMethods:    disabled,
 			IsPublic:                 isPublic,
 			AuthorizationCodeEnabled: authorizationCodeEnabled,
 		},

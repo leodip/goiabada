@@ -56,6 +56,8 @@ type Database interface {
 	CreatePostLogoutRedirectURI(ctx context.Context, tx *sql.Tx, postLogoutRedirectURI *record.PostLogoutRedirectURI) error
 	CreateRedirectURI(ctx context.Context, tx *sql.Tx, redirectURI *record.RedirectURI) error
 	CreateUserPermission(ctx context.Context, tx *sql.Tx, userPermission *record.UserPermission) error
+	GetClientByIDForUpdate(context.Context, *sql.Tx, int64) (*record.Client, error)
+	UpdateClient(context.Context, *sql.Tx, *record.Client) error
 	GetClientByClientIdentifier(ctx context.Context, tx *sql.Tx, clientIdentifier string) (*record.Client, error)
 	GetPermissionsByResourceID(ctx context.Context, tx *sql.Tx, resourceID int64) ([]record.Permission, error)
 	GetResourceByResourceIdentifier(ctx context.Context, tx *sql.Tx, resourceIdentifier string) (*record.Resource, error)
@@ -300,7 +302,7 @@ func Run(ctx context.Context, database Database, auditLogger AuditLogger, req Re
 				return settingsErr
 			}
 			outcome.TurnstileDisabled = turnstile.done
-			outcome.SignInMethodsReset = signInMethods.Changed
+			outcome.SignInMethodsReset = signInMethods.Changed || signInMethods.ConsoleReset
 		}
 
 		if passwordHash != "" {
@@ -480,7 +482,7 @@ func runWithoutUser(ctx context.Context, database Database, auditLogger AuditLog
 	logAdminConsoleURIsChange(ctx, auditLogger, consoleURIs)
 	return Outcome{
 		TurnstileDisabled:  turnstile.done,
-		SignInMethodsReset: signInMethods.Changed,
+		SignInMethodsReset: signInMethods.Changed || signInMethods.ConsoleReset,
 		AdminConsoleURIs:   consoleURIs.outcome,
 	}, nil
 }
@@ -533,20 +535,39 @@ func applySettingsRecovery(ctx context.Context, database Database, tx *sql.Tx, d
 	if resetSignInMethodsFlag {
 		reg := signinmethods.Default()
 		defaults := reg.DefaultPolicy()
-		change := reg.DetectPolicyChange(settings, defaults)
-		if change.Changed {
+		signInMethods = reg.DetectPolicyChange(settings, defaults)
+		if signInMethods.Changed {
 			l1, l2, encodeErr := signinmethods.EncodePolicy(defaults)
 			if encodeErr != nil {
 				return turnstileChange{}, signinmethods.PolicyChange{}, encodeErr
 			}
 			settings.SignInMethodsLevel1 = l1
 			settings.SignInMethodsLevel2 = l2
-			signInMethods = change
+		}
+
+		client, err := database.GetClientByClientIdentifier(ctx, tx, builtin.AdminConsoleClientIdentifier)
+		if err != nil {
+			return turnstileChange{}, signinmethods.PolicyChange{}, err
+		}
+		ids, ok := signinmethods.DisabledMethods(client)
+		if !ok || len(ids) > 0 {
+			locked, lockErr := database.GetClientByIDForUpdate(ctx, tx, client.ID)
+			if lockErr != nil {
+				return turnstileChange{}, signinmethods.PolicyChange{}, lockErr
+			}
+			if locked == nil || !locked.IsSystemLevelClient() {
+				return turnstileChange{}, signinmethods.PolicyChange{}, errs.New("admin console client changed during recovery")
+			}
+			locked.DisabledSignInMethods = "[]"
+			if err := database.UpdateClient(ctx, tx, locked); err != nil {
+				return turnstileChange{}, signinmethods.PolicyChange{}, err
+			}
+			signInMethods.ConsoleReset = true
 		}
 	}
 
 	if !turnstile.done && !signInMethods.Changed {
-		return turnstileChange{}, signinmethods.PolicyChange{}, nil
+		return turnstileChange{}, signInMethods, nil
 	}
 	if err := database.UpdateSettings(ctx, tx, settings); err != nil {
 		return turnstileChange{}, signinmethods.PolicyChange{}, errs.Wrap(err, "unable to save the settings")

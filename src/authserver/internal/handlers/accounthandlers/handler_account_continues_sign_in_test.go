@@ -15,6 +15,7 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/afterresponse"
 	"github.com/leodip/goiabada/authserver/internal/audit"
+	"github.com/leodip/goiabada/authserver/internal/authflow"
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/emaildelivery"
@@ -130,6 +131,7 @@ type registration struct {
 
 func newRegistration(t *testing.T, signIns *signInsHeld) *registration {
 	database := datamocks.NewDatabase(t)
+	database.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), "shop").Return(&record.Client{ClientIdentifier: "shop"}, nil).Maybe()
 	userCreator := accounthandlersmocks.NewUserCreator(t)
 	emailValidator := accounthandlersmocks.NewEmailValidator(t)
 	passwordValidator := accounthandlersmocks.NewPasswordValidator(t)
@@ -164,6 +166,25 @@ func TestHandleRegisterPost_CarriesOnTheSignInTheCreateAnAccountLinkNamed(t *tes
 	assertCarriedOn(t, signIns)
 	assert.Equal(t, []string{audit.EventCreatedUser, audit.EventAuthSuccessPwd}, r.audited)
 	r.pageRenderer.AssertNotCalled(t, "RenderTemplate", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+}
+
+func TestCarryOnSignIn_ClientExcludesPassword(t *testing.T) {
+	// A stored exclusion can outlive the alternative that made it valid.
+	// Registration still succeeds, but its password cannot carry on this sign-in.
+	db := datamocks.NewDatabase(t)
+	client := &record.Client{ClientIdentifier: "shop", DisabledSignInMethods: `["pwd"]`}
+	db.EXPECT().GetClientByClientIdentifier(mock.Anything, (*sql.Tx)(nil), "shop").Return(client, nil).Once()
+	signIns := &signInsHeld{held: map[string]*ceremony.AuthContext{aCeremonyID: atThePasswordStep()}}
+	user := &record.User{ID: newAccountID, Enabled: true, Email: newAccountEmail, PasswordHash: "hash"}
+	proof := authflow.NewPasswordProof(handlersmocks.NewAuditLogger(t))
+	req := registerWithoutVerification("?ceremony=" + aCeremonyID)
+	rr := httptest.NewRecorder()
+
+	continued := carryOnSignIn(rr, req, signIns, db, proof, testBaseURL, aCeremonyID, user)
+
+	assert.False(t, continued)
+	assert.Empty(t, signIns.steps)
+	assert.Empty(t, rr.Header().Get("Location"))
 }
 
 // Anywhere else registration answers today's "Account created" page, and writes nothing to the
@@ -320,6 +341,7 @@ type activation struct {
 func newActivation(t *testing.T, signIns *signInsHeld) *activation {
 	const code = "the-emitted-code"
 	database := datamocks.NewDatabase(t)
+	database.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), "shop").Return(&record.Client{ClientIdentifier: "shop"}, nil).Maybe()
 	userCreator := accounthandlersmocks.NewTransactionalUserCreator(t)
 	passwordValidator := accounthandlersmocks.NewPasswordValidator(t)
 	auditLogger := handlersmocks.NewAuditLogger(t)
@@ -436,6 +458,7 @@ func TestHandleResetPasswordPost_CarriesOnTheSignInTheLinkNamed(t *testing.T) {
 		pageRenderer := handlersmocks.NewPageRenderer(t)
 		store := newMarkerTestStore()
 		database := datamocks.NewDatabase(t)
+		database.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), "shop").Return(&record.Client{ClientIdentifier: "shop"}, nil).Maybe()
 		passwordValidator := accounthandlersmocks.NewPasswordValidator(t)
 		auditLogger := handlersmocks.NewAuditLogger(t)
 

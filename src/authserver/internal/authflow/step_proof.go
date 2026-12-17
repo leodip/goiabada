@@ -13,6 +13,31 @@ import (
 	"github.com/leodip/goiabada/core/errs"
 )
 
+func readStepClient(ctx context.Context, database clientReader, ac *ceremony.AuthContext) (*record.Client, error) {
+	client, err := database.GetClientByClientIdentifier(ctx, nil, ac.Request().ClientID)
+	if err != nil {
+		return nil, err
+	}
+	if client == nil {
+		return nil, errs.New("client not found")
+	}
+	return client, nil
+}
+
+// sessionForCompletion uses the same projection for max_age and auth_time.
+// A fresh accepted step-up has its own known instant even when the bound
+// session also contains an older proof that this client excludes.
+func sessionForCompletion(registry *signinmethods.Registry, policy signinmethods.LevelPolicy, session *record.UserSession, ac *ceremony.AuthContext) *record.UserSession {
+	grant := ceremony.SessionForGrant(registry, policy, session)
+	if grant == nil || ac.FreshLevel2Method == "" || ac.AuthenticatedAt == nil ||
+		!registry.AcceptsProofAtLevelWithPolicy(policy, signinmethods.Level2, ac.FreshLevel2Method) {
+		return grant
+	}
+	fresh := *grant
+	fresh.AuthTime = *ac.AuthenticatedAt
+	return &fresh
+}
+
 // nowUTC returns now() in UTC when supplied, or time.Now().UTC() otherwise.
 func nowUTC(now func() time.Time) time.Time {
 	if now != nil {
@@ -65,6 +90,9 @@ type stepProofResult struct {
 	// stands, returned so /auth/level1completed does not load the session a second time. Nil when
 	// no session was checked.
 	UserSession *record.UserSession
+
+	// Reuse the client read for a session-backed max_age check at the same step.
+	client *record.Client
 
 	// Policy is the request's active usable deployment sign-in method policy, resolved once from
 	// settings and registry so the caller reuses the exact same snapshot without re-parsing (#1110
@@ -173,7 +201,7 @@ func evaluateStepProof(
 		return stepProofResult{}, policyErr
 	}
 
-	var userSession *record.UserSession
+	proof := stepProofResult{Policy: policy.Usable}
 	if phase == stepProofAfterSession || !authContext.Level1AuthCompleted {
 		var maxAge *int64
 		if phase == stepProofBeforeSession {
@@ -181,7 +209,7 @@ func evaluateStepProof(
 		}
 		var reason string
 		var err error
-		userSession, reason, err = checkStepSession(ctx, database, sessions, settings, authContext, sessionIdentifier, maxAge)
+		proof.UserSession, reason, err = proof.checkStepSession(ctx, database, sessions, settings, authContext, sessionIdentifier, maxAge, registry)
 		if err != nil {
 			return stepProofResult{}, err
 		}
@@ -226,7 +254,21 @@ func evaluateStepProof(
 		return restartStepProof(ctx, browser, authContext, "method_disallowed"), nil
 	}
 
-	return stepProofResult{User: user, UserSession: userSession, Policy: policy.Usable}, nil
+	proof.User = user
+	return proof, nil
+}
+
+func (p *stepProofResult) stepClient(ctx context.Context, database clientReader, ac *ceremony.AuthContext) (*record.Client, error) {
+	if p.client != nil {
+		return p.client, nil
+	}
+	return readStepClient(ctx, database, ac)
+}
+
+// applyClient narrows the step's policy before selecting a method or accepting a submission.
+func (p *stepProofResult) applyClient(registry *signinmethods.Registry, client *record.Client, ac *ceremony.AuthContext) bool {
+	p.Policy = p.Policy.ForClient(client)
+	return checkFreshProofAllowed(registry, p.Policy, ac, p.User)
 }
 
 // checkFreshProofAllowed reports whether every method proved freshly during authContext remains
@@ -235,6 +277,9 @@ func checkFreshProofAllowed(registry *signinmethods.Registry, policy signinmetho
 	authContext *ceremony.AuthContext, user *record.User) bool {
 	if authContext == nil {
 		return true
+	}
+	if authContext.AdoptedSessionAuthTime != nil && !registry.FreshLevel1ProofAllowed(policy, "", authContext.AuthMethods, user) {
+		return false
 	}
 	return checkFreshProofAllowedFields(registry, policy, authContext.Level1AuthCompleted,
 		authContext.FreshLevel1Method, authContext.FreshLevel2Method, authContext.AuthMethods, user)
@@ -263,7 +308,7 @@ func checkFreshProofAllowedFields(registry *signinmethods.Registry, policy signi
 // user, and is valid under settings and requestedMaxAge (nil after completion). It returns
 // (userSession, "", nil) when the session stands, or (nil, reason, nil) with the restart reason
 // ("session_gone", "session_foreign", "session_expired").
-func checkStepSession(
+func (p *stepProofResult) checkStepSession(
 	ctx context.Context,
 	database stepProofDatabase,
 	sessions sessionValidity,
@@ -271,6 +316,7 @@ func checkStepSession(
 	authContext *ceremony.AuthContext,
 	sessionIdentifier string,
 	requestedMaxAge *int64,
+	registry *signinmethods.Registry,
 ) (*record.UserSession, string, error) {
 	if sessionIdentifier == "" {
 		return nil, "session_gone", nil
@@ -286,7 +332,15 @@ func checkStepSession(
 		return nil, "session_foreign", nil
 	}
 	idleTimeout, maxLifetime := settings.UserSessionLifetimes(userSession)
-	if !sessions.HasValidUserSession(userSession, idleTimeout, maxLifetime, requestedMaxAge) {
+	validitySession := userSession
+	if requestedMaxAge != nil && authContext.AdoptedSessionAuthTime != nil {
+		p.client, err = readStepClient(ctx, database, authContext)
+		if err != nil {
+			return nil, "", err
+		}
+		validitySession = sessionForCompletion(registry, p.Policy.ForClient(p.client), userSession, authContext)
+	}
+	if !sessions.HasValidUserSession(validitySession, idleTimeout, maxLifetime, requestedMaxAge) {
 		return nil, "session_expired", nil
 	}
 	return userSession, "", nil

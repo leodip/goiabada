@@ -486,7 +486,7 @@ without overwriting concurrent edits committed in other sections:
 - **Per-attempt build and field ownership:** Each attempt clones the locked row and applies only
   the section's immutable validated inputs (`clientSettingsSave` for identifier, description,
   website/privacy/terms URLs, display name, enabled, consent required, optional Remember consent,
-  four display switches, applicable `defaultAcrLevel` and optional `allowRememberedBrowser`, where
+  four display switches, applicable `defaultAcrLevel` and optional `allowRememberedBrowser` and `disabledSignInMethods`, where
   omitted or `null` preserves the locked row's choice; `clientOAuth2FlowsSave` for authorization
   code, client credentials and nullable PKCE, implicit and ROPC overrides; `clientTokensSave` for
   token lifetime, offline idle/max lifetimes and both claim-inclusion settings;
@@ -497,8 +497,9 @@ without overwriting concurrent edits committed in other sections:
   (including already-public saves), and stay out of the reply. Unowned columns — including
   `dont-update` columns such as `brand_id`, `dpop_bound_access_tokens`, back-channel logout
   settings and `token_endpoint_auth_method` — come from the locked row and are returned in the
-  response. Main general-settings saves (`PUT /api/v1/admin/clients/{id}`) compare all 17
-  `expectedSettings` fields (including `isPublic` and `authorizationCodeEnabled`) byte-for-byte
+  response. Main general-settings saves (`PUT /api/v1/admin/clients/{id}`) compare all 18
+  `expectedSettings` fields (including `isPublic` and `authorizationCodeEnabled`) by value, preserving
+  exact strings and method order,
   against the locked row after the target ceiling and locked `defaultAcrLevel` applicability checks
   and before identifier checks, rename grant revocation, or writes, answering `409 CONCURRENT_UPDATE`
   without leaking current values on mismatch (#1202 decision 6). Two concurrent saves to the OAuth2
@@ -566,6 +567,20 @@ wrongly shaped or non-string-bearing data as an empty affected list, logs bounde
 (`level` and closed `reason`) without raw values, keeps configured-but-unavailable choices visible
 while excluding them from `Usable`, and reports `invalid_stored_methods` and `no_usable_method`
 diagnostics.
+
+Migration `000115` adds `clients.disabled_sign_in_methods`, a non-null JSON array stored as
+text. Existing and new clients start with `[]`. The client settings save owns this list.
+The `expectedSettings` baseline includes the ordered IDs, so a stale edit cannot silently
+restore an exclusion. When an older caller omits both lists, the server compares an empty
+list against the locked row. Stored exclusions cause a conflict. Replacing the list always
+requires an explicit baseline, even for an empty list. Saves changing exclusions take the administrators' lock, the acting
+user's row for a user-bound console-client change, the settings row for share and then the
+client row. They check both levels and the mandatory setup route under those locks.
+The exclusive settings lock serializes deployment replacements against those saves. A
+deployment replacement checks all clients and reports the first blocked client by ID and level.
+Both paths check the saving administrator's ability to return through the console under its
+narrowed policy. `recover --reset-sign-in-methods` also clears the built-in console client's
+exclusions in the same transaction, leaving other clients unchanged (#1111).
 
 **Recovery reset and shared change auditing (#1110 decisions 7 and 14).** `recovery.Run` accepts
 `ResetSignInMethods` (`recover --reset-sign-in-methods`) alone, beside `--disable-turnstile` or

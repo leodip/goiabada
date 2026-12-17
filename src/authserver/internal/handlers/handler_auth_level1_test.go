@@ -327,9 +327,10 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 		req = req.WithContext(ctx)
 
 		userSession := &record.UserSession{
-			ID:       1,
-			UserID:   1,
-			ACRLevel: record.ACRLevel1,
+			AuthMethods: "pwd otp",
+			ID:          1,
+			UserID:      1,
+			ACRLevel:    record.ACRLevel1,
 		}
 		database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(userSession, nil)
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1, Enabled: true}, nil)
@@ -439,9 +440,10 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 		req = req.WithContext(ctx)
 
 		userSession := &record.UserSession{
-			ID:       1,
-			UserID:   1,
-			ACRLevel: record.ACRLevel1,
+			AuthMethods: "pwd otp",
+			ID:          1,
+			UserID:      1,
+			ACRLevel:    record.ACRLevel1,
 		}
 		database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(userSession, nil)
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{ID: 1, Enabled: true}, nil)
@@ -642,6 +644,7 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 
 		// The session answered against generation 0 and the user has since moved to 1.
 		userSession := &record.UserSession{
+			AuthMethods:      "pwd otp",
 			ID:               1,
 			UserID:           1,
 			ACRLevel:         record.ACRLevel2Optional,
@@ -825,6 +828,7 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 					userGeneration = 1
 				}
 				userSession := &record.UserSession{
+					AuthMethods:      "pwd otp",
 					ID:               1,
 					UserID:           1,
 					ACRLevel:         tt.sessionACRLevel,
@@ -1327,7 +1331,7 @@ func TestHandleAuthLevel1CompletedGet_AFailedReadAnswers500AndSavesNothing(t *te
 				database.On("GetUserByID", mock.Anything, (*sql.Tx)(nil), int64(1)).Return(&record.User{ID: 1, Enabled: true}, nil).Once()
 				database.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), "test-client").Return(nil, nil).Once()
 			},
-			wantErr: func(err error) bool { return err.Error() == "client test-client not found" },
+			wantErr: func(err error) bool { return err.Error() == "client not found" },
 			notRead: func(t *testing.T, _ *datamocks.Database, _ *handlersmocks.UserSessionManager) {},
 		},
 	} {

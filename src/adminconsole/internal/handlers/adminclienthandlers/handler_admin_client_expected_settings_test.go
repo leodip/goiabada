@@ -368,7 +368,7 @@ func TestHandleSettingsPost_AvoidsReplayingUnchangedBrandOrAdminScopes(t *testin
 	pageLoad.BrandID = nil
 
 	// Another admin changed brandId to 5 and administrativeScopesAllowed to true concurrently,
-	// while leaving the 17 main settings fields untouched.
+	// while leaving the 18 main settings fields untouched.
 	concurrentBrand := int64(5)
 	current := pageLoad
 	current.AdministrativeScopesAllowed = true
@@ -617,4 +617,20 @@ func TestHandleSettingsPost_ValidationFailureRetainsOriginalBaselineAndReloadFai
 		assert.Equal(t, http.StatusInternalServerError, rr500.Code)
 		assert.Error(t, helper500.err)
 	})
+}
+
+func TestClientMethodChoicesOnlyChangeDisplayedSwitches(t *testing.T) {
+	baseline := []string{"sms", "passkey"}
+	choices := clientMethodChoices(context.Background(), []api.ClientSignInMethod{
+		{ID: "pwd", Required: true}, {ID: "otp", Required: true}, {ID: "passkey"}, {ID: "email_code"},
+	}, baseline, baseline)
+	require.Len(t, choices, 4)
+	assert.True(t, choices[0].Required && choices[0].Allowed)
+	assert.True(t, choices[1].Required && choices[1].Allowed)
+	assert.False(t, choices[2].Allowed)
+	assert.True(t, choices[3].Allowed)
+	req := httptest.NewRequest(http.MethodPost, "/", nil)
+	req.PostForm = url.Values{"shownSignInMethod": {"passkey", "email_code"}, "allowedSignInMethod": {"passkey"}}
+	assert.Equal(t, []string{"sms", "email_code"}, submittedDisabledMethods(req, baseline))
+	assert.Equal(t, []string{"sms", "passkey"}, baseline)
 }

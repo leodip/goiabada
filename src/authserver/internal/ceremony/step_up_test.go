@@ -2,6 +2,7 @@ package ceremony
 
 import (
 	"testing"
+	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/signinmethods"
@@ -103,6 +104,7 @@ func TestStepUpOwed_Session(t *testing.T) {
 			// table for a user without one.
 			session := &record.UserSession{
 				ACRLevel:         tc.sessionACR,
+				AuthMethods:      "pwd otp",
 				Level2Generation: tc.sessionOTPGen,
 				User:             record.User{OTPEnabled: true, Level2Generation: tc.userOTPGen},
 			}
@@ -149,6 +151,7 @@ func TestStepUpOwed_UserWithNoAuthenticator(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			session := &record.UserSession{
 				ACRLevel:         tc.sessionACR,
+				AuthMethods:      "pwd otp",
 				Level2Generation: tc.sessionOTPGen,
 				User:             record.User{OTPEnabled: false, Level2Generation: tc.userOTPGen},
 			}
@@ -326,15 +329,12 @@ func TestStepUpOwed_RememberedBrowserSession(t *testing.T) {
 			wantNeedsCheck: false,
 		},
 		{
-			name:           "marker without pwd earns no credit even when reuse allowed",
-			target:         optional,
-			sessionACR:     optional,
-			authMethods:    "remembered_browser",
-			sessionOTPGen:  2,
-			userOTPGen:     2,
-			userOTPEnabled: true,
-			reuseAllowed:   true,
-			want:           StepUpRememberedBrowser,
+			name:          "marker without pwd earns no credit even when reuse allowed",
+			target:        optional,
+			sessionACR:    optional,
+			authMethods:   "remembered_browser",
+			sessionOTPGen: 2, userOTPGen: 2, userOTPEnabled: true, reuseAllowed: true,
+			want:           StepUpLevel1Method,
 			wantNeedsCheck: false,
 		},
 		{
@@ -534,7 +534,7 @@ func TestStepUpOwed_RememberedBrowserSession(t *testing.T) {
 		// User holds sms_code without verified phone -> account need unmet -> owes setup.
 		unverifiedPhoneSession := &record.UserSession{
 			ACRLevel:         mandatory,
-			AuthMethods:      "pwd sms",
+			AuthMethods:      "pwd sms_code",
 			Level2Generation: 2,
 			User:             record.User{PhoneNumber: "+15551234", PhoneNumberVerified: false, Level2Generation: 2},
 		}
@@ -549,4 +549,162 @@ func TestStepUpOwed_RememberedBrowserSession(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, StepUpNone, got)
 	})
+}
+
+func TestSessionMethodFit(t *testing.T) {
+	for _, tc := range []struct {
+		methods string
+		target  record.ACRLevel
+		want    StepUp
+	}{
+		{"retired otp", record.ACRLevel1, StepUpLevel1Method},
+		{"retired otp", record.ACRLevel2Mandatory, StepUpLevel1Method},
+		{"pwd retired", record.ACRLevel1, StepUpNone},
+		{"pwd retired", record.ACRLevel2Optional, StepUpLevel2Method},
+		{"pwd retired", record.ACRLevel2Mandatory, StepUpLevel2Method},
+		{"pwd retired recovery_code", record.ACRLevel2Mandatory, StepUpNone},
+		{"pwd retired otp", record.ACRLevel2Mandatory, StepUpNone},
+	} {
+		session := &record.UserSession{ACRLevel: record.ACRLevel2Mandatory, AuthMethods: tc.methods, User: record.User{OTPEnabled: true}}
+		got, err := StepUpOwed(tc.target, session, false)
+		require.NoError(t, err)
+		assert.Equal(t, tc.want, got, "%s at %s", tc.methods, tc.target)
+		assert.Equal(t, tc.methods, session.AuthMethods)
+	}
+}
+
+func TestSessionMethodFitMultiFactorAndDualLevel(t *testing.T) {
+	reg, err := signinmethods.NewRegistry(
+		signinmethods.Method{
+			Protocol: signinmethods.Protocol{ID: "passkey", FactorKinds: signinmethods.FactorPossession | signinmethods.FactorInherence, StandaloneMultiFactor: true, AMRValues: []string{"hwk"}},
+			Flow:     signinmethods.Flow{AllowedLevels: signinmethods.Level1, Step: signinmethods.Step{State: "passkey", Path: "/auth/passkey"}},
+		},
+		signinmethods.Method{
+			Protocol: signinmethods.Protocol{ID: "email_code", FactorKinds: signinmethods.FactorPossession, AMRValues: []string{"email_code"}},
+			Flow:     signinmethods.Flow{AllowedLevels: signinmethods.Level1 | signinmethods.Level2, Step: signinmethods.Step{State: "email_code", Path: "/auth/email-code"}, Held: func(u *record.User) bool { return u.EmailVerified }},
+		})
+	require.NoError(t, err)
+	session := &record.UserSession{ACRLevel: record.ACRLevel2Mandatory, AuthMethods: "passkey"}
+	got, err := StepUpOwedWithRegistry(reg, record.ACRLevel2Mandatory, session, false)
+	require.NoError(t, err)
+	assert.Equal(t, StepUpNone, got)
+	session.AuthMethods = "email_code"
+	session.User.EmailVerified = true
+	got, err = StepUpOwedWithRegistry(reg, record.ACRLevel2Mandatory, session, false)
+	require.NoError(t, err)
+	assert.Equal(t, StepUpLevel2Method, got)
+}
+
+// A client cannot exclude TOTP in the built-in registry. Give both clients a
+// usable enrollment route and keep the real TOTP/recovery-code relationship.
+func TestClientSecondMethodFitAndClaims(t *testing.T) {
+	methods := append(signinmethods.Default().Methods(), signinmethods.Method{
+		Protocol: signinmethods.Protocol{ID: "passkey", FactorKinds: signinmethods.FactorPossession, AMRValues: []string{"hwk"}},
+		Flow: signinmethods.Flow{
+			AllowedLevels: signinmethods.Level2, RequiresEnrollment: true,
+			Held:      func(user *record.User) bool { return user != nil },
+			Step:      signinmethods.Step{State: "level2_passkey", Path: "/auth/passkey"},
+			SetupStep: signinmethods.Step{State: "setup_passkey", Path: "/auth/setup-passkey"},
+		},
+	})
+	reg, err := signinmethods.NewRegistry(methods...)
+	require.NoError(t, err)
+	settings := &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp","passkey"]`}
+	deployment := reg.ParsePolicy(settings).Usable
+	require.NoError(t, reg.ValidatePolicy(deployment, settings))
+	noOTP := deployment.ForClient(&record.Client{DisabledSignInMethods: `["otp"]`})
+	require.Zero(t, reg.BlockedLevel(noOTP, settings))
+	require.Equal(t, []string{"passkey"}, noOTP.Level2)
+	first := time.Unix(1700000000, 0).UTC()
+	last := first.Add(10 * time.Minute)
+	for _, proof := range []string{"otp", "recovery_code", "otp recovery_code"} {
+		t.Run(proof, func(t *testing.T) {
+			session := &record.UserSession{ACRLevel: record.ACRLevel2Mandatory, AuthMethods: "pwd " + proof, Level1AuthTime: first, AuthTime: last, User: record.User{OTPEnabled: true}}
+			original := *session
+			owed, err := StepUpOwedWithPolicy(reg, noOTP, record.ACRLevel1, session, false)
+			require.NoError(t, err)
+			assert.Equal(t, StepUpNone, owed)
+			grant := SessionForGrant(reg, noOTP, session)
+			assert.Equal(t, record.ACRLevel1, grant.ACRLevel)
+			assert.Equal(t, []string{"pwd"}, reg.ProjectAMR(grant.AuthMethods))
+			assert.Equal(t, first, grant.AuthTime)
+			for _, target := range []record.ACRLevel{record.ACRLevel2Optional, record.ACRLevel2Mandatory} {
+				owed, err = StepUpOwedWithPolicy(reg, noOTP, target, session, false)
+				require.NoError(t, err)
+				assert.Equal(t, StepUpLevel2Method, owed)
+			}
+			owed, err = StepUpOwedWithPolicy(reg, deployment, record.ACRLevel2Mandatory, session, false)
+			require.NoError(t, err)
+			assert.Equal(t, StepUpNone, owed)
+			full := SessionForGrant(reg, deployment, session)
+			assert.Equal(t, "pwd "+proof+" mfa", reg.ProjectAMRString(full.AuthMethods))
+			assert.Equal(t, last, full.AuthTime)
+			assert.Equal(t, original, *session)
+		})
+	}
+
+	// The passkey could have been repeated after TOTP without moving in the list.
+	for _, proofs := range []string{"pwd otp passkey", "pwd passkey otp"} {
+		t.Run(proofs, func(t *testing.T) {
+			noPasskey := deployment.ForClient(&record.Client{DisabledSignInMethods: `["passkey"]`})
+			require.Zero(t, reg.BlockedLevel(noPasskey, settings))
+			session := &record.UserSession{
+				ACRLevel: record.ACRLevel2Mandatory, AuthMethods: proofs, User: record.User{OTPEnabled: true},
+				Started: first, LastAccessed: last, Level1AuthTime: first, AuthTime: last,
+			}
+			original := *session
+			owed, err := StepUpOwedWithPolicy(reg, noPasskey, record.ACRLevel2Mandatory, session, false)
+			require.NoError(t, err)
+			assert.Equal(t, StepUpNone, owed)
+			grant := SessionForGrant(reg, noPasskey, session)
+			assert.Equal(t, record.ACRLevel2Mandatory, grant.ACRLevel)
+			assert.Equal(t, []string{"pwd", "otp", "mfa"}, reg.ProjectAMR(grant.AuthMethods))
+			// There is no separate TOTP timestamp on this row.
+			assert.Equal(t, first, grant.AuthTime)
+			maxAge := int64(60)
+			assert.False(t, grant.IsValid(last, 3600, 3600, &maxAge))
+			assert.True(t, session.IsValid(last, 3600, 3600, &maxAge))
+			assert.Equal(t, original, *session)
+		})
+	}
+}
+
+func TestSessionForGrant_DualLevelMethodNowOnlyAcceptedAtLevel1(t *testing.T) {
+	methods := append(signinmethods.Default().Methods(), signinmethods.Method{
+		Protocol: signinmethods.Protocol{ID: "sms", FactorKinds: signinmethods.FactorPossession, AMRValues: []string{"sms"}},
+		Flow: signinmethods.Flow{
+			AllowedLevels: signinmethods.Level1 | signinmethods.Level2,
+			Step:          signinmethods.Step{State: "sms", Path: "/auth/sms"},
+			Held:          func(u *record.User) bool { return u.PhoneNumberVerified },
+		},
+	})
+	reg, err := signinmethods.NewRegistry(methods...)
+	require.NoError(t, err)
+	settings := &record.Settings{SignInMethodsLevel1: `["pwd","sms"]`, SignInMethodsLevel2: `["otp","sms"]`}
+	first := time.Unix(1700000000, 0).UTC()
+	last := first.Add(10 * time.Minute)
+	session := &record.UserSession{
+		ACRLevel: record.ACRLevel2Mandatory, AuthMethods: "pwd sms",
+		User:    record.User{OTPEnabled: true, PhoneNumberVerified: true},
+		Started: first, LastAccessed: last, Level1AuthTime: first, AuthTime: last,
+	}
+	original := *session
+	assert.Equal(t, record.ACRLevel2Mandatory, SessionForGrant(reg, reg.ParsePolicy(settings).Usable, session).ACRLevel)
+
+	settings.SignInMethodsLevel2 = `["otp"]`
+	policy := reg.ParsePolicy(settings).Usable
+	require.NoError(t, reg.ValidatePolicy(policy, settings))
+	owed, err := StepUpOwedWithPolicy(reg, policy, record.ACRLevel2Mandatory, session, false)
+	require.NoError(t, err)
+	assert.Equal(t, StepUpLevel2Method, owed)
+
+	// Both proofs still count at level 1. The authentication time stays current
+	// even though the grant cannot inherit the session's stronger level.
+	grant := SessionForGrant(reg, policy, session)
+	assert.Equal(t, record.ACRLevel1, grant.ACRLevel)
+	assert.Equal(t, "pwd sms", grant.AuthMethods)
+	assert.Equal(t, last, grant.AuthTime)
+	maxAge := int64(60)
+	assert.True(t, grant.IsValid(last, 3600, 3600, &maxAge))
+	assert.Equal(t, original, *session)
 }

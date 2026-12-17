@@ -22,6 +22,7 @@ import (
 
 func expectedClientSettingsOf(c *record.Client) *api.ExpectedClientSettings {
 	return &api.ExpectedClientSettings{
+		DisabledSignInMethods:    []string{},
 		ClientIdentifier:         c.ClientIdentifier,
 		Description:              c.Description,
 		WebsiteURL:               c.WebsiteURL,

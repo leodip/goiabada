@@ -9,19 +9,20 @@ import (
 )
 
 // Level1Selection is GET /auth/level1, the choice of level 1 method for a ceremony in
-// requires_level_1 under the active deployment policy. Holdings and account needs are not checked
+// requires_level_1 under the client-narrowed policy. Holdings and account needs are not checked
 // here because the account is unknown at selection; the selected method's submission step checks
 // them (#1109, #1110 decisions 1 to 3).
 type Level1Selection struct {
 	registry *signinmethods.Registry
+	database clientReader
 }
 
 // NewLevel1Selection builds the operation over registry; nil uses signinmethods.Default().
-func NewLevel1Selection(registry *signinmethods.Registry) *Level1Selection {
+func NewLevel1Selection(database clientReader, registry *signinmethods.Registry) *Level1Selection {
 	if registry == nil {
 		registry = signinmethods.Default()
 	}
-	return &Level1Selection{registry: registry}
+	return &Level1Selection{database: database, registry: registry}
 }
 
 // Level1SelectionResult is what Level1Selection.Run did: the step it saved the ceremony towards,
@@ -34,7 +35,7 @@ type Level1SelectionResult struct {
 	SaveErr error
 }
 
-// Run resolves the active deployment policy from settings, selects the first usable level 1 method
+// Run resolves the policy from settings and the client, selects the first usable level 1 method
 // in configured order, moves the ceremony to its step state and saves it. An unusable policy or
 // selection error saves nothing (#1110 decisions 1 and 2).
 func (o *Level1Selection) Run(ctx context.Context, browser stepSaver, settings *record.Settings,
@@ -43,7 +44,11 @@ func (o *Level1Selection) Run(ctx context.Context, browser stepSaver, settings *
 	if registry == nil {
 		registry = signinmethods.Default()
 	}
-	policy, err := registry.ResolveUsablePolicy(ctx, settings)
+	client, err := readStepClient(ctx, o.database, authContext)
+	if err != nil {
+		return Level1SelectionResult{}, err
+	}
+	policy, err := registry.ResolveClientPolicy(ctx, settings, client)
 	if err != nil {
 		return Level1SelectionResult{}, err
 	}

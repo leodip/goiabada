@@ -277,6 +277,7 @@ func TestDecideSilentAuthentication(t *testing.T) {
 			world: with(func(w *silentWorld) {
 				w.target = record.ACRLevel2Mandatory
 				w.sessionACR = record.ACRLevel2Mandatory
+				w.sessionAuthMethods = "pwd otp"
 				w.otpEnabled = true
 			}),
 			wantReads: []silentFact{session, validity, scope, legal},
@@ -774,4 +775,15 @@ func TestSilentStepUpRefusal_FailsClosed(t *testing.T) {
 		assert.Equal(t, oidc.ErrorInteractionRequired, ans.ErrorCode)
 		assert.Equal(t, "Additional authentication setup required", ans.ErrorDescription)
 	})
+}
+
+func TestSilentMethodRefusals(t *testing.T) {
+	valid := true
+	for methods, want := range map[string]string{"retired otp": oidc.ErrorLoginRequired, "pwd retired": oidc.ErrorInteractionRequired} {
+		answer, need := decideSilentAuthentication(silentAuthenticationFacts{Target: record.ACRLevel2Mandatory, SessionLoaded: true, SessionValid: &valid,
+			Session: &record.UserSession{ACRLevel: record.ACRLevel2Mandatory, AuthMethods: methods, User: record.User{Enabled: true, OTPEnabled: true}},
+		})
+		assert.Equal(t, silentFactNone, need)
+		assert.Equal(t, want, answer.ErrorCode)
+	}
 }

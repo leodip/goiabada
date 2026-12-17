@@ -814,7 +814,7 @@ ceremony's path depends on the target ACR, the session, and `prompt`.
 | `level1_password` | `authflow.Level1Selection` | level 1 primary method selected from the active deployment policy (`signinmethods.Registry.SelectLevel1WithPolicy`, default `pwd`; unusable policy refuses sign-in with `ErrUnusablePolicy`) |
 | `level1_password_completed` | `authflow.PasswordProof` | Go constant `AuthStateLevel1Completed` (wire value `level1_password_completed`, written by `RecordLevel1Verified`, also recording `FreshLevel1Method`): a first-level proof verified — today a password verified at `/auth/pwd` with the user enabled (`authflow.PasswordSubmission`, gated by active policy and `MethodAccountNeedsMet`), or just chosen at registration without verification, at activation or at a password reset, carrying on the sign-in the Create an account or Forgot password? link named while the browser holds it at `level1_password` and active settings accept `pwd` (`accounthandlers.carryOnSignIn`, #622, #812, #1109, #1110) |
 | `level1_existing_session` | `authflow.Authorization` | valid session, hint matches, user enabled. The SSO shortcut: password entry is skipped and `/auth/level1completed` accepts this state directly |
-| `requires_level_2` | `authflow.Level1Completion` | once the sign-in's level 1 proof stands (`checkStepProof`, #945): for a session-backed ceremony, target ACR above the owned session's ACR, or equal-level remembered-browser step-up when a marked optional session cannot reuse its remembered browser for an optional target (#1172 decision 6), or the session's `Level2Generation` differs from the user's and the target is above level 1, or the target is `level2_mandatory` and the user holds no level-2 method (a session-backed ceremony with no valid owned session restarts at `requires_level_1` instead); for a ceremony that verified the password itself (`Level1AuthCompleted`), which counts no session (#537), any target above level 1 |
+| `requires_level_2` | `authflow.Level1Completion` | once the sign-in's level 1 proof stands (`checkStepProof`, #945): for a session-backed ceremony, a required second proof excluded by client or deployment policy, target ACR above the owned session's ACR, or equal-level remembered-browser step-up when a marked optional session cannot reuse its remembered browser for an optional target (#1172 decision 6), or the session's `Level2Generation` differs from the user's and the target is above level 1, or the target is `level2_mandatory` and the user holds no level-2 method (a session-backed ceremony with no valid owned session restarts at `requires_level_1` instead); for a ceremony that verified the password itself (`Level1AuthCompleted`), which counts no session (#537), any target above level 1 |
 | | `authflow.Completion` | a provisional remembered-browser skip declined before or during locked binding (`fallbackFailedSkip`, #1172 decision 5): abandons tentative skip changes, clears `RememberBrowserSpent`, marks `RememberBrowserSkipAttempted = true` so `/auth/level2` does not select another skip in this attempt, and preserves the valid password proof and Stay signed in answer; or locked optional reuse declined for an adopted marked session (`requireStepUpForDeniedReuse`, #1172 decision 6) |
 | `level2_otp` | `authflow.Level2Selection` | `level2_optional` with OTP enabled (when no provisional remembered-browser skip was selected), or `level2_mandatory` (enrolment happens at `/auth/otp` if needed) |
 | `level2_recovery_codes` | `authflow.OTPSubmission` | OTP enrolled: the ceremony holds the new authenticator's recovery codes (`RecoveryCodes`) until `/auth/recovery-codes` first renders them; that render takes them off in one conditional write (`ceremony.Store.TakeRecoveryCodes`) and shows only what it took, so a reload or an overlapping load shows them no more (#257) |
@@ -1031,8 +1031,11 @@ When user has valid session (`UserSession` in DB + session cookie):
   refresh token at its next rotation, never reviving one already expired
 - Session validated via `usersession.Manager.HasValidUserSession` (checks idle timeout, max
   lifetime from `Settings.UserSessionLifetimes`, and `max_age` param)
-- If valid → uses existing `ACRLevel` and `AuthMethods` from session
-- May still need level2 re-auth if target ACR higher than session ACR
+- A valid session must also meet the requesting client's sign-in policy. Both interactive SSO
+  and `prompt=none` use the step-up rule below. The
+  decision writes nothing. Abandoning a prompt leaves the session's authentication intact.
+- Changing the deployment or client policy ends no sessions and revokes no grants. Code
+  redemption and refresh keep the authentication claims captured at issuance (#1111).
 - Reuse never lowers a session's ACR. A real second factor replaces the `remembered_browser` marker (#537, #1172).
 - Every whole-row session write takes the session's row first (`AcquireUserSessionRow`) and reads it
   after, in one transaction: `BumpUserSession`, and `BindUserSession`, which is `/auth/completed`'s
@@ -1153,7 +1156,10 @@ requirement, holding predicate, deployment/account needs, fallback linkage and s
 - Default policy: level 1 accepts `["pwd"]`, level 2 accepts `["otp"]`. Every sign-in request
   derives one active deployment policy from `Settings.SignInMethodsLevel1`,
   `Settings.SignInMethodsLevel2` and `Settings.SMTPEnabled` via `ResolvePolicy` /
-  `ResolveUsablePolicy` (#1110 decision 1). If either usable primary list is empty, sign-in is
+  `ResolveUsablePolicy` (#1110 decision 1). `LevelPolicy.ForClient` removes the primary IDs in
+  `Client.DisabledSignInMethods` at both levels, preserving deployment order. A fallback follows
+  its primary method. New clients, including dynamic registrations, start with no exclusions
+  and inherit newly enabled methods. If either usable primary list is empty, sign-in is
   refused wherever this policy applies — even for `level2_optional` — answering the generic 500
   error page on interactive requests (`signinmethods.ErrUnusablePolicy`) and redirecting
   `server_error` without showing a page on `prompt=none` (`SilentAuthentication` and `Issuance`,
@@ -1282,10 +1288,13 @@ Valid if ALL true (with `IdleTimeoutSeconds` and `MaxLifetimeSeconds` from `Sett
 ### ACR Step-Up Logic (`ceremony/step_up.go`)
 One rule, `StepUpOwedWithPolicy` (with `StepUpOwed` and `StepUpOwedWithRegistry` delegating to
 `DefaultPolicy()`), read by `authflow.Level1Completion` and `authflow.SilentAuthentication` using
-the request's active deployment policy (#1110 decision 1). Uses `record.ACRLevel.IsHigherThan()`
+the deployment policy narrowed by the requesting client (#1111). Uses `record.ACRLevel.IsHigherThan()`
 for comparison (priority: level1=1, level2_optional=2, level2_mandatory=3).
 
 **With valid session:**
+- No recorded first method is accepted → `StepUpLevel1Method`. Restart at `/auth/level1` and
+  replace the session's authentication only on completion, as for `prompt=login`.
+  `prompt=none` returns `login_required`, even if the session reached a higher level.
 - Target ACR higher than session ACR → redirect to level2 (step-up)
 - Target `level2_mandatory` and the user holds no active usable level-2 method whose account needs
   are met (`HoldsAnyAtLevelWithPolicy`) → redirect to level2 to set one up
@@ -1301,19 +1310,40 @@ for comparison (priority: level1=1, level2_optional=2, level2_mandatory=3).
   required"). Repeated, reversed, mixed, or malformed markers earn no credit even when reuse is
   permitted; level 1 targets require no entry, and genuine stronger or unenrolled sessions never
   depend on reuse permission (#1172 decision 6)
+- When the target requires a second proof (mandatory, or optional with an accepted method
+  on the account) and none of the recorded proofs satisfies it, `StepUpLevel2Method` asks
+  for an accepted one. Completion adds that proof to the session. As with the other
+  second-factor prompts, `prompt=none` returns `interaction_required`.
 - Otherwise → SSO succeeds, bump session
 
 **Without a reusable session** (a ceremony that verified the password itself, `Level1AuthCompleted`; a session-backed ceremony with no valid owned session restarts at `/auth/level1` in `checkStepProof` before `StepUpOwed` runs, #945):
 - Target > level1 → redirect to level2
 
 ### ACR in Token (`auth_context.go:SetACRLevel`)
-Token ACR = `max(targetACR, sessionACR)`, against the session the ceremony bound to. SSO reuse never
-downgrades within a session, with one exception (#1172 decision 6): a `level1` target reusing a
-valid session marked with `remembered_browser` projects `urn:goiabada:level1`, the session's
-`Level1AuthTime` (`ceremony.ProjectedAuthTime`), and `["pwd", "remembered_browser"]` onto the
-grant without altering the session proof or consulting `remembered_browsers`. A ceremony that
-authenticated afresh has just written its target onto that session, so its token ACR is the target
-(#537).
+The grant normally takes `max(targetACR, sessionACR)` from the session the ceremony bound to.
+The following rules limit what the grant inherits while preserving the session.
+
+- `ceremony.SessionForGrant` removes proofs excluded by the destination before projecting
+  `amr` and computing `mfa`. If only the first proof still fits a level 1 request, the grant
+  carries `urn:goiabada:level1`, the accepted first method and its original `Level1AuthTime`.
+  A recovery code follows TOTP for both session fit and token claims. Excluding TOTP
+  removes both methods before computing `mfa`.
+- A grant inherits `level2_mandatory` only while its proofs still earn level 2. If a
+  dual-level method remains accepted only at level 1, its ID stays in `amr` but it
+  cannot count as the second proof. Issuance rechecks this if policy changed after
+  completion.
+- On reuse, `auth_time` and `max_age` use the session's `AuthTime` only if all methods survive
+  filtering. Removing **any** method uses `Level1AuthTime` (`password_auth_time`), even when
+  the remaining proofs still satisfy level 2. The list records first use. Repeating a proof
+  advances `AuthTime` without moving its ID. A fresh accepted step-up uses its own proof time.
+  Add per-method times with the next primary level-2 method and keep this fallback for older
+  sessions. The stored session and its ordering check retain the original `AuthTime` on reuse.
+- A level 1 target reusing a session marked with `remembered_browser` gets
+  `urn:goiabada:level1`, `Level1AuthTime` and `["pwd", "remembered_browser"]` without consulting
+  `remembered_browsers` (#1172 decision 6).
+
+A fresh authentication has just written its target onto the session, so its token ACR is the
+target (#537).
 
 A stored sign-in (`codes`) keeps its level and methods, and every refresh of its grant copies them
 into the new tokens. A level never claims a second factor its methods do not name: `level2_mandatory`
@@ -1451,18 +1481,21 @@ promotes nothing). Both `otp_config_generation` columns are `dont-update` (#242,
 
 ### Scenario Summary
 
-**Fresh login (no session):**
+**Fresh login with the default methods and no remembered-browser skip**
+
 | Target ACR | User has OTP | Result |
 |------------|--------------|--------|
 | level1 | N/A | pwd only, ACR=level1, AMR=[pwd] |
 | level2_optional | No | pwd only, ACR=level2_optional, AMR=[pwd] |
-| level2_optional | Yes | pwd+otp, ACR=level2_optional, AMR=[pwd,otp] |
-| level2_mandatory | No | pwd + forced OTP enrollment, ACR=level2_mandatory, AMR=[pwd,otp] |
-| level2_mandatory | Yes | pwd+otp, ACR=level2_mandatory, AMR=[pwd,otp] |
+| level2_optional | Yes | pwd+otp, ACR=level2_optional, AMR=[pwd,otp,mfa] |
+| level2_mandatory | No | pwd + forced OTP enrollment, ACR=level2_mandatory, AMR=[pwd,otp,mfa] |
+| level2_mandatory | Yes | pwd+otp, ACR=level2_mandatory, AMR=[pwd,otp,mfa] |
 
 **SSO (valid session exists):**
-- Session ACR >= target ACR → SSO succeeds (keeps higher ACR in token), unless the target is
-  `level2_mandatory` and the user has no authenticator now, who sets one up
+- No accepted first proof → fresh sign-in. A required second proof that no longer fits →
+  step up with an accepted method, enrolling one if mandatory and necessary.
+- Session ACR >= target ACR and valid proofs → keep the higher level when it fits. A level 1
+  request that excludes the only second proof gets the first proof and its time alone.
 - The user's authenticator removed → the session is already lowered to `level2_optional` and `pwd`,
   its `auth_time` the password's, and every later token says so (#542)
 - Session ACR < target ACR → step-up required (prompt for OTP)
@@ -1496,9 +1529,9 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
   eligibility to other methods, and `ForcedStepUp: false`, with no invented risk signal). On every
   `FreezeMaxDays` and `Evaluate` call (including locked `GetSettingsByIDForShare` reads in
   `usersession` opt-in/skip/reuse confirmation and `CodeIssuer.issueMarkedOptionalAuthCode`),
-  `FreezeMaxDays` composes `in.Methods` with `MethodAcceptanceFromSettings(registry, in.Settings)`,
+  `FreezeMaxDays` composes `in.Methods` with `methodAcceptanceForClient(registry, in.Settings, in.Client)`,
   which parses the active deployment sign-in methods (`registry.ParsePolicy(settings).Usable`) and
-  requires both `IDPassword` at level 1 and `IDOTP` at level 2 to remain usable (other configured or
+  requires the client to accept both `IDPassword` at level 1 and `IDOTP` at level 2 (other configured or
   registered methods never broaden eligibility, and methods with unmet deployment prerequisites are
   excluded). `DeploymentMethodsAcceptRememberedBrowser`,
   `AdminEntryVerificationBlocksRememberedBrowser` (reused by `FreezeMaxDays` for the built-in
@@ -1544,8 +1577,8 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
   auth server URL is HTTPS per `AuthServerConfig.IsCookieSecure()` (trusted configuration, never
   untrusted forwarding headers), both policy switches allow and the lifetime is 1–90, the client
   is enabled with `AuthorizationCodeEnabled`, deployment and client accept password and TOTP
-  (`in.Methods.Compose(rememberbrowser.MethodAcceptanceFromSettings(registry, settings))` against the
-  active deployment `SignInMethodsLevel1`/`SignInMethodsLevel2` policy), no forced step-up applies, `response_type`
+  (checked by `methodAcceptanceForClient` against the active deployment and client exclusions),
+  no forced step-up applies, `response_type`
   is exact code-only (`protocolvalidation.ParseResponseType.IsCodeOnly()`, regardless of `openid`
   scope or `response_mode`), both frozen `TargetACRLevel` and current `Client.DefaultACRLevel` are
   `urn:goiabada:level2_optional`, neither recognized level 2 URN (`level2_optional` or

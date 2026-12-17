@@ -1,6 +1,8 @@
 package ceremony
 
 import (
+	"strings"
+
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 )
@@ -26,6 +28,10 @@ const (
 	// malformed) that does not earn credit for this target under current destination policy, so
 	// the ceremony owes a genuine second factor even at equal optional ACR (#1172 decision 6).
 	StepUpRememberedBrowser
+	// StepUpLevel1Method requires a new authentication, even for an equal or lower target.
+	StepUpLevel1Method
+	// StepUpLevel2Method keeps the first proof but requires an accepted second method.
+	StepUpLevel2Method
 )
 
 // TargetRequiresSecondFactor reports whether a ceremony aiming at target has to answer the level 2
@@ -90,9 +96,8 @@ func StepUpOwedWithRegistry(registry *signinmethods.Registry, target record.ACRL
 	return StepUpOwedWithPolicy(registry, registry.DefaultPolicy(), target, session, rememberedBrowserReuseAllowed)
 }
 
-// StepUpOwedWithPolicy evaluates StepUpOwed using registry and the active deployment policy to
-// determine whether session.User currently holds an accepted level-2 method for a mandatory target
-// (#1109, #1110 decision 1). A nil registry uses signinmethods.Default().
+// StepUpOwedWithPolicy tests the session's recorded methods against the requesting
+// client's effective policy. A nil registry uses signinmethods.Default().
 func StepUpOwedWithPolicy(registry *signinmethods.Registry, policy signinmethods.LevelPolicy, target record.ACRLevel, session *record.UserSession, rememberedBrowserReuseAllowed bool) (StepUp, error) {
 	if registry == nil {
 		registry = signinmethods.Default()
@@ -108,6 +113,9 @@ func StepUpOwedWithPolicy(registry *signinmethods.Registry, policy signinmethods
 	if err != nil {
 		return StepUpNone, err
 	}
+	if !registry.FreshLevel1ProofAllowed(policy, "", session.AuthMethods, &session.User) {
+		return StepUpLevel1Method, nil
+	}
 	if target.IsHigherThan(sessionACRLevel) {
 		return StepUpLevel, nil
 	}
@@ -116,7 +124,8 @@ func StepUpOwedWithPolicy(registry *signinmethods.Registry, policy signinmethods
 	// the generation alone, a session at level 3 whose user then removed their authenticator went
 	// on answering level 3 after any such sign-in, with no authenticator to answer it, while
 	// prompt=none refused the same request.
-	if target == record.ACRLevel2Mandatory && !registry.HoldsAnyAtLevelWithPolicy(policy, signinmethods.Level2, &session.User) {
+	if target == record.ACRLevel2Mandatory && !registry.HoldsAnyAtLevelWithPolicy(policy, signinmethods.Level2, &session.User) &&
+		!standaloneFirstProof(registry, policy, session.AuthMethods) {
 		return StepUpLevel2MethodMissing, nil
 	}
 	if session.Level2Generation != session.User.Level2Generation && TargetRequiresSecondFactor(target) {
@@ -129,6 +138,103 @@ func StepUpOwedWithPolicy(registry *signinmethods.Registry, policy signinmethods
 			!rememberedBrowserReuseAllowed {
 			return StepUpRememberedBrowser, nil
 		}
+	} else if MissingSecondProof(registry, policy, target, session.AuthMethods, &session.User) {
+		return StepUpLevel2Method, nil
 	}
 	return StepUpNone, nil
+}
+
+// MissingSecondProof is also checked when binding and issuing, since the policy
+// can change after level 1 completion. Marked sessions have their own locked check.
+func MissingSecondProof(registry *signinmethods.Registry, policy signinmethods.LevelPolicy, target record.ACRLevel, methods string, user *record.User) bool {
+	if !TargetRequiresSecondFactor(target) || HasRememberedBrowserMethod(methods) {
+		return false
+	}
+	if target != record.ACRLevel2Mandatory && !registry.HoldsAnyAtLevelWithPolicy(policy, signinmethods.Level2, user) {
+		return false
+	}
+	return !sessionCompletesLevel2(registry, policy, methods)
+}
+
+func standaloneFirstProof(registry *signinmethods.Registry, policy signinmethods.LevelPolicy, methods string) bool {
+	for _, id := range strings.Fields(methods) {
+		if registry.Level1ProofCompletesLevel2WithPolicy(policy, id) {
+			return true
+		}
+	}
+	return false
+}
+
+func sessionCompletesLevel2(registry *signinmethods.Registry, policy signinmethods.LevelPolicy, methods string) bool {
+	// A single method allowed at both levels cannot supply both proofs on its own.
+	if standaloneFirstProof(registry, policy, methods) {
+		return true
+	}
+	ids := strings.Fields(methods)
+	for _, first := range ids {
+		if !registry.AcceptsProofAtLevelWithPolicy(policy, signinmethods.Level1, first) {
+			continue
+		}
+		for _, second := range ids {
+			if first != second && registry.AcceptsProofAtLevelWithPolicy(policy, signinmethods.Level2, second) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// SessionForGrant projects only the proofs this destination accepts. Keep the original
+// session for the fit decision, the bind's ordering check and future requests. In
+// particular a disallowed second factor cannot make the first one look more recent
+// for max_age or earn a stronger acr (#1111, OIDC Core sections 2 and 3.1.2.1).
+func SessionForGrant(registry *signinmethods.Registry, policy signinmethods.LevelPolicy, session *record.UserSession) *record.UserSession {
+	if session == nil || HasRememberedBrowserMethod(session.AuthMethods) {
+		// Never normalize a malformed remembered-browser marker into a valid one.
+		return session
+	}
+	methods := AcceptedSessionMethods(registry, policy, session.AuthMethods)
+	filtered := methods != session.AuthMethods
+	// Only a mandatory ACR promises a second proof. Leave malformed
+	// claims that never named one intact for issuance to refuse (#199).
+	if !filtered && (session.ACRLevel != record.ACRLevel2Mandatory || registry.LevelClaimsUnnamedFactor(session.ACRLevel, methods)) {
+		return session
+	}
+	// Even with every ID retained, a dual-level method may now count only at level 1.
+	earnsLevel2 := sessionCompletesLevel2(registry, policy, methods)
+	if !filtered && earnsLevel2 {
+		return session
+	}
+	grant := *session
+	grant.AuthMethods = methods
+	// The list is in first-use order. Repeating a method advances AuthTime
+	// without moving its ID, so any removal makes the last proof uncertain.
+	// Older sessions will still need this fallback once proofs have individual times.
+	if filtered {
+		grant.AuthTime = session.Level1AuthTime
+	}
+	if !earnsLevel2 {
+		grant.ACRLevel = record.ACRLevel1
+	}
+	return &grant
+}
+
+// AcceptedSessionMethods filters the adopted proof before evidence checks and AMR
+// projection. A step-up can add an accepted proof while the session keeps both.
+func AcceptedSessionMethods(registry *signinmethods.Registry, policy signinmethods.LevelPolicy, methods string) string {
+	if HasRememberedBrowserMethod(methods) {
+		return methods
+	}
+	ids := strings.Fields(methods)
+	accepted := ids[:0]
+	for _, id := range ids {
+		if registry.AcceptsProofAtLevelWithPolicy(policy, signinmethods.Level1, id) ||
+			registry.AcceptsProofAtLevelWithPolicy(policy, signinmethods.Level2, id) {
+			accepted = append(accepted, id)
+		}
+	}
+	if len(accepted) == len(ids) {
+		return methods
+	}
+	return strings.Join(accepted, " ")
 }

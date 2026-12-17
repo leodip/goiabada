@@ -73,6 +73,7 @@ func (r *Registry) ValidateAdminSignInAccess(
 		})
 	}
 
+	policy = policy.ForClient(consoleClient)
 	l1Sel, err := r.SelectLevel1WithPolicy(policy)
 	if err != nil {
 		return errs.WithStack(&AdminAccessError{

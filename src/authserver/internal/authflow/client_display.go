@@ -7,7 +7,6 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/record"
-	"github.com/leodip/goiabada/core/errs"
 )
 
 // ClientDisplayInfo is the client block the password, OTP and consent screens show: what of the
@@ -51,12 +50,9 @@ func loadClientDisplay(ctx context.Context, database ceremonyClientDisplayDataba
 func loadClientAndDisplay(ctx context.Context, database ceremonyClientDisplayDatabase,
 	authContext *ceremony.AuthContext) (*record.Client, *ClientDisplayInfo, error) {
 
-	client, err := database.GetClientByClientIdentifier(ctx, nil, authContext.Request().ClientID)
+	client, err := readStepClient(ctx, database, authContext)
 	if err != nil {
 		return nil, nil, err
-	}
-	if client == nil {
-		return nil, nil, errs.New("client not found")
 	}
 	return client, getClientDisplayInfo(ctx, database, client), nil
 }

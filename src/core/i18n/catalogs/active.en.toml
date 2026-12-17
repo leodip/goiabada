@@ -1168,6 +1168,7 @@
 "adminconsole.admin_clients.settings.acr_level1" = "Level 1: password only"
 "adminconsole.admin_clients.settings.acr_level2_optional" = "Level 2: password and, when required, a one-time code"
 "adminconsole.admin_clients.settings.acr_level2_mandatory" = "Level 3: password and a one-time code, always"
+"adminconsole.admin_clients.settings.method_required" = "Required"
 "adminconsole.admin_clients.settings.field.allow_remembered_browser" = "Allow remembering a browser"
 "adminconsole.admin_clients.settings.field.allow_remembered_browser_hint" = "Lets eligible users choose to remember their browser over HTTPS when signing in to this client with optional two-factor authentication, when the global setting is on. Saving this preference works even while another setting overrides it."
 "adminconsole.admin_clients.settings.remember_browser_summary.label" = "Saved remembered-browser status"
@@ -3263,6 +3264,8 @@
 "handler.settings_remember_browser.lifetime_days_required" = "Enter how many days a browser stays remembered."
 "handler.settings_remember_browser.lifetime_days_out_of_range" = "The remembered-browser lifetime must be between {{.min}} and {{.max}} days."
 
+"handler.client.methods_blocked" = "Client {{.client}} needs a usable sign-in method for level {{.level}}. At level 2, users must be able to set up a method."
+"handler.client.invalid_methods" = "Only primary sign-in methods can be turned off. List each method once."
 "handler.settings_sign_in_methods.level_required" = "Level {{.level}} sign-in methods are required."
 "handler.settings_sign_in_methods.level_invalid_list" = "Level {{.level}} sign-in methods must be a list of method IDs."
 "handler.settings_sign_in_methods.item_not_string" = "Each level {{.level}} sign-in method must be a string."

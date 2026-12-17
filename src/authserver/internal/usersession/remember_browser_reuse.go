@@ -152,7 +152,7 @@ func (u *Manager) BindUserSessionWithReuse(ctx context.Context, sessionIdentifie
 			return lockErr
 		}
 		if locks.Settings != nil {
-			if _, policyErr := u.registryOrDefault().ResolveUsablePolicy(ctx, locks.Settings); policyErr != nil {
+			if _, policyErr := u.registryOrDefault().ResolveClientPolicy(ctx, locks.Settings, locks.Client); policyErr != nil {
 				return policyErr
 			}
 		}

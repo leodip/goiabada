@@ -13,6 +13,7 @@ import (
 	datamocks "github.com/leodip/goiabada/authserver/internal/data/mocks"
 	handlersmocks "github.com/leodip/goiabada/authserver/internal/handlers/mocks"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/inputvalidation"
@@ -43,6 +44,7 @@ func decodeClientErrorEnvelope(t *testing.T, rr *httptest.ResponseRecorder) (cod
 
 func expectedClientSettingsFromRecord(c *record.Client) *api.ExpectedClientSettings {
 	return &api.ExpectedClientSettings{
+		DisabledSignInMethods:    []string{},
 		ClientIdentifier:         c.ClientIdentifier,
 		Description:              c.Description,
 		WebsiteURL:               c.WebsiteURL,
@@ -92,6 +94,7 @@ func validClientExpectedMap(c *record.Client) map[string]any {
 		"showWebsiteUrl":           c.ShowWebsiteURL,
 		"defaultAcrLevel":          string(c.DefaultACRLevel),
 		"allowRememberedBrowser":   c.AllowRememberedBrowser,
+		"disabledSignInMethods":    []string{},
 		"isPublic":                 c.IsPublic,
 		"authorizationCodeEnabled": c.AuthorizationCodeEnabled,
 	}
@@ -168,6 +171,7 @@ func TestHandleClientUpdatePut_ExpectedSettingsParsingRefusals(t *testing.T) {
 		{"showWebsiteUrl", map[string]any{}},
 		{"defaultAcrLevel", 2},
 		{"allowRememberedBrowser", "true"},
+		{"disabledSignInMethods", "pwd"},
 		{"isPublic", 0},
 		{"authorizationCodeEnabled", "true"},
 	}
@@ -219,9 +223,14 @@ func TestHandleClientUpdatePut_ExpectedSettingsParsingRefusals(t *testing.T) {
 	for _, ek := range expectedKeys {
 		missing := validClientExpectedMap(stored)
 		delete(missing, ek.key)
+		body := marshalClientPutBody(t, stored, missing)
+		if ek.key == "disabledSignInMethods" {
+			// An explicit replacement, even [], must supply its baseline.
+			body = `{"disabledSignInMethods":[],` + body[1:]
+		}
 		cases = append(cases, testCase{
 			name:      "missing expectedSettings." + ek.key,
-			body:      marshalClientPutBody(t, stored, missing),
+			body:      body,
 			wantField: "/expectedSettings/" + ek.key,
 		})
 
@@ -324,6 +333,7 @@ func TestHandleClientUpdatePut_ExpectedSettingsMismatchReturns409ForEveryField(t
 		{"showDescription", func(c *record.Client) { c.ShowDescription = true }},
 		{"showWebsiteUrl", func(c *record.Client) { c.ShowWebsiteURL = false }},
 		{"defaultAcrLevel", func(c *record.Client) { c.DefaultACRLevel = record.ACRLevel1 }},
+		{"disabledSignInMethods", func(c *record.Client) { c.DisabledSignInMethods = `["otp"]` }},
 		{"allowRememberedBrowser", func(c *record.Client) { c.AllowRememberedBrowser = false }},
 		{"isPublic", func(c *record.Client) { c.IsPublic = true }},
 		{"authorizationCodeEnabled", func(c *record.Client) { c.AuthorizationCodeEnabled = false }},
@@ -379,6 +389,28 @@ func TestHandleClientUpdatePut_ExpectedSettingsMismatchReturns409ForEveryField(t
 			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
+}
+
+func TestHandleClientUpdatePut_LegacyBaselineCannotOverwriteExclusions(t *testing.T) {
+	base := sampleStoredClient()
+	expected := validClientExpectedMap(base)
+	delete(expected, "disabledSignInMethods")
+	locked := *base
+	locked.DisabledSignInMethods = `["otp"]`
+	db := datamocks.NewDatabase(t)
+	tx := new(sql.Tx)
+	db.EXPECT().GetClientByID(mock.Anything, (*sql.Tx)(nil), base.ID).Return(base, nil).Once()
+	datamocks.ExpectRunInTransaction(db, tx)
+	expectAdministratorsLock(db, tx)
+	db.EXPECT().AcquireClientRow(mock.Anything, tx, base.ID).Return(nil).Once()
+	db.EXPECT().GetClientByID(mock.Anything, tx, base.ID).Return(&locked, nil).Once()
+
+	req := putClientRawRequest(marshalClientPutBody(t, base, expected), "authserver:manage")
+	rr := httptest.NewRecorder()
+	HandleClientUpdatePut(db, inputvalidation.NewIdentifierValidator(), handlersmocks.NewAuditLogger(t)).ServeHTTP(rr, req)
+	require.Equal(t, http.StatusConflict, rr.Code, rr.Body.String())
+	code, _, _ := decodeClientErrorEnvelope(t, rr)
+	assert.Equal(t, "CONCURRENT_UPDATE", code)
 }
 
 func TestHandleClientUpdatePut_PrecedenceUnderLock(t *testing.T) {
@@ -751,3 +783,84 @@ func TestHandleClientUpdatePut_MultilineDisplayNamePreservationAndEdits(t *testi
 
 // Keep unused context import check clean when extending tests.
 var _ = context.Background
+
+func TestClientMethodsRefusals(t *testing.T) {
+	for _, tc := range []struct {
+		method string
+		level  string
+	}{{"pwd", "1"}, {"otp", "2"}} {
+		t.Run(tc.method, func(t *testing.T) {
+			base := sampleStoredClient()
+			db := datamocks.NewDatabase(t)
+			auditLogger := handlersmocks.NewAuditLogger(t)
+			tx := &sql.Tx{}
+			db.EXPECT().GetClientByID(mock.Anything, (*sql.Tx)(nil), base.ID).Return(base, nil).Once()
+			datamocks.ExpectRunInTransaction(db, tx)
+			expectAdministratorsLock(db, tx)
+			db.EXPECT().GetSettingsByIDForShare(mock.Anything, tx, int64(1)).Return(storedSignInMethodsSettings(), nil).Once()
+			db.EXPECT().AcquireClientRow(mock.Anything, tx, base.ID).Return(nil).Once()
+			db.EXPECT().GetClientByID(mock.Anything, tx, base.ID).Return(base, nil).Once()
+			body := withExpectedClientSettingsJSON(`{"clientIdentifier":"portal-app","enabled":true,"disabledSignInMethods":["`+tc.method+`"]}`, base)
+			rr := httptest.NewRecorder()
+			HandleClientUpdatePut(db, inputvalidation.NewIdentifierValidator(), auditLogger).ServeHTTP(rr, inRequestLanguage(putClientRawRequest(body, "authserver:manage"), "en"))
+			require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+			code, description, field := decodeClientErrorEnvelope(t, rr)
+			assert.Equal(t, "handler.client.methods_blocked", code)
+			assert.Equal(t, "/disabledSignInMethods", field)
+			assert.Contains(t, description, "portal-app")
+			assert.Contains(t, description, "level "+tc.level)
+		})
+	}
+}
+
+func TestClientMethodsSaveExcludesOneOfTwoPrimaryMethods(t *testing.T) {
+	registry := testSignInMethodsSyntheticRegistry(t, nil, nil)
+	base := sampleStoredClient()
+	deployment := storedSignInMethodsSettings()
+	deployment.SignInMethodsLevel1 = `["pwd","passkey"]`
+	db := datamocks.NewDatabase(t)
+	log := handlersmocks.NewAuditLogger(t)
+	tx := &sql.Tx{}
+	db.EXPECT().GetClientByID(mock.Anything, (*sql.Tx)(nil), base.ID).Return(base, nil).Once()
+	datamocks.ExpectRunInTransaction(db, tx)
+	expectAdministratorsLock(db, tx)
+	db.EXPECT().GetSettingsByIDForShare(mock.Anything, tx, int64(1)).Return(deployment, nil).Once()
+	db.EXPECT().AcquireClientRow(mock.Anything, tx, base.ID).Return(nil).Once()
+	db.EXPECT().GetClientByID(mock.Anything, tx, base.ID).Return(base, nil).Once()
+	db.EXPECT().SetClientIdentifier(mock.Anything, tx, base.ID, base.ClientIdentifier).Return(false, nil).Once()
+	db.EXPECT().UpdateClient(mock.Anything, tx, mock.MatchedBy(func(c *record.Client) bool { return c.DisabledSignInMethods == `["pwd"]` })).Return(nil).Once()
+	log.On("Log", mock.Anything, audit.EventUpdatedClientSettings, mock.Anything).Return().Once()
+	db.EXPECT().ClientLoadRedirectURIs(mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
+	db.EXPECT().ClientLoadPostLogoutRedirectURIs(mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
+	db.EXPECT().ClientLoadWebOrigins(mock.Anything, (*sql.Tx)(nil), mock.Anything).Return(nil).Once()
+	body := withExpectedClientSettingsJSON(`{"clientIdentifier":"portal-app","enabled":true,"disabledSignInMethods":["pwd"]}`, base)
+	rr := httptest.NewRecorder()
+	handleClientUpdatePutWithRegistry(db, inputvalidation.NewIdentifierValidator(), log, registry).ServeHTTP(rr, putClientRawRequest(body, "authserver:manage"))
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	assert.Contains(t, rr.Body.String(), `"disabledSignInMethods":["pwd"]`)
+}
+
+func TestClientMethodsRefuseAdministratorLockout(t *testing.T) {
+	base := testAdminConsoleClient(record.ACRLevel1)
+	base.ID = 7
+	deployment := storedSignInMethodsSettings()
+	deployment.SignInMethodsLevel1 = `["pwd","passkey"]`
+	admin := &record.User{ID: 42, Subject: grantCaller, Enabled: true, PasswordHash: "hash"}
+	db := datamocks.NewDatabase(t)
+	tx := &sql.Tx{}
+	db.EXPECT().GetClientByID(mock.Anything, (*sql.Tx)(nil), base.ID).Return(base, nil).Once()
+	datamocks.ExpectRunInTransaction(db, tx)
+	expectAdministratorsLock(db, tx)
+	db.EXPECT().GetUserByIDForUpdate(mock.Anything, tx, admin.ID).Return(admin, nil).Once()
+	db.EXPECT().GetSettingsByIDForShare(mock.Anything, tx, int64(1)).Return(deployment, nil).Once()
+	db.EXPECT().AcquireClientRow(mock.Anything, tx, base.ID).Return(nil).Once()
+	db.EXPECT().GetClientByID(mock.Anything, tx, base.ID).Return(base, nil).Once()
+	body := withExpectedClientSettingsJSON(`{"clientIdentifier":"admin-console-client","enabled":true,"disabledSignInMethods":["pwd"]}`, base)
+	request := putClientRawRequest(body, "authserver:manage")
+	request = request.WithContext(reqctx.WithActingUserID(request.Context(), admin.ID))
+	rr := httptest.NewRecorder()
+	handleClientUpdatePutWithRegistry(db, inputvalidation.NewIdentifierValidator(), handlersmocks.NewAuditLogger(t), testSignInMethodsSyntheticRegistry(t, nil, nil)).ServeHTTP(rr, request)
+	require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+	_, _, field := decodeClientErrorEnvelope(t, rr)
+	assert.Equal(t, "/disabledSignInMethods", field)
+}

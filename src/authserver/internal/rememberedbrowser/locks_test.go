@@ -193,11 +193,10 @@ func TestAcquireLocksTx_RechecksOTPClaimUnderLockedUserBeforeSettingsAndClient(t
 		require.ErrorIs(t, err, boom)
 	})
 
-	t.Run("locked settings reread vetoes earlier level-2 evidence before locking client", func(t *testing.T) {
+	t.Run("locked policy vetoes earlier level-2 evidence", func(t *testing.T) {
 		t.Parallel()
 		ctx := context.Background()
 		tx := new(sql.Tx)
-		db := datamocks.NewDatabase(t)
 
 		reg, err := signinmethods.NewRegistry(
 			signinmethods.Method{
@@ -232,31 +231,41 @@ func TestAcquireLocksTx_RechecksOTPClaimUnderLockedUserBeforeSettingsAndClient(t
 			Level1: []string{signinmethods.IDPassword},
 			Level2: []string{signinmethods.IDOTP},
 		}
-		// Locked settings switched level 2 away from otp to security_key.
-		lockedSettings := &record.Settings{
-			ID:                  1,
-			SignInMethodsLevel1: `["pwd"]`,
-			SignInMethodsLevel2: `["security_key"]`,
+		for _, tc := range []struct{ name, level2, disabled string }{
+			{"settings exclude OTP before the client lock", `["security_key"]`, ""},
+			{"only the locked client excludes OTP", `["otp","security_key"]`, `["otp"]`},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				db := datamocks.NewDatabase(t)
+				lockedSettings := &record.Settings{
+					ID:                  1,
+					SignInMethodsLevel1: `["pwd"]`,
+					SignInMethodsLevel2: tc.level2,
+				}
+
+				db.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(12)).Return(user, nil).Once()
+				db.EXPECT().GetSettingsByIDForShare(ctx, tx, int64(1)).Return(lockedSettings, nil).Once()
+				if tc.disabled != "" {
+					client := &record.Client{ID: 3, DisabledSignInMethods: tc.disabled}
+					db.EXPECT().GetClientByIDForPolicyShare(ctx, tx, int64(3)).Return(client, nil).Once()
+				}
+
+				_, err := AcquireLocksTx(ctx, db, tx, LockRequest{
+					UserIDs:              []int64{12},
+					SettingsID:           1,
+					ClientID:             3,
+					Level2EvidenceUserID: 12,
+					Level2Evidence: signinmethods.Level2Evidence{
+						Claimed:      true,
+						Generation:   &gen,
+						Policy:       &earlierPolicy,
+						FreshMethods: []string{signinmethods.IDOTP},
+					},
+					Registry: reg,
+				})
+				require.ErrorIs(t, err, signinmethods.ErrLevel2EvidenceStale)
+			})
 		}
-
-		db.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(12)).Return(user, nil).Once()
-		db.EXPECT().GetSettingsByIDForShare(ctx, tx, int64(1)).Return(lockedSettings, nil).Once()
-		db.AssertNotCalled(t, "GetClientByIDForPolicyShare", mock.Anything, mock.Anything, mock.Anything)
-
-		_, err = AcquireLocksTx(ctx, db, tx, LockRequest{
-			UserIDs:              []int64{12},
-			SettingsID:           1,
-			ClientID:             3,
-			Level2EvidenceUserID: 12,
-			Level2Evidence: signinmethods.Level2Evidence{
-				Claimed:      true,
-				Generation:   &gen,
-				Policy:       &earlierPolicy,
-				FreshMethods: []string{signinmethods.IDOTP},
-			},
-			Registry: reg,
-		})
-		require.ErrorIs(t, err, signinmethods.ErrLevel2EvidenceStale)
 	})
 
 	t.Run("locked unusable settings returns ErrUnusablePolicy before locking client", func(t *testing.T) {

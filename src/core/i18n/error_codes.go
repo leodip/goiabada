@@ -417,6 +417,8 @@ const (
 	ErrCodeSettingsSignInMethodsLevelRequired                 = "handler.settings_sign_in_methods.level_required"     // Args: {"level": int}
 	ErrCodeSettingsSignInMethodsLevelInvalidList              = "handler.settings_sign_in_methods.level_invalid_list" // Args: {"level": int}
 	ErrCodeSettingsSignInMethodsItemNotString                 = "handler.settings_sign_in_methods.item_not_string"    // Args: {"level": int}
+	ErrCodeClientMethodsBlocked                               = "handler.client.methods_blocked"
+	ErrCodeClientInvalidMethods                               = "handler.client.invalid_methods"
 	ErrCodeSettingsSignInMethodsLevelEmpty                    = "handler.settings_sign_in_methods.level_empty"        // Args: {"level": int}
 	ErrCodeSettingsSignInMethodsUnknownMethod                 = "handler.settings_sign_in_methods.unknown_method"     // Args: {"level": int}
 	ErrCodeSettingsSignInMethodsReservedMethod                = "handler.settings_sign_in_methods.reserved_method"    // Args: {"level": int}

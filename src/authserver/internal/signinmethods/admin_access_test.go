@@ -365,3 +365,30 @@ func TestRegistry_ValidateAdminSignInAccess_VerificationModesAndSyntheticMethods
 		requireAdminAccessError(t, err, 2, AdminAccessReasonLevel2Unusable)
 	})
 }
+
+func TestClientPolicyNarrowingAndConsoleAccess(t *testing.T) {
+	held := true
+	reg := testAdminAccessRegistry(t, &held, &held, nil, nil)
+	settings := &record.Settings{AdminVerification: record.AdminSelective, SignInMethodsLevel1: `["pwd","passkey"]`, SignInMethodsLevel2: `["otp","webauthn"]`}
+	client := testConsoleClient(record.ACRLevel2Optional)
+	client.DisabledSignInMethods = `["pwd","otp"]`
+	deployment := reg.ParsePolicy(settings)
+	narrowed := deployment.ForClient(client)
+	assert.Equal(t, LevelPolicy{Level1: []string{"passkey"}, Level2: []string{"webauthn"}}, narrowed.Usable)
+	assert.Equal(t, []string{"pwd", "passkey"}, deployment.Usable.Level1)
+	assert.False(t, reg.AcceptsProofAtLevelWithPolicy(narrowed.Usable, Level2, IDRecoveryCode))
+	selected, err := reg.SelectLevel1WithPolicy(narrowed.Usable)
+	require.NoError(t, err)
+	assert.Equal(t, "passkey", selected.Method.ID())
+	second, err := reg.SelectLevel2WithPolicy(narrowed.Usable, record.ACRLevel2Mandatory, &record.User{OTPEnabled: true})
+	require.NoError(t, err)
+	assert.Equal(t, "webauthn", second.Method.ID())
+	err = reg.ValidateAdminSignInAccess(deployment.Usable, settings, &record.User{Enabled: true, PasswordHash: "hash"}, client)
+	var refusal *AdminAccessError
+	require.ErrorAs(t, err, &refusal)
+	assert.Equal(t, AdminAccessReasonSelectiveRequiresPwd, refusal.Reason)
+	for _, ids := range [][]string{{"pwd", "pwd"}, {"recovery_code"}, {"remembered_browser"}, {"unknown"}} {
+		assert.False(t, reg.ValidExclusions(ids))
+	}
+	assert.True(t, reg.ValidExclusions([]string{"pwd", "otp"}))
+}

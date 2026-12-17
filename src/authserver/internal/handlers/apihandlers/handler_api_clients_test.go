@@ -4124,7 +4124,7 @@ func TestHandleClientGet_IncludesGlobalSettings(t *testing.T) {
 		"pkceRequired",
 		"refreshTokenOfflineIdleTimeoutInSeconds",
 		"refreshTokenOfflineMaxLifetimeInSeconds",
-		"rememberBrowserBlockedByPolicy",
+		"rememberBrowserBlockedByPolicy", "signInMethods",
 		"rememberBrowserEnabled",
 		"resourceOwnerPasswordCredentialsEnabled",
 		"tokenExpirationInSeconds",

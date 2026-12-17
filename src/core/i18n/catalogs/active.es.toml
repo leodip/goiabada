@@ -1163,6 +1163,7 @@
 "adminconsole.admin_clients.settings.acr_level1" = "Nivel 1: solo contraseña"
 "adminconsole.admin_clients.settings.acr_level2_optional" = "Nivel 2: contraseña y, cuando corresponda, un código de un solo uso"
 "adminconsole.admin_clients.settings.acr_level2_mandatory" = "Nivel 3: siempre contraseña y código de un solo uso"
+"adminconsole.admin_clients.settings.method_required" = "Obligatorio"
 "adminconsole.admin_clients.settings.field.allow_remembered_browser" = "Permitir recordar un navegador"
 "adminconsole.admin_clients.settings.field.allow_remembered_browser_hint" = "Permite que los usuarios elegibles elijan recordar su navegador por HTTPS al iniciar sesión en este cliente con autenticación de dos factores opcional, cuando la configuración global esté activada. Puedes guardar esta preferencia aunque otro ajuste la anule."
 "adminconsole.admin_clients.settings.remember_browser_summary.label" = "Estado guardado de navegadores recordados"
@@ -3258,6 +3259,8 @@
 "handler.settings_remember_browser.lifetime_days_required" = "Introduce cuántos días se recuerda un navegador."
 "handler.settings_remember_browser.lifetime_days_out_of_range" = "La duración para recordar el navegador debe estar entre {{.min}} y {{.max}} días."
 
+"handler.client.methods_blocked" = "El cliente {{.client}} necesita un método de inicio de sesión disponible para el nivel {{.level}}. En el nivel 2, los usuarios deben poder configurar un método."
+"handler.client.invalid_methods" = "Solo se pueden desactivar métodos principales de inicio de sesión. Incluya cada método una sola vez."
 "handler.settings_sign_in_methods.level_required" = "Los métodos de inicio de sesión del nivel {{.level}} son obligatorios."
 "handler.settings_sign_in_methods.level_invalid_list" = "Los métodos de inicio de sesión del nivel {{.level}} deben ser una lista de identificadores de métodos."
 "handler.settings_sign_in_methods.item_not_string" = "Cada método de inicio de sesión del nivel {{.level}} debe ser una cadena de texto."

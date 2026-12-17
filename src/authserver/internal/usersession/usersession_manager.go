@@ -418,7 +418,7 @@ func (u *Manager) startNewUserSession(ctx context.Context, clientID int64, authe
 					return lockErr
 				}
 				if locks.Settings != nil {
-					lockedPolicy, policyErr := registry.ResolveUsablePolicy(ctx, locks.Settings)
+					lockedPolicy, policyErr := registry.ResolveClientPolicy(ctx, locks.Settings, locks.Client)
 					if policyErr != nil {
 						return policyErr
 					}
@@ -449,7 +449,7 @@ func (u *Manager) startNewUserSession(ctx context.Context, clientID int64, authe
 				return lockErr
 			}
 			if locks.Settings != nil {
-				lockedPolicy, policyErr := registry.ResolveUsablePolicy(ctx, locks.Settings)
+				lockedPolicy, policyErr := registry.ResolveClientPolicy(ctx, locks.Settings, locks.Client)
 				if policyErr != nil {
 					return policyErr
 				}
@@ -884,7 +884,7 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 					return lockErr
 				}
 				if locks.Settings != nil {
-					lockedPolicy, policyErr := registry.ResolveUsablePolicy(ctx, locks.Settings)
+					lockedPolicy, policyErr := registry.ResolveClientPolicy(ctx, locks.Settings, locks.Client)
 					if policyErr != nil {
 						return policyErr
 					}
@@ -910,7 +910,7 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 					return lockErr
 				}
 				if locks.Settings != nil {
-					lockedPolicy, policyErr := registry.ResolveUsablePolicy(ctx, locks.Settings)
+					lockedPolicy, policyErr := registry.ResolveClientPolicy(ctx, locks.Settings, locks.Client)
 					if policyErr != nil {
 						return policyErr
 					}
@@ -941,7 +941,7 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 				return lockErr
 			}
 			if locks.Settings != nil {
-				lockedPolicy, policyErr := registry.ResolveUsablePolicy(ctx, locks.Settings)
+				lockedPolicy, policyErr := registry.ResolveClientPolicy(ctx, locks.Settings, locks.Client)
 				if policyErr != nil {
 					return policyErr
 				}

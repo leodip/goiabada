@@ -295,14 +295,22 @@ func MethodAcceptanceFromSettings(registry *signinmethods.Registry, settings *re
 	if registry == nil || settings == nil {
 		return MethodAcceptance{}
 	}
+	return methodAcceptanceForClient(registry, settings, nil)
+}
+
+func methodAcceptanceForClient(registry *signinmethods.Registry, settings *record.Settings, client *record.Client) MethodAcceptance {
+	if registry == nil || settings == nil {
+		return MethodAcceptance{}
+	}
 	policy := registry.ParsePolicy(settings)
+	accepted := policy.Usable.ForClient(client)
 	acceptsPassword := registry.AcceptsAtLevelWithPolicy(policy.Usable, signinmethods.Level1, signinmethods.IDPassword)
 	acceptsTOTP := registry.AcceptsAtLevelWithPolicy(policy.Usable, signinmethods.Level2, signinmethods.IDOTP)
 	return MethodAcceptance{
 		DeploymentAcceptsPassword: acceptsPassword,
 		DeploymentAcceptsTOTP:     acceptsTOTP,
-		ClientAcceptsPassword:     acceptsPassword,
-		ClientAcceptsTOTP:         acceptsTOTP,
+		ClientAcceptsPassword:     registry.AcceptsAtLevelWithPolicy(accepted, signinmethods.Level1, signinmethods.IDPassword),
+		ClientAcceptsTOTP:         registry.AcceptsAtLevelWithPolicy(accepted, signinmethods.Level2, signinmethods.IDOTP),
 	}
 }
 
@@ -333,7 +341,10 @@ func AdminEntryVerificationBlocksRememberedBrowser(settings *record.Settings, cl
 // TOTP at level 2, or when client is the built-in admin console client under verify-at-entry
 // administrator verification.
 func PolicyBlocksRememberedBrowser(registry *signinmethods.Registry, settings *record.Settings, client *record.Client) bool {
-	return !DeploymentMethodsAcceptRememberedBrowser(registry, settings) ||
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+	return !methodAcceptanceForClient(registry, settings, client).AllowsPasswordAndTOTP() ||
 		AdminEntryVerificationBlocksRememberedBrowser(settings, client)
 }
 
@@ -602,7 +613,7 @@ func FreezeMaxDays(in AuthorizationCeilingInput) Decision {
 	if !in.Client.AllowRememberedBrowser || AdminEntryVerificationBlocksRememberedBrowser(in.Settings, in.Client) {
 		return deny(ReasonClientDisallowed)
 	}
-	methods := in.Methods.Compose(MethodAcceptanceFromSettings(in.registryOrDefault(), in.Settings))
+	methods := in.Methods.Compose(methodAcceptanceForClient(in.registryOrDefault(), in.Settings, in.Client))
 	if !methods.AllowsPasswordAndTOTP() {
 		return deny(ReasonMethodsNotAccepted)
 	}
