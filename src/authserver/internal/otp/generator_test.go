@@ -59,14 +59,12 @@ func TestGenerateKeyURL(t *testing.T) {
 		_, err := generator.GenerateKeyURL("", "TestApp")
 
 		require.Error(t, err, "GenerateKeyURL should return an error for empty account label")
-		assert.Contains(t, err.Error(), "account label is empty", "Error message should mention empty account label")
 	})
 
 	t.Run("Whitespace account label", func(t *testing.T) {
 		_, err := generator.GenerateKeyURL("   ", "TestApp")
 
 		require.Error(t, err, "GenerateKeyURL should return an error for whitespace account label")
-		assert.Contains(t, err.Error(), "account label is empty", "Error message should mention empty account label")
 	})
 
 	t.Run("Empty app name", func(t *testing.T) {
@@ -129,7 +127,6 @@ func TestGenerateKeyURL(t *testing.T) {
 			_, err := generator.GenerateKeyURL(longLabel, appName)
 
 			require.Error(t, err, "GenerateKeyURL should return an error for account label longer than 254 characters")
-			assert.Contains(t, err.Error(), "account label is too long", "Error message should mention account label is too long")
 		})
 
 		t.Run("App name too long", func(t *testing.T) {

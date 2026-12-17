@@ -206,9 +206,10 @@ func recoveryCodeEventsFor(t *testing.T, event string, userID int64) []map[strin
 
 // TestRecoveryCode_SignsInAtLevel3: at a level 3 client, a user with an authenticator signs in with a
 // recovery code, typed in capitals with spaces for its hyphens. The tokens say level 3, the level an
-// authenticator code reaches, and amr ["pwd","recovery_code"]: the code the user entered, not an
-// authenticator code they never did (decision 5). The code is spent, nine are left, the session
-// claims the same, and the audit log records the sign-in with the count and never the code.
+// authenticator code reaches, and amr ["pwd", "recovery_code", "mfa"]: the code the user entered
+// plus the multi-factor summary, not an authenticator code they never did (decision 5, #1109). The
+// code is spent, nine are left, the session stores "pwd recovery_code" without the summary, and the
+// audit log records the sign-in with the count and never the code.
 func TestRecoveryCode_SignsInAtLevel3(t *testing.T) {
 	requireDatabaseAuditLogs(t)
 	client, redirectURI := createPublicClientAt(t, record.ACRLevel2Mandatory)

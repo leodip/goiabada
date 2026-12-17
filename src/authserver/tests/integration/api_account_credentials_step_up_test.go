@@ -491,7 +491,7 @@ func finishConsoleStepUpFromOTP(
 // HTTP requests: a user with a locked authenticator (100 consecutive failures) and exactly one
 // remaining recovery code cannot remove OTP with a remembered_browser grant, changes nothing when
 // abandoning before proof, uses that single last recovery code at step-up to obtain unmarked proof
-// (amr ["pwd", "recovery_code"]), still confirms changes with their password, can change their
+// (amr ["pwd", "recovery_code", "mfa"]), still confirms changes with their password, can change their
 // password first from the surviving session, removes the old authenticator (advancing
 // otp_config_generation and clearing codes), and enrolls a replacement with fresh recovery codes
 // without needing a second old code or another step-up.

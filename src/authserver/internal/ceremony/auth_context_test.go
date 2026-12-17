@@ -810,9 +810,9 @@ func TestAddAuthMethod(t *testing.T) {
 	}
 }
 
-// ClaimsOTP delegates to signinmethods.Default().ClaimsLevel2Method; the full proof-recognition
+// ClaimsLevel2 delegates to signinmethods.Default().ClaimsLevel2Method; the full proof-recognition
 // and LevelClaimsUnnamedFactor rule tables live in internal/signinmethods (#1109).
-func TestClaimsOTP_DelegatesToRegistry(t *testing.T) {
+func TestClaimsLevel2_DelegatesToRegistry(t *testing.T) {
 	assert.False(t, (&AuthContext{AuthMethods: "pwd"}).ClaimsLevel2())
 	assert.True(t, (&AuthContext{AuthMethods: "pwd otp"}).ClaimsLevel2())
 	assert.True(t, (&AuthContext{AuthMethods: "pwd recovery_code"}).ClaimsLevel2())

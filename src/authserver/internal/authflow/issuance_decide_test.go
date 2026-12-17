@@ -49,7 +49,7 @@ type issuanceWorld struct {
 	evidenceAheadGen      bool
 	// acrLevel and methods are the level the ceremony would issue and the methods it names, level 1
 	// and a password unless a case says otherwise. A case naming otp or recovery_code sets claimsOTP
-	// too, as otpClaimOf reads the claim from the same methods.
+	// too, as level2EvidenceOf reads the claim from the same methods.
 	acrLevel record.ACRLevel
 	methods  string
 	registry *signinmethods.Registry

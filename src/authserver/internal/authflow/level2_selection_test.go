@@ -11,44 +11,27 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 )
 
-// The whole table for /auth/level2's choice of arm. The cases of HandleAuthLevel2Get in handlers each
-// drive one arm to its save and redirect; which arm a target and user holding get is decided through
-// the sign-in method registry here (#437 seam 1, #1109).
+// decideLevel2Arm adapts signinmethods.Registry.SelectLevel2 to ceremony states and routes. The
+// default level-2 policy matrix lives in internal/signinmethods (TestDefaultRegistry_SelectLevel1AndLevel2);
+// this test covers the adapter's skip mapping, error propagation, and default-registry fallback,
+// while TestDecideLevel2Arm_SyntheticRegistrySelectionAndSetup covers custom verify/setup routing (#1109).
 func TestDecideLevel2Arm(t *testing.T) {
-	testCases := []struct {
-		name        string
-		target      record.ACRLevel
-		user        *record.User
-		wantOutcome signinmethods.Level2Outcome
-		wantState   ceremony.AuthState
-		wantPath    string
-		wantErr     string
-	}{
-		{"optional with OTP asks for it", record.ACRLevel2Optional, &record.User{OTPEnabled: true}, signinmethods.Level2Verify, ceremony.AuthStateLevel2OTP, "/auth/otp", ""},
-		{"optional with locked-out OTP still asks for it", record.ACRLevel2Optional, &record.User{OTPEnabled: true, OTPConsecutiveFailures: record.OTPConsecutiveFailureLimit}, signinmethods.Level2Verify, ceremony.AuthStateLevel2OTP, "/auth/otp", ""},
-		{"optional without OTP skips it", record.ACRLevel2Optional, &record.User{OTPEnabled: false}, signinmethods.Level2Skip, ceremony.AuthStateAuthenticationCompleted, "/auth/completed", ""},
-		{"mandatory with OTP asks for it", record.ACRLevel2Mandatory, &record.User{OTPEnabled: true}, signinmethods.Level2Verify, ceremony.AuthStateLevel2OTP, "/auth/otp", ""},
-		{"mandatory without OTP enrols", record.ACRLevel2Mandatory, &record.User{OTPEnabled: false}, signinmethods.Level2Setup, ceremony.AuthStateLevel2OTP, "/auth/otp", ""},
-		{"level1 never reaches this hop", record.ACRLevel1, &record.User{OTPEnabled: true}, 0, "", "", "invalid targetAcrLevel: urn:goiabada:level1"},
-		{"an unknown level is refused", "urn:goiabada:level3", &record.User{OTPEnabled: false}, 0, "", "", "invalid targetAcrLevel: urn:goiabada:level3"},
-	}
+	t.Run("nil registry uses default and maps skip to authentication_completed", func(t *testing.T) {
+		sel, state, path, err := decideLevel2Arm(nil, record.ACRLevel2Optional, &record.User{OTPEnabled: false})
 
-	for _, tc := range testCases {
-		t.Run(tc.name, func(t *testing.T) {
-			sel, state, path, err := decideLevel2Arm(signinmethods.Default(), tc.target, tc.user)
+		require.NoError(t, err)
+		assert.Equal(t, signinmethods.Level2Skip, sel.Outcome)
+		assert.Equal(t, ceremony.AuthStateAuthenticationCompleted, state)
+		assert.Equal(t, "/auth/completed", path)
+	})
 
-			if tc.wantErr != "" {
-				require.EqualError(t, err, tc.wantErr)
-				assert.Empty(t, state)
-				assert.Empty(t, path)
-				return
-			}
-			require.NoError(t, err)
-			assert.Equal(t, tc.wantOutcome, sel.Outcome)
-			assert.Equal(t, tc.wantState, state)
-			assert.Equal(t, tc.wantPath, path)
-		})
-	}
+	t.Run("propagates selection error with empty state and path", func(t *testing.T) {
+		_, state, path, err := decideLevel2Arm(signinmethods.Default(), record.ACRLevel1, &record.User{OTPEnabled: true})
+
+		require.EqualError(t, err, "invalid targetAcrLevel: urn:goiabada:level1")
+		assert.Empty(t, state)
+		assert.Empty(t, path)
+	})
 }
 
 func TestDecideLevel2Arm_SyntheticRegistrySelectionAndSetup(t *testing.T) {
