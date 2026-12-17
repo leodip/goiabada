@@ -42,7 +42,7 @@ func TestHandleAuthPwdGet(t *testing.T) {
 
 		req, err := http.NewRequest("GET", "/auth/pwd?ceremony="+testCeremonyID, nil)
 		require.NoError(t, err)
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 
 		rr := httptest.NewRecorder()
 
@@ -74,7 +74,7 @@ func TestHandleAuthPwdGet(t *testing.T) {
 
 		req, err := http.NewRequest("GET", "/auth/pwd?ceremony="+testCeremonyID, nil)
 		require.NoError(t, err)
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 
 		rr := httptest.NewRecorder()
 
@@ -137,7 +137,9 @@ func TestHandleAuthPwdGet(t *testing.T) {
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "my-app").Return(client, nil)
 
 		settings := &record.Settings{
-			SMTPEnabled: true,
+			SignInMethodsLevel1: `["pwd"]`,
+			SignInMethodsLevel2: `["otp"]`,
+			SMTPEnabled:         true,
 		}
 		ctx = reqctx.WithSettings(ctx, settings)
 		req = req.WithContext(ctx)
@@ -196,7 +198,9 @@ func TestHandleAuthPwdGet(t *testing.T) {
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "another-app").Return(client, nil)
 
 		settings := &record.Settings{
-			SMTPEnabled: false,
+			SignInMethodsLevel1: `["pwd"]`,
+			SignInMethodsLevel2: `["otp"]`,
+			SMTPEnabled:         false,
 		}
 		ctx := req.Context()
 		ctx = reqctx.WithSettings(ctx, settings)
@@ -249,7 +253,7 @@ func TestHandleAuthPwdGet(t *testing.T) {
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "my-app").
 			Return(&record.Client{ClientIdentifier: "my-app"}, nil)
 
-		ctx := reqctx.WithSettings(req.Context(), &record.Settings{})
+		ctx := reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 		req = req.WithContext(ctx)
 
 		var rendered map[string]interface{}
@@ -283,11 +287,15 @@ func TestHandleAuthPwd_OffersRegisterOnlyWhileRegistrationIsAvailable(t *testing
 		settings *record.Settings
 		want     bool
 	}{
-		{"self-registration off", &record.Settings{SelfRegistrationEnabled: false}, false},
-		{"verification off and email off", &record.Settings{SelfRegistrationEnabled: true}, true},
-		{"verification on and email off", &record.Settings{SelfRegistrationEnabled: true,
+		{"self-registration off", &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, SelfRegistrationEnabled: false}, false},
+		{"verification off and email off", &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, SelfRegistrationEnabled: true}, true},
+		{"verification on and email off", &record.Settings{
+			SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`,
+			SelfRegistrationEnabled:                   true,
 			SelfRegistrationRequiresEmailVerification: true}, false},
-		{"verification on and email on", &record.Settings{SelfRegistrationEnabled: true,
+		{"verification on and email on", &record.Settings{
+			SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`,
+			SelfRegistrationEnabled:                   true,
 			SelfRegistrationRequiresEmailVerification: true, SMTPEnabled: true}, true},
 	} {
 		authContext := func() *ceremony.AuthContext {
@@ -389,7 +397,7 @@ func TestHandleAuthPwdPost(t *testing.T) {
 		})
 
 		req, _ := http.NewRequest("POST", "/auth/pwd", nil)
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 		rr := httptest.NewRecorder()
 
 		expectedError := &oauth.ErrorDetail{}
@@ -424,7 +432,7 @@ func TestHandleAuthPwdPost(t *testing.T) {
 		form.Add(ceremony.IDField, testCeremonyID)
 		req, _ := http.NewRequest("POST", "/auth/pwd", strings.NewReader(form.Encode()))
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 		rr := httptest.NewRecorder()
 
 		authContext := ceremony.NewAuthContext(ceremony.Request{
@@ -527,7 +535,7 @@ func TestHandleAuthPwdPost(t *testing.T) {
 				}
 				req, _ := http.NewRequest("POST", target, strings.NewReader(form.Encode()))
 				req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-				req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+				req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 				rr := httptest.NewRecorder()
 
 				authContext := ceremony.NewAuthContext(ceremony.Request{
@@ -591,7 +599,9 @@ func TestHandleAuthPwdPost(t *testing.T) {
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "my-app").Return(client, nil)
 
 		settings := &record.Settings{
-			SMTPEnabled: true,
+			SignInMethodsLevel1: `["pwd"]`,
+			SignInMethodsLevel2: `["otp"]`,
+			SMTPEnabled:         true,
 		}
 		ctx := reqctx.WithSettings(req.Context(), settings)
 		req = req.WithContext(ctx)
@@ -641,7 +651,9 @@ func TestHandleAuthPwdPost(t *testing.T) {
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
 
 		settings := &record.Settings{
-			SMTPEnabled: true,
+			SignInMethodsLevel1: `["pwd"]`,
+			SignInMethodsLevel2: `["otp"]`,
+			SMTPEnabled:         true,
 		}
 		ctx := reqctx.WithSettings(req.Context(), settings)
 		req = req.WithContext(ctx)
@@ -697,7 +709,7 @@ func TestHandleAuthPwdPost(t *testing.T) {
 		}
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
 
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SMTPEnabled: true}))
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, SMTPEnabled: true}))
 
 		pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/auth_pwd.html", mock.MatchedBy(func(data map[string]interface{}) bool {
 			return data["error"] == "Password is required." && data["errorField"] == "password" &&
@@ -754,7 +766,7 @@ func TestHandleAuthPwdPost(t *testing.T) {
 				form.Add("password", tc.password)
 				req, _ := http.NewRequest("POST", "/auth/pwd", strings.NewReader(form.Encode()))
 				req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-				req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SMTPEnabled: true}))
+				req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, SMTPEnabled: true}))
 				rr := httptest.NewRecorder()
 
 				authContext := ceremony.NewAuthContext(ceremony.Request{
@@ -834,7 +846,7 @@ func TestHandleAuthPwdPost(t *testing.T) {
 				form.Add("password", tc.submitted)
 				req, _ := http.NewRequest("POST", "/auth/pwd", strings.NewReader(form.Encode()))
 				req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-				req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SMTPEnabled: true}))
+				req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, SMTPEnabled: true}))
 				rr := httptest.NewRecorder()
 
 				authContext := ceremony.NewAuthContext(ceremony.Request{
@@ -920,7 +932,9 @@ func TestHandleAuthPwdPost(t *testing.T) {
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
 
 		settings := &record.Settings{
-			SMTPEnabled: true,
+			SignInMethodsLevel1: `["pwd"]`,
+			SignInMethodsLevel2: `["otp"]`,
+			SMTPEnabled:         true,
 		}
 		ctx := reqctx.WithSettings(req.Context(), settings)
 		req = req.WithContext(ctx)
@@ -972,7 +986,9 @@ func TestHandleAuthPwdPost(t *testing.T) {
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
 
 		settings := &record.Settings{
-			SMTPEnabled: true,
+			SignInMethodsLevel1: `["pwd"]`,
+			SignInMethodsLevel2: `["otp"]`,
+			SMTPEnabled:         true,
 		}
 		ctx := reqctx.WithSettings(req.Context(), settings)
 		// The request id chi's middleware would have put there, so the expectation below can
@@ -1042,7 +1058,7 @@ func TestHandleAuthPwdPost(t *testing.T) {
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
 			Return(&record.Client{ClientIdentifier: "test-client"}, nil)
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SMTPEnabled: true}))
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, SMTPEnabled: true}))
 
 		user := &record.User{
 			ID:           31,
@@ -1101,7 +1117,7 @@ func TestHandleAuthPwdPost(t *testing.T) {
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
 			Return(&record.Client{ClientIdentifier: "test-client"}, nil)
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SMTPEnabled: true}))
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, SMTPEnabled: true}))
 
 		database.On("GetUserByEmail", mock.Anything, mock.Anything, "alice@example.com").Return(&record.User{
 			ID:           31,
@@ -1174,7 +1190,9 @@ func TestHandleAuthPwdPost(t *testing.T) {
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
 
 		settings := &record.Settings{
-			SMTPEnabled: true,
+			SignInMethodsLevel1: `["pwd"]`,
+			SignInMethodsLevel2: `["otp"]`,
+			SMTPEnabled:         true,
 		}
 		ctx := reqctx.WithSettings(req.Context(), settings)
 		req = req.WithContext(ctx)
@@ -1233,7 +1251,7 @@ func TestHandleAuthPwdPost(t *testing.T) {
 		}
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
 
-		settings := &record.Settings{SMTPEnabled: true}
+		settings := &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, SMTPEnabled: true}
 		req = req.WithContext(reqctx.WithSettings(req.Context(), settings))
 
 		// No GetUserByEmail expectation: the mock fails the test if the lookup is reached.
@@ -1280,7 +1298,9 @@ func TestHandleAuthPwdPost(t *testing.T) {
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		settings := &record.Settings{
-			SMTPEnabled: true,
+			SignInMethodsLevel1: `["pwd"]`,
+			SignInMethodsLevel2: `["otp"]`,
+			SMTPEnabled:         true,
 		}
 		ctx := reqctx.WithSettings(req.Context(), settings)
 		req = req.WithContext(ctx)
@@ -1386,7 +1406,7 @@ func TestHandleAuthPwdPost(t *testing.T) {
 		})
 		authContext.AuthState = ceremony.AuthStateLevel1Password
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SMTPEnabled: true}))
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, SMTPEnabled: true}))
 
 		database.On("GetUserByEmail", mock.Anything, mock.Anything, "test@example.com").Return(&record.User{
 			ID:           1,
@@ -1454,7 +1474,9 @@ func TestHandleAuthPwdPost(t *testing.T) {
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
 
 		settings := &record.Settings{
-			SMTPEnabled: true,
+			SignInMethodsLevel1: `["pwd"]`,
+			SignInMethodsLevel2: `["otp"]`,
+			SMTPEnabled:         true,
 		}
 		ctx := reqctx.WithSettings(req.Context(), settings)
 		req = req.WithContext(ctx)
@@ -1559,7 +1581,7 @@ func TestHandleAuthPwdPost_SpendsTheLimiterBudgetOnFailuresOnly(t *testing.T) {
 		req, _ := http.NewRequest("POST", "/auth/pwd", strings.NewReader(form.Encode()))
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		req.RemoteAddr = "203.0.113.7:5000"
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SMTPEnabled: true}))
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, SMTPEnabled: true}))
 		rr := httptest.NewRecorder()
 		handler.ServeHTTP(rr, req)
 		return rr.Code

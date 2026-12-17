@@ -121,7 +121,7 @@ func TestStartNewUserSessionWithOptIn_LockOrderPredecessorAndBoundedDays(t *test
 		}).Once()
 		db.EXPECT().GetSettingsByIDForShare(mock.Anything, tx, int64(1)).RunAndReturn(func(context.Context, *sql.Tx, int64) (*record.Settings, error) {
 			order = append(order, "settings")
-			return &record.Settings{ID: 1, RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30}, nil
+			return &record.Settings{ID: 1, RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30, SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}, nil
 		}).Once()
 		db.EXPECT().GetClientByIDForPolicyShare(mock.Anything, tx, int64(9)).RunAndReturn(func(context.Context, *sql.Tx, int64) (*record.Client, error) {
 			order = append(order, "client")
@@ -252,7 +252,7 @@ func TestStartNewUserSessionWithOptIn_LockOrderPredecessorAndBoundedDays(t *test
 			return data.ErrCommitOutcomeUnknown
 		}).Once()
 		db.EXPECT().GetUserByIDForUpdate(mock.Anything, tx, signingUser.ID).Return(signingUser, nil).Once()
-		db.EXPECT().GetSettingsByIDForShare(mock.Anything, tx, int64(1)).Return(&record.Settings{ID: 1, RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30}, nil).Once()
+		db.EXPECT().GetSettingsByIDForShare(mock.Anything, tx, int64(1)).Return(&record.Settings{ID: 1, RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30, SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}, nil).Once()
 		db.EXPECT().GetClientByIDForPolicyShare(mock.Anything, tx, int64(9)).Return(&record.Client{
 			ID:                       9,
 			ClientIdentifier:         "app-1",
@@ -318,7 +318,7 @@ func TestStartNewUserSessionWithOptIn_LockOrderPredecessorAndBoundedDays(t *test
 		db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), signingUser.ID).Return(signingUser, nil).Once()
 		datamocks.ExpectRunInTransaction(db, tx)
 		db.EXPECT().GetUserByIDForUpdate(mock.Anything, tx, signingUser.ID).Return(signingUser, nil).Once()
-		db.EXPECT().GetSettingsByIDForShare(mock.Anything, tx, int64(1)).Return(&record.Settings{ID: 1, RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30}, nil).Once()
+		db.EXPECT().GetSettingsByIDForShare(mock.Anything, tx, int64(1)).Return(&record.Settings{ID: 1, RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30, SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}, nil).Once()
 		db.EXPECT().GetClientByIDForPolicyShare(mock.Anything, tx, int64(9)).Return(&record.Client{
 			ID:                       9,
 			ClientIdentifier:         "app-1",
@@ -406,6 +406,8 @@ func TestBindUserSessionWithOptIn_ConflictRetryStaleRefusalAndPromotion(t *testi
 				RememberBrowserLifetimeDays:     30,
 				UserSessionIdleTimeoutInSeconds: 3600,
 				UserSessionMaxLifetimeInSeconds: 86400,
+				SignInMethodsLevel1:             `["pwd"]`,
+				SignInMethodsLevel2:             `["otp"]`,
 			}, nil).Once()
 			db.EXPECT().GetClientByIDForPolicyShare(mock.Anything, tx, int64(9)).Return(&record.Client{
 				ID:                       9,
@@ -485,7 +487,7 @@ func TestBindUserSessionWithOptIn_ConflictRetryStaleRefusalAndPromotion(t *testi
 		tx := new(sql.Tx)
 		datamocks.ExpectRunInTransaction(db, tx)
 		db.EXPECT().GetUserByIDForUpdate(mock.Anything, tx, user.ID).Return(user, nil).Once()
-		db.EXPECT().GetSettingsByIDForShare(mock.Anything, tx, int64(1)).Return(&record.Settings{ID: 1, RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30}, nil).Once()
+		db.EXPECT().GetSettingsByIDForShare(mock.Anything, tx, int64(1)).Return(&record.Settings{ID: 1, RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30, SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}, nil).Once()
 		db.EXPECT().GetClientByIDForPolicyShare(mock.Anything, tx, int64(9)).Return(&record.Client{
 			ID:                       9,
 			ClientIdentifier:         "app-1",
@@ -573,6 +575,8 @@ func TestBindUserSessionWithOptIn_ConflictRetryStaleRefusalAndPromotion(t *testi
 			RememberBrowserLifetimeDays:     30,
 			UserSessionIdleTimeoutInSeconds: 3600,
 			UserSessionMaxLifetimeInSeconds: 86400,
+			SignInMethodsLevel1:             `["pwd"]`,
+			SignInMethodsLevel2:             `["otp"]`,
 		}, nil).Once()
 		db.EXPECT().GetClientByIDForPolicyShare(mock.Anything, tx, int64(9)).Return(&record.Client{
 			ID:                       9,
@@ -655,6 +659,8 @@ func TestBindUserSessionWithOptIn_ConflictRetryStaleRefusalAndPromotion(t *testi
 			RememberBrowserLifetimeDays:     30,
 			UserSessionIdleTimeoutInSeconds: 3600,
 			UserSessionMaxLifetimeInSeconds: 86400,
+			SignInMethodsLevel1:             `["pwd"]`,
+			SignInMethodsLevel2:             `["otp"]`,
 		}, nil).Once()
 		db.EXPECT().GetClientByIDForPolicyShare(mock.Anything, tx, int64(9)).Return(&record.Client{
 			ID:                       9,
@@ -738,6 +744,8 @@ func TestRememberedBrowserOptIn_PostWaitPasswordCapAndSessionLifetimes(t *testin
 			UserSessionMaxLifetimeInSeconds:  3600,
 			KeepSignedInIdleTimeoutInSeconds: 86400,
 			KeepSignedInMaxLifetimeInSeconds: 604800,
+			SignInMethodsLevel1:              `["pwd"]`,
+			SignInMethodsLevel2:              `["otp"]`,
 		}
 	}
 

@@ -142,8 +142,9 @@ func (o *Level1Completion) Run(ctx context.Context, browser level1CompletionBrow
 	authContext *ceremony.AuthContext, sessionIdentifier string) (Level1CompletionResult, error) {
 
 	now := nowUTC(o.now)
+	registry := o.registryOrDefault()
 	proof, err := checkStepProof(ctx, o.database, o.sessions, o.auditLogger, browser, settings, authContext,
-		sessionIdentifier, now)
+		sessionIdentifier, now, registry)
 	if err != nil {
 		return Level1CompletionResult{}, err
 	}
@@ -199,11 +200,11 @@ func (o *Level1Completion) Run(ctx context.Context, browser level1CompletionBrow
 	}
 
 	var stepUp ceremony.StepUp
-	if authContext.Level1AuthCompleted && o.registryOrDefault().ProofCompletesLevel2(authContext.AuthMethods) {
+	if authContext.Level1AuthCompleted && registry.ProofCompletesLevel2WithPolicy(proof.Policy, authContext.AuthMethods) {
 		stepUp = ceremony.StepUpNone
 	} else {
 		var stepUpErr error
-		stepUp, stepUpErr = ceremony.StepUpOwedWithRegistry(o.registryOrDefault(), targetACRLevel, reusableSession, rememberedBrowserReuseAllowed)
+		stepUp, stepUpErr = ceremony.StepUpOwedWithPolicy(registry, proof.Policy, targetACRLevel, reusableSession, rememberedBrowserReuseAllowed)
 		if stepUpErr != nil {
 			return Level1CompletionResult{}, stepUpErr
 		}

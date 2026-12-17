@@ -145,9 +145,15 @@ func (u *Manager) BindUserSessionWithReuse(ctx context.Context, sessionIdentifie
 			UserIDs:    []int64{authentication.UserID},
 			SettingsID: reuse.SettingsID,
 			ClientID:   clientID,
+			Registry:   u.registryOrDefault(),
 		})
 		if lockErr != nil {
 			return lockErr
+		}
+		if locks.Settings != nil {
+			if _, policyErr := u.registryOrDefault().ResolveUsablePolicy(ctx, locks.Settings); policyErr != nil {
+				return policyErr
+			}
 		}
 		lockedEntry, lockErr := rememberedbrowser.AcquireEntryLockTx(ctx, u.database, tx, locks, authentication.UserID, reuse.PresentedSecret)
 		if lockErr != nil {

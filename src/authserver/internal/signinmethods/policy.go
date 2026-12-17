@@ -3,6 +3,7 @@ package signinmethods
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -13,6 +14,14 @@ import (
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/signinmethodadvice"
 )
+
+// ErrUnusablePolicy is returned when the active deployment sign-in method policy has no usable
+// primary method at level 1 or level 2 (#1110 decision 2).
+var ErrUnusablePolicy = errors.New("sign-in methods policy has no usable method for one or more levels")
+
+// ErrFreshProofDisallowed is returned when a sign-in method proved freshly in the current ceremony
+// is no longer accepted under the active deployment policy (#1110 decision 1).
+var ErrFreshProofDisallowed = errors.New("a sign-in method proved in this ceremony is no longer accepted")
 
 // ParseReason is a bounded reason code logged when stored sign-in method settings contain invalid
 // content (#1110 decision 2). Raw stored text and method values are never logged.
@@ -295,6 +304,17 @@ func (r *Registry) ResolvePolicy(ctx context.Context, settings *record.Settings)
 	policy := r.ParsePolicy(settings)
 	policy.LogWarnings(ctx)
 	return policy
+}
+
+// ResolveUsablePolicy parses stored settings, emits bounded Warn records for invalid stored
+// choices, and returns ErrUnusablePolicy when either level has no usable primary method (#1110
+// decisions 1 and 2).
+func (r *Registry) ResolveUsablePolicy(ctx context.Context, settings *record.Settings) (DeploymentPolicy, error) {
+	policy := r.ResolvePolicy(ctx, settings)
+	if !policy.IsUsable() {
+		return policy, errs.WithStack(ErrUnusablePolicy)
+	}
+	return policy, nil
 }
 
 func (r *Registry) parseStoredLevel(level Level, levelNum int, raw string, settings *record.Settings) (

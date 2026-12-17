@@ -10,6 +10,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/authserver/internal/userconsent"
 	"github.com/leodip/goiabada/core/errs"
 )
@@ -32,13 +33,30 @@ type ConsentPrompt struct {
 	database    consentPromptDatabase
 	sessions    sessionValidity
 	auditLogger auditLogger
+	registry    *signinmethods.Registry
 }
 
 // NewConsentPrompt builds the operation over the database it reads, the session validity check,
 // and the audit logger its proof check writes.
 func NewConsentPrompt(database consentPromptDatabase, sessions sessionValidity,
 	auditLogger auditLogger) *ConsentPrompt {
-	return &ConsentPrompt{database: database, sessions: sessions, auditLogger: auditLogger}
+	return &ConsentPrompt{database: database, sessions: sessions, auditLogger: auditLogger, registry: signinmethods.Default()}
+}
+
+// WithRegistry configures the sign-in method registry; nil uses signinmethods.Default().
+func (o *ConsentPrompt) WithRegistry(registry *signinmethods.Registry) *ConsentPrompt {
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+	o.registry = registry
+	return o
+}
+
+func (o *ConsentPrompt) registryOrDefault() *signinmethods.Registry {
+	if o.registry == nil {
+		return signinmethods.Default()
+	}
+	return o.registry
 }
 
 // ConsentScreen is what the consent screen shows, for the handler to render.
@@ -104,7 +122,7 @@ func (o *ConsentPrompt) Run(ctx context.Context, browser stepProofBrowser, setti
 	authContext *ceremony.AuthContext, sessionIdentifier string) (ConsentPromptResult, error) {
 
 	proof, err := checkBoundStepProof(ctx, o.database, o.sessions, o.auditLogger, browser, settings,
-		authContext, sessionIdentifier)
+		authContext, sessionIdentifier, o.registryOrDefault())
 	if err != nil {
 		return ConsentPromptResult{}, err
 	}
@@ -182,6 +200,7 @@ type ConsentSubmission struct {
 	sessions    sessionValidity
 	scopes      scopeFilter
 	auditLogger auditLogger
+	registry    *signinmethods.Registry
 }
 
 // NewConsentSubmission builds the operation over the database, the session validity check, the
@@ -189,7 +208,23 @@ type ConsentSubmission struct {
 func NewConsentSubmission(database consentSubmissionDatabase, sessions sessionValidity,
 	scopes scopeFilter, auditLogger auditLogger) *ConsentSubmission {
 
-	return &ConsentSubmission{database: database, sessions: sessions, scopes: scopes, auditLogger: auditLogger}
+	return &ConsentSubmission{database: database, sessions: sessions, scopes: scopes, auditLogger: auditLogger, registry: signinmethods.Default()}
+}
+
+// WithRegistry configures the sign-in method registry; nil uses signinmethods.Default().
+func (o *ConsentSubmission) WithRegistry(registry *signinmethods.Registry) *ConsentSubmission {
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+	o.registry = registry
+	return o
+}
+
+func (o *ConsentSubmission) registryOrDefault() *signinmethods.Registry {
+	if o.registry == nil {
+		return signinmethods.Default()
+	}
+	return o.registry
 }
 
 // ConsentSubmissionResult is what ConsentSubmission.Run did. Exactly one of ClientError and
@@ -244,7 +279,7 @@ func (o *ConsentSubmission) Run(ctx context.Context, browser consentSubmissionBr
 	body url.Values) (ConsentSubmissionResult, error) {
 
 	proof, err := checkBoundStepProof(ctx, o.database, o.sessions, o.auditLogger, browser, settings,
-		authContext, sessionIdentifier)
+		authContext, sessionIdentifier, o.registryOrDefault())
 	if err != nil {
 		return ConsentSubmissionResult{}, err
 	}

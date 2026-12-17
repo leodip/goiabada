@@ -45,6 +45,10 @@ type LockRequest struct {
 	// locked.
 	Level2EvidenceUserID int64
 	Level2Evidence       signinmethods.Level2Evidence
+	// Registry configures the sign-in method registry used to recheck claimed level-2 evidence
+	// against both the locked user row and any locked settings row (#1110 decision 1). Nil uses
+	// signinmethods.Default().
+	Registry *signinmethods.Registry
 }
 
 // AcquiredLocks holds the current locked records loaded by AcquireLocksTx.
@@ -97,6 +101,11 @@ func AcquireLocksTx(ctx context.Context, db lockDatabase, tx *sql.Tx, req LockRe
 		}
 	}
 
+	registry := req.Registry
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+
 	users := make(map[int64]*record.User, len(userIDs))
 	for _, uid := range userIDs {
 		user, err := db.GetUserByIDForUpdate(ctx, tx, uid)
@@ -106,7 +115,7 @@ func AcquireLocksTx(ctx context.Context, db lockDatabase, tx *sql.Tx, req LockRe
 		users[uid] = user
 	}
 
-	if req.Level2Evidence.Claimed && !req.Level2Evidence.StandsFor(users[req.Level2EvidenceUserID]) {
+	if req.Level2Evidence.Claimed && !req.Level2Evidence.StandsForWithRegistry(registry, users[req.Level2EvidenceUserID]) {
 		return AcquiredLocks{}, errs.WithStack(signinmethods.ErrLevel2EvidenceStale)
 	}
 
@@ -116,6 +125,15 @@ func AcquireLocksTx(ctx context.Context, db lockDatabase, tx *sql.Tx, req LockRe
 		settings, err = db.GetSettingsByIDForShare(ctx, tx, req.SettingsID)
 		if err != nil {
 			return AcquiredLocks{}, err
+		}
+		if req.Level2Evidence.Claimed && settings != nil {
+			lockedPolicy, policyErr := registry.ResolveUsablePolicy(ctx, settings)
+			if policyErr != nil {
+				return AcquiredLocks{}, policyErr
+			}
+			if !req.Level2Evidence.StandsForWithPolicy(registry, lockedPolicy.Usable, users[req.Level2EvidenceUserID]) {
+				return AcquiredLocks{}, errs.WithStack(signinmethods.ErrLevel2EvidenceStale)
+			}
 		}
 	}
 

@@ -6,6 +6,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -716,4 +717,61 @@ func TestSilentStepUpRefusal_FailsClosed(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("decideSilentAuthentication refuses unusable policy immediately with server_error and zero reads", func(t *testing.T) {
+		ans, need := decideSilentAuthentication(silentAuthenticationFacts{
+			PolicyUnusable: true,
+			Target:         record.ACRLevel2Optional,
+		})
+		assert.Equal(t, silentFactNone, need)
+		assert.Equal(t, "server_error", ans.ErrorCode)
+		assert.Equal(t, "Internal server error", ans.ErrorDescription)
+	})
+
+	t.Run("decideSilentAuthentication applies active level-2 policy on mandatory step-up", func(t *testing.T) {
+		reg, err := signinmethods.NewRegistry(
+			signinmethods.Method{
+				Protocol: signinmethods.Protocol{ID: signinmethods.IDPassword, FactorKinds: signinmethods.FactorKnowledge, AMRValues: []string{"pwd"}},
+				Flow:     signinmethods.Flow{AllowedLevels: signinmethods.Level1, Step: signinmethods.Step{State: "level1_password", Path: "/auth/pwd"}},
+			},
+			signinmethods.Method{
+				Protocol: signinmethods.Protocol{ID: signinmethods.IDOTP, FactorKinds: signinmethods.FactorPossession, AMRValues: []string{"otp"}},
+				Flow: signinmethods.Flow{
+					AllowedLevels: signinmethods.Level2,
+					Held:          func(u *record.User) bool { return u != nil && u.OTPEnabled },
+					Step:          signinmethods.Step{State: "level2_otp", Path: "/auth/otp"},
+					SetupStep:     signinmethods.Step{State: "level2_otp", Path: "/auth/otp"},
+				},
+			},
+			signinmethods.Method{
+				Protocol: signinmethods.Protocol{ID: "security_key", FactorKinds: signinmethods.FactorPossession, AMRValues: []string{"hwk"}},
+				Flow: signinmethods.Flow{
+					AllowedLevels: signinmethods.Level2,
+					Held:          func(u *record.User) bool { return u != nil && u.PhoneNumberVerified },
+					Step:          signinmethods.Step{State: "level2_key", Path: "/auth/key"},
+					SetupStep:     signinmethods.Step{State: "level2_key", Path: "/auth/key"},
+				},
+			},
+		)
+		require.NoError(t, err)
+
+		keyOnly := signinmethods.LevelPolicy{Level1: []string{signinmethods.IDPassword}, Level2: []string{"security_key"}}
+		valid := true
+		ans, need := decideSilentAuthentication(silentAuthenticationFacts{
+			Registry:      reg,
+			Policy:        &keyOnly,
+			Target:        record.ACRLevel2Mandatory,
+			SessionLoaded: true,
+			Session: &record.UserSession{
+				ACRLevel:         record.ACRLevel2Mandatory,
+				AuthMethods:      "pwd otp",
+				Level2Generation: 2,
+				User:             record.User{Enabled: true, OTPEnabled: true, PhoneNumberVerified: false, Level2Generation: 2},
+			},
+			SessionValid: &valid,
+		})
+		assert.Equal(t, silentFactNone, need)
+		assert.Equal(t, oidc.ErrorInteractionRequired, ans.ErrorCode)
+		assert.Equal(t, "Additional authentication setup required", ans.ErrorDescription)
+	})
 }

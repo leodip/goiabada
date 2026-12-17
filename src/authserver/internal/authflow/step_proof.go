@@ -9,6 +9,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/errs"
 )
 
@@ -65,10 +66,16 @@ type stepProofResult struct {
 	// no session was checked.
 	UserSession *record.UserSession
 
+	// Policy is the request's active usable deployment sign-in method policy, resolved once from
+	// settings and registry so the caller reuses the exact same snapshot without re-parsing (#1110
+	// decision 1).
+	Policy signinmethods.LevelPolicy
+
 	// Restart is true when the proof no longer stands (session gone, foreign or expired, the
-	// user's authentication generation moved on, or a fresh level-1 sign-in before completion
-	// passed the 30-minute cap). The ceremony was restarted (AuthContext.Restart) and saved towards
-	// /auth/level1; SaveErr is that save's failure.
+	// user's authentication generation moved on, a fresh level-1 sign-in before completion passed
+	// the 30-minute cap, or a fresh proof method is no longer accepted under the active policy).
+	// The ceremony was restarted (AuthContext.Restart) and saved towards /auth/level1; SaveErr is
+	// that save's failure.
 	Restart bool
 	SaveErr error
 
@@ -78,8 +85,9 @@ type stepProofResult struct {
 	ClearErr    error
 }
 
-// checkStepProof checks whether a sign-in's level 1 proof still stands before a step between
-// level 1 and /auth/completed acts on it (#945 decisions 1 to 3 and 5).
+// checkStepProof checks whether a sign-in's level 1 proof still stands under the active deployment
+// policy before a step between level 1 and /auth/completed acts on it (#945 decisions 1 to 3 and
+// 5, #1110 decision 1).
 func checkStepProof(
 	ctx context.Context,
 	database stepProofDatabase,
@@ -90,15 +98,17 @@ func checkStepProof(
 	authContext *ceremony.AuthContext,
 	sessionIdentifier string,
 	now time.Time,
+	registry *signinmethods.Registry,
 ) (stepProofResult, error) {
 	return evaluateStepProof(ctx, database, sessions, auditLogger, browser, settings, authContext,
-		sessionIdentifier, stepProofBeforeSession, now)
+		sessionIdentifier, stepProofBeforeSession, now, registry)
 }
 
-// checkBoundStepProof checks whether a sign-in's proof still stands before a step after
-// /auth/completed (legal acceptance or consent) acts on it (#945 decisions 1 to 3). Every sign-in
-// relies on a valid owned session here, checked without max_age as /auth/issue checks it, and the
-// 30-minute level-1 proof cap no longer applies (#945 decision 5, #1109 decision 5).
+// checkBoundStepProof checks whether a sign-in's proof still stands under the active deployment
+// policy before a step after /auth/completed (legal acceptance or consent) acts on it (#945
+// decisions 1 to 3, #1110 decision 1). Every sign-in relies on a valid owned session here, checked
+// without max_age as /auth/issue checks it, and the 30-minute level-1 proof cap no longer applies
+// (#945 decision 5, #1109 decision 5).
 func checkBoundStepProof(
 	ctx context.Context,
 	database stepProofDatabase,
@@ -108,15 +118,19 @@ func checkBoundStepProof(
 	settings *record.Settings,
 	authContext *ceremony.AuthContext,
 	sessionIdentifier string,
+	registry *signinmethods.Registry,
 ) (stepProofResult, error) {
 	return evaluateStepProof(ctx, database, sessions, auditLogger, browser, settings, authContext,
-		sessionIdentifier, stepProofAfterSession, time.Now().UTC())
+		sessionIdentifier, stepProofAfterSession, time.Now().UTC(), registry)
 }
 
 // evaluateStepProof is the one shared rule for every step between level 1 and /auth/issue
-// (#945 decisions 1 to 5).
+// (#945 decisions 1 to 5, #1110 decisions 1 and 2).
 //
-// Asked in /auth/issue's order:
+// Asked in order:
+//  0. Active deployment policy: resolves settings against registry once; if either level has no
+//     usable primary method, returns signinmethods.ErrUnusablePolicy without touching session or
+//     user state (#1110 decision 2).
 //  1. Session (when phase == stepProofAfterSession, or !authContext.Level1AuthCompleted before
 //     completion): the browser holds a session that exists, belongs to the ceremony's user, and is
 //     valid under settings (with the request's max_age before completion, as /auth/completed
@@ -133,8 +147,11 @@ func checkBoundStepProof(
 //  5. Level-1 proof cap (when phase == stepProofBeforeSession): a sign-in that verified level 1
 //     itself (Level1AuthCompleted) starts over once its Level1VerifiedAt is missing, zero, or more
 //     than 30 minutes old at now (ceremony.Level1ProofExpired, #945 decision 5, #1109 decision 5).
-//  6. Otherwise the proof stands and User (and UserSession, when checked) are returned for the
-//     step to use.
+//  6. Fresh proof policy: any level-1 or level-2 method verified freshly in this ceremony must
+//     remain accepted under the active usable policy and usable by user, else the ceremony
+//     restarts at level 1 without that credit (#1110 decision 1).
+//  7. Otherwise the proof stands and User, UserSession (when checked), and Policy are returned for
+//     the step to use.
 func evaluateStepProof(
 	ctx context.Context,
 	database stepProofDatabase,
@@ -146,7 +163,16 @@ func evaluateStepProof(
 	sessionIdentifier string,
 	phase stepProofPhase,
 	now time.Time,
+	registry *signinmethods.Registry,
 ) (stepProofResult, error) {
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+	policy, policyErr := registry.ResolveUsablePolicy(ctx, settings)
+	if policyErr != nil {
+		return stepProofResult{}, policyErr
+	}
+
 	var userSession *record.UserSession
 	if phase == stepProofAfterSession || !authContext.Level1AuthCompleted {
 		var maxAge *int64
@@ -196,7 +222,41 @@ func evaluateStepProof(
 		return restartStepProof(ctx, browser, authContext, "password_expired"), nil
 	}
 
-	return stepProofResult{User: user, UserSession: userSession}, nil
+	if !checkFreshProofAllowed(registry, policy.Usable, authContext, user) {
+		return restartStepProof(ctx, browser, authContext, "method_disallowed"), nil
+	}
+
+	return stepProofResult{User: user, UserSession: userSession, Policy: policy.Usable}, nil
+}
+
+// checkFreshProofAllowed reports whether every method proved freshly during authContext remains
+// accepted under policy and usable by user (#1110 decision 1).
+func checkFreshProofAllowed(registry *signinmethods.Registry, policy signinmethods.LevelPolicy,
+	authContext *ceremony.AuthContext, user *record.User) bool {
+	if authContext == nil {
+		return true
+	}
+	return checkFreshProofAllowedFields(registry, policy, authContext.Level1AuthCompleted,
+		authContext.FreshLevel1Method, authContext.FreshLevel2Method, authContext.AuthMethods, user)
+}
+
+func checkFreshProofAllowedFields(registry *signinmethods.Registry, policy signinmethods.LevelPolicy,
+	level1AuthCompleted bool, freshLevel1Method string, freshLevel2Method string, authMethods string,
+	user *record.User) bool {
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+	if level1AuthCompleted {
+		if !registry.FreshLevel1ProofAllowed(policy, freshLevel1Method, authMethods, user) {
+			return false
+		}
+	}
+	for _, method := range registry.FreshLevel2Methods(freshLevel1Method, freshLevel2Method, level1AuthCompleted, authMethods) {
+		if !registry.AcceptsProofForUser(policy, signinmethods.Level2, method, user) {
+			return false
+		}
+	}
+	return true
 }
 
 // checkStepSession checks that the browser's current session exists, belongs to the ceremony's

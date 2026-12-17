@@ -109,8 +109,17 @@ func (t *TokenIssuer) IssueImplicit(ctx context.Context, tx *sql.Tx, settings *r
 	}
 
 	// The level-2 evidence recheck IssueAuthCode makes, for the tokens signed here (#542, #1109
-	// decision 6).
-	if err := input.Level2Evidence.Recheck(ctx, t.database, tx, input.User.ID); err != nil {
+	// decision 6, #1110 decision 1).
+	registry := t.registryOrDefault()
+	if input.Level2Evidence.Claimed && input.Level2Evidence.Policy == nil && settings != nil {
+		resolvedPolicy, policyErr := registry.ResolveUsablePolicy(ctx, settings)
+		if policyErr != nil {
+			return nil, policyErr
+		}
+		if err := input.Level2Evidence.RecheckWithPolicy(ctx, t.database, tx, input.User.ID, registry, resolvedPolicy.Usable); err != nil {
+			return nil, err
+		}
+	} else if err := input.Level2Evidence.RecheckWithRegistry(ctx, t.database, tx, input.User.ID, registry); err != nil {
 		return nil, err
 	}
 

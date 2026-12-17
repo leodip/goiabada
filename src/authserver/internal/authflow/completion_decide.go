@@ -200,6 +200,10 @@ const (
 	// verified level 1 itself and that first-level proof is missing, zero, or more than 30 minutes
 	// old (#945 decisions 5 and 6, #1109 decision 5).
 	beforeBindingLevel1ProofExpired
+	// beforeBindingFreshProofDisallowed restarts the ceremony at level 1 (restart route 1): a
+	// method verified freshly during this ceremony is no longer accepted under the active
+	// deployment policy (#1110 decision 1).
+	beforeBindingFreshProofDisallowed
 )
 
 // decideBeforeBinding decides on the ceremony's user before either arm binds a session, so a refused
@@ -223,16 +227,26 @@ const (
 //     value is never read into the ceremony, which would launder a sign-in that began before a
 //     credential change into the generation that change established (#106 decision 11);
 //   - a ceremony whose methods name a level-2 proof restarts at level 1 unless the user still holds
-//     a level-2 method at the recorded generation (signinmethods.Level2Evidence). A removal lowers
-//     the user's sessions, but a ceremony in flight adopted the session's methods before that, and
-//     binding it would merge the level-2 proof back into the lowered session. A credential set up
+//     an active level-2 method at the recorded generation (signinmethods.Level2Evidence). A removal
+//     lowers the user's sessions, but a ceremony in flight adopted the session's methods before that,
+//     and binding it would merge the level-2 proof back into the lowered session. A credential set up
 //     since makes no difference: the proof came from the one removed. The write asks again under
-//     the user's row lock, for a removal landing after this (#542 decision 1, #1109 decision 6);
+//     the user's row lock, for a removal landing after this (#542 decision 1, #1109 decision 6, #1110
+//     decision 1);
 //   - a ceremony that verified level 1 itself restarts at level 1 once its first-level proof is
 //     missing, zero, or more than 30 minutes old (ceremony.Level1ProofExpired, #945 decisions 5
-//     and 6, #1109 decision 5).
+//     and 6, #1109 decision 5);
+//   - a ceremony carrying a fresh proof whose method is no longer accepted under the active
+//     deployment policy restarts at level 1 (#1110 decision 1).
 func decideBeforeBinding(user *record.User, ceremonyGeneration int64, level2Evidence signinmethods.Level2Evidence,
 	hintSubject string, level1ProofExpired bool) beforeBindingAnswer {
+	return decideBeforeBindingWithRegistry(signinmethods.Default(), user, ceremonyGeneration, level2Evidence,
+		hintSubject, level1ProofExpired, false)
+}
+
+func decideBeforeBindingWithRegistry(registry *signinmethods.Registry, user *record.User, ceremonyGeneration int64,
+	level2Evidence signinmethods.Level2Evidence, hintSubject string, level1ProofExpired bool,
+	freshProofDisallowed bool) beforeBindingAnswer {
 	if user == nil {
 		return beforeBindingUserMissing
 	}
@@ -245,11 +259,14 @@ func decideBeforeBinding(user *record.User, ceremonyGeneration int64, level2Evid
 	if user.AuthStateGeneration != ceremonyGeneration {
 		return beforeBindingGenerationMoved
 	}
-	if !level2Evidence.StandsFor(user) {
+	if !level2Evidence.StandsForWithRegistry(registry, user) {
 		return beforeBindingLevel2EvidenceStale
 	}
 	if level1ProofExpired {
 		return beforeBindingLevel1ProofExpired
+	}
+	if freshProofDisallowed {
+		return beforeBindingFreshProofDisallowed
 	}
 	return beforeBindingBind
 }

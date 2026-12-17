@@ -66,6 +66,7 @@ func newOTPProofFixture(t *testing.T, level1AuthCompleted bool, keyURL string, a
 	ac.AuthStateGeneration = otpProofGeneration
 	ac.OTPKeyURL = keyURL
 	if level1AuthCompleted {
+		ac.AuthMethods = "pwd"
 		ac.Level1VerifiedAt = recentPasswordVerifiedAt()
 	}
 	store := handlersmocks.NewCeremonyStore(t)
@@ -81,6 +82,8 @@ func newOTPProofFixture(t *testing.T, level1AuthCompleted bool, keyURL string, a
 		credentialFailures: &credentialFailureSpy{},
 		authContext:        ac,
 		settings: &record.Settings{
+			SignInMethodsLevel1:             `["pwd"]`,
+			SignInMethodsLevel2:             `["otp"]`,
 			AppName:                         "TestApp",
 			UserSessionIdleTimeoutInSeconds: 3600,
 			UserSessionMaxLifetimeInSeconds: 86400,

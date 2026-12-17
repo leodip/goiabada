@@ -38,6 +38,8 @@ func markedOptionalCodeFixture(now time.Time) (
 		RememberBrowserLifetimeDays:     30,
 		UserSessionIdleTimeoutInSeconds: 3600,
 		UserSessionMaxLifetimeInSeconds: 86400,
+		SignInMethodsLevel1:             `["pwd"]`,
+		SignInMethodsLevel2:             `["otp"]`,
 	}
 	client := &record.Client{
 		ID:                       10,

@@ -105,6 +105,7 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 		})
 		authContext.AuthState = ceremony.AuthStateRequiresLevel2
 		authContext.UserID = 1
+		authContext.AuthMethods = "pwd"
 		authContext.Level1AuthCompleted = true
 		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
@@ -149,6 +150,7 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 		})
 		authContext.AuthState = ceremony.AuthStateRequiresLevel2
 		authContext.UserID = 1
+		authContext.AuthMethods = "pwd"
 		authContext.Level1AuthCompleted = true
 		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
@@ -205,6 +207,7 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 		})
 		authContext.AuthState = ceremony.AuthStateRequiresLevel2
 		authContext.UserID = 1
+		authContext.AuthMethods = "pwd"
 		authContext.Level1AuthCompleted = true
 		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
@@ -236,20 +239,33 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 	})
 
 	t.Run("Custom registry drives held level 2 selection and mandatory setup", func(t *testing.T) {
-		reg, regErr := signinmethods.NewRegistry(signinmethods.Method{
-			Protocol: signinmethods.Protocol{
-				ID:          "webauthn",
-				FactorKinds: signinmethods.FactorPossession,
-				AMRValues:   []string{"hwk"},
+		reg, regErr := signinmethods.NewRegistry(
+			signinmethods.Method{
+				Protocol: signinmethods.Protocol{
+					ID:          signinmethods.IDPassword,
+					FactorKinds: signinmethods.FactorKnowledge,
+					AMRValues:   []string{"pwd"},
+				},
+				Flow: signinmethods.Flow{
+					AllowedLevels: signinmethods.Level1,
+					Step:          signinmethods.Step{State: "level1_password", Path: "/auth/pwd"},
+				},
 			},
-			Flow: signinmethods.Flow{
-				AllowedLevels:      signinmethods.Level2,
-				RequiresEnrollment: true,
-				Held:               func(u *record.User) bool { return u != nil && u.Username == "has-key" },
-				Step:               signinmethods.Step{State: "level2_webauthn", Path: "/auth/webauthn"},
-				SetupStep:          signinmethods.Step{State: "level2_webauthn_setup", Path: "/auth/webauthn/setup"},
+			signinmethods.Method{
+				Protocol: signinmethods.Protocol{
+					ID:          "webauthn",
+					FactorKinds: signinmethods.FactorPossession,
+					AMRValues:   []string{"hwk"},
+				},
+				Flow: signinmethods.Flow{
+					AllowedLevels:      signinmethods.Level2,
+					RequiresEnrollment: true,
+					Held:               func(u *record.User) bool { return u != nil && u.Username == "has-key" },
+					Step:               signinmethods.Step{State: "level2_webauthn", Path: "/auth/webauthn"},
+					SetupStep:          signinmethods.Step{State: "level2_webauthn_setup", Path: "/auth/webauthn/setup"},
+				},
 			},
-		})
+		)
 		require.NoError(t, regErr)
 
 		for _, tc := range []struct {
@@ -276,7 +292,10 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 				})
 
 				req, _ := http.NewRequest("GET", "/auth/level2?ceremony="+testCeremonyID, nil)
-				req = withSessionSettings(req)
+				req = withSettings(req, &record.Settings{
+					SignInMethodsLevel1: `["pwd"]`,
+					SignInMethodsLevel2: `["webauthn"]`,
+				})
 				rr := httptest.NewRecorder()
 
 				authContext := ceremony.NewAuthContext(ceremony.Request{
@@ -285,6 +304,7 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 				})
 				authContext.AuthState = ceremony.AuthStateRequiresLevel2
 				authContext.UserID = 1
+				authContext.AuthMethods = "pwd"
 				authContext.Level1AuthCompleted = true
 				authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 				ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
@@ -338,6 +358,7 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 		})
 		authContext.AuthState = ceremony.AuthStateRequiresLevel2
 		authContext.UserID = 1
+		authContext.AuthMethods = "pwd"
 		authContext.Level1AuthCompleted = true
 		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
@@ -400,6 +421,7 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 		})
 		authContext.AuthState = ceremony.AuthStateRequiresLevel2
 		authContext.UserID = 1
+		authContext.AuthMethods = "pwd"
 		authContext.Level1AuthCompleted = true
 		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
@@ -461,6 +483,7 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 		})
 		authContext.AuthState = ceremony.AuthStateRequiresLevel2
 		authContext.UserID = 1
+		authContext.AuthMethods = "pwd"
 		authContext.Level1AuthCompleted = true
 		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
@@ -506,6 +529,7 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 		})
 		authContext.AuthState = ceremony.AuthStateRequiresLevel2
 		authContext.UserID = 1
+		authContext.AuthMethods = "pwd"
 		authContext.Level1AuthCompleted = true
 		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
@@ -572,6 +596,7 @@ func TestHandleAuthLevel2Get_AFailedReadAnswers500AndSavesNothing(t *testing.T) 
 			})
 			authContext.AuthState = ceremony.AuthStateRequiresLevel2
 			authContext.UserID = 1
+			authContext.AuthMethods = "pwd"
 			authContext.Level1AuthCompleted = true
 			authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 			ceremonyStore.On("GetAuthContext", req).Return(authContext, nil)

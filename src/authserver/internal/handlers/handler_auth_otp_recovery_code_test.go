@@ -51,7 +51,7 @@ func recoveryCodePostRequest(code string) *http.Request {
 	form.Add("recoveryCode", code)
 	req := httptest.NewRequest(http.MethodPost, "/auth/otp", strings.NewReader(form.Encode()))
 	req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-	return req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+	return req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 }
 
 // enrolledUserForRecovery is a user with an authenticator at generation 3.
@@ -76,7 +76,7 @@ func TestHandleAuthOTPGet_TheRecoveryCodeForm(t *testing.T) {
 	m.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, authContext).Return(nil).Once()
 
 	req := httptest.NewRequest(http.MethodGet, "/auth/otp?ceremony="+testCeremonyID+"&form=recovery-code", nil)
-	req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{AppName: "TestApp"}))
+	req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, AppName: "TestApp"}))
 	rr := httptest.NewRecorder()
 
 	m.pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/auth_otp_recovery_code.html",
@@ -99,7 +99,7 @@ func TestHandleAuthOTPGet_TheRecoveryCodeFormIsNeverTheSetupForm(t *testing.T) {
 	m.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 
 	req := httptest.NewRequest(http.MethodGet, "/auth/otp?ceremony="+testCeremonyID+"&form=recovery-code", nil)
-	req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{AppName: "TestApp"}))
+	req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, AppName: "TestApp"}))
 	rr := httptest.NewRecorder()
 
 	m.pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", "/auth_otp_enrollment.html",
@@ -353,6 +353,7 @@ func TestHandleAuthOTPPost_RecoveryCodesSpendTheOTPBudgetOnFailuresOnly(t *testi
 		})
 		authContext.AuthState = ceremony.AuthStateLevel2OTP
 		authContext.UserID = 1
+		authContext.AuthMethods = "pwd"
 		authContext.Level1AuthCompleted = true
 		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)

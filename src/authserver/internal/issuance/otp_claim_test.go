@@ -173,3 +173,85 @@ func TestIssueImplicitTx_ChecksTheOTPClaimUnderTheUserRowFirst(t *testing.T) {
 	require.NotNil(t, response)
 	assert.Equal(t, []string{"begin", "user row", "user", "session row"}, order[:4])
 }
+
+func TestIssueAuthCodeAndImplicitTx_ActivePolicyLockedRecheck(t *testing.T) {
+	reg, err := signinmethods.NewRegistry(
+		signinmethods.Method{
+			Protocol: signinmethods.Protocol{ID: signinmethods.IDPassword, FactorKinds: signinmethods.FactorKnowledge, AMRValues: []string{"pwd"}},
+			Flow:     signinmethods.Flow{AllowedLevels: signinmethods.Level1, Step: signinmethods.Step{State: "level1_password", Path: "/auth/pwd"}},
+		},
+		signinmethods.Method{
+			Protocol: signinmethods.Protocol{ID: signinmethods.IDOTP, FactorKinds: signinmethods.FactorPossession, AMRValues: []string{"otp"}},
+			Flow: signinmethods.Flow{
+				AllowedLevels: signinmethods.Level2,
+				Held:          func(u *record.User) bool { return u != nil && u.OTPEnabled },
+				Step:          signinmethods.Step{State: "level2_otp", Path: "/auth/otp"},
+				SetupStep:     signinmethods.Step{State: "level2_otp", Path: "/auth/otp"},
+			},
+		},
+		signinmethods.Method{
+			Protocol: signinmethods.Protocol{ID: "security_key", FactorKinds: signinmethods.FactorPossession, AMRValues: []string{"hwk"}},
+			Flow: signinmethods.Flow{
+				AllowedLevels: signinmethods.Level2,
+				Held:          func(u *record.User) bool { return u != nil && u.PhoneNumberVerified },
+				Step:          signinmethods.Step{State: "level2_key", Path: "/auth/key"},
+				SetupStep:     signinmethods.Step{State: "level2_key", Path: "/auth/key"},
+			},
+		},
+	)
+	require.NoError(t, err)
+
+	keyOnly := signinmethods.LevelPolicy{
+		Level1: []string{signinmethods.IDPassword},
+		Level2: []string{"security_key"},
+	}
+	generation := int64(4)
+
+	t.Run("code issuer rejects fresh disallowed otp under user row lock even when user also holds security_key", func(t *testing.T) {
+		mockDB := datamocks.NewDatabase(t)
+		input := issueCodeInput()
+		input.AuthMethods = "pwd otp"
+		input.Level2Evidence = signinmethods.Level2Evidence{
+			Claimed:      true,
+			Generation:   &generation,
+			Policy:       &keyOnly,
+			FreshMethods: []string{signinmethods.IDOTP},
+		}
+
+		stub := datamocks.ExpectRunInTransaction(mockDB, issueTx)
+		mockDB.On("AcquireUserRow", mock.Anything, issueTx, int64(123)).Return(nil).Once()
+		mockDB.On("GetUserByID", mock.Anything, issueTx, int64(123)).
+			Return(&record.User{ID: 123, OTPEnabled: true, PhoneNumberVerified: true, Level2Generation: 4}, nil).Once()
+
+		code, err := NewCodeIssuer(mockDB).WithRegistry(reg).IssueAuthCodeTx(context.Background(), input)
+		require.ErrorIs(t, err, signinmethods.ErrLevel2EvidenceStale)
+		require.ErrorIs(t, stub.BodyErr, signinmethods.ErrLevel2EvidenceStale)
+		assert.Nil(t, code)
+		mockDB.AssertNotCalled(t, "AcquireUserSessionRow", mock.Anything, mock.Anything, mock.Anything)
+		mockDB.AssertNotCalled(t, "CreateCode", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("implicit issuer rejects held otp excluded by active settings under user row lock", func(t *testing.T) {
+		f := newImplicitFixture(t)
+		f.issuer.WithRegistry(reg)
+		f.settings.SignInMethodsLevel1 = `["pwd"]`
+		f.settings.SignInMethodsLevel2 = `["security_key"]`
+		f.input.AuthMethods = "pwd otp"
+		f.input.Level2Evidence = signinmethods.Level2Evidence{
+			Claimed:    true,
+			Generation: &generation,
+		}
+
+		stub := datamocks.ExpectRunInTransaction(f.mockDB, issueTx)
+		f.mockDB.On("AcquireUserRow", mock.Anything, issueTx, f.input.User.ID).Return(nil).Once()
+		f.mockDB.On("GetUserByID", mock.Anything, issueTx, f.input.User.ID).
+			Return(&record.User{ID: f.input.User.ID, OTPEnabled: true, PhoneNumberVerified: false, Level2Generation: 4}, nil).Once()
+
+		resp, err := f.issuer.IssueImplicitTx(context.Background(), f.settings, f.input, true, true)
+		require.ErrorIs(t, err, signinmethods.ErrLevel2EvidenceStale)
+		require.ErrorIs(t, stub.BodyErr, signinmethods.ErrLevel2EvidenceStale)
+		assert.Nil(t, resp)
+		f.mockDB.AssertNotCalled(t, "AcquireUserSessionRow", mock.Anything, mock.Anything, mock.Anything)
+		f.mockDB.AssertNotCalled(t, "GetCurrentSigningKey", mock.Anything, mock.Anything)
+	})
+}

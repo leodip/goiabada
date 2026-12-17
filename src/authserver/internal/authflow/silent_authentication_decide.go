@@ -4,6 +4,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/authserver/internal/userconsent"
 )
 
@@ -37,6 +38,15 @@ const (
 // known from the ceremony and its client; every other fact is unknown until SilentAuthentication
 // has loaded it, a nil pointer or a false loaded flag.
 type silentAuthenticationFacts struct {
+	// PolicyUnusable says the active deployment sign-in method policy has an empty usable primary
+	// list at level 1 or level 2; prompt=none refuses immediately with server_error without reading
+	// session state or showing any page (#1110 decision 2).
+	PolicyUnusable bool
+	// Registry and Policy carry the active deployment policy used by the step-up check; nil falls
+	// back to signinmethods.Default() and its default policy.
+	Registry *signinmethods.Registry
+	Policy   *signinmethods.LevelPolicy
+
 	MaxAgeRequested bool
 	HintSubject     string
 	Target          record.ACRLevel
@@ -112,6 +122,10 @@ func decideSilentAuthentication(f silentAuthenticationFacts) (silentAuthenticati
 		return silentAuthenticationAnswer{ErrorCode: code, ErrorDescription: description}, silentFactNone
 	}
 
+	if f.PolicyUnusable {
+		return refuse("server_error", "Internal server error")
+	}
+
 	if !f.SessionLoaded {
 		return silentAuthenticationAnswer{}, silentFactSession
 	}
@@ -151,7 +165,15 @@ func decideSilentAuthentication(f silentAuthenticationFacts) (silentAuthenticati
 		return silentAuthenticationAnswer{}, silentFactRememberedBrowserReuse
 	}
 	reuseAllowed := f.RememberedBrowserReuseAllowed != nil && *f.RememberedBrowserReuseAllowed
-	if code, description, refused := silentStepUpRefusal(ceremony.StepUpOwed(f.Target, f.Session, reuseAllowed)); refused {
+	registry := f.Registry
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+	policy := registry.DefaultPolicy()
+	if f.Policy != nil {
+		policy = *f.Policy
+	}
+	if code, description, refused := silentStepUpRefusal(ceremony.StepUpOwedWithPolicy(registry, policy, f.Target, f.Session, reuseAllowed)); refused {
 		return refuse(code, description)
 	}
 

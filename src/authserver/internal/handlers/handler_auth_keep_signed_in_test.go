@@ -47,6 +47,8 @@ func keepSignedInStepCeremony(pwdAt time.Time) *ceremony.AuthContext {
 
 func keepSignedInTestSettings() *record.Settings {
 	return &record.Settings{
+		SignInMethodsLevel1:              `["pwd"]`,
+		SignInMethodsLevel2:              `["otp"]`,
 		AppName:                          "TestApp",
 		KeepSignedIn:                     record.KeepSignedInAsk,
 		UserSessionIdleTimeoutInSeconds:  7200,

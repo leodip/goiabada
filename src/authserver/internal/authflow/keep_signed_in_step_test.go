@@ -53,7 +53,7 @@ func TestKeepSignedInPrompt_ValidProofLoadsClientDisplayWithoutSaving(t *testing
 
 	browser := &spyCompletionBrowser{}
 	op := NewKeepSignedInPrompt(db, &spyCompletionSessions{}, noopAuditLogger{}).WithNow(func() time.Time { return now })
-	result, err := op.Run(context.Background(), browser, &record.Settings{}, ac, "")
+	result, err := op.Run(context.Background(), browser, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}, ac, "")
 
 	require.NoError(t, err)
 	assert.Empty(t, result.NextStep)
@@ -85,7 +85,7 @@ func TestKeepSignedInSubmission_AcceptsSingleYesOrNoAndReturnsToCompletion(t *te
 
 			browser := &spyCompletionBrowser{}
 			op := NewKeepSignedInSubmission(db, &spyCompletionSessions{}, noopAuditLogger{}).WithNow(func() time.Time { return now })
-			result, err := op.Run(context.Background(), browser, &record.Settings{}, ac, "", []string{tc.raw})
+			result, err := op.Run(context.Background(), browser, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}, ac, "", []string{tc.raw})
 
 			require.NoError(t, err)
 			assert.False(t, result.InvalidAnswer)
@@ -114,7 +114,7 @@ func TestKeepSignedInSubmission_ExpiredProofWithMalformedAnswerRestartsAheadOfIn
 
 	browser := &spyCompletionBrowser{}
 	op := NewKeepSignedInSubmission(db, &spyCompletionSessions{}, noopAuditLogger{}).WithNow(func() time.Time { return now })
-	result, err := op.Run(context.Background(), browser, &record.Settings{}, ac, "", []string{"bogus", "yes"})
+	result, err := op.Run(context.Background(), browser, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}, ac, "", []string{"bogus", "yes"})
 
 	require.NoError(t, err)
 	assert.False(t, result.InvalidAnswer)

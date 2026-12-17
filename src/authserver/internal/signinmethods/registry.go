@@ -442,18 +442,122 @@ func (r *Registry) AcceptsAtLevel(level Level, methodID string) bool {
 	if r == nil {
 		return false
 	}
+	return r.AcceptsAtLevelWithPolicy(r.defaultPolicy, level, methodID)
+}
+
+// AcceptsAtLevelWithPolicy reports whether methodID is an accepted selectable primary method at
+// level in policy (#1110 decision 1).
+func (r *Registry) AcceptsAtLevelWithPolicy(policy LevelPolicy, level Level, methodID string) bool {
+	if r == nil {
+		return false
+	}
 	m, ok := r.lookup(methodID)
 	if !ok || !m.IsSelectable() || !m.AllowsLevel(level) {
 		return false
 	}
 	switch level {
 	case Level1:
-		return slices.Contains(r.defaultPolicy.Level1, methodID)
+		return slices.Contains(policy.Level1, methodID)
 	case Level2:
-		return slices.Contains(r.defaultPolicy.Level2, methodID)
+		return slices.Contains(policy.Level2, methodID)
 	default:
 		return false
 	}
+}
+
+// AcceptsProofAtLevelWithPolicy reports whether methodID is an accepted primary method or a
+// fallback of an accepted primary method at level in policy (#1110 decision 1).
+func (r *Registry) AcceptsProofAtLevelWithPolicy(policy LevelPolicy, level Level, methodID string) bool {
+	if r == nil {
+		return false
+	}
+	m, ok := r.lookup(methodID)
+	if !ok || !m.AllowsLevel(level) {
+		return false
+	}
+	if m.IsFallback() {
+		return r.AcceptsAtLevelWithPolicy(policy, level, m.Flow.FallbackOf)
+	}
+	return r.AcceptsAtLevelWithPolicy(policy, level, m.ID())
+}
+
+// MethodAccountNeedsMet reports whether user satisfies the account prerequisites declared for
+// methodID (following its primary method when methodID is a fallback) (#1110 decision 3).
+func (r *Registry) MethodAccountNeedsMet(methodID string, user *record.User) bool {
+	if r == nil {
+		return false
+	}
+	m, ok := r.lookup(methodID)
+	if !ok {
+		return false
+	}
+	if m.IsFallback() {
+		primary, primaryOK := r.lookup(m.Flow.FallbackOf)
+		if !primaryOK || !primary.Flow.Needs.AccountNeedsMet(user) {
+			return false
+		}
+	}
+	return m.Flow.Needs.AccountNeedsMet(user)
+}
+
+// AcceptsProofForUser reports whether methodID is accepted at level under policy and its account
+// prerequisites are met by user (when user is non-nil) (#1110 decisions 1 and 3).
+func (r *Registry) AcceptsProofForUser(policy LevelPolicy, level Level, methodID string, user *record.User) bool {
+	if !r.AcceptsProofAtLevelWithPolicy(policy, level, methodID) {
+		return false
+	}
+	if user == nil {
+		return true
+	}
+	return r.MethodAccountNeedsMet(methodID, user)
+}
+
+// FreshLevel1ProofAllowed reports whether a ceremony's fresh level-1 proof is still accepted at
+// level 1 under policy and usable by user. When freshMethod is set (written by
+// AuthContext.RecordLevel1Verified), that exact method is checked; otherwise (for in-flight
+// ceremonies written before this field existed) authMethods must name an accepted level-1 proof
+// method (#1110 decision 1).
+func (r *Registry) FreshLevel1ProofAllowed(policy LevelPolicy, freshMethod string, authMethods string, user *record.User) bool {
+	if r == nil {
+		r = Default()
+	}
+	if freshMethod != "" {
+		return r.AcceptsProofForUser(policy, Level1, freshMethod, user)
+	}
+	for _, token := range strings.Fields(authMethods) {
+		if r.AcceptsProofForUser(policy, Level1, token, user) {
+			return true
+		}
+	}
+	return false
+}
+
+// FreshLevel2Methods returns the level-2 method identifier(s) proved freshly in a ceremony:
+// freshLevel2Method when recorded, or, for a fresh-level-1 ceremony without that field (in-flight
+// across upgrades or manually built in tests), any level-2-placed token in authMethods other than
+// freshLevel1Method (#1110 decision 1).
+func (r *Registry) FreshLevel2Methods(freshLevel1Method string, freshLevel2Method string, level1AuthCompleted bool, authMethods string) []string {
+	if r == nil {
+		r = Default()
+	}
+	if freshLevel2Method != "" {
+		return []string{freshLevel2Method}
+	}
+	if !level1AuthCompleted {
+		return nil
+	}
+	var out []string
+	for _, token := range strings.Fields(authMethods) {
+		m, ok := r.lookup(token)
+		if !ok || !m.AllowsLevel(Level2) {
+			continue
+		}
+		if freshLevel1Method != "" && token == freshLevel1Method && m.AllowsLevel(Level1) {
+			continue
+		}
+		out = append(out, token)
+	}
+	return out
 }
 
 // IsHeld reports whether user holds methodID according to its registered holding predicate
@@ -467,17 +571,26 @@ func (r *Registry) IsHeld(methodID string, user *record.User) bool {
 }
 
 // HoldsAnyAtLevel reports whether user holds at least one accepted selectable primary method at
-// level in the registry's default policy.
+// level in the registry's default policy whose account prerequisites user satisfies.
 func (r *Registry) HoldsAnyAtLevel(level Level, user *record.User) bool {
+	if r == nil {
+		return false
+	}
+	return r.HoldsAnyAtLevelWithPolicy(r.defaultPolicy, level, user)
+}
+
+// HoldsAnyAtLevelWithPolicy reports whether user holds at least one accepted selectable primary
+// method at level in policy whose account prerequisites user satisfies (#1110 decisions 1 and 3).
+func (r *Registry) HoldsAnyAtLevelWithPolicy(policy LevelPolicy, level Level, user *record.User) bool {
 	if r == nil {
 		return false
 	}
 	var ids []string
 	switch level {
 	case Level1:
-		ids = r.defaultPolicy.Level1
+		ids = policy.Level1
 	case Level2:
-		ids = r.defaultPolicy.Level2
+		ids = policy.Level2
 	default:
 		return false
 	}
@@ -486,7 +599,7 @@ func (r *Registry) HoldsAnyAtLevel(level Level, user *record.User) bool {
 		if !ok || !m.IsSelectable() || !m.AllowsLevel(level) {
 			continue
 		}
-		if r.isHeld(m, user) {
+		if r.isHeld(m, user) && m.Flow.Needs.AccountNeedsMet(user) {
 			return true
 		}
 	}
@@ -617,6 +730,26 @@ func (r *Registry) MethodCompletesLevel2(methodID string) bool {
 func (r *Registry) ProofCompletesLevel2(authMethods string) bool {
 	for _, token := range strings.Fields(authMethods) {
 		if r.MethodCompletesLevel2(token) {
+			return true
+		}
+	}
+	return false
+}
+
+// ProofCompletesLevel2WithPolicy reports whether authMethods, split on any Unicode whitespace,
+// names at least one method accepted under policy that completes level 2 (an accepted level-2
+// method/fallback, or a StandaloneMultiFactor method accepted at level 1 or level 2) (#1110
+// decision 1).
+func (r *Registry) ProofCompletesLevel2WithPolicy(policy LevelPolicy, authMethods string) bool {
+	for _, token := range strings.Fields(authMethods) {
+		m, ok := r.lookup(token)
+		if !ok {
+			continue
+		}
+		if m.AllowsLevel(Level2) && r.AcceptsProofAtLevelWithPolicy(policy, Level2, token) {
+			return true
+		}
+		if m.Protocol.StandaloneMultiFactor && (r.AcceptsProofAtLevelWithPolicy(policy, Level1, token) || r.AcceptsProofAtLevelWithPolicy(policy, Level2, token)) {
 			return true
 		}
 	}

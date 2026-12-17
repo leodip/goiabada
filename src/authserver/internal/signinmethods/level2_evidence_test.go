@@ -72,6 +72,67 @@ func TestLevel2Evidence_StandsFor(t *testing.T) {
 			Level2Generation:    4,
 		}))
 	})
+
+	t.Run("active policy and fresh level-2 method checks", func(t *testing.T) {
+		reg, err := NewRegistry(
+			Method{
+				Protocol: Protocol{ID: IDPassword, FactorKinds: FactorKnowledge, AMRValues: []string{"pwd"}},
+				Flow: Flow{
+					AllowedLevels: Level1,
+					Held:          func(u *record.User) bool { return u != nil && u.PasswordHash != "" },
+					Step:          Step{State: "level1_password", Path: "/auth/pwd"},
+				},
+			},
+			Method{
+				Protocol: Protocol{ID: IDOTP, FactorKinds: FactorPossession, AMRValues: []string{"otp"}},
+				Flow: Flow{
+					AllowedLevels: Level2,
+					Held:          func(u *record.User) bool { return u != nil && u.OTPEnabled },
+					Step:          Step{State: "level2_otp", Path: "/auth/otp"},
+					SetupStep:     Step{State: "level2_otp", Path: "/auth/otp"},
+				},
+			},
+			Method{
+				Protocol: Protocol{ID: IDRecoveryCode, FactorKinds: FactorPossession, AMRValues: []string{"recovery_code"}},
+				Flow:     Flow{FallbackOf: IDOTP},
+			},
+			Method{
+				Protocol: Protocol{ID: "sms_code", FactorKinds: FactorPossession, AMRValues: []string{"sms"}},
+				Flow: Flow{
+					AllowedLevels: Level2,
+					Needs:         Needs{VerifiedPhone: true},
+					Held:          func(u *record.User) bool { return u != nil && u.PhoneNumber != "" },
+					Step:          Step{State: "level2_sms", Path: "/auth/sms"},
+				},
+			},
+		)
+		require.NoError(t, err)
+
+		smsOnly := LevelPolicy{Level1: []string{IDPassword}, Level2: []string{"sms_code"}}
+		otpOnly := LevelPolicy{Level1: []string{IDPassword}, Level2: []string{IDOTP}}
+
+		// User only holds OTP; active policy switched to sms_code -> fails.
+		ev := Level2Evidence{Claimed: true, Generation: generation(4), Policy: &smsOnly}
+		assert.False(t, ev.StandsForWithRegistry(reg, &record.User{OTPEnabled: true, Level2Generation: 4}))
+
+		// User holds sms_code but account need (VerifiedPhone) is unmet -> fails.
+		assert.False(t, ev.StandsForWithPolicy(reg, smsOnly, &record.User{PhoneNumber: "+15551234", PhoneNumberVerified: false, Level2Generation: 4}))
+
+		// User holds sms_code and VerifiedPhone is met -> stands.
+		assert.True(t, ev.StandsForWithPolicy(reg, smsOnly, &record.User{PhoneNumber: "+15551234", PhoneNumberVerified: true, Level2Generation: 4}))
+
+		// Fresh otp or recovery_code proof is rejected when active policy switched to sms_code,
+		// even if the user also holds sms_code with VerifiedPhone=true.
+		bothUser := &record.User{OTPEnabled: true, PhoneNumber: "+15551234", PhoneNumberVerified: true, Level2Generation: 4}
+		freshOTP := Level2Evidence{Claimed: true, Generation: generation(4), Policy: &smsOnly, FreshMethods: []string{IDOTP}}
+		assert.False(t, freshOTP.StandsForWithRegistry(reg, bothUser))
+		freshRecovery := Level2Evidence{Claimed: true, Generation: generation(4), Policy: &smsOnly, FreshMethods: []string{IDRecoveryCode}}
+		assert.False(t, freshRecovery.StandsForWithRegistry(reg, bothUser))
+
+		// Fresh recovery_code stands when its primary (otp) is active and held.
+		freshRecoveryAllowed := Level2Evidence{Claimed: true, Generation: generation(4), Policy: &otpOnly, FreshMethods: []string{IDRecoveryCode}}
+		assert.True(t, freshRecoveryAllowed.StandsForWithRegistry(reg, bothUser))
+	})
 }
 
 func TestLevel2Evidence_Recheck(t *testing.T) {
@@ -137,5 +198,51 @@ func TestLevel2Evidence_Recheck(t *testing.T) {
 		database.On("AcquireUserRow", mock.Anything, tx, int64(7)).Return(nil).Once()
 		database.On("GetUserByID", mock.Anything, tx, int64(7)).Return(nil, fault).Once()
 		require.ErrorIs(t, evidence.Recheck(context.Background(), database, tx, 7), fault)
+	})
+
+	t.Run("RecheckWithPolicy rejects held method excluded by active policy or fresh disallowed method", func(t *testing.T) {
+		reg, err := NewRegistry(
+			Method{
+				Protocol: Protocol{ID: IDPassword, FactorKinds: FactorKnowledge, AMRValues: []string{"pwd"}},
+				Flow: Flow{
+					AllowedLevels: Level1,
+					Step:          Step{State: "level1_password", Path: "/auth/pwd"},
+				},
+			},
+			Method{
+				Protocol: Protocol{ID: IDOTP, FactorKinds: FactorPossession, AMRValues: []string{"otp"}},
+				Flow: Flow{
+					AllowedLevels: Level2,
+					Held:          func(u *record.User) bool { return u != nil && u.OTPEnabled },
+					Step:          Step{State: "level2_otp", Path: "/auth/otp"},
+					SetupStep:     Step{State: "level2_otp", Path: "/auth/otp"},
+				},
+			},
+			Method{
+				Protocol: Protocol{ID: "security_key", FactorKinds: FactorPossession, AMRValues: []string{"hwk"}},
+				Flow: Flow{
+					AllowedLevels: Level2,
+					Held:          func(u *record.User) bool { return u != nil && u.PhoneNumberVerified },
+					Step:          Step{State: "level2_key", Path: "/auth/key"},
+					SetupStep:     Step{State: "level2_key", Path: "/auth/key"},
+				},
+			},
+		)
+		require.NoError(t, err)
+
+		keyOnly := LevelPolicy{Level1: []string{IDPassword}, Level2: []string{"security_key"}}
+
+		// Locked user only holds OTP while active policy only accepts security_key.
+		db1 := datamocks.NewDatabase(t)
+		db1.On("AcquireUserRow", mock.Anything, tx, int64(7)).Return(nil).Once()
+		db1.On("GetUserByID", mock.Anything, tx, int64(7)).Return(&record.User{ID: 7, OTPEnabled: true, Level2Generation: 3}, nil).Once()
+		require.ErrorIs(t, evidence.RecheckWithPolicy(context.Background(), db1, tx, 7, reg, keyOnly), ErrLevel2EvidenceStale)
+
+		// Locked user holds both OTP and security_key, but fresh proof came from disallowed OTP.
+		db2 := datamocks.NewDatabase(t)
+		db2.On("AcquireUserRow", mock.Anything, tx, int64(7)).Return(nil).Once()
+		db2.On("GetUserByID", mock.Anything, tx, int64(7)).Return(&record.User{ID: 7, OTPEnabled: true, PhoneNumberVerified: true, Level2Generation: 3}, nil).Once()
+		freshEvidence := Level2Evidence{Claimed: true, Generation: &generation, FreshMethods: []string{IDOTP}}
+		require.ErrorIs(t, freshEvidence.RecheckWithPolicy(context.Background(), db2, tx, 7, reg, keyOnly), ErrLevel2EvidenceStale)
 	})
 }

@@ -103,14 +103,14 @@ func TestRememberedBrowserTransitions_RejectStaleSelectionStayAndRestartSaves(t 
 		op := NewKeepSignedInSubmission(db, &spyCompletionSessions{}, noopAuditLogger{}).WithNow(func() time.Time { return now })
 
 		browser1 := &orderBrowser{store: store, w: httptest.NewRecorder(), r: ceremonyRequestWithCookies(cookies, "cer-stay-race")}
-		res1, err := op.Run(context.Background(), browser1, &record.Settings{}, loaded1, "", []string{"yes"})
+		res1, err := op.Run(context.Background(), browser1, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}, loaded1, "", []string{"yes"})
 		require.NoError(t, err)
 		require.NoError(t, res1.SaveErr)
 		assert.Equal(t, "/auth/completed", res1.NextStep)
 
 		// Second concurrent Stay submission loaded the pre-answer revision and must be rejected as replaced.
 		browser2 := &orderBrowser{store: store, w: httptest.NewRecorder(), r: ceremonyRequestWithCookies(cookies, "cer-stay-race")}
-		res2, err := op.Run(context.Background(), browser2, &record.Settings{}, loaded2, "", []string{"no"})
+		res2, err := op.Run(context.Background(), browser2, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}, loaded2, "", []string{"no"})
 		require.NoError(t, err)
 		require.ErrorIs(t, res2.SaveErr, ceremony.ErrCeremonyReplaced)
 
@@ -162,7 +162,7 @@ func TestRememberedBrowserTransitions_RejectStaleSelectionStayAndRestartSaves(t 
 
 		browser := &orderBrowser{store: store, w: httptest.NewRecorder(), r: ceremonyRequestWithCookies(cookies, "cer-restart-race")}
 		op := NewKeepSignedInPrompt(db, &spyCompletionSessions{}, noopAuditLogger{}).WithNow(func() time.Time { return now })
-		res, err := op.Run(context.Background(), browser, &record.Settings{}, staleLoaded, "")
+		res, err := op.Run(context.Background(), browser, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}, staleLoaded, "")
 		require.NoError(t, err)
 		assert.Equal(t, "/auth/level1", res.NextStep)
 		require.ErrorIs(t, res.SaveErr, ceremony.ErrCeremonyReplaced)
@@ -203,12 +203,12 @@ func TestRememberedBrowserTransitions_RejectStaleSelectionStayAndRestartSaves(t 
 
 		op := NewLevel2Selection(db, &spyCompletionSessions{}, noopAuditLogger{}, rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))).WithNow(func() time.Time { return now })
 
-		res1, err := op.Run(context.Background(), &orderBrowser{store: store, w: httptest.NewRecorder(), r: ceremonyRequestWithCookies(cookies, "cer-sel-race")}, &record.Settings{}, loaded1, "")
+		res1, err := op.Run(context.Background(), &orderBrowser{store: store, w: httptest.NewRecorder(), r: ceremonyRequestWithCookies(cookies, "cer-sel-race")}, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}, loaded1, "")
 		require.NoError(t, err)
 		require.NoError(t, res1.SaveErr)
 		assert.Equal(t, "/auth/otp", res1.NextStep)
 
-		res2, err := op.Run(context.Background(), &orderBrowser{store: store, w: httptest.NewRecorder(), r: ceremonyRequestWithCookies(cookies, "cer-sel-race")}, &record.Settings{}, loaded2, "")
+		res2, err := op.Run(context.Background(), &orderBrowser{store: store, w: httptest.NewRecorder(), r: ceremonyRequestWithCookies(cookies, "cer-sel-race")}, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}, loaded2, "")
 		require.NoError(t, err)
 		require.ErrorIs(t, res2.SaveErr, ceremony.ErrCeremonyReplaced)
 	})
@@ -262,6 +262,8 @@ func TestRememberedBrowserTransitions_DelayedConsentAndLegalSavesCannotRestoreRe
 		ID:                              1,
 		UserSessionIdleTimeoutInSeconds: 3600,
 		UserSessionMaxLifetimeInSeconds: 86400,
+		SignInMethodsLevel1:             `["pwd"]`,
+		SignInMethodsLevel2:             `["otp"]`,
 	}
 	boundSess := &record.UserSession{
 		ID:                            91,

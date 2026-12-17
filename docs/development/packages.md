@@ -579,7 +579,8 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   possession, OTP enabled even during lockout) and `recovery_code` (possession fallback inheriting
   `otp`'s enrollment and placement, never independently selectable) with fixed defaults (`pwd` at
   level 1, `otp` at level 2). Provides the single deployment policy parser (`ParsePolicy`,
-  `ResolvePolicy`, producing `Configured` vs `Usable` lists, bounded Warn logs, `InvalidLevels` and
+  `ResolvePolicy`, `ResolveUsablePolicy` returning `ErrUnusablePolicy` when either usable list is
+  empty, producing `Configured` vs `Usable` lists, bounded Warn logs, `InvalidLevels` and
   `Diagnostics`), canonical JSON encoding (`EncodeLevelMethods`, `EncodePolicy`), ordered policy
   validation (`ValidatePolicy`, enforcing nonemptiness, exact IDs, no reserved/fallback/wrong-level/
   unavailable/duplicate entries and a universal mandatory level-2 setup route shared with
@@ -588,17 +589,21 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   metadata advice delegation (`AdviceForPolicy` through `core/signinmethodadvice`), and shared
   change detection and after-commit audit emission (`DetectPolicyChange`, `LogPolicyChange`,
   emitting `updated_sign_in_methods_settings` with `old.invalid_levels` only on repairs while
-  ignoring formatting-only differences). Drives level 1
-  and level 2 method selection (`SelectLevel1`, `SelectLevel2`, applying account needs on known
-  users), holding checks (`IsHeld`, `HoldsAnyAtLevel`, `HoldsAnyRegisteredAtLevel` for
-  policy-independent level-2 checks on password grants), whitespace-delimited level-2 proof
-  recognition (`ClaimsLevel2Method`), standalone multi-factor level-2 completion
-  (`MethodCompletesLevel2`, `ProofCompletesLevel2`), literal-space mandatory issuance checks
-  (`LevelClaimsUnnamedFactor`), unified level-2 evidence rechecking (`Level2Evidence`,
-  `ErrLevel2EvidenceStale`, `StandsFor`, `Recheck`, verifying that the user still holds at least one
-  level-2 method in the registry at the captured `Level2Generation`), and the registry-derived
-  session-lowering target (`Level2RemovalLoweringTarget`, requiring a single selectable level-1
-  method for the atomic lowering statement). Also owns `NormalizeSignInIdentifier` (trim and lowercase, shared
+  ignoring formatting-only differences). Drives active-policy level 1 and level 2 method selection
+  (`SelectLevel1WithPolicy`, `SelectLevel2WithPolicy`, applying account needs via
+  `MethodAccountNeedsMet` on known users), active acceptance and fresh-proof checks
+  (`AcceptsAtLevelWithPolicy`, `AcceptsProofAtLevelWithPolicy`, `AcceptsProofForUser`,
+  `FreshLevel1ProofAllowed`, `FreshLevel2Methods`, `ErrFreshProofDisallowed`), holding checks
+  (`IsHeld`, `HoldsAnyAtLevelWithPolicy`, `HoldsAnyRegisteredAtLevel` for policy-independent
+  level-2 checks on password grants), whitespace-delimited level-2 proof recognition
+  (`ClaimsLevel2Method`), standalone multi-factor level-2 completion
+  (`MethodCompletesLevel2`, `ProofCompletesLevel2WithPolicy`), literal-space mandatory issuance
+  checks (`LevelClaimsUnnamedFactor`), unified active-policy level-2 evidence rechecking
+  (`Level2Evidence`, `ErrLevel2EvidenceStale`, `StandsForWithPolicy`, `RecheckWithPolicy`, verifying
+  that the user still holds at least one active usable level-2 method at the captured
+  `Level2Generation` and that any fresh level-2 method remains accepted and held), and the
+  registry-derived session-lowering target (`Level2RemovalLoweringTarget`, requiring a single
+  selectable level-1 method for the atomic lowering statement). Also owns `NormalizeSignInIdentifier` (trim and lowercase, shared
   by both password paths, `ratelimit.AccountKey`, and sign-in `email_digest` records),
   `NewEmailAccountResolver` / `AccountResolver` (the shared email-backed lookup for `/auth/pwd`
   and the password grant, leaving address-specific registration, recovery, verification and mail

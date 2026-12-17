@@ -124,17 +124,32 @@ func TestHandleAuthLevel1Get(t *testing.T) {
 	})
 
 	t.Run("Custom registry drives chosen state and path", func(t *testing.T) {
-		reg, regErr := signinmethods.NewRegistry(signinmethods.Method{
-			Protocol: signinmethods.Protocol{
-				ID:          "passkey",
-				FactorKinds: signinmethods.FactorPossession | signinmethods.FactorInherence,
-				AMRValues:   []string{"hwk"},
+		reg, regErr := signinmethods.NewRegistry(
+			signinmethods.Method{
+				Protocol: signinmethods.Protocol{
+					ID:          "passkey",
+					FactorKinds: signinmethods.FactorPossession | signinmethods.FactorInherence,
+					AMRValues:   []string{"hwk"},
+				},
+				Flow: signinmethods.Flow{
+					AllowedLevels: signinmethods.Level1,
+					Step:          signinmethods.Step{State: "level1_passkey", Path: "/auth/passkey"},
+				},
 			},
-			Flow: signinmethods.Flow{
-				AllowedLevels: signinmethods.Level1,
-				Step:          signinmethods.Step{State: "level1_passkey", Path: "/auth/passkey"},
+			signinmethods.Method{
+				Protocol: signinmethods.Protocol{
+					ID:          signinmethods.IDOTP,
+					FactorKinds: signinmethods.FactorPossession,
+					AMRValues:   []string{"otp"},
+				},
+				Flow: signinmethods.Flow{
+					AllowedLevels: signinmethods.Level2,
+					Held:          func(u *record.User) bool { return u != nil && u.OTPEnabled },
+					Step:          signinmethods.Step{State: "level2_otp", Path: "/auth/otp"},
+					SetupStep:     signinmethods.Step{State: "level2_otp", Path: "/auth/otp"},
+				},
 			},
-		})
+		)
 		require.NoError(t, regErr)
 
 		pageRenderer := handlersmocks.NewPageRenderer(t)
@@ -149,7 +164,10 @@ func TestHandleAuthLevel1Get(t *testing.T) {
 
 		req, err := http.NewRequest("GET", "/auth/level1?ceremony="+testCeremonyID, nil)
 		require.NoError(t, err)
-		req = withSessionSettings(req)
+		req = withSettings(req, &record.Settings{
+			SignInMethodsLevel1: `["passkey"]`,
+			SignInMethodsLevel2: `["otp"]`,
+		})
 		rr := httptest.NewRecorder()
 
 		authContext := ceremony.NewAuthContext(ceremony.Request{CeremonyID: testCeremonyID})
@@ -476,6 +494,7 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 			ClientID:   "test-client",
 		})
 		authContext.AuthState = ceremony.AuthStateLevel1Completed
+		authContext.AuthMethods = "pwd"
 		authContext.Level1AuthCompleted = true
 		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		authContext.UserID = 1
@@ -506,18 +525,33 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 	})
 
 	t.Run("Standalone multi-factor first method completes level 2 mandatory without step-up", func(t *testing.T) {
-		reg, regErr := signinmethods.NewRegistry(signinmethods.Method{
-			Protocol: signinmethods.Protocol{
-				ID:                    "passkey",
-				FactorKinds:           signinmethods.FactorPossession | signinmethods.FactorInherence,
-				StandaloneMultiFactor: true,
-				AMRValues:             []string{"hwk", "user"},
+		reg, regErr := signinmethods.NewRegistry(
+			signinmethods.Method{
+				Protocol: signinmethods.Protocol{
+					ID:                    "passkey",
+					FactorKinds:           signinmethods.FactorPossession | signinmethods.FactorInherence,
+					StandaloneMultiFactor: true,
+					AMRValues:             []string{"hwk", "user"},
+				},
+				Flow: signinmethods.Flow{
+					AllowedLevels: signinmethods.Level1,
+					Step:          signinmethods.Step{State: "level1_passkey", Path: "/auth/passkey"},
+				},
 			},
-			Flow: signinmethods.Flow{
-				AllowedLevels: signinmethods.Level1,
-				Step:          signinmethods.Step{State: "level1_passkey", Path: "/auth/passkey"},
+			signinmethods.Method{
+				Protocol: signinmethods.Protocol{
+					ID:          signinmethods.IDOTP,
+					FactorKinds: signinmethods.FactorPossession,
+					AMRValues:   []string{"otp"},
+				},
+				Flow: signinmethods.Flow{
+					AllowedLevels: signinmethods.Level2,
+					Held:          func(u *record.User) bool { return u != nil && u.OTPEnabled },
+					Step:          signinmethods.Step{State: "level2_otp", Path: "/auth/otp"},
+					SetupStep:     signinmethods.Step{State: "level2_otp", Path: "/auth/otp"},
+				},
 			},
-		})
+		)
 		require.NoError(t, regErr)
 
 		pageRenderer := handlersmocks.NewPageRenderer(t)
@@ -535,7 +569,10 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 		})
 
 		req, _ := http.NewRequest("GET", "/auth/level1/completed?ceremony="+testCeremonyID, nil)
-		req = withSessionSettings(req)
+		req = withSettings(req, &record.Settings{
+			SignInMethodsLevel1: `["passkey"]`,
+			SignInMethodsLevel2: `["otp"]`,
+		})
 		rr := httptest.NewRecorder()
 
 		authContext := ceremony.NewAuthContext(ceremony.Request{
@@ -875,6 +912,7 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 					ClientID:   "test-client",
 				})
 				authContext.AuthState = ceremony.AuthStateLevel1Completed
+				authContext.AuthMethods = "pwd"
 				authContext.Level1AuthCompleted = true
 				authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 				authContext.UserID = 1
@@ -926,6 +964,9 @@ func TestHandleAuthLevel1CompletedGet_DeliversADeferredError(t *testing.T) {
 		ac := ceremony.NewAuthContext(req)
 		ac.AuthState = state
 		ac.Level1AuthCompleted = state == ceremony.AuthStateLevel1Completed
+		if ac.Level1AuthCompleted {
+			ac.AuthMethods = "pwd"
+		}
 		ac.Level1VerifiedAt = recentPasswordVerifiedAt()
 		ac.UserID = 1
 		return ac
@@ -1194,6 +1235,7 @@ func TestHandleAuthLevel1CompletedGet_DeliversADeferredError(t *testing.T) {
 			ClientID:   "test-client",
 		})
 		authContext.AuthState = ceremony.AuthStateLevel1Completed
+		authContext.AuthMethods = "pwd"
 		authContext.Level1AuthCompleted = true
 		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		authContext.UserID = 1

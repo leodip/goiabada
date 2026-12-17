@@ -474,4 +474,79 @@ func TestStepUpOwed_RememberedBrowserSession(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, StepUpRememberedBrowser, got)
 	})
+
+	t.Run("StepUpOwedWithPolicy checks active level-2 policy and account needs", func(t *testing.T) {
+		reg, err := signinmethods.NewRegistry(
+			signinmethods.Method{
+				Protocol: signinmethods.Protocol{
+					ID:          signinmethods.IDPassword,
+					FactorKinds: signinmethods.FactorKnowledge,
+					AMRValues:   []string{"pwd"},
+				},
+				Flow: signinmethods.Flow{
+					AllowedLevels: signinmethods.Level1,
+					Step:          signinmethods.Step{State: "level1_password", Path: "/auth/pwd"},
+				},
+			},
+			signinmethods.Method{
+				Protocol: signinmethods.Protocol{
+					ID:          signinmethods.IDOTP,
+					FactorKinds: signinmethods.FactorPossession,
+					AMRValues:   []string{"otp"},
+				},
+				Flow: signinmethods.Flow{
+					AllowedLevels:      signinmethods.Level2,
+					RequiresEnrollment: true,
+					Held:               func(u *record.User) bool { return u != nil && u.OTPEnabled },
+					Step:               signinmethods.Step{State: "level2_otp", Path: "/auth/otp"},
+					SetupStep:          signinmethods.Step{State: "level2_otp", Path: "/auth/otp"},
+				},
+			},
+			signinmethods.Method{
+				Protocol: signinmethods.Protocol{
+					ID:          "sms_code",
+					FactorKinds: signinmethods.FactorPossession,
+					AMRValues:   []string{"sms"},
+				},
+				Flow: signinmethods.Flow{
+					AllowedLevels: signinmethods.Level2,
+					Needs:         signinmethods.Needs{VerifiedPhone: true},
+					Held:          func(u *record.User) bool { return u != nil && u.PhoneNumber != "" },
+					Step:          signinmethods.Step{State: "level2_sms", Path: "/auth/sms"},
+				},
+			},
+		)
+		require.NoError(t, err)
+
+		smsPolicy := signinmethods.LevelPolicy{Level1: []string{signinmethods.IDPassword}, Level2: []string{"sms_code"}}
+
+		// User holds OTP, but active level-2 policy only accepts sms_code -> owes setup.
+		otpHolderSession := &record.UserSession{
+			ACRLevel:         mandatory,
+			AuthMethods:      "pwd otp",
+			Level2Generation: 2,
+			User:             record.User{OTPEnabled: true, Level2Generation: 2},
+		}
+		got, err := StepUpOwedWithPolicy(reg, smsPolicy, mandatory, otpHolderSession, false)
+		require.NoError(t, err)
+		assert.Equal(t, StepUpLevel2MethodMissing, got)
+
+		// User holds sms_code without verified phone -> account need unmet -> owes setup.
+		unverifiedPhoneSession := &record.UserSession{
+			ACRLevel:         mandatory,
+			AuthMethods:      "pwd sms",
+			Level2Generation: 2,
+			User:             record.User{PhoneNumber: "+15551234", PhoneNumberVerified: false, Level2Generation: 2},
+		}
+		got, err = StepUpOwedWithPolicy(reg, smsPolicy, mandatory, unverifiedPhoneSession, false)
+		require.NoError(t, err)
+		assert.Equal(t, StepUpLevel2MethodMissing, got)
+
+		// User holds sms_code with verified phone -> satisfies active policy.
+		verifiedPhoneSession := *unverifiedPhoneSession
+		verifiedPhoneSession.User.PhoneNumberVerified = true
+		got, err = StepUpOwedWithPolicy(reg, smsPolicy, mandatory, &verifiedPhoneSession, false)
+		require.NoError(t, err)
+		assert.Equal(t, StepUpNone, got)
+	})
 }

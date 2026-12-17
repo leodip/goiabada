@@ -219,6 +219,16 @@ type AuthContext struct {
 	// from spent permission to bind (#1172 decision 8). Absent from an older binary it unmarshals
 	// as nil, denying PurposeIssueBoundSkip.
 	RememberBrowserBoundSkip *RememberBrowserBoundSkip `json:"RememberBrowserBoundSkip"`
+	// FreshLevel1Method records the level-1 method identifier proved freshly during this ceremony
+	// (written only by RecordLevel1Verified, cleared by Restart). Empty on SSO passes and ceremonies
+	// encoded by an older binary, which fall back to checking AuthMethods when Level1AuthCompleted
+	// is true (#1110 decision 1).
+	FreshLevel1Method string `json:"FreshLevel1Method"`
+	// FreshLevel2Method records the level-2 method identifier (primary or fallback) proved freshly
+	// during this ceremony (written only by RecordLevel2Verified, cleared by Restart). Empty when
+	// level 2 was adopted from an existing session rather than proved in this ceremony (#1110
+	// decision 1).
+	FreshLevel2Method string `json:"FreshLevel2Method"`
 }
 
 func (ac *AuthContext) SetScope(scope string) {
@@ -259,6 +269,8 @@ func (ac *AuthContext) RecordLevel1Verified(method string, user *record.User, no
 	level1Level2Generation := user.Level2Generation
 	ac.Level1Level2Generation = &level1Level2Generation
 	ac.addAuthMethodID(method)
+	ac.FreshLevel1Method = method
+	ac.FreshLevel2Method = ""
 	authenticatedAt := now.UTC()
 	ac.AuthenticatedAt = &authenticatedAt
 	level1VerifiedAt := authenticatedAt
@@ -317,12 +329,15 @@ func (ac *AuthContext) RecordLevel2Verified(method string, now time.Time, genera
 	ac.Level2EvidenceGeneration = &evidenceGeneration
 	ac.ClearRememberedBrowserMethod()
 	ac.addAuthMethodID(method)
+	ac.FreshLevel2Method = method
 	authenticatedAt := now.UTC()
 	ac.AuthenticatedAt = &authenticatedAt
 	ac.AuthState = AuthStateAuthenticationCompleted
 	ac.OTPKeyURL = ""
 	ac.RememberBrowserOffer = nil
 	ac.RememberBrowserBoundSkip = nil
+	ac.FreshLevel1Method = ""
+	ac.FreshLevel2Method = ""
 }
 
 // RecordOTPVerified records that this ceremony verified a TOTP authenticator code at now.
@@ -400,6 +415,8 @@ func (ac *AuthContext) Restart() {
 	ac.RememberBrowserSpent = false
 	ac.RememberBrowserSkipAttempted = false
 	ac.RememberBrowserBoundSkip = nil
+	ac.FreshLevel1Method = ""
+	ac.FreshLevel2Method = ""
 }
 
 // AddAuthMethod records a completed factor on AuthMethods, the space-separated list that becomes
@@ -464,7 +481,16 @@ func (ac *AuthContext) ClearRememberedBrowserMethod() {
 // fallbacks, such as recovery_code), verified in this ceremony or adopted from the session it
 // reuses (#257 decisions 4 and 5, #1109 decision 6).
 func (ac *AuthContext) ClaimsLevel2() bool {
-	return signinmethods.Default().ClaimsLevel2Method(ac.AuthMethods)
+	return ac.ClaimsLevel2WithRegistry(signinmethods.Default())
+}
+
+// ClaimsLevel2WithRegistry reports whether AuthMethods names a registered level-2 proof method
+// (including its fallbacks) in registry (#1109, #1110). Nil uses signinmethods.Default().
+func (ac *AuthContext) ClaimsLevel2WithRegistry(registry *signinmethods.Registry) bool {
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+	return registry.ClaimsLevel2Method(ac.AuthMethods)
 }
 
 // RequestedMaxAge is the client's max_age as every hop after /auth/authorize reads it: nil when

@@ -253,6 +253,8 @@ func newTwelveStepFixture(t *testing.T, row twelveStepRow, proofIsLevel1 bool, c
 	validCode := otptest.Code(t, rawSecret, now)
 
 	settings := &record.Settings{
+		SignInMethodsLevel1:             `["pwd"]`,
+		SignInMethodsLevel2:             `["otp"]`,
 		AppName:                         "TestApp",
 		Issuer:                          testBaseURL,
 		UserSessionIdleTimeoutInSeconds: testIdleTimeoutInSeconds,

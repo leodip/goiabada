@@ -91,7 +91,7 @@ func TestHandleConsentGet(t *testing.T) {
 		})
 
 		req, _ := http.NewRequest("GET", "/auth/consent?ceremony="+testCeremonyID, nil)
-		req = withSettings(req, &record.Settings{})
+		req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 		rr := httptest.NewRecorder()
 
 		expectedError := &oauth.ErrorDetail{}
@@ -121,7 +121,7 @@ func TestHandleConsentGet(t *testing.T) {
 		})
 
 		req, _ := http.NewRequest("GET", "/auth/consent?ceremony="+testCeremonyID, nil)
-		req = withSettings(req, &record.Settings{})
+		req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 		rr := httptest.NewRecorder()
 
 		authContext := ceremony.NewAuthContext(ceremony.Request{
@@ -154,7 +154,7 @@ func TestHandleConsentGet(t *testing.T) {
 		})
 
 		req, _ := http.NewRequest("GET", "/auth/consent?ceremony="+testCeremonyID, nil)
-		req = withSettings(req, &record.Settings{})
+		req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		rr := httptest.NewRecorder()
 
@@ -194,7 +194,7 @@ func TestHandleConsentGet(t *testing.T) {
 		})
 
 		req, _ := http.NewRequest("GET", "/auth/consent?ceremony="+testCeremonyID, nil)
-		req = withSettings(req, &record.Settings{})
+		req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		rr := httptest.NewRecorder()
 
@@ -238,7 +238,7 @@ func TestHandleConsentGet(t *testing.T) {
 		})
 
 		req, _ := http.NewRequest("GET", "/auth/consent?ceremony="+testCeremonyID, nil)
-		req = withSettings(req, &record.Settings{})
+		req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		rr := httptest.NewRecorder()
 
@@ -306,7 +306,7 @@ func TestHandleConsentGet(t *testing.T) {
 		})
 
 		req, _ := http.NewRequest("GET", "/auth/consent?ceremony="+testCeremonyID, nil)
-		req = withSettings(req, &record.Settings{})
+		req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		rr := httptest.NewRecorder()
 
@@ -366,7 +366,7 @@ func TestHandleConsentGet(t *testing.T) {
 		})
 
 		req, _ := http.NewRequest("GET", "/auth/consent?ceremony="+testCeremonyID, nil)
-		req = withSettings(req, &record.Settings{})
+		req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		rr := httptest.NewRecorder()
 
@@ -409,7 +409,7 @@ func TestHandleConsentGet(t *testing.T) {
 		})
 
 		req, _ := http.NewRequest("GET", "/auth/consent?ceremony="+testCeremonyID, nil)
-		req = withSettings(req, &record.Settings{})
+		req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		rr := httptest.NewRecorder()
 
@@ -479,7 +479,7 @@ func TestHandleConsentGet(t *testing.T) {
 		})
 
 		req, _ := http.NewRequest("GET", "/auth/consent?ceremony="+testCeremonyID, nil)
-		req = withSettings(req, &record.Settings{})
+		req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		rr := httptest.NewRecorder()
 
@@ -534,7 +534,7 @@ func TestHandleConsentPost(t *testing.T) {
 		})
 
 		req, _ := http.NewRequest("POST", "/auth/consent", nil)
-		req = withSettings(req, &record.Settings{})
+		req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 		rr := httptest.NewRecorder()
 
 		expectedError := &oauth.ErrorDetail{}
@@ -571,7 +571,7 @@ func TestHandleConsentPost(t *testing.T) {
 		form := url.Values{}
 		form.Add(ceremony.IDField, testCeremonyID)
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
-		req = withSettings(req, &record.Settings{})
+		req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
 
@@ -684,7 +684,7 @@ func TestHandleConsentPost(t *testing.T) {
 					}
 				}
 				req, _ := http.NewRequest("POST", target, strings.NewReader(form.Encode()))
-				req = withSettings(req, &record.Settings{})
+				req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 				req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 				rr := httptest.NewRecorder()
 
@@ -739,7 +739,7 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add("btnCancel", "cancel")
 		form.Add(ceremony.IDField, testCeremonyID)
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
-		req = withSettings(req, &record.Settings{})
+		req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 		req = stubValidConsentProof(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
@@ -799,7 +799,7 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add("btnCancel", "cancel")
 		form.Add(ceremony.IDField, testCeremonyID)
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
-		req = withSettings(req, &record.Settings{})
+		req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 		req = stubValidConsentProof(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
@@ -866,7 +866,7 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add("btnCancel", "cancel")
 		form.Add(ceremony.IDField, testCeremonyID)
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
-		req = withSettings(req, &record.Settings{})
+		req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 		req = stubValidConsentProof(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
@@ -929,7 +929,7 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add("btnCancel", "cancel")
 		form.Add(ceremony.IDField, testCeremonyID)
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
-		req = withSettings(req, &record.Settings{})
+		req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 		req = stubValidConsentProof(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
@@ -988,7 +988,7 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add("consent0", "openid")
 		form.Add("consent1", "profile")
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
-		req = withSettings(req, &record.Settings{})
+		req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
@@ -1061,7 +1061,7 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add("consent0", "openid")
 		form.Add("consent1", "profile")
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
-		req = withSettings(req, &record.Settings{})
+		req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
@@ -1122,7 +1122,7 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add("consent0", "openid")
 		form.Add("consent1", "profile")
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
-		req = withSettings(req, &record.Settings{})
+		req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
@@ -1204,7 +1204,7 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add("consent1", "backend:read")
 		form.Add("consent2", "backend:write")
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
-		req = withSettings(req, &record.Settings{})
+		req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
@@ -1301,7 +1301,7 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add("consent0", "openid")
 		form.Add("consent1", "backend:read")
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
-		req = withSettings(req, &record.Settings{})
+		req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
@@ -1367,7 +1367,7 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add(ceremony.IDField, testCeremonyID)
 		form.Add("consent0", "backend:read")
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
-		req = withSettings(req, &record.Settings{})
+		req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
@@ -1450,7 +1450,7 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add("consent0", "on")
 		form.Add("consent1", "on")
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
-		req = withSettings(req, &record.Settings{})
+		req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
@@ -1536,7 +1536,7 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add(ceremony.IDField, testCeremonyID)
 		form.Add("consent0", "on")
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
-		req = withSettings(req, &record.Settings{})
+		req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 		req = stubValidConsentProof(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
@@ -1610,7 +1610,7 @@ func TestHandleConsentPost(t *testing.T) {
 			form.Add(ceremony.IDField, testCeremonyID)
 			form.Add("consent1", "on") // profile ticked; consent0 (openid) left unticked
 			req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
-			req = withSettings(req, &record.Settings{})
+			req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 			req = stubValidConsentProof(req, database, userSessionManager, 1)
 			req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 			rr := httptest.NewRecorder()
@@ -1688,7 +1688,7 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add(ceremony.IDField, testCeremonyID)
 		form.Add("consent1", "on") // profile ticked; consent0 (openid) left unticked
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
-		req = withSettings(req, &record.Settings{})
+		req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
@@ -1770,7 +1770,7 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add(ceremony.IDField, testCeremonyID)
 		form.Add("consent0", "backend:read")
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
-		req = withSettings(req, &record.Settings{})
+		req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
@@ -1854,7 +1854,7 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add(ceremony.IDField, testCeremonyID)
 		form.Add("consent0", "backend:read")
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
-		req = withSettings(req, &record.Settings{})
+		req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
@@ -1929,7 +1929,7 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add(ceremony.IDField, testCeremonyID)
 		form.Add("consent0", "backend:read")
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
-		req = withSettings(req, &record.Settings{})
+		req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
@@ -1997,7 +1997,7 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add("btnSubmit", "submit")
 		form.Add(ceremony.IDField, testCeremonyID)
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
-		req = withSettings(req, &record.Settings{})
+		req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 		req = stubValidConsentProof(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
@@ -2062,7 +2062,7 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add("btnSubmit", "submit")
 		form.Add(ceremony.IDField, testCeremonyID)
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
-		req = withSettings(req, &record.Settings{})
+		req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 		req = stubValidConsentProof(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
@@ -2122,7 +2122,7 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add("btnSubmit", "submit")
 		form.Add(ceremony.IDField, testCeremonyID)
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
-		req = withSettings(req, &record.Settings{})
+		req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 		req = stubValidConsentProof(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
@@ -2180,7 +2180,7 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add("btnSubmit", "submit")
 		form.Add(ceremony.IDField, testCeremonyID)
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
-		req = withSettings(req, &record.Settings{})
+		req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 		req = stubValidConsentProof(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
@@ -2457,7 +2457,7 @@ func TestHandleConsentPost(t *testing.T) {
 					contentType = "application/x-www-form-urlencoded"
 				}
 				req, _ := http.NewRequest("POST", target, strings.NewReader(body))
-				req = withSettings(req, &record.Settings{})
+				req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 				req.Header.Add("Content-Type", contentType)
 				rr := httptest.NewRecorder()
 
@@ -2592,7 +2592,7 @@ func TestHandleConsentPost(t *testing.T) {
 		form.Add(ceremony.IDField, testCeremonyID)
 		form.Add("consent2", "[on]")
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
-		req = withSettings(req, &record.Settings{})
+		req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 		req = stubValidConsentSession(req, database, userSessionManager, 1)
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()
@@ -2683,7 +2683,7 @@ func TestHandleConsentGet_DescribesManageAccountInPlainWords(t *testing.T) {
 
 			req := httptest.NewRequest(http.MethodGet, "/auth/consent?ceremony="+testCeremonyID, nil)
 			req = req.WithContext(i18n.WithLocale(req.Context(), true, tc.locale))
-			req = withSettings(req, &record.Settings{})
+			req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 			req = stubValidConsentSession(req, database, userSessionManager, 1)
 			rr := httptest.NewRecorder()
 
@@ -2737,7 +2737,7 @@ func TestHandleConsentGet_ASelfNamedClientIsShownAsAClaim(t *testing.T) {
 	})
 
 	req := withSettings(httptest.NewRequest(http.MethodGet, "/auth/consent?ceremony="+testCeremonyID, nil),
-		&record.Settings{})
+		&record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 	req = stubValidConsentSession(req, database, userSessionManager, 1)
 	rr := httptest.NewRecorder()
 
@@ -2798,7 +2798,7 @@ func TestHandleConsentGet_PromptConsentShowsAFullyConsentedScope(t *testing.T) {
 	})
 
 	req := withSettings(httptest.NewRequest(http.MethodGet, "/auth/consent?ceremony="+testCeremonyID, nil),
-		&record.Settings{})
+		&record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 	req = stubValidConsentSession(req, database, userSessionManager, 1)
 	rr := httptest.NewRecorder()
 

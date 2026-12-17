@@ -81,6 +81,8 @@ func TestBindReusedSession_AnOlderCompletionLeavesTheNewerPasswordEntrysAnswer(t
 	ticked, unticked := true, false
 	settingsFor := func(mode record.KeepSignedIn) *record.Settings {
 		return &record.Settings{
+			SignInMethodsLevel1:              `["pwd"]`,
+			SignInMethodsLevel2:              `["otp"]`,
 			KeepSignedIn:                     mode,
 			UserSessionIdleTimeoutInSeconds:  7200,
 			UserSessionMaxLifetimeInSeconds:  86400,
@@ -347,6 +349,8 @@ func TestBindReusedSession_AnOlderPasswordEntryArrivingAfterANewerOneIsRefusedAn
 	ticked, unticked := true, false
 	settingsFor := func(mode record.KeepSignedIn) *record.Settings {
 		return &record.Settings{
+			SignInMethodsLevel1:              `["pwd"]`,
+			SignInMethodsLevel2:              `["otp"]`,
 			KeepSignedIn:                     mode,
 			UserSessionIdleTimeoutInSeconds:  7200,
 			UserSessionMaxLifetimeInSeconds:  86400,
@@ -488,6 +492,8 @@ func TestCompletion_OlderUntickedEntryDoesNotReplaceKeptSessionReusedByNewerTick
 	started := now.Add(-25 * time.Hour)
 
 	settings := &record.Settings{
+		SignInMethodsLevel1:              `["pwd"]`,
+		SignInMethodsLevel2:              `["otp"]`,
 		KeepSignedIn:                     record.KeepSignedInAsk,
 		UserSessionIdleTimeoutInSeconds:  7200,
 		UserSessionMaxLifetimeInSeconds:  86400,

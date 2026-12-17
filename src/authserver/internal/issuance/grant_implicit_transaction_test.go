@@ -54,6 +54,8 @@ func newImplicitFixture(t *testing.T) *implicitFixture {
 			TokenExpirationInSeconds:                600,
 			IncludeOpenIDConnectClaimsInAccessToken: true,
 			IncludeOpenIDConnectClaimsInIDToken:     true,
+			SignInMethodsLevel1:                     `["pwd"]`,
+			SignInMethodsLevel2:                     `["otp"]`,
 		},
 		input: &ImplicitGrantInput{
 			Client:              &record.Client{ID: 1, ClientIdentifier: "implicit-client"},

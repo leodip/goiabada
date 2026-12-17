@@ -290,7 +290,10 @@ func TestStartNewUserSession_AClaimThatNoLongerStandsCreatesNothing(t *testing.T
 			UserID: 123, AuthMethods: "pwd otp", ACRLevel: record.ACRLevel2Mandatory, AuthTime: &at, Level1AuthTime: &at,
 			Level2Evidence: signinmethods.Level2Evidence{Claimed: true, Generation: &generation},
 		},
-		0, &generation, thisBrowser(), "192.168.1.50", nil, &record.Settings{})
+		0, &generation, thisBrowser(), "192.168.1.50", nil, &record.Settings{
+			SignInMethodsLevel1: `["pwd"]`,
+			SignInMethodsLevel2: `["otp"]`,
+		})
 
 	require.ErrorIs(t, err, signinmethods.ErrLevel2EvidenceStale)
 	require.ErrorIs(t, stub.BodyErr, signinmethods.ErrLevel2EvidenceStale)
@@ -1030,5 +1033,99 @@ func TestBindUserSession_MarkedSessionStepUpAndReplacement(t *testing.T) {
 		database.AssertNotCalled(t, "GetUserByIDForUpdate", mock.Anything, mock.Anything, mock.Anything)
 		database.AssertNotCalled(t, "ClearUserSessionRememberedBrowserManagementID", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 		database.AssertExpectations(t)
+	})
+}
+
+func TestStartAndBindUserSession_ActivePolicyLockedRecheck(t *testing.T) {
+	reg, err := signinmethods.NewRegistry(
+		signinmethods.Method{
+			Protocol: signinmethods.Protocol{ID: signinmethods.IDPassword, FactorKinds: signinmethods.FactorKnowledge, AMRValues: []string{"pwd"}},
+			Flow:     signinmethods.Flow{AllowedLevels: signinmethods.Level1, Step: signinmethods.Step{State: "level1_password", Path: "/auth/pwd"}},
+		},
+		signinmethods.Method{
+			Protocol: signinmethods.Protocol{ID: signinmethods.IDOTP, FactorKinds: signinmethods.FactorPossession, AMRValues: []string{"otp"}},
+			Flow: signinmethods.Flow{
+				AllowedLevels: signinmethods.Level2,
+				Held:          func(u *record.User) bool { return u != nil && u.OTPEnabled },
+				Step:          signinmethods.Step{State: "level2_otp", Path: "/auth/otp"},
+				SetupStep:     signinmethods.Step{State: "level2_otp", Path: "/auth/otp"},
+			},
+		},
+		signinmethods.Method{
+			Protocol: signinmethods.Protocol{ID: "security_key", FactorKinds: signinmethods.FactorPossession, AMRValues: []string{"hwk"}},
+			Flow: signinmethods.Flow{
+				AllowedLevels: signinmethods.Level2,
+				Held:          func(u *record.User) bool { return u != nil && u.PhoneNumberVerified },
+				Step:          signinmethods.Step{State: "level2_key", Path: "/auth/key"},
+				SetupStep:     signinmethods.Step{State: "level2_key", Path: "/auth/key"},
+			},
+		},
+	)
+	require.NoError(t, err)
+
+	keyOnly := signinmethods.LevelPolicy{
+		Level1: []string{signinmethods.IDPassword},
+		Level2: []string{"security_key"},
+	}
+	at := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	generation := int64(4)
+
+	t.Run("StartNewUserSession rejects fresh disallowed otp under user row lock even when user holds security_key", func(t *testing.T) {
+		m := newStartSessionMocks(t)
+		m.manager.WithRegistry(reg)
+
+		stub := datamocks.ExpectRunInTransaction(m.db, txSentinel)
+		m.db.On("AcquireUserRow", mock.Anything, txSentinel, int64(123)).Return(nil).Once()
+		m.db.On("GetUserByID", mock.Anything, txSentinel, int64(123)).
+			Return(&record.User{ID: 123, OTPEnabled: true, PhoneNumberVerified: true, Level2Generation: 4}, nil).Once()
+
+		res, removed, err := m.manager.StartNewUserSession(context.Background(), 7, Authentication{
+			UserID:         123,
+			AuthMethods:    "pwd otp",
+			ACRLevel:       record.ACRLevel2Mandatory,
+			AuthTime:       &at,
+			Level1AuthTime: &at,
+			Level2Evidence: signinmethods.Level2Evidence{
+				Claimed:      true,
+				Generation:   &generation,
+				Policy:       &keyOnly,
+				FreshMethods: []string{signinmethods.IDOTP},
+			},
+		}, 0, &generation, thisBrowser(), "192.168.1.50", nil, &record.Settings{
+			SignInMethodsLevel1: `["pwd"]`,
+			SignInMethodsLevel2: `["security_key"]`,
+		})
+		require.ErrorIs(t, err, signinmethods.ErrLevel2EvidenceStale)
+		require.ErrorIs(t, stub.BodyErr, signinmethods.ErrLevel2EvidenceStale)
+		assert.Nil(t, res)
+		assert.Empty(t, removed)
+		m.db.AssertNotCalled(t, "CreateUserSession", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("BindUserSession rejects fresh disallowed otp under user row lock before touching session", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		manager := NewManager(database).WithRegistry(reg)
+
+		stub := datamocks.ExpectRunInTransaction(database, txSentinel)
+		database.On("GetUserByIDForUpdate", mock.Anything, txSentinel, int64(123)).
+			Return(&record.User{ID: 123, OTPEnabled: true, PhoneNumberVerified: true, Level2Generation: 4}, nil).Once()
+
+		res, err := manager.BindUserSession(context.Background(), bumpSessionIdentifier, 456, Authentication{
+			UserID:      123,
+			AuthMethods: "pwd otp",
+			ACRLevel:    record.ACRLevel2Mandatory,
+			AuthTime:    &at,
+			Level2Evidence: signinmethods.Level2Evidence{
+				Claimed:      true,
+				Generation:   &generation,
+				Policy:       &keyOnly,
+				FreshMethods: []string{signinmethods.IDOTP},
+			},
+		}, false, &generation, "198.51.100.15")
+		require.ErrorIs(t, err, signinmethods.ErrLevel2EvidenceStale)
+		require.ErrorIs(t, stub.BodyErr, signinmethods.ErrLevel2EvidenceStale)
+		assert.Nil(t, res)
+		database.AssertNotCalled(t, "AcquireUserSessionRow", mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "UpdateUserSession", mock.Anything, mock.Anything, mock.Anything)
 	})
 }

@@ -793,7 +793,13 @@ func TestRefuseActivationLink_AuditPayload(t *testing.T) {
 
 // activationSettings is what middleware.Settings puts on an activation request: self-registration
 // on, and the policy the chosen password is held to, which the stubs pin by matching it.
-var activationSettings = &record.Settings{AppName: "Goiabada", SelfRegistrationEnabled: true, PasswordPolicy: record.PasswordPolicyMedium}
+var activationSettings = &record.Settings{
+	AppName:                 "Goiabada",
+	SelfRegistrationEnabled: true,
+	PasswordPolicy:          record.PasswordPolicyMedium,
+	SignInMethodsLevel1:     `["pwd"]`,
+	SignInMethodsLevel2:     `["otp"]`,
+}
 
 // postActivationRequest builds the form submission, to the clean URL the template's empty action
 // re-submits to. continuationId is the hidden field the rendered form carries; pass "" for none.

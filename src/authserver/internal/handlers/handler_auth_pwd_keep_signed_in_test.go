@@ -43,6 +43,8 @@ func TestHandleAuthPwdGet_NeverBindsKeepSignedInUnderAnyMode(t *testing.T) {
 
 			req := httptest.NewRequest(http.MethodGet, "/auth/pwd?ceremony="+testCeremonyID, nil)
 			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{
+				SignInMethodsLevel1:              `["pwd"]`,
+				SignInMethodsLevel2:              `["otp"]`,
 				KeepSignedIn:                     mode,
 				KeepSignedInIdleTimeoutInSeconds: 604800,
 				KeepSignedInMaxLifetimeInSeconds: 2592000,
@@ -79,6 +81,8 @@ func TestHandleAuthPwdPost_RefusalNeverBindsKeepSignedIn(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/auth/pwd", strings.NewReader(form.Encode()))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{
+				SignInMethodsLevel1:              `["pwd"]`,
+				SignInMethodsLevel2:              `["otp"]`,
 				KeepSignedIn:                     mode,
 				KeepSignedInIdleTimeoutInSeconds: 1800,
 				KeepSignedInMaxLifetimeInSeconds: 7200,
@@ -134,7 +138,7 @@ func TestHandleAuthPwdPost_IgnoresLegacyKeepSignedInAndClearsPriorAnswer(t *test
 			}
 			req := httptest.NewRequest(http.MethodPost, "/auth/pwd"+tc.query, strings.NewReader(form.Encode()))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{KeepSignedIn: tc.mode}))
+			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, KeepSignedIn: tc.mode}))
 			rr := httptest.NewRecorder()
 
 			ac := passwordPageCeremony()

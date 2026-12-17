@@ -120,8 +120,9 @@ func (o *Level2Selection) Run(ctx context.Context, browser level2SelectionBrowse
 	authContext *ceremony.AuthContext, sessionIdentifier string) (Level2SelectionResult, error) {
 
 	now := nowUTC(o.now)
+	registry := o.registryOrDefault()
 	proof, err := checkStepProof(ctx, o.database, o.sessions, o.auditLogger, browser, settings, authContext,
-		sessionIdentifier, now)
+		sessionIdentifier, now, registry)
 	if err != nil {
 		return Level2SelectionResult{}, err
 	}
@@ -152,7 +153,7 @@ func (o *Level2Selection) Run(ctx context.Context, browser level2SelectionBrowse
 	authContext.Level2Generation = &level2Generation
 
 	targetACRLevel := authContext.GetTargetACRLevel(client.DefaultACRLevel)
-	selection, nextState, nextStep, err := decideLevel2Arm(o.registryOrDefault(), targetACRLevel, user)
+	selection, nextState, nextStep, err := decideLevel2ArmWithPolicy(registry, proof.Policy, targetACRLevel, user)
 	if err != nil {
 		return Level2SelectionResult{}, err
 	}
@@ -288,20 +289,30 @@ func (o *Level2Selection) selectRememberedBrowserSkip(ctx context.Context, brows
 	return skip
 }
 
-// decideLevel2Arm is /auth/level2's choice of second factor, driven by the sign-in method registry:
-//
-//   - a held accepted primary level-2 method is selected for verification;
-//   - otherwise level2_optional skips to /auth/completed (authentication_completed);
-//   - otherwise level2_mandatory selects the first accepted enrollable primary for setup;
-//   - any other target never reaches this step and is answered with an error.
-//
-// The sign-in table on the docs' acr-and-amr page documents this function's arms.
+// decideLevel2Arm is /auth/level2's choice of second factor under the registry's default policy.
 func decideLevel2Arm(registry *signinmethods.Registry, target record.ACRLevel,
 	user *record.User) (signinmethods.Level2Selection, ceremony.AuthState, string, error) {
 	if registry == nil {
 		registry = signinmethods.Default()
 	}
-	selection, err := registry.SelectLevel2(target, user)
+	return decideLevel2ArmWithPolicy(registry, registry.DefaultPolicy(), target, user)
+}
+
+// decideLevel2ArmWithPolicy is /auth/level2's choice of second factor under policy:
+//
+//   - a held accepted primary level-2 method whose account needs are met is selected for verification;
+//   - otherwise level2_optional skips to /auth/completed (authentication_completed);
+//   - otherwise level2_mandatory selects the first accepted enrollable primary for setup;
+//   - any other target never reaches this step and is answered with an error.
+//
+// The sign-in table on the docs' acr-and-amr page documents this function's arms (#1109, #1110
+// decision 1).
+func decideLevel2ArmWithPolicy(registry *signinmethods.Registry, policy signinmethods.LevelPolicy,
+	target record.ACRLevel, user *record.User) (signinmethods.Level2Selection, ceremony.AuthState, string, error) {
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+	selection, err := registry.SelectLevel2WithPolicy(policy, target, user)
 	if err != nil {
 		return signinmethods.Level2Selection{}, "", "", err
 	}

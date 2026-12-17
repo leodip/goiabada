@@ -6,6 +6,7 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 )
 
 // The sign-in setup's recovery-codes step (#257 decision 14). An authenticator set up during a
@@ -58,6 +59,7 @@ type RecoveryCodesPrompt struct {
 	database    recoveryCodesPromptDatabase
 	sessions    sessionValidity
 	auditLogger auditLogger
+	registry    *signinmethods.Registry
 	now         func() time.Time
 }
 
@@ -65,7 +67,23 @@ type RecoveryCodesPrompt struct {
 // check, and the audit logger its proof check writes.
 func NewRecoveryCodesPrompt(database recoveryCodesPromptDatabase, sessions sessionValidity,
 	auditLogger auditLogger) *RecoveryCodesPrompt {
-	return &RecoveryCodesPrompt{database: database, sessions: sessions, auditLogger: auditLogger}
+	return &RecoveryCodesPrompt{database: database, sessions: sessions, auditLogger: auditLogger, registry: signinmethods.Default()}
+}
+
+// WithRegistry configures the sign-in method registry; nil uses signinmethods.Default().
+func (p *RecoveryCodesPrompt) WithRegistry(registry *signinmethods.Registry) *RecoveryCodesPrompt {
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+	p.registry = registry
+	return p
+}
+
+func (p *RecoveryCodesPrompt) registryOrDefault() *signinmethods.Registry {
+	if p.registry == nil {
+		return signinmethods.Default()
+	}
+	return p.registry
 }
 
 // WithNow configures the clock checkStepProof reads; nil uses time.Now().UTC().
@@ -120,7 +138,7 @@ func (p *RecoveryCodesPrompt) Run(ctx context.Context, browser recoveryCodesProm
 	sessionIdentifier string) (RecoveryCodesPromptResult, error) {
 
 	proof, err := checkStepProof(ctx, p.database, p.sessions, p.auditLogger, browser, settings, authContext,
-		sessionIdentifier, nowUTC(p.now))
+		sessionIdentifier, nowUTC(p.now), p.registryOrDefault())
 	if err != nil {
 		return RecoveryCodesPromptResult{}, err
 	}
@@ -161,6 +179,7 @@ type RecoveryCodesContinuation struct {
 	database    stepProofDatabase
 	sessions    sessionValidity
 	auditLogger auditLogger
+	registry    *signinmethods.Registry
 	now         func() time.Time
 }
 
@@ -168,7 +187,23 @@ type RecoveryCodesContinuation struct {
 // validity check, and the audit logger its proof check writes.
 func NewRecoveryCodesContinuation(database stepProofDatabase, sessions sessionValidity,
 	auditLogger auditLogger) *RecoveryCodesContinuation {
-	return &RecoveryCodesContinuation{database: database, sessions: sessions, auditLogger: auditLogger}
+	return &RecoveryCodesContinuation{database: database, sessions: sessions, auditLogger: auditLogger, registry: signinmethods.Default()}
+}
+
+// WithRegistry configures the sign-in method registry; nil uses signinmethods.Default().
+func (c *RecoveryCodesContinuation) WithRegistry(registry *signinmethods.Registry) *RecoveryCodesContinuation {
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+	c.registry = registry
+	return c
+}
+
+func (c *RecoveryCodesContinuation) registryOrDefault() *signinmethods.Registry {
+	if c.registry == nil {
+		return signinmethods.Default()
+	}
+	return c.registry
 }
 
 // WithNow configures the clock checkStepProof reads; nil uses time.Now().UTC().
@@ -203,7 +238,7 @@ func (c *RecoveryCodesContinuation) Run(ctx context.Context, browser stepProofBr
 	sessionIdentifier string) (RecoveryCodesContinuationResult, error) {
 
 	proof, err := checkStepProof(ctx, c.database, c.sessions, c.auditLogger, browser, settings, authContext,
-		sessionIdentifier, nowUTC(c.now))
+		sessionIdentifier, nowUTC(c.now), c.registryOrDefault())
 	if err != nil {
 		return RecoveryCodesContinuationResult{}, err
 	}

@@ -101,7 +101,7 @@ func TestHandleAuthorizeGet(t *testing.T) {
 		require.NoError(t, err)
 
 		// Add settings to context
-		settings := &record.Settings{PKCERequired: true}
+		settings := &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, PKCERequired: true}
 		ctx := req.Context()
 		ctx = reqctx.WithSettings(ctx, settings)
 		req = req.WithContext(ctx)
@@ -191,7 +191,7 @@ func TestHandleAuthorizeGet(t *testing.T) {
 		require.NoError(t, err)
 
 		// Add settings to context
-		settings := &record.Settings{PKCERequired: true}
+		settings := &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, PKCERequired: true}
 		ctx := req.Context()
 		ctx = reqctx.WithSettings(ctx, settings)
 		req = req.WithContext(ctx)
@@ -259,7 +259,7 @@ func TestHandleAuthorizeGet(t *testing.T) {
 
 		req, err := http.NewRequest("GET", "/authorize?client_id=invalid-client&redirect_uri=https://example.com&response_type=code&scope=openid", nil)
 		require.NoError(t, err)
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 
 		rr := httptest.NewRecorder()
 
@@ -318,7 +318,7 @@ func TestHandleAuthorizeGet(t *testing.T) {
 		// unsupported mode most plausibly asks for.
 		req, err := http.NewRequest("GET", "/authorize?client_id=test-client&redirect_uri=https://example.com&response_type=code&scope=openid&response_mode=jwt", nil)
 		require.NoError(t, err)
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 
 		rr := httptest.NewRecorder()
 
@@ -382,7 +382,7 @@ func TestHandleAuthorizeGet(t *testing.T) {
 		req, err := http.NewRequest("GET", "/authorize?client_id=test-client&redirect_uri=https://example.com&response_type=token&scope=openid&response_mode=query", nil)
 		require.NoError(t, err)
 
-		settings := &record.Settings{PKCERequired: true}
+		settings := &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, PKCERequired: true}
 		ctx := req.Context()
 		ctx = reqctx.WithSettings(ctx, settings)
 		req = req.WithContext(ctx)
@@ -460,7 +460,7 @@ func TestHandleAuthorizeGet(t *testing.T) {
 		for i := 0; i < 2; i++ {
 			req, err := http.NewRequest("GET", "/authorize?client_id=test-client&redirect_uri=https://example.com&response_type=code&scope=openid", nil)
 			require.NoError(t, err)
-			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 			rr := httptest.NewRecorder()
 
 			var saved *ceremony.AuthContext
@@ -513,7 +513,7 @@ func TestHandleAuthorizeGet(t *testing.T) {
 		require.NoError(t, err)
 
 		// Add settings to context
-		settings := &record.Settings{PKCERequired: true}
+		settings := &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, PKCERequired: true}
 		ctx := req.Context()
 		ctx = reqctx.WithSettings(ctx, settings)
 		req = req.WithContext(ctx)
@@ -571,7 +571,7 @@ func TestHandleAuthorizeGet(t *testing.T) {
 		require.NoError(t, err)
 
 		// Add settings to context
-		settings := &record.Settings{PKCERequired: true}
+		settings := &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, PKCERequired: true}
 		ctx := req.Context()
 		ctx = reqctx.WithSettings(ctx, settings)
 		req = req.WithContext(ctx)
@@ -636,7 +636,7 @@ func TestHandleAuthorizeGet(t *testing.T) {
 		req, err := http.NewRequest("GET", "/authorize?client_id=test-client&redirect_uri=https://example.com&response_type=code&response_mode=form_post&scope=invalid", nil)
 		require.NoError(t, err)
 
-		settings := &record.Settings{PKCERequired: true}
+		settings := &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, PKCERequired: true}
 		ctx := req.Context()
 		ctx = reqctx.WithSettings(ctx, settings)
 		req = req.WithContext(ctx)
@@ -699,7 +699,7 @@ func TestHandleAuthorizeGet(t *testing.T) {
 		require.NoError(t, err)
 
 		// Add settings to context
-		settings := &record.Settings{PKCERequired: true}
+		settings := &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, PKCERequired: true}
 		ctx := req.Context()
 		ctx = reqctx.WithSettings(ctx, settings)
 		req = req.WithContext(ctx)
@@ -774,7 +774,7 @@ func TestHandleAuthorizeGet(t *testing.T) {
 
 		req, err := http.NewRequest("GET", "/authorize?client_id=test-client&redirect_uri=https://example.com&response_type=code&scope=openid", nil)
 		require.NoError(t, err)
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 
 		rr := httptest.NewRecorder()
 
@@ -830,7 +830,7 @@ func TestHandleAuthorizeGet(t *testing.T) {
 		require.NoError(t, err)
 
 		// Add settings to context
-		settings := &record.Settings{PKCERequired: true}
+		settings := &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, PKCERequired: true}
 		ctx := req.Context()
 		ctx = reqctx.WithSettings(ctx, settings)
 		req = req.WithContext(ctx)
@@ -921,7 +921,7 @@ func TestHandleAuthorizeGet(t *testing.T) {
 		require.NoError(t, err)
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
-		settings := &record.Settings{PKCERequired: true}
+		settings := &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, PKCERequired: true}
 		ctx := req.Context()
 		ctx = reqctx.WithSettings(ctx, settings)
 		req = req.WithContext(ctx)
@@ -997,7 +997,7 @@ func TestHandleAuthorizeGet(t *testing.T) {
 		require.NoError(t, err)
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
-		settings := &record.Settings{PKCERequired: true}
+		settings := &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, PKCERequired: true}
 		ctx := req.Context()
 		ctx = reqctx.WithSettings(ctx, settings)
 		req = req.WithContext(ctx)
@@ -1063,7 +1063,7 @@ func TestHandleAuthorizeGet(t *testing.T) {
 			nil)
 		require.NoError(t, err)
 
-		settings := &record.Settings{PKCERequired: true}
+		settings := &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, PKCERequired: true}
 		ctx := reqctx.WithSettings(req.Context(), settings)
 		req = req.WithContext(ctx)
 
@@ -1142,7 +1142,7 @@ func TestHandleAuthorizeGet(t *testing.T) {
 		require.NoError(t, err)
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
-		settings := &record.Settings{PKCERequired: true}
+		settings := &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, PKCERequired: true}
 		ctx := reqctx.WithSettings(req.Context(), settings)
 		req = req.WithContext(ctx)
 
@@ -2220,6 +2220,8 @@ func TestHandleAuthorizeGet_ImplicitFlow(t *testing.T) {
 
 		// Add settings to context with implicit flow enabled
 		settings := &record.Settings{
+			SignInMethodsLevel1: `["pwd"]`,
+			SignInMethodsLevel2: `["otp"]`,
 			PKCERequired:        true,
 			ImplicitFlowEnabled: true,
 		}
@@ -2295,6 +2297,8 @@ func TestHandleAuthorizeGet_ImplicitFlow(t *testing.T) {
 		require.NoError(t, err)
 
 		settings := &record.Settings{
+			SignInMethodsLevel1: `["pwd"]`,
+			SignInMethodsLevel2: `["otp"]`,
 			PKCERequired:        false,
 			ImplicitFlowEnabled: true,
 		}
@@ -2369,6 +2373,8 @@ func TestHandleAuthorizeGet_ImplicitFlow(t *testing.T) {
 		require.NoError(t, err)
 
 		settings := &record.Settings{
+			SignInMethodsLevel1: `["pwd"]`,
+			SignInMethodsLevel2: `["otp"]`,
 			PKCERequired:        false,
 			ImplicitFlowEnabled: false, // Disabled globally
 		}
@@ -2435,6 +2441,8 @@ func TestHandleAuthorizeGet_ImplicitFlow(t *testing.T) {
 		require.NoError(t, err)
 
 		settings := &record.Settings{
+			SignInMethodsLevel1: `["pwd"]`,
+			SignInMethodsLevel2: `["otp"]`,
 			PKCERequired:        false,
 			ImplicitFlowEnabled: false, // Disabled globally
 		}
@@ -2513,8 +2521,10 @@ func TestHandleAuthorizeGet_IDTokenHint(t *testing.T) {
 		require.NoError(t, err)
 
 		settings := &record.Settings{
-			PKCERequired: true,
-			Issuer:       "https://test-issuer.com",
+			SignInMethodsLevel1: `["pwd"]`,
+			SignInMethodsLevel2: `["otp"]`,
+			PKCERequired:        true,
+			Issuer:              "https://test-issuer.com",
 		}
 		ctx := req.Context()
 		ctx = reqctx.WithSettings(ctx, settings)
@@ -2582,8 +2592,10 @@ func TestHandleAuthorizeGet_IDTokenHint(t *testing.T) {
 		req, err := http.NewRequest("GET", "/authorize?client_id=test-client&redirect_uri=https://example.com&response_type=code&scope=openid&id_token_hint=unchecked-jwt-token", nil)
 		require.NoError(t, err)
 		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{
-			PKCERequired: true,
-			Issuer:       "https://test-issuer.com",
+			SignInMethodsLevel1: `["pwd"]`,
+			SignInMethodsLevel2: `["otp"]`,
+			PKCERequired:        true,
+			Issuer:              "https://test-issuer.com",
 		}))
 
 		rr := httptest.NewRecorder()
@@ -2643,8 +2655,10 @@ func TestHandleAuthorizeGet_IDTokenHint(t *testing.T) {
 		require.NoError(t, err)
 
 		settings := &record.Settings{
-			PKCERequired: true,
-			Issuer:       "https://correct-issuer.com",
+			SignInMethodsLevel1: `["pwd"]`,
+			SignInMethodsLevel2: `["otp"]`,
+			PKCERequired:        true,
+			Issuer:              "https://correct-issuer.com",
 		}
 		ctx := req.Context()
 		ctx = reqctx.WithSettings(ctx, settings)
@@ -2719,8 +2733,10 @@ func TestHandleAuthorizeGet_IDTokenHint(t *testing.T) {
 		require.NoError(t, err)
 
 		settings := &record.Settings{
-			PKCERequired: true,
-			Issuer:       "https://test-issuer.com",
+			SignInMethodsLevel1: `["pwd"]`,
+			SignInMethodsLevel2: `["otp"]`,
+			PKCERequired:        true,
+			Issuer:              "https://test-issuer.com",
 		}
 		ctx := req.Context()
 		ctx = reqctx.WithSettings(ctx, settings)
@@ -2796,8 +2812,10 @@ func TestHandleAuthorizeGet_IDTokenHint(t *testing.T) {
 		require.NoError(t, err)
 
 		settings := &record.Settings{
-			PKCERequired: true,
-			Issuer:       "https://test-issuer.com",
+			SignInMethodsLevel1: `["pwd"]`,
+			SignInMethodsLevel2: `["otp"]`,
+			PKCERequired:        true,
+			Issuer:              "https://test-issuer.com",
 		}
 		ctx := req.Context()
 		ctx = reqctx.WithSettings(ctx, settings)
@@ -2869,8 +2887,10 @@ func TestHandleAuthorizeGet_IDTokenHint(t *testing.T) {
 		require.NoError(t, err)
 
 		settings := &record.Settings{
-			PKCERequired: true,
-			Issuer:       "https://test-issuer.com",
+			SignInMethodsLevel1: `["pwd"]`,
+			SignInMethodsLevel2: `["otp"]`,
+			PKCERequired:        true,
+			Issuer:              "https://test-issuer.com",
 		}
 		ctx := req.Context()
 		ctx = reqctx.WithSettings(ctx, settings)
@@ -2966,8 +2986,10 @@ func TestHandleAuthorizeGet_IDTokenHint(t *testing.T) {
 		require.NoError(t, err)
 
 		settings := &record.Settings{
-			PKCERequired: true,
-			Issuer:       "https://test-issuer.com",
+			SignInMethodsLevel1: `["pwd"]`,
+			SignInMethodsLevel2: `["otp"]`,
+			PKCERequired:        true,
+			Issuer:              "https://test-issuer.com",
 		}
 		ctx := req.Context()
 		ctx = reqctx.WithSettings(ctx, settings)
@@ -3062,8 +3084,10 @@ func TestHandleAuthorizeGet_IDTokenHint(t *testing.T) {
 		req.RemoteAddr = "203.0.113.7:4444"
 
 		settings := &record.Settings{
-			PKCERequired: true,
-			Issuer:       "https://test-issuer.com",
+			SignInMethodsLevel1: `["pwd"]`,
+			SignInMethodsLevel2: `["otp"]`,
+			PKCERequired:        true,
+			Issuer:              "https://test-issuer.com",
 		}
 		ctx := req.Context()
 		ctx = reqctx.WithSettings(ctx, settings)
@@ -3192,8 +3216,10 @@ func TestHandleAuthorizeGet_IDTokenHint(t *testing.T) {
 		require.NoError(t, err)
 
 		settings := &record.Settings{
-			PKCERequired: true,
-			Issuer:       "https://test-issuer.com",
+			SignInMethodsLevel1: `["pwd"]`,
+			SignInMethodsLevel2: `["otp"]`,
+			PKCERequired:        true,
+			Issuer:              "https://test-issuer.com",
 		}
 		ctx := req.Context()
 		ctx = reqctx.WithSettings(ctx, settings)
@@ -3310,8 +3336,10 @@ func TestHandleAuthorizeGet_IDTokenHint(t *testing.T) {
 		require.NoError(t, err)
 
 		settings := &record.Settings{
-			PKCERequired: true,
-			Issuer:       "https://test-issuer.com",
+			SignInMethodsLevel1: `["pwd"]`,
+			SignInMethodsLevel2: `["otp"]`,
+			PKCERequired:        true,
+			Issuer:              "https://test-issuer.com",
 		}
 		ctx := req.Context()
 		ctx = reqctx.WithSettings(ctx, settings)
@@ -3410,8 +3438,10 @@ func TestHandleAuthorizeGet_IDTokenHint(t *testing.T) {
 		require.NoError(t, err)
 
 		settings := &record.Settings{
-			PKCERequired: true,
-			Issuer:       "https://test-issuer.com",
+			SignInMethodsLevel1: `["pwd"]`,
+			SignInMethodsLevel2: `["otp"]`,
+			PKCERequired:        true,
+			Issuer:              "https://test-issuer.com",
 		}
 		ctx := req.Context()
 		ctx = reqctx.WithSettings(ctx, settings)
@@ -3505,7 +3535,7 @@ func TestHandleAuthorizeGet_IDTokenHint(t *testing.T) {
 		req, err := http.NewRequest("GET", "/authorize?client_id=test-client&redirect_uri=https://example.com&response_type=code&scope=openid&state=abc123&request=foo", nil)
 		require.NoError(t, err)
 
-		settings := &record.Settings{PKCERequired: true}
+		settings := &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, PKCERequired: true}
 		ctx := req.Context()
 		ctx = reqctx.WithSettings(ctx, settings)
 		req = req.WithContext(ctx)
@@ -3561,7 +3591,7 @@ func TestHandleAuthorizeGet_IDTokenHint(t *testing.T) {
 		req, err := http.NewRequest("GET", "/authorize?client_id=test-client&redirect_uri=https://example.com&response_type=code&scope=openid&state=xyz&request_uri=https://example.com/x", nil)
 		require.NoError(t, err)
 
-		settings := &record.Settings{PKCERequired: true}
+		settings := &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, PKCERequired: true}
 		ctx := req.Context()
 		ctx = reqctx.WithSettings(ctx, settings)
 		req = req.WithContext(ctx)
@@ -3616,7 +3646,7 @@ func TestHandleAuthorizeGet_IDTokenHint(t *testing.T) {
 		req, err := http.NewRequest("GET", "/authorize?client_id=test-client&redirect_uri=https://example.com&response_type=code&scope=openid&request=", nil)
 		require.NoError(t, err)
 
-		settings := &record.Settings{PKCERequired: true}
+		settings := &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, PKCERequired: true}
 		ctx := req.Context()
 		ctx = reqctx.WithSettings(ctx, settings)
 		req = req.WithContext(ctx)
@@ -3813,7 +3843,7 @@ func TestHandleAuthorizeGet_AuthenticateBeforeRedirect_RoutingTable(t *testing.T
 			}
 
 			req := httptest.NewRequest("GET", target, nil)
-			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 			rr := httptest.NewRecorder()
 
 			authorizeValidator.On("ValidateClientAndRedirectURI", mock.Anything,
@@ -3939,7 +3969,7 @@ func TestHandleAuthorizeGet_SessionLookupIsLazyAndFailsClosed(t *testing.T) {
 			}
 
 			req := httptest.NewRequest("GET", target, nil)
-			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 			rr := httptest.NewRecorder()
 
 			authorizeValidator.On("ValidateClientAndRedirectURI", mock.Anything,
@@ -4029,7 +4059,7 @@ func TestHandleAuthorizeGet_ParkedDescriptionIsConformed(t *testing.T) {
 	req := httptest.NewRequest("GET",
 		"/authorize?client_id=test-client&redirect_uri=https%3A%2F%2Flegit.example%2Fcb"+
 			"&response_type=code&scope="+url.QueryEscape("openid 💣"), nil)
-	req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+	req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 	rr := httptest.NewRecorder()
 
 	// The one save is the deferral.
@@ -4146,7 +4176,7 @@ func TestHandleAuthorizeGet_RegistrationReadDisagreesWithItself(t *testing.T) {
 			target := "/authorize?client_id=test-client&redirect_uri=" + url.QueryEscape(redirectURI) +
 				"&response_type=code&scope=" + url.QueryEscape("openid bogus")
 			req := httptest.NewRequest("GET", target, nil)
-			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 			rr := httptest.NewRecorder()
 
 			authorizeValidator.On("ValidateClientAndRedirectURI", mock.Anything,
@@ -4244,7 +4274,7 @@ func TestHandleAuthorizeGet_FormPostToAPrivateUseSchemeIsAnsweredOnThePage(t *te
 				"scope": {"openid"}, "nonce": {"n"}, "response_mode": {"form_post"},
 			}
 			req := httptest.NewRequest(http.MethodGet, "/authorize?"+query.Encode(), nil)
-			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 			rr := httptest.NewRecorder()
 
 			authorizeValidator.On("ValidateClientAndRedirectURI", mock.Anything, mock.Anything).Return(nil).Once()
@@ -4297,7 +4327,7 @@ func TestHandleAuthorizeGet_RememberBrowserMaxDays(t *testing.T) {
 			name:         "eligible HTTPS interactive login freezes configured lifetime",
 			cookieSecure: true,
 			query:        "client_id=test-client&redirect_uri=https://example.com&response_type=code&scope=openid",
-			settings:     &record.Settings{RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30},
+			settings:     &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30},
 			client: &record.Client{
 				ID: 1, ClientIdentifier: "test-client", Enabled: true,
 				AuthorizationCodeEnabled: true, DefaultACRLevel: record.ACRLevel2Optional,
@@ -4311,7 +4341,7 @@ func TestHandleAuthorizeGet_RememberBrowserMaxDays(t *testing.T) {
 			name:             "eligible HTTPS SSO request freezes configured lifetime",
 			cookieSecure:     true,
 			query:            "client_id=test-client&redirect_uri=https://example.com&response_type=code&scope=openid",
-			settings:         &record.Settings{RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 45},
+			settings:         &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 45},
 			withValidSession: true,
 			client: &record.Client{
 				ID: 1, ClientIdentifier: "test-client", Enabled: true,
@@ -4326,7 +4356,7 @@ func TestHandleAuthorizeGet_RememberBrowserMaxDays(t *testing.T) {
 			name:             "eligible HTTPS prompt=none freezes configured lifetime before silent handling",
 			cookieSecure:     true,
 			query:            "client_id=test-client&redirect_uri=https://example.com&response_type=code&scope=openid&prompt=none",
-			settings:         &record.Settings{RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 14},
+			settings:         &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 14},
 			withValidSession: true,
 			client: &record.Client{
 				ID: 1, ClientIdentifier: "test-client", Enabled: true,
@@ -4342,7 +4372,7 @@ func TestHandleAuthorizeGet_RememberBrowserMaxDays(t *testing.T) {
 			cookieSecure:   false,
 			forwardedProto: "https",
 			query:          "client_id=test-client&redirect_uri=https://example.com&response_type=code&scope=openid",
-			settings:       &record.Settings{RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30},
+			settings:       &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30},
 			client: &record.Client{
 				ID: 1, ClientIdentifier: "test-client", Enabled: true,
 				AuthorizationCodeEnabled: true, DefaultACRLevel: record.ACRLevel2Optional,
@@ -4356,7 +4386,7 @@ func TestHandleAuthorizeGet_RememberBrowserMaxDays(t *testing.T) {
 			name:          "deferred validation error parks error with RememberBrowserMaxDays 0",
 			cookieSecure:  true,
 			query:         "client_id=test-client&redirect_uri=https://example.com&response_type=code&scope=openid",
-			settings:      &record.Settings{RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30},
+			settings:      &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30},
 			validationErr: oauth.NewErrorDetailWithHTTPStatus("invalid_scope", "unknown scope", http.StatusBadRequest),
 			client: &record.Client{
 				ID: 1, ClientIdentifier: "test-client", Enabled: true,
@@ -4372,7 +4402,7 @@ func TestHandleAuthorizeGet_RememberBrowserMaxDays(t *testing.T) {
 			name:         "explicit level2_optional after level1 vetoes ceiling to 0",
 			cookieSecure: true,
 			query:        "client_id=test-client&redirect_uri=https://example.com&response_type=code&scope=openid&acr_values=urn:goiabada:level1+urn:goiabada:level2_optional",
-			settings:     &record.Settings{RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30},
+			settings:     &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30},
 			client: &record.Client{
 				ID: 1, ClientIdentifier: "test-client", Enabled: true,
 				AuthorizationCodeEnabled: true, DefaultACRLevel: record.ACRLevel2Optional,
@@ -4386,7 +4416,7 @@ func TestHandleAuthorizeGet_RememberBrowserMaxDays(t *testing.T) {
 			name:         "prompt=login freezes 0",
 			cookieSecure: true,
 			query:        "client_id=test-client&redirect_uri=https://example.com&response_type=code&scope=openid&prompt=login",
-			settings:     &record.Settings{RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30},
+			settings:     &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30},
 			client: &record.Client{
 				ID: 1, ClientIdentifier: "test-client", Enabled: true,
 				AuthorizationCodeEnabled: true, DefaultACRLevel: record.ACRLevel2Optional,
@@ -4400,7 +4430,7 @@ func TestHandleAuthorizeGet_RememberBrowserMaxDays(t *testing.T) {
 			name:         "max_age=0 freezes 0",
 			cookieSecure: true,
 			query:        "client_id=test-client&redirect_uri=https://example.com&response_type=code&scope=openid&max_age=0",
-			settings:     &record.Settings{RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30},
+			settings:     &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30},
 			client: &record.Client{
 				ID: 1, ClientIdentifier: "test-client", Enabled: true,
 				AuthorizationCodeEnabled: true, DefaultACRLevel: record.ACRLevel2Optional,
@@ -4414,7 +4444,7 @@ func TestHandleAuthorizeGet_RememberBrowserMaxDays(t *testing.T) {
 			name:         "client with allowRememberedBrowser=false freezes 0",
 			cookieSecure: true,
 			query:        "client_id=test-client&redirect_uri=https://example.com&response_type=code&scope=openid",
-			settings:     &record.Settings{RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30},
+			settings:     &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30},
 			client: &record.Client{
 				ID: 1, ClientIdentifier: "test-client", Enabled: true,
 				AuthorizationCodeEnabled: true, DefaultACRLevel: record.ACRLevel2Optional,
@@ -4586,6 +4616,8 @@ func TestHandleAuthorizeGet_RememberBrowserTrustedPolicyInputs(t *testing.T) {
 			})
 
 			settings := &record.Settings{
+				SignInMethodsLevel1:         `["pwd"]`,
+				SignInMethodsLevel2:         `["otp"]`,
 				RememberBrowserEnabled:      true,
 				RememberBrowserLifetimeDays: 30,
 			}

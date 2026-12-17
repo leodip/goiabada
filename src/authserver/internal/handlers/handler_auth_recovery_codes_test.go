@@ -107,7 +107,7 @@ func (m recoveryCodesStepMocks) armClient() {
 
 func recoveryCodesGetRequest() *http.Request {
 	req := httptest.NewRequest(http.MethodGet, "/auth/recovery-codes?ceremony="+testCeremonyID, nil)
-	return req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{AppName: "TestApp"}))
+	return req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, AppName: "TestApp"}))
 }
 
 func recoveryCodesContinueRequest() *http.Request {
@@ -115,7 +115,7 @@ func recoveryCodesContinueRequest() *http.Request {
 	form.Add(ceremony.IDField, testCeremonyID)
 	req := httptest.NewRequest(http.MethodPost, "/auth/recovery-codes", strings.NewReader(form.Encode()))
 	req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-	return req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+	return req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 }
 
 // The first render shows the ten codes the take answered, in the order they were drawn, beside the

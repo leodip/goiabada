@@ -112,6 +112,8 @@ func TestStartNewUserSessionWithSkip_LockOrderPostWaitClockAndDecline(t *testing
 		UserSessionMaxLifetimeInSeconds:  86400,
 		KeepSignedInIdleTimeoutInSeconds: 3600,
 		KeepSignedInMaxLifetimeInSeconds: 86400,
+		SignInMethodsLevel1:              `["pwd"]`,
+		SignInMethodsLevel2:              `["otp"]`,
 	}
 	activeRow := &record.RememberedBrowser{
 		ID:                  88,
@@ -324,6 +326,8 @@ func TestBindUserSessionWithSkip_LockOrderAssociationAndConflictRetry(t *testing
 		UserSessionMaxLifetimeInSeconds:  86400,
 		KeepSignedInIdleTimeoutInSeconds: 3600,
 		KeepSignedInMaxLifetimeInSeconds: 86400,
+		SignInMethodsLevel1:              `["pwd"]`,
+		SignInMethodsLevel2:              `["otp"]`,
 	}
 	activeRow := &record.RememberedBrowser{
 		ID:                  88,
@@ -536,6 +540,8 @@ func TestBindUserSessionWithSkip_LockOrderAssociationAndConflictRetry(t *testing
 			UserSessionMaxLifetimeInSeconds:  3600,
 			KeepSignedInIdleTimeoutInSeconds: 86400,
 			KeepSignedInMaxLifetimeInSeconds: 604800,
+			SignInMethodsLevel1:              `["pwd"]`,
+			SignInMethodsLevel2:              `["otp"]`,
 		}
 		for _, tc := range []struct {
 			name             string

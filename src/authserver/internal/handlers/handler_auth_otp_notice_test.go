@@ -58,11 +58,13 @@ func (h *signInNoticeJobs) Go(ctx context.Context, class afterresponse.Class, jo
 // signInNoticeSettings are the request's settings with SMTP on.
 func signInNoticeSettings() *record.Settings {
 	return &record.Settings{
-		AppName:       "Goiabada",
-		SMTPEnabled:   true,
-		SMTPHost:      "smtp.example.com",
-		SMTPPort:      587,
-		SMTPFromEmail: "noreply@example.com",
+		SignInMethodsLevel1: `["pwd"]`,
+		SignInMethodsLevel2: `["otp"]`,
+		AppName:             "Goiabada",
+		SMTPEnabled:         true,
+		SMTPHost:            "smtp.example.com",
+		SMTPPort:            587,
+		SMTPFromEmail:       "noreply@example.com",
 	}
 }
 
@@ -148,6 +150,7 @@ func TestHandleAuthOTPPost_TellsTheUserTwoFactorWasSetUpDuringTheSignIn(t *testi
 			authContext.AuthState = ceremony.AuthStateLevel2OTP
 			authContext.UserID = 1
 			authContext.OTPKeyURL = otpTestKeyURL(secret)
+			authContext.AuthMethods = "pwd"
 			authContext.Level1AuthCompleted = true
 			authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
@@ -277,6 +280,7 @@ func TestHandleAuthOTPPost_SendsNoSetUpNoticeWhereNoneMayGo(t *testing.T) {
 			})
 			authContext.AuthState = ceremony.AuthStateLevel2OTP
 			authContext.UserID = 1
+			authContext.AuthMethods = "pwd"
 			authContext.Level1AuthCompleted = true
 			authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
@@ -319,6 +323,7 @@ func TestHandleAuthOTPPost_SendsNoSetUpNoticeToAnUnverifiedAddress(t *testing.T)
 	authContext.AuthState = ceremony.AuthStateLevel2OTP
 	authContext.UserID = 1
 	authContext.OTPKeyURL = otpTestKeyURL(secret)
+	authContext.AuthMethods = "pwd"
 	authContext.Level1AuthCompleted = true
 	authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 	ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)

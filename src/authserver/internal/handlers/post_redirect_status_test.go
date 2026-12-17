@@ -141,7 +141,7 @@ func TestRedirectStatus_TheDeclinedConsent(t *testing.T) {
 			form.Add("btnCancel", "cancel")
 			form.Add(ceremony.IDField, testCeremonyID)
 			req := httptest.NewRequest(http.MethodPost, "/auth/consent", strings.NewReader(form.Encode()))
-			req = withSettings(req, &record.Settings{Issuer: "https://auth.example.com"})
+			req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, Issuer: "https://auth.example.com"})
 			req = req.WithContext(reqctx.WithSessionIdentifier(req.Context(), "consent-session"))
 			req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 			rr := httptest.NewRecorder()

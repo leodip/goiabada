@@ -107,7 +107,7 @@ func TestHandlePromptNone_StepUpAnswers(t *testing.T) {
 
 			req, err := http.NewRequest("GET", "/authorize?client_id=test-client&redirect_uri=https://example.com&response_type=code&scope=openid&prompt=none", nil)
 			require.NoError(t, err)
-			ctx := reqctx.WithSettings(req.Context(), &record.Settings{PKCERequired: true, Issuer: "https://test-issuer.com"})
+			ctx := reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, PKCERequired: true, Issuer: "https://test-issuer.com"})
 			ctx = reqctx.WithSessionIdentifier(ctx, "session-1")
 			req = req.WithContext(ctx)
 			rr := httptest.NewRecorder()
@@ -200,7 +200,7 @@ func TestHandlePromptNone_LoadFaultsAnswer500(t *testing.T) {
 
 			req, err := http.NewRequest("GET", "/authorize?client_id=test-client&redirect_uri=https://example.com&response_type=code&scope=openid&prompt=none", nil)
 			require.NoError(t, err)
-			ctx := reqctx.WithSettings(req.Context(), &record.Settings{Issuer: "https://test-issuer.com"})
+			ctx := reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, Issuer: "https://test-issuer.com"})
 			ctx = reqctx.WithSessionIdentifier(ctx, "session-1")
 			req = req.WithContext(ctx)
 			rr := httptest.NewRecorder()
@@ -343,7 +343,7 @@ func TestHandlePromptNone_ManageAccountConsent(t *testing.T) {
 				"prompt":        {"none"},
 			}.Encode(), nil)
 			require.NoError(t, err)
-			ctx := reqctx.WithSettings(req.Context(), &record.Settings{Issuer: "https://test-issuer.com"})
+			ctx := reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, Issuer: "https://test-issuer.com"})
 			ctx = reqctx.WithSessionIdentifier(ctx, "session-1")
 			req = req.WithContext(ctx)
 			rr := httptest.NewRecorder()
@@ -437,7 +437,7 @@ func newSilentSessionFixture(t *testing.T, authTime time.Time) *silentSessionFix
 
 	req, err := http.NewRequest("GET", "/authorize?client_id=test-client&redirect_uri=https://example.com&response_type=code&scope=openid&prompt=none", nil)
 	require.NoError(t, err)
-	ctx := reqctx.WithSettings(req.Context(), &record.Settings{Issuer: "https://test-issuer.com"})
+	ctx := reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, Issuer: "https://test-issuer.com"})
 	ctx = reqctx.WithSessionIdentifier(ctx, "session-1")
 	ctx = requestid.NewContext(ctx, propagatedRequestID)
 	f.req = req.WithContext(ctx)

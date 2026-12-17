@@ -95,7 +95,7 @@ func TestHandleConsentGet_Failures(t *testing.T) {
 			})
 
 			req, _ := http.NewRequest("GET", "/auth/consent?ceremony="+testCeremonyID, nil)
-			req = withSettings(req, &record.Settings{})
+			req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 			req = req.WithContext(reqctx.WithSessionIdentifier(req.Context(), "consent-session"))
 			rr := httptest.NewRecorder()
 
@@ -219,7 +219,7 @@ func TestHandleConsentPost_GrantFailures(t *testing.T) {
 			form.Add(ceremony.IDField, testCeremonyID)
 			form.Add("consent0", "on")
 			req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
-			req = withSettings(req, &record.Settings{})
+			req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 			req = req.WithContext(reqctx.WithSessionIdentifier(req.Context(), "consent-session"))
 			req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 			rr := httptest.NewRecorder()
@@ -277,7 +277,7 @@ func TestHandleConsentPost_GrantFailures(t *testing.T) {
 		form.Add(ceremony.IDField, testCeremonyID)
 		form.Add("consent0", "on")
 		req, _ := http.NewRequest("POST", "/auth/consent", strings.NewReader(form.Encode()))
-		req = withSettings(req, &record.Settings{})
+		req = withSettings(req, &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 		req = req.WithContext(reqctx.WithSessionIdentifier(req.Context(), "consent-session"))
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
 		rr := httptest.NewRecorder()

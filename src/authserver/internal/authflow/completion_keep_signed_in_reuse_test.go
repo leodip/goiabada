@@ -312,6 +312,8 @@ func TestCompletion_KeepSignedInReuseOrReplaceAtPasswordEntry(t *testing.T) {
 			ceremonies, store := newRealAuthServerSessionStore(t, database)
 
 			settings := &record.Settings{
+				SignInMethodsLevel1:              `["pwd"]`,
+				SignInMethodsLevel2:              `["otp"]`,
 				KeepSignedIn:                     tc.mode,
 				UserSessionIdleTimeoutInSeconds:  regularIdle,
 				UserSessionMaxLifetimeInSeconds:  regularMax,

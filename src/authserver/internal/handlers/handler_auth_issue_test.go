@@ -1604,6 +1604,8 @@ var testIssueAuthTime = time.Date(2026, 10, 14, 8, 0, 0, 0, time.UTC)
 // every field authflow copies off the ceremony, with the session the code binds to. It is written out
 // here rather than taken from authflow, so the expectation does not come from the code under test.
 func newCreateCodeInput(authContext *ceremony.AuthContext, sessionIdentifier string) *issuance.CreateCodeInput {
+	reg := signinmethods.Default()
+	defaultPolicy := reg.DefaultPolicy()
 	return &issuance.CreateCodeInput{
 		ClientID:            authContext.Request().ClientID,
 		RedirectURI:         authContext.Request().RedirectURI,
@@ -1622,7 +1624,12 @@ func newCreateCodeInput(authContext *ceremony.AuthContext, sessionIdentifier str
 		AuthenticatedAt:     authContext.AuthenticatedAt,
 		AuthStateGeneration: authContext.AuthStateGeneration,
 		SessionIdentifier:   sessionIdentifier,
-		Level2Evidence:      signinmethods.Level2Evidence{Claimed: authContext.ClaimsLevel2(), Generation: authContext.Level2EvidenceGeneration},
+		Level2Evidence: signinmethods.Level2Evidence{
+			Claimed:      authContext.ClaimsLevel2(),
+			Generation:   authContext.Level2EvidenceGeneration,
+			Policy:       &defaultPolicy,
+			FreshMethods: reg.FreshLevel2Methods(authContext.FreshLevel1Method, authContext.FreshLevel2Method, authContext.Level1AuthCompleted, authContext.AuthMethods),
+		},
 	}
 }
 
@@ -1733,7 +1740,7 @@ func TestHandleIssueGet_ImplicitFlow(t *testing.T) {
 		require.NoError(t, err)
 
 		// The issuer is handed the request's own settings, matched by identity below.
-		requestSettings := &record.Settings{Issuer: "https://issuer.example",
+		requestSettings := &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, Issuer: "https://issuer.example",
 			UserSessionIdleTimeoutInSeconds: testIdleTimeoutInSeconds, UserSessionMaxLifetimeInSeconds: testMaxLifetimeInSeconds}
 		req = withSettings(req, requestSettings)
 		req = req.WithContext(reqctx.WithSessionIdentifier(req.Context(), liveSessionIdentifier))

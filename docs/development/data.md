@@ -752,7 +752,14 @@ added afterwards.
   delete) → replaced or reused session (`AcquireUserSessionRow`). `rememberedbrowser.AcquireLocksTx`
   performs the users → settings → client acquisition inside the caller's transaction, deduplicating
   and sorting user IDs ascending and rechecking any claimed `Level2Evidence` against the locked user row
-  before taking settings or client locks. Both `GetSettingsByIDForShare` and
+  before taking settings or client locks; when `SettingsID > 0` and `Level2Evidence.Claimed` is true,
+  it also re-resolves the active sign-in policy from the locked settings row (`ResolveUsablePolicy`)
+  and rechecks `Level2Evidence.StandsForWithPolicy` before taking the client lock (returning
+  `signinmethods.ErrUnusablePolicy` or `signinmethods.ErrLevel2EvidenceStale` on policy drift, #1110
+  decision 1). Sign-in callers (`usersession` opt-in/skip/reuse binds and marked optional code
+  issuance) likewise re-resolve `locks.Settings` for usability and fresh level-1 proof acceptance
+  (`ErrFreshProofDisallowed`) while management forget APIs pass `Level2Evidence.Claimed == false`
+  so forgetting entries stays available during policy repair. Both `GetSettingsByIDForShare` and
   `GetClientByIDForPolicyShare` take transaction-held non-mutating shared locks (`FOR SHARE` on
   MySQL and PostgreSQL, `WITH (REPEATABLEREAD, ROWLOCK)` on SQL Server, plain read on SQLite):
   concurrent shared readers do not wait for each other, `settings.updated_at` and
@@ -842,16 +849,19 @@ added afterwards.
   advances only monotonically without touching `expires_at` or inserting rows, out-of-order reports
   never regress it and a concurrent or earlier forget never resurrects the row.
 - **Marked optional code issuance lock order (`CodeIssuer.IssueAuthCode`, #1172 decision 8):**
-  Ordinary and level 1 authorization codes keep their existing lock sequence (`Level2Evidence.Recheck` →
-  `AcquireUserSessionRow` → `GetClientByClientIdentifier` → `GetClientByIDForShare` → `CreateCode`).
+  Ordinary and level 1 authorization codes keep their existing lock sequence (`Level2Evidence.RecheckWithRegistry`
+  under the request's active policy → `AcquireUserSessionRow` → `GetClientByClientIdentifier` →
+  `GetClientByIDForShare` → `CreateCode`), and implicit issuance keeps `Level2Evidence.RecheckWithPolicy`
+  (or `RecheckWithRegistry`) → `AcquireUserSessionRow` without adding settings locks (#1110 decision 1).
   When issuing a `level2_optional` code carrying `remembered_browser`, `CodeIssuer.IssueAuthCode`
   requires a non-nil `RememberedBrowserIssuanceCheck` and exact
   `ceremony.IsCanonicalRememberedBrowserMethods` (failing closed with
   `ErrIssuingRememberedBrowserDenied` if absent or non-canonical) and acquires locks in decision 5's
   order before any ordinary read: `AcquireLocksTx` (`GetUserByIDForUpdate` with any `Level2Evidence`
-  recheck → `GetSettingsByIDForShare` → `GetClientByIDForPolicyShare`, which also serializes
-  against `#866` client renames and deletions so `locks.Client == nil` or identifier drift returns
-  `ErrIssuingClientGone`) → `AcquireEntryLockTx` (`GetRememberedBrowserBySecretHashForUpdate`) →
+  recheck → `GetSettingsByIDForShare` with locked policy re-resolution → `GetClientByIDForPolicyShare`,
+  which also serializes against `#866` client renames and deletions so `locks.Client == nil` or
+  identifier drift returns `ErrIssuingClientGone`) → locked usability and `FreshLevel1ProofAllowed`
+  check on `locks.Settings` → `AcquireEntryLockTx` (`GetRememberedBrowserBySecretHashForUpdate`) →
   `AcquireUserSessionRow` → `GetUserSessionBySessionIdentifier` (the first ordinary read, after all
   waits). It then samples the clock once, checks user enabled and session ownership/validity/
   `AuthStateGeneration`, runs `ConfirmSkipReuseTx` (no `max_age` or password cap, no `last_used_at`

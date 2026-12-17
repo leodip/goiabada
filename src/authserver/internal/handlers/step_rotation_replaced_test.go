@@ -69,7 +69,7 @@ func TestHandleAuthOTPPost_ARotationFindingItsCeremonyReplacedAnswersNoLongerAct
 	form.Add("otp", otpCode)
 	req, _ := http.NewRequest(http.MethodPost, "/auth/otp", strings.NewReader(form.Encode()))
 	req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-	req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+	req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 	rr := httptest.NewRecorder()
 
 	authContext := ceremony.NewAuthContext(ceremony.Request{
@@ -78,6 +78,7 @@ func TestHandleAuthOTPPost_ARotationFindingItsCeremonyReplacedAnswersNoLongerAct
 	})
 	authContext.AuthState = ceremony.AuthStateLevel2OTP
 	authContext.UserID = 1
+	authContext.AuthMethods = "pwd"
 	authContext.Level1AuthCompleted = true
 	authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 	ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
@@ -374,7 +375,7 @@ func TestHandleAuthPwdPost_ARotationResumingAfterANewerAuthorize(t *testing.T) {
 			form.Add("password", "testpassword")
 			reqA := withCookies(httptest.NewRequest(http.MethodPost, "/auth/pwd", strings.NewReader(form.Encode())), cookies)
 			reqA.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-			reqA = reqA.WithContext(reqctx.WithSettings(reqA.Context(), &record.Settings{}))
+			reqA = reqA.WithContext(reqctx.WithSettings(reqA.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 			rrA := httptest.NewRecorder()
 			if !tc.carriesOn {
 				expectCeremonyNoLongerActiveOnAnyRequest(pageRendererA, rrA, reqA)

@@ -70,6 +70,7 @@ func (m otpStepMocks) armOTPCeremony(keyURL string) *ceremony.AuthContext {
 	})
 	authContext.AuthState = ceremony.AuthStateLevel2OTP
 	authContext.UserID = 1
+	authContext.AuthMethods = "pwd"
 	authContext.OTPKeyURL = keyURL
 	authContext.Level1AuthCompleted = true
 	authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
@@ -98,7 +99,7 @@ func (m otpStepMocks) assertNothingSaved(t *testing.T) {
 
 func otpGetRequest() *http.Request {
 	req := httptest.NewRequest(http.MethodGet, "/auth/otp?ceremony="+testCeremonyID, nil)
-	return req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{AppName: "TestApp"}))
+	return req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, AppName: "TestApp"}))
 }
 
 func otpPostRequest(code string) *http.Request {
@@ -107,7 +108,7 @@ func otpPostRequest(code string) *http.Request {
 	form.Add("otp", code)
 	req := httptest.NewRequest(http.MethodPost, "/auth/otp", strings.NewReader(form.Encode()))
 	req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-	return req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+	return req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 }
 
 // otpUndrawableKeyURL is a well-formed TOTP key URL too long for any QR code: its secret parses,

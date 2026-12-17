@@ -12,6 +12,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/authserver/internal/usersession"
 	"github.com/leodip/goiabada/core/errs"
 )
@@ -51,6 +52,7 @@ type SilentAuthentication struct {
 	auditLogger     auditLogger
 	legalDocuments  legalDocumentsOwed
 	rememberBrowser rememberbrowser.SignInPolicy
+	registry        *signinmethods.Registry
 	now             func() time.Time
 }
 
@@ -67,7 +69,24 @@ func NewSilentAuthentication(database silentAuthenticationDatabase, sessions sil
 		auditLogger:     auditLogger,
 		legalDocuments:  legalDocuments,
 		rememberBrowser: rememberBrowser,
+		registry:        signinmethods.Default(),
 	}
+}
+
+// WithRegistry configures the sign-in method registry; nil uses signinmethods.Default().
+func (o *SilentAuthentication) WithRegistry(registry *signinmethods.Registry) *SilentAuthentication {
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+	o.registry = registry
+	return o
+}
+
+func (o *SilentAuthentication) registryOrDefault() *signinmethods.Registry {
+	if o != nil && o.registry != nil {
+		return o.registry
+	}
+	return signinmethods.Default()
 }
 
 // WithNow configures the clock SilentAuthentication uses for read-only remembered-browser reuse
@@ -116,8 +135,15 @@ func (o *SilentAuthentication) Run(ctx context.Context, browser authorizeBrowser
 	settings *record.Settings, authContext *ceremony.AuthContext, client *record.Client, sessionIdentifier string,
 	ipAddress string) (SilentAuthenticationResult, error) {
 
+	registry := o.registryOrDefault()
+	resolvedPolicy := registry.ResolvePolicy(ctx, settings)
+	usablePolicy := resolvedPolicy.Usable
+
 	requestedMaxAge := authContext.RequestedMaxAge()
 	facts := silentAuthenticationFacts{
+		PolicyUnusable:   !resolvedPolicy.IsUsable(),
+		Registry:         registry,
+		Policy:           &usablePolicy,
 		MaxAgeRequested:  requestedMaxAge != nil,
 		HintSubject:      authContext.Request().IDTokenHintSub,
 		Target:           authContext.GetTargetACRLevel(client.DefaultACRLevel),
@@ -240,6 +266,10 @@ func (o *SilentAuthentication) Run(ctx context.Context, browser authorizeBrowser
 				RequestedMaxAge: requestedMaxAge,
 			})
 		switch {
+		case errors.Is(err, signinmethods.ErrUnusablePolicy):
+			return SilentAuthenticationResult{
+				Refusal: &ClientError{Client: client, Code: "server_error", Description: "Internal server error"},
+			}, nil
 		case errors.Is(err, usersession.ErrRememberedBrowserUserDisabled):
 			o.auditLogger.Log(ctx, audit.EventUserDisabled, map[string]interface{}{
 				"user_id": authContext.UserID,
@@ -248,7 +278,8 @@ func (o *SilentAuthentication) Run(ctx context.Context, browser authorizeBrowser
 				Refusal: &ClientError{Client: client, Code: "access_denied", Description: "The user account is disabled"},
 			}, nil
 		case errors.Is(err, usersession.ErrRememberedBrowserSessionInvalid),
-			errors.Is(err, usersession.ErrStaleAuthentication):
+			errors.Is(err, usersession.ErrStaleAuthentication),
+			errors.Is(err, signinmethods.ErrLevel2EvidenceStale):
 			return SilentAuthenticationResult{
 				Refusal: &ClientError{Client: client, Code: oidc.ErrorLoginRequired, Description: "User authentication is required"},
 			}, nil

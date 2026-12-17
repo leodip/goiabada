@@ -230,6 +230,8 @@ func TestCompletion_PausesForKeepSignedInQuestionBeforeBindingOrLegalOrConsent(t
 			op := NewCompletion(db, sessions, noopAuditLogger{}, passThroughScopes{}, legal, noopLogoutSender{}, rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))).
 				WithNow(func() time.Time { return now })
 			settings := &record.Settings{
+				SignInMethodsLevel1:              `["pwd"]`,
+				SignInMethodsLevel2:              `["otp"]`,
 				KeepSignedIn:                     record.KeepSignedInAsk,
 				UserSessionIdleTimeoutInSeconds:  7200,
 				UserSessionMaxLifetimeInSeconds:  86400,
@@ -385,6 +387,8 @@ func TestCompletion_SkipsKeepSignedInQuestionWhenAnyConditionFails(t *testing.T)
 			op := NewCompletion(db, sessions, noopAuditLogger{}, passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{}, rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))).
 				WithNow(func() time.Time { return now })
 			settings := &record.Settings{
+				SignInMethodsLevel1:              `["pwd"]`,
+				SignInMethodsLevel2:              `["otp"]`,
 				KeepSignedIn:                     tc.mode,
 				UserSessionIdleTimeoutInSeconds:  7200,
 				UserSessionMaxLifetimeInSeconds:  86400,
@@ -448,6 +452,8 @@ func TestCompletion_PermissionLookupFailureAheadOfKeepSignedInQuestionReturnsErr
 	op := NewCompletion(db, sessions, noopAuditLogger{}, passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{}, rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))).
 		WithNow(func() time.Time { return now })
 	settings := &record.Settings{
+		SignInMethodsLevel1:              `["pwd"]`,
+		SignInMethodsLevel2:              `["otp"]`,
 		KeepSignedIn:                     record.KeepSignedInAsk,
 		UserSessionIdleTimeoutInSeconds:  7200,
 		UserSessionMaxLifetimeInSeconds:  86400,
@@ -535,6 +541,8 @@ func TestCompletion_RefusalsAndRestartsRunAheadOfKeepSignedInQuestion(t *testing
 			op := NewCompletion(db, sessions, noopAuditLogger{}, passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{}, rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))).
 				WithNow(func() time.Time { return now })
 			settings := &record.Settings{
+				SignInMethodsLevel1:              `["pwd"]`,
+				SignInMethodsLevel2:              `["otp"]`,
 				KeepSignedIn:                     record.KeepSignedInAsk,
 				UserSessionIdleTimeoutInSeconds:  7200,
 				UserSessionMaxLifetimeInSeconds:  86400,

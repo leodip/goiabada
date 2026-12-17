@@ -127,7 +127,11 @@ func TestAcquireLocksTx_RechecksOTPClaimUnderLockedUserBeforeSettingsAndClient(t
 		user := testEligibleUser(12)
 		user.Level2Generation = 6
 		gen := int64(6)
-		settings := &record.Settings{ID: 1}
+		settings := &record.Settings{
+			ID:                  1,
+			SignInMethodsLevel1: `["pwd"]`,
+			SignInMethodsLevel2: `["otp"]`,
+		}
 		client := &record.Client{ID: 3}
 
 		db.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(12)).Return(user, nil).Once()
@@ -187,5 +191,100 @@ func TestAcquireLocksTx_RechecksOTPClaimUnderLockedUserBeforeSettingsAndClient(t
 			ClientID:   3,
 		})
 		require.ErrorIs(t, err, boom)
+	})
+
+	t.Run("locked settings reread vetoes earlier level-2 evidence before locking client", func(t *testing.T) {
+		t.Parallel()
+		ctx := context.Background()
+		tx := new(sql.Tx)
+		db := datamocks.NewDatabase(t)
+
+		reg, err := signinmethods.NewRegistry(
+			signinmethods.Method{
+				Protocol: signinmethods.Protocol{ID: signinmethods.IDPassword, FactorKinds: signinmethods.FactorKnowledge, AMRValues: []string{"pwd"}},
+				Flow:     signinmethods.Flow{AllowedLevels: signinmethods.Level1, Step: signinmethods.Step{State: "level1_password", Path: "/auth/pwd"}},
+			},
+			signinmethods.Method{
+				Protocol: signinmethods.Protocol{ID: signinmethods.IDOTP, FactorKinds: signinmethods.FactorPossession, AMRValues: []string{"otp"}},
+				Flow: signinmethods.Flow{
+					AllowedLevels: signinmethods.Level2,
+					Held:          func(u *record.User) bool { return u != nil && u.OTPEnabled },
+					Step:          signinmethods.Step{State: "level2_otp", Path: "/auth/otp"},
+					SetupStep:     signinmethods.Step{State: "level2_otp", Path: "/auth/otp"},
+				},
+			},
+			signinmethods.Method{
+				Protocol: signinmethods.Protocol{ID: "security_key", FactorKinds: signinmethods.FactorPossession, AMRValues: []string{"hwk"}},
+				Flow: signinmethods.Flow{
+					AllowedLevels: signinmethods.Level2,
+					Held:          func(u *record.User) bool { return u != nil && u.PhoneNumberVerified },
+					Step:          signinmethods.Step{State: "level2_key", Path: "/auth/key"},
+					SetupStep:     signinmethods.Step{State: "level2_key", Path: "/auth/key"},
+				},
+			},
+		)
+		require.NoError(t, err)
+
+		user := testEligibleUser(12)
+		user.Level2Generation = 6
+		gen := int64(6)
+		earlierPolicy := signinmethods.LevelPolicy{
+			Level1: []string{signinmethods.IDPassword},
+			Level2: []string{signinmethods.IDOTP},
+		}
+		// Locked settings switched level 2 away from otp to security_key.
+		lockedSettings := &record.Settings{
+			ID:                  1,
+			SignInMethodsLevel1: `["pwd"]`,
+			SignInMethodsLevel2: `["security_key"]`,
+		}
+
+		db.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(12)).Return(user, nil).Once()
+		db.EXPECT().GetSettingsByIDForShare(ctx, tx, int64(1)).Return(lockedSettings, nil).Once()
+		db.AssertNotCalled(t, "GetClientByIDForPolicyShare", mock.Anything, mock.Anything, mock.Anything)
+
+		_, err = AcquireLocksTx(ctx, db, tx, LockRequest{
+			UserIDs:              []int64{12},
+			SettingsID:           1,
+			ClientID:             3,
+			Level2EvidenceUserID: 12,
+			Level2Evidence: signinmethods.Level2Evidence{
+				Claimed:      true,
+				Generation:   &gen,
+				Policy:       &earlierPolicy,
+				FreshMethods: []string{signinmethods.IDOTP},
+			},
+			Registry: reg,
+		})
+		require.ErrorIs(t, err, signinmethods.ErrLevel2EvidenceStale)
+	})
+
+	t.Run("locked unusable settings returns ErrUnusablePolicy before locking client", func(t *testing.T) {
+		t.Parallel()
+		ctx := context.Background()
+		tx := new(sql.Tx)
+		db := datamocks.NewDatabase(t)
+
+		user := testEligibleUser(12)
+		user.Level2Generation = 6
+		gen := int64(6)
+		lockedSettings := &record.Settings{
+			ID:                  1,
+			SignInMethodsLevel1: `["pwd"]`,
+			SignInMethodsLevel2: `[]`,
+		}
+
+		db.EXPECT().GetUserByIDForUpdate(ctx, tx, int64(12)).Return(user, nil).Once()
+		db.EXPECT().GetSettingsByIDForShare(ctx, tx, int64(1)).Return(lockedSettings, nil).Once()
+		db.AssertNotCalled(t, "GetClientByIDForPolicyShare", mock.Anything, mock.Anything, mock.Anything)
+
+		_, err := AcquireLocksTx(ctx, db, tx, LockRequest{
+			UserIDs:              []int64{12},
+			SettingsID:           1,
+			ClientID:             3,
+			Level2EvidenceUserID: 12,
+			Level2Evidence:       signinmethods.Level2Evidence{Claimed: true, Generation: &gen},
+		})
+		require.ErrorIs(t, err, signinmethods.ErrUnusablePolicy)
 	})
 }

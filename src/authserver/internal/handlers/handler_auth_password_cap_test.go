@@ -795,6 +795,7 @@ func TestPasswordCap_RecordedInSessionIsNotCapped(t *testing.T) {
 		ac.AuthState = state
 		ac.UserID = 1
 		ac.Scope = "openid profile"
+		ac.AuthMethods = "pwd"
 		ac.Level1AuthCompleted = true
 		ac.AuthStateGeneration = postCompletionGeneration
 		ac.Level1VerifiedAt = passwordAt
@@ -814,6 +815,8 @@ func TestPasswordCap_RecordedInSessionIsNotCapped(t *testing.T) {
 				}},
 			},
 			settings: &record.Settings{
+				SignInMethodsLevel1:             `["pwd"]`,
+				SignInMethodsLevel2:             `["otp"]`,
 				AppName:                         "TestApp",
 				UserSessionIdleTimeoutInSeconds: 3600,
 				UserSessionMaxLifetimeInSeconds: 86400,

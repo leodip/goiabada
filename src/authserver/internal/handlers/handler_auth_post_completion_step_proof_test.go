@@ -54,6 +54,9 @@ func newPostCompletionProofFixture(t *testing.T, state ceremony.AuthState, level
 	ac.UserID = 1
 	ac.Scope = "openid profile"
 	ac.Level1AuthCompleted = level1AuthCompleted
+	if level1AuthCompleted {
+		ac.AuthMethods = "pwd"
+	}
 	ac.AuthStateGeneration = postCompletionGeneration
 
 	store := handlersmocks.NewCeremonyStore(t)
@@ -76,6 +79,8 @@ func newPostCompletionProofFixture(t *testing.T, state ceremony.AuthState, level
 		legalDocuments:     owed,
 		authContext:        ac,
 		settings: &record.Settings{
+			SignInMethodsLevel1:             `["pwd"]`,
+			SignInMethodsLevel2:             `["otp"]`,
 			AppName:                         "TestApp",
 			UserSessionIdleTimeoutInSeconds: 3600,
 			UserSessionMaxLifetimeInSeconds: 86400,

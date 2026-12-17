@@ -99,7 +99,7 @@ func TestHandleAuthOTPGet(t *testing.T) {
 		})
 
 		req, _ := http.NewRequest("GET", "/auth/otp?ceremony="+testCeremonyID, nil)
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 		rr := httptest.NewRecorder()
 
 		expectedError := &oauth.ErrorDetail{}
@@ -131,7 +131,7 @@ func TestHandleAuthOTPGet(t *testing.T) {
 		})
 
 		req, _ := http.NewRequest("GET", "/auth/otp?ceremony="+testCeremonyID, nil)
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 		rr := httptest.NewRecorder()
 
 		authContext := ceremony.NewAuthContext(ceremony.Request{
@@ -164,7 +164,7 @@ func TestHandleAuthOTPGet(t *testing.T) {
 		})
 
 		req, _ := http.NewRequest("GET", "/auth/otp?ceremony="+testCeremonyID, nil)
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 		rr := httptest.NewRecorder()
 
 		// The stale pair is what this case is about as much as the render is: a ceremony that
@@ -175,6 +175,7 @@ func TestHandleAuthOTPGet(t *testing.T) {
 			ClientID:   "test-client",
 		})
 		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.AuthMethods = "pwd"
 		authContext.Level1AuthCompleted = true
 		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		authContext.UserID = 1
@@ -263,7 +264,9 @@ func TestHandleAuthOTPGet(t *testing.T) {
 		rr := httptest.NewRecorder()
 
 		settings := &record.Settings{
-			AppName: "TestApp",
+			SignInMethodsLevel1: `["pwd"]`,
+			SignInMethodsLevel2: `["otp"]`,
+			AppName:             "TestApp",
 		}
 		ctx := reqctx.WithSettings(req.Context(), settings)
 		req = req.WithContext(ctx)
@@ -273,6 +276,7 @@ func TestHandleAuthOTPGet(t *testing.T) {
 			ClientID:   "test-client",
 		})
 		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.AuthMethods = "pwd"
 		authContext.Level1AuthCompleted = true
 		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		authContext.UserID = 1
@@ -382,7 +386,9 @@ func TestHandleAuthOTPGet(t *testing.T) {
 		rr := httptest.NewRecorder()
 
 		settings := &record.Settings{
-			AppName: "TestApp",
+			SignInMethodsLevel1: `["pwd"]`,
+			SignInMethodsLevel2: `["otp"]`,
+			AppName:             "TestApp",
 		}
 		ctx := reqctx.WithSettings(req.Context(), settings)
 		req = req.WithContext(ctx)
@@ -393,6 +399,7 @@ func TestHandleAuthOTPGet(t *testing.T) {
 			ClientID:   "test-client",
 		})
 		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.AuthMethods = "pwd"
 		authContext.Level1AuthCompleted = true
 		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		authContext.UserID = 1
@@ -457,7 +464,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		form.Add(ceremony.IDField, testCeremonyID)
 		req, _ := http.NewRequest("POST", "/auth/otp", strings.NewReader(form.Encode()))
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 		rr := httptest.NewRecorder()
 
 		expectedError := errors.New("auth context error")
@@ -495,7 +502,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		form.Add(ceremony.IDField, testCeremonyID)
 		req, _ := http.NewRequest("POST", "/auth/otp", strings.NewReader(form.Encode()))
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 		rr := httptest.NewRecorder()
 
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(nil, ceremony.ErrNoAuthContext)
@@ -532,7 +539,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		form.Add(ceremony.IDField, testCeremonyID)
 		req, _ := http.NewRequest("POST", "/auth/otp", strings.NewReader(form.Encode()))
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 		rr := httptest.NewRecorder()
 
 		authContext := ceremony.NewAuthContext(ceremony.Request{
@@ -630,7 +637,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 				}
 				req, _ := http.NewRequest("POST", target, strings.NewReader(form.Encode()))
 				req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-				req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+				req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 				rr := httptest.NewRecorder()
 
 				authContext := ceremony.NewAuthContext(ceremony.Request{
@@ -676,7 +683,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		form.Add(ceremony.IDField, testCeremonyID)
 		req, _ := http.NewRequest("POST", "/auth/otp", strings.NewReader(form.Encode()))
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 		rr := httptest.NewRecorder()
 
 		authContext := ceremony.NewAuthContext(ceremony.Request{
@@ -684,6 +691,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 			ClientID:   "test-client",
 		})
 		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.AuthMethods = "pwd"
 		authContext.Level1AuthCompleted = true
 		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		authContext.UserID = 1
@@ -739,7 +747,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		target := "/auth/otp?" + url.Values{"otp": {otpCode}}.Encode()
 		req, _ := http.NewRequest("POST", target, strings.NewReader(form.Encode()))
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 		rr := httptest.NewRecorder()
 
 		authContext := ceremony.NewAuthContext(ceremony.Request{
@@ -747,6 +755,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 			ClientID:   "test-client",
 		})
 		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.AuthMethods = "pwd"
 		authContext.Level1AuthCompleted = true
 		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		authContext.UserID = 1
@@ -808,7 +817,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		form.Add("otp", "123456")
 		req, _ := http.NewRequest("POST", "/auth/otp", strings.NewReader(form.Encode()))
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 		rr := httptest.NewRecorder()
 
 		authContext := ceremony.NewAuthContext(ceremony.Request{
@@ -816,6 +825,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 			ClientID:   "test-client",
 		})
 		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.AuthMethods = "pwd"
 		authContext.Level1AuthCompleted = true
 		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		authContext.UserID = 1
@@ -873,7 +883,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		form.Add("otp", "123456")
 		req, _ := http.NewRequest("POST", "/auth/otp", strings.NewReader(form.Encode()))
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 		rr := httptest.NewRecorder()
 
 		authContext := ceremony.NewAuthContext(ceremony.Request{
@@ -881,6 +891,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 			ClientID:   "test-client",
 		})
 		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.AuthMethods = "pwd"
 		authContext.Level1AuthCompleted = true
 		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		authContext.UserID = 1
@@ -937,7 +948,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		form.Add("otp", "123456")
 		req, _ := http.NewRequest("POST", "/auth/otp", strings.NewReader(form.Encode()))
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 		rr := httptest.NewRecorder()
 
 		authContext := ceremony.NewAuthContext(ceremony.Request{
@@ -945,6 +956,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 			ClientID:   "test-client",
 		})
 		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.AuthMethods = "pwd"
 		authContext.Level1AuthCompleted = true
 		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		authContext.UserID = 1
@@ -1004,7 +1016,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		form.Add("otp", otpCode)
 		req, _ := http.NewRequest("POST", "/auth/otp", strings.NewReader(form.Encode()))
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-		ctx := reqctx.WithSettings(req.Context(), &record.Settings{})
+		ctx := reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 		ctx = reqctx.WithSessionIdentifier(ctx, otpProofSessionID)
 		req = req.WithContext(ctx)
 		rr := httptest.NewRecorder()
@@ -1100,7 +1112,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		form.Add("otp", otpCode)
 		req, _ := http.NewRequest("POST", "/auth/otp", strings.NewReader(form.Encode()))
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 		rr := httptest.NewRecorder()
 
 		authContext := ceremony.NewAuthContext(ceremony.Request{
@@ -1108,6 +1120,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 			ClientID:   "test-client",
 		})
 		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.AuthMethods = "pwd"
 		authContext.Level1AuthCompleted = true
 		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		authContext.UserID = 1
@@ -1158,7 +1171,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		form.Add("otp", otpCode)
 		req, _ := http.NewRequest("POST", "/auth/otp", strings.NewReader(form.Encode()))
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-		ctx := reqctx.WithSettings(req.Context(), &record.Settings{})
+		ctx := reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`})
 		ctx = reqctx.WithSessionIdentifier(ctx, otpProofSessionID)
 		req = req.WithContext(ctx)
 		rr := httptest.NewRecorder()
@@ -1328,7 +1341,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		form.Add("otp", otpCode)
 		req, _ := http.NewRequest("POST", "/auth/otp", strings.NewReader(form.Encode()))
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 		rr := httptest.NewRecorder()
 
 		authContext := ceremony.NewAuthContext(ceremony.Request{
@@ -1336,6 +1349,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 			ClientID:   "test-client",
 		})
 		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.AuthMethods = "pwd"
 		authContext.Level1AuthCompleted = true
 		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		authContext.UserID = 1
@@ -1403,7 +1417,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		form.Add("otp", otpCode)
 		req, _ := http.NewRequest("POST", "/auth/otp", strings.NewReader(form.Encode()))
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 		rr := httptest.NewRecorder()
 
 		authContext := ceremony.NewAuthContext(ceremony.Request{
@@ -1411,6 +1425,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 			ClientID:   "test-client",
 		})
 		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.AuthMethods = "pwd"
 		authContext.Level1AuthCompleted = true
 		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		authContext.UserID = 1
@@ -1479,7 +1494,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		form.Add("otp", otpCode)
 		req, _ := http.NewRequest("POST", "/auth/otp", strings.NewReader(form.Encode()))
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 		rr := httptest.NewRecorder()
 
 		authContext := ceremony.NewAuthContext(ceremony.Request{
@@ -1487,6 +1502,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 			ClientID:   "test-client",
 		})
 		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.AuthMethods = "pwd"
 		authContext.Level1AuthCompleted = true
 		authContext.Level1VerifiedAt = &pwdAt
 		authContext.UserID = 1
@@ -1580,7 +1596,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		form.Add("otp", otpCode)
 		req, _ := http.NewRequest("POST", "/auth/otp", strings.NewReader(form.Encode()))
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 		rr := httptest.NewRecorder()
 
 		// The seed is on the ceremony rather than on the user row, which is what makes this
@@ -1591,6 +1607,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 			ClientID:   "test-client",
 		})
 		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.AuthMethods = "pwd"
 		authContext.Level1AuthCompleted = true
 		authContext.Level1VerifiedAt = &pwdAt
 		authContext.UserID = 1
@@ -1670,7 +1687,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		form.Add("otp", otpCode)
 		req, _ := http.NewRequest("POST", "/auth/otp", strings.NewReader(form.Encode()))
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 		rr := httptest.NewRecorder()
 
 		authContext := ceremony.NewAuthContext(ceremony.Request{
@@ -1678,6 +1695,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 			ClientID:   "test-client",
 		})
 		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.AuthMethods = "pwd"
 		authContext.Level1AuthCompleted = true
 		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		authContext.UserID = 1
@@ -1759,7 +1777,7 @@ func TestHandleAuthOTPPost_ALostEnrolmentEndsTheSignIn(t *testing.T) {
 			form.Add("otp", otpCode)
 			req, _ := http.NewRequest("POST", "/auth/otp", strings.NewReader(form.Encode()))
 			req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 			req = req.WithContext(i18n.WithLocale(req.Context(), true, tc.locale))
 			rr := httptest.NewRecorder()
 
@@ -1768,6 +1786,7 @@ func TestHandleAuthOTPPost_ALostEnrolmentEndsTheSignIn(t *testing.T) {
 				ClientID:   "test-client",
 			})
 			authContext.AuthState = ceremony.AuthStateLevel2OTP
+			authContext.AuthMethods = "pwd"
 			authContext.Level1AuthCompleted = true
 			authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 			authContext.UserID = 1
@@ -1837,7 +1856,7 @@ func TestHandleAuthOTPPost_AnEnrolmentFormAfterAnEnrolmentElsewhereEndsTheSignIn
 	form.Add("otp", otpCode)
 	req, _ := http.NewRequest("POST", "/auth/otp", strings.NewReader(form.Encode()))
 	req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-	req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+	req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 	rr := httptest.NewRecorder()
 
 	authContext := ceremony.NewAuthContext(ceremony.Request{
@@ -1845,6 +1864,7 @@ func TestHandleAuthOTPPost_AnEnrolmentFormAfterAnEnrolmentElsewhereEndsTheSignIn
 		ClientID:   "test-client",
 	})
 	authContext.AuthState = ceremony.AuthStateLevel2OTP
+	authContext.AuthMethods = "pwd"
 	authContext.Level1AuthCompleted = true
 	authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 	authContext.UserID = 1
@@ -1899,6 +1919,7 @@ func TestHandleAuthOTPPost_SpendsTheLimiterBudgetOnFailuresOnly(t *testing.T) {
 			ClientID:   "test-client",
 		})
 		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.AuthMethods = "pwd"
 		authContext.Level1AuthCompleted = true
 		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		authContext.UserID = 1
@@ -1961,7 +1982,7 @@ func TestHandleAuthOTPPost_SpendsTheLimiterBudgetOnFailuresOnly(t *testing.T) {
 		form.Add("otp", code)
 		req, _ := http.NewRequest("POST", "/auth/otp", strings.NewReader(form.Encode()))
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 		req.RemoteAddr = "203.0.113.7:5000"
 		rr := httptest.NewRecorder()
 		handler.ServeHTTP(rr, req)
@@ -2108,6 +2129,7 @@ func TestHandleAuthOTPPost_ANextStepCodeDiffersBetweenSignInAndSetup(t *testing.
 				ClientID:   "test-client",
 			})
 			authContext.AuthState = ceremony.AuthStateLevel2OTP
+			authContext.AuthMethods = "pwd"
 			authContext.Level1AuthCompleted = true
 			authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 			authContext.UserID = 1
@@ -2137,7 +2159,7 @@ func TestHandleAuthOTPPost_ANextStepCodeDiffersBetweenSignInAndSetup(t *testing.
 			form.Add("otp", otptest.NextStepCode(t, otpSecret))
 			req, _ := http.NewRequest("POST", "/auth/otp", strings.NewReader(form.Encode()))
 			req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 			rr := httptest.NewRecorder()
 
 			pageRenderer.On("RenderTemplate", rr, req, "/layouts/auth_layout.html", arm.template,
@@ -2190,7 +2212,7 @@ func TestHandleAuthOTPPost_EnrolmentAuditsRevokedPasswordGrantsOnlyWhenTokensRev
 		form.Add("otp", otptest.Code(t, otpSecret, time.Now()))
 		req, _ := http.NewRequest("POST", "/auth/otp", strings.NewReader(form.Encode()))
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 		rr := httptest.NewRecorder()
 
 		authContext := ceremony.NewAuthContext(ceremony.Request{
@@ -2198,6 +2220,7 @@ func TestHandleAuthOTPPost_EnrolmentAuditsRevokedPasswordGrantsOnlyWhenTokensRev
 			ClientID:   "test-client",
 		})
 		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.AuthMethods = "pwd"
 		authContext.Level1AuthCompleted = true
 		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		authContext.UserID = 1
@@ -2268,7 +2291,7 @@ func TestHandleAuthOTPPost_EnrolmentAuditsRevokedPasswordGrantsOnlyWhenTokensRev
 		form.Add("otp", otptest.Code(t, otpSecret, time.Now()))
 		req, _ := http.NewRequest("POST", "/auth/otp", strings.NewReader(form.Encode()))
 		req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 		rr := httptest.NewRecorder()
 
 		authContext := ceremony.NewAuthContext(ceremony.Request{
@@ -2276,6 +2299,7 @@ func TestHandleAuthOTPPost_EnrolmentAuditsRevokedPasswordGrantsOnlyWhenTokensRev
 			ClientID:   "test-client",
 		})
 		authContext.AuthState = ceremony.AuthStateLevel2OTP
+		authContext.AuthMethods = "pwd"
 		authContext.Level1AuthCompleted = true
 		authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 		authContext.UserID = 1

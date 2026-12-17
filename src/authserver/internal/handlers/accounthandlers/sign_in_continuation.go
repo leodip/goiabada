@@ -9,6 +9,8 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/authflow"
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 )
 
 // signInBrowser is the per-request adapter authflow.PasswordProof writes the browser session
@@ -64,6 +66,15 @@ func carryOnSignIn(w http.ResponseWriter, r *http.Request, ceremonies signInCere
 	}
 	if !authContext.InState(ceremony.AuthStateLevel1Password) {
 		return false
+	}
+	if settings, ok := reqctx.SettingsFrom(r.Context()); ok {
+		registry := signinmethods.Default()
+		policy := registry.ResolvePolicy(r.Context(), settings)
+		if !policy.IsUsable() ||
+			!registry.AcceptsAtLevelWithPolicy(policy.Usable, signinmethods.Level1, signinmethods.IDPassword) ||
+			!registry.MethodAccountNeedsMet(signinmethods.IDPassword, user) {
+			return false
+		}
 	}
 
 	result := proof.Record(r.Context(), &signInBrowser{w: w, r: r, ceremonies: ceremonies}, authContext, user)
