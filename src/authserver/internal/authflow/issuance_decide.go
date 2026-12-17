@@ -61,6 +61,11 @@ const (
 	// issuanceRefuseAdministrativeScope answers invalid_scope: the scope to be issued names an
 	// administrative scope the client may no longer request.
 	issuanceRefuseAdministrativeScope
+	// issuanceRefuseUnusablePolicy refuses issuance when the active deployment sign-in method policy
+	// has an empty usable primary list at level 1 or level 2: prompt=none redirects with
+	// server_error (without showing a page), and interactive ceremonies return ErrUnusablePolicy
+	// for a generic 500 error page (#1110 decision 2).
+	issuanceRefuseUnusablePolicy
 	// issuanceRefuseHintMismatch answers login_required: the user is not the id_token_hint's.
 	issuanceRefuseHintMismatch
 	// issuanceRefuseUnusableSession is refuseUnusableSession, for sessionShape.
@@ -122,8 +127,18 @@ type issuanceFacts struct {
 	// space-separated amr list, as its context holds them.
 	acrLevel    record.ACRLevel
 	authMethods string
-	// registry decides whether acrLevel claims an unnamed level-2 factor; nil uses signinmethods.Default().
+	// registry decides whether acrLevel claims an unnamed level-2 factor and evaluates the active
+	// policy; nil uses signinmethods.Default().
 	registry *signinmethods.Registry
+	// policySet, policyUsable, and policy hold the request's active deployment policy resolved from
+	// settings; when policySet is false (direct unit-test fixtures), decideIssuance defaults to
+	// registry.DefaultPolicy().
+	policySet           bool
+	policyUsable        bool
+	policy              signinmethods.LevelPolicy
+	level1AuthCompleted bool
+	freshLevel1Method   string
+	freshLevel2Method   string
 
 	registrationLoaded     bool
 	registeredRedirectURIs []string
@@ -236,6 +251,9 @@ func decideIssuance(f issuanceFacts) (issuanceAnswer, issuanceFact) {
 	if len(f.refusedAdministrativeScopes) > 0 {
 		return decided(issuanceRefuseAdministrativeScope)
 	}
+	if f.policySet && !f.policyUsable {
+		return decided(issuanceRefuseUnusablePolicy)
+	}
 
 	if f.hintSubject != "" {
 		if !f.userLoaded {
@@ -282,8 +300,15 @@ func decideIssuance(f issuanceFacts) (issuanceAnswer, issuanceFact) {
 	if registry == nil {
 		registry = signinmethods.Default()
 	}
-	if !f.level2Evidence.StandsForWithRegistry(registry, f.user) {
+	activePolicy := registry.DefaultPolicy()
+	if f.policySet {
+		activePolicy = f.policy
+	}
+	if !f.level2Evidence.StandsForWithPolicy(registry, activePolicy, f.user) {
 		return issuanceAnswer{outcome: issuanceRefuseUnusableSession, sessionShape: sessionLevel2EvidenceStale}, issuanceFactNone
+	}
+	if !checkFreshProofAllowedFields(registry, activePolicy, f.level1AuthCompleted, f.freshLevel1Method, f.freshLevel2Method, f.authMethods, f.user) {
+		return issuanceAnswer{outcome: issuanceRefuseUnusableSession, sessionShape: sessionFreshProofDisallowed}, issuanceFactNone
 	}
 	if registry.LevelClaimsUnnamedFactor(f.acrLevel, f.authMethods) {
 		return issuanceAnswer{outcome: issuanceRefuseUnusableSession, sessionShape: sessionLevelUnearned}, issuanceFactNone
@@ -349,6 +374,9 @@ const (
 	// sessionInvalid is a session that failed ownership, timeout, or generation checks during the
 	// locked code-issuance recheck (#1172 decision 8).
 	sessionInvalid
+	// sessionFreshProofDisallowed is a ceremony carrying a fresh level-1 or level-2 proof whose
+	// method is no longer accepted under the active deployment policy (#1110 decision 1).
+	sessionFreshProofDisallowed
 )
 
 func isMarkedOptionalGrant(acrLevel record.ACRLevel, authMethods string) bool {

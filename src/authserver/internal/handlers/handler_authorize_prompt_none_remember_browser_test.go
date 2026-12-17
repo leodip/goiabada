@@ -73,6 +73,8 @@ func TestHandlePromptNone_RememberBrowser(t *testing.T) {
 			req.AddCookie(&http.Cookie{Name: rememberedBrowserCookieName, Value: v})
 		}
 		ctx := reqctx.WithSettings(req.Context(), &record.Settings{
+			SignInMethodsLevel1:             `["pwd"]`,
+			SignInMethodsLevel2:             `["otp"]`,
 			ID:                              1,
 			Issuer:                          "https://test-issuer.com",
 			RememberBrowserEnabled:          true,

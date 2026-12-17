@@ -424,6 +424,9 @@ var templateFuncMap = template.FuncMap{
 	"isAdminBrandingPage": func(urlPath string) bool {
 		return inSection(urlPath, "/admin/settings/branding")
 	},
+	"isAdminSettingsSignInMethodsPage": func(urlPath string) bool {
+		return inSection(urlPath, "/admin/settings/sign-in-methods")
+	},
 	"isAdminSettingsRememberBrowserPage": func(urlPath string) bool {
 		return inSection(urlPath, "/admin/settings/remember-browser")
 	},

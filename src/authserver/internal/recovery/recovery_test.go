@@ -293,3 +293,136 @@ func TestRun_CombinedRemovalPurgesBrowsersBeforeSessionChangesAndEmitsOneSummary
 			"an aborted attempt's pre-purged count must not leak when the committing rerun skips pre-purge")
 	})
 }
+
+// TestRun_ResetSignInMethods_DeadlockRetryAndEdgeCases pins retry reset, missing settings refusal,
+// rollback silence and single locked settings update when combined with DisableTurnstile (#1110 decision 7).
+func TestRun_ResetSignInMethods_DeadlockRetryAndEdgeCases(t *testing.T) {
+	t.Run("deadlock rerun emits nothing when another writer already restored defaults", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		stub := datamocks.ExpectRunInTransactionRerun(database, recoveryTx)
+		database.On("AcquireSettingsRow", mock.Anything, recoveryTx, int64(1)).Return(nil).Twice()
+		database.On("GetSettingsByID", mock.Anything, recoveryTx, int64(1)).
+			Return(&record.Settings{ID: 1, SignInMethodsLevel1: "bad-json", SignInMethodsLevel2: `["otp"]`}, nil).Once()
+		database.On("UpdateSettings", mock.Anything, recoveryTx, mock.Anything).Return(nil).Once()
+		database.On("GetSettingsByID", mock.Anything, recoveryTx, int64(1)).
+			Return(&record.Settings{ID: 1, SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}, nil).Once()
+		recorder := &auditRecorder{}
+
+		outcome, err := Run(context.Background(), database, recorder, Request{ResetSignInMethods: true})
+
+		require.NoError(t, err)
+		require.NoError(t, stub.BodyErr)
+		assert.False(t, outcome.SignInMethodsReset)
+		assert.Empty(t, recorder.events, "abandoned attempt's repair must not emit an audit event")
+		database.AssertExpectations(t)
+	})
+
+	t.Run("deadlock rerun audits only the committing attempt's locked old values", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		stub := datamocks.ExpectRunInTransactionRerun(database, recoveryTx)
+		database.On("AcquireSettingsRow", mock.Anything, recoveryTx, int64(1)).Return(nil).Twice()
+		// Attempt 1 sees malformed level 1 only; attempt 2 sees level 1 with valid pwd + bogus item.
+		database.On("GetSettingsByID", mock.Anything, recoveryTx, int64(1)).
+			Return(&record.Settings{ID: 1, SignInMethodsLevel1: "broken", SignInMethodsLevel2: `["otp"]`}, nil).Once()
+		database.On("GetSettingsByID", mock.Anything, recoveryTx, int64(1)).
+			Return(&record.Settings{ID: 1, SignInMethodsLevel1: `["pwd","bogus"]`, SignInMethodsLevel2: `["otp"]`}, nil).Once()
+		database.On("UpdateSettings", mock.Anything, recoveryTx, mock.Anything).Return(nil).Twice()
+		recorder := &auditRecorder{}
+
+		outcome, err := Run(context.Background(), database, recorder, Request{ResetSignInMethods: true})
+
+		require.NoError(t, err)
+		require.NoError(t, stub.BodyErr)
+		assert.True(t, outcome.SignInMethodsReset)
+		require.Equal(t, []string{audit.EventUpdatedSignInMethodsSettings}, recorder.events)
+		assert.Equal(t, map[string]interface{}{
+			"actor_source": audit.SignInMethodsActorSourceRecoveryCommand,
+			"command":      Actor,
+			"old": map[string]interface{}{
+				"level1":         []string{"pwd"},
+				"level2":         []string{"otp"},
+				"invalid_levels": []int{1},
+			},
+			"new": map[string]interface{}{
+				"level1": []string{"pwd"},
+				"level2": []string{"otp"},
+			},
+		}, recorder.details[0])
+		database.AssertExpectations(t)
+	})
+
+	t.Run("missing settings row is refused with no audit event", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		stub := datamocks.ExpectRunInTransaction(database, recoveryTx)
+		database.On("AcquireSettingsRow", mock.Anything, recoveryTx, int64(1)).Return(nil).Once()
+		database.On("GetSettingsByID", mock.Anything, recoveryTx, int64(1)).Return((*record.Settings)(nil), nil).Once()
+		recorder := &auditRecorder{}
+
+		outcome, err := Run(context.Background(), database, recorder, Request{ResetSignInMethods: true})
+
+		var refusal *RefusedError
+		require.ErrorAs(t, err, &refusal)
+		assert.Contains(t, refusal.Reason, "no settings row")
+		require.Error(t, stub.BodyErr)
+		assert.Equal(t, Outcome{}, outcome)
+		assert.Empty(t, recorder.events)
+	})
+
+	t.Run("UpdateSettings failure rolls back with no audit event", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		stub := datamocks.ExpectRunInTransaction(database, recoveryTx)
+		saveErr := errors.New("write failed")
+		database.On("AcquireSettingsRow", mock.Anything, recoveryTx, int64(1)).Return(nil).Once()
+		database.On("GetSettingsByID", mock.Anything, recoveryTx, int64(1)).
+			Return(&record.Settings{ID: 1, SignInMethodsLevel1: `[]`, SignInMethodsLevel2: `["otp"]`}, nil).Once()
+		database.On("UpdateSettings", mock.Anything, recoveryTx, mock.Anything).Return(saveErr).Once()
+		recorder := &auditRecorder{}
+
+		outcome, err := Run(context.Background(), database, recorder, Request{ResetSignInMethods: true})
+
+		require.ErrorIs(t, err, saveErr)
+		require.ErrorIs(t, stub.BodyErr, saveErr)
+		assert.Equal(t, Outcome{}, outcome)
+		assert.Empty(t, recorder.events)
+	})
+
+	t.Run("combined DisableTurnstile and ResetSignInMethods updates settings once under one row lock", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		stub := datamocks.ExpectRunInTransaction(database, recoveryTx)
+		database.On("AcquireSettingsRow", mock.Anything, recoveryTx, int64(1)).Return(nil).Once()
+		database.On("GetSettingsByID", mock.Anything, recoveryTx, int64(1)).
+			Return(&record.Settings{
+				ID:                          1,
+				AppName:                     "Acme",
+				TurnstileEnabled:            true,
+				TurnstileSiteKey:            "site-key",
+				TurnstileSecretKeyEncrypted: []byte("secret"),
+				SignInMethodsLevel1:         `[]`,
+				SignInMethodsLevel2:         `["otp"]`,
+			}, nil).Once()
+		var saved *record.Settings
+		database.On("UpdateSettings", mock.Anything, recoveryTx, mock.Anything).
+			Run(func(args mock.Arguments) {
+				s := *args.Get(2).(*record.Settings)
+				saved = &s
+			}).Return(nil).Once()
+		recorder := &auditRecorder{}
+
+		outcome, err := Run(context.Background(), database, recorder, Request{
+			DisableTurnstile:   true,
+			ResetSignInMethods: true,
+		})
+
+		require.NoError(t, err)
+		require.NoError(t, stub.BodyErr)
+		assert.True(t, outcome.TurnstileDisabled)
+		assert.True(t, outcome.SignInMethodsReset)
+		require.NotNil(t, saved)
+		assert.Equal(t, "Acme", saved.AppName)
+		assert.False(t, saved.TurnstileEnabled)
+		assert.Equal(t, `["pwd"]`, saved.SignInMethodsLevel1)
+		assert.Equal(t, `["otp"]`, saved.SignInMethodsLevel2)
+		assert.Equal(t, []string{audit.EventUpdatedTurnstileSettings, audit.EventUpdatedSignInMethodsSettings}, recorder.events)
+		database.AssertExpectations(t)
+	})
+}

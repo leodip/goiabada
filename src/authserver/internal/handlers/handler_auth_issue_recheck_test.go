@@ -107,6 +107,8 @@ func newRecheckFixtureFor(t *testing.T, responseType string, prompt string, sess
 		database:       datamocks.NewDatabase(t),
 		auditLogger:    handlersmocks.NewAuditLogger(t),
 		settings: &record.Settings{
+			SignInMethodsLevel1:             `["pwd"]`,
+			SignInMethodsLevel2:             `["otp"]`,
 			UserSessionIdleTimeoutInSeconds: testIdleTimeoutInSeconds,
 			UserSessionMaxLifetimeInSeconds: testMaxLifetimeInSeconds,
 		},

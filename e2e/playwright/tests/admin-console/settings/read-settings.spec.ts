@@ -18,16 +18,17 @@ test("a person with authserver:read-settings reads every Settings page without w
     const sidebar = readerPage.locator("#app-sidebar");
 
     // Sidebar opens Settings pages that read-settings allows, and hides Audit log viewer and Users/Clients.
-    for (const label of ["General", "Remembered browsers", "Branding", "Sessions", "Tokens", "Signing keys", "Email", "Turnstile", "Audit logging"]) {
+    for (const label of ["General", "Sign-in methods", "Remembered browsers", "Branding", "Sessions", "Tokens", "Signing keys", "Email", "Turnstile", "Audit logging"]) {
       await expect(sidebar.getByRole("link", { name: label, exact: true })).toBeVisible();
     }
     await expect(sidebar.getByRole("link", { name: "Audit log", exact: true })).toHaveCount(0);
     await expect(sidebar.getByRole("link", { name: "Clients", exact: true })).toHaveCount(0);
     await expect(sidebar.getByRole("link", { name: "Users", exact: true })).toHaveCount(0);
 
-    // General, Remembered browsers, Sessions, Tokens, Turnstile, Audit logging render read-only detail lists with no Save button.
+    // General, Sign-in methods, Remembered browsers, Sessions, Tokens, Turnstile, Audit logging render read-only detail lists with no Save button.
     for (const path of [
       "/admin/settings/general",
+      "/admin/settings/sign-in-methods",
       "/admin/settings/remember-browser",
       "/admin/settings/sessions",
       "/admin/settings/tokens",

@@ -177,6 +177,20 @@ func TestSettingsCeiling_ManageSettingsStillChangesTheOtherSettings(t *testing.T
 	assert.Equal(t, rbEnabled, settingsRow(t).RememberBrowserEnabled)
 	assert.Equal(t, rbLifetime, settingsRow(t).RememberBrowserLifetimeDays)
 	assert.Empty(t, refusalRows(t, manageToken, rbRequestID))
+
+	smResp, smRequestID := sendAdmin(t, granularToken, http.MethodPut, "/api/v1/admin/settings/sign-in-methods", api.UpdateSettingsSignInMethodsRequest{
+		Level1: []string{"pwd"},
+		Level2: []string{"otp"},
+	})
+	smBody, _ := io.ReadAll(smResp.Body)
+	_ = smResp.Body.Close()
+
+	assert.Equal(t, http.StatusOK, smResp.StatusCode, string(smBody))
+	var smGot api.SettingsSignInMethodsResponse
+	require.NoError(t, json.Unmarshal(smBody, &smGot))
+	assert.Equal(t, []string{"pwd"}, smGot.Level1)
+	assert.Equal(t, []string{"otp"}, smGot.Level2)
+	assert.Empty(t, refusalRows(t, manageToken, smRequestID))
 }
 
 func TestSettingsCeiling_AManageTokenChangesTheReservedSettings(t *testing.T) {

@@ -1,13 +1,17 @@
 package authflow
 
 import (
+	"context"
+
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
+	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 )
 
 // Level1Selection is GET /auth/level1, the choice of level 1 method for a ceremony in
-// requires_level_1. Holdings are not checked here because the account is unknown at selection;
-// the selected method's submission step checks holdings (#1109).
+// requires_level_1 under the active deployment policy. Holdings and account needs are not checked
+// here because the account is unknown at selection; the selected method's submission step checks
+// them (#1109, #1110 decisions 1 to 3).
 type Level1Selection struct {
 	registry *signinmethods.Registry
 }
@@ -30,14 +34,20 @@ type Level1SelectionResult struct {
 	SaveErr error
 }
 
-// Run selects the level 1 method from the registry, moves the ceremony to its step state and saves
-// it. A selection error saves nothing.
-func (o *Level1Selection) Run(browser stepSaver, authContext *ceremony.AuthContext) (Level1SelectionResult, error) {
+// Run resolves the active deployment policy from settings, selects the first usable level 1 method
+// in configured order, moves the ceremony to its step state and saves it. An unusable policy or
+// selection error saves nothing (#1110 decisions 1 and 2).
+func (o *Level1Selection) Run(ctx context.Context, browser stepSaver, settings *record.Settings,
+	authContext *ceremony.AuthContext) (Level1SelectionResult, error) {
 	registry := o.registry
 	if registry == nil {
 		registry = signinmethods.Default()
 	}
-	selected, err := registry.SelectLevel1()
+	policy, err := registry.ResolveUsablePolicy(ctx, settings)
+	if err != nil {
+		return Level1SelectionResult{}, err
+	}
+	selected, err := registry.SelectLevel1WithPolicy(policy.Usable)
 	if err != nil {
 		return Level1SelectionResult{}, err
 	}

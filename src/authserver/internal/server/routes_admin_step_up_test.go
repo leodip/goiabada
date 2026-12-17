@@ -47,18 +47,18 @@ var expectedAdminStepUpSensitiveReads = []string{
 	"GET /api/v1/admin/users/{id}/export",
 }
 
-// expectedProtectedAdminRoutesBase is the independent inventory of the 98 protected Admin API
-// operations outside #1168's policy route (96 writes with side effects, including #1170's two
-// user remembered-browser forget writes, + 2 sensitive reads). With #1168's policy routes
-// registered (detected independently via rememberBrowserPolicyGetRoute and
-// expectedAdminRouteScopes), PUT /api/v1/admin/settings/remember-browser makes 99 (#1171
-// decision 4, #1170 decision 11).
+// expectedProtectedAdminRoutesBase is the independent inventory of the 99 protected Admin API
+// operations outside #1168's policy route (97 writes with side effects, including #1170's two
+// user remembered-browser forget writes and #1110's sign-in-methods PUT, + 2 sensitive reads).
+// With #1168's policy routes registered (detected independently via rememberBrowserPolicyGetRoute
+// and expectedAdminRouteScopes), PUT /api/v1/admin/settings/remember-browser makes 100 (#1171
+// decision 4, #1170 decision 11, #1110 decision 4).
 var expectedProtectedAdminRoutesBase = []string{
 	// Sensitive GETs (2)
 	"GET /api/v1/admin/clients/{id}/secret",
 	"GET /api/v1/admin/users/{id}/export",
 
-	// PUTs (45 on base; 46 with #1168's PUT /api/v1/admin/settings/remember-browser)
+	// PUTs (46 on base; 47 with #1168's PUT /api/v1/admin/settings/remember-browser)
 	"PUT /api/v1/admin/users/{id}/enabled",
 	"PUT /api/v1/admin/users/{id}/profile",
 	"PUT /api/v1/admin/users/{id}/address",
@@ -96,6 +96,7 @@ var expectedProtectedAdminRoutesBase = []string{
 	"PUT /api/v1/admin/clients/{id}/introspection-resources",
 	"PUT /api/v1/admin/clients/{id}/administrative-scopes",
 	"PUT /api/v1/admin/settings/general",
+	"PUT /api/v1/admin/settings/sign-in-methods",
 	"PUT /api/v1/admin/settings/new-user-defaults",
 	"PUT /api/v1/admin/settings/email",
 	"PUT /api/v1/admin/email-templates/{email}/{language}",
@@ -212,9 +213,9 @@ func expectedProtectedAdminRoutes(t *testing.T, walkedKeys map[string]bool) []st
 	expected := append([]string(nil), expectedProtectedAdminRoutesBase...)
 	if routerHasGet {
 		expected = append(expected, rememberBrowserPolicyPutRoute)
-		require.Len(t, expected, 99, "combined build with #1168 and #1170 must protect all 99 admin operations")
+		require.Len(t, expected, 100, "combined build with #1168, #1170 and #1110 must protect all 100 admin operations")
 	} else {
-		require.Len(t, expected, 98, "pre-#1168 base with #1170 must protect all 98 admin operations")
+		require.Len(t, expected, 99, "pre-#1168 base with #1170 and #1110 must protect all 99 admin operations")
 	}
 	return expected
 }
@@ -264,6 +265,7 @@ var selectiveAdminOperations = map[string]bool{
 	"PUT /api/v1/admin/settings/new-user-defaults":               true,
 	"PUT /api/v1/admin/settings/remember-browser":                true,
 	"PUT /api/v1/admin/settings/sessions":                        true,
+	"PUT /api/v1/admin/settings/sign-in-methods":                 true,
 	"PUT /api/v1/admin/settings/tokens":                          true,
 	"PUT /api/v1/admin/settings/turnstile":                       true,
 	"PUT /api/v1/admin/users/{id}/enabled":                       true,

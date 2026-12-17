@@ -80,6 +80,8 @@ func newEligibleRememberBrowserClient(allow bool) *record.Client {
 
 func newEligibleRememberBrowserSettings(enabled bool, days int) *record.Settings {
 	return &record.Settings{
+		SignInMethodsLevel1:         `["pwd"]`,
+		SignInMethodsLevel2:         `["otp"]`,
 		ID:                          1,
 		AppName:                     "Acme",
 		RememberBrowserEnabled:      enabled,

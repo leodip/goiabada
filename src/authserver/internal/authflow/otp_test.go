@@ -14,6 +14,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -63,6 +64,8 @@ func TestOTPSubmission_ChecksProofBeforeReadingSubmission(t *testing.T) {
 	settings := &record.Settings{
 		UserSessionIdleTimeoutInSeconds: 3600,
 		UserSessionMaxLifetimeInSeconds: 86400,
+		SignInMethodsLevel1:             `["pwd"]`,
+		SignInMethodsLevel2:             `["otp"]`,
 	}
 
 	cases := []struct {
@@ -215,6 +218,8 @@ func TestOTPSubmission_ReadsSubmissionOnceWhenProofStands(t *testing.T) {
 	settings := &record.Settings{
 		UserSessionIdleTimeoutInSeconds: 3600,
 		UserSessionMaxLifetimeInSeconds: 86400,
+		SignInMethodsLevel1:             `["pwd"]`,
+		SignInMethodsLevel2:             `["otp"]`,
 	}
 
 	for _, tc := range []struct {
@@ -246,6 +251,7 @@ func TestOTPSubmission_ReadsSubmissionOnceWhenProofStands(t *testing.T) {
 			})
 			ac.AuthState = ceremony.AuthStateLevel2OTP
 			ac.UserID = 7
+			ac.AuthMethods = "pwd"
 			ac.Level1AuthCompleted = true
 			ac.Level1VerifiedAt = &recentPwd
 			ac.AuthStateGeneration = 3
@@ -284,6 +290,8 @@ func TestOTPSubmission_NextStepCodeAgainstStoredAuthenticatorMatchesWrongCode(t 
 	settings := &record.Settings{
 		UserSessionIdleTimeoutInSeconds: 3600,
 		UserSessionMaxLifetimeInSeconds: 86400,
+		SignInMethodsLevel1:             `["pwd"]`,
+		SignInMethodsLevel2:             `["otp"]`,
 	}
 	cipher, err := encryption.NewDataCipher([]byte("0123456789abcdef0123456789abcdef"))
 	require.NoError(t, err)
@@ -346,6 +354,7 @@ func TestOTPSubmission_NextStepCodeAgainstStoredAuthenticatorMatchesWrongCode(t 
 			})
 			ac.AuthState = ceremony.AuthStateLevel2OTP
 			ac.UserID = 7
+			ac.AuthMethods = "pwd"
 			ac.Level1AuthCompleted = true
 			ac.Level1VerifiedAt = &recentPwd
 			ac.AuthStateGeneration = 3
@@ -406,6 +415,7 @@ func TestOTPSubmission_NextStepCodeAgainstStoredAuthenticatorMatchesWrongCode(t 
 		})
 		ac.AuthState = ceremony.AuthStateLevel2OTP
 		ac.UserID = 7
+		ac.AuthMethods = "pwd"
 		ac.Level1AuthCompleted = true
 		ac.Level1VerifiedAt = &recentPwd
 		ac.AuthStateGeneration = 3
@@ -460,6 +470,7 @@ func TestOTPSubmission_NextStepCodeAgainstStoredAuthenticatorMatchesWrongCode(t 
 		})
 		ac.AuthState = ceremony.AuthStateLevel2OTP
 		ac.UserID = 7
+		ac.AuthMethods = "pwd"
 		ac.Level1AuthCompleted = true
 		ac.Level1VerifiedAt = &recentPwd
 		ac.AuthStateGeneration = 3
@@ -490,4 +501,114 @@ func TestOTPSubmission_NextStepCodeAgainstStoredAuthenticatorMatchesWrongCode(t 
 		db.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
 		db.AssertExpectations(t)
 	})
+}
+
+func TestOTP_ActivePolicyDisallowedRestartsWithoutReadingOrEnrolling(t *testing.T) {
+	reg, err := signinmethods.NewRegistry(
+		signinmethods.Method{
+			Protocol: signinmethods.Protocol{ID: signinmethods.IDPassword, FactorKinds: signinmethods.FactorKnowledge, AMRValues: []string{"pwd"}},
+			Flow:     signinmethods.Flow{AllowedLevels: signinmethods.Level1, Step: signinmethods.Step{State: "level1_password", Path: "/auth/pwd"}},
+		},
+		signinmethods.Method{
+			Protocol: signinmethods.Protocol{ID: signinmethods.IDOTP, FactorKinds: signinmethods.FactorPossession, AMRValues: []string{"otp"}},
+			Flow: signinmethods.Flow{
+				AllowedLevels:      signinmethods.Level2,
+				RequiresEnrollment: true,
+				Held:               func(u *record.User) bool { return u != nil && u.OTPEnabled },
+				Step:               signinmethods.Step{State: "level2_otp", Path: "/auth/otp"},
+				SetupStep:          signinmethods.Step{State: "level2_otp", Path: "/auth/otp"},
+			},
+		},
+		signinmethods.Method{
+			Protocol: signinmethods.Protocol{ID: signinmethods.IDRecoveryCode, FactorKinds: signinmethods.FactorPossession, AMRValues: []string{"recovery_code"}},
+			Flow:     signinmethods.Flow{FallbackOf: signinmethods.IDOTP},
+		},
+		signinmethods.Method{
+			Protocol: signinmethods.Protocol{ID: "security_key", FactorKinds: signinmethods.FactorPossession, AMRValues: []string{"hwk"}},
+			Flow: signinmethods.Flow{
+				AllowedLevels: signinmethods.Level2,
+				Held:          func(u *record.User) bool { return u != nil && u.PhoneNumberVerified },
+				Step:          signinmethods.Step{State: "level2_key", Path: "/auth/key"},
+				SetupStep:     signinmethods.Step{State: "level2_key", Path: "/auth/key"},
+			},
+		},
+	)
+	require.NoError(t, err)
+
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	recentPwd := now.Add(-5 * time.Minute)
+	keyOnlySettings := &record.Settings{
+		SignInMethodsLevel1: `["pwd"]`,
+		SignInMethodsLevel2: `["security_key"]`,
+	}
+
+	t.Run("OTPPrompt restarts when otp is excluded from active level 2 policy", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		db.On("GetUserByID", mock.Anything, mock.Anything, int64(7)).
+			Return(&record.User{ID: 7, Enabled: true, OTPEnabled: false, AuthStateGeneration: 3}, nil).Once()
+
+		ac := ceremony.NewAuthContext(ceremony.Request{CeremonyID: "cer-otp-p", ClientID: "app"})
+		ac.AuthState = ceremony.AuthStateLevel2OTP
+		ac.UserID = 7
+		ac.AuthMethods = "pwd"
+		ac.FreshLevel1Method = signinmethods.IDPassword
+		ac.Level1AuthCompleted = true
+		ac.Level1VerifiedAt = &recentPwd
+		ac.AuthStateGeneration = 3
+
+		browser := &fakeOTPSubmissionBrowser{}
+		op := NewOTPPrompt(db, fakeSessionValidity{valid: true}, &fakeAuditLogger{}, nil,
+			rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))).
+			WithRegistry(reg).WithNow(func() time.Time { return now })
+
+		res, err := op.Run(context.Background(), browser, keyOnlySettings, ac, "", false)
+		require.NoError(t, err)
+		assert.Equal(t, "/auth/level1", res.NextStep)
+		assert.Equal(t, ceremony.AuthStateRequiresLevel1, ac.AuthState)
+		assert.Empty(t, ac.OTPKeyURL, "must not generate an enrollment key when otp is disallowed")
+		db.AssertNotCalled(t, "GetClientByClientIdentifier", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	for _, kind := range []struct {
+		name string
+		form OTPFormKind
+		key  string
+	}{
+		{"code submission", OTPFormCode, ""},
+		{"setup submission", OTPFormCode, "otpauth://totp/Goiabada:user@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Goiabada"},
+		{"recovery-code submission", OTPFormRecoveryCode, ""},
+	} {
+		t.Run("OTPSubmission "+kind.name+" restarts before reading submission when otp is disallowed", func(t *testing.T) {
+			db := datamocks.NewDatabase(t)
+			db.On("GetUserByID", mock.Anything, mock.Anything, int64(7)).
+				Return(&record.User{ID: 7, Enabled: true, OTPEnabled: kind.key == "", AuthStateGeneration: 3}, nil).Once()
+
+			ac := ceremony.NewAuthContext(ceremony.Request{CeremonyID: "cer-otp-s", ClientID: "app"})
+			ac.AuthState = ceremony.AuthStateLevel2OTP
+			ac.UserID = 7
+			ac.AuthMethods = "pwd"
+			ac.FreshLevel1Method = signinmethods.IDPassword
+			ac.Level1AuthCompleted = true
+			ac.Level1VerifiedAt = &recentPwd
+			ac.AuthStateGeneration = 3
+			ac.OTPKeyURL = kind.key
+
+			readCalls := 0
+			browser := &fakeOTPSubmissionBrowser{}
+			op := NewOTPSubmission(db, fakeSessionValidity{valid: true}, &fakeAuditLogger{}, nil,
+				rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))).
+				WithRegistry(reg).WithNow(func() time.Time { return now })
+
+			res, err := op.Run(context.Background(), browser, keyOnlySettings, ac, "", func() OTPFormSubmission {
+				readCalls++
+				return OTPFormSubmission{Kind: kind.form, Code: "123456"}
+			})
+			require.NoError(t, err)
+			assert.Equal(t, OTPRestarted, res.Answer)
+			assert.Equal(t, "/auth/level1", res.NextStep)
+			assert.Zero(t, readCalls, "must not read submitted credentials when otp is disallowed")
+			assert.Zero(t, browser.failureRecords)
+			assert.Equal(t, ceremony.AuthStateRequiresLevel1, ac.AuthState)
+		})
+	}
 }

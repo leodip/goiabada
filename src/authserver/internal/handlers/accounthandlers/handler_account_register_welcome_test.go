@@ -97,6 +97,8 @@ func welcomeRequest(query string, smtpEnabled bool) *http.Request {
 		SMTPEnabled:             smtpEnabled,
 		SMTPHost:                "smtp.example.com",
 		SMTPPort:                2525,
+		SignInMethodsLevel1:     `["pwd"]`,
+		SignInMethodsLevel2:     `["otp"]`,
 	}))
 }
 

@@ -807,7 +807,7 @@ func HandleClientGet(
 
 		response := api.GetClientResponse{
 			Client:         *clientResponse,
-			GlobalSettings: apimapping.ToClientGlobalSettingsResponse(settings),
+			GlobalSettings: apimapping.ToClientGlobalSettingsResponse(settings, client),
 			CallerCan:      callerCan,
 		}
 

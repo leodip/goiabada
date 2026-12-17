@@ -1,0 +1,86 @@
+{{define "title"}}{{ T $.ctx "adminconsole.admin_settings.sign_in_methods.confirm.page_title" }} – {{ Isolate $.ctx .appName }}{{end}}
+{{define "menu"}}{{ template "admin_menu" . }}{{end}}
+{{define "head"}}{{end}}
+
+{{define "page"}}
+<div class="page-header">
+  <div>
+    <p class="page-eyebrow"><a class="text-link inline-flex items-center gap-1" href="{{ if .backHref }}{{ .backHref }}{{ else }}/admin/settings/sign-in-methods{{ end }}"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" class="h-4 w-4 flip-in-rtl" aria-hidden="true"><path fill-rule="evenodd" d="M11.78 5.22a.75.75 0 0 1 0 1.06L8.06 10l3.72 3.72a.75.75 0 1 1-1.06 1.06l-4.25-4.25a.75.75 0 0 1 0-1.06l4.25-4.25a.75.75 0 0 1 1.06 0Z" clip-rule="evenodd"/></svg>{{ T $.ctx "adminconsole.admin_settings.sign_in_methods.confirm.back_link" }}</a></p>
+    <h1 class="page-title">{{ T $.ctx "adminconsole.admin_settings.sign_in_methods.confirm.title" }}</h1>
+    <p class="page-lead">{{ T $.ctx "adminconsole.admin_settings.sign_in_methods.confirm.lead" }}</p>
+  </div>
+</div>
+
+<form class="panel" method="post" action="{{ if .formAction }}{{ .formAction }}{{ else }}/admin/settings/sign-in-methods/confirm{{ end }}" novalidate>
+  <input type="hidden" name="draft" value="{{ .confirm.DraftID }}">
+  <input type="hidden" name="expectedSavedLevel1" value="{{ .confirm.ExpectedSavedLevel1JSON }}">
+  <input type="hidden" name="expectedSavedLevel2" value="{{ .confirm.ExpectedSavedLevel2JSON }}">
+  <input type="hidden" name="proposedLevel1" value="{{ .confirm.ProposedLevel1JSON }}">
+  <input type="hidden" name="proposedLevel2" value="{{ .confirm.ProposedLevel2JSON }}">
+
+  <div class="panel-body stacked">
+    {{ if .error }}
+    <div class="notice notice-danger" role="alert" id="confirm-error" tabindex="-1" autofocus>
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ .error }}</p>
+    </div>
+    {{ end }}
+
+    {{ range $i, $w := .confirm.NewWarnings }}
+    <div class="notice notice-caution" role="status" id="confirm-new-warning-{{ $i }}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p><strong class="font-semibold">{{ T $.ctx "adminconsole.admin_settings.sign_in_methods.warning_prefix" }}</strong>{{ SentenceSeparator $.ctx }}{{ $w.Message }}</p>
+    </div>
+    {{ end }}
+
+    <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_settings.sign_in_methods.confirm.section_changes" }}</h2>
+    <dl class="detail-list">
+      <dt>{{ T $.ctx "adminconsole.admin_settings.sign_in_methods.confirm.field.current_level1" }}</dt>
+      <dd>{{ template "sign_in_methods_confirm_level" (args $.ctx .confirm.SavedLevel1) }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_settings.sign_in_methods.confirm.field.proposed_level1" }}</dt>
+      <dd>{{ template "sign_in_methods_confirm_level" (args $.ctx .confirm.ProposedLevel1) }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_settings.sign_in_methods.confirm.field.current_level2" }}</dt>
+      <dd>{{ template "sign_in_methods_confirm_level" (args $.ctx .confirm.SavedLevel2) }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_settings.sign_in_methods.confirm.field.proposed_level2" }}</dt>
+      <dd>{{ template "sign_in_methods_confirm_level" (args $.ctx .confirm.ProposedLevel2) }}</dd>
+    </dl>
+  </div>
+
+  <div class="panel-footer">
+    <a class="button button-quiet" href="{{ if .backHref }}{{ .backHref }}{{ else }}/admin/settings/sign-in-methods{{ end }}">{{ T $.ctx "common.button.cancel" }}</a>
+    <button id="btnEdit" class="button button-quiet" type="submit" name="intent" value="edit">{{ T $.ctx "adminconsole.admin_settings.sign_in_methods.confirm.button_edit" }}</button>
+    <button id="btnConfirm" class="button button-primary" type="submit" name="intent" value="confirm">{{ T $.ctx "adminconsole.admin_settings.sign_in_methods.confirm.button_confirm" }}</button>
+  </div>
+</form>
+{{end}}
+
+{{define "sign_in_methods_confirm_level"}}
+{{- $ctx := index . 0 }}
+{{- $level := index . 1 }}
+<div class="grid gap-2">
+  {{ if $level.SelectedMethods }}
+  <ol class="space-y-1.5">
+    {{ range $m := $level.SelectedMethods }}
+    <li class="grid gap-0.5">
+      <span class="flex flex-wrap items-center gap-2">
+        <span class="font-medium text-ink">{{ if $m.NameIsID }}<bdi dir="ltr">{{ $m.Name }}</bdi>{{ else }}{{ $m.Name }}{{ end }}</span>
+        {{ if $m.ShowOrder }}<span class="tag">{{ T $ctx "adminconsole.admin_settings.sign_in_methods.order_badge" "position" $m.OrderPosition }}</span>{{ end }}
+        {{ if not $m.Available }}<span class="tag tag-caution">{{ T $ctx "adminconsole.admin_settings.sign_in_methods.unavailable_badge" }}</span>{{ end }}
+      </span>
+      {{ if $m.Fallbacks }}
+      <span class="text-sm text-ink-muted">{{ T $ctx "adminconsole.admin_settings.sign_in_methods.fallbacks_label" }}{{ SentenceSeparator $ctx }}{{ range $fi, $fb := $m.Fallbacks }}{{ if gt $fi 0 }}{{ T $ctx "common.list_separator" }}{{ end }}{{ if $fb.NameIsID }}<bdi dir="ltr">{{ $fb.Name }}</bdi>{{ else }}{{ $fb.Name }}{{ end }}{{ end }}</span>
+      {{ end }}
+    </li>
+    {{ end }}
+  </ol>
+  {{ else }}
+  <span>{{ T $ctx "adminconsole.admin_settings.sign_in_methods.none_selected" }}</span>
+  {{ end }}
+  {{ range $h := $level.Hints }}
+  <p class="field-hint">{{ $h.Message }}</p>
+  {{ end }}
+  {{ range $w := $level.Warnings }}
+  <p class="text-sm text-ink"><strong class="font-semibold">{{ T $ctx "adminconsole.admin_settings.sign_in_methods.warning_prefix" }}</strong>{{ SentenceSeparator $ctx }}{{ $w.Message }}</p>
+  {{ end }}
+</div>
+{{end}}

@@ -24,6 +24,8 @@ var testSessionSettings = &record.Settings{
 	UserSessionIdleTimeoutInSeconds: testIdleTimeoutInSeconds,
 	UserSessionMaxLifetimeInSeconds: testMaxLifetimeInSeconds,
 	MaxUserSessionsPerUser:          testMaxUserSessionsPerUser,
+	SignInMethodsLevel1:             `["pwd"]`,
+	SignInMethodsLevel2:             `["otp"]`,
 }
 
 // withSessionSettings puts a copy of testSessionSettings on the request, where middleware.Settings

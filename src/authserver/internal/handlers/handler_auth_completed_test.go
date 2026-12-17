@@ -3829,6 +3829,17 @@ func signedInAs(userID int64, methods string, acr record.ACRLevel, at *time.Time
 
 // signedInWith matches the authentication /auth/completed hands the session manager when it is want.
 func signedInWith(want usersession.Authentication) interface{} {
+	reg := signinmethods.Default()
+	if want.Level2Evidence.Policy == nil {
+		defaultPolicy := reg.DefaultPolicy()
+		want.Level2Evidence.Policy = &defaultPolicy
+	}
+	if want.FreshLevel1Method == "" && want.Level1AuthTime != nil {
+		want.FreshLevel1Method = signinmethods.IDPassword
+	}
+	if want.Level2Evidence.Claimed && len(want.Level2Evidence.FreshMethods) == 0 && want.Level1AuthTime != nil {
+		want.Level2Evidence.FreshMethods = reg.FreshLevel2Methods("", "", true, want.AuthMethods)
+	}
 	return mock.MatchedBy(func(a usersession.Authentication) bool {
 		return assert.ObjectsAreEqual(want, a)
 	})

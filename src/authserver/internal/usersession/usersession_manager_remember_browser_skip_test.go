@@ -112,6 +112,8 @@ func TestStartNewUserSessionWithSkip_LockOrderPostWaitClockAndDecline(t *testing
 		UserSessionMaxLifetimeInSeconds:  86400,
 		KeepSignedInIdleTimeoutInSeconds: 3600,
 		KeepSignedInMaxLifetimeInSeconds: 86400,
+		SignInMethodsLevel1:              `["pwd"]`,
+		SignInMethodsLevel2:              `["otp"]`,
 	}
 	activeRow := &record.RememberedBrowser{
 		ID:                  88,
@@ -324,6 +326,8 @@ func TestBindUserSessionWithSkip_LockOrderAssociationAndConflictRetry(t *testing
 		UserSessionMaxLifetimeInSeconds:  86400,
 		KeepSignedInIdleTimeoutInSeconds: 3600,
 		KeepSignedInMaxLifetimeInSeconds: 86400,
+		SignInMethodsLevel1:              `["pwd"]`,
+		SignInMethodsLevel2:              `["otp"]`,
 	}
 	activeRow := &record.RememberedBrowser{
 		ID:                  88,
@@ -536,6 +540,8 @@ func TestBindUserSessionWithSkip_LockOrderAssociationAndConflictRetry(t *testing
 			UserSessionMaxLifetimeInSeconds:  3600,
 			KeepSignedInIdleTimeoutInSeconds: 86400,
 			KeepSignedInMaxLifetimeInSeconds: 604800,
+			SignInMethodsLevel1:              `["pwd"]`,
+			SignInMethodsLevel2:              `["otp"]`,
 		}
 		for _, tc := range []struct {
 			name             string
@@ -607,5 +613,92 @@ func TestBindUserSessionWithSkip_LockOrderAssociationAndConflictRetry(t *testing
 				db.AssertNotCalled(t, "SetUserSessionRememberedBrowserManagementID", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 			})
 		}
+	})
+
+	t.Run("locked settings removing TOTP from level 2 vetoes new skip with zero writes", func(t *testing.T) {
+		t.Parallel()
+		reg := syntheticRememberBrowserUsersessionRegistry(t)
+		lockedSettings := *settings
+		lockedSettings.SignInMethodsLevel1 = `["pwd"]`
+		lockedSettings.SignInMethodsLevel2 = `["webauthn"]`
+
+		t.Run("StartNewUserSessionWithSkip", func(t *testing.T) {
+			t.Parallel()
+			db := datamocks.NewDatabase(t)
+			tx := &sql.Tx{}
+			db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
+			datamocks.ExpectRunInTransaction(db, tx)
+			db.EXPECT().GetUserByIDForUpdate(mock.Anything, tx, user.ID).Return(user, nil).Once()
+			db.EXPECT().GetSettingsByIDForShare(mock.Anything, tx, int64(1)).Return(&lockedSettings, nil).Once()
+			db.EXPECT().GetClientByIDForPolicyShare(mock.Anything, tx, client.ID).Return(client, nil).Once()
+			db.EXPECT().GetRememberedBrowserBySecretHashForUpdate(mock.Anything, tx, secret.Digest()).Return(activeRow, nil).Once()
+
+			mgr := NewManager(db).WithNow(func() time.Time { return now }).WithRegistry(reg)
+			otpGen := user.Level2Generation
+			sess, removed, skipRes, err := mgr.StartNewUserSessionWithSkip(
+				context.Background(), client.ID,
+				Authentication{
+					UserID:            user.ID,
+					AuthMethods:       oidc.AuthMethodPassword.String(),
+					ACRLevel:          record.ACRLevel2Optional,
+					AuthTime:          &pwdAt,
+					Level1AuthTime:    &pwdAt,
+					FreshLevel1Method: signinmethods.IDPassword,
+				},
+				user.AuthStateGeneration, &otpGen,
+				Device{Identifier: "dev-1"}, "198.51.100.6", nil, settings,
+				makeUnitSkipBundle(t, user, client, secret, now, mgmtID, enabledOptInPolicy()),
+			)
+			require.ErrorIs(t, err, ErrRememberedBrowserSkipDeclined)
+			assert.Nil(t, sess)
+			assert.Nil(t, removed)
+			assert.False(t, skipRes.Confirmed)
+			db.AssertNotCalled(t, "CreateUserSession", mock.Anything, mock.Anything, mock.Anything)
+			db.AssertNotCalled(t, "SetUserSessionRememberedBrowserManagementID", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		})
+
+		t.Run("BindUserSessionWithSkip", func(t *testing.T) {
+			t.Parallel()
+			existing := &record.UserSession{
+				ID:                  65,
+				SessionIdentifier:   "sess-65",
+				UserID:              user.ID,
+				Started:             now.Add(-10 * time.Minute),
+				LastAccessed:        now.Add(-5 * time.Minute),
+				AuthTime:            now.Add(-10 * time.Minute),
+				Level1AuthTime:      now.Add(-10 * time.Minute),
+				AuthStateGeneration: user.AuthStateGeneration,
+			}
+			db := datamocks.NewDatabase(t)
+			tx := &sql.Tx{}
+			datamocks.ExpectRunInTransaction(db, tx)
+			db.EXPECT().GetUserByIDForUpdate(mock.Anything, tx, user.ID).Return(user, nil).Once()
+			db.EXPECT().GetSettingsByIDForShare(mock.Anything, tx, int64(1)).Return(&lockedSettings, nil).Once()
+			db.EXPECT().GetClientByIDForPolicyShare(mock.Anything, tx, client.ID).Return(client, nil).Once()
+			db.EXPECT().GetRememberedBrowserBySecretHashForUpdate(mock.Anything, tx, secret.Digest()).Return(activeRow, nil).Once()
+			db.EXPECT().AcquireUserSessionRow(mock.Anything, tx, existing.SessionIdentifier).Return(true, nil).Once()
+			db.EXPECT().GetUserSessionBySessionIdentifier(mock.Anything, tx, existing.SessionIdentifier).Return(existing, nil).Once()
+
+			mgr := NewManager(db).WithNow(func() time.Time { return now }).WithRegistry(reg)
+			otpGen := user.Level2Generation
+			bound, skipRes, err := mgr.BindUserSessionWithSkip(
+				context.Background(), existing.SessionIdentifier, client.ID,
+				Authentication{
+					UserID:            user.ID,
+					AuthMethods:       oidc.AuthMethodPassword.String(),
+					ACRLevel:          record.ACRLevel2Optional,
+					AuthTime:          &pwdAt,
+					Level1AuthTime:    &pwdAt,
+					FreshLevel1Method: signinmethods.IDPassword,
+				},
+				true, &otpGen, "198.51.100.7",
+				makeUnitSkipBundle(t, user, client, secret, now, mgmtID, enabledOptInPolicy()),
+			)
+			require.ErrorIs(t, err, ErrRememberedBrowserSkipDeclined)
+			assert.Nil(t, bound)
+			assert.False(t, skipRes.Confirmed)
+			db.AssertNotCalled(t, "UpdateUserSession", mock.Anything, mock.Anything, mock.Anything)
+			db.AssertNotCalled(t, "SetUserSessionRememberedBrowserManagementID", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		})
 	})
 }

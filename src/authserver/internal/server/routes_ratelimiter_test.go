@@ -25,6 +25,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/revocationmetrics"
 	"github.com/leodip/goiabada/authserver/internal/sessionkeys"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/authserver/internal/tokenmetrics"
 	"github.com/leodip/goiabada/authserver/web"
 	"github.com/leodip/goiabada/core/builtin"
@@ -155,6 +156,8 @@ func routesTestSettings() *record.Settings {
 		SMTPEnabled:                true,
 		AuditLogsInConsoleEnabled:  false,
 		AuditLogsInDatabaseEnabled: false,
+		SignInMethodsLevel1:        `["pwd"]`,
+		SignInMethodsLevel2:        `["otp"]`,
 	}
 }
 
@@ -355,11 +358,9 @@ func otpCeremonyCookie(t *testing.T, s *Server) *http.Cookie {
 		CeremonyID: routesTestCeremonyID,
 		ClientID:   routesTestClientID,
 	})
+	ac.RecordLevel1Verified(signinmethods.IDPassword, &record.User{ID: 1}, passwordAt)
 	ac.AuthState = ceremony.AuthStateLevel2OTP
-	ac.UserID = 1
 	ac.OTPKeyURL = routesTestOTPKeyURL
-	ac.Level1AuthCompleted = true
-	ac.Level1VerifiedAt = &passwordAt
 	require.NoError(t, ceremony.NewStore(s.sessionStore, sessionkeys.AuthServerSessionName).AddAuthContext(recorder, r, ac))
 
 	cookies := recorder.Result().Cookies()

@@ -289,4 +289,28 @@ func TestSettingsCeiling_ManageSettingsKeepsTheOtherSettings(t *testing.T) {
 		require.Len(t, *records, 1)
 		assert.Equal(t, "updated_remember_browser_settings", (*records)[0].event)
 	})
+
+	t.Run("sign-in methods", func(t *testing.T) {
+		database := datamocks.NewDatabase(t)
+		auditLogger := handlersmocks.NewAuditLogger(t)
+		expectSettingsSave(database)
+		database.On("UpdateSettings", mock.Anything, settingsSaveTx, mock.AnythingOfType("*record.Settings")).Return(nil).Once()
+		records := recordLoggedEvents(auditLogger)
+
+		body := `{"level1":["pwd"],"level2":["otp"]}`
+		r := httptest.NewRequest(http.MethodPut, "/api/v1/admin/settings/sign-in-methods", strings.NewReader(body))
+		r = r.WithContext(reqctx.WithSettings(r.Context(), &record.Settings{
+			ID:                  1,
+			SignInMethodsLevel1: `["pwd","corrupt"]`,
+			SignInMethodsLevel2: `["otp"]`,
+		}))
+		r = setTokenContextWithClaims(r, map[string]interface{}{"scope": "authserver:manage-settings", "sub": grantCaller})
+		rr := httptest.NewRecorder()
+		HandleSettingsSignInMethodsPut(database, auditLogger).ServeHTTP(rr, r)
+
+		assert.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		database.AssertExpectations(t)
+		require.Len(t, *records, 1)
+		assert.Equal(t, "updated_sign_in_methods_settings", (*records)[0].event)
+	})
 }

@@ -550,6 +550,52 @@ rows or capped deadlines:
 - A client-level `allow_remembered_browser` change on `HandleClientUpdatePut` (under
   `AcquireManagePermissionRow` then `AcquireClientRow`) affects only that client's eligibility.
 
+## Deployment sign-in methods
+
+Migration `000114` adds non-null unbounded text columns `sign_in_methods_level_1` and
+`sign_in_methods_level_2` on `settings` across SQLite (`TEXT`), MySQL (`longtext` with expression
+default), PostgreSQL (`TEXT`) and SQL Server (`NVARCHAR(MAX)` with the case- and accent-sensitive
+UTF-8 collation and named default constraints), backfilling existing rows and seeding fresh
+installations with `["pwd"]` and `["otp"]` (#1110 decision 2). Its `.down.sql` drops only those two
+columns. Both columns carry raw JSON text on `record.Settings` and are persisted through whole-row
+`CreateSettings`, `CreateInitialSettings` and `UpdateSettings` without `dont-update`, so unrelated
+settings-section saves under `AcquireSettingsRow` preserve both columns byte for byte and reads
+never rewrite stored text. All consumers parse stored values through `signinmethods.Registry.ParsePolicy`
+/ `ResolvePolicy`, which retains the first legal occurrence in order, treats malformed, `null`,
+wrongly shaped or non-string-bearing data as an empty affected list, logs bounded Warn attributes
+(`level` and closed `reason`) without raw values, keeps configured-but-unavailable choices visible
+while excluding them from `Usable`, and reports `invalid_stored_methods` and `no_usable_method`
+diagnostics.
+
+**Recovery reset and shared change auditing (#1110 decisions 7 and 14).** `recovery.Run` accepts
+`ResetSignInMethods` (`recover --reset-sign-in-methods`) alone, beside `--disable-turnstile` or
+`--register-admin-console-uris`, or beside named-user actions in the same transaction. Turnstile
+and sign-in-method recovery share one `AcquireSettingsRow` lock, one fresh `GetSettingsByID` read
+and at most one `UpdateSettings` write, preserving every unrelated settings column and leaving
+users, sessions, remembered browsers and tokens untouched when no `--email` is given. Change
+detection (`signinmethods.Registry.DetectPolicyChange`) compares locked `Configured` lists against
+the target `LevelPolicy` and marks repairs whenever `InvalidLevels` is non-empty, counting
+additions, removals (including unavailable configured choices), reorders and repairs while
+ignoring pure JSON formatting differences. On a committed change only (resetting captured state on
+deadlock retries and emitting nothing on true no-ops, refusals or rollbacks), both recovery and
+the Admin API emit `updated_sign_in_methods_settings` through `signinmethods.LogPolicyChange` with
+`old` and `new` (`level1` and `level2` arrays, plus `old.invalid_levels` only on repairs),
+`actor_source` (`administrator`, `client` or `recovery_command`), and `logged_in_user` or
+`command` (`goiabada-authserver recover`) without `user_id` or raw stored text.
+
+**Admin API replacement locking (`HandleSettingsSignInMethodsPut`, #1110 decision 4).** `PUT
+/api/v1/admin/settings/sign-in-methods` runs inside the shared retryable settings section save
+(`saveSettingsSectionWithTxHooks`). For a verified client-credentials grant it acquires
+`AcquireSettingsRow`, reloads `GetSettingsByID`, validates `ValidatePolicy` against the locked row,
+and writes only `sign_in_methods_level_1` and `sign_in_methods_level_2`. For a user-bound token it
+acquires locks in strict order on every attempt before relying on snapshots: acting user
+(`GetUserByIDForUpdate`), settings (`AcquireSettingsRow` + `GetSettingsByID`), and the built-in
+`admin-console-client` (`GetClientByIDForPolicyShare`, revalidating `client_identifier` on every
+attempt). Identity revalidation, `ValidatePolicy`, `ValidateAdminSignInAccess`, and
+`DetectPolicyChange` all evaluate fresh locked rows on every deadlock retry, emitting
+`updated_sign_in_methods_settings` after commit only for the committing attempt when a change,
+reorder or repair occurred.
+
 ## Stored secrets and the re-encryption sweep
 
 Every stored secret is ciphertext under the data key: the columns in `commondb`'s
@@ -719,7 +765,14 @@ added afterwards.
   delete) → replaced or reused session (`AcquireUserSessionRow`). `rememberedbrowser.AcquireLocksTx`
   performs the users → settings → client acquisition inside the caller's transaction, deduplicating
   and sorting user IDs ascending and rechecking any claimed `Level2Evidence` against the locked user row
-  before taking settings or client locks. Both `GetSettingsByIDForShare` and
+  before taking settings or client locks; when `SettingsID > 0` and `Level2Evidence.Claimed` is true,
+  it also re-resolves the active sign-in policy from the locked settings row (`ResolveUsablePolicy`)
+  and rechecks `Level2Evidence.StandsForWithPolicy` before taking the client lock (returning
+  `signinmethods.ErrUnusablePolicy` or `signinmethods.ErrLevel2EvidenceStale` on policy drift, #1110
+  decision 1). Sign-in callers (`usersession` opt-in/skip/reuse binds and marked optional code
+  issuance) likewise re-resolve `locks.Settings` for usability and fresh level-1 proof acceptance
+  (`ErrFreshProofDisallowed`) while management forget APIs pass `Level2Evidence.Claimed == false`
+  so forgetting entries stays available during policy repair. Both `GetSettingsByIDForShare` and
   `GetClientByIDForPolicyShare` take transaction-held non-mutating shared locks (`FOR SHARE` on
   MySQL and PostgreSQL, `WITH (REPEATABLEREAD, ROWLOCK)` on SQL Server, plain read on SQLite):
   concurrent shared readers do not wait for each other, `settings.updated_at` and
@@ -809,16 +862,19 @@ added afterwards.
   advances only monotonically without touching `expires_at` or inserting rows, out-of-order reports
   never regress it and a concurrent or earlier forget never resurrects the row.
 - **Marked optional code issuance lock order (`CodeIssuer.IssueAuthCode`, #1172 decision 8):**
-  Ordinary and level 1 authorization codes keep their existing lock sequence (`Level2Evidence.Recheck` →
-  `AcquireUserSessionRow` → `GetClientByClientIdentifier` → `GetClientByIDForShare` → `CreateCode`).
+  Ordinary and level 1 authorization codes keep their existing lock sequence (`Level2Evidence.RecheckWithRegistry`
+  under the request's active policy → `AcquireUserSessionRow` → `GetClientByClientIdentifier` →
+  `GetClientByIDForShare` → `CreateCode`), and implicit issuance keeps `Level2Evidence.RecheckWithPolicy`
+  (or `RecheckWithRegistry`) → `AcquireUserSessionRow` without adding settings locks (#1110 decision 1).
   When issuing a `level2_optional` code carrying `remembered_browser`, `CodeIssuer.IssueAuthCode`
   requires a non-nil `RememberedBrowserIssuanceCheck` and exact
   `ceremony.IsCanonicalRememberedBrowserMethods` (failing closed with
   `ErrIssuingRememberedBrowserDenied` if absent or non-canonical) and acquires locks in decision 5's
   order before any ordinary read: `AcquireLocksTx` (`GetUserByIDForUpdate` with any `Level2Evidence`
-  recheck → `GetSettingsByIDForShare` → `GetClientByIDForPolicyShare`, which also serializes
-  against `#866` client renames and deletions so `locks.Client == nil` or identifier drift returns
-  `ErrIssuingClientGone`) → `AcquireEntryLockTx` (`GetRememberedBrowserBySecretHashForUpdate`) →
+  recheck → `GetSettingsByIDForShare` with locked policy re-resolution → `GetClientByIDForPolicyShare`,
+  which also serializes against `#866` client renames and deletions so `locks.Client == nil` or
+  identifier drift returns `ErrIssuingClientGone`) → locked usability and `FreshLevel1ProofAllowed`
+  check on `locks.Settings` → `AcquireEntryLockTx` (`GetRememberedBrowserBySecretHashForUpdate`) →
   `AcquireUserSessionRow` → `GetUserSessionBySessionIdentifier` (the first ordinary read, after all
   waits). It then samples the clock once, checks user enabled and session ownership/validity/
   `AuthStateGeneration`, runs `ConfirmSkipReuseTx` (no `max_age` or password cap, no `last_used_at`

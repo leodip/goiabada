@@ -106,6 +106,7 @@ func TestHandleAuthLevel1CompletedGet_AParkedErrorOfAReplacedCeremonyAnswersNoLo
 		DeferredErrorDescription: "Invalid scope format: 'bogus'.",
 	})
 	authContext.AuthState = ceremony.AuthStateLevel1Completed
+	authContext.AuthMethods = "pwd"
 	authContext.Level1AuthCompleted = true
 	authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 	authContext.UserID = 1
@@ -330,7 +331,7 @@ func TestHandleAuthOTPPost_AnEnrolmentEndingForAReplacedCeremonyAnswersNoLongerA
 	form.Add("otp", otpCode)
 	req, _ := http.NewRequest("POST", "/auth/otp", strings.NewReader(form.Encode()))
 	req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-	req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+	req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 	rr := httptest.NewRecorder()
 
 	authContext := ceremony.NewAuthContext(ceremony.Request{
@@ -340,6 +341,7 @@ func TestHandleAuthOTPPost_AnEnrolmentEndingForAReplacedCeremonyAnswersNoLongerA
 	authContext.AuthState = ceremony.AuthStateLevel2OTP
 	authContext.UserID = 1
 	authContext.OTPKeyURL = otpTestKeyURL(otpSecret)
+	authContext.AuthMethods = "pwd"
 	authContext.Level1AuthCompleted = true
 	authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 	ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)

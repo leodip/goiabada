@@ -272,3 +272,24 @@ func TestAdminRoutes_CeilingGuard_StopsWhenWalkReachesTooFewRoutes(t *testing.T)
 		})
 	}
 }
+
+func TestAdminRoutes_SignInMethodsPutDeclaresNoCeiling(t *testing.T) {
+	s := newRoutingTestServer(t, newRoutingDatabase(t))
+	var found bool
+	var wrapped adminRouteHandler
+	err := s.router.Walk(func(method, route string, handler http.Handler, _ ...func(http.Handler) http.Handler) error {
+		if method == http.MethodPut && route == "/api/v1/admin/settings/sign-in-methods" {
+			found = true
+			var ok bool
+			wrapped, ok = handler.(adminRouteHandler)
+			require.True(t, ok, "PUT /api/v1/admin/settings/sign-in-methods must wrap adminRouteHandler")
+		}
+		return nil
+	})
+	require.NoError(t, err)
+	require.True(t, found, "PUT /api/v1/admin/settings/sign-in-methods must be registered")
+	assert.Equal(t, abilities.SettingsWrite, wrapped.ability)
+	assert.True(t, wrapped.hasCeilings)
+	assert.Empty(t, wrapped.class.ceilings)
+	assert.Equal(t, "changes posture and gives the caller no authority it lacks (#402 decision 7)", wrapped.class.outside)
+}

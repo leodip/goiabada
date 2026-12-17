@@ -6,6 +6,7 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 )
 
 // The post-authentication "Stay signed in on this browser?" step (#1167). When the deployment's
@@ -44,6 +45,7 @@ type KeepSignedInPrompt struct {
 	database    keepSignedInDatabase
 	sessions    sessionValidity
 	auditLogger auditLogger
+	registry    *signinmethods.Registry
 	now         func() time.Time
 }
 
@@ -51,7 +53,23 @@ type KeepSignedInPrompt struct {
 // check, and the audit logger its proof check writes.
 func NewKeepSignedInPrompt(database keepSignedInDatabase, sessions sessionValidity,
 	auditLogger auditLogger) *KeepSignedInPrompt {
-	return &KeepSignedInPrompt{database: database, sessions: sessions, auditLogger: auditLogger}
+	return &KeepSignedInPrompt{database: database, sessions: sessions, auditLogger: auditLogger, registry: signinmethods.Default()}
+}
+
+// WithRegistry configures the sign-in method registry; nil uses signinmethods.Default().
+func (p *KeepSignedInPrompt) WithRegistry(registry *signinmethods.Registry) *KeepSignedInPrompt {
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+	p.registry = registry
+	return p
+}
+
+func (p *KeepSignedInPrompt) registryOrDefault() *signinmethods.Registry {
+	if p.registry == nil {
+		return signinmethods.Default()
+	}
+	return p.registry
 }
 
 // WithNow configures the clock checkStepProof reads; nil uses time.Now().UTC().
@@ -83,7 +101,7 @@ func (p *KeepSignedInPrompt) Run(ctx context.Context, browser stepProofBrowser,
 	sessionIdentifier string) (KeepSignedInPromptResult, error) {
 
 	proof, err := checkStepProof(ctx, p.database, p.sessions, p.auditLogger, browser, settings, authContext,
-		sessionIdentifier, nowUTC(p.now))
+		sessionIdentifier, nowUTC(p.now), p.registryOrDefault())
 	if err != nil {
 		return KeepSignedInPromptResult{}, err
 	}
@@ -115,6 +133,7 @@ type KeepSignedInSubmission struct {
 	database    keepSignedInDatabase
 	sessions    sessionValidity
 	auditLogger auditLogger
+	registry    *signinmethods.Registry
 	now         func() time.Time
 }
 
@@ -122,7 +141,23 @@ type KeepSignedInSubmission struct {
 // check, and the audit logger its proof check writes.
 func NewKeepSignedInSubmission(database keepSignedInDatabase, sessions sessionValidity,
 	auditLogger auditLogger) *KeepSignedInSubmission {
-	return &KeepSignedInSubmission{database: database, sessions: sessions, auditLogger: auditLogger}
+	return &KeepSignedInSubmission{database: database, sessions: sessions, auditLogger: auditLogger, registry: signinmethods.Default()}
+}
+
+// WithRegistry configures the sign-in method registry; nil uses signinmethods.Default().
+func (s *KeepSignedInSubmission) WithRegistry(registry *signinmethods.Registry) *KeepSignedInSubmission {
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+	s.registry = registry
+	return s
+}
+
+func (s *KeepSignedInSubmission) registryOrDefault() *signinmethods.Registry {
+	if s.registry == nil {
+		return signinmethods.Default()
+	}
+	return s.registry
 }
 
 // WithNow configures the clock checkStepProof reads; nil uses time.Now().UTC().
@@ -161,7 +196,7 @@ func (s *KeepSignedInSubmission) Run(ctx context.Context, browser stepProofBrows
 	sessionIdentifier string, answers []string) (KeepSignedInSubmissionResult, error) {
 
 	proof, err := checkStepProof(ctx, s.database, s.sessions, s.auditLogger, browser, settings, authContext,
-		sessionIdentifier, nowUTC(s.now))
+		sessionIdentifier, nowUTC(s.now), s.registryOrDefault())
 	if err != nil {
 		return KeepSignedInSubmissionResult{}, err
 	}

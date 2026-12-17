@@ -731,6 +731,46 @@ func TestAPIAdmin_StepUpEnforcement(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, http.StatusOK, okPut.StatusCode, "unmarked PUT %s body=%s", policyPath, string(okBody))
 	})
+
+	t.Run("sign-in-methods settings PUT requires selective verification and succeeds after fresh sign-in", func(t *testing.T) {
+		origSettings, err := database.GetSettingsByID(ctx, nil, 1)
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			_ = database.UpdateSettings(context.Background(), nil, origSettings)
+		})
+
+		policyPath := "/api/v1/admin/settings/sign-in-methods"
+		adminUser := consoleSignInUser(t, "en")
+		grantAuthServerPermissions(t, adminUser.ID, builtin.ManageSettingsPermissionIdentifier)
+		adminClient := consoleAdminSignInClient(t, builtin.ManageSettingsPermissionIdentifier)
+		markedToken, _ := issueRememberedBrowserGrant(t, createHTTPClient(t), adminClient, adminUser, nil)
+
+		// Ordinary GET works under remembered_browser when policy is selective.
+		getResp, _ := sendAdmin(t, markedToken, http.MethodGet, policyPath, nil)
+		getBody, err := io.ReadAll(getResp.Body)
+		_ = getResp.Body.Close()
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, getResp.StatusCode, "GET %s body=%s", policyPath, string(getBody))
+
+		// PUT challenges remembered_browser with selective verification.
+		putPayload := api.UpdateSettingsSignInMethodsRequest{
+			Level1: []string{"pwd"},
+			Level2: []string{"otp"},
+		}
+		putResp, _ := sendAdmin(t, markedToken, http.MethodPut, policyPath, putPayload)
+		assertSelectiveRefusal(t, putResp)
+
+		// Fresh unmarked sign-in satisfies selective verification and succeeds with manage-settings.
+		fresh := signInOn(t, createHTTPClient(t), adminClient, adminUser, nil, url.Values{
+			"prompt":     {"login"},
+			"acr_values": {record.ACRLevel2Optional.String()},
+		})
+		okPut, _ := sendAdmin(t, fresh.accessToken(t), http.MethodPut, policyPath, putPayload)
+		okBody, err := io.ReadAll(okPut.Body)
+		_ = okPut.Body.Close()
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, okPut.StatusCode, "unmarked PUT %s body=%s", policyPath, string(okBody))
+	})
 }
 
 func assertSelectiveRefusal(t *testing.T, resp *http.Response) {

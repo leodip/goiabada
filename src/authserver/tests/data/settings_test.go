@@ -29,6 +29,8 @@ func TestCreateSettings(t *testing.T) {
 		// insert wrote both columns.
 		RememberBrowserEnabled:      false,
 		RememberBrowserLifetimeDays: 14,
+		SignInMethodsLevel1:         `["passkey","pwd"]`,
+		SignInMethodsLevel2:         `["webauthn","otp"]`,
 		// Off, against the column's default of on, so reading it back shows the insert wrote it.
 		AccountDeletionEnabled:                  false,
 		IncludeOpenIDConnectClaimsInAccessToken: true,
@@ -96,6 +98,8 @@ func TestUpdateSettings(t *testing.T) {
 	// Flip from off/14 to on/60: reading back shows both the update and the read carry both columns.
 	settings.RememberBrowserEnabled = true
 	settings.RememberBrowserLifetimeDays = 60
+	settings.SignInMethodsLevel1 = `["pwd","passkey"]`
+	settings.SignInMethodsLevel2 = `["otp","webauthn"]`
 	// From off to on: read back as on, it shows both the update and the read carry the column.
 	settings.AccountDeletionEnabled = true
 	settings.IncludeOpenIDConnectClaimsInAccessToken = false
@@ -181,6 +185,8 @@ func createTestSettingsOn(t *testing.T, db data.Database) *record.Settings {
 		KeepSignedInMaxLifetimeInSeconds:          604800,
 		RememberBrowserEnabled:                    false,
 		RememberBrowserLifetimeDays:               14,
+		SignInMethodsLevel1:                       `["passkey","pwd"]`,
+		SignInMethodsLevel2:                       `["webauthn","otp"]`,
 		AccountDeletionEnabled:                    false,
 		IncludeOpenIDConnectClaimsInAccessToken:   true,
 		IncludeOpenIDConnectClaimsInIDToken:       true,
@@ -256,6 +262,12 @@ func compareSettings(t *testing.T, expected, actual *record.Settings) {
 	}
 	if actual.RememberBrowserLifetimeDays != expected.RememberBrowserLifetimeDays {
 		t.Errorf("Expected RememberBrowserLifetimeDays %d, got %d", expected.RememberBrowserLifetimeDays, actual.RememberBrowserLifetimeDays)
+	}
+	if actual.SignInMethodsLevel1 != expected.SignInMethodsLevel1 {
+		t.Errorf("Expected SignInMethodsLevel1 %q, got %q", expected.SignInMethodsLevel1, actual.SignInMethodsLevel1)
+	}
+	if actual.SignInMethodsLevel2 != expected.SignInMethodsLevel2 {
+		t.Errorf("Expected SignInMethodsLevel2 %q, got %q", expected.SignInMethodsLevel2, actual.SignInMethodsLevel2)
 	}
 	if actual.AccountDeletionEnabled != expected.AccountDeletionEnabled {
 		t.Errorf("Expected AccountDeletionEnabled %v, got %v", expected.AccountDeletionEnabled, actual.AccountDeletionEnabled)

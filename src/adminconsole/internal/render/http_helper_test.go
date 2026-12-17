@@ -49,6 +49,7 @@ func assertNoStore(t *testing.T, header http.Header) {
 func TestVerificationHint_SelectiveEditors(t *testing.T) {
 	token := &oauth.JWTToken{Claims: map[string]any{"amr": []string{"pwd", "remembered_browser"}}}
 	for _, tc := range []struct{ path, scope string }{
+		{"/admin/settings/sign-in-methods", "authserver:manage-settings"},
 		{"/admin/resources/4/users-with-permission", "authserver:manage-users"},
 		{"/admin/resources/4/users-with-permission/add/7", "authserver:manage-users"},
 		{"/admin/resources/4/groups-with-permission", "authserver:manage-users"},

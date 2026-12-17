@@ -8,6 +8,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/legaldocuments"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/errs"
 )
 
@@ -81,6 +82,7 @@ type LegalAcceptance struct {
 	scopes         scopeFilter
 	auditLogger    auditLogger
 	legalDocuments legalDocumentsOwed
+	registry       *signinmethods.Registry
 }
 
 // NewLegalAcceptance builds the operation over the database, the session validity check, the scope
@@ -89,7 +91,23 @@ func NewLegalAcceptance(database legalAcceptanceDatabase, sessions sessionValidi
 	auditLogger auditLogger, legalDocuments legalDocumentsOwed) *LegalAcceptance {
 
 	return &LegalAcceptance{database: database, sessions: sessions, scopes: scopes,
-		auditLogger: auditLogger, legalDocuments: legalDocuments}
+		auditLogger: auditLogger, legalDocuments: legalDocuments, registry: signinmethods.Default()}
+}
+
+// WithRegistry configures the sign-in method registry; nil uses signinmethods.Default().
+func (o *LegalAcceptance) WithRegistry(registry *signinmethods.Registry) *LegalAcceptance {
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+	o.registry = registry
+	return o
+}
+
+func (o *LegalAcceptance) registryOrDefault() *signinmethods.Registry {
+	if o.registry == nil {
+		return signinmethods.Default()
+	}
+	return o.registry
 }
 
 // Prompt is GET /auth/legal-acceptance. In order:
@@ -109,7 +127,7 @@ func (o *LegalAcceptance) Prompt(ctx context.Context, browser legalAcceptanceBro
 	sessionIdentifier string) (LegalAcceptanceResult, error) {
 
 	proof, err := checkBoundStepProof(ctx, o.database, o.sessions, o.auditLogger, browser, settings,
-		authContext, sessionIdentifier)
+		authContext, sessionIdentifier, o.registryOrDefault())
 	if err != nil {
 		return LegalAcceptanceResult{}, err
 	}
@@ -157,7 +175,7 @@ func (o *LegalAcceptance) Submit(ctx context.Context, browser legalAcceptanceBro
 	body url.Values) (LegalAcceptanceResult, error) {
 
 	proof, err := checkBoundStepProof(ctx, o.database, o.sessions, o.auditLogger, browser, settings,
-		authContext, sessionIdentifier)
+		authContext, sessionIdentifier, o.registryOrDefault())
 	if err != nil {
 		return LegalAcceptanceResult{}, err
 	}

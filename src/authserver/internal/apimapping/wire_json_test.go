@@ -1068,6 +1068,18 @@ func TestWireJSON_RoleFamily(t *testing.T) {
 				`"groups":[{"id":30,"groupIdentifier":"everyone"},{"id":40,"groupIdentifier":"users"}]}`,
 		},
 		{
+			name: "SettingsSignInMethodsResponse, defaults",
+			value: ToSettingsSignInMethodsResponse(&record.Settings{
+				SignInMethodsLevel1: `["pwd"]`,
+				SignInMethodsLevel2: `["otp"]`,
+			}),
+			literal: `{"level1":["pwd"],"level2":["otp"],"methods":[` +
+				`{"id":"pwd","kinds":["knowledge"],"allowedLevels":[1],"requiresEnrollment":true,"fallbackOf":null,"needs":[],"missingNeeds":[],"available":true},` +
+				`{"id":"otp","kinds":["possession"],"allowedLevels":[2],"requiresEnrollment":true,"fallbackOf":null,"needs":[],"missingNeeds":[],"available":true},` +
+				`{"id":"recovery_code","kinds":["possession"],"allowedLevels":[2],"requiresEnrollment":true,"fallbackOf":"otp","needs":[],"missingNeeds":[],"available":true}],` +
+				`"hints":[{"code":"restricted_level1","level":1,"kinds":[]}],"warnings":[],"diagnostics":[]}`,
+		},
+		{
 			name: "GetHoldersResponse with both parts, flags, and routes",
 			value: api.GetHoldersResponse{
 				UsersAndGroups: &api.HolderPartResponse{

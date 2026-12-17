@@ -902,6 +902,17 @@ var expectedAdminRouteScopes = []adminRouteScopeExpectation{
 		alone: []string{scopeTableManageSettings, scopeTableManage},
 	},
 
+	// Settings - Sign-in methods
+	{
+		route:     "GET /api/v1/admin/settings/sign-in-methods",
+		alone:     []string{scopeTableAdminRead, scopeTableManageSettings, scopeTableManage, scopeTableReadSettings},
+		allEleven: true,
+	},
+	{
+		route: "PUT /api/v1/admin/settings/sign-in-methods",
+		alone: []string{scopeTableManageSettings, scopeTableManage},
+	},
+
 	// Brands and brand assets
 	{
 		route:     "GET /api/v1/admin/brands",

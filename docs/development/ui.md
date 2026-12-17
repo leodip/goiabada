@@ -827,26 +827,44 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   editing form is off while a stored value remains (`admin_clients_backchannel_logout.html`): one
   `panel` holding a `notice-caution`, the stored value as read-only text in a `detail-list`, and one
   removal action in `button-danger` in the `panel-footer`, asked first in a `confirm` dialog. A
-  confirmation-before-a-save page (`admin_roles_permissions_confirm.html` and
+  confirmation-before-a-save page (`admin_roles_permissions_confirm.html`,
+  `admin_settings_sign_in_methods_confirm.html` and
   `admin_settings_remember_browser_confirm.html`): a back link to the settings page or tab, title
   and lead, one `panel` in `panel-body` sections holding any refusal `notice-danger` at the top,
   the planned changes and affected facts in a `detail-list` (with any paged impact list under its
   own section and paginator), hidden inputs carrying the draft identifier and expected values
   checked on submit, and a quiet Cancel link returning to the page as stored beside Confirm in the
-  `panel-footer`. Both features share opaque draft ID generation, expiry pruning, newest-N bounding
-  and verified-subject change cleanup through `adminconsole/internal/confirmationdraft` and
-  `sessionkeys.ConfirmationDraftKeys`, while keeping separate session keys and budgets: role
+  `panel-footer`. All three features share opaque draft ID generation, expiry pruning, newest-N
+  bounding and verified-subject change cleanup through `adminconsole/internal/confirmationdraft`
+  and `sessionkeys.ConfirmationDraftKeys`, while keeping separate session keys and budgets: role
   permissions keeps its scripted redirect to a GET confirmation route carrying `draft` in the query
-  string with `button-primary` on Confirm, whereas Remembered browsers renders its review directly
-  in the response to `POST /admin/settings/remember-browser` with no script or redirect, submits the
-  draft ID only in the `POST /admin/settings/remember-browser/confirm` body (never in URLs or logs),
-  uses `button-danger` on Confirm for irreversible disable or shorten transitions, consumes the
-  draft before use, re-reads stored settings before writing to catch drift and offer a fresh review,
-  and redirects back with the `role="status"` expired-draft notice when a 30-minute draft expires
-  or is unavailable (#1173 decisions 3 and 5). On localized form refusals, Remembered browsers
+  string with `button-primary` on Confirm, whereas Remembered browsers and Sign-in methods render
+  their review directly in the response to their settings `POST` with no script or redirect, submit
+  the draft ID only in their `/confirm` POST body (never in URLs or logs), consume the draft before
+  use, re-read stored settings before writing to catch drift and offer a fresh review or return to
+  the fresh form, and redirect back with a `role="status"` expired-draft notice when a 30-minute
+  draft expires or is unavailable (#1173 decisions 3 and 5, #1110 decisions 8 and 9). Remembered
+  browsers uses `button-danger` on Confirm for irreversible disable or shorten transitions, while
+  Sign-in methods (`admin_settings_sign_in_methods.html`, placed immediately after General in the
+  Settings sidebar under `settings.read` with `settings.write` editing and protected POSTs) saves
+  directly in one click when no new warning is introduced, uses `button-primary` on Confirm with an
+  Edit button (`intent=edit`) beside Cancel on its review page when `core/signinmethodadvice.NewWarnings`
+  detects a new warning, renders the password-only hint as a quiet `field-hint` and warnings as
+  `notice-caution` (`role="status"`) with a non-color prefix, shows linked fallbacks without
+  separate checkboxes, keeps configured unavailable choices visible and removable while disabling
+  unchecked unavailable choices, shows Move up / Move down only when a level has multiple enabled
+  choices (redrawing without writing via posted body values only), and follows the API's
+  `error_field` via `core/signinmethodadvice.LevelFromFieldPointer` to focus the refused level's
+  first available control or its `field-error` message when none exists (#1110 decisions 8, 9 and
+  13). On localized form refusals, Remembered browsers
   preserves submitted `enabled` and `lifetimeDays` values on their own fields, and New client and
   Client settings preserve submitted `allowRememberedBrowser` values while drawing the client
-  saved-state summary exclusively from the stored client and `globalSettings.rememberBrowserEnabled`;
+  saved-state summary exclusively from the stored client, `globalSettings.rememberBrowserEnabled`
+  and `globalSettings.rememberBrowserBlockedByPolicy` (which covers both deployment sign-in method
+  restrictions and the built-in `admin-console-client` entry-verification restriction, showing one
+  localized policy blocker in both editor and reader views when true without revealing the
+  verification mode, and preserving today's display when omitted by an older server, #1110
+  decision 10);
   when a save triggers a step-up challenge, unsaved inputs and pending drafts are discarded on the
   redirect to canonical GET (#1173 decisions 2, 4 and 5). A new
   shape gets its reference page and a line here when its first page is built.
@@ -1012,9 +1030,11 @@ ceiling). Both are answered as refusals rather than as server errors (#1127 deci
   the POST; #1170 decision 11) and the two sensitive admin reads (`GetClientSecret`, `GetUserExport`)
   map to a canonical local `GET` page derived from route parameters alone (action-only routes map to
   their owning `GET` page, brand asset uploads to `/admin/settings/branding`, and
-  `POST /admin/roles/{id}/permissions/confirm` and `POST /admin/settings/remember-browser/confirm`
+  `POST /admin/roles/{id}/permissions/confirm`, `POST /admin/settings/sign-in-methods/confirm`
+  (and `POST /admin/settings/sign-in-methods`), and `POST /admin/settings/remember-browser/confirm`
   (as well as `POST /admin/settings/remember-browser` on step-up) discard pending confirmation
-  drafts and unsaved inputs and return to `/admin/roles/{id}/permissions` or
+  drafts and unsaved inputs and return to `/admin/roles/{id}/permissions`,
+  `/admin/settings/sign-in-methods` or
   `/admin/settings/remember-browser` so the administrator deliberately retries after signing in
   again; `render.SafeStepUpReturnPath` rejects all submission-only and
   confirmation paths). Multi-call form saves (`HandleSettingsPost`, `HandleTokensPost`,

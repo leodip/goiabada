@@ -106,7 +106,12 @@ func resetCleanGetRequest() *http.Request {
 // resetPasswordSettings is what middleware.Settings puts on every request of the application
 // branch. The handler reads the password policy off it and passes it to the validator, which the
 // stubs below pin by matching the policy rather than anything.
-var resetPasswordSettings = &record.Settings{AppName: "Goiabada", PasswordPolicy: record.PasswordPolicyMedium}
+var resetPasswordSettings = &record.Settings{
+	AppName:             "Goiabada",
+	PasswordPolicy:      record.PasswordPolicyMedium,
+	SignInMethodsLevel1: `["pwd"]`,
+	SignInMethodsLevel2: `["otp"]`,
+}
 
 // newResetPost is httptest.NewRequest for a reset submission, carrying resetPasswordSettings.
 func newResetPost(target string, body io.Reader) *http.Request {

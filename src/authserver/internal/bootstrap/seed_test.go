@@ -129,6 +129,10 @@ func assertSeeded(t *testing.T, db *seedDB, cfg Config) string {
 		"a new installation enables remembered browser by default (#1168 decision 2)")
 	assert.Equal(t, 30, settings.RememberBrowserLifetimeDays,
 		"a new installation defaults remembered browser lifetime to 30 days (#1168 decision 2)")
+	assert.Equal(t, `["pwd"]`, settings.SignInMethodsLevel1,
+		"a new installation seeds password at level 1 (#1110 decision 2)")
+	assert.Equal(t, `["otp"]`, settings.SignInMethodsLevel2,
+		"a new installation seeds authenticator app at level 2 (#1110 decision 2)")
 	assert.True(t, settings.AccountDeletionEnabled,
 		"a new installation lets users delete their own account, as migration 000083 gives an existing one (#783)")
 	assert.Equal(t, record.PasswordPolicyNist, settings.PasswordPolicy,

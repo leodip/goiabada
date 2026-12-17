@@ -75,6 +75,7 @@ var (
 	charUpdateGeneralSettings         = &api.UpdateSettingsGeneralRequest{AppName: "Goiabada"}
 	charRememberBrowserDays           = 30
 	charUpdateRememberBrowserSettings = &api.UpdateSettingsRememberBrowserRequest{Enabled: &charBoolFalse, LifetimeDays: &charRememberBrowserDays}
+	charUpdateSignInMethodsSettings   = &api.UpdateSettingsSignInMethodsRequest{Level1: []string{"pwd"}, Level2: []string{"otp"}}
 	charUpdateNewUserDefaults         = &api.UpdateSettingsNewUserDefaultsRequest{RoleIDs: []int64{4}, GroupIDs: []int64{7}, ExpectedRoleIDs: []int64{}, ExpectedGroupIDs: []int64{2}}
 	charUpdateSessionsSettings        = &api.UpdateSettingsSessionsRequest{UserSessionIdleTimeoutInSeconds: 900}
 	charUpdateTokensSettings          = &api.UpdateSettingsTokensRequest{TokenExpirationInSeconds: 300}
@@ -1492,6 +1493,49 @@ func wireCharacterization() []wireCase {
 			successStatus: 200, reply: `{"appName":"Goiabada"}`, want: "Goiabada",
 		},
 
+		// --- settings_sign_in_methods.go --------------------------------------------------
+		{
+			name: "GetSettingsSignInMethods",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				got, err := c.GetSettingsSignInMethods(ctx, charAccessToken)
+				if err != nil {
+					return nil, err
+				}
+				return *got, nil
+			},
+			verb: "GET", path: "/api/v1/admin/settings/sign-in-methods", contentType: charJSON,
+			successStatus: 200, reply: `{"level1":["pwd"],"level2":["otp"],"methods":[],"hints":[],"warnings":[],"diagnostics":[]}`,
+			want: api.SettingsSignInMethodsResponse{
+				Level1:      []string{"pwd"},
+				Level2:      []string{"otp"},
+				Methods:     []api.SignInMethodResponse{},
+				Hints:       []api.SignInMethodAdviceResponse{},
+				Warnings:    []api.SignInMethodAdviceResponse{},
+				Diagnostics: []api.SignInMethodDiagnosticResponse{},
+			},
+		},
+		{
+			name: "UpdateSettingsSignInMethods",
+			call: func(ctx context.Context, c *AuthServerClient) (any, error) {
+				got, err := c.UpdateSettingsSignInMethods(ctx, charAccessToken, charUpdateSignInMethodsSettings)
+				if err != nil {
+					return nil, err
+				}
+				return *got, nil
+			},
+			verb: "PUT", path: "/api/v1/admin/settings/sign-in-methods", contentType: charJSON,
+			bodyOf:        charUpdateSignInMethodsSettings,
+			successStatus: 200, reply: `{"level1":["pwd"],"level2":["otp"],"methods":[],"hints":[],"warnings":[],"diagnostics":[]}`,
+			want: api.SettingsSignInMethodsResponse{
+				Level1:      []string{"pwd"},
+				Level2:      []string{"otp"},
+				Methods:     []api.SignInMethodResponse{},
+				Hints:       []api.SignInMethodAdviceResponse{},
+				Warnings:    []api.SignInMethodAdviceResponse{},
+				Diagnostics: []api.SignInMethodDiagnosticResponse{},
+			},
+		},
+
 		// --- settings_remember_browser.go -------------------------------------------------
 		{
 			name: "GetSettingsRememberBrowser",
@@ -2570,6 +2614,7 @@ func wireCharacterization() []wireCase {
 					got.GlobalSettings.TokenExpirationInSeconds,
 					got.GlobalSettings.PKCERequired,
 					got.GlobalSettings.RememberBrowserEnabled,
+					got.GlobalSettings.RememberBrowserBlockedByPolicy,
 					got.CallerCan.Change,
 					got.CallerCan.ReadOrReplaceSecret,
 					got.CallerCan.SwitchAdministrativeScopes,
@@ -2578,10 +2623,10 @@ func wireCharacterization() []wireCase {
 				}, nil
 			},
 			verb: "GET", path: "/api/v1/admin/clients/3", contentType: charJSON, anySuccess2xx: true,
-			reply: `{"client":{"id":3,"allowRememberedBrowser":true},"globalSettings":{"tokenExpirationInSeconds":300,"pkceRequired":true,"rememberBrowserEnabled":true},` +
+			reply: `{"client":{"id":3,"allowRememberedBrowser":true},"globalSettings":{"tokenExpirationInSeconds":300,"pkceRequired":true,"rememberBrowserEnabled":true,"rememberBrowserBlockedByPolicy":true},` +
 				`"callerCan":{"change":true,"readOrReplaceSecret":false,"switchAdministrativeScopes":false,` +
 				`"setBackchannelLogoutUri":true,"addAuthServerToIntrospection":false}}`,
-			want: []any{int64(3), true, 300, true, true, true, false, false, true, false},
+			want: []any{int64(3), true, 300, true, true, true, true, false, false, true, false},
 		},
 		{
 			name: "GetBrand",

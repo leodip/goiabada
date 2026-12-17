@@ -98,6 +98,10 @@ type RememberedBrowserIssuanceCheck struct {
 	ClientRowID      int64
 	OTPSetupRequired bool
 	PresentedSecret  rememberedbrowser.Secret
+	// FreshLevel1Method, when non-empty, names the fresh level-1 proof method bound with this skip
+	// so the locked settings read can veto a method removed from level 1 concurrently (#1110
+	// decision 1).
+	FreshLevel1Method string
 	// EvaluatePolicy evaluates the shared sign-in policy (PurposeIssueBoundSkip for a fresh bound
 	// skip, PurposeReuse for adopted SSO) against the locked rows and post-wait clock after
 	// ConfirmSkipReuseTx succeeded. Nil fails closed.
@@ -265,11 +269,12 @@ func (ci *CodeIssuer) IssueAuthCode(ctx context.Context, tx *sql.Tx, input *Crea
 	}
 
 	// A code naming a level-2 proof is issued only while the user still holds a level-2 method at
-	// the recorded generation, asked on the user under the user's row lock, first in this
-	// transaction. /auth/issue asked a moment ago, but a removal committing since would otherwise
-	// see this code inserted after it, claiming level-2 proof, and redemption would not notice: a
-	// removal does not move the authentication generation it checks (#542, #1109 decision 6).
-	if err := input.Level2Evidence.Recheck(ctx, ci.database, tx, input.UserID); err != nil {
+	// the recorded generation under the active policy, asked on the user under the user's row lock,
+	// first in this transaction. /auth/issue asked a moment ago, but a removal committing since
+	// would otherwise see this code inserted after it, claiming level-2 proof, and redemption would
+	// not notice: a removal does not move the authentication generation it checks (#542, #1109
+	// decision 6, #1110 decision 1).
+	if err := input.Level2Evidence.RecheckWithRegistry(ctx, ci.database, tx, input.UserID, ci.registryOrDefault()); err != nil {
 		return nil, err
 	}
 
@@ -357,11 +362,13 @@ func (ci *CodeIssuer) issueMarkedOptionalAuthCode(ctx context.Context, tx *sql.T
 		return nil, errs.WithStack(ErrIssuingRememberedBrowserDenied)
 	}
 
+	registry := ci.registryOrDefault()
 	lockReq := rememberedbrowser.LockRequest{
 		UserIDs:        []int64{input.UserID},
 		SettingsID:     rb.SettingsID,
 		ClientID:       rb.ClientRowID,
 		Level2Evidence: input.Level2Evidence,
+		Registry:       registry,
 	}
 	if input.Level2Evidence.Claimed {
 		lockReq.Level2EvidenceUserID = input.UserID
@@ -380,6 +387,14 @@ func (ci *CodeIssuer) issueMarkedOptionalAuthCode(ctx context.Context, tx *sql.T
 	user := locks.User(input.UserID)
 	if user == nil {
 		return nil, errs.Errorf("user %v not found", input.UserID)
+	}
+	lockedMethodPolicy, policyErr := registry.ResolveUsablePolicy(ctx, locks.Settings)
+	if policyErr != nil {
+		return nil, policyErr
+	}
+	if rb.FreshLevel1Method != "" &&
+		!registry.FreshLevel1ProofAllowed(lockedMethodPolicy.Usable, rb.FreshLevel1Method, input.AuthMethods, user) {
+		return nil, errs.WithStack(signinmethods.ErrFreshProofDisallowed)
 	}
 
 	lockedEntry, err := rememberedbrowser.AcquireEntryLockTx(ctx, ci.database, tx, locks, input.UserID, rb.PresentedSecret)

@@ -430,7 +430,7 @@ func stepRequestFor(method string, target string, idInQuery string, idInForm str
 	} else {
 		req = httptest.NewRequest(method, target, nil)
 	}
-	return req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+	return req.WithContext(reqctx.WithSettings(req.Context(), defaultSignInTestSettings()))
 }
 
 // The comparison every gated route makes in the loader, once, for a page load and for a submission
@@ -559,12 +559,19 @@ func TestCeremonyStepURL(t *testing.T) {
 	})
 }
 
+func defaultSignInTestSettings() *record.Settings {
+	return &record.Settings{
+		SignInMethodsLevel1: `["pwd"]`,
+		SignInMethodsLevel2: `["otp"]`,
+	}
+}
+
 // renderableRequest carries the settings the real render.Renderer reads out of the context on every
 // render. Without it RenderTemplateToBuffer panics on a nil assertion, which is a property of the
 // renderer rather than of anything under test here.
 func renderableRequest(target string) *http.Request {
 	req := httptest.NewRequest(http.MethodGet, target, nil)
-	return req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+	return req.WithContext(reqctx.WithSettings(req.Context(), defaultSignInTestSettings()))
 }
 
 // TestRejectCeremonyMismatch_AuditsUnderTheRequestsContext is the third of #328's four call

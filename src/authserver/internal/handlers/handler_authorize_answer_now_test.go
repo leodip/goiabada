@@ -99,7 +99,7 @@ func TestHandleAuthorizeGet_AnErrorAnsweredAtOnceLeavesTheSignInInProgress(t *te
 			tc.arrange(database, authorizeValidator, userSessionManager)
 
 			req := withCookies(httptest.NewRequest(http.MethodGet, "/auth/authorize?"+tc.query.Encode(), nil), cookies)
-			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{Issuer: testResponseIssuer}))
+			req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, Issuer: testResponseIssuer}))
 			rr := httptest.NewRecorder()
 
 			handler.ServeHTTP(rr, req)

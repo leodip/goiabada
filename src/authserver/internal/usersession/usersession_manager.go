@@ -158,6 +158,10 @@ type Authentication struct {
 	// reached since the adoption is not one this ceremony may still write, however many of
 	// its methods it merges back (#538). Nil on every bind that adopted no session.
 	AdoptedAuthTime *time.Time
+	// FreshLevel1Method, when non-empty, names the level-1 method proved freshly in this ceremony
+	// so existing locked settings reads can reject a method removed from level 1 concurrently
+	// (#1110 decision 1).
+	FreshLevel1Method string
 }
 
 // ErrStaleAuthentication is returned by a bind or same-user replacement that refused to write onto
@@ -378,6 +382,7 @@ func (u *Manager) startNewUserSession(ctx context.Context, clientID int64, authe
 			lockedEntries rememberedbrowser.LockedOptInEntries
 			lockedEntry   rememberedbrowser.LockedEntry
 		)
+		registry := u.registryOrDefault()
 		switch {
 		case optInActive:
 			if optIn.SuppressCreation {
@@ -391,6 +396,7 @@ func (u *Manager) startNewUserSession(ctx context.Context, clientID int64, authe
 					UserIDs:              []int64{userID},
 					Level2EvidenceUserID: userID,
 					Level2Evidence:       authentication.Level2Evidence,
+					Registry:             registry,
 				})
 				if lockErr != nil {
 					return lockErr
@@ -406,9 +412,20 @@ func (u *Manager) startNewUserSession(ctx context.Context, clientID int64, authe
 					ClientID:             clientID,
 					Level2EvidenceUserID: userID,
 					Level2Evidence:       authentication.Level2Evidence,
+					Registry:             registry,
 				})
 				if lockErr != nil {
 					return lockErr
+				}
+				if locks.Settings != nil {
+					lockedPolicy, policyErr := registry.ResolveUsablePolicy(ctx, locks.Settings)
+					if policyErr != nil {
+						return policyErr
+					}
+					if authentication.FreshLevel1Method != "" &&
+						!registry.FreshLevel1ProofAllowed(lockedPolicy.Usable, authentication.FreshLevel1Method, authentication.AuthMethods, locks.User(userID)) {
+						return errs.WithStack(signinmethods.ErrFreshProofDisallowed)
+					}
 				}
 				lockedEntries, lockErr = rememberedbrowser.AcquireOptInEntriesTx(ctx, u.database, tx, locks, userID, optIn.Predecessor)
 				if lockErr != nil {
@@ -426,16 +443,35 @@ func (u *Manager) startNewUserSession(ctx context.Context, clientID int64, authe
 				ClientID:             clientID,
 				Level2EvidenceUserID: userID,
 				Level2Evidence:       authentication.Level2Evidence,
+				Registry:             registry,
 			})
 			if lockErr != nil {
 				return lockErr
+			}
+			if locks.Settings != nil {
+				lockedPolicy, policyErr := registry.ResolveUsablePolicy(ctx, locks.Settings)
+				if policyErr != nil {
+					return policyErr
+				}
+				if authentication.FreshLevel1Method != "" &&
+					!registry.FreshLevel1ProofAllowed(lockedPolicy.Usable, authentication.FreshLevel1Method, authentication.AuthMethods, locks.User(userID)) {
+					return errs.WithStack(signinmethods.ErrFreshProofDisallowed)
+				}
 			}
 			lockedEntry, lockErr = rememberedbrowser.AcquireEntryLockTx(ctx, u.database, tx, locks, userID, skip.PresentedSecret)
 			if lockErr != nil {
 				return lockErr
 			}
 		default:
-			if claimErr := authentication.Level2Evidence.Recheck(ctx, u.database, tx, userID); claimErr != nil {
+			if authentication.Level2Evidence.Claimed && authentication.Level2Evidence.Policy == nil && settings != nil {
+				resolvedPolicy, policyErr := registry.ResolveUsablePolicy(ctx, settings)
+				if policyErr != nil {
+					return policyErr
+				}
+				if claimErr := authentication.Level2Evidence.RecheckWithPolicy(ctx, u.database, tx, userID, registry, resolvedPolicy.Usable); claimErr != nil {
+					return claimErr
+				}
+			} else if claimErr := authentication.Level2Evidence.RecheckWithRegistry(ctx, u.database, tx, userID, registry); claimErr != nil {
 				return claimErr
 			}
 		}
@@ -479,14 +515,14 @@ func (u *Manager) startNewUserSession(ctx context.Context, clientID int64, authe
 		}
 		if optInActive && !optIn.SuppressCreation {
 			var optInErr error
-			attemptOptIn, optInErr = confirmRememberedBrowserOptInTx(ctx, u.database, tx, locks, lockedEntries, userID, optIn, utcNow)
+			attemptOptIn, optInErr = confirmRememberedBrowserOptInTx(ctx, u.database, tx, locks, lockedEntries, userID, optIn, registry, utcNow)
 			if optInErr != nil {
 				return optInErr
 			}
 		}
 		if skipActive {
 			var skipErr error
-			attemptSkip, skipErr = confirmRememberedBrowserSkipTx(tx, locks, lockedEntry, userID, skip, utcNow)
+			attemptSkip, skipErr = confirmRememberedBrowserSkipTx(tx, locks, lockedEntry, userID, skip, registry, utcNow)
 			if skipErr != nil {
 				return skipErr
 			}
@@ -827,6 +863,7 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 			lockedEntries rememberedbrowser.LockedOptInEntries
 			lockedEntry   rememberedbrowser.LockedEntry
 		)
+		registry := u.registryOrDefault()
 		switch {
 		case optInActive:
 			if optIn.SuppressCreation {
@@ -841,9 +878,20 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 					SettingsID:           optIn.SettingsID,
 					Level2EvidenceUserID: authentication.UserID,
 					Level2Evidence:       authentication.Level2Evidence,
+					Registry:             registry,
 				})
 				if lockErr != nil {
 					return lockErr
+				}
+				if locks.Settings != nil {
+					lockedPolicy, policyErr := registry.ResolveUsablePolicy(ctx, locks.Settings)
+					if policyErr != nil {
+						return policyErr
+					}
+					if authentication.FreshLevel1Method != "" &&
+						!registry.FreshLevel1ProofAllowed(lockedPolicy.Usable, authentication.FreshLevel1Method, authentication.AuthMethods, locks.User(authentication.UserID)) {
+						return errs.WithStack(signinmethods.ErrFreshProofDisallowed)
+					}
 				}
 			} else {
 				// Participating opt-in lock order (#1169 decisions 7 and 10, #1172 decision 5):
@@ -856,9 +904,20 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 					ClientID:             clientID,
 					Level2EvidenceUserID: authentication.UserID,
 					Level2Evidence:       authentication.Level2Evidence,
+					Registry:             registry,
 				})
 				if lockErr != nil {
 					return lockErr
+				}
+				if locks.Settings != nil {
+					lockedPolicy, policyErr := registry.ResolveUsablePolicy(ctx, locks.Settings)
+					if policyErr != nil {
+						return policyErr
+					}
+					if authentication.FreshLevel1Method != "" &&
+						!registry.FreshLevel1ProofAllowed(lockedPolicy.Usable, authentication.FreshLevel1Method, authentication.AuthMethods, locks.User(authentication.UserID)) {
+						return errs.WithStack(signinmethods.ErrFreshProofDisallowed)
+					}
 				}
 				lockedEntries, lockErr = rememberedbrowser.AcquireOptInEntriesTx(ctx, u.database, tx, locks, authentication.UserID, optIn.Predecessor)
 				if lockErr != nil {
@@ -876,9 +935,20 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 				ClientID:             clientID,
 				Level2EvidenceUserID: authentication.UserID,
 				Level2Evidence:       authentication.Level2Evidence,
+				Registry:             registry,
 			})
 			if lockErr != nil {
 				return lockErr
+			}
+			if locks.Settings != nil {
+				lockedPolicy, policyErr := registry.ResolveUsablePolicy(ctx, locks.Settings)
+				if policyErr != nil {
+					return policyErr
+				}
+				if authentication.FreshLevel1Method != "" &&
+					!registry.FreshLevel1ProofAllowed(lockedPolicy.Usable, authentication.FreshLevel1Method, authentication.AuthMethods, locks.User(authentication.UserID)) {
+					return errs.WithStack(signinmethods.ErrFreshProofDisallowed)
+				}
 			}
 			lockedEntry, lockErr = rememberedbrowser.AcquireEntryLockTx(ctx, u.database, tx, locks, authentication.UserID, skip.PresentedSecret)
 			if lockErr != nil {
@@ -894,12 +964,13 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 				UserIDs:              []int64{authentication.UserID},
 				Level2EvidenceUserID: authentication.UserID,
 				Level2Evidence:       authentication.Level2Evidence,
+				Registry:             registry,
 			})
 			if lockErr != nil {
 				return lockErr
 			}
 		default:
-			if claimErr := authentication.Level2Evidence.Recheck(ctx, u.database, tx, authentication.UserID); claimErr != nil {
+			if claimErr := authentication.Level2Evidence.RecheckWithRegistry(ctx, u.database, tx, authentication.UserID, registry); claimErr != nil {
 				return claimErr
 			}
 		}
@@ -956,14 +1027,14 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 		}
 		if optInActive && !optIn.SuppressCreation {
 			var optInErr error
-			attemptOptIn, optInErr = confirmRememberedBrowserOptInTx(ctx, u.database, tx, locks, lockedEntries, authentication.UserID, optIn, utcNow)
+			attemptOptIn, optInErr = confirmRememberedBrowserOptInTx(ctx, u.database, tx, locks, lockedEntries, authentication.UserID, optIn, registry, utcNow)
 			if optInErr != nil {
 				return optInErr
 			}
 		}
 		if skipActive {
 			var skipErr error
-			attemptSkip, skipErr = confirmRememberedBrowserSkipTx(tx, locks, lockedEntry, authentication.UserID, skip, utcNow)
+			attemptSkip, skipErr = confirmRememberedBrowserSkipTx(tx, locks, lockedEntry, authentication.UserID, skip, registry, utcNow)
 			if skipErr != nil {
 				return skipErr
 			}

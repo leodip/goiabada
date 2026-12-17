@@ -345,6 +345,23 @@ func TestRecover_TurningTurnstileOffAloneTellsNoApp(t *testing.T) {
 	assert.Empty(t, rc.all())
 }
 
+// TestRecover_ResetSignInMethodsAloneTellsNoApp: --reset-sign-in-methods alone ends no session, so
+// it sends nothing and says nothing about apps (#1110 decision 7).
+func TestRecover_ResetSignInMethodsAloneTellsNoApp(t *testing.T) {
+	db, _ := newRecoverDatabase(t)
+	setSignInMethodsOnRow(t, db, `[]`, `["otp"]`)
+	user := recoverUser(t, db)
+	rc := newLogoutReceiver(t, db, user.ID, nil)
+	app := seedLogoutClient(t, db, "app-sub-only", rc.server.URL+"/sub-only", false)
+	seedLogoutSession(t, db, user.ID, "sid-valid", time.Minute, app)
+
+	code, stdout, stderr := runRecoverOn(t, db, &recoverAuditRecorder{}, recoverInvocation{resetSignInMethods: true})
+
+	assert.Equal(t, migrateExitOK, code, stderr)
+	assert.NotContains(t, stdout, "app")
+	assert.Empty(t, rc.all())
+}
+
 // TestRecover_AnUnusableDataKeyLeavesTheRecoveryAndSaysTheAppsWereNotTold: the recovery needs no
 // data key, so one that is missing still recovers the user, with the exit status of the recovery.
 // No logout token can be signed without it, so the command says on stderr that the app was not

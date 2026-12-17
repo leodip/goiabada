@@ -140,6 +140,7 @@ func TestHandleAuthLevel2Get_AStepResumingAfterANewerAuthorize(t *testing.T) {
 			})
 			authContext.AuthState = ceremony.AuthStateRequiresLevel2
 			authContext.UserID = 1
+			authContext.AuthMethods = "pwd"
 			authContext.Level1AuthCompleted = true
 			authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 			require.NoError(t, ceremonyStore.AddAuthContext(seed, httptest.NewRequest(http.MethodGet, "/auth/authorize", nil),
@@ -298,6 +299,7 @@ func TestHandleAuthLevel1CompletedGet_AReplacedCeremonyAnswersNoLongerActive(t *
 			})
 			authContext.AuthState = ceremony.AuthStateLevel1Completed
 			authContext.UserID = 1
+			authContext.AuthMethods = "pwd"
 			authContext.Level1AuthCompleted = true
 			authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
@@ -339,7 +341,7 @@ func TestHandleAuthOTPGet_AReplacedCeremonyAnswersNoLongerActive(t *testing.T) {
 			})
 
 			req := withSettings(httptest.NewRequest(http.MethodGet, "/auth/otp?ceremony="+testCeremonyID, nil),
-				&record.Settings{AppName: "TestApp"})
+				&record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`, AppName: "TestApp"})
 			rr := httptest.NewRecorder()
 			authContext := ceremony.NewAuthContext(ceremony.Request{
 				CeremonyID: testCeremonyID,
@@ -347,6 +349,7 @@ func TestHandleAuthOTPGet_AReplacedCeremonyAnswersNoLongerActive(t *testing.T) {
 			})
 			authContext.AuthState = ceremony.AuthStateLevel2OTP
 			authContext.UserID = 1
+			authContext.AuthMethods = "pwd"
 			authContext.Level1AuthCompleted = true
 			authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 			// A key this ceremony already generated, so the enrolment arm draws no new one.

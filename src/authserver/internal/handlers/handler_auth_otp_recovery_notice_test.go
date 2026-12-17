@@ -71,6 +71,7 @@ func otpNoticeCeremony() *ceremony.AuthContext {
 	})
 	ac.AuthState = ceremony.AuthStateLevel2OTP
 	ac.UserID = 1
+	ac.AuthMethods = "pwd"
 	ac.Level1AuthCompleted = true
 	ac.Level1VerifiedAt = recentPasswordVerifiedAt()
 	return ac

@@ -111,6 +111,7 @@ func TestHandleAuthOTPPost_NoticesGoToTheRowTheChangeCommittedBeside(t *testing.
 				authContext.AuthState = ceremony.AuthStateLevel2OTP
 				authContext.UserID = 1
 				authContext.OTPKeyURL = otpTestKeyURL(secret)
+				authContext.AuthMethods = "pwd"
 				authContext.Level1AuthCompleted = true
 				authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 				ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)

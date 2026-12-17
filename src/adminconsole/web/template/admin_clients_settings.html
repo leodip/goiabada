@@ -11,14 +11,15 @@
 {{- $canSwitchAdminScopes := and (Can $.ctx "full-administrator") .callerCan.SwitchAdministrativeScopes (not .client.IsSystemLevelClient) }}
 {{- $canReadSettings := Can $.ctx "settings.read" }}
 {{- $globalRememberBrowser := false }}
-{{- if .global }}{{- $globalRememberBrowser = .global.RememberBrowserEnabled }}{{- end }}
+{{- $blockPolicy := false }}
+{{- if .global }}{{- $globalRememberBrowser = .global.RememberBrowserEnabled }}{{- $blockPolicy = .global.RememberBrowserBlockedByPolicy }}{{- end }}
 {{- $blockGlobalOff := not $globalRememberBrowser }}
 {{- $blockClientDisabled := not .storedClient.Enabled }}
 {{- $blockParticipationOff := not .storedClient.AllowRememberedBrowser }}
 {{- $blockAuthCodeOff := not .storedClient.AuthorizationCodeEnabled }}
 {{- $blockLevel1 := eq .storedClient.DefaultACRLevel "urn:goiabada:level1" }}
 {{- $blockMandatory := eq .storedClient.DefaultACRLevel "urn:goiabada:level2_mandatory" }}
-{{- $hasRememberBrowserBlocker := or $blockGlobalOff $blockClientDisabled $blockParticipationOff $blockAuthCodeOff $blockLevel1 $blockMandatory }}
+{{- $hasRememberBrowserBlocker := or $blockGlobalOff $blockPolicy $blockClientDisabled $blockParticipationOff $blockAuthCodeOff $blockLevel1 $blockMandatory }}
 
 {{ if $canEdit }}
 {{/* errorField names the field a refusal is about: each refusal about a field is drawn as a
@@ -190,6 +191,7 @@
       <p>{{ T $.ctx "adminconsole.admin_clients.settings.remember_browser_summary.blocked" }}</p>
       <ul class="list-disc ps-5 grid gap-0.5">
         {{ if $blockGlobalOff }}<li>{{ T $.ctx "adminconsole.admin_clients.settings.remember_browser_blocker.global_off" }}</li>{{ end }}
+        {{ if $blockPolicy }}<li>{{ T $.ctx "adminconsole.admin_clients.settings.remember_browser_blocker.policy" }}</li>{{ end }}
         {{ if $blockClientDisabled }}<li>{{ T $.ctx "adminconsole.admin_clients.settings.remember_browser_blocker.client_disabled" }}</li>{{ end }}
         {{ if $blockParticipationOff }}<li>{{ T $.ctx "adminconsole.admin_clients.settings.remember_browser_blocker.participation_off" }}</li>{{ end }}
         {{ if $blockAuthCodeOff }}<li>{{ T $.ctx "adminconsole.admin_clients.settings.remember_browser_blocker.auth_code_off" }}</li>{{ end }}
@@ -340,6 +342,7 @@
         <p>{{ T $.ctx "adminconsole.admin_clients.settings.remember_browser_summary.blocked" }}</p>
         <ul class="list-disc ps-5 grid gap-0.5 mt-1">
           {{ if $blockGlobalOff }}<li>{{ T $.ctx "adminconsole.admin_clients.settings.remember_browser_blocker.global_off" }}</li>{{ end }}
+          {{ if $blockPolicy }}<li>{{ T $.ctx "adminconsole.admin_clients.settings.remember_browser_blocker.policy" }}</li>{{ end }}
           {{ if $blockClientDisabled }}<li>{{ T $.ctx "adminconsole.admin_clients.settings.remember_browser_blocker.client_disabled" }}</li>{{ end }}
           {{ if $blockParticipationOff }}<li>{{ T $.ctx "adminconsole.admin_clients.settings.remember_browser_blocker.participation_off" }}</li>{{ end }}
           {{ if $blockAuthCodeOff }}<li>{{ T $.ctx "adminconsole.admin_clients.settings.remember_browser_blocker.auth_code_off" }}</li>{{ end }}

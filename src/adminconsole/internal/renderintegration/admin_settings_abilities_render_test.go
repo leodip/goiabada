@@ -174,6 +174,48 @@ func TestRender_AdminSettings_Abilities(t *testing.T) {
 			rememberBrowserBind(), nil, "openid authserver:manage-settings", "en", settings)
 		assert.Contains(t, writerRB, `<form`)
 		assert.Contains(t, writerRB, `id="btnSave"`)
+
+		signInMethodsBind := func() map[string]interface{} {
+			pwd := adminsettingshandlers.SignInMethodRow{
+				ID: "pwd", DOMID: "level1-pwd", Name: "Password", Checked: true, Available: true,
+				Kinds: []adminsettingshandlers.SignInMethodLabelItem{{ID: "knowledge", Label: "Knowledge"}},
+			}
+			otp := adminsettingshandlers.SignInMethodRow{
+				ID: "otp", DOMID: "level2-otp", Name: "Authenticator app", Checked: true, Available: true,
+				Kinds:     []adminsettingshandlers.SignInMethodLabelItem{{ID: "possession", Label: "Possession"}},
+				Fallbacks: []adminsettingshandlers.SignInMethodFallbackItem{{ID: "recovery_code", Name: "Recovery codes"}},
+			}
+			return map[string]interface{}{
+				"view": adminsettingshandlers.SettingsSignInMethodsView{
+					Level1: adminsettingshandlers.SignInMethodsLevelView{
+						Level:               1,
+						Methods:             []adminsettingshandlers.SignInMethodRow{pwd},
+						SelectedMethods:     []adminsettingshandlers.SignInMethodRow{pwd},
+						HasFocusableControl: true,
+						Hints:               []adminsettingshandlers.SignInMethodAdviceItem{{Code: "restricted_level1", Level: 1, Message: "Users without a password cannot sign in."}},
+					},
+					Level2: adminsettingshandlers.SignInMethodsLevelView{
+						Level:               2,
+						Methods:             []adminsettingshandlers.SignInMethodRow{otp},
+						SelectedMethods:     []adminsettingshandlers.SignInMethodRow{otp},
+						HasFocusableControl: true,
+					},
+				},
+			}
+		}
+		readerSIM := renderPageWithScope(t, renderer, "/admin/settings/sign-in-methods", "/layouts/menu_layout.html", "/admin_settings_sign_in_methods.html",
+			signInMethodsBind(), nil, "openid authserver:read-settings", "en", settings)
+		assert.Contains(t, readerSIM, "Password")
+		assert.Contains(t, readerSIM, "Authenticator app")
+		assert.Contains(t, readerSIM, "Recovery codes")
+		assert.Contains(t, readerSIM, "Users without a password cannot sign in.")
+		assert.NotContains(t, readerSIM, `<form`)
+		assert.NotContains(t, readerSIM, `id="btnSave"`)
+
+		writerSIM := renderPageWithScope(t, renderer, "/admin/settings/sign-in-methods", "/layouts/menu_layout.html", "/admin_settings_sign_in_methods.html",
+			signInMethodsBind(), nil, "openid authserver:manage-settings", "en", settings)
+		assert.Contains(t, writerSIM, `<form`)
+		assert.Contains(t, writerSIM, `id="btnSave"`)
 	})
 
 	t.Run("Keys gates Rotate and Revoke on keys.write while keeping public key viewers for keys.read", func(t *testing.T) {

@@ -72,6 +72,11 @@ const RolePermissionsDrafts string = "RolePermissionsDrafts"
 // registration.
 const RememberBrowserSettingsDrafts string = "RememberBrowserSettingsDrafts"
 
+// SignInMethodsSettingsDrafts holds the signed-in administrator's pending sign-in methods policy
+// confirmation drafts as a JSON string, bounded to five short-lived session- and subject-bound
+// drafts (#1110 decision 9). Stored as a plain string so gob needs no type registration.
+const SignInMethodsSettingsDrafts string = "SignInMethodsSettingsDrafts"
+
 // ConfirmationDraftKeys returns the session keys holding pending confirmation drafts. Every key
 // returned here is cleared during sign-in when the browser session does not already belong to the
 // same verified subject, so confirmation drafts never transfer across identities.
@@ -79,6 +84,7 @@ func ConfirmationDraftKeys() []string {
 	return []string{
 		RolePermissionsDrafts,
 		RememberBrowserSettingsDrafts,
+		SignInMethodsSettingsDrafts,
 	}
 }
 

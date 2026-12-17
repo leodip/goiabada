@@ -307,6 +307,15 @@ func TestAuthServerClient_EveryAdminMethodNamesItsAbilityAndEveryAccountMethodNa
 	assert.Nil(t, MethodAbilities("NoSuchMethod"))
 }
 
+func TestGetClient_OlderServerOmitsRememberBrowserBlockedByPolicy(t *testing.T) {
+	client, _ := charServer(t, http.StatusOK,
+		`{"client":{"id":3,"allowRememberedBrowser":true},"globalSettings":{"rememberBrowserEnabled":true},"callerCan":{"change":true}}`)
+	got, err := client.GetClient(context.Background(), charAccessToken, 3)
+	require.NoError(t, err)
+	assert.True(t, got.GlobalSettings.RememberBrowserEnabled)
+	assert.False(t, got.GlobalSettings.RememberBrowserBlockedByPolicy)
+}
+
 // failingBody answers the recorded bytes and then fails, which is what a connection dropped
 // mid-response looks like to io.ReadAll.
 type failingBody struct {

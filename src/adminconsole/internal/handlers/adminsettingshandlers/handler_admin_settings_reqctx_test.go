@@ -57,6 +57,15 @@ func TestAdminSettingsHandlers_AnAbsentTokenSetIsAnsweredWithTheSentinel(t *test
 		{"HandleNewUserDefaultsPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
 			return HandleNewUserDefaultsPost(h, nil, c, nil, consoleBaseURL)
 		}, handlertest.Request(http.MethodPost, "/admin/settings/new-user-defaults", handlertest.WithForm(url.Values{}))},
+		{"HandleSignInMethodsGet", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
+			return HandleSignInMethodsGet(h, nil, c)
+		}, handlertest.Request(http.MethodGet, "/admin/settings/sign-in-methods")},
+		{"HandleSignInMethodsPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
+			return HandleSignInMethodsPost(h, nil, c, nil, nil, consoleBaseURL)
+		}, handlertest.Request(http.MethodPost, "/admin/settings/sign-in-methods", handlertest.WithForm(url.Values{}))},
+		{"HandleSignInMethodsConfirmPost", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
+			return HandleSignInMethodsConfirmPost(h, nil, c, nil, nil, consoleBaseURL)
+		}, handlertest.Request(http.MethodPost, "/admin/settings/sign-in-methods/confirm", handlertest.WithForm(url.Values{}))},
 		{"HandleRememberBrowserGet", func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
 			return HandleRememberBrowserGet(h, nil, c)
 		}, handlertest.Request(http.MethodGet, "/admin/settings/remember-browser")},

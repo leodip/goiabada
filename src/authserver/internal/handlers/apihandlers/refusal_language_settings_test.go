@@ -126,6 +126,19 @@ func TestSettingsGeneralSessionsTokensRefusals_AreInTheRequestsLanguage(t *testi
 				return HandleSettingsRememberBrowserPut(database, handlersmocks.NewAuditLogger(t))
 			})
 	}
+	signInMethods := func(body map[string]any, needsTx bool) func(*testing.T, string) *httptest.ResponseRecorder {
+		var expect func(*datamocks.Database)
+		if needsTx {
+			expect = expectSettingsSave
+		}
+		return settingsRefusal(http.MethodPut, "/api/v1/admin/settings/sign-in-methods", body, &record.Settings{
+			ID:                  1,
+			SignInMethodsLevel1: `["pwd"]`,
+			SignInMethodsLevel2: `["otp"]`,
+		}, expect, func(t *testing.T, database *datamocks.Database) http.Handler {
+			return HandleSettingsSignInMethodsPut(database, handlersmocks.NewAuditLogger(t))
+		})
+	}
 	tokens := func(expiration, idle, lifetime int) func(*testing.T, string) *httptest.ResponseRecorder {
 		body := map[string]any{
 			"tokenExpirationInSeconds":                expiration,
@@ -361,6 +374,30 @@ func TestSettingsGeneralSessionsTokensRefusals_AreInTheRequestsLanguage(t *testi
 			code:       "handler.settings_remember_browser.lifetime_days_out_of_range",
 			english:    "The remembered-browser lifetime must be between 1 and 90 days.",
 			portuguese: "A duração para lembrar o navegador precisa estar entre 1 e 90 dias.",
+		},
+		{
+			name:       "missing sign-in methods level 1",
+			serve:      signInMethods(map[string]any{"level2": []string{"otp"}}, false),
+			status:     http.StatusBadRequest,
+			code:       "handler.settings_sign_in_methods.level_required",
+			english:    "Level 1 sign-in methods are required.",
+			portuguese: "Os métodos de acesso do nível 1 são obrigatórios.",
+		},
+		{
+			name:       "empty sign-in methods level 2",
+			serve:      signInMethods(map[string]any{"level1": []string{"pwd"}, "level2": []string{}}, true),
+			status:     http.StatusBadRequest,
+			code:       "handler.settings_sign_in_methods.level_empty",
+			english:    "Choose at least one sign-in method for level 2.",
+			portuguese: "Escolha pelo menos um método de acesso para o nível 2.",
+		},
+		{
+			name:       "unknown sign-in method at level 1",
+			serve:      signInMethods(map[string]any{"level1": []string{"bogus"}, "level2": []string{"otp"}}, true),
+			status:     http.StatusBadRequest,
+			code:       "handler.settings_sign_in_methods.unknown_method",
+			english:    "Level 1 contains an unknown sign-in method.",
+			portuguese: "O nível 1 contém um método de acesso desconhecido.",
 		},
 		{
 			name:       "a token expiration of zero",

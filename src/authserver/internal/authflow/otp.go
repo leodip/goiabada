@@ -64,6 +64,7 @@ type OTPPrompt struct {
 	auditLogger     auditLogger
 	keyGenerator    otpKeyGenerator
 	rememberBrowser rememberbrowser.SignInPolicy
+	registry        *signinmethods.Registry
 	now             func() time.Time
 }
 
@@ -78,7 +79,25 @@ func NewOTPPrompt(database otpStepDatabase, sessions sessionValidity, auditLogge
 		auditLogger:     auditLogger,
 		keyGenerator:    keyGenerator,
 		rememberBrowser: rememberBrowser,
+		registry:        signinmethods.Default(),
 	}
+}
+
+// WithRegistry configures the sign-in method registry; nil uses signinmethods.Default().
+func (o *OTPPrompt) WithRegistry(registry *signinmethods.Registry) *OTPPrompt {
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+	o.registry = registry
+	o.rememberBrowser = o.rememberBrowser.WithRegistry(registry)
+	return o
+}
+
+func (o *OTPPrompt) registryOrDefault() *signinmethods.Registry {
+	if o.registry == nil {
+		return signinmethods.Default()
+	}
+	return o.registry
 }
 
 // WithNow configures the clock checkStepProof reads; nil uses time.Now().UTC().
@@ -136,8 +155,9 @@ func (o *OTPPrompt) Run(ctx context.Context, browser stepProofBrowser, settings 
 	authContext *ceremony.AuthContext, sessionIdentifier string, recoveryCodeForm bool) (OTPPromptResult, error) {
 
 	now := nowUTC(o.now)
+	registry := o.registryOrDefault()
 	proof, err := checkStepProof(ctx, o.database, o.sessions, o.auditLogger, browser, settings,
-		authContext, sessionIdentifier, now)
+		authContext, sessionIdentifier, now, registry)
 	if err != nil {
 		return OTPPromptResult{}, err
 	}
@@ -148,6 +168,10 @@ func (o *OTPPrompt) Run(ctx context.Context, browser stepProofBrowser, settings 
 		return OTPPromptResult{ClientError: proof.ClientError, ClearErr: proof.ClearErr}, nil
 	}
 	user := proof.User
+	if !registry.AcceptsProofForUser(proof.Policy, signinmethods.Level2, signinmethods.IDOTP, user) {
+		restarted := restartStepProof(ctx, browser, authContext, "method_disallowed")
+		return OTPPromptResult{NextStep: "/auth/level1", SaveErr: restarted.SaveErr}, nil
+	}
 
 	client, display, err := loadClientAndDisplay(ctx, o.database, authContext)
 	if err != nil {
@@ -234,6 +258,7 @@ type OTPSubmission struct {
 	auditLogger     auditLogger
 	dataCipher      *encryption.DataCipher
 	rememberBrowser rememberbrowser.SignInPolicy
+	registry        *signinmethods.Registry
 	now             func() time.Time
 }
 
@@ -249,7 +274,25 @@ func NewOTPSubmission(database otpSubmissionDatabase, sessions sessionValidity, 
 		auditLogger:     auditLogger,
 		dataCipher:      dataCipher,
 		rememberBrowser: rememberBrowser,
+		registry:        signinmethods.Default(),
 	}
+}
+
+// WithRegistry configures the sign-in method registry; nil uses signinmethods.Default().
+func (o *OTPSubmission) WithRegistry(registry *signinmethods.Registry) *OTPSubmission {
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+	o.registry = registry
+	o.rememberBrowser = o.rememberBrowser.WithRegistry(registry)
+	return o
+}
+
+func (o *OTPSubmission) registryOrDefault() *signinmethods.Registry {
+	if o.registry == nil {
+		return signinmethods.Default()
+	}
+	return o.registry
 }
 
 // WithNow configures the clock checkStepProof and OTP verification read; nil uses time.Now().UTC().
@@ -400,8 +443,9 @@ func (o *OTPSubmission) Run(ctx context.Context, browser otpSubmissionBrowser, s
 	readSubmission func() OTPFormSubmission) (OTPSubmissionResult, error) {
 
 	now := nowUTC(o.now)
+	registry := o.registryOrDefault()
 	proof, err := checkStepProof(ctx, o.database, o.sessions, o.auditLogger, browser, settings,
-		authContext, sessionIdentifier, now)
+		authContext, sessionIdentifier, now, registry)
 	if err != nil {
 		return OTPSubmissionResult{}, err
 	}
@@ -415,9 +459,17 @@ func (o *OTPSubmission) Run(ctx context.Context, browser otpSubmissionBrowser, s
 			ClearErr:    proof.ClearErr,
 		}, nil
 	}
+	if !registry.AcceptsProofForUser(proof.Policy, signinmethods.Level2, signinmethods.IDOTP, proof.User) {
+		restarted := restartStepProof(ctx, browser, authContext, "method_disallowed")
+		return OTPSubmissionResult{Answer: OTPRestarted, NextStep: "/auth/level1", SaveErr: restarted.SaveErr}, nil
+	}
 
 	submitted := readSubmission()
 	if submitted.Kind == OTPFormRecoveryCode {
+		if !registry.AcceptsProofForUser(proof.Policy, signinmethods.Level2, signinmethods.IDRecoveryCode, proof.User) {
+			restarted := restartStepProof(ctx, browser, authContext, "method_disallowed")
+			return OTPSubmissionResult{Answer: OTPRestarted, NextStep: "/auth/level1", SaveErr: restarted.SaveErr}, nil
+		}
 		return o.runRecoveryCode(ctx, browser, settings, authContext, proof.User, now, submitted.Code)
 	}
 	return o.runCode(ctx, browser, settings, authContext, proof.User, now, submitted)

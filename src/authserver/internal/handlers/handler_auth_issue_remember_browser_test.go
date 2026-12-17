@@ -66,6 +66,8 @@ func newMarkedIssueFixture(t *testing.T, freshBound bool, prompt string) *marked
 	_ = secret
 
 	settings := &record.Settings{
+		SignInMethodsLevel1:             `["pwd"]`,
+		SignInMethodsLevel2:             `["otp"]`,
 		ID:                              1,
 		RememberBrowserEnabled:          true,
 		RememberBrowserLifetimeDays:     30,

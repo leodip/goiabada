@@ -129,6 +129,7 @@ A row whose owner is not `kernel` names the issue that moves it. A `kernel` row 
 | `core/securerandom` | kernel | — |
 | `core/sessionstore` | kernel | — |
 | `core/shutdownbudget` | kernel | — |
+| `core/signinmethodadvice` | kernel | — |
 | `core/sourceroot` | kernel | — |
 | `core/stylingcontract` | kernel | — |
 | `core/timezones` | kernel | — |
@@ -320,6 +321,11 @@ Notes on rows that are not self-evident:
   route under an ability from it, and from #1127 the admin console reads the same table for its
   pages and controls so route gates and UI checks cannot drift apart (#1131). It imports only the
   standard library and `core/builtin`.
+- `core/signinmethodadvice` is kernel because both applications evaluate the same pure sign-in
+  method advice and confirmation-diff rules over method metadata: the auth server produces hints
+  and warnings on GET and PUT from it, and the admin console evaluates preview advice and detects
+  newly introduced warnings before confirmation from the same rule so the two cannot disagree
+  (#1110 decision 9). It imports only the standard library.
 - `core/builtin` is `kernel`, and package granularity cannot hold it: a constant is a string, so
   an auth-server-only name declared there costs nothing at compile time and breaks none of the
   rules below (#351, #420). It and `core/buildinfo` are what

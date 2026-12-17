@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/authserver/internal/urlmatch"
 	"github.com/leodip/goiabada/core/api"
 )
@@ -807,9 +809,16 @@ func ToClientSecretRotationStatusResponse(r *record.AdminConsoleSecretRotation) 
 }
 
 // ToClientGlobalSettingsResponse projects the installation defaults a client can inherit and the
-// deployment remembered-browser switch, returned beside client on GET /api/v1/admin/clients/{id}
-// (#1131, #1168).
-func ToClientGlobalSettingsResponse(settings *record.Settings) api.ClientGlobalSettingsResponse {
+// remembered-browser policy status for client, returned beside client on
+// GET /api/v1/admin/clients/{id} (#1131, #1168, #1110 decision 10).
+func ToClientGlobalSettingsResponse(settings *record.Settings, client *record.Client) api.ClientGlobalSettingsResponse {
+	return ToClientGlobalSettingsResponseWithRegistry(settings, client, signinmethods.Default())
+}
+
+// ToClientGlobalSettingsResponseWithRegistry projects ClientGlobalSettingsResponse evaluating
+// RememberBrowserBlockedByPolicy against registry's active deployment policy and the built-in
+// admin console's verify-at-entry restriction for client (#1110 decision 10).
+func ToClientGlobalSettingsResponseWithRegistry(settings *record.Settings, client *record.Client, registry *signinmethods.Registry) api.ClientGlobalSettingsResponse {
 	if settings == nil {
 		return api.ClientGlobalSettingsResponse{}
 	}
@@ -823,7 +832,109 @@ func ToClientGlobalSettingsResponse(settings *record.Settings) api.ClientGlobalS
 		IncludeOpenIDConnectClaimsInAccessToken: settings.IncludeOpenIDConnectClaimsInAccessToken,
 		IncludeOpenIDConnectClaimsInIDToken:     settings.IncludeOpenIDConnectClaimsInIDToken,
 		RememberBrowserEnabled:                  settings.RememberBrowserEnabled,
+		RememberBrowserBlockedByPolicy:          rememberbrowser.PolicyBlocksRememberedBrowser(registry, settings, client),
 	}
+}
+
+// ToSettingsSignInMethodsResponse projects the complete sign-in methods configuration returned by
+// GET and successful PUT /api/v1/admin/settings/sign-in-methods using the default registry (#1110
+// decisions 6 and 9).
+func ToSettingsSignInMethodsResponse(settings *record.Settings) api.SettingsSignInMethodsResponse {
+	return ToSettingsSignInMethodsResponseWithRegistry(settings, signinmethods.Default())
+}
+
+// ToSettingsSignInMethodsResponseWithRegistry projects SettingsSignInMethodsResponse against
+// registry (#1110 decisions 6 and 9).
+func ToSettingsSignInMethodsResponseWithRegistry(settings *record.Settings, registry *signinmethods.Registry) api.SettingsSignInMethodsResponse {
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+	policy := registry.ParsePolicy(settings)
+	return ToSettingsSignInMethodsResponseFromPolicy(settings, registry, policy)
+}
+
+// ToSettingsSignInMethodsResponseFromPolicy projects SettingsSignInMethodsResponse using an
+// already-resolved DeploymentPolicy so callers that already ran ResolvePolicy avoid double logging
+// (#1110 decisions 2, 6 and 9).
+func ToSettingsSignInMethodsResponseFromPolicy(
+	settings *record.Settings,
+	registry *signinmethods.Registry,
+	policy signinmethods.DeploymentPolicy,
+) api.SettingsSignInMethodsResponse {
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+
+	level1 := nonNilStringSlice(policy.Configured.Level1)
+	level2 := nonNilStringSlice(policy.Configured.Level2)
+
+	descs := registry.MethodDescriptors(settings)
+	methods := make([]api.SignInMethodResponse, len(descs))
+	for i, d := range descs {
+		var fallbackOf *string
+		if d.FallbackOf != "" {
+			fb := d.FallbackOf
+			fallbackOf = &fb
+		}
+		allowed := d.AllowedLevels
+		if allowed == nil {
+			allowed = []int{}
+		}
+		methods[i] = api.SignInMethodResponse{
+			ID:                 d.ID,
+			Kinds:              nonNilStringSlice(d.Kinds),
+			AllowedLevels:      allowed,
+			RequiresEnrollment: d.RequiresEnrollment,
+			FallbackOf:         fallbackOf,
+			Needs:              nonNilStringSlice(d.Needs),
+			MissingNeeds:       nonNilStringSlice(d.MissingNeeds),
+			Available:          d.Available,
+		}
+	}
+
+	advice := registry.AdviceForPolicy(policy.Configured, settings)
+	hints := make([]api.SignInMethodAdviceResponse, len(advice.Hints))
+	for i, h := range advice.Hints {
+		hints[i] = api.SignInMethodAdviceResponse{
+			Code:  h.Code,
+			Level: h.Level,
+			Kinds: nonNilStringSlice(h.Kinds),
+		}
+	}
+	warnings := make([]api.SignInMethodAdviceResponse, len(advice.Warnings))
+	for i, w := range advice.Warnings {
+		warnings[i] = api.SignInMethodAdviceResponse{
+			Code:  w.Code,
+			Level: w.Level,
+			Kinds: nonNilStringSlice(w.Kinds),
+		}
+	}
+
+	diagnostics := make([]api.SignInMethodDiagnosticResponse, len(policy.Diagnostics))
+	for i, d := range policy.Diagnostics {
+		diagnostics[i] = api.SignInMethodDiagnosticResponse{
+			Code:  d.Code,
+			Level: d.Level,
+		}
+	}
+
+	return api.SettingsSignInMethodsResponse{
+		Level1:      level1,
+		Level2:      level2,
+		Methods:     methods,
+		Hints:       hints,
+		Warnings:    warnings,
+		Diagnostics: diagnostics,
+	}
+}
+
+func nonNilStringSlice(in []string) []string {
+	if len(in) == 0 {
+		return []string{}
+	}
+	out := make([]string, len(in))
+	copy(out, in)
+	return out
 }
 
 func ToClientResponses(ctx context.Context, clients []record.Client) []api.ClientResponse {

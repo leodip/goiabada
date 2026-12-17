@@ -80,10 +80,20 @@ func StepUpOwed(target record.ACRLevel, session *record.UserSession, rememberedB
 	return StepUpOwedWithRegistry(signinmethods.Default(), target, session, rememberedBrowserReuseAllowed)
 }
 
-// StepUpOwedWithRegistry evaluates StepUpOwed using registry to determine whether session.User
-// currently holds an accepted level-2 method for a mandatory target (#1109). A nil registry uses
-// signinmethods.Default().
+// StepUpOwedWithRegistry evaluates StepUpOwed using registry's default policy to determine whether
+// session.User currently holds an accepted level-2 method for a mandatory target (#1109). A nil
+// registry uses signinmethods.Default().
 func StepUpOwedWithRegistry(registry *signinmethods.Registry, target record.ACRLevel, session *record.UserSession, rememberedBrowserReuseAllowed bool) (StepUp, error) {
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+	return StepUpOwedWithPolicy(registry, registry.DefaultPolicy(), target, session, rememberedBrowserReuseAllowed)
+}
+
+// StepUpOwedWithPolicy evaluates StepUpOwed using registry and the active deployment policy to
+// determine whether session.User currently holds an accepted level-2 method for a mandatory target
+// (#1109, #1110 decision 1). A nil registry uses signinmethods.Default().
+func StepUpOwedWithPolicy(registry *signinmethods.Registry, policy signinmethods.LevelPolicy, target record.ACRLevel, session *record.UserSession, rememberedBrowserReuseAllowed bool) (StepUp, error) {
 	if registry == nil {
 		registry = signinmethods.Default()
 	}
@@ -106,7 +116,7 @@ func StepUpOwedWithRegistry(registry *signinmethods.Registry, target record.ACRL
 	// the generation alone, a session at level 3 whose user then removed their authenticator went
 	// on answering level 3 after any such sign-in, with no authenticator to answer it, while
 	// prompt=none refused the same request.
-	if target == record.ACRLevel2Mandatory && !registry.HoldsAnyAtLevel(signinmethods.Level2, &session.User) {
+	if target == record.ACRLevel2Mandatory && !registry.HoldsAnyAtLevelWithPolicy(policy, signinmethods.Level2, &session.User) {
 		return StepUpLevel2MethodMissing, nil
 	}
 	if session.Level2Generation != session.User.Level2Generation && TargetRequiresSecondFactor(target) {

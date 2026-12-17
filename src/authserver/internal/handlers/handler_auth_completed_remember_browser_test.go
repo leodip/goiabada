@@ -2510,6 +2510,8 @@ func TestHandleAuthCompletedGet_RememberBrowserReuse(t *testing.T) {
 			AllowRememberedBrowser:   target == record.ACRLevel2Optional,
 		}
 		settings := &record.Settings{
+			SignInMethodsLevel1:             `["pwd"]`,
+			SignInMethodsLevel2:             `["otp"]`,
 			ID:                              1,
 			Issuer:                          "https://auth.example.com",
 			RememberBrowserEnabled:          true,

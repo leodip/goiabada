@@ -847,9 +847,12 @@ func TestAPIClientUpdatePut_SelfRegisteredClientCanEnableAllowRememberedBrowser(
 }
 
 // TestAPIClientGet_SavedChoiceAndGlobalRememberBrowserSwitch verifies that client detail exposes
-// client.allowRememberedBrowser separately from globalSettings.rememberBrowserEnabled to client
-// readers, and that toggling the deployment switch off and back on preserves the client's saved
-// choice (#1168 decisions 2 and 4).
+// client.allowRememberedBrowser separately from globalSettings.rememberBrowserEnabled and
+// globalSettings.rememberBrowserBlockedByPolicy to client readers, that toggling the deployment
+// switch off and back on preserves the client's saved choice, that verify-at-entry sets
+// rememberBrowserBlockedByPolicy only for the built-in admin console client (leaving other clients
+// unblocked), and that deployment sign-in methods excluding password or TOTP set
+// rememberBrowserBlockedByPolicy for every client (#1168 decisions 2 and 4, #1110 decision 10).
 func TestAPIClientGet_SavedChoiceAndGlobalRememberBrowserSwitch(t *testing.T) {
 	restoreSettings(t)
 
@@ -857,7 +860,7 @@ func TestAPIClientGet_SavedChoiceAndGlobalRememberBrowserSwitch(t *testing.T) {
 	readerToken, readerClient := createClientWithGranularScope(t, builtin.ReadClientsPermissionIdentifier)
 	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, readerClient.ID) })
 
-	// Create a client via Admin API (defaults to allowRememberedBrowser=true).
+	// Create a non-console control client via Admin API (defaults to allowRememberedBrowser=true).
 	ident := "client-rb-global-" + strings.ToLower(fake.LetterN(8))
 	createResp := makeAPIRequest(t, http.MethodPost, appConfig.AuthServer.BaseURL+"/api/v1/admin/clients", manageToken, map[string]any{
 		"clientIdentifier":         ident,
@@ -871,9 +874,13 @@ func TestAPIClientGet_SavedChoiceAndGlobalRememberBrowserSwitch(t *testing.T) {
 	require.NotNil(t, stored)
 	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, stored.ID) })
 
-	readDetail := func(t *testing.T) (clientAllow bool, globalEnabled bool) {
+	adminConsole, err := database.GetClientByClientIdentifier(context.Background(), nil, builtin.AdminConsoleClientIdentifier)
+	require.NoError(t, err)
+	require.NotNil(t, adminConsole)
+
+	readDetailFor := func(t *testing.T, clientID int64) (clientAllow bool, globalEnabled bool, blockedByPolicy bool) {
 		t.Helper()
-		url := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(stored.ID, 10)
+		url := appConfig.AuthServer.BaseURL + "/api/v1/admin/clients/" + strconv.FormatInt(clientID, 10)
 		resp := makeAPIRequest(t, http.MethodGet, url, readerToken, nil)
 		defer func() { _ = resp.Body.Close() }()
 		require.Equal(t, http.StatusOK, resp.StatusCode)
@@ -887,7 +894,9 @@ func TestAPIClientGet_SavedChoiceAndGlobalRememberBrowserSwitch(t *testing.T) {
 		require.True(t, ok, "client.allowRememberedBrowser must be a boolean")
 		gVal, ok := detail.GlobalSettings["rememberBrowserEnabled"].(bool)
 		require.True(t, ok, "globalSettings.rememberBrowserEnabled must be a boolean")
-		return cVal, gVal
+		bVal, ok := detail.GlobalSettings["rememberBrowserBlockedByPolicy"].(bool)
+		require.True(t, ok, "globalSettings.rememberBrowserBlockedByPolicy must be a boolean")
+		return cVal, gVal, bVal
 	}
 
 	// Disable the deployment switch through the Admin API.
@@ -898,9 +907,10 @@ func TestAPIClientGet_SavedChoiceAndGlobalRememberBrowserSwitch(t *testing.T) {
 	defer func() { _ = disableResp.Body.Close() }()
 	require.Equal(t, http.StatusOK, disableResp.StatusCode)
 
-	clientAllow, globalEnabled := readDetail(t)
+	clientAllow, globalEnabled, blockedByPolicy := readDetailFor(t, stored.ID)
 	assert.True(t, clientAllow, "disabling global switch must preserve the client's saved allowance")
 	assert.False(t, globalEnabled, "globalSettings.rememberBrowserEnabled must reflect disabled global switch")
+	assert.False(t, blockedByPolicy, "default sign-in methods do not trigger policy blocker")
 
 	// Re-enable the deployment switch through the Admin API.
 	enableResp := makeAPIRequest(t, http.MethodPut, appConfig.AuthServer.BaseURL+"/api/v1/admin/settings/remember-browser", manageToken, api.UpdateSettingsRememberBrowserRequest{
@@ -910,9 +920,55 @@ func TestAPIClientGet_SavedChoiceAndGlobalRememberBrowserSwitch(t *testing.T) {
 	defer func() { _ = enableResp.Body.Close() }()
 	require.Equal(t, http.StatusOK, enableResp.StatusCode)
 
-	clientAllow, globalEnabled = readDetail(t)
+	clientAllow, globalEnabled, blockedByPolicy = readDetailFor(t, stored.ID)
 	assert.True(t, clientAllow, "re-enabling global switch must keep the client's saved allowance")
 	assert.True(t, globalEnabled, "globalSettings.rememberBrowserEnabled must reflect re-enabled global switch")
+	assert.False(t, blockedByPolicy, "default sign-in methods do not trigger policy blocker")
+
+	// Administrator verification at entry blocks remembered browsers only for the built-in admin
+	// console client, leaving other clients unblocked and keeping both switches separate.
+	for _, tc := range []struct {
+		mode               string
+		wantConsoleBlocked bool
+	}{
+		{mode: record.AdminVerifyAtEntry, wantConsoleBlocked: true},
+		{mode: record.AdminSelective, wantConsoleBlocked: false},
+		{mode: record.AdminTrust, wantConsoleBlocked: false},
+	} {
+		t.Run("admin verification "+tc.mode, func(t *testing.T) {
+			settingsRow, getErr := database.GetSettingsByID(context.Background(), nil, 1)
+			require.NoError(t, getErr)
+			require.NotNil(t, settingsRow)
+			settingsRow.AdminVerification = tc.mode
+			require.NoError(t, database.UpdateSettings(context.Background(), nil, settingsRow))
+
+			consoleAllow, consoleGlobalEnabled, consoleBlocked := readDetailFor(t, adminConsole.ID)
+			assert.Equal(t, adminConsole.AllowRememberedBrowser, consoleAllow, "console saved allowance must stay separate")
+			assert.True(t, consoleGlobalEnabled, "global switch must stay separate from console entry policy")
+			assert.Equal(t, tc.wantConsoleBlocked, consoleBlocked, "built-in console policy blocker under %s", tc.mode)
+
+			otherAllow, otherGlobalEnabled, otherBlocked := readDetailFor(t, stored.ID)
+			assert.True(t, otherAllow, "control client saved allowance must stay preserved")
+			assert.True(t, otherGlobalEnabled, "control client global switch must stay enabled")
+			assert.False(t, otherBlocked, "non-console client must not be blocked by admin verification %s", tc.mode)
+		})
+	}
+
+	// When stored deployment sign-in methods no longer accept password at level 1 and TOTP at level 2
+	// together, client detail sets rememberBrowserBlockedByPolicy=true while preserving both switches.
+	settingsRow, err := database.GetSettingsByID(context.Background(), nil, 1)
+	require.NoError(t, err)
+	require.NotNil(t, settingsRow)
+	settingsRow.SignInMethodsLevel2 = `[]`
+	require.NoError(t, database.UpdateSettings(context.Background(), nil, settingsRow))
+
+	clientAllow, globalEnabled, blockedByPolicy = readDetailFor(t, stored.ID)
+	assert.True(t, clientAllow, "policy blocker must preserve client's saved allowance")
+	assert.True(t, globalEnabled, "policy blocker must keep rememberBrowserEnabled separate")
+	assert.True(t, blockedByPolicy, "globalSettings.rememberBrowserBlockedByPolicy must be true when TOTP is not accepted at level 2")
+
+	_, _, consoleBlocked := readDetailFor(t, adminConsole.ID)
+	assert.True(t, consoleBlocked, "built-in console must also be blocked when TOTP is not accepted at level 2")
 }
 
 func TestAPIClientUpdatePut_MissingExpectedSettingsAndConcurrentConflictFlow(t *testing.T) {

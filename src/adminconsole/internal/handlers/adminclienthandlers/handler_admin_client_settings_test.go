@@ -1285,8 +1285,11 @@ func TestHandleSettingsGet_BindsAllowRememberedBrowserAndGlobalSetting(t *testin
 			req := handlertest.Request(http.MethodGet, "/admin/clients/7/settings",
 				handlertest.WithAccessToken(), handlertest.WithPathValue("clientId", "7"))
 			apiClient := &stubAdministrativeScopesAPIClient{
-				client:         tc.client,
-				globalSettings: api.ClientGlobalSettingsResponse{RememberBrowserEnabled: tc.globalEnabled},
+				client: tc.client,
+				globalSettings: api.ClientGlobalSettingsResponse{
+					RememberBrowserEnabled:         tc.globalEnabled,
+					RememberBrowserBlockedByPolicy: !tc.globalEnabled,
+				},
 			}
 
 			HandleSettingsGet(httpHelper, newTestSessionStore(), apiClient).ServeHTTP(httptest.NewRecorder(), req)
@@ -1299,6 +1302,7 @@ func TestHandleSettingsGet_BindsAllowRememberedBrowserAndGlobalSetting(t *testin
 			assert.Equal(t, tc.client.AllowRememberedBrowser, client.AllowRememberedBrowser)
 			assert.Equal(t, tc.client.AllowRememberedBrowser, stored.AllowRememberedBrowser)
 			assert.Equal(t, tc.globalEnabled, global.RememberBrowserEnabled)
+			assert.Equal(t, !tc.globalEnabled, global.RememberBrowserBlockedByPolicy)
 		})
 	}
 }
@@ -1460,9 +1464,12 @@ func TestHandleSettingsPost_AllowRememberedBrowser(t *testing.T) {
 
 	t.Run("refused settings save keeps pending choice in client and stored choice in storedClient", func(t *testing.T) {
 		apiClient := &stubAdministrativeScopesAPIClient{
-			client:         &api.ClientResponse{ID: 7, ClientIdentifier: "portal", Enabled: true, AllowRememberedBrowser: true},
-			globalSettings: api.ClientGlobalSettingsResponse{RememberBrowserEnabled: true},
-			settingsErr:    &apiclient.APIError{Code: "handler.client.website_url_invalid", Message: "Invalid website URL.", StatusCode: http.StatusBadRequest},
+			client: &api.ClientResponse{ID: 7, ClientIdentifier: "portal", Enabled: true, AllowRememberedBrowser: true},
+			globalSettings: api.ClientGlobalSettingsResponse{
+				RememberBrowserEnabled:         true,
+				RememberBrowserBlockedByPolicy: true,
+			},
+			settingsErr: &apiclient.APIError{Code: "handler.client.website_url_invalid", Message: "Invalid website URL.", StatusCode: http.StatusBadRequest},
 		}
 		httpHelper := &stubHTTPHelper{}
 
@@ -1478,6 +1485,7 @@ func TestHandleSettingsPost_AllowRememberedBrowser(t *testing.T) {
 		assert.False(t, httpHelper.bind["client"].(ClientSettings).AllowRememberedBrowser, "pending unchecked choice is kept")
 		assert.True(t, httpHelper.bind["storedClient"].(ClientSettings).AllowRememberedBrowser, "storedClient keeps saved choice")
 		assert.True(t, httpHelper.bind["global"].(api.ClientGlobalSettingsResponse).RememberBrowserEnabled)
+		assert.True(t, httpHelper.bind["global"].(api.ClientGlobalSettingsResponse).RememberBrowserBlockedByPolicy)
 	})
 
 	t.Run("partial-save redraw binds newly saved allowRememberedBrowser and global settings", func(t *testing.T) {

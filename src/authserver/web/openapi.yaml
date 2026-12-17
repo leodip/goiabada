@@ -5220,9 +5220,9 @@ paths:
       summary: Get client
       description: |
         Get client details by ID, along with `globalSettings`, the installation's defaults that
-        the client can inherit and the deployment's `rememberBrowserEnabled` switch, and
-        `callerCan`, which reports which guarded actions on this client the administrative policy
-        lets the caller take.
+        the client can inherit and the remembered-browser policy status (`rememberBrowserEnabled`
+        and `rememberBrowserBlockedByPolicy`) for this client, and `callerCan`, which reports
+        which guarded actions on this client the administrative policy lets the caller take.
 
         The response carries no client secret: read it from `getClientSecret`.
         `administrativeScopesAllowed` says whether the client may request the administrative
@@ -7319,6 +7319,163 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SettingsRememberBrowserResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/UnauthorizedStepUp'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /api/v1/admin/settings/sign-in-methods:
+    get:
+      tags: [Settings]
+      summary: Get sign-in methods settings
+      description: |
+        Get the deployment's ordered sign-in method policy for level 1 and level 2, every
+        registered sign-in method and its current deployment availability in registry order,
+        informational hints, policy warnings, and any stored-policy diagnostics.
+
+        `level1` and `level2` list configured primary method identifiers in priority order,
+        including configured methods that are currently unavailable due to an unmet deployment
+        prerequisite (such as SMTP being disabled). Fallbacks inherit placement from their primary
+        method and are not listed in `level1` or `level2`.
+
+        `hints` and `warnings` are separated: the default password-only level 1 configuration
+        produces `restricted_level1` in `hints`, while other restricted level-1 choices and
+        shared factor kinds across levels appear in `warnings`. `diagnostics` reports
+        `invalid_stored_methods` or `no_usable_method` per level without rewriting storage.
+
+        Requires a token with `authserver:admin-read`, `authserver:manage-settings`,
+        `authserver:manage`, or `authserver:read-settings`.
+      operationId: getSettingsSignInMethods
+      responses:
+        '200':
+          description: Sign-in methods settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettingsSignInMethodsResponse'
+              example:
+                level1: [pwd]
+                level2: [otp]
+                methods:
+                  - id: pwd
+                    kinds: [knowledge]
+                    allowedLevels: [1]
+                    requiresEnrollment: true
+                    fallbackOf: null
+                    needs: []
+                    missingNeeds: []
+                    available: true
+                  - id: otp
+                    kinds: [possession]
+                    allowedLevels: [2]
+                    requiresEnrollment: true
+                    fallbackOf: null
+                    needs: []
+                    missingNeeds: []
+                    available: true
+                  - id: recovery_code
+                    kinds: [possession]
+                    allowedLevels: [2]
+                    requiresEnrollment: true
+                    fallbackOf: otp
+                    needs: []
+                    missingNeeds: []
+                    available: true
+                hints:
+                  - code: restricted_level1
+                    level: 1
+                    kinds: []
+                warnings: []
+                diagnostics: []
+        '401':
+          $ref: '#/components/responses/UnauthorizedStepUp'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    put:
+      tags: [Settings]
+      summary: Replace sign-in methods settings
+      description: |
+        Replace the deployment's ordered sign-in method policy for level 1 and level 2 and return
+        the complete representation matching `GET /api/v1/admin/settings/sign-in-methods`.
+
+        The request body must be a single JSON object containing only the exact keys `level1` and
+        `level2`, once each, with no trailing values; extra, mis-cased, or duplicate keys return
+        `400 INVALID_REQUEST_BODY`. Missing, null, non-array, empty, or non-string entries,
+        unknown or reserved identifiers, direct fallback identifiers, wrong-level choices,
+        unavailable methods, duplicates within a level, missing universal level-2 setup routes,
+        and administrator lockout refusals return `400` with a stable catalog key in `error_code`,
+        a localized `error_description`, and a JSON Pointer in `error_field` (such as `/level1`
+        or `/level2/0`).
+
+        For user-bound tokens, the server locks the acting user, settings, and built-in admin
+        console client and verifies that the saving administrator can still sign back in and pass
+        the active administrator verification policy; a lockout refusal points at the first
+        blocked level (`/level1` or `/level2`). Verified client credentials tokens bypass the
+        personal check so automation can repair an unusable stored policy, while still validating
+        against locked settings. A committed change (including a reorder or repair) records
+        `updated_sign_in_methods_settings`; a true no-op emits no audit event.
+
+        Selective verification requires a sign-in within the last 30 minutes and a code
+        if enrolled. A `remembered_browser` grant receives `401 INSUFFICIENT_USER_AUTHENTICATION`.
+
+        Requires a token with `authserver:manage-settings` or `authserver:manage`.
+      operationId: updateSettingsSignInMethods
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateSettingsSignInMethodsRequest'
+            example:
+              level1: [pwd]
+              level2: [otp]
+      responses:
+        '200':
+          description: Sign-in methods settings updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SettingsSignInMethodsResponse'
+              example:
+                level1: [pwd]
+                level2: [otp]
+                methods:
+                  - id: pwd
+                    kinds: [knowledge]
+                    allowedLevels: [1]
+                    requiresEnrollment: true
+                    fallbackOf: null
+                    needs: []
+                    missingNeeds: []
+                    available: true
+                  - id: otp
+                    kinds: [possession]
+                    allowedLevels: [2]
+                    requiresEnrollment: true
+                    fallbackOf: null
+                    needs: []
+                    missingNeeds: []
+                    available: true
+                  - id: recovery_code
+                    kinds: [possession]
+                    allowedLevels: [2]
+                    requiresEnrollment: true
+                    fallbackOf: otp
+                    needs: []
+                    missingNeeds: []
+                    available: true
+                hints:
+                  - code: restricted_level1
+                    level: 1
+                    kinds: []
+                warnings: []
+                diagnostics: []
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
@@ -13196,7 +13353,7 @@ components:
 
     ClientGlobalSettingsResponse:
       type: object
-      description: Installation defaults a client can inherit and the global remembered-browser switch
+      description: Installation defaults a client can inherit and the remembered-browser status for this client
       properties:
         pkceRequired:
           type: boolean
@@ -13220,6 +13377,14 @@ components:
         rememberBrowserEnabled:
           type: boolean
           description: Whether remembering a browser is enabled globally for the deployment
+        rememberBrowserBlockedByPolicy:
+          type: boolean
+          description: >-
+            Read-only. True when the deployment's active sign-in methods do not accept both
+            password at level 1 and an authenticator app (TOTP) at level 2, or when this client is
+            the built-in `admin-console-client` and administrator verification requires
+            verification at entry (`entry`), preventing remembered browsers even while
+            `rememberBrowserEnabled` is true
       required:
         - pkceRequired
         - implicitFlowEnabled
@@ -13230,6 +13395,7 @@ components:
         - includeOpenIDConnectClaimsInAccessToken
         - includeOpenIDConnectClaimsInIdToken
         - rememberBrowserEnabled
+        - rememberBrowserBlockedByPolicy
 
     ClientCallerCanResponse:
       type: object
@@ -14392,6 +14558,152 @@ components:
       required:
         - enabled
         - lifetimeDays
+
+    SignInMethodResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          description: Stable sign-in method identifier (for example, `pwd`, `otp`, `recovery_code`).
+        kinds:
+          type: array
+          description: Authentication factor kinds in canonical order (`knowledge`, `possession`, `inherence`).
+          items:
+            type: string
+            enum: [knowledge, possession, inherence]
+        allowedLevels:
+          type: array
+          description: Authentication levels where this method may be placed (`1` and/or `2`).
+          items:
+            type: integer
+            enum: [1, 2]
+        requiresEnrollment:
+          type: boolean
+          description: Whether a user must hold an enrolled credential for this method before verification.
+        fallbackOf:
+          type: string
+          nullable: true
+          description: Primary method identifier when this method is a fallback, or `null` for selectable primaries.
+        needs:
+          type: array
+          description: Deployment, account, and browser prerequisites declared by this method.
+          items:
+            type: string
+            enum: [emailDelivery, emailAddress, verifiedPhone, javaScript]
+        missingNeeds:
+          type: array
+          description: Unmet deployment prerequisites under the current settings (for example, `emailDelivery` when SMTP is off).
+          items:
+            type: string
+            enum: [emailDelivery]
+        available:
+          type: boolean
+          description: Whether all deployment prerequisites for this method are currently met.
+      required:
+        - id
+        - kinds
+        - allowedLevels
+        - requiresEnrollment
+        - fallbackOf
+        - needs
+        - missingNeeds
+        - available
+
+    SignInMethodAdviceResponse:
+      type: object
+      properties:
+        code:
+          type: string
+          enum: [restricted_level1, shared_factor_kind]
+          description: Advice code for a level-1 restriction or cross-level shared factor kind.
+        level:
+          type: integer
+          enum: [1, 2]
+          description: Authentication level this advice applies to.
+        kinds:
+          type: array
+          description: Shared factor kinds in canonical order for `shared_factor_kind`, or empty `[]` otherwise.
+          items:
+            type: string
+            enum: [knowledge, possession, inherence]
+      required:
+        - code
+        - level
+        - kinds
+
+    SignInMethodDiagnosticResponse:
+      type: object
+      properties:
+        code:
+          type: string
+          enum: [invalid_stored_methods, no_usable_method]
+          description: Stored-policy diagnostic code.
+        level:
+          type: integer
+          enum: [1, 2]
+          description: Authentication level affected by the diagnostic.
+      required:
+        - code
+        - level
+
+    SettingsSignInMethodsResponse:
+      type: object
+      properties:
+        level1:
+          type: array
+          description: Ordered configured primary sign-in method IDs for level 1.
+          items:
+            type: string
+        level2:
+          type: array
+          description: Ordered configured primary sign-in method IDs for level 2.
+          items:
+            type: string
+        methods:
+          type: array
+          description: Every registered sign-in method in registry order with current availability.
+          items:
+            $ref: '#/components/schemas/SignInMethodResponse'
+        hints:
+          type: array
+          description: Informational hints (such as `restricted_level1` for password-only level 1).
+          items:
+            $ref: '#/components/schemas/SignInMethodAdviceResponse'
+        warnings:
+          type: array
+          description: Policy warnings (other restricted level-1 choices and shared factor kinds).
+          items:
+            $ref: '#/components/schemas/SignInMethodAdviceResponse'
+        diagnostics:
+          type: array
+          description: Stored-policy diagnostics for invalid or unusable stored levels.
+          items:
+            $ref: '#/components/schemas/SignInMethodDiagnosticResponse'
+      required:
+        - level1
+        - level2
+        - methods
+        - hints
+        - warnings
+        - diagnostics
+
+    UpdateSettingsSignInMethodsRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        level1:
+          type: array
+          description: Ordered primary sign-in method IDs to accept at level 1. Must be non-empty.
+          items:
+            type: string
+        level2:
+          type: array
+          description: Ordered primary sign-in method IDs to accept at level 2. Must be non-empty and include a universal setup route.
+          items:
+            type: string
+      required:
+        - level1
+        - level2
 
     GetEmailTemplatesResponse:
       type: object

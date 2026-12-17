@@ -302,6 +302,8 @@ func TestCompletion_AdministratorPasswordEntryOnNewSessionIsNeverKeptSignedIn(t 
 			ceremonies, store := newRealAuthServerSessionStore(t, database)
 
 			settings := &record.Settings{
+				SignInMethodsLevel1:              `["pwd"]`,
+				SignInMethodsLevel2:              `["otp"]`,
 				KeepSignedIn:                     tc.mode,
 				UserSessionIdleTimeoutInSeconds:  regularIdle,
 				UserSessionMaxLifetimeInSeconds:  regularMax,
@@ -398,6 +400,8 @@ func TestCompletion_AdministratorPasswordEntryOnNewSessionIsNeverKeptSignedIn(t 
 
 			// Verify stored browser session values, password stamp and later rewrites under Always and Ask.
 			alwaysSettings := &record.Settings{
+				SignInMethodsLevel1:             `["pwd"]`,
+				SignInMethodsLevel2:             `["otp"]`,
 				KeepSignedIn:                    record.KeepSignedInAlways,
 				UserSessionIdleTimeoutInSeconds: regularIdle,
 				UserSessionMaxLifetimeInSeconds: regularMax,
@@ -433,6 +437,8 @@ func TestCompletion_AdministratorPasswordEntryOnNewSessionIsNeverKeptSignedIn(t 
 			}
 
 			askSettings := &record.Settings{
+				SignInMethodsLevel1:              `["pwd"]`,
+				SignInMethodsLevel2:              `["otp"]`,
 				KeepSignedIn:                     record.KeepSignedInAsk,
 				UserSessionIdleTimeoutInSeconds:  regularIdle,
 				UserSessionMaxLifetimeInSeconds:  regularMax,
@@ -465,6 +471,8 @@ func TestCompletion_ReusedSessionSetsOrClearsAdminMarkAtPasswordEntryAndLeavesIt
 		database := datamocks.NewDatabase(t)
 		ceremonies, store := newRealAuthServerSessionStore(t, database)
 		settings := &record.Settings{
+			SignInMethodsLevel1:              `["pwd"]`,
+			SignInMethodsLevel2:              `["otp"]`,
 			KeepSignedIn:                     record.KeepSignedInAsk,
 			UserSessionIdleTimeoutInSeconds:  7200,
 			UserSessionMaxLifetimeInSeconds:  86400,
@@ -551,6 +559,8 @@ func TestCompletion_ReusedSessionSetsOrClearsAdminMarkAtPasswordEntryAndLeavesIt
 		database := datamocks.NewDatabase(t)
 		ceremonies, store := newRealAuthServerSessionStore(t, database)
 		settings := &record.Settings{
+			SignInMethodsLevel1:              `["pwd"]`,
+			SignInMethodsLevel2:              `["otp"]`,
 			KeepSignedIn:                     record.KeepSignedInAsk,
 			UserSessionIdleTimeoutInSeconds:  7200,
 			UserSessionMaxLifetimeInSeconds:  86400,
@@ -636,6 +646,8 @@ func TestCompletion_ReusedSessionSetsOrClearsAdminMarkAtPasswordEntryAndLeavesIt
 		database := datamocks.NewDatabase(t)
 		ceremonies, store := newRealAuthServerSessionStore(t, database)
 		settings := &record.Settings{
+			SignInMethodsLevel1:             `["pwd"]`,
+			SignInMethodsLevel2:             `["otp"]`,
 			KeepSignedIn:                    record.KeepSignedInAlways,
 			UserSessionIdleTimeoutInSeconds: 7200,
 			UserSessionMaxLifetimeInSeconds: 86400,
@@ -715,6 +727,8 @@ func TestCompletion_ReusedSessionSetsOrClearsAdminMarkAtPasswordEntryAndLeavesIt
 		database := datamocks.NewDatabase(t)
 		ceremonies, _ := newRealAuthServerSessionStore(t, database)
 		settings := &record.Settings{
+			SignInMethodsLevel1:             `["pwd"]`,
+			SignInMethodsLevel2:             `["otp"]`,
 			KeepSignedIn:                    record.KeepSignedInAsk,
 			UserSessionIdleTimeoutInSeconds: 7200,
 			UserSessionMaxLifetimeInSeconds: 86400,
@@ -805,6 +819,8 @@ func TestCompletion_ReusedSessionSetsOrClearsAdminMarkAtPasswordEntryAndLeavesIt
 				database := datamocks.NewDatabase(t)
 				ceremonies, store := newRealAuthServerSessionStore(t, database)
 				settings := &record.Settings{
+					SignInMethodsLevel1:              `["pwd"]`,
+					SignInMethodsLevel2:              `["otp"]`,
 					KeepSignedIn:                     tc.mode,
 					UserSessionIdleTimeoutInSeconds:  7200,
 					UserSessionMaxLifetimeInSeconds:  86400,
@@ -902,6 +918,8 @@ func TestCompletion_ReusedSessionSetsOrClearsAdminMarkAtPasswordEntryAndLeavesIt
 
 				// Switching back to Ask must not revive the discarded Yes answer.
 				askSettings := &record.Settings{
+					SignInMethodsLevel1:              `["pwd"]`,
+					SignInMethodsLevel2:              `["otp"]`,
 					KeepSignedIn:                     record.KeepSignedInAsk,
 					UserSessionIdleTimeoutInSeconds:  7200,
 					UserSessionMaxLifetimeInSeconds:  86400,
@@ -928,6 +946,8 @@ func TestCompletion_ReusedSessionSetsOrClearsAdminMarkAtPasswordEntryAndLeavesIt
 		database := datamocks.NewDatabase(t)
 		ceremonies, store := newRealAuthServerSessionStore(t, database)
 		settings := &record.Settings{
+			SignInMethodsLevel1:             `["pwd"]`,
+			SignInMethodsLevel2:             `["otp"]`,
 			KeepSignedIn:                    record.KeepSignedInNever,
 			UserSessionIdleTimeoutInSeconds: 7200,
 			UserSessionMaxLifetimeInSeconds: 86400,

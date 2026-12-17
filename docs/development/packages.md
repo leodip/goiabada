@@ -340,6 +340,15 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   Compose and Kubernetes grace periods and comment numbers from them, so neither deployment can fall
   short of either server's stop budget. A standard-library leaf, for `adminpassword/`'s reason, held
   there by `depguard` in `.golangci.yml` (list `shutdownbudget`) (#1092)
+- `signinmethodadvice/` - The shared pure rule over sign-in method registration metadata that
+  computes informational `Hints` (password-only enrollment note) and `Warnings`
+  (`restricted_level1` for other restricted level-1 choices and `shared_factor_kind` at level 2 in
+  canonical `knowledge`/`possession`/`inherence` order) via `Evaluate`, plus confirmation-diff
+  comparison (`NewWarnings`, `RequiresConfirmation`) by code, level and shared kinds and shared
+  level-to-field JSON Pointer mapping (`LevelFieldPointer`, `LevelFromFieldPointer`) (#1110
+  decisions 5, 6, 9 and 13). Shared by the auth server's policy responses and refusals and the
+  admin console's preview, focus and conditional confirmation flow so the two cannot disagree.
+  Imports only the standard library
 - `sourceroot/` - The one declaration of the four module directories, `ModuleDirs`, and the ascent
   that finds the source root from them, `FindSourceRoot`, which the tree-wide guards (through
   `guard.SourceRoot`) and the auth server's `schemadump` root their walks with. It
@@ -505,7 +514,13 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   browsers in the same transaction (through `otpcredential.RemoveTx` before lowering sessions when
   removing an enrolled authenticator, and `revocation.RevokeUserAuthState`) and emit at most one
   `remembered_browser_forgotten` (`recovery_command`) summary after commit (#1170 decisions 4 and
-  12). The command in `cmd/goiabada-authserver` parses,
+  12). Three userless actions (`--disable-turnstile`, `--reset-sign-in-methods`, and
+  `--register-admin-console-uris`) run alone, together, or beside user actions in the same
+  transaction; Turnstile and sign-in-method recovery share one `AcquireSettingsRow` lock and one
+  `UpdateSettings` write, and a committed sign-in-method restore or repair emits
+  `updated_sign_in_methods_settings` via `signinmethods.LogPolicyChange` with `actor_source:
+  "recovery_command"` and `command: recovery.Actor` (#642 decision 11, #738, #1110 decisions 7
+  and 14). The command in `cmd/goiabada-authserver` parses,
   refuses a schema other than its head, and prints; the data tier runs `Run` on every engine (#498)
 - `internal/reqctx/` - The eleven request-scoped values (settings, session identifier and that
   session's user, bearer token, validated token, the credential reservation a failures-only rate-limit tier holds, the
@@ -555,39 +570,66 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   stores it under a one-time handle (only its digest is kept), `Consume` takes it once for its
   endpoint. The POST touches nothing of the browser's own session, because a cross-site POST
   arrives without the Lax cookie (#246, #437, #948)
-- `internal/signinmethods/` - The ordered sign-in method registry, fixed defaults, shared sign-in
-  lookup and authenticator account label source (#1109):
+- `internal/signinmethods/` - The ordered sign-in method registry, fixed defaults, deployment
+  policy parser and validator, shared sign-in lookup and authenticator account label source (#1109,
+  #1110):
   separates protocol properties (`Protocol`: stable ID, factor kinds, standalone multi-factor and
   phishing-resistance flags, ordered AMR values) from ceremony flow wiring (`Flow`: allowed levels,
   enrollment requirement, holding predicate, deployment/account needs, fallback linkage and step
   routing). Registers `pwd` (level 1, knowledge, password hash present), `otp` (level 2,
   possession, OTP enabled even during lockout) and `recovery_code` (possession fallback inheriting
   `otp`'s enrollment and placement, never independently selectable) with fixed defaults (`pwd` at
-  level 1, `otp` at level 2). Drives level 1 and level 2 method selection (`SelectLevel1`,
-  `SelectLevel2`), holding checks (`IsHeld`, `HoldsAnyAtLevel`, `HoldsAnyRegisteredAtLevel` for
-  policy-independent level-2 checks on password grants), whitespace-delimited level-2 proof
-  recognition (`ClaimsLevel2Method`), standalone multi-factor level-2 completion
-  (`MethodCompletesLevel2`, `ProofCompletesLevel2`), literal-space mandatory issuance checks
-  (`LevelClaimsUnnamedFactor`), unified level-2 evidence rechecking (`Level2Evidence`,
-  `ErrLevel2EvidenceStale`, `StandsFor`, `Recheck`, verifying that the user still holds at least one
-  level-2 method in the registry at the captured `Level2Generation`), and the registry-derived
-  session-lowering target (`Level2RemovalLoweringTarget`, requiring a single selectable level-1
-  method for the atomic lowering statement). Also owns `NormalizeSignInIdentifier` (trim and lowercase, shared
+  level 1, `otp` at level 2). Provides the single deployment policy parser (`ParsePolicy`,
+  `ResolvePolicy`, `ResolveUsablePolicy` returning `ErrUnusablePolicy` when either usable list is
+  empty, producing `Configured` vs `Usable` lists, bounded Warn logs, `InvalidLevels` and
+  `Diagnostics`), canonical JSON encoding (`EncodeLevelMethods`, `EncodePolicy`), ordered policy
+  validation (`ValidatePolicy`, enforcing nonemptiness, exact IDs, no reserved/fallback/wrong-level/
+  unavailable/duplicate entries and a universal mandatory level-2 setup route shared with
+  `SelectLevel2WithPolicy` via `HasUniversalLevel2SetupRoute`, including shared ordinary steps and
+  rejecting incomplete setup steps), registration projection (`MethodDescriptors`), shared
+  metadata advice delegation (`AdviceForPolicy` through `core/signinmethodadvice`), administrator
+  lockout protection (`ValidateAdminSignInAccess`, `AdminAccessError`, pointing refusals at the
+  first blocked level under real selection, client default/entry floor, optional skip, mandatory
+  setup, standalone multi-factor credit and trust/entry/selective verification rules), and shared
+  change detection and after-commit audit emission (`DetectPolicyChange`, `LogPolicyChange`,
+  emitting `updated_sign_in_methods_settings` with `old.invalid_levels` only on repairs while
+  ignoring formatting-only differences). Drives active-policy level 1 and level 2 method selection
+  (`SelectLevel1WithPolicy`, `SelectLevel2WithPolicy`, applying account needs via
+  `MethodAccountNeedsMet` on known users), active acceptance and fresh-proof checks
+  (`AcceptsAtLevelWithPolicy`, `AcceptsProofAtLevelWithPolicy`, `AcceptsProofForUser`,
+  `FreshLevel1ProofAllowed`, `FreshLevel2Methods`, `ErrFreshProofDisallowed`), holding checks
+  (`IsHeld`, `HoldsAnyAtLevelWithPolicy`, `HoldsAnyRegisteredAtLevel` for policy-independent
+  level-2 checks on password grants), whitespace-delimited level-2 proof recognition
+  (`ClaimsLevel2Method`), standalone multi-factor level-2 completion
+  (`MethodCompletesLevel2`, `Level1ProofCompletesLevel2WithPolicy`, where eligibility at both
+  levels alone gives no second-step credit), literal-space mandatory issuance
+  checks (`LevelClaimsUnnamedFactor`), unified active-policy level-2 evidence rechecking
+  (`Level2Evidence`, `ErrLevel2EvidenceStale`, `StandsForWithPolicy`, `RecheckWithPolicy`, verifying
+  that the user still holds at least one active usable level-2 method at the captured
+  `Level2Generation` and that any fresh level-2 method remains accepted and held), and the
+  registry-derived session-lowering target (`Level2RemovalLoweringTarget`, requiring a single
+  selectable level-1 method for the atomic lowering statement). Also owns `NormalizeSignInIdentifier` (trim and lowercase, shared
   by both password paths, `ratelimit.AccountKey`, and sign-in `email_digest` records),
   `NewEmailAccountResolver` / `AccountResolver` (the shared email-backed lookup for `/auth/pwd`
   and the password grant, leaving address-specific registration, recovery, verification and mail
   delivery outside) and `AccountLabel` (the saved-email label source shared by `/auth/otp` and
-  `GET /api/v1/account/otp/enrollment`). Imports only the standard library, `core/errs`,
-  `internal/oidc` and `internal/record`
+  `GET /api/v1/account/otp/enrollment`). Imports only the standard library, `core/builtin`,
+  `core/errs`, `core/signinmethodadvice`, `internal/audit`, `internal/oidc` and `internal/record`
 - `internal/rememberbrowser/` - The side-effect-free remembered-browser sign-in policy (#1168
-  decisions 6–8, #1172 decision 11, #1173 decision 1): `TrustedInputs` and `SignInPolicy` supply
-  the single source of trusted transport, method-acceptance and forced-step-up inputs (failing
-  closed on zero values or plain HTTP, and composing future restrictions via `WithRestrictions`);
-  `FreezeMaxDays` computes the immutable `ceremony.Request.RememberBrowserMaxDays` ceiling once
-  after authorization validation, and `Evaluate` decides eligibility with typed reasons and bounded
-  duration across `PurposeOffer`, `PurposeCreate`, `PurposeNewSkip`, `PurposeReuse` and
-  `PurposeIssueBoundSkip` over trusted current facts and the frozen request, without HTTP or
-  database I/O
+  decisions 6–8, #1172 decision 11, #1173 decision 1, #1110 decisions 1 and 10): `TrustedInputs`
+  and `SignInPolicy` supply the single source of trusted transport, method-acceptance and
+  forced-step-up inputs (failing closed on zero values or plain HTTP, and composing restrictions via
+  `WithRestrictions` and `WithDeploymentPolicy` so they only narrow); `MethodAcceptanceFromSettings`,
+  `DeploymentMethodsAcceptRememberedBrowser`, `AdminEntryVerificationBlocksRememberedBrowser` and
+  `PolicyBlocksRememberedBrowser` derive active deployment acceptance of password at level 1 and
+  TOTP at level 2 from `settings` and `signinmethods.Registry` and the built-in console
+  entry-verification restriction (reused by `FreezeMaxDays` and
+  `apimapping.ToClientGlobalSettingsResponse` for `rememberBrowserBlockedByPolicy`); `FreezeMaxDays`
+  computes the immutable `ceremony.Request.RememberBrowserMaxDays` ceiling once after authorization
+  validation, and `Evaluate` decides eligibility with typed reasons and bounded duration across
+  `PurposeOffer`, `PurposeCreate`, `PurposeNewSkip`, `PurposeReuse` and `PurposeIssueBoundSkip`
+  over trusted current facts (including locked settings reads) and the frozen request, without HTTP
+  or database I/O
 - `internal/afterresponse/` - The work a handler hands off so its response does not wait for it:
   `Go` runs a job under the request's context detached from its cancellation, so its records keep
   the request id, and `Wait`, called by the server once the listeners have drained, waits for the
@@ -742,17 +784,21 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   browser-session endpoint, the twin of the auth server's package of the same name, and its
   `TokenSource` port, which `oauthclient.SessionTokenSource` implements as a cache over the token
   client's client-credentials grant. It left `apiclient` in #441
-- `internal/sessionkeys/` - The two keys of the console's browser session, the token set and its
-  expiry, and the six of its sealed sign-in handshake. Stored data: a live session carries the two
-  spellings, so renaming one signs every administrator out at deploy, and renaming one of the six
-  fails the sign-ins in flight at the deploy. The six stay declared because they key the sealed map
-  and the callback deletes the stale copies a session written before #620 can hold. `SafeMode` is
-  in both: the handshake of a sign-in started in safe mode carries it, and the callback writes it
-  into the signed-in session (#816). `StoredTokenResponse` is the value stored under the token
-  set's key, registered under the gob name and with the field names sessions carry, which are
-  stored data too: the callback and the JWT middleware convert to and from `oauth.TokenResponse`
-  where they write and read it (#482). It was
-  `internal/constants` until the context keys left for `reqctx` (#440, #620)
+- `internal/sessionkeys/` - The console's browser-session keys (the token set, its expiry, page
+  language, safe mode, session-ended return path and the three confirmation-draft keys listed by
+  `ConfirmationDraftKeys`: `RolePermissionsDrafts`, `RememberBrowserSettingsDrafts` and
+  `SignInMethodsSettingsDrafts`) and the sealed sign-in handshake keys (`State`, `Nonce`,
+  `RedirectURI`, `CodeVerifier`, `RedirectBack`, `RequestedScope`, `SafeMode` and
+  `ExpectedSubject`). Stored data: a live session carries the stored spellings, so renaming the
+  authenticated-session keys signs every administrator out at deploy, and renaming one of the
+  handshake keys fails the sign-ins in flight at the deploy. The handshake keys stay declared
+  because they key the sealed map and the callback deletes stale copies a session written before
+  #620 can hold. `SafeMode` is in both: the handshake of a sign-in started in safe mode carries it,
+  and the callback writes it into the signed-in session (#816). `StoredTokenResponse` is the value
+  stored under the token set's key, registered under the gob name and with the field names sessions
+  carry, which are stored data too: the callback and the JWT middleware convert to and from
+  `oauth.TokenResponse` where they write and read it (#482). It was
+  `internal/constants` until the context keys left for `reqctx` (#440, #620, #1110, #1173)
 - `internal/render/` - The console's page renderer. Every page is drawn in the brand
   `/api/public/settings` answers (`PageBrand`): an admin page, one whose `menu` template calls
   `admin_menu`, takes the brand's colors-only stylesheet and its logo and keeps Goiabada's icons;

@@ -72,7 +72,7 @@ func (m pwdStepMocks) armClient() {
 
 func pwdGetRequest() *http.Request {
 	req := httptest.NewRequest(http.MethodGet, "/auth/pwd?ceremony="+testCeremonyID, nil)
-	return req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+	return req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 }
 
 func pwdPostRequest(email string, password string) *http.Request {
@@ -82,7 +82,7 @@ func pwdPostRequest(email string, password string) *http.Request {
 	form.Add("password", password)
 	req := httptest.NewRequest(http.MethodPost, "/auth/pwd", strings.NewReader(form.Encode()))
 	req.Header.Add("Content-Type", "application/x-www-form-urlencoded")
-	return req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{}))
+	return req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}))
 }
 
 func isTheError(want error) interface{} {

@@ -100,7 +100,15 @@ func (o *Issuance) WithRegistry(registry *signinmethods.Registry) *Issuance {
 		registry = signinmethods.Default()
 	}
 	o.registry = registry
+	o.rememberBrowser = o.rememberBrowser.WithRegistry(registry)
 	return o
+}
+
+func (o *Issuance) registryOrDefault() *signinmethods.Registry {
+	if o != nil && o.registry != nil {
+		return o.registry
+	}
+	return signinmethods.Default()
 }
 
 // WithNow configures the clock Issuance uses for its pre-transaction remembered-browser policy
@@ -177,17 +185,27 @@ type IssuanceResult struct {
 func (o *Issuance) Run(ctx context.Context, browser issuanceBrowser, settings *record.Settings,
 	authContext *ceremony.AuthContext, sessionIdentifier string) (IssuanceResult, error) {
 
+	registry := o.registryOrDefault()
+	resolvedPolicy := registry.ResolvePolicy(ctx, settings)
+	activePolicy := resolvedPolicy.Usable
+
 	req := authContext.Request()
 	facts := issuanceFacts{
 		redirectURI:              req.RedirectURI,
 		responseType:             req.ResponseType,
 		hintSubject:              req.IDTokenHintSub,
 		authStateGeneration:      authContext.AuthStateGeneration,
-		level2Evidence:           level2EvidenceOf(authContext),
+		level2Evidence:           level2EvidenceOf(registry, activePolicy, authContext),
 		sessionIdentifierPresent: sessionIdentifier != "",
 		acrLevel:                 authContext.ACRLevel,
 		authMethods:              authContext.AuthMethods,
-		registry:                 o.registry,
+		registry:                 registry,
+		policySet:                true,
+		policyUsable:             resolvedPolicy.IsUsable(),
+		policy:                   activePolicy,
+		level1AuthCompleted:      authContext.Level1AuthCompleted,
+		freshLevel1Method:        authContext.FreshLevel1Method,
+		freshLevel2Method:        authContext.FreshLevel2Method,
 	}
 
 	var (
@@ -325,6 +343,12 @@ func (o *Issuance) Run(ctx context.Context, browser issuanceBrowser, settings *r
 		return answerClient(browser, authContext, client, "invalid_scope",
 			protocolvalidation.AdministrativeScopeRefusal(facts.refusedAdministrativeScopes).Description()), nil
 
+	case issuanceRefuseUnusablePolicy:
+		if authContext.HasPromptValue("none") {
+			return answerClient(browser, authContext, client, "server_error", "Internal server error"), nil
+		}
+		return IssuanceResult{}, errs.WithStack(signinmethods.ErrUnusablePolicy)
+
 	case issuanceRefuseUserDisabled:
 		// The event and the answer Completion gives the same condition.
 		o.auditLogger.Log(ctx, audit.EventUserDisabled, map[string]interface{}{
@@ -376,9 +400,9 @@ func (o *Issuance) Run(ctx context.Context, browser issuanceBrowser, settings *r
 	*scopeField = effectiveScope
 
 	if answer.outcome == issuanceIssueImplicit {
-		return o.issueImplicit(ctx, browser, settings, authContext, client, facts.user, ambientSession, sessionIdentifier)
+		return o.issueImplicit(ctx, browser, settings, activePolicy, authContext, client, facts.user, ambientSession, sessionIdentifier)
 	}
-	return o.issueCode(ctx, browser, settings, authContext, client, ambientSession, sessionIdentifier, presentedSecret)
+	return o.issueCode(ctx, browser, settings, activePolicy, authContext, client, ambientSession, sessionIdentifier, presentedSecret)
 }
 
 // issuerScope is the scope the issuers read: ConsentedScope when the consent screen wrote one, else
@@ -487,6 +511,10 @@ func (o *Issuance) refuseUnusableSession(ctx context.Context, browser issuanceBr
 		case sessionLevel2EvidenceStale:
 			slog.WarnContext(ctx, "this silent ceremony names a level 2 proof from a credential the user no longer holds at that generation, returning login_required instead of issuing anything",
 				"ceremony_user_id", authContext.UserID)
+		case sessionFreshProofDisallowed:
+			slog.WarnContext(ctx, "a fresh sign-in proof in this silent ceremony is no longer accepted under the active policy, returning login_required instead of issuing anything",
+				"reason", "method_disallowed",
+				"ceremony_user_id", authContext.UserID)
 		case sessionLevelUnearned:
 			slog.WarnContext(ctx, "this silent ceremony's level claims a second factor its methods do not name, returning login_required instead of issuing anything",
 				"ceremony_user_id", authContext.UserID,
@@ -518,6 +546,10 @@ func (o *Issuance) refuseUnusableSession(ctx context.Context, browser issuanceBr
 			"ceremony_user_id", authContext.UserID)
 	case sessionLevel2EvidenceStale:
 		slog.WarnContext(ctx, "this ceremony names a level 2 proof from a credential the user no longer holds at that generation, restarting level 1 instead of issuing anything",
+			"ceremony_user_id", authContext.UserID)
+	case sessionFreshProofDisallowed:
+		slog.WarnContext(ctx, "a fresh sign-in proof in this ceremony is no longer accepted under the active policy, restarting level 1 instead of issuing anything",
+			"reason", "method_disallowed",
 			"ceremony_user_id", authContext.UserID)
 	case sessionLevelUnearned:
 		slog.WarnContext(ctx, "this ceremony's level claims a second factor its methods do not name, restarting level 1 instead of issuing anything",
@@ -601,10 +633,11 @@ func (o *Issuance) newRememberedBrowserIssuanceCheck(settings *record.Settings, 
 	}
 	acSnapshot := *authContext
 	return &issuance.RememberedBrowserIssuanceCheck{
-		SettingsID:       settings.ID,
-		ClientRowID:      client.ID,
-		OTPSetupRequired: acSnapshot.OTPKeyURL != "",
-		PresentedSecret:  presentedSecret,
+		SettingsID:        settings.ID,
+		ClientRowID:       client.ID,
+		OTPSetupRequired:  acSnapshot.OTPKeyURL != "",
+		PresentedSecret:   presentedSecret,
+		FreshLevel1Method: freshLevel1MethodOf(o.registryOrDefault(), authContext),
 		EvaluatePolicy: func(now time.Time, lockedSettings *record.Settings, lockedClient *record.Client,
 			lockedUser *record.User, lockedSession *record.UserSession, entryConfirmed bool) bool {
 			entry := rememberbrowser.EntryEvidence{
@@ -642,14 +675,25 @@ func (o *Issuance) newRememberedBrowserIssuanceCheck(settings *record.Settings, 
 //  3. Clears the ceremony. A failed clear withholds the code: it is stored only as a digest, so it
 //     reaches nobody, and a reload issues another (#248 part 6, #436).
 func (o *Issuance) issueCode(ctx context.Context, browser issuanceBrowser, settings *record.Settings,
-	authContext *ceremony.AuthContext, client *record.Client, ambientSession *record.UserSession,
-	sessionIdentifier string, presentedSecret rememberedbrowser.Secret) (IssuanceResult, error) {
+	activePolicy signinmethods.LevelPolicy, authContext *ceremony.AuthContext, client *record.Client,
+	ambientSession *record.UserSession, sessionIdentifier string,
+	presentedSecret rememberedbrowser.Secret) (IssuanceResult, error) {
 
-	input := newCreateCodeInput(authContext, sessionIdentifier)
+	input := newCreateCodeInputWithPolicy(o.registryOrDefault(), activePolicy, authContext, sessionIdentifier)
 	if isMarkedOptionalGrant(authContext.ACRLevel, authContext.AuthMethods) {
 		input.RememberedBrowser = o.newRememberedBrowserIssuanceCheck(settings, client, authContext, presentedSecret)
 	}
 	code, err := o.codes.IssueAuthCodeTx(ctx, input)
+	if errors.Is(err, signinmethods.ErrUnusablePolicy) {
+		if authContext.HasPromptValue("none") {
+			return answerClient(browser, authContext, client, "server_error", "Internal server error"), nil
+		}
+		return IssuanceResult{}, err
+	}
+	if errors.Is(err, signinmethods.ErrFreshProofDisallowed) {
+		return o.refuseUnusableSession(ctx, browser, sessionFreshProofDisallowed, authContext, client, ambientSession,
+			sessionIdentifier), nil
+	}
 	if errors.Is(err, signinmethods.ErrLevel2EvidenceStale) {
 		return o.refuseUnusableSession(ctx, browser, sessionLevel2EvidenceStale, authContext, client, ambientSession,
 			sessionIdentifier), nil
@@ -694,6 +738,12 @@ func (o *Issuance) issueCode(ctx context.Context, browser issuanceBrowser, setti
 // the session the code binds to. Issuance names only these, so it depends on no ceremony state it
 // does not read (#437).
 func newCreateCodeInput(authContext *ceremony.AuthContext, sessionIdentifier string) *issuance.CreateCodeInput {
+	registry := signinmethods.Default()
+	return newCreateCodeInputWithPolicy(registry, registry.DefaultPolicy(), authContext, sessionIdentifier)
+}
+
+func newCreateCodeInputWithPolicy(registry *signinmethods.Registry, policy signinmethods.LevelPolicy,
+	authContext *ceremony.AuthContext, sessionIdentifier string) *issuance.CreateCodeInput {
 	req := authContext.Request()
 	return &issuance.CreateCodeInput{
 		ClientID:            req.ClientID,
@@ -713,7 +763,7 @@ func newCreateCodeInput(authContext *ceremony.AuthContext, sessionIdentifier str
 		AuthenticatedAt:     authContext.AuthenticatedAt,
 		AuthStateGeneration: authContext.AuthStateGeneration,
 		SessionIdentifier:   sessionIdentifier,
-		Level2Evidence:      level2EvidenceOf(authContext),
+		Level2Evidence:      level2EvidenceOf(registry, policy, authContext),
 		DPoPJkt:             req.DPoPJkt,
 	}
 }
@@ -732,7 +782,8 @@ func newCreateCodeInput(authContext *ceremony.AuthContext, sessionIdentifier str
 //
 // client and user are the ones the registration and the user checks loaded, neither nil past them.
 func (o *Issuance) issueImplicit(ctx context.Context, browser issuanceBrowser, settings *record.Settings,
-	authContext *ceremony.AuthContext, client *record.Client, user *record.User, ambientSession *record.UserSession,
+	activePolicy signinmethods.LevelPolicy, authContext *ceremony.AuthContext, client *record.Client,
+	user *record.User, ambientSession *record.UserSession,
 	sessionIdentifier string) (IssuanceResult, error) {
 
 	if authContext.AuthenticatedAt == nil || authContext.AuthenticatedAt.IsZero() {
@@ -756,8 +807,18 @@ func (o *Issuance) issueImplicit(ctx context.Context, browser issuanceBrowser, s
 		Nonce:               req.Nonce,
 		AuthenticatedAt:     *authContext.AuthenticatedAt,
 		AuthStateGeneration: authContext.AuthStateGeneration,
-		Level2Evidence:      level2EvidenceOf(authContext),
+		Level2Evidence:      level2EvidenceOf(o.registryOrDefault(), activePolicy, authContext),
 	}, issueAccessToken, issueIDToken)
+	if errors.Is(err, signinmethods.ErrUnusablePolicy) {
+		if authContext.HasPromptValue("none") {
+			return answerClient(browser, authContext, client, "server_error", "Internal server error"), nil
+		}
+		return IssuanceResult{}, err
+	}
+	if errors.Is(err, signinmethods.ErrFreshProofDisallowed) {
+		return o.refuseUnusableSession(ctx, browser, sessionFreshProofDisallowed, authContext, client, ambientSession,
+			sessionIdentifier), nil
+	}
 	if errors.Is(err, signinmethods.ErrLevel2EvidenceStale) {
 		return o.refuseUnusableSession(ctx, browser, sessionLevel2EvidenceStale, authContext, client, ambientSession,
 			sessionIdentifier), nil

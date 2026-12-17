@@ -53,10 +53,31 @@ func saveSettingsSectionOrRefuse(ctx context.Context, database settingsSaveDatab
 func saveSettingsSectionInTx(ctx context.Context, database settingsSaveDatabase, settingsID int64,
 	apply func(stored *record.Settings) error,
 	afterUpdate func(tx *sql.Tx, saved *record.Settings) error) (*record.Settings, error) {
+	return saveSettingsSectionWithTxHooks(ctx, database, settingsID, nil,
+		func(_ *sql.Tx, stored *record.Settings) error {
+			return apply(stored)
+		},
+		afterUpdate,
+	)
+}
+
+// saveSettingsSectionWithTxHooks is saveSettingsSectionInTx for a section that must acquire an
+// additional lock before AcquireSettingsRow (such as the acting user row on sign-in-methods
+// updates) or perform locking reads on tx inside apply before UpdateSettings runs (#1110
+// decision 4). Every hook runs fresh on deadlock retries.
+func saveSettingsSectionWithTxHooks(ctx context.Context, database settingsSaveDatabase, settingsID int64,
+	beforeSettingsLock func(tx *sql.Tx) error,
+	apply func(tx *sql.Tx, stored *record.Settings) error,
+	afterUpdate func(tx *sql.Tx, saved *record.Settings) error) (*record.Settings, error) {
 
 	var saved *record.Settings
 	err := database.RunInTransaction(ctx, func(tx *sql.Tx) error {
 		saved = nil
+		if beforeSettingsLock != nil {
+			if beforeErr := beforeSettingsLock(tx); beforeErr != nil {
+				return beforeErr
+			}
+		}
 		if acquireErr := database.AcquireSettingsRow(ctx, tx, settingsID); acquireErr != nil {
 			return errs.Wrap(acquireErr, "unable to acquire the settings row")
 		}
@@ -67,7 +88,7 @@ func saveSettingsSectionInTx(ctx context.Context, database settingsSaveDatabase,
 		if stored == nil {
 			return errs.New("the settings row no longer exists")
 		}
-		if applyErr := apply(stored); applyErr != nil {
+		if applyErr := apply(tx, stored); applyErr != nil {
 			return applyErr
 		}
 		if updateErr := database.UpdateSettings(ctx, tx, stored); updateErr != nil {

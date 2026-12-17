@@ -58,6 +58,7 @@ func TestEventTypes_ContainsCriticalEvents(t *testing.T) {
 		EventUpdatedSMTPSettings,
 		EventUpdatedGeneralSettings,
 		EventUpdatedSessionsSettings,
+		EventUpdatedSignInMethodsSettings,
 		EventUpdatedRememberBrowserSettings,
 		EventRememberedBrowserCreated,
 		EventRememberedBrowserUsed,
@@ -191,6 +192,8 @@ func TestEventTypes_CriticalEventValuesAreWireValues(t *testing.T) {
 		{"EventRememberedBrowserUsed", EventRememberedBrowserUsed, "remembered_browser_used"},
 		{"EventRememberedBrowserForgotten", EventRememberedBrowserForgotten, "remembered_browser_forgotten"},
 		{"EventRememberedBrowserExpiryShortened", EventRememberedBrowserExpiryShortened, "remembered_browser_expiry_shortened"},
+		// Deployment sign-in method settings changes and repairs (#1110 decisions 7 and 14).
+		{"EventUpdatedSignInMethodsSettings", EventUpdatedSignInMethodsSettings, "updated_sign_in_methods_settings"},
 	} {
 		assert.Equal(t, tc.want, tc.constant,
 			"%s is stored data; changing it orphans every audit_logs row carrying it", tc.name)
@@ -249,4 +252,8 @@ func TestRememberedBrowserAuditVocabulary_StoredValues(t *testing.T) {
 		assert.False(t, seenReasons[tc.constant], "duplicate reason %s", tc.constant)
 		seenReasons[tc.constant] = true
 	}
+
+	assert.Equal(t, "administrator", SignInMethodsActorSourceAdministrator)
+	assert.Equal(t, "client", SignInMethodsActorSourceClient)
+	assert.Equal(t, "recovery_command", SignInMethodsActorSourceRecoveryCommand)
 }

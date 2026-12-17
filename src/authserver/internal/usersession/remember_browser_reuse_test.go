@@ -12,6 +12,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -39,6 +40,8 @@ func newReuseUnitFixture(t *testing.T, now time.Time) (
 		RememberBrowserLifetimeDays:     30,
 		UserSessionIdleTimeoutInSeconds: 3600,
 		UserSessionMaxLifetimeInSeconds: 86400,
+		SignInMethodsLevel1:             `["pwd"]`,
+		SignInMethodsLevel2:             `["otp"]`,
 	}
 	client := &record.Client{
 		ID:                       9,
@@ -352,4 +355,88 @@ func TestBindUserSessionWithReuse_RefusalsWriteNothing(t *testing.T) {
 			db.AssertNotCalled(t, "UpdateUserSessionClient", mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
+}
+
+func TestBindUserSessionWithReuse_LockedDeploymentMethodsVeto(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
+	reg := syntheticRememberBrowserUsersessionRegistry(t)
+
+	for _, tc := range []struct {
+		name string
+		l1   string
+		l2   string
+	}{
+		{name: "locked settings replaced level 1 password with passkey", l1: `["passkey"]`, l2: `["otp"]`},
+		{name: "locked settings replaced level 2 TOTP with webauthn", l1: `["pwd"]`, l2: `["webauthn"]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			user, settings, client, session, entry, secret, ac, policy := newReuseUnitFixture(t, now)
+			settings.SignInMethodsLevel1 = tc.l1
+			settings.SignInMethodsLevel2 = tc.l2
+
+			adoptedAt := session.AuthTime
+			auth := Authentication{UserID: user.ID, AdoptedAuthTime: &adoptedAt}
+
+			db := datamocks.NewDatabase(t)
+			tx := &sql.Tx{}
+			datamocks.ExpectRunInTransaction(db, tx)
+			mgr := NewManager(db).WithNow(func() time.Time { return now }).WithRegistry(reg)
+
+			db.On("GetUserByIDForUpdate", mock.Anything, tx, user.ID).Return(user, nil).Once()
+			db.On("GetSettingsByIDForShare", mock.Anything, tx, settings.ID).Return(settings, nil).Once()
+			db.On("GetClientByIDForPolicyShare", mock.Anything, tx, client.ID).Return(client, nil).Once()
+			db.On("GetRememberedBrowserBySecretHashForUpdate", mock.Anything, tx, secret.Digest()).Return(entry, nil).Once()
+			db.On("AcquireUserSessionRow", mock.Anything, tx, session.SessionIdentifier).Return(true, nil).Once()
+			db.On("GetUserSessionBySessionIdentifier", mock.Anything, tx, session.SessionIdentifier).Return(session, nil).Once()
+
+			got, err := mgr.BindUserSessionWithReuse(context.Background(), session.SessionIdentifier, client.ID,
+				auth, "198.51.100.22", &RememberedBrowserReuse{
+					SettingsID:      settings.ID,
+					Policy:          policy,
+					AuthContext:     *ac,
+					PresentedSecret: secret,
+				})
+
+			require.ErrorIs(t, err, ErrRememberedBrowserReuseDeclined)
+			assert.Nil(t, got)
+			db.AssertNotCalled(t, "UpdateUserSession", mock.Anything, mock.Anything, mock.Anything)
+			db.AssertNotCalled(t, "CreateUserSessionClient", mock.Anything, mock.Anything, mock.Anything)
+			db.AssertNotCalled(t, "UpdateUserSessionClient", mock.Anything, mock.Anything, mock.Anything)
+		})
+	}
+}
+
+func syntheticRememberBrowserUsersessionRegistry(t *testing.T) *signinmethods.Registry {
+	t.Helper()
+	pwd, ok := signinmethods.Default().Method(signinmethods.IDPassword)
+	require.True(t, ok)
+	otp, ok := signinmethods.Default().Method(signinmethods.IDOTP)
+	require.True(t, ok)
+	passkey := signinmethods.Method{
+		Protocol: signinmethods.Protocol{ID: "passkey", FactorKinds: signinmethods.FactorPossession, AMRValues: []string{"hwk"}},
+		Flow: signinmethods.Flow{
+			AllowedLevels:      signinmethods.Level1,
+			RequiresEnrollment: true,
+			Held:               func(u *record.User) bool { return u != nil },
+			Step:               signinmethods.Step{State: "level1_passkey", Path: "/auth/passkey"},
+		},
+	}
+	webauthn := signinmethods.Method{
+		Protocol: signinmethods.Protocol{ID: "webauthn", FactorKinds: signinmethods.FactorPossession, AMRValues: []string{"hwk"}},
+		Flow: signinmethods.Flow{
+			AllowedLevels:      signinmethods.Level2,
+			RequiresEnrollment: true,
+			Held:               func(u *record.User) bool { return u != nil },
+			Step:               signinmethods.Step{State: "level2_webauthn", Path: "/auth/webauthn"},
+		},
+	}
+	reg, err := signinmethods.NewRegistryWithDefaults(
+		signinmethods.LevelPolicy{Level1: []string{signinmethods.IDPassword}, Level2: []string{signinmethods.IDOTP}},
+		pwd, otp, passkey, webauthn,
+	)
+	require.NoError(t, err)
+	return reg
 }

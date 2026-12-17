@@ -121,7 +121,7 @@ func TestStartNewUserSessionWithOptIn_LockOrderPredecessorAndBoundedDays(t *test
 		}).Once()
 		db.EXPECT().GetSettingsByIDForShare(mock.Anything, tx, int64(1)).RunAndReturn(func(context.Context, *sql.Tx, int64) (*record.Settings, error) {
 			order = append(order, "settings")
-			return &record.Settings{ID: 1, RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30}, nil
+			return &record.Settings{ID: 1, RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30, SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}, nil
 		}).Once()
 		db.EXPECT().GetClientByIDForPolicyShare(mock.Anything, tx, int64(9)).RunAndReturn(func(context.Context, *sql.Tx, int64) (*record.Client, error) {
 			order = append(order, "client")
@@ -252,7 +252,7 @@ func TestStartNewUserSessionWithOptIn_LockOrderPredecessorAndBoundedDays(t *test
 			return data.ErrCommitOutcomeUnknown
 		}).Once()
 		db.EXPECT().GetUserByIDForUpdate(mock.Anything, tx, signingUser.ID).Return(signingUser, nil).Once()
-		db.EXPECT().GetSettingsByIDForShare(mock.Anything, tx, int64(1)).Return(&record.Settings{ID: 1, RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30}, nil).Once()
+		db.EXPECT().GetSettingsByIDForShare(mock.Anything, tx, int64(1)).Return(&record.Settings{ID: 1, RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30, SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}, nil).Once()
 		db.EXPECT().GetClientByIDForPolicyShare(mock.Anything, tx, int64(9)).Return(&record.Client{
 			ID:                       9,
 			ClientIdentifier:         "app-1",
@@ -318,7 +318,7 @@ func TestStartNewUserSessionWithOptIn_LockOrderPredecessorAndBoundedDays(t *test
 		db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), signingUser.ID).Return(signingUser, nil).Once()
 		datamocks.ExpectRunInTransaction(db, tx)
 		db.EXPECT().GetUserByIDForUpdate(mock.Anything, tx, signingUser.ID).Return(signingUser, nil).Once()
-		db.EXPECT().GetSettingsByIDForShare(mock.Anything, tx, int64(1)).Return(&record.Settings{ID: 1, RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30}, nil).Once()
+		db.EXPECT().GetSettingsByIDForShare(mock.Anything, tx, int64(1)).Return(&record.Settings{ID: 1, RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30, SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}, nil).Once()
 		db.EXPECT().GetClientByIDForPolicyShare(mock.Anything, tx, int64(9)).Return(&record.Client{
 			ID:                       9,
 			ClientIdentifier:         "app-1",
@@ -406,6 +406,8 @@ func TestBindUserSessionWithOptIn_ConflictRetryStaleRefusalAndPromotion(t *testi
 				RememberBrowserLifetimeDays:     30,
 				UserSessionIdleTimeoutInSeconds: 3600,
 				UserSessionMaxLifetimeInSeconds: 86400,
+				SignInMethodsLevel1:             `["pwd"]`,
+				SignInMethodsLevel2:             `["otp"]`,
 			}, nil).Once()
 			db.EXPECT().GetClientByIDForPolicyShare(mock.Anything, tx, int64(9)).Return(&record.Client{
 				ID:                       9,
@@ -485,7 +487,7 @@ func TestBindUserSessionWithOptIn_ConflictRetryStaleRefusalAndPromotion(t *testi
 		tx := new(sql.Tx)
 		datamocks.ExpectRunInTransaction(db, tx)
 		db.EXPECT().GetUserByIDForUpdate(mock.Anything, tx, user.ID).Return(user, nil).Once()
-		db.EXPECT().GetSettingsByIDForShare(mock.Anything, tx, int64(1)).Return(&record.Settings{ID: 1, RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30}, nil).Once()
+		db.EXPECT().GetSettingsByIDForShare(mock.Anything, tx, int64(1)).Return(&record.Settings{ID: 1, RememberBrowserEnabled: true, RememberBrowserLifetimeDays: 30, SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp"]`}, nil).Once()
 		db.EXPECT().GetClientByIDForPolicyShare(mock.Anything, tx, int64(9)).Return(&record.Client{
 			ID:                       9,
 			ClientIdentifier:         "app-1",
@@ -573,6 +575,8 @@ func TestBindUserSessionWithOptIn_ConflictRetryStaleRefusalAndPromotion(t *testi
 			RememberBrowserLifetimeDays:     30,
 			UserSessionIdleTimeoutInSeconds: 3600,
 			UserSessionMaxLifetimeInSeconds: 86400,
+			SignInMethodsLevel1:             `["pwd"]`,
+			SignInMethodsLevel2:             `["otp"]`,
 		}, nil).Once()
 		db.EXPECT().GetClientByIDForPolicyShare(mock.Anything, tx, int64(9)).Return(&record.Client{
 			ID:                       9,
@@ -655,6 +659,8 @@ func TestBindUserSessionWithOptIn_ConflictRetryStaleRefusalAndPromotion(t *testi
 			RememberBrowserLifetimeDays:     30,
 			UserSessionIdleTimeoutInSeconds: 3600,
 			UserSessionMaxLifetimeInSeconds: 86400,
+			SignInMethodsLevel1:             `["pwd"]`,
+			SignInMethodsLevel2:             `["otp"]`,
 		}, nil).Once()
 		db.EXPECT().GetClientByIDForPolicyShare(mock.Anything, tx, int64(9)).Return(&record.Client{
 			ID:                       9,
@@ -738,6 +744,8 @@ func TestRememberedBrowserOptIn_PostWaitPasswordCapAndSessionLifetimes(t *testin
 			UserSessionMaxLifetimeInSeconds:  3600,
 			KeepSignedInIdleTimeoutInSeconds: 86400,
 			KeepSignedInMaxLifetimeInSeconds: 604800,
+			SignInMethodsLevel1:              `["pwd"]`,
+			SignInMethodsLevel2:              `["otp"]`,
 		}
 	}
 
@@ -1128,5 +1136,58 @@ func TestRememberedBrowserOptIn_PostWaitPasswordCapAndSessionLifetimes(t *testin
 			validDB.AssertNotCalled(t, "GetRememberedBrowsersByUserIDForUpdate", mock.Anything, mock.Anything, mock.Anything)
 			validDB.AssertNotCalled(t, "CreateRememberedBrowser", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 		})
+	})
+
+	t.Run("locked settings removing password from level 1 vetoes opt-in creation with zero remembered-browser writes", func(t *testing.T) {
+		t.Parallel()
+		reg := syntheticRememberBrowserUsersessionRegistry(t)
+		pwdAt := now.Add(-2 * time.Minute)
+		otpAt := now.Add(-1 * time.Minute)
+		req, optInEvidence := makeOptInEvidence(now, 30, 30, 30, signingUser.AuthStateGeneration, signingUser.Level2Generation)
+
+		lockedSettings := baseSettings()
+		lockedSettings.SignInMethodsLevel1 = `["passkey"]`
+		lockedSettings.SignInMethodsLevel2 = `["otp"]`
+
+		db := datamocks.NewDatabase(t)
+		tx := new(sql.Tx)
+		db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), signingUser.ID).Return(signingUser, nil).Once()
+		datamocks.ExpectRunInTransaction(db, tx)
+		db.EXPECT().GetUserByIDForUpdate(mock.Anything, tx, signingUser.ID).Return(signingUser, nil).Once()
+		db.EXPECT().GetSettingsByIDForShare(mock.Anything, tx, int64(1)).Return(lockedSettings, nil).Once()
+		db.EXPECT().GetClientByIDForPolicyShare(mock.Anything, tx, client.ID).Return(client, nil).Once()
+		db.EXPECT().GetRememberedBrowsersByUserIDForUpdate(mock.Anything, tx, signingUser.ID).Return(nil, nil).Once()
+		db.EXPECT().CreateUserSession(mock.Anything, tx, mock.Anything).Return(nil).Once()
+		db.EXPECT().CreateUserSessionClient(mock.Anything, tx, mock.Anything).Return(nil).Once()
+		db.EXPECT().GetUserSessionsByUserID(mock.Anything, tx, signingUser.ID).Return(nil, nil).Once()
+
+		mgr := NewManager(db).WithNow(func() time.Time { return now }).WithRegistry(reg)
+		otpGen := signingUser.Level2Generation
+		sess, _, optInRes, err := mgr.StartNewUserSessionWithOptIn(
+			context.Background(), client.ID,
+			Authentication{
+				UserID:         signingUser.ID,
+				AuthMethods:    "pwd otp",
+				ACRLevel:       record.ACRLevel2Optional,
+				AuthTime:       &otpAt,
+				Level1AuthTime: &pwdAt,
+				Level2Evidence: signinmethods.Level2Evidence{Claimed: true, Generation: &otpGen},
+			},
+			signingUser.AuthStateGeneration, &otpGen,
+			Device{Identifier: "dev-1"}, "127.0.0.1", nil, baseSettings(),
+			&RememberedBrowserOptIn{
+				SettingsID: 1,
+				Policy:     enabledOptInPolicy(),
+				Request:    *req,
+				OptIn:      optInEvidence,
+			},
+		)
+
+		require.NoError(t, err)
+		require.NotNil(t, sess)
+		assert.False(t, optInRes.Created, "locked settings without password at level 1 must veto remembered-browser creation")
+		assert.True(t, optInRes.Issued.IsZero())
+		db.AssertNotCalled(t, "CreateRememberedBrowser", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		db.AssertNotCalled(t, "DeleteRememberedBrowserByUserIDAndManagementID", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	})
 }

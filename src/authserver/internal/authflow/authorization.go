@@ -19,6 +19,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/signingkeys"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
@@ -153,6 +154,17 @@ func NewAuthorization(database authorizationDatabase, sessions sessionValidity, 
 	return &Authorization{database: database, sessions: sessions, validator: validator, tokenParser: tokenParser,
 		redirects: redirects, auditLogger: auditLogger, silentAuthentication: silentAuthentication,
 		rememberBrowser: rememberBrowser}
+}
+
+// WithRegistry configures the sign-in method registry used to evaluate active deployment sign-in
+// methods when freezing the remembered-browser ceiling; nil uses signinmethods.Default() (#1110
+// decision 1).
+func (o *Authorization) WithRegistry(registry *signinmethods.Registry) *Authorization {
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+	o.rememberBrowser = o.rememberBrowser.WithRegistry(registry)
+	return o
 }
 
 // AuthorizePageRefusal is a request /auth/authorize answers on its refusal page and never by

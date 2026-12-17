@@ -9,6 +9,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -178,8 +179,12 @@ func TestPasswordSubmission_Refusals(t *testing.T) {
 				ClientID:   "test-client",
 			})
 			authContext.AuthState = ceremony.AuthStateLevel1Password
+			settings := &record.Settings{
+				SignInMethodsLevel1: `["pwd"]`,
+				SignInMethodsLevel2: `["otp"]`,
+			}
 
-			result, err := operation.Run(context.Background(), browser, authContext, tt.email, tt.password)
+			result, err := operation.Run(context.Background(), browser, settings, authContext, tt.email, tt.password)
 
 			require.NoError(t, err)
 			assert.Equal(t, PasswordSubmissionResult{Answer: PasswordRefused}, result)
@@ -215,9 +220,13 @@ func TestPasswordSubmission_AcceptedWithTheConstructorsVerifier(t *testing.T) {
 		ClientID:   "test-client",
 	})
 	authContext.AuthState = ceremony.AuthStateLevel1Password
+	settings := &record.Settings{
+		SignInMethodsLevel1: `["pwd"]`,
+		SignInMethodsLevel2: `["otp"]`,
+	}
 
 	result, err := NewPasswordSubmission(database, auditLogger).
-		Run(context.Background(), browser, authContext, "alice@example.com", "the-right-password")
+		Run(context.Background(), browser, settings, authContext, "alice@example.com", "the-right-password")
 
 	require.NoError(t, err)
 	assert.Equal(t, PasswordSubmissionResult{
@@ -248,9 +257,13 @@ func TestPasswordSubmission_ClearsPriorKeepSignedInAnswer(t *testing.T) {
 			authContext := ceremony.NewAuthContext(ceremony.Request{CeremonyID: "ceremony-id"})
 			authContext.AuthState = ceremony.AuthStateLevel1Password
 			authContext.KeepSignedIn = prior
+			settings := &record.Settings{
+				SignInMethodsLevel1: `["pwd"]`,
+				SignInMethodsLevel2: `["otp"]`,
+			}
 
 			result, err := NewPasswordSubmission(database, &fakeAuditLogger{}).
-				Run(context.Background(), browser, authContext, "alice@example.com", "the-right-password")
+				Run(context.Background(), browser, settings, authContext, "alice@example.com", "the-right-password")
 
 			require.NoError(t, err)
 			require.Equal(t, PasswordAccepted, result.Answer)
@@ -258,4 +271,121 @@ func TestPasswordSubmission_ClearsPriorKeepSignedInAnswer(t *testing.T) {
 			assert.Nil(t, browser.saves[0].KeepSignedIn)
 		})
 	}
+}
+
+func TestPasswordPromptAndSubmission_ActivePolicyEnforcement(t *testing.T) {
+	reg, err := signinmethods.NewRegistry(
+		signinmethods.Method{
+			Protocol: signinmethods.Protocol{ID: signinmethods.IDPassword, FactorKinds: signinmethods.FactorKnowledge, AMRValues: []string{"pwd"}},
+			Flow: signinmethods.Flow{
+				AllowedLevels:      signinmethods.Level1,
+				RequiresEnrollment: true,
+				Needs:              signinmethods.Needs{VerifiedPhone: true},
+				Held:               func(u *record.User) bool { return u != nil && u.PasswordHash != "" },
+				Step:               signinmethods.Step{State: "level1_password", Path: "/auth/pwd"},
+			},
+		},
+		signinmethods.Method{
+			Protocol: signinmethods.Protocol{ID: "passkey", FactorKinds: signinmethods.FactorPossession, AMRValues: []string{"hwk"}},
+			Flow: signinmethods.Flow{
+				AllowedLevels: signinmethods.Level1,
+				Step:          signinmethods.Step{State: "level1_passkey", Path: "/auth/passkey"},
+			},
+		},
+		signinmethods.Method{
+			Protocol: signinmethods.Protocol{ID: signinmethods.IDOTP, FactorKinds: signinmethods.FactorPossession, AMRValues: []string{"otp"}},
+			Flow: signinmethods.Flow{
+				AllowedLevels: signinmethods.Level2,
+				Held:          func(u *record.User) bool { return u != nil && u.OTPEnabled },
+				Step:          signinmethods.Step{State: "level2_otp", Path: "/auth/otp"},
+				SetupStep:     signinmethods.Step{State: "level2_otp", Path: "/auth/otp"},
+			},
+		},
+	)
+	require.NoError(t, err)
+
+	passkeyOnlySettings := &record.Settings{
+		SignInMethodsLevel1: `["passkey"]`,
+		SignInMethodsLevel2: `["otp"]`,
+	}
+	unusableSettings := &record.Settings{
+		SignInMethodsLevel1: `[]`,
+		SignInMethodsLevel2: `["otp"]`,
+	}
+
+	t.Run("PasswordPrompt restarts at level 1 when pwd is disallowed and fails on unusable settings", func(t *testing.T) {
+		browser := &spyLevel1StepSaver{}
+		ac := ceremony.NewAuthContext(ceremony.Request{CeremonyID: "cer-pwd-prompt", ClientID: "app"})
+		ac.AuthState = ceremony.AuthStateLevel1Password
+
+		// Disallowed pwd restarts without touching client display DB.
+		res, err := NewPasswordPrompt(nil).WithRegistry(reg).Run(context.Background(), browser, passkeyOnlySettings, ac)
+		require.NoError(t, err)
+		assert.Equal(t, "/auth/level1", res.NextStep)
+		assert.Nil(t, res.Display)
+		assert.Equal(t, ceremony.AuthStateRequiresLevel1, ac.AuthState)
+		assert.Len(t, browser.saves, 1)
+
+		// Unusable policy returns ErrUnusablePolicy without saving.
+		browser2 := &spyLevel1StepSaver{}
+		ac2 := ceremony.NewAuthContext(ceremony.Request{CeremonyID: "cer-pwd-unusable", ClientID: "app"})
+		ac2.AuthState = ceremony.AuthStateLevel1Password
+		_, err = NewPasswordPrompt(nil).WithRegistry(reg).Run(context.Background(), browser2, unusableSettings, ac2)
+		require.ErrorIs(t, err, signinmethods.ErrUnusablePolicy)
+		assert.Empty(t, browser2.saves)
+	})
+
+	t.Run("PasswordSubmission restarts without lookup, verify, rate-limit or audit when pwd is disallowed", func(t *testing.T) {
+		database := &fakePasswordSubmissionDatabase{
+			user: &record.User{ID: 31, Email: "alice@example.com", PasswordHash: "hash", Enabled: true, PhoneNumberVerified: true},
+		}
+		auditLogger := &fakeAuditLogger{}
+		browser := &fakePasswordSubmissionBrowser{}
+		recorder := &passwordVerifierRecorder{answer: true}
+
+		op := NewPasswordSubmission(database, auditLogger).WithRegistry(reg)
+		op.verifyPassword = recorder.verify
+
+		ac := ceremony.NewAuthContext(ceremony.Request{CeremonyID: "cer-pwd-sub", ClientID: "app"})
+		ac.AuthState = ceremony.AuthStateLevel1Password
+
+		res, err := op.Run(context.Background(), browser, passkeyOnlySettings, ac, "alice@example.com", "secret")
+		require.NoError(t, err)
+		assert.Equal(t, PasswordRestarted, res.Answer)
+		assert.Equal(t, "/auth/level1", res.NextStep)
+		assert.Empty(t, database.lookups)
+		assert.Empty(t, recorder.calls)
+		assert.Zero(t, browser.credentialFailures)
+		assert.Empty(t, auditLogger.entries)
+		assert.Zero(t, browser.rotations)
+		assert.Equal(t, ceremony.AuthStateRequiresLevel1, ac.AuthState)
+		require.Len(t, browser.saves, 1)
+	})
+
+	t.Run("PasswordSubmission applies method account needs with generic dummy-hash refusal", func(t *testing.T) {
+		database := &fakePasswordSubmissionDatabase{
+			user: &record.User{ID: 31, Email: "alice@example.com", PasswordHash: "real-hash", Enabled: true, PhoneNumberVerified: false},
+		}
+		auditLogger := &fakeAuditLogger{}
+		browser := &fakePasswordSubmissionBrowser{}
+		recorder := &passwordVerifierRecorder{answer: true}
+
+		op := NewPasswordSubmission(database, auditLogger).WithRegistry(reg)
+		op.verifyPassword = recorder.verify
+
+		ac := ceremony.NewAuthContext(ceremony.Request{CeremonyID: "cer-pwd-need", ClientID: "app"})
+		ac.AuthState = ceremony.AuthStateLevel1Password
+
+		res, err := op.Run(context.Background(), browser, &record.Settings{
+			SignInMethodsLevel1: `["pwd"]`,
+			SignInMethodsLevel2: `["otp"]`,
+		}, ac, "alice@example.com", "secret")
+		require.NoError(t, err)
+		assert.Equal(t, PasswordRefused, res.Answer)
+		require.Len(t, recorder.calls, 1)
+		assert.Equal(t, testDummyHash, recorder.calls[0].hashedPassword, "unmet account need runs dummy hash comparison")
+		assert.Equal(t, 1, browser.credentialFailures)
+		assert.Zero(t, browser.rotations)
+		assert.Empty(t, browser.saves)
+	})
 }

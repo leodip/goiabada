@@ -4,8 +4,10 @@
 // seeds only an empty database, and editing the users rows by hand bypasses the authentication
 // generation and writes no audit record (#498). It also turns the Turnstile challenge off, the way
 // back from a challenge that refuses every sign-in, the administrators' included (#642 decision
-// 11), and registers the configured admin console's redirect URI and sign-out redirect URI on
-// admin-console-client when missing, the way back from a changed console URL (#738).
+// 11), restores both deployment sign-in method levels to the registry defaults when stored
+// choices become unusable (#1110 decision 7), and registers the configured admin console's
+// redirect URI and sign-out redirect URI on admin-console-client when missing, the way back from a
+// changed console URL (#738).
 //
 // The command's authority is the database credentials it is run with, which is what makes it
 // trustworthy: whoever holds them already controls the instance. Run refuses an unknown or
@@ -28,6 +30,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/revocation"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
 )
@@ -79,6 +82,10 @@ type Request struct {
 	// actions that name no user: asked alone, with no Email, no user is read or written and
 	// nobody's sessions end.
 	DisableTurnstile bool
+	// ResetSignInMethods restores both deployment sign-in method levels to the registry defaults,
+	// repairing malformed storage if needed. It names no user, ends no sessions, and preserves
+	// unrelated settings.
+	ResetSignInMethods bool
 	// RegisterAdminConsoleURIs adds the configured console's callback and bare URL to
 	// admin-console-client when missing. It names no user, ends no sessions, and removes nothing.
 	RegisterAdminConsoleURIs bool
@@ -106,13 +113,14 @@ type AdminConsoleURIsOutcome struct {
 // produced it, and the revocation sweep's. UserID and Email are zero, and Revocation empty, when no
 // user was named.
 type Outcome struct {
-	UserID            int64
-	Email             string // the address as Run looked it up, trimmed and lowercased
-	PasswordSet       bool
-	OTPRemoved        bool // false when no authenticator was enrolled
-	ManageGranted     bool // false when the user already held it
-	TurnstileDisabled bool // false when the challenge was already off
-	AdminConsoleURIs  AdminConsoleURIsOutcome
+	UserID             int64
+	Email              string // the address as Run looked it up, trimmed and lowercased
+	PasswordSet        bool
+	OTPRemoved         bool // false when no authenticator was enrolled
+	ManageGranted      bool // false when the user already held it
+	TurnstileDisabled  bool // false when the challenge was already off
+	SignInMethodsReset bool // false when both levels were already at valid defaults
+	AdminConsoleURIs   AdminConsoleURIsOutcome
 	// Revocation is the sweep's result. Its LogoutDeliveries are the logout tokens a user-wide end
 	// sends (#784 decisions 3 and 11), which the caller delivers now that the recovery committed.
 	Revocation revocation.UserAuthStateResult
@@ -252,11 +260,13 @@ func Run(ctx context.Context, database Database, auditLogger AuditLogger, req Re
 			Live: revocation.LiveUnder(settings)}
 	}
 	var turnstile turnstileChange
+	var signInMethods signinmethods.PolicyChange
 	var consoleURIs adminConsoleURIsChange
 	var prePurgedBrowsers int64
 	result, err := revocation.RevokeUserAuthStateTx(ctx, database, user.ID, "", notice, func(tx *sql.Tx) error {
 		outcome.PasswordSet, outcome.OTPRemoved, outcome.ManageGranted = false, false, false
 		outcome.TurnstileDisabled, turnstile = false, turnstileChange{}
+		outcome.SignInMethodsReset, signInMethods = false, signinmethods.PolicyChange{}
 		outcome.AdminConsoleURIs, consoleURIs = AdminConsoleURIsOutcome{}, adminConsoleURIsChange{}
 		prePurgedBrowsers = 0
 
@@ -280,14 +290,17 @@ func Run(ctx context.Context, database Database, auditLogger AuditLogger, req Re
 		}
 
 		// The settings row is taken after the user's and the manage permission's: the user's row
-		// stays the transaction's first statement, for the reason above, and a settings save holds
-		// the settings row alone, so neither waits on the other while holding what it needs.
-		if req.DisableTurnstile {
-			var turnstileErr error
-			if turnstile, turnstileErr = disableTurnstile(ctx, database, tx); turnstileErr != nil {
-				return turnstileErr
+		// stays the transaction's first statement, for the reason above, matching the lock order
+		// of a user-bound sign-in methods save (acting user, settings, then console client) while
+		// other settings saves hold the settings row alone, so neither waits in reverse order.
+		if req.DisableTurnstile || req.ResetSignInMethods {
+			var settingsErr error
+			turnstile, signInMethods, settingsErr = applySettingsRecovery(ctx, database, tx, req.DisableTurnstile, req.ResetSignInMethods)
+			if settingsErr != nil {
+				return settingsErr
 			}
 			outcome.TurnstileDisabled = turnstile.done
+			outcome.SignInMethodsReset = signInMethods.Changed
 		}
 
 		if passwordHash != "" {
@@ -389,6 +402,7 @@ func Run(ctx context.Context, database Database, auditLogger AuditLogger, req Re
 		})
 	}
 	logTurnstileChange(ctx, auditLogger, turnstile)
+	logSignInMethodsChange(ctx, auditLogger, signInMethods)
 	logAdminConsoleURIsChange(ctx, auditLogger, consoleURIs)
 	revocation.LogRevokedUserAuthStateByCommand(ctx, auditLogger, user.ID, revocation.ReasonRecoveryCommand,
 		Actor, result)
@@ -428,22 +442,26 @@ func managePermission(ctx context.Context, database Database) (int64, error) {
 }
 
 // runWithoutUser is a recovery that names no user: turning the Turnstile challenge off (#642
-// decision 11), registering the admin console's addresses on admin-console-client (#738), or both
+// decision 11), restoring both deployment sign-in method levels to defaults (#1110 decision 7),
+// registering the admin console's addresses on admin-console-client (#738), or any combination
 // together. No user is read and nobody's sessions end; everything asked runs in one transaction.
 func runWithoutUser(ctx context.Context, database Database, auditLogger AuditLogger, req Request) (Outcome, error) {
-	if !req.DisableTurnstile && !req.RegisterAdminConsoleURIs {
-		return Outcome{}, refused("nothing to do: no user is named and neither --disable-turnstile " +
-			"nor --register-admin-console-uris was asked")
+	if !req.DisableTurnstile && !req.ResetSignInMethods && !req.RegisterAdminConsoleURIs {
+		return Outcome{}, refused("nothing to do: no user is named and none of --disable-turnstile, " +
+			"--reset-sign-in-methods or --register-admin-console-uris was asked")
 	}
 	var turnstile turnstileChange
+	var signInMethods signinmethods.PolicyChange
 	var consoleURIs adminConsoleURIsChange
 	err := database.RunInTransaction(ctx, func(tx *sql.Tx) error {
 		turnstile = turnstileChange{}
+		signInMethods = signinmethods.PolicyChange{}
 		consoleURIs = adminConsoleURIsChange{}
-		if req.DisableTurnstile {
-			var turnstileErr error
-			if turnstile, turnstileErr = disableTurnstile(ctx, database, tx); turnstileErr != nil {
-				return turnstileErr
+		if req.DisableTurnstile || req.ResetSignInMethods {
+			var settingsErr error
+			turnstile, signInMethods, settingsErr = applySettingsRecovery(ctx, database, tx, req.DisableTurnstile, req.ResetSignInMethods)
+			if settingsErr != nil {
+				return settingsErr
 			}
 		}
 		if req.RegisterAdminConsoleURIs {
@@ -458,47 +476,93 @@ func runWithoutUser(ctx context.Context, database Database, auditLogger AuditLog
 		return Outcome{}, err
 	}
 	logTurnstileChange(ctx, auditLogger, turnstile)
+	logSignInMethodsChange(ctx, auditLogger, signInMethods)
 	logAdminConsoleURIsChange(ctx, auditLogger, consoleURIs)
 	return Outcome{
-		TurnstileDisabled: turnstile.done,
-		AdminConsoleURIs:  consoleURIs.outcome,
+		TurnstileDisabled:  turnstile.done,
+		SignInMethodsReset: signInMethods.Changed,
+		AdminConsoleURIs:   consoleURIs.outcome,
 	}, nil
 }
 
-// turnstileChange is what disableTurnstile did: whether it turned the challenge off, and the
-// settings row before and after, which updated_turnstile_settings records the Turnstile values of.
+// turnstileChange is what applySettingsRecovery did for Turnstile: whether it turned the challenge
+// off, and the settings row before and after, which updated_turnstile_settings records the
+// Turnstile values of.
 type turnstileChange struct {
 	done          bool
 	before, after record.Settings
 }
 
-// disableTurnstile turns the Turnstile challenge off inside tx, keeping its site key and secret
-// key, through the write a save on the console's Turnstile page makes: the settings row taken, read
-// again under that lock, and written whole from what was read, so a save of another section
-// committed meanwhile is not written back over (#407). A challenge already off is left unwritten.
-// It is safe to rerun on a deadlock: it reads afresh and writes one column from a constant.
-func disableTurnstile(ctx context.Context, database Database, tx *sql.Tx) (turnstileChange, error) {
+// applySettingsRecovery locks settings row 1 once inside tx, reads it afresh under the lock, and
+// applies the requested Turnstile and/or sign-in-methods recovery writes in a single UpdateSettings
+// call so unrelated sections are preserved (#407, #642 decision 11, #1110 decision 7). When
+// neither requested action needs a write, the row is left unwritten. Safe to rerun on a deadlock:
+// it reads afresh and writes only from constants.
+func applySettingsRecovery(ctx context.Context, database Database, tx *sql.Tx, disableTurnstileFlag, resetSignInMethodsFlag bool) (
+	turnstileChange, signinmethods.PolicyChange, error) {
+
 	if err := database.AcquireSettingsRow(ctx, tx, 1); err != nil {
-		return turnstileChange{}, errs.Wrap(err, "unable to acquire the settings row")
+		return turnstileChange{}, signinmethods.PolicyChange{}, errs.Wrap(err, "unable to acquire the settings row")
 	}
 	settings, err := database.GetSettingsByID(ctx, tx, 1)
 	if err != nil {
-		return turnstileChange{}, errs.Wrap(err, "unable to read the settings")
+		return turnstileChange{}, signinmethods.PolicyChange{}, errs.Wrap(err, "unable to read the settings")
 	}
 	if settings == nil {
-		return turnstileChange{}, refused("the database holds no settings row, so there is no " +
-			"Turnstile challenge to turn off")
+		switch {
+		case disableTurnstileFlag && !resetSignInMethodsFlag:
+			return turnstileChange{}, signinmethods.PolicyChange{}, refused("the database holds no settings row, so there is no " +
+				"Turnstile challenge to turn off")
+		case resetSignInMethodsFlag && !disableTurnstileFlag:
+			return turnstileChange{}, signinmethods.PolicyChange{}, refused("the database holds no settings row, so there are no " +
+				"sign-in methods to restore")
+		default:
+			return turnstileChange{}, signinmethods.PolicyChange{}, refused("the database holds no settings row, so there are no " +
+				"settings to recover")
+		}
 	}
-	if !settings.TurnstileEnabled {
-		return turnstileChange{}, nil
+
+	var turnstile turnstileChange
+	if disableTurnstileFlag && settings.TurnstileEnabled {
+		turnstile = turnstileChange{done: true, before: *settings}
+		settings.TurnstileEnabled = false
+		turnstile.after = *settings
 	}
-	change := turnstileChange{done: true, before: *settings}
-	settings.TurnstileEnabled = false
+
+	var signInMethods signinmethods.PolicyChange
+	if resetSignInMethodsFlag {
+		reg := signinmethods.Default()
+		defaults := reg.DefaultPolicy()
+		change := reg.DetectPolicyChange(settings, defaults)
+		if change.Changed {
+			l1, l2, encodeErr := signinmethods.EncodePolicy(defaults)
+			if encodeErr != nil {
+				return turnstileChange{}, signinmethods.PolicyChange{}, encodeErr
+			}
+			settings.SignInMethodsLevel1 = l1
+			settings.SignInMethodsLevel2 = l2
+			signInMethods = change
+		}
+	}
+
+	if !turnstile.done && !signInMethods.Changed {
+		return turnstileChange{}, signinmethods.PolicyChange{}, nil
+	}
 	if err := database.UpdateSettings(ctx, tx, settings); err != nil {
-		return turnstileChange{}, errs.Wrap(err, "unable to save the settings")
+		return turnstileChange{}, signinmethods.PolicyChange{}, errs.Wrap(err, "unable to save the settings")
 	}
-	change.after = *settings
-	return change, nil
+	return turnstile, signInMethods, nil
+}
+
+// logSignInMethodsChange records a committed sign-in methods restore or repair through the shared
+// audit helper with actor_source recovery_command and command equal to Actor (#1110 decisions 7
+// and 14). Nothing is recorded when the stored policy was already at valid defaults.
+func logSignInMethodsChange(ctx context.Context, auditLogger AuditLogger, change signinmethods.PolicyChange) {
+	signinmethods.LogPolicyChange(ctx, auditLogger, signinmethods.PolicyChangeAudit{
+		Change:      change,
+		ActorSource: audit.SignInMethodsActorSourceRecoveryCommand,
+		Command:     Actor,
+	})
 }
 
 // logTurnstileChange records a challenge turned off as updated_turnstile_settings, the event a save

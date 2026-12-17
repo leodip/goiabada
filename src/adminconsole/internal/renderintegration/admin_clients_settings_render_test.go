@@ -782,6 +782,7 @@ func TestRender_AdminClientSettings_AllowRememberedBrowserAndSavedSummary(t *tes
 		permittedText   = "Based on saved settings, this client can offer to remember a browser when sign-in conditions are met (such as over HTTPS for an enrolled user without a stricter request)."
 		blockedLead     = "Based on saved settings, this client cannot offer to remember a browser:"
 		blockerGlobal   = "Remembered browsers are turned off in global settings."
+		blockerPolicy   = "Current sign-in policy prevents remembering a browser for this client."
 		blockerDisabled = "This client is disabled."
 		blockerClient   = "Allow remembering a browser is off for this client."
 		blockerAuthCode = "The authorization code flow is off for this client."
@@ -791,16 +792,19 @@ func TestRender_AdminClientSettings_AllowRememberedBrowserAndSavedSummary(t *tes
 		globalOffText   = "Global remembered-browser setting: Disabled."
 	)
 
-	renderWith := func(client, stored adminclienthandlers.ClientSettings, globalEnabled bool, scope string, callerCan api.ClientCallerCanResponse) string {
+	renderWithGlobal := func(client, stored adminclienthandlers.ClientSettings, global api.ClientGlobalSettingsResponse, scope string, callerCan api.ClientCallerCanResponse) string {
 		return renderPageWithScope(t, partialAccessRenderer(), "/admin/clients/7/settings", "/layouts/menu_layout.html", "/admin_clients_settings.html",
 			map[string]interface{}{
 				"client":           client,
 				"storedClient":     stored,
-				"global":           api.ClientGlobalSettingsResponse{RememberBrowserEnabled: globalEnabled},
+				"global":           global,
 				"callerCan":        callerCan,
 				"brands":           []adminclienthandlers.BrandOption{{ID: 1, Name: "Default"}},
 				"defaultBrandName": "Default",
 			}, nil, scope, "en", &api.PublicSettingsResponse{AppName: "Test"})
+	}
+	renderWith := func(client, stored adminclienthandlers.ClientSettings, globalEnabled bool, scope string, callerCan api.ClientCallerCanResponse) string {
+		return renderWithGlobal(client, stored, api.ClientGlobalSettingsResponse{RememberBrowserEnabled: globalEnabled}, scope, callerCan)
 	}
 
 	permittedClient := adminclienthandlers.ClientSettings{
@@ -992,6 +996,130 @@ func TestRender_AdminClientSettings_AllowRememberedBrowserAndSavedSummary(t *tes
 		assert.Contains(t, blockedWriter, permittedText)
 		assert.Contains(t, blockedWriter, securityWarning)
 		assert.NotContains(t, blockedWriter, `href="/admin/settings/remember-browser"`)
+	})
+
+	t.Run("policy blocker appears in both editor and reader views and survives refused saves", func(t *testing.T) {
+		blockedGlobal := api.ClientGlobalSettingsResponse{
+			RememberBrowserEnabled:         true,
+			RememberBrowserBlockedByPolicy: true,
+		}
+		editorOut := renderWithGlobal(permittedClient, permittedClient, blockedGlobal, "openid authserver:manage", api.ClientCallerCanResponse{Change: true, SwitchAdministrativeScopes: true})
+		assert.Contains(t, editorOut, blockedLead)
+		assert.Contains(t, editorOut, blockerPolicy)
+		assert.NotContains(t, editorOut, permittedText)
+		assert.NotContains(t, editorOut, blockerGlobal)
+		assert.Contains(t, editorOut, globalOnText)
+
+		readerOut := renderWithGlobal(permittedClient, permittedClient, blockedGlobal, "openid authserver:read-clients", api.ClientCallerCanResponse{Change: true})
+		assert.NotContains(t, readerOut, `<form `)
+		assert.Contains(t, readerOut, blockedLead)
+		assert.Contains(t, readerOut, blockerPolicy)
+		assert.NotContains(t, readerOut, permittedText)
+		assert.NotContains(t, readerOut, blockerGlobal)
+		assert.Contains(t, readerOut, globalOnText)
+
+		// Combined with global off and client blockers.
+		bothOff := api.ClientGlobalSettingsResponse{
+			RememberBrowserEnabled:         false,
+			RememberBrowserBlockedByPolicy: true,
+		}
+		disabledClient := permittedClient
+		disabledClient.Enabled = false
+		combinedOut := renderWithGlobal(disabledClient, disabledClient, bothOff, "openid authserver:manage", api.ClientCallerCanResponse{Change: true})
+		assert.Contains(t, combinedOut, blockerGlobal)
+		assert.Contains(t, combinedOut, blockerPolicy)
+		assert.Contains(t, combinedOut, blockerDisabled)
+
+		// Refused save with pending edits still shows the saved policy blocker without applying pending edits.
+		pending := permittedClient
+		pending.AllowRememberedBrowser = false
+		refusedOut := renderWithGlobal(pending, permittedClient, blockedGlobal, "openid authserver:manage", api.ClientCallerCanResponse{Change: true})
+		assert.Contains(t, refusedOut, blockerPolicy)
+		assert.NotContains(t, refusedOut, blockerClient)
+
+		// Older server response omitting rememberBrowserBlockedByPolicy (zero value false) preserves permitted display.
+		olderOut := renderWithGlobal(permittedClient, permittedClient, api.ClientGlobalSettingsResponse{RememberBrowserEnabled: true}, "openid authserver:manage", api.ClientCallerCanResponse{Change: true})
+		assert.Contains(t, olderOut, permittedText)
+		assert.NotContains(t, olderOut, blockerPolicy)
+	})
+
+	t.Run("built-in console shows policy blocker in editor, reader and refused views while control client stays permitted", func(t *testing.T) {
+		consoleClient := adminclienthandlers.ClientSettings{
+			ClientID:                    1,
+			ClientIdentifier:            "admin-console-client",
+			Enabled:                     true,
+			AuthorizationCodeEnabled:    true,
+			DefaultACRLevel:             "urn:goiabada:level2_optional",
+			AllowRememberedBrowser:      true,
+			AdministrativeScopesAllowed: true,
+			IsSystemLevelClient:         true,
+		}
+		blockedGlobal := api.ClientGlobalSettingsResponse{
+			RememberBrowserEnabled:         true,
+			RememberBrowserBlockedByPolicy: true,
+		}
+		unblockedGlobal := api.ClientGlobalSettingsResponse{
+			RememberBrowserEnabled:         true,
+			RememberBrowserBlockedByPolicy: false,
+		}
+
+		// Built-in console editor view: checkbox stays editable and checked while summary shows policy blocker.
+		consoleEditorOut := renderWithGlobal(consoleClient, consoleClient, blockedGlobal, "openid authserver:manage", api.ClientCallerCanResponse{Change: true, SwitchAdministrativeScopes: true})
+		assertCheckRow(t, consoleEditorOut, checkRowWant{
+			inputID:   "allowRememberedBrowser",
+			name:      "allowRememberedBrowser",
+			checked:   true,
+			disabled:  false,
+			labelID:   "allowRememberedBrowserLabel",
+			labelText: rememberLabel,
+			describedBy: []checkRowDescription{
+				{id: "allowRememberedBrowserHint", class: "field-hint", text: rememberHint},
+				{id: "allowRememberedBrowserSecurityWarning", class: "field-hint", text: securityWarning},
+			},
+		})
+		assert.Contains(t, consoleEditorOut, blockedLead)
+		assert.Contains(t, consoleEditorOut, blockerPolicy)
+		assert.NotContains(t, consoleEditorOut, permittedText)
+		assert.NotContains(t, consoleEditorOut, blockerGlobal)
+		assert.Contains(t, consoleEditorOut, globalOnText)
+
+		// Built-in console reader view (read-clients and delegated manage-clients blocked by callerCan.Change=false).
+		for _, tc := range []struct {
+			name      string
+			scope     string
+			callerCan api.ClientCallerCanResponse
+		}{
+			{"read-clients", "openid authserver:read-clients", api.ClientCallerCanResponse{Change: false}},
+			{"manage-clients blocked by manage ceiling", "openid authserver:manage-clients", api.ClientCallerCanResponse{Change: false}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				out := renderWithGlobal(consoleClient, consoleClient, blockedGlobal, tc.scope, tc.callerCan)
+				assert.NotContains(t, out, `<form `)
+				assert.Contains(t, out, blockedLead)
+				assert.Contains(t, out, blockerPolicy)
+				assert.NotContains(t, out, permittedText)
+				assert.NotContains(t, out, blockerGlobal)
+				assert.Contains(t, out, globalOnText)
+			})
+		}
+
+		// Built-in console refused save keeps pending unchecked box while saved summary shows policy blocker only.
+		pendingConsole := consoleClient
+		pendingConsole.AllowRememberedBrowser = false
+		consoleRefusedOut := renderWithGlobal(pendingConsole, consoleClient, blockedGlobal, "openid authserver:manage", api.ClientCallerCanResponse{Change: true})
+		assert.Contains(t, consoleRefusedOut, blockedLead)
+		assert.Contains(t, consoleRefusedOut, blockerPolicy)
+		assert.NotContains(t, consoleRefusedOut, blockerClient)
+
+		// Older server response omitting rememberBrowserBlockedByPolicy preserves permitted display on the built-in console.
+		consoleOlderOut := renderWithGlobal(consoleClient, consoleClient, unblockedGlobal, "openid authserver:manage", api.ClientCallerCanResponse{Change: true})
+		assert.Contains(t, consoleOlderOut, permittedText)
+		assert.NotContains(t, consoleOlderOut, blockerPolicy)
+
+		// Different client control remains permitted when entry verification does not block it.
+		controlOut := renderWithGlobal(permittedClient, permittedClient, unblockedGlobal, "openid authserver:manage", api.ClientCallerCanResponse{Change: true})
+		assert.Contains(t, controlOut, permittedText)
+		assert.NotContains(t, controlOut, blockerPolicy)
 	})
 }
 

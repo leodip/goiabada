@@ -324,6 +324,32 @@ func TestSeed_FreshInstallation(t *testing.T) {
 		assert.Falsef(t, consoleAfter.AllowRememberedBrowser,
 			"rerunning bootstrap must preserve admin console allow_remembered_browser on %s", dbType())
 	})
+
+	t.Run("sign-in methods defaults and subsequent bootstrap preservation", func(t *testing.T) {
+		settings, err := h.DB.GetSettingsByID(ctx, nil, 1)
+		require.NoError(t, err)
+		require.NotNil(t, settings)
+		assert.Equalf(t, `["pwd"]`, settings.SignInMethodsLevel1,
+			"fresh installation must seed password at level 1 on %s", dbType())
+		assert.Equalf(t, `["otp"]`, settings.SignInMethodsLevel2,
+			"fresh installation must seed authenticator app at level 2 on %s", dbType())
+
+		settings.SignInMethodsLevel1 = `["passkey","pwd"]`
+		settings.SignInMethodsLevel2 = `["webauthn","otp"]`
+		require.NoError(t, h.DB.UpdateSettings(ctx, nil, settings))
+
+		rerunOutcome, err := bootstrap.Run(ctx, h.DB, dataCipher, seedConfig(givenEmail))
+		require.NoError(t, err, "rerunning bootstrap on an already-seeded deployment must succeed")
+		require.Equal(t, bootstrap.Continue, rerunOutcome)
+
+		settingsAfter, err := h.DB.GetSettingsByID(ctx, nil, 1)
+		require.NoError(t, err)
+		require.NotNil(t, settingsAfter)
+		assert.Equalf(t, `["passkey","pwd"]`, settingsAfter.SignInMethodsLevel1,
+			"rerunning bootstrap must preserve sign_in_methods_level_1 on %s", dbType())
+		assert.Equalf(t, `["webauthn","otp"]`, settingsAfter.SignInMethodsLevel2,
+			"rerunning bootstrap must preserve sign_in_methods_level_2 on %s", dbType())
+	})
 }
 
 var errSeedFault = errors.New("injected seed failure")

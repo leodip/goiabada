@@ -52,15 +52,19 @@ func RequirePasswordChallenge(boundary *CeremonyBoundary, pageRenderer PageRende
 				return
 			}
 
-			displayInfo, err := prompt.Run(r.Context(), authContext)
+			promptResult, err := prompt.Run(r.Context(), newBrowserSession(w, r, boundary.ceremonyStore), settings, authContext)
 			if err != nil {
 				pageRenderer.InternalServerError(w, r, err)
+				return
+			}
+			if promptResult.NextStep != "" {
+				boundary.redirectAfterSave(w, r, authContext, promptResult.NextStep, promptResult.SaveErr)
 				return
 			}
 			// Normalized through the shared sign-in rule so the address shown again matches what a
 			// refusal by the password check shows (#1109 decision 8).
 			email := signinmethods.NormalizeSignInIdentifier(r.PostFormValue("email"))
-			renderPasswordForm(w, r, pageRenderer, settings, authContext, displayInfo,
+			renderPasswordForm(w, r, pageRenderer, settings, authContext, promptResult.Display,
 				i18n.NewLocalizedError(errcode.ChallengeFailed, nil), "", email)
 		})
 	}

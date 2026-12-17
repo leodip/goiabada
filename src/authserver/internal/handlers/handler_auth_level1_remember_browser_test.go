@@ -67,6 +67,8 @@ func TestHandleAuthLevel1CompletedGet_RememberBrowserSSO(t *testing.T) {
 			httpReq.AddCookie(&http.Cookie{Name: rememberedBrowserCookieName, Value: v})
 		}
 		ctx := reqctx.WithSettings(httpReq.Context(), &record.Settings{
+			SignInMethodsLevel1:             `["pwd"]`,
+			SignInMethodsLevel2:             `["otp"]`,
 			ID:                              1,
 			Issuer:                          "https://auth.example.com",
 			RememberBrowserEnabled:          true,

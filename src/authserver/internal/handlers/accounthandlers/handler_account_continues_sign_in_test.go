@@ -112,7 +112,12 @@ func registerWithoutVerification(query string) *http.Request {
 	req := httptest.NewRequest(http.MethodPost, "/account/register"+query, strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	return req.WithContext(reqctx.WithSettings(req.Context(),
-		&record.Settings{AppName: "TestApp", SelfRegistrationEnabled: true}))
+		&record.Settings{
+			AppName:                 "TestApp",
+			SelfRegistrationEnabled: true,
+			SignInMethodsLevel1:     `["pwd"]`,
+			SignInMethodsLevel2:     `["otp"]`,
+		}))
 }
 
 // registration is HandleRegisterPost with the mocks a submission that creates an account calls.
@@ -514,5 +519,27 @@ func TestHandleResetPasswordPost_CarriesOnTheSignInTheLinkNamed(t *testing.T) {
 		assert.Empty(t, signIns.steps, "a disabled account must not rotate or save the sign-in")
 		assert.Nil(t, signIns.saved)
 		assert.NotContains(t, *audited, audit.EventAuthSuccessPwd)
+	})
+
+	t.Run("does not carry on the sign-in when active settings are unusable", func(t *testing.T) {
+		signIns := &signInsHeld{held: map[string]*ceremony.AuthContext{aCeremonyID: atThePasswordStep()}}
+		reg := newRegistration(t, signIns)
+		reg.pageRenderer.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/auth_layout.html",
+			"/account_register_success.html", mock.Anything).Return(nil).Once()
+
+		req := registerWithoutVerification("?ceremony=" + aCeremonyID)
+		req = req.WithContext(reqctx.WithSettings(req.Context(), &record.Settings{
+			AppName:                 "TestApp",
+			SelfRegistrationEnabled: true,
+			SignInMethodsLevel1:     `[]`,
+			SignInMethodsLevel2:     `["otp"]`,
+		}))
+		rr := httptest.NewRecorder()
+		reg.handler.ServeHTTP(rr, req)
+
+		assert.Equal(t, http.StatusOK, rr.Code)
+		assert.Empty(t, signIns.steps, "unusable sign-in methods must not continue password sign-in")
+		assert.Nil(t, signIns.saved)
+		assert.NotContains(t, reg.audited, audit.EventAuthSuccessPwd)
 	})
 }

@@ -45,6 +45,8 @@ func TestCreateInitialSettings_WritesIDOneAndTheCounterMovesPastIt(t *testing.T)
 	settings := initialSettings("Initial")
 	settings.RememberBrowserEnabled = false
 	settings.RememberBrowserLifetimeDays = 14
+	settings.SignInMethodsLevel1 = `["passkey","pwd"]`
+	settings.SignInMethodsLevel2 = `["webauthn","otp"]`
 	settings.TurnstileEnabled = true
 	settings.TurnstileSiteKey = "1x00000000000000000000AA"
 	settings.TurnstileSecretKeyEncrypted = []byte("sealed-secret-key")
@@ -59,6 +61,8 @@ func TestCreateInitialSettings_WritesIDOneAndTheCounterMovesPastIt(t *testing.T)
 	assert.Equal(t, "Initial", stored.AppName)
 	assert.False(t, stored.RememberBrowserEnabled, "remember_browser_enabled is written by the initial insert")
 	assert.Equal(t, 14, stored.RememberBrowserLifetimeDays, "remember_browser_lifetime_days is written by the initial insert")
+	assert.Equal(t, `["passkey","pwd"]`, stored.SignInMethodsLevel1, "sign_in_methods_level_1 is written by the initial insert")
+	assert.Equal(t, `["webauthn","otp"]`, stored.SignInMethodsLevel2, "sign_in_methods_level_2 is written by the initial insert")
 	assert.True(t, stored.TurnstileEnabled, "the Turnstile switch is written by the initial insert")
 	assert.Equal(t, "1x00000000000000000000AA", stored.TurnstileSiteKey)
 	assert.Equal(t, []byte("sealed-secret-key"), stored.TurnstileSecretKeyEncrypted)

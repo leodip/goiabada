@@ -161,8 +161,9 @@ type GetClientsResponse struct {
 }
 
 // ClientGlobalSettingsResponse is the installation defaults a client can inherit and the
-// deployment remembered-browser switch, returned beside client on GET /api/v1/admin/clients/{id}
-// so a clients administrator needs no read of the settings (#1131, #1168).
+// remembered-browser policy status for this client, returned beside client on
+// GET /api/v1/admin/clients/{id} so a clients administrator needs no read of the settings (#1131,
+// #1168, #1110 decision 10).
 type ClientGlobalSettingsResponse struct {
 	PKCERequired                            bool `json:"pkceRequired"`
 	ImplicitFlowEnabled                     bool `json:"implicitFlowEnabled"`
@@ -173,6 +174,10 @@ type ClientGlobalSettingsResponse struct {
 	IncludeOpenIDConnectClaimsInAccessToken bool `json:"includeOpenIDConnectClaimsInAccessToken"`
 	IncludeOpenIDConnectClaimsInIDToken     bool `json:"includeOpenIDConnectClaimsInIdToken"`
 	RememberBrowserEnabled                  bool `json:"rememberBrowserEnabled"`
+	// RememberBrowserBlockedByPolicy is true when the deployment's active sign-in methods do not
+	// accept password at level 1 and TOTP at level 2 together, or when this client is the built-in
+	// admin console client under verify-at-entry administrator verification (#1110 decision 10).
+	RememberBrowserBlockedByPolicy bool `json:"rememberBrowserBlockedByPolicy"`
 }
 
 // ClientCallerCanResponse reports which guarded actions on a client the administrative policy lets

@@ -57,6 +57,7 @@ func newPreCompletionProofFixture(t *testing.T, state ceremony.AuthState, level1
 	ac.Level1AuthCompleted = level1AuthCompleted
 	ac.AuthStateGeneration = preCompletionGeneration
 	if level1AuthCompleted {
+		ac.AuthMethods = "pwd"
 		ac.Level1VerifiedAt = recentPasswordVerifiedAt()
 	}
 	if state == ceremony.AuthStateLevel2RecoveryCodes {
@@ -75,6 +76,8 @@ func newPreCompletionProofFixture(t *testing.T, state ceremony.AuthState, level1
 		auditLogger:        handlersmocks.NewAuditLogger(t),
 		authContext:        ac,
 		settings: &record.Settings{
+			SignInMethodsLevel1:             `["pwd"]`,
+			SignInMethodsLevel2:             `["otp"]`,
 			AppName:                         "TestApp",
 			UserSessionIdleTimeoutInSeconds: 3600,
 			UserSessionMaxLifetimeInSeconds: 86400,

@@ -49,6 +49,7 @@ func TestNewCreateCodeInput_CopiesEveryFieldTheCodeIsWrittenFrom(t *testing.T) {
 
 	got := newCreateCodeInput(authContext, "session-identifier")
 
+	defaultPolicy := signinmethods.Default().DefaultPolicy()
 	assert.Equal(t, &issuance.CreateCodeInput{
 		ClientID:            "client-identifier",
 		RedirectURI:         "https://app.example/callback",
@@ -67,8 +68,12 @@ func TestNewCreateCodeInput_CopiesEveryFieldTheCodeIsWrittenFrom(t *testing.T) {
 		AuthenticatedAt:     &authenticatedAt,
 		AuthStateGeneration: 9,
 		SessionIdentifier:   "session-identifier",
-		Level2Evidence:      signinmethods.Level2Evidence{Claimed: true, Generation: &otpClaimGeneration},
-		DPoPJkt:             "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs",
+		Level2Evidence: signinmethods.Level2Evidence{
+			Claimed:    true,
+			Generation: &otpClaimGeneration,
+			Policy:     &defaultPolicy,
+		},
+		DPoPJkt: "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs",
 	}, got)
 
 	// A field added to CreateCodeInput and not copied here is left zero, which the literal above

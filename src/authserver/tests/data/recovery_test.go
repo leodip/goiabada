@@ -906,3 +906,250 @@ func TestRecovery_DisableTurnstileRollsBackWithTheUserActions(t *testing.T) {
 		})
 	}
 }
+
+// setSignInMethodsInRowOne writes raw level-1 and level-2 strings onto settings row 1 and restores
+// the original row on cleanup, because the data tier shares settings row 1 between tests.
+func setSignInMethodsInRowOne(t *testing.T, level1, level2 string) {
+	t.Helper()
+	ctx := context.Background()
+	ensureSettingsRowOne(t)
+	settings, err := database.GetSettingsByID(ctx, nil, 1)
+	require.NoError(t, err)
+	original := *settings
+	t.Cleanup(func() {
+		require.NoError(t, database.UpdateSettings(context.Background(), nil, &original))
+	})
+	settings.SignInMethodsLevel1 = level1
+	settings.SignInMethodsLevel2 = level2
+	require.NoError(t, database.UpdateSettings(ctx, nil, settings))
+}
+
+func assertSignInMethodsInRowOne(t *testing.T, wantL1, wantL2, msg string) {
+	t.Helper()
+	settings, err := database.GetSettingsByID(context.Background(), nil, 1)
+	require.NoError(t, err)
+	assert.Equal(t, wantL1, settings.SignInMethodsLevel1, msg)
+	assert.Equal(t, wantL2, settings.SignInMethodsLevel2, msg)
+}
+
+// A recovery asked only to restore sign-in methods repairs corrupt storage, preserves all unrelated
+// settings, touches no user/session/remembered browser/token, emits one
+// updated_sign_in_methods_settings event with old.invalid_levels on repair, and is a silent no-op
+// once at defaults (including formatting-only variants) (#1110 decisions 7 and 14).
+func TestRecovery_ResetSignInMethodsAloneTouchesNoUser(t *testing.T) {
+	ctx := context.Background()
+	f := seedRecoveryFixture(t)
+	turnTurnstileOnInRowOne(t)
+	setSignInMethodsInRowOne(t, `not-json`, `["otp","bogus"]`)
+	recorder := &recoveryAuditRecorder{}
+
+	outcome, err := recovery.Run(ctx, database, recorder, recovery.Request{ResetSignInMethods: true})
+	require.NoError(t, err)
+
+	assert.True(t, outcome.SignInMethodsReset)
+	assert.Zero(t, outcome.UserID, "no user was recovered")
+	assertSignInMethodsInRowOne(t, `["pwd"]`, `["otp"]`, "both levels restored to defaults")
+	assertTurnstile(t, true, "unrelated Turnstile setting is preserved")
+
+	after, err := database.GetUserByID(ctx, nil, f.user.ID)
+	require.NoError(t, err)
+	assert.Equal(t, f.user.AuthStateGeneration, after.AuthStateGeneration, "the generation did not move")
+	assert.True(t, after.OTPEnabled)
+	session, err := database.GetUserSessionByID(ctx, nil, f.session.ID)
+	require.NoError(t, err)
+	assert.NotNil(t, session, "the user's session still stands")
+	assertTokenRevoked(t, f.sessionToken.ID, false, "the session-bound refresh token")
+	browsers, err := database.GetRememberedBrowsersByUserID(ctx, nil, f.user.ID)
+	require.NoError(t, err)
+	assert.Len(t, browsers, 2, "the user's remembered browsers still stand")
+
+	require.Equal(t, []string{audit.EventUpdatedSignInMethodsSettings}, recorder.events)
+	assert.Equal(t, map[string]interface{}{
+		"actor_source": audit.SignInMethodsActorSourceRecoveryCommand,
+		"command":      recovery.Actor,
+		"old": map[string]interface{}{
+			"level1":         []string{},
+			"level2":         []string{"otp"},
+			"invalid_levels": []int{1, 2},
+		},
+		"new": map[string]interface{}{
+			"level1": []string{"pwd"},
+			"level2": []string{"otp"},
+		},
+	}, recorder.details[0])
+
+	// A second run finds defaults already stored, writes nothing and records nothing.
+	recorder = &recoveryAuditRecorder{}
+	outcome, err = recovery.Run(ctx, database, recorder, recovery.Request{ResetSignInMethods: true})
+	require.NoError(t, err)
+	assert.False(t, outcome.SignInMethodsReset)
+	assert.Empty(t, recorder.events)
+
+	// Formatting-only differences from canonical defaults are also a silent no-op.
+	setSignInMethodsInRowOne(t, " [ \"pwd\" ]\n", "  [ \"otp\" ] ")
+	recorder = &recoveryAuditRecorder{}
+	outcome, err = recovery.Run(ctx, database, recorder, recovery.Request{ResetSignInMethods: true})
+	require.NoError(t, err)
+	assert.False(t, outcome.SignInMethodsReset)
+	assert.Empty(t, recorder.events)
+	assertSignInMethodsInRowOne(t, " [ \"pwd\" ]\n", "  [ \"otp\" ] ", "formatting-only defaults are left untouched")
+}
+
+// Restoring a valid but non-default stored policy (such as an empty array) omits old.invalid_levels.
+func TestRecovery_ResetSignInMethodsValidEmptyOmitsInvalidLevels(t *testing.T) {
+	ctx := context.Background()
+	ensureSettingsRowOne(t)
+	setSignInMethodsInRowOne(t, `[]`, `["otp"]`)
+	recorder := &recoveryAuditRecorder{}
+
+	outcome, err := recovery.Run(ctx, database, recorder, recovery.Request{ResetSignInMethods: true})
+	require.NoError(t, err)
+
+	assert.True(t, outcome.SignInMethodsReset)
+	assertSignInMethodsInRowOne(t, `["pwd"]`, `["otp"]`, "empty level 1 restored to defaults")
+	require.Equal(t, []string{audit.EventUpdatedSignInMethodsSettings}, recorder.events)
+	assert.Equal(t, map[string]interface{}{
+		"actor_source": audit.SignInMethodsActorSourceRecoveryCommand,
+		"command":      recovery.Actor,
+		"old": map[string]interface{}{
+			"level1": []string{},
+			"level2": []string{"otp"},
+		},
+		"new": map[string]interface{}{
+			"level1": []string{"pwd"},
+			"level2": []string{"otp"},
+		},
+	}, recorder.details[0])
+	assert.NotContains(t, recorder.details[0]["old"].(map[string]interface{}), "invalid_levels")
+}
+
+// ResetSignInMethods combines atomically with the other userless actions and with user actions.
+func TestRecovery_ResetSignInMethodsCombinesAtomically(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("with Turnstile and admin console URIs without a user", func(t *testing.T) {
+		f := seedRecoveryFixture(t)
+		turnTurnstileOnInRowOne(t)
+		setSignInMethodsInRowOne(t, `["pwd","bogus"]`, `["otp"]`)
+		console := seedAdminConsoleClient(t, nil, nil)
+		recorder := &recoveryAuditRecorder{}
+
+		outcome, err := recovery.Run(ctx, database, recorder, recovery.Request{
+			DisableTurnstile:         true,
+			ResetSignInMethods:       true,
+			RegisterAdminConsoleURIs: true,
+			AdminConsoleBaseURL:      "https://admin.example.com",
+		})
+		require.NoError(t, err)
+
+		assert.True(t, outcome.TurnstileDisabled)
+		assert.True(t, outcome.SignInMethodsReset)
+		assert.True(t, outcome.AdminConsoleURIs.RedirectURIAdded)
+		assert.True(t, outcome.AdminConsoleURIs.PostLogoutRedirectURIAdded)
+		assertTurnstile(t, false, "the challenge is off")
+		assertSignInMethodsInRowOne(t, `["pwd"]`, `["otp"]`, "sign-in methods restored")
+		redirects, postLogouts := storedAdminConsoleURIs(t, console.ID)
+		assert.Equal(t, []string{"https://admin.example.com/auth/callback"}, redirects)
+		assert.Equal(t, []string{"https://admin.example.com"}, postLogouts)
+
+		after, err := database.GetUserByID(ctx, nil, f.user.ID)
+		require.NoError(t, err)
+		assert.Equal(t, f.user.AuthStateGeneration, after.AuthStateGeneration, "no user's generation moved")
+		assert.Equal(t, []string{
+			audit.EventUpdatedTurnstileSettings,
+			audit.EventUpdatedSignInMethodsSettings,
+			audit.EventUpdatedRedirectURIs,
+			audit.EventUpdatedPostLogoutRedirectURIs,
+		}, recorder.events)
+	})
+
+	t.Run("with Turnstile and a user action", func(t *testing.T) {
+		f := seedRecoveryFixture(t)
+		turnTurnstileOnInRowOne(t)
+		setSignInMethodsInRowOne(t, `not-json`, `["otp"]`)
+		recorder := &recoveryAuditRecorder{}
+
+		outcome, err := recovery.Run(ctx, database, recorder, recovery.Request{
+			Email:              f.user.Email,
+			GrantManage:        true,
+			DisableTurnstile:   true,
+			ResetSignInMethods: true,
+		})
+		require.NoError(t, err)
+
+		assert.True(t, outcome.TurnstileDisabled)
+		assert.True(t, outcome.SignInMethodsReset)
+		assert.True(t, outcome.ManageGranted)
+		assertTurnstile(t, false, "the challenge is off")
+		assertSignInMethodsInRowOne(t, `["pwd"]`, `["otp"]`, "sign-in methods restored")
+		assertRevokedEverything(t, f, outcome)
+		assert.Equal(t, []string{
+			audit.EventAddedUserPermission,
+			audit.EventAdministrativePermissionChanged,
+			audit.EventUpdatedTurnstileSettings,
+			audit.EventUpdatedSignInMethodsSettings,
+			audit.EventRevokedUserAuthState,
+			audit.EventRememberedBrowserForgotten,
+		}, recorder.events)
+		assert.Equal(t, audit.SignInMethodsActorSourceRecoveryCommand, recorder.details[3]["actor_source"])
+		assert.Equal(t, recovery.Actor, recorder.details[3]["command"])
+	})
+}
+
+// Forced failure anywhere in the transaction rolls back the sign-in method reset and every paired
+// action with zero audit events (#1110 decision 7).
+func TestRecovery_ResetSignInMethodsRollsBackAtomically(t *testing.T) {
+	ctx := context.Background()
+
+	for _, failAt := range []string{"CreateUserPermission", "UpdateSettings"} {
+		t.Run("with user action failing at "+failAt, func(t *testing.T) {
+			f := seedRecoveryFixture(t)
+			turnTurnstileOnInRowOne(t)
+			setSignInMethodsInRowOne(t, `corrupt-l1`, `["otp"]`)
+			db := &recoveryWriteRefuser{Database: database, failAt: failAt,
+				failure: errs.New("the engine refused the call")}
+			recorder := &recoveryAuditRecorder{}
+
+			_, err := recovery.Run(ctx, db, recorder, recovery.Request{
+				Email: f.user.Email, Password: recoveryPassword, GrantManage: true,
+				DisableTurnstile: true, ResetSignInMethods: true,
+			})
+
+			require.ErrorIs(t, err, db.failure)
+			require.True(t, db.reached, "the recovery reached the refused call")
+			assert.Empty(t, recorder.events, "nothing is recorded for a rollback")
+			assertTurnstile(t, true, "the challenge is still on")
+			assertSignInMethodsInRowOne(t, `corrupt-l1`, `["otp"]`, "sign-in methods rolled back")
+			after, err := database.GetUserByID(ctx, nil, f.user.ID)
+			require.NoError(t, err)
+			assert.Equal(t, f.user.PasswordHash, after.PasswordHash)
+			assert.Equal(t, f.user.AuthStateGeneration, after.AuthStateGeneration)
+			assert.Equal(t, []int64{f.otherPermission.ID}, heldPermissionIDs(t, f.user.ID))
+		})
+	}
+
+	t.Run("with admin console URIs failing at CreateRedirectURI", func(t *testing.T) {
+		turnTurnstileOnInRowOne(t)
+		setSignInMethodsInRowOne(t, `corrupt-l1`, `["otp"]`)
+		console := seedAdminConsoleClient(t, nil, nil)
+		db := &recoveryWriteRefuser{Database: database, failAt: "CreateRedirectURI",
+			failure: errs.New("the engine refused the redirect URI write")}
+		recorder := &recoveryAuditRecorder{}
+
+		_, err := recovery.Run(ctx, db, recorder, recovery.Request{
+			DisableTurnstile:         true,
+			ResetSignInMethods:       true,
+			RegisterAdminConsoleURIs: true,
+			AdminConsoleBaseURL:      "https://admin.example.com",
+		})
+
+		require.ErrorIs(t, err, db.failure)
+		require.True(t, db.reached)
+		assert.Empty(t, recorder.events, "nothing is recorded for a rollback")
+		assertTurnstile(t, true, "the challenge is still on")
+		assertSignInMethodsInRowOne(t, `corrupt-l1`, `["otp"]`, "sign-in methods rolled back")
+		redirects, postLogouts := storedAdminConsoleURIs(t, console.ID)
+		assert.Empty(t, redirects)
+		assert.Empty(t, postLogouts)
+	})
+}

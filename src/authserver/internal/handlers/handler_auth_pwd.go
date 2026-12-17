@@ -25,13 +25,17 @@ func HandleAuthPwdGet(
 			return
 		}
 
-		displayInfo, err := prompt.Run(r.Context(), authContext)
+		result, err := prompt.Run(r.Context(), newBrowserSession(w, r, boundary.ceremonyStore), settings, authContext)
 		if err != nil {
 			pageRenderer.InternalServerError(w, r, err)
 			return
 		}
+		if result.NextStep != "" {
+			boundary.redirectAfterSave(w, r, authContext, result.NextStep, result.SaveErr)
+			return
+		}
 
-		renderPasswordForm(w, r, pageRenderer, settings, authContext, displayInfo, nil, "", "")
+		renderPasswordForm(w, r, pageRenderer, settings, authContext, result.Display, nil, "", "")
 	}
 }
 
@@ -73,12 +77,16 @@ func HandleAuthPwdPost(
 		// not found, answers 500, as it does on the GET. field names the one field the refusal is
 		// about, by its form name, and is empty for a refusal of the pair.
 		renderRefusal := func(code, field string) {
-			displayInfo, err := prompt.Run(r.Context(), authContext)
+			promptResult, err := prompt.Run(r.Context(), newBrowserSession(w, r, ceremonyStore), settings, authContext)
 			if err != nil {
 				pageRenderer.InternalServerError(w, r, err)
 				return
 			}
-			renderPasswordForm(w, r, pageRenderer, settings, authContext, displayInfo,
+			if promptResult.NextStep != "" {
+				boundary.redirectAfterSave(w, r, authContext, promptResult.NextStep, promptResult.SaveErr)
+				return
+			}
+			renderPasswordForm(w, r, pageRenderer, settings, authContext, promptResult.Display,
 				i18n.NewLocalizedError(code, nil), field, email)
 		}
 
@@ -97,12 +105,16 @@ func HandleAuthPwdPost(
 
 		result, err := submission.Run(r.Context(),
 			newCredentialCheckingBrowserSession(w, r, ceremonyStore, credentialFailures),
-			authContext, email, password)
+			settings, authContext, email, password)
 		if err != nil {
 			pageRenderer.InternalServerError(w, r, err)
 			return
 		}
 
+		if result.Answer == authflow.PasswordRestarted {
+			boundary.redirectAfterSave(w, r, authContext, result.NextStep, result.SaveErr)
+			return
+		}
 		if result.Answer == authflow.PasswordRefused {
 			renderRefusal(i18n.ErrCodeLoginAuthFailed, "")
 			return

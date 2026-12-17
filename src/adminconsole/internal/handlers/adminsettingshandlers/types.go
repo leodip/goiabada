@@ -240,6 +240,95 @@ type SettingsRememberBrowser struct {
 	LifetimeDaysInt   int
 }
 
+// SignInMethodLabelItem is a localized factor kind or prerequisite label with a flag saying whether
+// the value fell back to a raw identifier that should be isolated left to right (#1110 decision 8).
+type SignInMethodLabelItem struct {
+	ID    string
+	Label string
+	IsRaw bool
+}
+
+// SignInMethodFallbackItem describes a registered fallback method linked to a primary method
+// without a separate checkbox (#1110 decision 8).
+type SignInMethodFallbackItem struct {
+	ID       string
+	Name     string
+	NameIsID bool
+}
+
+// SignInMethodRow is one eligible primary method rendered inside a level group in the editor or
+// reader view (#1110 decisions 8, 9 and 13).
+type SignInMethodRow struct {
+	ID            string
+	DOMID         string
+	Name          string
+	NameIsID      bool
+	Checked       bool
+	Disabled      bool
+	Available     bool
+	Focus         bool
+	ShowOrder     bool
+	OrderPosition int
+	ShowMove      bool
+	CanMoveUp     bool
+	CanMoveDown   bool
+	Kinds         []SignInMethodLabelItem
+	Needs         []SignInMethodLabelItem
+	MissingNeeds  []SignInMethodLabelItem
+	Fallbacks     []SignInMethodFallbackItem
+}
+
+// SignInMethodAdviceItem is one localized hint or warning rendered beside a level (#1110
+// decisions 5, 8 and 9).
+type SignInMethodAdviceItem struct {
+	Code    string
+	Level   int
+	Message string
+}
+
+// SignInMethodDiagnosticItem is one localized stored-policy diagnostic rendered beside a level
+// (#1110 decisions 2 and 6).
+type SignInMethodDiagnosticItem struct {
+	Code    string
+	Level   int
+	Message string
+}
+
+// SignInMethodsLevelView holds all methods, advice and diagnostics for level 1 or level 2.
+type SignInMethodsLevelView struct {
+	Level               int
+	Methods             []SignInMethodRow
+	SelectedMethods     []SignInMethodRow
+	UnselectedMethods   []SignInMethodRow
+	SubmittedOnly       bool
+	HasFocusableControl bool
+	Hints               []SignInMethodAdviceItem
+	Warnings            []SignInMethodAdviceItem
+	Diagnostics         []SignInMethodDiagnosticItem
+}
+
+// SettingsSignInMethodsView holds both levels' view models for the editor and reader views.
+type SettingsSignInMethodsView struct {
+	Level1              SignInMethodsLevelView
+	Level2              SignInMethodsLevelView
+	ShowUpdateSelection bool
+}
+
+// SignInMethodsConfirmView holds saved and proposed choices and advice for the conditional
+// confirmation page (#1110 decision 9).
+type SignInMethodsConfirmView struct {
+	DraftID                 string
+	ExpectedSavedLevel1JSON string
+	ExpectedSavedLevel2JSON string
+	ProposedLevel1JSON      string
+	ProposedLevel2JSON      string
+	SavedLevel1             SignInMethodsLevelView
+	ProposedLevel1          SignInMethodsLevelView
+	SavedLevel2             SignInMethodsLevelView
+	ProposedLevel2          SignInMethodsLevelView
+	NewWarnings             []SignInMethodAdviceItem
+}
+
 type SettingsSessionGet struct {
 	UserSessionIdleTimeoutInSeconds  int
 	UserSessionMaxLifetimeInSeconds  int

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/audit"
@@ -155,6 +156,7 @@ type Completion struct {
 	legalDocuments  legalDocumentsOwed
 	logoutTokens    logoutTokenSender
 	rememberBrowser rememberbrowser.SignInPolicy
+	registry        *signinmethods.Registry
 	now             func() time.Time
 }
 
@@ -173,7 +175,25 @@ func NewCompletion(database completionDatabase, sessions completionSessions, aud
 		legalDocuments:  legalDocuments,
 		logoutTokens:    logoutTokens,
 		rememberBrowser: rememberBrowser,
+		registry:        signinmethods.Default(),
 	}
+}
+
+// WithRegistry configures the sign-in method registry; nil uses signinmethods.Default().
+func (o *Completion) WithRegistry(registry *signinmethods.Registry) *Completion {
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+	o.registry = registry
+	o.rememberBrowser = o.rememberBrowser.WithRegistry(registry)
+	return o
+}
+
+func (o *Completion) registryOrDefault() *signinmethods.Registry {
+	if o != nil && o.registry != nil {
+		return o.registry
+	}
+	return signinmethods.Default()
 }
 
 // WithNow configures the clock the 30-minute password cap reads; nil uses time.Now().UTC().
@@ -268,6 +288,13 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 		return CompletionResult{Replaced: true}, nil
 	}
 
+	registry := o.registryOrDefault()
+	resolvedPolicy, policyErr := registry.ResolveUsablePolicy(ctx, settings)
+	if policyErr != nil {
+		return CompletionResult{}, policyErr
+	}
+	activePolicy := resolvedPolicy.Usable
+
 	userSession, err := o.database.GetUserSessionBySessionIdentifier(ctx, nil, sessionIdentifier)
 	if err != nil {
 		return CompletionResult{}, err
@@ -297,11 +324,12 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 		// AuthenticatedAt is set by the password and the OTP steps when a credential is entered, and is
 		// nil on an SSO pass. It is no proof of level 1, since OTP alone sets it (#129 decision 15).
 		credentialEntered:        authContext.AuthenticatedAt != nil && !authContext.AuthenticatedAt.IsZero(),
-		raisesPrivilege:          usersession.WillRaisePrivilege(userSession, authContext.AuthMethods, targetACRLevel),
+		raisesPrivilege:          usersession.WillRaisePrivilegeWithRegistry(registry, userSession, authContext.AuthMethods, targetACRLevel),
 		level2GenerationCaptured: authContext.Level2Generation != nil,
 		target:                   targetACRLevel,
 	})
 
+	level2Evidence := level2EvidenceOf(registry, activePolicy, authContext)
 	var user *record.User
 	if _, restarts := plan.(restartPlan); !restarts {
 		user, err = o.database.GetUserByID(ctx, nil, authContext.UserID)
@@ -309,8 +337,9 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 			return CompletionResult{}, err
 		}
 
-		switch decideBeforeBinding(user, authContext.AuthStateGeneration, level2EvidenceOf(authContext),
-			req.IDTokenHintSub, authContext.Level1ProofExpired(nowUTC(o.now))) {
+		freshProofDisallowed := user != nil && !checkFreshProofAllowed(registry, activePolicy, authContext, user)
+		switch decideBeforeBindingWithRegistry(registry, user, authContext.AuthStateGeneration, level2Evidence,
+			req.IDTokenHintSub, authContext.Level1ProofExpired(nowUTC(o.now)), freshProofDisallowed) {
 		case beforeBindingUserMissing:
 			return CompletionResult{}, errs.New("user not found")
 		case beforeBindingHintMismatch:
@@ -353,6 +382,11 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 		case beforeBindingLevel1ProofExpired:
 			slog.WarnContext(ctx, "the level 1 proof in this ceremony is past the 30-minute cap, restarting level 1 instead of binding a session",
 				"reason", "password_expired",
+				"user_id", authContext.UserID)
+			plan = restartAtLevel1()
+		case beforeBindingFreshProofDisallowed:
+			slog.WarnContext(ctx, "a fresh sign-in proof in this ceremony is no longer accepted under the active policy, restarting level 1 instead of binding a session",
+				"reason", "method_disallowed",
 				"user_id", authContext.UserID)
 			plan = restartAtLevel1()
 		}
@@ -448,11 +482,11 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 				// replaced session's apps from the stored row's pre-entry lifetimes, without
 				// max_age.
 				boundSession, optInResult, skipResult, err = o.bindNewSession(ctx, browser, createSession(arrivedWithOwnSession),
-					authContext, client, userSession, targetACRLevel, ipAddress, settings, &keepSignedIn, pendingOptIn, pendingSkip)
+					authContext, client, userSession, targetACRLevel, ipAddress, settings, activePolicy, &keepSignedIn, pendingOptIn, pendingSkip)
 				break
 			}
 		}
-		boundSession, optInResult, skipResult, err = o.bindReusedSession(ctx, browser, mode, authContext, settings, client, sessionIdentifier,
+		boundSession, optInResult, skipResult, err = o.bindReusedSession(ctx, browser, mode, authContext, settings, activePolicy, client, sessionIdentifier,
 			targetACRLevel, ipAddress, keepSignedIn, pendingOptIn, pendingSkip)
 		if mode.replaceAuthentication && errors.Is(err, usersession.ErrRememberedBrowserSessionInvalid) {
 			// The owned session expired under its pre-entry or proposed KeepSignedIn lifetimes
@@ -460,11 +494,11 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 			// expired-session replacement path using the already-consumed opt-in or skip without
 			// spending pending work a second time (#1107 decision 5, #1172 decisions 3, 4 and 5).
 			boundSession, optInResult, skipResult, err = o.bindNewSession(ctx, browser, createSession(arrivedWithOwnSession),
-				authContext, client, userSession, targetACRLevel, ipAddress, settings, &keepSignedIn, pendingOptIn, pendingSkip)
+				authContext, client, userSession, targetACRLevel, ipAddress, settings, activePolicy, &keepSignedIn, pendingOptIn, pendingSkip)
 		}
 	case createSessionPlan:
 		boundSession, optInResult, skipResult, err = o.bindNewSession(ctx, browser, mode, authContext, client, userSession, targetACRLevel,
-			ipAddress, settings, preResolvedKeepSignedIn, pendingOptIn, pendingSkip)
+			ipAddress, settings, activePolicy, preResolvedKeepSignedIn, pendingOptIn, pendingSkip)
 	default:
 		// restartPlan, handled above.
 		return restartCompletion(browser, authContext), nil
@@ -487,6 +521,11 @@ func (o *Completion) Run(ctx context.Context, browser completionBrowser, setting
 	case errors.Is(err, usersession.ErrLevel1ProofExpired):
 		slog.WarnContext(ctx, "the level 1 proof in this ceremony is past the 30-minute cap, restarting level 1 instead of binding a session",
 			"reason", "password_expired",
+			"user_id", authContext.UserID)
+		return restartCompletion(browser, authContext), nil
+	case errors.Is(err, signinmethods.ErrFreshProofDisallowed):
+		slog.WarnContext(ctx, "a fresh sign-in proof in this ceremony is no longer accepted under the active policy, restarting level 1 instead of binding a session",
+			"reason", "method_disallowed",
 			"user_id", authContext.UserID)
 		return restartCompletion(browser, authContext), nil
 	case errors.Is(err, signinmethods.ErrLevel2EvidenceStale):
@@ -651,16 +690,18 @@ func restartCompletion(browser stepTransitionBrowser, authContext *ceremony.Auth
 // authenticated by the OP" (OIDC Core 1.0 section 3.1.2.1), and a tab paused after entering a
 // credential must not be told it signed in just now (#252 decision 8).
 func (o *Completion) bindReusedSession(ctx context.Context, browser completionBrowser, plan reuseSessionPlan,
-	authContext *ceremony.AuthContext, settings *record.Settings, client *record.Client, sessionIdentifier string,
+	authContext *ceremony.AuthContext, settings *record.Settings, activePolicy signinmethods.LevelPolicy, client *record.Client, sessionIdentifier string,
 	targetACRLevel record.ACRLevel, ipAddress string, keepSignedIn ceremony.KeepSignedIn,
 	pendingOptIn *usersession.RememberedBrowserOptIn,
 	pendingSkip *usersession.RememberedBrowserSkip) (*record.UserSession, rememberedbrowser.OptInResult, rememberedbrowser.NewSkipResult, error) {
 
+	registry := o.registryOrDefault()
 	authentication := usersession.Authentication{
-		UserID:         authContext.UserID,
-		AuthMethods:    authContext.AuthMethods,
-		ACRLevel:       targetACRLevel,
-		Level2Evidence: level2EvidenceOf(authContext),
+		UserID:            authContext.UserID,
+		AuthMethods:       authContext.AuthMethods,
+		ACRLevel:          targetACRLevel,
+		Level2Evidence:    level2EvidenceOf(registry, activePolicy, authContext),
+		FreshLevel1Method: freshLevel1MethodOf(registry, authContext),
 		// The instant the ceremony adopted the session at, nil for one that authenticated afresh. The
 		// bind's ordering rule compares it with the locked row (#538).
 		AdoptedAuthTime: authContext.AdoptedSessionAuthTime,
@@ -781,7 +822,7 @@ func (o *Completion) bindReusedSession(ctx context.Context, browser completionBr
 // old session: the fail-closed direction.
 func (o *Completion) bindNewSession(ctx context.Context, browser completionBrowser, plan createSessionPlan,
 	authContext *ceremony.AuthContext, client *record.Client, userSession *record.UserSession,
-	targetACRLevel record.ACRLevel, ipAddress string, settings *record.Settings,
+	targetACRLevel record.ACRLevel, ipAddress string, settings *record.Settings, activePolicy signinmethods.LevelPolicy,
 	resolvedKeepSignedIn *ceremony.KeepSignedIn,
 	pendingOptIn *usersession.RememberedBrowserOptIn,
 	pendingSkip *usersession.RememberedBrowserSkip) (*record.UserSession, rememberedbrowser.OptInResult, rememberedbrowser.NewSkipResult, error) {
@@ -825,14 +866,16 @@ func (o *Completion) bindNewSession(ctx context.Context, browser completionBrows
 	// AuthenticatedAt is always set here: decideCompletion takes this arm only with
 	// Level1AuthCompleted, and the password step sets both. StartNewUserSession refuses a nil or
 	// zero instant rather than invent one (#252 decision 8).
+	registry := o.registryOrDefault()
 	auth := usersession.Authentication{
-		UserID:         authContext.UserID,
-		AuthMethods:    authContext.AuthMethods,
-		ACRLevel:       targetACRLevel,
-		AuthTime:       authContext.AuthenticatedAt,
-		Level1AuthTime: authContext.Level1VerifiedAt,
-		KeepSignedIn:   keepSignedIn.SessionKept(),
-		Level2Evidence: level2EvidenceOf(authContext),
+		UserID:            authContext.UserID,
+		AuthMethods:       authContext.AuthMethods,
+		ACRLevel:          targetACRLevel,
+		AuthTime:          authContext.AuthenticatedAt,
+		Level1AuthTime:    authContext.Level1VerifiedAt,
+		KeepSignedIn:      keepSignedIn.SessionKept(),
+		Level2Evidence:    level2EvidenceOf(registry, activePolicy, authContext),
+		FreshLevel1Method: freshLevel1MethodOf(registry, authContext),
 	}
 
 	var (
@@ -1151,12 +1194,60 @@ func keepSignedInForLevel1Auth(mode record.KeepSignedIn, answer *bool, holdsAdmi
 	return ceremony.KeepSignedIn{Answer: answer}
 }
 
-// level2EvidenceOf is the ceremony's claimed level-2 evidence: whether its methods name a
-// registered level-2 method (including a fallback), and the level-2 configuration generation
-// adopted from the session or recorded when the proof was verified (#542, #1109 decision 6).
-func level2EvidenceOf(authContext *ceremony.AuthContext) signinmethods.Level2Evidence {
-	return signinmethods.Level2Evidence{
-		Claimed:    authContext.ClaimsLevel2(),
-		Generation: authContext.Level2EvidenceGeneration,
+// level2EvidenceOf is the ceremony's claimed level-2 evidence under the request's active policy:
+// whether this ceremony verified a fresh second-step method or adopted level-2 proof from an
+// existing session, the level-2 configuration generation adopted from the session or recorded when
+// the proof was verified, the active usable policy, and any level-2 method verified freshly during
+// this ceremony (#542, #1109 decision 6, #1110 decision 1).
+//
+// A fresh level-1-only proof of a dual-level method (such as email_code allowed at both levels)
+// produces no FreshMethods and does not claim level-2 evidence; adopted session evidence
+// (!Level1AuthCompleted) still uses ClaimsLevel2WithRegistry so existing session generation checks
+// apply.
+func level2EvidenceOf(registry *signinmethods.Registry, policy signinmethods.LevelPolicy,
+	authContext *ceremony.AuthContext) signinmethods.Level2Evidence {
+	if registry == nil {
+		registry = signinmethods.Default()
 	}
+	policyCopy := policy
+	freshMethods := registry.FreshLevel2Methods(
+		authContext.FreshLevel1Method,
+		authContext.FreshLevel2Method,
+		authContext.Level1AuthCompleted,
+		authContext.AuthMethods,
+	)
+	claimed := len(freshMethods) > 0
+	if !authContext.Level1AuthCompleted && !claimed {
+		claimed = authContext.ClaimsLevel2WithRegistry(registry)
+	}
+	return signinmethods.Level2Evidence{
+		Claimed:      claimed,
+		Generation:   authContext.Level2EvidenceGeneration,
+		Policy:       &policyCopy,
+		FreshMethods: freshMethods,
+	}
+}
+
+// freshLevel1MethodOf returns the level-1 method verified freshly in authContext, or empty when
+// level 1 was not verified freshly in this ceremony (#1110 decision 1).
+func freshLevel1MethodOf(registry *signinmethods.Registry, authContext *ceremony.AuthContext) string {
+	if authContext == nil || !authContext.Level1AuthCompleted {
+		return ""
+	}
+	if authContext.FreshLevel1Method != "" {
+		return authContext.FreshLevel1Method
+	}
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+	fields := strings.Fields(authContext.AuthMethods)
+	for _, token := range fields {
+		if m, ok := registry.Method(token); ok && m.AllowsLevel(signinmethods.Level1) {
+			return token
+		}
+	}
+	if len(fields) > 0 {
+		return fields[0]
+	}
+	return ""
 }

@@ -197,8 +197,9 @@ func TestInstantOf(t *testing.T) {
 // categories and unknown fallbacks across all three sessions pages.
 // RememberedBrowserLabel, RememberedBrowserName and RememberedBrowserOS came in #1170, formatting
 // remembered-browser labels and approximate browser/OS cells with localized unknown fallbacks on
-// the Account and Users sessions pages. isAdminSettingsRememberBrowserPage came in #1173, marking
-// the sidebar's Remembered browsers settings page and its confirmation view. BuiltInPermissionHelp
+// isAdminSettingsRememberBrowserPage came in #1173, marking the sidebar's Remembered browsers
+// settings page and its confirmation view. isAdminSettingsSignInMethodsPage came in #1110, marking
+// the sidebar's Sign-in methods settings page and its confirmation view. BuiltInPermissionHelp
 // and BuiltInPermissionHelpData came in #1192, resolving localized explanations for exact built-in
 // authserver permission pairs on the fixed Grant to user page and in the shared permission picker.
 // TSplit came in #1005, splitting a single-slot catalog sentence into plain-text fragments around a
@@ -217,7 +218,7 @@ func TestTemplateFuncMap_IsThisApplicationsFortySeven(t *testing.T) {
 	want := []string{
 		"BuiltInPermissionHelp", "BuiltInPermissionHelpData", "Can", "DateTime", "Dir", "DirectionOf", "DurationBounds", "DurationExact", "DurationIsZero", "DurationUnitLabel", "FullName", "Isolate", "JSBootstrap", "Lang", "LocaleLabel", "LocaleOwnName", "LongDate", "RefCountry", "RefPhoneCountry",
 		"RefTimezone", "RememberedBrowserLabel", "RememberedBrowserName", "RememberedBrowserOS", "ScopeList", "SentenceSeparator", "SessionDevice", "Since", "SplitRowDescription", "T", "TCount", "TSplit", "add", "addURLParam", "args", "concat", "deref",
-		"isAdminBrandingPage", "isAdminClientPage", "isAdminGroupPage", "isAdminLegalDocumentPage", "isAdminResourcePage", "isAdminRolePage", "isAdminSettingsEmailPage", "isAdminSettingsRememberBrowserPage",
+		"isAdminBrandingPage", "isAdminClientPage", "isAdminGroupPage", "isAdminLegalDocumentPage", "isAdminResourcePage", "isAdminRolePage", "isAdminSettingsEmailPage", "isAdminSettingsRememberBrowserPage", "isAdminSettingsSignInMethodsPage",
 		"isAdminUserPage", "isLast", "versionComment",
 	}
 	if !reflect.DeepEqual(keys, want) {

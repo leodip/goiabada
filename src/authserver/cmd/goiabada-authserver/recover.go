@@ -20,6 +20,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/middleware"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/recovery"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
 )
@@ -34,6 +35,7 @@ import (
 const recoverUsage = `usage:
   goiabada-authserver recover --email <address> [flags]
   goiabada-authserver recover --disable-turnstile
+  goiabada-authserver recover --reset-sign-in-methods
   goiabada-authserver recover --register-admin-console-uris
 
 --email names the user to recover by their stored address. Each action for the user is its own
@@ -53,8 +55,9 @@ up to about a minute when an app does not answer; an app that was not told leave
 as it is. An unknown or disabled user is refused, and so is a database whose schema is not the one
 this binary carries.
 
-Two actions name no user, and need no --email:
+Three actions name no user, and need no --email:
   --disable-turnstile            turn the Turnstile challenge off, keeping its site key and secret key
+  --reset-sign-in-methods        restore the default sign-in methods for both levels (pwd, otp)
   --register-admin-console-uris  add the configured admin console's redirect URI and sign-out redirect
                                  URI to admin-console-client when missing
 
@@ -203,6 +206,7 @@ type recoverInvocation struct {
 	grantManage              bool                  // grant authserver:manage
 	removeOTP                bool                  // remove the user's OTP authenticator
 	disableTurnstile         bool                  // turn the Turnstile challenge off, which names no user
+	resetSignInMethods       bool                  // restore both sign-in method levels to defaults, which names no user
 	registerAdminConsoleURIs bool                  // add the configured console's addresses to admin-console-client
 	adminConsoleBaseURL      string                // configured console URL read from env or --adminconsole-baseurl
 	database                 config.DatabaseConfig // base, with every --db-* flag given after `recover` applied
@@ -233,11 +237,12 @@ func parseRecoverArgs(args []string, db config.DatabaseConfig) (recoverInvocatio
 	fs.BoolVar(&inv.grantManage, "grant-manage", false, "grant authserver:manage")
 	fs.BoolVar(&inv.removeOTP, "remove-otp", false, "remove the user's OTP authenticator")
 	fs.BoolVar(&inv.disableTurnstile, "disable-turnstile", false, "turn the Turnstile challenge off")
+	fs.BoolVar(&inv.resetSignInMethods, "reset-sign-in-methods", false, "restore the default sign-in methods for both levels")
 	fs.BoolVar(&inv.registerAdminConsoleURIs, "register-admin-console-uris", false, "add the configured admin console's redirect URI and sign-out redirect URI to admin-console-client")
 
 	positionals, help, err := walkFlagTokens(fs, "recover",
 		"only the --db-* flags and --email, --password, --password-stdin, --grant-manage, "+
-			"--remove-otp, --disable-turnstile and --register-admin-console-uris can follow recover", args)
+			"--remove-otp, --disable-turnstile, --reset-sign-in-methods and --register-admin-console-uris can follow recover", args)
 	if err != nil {
 		return recoverInvocation{}, err
 	}
@@ -281,15 +286,15 @@ func parseRecoverArgs(args []string, db config.DatabaseConfig) (recoverInvocatio
 
 	// One action at least: a recovery that does nothing is a typo wearing the command's
 	// authority, and the usage says what the flags are. A user named needs an action for that
-	// user: --disable-turnstile or --register-admin-console-uris beside --email alone would end
-	// the user's sessions for an instance-wide change, which is why neither needs --email (#642
-	// decision 11, #738 decision 3).
+	// user: --disable-turnstile, --reset-sign-in-methods or --register-admin-console-uris beside
+	// --email alone would end the user's sessions for an instance-wide change, which is why none
+	// of them needs --email (#642 decision 11, #738 decision 3, #1110 decision 7).
 	userAction := inv.grantManage || passwordGiven || inv.passwordStdin || inv.removeOTP
-	nonUserAction := inv.disableTurnstile || inv.registerAdminConsoleURIs
+	nonUserAction := inv.disableTurnstile || inv.resetSignInMethods || inv.registerAdminConsoleURIs
 	switch {
 	case !emailGiven && !userAction && !nonUserAction:
 		return recoverInvocation{}, errs.New("nothing to do: give --disable-turnstile, " +
-			"--register-admin-console-uris, or --email with at least one of --grant-manage, " +
+			"--reset-sign-in-methods, --register-admin-console-uris, or --email with at least one of --grant-manage, " +
 			"--password-stdin, --password or --remove-otp")
 	case !emailGiven && userAction:
 		return recoverInvocation{}, errs.New("--email is required: it names the user to recover " +
@@ -297,7 +302,7 @@ func parseRecoverArgs(args []string, db config.DatabaseConfig) (recoverInvocatio
 	case emailGiven && !userAction:
 		return recoverInvocation{}, errs.New("nothing to do for the user --email names: give at " +
 			"least one of --grant-manage, --password-stdin, --password or --remove-otp, or leave " +
-			"--email out when the run only asks for --disable-turnstile or --register-admin-console-uris")
+			"--email out when the run only asks for --disable-turnstile, --reset-sign-in-methods or --register-admin-console-uris")
 	}
 	return inv, nil
 }
@@ -338,6 +343,7 @@ func runRecover(ctx context.Context, database recoverDatabase, m schemaVersionRe
 		GrantManage:              inv.grantManage,
 		RemoveOTP:                inv.removeOTP,
 		DisableTurnstile:         inv.disableTurnstile,
+		ResetSignInMethods:       inv.resetSignInMethods,
 		RegisterAdminConsoleURIs: inv.registerAdminConsoleURIs,
 		AdminConsoleBaseURL:      inv.adminConsoleBaseURL,
 	})
@@ -356,6 +362,15 @@ func runRecover(ctx context.Context, database recoverDatabase, m schemaVersionRe
 			outf(stdout, "turnstile challenge turned off; its site key and secret key are kept\n")
 		} else {
 			outf(stdout, "the turnstile challenge was already off, so the turnstile setting was not changed\n")
+		}
+	}
+	if inv.resetSignInMethods {
+		if outcome.SignInMethodsReset {
+			defaults := signinmethods.Default().DefaultPolicy()
+			outf(stdout, "sign-in methods restored to defaults (level 1: %s, level 2: %s)\n",
+				strings.Join(defaults.Level1, ", "), strings.Join(defaults.Level2, ", "))
+		} else {
+			outf(stdout, "sign-in methods were already at defaults, so the sign-in methods setting was not changed\n")
 		}
 	}
 	if inv.registerAdminConsoleURIs {

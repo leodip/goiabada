@@ -51,6 +51,10 @@ func TestInitRoutes_SettingsRoutesOpenForDeclaredAbilities(t *testing.T) {
 			_, _ = w.Write([]byte(`{"appName":"Goiabada","issuer":"https://auth.example.test","passwordPolicy":"nist","pkceRequired":true}`))
 		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/settings/general":
 			_, _ = w.Write([]byte(`{"appName":"Goiabada","issuer":"https://auth.example.test","passwordPolicy":"nist","pkceRequired":true}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/settings/sign-in-methods":
+			_, _ = w.Write([]byte(`{"level1":["pwd"],"level2":["otp"],"methods":[{"id":"pwd","kinds":["knowledge"],"allowedLevels":[1],"requiresEnrollment":true,"fallbackOf":null,"needs":[],"missingNeeds":[],"available":true},{"id":"otp","kinds":["possession"],"allowedLevels":[2],"requiresEnrollment":true,"fallbackOf":null,"needs":[],"missingNeeds":[],"available":true},{"id":"recovery_code","kinds":["possession"],"allowedLevels":[2],"requiresEnrollment":true,"fallbackOf":"otp","needs":[],"missingNeeds":[],"available":true}],"hints":[{"code":"restricted_level1","level":1,"kinds":[]}],"warnings":[],"diagnostics":[]}`))
+		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/settings/sign-in-methods":
+			_, _ = w.Write([]byte(`{"level1":["pwd"],"level2":["otp"],"methods":[{"id":"pwd","kinds":["knowledge"],"allowedLevels":[1],"requiresEnrollment":true,"fallbackOf":null,"needs":[],"missingNeeds":[],"available":true},{"id":"otp","kinds":["possession"],"allowedLevels":[2],"requiresEnrollment":true,"fallbackOf":null,"needs":[],"missingNeeds":[],"available":true},{"id":"recovery_code","kinds":["possession"],"allowedLevels":[2],"requiresEnrollment":true,"fallbackOf":"otp","needs":[],"missingNeeds":[],"available":true}],"hints":[{"code":"restricted_level1","level":1,"kinds":[]}],"warnings":[],"diagnostics":[]}`))
 		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/settings/remember-browser":
 			_, _ = w.Write([]byte(`{"enabled":true,"lifetimeDays":30}`))
 		case r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/settings/remember-browser":
@@ -160,6 +164,9 @@ func TestInitRoutes_SettingsRoutesOpenForDeclaredAbilities(t *testing.T) {
 	}{
 		{"general get", http.MethodGet, "/admin/settings/general", nil, "", "openid authserver:read-settings", "openid authserver:read-users", http.StatusOK, false},
 		{"general post", http.MethodPost, "/admin/settings/general", []byte("appName=Goiabada&issuer=https%3A%2F%2Fauth.example.test&passwordPolicy=nist&pkceRequired=on"), "application/x-www-form-urlencoded", "openid authserver:manage-settings", "openid authserver:read-settings", http.StatusFound, false},
+		{"sign-in-methods get", http.MethodGet, "/admin/settings/sign-in-methods", nil, "", "openid authserver:read-settings", "openid authserver:read-users", http.StatusOK, false},
+		{"sign-in-methods post", http.MethodPost, "/admin/settings/sign-in-methods", []byte("level1=pwd&level2=otp"), "application/x-www-form-urlencoded", "openid authserver:manage-settings", "openid authserver:read-settings", http.StatusFound, false},
+		{"sign-in-methods confirm post", http.MethodPost, "/admin/settings/sign-in-methods/confirm", []byte("draft=missing"), "application/x-www-form-urlencoded", "openid authserver:manage-settings", "openid authserver:read-settings", http.StatusFound, false},
 		{"remember-browser get", http.MethodGet, "/admin/settings/remember-browser", nil, "", "openid authserver:read-settings", "openid authserver:read-users", http.StatusOK, false},
 		{"remember-browser post", http.MethodPost, "/admin/settings/remember-browser", []byte("rememberBrowserEnabled=true&lifetimeDays=60"), "application/x-www-form-urlencoded", "openid authserver:manage-settings", "openid authserver:read-settings", http.StatusFound, false},
 		{"remember-browser confirm post", http.MethodPost, "/admin/settings/remember-browser/confirm", []byte("draft=missing"), "application/x-www-form-urlencoded", "openid authserver:manage-settings", "openid authserver:read-settings", http.StatusFound, false},

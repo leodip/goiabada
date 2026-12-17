@@ -15,9 +15,14 @@ test("sidebar navigation, validation, review cancellation, and shortening confir
     await page.goto(`${env.adminUrl}/admin/settings/general`);
     const settingsNav = page.locator('#app-sidebar ul[aria-labelledby="nav-section-settings"] a');
     await expect(settingsNav.nth(0)).toHaveText("General");
-    await expect(settingsNav.nth(1)).toHaveText("Remembered browsers");
+    await expect(settingsNav.nth(1)).toHaveText("Sign-in methods");
+    await expect(settingsNav.nth(2)).toHaveText("Remembered browsers");
 
     await settingsNav.nth(1).click();
+    await expect(page).toHaveURL(`${env.adminUrl}/admin/settings/sign-in-methods`);
+    await expect(page.getByRole("heading", { level: 1, name: "Sign-in methods" })).toBeVisible();
+
+    await settingsNav.nth(2).click();
     await expect(page).toHaveURL(`${env.adminUrl}${rememberBrowserPath}`);
     await expect(page.getByRole("heading", { level: 1, name: "Remembered browsers" })).toBeVisible();
     await expect(page.locator("#rememberBrowserStaySignedInNote").getByRole("link", { name: "Sessions", exact: true })).toHaveAttribute(
