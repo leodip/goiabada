@@ -33,7 +33,7 @@ const absentIDBase = int64(1_000_000_000)
 // ids in the first, second and final batches (positions 0, 1500 and 2100), so a lookup that builds
 // its IN list from the full slice fails with SQL Server error 8003 and one that drops the final
 // batch loses a row. forEachIDBatch's own exact-multiple loop boundary (2,000) is shared by every
-// lookup and pinned by TestForEachIDBatch_SplitsAtTheBudget in commondb (#373, #1055).
+// lookup and pinned by TestForEachIDBatch_SplitsAtTheBudget in commondb (#373).
 //
 // Takes about 1.5-2.5 s on SQL Server because each lookup binds 2,101 parameters
 // across three statements (1,000, 1,000 and 101) against the shared database.
