@@ -1479,9 +1479,11 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
   which parses the active deployment sign-in methods (`registry.ParsePolicy(settings).Usable`) and
   requires both `IDPassword` at level 1 and `IDOTP` at level 2 to remain usable (other configured or
   registered methods never broaden eligibility, and methods with unmet deployment prerequisites are
-  excluded). `DeploymentMethodsAcceptRememberedBrowser` exposes that same live predicate for
-  `apimapping.ToClientGlobalSettingsResponse` (`globalSettings.rememberBrowserBlockedByPolicy`, #1110
-  decision 10). The zero value of `MethodAcceptance` and `SignInPolicy` fail closed
+  excluded). `DeploymentMethodsAcceptRememberedBrowser`,
+  `AdminEntryVerificationBlocksRememberedBrowser` (reused by `FreezeMaxDays` for the built-in
+  `admin-console-client` under `record.AdminVerifyAtEntry`) and `PolicyBlocksRememberedBrowser`
+  expose those live predicates for `apimapping.ToClientGlobalSettingsResponse`
+  (`globalSettings.rememberBrowserBlockedByPolicy`, #1110 decision 10). The zero value of `MethodAcceptance` and `SignInPolicy` fail closed
   (`CookieSecure: false`, no accepted methods), and plain-HTTP builds (`IsCookieSecure() == false`)
   freeze `RememberBrowserMaxDays = 0` and deny every live purpose with `ReasonInsecureTransport`.
   `MethodAcceptance.Compose`, `TrustedInputs.Compose`, `SignInPolicy.WithRestrictions` and

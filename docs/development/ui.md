@@ -847,8 +847,10 @@ the [e2e README](../../e2e/README.md#screenshots) says what it starts and how to
   preserves submitted `enabled` and `lifetimeDays` values on their own fields, and New client and
   Client settings preserve submitted `allowRememberedBrowser` values while drawing the client
   saved-state summary exclusively from the stored client, `globalSettings.rememberBrowserEnabled`
-  and `globalSettings.rememberBrowserBlockedByPolicy` (showing the policy blocker in both editor and
-  reader views when true, and preserving today's display when omitted by an older server, #1110
+  and `globalSettings.rememberBrowserBlockedByPolicy` (which covers both deployment sign-in method
+  restrictions and the built-in `admin-console-client` entry-verification restriction, showing one
+  localized policy blocker in both editor and reader views when true without revealing the
+  verification mode, and preserving today's display when omitted by an older server, #1110
   decision 10);
   when a save triggers a step-up challenge, unsaved inputs and pending drafts are discarded on the
   redirect to canonical GET (#1173 decisions 2, 4 and 5). A new

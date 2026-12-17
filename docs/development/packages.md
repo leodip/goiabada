@@ -614,9 +614,11 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   decisions 6–8, #1172 decision 11, #1173 decision 1, #1110 decisions 1 and 10): `TrustedInputs`
   and `SignInPolicy` supply the single source of trusted transport, method-acceptance and
   forced-step-up inputs (failing closed on zero values or plain HTTP, and composing restrictions via
-  `WithRestrictions` and `WithDeploymentPolicy` so they only narrow); `MethodAcceptanceFromSettings`
-  and `DeploymentMethodsAcceptRememberedBrowser` derive active deployment acceptance of password at
-  level 1 and TOTP at level 2 from `settings` and `signinmethods.Registry` (reused by
+  `WithRestrictions` and `WithDeploymentPolicy` so they only narrow); `MethodAcceptanceFromSettings`,
+  `DeploymentMethodsAcceptRememberedBrowser`, `AdminEntryVerificationBlocksRememberedBrowser` and
+  `PolicyBlocksRememberedBrowser` derive active deployment acceptance of password at level 1 and
+  TOTP at level 2 from `settings` and `signinmethods.Registry` and the built-in console
+  entry-verification restriction (reused by `FreezeMaxDays` and
   `apimapping.ToClientGlobalSettingsResponse` for `rememberBrowserBlockedByPolicy`); `FreezeMaxDays`
   computes the immutable `ceremony.Request.RememberBrowserMaxDays` ceiling once after authorization
   validation, and `Evaluate` decides eligibility with typed reasons and bounded duration across

@@ -809,15 +809,16 @@ func ToClientSecretRotationStatusResponse(r *record.AdminConsoleSecretRotation) 
 }
 
 // ToClientGlobalSettingsResponse projects the installation defaults a client can inherit and the
-// deployment remembered-browser status, returned beside client on GET /api/v1/admin/clients/{id}
-// (#1131, #1168, #1110 decision 10).
-func ToClientGlobalSettingsResponse(settings *record.Settings) api.ClientGlobalSettingsResponse {
-	return ToClientGlobalSettingsResponseWithRegistry(settings, signinmethods.Default())
+// remembered-browser policy status for client, returned beside client on
+// GET /api/v1/admin/clients/{id} (#1131, #1168, #1110 decision 10).
+func ToClientGlobalSettingsResponse(settings *record.Settings, client *record.Client) api.ClientGlobalSettingsResponse {
+	return ToClientGlobalSettingsResponseWithRegistry(settings, client, signinmethods.Default())
 }
 
 // ToClientGlobalSettingsResponseWithRegistry projects ClientGlobalSettingsResponse evaluating
-// RememberBrowserBlockedByPolicy against registry's active deployment policy (#1110 decision 10).
-func ToClientGlobalSettingsResponseWithRegistry(settings *record.Settings, registry *signinmethods.Registry) api.ClientGlobalSettingsResponse {
+// RememberBrowserBlockedByPolicy against registry's active deployment policy and the built-in
+// admin console's verify-at-entry restriction for client (#1110 decision 10).
+func ToClientGlobalSettingsResponseWithRegistry(settings *record.Settings, client *record.Client, registry *signinmethods.Registry) api.ClientGlobalSettingsResponse {
 	if settings == nil {
 		return api.ClientGlobalSettingsResponse{}
 	}
@@ -831,7 +832,7 @@ func ToClientGlobalSettingsResponseWithRegistry(settings *record.Settings, regis
 		IncludeOpenIDConnectClaimsInAccessToken: settings.IncludeOpenIDConnectClaimsInAccessToken,
 		IncludeOpenIDConnectClaimsInIDToken:     settings.IncludeOpenIDConnectClaimsInIDToken,
 		RememberBrowserEnabled:                  settings.RememberBrowserEnabled,
-		RememberBrowserBlockedByPolicy:          !rememberbrowser.DeploymentMethodsAcceptRememberedBrowser(registry, settings),
+		RememberBrowserBlockedByPolicy:          rememberbrowser.PolicyBlocksRememberedBrowser(registry, settings, client),
 	}
 }
 

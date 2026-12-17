@@ -2655,6 +2655,9 @@ func syntheticRememberBrowserRegistry(t *testing.T, otpNeedsEmailDelivery bool) 
 }
 
 func TestAdminVerificationOnlyBlocksRememberingTheConsoleAtEntry(t *testing.T) {
+	assert.False(t, AdminEntryVerificationBlocksRememberedBrowser(nil, baseAdminConsoleClient()))
+	assert.False(t, AdminEntryVerificationBlocksRememberedBrowser(&record.Settings{AdminVerification: record.AdminVerifyAtEntry}, nil))
+
 	for _, policy := range []string{record.AdminTrust, record.AdminSelective, record.AdminVerifyAtEntry} {
 		for _, client := range []*record.Client{baseAdminConsoleClient(), baseClient()} {
 			settings := baseSettings()
@@ -2662,8 +2665,10 @@ func TestAdminVerificationOnlyBlocksRememberingTheConsoleAtEntry(t *testing.T) {
 			req := baseAuthorizedRequest(client)
 			req.RememberBrowserMaxDays = 0
 			decision := FreezeMaxDays(AuthorizationCeilingInput{CookieSecure: true, Settings: settings, Client: client, Request: req, Methods: DefaultMethodAcceptance()})
-			want := policy != record.AdminVerifyAtEntry || client.ClientIdentifier != baseAdminConsoleClient().ClientIdentifier
-			assert.Equal(t, want, decision.Allowed, "%s %s: %v", policy, client.ClientIdentifier, decision)
+			wantAllowed := policy != record.AdminVerifyAtEntry || client.ClientIdentifier != baseAdminConsoleClient().ClientIdentifier
+			assert.Equal(t, wantAllowed, decision.Allowed, "%s %s: %v", policy, client.ClientIdentifier, decision)
+			assert.Equal(t, !wantAllowed, AdminEntryVerificationBlocksRememberedBrowser(settings, client), "%s %s", policy, client.ClientIdentifier)
+			assert.Equal(t, !wantAllowed, PolicyBlocksRememberedBrowser(nil, settings, client), "%s %s", policy, client.ClientIdentifier)
 		}
 	}
 }

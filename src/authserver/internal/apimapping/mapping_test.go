@@ -14,6 +14,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/api"
+	"github.com/leodip/goiabada/core/builtin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -1142,17 +1143,21 @@ func TestToClientResponse_AllowRememberedBrowserIsTheStoredValue(t *testing.T) {
 }
 
 // TestToClientGlobalSettingsResponse_MapsRememberBrowserEnabled pins the global remembered-browser
-// switch and deployment-methods policy blocker on ClientGlobalSettingsResponse alongside the
-// inherited defaults (#1168 decision 4, #1110 decision 10).
+// switch and policy blocker (deployment sign-in methods and built-in console entry verification) on
+// ClientGlobalSettingsResponse alongside the inherited defaults (#1168 decision 4, #1110 decision 10).
 func TestToClientGlobalSettingsResponse_MapsRememberBrowserEnabled(t *testing.T) {
-	assert.Equal(t, api.ClientGlobalSettingsResponse{}, ToClientGlobalSettingsResponse(nil))
+	consoleClient := &record.Client{ID: 1, ClientIdentifier: builtin.AdminConsoleClientIdentifier, Enabled: true}
+	otherClient := &record.Client{ID: 7, ClientIdentifier: "portal", Enabled: true, AdministrativeScopesAllowed: true}
+
+	assert.Equal(t, api.ClientGlobalSettingsResponse{}, ToClientGlobalSettingsResponse(nil, nil))
+	assert.Equal(t, api.ClientGlobalSettingsResponse{}, ToClientGlobalSettingsResponse(nil, consoleClient))
 	for _, enabled := range []bool{true, false} {
 		got := ToClientGlobalSettingsResponse(&record.Settings{
 			PKCERequired:           true,
 			RememberBrowserEnabled: enabled,
 			SignInMethodsLevel1:    `["pwd"]`,
 			SignInMethodsLevel2:    `["otp"]`,
-		})
+		}, otherClient)
 		assert.True(t, got.PKCERequired)
 		assert.Equal(t, enabled, got.RememberBrowserEnabled)
 		assert.False(t, got.RememberBrowserBlockedByPolicy)
@@ -1173,11 +1178,82 @@ func TestToClientGlobalSettingsResponse_MapsRememberBrowserEnabled(t *testing.T)
 				RememberBrowserEnabled: true,
 				SignInMethodsLevel1:    tc.l1,
 				SignInMethodsLevel2:    tc.l2,
-			})
+			}, otherClient)
 			assert.True(t, got.RememberBrowserEnabled, "global switch stays separate from policy blocker")
 			assert.True(t, got.RememberBrowserBlockedByPolicy)
 		})
 	}
+
+	t.Run("admin verification at entry blocks only the built-in console client", func(t *testing.T) {
+		for _, tc := range []struct {
+			name          string
+			client        *record.Client
+			mode          string
+			globalEnabled bool
+			wantBlocked   bool
+		}{
+			{
+				name:          "built-in console blocked under verify-at-entry",
+				client:        consoleClient,
+				mode:          record.AdminVerifyAtEntry,
+				globalEnabled: true,
+				wantBlocked:   true,
+			},
+			{
+				name:          "built-in console blocked under verify-at-entry even when global switch is off",
+				client:        consoleClient,
+				mode:          record.AdminVerifyAtEntry,
+				globalEnabled: false,
+				wantBlocked:   true,
+			},
+			{
+				name:          "built-in console not blocked under selective verification",
+				client:        consoleClient,
+				mode:          record.AdminSelective,
+				globalEnabled: true,
+				wantBlocked:   false,
+			},
+			{
+				name:          "built-in console not blocked under trust",
+				client:        consoleClient,
+				mode:          record.AdminTrust,
+				globalEnabled: true,
+				wantBlocked:   false,
+			},
+			{
+				name:          "built-in console not blocked when verification mode is empty",
+				client:        consoleClient,
+				mode:          "",
+				globalEnabled: true,
+				wantBlocked:   false,
+			},
+			{
+				name:          "different client not blocked under verify-at-entry",
+				client:        otherClient,
+				mode:          record.AdminVerifyAtEntry,
+				globalEnabled: true,
+				wantBlocked:   false,
+			},
+			{
+				name:          "nil client not blocked under verify-at-entry",
+				client:        nil,
+				mode:          record.AdminVerifyAtEntry,
+				globalEnabled: true,
+				wantBlocked:   false,
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				got := ToClientGlobalSettingsResponse(&record.Settings{
+					RememberBrowserEnabled: tc.globalEnabled,
+					AdminVerification:      tc.mode,
+					SignInMethodsLevel1:    `["pwd"]`,
+					SignInMethodsLevel2:    `["otp"]`,
+				}, tc.client)
+				assert.Equal(t, tc.globalEnabled, got.RememberBrowserEnabled)
+				assert.Equal(t, tc.wantBlocked, got.RememberBrowserBlockedByPolicy)
+			})
+		}
+	})
 
 	t.Run("synthetic registry deployment methods and SMTP prerequisite", func(t *testing.T) {
 		pwd, ok := signinmethods.Default().Method(signinmethods.IDPassword)
@@ -1219,42 +1295,55 @@ func TestToClientGlobalSettingsResponse_MapsRememberBrowserEnabled(t *testing.T)
 		for _, tc := range []struct {
 			name        string
 			registry    *signinmethods.Registry
+			client      *record.Client
 			settings    *record.Settings
 			wantBlocked bool
 		}{
 			{
 				name:        "both pwd and otp accepted alongside alternatives",
 				registry:    reg,
+				client:      otherClient,
 				settings:    &record.Settings{RememberBrowserEnabled: true, SignInMethodsLevel1: `["passkey","pwd"]`, SignInMethodsLevel2: `["webauthn","otp"]`},
 				wantBlocked: false,
 			},
 			{
+				name:        "both pwd and otp accepted but console blocked by entry verification",
+				registry:    reg,
+				client:      consoleClient,
+				settings:    &record.Settings{RememberBrowserEnabled: true, AdminVerification: record.AdminVerifyAtEntry, SignInMethodsLevel1: `["passkey","pwd"]`, SignInMethodsLevel2: `["webauthn","otp"]`},
+				wantBlocked: true,
+			},
+			{
 				name:        "level 1 replaced with passkey only",
 				registry:    reg,
+				client:      otherClient,
 				settings:    &record.Settings{RememberBrowserEnabled: true, SignInMethodsLevel1: `["passkey"]`, SignInMethodsLevel2: `["otp"]`},
 				wantBlocked: true,
 			},
 			{
 				name:        "level 2 replaced with webauthn only",
 				registry:    reg,
+				client:      otherClient,
 				settings:    &record.Settings{RememberBrowserEnabled: true, SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["webauthn"]`},
 				wantBlocked: true,
 			},
 			{
 				name:        "otp configured but unavailable when SMTP off",
 				registry:    smtpReg,
+				client:      otherClient,
 				settings:    &record.Settings{RememberBrowserEnabled: true, SMTPEnabled: false, SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp","webauthn"]`},
 				wantBlocked: true,
 			},
 			{
 				name:        "otp available when SMTP on",
 				registry:    smtpReg,
+				client:      otherClient,
 				settings:    &record.Settings{RememberBrowserEnabled: true, SMTPEnabled: true, SignInMethodsLevel1: `["pwd"]`, SignInMethodsLevel2: `["otp","webauthn"]`},
 				wantBlocked: false,
 			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				got := ToClientGlobalSettingsResponseWithRegistry(tc.settings, tc.registry)
+				got := ToClientGlobalSettingsResponseWithRegistry(tc.settings, tc.client, tc.registry)
 				assert.True(t, got.RememberBrowserEnabled)
 				assert.Equal(t, tc.wantBlocked, got.RememberBrowserBlockedByPolicy)
 			})

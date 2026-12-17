@@ -4132,11 +4132,13 @@ func TestHandleClientGet_IncludesGlobalSettings(t *testing.T) {
 
 	cases := []struct {
 		name     string
+		client   *record.Client
 		settings *record.Settings
 		want     wireGlobalSettings
 	}{
 		{
-			name: "pkce, access-token claims and remember browser on",
+			name:   "pkce, access-token claims and remember browser on",
+			client: &record.Client{ID: 7, ClientIdentifier: "portal"},
 			settings: &record.Settings{
 				PKCERequired:                            true,
 				ImplicitFlowEnabled:                     false,
@@ -4164,7 +4166,8 @@ func TestHandleClientGet_IncludesGlobalSettings(t *testing.T) {
 			},
 		},
 		{
-			name: "implicit and both OIDC claims on, remember browser off",
+			name:   "implicit and both OIDC claims on, remember browser off",
+			client: &record.Client{ID: 7, ClientIdentifier: "portal"},
 			settings: &record.Settings{
 				PKCERequired:                            false,
 				ImplicitFlowEnabled:                     true,
@@ -4192,7 +4195,8 @@ func TestHandleClientGet_IncludesGlobalSettings(t *testing.T) {
 			},
 		},
 		{
-			name: "ROPC, ID-token claims, remember browser on, blocked by deployment sign-in methods",
+			name:   "ROPC, ID-token claims, remember browser on, blocked by deployment sign-in methods",
+			client: &record.Client{ID: 7, ClientIdentifier: "portal"},
 			settings: &record.Settings{
 				PKCERequired:                            false,
 				ImplicitFlowEnabled:                     false,
@@ -4219,6 +4223,72 @@ func TestHandleClientGet_IncludesGlobalSettings(t *testing.T) {
 				RememberBrowserBlockedByPolicy:          true,
 			},
 		},
+		{
+			name:   "built-in admin console blocked under verify-at-entry",
+			client: &record.Client{ID: 7, ClientIdentifier: "admin-console-client"},
+			settings: &record.Settings{
+				PKCERequired:                            true,
+				TokenExpirationInSeconds:                300,
+				RefreshTokenOfflineIdleTimeoutInSeconds: 1800,
+				RefreshTokenOfflineMaxLifetimeInSeconds: 86400,
+				RememberBrowserEnabled:                  true,
+				AdminVerification:                       record.AdminVerifyAtEntry,
+				SignInMethodsLevel1:                     `["pwd"]`,
+				SignInMethodsLevel2:                     `["otp"]`,
+			},
+			want: wireGlobalSettings{
+				PKCERequired:                            true,
+				TokenExpirationInSeconds:                300,
+				RefreshTokenOfflineIdleTimeoutInSeconds: 1800,
+				RefreshTokenOfflineMaxLifetimeInSeconds: 86400,
+				RememberBrowserEnabled:                  true,
+				RememberBrowserBlockedByPolicy:          true,
+			},
+		},
+		{
+			name:   "built-in admin console not blocked under selective verification",
+			client: &record.Client{ID: 7, ClientIdentifier: "admin-console-client"},
+			settings: &record.Settings{
+				PKCERequired:                            true,
+				TokenExpirationInSeconds:                300,
+				RefreshTokenOfflineIdleTimeoutInSeconds: 1800,
+				RefreshTokenOfflineMaxLifetimeInSeconds: 86400,
+				RememberBrowserEnabled:                  true,
+				AdminVerification:                       record.AdminSelective,
+				SignInMethodsLevel1:                     `["pwd"]`,
+				SignInMethodsLevel2:                     `["otp"]`,
+			},
+			want: wireGlobalSettings{
+				PKCERequired:                            true,
+				TokenExpirationInSeconds:                300,
+				RefreshTokenOfflineIdleTimeoutInSeconds: 1800,
+				RefreshTokenOfflineMaxLifetimeInSeconds: 86400,
+				RememberBrowserEnabled:                  true,
+				RememberBrowserBlockedByPolicy:          false,
+			},
+		},
+		{
+			name:   "non-console client not blocked under verify-at-entry",
+			client: &record.Client{ID: 7, ClientIdentifier: "portal", AdministrativeScopesAllowed: true},
+			settings: &record.Settings{
+				PKCERequired:                            true,
+				TokenExpirationInSeconds:                300,
+				RefreshTokenOfflineIdleTimeoutInSeconds: 1800,
+				RefreshTokenOfflineMaxLifetimeInSeconds: 86400,
+				RememberBrowserEnabled:                  true,
+				AdminVerification:                       record.AdminVerifyAtEntry,
+				SignInMethodsLevel1:                     `["pwd"]`,
+				SignInMethodsLevel2:                     `["otp"]`,
+			},
+			want: wireGlobalSettings{
+				PKCERequired:                            true,
+				TokenExpirationInSeconds:                300,
+				RefreshTokenOfflineIdleTimeoutInSeconds: 1800,
+				RefreshTokenOfflineMaxLifetimeInSeconds: 86400,
+				RememberBrowserEnabled:                  true,
+				RememberBrowserBlockedByPolicy:          false,
+			},
+		},
 	}
 
 	for _, tc := range cases {
@@ -4227,8 +4297,12 @@ func TestHandleClientGet_IncludesGlobalSettings(t *testing.T) {
 
 			database := datamocks.NewDatabase(t)
 			database.On("GetClientByID", mock.Anything, (*sql.Tx)(nil), int64(7)).
-				Return(&record.Client{ID: 7, ClientIdentifier: "portal"}, nil).Once()
+				Return(tc.client, nil).Once()
 			stubClientResponseLoads(database)
+			if tc.client.IsSystemLevelClient() {
+				database.On("GetAdminConsoleSecretRotationByClientID", mock.Anything, (*sql.Tx)(nil), int64(7)).
+					Return(nil, nil).Once()
+			}
 
 			r := withPathValue(httptest.NewRequest(http.MethodGet, "/api/v1/admin/clients/7", nil), "id", "7")
 			r = r.WithContext(reqctx.WithSettings(r.Context(), tc.settings))
@@ -4256,7 +4330,7 @@ func TestHandleClientGet_IncludesGlobalSettings(t *testing.T) {
 				GlobalSettings wireGlobalSettings `json:"globalSettings"`
 			}
 			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
-			assert.Equal(t, "portal", body.Client.ClientIdentifier)
+			assert.Equal(t, tc.client.ClientIdentifier, body.Client.ClientIdentifier)
 			assert.Equal(t, tc.want, body.GlobalSettings)
 			database.AssertExpectations(t)
 		})

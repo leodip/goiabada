@@ -317,6 +317,26 @@ func DeploymentMethodsAcceptRememberedBrowser(registry *signinmethods.Registry, 
 	return MethodAcceptanceFromSettings(registry, settings).AllowsPasswordAndTOTP()
 }
 
+// AdminEntryVerificationBlocksRememberedBrowser reports whether the deployment's administrator
+// verification policy blocks remembered browsers for client: true only when client is the built-in
+// admin console client and settings require verification at entry (#1171, #1110 decision 10).
+func AdminEntryVerificationBlocksRememberedBrowser(settings *record.Settings, client *record.Client) bool {
+	return settings != nil &&
+		client != nil &&
+		client.ClientIdentifier == builtin.AdminConsoleClientIdentifier &&
+		settings.AdminVerification == record.AdminVerifyAtEntry
+}
+
+// PolicyBlocksRememberedBrowser reports whether standing sign-in policy blocks remembered browsers
+// for client independently of the global remembered-browser switch and client participation flag
+// (#1110 decision 10): true when settings and registry do not accept both password at level 1 and
+// TOTP at level 2, or when client is the built-in admin console client under verify-at-entry
+// administrator verification.
+func PolicyBlocksRememberedBrowser(registry *signinmethods.Registry, settings *record.Settings, client *record.Client) bool {
+	return !DeploymentMethodsAcceptRememberedBrowser(registry, settings) ||
+		AdminEntryVerificationBlocksRememberedBrowser(settings, client)
+}
+
 // AllowsPasswordAndTOTP reports whether both deployment and client accept password and TOTP.
 func (m MethodAcceptance) AllowsPasswordAndTOTP() bool {
 	return m.DeploymentAcceptsPassword &&
@@ -579,7 +599,7 @@ func FreezeMaxDays(in AuthorizationCeilingInput) Decision {
 	if !in.Client.AuthorizationCodeEnabled {
 		return deny(ReasonAuthorizationCodeDisabled)
 	}
-	if !in.Client.AllowRememberedBrowser || (in.Client.ClientIdentifier == builtin.AdminConsoleClientIdentifier && in.Settings.AdminVerification == record.AdminVerifyAtEntry) {
+	if !in.Client.AllowRememberedBrowser || AdminEntryVerificationBlocksRememberedBrowser(in.Settings, in.Client) {
 		return deny(ReasonClientDisallowed)
 	}
 	methods := in.Methods.Compose(MethodAcceptanceFromSettings(in.registryOrDefault(), in.Settings))
