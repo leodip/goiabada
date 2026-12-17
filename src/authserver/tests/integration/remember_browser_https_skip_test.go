@@ -189,7 +189,7 @@ func (f *httpsAuthServerFixture) optInRememberedBrowserOverHTTPSWithScope(browse
 	idTokenStr := tokens["id_token"].(string)
 	parsedID := f.verifyToken(idTokenStr)
 	assert.Equal(f.t, record.ACRLevel2Optional.String(), parsedID.StringClaim("acr"))
-	assert.Equal(f.t, []interface{}{"pwd", "otp"}, parsedID.Claims["amr"])
+	assert.Equal(f.t, []interface{}{"pwd", "otp", "mfa"}, parsedID.Claims["amr"])
 	return idTokenStr, cookie
 }
 
@@ -518,7 +518,7 @@ func TestRememberBrowser_HTTPSSkipAfterFreshPassword(t *testing.T) {
 		_ = issueResp.Body.Close()
 		tokens := fx.exchangeCode(browser, client.ClientIdentifier, clientSecret, codeVal, redirectURI.URI, codeVerifier)
 		idToken2 := fx.verifyToken(tokens["id_token"].(string))
-		assert.Equal(t, []interface{}{"pwd", "otp"}, idToken2.Claims["amr"])
+		assert.Equal(t, []interface{}{"pwd", "otp", "mfa"}, idToken2.Claims["amr"])
 
 		sessionsAfterFallback, err := database.GetUserSessionsByUserID(context.Background(), nil, user.ID)
 		require.NoError(t, err)

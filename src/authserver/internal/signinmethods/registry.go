@@ -663,3 +663,54 @@ func (r *Registry) Level2RemovalLoweringTarget() (Level2RemovalLoweringTarget, e
 		ReachableACRLevel:    record.ACRLevel2Optional,
 	}, nil
 }
+
+// ProjectAMR expands a whitespace-separated list of proved sign-in method identifiers into the
+// ordered amr claim values for a new authorization (#1109 decision 4):
+//   - Incoming literal "mfa" tokens are discarded before deriving the summary.
+//   - Registered methods expand in order to their declared Protocol.AMRValues, preserving order
+//     and multiplicity, and contribute their FactorKinds and StandaloneMultiFactor credit.
+//   - Unknown tokens and non-proof markers (such as remembered_browser) pass through unchanged
+//     with zero credit.
+//   - "mfa" is appended once at the end when the proved registered methods span at least two
+//     distinct factor kinds or at least one is marked StandaloneMultiFactor.
+//   - Returns nil when no values remain (callers omit an empty amr claim).
+func (r *Registry) ProjectAMR(authMethods string) []string {
+	tokens := strings.Fields(authMethods)
+	if len(tokens) == 0 {
+		return nil
+	}
+
+	var (
+		out              []string
+		seenKinds        FactorKind
+		hasStandaloneMFA bool
+	)
+	for _, token := range tokens {
+		if token == amrSummaryMFA {
+			continue
+		}
+		m, ok := r.lookup(token)
+		if !ok {
+			out = append(out, token)
+			continue
+		}
+		out = append(out, m.Protocol.AMRValues...)
+		seenKinds |= m.Protocol.FactorKinds
+		if m.Protocol.StandaloneMultiFactor {
+			hasStandaloneMFA = true
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	if hasStandaloneMFA || seenKinds.Count() >= 2 {
+		out = append(out, amrSummaryMFA)
+	}
+	return out
+}
+
+// ProjectAMRString returns ProjectAMR formatted as single-space-separated words for storage in
+// codes.auth_methods, or "" when no AMR values remain (#1109 decision 4).
+func (r *Registry) ProjectAMRString(authMethods string) string {
+	return strings.Join(r.ProjectAMR(authMethods), " ")
+}

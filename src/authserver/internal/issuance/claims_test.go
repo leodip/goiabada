@@ -12,6 +12,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/authserver/internal/userclaims"
 	"github.com/leodip/goiabada/authserver/internal/uuid/uuidtest"
 	"github.com/leodip/goiabada/core/builtin"
@@ -855,22 +856,22 @@ func TestAMR_IsArrayType_InGeneratedTokens(t *testing.T) {
 		response, err := tokenIssuer.mintAuthorizationCodeTokens(ctx, settings, code, "")
 		require.NoError(t, err)
 
-		// Verify access_token AMR is an array
+		// Verify access_token AMR is an ordered array
 		accessClaims := verifyAndDecodeToken(t, response.AccessToken, publicKeyBytes)
 		amrAccess := accessClaims["amr"]
 		_, isArray := amrAccess.([]interface{})
 		assert.True(t, isArray, "amr in access_token must be a JSON array, got %T", amrAccess)
-		assert.ElementsMatch(t, []string{"pwd"}, amrAccess)
+		assert.Equal(t, []interface{}{"pwd"}, amrAccess)
 
-		// Verify id_token AMR is an array
+		// Verify id_token AMR is an ordered array
 		idClaims := verifyAndDecodeToken(t, response.IDToken, publicKeyBytes)
 		amrID := idClaims["amr"]
 		_, isArray = amrID.([]interface{})
 		assert.True(t, isArray, "amr in id_token must be a JSON array, got %T", amrID)
-		assert.ElementsMatch(t, []string{"pwd"}, amrID)
+		assert.Equal(t, []interface{}{"pwd"}, amrID)
 	})
 
-	t.Run("AuthCode flow - multiple methods (pwd otp)", func(t *testing.T) {
+	t.Run("AuthCode flow - pre-upgrade saved code (pwd otp) preserves two words without re-projecting", func(t *testing.T) {
 		code := &record.Code{
 			ID:                2,
 			ClientID:          1,
@@ -897,19 +898,53 @@ func TestAMR_IsArrayType_InGeneratedTokens(t *testing.T) {
 		response, err := tokenIssuer.mintAuthorizationCodeTokens(ctx, settings, code, "")
 		require.NoError(t, err)
 
-		// Verify access_token AMR is an array with both methods
+		// Verify access_token AMR preserves the exact saved two-word list
 		accessClaims := verifyAndDecodeToken(t, response.AccessToken, publicKeyBytes)
 		amrAccess := accessClaims["amr"]
 		_, isArray := amrAccess.([]interface{})
 		assert.True(t, isArray, "amr in access_token must be a JSON array, got %T", amrAccess)
-		assert.ElementsMatch(t, []string{"pwd", "otp"}, amrAccess)
+		assert.Equal(t, []interface{}{"pwd", "otp"}, amrAccess)
 
-		// Verify id_token AMR is an array with both methods
+		// Verify id_token AMR preserves the exact saved two-word list
 		idClaims := verifyAndDecodeToken(t, response.IDToken, publicKeyBytes)
 		amrID := idClaims["amr"]
 		_, isArray = amrID.([]interface{})
 		assert.True(t, isArray, "amr in id_token must be a JSON array, got %T", amrID)
-		assert.ElementsMatch(t, []string{"pwd", "otp"}, amrID)
+		assert.Equal(t, []interface{}{"pwd", "otp"}, amrID)
+	})
+
+	t.Run("AuthCode flow - new saved code (pwd otp mfa) preserves ordered three words", func(t *testing.T) {
+		code := &record.Code{
+			ID:                3,
+			ClientID:          1,
+			UserID:            1,
+			Scope:             "openid",
+			Nonce:             "test-nonce-3",
+			AuthenticatedAt:   time.Now().UTC().Add(-5 * time.Minute),
+			SessionIdentifier: sessionIdentifier,
+			ACRLevel:          record.ACRLevel2Mandatory,
+			AuthMethods:       "pwd otp mfa",
+			Client:            *client,
+			User:              *user,
+		}
+
+		mockDB.On("CodeLoadClient", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+		mockDB.On("CodeLoadUser", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+		mockDB.On("GetCurrentSigningKey", mock.Anything, mock.Anything).Return(keyPair, nil).Once()
+		expectCodeGrantUserRow(mockDB, code)
+		mockDB.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(&record.UserSession{
+			Started: time.Now().UTC().Add(-10 * time.Minute),
+		}, nil).Once()
+		mockDB.On("CreateRefreshToken", mock.Anything, mock.Anything, mock.AnythingOfType("*record.RefreshToken")).Return(nil).Once()
+
+		response, err := tokenIssuer.mintAuthorizationCodeTokens(ctx, settings, code, "")
+		require.NoError(t, err)
+
+		accessClaims := verifyAndDecodeToken(t, response.AccessToken, publicKeyBytes)
+		assert.Equal(t, []interface{}{"pwd", "otp", "mfa"}, accessClaims["amr"])
+
+		idClaims := verifyAndDecodeToken(t, response.IDToken, publicKeyBytes)
+		assert.Equal(t, []interface{}{"pwd", "otp", "mfa"}, idClaims["amr"])
 	})
 
 	t.Run("ROPC flow - always pwd array", func(t *testing.T) {
@@ -926,22 +961,22 @@ func TestAMR_IsArrayType_InGeneratedTokens(t *testing.T) {
 		response, err := tokenIssuer.IssuePasswordGrant(ctx, settings, input)
 		require.NoError(t, err)
 
-		// Verify access_token AMR is an array
+		// Verify access_token AMR is an ordered array
 		accessClaims := verifyAndDecodeToken(t, response.AccessToken, publicKeyBytes)
 		amrAccess := accessClaims["amr"]
 		_, isArray := amrAccess.([]interface{})
 		assert.True(t, isArray, "amr in ROPC access_token must be a JSON array, got %T", amrAccess)
-		assert.ElementsMatch(t, []string{"pwd"}, amrAccess)
+		assert.Equal(t, []interface{}{"pwd"}, amrAccess)
 
-		// Verify id_token AMR is an array
+		// Verify id_token AMR is an ordered array
 		idClaims := verifyAndDecodeToken(t, response.IDToken, publicKeyBytes)
 		amrID := idClaims["amr"]
 		_, isArray = amrID.([]interface{})
 		assert.True(t, isArray, "amr in ROPC id_token must be a JSON array, got %T", amrID)
-		assert.ElementsMatch(t, []string{"pwd"}, amrID)
+		assert.Equal(t, []interface{}{"pwd"}, amrID)
 	})
 
-	t.Run("Implicit flow - AMR array", func(t *testing.T) {
+	t.Run("Implicit flow - projects ordered AMR array with mfa", func(t *testing.T) {
 		mockDB.On("GetCurrentSigningKey", mock.Anything, mock.Anything).Return(keyPair, nil).Once()
 
 		input := &ImplicitGrantInput{
@@ -960,19 +995,19 @@ func TestAMR_IsArrayType_InGeneratedTokens(t *testing.T) {
 		response, err := tokenIssuer.IssueImplicitTx(ctx, settings, input, true, true)
 		require.NoError(t, err)
 
-		// Verify access_token AMR is an array
+		// Verify access_token AMR is an ordered array with mfa appended
 		accessClaims := verifyAndDecodeToken(t, response.AccessToken, publicKeyBytes)
 		amrAccess := accessClaims["amr"]
 		_, isArray := amrAccess.([]interface{})
 		assert.True(t, isArray, "amr in implicit access_token must be a JSON array, got %T", amrAccess)
-		assert.ElementsMatch(t, []string{"pwd", "otp"}, amrAccess)
+		assert.Equal(t, []interface{}{"pwd", "otp", "mfa"}, amrAccess)
 
-		// Verify id_token AMR is an array
+		// Verify id_token AMR is an ordered array with mfa appended
 		idClaims := verifyAndDecodeToken(t, response.IDToken, publicKeyBytes)
 		amrID := idClaims["amr"]
 		_, isArray = amrID.([]interface{})
 		assert.True(t, isArray, "amr in implicit id_token must be a JSON array, got %T", amrID)
-		assert.ElementsMatch(t, []string{"pwd", "otp"}, amrID)
+		assert.Equal(t, []interface{}{"pwd", "otp", "mfa"}, amrID)
 	})
 
 	mockDB.AssertExpectations(t)
@@ -1072,6 +1107,34 @@ func TestAMR_OmittedWhenNoAuthMethodRecorded(t *testing.T) {
 		assert.False(t, present, "amr must be absent from the id_token, not an empty array")
 	})
 
+	t.Run("AuthCode flow - whitespace-only code omits amr from both tokens", func(t *testing.T) {
+		code := &record.Code{
+			ID:                12,
+			ClientID:          1,
+			UserID:            1,
+			Scope:             "openid",
+			Nonce:             "test-nonce-amr-ws",
+			AuthenticatedAt:   time.Now().UTC().Add(-5 * time.Minute),
+			SessionIdentifier: sessionIdentifier,
+			ACRLevel:          "urn:goiabada:level1",
+			AuthMethods:       "  \t\n ",
+			Client:            *client,
+			User:              *user,
+		}
+		expectAuthCodeCalls(code)
+
+		response, err := tokenIssuer.mintAuthorizationCodeTokens(ctx, settings, code, "")
+		require.NoError(t, err)
+
+		accessClaims := verifyAndDecodeToken(t, response.AccessToken, publicKeyBytes)
+		_, present := accessClaims["amr"]
+		assert.False(t, present, "amr must be absent from the access_token for whitespace-only code.AuthMethods")
+
+		idClaims := verifyAndDecodeToken(t, response.IDToken, publicKeyBytes)
+		_, present = idClaims["amr"]
+		assert.False(t, present, "amr must be absent from the id_token for whitespace-only code.AuthMethods")
+	})
+
 	// Keep this: without it the guard could be written as an unconditional delete, or as
 	// `if false`, and every absence case above would still be green.
 	t.Run("AuthCode flow - method recorded, amr still present", func(t *testing.T) {
@@ -1096,12 +1159,12 @@ func TestAMR_OmittedWhenNoAuthMethodRecorded(t *testing.T) {
 		accessClaims := verifyAndDecodeToken(t, response.AccessToken, publicKeyBytes)
 		amrAccess, present := accessClaims["amr"]
 		assert.True(t, present, "amr must still be present in the access_token when a method was recorded")
-		assert.ElementsMatch(t, []string{"pwd"}, amrAccess)
+		assert.Equal(t, []interface{}{"pwd"}, amrAccess)
 
 		idClaims := verifyAndDecodeToken(t, response.IDToken, publicKeyBytes)
 		amrID, present := idClaims["amr"]
 		assert.True(t, present, "amr must still be present in the id_token when a method was recorded")
-		assert.ElementsMatch(t, []string{"pwd"}, amrID)
+		assert.Equal(t, []interface{}{"pwd"}, amrID)
 	})
 
 	t.Run("Implicit flow - no method recorded, amr absent from both tokens", func(t *testing.T) {
@@ -1132,6 +1195,34 @@ func TestAMR_OmittedWhenNoAuthMethodRecorded(t *testing.T) {
 		assert.False(t, present, "amr must be absent from the implicit id_token, not an empty array")
 	})
 
+	t.Run("Implicit flow - literal mfa alone is discarded and amr omitted", func(t *testing.T) {
+		expectImplicitCalls()
+
+		input := &ImplicitGrantInput{
+			Client:            client,
+			User:              user,
+			Scope:             "openid",
+			ACRLevel:          "urn:goiabada:level1",
+			AuthMethods:       "mfa",
+			SessionIdentifier: sessionIdentifier,
+			Nonce:             "test-nonce-implicit-mfa-only",
+			AuthenticatedAt:   time.Now().UTC().Add(-5 * time.Minute),
+		}
+
+		armImplicitTransaction(mockDB, input.SessionIdentifier)
+
+		response, err := tokenIssuer.IssueImplicitTx(ctx, settings, input, true, true)
+		require.NoError(t, err)
+
+		accessClaims := verifyAndDecodeToken(t, response.AccessToken, publicKeyBytes)
+		_, present := accessClaims["amr"]
+		assert.False(t, present, "amr must be absent when projection discards the only token")
+
+		idClaims := verifyAndDecodeToken(t, response.IDToken, publicKeyBytes)
+		_, present = idClaims["amr"]
+		assert.False(t, present, "amr must be absent when projection discards the only token")
+	})
+
 	// Keep this, for the reason given on the auth code control case above.
 	t.Run("Implicit flow - methods recorded, amr still present", func(t *testing.T) {
 		expectImplicitCalls()
@@ -1155,12 +1246,12 @@ func TestAMR_OmittedWhenNoAuthMethodRecorded(t *testing.T) {
 		accessClaims := verifyAndDecodeToken(t, response.AccessToken, publicKeyBytes)
 		amrAccess, present := accessClaims["amr"]
 		assert.True(t, present, "amr must still be present in the implicit access_token when methods were recorded")
-		assert.ElementsMatch(t, []string{"pwd", "otp"}, amrAccess)
+		assert.Equal(t, []interface{}{"pwd", "otp", "mfa"}, amrAccess)
 
 		idClaims := verifyAndDecodeToken(t, response.IDToken, publicKeyBytes)
 		amrID, present := idClaims["amr"]
 		assert.True(t, present, "amr must still be present in the implicit id_token when methods were recorded")
-		assert.ElementsMatch(t, []string{"pwd", "otp"}, amrID)
+		assert.Equal(t, []interface{}{"pwd", "otp", "mfa"}, amrID)
 	})
 
 	mockDB.AssertExpectations(t)
@@ -1241,6 +1332,10 @@ func TestCreateTokenInputFromImplicit(t *testing.T) {
 	assert.Equal(t, implicitInput.AuthenticatedAt, input.AuthenticatedAt)
 	assert.Equal(t, implicitInput.SessionIdentifier, input.SessionIdentifier)
 	assert.Equal(t, implicitInput.Nonce, input.Nonce)
+
+	implicitInput.AuthMethods = "pwd otp"
+	projected := tokenIssuer.createTokenInputFromImplicit(implicitInput)
+	assert.Equal(t, []string{"pwd", "otp", "mfa"}, projected.AuthMethods)
 }
 
 // TestCreateTokenInputFromROPC verifies the factory function for ROPC flow
@@ -1268,7 +1363,7 @@ func TestCreateTokenInputFromROPC(t *testing.T) {
 	assert.Equal(t, ropcInput.User, input.User)
 	assert.Equal(t, ropcInput.Client, input.Client)
 	assert.Equal(t, ropcInput.Scope, input.Scope)
-	// ROPC-specific hardcoded values
+	// ROPC-specific values projected through the sign-in method registry
 	assert.Equal(t, record.ACRLevel1, input.ACRLevel)
 	assert.Equal(t, []string{"pwd"}, input.AuthMethods)
 	assert.Equal(t, now, input.AuthenticatedAt)
@@ -1278,6 +1373,24 @@ func TestCreateTokenInputFromROPC(t *testing.T) {
 	// so the only correct expectation is empty (#106).
 	assert.Empty(t, input.SessionIdentifier, "ROPC tokens must never carry a session identifier")
 	assert.Empty(t, input.Nonce) // ROPC doesn't use nonce
+
+	customReg, err := signinmethods.NewRegistry(
+		signinmethods.Method{
+			Protocol: signinmethods.Protocol{
+				ID:          signinmethods.IDPassword,
+				FactorKinds: signinmethods.FactorKnowledge,
+				AMRValues:   []string{"pwd", "kba"},
+			},
+			Flow: signinmethods.Flow{
+				AllowedLevels: signinmethods.Level1,
+				Step:          signinmethods.Step{State: "level1_password", Path: "/auth/pwd"},
+			},
+		},
+	)
+	require.NoError(t, err)
+	customIssuer := NewTokenIssuer(mockDB, "http://localhost:8081", "http://localhost:9091", testDataCipher, nil).WithRegistry(customReg)
+	customInput := customIssuer.createTokenInputFromROPC(ropcInput)
+	assert.Equal(t, []string{"pwd", "kba"}, customInput.AuthMethods, "ROPC must project pwd through the registry")
 }
 
 // TestGenerateAccessTokenCore_InvalidScope tests error handling for invalid scopes

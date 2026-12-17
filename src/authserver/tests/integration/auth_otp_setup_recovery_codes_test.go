@@ -132,11 +132,11 @@ func TestSetupRecoveryCodes_AreShownOnceBeforeTheSignInGoesOn(t *testing.T) {
 	continued := continuePastRecoveryCodes(t, httpClient, reloaded)
 	idClaims, _ := finishSignIn(t, httpClient, continued)
 	assert.Equal(t, "urn:goiabada:level2_mandatory", idClaims["acr"])
-	assert.Equal(t, []interface{}{"pwd", "otp"}, idClaims["amr"])
+	assert.Equal(t, []interface{}{"pwd", "otp", "mfa"}, idClaims["amr"])
 
 	// A code the page showed is a code that signs in.
 	signIn, resp, _ := recoveryCodeSignInTo(t, client, redirectURI, user, password, codes[7])
 	idClaims, _ = finishSignIn(t, signIn, resp)
-	assert.Equal(t, []interface{}{"pwd", "recovery_code"}, idClaims["amr"])
+	assert.Equal(t, []interface{}{"pwd", "recovery_code", "mfa"}, idClaims["amr"])
 	assert.Equal(t, 9, unusedRecoveryCodesForTest(t, user.ID))
 }

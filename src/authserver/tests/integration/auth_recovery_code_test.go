@@ -221,7 +221,7 @@ func TestRecoveryCode_SignsInAtLevel3(t *testing.T) {
 
 	for name, claims := range map[string]map[string]interface{}{"id_token": idClaims, "access_token": accessClaims} {
 		assert.Equal(t, "urn:goiabada:level2_mandatory", claims["acr"], "%s's acr", name)
-		assert.Equal(t, []interface{}{"pwd", "recovery_code"}, claims["amr"], "%s's amr", name)
+		assert.Equal(t, []interface{}{"pwd", "recovery_code", "mfa"}, claims["amr"], "%s's amr", name)
 	}
 
 	assert.Equal(t, 9, unusedRecoveryCodesForTest(t, user.ID))
@@ -251,7 +251,7 @@ func TestRecoveryCode_SatisfiesLevel2Optional(t *testing.T) {
 	idClaims, _ := finishSignIn(t, httpClient, resp)
 
 	assert.Equal(t, "urn:goiabada:level2_optional", idClaims["acr"])
-	assert.Equal(t, []interface{}{"pwd", "recovery_code"}, idClaims["amr"])
+	assert.Equal(t, []interface{}{"pwd", "recovery_code", "mfa"}, idClaims["amr"])
 }
 
 // TestRecoveryCode_ACodeWorksOnce: a code that signed in is refused at the next sign-in with the

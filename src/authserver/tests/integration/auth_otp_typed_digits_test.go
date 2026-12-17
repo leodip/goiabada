@@ -44,7 +44,7 @@ func TestAuthOTP_AFullWidthCodeSignsIn(t *testing.T) {
 
 	for name, claims := range map[string]map[string]interface{}{"id_token": idClaims, "access_token": accessClaims} {
 		assert.Equal(t, "urn:goiabada:level2_mandatory", claims["acr"], "%s's acr", name)
-		assert.Equal(t, []interface{}{"pwd", "otp"}, claims["amr"], "%s's amr", name)
+		assert.Equal(t, []interface{}{"pwd", "otp", "mfa"}, claims["amr"], "%s's amr", name)
 	}
 	stored, err := database.GetUserByID(context.Background(), nil, user.ID)
 	require.NoError(t, err)
@@ -109,7 +109,7 @@ func TestRecoveryCode_ACodeWithJapaneseHyphensSignsIn(t *testing.T) {
 		}
 		httpClient, resp, _ := recoveryCodeSignInTo(t, client, redirectURI, user, password, typed)
 		idClaims, _ := finishSignIn(t, httpClient, resp)
-		assert.Equal(t, []interface{}{"pwd", "recovery_code"}, idClaims["amr"], "%q", tc.hyphen)
+		assert.Equal(t, []interface{}{"pwd", "recovery_code", "mfa"}, idClaims["amr"], "%q", tc.hyphen)
 	}
 
 	wrong := []rune(codes[2])

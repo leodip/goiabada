@@ -80,6 +80,7 @@ type codeIssuerDatabase interface {
 
 type CodeIssuer struct {
 	database codeIssuerDatabase
+	registry *signinmethods.Registry
 	now      func() time.Time
 }
 
@@ -145,7 +146,25 @@ type CreateCodeInput struct {
 func NewCodeIssuer(database codeIssuerDatabase) *CodeIssuer {
 	return &CodeIssuer{
 		database: database,
+		registry: signinmethods.Default(),
 	}
+}
+
+// WithRegistry configures the sign-in method registry used to project authorization code AMR
+// values at issuance; nil uses signinmethods.Default().
+func (ci *CodeIssuer) WithRegistry(registry *signinmethods.Registry) *CodeIssuer {
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+	ci.registry = registry
+	return ci
+}
+
+func (ci *CodeIssuer) registryOrDefault() *signinmethods.Registry {
+	if ci == nil || ci.registry == nil {
+		return signinmethods.Default()
+	}
+	return ci.registry
 }
 
 // WithNow configures the clock sampled after lock waits during marked optional code issuance; nil
@@ -477,11 +496,14 @@ func (ci *CodeIssuer) insertAuthCode(ctx context.Context, tx *sql.Tx, input *Cre
 		// completed ceremony. PostgreSQL and MySQL refuse the length, and both also refuse a
 		// stray latin1 byte, which RFC 9110 10.1.5 permits in a User-Agent; Bound handles both
 		// (#281).
-		UserAgent:         useragent.BoundRaw(input.UserAgent),
-		ResponseMode:      responseMode,
-		IPAddress:         input.IPAddress,
-		ACRLevel:          input.ACRLevel,
-		AuthMethods:       input.AuthMethods,
+		UserAgent:    useragent.BoundRaw(input.UserAgent),
+		ResponseMode: responseMode,
+		IPAddress:    input.IPAddress,
+		ACRLevel:     input.ACRLevel,
+		// Project the final ordered AMR list (including any derived mfa summary) once at code
+		// issuance, after proof and skip checks, and store it on the code so redemption and every
+		// refresh reproduce it verbatim across upgrades and rollbacks (#1109 decisions 1 and 4).
+		AuthMethods:       ci.registryOrDefault().ProjectAMRString(input.AuthMethods),
 		SessionIdentifier: input.SessionIdentifier,
 		Used:              false,
 		// From the AuthContext, which captured it when this ceremony authenticated.

@@ -560,7 +560,7 @@ func TestAPIAccountOTP_LastRecoveryCodeReplacesLockedAuthenticator(t *testing.T)
 
 		claims := tokenClaims(t, recoveryAccess)
 		assert.Equal(t, "urn:goiabada:level2_optional", claims["acr"])
-		assert.Equal(t, []any{"pwd", "recovery_code"}, claims["amr"], "unmarked recovery proof")
+		assert.Equal(t, []any{"pwd", "recovery_code", "mfa"}, claims["amr"], "unmarked recovery proof")
 		assert.Equal(t, 0, getRecoveryCodesRemaining(t, recoveryAccess), "the last recovery code was consumed")
 
 		// Continued password confirmation is still enforced on the unmarked grant.
@@ -630,7 +630,7 @@ func TestAPIAccountOTP_LastRecoveryCodeReplacesLockedAuthenticator(t *testing.T)
 		freshTokens := finishConsoleStepUpFromOTP(t, freshBrowser, console, freshAccepted, freshState)
 		freshAccess, ok := freshTokens["access_token"].(string)
 		require.True(t, ok)
-		assert.Equal(t, []any{"pwd", "otp"}, tokenClaims(t, freshAccess)["amr"])
+		assert.Equal(t, []any{"pwd", "otp", "mfa"}, tokenClaims(t, freshAccess)["amr"])
 	})
 
 	t.Run("abandoning after consuming the last recovery code never restores it", func(t *testing.T) {

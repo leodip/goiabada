@@ -1179,11 +1179,32 @@ requirement, holding predicate, deployment/account needs, fallback linkage and s
 
 ### AMR (Authentication Methods Reference)
 Three methods tracked (`oidc/auth_method.go`, registered in `signinmethods/registry.go`): `pwd`
-(password), `otp` (time-based OTP) and
-`recovery_code` (a recovery code entered in place of an authenticator code, Goiabada's own value,
-#257). Stored as space-separated string in `AuthContext.AuthMethods` and `UserSession.AuthMethods`.
-Output in tokens as JSON array per OIDC spec: `"amr": ["pwd", "otp"]`, or `["pwd", "recovery_code"]`
-for a recovery-code sign-in. `AuthContext.ClaimsLevel2` delegates to
+(password, knowledge), `otp` (time-based OTP, possession) and
+`recovery_code` (a recovery code entered in place of an authenticator code, possession, Goiabada's
+own value, #257). Ceremonies (`AuthContext.AuthMethods`) and sessions (`UserSession.AuthMethods`)
+store the space-separated proved method IDs and any skip marker (`"pwd"`, `"pwd otp"`,
+`"pwd recovery_code"`, or `"pwd remembered_browser"`), never `mfa`.
+
+At new authorization issuance, `signinmethods.Registry.ProjectAMR` / `ProjectAMRString` expands
+whitespace-separated method IDs in order to their declared `Protocol.AMRValues`, preserves specific
+values' order and multiplicity, passes through unknown words and `remembered_browser` with zero
+credit, discards incoming literal `mfa` before deriving the summary, and appends `mfa` (RFC 8176)
+once at the end when the proved registered methods span at least two distinct factor kinds or
+include a `StandaloneMultiFactor` method (#1109 decision 4). Empty projections omit `amr`.
+
+- **Authorization code grants**: `CodeIssuer` projects once at `insertAuthCode` (after proof and
+  skip checks) and stores the final space-separated list in `codes.auth_methods` (e.g., `"pwd"`,
+  `"pwd otp mfa"`, `"pwd recovery_code mfa"`, `"pwd remembered_browser"`). `TokenIssuer` splits the
+  saved `code.AuthMethods` verbatim with no re-projection at code redemption and on every refresh
+  (`createTokenInputFromCode`), preserving pre-upgrade grants (`["pwd", "otp"]`) and new grants
+  (`["pwd", "otp", "mfa"]`) in both ID and access tokens across upgrades and rollbacks (#1109
+  decision 1; RFC 9068 §2.2.1; OIDC Core §12.2).
+- **Implicit and password grants**: `TokenIssuer.createTokenInputFromImplicit` projects the
+  ceremony's proved methods directly, and `createTokenInputFromROPC` projects `signinmethods.IDPassword`
+  (producing `["pwd"]` under the default registry). Machine tokens (`client_credentials`) emit no
+  `amr`.
+
+`AuthContext.ClaimsLevel2` delegates to
 `signinmethods.Default().ClaimsLevel2Method`, counting any registered level-2 method (including
 its fallbacks, such as `recovery_code`) tied to `Level2Generation` (`otp_config_generation`), so
 removing the level-2 credential lowers a recovery-code session and restarts a ceremony in flight
@@ -1191,8 +1212,8 @@ exactly as for a one-time code (#542, #1109).
 A separate private marker, `oidc.AMRRememberedBrowser` (`remembered_browser`, outside
 `oidc.AuthMethod`), marks an optional second-factor step skipped via a remembered browser as
 `pwd remembered_browser` (`["pwd", "remembered_browser"]`): it contributes zero factor kinds,
-`AuthContext.ClaimsLevel2` returns `false`, and it never satisfies `level2_mandatory` (see
-**Remembered browser** below).
+`AuthContext.ClaimsLevel2` returns `false`, and it never earns `mfa` or satisfies
+`level2_mandatory` (see **Remembered browser** below).
 
 ### UserSession Model
 ```

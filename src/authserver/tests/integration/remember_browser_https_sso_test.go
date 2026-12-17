@@ -396,7 +396,7 @@ func TestRememberBrowser_HTTPSSSOAndDestinationPolicy(t *testing.T) {
 		for _, raw := range []string{tokensStrict["id_token"].(string), tokensStrict["access_token"].(string)} {
 			parsed := fx.verifyToken(raw)
 			assert.Equal(t, record.ACRLevel2Optional.String(), parsed.StringClaim("acr"))
-			assert.Equal(t, []interface{}{"pwd", "otp"}, parsed.Claims["amr"])
+			assert.Equal(t, []interface{}{"pwd", "otp", "mfa"}, parsed.Claims["amr"])
 		}
 
 		sessAfterStepUp, err := database.GetUserSessionByID(context.Background(), nil, markedSession.ID)
@@ -422,7 +422,7 @@ func TestRememberBrowser_HTTPSSSOAndDestinationPolicy(t *testing.T) {
 		_ = resp.Body.Close()
 		tokensStrictSilent := fx.exchangeCode(browser, strictClient.ClientIdentifier, strictSecret, codeStrictSilent, strictRedirect.URI, verifierStrictSilent)
 		parsedStrictSilent := fx.verifyToken(tokensStrictSilent["id_token"].(string))
-		assert.Equal(t, []interface{}{"pwd", "otp"}, parsedStrictSilent.Claims["amr"])
+		assert.Equal(t, []interface{}{"pwd", "otp", "mfa"}, parsedStrictSilent.Claims["amr"])
 
 		// 6. Refresh BOTH original marked grants AFTER step-up: session-bound (clientB) and offline (clientA)
 		// must both preserve their original marked claims and password auth_time!
@@ -493,7 +493,7 @@ func TestRememberBrowser_HTTPSSSOAndDestinationPolicy(t *testing.T) {
 		require.True(t, ok)
 		require.NotEmpty(t, ownerToken)
 		parsedOwnerAT := fx.verifyToken(ownerToken)
-		assert.Equal(t, []interface{}{"pwd", "otp"}, parsedOwnerAT.Claims["amr"])
+		assert.Equal(t, []interface{}{"pwd", "otp", "mfa"}, parsedOwnerAT.Claims["amr"])
 
 		listResp, _ := fx.apiRequest(remoteBrowser, http.MethodGet, "/api/v1/account/remembered-browsers", ownerToken, nil)
 		require.Equal(t, http.StatusOK, listResp.StatusCode)
@@ -922,7 +922,7 @@ func TestRememberBrowser_HTTPSSSOAndDestinationPolicy(t *testing.T) {
 			tokens := fx.exchangeCode(browser, strictClient.ClientIdentifier, strictSecret, codeVal, strictRedirect.URI, verifier)
 			parsedID := fx.verifyToken(tokens["id_token"].(string))
 			assert.Equal(t, record.ACRLevel2Optional.String(), parsedID.StringClaim("acr"))
-			assert.Equal(t, []interface{}{"pwd", "recovery_code"}, parsedID.Claims["amr"])
+			assert.Equal(t, []interface{}{"pwd", "recovery_code", "mfa"}, parsedID.Claims["amr"])
 
 			sessAfter, err := database.GetUserSessionByID(context.Background(), nil, markedSession.ID)
 			require.NoError(t, err)
@@ -987,7 +987,7 @@ func TestRememberBrowser_HTTPSSSOAndDestinationPolicy(t *testing.T) {
 			tokensS := fx.exchangeCode(browser, strictClient.ClientIdentifier, strictSecret, codeS, strictRedirect.URI, verifierS)
 			parsedS := fx.verifyToken(tokensS["id_token"].(string))
 			assert.Equal(t, record.ACRLevel2Mandatory.String(), parsedS.StringClaim("acr"))
-			assert.Equal(t, []interface{}{"pwd", "otp"}, parsedS.Claims["amr"])
+			assert.Equal(t, []interface{}{"pwd", "otp", "mfa"}, parsedS.Claims["amr"])
 		})
 	})
 }

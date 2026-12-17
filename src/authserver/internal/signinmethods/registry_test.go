@@ -769,3 +769,141 @@ func TestLevel2RemovalLoweringTarget(t *testing.T) {
 		require.Error(t, err)
 	})
 }
+
+func TestRegistry_ProjectAMR(t *testing.T) {
+	t.Run("default registry projection matrix", func(t *testing.T) {
+		reg := Default()
+
+		tests := []struct {
+			name        string
+			authMethods string
+			wantSlice   []string
+			wantString  string
+		}{
+			{name: "empty string", authMethods: "", wantSlice: nil, wantString: ""},
+			{name: "whitespace only", authMethods: " \t\n ", wantSlice: nil, wantString: ""},
+			{name: "supplied mfa alone is discarded leaving empty", authMethods: "mfa", wantSlice: nil, wantString: ""},
+			{name: "password alone", authMethods: "pwd", wantSlice: []string{"pwd"}, wantString: "pwd"},
+			{name: "repeated password kind keeps multiplicity without mfa", authMethods: "pwd pwd", wantSlice: []string{"pwd", "pwd"}, wantString: "pwd pwd"},
+			{name: "otp alone", authMethods: "otp", wantSlice: []string{"otp"}, wantString: "otp"},
+			{name: "recovery code alone", authMethods: "recovery_code", wantSlice: []string{"recovery_code"}, wantString: "recovery_code"},
+			{name: "otp plus recovery code share possession kind without mfa", authMethods: "otp recovery_code", wantSlice: []string{"otp", "recovery_code"}, wantString: "otp recovery_code"},
+			{name: "password plus otp appends mfa", authMethods: "pwd otp", wantSlice: []string{"pwd", "otp", "mfa"}, wantString: "pwd otp mfa"},
+			{name: "password plus recovery code appends mfa", authMethods: "pwd recovery_code", wantSlice: []string{"pwd", "recovery_code", "mfa"}, wantString: "pwd recovery_code mfa"},
+			{name: "password plus otp and recovery code appends mfa once", authMethods: "pwd otp recovery_code", wantSlice: []string{"pwd", "otp", "recovery_code", "mfa"}, wantString: "pwd otp recovery_code mfa"},
+			{name: "reversed order preserves input order with mfa last", authMethods: "otp pwd", wantSlice: []string{"otp", "pwd", "mfa"}, wantString: "otp pwd mfa"},
+			{name: "repeated specifics preserved with single mfa", authMethods: "pwd otp otp", wantSlice: []string{"pwd", "otp", "otp", "mfa"}, wantString: "pwd otp otp mfa"},
+			{name: "mixed whitespace normalized on string output", authMethods: "\t pwd \n  otp ", wantSlice: []string{"pwd", "otp", "mfa"}, wantString: "pwd otp mfa"},
+			{name: "remembered browser skip earns zero credit", authMethods: "pwd remembered_browser", wantSlice: []string{"pwd", "remembered_browser"}, wantString: "pwd remembered_browser"},
+			{name: "remembered browser alone passes through", authMethods: "remembered_browser", wantSlice: []string{"remembered_browser"}, wantString: "remembered_browser"},
+			{name: "remembered browser with real second factor preserves order and adds mfa", authMethods: "pwd remembered_browser otp", wantSlice: []string{"pwd", "remembered_browser", "otp", "mfa"}, wantString: "pwd remembered_browser otp mfa"},
+			{name: "unknown word alone passes through", authMethods: "custom_method", wantSlice: []string{"custom_method"}, wantString: "custom_method"},
+			{name: "password plus unknown word earns zero extra credit", authMethods: "pwd custom_method", wantSlice: []string{"pwd", "custom_method"}, wantString: "pwd custom_method"},
+			{name: "two unknown words earn zero credit", authMethods: "custom_a custom_b", wantSlice: []string{"custom_a", "custom_b"}, wantString: "custom_a custom_b"},
+			{name: "password plus unknown plus otp passes through unknown and appends mfa", authMethods: "pwd custom_method otp", wantSlice: []string{"pwd", "custom_method", "otp", "mfa"}, wantString: "pwd custom_method otp mfa"},
+			{name: "supplied mfa with password alone is discarded", authMethods: "pwd mfa", wantSlice: []string{"pwd"}, wantString: "pwd"},
+			{name: "supplied mfa with remembered skip is discarded", authMethods: "pwd remembered_browser mfa", wantSlice: []string{"pwd", "remembered_browser"}, wantString: "pwd remembered_browser"},
+			{name: "supplied mfa around multi-factor methods is discarded and derived once at end", authMethods: "mfa pwd mfa otp mfa", wantSlice: []string{"pwd", "otp", "mfa"}, wantString: "pwd otp mfa"},
+		}
+
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				gotSlice := reg.ProjectAMR(tc.authMethods)
+				gotString := reg.ProjectAMRString(tc.authMethods)
+				assert.Equal(t, tc.wantSlice, gotSlice)
+				assert.Equal(t, tc.wantString, gotString)
+				assert.LessOrEqual(t, len(gotString), 64, "projected auth_methods fits the 64-char DB bound without truncation")
+			})
+		}
+	})
+
+	t.Run("synthetic descriptors: ordered expansion, standalone multi-factor and multiple kinds on one method", func(t *testing.T) {
+		reg, err := NewRegistry(
+			Method{
+				Protocol: Protocol{
+					ID:          IDPassword,
+					FactorKinds: FactorKnowledge,
+					AMRValues:   []string{"pwd"},
+				},
+				Flow: Flow{AllowedLevels: Level1, Step: Step{State: "s_pwd", Path: "/auth/pwd"}},
+			},
+			Method{
+				Protocol: Protocol{
+					ID:          "hardware_token",
+					FactorKinds: FactorPossession,
+					AMRValues:   []string{"hwk", "otp"},
+				},
+				Flow: Flow{AllowedLevels: Level2, Step: Step{State: "s_hw", Path: "/auth/hw"}},
+			},
+			Method{
+				Protocol: Protocol{
+					ID:                    "passkey_uv",
+					FactorKinds:           FactorPossession,
+					StandaloneMultiFactor: true,
+					AMRValues:             []string{"hwk", "user"},
+				},
+				Flow: Flow{AllowedLevels: Level1 | Level2, Step: Step{State: "s_pk", Path: "/auth/pk"}},
+			},
+			Method{
+				Protocol: Protocol{
+					ID:                    "smartcard_pin",
+					FactorKinds:           FactorPossession | FactorKnowledge,
+					StandaloneMultiFactor: false,
+					AMRValues:             []string{"sc", "pin"},
+				},
+				Flow: Flow{AllowedLevels: Level1, Step: Step{State: "s_sc", Path: "/auth/sc"}},
+			},
+		)
+		require.NoError(t, err)
+
+		tests := []struct {
+			name        string
+			authMethods string
+			want        []string
+		}{
+			{
+				name:        "single-kind method expands to ordered AMR values without mfa",
+				authMethods: "hardware_token",
+				want:        []string{"hwk", "otp"},
+			},
+			{
+				name:        "two distinct kinds expand in order and append mfa",
+				authMethods: "pwd hardware_token",
+				want:        []string{"pwd", "hwk", "otp", "mfa"},
+			},
+			{
+				name:        "standalone multi-factor method appends mfa with one declared kind",
+				authMethods: "passkey_uv",
+				want:        []string{"hwk", "user", "mfa"},
+			},
+			{
+				name:        "standalone multi-factor plus password appends mfa once",
+				authMethods: "pwd passkey_uv",
+				want:        []string{"pwd", "hwk", "user", "mfa"},
+			},
+			{
+				name:        "single method carrying two factor kinds appends mfa without StandaloneMultiFactor",
+				authMethods: "smartcard_pin",
+				want:        []string{"sc", "pin", "mfa"},
+			},
+			{
+				name:        "repeated multi-value method preserves order and multiplicity",
+				authMethods: "hardware_token hardware_token",
+				want:        []string{"hwk", "otp", "hwk", "otp"},
+			},
+		}
+
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				assert.Equal(t, tc.want, reg.ProjectAMR(tc.authMethods))
+			})
+		}
+	})
+
+	t.Run("nil registry passes through non-mfa words without credit", func(t *testing.T) {
+		var reg *Registry
+		assert.Equal(t, []string{"pwd", "otp"}, reg.ProjectAMR("pwd mfa otp"))
+		assert.Nil(t, reg.ProjectAMR("mfa"))
+		assert.Empty(t, reg.ProjectAMRString(""))
+	})
+}

@@ -2,7 +2,6 @@ package integration
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"net/url"
 	"testing"
@@ -265,7 +264,7 @@ func TestAuthorize_ExistingACRLevel1Session_ACRLevel2OptionalRequest_OTPEnabled(
 	assert.Equal(t, "query", code.ResponseMode)
 	assertStampedSince(t, code.AuthenticatedAt, started)
 	assert.Equal(t, record.ACRLevel2Optional, code.ACRLevel)
-	assert.Equal(t, fmt.Sprintf("%s %s", oidc.AuthMethodPassword.String(), oidc.AuthMethodOTP.String()), code.AuthMethods)
+	assert.Equal(t, "pwd otp mfa", code.AuthMethods)
 	assert.False(t, code.Used)
 
 	assert.Equal(t, userSession1.ID, userSession2.ID)
@@ -360,7 +359,7 @@ func TestAuthorize_ExistingACRLevel1Session_ACRLevel2MandatoryRequest_OTPDisable
 	assert.Equal(t, "query", code.ResponseMode)
 	assertStampedSince(t, code.AuthenticatedAt, started)
 	assert.Equal(t, record.ACRLevel2Mandatory, code.ACRLevel)
-	assert.Equal(t, fmt.Sprintf("%s %s", oidc.AuthMethodPassword.String(), oidc.AuthMethodOTP.String()), code.AuthMethods)
+	assert.Equal(t, "pwd otp mfa", code.AuthMethods)
 	assert.False(t, code.Used)
 
 	assert.Equal(t, userSession1.ID, userSession2.ID)
@@ -458,7 +457,7 @@ func TestAuthorize_ExistingACRLevel1Session_ACRLevel2MandatoryRequest_OTPEnabled
 	assert.Equal(t, "query", code.ResponseMode)
 	assertStampedSince(t, code.AuthenticatedAt, started)
 	assert.Equal(t, record.ACRLevel2Mandatory, code.ACRLevel)
-	assert.Equal(t, fmt.Sprintf("%s %s", oidc.AuthMethodPassword.String(), oidc.AuthMethodOTP.String()), code.AuthMethods)
+	assert.Equal(t, "pwd otp mfa", code.AuthMethods)
 	assert.False(t, code.Used)
 
 	assert.Equal(t, userSession1.ID, userSession2.ID)
@@ -724,7 +723,7 @@ func TestAuthorize_ExistingACRLevel2OptionalSession_ACRLevel2OptionalRequest_OTP
 	assert.Equal(t, "query", code.ResponseMode)
 	assertStampedSince(t, code.AuthenticatedAt, started)
 	assert.Equal(t, record.ACRLevel2Optional, code.ACRLevel)
-	assert.Equal(t, fmt.Sprintf("%s %s", oidc.AuthMethodPassword.String(), oidc.AuthMethodOTP.String()), code.AuthMethods)
+	assert.Equal(t, "pwd otp mfa", code.AuthMethods)
 	assert.False(t, code.Used)
 
 	assert.Equal(t, userSession1.ID, userSession2.ID)
@@ -831,7 +830,7 @@ func TestAuthorize_ExistingACRLevel2OptionalSession_ACRLevel2MandatoryRequest_OT
 	assert.Equal(t, "query", code.ResponseMode)
 	assertStampedSince(t, code.AuthenticatedAt, started)
 	assert.Equal(t, record.ACRLevel2Mandatory, code.ACRLevel)
-	assert.Equal(t, fmt.Sprintf("%s %s", oidc.AuthMethodPassword.String(), oidc.AuthMethodOTP.String()), code.AuthMethods)
+	assert.Equal(t, "pwd otp mfa", code.AuthMethods)
 	assert.False(t, code.Used)
 
 	assert.Equal(t, userSession1.ID, userSession2.ID)
@@ -937,7 +936,7 @@ func TestAuthorize_ExistingACRLevel2OptionalSession_ACRLevel2MandatoryRequest_OT
 	assert.Equal(t, "query", code.ResponseMode)
 	assertStampedSince(t, code.AuthenticatedAt, started)
 	assert.Equal(t, record.ACRLevel2Mandatory, code.ACRLevel)
-	assert.Equal(t, fmt.Sprintf("%s %s", oidc.AuthMethodPassword.String(), oidc.AuthMethodOTP.String()), code.AuthMethods)
+	assert.Equal(t, "pwd otp mfa", code.AuthMethods)
 	assert.False(t, code.Used)
 
 	assert.Equal(t, userSession1.ID, userSession2.ID)
@@ -1023,7 +1022,7 @@ func TestAuthorize_ExistingACRLevel2MandatorySession_ACRLevel1Request(t *testing
 	assert.Equal(t, "query", code.ResponseMode)
 	assertStampedSince(t, code.AuthenticatedAt, started)
 	assert.Equal(t, record.ACRLevel2Mandatory, code.ACRLevel)
-	assert.Equal(t, fmt.Sprintf("%s %s", oidc.AuthMethodPassword.String(), oidc.AuthMethodOTP.String()), code.AuthMethods)
+	assert.Equal(t, "pwd otp mfa", code.AuthMethods)
 	assert.False(t, code.Used)
 
 	assert.Equal(t, userSession1.ID, userSession2.ID)
@@ -1218,7 +1217,7 @@ func TestAuthorize_ExistingACRLevel2MandatorySession_ACRLevel2OptionalRequest_OT
 	assert.Equal(t, "query", code.ResponseMode)
 	assertStampedSince(t, code.AuthenticatedAt, started)
 	assert.Equal(t, record.ACRLevel2Mandatory, code.ACRLevel)
-	assert.Equal(t, fmt.Sprintf("%s %s", oidc.AuthMethodPassword.String(), oidc.AuthMethodOTP.String()), code.AuthMethods)
+	assert.Equal(t, "pwd otp mfa", code.AuthMethods)
 	assert.False(t, code.Used)
 
 	assert.Equal(t, userSession1.ID, userSession2.ID)
@@ -1338,7 +1337,7 @@ func TestAuthorize_ExistingACRLevel2MandatorySession_ACRLevel2MandatoryRequest_O
 	assert.Equal(t, "query", code.ResponseMode)
 	assertStampedSince(t, code.AuthenticatedAt, started)
 	assert.Equal(t, record.ACRLevel2Mandatory, code.ACRLevel)
-	assert.Equal(t, fmt.Sprintf("%s %s", oidc.AuthMethodPassword.String(), oidc.AuthMethodOTP.String()), code.AuthMethods)
+	assert.Equal(t, "pwd otp mfa", code.AuthMethods)
 	assert.False(t, code.Used)
 
 	assert.Equal(t, userSession1.ID, userSession2.ID)
@@ -1427,7 +1426,7 @@ func TestAuthorize_ExistingACRLevel2MandatorySession_ACRLevel2MandatoryRequest_O
 	assert.Equal(t, "query", code.ResponseMode)
 	assertStampedSince(t, code.AuthenticatedAt, started)
 	assert.Equal(t, record.ACRLevel2Mandatory, code.ACRLevel)
-	assert.Equal(t, fmt.Sprintf("%s %s", oidc.AuthMethodPassword.String(), oidc.AuthMethodOTP.String()), code.AuthMethods)
+	assert.Equal(t, "pwd otp mfa", code.AuthMethods)
 	assert.False(t, code.Used)
 
 	assert.Equal(t, userSession1.ID, userSession2.ID)

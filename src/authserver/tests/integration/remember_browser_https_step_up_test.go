@@ -157,7 +157,7 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 
 		parsedFresh := fx.verifyToken(freshAccess)
 		assert.Equal(t, record.ACRLevel2Optional.String(), parsedFresh.StringClaim("acr"))
-		assert.Equal(t, []interface{}{"pwd", "otp"}, parsedFresh.Claims["amr"])
+		assert.Equal(t, []interface{}{"pwd", "otp", "mfa"}, parsedFresh.Claims["amr"])
 
 		// Completing step-up alone never auto-applies the previously refused write.
 		storedBeforeRetry := settingsRow(t)
@@ -332,7 +332,7 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 		require.NotEmpty(t, freshAccess)
 		parsedFresh := fx.verifyToken(freshAccess)
 		assert.Equal(t, record.ACRLevel2Optional.String(), parsedFresh.StringClaim("acr"))
-		assert.Equal(t, []interface{}{"pwd", "otp"}, parsedFresh.Claims["amr"])
+		assert.Equal(t, []interface{}{"pwd", "otp", "mfa"}, parsedFresh.Claims["amr"])
 
 		storedBeforeRetry, err := database.GetUserByID(ctx, nil, user.ID)
 		require.NoError(t, err)
@@ -532,7 +532,7 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 		for _, raw := range []string{recoveryIDToken, recoveryAccess} {
 			parsed := fx.verifyToken(raw)
 			assert.Equal(t, record.ACRLevel2Optional.String(), parsed.StringClaim("acr"))
-			assert.Equal(t, []interface{}{"pwd", "recovery_code"}, parsed.Claims["amr"])
+			assert.Equal(t, []interface{}{"pwd", "recovery_code", "mfa"}, parsed.Claims["amr"])
 		}
 
 		// The last recovery code is now spent (remaining == 0), while OTP stays enabled until the
@@ -692,6 +692,6 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 			browser, consoleClient, consoleSecret, consoleRedirect, replacePost, returnVerifier, returnState)
 		parsedReplacement := fx.verifyToken(replacementTokens["access_token"].(string))
 		assert.Equal(t, record.ACRLevel2Optional.String(), parsedReplacement.StringClaim("acr"))
-		assert.Equal(t, []interface{}{"pwd", "otp"}, parsedReplacement.Claims["amr"])
+		assert.Equal(t, []interface{}{"pwd", "otp", "mfa"}, parsedReplacement.Claims["amr"])
 	})
 }

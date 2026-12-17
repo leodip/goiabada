@@ -276,9 +276,9 @@ func TestRememberBrowser_HTTPSOptInFlowAndPredecessorRotation(t *testing.T) {
 			idToken := fx.verifyToken(tokens["id_token"].(string))
 			accessToken := fx.verifyToken(tokens["access_token"].(string))
 			assert.Equal(t, record.ACRLevel2Optional.String(), idToken.StringClaim("acr"))
-			assert.Equal(t, []interface{}{"pwd", "otp"}, idToken.Claims["amr"])
+			assert.Equal(t, []interface{}{"pwd", "otp", "mfa"}, idToken.Claims["amr"])
 			assert.Equal(t, record.ACRLevel2Optional.String(), accessToken.StringClaim("acr"))
-			assert.Equal(t, []interface{}{"pwd", "otp"}, accessToken.Claims["amr"])
+			assert.Equal(t, []interface{}{"pwd", "otp", "mfa"}, accessToken.Claims["amr"])
 
 			// Verify remembered_browser_created audit record.
 			createdRows, _, err := database.GetAuditLogsPaginated(context.Background(), nil, 1, 20, record.AuditLogFilter{

@@ -13,6 +13,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/authserver/internal/userclaims"
 	"github.com/leodip/goiabada/authserver/internal/uuid"
 	"github.com/leodip/goiabada/core/builtin"
@@ -32,7 +33,7 @@ type tokenGenerationInput struct {
 
 	// Authentication context
 	ACRLevel        record.ACRLevel // e.g., record.ACRLevel1, record.ACRLevel2Optional
-	AuthMethods     []string        // e.g., ["pwd"], ["pwd", "otp"]
+	AuthMethods     []string        // e.g., ["pwd"], ["pwd", "otp", "mfa"]
 	AuthenticatedAt time.Time
 
 	// Optional claims
@@ -369,7 +370,9 @@ func (t *TokenIssuer) generateIDTokenCore(ctx context.Context, tx *sql.Tx, setti
 }
 
 // createTokenInputFromCode creates a tokenGenerationInput from an authorization code.
-// Used by the authorization code flow.
+// Used by the authorization code flow and its refreshes. Splits the saved code.AuthMethods
+// verbatim with no projection so pre-upgrade and upgraded grants preserve the AMR list fixed at
+// code issuance (#1109 decisions 1 and 4).
 func (t *TokenIssuer) createTokenInputFromCode(code *record.Code) *tokenGenerationInput {
 	return &tokenGenerationInput{
 		User:              &code.User,
@@ -384,14 +387,15 @@ func (t *TokenIssuer) createTokenInputFromCode(code *record.Code) *tokenGenerati
 }
 
 // createTokenInputFromImplicit creates a tokenGenerationInput from an ImplicitGrantInput.
-// Used by the implicit flow (deprecated in OAuth 2.1).
+// Used by the implicit flow (deprecated in OAuth 2.1). Projects the ceremony's proved methods
+// directly through the sign-in method registry (#1109 decision 4).
 func (t *TokenIssuer) createTokenInputFromImplicit(input *ImplicitGrantInput) *tokenGenerationInput {
 	return &tokenGenerationInput{
 		User:              input.User,
 		Client:            input.Client,
 		Scope:             input.Scope,
 		ACRLevel:          input.ACRLevel,
-		AuthMethods:       authMethodsToArray(input.AuthMethods),
+		AuthMethods:       t.registryOrDefault().ProjectAMR(input.AuthMethods),
 		AuthenticatedAt:   input.AuthenticatedAt,
 		SessionIdentifier: input.SessionIdentifier,
 		Nonce:             input.Nonce,
@@ -405,7 +409,8 @@ func (t *TokenIssuer) createTokenInputFromImplicit(input *ImplicitGrantInput) *t
 
 // createTokenInputFromROPC creates a tokenGenerationInput from an ROPCGrantInput.
 // Used by the ROPC flow (deprecated in OAuth 2.1).
-// ROPC always uses password-only authentication (ACR: urn:goiabada:level1, AMR: ["pwd"]).
+// ROPC always uses password-only authentication projected through the sign-in method registry
+// (ACR: urn:goiabada:level1, AMR: ["pwd"] under the default registry, #1109 decision 4).
 //
 // Level 1 because that is what password-only means in discovery's acr_values_supported and on the
 // docs site's ACR page. Until #433 this wrote urn:goiabada:pwd, a value outside both that nothing
@@ -417,7 +422,7 @@ func (t *TokenIssuer) createTokenInputFromROPC(input *ROPCGrantInput) *tokenGene
 		Client:            input.Client,
 		Scope:             input.Scope,
 		ACRLevel:          record.ACRLevel1,
-		AuthMethods:       []string{oidc.AuthMethodPassword.String()},
+		AuthMethods:       t.registryOrDefault().ProjectAMR(signinmethods.IDPassword),
 		AuthenticatedAt:   input.AuthenticatedAt,
 		SessionIdentifier: "", // ROPC is sessionless: see ROPCGrantInput
 		Nonce:             "", // ROPC doesn't use nonce

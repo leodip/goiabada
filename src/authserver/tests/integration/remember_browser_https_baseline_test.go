@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/fake"
-	"github.com/leodip/goiabada/authserver/internal/oidc"
 	"github.com/leodip/goiabada/authserver/internal/otp/otptest"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/sessionbackend"
@@ -111,7 +110,7 @@ func TestRememberBrowser_BaselineSignInAndPolicySnapshots(t *testing.T) {
 
 		storedCode := loadCodeFromDatabase(t, codeVal)
 		assert.Equal(t, record.ACRLevel2Optional, storedCode.ACRLevel)
-		assert.Equal(t, oidc.AuthMethodPassword.String()+" "+oidc.AuthMethodOTP.String(), storedCode.AuthMethods)
+		assert.Equal(t, "pwd otp mfa", storedCode.AuthMethods)
 		assertStampedSince(t, storedCode.AuthenticatedAt, started)
 
 		tokens := postToTokenEndpoint(t, browser, appConfig.AuthServer.BaseURL+"/auth/token", map[string][]string{
@@ -135,11 +134,11 @@ func TestRememberBrowser_BaselineSignInAndPolicySnapshots(t *testing.T) {
 
 		assert.Equal(t, scope, accessToken.StringClaim("scope"))
 		assert.Equal(t, record.ACRLevel2Optional.String(), idToken.StringClaim("acr"))
-		assert.Equal(t, []interface{}{"pwd", "otp"}, idToken.Claims["amr"])
+		assert.Equal(t, []interface{}{"pwd", "otp", "mfa"}, idToken.Claims["amr"])
 		assert.Equal(t, nonce, idToken.StringClaim("nonce"))
 		assert.Equal(t, user.Subject, idToken.StringClaim("sub"))
 		assert.Equal(t, record.ACRLevel2Optional.String(), accessToken.StringClaim("acr"))
-		assert.Equal(t, []interface{}{"pwd", "otp"}, accessToken.Claims["amr"])
+		assert.Equal(t, []interface{}{"pwd", "otp", "mfa"}, accessToken.Claims["amr"])
 
 		assert.Empty(t, cookiesByName(browser.Jar, appConfig.AuthServer.BaseURL, "__Host-authserver_remembered"))
 		entries, err := database.GetRememberedBrowsersByUserID(context.Background(), nil, user.ID)
@@ -266,7 +265,7 @@ func TestRememberBrowser_BaselineSignInAndPolicySnapshots(t *testing.T) {
 		assert.Equal(t, allowedClient.ClientIdentifier, storedCode.Client.ClientIdentifier)
 		assert.Equal(t, user.ID, storedCode.User.ID)
 		assert.Equal(t, record.ACRLevel2Optional, storedCode.ACRLevel)
-		assert.Equal(t, oidc.AuthMethodPassword.String()+" "+oidc.AuthMethodOTP.String(), storedCode.AuthMethods)
+		assert.Equal(t, "pwd otp mfa", storedCode.AuthMethods)
 		assertStampedSince(t, storedCode.AuthenticatedAt, started)
 
 		tokens := fx.exchangeCode(browser, allowedClient.ClientIdentifier, allowedSecret, codeVal,
@@ -280,7 +279,7 @@ func TestRememberBrowser_BaselineSignInAndPolicySnapshots(t *testing.T) {
 		accessToken := fx.verifyToken(accessTokenRaw)
 
 		assert.Equal(t, record.ACRLevel2Optional.String(), idToken.StringClaim("acr"))
-		assert.Equal(t, []interface{}{"pwd", "otp"}, idToken.Claims["amr"])
+		assert.Equal(t, []interface{}{"pwd", "otp", "mfa"}, idToken.Claims["amr"])
 		assert.Equal(t, user.Subject, idToken.StringClaim("sub"))
 		assert.Equal(t, nonce, idToken.StringClaim("nonce"))
 		authTimeClaim, ok := idToken.Claims["auth_time"].(float64)
@@ -288,7 +287,7 @@ func TestRememberBrowser_BaselineSignInAndPolicySnapshots(t *testing.T) {
 		assert.Equal(t, storedCode.AuthenticatedAt.UTC().Unix(), int64(authTimeClaim))
 
 		assert.Equal(t, record.ACRLevel2Optional.String(), accessToken.StringClaim("acr"))
-		assert.Equal(t, []interface{}{"pwd", "otp"}, accessToken.Claims["amr"])
+		assert.Equal(t, []interface{}{"pwd", "otp", "mfa"}, accessToken.Claims["amr"])
 		assert.Equal(t, user.Subject, accessToken.StringClaim("sub"))
 		assert.Equal(t, scope, accessToken.StringClaim("scope"))
 

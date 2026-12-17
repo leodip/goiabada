@@ -42,7 +42,7 @@ func TestIssueAuthCodeTx_ChecksTheOTPClaimUnderTheUserRowFirst(t *testing.T) {
 	code, err := NewCodeIssuer(mockDB).IssueAuthCodeTx(context.Background(), input)
 
 	require.NoError(t, err)
-	assert.Equal(t, "pwd otp", code.AuthMethods)
+	assert.Equal(t, "pwd otp mfa", code.AuthMethods)
 	assert.Equal(t, []string{"begin", "user row", "user", "session row", "client", "client lock", "insert", "commit"}, order)
 }
 

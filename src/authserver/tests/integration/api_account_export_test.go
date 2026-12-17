@@ -811,7 +811,7 @@ func TestAPIAccountExport_RememberedBrowserGrantChallengedEvenWhenFreshAndAfterR
 
 	steppedUpClaims := tokenClaims(t, steppedUp.accessToken(t))
 	assert.Equal(t, "urn:goiabada:level2_optional", steppedUpClaims["acr"])
-	assert.Equal(t, []any{"pwd", "otp"}, steppedUpClaims["amr"])
+	assert.Equal(t, []any{"pwd", "otp", "mfa"}, steppedUpClaims["amr"])
 
 	sessionAfter := theSession(t, user.ID)
 	assert.Equal(t, sessionBefore.ID, sessionAfter.ID, "the existing browser session stays live")
