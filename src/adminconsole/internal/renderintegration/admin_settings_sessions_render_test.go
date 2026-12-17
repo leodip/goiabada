@@ -23,9 +23,8 @@ var keepSignedInValueRe = regexp.MustCompile(` value="([^"]*)"`)
 
 // The Sessions page offers "Keep users signed in after the browser closes" first as three radio
 // buttons (Always, Let each user choose and Never) with separate restart/cookie/admin explanations,
-// followed by adjacent Regular sessions and Sessions for users who choose to stay signed in on this browser fieldsets with exact
-// duration controls, a shared timer explanation, conditional scriptless hints, and the session cap
-// last (#743, #1204 decisions 4, 6-8).
+// followed by two session time limit cards with exact duration controls, a shared timer explanation,
+// conditional scriptless hints, and the session cap last (#743, #1204 decisions 4, 6-8).
 func TestRender_AdminSettingsSessionsOffersTheThreeKeepSignedInModes(t *testing.T) {
 	for _, stored := range []string{"always", "ask", "never"} {
 		t.Run(stored, func(t *testing.T) {
@@ -214,10 +213,9 @@ func TestRender_AdminSettingsSessionsRefusedFieldsAndNoField(t *testing.T) {
 	})
 }
 
-// Slice 6: Sessions places the restart choice first, compares adjacent Regular sessions and
-// Sessions for users who choose to stay signed in on this browser fieldsets with exact duration controls, explains restart and
-// clocks separately, places the session cap last, and loads admin-settings-sessions.js (#1204
-// decisions 4, 6-8).
+// Sessions places the restart choice first, groups exact duration controls by sign-in choice,
+// explains restart and clocks separately, places the session cap last, and loads
+// admin-settings-sessions.js (#1204 decisions 4, 6-8).
 func TestRender_AdminSettingsSessionsGroupsLimitsBySignInChoice(t *testing.T) {
 	out := renderMenuPageIn(t, "/admin_settings_sessions.html", map[string]interface{}{
 		"settings": adminsettingshandlers.SettingsSessionGet{

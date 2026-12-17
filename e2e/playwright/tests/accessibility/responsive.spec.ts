@@ -293,6 +293,36 @@ for (const viewport of viewports) {
   });
 }
 
+test("session time limits align across cards and follow each description when stacked", async ({ page }) => {
+  await page.goto(`${env.adminUrl}/admin/settings/sessions`);
+  await page.locator("#keepSignedInAsk").check();
+  const box = async (id: string) => (await page.locator(`#${id}`).boundingBox())!;
+
+  // The longer heading wraps on a tablet, and the descriptions wrap differently even on desktop.
+  for (const width of [768, 1652]) {
+    await page.setViewportSize({ width, height: 1024 });
+    for (const field of ["IdleTimeout", "MaxLifetime"]) {
+      for (const part of ["Legend", "Amount", "Unit"]) {
+        const regular = await box(`userSession${field}${part}`);
+        const keep = await box(`keepSignedIn${field}${part}`);
+        expect(Math.abs(regular.y - keep.y), `${width}px ${field}${part}`).toBeLessThanOrEqual(1);
+      }
+    }
+  }
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const regular = await box("regularSessionsGroup");
+  expect((await box("keepSignedInSessionsGroup")).y).toBeGreaterThanOrEqual(regular.y + regular.height);
+  const gap = async (description: string, field: string) => {
+    const hint = await box(description);
+    return (await box(field)).y - (hint.y + hint.height);
+  };
+  const regularGap = await gap("regularSessionsWho", "userSessionIdleTimeoutLegend");
+  const keepGap = await gap("keepSignedInSessionsWho", "keepSignedInIdleTimeoutLegend");
+  expect(regularGap).toBeGreaterThan(0);
+  expect(Math.abs(regularGap - keepGap)).toBeLessThanOrEqual(1);
+});
+
 // A brand's whole footer (#814 decision 6), a long address among it, under a client's sign-in card at
 // a phone's widths: it wraps within the screen, the page does not scroll sideways, and each of its
 // links stays a target of at least 24 pixels. The brand is the test's own, given to a client of its
