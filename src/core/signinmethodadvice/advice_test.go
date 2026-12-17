@@ -297,3 +297,33 @@ func TestNewWarningsAndConfirmation(t *testing.T) {
 		})
 	}
 }
+
+func TestLevelFieldPointer_AndLevelFromFieldPointer(t *testing.T) {
+	assert.Equal(t, "/level1", LevelFieldPointer(1))
+	assert.Equal(t, "/level2", LevelFieldPointer(2))
+	assert.Empty(t, LevelFieldPointer(0))
+	assert.Empty(t, LevelFieldPointer(3))
+
+	for _, tc := range []struct {
+		pointer   string
+		wantLevel int
+		wantOK    bool
+	}{
+		{pointer: "/level1", wantLevel: 1, wantOK: true},
+		{pointer: "/level1/0", wantLevel: 1, wantOK: true},
+		{pointer: "/level1/12", wantLevel: 1, wantOK: true},
+		{pointer: "/level2", wantLevel: 2, wantOK: true},
+		{pointer: "/level2/0", wantLevel: 2, wantOK: true},
+		{pointer: "/level2/3", wantLevel: 2, wantOK: true},
+		{pointer: "", wantLevel: 0, wantOK: false},
+		{pointer: "/level3", wantLevel: 0, wantOK: false},
+		{pointer: "/level10", wantLevel: 0, wantOK: false},
+		{pointer: "level1", wantLevel: 0, wantOK: false},
+	} {
+		t.Run(tc.pointer, func(t *testing.T) {
+			got, ok := LevelFromFieldPointer(tc.pointer)
+			assert.Equal(t, tc.wantOK, ok)
+			assert.Equal(t, tc.wantLevel, got)
+		})
+	}
+}

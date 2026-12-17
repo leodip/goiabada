@@ -138,6 +138,10 @@ func TestAPISettingsSections_ConcurrentSavesOfDifferentSectionsAllSurvive(t *tes
 				Enabled:      &rememberEnabled,
 				LifetimeDays: &rememberDays,
 			}},
+			{section: "sign-in methods", route: "/api/v1/admin/settings/sign-in-methods", body: api.UpdateSettingsSignInMethodsRequest{
+				Level1: []string{"pwd"},
+				Level2: []string{"otp"},
+			}},
 			{section: "tokens", route: "/api/v1/admin/settings/tokens", body: api.UpdateSettingsTokensRequest{
 				TokenExpirationInSeconds:                tokenExpiration,
 				RefreshTokenOfflineIdleTimeoutInSeconds: start.RefreshTokenOfflineIdleTimeoutInSeconds,

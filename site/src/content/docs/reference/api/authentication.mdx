@@ -160,7 +160,7 @@ All paths in the table start with `/api/v1/admin`.
 | Access grants | `PUT` on user, group or client permissions and roles, user or client groups, role permissions and client introspection resources. `POST` and `DELETE` on group members, group client members and role users, groups or clients. `POST /roles`, `DELETE /roles/{id}` and `DELETE /groups/{id}`. These calls can change indirect grants, so the check covers the whole operation. |
 | User access | `PUT /users/{id}/enabled` and `DELETE /users/{id}`. |
 | Another administrator's credentials and recovery | `PUT /users/{id}/email` (including verification status), `POST /users/{id}/email/verification-code`, `PUT /users/{id}/password` and `PUT /users/{id}/otp`. Use the Account API for your own account. |
-| Deployment policy | `PUT /settings/{section}` for `general`, `new-user-defaults`, `email`, `turnstile`, `sessions`, `remember-browser`, `tokens` and `audit-logs`. Also `POST /settings/keys/rotate` and `DELETE /settings/keys/{id}`. |
+| Deployment policy | `PUT /settings/{section}` for `general`, `sign-in-methods`, `new-user-defaults`, `email`, `turnstile`, `sessions`, `remember-browser`, `tokens` and `audit-logs`. Also `POST /settings/keys/rotate` and `DELETE /settings/keys/{id}`. |
 | Client credentials and security | `GET /clients/{id}/secret`, `POST /clients`, `DELETE /clients/{id}` and `PUT /clients/{id}` when changing the identifier, enabled state, consent settings, default ACR or remembered-browser policy. Also `PUT /clients/{id}/{section}` for `authentication`, `redirect-uris`, `post-logout-redirect-uris`, `backchannel-logout`, `oauth2-flows`, `web-origins`, `dpop`, `tokens` and `administrative-scopes`. |
 | User export | `GET /users/{id}/export` |
 

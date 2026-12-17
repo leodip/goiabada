@@ -1526,3 +1526,125 @@ func TestToSettingsNewUserDefaultsResponse_SortsByIdentifierAndReturnsEmptyArray
 		},
 	}, got)
 }
+
+func TestToSettingsSignInMethodsResponse_DefaultDiagnosticsAndSyntheticRegistry(t *testing.T) {
+	otpPrimary := signinmethods.IDOTP
+
+	t.Run("default shipped settings return ordered methods, password hint, empty warnings and diagnostics", func(t *testing.T) {
+		got := ToSettingsSignInMethodsResponse(&record.Settings{
+			SignInMethodsLevel1: `["pwd"]`,
+			SignInMethodsLevel2: `["otp"]`,
+		})
+		assert.Equal(t, api.SettingsSignInMethodsResponse{
+			Level1: []string{"pwd"},
+			Level2: []string{"otp"},
+			Methods: []api.SignInMethodResponse{
+				{
+					ID:                 "pwd",
+					Kinds:              []string{"knowledge"},
+					AllowedLevels:      []int{1},
+					RequiresEnrollment: true,
+					FallbackOf:         nil,
+					Needs:              []string{},
+					MissingNeeds:       []string{},
+					Available:          true,
+				},
+				{
+					ID:                 "otp",
+					Kinds:              []string{"possession"},
+					AllowedLevels:      []int{2},
+					RequiresEnrollment: true,
+					FallbackOf:         nil,
+					Needs:              []string{},
+					MissingNeeds:       []string{},
+					Available:          true,
+				},
+				{
+					ID:                 "recovery_code",
+					Kinds:              []string{"possession"},
+					AllowedLevels:      []int{2},
+					RequiresEnrollment: true,
+					FallbackOf:         &otpPrimary,
+					Needs:              []string{},
+					MissingNeeds:       []string{},
+					Available:          true,
+				},
+			},
+			Hints: []api.SignInMethodAdviceResponse{
+				{Code: "restricted_level1", Level: 1, Kinds: []string{}},
+			},
+			Warnings:    []api.SignInMethodAdviceResponse{},
+			Diagnostics: []api.SignInMethodDiagnosticResponse{},
+		}, got)
+	})
+
+	t.Run("invalid stored policy reports empty arrays and diagnostics without nil slices", func(t *testing.T) {
+		got := ToSettingsSignInMethodsResponse(&record.Settings{
+			SignInMethodsLevel1: `not-json`,
+			SignInMethodsLevel2: `[]`,
+		})
+		assert.NotNil(t, got.Level1)
+		assert.NotNil(t, got.Level2)
+		assert.NotNil(t, got.Hints)
+		assert.NotNil(t, got.Warnings)
+		assert.Empty(t, got.Level1)
+		assert.Empty(t, got.Level2)
+		assert.Empty(t, got.Hints)
+		assert.Empty(t, got.Warnings)
+		assert.Equal(t, []api.SignInMethodDiagnosticResponse{
+			{Code: "invalid_stored_methods", Level: 1},
+			{Code: "no_usable_method", Level: 1},
+			{Code: "no_usable_method", Level: 2},
+		}, got.Diagnostics)
+	})
+
+	t.Run("configured unavailable method stays visible while advice evaluates usable choices", func(t *testing.T) {
+		reg, err := signinmethods.NewRegistryWithDefaults(
+			signinmethods.LevelPolicy{Level1: []string{"pwd"}, Level2: []string{"otp"}},
+			signinmethods.Method{
+				Protocol: signinmethods.Protocol{ID: "pwd", FactorKinds: signinmethods.FactorKnowledge, AMRValues: []string{"pwd"}},
+				Flow:     signinmethods.Flow{AllowedLevels: signinmethods.Level1, RequiresEnrollment: true, Step: signinmethods.Step{State: "l1_pwd", Path: "/auth/pwd"}},
+			},
+			signinmethods.Method{
+				Protocol: signinmethods.Protocol{ID: "email_code", FactorKinds: signinmethods.FactorPossession, AMRValues: []string{"email_code"}},
+				Flow: signinmethods.Flow{
+					AllowedLevels: signinmethods.Level1 | signinmethods.Level2,
+					Needs:         signinmethods.Needs{EmailDelivery: true, EmailAddress: true},
+					Step:          signinmethods.Step{State: "email", Path: "/auth/email"},
+				},
+			},
+			signinmethods.Method{
+				Protocol: signinmethods.Protocol{ID: "otp", FactorKinds: signinmethods.FactorPossession, AMRValues: []string{"otp"}},
+				Flow:     signinmethods.Flow{AllowedLevels: signinmethods.Level2, RequiresEnrollment: true, Step: signinmethods.Step{State: "l2_otp", Path: "/auth/otp"}, SetupStep: signinmethods.Step{State: "l2_otp", Path: "/auth/otp"}},
+			},
+		)
+		require.NoError(t, err)
+
+		// SMTP disabled -> email_code stays configured in level1 but unavailable, so usable level1 is ["pwd"] (hint only, no shared possession warning).
+		gotOff := ToSettingsSignInMethodsResponseWithRegistry(&record.Settings{
+			SMTPEnabled:         false,
+			SignInMethodsLevel1: `["email_code","pwd"]`,
+			SignInMethodsLevel2: `["otp"]`,
+		}, reg)
+		assert.Equal(t, []string{"email_code", "pwd"}, gotOff.Level1)
+		assert.Equal(t, []string{"emailDelivery", "emailAddress"}, gotOff.Methods[1].Needs)
+		assert.Equal(t, []string{"emailDelivery"}, gotOff.Methods[1].MissingNeeds)
+		assert.False(t, gotOff.Methods[1].Available)
+		assert.Equal(t, []api.SignInMethodAdviceResponse{{Code: "restricted_level1", Level: 1, Kinds: []string{}}}, gotOff.Hints)
+		assert.Empty(t, gotOff.Warnings)
+
+		// SMTP enabled -> email_code becomes available, producing restricted_level1 + shared_factor_kind warnings.
+		gotOn := ToSettingsSignInMethodsResponseWithRegistry(&record.Settings{
+			SMTPEnabled:         true,
+			SignInMethodsLevel1: `["email_code","pwd"]`,
+			SignInMethodsLevel2: `["otp"]`,
+		}, reg)
+		assert.Empty(t, gotOn.Methods[1].MissingNeeds)
+		assert.True(t, gotOn.Methods[1].Available)
+		assert.Empty(t, gotOn.Hints)
+		assert.Equal(t, []api.SignInMethodAdviceResponse{
+			{Code: "restricted_level1", Level: 1, Kinds: []string{}},
+			{Code: "shared_factor_kind", Level: 2, Kinds: []string{"possession"}},
+		}, gotOn.Warnings)
+	})
+}

@@ -583,6 +583,19 @@ the Admin API emit `updated_sign_in_methods_settings` through `signinmethods.Log
 `actor_source` (`administrator`, `client` or `recovery_command`), and `logged_in_user` or
 `command` (`goiabada-authserver recover`) without `user_id` or raw stored text.
 
+**Admin API replacement locking (`HandleSettingsSignInMethodsPut`, #1110 decision 4).** `PUT
+/api/v1/admin/settings/sign-in-methods` runs inside the shared retryable settings section save
+(`saveSettingsSectionWithTxHooks`). For a verified client-credentials grant it acquires
+`AcquireSettingsRow`, reloads `GetSettingsByID`, validates `ValidatePolicy` against the locked row,
+and writes only `sign_in_methods_level_1` and `sign_in_methods_level_2`. For a user-bound token it
+acquires locks in strict order on every attempt before relying on snapshots: acting user
+(`GetUserByIDForUpdate`), settings (`AcquireSettingsRow` + `GetSettingsByID`), and the built-in
+`admin-console-client` (`GetClientByIDForPolicyShare`, revalidating `client_identifier` on every
+attempt). Identity revalidation, `ValidatePolicy`, `ValidateAdminSignInAccess`, and
+`DetectPolicyChange` all evaluate fresh locked rows on every deadlock retry, emitting
+`updated_sign_in_methods_settings` after commit only for the committing attempt when a change,
+reorder or repair occurred.
+
 ## Stored secrets and the re-encryption sweep
 
 Every stored secret is ciphertext under the data key: the columns in `commondb`'s

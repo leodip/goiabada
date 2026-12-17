@@ -3,7 +3,10 @@
 // (#1110 decisions 5, 6 and 9).
 package signinmethodadvice
 
-import "slices"
+import (
+	"slices"
+	"strings"
+)
 
 const (
 	// KindKnowledge, KindPossession and KindInherence are the canonical authentication factor
@@ -62,6 +65,32 @@ type Result struct {
 // CanonicalKinds returns the three factor kind wire names in stable order.
 func CanonicalKinds() []string {
 	return []string{KindKnowledge, KindPossession, KindInherence}
+}
+
+// LevelFieldPointer returns the canonical JSON Pointer field for authentication level 1 or 2
+// (#1110 decisions 6 and 13). Unknown levels return "".
+func LevelFieldPointer(level int) string {
+	switch level {
+	case 1:
+		return "/level1"
+	case 2:
+		return "/level2"
+	default:
+		return ""
+	}
+}
+
+// LevelFromFieldPointer returns the authentication level (1 or 2) named by a JSON Pointer
+// pointing at /level1, /level2, or one of their array elements (e.g. /level2/0) (#1110 decision 13).
+func LevelFromFieldPointer(pointer string) (int, bool) {
+	switch {
+	case pointer == "/level1" || strings.HasPrefix(pointer, "/level1/"):
+		return 1, true
+	case pointer == "/level2" || strings.HasPrefix(pointer, "/level2/"):
+		return 2, true
+	default:
+		return 0, false
+	}
 }
 
 // Evaluate computes the hints and warnings for selected level1 and level2 primary method IDs

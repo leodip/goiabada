@@ -299,6 +299,53 @@ type UpdateSettingsRememberBrowserRequest struct {
 	LifetimeDays      *int    `json:"lifetimeDays"`
 }
 
+// SignInMethodResponse describes one registered sign-in method and its current deployment
+// availability, returned inside SettingsSignInMethodsResponse in registry order (#1110 decision 6).
+type SignInMethodResponse struct {
+	ID                 string   `json:"id"`
+	Kinds              []string `json:"kinds"`
+	AllowedLevels      []int    `json:"allowedLevels"`
+	RequiresEnrollment bool     `json:"requiresEnrollment"`
+	FallbackOf         *string  `json:"fallbackOf"`
+	Needs              []string `json:"needs"`
+	MissingNeeds       []string `json:"missingNeeds"`
+	Available          bool     `json:"available"`
+}
+
+// SignInMethodAdviceResponse is one informational hint or warning for the deployment sign-in
+// method policy (#1110 decisions 5, 6 and 9).
+type SignInMethodAdviceResponse struct {
+	Code  string   `json:"code"`
+	Level int      `json:"level"`
+	Kinds []string `json:"kinds"`
+}
+
+// SignInMethodDiagnosticResponse reports a stored-policy diagnostic for an authentication level
+// (#1110 decisions 2 and 6).
+type SignInMethodDiagnosticResponse struct {
+	Code  string `json:"code"`
+	Level int    `json:"level"`
+}
+
+// SettingsSignInMethodsResponse represents the complete deployment sign-in methods configuration
+// returned by GET and successful PUT /api/v1/admin/settings/sign-in-methods (#1110 decisions 6
+// and 9). All array fields are returned even when empty.
+type SettingsSignInMethodsResponse struct {
+	Level1      []string                         `json:"level1"`
+	Level2      []string                         `json:"level2"`
+	Methods     []SignInMethodResponse           `json:"methods"`
+	Hints       []SignInMethodAdviceResponse     `json:"hints"`
+	Warnings    []SignInMethodAdviceResponse     `json:"warnings"`
+	Diagnostics []SignInMethodDiagnosticResponse `json:"diagnostics"`
+}
+
+// UpdateSettingsSignInMethodsRequest replaces both ordered deployment sign-in method lists on
+// PUT /api/v1/admin/settings/sign-in-methods (#1110 decision 6).
+type UpdateSettingsSignInMethodsRequest struct {
+	Level1 []string `json:"level1"`
+	Level2 []string `json:"level2"`
+}
+
 // SettingsTokensResponse represents the token settings returned by the API
 type SettingsTokensResponse struct {
 	TokenExpirationInSeconds                int  `json:"tokenExpirationInSeconds"`

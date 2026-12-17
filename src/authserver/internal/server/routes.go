@@ -137,7 +137,7 @@ func selectiveOperation(method, pattern string, class adminRouteCeilings) bool {
 		"/clients/{id}/oauth2-flows", "/clients/{id}/web-origins", "/clients/{id}/dpop",
 		"/clients/{id}/tokens", "/clients/{id}/administrative-scopes", "/clients",
 		"/users/{id}/export", "/users/{id}/enabled", "/users/{id}",
-		"/settings/general", "/settings/sessions", "/settings/tokens", "/settings/remember-browser",
+		"/settings/general", "/settings/sign-in-methods", "/settings/sessions", "/settings/tokens", "/settings/remember-browser",
 		"/settings/turnstile", "/settings/email", "/settings/keys/rotate", "/settings/keys/{id}",
 		"/settings/audit-logs", "/settings/new-user-defaults":
 		return true
@@ -680,6 +680,12 @@ func (s *Server) initRoutes(branches appBranches) {
 		admin.route(http.MethodPut, "/settings/remember-browser", abilities.SettingsWrite,
 			noCeiling("changes posture and gives the caller no authority it lacks (#402 decision 7)"),
 			apihandlers.HandleSettingsRememberBrowserPut(s.database, auditLogger))
+
+		// Settings - Sign-in methods
+		admin.read("/settings/sign-in-methods", abilities.SettingsRead, apihandlers.HandleSettingsSignInMethodsGet())
+		admin.route(http.MethodPut, "/settings/sign-in-methods", abilities.SettingsWrite,
+			noCeiling("changes posture and gives the caller no authority it lacks (#402 decision 7)"),
+			apihandlers.HandleSettingsSignInMethodsPut(s.database, auditLogger))
 
 		// Brands (#810): the looks the pages are drawn in, the default among them.
 		// What a brand says — its footer links, support contact and custom CSS — is reserved to

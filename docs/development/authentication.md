@@ -1174,6 +1174,25 @@ requirement, holding predicate, deployment/account needs, fallback linkage and s
   `HoldsAnyRegisteredAtLevel` remains policy-independent (ignoring active deployment lists,
   lockout and skip markers) and continues to drive all four password-grant level-2 checks
   (#1109 decision 7, #1110 out of scope).
+- **Admin API settings management and administrator lockout protection (#1110 decisions 3, 4, 6,
+  9, 12 and 13).** `GET` and `PUT /api/v1/admin/settings/sign-in-methods` expose the complete
+  configuration (`level1`, `level2`, registry-ordered `methods`, separate `hints` and `warnings`,
+  and `diagnostics`). `GET` requires `settings.read` (plus verify-at-entry when `adminVerification`
+  is `entry`); `PUT` requires `settings.write` (`noCeiling`, matching Remembered browsers) and is
+  classified under Deployment policy for selective verification (`RequireAdminVerification`).
+  `PUT` parses strictly (exact keys `level1` and `level2`, once each, no extra/mis-cased/duplicate
+  keys -> `400 INVALID_REQUEST_BODY`; missing/null/wrong-type/non-string items, `ValidatePolicy`,
+  and lockout refusals -> `400` with catalog `error_code`, localized `error_description` and JSON
+  Pointer `error_field`). For user-bound tokens (`liveness.IsUserBoundToken`), `PUT` locks the
+  acting user, settings, and built-in `admin-console-client` (full policy share) and runs
+  `signinmethods.Registry.ValidateAdminSignInAccess` using the real selection order, account
+  prerequisites, client default ACR, verify-at-entry floor, optional skip, mandatory setup,
+  standalone multi-factor credit, and verification rules (`trust` adds no proof; `entry` requires
+  genuine `otp`/`recovery_code` for OTP holders; `selective` also requires fresh `pwd` proof at
+  level 1), pointing refusals at the first blocked level (`/level1` for level-1, selective
+  password, or missing/disabled/unusable console client; `/level2` for level-2 or OTP verification
+  proof). Verified client-credentials grants bypass the personal check so automation can repair
+  corrupt or unusable stored policies while still validating against locked settings.
 
 ### Sign-in Account Lookup and Authenticator Account Labels (`signinmethods/identity.go`, #1109)
 - **Shared normalization and email-backed resolver**: `signinmethods.NormalizeSignInIdentifier`

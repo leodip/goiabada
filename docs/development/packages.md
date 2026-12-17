@@ -344,10 +344,11 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   computes informational `Hints` (password-only enrollment note) and `Warnings`
   (`restricted_level1` for other restricted level-1 choices and `shared_factor_kind` at level 2 in
   canonical `knowledge`/`possession`/`inherence` order) via `Evaluate`, plus confirmation-diff
-  comparison (`NewWarnings`, `RequiresConfirmation`) by code, level and shared kinds (#1110
-  decisions 5, 6 and 9). Shared by the auth server's policy responses and the admin console's
-  preview and conditional confirmation flow so the two cannot disagree. Imports only the standard
-  library
+  comparison (`NewWarnings`, `RequiresConfirmation`) by code, level and shared kinds and shared
+  level-to-field JSON Pointer mapping (`LevelFieldPointer`, `LevelFromFieldPointer`) (#1110
+  decisions 5, 6, 9 and 13). Shared by the auth server's policy responses and refusals and the
+  admin console's preview, focus and conditional confirmation flow so the two cannot disagree.
+  Imports only the standard library
 - `sourceroot/` - The one declaration of the four module directories, `ModuleDirs`, and the ascent
   that finds the source root from them, `FindSourceRoot`, which the tree-wide guards (through
   `guard.SourceRoot`) and the auth server's `schemadump` root their walks with. It
@@ -586,7 +587,10 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   unavailable/duplicate entries and a universal mandatory level-2 setup route shared with
   `SelectLevel2WithPolicy` via `HasUniversalLevel2SetupRoute`, including shared ordinary steps and
   rejecting incomplete setup steps), registration projection (`MethodDescriptors`), shared
-  metadata advice delegation (`AdviceForPolicy` through `core/signinmethodadvice`), and shared
+  metadata advice delegation (`AdviceForPolicy` through `core/signinmethodadvice`), administrator
+  lockout protection (`ValidateAdminSignInAccess`, `AdminAccessError`, pointing refusals at the
+  first blocked level under real selection, client default/entry floor, optional skip, mandatory
+  setup, standalone multi-factor credit and trust/entry/selective verification rules), and shared
   change detection and after-commit audit emission (`DetectPolicyChange`, `LogPolicyChange`,
   emitting `updated_sign_in_methods_settings` with `old.invalid_levels` only on repairs while
   ignoring formatting-only differences). Drives active-policy level 1 and level 2 method selection
@@ -608,8 +612,8 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   `NewEmailAccountResolver` / `AccountResolver` (the shared email-backed lookup for `/auth/pwd`
   and the password grant, leaving address-specific registration, recovery, verification and mail
   delivery outside) and `AccountLabel` (the saved-email label source shared by `/auth/otp` and
-  `GET /api/v1/account/otp/enrollment`). Imports only the standard library, `core/errs`,
-  `core/signinmethodadvice`, `internal/audit`, `internal/oidc` and `internal/record`
+  `GET /api/v1/account/otp/enrollment`). Imports only the standard library, `core/builtin`,
+  `core/errs`, `core/signinmethodadvice`, `internal/audit`, `internal/oidc` and `internal/record`
 - `internal/rememberbrowser/` - The side-effect-free remembered-browser sign-in policy (#1168
   decisions 6–8, #1172 decision 11, #1173 decision 1, #1110 decisions 1 and 10): `TrustedInputs`
   and `SignInPolicy` supply the single source of trusted transport, method-acceptance and

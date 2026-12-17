@@ -413,6 +413,24 @@ const (
 	ErrCodeSettingsRememberBrowserLifetimeDaysRequired   = "handler.settings_remember_browser.lifetime_days_required"
 	ErrCodeSettingsRememberBrowserLifetimeDaysOutOfRange = "handler.settings_remember_browser.lifetime_days_out_of_range" // Args: {"min": int, "max": int}
 
+	// Sign-in methods settings (#1110 decisions 3, 4, 6 and 13).
+	ErrCodeSettingsSignInMethodsLevelRequired                 = "handler.settings_sign_in_methods.level_required"     // Args: {"level": int}
+	ErrCodeSettingsSignInMethodsLevelInvalidList              = "handler.settings_sign_in_methods.level_invalid_list" // Args: {"level": int}
+	ErrCodeSettingsSignInMethodsItemNotString                 = "handler.settings_sign_in_methods.item_not_string"    // Args: {"level": int}
+	ErrCodeSettingsSignInMethodsLevelEmpty                    = "handler.settings_sign_in_methods.level_empty"        // Args: {"level": int}
+	ErrCodeSettingsSignInMethodsUnknownMethod                 = "handler.settings_sign_in_methods.unknown_method"     // Args: {"level": int}
+	ErrCodeSettingsSignInMethodsReservedMethod                = "handler.settings_sign_in_methods.reserved_method"    // Args: {"level": int}
+	ErrCodeSettingsSignInMethodsFallbackMethod                = "handler.settings_sign_in_methods.fallback_method"    // Args: {"level": int}
+	ErrCodeSettingsSignInMethodsWrongLevel                    = "handler.settings_sign_in_methods.wrong_level"        // Args: {"level": int}
+	ErrCodeSettingsSignInMethodsUnavailableMethod             = "handler.settings_sign_in_methods.unavailable_method" // Args: {"level": int}
+	ErrCodeSettingsSignInMethodsDuplicateMethod               = "handler.settings_sign_in_methods.duplicate_method"   // Args: {"level": int}
+	ErrCodeSettingsSignInMethodsNoLevel2SetupRoute            = "handler.settings_sign_in_methods.no_level2_setup_route"
+	ErrCodeSettingsSignInMethodsAdminConsoleClientUnavailable = "handler.settings_sign_in_methods.admin_console_client_unavailable"
+	ErrCodeSettingsSignInMethodsAdminLevel1Unusable           = "handler.settings_sign_in_methods.admin_level1_unusable"
+	ErrCodeSettingsSignInMethodsAdminSelectiveRequiresPwd     = "handler.settings_sign_in_methods.admin_selective_requires_password"
+	ErrCodeSettingsSignInMethodsAdminLevel2Unusable           = "handler.settings_sign_in_methods.admin_level2_unusable"
+	ErrCodeSettingsSignInMethodsAdminVerificationRequiresOTP  = "handler.settings_sign_in_methods.admin_verification_requires_otp"
+
 	ErrCodeSettingsTokensTokenExpirationNotPositive    = "handler.settings_tokens.token_expiration_not_positive"
 	ErrCodeSettingsTokensTokenExpirationTooLarge       = "handler.settings_tokens.token_expiration_too_large" // Args: {"max": int}
 	ErrCodeSettingsTokensOfflineIdleTimeoutNotPositive = "handler.settings_tokens.offline_idle_timeout_not_positive"
