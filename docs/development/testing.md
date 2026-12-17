@@ -11,6 +11,12 @@ drop a check, change a default or handle only three of four database engines. Al
 the refusal path for input from outside, including requests, tokens, form fields and
 redirect URIs. Skip unreachable branches, generated code and the wording of log messages.
 
+Ask what a failure would tell you. Give priority to authentication and authorization,
+stored data and migrations, untrusted input, formats other systems consume and
+concurrency. Keep the only test that catches a meaningful failure. Skip checks that
+exercise only a framework or library. Replace broad snapshots with focused assertions
+on the behavior that matters.
+
 Look for existing tests at **every tier** before writing one. If a test already catches
 the mistake, leave it alone. If it almost does, add a table row or assertion. Move to a
 slower tier only when a faster one cannot expose the failure.
@@ -32,13 +38,14 @@ matrix again in the browser adds cost without testing another behavior.
 - **Name the behavior.** Exercise a public interface and assert what the caller sees,
   such as the value returned, the row stored, the status, the error code or the page.
   A refactor that preserves behavior should leave the test green. Avoid private methods,
-  internal call counts and ordering, and styling details. Match exact text only when
-  the text is the contract.
+  internal call counts and ordering, and styling details. Inspect stored state directly
+  when that state is the contract, as in a migration test.
+  Match exact text only when the text is the contract.
 - **Choose independent expectations.** Use the specification, a worked example or a
   literal. Calling the production calculation to compute the expected value, or comparing
   a constant to itself, lets the same bug appear on both sides.
 - **Use real collaborators.** Reserve doubles for boundaries outside the unit's control,
-  such as an external service, the clock, randomness or persistence. Avoid mocks that
+  such as an external service, the clock, randomness or the filesystem. Avoid mocks that
   recite the implementation. Use a real database when its behavior is the point.
 - **Prove the test can fail.** Run a regression test before applying the fix. For a
   new behavior, break it deliberately once. Check that the test fails for the expected
@@ -75,15 +82,26 @@ cases, seed the older data before exercising the current server.
    the checks. Shortening a slow test can save more time than removing many fast ones.
 3. **Address flakes.** Fix unreliable tests that protect useful behavior. Remove those
    that add no protection. Then look for obvious duplication, including individual table
-   rows that exercise the same path. Skim the rest.
+   rows that exercise the same path. Preserve distinct paths and meaningful boundary
+   values. Skim the rest.
 4. **Prove each removal.** Read the issue and history of a regression test. Recreate
    the original mistake on the path that exposed it and run the surviving test without
    the candidate. Confirm that it fails for that mistake. Disabling a whole feature can
    make a broad test fail while leaving the narrow regression undetected. If the proof
-   fails, keep the test or replace its protection before removing it.
+   fails, keep the test or replace its protection before removing it. After a rewrite,
+   test the surviving interface before retiring checks tied to old internals. If the
+   original failure is unreachable, verify why. If it remains possible but no tier can
+   reproduce it, flag the gap and the design constraint.
 5. **Measure again at the end.** Compare time against the target and compare coverage
-   and mutation outcomes with the baseline. Investigate any lost protection. Between
-   these two measurements, the focused failure check is enough for each removal.
+   and mutation outcomes on equivalent runs with the same targets. Identify any
+   deliberate faults that stopped being caught and investigate lost protection.
+   Between measurements, the focused failure check is enough for each removal.
+
+Use CI failures and retries to choose candidates. A failure that led to a product fix
+is evidence for keeping a test. Frequent edits after harmless refactors suggest a
+brittle check. Weigh unique protection against runtime and unexplained failures.
+Tests that fail together or cover the same lines and branches merit a closer look.
+Check their assertions and introduce a targeted fault before calling them duplicates.
 
 Keep temporary working notes outside the repository. Record only tests removed, merged,
 replaced or made cheaper, why each changed, what still catches the failure or what gap

@@ -9,7 +9,8 @@ each standards decision. Ask the maintainer about any proposed departure from a 
 Check error codes, keys and fields against the API errors page, `src/core/i18n/error_codes.go`
 and `src/authserver/web/openapi.yaml`.
 
-Name tests, generated files and documentation alongside each change. Use handler tests for
+Name tests, generated files and documentation alongside each change. Check existing coverage
+across tiers before proposing another test. Use handler tests for
 endpoints, data tests for storage, integration for whole flows, and browser specs only for
 what a browser or deployment alone reveals. Identify the pages and states to inspect.
 
@@ -39,7 +40,9 @@ with `cd e2e/playwright && npm ci && npm run typecheck`. Leave the suites to the
 
 Check acceptance criteria literally. Call out choices left to the owner. Verify standards
 citations in the official texts. A MUST violation blocks, and ignoring a SHOULD without a
-recorded reason is significant. Check tests can fail, generated output is current and every
+recorded reason is significant. For each added case, ask what mistake it catches that the suite would miss. Check whether a
+smaller fixture, a table row or a faster tier would catch it. Preserve distinct boundary cases.
+Check tests can fail, generated output is current and every
 weakened assertion, guard exemption or lint suppression has a reason. Correct stale comments in
 touched code now. Use an imperative PR title, explain what changed and why, list verification
 and include `Closes #N`. Check CI on each new head.

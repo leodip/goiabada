@@ -20,7 +20,9 @@ Use [test tiers](scripts/tiers.toml) with `export GOIABADA_REPO="$PWD"`. Start w
 `scripts/stack.sh down` before removing the worktree.
 
 Guard each behavior once at the [cheapest tier](docs/development/testing.md#choosing-a-tier)
-that sees it break. Core runs shared guards for imports, agent instructions and auth states.
+that sees it break. Before adding or accepting a test, identify the failure existing tests miss.
+Prefer extending a case. Check the CI cost of new fixtures, waits and repeated journeys.
+Core runs shared guards for imports, agent instructions and auth states.
 For engine-specific SQL, check affected cases on all four engines. Run affected integration tests
 for protocol/API behavior and race tests for concurrency. Data and integration reset databases
 and stop servers on ports 19090, 19091 and 19190. Run one at a time per stack. Integration builds
