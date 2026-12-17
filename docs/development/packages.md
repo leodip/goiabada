@@ -221,7 +221,8 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   `HTTPRequests`, the middleware recording requests by route, method and status, and
   `RegisterBuildInfo` and `RegisterRuntime`. Every label is declared with its closed value set; see
   [Metric labels](conventions.md#metric-labels), and `guard.AssertMetricsCatalog` holds each
-  server's registry to the catalog table in the docs (#400)
+  server's registry to the catalog table in the docs (#400). The `metricstest` subpackage parses the
+  text format subset the writer emits for the core and both servers' unit tests
 - `oauth/` - The OAuth/OIDC values both processes share: token, JWT and JWKS types, the PKCE
   challenge helper, and the error response of RFC 6749 section 5.2. `ErrorDetail` is a comparable
   struct of code, description, HTTP status and WWW-Authenticate challenge, read through `Code()`,
