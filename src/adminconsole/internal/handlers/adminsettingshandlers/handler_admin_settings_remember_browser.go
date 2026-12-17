@@ -483,6 +483,13 @@ func parseRememberBrowserSubmission(
 		form.LifetimeDays = daysVals[0]
 	}
 
+	// Keep the unselected option on retries even if another field is also invalid.
+	// Otherwise the browser would select the first policy (trust) on redraw.
+	if len(postForm["adminVerification"]) > 1 || !validProposedVerification(form.AdminVerification) {
+		form.AdminVerification = ""
+		return form, false, 0, i18n.T(ctx, "adminconsole.refusal.settings_remember_browser.verification_invalid"), "adminVerification"
+	}
+
 	if len(enabledVals) == 0 || (len(enabledVals) == 1 && strings.TrimSpace(enabledVals[0]) == "") {
 		return form, false, 0, i18n.T(ctx, "handler.settings_remember_browser.enabled_required"), "rememberBrowserEnabled"
 	}
@@ -518,11 +525,6 @@ func parseRememberBrowserSubmission(
 			"min": minRememberBrowserLifetimeDays,
 			"max": maxRememberBrowserLifetimeDays,
 		}), "lifetimeDays"
-	}
-
-	if len(postForm["adminVerification"]) > 1 || !validProposedVerification(form.AdminVerification) {
-		form.AdminVerification = ""
-		return form, false, 0, i18n.T(ctx, "adminconsole.refusal.settings_remember_browser.verification_invalid"), "adminVerification"
 	}
 
 	form.EnabledBool = enabled

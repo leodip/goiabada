@@ -136,16 +136,39 @@ func TestRender_AdminSettingsRememberBrowser_Refusals(t *testing.T) {
 		assert.Regexp(t, `<input class="control" id="lifetimeDays"[^>]* value="91"[^>]* aria-describedby="lifetimeDays-error lifetimeDaysHint lifetimeDaysEffectsHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="lifetimeDays-error">The remembered-browser lifetime must be between 1 and 90 days\.</p>\s*<p class="field-hint" id="lifetimeDaysHint">`, out)
 	})
 
-	t.Run("refused verification policy names its error before the hint", func(t *testing.T) {
-		out := renderMenuPageIn(t, "/admin_settings_remember_browser.html", map[string]any{
-			"settings":   adminsettingshandlers.SettingsRememberBrowser{Enabled: "true", LifetimeDays: "7"},
-			"error":      "Choose a valid administrator verification policy.",
-			"errorField": "adminVerification",
-		}, "en", true)
+	t.Run("a refused policy must be corrected before saving other changes", func(t *testing.T) {
+		apiClient := &fakeRememberBrowserRenderAPI{
+			current: api.SettingsRememberBrowserResponse{Enabled: true, LifetimeDays: 30, AdminVerification: "entry"},
+		}
+		handler := adminsettingshandlers.HandleRememberBrowserPost(sharedRenderer, newPageLanguageStore(t), apiClient, nil, nil, "https://console.example.test")
+		save := func(policy, days string) *httptest.ResponseRecorder {
+			t.Helper()
+			req := handlertest.Request(http.MethodPost, "/admin/settings/remember-browser",
+				handlertest.WithJWTInfo(oauthclient.JWTInfo{TokenResponse: oauth.TokenResponse{Scope: "openid authserver:manage-settings"}}),
+				handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}), handlertest.WithLocale("en"),
+				handlertest.WithForm(url.Values{"rememberBrowserEnabled": {"true"}, "lifetimeDays": {days}, "adminVerification": {policy}}))
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			return rec
+		}
 
-		assert.Contains(t, out, `<option value="" disabled selected>`, "the browser must not default to Trust on a refused policy")
+		out := save("bogus", "45").Body.String()
 		assert.Contains(t, out, `aria-describedby="adminVerification-error adminVerificationHint" aria-invalid="true" autofocus`)
 		assert.Regexp(t, `</select>\s*<p class="field-error" id="adminVerification-error">Choose a valid administrator verification policy\.</p>\s*<p class="field-hint" id="adminVerificationHint">`, out)
+
+		// A disabled option would be omitted on retry, which preserves the old policy.
+		selected := regexp.MustCompile(`<option value="([^"]*)"[^>]* selected[^>]*>`)
+		for _, days := range []string{"91", "45"} {
+			option := selected.FindStringSubmatch(out)
+			require.Len(t, option, 2)
+			require.False(t, hasAttr(option[0], "disabled"))
+			out = save(option[1], days).Body.String()
+			require.Contains(t, out, `id="adminVerification-error"`)
+			assert.Equal(t, 30, apiClient.current.LifetimeDays)
+		}
+		assert.Equal(t, http.StatusFound, save("selective", "45").Code)
+		assert.Equal(t, 45, apiClient.current.LifetimeDays)
+		assert.Equal(t, "selective", apiClient.current.AdminVerification)
 	})
 
 	t.Run("no-field refusal renders top alert notice", func(t *testing.T) {
@@ -228,6 +251,9 @@ func (f *fakeRememberBrowserRenderAPI) UpdateSettingsRememberBrowser(_ context.C
 	}
 	if req != nil && req.LifetimeDays != nil {
 		f.current.LifetimeDays = *req.LifetimeDays
+	}
+	if req != nil && req.AdminVerification != nil {
+		f.current.AdminVerification = *req.AdminVerification
 	}
 	cp := f.current
 	return &cp, nil

@@ -81,7 +81,8 @@
         {{ $verificationError := and .error (eq .errorField "adminVerification") }}
         <select class="control" name="adminVerification" id="adminVerification" aria-describedby="{{ if $verificationError }}adminVerification-error {{ end }}adminVerificationHint"
           {{- if $verificationError }} aria-invalid="true" autofocus{{ end }}>
-          {{ if $verificationError }}<option value="" disabled selected>—</option>{{ end }}
+          {{/* An omitted or empty policy keeps the stored setting. Submit an invalid value until a policy is chosen. */}}
+          {{ if $verificationError }}<option value="unselected" selected hidden>—</option>{{ end }}
           <option value="trust"{{ if eq .settings.AdminVerification "trust" }} selected{{ end }}>{{ T $.ctx "adminconsole.admin_settings.verification.trust" }}</option>
           <option value="entry"{{ if eq .settings.AdminVerification "entry" }} selected{{ end }}>{{ T $.ctx "adminconsole.admin_settings.verification.entry" }}</option>
           <option value="selective"{{ if eq .settings.AdminVerification "selective" }} selected{{ end }}>{{ T $.ctx "adminconsole.admin_settings.verification.selective" }}</option>
