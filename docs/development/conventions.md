@@ -122,7 +122,12 @@ submitted body, query, or `Referer`) and never an action-only or confirmation ro
 `render.SafeStepUpReturnPath`); on `HandlePermissionsConfirmPost`, discard the confirmation draft
 from the console session only when a verified ID-token subject is present so returning to the
 permissions tab starts a fresh confirmation while a missing-subject refusal leaves the session
-untouched. Otherwise `HandleAPIError`,
+untouched. For ordinary admin reads, including reads before form saves, the classifiers use
+`CheckConsoleEntry`'s fallback after the route ability checks. The API can request verification
+even while the console caches an earlier policy or after the administrator enrolls in 2FA.
+Script challenges return JSON and use the admin landing page as the fallback destination.
+Cancelling an upload challenge restores its controls without replaying the request.
+Otherwise `HandleAPIError`,
 `HandleAPIErrorWithCallback` and `HandleAPIErrorJSON` turn the auth server's status into the
 console's, so a guard forwards the error to a classifier rather than answering one itself or catching
 every status as a rejected value (#279). In the auth server the type makes the

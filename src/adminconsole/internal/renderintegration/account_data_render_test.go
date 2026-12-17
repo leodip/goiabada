@@ -74,14 +74,14 @@ func TestRender_AccountData_TheNoticeOnReturn(t *testing.T) {
 
 	assert.Regexp(t, `(?s)<div class="notice notice-positive" role="status">.*?`+regexp.QuoteMeta(dataPageSignedInBack)+
 		`.*?<button class="button button-primary" type="submit">Download my data</button>`, out)
-	assert.NotContains(t, out, "Review the current details", "Your data keeps its single specific notice")
+	assert.NotContains(t, out, "If you had unsaved changes", "Your data keeps its single specific notice")
 }
 
 // On any menu page that does not bind its own signedInAgain notice, returning by GET with
 // ?signed_in_again=1 draws the shared localized retry guidance banner in menu_layout.html (#1171
 // decision 5).
 func TestRender_MenuLayout_ShowsSharedStepUpRetryNoticeOnReturn(t *testing.T) {
-	const englishNotice = "You've signed in again. Review the current details, re-enter any changes, and submit the action again."
+	const englishNotice = "You've signed in again. If you had unsaved changes, re-enter them and save."
 
 	withNotice := html.UnescapeString(renderPageWith(t, "/account/change-password?signed_in_again=1",
 		"/layouts/menu_layout.html", "/account_change_password.html", map[string]interface{}{}, nil, "en", deletionOn(true)))

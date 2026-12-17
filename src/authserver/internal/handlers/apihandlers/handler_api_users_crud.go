@@ -22,6 +22,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/emaillinks"
 	"github.com/leodip/goiabada/authserver/internal/emailtemplate"
 	"github.com/leodip/goiabada/authserver/internal/encryption"
+	"github.com/leodip/goiabada/authserver/internal/middleware"
 	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/passwordhash"
 	"github.com/leodip/goiabada/authserver/internal/record"
@@ -98,7 +99,17 @@ func HandleUserGet(
 			return
 		}
 
-		// Create response
+		// Warn a manager before editing an administrator's credentials. A write
+		// always checks again under lock, including after a concurrent promotion.
+		if actor, ok := reqctx.ActingUserIDFrom(r.Context()); ok && actor != user.ID && callerHoldsManage(r) && middleware.AdminVerificationDue(r, time.Now()) {
+			administrator, _, statusErr := userAdministrativeStatus(r.Context(), database, nil, user.ID)
+			if statusErr != nil {
+				writeInternalServerError(w, r, statusErr, "user_id", user.ID)
+				return
+			}
+			callerCan.CredentialVerificationRequired = administrator
+		}
+
 		response := api.GetUserResponse{
 			User:      *apimapping.ToUserResponse(user),
 			CallerCan: callerCan,
@@ -107,6 +118,29 @@ func HandleUserGet(
 		// Set content type and encode response
 		writeJSON(w, r, http.StatusOK, response)
 	}
+}
+
+// Email, password and authenticator changes for the caller belong to Account,
+// which checks the current password and any required second factor.
+func refuseSelfCredentialChange(w http.ResponseWriter, r *http.Request, userID int64) bool {
+	actor, ok := reqctx.ActingUserIDFrom(r.Context())
+	if !ok || actor != userID {
+		return false
+	}
+	writeJSONError(w, "Use the Account API to change your own email, password or two-factor authentication.", "SELF_CHANGE_REQUIRES_ACCOUNT", http.StatusForbidden)
+	return true
+}
+
+// The locked target check distinguishes administrators from ordinary users.
+// A full administrator who owes verification can retry after signing in again.
+// Other callers receive the usual permission refusal.
+func handleCredentialChangeRefused(w http.ResponseWriter, r *http.Request, auditLogger AuditLogger, verifyTarget bool, err error) bool {
+	var refused *errAdministratorChangeRefused
+	if verifyTarget && errors.As(err, &refused) {
+		middleware.ChallengeAdminVerification(w, r)
+		return true
+	}
+	return handleAdministratorChangeRefused(w, r, auditLogger, err)
 }
 
 // HandleUserPasswordPut - PUT /api/v1/admin/users/{id}/password
@@ -130,6 +164,10 @@ func HandleUserPasswordPut(
 		userID, err := strconv.ParseInt(userIDStr, 10, 64)
 		if err != nil {
 			writeJSONError(w, "Invalid user ID", "VALIDATION_ERROR", http.StatusBadRequest)
+			return
+		}
+
+		if refuseSelfCredentialChange(w, r, userID) {
 			return
 		}
 
@@ -176,6 +214,9 @@ func HandleUserPasswordPut(
 			return
 		}
 		holdsManage := callerHoldsManage(r)
+		// A manager who still owes selective verification can reset ordinary users.
+		// Reuse the target ceiling under lock so concurrent promotion cannot race the reset.
+		verifyTarget := holdsManage && middleware.AdminVerificationDue(r, time.Now())
 
 		// Hash password (outside the transaction, #1116 decision 15)
 		passwordHash, err := passwordhash.Hash(req.NewPassword)
@@ -208,7 +249,7 @@ func HandleUserPasswordPut(
 		var replaced *record.User
 		notice := userWideNotice(settings, user)
 		result, err := revocation.RevokeUserAuthStateTx(r.Context(), database, user.ID, "", notice, func(tx *sql.Tx) error {
-			if !holdsManage {
+			if !holdsManage || verifyTarget {
 				if _, lockErr := database.AcquireManagePermissionRow(r.Context(), tx); lockErr != nil {
 					return errs.Wrap(lockErr, "unable to take the administrators' lock")
 				}
@@ -221,14 +262,14 @@ func HandleUserPasswordPut(
 			if current == nil {
 				return errAccountGone
 			}
-			if !holdsManage {
+			if !holdsManage || verifyTarget {
 				if ceilingErr := checkUserTargetCeilingTx(r.Context(), database, tx, user.ID); ceilingErr != nil {
 					return ceilingErr
 				}
 			}
 			return database.SetUserPasswordHash(r.Context(), tx, user.ID, passwordHash)
 		})
-		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+		if handleCredentialChangeRefused(w, r, auditLogger, verifyTarget, err) {
 			return
 		}
 		if errors.Is(err, errAccountGone) {
@@ -319,6 +360,10 @@ func HandleUserOTPPut(
 			return
 		}
 
+		if refuseSelfCredentialChange(w, r, userID) {
+			return
+		}
+
 		// Decode the request body
 		var req api.UpdateUserOTPRequest
 		if decodeErr := json.NewDecoder(r.Body).Decode(&req); decodeErr != nil {
@@ -355,6 +400,9 @@ func HandleUserOTPPut(
 			return
 		}
 		holdsManage := callerHoldsManage(r)
+		// A manager who still owes selective verification can reset ordinary users.
+		// Reuse the target ceiling under lock so concurrent promotion cannot race the reset.
+		verifyTarget := holdsManage && middleware.AdminVerificationDue(r, time.Now())
 
 		// Disable OTP. Clearing the secret, turning otp_enabled off, resetting the consumed-step
 		// marker, deleting recovery codes, advancing otp_config_generation, purging remembered
@@ -364,7 +412,7 @@ func HandleUserOTPPut(
 		// taking AcquireManagePermissionRow first, then GetUserByIDForUpdate, and re-checking the
 		// target ceiling before RemoveTx writes (#1116 decision 15).
 		var removed otpcredential.RemoveResult
-		if holdsManage {
+		if holdsManage && !verifyTarget {
 			removed, err = otpcredential.Remove(r.Context(), database, user)
 		} else {
 			err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
@@ -394,7 +442,7 @@ func HandleUserOTPPut(
 				removed = otpcredential.RemoveResult{}
 			}
 		}
-		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+		if handleCredentialChangeRefused(w, r, auditLogger, verifyTarget, err) {
 			return
 		}
 		if err != nil {

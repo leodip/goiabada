@@ -1,6 +1,6 @@
 // Settings - Remembered browsers. Runs alone, and every test puts the settings back.
 import { expect, test } from "../../../lib/fixtures";
-import { expectFieldRefusal, grantUserPermission, signOutOfConsole } from "../../../lib/admin-console";
+import { clientUrl, expectFieldRefusal, grantUserPermission, signOutOfConsole } from "../../../lib/admin-console";
 import { submitPassword } from "../../../lib/browser-sign-in";
 import { turnOnTwoFactor } from "../../../lib/console-user";
 import { env } from "../../../lib/environment";
@@ -123,14 +123,17 @@ test("disabling and re-enabling remembered browsers works with scripts disabled"
   });
 });
 
-test("skipped administrator session triggers step-up on settings save, discards unsaved changes on return, and succeeds on explicit retry", async ({
+test("administrator verification follows the policy across secret reads, settings saves and console entry", async ({
   page,
   browser,
   users,
+  clients,
 }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
   await withSettingsRestored(page, rememberBrowserPath, async () => {
+    const client = await clients.create();
     const adminUser = await users.create();
+    await grantUserPermission(page, adminUser.id, "authserver", "manage-clients");
     await grantUserPermission(page, adminUser.id, "authserver", "read-settings");
     await grantUserPermission(page, adminUser.id, "authserver", "manage-settings");
     const { secret } = await turnOnTwoFactor(browser, adminUser);
@@ -155,21 +158,58 @@ test("skipped administrator session triggers step-up on settings save, discards 
       await submitPassword(adminTab, adminUser.email, adminUser.password);
       await expect(adminTab).toHaveURL(`${env.adminUrl}${rememberBrowserPath}`);
 
-      // 3. Attempt a protected settings save (increasing lifetime to 45 -> direct PUT) and cancel step-up:
-      //    redirected to /auth/pwd; leaving without signing in mutates nothing.
-      await fillSettingsForm(adminTab, { rememberBrowserEnabled: "true", lifetimeDays: "45" });
+      // The default trusts this sign-in. The initial tab does not request a secret.
+      const reads: string[] = [];
+      adminTab.on("request", (request) => {
+        if (new URL(request.url()).pathname.endsWith("/authentication/secret")) reads.push(request.method());
+      });
+      await adminTab.goto(clientUrl(client.id, "authentication"));
+      await expect(adminTab.locator("#clientSecret")).toHaveValue("");
+      expect(reads).toEqual([]);
+      await adminTab.locator("#showSecretBtn").click();
+      await expect(adminTab.locator("#clientSecret")).not.toHaveValue("");
+      expect(reads).toEqual(["POST"]);
+
+      // Switching to selective makes the same read ask first. Cancel stays here.
+      await page.goto(`${env.adminUrl}${rememberBrowserPath}`);
+      await fillSettingsForm(page, { adminVerification: "selective" });
+      await saveSettings(page);
+      await adminTab.reload();
+      await adminTab.locator("#copySecretBtn").click();
+      const challenge = adminTab.getByRole("dialog");
+      await expect(challenge).toContainText("Verify your identity to view or replace the client secret.");
+      await challenge.getByRole("button", { name: "Cancel" }).click();
+      await expect(adminTab).toHaveURL(clientUrl(client.id, "authentication"));
+      await expect(adminTab.locator("#clientSecret")).toHaveValue("");
+      expect(reads).toEqual(["POST", "POST"]);
+      await expect(adminTab.locator("#copySecretBtn")).toBeEnabled();
+      await expect(adminTab.locator("#secret-copied")).toBeEmpty();
+
+      await adminTab.goto(clientUrl(client.id, "settings"));
+      await adminTab.locator('textarea[name="description"]').fill("Presentation only");
       await adminTab.locator("#btnSave").click();
-      await expect(adminTab).toHaveURL(/\/auth\/pwd/);
+      await expect(adminTab.getByText("Settings saved.", { exact: true })).toBeVisible();
+
+      await adminTab.goto(`${env.adminUrl}/account/otp`);
+      await adminTab.locator('form[action="/auth/verify"]').getByRole("button", { name: "Cancel" }).click();
+      await expect(adminTab.getByText(/Lost your phone\?/).filter({ visible: true })).toBeVisible();
+      await expect(adminTab.getByRole("link", { name: /Help for the last administrator/ })).toBeVisible();
 
       await adminTab.goto(`${env.adminUrl}${rememberBrowserPath}`);
-      await expect(adminTab.getByLabel("Remembered-browser lifetime, in days")).toHaveValue("30");
 
-      // 4. Attempt again and complete fresh same-account password + OTP proof (prompt=login excludes skip):
-      //    returns to the canonical GET with unsaved changes discarded and no automatic write.
+      // The warning is visible before editing. Declining it leaves the page usable.
+      const offer = adminTab.locator('form[action="/auth/verify"]');
+      await expect(offer).toContainText("You skipped the code on this browser. You can verify your identity now or when prompted.");
+      await offer.getByRole("button", { name: "Cancel" }).click();
+      await expect(offer).toBeHidden();
       await fillSettingsForm(adminTab, { rememberBrowserEnabled: "true", lifetimeDays: "45" });
       await adminTab.locator("#btnSave").click();
-      await expect(adminTab).toHaveURL(/\/auth\/pwd/);
-      await submitPassword(adminTab, adminUser.email, adminUser.password);
+      await expect(adminTab.locator("#verify-continue")).toBeVisible();
+      await adminTab.getByRole("link", { name: "Cancel", exact: true }).click();
+      await expect(adminTab.getByLabel("Remembered-browser lifetime, in days")).toHaveValue("30");
+
+      // A recent password needs only the missing code. Return without replaying the save.
+      await offer.getByRole("button", { name: "Continue" }).click();
       await expect(adminTab).toHaveURL(/\/auth\/otp/);
       await expect(adminTab.locator('input[name="rememberBrowser"]')).toHaveCount(0);
       await adminTab.locator('input[name="otp"]').fill(await freshTotp(secret));
@@ -177,7 +217,7 @@ test("skipped administrator session triggers step-up on settings save, discards 
 
       await expect(adminTab).toHaveURL(`${env.adminUrl}${rememberBrowserPath}?signed_in_again=1`);
       await expect(
-        adminTab.getByText("You've signed in again. Review the current details, re-enter any changes, and submit the action again.", {
+        adminTab.getByText("You've signed in again. If you had unsaved changes, re-enter them and save.", {
           exact: true,
         }),
       ).toBeVisible();
@@ -196,6 +236,23 @@ test("skipped administrator session triggers step-up on settings save, discards 
         rememberBrowserEnabled: "true",
         lifetimeDays: "45",
       });
+
+      // The same proof works for a different operation. On the next sign-in,
+      // entry policy insists on a code despite the still-remembered browser.
+      await adminTab.goto(clientUrl(client.id, "authentication"));
+      await adminTab.locator("#showSecretBtn").click();
+      await expect(adminTab.locator("#clientSecret")).not.toHaveValue("");
+      await signOutOfConsole(adminTab);
+      await fillSettingsForm(page, { adminVerification: "entry" });
+      await saveSettings(page);
+      await adminTab.goto(`${env.adminUrl}${rememberBrowserPath}`);
+      await submitPassword(adminTab, adminUser.email, adminUser.password);
+      await expect(adminTab).toHaveURL(/\/auth\/otp/);
+      await expect(adminTab.locator('input[name="rememberBrowser"]')).toHaveCount(0);
+      await adminTab.locator('input[name="otp"]').fill(await freshTotp(secret));
+      await adminTab.getByRole("button", { name: "Verify" }).click();
+      await expect(adminTab).toHaveURL(`${env.adminUrl}${rememberBrowserPath}`);
+      await expect(offer).toHaveCount(0);
     } finally {
       await adminCtx.close();
     }

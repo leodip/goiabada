@@ -11,6 +11,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/encryption"
 	"github.com/leodip/goiabada/authserver/internal/errcode"
+	"github.com/leodip/goiabada/authserver/internal/middleware"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
@@ -58,6 +59,10 @@ func HandleUserEmailVerificationCodePost(
 			return
 		}
 
+		if refuseSelfCredentialChange(w, r, userID) {
+			return
+		}
+
 		user, err := database.GetUserByID(r.Context(), nil, userID)
 		if err != nil {
 			writeInternalServerError(w, r, err)
@@ -74,6 +79,8 @@ func HandleUserEmailVerificationCodePost(
 			return
 		}
 		holdsManage := callerHoldsManage(r)
+		// Issuing a code clears both verification and any pending email change.
+		verifyTarget := holdsManage && middleware.AdminVerificationDue(r, time.Now())
 
 		verificationCode := generateEmailVerificationCode()
 		encrypted, err := dataCipher.Encrypt(verificationCode)
@@ -98,7 +105,7 @@ func HandleUserEmailVerificationCodePost(
 			if locked == nil {
 				return errEmailVerificationAccountChanged
 			}
-			if !holdsManage {
+			if !holdsManage || verifyTarget {
 				if ceilingErr := checkUserTargetCeilingTx(r.Context(), database, tx, user.ID); ceilingErr != nil {
 					return ceilingErr
 				}
@@ -114,7 +121,7 @@ func HandleUserEmailVerificationCodePost(
 			issuedAt = attemptIssuedAt
 			return nil
 		})
-		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+		if handleCredentialChangeRefused(w, r, auditLogger, verifyTarget, err) {
 			return
 		}
 		if errors.Is(err, errEmailVerificationAccountChanged) {

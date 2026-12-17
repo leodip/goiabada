@@ -19,6 +19,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/signingkeys"
+	"github.com/leodip/goiabada/core/builtin"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/i18n"
 	"github.com/leodip/goiabada/core/oauth"
@@ -451,7 +452,11 @@ func (o *Authorization) Run(ctx context.Context, browser authorizeBrowser, setti
 				// Fixed once, where the request is accepted: every later step, SilentAuthentication
 				// included, reads this snapshot and not the client's row, so an edit to
 				// default_acr_level mid-ceremony cannot change what the step-up decided (#240).
-				req.SetTargetACRLevel(client.DefaultACRLevel)
+				level := client.DefaultACRLevel
+				if client.ClientIdentifier == builtin.AdminConsoleClientIdentifier && settings.AdminVerification == record.AdminVerifyAtEntry && level.Priority() < record.ACRLevel2Optional.Priority() {
+					level = record.ACRLevel2Optional
+				}
+				req.SetTargetACRLevel(level)
 				// Freeze the remembered-browser ceiling once after validation succeeds, before
 				// either interactive or silent handling, from trusted server configuration (#1168
 				// decision 6, #1172 decisions 1 and 11). Deferred errors never reach this block

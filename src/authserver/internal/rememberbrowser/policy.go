@@ -13,6 +13,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/protocolvalidation"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/signinmethods"
+	"github.com/leodip/goiabada/core/builtin"
 )
 
 const (
@@ -488,7 +489,7 @@ func FreezeMaxDays(in AuthorizationCeilingInput) Decision {
 	if !in.Client.AuthorizationCodeEnabled {
 		return deny(ReasonAuthorizationCodeDisabled)
 	}
-	if !in.Client.AllowRememberedBrowser {
+	if !in.Client.AllowRememberedBrowser || (in.Client.ClientIdentifier == builtin.AdminConsoleClientIdentifier && in.Settings.AdminVerification == record.AdminVerifyAtEntry) {
 		return deny(ReasonClientDisallowed)
 	}
 	if !in.Methods.AllowsPasswordAndTOTP() {

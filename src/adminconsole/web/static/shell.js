@@ -132,6 +132,9 @@ function setUpTabBars() {
 setUpSidebar();
 setUpUserMenu();
 setUpTabBars();
+document.querySelector("[data-dismiss-verification]")?.addEventListener("click", function (event) {
+  event.currentTarget.closest(".notice").remove();
+});
 setUpCopyButtons();
 setUpPasswordToggles();
 setUpSearchableSelects();

@@ -148,7 +148,10 @@
               return new Promise(function () {});
             }
             if (isStepUpRequired(response.status, data)) {
-              if (goToStepUp(data)) {
+              if (goToStepUp(data, function () {
+                settle();
+                status.textContent = "";
+              })) {
                 return new Promise(function () {});
               }
               throw new Refusal(data.error_description || says.failed);

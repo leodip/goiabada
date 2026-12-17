@@ -79,9 +79,9 @@ func postSessionEndpointNoToken(t *testing.T, operation string, body interface{}
 }
 
 // TestAPISessions_NoTokenIsUnauthorized: the endpoint carries session ciphertext, so an
-// anonymous caller gets nothing from any of the five operations.
+// anonymous caller gets neither session data nor the console verification policy.
 func TestAPISessions_NoTokenIsUnauthorized(t *testing.T) {
-	for _, operation := range []string{"load", "create", "update", "touch", "delete"} {
+	for _, operation := range []string{"load", "create", "update", "touch", "delete", "verification-policy"} {
 		resp := postSessionEndpointNoToken(t, operation, api.SessionLoadRequest{ID: newTestSessionID(t)})
 		func() {
 			defer func() { _ = resp.Body.Close() }()
@@ -99,7 +99,7 @@ func TestAPISessions_WrongScopeIsForbidden(t *testing.T) {
 		_ = database.DeleteClient(context.Background(), nil, client.ID)
 	}()
 
-	for _, operation := range []string{"load", "create", "update", "touch", "delete"} {
+	for _, operation := range []string{"load", "create", "update", "touch", "delete", "verification-policy"} {
 		resp := makeAPIRequest(t, "POST", sessionEndpointURL(operation), accessToken,
 			api.SessionLoadRequest{ID: newTestSessionID(t)})
 		func() {
@@ -107,6 +107,35 @@ func TestAPISessions_WrongScopeIsForbidden(t *testing.T) {
 			assert.Equal(t, http.StatusForbidden, resp.StatusCode, "operation %s", operation)
 		}()
 	}
+}
+
+func TestAPISessions_VerificationPolicyIsPrivateToTheConsole(t *testing.T) {
+	changeSettings(t, func(s *record.Settings) { s.AdminVerification = record.AdminSelective })
+	public, err := createHTTPClient(t).Get(appConfig.AuthServer.BaseURL + "/api/public/settings")
+	require.NoError(t, err)
+	var fields map[string]any
+	decodeSessionBody(t, public, http.StatusOK, &fields)
+	assert.NotContains(t, fields, "adminVerification")
+
+	other, client := createClientWithGranularScope(t, builtin.BrowserSessionsPermissionIdentifier)
+	t.Cleanup(func() { _ = database.DeleteClient(context.Background(), nil, client.ID) })
+	denied := postSession(t, other, "verification-policy", struct{}{})
+	require.Equal(t, http.StatusForbidden, denied.StatusCode)
+	assert.Equal(t, "CLIENT_NOT_ALLOWED", errorCodeOf(t, denied))
+
+	console, err := database.GetClientByClientIdentifier(context.Background(), nil, builtin.AdminConsoleClientIdentifier)
+	require.NoError(t, err)
+	require.NotNil(t, console)
+	secret, err := dataCipher.Decrypt(console.ClientSecretEncrypted)
+	require.NoError(t, err)
+	status, grant := requestClientCredentialsTokenRaw(t, console.ClientIdentifier, secret,
+		builtin.AuthServerResourceIdentifier+":"+builtin.BrowserSessionsPermissionIdentifier)
+	require.Equal(t, http.StatusOK, status)
+	token, _ := grant["access_token"].(string)
+	require.NotEmpty(t, token)
+	var policy map[string]any
+	decodeSessionBody(t, postSession(t, token, "verification-policy", struct{}{}), http.StatusOK, &policy)
+	assert.Equal(t, map[string]any{"adminVerification": "selective"}, policy)
 }
 
 // TestAPISessions_RoundTrip walks the whole lifecycle the admin console's store will walk:

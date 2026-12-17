@@ -35,6 +35,7 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 
 	t.Run("protected Admin settings write challenged on live skipped grant, preserved on abandoned step-up, and succeeds on deliberate retry", func(t *testing.T) {
 		changeSettings(t, func(settings *record.Settings) {
+			settings.AdminVerification = record.AdminSelective
 			settings.RememberBrowserEnabled = true
 			settings.RememberBrowserLifetimeDays = 30
 			settings.KeepSignedIn = record.KeepSignedInNever
@@ -101,7 +102,7 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 		}
 		refusedPut, refusedReqID := fx.apiRequest(browser, http.MethodPut, "/api/v1/admin/settings/remember-browser",
 			markedAccess, shortenReq)
-		assertAPIStepUpRefusal(t, refusedPut)
+		assertSelectiveRefusal(t, refusedPut)
 
 		storedAfterRefusal := settingsRow(t)
 		assert.True(t, storedAfterRefusal.RememberBrowserEnabled)
@@ -134,7 +135,7 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 
 		stillRefusedPut, _ := fx.apiRequest(browser, http.MethodPut, "/api/v1/admin/settings/remember-browser",
 			markedAccess, shortenReq)
-		assertAPIStepUpRefusal(t, stillRefusedPut)
+		assertSelectiveRefusal(t, stillRefusedPut)
 
 		// 5. Complete step-up with password + real TOTP on the same browser -> fresh unmarked
 		//    grant, without mutating settings until the caller deliberately retries.
@@ -188,8 +189,8 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 
 		assert.Equal(t, []map[string]any{{
 			"logged_in_user": adminUser.Subject,
-			"old":            map[string]any{"enabled": true, "lifetime_days": float64(30)},
-			"new":            map[string]any{"enabled": true, "lifetime_days": float64(14)},
+			"old":            map[string]any{"enabled": true, "admin_verification": "selective", "lifetime_days": float64(30)},
+			"new":            map[string]any{"enabled": true, "admin_verification": "selective", "lifetime_days": float64(14)},
 		}}, auditDetailsByRequestID(t, audit.EventUpdatedRememberBrowserSettings, retryReqID))
 
 		shortenedAudits := auditDetailsByRequestID(t, audit.EventRememberedBrowserExpiryShortened, retryReqID)
@@ -203,7 +204,7 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 		// The old marked access token remains challenged even after the browser stepped up.
 		stalePut, _ := fx.apiRequest(browser, http.MethodPut, "/api/v1/admin/settings/remember-browser",
 			markedAccess, api.UpdateSettingsRememberBrowserRequest{Enabled: boolPtr(true), LifetimeDays: intPtr(7)})
-		assertAPIStepUpRefusal(t, stalePut)
+		assertSelectiveRefusal(t, stalePut)
 
 		retained := cookiesByName(browser.Jar, fx.baseURL, "__Host-authserver_remembered")
 		require.Len(t, retained, 1)

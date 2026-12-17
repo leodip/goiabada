@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"html"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -123,9 +124,19 @@ func assertSealedStepUpHandshake(t *testing.T, s *Server, rec *httptest.Response
 
 func assertStepUpRedirectResponse(t *testing.T, s *Server, rec *httptest.ResponseRecorder, wantReturnPath string) {
 	t.Helper()
-	require.Equal(t, http.StatusFound, rec.Code, "expected 302 step-up redirect, body=%s", rec.Body.String())
-	assertStepUpAuthorizeURL(t, s, rec.Header().Get("Location"))
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Empty(t, rec.Header().Get("Location"))
+	assert.Contains(t, rec.Body.String(), `href="`+wantReturnPath+`">Cancel`)
+	assertStepUpAuthorizeURL(t, s, stepUpContinueURL(t, rec))
 	assertSealedStepUpHandshake(t, s, rec, wantReturnPath)
+}
+
+func stepUpContinueURL(t *testing.T, rec *httptest.ResponseRecorder) string {
+	t.Helper()
+	require.Equal(t, http.StatusOK, rec.Code)
+	match := regexp.MustCompile(`id="verify-continue" href="([^"]+)"`).FindStringSubmatch(rec.Body.String())
+	require.Len(t, match, 2)
+	return html.UnescapeString(match[1])
 }
 
 func assertStepUpJSONResponse(t *testing.T, s *Server, rec *httptest.ResponseRecorder, wantReturnPath string) {
@@ -379,7 +390,7 @@ func TestAdminRoutes_ProtectedActionsHandleStepUpBeforeClassification(t *testing
 			wantReturnPath: "/admin/clients/7/tokens", wantAPIMethod: http.MethodPut, wantAPIPath: "/api/v1/admin/clients/7/tokens",
 		},
 		{
-			name: "client authentication GET secret", method: http.MethodGet, path: "/admin/clients/7/authentication",
+			name: "client authentication explicit read", method: http.MethodPost, path: "/admin/clients/7/authentication/secret", wantJSON: true,
 			wantReturnPath: "/admin/clients/7/authentication", wantAPIMethod: http.MethodGet, wantAPIPath: "/api/v1/admin/clients/7/secret",
 		},
 		{
@@ -945,9 +956,25 @@ func TestAdminRoutes_ProtectedActionsHandleStepUpBeforeClassification(t *testing
 }
 
 func TestAdminRoutes_StepUpEdgeCases(t *testing.T) {
-	t.Run("repeated GET on client authentication with signed_in_again=1 stops loop with manual retry", func(t *testing.T) {
+	t.Run("live entry challenge on ordinary reads overrides cached policy", func(t *testing.T) {
+		s, cookies := newSignedInConsole(t, adminStepUpScope, func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(t, http.MethodGet, r.Method)
+			writeStepUpChallenge(w)
+		})
+		path := "/admin/clients/7/authentication"
+		for _, method := range []string{http.MethodGet, http.MethodPost} {
+			rec := serveConsoleRequest(t, s, method, path, cookies, "application/x-www-form-urlencoded", bytes.NewBufferString("publicConfidential=public"), nil)
+			assertStepUpAuthorizeURL(t, s, stepUpContinueURL(t, rec))
+			assertSealedStepUpHandshake(t, s, rec, path)
+		}
+		rec := serveConsoleRequest(t, s, http.MethodGet, "/admin/get-permissions?resourceId=5", cookies, "", nil, map[string]string{"X-Requested-With": "XMLHttpRequest"})
+		assertStepUpJSONResponse(t, s, rec, "/admin")
+	})
+
+	t.Run("successful return requires a new explicit read", func(t *testing.T) {
 		s, cookies := newSignedInConsole(t, adminStepUpScope, func(w http.ResponseWriter, r *http.Request) {
 			if r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/clients/7/secret" {
+				t.Error("unexpected secret read")
 				writeStepUpChallenge(w)
 				return
 			}
@@ -958,9 +985,8 @@ func TestAdminRoutes_StepUpEdgeCases(t *testing.T) {
 		})
 
 		rec := serveConsoleRequest(t, s, http.MethodGet, "/admin/clients/7/authentication?signed_in_again=1", cookies, "", nil, nil)
-		require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
-		assert.Empty(t, rec.Header().Get("Location"))
-		assert.Contains(t, rec.Body.String(), `href="/admin/clients/7/authentication"`)
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Contains(t, rec.Body.String(), `id="showSecretBtn"`)
 	})
 
 	t.Run("multi-call client settings stops on step-up at second and third writes without partial-success redraw", func(t *testing.T) {
@@ -1076,9 +1102,10 @@ func TestAdminRoutes_StepUpEdgeCases(t *testing.T) {
 		assert.NotContains(t, got, "PUT /api/v1/admin/users/9/otp", "step-up on password update must not call OTP update")
 	})
 
-	t.Run("client authentication validation redraw handles GetClientSecret step-up", func(t *testing.T) {
+	t.Run("client authentication validation redraw skips the secret read", func(t *testing.T) {
 		s, cookies := newSignedInConsole(t, adminStepUpScope, func(w http.ResponseWriter, r *http.Request) {
 			if r.Method == http.MethodGet && r.URL.Path == "/api/v1/admin/clients/7/secret" {
+				t.Error("unexpected secret read")
 				writeStepUpChallenge(w)
 				return
 			}
@@ -1088,11 +1115,12 @@ func TestAdminRoutes_StepUpEdgeCases(t *testing.T) {
 			http.NotFound(w, r)
 		})
 
-		// Invalid publicConfidential triggers renderPage -> GetClientSecret.
+		// Invalid publicConfidential redraws the page.
 		form := url.Values{"publicConfidential": {"neither"}}
 		rec := serveConsoleRequest(t, s, http.MethodPost, "/admin/clients/7/authentication", cookies,
 			"application/x-www-form-urlencoded", bytes.NewBufferString(form.Encode()), nil)
-		assertStepUpRedirectResponse(t, s, rec, "/admin/clients/7/authentication")
+		assert.Equal(t, http.StatusOK, rec.Code)
+		assert.Contains(t, rec.Body.String(), `id="authentication-error"`)
 	})
 
 	t.Run("role permissions confirm discards draft and returns to permissions tab, never confirm", func(t *testing.T) {

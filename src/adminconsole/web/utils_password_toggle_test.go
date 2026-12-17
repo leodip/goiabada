@@ -233,7 +233,8 @@ process.stdin.on("end", function () {
       "aria-label": "Show client secret", "data-hide-name": "Hide client secret", "data-hide-label": "Hide",
       "data-shown-status": "Shown", "data-hidden-status": "Hidden", hidden: "",
     }, "Show");
-    const row = el(doc, "div", { class: "input-row" }, "", [field, button]);
+    const copy = el(doc, "button", { class: "button", type: "button", id: "copySecretBtn" }, "Copy");
+    const row = el(doc, "div", { class: "input-row" }, "", [field, button, copy]);
     const generate = el(doc, "button", { class: "button", type: "button", id: "generateSecretBtn" }, "Generate a new secret");
     const panel = el(doc, "div", { class: "field", id: "confidentialClientPanel" }, "", [
       row, el(doc, "div", { class: "mt-2" }, "", [generate]),
@@ -261,16 +262,22 @@ process.stdin.on("end", function () {
     look(step + ", pressed twice", field, button, row);
     generate.fire("click");
     seen[step + ", generating: generate disabled"] = generate.disabled;
+    seen[step + ", generating: show disabled"] = button.disabled;
+    seen[step + ", generating: copy disabled"] = copy.disabled;
     seen[step + ", generating: save disabled"] = save.disabled;
+    pending.finished(true);
     pending.callback({ NewSecret: "a-new-secret" });
-    pending.finished();
     look(step + ", generated", field, button, row);
     seen[step + ", generated: value"] = field.value;
+    seen[step + ", generated: show disabled"] = button.disabled;
+    seen[step + ", generated: copy disabled"] = copy.disabled;
     seen[step + ", generated: save disabled"] = save.disabled;
     generate.fire("click");
     pending.finished();
     seen[step + ", failed: value"] = field.value;
     seen[step + ", failed: generate disabled"] = generate.disabled;
+    seen[step + ", failed: show disabled"] = button.disabled;
+    seen[step + ", failed: copy disabled"] = copy.disabled;
     seen[step + ", failed: save disabled"] = save.disabled;
   }
   process.stdout.write(JSON.stringify(seen));
@@ -347,10 +354,16 @@ var passwordToggleSeen = map[string]any{
 	// Save waits while a secret is on its way, so a save never sends the field before it arrives,
 	// and comes back however the request ends.
 	"client secret, generating: generate disabled": true,
+	"client secret, generating: show disabled":     true,
+	"client secret, generating: copy disabled":     true,
 	"client secret, generating: save disabled":     true,
+	"client secret, generated: show disabled":      false,
+	"client secret, generated: copy disabled":      false,
 	"client secret, generated: save disabled":      false,
 	"client secret, failed: value":                 "a-new-secret",
 	"client secret, failed: generate disabled":     false,
+	"client secret, failed: show disabled":         false,
+	"client secret, failed: copy disabled":         false,
 	"client secret, failed: save disabled":         false,
 }
 

@@ -227,6 +227,15 @@ process.stdin.on("end", async function () {
     };
   }
 
+  function enableCancel(env) {
+    const ids = env.elementsById;
+    ids.verifyAction_modalDialog = env.makeElement("dialog");
+    ids.verifyAction_modalDialogTitle = env.makeElement("h2");
+    ids.verifyAction_modalDialogMessage = env.makeElement("div");
+    ids.verifyAction_btnModal1 = env.makeElement("button");
+    ids.verifyAction_btnModal2 = env.makeElement("button");
+  }
+
   for (const c of req.cases) {
     if (c.kind === "ajax") {
       const env = baseEnv(c.responses);
@@ -339,6 +348,7 @@ process.stdin.on("end", async function () {
         }
       };
 
+      if (c.cancel) enableCancel(env);
       vm.runInContext(req.imageUpload, contextOrEnv(env), { filename: "image-upload.js" });
 
       if (c.kind === "image_upload") {
@@ -352,6 +362,12 @@ process.stdin.on("end", async function () {
         await flushMicrotasks();
       }
 
+      if (c.cancel) {
+        const verify = env.elementsById.verifyAction_modalDialog;
+        if (!verify.open) throw new Error("missing verification dialog");
+        verify.close();
+        await flushMicrotasks();
+      }
       results.push({
         name: c.name,
         navigations: env.navigations,
@@ -412,10 +428,17 @@ process.stdin.on("end", async function () {
       };
       idField.dispatchEvent = function () {};
 
+      if (c.cancel) enableCancel(env);
       vm.runInContext(req.brandAssets, env.context, { filename: "brand-assets.js" });
       fileInput.dispatch("change");
       await flushMicrotasks();
 
+      if (c.cancel) {
+        const verify = env.elementsById.verifyAction_modalDialog;
+        if (!verify.open) throw new Error("missing verification dialog");
+        verify.close();
+        await flushMicrotasks();
+      }
       results.push({
         name: c.name,
         navigations: env.navigations,
@@ -900,6 +923,15 @@ func TestStepUpScripts_NavigateOnceAndFailVisiblyOnUnusableAnswers(t *testing.T)
 		},
 	}
 
+	for _, kind := range []string{"image_upload", "image_delete", "brand_asset"} {
+		payload["cases"] = append(payload["cases"].([]map[string]any), map[string]any{
+			"name": "cancel " + kind, "kind": kind, "cancel": true,
+			"responses": []map[string]any{{"status": 403, "body": map[string]any{
+				"error": "step_up_required", "error_description": "Verify first.", "redirectUrl": authRedirect,
+			}}},
+		})
+	}
+
 	raw, err := json.Marshal(payload)
 	require.NoError(t, err)
 	cmd := exec.CommandContext(t.Context(), node, program)
@@ -1026,6 +1058,18 @@ func TestStepUpScripts_NavigateOnceAndFailVisiblyOnUnusableAnswers(t *testing.T)
 		require.Len(t, r.Modals, 1)
 		assert.Equal(t, "You don't have permission to perform this action.", r.Modals[0].Message)
 	})
+
+	for _, kind := range []string{"image_upload", "image_delete", "brand_asset"} {
+		t.Run("cancel "+kind, func(t *testing.T) {
+			result, ok := byName["cancel "+kind]
+			require.True(t, ok)
+			assert.Empty(t, result.Navigations)
+			assert.False(t, result.UploadDisabled)
+			assert.False(t, result.DeleteDisabled)
+			assert.False(t, result.SubmitDisabled)
+			assert.Empty(t, result.HeldID)
+		})
+	}
 
 	t.Run("image upload valid step_up_required", func(t *testing.T) {
 		r := byName["image upload valid 403 step_up_required navigates once and suppresses success"]

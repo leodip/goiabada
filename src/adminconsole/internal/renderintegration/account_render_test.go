@@ -322,7 +322,7 @@ func TestRender_AccountOTP_TheRecoveryCodesSection(t *testing.T) {
 // success or recovery codes, and retains the recovery-codes confirmation dialog (#1171 decisions 5
 // and 9).
 func TestRender_AccountCredentials_StepUpReturnShowsNoticeEmptyFieldsAndConfirmation(t *testing.T) {
-	const retryBanner = "You've signed in again. Review the current details, re-enter any changes, and submit the action again."
+	const retryBanner = "You've signed in again. If you had unsaved changes, re-enter them and save."
 
 	t.Run("change password return", func(t *testing.T) {
 		out := html.UnescapeString(renderPageWith(t, "/account/change-password?signed_in_again=1",
@@ -373,7 +373,7 @@ func TestRender_AccountCredentials_StepUpReturnShowsNoticeEmptyFieldsAndConfirma
 // empty, shows no spurious success notice, and preserves Delete account's confirmation dialog
 // (#1171 decisions 5 and 9).
 func TestRender_AccountEmailAndDelete_StepUpReturnShowsNoticeEmptyFieldsAndConfirmation(t *testing.T) {
-	const retryBanner = "You've signed in again. Review the current details, re-enter any changes, and submit the action again."
+	const retryBanner = "You've signed in again. If you had unsaved changes, re-enter them and save."
 
 	t.Run("email return", func(t *testing.T) {
 		out := html.UnescapeString(renderPageWith(t, "/account/email?signed_in_again=1",

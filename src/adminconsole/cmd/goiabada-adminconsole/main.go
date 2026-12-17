@@ -252,8 +252,9 @@ func run() int {
 	tokenClient := newTokenClient(cfg, authServerHTTPClient, upstream)
 	tokenSource := oauthclient.NewSessionTokenSource(tokenClient)
 
+	backend := sessionbackend.New(authServerBaseURL, tokenSource, internalRoots, upstream)
 	sessionStore, err := newSessionStore(
-		sessionbackend.New(authServerBaseURL, tokenSource, internalRoots, upstream),
+		backend,
 		cfg.AdminConsole.IsCookieSecure(),
 		currentKeys,
 		previousKeys,
@@ -265,10 +266,9 @@ func run() int {
 
 	slog.Info("initialized server-side session store")
 
-	// Initialize settings cache (fetches from authserver public API)
-	// Prefer internal base URL for server-to-server communication
+	// Cache the console-only policy alongside public settings so a save invalidates both.
 	settingsCache := publicsettings.NewCache(
-		publicsettings.NewClient(cfg.AuthServer.GetEffectiveBaseURL(), internalRoots, upstream), publicsettings.DefaultTTL, registry)
+		publicsettings.NewClient(authServerBaseURL, internalRoots, upstream), publicsettings.DefaultTTL, registry).WithVerificationPolicy(backend.VerificationPolicy)
 	slog.Info("initialized settings cache with 30s TTL")
 
 	// The process owns the signals, as the auth server's does; the console just gets told when to

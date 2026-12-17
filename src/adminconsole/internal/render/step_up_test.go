@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
@@ -175,17 +176,19 @@ func TestHandleStepUpRedirect_MissingSubjectShowsLocalized400RefusalWithout500(t
 	assert.Equal(t, false, bind["serverFault"])
 }
 
-func TestHandleStepUpRedirect_FirstGETChallengeRedirectsNormally(t *testing.T) {
+func TestHandleStepUpRedirect_FirstGETChallengeOffersConfirmation(t *testing.T) {
 	httpHelper := handlersmocks.NewHTTPHelper(t)
 	preparer := &recordingStepUpPreparer{}
+	httpHelper.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/no_menu_layout.html", "/verify.html", mock.MatchedBy(func(data map[string]interface{}) bool {
+		return data["continueURL"] == "https://auth.example.test/auth/authorize?state=prepared" && data["cancelURL"] == "/"
+	})).Return(nil).Once()
 	req := stepUpRequest(http.MethodGet, "/account/otp", "sub-123", nil, false)
 	rec := httptest.NewRecorder()
 
 	render.HandleStepUpRedirect(httpHelper, rec, req, preparer, "https://console.example.test", "/account/otp")
 
 	assert.Equal(t, 1, preparer.calls)
-	assert.Equal(t, http.StatusFound, rec.Code)
-	assert.Equal(t, "https://auth.example.test/auth/authorize?state=prepared", rec.Header().Get("Location"))
+	assert.Empty(t, rec.Header().Get("Location"))
 	cookies := rec.Result().Cookies()
 	require.Len(t, cookies, 1)
 	assert.Equal(t, oauthclient.SignInHandshakeCookie, cookies[0].Name)
@@ -230,7 +233,7 @@ func TestHandleStepUpJSON_Writes403JSONWithCookieAndRedirectUrl(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 	assert.Equal(t, map[string]any{
 		"error":             "step_up_required",
-		"error_description": "Entre novamente para continuar.",
+		"error_description": "Esta ação exige um login recente. Confirme sua identidade para continuar.",
 		"redirectUrl":       "https://auth.example.test/auth/authorize?state=prepared",
 	}, body, "must carry redirectUrl alone (no redirect_url alias) with localized error_description")
 
@@ -296,4 +299,82 @@ func TestHandleStepUpJSON_RefusesMissingSubjectUnsafeReturnAndPreparerFailure(t 
 		assert.Empty(t, rec.Result().Cookies())
 		require.ErrorIs(t, answered, sealErr)
 	})
+}
+
+func TestCheckConsoleEntry_OffersVerificationAfterPolicyChange(t *testing.T) {
+	h := handlersmocks.NewHTTPHelper(t)
+	preparer := &recordingStepUpPreparer{}
+	req := stepUpRequest(http.MethodGet, "/admin/clients/7/authentication", "user1", &api.PublicSettingsResponse{}, false)
+	req = req.WithContext(reqctx.WithAdminVerification(req.Context(), "entry"))
+	info, _ := reqctx.JWTInfoFrom(req.Context())
+	info.IDToken.Claims["amr"] = []string{"pwd", "remembered_browser"}
+	h.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/no_menu_layout.html", "/verify.html", mock.MatchedBy(func(data map[string]interface{}) bool {
+		return data["cancelURL"] == "/" && data["verificationReason"] == "adminconsole.step_up.skipped"
+	})).Return(nil).Once()
+	next := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("must verify before entering the admin area") })
+	render.CheckConsoleEntry(h, preparer, "https://console.example.test")(next).ServeHTTP(httptest.NewRecorder(), req)
+	assert.Equal(t, "https://console.example.test/admin/clients/7/authentication?signed_in_again=1", preparer.redirectBack)
+}
+
+func TestCheckConsoleEntry_RecentSignInMissingCode(t *testing.T) {
+	h := handlersmocks.NewHTTPHelper(t)
+	req := stepUpRequest(http.MethodGet, "/admin/settings/sessions", "user1", &api.PublicSettingsResponse{}, false)
+	req = req.WithContext(reqctx.WithAdminVerification(req.Context(), "entry"))
+	info, _ := reqctx.JWTInfoFrom(req.Context())
+	info.IDToken.Claims["amr"] = []string{"pwd"}
+	info.IDToken.Claims["auth_time"] = time.Now().Unix()
+	h.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/no_menu_layout.html", "/verify.html", mock.MatchedBy(func(data map[string]interface{}) bool {
+		return data["verificationReason"] == "adminconsole.step_up.admin"
+	})).Return(nil).Once()
+	next := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		assert.True(t, reqctx.AnswerAdminChallenge(r.Context(), false))
+	})
+	render.CheckConsoleEntry(h, &recordingStepUpPreparer{}, "https://console.example.test")(next).ServeHTTP(httptest.NewRecorder(), req)
+}
+
+func TestCheckConsoleEntry_ScriptReceivesJSON(t *testing.T) {
+	for _, tc := range []struct {
+		path string
+		xhr  bool
+	}{
+		{"/admin/clients/generate-new-secret", true},
+		{"/admin/clients/7/groups/3/holdings", false},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			h := handlersmocks.NewHTTPHelper(t)
+			preparer := &recordingStepUpPreparer{}
+			req := stepUpRequest(http.MethodGet, tc.path, "user1", &api.PublicSettingsResponse{}, false)
+			req = req.WithContext(reqctx.WithAdminVerification(req.Context(), "entry"))
+			if tc.xhr {
+				req.Header.Set("X-Requested-With", "XMLHttpRequest")
+			}
+			info, _ := reqctx.JWTInfoFrom(req.Context())
+			info.IDToken.Claims["amr"] = []string{"pwd", "remembered_browser"}
+			next := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("expected entry challenge") })
+			rec := httptest.NewRecorder()
+			render.CheckConsoleEntry(h, preparer, "https://console.example.test")(next).ServeHTTP(rec, req)
+			require.Equal(t, http.StatusForbidden, rec.Code)
+			assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+			assert.Contains(t, rec.Body.String(), "step_up_required")
+			assert.Equal(t, "https://console.example.test/admin?signed_in_again=1", preparer.redirectBack)
+		})
+	}
+}
+
+func TestHandleVerifyPost_RefusesQueryAndActionTargets(t *testing.T) {
+	for _, path := range []string{
+		"", "//other.example.test", "/admin/clients/7/authentication/secret",
+		"/admin/clients/7/groups/3/holdings", "/admin/settings/remember-browser/confirm", "/account/otp?draft=1",
+	} {
+		req := stepUpRequest(http.MethodPost, "/auth/verify?return_to=/account/otp", "user1", nil, false)
+		req.PostForm = map[string][]string{}
+		if path != "" {
+			req.PostForm.Set("return_to", path)
+		}
+		preparer := &recordingStepUpPreparer{}
+		rec := httptest.NewRecorder()
+		render.HandleVerifyPost(handlersmocks.NewHTTPHelper(t), preparer, "https://console.example.test").ServeHTTP(rec, req)
+		assert.Equal(t, 0, preparer.calls, path)
+		assert.Equal(t, "/", rec.Header().Get("Location"), path)
+	}
 }

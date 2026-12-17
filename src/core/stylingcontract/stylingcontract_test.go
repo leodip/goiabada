@@ -9,7 +9,7 @@ import (
 )
 
 // The contract's three lists are the sizes #816 decision 7, #845 decision 7, #1153 decision 7 and
-// #1167 publish: 28 variables, 46 data-page values (24 on the auth server, 14 Account pages and 8
+// #1167 publish: 28 variables, 47 data-page values (24 on the auth server, 14 Account pages and 9
 // console cards) and 46 hook classes, with no entry twice.
 func TestStylingContract_TheListsAreTheSizesTheContractPublishes(t *testing.T) {
 	assert.Len(t, Variables(), 28)
@@ -21,12 +21,12 @@ func TestStylingContract_TheListsAreTheSizesTheContractPublishes(t *testing.T) {
 		sizes[g.Name] = len(g.Pages)
 		pages = append(pages, g.Pages...)
 	}
-	assert.Equal(t, map[string]int{"Auth server pages": 24, "Account pages": 14, "Other console pages": 8}, sizes)
-	assert.Len(t, pages, 46)
-	assert.Len(t, distinct(pages), 46, "a data-page value is listed twice")
+	assert.Equal(t, map[string]int{"Auth server pages": 24, "Account pages": 14, "Other console pages": 9}, sizes)
+	assert.Len(t, pages, 47)
+	assert.Len(t, distinct(pages), 47, "a data-page value is listed twice")
 	assert.Len(t, PagesOn(AuthServer), 24)
 	assert.Contains(t, PagesOn(AuthServer), "keep-signed-in")
-	assert.Len(t, PagesOn(AdminConsole), 22)
+	assert.Len(t, PagesOn(AdminConsole), 23)
 
 	var classes []string
 	for _, g := range classGroups {

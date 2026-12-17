@@ -620,7 +620,7 @@
 "adminconsole.error.title" = "Terjadi kesalahan"
 "adminconsole.error.body" = "Konsol admin tidak dapat menyelesaikan permintaan Anda. Coba lagi sebentar lagi. Log server mencatat penyebabnya dengan ID permintaan di bawah ini."
 "adminconsole.error.request_id_label" = "ID permintaan:"
-"adminconsole.error.settings_unavailable_title" = "Server autentikasi tidak dapat dihubungi"
+"adminconsole.error.settings_unavailable_title" = "Pengaturan konsol tidak dapat dimuat"
 # The two middleware.SettingsCache refusals, drawn on a page of their own
 # (settings_unavailable.html) rather than the error page above: both mean the settings
 # the page layout renders from are the thing that is missing.
@@ -647,8 +647,22 @@
 "adminconsole.sign_in_error.step_up_retry.title" = "Masuk lagi untuk melanjutkan"
 "adminconsole.sign_in_error.step_up_retry.body" = "Halaman ini memerlukan proses masuk baru, dan pengalihan otomatis dihentikan untuk menghindari pengulangan. Coba masuk lagi atau kembali ke beranda."
 "adminconsole.sign_in_error.try_again" = "Masuk lagi"
-"adminconsole.step_up.signed_in_again" = "Anda telah masuk lagi. Tinjau detail saat ini, masukkan kembali perubahan apa pun, lalu kirimkan tindakan lagi."
+"adminconsole.step_up.signed_in_again" = "Anda telah masuk lagi. Jika ada perubahan yang belum disimpan, masukkan kembali lalu simpan."
 "adminconsole.step_up.required" = "Masuk lagi untuk melanjutkan."
+"adminconsole.admin_settings.verification.label" = "Verifikasi administrator"
+"adminconsole.admin_settings.verification.trust" = "Percayai peramban yang diingat"
+"adminconsole.admin_settings.verification.entry" = "Verifikasi saat masuk ke konsol"
+"adminconsole.admin_settings.verification.selective" = "Verifikasi selektif"
+"adminconsole.admin_settings.verification.hint" = "Kepercayaan mengizinkan semua tindakan yang diperbolehkan, termasuk melihat rahasia, tanpa kode. Untuk tindakan sensitif, verifikasi selektif mengharuskan Anda masuk dalam 30 menit terakhir dengan kode jika faktor kedua aktif atau dengan kata sandi jika tidak."
+"adminconsole.step_up.advance" = "Beberapa tindakan di halaman ini mengharuskan Anda baru saja masuk. Anda dapat masuk lagi sekarang atau saat diminta."
+"adminconsole.step_up.advance_skipped" = "Anda melewati kode di peramban ini. Anda dapat memverifikasi identitas sekarang atau saat diminta."
+"adminconsole.step_up.admin" = "Verifikasi identitas Anda untuk mengakses bagian konsol admin ini."
+"adminconsole.step_up.skipped" = "Anda melewati kode di peramban ini. Verifikasi identitas Anda untuk melanjutkan."
+"adminconsole.step_up.secret" = "Anda melewati kode di peramban ini. Verifikasi identitas Anda untuk melihat atau mengganti client secret."
+"adminconsole.step_up.fresh" = "Tindakan ini mengharuskan Anda baru saja masuk. Verifikasi identitas Anda untuk melanjutkan."
+"adminconsole.step_up.last_admin" = "Bantuan untuk administrator terakhir"
+"adminconsole.step_up.recovery" = "Ponsel hilang? Saat diminta memasukkan kode, pilih opsi untuk menggunakan kode pemulihan. Jika tidak ada kode, hubungi administrator."
+"adminconsole.step_up.verified" = "Identitas Anda sudah diverifikasi. Jika ponsel hilang, masukkan kata sandi untuk menonaktifkan autentikasi dua faktor, lalu atur kembali."
 
 # The admin API refused the console's access token (#427 decision 17): the home page's one-time
 # notice, and the description an AJAX request is answered with.
@@ -660,6 +674,7 @@
 "adminconsole.refusal.not_found" = "Maaf, item yang Anda cari tidak ditemukan. Item itu mungkin sudah dihapus, atau alamatnya salah."
 "adminconsole.refusal.insufficient_scope" = "Anda tidak memiliki izin untuk melakukan tindakan ini."
 "adminconsole.refusal.manage_scope_required" = "Hanya orang yang memiliki authserver:manage yang dapat melakukan perubahan ini."
+"adminconsole.refusal.self_change_requires_account" = "Gunakan Akun untuk mengubah alamat email, kata sandi, atau autentikasi dua faktor Anda sendiri."
 "adminconsole.admin_common.manage_only_change_notice" = "Hanya orang yang memiliki authserver:manage yang dapat mengubah ini."
 "adminconsole.admin_common.next_sign_in_note" = "Jika sudah masuk, mereka akan mendapatkannya saat masuk berikutnya."
 "adminconsole.admin_common.builtin_permission_help.label" = "Apa yang diizinkan oleh izin ini"

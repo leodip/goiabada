@@ -123,7 +123,8 @@ Preserve the row locks that make security decisions atomic:
   refuses a granular join `403 MANAGE_SCOPE_REQUIRED` after an administrative grant). For a user's
   profile, address, phone and email verification code issuance, every caller (including
   `authserver:manage`) takes `AcquireManagePermissionRow` then `GetUserByIDForUpdate` on every
-  attempt, skipping only the target-policy reads for `authserver:manage`; for a user's attributes
+  attempt. `authserver:manage` skips the target-policy reads except when issuing an email
+  verification code while selective verification is due. For a user's attributes
   (create, update and delete), profile picture upload and removal and a group's attributes (create,
   update and delete), every caller (including `authserver:manage`) takes
   `AcquireManagePermissionRow` first with no extra parent-row lock, checks user or group holdings

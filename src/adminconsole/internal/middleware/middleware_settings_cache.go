@@ -5,15 +5,15 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/leodip/goiabada/adminconsole/internal/publicsettings"
 	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
-	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/errs"
 )
 
 // settingsGetter is what the middleware needs of the public settings cache: the settings, from the
 // cache or from the one fetch every request arriving during it shares (#441).
 type settingsGetter interface {
-	Get(ctx context.Context) (*api.PublicSettingsResponse, error)
+	Get(ctx context.Context) (*publicsettings.Settings, error)
 }
 
 // settingsUnavailableWriter answers a request the console holds no settings for, with the page
@@ -28,7 +28,7 @@ func SettingsCache(settingsCache settingsGetter, unavailable settingsUnavailable
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// Fetch settings from cache (auto-refreshes if expired)
-			publicSettings, err := settingsCache.Get(r.Context())
+			settings, err := settingsCache.Get(r.Context())
 			if err != nil {
 				// The detail goes to the log rather than to the browser. It names the auth
 				// server's address and whatever the transport failed with, which the operator
@@ -69,7 +69,7 @@ func SettingsCache(settingsCache settingsGetter, unavailable settingsUnavailable
 			// They are localized, which they could not be until i18n.Locale was
 			// moved ahead of this middleware on the application branch. Server.initMiddleware
 			// records why that reorder is safe.
-			if publicSettings.Issuer == "" {
+			if settings.Issuer == "" {
 				// Decision 9's shape needs an error value to carry a stack, and this arm refuses
 				// a successful response rather than handling a failure, so it raises its own.
 				// Without it this is the one 500 in the tree logged with nothing to locate it by.
@@ -83,7 +83,8 @@ func SettingsCache(settingsCache settingsGetter, unavailable settingsUnavailable
 			// record.Settings first, a persistence model with 32 fields of which four were ever
 			// filled and the other 28 sat at their zero values, so a reader that reached for one
 			// got a plausible answer that had never come from anywhere (#350).
-			next.ServeHTTP(w, r.WithContext(reqctx.WithSettings(r.Context(), publicSettings)))
+			ctx := reqctx.WithSettings(r.Context(), settings.PublicSettingsResponse)
+			next.ServeHTTP(w, r.WithContext(reqctx.WithAdminVerification(ctx, settings.AdminVerification)))
 		})
 	}
 }

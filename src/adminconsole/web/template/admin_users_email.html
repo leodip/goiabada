@@ -9,7 +9,14 @@
 {{- $canEdit := and $hasWrite .callerCan.Change }}
 {{- $blockedByManage := and $hasWrite (not .callerCan.Change) }}
 
-{{ if $canEdit }}
+{{ if and .user.Subject .loggedInUser (eq .user.Subject .loggedInUser.Subject) }}
+<div class="panel">
+  <div class="panel-body stacked">
+    <a class="text-link" href="/account/email">{{ T $.ctx "adminconsole.account_menu.email" }}</a>
+    {{ if .smtpEnabled }}<a class="text-link" href="/account/email-verification">{{ T $.ctx "adminconsole.account_menu.email_verification" }}</a>{{ end }}
+  </div>
+</div>
+{{ else if $canEdit }}
 {{/* Field refusals are drawn directly under #email as a field-error (#845). Access refusals with
      no field stay in #email-form-error at the top. A pending self-service change is shown
      read-only above the form (#947 decision 11). */}}

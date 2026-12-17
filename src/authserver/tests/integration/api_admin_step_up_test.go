@@ -69,8 +69,34 @@ func TestAPIAdmin_StepUpEnforcement(t *testing.T) {
 	requireDatabaseAuditLogs(t)
 	ctx := context.Background()
 	auditReaderToken, _ := createAdminClientWithToken(t)
+	changeSettings(t, func(s *record.Settings) { s.AdminVerification = record.AdminSelective })
+
+	t.Run("default trusts remembered grants for routine work and audited secret reads", func(t *testing.T) {
+		changeSettings(t, func(s *record.Settings) { s.AdminVerification = record.AdminTrust })
+		user := consoleSignInUser(t, "en")
+		grantAuthServerPermissions(t, user.ID, builtin.ManagePermissionIdentifier)
+		token, _ := issueRememberedBrowserGrant(t, createHTTPClient(t), consoleAdminSignInClient(t, builtin.ManagePermissionIdentifier), user, nil)
+		target := newTargetClient(t)
+		path := fmt.Sprintf("/api/v1/admin/clients/%d/secret", target.clientID)
+		resp, id := sendAdmin(t, token, http.MethodGet, path, nil)
+		defer func() { _ = resp.Body.Close() }()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		require.Len(t, auditRows(t, auditReaderToken, audit.EventViewedClientSecret, id), 1)
+		resp2, _ := sendAdmin(t, token, http.MethodPut, fmt.Sprintf("/api/v1/admin/users/%d/profile", user.ID), api.UpdateUserProfileRequest{Username: user.Username, GivenName: "Updated"})
+		_ = resp2.Body.Close()
+		require.Equal(t, http.StatusOK, resp2.StatusCode)
+		for _, action := range []string{"password", "otp", "email"} {
+			refusal, _ := sendAdmin(t, token, http.MethodPut, fmt.Sprintf("/api/v1/admin/users/%d/%s", user.ID, action), nil)
+			require.Equal(t, http.StatusForbidden, refusal.StatusCode)
+			require.Equal(t, "SELF_CHANGE_REQUIRES_ACCOUNT", errorCodeOf(t, refusal))
+		}
+		self, _ := sendAdmin(t, token, http.MethodPost, fmt.Sprintf("/api/v1/admin/users/%d/email/verification-code", user.ID), nil)
+		require.Equal(t, http.StatusForbidden, self.StatusCode)
+		require.Equal(t, "SELF_CHANGE_REQUIRES_ACCOUNT", errorCodeOf(t, self))
+	})
 
 	t.Run("authorized direct self-targeted admin change", func(t *testing.T) {
+		changeSettings(t, func(s *record.Settings) { s.AdminVerification = record.AdminVerifyAtEntry })
 		adminUser := consoleSignInUser(t, "en")
 		grantAuthServerPermissions(t, adminUser.ID, builtin.ManagePermissionIdentifier)
 
@@ -121,12 +147,20 @@ func TestAPIAdmin_StepUpEnforcement(t *testing.T) {
 	})
 
 	t.Run("support action for another user", func(t *testing.T) {
+		changeSettings(t, func(s *record.Settings) { s.AdminVerification = record.AdminVerifyAtEntry })
 		supportUser := consoleSignInUser(t, "en")
 		grantAuthServerPermissions(t, supportUser.ID, builtin.SupportUsersPermissionIdentifier)
 		targetUser := consoleSignInUser(t, "en")
 
 		supportClient := consoleAdminSignInClient(t, builtin.SupportUsersPermissionIdentifier)
 		markedToken, _ := issueRememberedBrowserGrant(t, createHTTPClient(t), supportClient, supportUser, nil)
+
+		// The extra ability for annotated searches takes precedence over entry verification.
+		for _, mark := range []string{"annotateGroupMembership", "annotatePermissionId"} {
+			search, _ := sendAdmin(t, markedToken, http.MethodGet, "/api/v1/admin/users/search?"+mark+"=1", nil)
+			require.Equal(t, http.StatusForbidden, search.StatusCode)
+			assert.Equal(t, "INSUFFICIENT_SCOPE", errorCodeOf(t, search))
+		}
 
 		path := fmt.Sprintf("/api/v1/admin/users/%d/enabled", targetUser.ID)
 		resp, _ := sendAdmin(t, markedToken, http.MethodPut, path, api.UpdateUserEnabledRequest{Enabled: false})
@@ -150,6 +184,7 @@ func TestAPIAdmin_StepUpEnforcement(t *testing.T) {
 	})
 
 	t.Run("ability before step-up and continuing target ceiling for insufficient administrator", func(t *testing.T) {
+		changeSettings(t, func(s *record.Settings) { s.AdminVerification = record.AdminVerifyAtEntry })
 		// 1. Under-scoped caller with remembered_browser gets 403 INSUFFICIENT_SCOPE first.
 		readOnlyUser := consoleSignInUser(t, "en")
 		grantAuthServerPermissions(t, readOnlyUser.ID, builtin.AdminReadPermissionIdentifier)
@@ -199,6 +234,123 @@ func TestAPIAdmin_StepUpEnforcement(t *testing.T) {
 		assert.Equal(t, origGiven, storedTarget.GivenName)
 	})
 
+	t.Run("selective allows routine changes and checks the administrator being reset", func(t *testing.T) {
+		actor := consoleSignInUser(t, "en")
+		grantAuthServerPermissions(t, actor.ID, builtin.ManagePermissionIdentifier)
+		token, _ := issueRememberedBrowserGrant(t, createHTTPClient(t), consoleAdminSignInClient(t, builtin.ManagePermissionIdentifier), actor, nil)
+		target := consoleSignInUser(t, "en")
+		giveAuthenticator(t, target)
+		path := fmt.Sprintf("/api/v1/admin/users/%d", target.ID)
+		checkHint := func(want bool) {
+			resp, _ := sendAdmin(t, token, http.MethodGet, path, nil)
+			defer func() { _ = resp.Body.Close() }()
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+			var result api.GetUserResponse
+			require.NoError(t, json.NewDecoder(resp.Body).Decode(&result))
+			assert.Equal(t, want, result.CallerCan.CredentialVerificationRequired)
+		}
+		checkHint(false)
+		// Ordinary email edits remain available. Promotion changes the check for
+		// both an address change and a change to just its verification status.
+		email := api.UpdateUserEmailRequest{Email: uniqueEmail("updated@account.test"), EmailVerified: true}
+		ordinary, _ := sendAdmin(t, token, http.MethodPut, path+"/email", email)
+		_ = ordinary.Body.Close()
+		require.Equal(t, http.StatusOK, ordinary.StatusCode)
+		grantAuthServerPermissions(t, target.ID, builtin.ManagePermissionIdentifier)
+		checkHint(true)
+		resp, _ := sendAdmin(t, token, http.MethodPut, path+"/profile", api.UpdateUserProfileRequest{Username: target.Username, GivenName: "Routine"})
+		_ = resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		for route, body := range map[string]any{
+			"password": api.UpdateUserPasswordRequest{NewPassword: "newSecurePassword123!"},
+			"otp":      api.UpdateUserOTPRequest{Enabled: false},
+			"email":    api.UpdateUserEmailRequest{Email: email.Email, EmailVerified: false},
+		} {
+			refused, _ := sendAdmin(t, token, http.MethodPut, path+"/"+route, body)
+			assertSelectiveRefusal(t, refused)
+		}
+		change := api.UpdateUserEmailRequest{Email: uniqueEmail("new@account.test")}
+		refused, requestID := sendAdmin(t, token, http.MethodPut, path+"/email", change)
+		assertSelectiveRefusal(t, refused)
+		assertNoAuditEventForRequest(t, auditReaderToken, audit.EventUpdatedUserEmail, requestID)
+		stored, err := database.GetUserByID(ctx, nil, target.ID)
+		require.NoError(t, err)
+		require.NotNil(t, stored)
+		assert.Equal(t, email.Email, stored.Email)
+		assert.True(t, stored.EmailVerified)
+
+		fresh := signInOn(t, createHTTPClient(t), consoleAdminSignInClient(t, builtin.ManagePermissionIdentifier), actor, nil, url.Values{"prompt": {"login"}})
+		saved, _ := sendAdmin(t, fresh.accessToken(t), http.MethodPut, path+"/email", change)
+		_ = saved.Body.Close()
+		require.Equal(t, http.StatusOK, saved.StatusCode)
+		self, _ := sendAdmin(t, fresh.accessToken(t), http.MethodPut, fmt.Sprintf("/api/v1/admin/users/%d/email", actor.ID), email)
+		require.Equal(t, http.StatusForbidden, self.StatusCode)
+		assert.Equal(t, "SELF_CHANGE_REQUIRES_ACCOUNT", errorCodeOf(t, self))
+	})
+
+	t.Run("selective protects administrator email verification code issuance", func(t *testing.T) {
+		actor := consoleSignInUser(t, "en")
+		grantAuthServerPermissions(t, actor.ID, builtin.ManagePermissionIdentifier)
+		client := consoleAdminSignInClient(t, builtin.ManagePermissionIdentifier)
+		token, _ := issueRememberedBrowserGrant(t, createHTTPClient(t), client, actor, nil)
+		issue := func(token string, id int64) (*http.Response, string) {
+			return sendAdmin(t, token, http.MethodPost, fmt.Sprintf("/api/v1/admin/users/%d/email/verification-code", id), nil)
+		}
+		ordinary, _ := issue(token, consoleSignInUser(t, "en").ID)
+		_ = ordinary.Body.Close()
+		require.Equal(t, http.StatusOK, ordinary.StatusCode)
+
+		target := consoleSignInUser(t, "en")
+		grantAuthServerPermissions(t, target.ID, builtin.ManagePermissionIdentifier)
+		pending := uniqueEmail("pending@account.test")
+		code, err := dataCipher.Encrypt("ABCD1234")
+		require.NoError(t, err)
+		saved, _, err := database.TryStorePendingEmailChange(ctx, nil, target.ID, target.Email, target.EmailVerified,
+			target.PasswordHash, target.PendingEmail, nil, pending, code, time.Now().UTC())
+		require.NoError(t, err)
+		require.True(t, saved)
+
+		refused, requestID := issue(token, target.ID)
+		assertSelectiveRefusal(t, refused)
+		assertNoAuditEventForRequest(t, auditReaderToken, audit.EventGeneratedEmailVerificationCode, requestID)
+		stored, err := database.GetUserByID(ctx, nil, target.ID)
+		require.NoError(t, err)
+		require.NotNil(t, stored)
+		assert.True(t, stored.EmailVerified)
+		assert.Equal(t, pending, stored.PendingEmail.String)
+		assert.Equal(t, code, stored.EmailVerificationCodeEncrypted)
+
+		fresh := signInOn(t, createHTTPClient(t), client, actor, nil, url.Values{"prompt": {"login"}})
+		issued, _ := issue(fresh.accessToken(t), target.ID)
+		_ = issued.Body.Close()
+		require.Equal(t, http.StatusOK, issued.StatusCode)
+		self, _ := issue(fresh.accessToken(t), actor.ID)
+		require.Equal(t, http.StatusForbidden, self.StatusCode)
+		assert.Equal(t, "SELF_CHANGE_REQUIRES_ACCOUNT", errorCodeOf(t, self))
+	})
+
+	t.Run("selective distinguishes presentation and policy on the same client settings route", func(t *testing.T) {
+		actor := consoleSignInUser(t, "en")
+		grantAuthServerPermissions(t, actor.ID, builtin.ManagePermissionIdentifier)
+		token, _ := issueRememberedBrowserGrant(t, createHTTPClient(t), consoleAdminSignInClient(t, builtin.ManagePermissionIdentifier), actor, nil)
+		id := newTargetClient(t).clientID
+		path := fmt.Sprintf("/api/v1/admin/clients/%d", id)
+		current := expectedSettingsFromClientByID(t, id)
+		update := api.UpdateClientSettingsRequest{
+			ClientIdentifier: current.ClientIdentifier, Enabled: current.Enabled,
+			ConsentRequired: current.ConsentRequired, Description: "New description", ExpectedSettings: current,
+		}
+		resp, _ := sendAdmin(t, token, http.MethodPut, path, update)
+		_ = resp.Body.Close()
+		require.Equal(t, http.StatusOK, resp.StatusCode)
+		update.ExpectedSettings = expectedSettingsFromClientByID(t, id)
+		require.Equal(t, update.Description, update.ExpectedSettings.Description)
+		update.ConsentRequired = !current.ConsentRequired
+		refused, _ := sendAdmin(t, token, http.MethodPut, path, update)
+		assertSelectiveRefusal(t, refused)
+		assert.Equal(t, current.ConsentRequired, storedClient(t, id).ConsentRequired)
+	})
+
 	t.Run("indirect grants and settings writes", func(t *testing.T) {
 		adminUser := consoleSignInUser(t, "en")
 		grantAuthServerPermissions(t, adminUser.ID, builtin.ManagePermissionIdentifier)
@@ -241,7 +393,7 @@ func TestAPIAdmin_StepUpEnforcement(t *testing.T) {
 			ExpectedPermissionIDs: []int64{manageAccountID},
 		}
 		resp, _ := sendAdmin(t, markedToken, http.MethodPut, userPermsPath, userPermsBody)
-		assertAPIStepUpRefusal(t, resp)
+		assertSelectiveRefusal(t, resp)
 		permsBefore, err := database.GetUserPermissionsByUserID(ctx, nil, targetUser.ID)
 		require.NoError(t, err)
 		assert.Len(t, permsBefore, 1, "user permissions unchanged after marked refusal")
@@ -257,7 +409,7 @@ func TestAPIAdmin_StepUpEnforcement(t *testing.T) {
 		groupMembersPath := fmt.Sprintf("/api/v1/admin/groups/%d/members", groupID)
 		addMemberBody := api.AddGroupMemberRequest{UserID: targetUser.ID}
 		resp, _ = sendAdmin(t, markedToken, http.MethodPost, groupMembersPath, addMemberBody)
-		assertAPIStepUpRefusal(t, resp)
+		assertSelectiveRefusal(t, resp)
 		ugBefore, err := database.GetUserGroupByUserIDAndGroupID(ctx, nil, targetUser.ID, groupID)
 		require.NoError(t, err)
 		assert.Nil(t, ugBefore, "group membership unchanged after marked refusal")
@@ -279,7 +431,7 @@ func TestAPIAdmin_StepUpEnforcement(t *testing.T) {
 			ExpectedClientCount:   intPtr(0),
 		}
 		resp, _ = sendAdmin(t, markedToken, http.MethodPut, rolePermsPath, rolePermsBody)
-		assertAPIStepUpRefusal(t, resp)
+		assertSelectiveRefusal(t, resp)
 		rpBefore, err := database.GetRolePermissionsByRoleID(ctx, nil, role.ID)
 		require.NoError(t, err)
 		assert.Empty(t, rpBefore, "role permissions unchanged after marked refusal")
@@ -294,7 +446,7 @@ func TestAPIAdmin_StepUpEnforcement(t *testing.T) {
 		// 4. PUT /api/v1/admin/clients/{id}/administrative-scopes
 		adminScopesPath := fmt.Sprintf("/api/v1/admin/clients/%d/administrative-scopes", targetClient.clientID)
 		resp, _ = sendAdmin(t, markedToken, http.MethodPut, adminScopesPath, map[string]any{"allowed": true})
-		assertAPIStepUpRefusal(t, resp)
+		assertSelectiveRefusal(t, resp)
 		assert.False(t, storedClient(t, targetClient.clientID).AdministrativeScopesAllowed)
 
 		okResp, _ = sendAdmin(t, freshToken, http.MethodPut, adminScopesPath, map[string]any{"allowed": true})
@@ -323,7 +475,7 @@ func TestAPIAdmin_StepUpEnforcement(t *testing.T) {
 			AccountDeletionEnabled:                    &origSettings.AccountDeletionEnabled,
 		}
 		resp, _ = sendAdmin(t, markedToken, http.MethodPut, "/api/v1/admin/settings/general", generalBody)
-		assertAPIStepUpRefusal(t, resp)
+		assertSelectiveRefusal(t, resp)
 		afterMarkedSettings, err := database.GetSettingsByID(ctx, nil, 1)
 		require.NoError(t, err)
 		assert.Equal(t, origSettings.AppName, afterMarkedSettings.AppName, "settings must not change on marked refusal")
@@ -371,14 +523,14 @@ func TestAPIAdmin_StepUpEnforcement(t *testing.T) {
 
 		// Scoped remembered_browser token gets 401 step-up, with no secret disclosed and no audit.
 		markedSecretResp, markedSecretReqID := sendAdmin(t, markedManageToken, http.MethodGet, secretPath, nil)
-		assertAPIStepUpRefusal(t, markedSecretResp)
+		assertSelectiveRefusal(t, markedSecretResp)
 		assertNoAuditEventForRequest(t, auditReaderToken, audit.EventViewedClientSecret, markedSecretReqID)
 
 		// Insufficient administrator (manage-clients) on an admin client: step-up first, then target ceiling.
 		adminClientSecretPath := fmt.Sprintf("/api/v1/admin/clients/%d/secret", adminTargetClient.clientID)
 		markedClientAdminToken, _ := issueRememberedBrowserGrant(t, createHTTPClient(t), clientAdminApp, clientAdmin, nil)
 		resp, reqID := sendAdmin(t, markedClientAdminToken, http.MethodGet, adminClientSecretPath, nil)
-		assertAPIStepUpRefusal(t, resp)
+		assertSelectiveRefusal(t, resp)
 		assert.Empty(t, refusalRows(t, auditReaderToken, reqID))
 
 		freshClientAdmin := signInOn(t, createHTTPClient(t), clientAdminApp, clientAdmin, nil, url.Values{
@@ -401,12 +553,12 @@ func TestAPIAdmin_StepUpEnforcement(t *testing.T) {
 		// GET /api/v1/admin/users/{id}/export
 		exportPath := fmt.Sprintf("/api/v1/admin/users/%d/export", exportTarget.ID)
 		markedExportResp, markedExportReqID := sendAdmin(t, markedManageToken, http.MethodGet, exportPath, nil)
-		assertAPIStepUpRefusal(t, markedExportResp)
+		assertSelectiveRefusal(t, markedExportResp)
 		assertNoAuditEventForRequest(t, auditReaderToken, audit.EventExportedUserData, markedExportReqID)
 
 		// admin-read with remembered_browser is also challenged.
 		markedReadExportResp, _ := sendAdmin(t, markedReadOnlyToken, http.MethodGet, exportPath, nil)
-		assertAPIStepUpRefusal(t, markedReadExportResp)
+		assertSelectiveRefusal(t, markedReadExportResp)
 
 		// Fresh unmarked grant downloads the user export.
 		okExportResp, _ := sendAdmin(t, freshManage.accessToken(t), http.MethodGet, exportPath, nil)
@@ -415,6 +567,17 @@ func TestAPIAdmin_StepUpEnforcement(t *testing.T) {
 		exportBytes, err := io.ReadAll(okExportResp.Body)
 		require.NoError(t, err)
 		assert.Contains(t, string(exportBytes), exportTarget.Email)
+
+		// The window cannot outlive its session, even on a previously authorized client.
+		grant := freshManage.accessToken(t)
+		session, err := database.GetUserSessionBySessionIdentifier(ctx, nil, extractSidClaim(t, grant))
+		require.NoError(t, err)
+		require.NotNil(t, session)
+		require.NoError(t, database.DeleteUserSession(ctx, nil, session.ID))
+		ended, requestID := sendAdmin(t, grant, http.MethodGet, secretPath, nil)
+		require.Equal(t, http.StatusUnauthorized, ended.StatusCode)
+		assert.Equal(t, "INVALID_TOKEN", errorCodeOf(t, ended))
+		assertNoAuditEventForRequest(t, auditReaderToken, audit.EventViewedClientSecret, requestID)
 	})
 
 	t.Run("preview exceptions and ordinary reads stay open under remembered_browser", func(t *testing.T) {
@@ -547,7 +710,7 @@ func TestAPIAdmin_StepUpEnforcement(t *testing.T) {
 
 		// Real PUT challenges remembered_browser before making any change.
 		putResp, _ := sendAdmin(t, markedToken, http.MethodPut, policyPath, putPayload)
-		assertAPIStepUpRefusal(t, putResp)
+		assertSelectiveRefusal(t, putResp)
 
 		afterMarkedGet, _ := sendAdmin(t, markedToken, http.MethodGet, policyPath, nil)
 		afterMarkedBody, err := io.ReadAll(afterMarkedGet.Body)
@@ -568,4 +731,11 @@ func TestAPIAdmin_StepUpEnforcement(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, http.StatusOK, okPut.StatusCode, "unmarked PUT %s body=%s", policyPath, string(okBody))
 	})
+}
+
+func assertSelectiveRefusal(t *testing.T, resp *http.Response) {
+	t.Helper()
+	require.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+	assert.Equal(t, strings.Replace(stepUpChallenge, `max_age="300"`, `max_age="1799"`, 1), resp.Header.Get("WWW-Authenticate"))
+	assert.Equal(t, "INSUFFICIENT_USER_AUTHENTICATION", errorCodeOf(t, resp))
 }

@@ -422,3 +422,39 @@ func TestRequireNoRememberedBrowser_DPoPChallengeFollowsUsedScheme(t *testing.T)
 	assertChainAnswer(t, want, rr)
 	assert.False(t, reached)
 }
+
+func TestSelectiveAdminVerificationWindow(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		enrolled  bool
+		methods   []string
+		qualifies bool
+	}{
+		{"password", false, []string{"pwd"}, true},
+		{"authenticator", true, []string{"pwd", "otp"}, true},
+		{"recovery", true, []string{"pwd", "recovery_code"}, true},
+		{"skipped", true, []string{"pwd", "remembered_browser"}, false},
+		{"password alone after enrollment", true, []string{"pwd"}, false},
+		{"no proof", false, nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := reqctx.WithSettings(t.Context(), &record.Settings{AdminVerification: record.AdminSelective})
+			ctx = reqctx.WithActingUserID(ctx, 42)
+			ctx = reqctx.WithActingUserOTP(ctx, tc.enrolled)
+			ctx = reqctx.WithBearerToken(ctx, stepUpToken(map[string]any{"amr": tc.methods, "auth_time": signedInAgo(0)}))
+			for _, step := range []struct {
+				elapsed time.Duration
+				path    string
+			}{
+				{0, "/clients/1/secret"},
+				{10 * time.Minute, "/users/2/export"},
+				{29 * time.Minute, "/clients/3/redirect-uris"},
+				{1799 * time.Second, "/clients/4/secret"},
+				{30 * time.Minute, "/clients/5/secret"},
+			} {
+				r := httptest.NewRequestWithContext(ctx, http.MethodGet, step.path, nil)
+				assert.Equal(t, !tc.qualifies || step.elapsed >= 30*time.Minute, AdminVerificationDue(r, stepUpNow.Add(step.elapsed)), step.path)
+			}
+		})
+	}
+}

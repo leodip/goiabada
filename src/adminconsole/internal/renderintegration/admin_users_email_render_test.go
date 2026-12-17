@@ -10,6 +10,32 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
+func TestRender_AdminUsersEmail_SelfService(t *testing.T) {
+	for _, smtp := range []bool{true, false} {
+		out := renderPageAt(t, "/admin/users/42/email", "/layouts/menu_layout.html", "/admin_users_email.html", map[string]any{
+			"user":      &api.UserResponse{ID: 42, Subject: "me", Email: "me@example.com"},
+			"callerCan": api.UserCallerCanResponse{Change: true},
+		}, map[string]any{"sub": "me"}, "en", smtp)
+		assert.Contains(t, out, `href="/account/email"`)
+		assert.Equal(t, smtp, strings.Contains(out, `href="/account/email-verification"`))
+		assert.NotContains(t, out, `name="emailVerified"`)
+		assert.NotContains(t, out, `id="btnSave"`)
+	}
+}
+
+func TestRender_AdminUsersEmail_SelectiveWarning(t *testing.T) {
+	for _, due := range []bool{true, false} {
+		out := renderPageWithPolicy(t, sharedRenderer, "/admin/users/42/email", "/layouts/menu_layout.html", "/admin_users_email.html", map[string]any{
+			"user":              &api.UserResponse{ID: 42, Subject: "other", Email: "other@example.com"},
+			"callerCan":         api.UserCallerCanResponse{Change: true, CredentialVerificationRequired: due},
+			"verifyCredentials": due,
+		}, map[string]any{"sub": "me", "amr": []string{"pwd", "remembered_browser"}}, "openid authserver:manage", "en",
+			&api.PublicSettingsResponse{AppName: "Test"}, "selective")
+		assert.Equal(t, due, strings.Contains(out, `action="/auth/verify"`))
+		assert.Contains(t, out, `name="emailVerified"`)
+	}
+}
+
 // A user's Email tab in the admin console shows a discreet read-only notice above the form while a
 // self-service email change is pending, naming the pending address and saying that saving the form
 // discards it, with no confirm or cancel action (#947 decision 11).

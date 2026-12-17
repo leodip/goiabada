@@ -121,12 +121,12 @@ func settingsSectionSaves() []settingsSectionSave {
 			name: "remember browser",
 			path: "/api/v1/admin/settings/remember-browser",
 			body: func(*testing.T) string {
-				return `{"enabled":true,"lifetimeDays":60}`
+				return `{"enabled":true,"lifetimeDays":60,"adminVerification":"selective"}`
 			},
 			handler: func(database settingsRememberBrowserDatabase, auditLogger AuditLogger) http.Handler {
 				return HandleSettingsRememberBrowserPut(database, auditLogger)
 			},
-			owns: []string{"RememberBrowserEnabled", "RememberBrowserLifetimeDays"},
+			owns: []string{"RememberBrowserEnabled", "RememberBrowserLifetimeDays", "AdminVerification"},
 		},
 		{
 			name: "tokens",
@@ -192,6 +192,7 @@ func settingsAsTheRequestLoadedThem() record.Settings {
 		KeepSignedInMaxLifetimeInSeconds:        86400,
 		RememberBrowserEnabled:                  false,
 		RememberBrowserLifetimeDays:             14,
+		AdminVerification:                       record.AdminTrust,
 		SMTPHost:                                "before.example.test",
 		SMTPPort:                                25,
 		SMTPUsername:                            "before",
@@ -230,6 +231,7 @@ func settingsSavedMeanwhile() record.Settings {
 		KeepSignedInMaxLifetimeInSeconds:          86401,
 		RememberBrowserEnabled:                    true,
 		RememberBrowserLifetimeDays:               45,
+		AdminVerification:                         record.AdminVerifyAtEntry,
 		AESEncryptionKeyLegacy:                    []byte("legacy"),
 		SMTPHost:                                  "meanwhile.example.test",
 		SMTPPort:                                  2525,
@@ -541,8 +543,9 @@ var settingsSectionReplaced = map[string]func(stored record.Settings) map[string
 	},
 	"remember browser": func(stored record.Settings) map[string]interface{} {
 		return map[string]interface{}{"old": map[string]interface{}{
-			"enabled":       stored.RememberBrowserEnabled,
-			"lifetime_days": stored.RememberBrowserLifetimeDays,
+			"enabled":            stored.RememberBrowserEnabled,
+			"lifetime_days":      stored.RememberBrowserLifetimeDays,
+			"admin_verification": stored.AdminVerification,
 		}}
 	},
 	"tokens": func(stored record.Settings) map[string]interface{} {

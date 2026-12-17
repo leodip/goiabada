@@ -116,9 +116,16 @@ func renderPageWith(t *testing.T, path, layout, page string, bind map[string]int
 // for an anonymous request with no JWTInfo on the context).
 func renderPageWithScope(t *testing.T, renderer *render.Renderer, path, layout, page string, bind map[string]interface{},
 	idTokenClaims jwt.MapClaims, scope, locale string, settings *api.PublicSettingsResponse) string {
+	t.Helper()
+	return renderPageWithPolicy(t, renderer, path, layout, page, bind, idTokenClaims, scope, locale, settings, "")
+}
+
+func renderPageWithPolicy(t *testing.T, renderer *render.Renderer, path, layout, page string, bind map[string]interface{},
+	idTokenClaims jwt.MapClaims, scope, locale string, settings *api.PublicSettingsResponse, policy string) string {
 
 	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req = req.WithContext(reqctx.WithAdminVerification(req.Context(), policy))
 	req = req.WithContext(reqctx.WithSettings(req.Context(), settings))
 	if idTokenClaims != nil || scope != "" {
 		jwtInfo := oauthclient.JWTInfo{

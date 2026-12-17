@@ -721,7 +721,7 @@
 "adminconsole.error.title" = "حدث خطأ ما"
 "adminconsole.error.body" = "تعذر على لوحة الإدارة إكمال طلبك. يرجى المحاولة مرة أخرى بعد قليل. يسجل سجل الخادم السبب تحت معرف الطلب أدناه."
 "adminconsole.error.request_id_label" = "معرف الطلب:"
-"adminconsole.error.settings_unavailable_title" = "تعذر الوصول إلى خادم المصادقة"
+"adminconsole.error.settings_unavailable_title" = "تعذر تحميل إعدادات لوحة الإدارة"
 # The two middleware.SettingsCache refusals, drawn on a page of their own
 # (settings_unavailable.html) rather than the error page above: both mean the settings
 # the page layout renders from are the thing that is missing.
@@ -748,8 +748,22 @@
 "adminconsole.sign_in_error.step_up_retry.title" = "تسجيل الدخول مجددًا للمتابعة"
 "adminconsole.sign_in_error.step_up_retry.body" = "تحتاج هذه الصفحة إلى تسجيل دخول جديد، وقد توقف إعادة التوجيه التلقائي لتجنب التكرار. يرجى محاولة تسجيل الدخول مجددًا أو العودة إلى الصفحة الرئيسية."
 "adminconsole.sign_in_error.try_again" = "تسجيل الدخول مجددًا"
-"adminconsole.step_up.signed_in_again" = "تم تسجيل الدخول مجددًا. يرجى مراجعة التفاصيل الحالية، وإعادة إدخال أي تغييرات، ثم إرسال الإجراء مجددًا."
+"adminconsole.step_up.signed_in_again" = "تم تسجيل الدخول مجددًا. إذا كانت لديك تغييرات غير محفوظة، فأدخلها مجددًا واحفظها."
 "adminconsole.step_up.required" = "يرجى تسجيل الدخول مجددًا للمتابعة."
+"adminconsole.admin_settings.verification.label" = "التحقق من المسؤولين"
+"adminconsole.admin_settings.verification.trust" = "الوثوق بالمتصفحات المحفوظة"
+"adminconsole.admin_settings.verification.entry" = "التحقق عند تسجيل الدخول إلى وحدة التحكم"
+"adminconsole.admin_settings.verification.selective" = "التحقق الانتقائي"
+"adminconsole.admin_settings.verification.hint" = "تسمح الثقة بجميع الإجراءات المصرح بها، بما فيها عرض الأسرار، دون رمز. يتطلب التحقق الانتقائي للإجراءات الحساسة تسجيل الدخول خلال آخر 30 دقيقة برمز عند تفعيل العامل الثاني، وبكلمة المرور في غير ذلك."
+"adminconsole.step_up.advance" = "تتطلب بعض الإجراءات في هذه الصفحة تسجيل دخول حديثًا. يمكنك تسجيل الدخول مجددًا الآن أو عندما يطلب منك ذلك."
+"adminconsole.step_up.advance_skipped" = "تخطيت الرمز في هذا المتصفح. يمكنك تأكيد هويتك الآن أو عندما يطلب منك ذلك."
+"adminconsole.step_up.admin" = "يرجى تأكيد هويتك للوصول إلى هذا الجزء من لوحة الإدارة."
+"adminconsole.step_up.skipped" = "تخطيت الرمز في هذا المتصفح. يرجى تأكيد هويتك للمتابعة."
+"adminconsole.step_up.secret" = "تخطيت الرمز في هذا المتصفح. يرجى تأكيد الهوية لعرض client secret أو استبداله."
+"adminconsole.step_up.fresh" = "يتطلب هذا الإجراء تسجيل دخول حديثًا. يرجى تأكيد هويتك للمتابعة."
+"adminconsole.step_up.last_admin" = "مساعدة للمسؤول الأخير"
+"adminconsole.step_up.recovery" = "فقدت هاتفك؟ عند طلب الرمز، يرجى استخدام رمز استرداد بدلًا منه. إذا لم يكن لديك رمز، فيرجى طلب المساعدة من المسؤول."
+"adminconsole.step_up.verified" = "تم التحقق من هويتك بالفعل. إذا فقدت هاتفك، فيرجى إدخال كلمة المرور لإيقاف المصادقة الثنائية ثم إعدادها مجددًا."
 
 # The admin API refused the console's access token (#427 decision 17): the home page's one-time
 # notice, and the description an AJAX request is answered with.
@@ -761,6 +775,7 @@
 "adminconsole.refusal.not_found" = "عذرًا، تعذر العثور على العنصر المطلوب. ربما تم حذفه، أو قد يكون العنوان غير صحيح."
 "adminconsole.refusal.insufficient_scope" = "ليس لديك إذن لتنفيذ هذا الإجراء."
 "adminconsole.refusal.manage_scope_required" = "لا يمكن إجراء هذا التغيير إلا لمن لديه authserver:manage."
+"adminconsole.refusal.self_change_requires_account" = "يرجى الانتقال إلى الحساب لتغيير عنوان البريد الإلكتروني أو كلمة المرور أو إعدادات المصادقة الثنائية الخاصة بك."
 "adminconsole.admin_common.manage_only_change_notice" = "لا يمكن تغيير هذا إلا لمن لديه authserver:manage."
 "adminconsole.admin_common.next_sign_in_note" = "إذا كانوا مسجلين للدخول، فسيحصلون على هذا في المرة القادمة التي يسجلون فيها الدخول."
 "adminconsole.admin_common.builtin_permission_help.label" = "ما يتيحه هذا الإذن"

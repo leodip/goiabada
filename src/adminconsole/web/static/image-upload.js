@@ -477,7 +477,10 @@
           return new Promise(() => {});
         }
         if (isStepUpRequired(response.status, data)) {
-          if (goToStepUp(data)) {
+          if (goToStepUp(data, () => {
+            settle();
+            status.textContent = "";
+          })) {
             return new Promise(() => {});
           }
           throw new Error(data.error_description || t("js.image_upload.upload_failed"));
@@ -528,7 +531,12 @@
           return new Promise(() => {});
         }
         if (isStepUpRequired(response.status, data)) {
-          if (goToStepUp(data)) {
+          if (goToStepUp(data, () => {
+            setBusy(false);
+            if (focusLost()) {
+              deleteButton.focus();
+            }
+          })) {
             return new Promise(() => {});
           }
           throw new Error(data.error_description || t("js.image_upload.delete_failed"));

@@ -21,6 +21,17 @@ const (
 	maxRememberBrowserLifetimeDays = 90
 )
 
+// HandleConsoleVerificationPost serves the console's authenticated session transport.
+// The console uses the policy for guidance. The Admin API checks the live policy itself.
+func HandleConsoleVerificationPost(w http.ResponseWriter, r *http.Request) {
+	settings, ok := reqctx.SettingsFrom(r.Context())
+	if !ok {
+		writeInternalServerError(w, r, reqctx.ErrNoSettings)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, api.ConsoleVerificationResponse{AdminVerification: settings.AdminVerification})
+}
+
 // HandleSettingsRememberBrowserGet - GET /api/v1/admin/settings/remember-browser
 func HandleSettingsRememberBrowserGet() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -31,8 +42,9 @@ func HandleSettingsRememberBrowserGet() http.HandlerFunc {
 		}
 
 		resp := api.SettingsRememberBrowserResponse{
-			Enabled:      settings.RememberBrowserEnabled,
-			LifetimeDays: settings.RememberBrowserLifetimeDays,
+			Enabled:           settings.RememberBrowserEnabled,
+			LifetimeDays:      settings.RememberBrowserLifetimeDays,
+			AdminVerification: settings.AdminVerification,
 		}
 
 		writeJSON(w, r, http.StatusOK, resp)
@@ -70,14 +82,18 @@ func HandleSettingsRememberBrowserPut(
 			return
 		}
 
-		// Both fields are required: a PUT replaces the whole resource (RFC 9110 section 9.3.4),
-		// and lifetimeDays stays bounded to 1..90 inclusive even when enabled is false.
+		// Existing callers send enabled and lifetimeDays. Omission of the newer
+		// verification field preserves the stored policy, even after a concurrent edit.
 		if req.Enabled == nil {
 			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsRememberBrowserEnabledRequired, nil))
 			return
 		}
 		if req.LifetimeDays == nil {
 			writeValidationError(w, r, i18n.NewLocalizedError(i18n.ErrCodeSettingsRememberBrowserLifetimeDaysRequired, nil))
+			return
+		}
+		if req.AdminVerification != nil && !record.ValidAdminVerification(*req.AdminVerification) {
+			writeJSONError(w, "Invalid adminVerification", "INVALID_REQUEST_BODY", http.StatusBadRequest)
 			return
 		}
 		enabled := *req.Enabled
@@ -110,6 +126,9 @@ func HandleSettingsRememberBrowserPut(
 					Enabled:      stored.RememberBrowserEnabled,
 					LifetimeDays: stored.RememberBrowserLifetimeDays,
 				}
+				if req.AdminVerification != nil {
+					stored.AdminVerification = *req.AdminVerification
+				}
 				stored.RememberBrowserEnabled = enabled
 				stored.RememberBrowserLifetimeDays = lifetimeDays
 				return nil
@@ -138,19 +157,21 @@ func HandleSettingsRememberBrowserPut(
 		rememberedbrowser.LogPolicyTransition(r.Context(), auditLogger, adminActorSource(r), loggedInUser, transitionResult)
 
 		resp := api.SettingsRememberBrowserResponse{
-			Enabled:      saved.RememberBrowserEnabled,
-			LifetimeDays: saved.RememberBrowserLifetimeDays,
+			Enabled:           saved.RememberBrowserEnabled,
+			LifetimeDays:      saved.RememberBrowserLifetimeDays,
+			AdminVerification: saved.AdminVerification,
 		}
 
 		writeJSON(w, r, http.StatusOK, resp)
 	}
 }
 
-// rememberBrowserSettingsAuditValues is the two remembered-browser policy settings as
+// rememberBrowserSettingsAuditValues is the remembered-browser policy settings as
 // updated_remember_browser_settings records them under old and new.
 func rememberBrowserSettingsAuditValues(settings *record.Settings) map[string]interface{} {
 	return map[string]interface{}{
-		"enabled":       settings.RememberBrowserEnabled,
-		"lifetime_days": settings.RememberBrowserLifetimeDays,
+		"enabled":            settings.RememberBrowserEnabled,
+		"lifetime_days":      settings.RememberBrowserLifetimeDays,
+		"admin_verification": settings.AdminVerification,
 	}
 }

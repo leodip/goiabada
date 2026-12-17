@@ -9,7 +9,14 @@
 {{- $canEdit := and $hasSupport .callerCan.Change }}
 {{- $blockedByManage := and $hasSupport (not .callerCan.Change) }}
 
-{{ if $canEdit }}
+{{ if and .user.Subject .loggedInUser (eq .user.Subject .loggedInUser.Subject) }}
+<div class="panel">
+  <div class="panel-body stacked">
+    <a class="text-link" href="/account/change-password">{{ T $.ctx "adminconsole.account_menu.change_password" }}</a>
+    <a class="text-link" href="/account/otp">{{ T $.ctx "adminconsole.account_menu.otp" }}</a>
+  </div>
+</div>
+{{ else if $canEdit }}
 {{/* Password validation refusals draw directly under #newPassword (#845). Refusals naming no field
      (such as a refused two-factor removal or an access refusal) stay in #authentication-error at
      the top. The hidden username names the user being edited, so a password manager files the

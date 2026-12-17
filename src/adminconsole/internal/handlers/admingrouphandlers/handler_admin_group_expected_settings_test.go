@@ -389,8 +389,9 @@ func TestHandleSettingsPost_ConcurrentUpdateReloadsFreshStateAndHonorsReloadOutc
 		assert.Contains(t, rec.Header().Get("Location"), "/unauthorized")
 	})
 
-	t.Run("409 reload requiring step-up redirects to step-up sign-in", func(t *testing.T) {
+	t.Run("409 reload requiring step-up offers verification", func(t *testing.T) {
 		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.ExpectRender(httpHelper, "/layouts/no_menu_layout.html", "/verify.html").Once()
 		handlertest.RefuseInternalServerError(t, httpHelper)
 		signIn := &stepUpPreparerStub{}
 
@@ -414,8 +415,7 @@ func TestHandleSettingsPost_ConcurrentUpdateReloadsFreshStateAndHonorsReloadOutc
 		rec := httptest.NewRecorder()
 		HandleSettingsPost(httpHelper, groupSettingsTestStore(t), apiClient, signIn, consoleBaseURL).ServeHTTP(rec, req)
 
-		assert.Equal(t, http.StatusFound, rec.Code)
-		assert.Equal(t, "https://auth.example/authorize?prompt=login", rec.Header().Get("Location"))
+		assert.Empty(t, rec.Header().Get("Location"))
 		assert.Equal(t, consoleBaseURL+"/admin/groups/4/settings?signed_in_again=1", signIn.returnTo)
 	})
 

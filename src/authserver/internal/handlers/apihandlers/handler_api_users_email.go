@@ -8,9 +8,11 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/apimapping"
 	"github.com/leodip/goiabada/authserver/internal/audit"
+	"github.com/leodip/goiabada/authserver/internal/middleware"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/core/api"
@@ -57,6 +59,10 @@ func HandleUserEmailPut(
 			return
 		}
 
+		if refuseSelfCredentialChange(w, r, userID) {
+			return
+		}
+
 		// Parse request body
 		var req api.UpdateUserEmailRequest
 		if decodeErr := json.NewDecoder(r.Body).Decode(&req); decodeErr != nil {
@@ -91,6 +97,9 @@ func HandleUserEmailPut(
 			return
 		}
 		holdsManage := callerHoldsManage(r)
+		// A verified address is a recovery channel. Check the target under the
+		// administrators' lock whenever changing an administrator would need proof.
+		verifyTarget := holdsManage && middleware.AdminVerificationDue(r, time.Now())
 
 		// The address group alone, never the row as read: writing that back would undo a disable, a
 		// password change or an OTP change made while this request was in flight (#471). The write
@@ -105,7 +114,7 @@ func HandleUserEmailPut(
 		user.ForgotPasswordCodeIssuedAt = sql.NullTime{Valid: false}
 		user.ForgotPasswordCodeHash = ""
 
-		if holdsManage {
+		if holdsManage && !verifyTarget {
 			err = database.SetUserEmail(r.Context(), nil, user)
 		} else {
 			err = database.RunInTransaction(r.Context(), func(tx *sql.Tx) error {
@@ -125,7 +134,7 @@ func HandleUserEmailPut(
 				return database.SetUserEmail(r.Context(), tx, user)
 			})
 		}
-		if handleAdministratorChangeRefused(w, r, auditLogger, err) {
+		if handleCredentialChangeRefused(w, r, auditLogger, verifyTarget, err) {
 			return
 		}
 		if errors.Is(err, errAccountGone) {

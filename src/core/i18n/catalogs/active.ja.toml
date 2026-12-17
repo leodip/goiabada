@@ -635,7 +635,7 @@
 "adminconsole.error.title" = "問題が発生しました"
 "adminconsole.error.body" = "管理コンソールはリクエストを完了できませんでした。しばらくしてからもう一度お試しください。原因は、以下のリクエスト ID でサーバーログに記録されています。"
 "adminconsole.error.request_id_label" = "リクエスト ID："
-"adminconsole.error.settings_unavailable_title" = "認証サーバーに接続できません"
+"adminconsole.error.settings_unavailable_title" = "管理コンソールの設定を読み込めません"
 # The two middleware.SettingsCache refusals, drawn on a page of their own
 # (settings_unavailable.html) rather than the error page above: both mean the settings
 # the page layout renders from are the thing that is missing.
@@ -662,8 +662,22 @@
 "adminconsole.sign_in_error.step_up_retry.title" = "続行するにはもう一度ログインしてください"
 "adminconsole.sign_in_error.step_up_retry.body" = "このページを開くには新しいログインが必要であり、繰り返しを防ぐため自動リダイレクトを停止しました。もう一度ログインするか、ホームに戻ってください。"
 "adminconsole.sign_in_error.try_again" = "もう一度ログイン"
-"adminconsole.step_up.signed_in_again" = "再度ログインしました。現在の内容を確認し、変更をもう一度入力してから送信してください。"
+"adminconsole.step_up.signed_in_again" = "再度ログインしました。未保存の変更があった場合は、もう一度入力して保存してください。"
 "adminconsole.step_up.required" = "続行するにはもう一度ログインしてください。"
+"adminconsole.admin_settings.verification.label" = "管理者の本人確認"
+"adminconsole.admin_settings.verification.trust" = "記憶したブラウザーを信頼する"
+"adminconsole.admin_settings.verification.entry" = "コンソールへのログイン時に確認する"
+"adminconsole.admin_settings.verification.selective" = "特定の操作で確認する"
+"adminconsole.admin_settings.verification.hint" = "信頼すると、コードを省略してもシークレットの表示を含むすべての許可された操作ができます。特定の操作で確認する場合、重要な操作には過去30分以内のログインが必要です。二要素認証が有効ならコード、それ以外はパスワードを使います。"
+"adminconsole.step_up.advance" = "このページの一部の操作には最近のログインが必要です。今すぐ再ログインすることも、求められたときに再ログインすることもできます。"
+"adminconsole.step_up.advance_skipped" = "このブラウザーではコードの入力を省略しました。今すぐ本人確認を行うことも、求められたときに行うこともできます。"
+"adminconsole.step_up.admin" = "管理コンソールのこの部分にアクセスするには、本人確認を行ってください。"
+"adminconsole.step_up.skipped" = "このブラウザーではコードの入力を省略しました。続行するには本人確認を行ってください。"
+"adminconsole.step_up.secret" = "このブラウザーではコードの入力を省略しました。client secretの表示や変更には本人確認が必要です。"
+"adminconsole.step_up.fresh" = "この操作には最近のログインが必要です。続行するには本人確認を行ってください。"
+"adminconsole.step_up.last_admin" = "最後の管理者向けのヘルプ"
+"adminconsole.step_up.recovery" = "スマートフォンを紛失した場合は、コード入力画面でリカバリーコードの使用を選んでください。コードがなければ管理者にご相談ください。"
+"adminconsole.step_up.verified" = "本人確認は完了しています。スマートフォンを紛失した場合は、パスワードを入力して二要素認証を無効にし、再設定してください。"
 
 # The admin API refused the console's access token (#427 decision 17): the home page's one-time
 # notice, and the description an AJAX request is answered with.
@@ -675,6 +689,7 @@
 "adminconsole.refusal.not_found" = "お探しの項目が見つかりませんでした。削除されたか、アドレスが間違っている可能性があります。"
 "adminconsole.refusal.insufficient_scope" = "この操作を実行する権限がありません。"
 "adminconsole.refusal.manage_scope_required" = "この変更を行えるのは authserver:manage を持つ担当者だけです。"
+"adminconsole.refusal.self_change_requires_account" = "自分のメールアドレス、パスワード、二要素認証は「アカウント」で変更してください。"
 "adminconsole.admin_common.manage_only_change_notice" = "これを変更できるのは authserver:manage を持つ担当者だけです。"
 "adminconsole.admin_common.next_sign_in_note" = "ログイン中の場合、次回ログイン時に反映されます。"
 "adminconsole.admin_common.builtin_permission_help.label" = "この権限で許可される操作"

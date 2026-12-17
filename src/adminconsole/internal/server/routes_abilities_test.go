@@ -434,8 +434,7 @@ func TestInitRoutes_SignInScopeComesFromPublicSettings(t *testing.T) {
 					"Origin":         "https://console.example.test",
 					"Sec-Fetch-Site": "same-origin",
 				})
-				require.Equal(t, http.StatusFound, rec.Code)
-				loc := rec.Header().Get("Location")
+				loc := stepUpContinueURL(t, rec)
 				require.True(t, strings.HasPrefix(loc, authURL+"/auth/authorize?"), loc)
 				q, err := url.ParseQuery(strings.TrimPrefix(loc, authURL+"/auth/authorize?"))
 				require.NoError(t, err)

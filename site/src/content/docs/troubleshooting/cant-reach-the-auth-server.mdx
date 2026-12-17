@@ -1,21 +1,15 @@
 ---
-title: Can't reach the auth server
-description: Every admin console page answers 500 with "Can't reach the auth server", or signing in fails.
+title: Can't load console settings
+description: Every admin console page answers 500 with "Can't load console settings", or signing in fails.
 ---
 
 import { Aside, CardGrid, LinkCard, Steps } from '@astrojs/starlight/components';
 
-This page helps you when the admin console can't talk to the auth server.
+This page helps you find out why the admin console can't load its settings from the auth server.
 
 ## What you see
 
-Every admin console page answers `500` with a page titled "Can't reach the auth server":
-
-```
-The admin console couldn't load its settings from the auth server. Try again in a moment. The server log records the cause under the request ID below.
-```
-
-The admin console's log has `unable to fetch settings from the auth server`, and its `error` says what the connection failed with: a name that doesn't resolve, a connection refused, a timeout, or a certificate the admin console doesn't trust. Or it starts `authserver returned status`, when something answered with an error instead of the settings. Or it has `a redirect to` and an address, when something answered with a redirect.
+Every admin console page returns `500` and shows **Can't load console settings**. Use the request ID on the page to find `unable to fetch settings from the auth server` in the admin console's log. Read the `error` field for the cause.
 
 For up to 30 seconds after the auth server goes away, while the admin console still holds its settings, a page that needs a session answers **Something went wrong** instead; the home page still shows to a visitor who isn't signed in.
 
@@ -25,10 +19,11 @@ An admin console that starts while the auth server isn't answering waits for it 
 
 ## Why it happens
 
-The admin console calls the auth server on every page, for its settings and for everything it shows. It calls it at `GOIABADA_AUTHSERVER_INTERNALBASEURL`, or at `GOIABADA_AUTHSERVER_BASEURL` when the internal URL is empty. Those are the admin console's own variables: set on the auth server alone, they do nothing for the admin console.
+The admin console reads public settings from the auth server and uses its own client credentials to read the administrator verification policy. Both requests use `GOIABADA_AUTHSERVER_INTERNALBASEURL`, or `GOIABADA_AUTHSERVER_BASEURL` when the internal URL is empty. Set these variables on the admin console.
 
 The usual causes:
 
+- **The auth server refused the console's credentials.** If the log shows `invalid_client` for `admin-console-client`, [check the console's client secret](/troubleshooting/locked-out-of-the-admin-console/#the-admin-consoles-client-secret-changed).
 - **The auth server isn't running yet,** or stopped. Check its own `/health`.
 - **The internal URL is wrong for where the admin console runs.** Inside Docker Compose, `localhost` is the admin console's own container, not the auth server's. Use the auth server's service name, such as `https://goiabada-authserver:9443`.
 - **The internal URL is empty, and the public URL isn't reachable from inside,** such as a public hostname that only resolves outside your network, or a firewall that stops the admin console's host from reaching it.
@@ -43,7 +38,7 @@ The usual causes:
 
 1. Find the URL the admin console calls: its `GOIABADA_AUTHSERVER_INTERNALBASEURL`, or its `GOIABADA_AUTHSERVER_BASEURL` when that's empty.
 
-2. Run the admin console's `check-authserver` command where the admin console runs: [with Docker Compose](#run-the-check-with-docker-compose), [on Kubernetes](#run-the-check-on-kubernetes) or [with native binaries](#run-the-check-with-native-binaries). It asks that URL for the settings once, as the admin console does: it trusts the same certificate authorities and follows no redirect. It needs no session keys or client secret.
+2. Run the admin console's `check-authserver` command where the admin console runs: [with Docker Compose](#run-the-check-with-docker-compose), [on Kubernetes](#run-the-check-on-kubernetes) or [with native binaries](#run-the-check-with-native-binaries). It checks only the public settings. It trusts the same certificate authorities as the console and follows no redirects. It needs no session keys or client secret.
 
    When the auth server answers with its settings, the check prints the URL and exits `0`:
 
@@ -51,9 +46,11 @@ The usual causes:
    GET https://goiabada-authserver:9443/api/public/settings answered with the auth server's public settings
    ```
 
-   If the request fails, it prints the error the admin console logs and exits `1`; match it against the causes above. If `GOIABADA_AUTHSERVER_BASEURL`, `GOIABADA_AUTHSERVER_INTERNALBASEURL` or `GOIABADA_ADMINCONSOLE_INTERNAL_CA_FILE` is malformed, or you passed an argument, it prints why and exits `2` without making a request.
+   The check can succeed even when the auth server rejects the console's credentials. If pages still fail, look for a token error or a refusal of the `verification-policy` request in the console log. Check the auth server's log for the reason.
 
-3. Set the admin console's `GOIABADA_AUTHSERVER_INTERNALBASEURL` to an address the check reaches, and restart the admin console.
+   If the request fails, the command prints the error and exits `1`. Match it against the causes above. If `GOIABADA_AUTHSERVER_BASEURL`, `GOIABADA_AUTHSERVER_INTERNALBASEURL` or `GOIABADA_ADMINCONSOLE_INTERNAL_CA_FILE` is malformed, or you passed an argument, it prints why and exits `2` without making a request.
+
+3. If the URL is wrong, set the admin console's `GOIABADA_AUTHSERVER_INTERNALBASEURL` to an address the check reaches, and restart the admin console.
 
 </Steps>
 

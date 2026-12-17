@@ -732,6 +732,7 @@ func otpJWTRequest(method, path string, form url.Values) *http.Request {
 func TestHandleOTPGet_EnrollmentStepUpRedirectsToSignIn(t *testing.T) {
 	t.Run("first GET redirects to subject-bound step-up", func(t *testing.T) {
 		httpHelper := handlersmocks.NewHTTPHelper(t)
+		handlertest.ExpectRender(httpHelper, "/layouts/no_menu_layout.html", "/verify.html").Once()
 		handlertest.RefuseInternalServerError(t, httpHelper)
 		client := newStubAPIClient(false)
 		client.enrollmentErr = stepUpRefusal
@@ -748,8 +749,7 @@ func TestHandleOTPGet_EnrollmentStepUpRedirectsToSignIn(t *testing.T) {
 			ACRValues:       "urn:goiabada:level2_optional",
 			ExpectedSubject: "user-sub-otp-1",
 		}, signIn.options)
-		assert.Equal(t, http.StatusFound, rr.Code)
-		assert.Equal(t, "https://auth.example.test/auth/authorize?from=the-helper", rr.Header().Get("Location"))
+		assert.Empty(t, rr.Header().Get("Location"))
 		cookies := rr.Result().Cookies()
 		require.Len(t, cookies, 1)
 		assert.Equal(t, oauthclient.SignInHandshakeCookie, cookies[0].Name)
@@ -832,6 +832,7 @@ func TestHandleOTPPost_StepUpRedirectsToSignInOnAllActions(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			httpHelper := handlersmocks.NewHTTPHelper(t)
+			handlertest.ExpectRender(httpHelper, "/layouts/no_menu_layout.html", "/verify.html").Once()
 			handlertest.RefuseInternalServerError(t, httpHelper)
 			client := newStubAPIClient(tc.otpEnabled)
 			tc.setup(client)
@@ -848,14 +849,12 @@ func TestHandleOTPPost_StepUpRedirectsToSignInOnAllActions(t *testing.T) {
 				ACRValues:       "urn:goiabada:level2_optional",
 				ExpectedSubject: "user-sub-otp-1",
 			}, signIn.options)
-			assert.Equal(t, http.StatusFound, rr.Code)
-			assert.Equal(t, "https://auth.example.test/auth/authorize?from=the-helper", rr.Header().Get("Location"))
+			assert.Empty(t, rr.Header().Get("Location"))
 			cookies := rr.Result().Cookies()
 			require.Len(t, cookies, 1)
 			assert.Equal(t, oauthclient.SignInHandshakeCookie, cookies[0].Name)
 			assert.Zero(t, client.remainingGET, "no follow-on recovery code count read")
 			assert.Equal(t, tc.wantEnrGET, client.enrollmentGET, "no follow-on enrollment read on challenged write")
-			httpHelper.AssertNotCalled(t, "RenderTemplate", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 		})
 	}
 

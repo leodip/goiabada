@@ -77,6 +77,15 @@
         <p class="field-hint" id="lifetimeDaysEffectsHint">{{ T $.ctx "adminconsole.admin_settings.remember_browser.permanent_effects_hint" }}</p>
       </div>
     </div>
+    <div class="field">
+      <label class="field-label" for="adminVerification">{{ T $.ctx "adminconsole.admin_settings.verification.label" }}</label>
+      <select class="control" name="adminVerification" id="adminVerification" aria-describedby="adminVerificationHint">
+        <option value="trust"{{ if eq .settings.AdminVerification "trust" }} selected{{ end }}>{{ T $.ctx "adminconsole.admin_settings.verification.trust" }}</option>
+        <option value="entry"{{ if eq .settings.AdminVerification "entry" }} selected{{ end }}>{{ T $.ctx "adminconsole.admin_settings.verification.entry" }}</option>
+        <option value="selective"{{ if eq .settings.AdminVerification "selective" }} selected{{ end }}>{{ T $.ctx "adminconsole.admin_settings.verification.selective" }}</option>
+      </select>
+      <p class="field-hint" id="adminVerificationHint">{{ T $.ctx "adminconsole.admin_settings.verification.hint" }}</p>
+    </div>
   </div>
   <div class="panel-footer">
     <button id="btnSave" class="button button-primary" type="submit">{{ T $.ctx "adminconsole.admin_settings.common.save_button" }}</button>
@@ -103,6 +112,8 @@
       <dd>{{ if .settings.EnabledBool }}{{ T $.ctx "adminconsole.admin_settings.remember_browser.enabled_on" }}{{ else }}{{ T $.ctx "adminconsole.admin_settings.remember_browser.enabled_off" }}{{ end }}</dd>
       <dt>{{ T $.ctx "adminconsole.admin_settings.remember_browser.field.lifetime_days" }}</dt>
       <dd>{{ TCount $.ctx "adminconsole.admin_settings.remember_browser.days_value" .settings.LifetimeDaysInt }}</dd>
+      <dt>{{ T $.ctx "adminconsole.admin_settings.verification.label" }}</dt>
+      <dd>{{ if eq .settings.AdminVerification "entry" }}{{ T $.ctx "adminconsole.admin_settings.verification.entry" }}{{ else if eq .settings.AdminVerification "selective" }}{{ T $.ctx "adminconsole.admin_settings.verification.selective" }}{{ else }}{{ T $.ctx "adminconsole.admin_settings.verification.trust" }}{{ end }}</dd>
     </dl>
     <p class="field-hint" id="rememberBrowserStaySignedInNote">{{ T $.ctx "adminconsole.admin_settings.remember_browser.stay_signed_in_note" }}{{ if $canReadSettings }}{{ SentenceSeparator $.ctx }}<a class="text-link" href="/admin/settings/sessions">{{ T $.ctx "adminconsole.admin_menu.settings_sessions" }}</a>{{ end }}</p>
     <p class="field-hint" id="rememberBrowserSecurityWarning">{{ T $.ctx "adminconsole.remember_browser.security_warning" }}</p>

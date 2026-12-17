@@ -229,8 +229,8 @@ func TestRender_AdminSettingsRememberBrowser_PreservesSelectedLocaleAcrossSaveAn
 	}
 
 	getHandler := i18n.Locale(nil)(adminsettingshandlers.HandleRememberBrowserGet(sharedRenderer, store, apiClient))
-	postHandler := i18n.Locale(nil)(adminsettingshandlers.HandleRememberBrowserPost(sharedRenderer, store, apiClient, nil, baseURL))
-	confirmHandler := i18n.Locale(nil)(adminsettingshandlers.HandleRememberBrowserConfirmPost(sharedRenderer, store, apiClient, nil, baseURL))
+	postHandler := i18n.Locale(nil)(adminsettingshandlers.HandleRememberBrowserPost(sharedRenderer, store, apiClient, nil, nil, baseURL))
+	confirmHandler := i18n.Locale(nil)(adminsettingshandlers.HandleRememberBrowserConfirmPost(sharedRenderer, store, apiClient, nil, nil, baseURL))
 
 	cookies := map[string]*http.Cookie{}
 	send := func(h http.Handler, method, target string, form url.Values) *httptest.ResponseRecorder {

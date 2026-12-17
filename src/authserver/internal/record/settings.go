@@ -4,6 +4,16 @@ import (
 	"database/sql"
 )
 
+const (
+	AdminTrust         = "trust"
+	AdminVerifyAtEntry = "entry"
+	AdminSelective     = "selective"
+)
+
+func ValidAdminVerification(policy string) bool {
+	return policy == AdminTrust || policy == AdminVerifyAtEntry || policy == AdminSelective
+}
+
 // Settings is the one settings row. No field carries its ui_theme column: a brand is the look
 // now, and the column stays unread for the previous release until #823 drops it. Only the inserts
 // name it, with the empty value (#810 decision 2).
@@ -44,8 +54,9 @@ type Settings struct {
 	// migration 000110 backfills existing rows to the same defaults. Lifetime bounds (1-90 days)
 	// are enforced in the application rather than by a database constraint so low-level writers
 	// of zero-valued settings continue to work.
-	RememberBrowserEnabled      bool `db:"remember_browser_enabled"`
-	RememberBrowserLifetimeDays int  `db:"remember_browser_lifetime_days"`
+	RememberBrowserEnabled      bool   `db:"remember_browser_enabled"`
+	RememberBrowserLifetimeDays int    `db:"remember_browser_lifetime_days"`
+	AdminVerification           string `db:"admin_verification"`
 	// AccountDeletionEnabled is whether users may delete their own account from their account
 	// pages (#783). Administrators delete any user whatever it says. Migration 000083 turns it on
 	// for an existing installation, as the seed does for a new one.

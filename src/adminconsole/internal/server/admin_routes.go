@@ -53,6 +53,7 @@ func (h adminRouteHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 type adminRoutes struct {
 	router        *routing.Router
+	checkEntry    func(http.Handler) http.Handler
 	middlewareJWT *middleware.JWT
 	pageAccess    *render.PageAccess
 }
@@ -83,7 +84,7 @@ func (d declaredAdminRoute) register(method, pattern string, handler http.Handle
 	if method == http.MethodGet {
 		d.parent.pageAccess.Register("/admin"+pattern, d.decl.Needs)
 	}
-	d.parent.router.With(d.parent.middlewareJWT.RequiresAbilities(d.decl.Needs...)).
+	d.parent.router.With(d.parent.middlewareJWT.RequiresAbilities(d.decl.Needs...), d.parent.checkEntry).
 		Method(method, pattern, adminRouteHandler{decl: d.decl, next: handler})
 }
 

@@ -75,15 +75,15 @@ func authenticationTabBind(t *testing.T, apiClient *stubAuthenticationAPIClient)
 	req := handlertest.Request(http.MethodGet, "/admin/clients/7/authentication",
 		withTestScope("openid authserver:manage"), handlertest.WithPathValue("clientId", "7"))
 
-	HandleAuthenticationGet(httpHelper, newTestSessionStore(), apiClient, nil, "").ServeHTTP(httptest.NewRecorder(), req)
+	HandleAuthenticationGet(httpHelper, newTestSessionStore(), apiClient).ServeHTTP(httptest.NewRecorder(), req)
 
 	require.NoError(t, httpHelper.err)
 	require.NotNil(t, httpHelper.bind, "the handler rendered nothing")
+	assert.Equal(t, true, httpHelper.bind["verifyCredentials"], "a client type change also needs advance warning")
 	return reflect.ValueOf(httpHelper.bind["client"])
 }
 
-// A confidential client's secret is shown from the secret route, the client detail having none.
-func TestHandleAuthenticationGet_ShowsTheSecretReadFromTheSecretRoute(t *testing.T) {
+func TestHandleAuthenticationGet_NeverReadsStoredSecret(t *testing.T) {
 	apiClient := &stubAuthenticationAPIClient{
 		client: &api.ClientResponse{ID: 7, ClientIdentifier: "portal", IsPublic: false},
 		secret: "the-secret-from-its-route",
@@ -91,8 +91,8 @@ func TestHandleAuthenticationGet_ShowsTheSecretReadFromTheSecretRoute(t *testing
 
 	bound := authenticationTabBind(t, apiClient)
 
-	assert.Equal(t, "the-secret-from-its-route", bound.FieldByName("ClientSecret").String())
-	assert.Equal(t, []int64{7}, apiClient.secretReadFor, "the secret is read once, for this client")
+	assert.Empty(t, bound.FieldByName("ClientSecret").String())
+	assert.Empty(t, apiClient.secretReadFor)
 }
 
 // A public client has no secret, so none is read and none is recorded as viewed.
@@ -161,7 +161,7 @@ func TestHandleAuthenticationPost_RefusesAClientTypeThatIsNeither(t *testing.T) 
 				ClientID:         7,
 				ClientIdentifier: "portal",
 				IsPublic:         false,
-				ClientSecret:     "the-stored-secret",
+				ClientSecret:     "",
 			}
 			assert.Equal(t, stored, httpHelper.bind["client"], "the inputs show the client as stored")
 			assert.Equal(t, stored, httpHelper.bind["storedClient"])
@@ -232,7 +232,7 @@ func TestHandleAuthenticationPost_SavesBodySecretOnlyWithoutReadingStoredSecret(
 			wantSentSecret: "body-secret-value",
 		},
 		{
-			name:           "confidential client with query-only placeholder sends empty secret",
+			name:           "confidential client with query-only placeholder leaves secret unchanged",
 			target:         "/admin/clients/7/authentication?clientSecret=query-placeholder",
 			form:           url.Values{"publicConfidential": {"confidential"}},
 			wantIsPublic:   false,
@@ -268,6 +268,10 @@ func TestHandleAuthenticationPost_SavesBodySecretOnlyWithoutReadingStoredSecret(
 			assert.Equal(t, http.StatusFound, recorder.Code)
 			assert.Equal(t, consoleBaseURL+"/admin/clients/7/authentication", recorder.Header().Get("Location"))
 			assert.Empty(t, apiClient.secretReadFor, "a successful save must not read the stored secret")
+			if !tc.wantIsPublic && tc.wantSentSecret == "" {
+				assert.Empty(t, apiClient.updates)
+				return
+			}
 			require.Len(t, apiClient.updates, 1)
 			assert.Equal(t, &api.UpdateClientAuthenticationRequest{
 				IsPublic:     tc.wantIsPublic,

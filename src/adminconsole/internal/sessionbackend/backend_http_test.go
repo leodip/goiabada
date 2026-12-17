@@ -141,6 +141,41 @@ func alwaysStatus(status int) func(http.ResponseWriter, int) {
 	return func(w http.ResponseWriter, _ int) { w.WriteHeader(status) }
 }
 
+func TestHTTPBackend_VerificationPolicyDuringRollout(t *testing.T) {
+	stub := newStubEndpoint(t, func(w http.ResponseWriter, attempt int) {
+		if attempt == 1 {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write([]byte(`{"adminVerification":"entry"}`))
+	})
+	backend := New(stub.server.URL, newStubTokens(), nil, nil)
+
+	policy, err := backend.VerificationPolicy(t.Context())
+	require.NoError(t, err)
+	assert.Empty(t, policy)
+	assert.Equal(t, "/api/v1/sessions/verification-policy", stub.recorded()[0].path)
+
+	policy, err = backend.VerificationPolicy(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, "entry", policy)
+}
+
+func TestHTTPBackend_VerificationPolicyRejectsOtherFailures(t *testing.T) {
+	for name, answer := range map[string]func(http.ResponseWriter, int){
+		"forbidden":      alwaysStatus(http.StatusForbidden),
+		"unavailable":    alwaysStatus(http.StatusServiceUnavailable),
+		"missing policy": alwaysOK(t, api.ConsoleVerificationResponse{}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			stub := newStubEndpoint(t, answer)
+			backend := New(stub.server.URL, newStubTokens(), nil, nil)
+			_, err := backend.VerificationPolicy(t.Context())
+			require.Error(t, err)
+		})
+	}
+}
+
 // TestHTTPBackend_EachOperationHitsItsOwnPath covers the whole surface at once: the five
 // operations, their method, and that each names its own endpoint. A backend that sent every
 // call to the same path would round-trip perfectly against a stub that answers everything.

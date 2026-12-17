@@ -2,7 +2,7 @@ package server
 
 import (
 	"net/http"
-	"strings"
+	"slices"
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/accountnotice"
@@ -56,9 +56,8 @@ const (
 
 // adminRouteCeilings declares how an admin route participates in the administrative policy (#402):
 // either the ceilings its handler applies (withCeilings), or, for a write route applying none, why
-// it needs none (noCeiling). Routes registered through adminRoutes.route also mount
-// RequireNoRememberedBrowser by default after RequireAbility unless marked with withoutStepUp,
-// which is reserved for the two pure preview endpoints (#1171 decision 4).
+// it needs none (noCeiling). All routes apply the administrator verification policy after the ability
+// check. The two pure previews are exempt from the additional write checks.
 type adminRouteCeilings struct {
 	ceilings     []adminCeiling
 	outside      string
@@ -76,7 +75,7 @@ func noCeiling(why string) adminRouteCeilings {
 	return adminRouteCeilings{outside: why}
 }
 
-// withoutStepUp marks an admin route exempt from the default RequireNoRememberedBrowser step-up
+// withoutStepUp marks an admin route exempt from the write-specific authentication
 // guard, recording why the operation has no side effects (only the two pure preview endpoints,
 // #1171 decision 4).
 func (c adminRouteCeilings) withoutStepUp(why string) adminRouteCeilings {
@@ -120,11 +119,30 @@ func (a adminRoutes) readWith(pattern string, ability abilities.Ability, extra f
 }
 
 func (a adminRoutes) route(method, pattern string, ability abilities.Ability, class adminRouteCeilings, handler http.HandlerFunc) {
-	var extra []func(http.Handler) http.Handler
-	if strings.TrimSpace(class.stepUpExempt) == "" {
-		extra = append(extra, a.bearer.RequireNoRememberedBrowser())
+	a.register(method, pattern, ability, true, class, handler)
+}
+
+// Classify the registered API operation, never a caller-controlled request path.
+// Email, password and OTP changes also check the target under the administrators' lock.
+func selectiveOperation(method, pattern string, class adminRouteCeilings) bool {
+	if slices.Contains(class.ceilings, ceilingGrant) {
+		return true
 	}
-	a.register(method, pattern, ability, true, class, handler, extra...)
+	switch pattern {
+	case "/clients/{id}":
+		// PUT compares policy fields with the locked settings baseline.
+		return method == http.MethodDelete
+	case "/clients/{id}/secret", "/clients/{id}/authentication", "/clients/{id}/redirect-uris",
+		"/clients/{id}/post-logout-redirect-uris", "/clients/{id}/backchannel-logout",
+		"/clients/{id}/oauth2-flows", "/clients/{id}/web-origins", "/clients/{id}/dpop",
+		"/clients/{id}/tokens", "/clients/{id}/administrative-scopes", "/clients",
+		"/users/{id}/export", "/users/{id}/enabled", "/users/{id}",
+		"/settings/general", "/settings/sessions", "/settings/tokens", "/settings/remember-browser",
+		"/settings/turnstile", "/settings/email", "/settings/keys/rotate", "/settings/keys/{id}",
+		"/settings/audit-logs", "/settings/new-user-defaults":
+		return true
+	}
+	return false
 }
 
 func (a adminRoutes) register(method, pattern string, ability abilities.Ability, hasCeilings bool, class adminRouteCeilings, handler http.HandlerFunc, extra ...func(http.Handler) http.Handler) {
@@ -137,9 +155,11 @@ func (a adminRoutes) register(method, pattern string, ability abilities.Ability,
 			class:       class,
 		}
 	}
-	middlewares := make([]func(http.Handler) http.Handler, 0, 1+len(extra))
+	middlewares := make([]func(http.Handler) http.Handler, 0, 2+len(extra))
 	middlewares = append(middlewares, a.bearer.RequireAbility(ability))
 	middlewares = append(middlewares, extra...)
+	guarded := (hasCeilings && class.stepUpExempt == "") || ability == abilities.UsersExport
+	middlewares = append(middlewares, a.bearer.RequireAdminVerification(guarded, guarded && selectiveOperation(method, pattern, class), time.Now))
 	a.router.With(middlewares...).Method(method, pattern, h)
 }
 
@@ -425,8 +445,7 @@ func (s *Server) initRoutes(branches appBranches) {
 		admin.route(http.MethodDelete, "/users/{id}", abilities.UsersWrite, withCeilings(ceilingTarget), apihandlers.HandleUserDelete(s.database, auditLogger, notifier, logoutTokens))
 		// Exporting a user's full account data requires an unmarked grant after the ability check,
 		// matching GET /clients/{id}/secret (#1171 decision 4).
-		admin.readWith("/users/{id}/export", abilities.UsersExport,
-			apiBearer.RequireNoRememberedBrowser(),
+		admin.read("/users/{id}/export", abilities.UsersExport,
 			apihandlers.HandleUserExportGet(s.database, auditLogger, baseURL))
 
 		// User attributes routes
@@ -578,8 +597,7 @@ func (s *Server) initRoutes(branches appBranches) {
 		admin.read("/clients", abilities.ClientsRead, apihandlers.HandleClientsGet(s.database))
 		admin.read("/clients/{id}", abilities.ClientsRead, apihandlers.HandleClientGet(s.database))
 		// The secret is a credential, so admin-read does not reach it (#403), reading it is the
-		// one read a ceiling guards (#402 decision 8), and registering through admin.route also
-		// mounts RequireNoRememberedBrowser after the ability check (#1171 decision 4).
+		// one read a ceiling guards (#402 decision 8), and selective verification protects each explicit read.
 		admin.route(http.MethodGet, "/clients/{id}/secret", abilities.ClientsSecret, withCeilings(ceilingTarget), apihandlers.HandleClientSecretGet(s.database, auditLogger, s.dataCipher))
 		admin.read("/clients/{id}/sessions", abilities.ClientsRead, apihandlers.HandleClientSessionsGet(s.database))
 		admin.route(http.MethodPost, "/clients", abilities.ClientsWrite,
@@ -901,6 +919,9 @@ func (s *Server) initRoutes(branches appBranches) {
 		// The handlers take a database and name the owner themselves. There is no owner
 		// parameter anywhere in this group's contract, which is what makes reaching an
 		// auth server session impossible to ask for rather than merely refused.
+		// Only the console needs the sign-in policy for its entry check and notices.
+		// A browser-session grant issued to another client does not authorize this read.
+		r.With(apiBearer.RequireAdminConsoleClient()).Post("/verification-policy", apihandlers.HandleConsoleVerificationPost)
 		r.Post("/load", apihandlers.HandleSessionLoadPost(s.database))
 		r.Post("/create", apihandlers.HandleSessionCreatePost(s.database))
 		r.Post("/update", apihandlers.HandleSessionUpdatePost(s.database))

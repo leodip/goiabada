@@ -175,6 +175,7 @@ func (m *BearerToken) RequireValidSession(database liveness.Database) func(http.
 				ctx := r.Context()
 				if verdict.User != nil {
 					ctx = reqctx.WithActingUserID(ctx, verdict.User.ID)
+					ctx = reqctx.WithActingUserOTP(ctx, verdict.User.OTPEnabled)
 				}
 				if verdict.Client != nil {
 					ctx = reqctx.WithValidatedClientID(ctx, verdict.Client.ID)

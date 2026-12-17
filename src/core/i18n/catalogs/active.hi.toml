@@ -671,7 +671,7 @@
 "adminconsole.error.title" = "कुछ गड़बड़ हो गई"
 "adminconsole.error.body" = "एडमिन कंसोल आपका अनुरोध पूरा नहीं कर सका। थोड़ी देर में फिर से कोशिश करें। सर्वर लॉग में कारण नीचे दिए गए अनुरोध ID के साथ दर्ज है।"
 "adminconsole.error.request_id_label" = "अनुरोध ID:"
-"adminconsole.error.settings_unavailable_title" = "ऑथ सर्वर तक नहीं पहुंचा जा सका"
+"adminconsole.error.settings_unavailable_title" = "कंसोल की सेटिंग लोड नहीं हो सकी"
 # The two middleware.SettingsCache refusals, drawn on a page of their own
 # (settings_unavailable.html) rather than the error page above: both mean the settings
 # the page layout renders from are the thing that is missing.
@@ -698,8 +698,22 @@
 "adminconsole.sign_in_error.step_up_retry.title" = "जारी रखने के लिए फिर से लॉग इन करें"
 "adminconsole.sign_in_error.step_up_retry.body" = "इस पृष्ठ के लिए नए लॉग इन की आवश्यकता है, और लूप से बचने के लिए स्वचालित रीडायरेक्ट रोक दिया गया। फिर से लॉग इन करके देखें या मुख्य पृष्ठ पर लौटें।"
 "adminconsole.sign_in_error.try_again" = "फिर से लॉग इन करें"
-"adminconsole.step_up.signed_in_again" = "आपने फिर से लॉग इन कर लिया है। वर्तमान विवरण जांचें, कोई भी बदलाव फिर से दर्ज करें और कार्रवाई फिर से सबमिट करें।"
+"adminconsole.step_up.signed_in_again" = "आपने फिर से लॉग इन कर लिया है। अगर आपने कुछ बदलाव सेव नहीं किए थे, तो उन्हें फिर से दर्ज करके सेव करें।"
 "adminconsole.step_up.required" = "जारी रखने के लिए फिर से लॉग इन करें।"
+"adminconsole.admin_settings.verification.label" = "एडमिन पुष्टि"
+"adminconsole.admin_settings.verification.trust" = "याद रखे गए ब्राउज़र पर भरोसा करें"
+"adminconsole.admin_settings.verification.entry" = "कंसोल में लॉग इन करते समय पहचान की पुष्टि करें"
+"adminconsole.admin_settings.verification.selective" = "चुनिंदा पुष्टि"
+"adminconsole.admin_settings.verification.hint" = "भरोसा करने पर कोड के बिना भी सीक्रेट देखने समेत सभी अधिकृत काम किए जा सकते हैं। चुनिंदा पुष्टि में संवेदनशील कामों के लिए पिछले 30 मिनट में लॉग इन करना ज़रूरी है। दो चरणों वाली पुष्टि चालू है तो कोड और नहीं तो पासवर्ड का इस्तेमाल करें।"
+"adminconsole.step_up.advance" = "इस पेज पर कुछ कामों के लिए हाल में लॉग इन करना ज़रूरी है। दोबारा लॉग इन अभी या पूछे जाने पर किया जा सकता है।"
+"adminconsole.step_up.advance_skipped" = "आपने इस ब्राउज़र में कोड छोड़ दिया था। पहचान की पुष्टि अभी या पूछे जाने पर की जा सकती है।"
+"adminconsole.step_up.admin" = "एडमिन कंसोल के इस हिस्से को खोलने के लिए अपनी पहचान की पुष्टि करें।"
+"adminconsole.step_up.skipped" = "आपने इस ब्राउज़र में कोड छोड़ दिया था। आगे बढ़ने के लिए अपनी पहचान की पुष्टि करें।"
+"adminconsole.step_up.secret" = "आपने इस ब्राउज़र में कोड छोड़ दिया था। client secret देखने या बदलने के लिए अपनी पहचान की पुष्टि करें।"
+"adminconsole.step_up.fresh" = "इस काम के लिए हाल में लॉग इन करना ज़रूरी है। आगे बढ़ने के लिए अपनी पहचान की पुष्टि करें।"
+"adminconsole.step_up.last_admin" = "आखिरी एडमिन के लिए मदद"
+"adminconsole.step_up.recovery" = "फ़ोन खो गया है? कोड मांगे जाने पर रिकवरी कोड का विकल्प चुनें। कोड न हो तो एडमिन से मदद लें।"
+"adminconsole.step_up.verified" = "आपकी पहचान की पुष्टि हो गई है। अगर फ़ोन खो गया है तो पासवर्ड डालकर दो चरणों वाली पुष्टि बंद करें और फिर से सेट अप करें।"
 
 # The admin API refused the console's access token (#427 decision 17): the home page's one-time
 # notice, and the description an AJAX request is answered with.
@@ -711,6 +725,7 @@
 "adminconsole.refusal.not_found" = "माफ़ करें, खोजा गया आइटम नहीं मिला। हो सकता है कि इसे मिटा दिया गया हो, या पता गलत हो।"
 "adminconsole.refusal.insufficient_scope" = "आपके पास यह क्रिया करने की अनुमति नहीं है।"
 "adminconsole.refusal.manage_scope_required" = "यह बदलाव केवल वही व्यक्ति कर सकता है जिसके पास authserver:manage है।"
+"adminconsole.refusal.self_change_requires_account" = "अपना ईमेल पता, पासवर्ड या टू-फ़ैक्टर ऑथेंटिकेशन बदलने के लिए खाता खोलें।"
 "adminconsole.admin_common.manage_only_change_notice" = "इसे केवल वही व्यक्ति बदल सकता है जिसके पास authserver:manage है।"
 "adminconsole.admin_common.next_sign_in_note" = "यदि वे लॉग इन हैं, तो अगली बार लॉग इन करने पर उन्हें यह मिल जाएगा।"
 "adminconsole.admin_common.builtin_permission_help.label" = "यह अनुमति क्या करने देती है"

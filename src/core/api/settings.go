@@ -53,6 +53,12 @@ type PublicSettingsResponse struct {
 	AdminConsoleScopes []string `json:"adminConsoleScopes"`
 }
 
+// ConsoleVerificationResponse is read with the admin console's browser-session
+// token. Keep deployment policy out of the anonymous PublicSettingsResponse.
+type ConsoleVerificationResponse struct {
+	AdminVerification string `json:"adminVerification"`
+}
+
 // PublicBrandResponse is what a page drawn in a brand takes from it: its appearance, auto,
 // light or dark, and the absolute URLs of its two stylesheets, either of which a page links after
 // main.css (#813 decision 9). StylesheetURL is the full one, the colors and the kit (corners, font
@@ -279,16 +285,18 @@ type UpdateSettingsSessionsRequest struct {
 // SettingsRememberBrowserResponse represents the remembered-browser policy settings returned by
 // GET and PUT /api/v1/admin/settings/remember-browser.
 type SettingsRememberBrowserResponse struct {
-	Enabled      bool `json:"enabled"`
-	LifetimeDays int  `json:"lifetimeDays"`
+	AdminVerification string `json:"adminVerification,omitempty"`
+	Enabled           bool   `json:"enabled"`
+	LifetimeDays      int    `json:"lifetimeDays"`
 }
 
 // UpdateSettingsRememberBrowserRequest replaces the remembered-browser policy settings.
-// Both fields are required on the wire; pointers distinguish omitted or null fields from false
-// or zero so callers that omit a field are refused rather than silently replacing it.
+// Enabled and LifetimeDays are required. Pointers distinguish omitted fields from false or zero.
 type UpdateSettingsRememberBrowserRequest struct {
-	Enabled      *bool `json:"enabled"`
-	LifetimeDays *int  `json:"lifetimeDays"`
+	// Older callers omit this field and preserve the existing policy.
+	AdminVerification *string `json:"adminVerification,omitempty"`
+	Enabled           *bool   `json:"enabled"`
+	LifetimeDays      *int    `json:"lifetimeDays"`
 }
 
 // SettingsTokensResponse represents the token settings returned by the API

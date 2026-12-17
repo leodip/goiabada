@@ -28,12 +28,12 @@ func TestSettingsUnavailable_AFailedRenderAnswersInPlainText(t *testing.T) {
 		want       string
 	}{
 		{
-			name:       "english cannot reach auth server",
+			name:       "english settings unavailable",
 			locale:     "en",
 			requestID:  "req-en-unreachable",
 			titleKey:   "adminconsole.error.settings_unavailable_title",
 			messageKey: "adminconsole.error.settings_unavailable",
-			want: "Can't reach the auth server\n" +
+			want: "Can't load console settings\n" +
 				"The admin console couldn't load its settings from the auth server. Try again in a moment. " +
 				"The server log records the cause under the request ID below. Request ID: req-en-unreachable\n",
 		},
@@ -48,12 +48,12 @@ func TestSettingsUnavailable_AFailedRenderAnswersInPlainText(t *testing.T) {
 				"update both to the same version. Request ID: req-en-issuer\n",
 		},
 		{
-			name:       "japanese cannot reach auth server",
+			name:       "japanese settings unavailable",
 			locale:     "ja",
 			requestID:  "req-ja-unreachable",
 			titleKey:   "adminconsole.error.settings_unavailable_title",
 			messageKey: "adminconsole.error.settings_unavailable",
-			want: "認証サーバーに接続できません\n" +
+			want: "管理コンソールの設定を読み込めません\n" +
 				"管理コンソールは認証サーバーから設定を読み込めませんでした。しばらくしてからもう一度お試しください。" +
 				"原因は、以下のリクエスト ID でサーバーログに記録されています。リクエスト ID：req-ja-unreachable\n",
 		},

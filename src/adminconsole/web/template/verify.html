@@ -1,0 +1,14 @@
+{{define "title"}}{{ T $.ctx "adminconsole.step_up.required" }} – {{ Isolate $.ctx .appName }}{{end}}
+{{define "data-page"}}console-verification{{end}}
+{{define "head"}}{{end}}
+{{define "body"}}
+<div class="auth-status">
+  <h1 class="auth-title">{{ T $.ctx "adminconsole.step_up.required" }}</h1>
+  <p>{{ T $.ctx .verificationReason }}</p>
+  <p class="field-hint">{{ template "verification_help" $ }}</p>
+  <div class="mt-6 grid gap-2">
+    <a class="button button-primary button-block" id="verify-continue" href="{{ .continueURL }}">{{ T $.ctx "auth.recovery_codes.continue" }}</a>
+    <a class="button button-block" href="{{ .cancelURL }}">{{ T $.ctx "common.button.cancel" }}</a>
+  </div>
+</div>
+{{end}}
