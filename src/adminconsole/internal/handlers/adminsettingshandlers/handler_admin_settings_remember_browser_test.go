@@ -195,6 +195,24 @@ func TestHandleRememberBrowserPost_ValidationAndBodyOnlyParsing(t *testing.T) {
 		wantDays       string
 	}{
 		{
+			name:           "unknown verification policy refused before shortening review",
+			target:         rememberBrowserSettingsPath,
+			body:           "rememberBrowserEnabled=true&lifetimeDays=7&adminVerification=bogus",
+			wantErrorField: "adminVerification",
+			wantErrorText:  "Choose a valid administrator verification policy.",
+			wantEnabled:    "true",
+			wantDays:       "7",
+		},
+		{
+			name:           "duplicate verification policy refused before disabling review",
+			target:         rememberBrowserSettingsPath,
+			body:           "rememberBrowserEnabled=false&lifetimeDays=30&adminVerification=trust&adminVerification=entry",
+			wantErrorField: "adminVerification",
+			wantErrorText:  "Choose a valid administrator verification policy.",
+			wantEnabled:    "false",
+			wantDays:       "30",
+		},
+		{
 			name:           "missing enabled preserves valid lifetime",
 			target:         rememberBrowserSettingsPath,
 			body:           "lifetimeDays=45",

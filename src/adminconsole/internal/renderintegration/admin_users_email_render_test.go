@@ -13,9 +13,12 @@ import (
 func TestRender_AdminUsersEmail_SelfService(t *testing.T) {
 	for _, smtp := range []bool{true, false} {
 		out := renderPageAt(t, "/admin/users/42/email", "/layouts/menu_layout.html", "/admin_users_email.html", map[string]any{
-			"user":      &api.UserResponse{ID: 42, Subject: "me", Email: "me@example.com"},
+			"user":      &api.UserResponse{ID: 42, Subject: "me", Email: "me@example.com", EmailVerified: true},
 			"callerCan": api.UserCallerCanResponse{Change: true},
 		}, map[string]any{"sub": "me"}, "en", smtp)
+		assert.Contains(t, out, `<bdi dir="ltr">me@example.com</bdi></dd>`)
+		assert.Contains(t, out, `<dd>Yes</dd>`)
+		assert.Contains(t, out, "Use Account to change your own email address")
 		assert.Contains(t, out, `href="/account/email"`)
 		assert.Equal(t, smtp, strings.Contains(out, `href="/account/email-verification"`))
 		assert.NotContains(t, out, `name="emailVerified"`)

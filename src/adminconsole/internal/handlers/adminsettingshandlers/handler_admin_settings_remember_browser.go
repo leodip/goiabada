@@ -318,6 +318,7 @@ func handleRememberBrowserConfirmPost(
 			subPropDays != draft.ProposedLifetimeDays ||
 			draft.ProposedLifetimeDays < minRememberBrowserLifetimeDays ||
 			draft.ProposedLifetimeDays > maxRememberBrowserLifetimeDays ||
+			!validProposedVerification(draft.ProposedVerification) ||
 			!requiresRememberBrowserConfirmation(draft.CurrentEnabled, draft.CurrentLifetimeDays, draft.ProposedEnabled, draft.ProposedLifetimeDays) {
 			redirectDraftExpired()
 			return
@@ -519,9 +520,19 @@ func parseRememberBrowserSubmission(
 		}), "lifetimeDays"
 	}
 
+	if len(postForm["adminVerification"]) > 1 || !validProposedVerification(form.AdminVerification) {
+		form.AdminVerification = ""
+		return form, false, 0, i18n.T(ctx, "adminconsole.refusal.settings_remember_browser.verification_invalid"), "adminVerification"
+	}
+
 	form.EnabledBool = enabled
 	form.LifetimeDaysInt = daysInt
 	return form, enabled, daysInt, "", ""
+}
+
+// An omitted or empty policy leaves the stored setting unchanged.
+func validProposedVerification(policy string) bool {
+	return policy == "" || policy == "trust" || policy == "entry" || policy == "selective"
 }
 
 func parseSingleBodyString(postForm url.Values, key string) (string, bool) {

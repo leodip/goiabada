@@ -136,6 +136,18 @@ func TestRender_AdminSettingsRememberBrowser_Refusals(t *testing.T) {
 		assert.Regexp(t, `<input class="control" id="lifetimeDays"[^>]* value="91"[^>]* aria-describedby="lifetimeDays-error lifetimeDaysHint lifetimeDaysEffectsHint" aria-invalid="true" autofocus>\s*<p class="field-error" id="lifetimeDays-error">The remembered-browser lifetime must be between 1 and 90 days\.</p>\s*<p class="field-hint" id="lifetimeDaysHint">`, out)
 	})
 
+	t.Run("refused verification policy names its error before the hint", func(t *testing.T) {
+		out := renderMenuPageIn(t, "/admin_settings_remember_browser.html", map[string]any{
+			"settings":   adminsettingshandlers.SettingsRememberBrowser{Enabled: "true", LifetimeDays: "7"},
+			"error":      "Choose a valid administrator verification policy.",
+			"errorField": "adminVerification",
+		}, "en", true)
+
+		assert.Contains(t, out, `<option value="" disabled selected>`, "the browser must not default to Trust on a refused policy")
+		assert.Contains(t, out, `aria-describedby="adminVerification-error adminVerificationHint" aria-invalid="true" autofocus`)
+		assert.Regexp(t, `</select>\s*<p class="field-error" id="adminVerification-error">Choose a valid administrator verification policy\.</p>\s*<p class="field-hint" id="adminVerificationHint">`, out)
+	})
+
 	t.Run("no-field refusal renders top alert notice", func(t *testing.T) {
 		out := renderMenuPageIn(t, "/admin_settings_remember_browser.html", map[string]interface{}{
 			"settings": adminsettingshandlers.SettingsRememberBrowser{
