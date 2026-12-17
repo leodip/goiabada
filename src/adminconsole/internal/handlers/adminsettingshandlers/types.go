@@ -308,8 +308,9 @@ type SignInMethodsLevelView struct {
 
 // SettingsSignInMethodsView holds both levels' view models for the editor and reader views.
 type SettingsSignInMethodsView struct {
-	Level1 SignInMethodsLevelView
-	Level2 SignInMethodsLevelView
+	Level1              SignInMethodsLevelView
+	Level2              SignInMethodsLevelView
+	ShowUpdateSelection bool
 }
 
 // SignInMethodsConfirmView holds saved and proposed choices and advice for the conditional

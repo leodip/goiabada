@@ -336,8 +336,6 @@ func (ac *AuthContext) RecordLevel2Verified(method string, now time.Time, genera
 	ac.OTPKeyURL = ""
 	ac.RememberBrowserOffer = nil
 	ac.RememberBrowserBoundSkip = nil
-	ac.FreshLevel1Method = ""
-	ac.FreshLevel2Method = ""
 }
 
 // RecordOTPVerified records that this ceremony verified a TOTP authenticator code at now.

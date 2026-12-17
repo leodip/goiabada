@@ -88,30 +88,32 @@ type silentAuthenticationAnswer struct {
 // names the next fact it needs to decide that. The checks run in a fixed order and the first that
 // fails is the answer, so each fact is asked for only once every check before it has passed:
 //
-//  1. a session exists;
-//  2. it is valid, and when it is not only because of max_age, the answer says so;
-//  3. its user is enabled;
-//  4. an id_token_hint names that user (OIDC Core 1.0 section 3.1.2.1: "MUST NOT reply with an ID
+//  1. the active deployment sign-in method policy is usable (non-empty usable lists at both
+//     levels); otherwise it refuses with server_error without loading session or user state;
+//  2. a session exists;
+//  3. it is valid, and when it is not only because of max_age, the answer says so;
+//  4. its user is enabled;
+//  5. an id_token_hint names that user (OIDC Core 1.0 section 3.1.2.1: "MUST NOT reply with an ID
 //     Token for a different user");
-//  5. the step-up rule asks for no higher level (an unknown session ACR is insufficient);
-//  6. level2_mandatory has an authenticator to satisfy it;
-//  7. the user's authenticator has not changed since the session last answered the level 2
+//  6. the step-up rule asks for no higher level (an unknown session ACR is insufficient);
+//  7. level2_mandatory has an authenticator to satisfy it;
+//  8. the user's authenticator has not changed since the session last answered the level 2
 //     question, when the target asks it. A reader only: it refuses and promotes nothing, because no
 //     interaction happened, which is what makes an identical second prompt=none request get the
-//     identical answer (#242 decision 1). Steps 5 to 7 are the step-up rule's three answers, in
+//     identical answer (#242 decision 1). Steps 6 to 8 are the step-up rule's three answers, in
 //     the order it gives them;
-//  8. the user holds at least one requested scope other than offline_access (#903 decisions 1, 2);
-//  9. the user owes the acceptance step no legal document for this client (#622 decision 7: the
+//  9. the user holds at least one requested scope other than offline_access (#903 decisions 1, 2);
+//  10. the user owes the acceptance step no legal document for this client (#622 decision 7: the
 //     step cannot be shown, and OIDC Core 1.0 section 3.1.2.6 names interaction_required for a
 //     request that "cannot be completed without displaying a user interface"). Asked before the
 //     consent, as an interactive sign-in shows the step before the consent screen;
-//  10. when a consent is owed, the client remembers consent: a public client with Remember consent
+//  11. when a consent is owed, the client remembers consent: a public client with Remember consent
 //     off is refused without its stored consent being read, so the answer does not tell an app
 //     that has not proven its identity whether the user approved the real one before (#711
 //     decision 3). A consent is owed when the client requires consent or offline_access is asked
 //     for, or when the scope holds authserver:manage-account and the client is not the admin
 //     console's;
-//  11. when the client requires consent or offline_access is asked for, a consent covers every
+//  12. when the client requires consent or offline_access is asked for, a consent covers every
 //     scope, and otherwise it covers authserver:manage-account when the scope holds it and the
 //     client is not the admin console's (userconsent.AlwaysOwed, #509 decision 3).
 //

@@ -102,14 +102,18 @@ func HandleSettingsSignInMethodsPutWithRegistry(
 			return
 		}
 
-		proposed, parseErr := parseSignInMethodsPutBody(r.Body)
-		if parseErr != nil {
-			if errors.Is(parseErr, errSignInMethodsInvalidBody) {
-				writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
-				return
-			}
-			writeValidationError(w, r, parseErr)
+		parsed, bodyErr := parseSignInMethodsPutBody(r.Body)
+		if bodyErr != nil {
+			writeJSONError(w, "Invalid request body", "INVALID_REQUEST_BODY", http.StatusBadRequest)
 			return
+		}
+		if parsed.level1Err != nil {
+			writeValidationError(w, r, parsed.level1Err)
+			return
+		}
+		proposed := signinmethods.LevelPolicy{
+			Level1: parsed.level1,
+			Level2: parsed.level2,
 		}
 
 		actingUserID, hasActingUser := reqctx.ActingUserIDFrom(r.Context())
@@ -171,6 +175,12 @@ func HandleSettingsSignInMethodsPutWithRegistry(
 					}
 				}
 
+				if valErr := registry.ValidateLevel(signinmethods.Level1, proposed.Level1, stored); valErr != nil {
+					return valErr
+				}
+				if parsed.level2Err != nil {
+					return parsed.level2Err
+				}
 				if valErr := registry.ValidatePolicy(proposed, stored); valErr != nil {
 					return valErr
 				}
@@ -202,6 +212,11 @@ func HandleSettingsSignInMethodsPutWithRegistry(
 			nil,
 		)
 		if err != nil {
+			var fieldErr *fieldRefusal
+			if errors.As(err, &fieldErr) {
+				writeValidationError(w, r, err)
+				return
+			}
 			var valErr *signinmethods.ValidationError
 			if errors.As(err, &valErr) {
 				writeValidationError(w, r, signInMethodsValidationRefusal(valErr))
@@ -274,20 +289,28 @@ func lockAdminConsoleClientTx(
 	return locked, nil
 }
 
+type parsedSignInMethodsPutBody struct {
+	level1    []string
+	level1Err error
+	level2    []string
+	level2Err error
+}
+
 // parseSignInMethodsPutBody enforces decision 6's endpoint-specific strict JSON checks:
 //   - single JSON object with no trailing data;
 //   - only exact-case keys "level1" and "level2", each at most once (any extra, mis-cased or
 //     duplicate key yields errSignInMethodsInvalidBody -> 400 INVALID_REQUEST_BODY);
-//   - missing, null, non-array or non-string items checked in level order (level1 then level2)
-//     yielding localized field refusals with JSON Pointers (/level1, /level2, /level1/0, ...).
-func parseSignInMethodsPutBody(bodyReader io.Reader) (signinmethods.LevelPolicy, error) {
+//   - missing, null, non-array or non-string items recorded per level so the handler can report
+//     the first error in strict level order (level1 structure/policy, then level2 structure/policy)
+//     with JSON Pointers (/level1, /level2, /level1/0, ...).
+func parseSignInMethodsPutBody(bodyReader io.Reader) (parsedSignInMethodsPutBody, error) {
 	raw, err := io.ReadAll(bodyReader)
 	if err != nil {
-		return signinmethods.LevelPolicy{}, errSignInMethodsInvalidBody
+		return parsedSignInMethodsPutBody{}, errSignInMethodsInvalidBody
 	}
 	obj, err := parseStrictJSONObject(raw)
 	if err != nil {
-		return signinmethods.LevelPolicy{}, errSignInMethodsInvalidBody
+		return parsedSignInMethodsPutBody{}, errSignInMethodsInvalidBody
 	}
 
 	var rawL1, rawL2 json.RawMessage
@@ -296,32 +319,28 @@ func parseSignInMethodsPutBody(bodyReader io.Reader) (signinmethods.LevelPolicy,
 		switch f.key {
 		case "level1":
 			if hasL1 {
-				return signinmethods.LevelPolicy{}, errSignInMethodsInvalidBody
+				return parsedSignInMethodsPutBody{}, errSignInMethodsInvalidBody
 			}
 			hasL1 = true
 			rawL1 = f.raw
 		case "level2":
 			if hasL2 {
-				return signinmethods.LevelPolicy{}, errSignInMethodsInvalidBody
+				return parsedSignInMethodsPutBody{}, errSignInMethodsInvalidBody
 			}
 			hasL2 = true
 			rawL2 = f.raw
 		default:
-			return signinmethods.LevelPolicy{}, errSignInMethodsInvalidBody
+			return parsedSignInMethodsPutBody{}, errSignInMethodsInvalidBody
 		}
 	}
 
-	level1, err := parseSignInMethodsLevelList(1, hasL1, rawL1)
-	if err != nil {
-		return signinmethods.LevelPolicy{}, err
-	}
-	level2, err := parseSignInMethodsLevelList(2, hasL2, rawL2)
-	if err != nil {
-		return signinmethods.LevelPolicy{}, err
-	}
-	return signinmethods.LevelPolicy{
-		Level1: level1,
-		Level2: level2,
+	level1, level1Err := parseSignInMethodsLevelList(1, hasL1, rawL1)
+	level2, level2Err := parseSignInMethodsLevelList(2, hasL2, rawL2)
+	return parsedSignInMethodsPutBody{
+		level1:    level1,
+		level1Err: level1Err,
+		level2:    level2,
+		level2Err: level2Err,
 	}, nil
 }
 

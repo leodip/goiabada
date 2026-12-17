@@ -1195,21 +1195,36 @@ func keepSignedInForLevel1Auth(mode record.KeepSignedIn, answer *bool, holdsAdmi
 }
 
 // level2EvidenceOf is the ceremony's claimed level-2 evidence under the request's active policy:
-// whether its methods name a registered level-2 method (including a fallback), the level-2
-// configuration generation adopted from the session or recorded when the proof was verified, the
-// active usable policy, and any level-2 method verified freshly during this ceremony (#542, #1109
-// decision 6, #1110 decision 1).
+// whether this ceremony verified a fresh second-step method or adopted level-2 proof from an
+// existing session, the level-2 configuration generation adopted from the session or recorded when
+// the proof was verified, the active usable policy, and any level-2 method verified freshly during
+// this ceremony (#542, #1109 decision 6, #1110 decision 1).
+//
+// A fresh level-1-only proof of a dual-level method (such as email_code allowed at both levels)
+// produces no FreshMethods and does not claim level-2 evidence; adopted session evidence
+// (!Level1AuthCompleted) still uses ClaimsLevel2WithRegistry so existing session generation checks
+// apply.
 func level2EvidenceOf(registry *signinmethods.Registry, policy signinmethods.LevelPolicy,
 	authContext *ceremony.AuthContext) signinmethods.Level2Evidence {
 	if registry == nil {
 		registry = signinmethods.Default()
 	}
 	policyCopy := policy
+	freshMethods := registry.FreshLevel2Methods(
+		authContext.FreshLevel1Method,
+		authContext.FreshLevel2Method,
+		authContext.Level1AuthCompleted,
+		authContext.AuthMethods,
+	)
+	claimed := len(freshMethods) > 0
+	if !authContext.Level1AuthCompleted && !claimed {
+		claimed = authContext.ClaimsLevel2WithRegistry(registry)
+	}
 	return signinmethods.Level2Evidence{
-		Claimed:      authContext.ClaimsLevel2WithRegistry(registry),
+		Claimed:      claimed,
 		Generation:   authContext.Level2EvidenceGeneration,
 		Policy:       &policyCopy,
-		FreshMethods: registry.FreshLevel2Methods(authContext.FreshLevel1Method, authContext.FreshLevel2Method, authContext.Level1AuthCompleted, authContext.AuthMethods),
+		FreshMethods: freshMethods,
 	}
 }
 

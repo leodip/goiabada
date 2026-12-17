@@ -107,8 +107,8 @@ type Level2SelectionResult struct {
 //  2. loads the client; a failed read or a client not found is returned as an error, and nothing is
 //     saved;
 //  3. captures the user's OTP configuration generation on the auth context;
-//  4. decides the arm from the target level and the user's authenticator (decideLevel2Arm), an
-//     error for a target that never reaches this step;
+//  4. decides the arm from the active policy, target level and the user's enrolled level-2
+//     methods (decideLevel2ArmWithPolicy), an error for a target that never reaches this step;
 //  5. saves the ceremony in the arm's state.
 //
 // The generation is captured on every arm, the skip included. A level2_optional ceremony for a user

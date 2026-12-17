@@ -2,6 +2,7 @@ package integration
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -97,6 +98,12 @@ func TestAPISettingsSections_ConcurrentSavesOfDifferentSectionsAllSurvive(t *tes
 	// loaded before another round's saves reads as that round's value, or as the row's start.
 	const rounds = 10
 	for round := 1; round <= rounds; round++ {
+		beforeRound := settingsRow(t)
+		require.NotNil(t, beforeRound)
+		beforeRound.SignInMethodsLevel1 = fmt.Sprintf(`["pwd","stale_l1_%d"]`, round)
+		beforeRound.SignInMethodsLevel2 = fmt.Sprintf(`["otp","stale_l2_%d"]`, round)
+		require.NoError(t, database.UpdateSettings(context.Background(), nil, beforeRound))
+
 		appName := fmt.Sprintf("Concurrent saves %d", round)
 		idleTimeout := 3000 + round
 		tokenExpiration := 600 + round
@@ -168,6 +175,8 @@ func TestAPISettingsSections_ConcurrentSavesOfDifferentSectionsAllSurvive(t *tes
 		assert.Equal(t, idleTimeout, row.UserSessionIdleTimeoutInSeconds, "round %d: the sessions save was lost", round)
 		assert.Equal(t, rememberEnabled, row.RememberBrowserEnabled, "round %d: the remember browser save was lost", round)
 		assert.Equal(t, rememberDays, row.RememberBrowserLifetimeDays, "round %d: the remember browser save was lost", round)
+		assert.Equal(t, `["pwd"]`, row.SignInMethodsLevel1, "round %d: the sign-in methods level 1 save was lost", round)
+		assert.Equal(t, `["otp"]`, row.SignInMethodsLevel2, "round %d: the sign-in methods level 2 save was lost", round)
 		assert.Equal(t, tokenExpiration, row.TokenExpirationInSeconds, "round %d: the tokens save was lost", round)
 		assert.Equal(t, retentionDays, row.AuditLogRetentionDays, "round %d: the audit logs save was lost", round)
 		assert.Equal(t, start.Issuer, row.Issuer, "round %d: a save moved the issuer", round)

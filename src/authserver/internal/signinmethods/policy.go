@@ -392,6 +392,20 @@ func (r *Registry) parseStoredLevel(level Level, levelNum int, raw string, setti
 	return configured, usable, issues, invalid
 }
 
+// ValidateLevel validates a single proposed ordered method list for level (Level1 or Level2)
+// against the registry and current deployment settings, returning the first *ValidationError in
+// item order (#1110 decisions 3 and 6).
+func (r *Registry) ValidateLevel(level Level, ids []string, settings *record.Settings) error {
+	if r == nil {
+		r = Default()
+	}
+	levelNum := 1
+	if level == Level2 {
+		levelNum = 2
+	}
+	return r.validateLevel(level, levelNum, ids, settings)
+}
+
 // ValidatePolicy validates a proposed ordered LevelPolicy against the registry and current
 // deployment settings, returning the first *ValidationError in level and item order (#1110
 // decisions 3 and 6).

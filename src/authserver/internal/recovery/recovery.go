@@ -290,8 +290,9 @@ func Run(ctx context.Context, database Database, auditLogger AuditLogger, req Re
 		}
 
 		// The settings row is taken after the user's and the manage permission's: the user's row
-		// stays the transaction's first statement, for the reason above, and a settings save holds
-		// the settings row alone, so neither waits on the other while holding what it needs.
+		// stays the transaction's first statement, for the reason above, matching the lock order
+		// of a user-bound sign-in methods save (acting user, settings, then console client) while
+		// other settings saves hold the settings row alone, so neither waits in reverse order.
 		if req.DisableTurnstile || req.ResetSignInMethods {
 			var settingsErr error
 			turnstile, signInMethods, settingsErr = applySettingsRecovery(ctx, database, tx, req.DisableTurnstile, req.ResetSignInMethods)

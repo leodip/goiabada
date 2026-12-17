@@ -46,6 +46,9 @@
   {{ template "sign_in_methods_editor_level" (args $.ctx .view.Level2 "level2" "adminconsole.admin_settings.sign_in_methods.level2.heading" "adminconsole.admin_settings.sign_in_methods.level2.description" .error .errorField) }}
 
   <div class="panel-footer">
+    {{ if .view.ShowUpdateSelection }}
+    <button id="btnUpdateSelection" class="button button-quiet" type="submit" name="action" value="preview">{{ T $.ctx "adminconsole.admin_settings.sign_in_methods.update_selection_button" }}</button>
+    {{ end }}
     <button id="btnSave" class="button button-primary" type="submit" name="action" value="save">{{ T $.ctx "adminconsole.admin_settings.common.save_button" }}</button>
   </div>
 </form>

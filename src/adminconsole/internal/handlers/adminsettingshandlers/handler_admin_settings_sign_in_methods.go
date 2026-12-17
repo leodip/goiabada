@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -34,13 +35,19 @@ const (
 )
 
 type signInMethodsDraft struct {
-	ID             string   `json:"id"`
-	Subject        string   `json:"sub"`
-	SavedLevel1    []string `json:"savedLevel1"`
-	SavedLevel2    []string `json:"savedLevel2"`
-	ProposedLevel1 []string `json:"proposedLevel1"`
-	ProposedLevel2 []string `json:"proposedLevel2"`
-	ExpiresAt      int64    `json:"expiresAt"`
+	ID                       string                      `json:"id"`
+	Subject                  string                      `json:"sub"`
+	SavedLevel1              []string                    `json:"savedLevel1"`
+	SavedLevel2              []string                    `json:"savedLevel2"`
+	ProposedLevel1           []string                    `json:"proposedLevel1"`
+	ProposedLevel2           []string                    `json:"proposedLevel2"`
+	ReviewedSavedHints       []signinmethodadvice.Advice `json:"reviewedSavedHints"`
+	ReviewedSavedWarnings    []signinmethodadvice.Advice `json:"reviewedSavedWarnings"`
+	ReviewedProposedHints    []signinmethodadvice.Advice `json:"reviewedProposedHints"`
+	ReviewedProposedWarnings []signinmethodadvice.Advice `json:"reviewedProposedWarnings"`
+	ReviewedNewWarnings      []signinmethodadvice.Advice `json:"reviewedNewWarnings"`
+	ReviewedAvailability     map[string]bool             `json:"reviewedAvailability"`
+	ExpiresAt                int64                       `json:"expiresAt"`
 }
 
 func (d signInMethodsDraft) DraftID() string       { return d.ID }
@@ -132,6 +139,8 @@ func handleSignInMethodsPost(
 		}
 
 		parseErr := r.ParseForm()
+		submittedL1 := postFormMethodSlice(r.PostForm, "level1")
+		submittedL2 := postFormMethodSlice(r.PostForm, "level2")
 		accessToken := jwtInfo.TokenResponse.AccessToken
 
 		current, err := apiClient.GetSettingsSignInMethods(r.Context(), accessToken)
@@ -144,7 +153,18 @@ func handleSignInMethodsPost(
 				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, signInMethodsSettingsPath)
 				return
 			}
-			render.HandleAPIError(httpHelper, w, r, err)
+			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
+				field := signInMethodsErrorField(err)
+				bind := map[string]interface{}{
+					"view":       buildSignInMethodsSubmittedOnlyView(r.Context(), submittedL1, submittedL2, field),
+					"error":      message,
+					"errorField": field,
+					"formAction": rememberBrowserPathWithUILocales(r, signInMethodsSettingsPath),
+				}
+				if renderErr := httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_settings_sign_in_methods.html", bind); renderErr != nil {
+					httpHelper.InternalServerError(w, r, renderErr)
+				}
+			})
 			return
 		}
 
@@ -165,10 +185,7 @@ func handleSignInMethodsPost(
 			return
 		}
 
-		submittedL1 := postFormMethodSlice(r.PostForm, "level1")
-		submittedL2 := postFormMethodSlice(r.PostForm, "level2")
-
-		// Move redraws without writing to the API, using posted body values only (#1110 decision 8).
+		// Move or preview redraws without writing to the API, using posted body values only (#1110 decision 8).
 		if moveVals := r.PostForm["move"]; len(moveVals) > 0 {
 			reorderedL1 := filterMovableSelections(current, 1, submittedL1)
 			reorderedL2 := filterMovableSelections(current, 2, submittedL2)
@@ -184,11 +201,20 @@ func handleSignInMethodsPost(
 			renderForm(reorderedL1, reorderedL2, "", "")
 			return
 		}
+		if action, okAction := parseOptionalSingleBodyString(r.PostForm, "action"); okAction && action == "preview" {
+			renderForm(
+				filterMovableSelections(current, 1, submittedL1),
+				filterMovableSelections(current, 2, submittedL2),
+				"", "",
+			)
+			return
+		}
 
 		// Require confirmation only when a valid-shaped proposal introduces new warnings compared
 		// with saved settings (#1110 decision 9). Invalid proposals go straight to PUT so the API
 		// returns its authoritative localized refusal and field pointer.
 		if canOfferConfirmation(current, submittedL1, submittedL2) {
+			savedHints := savedHintsForResponse(current)
 			savedWarnings := savedWarningsForResponse(current)
 			proposedAdvice := evaluateProposedAdvice(current, submittedL1, submittedL2)
 			newWarnings := signinmethodadvice.NewWarnings(savedWarnings, proposedAdvice.Warnings)
@@ -207,8 +233,9 @@ func handleSignInMethodsPost(
 
 				draft, draftErr := createAndSaveSignInMethodsDraft(
 					httpSession, w, r, sess, subject,
-					nonNilStrings(current.Level1), nonNilStrings(current.Level2),
+					current,
 					submittedL1, submittedL2,
+					savedHints, savedWarnings, proposedAdvice, newWarnings,
 					nowFunc(),
 				)
 				if draftErr != nil {
@@ -365,7 +392,18 @@ func handleSignInMethodsConfirmPost(
 				render.HandleStepUpRedirect(httpHelper, w, r, signIn, baseURL, signInMethodsSettingsPath)
 				return
 			}
-			render.HandleAPIError(httpHelper, w, r, err)
+			render.HandleAPIErrorWithCallback(httpHelper, w, r, err, func(message string) {
+				field := signInMethodsErrorField(err)
+				bind := map[string]interface{}{
+					"view":       buildSignInMethodsSubmittedOnlyView(r.Context(), draft.ProposedLevel1, draft.ProposedLevel2, field),
+					"error":      message,
+					"errorField": field,
+					"formAction": rememberBrowserPathWithUILocales(r, signInMethodsSettingsPath),
+				}
+				if renderErr := httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_settings_sign_in_methods.html", bind); renderErr != nil {
+					httpHelper.InternalServerError(w, r, renderErr)
+				}
+			})
 			return
 		}
 
@@ -386,19 +424,28 @@ func handleSignInMethodsConfirmPost(
 			return
 		}
 
+		freshSavedHints := savedHintsForResponse(fresh)
 		freshSavedWarnings := savedWarningsForResponse(fresh)
 		freshProposedAdvice := evaluateProposedAdvice(fresh, draft.ProposedLevel1, draft.ProposedLevel2)
 		freshNewWarnings := signinmethodadvice.NewWarnings(freshSavedWarnings, freshProposedAdvice.Warnings)
+		freshAvailability := reviewedMethodAvailability(fresh, fresh.Level1, fresh.Level2, draft.ProposedLevel1, draft.ProposedLevel2)
 
 		drifted := !slices.Equal(nonNilStrings(fresh.Level1), nonNilStrings(draft.SavedLevel1)) ||
-			!slices.Equal(nonNilStrings(fresh.Level2), nonNilStrings(draft.SavedLevel2))
+			!slices.Equal(nonNilStrings(fresh.Level2), nonNilStrings(draft.SavedLevel2)) ||
+			!maps.Equal(freshAvailability, draft.ReviewedAvailability) ||
+			!adviceSlicesEqual(freshSavedHints, draft.ReviewedSavedHints) ||
+			!adviceSlicesEqual(freshSavedWarnings, draft.ReviewedSavedWarnings) ||
+			!adviceSlicesEqual(freshProposedAdvice.Hints, draft.ReviewedProposedHints) ||
+			!adviceSlicesEqual(freshProposedAdvice.Warnings, draft.ReviewedProposedWarnings) ||
+			!adviceSlicesEqual(freshNewWarnings, draft.ReviewedNewWarnings)
 
 		if drifted {
 			if len(freshNewWarnings) > 0 && canOfferConfirmation(fresh, draft.ProposedLevel1, draft.ProposedLevel2) {
 				freshDraft, draftErr := createAndSaveSignInMethodsDraft(
 					httpSession, w, r, sess, subject,
-					nonNilStrings(fresh.Level1), nonNilStrings(fresh.Level2),
+					fresh,
 					draft.ProposedLevel1, draft.ProposedLevel2,
+					freshSavedHints, freshSavedWarnings, freshProposedAdvice, freshNewWarnings,
 					nowFunc(),
 				)
 				if draftErr != nil {
@@ -657,6 +704,16 @@ func evaluateProposedAdvice(resp *api.SettingsSignInMethodsResponse, level1, lev
 	return signinmethodadvice.Evaluate(adviceMethodsFromAPI(resp.Methods), level1, level2)
 }
 
+func savedHintsForResponse(resp *api.SettingsSignInMethodsResponse) []signinmethodadvice.Advice {
+	if resp == nil {
+		return nil
+	}
+	if resp.Hints != nil {
+		return adviceFromAPI(resp.Hints)
+	}
+	return evaluateProposedAdvice(resp, resp.Level1, resp.Level2).Hints
+}
+
 func savedWarningsForResponse(resp *api.SettingsSignInMethodsResponse) []signinmethodadvice.Advice {
 	if resp == nil {
 		return nil
@@ -665,6 +722,116 @@ func savedWarningsForResponse(resp *api.SettingsSignInMethodsResponse) []signinm
 		return adviceFromAPI(resp.Warnings)
 	}
 	return evaluateProposedAdvice(resp, resp.Level1, resp.Level2).Warnings
+}
+
+func reviewedMethodAvailability(resp *api.SettingsSignInMethodsResponse, lists ...[]string) map[string]bool {
+	byID := make(map[string]bool)
+	if resp != nil {
+		for _, m := range resp.Methods {
+			byID[m.ID] = m.Available
+		}
+	}
+	out := make(map[string]bool)
+	for _, list := range lists {
+		for _, id := range list {
+			if id == "" {
+				continue
+			}
+			out[id] = byID[id]
+		}
+	}
+	return out
+}
+
+func cloneAdviceSlice(in []signinmethodadvice.Advice) []signinmethodadvice.Advice {
+	out := make([]signinmethodadvice.Advice, len(in))
+	for i, item := range in {
+		out[i] = signinmethodadvice.Advice{
+			Code:  item.Code,
+			Level: item.Level,
+			Kinds: nonNilStrings(item.Kinds),
+		}
+	}
+	return out
+}
+
+func adviceSlicesEqual(a, b []signinmethodadvice.Advice) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i].Code != b[i].Code || a[i].Level != b[i].Level || !slices.Equal(a[i].Kinds, b[i].Kinds) {
+			return false
+		}
+	}
+	return true
+}
+
+// buildSignInMethodsSubmittedOnlyView constructs an editor view carrying only the submitted
+// choices (or verified confirmation proposal) when fresh metadata could not be read due to a
+// classified refusal, preserving order and checkboxes without exposing saved settings (#1110
+// decision 8).
+func buildSignInMethodsSubmittedOnlyView(
+	ctx context.Context,
+	submittedL1 []string,
+	submittedL2 []string,
+	errorField string,
+) SettingsSignInMethodsView {
+	return SettingsSignInMethodsView{
+		Level1: buildSubmittedOnlyLevelView(ctx, 1, submittedL1, errorField == "level1"),
+		Level2: buildSubmittedOnlyLevelView(ctx, 2, submittedL2, errorField == "level2"),
+	}
+}
+
+func buildSubmittedOnlyLevelView(
+	ctx context.Context,
+	level int,
+	submittedIDs []string,
+	focusRefused bool,
+) SignInMethodsLevelView {
+	view := SignInMethodsLevelView{Level: level}
+	seen := make(map[string]struct{}, len(submittedIDs))
+	deduped := make([]string, 0, len(submittedIDs))
+	for _, id := range submittedIDs {
+		if id == "" {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		deduped = append(deduped, id)
+	}
+	usedDOMIDs := make(map[string]struct{}, len(deduped))
+	total := len(deduped)
+	for i, id := range deduped {
+		name, nameIsID := localizedMethodName(ctx, id)
+		showMove := total > 1
+		row := SignInMethodRow{
+			ID:        id,
+			DOMID:     uniqueMethodDOMID(level, id, usedDOMIDs),
+			Name:      name,
+			NameIsID:  nameIsID,
+			Checked:   true,
+			Available: true,
+			ShowOrder: showMove,
+			ShowMove:  showMove,
+		}
+		if showMove {
+			row.OrderPosition = i + 1
+			row.CanMoveUp = i > 0
+			row.CanMoveDown = i+1 < total
+		}
+		view.Methods = append(view.Methods, row)
+		view.SelectedMethods = append(view.SelectedMethods, row)
+	}
+	if len(view.Methods) > 0 {
+		view.HasFocusableControl = true
+		if focusRefused {
+			view.Methods[0].Focus = true
+		}
+	}
+	return view
 }
 
 func buildSignInMethodsView(
@@ -692,10 +859,27 @@ func buildSignInMethodsView(
 		warnings = eval.Warnings
 	}
 
+	l1View := buildSignInMethodsLevelView(ctx, resp, 1, selectedL1, hints, warnings, errorField == "level1", true)
+	l2View := buildSignInMethodsLevelView(ctx, resp, 2, selectedL2, hints, warnings, errorField == "level2", true)
 	return SettingsSignInMethodsView{
-		Level1: buildSignInMethodsLevelView(ctx, resp, 1, selectedL1, hints, warnings, errorField == "level1", true),
-		Level2: buildSignInMethodsLevelView(ctx, resp, 2, selectedL2, hints, warnings, errorField == "level2", true),
+		Level1:              l1View,
+		Level2:              l2View,
+		ShowUpdateSelection: levelCanRevealMoveControls(l1View) || levelCanRevealMoveControls(l2View),
 	}
+}
+
+func levelCanRevealMoveControls(level SignInMethodsLevelView) bool {
+	selectable := 0
+	uncheckedAvailable := 0
+	for _, m := range level.Methods {
+		if !m.Disabled {
+			selectable++
+			if !m.Checked {
+				uncheckedAvailable++
+			}
+		}
+	}
+	return selectable > 1 && uncheckedAvailable > 0
 }
 
 func buildSignInMethodsLevelView(
@@ -1015,21 +1199,36 @@ func createAndSaveSignInMethodsDraft(
 	r *http.Request,
 	sess *sessionstore.Session,
 	subject string,
-	savedL1, savedL2, proposedL1, proposedL2 []string,
+	current *api.SettingsSignInMethodsResponse,
+	proposedL1, proposedL2 []string,
+	savedHints, savedWarnings []signinmethodadvice.Advice,
+	proposedAdvice signinmethodadvice.Result,
+	newWarnings []signinmethodadvice.Advice,
 	now time.Time,
 ) (signInMethodsDraft, error) {
 	draftID, err := confirmationdraft.NewID()
 	if err != nil {
 		return signInMethodsDraft{}, err
 	}
+	var savedL1, savedL2 []string
+	if current != nil {
+		savedL1 = nonNilStrings(current.Level1)
+		savedL2 = nonNilStrings(current.Level2)
+	}
 	draft := signInMethodsDraft{
-		ID:             draftID,
-		Subject:        subject,
-		SavedLevel1:    nonNilStrings(savedL1),
-		SavedLevel2:    nonNilStrings(savedL2),
-		ProposedLevel1: nonNilStrings(proposedL1),
-		ProposedLevel2: nonNilStrings(proposedL2),
-		ExpiresAt:      now.Add(signInMethodsDraftTTL).Unix(),
+		ID:                       draftID,
+		Subject:                  subject,
+		SavedLevel1:              nonNilStrings(savedL1),
+		SavedLevel2:              nonNilStrings(savedL2),
+		ProposedLevel1:           nonNilStrings(proposedL1),
+		ProposedLevel2:           nonNilStrings(proposedL2),
+		ReviewedSavedHints:       cloneAdviceSlice(savedHints),
+		ReviewedSavedWarnings:    cloneAdviceSlice(savedWarnings),
+		ReviewedProposedHints:    cloneAdviceSlice(proposedAdvice.Hints),
+		ReviewedProposedWarnings: cloneAdviceSlice(proposedAdvice.Warnings),
+		ReviewedNewWarnings:      cloneAdviceSlice(newWarnings),
+		ReviewedAvailability:     reviewedMethodAvailability(current, savedL1, savedL2, proposedL1, proposedL2),
+		ExpiresAt:                now.Add(signInMethodsDraftTTL).Unix(),
 	}
 	if err = upsertSignInMethodsDraft(sess, draft, now); err != nil {
 		return signInMethodsDraft{}, err

@@ -263,6 +263,7 @@ func TestHandleSignInMethodsGet_LoadsDefaultAndSyntheticMethodsAdviceDiagnostics
 		require.Len(t, view.Level2.Methods[0].Fallbacks, 1)
 		assert.Equal(t, "recovery_code", view.Level2.Methods[0].Fallbacks[0].ID)
 		assert.False(t, view.Level2.Methods[0].ShowMove)
+		assert.False(t, view.ShowUpdateSelection, "single-choice default levels need no selection redraw control")
 	})
 
 	t.Run("synthetic fixture orders selected first, keeps configured unavailable removable and disables unchecked unavailable", func(t *testing.T) {
@@ -353,6 +354,114 @@ func TestHandleSignInMethodsPost_MoveRedrawsWithoutWritingAndUsesBodyOnly(t *tes
 		view.Level1.SelectedMethods[0].ID,
 		view.Level1.SelectedMethods[1].ID,
 	})
+}
+
+func TestHandleSignInMethodsPost_PreviewSelectionRevealsMoveControlsBeforeSaving(t *testing.T) {
+	store := newSettingsTestStore()
+	fx := defaultSignInMethodsFixture()
+	fx.Methods = append(fx.Methods, api.SignInMethodResponse{
+		ID:                 "security_key",
+		Kinds:              []string{signinmethodadvice.KindPossession},
+		AllowedLevels:      []int{2},
+		RequiresEnrollment: true,
+		Needs:              []string{},
+		MissingNeeds:       []string{},
+		Available:          true,
+	})
+	apiClient := &fakeSignInMethodsAPI{current: fx}
+	cache := &invalidationRecorder{}
+
+	// Initial GET advertises ShowUpdateSelection because otp is selected and security_key can be added.
+	getHelper := handlersmocks.NewHTTPHelper(t)
+	var getRendered map[string]interface{}
+	getHelper.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/menu_layout.html",
+		"/admin_settings_sign_in_methods.html", mock.Anything).
+		Run(func(args mock.Arguments) { getRendered = args.Get(4).(map[string]interface{}) }).
+		Return(nil).Once()
+	HandleSignInMethodsGet(getHelper, store, apiClient).ServeHTTP(
+		httptest.NewRecorder(),
+		handlertest.Request(http.MethodGet, signInMethodsSettingsPath, jwtWithSubject("admin-sub-1")),
+	)
+	require.NotNil(t, getRendered)
+	getView := getRendered["view"].(SettingsSignInMethodsView)
+	assert.True(t, getView.ShowUpdateSelection)
+	assert.False(t, getView.Level2.Methods[0].ShowMove)
+
+	// Step 1: check security_key alongside otp and submit action=preview -> redraws with move controls, zero PUTs.
+	previewHelper := handlersmocks.NewHTTPHelper(t)
+	var previewRendered map[string]interface{}
+	previewHelper.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/menu_layout.html",
+		"/admin_settings_sign_in_methods.html", mock.Anything).
+		Run(func(args mock.Arguments) { previewRendered = args.Get(4).(map[string]interface{}) }).
+		Return(nil).Once()
+
+	previewReq := handlertest.Request(http.MethodPost, signInMethodsSettingsPath,
+		jwtWithSubject("admin-sub-1"),
+		handlertest.WithForm(url.Values{
+			"level1": {"pwd"},
+			"level2": {"otp", "security_key"},
+			"action": {"preview"},
+		}),
+	)
+	HandleSignInMethodsPost(previewHelper, store, apiClient, cache, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), previewReq)
+
+	assert.Empty(t, apiClient.putCalls, "preview selection must redraw without writing to the API")
+	require.NotNil(t, previewRendered)
+	previewView := previewRendered["view"].(SettingsSignInMethodsView)
+	require.Len(t, previewView.Level2.SelectedMethods, 2)
+	assert.Equal(t, []string{"otp", "security_key"}, []string{
+		previewView.Level2.SelectedMethods[0].ID,
+		previewView.Level2.SelectedMethods[1].ID,
+	})
+	assert.True(t, previewView.Level2.SelectedMethods[0].ShowMove)
+	assert.True(t, previewView.Level2.SelectedMethods[1].ShowMove)
+	assert.True(t, previewView.Level2.SelectedMethods[1].CanMoveUp)
+
+	// Step 2: move security_key up -> redraws [security_key, otp], still zero PUTs.
+	moveHelper := handlersmocks.NewHTTPHelper(t)
+	var moveRendered map[string]interface{}
+	moveHelper.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/menu_layout.html",
+		"/admin_settings_sign_in_methods.html", mock.Anything).
+		Run(func(args mock.Arguments) { moveRendered = args.Get(4).(map[string]interface{}) }).
+		Return(nil).Once()
+
+	moveReq := handlertest.Request(http.MethodPost, signInMethodsSettingsPath,
+		jwtWithSubject("admin-sub-1"),
+		handlertest.WithForm(url.Values{
+			"level1": {"pwd"},
+			"level2": {"otp", "security_key"},
+			"move":   {"2:up:security_key"},
+		}),
+	)
+	HandleSignInMethodsPost(moveHelper, store, apiClient, cache, nil, consoleBaseURL).ServeHTTP(httptest.NewRecorder(), moveReq)
+
+	assert.Empty(t, apiClient.putCalls, "moving after preview must still make zero PUTs")
+	require.NotNil(t, moveRendered)
+	moveView := moveRendered["view"].(SettingsSignInMethodsView)
+	require.Len(t, moveView.Level2.SelectedMethods, 2)
+	assert.Equal(t, []string{"security_key", "otp"}, []string{
+		moveView.Level2.SelectedMethods[0].ID,
+		moveView.Level2.SelectedMethods[1].ID,
+	})
+
+	// Step 3: Save -> single PUT with [security_key, otp].
+	saveHelper := handlersmocks.NewHTTPHelper(t)
+	handlertest.RefuseInternalServerError(t, saveHelper)
+	saveReq := handlertest.Request(http.MethodPost, signInMethodsSettingsPath,
+		jwtWithSubject("admin-sub-1"),
+		handlertest.WithForm(url.Values{
+			"level1": {"pwd"},
+			"level2": {"security_key", "otp"},
+			"action": {"save"},
+		}),
+	)
+	saveRec := httptest.NewRecorder()
+	HandleSignInMethodsPost(saveHelper, store, apiClient, cache, nil, consoleBaseURL).ServeHTTP(saveRec, saveReq)
+
+	assert.Equal(t, http.StatusFound, saveRec.Code)
+	require.Len(t, apiClient.putCalls, 1)
+	assert.Equal(t, []string{"pwd"}, apiClient.putCalls[0].Level1)
+	assert.Equal(t, []string{"security_key", "otp"}, apiClient.putCalls[0].Level2)
 }
 
 func TestHandleSignInMethodsPost_DirectSaveWithoutConfirmationCases(t *testing.T) {
@@ -530,6 +639,49 @@ func TestHandleSignInMethodsPost_APIRefusalFollowsErrorFieldAndPreservesSubmitte
 			}
 		})
 	}
+
+	t.Run("classified 403 during preliminary read preserves submitted choices without exposing saved settings", func(t *testing.T) {
+		store := newSettingsTestStore()
+		apiClient := &fakeSignInMethodsAPI{
+			current: multiMethodSignInFixture(), // saved has pwd, email_otp
+			getErr: &apiclient.APIError{
+				Code:       "INSUFFICIENT_SCOPE",
+				Message:    "Forbidden",
+				StatusCode: http.StatusForbidden,
+			},
+		}
+		httpHelper := handlersmocks.NewHTTPHelper(t)
+		var rendered map[string]interface{}
+		httpHelper.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/menu_layout.html",
+			"/admin_settings_sign_in_methods.html", mock.Anything).
+			Run(func(args mock.Arguments) { rendered = args.Get(4).(map[string]interface{}) }).
+			Return(nil).Once()
+
+		req := handlertest.Request(http.MethodPost, signInMethodsSettingsPath,
+			jwtWithSubject("admin-sub-1"),
+			handlertest.WithForm(url.Values{
+				"level1": {"passkey", "pwd"},
+				"level2": {"pin_l2", "otp"},
+			}),
+		)
+		rec := httptest.NewRecorder()
+		HandleSignInMethodsPost(httpHelper, store, apiClient, nil, nil, consoleBaseURL).ServeHTTP(rec, req)
+
+		assert.Equal(t, http.StatusOK, rec.Code)
+		assert.Empty(t, apiClient.putCalls)
+		require.NotNil(t, rendered)
+		assert.NotEmpty(t, rendered["error"])
+		view := rendered["view"].(SettingsSignInMethodsView)
+		require.Len(t, view.Level1.Methods, 2, "must preserve only submitted choices without exposing saved metadata")
+		assert.Equal(t, []string{"passkey", "pwd"}, []string{view.Level1.Methods[0].ID, view.Level1.Methods[1].ID})
+		assert.True(t, view.Level1.Methods[0].Checked)
+		assert.True(t, view.Level1.Methods[1].Checked)
+		require.Len(t, view.Level2.Methods, 2)
+		assert.Equal(t, []string{"pin_l2", "otp"}, []string{view.Level2.Methods[0].ID, view.Level2.Methods[1].ID})
+		assert.Empty(t, view.Level1.Hints)
+		assert.Empty(t, view.Level1.Warnings)
+		assert.Empty(t, view.Level1.Diagnostics)
+	})
 }
 
 func TestHandleSignInMethodsPost_NewWarningCreatesDraftAndRendersConfirmation(t *testing.T) {
@@ -871,6 +1023,153 @@ func TestHandleSignInMethodsConfirmPost_ConfirmEditReplayExpiryTamperingAndDrift
 		require.NotNil(t, rendered)
 		assert.NotEmpty(t, rendered["error"])
 		assert.Equal(t, signInMethodsSettingsPath, rendered["formAction"])
+	})
+
+	t.Run("SMTP-only drift without list change issues fresh review with updated warnings and zero PUTs", func(t *testing.T) {
+		store := newSettingsTestStore()
+
+		// Initial saved state: SMTP enabled, saved [pwd, email_otp] / [otp], proposed [pwd, passkey] / [otp, pin_l2].
+		// Initially only knowledge overlap is new (saved already has restricted_level1 and possession overlap).
+		initialFx := multiMethodSignInFixture()
+		initialAPI := &fakeSignInMethodsAPI{current: initialFx}
+		initialHelper := handlersmocks.NewHTTPHelper(t)
+		var initialRendered map[string]interface{}
+		initialHelper.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/menu_layout.html",
+			"/admin_settings_sign_in_methods_confirm.html", mock.Anything).
+			Run(func(args mock.Arguments) { initialRendered = args.Get(4).(map[string]interface{}) }).
+			Return(nil).Once()
+
+		seedReq := handlertest.Request(http.MethodPost, signInMethodsSettingsPath,
+			jwtWithSubject("admin-sub-1"),
+			handlertest.WithForm(url.Values{
+				"level1": {"pwd", "passkey"},
+				"level2": {"otp", "pin_l2"},
+			}),
+		)
+		seedRec := httptest.NewRecorder()
+		handleSignInMethodsPost(initialHelper, store, initialAPI, nil, nil, consoleBaseURL, func() time.Time { return fixedNow }).ServeHTTP(seedRec, seedReq)
+		require.NotNil(t, initialRendered)
+		initialConfirm := initialRendered["confirm"].(SignInMethodsConfirmView)
+		require.Len(t, initialConfirm.NewWarnings, 1, "initially only knowledge overlap is new")
+		assert.Equal(t, signinmethodadvice.CodeSharedFactorKind, initialConfirm.NewWarnings[0].Code)
+
+		// Now SMTP is turned off while both saved lists stay [pwd, email_otp] and [otp]:
+		// email_otp becomes unavailable, so saved policy drops to password-only hint and zero warnings.
+		// Therefore restricted_level1 and possession overlap are NOW also new!
+		smtpOffFx := multiMethodSignInFixture()
+		for i := range smtpOffFx.Methods {
+			if smtpOffFx.Methods[i].ID == "email_otp" {
+				smtpOffFx.Methods[i].Available = false
+				smtpOffFx.Methods[i].MissingNeeds = []string{signinmethodadvice.NeedEmailDelivery}
+			}
+		}
+		smtpOffFx.Hints = []api.SignInMethodAdviceResponse{
+			{Code: signinmethodadvice.CodeRestrictedLevel1, Level: 1, Kinds: []string{}},
+		}
+		smtpOffFx.Warnings = []api.SignInMethodAdviceResponse{}
+
+		confirmAPI := &fakeSignInMethodsAPI{current: smtpOffFx}
+		confirmHelper := handlersmocks.NewHTTPHelper(t)
+		var confirmRendered map[string]interface{}
+		confirmHelper.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/menu_layout.html",
+			"/admin_settings_sign_in_methods_confirm.html", mock.Anything).
+			Run(func(args mock.Arguments) { confirmRendered = args.Get(4).(map[string]interface{}) }).
+			Return(nil).Once()
+
+		confirmReq := handlertest.Request(http.MethodPost, signInMethodsConfirmPath,
+			jwtWithSubject("admin-sub-1"),
+			handlertest.WithForm(url.Values{
+				"draft":               {initialConfirm.DraftID},
+				"intent":              {"confirm"},
+				"expectedSavedLevel1": {`["pwd","email_otp"]`},
+				"expectedSavedLevel2": {`["otp"]`},
+				"proposedLevel1":      {`["pwd","passkey"]`},
+				"proposedLevel2":      {`["otp","pin_l2"]`},
+			}),
+		)
+		for _, c := range seedRec.Result().Cookies() {
+			confirmReq.AddCookie(c)
+		}
+		confirmRec := httptest.NewRecorder()
+		handleSignInMethodsConfirmPost(confirmHelper, store, confirmAPI, nil, nil, consoleBaseURL, func() time.Time { return fixedNow.Add(time.Minute) }).ServeHTTP(confirmRec, confirmReq)
+
+		assert.Empty(t, confirmAPI.putCalls, "SMTP-only drift must not call PUT")
+		require.NotNil(t, confirmRendered)
+		assert.NotEmpty(t, confirmRendered["error"])
+		freshConfirm := confirmRendered["confirm"].(SignInMethodsConfirmView)
+		assert.NotEqual(t, initialConfirm.DraftID, freshConfirm.DraftID, "must issue a fresh draft after consuming stale one")
+		require.Len(t, freshConfirm.NewWarnings, 2, "fresh review must surface both restricted_level1 and updated shared_factor_kind")
+		assert.Equal(t, signinmethodadvice.CodeRestrictedLevel1, freshConfirm.NewWarnings[0].Code)
+		assert.Equal(t, signinmethodadvice.CodeSharedFactorKind, freshConfirm.NewWarnings[1].Code)
+		assert.Contains(t, freshConfirm.NewWarnings[1].Message, "Knowledge")
+		assert.Contains(t, freshConfirm.NewWarnings[1].Message, "Possession")
+	})
+
+	t.Run("classified 403 during confirm preliminary read preserves verified proposal without exposing saved settings or writing", func(t *testing.T) {
+		store := newSettingsTestStore()
+		// Saved has [pwd, email_otp], proposed has [pwd, passkey] / [otp, pin_l2].
+		initialAPI := &fakeSignInMethodsAPI{current: multiMethodSignInFixture()}
+		initialHelper := handlersmocks.NewHTTPHelper(t)
+		var initialRendered map[string]interface{}
+		initialHelper.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/menu_layout.html",
+			"/admin_settings_sign_in_methods_confirm.html", mock.Anything).
+			Run(func(args mock.Arguments) { initialRendered = args.Get(4).(map[string]interface{}) }).
+			Return(nil).Once()
+
+		seedRec := httptest.NewRecorder()
+		handleSignInMethodsPost(initialHelper, store, initialAPI, nil, nil, consoleBaseURL, func() time.Time { return fixedNow }).ServeHTTP(
+			seedRec,
+			handlertest.Request(http.MethodPost, signInMethodsSettingsPath,
+				jwtWithSubject("admin-sub-1"),
+				handlertest.WithForm(url.Values{
+					"level1": {"pwd", "passkey"},
+					"level2": {"otp", "pin_l2"},
+				}),
+			),
+		)
+		draftID := initialRendered["confirm"].(SignInMethodsConfirmView).DraftID
+
+		refuseAPI := &fakeSignInMethodsAPI{
+			current: multiMethodSignInFixture(),
+			getErr: &apiclient.APIError{
+				Code:       "INSUFFICIENT_SCOPE",
+				Message:    "Forbidden",
+				StatusCode: http.StatusForbidden,
+			},
+		}
+		confirmHelper := handlersmocks.NewHTTPHelper(t)
+		var rendered map[string]interface{}
+		confirmHelper.On("RenderTemplate", mock.Anything, mock.Anything, "/layouts/menu_layout.html",
+			"/admin_settings_sign_in_methods.html", mock.Anything).
+			Run(func(args mock.Arguments) { rendered = args.Get(4).(map[string]interface{}) }).
+			Return(nil).Once()
+
+		req := handlertest.Request(http.MethodPost, signInMethodsConfirmPath,
+			jwtWithSubject("admin-sub-1"),
+			handlertest.WithForm(url.Values{
+				"draft":               {draftID},
+				"intent":              {"confirm"},
+				"expectedSavedLevel1": {`["pwd","email_otp"]`},
+				"expectedSavedLevel2": {`["otp"]`},
+				"proposedLevel1":      {`["pwd","passkey"]`},
+				"proposedLevel2":      {`["otp","pin_l2"]`},
+			}),
+		)
+		for _, c := range seedRec.Result().Cookies() {
+			req.AddCookie(c)
+		}
+		rec := httptest.NewRecorder()
+		handleSignInMethodsConfirmPost(confirmHelper, store, refuseAPI, nil, nil, consoleBaseURL, func() time.Time { return fixedNow.Add(time.Minute) }).ServeHTTP(rec, req)
+
+		assert.Equal(t, http.StatusOK, rec.Code)
+		assert.Empty(t, refuseAPI.putCalls)
+		require.NotNil(t, rendered)
+		assert.NotEmpty(t, rendered["error"])
+		view := rendered["view"].(SettingsSignInMethodsView)
+		require.Len(t, view.Level1.Methods, 2, "must preserve only verified draft proposal without exposing saved email_otp")
+		assert.Equal(t, []string{"pwd", "passkey"}, []string{view.Level1.Methods[0].ID, view.Level1.Methods[1].ID})
+		require.Len(t, view.Level2.Methods, 2)
+		assert.Equal(t, []string{"otp", "pin_l2"}, []string{view.Level2.Methods[0].ID, view.Level2.Methods[1].ID})
 	})
 }
 

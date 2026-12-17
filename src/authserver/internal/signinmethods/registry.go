@@ -756,6 +756,21 @@ func (r *Registry) ProofCompletesLevel2WithPolicy(policy LevelPolicy, authMethod
 	return false
 }
 
+// Level1ProofCompletesLevel2WithPolicy reports whether methodID, verified as a fresh level-1
+// step, satisfies level 2 on its own under policy. Only a StandaloneMultiFactor method accepted at
+// level 1 under policy earns level-2 credit without a separate second step; a single-factor method
+// merely allowed at both levels does not (#1110 decisions 1 and 3).
+func (r *Registry) Level1ProofCompletesLevel2WithPolicy(policy LevelPolicy, methodID string) bool {
+	if r == nil {
+		r = Default()
+	}
+	m, ok := r.lookup(methodID)
+	if !ok {
+		return false
+	}
+	return m.Protocol.StandaloneMultiFactor && r.AcceptsProofAtLevelWithPolicy(policy, Level1, methodID)
+}
+
 // LevelClaimsUnnamedFactor reports whether acrLevel requires level-2 evidence that authMethods,
 // split on literal ASCII spaces as in migration 000097, does not name.
 //

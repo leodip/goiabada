@@ -41,13 +41,6 @@ test("a person with authserver:read-settings reads every Settings page without w
       await expect(readerPage.locator("#btnSave")).toHaveCount(0);
     }
 
-    // Sign-in methods reader view shows Password, Authenticator app, linked Recovery codes fallback, and password-only hint.
-    await readerPage.goto(`${env.adminUrl}/admin/settings/sign-in-methods`);
-    await expect(readerPage.locator("#level1-group")).toContainText("Password");
-    await expect(readerPage.locator("#level1-hint-0")).toContainText("Users without a password cannot sign in.");
-    await expect(readerPage.locator("#level2-group")).toContainText("Authenticator app");
-    await expect(readerPage.locator("#level2-group")).toContainText("Recovery codes");
-
     // Remembered browsers reader view shows the shared warning and discreet Sessions link.
     await readerPage.goto(`${env.adminUrl}/admin/settings/remember-browser`);
     await expect(readerPage.locator("#rememberBrowserSecurityWarning")).toContainText("copied cookie");

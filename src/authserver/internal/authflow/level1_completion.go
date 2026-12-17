@@ -201,7 +201,7 @@ func (o *Level1Completion) Run(ctx context.Context, browser level1CompletionBrow
 	}
 
 	var stepUp ceremony.StepUp
-	if authContext.Level1AuthCompleted && registry.ProofCompletesLevel2WithPolicy(proof.Policy, authContext.AuthMethods) {
+	if authContext.Level1AuthCompleted && registry.Level1ProofCompletesLevel2WithPolicy(proof.Policy, freshLevel1MethodOf(registry, authContext)) {
 		stepUp = ceremony.StepUpNone
 	} else {
 		var stepUpErr error

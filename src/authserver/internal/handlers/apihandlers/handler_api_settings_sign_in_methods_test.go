@@ -324,6 +324,7 @@ func TestSettingsSignInMethodsPut_RefusesMissingNullWrongTypeBadItemsAndPolicyWi
 		{
 			name:      "missing level2 reports /level2",
 			body:      `{"level1":["pwd"]}`,
+			needsTx:   true,
 			wantCode:  i18n.ErrCodeSettingsSignInMethodsLevelRequired,
 			wantField: "/level2",
 		},
@@ -336,6 +337,7 @@ func TestSettingsSignInMethodsPut_RefusesMissingNullWrongTypeBadItemsAndPolicyWi
 		{
 			name:      "non-array level2 reports /level2",
 			body:      `{"level1":["pwd"],"level2":"otp"}`,
+			needsTx:   true,
 			wantCode:  i18n.ErrCodeSettingsSignInMethodsLevelInvalidList,
 			wantField: "/level2",
 		},
@@ -349,6 +351,7 @@ func TestSettingsSignInMethodsPut_RefusesMissingNullWrongTypeBadItemsAndPolicyWi
 		{
 			name:      "non-string item at level2/1",
 			body:      `{"level1":["pwd"],"level2":["otp",null]}`,
+			needsTx:   true,
 			wantCode:  i18n.ErrCodeSettingsSignInMethodsItemNotString,
 			wantField: "/level2/1",
 		},
@@ -433,6 +436,41 @@ func TestSettingsSignInMethodsPut_RefusesMissingNullWrongTypeBadItemsAndPolicyWi
 			needsTx:   true,
 			wantCode:  i18n.ErrCodeSettingsSignInMethodsUnknownMethod,
 			wantField: "/level1/0",
+		},
+		{
+			name:      "empty level1 beats null level2",
+			body:      `{"level1":[],"level2":null}`,
+			needsTx:   true,
+			wantCode:  i18n.ErrCodeSettingsSignInMethodsLevelEmpty,
+			wantField: "/level1",
+		},
+		{
+			name:      "unknown level1 item beats null level2",
+			body:      `{"level1":["unknown_one"],"level2":null}`,
+			needsTx:   true,
+			wantCode:  i18n.ErrCodeSettingsSignInMethodsUnknownMethod,
+			wantField: "/level1/0",
+		},
+		{
+			name:      "wrong-level level1 item beats non-array level2",
+			body:      `{"level1":["otp"],"level2":"not-a-list"}`,
+			needsTx:   true,
+			wantCode:  i18n.ErrCodeSettingsSignInMethodsWrongLevel,
+			wantField: "/level1/0",
+		},
+		{
+			name:      "unavailable level1 item under locked settings beats missing level2",
+			body:      `{"level1":["email_code"]}`,
+			needsTx:   true,
+			wantCode:  i18n.ErrCodeSettingsSignInMethodsUnavailableMethod,
+			wantField: "/level1/0",
+		},
+		{
+			name:      "duplicate level1 item beats non-string level2 item",
+			body:      `{"level1":["pwd","pwd"],"level2":[123]}`,
+			needsTx:   true,
+			wantCode:  i18n.ErrCodeSettingsSignInMethodsDuplicateMethod,
+			wantField: "/level1/1",
 		},
 	}
 

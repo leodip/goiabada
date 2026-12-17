@@ -234,6 +234,14 @@ func TestRender_AdminSettingsSignInMethods_EditorReaderFallbacksAndAdviceRoles(t
 		assert.Contains(t, out, `<p class="field-hint mt-2" id="level1-hint-0">Users without a password cannot sign in.</p>`)
 		assert.Contains(t, out, `<div class="notice notice-caution mt-3" role="status" id="level2-warning-0">`)
 		assert.Contains(t, out, `<strong class="font-semibold">Warning:</strong> Selected level 2 sign-in methods share a factor kind with level 1 (Knowledge).`)
+		assert.NotContains(t, out, `id="btnUpdateSelection"`, "redraw control stays hidden when ShowUpdateSelection is false")
+
+		viewWithPreview := view
+		viewWithPreview.ShowUpdateSelection = true
+		outWithPreview := renderPageWithScope(t, renderer, "/admin/settings/sign-in-methods", "/layouts/menu_layout.html",
+			"/admin_settings_sign_in_methods.html", map[string]interface{}{"view": viewWithPreview}, nil, "openid authserver:manage-settings", "en", settings)
+		assert.Contains(t, outWithPreview, `id="btnUpdateSelection"`)
+		assert.Contains(t, outWithPreview, `name="action" value="preview"`)
 	})
 
 	t.Run("reader sees detail lists with the same facts and advice, without form controls", func(t *testing.T) {

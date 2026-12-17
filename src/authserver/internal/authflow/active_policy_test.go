@@ -736,3 +736,291 @@ type activePolicyRememberBrowserStub struct {
 func (b *activePolicyRememberBrowserStub) ReadRememberedBrowserCookie() (rememberedbrowser.Secret, bool) {
 	return b.secret, b.hasCookie
 }
+
+func TestActivePolicy_DualLevelFirstMethodCompletesAndRequiresSeparateSecondStep(t *testing.T) {
+	now := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	l1Time := now.Add(-2 * time.Minute)
+	l2Time := now.Add(-1 * time.Minute)
+	reg := activePolicyMultiMethodRegistry(t)
+	rbPolicy := rememberbrowser.NewSignInPolicy(rememberbrowser.DefaultTrustedInputs(false))
+
+	for _, l2Setting := range []string{`["otp"]`, `["email_code","otp"]`} {
+		t.Run("level-1 target binds and issues with dual-level email_code when level2="+l2Setting, func(t *testing.T) {
+			settings := &record.Settings{
+				ID:                              1,
+				SMTPEnabled:                     true,
+				UserSessionIdleTimeoutInSeconds: 3600,
+				UserSessionMaxLifetimeInSeconds: 86400,
+				SignInMethodsLevel1:             `["email_code"]`,
+				SignInMethodsLevel2:             l2Setting,
+			}
+			user := &record.User{
+				ID:                  7,
+				Subject:             "sub-7",
+				Email:               "user@example.com",
+				Enabled:             true,
+				OTPEnabled:          false,
+				AuthStateGeneration: 1,
+				Level2Generation:    2,
+			}
+			client := &record.Client{
+				ID:                       10,
+				ClientIdentifier:         "app",
+				Enabled:                  true,
+				AuthorizationCodeEnabled: true,
+				DefaultACRLevel:          record.ACRLevel1,
+				RedirectURIs:             []record.RedirectURI{{URI: "https://app.example/cb"}},
+			}
+
+			req := ceremony.Request{
+				CeremonyID:     "c-dual-l1",
+				ClientID:       "app",
+				RedirectURI:    "https://app.example/cb",
+				ResponseType:   "code",
+				ResponseMode:   "query",
+				RequestedScope: "openid",
+			}
+			req.SetTargetACRLevel(record.ACRLevel1)
+			ac := ceremony.NewAuthContext(req)
+			ac.SetScope("openid")
+			ac.RecordLevel1Verified("email_code", user, l1Time)
+
+			// Step 1: Level1Completion routes straight to /auth/completed for level-1 target.
+			dbL1 := datamocks.NewDatabase(t)
+			dbL1.On("GetUserByID", mock.Anything, mock.Anything, int64(7)).Return(user, nil).Once()
+			dbL1.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "app").Return(client, nil).Once()
+			l1Res, err := NewLevel1Completion(dbL1, fakeSessionValidity{valid: true}, &fakeAuditLogger{}, rbPolicy).
+				WithRegistry(reg).WithNow(func() time.Time { return now }).
+				Run(context.Background(), &activePolicyBrowserStub{}, settings, ac, "")
+			require.NoError(t, err)
+			assert.Equal(t, "/auth/completed", l1Res.NextStep)
+			assert.Equal(t, ceremony.AuthStateAuthenticationCompleted, ac.AuthState)
+
+			// Level-2 evidence must NOT be claimed for a level-1-only dual-level method.
+			policy := reg.ParsePolicy(settings).Usable
+			ev := level2EvidenceOf(reg, policy, ac)
+			assert.False(t, ev.Claimed)
+			assert.Empty(t, ev.FreshMethods)
+			assert.Equal(t, beforeBindingBind,
+				decideBeforeBindingWithRegistry(reg, user, ac.AuthStateGeneration, ev, "", false, false))
+
+			// Step 2: Completion binds a new session and advances to /auth/issue (no restart).
+			dbComp := datamocks.NewDatabase(t)
+			dbComp.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "").Return(nil, nil).Once()
+			dbComp.On("UserSessionLoadUser", mock.Anything, mock.Anything, (*record.UserSession)(nil)).Return(nil).Once()
+			dbComp.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "app").Return(client, nil).Once()
+			dbComp.On("GetUserByID", mock.Anything, mock.Anything, int64(7)).Return(user, nil).Once()
+			dbComp.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(7)).Return([]string{}, nil).Once()
+
+			started := &record.UserSession{
+				ID:                  55,
+				SessionIdentifier:   "sid-dual-l1",
+				UserID:              user.ID,
+				AuthTime:            l1Time,
+				Level1AuthTime:      l1Time,
+				ACRLevel:            record.ACRLevel1,
+				AuthMethods:         "email_code",
+				AuthStateGeneration: user.AuthStateGeneration,
+				Level2Generation:    user.Level2Generation,
+			}
+			sessions := &spyCompletionSessions{startedSession: started}
+			compRes, err := NewCompletion(dbComp, sessions, &fakeAuditLogger{}, passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{}, rbPolicy).
+				WithRegistry(reg).WithNow(func() time.Time { return now }).
+				Run(context.Background(), &spyCompletionBrowser{}, settings, ac, "", "127.0.0.1")
+			require.NoError(t, err)
+			assert.True(t, sessions.startCalled)
+			assert.Equal(t, "/auth/issue", compRes.NextStep)
+			assert.Equal(t, ceremony.AuthStateReadyToIssueCode, ac.AuthState)
+
+			// Step 3: Issuance mints an authorization code without restarting.
+			dbIssue := datamocks.NewDatabase(t)
+			dbIssue.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "app").Return(client, nil).Once()
+			dbIssue.On("ClientLoadRedirectURIs", mock.Anything, mock.Anything, client).Return(nil).Once()
+			dbIssue.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, started.SessionIdentifier).Return(started, nil).Once()
+			dbIssue.On("GetUserByID", mock.Anything, mock.Anything, int64(7)).Return(user, nil).Once()
+			codeIssuer := &activePolicyCodeIssuerStub{}
+			issueRes, err := NewIssuance(dbIssue, codeIssuer, nil, fakeSessionValidity{valid: true}, passThroughScopes{},
+				&fakeAuditLogger{}, activePolicyTokenMetricsStub{}, rbPolicy).
+				WithRegistry(reg).WithNow(func() time.Time { return now }).
+				Run(context.Background(), &activePolicyBrowserStub{}, settings, ac, started.SessionIdentifier)
+			require.NoError(t, err)
+			require.NotNil(t, issueRes.Code)
+			assert.Equal(t, 1, codeIssuer.called)
+		})
+	}
+
+	t.Run("mandatory level-2 target still requires separate second step after dual-level email_code at level 1", func(t *testing.T) {
+		settings := &record.Settings{
+			ID:                              1,
+			SMTPEnabled:                     true,
+			UserSessionIdleTimeoutInSeconds: 3600,
+			UserSessionMaxLifetimeInSeconds: 86400,
+			SignInMethodsLevel1:             `["email_code"]`,
+			SignInMethodsLevel2:             `["email_code","otp"]`,
+		}
+		user := &record.User{
+			ID:                  7,
+			Subject:             "sub-7",
+			Email:               "user@example.com",
+			Enabled:             true,
+			OTPEnabled:          true,
+			AuthStateGeneration: 1,
+			Level2Generation:    4,
+		}
+		client := &record.Client{
+			ID:                       10,
+			ClientIdentifier:         "app",
+			Enabled:                  true,
+			AuthorizationCodeEnabled: true,
+			DefaultACRLevel:          record.ACRLevel2Mandatory,
+			RedirectURIs:             []record.RedirectURI{{URI: "https://app.example/cb"}},
+		}
+
+		req := ceremony.Request{
+			CeremonyID:     "c-dual-l2",
+			ClientID:       "app",
+			RedirectURI:    "https://app.example/cb",
+			ResponseType:   "code",
+			ResponseMode:   "query",
+			RequestedScope: "openid",
+		}
+		req.SetTargetACRLevel(record.ACRLevel2Mandatory)
+		ac := ceremony.NewAuthContext(req)
+		ac.SetScope("openid")
+		ac.RecordLevel1Verified("email_code", user, l1Time)
+
+		// Level1Completion MUST require level 2 (email_code is NOT StandaloneMultiFactor).
+		dbL1 := datamocks.NewDatabase(t)
+		dbL1.On("GetUserByID", mock.Anything, mock.Anything, int64(7)).Return(user, nil).Once()
+		dbL1.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "app").Return(client, nil).Once()
+		l1Res, err := NewLevel1Completion(dbL1, fakeSessionValidity{valid: true}, &fakeAuditLogger{}, rbPolicy).
+			WithRegistry(reg).WithNow(func() time.Time { return now }).
+			Run(context.Background(), &activePolicyBrowserStub{}, settings, ac, "")
+		require.NoError(t, err)
+		assert.Equal(t, "/auth/level2", l1Res.NextStep)
+		assert.Equal(t, ceremony.AuthStateRequiresLevel2, ac.AuthState)
+
+		// Completing the separate second step records genuine fresh level-2 evidence while keeping FreshLevel1Method.
+		ac.RecordLevel2Verified(signinmethods.IDOTP, l2Time, user.Level2Generation, false)
+		assert.Equal(t, "email_code", ac.FreshLevel1Method)
+		assert.Equal(t, signinmethods.IDOTP, ac.FreshLevel2Method)
+
+		policy := reg.ParsePolicy(settings).Usable
+		ev := level2EvidenceOf(reg, policy, ac)
+		assert.True(t, ev.Claimed)
+		assert.Equal(t, []string{signinmethods.IDOTP}, ev.FreshMethods)
+		require.NotNil(t, ev.Generation)
+		assert.Equal(t, int64(4), *ev.Generation)
+		assert.Equal(t, beforeBindingBind,
+			decideBeforeBindingWithRegistry(reg, user, ac.AuthStateGeneration, ev, "", false, false))
+
+		// Moving level-2 generation still invalidates genuine second-step evidence.
+		movedUser := *user
+		movedUser.Level2Generation = 5
+		assert.Equal(t, beforeBindingLevel2EvidenceStale,
+			decideBeforeBindingWithRegistry(reg, &movedUser, ac.AuthStateGeneration, ev, "", false, false))
+
+		// Completion and Issuance succeed when the separate second step stands.
+		dbComp := datamocks.NewDatabase(t)
+		dbComp.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "").Return(nil, nil).Once()
+		dbComp.On("UserSessionLoadUser", mock.Anything, mock.Anything, (*record.UserSession)(nil)).Return(nil).Once()
+		dbComp.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "app").Return(client, nil).Once()
+		dbComp.On("GetUserByID", mock.Anything, mock.Anything, int64(7)).Return(user, nil).Once()
+		dbComp.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(7)).Return([]string{}, nil).Once()
+
+		started := &record.UserSession{
+			ID:                  56,
+			SessionIdentifier:   "sid-dual-l2",
+			UserID:              user.ID,
+			AuthTime:            l2Time,
+			Level1AuthTime:      l1Time,
+			ACRLevel:            record.ACRLevel2Mandatory,
+			AuthMethods:         "email_code otp",
+			AuthStateGeneration: user.AuthStateGeneration,
+			Level2Generation:    user.Level2Generation,
+		}
+		sessions := &spyCompletionSessions{startedSession: started}
+		compRes, err := NewCompletion(dbComp, sessions, &fakeAuditLogger{}, passThroughScopes{}, noLegalDocuments{}, noopLogoutSender{}, rbPolicy).
+			WithRegistry(reg).WithNow(func() time.Time { return now }).
+			Run(context.Background(), &spyCompletionBrowser{}, settings, ac, "", "127.0.0.1")
+		require.NoError(t, err)
+		assert.True(t, sessions.startCalled)
+		assert.Equal(t, "/auth/issue", compRes.NextStep)
+
+		dbIssue := datamocks.NewDatabase(t)
+		dbIssue.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "app").Return(client, nil).Once()
+		dbIssue.On("ClientLoadRedirectURIs", mock.Anything, mock.Anything, client).Return(nil).Once()
+		dbIssue.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, started.SessionIdentifier).Return(started, nil).Once()
+		dbIssue.On("GetUserByID", mock.Anything, mock.Anything, int64(7)).Return(user, nil).Once()
+		codeIssuer := &activePolicyCodeIssuerStub{}
+		issueRes, err := NewIssuance(dbIssue, codeIssuer, nil, fakeSessionValidity{valid: true}, passThroughScopes{},
+			&fakeAuditLogger{}, activePolicyTokenMetricsStub{}, rbPolicy).
+			WithRegistry(reg).WithNow(func() time.Time { return now }).
+			Run(context.Background(), &activePolicyBrowserStub{}, settings, ac, started.SessionIdentifier)
+		require.NoError(t, err)
+		require.NotNil(t, issueRes.Code)
+		assert.Equal(t, 1, codeIssuer.called)
+	})
+
+	t.Run("standalone multi-factor level-1 method still satisfies level 2 without a second step", func(t *testing.T) {
+		settings := &record.Settings{
+			ID:                  1,
+			SignInMethodsLevel1: `["passkey"]`,
+			SignInMethodsLevel2: `["otp"]`,
+		}
+		user := &record.User{
+			ID:                  7,
+			Username:            "has-passkey",
+			Enabled:             true,
+			AuthStateGeneration: 1,
+			Level2Generation:    2,
+		}
+		client := &record.Client{ID: 10, ClientIdentifier: "app", DefaultACRLevel: record.ACRLevel2Mandatory}
+
+		req := ceremony.Request{CeremonyID: "c-passkey", ClientID: "app"}
+		req.SetTargetACRLevel(record.ACRLevel2Mandatory)
+		ac := ceremony.NewAuthContext(req)
+		ac.RecordLevel1Verified("passkey", user, l1Time)
+
+		dbL1 := datamocks.NewDatabase(t)
+		dbL1.On("GetUserByID", mock.Anything, mock.Anything, int64(7)).Return(user, nil).Once()
+		dbL1.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "app").Return(client, nil).Once()
+		l1Res, err := NewLevel1Completion(dbL1, fakeSessionValidity{valid: true}, &fakeAuditLogger{}, rbPolicy).
+			WithRegistry(reg).WithNow(func() time.Time { return now }).
+			Run(context.Background(), &activePolicyBrowserStub{}, settings, ac, "")
+		require.NoError(t, err)
+		assert.Equal(t, "/auth/completed", l1Res.NextStep)
+		assert.Equal(t, ceremony.AuthStateAuthenticationCompleted, ac.AuthState)
+
+		ev := level2EvidenceOf(reg, reg.ParsePolicy(settings).Usable, ac)
+		assert.False(t, ev.Claimed)
+	})
+
+	t.Run("adopted session level-2 evidence retains generation check", func(t *testing.T) {
+		settings := &record.Settings{
+			ID:                  1,
+			SignInMethodsLevel1: `["pwd"]`,
+			SignInMethodsLevel2: `["otp"]`,
+		}
+		user := &record.User{ID: 7, Enabled: true, OTPEnabled: true, AuthStateGeneration: 1, Level2Generation: 4}
+		sess := &record.UserSession{
+			ID:                  57,
+			UserID:              7,
+			ACRLevel:            record.ACRLevel2Mandatory,
+			AuthMethods:         "pwd otp",
+			AuthTime:            l1Time,
+			AuthStateGeneration: 1,
+			Level2Generation:    3,
+		}
+		ac := ceremony.NewAuthContext(ceremony.Request{CeremonyID: "c-adopt", ClientID: "app"})
+		ac.AdoptSession(sess)
+
+		ev := level2EvidenceOf(reg, reg.ParsePolicy(settings).Usable, ac)
+		assert.True(t, ev.Claimed)
+		assert.Empty(t, ev.FreshMethods)
+		require.NotNil(t, ev.Generation)
+		assert.Equal(t, int64(3), *ev.Generation)
+		assert.Equal(t, beforeBindingLevel2EvidenceStale,
+			decideBeforeBindingWithRegistry(reg, user, ac.AuthStateGeneration, ev, "", false, false))
+	})
+}
