@@ -158,7 +158,7 @@ func TestAuthRecoveryCodes_SessionEndedBeforePageRestartsAndNeverShowsCodes(t *t
 	require.NoError(t, err)
 	assert.Equal(t, beforeUser.OTPEnabled, afterRestartUser.OTPEnabled)
 	assert.Equal(t, beforeUser.OTPSecretEncrypted, afterRestartUser.OTPSecretEncrypted)
-	assert.Equal(t, beforeUser.OTPConfigGeneration, afterRestartUser.OTPConfigGeneration)
+	assert.Equal(t, beforeUser.Level2Generation, afterRestartUser.Level2Generation)
 	assert.Equal(t, beforeRecoveryCodes, storedRecoveryCodesForTest(t, user.ID),
 		"the original recovery code hashes and unused state must remain untouched after GET restart")
 
@@ -198,7 +198,7 @@ func TestAuthRecoveryCodes_SessionEndedBeforePageRestartsAndNeverShowsCodes(t *t
 	require.NoError(t, err)
 	assert.Equal(t, beforeUser.OTPEnabled, finalUser.OTPEnabled)
 	assert.Equal(t, beforeUser.OTPSecretEncrypted, finalUser.OTPSecretEncrypted)
-	assert.Equal(t, beforeUser.OTPConfigGeneration, finalUser.OTPConfigGeneration)
+	assert.Equal(t, beforeUser.Level2Generation, finalUser.Level2Generation)
 	assert.Equal(t, beforeRecoveryCodes, storedRecoveryCodesForTest(t, user.ID),
 		"completing the restarted sign-in must leave the original recovery code set intact")
 }
@@ -279,7 +279,7 @@ func TestAuthRecoveryCodes_SessionEndedBeforeContinueRestartsWith303(t *testing.
 	require.NoError(t, err)
 	assert.Equal(t, beforeUser.OTPEnabled, afterUser.OTPEnabled)
 	assert.Equal(t, beforeUser.OTPSecretEncrypted, afterUser.OTPSecretEncrypted)
-	assert.Equal(t, beforeUser.OTPConfigGeneration, afterUser.OTPConfigGeneration)
+	assert.Equal(t, beforeUser.Level2Generation, afterUser.Level2Generation)
 	assert.Equal(t, beforeRecoveryCodes, storedRecoveryCodesForTest(t, user.ID),
 		"the original recovery code hashes and unused state must remain untouched after Continue restart")
 	for _, code := range displayedCodes {

@@ -389,7 +389,7 @@ func TestPasswordGrant_RefusedAfterInterveningOTPEnrolmentAndRemoval(t *testing.
 	require.NoError(t, err)
 	require.NotNil(t, freshUser)
 	require.False(t, freshUser.OTPEnabled)
-	require.Equal(t, staleSnapshot.OTPConfigGeneration+2, freshUser.OTPConfigGeneration)
+	require.Equal(t, staleSnapshot.Level2Generation+2, freshUser.Level2Generation)
 
 	freshResponse, err := passwordGrantIssuerOn(database).IssuePasswordGrant(ctx, rotationSettings(),
 		passwordGrantInput(client, freshUser))

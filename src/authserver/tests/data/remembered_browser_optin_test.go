@@ -12,9 +12,9 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/handlers"
-	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -30,7 +30,7 @@ func validCreationProofFor(user *record.User, now time.Time) rememberedbrowser.C
 		OTPVerifiedAt:       now.Add(-1 * time.Minute),
 		OTPSetupRequired:    false,
 		AuthStateGeneration: int64Ptr(user.AuthStateGeneration),
-		OTPConfigGeneration: int64Ptr(user.OTPConfigGeneration),
+		Level2Generation:    int64Ptr(user.Level2Generation),
 	}
 }
 
@@ -57,13 +57,13 @@ func runComposedOptInOn(
 		committedLocks = rememberedbrowser.AcquiredLocks{}
 
 		locks, lockErr := rememberedbrowser.AcquireLocksTx(ctx, db, tx, rememberedbrowser.LockRequest{
-			UserIDs:        hint.LockUserIDs(signingInUser.ID),
-			SettingsID:     settingsID,
-			ClientID:       clientID,
-			OTPClaimUserID: signingInUser.ID,
-			OTPClaim: otpcredential.OTPClaim{
+			UserIDs:              hint.LockUserIDs(signingInUser.ID),
+			SettingsID:           settingsID,
+			ClientID:             clientID,
+			Level2EvidenceUserID: signingInUser.ID,
+			Level2Evidence: signinmethods.Level2Evidence{
 				Claimed:    true,
-				Generation: int64Ptr(signingInUser.OTPConfigGeneration),
+				Generation: int64Ptr(signingInUser.Level2Generation),
 			},
 		})
 		if lockErr != nil {
@@ -355,7 +355,7 @@ func TestRememberedBrowser_OptIn_StalePruningCapEvictionTiesAndRollback(t *testi
 			CreatedAt:           now.Add(-4 * time.Hour),
 			ExpiresAt:           now.Add(15 * 24 * time.Hour),
 			AuthStateGeneration: owner.AuthStateGeneration - 1,
-			OTPConfigGeneration: owner.OTPConfigGeneration,
+			Level2Generation:    owner.Level2Generation,
 		}
 		require.NoError(t, database.CreateRememberedBrowser(ctx, nil, staleAuth, rememberedbrowser.MintSecret().Digest()))
 		staleOTP := &record.RememberedBrowser{
@@ -366,7 +366,7 @@ func TestRememberedBrowser_OptIn_StalePruningCapEvictionTiesAndRollback(t *testi
 			CreatedAt:           now.Add(-3 * time.Hour),
 			ExpiresAt:           now.Add(15 * 24 * time.Hour),
 			AuthStateGeneration: owner.AuthStateGeneration,
-			OTPConfigGeneration: owner.OTPConfigGeneration - 1,
+			Level2Generation:    owner.Level2Generation - 1,
 		}
 		require.NoError(t, database.CreateRememberedBrowser(ctx, nil, staleOTP, rememberedbrowser.MintSecret().Digest()))
 
@@ -544,11 +544,11 @@ func TestRememberedBrowser_OptIn_StalePruningCapEvictionTiesAndRollback(t *testi
 
 		tx := beginTx(t)
 		locks, err := rememberedbrowser.AcquireLocksTx(ctx, database, tx, rememberedbrowser.LockRequest{
-			UserIDs:        hint.LockUserIDs(owner.ID),
-			SettingsID:     settings.ID,
-			ClientID:       client.ID,
-			OTPClaimUserID: owner.ID,
-			OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: int64Ptr(owner.OTPConfigGeneration)},
+			UserIDs:              hint.LockUserIDs(owner.ID),
+			SettingsID:           settings.ID,
+			ClientID:             client.ID,
+			Level2EvidenceUserID: owner.ID,
+			Level2Evidence:       signinmethods.Level2Evidence{Claimed: true, Generation: int64Ptr(owner.Level2Generation)},
 		})
 		require.NoError(t, err)
 
@@ -613,7 +613,7 @@ func TestRememberedBrowser_OptIn_ComposedSessionWriteAtomicityAndOTPClaim(t *tes
 			DeviceID:            testDeviceID,
 			UserID:              user.ID,
 			AuthStateGeneration: user.AuthStateGeneration,
-			OTPConfigGeneration: user.OTPConfigGeneration,
+			Level2Generation:    user.Level2Generation,
 		}
 	}
 
@@ -652,13 +652,13 @@ func TestRememberedBrowser_OptIn_ComposedSessionWriteAtomicityAndOTPClaim(t *tes
 					committed = rememberedbrowser.OptInResult{}
 
 					locks, lockErr := rememberedbrowser.AcquireLocksTx(ctx, database, tx, rememberedbrowser.LockRequest{
-						UserIDs:        hint.LockUserIDs(tc.signingIn.ID),
-						SettingsID:     settings.ID,
-						ClientID:       client.ID,
-						OTPClaimUserID: tc.signingIn.ID,
-						OTPClaim: otpcredential.OTPClaim{
+						UserIDs:              hint.LockUserIDs(tc.signingIn.ID),
+						SettingsID:           settings.ID,
+						ClientID:             client.ID,
+						Level2EvidenceUserID: tc.signingIn.ID,
+						Level2Evidence: signinmethods.Level2Evidence{
 							Claimed:    true,
-							Generation: int64Ptr(tc.signingIn.OTPConfigGeneration),
+							Generation: int64Ptr(tc.signingIn.Level2Generation),
 						},
 					})
 					if lockErr != nil {
@@ -746,10 +746,10 @@ func TestRememberedBrowser_OptIn_ComposedSessionWriteAtomicityAndOTPClaim(t *tes
 		now := time.Date(2026, 7, 25, 12, 0, 0, 0, time.UTC)
 		policy := rememberedbrowser.Policy{Enabled: true, LifetimeDays: 30}
 
-		staleClaimGen := signingIn.OTPConfigGeneration
-		// Advance signingIn's OTPConfigGeneration (simulating authenticator removal/replacement).
+		staleClaimGen := signingIn.Level2Generation
+		// Advance signingIn's Level2Generation (simulating authenticator removal/replacement).
 		advTx := beginTx(t)
-		_, err := database.IncrementUserOTPConfigGeneration(ctx, advTx, signingIn.ID)
+		_, err := database.IncrementUserLevel2Generation(ctx, advTx, signingIn.ID)
 		require.NoError(t, err)
 		require.NoError(t, database.CommitTransaction(ctx, advTx))
 
@@ -763,11 +763,11 @@ func TestRememberedBrowser_OptIn_ComposedSessionWriteAtomicityAndOTPClaim(t *tes
 		confirmCalled := false
 		err = database.RunInTransaction(ctx, func(tx *sql.Tx) error {
 			locks, lockErr := rememberedbrowser.AcquireLocksTx(ctx, database, tx, rememberedbrowser.LockRequest{
-				UserIDs:        hint.LockUserIDs(signingIn.ID),
-				SettingsID:     settings.ID,
-				ClientID:       client.ID,
-				OTPClaimUserID: signingIn.ID,
-				OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: int64Ptr(staleClaimGen)},
+				UserIDs:              hint.LockUserIDs(signingIn.ID),
+				SettingsID:           settings.ID,
+				ClientID:             client.ID,
+				Level2EvidenceUserID: signingIn.ID,
+				Level2Evidence:       signinmethods.Level2Evidence{Claimed: true, Generation: int64Ptr(staleClaimGen)},
 			})
 			if lockErr != nil {
 				return lockErr
@@ -794,7 +794,7 @@ func TestRememberedBrowser_OptIn_ComposedSessionWriteAtomicityAndOTPClaim(t *tes
 			}
 			return database.CreateUserSession(ctx, tx, session)
 		})
-		require.ErrorIs(t, err, otpcredential.ErrAuthenticatorRemoved)
+		require.ErrorIs(t, err, signinmethods.ErrLevel2EvidenceStale)
 		assert.False(t, confirmCalled, "stale OTP claim must stop before ConfirmOptInTx or session write")
 
 		gotPred, err := database.GetRememberedBrowserByID(ctx, nil, pred.ID)
@@ -831,11 +831,11 @@ func TestRememberedBrowser_OptIn_ComposedSessionWriteAtomicityAndOTPClaim(t *tes
 
 		err = database.RunInTransaction(ctx, func(tx *sql.Tx) error {
 			locks, lockErr := rememberedbrowser.AcquireLocksTx(ctx, database, tx, rememberedbrowser.LockRequest{
-				UserIDs:        hint.LockUserIDs(signingIn.ID),
-				SettingsID:     settings.ID,
-				ClientID:       client.ID,
-				OTPClaimUserID: signingIn.ID,
-				OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: int64Ptr(signingIn.OTPConfigGeneration)},
+				UserIDs:              hint.LockUserIDs(signingIn.ID),
+				SettingsID:           settings.ID,
+				ClientID:             client.ID,
+				Level2EvidenceUserID: signingIn.ID,
+				Level2Evidence:       signinmethods.Level2Evidence{Claimed: true, Generation: int64Ptr(signingIn.Level2Generation)},
 			})
 			if lockErr != nil {
 				return lockErr
@@ -1075,11 +1075,11 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 			reached()
 
 			locks, lockErr := rememberedbrowser.AcquireLocksTx(ctx, other, tx, rememberedbrowser.LockRequest{
-				UserIDs:        hint.LockUserIDs(owner.ID),
-				SettingsID:     settings.ID,
-				ClientID:       client.ID,
-				OTPClaimUserID: owner.ID,
-				OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: int64Ptr(owner.OTPConfigGeneration)},
+				UserIDs:              hint.LockUserIDs(owner.ID),
+				SettingsID:           settings.ID,
+				ClientID:             client.ID,
+				Level2EvidenceUserID: owner.ID,
+				Level2Evidence:       signinmethods.Level2Evidence{Claimed: true, Generation: int64Ptr(owner.Level2Generation)},
 			})
 			if lockErr != nil {
 				return optInOutcome{err: lockErr}
@@ -1142,11 +1142,11 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 		t.Cleanup(func() { _ = db.RollbackTransaction(context.Background(), optTx) })
 
 		locks, err := rememberedbrowser.AcquireLocksTx(ctx, db, optTx, rememberedbrowser.LockRequest{
-			UserIDs:        hint.LockUserIDs(owner.ID),
-			SettingsID:     settings.ID,
-			ClientID:       client.ID,
-			OTPClaimUserID: owner.ID,
-			OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: int64Ptr(owner.OTPConfigGeneration)},
+			UserIDs:              hint.LockUserIDs(owner.ID),
+			SettingsID:           settings.ID,
+			ClientID:             client.ID,
+			Level2EvidenceUserID: owner.ID,
+			Level2Evidence:       signinmethods.Level2Evidence{Claimed: true, Generation: int64Ptr(owner.Level2Generation)},
 		})
 		require.NoError(t, err)
 
@@ -1245,11 +1245,11 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 			reached()
 
 			locks, lockErr := rememberedbrowser.AcquireLocksTx(ctx, other, tx, rememberedbrowser.LockRequest{
-				UserIDs:        hint.LockUserIDs(owner.ID),
-				SettingsID:     settings.ID,
-				ClientID:       client.ID,
-				OTPClaimUserID: owner.ID,
-				OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: int64Ptr(owner.OTPConfigGeneration)},
+				UserIDs:              hint.LockUserIDs(owner.ID),
+				SettingsID:           settings.ID,
+				ClientID:             client.ID,
+				Level2EvidenceUserID: owner.ID,
+				Level2Evidence:       signinmethods.Level2Evidence{Claimed: true, Generation: int64Ptr(owner.Level2Generation)},
 			})
 			if lockErr != nil {
 				return optInOutcome{err: lockErr}
@@ -1307,11 +1307,11 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 		t.Cleanup(func() { _ = db.RollbackTransaction(context.Background(), optTx) })
 
 		locks, err := rememberedbrowser.AcquireLocksTx(ctx, db, optTx, rememberedbrowser.LockRequest{
-			UserIDs:        []int64{owner.ID},
-			SettingsID:     settings.ID,
-			ClientID:       client.ID,
-			OTPClaimUserID: owner.ID,
-			OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: int64Ptr(owner.OTPConfigGeneration)},
+			UserIDs:              []int64{owner.ID},
+			SettingsID:           settings.ID,
+			ClientID:             client.ID,
+			Level2EvidenceUserID: owner.ID,
+			Level2Evidence:       signinmethods.Level2Evidence{Claimed: true, Generation: int64Ptr(owner.Level2Generation)},
 		})
 		require.NoError(t, err)
 
@@ -1361,14 +1361,14 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 		settings := createRememberedBrowserSettingsOn(t, db, true, 30)
 		client := createRememberedBrowserClientOn(t, db, true)
 
-		// Tx 1 locks owner and increments OTPConfigGeneration.
+		// Tx 1 locks owner and increments Level2Generation.
 		otpTx, err := db.BeginTransaction(ctx)
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = db.RollbackTransaction(context.Background(), otpTx) })
 
 		_, err = db.GetUserByIDForUpdate(ctx, otpTx, owner.ID)
 		require.NoError(t, err)
-		_, err = db.IncrementUserOTPConfigGeneration(ctx, otpTx, owner.ID)
+		_, err = db.IncrementUserLevel2Generation(ctx, otpTx, owner.ID)
 		require.NoError(t, err)
 
 		waiter := goBlocked(t, "AcquireLocksTx waiting behind OTP generation increment", otpTx, func(reached func()) error {
@@ -1380,11 +1380,11 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 			defer func() { _ = other.RollbackTransaction(context.Background(), tx) }()
 			reached()
 			_, lockErr := rememberedbrowser.AcquireLocksTx(ctx, other, tx, rememberedbrowser.LockRequest{
-				UserIDs:        []int64{owner.ID},
-				SettingsID:     settings.ID,
-				ClientID:       client.ID,
-				OTPClaimUserID: owner.ID,
-				OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: int64Ptr(owner.OTPConfigGeneration)},
+				UserIDs:              []int64{owner.ID},
+				SettingsID:           settings.ID,
+				ClientID:             client.ID,
+				Level2EvidenceUserID: owner.ID,
+				Level2Evidence:       signinmethods.Level2Evidence{Claimed: true, Generation: int64Ptr(owner.Level2Generation)},
 			})
 			return lockErr
 		})
@@ -1392,7 +1392,7 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 		waiter.requireStillWaiting(t)
 
 		require.NoError(t, db.CommitTransaction(ctx, otpTx))
-		require.ErrorIs(t, waiter.await(t), otpcredential.ErrAuthenticatorRemoved)
+		require.ErrorIs(t, waiter.await(t), signinmethods.ErrLevel2EvidenceStale)
 
 		rows, err := db.GetRememberedBrowsersByUserID(ctx, nil, owner.ID)
 		require.NoError(t, err)
@@ -1412,11 +1412,11 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 		t.Cleanup(func() { _ = db.RollbackTransaction(context.Background(), optTx) })
 
 		locks, err := rememberedbrowser.AcquireLocksTx(ctx, db, optTx, rememberedbrowser.LockRequest{
-			UserIDs:        []int64{owner.ID},
-			SettingsID:     settings.ID,
-			ClientID:       client.ID,
-			OTPClaimUserID: owner.ID,
-			OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: int64Ptr(owner.OTPConfigGeneration)},
+			UserIDs:              []int64{owner.ID},
+			SettingsID:           settings.ID,
+			ClientID:             client.ID,
+			Level2EvidenceUserID: owner.ID,
+			Level2Evidence:       signinmethods.Level2Evidence{Claimed: true, Generation: int64Ptr(owner.Level2Generation)},
 		})
 		require.NoError(t, err)
 
@@ -1486,11 +1486,11 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 		t.Cleanup(func() { _ = db.RollbackTransaction(context.Background(), winTx) })
 
 		winLocks, err := rememberedbrowser.AcquireLocksTx(ctx, db, winTx, rememberedbrowser.LockRequest{
-			UserIDs:        hint1.LockUserIDs(ownerB.ID),
-			SettingsID:     settings.ID,
-			ClientID:       client.ID,
-			OTPClaimUserID: ownerB.ID,
-			OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: int64Ptr(ownerB.OTPConfigGeneration)},
+			UserIDs:              hint1.LockUserIDs(ownerB.ID),
+			SettingsID:           settings.ID,
+			ClientID:             client.ID,
+			Level2EvidenceUserID: ownerB.ID,
+			Level2Evidence:       signinmethods.Level2Evidence{Claimed: true, Generation: int64Ptr(ownerB.Level2Generation)},
 		})
 		require.NoError(t, err)
 
@@ -1528,11 +1528,11 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 			reached()
 
 			locks, lockErr := rememberedbrowser.AcquireLocksTx(ctx, other, tx, rememberedbrowser.LockRequest{
-				UserIDs:        hint2.LockUserIDs(ownerA.ID),
-				SettingsID:     settings.ID,
-				ClientID:       client.ID,
-				OTPClaimUserID: ownerA.ID,
-				OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: int64Ptr(ownerA.OTPConfigGeneration)},
+				UserIDs:              hint2.LockUserIDs(ownerA.ID),
+				SettingsID:           settings.ID,
+				ClientID:             client.ID,
+				Level2EvidenceUserID: ownerA.ID,
+				Level2Evidence:       signinmethods.Level2Evidence{Claimed: true, Generation: int64Ptr(ownerA.Level2Generation)},
 			})
 			if lockErr != nil {
 				return optInOutcome{err: lockErr}
@@ -1604,11 +1604,11 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 		t.Cleanup(func() { _ = db.RollbackTransaction(context.Background(), tx1) })
 
 		locks1, err := rememberedbrowser.AcquireLocksTx(ctx, db, tx1, rememberedbrowser.LockRequest{
-			UserIDs:        []int64{owner.ID},
-			SettingsID:     settings.ID,
-			ClientID:       client.ID,
-			OTPClaimUserID: owner.ID,
-			OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: int64Ptr(owner.OTPConfigGeneration)},
+			UserIDs:              []int64{owner.ID},
+			SettingsID:           settings.ID,
+			ClientID:             client.ID,
+			Level2EvidenceUserID: owner.ID,
+			Level2Evidence:       signinmethods.Level2Evidence{Claimed: true, Generation: int64Ptr(owner.Level2Generation)},
 		})
 		require.NoError(t, err)
 
@@ -1646,11 +1646,11 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 			reached()
 
 			locks2, lockErr := rememberedbrowser.AcquireLocksTx(ctx, other, tx2, rememberedbrowser.LockRequest{
-				UserIDs:        []int64{owner.ID},
-				SettingsID:     settings.ID,
-				ClientID:       client.ID,
-				OTPClaimUserID: owner.ID,
-				OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: int64Ptr(owner.OTPConfigGeneration)},
+				UserIDs:              []int64{owner.ID},
+				SettingsID:           settings.ID,
+				ClientID:             client.ID,
+				Level2EvidenceUserID: owner.ID,
+				Level2Evidence:       signinmethods.Level2Evidence{Claimed: true, Generation: int64Ptr(owner.Level2Generation)},
 			})
 			if lockErr != nil {
 				return optInOutcome{err: lockErr}
@@ -1740,11 +1740,11 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 			defer func() { _ = other.RollbackTransaction(context.Background(), tx) }()
 
 			locks, lockErr := rememberedbrowser.AcquireLocksTx(ctx, other, tx, rememberedbrowser.LockRequest{
-				UserIDs:        hint.LockUserIDs(owner.ID),
-				SettingsID:     settings.ID,
-				ClientID:       client.ID,
-				OTPClaimUserID: owner.ID,
-				OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: int64Ptr(owner.OTPConfigGeneration)},
+				UserIDs:              hint.LockUserIDs(owner.ID),
+				SettingsID:           settings.ID,
+				ClientID:             client.ID,
+				Level2EvidenceUserID: owner.ID,
+				Level2Evidence:       signinmethods.Level2Evidence{Claimed: true, Generation: int64Ptr(owner.Level2Generation)},
 			})
 			if lockErr != nil {
 				reached()
@@ -1850,11 +1850,11 @@ func runOptInMultiConnectionRaces(t *testing.T, db data.Database, other data.Dat
 			defer func() { _ = other.RollbackTransaction(context.Background(), tx) }()
 
 			locks, lockErr := rememberedbrowser.AcquireLocksTx(ctx, other, tx, rememberedbrowser.LockRequest{
-				UserIDs:        hint.LockUserIDs(owner.ID),
-				SettingsID:     settings.ID,
-				ClientID:       client.ID,
-				OTPClaimUserID: owner.ID,
-				OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: int64Ptr(owner.OTPConfigGeneration)},
+				UserIDs:              hint.LockUserIDs(owner.ID),
+				SettingsID:           settings.ID,
+				ClientID:             client.ID,
+				Level2EvidenceUserID: owner.ID,
+				Level2Evidence:       signinmethods.Level2Evidence{Claimed: true, Generation: int64Ptr(owner.Level2Generation)},
 			})
 			if lockErr != nil {
 				reached()

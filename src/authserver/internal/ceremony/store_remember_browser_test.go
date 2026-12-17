@@ -30,7 +30,7 @@ func testOpaqueSkipRef(t *testing.T, mgmtID string) OpaqueSkipReference {
 
 func seedParticipatingCeremony(t *testing.T, ceremonyStore *Store, now time.Time) ([]*http.Cookie, *AuthContext) {
 	t.Helper()
-	user := &record.User{ID: userA, AuthStateGeneration: 3, OTPConfigGeneration: 2}
+	user := &record.User{ID: userA, AuthStateGeneration: 3, Level2Generation: 2}
 	ac := NewAuthContext(Request{
 		CeremonyID:             ceremonyA,
 		ClientID:               "client-a",
@@ -242,7 +242,7 @@ func TestSaveAuthContextIfExpected(t *testing.T) {
 		assert.Nil(t, storedAfterRestart.Level1Level2Generation)
 
 		// Second attempt verifies password and selects the EXACT SAME remembered-browser entry.
-		user := &record.User{ID: userA, AuthStateGeneration: 3, OTPConfigGeneration: 2}
+		user := &record.User{ID: userA, AuthStateGeneration: 3, Level2Generation: 2}
 		storedAfterRestart.RecordLevel1Verified(signinmethods.IDPassword, user, now.Add(2*time.Minute))
 		storedAfterRestart.AuthState = AuthStateRequiresLevel2
 		require.NoError(t, ceremonyStore.SaveAuthContext(httptest.NewRecorder(), namingRequest(http.MethodPost, cookies, ceremonyA, ""), storedAfterRestart))

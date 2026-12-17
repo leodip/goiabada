@@ -61,9 +61,9 @@ func TestHandleAccountOTPPut_Enable_ReadsTheDigitsOfAnyScript(t *testing.T) {
 				Return(true, nil).Once()
 			tx := &sql.Tx{}
 			datamocks.ExpectRunInTransaction(database, tx)
-			database.On("TryEstablishUserOTP", mock.Anything, tx, user.ID, user.OTPConfigGeneration, mock.Anything).
+			database.On("TryEstablishUserOTP", mock.Anything, tx, user.ID, user.Level2Generation, mock.Anything).
 				Return(true, nil).Once()
-			database.On("IncrementUserOTPConfigGeneration", mock.Anything, tx, user.ID).Return(int64(4), nil).Once()
+			database.On("IncrementUserLevel2Generation", mock.Anything, tx, user.ID).Return(int64(4), nil).Once()
 			database.On("ClearPendingOTPEnrollment", mock.Anything, tx, user.ID).Return(nil).Once()
 			database.On("ClearUserOTPConsecutiveFailures", mock.Anything, tx, user.ID).Return(nil).Once()
 			database.On("GetPasswordGrantRefreshTokensByUserID", mock.Anything, tx, user.ID).Return([]*record.RefreshToken(nil), nil).Once()

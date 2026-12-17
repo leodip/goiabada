@@ -63,7 +63,7 @@ type RememberedBrowser struct {
 	LastUsedAt          sql.NullTime `db:"last_used_at"`
 	ExpiresAt           time.Time    `db:"expires_at"`
 	AuthStateGeneration int64        `db:"auth_state_generation" fieldtag:"dont-update"`
-	OTPConfigGeneration int64        `db:"otp_config_generation" fieldtag:"dont-update"`
+	Level2Generation    int64        `db:"otp_config_generation" fieldtag:"dont-update"`
 }
 
 // RememberedBrowserSecretHash is the SHA-256 digest of a canonical remembered-browser cookie

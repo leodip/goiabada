@@ -110,7 +110,7 @@ func TestHandlePromptNone_RememberBrowser(t *testing.T) {
 			AuthTime:                      pwdAt,
 			Level1AuthTime:                pwdAt,
 			AuthStateGeneration:           1,
-			OTPConfigGeneration:           2,
+			Level2Generation:              2,
 			RememberedBrowserManagementID: sql.NullString{String: mgmtID, Valid: true},
 			User: record.User{
 				ID:                  7,
@@ -119,7 +119,7 @@ func TestHandlePromptNone_RememberBrowser(t *testing.T) {
 				OTPEnabled:          true,
 				OTPSecretEncrypted:  []byte("enc"),
 				AuthStateGeneration: 1,
-				OTPConfigGeneration: 2,
+				Level2Generation:    2,
 			},
 		}
 	}

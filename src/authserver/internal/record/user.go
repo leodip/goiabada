@@ -91,17 +91,18 @@ type User struct {
 	// compare-and-set. It moves only through TryConsumeUserOTPStep,
 	// TryConsumeEnrolledUserOTPStep and ResetUserOTPStep.
 	LastOTPStep int64 `db:"last_otp_step" fieldtag:"dont-update"`
-	// OTPConfigGeneration is the authoritative per-user counter of authenticator
-	// changes: it advances by one every time OTP is enabled or disabled, and never
+	// Level2Generation is the authoritative per-user counter of level-2 configuration changes:
+	// it advances by one every time a level-2 credential is established or removed, and never
 	// otherwise. A session whose own snapshot differs from it owes a level 2 re-prompt.
 	// Being per user rather than per session is what makes "every session of this user"
-	// one statement, which the boolean it replaced could never do (#242).
+	// one statement, which the boolean it replaced could never do (#242, #1109 decision 6).
 	//
 	// Tagged dont-update for the same reason AuthStateGeneration and LastOTPStep are: in
 	// the ordinary update set, a whole-row write from a stale model would regress the
 	// counter and silently discharge every session's obligation. It advances only through
-	// IncrementUserOTPConfigGeneration.
-	OTPConfigGeneration int64 `db:"otp_config_generation" fieldtag:"dont-update"`
+	// IncrementUserLevel2Generation. The db tag keeps otp_config_generation for schema
+	// compatibility.
+	Level2Generation int64 `db:"otp_config_generation" fieldtag:"dont-update"`
 	// OTPConsecutiveFailures is how many attempts against the enrolled authenticator have
 	// failed without a successful verification between them, and at
 	// OTPConsecutiveFailureLimit the authenticator is disabled until it is rebound
@@ -111,7 +112,7 @@ type User struct {
 	// it: the OTP prompt sits behind the password, so a stranger cannot trip it, which is
 	// what keeps the lockout-DoS of #89 from applying.
 	//
-	// Tagged dont-update for the same reason OTPConfigGeneration is: in the ordinary
+	// Tagged dont-update for the same reason Level2Generation is: in the ordinary
 	// update set, a whole-row write from a model read before a verification would write
 	// the pre-attempt count back over the row's, silently unlocking a disabled
 	// authenticator. It moves only through TryConsumeEnrolledUserOTPStep, which clears it
@@ -133,7 +134,7 @@ type User struct {
 	// rather than two that could disagree (#247).
 	//
 	// Both are tagged dont-update for the reason AuthStateGeneration, LastOTPStep and
-	// OTPConfigGeneration are, and the hazard is the pair's whole purpose. UpdateUser writes
+	// Level2Generation are, and the hazard is the pair's whole purpose. UpdateUser writes
 	// every field not tagged pk or dont-update, from the model it is handed. In the ordinary
 	// update set, two concurrent enrolment requests would each see no pending value, issue
 	// different seeds and leave only the last one usable, which is exactly the reload bug these

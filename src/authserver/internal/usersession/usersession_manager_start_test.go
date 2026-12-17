@@ -160,7 +160,7 @@ func TestStartNewUserSession_PopulatesSessionFields(t *testing.T) {
 	assert.True(t, result.AuthTime.Equal(*credentialAcceptedAt), "AuthTime must be the captured instant")
 	assert.Equal(t, time.UTC, result.AuthTime.Location(), "AuthTime must be stored in UTC")
 
-	assert.EqualValues(t, 0, result.OTPConfigGeneration,
+	assert.EqualValues(t, 0, result.Level2Generation,
 		"a nil capture must land the session at generation 0, which is the fail-closed value: "+
 			"it owes a level 2 re-prompt as soon as the user's counter is above 0")
 
@@ -934,7 +934,7 @@ func TestStartNewUserSession_StampsOTPConfigGeneration(t *testing.T) {
 
 	require.NoError(t, err)
 	if assert.NotNil(t, *captured, "CreateUserSession was never called") {
-		assert.EqualValues(t, 9, (*captured).OTPConfigGeneration,
+		assert.EqualValues(t, 9, (*captured).Level2Generation,
 			"the session must carry the OTP configuration generation the ceremony answered against")
 		assert.EqualValues(t, 7, (*captured).AuthStateGeneration,
 			"the two generations must not be crossed")
@@ -955,7 +955,7 @@ func TestStartNewUserSession_NilOTPConfigGenerationLandsAtZero(t *testing.T) {
 
 	require.NoError(t, err)
 	if assert.NotNil(t, *captured, "CreateUserSession was never called") {
-		assert.EqualValues(t, 0, (*captured).OTPConfigGeneration)
+		assert.EqualValues(t, 0, (*captured).Level2Generation)
 	}
 }
 

@@ -53,7 +53,7 @@ func expectTheUserUnderItsRow(database *datamocks.Database, before, under *recor
 // is not told that no authenticator was enrolled (#498 review F5).
 func TestRun_ARemovalThatLosesItsCompareAndSetCommitsNothing(t *testing.T) {
 	database := datamocks.NewDatabase(t)
-	user := &record.User{ID: 7, Email: "admin@example.com", Enabled: true, OTPEnabled: true, OTPConfigGeneration: 3}
+	user := &record.User{ID: 7, Email: "admin@example.com", Enabled: true, OTPEnabled: true, Level2Generation: 3}
 	stub := expectTheUserUnderItsRow(database, user, user)
 	database.On("TryRemoveUserOTP", mock.Anything, recoveryTx, int64(7), int64(3)).Return(false, nil)
 	recorder := &auditRecorder{}
@@ -72,7 +72,7 @@ func TestRun_ARemovalThatLosesItsCompareAndSetCommitsNothing(t *testing.T) {
 // authenticator, is a removal with nothing to remove, and the recovery carries on.
 func TestRun_ARemovalWithNothingEnrolledIsNoRefusal(t *testing.T) {
 	database := datamocks.NewDatabase(t)
-	user := &record.User{ID: 7, Email: "admin@example.com", Enabled: true, OTPEnabled: false, OTPConfigGeneration: 3}
+	user := &record.User{ID: 7, Email: "admin@example.com", Enabled: true, OTPEnabled: false, Level2Generation: 3}
 	stub := expectTheUserUnderItsRow(database, user, user)
 	database.On("TryRemoveUserOTP", mock.Anything, recoveryTx, int64(7), int64(3)).Return(false, nil)
 	// The sweep follows the write; failing its first statement ends the run there, which is as far
@@ -176,15 +176,15 @@ func TestRun_ADeadlockRerunReportsOnlyTheCommittingAttempt(t *testing.T) {
 func TestRun_CombinedRemovalPurgesBrowsersBeforeSessionChangesAndEmitsOneSummary(t *testing.T) {
 	t.Run("combined recovery purges remembered browsers before session changes and emits one summary", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
-		user := &record.User{ID: 7, Email: "admin@example.com", Enabled: true, OTPEnabled: true, OTPConfigGeneration: 3}
+		user := &record.User{ID: 7, Email: "admin@example.com", Enabled: true, OTPEnabled: true, Level2Generation: 3}
 		stub := expectTheUserUnderItsRow(database, user, user)
 
 		database.On("DeleteRememberedBrowsersByUserID", mock.Anything, recoveryTx, int64(7)).Return(int64(2), nil).Once()
 		database.On("TryRemoveUserOTP", mock.Anything, recoveryTx, int64(7), int64(3)).Return(true, nil).Once()
 		database.On("ResetUserOTPStep", mock.Anything, recoveryTx, int64(7)).Return(nil).Once()
 		database.On("DeleteUserRecoveryCodes", mock.Anything, recoveryTx, int64(7)).Return(nil).Once()
-		database.On("IncrementUserOTPConfigGeneration", mock.Anything, recoveryTx, int64(7)).Return(int64(4), nil).Once()
-		database.On("LowerUserSessionsToPassword", mock.Anything, recoveryTx, int64(7), "pwd").Return(nil).Once()
+		database.On("IncrementUserLevel2Generation", mock.Anything, recoveryTx, int64(7)).Return(int64(4), nil).Once()
+		database.On("LowerUserSessions", mock.Anything, recoveryTx, int64(7), "pwd", record.ACRLevel2Optional).Return(nil).Once()
 		database.On("IncrementUserAuthStateGeneration", mock.Anything, recoveryTx, int64(7)).Return(int64(5), nil).Once()
 		database.On("DeleteRememberedBrowsersByUserID", mock.Anything, recoveryTx, int64(7)).Return(int64(0), nil).Once()
 		database.On("GetUserSessionsByUserID", mock.Anything, recoveryTx, int64(7)).Return([]record.UserSession{}, nil).Once()
@@ -206,7 +206,7 @@ func TestRun_CombinedRemovalPurgesBrowsersBeforeSessionChangesAndEmitsOneSummary
 				if firstPurgeIdx == -1 {
 					firstPurgeIdx = i
 				}
-			case "LowerUserSessionsToPassword":
+			case "LowerUserSessions":
 				lowerIdx = i
 			case "GetUserSessionsByUserID":
 				sessionsIdx = i
@@ -236,13 +236,13 @@ func TestRun_CombinedRemovalPurgesBrowsersBeforeSessionChangesAndEmitsOneSummary
 
 	t.Run("purge failure during OTP removal rolls back with no session work and no audit", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
-		user := &record.User{ID: 7, Email: "admin@example.com", Enabled: true, OTPEnabled: true, OTPConfigGeneration: 3}
+		user := &record.User{ID: 7, Email: "admin@example.com", Enabled: true, OTPEnabled: true, Level2Generation: 3}
 		stub := expectTheUserUnderItsRow(database, user, user)
 		purgeErr := errors.New("purge failed")
 		database.On("TryRemoveUserOTP", mock.Anything, recoveryTx, int64(7), int64(3)).Return(true, nil).Once()
 		database.On("ResetUserOTPStep", mock.Anything, recoveryTx, int64(7)).Return(nil).Once()
 		database.On("DeleteUserRecoveryCodes", mock.Anything, recoveryTx, int64(7)).Return(nil).Once()
-		database.On("IncrementUserOTPConfigGeneration", mock.Anything, recoveryTx, int64(7)).Return(int64(4), nil).Once()
+		database.On("IncrementUserLevel2Generation", mock.Anything, recoveryTx, int64(7)).Return(int64(4), nil).Once()
 		database.On("DeleteRememberedBrowsersByUserID", mock.Anything, recoveryTx, int64(7)).Return(int64(0), purgeErr).Once()
 		recorder := &auditRecorder{}
 
@@ -252,14 +252,14 @@ func TestRun_CombinedRemovalPurgesBrowsersBeforeSessionChangesAndEmitsOneSummary
 		require.ErrorIs(t, stub.BodyErr, purgeErr)
 		assert.Equal(t, Outcome{}, outcome)
 		assert.Empty(t, recorder.events)
-		database.AssertNotCalled(t, "LowerUserSessionsToPassword", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "LowerUserSessions", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 		database.AssertNotCalled(t, "IncrementUserAuthStateGeneration", mock.Anything, mock.Anything, mock.Anything)
 	})
 
 	t.Run("deadlock rerun resets remembered-browser count when OTP was removed before rerun", func(t *testing.T) {
 		database := datamocks.NewDatabase(t)
-		withOTP := &record.User{ID: 7, Email: "admin@example.com", Enabled: true, OTPEnabled: true, OTPConfigGeneration: 3}
-		withoutOTP := &record.User{ID: 7, Email: "admin@example.com", Enabled: true, OTPEnabled: false, OTPConfigGeneration: 4}
+		withOTP := &record.User{ID: 7, Email: "admin@example.com", Enabled: true, OTPEnabled: true, Level2Generation: 3}
+		withoutOTP := &record.User{ID: 7, Email: "admin@example.com", Enabled: true, OTPEnabled: false, Level2Generation: 4}
 		database.On("GetUserByEmail", mock.Anything, (*sql.Tx)(nil), "admin@example.com").Return(withOTP, nil)
 		database.On("GetSettingsByID", mock.Anything, (*sql.Tx)(nil), int64(1)).Return((*record.Settings)(nil), nil)
 		stub := datamocks.ExpectRunInTransactionRerun(database, recoveryTx)
@@ -270,8 +270,8 @@ func TestRun_CombinedRemovalPurgesBrowsersBeforeSessionChangesAndEmitsOneSummary
 		database.On("TryRemoveUserOTP", mock.Anything, recoveryTx, int64(7), int64(3)).Return(true, nil).Once()
 		database.On("ResetUserOTPStep", mock.Anything, recoveryTx, int64(7)).Return(nil).Once()
 		database.On("DeleteUserRecoveryCodes", mock.Anything, recoveryTx, int64(7)).Return(nil).Once()
-		database.On("IncrementUserOTPConfigGeneration", mock.Anything, recoveryTx, int64(7)).Return(int64(4), nil).Once()
-		database.On("LowerUserSessionsToPassword", mock.Anything, recoveryTx, int64(7), "pwd").Return(nil).Once()
+		database.On("IncrementUserLevel2Generation", mock.Anything, recoveryTx, int64(7)).Return(int64(4), nil).Once()
+		database.On("LowerUserSessions", mock.Anything, recoveryTx, int64(7), "pwd", record.ACRLevel2Optional).Return(nil).Once()
 		database.On("IncrementUserAuthStateGeneration", mock.Anything, recoveryTx, int64(7)).Return(int64(5), nil).Twice()
 		// Attempt 1's sweep purge (0) + Attempt 2's sweep purge (0); Attempt 2 sees OTP already removed
 		// so it skips pre-purge and must not carry over Attempt 1's prePurgedBrowsers == 3.

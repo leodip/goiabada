@@ -668,14 +668,14 @@ func Evaluate(in EvaluationInput) Decision {
 		if in.Session.AuthStateGeneration != in.User.AuthStateGeneration {
 			return deny(ReasonAuthStateGenerationMismatch)
 		}
-		if in.Session.OTPConfigGeneration != in.User.OTPConfigGeneration {
+		if in.Session.Level2Generation != in.User.Level2Generation {
 			return deny(ReasonOTPConfigGenerationMismatch)
 		}
 		if adopted {
 			if in.AuthContext.AuthStateGeneration != in.User.AuthStateGeneration {
 				return deny(ReasonAuthStateGenerationMismatch)
 			}
-			if in.AuthContext.OTPClaimGeneration == nil || *in.AuthContext.OTPClaimGeneration != in.User.OTPConfigGeneration {
+			if in.AuthContext.Level2EvidenceGeneration == nil || *in.AuthContext.Level2EvidenceGeneration != in.User.Level2Generation {
 				return deny(ReasonOTPConfigGenerationMismatch)
 			}
 		}
@@ -740,13 +740,13 @@ func Evaluate(in EvaluationInput) Decision {
 			*bound.AuthStateGeneration != in.User.AuthStateGeneration {
 			return deny(ReasonAuthStateGenerationMismatch)
 		}
-		if in.Session.OTPConfigGeneration != in.User.OTPConfigGeneration ||
-			in.AuthContext.OTPConfigGeneration == nil ||
-			*in.AuthContext.OTPConfigGeneration != in.User.OTPConfigGeneration ||
+		if in.Session.Level2Generation != in.User.Level2Generation ||
+			in.AuthContext.Level2Generation == nil ||
+			*in.AuthContext.Level2Generation != in.User.Level2Generation ||
 			in.AuthContext.Level1Level2Generation == nil ||
-			*in.AuthContext.Level1Level2Generation != in.User.OTPConfigGeneration ||
-			bound.OTPConfigGeneration == nil ||
-			*bound.OTPConfigGeneration != in.User.OTPConfigGeneration {
+			*in.AuthContext.Level1Level2Generation != in.User.Level2Generation ||
+			bound.Level2Generation == nil ||
+			*bound.Level2Generation != in.User.Level2Generation {
 			return deny(ReasonOTPConfigGenerationMismatch)
 		}
 		if in.Session.ACRLevel != record.ACRLevel2Optional {
@@ -793,9 +793,9 @@ func checkAttemptPasswordProof(in EvaluationInput) Reason {
 		return ReasonAuthStateGenerationMismatch
 	}
 	if in.AuthContext.Level1Level2Generation == nil ||
-		*in.AuthContext.Level1Level2Generation != in.User.OTPConfigGeneration ||
-		in.AuthContext.OTPConfigGeneration == nil ||
-		*in.AuthContext.OTPConfigGeneration != in.User.OTPConfigGeneration {
+		*in.AuthContext.Level1Level2Generation != in.User.Level2Generation ||
+		in.AuthContext.Level2Generation == nil ||
+		*in.AuthContext.Level2Generation != in.User.Level2Generation {
 		return ReasonOTPConfigGenerationMismatch
 	}
 	if in.AuthContext.Level1ProofExpired(in.Now) {
@@ -816,7 +816,7 @@ func hasAdoptedSession(ac *ceremony.AuthContext) bool {
 		ac.AdoptedSessionAuthTime != nil ||
 		ac.ACRLevel != "" ||
 		ac.AuthMethods != "" ||
-		ac.OTPClaimGeneration != nil
+		ac.Level2EvidenceGeneration != nil
 }
 
 func checkEntryOwnership(entry EntryEvidence, userID int64) Reason {

@@ -90,7 +90,7 @@ func TestHandleAuthLevel1CompletedGet_RememberBrowserSSO(t *testing.T) {
 			OTPEnabled:          true,
 			OTPSecretEncrypted:  []byte("enc"),
 			AuthStateGeneration: 1,
-			OTPConfigGeneration: 2,
+			Level2Generation:    2,
 		}
 	}
 	makeMarkedSession := func(user *record.User) *record.UserSession {
@@ -105,7 +105,7 @@ func TestHandleAuthLevel1CompletedGet_RememberBrowserSSO(t *testing.T) {
 			Started:                       now.Add(-5 * time.Minute),
 			LastAccessed:                  now.Add(-time.Minute),
 			AuthStateGeneration:           user.AuthStateGeneration,
-			OTPConfigGeneration:           user.OTPConfigGeneration,
+			Level2Generation:              user.Level2Generation,
 			RememberedBrowserManagementID: sql.NullString{String: mgmtID, Valid: true},
 		}
 	}

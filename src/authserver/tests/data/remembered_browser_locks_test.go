@@ -6,9 +6,9 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/data"
-	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -302,10 +302,10 @@ func TestRememberedBrowser_AcquireLocksTx_InCallersTransaction(t *testing.T) {
 	t.Run("sorted users, unclaimed OTP, and unchanged settings and client timestamps", func(t *testing.T) {
 		tx := beginTx(t)
 		acquired, acqErr := rememberedbrowser.AcquireLocksTx(ctx, database, tx, rememberedbrowser.LockRequest{
-			UserIDs:    []int64{userB.ID, userA.ID},
-			SettingsID: settings.ID,
-			ClientID:   client.ID,
-			OTPClaim:   otpcredential.OTPClaim{Claimed: false},
+			UserIDs:        []int64{userB.ID, userA.ID},
+			SettingsID:     settings.ID,
+			ClientID:       client.ID,
+			Level2Evidence: signinmethods.Level2Evidence{Claimed: false},
 		})
 		require.NoError(t, acqErr)
 		require.NoError(t, database.CommitTransaction(ctx, tx))
@@ -332,14 +332,14 @@ func TestRememberedBrowser_AcquireLocksTx_InCallersTransaction(t *testing.T) {
 	})
 
 	t.Run("claimed OTP recheck accepts current generation and refuses stale generation", func(t *testing.T) {
-		currentGen := reloadedB.OTPConfigGeneration
+		currentGen := reloadedB.Level2Generation
 		tx := beginTx(t)
 		acquired, acqErr := rememberedbrowser.AcquireLocksTx(ctx, database, tx, rememberedbrowser.LockRequest{
-			UserIDs:        []int64{userB.ID},
-			SettingsID:     settings.ID,
-			ClientID:       client.ID,
-			OTPClaimUserID: userB.ID,
-			OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: &currentGen},
+			UserIDs:              []int64{userB.ID},
+			SettingsID:           settings.ID,
+			ClientID:             client.ID,
+			Level2EvidenceUserID: userB.ID,
+			Level2Evidence:       signinmethods.Level2Evidence{Claimed: true, Generation: &currentGen},
 		})
 		require.NoError(t, acqErr)
 		require.NotNil(t, acquired.Settings)
@@ -349,13 +349,13 @@ func TestRememberedBrowser_AcquireLocksTx_InCallersTransaction(t *testing.T) {
 		staleGen := currentGen - 1
 		tx2 := beginTx(t)
 		_, acqErr = rememberedbrowser.AcquireLocksTx(ctx, database, tx2, rememberedbrowser.LockRequest{
-			UserIDs:        []int64{userB.ID},
-			SettingsID:     settings.ID,
-			ClientID:       client.ID,
-			OTPClaimUserID: userB.ID,
-			OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: &staleGen},
+			UserIDs:              []int64{userB.ID},
+			SettingsID:           settings.ID,
+			ClientID:             client.ID,
+			Level2EvidenceUserID: userB.ID,
+			Level2Evidence:       signinmethods.Level2Evidence{Claimed: true, Generation: &staleGen},
 		})
-		require.ErrorIs(t, acqErr, otpcredential.ErrAuthenticatorRemoved)
+		require.ErrorIs(t, acqErr, signinmethods.ErrLevel2EvidenceStale)
 		require.NoError(t, database.RollbackTransaction(ctx, tx2))
 	})
 }
@@ -385,7 +385,7 @@ func runAcquireLocksWaitChecks(t *testing.T, db data.Database, other data.Databa
 		now := time.Date(2026, 9, 1, 10, 0, 0, 0, time.UTC)
 		entry, secret := newTestRememberedBrowser(highUser.ID, now)
 		entry.AuthStateGeneration = highUser.AuthStateGeneration
-		entry.OTPConfigGeneration = highUser.OTPConfigGeneration
+		entry.Level2Generation = highUser.Level2Generation
 		require.NoError(t, db.CreateRememberedBrowser(ctx, nil, entry, secret.Digest()))
 
 		// Holder locks lowUser, updates lowUser's auth_state_generation, updates settings and client,
@@ -430,10 +430,10 @@ func runAcquireLocksWaitChecks(t *testing.T, db data.Database, other data.Databa
 			defer func() { _ = other.RollbackTransaction(context.Background(), tx) }()
 			reached()
 			acq, acqErr := rememberedbrowser.AcquireLocksTx(ctx, other, tx, rememberedbrowser.LockRequest{
-				UserIDs:    []int64{highUser.ID, lowUser.ID},
-				SettingsID: settings.ID,
-				ClientID:   client.ID,
-				OTPClaim:   otpcredential.OTPClaim{Claimed: false},
+				UserIDs:        []int64{highUser.ID, lowUser.ID},
+				SettingsID:     settings.ID,
+				ClientID:       client.ID,
+				Level2Evidence: signinmethods.Level2Evidence{Claimed: false},
 			})
 			if acqErr != nil {
 				return outcome{err: acqErr}
@@ -475,8 +475,8 @@ func runAcquireLocksWaitChecks(t *testing.T, db data.Database, other data.Databa
 		t.Cleanup(func() { _ = db.RollbackTransaction(context.Background(), holder) })
 
 		_, err = rememberedbrowser.AcquireLocksTx(ctx, db, holder, rememberedbrowser.LockRequest{
-			UserIDs:  []int64{user.ID},
-			OTPClaim: otpcredential.OTPClaim{Claimed: false},
+			UserIDs:        []int64{user.ID},
+			Level2Evidence: signinmethods.Level2Evidence{Claimed: false},
 		})
 		require.NoError(t, err)
 

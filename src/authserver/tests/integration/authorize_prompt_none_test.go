@@ -624,7 +624,7 @@ func TestPromptNone_OTPConfigChanged_RefusalWritesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	assert.Len(t, userSessions, 1)
-	snapshotBefore := userSessions[0].OTPConfigGeneration
+	snapshotBefore := userSessions[0].Level2Generation
 
 	silentRequest := func() string {
 		requestState := fake.LetterN(8)
@@ -661,7 +661,7 @@ func TestPromptNone_OTPConfigChanged_RefusalWritesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	assert.Len(t, after, 1)
-	assert.Equal(t, snapshotBefore, after[0].OTPConfigGeneration,
+	assert.Equal(t, snapshotBefore, after[0].Level2Generation,
 		"the refusals must not have moved the session's snapshot")
 }
 
@@ -1463,7 +1463,7 @@ func advanceOTPConfigGeneration(t *testing.T, userID int64) {
 	}
 	defer func() { _ = database.RollbackTransaction(context.Background(), tx) }()
 
-	if _, err := database.IncrementUserOTPConfigGeneration(context.Background(), tx, userID); err != nil {
+	if _, err := database.IncrementUserLevel2Generation(context.Background(), tx, userID); err != nil {
 		t.Fatal(err)
 	}
 	if err := database.CommitTransaction(context.Background(), tx); err != nil {

@@ -3,8 +3,8 @@ package authflow
 import (
 	"testing"
 
-	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -44,21 +44,21 @@ func TestDecideCompletion(t *testing.T) {
 		{
 			name: "a captured OTP generation is promoted for level2_optional",
 			facts: completionFacts{sessionPresent: true, sessionValid: true, sessionOwned: true,
-				otpConfigGenerationCaptured: true, target: record.ACRLevel2Optional},
-			want: frozenCompletionPlan{arm: frozenArmReuse, promoteOTPConfigGeneration: true},
+				level2GenerationCaptured: true, target: record.ACRLevel2Optional},
+			want: frozenCompletionPlan{arm: frozenArmReuse, promoteLevel2Generation: true},
 		},
 		{
 			name: "a captured OTP generation is promoted for level2_mandatory",
 			facts: completionFacts{sessionPresent: true, sessionValid: true, sessionOwned: true,
-				otpConfigGenerationCaptured: true, target: record.ACRLevel2Mandatory},
-			want: frozenCompletionPlan{arm: frozenArmReuse, promoteOTPConfigGeneration: true},
+				level2GenerationCaptured: true, target: record.ACRLevel2Mandatory},
+			want: frozenCompletionPlan{arm: frozenArmReuse, promoteLevel2Generation: true},
 		},
 		{
 			// The password handler captures too, and a level 1 target never addressed level 2 (#242
 			// decision 3).
 			name: "a captured OTP generation is not promoted for a level 1 target",
 			facts: completionFacts{sessionPresent: true, sessionValid: true, sessionOwned: true,
-				otpConfigGenerationCaptured: true, target: record.ACRLevel1},
+				level2GenerationCaptured: true, target: record.ACRLevel1},
 			want: frozenCompletionPlan{arm: frozenArmReuse},
 		},
 		{
@@ -80,15 +80,15 @@ func TestDecideCompletion(t *testing.T) {
 			// so it extends the session's authentication rather than replacing it.
 			name: "a code entered over a reused session refreshes AuthTime and replaces nothing",
 			facts: completionFacts{sessionPresent: true, sessionValid: true, sessionOwned: true,
-				credentialEntered: true, otpConfigGenerationCaptured: true, target: record.ACRLevel2Mandatory},
-			want: frozenCompletionPlan{arm: frozenArmReuse, refreshAuthTime: true, promoteOTPConfigGeneration: true},
+				credentialEntered: true, level2GenerationCaptured: true, target: record.ACRLevel2Mandatory},
+			want: frozenCompletionPlan{arm: frozenArmReuse, refreshAuthTime: true, promoteLevel2Generation: true},
 		},
 		{
 			name: "every reuse flag at once",
 			facts: completionFacts{sessionPresent: true, sessionValid: true, sessionOwned: true, raisesPrivilege: true,
-				level1Completed: true, credentialEntered: true, otpConfigGenerationCaptured: true, target: record.ACRLevel2Optional},
+				level1Completed: true, credentialEntered: true, level2GenerationCaptured: true, target: record.ACRLevel2Optional},
 			want: frozenCompletionPlan{arm: frozenArmReuse, rotateIdentifier: true, refreshAuthTime: true,
-				replaceAuthentication: true, promoteOTPConfigGeneration: true},
+				replaceAuthentication: true, promoteLevel2Generation: true},
 		},
 
 		// Restart: no reusable session and no level 1 in this ceremony (#129 decision 6).
@@ -100,7 +100,7 @@ func TestDecideCompletion(t *testing.T) {
 		{
 			// AuthenticatedAt has two writers, and OTP alone is not level 1 (#129 decision 15).
 			name:  "a credential entered without level 1 still restarts",
-			facts: completionFacts{credentialEntered: true, otpConfigGenerationCaptured: true, target: record.ACRLevel2Optional},
+			facts: completionFacts{credentialEntered: true, level2GenerationCaptured: true, target: record.ACRLevel2Optional},
 			want:  frozenCompletionPlan{arm: frozenArmRestart},
 		},
 		{
@@ -140,7 +140,7 @@ func TestDecideCompletion(t *testing.T) {
 		{
 			name: "the reuse flags stay off on the create arm",
 			facts: completionFacts{level1Completed: true, raisesPrivilege: true, credentialEntered: true,
-				otpConfigGenerationCaptured: true, target: record.ACRLevel2Mandatory},
+				level2GenerationCaptured: true, target: record.ACRLevel2Mandatory},
 			want: frozenCompletionPlan{arm: frozenArmCreate},
 		},
 	}
@@ -162,6 +162,7 @@ func TestDecideBeforeBinding(t *testing.T) {
 		user               *record.User
 		claimsOTP          bool
 		claimGeneration    int64
+		missingEvidenceGen bool
 		hintSubject        string
 		level1ProofExpired bool
 		want               beforeBindingAnswer
@@ -216,17 +217,31 @@ func TestDecideBeforeBinding(t *testing.T) {
 			// session naming it or verified a code itself (#542 decision 1).
 			name:      "a ceremony naming a code for a user with no authenticator restarts",
 			user:      &record.User{Enabled: true, AuthStateGeneration: 7},
-			claimsOTP: true, want: beforeBindingAuthenticatorRemoved,
+			claimsOTP: true, want: beforeBindingLevel2EvidenceStale,
 		},
 		{name: "a ceremony naming a code for a user with the authenticator it came from is bound",
-			user:      &record.User{Enabled: true, AuthStateGeneration: 7, OTPEnabled: true, OTPConfigGeneration: 2},
+			user:      &record.User{Enabled: true, AuthStateGeneration: 7, OTPEnabled: true, Level2Generation: 2},
 			claimsOTP: true, claimGeneration: 2, want: beforeBindingBind},
 		{
 			// Removed and another set up while the ceremony was in flight: the code came from the
 			// one removed, and the new one never gave one (#542 review).
 			name:      "a ceremony naming a code from an authenticator replaced since restarts",
-			user:      &record.User{Enabled: true, AuthStateGeneration: 7, OTPEnabled: true, OTPConfigGeneration: 4},
-			claimsOTP: true, claimGeneration: 2, want: beforeBindingAuthenticatorRemoved,
+			user:      &record.User{Enabled: true, AuthStateGeneration: 7, OTPEnabled: true, Level2Generation: 4},
+			claimsOTP: true, claimGeneration: 2, want: beforeBindingLevel2EvidenceStale,
+		},
+		{
+			name:               "a ceremony naming a level-2 proof with no recorded generation restarts",
+			user:               &record.User{Enabled: true, AuthStateGeneration: 7, OTPEnabled: true, Level2Generation: 2},
+			claimsOTP:          true,
+			missingEvidenceGen: true,
+			want:               beforeBindingLevel2EvidenceStale,
+		},
+		{
+			name:            "a ceremony naming a level-2 proof ahead of the user's generation restarts",
+			user:            &record.User{Enabled: true, AuthStateGeneration: 7, OTPEnabled: true, Level2Generation: 2},
+			claimsOTP:       true,
+			claimGeneration: 5,
+			want:            beforeBindingLevel2EvidenceStale,
 		},
 		{name: "a ceremony naming no code is bound whatever the user has",
 			user: &record.User{Enabled: true, AuthStateGeneration: 7}, want: beforeBindingBind},
@@ -239,7 +254,7 @@ func TestDecideBeforeBinding(t *testing.T) {
 		{name: "a removed authenticator is named before the level-1 proof cap",
 			user:               &record.User{Enabled: true, AuthStateGeneration: 7},
 			claimsOTP:          true,
-			level1ProofExpired: true, want: beforeBindingAuthenticatorRemoved},
+			level1ProofExpired: true, want: beforeBindingLevel2EvidenceStale},
 		{name: "a level-1 proof past the 30-minute cap restarts",
 			user:               &record.User{Enabled: true, AuthStateGeneration: 7},
 			level1ProofExpired: true, want: beforeBindingLevel1ProofExpired},
@@ -247,7 +262,12 @@ func TestDecideBeforeBinding(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			claim := otpcredential.OTPClaim{Claimed: tc.claimsOTP, Generation: &tc.claimGeneration}
+			var gen *int64
+			if !tc.missingEvidenceGen {
+				g := tc.claimGeneration
+				gen = &g
+			}
+			claim := signinmethods.Level2Evidence{Claimed: tc.claimsOTP, Generation: gen}
 			assert.Equal(t, tc.want, decideBeforeBinding(tc.user, 7, claim, tc.hintSubject, tc.level1ProofExpired))
 		})
 	}

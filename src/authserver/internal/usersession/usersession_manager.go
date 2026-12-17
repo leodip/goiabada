@@ -14,9 +14,9 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/oidc"
-	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/authserver/internal/useragent"
 	"github.com/leodip/goiabada/authserver/internal/uuid"
 	"github.com/leodip/goiabada/core/errs"
@@ -45,7 +45,7 @@ type userSessionManagerDatabase interface {
 	GetUserByIDForUpdate(ctx context.Context, tx *sql.Tx, userID int64) (*record.User, error)
 	GetUserSessionBySessionIdentifier(ctx context.Context, tx *sql.Tx, sessionIdentifier string) (*record.UserSession, error)
 	GetUserSessionsByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]record.UserSession, error)
-	PromoteUserSessionOTPConfigGeneration(ctx context.Context, tx *sql.Tx, userSessionID int64, generation int64) error
+	PromoteUserSessionLevel2Generation(ctx context.Context, tx *sql.Tx, userSessionID int64, generation int64) error
 	RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error
 	SetUserSessionRememberedBrowserManagementID(ctx context.Context, tx *sql.Tx, userSessionID int64, userID int64, managementID string) (bool, error)
 	UpdateUserSession(ctx context.Context, tx *sql.Tx, userSession *record.UserSession) error
@@ -111,7 +111,7 @@ func (u *Manager) HasValidUserSession(userSession *record.UserSession, idleTimeo
 
 // Authentication is what a sign-in writes onto the session it creates or binds to.
 type Authentication struct {
-	// UserID is the user who signed in, and the row an OTPClaim is checked on.
+	// UserID is the user who signed in, and the row Level2Evidence is checked on.
 	UserID int64
 	// AuthMethods and ACRLevel are the methods the sign-in claims and the level it reached.
 	AuthMethods string
@@ -128,9 +128,9 @@ type Authentication struct {
 	// false. Written on a new session and on a replacing bind; a non-replacing bind (single sign-on,
 	// step-up, refresh) leaves the session's stored value alone.
 	KeepSignedIn bool
-	// OTPClaim is the sign-in's claim to a one-time code, checked on the user under the user's row
-	// lock before anything is written (otpcredential.OTPClaim.Recheck).
-	OTPClaim otpcredential.OTPClaim
+	// Level2Evidence is the sign-in's claimed level-2 proof, checked on the user under the user's
+	// row lock before anything is written (signinmethods.Level2Evidence.Recheck).
+	Level2Evidence signinmethods.Level2Evidence
 	// AdoptedAuthTime is the auth_time the session the ceremony adopted held when
 	// /auth/authorize adopted it, copied from the ceremony's AuthContext by the reuse arm.
 	// The bind compares it with the session's current auth_time under the row lock and
@@ -199,11 +199,11 @@ type Device struct {
 // a credential change therefore produces a session on the superseded generation, which
 // is rejected rather than silently carried forward (#106 decision 11).
 //
-// otpConfigGeneration is the same shape: the user's OTP configuration generation as this
+// level2Generation is the same shape: the user's level-2 configuration generation as this
 // ceremony observed it when it answered the level 2 question. Nil means the ceremony
 // observed nothing, which writes 0, and for a brand new session that means it owes a
 // level 2 re-prompt whenever the user's counter is already above 0. That is the
-// fail-closed direction and the only one a nil can safely take (#242).
+// fail-closed direction and the only one a nil can safely take (#242, #1109 decision 6).
 //
 // authentication.AuthTime is the instant this ceremony's last credential was accepted, captured by
 // authflow.PasswordSubmission and overwritten by authflow.OTPSubmission. It becomes the session's
@@ -212,10 +212,10 @@ type Device struct {
 // hops between the credential and this call, so the clock read here would be no such instant
 // (#252 decision 8). Started and LastAccessed stay on now: they measure the session's own life.
 // Nil or zero is refused before anything is written, never replaced by now. So is a nil or zero
-// authentication.Level1AuthTime, what a removal of the authenticator lowers auth_time to (#542).
-// authentication.OTPClaim is checked on the user under the user's row lock, first in the
-// transaction, so a session is never created claiming a code from an authenticator a removal took
-// away meanwhile (otpcredential.OTPClaim.Recheck).
+// authentication.Level1AuthTime, what a removal of the level-2 method lowers auth_time to (#542).
+// authentication.Level2Evidence is checked on the user under the user's row lock, first in the
+// transaction, so a session is never created claiming a level-2 proof from a credential a removal
+// took away meanwhile (signinmethods.Level2Evidence.Recheck).
 //
 // device is the browser, recorded on the session by its identifier's digest and its labels, and
 // refused when it has no identifier, whose digest every such browser would share. ipAddress is the
@@ -241,16 +241,16 @@ type Device struct {
 // user's subject, which the tokens name, is read before the transaction, so the transaction reads no
 // users row while it holds a session's.
 func (u *Manager) StartNewUserSession(ctx context.Context, clientID int64, authentication Authentication,
-	authStateGeneration int64, otpConfigGeneration *int64, device Device, ipAddress string,
+	authStateGeneration int64, level2Generation *int64, device Device, ipAddress string,
 	replacing *record.UserSession, settings *record.Settings) (*record.UserSession, []Removal, error) {
 
 	sess, removed, _, _, err := u.startNewUserSession(ctx, clientID, authentication, authStateGeneration,
-		otpConfigGeneration, device, ipAddress, replacing, settings, nil, nil)
+		level2Generation, device, ipAddress, replacing, settings, nil, nil)
 	return sess, removed, err
 }
 
 func (u *Manager) startNewUserSession(ctx context.Context, clientID int64, authentication Authentication,
-	authStateGeneration int64, otpConfigGeneration *int64, device Device, ipAddress string,
+	authStateGeneration int64, level2Generation *int64, device Device, ipAddress string,
 	replacing *record.UserSession, settings *record.Settings,
 	optIn *RememberedBrowserOptIn, skip *RememberedBrowserSkip) (*record.UserSession, []Removal, rememberedbrowser.OptInResult, rememberedbrowser.NewSkipResult, error) {
 
@@ -290,9 +290,9 @@ func (u *Manager) startNewUserSession(ctx context.Context, clientID int64, authe
 		initialNow = u.currentTime()
 	}
 
-	observedOTPConfigGeneration := int64(0)
-	if otpConfigGeneration != nil {
-		observedOTPConfigGeneration = *otpConfigGeneration
+	observedLevel2Generation := int64(0)
+	if level2Generation != nil {
+		observedLevel2Generation = *level2Generation
 	}
 
 	// The identifier is minted here, outside the transaction, so a rerun excludes the same row from
@@ -315,7 +315,7 @@ func (u *Manager) startNewUserSession(ctx context.Context, clientID int64, authe
 		DeviceID:          deviceDigest(device.Identifier),
 
 		AuthStateGeneration: authStateGeneration,
-		OTPConfigGeneration: observedOTPConfigGeneration,
+		Level2Generation:    observedLevel2Generation,
 	}
 
 	userSession.Clients = append(userSession.Clients, record.UserSessionClient{
@@ -362,30 +362,30 @@ func (u *Manager) startNewUserSession(ctx context.Context, clientID int64, authe
 		case optInActive:
 			if optIn.SuppressCreation {
 				// Predecessor discovery failed before opening the transaction, so entry locking,
-				// rotation, and creation are suppressed. Keep the owning user lock (with OTPClaim
-				// recheck) before any replaced session lock so the post-wait password cap check
-				// still runs while genuine OTP finishes normally if proof remains valid (#1172
-				// decisions 3 and 5).
+				// rotation, and creation are suppressed. Keep the owning user lock (with
+				// Level2Evidence recheck) before any replaced session lock so the post-wait level-1
+				// proof cap check still runs while genuine OTP finishes normally if proof remains
+				// valid (#1172 decisions 3 and 5).
 				var lockErr error
 				locks, lockErr = rememberedbrowser.AcquireLocksTx(ctx, u.database, tx, rememberedbrowser.LockRequest{
-					UserIDs:        []int64{userID},
-					OTPClaimUserID: userID,
-					OTPClaim:       authentication.OTPClaim,
+					UserIDs:              []int64{userID},
+					Level2EvidenceUserID: userID,
+					Level2Evidence:       authentication.Level2Evidence,
 				})
 				if lockErr != nil {
 					return lockErr
 				}
 			} else {
 				// Participating opt-in lock order (#1169 decisions 7 and 10, #1172 decision 5):
-				// involved users ascending (with OTPClaim recheck) -> settings -> client ->
+				// involved users ascending (with Level2Evidence recheck) -> settings -> client ->
 				// predecessor and owner entries -> any replaced session lock.
 				var lockErr error
 				locks, lockErr = rememberedbrowser.AcquireLocksTx(ctx, u.database, tx, rememberedbrowser.LockRequest{
-					UserIDs:        optIn.Predecessor.LockUserIDs(userID),
-					SettingsID:     optIn.SettingsID,
-					ClientID:       clientID,
-					OTPClaimUserID: userID,
-					OTPClaim:       authentication.OTPClaim,
+					UserIDs:              optIn.Predecessor.LockUserIDs(userID),
+					SettingsID:           optIn.SettingsID,
+					ClientID:             clientID,
+					Level2EvidenceUserID: userID,
+					Level2Evidence:       authentication.Level2Evidence,
 				})
 				if lockErr != nil {
 					return lockErr
@@ -397,15 +397,15 @@ func (u *Manager) startNewUserSession(ctx context.Context, clientID int64, authe
 			}
 		case skipActive:
 			// Participating new-skip lock order (#1169 decisions 7 and 10, #1172 decision 5):
-			// signing-in user (with OTPClaim recheck) -> settings -> client ->
+			// signing-in user (with Level2Evidence recheck) -> settings -> client ->
 			// exact remembered-browser entry -> any replaced session lock.
 			var lockErr error
 			locks, lockErr = rememberedbrowser.AcquireLocksTx(ctx, u.database, tx, rememberedbrowser.LockRequest{
-				UserIDs:        []int64{userID},
-				SettingsID:     skip.SettingsID,
-				ClientID:       clientID,
-				OTPClaimUserID: userID,
-				OTPClaim:       authentication.OTPClaim,
+				UserIDs:              []int64{userID},
+				SettingsID:           skip.SettingsID,
+				ClientID:             clientID,
+				Level2EvidenceUserID: userID,
+				Level2Evidence:       authentication.Level2Evidence,
 			})
 			if lockErr != nil {
 				return lockErr
@@ -415,7 +415,7 @@ func (u *Manager) startNewUserSession(ctx context.Context, clientID int64, authe
 				return lockErr
 			}
 		default:
-			if claimErr := authentication.OTPClaim.Recheck(ctx, u.database, tx, userID); claimErr != nil {
+			if claimErr := authentication.Level2Evidence.Recheck(ctx, u.database, tx, userID); claimErr != nil {
 				return claimErr
 			}
 		}
@@ -723,27 +723,27 @@ func (u *Manager) BumpUserSession(ctx context.Context, sessionIdentifier string,
 //     and KeepSignedIn intact, and clears any obsolete remembered_browser_management_id via
 //     rememberedbrowser.ClearSessionAssociationTx in the same transaction (#1172 decision 7);
 //   - authentication.AuthTime, when set, becomes the session's auth_time;
-//   - authentication.OTPClaim is checked on the user under the user's row lock, first in the
+//   - authentication.Level2Evidence is checked on the user under the user's row lock, first in the
 //     transaction, and the session must be authentication.UserID's;
-//   - otpConfigGeneration, when non-nil, promotes user_sessions.otp_config_generation on the same
-//     transaction (PromoteUserSessionOTPConfigGeneration) after UpdateUserSession, because the
-//     column is tagged dont-update, and updates the returned session's OTPConfigGeneration (#242,
-//     #1172 decision 7). Nil leaves the column untouched.
+//   - level2Generation, when non-nil, promotes user_sessions.otp_config_generation on the same
+//     transaction (PromoteUserSessionLevel2Generation) after UpdateUserSession, because the
+//     column is tagged dont-update, and updates the returned session's Level2Generation (#242,
+//     #1172 decision 7, #1109 decision 6). Nil leaves the column untouched.
 //
 // All of it is one transaction under the owning user lock (when clearing an association is
 // possible, taken before the session row to preserve the users -> user_sessions lock order) and
-// the session's row lock, where the replacement, auth_time, association clear, and OTP
+// the session's row lock, where the replacement, auth_time, association clear, and level-2
 // configuration generation promotion commit or roll back atomically (#542, #1172 decision 7).
 //
 // A bind that staleAuthentication refuses under the session's row lock writes nothing -- including
-// no OTP configuration generation promotion and no association clear -- and returns
+// no level-2 generation promotion and no association clear -- and returns
 // ErrStaleAuthentication (#538, #1107, #1172 decision 7).
 func (u *Manager) BindUserSession(ctx context.Context, sessionIdentifier string, clientID int64,
-	authentication Authentication, replace bool, otpConfigGeneration *int64, ipAddress string) (*record.UserSession, error) {
+	authentication Authentication, replace bool, level2Generation *int64, ipAddress string) (*record.UserSession, error) {
 	if replace && (authentication.Level1AuthTime == nil || authentication.Level1AuthTime.IsZero()) {
 		return nil, errs.New("no level 1 proof instant captured; refusing to replace a session's authentication with a password_auth_time that would be invented")
 	}
-	sess, _, _, err := u.bindUserSession(ctx, sessionIdentifier, clientID, authentication, replace, otpConfigGeneration, ipAddress, nil, nil)
+	sess, _, _, err := u.bindUserSession(ctx, sessionIdentifier, clientID, authentication, replace, level2Generation, ipAddress, nil, nil)
 	return sess, err
 }
 
@@ -767,7 +767,7 @@ func (u *Manager) AuthenticationIsStale(ctx context.Context, sessionIdentifier s
 }
 
 func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string, clientID int64,
-	authentication Authentication, replace bool, otpConfigGeneration *int64, ipAddress string,
+	authentication Authentication, replace bool, level2Generation *int64, ipAddress string,
 	optIn *RememberedBrowserOptIn, skip *RememberedBrowserSkip) (*record.UserSession, rememberedbrowser.OptInResult, rememberedbrowser.NewSkipResult, error) {
 
 	authMethods := authentication.AuthMethods
@@ -811,31 +811,31 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 		case optInActive:
 			if optIn.SuppressCreation {
 				// Predecessor discovery failed before opening the transaction, so entry locking,
-				// rotation, and creation are suppressed. Keep user (with OTPClaim recheck) and
+				// rotation, and creation are suppressed. Keep user (with Level2Evidence recheck) and
 				// settings locks before the reused session lock so the post-wait password cap,
 				// unmodified session lifetime check, and any association clearing still run while
 				// genuine OTP finishes normally if proof remains valid (#1172 decisions 3 and 5).
 				var lockErr error
 				locks, lockErr = rememberedbrowser.AcquireLocksTx(ctx, u.database, tx, rememberedbrowser.LockRequest{
-					UserIDs:        []int64{authentication.UserID},
-					SettingsID:     optIn.SettingsID,
-					OTPClaimUserID: authentication.UserID,
-					OTPClaim:       authentication.OTPClaim,
+					UserIDs:              []int64{authentication.UserID},
+					SettingsID:           optIn.SettingsID,
+					Level2EvidenceUserID: authentication.UserID,
+					Level2Evidence:       authentication.Level2Evidence,
 				})
 				if lockErr != nil {
 					return lockErr
 				}
 			} else {
 				// Participating opt-in lock order (#1169 decisions 7 and 10, #1172 decision 5):
-				// involved users ascending (with OTPClaim recheck) -> settings -> client ->
+				// involved users ascending (with Level2Evidence recheck) -> settings -> client ->
 				// predecessor and owner entries -> reused session lock.
 				var lockErr error
 				locks, lockErr = rememberedbrowser.AcquireLocksTx(ctx, u.database, tx, rememberedbrowser.LockRequest{
-					UserIDs:        optIn.Predecessor.LockUserIDs(authentication.UserID),
-					SettingsID:     optIn.SettingsID,
-					ClientID:       clientID,
-					OTPClaimUserID: authentication.UserID,
-					OTPClaim:       authentication.OTPClaim,
+					UserIDs:              optIn.Predecessor.LockUserIDs(authentication.UserID),
+					SettingsID:           optIn.SettingsID,
+					ClientID:             clientID,
+					Level2EvidenceUserID: authentication.UserID,
+					Level2Evidence:       authentication.Level2Evidence,
 				})
 				if lockErr != nil {
 					return lockErr
@@ -847,15 +847,15 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 			}
 		case skipActive:
 			// Participating new-skip lock order (#1169 decisions 7 and 10, #1172 decision 5):
-			// signing-in user (with OTPClaim recheck) -> settings -> client ->
+			// signing-in user (with Level2Evidence recheck) -> settings -> client ->
 			// exact remembered-browser entry -> reused session lock.
 			var lockErr error
 			locks, lockErr = rememberedbrowser.AcquireLocksTx(ctx, u.database, tx, rememberedbrowser.LockRequest{
-				UserIDs:        []int64{authentication.UserID},
-				SettingsID:     skip.SettingsID,
-				ClientID:       clientID,
-				OTPClaimUserID: authentication.UserID,
-				OTPClaim:       authentication.OTPClaim,
+				UserIDs:              []int64{authentication.UserID},
+				SettingsID:           skip.SettingsID,
+				ClientID:             clientID,
+				Level2EvidenceUserID: authentication.UserID,
+				Level2Evidence:       authentication.Level2Evidence,
 			})
 			if lockErr != nil {
 				return lockErr
@@ -867,19 +867,19 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 		case mayClearAssociation:
 			// Owned binds that replace authentication or step up with a genuine second factor may
 			// clear an obsolete remembered-browser association via ClearSessionAssociationTx. Lock
-			// the owning user first (and recheck any claimed OTP on that same locked row) so lock
-			// order stays users -> user_sessions (#1169 decision 7, #1172 decision 7).
+			// the owning user first (and recheck any claimed level-2 evidence on that same locked
+			// row) so lock order stays users -> user_sessions (#1169 decision 7, #1172 decision 7).
 			var lockErr error
 			locks, lockErr = rememberedbrowser.AcquireLocksTx(ctx, u.database, tx, rememberedbrowser.LockRequest{
-				UserIDs:        []int64{authentication.UserID},
-				OTPClaimUserID: authentication.UserID,
-				OTPClaim:       authentication.OTPClaim,
+				UserIDs:              []int64{authentication.UserID},
+				Level2EvidenceUserID: authentication.UserID,
+				Level2Evidence:       authentication.Level2Evidence,
 			})
 			if lockErr != nil {
 				return lockErr
 			}
 		default:
-			if claimErr := authentication.OTPClaim.Recheck(ctx, u.database, tx, authentication.UserID); claimErr != nil {
+			if claimErr := authentication.Level2Evidence.Recheck(ctx, u.database, tx, authentication.UserID); claimErr != nil {
 				return claimErr
 			}
 		}
@@ -1045,12 +1045,13 @@ func (u *Manager) bindUserSession(ctx context.Context, sessionIdentifier string,
 		}
 
 		// otp_config_generation is tagged dont-update, so UpdateUserSession leaves it alone and
-		// this narrow write promotes it inside the same transaction (#242, #1172 decision 7).
-		if otpConfigGeneration != nil {
-			if promoteErr := u.database.PromoteUserSessionOTPConfigGeneration(ctx, tx, userSession.ID, *otpConfigGeneration); promoteErr != nil {
+		// this narrow write promotes it inside the same transaction (#242, #1172 decision 7, #1109
+		// decision 6).
+		if level2Generation != nil {
+			if promoteErr := u.database.PromoteUserSessionLevel2Generation(ctx, tx, userSession.ID, *level2Generation); promoteErr != nil {
 				return promoteErr
 			}
-			userSession.OTPConfigGeneration = *otpConfigGeneration
+			userSession.Level2Generation = *level2Generation
 		}
 
 		// remembered_browser_management_id is tagged dont-update, so a confirmed new skip binds

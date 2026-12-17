@@ -94,7 +94,7 @@ func TestMigration000111_RememberedBrowsers(t *testing.T) {
 		CreatedAt:           now,
 		ExpiresAt:           now.Add(30 * 24 * time.Hour),
 		AuthStateGeneration: 1,
-		OTPConfigGeneration: 2,
+		Level2Generation:    2,
 	}
 	require.NoError(t, h.DB.CreateRememberedBrowser(ctx, nil, entry, secret.Digest()))
 	require.NoError(t, h.DB.RunInTransaction(ctx, func(tx *sql.Tx) error {
@@ -143,7 +143,7 @@ func TestMigration000111_RememberedBrowsers(t *testing.T) {
 		CreatedAt:           now,
 		ExpiresAt:           now.Add(14 * 24 * time.Hour),
 		AuthStateGeneration: 1,
-		OTPConfigGeneration: 2,
+		Level2Generation:    2,
 	}
 	require.NoError(t, h.DB.CreateRememberedBrowser(ctx, nil, recreated, secret.Digest()))
 	assert.NotZero(t, recreated.ID)

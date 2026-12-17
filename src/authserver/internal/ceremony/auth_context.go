@@ -66,18 +66,19 @@ type AuthContext struct {
 	// user mid-ceremony: doing that would launder a ceremony that began before a
 	// credential change into the generation that change established (#106 decision 11).
 	AuthStateGeneration int64 `json:"AuthStateGeneration"`
-	// OTPConfigGeneration is the user's otp_config_generation as this ceremony observed it
-	// when it answered the level 2 question, and it is what /auth/completed promotes onto
-	// the session this ceremony binds to. Captured at level 1 verification and again on
-	// every arm of /auth/level2, and overwritten with the value the increment returned
-	// when the ceremony itself enrolls an authenticator (#242).
+	// Level2Generation is the user's level-2 configuration generation (otp_config_generation) as
+	// this ceremony observed it when it answered the level 2 question, and it is what
+	// /auth/completed promotes onto the session this ceremony binds to. Captured at level 1
+	// verification and again on every arm of /auth/level2, and overwritten with the value the
+	// increment returned when the ceremony itself enrolls a level-2 credential (#242, #1109
+	// decision 6).
 	//
 	// **Living on the auth context is what makes an abandoned ceremony free.** The value
-	// dies with the context, so a visitor who closes the browser at the OTP prompt has
+	// dies with the context, so a visitor who closes the browser at the level-2 prompt has
 	// discharged nothing and is asked again; the boolean this replaced was cleared by the
 	// handler that decided to ask, so abandoning spent the re-prompt.
 	//
-	// Captured, never read live at /auth/completed: an authenticator change landing after
+	// Captured, never read live at /auth/completed: a level-2 credential change landing after
 	// /auth/level2 must not be discharged by a ceremony that never saw it, which is #106
 	// decision 11's rule applied to the same shape of counter.
 	//
@@ -85,7 +86,8 @@ type AuthContext struct {
 	// "this ceremony observed nothing, promote nothing" and leaves the session owing its
 	// re-prompt. That is the fail-closed direction, exactly as Level1AuthCompleted,
 	// Request.CeremonyID and Request.DeferredErrorCode each document for their own fields.
-	OTPConfigGeneration *int64 `json:"OtpConfigGeneration"`
+	// The json tag keeps OtpConfigGeneration for in-flight wire compatibility.
+	Level2Generation *int64 `json:"OtpConfigGeneration"`
 	// OTPKeyURL holds the otpauth:// URL of the TOTP key this ceremony's user is enrolling:
 	// written by authflow.OTPPrompt when it generates it, read by authflow.OTPSubmission to
 	// verify the code the user types.
@@ -134,16 +136,17 @@ type AuthContext struct {
 	// refuses to bind without it rather than invent one. The json tag keeps the wire key
 	// PasswordVerifiedAt for in-flight compatibility.
 	Level1VerifiedAt *time.Time `json:"PasswordVerifiedAt"`
-	// OTPClaimGeneration is the otp_config_generation of the authenticator the one-time code in
-	// AuthMethods came from: the session's when the ceremony adopted it, the one the code was
-	// checked against or enrolled at when the ceremony entered it. A claim stands only while the
-	// user still has that authenticator (otpcredential.OTPClaim), so an authenticator removed and
-	// another set up mid-ceremony does not let the first one's code reach a session or a token
-	// (#542).
+	// Level2EvidenceGeneration is the level-2 configuration generation (otp_config_generation) of
+	// the credential the level-2 proof in AuthMethods came from: the session's when the ceremony
+	// adopted it, or the verified/enrolled generation when the ceremony entered a fresh second
+	// proof. Claimed evidence stands only while the user still holds a level-2 method at that
+	// generation (signinmethods.Level2Evidence), so a credential removed and replaced mid-ceremony
+	// does not let the old proof reach a session or a token (#542, #1109 decision 6).
 	//
-	// Absent from a context written by an older binary it unmarshals as nil, and a claim with no
-	// generation never stands: the ceremony starts over from the password.
-	OTPClaimGeneration *int64 `json:"OtpClaimGeneration"`
+	// Absent from a context written by an older binary it unmarshals as nil, and claimed evidence
+	// with no generation never stands: the ceremony starts over from level 1. The json tag keeps
+	// OtpClaimGeneration for in-flight wire compatibility.
+	Level2EvidenceGeneration *int64 `json:"OtpClaimGeneration"`
 	// AdoptedSessionAuthTime is the auth_time the session held when this ceremony adopted it
 	// (AdoptSession), zero for a legacy row that never carried one, and nil when the ceremony adopted
 	// no session. The reuse bind compares it with the session's current auth_time under the
@@ -229,16 +232,16 @@ func (ac *AuthContext) SetScope(scope string) {
 //     credential change lands while the rest of this ceremony completes, the code it eventually
 //     issues carries this older value and is rejected at redemption, which is the intended
 //     direction (#106 decision 11 rule 1).
-//   - OTPConfigGeneration is captured too. It is the value the create arm at /auth/completed stamps
+//   - Level2Generation is captured too. It is the value the create arm at /auth/completed stamps
 //     onto a brand new session, always present there because that arm refuses to mint a session
 //     without Level1AuthCompleted. /auth/level2 overwrites it on every arm with a value read no
 //     earlier, so a ceremony that answers the level 2 question promotes what that answer was given
-//     against (#242 decision 3).
+//     against (#242 decision 3, #1109 decision 6).
 //   - Level1AuthStateGeneration and Level1Level2Generation capture distinct first-proof snapshots
 //     that later level-2 selection or enrollment readback cannot overwrite (#1172 decision 3).
 //   - AuthenticatedAt marks that real authentication occurred, which /auth/completed reads to decide
 //     whether to refresh the session's auth time.
-//   - Level1AuthCompleted is written here and nowhere else, deliberately: RecordOTPVerified sets
+//   - Level1AuthCompleted is written here and nowhere else, deliberately: RecordLevel2Verified sets
 //     AuthenticatedAt as well, and level 2 alone must not stand in for level 1 at /auth/completed's
 //     create gate (#129 decisions 6 and 15).
 //   - Level1VerifiedAt is the same instant, kept where a later proof cannot move it (#542).
@@ -249,11 +252,11 @@ func (ac *AuthContext) SetScope(scope string) {
 func (ac *AuthContext) RecordLevel1Verified(method string, user *record.User, now time.Time) {
 	ac.UserID = user.ID
 	ac.AuthStateGeneration = user.AuthStateGeneration
-	otpConfigGeneration := user.OTPConfigGeneration
-	ac.OTPConfigGeneration = &otpConfigGeneration
+	level2Generation := user.Level2Generation
+	ac.Level2Generation = &level2Generation
 	level1AuthStateGeneration := user.AuthStateGeneration
 	ac.Level1AuthStateGeneration = &level1AuthStateGeneration
-	level1Level2Generation := user.OTPConfigGeneration
+	level1Level2Generation := user.Level2Generation
 	ac.Level1Level2Generation = &level1Level2Generation
 	ac.addAuthMethodID(method)
 	authenticatedAt := now.UTC()
@@ -286,49 +289,34 @@ func (ac *AuthContext) RecordKeepSignedInAnswer(keepSignedIn bool) {
 	ac.AuthState = AuthStateAuthenticationCompleted
 }
 
-// RecordOTPVerified records that this ceremony verified a one-time code at now. generation is the
-// otp_config_generation of the authenticator the code was checked against: the stored one's, or
-// the one an enrolment in this ceremony established, when enrolled is true.
+// RecordLevel2Verified records that this ceremony verified a level-2 proof method at now.
+// generation is the level-2 configuration generation of the credential the proof was checked
+// against: the stored one's, or the one an enrollment in this ceremony established when enrolled is
+// true (#1109 decision 6).
 //
-//   - It becomes OTPClaimGeneration, whatever the ceremony adopted before: the otp claim is now this
-//     code's, and stands while the user still has the authenticator it came from (#542).
-//   - An enrolment also overwrites what /auth/level2 captured with the value the increment returned.
-//     The ceremony asked the level 2 question against generation N and answered it by MOVING the
-//     counter to N+1, so promoting N at /auth/completed would leave the session it binds owing
-//     another second-factor prompt at once. The caller passes the read-back rather than N+1, so a
-//     concurrent change cannot be laundered into it (#242).
-//   - Level1AuthCompleted is deliberately left alone. OTP is level 2, and a ceremony can arrive here
-//     having reused a session rather than entered a password, so verifying OTP is no proof of level
-//     1 and must not let a ceremony recreate a session that was ended mid-flight (#129 decision 15).
-//   - OTPKeyURL is cleared: the enrolment key has done its work, and leaving it set carries a spent
-//     credential through the rest of the ceremony and leaves it in the session of one abandoned
-//     after enrolling (#82, #247).
-func (ac *AuthContext) RecordOTPVerified(now time.Time, generation int64, enrolled bool) {
+//   - It becomes Level2EvidenceGeneration, whatever the ceremony adopted before: the level-2
+//     evidence is now this proof's, and stands while the user still holds a level-2 method at that
+//     generation (#542).
+//   - An enrollment also overwrites what /auth/level2 captured in Level2Generation with the value
+//     the increment returned, leaving Level1Level2Generation untouched. The ceremony asked the
+//     level 2 question against generation N and answered it by moving the counter to N+1, so
+//     promoting N at /auth/completed would leave the session it binds owing another second-factor
+//     prompt at once. The caller passes the read-back rather than N+1, so a concurrent change
+//     cannot be laundered into it (#242).
+//   - Level1AuthCompleted is deliberately left alone. Level 2 alone must not stand in for level 1
+//     at /auth/completed's create gate (#129 decision 15).
+//   - Any remembered_browser skip marker adopted from a marked session is cleared (#1172 decision 7),
+//     and spent enrollment state (OTPKeyURL, RememberBrowserOffer, RememberBrowserBoundSkip) is
+//     cleared (#82, #247).
+func (ac *AuthContext) RecordLevel2Verified(method string, now time.Time, generation int64, enrolled bool) {
 	if enrolled {
 		enrolledGeneration := generation
-		ac.OTPConfigGeneration = &enrolledGeneration
+		ac.Level2Generation = &enrolledGeneration
 	}
-	ac.recordSecondFactor(now, generation, oidc.AuthMethodOTP)
-}
-
-// RecordRecoveryCodeVerified records that this ceremony accepted a recovery code at now, in place
-// of an authenticator code. generation is the otp_config_generation of the authenticator the user
-// was read with, the one the code's set came with: the claim stands only while the user still has
-// that authenticator, so removing it lowers the session and restarts a sign-in in flight exactly
-// as for a code (#257 decision 4, #542). Everything else is RecordOTPVerified's for a code checked
-// against a stored authenticator: a recovery code never enrols one.
-func (ac *AuthContext) RecordRecoveryCodeVerified(now time.Time, generation int64) {
-	ac.recordSecondFactor(now, generation, oidc.AuthMethodRecoveryCode)
-}
-
-// recordSecondFactor is what both second factors record: the claim's generation, the method (after
-// removing any remembered_browser skip marker adopted from a marked session, #1172 decision 7), the
-// instant, the completed state, and the spent enrolment key cleared.
-func (ac *AuthContext) recordSecondFactor(now time.Time, generation int64, method oidc.AuthMethod) {
-	claimGeneration := generation
-	ac.OTPClaimGeneration = &claimGeneration
+	evidenceGeneration := generation
+	ac.Level2EvidenceGeneration = &evidenceGeneration
 	ac.ClearRememberedBrowserMethod()
-	ac.AddAuthMethod(method)
+	ac.addAuthMethodID(method)
 	authenticatedAt := now.UTC()
 	ac.AuthenticatedAt = &authenticatedAt
 	ac.AuthState = AuthStateAuthenticationCompleted
@@ -337,21 +325,32 @@ func (ac *AuthContext) recordSecondFactor(now time.Time, generation int64, metho
 	ac.RememberBrowserBoundSkip = nil
 }
 
+// RecordOTPVerified records that this ceremony verified a TOTP authenticator code at now.
+func (ac *AuthContext) RecordOTPVerified(now time.Time, generation int64, enrolled bool) {
+	ac.RecordLevel2Verified(oidc.AuthMethodOTP.String(), now, generation, enrolled)
+}
+
+// RecordRecoveryCodeVerified records that this ceremony accepted a recovery code at now, in place
+// of an authenticator code. A recovery code never enrolls an authenticator (#257 decision 4, #542).
+func (ac *AuthContext) RecordRecoveryCodeVerified(now time.Time, generation int64) {
+	ac.RecordLevel2Verified(oidc.AuthMethodRecoveryCode.String(), now, generation, false)
+}
+
 // AdoptSession records that this ceremony reuses userSession rather than authenticating: the user,
 // the level and methods the session reached, the auth_time it held, its authentication generation,
-// and the generation of the authenticator its methods' one-time code came from, which is the
-// session's OTP config snapshot. /auth/authorize's SSO path and prompt=none both reuse one this way.
+// and the level-2 evidence generation from the session's level-2 generation snapshot.
+// /auth/authorize's SSO path and prompt=none both reuse one this way.
 //
 // The generation is inherited from the SESSION, never read from the user. Neither path reaches the
 // password handler, and reading the user's current generation here would launder an old session
-// into a newer one (#106 decision 11(d)).
+// into a newer one (#106 decision 11(d), #1109 decision 6).
 func (ac *AuthContext) AdoptSession(userSession *record.UserSession) {
 	ac.UserID = userSession.UserID
 	ac.ACRLevel = userSession.ACRLevel
 	ac.AuthMethods = userSession.AuthMethods
 	ac.AuthStateGeneration = userSession.AuthStateGeneration
-	otpClaimGeneration := userSession.OTPConfigGeneration
-	ac.OTPClaimGeneration = &otpClaimGeneration
+	evidenceGeneration := userSession.Level2Generation
+	ac.Level2EvidenceGeneration = &evidenceGeneration
 	// The authentication this ceremony was built on: the ordering rule of the reuse bind (#538)
 	// compares it with the row the bind locks, so a session a newer sign-in has reached since the
 	// adoption no longer accepts this ceremony's write.
@@ -385,10 +384,10 @@ func (ac *AuthContext) Restart() {
 	ac.AuthenticatedAt = nil
 	ac.Level1AuthCompleted = false
 	ac.AuthStateGeneration = 0
-	ac.OTPConfigGeneration = nil
+	ac.Level2Generation = nil
 	ac.OTPKeyURL = ""
 	ac.Level1VerifiedAt = nil
-	ac.OTPClaimGeneration = nil
+	ac.Level2EvidenceGeneration = nil
 	ac.AdoptedSessionAuthTime = nil
 	ac.RecoveryCodes = nil
 	ac.KeepSignedIn = nil
@@ -454,10 +453,10 @@ func (ac *AuthContext) ClearRememberedBrowserMethod() {
 	ac.AuthMethods = strings.Join(kept, " ")
 }
 
-// ClaimsOTP reports whether AuthMethods names a registered level-2 proof method (including its
+// ClaimsLevel2 reports whether AuthMethods names a registered level-2 proof method (including its
 // fallbacks, such as recovery_code), verified in this ceremony or adopted from the session it
-// reuses (#257 decisions 4 and 5, #1109).
-func (ac *AuthContext) ClaimsOTP() bool {
+// reuses (#257 decisions 4 and 5, #1109 decision 6).
+func (ac *AuthContext) ClaimsLevel2() bool {
 	return signinmethods.Default().ClaimsLevel2Method(ac.AuthMethods)
 }
 

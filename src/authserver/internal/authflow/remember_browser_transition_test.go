@@ -57,7 +57,7 @@ func TestRememberedBrowserTransitions_RejectStaleSelectionStayAndRestartSaves(t 
 		Enabled:             true,
 		OTPEnabled:          true,
 		AuthStateGeneration: 3,
-		OTPConfigGeneration: 2,
+		Level2Generation:    2,
 	}
 	client := &record.Client{
 		ID:                       7,
@@ -246,7 +246,7 @@ func TestRememberedBrowserTransitions_DelayedConsentAndLegalSavesCannotRestoreRe
 		Enabled:             true,
 		OTPEnabled:          true,
 		AuthStateGeneration: 3,
-		OTPConfigGeneration: 2,
+		Level2Generation:    2,
 	}
 	client := &record.Client{
 		ID:                       7,
@@ -274,7 +274,7 @@ func TestRememberedBrowserTransitions_DelayedConsentAndLegalSavesCannotRestoreRe
 		ACRLevel:                      record.ACRLevel2Optional,
 		AuthMethods:                   "pwd " + oidc.AMRRememberedBrowser,
 		AuthStateGeneration:           user.AuthStateGeneration,
-		OTPConfigGeneration:           user.OTPConfigGeneration,
+		Level2Generation:              user.Level2Generation,
 		RememberedBrowserManagementID: sql.NullString{String: "0123456789abcdef0123456789abcdef", Valid: true},
 	}
 
@@ -306,8 +306,8 @@ func TestRememberedBrowserTransitions_DelayedConsentAndLegalSavesCannotRestoreRe
 		ac.ACRLevel = record.ACRLevel2Optional
 		authAt := pwdAt
 		ac.AuthenticatedAt = &authAt
-		otpGen := user.OTPConfigGeneration
-		ac.OTPConfigGeneration = &otpGen
+		otpGen := user.Level2Generation
+		ac.Level2Generation = &otpGen
 		ac.RememberBrowserSpent = true
 		boundSkip, ok := ac.NewRememberBrowserBoundSkip(boundSess)
 		require.True(t, ok)

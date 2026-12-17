@@ -14,15 +14,14 @@ const (
 	// StepUpLevel means the target is above the level the session reached, or there is no session
 	// to reuse and the target is above level 1.
 	StepUpLevel
-	// StepUpOTPConfigChanged means the session reached the target's level, but the user's
-	// authenticator has changed since the session last answered the level 2 question, and the
-	// target asks that question.
-	StepUpOTPConfigChanged
-	// StepUpAuthenticatorMissing means the target is urn:goiabada:level2_mandatory and the session
-	// reached it, but the user has no authenticator now: they or an administrator removed it since.
-	// The code the session answered can't be asked again, so the user sets one up, as at a sign-in
-	// with no session.
-	StepUpAuthenticatorMissing
+	// StepUpLevel2GenerationChanged means the session reached the target's level, but the user's
+	// level-2 configuration generation has changed since the session last answered the level 2
+	// question, and the target asks that question.
+	StepUpLevel2GenerationChanged
+	// StepUpLevel2MethodMissing means the target is urn:goiabada:level2_mandatory and the session
+	// reached it, but the user holds no accepted level-2 method now: they or an administrator
+	// removed it since. The user must set one up, as at a sign-in with no session.
+	StepUpLevel2MethodMissing
 	// StepUpRememberedBrowser means the session holds a remembered_browser marker (canonical or
 	// malformed) that does not earn credit for this target under current destination policy, so
 	// the ceremony owes a genuine second factor even at equal optional ACR (#1172 decision 6).
@@ -48,7 +47,7 @@ func NeedsRememberedBrowserReuseCheck(target record.ACRLevel, session *record.Us
 	if session.ACRLevel != record.ACRLevel2Optional {
 		return false
 	}
-	if session.OTPConfigGeneration != session.User.OTPConfigGeneration {
+	if session.Level2Generation != session.User.Level2Generation {
 		return false
 	}
 	return IsCanonicalRememberedBrowserMethods(session.AuthMethods)
@@ -98,10 +97,10 @@ func StepUpOwed(target record.ACRLevel, session *record.UserSession, rememberedB
 	// on answering level 3 after any such sign-in, with no authenticator to answer it, while
 	// prompt=none refused the same request.
 	if target == record.ACRLevel2Mandatory && !signinmethods.Default().HoldsAnyAtLevel(signinmethods.Level2, &session.User) {
-		return StepUpAuthenticatorMissing, nil
+		return StepUpLevel2MethodMissing, nil
 	}
-	if session.OTPConfigGeneration != session.User.OTPConfigGeneration && TargetRequiresSecondFactor(target) {
-		return StepUpOTPConfigChanged, nil
+	if session.Level2Generation != session.User.Level2Generation && TargetRequiresSecondFactor(target) {
+		return StepUpLevel2GenerationChanged, nil
 	}
 	if TargetRequiresSecondFactor(target) && HasRememberedBrowserMethod(session.AuthMethods) {
 		if target != record.ACRLevel2Optional ||

@@ -127,21 +127,21 @@ func sessionStatements() []narrowWrite {
 			statements: []string{"UPDATE user_sessions SET auth_state_generation = 4, updated_at = <now> WHERE id = 9"},
 		},
 		{
-			name: "PromoteUserSessionOTPConfigGeneration",
+			name: "PromoteUserSessionLevel2Generation",
 			run: func(ctx context.Context, d *Database) (any, error) {
-				return nil, d.PromoteUserSessionOTPConfigGeneration(ctx, nil, sessionID, 4)
+				return nil, d.PromoteUserSessionLevel2Generation(ctx, nil, sessionID, 4)
 			},
 			statements: []string{"UPDATE user_sessions SET otp_config_generation = 4, updated_at = <now> WHERE id = 9"},
 		},
 		{
-			name:  "PromoteUserSessionOTPConfigGeneration when MySQL reports zero changed rows for an existing session",
+			name:  "PromoteUserSessionLevel2Generation when MySQL reports zero changed rows for an existing session",
 			execs: []*scriptedExec{{rowsAffected: 0}},
 			rows: []*scriptedRows{{
 				cols:   []string{"1"},
 				values: [][]driver.Value{{int64(1)}},
 			}},
 			run: func(ctx context.Context, d *Database) (any, error) {
-				err := d.PromoteUserSessionOTPConfigGeneration(ctx, nil, sessionID, 4)
+				err := d.PromoteUserSessionLevel2Generation(ctx, nil, sessionID, 4)
 				if d.Dialect == data.MySQL {
 					return err == nil, err
 				}
@@ -157,10 +157,10 @@ func sessionStatements() []narrowWrite {
 			}},
 		},
 		{
-			name:  "PromoteUserSessionOTPConfigGeneration when the session is absent",
+			name:  "PromoteUserSessionLevel2Generation when the session is absent",
 			execs: []*scriptedExec{{rowsAffected: 0}},
 			run: func(ctx context.Context, d *Database) (any, error) {
-				err := d.PromoteUserSessionOTPConfigGeneration(ctx, nil, sessionID, 4)
+				err := d.PromoteUserSessionLevel2Generation(ctx, nil, sessionID, 4)
 				return err != nil, nil
 			},
 			answer: true,
@@ -173,15 +173,27 @@ func sessionStatements() []narrowWrite {
 			}},
 		},
 		{
-			name: "LowerUserSessionsToPassword",
+			name: "LowerUserSessions to optional",
 			run: func(ctx context.Context, d *Database) (any, error) {
-				return nil, d.LowerUserSessionsToPassword(ctx, nil, sessionUserID, "pwd")
+				return nil, d.LowerUserSessions(ctx, nil, sessionUserID, "pwd", record.ACRLevel2Optional)
 			},
 			statements: []string{
 				"UPDATE user_sessions SET auth_methods = 'pwd', " +
-					"acr_level = CASE WHEN acr_level = 'urn:goiabada:level2_mandatory' THEN 'urn:goiabada:level2_optional' ELSE acr_level END, " +
+					"acr_level = CASE WHEN acr_level IN ('urn:goiabada:level2_mandatory', 'urn:goiabada:level2_mandatory') THEN 'urn:goiabada:level2_optional' ELSE acr_level END, " +
 					"auth_time = password_auth_time, remembered_browser_management_id = NULL, updated_at = <now> " +
-					"WHERE user_id = 7 AND (auth_methods <> 'pwd' OR acr_level = 'urn:goiabada:level2_mandatory' OR remembered_browser_management_id IS NOT NULL)",
+					"WHERE user_id = 7 AND (auth_methods <> 'pwd' OR acr_level IN ('urn:goiabada:level2_mandatory', 'urn:goiabada:level2_mandatory') OR remembered_browser_management_id IS NOT NULL)",
+			},
+		},
+		{
+			name: "LowerUserSessions to level 1",
+			run: func(ctx context.Context, d *Database) (any, error) {
+				return nil, d.LowerUserSessions(ctx, nil, sessionUserID, "pwd", record.ACRLevel1)
+			},
+			statements: []string{
+				"UPDATE user_sessions SET auth_methods = 'pwd', " +
+					"acr_level = CASE WHEN acr_level IN ('urn:goiabada:level2_mandatory', 'urn:goiabada:level2_optional') THEN 'urn:goiabada:level1' ELSE acr_level END, " +
+					"auth_time = password_auth_time, remembered_browser_management_id = NULL, updated_at = <now> " +
+					"WHERE user_id = 7 AND (auth_methods <> 'pwd' OR acr_level IN ('urn:goiabada:level2_mandatory', 'urn:goiabada:level2_optional') OR remembered_browser_management_id IS NOT NULL)",
 			},
 		},
 		{

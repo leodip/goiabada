@@ -59,9 +59,9 @@ func advanceGenerationUnder(t *testing.T, userID int64) {
 	if err != nil {
 		t.Fatalf("BeginTransaction: %v", err)
 	}
-	if _, err = database.IncrementUserOTPConfigGeneration(context.Background(), tx, userID); err != nil {
+	if _, err = database.IncrementUserLevel2Generation(context.Background(), tx, userID); err != nil {
 		_ = database.RollbackTransaction(context.Background(), tx)
-		t.Fatalf("IncrementUserOTPConfigGeneration: %v", err)
+		t.Fatalf("IncrementUserLevel2Generation: %v", err)
 	}
 	if err = database.CommitTransaction(context.Background(), tx); err != nil {
 		t.Fatalf("CommitTransaction: %v", err)
@@ -77,7 +77,7 @@ func TestTryEstablishUserOTP(t *testing.T) {
 		moved := reloadUser(t, read.ID)
 
 		seed := []byte("the-new-seed-" + fake.LetterN(16))
-		established, err := database.TryEstablishUserOTP(ctx, nil, read.ID, read.OTPConfigGeneration, seed)
+		established, err := database.TryEstablishUserOTP(ctx, nil, read.ID, read.Level2Generation, seed)
 		if err != nil || !established {
 			t.Fatalf("TryEstablishUserOTP: established=%v err=%v, want true and no error", established, err)
 		}
@@ -93,16 +93,16 @@ func TestTryEstablishUserOTP(t *testing.T) {
 		if after.PasswordHash != newHash {
 			t.Error("the establish put back a password hash replaced under it")
 		}
-		if after.OTPConfigGeneration != moved.OTPConfigGeneration {
-			t.Errorf("OTPConfigGeneration = %d, want %d: the advance is the caller's, in the same transaction",
-				after.OTPConfigGeneration, moved.OTPConfigGeneration)
+		if after.Level2Generation != moved.Level2Generation {
+			t.Errorf("Level2Generation = %d, want %d: the advance is the caller's, in the same transaction",
+				after.Level2Generation, moved.Level2Generation)
 		}
 	})
 
 	t.Run("refuses an authenticator already on at the generation read", func(t *testing.T) {
 		read := otpStateUser(t, true)
 
-		established, err := database.TryEstablishUserOTP(ctx, nil, read.ID, read.OTPConfigGeneration,
+		established, err := database.TryEstablishUserOTP(ctx, nil, read.ID, read.Level2Generation,
 			[]byte("a-second-seed-"+fake.LetterN(16)))
 		if err != nil {
 			t.Fatalf("TryEstablishUserOTP failed: %v", err)
@@ -118,7 +118,7 @@ func TestTryEstablishUserOTP(t *testing.T) {
 		advanceGenerationUnder(t, read.ID)
 		moved := reloadUser(t, read.ID)
 
-		established, err := database.TryEstablishUserOTP(ctx, nil, read.ID, read.OTPConfigGeneration,
+		established, err := database.TryEstablishUserOTP(ctx, nil, read.ID, read.Level2Generation,
 			[]byte("a-stale-seed-"+fake.LetterN(16)))
 		if err != nil {
 			t.Fatalf("TryEstablishUserOTP failed: %v", err)
@@ -128,8 +128,8 @@ func TestTryEstablishUserOTP(t *testing.T) {
 		}
 		after := reloadUser(t, read.ID)
 		compareUsers(t, moved, after)
-		if after.OTPConfigGeneration != moved.OTPConfigGeneration {
-			t.Errorf("OTPConfigGeneration = %d, want %d", after.OTPConfigGeneration, moved.OTPConfigGeneration)
+		if after.Level2Generation != moved.Level2Generation {
+			t.Errorf("Level2Generation = %d, want %d", after.Level2Generation, moved.Level2Generation)
 		}
 	})
 
@@ -144,7 +144,7 @@ func TestTryEstablishUserOTP(t *testing.T) {
 			}
 			landed := make([]bool, raceCallers)
 			won := raceOnce(t, raceCallers, func(i int) (bool, error) {
-				established, err := database.TryEstablishUserOTP(ctx, nil, read.ID, read.OTPConfigGeneration, seeds[i])
+				established, err := database.TryEstablishUserOTP(ctx, nil, read.ID, read.Level2Generation, seeds[i])
 				landed[i] = established
 				return established, err
 			})
@@ -181,7 +181,7 @@ func TestTryRemoveUserOTP(t *testing.T) {
 		newHash := disableAndChangePasswordUnder(t, read.ID)
 		moved := reloadUser(t, read.ID)
 
-		removed, err := database.TryRemoveUserOTP(ctx, nil, read.ID, read.OTPConfigGeneration)
+		removed, err := database.TryRemoveUserOTP(ctx, nil, read.ID, read.Level2Generation)
 		if err != nil || !removed {
 			t.Fatalf("TryRemoveUserOTP: removed=%v err=%v, want true and no error", removed, err)
 		}
@@ -200,15 +200,15 @@ func TestTryRemoveUserOTP(t *testing.T) {
 		if after.PasswordHash != newHash {
 			t.Error("the removal put back a password hash replaced under it")
 		}
-		if after.OTPConfigGeneration != moved.OTPConfigGeneration {
-			t.Errorf("OTPConfigGeneration = %d, want %d", after.OTPConfigGeneration, moved.OTPConfigGeneration)
+		if after.Level2Generation != moved.Level2Generation {
+			t.Errorf("Level2Generation = %d, want %d", after.Level2Generation, moved.Level2Generation)
 		}
 	})
 
 	t.Run("refuses an authenticator already off at the generation read", func(t *testing.T) {
 		read := otpStateUser(t, false)
 
-		removed, err := database.TryRemoveUserOTP(ctx, nil, read.ID, read.OTPConfigGeneration)
+		removed, err := database.TryRemoveUserOTP(ctx, nil, read.ID, read.Level2Generation)
 		if err != nil {
 			t.Fatalf("TryRemoveUserOTP failed: %v", err)
 		}
@@ -230,7 +230,7 @@ func TestTryRemoveUserOTP(t *testing.T) {
 		advanceGenerationUnder(t, read.ID)
 		moved := reloadUser(t, read.ID)
 
-		removed, err := database.TryRemoveUserOTP(ctx, nil, read.ID, read.OTPConfigGeneration)
+		removed, err := database.TryRemoveUserOTP(ctx, nil, read.ID, read.Level2Generation)
 		if err != nil {
 			t.Fatalf("TryRemoveUserOTP failed: %v", err)
 		}
@@ -246,7 +246,7 @@ func TestTryRemoveUserOTP(t *testing.T) {
 		for round := 0; round < raceRounds; round++ {
 			read := otpStateUser(t, true)
 			won := raceOnce(t, raceCallers, func(int) (bool, error) {
-				return database.TryRemoveUserOTP(ctx, nil, read.ID, read.OTPConfigGeneration)
+				return database.TryRemoveUserOTP(ctx, nil, read.ID, read.Level2Generation)
 			})
 			if won != 1 {
 				t.Fatalf("round %d: %d removals landed from one read, want exactly 1", round, won)
@@ -295,9 +295,9 @@ func TestOTPCredential_ALostCompareAndSetWritesNothing(t *testing.T) {
 		}
 		after := reloadUser(t, read.ID)
 		compareUsers(t, won, after)
-		if after.OTPConfigGeneration != won.OTPConfigGeneration {
-			t.Errorf("OTPConfigGeneration = %d, want %d: a lost enrolment must not advance it",
-				after.OTPConfigGeneration, won.OTPConfigGeneration)
+		if after.Level2Generation != won.Level2Generation {
+			t.Errorf("Level2Generation = %d, want %d: a lost enrolment must not advance it",
+				after.Level2Generation, won.Level2Generation)
 		}
 	})
 
@@ -322,7 +322,7 @@ func TestOTPCredential_ALostCompareAndSetWritesNothing(t *testing.T) {
 
 	t.Run("remove", func(t *testing.T) {
 		read := otpStateUser(t, true)
-		consumed, err := database.TryConsumeEnrolledUserOTPStep(ctx, nil, read.ID, 1000, read.OTPConfigGeneration)
+		consumed, err := database.TryConsumeEnrolledUserOTPStep(ctx, nil, read.ID, 1000, read.Level2Generation)
 		if err != nil || !consumed {
 			t.Fatalf("the step claim must land: consumed=%v err=%v", consumed, err)
 		}
@@ -338,9 +338,9 @@ func TestOTPCredential_ALostCompareAndSetWritesNothing(t *testing.T) {
 		}
 		after := reloadUser(t, read.ID)
 		compareUsers(t, moved, after)
-		if after.OTPConfigGeneration != moved.OTPConfigGeneration {
-			t.Errorf("OTPConfigGeneration = %d, want %d: a lost removal must not advance it",
-				after.OTPConfigGeneration, moved.OTPConfigGeneration)
+		if after.Level2Generation != moved.Level2Generation {
+			t.Errorf("Level2Generation = %d, want %d: a lost removal must not advance it",
+				after.Level2Generation, moved.Level2Generation)
 		}
 		if after.LastOTPStep != moved.LastOTPStep {
 			t.Errorf("LastOTPStep = %d, want %d: a lost removal must not reset the marker",

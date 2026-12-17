@@ -19,7 +19,7 @@ func testEligibleUser(id int64) *record.User {
 		OTPSecretEncrypted:     []byte("encrypted-seed"),
 		OTPConsecutiveFailures: 0,
 		AuthStateGeneration:    4,
-		OTPConfigGeneration:    2,
+		Level2Generation:       2,
 	}
 }
 
@@ -123,7 +123,7 @@ func TestEvaluateEntryActive(t *testing.T) {
 			LastUsedAt:          sql.NullTime{Time: lastUsedAt, Valid: true},
 			ExpiresAt:           storedExpiresAt,
 			AuthStateGeneration: 4,
-			OTPConfigGeneration: 2,
+			Level2Generation:    2,
 		}
 	}
 
@@ -232,7 +232,7 @@ func TestEvaluateEntryActive(t *testing.T) {
 			e.AuthStateGeneration = 3
 		}},
 		{"otp_config_generation mismatch", func(e *record.RememberedBrowser, _ *record.User, _ *Policy, _ *time.Time) {
-			e.OTPConfigGeneration = 1
+			e.Level2Generation = 1
 		}},
 		{"disabled user", func(_ *record.RememberedBrowser, u *record.User, _ *Policy, _ *time.Time) {
 			u.Enabled = false

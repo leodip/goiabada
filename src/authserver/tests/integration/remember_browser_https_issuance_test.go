@@ -12,7 +12,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/oidc"
-	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
 	"github.com/leodip/goiabada/authserver/internal/sessionkeys"
@@ -94,7 +93,7 @@ func seedRememberedEntryForHTTPS(t *testing.T, user *record.User, now time.Time)
 		CreatedAt:           now.Add(-24 * time.Hour),
 		ExpiresAt:           now.Add(29 * 24 * time.Hour),
 		AuthStateGeneration: user.AuthStateGeneration,
-		OTPConfigGeneration: user.OTPConfigGeneration,
+		Level2Generation:    user.Level2Generation,
 	}
 	require.NoError(t, database.CreateRememberedBrowser(context.Background(), nil, entry, secret.Digest()))
 	return entry, rawSecret
@@ -117,7 +116,7 @@ func seedMarkedSessionForHTTPS(t *testing.T, user *record.User, pwdAt time.Time,
 		UserAgent:                     "Mozilla/5.0",
 		DeviceID:                      "dev-" + fake.LetterN(12),
 		AuthStateGeneration:           user.AuthStateGeneration,
-		OTPConfigGeneration:           user.OTPConfigGeneration,
+		Level2Generation:              user.Level2Generation,
 		RememberedBrowserManagementID: sql.NullString{String: mgmtID, Valid: mgmtID != ""},
 		UserID:                        user.ID,
 	}
@@ -301,14 +300,14 @@ func TestRememberBrowser_HTTPSCodeIssuanceRedemptionAndRefresh(t *testing.T) {
 				// 4. Step up the user session to genuine pwd+otp (level2_mandatory) AND forget the
 				//    remembered-browser entry completely.
 				otpTime := now.Add(-30 * time.Second)
-				otpGen := user.OTPConfigGeneration
+				otpGen := user.Level2Generation
 				stepped, err := usersession.NewManager(database).BindUserSession(ctx, sess.SessionIdentifier, client.ID,
 					usersession.Authentication{
-						UserID:      user.ID,
-						AuthMethods: "pwd otp",
-						ACRLevel:    record.ACRLevel2Mandatory,
-						AuthTime:    &otpTime,
-						OTPClaim:    otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+						UserID:         user.ID,
+						AuthMethods:    "pwd otp",
+						ACRLevel:       record.ACRLevel2Mandatory,
+						AuthTime:       &otpTime,
+						Level2Evidence: signinmethods.Level2Evidence{Claimed: true, Generation: &otpGen},
 					}, false, &otpGen, "127.0.0.1")
 				require.NoError(t, err)
 				assert.Equal(t, record.ACRLevel2Mandatory, stepped.ACRLevel)

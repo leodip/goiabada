@@ -165,7 +165,7 @@ func TestHandleAuthLevel2Get_AStepResumingAfterANewerAuthorize(t *testing.T) {
 			databaseA.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Run(func(mock.Arguments) {
 				close(reached)
 				<-release
-			}).Return(&record.User{ID: 1, Enabled: true, OTPEnabled: true, OTPConfigGeneration: 4}, nil)
+			}).Return(&record.User{ID: 1, Enabled: true, OTPEnabled: true, Level2Generation: 4}, nil)
 
 			reqA := withCookies(withSessionSettings(httptest.NewRequest(http.MethodGet,
 				"/auth/level2?ceremony="+testCeremonyID, nil)), cookies)

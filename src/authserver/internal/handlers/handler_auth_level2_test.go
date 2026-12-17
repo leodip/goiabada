@@ -161,16 +161,16 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
 
 		user := &record.User{
-			ID:                  1,
-			Enabled:             true,
-			OTPEnabled:          true,
-			OTPConfigGeneration: 4,
+			ID:               1,
+			Enabled:          true,
+			OTPEnabled:       true,
+			Level2Generation: 4,
 		}
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
 
 		ceremonyStore.On("SaveAuthContext", rr, req, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
 			return ac.AuthState == ceremony.AuthStateLevel2OTP &&
-				ac.OTPConfigGeneration != nil && *ac.OTPConfigGeneration == 4
+				ac.Level2Generation != nil && *ac.Level2Generation == 4
 		})).Return(nil)
 
 		handler.ServeHTTP(rr, req)
@@ -219,11 +219,11 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 			Enabled:                true,
 			OTPEnabled:             true,
 			OTPConsecutiveFailures: record.OTPConsecutiveFailureLimit,
-			OTPConfigGeneration:    4,
+			Level2Generation:       4,
 		}, nil)
 		ceremonyStore.On("SaveAuthContext", rr, req, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
 			return ac.AuthState == ceremony.AuthStateLevel2OTP &&
-				ac.OTPConfigGeneration != nil && *ac.OTPConfigGeneration == 4
+				ac.Level2Generation != nil && *ac.Level2Generation == 4
 		})).Return(nil)
 
 		handler.ServeHTTP(rr, req)
@@ -294,14 +294,14 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 					DefaultACRLevel:  tc.target,
 				}, nil)
 				database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{
-					ID:                  1,
-					Enabled:             true,
-					Username:            tc.username,
-					OTPConfigGeneration: 2,
+					ID:               1,
+					Enabled:          true,
+					Username:         tc.username,
+					Level2Generation: 2,
 				}, nil)
 				ceremonyStore.On("SaveAuthContext", rr, req, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
 					return ac.AuthState == tc.wantState &&
-						ac.OTPConfigGeneration != nil && *ac.OTPConfigGeneration == 2
+						ac.Level2Generation != nil && *ac.Level2Generation == 2
 				})).Return(nil)
 
 				handler.ServeHTTP(rr, req)
@@ -350,10 +350,10 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
 
 		user := &record.User{
-			ID:                  1,
-			Enabled:             true,
-			OTPEnabled:          false,
-			OTPConfigGeneration: 4,
+			ID:               1,
+			Enabled:          true,
+			OTPEnabled:       false,
+			Level2Generation: 4,
 		}
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
 
@@ -364,7 +364,7 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 		// answers interaction_required for the rest of each session's life (#242 decision 3).
 		ceremonyStore.On("SaveAuthContext", rr, req, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
 			return ac.AuthState == ceremony.AuthStateAuthenticationCompleted &&
-				ac.OTPConfigGeneration != nil && *ac.OTPConfigGeneration == 4
+				ac.Level2Generation != nil && *ac.Level2Generation == 4
 		})).Return(nil)
 
 		handler.ServeHTTP(rr, req)
@@ -412,15 +412,15 @@ func TestHandleAuthLevel2Get(t *testing.T) {
 		database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").Return(client, nil)
 
 		user := &record.User{
-			ID:                  1,
-			Enabled:             true,
-			OTPConfigGeneration: 4,
+			ID:               1,
+			Enabled:          true,
+			Level2Generation: 4,
 		}
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
 
 		ceremonyStore.On("SaveAuthContext", rr, req, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
 			return ac.AuthState == ceremony.AuthStateLevel2OTP &&
-				ac.OTPConfigGeneration != nil && *ac.OTPConfigGeneration == 4
+				ac.Level2Generation != nil && *ac.Level2Generation == 4
 		})).Return(nil)
 
 		handler.ServeHTTP(rr, req)
@@ -585,7 +585,7 @@ func TestHandleAuthLevel2Get_AFailedReadAnswers500AndSavesNothing(t *testing.T) 
 			pageRenderer.AssertExpectations(t)
 			database.AssertExpectations(t)
 			ceremonyStore.AssertNotCalled(t, "SaveAuthContext", mock.Anything, mock.Anything, mock.Anything)
-			assert.Nil(t, authContext.OTPConfigGeneration, "no generation is captured from a user never read")
+			assert.Nil(t, authContext.Level2Generation, "no generation is captured from a user never read")
 			assert.Empty(t, rr.Header().Get("Location"))
 		})
 	}
@@ -614,7 +614,7 @@ func TestHandleAuthLevel2Get_UnenrolledOptionalSkipStripsRememberedBrowserMarker
 		ACRLevel:            record.ACRLevel2Optional,
 		AuthMethods:         "pwd",
 		AuthStateGeneration: 3,
-		OTPConfigGeneration: 1,
+		Level2Generation:    1,
 	}
 	authContext := ceremony.NewAuthContext(ceremony.Request{
 		CeremonyID:     testCeremonyID,
@@ -638,7 +638,7 @@ func TestHandleAuthLevel2Get_UnenrolledOptionalSkipStripsRememberedBrowserMarker
 		Enabled:             true,
 		OTPEnabled:          false,
 		AuthStateGeneration: 3,
-		OTPConfigGeneration: 2,
+		Level2Generation:    2,
 	}, nil).Once()
 	database.On("GetClientByClientIdentifier", mock.Anything, (*sql.Tx)(nil), "test-client").Return(&record.Client{
 		ClientIdentifier: "test-client",
@@ -647,7 +647,7 @@ func TestHandleAuthLevel2Get_UnenrolledOptionalSkipStripsRememberedBrowserMarker
 	ceremonyStore.On("SaveAuthContext", rr, req, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
 		return ac.AuthState == ceremony.AuthStateAuthenticationCompleted &&
 			ac.AuthMethods == "pwd" &&
-			ac.OTPConfigGeneration != nil && *ac.OTPConfigGeneration == 2
+			ac.Level2Generation != nil && *ac.Level2Generation == 2
 	})).Return(nil).Once()
 
 	handler.ServeHTTP(rr, req)

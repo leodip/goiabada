@@ -333,15 +333,15 @@ func TestAPIUserExport_HoldsNoSecret(t *testing.T) {
 		LastUsedAt:          sql.NullTime{Time: now.Add(-time.Hour), Valid: true},
 		ExpiresAt:           now.Add(15 * 24 * time.Hour),
 		AuthStateGeneration: user.AuthStateGeneration,
-		OTPConfigGeneration: user.OTPConfigGeneration,
+		Level2Generation:    user.Level2Generation,
 	}
 	require.NoError(t, database.CreateRememberedBrowser(ctx, nil, activeEntry, activeDigest))
 
-	expiredEntry := seedRememberedBrowserEntry(t, user, "SecretCheckExpired", "Windows", now.Add(-5*time.Hour), now.Add(-time.Minute), sql.NullTime{}, user.AuthStateGeneration, user.OTPConfigGeneration)
-	staleAuthEntry := seedRememberedBrowserEntry(t, user, "SecretCheckStaleAuth", "macOS", now.Add(-3*time.Hour), now.Add(10*24*time.Hour), sql.NullTime{}, user.AuthStateGeneration+1, user.OTPConfigGeneration)
-	staleOTPEntry := seedRememberedBrowserEntry(t, user, "SecretCheckStaleOTP", "iOS", now.Add(-3*time.Hour), now.Add(10*24*time.Hour), sql.NullTime{}, user.AuthStateGeneration, user.OTPConfigGeneration+1)
-	foreignEntry := seedRememberedBrowserEntry(t, otherUser, "SecretCheckForeign", "Android", now.Add(-2*time.Hour), now.Add(10*24*time.Hour), sql.NullTime{}, otherUser.AuthStateGeneration, otherUser.OTPConfigGeneration)
-	deletedEntry := seedRememberedBrowserEntry(t, user, "SecretCheckDeleted", "FreeBSD", now.Add(-2*time.Hour), now.Add(10*24*time.Hour), sql.NullTime{}, user.AuthStateGeneration, user.OTPConfigGeneration)
+	expiredEntry := seedRememberedBrowserEntry(t, user, "SecretCheckExpired", "Windows", now.Add(-5*time.Hour), now.Add(-time.Minute), sql.NullTime{}, user.AuthStateGeneration, user.Level2Generation)
+	staleAuthEntry := seedRememberedBrowserEntry(t, user, "SecretCheckStaleAuth", "macOS", now.Add(-3*time.Hour), now.Add(10*24*time.Hour), sql.NullTime{}, user.AuthStateGeneration+1, user.Level2Generation)
+	staleOTPEntry := seedRememberedBrowserEntry(t, user, "SecretCheckStaleOTP", "iOS", now.Add(-3*time.Hour), now.Add(10*24*time.Hour), sql.NullTime{}, user.AuthStateGeneration, user.Level2Generation+1)
+	foreignEntry := seedRememberedBrowserEntry(t, otherUser, "SecretCheckForeign", "Android", now.Add(-2*time.Hour), now.Add(10*24*time.Hour), sql.NullTime{}, otherUser.AuthStateGeneration, otherUser.Level2Generation)
+	deletedEntry := seedRememberedBrowserEntry(t, user, "SecretCheckDeleted", "FreeBSD", now.Add(-2*time.Hour), now.Add(10*24*time.Hour), sql.NullTime{}, user.AuthStateGeneration, user.Level2Generation)
 	deletedOK, err := database.DeleteRememberedBrowserByUserIDAndManagementID(ctx, nil, user.ID, deletedEntry.ManagementID)
 	require.NoError(t, err)
 	require.True(t, deletedOK)
@@ -850,19 +850,19 @@ func TestAPIUserExport_HoldsWhatTheAdminAPIReadsAboutTheUser(t *testing.T) {
 	row1 := seedRememberedBrowserEntry(t, user, "ExportRowOne", "Linux",
 		baseTime.Add(3*time.Hour), baseTime.Add(3*time.Hour).Add(20*24*time.Hour),
 		sql.NullTime{Time: baseTime.Add(4 * time.Hour), Valid: true},
-		user.AuthStateGeneration, user.OTPConfigGeneration)
+		user.AuthStateGeneration, user.Level2Generation)
 	row2 := seedRememberedBrowserEntry(t, user, "ExportRowTwoTieLow", "macOS",
 		baseTime.Add(2*time.Hour), baseTime.Add(2*time.Hour).Add(10*24*time.Hour),
 		sql.NullTime{},
-		user.AuthStateGeneration, user.OTPConfigGeneration)
+		user.AuthStateGeneration, user.Level2Generation)
 	row3 := seedRememberedBrowserEntry(t, user, "ExportRowThreeOldest", "Windows",
 		baseTime.Add(1*time.Hour), baseTime.Add(1*time.Hour).Add(12*24*time.Hour),
 		sql.NullTime{Time: baseTime.Add(90 * time.Minute), Valid: true},
-		user.AuthStateGeneration, user.OTPConfigGeneration)
+		user.AuthStateGeneration, user.Level2Generation)
 	row4 := seedRememberedBrowserEntry(t, user, "ExportRowFourTieHigh", "iOS",
 		baseTime.Add(2*time.Hour), baseTime.Add(2*time.Hour).Add(11*24*time.Hour),
 		sql.NullTime{},
-		user.AuthStateGeneration, user.OTPConfigGeneration)
+		user.AuthStateGeneration, user.Level2Generation)
 	require.Less(t, row1.ID, row2.ID)
 	require.Less(t, row2.ID, row3.ID)
 	require.Less(t, row3.ID, row4.ID)
@@ -870,19 +870,19 @@ func TestAPIUserExport_HoldsWhatTheAdminAPIReadsAboutTheUser(t *testing.T) {
 	// Non-active and foreign rows that must be excluded from both export and management list.
 	seedRememberedBrowserEntry(t, user, "ExportExpired", "Linux",
 		baseTime, time.Now().UTC().Add(-time.Minute), sql.NullTime{},
-		user.AuthStateGeneration, user.OTPConfigGeneration)
+		user.AuthStateGeneration, user.Level2Generation)
 	seedRememberedBrowserEntry(t, user, "ExportStaleAuth", "Linux",
 		baseTime.Add(time.Hour), baseTime.Add(10*24*time.Hour), sql.NullTime{},
-		user.AuthStateGeneration+1, user.OTPConfigGeneration)
+		user.AuthStateGeneration+1, user.Level2Generation)
 	seedRememberedBrowserEntry(t, user, "ExportStaleOTP", "Linux",
 		baseTime.Add(time.Hour), baseTime.Add(10*24*time.Hour), sql.NullTime{},
-		user.AuthStateGeneration, user.OTPConfigGeneration+1)
+		user.AuthStateGeneration, user.Level2Generation+1)
 	seedRememberedBrowserEntry(t, foreignUser, "ExportForeign", "macOS",
 		baseTime.Add(time.Hour), baseTime.Add(10*24*time.Hour), sql.NullTime{},
-		foreignUser.AuthStateGeneration, foreignUser.OTPConfigGeneration)
+		foreignUser.AuthStateGeneration, foreignUser.Level2Generation)
 	deletedRow := seedRememberedBrowserEntry(t, user, "ExportDeleted", "Android",
 		baseTime.Add(time.Hour), baseTime.Add(10*24*time.Hour), sql.NullTime{},
-		user.AuthStateGeneration, user.OTPConfigGeneration)
+		user.AuthStateGeneration, user.Level2Generation)
 	deletedOK, err := database.DeleteRememberedBrowserByUserIDAndManagementID(ctx, nil, user.ID, deletedRow.ManagementID)
 	require.NoError(t, err)
 	require.True(t, deletedOK)

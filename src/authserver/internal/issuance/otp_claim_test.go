@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -21,7 +21,7 @@ func TestIssueAuthCodeTx_ChecksTheOTPClaimUnderTheUserRowFirst(t *testing.T) {
 	generation := int64(4)
 	input := issueCodeInput()
 	input.AuthMethods = "pwd otp"
-	input.OTPClaim = otpcredential.OTPClaim{Claimed: true, Generation: &generation}
+	input.Level2Evidence = signinmethods.Level2Evidence{Claimed: true, Generation: &generation}
 
 	var order []string
 	note := func(what string) func(mock.Arguments) {
@@ -30,7 +30,7 @@ func TestIssueAuthCodeTx_ChecksTheOTPClaimUnderTheUserRowFirst(t *testing.T) {
 	datamocks.ExpectRunInTransaction(mockDB, issueTx, func(edge string) { order = append(order, edge) })
 	mockDB.On("AcquireUserRow", mock.Anything, issueTx, int64(123)).Run(note("user row")).Return(nil).Once()
 	mockDB.On("GetUserByID", mock.Anything, issueTx, int64(123)).Run(note("user")).
-		Return(&record.User{ID: 123, OTPEnabled: true, OTPConfigGeneration: 4}, nil).Once()
+		Return(&record.User{ID: 123, OTPEnabled: true, Level2Generation: 4}, nil).Once()
 	mockDB.On("AcquireUserSessionRow", mock.Anything, issueTx, issueSid).Run(note("session row")).Return(true, nil).Once()
 	mockDB.On("GetClientByClientIdentifier", mock.Anything, issueTx, "test-client").Run(note("client")).
 		Return(&record.Client{ID: 1, ClientIdentifier: "test-client"}, nil).Once()
@@ -49,19 +49,38 @@ func TestIssueAuthCodeTx_ChecksTheOTPClaimUnderTheUserRowFirst(t *testing.T) {
 // A code from an authenticator removed, or removed and replaced, since /auth/issue checked it writes
 // no code, and the refusal reaches the caller after the rollback, as the gone session's does (#542).
 func TestIssueAuthCodeTx_AClaimThatNoLongerStandsWritesNoCode(t *testing.T) {
+	gen := func(v int64) *int64 { return &v }
 	for _, tc := range []struct {
-		name string
-		user *record.User
+		name     string
+		evidence signinmethods.Level2Evidence
+		user     *record.User
 	}{
-		{"the authenticator removed", &record.User{ID: 123, OTPConfigGeneration: 5}},
-		{"the authenticator removed and another set up", &record.User{ID: 123, OTPEnabled: true, OTPConfigGeneration: 6}},
+		{
+			name:     "the authenticator removed",
+			evidence: signinmethods.Level2Evidence{Claimed: true, Generation: gen(4)},
+			user:     &record.User{ID: 123, Level2Generation: 5},
+		},
+		{
+			name:     "the authenticator removed and another set up",
+			evidence: signinmethods.Level2Evidence{Claimed: true, Generation: gen(4)},
+			user:     &record.User{ID: 123, OTPEnabled: true, Level2Generation: 6},
+		},
+		{
+			name:     "missing level-2 evidence generation",
+			evidence: signinmethods.Level2Evidence{Claimed: true, Generation: nil},
+			user:     &record.User{ID: 123, OTPEnabled: true, Level2Generation: 4},
+		},
+		{
+			name:     "ahead level-2 evidence generation",
+			evidence: signinmethods.Level2Evidence{Claimed: true, Generation: gen(9)},
+			user:     &record.User{ID: 123, OTPEnabled: true, Level2Generation: 4},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			mockDB := datamocks.NewDatabase(t)
-			generation := int64(4)
 			input := issueCodeInput()
 			input.AuthMethods = "pwd otp"
-			input.OTPClaim = otpcredential.OTPClaim{Claimed: true, Generation: &generation}
+			input.Level2Evidence = tc.evidence
 
 			var order []string
 			stub := datamocks.ExpectRunInTransaction(mockDB, issueTx, func(edge string) { order = append(order, edge) })
@@ -71,8 +90,8 @@ func TestIssueAuthCodeTx_AClaimThatNoLongerStandsWritesNoCode(t *testing.T) {
 			code, err := NewCodeIssuer(mockDB).IssueAuthCodeTx(context.Background(), input)
 			order = append(order, "returned")
 
-			require.ErrorIs(t, err, otpcredential.ErrAuthenticatorRemoved)
-			require.ErrorIs(t, stub.BodyErr, otpcredential.ErrAuthenticatorRemoved)
+			require.ErrorIs(t, err, signinmethods.ErrLevel2EvidenceStale)
+			require.ErrorIs(t, stub.BodyErr, signinmethods.ErrLevel2EvidenceStale)
 			assert.Nil(t, code)
 			assert.Equal(t, []string{"begin", "rollback", "returned"}, order)
 			mockDB.AssertNotCalled(t, "AcquireUserSessionRow", mock.Anything, mock.Anything, mock.Anything)
@@ -84,23 +103,49 @@ func TestIssueAuthCodeTx_AClaimThatNoLongerStandsWritesNoCode(t *testing.T) {
 // The implicit grant's tokens are checked the same way, before the session's row and before
 // anything is signed (#542).
 func TestIssueImplicitTx_AClaimThatNoLongerStandsSignsNothing(t *testing.T) {
-	f := newImplicitFixture(t)
-	generation := int64(4)
-	f.input.AuthMethods = "pwd otp"
-	f.input.OTPClaim = otpcredential.OTPClaim{Claimed: true, Generation: &generation}
+	gen := func(v int64) *int64 { return &v }
+	for _, tc := range []struct {
+		name     string
+		evidence signinmethods.Level2Evidence
+		user     *record.User
+	}{
+		{
+			name:     "the authenticator removed",
+			evidence: signinmethods.Level2Evidence{Claimed: true, Generation: gen(4)},
+			user:     &record.User{Level2Generation: 5},
+		},
+		{
+			name:     "missing level-2 evidence generation",
+			evidence: signinmethods.Level2Evidence{Claimed: true, Generation: nil},
+			user:     &record.User{OTPEnabled: true, Level2Generation: 4},
+		},
+		{
+			name:     "ahead level-2 evidence generation",
+			evidence: signinmethods.Level2Evidence{Claimed: true, Generation: gen(9)},
+			user:     &record.User{OTPEnabled: true, Level2Generation: 4},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newImplicitFixture(t)
+			user := *tc.user
+			user.ID = f.input.User.ID
+			f.input.AuthMethods = "pwd otp"
+			f.input.Level2Evidence = tc.evidence
 
-	stub := datamocks.ExpectRunInTransaction(f.mockDB, issueTx)
-	f.mockDB.On("AcquireUserRow", mock.Anything, issueTx, f.input.User.ID).Return(nil).Once()
-	f.mockDB.On("GetUserByID", mock.Anything, issueTx, f.input.User.ID).
-		Return(&record.User{ID: f.input.User.ID, OTPConfigGeneration: 5}, nil).Once()
+			stub := datamocks.ExpectRunInTransaction(f.mockDB, issueTx)
+			f.mockDB.On("AcquireUserRow", mock.Anything, issueTx, f.input.User.ID).Return(nil).Once()
+			f.mockDB.On("GetUserByID", mock.Anything, issueTx, f.input.User.ID).
+				Return(&user, nil).Once()
 
-	response, err := f.issuer.IssueImplicitTx(context.Background(), f.settings, f.input, true, true)
+			response, err := f.issuer.IssueImplicitTx(context.Background(), f.settings, f.input, true, true)
 
-	require.ErrorIs(t, err, otpcredential.ErrAuthenticatorRemoved)
-	require.ErrorIs(t, stub.BodyErr, otpcredential.ErrAuthenticatorRemoved)
-	assert.Nil(t, response)
-	f.mockDB.AssertNotCalled(t, "AcquireUserSessionRow", mock.Anything, mock.Anything, mock.Anything)
-	f.mockDB.AssertNotCalled(t, "GetCurrentSigningKey", mock.Anything, mock.Anything)
+			require.ErrorIs(t, err, signinmethods.ErrLevel2EvidenceStale)
+			require.ErrorIs(t, stub.BodyErr, signinmethods.ErrLevel2EvidenceStale)
+			assert.Nil(t, response)
+			f.mockDB.AssertNotCalled(t, "AcquireUserSessionRow", mock.Anything, mock.Anything, mock.Anything)
+			f.mockDB.AssertNotCalled(t, "GetCurrentSigningKey", mock.Anything, mock.Anything)
+		})
+	}
 }
 
 // And with the authenticator the code came from, the user's row comes first and the tokens are
@@ -109,7 +154,7 @@ func TestIssueImplicitTx_ChecksTheOTPClaimUnderTheUserRowFirst(t *testing.T) {
 	f := newImplicitFixture(t)
 	generation := int64(4)
 	f.input.AuthMethods = "pwd otp"
-	f.input.OTPClaim = otpcredential.OTPClaim{Claimed: true, Generation: &generation}
+	f.input.Level2Evidence = signinmethods.Level2Evidence{Claimed: true, Generation: &generation}
 
 	var order []string
 	datamocks.ExpectRunInTransaction(f.mockDB, issueTx, func(edge string) { order = append(order, edge) })
@@ -117,7 +162,7 @@ func TestIssueImplicitTx_ChecksTheOTPClaimUnderTheUserRowFirst(t *testing.T) {
 		Run(func(mock.Arguments) { order = append(order, "user row") }).Return(nil).Once()
 	f.mockDB.On("GetUserByID", mock.Anything, issueTx, f.input.User.ID).
 		Run(func(mock.Arguments) { order = append(order, "user") }).
-		Return(&record.User{ID: f.input.User.ID, OTPEnabled: true, OTPConfigGeneration: 4}, nil).Once()
+		Return(&record.User{ID: f.input.User.ID, OTPEnabled: true, Level2Generation: 4}, nil).Once()
 	f.mockDB.On("AcquireUserSessionRow", mock.Anything, issueTx, "sid-implicit").
 		Run(func(mock.Arguments) { order = append(order, "session row") }).Return(true, nil).Once()
 	f.expectProfileReads(&order, true)

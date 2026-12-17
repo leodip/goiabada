@@ -160,7 +160,7 @@ func (t *TokenIssuer) IssuePasswordGrant(ctx context.Context, settings *record.S
 		if currentUser == nil || !currentUser.Enabled || currentUser.AuthStateGeneration != input.User.AuthStateGeneration {
 			return errs.WithStack(ErrPasswordGrantStale)
 		}
-		if currentUser.OTPEnabled || currentUser.OTPConfigGeneration != input.User.OTPConfigGeneration {
+		if currentUser.OTPEnabled || currentUser.Level2Generation != input.User.Level2Generation {
 			return errs.WithStack(ErrPasswordGrantTwoFactorEnabled)
 		}
 		current, readErr := t.database.GetClientByIDForUpdate(ctx, tx, input.Client.ID)

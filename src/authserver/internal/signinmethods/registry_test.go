@@ -582,3 +582,106 @@ func TestNewRegistry_ValidationErrors(t *testing.T) {
 		})
 	}
 }
+
+// Atomic one-statement session lowering assumes every session starts with the single registered
+// independent level-1 method (#1109 decision 6). This test flags any second independent level-1
+// registration in Default() until per-session filtering exists.
+func TestDefaultRegistry_SingleFirstMethodForLowering(t *testing.T) {
+	reg := Default()
+	var independentLevel1 []string
+	for _, m := range reg.Methods() {
+		if m.IsSelectable() && m.AllowsLevel(Level1) {
+			independentLevel1 = append(independentLevel1, m.ID())
+		}
+	}
+	require.Equal(t, []string{IDPassword}, independentLevel1,
+		"atomic one-statement session lowering assumes exactly one independent level-1 method")
+
+	target, err := reg.Level2RemovalLoweringTarget()
+	require.NoError(t, err)
+	assert.Equal(t, Level2RemovalLoweringTarget{
+		RemainingAuthMethods: "pwd",
+		ReachableACRLevel:    record.ACRLevel2Optional,
+	}, target)
+}
+
+func TestLevel2RemovalLoweringTarget(t *testing.T) {
+	t.Run("nil registry fails", func(t *testing.T) {
+		var nilReg *Registry
+		_, err := nilReg.Level2RemovalLoweringTarget()
+		require.Error(t, err)
+	})
+
+	t.Run("single custom independent level-1 method with level-2 primary and fallback", func(t *testing.T) {
+		reg, err := NewRegistry(
+			Method{
+				Protocol: Protocol{ID: "pin", FactorKinds: FactorKnowledge, AMRValues: []string{"pin"}},
+				Flow:     Flow{AllowedLevels: Level1, Step: Step{State: "s1", Path: "/p1"}},
+			},
+			Method{
+				Protocol: Protocol{ID: "totp", FactorKinds: FactorPossession, AMRValues: []string{"otp"}},
+				Flow:     Flow{AllowedLevels: Level2, Step: Step{State: "s2", Path: "/p2"}},
+			},
+			Method{
+				Protocol: Protocol{ID: "backup", FactorKinds: FactorPossession, AMRValues: []string{"backup"}},
+				Flow:     Flow{FallbackOf: "totp"},
+			},
+		)
+		require.NoError(t, err)
+
+		target, err := reg.Level2RemovalLoweringTarget()
+		require.NoError(t, err)
+		assert.Equal(t, Level2RemovalLoweringTarget{
+			RemainingAuthMethods: "pin",
+			ReachableACRLevel:    record.ACRLevel2Optional,
+		}, target)
+	})
+
+	t.Run("two independent level-1 methods fail until per-session filtering exists", func(t *testing.T) {
+		reg, err := NewRegistry(
+			Method{
+				Protocol: Protocol{ID: IDPassword, FactorKinds: FactorKnowledge, AMRValues: []string{"pwd"}},
+				Flow:     Flow{AllowedLevels: Level1, Step: Step{State: "s1", Path: "/p1"}},
+			},
+			Method{
+				Protocol: Protocol{ID: "magic_link", FactorKinds: FactorPossession, AMRValues: []string{"otp"}},
+				Flow:     Flow{AllowedLevels: Level1, Step: Step{State: "s2", Path: "/p2"}},
+			},
+		)
+		require.NoError(t, err)
+
+		_, err = reg.Level2RemovalLoweringTarget()
+		require.Error(t, err)
+	})
+
+	t.Run("zero independent level-1 methods fail", func(t *testing.T) {
+		reg, err := NewRegistry(
+			Method{
+				Protocol: Protocol{ID: IDOTP, FactorKinds: FactorPossession, AMRValues: []string{"otp"}},
+				Flow:     Flow{AllowedLevels: Level2, Step: Step{State: "s2", Path: "/p2"}},
+			},
+		)
+		require.NoError(t, err)
+
+		_, err = reg.Level2RemovalLoweringTarget()
+		require.Error(t, err)
+	})
+
+	t.Run("standalone multi-factor first method fails lowering target", func(t *testing.T) {
+		reg, err := NewRegistry(
+			Method{
+				Protocol: Protocol{
+					ID:                    "passkey",
+					FactorKinds:           FactorPossession | FactorInherence,
+					StandaloneMultiFactor: true,
+					AMRValues:             []string{"hwk"},
+				},
+				Flow: Flow{AllowedLevels: Level1, Step: Step{State: "s1", Path: "/p1"}},
+			},
+		)
+		require.NoError(t, err)
+
+		_, err = reg.Level2RemovalLoweringTarget()
+		require.Error(t, err)
+	})
+}

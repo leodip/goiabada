@@ -142,10 +142,10 @@ func TestIssuePasswordGrant_TwoFactorEnabledMeanwhileIsRefused(t *testing.T) {
 func TestIssuePasswordGrant_InterveningEnrolmentAndRemovalIsRefusedAndFreshRequestSucceeds(t *testing.T) {
 	t.Run("stale request validated before enrolment and removal is refused", func(t *testing.T) {
 		issuer, db, input, settings := passwordGrantIssuer(t)
-		input.User.OTPConfigGeneration = 4
+		input.User.Level2Generation = 4
 		stub := datamocks.ExpectRunInTransaction(db, passwordGrantTx)
 		db.On("GetUserByIDForUpdate", mock.Anything, passwordGrantTx, int64(1)).
-			Return(&record.User{ID: 1, Enabled: true, OTPEnabled: false, OTPConfigGeneration: 6}, nil).Once()
+			Return(&record.User{ID: 1, Enabled: true, OTPEnabled: false, Level2Generation: 6}, nil).Once()
 
 		response, err := issuer.IssuePasswordGrant(context.Background(), settings, input)
 
@@ -158,10 +158,10 @@ func TestIssuePasswordGrant_InterveningEnrolmentAndRemovalIsRefusedAndFreshReque
 
 	t.Run("fresh request validated after removal succeeds", func(t *testing.T) {
 		issuer, db, input, settings := passwordGrantIssuer(t)
-		input.User.OTPConfigGeneration = 6
+		input.User.Level2Generation = 6
 		stub := datamocks.ExpectRunInTransaction(db, passwordGrantTx)
 		db.On("GetUserByIDForUpdate", mock.Anything, passwordGrantTx, int64(1)).
-			Return(&record.User{ID: 1, Enabled: true, OTPEnabled: false, OTPConfigGeneration: 6}, nil).Once()
+			Return(&record.User{ID: 1, Enabled: true, OTPEnabled: false, Level2Generation: 6}, nil).Once()
 		db.On("GetClientByIDForUpdate", mock.Anything, passwordGrantTx, int64(5)).
 			Return(&record.Client{ID: 5, ClientIdentifier: "ropc-client"}, nil).Once()
 		db.On("CreateRefreshToken", mock.Anything, passwordGrantTx, mock.AnythingOfType("*record.RefreshToken")).

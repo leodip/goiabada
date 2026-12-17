@@ -77,7 +77,7 @@ func TestHandleAuthOTPPost_TheRefusalThatDisablesTheAuthenticatorIsAudited(t *te
 				Enabled:                true,
 				OTPEnabled:             true,
 				OTPSecretEncrypted:     encryptOTPForTest(t, otpSecret),
-				OTPConfigGeneration:    3,
+				Level2Generation:       3,
 				OTPConsecutiveFailures: record.OTPConsecutiveFailureLimit - 1,
 			}, nil)
 			database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").

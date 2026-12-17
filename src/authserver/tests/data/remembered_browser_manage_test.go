@@ -36,10 +36,10 @@ func createEligibleOTPUserOn(t *testing.T, db data.Database) *record.User {
 	tx, err := db.BeginTransaction(ctx)
 	require.NoError(t, err)
 	defer func() { _ = db.RollbackTransaction(ctx, tx) }()
-	established, err := db.TryEstablishUserOTP(ctx, tx, user.ID, user.OTPConfigGeneration, []byte("encrypted-otp-secret"))
+	established, err := db.TryEstablishUserOTP(ctx, tx, user.ID, user.Level2Generation, []byte("encrypted-otp-secret"))
 	require.NoError(t, err)
 	require.True(t, established)
-	_, err = db.IncrementUserOTPConfigGeneration(ctx, tx, user.ID)
+	_, err = db.IncrementUserLevel2Generation(ctx, tx, user.ID)
 	require.NoError(t, err)
 	require.NoError(t, db.CommitTransaction(ctx, tx))
 
@@ -62,7 +62,7 @@ func seedRememberedBrowserOn(t *testing.T, db data.Database, user *record.User, 
 		LastUsedAt:          lastUsedAt,
 		ExpiresAt:           expiresAt,
 		AuthStateGeneration: user.AuthStateGeneration,
-		OTPConfigGeneration: user.OTPConfigGeneration,
+		Level2Generation:    user.Level2Generation,
 	}
 	require.NoError(t, db.CreateRememberedBrowser(context.Background(), nil, entry, secret.Digest()))
 	return entry, secret
@@ -102,13 +102,13 @@ func TestRememberedBrowser_ListActiveEntries_OrderingMetadataAndFiltering(t *tes
 	// Stale generation rows (wrong auth_state_generation and wrong otp_config_generation).
 	staleAuth, _ := newTestRememberedBrowser(owner.ID, now.Add(-5*time.Minute))
 	staleAuth.AuthStateGeneration = owner.AuthStateGeneration - 1
-	staleAuth.OTPConfigGeneration = owner.OTPConfigGeneration
+	staleAuth.Level2Generation = owner.Level2Generation
 	staleAuth.ExpiresAt = now.Add(10 * 24 * time.Hour)
 	require.NoError(t, database.CreateRememberedBrowser(ctx, nil, staleAuth, rememberedbrowser.MintSecret().Digest()))
 
 	staleOTP, _ := newTestRememberedBrowser(owner.ID, now.Add(-4*time.Minute))
 	staleOTP.AuthStateGeneration = owner.AuthStateGeneration
-	staleOTP.OTPConfigGeneration = owner.OTPConfigGeneration - 1
+	staleOTP.Level2Generation = owner.Level2Generation - 1
 	staleOTP.ExpiresAt = now.Add(10 * 24 * time.Hour)
 	require.NoError(t, database.CreateRememberedBrowser(ctx, nil, staleOTP, rememberedbrowser.MintSecret().Digest()))
 
@@ -233,13 +233,13 @@ func TestRememberedBrowser_ListActiveEntries_GenerationAndAccountInvalidation(t 
 		assert.Equal(t, fresh.ManagementID, listed[0].ManagementID)
 	})
 
-	t.Run("IncrementUserOTPConfigGeneration invalidates prior entries", func(t *testing.T) {
+	t.Run("IncrementUserLevel2Generation invalidates prior entries", func(t *testing.T) {
 		user := createEligibleOTPUserOn(t, database)
 		_, _ = seedRememberedBrowserOn(t, database, user, now.Add(-time.Hour), now.Add(10*24*time.Hour),
 			sql.NullTime{}, "Firefox", "macOS")
 
 		tx := beginTx(t)
-		_, err := database.IncrementUserOTPConfigGeneration(ctx, tx, user.ID)
+		_, err := database.IncrementUserLevel2Generation(ctx, tx, user.ID)
 		require.NoError(t, err)
 		require.NoError(t, database.CommitTransaction(ctx, tx))
 
@@ -305,7 +305,7 @@ func TestRememberedBrowser_ListActiveEntries_GenerationAndAccountInvalidation(t 
 
 		// Reach lockout through the real counter writer.
 		for i := range record.OTPConsecutiveFailureLimit {
-			disabled, err := database.IncrementUserOTPConsecutiveFailures(ctx, nil, user.ID, user.OTPConfigGeneration)
+			disabled, err := database.IncrementUserOTPConsecutiveFailures(ctx, nil, user.ID, user.Level2Generation)
 			require.NoError(t, err)
 			if i == record.OTPConsecutiveFailureLimit-1 {
 				require.True(t, disabled, "final failure must disable authenticator")
@@ -599,7 +599,7 @@ func TestRevokeUserAuthStateTx_PurgesRememberedBrowsersAtomicallyWithGenerationA
 		_, _ = seedRememberedBrowserOn(t, database, owner, now.Add(-48*time.Hour), now.Add(-time.Hour), sql.NullTime{}, "Firefox", "macOS")
 		staleEntry, _ := newTestRememberedBrowser(owner.ID, now.Add(-2*time.Hour))
 		staleEntry.AuthStateGeneration = owner.AuthStateGeneration - 1
-		staleEntry.OTPConfigGeneration = owner.OTPConfigGeneration
+		staleEntry.Level2Generation = owner.Level2Generation
 		staleEntry.ExpiresAt = now.Add(24 * time.Hour)
 		require.NoError(t, database.CreateRememberedBrowser(ctx, nil, staleEntry, rememberedbrowser.MintSecret().Digest()))
 
@@ -676,7 +676,7 @@ func TestOTPCredentialRemove_PurgesRememberedBrowsersAtomicallyWithGenerationAnd
 		_, _ = seedRememberedBrowserOn(t, database, owner, now.Add(-48*time.Hour), now.Add(-time.Hour), sql.NullTime{}, "Firefox", "macOS")
 		staleEntry, _ := newTestRememberedBrowser(owner.ID, now.Add(-2*time.Hour))
 		staleEntry.AuthStateGeneration = owner.AuthStateGeneration
-		staleEntry.OTPConfigGeneration = owner.OTPConfigGeneration - 1
+		staleEntry.Level2Generation = owner.Level2Generation - 1
 		staleEntry.ExpiresAt = now.Add(24 * time.Hour)
 		require.NoError(t, database.CreateRememberedBrowser(ctx, nil, staleEntry, rememberedbrowser.MintSecret().Digest()))
 		bystanderEntry, _ := seedRememberedBrowserOn(t, database, bystander, now.Add(-time.Hour), now.Add(24*time.Hour), sql.NullTime{}, "Safari", "macOS")
@@ -689,7 +689,7 @@ func TestOTPCredentialRemove_PurgesRememberedBrowsersAtomicallyWithGenerationAnd
 		reloaded, err := database.GetUserByID(ctx, nil, owner.ID)
 		require.NoError(t, err)
 		assert.False(t, reloaded.OTPEnabled)
-		assert.Equal(t, owner.OTPConfigGeneration+1, reloaded.OTPConfigGeneration)
+		assert.Equal(t, owner.Level2Generation+1, reloaded.Level2Generation)
 
 		ownerRows, err := database.GetRememberedBrowsersByUserID(ctx, nil, owner.ID)
 		require.NoError(t, err)
@@ -735,7 +735,7 @@ func TestOTPCredentialRemove_PurgesRememberedBrowsersAtomicallyWithGenerationAnd
 		reloaded, err := database.GetUserByID(ctx, nil, owner.ID)
 		require.NoError(t, err)
 		assert.True(t, reloaded.OTPEnabled, "otp_enabled must roll back")
-		assert.Equal(t, owner.OTPConfigGeneration, reloaded.OTPConfigGeneration, "otp_config_generation must roll back")
+		assert.Equal(t, owner.Level2Generation, reloaded.Level2Generation, "otp_config_generation must roll back")
 
 		remainingCodes, err := database.CountUnusedUserRecoveryCodes(ctx, nil, owner.ID)
 		require.NoError(t, err)
@@ -771,7 +771,7 @@ func TestOTPCredentialRemove_PurgesRememberedBrowsersAtomicallyWithGenerationAnd
 
 		// Advance to one failure short of lockout.
 		for range record.OTPConsecutiveFailureLimit - 1 {
-			disabled, incErr := database.IncrementUserOTPConsecutiveFailures(ctx, nil, owner.ID, owner.OTPConfigGeneration)
+			disabled, incErr := database.IncrementUserOTPConsecutiveFailures(ctx, nil, owner.ID, owner.Level2Generation)
 			require.NoError(t, incErr)
 			require.False(t, disabled)
 		}
@@ -804,7 +804,7 @@ func TestAccountDeletion_PreCascadeRememberedBrowserPurgeAndRollback(t *testing.
 		_, _ = seedRememberedBrowserOn(t, database, owner, now.Add(-48*time.Hour), now.Add(-time.Hour), sql.NullTime{}, "Firefox", "macOS")
 		staleEntry, _ := newTestRememberedBrowser(owner.ID, now.Add(-2*time.Hour))
 		staleEntry.AuthStateGeneration = owner.AuthStateGeneration - 1
-		staleEntry.OTPConfigGeneration = owner.OTPConfigGeneration
+		staleEntry.Level2Generation = owner.Level2Generation
 		staleEntry.ExpiresAt = now.Add(24 * time.Hour)
 		require.NoError(t, database.CreateRememberedBrowser(ctx, nil, staleEntry, rememberedbrowser.MintSecret().Digest()))
 		bystanderEntry, _ := seedRememberedBrowserOn(t, database, bystander, now.Add(-time.Hour), now.Add(24*time.Hour), sql.NullTime{}, "Safari", "macOS")

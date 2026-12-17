@@ -25,7 +25,7 @@ import (
 func testSkipUser(id, authGen, otpGen int64) *record.User {
 	u := testEligibleUser(id)
 	u.AuthStateGeneration = authGen
-	u.OTPConfigGeneration = otpGen
+	u.Level2Generation = otpGen
 	return u
 }
 
@@ -36,7 +36,7 @@ func testValidSkipProof(user *record.User, now time.Time) SkipProof {
 		PasswordVerifiedAt:  now.Add(-time.Minute),
 		OTPSetupRequired:    false,
 		AuthStateGeneration: testInt64Ptr(user.AuthStateGeneration),
-		OTPConfigGeneration: testInt64Ptr(user.OTPConfigGeneration),
+		Level2Generation:    testInt64Ptr(user.Level2Generation),
 	}
 }
 
@@ -69,7 +69,7 @@ func testLiveMarkedSession(user *record.User, mgmtID string, now time.Time) *rec
 		AuthTime:                      now.Add(-10 * time.Minute),
 		Level1AuthTime:                now.Add(-10 * time.Minute),
 		AuthStateGeneration:           user.AuthStateGeneration,
-		OTPConfigGeneration:           user.OTPConfigGeneration,
+		Level2Generation:              user.Level2Generation,
 		RememberedBrowserManagementID: sql.NullString{String: mgmtID, Valid: mgmtID != ""},
 	}
 }
@@ -83,7 +83,7 @@ func TestSkipReferenceAndLockedEntry_PrivacyAndSerialization(t *testing.T) {
 		userID:              42,
 		managementID:        mgmtID,
 		authStateGeneration: 3,
-		otpConfigGeneration: 2,
+		level2Generation:    2,
 	}
 
 	for _, verb := range []string{"%s", "%v", "%+v", "%#v"} {
@@ -121,7 +121,7 @@ func TestSkipReferenceAndLockedEntry_PrivacyAndSerialization(t *testing.T) {
 		userID:              42,
 		managementID:        mgmtID,
 		authStateGeneration: 0,
-		otpConfigGeneration: 0,
+		level2Generation:    0,
 	}
 	zeroGenJSON, err := json.Marshal(zeroGenRef)
 	require.NoError(t, err)
@@ -190,7 +190,7 @@ func TestSkipReference_RoundTripsThroughCeremonyOpaqueCarrierWithoutSecrets(t *t
 				userID:              42,
 				managementID:        mgmtID,
 				authStateGeneration: 5,
-				otpConfigGeneration: 3,
+				level2Generation:    3,
 			},
 		},
 		{
@@ -200,7 +200,7 @@ func TestSkipReference_RoundTripsThroughCeremonyOpaqueCarrierWithoutSecrets(t *t
 				userID:              42,
 				managementID:        mgmtID,
 				authStateGeneration: 0,
-				otpConfigGeneration: 0,
+				level2Generation:    0,
 			},
 		},
 	} {
@@ -273,7 +273,7 @@ func TestSelectSkipCandidate(t *testing.T) {
 		CreatedAt:           now.Add(-24 * time.Hour),
 		ExpiresAt:           now.Add(29 * 24 * time.Hour),
 		AuthStateGeneration: 3,
-		OTPConfigGeneration: 2,
+		Level2Generation:    2,
 	}
 
 	t.Run("validation refuses missing userID, zero now, and invalid policy without touching db", func(t *testing.T) {
@@ -322,7 +322,7 @@ func TestSelectSkipCandidate(t *testing.T) {
 				r.Proof.PasswordVerifiedAt = now.Add(-ceremony.Level1ProofMaxAge - time.Microsecond)
 			}},
 			{"nil auth state generation", func(r *SkipSelectionRequest) { r.Proof.AuthStateGeneration = nil }},
-			{"nil OTP config generation", func(r *SkipSelectionRequest) { r.Proof.OTPConfigGeneration = nil }},
+			{"nil OTP config generation", func(r *SkipSelectionRequest) { r.Proof.Level2Generation = nil }},
 		}
 
 		for _, tc := range cases {
@@ -486,7 +486,7 @@ func TestConfirmNewSkipTx(t *testing.T) {
 		CreatedAt:           now.Add(-48 * time.Hour),
 		ExpiresAt:           now.Add(28 * 24 * time.Hour),
 		AuthStateGeneration: 3,
-		OTPConfigGeneration: 2,
+		Level2Generation:    2,
 	}
 	locked := LockedEntry{acquired: true, userID: 42, secret: secret, row: row}
 	ref := SkipReference{
@@ -494,7 +494,7 @@ func TestConfirmNewSkipTx(t *testing.T) {
 		userID:              42,
 		managementID:        mgmtID,
 		authStateGeneration: 3,
-		otpConfigGeneration: 2,
+		level2Generation:    2,
 	}
 
 	t.Run("contract errors refuse missing tx, unlocked user, unacquired entry, invalid policy, and zero now", func(t *testing.T) {
@@ -569,7 +569,7 @@ func TestConfirmNewSkipTx(t *testing.T) {
 				r.Reference.authStateGeneration = 2
 			}},
 			{"stale reference otp generation", func(_ *record.User, _ *AcquiredLocks, _ *LockedEntry, r *NewSkipRequest) {
-				r.Reference.otpConfigGeneration = 1
+				r.Reference.level2Generation = 1
 			}},
 			{"missing presented cookie", func(_ *record.User, _ *AcquiredLocks, _ *LockedEntry, r *NewSkipRequest) {
 				r.PresentedSecret = Secret{}
@@ -600,7 +600,7 @@ func TestConfirmNewSkipTx(t *testing.T) {
 				u.OTPConsecutiveFailures = record.OTPConsecutiveFailureLimit
 			}},
 			{"user auth generation advanced", func(u *record.User, _ *AcquiredLocks, _ *LockedEntry, _ *NewSkipRequest) { u.AuthStateGeneration = 4 }},
-			{"user otp generation advanced", func(u *record.User, _ *AcquiredLocks, _ *LockedEntry, _ *NewSkipRequest) { u.OTPConfigGeneration = 3 }},
+			{"user otp generation advanced", func(u *record.User, _ *AcquiredLocks, _ *LockedEntry, _ *NewSkipRequest) { u.Level2Generation = 3 }},
 			{"expired at exact deadline", func(_ *record.User, _ *AcquiredLocks, l *LockedEntry, r *NewSkipRequest) {
 				r.Now = l.row.ExpiresAt
 				r.Proof.PasswordVerifiedAt = r.Now.Add(-time.Minute)
@@ -798,7 +798,7 @@ func TestConfirmSkipReuseTx(t *testing.T) {
 		CreatedAt:           now.Add(-48 * time.Hour),
 		ExpiresAt:           now.Add(28 * 24 * time.Hour),
 		AuthStateGeneration: 3,
-		OTPConfigGeneration: 2,
+		Level2Generation:    2,
 	}
 
 	t.Run("contract errors refuse missing locked settings, missing locked client, and invalid locked policy", func(t *testing.T) {
@@ -873,7 +873,7 @@ func TestConfirmSkipReuseTx(t *testing.T) {
 				r.Session.AuthStateGeneration = 2
 			}},
 			{"session otp generation mismatch", func(_ *record.User, _ *AcquiredLocks, _ *LockedEntry, r *SkipReuseRequest) {
-				r.Session.OTPConfigGeneration = 1
+				r.Session.Level2Generation = 1
 			}},
 			{"idle expired session", func(_ *record.User, _ *AcquiredLocks, _ *LockedEntry, r *SkipReuseRequest) {
 				r.Session.LastAccessed = now.Add(-2 * time.Hour)

@@ -3,7 +3,6 @@ package authflow
 import (
 	"testing"
 
-	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/stretchr/testify/assert"
@@ -46,6 +45,8 @@ type issuanceWorld struct {
 	claimsOTP             bool
 	noAuthenticator       bool
 	authenticatorReplaced bool
+	evidenceMissingGen    bool
+	evidenceAheadGen      bool
 	// acrLevel and methods are the level the ceremony would issue and the methods it names, level 1
 	// and a password unless a case says otherwise. A case naming otp or recovery_code sets claimsOTP
 	// too, as otpClaimOf reads the claim from the same methods.
@@ -66,9 +67,17 @@ func driveIssuance(t *testing.T, world issuanceWorld) (issuanceAnswer, []issuanc
 	t.Helper()
 
 	claimGeneration := int64(2)
-	userOTPConfigGeneration := claimGeneration
+	userLevel2Generation := claimGeneration
 	if world.authenticatorReplaced {
-		userOTPConfigGeneration = 4
+		userLevel2Generation = 4
+	}
+	var evidenceGen *int64
+	if !world.evidenceMissingGen {
+		g := claimGeneration
+		if world.evidenceAheadGen {
+			g = userLevel2Generation + 3
+		}
+		evidenceGen = &g
 	}
 
 	facts := issuanceFacts{
@@ -76,7 +85,7 @@ func driveIssuance(t *testing.T, world issuanceWorld) (issuanceAnswer, []issuanc
 		responseType:             world.responseType,
 		hintSubject:              world.hint,
 		authStateGeneration:      ceremonyGeneration,
-		otpClaim:                 otpcredential.OTPClaim{Claimed: world.claimsOTP, Generation: &claimGeneration},
+		level2Evidence:           signinmethods.Level2Evidence{Claimed: world.claimsOTP, Generation: evidenceGen},
 		sessionIdentifierPresent: world.identifier,
 		acrLevel:                 world.acrLevel,
 		authMethods:              world.methods,
@@ -110,7 +119,7 @@ func driveIssuance(t *testing.T, world issuanceWorld) (issuanceAnswer, []issuanc
 					Enabled:             !world.userDisabled,
 					AuthStateGeneration: ceremonyGeneration + world.generationDrift,
 					OTPEnabled:          !world.noAuthenticator,
-					OTPConfigGeneration: userOTPConfigGeneration,
+					Level2Generation:    userLevel2Generation,
 				}
 			}
 		case issuanceFactSession:
@@ -609,20 +618,32 @@ func TestDecideIssuance(t *testing.T) {
 			// The authenticator was removed while the ceremony sat on a step (#542 decision 1).
 			name:      "a ceremony naming a code for a user with no authenticator restarts",
 			world:     with(func(w *issuanceWorld) { w.claimsOTP = true; w.noAuthenticator = true }),
-			want:      issuanceAnswer{outcome: issuanceRefuseUnusableSession, sessionShape: sessionAuthenticatorRemoved},
+			want:      issuanceAnswer{outcome: issuanceRefuseUnusableSession, sessionShape: sessionLevel2EvidenceStale},
 			wantReads: []issuanceFact{registration, flows, session, validity, user},
 		},
 		{
 			name:      "an implicit ceremony naming a removed authenticator restarts too",
 			world:     with(func(w *issuanceWorld) { w.responseType = "id_token"; w.claimsOTP = true; w.noAuthenticator = true }),
-			want:      issuanceAnswer{outcome: issuanceRefuseUnusableSession, sessionShape: sessionAuthenticatorRemoved},
+			want:      issuanceAnswer{outcome: issuanceRefuseUnusableSession, sessionShape: sessionLevel2EvidenceStale},
 			wantReads: []issuanceFact{registration, flows, session, validity, user},
 		},
 		{
 			// Removed and another set up while the ceremony sat on a step (#542 review).
 			name:      "a ceremony naming a code from an authenticator replaced since restarts",
 			world:     with(func(w *issuanceWorld) { w.claimsOTP = true; w.authenticatorReplaced = true }),
-			want:      issuanceAnswer{outcome: issuanceRefuseUnusableSession, sessionShape: sessionAuthenticatorRemoved},
+			want:      issuanceAnswer{outcome: issuanceRefuseUnusableSession, sessionShape: sessionLevel2EvidenceStale},
+			wantReads: []issuanceFact{registration, flows, session, validity, user},
+		},
+		{
+			name:      "a ceremony naming a level-2 proof with a missing generation restarts",
+			world:     with(func(w *issuanceWorld) { w.claimsOTP = true; w.evidenceMissingGen = true }),
+			want:      issuanceAnswer{outcome: issuanceRefuseUnusableSession, sessionShape: sessionLevel2EvidenceStale},
+			wantReads: []issuanceFact{registration, flows, session, validity, user},
+		},
+		{
+			name:      "a ceremony naming a level-2 proof ahead of the user's generation restarts",
+			world:     with(func(w *issuanceWorld) { w.claimsOTP = true; w.evidenceAheadGen = true }),
+			want:      issuanceAnswer{outcome: issuanceRefuseUnusableSession, sessionShape: sessionLevel2EvidenceStale},
 			wantReads: []issuanceFact{registration, flows, session, validity, user},
 		},
 		{
@@ -699,7 +720,7 @@ func TestDecideIssuance(t *testing.T) {
 		},
 		{
 			// Migration 000097 splits the list on single spaces and lowers this row, so issuance
-			// reads it on the same boundaries. ClaimsOTP still reads a code here, so the
+			// reads it on the same boundaries. ClaimsLevel2 still reads a code here, so the
 			// authenticator checks ran first and passed.
 			name: "otp after a tab names no second factor",
 			world: with(func(w *issuanceWorld) {
@@ -729,7 +750,7 @@ func TestDecideIssuance(t *testing.T) {
 				w.claimsOTP = true
 				w.noAuthenticator = true
 			}),
-			want:      issuanceAnswer{outcome: issuanceRefuseUnusableSession, sessionShape: sessionAuthenticatorRemoved},
+			want:      issuanceAnswer{outcome: issuanceRefuseUnusableSession, sessionShape: sessionLevel2EvidenceStale},
 			wantReads: []issuanceFact{registration, flows, session, validity, user},
 		},
 		{

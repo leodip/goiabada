@@ -89,7 +89,7 @@ func newMarkedIssueFixture(t *testing.T, freshBound bool, prompt string) *marked
 		OTPEnabled:          true,
 		OTPSecretEncrypted:  []byte("sealed-totp"),
 		AuthStateGeneration: 5,
-		OTPConfigGeneration: 3,
+		Level2Generation:    3,
 	}
 	session := &record.UserSession{
 		ID:                            55,
@@ -102,7 +102,7 @@ func newMarkedIssueFixture(t *testing.T, freshBound bool, prompt string) *marked
 		ACRLevel:                      record.ACRLevel2Optional,
 		AuthMethods:                   oidc.AuthMethodPassword.String() + " " + oidc.AMRRememberedBrowser,
 		AuthStateGeneration:           user.AuthStateGeneration,
-		OTPConfigGeneration:           user.OTPConfigGeneration,
+		Level2Generation:              user.Level2Generation,
 		RememberedBrowserManagementID: sql.NullString{String: mgmtID, Valid: true},
 	}
 
@@ -304,7 +304,7 @@ func TestHandleIssueGet_MarkedOptionalPreTransactionDenials(t *testing.T) {
 			{"mismatched session identifier on bound snapshot", true, "", func(f *markedIssueFixture) { f.authContext.RememberBrowserBoundSkip.SessionIdentifier = "sess-other" }},
 			{"stale adopted session auth_time", false, "none", func(f *markedIssueFixture) { f.session.AuthTime = f.session.AuthTime.Add(time.Minute) }},
 			{"locked authenticator", true, "", func(f *markedIssueFixture) { f.user.OTPConsecutiveFailures = record.OTPConsecutiveFailureLimit }},
-			{"moved OTP config generation", false, "none", func(f *markedIssueFixture) { f.user.OTPConfigGeneration++ }},
+			{"moved OTP config generation", false, "none", func(f *markedIssueFixture) { f.user.Level2Generation++ }},
 			{"client disallowed remembering", true, "", func(f *markedIssueFixture) { f.client.AllowRememberedBrowser = false }},
 			{"deployment disabled remembering", false, "none", func(f *markedIssueFixture) { f.settings.RememberBrowserEnabled = false }},
 			{"session association missing", false, "", func(f *markedIssueFixture) { f.session.RememberedBrowserManagementID = sql.NullString{} }},

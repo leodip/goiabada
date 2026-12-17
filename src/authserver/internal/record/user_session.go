@@ -49,31 +49,31 @@ type UserSession struct {
 	// regress it: it is written on insert and afterwards only by
 	// PromoteUserSessionGeneration (#106).
 	AuthStateGeneration int64 `db:"auth_state_generation" fieldtag:"dont-update"`
-	// OTPConfigGeneration is the user's otp_config_generation as it stood when this
-	// session last satisfied the level 2 question, so this session owes a level 2
-	// re-prompt whenever the two differ. It replaced a boolean the readers cleared as
-	// they read it, which is why the comparison here is the whole point: reading is not
-	// writing, so a ceremony abandoned at the OTP prompt no longer spends the re-prompt
-	// it was owed (#242).
+	// Level2Generation is the user's level-2 generation (otp_config_generation) as it stood when
+	// this session last satisfied the level 2 question, so this session owes a level 2 re-prompt
+	// whenever the two differ. It replaced a boolean the readers cleared as they read it, which is
+	// why the comparison here is the whole point: reading is not writing, so a ceremony abandoned
+	// at the level-2 prompt no longer spends the re-prompt it was owed (#242, #1109 decision 6).
 	//
 	// Tagged dont-update for the reason AuthStateGeneration is: every credential handler
 	// loads the whole row and writes it back, and BumpUserSession rewrites it on every
 	// request, so leaving it in the ordinary update set would let a stale model regress
 	// it. It is written on insert and afterwards only by
-	// PromoteUserSessionOTPConfigGeneration.
-	OTPConfigGeneration int64 `db:"otp_config_generation" fieldtag:"dont-update"`
+	// PromoteUserSessionLevel2Generation. The db tag keeps otp_config_generation for schema
+	// compatibility.
+	Level2Generation int64 `db:"otp_config_generation" fieldtag:"dont-update"`
 	// RememberedBrowserManagementID records the opaque 32-character management ID snapshot of the
 	// remembered_browsers entry associated with this session, or NULL when none is associated
 	// (#1169 decision 3). It is a non-cascading snapshot with no foreign key: a dangling reference
 	// grants nothing and can remain until cleared or the session ends.
 	//
-	// Tagged dont-update for the same reason AuthStateGeneration and OTPConfigGeneration are:
+	// Tagged dont-update for the same reason AuthStateGeneration and Level2Generation are:
 	// BumpUserSession writes the whole row on every request, so generic UpdateUserSession leaves
 	// it untouched. It is written on insert and afterwards only by the narrow owner-scoped
 	// SetUserSessionRememberedBrowserManagementID and
 	// ClearUserSessionRememberedBrowserManagementID writers inside a transaction, or cleared to NULL
-	// by LowerUserSessionsToPassword when removing an authenticator (#1172 decision 7). Never expose
-	// this field in API responses, exports, or audit logs.
+	// by LowerUserSessions when removing a level-2 credential (#1172 decision 7, #1109 decision 6).
+	// Never expose this field in API responses, exports, or audit logs.
 	RememberedBrowserManagementID sql.NullString `db:"remembered_browser_management_id" fieldtag:"dont-update"`
 	// UserID is the session's owner, written on insert and never changed: no code path
 	// reassigns a session to another user, and the cross-user handover at /auth/completed

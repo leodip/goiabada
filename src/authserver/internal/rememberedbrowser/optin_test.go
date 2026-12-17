@@ -33,7 +33,7 @@ func testValidOptInProof(user *record.User, now time.Time) CreationProof {
 		OTPVerifiedAt:       now.Add(-1 * time.Minute),
 		OTPSetupRequired:    false,
 		AuthStateGeneration: testInt64Ptr(user.AuthStateGeneration),
-		OTPConfigGeneration: testInt64Ptr(user.OTPConfigGeneration),
+		Level2Generation:    testInt64Ptr(user.Level2Generation),
 	}
 }
 
@@ -200,7 +200,7 @@ func TestDiscoverPredecessorHint(t *testing.T) {
 				CreatedAt:           now.Add(-time.Hour),
 				ExpiresAt:           now,
 				AuthStateGeneration: owner.AuthStateGeneration,
-				OTPConfigGeneration: owner.OTPConfigGeneration,
+				Level2Generation:    owner.Level2Generation,
 			}
 			db.EXPECT().GetRememberedBrowserBySecretHash(ctx, (*sql.Tx)(nil), digest).Return(row, nil).Once()
 			db.EXPECT().GetUserByID(ctx, (*sql.Tx)(nil), owner.ID).Return(owner, nil).Once()
@@ -220,7 +220,7 @@ func TestDiscoverPredecessorHint(t *testing.T) {
 				CreatedAt:           now.Add(-time.Hour),
 				ExpiresAt:           now.Add(24 * time.Hour),
 				AuthStateGeneration: owner.AuthStateGeneration - 1,
-				OTPConfigGeneration: owner.OTPConfigGeneration,
+				Level2Generation:    owner.Level2Generation,
 			}
 			db.EXPECT().GetRememberedBrowserBySecretHash(ctx, (*sql.Tx)(nil), digest).Return(row, nil).Once()
 			db.EXPECT().GetUserByID(ctx, (*sql.Tx)(nil), owner.ID).Return(owner, nil).Once()
@@ -242,7 +242,7 @@ func TestDiscoverPredecessorHint(t *testing.T) {
 			CreatedAt:           now.Add(-time.Hour),
 			ExpiresAt:           now.Add(24 * time.Hour),
 			AuthStateGeneration: owner.AuthStateGeneration,
-			OTPConfigGeneration: owner.OTPConfigGeneration,
+			Level2Generation:    owner.Level2Generation,
 		}
 		db := datamocks.NewDatabase(t)
 		db.EXPECT().GetRememberedBrowserBySecretHash(ctx, (*sql.Tx)(nil), digest).Return(row, nil).Once()
@@ -510,12 +510,12 @@ func TestConfirmOptInTx_ProofChoiceAndEligibilityRefusals(t *testing.T) {
 			r.Proof.OTPVerifiedAt = r.Proof.PasswordVerifiedAt.Add(-time.Second)
 		}},
 		{"nil auth_state_generation refused", func(_ *record.User, _ *AcquiredLocks, r *OptInRequest) { r.Proof.AuthStateGeneration = nil }},
-		{"nil otp_config_generation refused", func(_ *record.User, _ *AcquiredLocks, r *OptInRequest) { r.Proof.OTPConfigGeneration = nil }},
+		{"nil otp_config_generation refused", func(_ *record.User, _ *AcquiredLocks, r *OptInRequest) { r.Proof.Level2Generation = nil }},
 		{"mismatched auth_state_generation refused", func(u *record.User, _ *AcquiredLocks, r *OptInRequest) {
 			r.Proof.AuthStateGeneration = testInt64Ptr(u.AuthStateGeneration - 1)
 		}},
 		{"mismatched otp_config_generation refused", func(u *record.User, _ *AcquiredLocks, r *OptInRequest) {
-			r.Proof.OTPConfigGeneration = testInt64Ptr(u.OTPConfigGeneration - 1)
+			r.Proof.Level2Generation = testInt64Ptr(u.Level2Generation - 1)
 		}},
 		{"frozen lifetime zero refused", func(_ *record.User, _ *AcquiredLocks, r *OptInRequest) { r.FrozenLifetimeDays = 0 }},
 		{"frozen lifetime above 90 refused", func(_ *record.User, _ *AcquiredLocks, r *OptInRequest) { r.FrozenLifetimeDays = 91 }},
@@ -565,7 +565,7 @@ func TestConfirmOptInTx_ProofChoiceAndEligibilityRefusals(t *testing.T) {
 				CreatedAt:           now.Add(-time.Hour),
 				ExpiresAt:           now.Add(10 * 24 * time.Hour),
 				AuthStateGeneration: foreignOwner.AuthStateGeneration,
-				OTPConfigGeneration: foreignOwner.OTPConfigGeneration,
+				Level2Generation:    foreignOwner.Level2Generation,
 			}, nil)
 			res, err := ConfirmOptInTx(ctx, db, tx, locks, lockedEntries, req)
 			require.NoError(t, err)
@@ -645,7 +645,7 @@ func TestConfirmOptInTx_PredecessorRevalidationDeclinesWithoutLeakingOwner(t *te
 					CreatedAt:           now.Add(-time.Hour),
 					ExpiresAt:           now.Add(20 * 24 * time.Hour),
 					AuthStateGeneration: u.AuthStateGeneration,
-					OTPConfigGeneration: u.OTPConfigGeneration,
+					Level2Generation:    u.Level2Generation,
 				}
 			},
 		},
@@ -660,7 +660,7 @@ func TestConfirmOptInTx_PredecessorRevalidationDeclinesWithoutLeakingOwner(t *te
 					CreatedAt:           now.Add(-time.Hour),
 					ExpiresAt:           now.Add(20 * 24 * time.Hour),
 					AuthStateGeneration: u.AuthStateGeneration,
-					OTPConfigGeneration: u.OTPConfigGeneration,
+					Level2Generation:    u.Level2Generation,
 				}
 			},
 		},
@@ -675,7 +675,7 @@ func TestConfirmOptInTx_PredecessorRevalidationDeclinesWithoutLeakingOwner(t *te
 					CreatedAt:           now.Add(-time.Hour),
 					ExpiresAt:           now.Add(20 * 24 * time.Hour),
 					AuthStateGeneration: 3,
-					OTPConfigGeneration: 2,
+					Level2Generation:    2,
 				}
 			},
 		},
@@ -692,7 +692,7 @@ func TestConfirmOptInTx_PredecessorRevalidationDeclinesWithoutLeakingOwner(t *te
 					CreatedAt:           now.Add(-time.Hour),
 					ExpiresAt:           now,
 					AuthStateGeneration: u.AuthStateGeneration,
-					OTPConfigGeneration: u.OTPConfigGeneration,
+					Level2Generation:    u.Level2Generation,
 				}
 			},
 		},
@@ -709,7 +709,7 @@ func TestConfirmOptInTx_PredecessorRevalidationDeclinesWithoutLeakingOwner(t *te
 					CreatedAt:           now.Add(-time.Hour),
 					ExpiresAt:           now.Add(20 * 24 * time.Hour),
 					AuthStateGeneration: u.AuthStateGeneration - 1,
-					OTPConfigGeneration: u.OTPConfigGeneration,
+					Level2Generation:    u.Level2Generation,
 				}
 			},
 		},
@@ -835,7 +835,7 @@ func TestConfirmOptInTx_LifetimeCeilingsIndependentSecretAndRetryIsolation(t *te
 				assert.Equal(t, "Linux", res.Entry.BrowserOS)
 				assert.True(t, record.IsCanonicalRememberedBrowserManagementID(res.Entry.ManagementID))
 				assert.Equal(t, user.AuthStateGeneration, storedEntry.AuthStateGeneration)
-				assert.Equal(t, user.OTPConfigGeneration, storedEntry.OTPConfigGeneration)
+				assert.Equal(t, user.Level2Generation, storedEntry.Level2Generation)
 
 				wireVal, wireExp, ok := res.Issued.TakeForHeader()
 				require.True(t, ok)
@@ -901,7 +901,7 @@ func TestConfirmOptInTx_LifetimeCeilingsIndependentSecretAndRetryIsolation(t *te
 				CreatedAt:           wantCreated.Add(time.Duration(i-20) * time.Hour),
 				ExpiresAt:           wantCreated.Add(10 * 24 * time.Hour),
 				AuthStateGeneration: user.AuthStateGeneration,
-				OTPConfigGeneration: user.OTPConfigGeneration,
+				Level2Generation:    user.Level2Generation,
 			}
 		}
 		db.EXPECT().GetRememberedBrowsersByUserIDForUpdate(ctx, tx, user.ID).Return(attempt1Rows, nil).Once()

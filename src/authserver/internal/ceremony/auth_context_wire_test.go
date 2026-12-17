@@ -38,7 +38,7 @@ const zeroAuthContextJSON = `{"ClientId":"","RedirectURI":"","ResponseType":"","
 // same flat keys and values, written with Request's 23 fields first and AuthContext's attempt
 // fields second, including fields declared after the pre-move literals: RememberBrowserMaxDays
 // (#1168), RequestedScope (#436), DPoPJkt (#42), SafeMode (#816), PasswordVerifiedAt and
-// OTPClaimGeneration (#542), AdoptedSessionAuthTime (#538), RecoveryCodes (#257), KeepSignedIn
+// Level2EvidenceGeneration (#542), AdoptedSessionAuthTime (#538), RecoveryCodes (#257), KeepSignedIn
 // (#743), and the remembered-browser password generation and single-use attempt fields (#1172).
 const populatedAuthContextJSONReencoded = `{"CeremonyId":"ceremony-1","ClientId":"client-one","RedirectURI":"https://rp.example/cb","ResponseType":"code","CodeChallengeMethod":"S256","CodeChallenge":"challenge","ResponseMode":"query","MaxAge":"300","AcrValuesFromAuthorizeRequest":"urn:goiabada:level2_optional","State":"state-value","Nonce":"nonce-value","UserAgent":"probe/1.0","IpAddress":"203.0.113.7","UILocales":["pt-BR","en"],"Prompt":"consent","IdTokenHintSub":"sub-value","TargetAcrLevel":"urn:goiabada:level2_mandatory","RememberBrowserMaxDays":0,"DeferredErrorCode":"invalid_scope","DeferredErrorDescription":"bad scope","RequestedScope":"","DPoPJkt":"","SafeMode":false,"Scope":"openid profile","ConsentedScope":"openid","AcrLevel":"urn:goiabada:level1","AuthMethods":"pwd otp","UserId":42,"AuthState":"ready_to_issue_code","AuthenticatedAt":"2026-09-15T12:34:56Z","Level1AuthCompleted":true,"AuthStateGeneration":3,"OtpConfigGeneration":7,"OTPKeyURL":"otpauth://totp/x","PasswordVerifiedAt":null,"OtpClaimGeneration":null,"AdoptedSessionAuthTime":null,"RecoveryCodes":null,"KeepSignedIn":null,"PasswordAuthStateGeneration":null,"PasswordOtpConfigGeneration":null,"RememberBrowserRevision":"","RememberBrowserOffer":null,"RememberBrowserOptIn":null,"RememberBrowserSkip":null,"RememberBrowserSpent":false,"RememberBrowserSkipAttempted":false,"RememberBrowserBoundSkip":null}`
 
@@ -111,7 +111,7 @@ func populatedAuthContext(adjust ...func(*Request)) AuthContext {
 	ac.AuthenticatedAt = &authenticatedAt
 	ac.Level1AuthCompleted = true
 	ac.AuthStateGeneration = 3
-	ac.OTPConfigGeneration = &otpConfigGeneration
+	ac.Level2Generation = &otpConfigGeneration
 	ac.OTPKeyURL = "otpauth://totp/x"
 	return *ac
 }
@@ -374,7 +374,7 @@ func TestAuthContextWire_RememberBrowserAttemptFieldsRoundTrip(t *testing.T) {
 			PasswordVerifiedAt:  pwdAt,
 			OTPVerifiedAt:       otpAt,
 			AuthStateGeneration: &authGen,
-			OTPConfigGeneration: &otpGen,
+			Level2Generation:    &otpGen,
 		}
 
 		encoded := encodeWireAuthContext(t, ac)
@@ -441,7 +441,7 @@ func TestAuthContextWire_RememberBrowserAttemptFieldsRoundTrip(t *testing.T) {
 		ac.Level1VerifiedAt = &pwdAt
 		ac.AuthenticatedAt = &pwdAt
 		ac.AuthStateGeneration = authGen
-		ac.OTPConfigGeneration = &otpGen
+		ac.Level2Generation = &otpGen
 		ac.Level1AuthStateGeneration = &authGen
 		ac.Level1Level2Generation = &otpGen
 		ac.RememberBrowserRevision = "rev-bound-skip"
@@ -455,7 +455,7 @@ func TestAuthContextWire_RememberBrowserAttemptFieldsRoundTrip(t *testing.T) {
 			AuthenticatedAt:     pwdAt,
 			ManagementID:        "cccccccccccccccccccccccccccccccc",
 			AuthStateGeneration: &authGen,
-			OTPConfigGeneration: &otpGen,
+			Level2Generation:    &otpGen,
 		}
 
 		encoded := encodeWireAuthContext(t, ac)

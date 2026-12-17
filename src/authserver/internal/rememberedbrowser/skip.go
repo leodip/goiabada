@@ -53,7 +53,7 @@ type SkipProof struct {
 	PasswordVerifiedAt  time.Time
 	OTPSetupRequired    bool
 	AuthStateGeneration *int64
-	OTPConfigGeneration *int64
+	Level2Generation    *int64
 }
 
 func (p SkipProof) hasRequiredFields(now time.Time) bool {
@@ -72,7 +72,7 @@ func (p SkipProof) hasRequiredFields(now time.Time) bool {
 	if now.UTC().After(p.PasswordVerifiedAt.UTC().Add(ceremony.Level1ProofMaxAge)) {
 		return false
 	}
-	if p.AuthStateGeneration == nil || p.OTPConfigGeneration == nil {
+	if p.AuthStateGeneration == nil || p.Level2Generation == nil {
 		return false
 	}
 	return true
@@ -85,7 +85,7 @@ func (p SkipProof) validForUser(user *record.User, now time.Time) bool {
 	if !IsUserEligible(user) {
 		return false
 	}
-	if *p.AuthStateGeneration != user.AuthStateGeneration || *p.OTPConfigGeneration != user.OTPConfigGeneration {
+	if *p.AuthStateGeneration != user.AuthStateGeneration || *p.Level2Generation != user.Level2Generation {
 		return false
 	}
 	return true
@@ -100,7 +100,7 @@ type SkipReference struct {
 	userID              int64
 	managementID        string
 	authStateGeneration int64
-	otpConfigGeneration int64
+	level2Generation    int64
 }
 
 // IsSelected reports whether read-only selection found an active candidate for the owner.
@@ -116,7 +116,7 @@ type skipReferenceWire struct {
 	UserID              *int64  `json:"user_id"`
 	ManagementID        *string `json:"management_id"`
 	AuthStateGeneration *int64  `json:"auth_state_generation"`
-	OTPConfigGeneration *int64  `json:"otp_config_generation"`
+	Level2Generation    *int64  `json:"otp_config_generation"`
 }
 
 // MarshalJSON encodes a selected SkipReference's non-secret reference metadata for server-side
@@ -129,12 +129,12 @@ func (r SkipReference) MarshalJSON() ([]byte, error) {
 	userID := r.userID
 	managementID := r.managementID
 	authGen := r.authStateGeneration
-	otpGen := r.otpConfigGeneration
+	l2Gen := r.level2Generation
 	return json.Marshal(skipReferenceWire{
 		UserID:              &userID,
 		ManagementID:        &managementID,
 		AuthStateGeneration: &authGen,
-		OTPConfigGeneration: &otpGen,
+		Level2Generation:    &l2Gen,
 	})
 }
 
@@ -150,7 +150,7 @@ func (r *SkipReference) UnmarshalJSON(raw []byte) error {
 		wire.UserID == nil || *wire.UserID <= 0 ||
 		wire.ManagementID == nil || !record.IsCanonicalRememberedBrowserManagementID(*wire.ManagementID) ||
 		wire.AuthStateGeneration == nil || *wire.AuthStateGeneration < 0 ||
-		wire.OTPConfigGeneration == nil || *wire.OTPConfigGeneration < 0 {
+		wire.Level2Generation == nil || *wire.Level2Generation < 0 {
 		return nil
 	}
 	*r = SkipReference{
@@ -158,7 +158,7 @@ func (r *SkipReference) UnmarshalJSON(raw []byte) error {
 		userID:              *wire.UserID,
 		managementID:        *wire.ManagementID,
 		authStateGeneration: *wire.AuthStateGeneration,
-		otpConfigGeneration: *wire.OTPConfigGeneration,
+		level2Generation:    *wire.Level2Generation,
 	}
 	return nil
 }
@@ -225,7 +225,7 @@ func SelectSkipCandidate(ctx context.Context, db skipSelectionDatabase, req Skip
 		userID:              row.UserID,
 		managementID:        row.ManagementID,
 		authStateGeneration: user.AuthStateGeneration,
-		otpConfigGeneration: user.OTPConfigGeneration,
+		level2Generation:    user.Level2Generation,
 	}, nil
 }
 
@@ -425,7 +425,7 @@ func ConfirmNewSkipTx(tx *sql.Tx, locks AcquiredLocks, lockedEntry LockedEntry, 
 	if !req.Proof.validForUser(user, req.Now) {
 		return NewSkipResult{}, nil
 	}
-	if req.Reference.authStateGeneration != user.AuthStateGeneration || req.Reference.otpConfigGeneration != user.OTPConfigGeneration {
+	if req.Reference.authStateGeneration != user.AuthStateGeneration || req.Reference.level2Generation != user.Level2Generation {
 		return NewSkipResult{}, nil
 	}
 
@@ -626,7 +626,7 @@ func ConfirmSkipReuseTx(tx *sql.Tx, locks AcquiredLocks, lockedEntry LockedEntry
 	if !IsUserEligible(user) {
 		return SkipReuseResult{}, nil
 	}
-	if req.Session.AuthStateGeneration != user.AuthStateGeneration || req.Session.OTPConfigGeneration != user.OTPConfigGeneration {
+	if req.Session.AuthStateGeneration != user.AuthStateGeneration || req.Session.Level2Generation != user.Level2Generation {
 		return SkipReuseResult{}, nil
 	}
 

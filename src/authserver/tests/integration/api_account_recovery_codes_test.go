@@ -120,12 +120,12 @@ func TestAPIAccountRecoveryCodesPost_ReplacesTheSet(t *testing.T) {
 
 	after, err := database.GetUserByID(context.Background(), nil, userID)
 	require.NoError(t, err)
-	assert.Equal(t, before.OTPConfigGeneration, after.OTPConfigGeneration, "a new set moves no generation")
+	assert.Equal(t, before.Level2Generation, after.Level2Generation, "a new set moves no generation")
 	assert.True(t, after.OTPEnabled, "the authenticator is left as it is")
 	reloaded, err := database.GetUserSessionByID(context.Background(), nil, extra.ID)
 	require.NoError(t, err)
 	require.NotNil(t, reloaded, "a new set ends no session")
-	assert.Equal(t, after.OTPConfigGeneration, reloaded.OTPConfigGeneration, "the session owes no re-prompt")
+	assert.Equal(t, after.Level2Generation, reloaded.Level2Generation, "the session owes no re-prompt")
 	assert.Equal(t, "pwd otp", reloaded.AuthMethods, "the session keeps its second factor")
 	assert.Equal(t, 9, getRecoveryCodesRemaining(t, accessToken), "the caller's own token still works")
 }

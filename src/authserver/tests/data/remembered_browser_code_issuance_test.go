@@ -47,7 +47,7 @@ func seedMarkedOptionalSessionOn(t *testing.T, db data.Database, user *record.Us
 		UserAgent:                     "Mozilla/5.0",
 		DeviceID:                      "device-marked",
 		AuthStateGeneration:           user.AuthStateGeneration,
-		OTPConfigGeneration:           user.OTPConfigGeneration,
+		Level2Generation:              user.Level2Generation,
 		RememberedBrowserManagementID: sql.NullString{String: mgmtID, Valid: true},
 		UserID:                        user.ID,
 	}

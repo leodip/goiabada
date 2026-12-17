@@ -102,11 +102,11 @@ func narrowWrites() []narrowWrite {
 			},
 		},
 		{
-			name: "IncrementUserOTPConfigGeneration",
+			name: "IncrementUserLevel2Generation",
 			rows: []*scriptedRows{{cols: []string{"otp_config_generation"}, values: [][]driver.Value{{int64(13)}}}},
 			run: func(ctx context.Context, d *Database) (any, error) {
 				return inTx(ctx, d, func(tx *sql.Tx) (any, error) {
-					return d.IncrementUserOTPConfigGeneration(ctx, tx, narrowUserID)
+					return d.IncrementUserLevel2Generation(ctx, tx, narrowUserID)
 				})
 			},
 			answer: int64(13),

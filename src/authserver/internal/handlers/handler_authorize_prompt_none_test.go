@@ -126,16 +126,16 @@ func TestHandlePromptNone_StepUpAnswers(t *testing.T) {
 				authMethods = "pwd"
 			}
 			userSession := &record.UserSession{
-				ID:                  1,
-				UserID:              7,
-				ACRLevel:            tc.sessionACR,
-				AuthMethods:         authMethods,
-				OTPConfigGeneration: tc.sessionOTPGen,
+				ID:               1,
+				UserID:           7,
+				ACRLevel:         tc.sessionACR,
+				AuthMethods:      authMethods,
+				Level2Generation: tc.sessionOTPGen,
 				User: record.User{
-					ID:                  7,
-					Enabled:             true,
-					OTPEnabled:          tc.userOTPEnabled,
-					OTPConfigGeneration: tc.userOTPGen,
+					ID:               7,
+					Enabled:          true,
+					OTPEnabled:       tc.userOTPEnabled,
+					Level2Generation: tc.userOTPGen,
 				},
 			}
 			database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, "session-1").Return(userSession, nil)

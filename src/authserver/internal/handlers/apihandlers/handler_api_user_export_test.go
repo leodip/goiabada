@@ -872,7 +872,7 @@ func exportEverythingDatabase(now time.Time) *userExportStore {
 			ID: 96, UserID: 42, ManagementID: "66666666666666666666666666666666",
 			BrowserName: "StaleOTPGenBrowser", BrowserOS: "Linux",
 			CreatedAt: now.Add(-3 * time.Hour),
-			ExpiresAt: now.Add(10 * 24 * time.Hour), OTPConfigGeneration: 99,
+			ExpiresAt: now.Add(10 * 24 * time.Hour), Level2Generation: 99,
 		},
 		{
 			ID: 97, UserID: 999, ManagementID: "77777777777777777777777777777777",

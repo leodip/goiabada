@@ -510,11 +510,11 @@ func TestCompletion_OlderUntickedEntryDoesNotReplaceKeptSessionReusedByNewerTick
 			ceremonies, store := newRealAuthServerSessionStore(t, database)
 
 			user := &record.User{
-				ID:                  10,
-				Subject:             "sub-10",
-				Enabled:             true,
-				OTPEnabled:          tc.secondFactorMethod != "",
-				OTPConfigGeneration: 1,
+				ID:               10,
+				Subject:          "sub-10",
+				Enabled:          true,
+				OTPEnabled:       tc.secondFactorMethod != "",
+				Level2Generation: 1,
 			}
 
 			older := ceremony.NewAuthContext(ceremony.Request{CeremonyID: "ceremony-older-unticked", ClientID: "test-client"})
@@ -522,9 +522,9 @@ func TestCompletion_OlderUntickedEntryDoesNotReplaceKeptSessionReusedByNewerTick
 			older.RecordLevel1Verified(signinmethods.IDPassword, user, olderPwdAt)
 			switch tc.secondFactorMethod {
 			case "otp":
-				older.RecordOTPVerified(laterCodeAt, user.OTPConfigGeneration, false)
+				older.RecordOTPVerified(laterCodeAt, user.Level2Generation, false)
 			case "recovery_code":
-				older.RecordRecoveryCodeVerified(laterCodeAt, user.OTPConfigGeneration)
+				older.RecordRecoveryCodeVerified(laterCodeAt, user.Level2Generation)
 			}
 			older.RecordKeepSignedInAnswer(unticked)
 

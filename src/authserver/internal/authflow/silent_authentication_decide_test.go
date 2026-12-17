@@ -70,16 +70,16 @@ func driveSilentAuthentication(t *testing.T, world silentWorld) (silentAuthentic
 					authMethods = "pwd"
 				}
 				facts.Session = &record.UserSession{
-					UserID:              7,
-					ACRLevel:            world.sessionACR,
-					AuthMethods:         authMethods,
-					OTPConfigGeneration: world.sessionOTPGen,
+					UserID:           7,
+					ACRLevel:         world.sessionACR,
+					AuthMethods:      authMethods,
+					Level2Generation: world.sessionOTPGen,
 					User: record.User{
-						ID:                  7,
-						Subject:             world.subject,
-						Enabled:             !world.disabled,
-						OTPEnabled:          world.otpEnabled,
-						OTPConfigGeneration: world.userOTPGen,
+						ID:               7,
+						Subject:          world.subject,
+						Enabled:          !world.disabled,
+						OTPEnabled:       world.otpEnabled,
+						Level2Generation: world.userOTPGen,
 					},
 				}
 			}
@@ -697,8 +697,8 @@ func TestSilentStepUpRefusal_FailsClosed(t *testing.T) {
 	}{
 		{"no step-up", ceremony.StepUpNone, nil, false, ""},
 		{"a higher level", ceremony.StepUpLevel, nil, true, "Higher authentication level required"},
-		{"no authenticator", ceremony.StepUpAuthenticatorMissing, nil, true, "Additional authentication setup required"},
-		{"a changed authenticator", ceremony.StepUpOTPConfigChanged, nil, true, "Authentication configuration has changed"},
+		{"no authenticator", ceremony.StepUpLevel2MethodMissing, nil, true, "Additional authentication setup required"},
+		{"a changed authenticator", ceremony.StepUpLevel2GenerationChanged, nil, true, "Authentication configuration has changed"},
 		{"a remembered-browser session owing a factor", ceremony.StepUpRememberedBrowser, nil, true, "Higher authentication level required"},
 		{"a value StepUp does not name", ceremony.StepUp(99), nil, true, "Higher authentication level required"},
 		{"StepUpOwed's error", ceremony.StepUpNone, errs.New("unknown target level"), true, "Higher authentication level required"},

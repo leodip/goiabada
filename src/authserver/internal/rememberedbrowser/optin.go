@@ -76,7 +76,7 @@ type CreationProof struct {
 	OTPVerifiedAt       time.Time
 	OTPSetupRequired    bool
 	AuthStateGeneration *int64
-	OTPConfigGeneration *int64
+	Level2Generation    *int64
 }
 
 func (p CreationProof) validForUser(user *record.User, now time.Time) bool {
@@ -101,13 +101,13 @@ func (p CreationProof) validForUser(user *record.User, now time.Time) bool {
 	if p.OTPVerifiedAt.Before(p.PasswordVerifiedAt) {
 		return false
 	}
-	if p.AuthStateGeneration == nil || p.OTPConfigGeneration == nil {
+	if p.AuthStateGeneration == nil || p.Level2Generation == nil {
 		return false
 	}
 	if !IsUserEligible(user) {
 		return false
 	}
-	if *p.AuthStateGeneration != user.AuthStateGeneration || *p.OTPConfigGeneration != user.OTPConfigGeneration {
+	if *p.AuthStateGeneration != user.AuthStateGeneration || *p.Level2Generation != user.Level2Generation {
 		return false
 	}
 	return true
@@ -549,7 +549,7 @@ func ConfirmOptInTx(ctx context.Context, db optInDatabase, tx *sql.Tx, locks Acq
 		LastUsedAt:          sql.NullTime{},
 		ExpiresAt:           expiresAt,
 		AuthStateGeneration: signingInUser.AuthStateGeneration,
-		OTPConfigGeneration: signingInUser.OTPConfigGeneration,
+		Level2Generation:    signingInUser.Level2Generation,
 	}
 	if err := db.CreateRememberedBrowser(ctx, tx, newEntry, newSecret.Digest()); err != nil {
 		return OptInResult{}, err

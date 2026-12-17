@@ -148,8 +148,8 @@ func (o *Level2Selection) Run(ctx context.Context, browser level2SelectionBrowse
 	}
 
 	user := proof.User
-	otpConfigGeneration := user.OTPConfigGeneration
-	authContext.OTPConfigGeneration = &otpConfigGeneration
+	level2Generation := user.Level2Generation
+	authContext.Level2Generation = &level2Generation
 
 	targetACRLevel := authContext.GetTargetACRLevel(client.DefaultACRLevel)
 	selection, nextState, nextStep, err := decideLevel2Arm(o.registryOrDefault(), targetACRLevel, user)
@@ -244,7 +244,7 @@ func (o *Level2Selection) selectRememberedBrowserSkip(ctx context.Context, brows
 			PasswordVerifiedAt:  *authContext.Level1VerifiedAt,
 			OTPSetupRequired:    false,
 			AuthStateGeneration: authContext.Level1AuthStateGeneration,
-			OTPConfigGeneration: authContext.Level1Level2Generation,
+			Level2Generation:    authContext.Level1Level2Generation,
 		},
 		Now: now,
 	})

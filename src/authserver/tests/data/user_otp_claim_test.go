@@ -24,7 +24,7 @@ func TestTryConsumeEnrolledUserOTPStep(t *testing.T) {
 		read := otpStateUser(t, true)
 		step := nowStep()
 
-		claimed, err := database.TryConsumeEnrolledUserOTPStep(ctx, nil, read.ID, step, read.OTPConfigGeneration)
+		claimed, err := database.TryConsumeEnrolledUserOTPStep(ctx, nil, read.ID, step, read.Level2Generation)
 		if err != nil || !claimed {
 			t.Fatalf("TryConsumeEnrolledUserOTPStep: claimed=%v err=%v, want true and no error", claimed, err)
 		}
@@ -38,7 +38,7 @@ func TestTryConsumeEnrolledUserOTPStep(t *testing.T) {
 		advanceGenerationUnder(t, read.ID)
 		moved := reloadUser(t, read.ID)
 
-		claimed, err := database.TryConsumeEnrolledUserOTPStep(ctx, nil, read.ID, nowStep(), read.OTPConfigGeneration)
+		claimed, err := database.TryConsumeEnrolledUserOTPStep(ctx, nil, read.ID, nowStep(), read.Level2Generation)
 		if err != nil {
 			t.Fatalf("TryConsumeEnrolledUserOTPStep failed: %v", err)
 		}
@@ -54,15 +54,15 @@ func TestTryConsumeEnrolledUserOTPStep(t *testing.T) {
 		read := otpStateUser(t, true)
 		// The narrow removal alone, which turns otp_enabled off and leaves the generation where it
 		// was, so only the otp_enabled term can refuse the claim below.
-		removed, err := database.TryRemoveUserOTP(ctx, nil, read.ID, read.OTPConfigGeneration)
+		removed, err := database.TryRemoveUserOTP(ctx, nil, read.ID, read.Level2Generation)
 		if err != nil || !removed {
 			t.Fatalf("the removal must land: removed=%v err=%v", removed, err)
 		}
-		if got := reloadUser(t, read.ID).OTPConfigGeneration; got != read.OTPConfigGeneration {
-			t.Fatalf("OTPConfigGeneration = %d, want %d: the removal alone must not move it", got, read.OTPConfigGeneration)
+		if got := reloadUser(t, read.ID).Level2Generation; got != read.Level2Generation {
+			t.Fatalf("Level2Generation = %d, want %d: the removal alone must not move it", got, read.Level2Generation)
 		}
 
-		claimed, err := database.TryConsumeEnrolledUserOTPStep(ctx, nil, read.ID, nowStep(), read.OTPConfigGeneration)
+		claimed, err := database.TryConsumeEnrolledUserOTPStep(ctx, nil, read.ID, nowStep(), read.Level2Generation)
 		if err != nil {
 			t.Fatalf("TryConsumeEnrolledUserOTPStep failed: %v", err)
 		}
@@ -77,13 +77,13 @@ func TestTryConsumeEnrolledUserOTPStep(t *testing.T) {
 	t.Run("refuses a step at or below the one stored", func(t *testing.T) {
 		read := otpStateUser(t, true)
 		step := nowStep()
-		claimed, err := database.TryConsumeEnrolledUserOTPStep(ctx, nil, read.ID, step, read.OTPConfigGeneration)
+		claimed, err := database.TryConsumeEnrolledUserOTPStep(ctx, nil, read.ID, step, read.Level2Generation)
 		if err != nil || !claimed {
 			t.Fatalf("the first claim must land: claimed=%v err=%v", claimed, err)
 		}
 
 		for _, replayed := range []int64{step, step - 1} {
-			again, err := database.TryConsumeEnrolledUserOTPStep(ctx, nil, read.ID, replayed, read.OTPConfigGeneration)
+			again, err := database.TryConsumeEnrolledUserOTPStep(ctx, nil, read.ID, replayed, read.Level2Generation)
 			if err != nil {
 				t.Fatalf("claim of step %d errored instead of being refused: %v", replayed, err)
 			}
@@ -101,7 +101,7 @@ func TestTryConsumeEnrolledUserOTPStep(t *testing.T) {
 		for round := 0; round < raceRounds; round++ {
 			step := base + int64(round) + 1
 			won := raceOnce(t, raceCallers, func(int) (bool, error) {
-				return database.TryConsumeEnrolledUserOTPStep(ctx, nil, read.ID, step, read.OTPConfigGeneration)
+				return database.TryConsumeEnrolledUserOTPStep(ctx, nil, read.ID, step, read.Level2Generation)
 			})
 			if won != 1 {
 				t.Fatalf("round %d: %d claims of step %d landed from one read, want exactly 1", round, won, step)

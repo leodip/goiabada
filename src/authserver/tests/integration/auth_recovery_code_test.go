@@ -351,7 +351,7 @@ func TestRecoveryCode_WorksWhileTheAuthenticatorIsDisabled(t *testing.T) {
 	codes := giveRecoveryCodes(t, user.ID)
 	for i := 0; i < record.OTPConsecutiveFailureLimit; i++ {
 		_, err := database.IncrementUserOTPConsecutiveFailures(context.Background(), nil, user.ID,
-			user.OTPConfigGeneration)
+			user.Level2Generation)
 		require.NoError(t, err)
 	}
 

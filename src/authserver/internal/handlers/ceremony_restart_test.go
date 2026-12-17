@@ -58,7 +58,7 @@ func abandonedAttempt(state ceremony.AuthState) *ceremony.AuthContext {
 	ac.AuthenticatedAt = &authenticatedAt
 	ac.Level1AuthCompleted = false
 	ac.AuthStateGeneration = 7
-	ac.OTPConfigGeneration = &otpConfigGeneration
+	ac.Level2Generation = &otpConfigGeneration
 	return ac
 }
 

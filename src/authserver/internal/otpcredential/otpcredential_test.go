@@ -37,7 +37,7 @@ const otpReadGeneration = int64(5)
 
 // enrollableUser is a user part way through enrolling: no authenticator yet.
 func enrollableUser() *record.User {
-	return &record.User{ID: otpUserID, Enabled: true, OTPConfigGeneration: otpReadGeneration}
+	return &record.User{ID: otpUserID, Enabled: true, Level2Generation: otpReadGeneration}
 }
 
 // enrolledUser is a user with otpSeed already established, which is the state VerifyStored reads.
@@ -47,7 +47,7 @@ func enrolledUser(t *testing.T) *record.User {
 	encrypted, err := encryptSecret(testDataCipher, otpSeed)
 	require.NoError(t, err)
 	return &record.User{ID: otpUserID, Enabled: true, OTPEnabled: true, OTPSecretEncrypted: encrypted,
-		OTPConfigGeneration: otpReadGeneration}
+		Level2Generation: otpReadGeneration}
 }
 
 // heldRow is the user's row as an operation's own transaction reads it under its lock, after its
@@ -55,7 +55,7 @@ func enrolledUser(t *testing.T) *record.User {
 // operation hands back for a notice from the user it was handed (#724).
 func heldRow() *record.User {
 	return &record.User{ID: otpUserID, Email: "held@example.com", EmailVerified: true, OTPEnabled: true,
-		OTPConfigGeneration: 9, PageLanguage: "de"}
+		Level2Generation: 9, PageLanguage: "de"}
 }
 
 // expectHeldRead stubs the locking read of the user's row inside otpTx, noting "read" in calls
@@ -114,7 +114,7 @@ func TestEstablish_WritesTheAuthenticatorTheGenerationAndTheClearInOneTransactio
 			return true, nil
 		}).Once()
 
-	database.EXPECT().IncrementUserOTPConfigGeneration(mock.Anything, otpTx, otpUserID).
+	database.EXPECT().IncrementUserLevel2Generation(mock.Anything, otpTx, otpUserID).
 		RunAndReturn(func(context.Context, *sql.Tx, int64) (int64, error) {
 			calls = append(calls, "increment")
 			return 9, nil
@@ -184,7 +184,7 @@ func TestEstablish_ALostCompareAndSetWritesNothingElse(t *testing.T) {
 	assert.False(t, established.Established)
 	assert.Zero(t, established.Generation)
 	require.NoError(t, stub.BodyErr)
-	database.AssertNotCalled(t, "IncrementUserOTPConfigGeneration", mock.Anything, mock.Anything, mock.Anything)
+	database.AssertNotCalled(t, "IncrementUserLevel2Generation", mock.Anything, mock.Anything, mock.Anything)
 	database.AssertNotCalled(t, "ClearPendingOTPEnrollment", mock.Anything, mock.Anything, mock.Anything)
 	database.AssertNotCalled(t, "GetPasswordGrantRefreshTokensByUserID", mock.Anything, mock.Anything, mock.Anything)
 	assert.False(t, user.OTPEnabled, "the user must not claim an authenticator that was never stored")
@@ -209,7 +209,7 @@ func TestEstablish_AFailedWriteRollsTheWholeTransactionBack(t *testing.T) {
 	require.ErrorIs(t, stub.BodyErr, writeErr,
 		"the body must hand the error to the helper rather than swallow it, because that is what "+
 			"makes the pending enrolment survive a failed enable (#247)")
-	database.AssertNotCalled(t, "IncrementUserOTPConfigGeneration", mock.Anything, mock.Anything, mock.Anything)
+	database.AssertNotCalled(t, "IncrementUserLevel2Generation", mock.Anything, mock.Anything, mock.Anything)
 	database.AssertNotCalled(t, "ClearPendingOTPEnrollment", mock.Anything, mock.Anything, mock.Anything)
 }
 
@@ -222,7 +222,7 @@ func TestEstablish_ACommitFailureYieldsNoGeneration(t *testing.T) {
 	datamocks.ExpectRunInTransactionThenFail(database, otpTx, commitErr)
 	database.EXPECT().TryEstablishUserOTP(mock.Anything, otpTx, otpUserID, otpReadGeneration, mock.Anything).
 		Return(true, nil).Once()
-	database.EXPECT().IncrementUserOTPConfigGeneration(mock.Anything, otpTx, otpUserID).Return(11, nil).Once()
+	database.EXPECT().IncrementUserLevel2Generation(mock.Anything, otpTx, otpUserID).Return(11, nil).Once()
 	database.EXPECT().ClearPendingOTPEnrollment(mock.Anything, otpTx, otpUserID).Return(nil).Once()
 	database.EXPECT().ClearUserOTPConsecutiveFailures(mock.Anything, otpTx, otpUserID).Return(nil).Once()
 	database.EXPECT().ReplaceUserRecoveryCodes(mock.Anything, otpTx, otpUserID, mock.Anything).Return(nil).Once()
@@ -287,7 +287,7 @@ func TestRemove_ClearsDisablesResetsAndAdvancesInOneTransaction(t *testing.T) {
 			return nil
 		}).Once()
 
-	database.EXPECT().IncrementUserOTPConfigGeneration(mock.Anything, otpTx, otpUserID).
+	database.EXPECT().IncrementUserLevel2Generation(mock.Anything, otpTx, otpUserID).
 		RunAndReturn(func(context.Context, *sql.Tx, int64) (int64, error) {
 			calls = append(calls, "increment")
 			return 4, nil
@@ -299,9 +299,9 @@ func TestRemove_ClearsDisablesResetsAndAdvancesInOneTransaction(t *testing.T) {
 			return 3, nil
 		}).Once()
 
-	// The password's method is what the sessions keep: pwd and otp are the only two there are.
-	database.EXPECT().LowerUserSessionsToPassword(mock.Anything, otpTx, otpUserID, "pwd").
-		RunAndReturn(func(context.Context, *sql.Tx, int64, string) error {
+	// The registry-derived level-1 method and reachable ACR level are passed to atomic session lowering.
+	database.EXPECT().LowerUserSessions(mock.Anything, otpTx, otpUserID, "pwd", record.ACRLevel2Optional).
+		RunAndReturn(func(context.Context, *sql.Tx, int64, string, record.ACRLevel) error {
 			calls = append(calls, "lower")
 			return nil
 		}).Once()
@@ -342,9 +342,9 @@ func TestRemove_ALostCompareAndSetWritesNothingElse(t *testing.T) {
 	assert.Equal(t, RemoveResult{}, result)
 	require.NoError(t, stub.BodyErr)
 	database.AssertNotCalled(t, "ResetUserOTPStep", mock.Anything, mock.Anything, mock.Anything)
-	database.AssertNotCalled(t, "IncrementUserOTPConfigGeneration", mock.Anything, mock.Anything, mock.Anything)
+	database.AssertNotCalled(t, "IncrementUserLevel2Generation", mock.Anything, mock.Anything, mock.Anything)
 	database.AssertNotCalled(t, "DeleteRememberedBrowsersByUserID", mock.Anything, mock.Anything, mock.Anything)
-	database.AssertNotCalled(t, "LowerUserSessionsToPassword", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	database.AssertNotCalled(t, "LowerUserSessions", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	assert.True(t, user.OTPEnabled, "the user must not report a removal that did not happen")
 }
 
@@ -359,9 +359,9 @@ func TestRemove_AFailedLoweringFailsTheRemoval(t *testing.T) {
 	database.EXPECT().TryRemoveUserOTP(mock.Anything, otpTx, otpUserID, otpReadGeneration).Return(true, nil).Once()
 	database.EXPECT().ResetUserOTPStep(mock.Anything, otpTx, otpUserID).Return(nil).Once()
 	database.EXPECT().DeleteUserRecoveryCodes(mock.Anything, otpTx, otpUserID).Return(nil).Once()
-	database.EXPECT().IncrementUserOTPConfigGeneration(mock.Anything, otpTx, otpUserID).Return(6, nil).Once()
+	database.EXPECT().IncrementUserLevel2Generation(mock.Anything, otpTx, otpUserID).Return(6, nil).Once()
 	database.EXPECT().DeleteRememberedBrowsersByUserID(mock.Anything, otpTx, otpUserID).Return(2, nil).Once()
-	database.EXPECT().LowerUserSessionsToPassword(mock.Anything, otpTx, otpUserID, "pwd").Return(writeErr).Once()
+	database.EXPECT().LowerUserSessions(mock.Anything, otpTx, otpUserID, "pwd", record.ACRLevel2Optional).Return(writeErr).Once()
 
 	result, err := Remove(context.Background(), database, user)
 
@@ -381,7 +381,7 @@ func TestRemove_AFailedRememberedBrowserPurgeFailsTheRemoval(t *testing.T) {
 	database.EXPECT().TryRemoveUserOTP(mock.Anything, otpTx, otpUserID, otpReadGeneration).Return(true, nil).Once()
 	database.EXPECT().ResetUserOTPStep(mock.Anything, otpTx, otpUserID).Return(nil).Once()
 	database.EXPECT().DeleteUserRecoveryCodes(mock.Anything, otpTx, otpUserID).Return(nil).Once()
-	database.EXPECT().IncrementUserOTPConfigGeneration(mock.Anything, otpTx, otpUserID).Return(6, nil).Once()
+	database.EXPECT().IncrementUserLevel2Generation(mock.Anything, otpTx, otpUserID).Return(6, nil).Once()
 	database.EXPECT().DeleteRememberedBrowsersByUserID(mock.Anything, otpTx, otpUserID).Return(0, purgeErr).Once()
 
 	result, err := Remove(context.Background(), database, user)
@@ -390,7 +390,7 @@ func TestRemove_AFailedRememberedBrowserPurgeFailsTheRemoval(t *testing.T) {
 	assert.Equal(t, RemoveResult{}, result)
 	require.ErrorIs(t, stub.BodyErr, purgeErr)
 	assert.True(t, user.OTPEnabled, "the user must not report a removal that rolled back")
-	database.AssertNotCalled(t, "LowerUserSessionsToPassword", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	database.AssertNotCalled(t, "LowerUserSessions", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }
 
 // A commit the engine refuses after every statement landed is still a failed removal: the caller
@@ -404,9 +404,9 @@ func TestRemove_ACommitFailureYieldsNoResult(t *testing.T) {
 	database.EXPECT().TryRemoveUserOTP(mock.Anything, otpTx, otpUserID, otpReadGeneration).Return(true, nil).Once()
 	database.EXPECT().ResetUserOTPStep(mock.Anything, otpTx, otpUserID).Return(nil).Once()
 	database.EXPECT().DeleteUserRecoveryCodes(mock.Anything, otpTx, otpUserID).Return(nil).Once()
-	database.EXPECT().IncrementUserOTPConfigGeneration(mock.Anything, otpTx, otpUserID).Return(6, nil).Once()
+	database.EXPECT().IncrementUserLevel2Generation(mock.Anything, otpTx, otpUserID).Return(6, nil).Once()
 	database.EXPECT().DeleteRememberedBrowsersByUserID(mock.Anything, otpTx, otpUserID).Return(2, nil).Once()
-	database.EXPECT().LowerUserSessionsToPassword(mock.Anything, otpTx, otpUserID, "pwd").Return(nil).Once()
+	database.EXPECT().LowerUserSessions(mock.Anything, otpTx, otpUserID, "pwd", record.ACRLevel2Optional).Return(nil).Once()
 	expectHeldRead(database, nil)
 
 	result, err := Remove(context.Background(), database, user)
@@ -426,10 +426,10 @@ func TestRemove_ADeadlockRerunReportsOnlyTheCommittingAttempt(t *testing.T) {
 	database.EXPECT().TryRemoveUserOTP(mock.Anything, otpTx, otpUserID, otpReadGeneration).Return(true, nil).Twice()
 	database.EXPECT().ResetUserOTPStep(mock.Anything, otpTx, otpUserID).Return(nil).Twice()
 	database.EXPECT().DeleteUserRecoveryCodes(mock.Anything, otpTx, otpUserID).Return(nil).Twice()
-	database.EXPECT().IncrementUserOTPConfigGeneration(mock.Anything, otpTx, otpUserID).Return(6, nil).Twice()
+	database.EXPECT().IncrementUserLevel2Generation(mock.Anything, otpTx, otpUserID).Return(6, nil).Twice()
 	database.EXPECT().DeleteRememberedBrowsersByUserID(mock.Anything, otpTx, otpUserID).Return(3, nil).Once()
 	database.EXPECT().DeleteRememberedBrowsersByUserID(mock.Anything, otpTx, otpUserID).Return(0, nil).Once()
-	database.EXPECT().LowerUserSessionsToPassword(mock.Anything, otpTx, otpUserID, "pwd").Return(nil).Twice()
+	database.EXPECT().LowerUserSessions(mock.Anything, otpTx, otpUserID, "pwd", record.ACRLevel2Optional).Return(nil).Twice()
 	database.EXPECT().GetUserByIDForUpdate(mock.Anything, otpTx, otpUserID).Return(heldRow(), nil).Twice()
 
 	result, err := Remove(context.Background(), database, user)
@@ -450,7 +450,7 @@ func TestRemove_AFailedGenerationAdvanceFailsTheRemoval(t *testing.T) {
 	database.EXPECT().TryRemoveUserOTP(mock.Anything, otpTx, otpUserID, otpReadGeneration).Return(true, nil).Once()
 	database.EXPECT().ResetUserOTPStep(mock.Anything, otpTx, otpUserID).Return(nil).Once()
 	database.EXPECT().DeleteUserRecoveryCodes(mock.Anything, otpTx, otpUserID).Return(nil).Once()
-	database.EXPECT().IncrementUserOTPConfigGeneration(mock.Anything, otpTx, otpUserID).
+	database.EXPECT().IncrementUserLevel2Generation(mock.Anything, otpTx, otpUserID).
 		Return(0, incrementErr).Once()
 
 	result, err := Remove(context.Background(), database, enrolledUser(t))

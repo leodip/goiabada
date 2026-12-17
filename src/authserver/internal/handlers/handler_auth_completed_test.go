@@ -15,9 +15,9 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/audit"
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
-	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/authserver/internal/usersession"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -1532,8 +1532,8 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		authContext.UserID = 1
 		authContext.Scope = "openid profile"
 		authContext.AuthMethods = "pwd otp"
-		authContext.OTPConfigGeneration = &captured
-		authContext.OTPClaimGeneration = &captured
+		authContext.Level2Generation = &captured
+		authContext.Level2EvidenceGeneration = &captured
 
 		sessionIdentifier := "test-session"
 		ctx := reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier)
@@ -1546,11 +1546,11 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 
 		sessionAuthTime := time.Now().UTC().Add(-5 * time.Minute)
 		userSession := &record.UserSession{
-			ID:                  9,
-			UserID:              1,
-			ACRLevel:            record.ACRLevel2Optional,
-			AuthTime:            sessionAuthTime,
-			OTPConfigGeneration: 3,
+			ID:               9,
+			UserID:           1,
+			ACRLevel:         record.ACRLevel2Optional,
+			AuthTime:         sessionAuthTime,
+			Level2Generation: 3,
 		}
 		database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(userSession, nil)
 		database.On("UserSessionLoadUser", mock.Anything, mock.Anything, userSession).Return(nil)
@@ -1577,13 +1577,13 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		// The captured generation is handed to BindUserSession so promotion runs inside the
 		// binding transaction rather than as a second write after commit (#1172 decision 7).
 		promoted := *userSession
-		promoted.OTPConfigGeneration = 4
+		promoted.Level2Generation = 4
 		userSessionManager.On("BindUserSession", mock.Anything, sessionIdentifier, int64(1),
 			boundWith("pwd otp", record.ACRLevel2Optional), false, &captured, "").Return(&promoted, nil)
 
 		auditLogger.On("Log", mock.Anything, audit.EventBumpedUserSession, mock.Anything).Return()
 
-		user := &record.User{ID: 1, Enabled: true, OTPEnabled: true, OTPConfigGeneration: 4}
+		user := &record.User{ID: 1, Enabled: true, OTPEnabled: true, Level2Generation: 4}
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
 
 		permissionChecker.On("FilterOutScopesWhereUserIsNotAuthorized", mock.Anything, "openid profile", user).Return("openid profile", nil)
@@ -1596,7 +1596,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 
 		assert.Equal(t, http.StatusFound, rr.Code)
 		assert.Equal(t, testBaseURL+"/auth/issue?ceremony="+testCeremonyID, rr.Header().Get("Location"))
-		database.AssertNotCalled(t, "PromoteUserSessionOTPConfigGeneration", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "PromoteUserSessionLevel2Generation", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 
 		pageRenderer.AssertExpectations(t)
 		ceremonyStore.AssertExpectations(t)
@@ -1642,8 +1642,8 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		authContext.AuthenticatedAt = &pwdAuthTime
 		authContext.Level1VerifiedAt = &pwdAuthTime
 		authContext.Level1AuthCompleted = true
-		authContext.OTPConfigGeneration = &captured
-		authContext.OTPClaimGeneration = &captured
+		authContext.Level2Generation = &captured
+		authContext.Level2EvidenceGeneration = &captured
 
 		sessionIdentifier := "test-session"
 		req = req.WithContext(reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier))
@@ -1651,12 +1651,12 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		userSession := &record.UserSession{
-			ID:                  9,
-			UserID:              1,
-			ACRLevel:            record.ACRLevel2Optional,
-			AuthMethods:         "pwd otp",
-			AuthTime:            time.Now().UTC().Add(-5 * time.Minute),
-			OTPConfigGeneration: 3,
+			ID:               9,
+			UserID:           1,
+			ACRLevel:         record.ACRLevel2Optional,
+			AuthMethods:      "pwd otp",
+			AuthTime:         time.Now().UTC().Add(-5 * time.Minute),
+			Level2Generation: 3,
 		}
 		database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(userSession, nil)
 		database.On("UserSessionLoadUser", mock.Anything, mock.Anything, userSession).Return(nil)
@@ -1674,14 +1674,14 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		promoted := *userSession
 		promoted.AuthTime = pwdAuthTime
 		promoted.Level1AuthTime = pwdAuthTime
-		promoted.OTPConfigGeneration = 4
+		promoted.Level2Generation = 4
 		userSessionManager.On("BindUserSession", mock.Anything, sessionIdentifier, int64(1),
 			boundWith("pwd otp", record.ACRLevel2Optional), true, &captured, "").Return(&promoted, nil).Once()
 
 		auditLogger.On("Log", mock.Anything, audit.EventBumpedUserSession, mock.Anything).Return()
 		ceremonyStore.On("RecordKeepSignedIn", rr, req, testCeremonyID, ceremony.KeepSignedIn{}).Return(nil).Once()
 
-		user := &record.User{ID: 1, Enabled: true, OTPEnabled: true, OTPConfigGeneration: 4}
+		user := &record.User{ID: 1, Enabled: true, OTPEnabled: true, Level2Generation: 4}
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
 		database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(1)).Return(nil, nil).Once()
 		permissionChecker.On("FilterOutScopesWhereUserIsNotAuthorized", mock.Anything, "openid profile", user).Return("openid profile", nil)
@@ -1693,7 +1693,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		handler.ServeHTTP(rr, req)
 
 		assert.Equal(t, http.StatusFound, rr.Code)
-		database.AssertNotCalled(t, "PromoteUserSessionOTPConfigGeneration", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "PromoteUserSessionLevel2Generation", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 		pageRenderer.AssertExpectations(t)
 		ceremonyStore.AssertExpectations(t)
 		userSessionManager.AssertExpectations(t)
@@ -1738,7 +1738,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		authContext.UserID = 1
 		authContext.Scope = "openid profile"
 		authContext.AuthMethods = "pwd"
-		authContext.OTPConfigGeneration = &captured
+		authContext.Level2Generation = &captured
 
 		sessionIdentifier := "test-session"
 		ctx := reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier)
@@ -1751,11 +1751,11 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 
 		sessionAuthTime := time.Now().UTC().Add(-5 * time.Minute)
 		userSession := &record.UserSession{
-			ID:                  9,
-			UserID:              1,
-			ACRLevel:            record.ACRLevel1,
-			AuthTime:            sessionAuthTime,
-			OTPConfigGeneration: 3,
+			ID:               9,
+			UserID:           1,
+			ACRLevel:         record.ACRLevel1,
+			AuthTime:         sessionAuthTime,
+			Level2Generation: 3,
 		}
 		database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(userSession, nil)
 		database.On("UserSessionLoadUser", mock.Anything, mock.Anything, userSession).Return(nil)
@@ -1796,8 +1796,8 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		handler.ServeHTTP(rr, req)
 
 		assert.Equal(t, http.StatusFound, rr.Code)
-		database.AssertNotCalled(t, "PromoteUserSessionOTPConfigGeneration", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
-		assert.EqualValues(t, 3, userSession.OTPConfigGeneration,
+		database.AssertNotCalled(t, "PromoteUserSessionLevel2Generation", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		assert.EqualValues(t, 3, userSession.Level2Generation,
 			"the session must still owe its level 2 re-prompt")
 
 		pageRenderer.AssertExpectations(t)
@@ -1845,7 +1845,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		authContext.UserID = 1
 		authContext.Scope = "openid profile"
 		authContext.AuthMethods = "pwd otp"
-		authContext.OTPClaimGeneration = &adoptedGeneration
+		authContext.Level2EvidenceGeneration = &adoptedGeneration
 
 		sessionIdentifier := "test-session"
 		ctx := reqctx.WithSessionIdentifier(req.Context(), sessionIdentifier)
@@ -1858,11 +1858,11 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 
 		sessionAuthTime := time.Now().UTC().Add(-5 * time.Minute)
 		userSession := &record.UserSession{
-			ID:                  9,
-			UserID:              1,
-			ACRLevel:            record.ACRLevel2Optional,
-			AuthTime:            sessionAuthTime,
-			OTPConfigGeneration: 3,
+			ID:               9,
+			UserID:           1,
+			ACRLevel:         record.ACRLevel2Optional,
+			AuthTime:         sessionAuthTime,
+			Level2Generation: 3,
 		}
 		database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(userSession, nil)
 		database.On("UserSessionLoadUser", mock.Anything, mock.Anything, userSession).Return(nil)
@@ -1891,7 +1891,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 
 		auditLogger.On("Log", mock.Anything, audit.EventBumpedUserSession, mock.Anything).Return()
 
-		user := &record.User{ID: 1, Enabled: true, OTPEnabled: true, OTPConfigGeneration: 3}
+		user := &record.User{ID: 1, Enabled: true, OTPEnabled: true, Level2Generation: 3}
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
 
 		permissionChecker.On("FilterOutScopesWhereUserIsNotAuthorized", mock.Anything, "openid profile", user).Return("openid profile", nil)
@@ -1903,7 +1903,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		handler.ServeHTTP(rr, req)
 
 		assert.Equal(t, http.StatusFound, rr.Code)
-		database.AssertNotCalled(t, "PromoteUserSessionOTPConfigGeneration", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "PromoteUserSessionLevel2Generation", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 
 		pageRenderer.AssertExpectations(t)
 		ceremonyStore.AssertExpectations(t)
@@ -1950,8 +1950,8 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		authContext.Scope = "openid profile"
 		authContext.AuthMethods = "pwd otp"
 		authContext.AuthStateGeneration = 7
-		authContext.OTPConfigGeneration = &captured
-		authContext.OTPClaimGeneration = &captured
+		authContext.Level2Generation = &captured
+		authContext.Level2EvidenceGeneration = &captured
 		authContext.AuthenticatedAt = &pwdAuthTime
 		authContext.Level1VerifiedAt = &pwdAuthTime
 		authContext.Level1AuthCompleted = true
@@ -1980,25 +1980,25 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		userSessionManager.On("HasValidUserSession", (*record.UserSession)(nil), testIdleTimeoutInSeconds, testMaxLifetimeInSeconds, mock.AnythingOfType("*int64")).Return(false)
 
 		newUserSession := &record.UserSession{
-			ID:                  1,
-			SessionIdentifier:   "new-session-of-user-1",
-			UserID:              1,
-			ACRLevel:            record.ACRLevel2Optional,
-			AuthTime:            time.Now().UTC(),
-			OTPConfigGeneration: 4,
+			ID:                1,
+			SessionIdentifier: "new-session-of-user-1",
+			UserID:            1,
+			ACRLevel:          record.ACRLevel2Optional,
+			AuthTime:          time.Now().UTC(),
+			Level2Generation:  4,
 		}
 		var minted string
 		userSessionManager.On("StartNewUserSession", theContextOf(req), int64(1),
 			signedInWith(usersession.Authentication{
 				UserID: 1, AuthMethods: "pwd otp", ACRLevel: record.ACRLevel2Optional,
 				AuthTime: &pwdAuthTime, Level1AuthTime: &pwdAuthTime,
-				OTPClaim: otpcredential.OTPClaim{Claimed: true, Generation: &captured},
+				Level2Evidence: signinmethods.Level2Evidence{Claimed: true, Generation: &captured},
 			}), int64(7), &captured, aNewDeviceOf(req, &minted), "", (*record.UserSession)(nil), testSessionSettings).Return(newUserSession, nil, nil)
 		expectNewSessionBound(ceremonyStore, rr, req, 1, "new-session-of-user-1")
 
 		auditLogger.On("Log", mock.Anything, audit.EventStartedNewUserSession, mock.Anything).Return()
 
-		user := &record.User{ID: 1, Enabled: true, OTPEnabled: true, AuthStateGeneration: 7, OTPConfigGeneration: 4}
+		user := &record.User{ID: 1, Enabled: true, OTPEnabled: true, AuthStateGeneration: 7, Level2Generation: 4}
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
 		database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(1)).Return(nil, nil).Once()
 
@@ -2017,7 +2017,7 @@ func TestHandleAuthCompletedGet(t *testing.T) {
 		assert.Equal(t, http.StatusFound, rr.Code)
 		// The create arm never calls the promote: StartNewUserSession writes the column on
 		// insert, and a second write would be a no-op at best and a race at worst.
-		database.AssertNotCalled(t, "PromoteUserSessionOTPConfigGeneration", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "PromoteUserSessionLevel2Generation", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 
 		pageRenderer.AssertExpectations(t)
 		ceremonyStore.AssertExpectations(t)
@@ -3384,8 +3384,8 @@ func TestHandleAuthCompletedGet_ReuseArmFailures(t *testing.T) {
 			authContext.Scope = "openid"
 			authContext.AuthMethods = "pwd otp"
 			authContext.AuthenticatedAt = &authenticatedAt
-			authContext.OTPConfigGeneration = &captured
-			authContext.OTPClaimGeneration = &captured
+			authContext.Level2Generation = &captured
+			authContext.Level2EvidenceGeneration = &captured
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 			userSession := &record.UserSession{ID: 9, UserID: 1, ACRLevel: record.ACRLevel1, AuthMethods: "pwd"}
@@ -3396,7 +3396,7 @@ func TestHandleAuthCompletedGet_ReuseArmFailures(t *testing.T) {
 			userSessionManager.On("HasValidUserSession", userSession, testIdleTimeoutInSeconds, testMaxLifetimeInSeconds,
 				mock.AnythingOfType("*int64")).Return(true)
 			database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).
-				Return(&record.User{ID: 1, Enabled: true, OTPEnabled: true, OTPConfigGeneration: 4}, nil).Once()
+				Return(&record.User{ID: 1, Enabled: true, OTPEnabled: true, Level2Generation: 4}, nil).Once()
 
 			failure := errors.New("write failed")
 			errAt := func(step int) error {
@@ -3435,7 +3435,7 @@ func TestHandleAuthCompletedGet_ReuseArmFailures(t *testing.T) {
 				userSessionManager.AssertNotCalled(t, "BindUserSession", mock.Anything, mock.Anything, mock.Anything,
 					mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 			}
-			database.AssertNotCalled(t, "PromoteUserSessionOTPConfigGeneration", mock.Anything, mock.Anything,
+			database.AssertNotCalled(t, "PromoteUserSessionLevel2Generation", mock.Anything, mock.Anything,
 				mock.Anything, mock.Anything)
 		})
 	}
@@ -3514,7 +3514,7 @@ func TestHandleAuthCompletedGet_DecidesOnTheUserBeforeBinding(t *testing.T) {
 		// Removed and another set up: the code still came from the one removed (#542 review).
 		{name: "an authenticator replaced since the ceremony named its code",
 			user: &record.User{ID: 1, Enabled: true, AuthStateGeneration: ceremonyGeneration, OTPEnabled: true,
-				OTPConfigGeneration: claimGeneration + 2}, methods: "pwd otp"},
+				Level2Generation: claimGeneration + 2}, methods: "pwd otp"},
 		{name: "a missing user"},
 		{name: "a user who is not the id_token_hint's",
 			user: &record.User{ID: 1, Subject: "someone-else", Enabled: true, AuthStateGeneration: ceremonyGeneration},
@@ -3573,7 +3573,7 @@ func TestHandleAuthCompletedGet_DecidesOnTheUserBeforeBinding(t *testing.T) {
 				authContext.AuthenticatedAt = &authenticatedAt
 				authContext.Level1VerifiedAt = &authenticatedAt
 				authContext.Level1AuthCompleted = arm.level1Completed
-				authContext.OTPClaimGeneration = func() *int64 { g := claimGeneration; return &g }()
+				authContext.Level2EvidenceGeneration = func() *int64 { g := claimGeneration; return &g }()
 				ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 				database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(arm.session, nil)
@@ -3887,14 +3887,14 @@ func TestHandleAuthCompletedGet_AnAuthenticatorRemovedAtTheWriteRestarts(t *test
 			authContext.AuthenticatedAt = &at
 			authContext.Level1VerifiedAt = &at
 			authContext.Level1AuthCompleted = create
-			authContext.OTPConfigGeneration = &generation
-			authContext.OTPClaimGeneration = &generation
+			authContext.Level2Generation = &generation
+			authContext.Level2EvidenceGeneration = &generation
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 			var session *record.UserSession
 			if !create {
 				session = &record.UserSession{ID: 9, UserID: 1, ACRLevel: record.ACRLevel2Mandatory, AuthMethods: "pwd otp",
-					OTPConfigGeneration: generation}
+					Level2Generation: generation}
 			}
 			database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(session, nil)
 			database.On("UserSessionLoadUser", mock.Anything, mock.Anything, session).Return(nil)
@@ -3904,11 +3904,11 @@ func TestHandleAuthCompletedGet_AnAuthenticatorRemovedAtTheWriteRestarts(t *test
 				mock.AnythingOfType("*int64")).Return(!create)
 			// The check before binding still sees the authenticator the code came from.
 			database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).
-				Return(&record.User{ID: 1, Enabled: true, OTPEnabled: true, OTPConfigGeneration: generation}, nil).Once()
+				Return(&record.User{ID: 1, Enabled: true, OTPEnabled: true, Level2Generation: generation}, nil).Once()
 
-			removed := errs.WithStack(otpcredential.ErrAuthenticatorRemoved)
+			removed := errs.WithStack(signinmethods.ErrLevel2EvidenceStale)
 			claimed := mock.MatchedBy(func(a usersession.Authentication) bool {
-				return a.OTPClaim.Claimed && a.OTPClaim.Generation != nil && *a.OTPClaim.Generation == generation
+				return a.Level2Evidence.Claimed && a.Level2Evidence.Generation != nil && *a.Level2Evidence.Generation == generation
 			})
 			if create {
 				expectCeremonyConfirmed(ceremonyStore, rr, req)
@@ -3921,7 +3921,7 @@ func TestHandleAuthCompletedGet_AnAuthenticatorRemovedAtTheWriteRestarts(t *test
 					Return(nil, removed).Once()
 			}
 			ceremonyStore.On("SaveAuthContext", rr, req, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
-				return ac.AuthState == ceremony.AuthStateRequiresLevel1 && ac.AuthMethods == "" && ac.OTPClaimGeneration == nil
+				return ac.AuthState == ceremony.AuthStateRequiresLevel1 && ac.AuthMethods == "" && ac.Level2EvidenceGeneration == nil
 			})).Return(nil).Once()
 
 			handler.ServeHTTP(rr, req)
@@ -3931,7 +3931,7 @@ func TestHandleAuthCompletedGet_AnAuthenticatorRemovedAtTheWriteRestarts(t *test
 			require.Equal(t, http.StatusFound, rr.Code)
 			assertStepLocation(t, rr.Header().Get("Location"), "/auth/level1")
 			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
-			database.AssertNotCalled(t, "PromoteUserSessionOTPConfigGeneration", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+			database.AssertNotCalled(t, "PromoteUserSessionLevel2Generation", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 			pageRenderer.AssertNotCalled(t, "InternalServerError", mock.Anything, mock.Anything, mock.Anything)
 			permissionChecker.AssertNotCalled(t, "FilterOutScopesWhereUserIsNotAuthorized", mock.Anything, mock.Anything, mock.Anything)
 		})
@@ -3963,7 +3963,7 @@ func TestHandleAuthCompletedGet_AStaleBindAtTheWriteIsAnsweredAsReplaced(t *test
 			configure: func(ac *ceremony.AuthContext) {
 				ac.AuthMethods = "pwd otp"
 				ac.AdoptedSessionAuthTime = &adopted
-				ac.OTPClaimGeneration = &generation
+				ac.Level2EvidenceGeneration = &generation
 			},
 			replace: false,
 			handed: func(a usersession.Authentication) bool {
@@ -4022,7 +4022,7 @@ func TestHandleAuthCompletedGet_AStaleBindAtTheWriteIsAnsweredAsReplaced(t *test
 			// A level 3 session holding pwd otp, at a level 1 client, so neither case raises a
 			// privilege and the identifier is not rotated before the bind.
 			session := &record.UserSession{ID: 9, UserID: 1, ACRLevel: record.ACRLevel2Mandatory, AuthMethods: "pwd otp",
-				OTPConfigGeneration: generation}
+				Level2Generation: generation}
 			database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(session, nil)
 			database.On("UserSessionLoadUser", mock.Anything, mock.Anything, session).Return(nil)
 			client := &record.Client{ID: 1, ClientIdentifier: "test-client", DefaultACRLevel: record.ACRLevel1}
@@ -4030,7 +4030,7 @@ func TestHandleAuthCompletedGet_AStaleBindAtTheWriteIsAnsweredAsReplaced(t *test
 			userSessionManager.On("HasValidUserSession", session, testIdleTimeoutInSeconds, testMaxLifetimeInSeconds,
 				mock.AnythingOfType("*int64")).Return(true)
 			database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).
-				Return(&record.User{ID: 1, Enabled: true, OTPEnabled: true, OTPConfigGeneration: generation}, nil).Once()
+				Return(&record.User{ID: 1, Enabled: true, OTPEnabled: true, Level2Generation: generation}, nil).Once()
 			if tc.replace {
 				database.On("GetUserPermissionScopes", mock.Anything, mock.Anything, int64(1)).Return(nil, nil).Once()
 			}
@@ -4046,7 +4046,7 @@ func TestHandleAuthCompletedGet_AStaleBindAtTheWriteIsAnsweredAsReplaced(t *test
 			ceremonyStore.AssertNotCalled(t, "SaveAuthContext", mock.Anything, mock.Anything, mock.Anything)
 			ceremonyStore.AssertNotCalled(t, "RegenerateSession", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
-			database.AssertNotCalled(t, "PromoteUserSessionOTPConfigGeneration", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+			database.AssertNotCalled(t, "PromoteUserSessionLevel2Generation", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 			pageRenderer.AssertNotCalled(t, "InternalServerError", mock.Anything, mock.Anything, mock.Anything)
 			permissionChecker.AssertNotCalled(t, "FilterOutScopesWhereUserIsNotAuthorized", mock.Anything, mock.Anything, mock.Anything)
 		})
@@ -4109,11 +4109,11 @@ func TestHandleAuthCompletedGet_AStaleCeremonyIsRefusedBeforeItRotates(t *testin
 			authContext.AuthMethods = "pwd otp"
 			authContext.AuthenticatedAt = &entered
 			authContext.AdoptedSessionAuthTime = &adopted
-			authContext.OTPClaimGeneration = &generation
+			authContext.Level2EvidenceGeneration = &generation
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 			session := &record.UserSession{ID: 9, UserID: 1, ACRLevel: record.ACRLevel1, AuthMethods: "pwd",
-				AuthTime: adopted, OTPConfigGeneration: generation}
+				AuthTime: adopted, Level2Generation: generation}
 			database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(session, nil)
 			database.On("UserSessionLoadUser", mock.Anything, mock.Anything, session).Return(nil)
 			client := &record.Client{ID: 1, ClientIdentifier: "test-client", DefaultACRLevel: record.ACRLevel2Mandatory}
@@ -4121,7 +4121,7 @@ func TestHandleAuthCompletedGet_AStaleCeremonyIsRefusedBeforeItRotates(t *testin
 			userSessionManager.On("HasValidUserSession", session, testIdleTimeoutInSeconds, testMaxLifetimeInSeconds,
 				mock.AnythingOfType("*int64")).Return(true)
 			database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).
-				Return(&record.User{ID: 1, Enabled: true, OTPEnabled: true, OTPConfigGeneration: generation}, nil).Once()
+				Return(&record.User{ID: 1, Enabled: true, OTPEnabled: true, Level2Generation: generation}, nil).Once()
 
 			// The check is handed the authentication the bind would be: the adopted instant and the
 			// code's.

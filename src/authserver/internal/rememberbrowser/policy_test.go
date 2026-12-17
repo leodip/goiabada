@@ -59,7 +59,7 @@ func baseUser() *record.User {
 		OTPSecretEncrypted:     []byte("sealed-totp-secret"),
 		OTPConsecutiveFailures: 0,
 		AuthStateGeneration:    5,
-		OTPConfigGeneration:    3,
+		Level2Generation:       3,
 	}
 }
 
@@ -153,7 +153,7 @@ func baseReuseSession(user *record.User) *record.UserSession {
 		ACRLevel:            record.ACRLevel2Optional,
 		AuthMethods:         oidc.AuthMethodPassword.String() + " " + oidc.AMRRememberedBrowser,
 		AuthStateGeneration: user.AuthStateGeneration,
-		OTPConfigGeneration: user.OTPConfigGeneration,
+		Level2Generation:    user.Level2Generation,
 	}
 }
 
@@ -205,7 +205,7 @@ func baseIssueBoundSkipInput() EvaluationInput {
 		ACRLevel:                      record.ACRLevel2Optional,
 		AuthMethods:                   oidc.AuthMethodPassword.String() + " " + oidc.AMRRememberedBrowser,
 		AuthStateGeneration:           user.AuthStateGeneration,
-		OTPConfigGeneration:           user.OTPConfigGeneration,
+		Level2Generation:              user.Level2Generation,
 		RememberedBrowserManagementID: sql.NullString{String: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Valid: true},
 	}
 
@@ -1212,19 +1212,19 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 			want: Decision{Allowed: false, Reason: ReasonAuthStateGenerationMismatch, LifetimeDays: 0},
 		},
 		{
-			name: "Offer denied when OTPConfigGeneration moved",
+			name: "Offer denied when Level2Generation moved",
 			build: func() EvaluationInput {
 				in := baseOfferInput()
-				in.User.OTPConfigGeneration++
+				in.User.Level2Generation++
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonOTPConfigGenerationMismatch, LifetimeDays: 0},
 		},
 		{
-			name: "Offer denied when OTPConfigGeneration is nil",
+			name: "Offer denied when Level2Generation is nil",
 			build: func() EvaluationInput {
 				in := baseOfferInput()
-				in.AuthContext.OTPConfigGeneration = nil
+				in.AuthContext.Level2Generation = nil
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonOTPConfigGenerationMismatch, LifetimeDays: 0},
@@ -1248,23 +1248,23 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 			want: Decision{Allowed: false, Reason: ReasonOTPConfigGenerationMismatch, LifetimeDays: 0},
 		},
 		{
-			name: "Offer denied when Level1Level2Generation moved even if level 2 OTPConfigGeneration was updated",
+			name: "Offer denied when Level1Level2Generation moved even if level 2 Level2Generation was updated",
 			build: func() EvaluationInput {
 				in := baseOfferInput()
-				in.User.OTPConfigGeneration++
-				updated := in.User.OTPConfigGeneration
-				in.AuthContext.OTPConfigGeneration = &updated
+				in.User.Level2Generation++
+				updated := in.User.Level2Generation
+				in.AuthContext.Level2Generation = &updated
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonOTPConfigGenerationMismatch, LifetimeDays: 0},
 		},
 		{
-			name: "NewSkip denied when Level1Level2Generation moved even if level 2 OTPConfigGeneration was updated",
+			name: "NewSkip denied when Level1Level2Generation moved even if level 2 Level2Generation was updated",
 			build: func() EvaluationInput {
 				in := baseNewSkipInput()
-				in.User.OTPConfigGeneration++
-				updated := in.User.OTPConfigGeneration
-				in.AuthContext.OTPConfigGeneration = &updated
+				in.User.Level2Generation++
+				updated := in.User.Level2Generation
+				in.AuthContext.Level2Generation = &updated
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonOTPConfigGenerationMismatch, LifetimeDays: 0},
@@ -1529,10 +1529,10 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 			want: Decision{Allowed: false, Reason: ReasonAuthStateGenerationMismatch, LifetimeDays: 0},
 		},
 		{
-			name: "Reuse denied when session OTPConfigGeneration moved",
+			name: "Reuse denied when session Level2Generation moved",
 			build: func() EvaluationInput {
 				in := baseReuseInput()
-				in.Session.OTPConfigGeneration--
+				in.Session.Level2Generation--
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonOTPConfigGenerationMismatch, LifetimeDays: 0},
@@ -1547,10 +1547,10 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 			want: Decision{Allowed: false, Reason: ReasonAuthStateGenerationMismatch, LifetimeDays: 0},
 		},
 		{
-			name: "Reuse denied when adopted ceremony OTPClaimGeneration is nil",
+			name: "Reuse denied when adopted ceremony Level2EvidenceGeneration is nil",
 			build: func() EvaluationInput {
 				in := baseReuseInput()
-				in.AuthContext.OTPClaimGeneration = nil
+				in.AuthContext.Level2EvidenceGeneration = nil
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonOTPConfigGenerationMismatch, LifetimeDays: 0},
@@ -1970,7 +1970,7 @@ func TestEvaluate_PurposeSpecificEvidence(t *testing.T) {
 			name: "IssueBoundSkip denied when OTP config generation moved",
 			build: func() EvaluationInput {
 				in := baseIssueBoundSkipInput()
-				in.User.OTPConfigGeneration++
+				in.User.Level2Generation++
 				return in
 			},
 			want: Decision{Allowed: false, Reason: ReasonOTPConfigGenerationMismatch, LifetimeDays: 0},

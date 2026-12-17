@@ -97,7 +97,7 @@ func TestAuthOTPSetup_SessionEndedWhileWaitingRestartsAndEnrolsNothing(t *testin
 		require.NoError(t, err)
 		assert.False(t, afterUser.OTPEnabled, "no authenticator may be enabled")
 		assert.Empty(t, afterUser.OTPSecretEncrypted, "no authenticator secret may be stored")
-		assert.Equal(t, beforeUser.OTPConfigGeneration, afterUser.OTPConfigGeneration)
+		assert.Equal(t, beforeUser.Level2Generation, afterUser.Level2Generation)
 		assert.Equal(t, beforeRecoveryCodes, storedRecoveryCodesForTest(t, user.ID), "no recovery codes may be stored")
 
 		sessionsAfter, err := database.GetUserSessionsByUserID(context.Background(), nil, user.ID)
@@ -174,7 +174,7 @@ func TestAuthOTPSetup_PasswordChangedWhileWaitingRestartsAndEnrolsNothing(t *tes
 	require.NoError(t, err)
 	assert.False(t, afterUser.OTPEnabled, "no authenticator may be enabled after password change")
 	assert.Empty(t, afterUser.OTPSecretEncrypted, "no authenticator secret may be stored")
-	assert.Equal(t, beforeUser.OTPConfigGeneration, afterUser.OTPConfigGeneration)
+	assert.Equal(t, beforeUser.Level2Generation, afterUser.Level2Generation)
 	assert.Equal(t, beforeRecoveryCodes, storedRecoveryCodesForTest(t, user.ID), "no recovery codes may be stored")
 }
 

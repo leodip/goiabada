@@ -7,10 +7,10 @@ import (
 
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/issuance"
-	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -44,7 +44,7 @@ func TestNewCreateCodeInput_CopiesEveryFieldTheCodeIsWrittenFrom(t *testing.T) {
 	authContext.AuthMethods = "pwd otp"
 	authContext.AuthenticatedAt = &authenticatedAt
 	authContext.AuthStateGeneration = 9
-	authContext.OTPClaimGeneration = &otpClaimGeneration
+	authContext.Level2EvidenceGeneration = &otpClaimGeneration
 	authContext.AuthState = ceremony.AuthStateReadyToIssueCode
 
 	got := newCreateCodeInput(authContext, "session-identifier")
@@ -67,7 +67,7 @@ func TestNewCreateCodeInput_CopiesEveryFieldTheCodeIsWrittenFrom(t *testing.T) {
 		AuthenticatedAt:     &authenticatedAt,
 		AuthStateGeneration: 9,
 		SessionIdentifier:   "session-identifier",
-		OTPClaim:            otpcredential.OTPClaim{Claimed: true, Generation: &otpClaimGeneration},
+		Level2Evidence:      signinmethods.Level2Evidence{Claimed: true, Generation: &otpClaimGeneration},
 		DPoPJkt:             "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs",
 	}, got)
 

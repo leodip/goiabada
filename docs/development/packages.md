@@ -521,11 +521,8 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   `revocation.RevokePasswordGrants` (#949 decision 5), running in
   `data.RunInTransactionRetryingConflict`. A removal also purges the user's remembered browsers
   under the held user row lock before lowering sessions (#1170 decision 4) and lowers the user's
-  sessions to what a password alone reaches, in the same transaction (#542). `OTPClaim` is
-  here too: a sign-in's claim to a one-time code stands only while the user still has the
-  authenticator it came from, which `/auth/completed` and `/auth/issue` ask, and the session writes
-  and both issuers ask again under the user's row lock (`Recheck`, #542). `internal/otp` underneath
-  stays the stateless primitive (#387)
+  sessions in the same transaction using `signinmethods.Default().Level2RemovalLoweringTarget()`
+  (#542, #1109). `internal/otp` underneath stays the stateless primitive (#387)
 - `internal/typedcode/` - How a typed code's characters are read before it is compared: every
   Unicode decimal digit as its ASCII digit, for a one-time code, and full-width Latin letters as
   ASCII ones too, for a recovery code and a verification code. Each check keeps its own trimming
@@ -567,8 +564,12 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   level 1, `otp` at level 2). Drives level 1 and level 2 method selection (`SelectLevel1`,
   `SelectLevel2`), holding checks (`IsHeld`, `HoldsAnyAtLevel`), whitespace-delimited level-2 proof
   recognition (`ClaimsLevel2Method`), standalone multi-factor level-2 completion
-  (`MethodCompletesLevel2`, `ProofCompletesLevel2`) and literal-space mandatory issuance checks
-  (`LevelClaimsUnnamedFactor`). Also owns `NormalizeSignInIdentifier` (trim and lowercase, shared
+  (`MethodCompletesLevel2`, `ProofCompletesLevel2`), literal-space mandatory issuance checks
+  (`LevelClaimsUnnamedFactor`), unified level-2 evidence rechecking (`Level2Evidence`,
+  `ErrLevel2EvidenceStale`, `StandsFor`, `Recheck`, verifying that the user still holds at least one
+  level-2 method in the registry at the captured `Level2Generation`), and the registry-derived
+  session-lowering target (`Level2RemovalLoweringTarget`, requiring a single selectable level-1
+  method for the atomic lowering statement). Also owns `NormalizeSignInIdentifier` (trim and lowercase, shared
   by both password paths, `ratelimit.AccountKey`, and sign-in `email_digest` records),
   `NewEmailAccountResolver` / `AccountResolver` (the shared email-backed lookup for `/auth/pwd`
   and the password grant, leaving address-specific registration, recovery, verification and mail

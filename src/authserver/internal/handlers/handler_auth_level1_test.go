@@ -605,16 +605,16 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 
 		// The session answered against generation 0 and the user has since moved to 1.
 		userSession := &record.UserSession{
-			ID:                  1,
-			UserID:              1,
-			ACRLevel:            record.ACRLevel2Optional,
-			OTPConfigGeneration: 0,
+			ID:               1,
+			UserID:           1,
+			ACRLevel:         record.ACRLevel2Optional,
+			Level2Generation: 0,
 		}
 		database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(userSession, nil)
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{
-			ID:                  1,
-			Enabled:             true,
-			OTPConfigGeneration: 1,
+			ID:               1,
+			Enabled:          true,
+			Level2Generation: 1,
 		}, nil)
 
 		client := &record.Client{
@@ -640,7 +640,7 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 		// ceremony let them through on a password alone. Deciding to ask must write nothing:
 		// the obligation is discharged at /auth/completed, once a ceremony has answered it.
 		database.AssertNotCalled(t, "UpdateUserSession", mock.Anything, mock.Anything, mock.Anything)
-		assert.EqualValues(t, 0, userSession.OTPConfigGeneration,
+		assert.EqualValues(t, 0, userSession.Level2Generation,
 			"the session's snapshot must not move in memory either")
 
 		pageRenderer.AssertExpectations(t)
@@ -788,17 +788,17 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 					userGeneration = 1
 				}
 				userSession := &record.UserSession{
-					ID:                  1,
-					UserID:              1,
-					ACRLevel:            tt.sessionACRLevel,
-					OTPConfigGeneration: 0,
+					ID:               1,
+					UserID:           1,
+					ACRLevel:         tt.sessionACRLevel,
+					Level2Generation: 0,
 				}
 				database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(userSession, nil)
 				database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{
-					ID:                  1,
-					Enabled:             true,
-					OTPEnabled:          !tt.userHasNoAuthenticator,
-					OTPConfigGeneration: userGeneration,
+					ID:               1,
+					Enabled:          true,
+					OTPEnabled:       !tt.userHasNoAuthenticator,
+					Level2Generation: userGeneration,
 				}, nil)
 
 				client := &record.Client{
@@ -884,7 +884,7 @@ func TestHandleAuthLevel1CompletedGet(t *testing.T) {
 				// A session cookie is present in the browser, but a password-backed ceremony does
 				// not even load or ask about it.
 				database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).
-					Return(&record.User{ID: 1, Enabled: true, OTPEnabled: true, OTPConfigGeneration: 3}, nil)
+					Return(&record.User{ID: 1, Enabled: true, OTPEnabled: true, Level2Generation: 3}, nil)
 				database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
 					Return(&record.Client{ID: 1, ClientIdentifier: "test-client", DefaultACRLevel: targetACRLevel}, nil)
 

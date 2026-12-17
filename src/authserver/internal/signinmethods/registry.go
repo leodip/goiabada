@@ -602,3 +602,47 @@ func (r *Registry) LevelClaimsUnnamedFactor(acrLevel record.ACRLevel, authMethod
 	}
 	return true
 }
+
+// Level2RemovalLoweringTarget is the registry-derived session state that remains when level-2
+// credentials are removed: the remaining level-1 method list and the highest ACR level reachable
+// without level-2 proof (#1109 decision 6).
+type Level2RemovalLoweringTarget struct {
+	RemainingAuthMethods string
+	ReachableACRLevel    record.ACRLevel
+}
+
+// Level2RemovalLoweringTarget returns the remaining auth_methods and reachable ACR level used to
+// lower a user's sessions atomically after level-2 removal (#1109 decision 6).
+//
+// Atomic one-statement session lowering assumes every session starts with the single registered
+// independent level-1 method. It returns an error when zero or more than one independent level-1
+// method is registered (requiring per-session filtering once a second first method exists), or
+// when that method is StandaloneMultiFactor (which would still earn level2_mandatory on its own).
+func (r *Registry) Level2RemovalLoweringTarget() (Level2RemovalLoweringTarget, error) {
+	if r == nil {
+		return Level2RemovalLoweringTarget{}, errs.New("sign-in method registry is required for session lowering")
+	}
+	var level1Methods []Method
+	for _, m := range r.ordered {
+		if m.IsSelectable() && m.AllowsLevel(Level1) {
+			level1Methods = append(level1Methods, m)
+		}
+	}
+	if len(level1Methods) == 0 {
+		return Level2RemovalLoweringTarget{}, errs.New("no independent level 1 sign-in method registered for session lowering")
+	}
+	if len(level1Methods) > 1 {
+		return Level2RemovalLoweringTarget{}, errs.Errorf(
+			"session lowering requires exactly one independent level 1 sign-in method, found %d", len(level1Methods))
+	}
+	first := level1Methods[0]
+	if first.Protocol.StandaloneMultiFactor {
+		return Level2RemovalLoweringTarget{}, errs.Errorf(
+			"level 1 sign-in method %q is standalone multi-factor and cannot be lowered to %s",
+			first.ID(), record.ACRLevel2Optional)
+	}
+	return Level2RemovalLoweringTarget{
+		RemainingAuthMethods: first.ID(),
+		ReachableACRLevel:    record.ACRLevel2Optional,
+	}, nil
+}

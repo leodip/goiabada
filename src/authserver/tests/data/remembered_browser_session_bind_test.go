@@ -11,7 +11,6 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/ceremony"
 	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/oidc"
-	"github.com/leodip/goiabada/authserver/internal/otpcredential"
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/rememberbrowser"
 	"github.com/leodip/goiabada/authserver/internal/rememberedbrowser"
@@ -41,7 +40,7 @@ func makeOptInPayload(user *record.User, client *record.Client, settings *record
 	hint rememberedbrowser.PredecessorHint, now time.Time) *usersession.RememberedBrowserOptIn {
 
 	authGen := user.AuthStateGeneration
-	otpGen := user.OTPConfigGeneration
+	otpGen := user.Level2Generation
 	return &usersession.RememberedBrowserOptIn{
 		SettingsID: settings.ID,
 		Policy:     enabledSignInPolicyForDataTest(),
@@ -60,7 +59,7 @@ func makeOptInPayload(user *record.User, client *record.Client, settings *record
 			PasswordVerifiedAt:  now.Add(-2 * time.Minute),
 			OTPVerifiedAt:       now.Add(-30 * time.Second),
 			AuthStateGeneration: &authGen,
-			OTPConfigGeneration: &otpGen,
+			Level2Generation:    &otpGen,
 		},
 		Predecessor: hint,
 		BrowserName: "Firefox 135",
@@ -90,7 +89,7 @@ func TestRememberedBrowser_SessionBind_StartNewUserSessionWithOptIn(t *testing.T
 			CreatedAt:           now.Add(-2 * time.Hour),
 			ExpiresAt:           now.Add(20 * 24 * time.Hour),
 			AuthStateGeneration: prevOwner.AuthStateGeneration,
-			OTPConfigGeneration: prevOwner.OTPConfigGeneration,
+			Level2Generation:    prevOwner.Level2Generation,
 		}, predSecret.Digest())
 		require.NoError(t, err)
 
@@ -107,7 +106,7 @@ func TestRememberedBrowser_SessionBind_StartNewUserSessionWithOptIn(t *testing.T
 				CreatedAt:           createdAt,
 				ExpiresAt:           createdAt.Add(30 * 24 * time.Hour),
 				AuthStateGeneration: owner.AuthStateGeneration,
-				OTPConfigGeneration: owner.OTPConfigGeneration,
+				Level2Generation:    owner.Level2Generation,
 			}, sec.Digest())
 			require.NoError(t, err)
 		}
@@ -119,14 +118,14 @@ func TestRememberedBrowser_SessionBind_StartNewUserSessionWithOptIn(t *testing.T
 		require.NoError(t, err)
 		require.True(t, hint.IsRecognized())
 
-		otpGen := owner.OTPConfigGeneration
+		otpGen := owner.Level2Generation
 		auth := usersession.Authentication{
 			UserID:         owner.ID,
 			AuthMethods:    oidc.AuthMethodPassword.String() + " " + oidc.AuthMethodOTP.String(),
 			ACRLevel:       record.ACRLevel2Optional,
 			AuthTime:       timePtr(now.Add(-2 * time.Minute)),
 			Level1AuthTime: timePtr(now.Add(-2 * time.Minute)),
-			OTPClaim: otpcredential.OTPClaim{
+			Level2Evidence: signinmethods.Level2Evidence{
 				Claimed:    true,
 				Generation: &otpGen,
 			},
@@ -149,7 +148,7 @@ func TestRememberedBrowser_SessionBind_StartNewUserSessionWithOptIn(t *testing.T
 		require.NoError(t, err)
 		require.NotNil(t, storedSess)
 		assert.Equal(t, owner.ID, storedSess.UserID)
-		assert.Equal(t, otpGen, storedSess.OTPConfigGeneration)
+		assert.Equal(t, otpGen, storedSess.Level2Generation)
 		assert.Equal(t, oidc.AuthMethodPassword.String()+" "+oidc.AuthMethodOTP.String(), storedSess.AuthMethods)
 		assert.False(t, storedSess.RememberedBrowserManagementID.Valid)
 
@@ -195,7 +194,7 @@ func TestRememberedBrowser_SessionBind_StartNewUserSessionWithOptIn(t *testing.T
 			owner := createEligibleOTPUserOn(t, database)
 			settings := createRememberedBrowserSettings(t, false, 30)
 			client := createEligibleAuthCodeRememberedBrowserClient(t, true)
-			otpGen := owner.OTPConfigGeneration
+			otpGen := owner.Level2Generation
 
 			sess, _, optRes, err := mgr.StartNewUserSessionWithOptIn(
 				ctx, client.ID,
@@ -205,7 +204,7 @@ func TestRememberedBrowser_SessionBind_StartNewUserSessionWithOptIn(t *testing.T
 					ACRLevel:       record.ACRLevel2Optional,
 					AuthTime:       timePtr(now.Add(-2 * time.Minute)),
 					Level1AuthTime: timePtr(now.Add(-2 * time.Minute)),
-					OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+					Level2Evidence: signinmethods.Level2Evidence{Claimed: true, Generation: &otpGen},
 				},
 				owner.AuthStateGeneration, &otpGen,
 				usersession.Device{Identifier: "dev-1"}, "198.51.100.11", nil, settings,
@@ -237,7 +236,7 @@ func TestRememberedBrowser_SessionBind_StartNewUserSessionWithOptIn(t *testing.T
 				CreatedAt:           now.Add(-time.Hour),
 				ExpiresAt:           now.Add(10 * 24 * time.Hour),
 				AuthStateGeneration: owner.AuthStateGeneration,
-				OTPConfigGeneration: owner.OTPConfigGeneration,
+				Level2Generation:    owner.Level2Generation,
 			}, predSecret.Digest())
 			require.NoError(t, err)
 
@@ -253,7 +252,7 @@ func TestRememberedBrowser_SessionBind_StartNewUserSessionWithOptIn(t *testing.T
 			require.NoError(t, err)
 			require.True(t, deleted)
 
-			otpGen := owner.OTPConfigGeneration
+			otpGen := owner.Level2Generation
 			sess, _, optRes, err := mgr.StartNewUserSessionWithOptIn(
 				ctx, client.ID,
 				usersession.Authentication{
@@ -262,7 +261,7 @@ func TestRememberedBrowser_SessionBind_StartNewUserSessionWithOptIn(t *testing.T
 					ACRLevel:       record.ACRLevel2Optional,
 					AuthTime:       timePtr(now.Add(-2 * time.Minute)),
 					Level1AuthTime: timePtr(now.Add(-2 * time.Minute)),
-					OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+					Level2Evidence: signinmethods.Level2Evidence{Claimed: true, Generation: &otpGen},
 				},
 				owner.AuthStateGeneration, &otpGen,
 				usersession.Device{Identifier: "dev-1"}, "198.51.100.12", nil, settings,
@@ -285,13 +284,13 @@ func TestRememberedBrowser_SessionBind_BindUserSessionWithOptIn(t *testing.T) {
 	ctx := context.Background()
 	mgr := usersession.NewManager(database)
 
-	t.Run("reused session promotes OTPConfigGeneration and creates remembered-browser entry in one commit", func(t *testing.T) {
+	t.Run("reused session promotes Level2Generation and creates remembered-browser entry in one commit", func(t *testing.T) {
 		now := time.Now().UTC().Truncate(time.Microsecond)
 		owner := createEligibleOTPUserOn(t, database)
 		settings := createRememberedBrowserSettings(t, true, 14)
 		client := createEligibleAuthCodeRememberedBrowserClient(t, true)
 
-		// Start a level-1 session with an older OTPConfigGeneration.
+		// Start a level-1 session with an older Level2Generation.
 		initialSess, _, err := mgr.StartNewUserSession(
 			ctx, client.ID,
 			usersession.Authentication{
@@ -305,9 +304,9 @@ func TestRememberedBrowser_SessionBind_BindUserSessionWithOptIn(t *testing.T) {
 			usersession.Device{Identifier: "dev-1"}, "198.51.100.20", nil, settings,
 		)
 		require.NoError(t, err)
-		require.Equal(t, int64(0), initialSess.OTPConfigGeneration)
+		require.Equal(t, int64(0), initialSess.Level2Generation)
 
-		otpGen := owner.OTPConfigGeneration
+		otpGen := owner.Level2Generation
 		updatedSess, optRes, err := mgr.BindUserSessionWithOptIn(
 			ctx, initialSess.SessionIdentifier, client.ID,
 			usersession.Authentication{
@@ -316,7 +315,7 @@ func TestRememberedBrowser_SessionBind_BindUserSessionWithOptIn(t *testing.T) {
 				ACRLevel:       record.ACRLevel2Optional,
 				AuthTime:       timePtr(now.Add(-2 * time.Minute)),
 				Level1AuthTime: timePtr(now.Add(-2 * time.Minute)),
-				OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+				Level2Evidence: signinmethods.Level2Evidence{Claimed: true, Generation: &otpGen},
 			},
 			true, &otpGen, "198.51.100.21",
 			makeOptInPayload(owner, client, settings, 30, 30, 30, rememberedbrowser.PredecessorHint{}, now),
@@ -326,11 +325,11 @@ func TestRememberedBrowser_SessionBind_BindUserSessionWithOptIn(t *testing.T) {
 		require.NotNil(t, updatedSess)
 		require.True(t, optRes.Created)
 
-		// Verify promoted OTPConfigGeneration and bounded 14-day lifetime from locked settings.
+		// Verify promoted Level2Generation and bounded 14-day lifetime from locked settings.
 		storedSess, err := database.GetUserSessionBySessionIdentifier(ctx, nil, initialSess.SessionIdentifier)
 		require.NoError(t, err)
 		require.NotNil(t, storedSess)
-		assert.Equal(t, otpGen, storedSess.OTPConfigGeneration)
+		assert.Equal(t, otpGen, storedSess.Level2Generation)
 		assert.Equal(t, record.ACRLevel2Optional, storedSess.ACRLevel)
 
 		rows, err := database.GetRememberedBrowsersByUserID(ctx, nil, owner.ID)
@@ -361,7 +360,7 @@ func TestRememberedBrowser_SessionBind_BindUserSessionWithOptIn(t *testing.T) {
 		)
 		require.NoError(t, err)
 
-		otpGen := owner.OTPConfigGeneration
+		otpGen := owner.Level2Generation
 		_, optRes, err := mgr.BindUserSessionWithOptIn(
 			ctx, initialSess.SessionIdentifier, client.ID,
 			usersession.Authentication{
@@ -370,7 +369,7 @@ func TestRememberedBrowser_SessionBind_BindUserSessionWithOptIn(t *testing.T) {
 				ACRLevel:       record.ACRLevel2Optional,
 				AuthTime:       timePtr(now.Add(-5 * time.Minute)),
 				Level1AuthTime: timePtr(now.Add(-5 * time.Minute)),
-				OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+				Level2Evidence: signinmethods.Level2Evidence{Claimed: true, Generation: &otpGen},
 			},
 			true, &otpGen, "198.51.100.31",
 			makeOptInPayload(owner, client, settings, 30, 30, 30, rememberedbrowser.PredecessorHint{}, now),
@@ -383,7 +382,7 @@ func TestRememberedBrowser_SessionBind_BindUserSessionWithOptIn(t *testing.T) {
 		storedSess, err := database.GetUserSessionBySessionIdentifier(ctx, nil, initialSess.SessionIdentifier)
 		require.NoError(t, err)
 		assert.Equal(t, record.ACRLevel1, storedSess.ACRLevel)
-		assert.Equal(t, int64(0), storedSess.OTPConfigGeneration)
+		assert.Equal(t, int64(0), storedSess.Level2Generation)
 
 		rows, err := database.GetRememberedBrowsersByUserID(ctx, nil, owner.ID)
 		require.NoError(t, err)
@@ -395,7 +394,7 @@ func TestRememberedBrowser_SessionBind_BindUserSessionWithOptIn(t *testing.T) {
 		owner := createEligibleOTPUserOn(t, database)
 		settings := createRememberedBrowserSettings(t, true, 30)
 		client := createEligibleAuthCodeRememberedBrowserClient(t, true)
-		otpGen := owner.OTPConfigGeneration
+		otpGen := owner.Level2Generation
 
 		_, optRes, err := mgr.BindUserSessionWithOptIn(
 			ctx, "nonexistent-session-identifier", client.ID,
@@ -405,7 +404,7 @@ func TestRememberedBrowser_SessionBind_BindUserSessionWithOptIn(t *testing.T) {
 				ACRLevel:       record.ACRLevel2Optional,
 				AuthTime:       timePtr(now.Add(-2 * time.Minute)),
 				Level1AuthTime: timePtr(now.Add(-2 * time.Minute)),
-				OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+				Level2Evidence: signinmethods.Level2Evidence{Claimed: true, Generation: &otpGen},
 			},
 			true, &otpGen, "198.51.100.32",
 			makeOptInPayload(owner, client, settings, 30, 30, 30, rememberedbrowser.PredecessorHint{}, now),
@@ -438,7 +437,7 @@ func TestRememberedBrowser_SessionBind_MarkedSessionReplacement(t *testing.T) {
 	seedMarkedSession := func(t *testing.T, owner *record.User, client *record.Client, settings *record.Settings,
 		pwdAt time.Time, mgmtID string) *record.UserSession {
 		t.Helper()
-		initialGen := owner.OTPConfigGeneration
+		initialGen := owner.Level2Generation
 		sess, _, err := mgr.StartNewUserSession(
 			ctx, client.ID,
 			usersession.Authentication{
@@ -498,11 +497,11 @@ func TestRememberedBrowser_SessionBind_MarkedSessionReplacement(t *testing.T) {
 					CreatedAt:           now.Add(-24 * time.Hour),
 					ExpiresAt:           now.Add(29 * 24 * time.Hour),
 					AuthStateGeneration: owner.AuthStateGeneration,
-					OTPConfigGeneration: owner.OTPConfigGeneration,
+					Level2Generation:    owner.Level2Generation,
 				}, entrySecret.Digest()))
 
 				marked := seedMarkedSession(t, owner, clientA, settings, pwdAt, tc.mgmtID)
-				gen := owner.OTPConfigGeneration
+				gen := owner.Level2Generation
 
 				bound, err := mgr.BindUserSession(ctx, marked.SessionIdentifier, clientB.ID, usersession.Authentication{
 					UserID:          owner.ID,
@@ -510,7 +509,7 @@ func TestRememberedBrowser_SessionBind_MarkedSessionReplacement(t *testing.T) {
 					ACRLevel:        tc.targetACR,
 					AuthTime:        &otpAt,
 					AdoptedAuthTime: &pwdAt,
-					OTPClaim:        otpcredential.OTPClaim{Claimed: true, Generation: &gen},
+					Level2Evidence:  signinmethods.Level2Evidence{Claimed: true, Generation: &gen},
 				}, false, &gen, "198.51.100.41")
 				require.NoError(t, err)
 				require.NotNil(t, bound)
@@ -524,7 +523,7 @@ func TestRememberedBrowser_SessionBind_MarkedSessionReplacement(t *testing.T) {
 				assert.Truef(t, stored.AuthTime.Equal(otpAt), "auth_time=%v want %v", stored.AuthTime, otpAt)
 				assert.Truef(t, stored.Level1AuthTime.Equal(pwdAt), "password_auth_time=%v want %v", stored.Level1AuthTime, pwdAt)
 				assert.True(t, stored.KeepSignedIn, "step-up leaves KeepSignedIn untouched")
-				assert.Equal(t, gen, stored.OTPConfigGeneration)
+				assert.Equal(t, gen, stored.Level2Generation)
 				assert.False(t, stored.RememberedBrowserManagementID.Valid, "obsolete association must be cleared")
 
 				// Clearing session association never deletes the remembered_browsers row itself.
@@ -548,7 +547,7 @@ func TestRememberedBrowser_SessionBind_MarkedSessionReplacement(t *testing.T) {
 
 		const mgmtID = "bb00112233445566778899aabbccddee"
 		marked := seedMarkedSession(t, owner, client, settings, pwdAt, mgmtID)
-		gen := owner.OTPConfigGeneration
+		gen := owner.Level2Generation
 
 		bound, err := mgr.BindUserSession(ctx, marked.SessionIdentifier, client.ID, usersession.Authentication{
 			UserID:          owner.ID,
@@ -556,7 +555,7 @@ func TestRememberedBrowser_SessionBind_MarkedSessionReplacement(t *testing.T) {
 			ACRLevel:        record.ACRLevel2Mandatory,
 			AuthTime:        &recAt,
 			AdoptedAuthTime: &pwdAt,
-			OTPClaim:        otpcredential.OTPClaim{Claimed: true, Generation: &gen},
+			Level2Evidence:  signinmethods.Level2Evidence{Claimed: true, Generation: &gen},
 		}, false, &gen, "198.51.100.42")
 		require.NoError(t, err)
 		require.NotNil(t, bound)
@@ -605,7 +604,7 @@ func TestRememberedBrowser_SessionBind_MarkedSessionReplacement(t *testing.T) {
 		// remembered_browsers row and clears the old session association atomically.
 		const mgmtB = "dd00112233445566778899aabbccddee"
 		markedOptIn := seedMarkedSession(t, owner, client, settings, pwdAt, mgmtB)
-		gen := owner.OTPConfigGeneration
+		gen := owner.Level2Generation
 		updatedSess, optRes, err := mgr.BindUserSessionWithOptIn(ctx, markedOptIn.SessionIdentifier, client.ID, usersession.Authentication{
 			UserID:         owner.ID,
 			AuthMethods:    oidc.AuthMethodPassword.String() + " " + oidc.AuthMethodOTP.String(),
@@ -613,7 +612,7 @@ func TestRememberedBrowser_SessionBind_MarkedSessionReplacement(t *testing.T) {
 			AuthTime:       &otpAt,
 			Level1AuthTime: &newPwdAt,
 			KeepSignedIn:   false,
-			OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: &gen},
+			Level2Evidence: signinmethods.Level2Evidence{Claimed: true, Generation: &gen},
 		}, true, &gen, "198.51.100.44", makeOptInPayload(owner, client, settings, 30, 30, 30, rememberedbrowser.PredecessorHint{}, now))
 		require.NoError(t, err)
 		defer optRes.Discard()
@@ -644,7 +643,7 @@ func TestRememberedBrowser_SessionBind_MarkedSessionReplacement(t *testing.T) {
 		clientErr := fmt.Errorf("injected client write failure")
 		failingDB := &failingCreateClientDatabase{Database: database, err: clientErr}
 		failingMgr := usersession.NewManager(failingDB)
-		gen := owner.OTPConfigGeneration
+		gen := owner.Level2Generation
 
 		bound, err := failingMgr.BindUserSession(ctx, marked.SessionIdentifier, 999_999_999, usersession.Authentication{
 			UserID:          owner.ID,
@@ -652,7 +651,7 @@ func TestRememberedBrowser_SessionBind_MarkedSessionReplacement(t *testing.T) {
 			ACRLevel:        record.ACRLevel2Mandatory,
 			AuthTime:        &otpAt,
 			AdoptedAuthTime: &pwdAt,
-			OTPClaim:        otpcredential.OTPClaim{Claimed: true, Generation: &gen},
+			Level2Evidence:  signinmethods.Level2Evidence{Claimed: true, Generation: &gen},
 		}, false, &gen, "198.51.100.45")
 		require.ErrorIs(t, err, clientErr)
 		assert.Nil(t, bound)
@@ -755,10 +754,10 @@ func TestRememberedBrowser_SessionBind_NewSkip(t *testing.T) {
 			CreatedAt:           now.Add(-2 * time.Hour),
 			ExpiresAt:           expiresAt,
 			AuthStateGeneration: owner.AuthStateGeneration,
-			OTPConfigGeneration: owner.OTPConfigGeneration,
+			Level2Generation:    owner.Level2Generation,
 		}, sec.Digest()))
 		authGen := owner.AuthStateGeneration
-		otpGen := owner.OTPConfigGeneration
+		otpGen := owner.Level2Generation
 		ref, err := rememberedbrowser.SelectSkipCandidate(ctx, database, rememberedbrowser.SkipSelectionRequest{
 			UserID:          owner.ID,
 			PresentedSecret: sec,
@@ -772,7 +771,7 @@ func TestRememberedBrowser_SessionBind_NewSkip(t *testing.T) {
 				Ceremony:            rememberedbrowser.CeremonyActive,
 				PasswordVerifiedAt:  pwdAt,
 				AuthStateGeneration: &authGen,
-				OTPConfigGeneration: &otpGen,
+				Level2Generation:    &otpGen,
 			},
 			Now: now,
 		})
@@ -790,7 +789,7 @@ func TestRememberedBrowser_SessionBind_NewSkip(t *testing.T) {
 		const mgmtID = "aa112233445566778899aabbccddeeff"
 
 		sec, ref, origExpiresAt := seedEntryAndSelect(t, owner, client, settings, now, pwdAt, mgmtID)
-		otpGen := owner.OTPConfigGeneration
+		otpGen := owner.Level2Generation
 		sess, _, skipRes, err := mgr.StartNewUserSessionWithSkip(
 			ctx, client.ID,
 			usersession.Authentication{
@@ -888,9 +887,9 @@ func TestRememberedBrowser_SessionBind_NewSkip(t *testing.T) {
 			KeepSignedIn:   false,
 		}, owner.AuthStateGeneration, nil, usersession.Device{Identifier: "dev-skip-reuse-1"}, "198.51.100.52", nil, settings)
 		require.NoError(t, err)
-		require.Equal(t, int64(0), existing.OTPConfigGeneration)
+		require.Equal(t, int64(0), existing.Level2Generation)
 
-		otpGen := owner.OTPConfigGeneration
+		otpGen := owner.Level2Generation
 		updated, skipRes, err := mgr.BindUserSessionWithSkip(ctx, existing.SessionIdentifier, client.ID, usersession.Authentication{
 			UserID:         owner.ID,
 			AuthMethods:    oidc.AuthMethodPassword.String(),
@@ -910,7 +909,7 @@ func TestRememberedBrowser_SessionBind_NewSkip(t *testing.T) {
 		assert.True(t, stored.AuthTime.Equal(pwdAt))
 		assert.True(t, stored.Level1AuthTime.Equal(pwdAt))
 		assert.True(t, stored.KeepSignedIn)
-		assert.Equal(t, otpGen, stored.OTPConfigGeneration)
+		assert.Equal(t, otpGen, stored.Level2Generation)
 		assert.True(t, stored.RememberedBrowserManagementID.Valid)
 		assert.Equal(t, mgmtID, stored.RememberedBrowserManagementID.String)
 
@@ -942,7 +941,7 @@ func TestRememberedBrowser_SessionBind_NewSkip(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, record.ACRLevel1, afterRollback.ACRLevel)
 		assert.Equal(t, "pwd", afterRollback.AuthMethods)
-		assert.Equal(t, int64(0), afterRollback.OTPConfigGeneration)
+		assert.Equal(t, int64(0), afterRollback.Level2Generation)
 		assert.False(t, afterRollback.RememberedBrowserManagementID.Valid)
 	})
 
@@ -961,7 +960,7 @@ func TestRememberedBrowser_SessionBind_NewSkip(t *testing.T) {
 		require.NoError(t, err)
 		assert.True(t, forgetRes.Changed)
 
-		otpGen := owner.OTPConfigGeneration
+		otpGen := owner.Level2Generation
 		sess, _, skipRes, err := mgr.StartNewUserSessionWithSkip(
 			ctx, client.ID,
 			usersession.Authentication{
@@ -1009,7 +1008,7 @@ func TestRememberedBrowser_SessionBind_PostWaitExpiry_Serial(t *testing.T) {
 				CreatedAt:           baseNow.Add(-2 * time.Hour),
 				ExpiresAt:           baseNow.Add(20 * 24 * time.Hour),
 				AuthStateGeneration: prevOwner.AuthStateGeneration,
-				OTPConfigGeneration: prevOwner.OTPConfigGeneration,
+				Level2Generation:    prevOwner.Level2Generation,
 			}, predSecret.Digest()))
 			hint, err := rememberedbrowser.DiscoverPredecessorHint(ctx, database, predSecret, rememberedbrowser.Policy{
 				Enabled:      true,
@@ -1018,7 +1017,7 @@ func TestRememberedBrowser_SessionBind_PostWaitExpiry_Serial(t *testing.T) {
 			require.NoError(t, err)
 			require.True(t, hint.IsRecognized())
 
-			otpGen := owner.OTPConfigGeneration
+			otpGen := owner.Level2Generation
 			expiredPayload := makeOptInPayload(owner, client, settings, 30, 30, 30, hint, baseNow)
 			expiredPayload.OptIn.PasswordVerifiedAt = pwdAt
 			expiredPayload.OptIn.OTPVerifiedAt = otpAt
@@ -1033,7 +1032,7 @@ func TestRememberedBrowser_SessionBind_PostWaitExpiry_Serial(t *testing.T) {
 					ACRLevel:       record.ACRLevel2Optional,
 					AuthTime:       &otpAt,
 					Level1AuthTime: &pwdAt,
-					OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+					Level2Evidence: signinmethods.Level2Evidence{Claimed: true, Generation: &otpGen},
 				},
 				owner.AuthStateGeneration, &otpGen,
 				usersession.Device{Identifier: "dev-pwd-exp"}, "198.51.100.60", nil, settings,
@@ -1064,7 +1063,7 @@ func TestRememberedBrowser_SessionBind_PostWaitExpiry_Serial(t *testing.T) {
 					ACRLevel:       record.ACRLevel2Optional,
 					AuthTime:       &otpAt,
 					Level1AuthTime: &pwdAt,
-					OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+					Level2Evidence: signinmethods.Level2Evidence{Claimed: true, Generation: &otpGen},
 				},
 				owner.AuthStateGeneration, &otpGen,
 				usersession.Device{Identifier: "dev-pwd-exact"}, "198.51.100.60", nil, settings,
@@ -1092,7 +1091,7 @@ func TestRememberedBrowser_SessionBind_PostWaitExpiry_Serial(t *testing.T) {
 			}, owner.AuthStateGeneration, nil, usersession.Device{Identifier: "dev-bind-pwd-exp"}, "198.51.100.61", nil, settings)
 			require.NoError(t, err)
 
-			otpGen := owner.OTPConfigGeneration
+			otpGen := owner.Level2Generation
 			payload := makeOptInPayload(owner, client, settings, 30, 30, 30, rememberedbrowser.PredecessorHint{}, baseNow)
 			payload.OptIn.PasswordVerifiedAt = pwdAt
 			payload.OptIn.OTPVerifiedAt = otpAt
@@ -1106,7 +1105,7 @@ func TestRememberedBrowser_SessionBind_PostWaitExpiry_Serial(t *testing.T) {
 					ACRLevel:       record.ACRLevel2Optional,
 					AuthTime:       &otpAt,
 					Level1AuthTime: &pwdAt,
-					OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+					Level2Evidence: signinmethods.Level2Evidence{Claimed: true, Generation: &otpGen},
 				},
 				true, &otpGen, "198.51.100.62", payload,
 			)
@@ -1118,7 +1117,7 @@ func TestRememberedBrowser_SessionBind_PostWaitExpiry_Serial(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, record.ACRLevel1, stored.ACRLevel)
 			assert.Equal(t, "pwd", stored.AuthMethods)
-			assert.Equal(t, int64(0), stored.OTPConfigGeneration)
+			assert.Equal(t, int64(0), stored.Level2Generation)
 			ownerRows, err := database.GetRememberedBrowsersByUserID(ctx, nil, owner.ID)
 			require.NoError(t, err)
 			assert.Empty(t, ownerRows)
@@ -1158,10 +1157,10 @@ func TestRememberedBrowser_SessionBind_PostWaitExpiry_Serial(t *testing.T) {
 				CreatedAt:           baseNow.Add(-2 * time.Hour),
 				ExpiresAt:           baseNow.Add(20 * 24 * time.Hour),
 				AuthStateGeneration: owner.AuthStateGeneration,
-				OTPConfigGeneration: owner.OTPConfigGeneration,
+				Level2Generation:    owner.Level2Generation,
 			}, sec.Digest()))
 			authGen := owner.AuthStateGeneration
-			otpGen := owner.OTPConfigGeneration
+			otpGen := owner.Level2Generation
 			ref, err := rememberedbrowser.SelectSkipCandidate(ctx, database, rememberedbrowser.SkipSelectionRequest{
 				UserID:          owner.ID,
 				PresentedSecret: sec,
@@ -1172,7 +1171,7 @@ func TestRememberedBrowser_SessionBind_PostWaitExpiry_Serial(t *testing.T) {
 					Ceremony:            rememberedbrowser.CeremonyActive,
 					PasswordVerifiedAt:  pwdAt,
 					AuthStateGeneration: &authGen,
-					OTPConfigGeneration: &otpGen,
+					Level2Generation:    &otpGen,
 				},
 				Now: baseNow,
 			})
@@ -1245,7 +1244,7 @@ func TestRememberedBrowser_SessionBind_PostWaitExpiry_Serial(t *testing.T) {
 			owner := createEligibleOTPUserOn(t, database)
 			settings := setupIdleSettings(t)
 			client := createOptionalCodeClientOn(t, database, true)
-			otpGen := owner.OTPConfigGeneration
+			otpGen := owner.Level2Generation
 
 			// Case 1: idle expired at 15m1s.
 			seedMgr := usersession.NewManager(database).WithNow(func() time.Time { return sessionStarted })
@@ -1275,7 +1274,7 @@ func TestRememberedBrowser_SessionBind_PostWaitExpiry_Serial(t *testing.T) {
 					AuthTime:       &otpAt,
 					Level1AuthTime: &pwdAt,
 					KeepSignedIn:   true,
-					OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+					Level2Evidence: signinmethods.Level2Evidence{Claimed: true, Generation: &otpGen},
 				},
 				true, &otpGen, "198.51.100.66", payload,
 			)
@@ -1308,7 +1307,7 @@ func TestRememberedBrowser_SessionBind_PostWaitExpiry_Serial(t *testing.T) {
 					AuthTime:       &otpAt,
 					Level1AuthTime: &pwdAt,
 					KeepSignedIn:   false,
-					OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+					Level2Evidence: signinmethods.Level2Evidence{Claimed: true, Generation: &otpGen},
 				},
 				true, &otpGen, "198.51.100.68", payload,
 			)
@@ -1355,7 +1354,7 @@ func runSessionBindPostWaitRaceChecks(t *testing.T, db data.Database, other data
 		_, err = db.GetUserByIDForUpdate(ctx, holderTx, owner.ID)
 		require.NoError(t, err)
 
-		otpGen := owner.OTPConfigGeneration
+		otpGen := owner.Level2Generation
 		payload := makeOptInPayload(owner, client, settings, 30, 30, 30, rememberedbrowser.PredecessorHint{}, baseNow)
 		payload.OptIn.PasswordVerifiedAt = pwdAt
 		payload.OptIn.OTPVerifiedAt = otpAt
@@ -1375,7 +1374,7 @@ func runSessionBindPostWaitRaceChecks(t *testing.T, db data.Database, other data
 					ACRLevel:       record.ACRLevel2Optional,
 					AuthTime:       &otpAt,
 					Level1AuthTime: &pwdAt,
-					OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+					Level2Evidence: signinmethods.Level2Evidence{Claimed: true, Generation: &otpGen},
 				},
 				owner.AuthStateGeneration, &otpGen,
 				usersession.Device{Identifier: "dev-mc-optin"}, "198.51.100.70", nil, settings, payload,
@@ -1428,10 +1427,10 @@ func runSessionBindPostWaitRaceChecks(t *testing.T, db data.Database, other data
 			CreatedAt:           baseNow.Add(-2 * time.Hour),
 			ExpiresAt:           baseNow.Add(20 * 24 * time.Hour),
 			AuthStateGeneration: owner.AuthStateGeneration,
-			OTPConfigGeneration: owner.OTPConfigGeneration,
+			Level2Generation:    owner.Level2Generation,
 		}, sec.Digest()))
 		authGen := owner.AuthStateGeneration
-		otpGen := owner.OTPConfigGeneration
+		otpGen := owner.Level2Generation
 		ref, err := rememberedbrowser.SelectSkipCandidate(ctx, db, rememberedbrowser.SkipSelectionRequest{
 			UserID:          owner.ID,
 			PresentedSecret: sec,
@@ -1442,7 +1441,7 @@ func runSessionBindPostWaitRaceChecks(t *testing.T, db data.Database, other data
 				Ceremony:            rememberedbrowser.CeremonyActive,
 				PasswordVerifiedAt:  pwdAt,
 				AuthStateGeneration: &authGen,
-				OTPConfigGeneration: &otpGen,
+				Level2Generation:    &otpGen,
 			},
 			Now: baseNow,
 		})
@@ -1531,7 +1530,7 @@ func runSessionBindPostWaitRaceChecks(t *testing.T, db data.Database, other data
 		settings.KeepSignedInMaxLifetimeInSeconds = 86400
 		require.NoError(t, db.UpdateSettings(ctx, nil, settings))
 		client := createOptionalCodeClientOn(t, db, true)
-		otpGen := owner.OTPConfigGeneration
+		otpGen := owner.Level2Generation
 
 		seedMgr := usersession.NewManager(db).WithNow(func() time.Time { return sessionStarted })
 		existing, _, err := seedMgr.StartNewUserSession(ctx, client.ID, usersession.Authentication{
@@ -1577,7 +1576,7 @@ func runSessionBindPostWaitRaceChecks(t *testing.T, db data.Database, other data
 					AuthTime:       &otpAt,
 					Level1AuthTime: &pwdAt,
 					KeepSignedIn:   true,
-					OTPClaim:       otpcredential.OTPClaim{Claimed: true, Generation: &otpGen},
+					Level2Evidence: signinmethods.Level2Evidence{Claimed: true, Generation: &otpGen},
 				},
 				true, &otpGen, "198.51.100.74", payload,
 			)

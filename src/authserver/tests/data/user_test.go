@@ -1044,7 +1044,7 @@ func TestResetUserOTPStep(t *testing.T) {
 // TestTryConsumeEnrolledUserOTPStep (#471).
 func TestTryConsumeEnrolledUserOTPStep_RequiresOTPEnabled(t *testing.T) {
 	user := createEnrolledTestUser(t)
-	generation := reloadUser(t, user.ID).OTPConfigGeneration
+	generation := reloadUser(t, user.ID).Level2Generation
 	step := nowStep()
 
 	// Enrolled: a verification claim transitions the row.
@@ -1094,7 +1094,7 @@ func TestTryConsumeEnrolledUserOTPStep_RequiresOTPEnabled(t *testing.T) {
 // the verification claim is refused even though the marker is back at 0.
 func TestResetUserOTPStep_DoesNotReopenConsumedStepToVerification(t *testing.T) {
 	user := createEnrolledTestUser(t)
-	generation := reloadUser(t, user.ID).OTPConfigGeneration
+	generation := reloadUser(t, user.ID).Level2Generation
 	step := nowStep()
 
 	consumed, err := database.TryConsumeEnrolledUserOTPStep(context.Background(), nil, user.ID, step, generation)

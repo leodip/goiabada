@@ -813,10 +813,10 @@ func TestAddAuthMethod(t *testing.T) {
 // ClaimsOTP delegates to signinmethods.Default().ClaimsLevel2Method; the full proof-recognition
 // and LevelClaimsUnnamedFactor rule tables live in internal/signinmethods (#1109).
 func TestClaimsOTP_DelegatesToRegistry(t *testing.T) {
-	assert.False(t, (&AuthContext{AuthMethods: "pwd"}).ClaimsOTP())
-	assert.True(t, (&AuthContext{AuthMethods: "pwd otp"}).ClaimsOTP())
-	assert.True(t, (&AuthContext{AuthMethods: "pwd recovery_code"}).ClaimsOTP())
-	assert.False(t, (&AuthContext{AuthMethods: "pwd " + oidc.AMRRememberedBrowser}).ClaimsOTP())
+	assert.False(t, (&AuthContext{AuthMethods: "pwd"}).ClaimsLevel2())
+	assert.True(t, (&AuthContext{AuthMethods: "pwd otp"}).ClaimsLevel2())
+	assert.True(t, (&AuthContext{AuthMethods: "pwd recovery_code"}).ClaimsLevel2())
+	assert.False(t, (&AuthContext{AuthMethods: "pwd " + oidc.AMRRememberedBrowser}).ClaimsLevel2())
 }
 
 // =============================================================================
@@ -1010,7 +1010,7 @@ func TestRecordLevel1Verified(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			user := &record.User{ID: 42, AuthStateGeneration: 3, OTPConfigGeneration: 5}
+			user := &record.User{ID: 42, AuthStateGeneration: 3, Level2Generation: 5}
 			ac := &AuthContext{
 				AuthState:   AuthStateLevel1Password,
 				AuthMethods: tc.existingMethods,
@@ -1022,8 +1022,8 @@ func TestRecordLevel1Verified(t *testing.T) {
 
 			assert.Equal(t, int64(42), ac.UserID)
 			assert.Equal(t, int64(3), ac.AuthStateGeneration, "captured from the user the credential was checked against (#106)")
-			require.NotNil(t, ac.OTPConfigGeneration)
-			assert.Equal(t, int64(5), *ac.OTPConfigGeneration, "captured for the create arm at /auth/completed (#242)")
+			require.NotNil(t, ac.Level2Generation)
+			assert.Equal(t, int64(5), *ac.Level2Generation, "captured for the create arm at /auth/completed (#242)")
 			assert.Equal(t, tc.wantMethods, ac.AuthMethods)
 			require.NotNil(t, ac.AuthenticatedAt)
 			assert.True(t, now.Equal(*ac.AuthenticatedAt), "the instant verified")
@@ -1040,8 +1040,8 @@ func TestRecordLevel1Verified(t *testing.T) {
 			// The capture is a copy: a later change to the user row read here does not reach the
 			// ceremony's snapshot.
 			user.AuthStateGeneration = 9
-			user.OTPConfigGeneration = 6
-			assert.Equal(t, int64(5), *ac.OTPConfigGeneration)
+			user.Level2Generation = 6
+			assert.Equal(t, int64(5), *ac.Level2Generation)
 			require.NotNil(t, ac.Level1AuthStateGeneration, "first-proof auth generation must be captured distinctly (#1172 decision 3)")
 			assert.Equal(t, int64(3), *ac.Level1AuthStateGeneration)
 			require.NotNil(t, ac.Level1Level2Generation, "first-proof level-2 generation must be captured distinctly (#1172 decision 3)")
@@ -1050,7 +1050,7 @@ func TestRecordLevel1Verified(t *testing.T) {
 	}
 
 	t.Run("ParticipatingAttemptResetsRememberedBrowserStateAndRefreshesRevision", func(t *testing.T) {
-		user := &record.User{ID: 42, AuthStateGeneration: 3, OTPConfigGeneration: 5}
+		user := &record.User{ID: 42, AuthStateGeneration: 3, Level2Generation: 5}
 		ac := NewAuthContext(Request{CeremonyID: "ceremony-1", RememberBrowserMaxDays: 30})
 		ac.AuthState = AuthStateLevel1Password
 		ac.RememberBrowserRevision = "prior-rev"
@@ -1072,9 +1072,9 @@ func TestRecordLevel1Verified(t *testing.T) {
 		assert.False(t, ac.RememberBrowserSkipAttempted, "fresh level-1 proof clears skip-attempted flag")
 		assert.Nil(t, ac.RememberBrowserBoundSkip, "fresh level-1 proof clears bound skip")
 
-		// Subsequent level 2 OTPConfigGeneration capture leaves Level1Level2Generation untouched.
+		// Subsequent level 2 Level2Generation capture leaves Level1Level2Generation untouched.
 		laterGen := int64(9)
-		ac.OTPConfigGeneration = &laterGen
+		ac.Level2Generation = &laterGen
 		require.NotNil(t, ac.Level1Level2Generation)
 		assert.Equal(t, int64(5), *ac.Level1Level2Generation)
 
@@ -1090,7 +1090,7 @@ func TestRecordLevel1Verified(t *testing.T) {
 	})
 
 	t.Run("NonParticipatingAttemptClearsRevision", func(t *testing.T) {
-		user := &record.User{ID: 42, AuthStateGeneration: 3, OTPConfigGeneration: 5}
+		user := &record.User{ID: 42, AuthStateGeneration: 3, Level2Generation: 5}
 		ac := NewAuthContext(Request{CeremonyID: "ceremony-1", RememberBrowserMaxDays: 0})
 		ac.AuthState = AuthStateLevel1Password
 		ac.RememberBrowserRevision = "stale-rev"
@@ -1115,7 +1115,7 @@ func TestRecordLevel1Verified(t *testing.T) {
 
 func TestRememberBrowserOfferOptInAndSkipHelpers(t *testing.T) {
 	now := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
-	user := &record.User{ID: 42, AuthStateGeneration: 3, OTPConfigGeneration: 0}
+	user := &record.User{ID: 42, AuthStateGeneration: 3, Level2Generation: 0}
 
 	t.Run("OfferBoundsAndMatching", func(t *testing.T) {
 		offer, ok := NewRememberBrowserOffer(30, 14)
@@ -1154,9 +1154,9 @@ func TestRememberBrowserOfferOptInAndSkipHelpers(t *testing.T) {
 		assert.Equal(t, now, optIn.PasswordVerifiedAt)
 		assert.Equal(t, now.Add(time.Minute), optIn.OTPVerifiedAt)
 		require.NotNil(t, optIn.AuthStateGeneration)
-		require.NotNil(t, optIn.OTPConfigGeneration)
+		require.NotNil(t, optIn.Level2Generation)
 		assert.Equal(t, int64(3), *optIn.AuthStateGeneration)
-		assert.Equal(t, int64(0), *optIn.OTPConfigGeneration, "explicit zero generation is valid")
+		assert.Equal(t, int64(0), *optIn.Level2Generation, "explicit zero generation is valid")
 
 		// Equal OTP and password instant is allowed (OTP at or after password).
 		sameInstantOptIn, ok := ac.NewRememberBrowserOptIn(7, RememberBrowserProofKindPasswordAndExistingTOTP, now)
@@ -1282,13 +1282,13 @@ func TestAdoptSession(t *testing.T) {
 		AuthTime:            time.Date(2026, 10, 10, 8, 0, 0, 0, time.UTC),
 		AuthMethods:         "pwd otp",
 		AuthStateGeneration: 3,
-		OTPConfigGeneration: 5,
-		User:                record.User{ID: 42, AuthStateGeneration: 9, OTPConfigGeneration: 6},
+		Level2Generation:    5,
+		User:                record.User{ID: 42, AuthStateGeneration: 9, Level2Generation: 6},
 	}
 	ac := &AuthContext{
-		AuthState:           AuthStateRequiresLevel1,
-		Scope:               "openid",
-		OTPConfigGeneration: func() *int64 { g := int64(7); return &g }(),
+		AuthState:        AuthStateRequiresLevel1,
+		Scope:            "openid",
+		Level2Generation: func() *int64 { g := int64(7); return &g }(),
 	}
 
 	ac.AdoptSession(userSession)
@@ -1302,13 +1302,13 @@ func TestAdoptSession(t *testing.T) {
 	assert.False(t, ac.Level1AuthCompleted, "level 1 was not performed in this ceremony (#129)")
 	assert.Equal(t, AuthStateRequiresLevel1, ac.AuthState, "the caller decides the next state")
 	assert.Equal(t, "openid", ac.Scope, "adopting writes no request field")
-	require.NotNil(t, ac.OTPConfigGeneration)
-	assert.Equal(t, int64(7), *ac.OTPConfigGeneration, "the OTP snapshot is not the session's to write")
+	require.NotNil(t, ac.Level2Generation)
+	assert.Equal(t, int64(7), *ac.Level2Generation, "the OTP snapshot is not the session's to write")
 	require.NotNil(t, ac.AdoptedSessionAuthTime)
 	assert.Truef(t, ac.AdoptedSessionAuthTime.Equal(userSession.AuthTime),
 		"the adopted auth_time is the session's, so the reuse bind can tell a session that moved from one that did not (#538): %v", ac.AdoptedSessionAuthTime)
-	require.NotNil(t, ac.OTPClaimGeneration)
-	assert.Equal(t, int64(5), *ac.OTPClaimGeneration,
+	require.NotNil(t, ac.Level2EvidenceGeneration)
+	assert.Equal(t, int64(5), *ac.Level2EvidenceGeneration,
 		"the claim is the session's snapshot and never the user's, or a removed authenticator's code is laundered into the next one's (#542)")
 	assert.Nil(t, ac.Level1VerifiedAt, "adopting verifies no first-level proof")
 }
@@ -1412,27 +1412,27 @@ func TestRecordOTPVerified(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			ac := &AuthContext{
-				AuthState:           AuthStateLevel2OTP,
-				AuthMethods:         tc.existingMethods,
-				OTPConfigGeneration: tc.existingGeneration,
-				OTPClaimGeneration:  tc.adoptedClaim,
-				Level1AuthCompleted: tc.level1Completed,
-				OTPKeyURL:           "otpauth://totp/spent",
-				UserID:              42,
-				Scope:               "openid",
+				AuthState:                AuthStateLevel2OTP,
+				AuthMethods:              tc.existingMethods,
+				Level2Generation:         tc.existingGeneration,
+				Level2EvidenceGeneration: tc.adoptedClaim,
+				Level1AuthCompleted:      tc.level1Completed,
+				OTPKeyURL:                "otpauth://totp/spent",
+				UserID:                   42,
+				Scope:                    "openid",
 			}
 
 			ac.RecordOTPVerified(now, tc.verifiedGeneration, tc.enrolled)
 
 			assert.Equal(t, tc.wantMethods, ac.AuthMethods)
-			require.NotNil(t, ac.OTPClaimGeneration)
-			assert.Equal(t, tc.verifiedGeneration, *ac.OTPClaimGeneration,
+			require.NotNil(t, ac.Level2EvidenceGeneration)
+			assert.Equal(t, tc.verifiedGeneration, *ac.Level2EvidenceGeneration,
 				"the claim is the authenticator this code was checked against or enrolled at (#542)")
 			if tc.wantOTPConfigGenNil {
-				assert.Nil(t, ac.OTPConfigGeneration)
+				assert.Nil(t, ac.Level2Generation)
 			} else {
-				require.NotNil(t, ac.OTPConfigGeneration)
-				assert.Equal(t, tc.wantOTPConfigGen, *ac.OTPConfigGeneration)
+				require.NotNil(t, ac.Level2Generation)
+				assert.Equal(t, tc.wantOTPConfigGen, *ac.Level2Generation)
 			}
 			require.NotNil(t, ac.AuthenticatedAt)
 			assert.True(t, now.Equal(*ac.AuthenticatedAt), "the instant verified")
@@ -1455,23 +1455,23 @@ func TestRecordRecoveryCodeVerified(t *testing.T) {
 	captured := int64(4)
 	adopted := int64(2)
 	ac := &AuthContext{
-		AuthState:           AuthStateLevel2OTP,
-		AuthMethods:         "pwd",
-		OTPConfigGeneration: &captured,
-		OTPClaimGeneration:  &adopted,
-		Level1AuthCompleted: true,
-		OTPKeyURL:           "otpauth://totp/spent",
-		UserID:              42,
+		AuthState:                AuthStateLevel2OTP,
+		AuthMethods:              "pwd",
+		Level2Generation:         &captured,
+		Level2EvidenceGeneration: &adopted,
+		Level1AuthCompleted:      true,
+		OTPKeyURL:                "otpauth://totp/spent",
+		UserID:                   42,
 	}
 
 	ac.RecordRecoveryCodeVerified(now, 4)
 
 	assert.Equal(t, "pwd recovery_code", ac.AuthMethods)
-	assert.True(t, ac.ClaimsOTP())
-	require.NotNil(t, ac.OTPClaimGeneration)
-	assert.Equal(t, int64(4), *ac.OTPClaimGeneration)
-	require.NotNil(t, ac.OTPConfigGeneration)
-	assert.Equal(t, int64(4), *ac.OTPConfigGeneration, "what level 2 captured is kept")
+	assert.True(t, ac.ClaimsLevel2())
+	require.NotNil(t, ac.Level2EvidenceGeneration)
+	assert.Equal(t, int64(4), *ac.Level2EvidenceGeneration)
+	require.NotNil(t, ac.Level2Generation)
+	assert.Equal(t, int64(4), *ac.Level2Generation, "what level 2 captured is kept")
 	require.NotNil(t, ac.AuthenticatedAt)
 	assert.True(t, now.Equal(*ac.AuthenticatedAt))
 	assert.Equal(t, time.UTC, ac.AuthenticatedAt.Location())
@@ -1482,25 +1482,48 @@ func TestRecordRecoveryCodeVerified(t *testing.T) {
 
 	t.Run("step-up recovery code on a marked session removes remembered_browser", func(t *testing.T) {
 		marked := &AuthContext{
-			AuthState:           AuthStateLevel2OTP,
-			AuthMethods:         "pwd remembered_browser",
-			OTPConfigGeneration: &captured,
-			OTPClaimGeneration:  &adopted,
-			Level1AuthCompleted: false,
-			UserID:              42,
+			AuthState:                AuthStateLevel2OTP,
+			AuthMethods:              "pwd remembered_browser",
+			Level2Generation:         &captured,
+			Level2EvidenceGeneration: &adopted,
+			Level1AuthCompleted:      false,
+			UserID:                   42,
 		}
 
 		marked.RecordRecoveryCodeVerified(now, 4)
 
 		assert.Equal(t, "pwd recovery_code", marked.AuthMethods)
-		assert.True(t, marked.ClaimsOTP())
+		assert.True(t, marked.ClaimsLevel2())
 		assert.False(t, marked.Level1AuthCompleted)
-		require.NotNil(t, marked.OTPClaimGeneration)
-		assert.Equal(t, int64(4), *marked.OTPClaimGeneration)
+		require.NotNil(t, marked.Level2EvidenceGeneration)
+		assert.Equal(t, int64(4), *marked.Level2EvidenceGeneration)
 		require.NotNil(t, marked.AuthenticatedAt)
 		assert.True(t, now.Equal(*marked.AuthenticatedAt))
 		assert.Equal(t, AuthStateAuthenticationCompleted, marked.AuthState)
 	})
+}
+
+func TestRecordLevel2Verified_KeepsFirstProofSnapshotDistinct(t *testing.T) {
+	now := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
+	firstProofGen := int64(2)
+	selectedGen := int64(3)
+	ac := &AuthContext{
+		AuthState:              AuthStateLevel2OTP,
+		AuthMethods:            "pwd",
+		Level1AuthCompleted:    true,
+		Level1Level2Generation: &firstProofGen,
+		Level2Generation:       &selectedGen,
+	}
+
+	ac.RecordLevel2Verified("otp", now, 4, true)
+
+	assert.Equal(t, "pwd otp", ac.AuthMethods)
+	require.NotNil(t, ac.Level1Level2Generation)
+	assert.Equal(t, int64(2), *ac.Level1Level2Generation, "first-proof level-2 snapshot stays distinct from enrollment readback")
+	require.NotNil(t, ac.Level2Generation)
+	assert.Equal(t, int64(4), *ac.Level2Generation, "enrollment updates the observed level-2 generation to promote")
+	require.NotNil(t, ac.Level2EvidenceGeneration)
+	assert.Equal(t, int64(4), *ac.Level2EvidenceGeneration, "fresh second proof records its verified generation as evidence")
 }
 
 func TestAuthContext_Level1ProofExpired(t *testing.T) {

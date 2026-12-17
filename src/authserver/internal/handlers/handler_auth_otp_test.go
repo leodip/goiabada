@@ -1024,11 +1024,11 @@ func TestHandleAuthOTPPost(t *testing.T) {
 			Return(true).Once()
 
 		user := &record.User{
-			ID:                  1,
-			Enabled:             true,
-			OTPEnabled:          true,
-			OTPSecretEncrypted:  encryptOTPForTest(t, otpSecret),
-			OTPConfigGeneration: 3,
+			ID:                 1,
+			Enabled:            true,
+			OTPEnabled:         true,
+			OTPSecretEncrypted: encryptOTPForTest(t, otpSecret),
+			Level2Generation:   3,
 		}
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
 
@@ -1113,11 +1113,11 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		authContext.UserID = 1
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{
-			ID:                  1,
-			Enabled:             true,
-			OTPEnabled:          true,
-			OTPSecretEncrypted:  encryptOTPForTest(t, otpSecret),
-			OTPConfigGeneration: 3,
+			ID:                 1,
+			Enabled:            true,
+			OTPEnabled:         true,
+			OTPSecretEncrypted: encryptOTPForTest(t, otpSecret),
+			Level2Generation:   3,
 		}, nil)
 		database.On("TryConsumeEnrolledUserOTPStep", mock.Anything, mock.Anything, int64(1), mock.Anything, int64(3)).
 			Return(true, nil)
@@ -1211,7 +1211,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 				return err == nil && decrypted == otpSecret
 			})).Return(true, nil).
 			Run(func(mock.Arguments) { calls = append(calls, "establish") }).Once()
-		database.On("IncrementUserOTPConfigGeneration", mock.Anything, otpEnrolTx, int64(1)).Return(int64(6), nil).
+		database.On("IncrementUserLevel2Generation", mock.Anything, otpEnrolTx, int64(1)).Return(int64(6), nil).
 			Run(func(mock.Arguments) { calls = append(calls, "increment") }).Once()
 		database.On("ClearPendingOTPEnrollment", mock.Anything, otpEnrolTx, int64(1)).Return(nil).
 			Run(func(mock.Arguments) { calls = append(calls, "clear") }).Once()
@@ -1258,7 +1258,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 				// captured. This ceremony answered the level 2 question by MOVING the counter,
 				// so promoting the older value at /auth/completed would leave the session it is
 				// about to create owing another prompt at once (#242).
-				ac.OTPConfigGeneration != nil && *ac.OTPConfigGeneration == 6 &&
+				ac.Level2Generation != nil && *ac.Level2Generation == 6 &&
 				// The enrolment key is spent: it has just proved the user holds the
 				// authenticator and nothing downstream reads it, so carrying it through
 				// /auth/completed, /auth/consent and /auth/issue, and leaving it in the
@@ -1367,7 +1367,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		// Neither is registered, so reaching either would already fail. Saying so explicitly is
 		// the point: a failed enable rolls back whole, and the counter must not move for an
 		// authenticator that was never established.
-		database.AssertNotCalled(t, "IncrementUserOTPConfigGeneration", mock.Anything, mock.Anything, mock.Anything)
+		database.AssertNotCalled(t, "IncrementUserLevel2Generation", mock.Anything, mock.Anything, mock.Anything)
 		require.ErrorIs(t, stub.BodyErr, updateError, "the body hands its error to the helper, which rolls back")
 
 		pageRenderer.AssertExpectations(t)
@@ -1428,7 +1428,7 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		stub := datamocks.ExpectRunInTransaction(database, otpEnrolTx)
 		database.On("TryEstablishUserOTP", mock.Anything, otpEnrolTx, int64(1), int64(0), mock.Anything).
 			Return(true, nil).Once()
-		database.On("IncrementUserOTPConfigGeneration", mock.Anything, otpEnrolTx, int64(1)).
+		database.On("IncrementUserLevel2Generation", mock.Anything, otpEnrolTx, int64(1)).
 			Return(int64(0), incrementError).Once()
 
 		// The clear sits after the increment inside the transaction, so a failed increment must
@@ -1493,11 +1493,11 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		user := &record.User{
-			ID:                  1,
-			Enabled:             true,
-			OTPEnabled:          true,
-			OTPSecretEncrypted:  encryptOTPForTest(t, otpSecret),
-			OTPConfigGeneration: 3,
+			ID:                 1,
+			Enabled:            true,
+			OTPEnabled:         true,
+			OTPSecretEncrypted: encryptOTPForTest(t, otpSecret),
+			Level2Generation:   3,
 		}
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
 
@@ -1684,11 +1684,11 @@ func TestHandleAuthOTPPost(t *testing.T) {
 		ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
 		user := &record.User{
-			ID:                  1,
-			Enabled:             true,
-			OTPEnabled:          true,
-			OTPSecretEncrypted:  encryptOTPForTest(t, otpSecret),
-			OTPConfigGeneration: 3,
+			ID:                 1,
+			Enabled:            true,
+			OTPEnabled:         true,
+			OTPSecretEncrypted: encryptOTPForTest(t, otpSecret),
+			Level2Generation:   3,
 		}
 		database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
 
@@ -1774,7 +1774,7 @@ func TestHandleAuthOTPPost_ALostEnrolmentEndsTheSignIn(t *testing.T) {
 			authContext.OTPKeyURL = otpTestKeyURL(otpSecret)
 			ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 
-			user := &record.User{ID: 1, Enabled: true, OTPEnabled: false, OTPConfigGeneration: 3}
+			user := &record.User{ID: 1, Enabled: true, OTPEnabled: false, Level2Generation: 3}
 			database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil)
 			database.On("TryConsumeUserOTPStep", mock.Anything, mock.Anything, int64(1), mock.Anything).
 				Return(true, nil)
@@ -1799,7 +1799,7 @@ func TestHandleAuthOTPPost_ALostEnrolmentEndsTheSignIn(t *testing.T) {
 			assert.Equal(t, []string{"begin", "establish", "commit", "clear-ceremony", "render"}, calls,
 				"the ceremony is cleared before the page commits the response, so its Set-Cookie still "+
 					"reaches the browser (#141)")
-			database.AssertNotCalled(t, "IncrementUserOTPConfigGeneration", mock.Anything, mock.Anything, mock.Anything)
+			database.AssertNotCalled(t, "IncrementUserLevel2Generation", mock.Anything, mock.Anything, mock.Anything)
 			database.AssertNotCalled(t, "ClearPendingOTPEnrollment", mock.Anything, mock.Anything, mock.Anything)
 			auditLogger.AssertNotCalled(t, "Log", mock.Anything, mock.Anything, mock.Anything)
 			ceremonyStore.AssertNotCalled(t, "RegenerateSession", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
@@ -1852,7 +1852,7 @@ func TestHandleAuthOTPPost_AnEnrolmentFormAfterAnEnrolmentElsewhereEndsTheSignIn
 	ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 	// The account has an authenticator now, set up after this ceremony rendered its enrolment.
 	database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).
-		Return(&record.User{ID: 1, Enabled: true, OTPEnabled: true, OTPConfigGeneration: 4}, nil)
+		Return(&record.User{ID: 1, Enabled: true, OTPEnabled: true, Level2Generation: 4}, nil)
 
 	ceremonyStore.On("ClearAuthContext", rr, req, testCeremonyID).Return(nil).Once()
 	pageRenderer.On("RenderTemplate", rr, req, "/layouts/no_menu_layout.html", "/auth_error.html",
@@ -1907,7 +1907,7 @@ func TestHandleAuthOTPPost_SpendsTheLimiterBudgetOnFailuresOnly(t *testing.T) {
 		// Only the accepted-code case reaches it, and this table covers both outcomes.
 		ceremonyStore.On("RegenerateSession", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 
-		user := &record.User{ID: 1, Enabled: true, OTPEnabled: enrolled, OTPConfigGeneration: 3}
+		user := &record.User{ID: 1, Enabled: true, OTPEnabled: enrolled, Level2Generation: 3}
 		template := "/auth_otp.html"
 		if enrolled {
 			user.OTPSecretEncrypted = encryptOTPForTest(t, otpSecret)
@@ -1928,13 +1928,13 @@ func TestHandleAuthOTPPost_SpendsTheLimiterBudgetOnFailuresOnly(t *testing.T) {
 		// #471 decision 3).
 		if enrolled {
 			database.On("TryConsumeEnrolledUserOTPStep", mock.Anything, mock.Anything, int64(1), mock.Anything,
-				user.OTPConfigGeneration).Return(consumed, nil).Maybe()
+				user.Level2Generation).Return(consumed, nil).Maybe()
 			// A refused code against the enrolled authenticator advances the consecutive
 			// count, a replay as much as a wrong code (#489); the enrollment half below
 			// verifies a supplied seed, which counts nothing.
 			expectOTPWriteTransactions(database)
 			database.On("IncrementUserOTPConsecutiveFailures", mock.Anything, mock.Anything, int64(1),
-				user.OTPConfigGeneration).
+				user.Level2Generation).
 				Return(false, nil).Maybe()
 		} else {
 			database.On("TryConsumeUserOTPStep", mock.Anything, mock.Anything, int64(1), mock.Anything).
@@ -2111,7 +2111,7 @@ func TestHandleAuthOTPPost_ANextStepCodeDiffersBetweenSignInAndSetup(t *testing.
 			authContext.Level1AuthCompleted = true
 			authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 			authContext.UserID = 1
-			user := &record.User{ID: 1, Enabled: true, OTPConfigGeneration: 3}
+			user := &record.User{ID: 1, Enabled: true, Level2Generation: 3}
 			if arm.enrolled {
 				user.OTPEnabled = true
 				user.OTPSecretEncrypted = encryptOTPForTest(t, otpSecret)
@@ -2211,7 +2211,7 @@ func TestHandleAuthOTPPost_EnrolmentAuditsRevokedPasswordGrantsOnlyWhenTokensRev
 		datamocks.ExpectRunInTransaction(database, otpEnrolTx)
 		database.On("TryEstablishUserOTP", mock.Anything, otpEnrolTx, int64(1), int64(0), mock.Anything).
 			Return(true, nil).Once()
-		database.On("IncrementUserOTPConfigGeneration", mock.Anything, otpEnrolTx, int64(1)).Return(int64(1), nil).Once()
+		database.On("IncrementUserLevel2Generation", mock.Anything, otpEnrolTx, int64(1)).Return(int64(1), nil).Once()
 		database.On("ClearPendingOTPEnrollment", mock.Anything, otpEnrolTx, int64(1)).Return(nil).Once()
 		database.On("ClearUserOTPConsecutiveFailures", mock.Anything, otpEnrolTx, int64(1)).Return(nil).Once()
 		database.On("GetPasswordGrantRefreshTokensByUserID", mock.Anything, otpEnrolTx, int64(1)).
@@ -2289,7 +2289,7 @@ func TestHandleAuthOTPPost_EnrolmentAuditsRevokedPasswordGrantsOnlyWhenTokensRev
 		datamocks.ExpectRunInTransaction(database, otpEnrolTx)
 		database.On("TryEstablishUserOTP", mock.Anything, otpEnrolTx, int64(1), int64(0), mock.Anything).
 			Return(true, nil).Once()
-		database.On("IncrementUserOTPConfigGeneration", mock.Anything, otpEnrolTx, int64(1)).Return(int64(1), nil).Once()
+		database.On("IncrementUserLevel2Generation", mock.Anything, otpEnrolTx, int64(1)).Return(int64(1), nil).Once()
 		database.On("ClearPendingOTPEnrollment", mock.Anything, otpEnrolTx, int64(1)).Return(nil).Once()
 		database.On("ClearUserOTPConsecutiveFailures", mock.Anything, otpEnrolTx, int64(1)).Return(nil).Once()
 		database.On("GetPasswordGrantRefreshTokensByUserID", mock.Anything, otpEnrolTx, int64(1)).

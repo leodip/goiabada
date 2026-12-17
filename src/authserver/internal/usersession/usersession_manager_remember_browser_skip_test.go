@@ -32,12 +32,12 @@ func makeUnitSkipReference(t *testing.T, user *record.User, secret rememberedbro
 		CreatedAt:           now.Add(-2 * time.Hour),
 		ExpiresAt:           now.Add(20 * 24 * time.Hour),
 		AuthStateGeneration: user.AuthStateGeneration,
-		OTPConfigGeneration: user.OTPConfigGeneration,
+		Level2Generation:    user.Level2Generation,
 	}
 	db.EXPECT().GetRememberedBrowserBySecretHash(mock.Anything, (*sql.Tx)(nil), secret.Digest()).Return(row, nil).Once()
 	db.EXPECT().GetUserByID(mock.Anything, (*sql.Tx)(nil), user.ID).Return(user, nil).Once()
 	authGen := user.AuthStateGeneration
-	otpGen := user.OTPConfigGeneration
+	otpGen := user.Level2Generation
 	ref, err := rememberedbrowser.SelectSkipCandidate(context.Background(), db, rememberedbrowser.SkipSelectionRequest{
 		UserID:          user.ID,
 		PresentedSecret: secret,
@@ -48,7 +48,7 @@ func makeUnitSkipReference(t *testing.T, user *record.User, secret rememberedbro
 			Ceremony:            rememberedbrowser.CeremonyActive,
 			PasswordVerifiedAt:  now.Add(-2 * time.Minute),
 			AuthStateGeneration: &authGen,
-			OTPConfigGeneration: &otpGen,
+			Level2Generation:    &otpGen,
 		},
 		Now: now,
 	})
@@ -94,7 +94,7 @@ func TestStartNewUserSessionWithSkip_LockOrderPostWaitClockAndDecline(t *testing
 		OTPEnabled:          true,
 		OTPSecretEncrypted:  []byte("enc-secret"),
 		AuthStateGeneration: 3,
-		OTPConfigGeneration: 2,
+		Level2Generation:    2,
 	}
 	client := &record.Client{
 		ID:                       9,
@@ -122,7 +122,7 @@ func TestStartNewUserSessionWithSkip_LockOrderPostWaitClockAndDecline(t *testing
 		CreatedAt:           now.Add(-2 * time.Hour),
 		ExpiresAt:           now.Add(20 * 24 * time.Hour),
 		AuthStateGeneration: user.AuthStateGeneration,
-		OTPConfigGeneration: user.OTPConfigGeneration,
+		Level2Generation:    user.Level2Generation,
 	}
 
 	t.Run("acquires locks in decision 5 order, samples post-wait clock, and stamps canonical proof and association", func(t *testing.T) {
@@ -186,7 +186,7 @@ func TestStartNewUserSessionWithSkip_LockOrderPostWaitClockAndDecline(t *testing
 			return postWaitNow
 		}
 
-		otpGen := user.OTPConfigGeneration
+		otpGen := user.Level2Generation
 		sess, _, skipRes, err := mgr.StartNewUserSessionWithSkip(
 			context.Background(), client.ID,
 			Authentication{
@@ -228,7 +228,7 @@ func TestStartNewUserSessionWithSkip_LockOrderPostWaitClockAndDecline(t *testing
 		mgr := NewManager(db)
 		mgr.now = func() time.Time { return now }
 
-		otpGen := user.OTPConfigGeneration
+		otpGen := user.Level2Generation
 		sess, removed, skipRes, err := mgr.StartNewUserSessionWithSkip(
 			context.Background(), client.ID,
 			Authentication{
@@ -271,7 +271,7 @@ func TestStartNewUserSessionWithSkip_LockOrderPostWaitClockAndDecline(t *testing
 		mgr := NewManager(db)
 		mgr.now = func() time.Time { return now }
 
-		otpGen := user.OTPConfigGeneration
+		otpGen := user.Level2Generation
 		sess, _, skipRes, err := mgr.StartNewUserSessionWithSkip(
 			context.Background(), client.ID,
 			Authentication{
@@ -306,7 +306,7 @@ func TestBindUserSessionWithSkip_LockOrderAssociationAndConflictRetry(t *testing
 		OTPEnabled:          true,
 		OTPSecretEncrypted:  []byte("enc-secret"),
 		AuthStateGeneration: 3,
-		OTPConfigGeneration: 2,
+		Level2Generation:    2,
 	}
 	client := &record.Client{
 		ID:                       9,
@@ -334,14 +334,14 @@ func TestBindUserSessionWithSkip_LockOrderAssociationAndConflictRetry(t *testing
 		CreatedAt:           now.Add(-2 * time.Hour),
 		ExpiresAt:           now.Add(20 * 24 * time.Hour),
 		AuthStateGeneration: user.AuthStateGeneration,
-		OTPConfigGeneration: user.OTPConfigGeneration,
+		Level2Generation:    user.Level2Generation,
 	}
 
 	t.Run("requires replace=true", func(t *testing.T) {
 		t.Parallel()
 		db := datamocks.NewDatabase(t)
 		mgr := NewManager(db)
-		otpGen := user.OTPConfigGeneration
+		otpGen := user.Level2Generation
 		sess, skipRes, err := mgr.BindUserSessionWithSkip(
 			context.Background(), "sess-1", client.ID,
 			Authentication{
@@ -385,7 +385,7 @@ func TestBindUserSessionWithSkip_LockOrderAssociationAndConflictRetry(t *testing
 				AuthMethods:                   "pwd otp",
 				ACRLevel:                      record.ACRLevel2Mandatory,
 				AuthStateGeneration:           user.AuthStateGeneration,
-				OTPConfigGeneration:           1,
+				Level2Generation:              1,
 				RememberedBrowserManagementID: sql.NullString{String: "fedcba9876543210fedcba9876543210", Valid: true},
 			}
 			db.EXPECT().GetUserByIDForUpdate(mock.Anything, tx, user.ID).Return(user, nil).Once()
@@ -402,7 +402,7 @@ func TestBindUserSessionWithSkip_LockOrderAssociationAndConflictRetry(t *testing
 					s.Level1AuthTime.Equal(pwdAt) &&
 					s.KeepSignedIn
 			})).Return(nil).Once()
-			db.EXPECT().PromoteUserSessionOTPConfigGeneration(mock.Anything, tx, existing.ID, user.OTPConfigGeneration).Return(nil).Once()
+			db.EXPECT().PromoteUserSessionLevel2Generation(mock.Anything, tx, existing.ID, user.Level2Generation).Return(nil).Once()
 			db.EXPECT().SetUserSessionRememberedBrowserManagementID(mock.Anything, tx, existing.ID, user.ID, mgmtID).Return(true, nil).Once()
 			if i == 0 {
 				db.EXPECT().CreateUserSessionClient(mock.Anything, tx, mock.Anything).Return(data.ErrUniqueViolation).Once()
@@ -414,7 +414,7 @@ func TestBindUserSessionWithSkip_LockOrderAssociationAndConflictRetry(t *testing
 		mgr := NewManager(db)
 		mgr.now = func() time.Time { return now }
 
-		otpGen := user.OTPConfigGeneration
+		otpGen := user.Level2Generation
 		bound, skipRes, err := mgr.BindUserSessionWithSkip(
 			context.Background(), "sess-60", client.ID,
 			Authentication{
@@ -433,7 +433,7 @@ func TestBindUserSessionWithSkip_LockOrderAssociationAndConflictRetry(t *testing
 		assert.Equal(t, 2, attempt)
 		assert.Equal(t, record.ACRLevel2Optional, bound.ACRLevel)
 		assert.Equal(t, "pwd "+oidc.AMRRememberedBrowser, bound.AuthMethods)
-		assert.Equal(t, user.OTPConfigGeneration, bound.OTPConfigGeneration)
+		assert.Equal(t, user.Level2Generation, bound.Level2Generation)
 		assert.True(t, bound.RememberedBrowserManagementID.Valid)
 		assert.Equal(t, mgmtID, bound.RememberedBrowserManagementID.String)
 		assert.True(t, skipRes.Confirmed)
@@ -464,7 +464,7 @@ func TestBindUserSessionWithSkip_LockOrderAssociationAndConflictRetry(t *testing
 		mgr := NewManager(db)
 		mgr.now = func() time.Time { return now }
 
-		otpGen := user.OTPConfigGeneration
+		otpGen := user.Level2Generation
 		bound, skipRes, err := mgr.BindUserSessionWithSkip(
 			context.Background(), existing.SessionIdentifier, client.ID,
 			Authentication{
@@ -506,7 +506,7 @@ func TestBindUserSessionWithSkip_LockOrderAssociationAndConflictRetry(t *testing
 		db.EXPECT().GetUserSessionBySessionIdentifier(mock.Anything, tx, existing.SessionIdentifier).Return(existing, nil).Once()
 
 		mgr := NewManager(db).WithNow(func() time.Time { return now })
-		otpGen := user.OTPConfigGeneration
+		otpGen := user.Level2Generation
 		bound, skipRes, err := mgr.BindUserSessionWithSkip(
 			context.Background(), existing.SessionIdentifier, client.ID,
 			Authentication{
@@ -586,7 +586,7 @@ func TestBindUserSessionWithSkip_LockOrderAssociationAndConflictRetry(t *testing
 				db.EXPECT().GetUserSessionBySessionIdentifier(mock.Anything, tx, tc.existing.SessionIdentifier).Return(tc.existing, nil).Once()
 
 				mgr := NewManager(db).WithNow(func() time.Time { return now })
-				otpGen := user.OTPConfigGeneration
+				otpGen := user.Level2Generation
 				bound, skipRes, err := mgr.BindUserSessionWithSkip(
 					context.Background(), tc.existing.SessionIdentifier, client.ID,
 					Authentication{

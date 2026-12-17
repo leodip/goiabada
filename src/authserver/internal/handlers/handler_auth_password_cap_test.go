@@ -84,7 +84,7 @@ func TestPasswordCap_ExpiredPasswordRestartsAtPreCompletionStepsAndCompleted(t *
 			Enabled:             true,
 			AuthStateGeneration: preCompletionGeneration,
 			OTPEnabled:          true,
-			OTPConfigGeneration: 2,
+			Level2Generation:    2,
 		}
 	}
 
@@ -580,7 +580,7 @@ func TestPasswordCap_AcceptedCodeDoesNotMovePasswordTime(t *testing.T) {
 		AuthStateGeneration: otpProofGeneration,
 		OTPEnabled:          true,
 		OTPSecretEncrypted:  encSecret,
-		OTPConfigGeneration: 3,
+		Level2Generation:    3,
 	}
 	f.database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(user, nil).Once()
 	f.database.On("TryConsumeEnrolledUserOTPStep", mock.Anything, mock.Anything, int64(1), mock.AnythingOfType("int64"), int64(3)).

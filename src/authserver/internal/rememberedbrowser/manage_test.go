@@ -154,7 +154,7 @@ func TestListActiveEntriesTx_LockOrderIneligibleUserAndRetryIsolation(t *testing
 			CreatedAt:           now.Add(-time.Hour),
 			ExpiresAt:           now.Add(24 * time.Hour),
 			AuthStateGeneration: user.AuthStateGeneration,
-			OTPConfigGeneration: user.OTPConfigGeneration,
+			Level2Generation:    user.Level2Generation,
 		}
 
 		var order []string
@@ -197,7 +197,7 @@ func TestListActiveEntriesTx_LockOrderIneligibleUserAndRetryIsolation(t *testing
 			CreatedAt:           createdAt,
 			ExpiresAt:           expiresAt,
 			AuthStateGeneration: user.AuthStateGeneration,
-			OTPConfigGeneration: user.OTPConfigGeneration,
+			Level2Generation:    user.Level2Generation,
 		}
 		lockedSettings := &record.Settings{
 			ID:                          1,
@@ -320,7 +320,7 @@ func TestListActiveEntriesTx_LockOrderIneligibleUserAndRetryIsolation(t *testing
 			CreatedAt:           now.Add(-time.Hour),
 			ExpiresAt:           deadline,
 			AuthStateGeneration: user.AuthStateGeneration,
-			OTPConfigGeneration: user.OTPConfigGeneration,
+			Level2Generation:    user.Level2Generation,
 		}
 
 		datamocks.ExpectRunInTransactionRerun(db, tx)
@@ -362,31 +362,31 @@ func TestListActiveEntriesTx_LockOrderIneligibleUserAndRetryIsolation(t *testing
 				ID: 10, UserID: 7, ManagementID: testCanonicalManagementID('1'),
 				BrowserName: "ID10-Newest", BrowserOS: "Linux",
 				CreatedAt: base.Add(3 * time.Hour), ExpiresAt: now.Add(10 * 24 * time.Hour),
-				AuthStateGeneration: user.AuthStateGeneration, OTPConfigGeneration: user.OTPConfigGeneration,
+				AuthStateGeneration: user.AuthStateGeneration, Level2Generation: user.Level2Generation,
 			},
 			{
 				ID: 30, UserID: 7, ManagementID: testCanonicalManagementID('3'),
 				BrowserName: "ID30-TieHigh", BrowserOS: "iOS",
 				CreatedAt: base.Add(2 * time.Hour), ExpiresAt: now.Add(10 * 24 * time.Hour),
-				AuthStateGeneration: user.AuthStateGeneration, OTPConfigGeneration: user.OTPConfigGeneration,
+				AuthStateGeneration: user.AuthStateGeneration, Level2Generation: user.Level2Generation,
 			},
 			{
 				ID: 20, UserID: 7, ManagementID: testCanonicalManagementID('2'),
 				BrowserName: "ID20-TieLow", BrowserOS: "macOS",
 				CreatedAt: base.Add(2 * time.Hour), ExpiresAt: now.Add(10 * 24 * time.Hour),
-				AuthStateGeneration: user.AuthStateGeneration, OTPConfigGeneration: user.OTPConfigGeneration,
+				AuthStateGeneration: user.AuthStateGeneration, Level2Generation: user.Level2Generation,
 			},
 			{
 				ID: 25, UserID: 7, ManagementID: testCanonicalManagementID('4'),
 				BrowserName: "ID25-Oldest", BrowserOS: "Windows",
 				CreatedAt: base.Add(1 * time.Hour), ExpiresAt: now.Add(10 * 24 * time.Hour),
-				AuthStateGeneration: user.AuthStateGeneration, OTPConfigGeneration: user.OTPConfigGeneration,
+				AuthStateGeneration: user.AuthStateGeneration, Level2Generation: user.Level2Generation,
 			},
 			{
 				ID: 5, UserID: 7, ManagementID: testCanonicalManagementID('5'),
 				BrowserName: "ID5-Expired", BrowserOS: "Linux",
 				CreatedAt: base, ExpiresAt: now.Add(-time.Second),
-				AuthStateGeneration: user.AuthStateGeneration, OTPConfigGeneration: user.OTPConfigGeneration,
+				AuthStateGeneration: user.AuthStateGeneration, Level2Generation: user.Level2Generation,
 			},
 		}
 

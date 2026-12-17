@@ -30,7 +30,7 @@ func markedOptionalCodeFixture(now time.Time) (
 		OTPEnabled:          true,
 		OTPSecretEncrypted:  []byte("sealed-totp"),
 		AuthStateGeneration: 5,
-		OTPConfigGeneration: 3,
+		Level2Generation:    3,
 	}
 	settings := &record.Settings{
 		ID:                              1,
@@ -54,7 +54,7 @@ func markedOptionalCodeFixture(now time.Time) (
 		CreatedAt:           now.Add(-24 * time.Hour),
 		ExpiresAt:           now.Add(29 * 24 * time.Hour),
 		AuthStateGeneration: user.AuthStateGeneration,
-		OTPConfigGeneration: user.OTPConfigGeneration,
+		Level2Generation:    user.Level2Generation,
 	}
 	session := &record.UserSession{
 		ID:                            55,
@@ -67,7 +67,7 @@ func markedOptionalCodeFixture(now time.Time) (
 		ACRLevel:                      record.ACRLevel2Optional,
 		AuthMethods:                   oidc.AuthMethodPassword.String() + " " + oidc.AMRRememberedBrowser,
 		AuthStateGeneration:           user.AuthStateGeneration,
-		OTPConfigGeneration:           user.OTPConfigGeneration,
+		Level2Generation:              user.Level2Generation,
 		RememberedBrowserManagementID: sql.NullString{String: mgmtID, Valid: true},
 	}
 
@@ -302,7 +302,7 @@ func TestIssueAuthCodeTx_MarkedOptionalCodeRefusals(t *testing.T) {
 				u.OTPConsecutiveFailures = record.OTPConsecutiveFailureLimit
 			}},
 			{"OTP config generation moved", func(_ *CreateCodeInput, u *record.User, _ *record.Settings, _ *record.Client, _ **record.RememberedBrowser, _ *record.UserSession) {
-				u.OTPConfigGeneration++
+				u.Level2Generation++
 			}},
 			{"EvaluatePolicy denies stale adoption or mismatched bound skip", func(in *CreateCodeInput, _ *record.User, _ *record.Settings, _ *record.Client, _ **record.RememberedBrowser, _ *record.UserSession) {
 				in.RememberedBrowser.EvaluatePolicy = func(time.Time, *record.Settings, *record.Client, *record.User, *record.UserSession, bool) bool {

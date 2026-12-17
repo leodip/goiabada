@@ -247,7 +247,7 @@ func preCompletionSteps() []preCompletionStepSpec {
 				return f.getRequest("/auth/level2", sessionID)
 			},
 			assertClean: func(t *testing.T, f *preCompletionProofFixture) {
-				assert.Nil(t, f.authContext.OTPConfigGeneration)
+				assert.Nil(t, f.authContext.Level2Generation)
 			},
 		},
 		{
@@ -688,14 +688,14 @@ func TestPreCompletionSteps_ProofStandingProceeds(t *testing.T) {
 				ID:                  1,
 				Enabled:             true,
 				OTPEnabled:          true,
-				OTPConfigGeneration: 3,
+				Level2Generation:    3,
 				AuthStateGeneration: preCompletionGeneration,
 			}, nil).Once()
 			f.database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
 				Return(&record.Client{ID: 10, ClientIdentifier: "test-client", DefaultACRLevel: record.ACRLevel2Optional}, nil).Once()
 			f.ceremonyStore.On("SaveAuthContext", mock.Anything, mock.Anything, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
 				return ac.AuthState == ceremony.AuthStateLevel2OTP &&
-					ac.OTPConfigGeneration != nil && *ac.OTPConfigGeneration == 3
+					ac.Level2Generation != nil && *ac.Level2Generation == 3
 			})).Return(nil).Once()
 
 			req := f.getRequest("/auth/level2", mode.sessionID)

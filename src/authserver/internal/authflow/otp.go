@@ -569,7 +569,7 @@ func (o *OTPSubmission) runCode(ctx context.Context, browser otpSubmissionBrowse
 		return o.refuse(ctx, browser, settings, authContext, refusalUser, now, result, OTPClockAhead)
 	}
 
-	verifiedGeneration := user.OTPConfigGeneration
+	verifiedGeneration := user.Level2Generation
 	enrolled := false
 	var recoveryCodes []string
 	if !user.OTPEnabled {
@@ -704,7 +704,7 @@ func (o *OTPSubmission) runRecoveryCode(ctx context.Context, browser otpSubmissi
 	result.NoticeRecoveryCodesLeft = used.Remaining
 
 	transition := captureRememberedBrowserTransition(authContext)
-	authContext.RecordRecoveryCodeVerified(nowUTC(o.now), user.OTPConfigGeneration)
+	authContext.RecordRecoveryCodeVerified(nowUTC(o.now), user.Level2Generation)
 
 	result.Answer = OTPAccepted
 	result.NextStep = "/auth/completed"

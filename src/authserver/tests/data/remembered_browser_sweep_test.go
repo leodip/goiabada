@@ -38,7 +38,7 @@ func TestDeleteExpiredOrInvalidatedRememberedBrowsers_MixedRowsExactCutoffClient
 	almostLockedEntry, _ := seedRememberedBrowserOn(t, database, almostLockedOwner,
 		created, nowUTC.Add(7*24*time.Hour), sql.NullTime{}, "Safari 18", "macOS")
 	for i := range record.OTPConsecutiveFailureLimit - 1 {
-		disabled, err := database.IncrementUserOTPConsecutiveFailures(ctx, nil, almostLockedOwner.ID, almostLockedOwner.OTPConfigGeneration)
+		disabled, err := database.IncrementUserOTPConsecutiveFailures(ctx, nil, almostLockedOwner.ID, almostLockedOwner.Level2Generation)
 		require.NoError(t, err)
 		require.Falsef(t, disabled, "failure %d must not disable authenticator", i+1)
 	}
@@ -80,12 +80,12 @@ func TestDeleteExpiredOrInvalidatedRememberedBrowsers_MixedRowsExactCutoffClient
 		return err
 	}))
 
-	// 4. Stale OTPConfigGeneration (authenticator replaced).
+	// 4. Stale Level2Generation (authenticator replaced).
 	staleOTPOwner := createEligibleOTPUserOn(t, database)
 	staleOTP, _ := seedRememberedBrowserOn(t, database, staleOTPOwner,
 		created, nowUTC.Add(7*24*time.Hour), sql.NullTime{}, "StaleOTP", "Linux")
 	require.NoError(t, database.RunInTransaction(ctx, func(tx *sql.Tx) error {
-		_, err := database.IncrementUserOTPConfigGeneration(ctx, tx, staleOTPOwner.ID)
+		_, err := database.IncrementUserLevel2Generation(ctx, tx, staleOTPOwner.ID)
 		return err
 	}))
 
@@ -103,7 +103,7 @@ func TestDeleteExpiredOrInvalidatedRememberedBrowsers_MixedRowsExactCutoffClient
 	removedOTPOwner := createEligibleOTPUserOn(t, database)
 	removedOTPEntry, _ := seedRememberedBrowserOn(t, database, removedOTPOwner,
 		created, nowUTC.Add(7*24*time.Hour), sql.NullTime{}, "RemovedOTP", "Linux")
-	removed, err := database.TryRemoveUserOTP(ctx, nil, removedOTPOwner.ID, removedOTPOwner.OTPConfigGeneration)
+	removed, err := database.TryRemoveUserOTP(ctx, nil, removedOTPOwner.ID, removedOTPOwner.Level2Generation)
 	require.NoError(t, err)
 	require.True(t, removed)
 
@@ -126,7 +126,7 @@ func TestDeleteExpiredOrInvalidatedRememberedBrowsers_MixedRowsExactCutoffClient
 	lockedEntry, _ := seedRememberedBrowserOn(t, database, lockedOwner,
 		created, nowUTC.Add(7*24*time.Hour), sql.NullTime{}, "LockedOTP", "Linux")
 	for i := range record.OTPConsecutiveFailureLimit {
-		disabled, incErr := database.IncrementUserOTPConsecutiveFailures(ctx, nil, lockedOwner.ID, lockedOwner.OTPConfigGeneration)
+		disabled, incErr := database.IncrementUserOTPConsecutiveFailures(ctx, nil, lockedOwner.ID, lockedOwner.Level2Generation)
 		require.NoError(t, incErr)
 		if i == record.OTPConsecutiveFailureLimit-1 {
 			require.True(t, disabled)

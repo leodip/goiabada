@@ -52,7 +52,7 @@ func TestHandleAuthOTPPost_TellsTheLockoutWhenTheRefusalCannotBeShown(t *testing
 	database.On("GetUserByID", mock.Anything, mock.Anything, user.ID).Return(user, nil).Once()
 	expectOTPWriteTransactions(database)
 	expectUserRowLocked(database, user)
-	database.On("IncrementUserOTPConsecutiveFailures", mock.Anything, otpWriteTx, user.ID, user.OTPConfigGeneration).
+	database.On("IncrementUserOTPConsecutiveFailures", mock.Anything, otpWriteTx, user.ID, user.Level2Generation).
 		Return(true, nil).Once()
 	database.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "test-client").
 		Return((*record.Client)(nil), errors.New("client read unavailable")).Once()

@@ -93,7 +93,7 @@ type RememberBrowserOptIn struct {
 	PasswordVerifiedAt  time.Time                `json:"PasswordVerifiedAt"`
 	OTPVerifiedAt       time.Time                `json:"OtpVerifiedAt"`
 	AuthStateGeneration *int64                   `json:"AuthStateGeneration"`
-	OTPConfigGeneration *int64                   `json:"OtpConfigGeneration"`
+	Level2Generation    *int64                   `json:"OtpConfigGeneration"`
 }
 
 // OpaqueSkipReference carries #1169's marshaled rememberedbrowser.SkipReference JSON across
@@ -127,7 +127,7 @@ type RememberBrowserBoundSkip struct {
 	AuthenticatedAt     time.Time       `json:"AuthenticatedAt"`
 	ManagementID        string          `json:"ManagementId"`
 	AuthStateGeneration *int64          `json:"AuthStateGeneration"`
-	OTPConfigGeneration *int64          `json:"OtpConfigGeneration"`
+	Level2Generation    *int64          `json:"OtpConfigGeneration"`
 }
 
 // RememberBrowserExpectation is the exact prior state a conditional ceremony write requires on the
@@ -378,15 +378,15 @@ func (ac *AuthContext) NewRememberBrowserBoundSkip(userSession *record.UserSessi
 		return nil, false
 	}
 	if ac.Level1Level2Generation == nil || *ac.Level1Level2Generation < 0 ||
-		userSession.OTPConfigGeneration != *ac.Level1Level2Generation {
+		userSession.Level2Generation != *ac.Level1Level2Generation {
 		return nil, false
 	}
-	if ac.OTPConfigGeneration != nil && *ac.OTPConfigGeneration != userSession.OTPConfigGeneration {
+	if ac.Level2Generation != nil && *ac.Level2Generation != userSession.Level2Generation {
 		return nil, false
 	}
 
 	authGen := userSession.AuthStateGeneration
-	otpGen := userSession.OTPConfigGeneration
+	otpGen := userSession.Level2Generation
 	return &RememberBrowserBoundSkip{
 		UserID:              userSession.UserID,
 		SessionIdentifier:   userSession.SessionIdentifier,
@@ -396,7 +396,7 @@ func (ac *AuthContext) NewRememberBrowserBoundSkip(userSession *record.UserSessi
 		AuthenticatedAt:     userSession.AuthTime.UTC(),
 		ManagementID:        userSession.RememberedBrowserManagementID.String,
 		AuthStateGeneration: &authGen,
-		OTPConfigGeneration: &otpGen,
+		Level2Generation:    &otpGen,
 	}, true
 }
 
@@ -444,9 +444,9 @@ func (s RememberBrowserBoundSkip) ValidForContext(ac *AuthContext) bool {
 		ac.AuthStateGeneration != *s.AuthStateGeneration {
 		return false
 	}
-	if s.OTPConfigGeneration == nil || *s.OTPConfigGeneration < 0 ||
-		ac.Level1Level2Generation == nil || *ac.Level1Level2Generation != *s.OTPConfigGeneration ||
-		ac.OTPConfigGeneration == nil || *ac.OTPConfigGeneration != *s.OTPConfigGeneration {
+	if s.Level2Generation == nil || *s.Level2Generation < 0 ||
+		ac.Level1Level2Generation == nil || *ac.Level1Level2Generation != *s.Level2Generation ||
+		ac.Level2Generation == nil || *ac.Level2Generation != *s.Level2Generation {
 		return false
 	}
 	return true
@@ -478,7 +478,7 @@ func (o *RememberBrowserOptIn) ValidForCeiling(frozenMaxDays int) bool {
 	if o.AuthStateGeneration == nil || *o.AuthStateGeneration < 0 {
 		return false
 	}
-	if o.OTPConfigGeneration == nil || *o.OTPConfigGeneration < 0 {
+	if o.Level2Generation == nil || *o.Level2Generation < 0 {
 		return false
 	}
 	return true
@@ -499,7 +499,7 @@ func (o *RememberBrowserOptIn) ValidForContext(ac *AuthContext) bool {
 	if ac.Level1AuthStateGeneration == nil || *ac.Level1AuthStateGeneration != *o.AuthStateGeneration {
 		return false
 	}
-	if ac.Level1Level2Generation == nil || *ac.Level1Level2Generation != *o.OTPConfigGeneration {
+	if ac.Level1Level2Generation == nil || *ac.Level1Level2Generation != *o.Level2Generation {
 		return false
 	}
 	if ac.AuthStateGeneration != *o.AuthStateGeneration {
@@ -529,9 +529,9 @@ func (o *RememberBrowserOptIn) clone() *RememberBrowserOptIn {
 		v := *o.AuthStateGeneration
 		copied.AuthStateGeneration = &v
 	}
-	if o.OTPConfigGeneration != nil {
-		v := *o.OTPConfigGeneration
-		copied.OTPConfigGeneration = &v
+	if o.Level2Generation != nil {
+		v := *o.Level2Generation
+		copied.Level2Generation = &v
 	}
 	return &copied
 }
@@ -579,7 +579,7 @@ func (ac *AuthContext) NewRememberBrowserOptIn(acceptedDays int, proofKind Remem
 		PasswordVerifiedAt:  ac.Level1VerifiedAt.UTC(),
 		OTPVerifiedAt:       otpVerifiedAt.UTC(),
 		AuthStateGeneration: &authGen,
-		OTPConfigGeneration: &otpGen,
+		Level2Generation:    &otpGen,
 	}, true
 }
 

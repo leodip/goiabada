@@ -298,7 +298,7 @@ func newTwelveStepFixture(t *testing.T, row twelveStepRow, proofIsLevel1 bool, c
 			AuthStateGeneration: gen,
 			OTPEnabled:          true,
 			OTPSecretEncrypted:  encryptedSecret,
-			OTPConfigGeneration: 2,
+			Level2Generation:    2,
 		}
 	}
 

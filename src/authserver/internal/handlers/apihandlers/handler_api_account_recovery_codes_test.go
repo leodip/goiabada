@@ -38,7 +38,7 @@ func recoveryCodesUser(t *testing.T) *record.User {
 	t.Helper()
 	hash, err := passwordhash.Hash(recoveryCodesPassword)
 	require.NoError(t, err)
-	return &record.User{ID: 81, Enabled: true, PasswordHash: hash, OTPEnabled: true, OTPConfigGeneration: 4}
+	return &record.User{ID: 81, Enabled: true, PasswordHash: hash, OTPEnabled: true, Level2Generation: 4}
 }
 
 func recoveryCodesGetRequest(t *testing.T) *http.Request {
@@ -216,7 +216,7 @@ func TestHandleAccountRecoveryCodesPost_WhitespacePasswordIsCompared(t *testing.
 				auditLogger := handlersmocks.NewAuditLogger(t)
 				hash, err := passwordhash.Hash(tc.password)
 				require.NoError(t, err)
-				user := &record.User{ID: 81, Enabled: true, PasswordHash: hash, OTPEnabled: true, OTPConfigGeneration: 4}
+				user := &record.User{ID: 81, Enabled: true, PasswordHash: hash, OTPEnabled: true, Level2Generation: 4}
 				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), recoveryCodesSubject).Return(user, nil).Once()
 
 				datamocks.ExpectRunInTransaction(database, recoveryCodesTx)
@@ -257,7 +257,7 @@ func TestHandleAccountRecoveryCodesPost_WhitespacePasswordIsCompared(t *testing.
 				auditLogger := handlersmocks.NewAuditLogger(t)
 				hash, err := passwordhash.Hash(tc.stored)
 				require.NoError(t, err)
-				user := &record.User{ID: 81, Enabled: true, PasswordHash: hash, OTPEnabled: true, OTPConfigGeneration: 4}
+				user := &record.User{ID: 81, Enabled: true, PasswordHash: hash, OTPEnabled: true, Level2Generation: 4}
 				database.On("GetUserBySubject", mock.Anything, (*sql.Tx)(nil), recoveryCodesSubject).Return(user, nil).Once()
 				auditLogger.On("Log", mock.Anything, audit.EventAuthFailedPwd, map[string]interface{}{
 					"user_id":        user.ID,

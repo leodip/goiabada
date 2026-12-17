@@ -82,7 +82,7 @@ func TestHandleAuthOTPPost_ARotationFindingItsCeremonyReplacedAnswersNoLongerAct
 	authContext.Level1VerifiedAt = recentPasswordVerifiedAt()
 	ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 	database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).Return(&record.User{
-		ID: 1, Enabled: true, OTPEnabled: true, OTPSecretEncrypted: encryptOTPForTest(t, otpSecret), OTPConfigGeneration: 3,
+		ID: 1, Enabled: true, OTPEnabled: true, OTPSecretEncrypted: encryptOTPForTest(t, otpSecret), Level2Generation: 3,
 	}, nil)
 	database.On("TryConsumeEnrolledUserOTPStep", mock.Anything, mock.Anything, int64(1), mock.Anything, int64(3)).
 		Return(true, nil)
@@ -135,8 +135,8 @@ func TestHandleAuthCompletedGet_AReuseArmRotationFindingItsCeremonyReplacedAnswe
 	authContext.Scope = "openid"
 	authContext.AuthMethods = "pwd otp"
 	authContext.AuthenticatedAt = &authenticatedAt
-	authContext.OTPConfigGeneration = &captured
-	authContext.OTPClaimGeneration = &captured
+	authContext.Level2Generation = &captured
+	authContext.Level2EvidenceGeneration = &captured
 	ceremonyStore.On("GetAuthContext", mock.Anything).Return(authContext, nil)
 	userSession := &record.UserSession{ID: 9, UserID: 1, ACRLevel: record.ACRLevel1, AuthMethods: "pwd"}
 	database.On("GetUserSessionBySessionIdentifier", mock.Anything, mock.Anything, sessionIdentifier).Return(userSession, nil)
@@ -146,7 +146,7 @@ func TestHandleAuthCompletedGet_AReuseArmRotationFindingItsCeremonyReplacedAnswe
 	userSessionManager.On("HasValidUserSession", userSession, testIdleTimeoutInSeconds, testMaxLifetimeInSeconds,
 		mock.AnythingOfType("*int64")).Return(true)
 	database.On("GetUserByID", mock.Anything, mock.Anything, int64(1)).
-		Return(&record.User{ID: 1, Enabled: true, OTPEnabled: true, OTPConfigGeneration: 4}, nil).Once()
+		Return(&record.User{ID: 1, Enabled: true, OTPEnabled: true, Level2Generation: 4}, nil).Once()
 	userSessionManager.On("AuthenticationIsStale", mock.Anything, sessionIdentifier,
 		boundWith("pwd otp", record.ACRLevel2Optional)).Return(false, nil).Once()
 	expectRotationReplaced(ceremonyStore, rr, req)

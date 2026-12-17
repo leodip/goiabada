@@ -107,16 +107,16 @@ func TestAPIAccountDeletion_DeletesTheAccountWithThePassword(t *testing.T) {
 	now := time.Now().UTC()
 	seedRememberedBrowserEntry(t, user, "Chrome 131", "Linux",
 		now.Add(-2*time.Hour), now.Add(14*24*time.Hour), sql.NullTime{},
-		user.AuthStateGeneration, user.OTPConfigGeneration)
+		user.AuthStateGeneration, user.Level2Generation)
 	seedRememberedBrowserEntry(t, user, "Firefox 132", "macOS",
 		now.Add(-48*time.Hour), now.Add(-time.Hour), sql.NullTime{},
-		user.AuthStateGeneration, user.OTPConfigGeneration)
+		user.AuthStateGeneration, user.Level2Generation)
 	seedRememberedBrowserEntry(t, user, "Safari 18", "iOS",
 		now.Add(-3*time.Hour), now.Add(14*24*time.Hour), sql.NullTime{},
-		user.AuthStateGeneration-1, user.OTPConfigGeneration)
+		user.AuthStateGeneration-1, user.Level2Generation)
 	bystanderBrowser := seedRememberedBrowserEntry(t, bystander, "Edge 130", "Windows",
 		now.Add(-time.Hour), now.Add(14*24*time.Hour), sql.NullTime{},
-		bystander.AuthStateGeneration, bystander.OTPConfigGeneration)
+		bystander.AuthStateGeneration, bystander.Level2Generation)
 
 	status, body, requestID := deleteAccount(t, accessToken, api.DeleteAccountRequest{Password: deletionUserPassword})
 
@@ -361,7 +361,7 @@ func TestAPIAccountDeletion_TheLastAdministratorIsRefused(t *testing.T) {
 			now := time.Now().UTC()
 			adminBrowser := seedRememberedBrowserEntry(t, user, "Chrome 131", "Linux",
 				now.Add(-time.Hour), now.Add(14*24*time.Hour), sql.NullTime{},
-				user.AuthStateGeneration, user.OTPConfigGeneration)
+				user.AuthStateGeneration, user.Level2Generation)
 
 			for i := 0; i < 6; i++ {
 				status, body, refusedReqID := deleteAccount(t, accessToken, api.DeleteAccountRequest{Password: "Wr0ng!pass"})

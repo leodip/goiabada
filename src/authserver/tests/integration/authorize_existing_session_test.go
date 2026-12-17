@@ -740,7 +740,7 @@ func TestAuthorize_ExistingACRLevel2OptionalSession_ACRLevel2OptionalRequest_OTP
 	if err != nil {
 		t.Fatal(err)
 	}
-	assert.Equal(t, userAfter.OTPConfigGeneration, userSession2.OTPConfigGeneration,
+	assert.Equal(t, userAfter.Level2Generation, userSession2.Level2Generation,
 		"the session must have caught up with the user's counter after answering the OTP prompt")
 }
 

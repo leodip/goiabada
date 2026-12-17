@@ -57,11 +57,11 @@ func recoveryCodePostRequest(code string) *http.Request {
 // enrolledUserForRecovery is a user with an authenticator at generation 3.
 func enrolledUserForRecovery(t *testing.T) *record.User {
 	return &record.User{
-		ID:                  1,
-		Enabled:             true,
-		OTPEnabled:          true,
-		OTPSecretEncrypted:  encryptOTPForTest(t, otpTestMintedSecret(t)),
-		OTPConfigGeneration: 3,
+		ID:                 1,
+		Enabled:            true,
+		OTPEnabled:         true,
+		OTPSecretEncrypted: encryptOTPForTest(t, otpTestMintedSecret(t)),
+		Level2Generation:   3,
 	}
 }
 
@@ -151,7 +151,7 @@ func TestHandleAuthOTPPost_AnAcceptedRecoveryCodeSignsIn(t *testing.T) {
 	m.ceremonyStore.On("SaveAuthContext", rr, req, mock.MatchedBy(func(ac *ceremony.AuthContext) bool {
 		return ac.AuthState == ceremony.AuthStateAuthenticationCompleted &&
 			ac.AuthMethods == "pwd recovery_code" &&
-			ac.OTPClaimGeneration != nil && *ac.OTPClaimGeneration == 3 &&
+			ac.Level2EvidenceGeneration != nil && *ac.Level2EvidenceGeneration == 3 &&
 			ac.AuthenticatedAt != nil && !ac.AuthenticatedAt.IsZero() &&
 			!ac.Level1AuthCompleted
 	})).Return(nil).Once().Run(func(mock.Arguments) { saved = true })
@@ -161,7 +161,7 @@ func TestHandleAuthOTPPost_AnAcceptedRecoveryCodeSignsIn(t *testing.T) {
 	assert.Equal(t, http.StatusSeeOther, rr.Code)
 	assert.Equal(t, testBaseURL+"/auth/completed?ceremony="+testCeremonyID, rr.Header().Get("Location"))
 	assert.True(t, saved)
-	assert.True(t, authContext.ClaimsOTP(), "a recovery code is a claim the authenticator backs, as a code is")
+	assert.True(t, authContext.ClaimsLevel2(), "a recovery code is a claim the authenticator backs, as a code is")
 	assertNoRecoveryCodeLogged(t, logged)
 	m.database.AssertExpectations(t)
 	m.auditLogger.AssertExpectations(t)
@@ -314,7 +314,7 @@ func TestHandleAuthOTPPost_ABlankRecoveryCodeIsAskedForOne(t *testing.T) {
 func TestHandleAuthOTPPost_ARecoveryCodeForAUserWithNoAuthenticatorIsRefused(t *testing.T) {
 	m := newOTPStepMocks(t)
 	m.armOTPCeremony("")
-	m.armUser(&record.User{ID: 1, Enabled: true, OTPConfigGeneration: 2})
+	m.armUser(&record.User{ID: 1, Enabled: true, Level2Generation: 2})
 	m.armClient()
 	m.auditLogger.On("Log", mock.Anything, audit.EventAuthFailedRecoveryCode, map[string]interface{}{
 		"user_id": int64(1),

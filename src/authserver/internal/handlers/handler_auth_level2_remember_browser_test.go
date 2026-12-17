@@ -50,7 +50,7 @@ func makeActiveRememberedRow(user *record.User, now time.Time, mgmtID string) *r
 		CreatedAt:           now.Add(-2 * time.Hour),
 		ExpiresAt:           now.Add(20 * 24 * time.Hour),
 		AuthStateGeneration: user.AuthStateGeneration,
-		OTPConfigGeneration: user.OTPConfigGeneration,
+		Level2Generation:    user.Level2Generation,
 	}
 }
 

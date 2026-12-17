@@ -46,7 +46,7 @@ func TestNewServer_RememberBrowserPolicyFollowsTransport(t *testing.T) {
 		OTPEnabled:          true,
 		OTPSecretEncrypted:  []byte("sealed-totp"),
 		AuthStateGeneration: 5,
-		OTPConfigGeneration: 3,
+		Level2Generation:    3,
 	}
 
 	for _, tc := range []struct {
@@ -115,7 +115,7 @@ func TestNewServer_RememberBrowserPolicyFollowsTransport(t *testing.T) {
 				ACRLevel:            record.ACRLevel2Optional,
 				AuthMethods:         oidc.AuthMethodPassword.String() + " " + oidc.AMRRememberedBrowser,
 				AuthStateGeneration: user.AuthStateGeneration,
-				OTPConfigGeneration: user.OTPConfigGeneration,
+				Level2Generation:    user.Level2Generation,
 			}
 			reuseAC := ceremony.NewAuthContext(savedReq)
 			reuseAC.AdoptSession(markedSession)

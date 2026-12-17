@@ -116,7 +116,7 @@ func TestRememberedBrowserForget_SequentialCurrentReads(t *testing.T) {
 
 		entry, secret := newTestRememberedBrowser(user.ID, now)
 		entry.AuthStateGeneration = user.AuthStateGeneration
-		entry.OTPConfigGeneration = user.OTPConfigGeneration
+		entry.Level2Generation = user.Level2Generation
 		require.NoError(t, database.CreateRememberedBrowser(ctx, nil, entry, secret.Digest()))
 
 		tok := makeDataTestUserToken(settings, client, user, manageAcctScope)
@@ -146,7 +146,7 @@ func TestRememberedBrowserForget_SequentialCurrentReads(t *testing.T) {
 
 		entry, secret := newTestRememberedBrowser(target.ID, now)
 		entry.AuthStateGeneration = target.AuthStateGeneration
-		entry.OTPConfigGeneration = target.OTPConfigGeneration
+		entry.Level2Generation = target.Level2Generation
 		require.NoError(t, database.CreateRememberedBrowser(ctx, nil, entry, secret.Digest()))
 
 		// Promote target to administrator.
@@ -191,7 +191,7 @@ func TestRememberedBrowserForget_SequentialCurrentReads(t *testing.T) {
 
 		entry, secret := newTestRememberedBrowser(target.ID, now)
 		entry.AuthStateGeneration = target.AuthStateGeneration
-		entry.OTPConfigGeneration = target.OTPConfigGeneration
+		entry.Level2Generation = target.Level2Generation
 		require.NoError(t, database.CreateRememberedBrowser(ctx, nil, entry, secret.Digest()))
 
 		tok := makeDataTestUserToken(settings, client, adminCaller, manageScope)
@@ -250,7 +250,7 @@ func runRememberedBrowserForgetLockWaitChecks(t *testing.T, db data.Database, ot
 
 		entry, secret := newTestRememberedBrowser(target.ID, now)
 		entry.AuthStateGeneration = target.AuthStateGeneration
-		entry.OTPConfigGeneration = target.OTPConfigGeneration
+		entry.Level2Generation = target.Level2Generation
 		require.NoError(t, db.CreateRememberedBrowser(ctx, nil, entry, secret.Digest()))
 
 		holder, err := db.BeginTransaction(ctx)
@@ -296,7 +296,7 @@ func runRememberedBrowserForgetLockWaitChecks(t *testing.T, db data.Database, ot
 
 		entry, secret := newTestRememberedBrowser(target.ID, now)
 		entry.AuthStateGeneration = target.AuthStateGeneration
-		entry.OTPConfigGeneration = target.OTPConfigGeneration
+		entry.Level2Generation = target.Level2Generation
 		require.NoError(t, db.CreateRememberedBrowser(ctx, nil, entry, secret.Digest()))
 
 		holder, err := db.BeginTransaction(ctx)
@@ -338,7 +338,7 @@ func runRememberedBrowserForgetLockWaitChecks(t *testing.T, db data.Database, ot
 
 		entry, secret := newTestRememberedBrowser(owner.ID, now)
 		entry.AuthStateGeneration = owner.AuthStateGeneration
-		entry.OTPConfigGeneration = owner.OTPConfigGeneration
+		entry.Level2Generation = owner.Level2Generation
 		require.NoError(t, db.CreateRememberedBrowser(ctx, nil, entry, secret.Digest()))
 
 		holder, err := db.BeginTransaction(ctx)
@@ -380,7 +380,7 @@ func runRememberedBrowserForgetLockWaitChecks(t *testing.T, db data.Database, ot
 
 		entryB, secretB := newTestRememberedBrowser(ownerB.ID, now)
 		entryB.AuthStateGeneration = ownerB.AuthStateGeneration
-		entryB.OTPConfigGeneration = ownerB.OTPConfigGeneration
+		entryB.Level2Generation = ownerB.Level2Generation
 		require.NoError(t, db.CreateRememberedBrowser(ctx, nil, entryB, secretB.Digest()))
 
 		// Hold AcquireManagePermissionRowForShare + ownerA's lock on db.

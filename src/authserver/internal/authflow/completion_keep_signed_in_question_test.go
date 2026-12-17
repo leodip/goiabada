@@ -201,7 +201,7 @@ func TestCompletion_PausesForKeepSignedInQuestionBeforeBindingOrLegalOrConsent(t
 			ac.AuthenticatedAt = &pwdAt
 			ac.Level1VerifiedAt = &pwdAt
 			ac.AuthStateGeneration = 3
-			ac.OTPConfigGeneration = &otpGen
+			ac.Level2Generation = &otpGen
 			ac.KeepSignedIn = nil
 
 			sid := ""
@@ -351,7 +351,7 @@ func TestCompletion_SkipsKeepSignedInQuestionWhenAnyConditionFails(t *testing.T)
 			ac.AuthMethods = "pwd"
 			ac.Level1AuthCompleted = tc.level1
 			ac.AuthStateGeneration = 3
-			ac.OTPConfigGeneration = &otpGen
+			ac.Level2Generation = &otpGen
 			ac.KeepSignedIn = tc.existingAnswer
 			if tc.level1 {
 				ac.AuthenticatedAt = &pwdAt

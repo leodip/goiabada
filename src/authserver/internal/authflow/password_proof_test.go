@@ -49,7 +49,7 @@ func TestPasswordProof_RecordsThePasswordRotatesAndThenSaves(t *testing.T) {
 		ClientID:   "shop",
 	})
 	authContext.AuthState = ceremony.AuthStateLevel1Password
-	user := &record.User{ID: 57, Email: "new@example.com", Enabled: true, AuthStateGeneration: 3, OTPConfigGeneration: 2}
+	user := &record.User{ID: 57, Email: "new@example.com", Enabled: true, AuthStateGeneration: 3, Level2Generation: 2}
 
 	fixedNow := time.Date(2026, 10, 15, 14, 30, 0, 0, time.FixedZone("UTC-3", -3*60*60))
 	wantUTC := time.Date(2026, 10, 15, 17, 30, 0, 0, time.UTC)
@@ -67,8 +67,8 @@ func TestPasswordProof_RecordsThePasswordRotatesAndThenSaves(t *testing.T) {
 	assert.Equal(t, int64(57), browser.saved.UserID)
 	assert.True(t, browser.saved.Level1AuthCompleted)
 	assert.Equal(t, int64(3), browser.saved.AuthStateGeneration)
-	require.NotNil(t, browser.saved.OTPConfigGeneration)
-	assert.Equal(t, int64(2), *browser.saved.OTPConfigGeneration)
+	require.NotNil(t, browser.saved.Level2Generation)
+	assert.Equal(t, int64(2), *browser.saved.Level2Generation)
 	require.NotNil(t, browser.saved.Level1AuthStateGeneration)
 	assert.Equal(t, int64(3), *browser.saved.Level1AuthStateGeneration)
 	require.NotNil(t, browser.saved.Level1Level2Generation)

@@ -429,7 +429,7 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 
 		before, err := database.GetUserByID(ctx, nil, user.ID)
 		require.NoError(t, err)
-		initialGen := before.OTPConfigGeneration
+		initialGen := before.Level2Generation
 
 		accountScope := "openid " + builtin.AuthServerResourceIdentifier + ":" + builtin.ManageAccountPermissionIdentifier
 		browser := fx.newBrowser()
@@ -486,7 +486,7 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 		afterRefusal, err := database.GetUserByID(ctx, nil, user.ID)
 		require.NoError(t, err)
 		assert.True(t, afterRefusal.OTPEnabled)
-		assert.Equal(t, initialGen, afterRefusal.OTPConfigGeneration)
+		assert.Equal(t, initialGen, afterRefusal.Level2Generation)
 		assert.Equal(t, 1, unusedRecoveryCodesForTest(t, user.ID))
 		assert.Empty(t, auditDetailsByRequestID(t, audit.EventDisabledOTP, refusedDisableReqID))
 
@@ -499,7 +499,7 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 		afterAbandon, err := database.GetUserByID(ctx, nil, user.ID)
 		require.NoError(t, err)
 		assert.True(t, afterAbandon.OTPEnabled)
-		assert.Equal(t, initialGen, afterAbandon.OTPConfigGeneration)
+		assert.Equal(t, initialGen, afterAbandon.Level2Generation)
 		assert.Equal(t, 1, unusedRecoveryCodesForTest(t, user.ID), "abandoning before proof must not spend lastCode")
 
 		sessAfterAbandon, err := database.GetUserSessionByID(ctx, nil, markedSession.ID)
@@ -569,7 +569,7 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 		afterDisable, err := database.GetUserByID(ctx, nil, user.ID)
 		require.NoError(t, err)
 		assert.False(t, afterDisable.OTPEnabled)
-		assert.Equal(t, initialGen+1, afterDisable.OTPConfigGeneration)
+		assert.Equal(t, initialGen+1, afterDisable.Level2Generation)
 		assert.Equal(t, 0, unusedRecoveryCodesForTest(t, user.ID))
 
 		entriesAfterDisable, err := database.GetRememberedBrowsersByUserID(ctx, nil, user.ID)
@@ -621,7 +621,7 @@ func TestRememberBrowser_HTTPSLiveGrantStepUpAndLastCodeRecovery(t *testing.T) {
 		afterEnable, err := database.GetUserByID(ctx, nil, user.ID)
 		require.NoError(t, err)
 		assert.True(t, afterEnable.OTPEnabled)
-		assert.Equal(t, initialGen+2, afterEnable.OTPConfigGeneration)
+		assert.Equal(t, initialGen+2, afterEnable.Level2Generation)
 		assert.EqualValues(t, 0, afterEnable.OTPConsecutiveFailures)
 
 		remAfterEnableResp, _ := fx.apiRequest(browser, http.MethodGet, "/api/v1/account/otp/recovery-codes", recoveryAccess, nil)

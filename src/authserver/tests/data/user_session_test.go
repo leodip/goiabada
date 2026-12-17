@@ -1078,7 +1078,7 @@ func TestUpdateUserSession_DoesNotClobberAuthStateGeneration(t *testing.T) {
 	userSession.AuthStateGeneration = 7
 	// 5 rather than 7, so a mapping that crossed the two columns would be caught here rather
 	// than passing silently.
-	userSession.OTPConfigGeneration = 5
+	userSession.Level2Generation = 5
 	userSession.ID = 0
 	userSession.SessionIdentifier = fake.UUID()
 	if err := database.CreateUserSession(context.Background(), nil, userSession); err != nil {
@@ -1093,9 +1093,9 @@ func TestUpdateUserSession_DoesNotClobberAuthStateGeneration(t *testing.T) {
 		t.Fatalf("CreateUserSession must persist auth_state_generation, got %d want 7",
 			created.AuthStateGeneration)
 	}
-	if created.OTPConfigGeneration != 5 {
+	if created.Level2Generation != 5 {
 		t.Fatalf("CreateUserSession must persist otp_config_generation, got %d want 5",
-			created.OTPConfigGeneration)
+			created.Level2Generation)
 	}
 
 	created.AuthStateGeneration = 0
@@ -1103,7 +1103,7 @@ func TestUpdateUserSession_DoesNotClobberAuthStateGeneration(t *testing.T) {
 	// one this issue exists to close: BumpUserSession writes the whole row on every request,
 	// so in the ordinary update set a stale model would regress the snapshot and hand every
 	// session of the user a re-prompt it does not owe, or discharge one it does (#242).
-	created.OTPConfigGeneration = 0
+	created.Level2Generation = 0
 	created.DeviceName = "the rest of the update still applies"
 	if updateUserSessionErr := database.UpdateUserSession(context.Background(), nil, created); updateUserSessionErr != nil {
 		t.Fatalf("Failed to update user session: %v", updateUserSessionErr)
@@ -1117,9 +1117,9 @@ func TestUpdateUserSession_DoesNotClobberAuthStateGeneration(t *testing.T) {
 		t.Errorf("UpdateUserSession regressed auth_state_generation to %d, want 7 (is the dont-update tag missing?)",
 			after.AuthStateGeneration)
 	}
-	if after.OTPConfigGeneration != 5 {
+	if after.Level2Generation != 5 {
 		t.Errorf("UpdateUserSession regressed otp_config_generation to %d, want 5 (is the dont-update tag missing?)",
-			after.OTPConfigGeneration)
+			after.Level2Generation)
 	}
 	if after.DeviceName != "the rest of the update still applies" {
 		t.Errorf("the rest of the update must still apply, DeviceName is %q", after.DeviceName)

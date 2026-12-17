@@ -238,7 +238,7 @@ func TestKeepMeSignedIn_OrderingAfterOTPAndBeforeLegalAndConsent(t *testing.T) {
 	require.NoError(t, err)
 	f.user.OTPEnabled = true
 	f.user.OTPSecretEncrypted = encSecret
-	f.user.OTPConfigGeneration = 1
+	f.user.Level2Generation = 1
 	require.NoError(t, database.UpdateUser(context.Background(), nil, f.user))
 
 	browser := newDeviceBrowser(t)

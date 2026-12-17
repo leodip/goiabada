@@ -242,10 +242,11 @@ Preserve the row locks that make security decisions atomic:
 - Refresh rotation takes the user's row first (`AcquireUserRow`), as credential changes do through
   their write and generation increment. A rotation cannot stamp a child from a token a revocation
   already moved past, and the revocation's sweep cannot miss that child (#131).
-- An OTP claim is rechecked under the user's row (`otpcredential.OTPClaim.Recheck`) before binding
-  it to a session or issuing it. Authenticator removal takes that row first and lowers sessions in
-  the same transaction, so a removed authenticator's code cannot subsequently be bound or issued
-  (#542).
+- Level-2 evidence is rechecked under the user's row (`signinmethods.Level2Evidence.Recheck`) before
+  binding it to a session or issuing it. Authenticator removal takes that row first, advances
+  `Level2Generation` (`users.otp_config_generation`), and lowers sessions in the same transaction
+  (`LowerUserSessions`), so a removed level-2 method's evidence cannot subsequently be bound or
+  issued (#542, #1109).
 - A credential change that emails the user reads the user's row with `GetUserByIDForUpdate` in the
   change's own transaction and addresses the notice to that row, not to a read from before it
   (#724). A password write and a new set of recovery codes read it first; the authenticator's
@@ -400,10 +401,10 @@ both orders against a password grant, on MySQL, PostgreSQL and SQL Server, and a
 READ_COMMITTED_SNAPSHOT on),
 #139's issuance (`AcquireUserSessionRow`), #131's refresh rotation
 (`AcquireUserRow`), #542's session writes (`AcquireUserSessionRow`, including #1172 decision 7's
-in-transaction `PromoteUserSessionOTPConfigGeneration` inside `BindUserSession` so proof, client
+in-transaction `PromoteUserSessionLevel2Generation` inside `BindUserSession` so proof, client
 association and `otp_config_generation` commit or roll back atomically under the locked session row,
 with a same-transaction existence check on MySQL when an idempotent promotion reports zero changed
-rows) and one-time code claims (`AcquireUserRow`), #407's settings section saves (`AcquireSettingsRow`), each of which reads
+rows) and level-2 evidence rechecks (`AcquireUserRow`), #407's settings section saves (`AcquireSettingsRow`), each of which reads
 the settings row again under it and writes its own section onto what it read, through
 `apihandlers.saveSettingsSection`, so a save of another section committed meanwhile is not written
 back over (#428), #810's change of default brand and brand deletion (`AcquireSettingsRow`), which
@@ -710,12 +711,12 @@ added afterwards.
   when applicable (`AcquireManagePermissionRow` for Admin writes, or
   `AcquireManagePermissionRowForShare` for self-service Account forget writes) → involved users in
   ascending ID order
-  (`GetUserByIDForUpdate`, even when no OTP claim is carried) → settings
+  (`GetUserByIDForUpdate`, even when no level-2 evidence is carried) → settings
   (`GetSettingsByIDForShare`) → client (`GetClientByIDForPolicyShare`) → exact entry or owner set
   (`GetRememberedBrowserBySecretHashForUpdate`, `GetRememberedBrowsersByUserIDForUpdate`, or
   delete) → replaced or reused session (`AcquireUserSessionRow`). `rememberedbrowser.AcquireLocksTx`
   performs the users → settings → client acquisition inside the caller's transaction, deduplicating
-  and sorting user IDs ascending and rechecking any claimed `OTPClaim` against the locked user row
+  and sorting user IDs ascending and rechecking any claimed `Level2Evidence` against the locked user row
   before taking settings or client locks. Both `GetSettingsByIDForShare` and
   `GetClientByIDForPolicyShare` take transaction-held non-mutating shared locks (`FOR SHARE` on
   MySQL and PostgreSQL, `WITH (REPEATABLEREAD, ROWLOCK)` on SQL Server, plain read on SQLite):
@@ -728,13 +729,13 @@ added afterwards.
   `GetClientByIDForShare` (`FOR KEY SHARE` on PostgreSQL) so it does not wait behind non-key client
   saves. Policy saves take the exclusive settings lock (`AcquireSettingsRow`) and modify
   `remembered_browsers` without taking user locks.
-- **Opt-in confirmation, #1172 dual-owner locking, and OTP recheck before mutation:** Before
+- **Opt-in confirmation, #1172 dual-owner locking, and level-2 recheck before mutation:** Before
   opening a participating opt-in transaction, `rememberedbrowser.DiscoverPredecessorHint` reads any
   presented cookie digest outside locks only as a hint. At the start of each transaction attempt in
   #1172 (before ordinary reads or session locks), the caller passes `hint.LockUserIDs(userID)` and
-  its `OTPClaim` to `AcquireLocksTx`, locking both owners in ascending ID order when replacing
-  across accounts and failing with `otpcredential.ErrAuthenticatorRemoved` before locking settings,
-  client, entries, or sessions if the signing-in user's authenticator was removed or replaced. Next,
+  its `Level2Evidence` to `AcquireLocksTx`, locking both owners in ascending ID order when replacing
+  across accounts and failing with `signinmethods.ErrLevel2EvidenceStale` before locking settings,
+  client, entries, or sessions if the signing-in user's level-2 credential was removed or replaced. Next,
   still before any replaced or reused session lock (`AcquireUserSessionRow`), the caller invokes
   `rememberedbrowser.AcquireOptInEntriesTx`, which locks any recognized predecessor row via
   `GetRememberedBrowserBySecretHashForUpdate` (`FOR UPDATE` on MySQL and PostgreSQL,
@@ -756,7 +757,7 @@ added afterwards.
   composition in `internal/usersession/remember_browser_optin.go`, acquiring `AcquireLocksTx` →
   `AcquireOptInEntriesTx` → `AcquireUserSessionRow` before sampling time once and committing the
   remembered-browser mutation alongside session creation or reuse (including
-  `PromoteUserSessionOTPConfigGeneration` on reuse), rolling back both on stale or failed binds and
+  `PromoteUserSessionLevel2Generation` on reuse), rolling back both on stale or failed binds and
   discarding transient candidates on retries, errors, or uncertain commits
   (`remembered_browser_session_bind_test.go`). If a post-commit browser save fails after the binding
   transaction committed, `rememberedbrowser.CleanupUnissuedEntry` runs a separate owner-locked
@@ -767,8 +768,8 @@ added afterwards.
   selection (`GetRememberedBrowserBySecretHash`, `GetUserByID`) and returns an opaque,
   non-authorizing `SkipReference` without locking or writing. At the start of every participating
   `StartNewUserSession` and `bindUserSession` attempt in #1172 — before any ordinary read or
-  `AcquireUserSessionRow` — the caller acquires `users` (`GetUserByIDForUpdate`, even without an
-  `OTPClaim`) → `settings` (`GetSettingsByIDForShare`) → `client` (`GetClientByIDForPolicyShare`)
+  `AcquireUserSessionRow` — the caller acquires `users` (`GetUserByIDForUpdate`, even without
+  `Level2Evidence`) → `settings` (`GetSettingsByIDForShare`) → `client` (`GetClientByIDForPolicyShare`)
   via `AcquireLocksTx`, then locks the exact entry row via `AcquireEntryLockTx`
   (`GetRememberedBrowserBySecretHashForUpdate`), and only then acquires any replaced or reused
   session row via `AcquireUserSessionRow`. Keeping all reads before `AcquireUserSessionRow` as
@@ -786,7 +787,7 @@ added afterwards.
   `AcquireEntryLockTx` → `AcquireUserSessionRow` before checking `staleAuthentication`, sampling
   time once, running locked `PurposeNewSkip` and `ConfirmNewSkipTx`, and rolling back with
   `ErrRememberedBrowserSkipDeclined` (and discarded `NewSkipResult`) on any decline or
-  `BindSessionAssociationTx` refusal, while committing proof, `PromoteUserSessionOTPConfigGeneration`,
+  `BindSessionAssociationTx` refusal, while committing proof, `PromoteUserSessionLevel2Generation`,
   and exact `remembered_browser_management_id` atomically on confirmation
   (`remembered_browser_session_bind_test.go`). For interactive and silent SSO reuse of marked
   optional sessions (`#1172 decision 6`), `usersession.Manager.BindUserSessionWithReuse`
@@ -806,12 +807,12 @@ added afterwards.
   advances only monotonically without touching `expires_at` or inserting rows, out-of-order reports
   never regress it and a concurrent or earlier forget never resurrects the row.
 - **Marked optional code issuance lock order (`CodeIssuer.IssueAuthCode`, #1172 decision 8):**
-  Ordinary and level 1 authorization codes keep their existing lock sequence (`OTPClaim.Recheck` →
+  Ordinary and level 1 authorization codes keep their existing lock sequence (`Level2Evidence.Recheck` →
   `AcquireUserSessionRow` → `GetClientByClientIdentifier` → `GetClientByIDForShare` → `CreateCode`).
   When issuing a `level2_optional` code carrying `remembered_browser`, `CodeIssuer.IssueAuthCode`
   requires a non-nil `RememberedBrowserIssuanceCheck` (failing closed with
   `ErrIssuingRememberedBrowserDenied` if absent or non-canonical) and acquires locks in decision 5's
-  order before any ordinary read: `AcquireLocksTx` (`GetUserByIDForUpdate` with any `OTPClaim`
+  order before any ordinary read: `AcquireLocksTx` (`GetUserByIDForUpdate` with any `Level2Evidence`
   recheck → `GetSettingsByIDForShare` → `GetClientByIDForPolicyShare`, which also serializes
   against `#866` client renames and deletions so `locks.Client == nil` or identifier drift returns
   `ErrIssuingClientGone`) → `AcquireEntryLockTx` (`GetRememberedBrowserBySecretHashForUpdate`) →
@@ -847,7 +848,7 @@ added afterwards.
   `refresh_tokens` lock order across password change, password reset, admin password set, account
   disable, general user-wide revocation, and operator recovery. Likewise, `otpcredential.Remove` and
   `otpcredential.RemoveTx` call `DeleteRememberedBrowsersByUserID` in the same transaction right
-  after `IncrementUserOTPConfigGeneration` and before `LowerUserSessionsToPassword`, preserving
+  after `IncrementUserLevel2Generation` and before `LowerUserSessions`, preserving
   `users` → `remembered_browsers` → `user_sessions` (and `manage permission` → `users` →
   `remembered_browsers` → `user_sessions` for non-manage Admin removals) and returning the deleted
   count in `RemoveResult.ForgottenRememberedBrowserCount`. `HandleAccountDeletionPost` and
@@ -901,12 +902,15 @@ added afterwards.
   logs. After creation, only the transaction-required, owner-scoped narrow writers
   `SetUserSessionRememberedBrowserManagementID` and `ClearUserSessionRememberedBrowserManagementID`
   (with a same-transaction existence check on MySQL when an idempotent write reports zero changed
-  rows) and authenticator-removal lowering (`LowerUserSessionsToPassword`) modify it. On all four
-  engines, `LowerUserSessionsToPassword` clears `remembered_browser_management_id = NULL` in the
-  same single-statement `UPDATE` that resets `auth_methods`, `acr_level`, and `auth_time` on every
-  session of the user that claims more than a password or still carries an association, while
-  leaving ordinary password-only sessions without an association, other users' sessions, and
-  `remembered_browsers` rows untouched (`#1172 decision 7`, `user_session_lowering_test.go`,
+  rows) and level-2 removal lowering (`LowerUserSessions`) modify it. On all four
+  engines, `LowerUserSessions` takes the registry-derived `remainingAuthMethods` and
+  `reachableACRLevel` (`level2_optional` or `level1`) from `signinmethods.Level2RemovalLoweringTarget`,
+  and clears `remembered_browser_management_id = NULL` in the same single-statement `UPDATE` that
+  resets `auth_methods` to `remainingAuthMethods`, lowers `level2_mandatory` (and `level2_optional`
+  when `reachableACRLevel` is `level1`) to `reachableACRLevel`, and resets `auth_time` to
+  `password_auth_time` on every session of the user that does not already match or still carries an
+  association, while leaving unaffected sessions, other users' sessions, and
+  `remembered_browsers` rows untouched (`#1172 decision 7`, `#1109`, `user_session_lowering_test.go`,
   `session_statements_test.go`).
 - **Claimed cleanup sweep:** `DeleteExpiredOrInvalidatedRememberedBrowsers` runs on the claimed
   12-hour cleanup run (`cleanup.Worker`) before the settings read (#1169 decision 8). It deletes

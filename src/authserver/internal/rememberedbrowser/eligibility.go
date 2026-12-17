@@ -149,7 +149,7 @@ func EvaluateEntryActive(entry *record.RememberedBrowser, user *record.User, pol
 	if !record.IsCanonicalRememberedBrowserManagementID(entry.ManagementID) {
 		return ActiveEntry{}, false
 	}
-	if entry.AuthStateGeneration != user.AuthStateGeneration || entry.OTPConfigGeneration != user.OTPConfigGeneration {
+	if entry.AuthStateGeneration != user.AuthStateGeneration || entry.Level2Generation != user.Level2Generation {
 		return ActiveEntry{}, false
 	}
 

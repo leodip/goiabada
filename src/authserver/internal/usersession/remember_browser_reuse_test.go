@@ -31,7 +31,7 @@ func newReuseUnitFixture(t *testing.T, now time.Time) (
 		OTPEnabled:          true,
 		OTPSecretEncrypted:  []byte("encrypted-otp"),
 		AuthStateGeneration: 3,
-		OTPConfigGeneration: 5,
+		Level2Generation:    5,
 	}
 	settings := &record.Settings{
 		ID:                              1,
@@ -62,7 +62,7 @@ func newReuseUnitFixture(t *testing.T, now time.Time) (
 		KeepSignedIn:                  true,
 		IPAddress:                     "192.0.2.10",
 		AuthStateGeneration:           user.AuthStateGeneration,
-		OTPConfigGeneration:           user.OTPConfigGeneration,
+		Level2Generation:              user.Level2Generation,
 		RememberedBrowserManagementID: sql.NullString{String: mgmtID, Valid: true},
 		UserID:                        user.ID,
 	}
@@ -73,7 +73,7 @@ func newReuseUnitFixture(t *testing.T, now time.Time) (
 		CreatedAt:           now.Add(-24 * time.Hour),
 		ExpiresAt:           now.Add(29 * 24 * time.Hour),
 		AuthStateGeneration: user.AuthStateGeneration,
-		OTPConfigGeneration: user.OTPConfigGeneration,
+		Level2Generation:    user.Level2Generation,
 	}
 	req := ceremony.Request{
 		CeremonyID:             ceremony.NewID(),
@@ -167,7 +167,7 @@ func TestBindUserSessionWithReuse_ConfirmedAcquiresLocksInOrderAndPreservesProof
 	assert.Equal(t, adoptedAt, updatedSession.Level1AuthTime)
 	assert.True(t, updatedSession.KeepSignedIn)
 	assert.Equal(t, entry.ManagementID, updatedSession.RememberedBrowserManagementID.String)
-	db.AssertNotCalled(t, "PromoteUserSessionOTPConfigGeneration", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
+	db.AssertNotCalled(t, "PromoteUserSessionLevel2Generation", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	db.AssertNotCalled(t, "SetUserSessionRememberedBrowserManagementID", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 	db.AssertNotCalled(t, "ClearUserSessionRememberedBrowserManagementID", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }
@@ -288,7 +288,7 @@ func TestBindUserSessionWithReuse_RefusalsWriteNothing(t *testing.T) {
 			name:      "otp_config_generation moved under lock",
 			sessionOK: true,
 			mutate: func(user *record.User, _ *record.Settings, _ *record.Client, _ *record.UserSession, _ **record.RememberedBrowser, _ *rememberedbrowser.Secret, _ *ceremony.AuthContext, _ *rememberbrowser.SignInPolicy, _ *Authentication) {
-				user.OTPConfigGeneration++
+				user.Level2Generation++
 			},
 			wantErr: ErrRememberedBrowserReuseDeclined,
 		},

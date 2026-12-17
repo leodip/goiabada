@@ -329,7 +329,7 @@ func TestOTPSubmission_NextStepCodeAgainstStoredAuthenticatorMatchesWrongCode(t 
 					Enabled:             true,
 					OTPEnabled:          true,
 					OTPSecretEncrypted:  encryptedSeed,
-					OTPConfigGeneration: 4,
+					Level2Generation:    4,
 					AuthStateGeneration: 3,
 				}, nil).Once()
 			datamocks.ExpectRunInTransaction(db, countTx)
@@ -378,7 +378,7 @@ func TestOTPSubmission_NextStepCodeAgainstStoredAuthenticatorMatchesWrongCode(t 
 			EmailVerified:          true,
 			Enabled:                true,
 			OTPEnabled:             true,
-			OTPConfigGeneration:    4,
+			Level2Generation:       4,
 			OTPConsecutiveFailures: record.OTPConsecutiveFailureLimit,
 		}
 		db.On("GetUserByID", mock.Anything, mock.Anything, int64(7)).
@@ -387,7 +387,7 @@ func TestOTPSubmission_NextStepCodeAgainstStoredAuthenticatorMatchesWrongCode(t 
 				Enabled:             true,
 				OTPEnabled:          true,
 				OTPSecretEncrypted:  encryptedSeed,
-				OTPConfigGeneration: 4,
+				Level2Generation:    4,
 				AuthStateGeneration: 3,
 			}, nil).Once()
 		datamocks.ExpectRunInTransaction(db, countTx)
@@ -446,7 +446,7 @@ func TestOTPSubmission_NextStepCodeAgainstStoredAuthenticatorMatchesWrongCode(t 
 				ID:                  7,
 				Enabled:             true,
 				OTPEnabled:          false,
-				OTPConfigGeneration: 4,
+				Level2Generation:    4,
 				AuthStateGeneration: 3,
 			}, nil).Once()
 		db.On("GetClientByClientIdentifier", mock.Anything, mock.Anything, "app-client").

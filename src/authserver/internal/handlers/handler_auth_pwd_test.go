@@ -1295,7 +1295,7 @@ func TestHandleAuthPwdPost(t *testing.T) {
 			AuthStateGeneration: 7,
 			// The same trick for the OTP configuration generation, and a different number so
 			// the two cannot be crossed (#242).
-			OTPConfigGeneration: 4,
+			Level2Generation: 4,
 		}
 		database.On("GetUserByEmail", mock.Anything, mock.Anything, "test@example.com").Return(user, nil)
 
@@ -1340,7 +1340,7 @@ func TestHandleAuthPwdPost(t *testing.T) {
 				// reachable bypass, since every ceremony whose target is above level 1 goes
 				// through /auth/level2 and overwrites this, and it is asserted here for that
 				// reason: this is the only place the write is observable at all (#242).
-				ac.OTPConfigGeneration != nil && *ac.OTPConfigGeneration == 4
+				ac.Level2Generation != nil && *ac.Level2Generation == 4
 		})).Return(nil).Run(func(mock.Arguments) { authContextSaved = true })
 
 		handler.ServeHTTP(rr, req)
