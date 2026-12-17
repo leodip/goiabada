@@ -208,12 +208,11 @@ func offerVerification(httpHelper StepUpRenderer, w http.ResponseWriter, r *http
 	if entryChallenge || r.Method == http.MethodGet || (reqctx.AdminVerificationFrom(r.Context()) == "entry" && strings.HasPrefix(safePath, "/admin/")) {
 		cancelPath = "/"
 	}
-	// Opening the Authentication tab is not a request to view a client secret.
-	reasonPath := safePath
-	if entryChallenge {
-		reasonPath = "/admin"
+	data := map[string]interface{}{
+		"continueURL":        prepared.AuthorizeURL,
+		"cancelURL":          cancelPath,
+		"verificationReason": verificationReason(r, safePath, false),
 	}
-	data := map[string]interface{}{"continueURL": prepared.AuthorizeURL, "cancelURL": cancelPath, "verificationReason": verificationReason(r, reasonPath)}
 	if err := httpHelper.RenderTemplate(w, r, "/layouts/no_menu_layout.html", "/verify.html", data); err != nil {
 		httpHelper.InternalServerError(w, r, err)
 	}
@@ -236,6 +235,16 @@ func HandleStepUpJSON(
 	baseURL string,
 	returnPath string,
 ) {
+	handleStepUpJSON(httpHelper, w, r, preparer, baseURL, returnPath, false)
+}
+
+// HandleClientSecretStepUpJSON names both secret actions only when the console
+// can replace the stored secret. System clients rotate their secrets elsewhere.
+func HandleClientSecretStepUpJSON(h StepUpJSONWriter, w http.ResponseWriter, r *http.Request, preparer StepUpPreparer, baseURL, returnPath string, canReplace bool) {
+	handleStepUpJSON(h, w, r, preparer, baseURL, returnPath, canReplace)
+}
+
+func handleStepUpJSON(httpHelper StepUpJSONWriter, w http.ResponseWriter, r *http.Request, preparer StepUpPreparer, baseURL, returnPath string, verifyClientSecret bool) {
 	safePath := SafeStepUpReturnPath(returnPath)
 	if safePath == "" {
 		httpHelper.JSONError(w, r, errs.Wrapf(ErrInvalidStepUpReturnPath, "invalid step-up return path %q", returnPath))
@@ -268,7 +277,7 @@ func HandleStepUpJSON(
 		RedirectURL      string `json:"redirectUrl"`
 	}{
 		Error:            StepUpScriptErrorCode,
-		ErrorDescription: i18n.T(r.Context(), verificationReason(r, safePath)),
+		ErrorDescription: i18n.T(r.Context(), verificationReason(r, safePath, verifyClientSecret)),
 		RedirectURL:      prepared.AuthorizeURL,
 	})
 	if err != nil {
@@ -339,24 +348,20 @@ func HandleVerifyPost(h StepUpRenderer, preparer StepUpPreparer, baseURL string)
 }
 
 // An advance notice is optional. No request has been refused yet.
-func verificationNotice(token *oauth.JWTToken, path string) string {
+func verificationNotice(token *oauth.JWTToken, verifyClientSecret bool) string {
 	if !token.HasAuthMethod("remembered_browser") {
 		return "adminconsole.step_up.advance"
 	}
-	if isClientAuthenticationPage(path) {
+	if verifyClientSecret {
 		return "adminconsole.step_up.secret"
 	}
 	return "adminconsole.step_up.advance_skipped"
 }
 
-func isClientAuthenticationPage(path string) bool {
-	return strings.HasPrefix(path, "/admin/clients/") && strings.HasSuffix(path, "/authentication")
-}
-
-func verificationReason(r *http.Request, path string) string {
+func verificationReason(r *http.Request, path string, verifyClientSecret bool) string {
 	info, ok := reqctx.JWTInfoFrom(r.Context())
 	if ok && info.IDToken != nil && info.IDToken.HasAuthMethod("remembered_browser") {
-		if isClientAuthenticationPage(path) {
+		if verifyClientSecret {
 			return "adminconsole.step_up.secret"
 		}
 		return "adminconsole.step_up.skipped"

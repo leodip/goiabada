@@ -89,6 +89,21 @@ func TestRender_AdministrationLinkFollowsCanOpenAdmin(t *testing.T) {
 	settings := &api.PublicSettingsResponse{AppName: "Test", SMTPEnabled: true}
 	claims := jwt.MapClaims{"sub": "u1", "email": "user@example.test"}
 
+	t.Run("verification always offers recovery help and reserves operator help for administrators", func(t *testing.T) {
+		for _, admin := range []bool{false, true} {
+			scope := "openid authserver:manage-account"
+			if admin {
+				scope += " authserver:support-users"
+			}
+			out := renderPageWithScope(t, renderer, "/account/change-password", "/layouts/no_menu_layout.html", "/verify.html",
+				map[string]any{"verificationReason": "adminconsole.step_up.skipped"},
+				jwt.MapClaims{"sub": "u1", "amr": []string{"pwd", "remembered_browser"}}, scope, "en", settings)
+			assert.Contains(t, out, "Verify your identity to continue.")
+			assert.Contains(t, out, "ask an administrator for help")
+			assert.Equal(t, admin, strings.Contains(out, "Help for the last administrator"))
+		}
+	})
+
 	t.Run("home page shows Administration for partial admin and hides it for account-only user", func(t *testing.T) {
 		homeBind := func() map[string]interface{} {
 			return map[string]interface{}{

@@ -17,6 +17,7 @@ import (
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
 	"github.com/leodip/goiabada/adminconsole/internal/render"
+	"github.com/leodip/goiabada/adminconsole/internal/reqctx"
 	web "github.com/leodip/goiabada/adminconsole/web"
 	"github.com/leodip/goiabada/core/api"
 	"github.com/leodip/goiabada/core/i18n"
@@ -109,6 +110,44 @@ func postClientAuthentication(t *testing.T, apiClient *authenticationTabAPI, for
 	return serveRefusal(t,
 		adminclienthandlers.HandleAuthenticationPost(render.New(web.TemplateFS(), web.StaticFS()), nil, apiClient, nil, "https://console.example"),
 		"/admin/clients/7/authentication", form, handlertest.WithPathValue("clientId", "7"))
+}
+
+func TestRender_ClientAuthenticationVerification(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		public, system bool
+		wantNotice     string
+	}{
+		{"public", true, false, "You can verify your identity now or when prompted."},
+		{"system", false, true, "You can verify your identity now or when prompted."},
+		{"confidential", false, false, "Verify your identity to view or replace the client secret."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := &api.ClientResponse{ID: 7, ClientIdentifier: "portal", IsPublic: tc.public, IsSystemLevelClient: tc.system}
+			handler := adminclienthandlers.HandleAuthenticationGet(sharedRenderer, newRenderSessionStore(t), &authenticationTabAPI{stored: client})
+			req := handlertest.Request(http.MethodGet, "/admin/clients/7/authentication",
+				handlertest.WithPathValue("clientId", "7"), handlertest.WithLocale("en"),
+				handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}),
+				handlertest.WithJWTInfo(oauthclient.JWTInfo{
+					TokenResponse: oauth.TokenResponse{Scope: "openid authserver:manage"},
+					IDToken:       &oauth.JWTToken{Claims: map[string]any{"sub": "me", "amr": []string{"pwd", "remembered_browser"}}},
+				}))
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req.WithContext(reqctx.WithAdminVerification(req.Context(), "selective")))
+			out := rec.Body.String()
+			assert.Contains(t, out, tc.wantNotice)
+			assert.Contains(t, out, `data-dismiss-verification hidden`)
+			field := inputRe("clientSecret").FindString(out)
+			require.NotEmpty(t, field)
+			assert.Contains(t, field, `value=""`)
+			assert.NotContains(t, field, `name="clientSecret"`)
+			if tc.public {
+				assert.NotContains(t, field, "placeholder=")
+			} else {
+				assert.Contains(t, field, `placeholder="••••••••••••••••"`)
+			}
+		})
+	}
 }
 
 // The Authentication tab asks before a save that changes a stored secret or switches between public
