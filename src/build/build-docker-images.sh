@@ -117,7 +117,7 @@ echo ""
 #
 # Each build names the builder (--builder) instead of `docker buildx use` making
 # it the machine's default: as the default it took over every other build there,
-# the devcontainer's and placido's stacks included, and its container cannot start
+# the devcontainer's and worktree stacks included, and its container cannot start
 # again once Docker Desktop restarts (it mounts a path the restart removes). A
 # builder that no longer starts is made anew.
 echo "=== Setting up buildx builder ==="

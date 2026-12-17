@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
-# placido's last gate for Goiabada: take a lane of its own on this computer (e2e/lane.sh, a
+# Take a lane of its own on this computer (e2e/lane.sh, a
 # whole deployment in Docker), build the e2e environment on it from this worktree's src/,
 # then run the e2e suite against it (e2e/run.sh --source). The rate-limits suite is not
 # part of the default gate: pass --rate-limits to run it on a lane.
 #
-#   .placido/e2e.sh                       # the whole e2e suite
-#   .placido/e2e.sh tests/auth-pages      # passes through to Playwright: runs tests/auth-pages plus setup and the whole system project (setup's teardown)
-#   .placido/e2e.sh --only <spec>... [options]  # setup's sweep alone, then only the named specs (spec path or folder first; ordinary tests finish before selected system tests), no rerun
-#   .placido/e2e.sh --rate-limits [args]  # build on a lane, run e2e/test-rate-limits.sh (no rerun), and confirm the rate limiter is off after
+#   scripts/e2e.sh                       # the whole e2e suite
+#   scripts/e2e.sh tests/auth-pages      # passes through to Playwright: runs tests/auth-pages plus setup and the whole system project (setup's teardown)
+#   scripts/e2e.sh --only <spec>... [options]  # setup's sweep alone, then only the named specs (spec path or folder first; ordinary tests finish before selected system tests), no rerun
+#   scripts/e2e.sh --rate-limits [args]  # build on a lane, run e2e/test-rate-limits.sh (no rerun), and confirm the rate limiter is off after
 #
 # When at most 20 tests fail in a default run given no Playwright option, they run once more
 # against the same environment, alone and one at a time, after the setup project's sweep. If
 # they pass, the gate prints FLAKY with their names and passes.
 #
-# Runs take lanes 2 to 4 (PLACIDO_E2E_LANES), one each, held by a lock for the whole gate:
+# Runs take lanes 2 to 4 (GOIABADA_E2E_LANES), one each, held by a lock for the whole gate:
 # with all of them taken, a run waits for one. Lane 1 is QA's. The VPS is not used: since
-# 2026-12-05 its environment is Leonardo's own, to explore, and only `pl vps` touches it.
+# 2026-12-05 its environment is Leonardo's own, to explore.
 set -uo pipefail
 
 mode="default"
@@ -30,7 +30,7 @@ while (($# > 0)); do
       ;;
     --only)
       if [[ "$mode" != default ]]; then
-        echo "Choose at most one of --only and --rate-limits (see .placido/e2e.sh --help)." >&2
+        echo "Choose at most one of --only and --rate-limits (see scripts/e2e.sh --help)." >&2
         exit 2
       fi
       mode="only"
@@ -38,7 +38,7 @@ while (($# > 0)); do
       ;;
     --rate-limits)
       if [[ "$mode" != default ]]; then
-        echo "Choose at most one of --only and --rate-limits (see .placido/e2e.sh --help)." >&2
+        echo "Choose at most one of --only and --rate-limits (see scripts/e2e.sh --help)." >&2
         exit 2
       fi
       mode="rate-limits"
@@ -52,7 +52,7 @@ done
 
 if [[ "$mode" == only ]]; then
   if (($# == 0)) || [[ -z "$1" || "$1" == -* ]]; then
-    echo "--only requires a spec path or folder as its first argument (see .placido/e2e.sh --help)." >&2
+    echo "--only requires a spec path or folder as its first argument (see scripts/e2e.sh --help)." >&2
     exit 2
   fi
 fi
@@ -72,7 +72,7 @@ fi
 
 # A lane of this run's own: the first free one, held until the gate ends (the lock goes with
 # the process). With every lane taken, wait for one.
-lanes="${PLACIDO_E2E_LANES:-2 3 4}"
+lanes="${GOIABADA_E2E_LANES:-2 3 4}"
 locks="${XDG_DATA_HOME:-$HOME/.local/share}/goiabada-e2e-lanes"
 mkdir -p "$locks"
 lane=""
@@ -343,7 +343,7 @@ case "$mode" in
     ;;
   default)
     # The rerun picks its tests by their IDs and runs them with options of its own, so it follows
-    # only a run given test locations alone, or nothing, as placido gives it. A Playwright option,
+    # only a run given test locations alone, or nothing. A Playwright option,
     # such as --last-failed or --repeat-each, changes which tests run in a way the rerun would not
     # repeat, and such a run goes as given, reading and writing Playwright's own last-run file.
     rerunnable=1

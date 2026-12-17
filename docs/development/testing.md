@@ -33,7 +33,7 @@ only; see **What the audit found** below).
 151.9 s to 59.1 s; the 14 packages made cheaper under `-race` 236.1 s to 132.3 s; docs site unit
 75 to 74, test app unit 25 to 27), data from 975 to 954 (4-CPU SQL Server run 234.3 s to 159.2 s),
 integration from 1,985 to 1,818 (SQLite 265 s to 77.2 s in #1056, before #1057 moved 22 protocol
-tests in), and browser e2e from 1,369 to 777 (placido's gate 28.6 min to 9.7 min lane to lane,
+tests in), and browser e2e from 1,369 to 777 (suite time 28.6 min to 9.7 min lane to lane,
 suite 27.1 min to 8.3 min against the 6-run lane median; the VPS baseline was 31.5 min; 5
 rate-limits tests unchanged). In CI (`check.yml` on `main`), the whole run and the last of the 21
 test-suite jobs both dropped from a 7.8 min median across 15 baseline `push` runs to 6.5 min in the
@@ -127,7 +127,7 @@ completion). A test whose cases share nothing calls `t.Parallel()`. A test that 
 more says why in a comment.
 
 **Proving a test guards.** See it fail: before the fix, for a regression test, or with the behavior
-broken once on purpose, for a new one (`placido mutate` in a run). A test that stays green against
+broken once on purpose, for a new one. A test that stays green against
 broken code guards nothing. Before removing a test because another covers it, read the test's
 issue and history first, then break the behavior once and see the surviving test fail.
 

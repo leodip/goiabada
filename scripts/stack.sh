@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# The Docker stack of one placido issue: a compose project named after the issue
-# ($PLACIDO_NAME, such as goiabada-439) from src/.devcontainer, with every database,
+# The Docker stack of one worktree: a compose project named after the issue
+# ($GOIABADA_NAME, such as goiabada-439) from src/.devcontainer, with every database,
 # and no fixed published ports (docker-compose.worktree.yml), so issues never collide
 # with each other or with the human stack, `goiabada`. Tests run inside its devcontainer
 # with the environment devcontainer.json declares, which `docker exec` does not apply
 # by itself (see src/.devcontainer/README.md).
 #
-#   stack.sh up          build what changed, start the stack, and wait for every database (placido's setup)
+#   stack.sh up          build what changed, start the stack, and wait for every database
 #   stack.sh down        remove its containers, volumes, network and image (teardown)
 #   stack.sh run ARGS    src/authserver/run-tests.sh ARGS, in the devcontainer
 #   stack.sh vet         go vet and gofmt in every module, in the devcontainer
@@ -17,10 +17,10 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-WT="${PLACIDO_WORKTREE:-$(cd "$here/.." && pwd)}"
-NAME="${PLACIDO_NAME:-goiabada-$(basename "$WT")}"
+WT="${GOIABADA_WORKTREE:-$(cd "$here/.." && pwd)}"
+NAME="${GOIABADA_NAME:-goiabada-$(basename "$WT")}"
 NAME="$(printf '%s' "$NAME" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_-' '-')"
-WAIT="${PLACIDO_STACK_WAIT:-300}"
+WAIT="${GOIABADA_STACK_WAIT:-300}"
 DC="$WT/src/.devcontainer"
 CONTAINER="$NAME-devcontainer-1"
 REPO_IN_CONTAINER=/workspaces/goiabada
@@ -137,7 +137,7 @@ wait_for_databases() {
 # starts empty each time, because the seed writes the admin console's sign-in address
 # from its base URL, which changes when the stack is created again. The servers embed
 # the stylesheets the worktree holds; serve does not regenerate them.
-SERVE_DIR=/tmp/placido-serve
+SERVE_DIR=/tmp/goiabada-serve
 
 host_port() {  # host_port CONTAINER_PORT: the loopback port the host reaches it on
     compose port devcontainer "$1" 2>/dev/null | sed -n 's/.*:\([0-9][0-9]*\)$/\1/p' | head -1
@@ -189,7 +189,7 @@ case "${1:-}" in
                 fi
             done
         fi
-        # --build: an image left from an earlier run, or built before placido merged main
+        # --build: an image left from an earlier run, or built before merging main
         # in, lacks what src/.devcontainer has since added, such as Node for #626's unit
         # gate. Docker's layer cache makes the build quick when nothing changed.
         compose up -d --build --wait --wait-timeout "$WAIT"

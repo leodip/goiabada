@@ -1560,7 +1560,7 @@ drop_test_database() {
 # finding appeared only once CI ran -- on a commit already reviewed and pushed.
 # gofmt runs here in each module's leg as CI's Lint job runs it (`gofmt -l .`
 # exits 0 and merely prints filenames, so non-empty output fails the module).
-# `go vet`, the remaining leg of that job, is run by `.placido/stack.sh vet`
+# `go vet`, the remaining leg of that job, is run by `scripts/stack.sh vet`
 # and CI's Lint job.
 if should_run_lint; then
     log="$LOG_DIR/00-lint.log"

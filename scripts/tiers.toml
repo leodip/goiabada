@@ -1,0 +1,44 @@
+# Run from the worktree root with GOIABADA_REPO set to its absolute path.
+[commands.vet]
+run   = "$GOIABADA_REPO/scripts/stack.sh vet"
+about = "The build: go vet in all four modules (core, authserver, adminconsole, setup), then gofmt -l (fix with gofmt -w). Under a minute."
+
+[commands.unit]
+run   = "$GOIABADA_REPO/scripts/stack.sh run --type modules --no-build"
+about = "Unit tests of authserver, core and adminconsole, about 1½ minutes. Narrow with --type internal|core|adminconsole and --run '<regex>' (a pattern that matches no test fails); --race runs them as CI does, about 5 minutes."
+
+[commands.setup-wizard]
+run   = "$GOIABADA_REPO/scripts/stack.sh run --type setup"
+about = "Tests of the setup wizard module, src/cmd/goiabada-setup, seconds. Narrow with --run '<regex>'."
+
+[commands.data-sqlite]
+run   = "$GOIABADA_REPO/scripts/stack.sh run --type data --db sqlite --no-build"
+about = "The data-layer tests on SQLite, about 20 seconds. Narrow with --run '<regex>'."
+
+[commands.data]
+run   = "$GOIABADA_REPO/scripts/stack.sh run --type data --no-build --db"
+about = "The data-layer tests on one engine: append mysql, postgres, mssql or sqlite (1 to 2½ minutes). Narrow with --run '<regex>'."
+
+[commands.integration-sqlite]
+run   = "$GOIABADA_REPO/scripts/stack.sh run --type integration --db sqlite"
+about = "Builds the server and runs the integration tests on SQLite, about 1½ minutes. Narrow with --run '<regex>'."
+
+[commands.integration]
+run   = "$GOIABADA_REPO/scripts/stack.sh run --type integration --db"
+about = "Builds the server and runs the integration tests on one engine: append mysql, postgres, mssql or sqlite (1½ to 4½ minutes). Narrow with --run '<regex>'."
+
+[commands.lint]
+run   = "$GOIABADA_REPO/scripts/stack.sh run --type lint --no-build"
+about = "gofmt, golangci-lint and unparam on every module, as CI's Lint job runs them, and a check that the Tailwind CSS and the mocks are committed up to date. About a minute."
+
+[commands.exec]
+run   = "$GOIABADA_REPO/scripts/stack.sh exec"
+about = "One command in this issue's devcontainer, from src/authserver, quoted, such as 'go test -count=1 -run TestName ./internal/oauth/...'. CGO is off there: for -race use unit --race."
+
+[commands.mocks]
+run   = "$GOIABADA_REPO/scripts/stack.sh exec ./generate-mocks.sh"
+about = "Regenerate the mocks with the pinned mockery, after changing an interface."
+
+[commands.schema]
+run   = "$GOIABADA_REPO/scripts/stack.sh exec 'go run ./cmd/schemadump'"
+about = "Regenerate the four schema.golden files after adding or changing a migration; commit them."

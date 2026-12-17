@@ -6,50 +6,33 @@ Paths below are relative to the repository root. `AGENTS.md` is the canonical in
 
 ## Build and verify
 
-Use the dev container defined in `src/.devcontainer` for Go builds, database tests and generators.
-Open `src/` in the editor to discover it. Setup and all test tiers are in the
-[contributing guide](site/src/content/docs/about/contributing.mdx).
+Use the dev container in `src/.devcontainer` for Go, tests and generators. Never run Go tests on
+the host. For interactive setup and test options see the [contributing guide](site/src/content/docs/about/contributing.mdx).
 
-Run these commands from `src/authserver/` inside that container:
+In each worktree run `scripts/stack.sh up` from its root. It generates the ignored
+`src/.devcontainer/.env` if missing and starts isolated databases. Never copy credentials between
+worktrees. Keep the same `GOIABADA_NAME` throughout if overriding the default project name.
+Use [test tiers](scripts/tiers.toml) with `export GOIABADA_REPO="$PWD"`. Start with affected tests
+(`scripts/stack.sh run --type core --no-build --run 'Pattern'`). Before a PR and after fixes run
+`scripts/stack.sh vet`, then `scripts/stack.sh run` with each of `--type lint --no-build`,
+`--type modules --no-build` and `--type setup`. Leave remaining full suites to CI. Use
+`scripts/stack.sh down` before removing the worktree.
 
-| Purpose | Command |
-|---|---|
-| Auth server unit tests | `./run-tests.sh --type internal --no-build` |
-| Core unit tests | `./run-tests.sh --type core --no-build` |
-| Admin console unit tests | `./run-tests.sh --type adminconsole --no-build` |
-| Setup wizard tests | `./run-tests.sh --type setup --no-build` |
-| One test or group | Add `--run 'TestNameOrPattern'` to the relevant tier |
-| Three server/core unit tiers | `./run-tests.sh --type modules --no-build` |
-| Race checks for those tiers | `./run-tests.sh --type modules --race --no-build` |
-| Data tests on all engines | `./run-tests.sh --type data` |
-| Integration tests on SQLite | `./run-tests.sh --type integration --db sqlite` |
-| Integration tests on all engines | `./run-tests.sh --type integration` |
-| Linters and generated-file checks | `./run-tests.sh --type lint` |
-| Full suite, including setup and lint | `./run-tests.sh` |
+Guard each behavior once at the [cheapest tier](docs/development/testing.md#choosing-a-tier)
+that sees it break. Core runs shared guards for imports, agent instructions and auth states.
+For engine-specific SQL, check affected cases on all four engines. Run affected integration tests
+for protocol/API behavior and race tests for concurrency. Data and integration reset databases
+and stop servers on ports 19090, 19091 and 19190. Run one at a time per stack. Integration builds
+its server. Pin tools in `src/authserver/versions.yaml`. Node must be on PATH for static guards.
 
-Guard each behavior once, at the cheapest tier that sees it break: [Choosing a
-tier](docs/development/testing.md#choosing-a-tier). Not every line needs a test, and e2e is for
-what only a browser or the deployment shows.
+## Issue work
 
-Start with the affected tests; run the affected module tier and applicable lint before finishing.
-Run `--type core` too after changing imports, `AGENTS.md` or the auth states, because only core's
-tier runs `core/guard`'s shared guards.
-For SQL or migration changes, run the data tier across all four engines. For protocol or API
-behavior, run the relevant integration tests. Use the race detector for concurrent Go code.
-The integration tier builds and starts its server; do not use `--no-build` without a prior build.
-Data and integration runs reset their dedicated test databases and free ports 19090, 19091 and
-19190, stopping `make serve`. One runs per container at a time; lint and the unit tiers can run
-beside it with `--no-build`. See the contributing guide before sharing a running dev stack with
-another task.
-
-Contributors can run the Playwright browser suites in `e2e/` on a local Docker lane (Debian or
-Ubuntu under WSL 2, native Linux untried; macOS not yet; see the
-[e2e README](e2e/README.md#contribute-tests)): its one-time setup needs sudo, so ask the user to
-run it, then run any spec files you add or change on that lane and report any you could not run.
-
-The unit tiers need Node on `PATH` for static-script guards. Go and tool versions are pinned in
-`src/authserver/versions.yaml`; the mock generator refuses incompatible versions. The dev stack's generated
-credentials are in the gitignored `src/.devcontainer/.env` and passed through its environment.
+Follow [the issue workflow](docs/development/issue-work.md) for planning, building, review and
+replies. Check the issue against the tree, cite standards and plan tests, regeneration and docs.
+The maintainer runs browser suites before release. Update specs and type-check them, and run
+`e2e/screenshots.sh` for changed screenshots. Answer every review comment on the current PR.
+Fix small adjacent omissions on the branch. File the rest with label `follow-up`, ending with
+"Follow-up of #<issue>, from pull request #<pr>. Left out because: …".
 
 ## Read for the change
 
