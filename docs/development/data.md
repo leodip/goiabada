@@ -567,6 +567,22 @@ wrongly shaped or non-string-bearing data as an empty affected list, logs bounde
 while excluding them from `Usable`, and reports `invalid_stored_methods` and `no_usable_method`
 diagnostics.
 
+**Recovery reset and shared change auditing (#1110 decisions 7 and 14).** `recovery.Run` accepts
+`ResetSignInMethods` (`recover --reset-sign-in-methods`) alone, beside `--disable-turnstile` or
+`--register-admin-console-uris`, or beside named-user actions in the same transaction. Turnstile
+and sign-in-method recovery share one `AcquireSettingsRow` lock, one fresh `GetSettingsByID` read
+and at most one `UpdateSettings` write, preserving every unrelated settings column and leaving
+users, sessions, remembered browsers and tokens untouched when no `--email` is given. Change
+detection (`signinmethods.Registry.DetectPolicyChange`) compares locked `Configured` lists against
+the target `LevelPolicy` and marks repairs whenever `InvalidLevels` is non-empty, counting
+additions, removals (including unavailable configured choices), reorders and repairs while
+ignoring pure JSON formatting differences. On a committed change only (resetting captured state on
+deadlock retries and emitting nothing on true no-ops, refusals or rollbacks), both recovery and
+the Admin API emit `updated_sign_in_methods_settings` through `signinmethods.LogPolicyChange` with
+`old` and `new` (`level1` and `level2` arrays, plus `old.invalid_levels` only on repairs),
+`actor_source` (`administrator`, `client` or `recovery_command`), and `logged_in_user` or
+`command` (`goiabada-authserver recover`) without `user_id` or raw stored text.
+
 ## Stored secrets and the re-encryption sweep
 
 Every stored secret is ciphertext under the data key: the columns in `commondb`'s

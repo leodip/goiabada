@@ -513,7 +513,13 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   browsers in the same transaction (through `otpcredential.RemoveTx` before lowering sessions when
   removing an enrolled authenticator, and `revocation.RevokeUserAuthState`) and emit at most one
   `remembered_browser_forgotten` (`recovery_command`) summary after commit (#1170 decisions 4 and
-  12). The command in `cmd/goiabada-authserver` parses,
+  12). Three userless actions (`--disable-turnstile`, `--reset-sign-in-methods`, and
+  `--register-admin-console-uris`) run alone, together, or beside user actions in the same
+  transaction; Turnstile and sign-in-method recovery share one `AcquireSettingsRow` lock and one
+  `UpdateSettings` write, and a committed sign-in-method restore or repair emits
+  `updated_sign_in_methods_settings` via `signinmethods.LogPolicyChange` with `actor_source:
+  "recovery_command"` and `command: recovery.Actor` (#642 decision 11, #738, #1110 decisions 7
+  and 14). The command in `cmd/goiabada-authserver` parses,
   refuses a schema other than its head, and prints; the data tier runs `Run` on every engine (#498)
 - `internal/reqctx/` - The eleven request-scoped values (settings, session identifier and that
   session's user, bearer token, validated token, the credential reservation a failures-only rate-limit tier holds, the
@@ -578,8 +584,11 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   validation (`ValidatePolicy`, enforcing nonemptiness, exact IDs, no reserved/fallback/wrong-level/
   unavailable/duplicate entries and a universal mandatory level-2 setup route shared with
   `SelectLevel2WithPolicy` via `HasUniversalLevel2SetupRoute`, including shared ordinary steps and
-  rejecting incomplete setup steps), registration projection (`MethodDescriptors`) and shared
-  metadata advice delegation (`AdviceForPolicy` through `core/signinmethodadvice`). Drives level 1
+  rejecting incomplete setup steps), registration projection (`MethodDescriptors`), shared
+  metadata advice delegation (`AdviceForPolicy` through `core/signinmethodadvice`), and shared
+  change detection and after-commit audit emission (`DetectPolicyChange`, `LogPolicyChange`,
+  emitting `updated_sign_in_methods_settings` with `old.invalid_levels` only on repairs while
+  ignoring formatting-only differences). Drives level 1
   and level 2 method selection (`SelectLevel1`, `SelectLevel2`, applying account needs on known
   users), holding checks (`IsHeld`, `HoldsAnyAtLevel`, `HoldsAnyRegisteredAtLevel` for
   policy-independent level-2 checks on password grants), whitespace-delimited level-2 proof
@@ -595,7 +604,7 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   and the password grant, leaving address-specific registration, recovery, verification and mail
   delivery outside) and `AccountLabel` (the saved-email label source shared by `/auth/otp` and
   `GET /api/v1/account/otp/enrollment`). Imports only the standard library, `core/errs`,
-  `core/signinmethodadvice`, `internal/oidc` and `internal/record`
+  `core/signinmethodadvice`, `internal/audit`, `internal/oidc` and `internal/record`
 - `internal/rememberbrowser/` - The side-effect-free remembered-browser sign-in policy (#1168
   decisions 6–8, #1172 decision 11, #1173 decision 1): `TrustedInputs` and `SignInPolicy` supply
   the single source of trusted transport, method-acceptance and forced-step-up inputs (failing

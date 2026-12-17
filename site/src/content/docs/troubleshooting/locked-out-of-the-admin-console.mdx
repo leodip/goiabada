@@ -14,6 +14,7 @@ Find your case first:
 - **The password you set in `GOIABADA_ADMIN_PASSWORD` is refused:** [you changed it after the first start](#you-changed-goiabada_admin_password).
 - **The only administrator can't sign in**, because they forgot their password, lost their authenticator, or their authenticator refuses every code: [the last administrator can't sign in](#the-last-administrator-cant-sign-in).
 - **The sign-in form refuses everyone since the Turnstile challenge was turned on**: [the Turnstile challenge refuses every sign-in](#the-turnstile-challenge-refuses-every-sign-in).
+- **Every sign-in fails with a generic error because no usable sign-in method is configured**: [sign-in methods are unusable](#sign-in-methods-are-unusable).
 - **The sign-in page or the admin console can't be read or used since a brand changed**: [a brand made the pages unusable](#a-brand-made-the-pages-unusable).
 - **The admin console's sign-in stops on "Invalid redirect_uri parameter"**: [the admin console's redirect URI is refused](#the-admin-consoles-redirect-uri-is-refused).
 
@@ -75,6 +76,7 @@ When none of these is left, the auth server's `recover` subcommand restores sign
 | `--password <password>` | Sets a new password given on the command line. Use `--password-stdin` instead, as below. |
 | `--remove-otp` | Turns off the user's two-factor authentication and removes their authenticator |
 | `--disable-turnstile` | Turns off the Turnstile challenge and keeps its keys. It names no user, so it needs no `--email`, and without `--email` it ends no sessions. |
+| `--reset-sign-in-methods` | Restores both sign-in method levels to their defaults (`pwd` at level 1 and `otp` at level 2), repairing malformed stored values if needed. It names no user, so it needs no `--email`, and without `--email` it ends no sessions. |
 | `--register-admin-console-uris` | Adds the configured admin console's redirect URI and sign-out redirect URI to `admin-console-client` when missing, leaving existing entries in place. It names no user, so it needs no `--email`, and without `--email` it ends no sessions. |
 
 One run can combine several flags. Type the new password at the first line, where nothing you type is shown. The second line hands it to the command's input, and since `printf` is built into the shell, the password never appears in a command line:
@@ -140,6 +142,32 @@ The admin console signs in through the same form, so once you're signed out, you
 </Tabs>
 
 The forms stop asking for the challenge at the next request, on every replica. Sign in, fix the widget in the Cloudflare dashboard or the site key under **Admin**, **Turnstile**, and turn the challenge on again. Before you sign out, check that a private window can sign in.
+
+## Sign-in methods are unusable
+
+If either authentication level has no usable sign-in method — for example, when stored sign-in method settings became invalid or a configured method's prerequisite is off — Goiabada refuses sign-in with a generic error instead of falling back to defaults. The auth server logs a warning naming the affected level and reason.
+
+Restore both levels to their defaults (`pwd` at level 1 and `otp` at level 2) with the auth server's `recover` command, where the auth server runs:
+
+<Tabs>
+  <TabItem label="Docker Compose">
+    ```bash
+    docker compose run --rm -T goiabada-authserver recover --reset-sign-in-methods
+    ```
+  </TabItem>
+  <TabItem label="Native binaries">
+    ```bash
+    sudo -u goiabada sh -c 'cd /var/lib/goiabada && set -a && . /etc/goiabada/goiabada.env && set +a && exec /opt/goiabada/goiabada-authserver recover --reset-sign-in-methods'
+    ```
+  </TabItem>
+  <TabItem label="Kubernetes">
+    ```bash
+    kubectl exec -i -n goiabada deployment/goiabada-authserver -- /app/goiabada-authserver recover --reset-sign-in-methods
+    ```
+  </TabItem>
+</Tabs>
+
+The reset repairs malformed values, preserves all other settings, touches no user or session, and takes effect on the next request across every replica. When the change commits, the [audit log](/concepts/audit-log/) records `updated_sign_in_methods_settings` with `actor_source` `recovery_command`.
 
 ## A brand made the pages unusable
 

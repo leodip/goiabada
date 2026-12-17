@@ -196,7 +196,7 @@ func TestParseRecoverArgs(t *testing.T) {
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "--grant is not a flag recover accepts")
 		assert.Contains(t, err.Error(),
-			"--email, --password, --password-stdin, --grant-manage, --remove-otp, --disable-turnstile and --register-admin-console-uris")
+			"--email, --password, --password-stdin, --grant-manage, --remove-otp, --disable-turnstile, --reset-sign-in-methods and --register-admin-console-uris")
 	})
 
 	t.Run("a positional argument is refused", func(t *testing.T) {
@@ -275,7 +275,50 @@ func TestParseRecoverArgs(t *testing.T) {
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "nothing to do")
 		assert.Contains(t, err.Error(), "--disable-turnstile")
+		assert.Contains(t, err.Error(), "--reset-sign-in-methods")
 		assert.Contains(t, err.Error(), "--grant-manage, --password-stdin, --password or --remove-otp")
+	})
+
+	// --reset-sign-in-methods restores both sign-in method levels to defaults, so it names no user:
+	// alone or with other userless actions it needs no --email and ends no sessions (#1110 decision 7).
+	t.Run("--reset-sign-in-methods alone needs no email", func(t *testing.T) {
+		base := config.DatabaseConfig{Type: "sqlite"}
+		inv, err := parseRecoverArgs([]string{"--reset-sign-in-methods"}, base)
+		require.NoError(t, err)
+		assert.Equal(t, recoverInvocation{resetSignInMethods: true, database: base}, inv)
+	})
+
+	t.Run("--reset-sign-in-methods combines with other userless actions without email", func(t *testing.T) {
+		base := config.DatabaseConfig{Type: "sqlite"}
+		inv, err := parseRecoverArgs([]string{"--reset-sign-in-methods", "--disable-turnstile", "--register-admin-console-uris"}, base)
+		require.NoError(t, err)
+		assert.Equal(t, recoverInvocation{
+			disableTurnstile:         true,
+			resetSignInMethods:       true,
+			registerAdminConsoleURIs: true,
+			database:                 base,
+		}, inv)
+	})
+
+	t.Run("--reset-sign-in-methods combines with the user actions", func(t *testing.T) {
+		base := config.DatabaseConfig{Type: "sqlite"}
+		inv, err := parseRecoverArgs([]string{"--reset-sign-in-methods", "--email", "admin@example.com", "--grant-manage"}, base)
+		require.NoError(t, err)
+		assert.Equal(t, recoverInvocation{
+			email:              "admin@example.com",
+			grantManage:        true,
+			resetSignInMethods: true,
+			database:           base,
+		}, inv)
+	})
+
+	t.Run("--email with --reset-sign-in-methods and no user action is refused", func(t *testing.T) {
+		_, err := parseRecoverArgs([]string{"--email", "admin@example.com", "--reset-sign-in-methods"},
+			config.DatabaseConfig{Type: "sqlite"})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "nothing to do for the user --email names")
+		assert.Contains(t, err.Error(), "--reset-sign-in-methods")
+		assert.Contains(t, err.Error(), "leave --email out")
 	})
 
 	// An --email given empty, as `--email "$ADDR"` with ADDR unset gives, is refused rather than
@@ -847,6 +890,13 @@ func TestRecoverUsage_NamesDisableTurnstile(t *testing.T) {
 	assert.Contains(t, recoverUsage, "goiabada-authserver recover --disable-turnstile")
 }
 
+// TestRecoverUsage_NamesResetSignInMethods: the usage spells the flag on its own line and shows
+// its userless form (#1110 decision 7).
+func TestRecoverUsage_NamesResetSignInMethods(t *testing.T) {
+	assert.Regexp(t, `(?m)^  --reset-sign-in-methods\s`, recoverUsage)
+	assert.Contains(t, recoverUsage, "goiabada-authserver recover --reset-sign-in-methods")
+}
+
 // TestRecoverUsage_DescribesThePasswordRule: a new password is held to the stored password policy
 // and only an empty password is refused; the usage no longer promises a whitespace refusal (#719).
 func TestRecoverUsage_DescribesThePasswordRule(t *testing.T) {
@@ -958,6 +1008,145 @@ func TestRecover_DisableTurnstileWithAUserAction(t *testing.T) {
 		audit.EventRevokedUserAuthState,
 	}, recorder.events)
 	assert.Equal(t, recovery.Actor, recorder.details[2]["command"])
+}
+
+func setSignInMethodsOnRow(t *testing.T, db data.Database, level1, level2 string) {
+	t.Helper()
+	ctx := context.Background()
+	settings, err := db.GetSettingsByID(ctx, nil, 1)
+	require.NoError(t, err)
+	settings.SignInMethodsLevel1 = level1
+	settings.SignInMethodsLevel2 = level2
+	require.NoError(t, db.UpdateSettings(ctx, nil, settings))
+}
+
+// TestRecover_ResetSignInMethodsAloneTouchesNoUser: with no --email, the command restores both
+// defaults, repairs malformed values, keeps unrelated settings, records one audit event with
+// actor_source recovery_command and old.invalid_levels on repair, and leaves users untouched
+// (#1110 decisions 7 and 14).
+func TestRecover_ResetSignInMethodsAloneTouchesNoUser(t *testing.T) {
+	db, _ := newRecoverDatabase(t)
+	turnTurnstileOn(t, db)
+	setSignInMethodsOnRow(t, db, `not-json`, `["otp","bogus"]`)
+	recorder := &recoverAuditRecorder{}
+	ctx := context.Background()
+
+	code, stdout, stderr := runRecoverOn(t, db, recorder, recoverInvocation{resetSignInMethods: true})
+
+	require.Equal(t, migrateExitOK, code, stderr)
+	assert.Contains(t, stdout, "sign-in methods restored to defaults")
+	assert.NotContains(t, stdout, "recovered", "no user was recovered")
+	assert.NotContains(t, stdout, "sessions ended")
+
+	settings, err := db.GetSettingsByID(ctx, nil, 1)
+	require.NoError(t, err)
+	assert.Equal(t, `["pwd"]`, settings.SignInMethodsLevel1)
+	assert.Equal(t, `["otp"]`, settings.SignInMethodsLevel2)
+	assert.True(t, settings.TurnstileEnabled, "unrelated settings are preserved")
+	assert.Equal(t, "1x00000000000000000000AA", settings.TurnstileSiteKey)
+
+	user, err := db.GetUserByEmail(ctx, nil, "admin@example.com")
+	require.NoError(t, err)
+	assert.Equal(t, int64(0), user.AuthStateGeneration, "no user's sessions ended")
+
+	require.Equal(t, []string{audit.EventUpdatedSignInMethodsSettings}, recorder.events)
+	assert.Equal(t, map[string]interface{}{
+		"actor_source": audit.SignInMethodsActorSourceRecoveryCommand,
+		"command":      recovery.Actor,
+		"old": map[string]interface{}{
+			"level1":         []string{},
+			"level2":         []string{"otp"},
+			"invalid_levels": []int{1, 2},
+		},
+		"new": map[string]interface{}{
+			"level1": []string{"pwd"},
+			"level2": []string{"otp"},
+		},
+	}, recorder.details[0])
+}
+
+// TestRecover_ResetSignInMethodsAlreadyAtDefaultsWritesNothing: exact defaults and whitespace-only
+// formatting variants both report already at defaults, write nothing and record no audit event
+// (#1110 decision 7).
+func TestRecover_ResetSignInMethodsAlreadyAtDefaultsWritesNothing(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		level1 string
+		level2 string
+	}{
+		{"canonical defaults", `["pwd"]`, `["otp"]`},
+		{"formatted defaults", " [ \"pwd\" ]\n", "  [ \"otp\" ] "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, _ := newRecoverDatabase(t)
+			setSignInMethodsOnRow(t, db, tc.level1, tc.level2)
+			recorder := &recoverAuditRecorder{}
+
+			code, stdout, stderr := runRecoverOn(t, db, recorder, recoverInvocation{resetSignInMethods: true})
+
+			require.Equal(t, migrateExitOK, code, stderr)
+			assert.Contains(t, stdout, "sign-in methods were already at defaults, so the sign-in methods setting was not changed")
+			assert.NotContains(t, stdout, "nothing was changed")
+			assert.Empty(t, recorder.events)
+
+			settings, err := db.GetSettingsByID(context.Background(), nil, 1)
+			require.NoError(t, err)
+			assert.Equal(t, tc.level1, settings.SignInMethodsLevel1, "formatting-only defaults are not rewritten")
+			assert.Equal(t, tc.level2, settings.SignInMethodsLevel2, "formatting-only defaults are not rewritten")
+		})
+	}
+}
+
+// TestRecover_ResetSignInMethodsWithTurnstileAndUserAction: combines --reset-sign-in-methods,
+// --disable-turnstile and a user action in one run (#1110 decision 7).
+func TestRecover_ResetSignInMethodsWithTurnstileAndUserAction(t *testing.T) {
+	db, manage := newRecoverDatabase(t)
+	turnTurnstileOn(t, db)
+	setSignInMethodsOnRow(t, db, `[]`, `["otp"]`)
+	recorder := &recoverAuditRecorder{}
+	ctx := context.Background()
+
+	code, stdout, stderr := runRecoverOn(t, db, recorder, recoverInvocation{
+		email: "admin@example.com", grantManage: true, disableTurnstile: true, resetSignInMethods: true,
+	})
+
+	require.Equal(t, migrateExitOK, code, stderr)
+	assert.Contains(t, stdout, "turnstile challenge turned off")
+	assert.Contains(t, stdout, "sign-in methods restored to defaults")
+	assert.Contains(t, stdout, "recovered admin@example.com")
+
+	settings, err := db.GetSettingsByID(ctx, nil, 1)
+	require.NoError(t, err)
+	assert.False(t, settings.TurnstileEnabled)
+	assert.Equal(t, `["pwd"]`, settings.SignInMethodsLevel1)
+	assert.Equal(t, `["otp"]`, settings.SignInMethodsLevel2)
+
+	user, err := db.GetUserByEmail(ctx, nil, "admin@example.com")
+	require.NoError(t, err)
+	grants, err := db.GetUserPermissionsByUserID(ctx, nil, user.ID)
+	require.NoError(t, err)
+	require.Len(t, grants, 1)
+	assert.Equal(t, manage.ID, grants[0].PermissionID)
+
+	require.Equal(t, []string{
+		audit.EventAddedUserPermission,
+		audit.EventAdministrativePermissionChanged,
+		audit.EventUpdatedTurnstileSettings,
+		audit.EventUpdatedSignInMethodsSettings,
+		audit.EventRevokedUserAuthState,
+	}, recorder.events)
+	assert.Equal(t, map[string]interface{}{
+		"actor_source": audit.SignInMethodsActorSourceRecoveryCommand,
+		"command":      recovery.Actor,
+		"old": map[string]interface{}{
+			"level1": []string{},
+			"level2": []string{"otp"},
+		},
+		"new": map[string]interface{}{
+			"level1": []string{"pwd"},
+			"level2": []string{"otp"},
+		},
+	}, recorder.details[3])
 }
 
 // TestRecover_DatabasePasswordPrecedence verifies that --db-password keeps its precedence across

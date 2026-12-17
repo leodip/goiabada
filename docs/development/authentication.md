@@ -2166,8 +2166,8 @@ user-wide revocation purges, audit vocabulary, policy-effect summaries, and sign
     combines its `RemoveResult.ForgottenRememberedBrowserCount` with `RevokeUserAuthState`'s result
     into a single `remembered_browser_forgotten` summary (`reason: "recovery_command"`,
     `actor_source: "recovery_command"`, `command: recovery.Actor`). Non-user recovery actions
-    (`--disable-turnstile` or `--register-admin-console-uris` without `--email`) touch no user or
-    remembered browsers.
+    (`--disable-turnstile`, `--reset-sign-in-methods` or `--register-admin-console-uris` without
+    `--email`) touch no user or remembered browsers.
   - Every site resets captured attempt counts on deadlock retries and emits nothing on rollback,
     refusal, uncertain commit, or zero deleted rows. First enrollment (`otpcredential.Establish`),
     failed OTP attempts, automatic authenticator lockout (`VerifyStored` reaching

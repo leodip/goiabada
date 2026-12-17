@@ -285,8 +285,19 @@ const (
 	// Payload: logged_in_user, added_roles, removed_roles (each {id, role_identifier}),
 	// added_groups and removed_groups (each {id, group_identifier}), always non-nil arrays sorted
 	// by identifier ascending.
-	EventUpdatedNewUserDefaults         = "updated_new_user_defaults"
-	EventUpdatedSessionsSettings        = "updated_sessions_settings"
+	EventUpdatedNewUserDefaults  = "updated_new_user_defaults"
+	EventUpdatedSessionsSettings = "updated_sessions_settings"
+	// EventUpdatedSignInMethodsSettings records a committed change, reorder or repair of the
+	// deployment sign-in method policy through PUT /api/v1/admin/settings/sign-in-methods or
+	// `recover --reset-sign-in-methods` (#1110 decisions 7 and 14). Formatting-only differences
+	// and true no-ops write none.
+	//
+	// Payload: old and new maps each holding ordered level1 and level2 string arrays, plus
+	// old.invalid_levels (ascending integer array of affected levels) only when repairing invalid
+	// stored data (omitted otherwise); actor_source (administrator, client or recovery_command);
+	// and logged_in_user for API calls or command ("goiabada-authserver recover") for recovery,
+	// without user_id, raw stored text, email, credentials, account attributes or holdings.
+	EventUpdatedSignInMethodsSettings   = "updated_sign_in_methods_settings"
 	EventUpdatedRememberBrowserSettings = "updated_remember_browser_settings"
 	// Remembered-browser lifecycle and policy effect events (#1170 decisions 5 and 12, #1172
 	// decision 9). Never carry management IDs, display labels, session identifiers, cookies,
@@ -899,6 +910,18 @@ const (
 	RememberedBrowserActorSourceSignIn = "sign_in"
 )
 
+// The actor_source field of updated_sign_in_methods_settings audit events (#1110 decision 7).
+// Stored data like the event names: consumers filter on these exact strings, so values here cannot
+// change.
+const (
+	// SignInMethodsActorSourceAdministrator identifies a user-bound Admin API save.
+	SignInMethodsActorSourceAdministrator = RememberedBrowserActorSourceAdministrator
+	// SignInMethodsActorSourceClient identifies a machine-grant (client credentials) Admin API save.
+	SignInMethodsActorSourceClient = RememberedBrowserActorSourceClient
+	// SignInMethodsActorSourceRecoveryCommand identifies `recover --reset-sign-in-methods`.
+	SignInMethodsActorSourceRecoveryCommand = RememberedBrowserActorSourceRecoveryCommand
+)
+
 // The reason field of remembered-browser audit events (#1170 decisions 5 and 12, #1172 decision 9).
 // Stored data like the event names: consumers filter on these exact strings, so values here cannot
 // change.
@@ -1088,6 +1111,7 @@ var auditEventTypes = []string{
 	EventUpdatedResourcePermissions,
 	EventUpdatedRole,
 	EventUpdatedSessionsSettings,
+	EventUpdatedSignInMethodsSettings,
 	EventUpdatedSMTPSettings,
 	EventUpdatedTokensSettings,
 	EventUpdatedTurnstileSettings,
