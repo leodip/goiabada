@@ -36,9 +36,8 @@
      drawn as a field-error directly under that field or its options and named first in its
      aria-describedby, with the field (or the group's first option) focused (#845, #1204). A refusal
      naming no field (such as a stale/incomplete form review) stays in #sessions-error at the top.
-     The browser-restart choice comes first, followed by adjacent Regular sessions and Sessions for
-     users who choose to stay signed in on this browser fieldsets, with the session cap in its own
-     section last (#1204 decision 8). */}}
+     The browser-restart choice comes first, followed by the two session time limit cards,
+     with the session cap in its own section last (#1204 decision 8). */}}
 <form class="panel" method="post" novalidate data-sessions-form
   data-regular-who-conditional="{{ T $.ctx "adminconsole.admin_settings.sessions.group_regular_who_conditional" }}"
   data-regular-who-ask="{{ T $.ctx "adminconsole.admin_settings.sessions.group_regular_who_ask" }}"
@@ -107,30 +106,27 @@
       <p class="field-hint mt-1" id="sessionTimersHint">{{ T $.ctx "adminconsole.admin_settings.sessions.timers_hint" }}</p>
     </div>
 
+    {{/* Share the heading and description row and each duration row only when the cards sit side by side. */}}
     <div class="grid gap-3 md:grid-cols-2">
-      <div class="min-w-0 rounded-[var(--radius-box)] border border-line bg-surface p-3 sm:p-4">
-        <fieldset class="min-w-0" id="regularSessionsGroup" aria-describedby="regularSessionsWho">
-          <legend class="panel-title mb-1">{{ T $.ctx "adminconsole.admin_settings.sessions.group_regular" }}</legend>
-          <div class="stacked">
-            <p class="field-hint" id="regularSessionsWho" aria-live="polite">{{ T $.ctx "adminconsole.admin_settings.sessions.group_regular_who_conditional" }}</p>
-            {{ template "duration_field" (args $.ctx "userSessionIdleTimeout" "userSessionIdleTimeoutInSeconds" (T $.ctx "adminconsole.admin_settings.sessions.field.idle_timeout") $idleAmount $idleUnit $bounds.UserSessionIdleTimeoutInSeconds.MinSeconds $bounds.UserSessionIdleTimeoutInSeconds.MaxSeconds "" $idleErr "sessionTimersHint regularSessionsWho") }}
-            {{ template "duration_field" (args $.ctx "userSessionMaxLifetime" "userSessionMaxLifetimeInSeconds" (T $.ctx "adminconsole.admin_settings.sessions.field.max_lifetime") $maxAmount $maxUnit $bounds.UserSessionMaxLifetimeInSeconds.MinSeconds $bounds.UserSessionMaxLifetimeInSeconds.MaxSeconds "" $maxErr "sessionTimersHint regularSessionsWho") }}
-          </div>
-        </fieldset>
+      <div class="stacked min-w-0 rounded-[var(--radius-box)] border border-line bg-surface p-3 sm:p-4 md:row-span-3 md:grid-rows-subgrid"
+        role="group" id="regularSessionsGroup" aria-labelledby="regularSessionsTitle" aria-describedby="regularSessionsWho">
+        <div>
+          <h3 class="panel-title mb-1" id="regularSessionsTitle">{{ T $.ctx "adminconsole.admin_settings.sessions.group_regular" }}</h3>
+          <p class="field-hint" id="regularSessionsWho" aria-live="polite">{{ T $.ctx "adminconsole.admin_settings.sessions.group_regular_who_conditional" }}</p>
+        </div>
+        {{ template "duration_field" (args $.ctx "userSessionIdleTimeout" "userSessionIdleTimeoutInSeconds" (T $.ctx "adminconsole.admin_settings.sessions.field.idle_timeout") $idleAmount $idleUnit $bounds.UserSessionIdleTimeoutInSeconds.MinSeconds $bounds.UserSessionIdleTimeoutInSeconds.MaxSeconds "" $idleErr "sessionTimersHint regularSessionsWho") }}
+        {{ template "duration_field" (args $.ctx "userSessionMaxLifetime" "userSessionMaxLifetimeInSeconds" (T $.ctx "adminconsole.admin_settings.sessions.field.max_lifetime") $maxAmount $maxUnit $bounds.UserSessionMaxLifetimeInSeconds.MinSeconds $bounds.UserSessionMaxLifetimeInSeconds.MaxSeconds "" $maxErr "sessionTimersHint regularSessionsWho") }}
       </div>
 
-      <div class="min-w-0 rounded-[var(--radius-box)] border border-line bg-surface p-3 sm:p-4">
-        <fieldset class="min-w-0" id="keepSignedInSessionsGroup" aria-describedby="keepSignedInSessionsWho">
-          <legend class="panel-title mb-1">{{ T $.ctx "adminconsole.admin_settings.sessions.group_keep_signed_in" }}</legend>
-          <div class="stacked">
-            <div>
-              <span class="tag mb-1.5" id="keepSignedInInactiveBadge" hidden>{{ T $.ctx "adminconsole.admin_settings.sessions.inactive_badge" }}</span>
-              <p class="field-hint" id="keepSignedInSessionsWho" aria-live="polite">{{ T $.ctx "adminconsole.admin_settings.sessions.group_keep_who_conditional" }}</p>
-            </div>
-            {{ template "duration_field" (args $.ctx "keepSignedInIdleTimeout" "keepSignedInIdleTimeoutInSeconds" (T $.ctx "adminconsole.admin_settings.sessions.field.idle_timeout") $keepIdleAmount $keepIdleUnit $bounds.KeepSignedInIdleTimeoutInSeconds.MinSeconds $bounds.KeepSignedInIdleTimeoutInSeconds.MaxSeconds "" $keepIdleErr "sessionTimersHint keepSignedInSessionsWho") }}
-            {{ template "duration_field" (args $.ctx "keepSignedInMaxLifetime" "keepSignedInMaxLifetimeInSeconds" (T $.ctx "adminconsole.admin_settings.sessions.field.max_lifetime") $keepMaxAmount $keepMaxUnit $bounds.KeepSignedInMaxLifetimeInSeconds.MinSeconds $bounds.KeepSignedInMaxLifetimeInSeconds.MaxSeconds "" $keepMaxErr "sessionTimersHint keepSignedInSessionsWho") }}
-          </div>
-        </fieldset>
+      <div class="stacked min-w-0 rounded-[var(--radius-box)] border border-line bg-surface p-3 sm:p-4 md:row-span-3 md:grid-rows-subgrid"
+        role="group" id="keepSignedInSessionsGroup" aria-labelledby="keepSignedInSessionsTitle" aria-describedby="keepSignedInSessionsWho">
+        <div>
+          <h3 class="panel-title mb-1" id="keepSignedInSessionsTitle">{{ T $.ctx "adminconsole.admin_settings.sessions.group_keep_signed_in" }}</h3>
+          <span class="tag mb-1.5" id="keepSignedInInactiveBadge" hidden>{{ T $.ctx "adminconsole.admin_settings.sessions.inactive_badge" }}</span>
+          <p class="field-hint" id="keepSignedInSessionsWho" aria-live="polite">{{ T $.ctx "adminconsole.admin_settings.sessions.group_keep_who_conditional" }}</p>
+        </div>
+        {{ template "duration_field" (args $.ctx "keepSignedInIdleTimeout" "keepSignedInIdleTimeoutInSeconds" (T $.ctx "adminconsole.admin_settings.sessions.field.idle_timeout") $keepIdleAmount $keepIdleUnit $bounds.KeepSignedInIdleTimeoutInSeconds.MinSeconds $bounds.KeepSignedInIdleTimeoutInSeconds.MaxSeconds "" $keepIdleErr "sessionTimersHint keepSignedInSessionsWho") }}
+        {{ template "duration_field" (args $.ctx "keepSignedInMaxLifetime" "keepSignedInMaxLifetimeInSeconds" (T $.ctx "adminconsole.admin_settings.sessions.field.max_lifetime") $keepMaxAmount $keepMaxUnit $bounds.KeepSignedInMaxLifetimeInSeconds.MinSeconds $bounds.KeepSignedInMaxLifetimeInSeconds.MaxSeconds "" $keepMaxErr "sessionTimersHint keepSignedInSessionsWho") }}
       </div>
     </div>
 
