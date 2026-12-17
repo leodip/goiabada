@@ -300,6 +300,7 @@ type SignInMethodsLevelView struct {
 	Methods             []SignInMethodRow
 	SelectedMethods     []SignInMethodRow
 	UnselectedMethods   []SignInMethodRow
+	SubmittedOnly       bool
 	HasFocusableControl bool
 	Hints               []SignInMethodAdviceItem
 	Warnings            []SignInMethodAdviceItem

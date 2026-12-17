@@ -1161,7 +1161,7 @@ requirement, holding predicate, deployment/account needs, fallback linkage and s
 - Selection (`SelectLevel1WithPolicy`, `SelectLevel2WithPolicy`), credential prompts and
   submissions (`PasswordPrompt`, `PasswordSubmission`, `accounthandlers.carryOnSignIn`,
   `OTPPrompt`, `OTPSubmission` for code, enrollment and recovery codes), `checkStepProof` /
-  `checkBoundStepProof`, `Level1Completion` (`ProofCompletesLevel2WithPolicy`,
+  `checkBoundStepProof`, `Level1Completion` (`Level1ProofCompletesLevel2WithPolicy`,
   `StepUpOwedWithPolicy`), `SilentAuthentication`, `Completion` and `Issuance` all evaluate the
   request's active usable policy. `AuthContext.FreshLevel1Method` and `FreshLevel2Method` record
   methods proved freshly in the current ceremony (cleared on `Restart()`): if settings switch
@@ -1170,7 +1170,9 @@ requirement, holding predicate, deployment/account needs, fallback linkage and s
   (`method_disallowed` / `ErrFreshProofDisallowed`), while `prompt=none` keeps silent refusals
   (`login_required` for stale/disallowed evidence, `interaction_required` for step-up) with no UI.
 - A standalone multi-factor first method also completes level 2 under active policy
-  (`ProofCompletesLevel2WithPolicy`, read by `Level1Completion`, and `LevelClaimsUnnamedFactor`).
+  (`Level1ProofCompletesLevel2WithPolicy`, read by `Level1Completion`, and
+  `LevelClaimsUnnamedFactor`); eligibility at both levels alone gives a single-factor level-1
+  proof no second-step credit.
   `HoldsAnyRegisteredAtLevel` remains policy-independent (ignoring active deployment lists,
   lockout and skip markers) and continues to drive all four password-grant level-2 checks
   (#1109 decision 7, #1110 out of scope).

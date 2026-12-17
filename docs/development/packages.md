@@ -601,7 +601,8 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   (`IsHeld`, `HoldsAnyAtLevelWithPolicy`, `HoldsAnyRegisteredAtLevel` for policy-independent
   level-2 checks on password grants), whitespace-delimited level-2 proof recognition
   (`ClaimsLevel2Method`), standalone multi-factor level-2 completion
-  (`MethodCompletesLevel2`, `ProofCompletesLevel2WithPolicy`), literal-space mandatory issuance
+  (`MethodCompletesLevel2`, `Level1ProofCompletesLevel2WithPolicy`, where eligibility at both
+  levels alone gives no second-step credit), literal-space mandatory issuance
   checks (`LevelClaimsUnnamedFactor`), unified active-policy level-2 evidence rechecking
   (`Level2Evidence`, `ErrLevel2EvidenceStale`, `StandsForWithPolicy`, `RecheckWithPolicy`, verifying
   that the user still holds at least one active usable level-2 method at the captured

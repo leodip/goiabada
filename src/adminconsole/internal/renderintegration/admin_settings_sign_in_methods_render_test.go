@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/leodip/goiabada/adminconsole/internal/apiclient"
 	"github.com/leodip/goiabada/adminconsole/internal/handlers/adminsettingshandlers"
 	"github.com/leodip/goiabada/adminconsole/internal/handlertest"
 	"github.com/leodip/goiabada/adminconsole/internal/oauthclient"
@@ -32,9 +33,13 @@ func strPtrRender(s string) *string { return &s }
 
 type fakeSignInMethodsRenderAPI struct {
 	current api.SettingsSignInMethodsResponse
+	getErr  error
 }
 
 func (f *fakeSignInMethodsRenderAPI) GetSettingsSignInMethods(_ context.Context, _ string) (*api.SettingsSignInMethodsResponse, error) {
+	if f.getErr != nil {
+		return nil, f.getErr
+	}
 	cp := f.current
 	return &cp, nil
 }
@@ -325,6 +330,39 @@ func TestRender_AdminSettingsSignInMethods_RefusalFocusWithAndWithoutAvailableCo
 
 		assert.Contains(t, out, `<fieldset id="level2-group" aria-describedby="level2-error level2-description">`)
 		assert.Contains(t, out, `<p class="field-error mt-2" id="level2-error" tabindex="-1" autofocus>Choose at least one sign-in method for level 2.</p>`)
+	})
+
+	t.Run("preliminary 403 refusal with empty submitted level1 omits empty-registry claim and saved settings", func(t *testing.T) {
+		store := newPageLanguageStore(t)
+		apiClient := &fakeSignInMethodsRenderAPI{
+			current: syntheticRenderFixture(),
+			getErr: &apiclient.APIError{
+				Code:       "INSUFFICIENT_SCOPE",
+				Message:    "Forbidden",
+				StatusCode: http.StatusForbidden,
+			},
+		}
+		postHandler := i18n.Locale(nil)(adminsettingshandlers.HandleSignInMethodsPost(sharedRenderer, store, apiClient, nil, nil, "https://console.example.test"))
+		req := handlertest.Request(http.MethodPost, "/admin/settings/sign-in-methods",
+			handlertest.WithJWTInfo(oauthclient.JWTInfo{
+				TokenResponse: oauth.TokenResponse{AccessToken: handlertest.AccessToken, Scope: "openid authserver:manage-settings"},
+				IDToken:       &oauth.JWTToken{Claims: jwt.MapClaims{"sub": "admin-sub-1"}},
+			}),
+			handlertest.WithSettings(&api.PublicSettingsResponse{AppName: "Test"}),
+			handlertest.WithForm(url.Values{"level2": {"otp"}}),
+		)
+		req.Header.Set("Accept-Language", "en-US,en;q=0.9")
+		rec := httptest.NewRecorder()
+		postHandler.ServeHTTP(rec, req)
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		out := rec.Body.String()
+		assert.Contains(t, out, `id="sign-in-methods-error"`)
+		assert.Contains(t, out, `id="level2-otp"`)
+		assert.Contains(t, out, `<p class="text-sm text-ink-muted">None</p>`)
+		assert.NotContains(t, out, "No sign-in methods are registered for this level.")
+		assert.NotContains(t, out, `value="pwd"`, "saved level 1 settings must stay out of the refusal response")
+		assert.NotContains(t, out, `future_magic`, "saved registry methods must stay out of the refusal response")
 	})
 }
 

@@ -789,7 +789,7 @@ func buildSubmittedOnlyLevelView(
 	submittedIDs []string,
 	focusRefused bool,
 ) SignInMethodsLevelView {
-	view := SignInMethodsLevelView{Level: level}
+	view := SignInMethodsLevelView{Level: level, SubmittedOnly: true}
 	seen := make(map[string]struct{}, len(submittedIDs))
 	deduped := make([]string, 0, len(submittedIDs))
 	for _, id := range submittedIDs {

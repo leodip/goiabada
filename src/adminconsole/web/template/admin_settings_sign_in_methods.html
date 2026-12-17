@@ -132,6 +132,8 @@
       </div>
       {{ end }}
     </div>
+    {{ else if $level.SubmittedOnly }}
+    <p class="text-sm text-ink-muted">{{ T $ctx "adminconsole.admin_settings.sign_in_methods.none_selected" }}</p>
     {{ else }}
     <p class="text-sm text-ink-muted">{{ T $ctx "adminconsole.admin_settings.sign_in_methods.empty_level" }}</p>
     {{ end }}
