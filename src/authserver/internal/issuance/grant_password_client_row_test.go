@@ -9,6 +9,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/data/mocks"
 	"github.com/leodip/goiabada/authserver/internal/fake"
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -119,26 +120,107 @@ func TestIssuePasswordGrant_RevokedBeforeIssuance(t *testing.T) {
 
 // Two-factor authentication was turned on after validation read the user row and before this
 // grant wrote its first refresh token: the grant is refused with ErrPasswordGrantTwoFactorEnabled,
-// reads no client row, writes no refresh token and hands back no token at all (#949 decision 8).
+// reads no client row, writes no refresh token and hands back no token at all (#949 decision 8,
+// #1109 decision 7).
 func TestIssuePasswordGrant_TwoFactorEnabledMeanwhileIsRefused(t *testing.T) {
-	issuer, db, input, settings := passwordGrantIssuer(t)
-	stub := datamocks.ExpectRunInTransaction(db, passwordGrantTx)
-	db.On("GetUserByIDForUpdate", mock.Anything, passwordGrantTx, int64(1)).
-		Return(&record.User{ID: 1, Enabled: true, OTPEnabled: true}, nil).Once()
+	t.Run("OTP enabled", func(t *testing.T) {
+		issuer, db, input, settings := passwordGrantIssuer(t)
+		stub := datamocks.ExpectRunInTransaction(db, passwordGrantTx)
+		db.On("GetUserByIDForUpdate", mock.Anything, passwordGrantTx, int64(1)).
+			Return(&record.User{ID: 1, Enabled: true, OTPEnabled: true}, nil).Once()
 
-	response, err := issuer.IssuePasswordGrant(context.Background(), settings, input)
+		response, err := issuer.IssuePasswordGrant(context.Background(), settings, input)
 
-	require.ErrorIs(t, err, ErrPasswordGrantTwoFactorEnabled)
-	assert.Nil(t, response, "nothing is issued")
-	require.ErrorIs(t, stub.BodyErr, ErrPasswordGrantTwoFactorEnabled, "the transaction is rolled back")
-	db.AssertNotCalled(t, "GetClientByIDForUpdate", mock.Anything, mock.Anything, mock.Anything)
-	db.AssertNotCalled(t, "CreateRefreshToken", mock.Anything, mock.Anything, mock.Anything)
+		require.ErrorIs(t, err, ErrPasswordGrantTwoFactorEnabled)
+		assert.Nil(t, response, "nothing is issued")
+		require.ErrorIs(t, stub.BodyErr, ErrPasswordGrantTwoFactorEnabled, "the transaction is rolled back")
+		db.AssertNotCalled(t, "GetClientByIDForUpdate", mock.Anything, mock.Anything, mock.Anything)
+		db.AssertNotCalled(t, "CreateRefreshToken", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("locked-out OTP still counts as held", func(t *testing.T) {
+		issuer, db, input, settings := passwordGrantIssuer(t)
+		stub := datamocks.ExpectRunInTransaction(db, passwordGrantTx)
+		db.On("GetUserByIDForUpdate", mock.Anything, passwordGrantTx, int64(1)).
+			Return(&record.User{
+				ID:                     1,
+				Enabled:                true,
+				OTPEnabled:             true,
+				OTPConsecutiveFailures: record.OTPConsecutiveFailureLimit,
+			}, nil).Once()
+
+		response, err := issuer.IssuePasswordGrant(context.Background(), settings, input)
+
+		require.ErrorIs(t, err, ErrPasswordGrantTwoFactorEnabled)
+		assert.Nil(t, response)
+		require.ErrorIs(t, stub.BodyErr, ErrPasswordGrantTwoFactorEnabled)
+		db.AssertNotCalled(t, "GetClientByIDForUpdate", mock.Anything, mock.Anything, mock.Anything)
+		db.AssertNotCalled(t, "CreateRefreshToken", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("uses shared level-2 holding predicate independent of selection", func(t *testing.T) {
+		reg, err := signinmethods.NewRegistryWithDefaults(
+			signinmethods.LevelPolicy{Level1: []string{signinmethods.IDPassword}, Level2: nil},
+			signinmethods.Method{
+				Protocol: signinmethods.Protocol{ID: signinmethods.IDPassword, FactorKinds: signinmethods.FactorKnowledge, AMRValues: []string{"pwd"}},
+				Flow: signinmethods.Flow{
+					AllowedLevels: signinmethods.Level1,
+					Held:          func(u *record.User) bool { return u != nil && u.PasswordHash != "" },
+					Step:          signinmethods.Step{State: "level1_password", Path: "/auth/pwd"},
+				},
+			},
+			signinmethods.Method{
+				Protocol: signinmethods.Protocol{ID: "security_key", FactorKinds: signinmethods.FactorPossession, AMRValues: []string{"hwk"}},
+				Flow: signinmethods.Flow{
+					AllowedLevels:      signinmethods.Level2,
+					RequiresEnrollment: true,
+					Held:               func(u *record.User) bool { return u != nil && u.PhoneNumberVerified },
+					Step:               signinmethods.Step{State: "level2_key", Path: "/auth/key"},
+				},
+			},
+		)
+		require.NoError(t, err)
+
+		// Locked user holds unselected registered level-2 method (OTPEnabled is false): refused.
+		issuer, db, input, settings := passwordGrantIssuer(t)
+		issuer.WithRegistry(reg)
+		stub := datamocks.ExpectRunInTransaction(db, passwordGrantTx)
+		db.On("GetUserByIDForUpdate", mock.Anything, passwordGrantTx, int64(1)).
+			Return(&record.User{ID: 1, Enabled: true, OTPEnabled: false, PhoneNumberVerified: true}, nil).Once()
+
+		response, err := issuer.IssuePasswordGrant(context.Background(), settings, input)
+
+		require.ErrorIs(t, err, ErrPasswordGrantTwoFactorEnabled)
+		assert.Nil(t, response)
+		require.ErrorIs(t, stub.BodyErr, ErrPasswordGrantTwoFactorEnabled)
+		db.AssertNotCalled(t, "GetClientByIDForUpdate", mock.Anything, mock.Anything, mock.Anything)
+		db.AssertNotCalled(t, "CreateRefreshToken", mock.Anything, mock.Anything, mock.Anything)
+
+		// Locked user has OTPEnabled=true, holds no level-2 method in this registry, and generation matches: issued.
+		issuer2, db2, input2, settings2 := passwordGrantIssuer(t)
+		issuer2.WithRegistry(reg)
+		stub2 := datamocks.ExpectRunInTransaction(db2, passwordGrantTx)
+		db2.On("GetUserByIDForUpdate", mock.Anything, passwordGrantTx, int64(1)).
+			Return(&record.User{ID: 1, Enabled: true, OTPEnabled: true, PhoneNumberVerified: false}, nil).Once()
+		db2.On("GetClientByIDForUpdate", mock.Anything, passwordGrantTx, int64(5)).
+			Return(&record.Client{ID: 5, ClientIdentifier: "ropc-client"}, nil).Once()
+		db2.On("CreateRefreshToken", mock.Anything, passwordGrantTx, mock.AnythingOfType("*record.RefreshToken")).
+			Return(nil).Once()
+
+		response2, err := issuer2.IssuePasswordGrant(context.Background(), settings2, input2)
+
+		require.NoError(t, err)
+		require.NotNil(t, response2)
+		assert.NotEmpty(t, response2.RefreshToken)
+		require.NoError(t, stub2.BodyErr)
+	})
 }
 
 // Two-factor authentication was turned on AND removed again between password validation and the
 // grant's locking read: otp_enabled is false again, while otp_config_generation advanced twice.
 // The stale grant must still be refused before touching the client row or writing any token; a
-// fresh grant validated after the removal matches the new generation and succeeds (#949 decision 8).
+// fresh grant validated after the removal matches the new generation and succeeds (#949 decision 8,
+// #1109 decision 7).
 func TestIssuePasswordGrant_InterveningEnrolmentAndRemovalIsRefusedAndFreshRequestSucceeds(t *testing.T) {
 	t.Run("stale request validated before enrolment and removal is refused", func(t *testing.T) {
 		issuer, db, input, settings := passwordGrantIssuer(t)
@@ -146,6 +228,22 @@ func TestIssuePasswordGrant_InterveningEnrolmentAndRemovalIsRefusedAndFreshReque
 		stub := datamocks.ExpectRunInTransaction(db, passwordGrantTx)
 		db.On("GetUserByIDForUpdate", mock.Anything, passwordGrantTx, int64(1)).
 			Return(&record.User{ID: 1, Enabled: true, OTPEnabled: false, Level2Generation: 6}, nil).Once()
+
+		response, err := issuer.IssuePasswordGrant(context.Background(), settings, input)
+
+		require.ErrorIs(t, err, ErrPasswordGrantTwoFactorEnabled)
+		assert.Nil(t, response, "nothing is issued")
+		require.ErrorIs(t, stub.BodyErr, ErrPasswordGrantTwoFactorEnabled, "the transaction is rolled back")
+		db.AssertNotCalled(t, "GetClientByIDForUpdate", mock.Anything, mock.Anything, mock.Anything)
+		db.AssertNotCalled(t, "CreateRefreshToken", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("ahead generation snapshot mismatch is also refused", func(t *testing.T) {
+		issuer, db, input, settings := passwordGrantIssuer(t)
+		input.User.Level2Generation = 6
+		stub := datamocks.ExpectRunInTransaction(db, passwordGrantTx)
+		db.On("GetUserByIDForUpdate", mock.Anything, passwordGrantTx, int64(1)).
+			Return(&record.User{ID: 1, Enabled: true, OTPEnabled: false, Level2Generation: 4}, nil).Once()
 
 		response, err := issuer.IssuePasswordGrant(context.Background(), settings, input)
 

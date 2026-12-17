@@ -472,9 +472,11 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   `ForgottenRememberedBrowserCount` for post-commit auditing, #1170 decision 4, then sweep sessions,
   codes and refresh tokens), `RevokeOnAuthCodeReuseTx` (which ends only the replayed code's grant, taking no
   session row and sending no logout token; #949 decisions 1 and 7), `RevokeGrantTx` (ending one
-  grant at its client's request at `/auth/revoke`, #676), and `RevokePasswordGrants` (ending every
-  live password-grant grant of a user across every client under `ReasonTwoFactorEnabled`, with
-  `LogRevokedPasswordGrants`, #949 decision 5). No handler package owns revocation orchestration or
+  grant at its client's request at `/auth/revoke`, #676), and `RevokePasswordGrants` /
+  `RevokePasswordGrantsTx` (routing every level-2 credential enrollment through one
+  conflict-retrying transaction that ends every live password-grant grant of a user across every
+  client under `ReasonTwoFactorEnabled`, with `LogRevokedPasswordGrants`, #949 decision 5, #1109
+  decision 7). No handler package owns revocation orchestration or
   its transactions any more (#387)
 - `internal/revocationmetrics/` - `goiabada_revocation_requests_total`, the revocation endpoint's
   answers by outcome, a closed set (#676)
@@ -516,10 +518,10 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   calls on direct `context.Context` receivers (and type aliases) everywhere else in the module's
   production code (including subdirectories of `internal/reqctx`) (#433, #439, #1119)
 - `internal/otpcredential/` - The stored TOTP credential: establish, remove, verify a stored or a
-  supplied code, and the seed's encryption at rest. An establish also permanently revokes the user's
-  live password-grant grants across every client in the same transaction via
-  `revocation.RevokePasswordGrants` (#949 decision 5), running in
-  `data.RunInTransactionRetryingConflict`. A removal also purges the user's remembered browsers
+  supplied code, and the seed's encryption at rest. An establish routes through
+  `revocation.RevokePasswordGrantsTx` to permanently revoke the user's live password-grant grants
+  across every client in the same conflict-retrying transaction (#949 decision 5, #1109 decision 7).
+  A removal also purges the user's remembered browsers
   under the held user row lock before lowering sessions (#1170 decision 4) and lowers the user's
   sessions in the same transaction using `signinmethods.Default().Level2RemovalLoweringTarget()`
   (#542, #1109). `internal/otp` underneath stays the stateless primitive (#387)
@@ -562,7 +564,8 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   possession, OTP enabled even during lockout) and `recovery_code` (possession fallback inheriting
   `otp`'s enrollment and placement, never independently selectable) with fixed defaults (`pwd` at
   level 1, `otp` at level 2). Drives level 1 and level 2 method selection (`SelectLevel1`,
-  `SelectLevel2`), holding checks (`IsHeld`, `HoldsAnyAtLevel`), whitespace-delimited level-2 proof
+  `SelectLevel2`), holding checks (`IsHeld`, `HoldsAnyAtLevel`, `HoldsAnyRegisteredAtLevel` for
+  policy-independent level-2 checks on password grants), whitespace-delimited level-2 proof
   recognition (`ClaimsLevel2Method`), standalone multi-factor level-2 completion
   (`MethodCompletesLevel2`, `ProofCompletesLevel2`), literal-space mandatory issuance checks
   (`LevelClaimsUnnamedFactor`), unified level-2 evidence rechecking (`Level2Evidence`,

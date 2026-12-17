@@ -1716,12 +1716,78 @@ func RevokeGrantTx(ctx context.Context, db Database, grantID string) (GrantRevoc
 
 // PasswordGrantDatabase is what RevokePasswordGrants reads and writes: the user's password-grant
 // refresh tokens across every client, each family's revocation record, and the conditional revoke
-// write. Exported so otpcredential.Database can embed it (#949 decision 5).
+// write. Exported so level-2 credential packages (such as otpcredential.Database) can embed it
+// (#949 decision 5, #1109 decision 7).
 type PasswordGrantDatabase interface {
 	familyRecorder
 	refreshTokenMarker
 
 	GetPasswordGrantRefreshTokensByUserID(ctx context.Context, tx *sql.Tx, userID int64) ([]*record.RefreshToken, error)
+}
+
+// PasswordGrantTxDatabase is what RevokePasswordGrantsTx needs: the transaction runner and
+// PasswordGrantDatabase's sweep reads and writes (#949 decision 5, #1109 decision 7).
+type PasswordGrantTxDatabase interface {
+	PasswordGrantDatabase
+
+	RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error
+}
+
+// RevokePasswordGrantsTx runs a level-2 credential enrollment write and, when write reports that
+// enrollment landed, revokes every live password-grant refresh token the user holds across all
+// clients under reason in one conflict-retrying transaction (#949 decision 5, #1109 decision 7).
+//
+// Every level-2 credential enrollment enters through this helper (with ReasonTwoFactorEnabled), so
+// no enrollment site can forget the conflict-retrying transaction boundary, the sweep across
+// clients, or the zero-result rollback contract:
+//
+//   - opened through data.RunInTransactionRetryingConflict, so a family record lost to an
+//     overlapping revocation (such as /auth/revoke or a disconnect) reruns write and the sweep
+//     together cleanly, leaving the earlier revocation's reason and time untouched;
+//   - when write returns (false, nil), nothing is revoked and the zero PasswordGrantResult is
+//     returned;
+//   - when afterRevoke is non-nil and enrollment landed, it runs on the same transaction after
+//     RevokePasswordGrants succeeds (for example, to read back the locked user row for an
+//     account notice);
+//   - on any error before or at commit, the zero PasswordGrantResult is returned so the caller
+//     cannot audit a rolled-back or indeterminate revocation.
+//
+// Browser sign-in grants are untouched and no back-channel logout token is sent. Removing a
+// level-2 credential later never revives grants revoked here.
+func RevokePasswordGrantsTx(ctx context.Context, db PasswordGrantTxDatabase, userID int64,
+	reason string, write func(tx *sql.Tx) (bool, error),
+	afterRevoke func(tx *sql.Tx) error) (PasswordGrantResult, error) {
+
+	if write == nil {
+		return PasswordGrantResult{}, errs.New("revoking password grants transactionally requires an enrollment write")
+	}
+
+	var result PasswordGrantResult
+	err := data.RunInTransactionRetryingConflict(ctx, db, func(tx *sql.Tx) error {
+		result = PasswordGrantResult{}
+		revoke, err := write(tx)
+		if err != nil {
+			return err
+		}
+		if !revoke {
+			return nil
+		}
+		revoked, err := RevokePasswordGrants(ctx, db, tx, userID, reason)
+		if err != nil {
+			return err
+		}
+		if afterRevoke != nil {
+			if err := afterRevoke(tx); err != nil {
+				return err
+			}
+		}
+		result = revoked
+		return nil
+	})
+	if err != nil {
+		return PasswordGrantResult{}, err
+	}
+	return result, nil
 }
 
 // PasswordGrantResult reports what revoking a user's password-grant grants actually did (#949
@@ -1741,9 +1807,10 @@ type PasswordGrantResult struct {
 // and no back-channel logout token is sent because no session ends.
 //
 // The caller owns the transaction, which is REQUIRED so that recording the families and revoking
-// their tokens commit or roll back with the caller's own write (establishing the authenticator).
-// The caller opens its transaction through data.RunInTransactionRetryingConflict, so a family
-// record lost to an overlapping revocation runs the whole transaction again.
+// their tokens commit or roll back with the caller's own write (enrolling a level-2 credential).
+// Level-2 enrollment callers enter through RevokePasswordGrantsTx, which opens its transaction
+// through data.RunInTransactionRetryingConflict so a family record lost to an overlapping
+// revocation runs the whole transaction again (#1109 decision 7).
 //
 // A family already recorded revoked, by /auth/revoke for one, keeps its first reason and time.
 // Any unmarked row in such a family, or any expired unswept row, is still marked revoked in

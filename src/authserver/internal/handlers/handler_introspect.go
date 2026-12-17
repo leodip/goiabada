@@ -17,6 +17,7 @@ import (
 	"github.com/leodip/goiabada/authserver/internal/record"
 	"github.com/leodip/goiabada/authserver/internal/reqctx"
 	"github.com/leodip/goiabada/authserver/internal/signingkeys"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/core/errs"
 	"github.com/leodip/goiabada/core/oauth"
 )
@@ -91,12 +92,28 @@ func HandleIntrospectPost(
 	dataCipher *encryption.DataCipher,
 	introspectionMetrics *introspectionmetrics.Recorder,
 ) http.HandlerFunc {
+	return handleIntrospectPostWithRegistry(jsonWriter, database, tokenParser, dataCipher,
+		introspectionMetrics, signinmethods.Default())
+}
+
+func handleIntrospectPostWithRegistry(
+	jsonWriter JSONWriter,
+	database introspectDatabase,
+	tokenParser TokenParser,
+	dataCipher *encryption.DataCipher,
+	introspectionMetrics *introspectionmetrics.Recorder,
+	registry *signinmethods.Registry,
+) http.HandlerFunc {
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
 	endpoint := introspectionEndpoint{
 		jsonWriter:  jsonWriter,
 		database:    database,
 		tokenParser: tokenParser,
 		clients:     clientauth.NewAuthenticator(database, dataCipher),
 		metrics:     introspectionMetrics,
+		registry:    registry,
 	}
 	return endpoint.serve
 }
@@ -109,6 +126,14 @@ type introspectionEndpoint struct {
 	tokenParser TokenParser
 	clients     *clientauth.Authenticator
 	metrics     *introspectionmetrics.Recorder
+	registry    *signinmethods.Registry
+}
+
+func (e introspectionEndpoint) registryOrDefault() *signinmethods.Registry {
+	if e.registry == nil {
+		return signinmethods.Default()
+	}
+	return e.registry
 }
 
 func (e introspectionEndpoint) serve(w http.ResponseWriter, r *http.Request) {
@@ -266,8 +291,9 @@ func (e introspectionEndpoint) listsAnAudience(ctx context.Context, client *reco
 
 // introspectRefreshToken answers a refresh token: active only to the client it was issued to, and
 // only when the refresh grant's own check finds it live (decision 7), the flow that issued it is
-// still enabled for the client (#250), and, for a password-grant token, its user has no two-factor
-// authentication (#949 decision 5), each of which the grant also requires whatever a refresh asks
+// still enabled for the client (#250), and, for a password-grant token, its user holds no
+// registered level-2 sign-in method (independent of selection, lockout and skip markers; #949
+// decision 5, #1109 decision 7), each of which the grant also requires whatever a refresh asks
 // for. Active says the token is live, not that a refresh would succeed: the grant re-checks consent,
 // permissions and the client's scope allowances against the scope a refresh asks for, when it is
 // made. Another client's token is inactive before anything about its grant is read, so the answer
@@ -299,9 +325,11 @@ func (e introspectionEndpoint) introspectRefreshToken(w http.ResponseWriter, r *
 		e.inactive(w, r)
 		return
 	}
-	// Turning two-factor on revokes the user's password-grant families, but a family issued before
-	// that revocation existed can still be live; the refresh grant refuses it while two-factor is on.
-	if stored.IsROPC && stored.User.OTPEnabled {
+	// Enrolling a level-2 method revokes the user's password-grant families, but a family issued
+	// before that revocation existed can still be live; the refresh grant refuses it while the
+	// user holds any registered level-2 sign-in method, independent of selection, lockout and skip
+	// markers (#949 decision 5, #1109 decision 7).
+	if stored.IsROPC && e.registryOrDefault().HoldsAnyRegisteredAtLevel(signinmethods.Level2, stored.User) {
 		e.inactive(w, r)
 		return
 	}

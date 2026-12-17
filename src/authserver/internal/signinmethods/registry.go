@@ -471,6 +471,23 @@ func (r *Registry) HoldsAnyAtLevel(level Level, user *record.User) bool {
 	return false
 }
 
+// HoldsAnyRegisteredAtLevel reports whether user holds at least one registered selectable primary
+// method placed at level, independent of selection policy, lockout or skip markers (#1109 decision 7).
+func (r *Registry) HoldsAnyRegisteredAtLevel(level Level, user *record.User) bool {
+	if r == nil || user == nil {
+		return false
+	}
+	for _, m := range r.ordered {
+		if !m.IsSelectable() || !m.AllowsLevel(level) {
+			continue
+		}
+		if r.isHeld(m, user) {
+			return true
+		}
+	}
+	return false
+}
+
 // SelectLevel1 chooses the level-1 method and step using the registry's default policy.
 // Holdings are not checked at level 1 because the account is unknown at selection.
 func (r *Registry) SelectLevel1() (Level1Selection, error) {

@@ -142,6 +142,90 @@ func TestDefaultRegistry_Holdings(t *testing.T) {
 	assert.True(t, reg.HoldsAnyAtLevel(Level2, withOTP))
 	assert.True(t, reg.HoldsAnyAtLevel(Level2, lockedOutOTP))
 	assert.False(t, reg.HoldsAnyAtLevel(Level2, nil))
+
+	assert.False(t, reg.HoldsAnyRegisteredAtLevel(Level1, passwordless))
+	assert.True(t, reg.HoldsAnyRegisteredAtLevel(Level1, passwordOnly))
+	assert.False(t, reg.HoldsAnyRegisteredAtLevel(Level2, passwordOnly))
+	assert.True(t, reg.HoldsAnyRegisteredAtLevel(Level2, withOTP))
+	assert.True(t, reg.HoldsAnyRegisteredAtLevel(Level2, lockedOutOTP),
+		"registered level-2 holding stays true during consecutive-failure lockout")
+	assert.False(t, reg.HoldsAnyRegisteredAtLevel(Level2, nil))
+
+	var nilReg *Registry
+	assert.False(t, nilReg.HoldsAnyRegisteredAtLevel(Level2, withOTP))
+}
+
+func TestRegistry_HoldsAnyRegisteredAtLevel_IndependentOfSelection(t *testing.T) {
+	// Register a level-2 method that is intentionally omitted from defaultPolicy.Level2, plus a
+	// standalone multi-factor level-1 method, so we prove HoldsAnyRegisteredAtLevel(Level2, u)
+	// checks all registered level-2 primary methods regardless of selection policy (#1109 decision 7).
+	reg, err := NewRegistryWithDefaults(
+		LevelPolicy{
+			Level1: []string{IDPassword},
+			Level2: []string{IDOTP},
+		},
+		Method{
+			Protocol: Protocol{ID: IDPassword, FactorKinds: FactorKnowledge, AMRValues: []string{"pwd"}},
+			Flow: Flow{
+				AllowedLevels:      Level1,
+				RequiresEnrollment: true,
+				Held:               func(u *record.User) bool { return u != nil && u.PasswordHash != "" },
+				Step:               Step{State: "level1_password", Path: "/auth/pwd"},
+			},
+		},
+		Method{
+			Protocol: Protocol{
+				ID:                    "passkey_l1",
+				FactorKinds:           FactorPossession | FactorInherence,
+				StandaloneMultiFactor: true,
+				AMRValues:             []string{"hwk", "user"},
+			},
+			Flow: Flow{
+				AllowedLevels:      Level1,
+				RequiresEnrollment: true,
+				Held:               func(u *record.User) bool { return u != nil && u.Username == "l1-passkey" },
+				Step:               Step{State: "level1_passkey", Path: "/auth/passkey"},
+			},
+		},
+		Method{
+			Protocol: Protocol{ID: IDOTP, FactorKinds: FactorPossession, AMRValues: []string{"otp"}},
+			Flow: Flow{
+				AllowedLevels:      Level2,
+				RequiresEnrollment: true,
+				Held:               func(u *record.User) bool { return u != nil && u.OTPEnabled },
+				Step:               Step{State: "level2_otp", Path: "/auth/otp"},
+			},
+		},
+		Method{
+			Protocol: Protocol{ID: "security_key", FactorKinds: FactorPossession, AMRValues: []string{"hwk"}},
+			Flow: Flow{
+				AllowedLevels:      Level2,
+				RequiresEnrollment: true,
+				Held:               func(u *record.User) bool { return u != nil && u.PhoneNumberVerified },
+				Step:               Step{State: "level2_key", Path: "/auth/key"},
+			},
+		},
+	)
+	require.NoError(t, err)
+
+	unselectedKeyHolder := &record.User{
+		PasswordHash:        "$2a$10$hash",
+		OTPEnabled:          false,
+		PhoneNumberVerified: true,
+	}
+	assert.False(t, reg.HoldsAnyAtLevel(Level2, unselectedKeyHolder),
+		"HoldsAnyAtLevel follows defaultPolicy.Level2")
+	assert.True(t, reg.HoldsAnyRegisteredAtLevel(Level2, unselectedKeyHolder),
+		"HoldsAnyRegisteredAtLevel ignores selection policy and detects held registered level-2 methods")
+
+	level1OnlyPasskeyHolder := &record.User{
+		PasswordHash: "$2a$10$hash",
+		Username:     "l1-passkey",
+		OTPEnabled:   false,
+	}
+	assert.False(t, reg.HoldsAnyRegisteredAtLevel(Level2, level1OnlyPasskeyHolder),
+		"a method placed only at level 1 is not counted as a level-2 holding")
+	assert.True(t, reg.HoldsAnyRegisteredAtLevel(Level1, level1OnlyPasskeyHolder))
 }
 
 func TestDefaultRegistry_SelectLevel1AndLevel2(t *testing.T) {

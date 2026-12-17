@@ -403,10 +403,12 @@ Exchange refresh token for new access/refresh tokens. Works with auth code and R
   family. The validator matches the client to the token and the DPoP key between the two calls,
   answers the issuer refusal with "The refresh token is invalid." and a Warn record naming both
   issuers, keeps PKCE, which it answers before the family and session refusals, and for live tokens
-  first refuses a password-grant token whose user has two-factor authentication enabled
-  (`isROPCToken && stored.User.OTPEnabled`, 400 `invalid_grant`, "The refresh token is invalid.",
-  revoking nothing, spending neither the refresh token nor any DPoP proof, reading nothing more,
-  and writing no audit entry; browser sign-in tokens are untouched, #949 decision 5), then checks
+  first refuses a password-grant token whose user holds any registered level-2 sign-in method
+  (`isROPCToken && signinmethods.Registry.HoldsAnyRegisteredAtLevel(signinmethods.Level2, stored.User)`,
+  independent of selection, lockout and skip markers; 400 `invalid_grant`, "The refresh token is
+  invalid.", revoking nothing, spending neither the refresh token nor any DPoP proof, reading
+  nothing more, and writing no audit entry; browser sign-in tokens are untouched, #949 decision 5,
+  #1109 decision 7), then checks
   the scope — including refusing a stored grant holding only `offline_access`
   (`oidc.ScopeGrantsNothing(tokenScope)`, `invalid_grant`, unrevoked and unaudited) and a request
   narrowed to `offline_access` alone (`oidc.ScopeGrantsNothing(input.Scope)`, `invalid_scope`,
@@ -581,7 +583,9 @@ An API, calling as a confidential client, asks whether a token is active.
   only to its own client, compared before `liveness.RefreshToken` runs, so another client's token
   reads nothing of its grant, while its issuing flow is enabled
   (`record.Client.IsRefreshIssuingFlowEnabled`), and, for a password-grant token, while its user
-  has no two-factor authentication, which the grant also refuses (#949 decision 5). For a refresh
+  holds no registered level-2 sign-in method (`signinmethods.Registry.HoldsAnyRegisteredAtLevel`,
+  independent of selection, lockout and skip markers), which the grant also refuses (#949 decision
+  5, #1109 decision 7). For a refresh
   token, active means live, not that a refresh would pass: the grant's consent, permission and
   scope-allowance re-checks run only at the token endpoint. Introspection has no side effect: a
   rotated refresh token is answered inactive and triggers no replay containment
@@ -701,13 +705,19 @@ Legacy flow returning tokens directly in redirect URI fragment. **Deprecated in 
 
 ### ROPC - Resource Owner Password Credentials (Deprecated)
 Direct username/password exchange for tokens. **Deprecated in OAuth 2.1** due to credential
-exposure.
+exposure. The existing RFC 9700 section 2.4 departure remains with #702; this legacy grant is
+disabled by default, neither expanded nor claimed compliant with RFC 9700 section 2.4 (#1109
+decision 7).
 - Endpoint: `POST /auth/token` (grant_type=password, username, password)
 - Disabled by default. Enable via `Settings.ResourceOwnerPasswordCredentialsEnabled` or per-client
   (`Client.ResourceOwnerPasswordCredentialsEnabled`); existing password-grant access tokens
   (initial or refreshed) are also refused by `liveness.AccessToken` while the client's resolved
   password setting is off (#968)
-- Rate limited. Blocks disabled users, users with 2FA enabled, and users who owe the acceptance
+- Rate limited. Blocks disabled users, users who hold any registered level-2 sign-in method
+  (`signinmethods.Registry.HoldsAnyRegisteredAtLevel(signinmethods.Level2, user)`, independent of
+  selection policy, lockout and skip markers, shared across initial validation, the locked first
+  issuance recheck, refresh validation and refresh-token introspection, #1109 decision 7), and users
+  who owe the acceptance
   step a legal document for the client (`invalid_grant`, #622; the description depends on
   `Client.HasBrowserSignIn`, telling a client with a browser sign-in to sign in to the app and one
   with none to accept at another app the document applies to or add a browser flow, #909). Logs
@@ -726,16 +736,17 @@ exposure.
   grant. The rules for validating already issued access tokens are unchanged.
 - A change of a client's identifier revokes the client's grants in the rename's transaction
   (`revocation.RevokeClientGrantsTx` under `ReasonClientIdentifierChanged`, #710 decision 5), and
-  turning two-factor authentication on revokes the user's live password-grant grants at every
-  client in the enrolment's transaction (`otpcredential.Establish` calling
-  `revocation.RevokePasswordGrants` under `ReasonTwoFactorEnabled`, #949 decision 5). A password
-  grant has no code to mark, so the initial grant writes its first refresh token in a transaction
-  that takes the user's row first with `GetUserByIDForUpdate` (matching `IssueAuthCode`'s
-  users-before-clients lock order; #949 decision 8) and then reads the client with
-  `GetClientByIDForUpdate`, both locking reads that write nothing. If an enrolment committed first
-  (including an enrolment followed by removal, which leaves `otp_enabled = false` while advancing
-  `otp_config_generation`), the grant sees `otp_enabled = true` or a changed `otp_config_generation`
-  and returns `ErrPasswordGrantTwoFactorEnabled`, answered
+  all level-2 enrollment revokes the user's live password-grant grants at every client in the
+  enrollment's transaction through one shared transactional call (`revocation.RevokePasswordGrantsTx`
+  calling `revocation.RevokePasswordGrants` under `ReasonTwoFactorEnabled`, used by
+  `otpcredential.Establish`, #949 decision 5, #1109 decision 7). A password grant has no code to
+  mark, so the initial grant writes its first refresh token in a transaction that takes the user's
+  row first with `GetUserByIDForUpdate` (matching `IssueAuthCode`'s users-before-clients lock order;
+  #949 decision 8) and then reads the client with `GetClientByIDForUpdate`, both locking reads that
+  write nothing. If an enrollment committed first (including an enrollment followed by removal,
+  which clears holding while advancing `Level2Generation`, or any `Level2Generation` mismatch), the
+  grant sees `HoldsAnyRegisteredAtLevel(signinmethods.Level2, currentUser)` or a changed
+  `Level2Generation` and returns `ErrPasswordGrantTwoFactorEnabled`, answered
   with `protocolvalidation.PasswordGrantTwoFactorRefusal()` (`400 invalid_grant`), auditing
   `ropc_auth_failed` and charging no wrong-password budget; if a rename or deletion committed
   first, it returns `ErrPasswordGrantClientRenamed`, answered `invalid_client` ("Client does not
@@ -1141,6 +1152,9 @@ requirement, holding predicate, deployment/account needs, fallback linkage and s
 - Fixed default policy: level 1 accepts `["pwd"]`, level 2 accepts `["otp"]`. A standalone
   multi-factor first method also completes level 2 (`MethodCompletesLevel2` /
   `ProofCompletesLevel2`, read by `Level1Completion` and `LevelClaimsUnnamedFactor`).
+  `HoldsAnyRegisteredAtLevel` checks whether a user holds any registered selectable primary method
+  at a level independent of selection policy, lockout and skip markers, driving all four
+  password-grant level-2 checks (#1109 decision 7).
 
 ### Sign-in Account Lookup and Authenticator Account Labels (`signinmethods/identity.go`, #1109)
 - **Shared normalization and email-backed resolver**: `signinmethods.NormalizeSignInIdentifier`
@@ -1302,16 +1316,18 @@ that changed it. `user_sessions.otp_config_generation` (`record.UserSession.Leve
 records the value that session last satisfied, so a session owes a level-2 re-prompt whenever the
 two differ. Being per user means one statement covers every session of that user.
 
-Establishing an authenticator (`otpcredential.Establish`, running in
+Enrolling a level-2 credential routes through one shared conflict-retrying transactional revocation
+call (`revocation.RevokePasswordGrantsTx`, used by `otpcredential.Establish`, running in
 `data.RunInTransactionRetryingConflict` so a family-record conflict with an overlapping revocation
-retries cleanly) also permanently revokes every live password-grant refresh token the user holds at
+retries cleanly), permanently revoking every live password-grant refresh token the user holds at
 every client in the same transaction via `revocation.RevokePasswordGrants` under
-`ReasonTwoFactorEnabled`, recording their families revoked so their access tokens are refused at
-once at the auth server's own endpoints and at introspection (#949 decision 5). Browser sign-in
-tokens are untouched, no back-channel logout token is sent, families already recorded keep their
-first reason and time, and both enrolment sites (`PUT /api/v1/account/otp` and `POST /auth/otp`)
-write `audit.EventRevokedPasswordGrants` after commit beside `enabled_otp` only when this call
-moved at least one token from live to revoked.
+`ReasonTwoFactorEnabled` and recording their families revoked so their access tokens are refused at
+once at the auth server's own endpoints and at introspection (#949 decision 5, #1109 decision 7).
+Browser sign-in tokens are untouched, no back-channel logout token is sent, families already
+recorded keep their first reason and time, removing a level-2 credential later never revives revoked
+grants, and both enrollment sites (`PUT /api/v1/account/otp` and `POST /auth/otp`) write
+`audit.EventRevokedPasswordGrants` after commit beside `enabled_otp` only when this call moved at
+least one token from live to revoked.
 
 A removal also purges the user's stored remembered browsers (under the held user row lock, before
 lowering sessions, returning the deleted count in `RemoveResult.ForgottenRememberedBrowserCount`,

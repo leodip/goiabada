@@ -235,3 +235,161 @@ func TestLogRevokedPasswordGrants_Payload(t *testing.T) {
 		"revoked_refresh_token_jtis": []string{"jti-a", "jti-b"},
 	}, recorder.details)
 }
+
+func TestRevokePasswordGrantsTx_RunsWriteSweepAndAfterRevokeInOneTransaction(t *testing.T) {
+	db := datamocks.NewDatabase(t)
+	tx := &sql.Tx{}
+	stub := datamocks.ExpectRunInTransaction(db, tx)
+
+	var order []string
+	db.On("GetPasswordGrantRefreshTokensByUserID", mock.Anything, tx, int64(42)).
+		Run(func(mock.Arguments) { order = append(order, "sweep-read") }).
+		Return([]*record.RefreshToken{
+			{ID: 10, RefreshTokenJTI: "jti-1", FirstRefreshTokenJTI: "fam-1", Revoked: false},
+			{ID: 11, RefreshTokenJTI: "jti-2", FirstRefreshTokenJTI: "fam-2", Revoked: true},
+		}, nil).Once()
+	db.On("RecordRefreshTokenFamilyRevoked", mock.Anything, tx, "fam-1", ReasonTwoFactorEnabled).
+		Run(func(mock.Arguments) { order = append(order, "record:fam-1") }).
+		Return(true, nil).Once()
+	db.On("RecordRefreshTokenFamilyRevoked", mock.Anything, tx, "fam-2", ReasonTwoFactorEnabled).
+		Run(func(mock.Arguments) { order = append(order, "record:fam-2") }).
+		Return(false, nil).Once()
+	db.On("MarkRefreshTokenAsRevoked", mock.Anything, tx, int64(10)).
+		Run(func(mock.Arguments) { order = append(order, "mark:10") }).
+		Return(true, nil).Once()
+
+	result, err := RevokePasswordGrantsTx(context.Background(), db, 42, ReasonTwoFactorEnabled,
+		func(callTx *sql.Tx) (bool, error) {
+			assert.Same(t, tx, callTx)
+			order = append(order, "write")
+			return true, nil
+		},
+		func(callTx *sql.Tx) error {
+			assert.Same(t, tx, callTx)
+			order = append(order, "after")
+			return nil
+		},
+	)
+
+	require.NoError(t, err)
+	require.NoError(t, stub.BodyErr)
+	assert.Equal(t, []string{"jti-1"}, result.RevokedRefreshTokenJTIs)
+	assert.Equal(t, []string{"write", "sweep-read", "record:fam-1", "record:fam-2", "mark:10", "after"}, order)
+}
+
+func TestRevokePasswordGrantsTx_SkipsSweepWhenWriteReportsNotEnrolled(t *testing.T) {
+	db := datamocks.NewDatabase(t)
+	tx := &sql.Tx{}
+	stub := datamocks.ExpectRunInTransaction(db, tx)
+
+	afterCalled := false
+	result, err := RevokePasswordGrantsTx(context.Background(), db, 42, ReasonTwoFactorEnabled,
+		func(callTx *sql.Tx) (bool, error) {
+			assert.Same(t, tx, callTx)
+			return false, nil
+		},
+		func(*sql.Tx) error {
+			afterCalled = true
+			return nil
+		},
+	)
+
+	require.NoError(t, err)
+	require.NoError(t, stub.BodyErr)
+	assert.False(t, afterCalled)
+	assert.Empty(t, result.RevokedRefreshTokenJTIs)
+	db.AssertNotCalled(t, "GetPasswordGrantRefreshTokensByUserID", mock.Anything, mock.Anything, mock.Anything)
+}
+
+func TestRevokePasswordGrantsTx_RetriesConflictAndResetsAttemptResult(t *testing.T) {
+	db := datamocks.NewDatabase(t)
+	tx1 := &sql.Tx{}
+	tx2 := &sql.Tx{}
+	datamocks.ExpectRunInTransaction(db, tx1)
+	datamocks.ExpectRunInTransaction(db, tx2)
+
+	db.On("GetPasswordGrantRefreshTokensByUserID", mock.Anything, tx1, int64(42)).
+		Return([]*record.RefreshToken{
+			{ID: 10, RefreshTokenJTI: "jti-raced", FirstRefreshTokenJTI: "fam-raced", Revoked: false},
+		}, nil).Once()
+	db.On("RecordRefreshTokenFamilyRevoked", mock.Anything, tx1, "fam-raced", ReasonTwoFactorEnabled).
+		Return(false, data.ErrUniqueViolation).Once()
+
+	db.On("GetPasswordGrantRefreshTokensByUserID", mock.Anything, tx2, int64(42)).
+		Return([]*record.RefreshToken{
+			{ID: 10, RefreshTokenJTI: "jti-raced", FirstRefreshTokenJTI: "fam-raced", Revoked: true},
+		}, nil).Once()
+	db.On("RecordRefreshTokenFamilyRevoked", mock.Anything, tx2, "fam-raced", ReasonTwoFactorEnabled).
+		Return(false, nil).Once()
+
+	writeAttempts := 0
+	afterAttempts := 0
+	result, err := RevokePasswordGrantsTx(context.Background(), db, 42, ReasonTwoFactorEnabled,
+		func(*sql.Tx) (bool, error) {
+			writeAttempts++
+			return true, nil
+		},
+		func(callTx *sql.Tx) error {
+			assert.Same(t, tx2, callTx, "afterRevoke runs only after the winning sweep")
+			afterAttempts++
+			return nil
+		},
+	)
+
+	require.NoError(t, err)
+	assert.Equal(t, 2, writeAttempts)
+	assert.Equal(t, 1, afterAttempts)
+	require.NotNil(t, result.RevokedRefreshTokenJTIs)
+	assert.Empty(t, result.RevokedRefreshTokenJTIs)
+}
+
+func TestRevokePasswordGrantsTx_ReturnsZeroResultOnRollbackOrNilWrite(t *testing.T) {
+	boom := errors.New("boom")
+
+	t.Run("nil write fails closed without opening a transaction", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		result, err := RevokePasswordGrantsTx(context.Background(), db, 42, ReasonTwoFactorEnabled, nil, nil)
+		require.Error(t, err)
+		assert.Empty(t, result.RevokedRefreshTokenJTIs)
+		db.AssertNotCalled(t, "RunInTransaction", mock.Anything, mock.Anything)
+	})
+
+	t.Run("write error rolls back without sweeping", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		tx := &sql.Tx{}
+		stub := datamocks.ExpectRunInTransaction(db, tx)
+
+		result, err := RevokePasswordGrantsTx(context.Background(), db, 42, ReasonTwoFactorEnabled,
+			func(*sql.Tx) (bool, error) { return false, boom }, nil)
+
+		require.ErrorIs(t, err, boom)
+		require.ErrorIs(t, stub.BodyErr, boom)
+		assert.Empty(t, result.RevokedRefreshTokenJTIs)
+		db.AssertNotCalled(t, "GetPasswordGrantRefreshTokensByUserID", mock.Anything, mock.Anything, mock.Anything)
+	})
+
+	t.Run("afterRevoke error rolls back and returns zero result", func(t *testing.T) {
+		db := datamocks.NewDatabase(t)
+		tx := &sql.Tx{}
+		stub := datamocks.ExpectRunInTransaction(db, tx)
+
+		db.On("GetPasswordGrantRefreshTokensByUserID", mock.Anything, tx, int64(42)).
+			Return([]*record.RefreshToken{
+				{ID: 10, RefreshTokenJTI: "jti-1", FirstRefreshTokenJTI: "fam-1", Revoked: false},
+			}, nil).Once()
+		db.On("RecordRefreshTokenFamilyRevoked", mock.Anything, tx, "fam-1", ReasonTwoFactorEnabled).
+			Return(true, nil).Once()
+		db.On("MarkRefreshTokenAsRevoked", mock.Anything, tx, int64(10)).
+			Return(true, nil).Once()
+
+		result, err := RevokePasswordGrantsTx(context.Background(), db, 42, ReasonTwoFactorEnabled,
+			func(*sql.Tx) (bool, error) { return true, nil },
+			func(*sql.Tx) error { return boom },
+		)
+
+		require.ErrorIs(t, err, boom)
+		require.ErrorIs(t, stub.BodyErr, boom)
+		assert.Empty(t, result.RevokedRefreshTokenJTIs,
+			"a rolled-back transaction must return zero JTIs so nothing is audited")
+	})
+}

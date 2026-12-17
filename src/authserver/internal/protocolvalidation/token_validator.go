@@ -58,6 +58,9 @@ type TokenValidator struct {
 	// accountResolver resolves the password grant's username through the shared email-backed
 	// sign-in account resolver (#1109 decision 8).
 	accountResolver *signinmethods.AccountResolver
+	// registry is the sign-in method registry whose holding predicate gates password grants and
+	// password-grant refreshes (#1109 decision 7).
+	registry *signinmethods.Registry
 	// verifyPassword is the password comparison the password grant makes, a field so a test can
 	// see which hash each refusal compared against (#681).
 	verifyPassword func(hashedPassword string, password string) bool
@@ -74,9 +77,26 @@ func NewTokenValidator(database tokenValidatorDatabase, tokenParser TokenParser,
 		permissionChecker: permissionChecker,
 		clients:           clientauth.NewAuthenticator(database, dataCipher),
 		accountResolver:   signinmethods.NewEmailAccountResolver(database),
+		registry:          signinmethods.Default(),
 		verifyPassword:    passwordhash.Verify,
 		legalDocuments:    legaldocuments.NewReader(database),
 	}
+}
+
+// WithRegistry configures the sign-in method registry; nil uses signinmethods.Default().
+func (val *TokenValidator) WithRegistry(registry *signinmethods.Registry) *TokenValidator {
+	if registry == nil {
+		registry = signinmethods.Default()
+	}
+	val.registry = registry
+	return val
+}
+
+func (val *TokenValidator) registryOrDefault() *signinmethods.Registry {
+	if val.registry == nil {
+		return signinmethods.Default()
+	}
+	return val.registry
 }
 
 type ValidateTokenRequestInput struct {

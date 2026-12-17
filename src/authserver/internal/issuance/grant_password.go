@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/leodip/goiabada/authserver/internal/record"
+	"github.com/leodip/goiabada/authserver/internal/signinmethods"
 	"github.com/leodip/goiabada/authserver/internal/userclaims"
 	"github.com/leodip/goiabada/authserver/internal/uuid"
 	"github.com/leodip/goiabada/core/errs"
@@ -127,16 +128,17 @@ func (t *TokenIssuer) IssuePasswordGrant(ctx context.Context, settings *record.S
 	// transaction that first takes the user's row (rechecking account and two-factor state) and then
 	// the client's row (reading the identifier again), both with locking reads that write nothing:
 	//
-	//  - User's row first (#949 decision 8, matching IssueAuthCode's users-before-clients order):
-	//    account revocation advances the authentication generation under this lock. If it
-	//    committed first, refuse the old proof. If issuance commits first, the revocation
-	//    sees the new refresh token in its sweep (#1206).
-	//    Two-factor enrolment takes the user's row first and sweeps the user's password-grant
-	//    refresh tokens in the same transaction. Either this grant commits first and the enrolment
-	//    finds and revokes its family, or the enrolment commits first and this read sees
-	//    otp_enabled = true — or an advanced otp_config_generation if the authenticator was enabled
-	//    and then removed before this transaction ran — and refuses with
-	//    ErrPasswordGrantTwoFactorEnabled, issuing nothing.
+	//  - User's row first (#949 decision 8, #1109 decision 7, matching IssueAuthCode's
+	//    users-before-clients order): account revocation advances the authentication generation
+	//    under this lock. If it committed first, refuse the old proof. If issuance commits first,
+	//    the revocation sees the new refresh token in its sweep (#1206).
+	//    Level-2 enrollment takes the user's row first and sweeps the user's password-grant
+	//    refresh tokens in the same transaction (revocation.RevokePasswordGrantsTx). Either this
+	//    grant commits first and the enrollment finds and revokes its family, or the enrollment
+	//    commits first and this read sees a held registered level-2 method (via the shared
+	//    registry holding predicate, independent of selection, lockout and skip markers) — or a
+	//    changed Level2Generation if a level-2 credential was enrolled and removed before this
+	//    transaction ran — and refuses with ErrPasswordGrantTwoFactorEnabled, issuing nothing.
 	//  - Client's row second (#710 decision 5): a rename of the client revokes its grants in the
 	//    rename's transaction, and a password grant has no code for that sweep to mark and, until
 	//    this row is written, no family to record. Either this commits first and the rename's sweep
@@ -160,7 +162,8 @@ func (t *TokenIssuer) IssuePasswordGrant(ctx context.Context, settings *record.S
 		if currentUser == nil || !currentUser.Enabled || currentUser.AuthStateGeneration != input.User.AuthStateGeneration {
 			return errs.WithStack(ErrPasswordGrantStale)
 		}
-		if currentUser.OTPEnabled || currentUser.Level2Generation != input.User.Level2Generation {
+		if t.registryOrDefault().HoldsAnyRegisteredAtLevel(signinmethods.Level2, currentUser) ||
+			currentUser.Level2Generation != input.User.Level2Generation {
 			return errs.WithStack(ErrPasswordGrantTwoFactorEnabled)
 		}
 		current, readErr := t.database.GetClientByIDForUpdate(ctx, tx, input.Client.ID)

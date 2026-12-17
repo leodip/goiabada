@@ -372,8 +372,9 @@ leaves the column alone (`dont-update`), and `client_identifier_test.go` shows t
 on every engine and on SQL Server with READ_COMMITTED_SNAPSHOT on (`rcsi_test.go`'s fixture). The
 initial password grant reads the user with `GetUserByIDForUpdate` (matching `IssueAuthCode`'s
 users-before-clients lock order, so it and `otpcredential.Establish` serialize on the user's row;
-`otpcredential.Establish` runs in `data.RunInTransactionRetryingConflict` and revokes the user's
-password-grant grants in the same transaction, #949 decisions 5 and 8,
+`otpcredential.Establish` routes through `revocation.RevokePasswordGrantsTx` (which runs in
+`data.RunInTransactionRetryingConflict` and revokes the user's password-grant grants across clients
+in the same transaction, #949 decisions 5 and 8, #1109 decision 7,
 `password_grant_otp_ordering_test.go`) and then reads the client with `GetClientByIDForUpdate`, a
 locking read that writes nothing, before it inserts its first refresh token, so it and a rename
 serialize on the row (`password_grant_rename_ordering_test.go`). Authorization-code redemption

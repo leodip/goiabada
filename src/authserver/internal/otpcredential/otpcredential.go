@@ -32,7 +32,6 @@ import (
 	"database/sql"
 	"time"
 
-	"github.com/leodip/goiabada/authserver/internal/data"
 	"github.com/leodip/goiabada/authserver/internal/encryption"
 	"github.com/leodip/goiabada/authserver/internal/otp"
 	"github.com/leodip/goiabada/authserver/internal/record"
@@ -55,7 +54,7 @@ import (
 // ceremony never reaches. Three ports in a package this small would name the same six methods
 // between them and leave each consumer choosing which to embed.
 type Database interface {
-	revocation.PasswordGrantDatabase
+	revocation.PasswordGrantTxDatabase
 
 	ClearPendingOTPEnrollment(ctx context.Context, tx *sql.Tx, userID int64) error
 	DeleteRememberedBrowsersByUserID(ctx context.Context, tx *sql.Tx, userID int64) (int64, error)
@@ -69,7 +68,6 @@ type Database interface {
 	IncrementUserOTPConsecutiveFailures(ctx context.Context, tx *sql.Tx, userID int64,
 		expectedGeneration int64) (bool, error)
 	ClearUserOTPConsecutiveFailures(ctx context.Context, tx *sql.Tx, userID int64) error
-	RunInTransaction(ctx context.Context, fn func(tx *sql.Tx) error) error
 	TryConsumeEnrolledUserOTPStep(ctx context.Context, tx *sql.Tx, userID int64, step int64,
 		expectedGeneration int64) (bool, error)
 	TryConsumeUserOTPStep(ctx context.Context, tx *sql.Tx, userID int64, step int64) (bool, error)
@@ -175,10 +173,12 @@ type EstablishResult struct {
 // retry is refused with OTP_ALREADY_ENABLED and the only way out is to disable and enrol again.
 // With the transaction the enrollment rolls back and the retry is clean.
 //
-// **Opened through RunInTransactionRetryingConflict** (#949 decision 5): recording a password-grant
-// family's revocation can collide on its key with an overlapping revocation of the same family
-// (such as /auth/revoke or a disconnect), and retrying the transaction once lets the second attempt
-// read the committed family record and leave its first reason and time untouched.
+// **Routed through revocation.RevokePasswordGrantsTx** (#949 decision 5, #1109 decision 7): all
+// level-2 enrollment enters through the shared conflict-retrying transactional password-grant
+// revocation, so recording a password-grant family's revocation that collides on its key with an
+// overlapping revocation of the same family (such as /auth/revoke or a disconnect) retries the
+// transaction cleanly and lets the second attempt read the committed family record and leave its
+// first reason and time untouched.
 //
 // The TOTP code is spent either way, which is not new: #111 claims the time step before the
 // enable write precisely so a failed enable cannot leave OTP switched on, so a rolled back or lost
@@ -206,83 +206,84 @@ func Establish(ctx context.Context, db Database, dataCipher *encryption.DataCiph
 		return EstablishResult{}, err
 	}
 
-	// Opened through RunInTransactionRetryingConflict, so a deadlock (#301) or an overlapping
-	// family revocation record (#949 decision 5) reruns the writes together. Safe to rerun: the
-	// ciphertext, the recovery code hashes and the generation compared are fixed above, before
-	// this opened, and result is whatever the committing attempt produced.
+	// Routed through revocation.RevokePasswordGrantsTx so all level-2 enrollment shares one
+	// conflict-retrying transactional password-grant revocation across clients (#949 decision 5,
+	// #1109 decision 7). Safe to rerun: the ciphertext, the recovery code hashes and the
+	// generation compared are fixed above, before this opened, and result is whatever the
+	// committing attempt produced.
+	//
+	// TryEstablishUserOTP takes the user's row lock first, so any initial password grant
+	// overlapping this enrollment either committed first (and its first refresh token is swept
+	// here) or waits for this commit and sees a held level-2 method and is refused (#949 decision 8).
 	var result EstablishResult
-	err = data.RunInTransactionRetryingConflict(ctx, db, func(tx *sql.Tx) error {
-		result = EstablishResult{}
-		established, writeErr := db.TryEstablishUserOTP(ctx, tx, user.ID, user.Level2Generation, encrypted)
-		if writeErr != nil {
-			return writeErr
-		}
-		if !established {
+	revokedPasswordGrants, err := revocation.RevokePasswordGrantsTx(ctx, db, user.ID,
+		revocation.ReasonTwoFactorEnabled,
+		func(tx *sql.Tx) (bool, error) {
+			result = EstablishResult{}
+			established, writeErr := db.TryEstablishUserOTP(ctx, tx, user.ID, user.Level2Generation, encrypted)
+			if writeErr != nil {
+				return false, writeErr
+			}
+			if !established {
+				return false, nil
+			}
+			generation, writeErr := db.IncrementUserLevel2Generation(ctx, tx, user.ID)
+			if writeErr != nil {
+				return false, writeErr
+			}
+			// The pending enrollment this user may have staged is discarded in the same transaction that
+			// establishes the authenticator, so no committed state has OTP enabled with a live seed still
+			// installed. Its error is returned rather than surfaced and ignored, for decision 2's reason
+			// above: a commit that leaves the pending seed alive leaves a credential the server issued
+			// standing on an account that no longer needs one, waiting for the authenticator to be removed.
+			//
+			// Unconditional, so it also covers the browser ceremony, which never installs a pending
+			// enrollment and whose clear is therefore a no-op. Putting it here rather than at the account
+			// API's own enable branch is what makes "an enabled authenticator has no pending seed behind
+			// it" a property of the transaction rather than of one caller (#247).
+			if clearErr := db.ClearPendingOTPEnrollment(ctx, tx, user.ID); clearErr != nil {
+				return false, clearErr
+			}
+			// The rebind clears the consecutive-failure count, in the same transaction as the
+			// establish: the count disables the authenticator at
+			// record.OTPConsecutiveFailureLimit until it is rebound, and rebinding is this
+			// enrolment (NIST SP 800-63B section 3.2.2, #489). Unconditional for the pending
+			// enrollment's reason: putting it here makes "a bound authenticator starts at no
+			// failed attempts against it" a property of the transaction rather than of one
+			// caller.
+			if clearErr := db.ClearUserOTPConsecutiveFailures(ctx, tx, user.ID); clearErr != nil {
+				return false, clearErr
+			}
+			// The new authenticator's recovery codes, replacing any set the user still had, in the
+			// same transaction: whatever the path, a committed authenticator comes with its set and a
+			// rolled back one leaves none behind (#257 decision 1). Only their hashes are stored.
+			if writeErr = db.ReplaceUserRecoveryCodes(ctx, tx, user.ID, codeHashes); writeErr != nil {
+				return false, writeErr
+			}
+			result = EstablishResult{
+				Established:   true,
+				Generation:    generation,
+				RecoveryCodes: codes,
+			}
+			return true, nil
+		},
+		func(tx *sql.Tx) error {
+			// The row the establish holds, read last, so it is the account the change commits beside.
+			current, writeErr := db.GetUserByIDForUpdate(ctx, tx, user.ID)
+			if writeErr != nil {
+				return writeErr
+			}
+			result.Current = current
 			return nil
-		}
-		generation, writeErr := db.IncrementUserLevel2Generation(ctx, tx, user.ID)
-		if writeErr != nil {
-			return writeErr
-		}
-		// The pending enrollment this user may have staged is discarded in the same transaction that
-		// establishes the authenticator, so no committed state has OTP enabled with a live seed still
-		// installed. Its error is returned rather than surfaced and ignored, for decision 2's reason
-		// above: a commit that leaves the pending seed alive leaves a credential the server issued
-		// standing on an account that no longer needs one, waiting for the authenticator to be removed.
-		//
-		// Unconditional, so it also covers the browser ceremony, which never installs a pending
-		// enrollment and whose clear is therefore a no-op. Putting it here rather than at the account
-		// API's own enable branch is what makes "an enabled authenticator has no pending seed behind
-		// it" a property of the transaction rather than of one caller (#247).
-		if clearErr := db.ClearPendingOTPEnrollment(ctx, tx, user.ID); clearErr != nil {
-			return clearErr
-		}
-		// The rebind clears the consecutive-failure count, in the same transaction as the
-		// establish: the count disables the authenticator at
-		// record.OTPConsecutiveFailureLimit until it is rebound, and rebinding is this
-		// enrolment (NIST SP 800-63B section 3.2.2, #489). Unconditional for the pending
-		// enrollment's reason: putting it here makes "a bound authenticator starts at no
-		// failed attempts against it" a property of the transaction rather than of one
-		// caller.
-		if clearErr := db.ClearUserOTPConsecutiveFailures(ctx, tx, user.ID); clearErr != nil {
-			return clearErr
-		}
-		// The new authenticator's recovery codes, replacing any set the user still had, in the
-		// same transaction: whatever the path, a committed authenticator comes with its set and a
-		// rolled back one leaves none behind (#257 decision 1). Only their hashes are stored.
-		if writeErr = db.ReplaceUserRecoveryCodes(ctx, tx, user.ID, codeHashes); writeErr != nil {
-			return writeErr
-		}
-		// Turning two-factor on permanently revokes every live password-grant grant the user holds
-		// at every client, in the same transaction (#949 decision 5). TryEstablishUserOTP took the
-		// user's row lock first, so any initial password grant overlapping this enrolment either
-		// committed first (and its first refresh token is swept here) or waits for this commit and
-		// sees otp_enabled = true and is refused (#949 decision 8).
-		revokedPasswordGrants, revokeErr := revocation.RevokePasswordGrants(ctx, db, tx, user.ID,
-			revocation.ReasonTwoFactorEnabled)
-		if revokeErr != nil {
-			return revokeErr
-		}
-		// The row the establish holds, read last, so it is the account the change commits beside.
-		current, writeErr := db.GetUserByIDForUpdate(ctx, tx, user.ID)
-		if writeErr != nil {
-			return writeErr
-		}
-		result = EstablishResult{
-			Established:           true,
-			Generation:            generation,
-			RecoveryCodes:         codes,
-			Current:               current,
-			RevokedPasswordGrants: revokedPasswordGrants,
-		}
-		return nil
-	})
+		},
+	)
 	if err != nil {
 		return EstablishResult{}, err
 	}
 	if !result.Established {
 		return EstablishResult{}, nil
 	}
+	result.RevokedPasswordGrants = revokedPasswordGrants
 
 	user.OTPSecretEncrypted = encrypted
 	user.OTPEnabled = true
