@@ -30,6 +30,8 @@ func TestNewServer_RememberBrowserPolicyFollowsTransport(t *testing.T) {
 		KeepSignedIn:                     record.KeepSignedInAsk,
 		KeepSignedInIdleTimeoutInSeconds: 7 * 86400,
 		KeepSignedInMaxLifetimeInSeconds: 30 * 86400,
+		SignInMethodsLevel1:              `["pwd"]`,
+		SignInMethodsLevel2:              `["otp"]`,
 	}
 	client := &record.Client{
 		ID:                       10,

@@ -141,7 +141,6 @@ type Authorization struct {
 	// rememberBrowser supplies the trusted transport, method-acceptance, and forced-step-up
 	// facts used to freeze the authorization ceiling (#1168 decision 6, #1172 decisions 1 and 11).
 	rememberBrowser rememberbrowser.SignInPolicy
-	registry        *signinmethods.Registry
 }
 
 // NewAuthorization builds the operation over the database, the session validity check, the
@@ -154,7 +153,7 @@ func NewAuthorization(database authorizationDatabase, sessions sessionValidity, 
 
 	return &Authorization{database: database, sessions: sessions, validator: validator, tokenParser: tokenParser,
 		redirects: redirects, auditLogger: auditLogger, silentAuthentication: silentAuthentication,
-		rememberBrowser: rememberBrowser, registry: signinmethods.Default()}
+		rememberBrowser: rememberBrowser}
 }
 
 // WithRegistry configures the sign-in method registry used to evaluate active deployment sign-in
@@ -164,7 +163,6 @@ func (o *Authorization) WithRegistry(registry *signinmethods.Registry) *Authoriz
 	if registry == nil {
 		registry = signinmethods.Default()
 	}
-	o.registry = registry
 	o.rememberBrowser = o.rememberBrowser.WithRegistry(registry)
 	return o
 }
