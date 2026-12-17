@@ -76,15 +76,20 @@
         <p class="field-hint" id="lifetimeDaysHint">{{ T $.ctx "adminconsole.admin_settings.remember_browser.lifetime_days_hint" }}</p>
         <p class="field-hint" id="lifetimeDaysEffectsHint">{{ T $.ctx "adminconsole.admin_settings.remember_browser.permanent_effects_hint" }}</p>
       </div>
-    </div>
-    <div class="field">
-      <label class="field-label" for="adminVerification">{{ T $.ctx "adminconsole.admin_settings.verification.label" }}</label>
-      <select class="control" name="adminVerification" id="adminVerification" aria-describedby="adminVerificationHint">
-        <option value="trust"{{ if eq .settings.AdminVerification "trust" }} selected{{ end }}>{{ T $.ctx "adminconsole.admin_settings.verification.trust" }}</option>
-        <option value="entry"{{ if eq .settings.AdminVerification "entry" }} selected{{ end }}>{{ T $.ctx "adminconsole.admin_settings.verification.entry" }}</option>
-        <option value="selective"{{ if eq .settings.AdminVerification "selective" }} selected{{ end }}>{{ T $.ctx "adminconsole.admin_settings.verification.selective" }}</option>
-      </select>
-      <p class="field-hint" id="adminVerificationHint">{{ T $.ctx "adminconsole.admin_settings.verification.hint" }}</p>
+      <div class="field">
+        <label class="field-label" for="adminVerification">{{ T $.ctx "adminconsole.admin_settings.verification.label" }}</label>
+        {{ $verificationError := and .error (eq .errorField "adminVerification") }}
+        <select class="control" name="adminVerification" id="adminVerification" aria-describedby="{{ if $verificationError }}adminVerification-error {{ end }}adminVerificationHint"
+          {{- if $verificationError }} aria-invalid="true" autofocus{{ end }}>
+          {{/* An omitted or empty policy keeps the stored setting. Submit an invalid value until a policy is chosen. */}}
+          {{ if $verificationError }}<option value="unselected" selected hidden>—</option>{{ end }}
+          <option value="trust"{{ if eq .settings.AdminVerification "trust" }} selected{{ end }}>{{ T $.ctx "adminconsole.admin_settings.verification.trust" }}</option>
+          <option value="entry"{{ if eq .settings.AdminVerification "entry" }} selected{{ end }}>{{ T $.ctx "adminconsole.admin_settings.verification.entry" }}</option>
+          <option value="selective"{{ if eq .settings.AdminVerification "selective" }} selected{{ end }}>{{ T $.ctx "adminconsole.admin_settings.verification.selective" }}</option>
+        </select>
+        {{ if $verificationError }}<p class="field-error" id="adminVerification-error">{{ .error }}</p>{{ end }}
+        <p class="field-hint" id="adminVerificationHint">{{ T $.ctx "adminconsole.admin_settings.verification.hint" }}</p>
+      </div>
     </div>
   </div>
   <div class="panel-footer">

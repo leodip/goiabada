@@ -9,14 +9,9 @@
 {{- $canEdit := and $hasSupport .callerCan.Change }}
 {{- $blockedByManage := and $hasSupport (not .callerCan.Change) }}
 
-{{ if and .user.Subject .loggedInUser (eq .user.Subject .loggedInUser.Subject) }}
-<div class="panel">
-  <div class="panel-body stacked">
-    <a class="text-link" href="/account/change-password">{{ T $.ctx "adminconsole.account_menu.change_password" }}</a>
-    <a class="text-link" href="/account/otp">{{ T $.ctx "adminconsole.account_menu.otp" }}</a>
-  </div>
-</div>
-{{ else if $canEdit }}
+{{- $self := and .user.Subject .loggedInUser (eq .user.Subject .loggedInUser.Subject) }}
+
+{{ if and $canEdit (not $self) }}
 {{/* Password validation refusals draw directly under #newPassword (#845). Refusals naming no field
      (such as a refused two-factor removal or an access refusal) stay in #authentication-error at
      the top. The hidden username names the user being edited, so a password manager files the
@@ -95,9 +90,11 @@
       <p>{{ .error }}</p>
     </div>
     {{ end }}
-    {{ if $blockedByManage }}{{ template "manage_only_notice" (args $.ctx) }}{{ end }}
+    {{ if and $blockedByManage (not $self) }}{{ template "manage_only_notice" (args $.ctx) }}{{ end }}
     <h2 class="panel-title">{{ T $.ctx "adminconsole.admin_users.authentication.otp_title" }}</h2>
-    {{ if .user.OTPEnabled }}
+    {{ if $self }}
+    <p>{{ if .user.OTPEnabled }}{{ T $.ctx "adminconsole.account.otp.enabled_status" }}{{ else }}{{ T $.ctx "adminconsole.account.otp.disabled_status" }}{{ end }}</p>
+    {{ else if .user.OTPEnabled }}
     {{ if .user.OTPAuthenticatorDisabled }}
     <div class="notice notice-caution" id="otpAuthenticatorDisabled">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
@@ -107,6 +104,11 @@
     <p>{{ T $.ctx "adminconsole.admin_users.authentication.otp_enabled_label" }}</p>
     {{ else }}
     <p class="text-ink-muted">{{ T $.ctx "adminconsole.admin_users.authentication.otp_not_set_up" }}</p>
+    {{ end }}
+    {{ if $self }}
+    {{ if not .error }}<p>{{ T $.ctx "adminconsole.refusal.self_change_requires_account" }}</p>{{ end }}
+    <a class="text-link" href="/account/change-password">{{ T $.ctx "adminconsole.account_menu.change_password" }}</a>
+    <a class="text-link" href="/account/otp">{{ T $.ctx "adminconsole.account_menu.otp" }}</a>
     {{ end }}
   </div>
 </div>

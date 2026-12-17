@@ -661,3 +661,29 @@ func TestAdminAttributesEdit_LocalizedKeyPlacement(t *testing.T) {
 		})
 	}
 }
+
+func TestRender_AdminUsersSelfChangeRefused(t *testing.T) {
+	const refusal = "Use Account to change your own email address, password or two-factor authentication."
+	for _, tab := range []string{"email", "authentication"} {
+		t.Run(tab, func(t *testing.T) {
+			out := renderPageAt(t, "/admin/users/42/"+tab, "/layouts/menu_layout.html", "/admin_users_"+tab+".html", map[string]any{
+				"user":          &api.UserResponse{ID: 42, Subject: "me", Email: "saved@example.com", OTPEnabled: true},
+				"callerCan":     api.UserCallerCanResponse{Change: true},
+				"email":         "refused@example.com",
+				"emailVerified": true,
+				"error":         refusal,
+			}, map[string]any{"sub": "me"}, "en", false)
+			assert.Contains(t, out, `class="notice notice-danger" role="alert"`)
+			assert.Equal(t, 1, strings.Count(out, refusal))
+			assert.NotContains(t, out, `id="btnSave"`)
+			if tab == "email" {
+				assert.NotContains(t, out, "refused@example.com")
+				assert.Contains(t, out, `<dd>No</dd>`)
+			} else {
+				assert.Contains(t, out, "Two-factor authentication is on.")
+				assert.Contains(t, out, `href="/account/change-password"`)
+				assert.Contains(t, out, `href="/account/otp"`)
+			}
+		})
+	}
+}

@@ -132,9 +132,13 @@ function setUpTabBars() {
 setUpSidebar();
 setUpUserMenu();
 setUpTabBars();
-document.querySelector("[data-dismiss-verification]")?.addEventListener("click", function (event) {
-  event.currentTarget.closest(".notice").remove();
-});
+const dismissVerification = document.querySelector("[data-dismiss-verification]");
+if (dismissVerification) {
+  dismissVerification.addEventListener("click", function () {
+    dismissVerification.closest(".notice").remove();
+  });
+  dismissVerification.hidden = false;
+}
 setUpCopyButtons();
 setUpPasswordToggles();
 setUpSearchableSelects();

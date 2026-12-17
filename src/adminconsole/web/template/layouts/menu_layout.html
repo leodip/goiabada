@@ -77,13 +77,14 @@
       <main id="main" class="app-main" tabindex="-1">
         {{ with .verificationReason }}
         <div class="notice notice-caution mb-6">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
           <form action="/auth/verify" method="post" class="grid gap-2">
             <input type="hidden" name="return_to" value="{{ $.urlPath }}">
             <p>{{ T $.ctx . }}</p>
             {{ if ne $.urlPath "/account/otp" }}<p>{{ template "verification_help" $ }}</p>{{ end }}
-            <div class="flex gap-2">
-              <button class="button button-primary" type="submit">{{ T $.ctx "auth.recovery_codes.continue" }}</button>
-              <button class="button" type="button" data-dismiss-verification>{{ T $.ctx "common.button.cancel" }}</button>
+            <div class="flex flex-wrap gap-2">
+              <button class="button button-primary" type="submit">{{ T $.ctx "adminconsole.step_up.verify_now" }}</button>
+              <button class="button" type="button" data-dismiss-verification hidden>{{ T $.ctx "adminconsole.step_up.dismiss" }}</button>
             </div>
           </form>
         </div>

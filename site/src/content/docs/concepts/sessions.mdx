@@ -165,7 +165,9 @@ An [administrator](/reference/api/administrators/#who-is-an-administrator) is ne
 
 Granting or removing an administrative permission changes whether the user is asked and can stay signed in at their next password entry. Single sign-on keeps the previous choice.
 
-**Remembering a browser is separate.** Unlike **Stay signed in**, which keeps a browser session open across restarts and excludes administrators, [remembering a browser](/guides/require-two-factor-authentication/#remembering-a-browser) still asks for the user's password on a new sign-in, skips only the one-time code on participating clients over HTTPS, and is available to administrators. Sensitive Admin and Account API operations challenge a skipped sign-in for a fresh sign-in: see [API Authentication](/reference/api/authentication/#a-recent-sign-in) for the covered operations and where a sign-in age limit also applies.
+**Remembering a browser is separate.** Unlike **Stay signed in**, which keeps a browser session open across restarts and excludes administrators, [remembering a browser](/guides/require-two-factor-authentication/#remembering-a-browser) still asks for the user's password on a new sign-in, skips only the one-time code on participating clients over HTTPS, and is available to administrators.
+
+After a skipped code, sensitive Account API operations always require verification. For the Admin API, [Administrator verification](/guides/require-two-factor-authentication/#administrator-verification) determines when a user needs to verify. See [API Authentication](/reference/api/authentication/#a-recent-sign-in) for the covered operations and sign-in age limits.
 
 <Aside>
 To end a session rather than leave it to expire, end it from the sessions page. See [Ending sessions](/concepts/ending-sessions/).

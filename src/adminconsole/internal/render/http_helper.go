@@ -240,8 +240,9 @@ func (h *Renderer) renderToBuffer(r *http.Request, layoutName string, templateNa
 	if jwtInfo, ok := reqctx.JWTInfoFrom(r.Context()); ok {
 		held := jwtInfo.Abilities()
 		verifyCredentials, _ := data["verifyCredentials"].(bool)
-		if verificationHint(r, reqctx.AdminVerificationFrom(r.Context()), jwtInfo.IDToken, held, verifyCredentials) {
-			data["verificationReason"] = verificationNotice(jwtInfo.IDToken, r.URL.Path)
+		if layoutName == "/layouts/menu_layout.html" && verificationHint(r, reqctx.AdminVerificationFrom(r.Context()), jwtInfo.IDToken, held, verifyCredentials) {
+			verifyClientSecret, _ := data["verifyClientSecret"].(bool)
+			data["verificationReason"] = verificationNotice(jwtInfo.IDToken, verifyClientSecret)
 		}
 		if jwtInfo.IDToken != nil && jwtInfo.IDToken.Claims["sub"] != nil {
 			data["verifiedFactor"] = jwtInfo.IDToken.HasAuthMethod("otp") || jwtInfo.IDToken.HasAuthMethod("recovery_code")

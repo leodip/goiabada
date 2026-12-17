@@ -115,13 +115,15 @@ func HandleAuthenticationGet(
 			}
 		}
 
+		canEdit := jwtInfo.HasAbility(abilities.ClientsWrite) && clientEnvelope.CallerCan.Change
+		canReadSecret := canEdit && !client.IsPublic && jwtInfo.HasAbility(abilities.ClientsSecret) && clientEnvelope.CallerCan.ReadOrReplaceSecret
 		bind := map[string]interface{}{
-			"client":       adminClientAuthentication,
-			"storedClient": adminClientAuthentication,
-			"verifyCredentials": (jwtInfo.HasAbility(abilities.ClientsWrite) && clientEnvelope.CallerCan.Change && !client.IsSystemLevelClient) ||
-				(!client.IsPublic && jwtInfo.HasAbility(abilities.ClientsSecret) && clientEnvelope.CallerCan.ReadOrReplaceSecret),
-			"callerCan":         clientEnvelope.CallerCan,
-			"savedSuccessfully": savedSuccessfully,
+			"client":             adminClientAuthentication,
+			"storedClient":       adminClientAuthentication,
+			"verifyCredentials":  canReadSecret || (canEdit && !client.IsSystemLevelClient),
+			"verifyClientSecret": canReadSecret && !client.IsSystemLevelClient,
+			"callerCan":          clientEnvelope.CallerCan,
+			"savedSuccessfully":  savedSuccessfully,
 		}
 
 		err = httpHelper.RenderTemplate(w, r, "/layouts/menu_layout.html", "/admin_clients_authentication.html", bind)
@@ -296,10 +298,11 @@ func HandleSecretPost(h HTTPHelper, apiClient clientSecretAPI, signIn render.Ste
 			h.JSONError(w, r, reqctx.ErrNoJWTInfo)
 			return
 		}
+		pagePath := fmt.Sprintf("/admin/clients/%d/authentication", id)
 		token := info.TokenResponse.AccessToken
 		envelope, err := apiClient.GetClient(r.Context(), token, id)
 		if render.IsStepUpRequired(err) {
-			render.HandleStepUpJSON(h, w, r, signIn, baseURL, fmt.Sprintf("/admin/clients/%d/authentication", id))
+			render.HandleStepUpJSON(h, w, r, signIn, baseURL, pagePath)
 			return
 		}
 		if err != nil {
@@ -312,7 +315,7 @@ func HandleSecretPost(h HTTPHelper, apiClient clientSecretAPI, signIn render.Ste
 		}
 		secret, err := apiClient.GetClientSecret(r.Context(), token, id)
 		if render.IsStepUpRequired(err) {
-			render.HandleStepUpJSON(h, w, r, signIn, baseURL, fmt.Sprintf("/admin/clients/%d/authentication", id))
+			render.HandleClientSecretStepUpJSON(h, w, r, signIn, baseURL, pagePath, !envelope.Client.IsSystemLevelClient)
 			return
 		}
 		if err != nil {

@@ -9,14 +9,9 @@
 {{- $canEdit := and $hasWrite .callerCan.Change }}
 {{- $blockedByManage := and $hasWrite (not .callerCan.Change) }}
 
-{{ if and .user.Subject .loggedInUser (eq .user.Subject .loggedInUser.Subject) }}
-<div class="panel">
-  <div class="panel-body stacked">
-    <a class="text-link" href="/account/email">{{ T $.ctx "adminconsole.account_menu.email" }}</a>
-    {{ if .smtpEnabled }}<a class="text-link" href="/account/email-verification">{{ T $.ctx "adminconsole.account_menu.email_verification" }}</a>{{ end }}
-  </div>
-</div>
-{{ else if $canEdit }}
+{{- $self := and .user.Subject .loggedInUser (eq .user.Subject .loggedInUser.Subject) }}
+
+{{ if and $canEdit (not $self) }}
 {{/* Field refusals are drawn directly under #email as a field-error (#845). Access refusals with
      no field stay in #email-form-error at the top. A pending self-service change is shown
      read-only above the form (#947 decision 11). */}}
@@ -72,8 +67,8 @@
       <p>{{ .error }}</p>
     </div>
     {{ end }}
-    {{ if $blockedByManage }}{{ template "manage_only_notice" (args $.ctx) }}{{ end }}
-    {{ if .pendingEmail }}
+    {{ if and $blockedByManage (not $self) }}{{ template "manage_only_notice" (args $.ctx) }}{{ end }}
+    {{ if and .pendingEmail (not $self) }}
     <div class="notice notice-note">
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-7-4a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM9 9a.75.75 0 0 0 0 1.5h.253a.25.25 0 0 1 .244.304l-.459 2.066A1.75 1.75 0 0 0 10.747 15H11a.75.75 0 0 0 0-1.5h-.253a.25.25 0 0 1-.244-.304l.459-2.066A1.75 1.75 0 0 0 9.253 9H9Z" clip-rule="evenodd"/></svg>
       <p>{{ T $.ctx "adminconsole.admin_users.email.pending_notice" "email" .pendingEmail }}</p>
@@ -81,10 +76,15 @@
     {{ end }}
     <dl class="detail-list">
       <dt>{{ T $.ctx "adminconsole.admin_users.email.field.email" }}</dt>
-      <dd class="break-words"><bdi dir="ltr">{{ .email }}</bdi></dd>
+      <dd class="break-words"><bdi dir="ltr">{{ .user.Email }}</bdi></dd>
       <dt>{{ T $.ctx "adminconsole.admin_users.email.field.email_verified" }}</dt>
-      <dd>{{ if .emailVerified }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>
+      <dd>{{ if .user.EmailVerified }}{{ T $.ctx "common.button.yes" }}{{ else }}{{ T $.ctx "common.button.no" }}{{ end }}</dd>
     </dl>
+    {{ if $self }}
+    {{ if not .error }}<p>{{ T $.ctx "adminconsole.refusal.self_change_requires_account" }}</p>{{ end }}
+    <a class="text-link" href="/account/email">{{ T $.ctx "adminconsole.account_menu.email" }}</a>
+    {{ if .smtpEnabled }}<a class="text-link" href="/account/email-verification">{{ T $.ctx "adminconsole.account_menu.email_verification" }}</a>{{ end }}
+    {{ end }}
   </div>
 </div>
 {{ end }}

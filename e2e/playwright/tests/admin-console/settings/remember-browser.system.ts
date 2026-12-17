@@ -191,7 +191,7 @@ test("administrator verification follows the policy across secret reads, setting
       await expect(adminTab.getByText("Settings saved.", { exact: true })).toBeVisible();
 
       await adminTab.goto(`${env.adminUrl}/account/otp`);
-      await adminTab.locator('form[action="/auth/verify"]').getByRole("button", { name: "Cancel" }).click();
+      await adminTab.locator('form[action="/auth/verify"]').getByRole("button", { name: "Dismiss" }).click();
       await expect(adminTab.getByText(/Lost your phone\?/).filter({ visible: true })).toBeVisible();
       await expect(adminTab.getByRole("link", { name: /Help for the last administrator/ })).toBeVisible();
 
@@ -200,7 +200,7 @@ test("administrator verification follows the policy across secret reads, setting
       // The warning is visible before editing. Declining it leaves the page usable.
       const offer = adminTab.locator('form[action="/auth/verify"]');
       await expect(offer).toContainText("You skipped the code on this browser. You can verify your identity now or when prompted.");
-      await offer.getByRole("button", { name: "Cancel" }).click();
+      await offer.getByRole("button", { name: "Dismiss" }).click();
       await expect(offer).toBeHidden();
       await fillSettingsForm(adminTab, { rememberBrowserEnabled: "true", lifetimeDays: "45" });
       await adminTab.locator("#btnSave").click();
@@ -209,7 +209,7 @@ test("administrator verification follows the policy across secret reads, setting
       await expect(adminTab.getByLabel("Remembered-browser lifetime, in days")).toHaveValue("30");
 
       // A recent password needs only the missing code. Return without replaying the save.
-      await offer.getByRole("button", { name: "Continue" }).click();
+      await offer.getByRole("button", { name: "Verify now" }).click();
       await expect(adminTab).toHaveURL(/\/auth\/otp/);
       await expect(adminTab.locator('input[name="rememberBrowser"]')).toHaveCount(0);
       await adminTab.locator('input[name="otp"]').fill(await freshTotp(secret));
