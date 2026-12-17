@@ -22,6 +22,7 @@ func partialAccessRenderer() *render.Renderer {
 		"/admin/legal-documents":           {abilities.LegalDocumentsRead},
 		"/admin/settings/audit-log-viewer": {abilities.AuditLogRead, abilities.AuditLogSettingsRead},
 		"/admin/settings/general":          {abilities.SettingsRead},
+		"/admin/settings/sign-in-methods":  {abilities.SettingsRead},
 		"/admin/settings/remember-browser": {abilities.SettingsRead},
 		"/admin/settings/branding":         {abilities.BrandsRead},
 		"/admin/settings/sessions":         {abilities.SettingsRead},
@@ -50,6 +51,7 @@ func TestRender_AdminMenu_ShowsOnlyOpenEntriesAndHidesEmptySections(t *testing.T
 		assert.NotContains(t, out, `id="nav-section-settings"`)
 		assert.NotContains(t, out, `aria-labelledby="nav-section-settings"`)
 		assert.NotContains(t, out, `href="/admin/settings/general"`)
+		assert.NotContains(t, out, `href="/admin/settings/sign-in-methods"`)
 		assert.NotContains(t, out, `href="/admin/settings/remember-browser"`)
 	})
 
@@ -60,22 +62,25 @@ func TestRender_AdminMenu_ShowsOnlyOpenEntriesAndHidesEmptySections(t *testing.T
 		assert.Contains(t, out, `id="nav-section-settings"`)
 		assert.Contains(t, out, `href="/admin/settings/branding"`)
 		assert.NotContains(t, out, `href="/admin/settings/general"`)
+		assert.NotContains(t, out, `href="/admin/settings/sign-in-methods"`)
 		assert.NotContains(t, out, `href="/admin/settings/remember-browser"`)
 		assert.NotContains(t, out, `href="/admin/clients"`)
 		assert.NotContains(t, out, `<ul class="nav-list">`)
 	})
 
-	t.Run("read-settings sees Remembered browsers right after General", func(t *testing.T) {
-		out := renderPageWithScope(t, renderer, "/admin/settings/remember-browser", "/layouts/menu_layout.html", "/admin_clients.html",
+	t.Run("read-settings sees Sign-in methods right after General and before Remembered browsers", func(t *testing.T) {
+		out := renderPageWithScope(t, renderer, "/admin/settings/sign-in-methods", "/layouts/menu_layout.html", "/admin_clients.html",
 			bind, nil, "openid authserver:read-settings", "en", settings)
 
 		genIdx := strings.Index(out, `href="/admin/settings/general"`)
+		simIdx := strings.Index(out, `href="/admin/settings/sign-in-methods"`)
 		rbIdx := strings.Index(out, `href="/admin/settings/remember-browser"`)
 		brandIdx := strings.Index(out, `href="/admin/settings/branding"`)
 		assert.Positive(t, genIdx)
-		assert.Greater(t, rbIdx, genIdx, "Remembered browsers must appear after General")
+		assert.Greater(t, simIdx, genIdx, "Sign-in methods must appear after General")
+		assert.Greater(t, rbIdx, simIdx, "Remembered browsers must appear after Sign-in methods")
 		assert.Greater(t, brandIdx, rbIdx, "Remembered browsers must appear before Branding")
-		assert.Contains(t, out, `href="/admin/settings/remember-browser" aria-current="page"`)
+		assert.Contains(t, out, `href="/admin/settings/sign-in-methods" aria-current="page"`)
 	})
 }
 

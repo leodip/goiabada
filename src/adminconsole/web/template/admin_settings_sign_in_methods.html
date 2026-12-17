@@ -1,0 +1,245 @@
+{{define "title"}}{{ T $.ctx "adminconsole.admin_settings.sign_in_methods.page_title" }} – {{ Isolate $.ctx .appName }}{{end}}
+{{define "menu"}}{{ template "admin_menu" . }}{{end}}
+{{define "head"}}{{end}}
+
+{{define "page"}}
+{{- $canWrite := Can $.ctx "settings.write" }}
+<div class="page-header">
+  <div>
+    <p class="page-eyebrow">{{ T $.ctx "adminconsole.admin_settings.common.page_title_root" }}</p>
+    <h1 class="page-title">{{ T $.ctx "adminconsole.admin_settings.sign_in_methods.subtitle" }}</h1>
+    <p class="page-lead">{{ T $.ctx "adminconsole.admin_settings.sign_in_methods.lead" }}</p>
+  </div>
+</div>
+
+{{ if $canWrite }}
+{{/* errorField names the level group a refusal is about (derived from the API's error_field
+     pointer via core/signinmethodadvice.LevelFromFieldPointer): each refusal about a level is
+     drawn as a field-error directly under that level's options and named first in its
+     aria-describedby, focusing the first available checkbox or the error message when no
+     available control exists (#1110 decisions 8 and 13). */}}
+<form class="panel" method="post" action="{{ if .formAction }}{{ .formAction }}{{ else }}/admin/settings/sign-in-methods{{ end }}" novalidate>
+  {{ if or (and .error (not .errorField)) .savedSuccessfully .draftExpired }}
+  <div class="panel-body stacked">
+    {{ if .error }}{{ if not .errorField }}
+    <div class="notice notice-danger" role="alert" id="sign-in-methods-error" tabindex="-1" autofocus>
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ .error }}</p>
+    </div>
+    {{ end }}{{ end }}
+    {{ if .savedSuccessfully }}
+    <div class="notice notice-positive" role="status">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_settings.common.saved_successfully" }}</p>
+    </div>
+    {{ end }}
+    {{ if .draftExpired }}
+    <div class="notice notice-caution" role="status" id="sign-in-methods-draft-expired">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_settings.sign_in_methods.draft_expired" }}</p>
+    </div>
+    {{ end }}
+  </div>
+  {{ end }}
+
+  {{ template "sign_in_methods_editor_level" (args $.ctx .view.Level1 "level1" "adminconsole.admin_settings.sign_in_methods.level1.heading" "adminconsole.admin_settings.sign_in_methods.level1.description" .error .errorField) }}
+  {{ template "sign_in_methods_editor_level" (args $.ctx .view.Level2 "level2" "adminconsole.admin_settings.sign_in_methods.level2.heading" "adminconsole.admin_settings.sign_in_methods.level2.description" .error .errorField) }}
+
+  <div class="panel-footer">
+    <button id="btnSave" class="button button-primary" type="submit" name="action" value="save">{{ T $.ctx "adminconsole.admin_settings.common.save_button" }}</button>
+  </div>
+</form>
+{{ else }}
+<div class="panel">
+  {{ if or .savedSuccessfully .draftExpired }}
+  <div class="panel-body stacked">
+    {{ if .savedSuccessfully }}
+    <div class="notice notice-positive" role="status">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_settings.common.saved_successfully" }}</p>
+    </div>
+    {{ end }}
+    {{ if .draftExpired }}
+    <div class="notice notice-caution" role="status" id="sign-in-methods-draft-expired">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p>{{ T $.ctx "adminconsole.admin_settings.sign_in_methods.draft_expired" }}</p>
+    </div>
+    {{ end }}
+  </div>
+  {{ end }}
+
+  {{ template "sign_in_methods_reader_level" (args $.ctx .view.Level1 "level1" "adminconsole.admin_settings.sign_in_methods.level1.heading" "adminconsole.admin_settings.sign_in_methods.level1.description") }}
+  {{ template "sign_in_methods_reader_level" (args $.ctx .view.Level2 "level2" "adminconsole.admin_settings.sign_in_methods.level2.heading" "adminconsole.admin_settings.sign_in_methods.level2.description") }}
+</div>
+{{ end }}
+{{end}}
+
+{{define "sign_in_methods_editor_level"}}
+{{- $ctx := index . 0 }}
+{{- $level := index . 1 }}
+{{- $field := index . 2 }}
+{{- $headingKey := index . 3 }}
+{{- $descKey := index . 4 }}
+{{- $errMsg := index . 5 }}
+{{- $errField := index . 6 }}
+{{- $isRefused := and $errMsg (eq $errField $field) }}
+<div class="panel-body stacked">
+  <fieldset id="{{ $field }}-group" aria-describedby="{{ if $isRefused }}{{ $field }}-error {{ end }}{{ $field }}-description{{ range $i, $_ := $level.Hints }} {{ $field }}-hint-{{ $i }}{{ end }}{{ range $i, $_ := $level.Warnings }} {{ $field }}-warning-{{ $i }}{{ end }}{{ range $i, $_ := $level.Diagnostics }} {{ $field }}-diagnostic-{{ $i }}{{ end }}">
+    <legend class="panel-title mb-1">{{ T $ctx $headingKey }}</legend>
+    <p class="field-hint mb-3" id="{{ $field }}-description">{{ T $ctx $descKey }}</p>
+
+    {{ range $i, $diag := $level.Diagnostics }}
+    <div class="notice notice-caution mb-3" role="status" id="{{ $field }}-diagnostic-{{ $i }}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p><strong class="font-semibold">{{ T $ctx "adminconsole.admin_settings.sign_in_methods.warning_prefix" }}</strong>{{ SentenceSeparator $ctx }}{{ $diag.Message }}</p>
+    </div>
+    {{ end }}
+
+    {{ if $level.Methods }}
+    <div class="check-list" id="{{ $field }}-methods">
+      {{ range $m := $level.Methods }}
+      <div class="flex flex-col gap-2 border-t border-line first:border-t-0 sm:flex-row sm:items-start sm:justify-between">
+        <label class="check-row min-w-0 flex-1" for="{{ $m.DOMID }}">
+          <input type="checkbox"
+                 id="{{ $m.DOMID }}"
+                 name="{{ $field }}"
+                 value="{{ $m.ID }}"
+                 {{- if $m.Checked }} checked{{ end }}
+                 {{- if $m.Disabled }} disabled{{ end }}
+                 aria-labelledby="{{ $m.DOMID }}-name"
+                 aria-describedby="{{ $m.DOMID }}-meta"
+                 {{- if $isRefused }}{{ if not $m.Disabled }} aria-invalid="true"{{ end }}{{ if $m.Focus }} autofocus{{ end }}{{ end }}>
+          <span class="grid min-w-0 flex-1 gap-1">
+            <span class="flex flex-wrap items-center gap-2">
+              <span class="choice-label" id="{{ $m.DOMID }}-name">{{ if $m.NameIsID }}<bdi dir="ltr">{{ $m.Name }}</bdi>{{ else }}{{ $m.Name }}{{ end }}</span>
+              {{ if $m.ShowOrder }}<span class="tag">{{ T $ctx "adminconsole.admin_settings.sign_in_methods.order_badge" "position" $m.OrderPosition }}</span>{{ end }}
+              {{ if not $m.Available }}<span class="tag tag-caution">{{ T $ctx "adminconsole.admin_settings.sign_in_methods.unavailable_badge" }}</span>{{ end }}
+            </span>
+            <span class="grid gap-0.5 text-sm text-ink-muted" id="{{ $m.DOMID }}-meta">
+              {{ template "sign_in_methods_row_meta" (args $ctx $m true) }}
+            </span>
+          </span>
+        </label>
+        {{ if $m.ShowMove }}
+        <div class="flex shrink-0 flex-wrap items-center gap-2 px-3.5 pb-3 sm:py-2.5 sm:ps-0">
+          <button type="submit" class="button button-quiet button-sm" name="move" value="{{ $level.Level }}:up:{{ $m.ID }}"{{ if not $m.CanMoveUp }} disabled{{ end }}>{{ T $ctx "adminconsole.admin_settings.sign_in_methods.move_up" }}<span class="sr-only"> {{ if $m.NameIsID }}{{ Isolate $ctx $m.Name }}{{ else }}{{ $m.Name }}{{ end }}</span></button>
+          <button type="submit" class="button button-quiet button-sm" name="move" value="{{ $level.Level }}:down:{{ $m.ID }}"{{ if not $m.CanMoveDown }} disabled{{ end }}>{{ T $ctx "adminconsole.admin_settings.sign_in_methods.move_down" }}<span class="sr-only"> {{ if $m.NameIsID }}{{ Isolate $ctx $m.Name }}{{ else }}{{ $m.Name }}{{ end }}</span></button>
+        </div>
+        {{ end }}
+      </div>
+      {{ end }}
+    </div>
+    {{ else }}
+    <p class="text-sm text-ink-muted">{{ T $ctx "adminconsole.admin_settings.sign_in_methods.empty_level" }}</p>
+    {{ end }}
+
+    {{ if $isRefused }}
+    <p class="field-error mt-2" id="{{ $field }}-error"{{ if not $level.HasFocusableControl }} tabindex="-1" autofocus{{ end }}>{{ $errMsg }}</p>
+    {{ end }}
+
+    {{ range $i, $h := $level.Hints }}
+    <p class="field-hint mt-2" id="{{ $field }}-hint-{{ $i }}">{{ $h.Message }}</p>
+    {{ end }}
+
+    {{ range $i, $w := $level.Warnings }}
+    <div class="notice notice-caution mt-3" role="status" id="{{ $field }}-warning-{{ $i }}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+      <p><strong class="font-semibold">{{ T $ctx "adminconsole.admin_settings.sign_in_methods.warning_prefix" }}</strong>{{ SentenceSeparator $ctx }}{{ $w.Message }}</p>
+    </div>
+    {{ end }}
+  </fieldset>
+</div>
+{{end}}
+
+{{define "sign_in_methods_reader_level"}}
+{{- $ctx := index . 0 }}
+{{- $level := index . 1 }}
+{{- $field := index . 2 }}
+{{- $headingKey := index . 3 }}
+{{- $descKey := index . 4 }}
+<div class="panel-body stacked" id="{{ $field }}-group">
+  <h2 class="panel-title">{{ T $ctx $headingKey }}</h2>
+  <p class="field-hint" id="{{ $field }}-description">{{ T $ctx $descKey }}</p>
+
+  {{ range $i, $diag := $level.Diagnostics }}
+  <div class="notice notice-caution" role="status" id="{{ $field }}-diagnostic-{{ $i }}">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+    <p><strong class="font-semibold">{{ T $ctx "adminconsole.admin_settings.sign_in_methods.warning_prefix" }}</strong>{{ SentenceSeparator $ctx }}{{ $diag.Message }}</p>
+  </div>
+  {{ end }}
+
+  <dl class="detail-list">
+    <dt>{{ T $ctx "adminconsole.admin_settings.sign_in_methods.reader.selected_methods" }}</dt>
+    <dd>
+      {{ if $level.SelectedMethods }}
+      <ol class="space-y-3">
+        {{ range $m := $level.SelectedMethods }}
+        <li class="grid gap-1">
+          <span class="flex flex-wrap items-center gap-2">
+            <span class="font-medium text-ink">{{ if $m.NameIsID }}<bdi dir="ltr">{{ $m.Name }}</bdi>{{ else }}{{ $m.Name }}{{ end }}</span>
+            {{ if $m.ShowOrder }}<span class="tag">{{ T $ctx "adminconsole.admin_settings.sign_in_methods.order_badge" "position" $m.OrderPosition }}</span>{{ end }}
+            {{ if not $m.Available }}<span class="tag tag-caution">{{ T $ctx "adminconsole.admin_settings.sign_in_methods.unavailable_badge" }}</span>{{ end }}
+          </span>
+          <span class="grid gap-0.5 text-sm text-ink-muted">
+            {{ template "sign_in_methods_row_meta" (args $ctx $m false) }}
+          </span>
+        </li>
+        {{ end }}
+      </ol>
+      {{ else }}
+      <span>{{ T $ctx "adminconsole.admin_settings.sign_in_methods.none_selected" }}</span>
+      {{ end }}
+    </dd>
+    {{ if $level.UnselectedMethods }}
+    <dt>{{ T $ctx "adminconsole.admin_settings.sign_in_methods.reader.other_methods" }}</dt>
+    <dd>
+      <ul class="space-y-3">
+        {{ range $m := $level.UnselectedMethods }}
+        <li class="grid gap-1">
+          <span class="flex flex-wrap items-center gap-2">
+            <span class="font-medium text-ink-muted">{{ if $m.NameIsID }}<bdi dir="ltr">{{ $m.Name }}</bdi>{{ else }}{{ $m.Name }}{{ end }}</span>
+            {{ if not $m.Available }}<span class="tag tag-caution">{{ T $ctx "adminconsole.admin_settings.sign_in_methods.unavailable_badge" }}</span>{{ end }}
+          </span>
+          <span class="grid gap-0.5 text-sm text-ink-muted">
+            {{ template "sign_in_methods_row_meta" (args $ctx $m false) }}
+          </span>
+        </li>
+        {{ end }}
+      </ul>
+    </dd>
+    {{ end }}
+  </dl>
+
+  {{ range $i, $h := $level.Hints }}
+  <p class="field-hint" id="{{ $field }}-hint-{{ $i }}">{{ $h.Message }}</p>
+  {{ end }}
+
+  {{ range $i, $w := $level.Warnings }}
+  <div class="notice notice-caution" role="status" id="{{ $field }}-warning-{{ $i }}">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clip-rule="evenodd"/></svg>
+    <p><strong class="font-semibold">{{ T $ctx "adminconsole.admin_settings.sign_in_methods.warning_prefix" }}</strong>{{ SentenceSeparator $ctx }}{{ $w.Message }}</p>
+  </div>
+  {{ end }}
+</div>
+{{end}}
+
+{{define "sign_in_methods_row_meta"}}
+{{- $ctx := index . 0 }}
+{{- $m := index . 1 }}
+{{- $showConfiguredUnavailableHint := index . 2 }}
+{{ if $m.Kinds }}
+<span>{{ T $ctx "adminconsole.admin_settings.sign_in_methods.kinds_label" }}{{ SentenceSeparator $ctx }}{{ range $ki, $k := $m.Kinds }}{{ if gt $ki 0 }}{{ T $ctx "common.list_separator" }}{{ end }}{{ if $k.IsRaw }}<bdi dir="ltr">{{ $k.Label }}</bdi>{{ else }}{{ $k.Label }}{{ end }}{{ end }}</span>
+{{ end }}
+{{ if $m.Needs }}
+<span>{{ T $ctx "adminconsole.admin_settings.sign_in_methods.needs_label" }}{{ SentenceSeparator $ctx }}{{ range $ni, $n := $m.Needs }}{{ if gt $ni 0 }}{{ T $ctx "common.list_separator" }}{{ end }}{{ if $n.IsRaw }}<bdi dir="ltr">{{ $n.Label }}</bdi>{{ else }}{{ $n.Label }}{{ end }}{{ end }}</span>
+{{ end }}
+{{ if $m.MissingNeeds }}
+<span class="text-danger-ink">{{ T $ctx "adminconsole.admin_settings.sign_in_methods.missing_needs_label" }}{{ SentenceSeparator $ctx }}{{ range $mi, $mn := $m.MissingNeeds }}{{ if gt $mi 0 }}{{ T $ctx "common.list_separator" }}{{ end }}{{ if $mn.IsRaw }}<bdi dir="ltr">{{ $mn.Label }}</bdi>{{ else }}{{ $mn.Label }}{{ end }}{{ end }}</span>
+{{ end }}
+{{ if and $showConfiguredUnavailableHint (not $m.Available) $m.Checked }}
+<span>{{ T $ctx "adminconsole.admin_settings.sign_in_methods.configured_unavailable_hint" }}</span>
+{{ end }}
+{{ if $m.Fallbacks }}
+<span>{{ T $ctx "adminconsole.admin_settings.sign_in_methods.fallbacks_label" }}{{ SentenceSeparator $ctx }}{{ range $fi, $fb := $m.Fallbacks }}{{ if gt $fi 0 }}{{ T $ctx "common.list_separator" }}{{ end }}{{ if $fb.NameIsID }}<bdi dir="ltr">{{ $fb.Name }}</bdi>{{ else }}{{ $fb.Name }}{{ end }}{{ end }}</span>
+{{ end }}
+{{end}}

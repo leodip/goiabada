@@ -21,6 +21,7 @@ var AdminMenuMainPaths = []string{
 // AdminMenuSettingsPaths lists the Settings-section admin menu entries in menu order.
 var AdminMenuSettingsPaths = []string{
 	"/admin/settings/general",
+	"/admin/settings/sign-in-methods",
 	"/admin/settings/remember-browser",
 	"/admin/settings/branding",
 	"/admin/settings/sessions",
@@ -49,6 +50,7 @@ type AdminMenu struct {
 	AuditLogViewer bool
 
 	SettingsGeneral         bool
+	SettingsSignInMethods   bool
 	SettingsRememberBrowser bool
 	SettingsBranding        bool
 	SettingsSessions        bool
@@ -185,6 +187,7 @@ func (p *PageAccess) MenuFor(held abilities.Set) AdminMenu {
 		LegalDocuments:          p.CanOpen("/admin/legal-documents", held),
 		AuditLogViewer:          p.CanOpen("/admin/settings/audit-log-viewer", held),
 		SettingsGeneral:         p.CanOpen("/admin/settings/general", held),
+		SettingsSignInMethods:   p.CanOpen("/admin/settings/sign-in-methods", held),
 		SettingsRememberBrowser: p.CanOpen("/admin/settings/remember-browser", held),
 		SettingsBranding:        p.CanOpen("/admin/settings/branding", held),
 		SettingsSessions:        p.CanOpen("/admin/settings/sessions", held),
@@ -195,7 +198,7 @@ func (p *PageAccess) MenuFor(held abilities.Set) AdminMenu {
 		SettingsAuditLogs:       p.CanOpen("/admin/settings/audit-logs", held),
 	}
 	m.HasMain = m.Clients || m.Resources || m.Groups || m.Roles || m.Users || m.LegalDocuments || m.AuditLogViewer
-	m.HasSettings = m.SettingsGeneral || m.SettingsRememberBrowser || m.SettingsBranding || m.SettingsSessions || m.SettingsTokens ||
+	m.HasSettings = m.SettingsGeneral || m.SettingsSignInMethods || m.SettingsRememberBrowser || m.SettingsBranding || m.SettingsSessions || m.SettingsTokens ||
 		m.SettingsKeys || m.SettingsEmail || m.SettingsTurnstile || m.SettingsAuditLogs
 	return m
 }

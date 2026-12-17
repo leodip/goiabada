@@ -364,7 +364,7 @@ func TestCheckConsoleEntry_ScriptReceivesJSON(t *testing.T) {
 func TestHandleVerifyPost_RefusesQueryAndActionTargets(t *testing.T) {
 	for _, path := range []string{
 		"", "//other.example.test", "/admin/clients/7/authentication/secret",
-		"/admin/clients/7/groups/3/holdings", "/admin/settings/remember-browser/confirm", "/account/otp?draft=1",
+		"/admin/clients/7/groups/3/holdings", "/admin/settings/sign-in-methods/confirm", "/admin/settings/remember-browser/confirm", "/account/otp?draft=1",
 	} {
 		req := stepUpRequest(http.MethodPost, "/auth/verify?return_to=/account/otp", "user1", nil, false)
 		req.PostForm = map[string][]string{}

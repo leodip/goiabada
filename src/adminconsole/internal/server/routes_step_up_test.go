@@ -287,6 +287,20 @@ func defaultAdminReadFixture(w http.ResponseWriter, r *http.Request) bool {
 			Issuer:  "https://auth.example.test",
 		})
 		return true
+	case "/api/v1/admin/settings/sign-in-methods":
+		writeTestJSON(w, api.SettingsSignInMethodsResponse{
+			Level1: []string{"pwd"},
+			Level2: []string{"otp"},
+			Methods: []api.SignInMethodResponse{
+				{ID: "pwd", Kinds: []string{"knowledge"}, AllowedLevels: []int{1}, RequiresEnrollment: true, Needs: []string{}, MissingNeeds: []string{}, Available: true},
+				{ID: "otp", Kinds: []string{"possession"}, AllowedLevels: []int{2}, RequiresEnrollment: true, Needs: []string{}, MissingNeeds: []string{}, Available: true},
+				{ID: "pin_l2", Kinds: []string{"knowledge"}, AllowedLevels: []int{2}, RequiresEnrollment: true, Needs: []string{}, MissingNeeds: []string{}, Available: true},
+			},
+			Hints:       []api.SignInMethodAdviceResponse{{Code: "restricted_level1", Level: 1, Kinds: []string{}}},
+			Warnings:    []api.SignInMethodAdviceResponse{},
+			Diagnostics: []api.SignInMethodDiagnosticResponse{},
+		})
+		return true
 	case "/api/v1/admin/settings/remember-browser":
 		writeTestJSON(w, api.SettingsRememberBrowserResponse{
 			Enabled:      true,
@@ -829,6 +843,14 @@ func TestAdminRoutes_ProtectedActionsHandleStepUpBeforeClassification(t *testing
 			wantReturnPath: "/admin/settings/sessions", wantAPIMethod: http.MethodPut, wantAPIPath: "/api/v1/admin/settings/sessions",
 		},
 		{
+			name: "settings sign-in-methods POST", method: http.MethodPost, path: "/admin/settings/sign-in-methods",
+			form: url.Values{
+				"level1": {"pwd"},
+				"level2": {"otp"},
+			},
+			wantReturnPath: "/admin/settings/sign-in-methods", wantAPIMethod: http.MethodPut, wantAPIPath: "/api/v1/admin/settings/sign-in-methods",
+		},
+		{
 			name: "settings remember-browser POST", method: http.MethodPost, path: "/admin/settings/remember-browser",
 			form: url.Values{
 				"rememberBrowserEnabled": {"true"},
@@ -1221,6 +1243,60 @@ func TestAdminRoutes_StepUpEdgeCases(t *testing.T) {
 			"application/x-www-form-urlencoded", bytes.NewBufferString(confirmForm.Encode()), nil)
 		require.Equal(t, http.StatusFound, replayRec.Code)
 		assert.Equal(t, "https://console.example.test/admin/settings/remember-browser", replayRec.Header().Get("Location"))
+		mu.Lock()
+		gotPuts := putCount
+		mu.Unlock()
+		assert.Equal(t, 1, gotPuts, "replaying consumed/discarded draft must not send another PUT")
+	})
+
+	t.Run("sign-in-methods confirm discards draft and returns to sign-in-methods settings, never confirm", func(t *testing.T) {
+		var mu sync.Mutex
+		putCount := 0
+		s, cookies := newSignedInConsole(t, adminStepUpScope, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPut && r.URL.Path == "/api/v1/admin/settings/sign-in-methods" {
+				mu.Lock()
+				putCount++
+				mu.Unlock()
+				writeStepUpChallenge(w)
+				return
+			}
+			if defaultAdminReadFixture(w, r) {
+				return
+			}
+			http.NotFound(w, r)
+		})
+
+		saveForm := url.Values{
+			"level1": {"pwd"},
+			"level2": {"otp", "pin_l2"},
+		}
+		reviewRec := serveConsoleRequest(t, s, http.MethodPost, "/admin/settings/sign-in-methods", cookies,
+			"application/x-www-form-urlencoded", bytes.NewBufferString(saveForm.Encode()), nil)
+		require.Equal(t, http.StatusOK, reviewRec.Code, reviewRec.Body.String())
+		draftMatch := regexp.MustCompile(`<input[^>]*name="draft"[^>]*value="([^"]+)"`).FindStringSubmatch(reviewRec.Body.String())
+		require.Len(t, draftMatch, 2, "review page must render hidden draft input")
+		draftID := draftMatch[1]
+		require.NotEmpty(t, draftID)
+
+		sessionCookies := mergeCookies(cookies, reviewRec.Result().Cookies())
+
+		confirmForm := url.Values{
+			"draft":               {draftID},
+			"intent":              {"confirm"},
+			"expectedSavedLevel1": {`["pwd"]`},
+			"expectedSavedLevel2": {`["otp"]`},
+			"proposedLevel1":      {`["pwd"]`},
+			"proposedLevel2":      {`["otp","pin_l2"]`},
+		}
+		confirmRec := serveConsoleRequest(t, s, http.MethodPost, "/admin/settings/sign-in-methods/confirm", sessionCookies,
+			"application/x-www-form-urlencoded", bytes.NewBufferString(confirmForm.Encode()), nil)
+		assertStepUpRedirectResponse(t, s, confirmRec, "/admin/settings/sign-in-methods")
+
+		afterCookies := mergeCookies(sessionCookies, confirmRec.Result().Cookies())
+		replayRec := serveConsoleRequest(t, s, http.MethodPost, "/admin/settings/sign-in-methods/confirm", afterCookies,
+			"application/x-www-form-urlencoded", bytes.NewBufferString(confirmForm.Encode()), nil)
+		require.Equal(t, http.StatusFound, replayRec.Code)
+		assert.Equal(t, "https://console.example.test/admin/settings/sign-in-methods", replayRec.Header().Get("Location"))
 		mu.Lock()
 		gotPuts := putCount
 		mu.Unlock()

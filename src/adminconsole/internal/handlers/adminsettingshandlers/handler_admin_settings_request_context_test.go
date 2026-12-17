@@ -102,6 +102,14 @@ func (s *ctxRecordingAPIClient) UpdateSettingsRememberBrowser(ctx context.Contex
 	return nil, s.record(ctx)
 }
 
+func (s *ctxRecordingAPIClient) GetSettingsSignInMethods(ctx context.Context, _ string) (*api.SettingsSignInMethodsResponse, error) {
+	return nil, s.record(ctx)
+}
+
+func (s *ctxRecordingAPIClient) UpdateSettingsSignInMethods(ctx context.Context, _ string, _ *api.UpdateSettingsSignInMethodsRequest) (*api.SettingsSignInMethodsResponse, error) {
+	return nil, s.record(ctx)
+}
+
 func (s *ctxRecordingAPIClient) GetSettingsKeys(ctx context.Context, _ string) ([]api.SettingsSigningKeyResponse, error) {
 	return nil, s.record(ctx)
 }
@@ -234,6 +242,37 @@ func TestAdminSettingsHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsCo
 		confirmReq.AddCookie(c)
 	}
 
+	simConfirmStore := newSettingsTestStore()
+	simConfirmSeedReq := httptest.NewRequest(http.MethodGet, signInMethodsSettingsPath, nil)
+	simConfirmSeedRec := httptest.NewRecorder()
+	simConfirmSess, err := simConfirmStore.Get(simConfirmSeedReq, builtin.AdminConsoleSessionName)
+	require.NoError(t, err)
+	simDraftJSON, err := json.Marshal([]signInMethodsDraft{{
+		ID:             "ctx-sim-draft-1",
+		Subject:        "ctx-admin-sub",
+		SavedLevel1:    []string{"pwd"},
+		SavedLevel2:    []string{"otp"},
+		ProposedLevel1: []string{"pwd"},
+		ProposedLevel2: []string{"otp", "pin_l2"},
+		ExpiresAt:      time.Now().UTC().Add(10 * time.Minute).Unix(),
+	}})
+	require.NoError(t, err)
+	simConfirmSess.Values[sessionkeys.SignInMethodsSettingsDrafts] = string(simDraftJSON)
+	require.NoError(t, simConfirmStore.Save(simConfirmSeedReq, simConfirmSeedRec, simConfirmSess))
+	simConfirmReq := handlertest.Request(http.MethodPost, "/admin/settings/sign-in-methods/confirm",
+		jwtWithSubject("ctx-admin-sub"),
+		handlertest.WithForm(url.Values{
+			"draft":               {"ctx-sim-draft-1"},
+			"intent":              {"confirm"},
+			"expectedSavedLevel1": {`["pwd"]`},
+			"expectedSavedLevel2": {`["otp"]`},
+			"proposedLevel1":      {`["pwd"]`},
+			"proposedLevel2":      {`["otp","pin_l2"]`},
+		}))
+	for _, c := range simConfirmSeedRec.Result().Cookies() {
+		simConfirmReq.AddCookie(c)
+	}
+
 	testCases := []struct {
 		name    string
 		build   func(httpHelper *handlersmocks.HTTPHelper, apiClient *ctxRecordingAPIClient) http.HandlerFunc
@@ -316,6 +355,31 @@ func TestAdminSettingsHandlers_EveryHandlerConsultsTheAPIClientWithTheRequestsCo
 				handlertest.WithAccessToken(), handlertest.WithForm(url.Values{
 					"roleId": {"1"},
 				})),
+		},
+		{
+			name: "HandleSignInMethodsGet",
+			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
+				return HandleSignInMethodsGet(h, newSettingsTestStore(), c)
+			},
+			request: handlertest.Request(http.MethodGet, "/admin/settings/sign-in-methods", handlertest.WithAccessToken()),
+		},
+		{
+			name: "HandleSignInMethodsPost",
+			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
+				return HandleSignInMethodsPost(h, newSettingsTestStore(), c, nil, nil, consoleBaseURL)
+			},
+			request: handlertest.Request(http.MethodPost, "/admin/settings/sign-in-methods",
+				handlertest.WithAccessToken(), handlertest.WithForm(url.Values{
+					"level1": {"pwd"},
+					"level2": {"otp"},
+				})),
+		},
+		{
+			name: "HandleSignInMethodsConfirmPost",
+			build: func(h *handlersmocks.HTTPHelper, c *ctxRecordingAPIClient) http.HandlerFunc {
+				return HandleSignInMethodsConfirmPost(h, simConfirmStore, c, nil, nil, consoleBaseURL)
+			},
+			request: simConfirmReq,
 		},
 		{
 			name: "HandleRememberBrowserGet",

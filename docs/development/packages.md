@@ -783,17 +783,21 @@ sections relevant to the change; [AGENTS.md](../../AGENTS.md) lists the common c
   browser-session endpoint, the twin of the auth server's package of the same name, and its
   `TokenSource` port, which `oauthclient.SessionTokenSource` implements as a cache over the token
   client's client-credentials grant. It left `apiclient` in #441
-- `internal/sessionkeys/` - The two keys of the console's browser session, the token set and its
-  expiry, and the six of its sealed sign-in handshake. Stored data: a live session carries the two
-  spellings, so renaming one signs every administrator out at deploy, and renaming one of the six
-  fails the sign-ins in flight at the deploy. The six stay declared because they key the sealed map
-  and the callback deletes the stale copies a session written before #620 can hold. `SafeMode` is
-  in both: the handshake of a sign-in started in safe mode carries it, and the callback writes it
-  into the signed-in session (#816). `StoredTokenResponse` is the value stored under the token
-  set's key, registered under the gob name and with the field names sessions carry, which are
-  stored data too: the callback and the JWT middleware convert to and from `oauth.TokenResponse`
-  where they write and read it (#482). It was
-  `internal/constants` until the context keys left for `reqctx` (#440, #620)
+- `internal/sessionkeys/` - The console's browser-session keys (the token set, its expiry, page
+  language, safe mode, session-ended return path and the three confirmation-draft keys listed by
+  `ConfirmationDraftKeys`: `RolePermissionsDrafts`, `RememberBrowserSettingsDrafts` and
+  `SignInMethodsSettingsDrafts`) and the sealed sign-in handshake keys (`State`, `Nonce`,
+  `RedirectURI`, `CodeVerifier`, `RedirectBack`, `RequestedScope`, `SafeMode` and
+  `ExpectedSubject`). Stored data: a live session carries the stored spellings, so renaming the
+  authenticated-session keys signs every administrator out at deploy, and renaming one of the
+  handshake keys fails the sign-ins in flight at the deploy. The handshake keys stay declared
+  because they key the sealed map and the callback deletes stale copies a session written before
+  #620 can hold. `SafeMode` is in both: the handshake of a sign-in started in safe mode carries it,
+  and the callback writes it into the signed-in session (#816). `StoredTokenResponse` is the value
+  stored under the token set's key, registered under the gob name and with the field names sessions
+  carry, which are stored data too: the callback and the JWT middleware convert to and from
+  `oauth.TokenResponse` where they write and read it (#482). It was
+  `internal/constants` until the context keys left for `reqctx` (#440, #620, #1110, #1173)
 - `internal/render/` - The console's page renderer. Every page is drawn in the brand
   `/api/public/settings` answers (`PageBrand`): an admin page, one whose `menu` template calls
   `admin_menu`, takes the brand's colors-only stylesheet and its logo and keeps Goiabada's icons;

@@ -392,7 +392,7 @@ func verificationHint(r *http.Request, policy string, token *oauth.JWTToken, hel
 		return held.Has(abilities.FullAdministrator)
 	case "/admin/settings/keys":
 		return held.Has(abilities.KeysWrite)
-	case "/admin/settings/turnstile", "/admin/settings/sessions", "/admin/settings/remember-browser", "/admin/settings/tokens":
+	case "/admin/settings/turnstile", "/admin/settings/sessions", "/admin/settings/sign-in-methods", "/admin/settings/remember-browser", "/admin/settings/tokens":
 		return held.Has(abilities.SettingsWrite)
 	case "/admin/clients/new", "/admin/roles/new":
 		return true
