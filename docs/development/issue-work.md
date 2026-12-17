@@ -31,10 +31,11 @@ every catalog. Build changed site docs on the host per `site/README.md`. Check u
 and lists against all callers, scopes and settings. Narrow overbroad claims. Put breaking
 changes and migration steps in release notes.
 
-When building and reviewing UI, run `scripts/stack.sh serve` again after each change. Inspect
-affected states in light and dark, including at 375 px wide. Wait a second for the fade,
-check screenshots and measure computed contrast. Update affected browser specs and type-check
-with `cd e2e/playwright && npm ci && npm run typecheck`. Leave the suites to the maintainer.
+When building and reviewing UI, run `scripts/stack.sh serve` again after each change. Stop the
+preview with `scripts/stack.sh serve stop` before switching revisions. Inspect affected states
+in light and dark, including at 375 px wide. Wait a second for the fade, check screenshots
+and measure computed contrast. Update affected browser specs and type-check with
+`cd e2e/playwright && npm ci && npm run typecheck`. Leave the suites to the maintainer.
 
 ## Review and open the pull request
 

@@ -13,6 +13,8 @@ In each worktree run `scripts/stack.sh up` from its root. It generates the ignor
 `src/.devcontainer/.env` if missing and starts isolated databases. Never copy credentials between
 worktrees. The default stack name uses the lowercased directory name with punctuation normalized.
 If names collide, export a distinct `GOIABADA_NAME` per worktree before `up` and keep it through `down`.
+For an existing stack, use its original Compose project name. The script checks ownership against
+the worktree path and reports other project names it finds there if you omit the override.
 Use [test tiers](scripts/tiers.toml) with `export GOIABADA_REPO="$PWD"`. Start with affected tests
 (`scripts/stack.sh run --type core --no-build --run 'Pattern'`). Before a PR and after fixes run
 `scripts/stack.sh vet`, then `scripts/stack.sh run` with each of `--type lint --no-build`,
